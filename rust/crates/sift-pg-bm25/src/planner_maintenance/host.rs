@@ -31,7 +31,7 @@ macro_rules! guarded {
                 fn $func($($arg: $ty,)* $(out: *mut $ret,)? err: *mut SiftErrBuf) -> SiftStatus;
             }
             $(let mut out = <$ret>::default();)?
-            host_status!($func, $($arg,)* $(&raw mut out as *mut $ret,)?)?;
+            unsafe { host_status!($func, $($arg,)* $(&raw mut out as *mut $ret,)?) }?;
             Ok(guarded!(@out $(out $ret)?))
         }
     };

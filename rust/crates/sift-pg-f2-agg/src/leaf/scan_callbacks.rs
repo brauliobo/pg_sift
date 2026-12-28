@@ -1,14 +1,16 @@
 use crate::scan::fetch_part::{
-    sift_r3_rs_ambeginscan, sift_r3_rs_amendscan, sift_r3_rs_amgetbitmap, sift_r3_rs_amrescan,
+    SiftR3RsPaPrefetchWindowArgs, SiftR3RsPaZonesAnswerArgs, sift_r3_rs_ambeginscan,
+    sift_r3_rs_amendscan, sift_r3_rs_amgetbitmap, sift_r3_rs_amrescan,
     sift_r3_rs_pa_deferred_leaf_zone, sift_r3_rs_pa_deferred_load_elems,
     sift_r3_rs_pa_part_dicts_answer, sift_r3_rs_pa_prefetch_window, sift_r3_rs_pa_zones_answer,
     sift_r3_rs_scan_sink_run,
 };
 use crate::scan::frontier::{
-    sift_r3_rs_scan_point, sift_r3_rs_scan_stride_begin, sift_r3_rs_scan_stride_mask,
-    sift_r3_rs_scan_survey, sift_r3_rs_walk_units_frontier,
+    SiftR3RsScanPointArgs, SiftR3RsWalkUnitsFrontierArgs, sift_r3_rs_scan_point,
+    sift_r3_rs_scan_stride_begin, sift_r3_rs_scan_stride_mask, sift_r3_rs_scan_survey,
+    sift_r3_rs_walk_units_frontier,
 };
-use crate::scan::frontier_pin::sift_r3_rs_scan_pinned_frontier;
+use crate::scan::frontier_pin::{SiftR3RsScanPinnedFrontierArgs, sift_r3_rs_scan_pinned_frontier};
 use crate::scan::layout::IndexScanPrefix;
 use crate::scan::ord_stream::{
     sift_r3_rs_f2_ord_gettuple, sift_r3_rs_f2_ord_markpos, sift_r3_rs_f2_ord_restrpos,
@@ -17,13 +19,14 @@ use crate::scan::ord_stream::{
 use crate::sink::core::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end};
 use crate::sink::granule::sift_r3_rs_pull_next;
 use crate::source::pred::CColView;
-use crate::source::scan_arms::sift_r3_rs_agg_scan_run_arms;
+use crate::source::scan_arms::{SiftR3RsAggScanRunArmsArgs, sift_r3_rs_agg_scan_run_arms};
 use crate::source::store_ops_prefetch::{
     sift_r3_rs_store_prefetch_advance, sift_r3_rs_store_prefetch_close,
     sift_r3_rs_store_prefetch_morsel, sift_r3_rs_store_prefetch_window,
 };
 use crate::source::store_schema::{sift_r3_rs_ops_leaf_holds, sift_r3_rs_ops_sorted_by};
 use crate::source::table_arms::{
+    SiftR3RsAggFoldBatchScoredArgs, SiftR3RsAggFoldBeginArgs, SiftR3RsAggScanTableArgs,
     sift_r3_rs_agg_fold_batch_scored, sift_r3_rs_agg_fold_begin, sift_r3_rs_agg_fold_end,
     sift_r3_rs_agg_scan_table,
 };
@@ -117,44 +120,63 @@ pub unsafe extern "C" fn sift_f2_deferred_load_elems(
         pg_global::call(|eb| sift_r3_rs_pa_deferred_load_elems(ctx, leaf, elems, nelems, eb));
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2PrefetchWindowArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub s: *mut sift_abi::HostF2Scan,
+    pub pin: *mut CSiftF2PartPin,
+    pub pp: *const c_void,
+    pub schema: *const CSiftColSchema,
+    pub dir: *const CGranuleDesc,
+    pub zones: *const *const SiftZone,
+    pub bz: *const SiftZone,
+    pub g0: u32,
+    pub w: *mut c_void,
+    pub tix: *const c_void,
+    pub snap: *mut sift_abi::HostSnap,
+    pub oz: *mut *const SiftZone,
+    pub oe: *mut bool,
+    pub px: *const sift_abi::HostPendingIndex,
+}
 pub unsafe fn sift_f2_prefetch_window(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
-    pin: *mut CSiftF2PartPin,
-    pp: *const c_void,
-    schema: *const CSiftColSchema,
-    dir: *const CGranuleDesc,
-    zones: *const *const SiftZone,
-    bz: *const SiftZone,
-    g0: u32,
-    w: *mut c_void,
-    tix: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    oz: *mut *const SiftZone,
-    oe: *mut bool,
-    px: *const sift_abi::HostPendingIndex,
+    SiftF2PrefetchWindowArgs {
+        rel,
+        s,
+        pin,
+        pp,
+        schema,
+        dir,
+        zones,
+        bz,
+        g0,
+        w,
+        tix,
+        snap,
+        oz,
+        oe,
+        px,
+    }: SiftF2PrefetchWindowArgs,
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_pa_prefetch_window(
+            sift_r3_rs_pa_prefetch_window(SiftR3RsPaPrefetchWindowArgs {
                 rel,
                 s,
-                pin.cast(),
+                pin: pin.cast(),
                 pp,
-                schema.cast(),
-                dir.cast(),
+                schema: schema.cast(),
+                dir: dir.cast(),
                 zones,
-                bz,
+                bound_zones: bz,
                 g0,
                 w,
-                tix.cast(),
+                tix: tix.cast(),
                 snap,
-                oz,
-                oe,
+                offer_zones: oz,
+                offer_exc: oe,
                 px,
-                eb,
-            )
+                err: eb,
+            })
         });
     }
 }
@@ -186,7 +208,16 @@ pub unsafe fn sift_f2_zones_answer(
     let mut r = false;
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_pa_zones_answer(rel, s, pin.cast(), hcd, d, px, &mut r, eb)
+            sift_r3_rs_pa_zones_answer(SiftR3RsPaZonesAnswerArgs {
+                rel,
+                s,
+                pin: pin.cast(),
+                has_col_delta: hcd,
+                d,
+                px,
+                out: &mut r,
+                err: eb,
+            })
         });
     }
     r
@@ -226,7 +257,6 @@ pub unsafe extern "C" fn sift_f2_scan_sort_put(
     }
 }
 /* ---- agg_table_arms / agg_scan_arms / scan_frontier / store_ops_prefetch ---- */
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_agg_scan_table(
     sp: *const c_void,
     g: *mut c_void,
@@ -242,24 +272,23 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_table(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_agg_scan_table(
-                sp,
+            sift_r3_rs_agg_scan_table(SiftR3RsAggScanTableArgs {
+                spec: sp,
                 g,
                 rel,
-                q.cast(),
-                sn.cast(),
-                sk,
-                nsk,
+                quals: q.cast(),
+                snap: sn.cast(),
+                skip: sk,
+                nskip: nsk,
                 stats,
-                st,
-                nc,
-                ca,
-                eb,
-            )
+                star: st,
+                next_chunk: nc,
+                chunk_arg: ca,
+                err: eb,
+            })
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
     sp: *const c_void,
     g: *mut c_void,
@@ -273,12 +302,22 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
     let mut f = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_agg_fold_begin(sp, g, h.cast(), idx, sn, st, rc, ra, &mut f, eb)
+            sift_r3_rs_agg_fold_begin(SiftR3RsAggFoldBeginArgs {
+                spec: sp,
+                g,
+                heap: h.cast(),
+                index: idx,
+                snap: sn,
+                stats: st,
+                recheck: rc,
+                recheck_arg: ra,
+                out: &mut f,
+                err: eb,
+            })
         });
     }
     f
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_agg_fold_batch_scored(
     s: *mut c_void,
     t: *const u64,
@@ -291,7 +330,20 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_batch_scored(
     va: *mut c_void,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_agg_fold_batch_scored(s, t, l, m, v, sc, tot, vt, va, eb));
+        pg_global::call(|eb| {
+            sift_r3_rs_agg_fold_batch_scored(SiftR3RsAggFoldBatchScoredArgs {
+                s,
+                tid: t,
+                live: l,
+                maybe: m,
+                views: v,
+                score: sc,
+                total: tot,
+                vm_trusted: vt,
+                vm_arg: va,
+                err: eb,
+            })
+        });
     }
 }
 pub(crate) unsafe extern "C" fn sift_agg_fold_end(s: *mut c_void) {
@@ -307,7 +359,18 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
     sn: *mut sift_abi::HostSnap,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_agg_scan_run_arms(c, a, h.cast(), idx, k, nk, sn, eb));
+        pg_global::call(|eb| {
+            sift_r3_rs_agg_scan_run_arms(SiftR3RsAggScanRunArmsArgs {
+                cohort: c,
+                arms: a,
+                heap: h.cast(),
+                index: idx,
+                keys: k,
+                nkeys: nk,
+                snap: sn,
+                err: eb,
+            })
+        });
     }
 }
 pub(crate) unsafe fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2Scan) -> u64 {
@@ -352,61 +415,98 @@ pub unsafe fn sift_f2_scan_point(
     let mut r = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_scan_point(
+            sift_r3_rs_scan_point(SiftR3RsScanPointArgs {
                 rel,
                 s,
-                schema.cast(),
-                pin.cast(),
+                schema: schema.cast(),
+                pin: pin.cast(),
                 patched,
                 cands,
-                &mut r,
-                eb,
-            )
+                out: &mut r,
+                err: eb,
+            })
         });
     }
     r
 }
+#[derive(Debug)]
+pub struct SiftF2WalkUnitsFrontierArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub s: *mut c_void,
+    pub plan: *const c_void,
+    pub snap: *mut sift_abi::HostSnap,
+    pub staged: *const u64,
+    pub nstaged: c_int,
+    pub fn_cb: *const c_void,
+    pub arg: *mut c_void,
+}
 pub unsafe fn sift_f2_walk_units_frontier(
-    rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
-    plan: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    staged: *const u64,
-    nstaged: c_int,
-    fn_cb: *const c_void,
-    arg: *mut c_void,
+    SiftF2WalkUnitsFrontierArgs {
+        rel,
+        s,
+        plan,
+        snap,
+        staged,
+        nstaged,
+        fn_cb,
+        arg,
+    }: SiftF2WalkUnitsFrontierArgs,
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_walk_units_frontier(rel, s, plan, snap, staged, nstaged, fn_cb, arg, eb)
+            sift_r3_rs_walk_units_frontier(SiftR3RsWalkUnitsFrontierArgs {
+                rel,
+                s,
+                plan,
+                snap,
+                staged,
+                nstaged,
+                fn_cb,
+                arg,
+                err: eb,
+            })
         });
     }
 }
+#[derive(Debug)]
+pub struct SiftF2ScanPinnedFrontierArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub s: *mut sift_abi::HostF2Scan,
+    pub schema: *const CSiftColSchema,
+    pub pin: *mut CSiftF2PartPin,
+    pub pp: *const c_void,
+    pub spans: *const c_void,
+    pub nspans: c_int,
+    pub px: *const sift_abi::HostPendingIndex,
+    pub snap: *mut sift_abi::HostSnap,
+}
 pub unsafe fn sift_f2_scan_pinned_frontier(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
-    schema: *const CSiftColSchema,
-    pin: *mut CSiftF2PartPin,
-    pp: *const c_void,
-    spans: *const c_void,
-    nspans: c_int,
-    px: *const sift_abi::HostPendingIndex,
-    snap: *mut sift_abi::HostSnap,
+    SiftF2ScanPinnedFrontierArgs {
+        rel,
+        s,
+        schema,
+        pin,
+        pp,
+        spans,
+        nspans,
+        px,
+        snap,
+    }: SiftF2ScanPinnedFrontierArgs,
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_scan_pinned_frontier(
+            sift_r3_rs_scan_pinned_frontier(SiftR3RsScanPinnedFrontierArgs {
                 rel,
                 s,
                 schema,
-                pin.cast(),
+                pin: pin.cast(),
                 pp,
                 spans,
                 nspans,
                 px,
                 snap,
-                eb,
-            )
+                err: eb,
+            })
         });
     }
 }

@@ -32,8 +32,8 @@ use crate::plan::scope::plan_path::{
     fact_ok, plan_pairs_groups_ok, plan_refuse_derived, plan_upper_precheck,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::plan_core::validate_summary_target;
 use sift_scope_plan::scope_drivers::{
     ScopeCandidateHost, ScopeCompileMode, ScopePlanHost, drive_compile_relation, drive_upper_paths,
@@ -82,10 +82,10 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
             let nt = list_len((target_exprs.cast_mut()) as usize as u64)?.max(0) as usize;
             let mut tmatches = vec![-1i32; nt];
             for (ti, tm) in tmatches.iter_mut().enumerate() {
-                let e = list_nth((target_exprs.cast_mut()) as usize as u64, ti as c_int)? as usize
+                let e = list_nth((target_exprs.cast_mut()) as usize as u64, ti as i32)? as usize
                     as *mut c_void;
                 for i in 0..ncols {
-                    let te = list_nth((plan.scan_tlist) as usize as u64, i as c_int)?;
+                    let te = list_nth((plan.scan_tlist) as usize as u64, i as i32)?;
                     if expr_eq(nodes::target_entry_fields(te)?.0 as usize as *mut c_void, e)? {
                         *tm = i as i32;
                         break;
@@ -123,7 +123,7 @@ pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
         } else {
             tail::relation_info(plan.summary).map_or(0, |r| r[0] as u32)
         };
-        let mut sp: CScopeSpec = MaybeUninit::zeroed().assume_init();
+        let mut sp: CScopeSpec = FromZeros::new_zeroed();
         sp.relid = relid;
         sp.summary_oid = summary_oid;
         sp.is_table = plan.index.is_null();
@@ -201,32 +201,34 @@ pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> boo
             return Ok(());
         };
         let (grain, kinds, fclauses, attnos) = extract_agg_target_vecs(plan);
-        if let Some(new_dm) = validate_summary_target(
-            plan.spec.grouped_const,
-            plan.spec.key_given,
-            plan.spec.key_array,
-            plan.spec.by_key,
-            plan.spec.nkey_rel_groups,
-            plan.spec.by_month,
-            grain,
-            plan.spec.nperiods,
-            plan.spec.ndim_joins,
-            plan.spec.by_member,
-            plan.layout.has_entity_month,
-            plan.layout.has_dsets,
-            plan.spec.has_dim_usage,
-            plan.spec.member_rollup,
-            plan.has_distinct_agg,
-            plan.spec.map_each,
-            plan.spec.nlookups,
-            !plan.leaf.is_null(),
-            plan.spec.has_member_rel,
-            plan.spec.has_cover_probe,
-            plan.spec.dim_mask,
-            &kinds,
-            &fclauses,
-            &attnos,
-        ) {
+        if let Some(new_dm) =
+            validate_summary_target(sift_scope_plan::plan_core::ValidateSummaryTargetArgs {
+                grouped_const: plan.spec.grouped_const,
+                key_given: plan.spec.key_given,
+                key_array: plan.spec.key_array,
+                by_key: plan.spec.by_key,
+                nkey_rel_groups: plan.spec.nkey_rel_groups,
+                by_month: plan.spec.by_month,
+                month_grain: grain,
+                nperiods: plan.spec.nperiods,
+                ndim_joins: plan.spec.ndim_joins,
+                by_member: plan.spec.by_member,
+                has_entity_month: plan.layout.has_entity_month,
+                has_dsets: plan.layout.has_dsets,
+                has_dim_usage: plan.spec.has_dim_usage,
+                member_rollup: plan.spec.member_rollup,
+                has_distinct_agg: plan.has_distinct_agg,
+                map_each: plan.spec.map_each,
+                nlookups: plan.spec.nlookups,
+                has_leaf: !plan.leaf.is_null(),
+                has_member_rel: plan.spec.has_member_rel,
+                has_cover_probe: plan.spec.has_cover_probe,
+                dim_mask_in: plan.spec.dim_mask,
+                agg_kinds: &kinds,
+                agg_fclauses: &fclauses,
+                agg_attnos: &attnos,
+            })
+        {
             plan.spec.dim_mask = new_dm;
             ok = true;
         }

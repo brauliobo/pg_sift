@@ -32,6 +32,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::JSONBOID;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 unsafe fn sort_key_text(
     root: *mut sift_abi::HostPlannerInfo,
     e: *mut c_void,
@@ -330,7 +331,7 @@ unsafe fn key_col(
     let vtype = vf[3] as u32;
     unsafe {
         if p.spec.is_table {
-            *key = core::mem::zeroed();
+            *key = FromZeros::new_zeroed();
             key.attno = i32::from(vatt);
             key.typid = vtype;
             return Ok(sift_agg_exec::win::plan::topn_table_key_type_ok(vtype));
@@ -347,7 +348,7 @@ unsafe fn key_col(
         if !sift_agg_exec::win::plan::topn_index_key_type_ok(col.typid, col.r#type) {
             return Ok(false);
         }
-        *key = core::mem::zeroed();
+        *key = FromZeros::new_zeroed();
         key.attno = i32::from(col.attno);
         key.typid = col.typid;
         key.scale = i32::from(col.scale);
@@ -438,7 +439,7 @@ unsafe fn json_key(p: &mut TopNPlan, sort: *mut c_void, k: usize) -> Result<bool
         {
             return Ok(false);
         }
-        p.spec.key[k] = core::mem::zeroed();
+        p.spec.key[k] = FromZeros::new_zeroed();
         p.spec.key[k].typid = typid;
         p.spec.keyexpr[k] = c_try(|| copyObjectImpl(sort.cast()))?.cast();
         Ok(true)

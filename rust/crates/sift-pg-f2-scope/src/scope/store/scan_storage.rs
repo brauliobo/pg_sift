@@ -33,7 +33,7 @@ sift_pg_base::pg_backend_local! {
     });
 }
 use super::storage_rt::{
-    sift_f2b_hook_base_readiness, sift_f2b_hook_commit_scopes_cas_run,
+    SiftF2bHookReadinessEnvArgs, sift_f2b_hook_base_readiness, sift_f2b_hook_commit_scopes_cas_run,
     sift_f2b_hook_commit_scopes_run, sift_f2b_hook_cursor_source,
     sift_f2b_hook_read_manifest_scopes, sift_f2b_hook_readiness_env,
     sift_f2b_hook_readiness_eval_uncached, sift_f2b_hook_release_made_quiet,
@@ -185,20 +185,20 @@ fn readiness_memo_eval(
         let (mut is_ser, mut is_mvcc, mut has_memo) = (false, false, false);
         let (mut epoch, mut inval) = (0u64, 0u64);
         let (mut base_oid, mut sum_oid, mut cid, mut snap_cid) = (0u32, 0u32, 0u32, 0u32);
-        sift_f2b_hook_readiness_env(
+        sift_f2b_hook_readiness_env(SiftF2bHookReadinessEnvArgs {
             base,
-            summary,
-            snap.cast(),
-            &mut is_ser,
-            &mut is_mvcc,
-            &mut has_memo,
-            &mut epoch,
-            &mut base_oid,
-            &mut sum_oid,
-            &mut inval,
-            &mut cid,
-            &mut snap_cid,
-        );
+            sum: summary,
+            snap: snap.cast(),
+            ser: &mut is_ser,
+            mvcc: &mut is_mvcc,
+            hm: &mut has_memo,
+            ep: &mut epoch,
+            bo: &mut base_oid,
+            so: &mut sum_oid,
+            inv: &mut inval,
+            cid: &mut cid,
+            scid: &mut snap_cid,
+        });
         let key = ReadinessKey {
             base_oid,
             summary_oid: sum_oid,
@@ -256,20 +256,20 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
     let (mut epoch, mut inval) = (0u64, 0u64);
     let (mut bo, mut so, mut cid, mut scid) = (0u32, 0u32, 0u32, 0u32);
     unsafe {
-        sift_f2b_hook_readiness_env(
-            rel.cast(),
-            ptr::null_mut(),
-            snap.cast(),
-            &mut is_ser,
-            &mut is_mvcc,
-            &mut has_memo,
-            &mut epoch,
-            &mut bo,
-            &mut so,
-            &mut inval,
-            &mut cid,
-            &mut scid,
-        );
+        sift_f2b_hook_readiness_env(SiftF2bHookReadinessEnvArgs {
+            base: rel.cast(),
+            sum: ptr::null_mut(),
+            snap: snap.cast(),
+            ser: &mut is_ser,
+            mvcc: &mut is_mvcc,
+            hm: &mut has_memo,
+            ep: &mut epoch,
+            bo: &mut bo,
+            so: &mut so,
+            inv: &mut inval,
+            cid: &mut cid,
+            scid: &mut scid,
+        });
     }
     let status = if is_ser {
         SIFT_SCOPE_SERIALIZABLE

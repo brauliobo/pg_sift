@@ -11,11 +11,14 @@ use crate::proj::host_store::{
 use crate::proj::sort_exec::sift_r3_rs_sort_part_next;
 use crate::source::datum_sink::sift_r3_rs_f2_agg_sink;
 use crate::source::plan_injective::{
-    sift_r3_rs_agg_preagg_map_injective, sift_r3_rs_agg_scan_morsel_begin,
-    sift_r3_rs_agg_scan_morsel_set_cdview, sift_r3_rs_agg_scan_morsel_stream,
-    sift_r3_rs_agg_scan_plan, sift_r3_rs_agg_scan_plan_stream,
+    SiftR3RsAggPreaggMapInjectiveArgs, sift_r3_rs_agg_preagg_map_injective,
+    sift_r3_rs_agg_scan_morsel_begin, sift_r3_rs_agg_scan_morsel_set_cdview,
+    sift_r3_rs_agg_scan_morsel_stream, sift_r3_rs_agg_scan_plan, sift_r3_rs_agg_scan_plan_stream,
 };
-use crate::source::small::{sift_r3_rs_agg_price_preagg, sift_r3_rs_derived_list_close_mvcc_cache};
+use crate::source::small::{
+    SiftR3RsAggPricePreaggArgs, sift_r3_rs_agg_price_preagg,
+    sift_r3_rs_derived_list_close_mvcc_cache,
+};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -38,9 +41,19 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
     let mut r = 0.0f64;
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_agg_price_preagg(
-                root, rel, base, spec, scan, groups, input_rows, path, scale_out, &mut r, eb,
-            )
+            sift_r3_rs_agg_price_preagg(SiftR3RsAggPricePreaggArgs {
+                root,
+                rel,
+                base,
+                spec,
+                scan,
+                groups,
+                input_rows,
+                path,
+                scale_out,
+                out: &mut r,
+                err: eb,
+            })
         });
     }
     r
@@ -131,7 +144,17 @@ pub unsafe extern "C" fn sift_agg_preagg_map_injective(
     let mut r = false;
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_agg_preagg_map_injective(spec, em, eev, pipe, dict, pcx, keep, &mut r, eb)
+            sift_r3_rs_agg_preagg_map_injective(SiftR3RsAggPreaggMapInjectiveArgs {
+                spec,
+                em,
+                eev,
+                pipe,
+                dict_ptr: dict,
+                pcx,
+                keep,
+                out: &mut r,
+                err: eb,
+            })
         });
     }
     r

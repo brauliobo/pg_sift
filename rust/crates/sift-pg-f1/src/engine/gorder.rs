@@ -1,6 +1,7 @@
 use crate::amscan::ord_merge::{
-    sift_ordm_group, sift_ordm_short, sift_ordm_src, sift_ordm_str, sift_rs_ordm_next,
-    sift_rs_ordm_open_from, sift_rs_ordm_state, sift_rs_ordm_values,
+    SiftRsOrdmOpenFromArgs, SiftRsOrdmValuesArgs, sift_ordm_group, sift_ordm_short, sift_ordm_src,
+    sift_ordm_str, sift_rs_ordm_next, sift_rs_ordm_open_from, sift_rs_ordm_state,
+    sift_rs_ordm_values,
 };
 use crate::amscan::ord_merge_cut_group::{
     sift_ordm_pending, sift_ordm_pending_done, sift_rs_ordm_pend_str, sift_rs_ordm_skip,
@@ -8,7 +9,7 @@ use crate::amscan::ord_merge_cut_group::{
 use crate::amscan::{SiftOrdBoundC, SiftOrdMergeC};
 use crate::common::host_out;
 use crate::consts::SIFT_GORD_EXACT;
-use crate::engine::sift_rs_eng_walk_budget_calc;
+use crate::engine::{SiftRsEngWalkBudgetCalcArgs, sift_rs_eng_walk_budget_calc};
 use crate::scan::SiftColZoneTestC;
 use crate::scan::prune::sift_rs_col_zone_rows;
 use crate::table::host_helpers::host_alloc;
@@ -296,19 +297,19 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
     unsafe {
         let (sp, cb) = (&*spec, cbs);
         let m: *mut SiftOrdMergeC = host_out(ptr::null_mut(), |output, err| {
-            sift_rs_ordm_open_from(
-                ptr::null_mut(),
-                sp.colsource,
-                sp.leaf,
-                sp.rows as c_int,
-                sp.desc,
-                sp.nulls_first,
-                sp.collid,
-                sp.bound,
-                sp.cx,
-                output,
+            sift_rs_ordm_open_from(SiftRsOrdmOpenFromArgs {
+                prev: ptr::null_mut(),
+                src: sp.colsource,
+                leaf: sp.leaf,
+                rows: sp.rows as i32,
+                desc: sp.desc,
+                nulls_first: sp.nulls_first,
+                collid: sp.collid,
+                b: sp.bound,
+                cxt: sp.cx,
+                out: output,
                 err,
-            )
+            })
         })?;
         if m.is_null() {
             *out_ok = false;
@@ -341,16 +342,16 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 &mut zrows,
             )?;
             let mut fb = 0u64;
-            let ok_b = sift_rs_eng_walk_budget_calc(
-                zrows as f64,
-                sp.relpages,
-                sp.vis,
-                sp.corr,
-                u64::from(sp.rows),
-                sp.skip,
+            let ok_b = sift_rs_eng_walk_budget_calc(SiftRsEngWalkBudgetCalcArgs {
+                rows: zrows as f64,
+                relpages: sp.relpages,
+                vis: sp.vis,
+                corr: sp.corr,
+                cur_rows: u64::from(sp.rows),
+                skip_rows: sp.skip,
                 uquals,
-                &mut fb,
-            );
+                out_budget: &mut fb,
+            });
             if !ok_b {
                 (*out_w).examined = cur.examined;
                 (*out_w).fetched = cur.fetched;
@@ -405,15 +406,18 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                         .iter()
                         .enumerate()
                     {
-                        host_result!(sift_rs_ordm_values(
-                            cur.m,
-                            leaf_c,
-                            src_v.as_ptr(),
-                            tid_v.as_ptr(),
-                            exact_cnt as u32,
-                            uv.as_mut_ptr().add(c * exact_cnt),
-                            ust.as_mut_ptr().add(c * exact_cnt)
-                        ))?;
+                        sift_pg_base::guard::call_host(|__err| {
+                            sift_rs_ordm_values(SiftRsOrdmValuesArgs {
+                                g: cur.m,
+                                leaf: leaf_c,
+                                seg: src_v.as_ptr(),
+                                tid: tid_v.as_ptr(),
+                                n: exact_cnt as u32,
+                                val: uv.as_mut_ptr().add(c * exact_cnt),
+                                st_arr: ust.as_mut_ptr().add(c * exact_cnt),
+                                err: __err,
+                            })
+                        })?;
                     }
                 }
                 let mut kk = 0usize;

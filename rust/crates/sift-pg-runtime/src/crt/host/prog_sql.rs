@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
             let mut v = [0usize; 19];
             let mut nulls = [false; 19];
             let p = match resource_identity_inner(
-                i as c_int,
+                i as i32,
                 v.as_mut_ptr(),
                 v.as_mut_ptr().add(4),
                 &mut *err,

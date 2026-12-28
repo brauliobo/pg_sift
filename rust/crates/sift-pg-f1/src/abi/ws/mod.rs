@@ -145,6 +145,7 @@ pub struct SiftColZoneC {
     pub inline_vals: bool,
     pub pad_45: [u8; 3],
 }
+sift_pg_base::from_zeros!(SiftColZoneC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcDictC {
@@ -226,6 +227,7 @@ pub struct SiftSrcUnitAggC {
     pub is_const: bool,
     pub loose: bool,
 }
+sift_pg_base::from_zeros!(SiftSrcUnitAggC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcPresenceC {
@@ -263,6 +265,7 @@ pub struct SiftSrcHistC {
     pub max: [*const i64; SIFT_SRC_MAX_MEAS],
     pub grain: c_int,
 }
+sift_pg_base::from_zeros!(SiftSrcHistC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcRollupC {
@@ -283,6 +286,7 @@ pub struct SiftSrcRollupC {
     pub minf: [*const f64; SIFT_SRC_MAX_MEAS],
     pub maxf: [*const f64; SIFT_SRC_MAX_MEAS],
 }
+sift_pg_base::from_zeros!(SiftSrcRollupC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcRollupNeedMeasC {
@@ -305,6 +309,7 @@ pub struct SiftCHeadEntC {
     pub key: i64,
     pub addr: u64,
 }
+sift_pg_base::from_zeros!(SiftCHeadEntC);
 pub use crate::table::col::runs::SiftCRunC;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -382,6 +387,7 @@ pub struct SiftF1ElemSpecC {
     pub child_null_raises: [bool; SIFT_F1_MAX_ELEM_COLS],
     pub child_int_bits: [u8; SIFT_F1_MAX_ELEM_COLS],
 }
+sift_pg_base::from_zeros!(SiftF1ElemSpecC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftArrayLayoutC {
@@ -421,6 +427,7 @@ pub struct SiftF1ScanC {
     pub bound_att: c_int,
     pub elems: *const SiftColPruneC,
 }
+sift_pg_base::from_zeros!(SiftF1ScanC);
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftStrViewC {
@@ -481,6 +488,7 @@ pub struct SiftSrcBoundC {
     pub vals: *const i64,
     pub isnull: bool,
 }
+sift_pg_base::from_zeros!(SiftSrcBoundC);
 pub use sift_pg_base::abi::sift_types::SiftParPlanC;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -494,6 +502,7 @@ pub struct SiftUnitZoneC {
     pub vals: bool,
     pub pad_50: [u8; 6],
 }
+sift_pg_base::from_zeros!(SiftUnitZoneC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftAggJsonValueC {
@@ -516,6 +525,7 @@ pub struct SiftStarPushC {
     pub ranges: *const SiftStarRangeC,
     pub pad_64: u64,
 }
+sift_pg_base::from_zeros!(SiftStarPushC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVexprMaskInC {

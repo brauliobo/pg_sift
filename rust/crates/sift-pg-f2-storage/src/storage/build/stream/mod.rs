@@ -1,4 +1,5 @@
 pub use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_pg_base::zero::FromZeros;
 mod skip;
 use crate::storage::build::stream::skip::{skip_stream_ensure_gcap, stream_skip_add_impl};
 pub mod point;
@@ -521,8 +522,8 @@ fn stream_km_add_impl(
         let ncols = w.km_ncols();
         let f = w.f();
         let key_cols = f2rel_key_cols(f);
-        let mut first = [core::mem::zeroed::<CKeyVal>(); SIFT_KEY_COLS_MAX];
-        let mut last = [core::mem::zeroed::<CKeyVal>(); SIFT_KEY_COLS_MAX];
+        let mut first = [<CKeyVal as FromZeros>::new_zeroed(); SIFT_KEY_COLS_MAX];
+        let mut last = [<CKeyVal as FromZeros>::new_zeroed(); SIFT_KEY_COLS_MAX];
         for k in 0..ncols {
             let kc = (*key_cols.add(k)) as usize;
             let c = &*gcols.add(kc);

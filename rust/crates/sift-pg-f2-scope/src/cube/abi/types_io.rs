@@ -34,6 +34,7 @@ pub struct SiftKeyExclC {
     pub days: SiftScopeDayTableC,
     pub ring_excl_mask: [u64; SIFT_SCOPE_TOPK_RINGS_CAP],
 }
+sift_pg_base::from_zeros!(SiftKeyExclC);
 /// C-ABI mirror of `SiftKeyRec` (240 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -57,6 +58,7 @@ pub struct SiftKeyRecC {
     pub l2_days: *mut SiftScopeDayTableC,
     pub excl: *mut SiftKeyExclC,
 }
+sift_pg_base::from_zeros!(SiftKeyRecC);
 /// C-ABI mirror of PostgreSQL `StringInfoData`.
 pub use crate::shared::StringInfoDataC;
 pub use sift_pg_f2_storage::host::SiftScopeSectionC;
@@ -92,6 +94,7 @@ pub struct SiftScopeYearEntryC {
     pub year: i32,
     pub cube: SiftScopeCubeAccC,
 }
+sift_pg_base::from_zeros!(SiftScopeYearEntryC);
 /// C-ABI mirror of `SiftScopeYearTable`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -100,6 +103,7 @@ pub struct SiftScopeYearTableC {
     pub cap: u32,
     pub e: *mut SiftScopeYearEntryC,
 }
+sift_pg_base::from_zeros!(SiftScopeYearTableC);
 /// C-ABI mirror of `EmKey`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -152,6 +156,7 @@ pub struct SiftEmDayMasksC {
     pub skip_mask: SiftMeasMaskC,
     pub meas_day_mask: [u32; SIFT_SCOPE_MEAS_CAP as usize],
 }
+sift_pg_base::from_zeros!(SiftEmDayMasksC);
 /// C-ABI mirror of `SiftEmDayMaskHdr`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -199,6 +204,7 @@ pub struct SiftPairCkptV2HdrC {
     pub blocks_off: u64,
     pub data_off: u64,
 }
+sift_pg_base::from_zeros!(SiftPairCkptV2HdrC);
 /// C-ABI mirror of `SiftPairBlockV2`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -217,6 +223,7 @@ pub struct SiftPairRunC {
     pub key: i64,
     pub mult: u64,
 }
+sift_pg_base::from_zeros!(SiftPairRunC);
 /// C-ABI mirror of `SiftPairIter`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -272,6 +279,7 @@ pub struct EmOutC {
     pub npart_ids: u32,
     pub cap_part_ids: u32,
 }
+sift_pg_base::from_zeros!(EmOutC);
 /// C-ABI mirror of `EmSpillRun`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -351,6 +359,7 @@ pub struct SiftScopePoolC {
     pub cap_refs: u32,
     pub spill: SiftScopeSpillC,
 }
+sift_pg_base::from_zeros!(SiftScopePoolC);
 pub type SiftSortCmpFn = unsafe extern "C" fn(*const c_void, *const c_void) -> i32;
 /// C-ABI mirror of `SiftScopeSort` (3008 bytes).
 #[repr(C)]
@@ -467,3 +476,4 @@ pub struct SiftEmitC {
     pub list_cube: SiftScopeSectionC,
     pub source: *const c_void,
 }
+sift_pg_base::from_zeros!(SiftEmitC);

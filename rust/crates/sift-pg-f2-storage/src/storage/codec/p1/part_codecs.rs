@@ -217,7 +217,7 @@ fn fsst_for(
             t,
             sm.p.as_ptr(),
             sm.len.as_ptr(),
-            sm.p.len() as c_int,
+            sm.p.len() as i32,
             ptr::null_mut(),
         );
         let coded = coded_bytes(t, sm);
@@ -431,7 +431,7 @@ fn part_codecs_train_impl(
                         &sm,
                         tier,
                         rows.compress_alg,
-                        adopted(adopt, c as c_int, SIFT_DICT_KIND_FSST as i32),
+                        adopted(adopt, c as i32, SIFT_DICT_KIND_FSST as i32),
                         &mut table,
                     )?;
                     fsst_est = est;
@@ -460,7 +460,7 @@ fn part_codecs_train_impl(
                         n,
                         &sm,
                         fsst_est,
-                        adopted(adopt, c as c_int, SIFT_DICT_KIND_ZSTD as i32),
+                        adopted(adopt, c as i32, SIFT_DICT_KIND_ZSTD as i32),
                     )?;
                     if !cdict.is_null() {
                         *pc.fsst.add(c) = ptr::null_mut();

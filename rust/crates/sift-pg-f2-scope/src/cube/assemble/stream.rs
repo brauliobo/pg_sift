@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub(super) struct RefreshStreamArgs<'a> {
     pub(super) job: *mut crate::cube::abi::RustRefreshJob,
     pub(super) src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -24,8 +25,8 @@ pub(super) struct RefreshStreamArgs<'a> {
     pub(super) base_order: *mut u32,
     pub(super) err: *mut SiftErrBuf,
 }
-pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftStatus {
-    let RefreshStreamArgs {
+pub(super) fn refresh_run_stream_assembly(
+    RefreshStreamArgs {
         job,
         src,
         out,
@@ -49,7 +50,8 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
         scratch_pool,
         base_order,
         err,
-    } = args;
+    }: RefreshStreamArgs<'_>,
+) -> SiftStatus {
     let oldr = unsafe { &*old };
     let mut st_ptr = ptr::null_mut();
     crate::try_status!(unsafe {
@@ -73,19 +75,19 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
     em.l0_entries = ptr::null();
     em.l0_entries_sec = zero_sec;
     let mut pcw = SiftPartContribWriterC::default();
-    let mut old_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
-    let mut ov_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
-    let mut fresh_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
+    let mut old_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
+    let mut ov_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
+    let mut fresh_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
     if track_pcontrib {
         crate::try_status!(unsafe {
             sift_rs_f2a_pcw_init_budget(&raw mut pcw, cur_cx, pool_inline, ptr::null_mut(), err)
         });
         crate::try_status!(unsafe {
-            sift_rs_f2a_pcontrib_cursor_init(old_pcur.as_mut_ptr(), old, err)
+            sift_rs_f2a_pcontrib_cursor_init(&raw mut old_pcur, old, err)
         });
         if !oldr.delta_overlay.is_null() {
             crate::try_status!(unsafe {
-                sift_rs_f2a_pcontrib_cursor_init(ov_pcur.as_mut_ptr(), oldr.delta_overlay, err)
+                sift_rs_f2a_pcontrib_cursor_init(&raw mut ov_pcur, oldr.delta_overlay, err)
             });
         }
     }
@@ -112,7 +114,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
     }
     if track_pcontrib {
         crate::try_status!(unsafe {
-            sift_rs_f2a_pcontrib_cursor_init(fresh_pcur.as_mut_ptr(), fresh, err)
+            sift_rs_f2a_pcontrib_cursor_init(&raw mut fresh_pcur, fresh, err)
         });
     }
     let mut key_cx = ptr::null_mut();
@@ -138,7 +140,10 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
     while status.is_ok() && (ik < oldr.hdr.nkeys || ip < snap.nplans) {
         let mut obuf = SiftScopeL2RootC::default();
         let (has_o, step) = match unsafe {
-            peek_merge_step(old, ik, oldr.hdr.nkeys, &mut obuf, ip, snap, key_cx, err)
+            {
+                let __a = PeekMergeStepArgs::new(key_cx, err);
+                peek_merge_step(old, ik, oldr.hdr.nkeys, &mut obuf, ip, snap, __a)
+            }
         } {
             Ok(v) => v,
             Err(st) => {
@@ -171,15 +176,10 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                             oldr.delta_overlay.cast_const(),
                             ov_ord,
                             &ovbuf as *const SiftScopeL2RootC,
-                            ov_pcur.as_mut_ptr(),
+                            &raw mut ov_pcur,
                         )
                     } else {
-                        (
-                            old,
-                            ik,
-                            &obuf as *const SiftScopeL2RootC,
-                            old_pcur.as_mut_ptr(),
-                        )
+                        (old, ik, &obuf as *const SiftScopeL2RootC, &raw mut old_pcur)
                     };
                     let ref_cb = Some((ref_fn, ptr::from_mut(&mut sr).cast::<c_void>()));
                     let pcw_opt = track_pcontrib.then_some((&raw mut pcw, out_ord, pcur));
@@ -206,9 +206,9 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                     if pl.from_overlay { pl.old } else { &obuf };
                 let src_ord = if pl.from_overlay { pl.old_ord } else { o_ord };
                 let src_pcur = if pl.from_overlay {
-                    ov_pcur.as_mut_ptr()
+                    &raw mut ov_pcur
                 } else {
-                    old_pcur.as_mut_ptr()
+                    &raw mut old_pcur
                 };
                 let mut kp = *pl;
                 if same {
@@ -233,53 +233,56 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                         };
                         if status.is_ok() && track_pcontrib {
                             status = unsafe {
-                                sift_rs_f2a_pcw_copy_key_filtered(
-                                    &raw mut pcw,
-                                    out_ord,
-                                    src_old,
+                                sift_rs_f2a_pcw_copy_key_filtered(SiftRsF2aPcwCopyKeyFilteredArgs {
+                                    w: &raw mut pcw,
+                                    dst_ord: out_ord,
+                                    src: src_old,
                                     src_root,
                                     src_ord,
-                                    ptr::null(),
-                                    0,
-                                    src_pcur,
-                                    true,
+                                    skip_parts: ptr::null(),
+                                    nskip: 0,
+                                    cur: src_pcur,
+                                    skip_single_part: true,
                                     err,
-                                )
+                                })
                             };
                         }
                         out_ord += 1;
                     } else {
                         let mut emitted = false;
                         status = unsafe {
-                            sift_rs_f2a_refresh_join_key_stream(
-                                st_ptr,
-                                &*job,
+                            sift_rs_f2a_refresh_join_key_stream(SiftRsF2aRefreshJoinKeyStreamArgs {
+                                st: st_ptr,
+                                job: &*job,
                                 fresh,
-                                &kp,
-                                if same { o_ord } else { u32::MAX },
-                                if has_f { &fbuf } else { ptr::null() },
+                                plan: &kp,
+                                o_ord: if same { o_ord } else { u32::MAX },
+                                froot: if has_f { &fbuf } else { ptr::null() },
                                 wide,
                                 ref_fn,
-                                ptr::from_mut(&mut sr).cast::<c_void>(),
-                                &mut emitted,
+                                ref_arg: ptr::from_mut(&mut sr).cast::<c_void>(),
+                                emitted_out: &mut emitted,
                                 err,
-                            )
+                            })
                         };
                         if status.is_ok() && emitted {
                             if track_pcontrib {
                                 if same {
                                     status = unsafe {
                                         sift_rs_f2a_pcw_copy_key_filtered(
-                                            &raw mut pcw,
-                                            out_ord,
-                                            src_old,
-                                            src_root,
-                                            src_ord,
-                                            pl.rebuilt_parts,
-                                            pl.nrebuilt_parts,
-                                            src_pcur,
-                                            !has_f && pl.npatched_pcontrib == 0,
-                                            err,
+                                            SiftRsF2aPcwCopyKeyFilteredArgs {
+                                                w: &raw mut pcw,
+                                                dst_ord: out_ord,
+                                                src: src_old,
+                                                src_root,
+                                                src_ord,
+                                                skip_parts: pl.rebuilt_parts,
+                                                nskip: pl.nrebuilt_parts,
+                                                cur: src_pcur,
+                                                skip_single_part: !has_f
+                                                    && pl.npatched_pcontrib == 0,
+                                                err,
+                                            },
                                         )
                                     };
                                     if status.is_ok() {
@@ -315,16 +318,18 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                                     if status.is_ok() {
                                         status = unsafe {
                                             sift_rs_f2a_pcw_copy_key_filtered(
-                                                &raw mut pcw,
-                                                out_ord,
-                                                fresh,
-                                                &fbuf,
-                                                ford,
-                                                ptr::null(),
-                                                0,
-                                                fresh_pcur.as_mut_ptr(),
-                                                !same,
-                                                err,
+                                                SiftRsF2aPcwCopyKeyFilteredArgs {
+                                                    w: &raw mut pcw,
+                                                    dst_ord: out_ord,
+                                                    src: fresh,
+                                                    src_root: &fbuf,
+                                                    src_ord: ford,
+                                                    skip_parts: ptr::null(),
+                                                    nskip: 0,
+                                                    cur: &raw mut fresh_pcur,
+                                                    skip_single_part: !same,
+                                                    err,
+                                                },
                                             )
                                         };
                                     }
@@ -364,7 +369,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
             )
         };
     }
-    let mut em_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
+    let mut em_pool: SiftScopePoolC = FromZeros::new_zeroed();
     let mut have_em_pool = false;
     if status.is_ok() && (oldr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
         let added_grans = u64::from(snap.all_hi - snap.all_lo);
@@ -377,23 +382,23 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
             if has_unowned {
                 if added_grans == 0 || fresh_has_em {
                     status = unsafe {
-                        sift_rs_f2a_refresh_part_local_em(
+                        sift_rs_f2a_refresh_part_local_em(SiftRsF2aRefreshPartLocalEmArgs {
                             job,
                             fresh,
                             src,
                             added_grans,
                             pool_inline,
-                            em_pool.as_mut_ptr(),
-                            true,
-                            &mut have_em_pool,
+                            out_pool: &raw mut em_pool,
+                            repair_all: true,
+                            ok_out: &mut have_em_pool,
                             err,
-                        )
+                        })
                     };
                 }
                 if status.is_ok() {
                     em_finish_pool(
                         em,
-                        em_pool.as_ptr(),
+                        &raw const em_pool,
                         have_em_pool,
                         old_dm && (added_grans == 0 || fresh_dm),
                     );
@@ -404,10 +409,10 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                 if fresh.entity_month.len > 0 && oldr.entity_month.len > 0 {
                     let em_secs = [oldr.entity_month, fresh.entity_month];
                     status = unsafe {
-                        sift_rs_f2a_scpool_init(em_pool.as_mut_ptr(), cur_cx, pool_inline, err)
+                        sift_rs_f2a_scpool_init(&raw mut em_pool, cur_cx, pool_inline, err)
                     };
                     if status.is_ok() {
-                        let emp = unsafe { em_pool.assume_init_mut() };
+                        let emp = &mut em_pool;
                         emp.borrow_source = if !sinfo.output.is_null() {
                             unsafe { (*sinfo.output).borrow_source }
                         } else {
@@ -449,22 +454,22 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                 }
             } else if live_granules > added_grans && (added_grans == 0 || fresh_has_em) {
                 status = unsafe {
-                    sift_rs_f2a_refresh_partial_em(
+                    sift_rs_f2a_refresh_partial_em(SiftRsF2aRefreshPartialEmArgs {
                         job,
                         fresh,
                         src,
-                        live_granules - added_grans,
+                        live_old_grans: live_granules - added_grans,
                         added_grans,
                         pool_inline,
-                        em_pool.as_mut_ptr(),
-                        &mut have_em_pool,
+                        out_pool: &raw mut em_pool,
+                        ok_out: &mut have_em_pool,
                         err,
-                    )
+                    })
                 };
                 if status.is_ok() {
                     em_finish_pool(
                         em,
-                        em_pool.as_ptr(),
+                        &raw const em_pool,
                         have_em_pool,
                         old_dm && (added_grans == 0 || fresh_dm),
                     );
@@ -474,10 +479,10 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
             }
         }
     }
-    let mut mp_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
+    let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
     let mut mp_inited = false;
     if status.is_ok() {
-        status = unsafe { sift_rs_f2a_scpool_init(mp_pool.as_mut_ptr(), cur_cx, pool_inline, err) };
+        status = unsafe { sift_rs_f2a_scpool_init(&raw mut mp_pool, cur_cx, pool_inline, err) };
         if status.is_ok() {
             mp_inited = true;
             status = unsafe {
@@ -485,7 +490,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                     old,
                     fresh,
                     job,
-                    mp_pool.as_mut_ptr(),
+                    &raw mut mp_pool,
                     &mut em.member_postings,
                     err,
                 )
@@ -498,13 +503,13 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
     let mut eb_c = SiftErrBuf::default();
     unsafe {
         if mp_inited {
-            sift_scpool_close(mp_pool.as_mut_ptr());
+            sift_scpool_close(&raw mut mp_pool);
         }
         if track_pcontrib {
             let _ = sift_rs_f2a_pcw_close(&raw mut pcw, &mut eb_c);
         }
         if have_em_pool {
-            sift_scpool_close(em_pool.as_mut_ptr());
+            sift_scpool_close(&raw mut em_pool);
         }
         let _ = sift_rs_f2a_scope_meta_close(fresh, &mut eb_c);
         if own_scratch {

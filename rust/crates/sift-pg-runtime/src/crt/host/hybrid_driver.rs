@@ -8,7 +8,7 @@ pub use sift_pg_agg_abi::sys::hybrid_driver::{
     SiftHybridSink,
 };
 use sift_pg_agg_plan::plan::hybrid::sel::{
-    SiftGranuleSelC as CSiftGranuleSel, sift_granule_sel_compose,
+    SiftGranuleSelC as CSiftGranuleSel, SiftGranuleSelComposeArgs, sift_granule_sel_compose,
 };
 use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_GSEL_EMPTY: u32 = 0;
@@ -30,7 +30,7 @@ use crate::root::tidbridge_probe::{
 const SIFT_HYB_COL_TO_BM25: c_int = 1;
 const SIFT_HYB_BM25_TO_COL: c_int = 2;
 const SIFT_HYB_HOST_TABLE_INT: c_int =
-    sift_pg_agg_plan::plan::hybrid::state::SIFT_HYB_HOST_TABLE as c_int;
+    sift_pg_agg_plan::plan::hybrid::state::SIFT_HYB_HOST_TABLE as i32;
 const SIFT_TIDB_POINT_MAX: u64 = 256;
 const HYB_B_BYTES_PER_HIT: usize = 192;
 #[inline]
@@ -227,17 +227,17 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                         derived_covered: false,
                         offsets: [0; 64],
                     };
-                    sift_granule_sel_compose(
-                        &mut gsel,
-                        n as u32,
+                    sift_granule_sel_compose(SiftGranuleSelComposeArgs {
+                        out: &mut gsel,
+                        nrows: n as u32,
                         live,
-                        b.maybe,
-                        ptr::null(),
-                        ptr::null(),
-                        b.exact_vis,
-                        false,
-                        ptr::null_mut(),
-                    );
+                        maybe: b.maybe,
+                        scope_mask: ptr::null(),
+                        text_mask: ptr::null(),
+                        snapshot_exact: b.exact_vis,
+                        derived_ok: false,
+                        out_live: ptr::null_mut(),
+                    });
                     account_granule_sel(&mut r.stats, &gsel);
                     if gsel.kind != SIFT_GSEL_EMPTY {
                         let mut out = *b;

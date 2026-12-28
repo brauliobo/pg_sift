@@ -4,8 +4,9 @@ use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_maint::step_acct::{
-    META_FAILURES_MASK, StayLoopPolicy, StepAccountant, classify_unconnected, eval_request_worker,
-    f1_in_kind_backoff, f1_retry_at_us, maint_blocker_slug, page_write_cost, switch_segments,
+    EvalRequestWorkerArgs, META_FAILURES_MASK, StayLoopPolicy, StepAccountant,
+    classify_unconnected, eval_request_worker, f1_in_kind_backoff, f1_retry_at_us,
+    maint_blocker_slug, page_write_cost, switch_segments,
 };
 use sift_maint::step_policy::{
     BackendRelHold, BackendRelHoldTable, DrainHoldStack, REL_HELD_MAX, StepLockWatch,
@@ -49,7 +50,7 @@ pub unsafe fn sift_rs_maint_step_watch_list(out: *mut u32) -> c_int {
         for i in 0..w.nrels {
             unsafe { *out.add(i) = w.rels[i] };
         }
-        w.nrels as c_int
+        w.nrels as i32
     })
 }
 pub fn sift_rs_maint_step_cold_paced(tier: u32, first_due: i64, now: i64) -> bool {
@@ -104,7 +105,7 @@ pub fn sift_rs_vac_holds_push(db: u32, rel: u32, subxid: u32) -> c_int {
             sweep_seq: 0,
             settled: false,
         }) {
-            Some(idx) => idx as c_int,
+            Some(idx) => idx as i32,
             None => -1,
         }
     })
@@ -146,7 +147,7 @@ pub unsafe fn sift_rs_vac_holds_drain(min_subxid: u32, out: *mut CBackendRelHold
             }
         }
     }
-    n as c_int
+    n as i32
 }
 pub fn sift_rs_vac_holds_end(
     db: u32,
@@ -298,16 +299,30 @@ pub fn sift_rs_maint_acct_finalize_outcome(
 pub fn sift_rs_maint_acct_take_last_yielded() -> bool {
     STEP_ACCT.with(|a| a.borrow_mut().take_last_yielded())
 }
+#[derive(Debug)]
+pub struct SiftRsMaintAcctSnapshotArgs {
+    pub cur_wal: u64,
+    pub phase_out: *mut u32,
+    pub done_out: *mut u64,
+    pub total_out: *mut u64,
+    pub written_out: *mut u64,
+    pub objects_out: *mut u64,
+    pub wal_delta_out: *mut u64,
+    pub aux_out: *mut c_int,
+    pub horizon_out: *mut u64,
+}
 pub unsafe fn sift_rs_maint_acct_snapshot(
-    cur_wal: u64,
-    phase_out: *mut u32,
-    done_out: *mut u64,
-    total_out: *mut u64,
-    written_out: *mut u64,
-    objects_out: *mut u64,
-    wal_delta_out: *mut u64,
-    aux_out: *mut c_int,
-    horizon_out: *mut u64,
+    SiftRsMaintAcctSnapshotArgs {
+        cur_wal,
+        phase_out,
+        done_out,
+        total_out,
+        written_out,
+        objects_out,
+        wal_delta_out,
+        aux_out,
+        horizon_out,
+    }: SiftRsMaintAcctSnapshotArgs,
 ) -> bool {
     STEP_ACCT.with(|cell| {
         let a = cell.borrow();
@@ -411,18 +426,20 @@ pub fn sift_rs_maint_f1_in_backoff(
         backoff_limit_ms,
     )
 }
+#[derive(Debug)]
+pub struct SiftRsMaintEvalRequestWorkerArgs<'a0> {
+    pub now_us: i64,
+    pub maint_requested_at: i64,
+    pub meta_flags: u32,
+    pub naptime_ms: i64,
+    pub stays: bool,
+    pub p0: bool,
+    pub backoff_limit_ms: i64,
+    pub index_out: bool,
+    pub retry_at_out: &'a0 mut i64,
+}
 pub fn sift_rs_maint_eval_request_worker(
-    now_us: i64,
-    maint_requested_at: i64,
-    meta_flags: u32,
-    naptime_ms: i64,
-    stays: bool,
-    p0: bool,
-    backoff_limit_ms: i64,
-    index_out: bool,
-    retry_at_out: &mut i64,
-) -> bool {
-    let (start, retry_at) = eval_request_worker(
+    SiftRsMaintEvalRequestWorkerArgs {
         now_us,
         maint_requested_at,
         meta_flags,
@@ -431,7 +448,19 @@ pub fn sift_rs_maint_eval_request_worker(
         p0,
         backoff_limit_ms,
         index_out,
-    );
+        retry_at_out,
+    }: SiftRsMaintEvalRequestWorkerArgs<'_>,
+) -> bool {
+    let (start, retry_at) = eval_request_worker(EvalRequestWorkerArgs {
+        now_us,
+        maint_requested_at,
+        meta_flags,
+        naptime_ms,
+        stays,
+        p0,
+        backoff_limit_ms,
+        index_out,
+    });
     *retry_at_out = retry_at;
     start
 }
@@ -459,20 +488,36 @@ pub fn sift_rs_maint_stay_next_nap(
     }
     false
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsMaintSwitchSegmentsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub segs: *mut CSiftSegEntry,
+    pub cur_len: c_int,
+    pub max_segs: c_int,
+    pub old_gens: &'a0 [u64],
+    pub nold: c_int,
+    pub neu: *const CSiftSegEntry,
+    pub more: *const CSiftSegEntry,
+    pub nmore: c_int,
+    pub new_len_out: &'a1 mut c_int,
+    pub insert_at_out: &'a2 mut c_int,
+    pub ndocs_io: &'a3 mut u64,
+    pub sum_dl_io: &'a4 mut u64,
+}
 pub unsafe fn sift_rs_maint_switch_segments(
-    segs: *mut CSiftSegEntry,
-    cur_len: c_int,
-    max_segs: c_int,
-    old_gens: &[u64],
-    nold: c_int,
-    neu: *const CSiftSegEntry,
-    more: *const CSiftSegEntry,
-    nmore: c_int,
-    new_len_out: &mut c_int,
-    insert_at_out: &mut c_int,
-    ndocs_io: &mut u64,
-    sum_dl_io: &mut u64,
+    SiftRsMaintSwitchSegmentsArgs {
+        segs,
+        cur_len,
+        max_segs,
+        old_gens,
+        nold,
+        neu,
+        more,
+        nmore,
+        new_len_out,
+        insert_at_out,
+        ndocs_io,
+        sum_dl_io,
+    }: SiftRsMaintSwitchSegmentsArgs<'_, '_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         let cur_n = cur_len.max(0) as usize;
@@ -496,8 +541,8 @@ pub unsafe fn sift_rs_maint_switch_segments(
         *sum_dl_io = (*sum_dl_io)
             .wrapping_sub(outcome.sub_sum_dl)
             .wrapping_add(outcome.add_sum_dl);
-        *new_len_out = outcome.new_len as c_int;
-        *insert_at_out = outcome.insert_at as c_int;
+        *new_len_out = outcome.new_len as i32;
+        *insert_at_out = outcome.insert_at as i32;
         !outcome.overflow
     }
 }

@@ -29,19 +29,33 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 /* ---- CScan / Keyed / Fallback leaves (bm25a_leaf_cscan) ---- */
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct Bm25aCscanBeginLeafTryArgs<'a0, 'a1, 'a2> {
+    pub(crate) node: *mut c_void,
+    pub(crate) estate: *mut sift_abi::PgExecutorState,
+    pub(crate) eflags: c_int,
+    pub(crate) info_out: *mut Bm25aCScanPlanInfo,
+    pub(crate) pg_handles_out: &'a0 mut *mut c_void,
+    pub(crate) cols_out: *mut Bm25aColDesc,
+    pub(crate) cols_cap: c_int,
+    pub(crate) limit_vals_out: *mut i64,
+    pub(crate) limit_nulls_out: *mut bool,
+    pub(crate) limit_n_out: &'a1 mut c_int,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
-    node: *mut c_void,
-    estate: *mut sift_abi::PgExecutorState,
-    eflags: c_int,
-    info_out: *mut Bm25aCScanPlanInfo,
-    pg_handles_out: &mut *mut c_void,
-    cols_out: *mut Bm25aColDesc,
-    cols_cap: c_int,
-    limit_vals_out: *mut i64,
-    limit_nulls_out: *mut bool,
-    limit_n_out: &mut c_int,
-    err: &mut SiftErrBuf,
+    Bm25aCscanBeginLeafTryArgs {
+        node,
+        estate,
+        eflags,
+        info_out,
+        pg_handles_out,
+        cols_out,
+        cols_cap,
+        limit_vals_out,
+        limit_nulls_out,
+        limit_n_out,
+        err,
+    }: Bm25aCscanBeginLeafTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut a = Bm25aCall::new((
@@ -57,7 +71,7 @@ pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
         let st = bm25a_leaf_cscan(0, &mut a, err);
         if st == SiftStatus::Ok {
             *pg_handles_out = a.p[6];
-            *limit_n_out = a.i[2] as c_int;
+            *limit_n_out = a.i[2] as i32;
         }
         st
     }
@@ -112,37 +126,63 @@ pub(crate) unsafe fn bm25a_cscan_attr_append(
 }
 pub(crate) use crate::index_access::scan_exec::cscan_keyed_row_bytes_rs as bm25a_cscan_keyed_row_bytes;
 pub(crate) use crate::rank_search::sift_rank_next_k as bm25a_cscan_rank_next_k;
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct Bm25aFbPlanLeafTryArgs<'a0, 'a1> {
+    pub(crate) root: *mut HostPlannerInfo,
+    pub(crate) rel: *mut HostRelOptInfo,
+    pub(crate) best: *mut c_void,
+    pub(crate) tlist: *mut c_void,
+    pub(crate) clauses: *mut c_void,
+    pub(crate) n_out: &'a0 mut c_int,
+    pub(crate) levels: *mut u32,
+    pub(crate) pseudo: *mut bool,
+    pub(crate) rscore: *mut bool,
+    pub(crate) cap: c_int,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
-    root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
-    best: *mut c_void,
-    tlist: *mut c_void,
-    clauses: *mut c_void,
-    n_out: &mut c_int,
-    levels: *mut u32,
-    pseudo: *mut bool,
-    rscore: *mut bool,
-    cap: c_int,
-    err: &mut SiftErrBuf,
+    Bm25aFbPlanLeafTryArgs {
+        root,
+        rel,
+        best,
+        tlist,
+        clauses,
+        n_out,
+        levels,
+        pseudo,
+        rscore,
+        cap,
+        err,
+    }: Bm25aFbPlanLeafTryArgs<'_, '_>,
 ) -> SiftStatus {
     let mut a = Bm25aCall::new((root, rel, best, tlist, clauses, levels, pseudo, rscore));
     a.i[0] = i64::from(cap);
     let st = unsafe { bm25a_leaf_fb(27, &mut a, err) };
     if st == SiftStatus::Ok {
-        *n_out = a.i[1] as c_int;
+        *n_out = a.i[1] as i32;
     }
     st
 }
+pub(crate) struct Bm25aFbPublishLeafTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) root: *mut HostPlannerInfo,
+    pub(crate) rel: *mut HostRelOptInfo,
+    pub(crate) seq_total_out: &'a0 mut f64,
+    pub(crate) rel_tuples_out: &'a1 mut f64,
+    pub(crate) rel_rows_out: &'a2 mut f64,
+    pub(crate) cpu_op_out: &'a3 mut f64,
+    pub(crate) cpu_tuple_out: &'a4 mut f64,
+    pub(crate) err: &'a5 mut SiftErrBuf,
+}
 pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
-    root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
-    seq_total_out: &mut f64,
-    rel_tuples_out: &mut f64,
-    rel_rows_out: &mut f64,
-    cpu_op_out: &mut f64,
-    cpu_tuple_out: &mut f64,
-    err: &mut SiftErrBuf,
+    Bm25aFbPublishLeafTryArgs {
+        root,
+        rel,
+        seq_total_out,
+        rel_tuples_out,
+        rel_rows_out,
+        cpu_op_out,
+        cpu_tuple_out,
+        err,
+    }: Bm25aFbPublishLeafTryArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         leaf_try(

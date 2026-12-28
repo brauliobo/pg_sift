@@ -17,13 +17,13 @@ use crate::{host::types::CColIn, host::types::CGranuleDesc};
 use crate::{host::types::CGranuleIn, host::types::CGranuleView};
 use crate::{pg_prim::sift_cpg_pfree, pg_prim::sift_cpg_strinfo_init};
 use core::ffi::{c_char, c_int};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::{SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::{
     abi::CSiftStrCell as CStrCell, abi::SiftChunkRef as CChunkRef,
     abi::SiftGranuleDict as CGranuleDict,
@@ -67,7 +67,7 @@ fn encode_and_open(
 ) -> Result<EncodedGranule, SiftError> {
     unsafe {
         let mut gin = CGranuleIn::default();
-        gin.nrows = tids.len() as c_int;
+        gin.nrows = tids.len() as i32;
         gin.ncols = 1;
         gin.tid = tids.as_ptr();
         gin.cols = col;
@@ -102,16 +102,16 @@ fn encode_and_open(
             v
         };
         let desc_val = desc;
-        let mut view = MaybeUninit::<CGranuleView>::zeroed();
+        let mut view: CGranuleView = FromZeros::new_zeroed();
         sift_rs_granule_open(
             raw.as_ptr().cast(),
             desc_val.data_len,
             &desc_val,
-            view.as_mut_ptr(),
+            &raw mut view,
         )?;
         Ok(EncodedGranule {
             raw,
-            view: view.assume_init(),
+            view: view,
             bytes,
         })
     }
@@ -137,7 +137,7 @@ fn framed_case_failures(
             n
         ];
         if is_str {
-            sift_rs_granule_strs_range(v, 0, 0, n as c_int, true, ws.as_mut_ptr())?;
+            sift_rs_granule_strs_range(v, 0, 0, n as i32, true, ws.as_mut_ptr())?;
             for r in 0..n {
                 if ws[r].isnull != nl[r] {
                     failures += 1;
@@ -192,8 +192,8 @@ fn framed_case_failures(
                 sift_rs_granule_strs_range(
                     v,
                     0,
-                    from as c_int,
-                    to as c_int,
+                    from as i32,
+                    to as i32,
                     false,
                     slice.as_mut_ptr(),
                 )?;
@@ -461,7 +461,7 @@ fn point_case_failures(
                 let mut so = vec![empty; k.max(1)];
                 let mut fo = vec![empty; n];
                 sift_rs_granule_point_strs(v, 0, rows.as_ptr(), k as u16, so.as_mut_ptr())?;
-                sift_rs_granule_strs_range(v, 0, 0, n as c_int, true, fo.as_mut_ptr())?;
+                sift_rs_granule_strs_range(v, 0, 0, n as i32, true, fo.as_mut_ptr())?;
                 for j in 0..k {
                     if !cell_same(&so[j], &fo[rows[j] as usize]) {
                         failures += 1;
@@ -470,8 +470,8 @@ fn point_case_failures(
                 let mut pc = vec![0u32; k.max(1)];
                 let mut fc = vec![0u32; n];
                 let mut pn = vec![false; k.max(1)];
-                let mut fd = MaybeUninit::<CGranuleDict>::zeroed();
-                let mut pd = MaybeUninit::<CGranuleDict>::zeroed();
+                let mut fd: CGranuleDict = FromZeros::new_zeroed();
+                let mut pd: CGranuleDict = FromZeros::new_zeroed();
                 let mut fcoded = false;
                 let mut pcoded = false;
                 sift_rs_granule_str_codes_cap(
@@ -480,7 +480,7 @@ fn point_case_failures(
                     fc.as_mut_ptr(),
                     u32::MAX,
                     fn_arr.as_mut_ptr(),
-                    fd.as_mut_ptr(),
+                    &raw mut fd,
                     &mut fcoded,
                 )?;
                 sift_rs_granule_point_str_codes(
@@ -490,7 +490,7 @@ fn point_case_failures(
                     k as u16,
                     pc.as_mut_ptr(),
                     pn.as_mut_ptr(),
-                    pd.as_mut_ptr(),
+                    &raw mut pd,
                     &mut pcoded,
                 )?;
                 if !fcoded {
@@ -500,7 +500,7 @@ fn point_case_failures(
                 } else if !pcoded {
                     failures += 1;
                 } else {
-                    let (fd_v, pd_v) = (fd.assume_init(), pd.assume_init());
+                    let (fd_v, pd_v) = (fd, pd);
                     if pd_v.n != fd_v.n {
                         failures += 1;
                     }

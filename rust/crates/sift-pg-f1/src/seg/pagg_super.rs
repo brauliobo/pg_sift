@@ -7,7 +7,7 @@ use crate::core::SIFT_PAGEMASK_WORDS;
 pub use crate::maint::pick::SiftCSbSpanC;
 use crate::pagg::types::SiftCSuperLeafC;
 use crate::seg::core::seg_read_impl;
-use crate::seg::pagg::{seg_pagg_header_impl, seg_unit_blob_part};
+use crate::seg::pagg::{SegUnitBlobPartArgs, seg_pagg_header_impl, seg_unit_blob_part};
 use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
 use crate::table::host_helpers::{host_alloc, host_free};
@@ -254,19 +254,19 @@ pub(crate) unsafe fn super_blob(
             SuperPart::Rollup => (x + xe, u64::MAX),
         };
         let sdir = (*pv.pagg).lagg_off(((*pv.pagg).ncols as usize) + 4);
-        seg_unit_blob_part(
+        seg_unit_blob_part(SegUnitBlobPartArgs {
             seg,
-            hr.nsu,
-            k,
-            sdir + hr.cubedir_off,
-            hr.cube_bytes,
-            &mut pv.supdir,
-            &mut pv.supbuf,
-            &mut pv.supcap,
+            n: hr.nsu,
+            u: k,
+            dir_off: sdir + hr.cubedir_off,
+            bytes: hr.cube_bytes,
+            dir: &mut pv.supdir,
+            buf: &mut pv.supbuf,
+            cap: &mut pv.supcap,
             from,
             to,
             len_out,
-        )
+        })
     }
 }
 pub(crate) unsafe fn cseg_super_rollup_impl(
@@ -326,19 +326,19 @@ pub(crate) unsafe fn super_sets_part(
                 (*pv.super_hdr).nsu,
                 (*pv.pagg).lagg_off(((*pv.pagg).ncols as usize) + 4),
             );
-            let b = seg_unit_blob_part(
+            let b = seg_unit_blob_part(SegUnitBlobPartArgs {
                 seg,
-                nsu,
-                k,
-                sdir + pv.setsat,
-                pv.setsbytes,
-                &mut pv.setsdir,
-                &mut pv.setsbuf,
-                &mut pv.setscap,
-                0,
-                u64::MAX,
+                n: nsu,
+                u: k,
+                dir_off: sdir + pv.setsat,
+                bytes: pv.setsbytes,
+                dir: &mut pv.setsdir,
+                buf: &mut pv.setsbuf,
+                cap: &mut pv.setscap,
+                from: 0,
+                to: u64::MAX,
                 len_out,
-            )?;
+            })?;
             if b.is_null() {
                 return Ok(ptr::null());
             }

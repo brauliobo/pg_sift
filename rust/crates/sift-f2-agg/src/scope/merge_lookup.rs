@@ -639,17 +639,30 @@ pub const fn scope_shape_nbins(dim_bins: bool, bin_w0: u64, bin_w1: u64) -> usiz
     }
 }
 
+#[derive(Debug)]
+pub struct ScopeRecLayoutArgs {
+    pub nk: u32,
+    pub nmeas: usize,
+    pub minmax: bool,
+    pub dim_bins: bool,
+    pub nbins: usize,
+    pub gm_sz: usize,
+    pub ge_sz: usize,
+    pub gb_sz: usize,
+}
 /// Computes the byte offsets and total size of a packed scope record.
 #[inline]
 pub const fn scope_rec_layout(
-    nk: u32,
-    nmeas: usize,
-    minmax: bool,
-    dim_bins: bool,
-    nbins: usize,
-    gm_sz: usize,
-    ge_sz: usize,
-    gb_sz: usize,
+    ScopeRecLayoutArgs {
+        nk,
+        nmeas,
+        minmax,
+        dim_bins,
+        nbins,
+        gm_sz,
+        ge_sz,
+        gb_sz,
+    }: ScopeRecLayoutArgs,
 ) -> ScopeRecLayout {
     let cnt_off = (nk as usize) * 8;
     let gm_off = ((nk as usize) + 1) * 8;

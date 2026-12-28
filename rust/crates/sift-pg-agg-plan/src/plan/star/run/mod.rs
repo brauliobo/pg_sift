@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::plan::abi::star::{
@@ -21,7 +22,6 @@ use crate::plan::star::lazy::exec::star_lazy_try;
 use crate::plan::star::leaves::{dim_leaves_close, dim_leaves_next};
 use crate::plan::star::probe::sift_star_dim_splits;
 use core::ffi::{c_int, c_void};
-use core::mem;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
@@ -151,7 +151,7 @@ pub unsafe fn star_fill_shape(
     d: usize,
     budget: u64,
 ) -> Result<CSiftStarShape, SiftError> {
-    let mut sh: CSiftStarShape = unsafe { mem::zeroed() };
+    let mut sh: CSiftStarShape = FromZeros::new_zeroed();
     let _ =
         star_leaves::star_shape_of(x.cast_mut().cast(), d as u64, budget, (&raw mut sh).cast())?;
     Ok(sh)
@@ -220,7 +220,7 @@ pub fn star_dim_budget_impl(r_u64: *mut c_void, d: usize) -> Result<u64, SiftErr
         let mut has_found = [false; SIFT_STAR_MAX_DIMS];
         let mut dim_bytes = [0u64; SIFT_STAR_MAX_DIMS];
         let mut min_hash = [0u64; SIFT_STAR_MAX_DIMS];
-        let mut sh: CSiftStarShape = mem::zeroed();
+        let mut sh: CSiftStarShape = FromZeros::new_zeroed();
         for e in 0..ndims {
             has_found[e] = !r.found[e].is_null();
             dim_bytes[e] = r.dim[e].bytes;
@@ -239,15 +239,17 @@ pub fn star_dim_budget_impl(r_u64: *mut c_void, d: usize) -> Result<u64, SiftErr
         let dense_shape = star_leaves::star_dense_shape((&raw const sh).cast_mut().cast())? != 0;
         let room = star_leaves::budget_room(r.exec_budget, r.tracked_dim)?;
         Ok(star_dim_budget(
-            r.budget.min(room),
-            ndims,
-            d,
-            &r.have[..ndims],
-            &has_found[..ndims],
-            &dim_bytes[..ndims],
-            &min_hash[..ndims],
-            dense_shape,
-            MAX_ALLOC_SIZE,
+            sift_planner::star_run_plan::StarDimBudgetArgs {
+                lim: r.budget.min(room),
+                ndims,
+                d,
+                have: &r.have[..ndims],
+                has_found: &has_found[..ndims],
+                dim_bytes: &dim_bytes[..ndims],
+                min_hash_bytes: &min_hash[..ndims],
+                target_is_dense: dense_shape,
+                max_alloc_size: MAX_ALLOC_SIZE,
+            },
         ))
     }
 }
@@ -293,7 +295,7 @@ fn build_dim_run_info(
     unsafe {
         let x = &*r.x;
         let ndims = x.ndims as usize;
-        let mut out: [StarDimRunInfo; SIFT_STAR_MAX_DIMS] = mem::zeroed();
+        let mut out = [StarDimRunInfo::default(); SIFT_STAR_MAX_DIMS];
         for d in 0..ndims {
             out[d] = StarDimRunInfo {
                 mode: x.dim[d].mode,
@@ -314,19 +316,21 @@ pub fn star_joins_none_impl(r: &CSiftAggStarRun) -> Result<bool, SiftError> {
     let (dims, ndims) = build_dim_run_info(r)?;
     let x = unsafe { &*r.x };
     Ok(star_joins_none(
-        &dims[..ndims],
-        x.nmain as usize,
-        x.elem.semi,
-        x.td_after as usize,
-        x.empty_reads,
-        x.probe_empty,
-        r.pair_empty,
-        x.quals_first,
-        x.key_raises,
-        x.dim_empty_none,
-        x.dim_null_skips_fact,
-        x.td_empty_none,
-        x.td_empty_any_row,
+        sift_planner::star_run_plan::StarJoinsNoneArgs {
+            dims: &dims[..ndims],
+            nmain: x.nmain as usize,
+            elem_semi: x.elem.semi,
+            td_after: x.td_after as usize,
+            empty_reads: x.empty_reads,
+            probe_empty: x.probe_empty,
+            pair_empty: r.pair_empty,
+            quals_first: x.quals_first,
+            key_raises: x.key_raises,
+            dim_empty_none: x.dim_empty_none,
+            dim_null_skips_fact: x.dim_null_skips_fact,
+            td_empty_none: x.td_empty_none,
+            td_empty_any_row: x.td_empty_any_row,
+        },
     ))
 }
 fn star_dim_none_empty_impl(r: &CSiftAggStarRun) -> Result<bool, SiftError> {
@@ -348,16 +352,18 @@ pub fn star_filters_fact_impl(r_u64: *mut c_void, d: usize) -> Result<bool, Sift
         }
         let x = &*r.x;
         Ok(star_filters_fact(
-            &dims[..ndims],
-            d,
-            x.nmain as usize,
-            x.elem.semi,
-            x.td_after as usize,
-            x.unnest,
-            x.empty_reads,
-            x.quals_first,
-            x.key_raises,
-            x.cut_equi_only,
+            sift_planner::star_run_plan::StarFiltersFactArgs {
+                dims: &dims[..ndims],
+                d,
+                nmain: x.nmain as usize,
+                elem_semi: x.elem.semi,
+                td_after: x.td_after as usize,
+                unnest: x.unnest,
+                empty_reads: x.empty_reads,
+                quals_first: x.quals_first,
+                key_raises: x.key_raises,
+                cut_equi_only: x.cut_equi_only,
+            },
         ))
     }
 }

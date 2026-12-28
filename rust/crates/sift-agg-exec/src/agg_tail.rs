@@ -25,20 +25,34 @@ pub(crate) const SAGG_V_INT8: u32 = 8;
 pub(crate) const SIFT_AGG_SCALE_DATUM: i32 = -1;
 const SIFT_AGG_JOINED_DIM: i32 = 16;
 
+#[derive(Debug)]
+pub struct IsPlainDateColArgs {
+    pub derive: i32,
+    pub src: u32,
+    pub attno: i32,
+    pub scale: i32,
+    pub jleaf: i32,
+    pub jtype: bool,
+    pub jsonb_cast: bool,
+    pub jmember: i32,
+    pub jint: bool,
+    pub typid: u32,
+}
 /// Checks whether a `SiftAggCol` is a plain native `DATE` table attribute (`month_shift.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn is_plain_date_col(
-    derive: i32,
-    src: u32,
-    attno: i32,
-    scale: i32,
-    jleaf: i32,
-    jtype: bool,
-    jsonb_cast: bool,
-    jmember: i32,
-    jint: bool,
-    typid: u32,
+    IsPlainDateColArgs {
+        derive,
+        src,
+        attno,
+        scale,
+        jleaf,
+        jtype,
+        jsonb_cast,
+        jmember,
+        jint,
+        typid,
+    }: IsPlainDateColArgs,
 ) -> bool {
     derive == 0
         && src == SAGG_SRC_ATTR
@@ -52,20 +66,34 @@ pub const fn is_plain_date_col(
         && typid == DATEOID
 }
 
+#[derive(Debug)]
+pub struct RdimIvPayOkArgs {
+    pub derive: i32,
+    pub src: u32,
+    pub dim: i32,
+    pub rdim: i32,
+    pub slot: i32,
+    pub typid: u32,
+    pub scale: i32,
+    pub rdim_mode: u32,
+    pub rdim_npay: i32,
+    pub rdim_ptype: u32,
+}
 /// Checks whether a `SiftAggCol` is a valid range-dim interval/int4 payload column (`month_shift.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn rdim_iv_pay_ok(
-    derive: i32,
-    src: u32,
-    dim: i32,
-    rdim: i32,
-    slot: i32,
-    typid: u32,
-    scale: i32,
-    rdim_mode: u32,
-    rdim_npay: i32,
-    rdim_ptype: u32,
+    RdimIvPayOkArgs {
+        derive,
+        src,
+        dim,
+        rdim,
+        slot,
+        typid,
+        scale,
+        rdim_mode,
+        rdim_npay,
+        rdim_ptype,
+    }: RdimIvPayOkArgs,
 ) -> bool {
     derive == 0
         && src == SAGG_SRC_DIM
@@ -130,21 +158,37 @@ pub enum CellsKeyAction {
     CheckMonthOrColDims = 3,
 }
 
+#[derive(Debug)]
+pub struct CellsF2ClassifyKeyArgs {
+    pub allow_month: bool,
+    pub rdim: i32,
+    pub ldim: i32,
+    pub kdim: i32,
+    pub derive: i32,
+    pub src: u32,
+    pub dim: i32,
+    pub scale: i32,
+    pub is_native: bool,
+    pub is_generic: bool,
+    pub has_bin: bool,
+    pub attr_key_ok: bool,
+}
 /// Classifies one key in `sift_agg_elem_cells_ok_f2` (`src/agg/unnest/cells.c`).
-#[allow(clippy::too_many_arguments)]
 pub const fn cells_f2_classify_key(
-    allow_month: bool,
-    rdim: i32,
-    ldim: i32,
-    kdim: i32,
-    derive: i32,
-    src: u32,
-    dim: i32,
-    scale: i32,
-    is_native: bool,
-    is_generic: bool,
-    has_bin: bool,
-    attr_key_ok: bool,
+    CellsF2ClassifyKeyArgs {
+        allow_month,
+        rdim,
+        ldim,
+        kdim,
+        derive,
+        src,
+        dim,
+        scale,
+        is_native,
+        is_generic,
+        has_bin,
+        attr_key_ok,
+    }: CellsF2ClassifyKeyArgs,
 ) -> CellsKeyAction {
     if rdim >= 0
         && derive == 0

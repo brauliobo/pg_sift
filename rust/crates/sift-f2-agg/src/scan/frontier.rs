@@ -177,19 +177,33 @@ pub struct OrdWin {
     pub hi: u16,
 }
 
+#[derive(Debug)]
+pub struct OrdRowCmpKeysArgs<'a0, 'a1, 'a2, 'a3> {
+    pub nkey: usize,
+    pub desc: &'a0 [bool],
+    pub nulls_first: &'a1 [bool],
+    pub a_keys: &'a2 [i64],
+    pub a_knull: u8,
+    pub a_tid: u64,
+    pub b_keys: &'a3 [i64],
+    pub b_knull: u8,
+    pub b_tid: u64,
+}
 /// Compares two ordered-scan rows by `(key[..nkey], knull, tid)` under per-key
 /// `(desc, nulls_first)` (`ord_cursor.c:ord_row_cmp`).
 #[inline]
 pub fn ord_row_cmp_keys(
-    nkey: usize,
-    desc: &[bool],
-    nulls_first: &[bool],
-    a_keys: &[i64],
-    a_knull: u8,
-    a_tid: u64,
-    b_keys: &[i64],
-    b_knull: u8,
-    b_tid: u64,
+    OrdRowCmpKeysArgs {
+        nkey,
+        desc,
+        nulls_first,
+        a_keys,
+        a_knull,
+        a_tid,
+        b_keys,
+        b_knull,
+        b_tid,
+    }: OrdRowCmpKeysArgs<'_, '_, '_, '_>,
 ) -> i32 {
     for k in 0..nkey {
         let na = ((a_knull >> k) & 1) != 0;

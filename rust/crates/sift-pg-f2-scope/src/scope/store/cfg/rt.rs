@@ -23,8 +23,8 @@ use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_path_leaf;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_plain_leaf;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_parse_measure_token;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_ring_kind;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_select_auto;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_validate_measures;
+use crate::scope::store::cfg::hooks::{SiftRsF2bCfgSelectAutoArgs, sift_rs_f2b_cfg_select_auto};
 use crate::scope::store::cfg::structs::CColDef;
 use crate::scope::store::cfg::structs::CColRelScope;
 use crate::scope::store::cfg::structs::CF2Store;
@@ -304,15 +304,27 @@ unsafe fn add_cfg_meas(st: &CF2Store, sc: &mut CScopeCfgFull, lf: i32, cut: *con
     }
 }
 
-unsafe fn cfg_init(
+struct CfgInitArgs<'a0, 'a1> {
     rel: *mut HostRel,
     st_ptr: *const sift_pg_table::types::CSiftF2Store,
     ord: i32,
     sp: *const CScopeKeyDecl,
     ml: i32,
     tl: i32,
-    sc: &mut CScopeCfgFull,
-    err: &mut SiftErrBuf,
+    sc: &'a0 mut CScopeCfgFull,
+    err: &'a1 mut SiftErrBuf,
+}
+unsafe fn cfg_init(
+    CfgInitArgs {
+        rel,
+        st_ptr,
+        ord,
+        sp,
+        ml,
+        tl,
+        sc,
+        err,
+    }: CfgInitArgs<'_, '_>,
 ) -> SiftStatus {
     let st = unsafe { &*st_ptr.cast::<CF2Store>() };
     let m = unsafe { &*(*st.schema).cols.add(ml as usize) };
@@ -376,21 +388,21 @@ unsafe fn cfg_auto(
     let mut dims_out = [0i32; SIFT_SCOPE_DIMS_CAP];
     let (mut nmeas, mut ndims) = (0u32, 0u32);
     unsafe {
-        sift_rs_f2b_cfg_select_auto(
-            &cols[..ncols],
-            sc.member_leaf,
-            sc.time_leaf,
-            ad,
-            am,
-            u32::from(sc.shape.nmeas),
-            u32::from(sc.shape.ndims),
-            SIFT_SCOPE_MEAS_CAP as u32,
-            SIFT_SCOPE_DIMS_CAP as u32,
-            meas_out.as_mut_ptr(),
-            &mut nmeas,
-            dims_out.as_mut_ptr(),
-            &mut ndims,
-        );
+        sift_rs_f2b_cfg_select_auto(SiftRsF2bCfgSelectAutoArgs {
+            cols: &cols[..ncols],
+            member_leaf: sc.member_leaf,
+            time_leaf: sc.time_leaf,
+            auto_dims: ad,
+            auto_meas: am,
+            cur_nmeas: u32::from(sc.shape.nmeas),
+            cur_ndims: u32::from(sc.shape.ndims),
+            meas_cap: SIFT_SCOPE_MEAS_CAP as u32,
+            dims_cap: SIFT_SCOPE_DIMS_CAP as u32,
+            meas_out: meas_out.as_mut_ptr(),
+            nmeas_out: &mut nmeas,
+            dims_out: dims_out.as_mut_ptr(),
+            ndims_out: &mut ndims,
+        });
     }
     for &lf in &meas_out[..nmeas as usize] {
         let cut = unsafe { sift_f2b_hook_cfg_measure_cuts(core::ptr::from_ref(sc).cast(), lf) };
@@ -467,7 +479,18 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_build(
     } else {
         unsafe { sift_pg_scope_time_leaf((*st.schema).cols, st.ncols) }
     };
-    crate::try_status!(unsafe { cfg_init(rel, st_ptr, ord, sp, ml, tl, sc, err) });
+    crate::try_status!(unsafe {
+        cfg_init(CfgInitArgs {
+            rel,
+            st_ptr,
+            ord,
+            sp,
+            ml,
+            tl,
+            sc,
+            err,
+        })
+    });
     sc.buckets = st.spec.preagg_decl.cast();
     unsafe { cfg_auto(st_ptr, sc, true, true) };
     SiftStatus::Ok
@@ -502,15 +525,27 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_validate_opt(
     }
 }
 
+pub(crate) struct SiftF2bHookCfgOptionsRunArgs {
+    pub(crate) base: *mut c_void,
+    pub(crate) st_ptr: *const sift_pg_table::types::CSiftF2Store,
+    pub(crate) ord: i32,
+    pub(crate) opt_ptr: *const CScopeOptions,
+    pub(crate) sc_ptr: *mut CScopeCfgFull,
+    pub(crate) mok: bool,
+    pub(crate) ok_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
-    base: *mut c_void,
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
-    ord: i32,
-    opt_ptr: *const CScopeOptions,
-    sc_ptr: *mut CScopeCfgFull,
-    mok: bool,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftF2bHookCfgOptionsRunArgs {
+        base,
+        st_ptr,
+        ord,
+        opt_ptr,
+        sc_ptr,
+        mok,
+        ok_out,
+        err,
+    }: SiftF2bHookCfgOptionsRunArgs,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -542,16 +577,16 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
         if opt.topk < 0 || opt.topk > SIFT_SCOPE_TOPK_CAP as i32 {
             return bad_num(c"topk", opt.topk);
         }
-        crate::try_status!(cfg_init(
-            base.cast(),
+        crate::try_status!(cfg_init(CfgInitArgs {
+            rel: base.cast(),
             st_ptr,
             ord,
-            opt.spec.cast(),
-            mem,
-            tm,
+            sp: opt.spec.cast(),
+            ml: mem,
+            tl: tm,
             sc,
-            &mut *err
-        ));
+            err: &mut *err
+        }));
         sc.topk = if opt.topk > 0 {
             opt.topk
         } else {

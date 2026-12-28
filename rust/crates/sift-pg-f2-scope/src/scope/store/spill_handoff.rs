@@ -22,6 +22,7 @@ pub struct CSiftScopePoolBudget {
     pub limit: u64,
     pub live_cx: *mut HostMemCtx,
 }
+sift_pg_base::from_zeros!(CSiftScopePoolBudget);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftHandoffWriter {

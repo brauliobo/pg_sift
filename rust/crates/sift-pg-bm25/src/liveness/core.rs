@@ -19,6 +19,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 const PAGE_RANK_WORDS: usize = SIFT_MAX_OFFSET.div_ceil(64);
 pub(super) const SIFT_DEAD_RECOUNT_PCT: u64 = 5;
@@ -178,7 +179,7 @@ pub(super) unsafe fn live2_mask(
             *mask.add(k) &= rw;
             n += pc64(*mask.add(k));
         }
-        Ok(n as c_int)
+        Ok(n as i32)
     }
 }
 unsafe fn sum_grp_page_masks(
@@ -290,7 +291,7 @@ pub(crate) unsafe fn seg_page_mask_live_rs(
                 .add(usize::from(ix.maskidx[page]) * SIFT_OFFMASK_WORDS),
             bits,
             ((dc.rank_base % 8) as u32) + ix.before[page],
-            nw as c_int,
+            nw as i32,
         );
         if nw < SIFT_OFFMASK_WORDS {
             ptr::write_bytes(mask.add(nw), 0, SIFT_OFFMASK_WORDS - nw);
@@ -331,7 +332,7 @@ unsafe fn live_sb_offsets(
             rows,
             bits,
             (dc.rank_base % 8) as u32,
-            (np * nw) as c_int,
+            (np * nw) as i32,
         );
         dm.live_om_ok = true;
         Ok(rows)
@@ -347,7 +348,7 @@ pub(crate) unsafe fn seg_live_rows_rs(
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
             return live2_rows_rs(seg, sb, err);
         }
-        let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         if !seg_docs_rs(seg, sb, &mut dc, err)? {
             return Ok(ptr::null());
         }
@@ -375,7 +376,7 @@ pub(crate) unsafe fn seg_live_count_rs(
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
             return live2_count(seg, g, pages, err);
         }
-        let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         if !seg_docs_rs(seg, g.gid, &mut dc, err)? {
             return Ok(0);
         }

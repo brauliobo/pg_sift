@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CTREE_MAGIC, SIFT_SCOPE_CTREE_VER_OPT_SPLIT};
 use sift_f2_scope_store::ctree_flip_exec::{
-    CtreeChunkWire, CtreeHdrWire, P1DimCandidate, P1DimColStats, PackedRangeWire,
-    fast_flip_find_meta_hdr_in_hraw, fast_flip_inplace_span, handoff_gen_stays,
+    CtreeChunkWire, CtreeHdrWire, FastFlipInplaceSpanArgs, P1DimCandidate, P1DimColStats,
+    PackedRangeWire, fast_flip_find_meta_hdr_in_hraw, fast_flip_inplace_span, handoff_gen_stays,
     select_p1_dim_candidates, validate_ctree_hdr_prefix,
 };
 use sift_f2_scope_store::cur_twohop_exec::{
@@ -15,27 +15,29 @@ use sift_f2_scope_store::cur_twohop_exec::{
 };
 use sift_f2_scope_store::delta_plan::SpanBounds;
 use sift_f2_scope_store::dims_slot_ent_exec::{
-    DimColMeta, DimInferAction, EntColumns, check_single_day_time_zone, classify_dim_candidate,
-    dim_needs_zones, dim_reads_leaf, mark_project_want_base, plan_header_batch, scan_ring_entries,
-    scan_stride_entries, select_granule_cube_rows, validate_explicit_dim_list,
+    DimColMeta, DimInferAction, EntColumns, MarkProjectWantBaseArgs, check_single_day_time_zone,
+    classify_dim_candidate, dim_needs_zones, dim_reads_leaf, mark_project_want_base,
+    plan_header_batch, scan_ring_entries, scan_stride_entries, select_granule_cube_rows,
+    validate_explicit_dim_list,
 };
 use sift_f2_scope_store::hooks_exec::{
-    ImpactPartInfo, InputSliceSummary, L1NodeShift, MapKeyCount, SIFT_L1_CELL_REL, SIFT_L1_REL_OFF,
+    ApplyPairImpactArgs, ComputeBaseImpactArgs, ImpactPartInfo, InputSliceSummary, L1NodeShift,
+    LineageEvalRetiredLosslessArgs, MapKeyCount, SIFT_L1_CELL_REL, SIFT_L1_REL_OFF,
     SIFT_SCOPE_MEAS_CAP, apply_pair_impact, compute_base_impact, fast_flip_plan_fill,
     handoff_patch_l1_node, handoff_remap_l0_slices_bytes, input_slice_accum_part,
     lineage_check_has_folded, lineage_eval_retired_lossless, lineage_prune_keep_mask,
     map_key_try_append, plan_input_slice_take, rank_and_finalize_map_measures, validate_map_key,
 };
 use sift_f2_scope_store::hooks_exec2::{
-    AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows,
-    build_obj_from_meta_flat, classify_readiness_retired, cow_select_unretained_extents,
-    cow_validate_root_hdr, diff_absorbed_cells, is_plain_measure_leaf, match_granule_member_batch,
-    pair_pages_index_layout, pair_share_scan_stats, plan_v3_partition_scan, sort_dedup_member_keys,
-    verify_absorbed_subset,
+    AbsorbedCellRec, CowExtentRef, CowValidateRootHdrArgs, V3ManifestItem, V3PartDirItem,
+    absorb_fresh_dead_rows, build_obj_from_meta_flat, classify_readiness_retired,
+    cow_select_unretained_extents, cow_validate_root_hdr, diff_absorbed_cells,
+    is_plain_measure_leaf, match_granule_member_batch, pair_pages_index_layout,
+    pair_share_scan_stats, plan_v3_partition_scan, sort_dedup_member_keys, verify_absorbed_subset,
 };
 use sift_f2_scope_store::over_exec::{
-    collect_unique_sorted_nonnull_i64, match_cached_slab_tids, probe_members_against_keys,
-    rowset_next_cap, span_meets_entry_bounds,
+    SpanMeetsEntryBoundsArgs, collect_unique_sorted_nonnull_i64, match_cached_slab_tids,
+    probe_members_against_keys, rowset_next_cap, span_meets_entry_bounds,
 };
 use sift_f2_scope_store::refresh_exec::{
     compute_maint_lru_slots, compute_storage_refresh_cap, find_restamp_hdr_offset,
@@ -179,26 +181,30 @@ fn test_lineage_folded_lossless_prune_and_flip_fill() {
     assert_eq!(rows, 18);
 
     assert!(lineage_eval_retired_lossless(
-        &[1, 2],
-        &[10, 11],
-        &[0],
-        &[&[1]],
-        0x7,
-        &[0],
-        &[&[2]],
-        &[&[11]],
-        0x7,
+        LineageEvalRetiredLosslessArgs {
+            retired: &[1, 2],
+            added: &[10, 11],
+            xform_flags: &[0],
+            xform_srcs: &[&[1]],
+            xform_bad_mask: 0x7,
+            legacy_flags: &[0],
+            legacy_olds: &[&[2]],
+            legacy_news: &[&[11]],
+            legacy_bad_mask: 0x7
+        }
     ));
     assert!(!lineage_eval_retired_lossless(
-        &[1],
-        &[10],
-        &[1],
-        &[&[1]],
-        0x7,
-        &[],
-        &[],
-        &[],
-        0x7,
+        LineageEvalRetiredLosslessArgs {
+            retired: &[1],
+            added: &[10],
+            xform_flags: &[1],
+            xform_srcs: &[&[1]],
+            xform_bad_mask: 0x7,
+            legacy_flags: &[],
+            legacy_olds: &[],
+            legacy_news: &[],
+            legacy_bad_mask: 0x7
+        }
     ));
 
     let (keep, kept) = lineage_prune_keep_mask(&[1], &[&[1], &[2], &[99]], &[&[2], &[3], &[100]]);
@@ -236,14 +242,36 @@ fn test_impact_and_input_slice_budget() {
             has_col_delta: false,
         },
     ];
-    let b = compute_base_impact(&[10], &[10], &parts, false, 0, false, 0, 128, 0);
+    let b = compute_base_impact(ComputeBaseImpactArgs {
+        all_added_gens: &[10],
+        dirty_added_gens: &[10],
+        parts: &parts,
+        have_handoff: false,
+        nretired: 0,
+        any_col_delta: false,
+        meta_part_dir_len: 0,
+        meta_hdr_bytes: 128,
+        ledger_first_nbytes: 0,
+    });
     assert_eq!(b.dirty_parts, 2);
     assert_eq!(b.dirty_granules, 6);
     assert_eq!(b.dirty_rows, 110);
     assert_eq!(b.est_rewrite_bytes, 4096 + 4000);
 
-    let (tc, dc, dg, dr, eb) =
-        apply_pair_impact(6, 110, 8096, 1, 5, 20, 3, 2048, 4, 100, 1000, 65536);
+    let (tc, dc, dg, dr, eb) = apply_pair_impact(ApplyPairImpactArgs {
+        cur_dirty_granules: 6,
+        cur_dirty_rows: 110,
+        cur_est_bytes: 8096,
+        kind: 1,
+        changed_n: 5,
+        ocr_nchunks: 20,
+        marked_dirty_chunks: 3,
+        marked_est_bytes: 2048,
+        ndirty_keys: 4,
+        meta_nkeys: 100,
+        total_linked_rows: 1000,
+        total_derived_bytes: 65536,
+    });
     assert_eq!((tc, dc, dg, dr, eb), (20, 3, 9, 150, 10144));
 
     let (take, bytes) = plan_input_slice_take(&[4096, 16384, 16384], 8192, 25000);
@@ -327,14 +355,50 @@ fn test_absorb_cow_v3_scan_pairs_and_readiness() {
     );
     assert_eq!(drop, vec![1]);
     assert_eq!(
-        cow_validate_root_hdr(1, 1, 4, 2, 16, 1, 1, 32, 24, 32 + 96),
+        cow_validate_root_hdr(CowValidateRootHdrArgs {
+            magic: 1,
+            expected_magic: 1,
+            nextents: 4,
+            min_ext: 2,
+            max_ext: 16,
+            first_gen: 1,
+            owner_gen: 1,
+            hdr_bytes: 32,
+            ext_bytes: 24,
+            sec_len: 32 + 96
+        }),
         0
     );
     assert_eq!(
-        cow_validate_root_hdr(2, 1, 4, 2, 16, 1, 1, 32, 24, 32 + 96),
+        cow_validate_root_hdr(CowValidateRootHdrArgs {
+            magic: 2,
+            expected_magic: 1,
+            nextents: 4,
+            min_ext: 2,
+            max_ext: 16,
+            first_gen: 1,
+            owner_gen: 1,
+            hdr_bytes: 32,
+            ext_bytes: 24,
+            sec_len: 32 + 96
+        }),
         1
     );
-    assert_eq!(cow_validate_root_hdr(1, 1, 4, 2, 16, 1, 1, 32, 24, 64), 2);
+    assert_eq!(
+        cow_validate_root_hdr(CowValidateRootHdrArgs {
+            magic: 1,
+            expected_magic: 1,
+            nextents: 4,
+            min_ext: 2,
+            max_ext: 16,
+            first_gen: 1,
+            owner_gen: 1,
+            hdr_bytes: 32,
+            ext_bytes: 24,
+            sec_len: 64
+        }),
+        2
+    );
 
     let pdirs = [
         V3PartDirItem {
@@ -479,24 +543,24 @@ fn test_refresh_ctree_cur_over_and_dims_helpers() {
     assert_eq!(cfg_cuts[0], [1.0, 2.0]);
 
     assert_eq!(rowset_next_cap(0, 0, 10), Some(10));
-    assert!(span_meets_entry_bounds(
-        SpanBounds {
+    assert!(span_meets_entry_bounds(SpanMeetsEntryBoundsArgs {
+        span: SpanBounds {
             all: false,
             hi_open: false,
             lo: 10,
             hi: 20
         },
-        0,
-        1,
-        [1, 0],
-        1,
-        [1, 2],
-        [4, 8],
-        [5, 0],
-        [15, 0],
-        false,
-        0,
-    ));
+        time_leaf: 0,
+        time_unit: 1,
+        time_cols: [1, 0],
+        entry_flags: 1,
+        has_time_flags: [1, 2],
+        dirty_time_flags: [4, 8],
+        time_min: [5, 0],
+        time_max: [15, 0],
+        has_col_delta: false,
+        cd_flags: 0
+    }));
     assert_eq!(
         match_cached_slab_tids(&[100, 300], &[100, 200, 300]),
         Ok(vec![0, 2])
@@ -536,19 +600,19 @@ fn test_refresh_ctree_cur_over_and_dims_helpers() {
     let ranges = plan_header_batch(100, 32, 2, 1024, &[(0, 64, true), (64, 64, true)]).unwrap();
     assert_eq!(ranges.len(), 2);
     let mut want = [false; 4];
-    mark_project_want_base(
-        &mut want,
-        0,
-        1,
-        -1,
-        true,
-        true,
-        true,
-        SiftMeasMask::from_u32(1),
-        &[2],
-        &[],
-        0,
-    );
+    mark_project_want_base(MarkProjectWantBaseArgs {
+        want: &mut want,
+        member_leaf: 0,
+        time_leaf: 1,
+        excl_phys: -1,
+        need_member: true,
+        need_time: true,
+        need_meas: true,
+        meas_mask: SiftMeasMask::from_u32(1),
+        base_meas_leaves: &[2],
+        ring_leaves: &[],
+        want_extra: 0,
+    });
     assert_eq!(want, [true, true, true, false]);
     let sel = select_granule_cube_rows(2, i32::MIN, None, &[0, 1], &[0, 1]);
     assert_eq!(sel, vec![0, 1]);
@@ -584,28 +648,28 @@ fn test_refresh_ctree_cur_over_and_dims_helpers() {
     };
     let (hdr, _) = validate_ctree_hdr_prefix(&hdr_in.encode(), 512, true, 0).unwrap();
     assert_eq!(hdr.nchunks, 1);
-    let _ = fast_flip_inplace_span(
-        &CtreeHdrWire {
+    let _ = fast_flip_inplace_span(FastFlipInplaceSpanArgs {
+        hdr: &CtreeHdrWire {
             hot_hdr_off: 64,
             hot_hdr_len: 16,
             cold_stream_off: 128,
             ..Default::default()
         },
-        &[CtreeChunkWire::default()],
-        0,
-        0,
-        0,
-        0,
-        PackedRangeWire::default(),
-        PackedRangeWire::default(),
-        PackedRangeWire::default(),
-        0,
-        128,
-        true,
-        true,
-        0,
-        0,
-        16,
-    );
+        chunks: &[CtreeChunkWire::default()],
+        em_off: 0,
+        em_len: 0,
+        dict_off: 0,
+        dict_len: 0,
+        dset: PackedRangeWire::default(),
+        lazy: PackedRangeWire::default(),
+        opt_dir: PackedRangeWire::default(),
+        sec_off: 0,
+        sec_len: 128,
+        sec_inline: true,
+        part_inline: true,
+        total_extents: 0,
+        stream_bytes: 0,
+        new_len: 16,
+    });
     assert!(fast_flip_find_meta_hdr_in_hraw(&[0u8; 32], 0, 16, 16, 32, 8).is_none());
 }

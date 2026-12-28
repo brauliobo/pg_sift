@@ -185,16 +185,30 @@ pub(crate) unsafe fn sift_rs_tier_mark_exists(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTierSweepKeyArgs<'a0, 'a1> {
+    pub be: *mut CTierBackend,
+    pub scope: u64,
+    pub key: *const c_char,
+    pub refs: *const SiftTierPartRefC,
+    pub n: c_int,
+    pub gate: &'a0 CTierSweepGate,
+    pub tally: &'a1 mut CTierSweepTally,
+    pub tier_err: *mut SiftTierErrC,
+    pub rc_out: *mut c_int,
+}
 pub unsafe fn sift_rs_tier_sweep_key(
-    be: *mut CTierBackend,
-    scope: u64,
-    key: *const c_char,
-    refs: *const SiftTierPartRefC,
-    n: c_int,
-    gate: &CTierSweepGate,
-    tally: &mut CTierSweepTally,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
+    SiftRsTierSweepKeyArgs {
+        be,
+        scope,
+        key,
+        refs,
+        n,
+        gate,
+        tally,
+        tier_err,
+        rc_out,
+    }: SiftRsTierSweepKeyArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (g, t) = {

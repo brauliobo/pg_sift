@@ -84,21 +84,38 @@ pub unsafe fn sift_rs_par_win_vec_cell(v: *const CSiftVec, r: u32, null_out: *mu
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsParWinBudgetArgs {
+    pub work_mem_kb: u64,
+    pub max_alloc_size: u64,
+    pub nslots: u32,
+    pub n_ord: c_int,
+    pub nfuncs: c_int,
+    pub nargs: c_int,
+    pub win_val_size: usize,
+    pub serial_col_bytes: u64,
+    pub serial_row_out: *mut u64,
+    pub max_part_out: *mut u64,
+    pub row_bytes_out: *mut u64,
+    pub budget_out: *mut u64,
+    pub target_out: *mut u32,
+}
 pub unsafe fn sift_rs_par_win_budget(
-    work_mem_kb: u64,
-    max_alloc_size: u64,
-    nslots: u32,
-    n_ord: c_int,
-    nfuncs: c_int,
-    nargs: c_int,
-    win_val_size: usize,
-    serial_col_bytes: u64,
-    serial_row_out: *mut u64,
-    max_part_out: *mut u64,
-    row_bytes_out: *mut u64,
-    budget_out: *mut u64,
-    target_out: *mut u32,
+    SiftRsParWinBudgetArgs {
+        work_mem_kb,
+        max_alloc_size,
+        nslots,
+        n_ord,
+        nfuncs,
+        nargs,
+        win_val_size,
+        serial_col_bytes,
+        serial_row_out,
+        max_part_out,
+        row_bytes_out,
+        budget_out,
+        target_out,
+    }: SiftRsParWinBudgetArgs,
 ) {
     let serial_row =
         serial_col_bytes + size_of::<u64>() as u64 + size_of::<u32>() as u64 + 8 * n_ord as u64;

@@ -403,21 +403,35 @@ impl QueueForest {
     }
 }
 
+#[derive(Debug)]
+pub struct EvalStructHeadBlockArgs {
+    pub floor: u64,
+    pub first_epoch: u64,
+    pub page_lsn: u64,
+    pub pflags: u16,
+    pub needs_wal_live: bool,
+    pub replayed: u64,
+    pub root_lsn: u64,
+    pub has_fence: bool,
+    pub fence_epoch: u64,
+    pub fence_lsn: u64,
+}
 /// Evaluates whether the head of the structural queue is blocked by a reader or
 /// by standby replay lag (`fsm_quarantine/ops.rs:quarantine_peek_inner`).
 /// Returns `(struct_reader_blocked, struct_replay_blocked)`.
-#[allow(clippy::too_many_arguments)]
 pub const fn eval_struct_head_block(
-    floor: u64,
-    first_epoch: u64,
-    page_lsn: u64,
-    pflags: u16,
-    needs_wal_live: bool,
-    replayed: u64,
-    root_lsn: u64,
-    has_fence: bool,
-    fence_epoch: u64,
-    fence_lsn: u64,
+    EvalStructHeadBlockArgs {
+        floor,
+        first_epoch,
+        page_lsn,
+        pflags,
+        needs_wal_live,
+        replayed,
+        root_lsn,
+        has_fence,
+        fence_epoch,
+        fence_lsn,
+    }: EvalStructHeadBlockArgs,
 ) -> (bool, bool) {
     if floor == 0 || (first_epoch > 0 && first_epoch >= floor) {
         return (true, false);

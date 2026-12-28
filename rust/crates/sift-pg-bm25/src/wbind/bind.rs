@@ -1,9 +1,9 @@
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CPhraseCheck, CSharedBind, CSharedHit, CSiftPlan, CSiftWbufDoc, CWbufHit,
-    CWbufTermEnt, CWbufTfs, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR, SIFT_TIDPROBE_NO, eval_dir_seg,
-    eval_matcher_match, eval_mtab_inc, eval_tidbridge_probe_tid, eval_wbuf_bloom_has,
-    eval_wbuf_finish, eval_wbuf_has_field_totals, eval_wbuf_next, eval_wbuf_open,
-    sift_key_from_tid,
+    CWbufTermEnt, CWbufTfs, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR, EvalWbufFinishArgs,
+    SIFT_TIDPROBE_NO, eval_dir_seg, eval_matcher_match, eval_mtab_inc, eval_tidbridge_probe_tid,
+    eval_wbuf_bloom_has, eval_wbuf_finish, eval_wbuf_has_field_totals, eval_wbuf_next,
+    eval_wbuf_open, sift_key_from_tid,
 };
 use crate::host::{check_interrupts, pg_alloc, pg_pfree, set_err};
 use crate::seg_abi::SIFT_MAX_TERM_BYTES;
@@ -12,6 +12,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 const SIFT_MAX_TF: u32 = 255;
 #[inline]
 fn bind_stats(p: &mut CSiftPlan, wbuf_ndocs: u64, wbuf_sum_dl: u64) {
@@ -349,7 +350,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                 &raw mut reader,
                 err,
             ))?;
-            let mut doc = core::mem::zeroed::<CSiftWbufDoc>();
+            let mut doc = <CSiftWbufDoc as FromZeros>::new_zeroed();
             let mut seen = 0u64;
             let scan_res = (|| -> Result<(), SiftStatus> {
                 loop {
@@ -422,7 +423,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                                 status_ok(eval_matcher_match(
                                     lf.m,
                                     tptr,
-                                    tlen as c_int,
+                                    tlen as i32,
                                     &raw mut matched,
                                     err,
                                 ))?;
@@ -559,16 +560,16 @@ pub(crate) unsafe fn bind_wbuf_rs(
                 Ok(())
             })();
             let (mut rn, mut rsum) = (0u64, 0u64);
-            let st_fin = eval_wbuf_finish(
-                reader,
-                !p.no_reads,
+            let st_fin = eval_wbuf_finish(EvalWbufFinishArgs {
+                r: reader,
+                note_walked: !p.no_reads,
                 fields,
-                &raw mut p.wbuf_fdocs,
-                p.wbuf_fsum.as_mut_ptr(),
-                &raw mut rn,
-                &raw mut rsum,
+                fdocs: &raw mut p.wbuf_fdocs,
+                fsum: p.wbuf_fsum.as_mut_ptr(),
+                ndocs: &raw mut rn,
+                sum_dl: &raw mut rsum,
                 err,
-            );
+            });
             scan_res?;
             st_fin.into_result()?;
             ndocs += rn;

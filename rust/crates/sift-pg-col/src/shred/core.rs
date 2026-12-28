@@ -367,7 +367,7 @@ pub unsafe fn shred_create_impl(
                 false,
             )?
             .cast();
-            sh.maxframes = MAX_FRAMES as c_int;
+            sh.maxframes = MAX_FRAMES as i32;
         }
         Ok(sh_ptr)
     })();

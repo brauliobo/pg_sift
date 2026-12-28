@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
                         let def = &*(*rel.schema).cols.add(l);
                         if !sr.set[l] && !sr.hll[l] && sift_cset_pres_leaf_ok(rel.schema, def) {
                             let kinds = sift_pg_base::guard::result_out(0u32, |output| {
-                                sift_rs_cseg_set_kinds(seg, l as c_int, output)
+                                sift_rs_cseg_set_kinds(seg, l as i32, output)
                             })?;
                             if kinds != 0 {
                                 sr.set[l] = true;
@@ -211,7 +211,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
                         }
                         for u in 0..nsb {
                             let mut len = 0u32;
-                            let blob = cseg_set_impl(seg, l as c_int, u, &mut len)?;
+                            let blob = cseg_set_impl(seg, l as i32, u, &mut len)?;
                             if !blob.is_null() && len > 0 {
                                 let k = *blob;
                                 if matches!(

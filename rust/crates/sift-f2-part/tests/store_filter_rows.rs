@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_f2_part::store::filter::AttShape;
 use sift_f2_part::store::filter::DynGranule;
 use sift_f2_part::store::filter::DynQual;

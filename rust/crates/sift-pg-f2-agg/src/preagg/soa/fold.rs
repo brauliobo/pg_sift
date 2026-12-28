@@ -101,7 +101,7 @@ unsafe fn soa_cell_acc_rs(
                         .cast::<CSiftPreaggMeasure>()
                         .add(r);
                     if info.linear {
-                        if !sift_f2e_pg_cells_line_acc(pb, j as c_int, pm, dst) {
+                        if !sift_f2e_pg_cells_line_acc(pb, j as i32, pm, dst) {
                             return false;
                         }
                     } else {
@@ -173,16 +173,29 @@ unsafe fn soa_eval_int_pred_vec(
         }
     }
 }
-unsafe fn soa_eval_dim_pred(
-    cd: &CSiftPreaggCubeDesc,
+struct SoaEvalDimPredArgs<'a0, 'a1, 'a2> {
+    cd: &'a0 CSiftPreaggCubeDesc,
     dicts: *const CSiftKeyDict,
-    soa: &CSiftPreaggSoaGran,
+    soa: &'a1 CSiftPreaggSoaGran,
     base: usize,
     chunk: usize,
     d: usize,
     p: *const SiftColPred,
     ps: *mut CSiftPredSet,
-    out_bits: &mut [u64; VEC_WORDS],
+    out_bits: &'a2 mut [u64; VEC_WORDS],
+}
+unsafe fn soa_eval_dim_pred(
+    SoaEvalDimPredArgs {
+        cd,
+        dicts,
+        soa,
+        base,
+        chunk,
+        d,
+        p,
+        ps,
+        out_bits,
+    }: SoaEvalDimPredArgs<'_, '_, '_>,
 ) {
     unsafe {
         let kind = cd.dim_kind[d];
@@ -322,17 +335,17 @@ fn soa_eval_qual(
         let nwords = chunk.div_ceil(64);
         if q.kind == PQ_PRED {
             let d = (*fv.qual_dim.add(q.leaf_id as usize)) as usize;
-            soa_eval_dim_pred(
+            soa_eval_dim_pred(SoaEvalDimPredArgs {
                 cd,
-                fv.dict,
+                dicts: fv.dict,
                 soa,
                 base,
                 chunk,
                 d,
-                &q.pred,
-                ptr::null_mut(),
+                p: &q.pred,
+                ps: ptr::null_mut(),
                 out_bits,
-            );
+            });
             return;
         }
         if q.kind == PQ_AND {
@@ -363,15 +376,27 @@ fn soa_eval_qual(
         }
     }
 }
-fn soa_eval_chunk_mask(
-    fv: &CSoaFoldView,
-    cd: &CSiftPreaggCubeDesc,
-    o: &CSiftF2GranOffer,
-    soa: &CSiftPreaggSoaGran,
+struct SoaEvalChunkMaskArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    fv: &'a0 CSoaFoldView,
+    cd: &'a1 CSiftPreaggCubeDesc,
+    o: &'a2 CSiftF2GranOffer,
+    soa: &'a3 CSiftPreaggSoaGran,
     base: usize,
     chunk: usize,
     has_preds: bool,
-    mask: &mut [u64; VEC_WORDS],
+    mask: &'a4 mut [u64; VEC_WORDS],
+}
+fn soa_eval_chunk_mask(
+    SoaEvalChunkMaskArgs {
+        fv,
+        cd,
+        o,
+        soa,
+        base,
+        chunk,
+        has_preds,
+        mask,
+    }: SoaEvalChunkMaskArgs<'_, '_, '_, '_, '_>,
 ) -> u16 {
     unsafe {
         let nwords = chunk.div_ceil(64);
@@ -401,17 +426,17 @@ fn soa_eval_chunk_mask(
                 continue;
             }
             let psk = crate::preagg::source_preds::offer_pred_set(o, k);
-            soa_eval_dim_pred(
+            soa_eval_dim_pred(SoaEvalDimPredArgs {
                 cd,
-                fv.dict,
+                dicts: fv.dict,
                 soa,
                 base,
                 chunk,
-                d as usize,
-                o.preds.add(k),
-                psk,
-                &mut pred_bits,
-            );
+                d: d as usize,
+                p: o.preds.add(k),
+                ps: psk,
+                out_bits: &mut pred_bits,
+            });
             let mut any = 0u64;
             for w in 0..nwords {
                 mask[w] &= pred_bits[w];
@@ -528,13 +553,13 @@ pub unsafe fn sift_agg_preagg_fold_soa(
         let mut agg_info_vec: Vec<CCellsAggInfo> = Vec::new();
         let agg_infos: &[CCellsAggInfo] = if naggs <= 64 {
             for (j, slot) in agg_info_buf[..naggs].iter_mut().enumerate() {
-                sift_f2e_pg_cells_agg_info(pa, pb, j as c_int, slot);
+                sift_f2e_pg_cells_agg_info(pa, pb, j as i32, slot);
             }
             &agg_info_buf[..naggs]
         } else {
             agg_info_vec.resize(naggs, CCellsAggInfo::default());
             for (j, slot) in agg_info_vec.iter_mut().enumerate() {
-                sift_f2e_pg_cells_agg_info(pa, pb, j as c_int, slot);
+                sift_f2e_pg_cells_agg_info(pa, pb, j as i32, slot);
             }
             &agg_info_vec
         };
@@ -546,8 +571,16 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 return false;
             }
             let mut mask = [0u64; VEC_WORDS];
-            let nout_u16 =
-                soa_eval_chunk_mask(&fv, cdr, or, soar, base, chunk, has_preds, &mut mask);
+            let nout_u16 = soa_eval_chunk_mask(SoaEvalChunkMaskArgs {
+                fv: &fv,
+                cd: cdr,
+                o: or,
+                soa: soar,
+                base,
+                chunk,
+                has_preds,
+                mask: &mut mask,
+            });
             if nout_u16 == 0 {
                 base += VEC_LEN;
                 continue;

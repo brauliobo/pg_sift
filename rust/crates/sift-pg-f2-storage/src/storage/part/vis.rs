@@ -275,15 +275,28 @@ unsafe fn open_part_and_gdir(
         Ok((part_ptr.cast(), dir_ptr, ng))
     }
 }
+#[derive(Debug)]
+pub struct SiftRsPartCountVisibleArgs<'a0, 'a1> {
+    pub rel: *mut HostRel,
+    pub d_in: *const CPartDesc,
+    pub part_id: u32,
+    pub pend: *const CPendDelRec,
+    pub npend: c_int,
+    pub snap: *const HostSnap,
+    pub st: &'a0 mut CVisStats,
+    pub out_count: &'a1 mut u64,
+}
 pub unsafe fn sift_rs_part_count_visible(
-    rel: *mut HostRel,
-    d_in: *const CPartDesc,
-    part_id: u32,
-    pend: *const CPendDelRec,
-    npend: c_int,
-    snap: *const HostSnap,
-    st: &mut CVisStats,
-    out_count: &mut u64,
+    SiftRsPartCountVisibleArgs {
+        rel,
+        d_in,
+        part_id,
+        pend,
+        npend,
+        snap,
+        st,
+        out_count,
+    }: SiftRsPartCountVisibleArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let sx = unsafe { sift_vis_snap_xmin(snap) };
     let mut d = unsafe { *d_in };
@@ -309,7 +322,7 @@ pub unsafe fn sift_rs_part_count_visible(
         if seen.is_empty() {
             ptr::null_mut()
         } else {
-            unsafe { sift_f2d_pdel_idx_build(seen.as_ptr(), seen.len() as c_int) }
+            unsafe { sift_f2d_pdel_idx_build(seen.as_ptr(), seen.len() as i32) }
         }
     } else {
         ptr::null_mut()
@@ -421,8 +434,7 @@ pub unsafe fn sift_rs_part_count_visible(
         let mut dc = [0u64; 2]; // 16 bytes == sizeof(SiftDvCursor)
         unsafe { sift_f2d_dv_cursor_init(dc.as_mut_ptr().cast::<c_void>(), dg) };
         for r in 0..nrows {
-            let x =
-                unsafe { sift_f2d_dv_cursor_find(dc.as_mut_ptr().cast::<c_void>(), r as c_int) };
+            let x = unsafe { sift_f2d_dv_cursor_find(dc.as_mut_ptr().cast::<c_void>(), r as i32) };
             if gc == SIFT_VIS_PER_ROW {
                 st.rows_checked += 1;
             }

@@ -4,7 +4,8 @@ use crate::common::host_out;
 use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO};
 use crate::engine::cube_abi::zero_vec;
 use crate::engine::misc_orch::{
-    sift_rs_eng_hyb_fold_mask, sift_rs_eng_hyb_unpack_vec, sift_rs_eng_isnull_to_valid,
+    SiftRsEngHybFoldMaskArgs, sift_rs_eng_hyb_fold_mask, sift_rs_eng_hyb_unpack_vec,
+    sift_rs_eng_isnull_to_valid,
 };
 use crate::engine::preagg_orch::SiftStrViewC;
 use crate::leaf::helpers::create_context;
@@ -119,10 +120,11 @@ pub struct HybFoldSetupC {
     pub pub_cols: [SiftAggFoldColC; SIFT_AGG_MAX_COLS],
 }
 use crate::engine::pg::hyb_scope::{
-    sift_cpg_hyb_call_sink, sift_cpg_hyb_fold_batch, sift_cpg_hyb_fold_setup,
-    sift_cpg_hyb_hot_roots, sift_cpg_hyb_next, sift_cpg_hyb_scaled_numeric, sift_cpg_hyb_setup,
-    sift_cpg_hyb_teardown, sift_cpg_scope_alloc_members, sift_cpg_scope_key_code,
-    sift_cpg_scope_key_datum, sift_cpg_scope_key_pairs,
+    SiftCpgScopeKeyPairsArgs, sift_cpg_hyb_call_sink, sift_cpg_hyb_fold_batch,
+    sift_cpg_hyb_fold_setup, sift_cpg_hyb_hot_roots, sift_cpg_hyb_next,
+    sift_cpg_hyb_scaled_numeric, sift_cpg_hyb_setup, sift_cpg_hyb_teardown,
+    sift_cpg_scope_alloc_members, sift_cpg_scope_key_code, sift_cpg_scope_key_datum,
+    sift_cpg_scope_key_pairs,
 };
 unsafe extern "C" {
     fn sift_cpg_src_vet_call(s: *mut c_void, bits: *mut u64, eb: *mut SiftErrBuf) -> SiftStatus;
@@ -267,8 +269,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                                     vb.isnull.resize(nu, false);
                                     vb.isnull.as_mut_ptr()
                                 };
-                                let (s_ptr, slen_ptr, sv_ptr) = if v.r#type == SVEC_STRVIEW as c_int
-                                {
+                                let (s_ptr, slen_ptr, sv_ptr) = if v.r#type == SVEC_STRVIEW as i32 {
                                     vb.s.resize(nu, ptr::null());
                                     vb.slen.resize(nu, 0);
                                     (
@@ -284,15 +285,15 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                                 );
                                 let cv = &mut views[leaf];
                                 cv.isnull = isnull_ptr;
-                                if v.r#type == SVEC_STRVIEW as c_int {
-                                    cv.kind = SIFT_CELL_STR as c_int;
+                                if v.r#type == SVEC_STRVIEW as i32 {
+                                    cv.kind = SIFT_CELL_STR as i32;
                                     cv.s = s_ptr;
                                     cv.slen = slen_ptr;
-                                } else if v.r#type == SVEC_F64 as c_int {
-                                    cv.kind = SIFT_CELL_F8 as c_int;
+                                } else if v.r#type == SVEC_F64 as i32 {
+                                    cv.kind = SIFT_CELL_F8 as i32;
                                     cv.f = v.data.cast();
                                 } else {
-                                    cv.kind = SIFT_CELL_INT as c_int;
+                                    cv.kind = SIFT_CELL_INT as i32;
                                     cv.i = v.data.cast();
                                 }
                             } else {
@@ -301,7 +302,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                                 vb.tag.clear();
                                 vb.tag.resize(nu, 1);
                                 views[leaf] = ColViewC {
-                                    kind: SIFT_CELL_INT as c_int,
+                                    kind: SIFT_CELL_INT as i32,
                                     isnull: vb.isnull.as_ptr(),
                                     tag: vb.tag.as_ptr(),
                                     ..ColViewC::default()
@@ -340,15 +341,27 @@ struct HybFoldState {
     valid_bufs: Vec<[u64; SIFT_VEC_WORDS]>,
     vecs: Vec<SiftVecC>,
 }
+pub(crate) struct SiftRsF1HybFoldBeginArgs {
+    pub(crate) spec: *const c_void,
+    pub(crate) g: *mut c_void,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) stats: *mut c_void,
+    pub(crate) recheck: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
+    pub(crate) recheck_arg: *mut c_void,
+    pub(crate) out_state: *mut *mut c_void,
+}
 pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
-    spec: *const c_void,
-    g: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    stats: *mut c_void,
-    recheck: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
-    recheck_arg: *mut c_void,
-    out_state: *mut *mut c_void,
+    SiftRsF1HybFoldBeginArgs {
+        spec,
+        g,
+        heap,
+        index,
+        stats,
+        recheck,
+        recheck_arg,
+        out_state,
+    }: SiftRsF1HybFoldBeginArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let cx = create_context(ptr::null_mut(), c"sift f1 hybrid fold", false)?;
@@ -409,7 +422,7 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_cols(
 ) -> *const SiftAggFoldColC {
     unsafe {
         let st = &*state.cast::<HybFoldState>();
-        *n_out = st.pub_cols.len() as c_int;
+        *n_out = st.pub_cols.len() as i32;
         st.pub_cols.as_ptr()
     }
 }
@@ -429,16 +442,16 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
         while off < tot {
             let n = SIFT_VEC_LEN.min(tot - off);
             let mut mask = [0u64; SIFT_VEC_WORDS];
-            sift_rs_eng_hyb_fold_mask(
-                off as c_int,
-                n as c_int,
+            sift_rs_eng_hyb_fold_mask(SiftRsEngHybFoldMaskArgs {
+                off: off as i32,
+                n: n as i32,
                 live,
                 maybe,
                 tid,
-                vf.recheck,
-                vf.recheck_arg,
-                mask.as_mut_ptr(),
-            );
+                recheck_cb: vf.recheck,
+                recheck_arg: vf.recheck_arg,
+                mask_out: mask.as_mut_ptr(),
+            });
             for i in 0..vf.ncols {
                 vf.vecs[i].data = vf.data_bufs[i].as_mut_ptr().cast();
                 vf.vecs[i].valid = vf.valid_bufs[i].as_mut_ptr();
@@ -489,8 +502,8 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
                 }
                 if !cv.isnull.is_null() {
                     sift_rs_eng_isnull_to_valid(
-                        off as c_int,
-                        n as c_int,
+                        off as i32,
+                        n as i32,
                         cv.isnull,
                         vf.vecs[i].valid,
                         SIFT_VEC_WORDS,
@@ -501,7 +514,7 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
             host_result!(sift_cpg_hyb_fold_batch(
                 vf.fold,
                 vf.stats,
-                n as c_int,
+                n as i32,
                 vf.vecs.as_mut_ptr(),
                 mask.as_ptr(),
                 tid.add(off)
@@ -521,19 +534,34 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_end(state: *mut c_void) -> Result<(), S
     }
 }
 /* ---- Scope key_members ---- */
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF1ScopeKeyMembersArgs {
+    pub heap: *mut HostRel,
+    pub rel: *mut HostRel,
+    pub ord: c_int,
+    pub snap: *mut sift_abi::HostSnap,
+    pub key_type: u32,
+    pub keys: *const usize,
+    pub nkeys: c_int,
+    pub member_type: u32,
+    pub by_key: bool,
+    pub out: *mut SiftScopeMembersC,
+    pub router: *mut *const c_void,
+}
 pub unsafe fn sift_rs_f1_scope_key_members(
-    heap: *mut HostRel,
-    rel: *mut HostRel,
-    ord: c_int,
-    snap: *mut sift_abi::HostSnap,
-    key_type: u32,
-    keys: *const usize,
-    nkeys: c_int,
-    member_type: u32,
-    by_key: bool,
-    out: *mut SiftScopeMembersC,
-    router: *mut *const c_void,
+    SiftRsF1ScopeKeyMembersArgs {
+        heap,
+        rel,
+        ord,
+        snap,
+        key_type,
+        keys,
+        nkeys,
+        member_type,
+        by_key,
+        out,
+        router,
+    }: SiftRsF1ScopeKeyMembersArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let nk = nkeys.max(0) as usize;
@@ -551,7 +579,16 @@ pub unsafe fn sift_rs_f1_scope_key_members(
                 ptr::null()
             };
             let cn = if by_key { 1 } else { nkeys };
-            (sift_cpg_scope_key_pairs(heap, rel, ord, snap, cptr, cn, &mut pairs, &mut n))?;
+            (sift_cpg_scope_key_pairs(SiftCpgScopeKeyPairsArgs {
+                heap,
+                rel,
+                ord,
+                snap,
+                codes: cptr,
+                ncodes: cn,
+                pairs_out: &mut pairs,
+                n_out: &mut n,
+            }))?;
             let (mut mem_ptr, mut nk_ptr) = (ptr::null_mut(), ptr::null_mut());
             (sift_cpg_scope_alloc_members(n, &mut mem_ptr, &mut nk_ptr))?;
             let mut out_n = 0u32;
@@ -577,15 +614,27 @@ pub unsafe fn sift_rs_f1_scope_key_members(
     }
 }
 /* ---- SiftF1Src fill_heap, vet, bridge_narrow ---- */
+pub(crate) struct SiftRsF1SrcVetArgs<'a0> {
+    pub(crate) s: *mut c_void,
+    pub(crate) n: c_int,
+    pub(crate) unit_nrow: c_int,
+    pub(crate) vet_from: c_int,
+    pub(crate) ords: *const u32,
+    pub(crate) b_mask: *const u64,
+    pub(crate) s_mask: *mut u64,
+    pub(crate) out_any: &'a0 mut bool,
+}
 pub(crate) unsafe fn sift_rs_f1_src_vet(
-    s: *mut c_void,
-    n: c_int,
-    unit_nrow: c_int,
-    vet_from: c_int,
-    ords: *const u32,
-    b_mask: *const u64,
-    s_mask: *mut u64,
-    out_any: &mut bool,
+    SiftRsF1SrcVetArgs {
+        s,
+        n,
+        unit_nrow,
+        vet_from,
+        ords,
+        b_mask,
+        s_mask,
+        out_any,
+    }: SiftRsF1SrcVetArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let nu = n.max(0) as usize;
@@ -626,16 +675,29 @@ pub(crate) unsafe fn sift_rs_f1_src_vet(
         Ok(())
     }
 }
+pub(crate) struct SiftRsF1SrcBridgeNarrowArgs<'a0> {
+    pub(crate) s: *mut c_void,
+    pub(crate) n: c_int,
+    pub(crate) tag: *const u64,
+    pub(crate) score_col: c_int,
+    pub(crate) score_src: *const f32,
+    pub(crate) score_dst: *mut f64,
+    pub(crate) score_valid: *mut u64,
+    pub(crate) out_kept: *mut c_int,
+    pub(crate) eb: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f1_src_bridge_narrow(
-    s: *mut c_void,
-    n: c_int,
-    tag: *const u64,
-    score_col: c_int,
-    score_src: *const f32,
-    score_dst: *mut f64,
-    score_valid: *mut u64,
-    out_kept: *mut c_int,
-    eb: &mut SiftErrBuf,
+    SiftRsF1SrcBridgeNarrowArgs {
+        s,
+        n,
+        tag,
+        score_col,
+        score_src,
+        score_dst,
+        score_valid,
+        out_kept,
+        eb,
+    }: SiftRsF1SrcBridgeNarrowArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

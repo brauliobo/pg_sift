@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use sift_f2_derived::{DerivedRecord, PartDesc, SiftDerivedEpoch};
 use sift_f2_wire::caps::{SIFT_DERIVED_GRANULE_PAYLOAD, SiftDerivedLinkEntry};
 use sift_host::SiftError;

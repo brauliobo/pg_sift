@@ -7,6 +7,7 @@ use crate::plan::scope::pg::exec;
 use crate::plan::scope::pg::nodes;
 use core::ffi::c_void;
 use sift_pg_base::raw_enum;
+use sift_pg_base::zero::FromZeros;
 /* ---- Planner path generation (`sift_agg_union_semi_probe_paths`) ---- */
 pub fn find_join_eq_outer(
     outerrel: *mut c_void,
@@ -116,7 +117,7 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             if (guc & 2) == 0 || (scope_pg::query_shape(r6.0)?[0] & 1) == 0 || r8.2 != 0 {
                 return Ok(());
             }
-            let u_outer = ((guc >> 16) & 0xFF) as c_int;
+            let u_outer = ((guc >> 16) & 0xFF) as i32;
             let jt_code = if jointype == 0 {
                 0
             } else if jointype == 4 {
@@ -507,7 +508,7 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         has_inner_col: scan_natts == outer_natts + 1,
                         members: ptr::null_mut(),
                         nmembers: 0,
-                        changed: MaybeUninit::zeroed().assume_init(),
+                        changed: FromZeros::new_zeroed(),
                         load_after,
                         probed: 0,
                         recalled: false,

@@ -13,6 +13,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::engine::SiftSnapVisKey;
+use sift_pg_base::zero::FromZeros;
 use std::cell::RefCell;
 pub(crate) const HOT_SUB_SLOTS: usize = 1024;
 const HOT_SUB_BUCKETS: usize = 2048;
@@ -34,6 +35,7 @@ pub struct CSiftScopeNeedMask {
     pub dim_bins: bool,
     pub pad1: [u8; 3],
 }
+sift_pg_base::from_zeros!(CSiftScopeNeedMask);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDvDeltaKey {
@@ -86,6 +88,7 @@ pub struct CSiftSlabCacheKey {
     pub excl_leaf: i32,
     pub pad4: u32,
 }
+sift_pg_base::from_zeros!(CSiftSlabCacheKey);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLiveCubeKey {
@@ -132,6 +135,7 @@ pub(crate) struct ExactSlot {
     pub(crate) part_gen: u64,
     pub(crate) exact_mask: u64,
 }
+sift_pg_base::from_zeros!(ExactSlot);
 #[derive(Copy, Clone)]
 pub(crate) struct SubChunkSlot {
     pub(crate) in_use: bool,
@@ -146,6 +150,7 @@ pub(crate) struct SubChunkSlot {
     lru_prev: i16,
     lru_next: i16,
 }
+sift_pg_base::from_zeros!(SubChunkSlot);
 #[repr(C)]
 pub(crate) struct DvSlot {
     pub(crate) h: HotHead,
@@ -153,6 +158,7 @@ pub(crate) struct DvSlot {
     pub(crate) key: CSiftDvDeltaKey,
     pub(crate) val: *mut c_void,
 }
+sift_pg_base::from_zeros!(DvSlot);
 #[repr(C)]
 pub(crate) struct SlabSlot {
     pub(crate) h: HotHead,
@@ -160,6 +166,7 @@ pub(crate) struct SlabSlot {
     pub(crate) key: CSiftSlabCacheKey,
     pub(crate) val: *mut c_void,
 }
+sift_pg_base::from_zeros!(SlabSlot);
 #[repr(C)]
 pub(crate) struct LiveCubeSlot {
     pub(crate) h: HotHead,
@@ -167,6 +174,7 @@ pub(crate) struct LiveCubeSlot {
     pub(crate) key: CSiftLiveCubeKey,
     pub(crate) cube: *mut c_void,
 }
+sift_pg_base::from_zeros!(LiveCubeSlot);
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct SiftCacheCounts {
@@ -217,13 +225,15 @@ pub(crate) struct HotState {
 }
 impl HotState {
     fn new() -> Self {
-        unsafe {
-            let mut exact_slots: Box<[ExactSlot; HOT_STREAM_SLOTS]> = Box::new(core::mem::zeroed());
-            let mut dv_slots: Box<[DvSlot; HOT_DV_SLOTS]> = Box::new(core::mem::zeroed());
-            let mut slab_slots: Box<[SlabSlot; HOT_SLAB_SLOTS]> = Box::new(core::mem::zeroed());
-            let mut live_slots: Box<[LiveCubeSlot; HOT_LIVE_SLOTS]> = Box::new(core::mem::zeroed());
+        {
+            let mut exact_slots: Box<[ExactSlot; HOT_STREAM_SLOTS]> =
+                Box::new(FromZeros::new_zeroed());
+            let mut dv_slots: Box<[DvSlot; HOT_DV_SLOTS]> = Box::new(FromZeros::new_zeroed());
+            let mut slab_slots: Box<[SlabSlot; HOT_SLAB_SLOTS]> = Box::new(FromZeros::new_zeroed());
+            let mut live_slots: Box<[LiveCubeSlot; HOT_LIVE_SLOTS]> =
+                Box::new(FromZeros::new_zeroed());
             fn init_pin_cache<T>(slots: &mut [T]) -> Box<SiftPinCache> {
-                let mut c: Box<SiftPinCache> = unsafe { Box::new(core::mem::zeroed()) };
+                let mut c: Box<SiftPinCache> = Box::new(FromZeros::new_zeroed());
                 c.slots = slots.as_mut_ptr().cast();
                 c.stride = size_of::<T>();
                 c.n = slots.len() as i32;
@@ -233,7 +243,8 @@ impl HotState {
             let dv_cache = init_pin_cache(&mut *dv_slots);
             let slab_cache = init_pin_cache(&mut *slab_slots);
             let live_cache = init_pin_cache(&mut *live_slots);
-            let mut sub_slots: Box<[SubChunkSlot; HOT_SUB_SLOTS]> = Box::new(core::mem::zeroed());
+            let mut sub_slots: Box<[SubChunkSlot; HOT_SUB_SLOTS]> =
+                Box::new(FromZeros::new_zeroed());
             for i in 0..HOT_SUB_SLOTS {
                 sub_slots[i].hash_next = if i + 1 < HOT_SUB_SLOTS {
                     (i + 1) as i16
@@ -483,6 +494,10 @@ unsafe extern "C" fn hot_invalidate_cb(hashvalue: u32) {
         });
     });
 }
+pub(crate) struct RegisterPinCacheKindArgs {
+    pub(crate) ctx: *mut c_void,
+    pub(crate) invalidator: Option<unsafe extern "C" fn(u32)>,
+}
 pub(crate) fn register_pin_cache_kind(
     name: &'static core::ffi::CStr,
     oldest: Option<unsafe extern "C" fn(*mut c_void) -> u64>,
@@ -490,8 +505,7 @@ pub(crate) fn register_pin_cache_kind(
     evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
     bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
     counts: *mut c_void,
-    ctx: *mut c_void,
-    invalidator: Option<unsafe extern "C" fn(u32)>,
+    RegisterPinCacheKindArgs { ctx, invalidator }: RegisterPinCacheKindArgs,
 ) {
     let kind = Box::leak(Box::new(SiftCacheKind {
         name: name.as_ptr(),
@@ -526,8 +540,10 @@ pub(crate) fn ensure_hot_registered() {
             Some(hot_evict_all_cb),
             Some(hot_bytes_cb),
             counts,
-            ptr::null_mut(),
-            Some(hot_invalidate_cb),
+            RegisterPinCacheKindArgs {
+                ctx: ptr::null_mut(),
+                invalidator: Some(hot_invalidate_cb),
+            },
         );
     }
 }

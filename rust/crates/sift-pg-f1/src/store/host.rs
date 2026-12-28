@@ -194,16 +194,30 @@ pub fn buf_page_info(buf: i32) -> BufPageInfo {
         is_new: a.b1,
     }
 }
+#[derive(Debug)]
+pub struct ReadBufOpArgs<'a0, 'a1, 'a2> {
+    pub rel: *mut HostRel,
+    pub blk: u32,
+    pub read_kind: i64,
+    pub old_buf: i32,
+    pub lock_mode: u32,
+    pub buf_out: &'a0 mut i32,
+    pub page_out: &'a1 mut *mut u8,
+    pub cond_ok: &'a2 mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub fn read_buf_op(
-    rel: *mut HostRel,
-    blk: u32,
-    read_kind: i64,
-    old_buf: i32,
-    lock_mode: u32,
-    buf_out: &mut i32,
-    page_out: &mut *mut u8,
-    cond_ok: &mut bool,
-    err: *mut SiftErrBuf,
+    ReadBufOpArgs {
+        rel,
+        blk,
+        read_kind,
+        old_buf,
+        lock_mode,
+        buf_out,
+        page_out,
+        cond_ok,
+        err,
+    }: ReadBufOpArgs<'_, '_, '_>,
 ) -> SiftStatus {
     let mut a = pg_leaf!(StoreBuffer; p0: rel, n0: blk, i0: read_kind, i1: i64::from(old_buf), n1: lock_mode);
     let st = unsafe { a.call(err) };
@@ -221,17 +235,17 @@ pub fn lock_buf_op(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut b, mut pg) = (buf, ptr::null_mut());
-    read_buf_op(
-        ptr::null_mut(),
-        INVALID_BLOCK_NUMBER,
-        0,
-        buf,
+    read_buf_op(ReadBufOpArgs {
+        rel: ptr::null_mut(),
+        blk: INVALID_BLOCK_NUMBER,
+        read_kind: 0,
+        old_buf: buf,
         lock_mode,
-        &mut b,
-        &mut pg,
+        buf_out: &mut b,
+        page_out: &mut pg,
         cond_ok,
         err,
-    )
+    })
 }
 pub fn page_init_img(page: *mut u8, ptype: u16, generation: u64) {
     let mut a = InspectPageInit {
@@ -444,9 +458,9 @@ pub(crate) fn sift_f1c_unlock_release_buf(buf: i32) {
 #[inline]
 pub(crate) fn with_buffer_unlocked<T>(buf: i32, inspect: impl FnOnce() -> T) -> T {
     unsafe {
-        LockBuffer(buf, PG_BUF_UNLOCK as c_int);
+        LockBuffer(buf, PG_BUF_UNLOCK as i32);
         let result = inspect();
-        LockBuffer(buf, PG_BUF_SHARE as c_int);
+        LockBuffer(buf, PG_BUF_SHARE as i32);
         result
     }
 }
@@ -515,7 +529,7 @@ pub(crate) fn col_rel_key_info(index: *mut HostRel) -> (*mut c_void, c_int) {
         });
         let mut ca = pg_leaf!(InspectRuntime; n0: 18, p0: r);
         ca.read();
-        (ca.p1, ca.i0 as c_int)
+        (ca.p1, ca.i0 as i32)
     }
 }
 pub(crate) fn cseg_open_op(
@@ -550,17 +564,17 @@ pub(crate) fn read_checked_meta_or_dir(
 ) -> SiftStatus {
     let mut b = INVALID_BUFFER;
     let (mut p, mut cond) = (ptr::null_mut(), false);
-    crate::try_status!(read_buf_op(
-        index,
+    crate::try_status!(read_buf_op(ReadBufOpArgs {
+        rel: index,
         blk,
-        1,
-        INVALID_BUFFER,
-        mode as u32,
-        &mut b,
-        &mut p,
-        &mut cond,
-        err,
-    ));
+        read_kind: 1,
+        old_buf: INVALID_BUFFER,
+        lock_mode: mode as u32,
+        buf_out: &mut b,
+        page_out: &mut p,
+        cond_ok: &mut cond,
+        err
+    }));
     let st = check_page_rs(index, b, ptype, 0, err);
     if !st.is_ok() {
         unsafe { UnlockReleaseBuffer(b) };
@@ -657,17 +671,17 @@ pub fn read_buf_mode(
 ) -> Result<(i32, *mut u8), SiftStatus> {
     let mut b = INVALID_BUFFER;
     let (mut p, mut cond) = (ptr::null_mut(), false);
-    let st = read_buf_op(
+    let st = read_buf_op(ReadBufOpArgs {
         rel,
         blk,
-        strategy,
-        INVALID_BUFFER,
-        lock,
-        &mut b,
-        &mut p,
-        &mut cond,
+        read_kind: strategy,
+        old_buf: INVALID_BUFFER,
+        lock_mode: lock,
+        buf_out: &mut b,
+        page_out: &mut p,
+        cond_ok: &mut cond,
         err,
-    );
+    });
     if st.is_ok() { Ok((b, p)) } else { Err(st) }
 }
 pub fn wt_open_op(

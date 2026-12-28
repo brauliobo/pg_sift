@@ -187,7 +187,9 @@ unsafe fn stage_for_target(
     is_update: bool,
 ) -> Result<(), sift_host::SiftError> {
     use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_take_update;
-    use crate::f2::storage::l0::ops::{CStageBy, sift_r3_stage_add, sift_r3_stage_delete};
+    use crate::f2::storage::l0::ops::{
+        CStageBy, SiftR3StageAddArgs, sift_r3_stage_add, sift_r3_stage_delete,
+    };
     let mut errctx = [0u64; 25];
     let mut oc = leaf::RootStageOpen::default();
     unsafe {
@@ -291,15 +293,18 @@ unsafe fn stage_for_target(
             }
             by.row_bounds = if has_rb { &rb } else { ptr::null() };
             unsafe {
-                host_result!(sift_r3_stage_add(
-                    idx.cast(),
-                    t.stage,
-                    nkey.as_ptr(),
-                    next_tid_u64,
-                    by,
-                    ptr::null(),
-                    ptr::null()
-                ))
+                sift_pg_base::guard::call_host(|__err| {
+                    sift_r3_stage_add(SiftR3StageAddArgs {
+                        rel: idx.cast(),
+                        st: t.stage,
+                        key: nkey.as_ptr(),
+                        tid: next_tid_u64,
+                        by,
+                        cells: ptr::null(),
+                        elem: ptr::null(),
+                        err: __err,
+                    })
+                })
             }?;
         }
         unsafe { leaf::f2r_reset_diff(t.slot, diff_cx.cast()) };

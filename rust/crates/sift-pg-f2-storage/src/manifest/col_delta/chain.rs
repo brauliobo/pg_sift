@@ -201,7 +201,7 @@ fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> *const c_cha
         let Ok(rh) = SiftColDeltaEntryHdr::decode(slice) else {
             return c"a record of a page is truncated".as_ptr();
         };
-        n += unsafe { sift_col_delta_rec_rows(slice.as_ptr()) } as c_int;
+        n += unsafe { sift_col_delta_rec_rows(slice.as_ptr()) } as i32;
         off += rh.rec_bytes as usize;
     }
     if n != c_int::from(h.nentries) {
@@ -411,7 +411,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
                 anchor.delta_head_blkno,
                 blks.as_ptr(),
                 added.as_ptr(),
-                added.len() as c_int,
+                added.len() as i32,
                 &mut new_dir,
             )?;
             anchor.delta_head_blkno = new_dir;
@@ -493,12 +493,12 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
                 let prev = decode_cd_page_hdr(&*dst.cast::<[u8; BLCKSZ]>()).prev_blk;
                 if w.is_null() {
                     let expect_prev = if i == 0 { INVALID_BLOCK_NUMBER } else { prev };
-                    w = sift_col_delta_check_link(dst, (i + 1) as c_int, expect_prev);
+                    w = sift_col_delta_check_link(dst, (i + 1) as i32, expect_prev);
                 }
                 blk = prev;
             }
-            chain.npages = n as c_int;
-            chain.nchain = n as c_int;
+            chain.npages = n as i32;
+            chain.nchain = n as i32;
             w
         };
         if !why.is_null() {
@@ -552,17 +552,17 @@ pub unsafe fn sift_rs_col_delta_judge(
         let mut in_progress = false;
         let mut visible = false;
         let mut acked = false;
-        sift_r3_cd_ops_judge_try(
+        sift_r3_cd_ops_judge_try(SiftR3CdOpsJudgeTryArgs {
             loc,
             tid,
             cid,
             last,
             ops,
-            &mut is_current,
-            &mut in_progress,
-            &mut visible,
-            &mut acked,
-        )?;
+            out_is_current: &mut is_current,
+            out_in_progress: &mut in_progress,
+            out_visible: &mut visible,
+            out_acked: &mut acked,
+        })?;
         if is_current {
             if l.cid >= cid {
                 v.result = TM_SELF_MODIFIED;

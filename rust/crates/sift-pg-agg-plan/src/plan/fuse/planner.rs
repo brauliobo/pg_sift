@@ -45,18 +45,32 @@ impl From<&SiftRsFuseArmDesc> for FuseArm {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsFuseUnionKeysArgs {
+    pub a_lo: *const i64,
+    pub a_hi: *const i64,
+    pub na: u32,
+    pub b_lo: *const i64,
+    pub b_hi: *const i64,
+    pub nb: u32,
+    pub max_spans: u32,
+    pub out_lo: *mut i64,
+    pub out_hi: *mut i64,
+    pub out_n: *mut u32,
+}
 pub unsafe fn sift_rs_fuse_union_keys(
-    a_lo: *const i64,
-    a_hi: *const i64,
-    na: u32,
-    b_lo: *const i64,
-    b_hi: *const i64,
-    nb: u32,
-    max_spans: u32,
-    out_lo: *mut i64,
-    out_hi: *mut i64,
-    out_n: *mut u32,
+    SiftRsFuseUnionKeysArgs {
+        a_lo,
+        a_hi,
+        na,
+        b_lo,
+        b_hi,
+        nb,
+        max_spans,
+        out_lo,
+        out_hi,
+        out_n,
+    }: SiftRsFuseUnionKeysArgs,
 ) -> bool {
     unsafe {
         let Some(out_n_ref) = out_n.as_mut() else {
@@ -108,18 +122,32 @@ pub unsafe fn sift_rs_fuse_union_keys(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsFuseUnionTimeArgs {
+    pub a_use: *const bool,
+    pub a_lo: *const i64,
+    pub a_hi: *const i64,
+    pub b_use: *const bool,
+    pub b_lo: *const i64,
+    pub b_hi: *const i64,
+    pub ncols: u32,
+    pub out_use: *mut bool,
+    pub out_lo: *mut i64,
+    pub out_hi: *mut i64,
+}
 pub unsafe fn sift_rs_fuse_union_time(
-    a_use: *const bool,
-    a_lo: *const i64,
-    a_hi: *const i64,
-    b_use: *const bool,
-    b_lo: *const i64,
-    b_hi: *const i64,
-    ncols: u32,
-    out_use: *mut bool,
-    out_lo: *mut i64,
-    out_hi: *mut i64,
+    SiftRsFuseUnionTimeArgs {
+        a_use,
+        a_lo,
+        a_hi,
+        b_use,
+        b_lo,
+        b_hi,
+        ncols,
+        out_use,
+        out_lo,
+        out_hi,
+    }: SiftRsFuseUnionTimeArgs,
 ) -> bool {
     unsafe {
         if ncols == 0 {

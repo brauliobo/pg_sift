@@ -191,24 +191,24 @@ pub fn plan_scope(ir: &QueryIr, catalog: &StoreCatalogSnapshot) -> ScopePlanChoi
             if !idx.caps.supports_scope_router || m.bound_keys.is_empty() {
                 return ScopePlanChoice::Fallback(RefusalRecord::new("scope", slug, detail));
             }
-            plan_routed_scan(
+            plan_routed_scan(PlanRoutedScanArgs {
                 ir,
-                &m,
-                idx.stats.live_rows,
-                idx.stats.total_granules,
-                layout.summary_oid,
+                m: &m,
+                live_rows: idx.stats.live_rows,
+                total_granules: idx.stats.total_granules,
+                summary_oid: layout.summary_oid,
                 normal_cost,
                 force_agg,
-                slug,
-                detail,
-            )
+                cube_refusal: slug,
+                cube_detail: detail,
+            })
         }
     }
 }
 
-fn plan_routed_scan(
-    ir: &QueryIr,
-    m: &ScopeMatch,
+struct PlanRoutedScanArgs<'a0, 'a1> {
+    ir: &'a0 QueryIr,
+    m: &'a1 ScopeMatch,
     live_rows: f64,
     total_granules: u64,
     summary_oid: u32,
@@ -216,6 +216,19 @@ fn plan_routed_scan(
     force_agg: bool,
     cube_refusal: RefusalSlug,
     cube_detail: String,
+}
+fn plan_routed_scan(
+    PlanRoutedScanArgs {
+        ir,
+        m,
+        live_rows,
+        total_granules,
+        summary_oid,
+        normal_cost,
+        force_agg,
+        cube_refusal,
+        cube_detail,
+    }: PlanRoutedScanArgs<'_, '_>,
 ) -> ScopePlanChoice {
     let nkeys = m.bound_keys.len().max(1);
     let est_rows = estimate_scope_rows(ir, m);

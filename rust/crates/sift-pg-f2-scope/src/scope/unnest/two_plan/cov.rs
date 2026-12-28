@@ -71,7 +71,7 @@ pub(crate) unsafe fn ts_can_add_inner(
         }
         let a0 = sift_r3_pg_list_nth(arms, 0);
         let natts = t_pg_node_natts(a0, ptr::null_mut());
-        if natts > (SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS) as c_int
+        if natts > (SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS) as i32
             || t_pg_node_natts(cand, ptr::null_mut()) != natts
         {
             return SiftStatus::Ok;
@@ -86,8 +86,8 @@ pub(crate) unsafe fn ts_can_add_inner(
         let mut st = SiftStatus::Ok;
         let mut ok = true;
         for a in 0..(n as usize) {
-            let node = sift_r3_pg_list_nth(arms, a as c_int);
-            let id_att = u_pg_list_nth_int(id_attnos, a as c_int);
+            let node = sift_r3_pg_list_nth(arms, a as i32);
+            let id_att = u_pg_list_nth_int(id_attnos, a as i32);
             let mut aok = false;
             st = two_stream_arm_inner(&mut plan.arms[a], node, id_att, natts, &mut aok, err);
             if st != SiftStatus::Ok || !aok {
@@ -128,37 +128,46 @@ pub(crate) unsafe fn ts_can_add_inner(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct TsCovInnerArgs<'a0> {
+    pub(crate) spec: *const c_void,
+    pub(crate) inputs: *mut c_void,
+    pub(crate) arms: *mut PgList,
+    pub(crate) id_attnos: *mut PgList,
+    pub(crate) dim: *mut c_void,
+    pub(crate) spine: *mut c_void,
+    pub(crate) fold_cx: *mut PgExprContext,
+    pub(crate) hash_cx: *mut PgExprContext,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) desc: *mut c_void,
+    pub(crate) shared_hash: *mut c_void,
+    pub(crate) existing_fold: *mut c_void,
+    pub(crate) cov: *const c_void,
+    pub(crate) streamed: *mut i32,
+    pub(crate) scan_fn:
+        unsafe fn(crate::scope::unnest::two::stream_cb::StreamScanEntryArgs) -> SiftStatus,
+    pub(crate) fold_out: *mut *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn ts_cov_inner(
-    spec: *const c_void,
-    inputs: *mut c_void,
-    arms: *mut PgList,
-    id_attnos: *mut PgList,
-    dim: *mut c_void,
-    spine: *mut c_void,
-    fold_cx: *mut PgExprContext,
-    hash_cx: *mut PgExprContext,
-    cx: *mut HostMemCtx,
-    desc: *mut c_void,
-    shared_hash: *mut c_void,
-    existing_fold: *mut c_void,
-    cov: *const c_void,
-    streamed: *mut i32,
-    scan_fn: unsafe fn(
-        *const c_void,
-        *mut c_void,
-        *const c_void,
-        *mut c_void,
-        *mut c_void,
-        *const PgList,
-        *const c_void,
-        bool,
-        *mut HostMemCtx,
-        *mut bool,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
-    fold_out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
+    TsCovInnerArgs {
+        spec,
+        inputs,
+        arms,
+        id_attnos,
+        dim,
+        spine,
+        fold_cx,
+        hash_cx,
+        cx,
+        desc,
+        shared_hash,
+        existing_fold,
+        cov,
+        streamed,
+        scan_fn,
+        fold_out,
+        err,
+    }: TsCovInnerArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *fold_out = ptr::null_mut();
@@ -177,7 +186,7 @@ pub(crate) unsafe fn ts_cov_inner(
         let mut ad = ptr::null_mut();
         let natts = t_pg_node_natts(a0, &mut ad);
         let mut spine_keys = ptr::null_mut();
-        if natts > (SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS) as c_int
+        if natts > (SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS) as i32
             || (!dim.is_null() && !spine_supported(dim, natts, &mut spine_keys))
         {
             return SiftStatus::Ok;
@@ -191,8 +200,8 @@ pub(crate) unsafe fn ts_cov_inner(
         plan.arms = vec![StreamArm::default(); n as usize];
         let mut st = SiftStatus::Ok;
         for a in 0..(n as usize) {
-            let node = sift_r3_pg_list_nth(arms, a as c_int);
-            let id_att = u_pg_list_nth_int(id_attnos, a as c_int);
+            let node = sift_r3_pg_list_nth(arms, a as i32);
+            let id_att = u_pg_list_nth_int(id_attnos, a as i32);
             let mut aok = false;
             st = two_stream_arm_inner(&mut plan.arms[a], node, id_att, natts, &mut aok, err);
             if st != SiftStatus::Ok {
@@ -295,17 +304,19 @@ pub(crate) unsafe fn ts_cov_inner(
                             let mut scan_ok = false;
                             let complete = existing_fold.is_null() && plan.arms.len() == n as usize;
                             st = scan_fn(
-                                (&raw const plan).cast(),
-                                fold,
-                                d_inputs,
-                                hash,
-                                probe,
-                                spine_keys.cast(),
-                                cov,
-                                complete,
-                                pcx,
-                                &mut scan_ok,
-                                err,
+                                crate::scope::unnest::two::stream_cb::StreamScanEntryArgs {
+                                    plan: (&raw const plan).cast(),
+                                    fold,
+                                    inputs: d_inputs,
+                                    spine: hash,
+                                    probe,
+                                    spine_keys: spine_keys.cast(),
+                                    cov,
+                                    complete,
+                                    cx: pcx,
+                                    ok_out: &mut scan_ok,
+                                    err,
+                                },
                             );
                             if st == SiftStatus::Ok && scan_ok {
                                 close_stars(&mut opened);
@@ -313,7 +324,7 @@ pub(crate) unsafe fn ts_cov_inner(
                                     sift_agg_fuse_detach((*arm.state).arm.as_mut_ptr().cast());
                                 }
                                 for a in plan.arms.len()..(n as usize) {
-                                    let node = sift_r3_pg_list_nth(arms, a as c_int);
+                                    let node = sift_r3_pg_list_nth(arms, a as i32);
                                     st = sift_rs_two_fold_arm(fold.cast(), node, hash, err);
                                     if st != SiftStatus::Ok {
                                         break;

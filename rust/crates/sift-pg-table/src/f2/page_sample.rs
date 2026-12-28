@@ -47,8 +47,9 @@ pub struct SiftTblF2SampleRs {
 }
 use crate::host::{sift_f2_gbuf_unhold, sift_f2_tid_scan_view};
 use crate::leaf::page_smp::{
-    pg_clear_slot, pg_emit_try, pg_load_visit_try, pg_open_state_try, smp_collect_parts_try,
-    smp_next_block_try, smp_next_tuple_try, smp_sparse_part_try, virtual_blocks,
+    PgEmitTryArgs, PgLoadVisitTryArgs, PgOpenStateTryArgs, SmpSparsePartTryArgs, pg_clear_slot,
+    pg_emit_try, pg_load_visit_try, pg_open_state_try, smp_collect_parts_try, smp_next_block_try,
+    smp_next_tuple_try, smp_sparse_part_try, virtual_blocks,
 };
 /* =========================================================================
  * table/f2/page.c
@@ -90,16 +91,16 @@ pub unsafe fn sift_rs_tbl_f2_page_open(
     let (mut rel, mut owner, mut tid_scan) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     let mut patch_cx = ptr::null_mut();
     unsafe {
-        pg_open_state_try(
+        pg_open_state_try(PgOpenStateTryArgs {
             scan,
-            store,
-            delta,
-            parent.cast(),
-            &mut rel,
-            &mut owner,
-            &mut tid_scan,
-            &mut patch_cx,
-        )
+            st: store,
+            d: delta,
+            par: parent.cast(),
+            ro: &mut rel,
+            oo: &mut owner,
+            tso: &mut tid_scan,
+            pcx: &mut patch_cx,
+        })
     }?;
     let pg = Box::new(SiftTblF2PageRs {
         rows: PageRowBuffer::new(),
@@ -140,20 +141,20 @@ fn page_load_impl(
     let pg_ptr: *mut c_void = core::ptr::from_mut(pg).cast();
     {
         unsafe {
-            pg_load_visit_try(
-                pg_ptr,
-                pg.rel,
-                pg.vis,
-                pg.delta,
-                pg.tid_scan,
-                pg.owner,
-                pg.patch_cx,
-                &mut pg.pdel,
-                &mut pg.pdel_part,
-                vblock,
-                offsets,
-                noffsets,
-            )
+            pg_load_visit_try(PgLoadVisitTryArgs {
+                pg: pg_ptr,
+                rel: pg.rel,
+                vis: pg.vis,
+                delta: pg.delta,
+                ts: pg.tid_scan,
+                ow: pg.owner,
+                pcx: pg.patch_cx,
+                pdel: &mut pg.pdel,
+                pp: &mut pg.pdel_part,
+                vb: vblock,
+                offs: offsets,
+                no: noffsets,
+            })
         }
     }?;
     pg.rows.sort_by_offset(|r| r.off);
@@ -171,9 +172,16 @@ fn page_emit_impl(
         let Some(&ent) = pg.rows.peek() else {
             return Ok(false);
         };
-        pg_emit_try(
-            slot, pg.rel, pg.store, ent.gb, ent.row, ent.pm, ent.gm, pg.rowcx,
-        )?;
+        pg_emit_try(PgEmitTryArgs {
+            slot,
+            rel: pg.rel,
+            st: pg.store,
+            gb: ent.gb,
+            row: ent.row,
+            pm: ent.pm,
+            gm: ent.gm,
+            rcx: pg.rowcx,
+        })?;
         pg.rows.advance();
         Ok(true)
     }
@@ -271,16 +279,16 @@ fn sample_init_rs(
                 continue;
             }
             if part_needs_sparse_refine(lo, hi, d.nrows, col.items.len()) {
-                smp_sparse_part_try(
+                smp_sparse_part_try(SmpSparsePartTryArgs {
                     rel,
                     store,
-                    d.part_id,
-                    d.part_ptr,
-                    lo as u32,
-                    hi as u32,
-                    (&raw mut col).cast(),
-                    sample_span_push_cb,
-                )?;
+                    pid: d.part_id,
+                    d: d.part_ptr,
+                    flo: lo as u32,
+                    fhi: hi as u32,
+                    ctx: (&raw mut col).cast(),
+                    push_fn: sample_span_push_cb,
+                })?;
             } else {
                 col.push(lo as u32, hi as u32);
             }

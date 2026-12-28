@@ -1,5 +1,6 @@
+use sift_pg_base::zero::FromZeros;
 pub mod exports;
-pub use self::exports::sift_r3_part_write_joined;
+pub use self::exports::{SiftR3PartWriteJoinedArgs, sift_r3_part_write_joined};
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
@@ -144,18 +145,30 @@ fn any_tid_hash(src: *const *mut sift_pg_col::host::types::CSiftPart, n: c_int) 
     }
     false
 }
+pub(crate) struct JoinTidHashArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) src: *const *mut sift_pg_col::host::types::CSiftPart,
+    pub(crate) n: c_int,
+    pub(crate) first: *const u32,
+    pub(crate) dir: *const CGranuleDesc,
+    pub(crate) ng: u32,
+    pub(crate) nrows: u64,
+    pub(crate) len: &'a0 mut u64,
+}
 fn join_tid_hash(
-    rel: *mut HostRel,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
-    n: c_int,
-    first: *const u32,
-    dir: *const CGranuleDesc,
-    ng: u32,
-    nrows: u64,
-    len: &mut u64,
+    JoinTidHashArgs {
+        rel,
+        src,
+        n,
+        first,
+        dir,
+        ng,
+        nrows,
+        len,
+    }: JoinTidHashArgs<'_>,
 ) -> Result<*mut c_char, SiftError> {
     unsafe {
-        let mut b = core::mem::zeroed::<CTidHashBuild>();
+        let mut b = <CTidHashBuild as FromZeros>::new_zeroed();
         let mut eb = SiftErrBuf::default();
         let rc = sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, len, &mut eb);
         sift_pg_base::pg::error::check_status(rc, &eb)?;

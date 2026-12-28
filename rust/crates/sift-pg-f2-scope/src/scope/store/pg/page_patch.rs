@@ -148,17 +148,31 @@ unsafe fn checked_patch_page(
     }?;
     Ok((orig, wk))
 }
-unsafe fn patch_range(
+struct PatchRangeArgs<'a0, 'a1, 'a2> {
     x: *mut c_void,
-    x_n: &mut i32,
+    x_n: &'a0 mut i32,
     rel: *mut HostRel,
     part: *const CSiftPart,
     soff: u64,
     data: *const u8,
     len: u64,
     zt: u64,
-    delta_out: &mut u32,
-    err: &mut SiftErrBuf,
+    delta_out: &'a1 mut u32,
+    err: &'a2 mut SiftErrBuf,
+}
+unsafe fn patch_range(
+    PatchRangeArgs {
+        x,
+        x_n,
+        rel,
+        part,
+        soff,
+        data,
+        len,
+        zt,
+        delta_out,
+        err,
+    }: PatchRangeArgs<'_, '_, '_>,
 ) -> SiftStatus {
     let tot = len + zt;
     if tot == 0 {
@@ -237,15 +251,27 @@ unsafe fn patch_range(
     *delta_out = (oc ^ !0u32) ^ (nc ^ !0u32);
     SiftStatus::Ok
 }
+pub(crate) struct SiftPgFastFlipXlogPatchArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) r_raw: &'a0 CScopeChunkReader,
+    pub(crate) cth: *const CScopeChunkTreeHdr,
+    pub(crate) nd: *const c_char,
+    pub(crate) nl: u32,
+    pub(crate) hsp: u64,
+    pub(crate) inl: bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
-    rel: *mut HostRel,
-    r_raw: &CScopeChunkReader,
-    cth: *const CScopeChunkTreeHdr,
-    nd: *const c_char,
-    nl: u32,
-    hsp: u64,
-    inl: bool,
-    err: &mut SiftErrBuf,
+    SiftPgFastFlipXlogPatchArgs {
+        rel,
+        r_raw,
+        cth,
+        nd,
+        nl,
+        hsp,
+        inl,
+        err,
+    }: SiftPgFastFlipXlogPatchArgs<'_, '_>,
 ) -> SiftStatus {
     let r = r_raw;
     let pt = r.part;
@@ -263,32 +289,32 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
             let mut d1 = 0u32;
             let mut d2 = 0u32;
             crate::try_status!(unsafe {
-                patch_range(
+                patch_range(PatchRangeArgs {
                     x,
-                    &mut x_n,
+                    x_n: &mut x_n,
                     rel,
-                    pt,
-                    sec.off,
-                    cth.cast::<u8>(),
-                    size_of::<CScopeChunkTreeHdr>() as u64,
-                    0,
-                    &mut d1,
+                    part: pt,
+                    soff: sec.off,
+                    data: cth.cast::<u8>(),
+                    len: size_of::<CScopeChunkTreeHdr>() as u64,
+                    zt: 0,
+                    delta_out: &mut d1,
                     err,
-                )
+                })
             });
             crate::try_status!(unsafe {
-                patch_range(
+                patch_range(PatchRangeArgs {
                     x,
-                    &mut x_n,
+                    x_n: &mut x_n,
                     rel,
-                    pt,
-                    sec.off + u64::from(r.hdr.hot_hdr_off),
-                    nd.cast::<u8>(),
-                    u64::from(nl),
-                    hsp - u64::from(nl),
-                    &mut d2,
+                    part: pt,
+                    soff: sec.off + u64::from(r.hdr.hot_hdr_off),
+                    data: nd.cast::<u8>(),
+                    len: u64::from(nl),
+                    zt: hsp - u64::from(nl),
+                    delta_out: &mut d2,
                     err,
-                )
+                })
             });
             cd = sift_rs_f2b_crc32c_shift_zeros(
                 d1,
@@ -389,18 +415,33 @@ pub(crate) unsafe fn sift_pg_fast_flip_verify_crc(
     }
 }
 /* ---- Fused Scope Check / Pck2 Diff / Pair-Pages FileSet ---- */
+pub(crate) struct SiftPgFuseScopeCheckArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) fz_raw: *mut CF2ScopeFuse,
+    pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
+    pub(crate) s_idx: i32,
+    pub(crate) ranges_raw: *const BuildRange,
+    pub(crate) rout_raw: *const BuildRangeOut,
+    pub(crate) nranges: i32,
+    pub(crate) conc: bool,
+    pub(crate) held_out: &'a0 mut bool,
+    pub(crate) pl_io: &'a1 mut *mut CSiftScopePartMapEntry,
+    pub(crate) npl_io: &'a2 mut u32,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_fuse_scope_check(
-    fz_raw: *mut CF2ScopeFuse,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    s_idx: i32,
-    ranges_raw: *const BuildRange,
-    rout_raw: *const BuildRangeOut,
-    nranges: i32,
-    conc: bool,
-    held_out: &mut bool,
-    pl_io: &mut *mut CSiftScopePartMapEntry,
-    npl_io: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftPgFuseScopeCheckArgs {
+        fz_raw,
+        store,
+        s_idx,
+        ranges_raw,
+        rout_raw,
+        nranges,
+        conc,
+        held_out,
+        pl_io,
+        npl_io,
+        err,
+    }: SiftPgFuseScopeCheckArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *held_out = false;
@@ -449,15 +490,17 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         }
         let mut p_ptr = ptr::null_mut();
         let st4 = crate::scope::store::pg::bridge::sift_pg_scan_parts_new(
-            fz.index,
-            store,
-            fz.heap,
-            (&raw const cfg).cast(),
-            fz.snap,
-            (&raw mut pm).cast(),
-            nest,
-            &mut p_ptr,
-            err,
+            crate::scope::store::pg::bridge::SiftPgScanPartsNewArgs {
+                rel: fz.index,
+                store,
+                heap: fz.heap,
+                cfg: (&raw const cfg).cast(),
+                snap: fz.snap,
+                pm: (&raw mut pm).cast(),
+                cap: nest,
+                out: &mut p_ptr,
+                err,
+            },
         );
         if st4 != SiftStatus::Ok {
             let _ = sift_pg_mcxt_switch(prev);
@@ -568,17 +611,31 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         st_loop
     }
 }
+pub(crate) struct SiftPgPck2IterDiffLiveArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) live: *const SiftScopePairMapC,
+    pub(crate) resumed: bool,
+    pub(crate) start_member: i64,
+    pub(crate) cb: unsafe extern "C" fn(*mut c_void, i64, i64, u64, u64),
+    pub(crate) arg: *mut c_void,
+    pub(crate) op_out: &'a0 mut u64,
+    pub(crate) np_out: &'a1 mut u64,
+    pub(crate) has_iter_out: &'a2 mut bool,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
-    old: *const SiftScopeMetaC,
-    live: *const SiftScopePairMapC,
-    resumed: bool,
-    start_member: i64,
-    cb: unsafe extern "C" fn(*mut c_void, i64, i64, u64, u64),
-    arg: *mut c_void,
-    op_out: &mut u64,
-    np_out: &mut u64,
-    has_iter_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgPck2IterDiffLiveArgs {
+        old,
+        live,
+        resumed,
+        start_member,
+        cb,
+        arg,
+        op_out,
+        np_out,
+        has_iter_out,
+        err,
+    }: SiftPgPck2IterDiffLiveArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *has_iter_out = false;

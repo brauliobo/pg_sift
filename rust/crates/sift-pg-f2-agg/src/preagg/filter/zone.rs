@@ -117,7 +117,7 @@ pub unsafe fn sift_agg_filter_pred_zone_match(
                     col: leaf,
                     op: SIFT_COL_CMP_IN,
                     vals: vals.as_ptr(),
-                    nvals: pi.set_n as c_int,
+                    nvals: pi.set_n as i32,
                     collid: 0,
                     exc_pass: false,
                 };
@@ -311,16 +311,29 @@ unsafe fn clause_zone_empty_offer(
         })
     }
 }
+pub(crate) struct ClauseZoneEmptySampleCbArgs {
+    pub(crate) f: *const SiftPreaggFcols,
+    pub(crate) first: *const c_int,
+    pub(crate) schema: *const c_void,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part: *const c_void,
+    pub(crate) zs: *const c_void,
+    pub(crate) g: u32,
+    pub(crate) nrows: u32,
+    pub(crate) fidx: c_int,
+}
 unsafe fn clause_zone_empty_sample_cb(
-    f: *const SiftPreaggFcols,
-    first: *const c_int,
-    schema: *const c_void,
-    rel: *mut HostRel,
-    part: *const c_void,
-    zs: *const c_void,
-    g: u32,
-    nrows: u32,
-    fidx: c_int,
+    ClauseZoneEmptySampleCbArgs {
+        f,
+        first,
+        schema,
+        rel,
+        part,
+        zs,
+        g,
+        nrows,
+        fidx,
+    }: ClauseZoneEmptySampleCbArgs,
 ) -> bool {
     unsafe {
         let fr = &*f;
@@ -389,7 +402,7 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
         }
         let fr = &*info.fc;
         while mask != 0 {
-            let fidx = mask.trailing_zeros() as c_int;
+            let fidx = mask.trailing_zeros() as i32;
             mask &= mask - 1;
             if !clause_zone_empty_offer(fr, info.first, oref, fidx) {
                 return false;
@@ -414,15 +427,15 @@ pub(crate) unsafe fn sift_agg_preagg_residual_frac(
         if info.fc.is_null() || base.is_null() || store.is_null() {
             return 1.0;
         }
-        sift_f2e_pg_residual_sample_frac(
-            info.fc,
-            info.first,
+        sift_f2e_pg_residual_sample_frac(SiftF2ePgResidualSampleFracArgs {
+            f: info.fc,
+            first: info.first,
             heap,
             base,
             store,
-            residual_fclause_mask,
-            clause_zone_empty_sample_cb,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
+            res_mask: residual_fclause_mask,
+            check_fn: clause_zone_empty_sample_cb,
+            err: SiftErrBuf::uninit_header().as_mut_ptr(),
+        })
     }
 }

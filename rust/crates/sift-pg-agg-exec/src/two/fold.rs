@@ -78,9 +78,9 @@ fn sift_r3_tf_f4_wide(d: usize) -> f64 {
     f64::from(f32::from_bits(d as u32))
 }
 use crate::leaf::{
-    eval_fold_expr, sift_r3_tf_alloc_outer_spec, sift_r3_tf_datum_copy, sift_r3_tf_exec_arm_next,
-    sift_r3_tf_flush, sift_r3_tf_group_finish, sift_r3_tf_hash_next, sift_r3_tf_hash_probe,
-    sift_r3_tf_merge_cells, sift_r3_tf_merge_dist, sift_r3_tf_put_strview,
+    SiftR3TfFlushArgs, eval_fold_expr, sift_r3_tf_alloc_outer_spec, sift_r3_tf_datum_copy,
+    sift_r3_tf_exec_arm_next, sift_r3_tf_flush, sift_r3_tf_group_finish, sift_r3_tf_hash_next,
+    sift_r3_tf_hash_probe, sift_r3_tf_merge_cells, sift_r3_tf_merge_dist, sift_r3_tf_put_strview,
     sift_r3_tf_set_outer_tuple, sift_r3_tf_slot_getattr,
 };
 #[inline]
@@ -266,9 +266,16 @@ unsafe fn flush_fold(f: &mut TwoFold, err: *mut SiftErrBuf) -> SiftStatus {
                 ..SiftVec::default()
             };
         }
-        crate::try_status!(sift_r3_tf_flush(
-            f.group, f.bs, n, f.keyvec, f.argvec, f.bcx, f.econtext, err,
-        ));
+        crate::try_status!(sift_r3_tf_flush(SiftR3TfFlushArgs {
+            group: f.group,
+            bs: f.bs,
+            n,
+            keyvec: f.keyvec,
+            argvec: f.argvec,
+            bcx: f.bcx,
+            econtext: f.econtext,
+            err
+        }));
         f.n = 0;
         SiftStatus::Ok
     }
@@ -322,15 +329,27 @@ pub unsafe fn sift_two_fold_partials(f: *mut TwoFold, disjoint: u32) {
         (*g.cast::<CSiftAggGroup>()).dist_count_pieces = disjoint as u64;
     }
 }
-unsafe fn eval_spine_slot(
-    f: &mut TwoFold,
-    inp: &TwoDirectInput,
+struct EvalSpineSlotArgs<'a0, 'a1, 'a2> {
+    f: &'a0 mut TwoFold,
+    inp: &'a1 TwoDirectInput,
     idx: usize,
     spine: *mut c_void,
     reset_ecxt: bool,
     d_out: *mut usize,
-    nonnull_out: &mut bool,
+    nonnull_out: &'a2 mut bool,
     err: *mut SiftErrBuf,
+}
+unsafe fn eval_spine_slot(
+    EvalSpineSlotArgs {
+        f,
+        inp,
+        idx,
+        spine,
+        reset_ecxt,
+        d_out,
+        nonnull_out,
+        err,
+    }: EvalSpineSlotArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *d_out = 0;
@@ -375,16 +394,16 @@ pub unsafe fn sift_rs_two_fold_eval_spine(
     unsafe {
         let inp = &*inputs.add(input as usize);
         let mut nonnull = false;
-        crate::try_status!(eval_spine_slot(
-            &mut *(f),
+        crate::try_status!(eval_spine_slot(EvalSpineSlotArgs {
+            f: &mut *(f),
             inp,
-            input as usize,
+            idx: input as usize,
             spine,
-            true,
-            out,
-            &mut nonnull,
+            reset_ecxt: true,
+            d_out: out,
+            nonnull_out: &mut nonnull,
             err
-        ));
+        }));
         if !nonnull && !inp.otherwise_node.is_null() {
             *out = inp.otherwise_val;
             nonnull = !inp.otherwise_null;
@@ -393,15 +412,28 @@ pub unsafe fn sift_rs_two_fold_eval_spine(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTwoFoldMergeVecsArgs {
+    pub f: *mut TwoFold,
+    pub keyvec: *const *mut c_void,
+    pub acc: *const c_void,
+    pub n: u16,
+    pub distinct: c_int,
+    pub dist_arg: *mut c_void,
+    pub cells: u64,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_two_fold_merge_vecs(
-    f: *mut TwoFold,
-    keyvec: *const *mut c_void,
-    acc: *const c_void,
-    n: u16,
-    distinct: c_int,
-    dist_arg: *mut c_void,
-    cells: u64,
-    err: *mut SiftErrBuf,
+    SiftRsTwoFoldMergeVecsArgs {
+        f,
+        keyvec,
+        acc,
+        n,
+        distinct,
+        dist_arg,
+        cells,
+        err,
+    }: SiftRsTwoFoldMergeVecsArgs,
 ) -> SiftStatus {
     unsafe {
         if n == 0 {
@@ -457,16 +489,16 @@ pub unsafe fn sift_rs_two_fold_values(
         fold_row_in_bcx(f, err, |i, d_out, isnull_out| {
             let inp = &*inputs.add(i);
             let mut nonnull = false;
-            crate::try_status!(eval_spine_slot(
-                &mut *(f),
+            crate::try_status!(eval_spine_slot(EvalSpineSlotArgs {
+                f: &mut *(f),
                 inp,
-                i,
+                idx: i,
                 spine,
-                false,
+                reset_ecxt: false,
                 d_out,
-                &mut nonnull,
+                nonnull_out: &mut nonnull,
                 err
-            ));
+            }));
             let mut isnull = !nonnull;
             if isnull
                 && inp.has_var

@@ -171,15 +171,27 @@ fn summarize_parts(parts: &[CPartDesc]) -> Vec<SealPartSummary> {
         })
         .collect()
 }
-fn settle_or_seal_parts_impl(
+struct SettleOrSealPartsImplArgs<'a0, 'a1, 'a2> {
     rel: *mut HostRel,
-    cand: &CSiftPartitionEntry,
+    cand: &'a0 CSiftPartitionEntry,
     all: bool,
-    gens: &[u64],
+    gens: &'a1 [u64],
     settle_dv: bool,
     dv_horizon: u64,
     seal_hc: *mut c_void,
-    prechecked: &[(u64, u32)],
+    prechecked: &'a2 [(u64, u32)],
+}
+fn settle_or_seal_parts_impl(
+    SettleOrSealPartsImplArgs {
+        rel,
+        cand,
+        all,
+        gens,
+        settle_dv,
+        dv_horizon,
+        seal_hc,
+        prechecked,
+    }: SettleOrSealPartsImplArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         if !all && gens.is_empty() {
@@ -222,7 +234,7 @@ fn settle_or_seal_parts_impl(
                 e.key_lo.as_ptr(),
                 host.update.as_ptr(),
                 host.expect.as_ptr(),
-                host.update.len() as c_int,
+                host.update.len() as i32,
                 host.release,
                 host.nrelease,
                 &mut eb,
@@ -260,32 +272,44 @@ fn seal_one_partition(
         drop(host);
         drop(_parts_guard);
         if scan.needs_commit {
-            settle_or_seal_parts_impl(
+            settle_or_seal_parts_impl(SettleOrSealPartsImplArgs {
                 rel,
-                entry,
-                true,
-                &[],
-                true,
-                horizon,
-                ptr::null_mut(),
-                &scan.sealable,
-            )?;
+                cand: entry,
+                all: true,
+                gens: &[],
+                settle_dv: true,
+                dv_horizon: horizon,
+                seal_hc: ptr::null_mut(),
+                prechecked: &scan.sealable,
+            })?;
         }
         pace_pay()?;
         Ok(scan.all_settled)
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn settle_or_seal_parts_entry(
+struct SettleOrSealPartsEntryArgs<'a0, 'a1> {
     rel: *mut HostRel,
-    cand: &CSiftPartitionEntry,
+    cand: &'a0 CSiftPartitionEntry,
     all: bool,
     gens: *const u64,
     ngens: c_int,
     settle_dv: bool,
     dv_horizon: u64,
     seal_hc: *mut c_void,
-    prechecked: &[CSiftVacSealable],
+    prechecked: &'a1 [CSiftVacSealable],
+}
+fn settle_or_seal_parts_entry(
+    SettleOrSealPartsEntryArgs {
+        rel,
+        cand,
+        all,
+        gens,
+        ngens,
+        settle_dv,
+        dv_horizon,
+        seal_hc,
+        prechecked,
+    }: SettleOrSealPartsEntryArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     let (c, gs, pcs) = unsafe {
         (
@@ -299,7 +323,16 @@ fn settle_or_seal_parts_entry(
         )
     };
     let pre_pairs: Vec<(u64, u32)> = pcs.iter().map(|s| (s.part_gen, s.header_blk)).collect();
-    settle_or_seal_parts_impl(rel, c, all, gs, settle_dv, dv_horizon, seal_hc, &pre_pairs)
+    settle_or_seal_parts_impl(SettleOrSealPartsImplArgs {
+        rel,
+        cand: c,
+        all,
+        gens: gs,
+        settle_dv,
+        dv_horizon,
+        seal_hc,
+        prechecked: &pre_pairs,
+    })
 }
 fn seal_parts_entry(
     rel: *mut HostRel,
@@ -342,32 +375,46 @@ fn seal_parts_entry(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2VacSettleOrSealPartsArgs {
+    pub rel: *mut HostRel,
+    pub cand: *const CSiftPartitionEntry,
+    pub all: bool,
+    pub gens: *const u64,
+    pub ngens: c_int,
+    pub settle_dv: bool,
+    pub dv_horizon: u64,
+    pub seal_hc: *mut c_void,
+    pub prechecked: *const CSiftVacSealable,
+    pub nprechecked: c_int,
+}
 pub unsafe fn sift_f2_vac_settle_or_seal_parts(
-    rel: *mut HostRel,
-    cand: *const CSiftPartitionEntry,
-    all: bool,
-    gens: *const u64,
-    ngens: c_int,
-    settle_dv: bool,
-    dv_horizon: u64,
-    seal_hc: *mut c_void,
-    prechecked: *const CSiftVacSealable,
-    nprechecked: c_int,
+    SiftF2VacSettleOrSealPartsArgs {
+        rel,
+        cand,
+        all,
+        gens,
+        ngens,
+        settle_dv,
+        dv_horizon,
+        seal_hc,
+        prechecked,
+        nprechecked,
+    }: SiftF2VacSettleOrSealPartsArgs,
 ) {
     unsafe {
         pg_result(rel, || {
-            settle_or_seal_parts_entry(
+            settle_or_seal_parts_entry(SettleOrSealPartsEntryArgs {
                 rel,
-                &*cand,
+                cand: &*cand,
                 all,
                 gens,
                 ngens,
                 settle_dv,
                 dv_horizon,
                 seal_hc,
-                opt_slice(prechecked, nprechecked.max(0) as usize),
-            )
+                prechecked: opt_slice(prechecked, nprechecked.max(0) as usize),
+            })
         });
     }
 }
@@ -385,15 +432,27 @@ pub unsafe fn sift_f2_vac_seal_parts(
     }
 }
 /* ---- 3. vacuum/plan.c ---- */
+pub(crate) struct SiftRsVacFilterSettledL0Args {
+    pub(crate) parts: *const CSiftPartDesc,
+    pub(crate) settled: *const bool,
+    pub(crate) np: c_int,
+    pub(crate) l0_max: u32,
+    pub(crate) filtered_out: *mut *mut CSiftPartDesc,
+    pub(crate) nfiltered_out: *mut c_int,
+    pub(crate) crowded_out: *mut bool,
+    pub(crate) applied_out: *mut bool,
+}
 pub(crate) unsafe fn sift_rs_vac_filter_settled_l0(
-    parts: *const CSiftPartDesc,
-    settled: *const bool,
-    np: c_int,
-    l0_max: u32,
-    filtered_out: *mut *mut CSiftPartDesc,
-    nfiltered_out: *mut c_int,
-    crowded_out: *mut bool,
-    applied_out: *mut bool,
+    SiftRsVacFilterSettledL0Args {
+        parts,
+        settled,
+        np,
+        l0_max,
+        filtered_out,
+        nfiltered_out,
+        crowded_out,
+        applied_out,
+    }: SiftRsVacFilterSettledL0Args,
 ) -> Result<(), SiftError> {
     unsafe {
         let (f_out, nf_out, cr_out, ap_out) = (
@@ -413,7 +472,7 @@ pub(crate) unsafe fn sift_rs_vac_filter_settled_l0(
         if let Some((indices, crowded)) = select_settled_l0_indices(&levels, ss, l0_max) {
             let kept: Vec<CSiftPartDesc> = indices.into_iter().map(|i| ps[i]).collect();
             *f_out = pg_dup_array(&kept)?;
-            *nf_out = kept.len() as c_int;
+            *nf_out = kept.len() as i32;
             *cr_out = crowded;
             *ap_out = true;
         } else {
@@ -465,7 +524,7 @@ pub(crate) unsafe fn sift_rs_vac_drop_hopeless_light(
                 pg_free(gs[k].gens);
             }
         }
-        *ngroups_inout = out_idx as c_int;
+        *ngroups_inout = out_idx as i32;
         Ok(())
     }
 }

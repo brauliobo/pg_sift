@@ -17,9 +17,9 @@ use sift_f2_scope_store::lineage::{
     SIFT_LINEAGE_F_PURE,
 };
 use sift_f2_scope_store::lineage_handoff::{
-    GranuleRelocTracker, HandoffEventInput, HandoffGranMap, HandoffPartSlot, V3GenRun,
-    adjust_v3_pdir_offsets, coalesce_v3_part_runs, event_pure_for_scope, plan_handoff_map_core,
-    plan_handoff_v3_runs,
+    GranuleRelocTracker, HandoffEventInput, HandoffGranMap, HandoffPartSlot,
+    PlanHandoffMapCoreArgs, PlanHandoffV3RunsArgs, V3GenRun, adjust_v3_pdir_offsets,
+    coalesce_v3_part_runs, event_pure_for_scope, plan_handoff_map_core, plan_handoff_v3_runs,
 };
 use sift_f2_scope_store::list_meas::{
     EnumCandSet, check_list_slab_exact, compute_elem_offsets, fold_list_row_range, kahan_list_add,
@@ -35,15 +35,17 @@ use sift_f2_scope_store::route_reader::{
     sort_route_parts,
 };
 use sift_f2_scope_store::scope_journal::{
-    merge_two_path_changed, order_dedup_start_journals, scope_floor_lineage_changed,
+    MergeTwoPathChangedArgs, merge_two_path_changed, order_dedup_start_journals,
+    scope_floor_lineage_changed,
 };
 use sift_f2_scope_store::sibling_preagg_exec::{
-    PreaggGroupInput, plan_map_gran_assembly, step_preagg_gran_record, validate_preagg_group,
+    PlanMapGranAssemblyArgs, PreaggGroupInput, plan_map_gran_assembly, step_preagg_gran_record,
+    validate_preagg_group,
 };
 use sift_f2_scope_store::sibling_preagg_match::{
-    PCUBE_ELEMENTS, PDIM_DATE_DAY, PDIM_DICT32, PDIM_INT64, PMEAS_F8, PMEAS_INT64, PREAGG_PART,
-    PreaggCubeDescInput, SDIM_DICT, SDIM_INT, ScopeMapMeasCheck, ScopeMatchTarget,
-    cmp_sibling_cand, match_sibling_preagg_cube, row_group_hash,
+    CmpSiblingCandArgs, PCUBE_ELEMENTS, PDIM_DATE_DAY, PDIM_DICT32, PDIM_INT64, PMEAS_F8,
+    PMEAS_INT64, PREAGG_PART, PreaggCubeDescInput, SDIM_DICT, SDIM_INT, ScopeMapMeasCheck,
+    ScopeMatchTarget, cmp_sibling_cand, match_sibling_preagg_cube, row_group_hash,
 };
 use sift_f2_scope_store::slot_dims::{
     IntDimCardTracker, compute_exact_mask, gen_map_capacity, gen_map_find, gen_map_put,
@@ -193,17 +195,17 @@ fn lineage_handoff_reloc_contiguous_and_v3_coalesce() {
         ],
         maps_hold: true,
     };
-    let plan = plan_handoff_map_core(
-        &old_parts,
-        Some(&[7, 7, 7]),
-        6,
-        3,
-        &[1, 3],
-        &[10, 99],
-        &[ev],
-        0,
-        true,
-    )
+    let plan = plan_handoff_map_core(PlanHandoffMapCoreArgs {
+        old_parts: &old_parts,
+        old_owners: Some(&[7, 7, 7]),
+        orig_total_g: 6,
+        orig_max_gen: 3,
+        retired: &[1, 3],
+        added_gens: &[10, 99],
+        events: &[ev],
+        read_bloom: 0,
+        allow_extra: true,
+    })
     .expect("relocated handoff succeeds with allow_extra");
     assert!(plan.any_remapped);
     assert_eq!(plan.new_total_g, 10);

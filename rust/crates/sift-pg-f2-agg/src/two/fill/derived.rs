@@ -26,7 +26,9 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
-use sift_f2_agg::two_preagg::derived_bind::{derived_list_elem_leaf, derived_outputs_match};
+use sift_f2_agg::two_preagg::derived_bind::{
+    DerivedListElemLeafArgs, DerivedOutputsMatchArgs, derived_list_elem_leaf, derived_outputs_match,
+};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup::deps::{SiftDerivedListHdr, SiftDerivedListPart};
@@ -57,7 +59,7 @@ fn outputs_match(
 ) -> bool {
     unsafe {
         let e = &(*u.x).elem;
-        let nel = e.ncols.clamp(0, TWO_XELEM_COLS as c_int) as usize;
+        let nel = e.ncols.clamp(0, TWO_XELEM_COLS as i32) as usize;
         let mut raw_leaf = [0i32; TWO_XELEM_COLS];
         let mut phys_leaf = [0i32; TWO_XELEM_COLS];
         for c in 0..nel {
@@ -72,17 +74,17 @@ fn outputs_match(
         let nh = dlh_n_out(h).min(2);
         let h_out = dlh_out_attnum(h);
         let h_raw = dlh_raw_key_leaf(h);
-        derived_outputs_match(
-            opt_slice(ext.jexpr_elem_slot, nj),
-            opt_slice(ext.dead_lookup.jexpr_dead_pay, nj),
-            &ext.dead_lookup.resid_dead_pay[..nel],
-            &ext.dead_lookup.plan.out_attnum[..TWO_STAR_MAX_PAY],
-            &h_out[..nh],
-            &h_raw[..nh],
-            ext.dead_lookup.raw_elem_cols,
-            &raw_leaf[..nel],
-            &phys_leaf[..nel],
-        )
+        derived_outputs_match(DerivedOutputsMatchArgs {
+            jexpr_elem_slot: opt_slice(ext.jexpr_elem_slot, nj),
+            jexpr_dead_pay: opt_slice(ext.dead_lookup.jexpr_dead_pay, nj),
+            resid_dead_pay: &ext.dead_lookup.resid_dead_pay[..nel],
+            plan_out_attnum: &ext.dead_lookup.plan.out_attnum[..TWO_STAR_MAX_PAY],
+            hdr_out_attnum: &h_out[..nh],
+            hdr_raw_key_leaf: &h_raw[..nh],
+            raw_elem_cols: ext.dead_lookup.raw_elem_cols,
+            elem_raw_leaf: &raw_leaf[..nel],
+            elem_phys_leaf: &phys_leaf[..nel],
+        })
     }
 }
 unsafe fn quals_match(
@@ -232,7 +234,6 @@ pub(crate) unsafe fn derived_list_bind_part_rs(
         ptr::null_mut()
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_derived_list_bind_part(
     lctx: *mut CSiftDerivedListBindCtx,
     o: *const CSiftF2GranOffer,
@@ -466,7 +467,7 @@ pub(crate) unsafe fn sift_derived_list_elem_leaf(
         } else {
             let e = &*ext;
             let nj = e.njexpr.max(0) as usize;
-            let nel = x.elem.ncols.clamp(0, TWO_XELEM_COLS as c_int) as usize;
+            let nel = x.elem.ncols.clamp(0, TWO_XELEM_COLS as i32) as usize;
             (
                 opt_slice(e.jexpr_elem_slot, nj),
                 opt_slice(e.dead_lookup.jexpr_dead_pay, nj),
@@ -482,17 +483,17 @@ pub(crate) unsafe fn sift_derived_list_elem_leaf(
             hdr_out_arr = dlh_out_attnum(&d.hdr);
             &hdr_out_arr[..dlh_n_out(&d.hdr).min(2)]
         };
-        derived_list_elem_leaf(
+        derived_list_elem_leaf(DerivedListElemLeafArgs {
             mapped,
-            raw,
-            phys,
-            je_slot,
-            je_dead,
-            resid_dead,
-            plan_out,
-            hdr_out,
-            col.max(0) as usize,
-        )
+            raw_leaf: raw,
+            phys_leaf: phys,
+            jexpr_elem_slot: je_slot,
+            jexpr_dead_pay: je_dead,
+            resid_dead_pay: resid_dead,
+            plan_out_attnum: plan_out,
+            hdr_out_attnum: hdr_out,
+            col: col.max(0) as usize,
+        })
     }
 }
 pub unsafe extern "C" fn sift_derived_list_gran_ok(

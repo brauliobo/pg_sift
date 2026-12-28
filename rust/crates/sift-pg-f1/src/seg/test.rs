@@ -12,11 +12,11 @@ use crate::seg::{
 use crate::table::col::ktab::sift_ktab_decode;
 use crate::table::col::runs::SiftCRunC;
 use crate::table::host_helpers::host_alloc;
-use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 /* ---------- test.c (testing feature only) ---------- */
 pub(crate) unsafe fn sift_rs_cseg_test_super_span(
     seg: *mut SiftColSegmentC,
@@ -68,7 +68,7 @@ unsafe fn test_sets_like_span(
         ptr::write_bytes(map, 2, hdr_len);
         let dir_bytes = ((s.nsb as usize) + 1) * size_of::<u64>();
         for c in 0..ncols {
-            let ci = c as c_int;
+            let ci = c as i32;
             let meta = match kind {
                 TestSpanKind::Runs => crate::seg::sets::seg_run_leaf_impl(seg, ci)?,
                 TestSpanKind::Sets => crate::seg::sets::seg_set_leaf_impl(seg, ci)?,
@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
             seg_read_impl(seg, base_off, sec_len as usize, buf.as_mut_ptr())?;
             let mut at = 0usize;
             while at < (sec_len as usize) {
-                let mut d: SiftCHistDimC = core::mem::zeroed();
+                let mut d: SiftCHistDimC = FromZeros::new_zeroed();
                 let n = sift_ktab_decode(
                     (*seg).schema,
                     buf.as_ptr().add(at),

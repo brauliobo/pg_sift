@@ -4,23 +4,25 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::compact::core::{sift_compact_key_order, sift_compact_merge_begin};
 use crate::f2::storage::compact::corr_row::sift_corr_row_init;
-use crate::f2::storage::compact::dict::sift_dict_merge_plan_from;
+use crate::f2::storage::compact::dict::{SiftDictMergePlanFromArgs, sift_dict_merge_plan_from};
 use crate::f2::storage::compact::epoch::{sift_epoch_cut_splits, sift_epoch_sink_init};
 use crate::f2::storage::compact::hybrid::ops::sift_compact_hybrid_parts_disjoint;
-use crate::f2::storage::compact::runner::hybrid::api::sift_compact_hybrid_write;
-use crate::f2::storage::compact::runner::par_api::sift_compact_par_run;
+use crate::f2::storage::compact::runner::hybrid::api::{
+    SiftCompactHybridWriteArgs, sift_compact_hybrid_write,
+};
+use crate::f2::storage::compact::runner::par_api::{SiftCompactParRunArgs, sift_compact_par_run};
 use crate::f2::storage::compact::runner::part_io::sift_compact_output_row_cap;
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void, sift_f2c_compact_visit};
 use crate::f2::storage::compact::sink::*;
 use crate::host::sift_mem_delete_release;
-use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
-use sift_f2_compact::compact_exec::plan_write_outputs;
+use sift_f2_compact::compact_exec::{PlanWriteOutputsArgs, plan_write_outputs};
 use sift_f2_compact::sink::{InputSpan, SinkParams};
 use sift_f2_compact::write_outputs::{ParOutcome, WriteHost, WriteInputs};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 impl WriteHost for PgCompact<'_> {
     fn inputs(&mut self) -> Result<WriteInputs, SiftError> {
         unsafe {
@@ -58,16 +60,16 @@ impl WriteHost for PgCompact<'_> {
                     self.job.folding = true;
                 }
             }
-            let pl = plan_write_outputs(
-                &lvls,
-                &nb,
-                &nr,
-                &nd,
-                &remaps,
-                &unset,
-                self.job.action,
-                self.job.keep_level,
-            );
+            let pl = plan_write_outputs(PlanWriteOutputsArgs {
+                levels: &lvls,
+                nbytes: &nb,
+                nrows: &nr,
+                ndead: &nd,
+                has_remap: &remaps,
+                unsettled: &unset,
+                action: self.job.action,
+                keep_level: self.job.keep_level,
+            });
             (*self.job.res).nparts_in = self.job.ngens;
             self.job.did_fold = self.job.folding;
             self.job.dominant = pl.dominant;
@@ -100,7 +102,7 @@ impl WriteHost for PgCompact<'_> {
         unsafe {
             pg_try(move || {
                 let s = &*j;
-                let mut joined: CSiftPartDesc = zeroed();
+                let mut joined: CSiftPartDesc = FromZeros::new_zeroed();
                 if !sift_compact_join_parts_at_level(
                     s.rel,
                     s.part_id,
@@ -165,13 +167,13 @@ impl WriteHost for PgCompact<'_> {
             let out_pp = self.job.out;
             let nout_p = self.job.nout;
             pg_try(move || {
-                sift_compact_hybrid_write(
+                sift_compact_hybrid_write(SiftCompactHybridWriteArgs {
                     rel,
                     part_id,
-                    at_ptr,
-                    opened_ptr,
-                    remap_ptr,
-                    deads_ptr,
+                    at: at_ptr,
+                    parts_in: opened_ptr,
+                    remaps: remap_ptr,
+                    deads: deads_ptr,
                     ngens,
                     spec,
                     cut,
@@ -186,9 +188,9 @@ impl WriteHost for PgCompact<'_> {
                     res,
                     rel_ext,
                     nrel,
-                    out_pp,
-                    nout_p,
-                )
+                    out: out_pp,
+                    nout: nout_p,
+                })
             })
         }
     }
@@ -218,21 +220,21 @@ impl WriteHost for PgCompact<'_> {
             let g_ptr = grs.as_ptr();
             let par = pg_try(move || {
                 let s = &*j;
-                sift_compact_par_run(
-                    s.rel,
-                    s.part_id,
-                    d_ptr,
-                    g_ptr,
-                    s.ngens,
-                    s.cut,
-                    s.bounds_hold,
+                sift_compact_par_run(SiftCompactParRunArgs {
+                    rel: s.rel,
+                    part_id: s.part_id,
+                    descs: d_ptr,
+                    granules: g_ptr,
+                    ngens: s.ngens,
+                    cut: s.cut,
+                    bounds_hold: s.bounds_hold,
                     horizon,
-                    s.res,
-                    s.rel_ext,
-                    s.nrel,
-                    s.out,
-                    s.nout,
-                )
+                    res: s.res,
+                    rel_ext: s.rel_ext,
+                    nrel: s.nrel,
+                    out: s.out,
+                    nout: s.nout,
+                })
             })?;
             Ok(match par {
                 0 => ParOutcome::Off,
@@ -274,17 +276,17 @@ impl WriteHost for PgCompact<'_> {
                 } else {
                     ptr::null()
                 };
-                let dm = sift_dict_merge_plan_from(
-                    rel,
-                    part_id,
-                    at_ptr.cast(),
-                    opened_ptr,
-                    ngens,
-                    spec.cast(),
-                    keep_str,
-                    remap_ptr.cast(),
-                    budget / SIFT_COMPACT_DICT_SHARE,
-                );
+                let dm = sift_dict_merge_plan_from(SiftDictMergePlanFromArgs {
+                    p_0: rel,
+                    p_1: part_id,
+                    p_2: at_ptr.cast(),
+                    p_3: opened_ptr,
+                    p_4: ngens,
+                    p_5: spec.cast(),
+                    p_6: keep_str,
+                    p_7: remap_ptr.cast(),
+                    p_8: budget / SIFT_COMPACT_DICT_SHARE,
+                });
                 let mspec = sift_dict_merge_spec(dm, spec);
                 let cx = sift_f2d_current_mcxt();
                 sift_epoch_sink_init(es_ptr.cast(), cx, slack);
@@ -317,7 +319,7 @@ impl WriteHost for PgCompact<'_> {
                 out_level: self.job.out_level,
                 nsort: (*spec).nsort,
                 row_cap: sift_compact_output_row_cap(self.job.mem.cast()),
-                granule_rows: sift_f2d_granule_rows() as c_int,
+                granule_rows: sift_f2d_granule_rows() as i32,
                 input_bytes: self.job.input_bytes,
                 budget,
             })
@@ -344,7 +346,7 @@ impl WriteHost for PgCompact<'_> {
         }
     }
     fn close_input(&mut self, input: usize) -> Result<(), SiftError> {
-        if input as c_int != self.job.dominant {
+        if input as i32 != self.job.dominant {
             unsafe { sift_mem_delete_release((*self.job.ins.add(input)).cx) };
         }
         Ok(())

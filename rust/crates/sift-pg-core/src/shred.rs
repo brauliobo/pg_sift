@@ -39,6 +39,7 @@ pub struct SiftLikeNeedle {
     pub tw_ell: i32,
     pub tw_per: u32,
 }
+sift_pg_base::from_zeros!(SiftLikeNeedle);
 /// C-ABI mirror of `SiftLikeSimdOps` in `src/col/like/simd.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -7,6 +7,7 @@ use core::{fmt, ptr};
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(super) const SLOT_INLINE_BYTES: usize = 12;
 pub(super) const STRING_BLOCK: usize = 64 << 10;
@@ -58,6 +59,7 @@ pub struct UnParSlotFull {
     pub drv_type: [u32; SIFT_AGG_MAX_DERIVE],
     pub kexpr: [UnParSlotKexpr; UN_STAR_MAX_DIMS],
 }
+sift_pg_base::from_zeros!(UnParSlotFull);
 #[derive(Debug)]
 pub(super) struct DictSnap {
     pub(super) src_dict: *const CSiftGranuleDict,
@@ -101,15 +103,27 @@ impl fmt::Debug for UnParSlotFull {
         f.debug_struct("UnParSlotFull").finish_non_exhaustive()
     }
 }
+pub(super) struct FillSlotElemVecArgs<'a0> {
+    pub(super) sl: &'a0 mut UnParSlotFull,
+    pub(super) c: usize,
+    pub(super) src: *const c_void,
+    pub(super) first: usize,
+    pub(super) nelems: usize,
+    pub(super) width: usize,
+    pub(super) type_id: u32,
+    pub(super) dict_ptr: *const c_void,
+}
 pub(super) unsafe fn fill_slot_elem_vec(
-    sl: &mut UnParSlotFull,
-    c: usize,
-    src: *const c_void,
-    first: usize,
-    nelems: usize,
-    width: usize,
-    type_id: u32,
-    dict_ptr: *const c_void,
+    FillSlotElemVecArgs {
+        sl,
+        c,
+        src,
+        first,
+        nelems,
+        width,
+        type_id,
+        dict_ptr,
+    }: FillSlotElemVecArgs<'_>,
 ) {
     let (vtype, w) = if !dict_ptr.is_null() {
         (SVEC_DICT32, size_of::<u32>())
@@ -231,9 +245,9 @@ pub(super) unsafe fn alloc_slot(
     err: *mut SiftErrBuf,
 ) -> Result<Box<UnParSlotFull>, SiftStatus> {
     unsafe {
-        let mut sl: Box<UnParSlotFull> = Box::new(core::mem::zeroed());
-        sl.base.ncols = ncols as c_int;
-        sl.base.nel = nel as c_int;
+        let mut sl: Box<UnParSlotFull> = Box::new(FromZeros::new_zeroed());
+        sl.base.ncols = ncols as i32;
+        sl.base.nel = nel as i32;
         sl.base.strings =
             sift_f2agg_mcxt_create(cx, c"sift unnest slot strings".as_ptr(), err).cast();
         if sl.base.strings.is_null() {

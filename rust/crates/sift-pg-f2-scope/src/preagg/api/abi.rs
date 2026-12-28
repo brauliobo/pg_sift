@@ -41,6 +41,7 @@ pub struct CPreaggIndexSpec {
     pub _pad2: u32,
     pub cond_streams: [[u8; 344]; 16],
 }
+sift_pg_base::from_zeros!(CPreaggIndexSpec);
 const _: () = assert!(size_of::<CPreaggIndexSpec>() == 19152);
 const _: () = assert!(offset_of!(CPreaggIndexSpec, plan) == 8);
 const _: () = assert!(offset_of!(CPreaggIndexSpec, dict_leaves) == 13488);
@@ -64,6 +65,7 @@ pub struct CPreaggPartInput {
     pub cd_map: *mut c_void,
     pub local_dicts: *mut c_void,
 }
+sift_pg_base::from_zeros!(CPreaggPartInput);
 const _: () = assert!(size_of::<CPreaggPartInput>() == 56);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -403,6 +405,7 @@ pub struct CColMetaPageData {
     pub inline_len: u16,
     pub _tail: [u8; 192],
 }
+sift_pg_base::from_zeros!(CColMetaPageData);
 const _: () = assert!(size_of::<CColMetaPageData>() == 432);
 const _: () = assert!(offset_of!(CColMetaPageData, format_minor) == 6);
 const _: () = assert!(offset_of!(CColMetaPageData, struct_size) == 10);

@@ -364,17 +364,17 @@ pub unsafe extern "C" fn sift_chain_root(
     let hoid = unsafe { sift_cpg_rel_oid(heap) };
     let hrelnum = unsafe { cm_rel_info(heap) }.file_number;
     let m = unsafe { &mut *memo };
-    if !sift_col_am::am_orch::chain_root_memo_hit(
-        m.roots_read,
-        m.rel,
-        hoid,
-        m.relnumber,
-        hrelnum,
-        m.blk,
+    if !sift_col_am::am_orch::chain_root_memo_hit(sift_col_am::am_orch::ChainRootMemoHitArgs {
+        roots_read: m.roots_read,
+        memo_rel: m.rel,
+        rel: hoid,
+        memo_relnum: m.relnumber,
+        relnum: hrelnum,
+        memo_blk: m.blk,
         blk,
-        m.cid,
+        memo_cid: m.cid,
         cid,
-    ) {
+    }) {
         unsafe {
             pg_rs_call(heap, |eb| {
                 access::sift_cm_root_tuples(

@@ -20,8 +20,8 @@ use core::ptr;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
 use sift_abi::pg::NUMERICOID;
 use sift_cost::{
-    granule_new_share, image_bytes_exact, in_test_ops_exact, parts_open_cost_exact,
-    pg_qual_rows_cost_exact, preagg_scale_exact, scan_inputs_exact,
+    ScanInputsExactArgs, granule_new_share, image_bytes_exact, in_test_ops_exact,
+    parts_open_cost_exact, pg_qual_rows_cost_exact, preagg_scale_exact, scan_inputs_exact,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -102,7 +102,7 @@ fn leaf_stat_bytes(view: *const SiftCardStatsView, leaf: i32, stored: bool, unsi
         if b > 0.0 { b } else { unsized_b }
     }
 }
-fn one_col_bytes(
+struct OneColBytesArgs {
     view: *const SiftCardStatsView,
     ix: *const sift_abi::HostIndexOptInfo,
     index_cols: bool,
@@ -111,6 +111,18 @@ fn one_col_bytes(
     stored: bool,
     unsized_b: f64,
     a_bit: i32,
+}
+fn one_col_bytes(
+    OneColBytesArgs {
+        view,
+        ix,
+        index_cols,
+        rel,
+        wide,
+        stored,
+        unsized_b,
+        a_bit,
+    }: OneColBytesArgs,
 ) -> Result<(f64, i32), SiftError> {
     let col = a_bit + FIRST_LOW_INVALID_HEAP_ATT;
     let leaf = if index_cols {
@@ -149,7 +161,7 @@ fn one_col_bytes(
     }
     Ok((bytes, leaf))
 }
-fn cols_bytes(
+struct ColsBytesArgs {
     view: *const SiftCardStatsView,
     cols: *const sift_abi::PgBitmapset,
     ix: *const sift_abi::HostIndexOptInfo,
@@ -158,6 +170,18 @@ fn cols_bytes(
     wide: *const sift_abi::PgBitmapset,
     stored: bool,
     unsized_b: f64,
+}
+fn cols_bytes(
+    ColsBytesArgs {
+        view,
+        cols,
+        ix,
+        index_cols,
+        rel,
+        wide,
+        stored,
+        unsized_b,
+    }: ColsBytesArgs,
 ) -> Result<f64, SiftError> {
     let (mut bytes, mut a) = (0.0, -1);
     loop {
@@ -165,12 +189,21 @@ fn cols_bytes(
         if a < 0 {
             break;
         }
-        bytes += one_col_bytes(view, ix, index_cols, rel, wide, stored, unsized_b, a)?.0;
+        bytes += one_col_bytes(OneColBytesArgs {
+            view,
+            ix,
+            index_cols,
+            rel,
+            wide,
+            stored,
+            unsized_b,
+            a_bit: a,
+        })?
+        .0;
     }
     Ok(bytes)
 }
-#[allow(clippy::too_many_arguments)]
-fn filter_bytes(
+struct FilterBytesArgs<'a0> {
     view: *const SiftCardStatsView,
     filter: *const sift_abi::PgBitmapset,
     read: *const sift_abi::PgBitmapset,
@@ -180,7 +213,21 @@ fn filter_bytes(
     wide: *const sift_abi::PgBitmapset,
     stored: bool,
     unsized_b: f64,
-    keep: Option<&[f64]>,
+    keep: Option<&'a0 [f64]>,
+}
+fn filter_bytes(
+    FilterBytesArgs {
+        view,
+        filter,
+        read,
+        ix,
+        index_cols,
+        rel,
+        wide,
+        stored,
+        unsized_b,
+        keep,
+    }: FilterBytesArgs<'_>,
 ) -> Result<f64, SiftError> {
     let (mut bytes, mut a) = (0.0, -1);
     loop {
@@ -188,7 +235,16 @@ fn filter_bytes(
         if a < 0 {
             break;
         }
-        let (b, leaf) = one_col_bytes(view, ix, index_cols, rel, wide, stored, unsized_b, a)?;
+        let (b, leaf) = one_col_bytes(OneColBytesArgs {
+            view,
+            ix,
+            index_cols,
+            rel,
+            wide,
+            stored,
+            unsized_b,
+            a_bit: a,
+        })?;
         let scale = if let Some(kp) = keep
             && leaf >= 0
             && (leaf as usize) < kp.len()
@@ -450,12 +506,11 @@ fn scan_bytes_init(
         io_col_row,
     })
 }
-#[allow(clippy::too_many_arguments)]
-fn fill_scan_price_inputs(
+struct FillScanPriceInputsArgs<'a0, 'a1> {
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
-    b: &ScanBytes,
+    b: &'a0 ScanBytes,
     filter: *const sift_abi::PgBitmapset,
     filter_leaves: *const sift_abi::PgBitmapset,
     read: *const sift_abi::PgBitmapset,
@@ -464,9 +519,28 @@ fn fill_scan_price_inputs(
     filter_wide: *const sift_abi::PgBitmapset,
     measure_wide: *const sift_abi::PgBitmapset,
     index_cols: bool,
-    keep: Option<&[f64]>,
+    keep: Option<&'a1 [f64]>,
     pg_vquals: *const sift_abi::PgList,
     in_clauses: *const c_void,
+}
+fn fill_scan_price_inputs(
+    FillScanPriceInputsArgs {
+        root,
+        rel,
+        ix,
+        b,
+        filter,
+        filter_leaves,
+        read,
+        measure,
+        measure_leaves,
+        filter_wide,
+        measure_wide,
+        index_cols,
+        keep,
+        pg_vquals,
+        in_clauses,
+    }: FillScanPriceInputsArgs<'_, '_>,
 ) -> Result<SiftCostInputs, SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
     let addr = if !ix.is_null() {
@@ -476,63 +550,63 @@ fn fill_scan_price_inputs(
     } else {
         0.0
     };
-    let filter_row = filter_bytes(
-        b.view,
+    let filter_row = filter_bytes(FilterBytesArgs {
+        view: b.view,
         filter,
         read,
         ix,
         index_cols,
         rel,
-        filter_wide,
-        false,
-        SIFT_WORD_BYTES,
+        wide: filter_wide,
+        stored: false,
+        unsized_b: SIFT_WORD_BYTES,
         keep,
-    )? + leaves_bytes(b.view, filter_leaves, false, SIFT_WORD_BYTES)
+    })? + leaves_bytes(b.view, filter_leaves, false, SIFT_WORD_BYTES)
         + addr * SIFT_ITEM_PTR_BYTES;
-    let measure_row = cols_bytes(
-        b.view,
-        measure,
+    let measure_row = cols_bytes(ColsBytesArgs {
+        view: b.view,
+        cols: measure,
         ix,
         index_cols,
         rel,
-        measure_wide,
-        false,
-        SIFT_WORD_BYTES,
-    )? + leaves_bytes(b.view, measure_leaves, false, SIFT_WORD_BYTES);
-    let filter_io_row = filter_bytes(
-        b.view,
+        wide: measure_wide,
+        stored: false,
+        unsized_b: SIFT_WORD_BYTES,
+    })? + leaves_bytes(b.view, measure_leaves, false, SIFT_WORD_BYTES);
+    let filter_io_row = filter_bytes(FilterBytesArgs {
+        view: b.view,
         filter,
         read,
         ix,
         index_cols,
-        ptr::null(),
-        ptr::null(),
-        true,
-        b.io_col_row,
+        rel: ptr::null(),
+        wide: ptr::null(),
+        stored: true,
+        unsized_b: b.io_col_row,
         keep,
-    )? + leaves_bytes(b.view, filter_leaves, true, b.io_col_row)
+    })? + leaves_bytes(b.view, filter_leaves, true, b.io_col_row)
         + addr * b.io_col_row;
-    let measure_io_row = cols_bytes(
-        b.view,
-        measure,
+    let measure_io_row = cols_bytes(ColsBytesArgs {
+        view: b.view,
+        cols: measure,
         ix,
         index_cols,
-        ptr::null(),
-        ptr::null(),
-        true,
-        b.io_col_row,
-    )? + leaves_bytes(b.view, measure_leaves, true, b.io_col_row);
-    let ci = scan_inputs_exact(
-        b.table_rows,
-        b.f_prune,
-        b.surv,
+        rel: ptr::null(),
+        wide: ptr::null(),
+        stored: true,
+        unsized_b: b.io_col_row,
+    })? + leaves_bytes(b.view, measure_leaves, true, b.io_col_row);
+    let ci = scan_inputs_exact(ScanInputsExactArgs {
+        table_rows: b.table_rows,
+        f_prune: b.f_prune,
+        surv: b.surv,
         filter_row,
         measure_row,
         filter_io_row,
         measure_io_row,
-        b.pages,
-        &p,
-    );
+        pages: b.pages,
+        params: &p,
+    });
     let bu = pg::bms_union(filter.cast_mut().cast(), measure.cast_mut().cast())?;
     let gc = query::guc_costs();
     let qual_row = pg_qual_cost(root, pg_vquals)?
@@ -638,23 +712,23 @@ pub fn agg_price_rs(
     let measure = md;
     let ml = pg::bms_del_members(measure_leaves_all.cast(), filter_leaves.cast())?;
     let measure_leaves = ml;
-    let mut inp = fill_scan_price_inputs(
+    let mut inp = fill_scan_price_inputs(FillScanPriceInputsArgs {
         root,
         rel,
         ix,
-        &b,
+        b: &b,
         filter,
         filter_leaves,
         read,
-        measure.cast(),
-        measure_leaves.cast(),
-        keys,
-        keys,
-        true,
-        keep.as_deref(),
-        pg_vquals.cast(),
-        indexqual,
-    )?;
+        measure: measure.cast(),
+        measure_leaves: measure_leaves.cast(),
+        filter_wide: keys,
+        measure_wide: keys,
+        index_cols: true,
+        keep: keep.as_deref(),
+        pg_vquals: pg_vquals.cast(),
+        in_clauses: indexqual,
+    })?;
     let gc = query::guc_costs();
     let gran_rows = gc.granule_rows as f64;
     let cpu_op = gc.operator_cost;
@@ -707,23 +781,23 @@ pub(super) fn scan_price_rs(
     let lead = lead_heap_att_rs(ix)?;
     let b = scan_bytes_init(root, rel, ix, lead)?;
     let keep = card_undecided_rs(root, rel, ix, b.view)?;
-    let inp = fill_scan_price_inputs(
+    let inp = fill_scan_price_inputs(FillScanPriceInputsArgs {
         root,
         rel,
         ix,
-        &b,
+        b: &b,
         filter,
-        ptr::null(),
+        filter_leaves: ptr::null(),
         read,
         measure,
-        ptr::null(),
-        filter,
-        measure,
-        false,
-        keep.as_deref(),
+        measure_leaves: ptr::null(),
+        filter_wide: filter,
+        measure_wide: measure,
+        index_cols: false,
+        keep: keep.as_deref(),
         pg_vquals,
-        rli.restrictions.cast(),
-    )?;
+        in_clauses: rli.restrictions.cast(),
+    })?;
     let gc = query::guc_costs();
     let (gran_rows, cpu_op) = (gc.granule_rows as f64, gc.operator_cost);
     let open = parts_open_cost_exact(

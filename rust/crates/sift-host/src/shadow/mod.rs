@@ -106,13 +106,7 @@ impl BlockStateCounts {
 }
 
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
-pub(super) struct DiskSnapshot {
-    pub(super) lsn: u64,
-    pub(super) pages: Vec<[u8; SIFT_RS_BLCKSZ]>,
-    pub(super) states: Vec<BlockState>,
-    pub(super) counts: BlockStateCounts,
-}
+pub(super) struct DiskSnapshot {}
 
 #[derive(Debug)]
 pub(super) struct StagedPage {
@@ -191,12 +185,7 @@ impl ShadowInner {
     }
 
     pub(super) fn record_snapshot(&mut self) {
-        let snap = DiskSnapshot {
-            lsn: self.current_lsn,
-            pages: self.pages.clone(),
-            states: self.states.clone(),
-            counts: self.counts,
-        };
+        let snap = DiskSnapshot {};
         self.snapshots.insert(self.current_lsn, snap);
     }
 

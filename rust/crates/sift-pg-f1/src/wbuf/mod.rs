@@ -210,6 +210,7 @@ pub struct SiftLaneIterC {
     pub skip_arg: *mut c_void,
     pub skipped: bool,
 }
+sift_pg_base::from_zeros!(SiftLaneIterC);
 pub use crate::table::col::gorder::StringInfoDataC;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -290,6 +291,7 @@ pub fn wbuf_page_misses(h: &SiftColPageHeadC, k: &SiftCWbufKeysC) -> bool {
     (h.lane.flags & SIFT_WBUFPAGE_KEYS) == 0 || h.kmax < k.lo || h.kmin > k.hi
 }
 pub(crate) use crate::leaf::write_buffer_hooks::{
+    LaneBulkdeleteTryArgs, LaneSealTryArgs, PendWriteBatchTryArgs, WriteRowTryArgs,
     allocset_cache_try, arena_cv_broadcast, arena_cv_prepare, arena_cv_sleep_try,
     arena_gc_seal_try, arena_get_try, arena_register_exit, arena_seg_map_try, arena_seg_unmap,
     arena_slot_alive_try, arena_spin_acquire, arena_spin_release, cache_commit_try,

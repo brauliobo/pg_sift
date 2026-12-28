@@ -27,6 +27,8 @@ pub struct CColDef {
     pub name: *const c_char,
 }
 #[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CColDef);
+#[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::CColPred;
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CColPred>() == 32);
@@ -129,6 +131,8 @@ pub struct CSiftCompactCut {
     pub time_unit: i64,
 }
 #[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftCompactCut);
+#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftCompactCut>() == 40);
 #[cfg(feature = "host-pg")]
 /// C-ABI prefix mirror of `SiftF2HostOps` (`src/col/f2/part/ffi.h`).
@@ -172,6 +176,8 @@ pub struct CSiftF2Rel {
     pub kll: *mut c_void,
     pub spec: sift_pg_base::abi::sift_types::CSiftPartSpec,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftF2Rel);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2Rel>() == 312);
 #[cfg(feature = "host-pg")]
@@ -274,6 +280,8 @@ pub struct CSiftKeyPlan {
     pub _pad1: [u8; 3],
 }
 #[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftKeyPlan);
+#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftKeyPlan>() == 1368);
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftMarkRange` (`src/col/f2/key/plan.h`, 83 bytes).
@@ -318,6 +326,8 @@ pub struct CSiftPartitionEntry {
     pub time_min: [i64; 2],
     pub time_max: [i64; 2],
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftPartitionEntry);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftPartitionEntry>() == 192);
 /// C-ABI mirror of `SiftRowBuf` (`src/col/f2/preagg/v2.h`, 272 bytes).
@@ -372,6 +382,8 @@ pub struct CSiftF2Loc {
     pub captured_version: u64,
 }
 #[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftF2Loc);
+#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColDeltaGranMap` (`src/core/f2/ffi.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -383,5 +395,7 @@ pub struct CSiftColDeltaGranMap {
     pub patches: *mut sift_pg_base::abi::sift_types::CSiftColDeltaPatch,
     pub under: *const CSiftColDeltaGranMap,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftColDeltaGranMap);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColDeltaGranMap>() == 40);

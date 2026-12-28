@@ -21,6 +21,8 @@ pub struct SiftColSelC {
     pub bits: *mut u64,
 }
 #[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(SiftColSelC);
+#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColUnitC {
@@ -32,6 +34,8 @@ pub struct SiftColUnitC {
     pub except: c_int,
     pub priv_ptr: *mut c_void,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(SiftColUnitC);
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -49,6 +53,8 @@ pub struct SiftColVecC {
     pub offsets: *const u32,
     pub nrows: u32,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(SiftColVecC);
 #[repr(C)]
 #[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug, Default)]
@@ -103,6 +109,7 @@ pub struct SiftColPredC {
     pub collid: u32,
     pub exc_pass: bool,
 }
+sift_pg_base::from_zeros!(SiftColPredC);
 /// C-ABI mirror of `SiftKeyRange` (`src/core/range.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -110,6 +117,7 @@ pub struct SiftKeyRangeC {
     pub keys: SiftRangeC,
     pub shared: bool,
 }
+sift_pg_base::from_zeros!(SiftKeyRangeC);
 /// C-ABI mirror of `SiftCUnitView` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -143,6 +151,7 @@ pub struct SiftCUnitViewC {
     pub chunk_off: *const u32,
     pub chunk_len: *const u32,
 }
+sift_pg_base::from_zeros!(SiftCUnitViewC);
 impl Default for SiftCUnitViewC {
     fn default() -> Self {
         Self {
@@ -200,6 +209,7 @@ pub struct SiftColPruneC {
     pub safe_lo: i64,
     pub safe_hi: i64,
 }
+sift_pg_base::from_zeros!(SiftColPruneC);
 impl Default for SiftColPruneC {
     fn default() -> Self {
         Self {
@@ -273,6 +283,7 @@ pub struct SiftCPaggSpecC {
     pub minmax_groups: u32,
     pub dim_rows: u8,
 }
+sift_pg_base::from_zeros!(SiftCPaggSpecC);
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftDirPart` (`src/core/f1/dirchain/dirchain.h`).
 #[repr(C)]
@@ -306,6 +317,8 @@ pub struct SiftTombC {
     pub flags: u16,
     pub seq: u32,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(SiftTombC);
 pub const MAINT_HALF: f64 = 0.5;
 #[cfg(feature = "host-pg")]
 pub const SIFT_TOMB_DELETE: c_int = 1;
@@ -408,6 +421,7 @@ pub struct SiftBoundC {
     pub ncomp: u8,
     pub bytes: [u8; SIFT_BOUND_PAYLOAD],
 }
+sift_pg_base::from_zeros!(SiftBoundC);
 impl From<SiftBound> for SiftBoundC {
     #[inline]
     fn from(b: SiftBound) -> Self {
@@ -560,6 +574,7 @@ pub struct SiftCZoneC {
     pub pad: u32,
     pub set: [u64; 4],
 }
+sift_pg_base::from_zeros!(SiftCZoneC);
 pub const SIFT_CGORD_CAP: usize = 1032;
 /// C-ABI `SiftDvDesc` matching `src/core/f1/tomb/tomb.h` (16 bytes).
 #[repr(C)]
@@ -581,6 +596,7 @@ pub struct CSiftDvRec {
     pub bitmap: bool,
     pub data: [u8; 4039],
 }
+sift_pg_base::from_zeros!(CSiftDvRec);
 /// C-ABI mirror of `SiftCStrSet` in `src/col/f1/ctest.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -609,6 +625,7 @@ pub struct SiftCTestC {
     pub pred: *const SiftColPredC,
     pub strset: *const SiftCStrSetC,
 }
+sift_pg_base::from_zeros!(SiftCTestC);
 /// C-ABI mirror of `OrderCtx` in `src/col/f1/order/bound.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

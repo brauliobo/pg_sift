@@ -23,23 +23,42 @@ pub fn sift_rs_star_cls_from_flags(native: bool, typbyval: bool, agg_cls: u32) -
         _ => SSC_INT,
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsStarShapeBuildArgs {
+    pub mode: u32,
+    pub nkeys: c_int,
+    pub null_safe: u32,
+    pub npay: c_int,
+    pub budget: u64,
+    pub has_on: bool,
+    pub sparse: bool,
+    pub span: f64,
+    pub plan_rows: f64,
+    pub ftype: *const u32,
+    pub ktype: *const u32,
+    pub kcls: *const u32,
+    pub ptype: *const u32,
+    pub pcls: *const u32,
+    pub sh_out: *mut CSiftStarShape,
+}
 pub unsafe fn sift_rs_star_shape_build(
-    mode: u32,
-    nkeys: c_int,
-    null_safe: u32,
-    npay: c_int,
-    budget: u64,
-    has_on: bool,
-    sparse: bool,
-    span: f64,
-    plan_rows: f64,
-    ftype: *const u32,
-    ktype: *const u32,
-    kcls: *const u32,
-    ptype: *const u32,
-    pcls: *const u32,
-    sh_out: *mut CSiftStarShape,
+    SiftRsStarShapeBuildArgs {
+        mode,
+        nkeys,
+        null_safe,
+        npay,
+        budget,
+        has_on,
+        sparse,
+        span,
+        plan_rows,
+        ftype,
+        ktype,
+        kcls,
+        ptype,
+        pcls,
+        sh_out,
+    }: SiftRsStarShapeBuildArgs,
 ) {
     unsafe {
         let mut sh = CSiftStarShape {
@@ -85,15 +104,28 @@ pub unsafe fn sift_rs_star_shape_build(
         *sh_out = sh;
     }
 }
+#[derive(Debug)]
+pub struct SiftRsStarNormPeriodArgs<'a0, 'a1> {
+    pub lo_inf: bool,
+    pub lo_inc: bool,
+    pub lo_val: i64,
+    pub hi_inf: bool,
+    pub hi_inc: bool,
+    pub hi_val: i64,
+    pub lo_out: &'a0 mut i64,
+    pub hi_out: &'a1 mut i64,
+}
 pub fn sift_rs_star_norm_period(
-    lo_inf: bool,
-    lo_inc: bool,
-    lo_val: i64,
-    hi_inf: bool,
-    hi_inc: bool,
-    hi_val: i64,
-    lo_out: &mut i64,
-    hi_out: &mut i64,
+    SiftRsStarNormPeriodArgs {
+        lo_inf,
+        lo_inc,
+        lo_val,
+        hi_inf,
+        hi_inc,
+        hi_val,
+        lo_out,
+        hi_out,
+    }: SiftRsStarNormPeriodArgs<'_, '_>,
 ) -> bool {
     let mut lo = if lo_inf { i64::MIN } else { lo_val };
     let mut hi = if hi_inf { i64::MAX } else { hi_val };

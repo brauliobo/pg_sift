@@ -93,15 +93,27 @@ fn load_pf_part_info(part: *const c_void) -> PrefetchPartInfo {
         }
     }
 }
-fn prefetch_wide_if_applicable(
+struct PrefetchWideIfApplicableArgs<'a0, 'a1> {
     rel: *mut HostRel,
     part: *const c_void,
-    info: &PrefetchPartInfo,
+    info: &'a0 PrefetchPartInfo,
     spans: *const [u32; 2],
     nspans: c_int,
     want: *const bool,
     want_tids: bool,
-    pages: &mut [u64; SIFT_PF_BATCH_PAGES],
+    pages: &'a1 mut [u64; SIFT_PF_BATCH_PAGES],
+}
+fn prefetch_wide_if_applicable(
+    PrefetchWideIfApplicableArgs {
+        rel,
+        part,
+        info,
+        spans,
+        nspans,
+        want,
+        want_tids,
+        pages,
+    }: PrefetchWideIfApplicableArgs<'_, '_>,
 ) -> Result<Option<u64>, SiftError> {
     if !(info.is_wide && !info.is_remote && nspans > 0) {
         return Ok(None);
@@ -136,16 +148,16 @@ unsafe fn prefetch_spans_impl(
     unsafe {
         let info = load_pf_part_info(part);
         let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
-        if let Some(issued) = prefetch_wide_if_applicable(
+        if let Some(issued) = prefetch_wide_if_applicable(PrefetchWideIfApplicableArgs {
             rel,
             part,
-            &info,
+            info: &info,
             spans,
             nspans,
-            ptr::null(),
-            true,
-            &mut pages,
-        )? {
+            want: ptr::null(),
+            want_tids: true,
+            pages: &mut pages,
+        })? {
             return Ok(issued);
         }
         if !info.has_granules_sec || dir.is_null() || info.is_inline_stream || info.is_remote {
@@ -183,9 +195,16 @@ unsafe fn prefetch_cols_impl(
     unsafe {
         let info = load_pf_part_info(part);
         let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
-        if let Some(issued) = prefetch_wide_if_applicable(
-            rel, part, &info, spans, nspans, want, want_tids, &mut pages,
-        )? {
+        if let Some(issued) = prefetch_wide_if_applicable(PrefetchWideIfApplicableArgs {
+            rel,
+            part,
+            info: &info,
+            spans,
+            nspans,
+            want,
+            want_tids,
+            pages: &mut pages,
+        })? {
             return Ok(issued);
         }
         if want.is_null() {
@@ -263,7 +282,7 @@ unsafe fn prefetch_cols_impl(
             rel,
             (&raw const pcopy),
             hdr_ranges.as_ptr(),
-            ng as c_int,
+            ng as i32,
             hdrs.as_mut_ptr().cast(),
             SIFT_IOS_SELECTIVE
         ))?;
@@ -354,15 +373,28 @@ pub unsafe fn sift_rs_f2_prefetch_spans(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2PrefetchColsArgs {
+    pub rel: *mut HostRel,
+    pub part: *const c_void,
+    pub dir: *const CGranuleDesc,
+    pub spans: *const [u32; 2],
+    pub nspans: c_int,
+    pub want: *const bool,
+    pub want_tids: bool,
+    pub out: *mut u64,
+}
 pub unsafe fn sift_rs_f2_prefetch_cols(
-    rel: *mut HostRel,
-    part: *const c_void,
-    dir: *const CGranuleDesc,
-    spans: *const [u32; 2],
-    nspans: c_int,
-    want: *const bool,
-    want_tids: bool,
-    out: *mut u64,
+    SiftRsF2PrefetchColsArgs {
+        rel,
+        part,
+        dir,
+        spans,
+        nspans,
+        want,
+        want_tids,
+        out,
+    }: SiftRsF2PrefetchColsArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = prefetch_cols_impl(rel, part, dir, spans, nspans, want, want_tids)?;
@@ -394,7 +426,16 @@ pub unsafe extern "C" fn sift_f2_prefetch_cols(
 ) -> u64 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |out| {
-            sift_rs_f2_prefetch_cols(rel, part, dir, spans, nspans, want, want_tids, out)
+            sift_rs_f2_prefetch_cols(SiftRsF2PrefetchColsArgs {
+                rel,
+                part,
+                dir,
+                spans,
+                nspans,
+                want,
+                want_tids,
+                out,
+            })
         })
     }
 }

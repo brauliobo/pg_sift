@@ -1,6 +1,6 @@
 use crate::f2::manifest::col_delta_diff::{
-    CSiftF2AttDesc, CSiftF2DiffResult, sift_f2_att_diff, sift_f2_pred_move,
-    sift_rs_diff_finish_shred,
+    CSiftF2AttDesc, CSiftF2DiffResult, SiftRsDiffFinishShredArgs, sift_f2_att_diff,
+    sift_f2_pred_move, sift_rs_diff_finish_shred,
 };
 use crate::f2::manifest::fsm::rt_release::release_inner;
 use crate::f2::manifest::mf::io::CSiftStructRead;
@@ -24,6 +24,7 @@ use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 const SIFT_CACHE_CLS_ZONE: c_int = 2;
 /* ---- Core f2d hooks (f2_storage_pg_hooks.c) ---- */
 pub unsafe fn sift_f2d_alloc_huge(
@@ -290,7 +291,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
 ) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
-            let mut read = core::mem::zeroed::<CSiftStructRead>();
+            let mut read = <CSiftStructRead as FromZeros>::new_zeroed();
             struct_read_push_inner(rel, &mut read, true)?;
             struct EndG(*mut CSiftStructRead);
             impl Drop for EndG {
@@ -393,8 +394,8 @@ struct CDiffEnv {
     pred: *mut c_void,
     cx: *mut c_void,
 }
-unsafe fn diff_shred(
-    env: &CDiffEnv,
+struct DiffShredArgs<'a0> {
+    env: &'a0 CDiffEnv,
     rowcxt: *mut HostMemCtx,
     t: *const c_void,
     v: *const usize,
@@ -402,6 +403,18 @@ unsafe fn diff_shred(
     changed: u64,
     cells: *mut crate::f2::manifest::col_delta_types::CSiftCell,
     elem: *mut *mut crate::f2::manifest::col_delta_types::CSiftCell,
+}
+unsafe fn diff_shred(
+    DiffShredArgs {
+        env,
+        rowcxt,
+        t,
+        v,
+        isnull,
+        changed,
+        cells,
+        elem,
+    }: DiffShredArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let natts = stor_rel_info(env.index, ptr::null_mut()).i32s[3] as usize;
@@ -506,7 +519,7 @@ pub unsafe fn sift_r3_diff_update_try(
                 att_is_jsonb[a] = ai.u32s[0] == JSONBOID;
             }
             let changed = sift_f2_att_diff(&atts[..natts as usize], &ov, &on, &nv, &nn);
-            (*res).nchanged_atts = changed.count_ones() as c_int;
+            (*res).nchanged_atts = changed.count_ones() as i32;
             if changed != 0 {
                 let mut rcr = SiftF2StorReq::default().with_i32s([11]).p(0, env.index);
                 st_op_res(2, &mut rcr)?;
@@ -524,26 +537,26 @@ pub unsafe fn sift_r3_diff_update_try(
                 let schema = crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(
                     env.index,
                 );
-                diff_shred(
+                diff_shred(DiffShredArgs {
                     env,
-                    rowcxt.cast(),
-                    oldt,
-                    ov.as_ptr(),
-                    on.as_ptr(),
+                    rowcxt: rowcxt.cast(),
+                    t: oldt,
+                    v: ov.as_ptr(),
+                    isnull: on.as_ptr(),
                     changed,
-                    oc,
-                    oe,
-                )?;
-                diff_shred(
+                    cells: oc,
+                    elem: oe,
+                })?;
+                diff_shred(DiffShredArgs {
                     env,
-                    rowcxt.cast(),
-                    newt,
-                    nv.as_ptr(),
-                    nn.as_ptr(),
+                    rowcxt: rowcxt.cast(),
+                    t: newt,
+                    v: nv.as_ptr(),
+                    isnull: nn.as_ptr(),
                     changed,
-                    nc,
-                    ne,
-                )?;
+                    cells: nc,
+                    elem: ne,
+                })?;
                 let sc = &*schema;
                 let (cols, want) = (
                     sift_pg_base::guard::opt_slice(sc.cols, nc_n),
@@ -554,21 +567,21 @@ pub unsafe fn sift_r3_diff_update_try(
                 }
                 let fin_res = {
                     use sift_pg_base::guard::opt_slice;
-                    sift_rs_diff_finish_shred(
+                    sift_rs_diff_finish_shred(SiftRsDiffFinishShredArgs {
                         schema,
-                        opt_slice(f.kinds.cast(), nc_n),
-                        opt_slice(f.parent, nc_n),
-                        &att_is_jsonb[..natts as usize],
-                        &f.key_cols[..f.nkey as usize],
+                        kinds: opt_slice(f.kinds.cast(), nc_n),
+                        parent: opt_slice(f.parent, nc_n),
+                        att_is_jsonb: &att_is_jsonb[..natts as usize],
+                        key_cols: &f.key_cols[..f.nkey as usize],
                         changed,
                         want,
-                        opt_slice(oc, nc_n),
-                        opt_slice(oe, nc_n),
-                        opt_slice(nc, nc_n),
-                        opt_slice(ne, nc_n),
-                        env.cx.cast(),
-                        &mut *res,
-                    )
+                        oc: opt_slice(oc, nc_n),
+                        oe: opt_slice(oe, nc_n),
+                        nc: opt_slice(nc, nc_n),
+                        ne: opt_slice(ne, nc_n),
+                        out_cx: env.cx.cast(),
+                        out: &mut *res,
+                    })
                 };
                 reset_mcxt(rowcxt.cast());
                 fin_res?;

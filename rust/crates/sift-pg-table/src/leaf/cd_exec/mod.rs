@@ -1,11 +1,12 @@
 use crate::host::sift_part_appends;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 mod ops;
 mod stage;
 use crate::cd::api::sift_cddir_chain_entries_cov;
 use crate::cd::api_io::{
-    CSiftColDeltaDiskReader, sift_col_delta_head_mask, sift_col_delta_load_map_pruned,
-    sift_col_delta_mapcache_get,
+    CSiftColDeltaDiskReader, SiftColDeltaMapcacheGetArgs, sift_col_delta_head_mask,
+    sift_col_delta_load_map_pruned, sift_col_delta_mapcache_get,
 };
 use crate::cd::bridge::sift_rs_stage_plan_record_flags;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaEntryHdr};
@@ -16,6 +17,7 @@ use crate::cd::dir_cov_pg::{
 };
 use crate::cd::epq::CSiftColDeltaLast;
 use crate::cd::exec::{
+    SiftRsCdiAdmitPlanArgs, SiftRsCdpVisitPageArgs, SiftRsDecodeHeadMaskPageArgs,
     sift_rs_cdi_admit_plan, sift_rs_cdp_visit_page, sift_rs_decode_head_mask_page,
     sift_rs_decode_head_page_stamp, sift_rs_point_tail_cache_hit, sift_rs_time_col_flags_for_att,
 };
@@ -46,9 +48,9 @@ use crate::leaf::cache::{
     sift_col_delta_log_hdr, sift_col_delta_log_newest, sift_col_delta_log_prev,
 };
 use crate::leaf::cd_disk::{
-    CSiftColDeltaWriter, DiskChainRs, cd_anchor_has_chain, cd_anchor_none, cd_anchor_stamp,
-    cd_chain_mask, cd_corrupt_err, sift_col_delta_disk_writer, sift_col_delta_load_chain_view,
-    sift_col_delta_view_tail,
+    CSiftColDeltaWriter, DiskChainRs, SiftColDeltaLoadChainViewArgs, cd_anchor_has_chain,
+    cd_anchor_none, cd_anchor_stamp, cd_chain_mask, cd_corrupt_err, sift_col_delta_disk_writer,
+    sift_col_delta_load_chain_view, sift_col_delta_view_tail,
 };
 pub use crate::leaf::cd_exec::ops::*;
 pub use crate::leaf::cd_exec::stage::*;
@@ -64,7 +66,7 @@ use crate::types::{
     StructReadGuard, sift_host_mcxt_register_cb,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::ffi::CRelFileLocator;
@@ -153,6 +155,7 @@ pub struct CSiftColDeltaPlan {
     pub flags: u8,
     pub cols: [CSiftColDeltaCol; SIFT_COL_DELTA_MAX_COLS_PER_REC],
 }
+sift_pg_base::from_zeros!(CSiftColDeltaPlan);
 #[repr(C)]
 struct CSiftColDeltaCells {
     kind: c_int,
@@ -219,16 +222,30 @@ pub fn cdp_inc_v2_neg() {
         },
     );
 }
+#[derive(Debug)]
+pub struct CdpReadDataTryArgs<'a0, 'a1, 'a2> {
+    pub rel: *mut HostRel,
+    pub pid: u32,
+    pub ver: u64,
+    pub blk: u32,
+    pub depth: u32,
+    pub pg: *mut c_char,
+    pub gen_out: &'a0 mut u64,
+    pub prev_out: &'a1 mut u32,
+    pub left_out: &'a2 mut u32,
+}
 pub unsafe fn cdp_read_data_try(
-    rel: *mut HostRel,
-    pid: u32,
-    ver: u64,
-    blk: u32,
-    depth: u32,
-    pg: *mut c_char,
-    gen_out: &mut u64,
-    prev_out: &mut u32,
-    left_out: &mut u32,
+    CdpReadDataTryArgs {
+        rel,
+        pid,
+        ver,
+        blk,
+        depth,
+        pg,
+        gen_out,
+        prev_out,
+        left_out,
+    }: CdpReadDataTryArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut d = CSiftColDeltaDiskReader {
@@ -274,16 +291,16 @@ unsafe fn cdp_vis_try_cb(
 ) -> SiftStatus {
     let ops = unsafe { &*ops_p.cast::<CSiftColDeltaOps>() };
     unsafe {
-        crate::leaf::cd_cb_bool_try(
-            1,
-            ops.visible as *mut c_void,
-            ops.ctx,
-            ptr::null(),
-            x,
-            cid,
-            vis_out,
-            &mut *err,
-        )
+        crate::leaf::cd_cb_bool_try(crate::leaf::CdCbBoolTryArgs {
+            a: 1,
+            fn_ptr: ops.visible as *mut c_void,
+            ctx: ops.ctx,
+            cp0: ptr::null(),
+            b: x,
+            c: cid,
+            out: vis_out,
+            err: &mut *err,
+        })
     }
 }
 unsafe fn cdp_collect_try_cb(
@@ -319,16 +336,16 @@ pub unsafe fn cdp_visit_page_try(
     );
     let st = unsafe {
         crate::guard::run_ffi(err, || {
-            sift_rs_cdp_visit_page(
+            sift_rs_cdp_visit_page(SiftRsCdpVisitPageArgs {
                 pg,
                 rev,
                 t,
                 ops,
-                col.cast(),
-                cdp_vis_try_cb,
-                cdp_collect_try_cb,
-                &mut stats,
-            )
+                col: col.cast(),
+                vis_try: cdp_vis_try_cb,
+                collect_try: cdp_collect_try_cb,
+                stats_out: &mut stats,
+            })
         })
     };
     crate::leaf::cd_visit_n(15, u64::from(stats.records));
@@ -402,15 +419,28 @@ pub unsafe fn cdp_tv_info(tv_p: *const c_void, out: &mut CPointTailView) {
         };
     }
 }
+#[derive(Debug)]
+pub struct CdpLoadDirEntriesTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub rel: *mut HostRel,
+    pub pid: u32,
+    pub ver: u64,
+    pub a: *const CSiftColDeltaAnchor,
+    pub e: &'a0 mut *mut CSiftColDeltaDirEntry,
+    pub c: &'a1 mut *mut CSiftCdCoverage,
+    pub nc: &'a2 mut u32,
+    pub comp: &'a3 mut bool,
+}
 pub unsafe fn cdp_load_dir_entries_try(
-    rel: *mut HostRel,
-    pid: u32,
-    ver: u64,
-    a: *const CSiftColDeltaAnchor,
-    e: &mut *mut CSiftColDeltaDirEntry,
-    c: &mut *mut CSiftCdCoverage,
-    nc: &mut u32,
-    comp: &mut bool,
+    CdpLoadDirEntriesTryArgs {
+        rel,
+        pid,
+        ver,
+        a,
+        e,
+        c,
+        nc,
+        comp,
+    }: CdpLoadDirEntriesTryArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut d = CSiftColDeltaDiskReader {
@@ -475,7 +505,7 @@ pub unsafe fn cds_set_par_tail(
         let h = &mut *h_p.cast::<CParViewHolder>();
         h.entry = *e.cast::<CSiftPartitionEntry>();
         h.tv = *tv.cast::<CSiftPartTailView>();
-        h.view = zeroed();
+        h.view = FromZeros::new_zeroed();
         h.view.manifest_version = ver;
         h.view.npartitions = 1;
         h.view.partitions = &mut h.entry;
@@ -497,18 +527,32 @@ pub unsafe fn cds_vis_info(vis_p: *mut c_void, st: &mut c_int, ser: &mut bool) {
         *ser = v.serializable;
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct CdsEntryPinInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub e_p: *const c_void,
+    pub pin_p: *const c_void,
+    pub tv_p: *const c_void,
+    pub pid: &'a0 mut u64,
+    pub ef: &'a1 mut u32,
+    pub pg: &'a2 mut u64,
+    pub ng: &'a3 mut u32,
+    pub thc: &'a4 mut bool,
+    pub tcc: &'a5 mut bool,
+    pub g: u32,
+}
 pub unsafe fn cds_entry_pin_info(
-    e_p: *const c_void,
-    pin_p: *const c_void,
-    tv_p: *const c_void,
-    pid: &mut u64,
-    ef: &mut u32,
-    pg: &mut u64,
-    ng: &mut u32,
-    thc: &mut bool,
-    tcc: &mut bool,
-    g: u32,
+    CdsEntryPinInfoArgs {
+        e_p,
+        pin_p,
+        tv_p,
+        pid,
+        ef,
+        pg,
+        ng,
+        thc,
+        tcc,
+        g,
+    }: CdsEntryPinInfoArgs<'_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         let e = &*e_p.cast::<CSiftPartitionEntry>();

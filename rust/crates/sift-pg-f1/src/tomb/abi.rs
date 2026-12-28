@@ -132,6 +132,7 @@ pub struct CSiftTombWalk {
     pub nheap: u32,
     pub _pad1: u32,
 }
+sift_pg_base::from_zeros!(CSiftTombWalk);
 const _: () = assert!(size_of::<CSiftTombWalk>() == 72);
 const _: () = assert!(offset_of!(CSiftTombWalk, copy) == 24);
 const _: () = assert!(offset_of!(CSiftTombWalk, heap) == 56);
@@ -148,6 +149,7 @@ pub struct CSiftTombKeyWalk {
     pub n: u32,
     pub _pad1: u32,
 }
+sift_pg_base::from_zeros!(CSiftTombKeyWalk);
 const _: () = assert!(size_of::<CSiftTombKeyWalk>() == 80);
 /// C-ABI `SiftTombEach` matching `src/core/f1/tomb/tomb.h` (56 bytes).
 #[repr(C)]

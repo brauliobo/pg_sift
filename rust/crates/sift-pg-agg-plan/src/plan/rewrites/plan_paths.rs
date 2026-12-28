@@ -115,23 +115,7 @@ fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
                 (pbits & 1) != 0
             };
         use sift_planner::analytical_plan::FormatLackCode;
-        match single_format_lacks(
-        ho,
-        hz,
-        open_ok,
-        batch_fits,
-        p.is_table,
-        p.spec.text_indexoid != 0,
-        hz && (zbits & 1) != 0,
-        agg_ext_piped(p.spec.ext),
-        hz && ((zbits >> 1) & 1) != 0,
-        p.spec.rows,
-        scan_rows_ok,
-        iu,
-        hj,
-        p.spec.par_strategy != 0,
-        par_ok,
-    ) {
+        match single_format_lacks(sift_planner::analytical_plan::SingleFormatLacksArgs { has_ops: ho, has_zone: hz, open_scan_ok: open_ok, batch_fits, is_table: p.is_table, has_text_index: p.spec.text_indexoid != 0, zone_table_text: hz && (zbits & 1) != 0, ext_piped: agg_ext_piped(p.spec.ext), zone_table_star: hz && ((zbits >> 1) & 1) != 0, is_rows: p.spec.rows, has_order_scan_rows: scan_rows_ok, is_unnest: iu, has_jsonb: hj, has_par_strategy: p.spec.par_strategy != 0, has_par_ops: par_ok }) {
         FormatLackCode::Ok => None,
         FormatLackCode::NoOps => Some(b"the index holds nothing this library reads\0"),
         FormatLackCode::NoZoneOpenOnly => Some(
@@ -205,16 +189,17 @@ pub fn add_join_path_impl(
             input_rows.to_bits(),
             0,
         )?);
-        let (g_ok, groups, held) = join_path_group_counts(
-            ap.spec.nkeys,
-            ap.spec.nsets,
-            floor_g,
-            sg_est,
-            sg_raw,
-            postgres,
-            ap.spec.nparts,
-            !ap.text.is_null(),
-        );
+        let (g_ok, groups, held) =
+            join_path_group_counts(sift_vec::cte_plan::plan::JoinPathGroupCountsArgs {
+                nkeys: ap.spec.nkeys,
+                nsets: ap.spec.nsets,
+                floor_groups: floor_g,
+                sets_groups_est: sg_est,
+                sets_groups_raw: sg_raw,
+                postgres,
+                nparts: ap.spec.nparts,
+                has_text: !ap.text.is_null(),
+            });
         if !g_ok {
             return Ok(());
         }
@@ -298,16 +283,16 @@ pub fn add_join_path_impl(
             child_paths
         };
         let gm = snapshot::plan_methods().group;
-        let cp = make_path_impl(
-            out_rel,
-            gm,
-            0.0,
-            0.0,
-            rep_g * h_sel,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            cpaths,
-        )?;
+        let cp = make_path_impl(crate::plan::rewrites::path_build::MakePathImplArgs {
+            output_rel: out_rel,
+            methods: gm,
+            startup: 0.0,
+            total: 0.0,
+            rows: rep_g * h_sel,
+            pathkeys: ptr::null_mut(),
+            custom_private: ptr::null_mut(),
+            custom_paths: cpaths,
+        })?;
         let _ = invoke::void_ptr(sift_agg_scope_route_attach as *mut c_void, p.cast())?;
         let mut agg_rows = input_rows;
         let (mut cp_st, mut cp_tot) = (0.0f64, 0.0f64);
@@ -402,23 +387,24 @@ pub fn add_join_path_impl(
             (&raw mut need).cast(),
         )?);
         let max_par = snapshot::planner_settings().max_workers as i32;
-        let (fin_st, fin_tot, groups_est, try_par, par_safe_base) = join_path_finalize_costs(
-            f64::from_bits(cp1[1]),
-            f64::from_bits(cp1[2]),
-            aggs_rc,
-            agg_rows,
-            extra_startup,
-            extra_total,
-            passes_extra,
-            spill,
-            groups,
-            !num_paths.is_null(),
-            !ap.spec.ext.is_null(),
-            path_avgs,
-            postgres,
-            max_par,
-            !read::planner_parent(root).is_null(),
-        );
+        let (fin_st, fin_tot, groups_est, try_par, par_safe_base) =
+            join_path_finalize_costs(sift_vec::cte_plan::plan::JoinPathFinalizeCostsArgs {
+                startup_in: f64::from_bits(cp1[1]),
+                total_in: f64::from_bits(cp1[2]),
+                aggs_row_cost: aggs_rc,
+                agg_rows,
+                extra_startup,
+                extra_total,
+                passes_extra,
+                spill,
+                groups,
+                has_num_paths: !num_paths.is_null(),
+                has_ext: !ap.spec.ext.is_null(),
+                path_avgs,
+                postgres,
+                max_par_workers: max_par,
+                has_parent_root: !read::planner_parent(root).is_null(),
+            });
         ap.spec.groups_est = groups_est;
         set::path_cost(cp, fin_st.to_bits(), fin_tot.to_bits());
         let serial_total = sift_agg_forced(fin_tot);

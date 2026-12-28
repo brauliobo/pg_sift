@@ -33,7 +33,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             }
             4 if io.a == 1 && io.b > 0 => {
                 let x = &*io.p1.cast::<CSiftTblF2ExtraPrefix>();
-                let m = (io.b as c_int) + 7;
+                let m = (io.b as i32) + 7;
                 io.b1 = sift_pg_base::pg::externs::bms_is_member(m, x.hot_blocking_attrs.cast());
                 io.b2 = sift_pg_base::pg::externs::bms_is_member(m, x.summarized_attrs.cast());
                 io.u0 = u64::from(sift_pg_base::pg::externs::bms_is_member(
@@ -62,7 +62,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 sift_rs_f2_slot_patch_datum(
                     io.cp0.cast(),
                     a_io.p1,
-                    (io.c >> 8) as c_int,
+                    (io.c >> 8) as i32,
                     (io.c & 0xFF) as u8,
                     io.p2,
                     io.p3,
@@ -341,7 +341,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     *p = if io.b == 1 {
                         *p + 1
                     } else if io.b == 2 {
-                        io.c as c_int
+                        io.c as i32
                     } else {
                         0
                     };

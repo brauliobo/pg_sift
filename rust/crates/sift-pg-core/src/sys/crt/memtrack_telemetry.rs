@@ -73,7 +73,7 @@ pub unsafe fn sift_rs_memt_note(
     }
 }
 pub fn sift_rs_memt_mark_count() -> c_int {
-    TELEMETRY.with(|t| t.borrow().marks.len() as c_int)
+    TELEMETRY.with(|t| t.borrow().marks.len() as i32)
 }
 pub unsafe fn sift_rs_memt_mark_get(
     idx: c_int,

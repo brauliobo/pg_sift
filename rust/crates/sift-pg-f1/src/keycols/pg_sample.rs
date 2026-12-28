@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
         let st = sift_r3_kc_heap_nblocks(heap, &mut nblocks, err);
         sift_pg_base::try_status!(st);
         let nst = CUBE_STRETCHES.min(nblocks.div_ceil(CUBE_STRETCH_BLOCKS) as usize);
-        *nst_out = nst as c_int;
+        *nst_out = nst as i32;
         if nst == 0 || n <= 0 {
             return SiftStatus::Ok;
         }
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
 ) -> SiftStatus {
     unsafe {
         let (_, q0) = crate::leaf::helpers::index_attribute(index, 0);
-        let indnkeyatts = q0.7 as c_int;
+        let indnkeyatts = q0.7 as i32;
         let mut nblocks = 0u32;
         let st = sift_r3_kc_heap_nblocks(heap, &mut nblocks, err);
         sift_pg_base::try_status!(st);
@@ -372,7 +372,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
             arrs.push(vec![0u64; 1usize << ARR_SET_BITS]);
             els.push(vec![0u64; 1usize << ARR_SET_BITS]);
         }
-        *n_out = arrs.len() as c_int;
+        *n_out = arrs.len() as i32;
         if arrs.is_empty() {
             return SiftStatus::Ok;
         }

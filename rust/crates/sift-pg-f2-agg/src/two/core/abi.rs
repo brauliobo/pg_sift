@@ -152,6 +152,7 @@ pub struct CTwoJExpr {
     pub in_typid: [u32; TWO_MAX_COLS],
     pub _pad1: [u8; 4],
 }
+sift_pg_base::from_zeros!(CTwoJExpr);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoLookupKey {
@@ -227,6 +228,7 @@ pub struct CTwoPartBind {
     pub dict: [CSiftKeyDict; SIFT_PREAGG_MAX_DIMS],
     pub ddict: [CSiftKeyDict; TWO_MAX_DIST],
 }
+sift_pg_base::from_zeros!(CTwoPartBind);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoCompIndex {
@@ -395,6 +397,7 @@ pub struct CTwoPreaggCtx {
     pub _pad13: [u8; 8],
     pub sp: CTwoSpineState,
 }
+sift_pg_base::from_zeros!(CTwoPreaggCtx);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDerivedListBindCtx {
@@ -547,6 +550,7 @@ pub struct CTwoUnRun {
     pub pcol: *mut c_int,
     pub _pad13: [u8; 5784],
 }
+sift_pg_base::from_zeros!(CTwoUnRun);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggPlanPrefix {
@@ -584,4 +588,5 @@ pub struct CSiftPreaggFamilyMeta {
     pub _pad1: [u64; 3],
     pub cube: [CSiftPreaggFamilyCubeMeta; TWO_MAX_CUBES],
 }
+sift_pg_base::from_zeros!(CSiftPreaggFamilyMeta);
 pub use super::abi_ops::*;

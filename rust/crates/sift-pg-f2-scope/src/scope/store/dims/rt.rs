@@ -50,6 +50,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 const F2B_DIM_PART_SKIP: u8 = 0;
 const F2B_DIM_PART_UNREADABLE: u8 = 1;
 const F2B_DIM_PART_DICTIONARY: u8 = 2;
@@ -121,15 +122,27 @@ pub(crate) unsafe fn sift_f2b_dim_stats(
         }
     }
 }
+pub(crate) struct SiftF2bDimSampleArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) r_ptr: *mut CDimReader,
+    pub(crate) sample: u32,
+    pub(crate) leaf: u32,
+    pub(crate) vals: &'a0 mut *const i64,
+    pub(crate) nulls: &'a1 mut *const bool,
+    pub(crate) n: &'a2 mut u32,
+    pub(crate) readable: &'a3 mut bool,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_dim_sample(
-    r_ptr: *mut CDimReader,
-    sample: u32,
-    leaf: u32,
-    vals: &mut *const i64,
-    nulls: &mut *const bool,
-    n: &mut u32,
-    readable: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2bDimSampleArgs {
+        r_ptr,
+        sample,
+        leaf,
+        vals,
+        nulls,
+        n,
+        readable,
+        err,
+    }: SiftF2bDimSampleArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *n = 0;
@@ -172,7 +185,7 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
                 &mut rec,
                 err
             ));
-            let mut gv: CGranuleView = core::mem::zeroed();
+            let mut gv: CGranuleView = FromZeros::new_zeroed();
             crate::try_status!(sift_pg_w4_granule_open_part(
                 (*p_ptr).rel,
                 part,
@@ -318,7 +331,7 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
         crate::try_status!(unsafe {
             sift_pg_w4_slot_granule_cols(r.p, r.s, g, want.as_ptr(), &mut gd, &mut rec, err)
         });
-        let mut gv: CGranuleView = unsafe { core::mem::zeroed() };
+        let mut gv: CGranuleView = FromZeros::new_zeroed();
         crate::try_status!(unsafe {
             sift_pg_w4_granule_open_part((*r.p).rel, r.part, rec, gd.data_len, &gd, &mut gv, err)
         });
@@ -637,7 +650,7 @@ pub(crate) unsafe fn sift_f2s_dims_infer(
             explicit_dims: cfg.explicit_dims,
             is_table: sift_pg_store_is_table(scan.store),
         };
-        let mut raw: [CSiftDimCand; SIFT_DIM_RAW_CAP] = core::mem::zeroed();
+        let mut raw: [CSiftDimCand; SIFT_DIM_RAW_CAP] = FromZeros::new_zeroed();
         let mut nraw = 0u32;
         {
             pg_global::result(|| {

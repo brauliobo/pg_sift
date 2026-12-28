@@ -513,7 +513,7 @@ pub unsafe fn filter_dims_ok_inner(
         for d in 0..nd {
             let xd = &x.dim[d];
             let dead_cand = !found_dead
-                && (d as c_int == unused_left_dim || dead_left_ok(x, d, mapped_rcol_out)?);
+                && (d as i32 == unused_left_dim || dead_left_ok(x, d, mapped_rcol_out)?);
             if dead_cand {
                 found_dead = true;
             }
@@ -526,7 +526,7 @@ pub unsafe fn filter_dims_ok_inner(
                 first_row: xd.first_row,
                 probed: xd.probed,
                 has_on: !x.on[d].is_null(),
-                is_routed: !route.is_null() && (*route).joined && (*route).dim == d as c_int,
+                is_routed: !route.is_null() && (*route).joined && (*route).dim == d as i32,
                 is_dead_candidate: dead_cand,
                 fact_probe_normal: !dead_cand && sift_agg_two_fact_probe(xd, false),
                 fact_probe_repeated: !dead_cand && sift_agg_two_fact_probe(xd, true),

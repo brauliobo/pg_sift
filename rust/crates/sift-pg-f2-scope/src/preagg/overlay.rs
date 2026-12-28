@@ -18,6 +18,7 @@ pub struct SiftCondLiteral {
     pub s: *const c_char,
     pub len: usize,
 }
+sift_pg_base::from_zeros!(SiftCondLiteral);
 const fn op_code(op: CondOp) -> u8 {
     match op {
         CondOp::Eq => 1,
@@ -90,7 +91,7 @@ pub(crate) unsafe fn sift_preagg_merge_excluded(
             opt_slice_mut(out, PREAGG_DEAD_MAX),
         )
     };
-    merge_excluded(a, b, nrows, out).map_or(-1, |n| n as c_int)
+    merge_excluded(a, b, nrows, out).map_or(-1, |n| n as i32)
 }
 pub(crate) unsafe fn sift_preagg_mask_rows(rows: &[u16], dead: *mut u64) {
     unsafe {
@@ -109,7 +110,7 @@ pub(crate) unsafe fn sift_preagg_quantile_sketch_column(
         (cube, opt_slice(specs, usize::from(cube.nsketches)))
     };
     let sketches = specs.iter().map(|s| (s.leaf, s.kind));
-    sketch_column(cube.flags, sketches, leaf).map_or(-1, |at| at as c_int)
+    sketch_column(cube.flags, sketches, leaf).map_or(-1, |at| at as i32)
 }
 pub(crate) unsafe fn sift_preagg_quantile_granules(
     record: *const SiftDerivedRecord,
@@ -195,7 +196,7 @@ pub(crate) fn sift_preagg_global_step(
         old_members,
         deltas,
     };
-    tally.step(state) as c_int
+    tally.step(state) as i32
 }
 pub(crate) fn sift_preagg_global_merge_inputs(tally: &SiftGlobalTally, incremental: bool) -> c_int {
     tally.merge_inputs(incremental)

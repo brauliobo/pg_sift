@@ -202,7 +202,7 @@ fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), S
                 let found = sift_rs_f1_gscan_exc_find(
                     vbytes.add(off0 as usize),
                     (off1 - off0) as u32,
-                    a as c_int,
+                    a as i32,
                     &mut ep,
                     &mut elen,
                 );
@@ -222,7 +222,7 @@ fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), S
         let def_p = cols_p.add(leaf_u * col_off::DEF_SIZE);
         let d = crate::dml::datum_io::value_out_rs(
             g.desc,
-            a as c_int,
+            a as i32,
             def_p.cast(),
             (&raw const g.vec[leaf_u]).cast(),
             at,
@@ -355,7 +355,7 @@ fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
     }
 }
 pub(crate) fn unit_load_rs(g: &mut GscanState, k: usize, sb: u32) -> Result<(), SiftError> {
-    if g.rd_unit == k as c_int && g.rd_serial == g.serial {
+    if g.rd_unit == k as i32 && g.rd_serial == g.serial {
         return Ok(());
     }
     let src_idx = g.cu[k].src;
@@ -388,7 +388,7 @@ pub(crate) fn unit_load_rs(g: &mut GscanState, k: usize, sb: u32) -> Result<(), 
     for c in 0..(ncols.max(0) as usize) {
         g.vec[c].n = u32::MAX;
     }
-    g.rd_unit = k as c_int;
+    g.rd_unit = k as i32;
     g.rd_serial = g.serial;
     Ok(())
 }
@@ -467,7 +467,7 @@ pub(crate) fn gscan_begin_rs(
                         out_n += 1;
                     }
                 }
-                wr_at::<c_int>(d, dir_off::NSEGS, out_n as c_int);
+                wr_at::<c_int>(d, dir_off::NSEGS, out_n as i32);
                 d
             } else {
                 crate::table::f2::pg::dir_copy(dir.cast_mut())?
@@ -504,7 +504,7 @@ pub(crate) fn gscan_begin_rs(
             let win_rows = sift_rs_f1_gscan_win_rows(
                 point,
                 sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64,
-                natts as c_int,
+                natts as i32,
             );
             let mut schemas: Vec<*const c_void> = Vec::new();
             let mut layouts: Vec<*const c_void> = vec![ptr::null(); own_n.max(1)];
@@ -546,17 +546,17 @@ pub(crate) fn gscan_begin_rs(
                 }
                 let mut leaf = vec![-1; natts + 1];
                 let exc = sift_rs_f1_gscan_src_map(
-                    natts as c_int,
+                    natts as i32,
                     opt_slice(
                         if nc > 0 { atts.as_ptr() } else { ptr::null() },
-                        (nc as c_int).max(0) as usize,
+                        (nc as i32).max(0) as usize,
                     ),
                     opt_slice(
                         if nc > 0 { hp.as_ptr() } else { ptr::null() },
-                        (nc as c_int).max(0) as usize,
+                        (nc as i32).max(0) as usize,
                     ),
-                    nc as c_int,
-                    opt_slice_mut(leaf.as_mut_ptr(), ((natts as c_int).max(0) as usize) + 1),
+                    nc as i32,
+                    opt_slice_mut(leaf.as_mut_ptr(), ((natts as i32).max(0) as usize) + 1),
                 );
                 sources.push(GroupSrc {
                     src,
@@ -565,7 +565,7 @@ pub(crate) fn gscan_begin_rs(
                     exc,
                 });
             }
-            let nav = sift_rs_f1_gnav_new(sources.len() as c_int);
+            let nav = sift_rs_f1_gnav_new(sources.len() as i32);
             let gs = GscanState {
                 rel,
                 st,
@@ -767,7 +767,7 @@ pub(crate) fn gscan_block_rs(
                 nout += 1;
             }
         }
-        Ok(nout as c_int)
+        Ok(nout as i32)
     }
 }
 pub(crate) fn gscan_nav_io_impl(

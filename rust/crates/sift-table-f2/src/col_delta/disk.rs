@@ -112,7 +112,6 @@ pub trait DiskDirHost {
     fn reserve_gens(&mut self, count: u32) -> Result<u64, SiftError>;
     fn lock_tail(&mut self) -> Result<(), SiftError>;
     fn unlock_tail(&mut self);
-    #[allow(clippy::too_many_arguments)]
     fn write_ovf_tail_commit(
         &mut self,
         blk: u32,
@@ -122,7 +121,6 @@ pub trait DiskDirHost {
         at: usize,
         v2: bool,
     ) -> Result<(), SiftError>;
-    #[allow(clippy::too_many_arguments)]
     fn format_dir_page(
         &mut self,
         blk: u32,

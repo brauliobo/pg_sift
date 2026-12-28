@@ -64,23 +64,39 @@ pub const fn unnest_match_type(typid: u32, base_typid: u32, agg_class: u32) -> b
     cls != SAGG_C_DATUM && cls != SAGG_C_NONE && base_typid != NUMERICOID
 }
 
+#[derive(Debug)]
+pub struct UnnestColPredArgs {
+    pub pred_kind: u32,
+    pub src: u32,
+    pub derive: i32,
+    pub attno: i16,
+    pub typid: u32,
+    pub scale: i16,
+    pub jleaf: i32,
+    pub jtype: bool,
+    pub jmember: u8,
+    pub col_class: u32,
+    pub agg_class: u32,
+    pub exact_unnest_keys: bool,
+}
 /// Evaluates `table_datum`, `is_type_tag`, `is_untyped`, `is_non_native`, `is_non_native_qual`.
 ///
 /// `pred_kind`: 0=table_datum, 1=is_type_tag, 2=is_untyped, 3=is_non_native, 4=is_non_native_qual.
-#[allow(clippy::too_many_arguments)]
 pub const fn unnest_col_pred(
-    pred_kind: u32,
-    src: u32,
-    derive: i32,
-    attno: i16,
-    typid: u32,
-    scale: i16,
-    jleaf: i32,
-    jtype: bool,
-    jmember: u8,
-    col_class: u32,
-    agg_class: u32,
-    exact_unnest_keys: bool,
+    UnnestColPredArgs {
+        pred_kind,
+        src,
+        derive,
+        attno,
+        typid,
+        scale,
+        jleaf,
+        jtype,
+        jmember,
+        col_class,
+        agg_class,
+        exact_unnest_keys,
+    }: UnnestColPredArgs,
 ) -> bool {
     let is_flag = src == SAGG_SRC_ATTR
         && derive == 0
@@ -134,23 +150,40 @@ pub const fn unnest_bin_type_ok(typid: u32) -> bool {
     matches!(typid, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
 
+#[derive(Debug)]
+pub struct UnnestPairsCostArgs {
+    pub has_elem_rel: bool,
+    pub elem_tuples: f64,
+    pub input_rows: f64,
+    pub has_dims: bool,
+    pub rel_rows: f64,
+    pub rel_tuples: f64,
+    pub guess: f64,
+    pub unnest_rows: f64,
+    pub read_share: f64,
+    pub res_qual: f64,
+    pub heavy: i32,
+    pub cpu_operator_cost: f64,
+    pub reread_cost_val: f64,
+}
 /// Computes `sift_agg_unnest_pairs_cost` (`src/agg/unnest/plan.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn unnest_pairs_cost(
-    has_elem_rel: bool,
-    elem_tuples: f64,
-    input_rows: f64,
-    has_dims: bool,
-    rel_rows: f64,
-    rel_tuples: f64,
-    guess: f64,
-    unnest_rows: f64,
-    read_share: f64,
-    res_qual: f64,
-    heavy: i32,
-    cpu_operator_cost: f64,
-    reread_cost_val: f64,
+    UnnestPairsCostArgs {
+        has_elem_rel,
+        elem_tuples,
+        input_rows,
+        has_dims,
+        rel_rows,
+        rel_tuples,
+        guess,
+        unnest_rows,
+        read_share,
+        res_qual,
+        heavy,
+        cpu_operator_cost,
+        reread_cost_val,
+    }: UnnestPairsCostArgs,
 ) -> f64 {
     let fact_kept = if has_elem_rel && elem_tuples > 0.0 {
         input_rows / elem_tuples
@@ -174,18 +207,32 @@ pub fn unnest_pairs_cost(
         + reread_cost_val
 }
 
+#[derive(Debug)]
+pub struct UnnestRereadCostArgs {
+    pub group_leaf: i32,
+    pub unheld_rows: f64,
+    pub heap_rows: bool,
+    pub rel_tuples: f64,
+    pub rel_rows: f64,
+    pub fetch_cost: f64,
+    pub fn_total_cost: f64,
+    pub elem_rows: f64,
+    pub cpu_tuple_cost: f64,
+}
 /// Computes `reread_cost` (`src/agg/unnest/plan.c`).
 #[inline]
 pub fn unnest_reread_cost(
-    group_leaf: i32,
-    unheld_rows: f64,
-    heap_rows: bool,
-    rel_tuples: f64,
-    rel_rows: f64,
-    fetch_cost: f64,
-    fn_total_cost: f64,
-    elem_rows: f64,
-    cpu_tuple_cost: f64,
+    UnnestRereadCostArgs {
+        group_leaf,
+        unheld_rows,
+        heap_rows,
+        rel_tuples,
+        rel_rows,
+        fetch_cost,
+        fn_total_cost,
+        elem_rows,
+        cpu_tuple_cost,
+    }: UnnestRereadCostArgs,
 ) -> f64 {
     let rows = if group_leaf >= 0 {
         unheld_rows
@@ -243,20 +290,34 @@ pub const fn cells_vqual_array_oid_ok(
         || (var_cls == SAGG_C_TEXT && elem_cls == SAGG_C_TEXT)
 }
 
+#[derive(Debug)]
+pub struct CellsF2InputOkArgs<'a0> {
+    pub src: u32,
+    pub derive: i32,
+    pub dim: i16,
+    pub slot: i16,
+    pub base_typid: u32,
+    pub ldim: i32,
+    pub kdim: i32,
+    pub max_pay: i16,
+    pub attr_input_ok: bool,
+    pub dims: Option<&'a0 mut u64>,
+}
 /// Checks `f2_input_ok` (`src/agg/unnest/cells.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn cells_f2_input_ok(
-    src: u32,
-    derive: i32,
-    dim: i16,
-    slot: i16,
-    base_typid: u32,
-    ldim: i32,
-    kdim: i32,
-    max_pay: i16,
-    attr_input_ok: bool,
-    dims: Option<&mut u64>,
+    CellsF2InputOkArgs {
+        src,
+        derive,
+        dim,
+        slot,
+        base_typid,
+        ldim,
+        kdim,
+        max_pay,
+        attr_input_ok,
+        dims,
+    }: CellsF2InputOkArgs<'_>,
 ) -> bool {
     if ldim >= 0 && derive == 0 && src == SAGG_SRC_DIM && (dim as i32) == ldim {
         return slot >= 0 && slot < max_pay;
@@ -273,43 +334,81 @@ pub fn cells_f2_input_ok(
     attr_input_ok
 }
 
+#[derive(Debug)]
+pub struct CellsSpecHeaderOkArgs<'a0, 'a1, 'a2> {
+    pub allow_vqual: bool,
+    pub allow_month: bool,
+    pub nbins: i32,
+    pub nfuncs: i32,
+    pub has_text_queries: bool,
+    pub has_jsonqual: bool,
+    pub has_vqual: bool,
+    pub has_genref: bool,
+    pub constant_groups: bool,
+    pub lock_k: u32,
+    pub rows: bool,
+    pub affine: bool,
+    pub tid_range: bool,
+    pub has_indexqual: bool,
+    pub naggs: i32,
+    pub nkeys: i32,
+    pub has_ext: bool,
+    pub unnest: bool,
+    pub group_leaf: i32,
+    pub ntests: i32,
+    pub has_resid: bool,
+    pub elem_left: bool,
+    pub elem_semi: bool,
+    pub null_cast_raises: bool,
+    pub elem_fn: u32,
+    pub kdim: i32,
+    pub has_jexpr: bool,
+    pub nrcol: i32,
+    pub jexpr_len: i32,
+    pub resid_len: i32,
+    pub max_keys: i32,
+    pub col_leaves: &'a0 [i32],
+    pub col_kinds: &'a1 [bool],
+    pub col_int_bits: &'a2 [u32],
+}
 /// Checks `spec_ok` element/header invariants (`src/agg/unnest/cells.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn cells_spec_header_ok(
-    allow_vqual: bool,
-    allow_month: bool,
-    nbins: i32,
-    nfuncs: i32,
-    has_text_queries: bool,
-    has_jsonqual: bool,
-    has_vqual: bool,
-    has_genref: bool,
-    constant_groups: bool,
-    lock_k: u32,
-    rows: bool,
-    affine: bool,
-    tid_range: bool,
-    has_indexqual: bool,
-    naggs: i32,
-    nkeys: i32,
-    has_ext: bool,
-    unnest: bool,
-    group_leaf: i32,
-    ntests: i32,
-    has_resid: bool,
-    elem_left: bool,
-    elem_semi: bool,
-    null_cast_raises: bool,
-    elem_fn: u32,
-    kdim: i32,
-    has_jexpr: bool,
-    nrcol: i32,
-    jexpr_len: i32,
-    resid_len: i32,
-    max_keys: i32,
-    col_leaves: &[i32],
-    col_kinds: &[bool],
-    col_int_bits: &[u32],
+    CellsSpecHeaderOkArgs {
+        allow_vqual,
+        allow_month,
+        nbins,
+        nfuncs,
+        has_text_queries,
+        has_jsonqual,
+        has_vqual,
+        has_genref,
+        constant_groups,
+        lock_k,
+        rows,
+        affine,
+        tid_range,
+        has_indexqual,
+        naggs,
+        nkeys,
+        has_ext,
+        unnest,
+        group_leaf,
+        ntests,
+        has_resid,
+        elem_left,
+        elem_semi,
+        null_cast_raises,
+        elem_fn,
+        kdim,
+        has_jexpr,
+        nrcol,
+        jexpr_len,
+        resid_len,
+        max_keys,
+        col_leaves,
+        col_kinds,
+        col_int_bits,
+    }: CellsSpecHeaderOkArgs<'_, '_, '_>,
 ) -> bool {
     if nbins > i32::from(allow_month)
         || (!allow_month && nfuncs != 0)

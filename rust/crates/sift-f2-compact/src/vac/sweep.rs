@@ -9,8 +9,8 @@ use crate::vac::orch::SIFT_F2_VACUUM_MAINTAIN;
 use crate::vac::orch::SIFT_MSTEP_DEFERRED;
 use crate::vac::orch::SIFT_MSTEP_DONE;
 use crate::vac::orch::SIFT_MSTEP_MORE;
-use crate::vac::run_exec::eval_lookup_compact_owed;
 use crate::vac::run_exec::merge_vac_run_step;
+use crate::vac::run_exec::{EvalLookupCompactOwedArgs, eval_lookup_compact_owed};
 
 /// What the backend and the relation allow a sweep.
 #[derive(Copy, Clone, Debug, Default)]
@@ -34,19 +34,19 @@ pub struct SweepInputs {
 impl SweepInputs {
     #[must_use]
     pub(crate) const fn owes_compactions(&self) -> bool {
-        eval_lookup_compact_owed(
-            self.has_preagg,
-            self.has_list_lookup,
-            self.snapshot_blocked,
-            self.is_autovac,
-            self.is_par_worker,
-            self.mode_is_cleanup,
-            self.vac_par_workers,
-            self.in_par_mode,
-            self.uses_local_bufs,
-            self.max_par_workers,
-            self.max_par_maint_workers,
-        )
+        eval_lookup_compact_owed(EvalLookupCompactOwedArgs {
+            has_preagg: self.has_preagg,
+            has_list_lookup: self.has_list_lookup,
+            snapshot_blocked: self.snapshot_blocked,
+            is_autovac: self.is_autovac,
+            is_par_worker: self.is_par_worker,
+            mode_is_cleanup: self.mode_is_cleanup,
+            vac_par_workers: self.vac_par_workers,
+            in_par_mode: self.in_par_mode,
+            uses_local_bufs: self.uses_local_bufs,
+            max_par_workers: self.max_par_workers,
+            max_par_maint_workers: self.max_par_maint_workers,
+        })
     }
 }
 

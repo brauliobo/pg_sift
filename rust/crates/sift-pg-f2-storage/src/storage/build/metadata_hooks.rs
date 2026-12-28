@@ -7,7 +7,6 @@ use crate::f2::storage::abi::granule::{CExcReader, CGranuleView};
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 pub use crate::host::sift_meta_is_f2;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_TIMETZ, SIFT_COLT_VARLENA,
@@ -17,6 +16,7 @@ use sift_abi::col::{
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_F2_FMT_2_3;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 const SIFT_F23_GRANULE_STATE: u64 = 1u64 << 31;
 use crate::abi::consts::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
 use crate::f2::storage::abi::consts::SIFT_SHRED_DEFAULT_TEXT;
@@ -153,15 +153,28 @@ use sift_pg_base::pg::externs::sift_format_write_ceiling;
 fn sift_f2d_write_ceiling() -> c_int {
     unsafe { sift_format_write_ceiling }
 }
+#[derive(Debug)]
+pub struct SiftF2dPartClassifyExcTryArgs<'a0, 'a1, 'a2> {
+    pub rel: *mut HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub gdir: *const CGranuleDesc,
+    pub g: u32,
+    pub col: c_int,
+    pub tag_mask_out: &'a0 mut u16,
+    pub flags_out: &'a1 mut u8,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2d_part_classify_exc_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    gdir: *const CGranuleDesc,
-    g: u32,
-    col: c_int,
-    tag_mask_out: &mut u16,
-    flags_out: &mut u8,
-    err: &mut SiftErrBuf,
+    SiftF2dPartClassifyExcTryArgs {
+        rel,
+        part,
+        gdir,
+        g,
+        col,
+        tag_mask_out,
+        flags_out,
+        err,
+    }: SiftF2dPartClassifyExcTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *tag_mask_out = 0;
@@ -179,8 +192,8 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
         if rec.is_null() {
             return SiftStatus::ErrOom;
         }
-        let mut v: CGranuleView = zeroed();
-        let mut er: CExcReader = zeroed();
+        let mut v: CGranuleView = FromZeros::new_zeroed();
+        let mut er: CExcReader = FromZeros::new_zeroed();
         let mut st = crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
                 rel,
@@ -310,7 +323,7 @@ pub unsafe fn sift_f2d_daymask_open_into(
 ) {
     unsafe {
         *out_ptr = ptr::null_mut();
-        let mut dm: crate::f2::storage::meta::daymask::SiftDaymaskC = zeroed();
+        let mut dm: crate::f2::storage::meta::daymask::SiftDaymaskC = FromZeros::new_zeroed();
         let err_msg =
             crate::f2::storage::meta::daymask::sift_daymask_open(kept, len, ngranules, &mut dm);
         if err_msg.is_null() {
@@ -403,11 +416,11 @@ pub unsafe fn sift_f2d_dv_cursor_find(dc: *mut c_void, row: c_int) -> *const CDv
 /* ---- Point dir & prune Rust hooks (formerly in f2_storage_pg_prune.c) ---- */
 #[inline]
 pub unsafe fn sift_f2d_limit_point_comp() -> c_int {
-    unsafe { crate::c::sift_host_limit_get(c"point_comp".as_ptr(), 4) as c_int }
+    unsafe { crate::c::sift_host_limit_get(c"point_comp".as_ptr(), 4) as i32 }
 }
 #[inline]
 pub unsafe fn sift_f2d_limit_point_cols() -> c_int {
-    unsafe { crate::c::sift_host_limit_get(c"point_cols".as_ptr(), 16) as c_int }
+    unsafe { crate::c::sift_host_limit_get(c"point_cols".as_ptr(), 16) as i32 }
 }
 pub unsafe fn sift_f2d_strinfo_append_zeros_try(
     out: *mut c_void,
@@ -480,8 +493,8 @@ pub unsafe fn sift_f2d_pack_prefix(
             SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_prefix_next,
             sift_bound_push_key_i64, sift_bound_push_key_null,
         };
-        let mut b: SiftBound = zeroed();
-        let mut next: SiftBound = zeroed();
+        let mut b: SiftBound = FromZeros::new_zeroed();
+        let mut next: SiftBound = FromZeros::new_zeroed();
         sift_bound_clear(&mut b);
         if is_null {
             let _ = sift_bound_push_key_null(&mut b, flags);
@@ -521,8 +534,8 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
         );
         sift_pg_base::try_status!(st);
         if *lo_out != 0 {
-            let mut prefix: SiftBound = zeroed();
-            let mut next: SiftBound = zeroed();
+            let mut prefix: SiftBound = FromZeros::new_zeroed();
+            let mut next: SiftBound = FromZeros::new_zeroed();
             if !(sift_bound_unpack(lo_out, &mut prefix)) {
                 let msg = b"sift: invalid row key prefix\0";
                 (*err).status = SiftStatus::ErrCorruptIndex as u32;
@@ -557,7 +570,7 @@ pub unsafe fn sift_f2d_key_bound_image(
         use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val};
         use sift_pg_base::abi::consts_shared::SIFT_KK_INT8;
         use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
-        let mut bound: SiftBound = zeroed();
+        let mut bound: SiftBound = FromZeros::new_zeroed();
         let mut len = 0usize;
         if sift_bound_unpack(image, &mut bound) {
             let nk = (bound.ncomp as usize).min(nbound_keys.max(0) as usize);
@@ -695,7 +708,7 @@ pub unsafe fn sift_f2d_zone_verdict_try(
             pset.cast(),
         )
     };
-    *out_v = v as c_int;
+    *out_v = v as i32;
     Ok(())
 }
 #[inline]
@@ -730,7 +743,7 @@ pub unsafe fn sift_f2d_mf_read_all_entries_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut mr: crate::f2::storage::abi::structs::CSiftManifestRead = zeroed();
+        let mut mr: crate::f2::storage::abi::structs::CSiftManifestRead = FromZeros::new_zeroed();
         let st = crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_range_try(
             rel,
             ptr::null(),

@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sel_run_at(
     runs: *const SiftMemberRunC,
@@ -122,21 +123,37 @@ unsafe fn fold_member_cube(
         sift_rs_f2a_sbld_fold_gran_cube(b, k, &gc, excl, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn cut_apply_excl_run(
+struct CutApplyExclRunArgs<'a0, 'a1, 'a2> {
     b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
+    v: &'a0 SiftBuildViewC,
+    sp: &'a1 SiftBuildSpecSnapC,
     k: *mut KeyAccC,
     rows: *const SiftScopeRowsC,
     map: *const SiftScopeDictMapC,
     gidx: u32,
-    rn: &SiftMemberRunC,
+    rn: &'a2 SiftMemberRunC,
     folds: *mut SiftMemberFoldC,
     seen: *mut u32,
     pgen: u32,
     dual: bool,
     err: *mut SiftErrBuf,
+}
+unsafe fn cut_apply_excl_run(
+    CutApplyExclRunArgs {
+        b,
+        v,
+        sp,
+        k,
+        rows,
+        map,
+        gidx,
+        rn,
+        folds,
+        seen,
+        pgen,
+        dual,
+        err,
+    }: CutApplyExclRunArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let keep_dual = dual && (sp.flags & SIFT_SMETA_NULL_FILTERED) == 0;
@@ -174,16 +191,29 @@ unsafe fn cut_apply_excl_run(
         SiftStatus::Ok
     }
 }
+pub(super) struct GranuleCutArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(super) b: *mut crate::cube::abi::RustScopeBuild,
+    pub(super) v: &'a0 SiftBuildViewC,
+    pub(super) sp: &'a1 SiftBuildSpecSnapC,
+    pub(super) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(super) gidx: u32,
+    pub(super) h: &'a2 SiftScopeGranHeadC,
+    pub(super) skip_ord: u32,
+    pub(super) touched_out: &'a3 mut bool,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn granule_cut(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    gidx: u32,
-    h: &SiftScopeGranHeadC,
-    skip_ord: u32,
-    touched_out: &mut bool,
-    err: *mut SiftErrBuf,
+    GranuleCutArgs {
+        b,
+        v,
+        sp,
+        src,
+        gidx,
+        h,
+        skip_ord,
+        touched_out,
+        err,
+    }: GranuleCutArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_bld_phase_visit(7);
@@ -211,8 +241,8 @@ pub(super) unsafe fn granule_cut(
                 return SiftStatus::Ok;
             }
         }
-        let mut rows_full = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
-        let rows_full = rows_full.assume_init_mut();
+        let mut rows_full: SiftScopeRowsFullC = FromZeros::new_zeroed();
+        let rows_full = &mut rows_full;
         let mut map = ptr::null();
         rows_full.want_filter =
             sp.row_filter || (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
@@ -240,16 +270,16 @@ pub(super) unsafe fn granule_cut(
             && (sp.flags & SIFT_SMETA_CLUSTERED_PP) == 0
             && !(h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
         {
-            crate::try_status!(sift_rs_f2a_mpost_note_rows(
-                v.mpost,
-                *v.cur_part_id,
+            crate::try_status!(sift_rs_f2a_mpost_note_rows(SiftRsF2aMpostNoteRowsArgs {
+                a: v.mpost,
+                part_id: *v.cur_part_id,
                 gidx,
-                rows.member,
-                rows.member_null,
-                rows.n,
+                members: rows.member,
+                member_null: rows.member_null,
+                n: rows.n,
                 h,
-                err,
-            ));
+                err
+            }));
         }
         let mut mset = SiftMembershipsC {
             cx: v.gran_cx,
@@ -413,9 +443,16 @@ pub(super) unsafe fn granule_cut(
         let mut seen: *mut u32 = ptr::null_mut();
         let mut seen_gen = 0u32;
         if fold_members {
-            status = sift_rs_f2a_sbld_fold_members(
-                &mut *b, rows, map, mset.runs, mset.nruns, mset.nuniq, &mut folds, err,
-            );
+            status = sift_rs_f2a_sbld_fold_members(SiftRsF2aSbldFoldMembersArgs {
+                b: &mut *b,
+                rows,
+                map,
+                runs: mset.runs,
+                nruns: mset.nruns,
+                nuniq: mset.nuniq,
+                out: &mut folds,
+                err,
+            });
             if status.is_ok() {
                 seen = palloc_in(v.gran_cx, size_of::<u32>() * (mset.nuniq as usize), true)
                     .cast::<u32>();
@@ -449,9 +486,21 @@ pub(super) unsafe fn granule_cut(
                     }
                     for i in 0..(nruns as usize) {
                         let rn = sel_run_at(mset.runs, sel, i, 1);
-                        status = cut_apply_excl_run(
-                            b, v, sp, k, rows, map, gidx, &rn, folds, seen, pgen, dual, err,
-                        );
+                        status = cut_apply_excl_run(CutApplyExclRunArgs {
+                            b,
+                            v,
+                            sp,
+                            k,
+                            rows,
+                            map,
+                            gidx,
+                            rn: &rn,
+                            folds,
+                            seen,
+                            pgen,
+                            dual,
+                            err,
+                        });
                         if !status.is_ok() {
                             break;
                         }

@@ -8,7 +8,7 @@ use super::types_scan::{CSiftStoreScan, CSiftStoreScanOpts};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
@@ -18,6 +18,7 @@ use sift_abi::col::{
 };
 use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
+use sift_pg_base::zero::FromZeros;
 /// Full mirror of `SiftParPartRef` (`src/core/f2/ffi.h`, 456 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -195,7 +196,7 @@ pub(super) fn probe_tid(bridge: *mut c_void, tid: u64) -> Result<(c_int, f64), S
                 bridge.cast(),
                 tid,
                 &mut sc,
-            ) as c_int;
+            ) as i32;
             let score: f64 = f64::from(sc);
             (status, score)
         })
@@ -233,16 +234,29 @@ pub(super) fn router_wants(
         })
     }
 }
+pub(super) struct TakePinArgs {
+    pub(super) window: *mut c_void,
+    pub(super) rel: *mut sift_abi::HostRel,
+    pub(super) schema: *mut c_void,
+    pub(super) entry: *mut c_void,
+    pub(super) pin: *mut c_void,
+    pub(super) replay: *mut c_void,
+    pub(super) granule: u64,
+    pub(super) eligible: bool,
+    pub(super) scan_arg: *mut c_void,
+}
 pub(super) fn take_pin(
-    window: *mut c_void,
-    rel: *mut sift_abi::HostRel,
-    schema: *mut c_void,
-    entry: *mut c_void,
-    pin: *mut c_void,
-    replay: *mut c_void,
-    granule: u64,
-    eligible: bool,
-    scan_arg: *mut c_void,
+    TakePinArgs {
+        window,
+        rel,
+        schema,
+        entry,
+        pin,
+        replay,
+        granule,
+        eligible,
+        scan_arg,
+    }: TakePinArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
@@ -357,30 +371,45 @@ pub(super) fn patch_widened(
         })
     }
 }
+pub(super) struct PatchGranuleArgs {
+    pub(super) patch: *mut c_void,
+    pub(super) parents: *mut c_void,
+    pub(super) attrs: *mut c_void,
+    pub(super) views: *mut c_void,
+    pub(super) cx: *mut sift_abi::HostMemCtx,
+    pub(super) load: *mut c_void,
+    pub(super) ncols: c_int,
+    pub(super) nrows: c_int,
+    pub(super) callback_arg: *mut c_void,
+}
 pub(super) fn patch_granule(
-    patch: *mut c_void,
-    parents: *mut c_void,
-    attrs: *mut c_void,
-    views: *mut c_void,
-    cx: *mut sift_abi::HostMemCtx,
-    load: *mut c_void,
-    ncols: c_int,
-    nrows: c_int,
-    callback_arg: *mut c_void,
+    PatchGranuleArgs {
+        patch,
+        parents,
+        attrs,
+        views,
+        cx,
+        load,
+        ncols,
+        nrows,
+        callback_arg,
+    }: PatchGranuleArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::manifest::fm_entry::sift_cdi_patch_granule_att(
-                patch.cast(),
-                ncols,
-                parents.cast(),
-                attrs.cast(),
-                views.cast(),
-                ptr::null_mut(),
-                nrows,
-                cx,
-                load,
-                callback_arg,
+                crate::f2::manifest::fm_entry::SiftCdiPatchGranuleAttArgs {
+                    gm: patch.cast(),
+                    ncols,
+                    parent: parents.cast(),
+                    leaf_attno: attrs.cast(),
+                    views: views.cast(),
+                    tids: ptr::null_mut(),
+                    n: nrows,
+                    cx,
+                    load_leaves: load,
+                    load_ctx: callback_arg,
+                },
             );
         })
     }
@@ -481,7 +510,7 @@ pub(super) fn parallel_entry(
             let r = &*reference.cast::<CParPartRefFull>();
             let tail_backed = (r.entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
             let tv = tail.cast::<crate::f2::storage::abi::structs::CSiftPartTailView>();
-            *tv = zeroed();
+            *tv = FromZeros::new_zeroed();
             (*tv).tail_blk = if tail_backed {
                 r.pend_del_blk
             } else {
@@ -496,7 +525,7 @@ pub(super) fn parallel_entry(
                 crate::host::sift_par_cdview_attach(delta, offset as u32, tv.cast());
             }
             let e = entry.cast::<CSiftPartitionEntry>();
-            *e = zeroed();
+            *e = FromZeros::new_zeroed();
             (*e).part_id = r.part_id;
             (*e).l0_slab_blk = r.l0_slab_blk;
             (*e).pend_del_blk = r.pend_del_blk;

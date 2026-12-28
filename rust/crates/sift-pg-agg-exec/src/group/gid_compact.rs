@@ -5,8 +5,8 @@ use crate::common::f8_takes;
 use crate::consts::{INT8OID, SAGG_AVG, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use crate::group::cmp::CSiftCompact;
 use crate::group::gid_fold::{
-    CCompactFoldFallback, gid_compact_sel, gid_compute_minmax, gid_map_ptrs_raw, gid_sum_i128,
-    gid_try_fast_f64_sum, i128_add,
+    CCompactFoldFallback, GidComputeMinmaxArgs, gid_compact_sel, gid_compute_minmax,
+    gid_map_ptrs_raw, gid_sum_i128, gid_try_fast_f64_sum, i128_add,
 };
 use crate::host::nan_mask;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -15,16 +15,30 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_agg_vexpr::group::{Acc, agg_nan_op_index, fsum_add};
 use sift_vec::{SEL_SLACK, VEC_LEN};
+#[derive(Debug)]
+pub struct SiftRsGroupCompactGidFoldArgs<'a0> {
+    pub c_raw: &'a0 CSiftCompact,
+    pub g_raw: *mut c_void,
+    pub cslots: *const *mut u64,
+    pub n: u16,
+    pub argvec: *const *mut CSiftVec,
+    pub gid_out: *mut u32,
+    pub uniq_out: *mut *mut u64,
+    pub fb_out: *mut CCompactFoldFallback,
+    pub fb_cap: usize,
+}
 pub unsafe fn sift_rs_group_compact_gid_fold(
-    c_raw: &CSiftCompact,
-    g_raw: *mut c_void,
-    cslots: *const *mut u64,
-    n: u16,
-    argvec: *const *mut CSiftVec,
-    gid_out: *mut u32,
-    uniq_out: *mut *mut u64,
-    fb_out: *mut CCompactFoldFallback,
-    fb_cap: usize,
+    SiftRsGroupCompactGidFoldArgs {
+        c_raw,
+        g_raw,
+        cslots,
+        n,
+        argvec,
+        gid_out,
+        uniq_out,
+        fb_out,
+        fb_cap,
+    }: SiftRsGroupCompactGidFoldArgs<'_>,
 ) -> usize {
     unsafe {
         let (c, g, spec) = {
@@ -205,18 +219,18 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                 let is_min = kind == SAGG_MIN;
                 let is_f64 = v.r#type == SVEC_F64;
                 if mm_vec != v_ptr {
-                    gid_compute_minmax(
+                    gid_compute_minmax(GidComputeMinmaxArgs {
                         is_f64,
                         ng,
-                        fmn_buf.as_mut_ptr().cast(),
-                        fmx_buf.as_mut_ptr().cast(),
-                        imn_buf.as_mut_ptr().cast(),
-                        imx_buf.as_mut_ptr().cast(),
+                        fmn: fmn_buf.as_mut_ptr().cast(),
+                        fmx: fmx_buf.as_mut_ptr().cast(),
+                        imn: imn_buf.as_mut_ptr().cast(),
+                        imx: imx_buf.as_mut_ptr().cast(),
                         gid_by_row,
-                        v.data,
+                        v_data: v.data,
                         sel_use,
                         nv,
-                    );
+                    });
                     mm_vec = v_ptr;
                 }
                 for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {

@@ -647,16 +647,18 @@ pub fn add_dim_rel(
             (false, 0i16, 0i16, 0u32, 0u32);
         let mut used_out = false;
         if !dim_join_edge(
-            root,
-            pl.fact,
-            dr,
-            &mut is_left,
-            &mut pk_att,
-            &mut fk_att,
-            &mut pk_type,
-            &mut pk_index,
-            !is_union_all,
-            false,
+            crate::plan::scope::dim_compose::dimension_groups::DimJoinEdgeArgs {
+                root,
+                fact: pl.fact,
+                drel: dr,
+                is_left_out: &mut is_left,
+                pk_att: &mut pk_att,
+                fk_att: &mut fk_att,
+                pk_type: &mut pk_type,
+                pk_index_out: &mut pk_index,
+                check_unique: !is_union_all,
+                need_fk: false,
+            },
         )? || !check_dim_output_usage(
             root,
             d0.0 as u32,
@@ -703,7 +705,7 @@ pub fn dim_compose_setup(
         unsafe {
             guard::opt_slice_mut(arr, v.len()).copy_from_slice(&v);
             *rtis_out = arr;
-            *nr_out = v.len() as c_int;
+            *nr_out = v.len() as i32;
         }
     }
     Ok(ok)

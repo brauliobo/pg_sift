@@ -30,7 +30,7 @@ pub(crate) unsafe extern "C" fn derived_epoch_cmp_qsort(
             &*b.cast::<SiftDerivedEpoch>(),
         )
     };
-    cmp_epoch(&to_wire_epoch(ea), &to_wire_epoch(eb)) as c_int
+    cmp_epoch(&to_wire_epoch(ea), &to_wire_epoch(eb)) as i32
 }
 pub(crate) fn derived_epoch_of(part_id: u32, p: &SiftPartDesc) -> SiftDerivedEpoch {
     from_wire_epoch(epoch_of_part(
@@ -166,7 +166,7 @@ pub(crate) unsafe fn derived_retain_superseded(
             }
             let mut b = SiftDerivedRecord::default();
             for k in 0..prev_n {
-                let br = sift_derived_get(previous, k as c_int, &raw mut b);
+                let br = sift_derived_get(previous, k as i32, &raw mut b);
                 prev_gens.add(k).write((*br).link.src_gen);
             }
             let mut nret: c_int = 0;

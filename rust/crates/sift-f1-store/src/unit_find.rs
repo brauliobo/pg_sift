@@ -29,17 +29,30 @@ pub fn gallop_lower_bound<T: Ord>(arr: &[T], mut lo: usize, want: T) -> usize {
     lo
 }
 
+#[derive(Debug)]
+pub struct MatchPageHitsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub keys: &'a0 [u64],
+    pub k_range: (usize, usize),
+    pub blk: u32,
+    pub ko: &'a1 [u16],
+    pub r_range: (usize, usize),
+    pub rows: &'a2 mut [u32],
+    pub at: &'a3 mut [u64],
+    pub found: usize,
+}
 /// Matches sorted `keys[ks..ke]` on block `blk` against page offsets `ko[0..(r1 - r0)]`,
 /// appending matching `(row, key)` pairs into `rows`/`at` starting at `found` and returning the new count.
 pub fn match_page_hits(
-    keys: &[u64],
-    k_range: (usize, usize),
-    blk: u32,
-    ko: &[u16],
-    r_range: (usize, usize),
-    rows: &mut [u32],
-    at: &mut [u64],
-    mut found: usize,
+    MatchPageHitsArgs {
+        keys,
+        k_range,
+        blk,
+        ko,
+        r_range,
+        rows,
+        at,
+        mut found,
+    }: MatchPageHitsArgs<'_, '_, '_, '_>,
 ) -> usize {
     let (ks, ke) = k_range;
     let (r0, r1) = r_range;

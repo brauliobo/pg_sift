@@ -21,6 +21,7 @@ use core::ptr;
 use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct CSiftXlStructReuse {
     locator: pg_types::CRelFileLocator,
@@ -120,7 +121,7 @@ pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut c_void, err: &mut SiftErrBuf) -> 
         if ra_ret == 0 {
             return SiftStatus::Ok;
         }
-        let mut rec = mem::MaybeUninit::<CSiftXlStructReuse>::zeroed();
+        let mut rec = core::mem::MaybeUninit::new(<CSiftXlStructReuse as FromZeros>::new_zeroed());
         ptr::copy_nonoverlapping(ra_p1.cast::<u8>(), rec.as_mut_ptr().cast::<u8>(), len);
         let rec = rec.assume_init();
         let count = (len - header) / 4;
@@ -338,7 +339,7 @@ pub(crate) unsafe fn check_one_exec(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (fc, relid, heapall, max_problems) = (a_p0, a_u0 as u32, a_u1 != 0, a_i0 as c_int);
+        let (fc, relid, heapall, max_problems) = (a_p0, a_u0 as u32, a_u1 != 0, a_i0 as i32);
         let mut sa_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_init_srf(fc, &mut sa_ret, err));
         let rsi = sa_ret as usize as *mut c_void;
@@ -399,3 +400,5 @@ unsafe fn partition_memory(
     *out = (aligned) as usize as u64;
     SiftStatus::Ok
 }
+
+sift_pg_base::from_zeros!(CSiftXlStructReuse);

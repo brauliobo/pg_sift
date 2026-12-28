@@ -165,21 +165,37 @@ impl<'a> IntColSlice<'a> {
     }
 }
 
+#[derive(Debug)]
+pub struct AsofPackDimBatchArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
+    pub n_raw: u32,
+    pub mask: Option<&'a0 [u64]>,
+    pub kv: IntColSlice<'a1>,
+    pub k_valid: Option<&'a2 [u64]>,
+    pub tv: IntColSlice<'a3>,
+    pub t_valid: Option<&'a4 [u64]>,
+    pub generation: u64,
+    pub out_key: &'a5 mut [i64],
+    pub out_ts: &'a6 mut [i64],
+    pub out_tag: &'a7 mut [u64],
+    pub out_kvalid: &'a8 mut [u64],
+    pub out_tvalid: &'a9 mut [u64],
+}
 /// Packs active rows of a columnar dim batch into dense `(key, ts, tag, kvalid, tvalid)` arrays.
-#[allow(clippy::too_many_arguments)]
 pub fn asof_pack_dim_batch(
-    n_raw: u32,
-    mask: Option<&[u64]>,
-    kv: IntColSlice<'_>,
-    k_valid: Option<&[u64]>,
-    tv: IntColSlice<'_>,
-    t_valid: Option<&[u64]>,
-    generation: u64,
-    out_key: &mut [i64],
-    out_ts: &mut [i64],
-    out_tag: &mut [u64],
-    out_kvalid: &mut [u64],
-    out_tvalid: &mut [u64],
+    AsofPackDimBatchArgs {
+        n_raw,
+        mask,
+        kv,
+        k_valid,
+        tv,
+        t_valid,
+        generation,
+        out_key,
+        out_ts,
+        out_tag,
+        out_kvalid,
+        out_tvalid,
+    }: AsofPackDimBatchArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> u32 {
     out_kvalid.fill(0);
     out_tvalid.fill(0);
@@ -211,19 +227,33 @@ pub fn asof_pack_dim_batch(
     n
 }
 
+#[derive(Debug)]
+pub struct AsofScatterRowArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    pub is_dim: &'a0 [bool],
+    pub col: &'a1 [i16],
+    pub fetch_at: &'a2 [i32],
+    pub hit_found: bool,
+    pub fact_vals: &'a3 [u64],
+    pub fact_nulls: &'a4 [bool],
+    pub dim_vals: &'a5 [u64],
+    pub dim_nulls: &'a6 [bool],
+    pub out_vals: &'a7 mut [u64],
+    pub out_nulls: &'a8 mut [bool],
+}
 /// Scatters one output row from fact values/nulls and optional matched dim values/nulls.
-#[allow(clippy::too_many_arguments)]
 pub fn asof_scatter_row(
-    is_dim: &[bool],
-    col: &[i16],
-    fetch_at: &[i32],
-    hit_found: bool,
-    fact_vals: &[u64],
-    fact_nulls: &[bool],
-    dim_vals: &[u64],
-    dim_nulls: &[bool],
-    out_vals: &mut [u64],
-    out_nulls: &mut [bool],
+    AsofScatterRowArgs {
+        is_dim,
+        col,
+        fetch_at,
+        hit_found,
+        fact_vals,
+        fact_nulls,
+        dim_vals,
+        dim_nulls,
+        out_vals,
+        out_nulls,
+    }: AsofScatterRowArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     let n = is_dim
         .len()
@@ -254,17 +284,30 @@ pub fn asof_scatter_row(
     }
 }
 
+#[derive(Debug)]
+pub struct FactCmpArgs {
+    pub ak: i64,
+    pub ak_null: bool,
+    pub ats: i64,
+    pub ats_null: bool,
+    pub bk: i64,
+    pub bk_null: bool,
+    pub bts: i64,
+    pub bts_null: bool,
+}
 /// Ordering of `(k, ts)` with NULLs last (`fact_cmp` in `asof_run.c`).
 #[inline]
 pub fn fact_cmp(
-    ak: i64,
-    ak_null: bool,
-    ats: i64,
-    ats_null: bool,
-    bk: i64,
-    bk_null: bool,
-    bts: i64,
-    bts_null: bool,
+    FactCmpArgs {
+        ak,
+        ak_null,
+        ats,
+        ats_null,
+        bk,
+        bk_null,
+        bts,
+        bts_null,
+    }: FactCmpArgs,
 ) -> Ordering {
     if ak_null != bk_null {
         return if ak_null {
@@ -357,16 +400,16 @@ impl AsofExecDriver {
 
     fn record_in_order(&mut self, k: i64, knull: bool, ts: i64, tsnull: bool) -> bool {
         if self.have_prev
-            && fact_cmp(
-                self.prev_k,
-                self.prev_knull,
-                self.prev_ts,
-                self.prev_tsnull,
-                k,
-                knull,
-                ts,
-                tsnull,
-            ) == Ordering::Greater
+            && fact_cmp(FactCmpArgs {
+                ak: self.prev_k,
+                ak_null: self.prev_knull,
+                ats: self.prev_ts,
+                ats_null: self.prev_tsnull,
+                bk: k,
+                bk_null: knull,
+                bts: ts,
+                bts_null: tsnull,
+            }) == Ordering::Greater
         {
             return false;
         }

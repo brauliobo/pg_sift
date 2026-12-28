@@ -18,7 +18,6 @@ use crate::seg::zone_prune::sift_rs_cseg_zone;
 use crate::table::col::dict::SiftColValueC;
 use crate::track::SiftTombC;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_abi::pg::FROZEN_XID;
@@ -26,10 +25,11 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::range::SiftComp;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {
     host_out(0usize, |output, err| unsafe {
-        sift_cpg_cstr_to_text(s.as_ptr().cast::<c_char>(), s.len() as c_int, output, err)
+        sift_cpg_cstr_to_text(s.as_ptr().cast::<c_char>(), s.len() as i32, output, err)
     })
 }
 use crate::common::put_row;
@@ -50,21 +50,37 @@ where
         cl
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTestSegInspectArgs {
+    pub which: c_int,
+    pub rsi: *mut c_void,
+    pub index: *mut HostRel,
+    pub mcxt: *mut HostMemCtx,
+    pub segs: *const SiftSegEntry,
+    pub nsegs: c_int,
+    pub leaf: c_int,
+    pub arg_i64: i64,
+    pub s_ptr: *const c_char,
+    pub s_len: u32,
+    pub op_code: c_int,
+    pub err: *mut SiftErrBuf,
+}
 /// `which`: 0=segment_keys, 1=cuts, 2=mirror, 3=dict_tsig, 4=dict_count,
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_seg_inspect(
-    which: c_int,
-    rsi: *mut c_void,
-    index: *mut HostRel,
-    mcxt: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
-    leaf: c_int,
-    arg_i64: i64,
-    s_ptr: *const c_char,
-    s_len: u32,
-    op_code: c_int,
-    err: *mut SiftErrBuf,
+    SiftRsTestSegInspectArgs {
+        which,
+        rsi,
+        index,
+        mcxt,
+        segs,
+        nsegs,
+        leaf,
+        arg_i64,
+        s_ptr,
+        s_len,
+        op_code,
+        err,
+    }: SiftRsTestSegInspectArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -345,19 +361,18 @@ pub unsafe fn sift_rs_test_part_bounds(
         let nparts = np.max(0) as usize;
         for k in 0..nparts {
             let pk = &*parts.add(k);
-            let mut lo = MaybeUninit::<SiftBound>::zeroed();
-            let mut next = MaybeUninit::<SiftBound>::zeroed();
+            let mut lo: SiftBound = FromZeros::new_zeroed();
+            let mut next: SiftBound = FromZeros::new_zeroed();
             let has_next = k + 1 < nparts;
-            let lo_ok = sift_bound_unpack(pk.lo.as_ptr(), lo.as_mut_ptr());
-            let next_ok = !has_next || {
-                sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), next.as_mut_ptr())
-            };
+            let lo_ok = sift_bound_unpack(pk.lo.as_ptr(), &raw mut lo);
+            let next_ok =
+                !has_next || { sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), &raw mut next) };
             if !lo_ok || !next_ok {
                 return Err(SiftError::invariant(
                     "sift test: the bound of a partition is no bound",
                 ));
             }
-            let lo_v = lo.assume_init();
+            let lo_v = lo;
             let (mut from_lo, mut below_next) = (true, true);
             for e in pk.first..(pk.first + pk.n) {
                 with_open_seg(index, segs.add(e as usize), mcxt, |seg| {
@@ -368,7 +383,11 @@ pub unsafe fn sift_rs_test_part_bounds(
                     (host_result!(rows_within(
                         seg,
                         ptr::null(),
-                        if has_next { next.as_ptr() } else { ptr::null() },
+                        if has_next {
+                            &raw const next
+                        } else {
+                            ptr::null()
+                        },
                         &mut ok2
                     )))?;
                     from_lo &= ok1;

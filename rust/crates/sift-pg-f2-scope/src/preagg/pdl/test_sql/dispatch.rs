@@ -3,6 +3,7 @@
 use crate::preagg::pdl::test_sql::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 
 pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Result<u64, SiftError> {
     let (nargs, args, isnull) = fc_args(fcinfo);
@@ -55,7 +56,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             result_row(fcinfo, &o, &[false; 2])
         }
         4 => {
-            let mut l = unsafe { core::mem::zeroed::<SiftDerivedLedger>() };
+            let mut l = <SiftDerivedLedger as FromZeros>::new_zeroed();
             let (mut lv, mut nl) = (0, 0);
             read_derived_state(args[0] as u32, &mut l, &mut lv, &mut nl)?;
             let v = [
@@ -70,7 +71,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             result_row(fcinfo, &v, &[false; 7])
         }
         5 => {
-            let mut l = unsafe { core::mem::zeroed::<SiftDerivedLedger>() };
+            let mut l = <SiftDerivedLedger as FromZeros>::new_zeroed();
             let (mut lv, mut nl) = (0, 0);
             read_derived_state(args[0] as u32, &mut l, &mut lv, &mut nl)?;
             let v = [
@@ -92,9 +93,9 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             )?;
             let hg = sift_pdl_pg_horizon_read_guard(index)?;
             let guarded = hg != 0;
-            let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
+            let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
             sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
-            let mut ledger = unsafe { core::mem::zeroed::<SiftDerivedLedger>() };
+            let mut ledger = <SiftDerivedLedger as FromZeros>::new_zeroed();
             unsafe {
                 sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), &mut ledger, false)
             };
@@ -133,9 +134,9 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                     None,
                 )?;
             }
-            let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
+            let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
             let _ = sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
-            let mut ledger = unsafe { core::mem::zeroed::<SiftDerivedLedger>() };
+            let mut ledger = <SiftDerivedLedger as FromZeros>::new_zeroed();
             unsafe {
                 sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), &mut ledger, false)
             };
@@ -183,9 +184,9 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             if rel_am(index) != sift_pdl_scope_am() {
                 ereport_err(PDL_ERR_WRONG_OBJ_TYPE, "expected a scope", None, None)?;
             }
-            let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
+            let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
             sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
-            let mut ledger = unsafe { core::mem::zeroed::<SiftDerivedLedger>() };
+            let mut ledger = <SiftDerivedLedger as FromZeros>::new_zeroed();
             unsafe {
                 sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), &mut ledger, false)
             };
@@ -383,7 +384,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 f2t_srf_put_rs(rsi, &v, &[false; 7])?;
             } else if id == 26 {
                 let mut arg = crate::f2::preagg::api::test_oracle::CPreaggIndexArg {
-                    dim: args[1] as c_int,
+                    dim: args[1] as i32,
                     ..Default::default()
                 };
                 run_cb(
@@ -402,8 +403,8 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 f2t_srf_put_rs(rsi, &v, &[false; 7])?;
             } else {
                 let mut arg = crate::f2::preagg::api::test_oracle::CPreaggExclArg {
-                    dim: args[1] as c_int,
-                    nullcol: args[3] as c_int,
+                    dim: args[1] as i32,
+                    nullcol: args[3] as i32,
                     ..Default::default()
                 };
                 run_cb(

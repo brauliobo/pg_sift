@@ -12,8 +12,9 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_node_has_member;
 use crate::f2::cube::pair_ckpt::{
-    pck2_read_block, sift_rs_f2a_pck2_find_block, sift_rs_f2a_pck2_pairmap,
-    sift_rs_f2a_pck2_read_hdr, sift_rs_f2a_pck2_stage_flush, sift_rs_f2a_pck2_write_pairs,
+    SiftRsF2aPck2StageFlushArgs, pck2_read_block, sift_rs_f2a_pck2_find_block,
+    sift_rs_f2a_pck2_pairmap, sift_rs_f2a_pck2_read_hdr, sift_rs_f2a_pck2_stage_flush,
+    sift_rs_f2a_pck2_write_pairs,
 };
 use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_free, sift_rs_f2a_spm_range_hits, sift_spm_has_repeat, spm_key_of_res,
@@ -357,20 +358,35 @@ pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct CowStageEmitMemberArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
+    pub(crate) st: &'a0 mut SiftPck2StageC,
+    pub(crate) member: i64,
+    pub(crate) keys: &'a1 [i64],
+    pub(crate) mults: &'a2 [u64],
+    pub(crate) pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) blocks: &'a3 mut *mut SiftPairBlockV2C,
+    pub(crate) nblocks: &'a4 mut u64,
+    pub(crate) bcap: &'a5 mut u64,
+    pub(crate) any_mult: &'a6 mut bool,
+    pub(crate) new_members: &'a7 mut u64,
+    pub(crate) new_pairs: &'a8 mut u64,
+    pub(crate) err: &'a9 mut SiftErrBuf,
+}
 unsafe fn cow_stage_emit_member(
-    st: &mut SiftPck2StageC,
-    member: i64,
-    keys: &[i64],
-    mults: &[u64],
-    pool: *mut crate::cube::abi::SiftScopePoolC,
-    blocks: &mut *mut SiftPairBlockV2C,
-    nblocks: &mut u64,
-    bcap: &mut u64,
-    any_mult: &mut bool,
-    new_members: &mut u64,
-    new_pairs: &mut u64,
-    err: &mut SiftErrBuf,
+    CowStageEmitMemberArgs {
+        st,
+        member,
+        keys,
+        mults,
+        pool,
+        blocks,
+        nblocks,
+        bcap,
+        any_mult,
+        new_members,
+        new_pairs,
+        err,
+    }: CowStageEmitMemberArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let nr = keys.len() as u32;
@@ -380,16 +396,16 @@ unsafe fn cow_stage_emit_member(
         if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK
             || (st.nmembers > 0 && st.nruns + nr > COW_STAGE_RUNS)
         {
-            crate::try_status!(sift_rs_f2a_pck2_stage_flush(
+            crate::try_status!(sift_rs_f2a_pck2_stage_flush(SiftRsF2aPck2StageFlushArgs {
                 st,
                 pool,
-                ptr::null_mut(),
+                buf: ptr::null_mut(),
                 blocks,
                 nblocks,
                 bcap,
                 any_mult,
-                err,
-            ));
+                err
+            }));
         }
         let start = st.nruns;
         if st.nruns + nr > st.rcap {
@@ -417,35 +433,51 @@ unsafe fn cow_stage_emit_member(
         }
         *new_members += 1;
         if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || st.nruns >= COW_STAGE_RUNS {
-            return sift_rs_f2a_pck2_stage_flush(
+            return sift_rs_f2a_pck2_stage_flush(SiftRsF2aPck2StageFlushArgs {
                 st,
                 pool,
-                ptr::null_mut(),
+                buf: ptr::null_mut(),
                 blocks,
                 nblocks,
                 bcap,
                 any_mult,
                 err,
-            );
+            });
         }
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct CowEmitEditedMemberArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9, 'a10> {
+    pub(crate) p: &'a0 CowOverlayState,
+    pub(crate) member: i64,
+    pub(crate) st: &'a1 mut SiftPck2StageC,
+    pub(crate) pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) blocks: &'a2 mut *mut SiftPairBlockV2C,
+    pub(crate) nblocks: &'a3 mut u64,
+    pub(crate) bcap: &'a4 mut u64,
+    pub(crate) any_mult: &'a5 mut bool,
+    pub(crate) ek: &'a6 mut Vec<i64>,
+    pub(crate) em: &'a7 mut Vec<u64>,
+    pub(crate) new_members: &'a8 mut u64,
+    pub(crate) new_pairs: &'a9 mut u64,
+    pub(crate) err: &'a10 mut SiftErrBuf,
+}
 unsafe fn cow_emit_edited_member(
-    p: &CowOverlayState,
-    member: i64,
-    st: &mut SiftPck2StageC,
-    pool: *mut crate::cube::abi::SiftScopePoolC,
-    blocks: &mut *mut SiftPairBlockV2C,
-    nblocks: &mut u64,
-    bcap: &mut u64,
-    any_mult: &mut bool,
-    ek: &mut Vec<i64>,
-    em: &mut Vec<u64>,
-    new_members: &mut u64,
-    new_pairs: &mut u64,
-    err: &mut SiftErrBuf,
+    CowEmitEditedMemberArgs {
+        p,
+        member,
+        st,
+        pool,
+        blocks,
+        nblocks,
+        bcap,
+        any_mult,
+        ek,
+        em,
+        new_members,
+        new_pairs,
+        err,
+    }: CowEmitEditedMemberArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         if p.edits.is_null() {
@@ -465,11 +497,11 @@ unsafe fn cow_emit_edited_member(
             SiftStatus::Ok
         });
         crate::try_status!(s);
-        cow_stage_emit_member(
+        cow_stage_emit_member(CowStageEmitMemberArgs {
             st,
             member,
-            ek,
-            em,
+            keys: ek,
+            mults: em,
             pool,
             blocks,
             nblocks,
@@ -478,6 +510,6 @@ unsafe fn cow_emit_edited_member(
             new_members,
             new_pairs,
             err,
-        )
+        })
     }
 }

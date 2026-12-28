@@ -12,6 +12,7 @@ use crate::host::{
     sift_f2_step_budget, sift_maint_page_write_cost, sift_maint_step_can_write_est,
     sift_maint_step_spent,
 };
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod shims;
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::c::sift_host_free;
@@ -38,8 +39,8 @@ use crate::preagg::api::abi::{
 };
 use crate::preagg::api::am::sift_preagg_packed_dv;
 use crate::preagg::api::build_read::{
-    sift_preagg_dv_diff_excluded, sift_preagg_part_dicts, sift_preagg_physical_columns,
-    sift_preagg_want_predicate,
+    SiftPreaggDvDiffExcludedArgs, sift_preagg_dv_diff_excluded, sift_preagg_part_dicts,
+    sift_preagg_physical_columns, sift_preagg_want_predicate,
 };
 use crate::preagg::api::cd_stamp::{sift_preagg_cd_part_dv, sift_preagg_dicts_match};
 use crate::preagg::api::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
@@ -55,11 +56,11 @@ use crate::preagg::distinct::SiftDictEnc;
 use crate::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
 use crate::shared::{CPreaggGran, SiftPartDesc};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 const SKIP_HELD_SNAPSHOT: c_int = 12;
-const SKIP_OLTP_PRESSURE: c_int = sift_pg_base::abi::consts::SIFT_SKIP_PACER_OLTP as c_int;
+const SKIP_OLTP_PRESSURE: c_int = sift_pg_base::abi::consts::SIFT_SKIP_PACER_OLTP as i32;
 #[derive(Copy, Clone)]
 struct CDerivedTailPart {
     stream: *const SiftExtentC,
@@ -95,6 +96,7 @@ struct CPartEntry {
     part_id: u64,
     _rest: [u8; 184],
 }
+sift_pg_base::from_zeros!(CPartEntry);
 const _: () = assert!(size_of::<CPartEntry>() == 192);
 #[repr(C)]
 pub(crate) struct DvPredState {
@@ -249,33 +251,58 @@ pub(crate) unsafe fn sift_host_derived_ops_refresh_needed(
         }
     }
 }
+pub(crate) struct SiftHostDerivedOpsCallBuildArgs {
+    pub(crate) ops: *const CDerivedOps,
+    pub(crate) heap: *mut sift_abi::HostRel,
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) base: *const c_void,
+    pub(crate) old: *const SiftDerivedLedger,
+    pub(crate) plan: *const c_void,
+    pub(crate) build: *mut c_void,
+    pub(crate) info: *const c_void,
+    pub(crate) cap: u64,
+}
 #[inline]
 pub(crate) unsafe fn sift_host_derived_ops_call_build(
-    ops: *const CDerivedOps,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    old: *const SiftDerivedLedger,
-    plan: *const c_void,
-    build: *mut c_void,
-    info: *const c_void,
-    cap: u64,
+    SiftHostDerivedOpsCallBuildArgs {
+        ops,
+        heap,
+        index,
+        base,
+        old,
+        plan,
+        build,
+        info,
+        cap,
+    }: SiftHostDerivedOpsCallBuildArgs,
 ) -> c_int {
     unsafe {
         let f = (*ops).build.unwrap_unchecked();
         f(heap.cast(), index.cast(), base, old, plan, build, info, cap)
     }
 }
+pub(crate) struct SiftHostDerivedOpsMergeOrBuildArgs {
+    pub(crate) ops: *const CDerivedOps,
+    pub(crate) heap: *mut sift_abi::HostRel,
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) base: *const c_void,
+    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    pub(crate) s: *const SiftDerivedSourcePart,
+    pub(crate) previous: *const SiftDerivedLedger,
+    pub(crate) build: *mut c_void,
+}
 #[inline]
 pub(crate) unsafe fn sift_host_derived_ops_merge_or_build(
-    ops: *const CDerivedOps,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    s: *const SiftDerivedSourcePart,
-    previous: *const SiftDerivedLedger,
-    build: *mut c_void,
+    SiftHostDerivedOpsMergeOrBuildArgs {
+        ops,
+        heap,
+        index,
+        base,
+        spec,
+        s,
+        previous,
+        build,
+    }: SiftHostDerivedOpsMergeOrBuildArgs,
 ) -> bool {
     unsafe {
         let o = &*ops;
@@ -305,18 +332,31 @@ pub(crate) unsafe fn sift_host_derived_ops_merge_or_build(
         merged
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftHostDerivedOpsBuildOrMergeOneArgs {
+    pub(crate) ops: *const CDerivedOps,
+    pub(crate) heap: *mut sift_abi::HostRel,
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) base: *const c_void,
+    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    pub(crate) s: *const SiftDerivedSourcePart,
+    pub(crate) previous: *const SiftDerivedLedger,
+    pub(crate) build: *mut SiftDerivedBuildPrefix,
+    pub(crate) dirty_bits: *const u64,
+    pub(crate) building: bool,
+}
 pub(crate) unsafe fn sift_host_derived_ops_build_or_merge_one(
-    ops: *const CDerivedOps,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    s: *const SiftDerivedSourcePart,
-    previous: *const SiftDerivedLedger,
-    build: *mut SiftDerivedBuildPrefix,
-    dirty_bits: *const u64,
-    building: bool,
+    SiftHostDerivedOpsBuildOrMergeOneArgs {
+        ops,
+        heap,
+        index,
+        base,
+        spec,
+        s,
+        previous,
+        build,
+        dirty_bits,
+        building,
+    }: SiftHostDerivedOpsBuildOrMergeOneArgs,
 ) -> bool {
     unsafe {
         let bp = build;
@@ -608,7 +648,7 @@ pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
         let mut d = 0u64;
         let step = size_of::<SiftDerivedSourcePart>() as u64;
         while d < len {
-            let mut source = MaybeUninit::<SiftDerivedSourcePart>::zeroed().assume_init();
+            let mut source = <SiftDerivedSourcePart as FromZeros>::new_zeroed();
             sift_spool_read(
                 pending,
                 (&raw mut source).cast(),

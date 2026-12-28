@@ -170,7 +170,7 @@ pub(crate) unsafe fn agg_json_exc_read_try(
             v.cast(),
         )
     }?;
-    Ok(c as i64 as c_int)
+    Ok(c as i64 as i32)
 }
 pub(crate) unsafe fn agg_json_exc_raise_try(
     typid: u32,
@@ -200,15 +200,27 @@ pub(crate) fn f1_idx_reader_ptr() -> *const c_void {
 pub(crate) fn f1_tbl_reader_ptr() -> *const c_void {
     unsafe { pg::a_f1_tbl_reader_ptr() as *const c_void }
 }
+pub(crate) struct RdOpenTryArgs<'a0> {
+    pub(crate) rd: *const c_void,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) view: *const c_void,
+    pub(crate) out: *mut *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn rd_open_try(
-    rd: *const c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    cx: *mut HostMemCtx,
-    view: *const c_void,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
+    RdOpenTryArgs {
+        rd,
+        heap,
+        index,
+        snap,
+        cx,
+        view,
+        out,
+        err,
+    }: RdOpenTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::reader_open(
@@ -364,7 +376,7 @@ pub(crate) unsafe fn rd_elems(rd: *const c_void, src: *mut c_void, elems: *const
 }
 #[inline]
 pub(crate) unsafe fn col_rel_first_att(index: *mut HostRel, attno: i16) -> c_int {
-    unsafe { pg::reader_col_rel(index.cast(), i64::from(attno)) as i64 as c_int }
+    unsafe { pg::reader_col_rel(index.cast(), i64::from(attno)) as i64 as i32 }
 }
 pub(crate) unsafe fn par_morsel_begin_try(
     s: *mut c_void,
@@ -405,21 +417,37 @@ pub(crate) unsafe fn zone_compile_quals_try(
 pub(crate) unsafe fn zone_bind_quals(q: *mut c_void, econtext: *mut sift_abi::PgExprContext) {
     unsafe { pg::ecxt_estate(q, econtext) };
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct ZoneFoldRunTryArgs<'a0> {
+    pub(crate) spec: *const c_void,
+    pub(crate) g: *mut c_void,
+    pub(crate) host: *mut c_void,
+    pub(crate) is_table: bool,
+    pub(crate) quals_list: *mut c_void,
+    pub(crate) estate: *mut sift_abi::PgExecutorState,
+    pub(crate) stats: *mut c_void,
+    pub(crate) star: *mut c_void,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) keys: *const SiftF1ScanC,
+    pub(crate) next_chunk: *const c_void,
+    pub(crate) chunk_arg: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn zone_fold_run_try(
-    spec: *const c_void,
-    g: *mut c_void,
-    host: *mut c_void,
-    is_table: bool,
-    quals_list: *mut c_void,
-    estate: *mut sift_abi::PgExecutorState,
-    stats: *mut c_void,
-    star: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    keys: *const SiftF1ScanC,
-    next_chunk: *const c_void,
-    chunk_arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    ZoneFoldRunTryArgs {
+        spec,
+        g,
+        host,
+        is_table,
+        quals_list,
+        estate,
+        stats,
+        star,
+        snap,
+        keys,
+        next_chunk,
+        chunk_arg,
+        err,
+    }: ZoneFoldRunTryArgs<'_>,
 ) -> SiftStatus {
     let mut args: [*mut c_void; 11] = [
         spec.cast_mut(),
@@ -454,15 +482,27 @@ pub(crate) unsafe fn zone_table_quals(
     *clauses_out = c.1;
     *estate_out = c.2.cast();
 }
+pub(crate) struct ZoneScanArmsTryArgs {
+    pub(crate) cohort: *mut c_void,
+    pub(crate) arms: *const c_void,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) keys: *const c_void,
+    pub(crate) nkeys: c_int,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) scan: *const SiftF1ScanC,
+}
 pub(crate) unsafe fn zone_scan_arms_try(
-    cohort: *mut c_void,
-    arms: *const c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *const c_void,
-    nkeys: c_int,
-    snap: *mut sift_abi::HostSnap,
-    scan: *const SiftF1ScanC,
+    ZoneScanArmsTryArgs {
+        cohort,
+        arms,
+        heap,
+        index,
+        keys,
+        nkeys,
+        snap,
+        scan,
+    }: ZoneScanArmsTryArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg::parallel_scan(
@@ -514,6 +554,6 @@ pub(crate) unsafe fn jsonb_key_leaf_try(
     name: *mut c_char,
 ) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::key_leaf(u64::from(indexoid), i64::from(attno), name.cast()) }?;
-    Ok(c as i64 as c_int)
+    Ok(c as i64 as i32)
 }
 pub(crate) use crate::leaf::expression_hooks::*;

@@ -335,24 +335,43 @@ pub const PKF_ACCEPT: i32 = 1;
 pub const PKF_RECURSE_OUTER: i32 = 2;
 pub const PKF_RECURSE_INNER: i32 = 3;
 
+#[derive(Debug)]
+pub struct ClassifyProbeKeyFirstJoinArgs {
+    pub join_kind: u8,
+    pub fact_outer: bool,
+    pub fact_inner: bool,
+    pub fside_singleton: bool,
+    pub outer_param_null: bool,
+    pub inner_param_null: bool,
+    pub hash_outer_first: bool,
+    pub merge_sorts_outer: bool,
+    pub merge_has_innersort: bool,
+    pub first_clause_raising_op: bool,
+    pub nest_inner_raising_probe: bool,
+    pub outer_has_fact_and_dim: bool,
+    pub inner_overlaps_dim: bool,
+    pub inner_has_fact_and_dim: bool,
+    pub outer_overlaps_dim: bool,
+}
 /// Classifies one `JoinPath` step inside `path_probe_key_first`.
-#[allow(clippy::too_many_arguments)]
 pub const fn classify_probe_key_first_join(
-    join_kind: u8,
-    fact_outer: bool,
-    fact_inner: bool,
-    fside_singleton: bool,
-    outer_param_null: bool,
-    inner_param_null: bool,
-    hash_outer_first: bool,
-    merge_sorts_outer: bool,
-    merge_has_innersort: bool,
-    first_clause_raising_op: bool,
-    nest_inner_raising_probe: bool,
-    outer_has_fact_and_dim: bool,
-    inner_overlaps_dim: bool,
-    inner_has_fact_and_dim: bool,
-    outer_overlaps_dim: bool,
+    ClassifyProbeKeyFirstJoinArgs {
+        join_kind,
+        fact_outer,
+        fact_inner,
+        fside_singleton,
+        outer_param_null,
+        inner_param_null,
+        hash_outer_first,
+        merge_sorts_outer,
+        merge_has_innersort,
+        first_clause_raising_op,
+        nest_inner_raising_probe,
+        outer_has_fact_and_dim,
+        inner_overlaps_dim,
+        inner_has_fact_and_dim,
+        outer_overlaps_dim,
+    }: ClassifyProbeKeyFirstJoinArgs,
 ) -> i32 {
     if fact_outer || fact_inner {
         if !fside_singleton {

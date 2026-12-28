@@ -10,11 +10,11 @@ pub(crate) mod prelude {
         CSiftXlog, MAX_GENERIC_XLOG_PAGES, PG_BUF_COND, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
         PG_ELEVEL_WARNING, PG_ERRCODE_FEATURE_NOT_SUPPORTED,
         PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-        SIFT_ACTIVE_LOCK_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_WBUF_SUMMARY_MAGIC,
-        SIFT_WBUF_SUMMARY_OFF, SIFT_WBUFPAGE_SEALED, UnlockReleaseBuffer, buf_page_info,
-        check_interrupts, check_page_rs, lock_buf_op, lock_page, page_set_used, pg_verifymbstr,
-        quote_ident_str, raise_ereport, raise_store_corrupt, read_buf_op, rel_name_string,
-        rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
+        ReadBufOpArgs, SIFT_ACTIVE_LOCK_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER,
+        SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF, SIFT_WBUFPAGE_SEALED, UnlockReleaseBuffer,
+        buf_page_info, check_interrupts, check_page_rs, lock_buf_op, lock_page, page_set_used,
+        pg_verifymbstr, quote_ident_str, raise_ereport, raise_store_corrupt, read_buf_op,
+        rel_name_string, rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::store::ops::CSiftDirChange;
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
@@ -34,8 +34,8 @@ pub(crate) mod prelude {
 }
 use self::prelude::*;
 pub(crate) use crate::lane::write::{
-    f1lt_lane_blocks_rs, f1lt_lane_refresh_rs, f1lt_lane_verify_cb_rs, f1lt_seal_open_rs,
-    lane_grow_rs, lane_lock_tail_rs,
+    LaneGrowRsArgs, f1lt_lane_blocks_rs, f1lt_lane_refresh_rs, f1lt_lane_verify_cb_rs,
+    f1lt_seal_open_rs, lane_grow_rs, lane_lock_tail_rs,
 };
 use crate::store::host::StoreCallback;
 use sift_pg_base::pg_leaf;
@@ -91,17 +91,17 @@ pub fn lane_read_locked_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cond = false;
-    read_buf_op(
-        index,
+    read_buf_op(ReadBufOpArgs {
+        rel: index,
         blk,
-        0,
-        INVALID_BUFFER,
-        mode as u32,
+        read_kind: 0,
+        old_buf: INVALID_BUFFER,
+        lock_mode: mode as u32,
         buf_out,
         page_out,
-        &mut cond,
+        cond_ok: &mut cond,
         err,
-    )
+    })
 }
 pub(crate) fn lane_read_header_rs(
     index: *mut sift_abi::HostRel,
@@ -183,17 +183,31 @@ pub(crate) fn f1lt_read_next_blk_rs(
         SiftStatus::Ok
     }
 }
+pub(crate) struct F1ltLaneIterCopyRsArgs<'a0> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) e: *const CSiftSegEntry,
+    pub(crate) blk: u32,
+    pub(crate) hdrsize: usize,
+    pub(crate) dst: *mut u8,
+    pub(crate) skip: Option<unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool>,
+    pub(crate) skip_arg: *mut c_void,
+    pub(crate) skipped_out: *mut bool,
+    pub(crate) next_out: *mut u32,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
-    index: *mut sift_abi::HostRel,
-    e: *const CSiftSegEntry,
-    blk: u32,
-    hdrsize: usize,
-    dst: *mut u8,
-    skip: Option<unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool>,
-    skip_arg: *mut c_void,
-    skipped_out: *mut bool,
-    next_out: *mut u32,
-    err: &mut SiftErrBuf,
+    F1ltLaneIterCopyRsArgs {
+        index,
+        e,
+        blk,
+        hdrsize,
+        dst,
+        skip,
+        skip_arg,
+        skipped_out,
+        next_out,
+        err,
+    }: F1ltLaneIterCopyRsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let seg = *e;
@@ -249,25 +263,38 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
         SiftStatus::Ok
     }
 }
+pub(crate) struct F1ltLaneBulkdeletePageRsArgs<'a0, 'a1, 'a2> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) blk: u32,
+    pub(crate) scratch: *mut u8,
+    pub(crate) collect:
+        unsafe extern "C" fn(*mut c_void, *mut c_void, *mut usize, *mut CItemPointerData) -> c_int,
+    pub(crate) flag: unsafe extern "C" fn(*mut c_void, usize),
+    pub(crate) arg: *mut c_void,
+    pub(crate) cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
+    pub(crate) cbstate: *mut c_void,
+    pub(crate) offs: *mut usize,
+    pub(crate) tids: *mut CItemPointerData,
+    pub(crate) live_added: &'a0 mut i64,
+    pub(crate) removed_out: &'a1 mut i64,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
-    index: *mut sift_abi::HostRel,
-    blk: u32,
-    scratch: *mut u8,
-    collect: unsafe extern "C" fn(
-        *mut c_void,
-        *mut c_void,
-        *mut usize,
-        *mut CItemPointerData,
-    ) -> c_int,
-    flag: unsafe extern "C" fn(*mut c_void, usize),
-    arg: *mut c_void,
-    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
-    cbstate: *mut c_void,
-    offs: *mut usize,
-    tids: *mut CItemPointerData,
-    live_added: &mut i64,
-    removed_out: &mut i64,
-    err: &mut SiftErrBuf,
+    F1ltLaneBulkdeletePageRsArgs {
+        index,
+        blk,
+        scratch,
+        collect,
+        flag,
+        arg,
+        cb,
+        cbstate,
+        offs,
+        tids,
+        live_added,
+        removed_out,
+        err,
+    }: F1ltLaneBulkdeletePageRsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut a = pg_leaf!(StoreCallback; n0: 2, p0: collect as *mut c_void, p1: arg, p2: scratch, p3: offs, p4: tids);
@@ -397,7 +424,7 @@ pub(crate) fn last_failure_str(snap: *const CSiftDirSnapshot) -> Option<String> 
         if len == 0 {
             return None;
         }
-        if pg_verifymbstr(msg.as_ptr().cast(), len as c_int, true) {
+        if pg_verifymbstr(msg.as_ptr().cast(), len as i32, true) {
             Some(String::from_utf8_lossy(&msg[..len]).into_owned())
         } else {
             None
@@ -493,7 +520,7 @@ pub(crate) fn new_wbuf_seg_rs(
                         break;
                     }
                     if i + j == 0 {
-                        sift_lane_init_header(p, generation, first, SIFT_LANES as c_int);
+                        sift_lane_init_header(p, generation, first, SIFT_LANES as i32);
                         if flags == 0 {
                             let sum = CSiftWbufSummaryData {
                                 magic: SIFT_WBUF_SUMMARY_MAGIC,

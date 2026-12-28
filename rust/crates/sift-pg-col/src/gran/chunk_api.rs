@@ -47,9 +47,9 @@ use crate::{
 };
 use crate::{host::types::CGranuleDesc, host::types::CPartDesc};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_chunk_open(v: *const c_void, idx: c_int, c: *mut c_void) {
     unsafe {
         gran_result(ptr::null_mut(), || {
@@ -269,7 +269,7 @@ pub unsafe extern "C" fn sift_granule_open(
     d: *const c_void,
 ) -> CGranuleView {
     unsafe {
-        let init = MaybeUninit::<CGranuleView>::zeroed().assume_init();
+        let init = <CGranuleView as FromZeros>::new_zeroed();
         gran_result_out(rel, init, |go| sift_rs_granule_open(rec, l, d.cast(), go))
     }
 }
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_granule_open_part(
     d: *const c_void,
 ) -> CGranuleView {
     unsafe {
-        let init = MaybeUninit::<CGranuleView>::zeroed().assume_init();
+        let init = <CGranuleView as FromZeros>::new_zeroed();
         gran_result_out(rel, init, |go| {
             sift_rs_granule_open_part(rel, p.cast(), rec, l, d.cast(), go)
         })
@@ -547,7 +547,7 @@ pub unsafe extern "C" fn sift_part_write_rows(
     rows: *const c_void,
 ) -> CPartDesc {
     unsafe {
-        let init = MaybeUninit::<CPartDesc>::zeroed().assume_init();
+        let init = <CPartDesc as FromZeros>::new_zeroed();
         sift_pg_base::pg::frame::pg_result_out(rel, init, |o| {
             sift_r3_part_write_rows(
                 rel,

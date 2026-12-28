@@ -499,7 +499,6 @@ fn emit_fitted_group(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn attach_l2_overlaps(
     out: &mut Vec<CompactGroup>,
     parts: &[SiftPartDesc],

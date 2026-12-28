@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
         base: i64::from_le_bytes([
             raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15],
         ]),
-        ..SiftCChunkC::zeroed()
+        ..SiftCChunkC::zero()
     };
     let all_flags = SIFT_COLC_NULLS | SIFT_COLC_OVF | SIFT_COLC_TAGS | SIFT_COLC_KINDS;
     if (chunk.flags & !all_flags) != 0

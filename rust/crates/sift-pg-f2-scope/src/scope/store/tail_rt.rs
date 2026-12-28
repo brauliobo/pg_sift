@@ -15,7 +15,8 @@ use crate::scope::store::chunk::cow::{
     CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode, sift_rs_f2b_cow_open,
 };
 use crate::scope::store::types::{
-    CSecInput, CSiftExtent, CSiftPartMove, sift_pg_col_meta_high_water, sift_pg_derived_get,
+    CSecInput, CSiftExtent, CSiftPartMove, SiftPgDerivedTailTakeExtentsArgs,
+    SiftPgPartMoveTailGuardedArgs, sift_pg_col_meta_high_water, sift_pg_derived_get,
     sift_pg_derived_ledger_account_part, sift_pg_derived_ledger_write_below,
     sift_pg_derived_move_idle_tail, sift_pg_derived_part_hi_block,
     sift_pg_derived_part_touches_tail, sift_pg_derived_tail_cut, sift_pg_derived_tail_take_extents,
@@ -31,6 +32,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use std::collections::HashSet;
 /* ---- 1. Tail relocation (replaces f2_scope_pg_tail.c, preserves 53bbca638c!) ---- */
 struct CMove {
@@ -54,15 +56,17 @@ unsafe extern "C" fn rw_cb(a: *mut c_void) {
     unsafe {
         crate::pg_status(w.ix.cast(), |eb| {
             sift_rs_f2b_write_sections(
-                w.ix.cast(),
-                0,
-                w.secs,
-                w.ns,
-                w.gen_id,
-                w.nr,
-                w.nd,
-                &mut rf,
-                eb,
+                crate::scope::store::storage_rt::SiftF2bHookWriteSectionsRunArgs {
+                    rel: w.ix.cast(),
+                    ord: 0,
+                    sec: w.secs,
+                    nsec: w.ns,
+                    gen_id: w.gen_id,
+                    nkeys: w.nr,
+                    part: w.nd,
+                    out: &mut rf,
+                    err: eb,
+                },
             )
         });
     }
@@ -136,7 +140,18 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
             Err(st) => return st,
         };
     let mut moved = false;
-    let st = unsafe { relocate_tail_in_cx(ix, prev, guard, sg, hw, dm, &mut moved, err) };
+    let st = unsafe {
+        relocate_tail_in_cx(RelocateTailInCxArgs {
+            ix,
+            prev,
+            guard,
+            sg,
+            hw,
+            dm,
+            moved_out: &mut moved,
+            err,
+        })
+    };
     let _ = unsafe { sift_pg_mcxt_switch(old_cx.cast()) };
     let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
     if st == SiftStatus::Ok {
@@ -144,15 +159,27 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     }
     st
 }
-unsafe fn relocate_tail_in_cx(
+struct RelocateTailInCxArgs<'a0, 'a1, 'a2> {
     ix: *mut c_void,
-    prev: &SiftDerivedLedger,
+    prev: &'a0 SiftDerivedLedger,
     guard: *mut sift_abi::HostBuildGuard,
     sg: u64,
     hw: u32,
     dm: u32,
-    moved_out: &mut bool,
-    err: &mut SiftErrBuf,
+    moved_out: &'a1 mut bool,
+    err: &'a2 mut SiftErrBuf,
+}
+unsafe fn relocate_tail_in_cx(
+    RelocateTailInCxArgs {
+        ix,
+        prev,
+        guard,
+        sg,
+        hw,
+        dm,
+        moved_out,
+        err,
+    }: RelocateTailInCxArgs<'_, '_, '_>,
 ) -> SiftStatus {
     let mut cut = 0u32;
     let mut ok_cut = false;
@@ -161,8 +188,7 @@ unsafe fn relocate_tail_in_cx(
         return st;
     }
     let mut nx: SiftDerivedLedger = unsafe { ptr::read(prev) };
-    let mut recs =
-        vec![unsafe { core::mem::zeroed::<SiftDerivedRecord>() }; prev.n.max(0) as usize];
+    let mut recs = vec![<SiftDerivedRecord as FromZeros>::new_zeroed(); prev.n.max(0) as usize];
     for (i, r) in recs.iter_mut().enumerate() {
         crate::try_status!(unsafe { sift_pg_derived_get(prev, i as i32, r, err) });
     }
@@ -223,30 +249,57 @@ unsafe fn relocate_tail_in_cx(
     }
     let pm = unsafe { sift_fsm_meta_move_set_wrap(ix.cast()) };
     let res = unsafe {
-        relocate_tail_exec(
-            ix, prev, &mut nx, &mut recs, guard, cut, dm, pm, &mut ch, &mut seen, any, moved_out,
+        relocate_tail_exec(RelocateTailExecArgs {
+            ix,
+            prev,
+            nx: &mut nx,
+            recs: &mut recs,
+            guard,
+            cut,
+            dm,
+            pm,
+            ch: &mut ch,
+            seen: &mut seen,
+            any,
+            moved_out,
             err,
-        )
+        })
     };
     let _ = unsafe { sift_fsm_meta_move_set_wrap(pm.cast()) };
     res
 }
 use self::sift_pg_fsm_meta_move_set as sift_fsm_meta_move_set_wrap;
-#[allow(clippy::too_many_arguments)]
-unsafe fn relocate_tail_exec(
+struct RelocateTailExecArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
     ix: *mut c_void,
-    prev: &SiftDerivedLedger,
-    nx: &mut SiftDerivedLedger,
-    recs: &mut [SiftDerivedRecord],
+    prev: &'a0 SiftDerivedLedger,
+    nx: &'a1 mut SiftDerivedLedger,
+    recs: &'a2 mut [SiftDerivedRecord],
     guard: *mut sift_abi::HostBuildGuard,
     cut: u32,
     dm: u32,
     pm: *mut c_void,
-    ch: &mut Vec<CMove>,
-    seen: &mut HashSet<u64>,
-    mut any: bool,
-    moved_out: &mut bool,
-    err: &mut SiftErrBuf,
+    ch: &'a3 mut Vec<CMove>,
+    seen: &'a4 mut HashSet<u64>,
+    any: bool,
+    moved_out: &'a5 mut bool,
+    err: &'a6 mut SiftErrBuf,
+}
+unsafe fn relocate_tail_exec(
+    RelocateTailExecArgs {
+        ix,
+        prev,
+        nx,
+        recs,
+        guard,
+        cut,
+        dm,
+        pm,
+        ch,
+        seen,
+        mut any,
+        moved_out,
+        err,
+    }: RelocateTailExecArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut wd = 0u64;
     let mut wm = dm + 1;
@@ -346,19 +399,28 @@ unsafe fn relocate_tail_exec(
         let mut pt = ptr::null_mut();
         let mut pn = 0i32;
         crate::try_status!(unsafe {
-            sift_pg_derived_tail_take_extents(
-                to.as_ptr(),
+            sift_pg_derived_tail_take_extents(SiftPgDerivedTailTakeExtentsArgs {
+                to: to.as_ptr(),
                 nto,
-                &mut ta,
-                &mut tu,
-                pw,
-                &mut pt,
-                &mut pn,
+                ta: &mut ta,
+                tu: &mut tu,
+                need: pw,
+                out: &mut pt,
+                n_out: &mut pn,
                 err,
-            )
+            })
         });
         let st = unsafe {
-            sift_pg_part_move_tail_guarded(ix.cast(), c.p, cut, pt, pn, guard, &mut c.mv, err)
+            sift_pg_part_move_tail_guarded(SiftPgPartMoveTailGuardedArgs {
+                rel: ix.cast(),
+                part: c.p,
+                cut,
+                to: pt,
+                nto: pn,
+                guard,
+                mv_out: &mut c.mv,
+                err,
+            })
         };
         sift_pg_base::try_status!(st);
         c.nh = c.mv.header_blk;
@@ -442,7 +504,7 @@ unsafe fn relocate_tail_exec(
             } else {
                 0
             };
-            let mut ndesc: CSiftPartDesc = unsafe { core::mem::zeroed() };
+            let mut ndesc: CSiftPartDesc = FromZeros::new_zeroed();
             let mut w = RWrArg {
                 ix,
                 secs: secs.as_ptr(),

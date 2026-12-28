@@ -3,9 +3,9 @@ use crate::dml::c_prims::{
     MemoryContextSwitchTo, ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, sift_key_to_tid,
     wr_at,
 };
-use crate::dml::core::append_rs;
 #[cfg(feature = "testing")]
 use crate::dml::core::close_wbuf_rs;
+use crate::dml::core::{AppendRsArgs, append_rs};
 use crate::dml::core::{ensure_init_rs, fetch_lazy_rs, free_row_rs, refresh_rs};
 use crate::dml::core_orch::{
     SIFT_TBL_ACT_INSERT, sift_tbl_rel_invalidate, tbl_rel_impl, zero_row_ver,
@@ -411,16 +411,16 @@ fn insert_one_rs(
         crate::table::f2::pg::current_xid()?
     };
     let mut tid = CItemPointerData::default();
-    let app_res = append_rs(
+    let app_res = append_rs(AppendRsArgs {
         rel,
-        st.cast(),
-        mt,
+        st: st.cast(),
+        mtup: mt,
         xmin,
-        cid,
-        tok,
-        &mut tid,
-        ptr::null_mut(),
-    );
+        cmin: cid,
+        token: tok,
+        tid_out: &mut tid,
+        update: ptr::null_mut(),
+    });
     if app_res.is_err() {
         if free_mt {
             unsafe { heap_free_minimal_tuple(mt) };

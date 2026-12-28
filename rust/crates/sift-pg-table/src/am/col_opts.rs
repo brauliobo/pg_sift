@@ -143,7 +143,7 @@ pub unsafe fn sift_rs_key_order_parse(
                 flags,
             };
             count += 1;
-            *n_out = count as c_int;
+            *n_out = count as i32;
             if pos >= bytes.len() {
                 return Ok(());
             }

@@ -822,7 +822,7 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
         let _ = crate::f2::pg::close_relation(r, 0);
         formats = crate::f2::pg::append(formats, ops)?;
     }
-    out.lock = lock as c_int;
+    out.lock = lock as i32;
     out.relids = relids.cast();
     out.formats = formats;
     out.rewrites_tables = matches!(tag, AST_ALTER_TABLE | AST_VACUUM | AST_CLUSTER_OR_REPACK);

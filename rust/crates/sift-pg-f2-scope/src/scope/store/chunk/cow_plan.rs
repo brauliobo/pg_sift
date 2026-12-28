@@ -191,15 +191,27 @@ fn span_crc(packed: *const c_void, base_off: u64, len: u64) -> Result<u32, SiftE
         Ok(crc32c(&full))
     }
 }
+pub(crate) struct SiftRsF2bCowPlanArgs<'a0, 'a1, 'a2> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) packed: *const c_void,
+    pub(crate) old: *mut c_void,
+    pub(crate) spans_ptr: &'a0 [CScopeCowSpan],
+    pub(crate) nspans: i32,
+    pub(crate) local: *mut c_void,
+    pub(crate) cost_out: &'a1 mut u64,
+    pub(crate) dir_out: &'a2 mut *mut CScopeCowDir,
+}
 pub(crate) unsafe fn sift_rs_f2b_cow_plan(
-    rel: *mut HostRel,
-    packed: *const c_void,
-    old: *mut c_void,
-    spans_ptr: &[CScopeCowSpan],
-    nspans: i32,
-    local: *mut c_void,
-    cost_out: &mut u64,
-    dir_out: &mut *mut CScopeCowDir,
+    SiftRsF2bCowPlanArgs {
+        rel,
+        packed,
+        old,
+        spans_ptr,
+        nspans,
+        local,
+        cost_out,
+        dir_out,
+    }: SiftRsF2bCowPlanArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = nspans.max(0) as usize;
@@ -328,18 +340,23 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write(
         let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> =
             vec![ptr::null_mut(); spans.len()];
         cow_dir_batches_exec(spans, &write, |tag, idxs, blen| {
-            host_result!(sift_f2b_hook_cow_flush_batch(
-                rel,
-                build,
-                packed,
-                dir,
-                parts_cache.as_mut_ptr(),
-                dir,
-                tag,
-                idxs.as_ptr(),
-                idxs.len() as u32,
-                blen
-            ))
+            sift_pg_base::guard::call_host(|__err| {
+                sift_f2b_hook_cow_flush_batch(
+                    crate::scope::store::cow::rt::SiftF2bHookCowFlushBatchArgs {
+                        rel: rel,
+                        build: build,
+                        packed: packed,
+                        src_dir: dir,
+                        parts_cache: parts_cache.as_mut_ptr(),
+                        dir: dir,
+                        tag: tag,
+                        idxs: idxs.as_ptr(),
+                        nb: idxs.len() as u32,
+                        len: blen,
+                        err: __err,
+                    },
+                )
+            })
         })
     }
 }

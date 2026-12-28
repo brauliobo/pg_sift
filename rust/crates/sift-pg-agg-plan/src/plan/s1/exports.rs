@@ -209,7 +209,7 @@ pub fn sift_agg_spec_pg_inputs(s: *const c_void) -> c_int {
     s1_enter(
         crate::plan::expr::compile::spec_pg_inputs_entry,
         S1Io::handles([handle(s)]),
-    )[0] as c_int
+    )[0] as i32
 }
 pub unsafe extern "C" fn sift_agg_spec_serial_why(
     root: *mut sift_abi::HostPlannerInfo,

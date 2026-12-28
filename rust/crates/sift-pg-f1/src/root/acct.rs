@@ -18,7 +18,7 @@ use crate::seg::pagg::{
     sift_rs_cseg_set_bytes,
 };
 use crate::seg::points_read::{sift_rs_cseg_gorder_bytes, sift_rs_cseg_point_bytes};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -83,7 +83,7 @@ fn add_segment(
         }
         for (c, dict_c) in dicts.iter_mut().enumerate().take(ncols) {
             let mut stored = 0u64;
-            sift_rs_cseg_dict_stored(seg, c as c_int, &mut stored)?;
+            sift_rs_cseg_dict_stored(seg, c as i32, &mut stored)?;
             *dict_c += stored as i64;
             dict_total += stored as i64;
         }

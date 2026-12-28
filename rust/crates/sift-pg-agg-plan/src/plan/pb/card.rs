@@ -442,16 +442,16 @@ pub fn build_card_query(
     Ok(out)
 }
 pub fn fill_c_card_query(buf: &CardQueryBuf, out_c: *mut c_void) -> Result<(), SiftError> {
-    backend::sift_range::write_card_query(
-        out_c,
-        buf.preds.as_ptr().cast_mut().cast(),
-        buf.vals.as_ptr().cast_mut().cast(),
-        buf.rest,
-        buf.eq.as_ptr().cast_mut().cast(),
-        buf.val_offsets.as_ptr().cast_mut().cast(),
-        buf.npreds as u64,
-        buf.vals.len() as u64,
-    )?;
+    backend::sift_range::write_card_query(backend::sift_range::WriteCardQueryArgs {
+        output: out_c,
+        preds: buf.preds.as_ptr().cast_mut().cast(),
+        values: buf.vals.as_ptr().cast_mut().cast(),
+        rest: buf.rest,
+        equalities: buf.eq.as_ptr().cast_mut().cast(),
+        offsets: buf.val_offsets.as_ptr().cast_mut().cast(),
+        count: buf.npreds as u64,
+        length: buf.vals.len() as u64,
+    })?;
     Ok(())
 }
 pub fn may_leak(

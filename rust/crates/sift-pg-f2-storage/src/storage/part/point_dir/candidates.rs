@@ -115,9 +115,9 @@ fn leaf_pred(schema: &CSiftColSchema, leaf: usize, preds: &[CColPred]) -> Option
         for p in preds {
             let p_void = ptr::from_ref(p).cast::<c_void>();
             let und = sift_f2d_undecided(d, p_void);
-            if p.col == (leaf as c_int)
+            if p.col == (leaf as i32)
                 && (p.op == (SIFT_COL_CMP_EQ as i32) || p.op == (SIFT_COL_CMP_IN as i32))
-                && p.nvals <= (SIFT_POINT_MAX_VALUES as c_int)
+                && p.nvals <= (SIFT_POINT_MAX_VALUES as i32)
                 && !und
             {
                 return Some(ptr::from_ref(p));
@@ -166,7 +166,6 @@ fn cmp_col_val(a: &CColValue, b: &CColValue, is_str: bool) -> Ordering {
         a.i64_val().cmp(&b.i64_val())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_point_dir_cands(
     p_0: *mut sift_abi::HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
@@ -179,20 +178,44 @@ pub unsafe extern "C" fn sift_point_dir_cands(
 ) -> bool {
     unsafe {
         pg_result_out(p_0, false, |out| {
-            sift_rs_point_dir_cands(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
+            sift_rs_point_dir_cands(SiftRsPointDirCandsArgs {
+                rel: p_0,
+                part: p_1,
+                pd: p_2,
+                schema: p_3,
+                preds: p_4,
+                npreds: p_5,
+                cx: p_6,
+                pc: p_7,
+                found_out: out,
+            })
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftRsPointDirCandsArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub pd: *const CPointDir,
+    pub schema: *const c_void,
+    pub preds: *const CColPred,
+    pub npreds: c_int,
+    pub cx: *mut HostMemCtx,
+    pub pc: *mut CPointCands,
+    pub found_out: *mut bool,
+}
 pub unsafe fn sift_rs_point_dir_cands(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    pd: *const CPointDir,
-    schema: *const c_void,
-    preds: *const CColPred,
-    npreds: c_int,
-    cx: *mut HostMemCtx,
-    pc: *mut CPointCands,
-    found_out: *mut bool,
+    SiftRsPointDirCandsArgs {
+        rel,
+        part,
+        pd,
+        schema,
+        preds,
+        npreds,
+        cx,
+        pc,
+        found_out,
+    }: SiftRsPointDirCandsArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *found_out = false;
@@ -221,7 +244,7 @@ pub unsafe fn sift_rs_point_dir_cands(
         let scols = sch.cols;
         let is_str = (*scols.add(usize::from(col.leaves[0]))).store == SIFT_COLS_STR;
         let p0 = &*best_preds[0];
-        let pred_idx = best_preds[0].offset_from(preds) as c_int;
+        let pred_idx = best_preds[0].offset_from(preds) as i32;
         let mut vals_vec: Vec<CColValue> = Vec::with_capacity(p0.nvals.max(0) as usize);
         for &v in sift_pg_base::guard::opt_slice(p0.vals, p0.nvals.max(0) as usize) {
             if !v.is_null() {
@@ -342,7 +365,7 @@ pub unsafe fn sift_rs_point_dir_cands(
             rref: ref_buf,
             pred: best_preds[0],
             vals: vals_buf,
-            nvals: vals_vec.len() as c_int,
+            nvals: vals_vec.len() as i32,
             pred_idx,
             is_str,
             _pad1: [0; 7],
@@ -462,7 +485,7 @@ pub unsafe fn sift_rs_point_cands_verify(
                 kept += 1;
             }
         }
-        *kept_out = kept as c_int;
+        *kept_out = kept as i32;
         Ok(())
     }
 }

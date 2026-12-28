@@ -12,25 +12,26 @@ use crate::f2::cube::abi::{
     sift_f2a_scope_node_part_id, sift_f2a_scope_slice_cube_needs, sift_f2a_spec_sub_info,
 };
 use crate::f2::cube::cube::{
-    scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner, shape_equal_ref,
-    sift_rs_f2a_scube_sub_tracked, sift_rs_f2a_smonth_add_rows, sift_rs_f2a_smonth_merge,
-    sift_rs_f2a_smonth_merge_cube, sift_scube_bytes, sift_scube_free, sift_smonth_find,
-    sift_smonth_free, sift_smonth_sort, smonth_get_inner,
+    SiftRsF2aSmonthAddRowsArgs, scope_month_of, scube_add_row_inner, scube_init_inner,
+    scube_merge_inner, shape_equal_ref, sift_rs_f2a_scube_sub_tracked, sift_rs_f2a_smonth_add_rows,
+    sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube, sift_scube_bytes, sift_scube_free,
+    sift_smonth_find, sift_smonth_free, sift_smonth_sort, smonth_get_inner,
 };
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows, sift_rs_f2a_sday_merge,
-    sift_rs_f2a_sday_merge_cube, sift_rs_f2a_smonth_from_days, sift_scope_day_end,
-    sift_scope_day_of, sift_scope_day_start, sift_sday_free, sift_sday_sort,
+    SiftRsF2aSdayAddRowsArgs, sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows,
+    sift_rs_f2a_sday_merge, sift_rs_f2a_sday_merge_cube, sift_rs_f2a_smonth_from_days,
+    sift_scope_day_end, sift_scope_day_of, sift_scope_day_start, sift_sday_free, sift_sday_sort,
 };
 use crate::f2::cube::delta::need_all_mask;
 use crate::f2::cube::dirty::{
-    block_end, mm_andnot, mm_or, mm_set, mm_test, mm_zero, scube_leaf_add_f,
-    sift_rs_f2a_scope_load_l1_node_state, sift_rs_f2a_scope_load_l2_state,
-    sift_rs_f2a_scope_repair_l2_from_l1, sift_rs_f2a_scope_sub_state_ensure_excl,
-    sift_rs_f2a_scope_sub_state_init, sift_scope_apply_repair, sift_scope_fold_repair,
-    sift_scope_sub_state_free, sub_loss_any_group, sub_loss_any_leaf,
+    SiftRsF2aScopeLoadL1NodeStateArgs, SiftRsF2aScopeRepairL2FromL1Args, block_end, mm_andnot,
+    mm_or, mm_set, mm_test, mm_zero, scube_leaf_add_f, sift_rs_f2a_scope_load_l1_node_state,
+    sift_rs_f2a_scope_load_l2_state, sift_rs_f2a_scope_repair_l2_from_l1,
+    sift_rs_f2a_scope_sub_state_ensure_excl, sift_rs_f2a_scope_sub_state_init,
+    sift_scope_apply_repair, sift_scope_fold_repair, sift_scope_sub_state_free, sub_loss_any_group,
+    sub_loss_any_leaf,
 };
-use crate::f2::cube::extrema::{ext_sub2, time_merge, time_sub};
+use crate::f2::cube::extrema::{TimeMergeArgs, TimeSubArgs, time_merge, time_sub};
 use crate::f2::cube::object::{sift_rs_f2a_scope_node_has_member, sift_rs_f2a_scope_node_refs};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
 use crate::f2::cube::repair_plan::{
@@ -41,9 +42,10 @@ use crate::f2::cube::route::sift_rs_f2a_scope_ent_route;
 use crate::f2::cube::row_delta::sift_scope_keep_l2;
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn loss_or(dst: &mut SiftScopeSubLossC, src: &SiftScopeSubLossC) {
     dst.leaves = mm_or(dst.leaves, src.leaves);
@@ -142,23 +144,13 @@ unsafe fn sub_day_table(
                 dl.sum_f -= sl.sum_f;
                 dl.sumsq = ci128_sub(dl.sumsq, sl.sumsq);
                 dl.zflags |= sl.zflags & SIFT_SLA_SUMSQ_OVF;
-                let ext_lost = ext_sub2(
+                let ext_lost = crate::cube::extrema::dset::ext_sub2_leaf(
                     &dr.shape,
                     m as u32,
                     src_has,
                     rem_rc - dl.nnull,
-                    &mut dl.min,
-                    &mut dl.max,
-                    &mut dl.min_cnt,
-                    &mut dl.max_cnt,
-                    &mut dl.min2_pack,
-                    &mut dl.max2_pack,
-                    sl.min,
-                    sl.max,
-                    sl.min_cnt,
-                    sl.max_cnt,
-                    sl.min2_pack,
-                    sl.max2_pack,
+                    dl,
+                    sl,
                 );
                 if ext_lost {
                     mm_set(&mut loss.leaves, m as u32);
@@ -180,13 +172,15 @@ unsafe fn sub_day_table(
                 &mut tnn,
                 &mut tlo,
                 &mut thi,
-                se.has_time,
-                se.time_min,
-                se.time_max,
-                u64::from(se.time_nn),
-                u64::from(se.time_min_cnt),
-                u64::from(se.time_max_cnt),
-                de.row_count,
+                TimeSubArgs {
+                    shas: se.has_time,
+                    smin: se.time_min,
+                    smax: se.time_max,
+                    snn: u64::from(se.time_nn),
+                    smin_c: u64::from(se.time_min_cnt),
+                    smax_c: u64::from(se.time_max_cnt),
+                    rem_rows: de.row_count,
+                },
             );
             de.time_nn = if tnn <= u64::from(u32::MAX) {
                 tnn as u32
@@ -286,7 +280,7 @@ unsafe fn sub_cube_proj(
     }
     let mut proj = unsafe { *src };
     proj.shape = *dsh;
-    let empty_dim: crate::f2::cube::abi::SiftScopeDimC = unsafe { core::mem::zeroed() };
+    let empty_dim: crate::f2::cube::abi::SiftScopeDimC = FromZeros::new_zeroed();
     proj.dim = [empty_dim; 8];
     proj.rollup = [empty_dim; 4];
     proj.dset = [ptr::null_mut(); 4];
@@ -355,15 +349,27 @@ unsafe fn sub_month_table(
         Ok(true)
     }
 }
+pub(crate) struct OldMemberOwnedArgs<'a0, 'a1, 'a2> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) nd: &'a0 SiftScopeL1NodeC,
+    pub(crate) d: *const SiftScopeDirtyC,
+    pub(crate) pm: *const SiftScopePairMapC,
+    pub(crate) key: i64,
+    pub(crate) member: i64,
+    pub(crate) certain: &'a1 mut bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 unsafe fn old_member_owned(
-    old: *const SiftScopeMetaC,
-    nd: &SiftScopeL1NodeC,
-    d: *const SiftScopeDirtyC,
-    pm: *const SiftScopePairMapC,
-    key: i64,
-    member: i64,
-    certain: &mut bool,
-    err: &mut SiftErrBuf,
+    OldMemberOwnedArgs {
+        old,
+        nd,
+        d,
+        pm,
+        key,
+        member,
+        certain,
+        err,
+    }: OldMemberOwnedArgs<'_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         *certain = true;
@@ -454,11 +460,18 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
             && !rr.time.is_null()
             && (rr.time_null.is_null() || { *rr.time_null.add(r as usize) == 0 });
         if has_t {
-            crate::try_status!(sift_rs_f2a_smonth_add_rows(
-                months, dr.shape, rows, &r, 1, map, bin_cut, err
-            ));
+            crate::try_status!({
+                let __a = SiftRsF2aSmonthAddRowsArgs::new(bin_cut, err);
+                sift_rs_f2a_smonth_add_rows(months, dr.shape, rows, &r, 1, map, __a)
+            });
             crate::try_status!(sift_rs_f2a_sday_add_rows(
-                days, dr.l1_sh, &*rows, &r, 1, map, bin_cut, err
+                days,
+                dr.l1_sh,
+                &*rows,
+                &r,
+                1,
+                map,
+                SiftRsF2aSdayAddRowsArgs { bin_cut, err }
             ));
         }
         SiftStatus::Ok
@@ -467,7 +480,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
 pub(crate) mod granule;
 pub(crate) mod patch;
 pub(crate) mod subtract;
-use granule::collect_granule_contrib;
 pub(crate) use granule::*;
+use granule::{CollectGranuleContribArgs, collect_granule_contrib};
 pub(crate) use patch::*;
 pub(crate) use subtract::*;

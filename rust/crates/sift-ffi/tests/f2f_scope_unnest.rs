@@ -14,11 +14,12 @@ use sift_f2_agg::unnest::two_stream_exec::{
     build_rollup_dag, is_outer_fixed_type, is_outer_int_type, spine_ht_insert, spine_ht_probe,
 };
 use sift_pg_f2_scope::scope::exec::core::{
-    SiftScopeDimSetC, sift_f2_scope_dim_set_match, sift_rs_scope_bin_band_rows,
-    sift_rs_scope_intersect_keys, sift_rs_scope_lc_dict_find, sift_rs_scope_lc_table_drop,
-    sift_rs_scope_lc_table_fold, sift_rs_scope_lc_table_new, sift_rs_scope_lc_table_view,
-    sift_rs_scope_sort_dedup_i64, sift_rs_scope_subset_sorted, sift_rs_scope_topn_merge,
-    sift_rs_scope_topn_sort, sift_scope_quarter_end, sift_scope_quarter_of,
+    SiftRsScopeLcTableFoldArgs, SiftScopeDimSetC, sift_f2_scope_dim_set_match,
+    sift_rs_scope_bin_band_rows, sift_rs_scope_intersect_keys, sift_rs_scope_lc_dict_find,
+    sift_rs_scope_lc_table_drop, sift_rs_scope_lc_table_fold, sift_rs_scope_lc_table_new,
+    sift_rs_scope_lc_table_view, sift_rs_scope_sort_dedup_i64, sift_rs_scope_subset_sorted,
+    sift_rs_scope_topn_merge, sift_rs_scope_topn_sort, sift_scope_quarter_end,
+    sift_scope_quarter_of,
 };
 use sift_pg_f2_scope::scope::exec::dimensions::{
     sift_f2_scope_window_span, sift_rs_scope_check_int_fk_range, sift_rs_scope_dist_window_split,
@@ -28,10 +29,10 @@ use sift_pg_f2_scope::scope::exec::two_scope::{
     sift_rs_two_scope_merge_day_spans, sift_rs_two_scope_window_from_days,
 };
 use sift_pg_f2_scope::scope::unnest::core::{
-    SiftTwoBinPredC, sift_f2_unnest_bin_mask, sift_rs_two_stream_trunc_unit_ok,
-    sift_rs_unnest_active_elem_range, sift_rs_unnest_find_map_dict, sift_rs_xtest_add_conj,
-    sift_rs_xtest_drop, sift_rs_xtest_item_begin, sift_rs_xtest_item_commit, sift_rs_xtest_nactive,
-    sift_rs_xtest_new,
+    SiftRsXtestAddConjArgs, SiftTwoBinPredC, sift_f2_unnest_bin_mask,
+    sift_rs_two_stream_trunc_unit_ok, sift_rs_unnest_active_elem_range,
+    sift_rs_unnest_find_map_dict, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
+    sift_rs_xtest_item_begin, sift_rs_xtest_item_commit, sift_rs_xtest_nactive, sift_rs_xtest_new,
 };
 use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_two_stream_par_arm_cap;
 use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_unnest_dict_scatter_keep;
@@ -187,24 +188,24 @@ fn ffi_two_scope_and_scope_core() {
     let gs = [0u8];
     // SAFETY: valid handle and slices.
     unsafe {
-        sift_rs_scope_lc_table_fold(
-            tab,
-            7,
-            opt_slice(&cell, 1),
-            1,
-            0,
-            false,
-            0,
-            0,
-            true,
-            false,
-            0,
-            gs.as_ptr(),
-            1,
-            &flt,
-            1,
-            opt_slice(&agg, 1),
-        );
+        sift_rs_scope_lc_table_fold(SiftRsScopeLcTableFoldArgs {
+            ptr: tab,
+            scope_key: 7,
+            cells: opt_slice(&cell, 1),
+            ncells: 1,
+            lc_group_idx: 0,
+            ranged: false,
+            first_month: 0,
+            last_month: 0,
+            by_key: true,
+            by_month: false,
+            grain: 0,
+            group_strs: gs.as_ptr(),
+            ngroup_strs: 1,
+            filters: &flt,
+            nfilters: 1,
+            agg_descs: opt_slice(&agg, 1),
+        });
         let mut kp = ptr::null();
         let mut ap = ptr::null();
         assert_eq!(sift_rs_scope_lc_table_view(tab, &mut kp, &mut ap), 1);
@@ -312,7 +313,18 @@ fn ffi_unnest_core_and_two_stream() {
     // SAFETY: valid handle.
     unsafe {
         sift_rs_xtest_item_begin(xt, 0, 0, 1);
-        sift_rs_xtest_add_conj(xt, 0, 0, 0, -1, 0, true, b"ok".as_ptr(), 2, 0);
+        sift_rs_xtest_add_conj(SiftRsXtestAddConjArgs {
+            ptr: xt,
+            k: 0,
+            part_idx: 0,
+            vcol: 0,
+            kcol: -1,
+            op: 0,
+            is_text: true,
+            str_val: b"ok".as_ptr(),
+            str_len: 2,
+            i64_val: 0,
+        });
         sift_rs_xtest_item_commit(xt, 0, true);
         assert_eq!(sift_rs_xtest_nactive(xt), 1);
         sift_rs_xtest_drop(xt);

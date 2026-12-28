@@ -6,6 +6,7 @@ use core::ptr;
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_pg_base::zero::FromZeros;
 /* ---- Direct `host_try_copy` wrappers around Rust-already `sift-ffi` functions ---- */
 pub(crate) unsafe fn sift_pg_part_open(
     rel: *mut HostRel,
@@ -101,15 +102,27 @@ pub(crate) unsafe fn sift_pg_part_move_tail<M>(
         })
     }
 }
+pub(crate) struct SiftPgPartMoveTailGuardedArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part: *const sift_pg_col::host::types::CSiftPart,
+    pub(crate) cut: u32,
+    pub(crate) to: *const CSiftExtent,
+    pub(crate) nto: i32,
+    pub(crate) guard: *mut sift_abi::HostBuildGuard,
+    pub(crate) mv_out: *mut CSiftPartMove,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_part_move_tail_guarded(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    cut: u32,
-    to: *const CSiftExtent,
-    nto: i32,
-    guard: *mut sift_abi::HostBuildGuard,
-    mv_out: *mut CSiftPartMove,
-    err: &mut SiftErrBuf,
+    SiftPgPartMoveTailGuardedArgs {
+        rel,
+        part,
+        cut,
+        to,
+        nto,
+        guard,
+        mv_out,
+        err,
+    }: SiftPgPartMoveTailGuardedArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -118,15 +131,27 @@ pub(crate) unsafe fn sift_pg_part_move_tail_guarded(
         })
     }
 }
+pub(crate) struct SiftPgColMetaTailApplyArgs<'a0> {
+    pub(crate) page: *mut c_void,
+    pub(crate) compat_bit: u64,
+    pub(crate) mask: u64,
+    pub(crate) data: *mut c_void,
+    pub(crate) len: usize,
+    pub(crate) crc_off: usize,
+    pub(crate) crc_from: usize,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_col_meta_tail_apply(
-    page: *mut c_void,
-    compat_bit: u64,
-    mask: u64,
-    data: *mut c_void,
-    len: usize,
-    crc_off: usize,
-    crc_from: usize,
-    err: &mut SiftErrBuf,
+    SiftPgColMetaTailApplyArgs {
+        page,
+        compat_bit,
+        mask,
+        data,
+        len,
+        crc_off,
+        crc_from,
+        err,
+    }: SiftPgColMetaTailApplyArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -220,16 +245,29 @@ pub(crate) unsafe fn sift_pg_w6b_manifest_read_scopes(
         })
     }
 }
+pub(crate) struct SiftPgManifestCommitScopesArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) upd: *mut CSiftManifestScopeRef,
+    pub(crate) nupd: i32,
+    pub(crate) exp: *const CSiftManifestScopeRef,
+    pub(crate) release: *const CSiftExtent,
+    pub(crate) nrelease: i32,
+    pub(crate) applied_out: *mut bool,
+    pub(crate) committed_out: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_manifest_commit_scopes(
-    rel: *mut HostRel,
-    upd: *mut CSiftManifestScopeRef,
-    nupd: i32,
-    exp: *const CSiftManifestScopeRef,
-    release: *const CSiftExtent,
-    nrelease: i32,
-    applied_out: *mut bool,
-    committed_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgManifestCommitScopesArgs {
+        rel,
+        upd,
+        nupd,
+        exp,
+        release,
+        nrelease,
+        applied_out,
+        committed_out,
+        err,
+    }: SiftPgManifestCommitScopesArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut app = !applied_out.is_null() && *applied_out;
@@ -245,7 +283,7 @@ pub(crate) unsafe fn sift_pg_manifest_commit_scopes(
             &raw mut com
         };
         let st = host_try_copy(err, || {
-            let mut ed: crate::shared::CSiftManifestEdit = core::mem::zeroed();
+            let mut ed: crate::shared::CSiftManifestEdit = FromZeros::new_zeroed();
             ed.update_scopes = upd.cast();
             ed.nupdate_scopes = nupd;
             ed.expect_scopes = exp.cast();
@@ -270,17 +308,17 @@ pub(crate) unsafe fn sift_pg_w6b_commit_scope_move(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_manifest_commit_scopes(
+        sift_pg_manifest_commit_scopes(SiftPgManifestCommitScopesArgs {
             rel,
-            upd.cast_mut(),
-            1,
-            cur,
-            freed.cast(),
-            nfreed,
+            upd: upd.cast_mut(),
+            nupd: 1,
+            exp: cur,
+            release: freed.cast(),
+            nrelease: nfreed,
             applied_out,
-            ptr::null_mut(),
+            committed_out: ptr::null_mut(),
             err,
-        )
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w6b_settled_manifest(
@@ -491,15 +529,27 @@ pub(crate) unsafe fn sift_pg_derived_get<L, R>(
         })
     }
 }
+pub(crate) struct SiftPgDerivedTailTakeExtentsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) to: *const CSiftExtent,
+    pub(crate) nto: i32,
+    pub(crate) ta: &'a0 mut i32,
+    pub(crate) tu: &'a1 mut u32,
+    pub(crate) need: u64,
+    pub(crate) out: &'a2 mut *mut CSiftExtent,
+    pub(crate) n_out: *mut i32,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_derived_tail_take_extents(
-    to: *const CSiftExtent,
-    nto: i32,
-    ta: &mut i32,
-    tu: &mut u32,
-    need: u64,
-    out: &mut *mut CSiftExtent,
-    n_out: *mut i32,
-    err: &mut SiftErrBuf,
+    SiftPgDerivedTailTakeExtentsArgs {
+        to,
+        nto,
+        ta,
+        tu,
+        need,
+        out,
+        n_out,
+        err,
+    }: SiftPgDerivedTailTakeExtentsArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();

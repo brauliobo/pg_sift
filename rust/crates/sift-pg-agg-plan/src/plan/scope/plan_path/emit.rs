@@ -8,6 +8,7 @@ use crate::plan::scope::pg::exec;
 use crate::plan::scope::pg::nodes;
 use core::ffi::c_void;
 use sift_abi::PgList;
+use sift_pg_base::zero::FromZeros;
 pub fn candidate_cost(p: *const CScopePlan) -> Result<f64, SiftError> {
     let pl = unsafe { &*p };
     let (_, price_tot) = read_price(pl)?;
@@ -96,17 +97,19 @@ pub fn out_price_delta_for(p: &CScopePlan, rows: f64) -> Result<(f64, f64), Sift
         };
         let (cpu_op, cpu_tup, cpu_ix, seq_pg, _, _) = cost_snapshot()?;
         Ok(out_price_delta(
-            rows,
-            cpu_tup,
-            dim_sum,
-            lookup_cost,
-            key_cost,
-            mc_cost,
-            p.member_cover_path.is_null() && p.spec.has_cover_probe,
-            pairs_rows,
-            seq_pg,
-            cpu_ix,
-            cpu_op,
+            sift_vec::scope_plan::path_engine::OutPriceDeltaArgs {
+                rows,
+                cpu_tuple_cost: cpu_tup,
+                dim_cost_sum: dim_sum,
+                lookup_cost,
+                key_path_cost: key_cost,
+                member_cover_cost: mc_cost,
+                has_cover_probe: p.member_cover_path.is_null() && p.spec.has_cover_probe,
+                probe_members: pairs_rows,
+                seq_page_cost: seq_pg,
+                cpu_index_tuple_cost: cpu_ix,
+                cpu_operator_cost: cpu_op,
+            },
         ))
     }
 }
@@ -285,7 +288,7 @@ pub fn add_path_parts(
         let p = &*p_ptr;
         let root = p.root.cast::<c_void>();
         let nparts = list_len(parts)?;
-        let mut prune: CSiftAggSpec = MaybeUninit::zeroed().assume_init();
+        let mut prune: CSiftAggSpec = FromZeros::new_zeroed();
         prune.nparts = nparts;
         let gexprs = if p.spec.scan && p.scan_spec.nkeys > 0 {
             summary::group_exprs_of(root)? as usize as u64
@@ -422,14 +425,16 @@ pub fn add_path_parts(
                     js
                 } else {
                     route_share_summary(
-                        part.ops,
-                        part.spec.relid,
-                        is_tab,
-                        part.spec.summary_oid,
-                        part.spec.ord,
-                        part.key_expr,
-                        part.layout.member_col,
-                        js,
+                        crate::plan::scope::route_plan::plan::RouteShareSummaryArgs {
+                            ops: part.ops,
+                            relid: part.spec.relid,
+                            is_table: is_tab,
+                            summary_oid: part.spec.summary_oid,
+                            ord: part.spec.ord,
+                            keys: part.key_expr,
+                            member_col: part.layout.member_col,
+                            join_share: js,
+                        },
                     )?
                 };
                 let (ps, pt, sp) = scan_price(

@@ -348,7 +348,7 @@ pub(crate) fn free_meta_batch_inner(
         return Ok(());
     }
     let _buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
-    unsafe { slab_mark_inner(rel, blks.as_ptr(), blks.len() as c_int, true) }
+    unsafe { slab_mark_inner(rel, blks.as_ptr(), blks.len() as i32, true) }
 }
 pub(crate) fn alloc_meta_page_inner(c: &mut CFsmCtx, grew: &mut bool) -> Result<u32, SiftError> {
     let mut blk = INVALID_BLOCK_NUMBER;

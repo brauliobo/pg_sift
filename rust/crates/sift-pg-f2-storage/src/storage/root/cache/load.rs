@@ -9,10 +9,11 @@ use crate::f2::storage::root::tail::prims::{
 use crate::guard::opt_slice;
 use crate::host::sift_cache_limit_bytes;
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 unsafe fn load_snap(
     s: *mut CSiftPlanSnapshot,
     prev: *const CSiftPlanSnapshot,
@@ -44,7 +45,7 @@ unsafe fn load_snap(
         let mut sread = [0u8; 256];
         let mut struct_active = false;
         let res = (|| -> Result<bool, SiftError> {
-            let mut mr: CSiftManifestRead = zeroed();
+            let mut mr: CSiftManifestRead = FromZeros::new_zeroed();
             sift_f2s3_cache_read_dir_try(
                 rel,
                 &mut at,
@@ -61,16 +62,16 @@ unsafe fn load_snap(
             let mr_ents = opt_slice(mr.entries, nn);
             leaf::f2r_visit_admit_directory();
             let nper: Vec<u32> = mr_ents.iter().map(|e| e.nparts).collect();
-            let dir_bytes = sift_f2rs_admit_directory_bytes(
-                mr.n,
+            let dir_bytes = sift_f2rs_admit_directory_bytes(SiftF2rsAdmitDirectoryBytesArgs {
+                npartitions: mr.n,
                 nscopes,
-                nper.as_ptr(),
-                size_of::<CSiftPlanSnapshot>(),
-                size_of::<CSiftManifestScopeRef>(),
-                size_of::<CPlanPartList>(),
-                size_of::<CSiftPartitionEntry>(),
-                size_of::<CSiftPartDesc>(),
-            );
+                nparts_per: nper.as_ptr(),
+                snap_sz: size_of::<CSiftPlanSnapshot>(),
+                scope_ref_sz: size_of::<CSiftManifestScopeRef>(),
+                part_list_sz: size_of::<CPlanPartList>(),
+                part_entry_sz: size_of::<CSiftPartitionEntry>(),
+                part_desc_sz: size_of::<CSiftPartDesc>(),
+            });
             let room_ok = leaf::f2r_cache_room(dir_bytes as usize);
             let admitted = (dir_bytes as usize) <= sift_cache_limit_bytes() && room_ok;
             let scx = (*s).cx;

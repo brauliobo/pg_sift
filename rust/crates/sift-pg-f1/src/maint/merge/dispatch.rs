@@ -38,15 +38,15 @@ pub(crate) fn environment(index: *mut HostRel, workers: i64) -> Result<MrgEnv, S
         relid: unsafe { sift_cpg_rel_oid(index) },
         is_index: q.8,
         key_cut: q.9,
-        cut_leaf: cut0 as c_int,
-        nscope: nscope as c_int,
+        cut_leaf: cut0 as i32,
+        nscope: nscope as i32,
         vac_cap: q.1,
-        vac_limit_mb: q.4 as c_int,
+        vac_limit_mb: q.4 as i32,
         maint_mem: bud as usize,
-        max_wal_mb: q.5 as c_int,
-        max_par_maint: q.6 as c_int,
+        max_wal_mb: q.5 as i32,
+        max_par_maint: q.6 as i32,
         fanin_limit: q.2 as usize,
-        dead_pct: q.7 as c_int,
+        dead_pct: q.7 as i32,
         unit_limit: q.3 as u32,
         in_parallel: env.6,
     })
@@ -215,17 +215,31 @@ pub(crate) fn copy_directory(snapshot: Ptr) -> Result<CopyDirectoryResult, SiftE
     })?;
     Ok(result)
 }
+pub(crate) struct CommitInputsArgs {
+    pub(crate) index: *mut HostRel,
+    pub(crate) inputs: Ptr,
+    pub(crate) input_count: i64,
+    pub(crate) outputs: Ptr,
+    pub(crate) output_count: i64,
+    pub(crate) start: i64,
+    pub(crate) docs: i64,
+    pub(crate) first: i64,
+    pub(crate) parts: i64,
+    pub(crate) low: Ptr,
+}
 pub(crate) fn commit_inputs(
-    index: *mut HostRel,
-    inputs: Ptr,
-    input_count: i64,
-    outputs: Ptr,
-    output_count: i64,
-    start: i64,
-    docs: i64,
-    first: i64,
-    parts: i64,
-    low: Ptr,
+    CommitInputsArgs {
+        index,
+        inputs,
+        input_count,
+        outputs,
+        output_count,
+        start,
+        docs,
+        first,
+        parts,
+        low,
+    }: CommitInputsArgs,
 ) -> Result<(), SiftError> {
     call_host(|eb| unsafe {
         pg::raw::maint_inputs(
@@ -277,7 +291,7 @@ pub(crate) fn redecide(index: *mut HostRel, busy: bool) -> Result<bool, SiftErro
 }
 pub(crate) fn auto_keys(index: *mut HostRel, segments: Ptr, count: i64) -> Result<bool, SiftError> {
     let mut result = bool::default();
-    unsafe { sift_rs_col_auto_keys_merge(index, segments.cast(), count as c_int, &mut result) }?;
+    unsafe { sift_rs_col_auto_keys_merge(index, segments.cast(), count as i32, &mut result) }?;
     Ok(result)
 }
 #[derive(Default)]
@@ -297,7 +311,7 @@ pub(crate) fn parallel_merge(
     call_host(|eb| {
         let mut rec = false;
         crate::try_status!(unsafe {
-            sift_rs_colk_recorded(index, selection.cast(), count as c_int, &mut rec, eb)
+            sift_rs_colk_recorded(index, selection.cast(), count as i32, &mut rec, eb)
         });
         result.recorded = rec;
         if rec {
@@ -368,7 +382,7 @@ pub(crate) fn scope_family(
                     n += 1;
                 }
             }
-            unsafe { (*f.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs = n as c_int };
+            unsafe { (*f.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs = n as i32 };
             crate::try_status!(unsafe { maint_use_partitions_rs(f.cast(), eb) });
             result.family = f;
             result.segments = fsegs.cast();

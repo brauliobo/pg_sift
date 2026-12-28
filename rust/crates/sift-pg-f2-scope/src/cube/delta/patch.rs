@@ -1,20 +1,41 @@
 use super::*;
+pub(crate) struct SiftRsF2aScopeCubeLiveArgs<'a0> {
+    pub(crate) m: *const SiftScopeMetaC,
+    pub(crate) r: *const SiftScopeL2RootC,
+    pub(crate) q: *const SiftScopeQueryNeedsC,
+    pub(crate) e: *const sift_abi::HostScopeEntity,
+    pub(crate) out: *mut SiftScopeCubeAccC,
+    pub(crate) st_in: *mut SiftScopeDeltaStatsC,
+    pub(crate) has_out: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
-    m: *const SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    q: *const SiftScopeQueryNeedsC,
-    e: *const sift_abi::HostScopeEntity,
-    out: *mut SiftScopeCubeAccC,
-    st_in: *mut SiftScopeDeltaStatsC,
-    has_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeCubeLiveArgs {
+        m,
+        r,
+        q,
+        e,
+        out,
+        st_in,
+        has_out,
+        err,
+    }: SiftRsF2aScopeCubeLiveArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut local = SiftScopeDeltaStatsC::default();
         let st_ptr = if st_in.is_null() { &mut local } else { st_in };
         let mut have = false;
         crate::try_status!(sift_rs_f2a_scope_object_cube_live(
-            m, r, q, e, out, st_ptr, &mut have, err
+            SiftRsF2aScopeObjectCubeLiveArgs {
+                m,
+                r,
+                q,
+                e,
+                out,
+                st_out: st_ptr,
+                has_out: &mut have,
+                err
+            }
         ));
         if (*st_ptr).aborted {
             *has_out = false;
@@ -119,16 +140,29 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftRsF2aScopeCubePatchArgs<'a0, 'a1> {
+    pub(crate) acc: *mut SiftScopeCubeAccC,
+    pub(crate) q: *const SiftScopeQueryNeedsC,
+    pub(crate) e: *const sift_abi::HostScopeEntity,
+    pub(crate) added: *const i64,
+    pub(crate) nadded: u32,
+    pub(crate) removed: *const i64,
+    pub(crate) nremoved: u32,
+    pub(crate) rc_out: &'a0 mut u32,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
-    acc: *mut SiftScopeCubeAccC,
-    q: *const SiftScopeQueryNeedsC,
-    e: *const sift_abi::HostScopeEntity,
-    added: *const i64,
-    nadded: u32,
-    removed: *const i64,
-    nremoved: u32,
-    rc_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeCubePatchArgs {
+        acc,
+        q,
+        e,
+        added,
+        nadded,
+        removed,
+        nremoved,
+        rc_out,
+        err,
+    }: SiftRsF2aScopeCubePatchArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         if nadded + nremoved > SIFT_SCOPE_PATCH_MEMBERS {

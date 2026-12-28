@@ -380,26 +380,46 @@ pub fn parse_ctree_directory(
     })
 }
 
+#[derive(Debug)]
+pub struct FastFlipInplaceSpanArgs<'a0, 'a1> {
+    pub hdr: &'a0 CtreeHdrWire,
+    pub chunks: &'a1 [CtreeChunkWire],
+    pub em_off: u64,
+    pub em_len: u64,
+    pub dict_off: u64,
+    pub dict_len: u64,
+    pub dset: PackedRangeWire,
+    pub lazy: PackedRangeWire,
+    pub opt_dir: PackedRangeWire,
+    pub sec_off: u64,
+    pub sec_len: u64,
+    pub sec_inline: bool,
+    pub part_inline: bool,
+    pub total_extents: u32,
+    pub stream_bytes: u64,
+    pub new_len: u32,
+}
 /// Checks in-place fast-flip section bounds & WAL page budget (`f2b_fast_flip_inplace`).
 /// Returns `Some(hsp)` if in-place patching is permitted.
-#[allow(clippy::too_many_arguments)]
 pub fn fast_flip_inplace_span(
-    hdr: &CtreeHdrWire,
-    chunks: &[CtreeChunkWire],
-    em_off: u64,
-    em_len: u64,
-    dict_off: u64,
-    dict_len: u64,
-    dset: PackedRangeWire,
-    lazy: PackedRangeWire,
-    opt_dir: PackedRangeWire,
-    sec_off: u64,
-    sec_len: u64,
-    sec_inline: bool,
-    part_inline: bool,
-    total_extents: u32,
-    stream_bytes: u64,
-    new_len: u32,
+    FastFlipInplaceSpanArgs {
+        hdr,
+        chunks,
+        em_off,
+        em_len,
+        dict_off,
+        dict_len,
+        dset,
+        lazy,
+        opt_dir,
+        sec_off,
+        sec_len,
+        sec_inline,
+        part_inline,
+        total_extents,
+        stream_bytes,
+        new_len,
+    }: FastFlipInplaceSpanArgs<'_, '_>,
 ) -> Option<u64> {
     let hh_off = u64::from(hdr.hot_hdr_off);
     if hh_off < (CTREE_HDR_BYTES as u64) || hh_off > sec_len {
@@ -515,9 +535,24 @@ pub struct FlipRewritePlan {
     pub total_pos: u64,
 }
 
+#[derive(Debug)]
+pub struct FastFlipBuildRewritePrefixArgs {
+    pub route_start: u64,
+    pub tail_start: u64,
+    pub em_start: u64,
+    pub em_off: u64,
+    pub em_len: u64,
+    pub dict_start: u64,
+    pub dict_off: u64,
+    pub dict_len: u64,
+    pub dr: PackedRangeWire,
+    pub lr: PackedRangeWire,
+    pub orng: PackedRangeWire,
+    pub hlz4_len: u32,
+    pub new_hot_hdr_crc: u32,
+}
 /// Computes the complete fast-flip rewrite prefix buffer and verbatim copy spans
 /// (`f2b_fast_flip_write` non-in-place path).
-#[allow(clippy::too_many_arguments)]
 pub fn fast_flip_build_rewrite_prefix(
     orig_hdr: &CtreeHdrWire,
     raw_spans_bytes: &[u8],
@@ -525,19 +560,21 @@ pub fn fast_flip_build_rewrite_prefix(
     orig_chunks: &[CtreeChunkWire],
     cold_end: u64,
     hot_hdr_start: u64,
-    route_start: u64,
-    tail_start: u64,
-    em_start: u64,
-    em_off: u64,
-    em_len: u64,
-    dict_start: u64,
-    dict_off: u64,
-    dict_len: u64,
-    mut dr: PackedRangeWire,
-    mut lr: PackedRangeWire,
-    mut orng: PackedRangeWire,
-    hlz4_len: u32,
-    new_hot_hdr_crc: u32,
+    FastFlipBuildRewritePrefixArgs {
+        route_start,
+        tail_start,
+        em_start,
+        em_off,
+        em_len,
+        dict_start,
+        dict_off,
+        dict_len,
+        mut dr,
+        mut lr,
+        mut orng,
+        hlz4_len,
+        new_hot_hdr_crc,
+    }: FastFlipBuildRewritePrefixArgs,
 ) -> Option<FlipRewritePlan> {
     let mut cth = *orig_hdr;
     cth.hot_hdr_crc = new_hot_hdr_crc;

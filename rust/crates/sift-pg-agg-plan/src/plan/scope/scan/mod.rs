@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
@@ -14,7 +15,6 @@ use crate::plan::scope::pg_leaf::{
 };
 use crate::plan::scope::plan_path::emit::sift_agg_scope_parts_kept;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -223,7 +223,7 @@ pub fn scan_weigh_rows(
 ) -> Result<u32, SiftError> {
     unsafe {
         let (wt, mv, bsel) = (&*w, &*member, &*bs);
-        *active = MaybeUninit::zeroed().assume_init();
+        *active = FromZeros::new_zeroed();
         (*active).n_raw = bsel.n_raw;
         let n_raw = bsel.n_raw as usize;
         let w_sl = guard::opt_slice_mut(weight, n_raw);
@@ -237,30 +237,30 @@ pub fn scan_weigh_rows(
             };
             let (na, mx) = if mv.r#type == SVEC_I64 {
                 let vals = guard::opt_slice(mv.data.cast::<i64>(), n_raw);
-                weigh_rows_sorted(
+                weigh_rows_sorted(sift_scope_plan::scan::WeighRowsSortedArgs {
                     sorted,
-                    bsel.n_raw,
-                    &bsel.mask,
-                    mv.all_valid,
-                    mv_valid,
-                    vals,
-                    &[],
-                    w_sl,
-                    a_mask,
-                )
+                    n_raw: bsel.n_raw,
+                    bs_mask: &bsel.mask,
+                    all_valid: mv.all_valid,
+                    member_valid: mv_valid,
+                    member_vals_i64: vals,
+                    member_vals_i32: &[],
+                    weight: w_sl,
+                    active_mask: a_mask,
+                })
             } else {
                 let vals = guard::opt_slice(mv.data.cast::<i32>(), n_raw);
-                weigh_rows_sorted(
+                weigh_rows_sorted(sift_scope_plan::scan::WeighRowsSortedArgs {
                     sorted,
-                    bsel.n_raw,
-                    &bsel.mask,
-                    mv.all_valid,
-                    mv_valid,
-                    &[],
-                    vals,
-                    w_sl,
-                    a_mask,
-                )
+                    n_raw: bsel.n_raw,
+                    bs_mask: &bsel.mask,
+                    all_valid: mv.all_valid,
+                    member_valid: mv_valid,
+                    member_vals_i64: &[],
+                    member_vals_i32: vals,
+                    weight: w_sl,
+                    active_mask: a_mask,
+                })
             };
             (*active).n_active = na;
             return Ok(mx);
@@ -436,7 +436,7 @@ pub fn scan_fold_scaled(
         let naggs = spec.naggs.max(0) as usize;
         let exact_fl = (guc_snapshot()?.0 & 16) != 0;
         let total_cells = (usize::from(last_row) + 1) * naggs;
-        let mut cells: Vec<CAggAcc> = vec![MaybeUninit::zeroed().assume_init(); total_cells.max(1)];
+        let mut cells: Vec<CAggAcc> = vec![FromZeros::new_zeroed(); total_cells.max(1)];
         let ebs = &*extra_bs;
         let nblocks = (usize::from(ebs.n_raw) + 63) / 64;
         for block in 0..nblocks {

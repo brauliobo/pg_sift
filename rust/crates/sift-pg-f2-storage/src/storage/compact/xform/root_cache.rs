@@ -92,7 +92,7 @@ unsafe fn write_pinned_outputs(
                     };
                 }
                 *ext_out = dst;
-                *next_out = n as c_int;
+                *next_out = n as i32;
             } else {
                 *ext_out = ptr::null_mut();
                 *next_out = 0;
@@ -195,18 +195,31 @@ pub(crate) unsafe fn sift_rs_rcache_repoint(
     });
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsRcacheLookupFastArgs<'a0> {
+    pub(crate) locator: *const CRelFileLocator,
+    pub(crate) scope_dir_gen: u64,
+    pub(crate) scope_dir_blk: u32,
+    pub(crate) tick: u64,
+    pub(crate) ref_out: *mut CSiftManifestScopeRef,
+    pub(crate) view_out: *mut CSiftTransformRootView,
+    pub(crate) ext_out: *mut *mut CExtent,
+    pub(crate) next_out: *mut c_int,
+    pub(crate) pin_id_out: &'a0 mut u64,
+    pub(crate) hit_out: *mut bool,
+}
 pub(crate) unsafe fn sift_rs_rcache_lookup_fast(
-    locator: *const CRelFileLocator,
-    scope_dir_gen: u64,
-    scope_dir_blk: u32,
-    tick: u64,
-    ref_out: *mut CSiftManifestScopeRef,
-    view_out: *mut CSiftTransformRootView,
-    ext_out: *mut *mut CExtent,
-    next_out: *mut c_int,
-    pin_id_out: &mut u64,
-    hit_out: *mut bool,
+    SiftRsRcacheLookupFastArgs {
+        locator,
+        scope_dir_gen,
+        scope_dir_blk,
+        tick,
+        ref_out,
+        view_out,
+        ext_out,
+        next_out,
+        pin_id_out,
+        hit_out,
+    }: SiftRsRcacheLookupFastArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if locator.is_null() || hit_out.is_null() {
@@ -225,20 +238,35 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_fast(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsRcacheLookupRefArgs<'a0, 'a1> {
+    pub(crate) locator: *const CRelFileLocator,
+    pub(crate) header_blk: u32,
+    pub(crate) meta_gen: u64,
+    pub(crate) update_dir: bool,
+    pub(crate) scope_dir_gen: u64,
+    pub(crate) scope_dir_blk: u32,
+    pub(crate) tick: u64,
+    pub(crate) view_out: *mut CSiftTransformRootView,
+    pub(crate) ext_out: *mut *mut CExtent,
+    pub(crate) next_out: *mut c_int,
+    pub(crate) pin_id_out: &'a0 mut u64,
+    pub(crate) hit_out: &'a1 mut bool,
+}
 pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
-    locator: *const CRelFileLocator,
-    header_blk: u32,
-    meta_gen: u64,
-    update_dir: bool,
-    scope_dir_gen: u64,
-    scope_dir_blk: u32,
-    tick: u64,
-    view_out: *mut CSiftTransformRootView,
-    ext_out: *mut *mut CExtent,
-    next_out: *mut c_int,
-    pin_id_out: &mut u64,
-    hit_out: &mut bool,
+    SiftRsRcacheLookupRefArgs {
+        locator,
+        header_blk,
+        meta_gen,
+        update_dir,
+        scope_dir_gen,
+        scope_dir_blk,
+        tick,
+        view_out,
+        ext_out,
+        next_out,
+        pin_id_out,
+        hit_out,
+    }: SiftRsRcacheLookupRefArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if locator.is_null() {
@@ -278,23 +306,41 @@ pub(crate) fn sift_rs_rcache_est_bytes(
     *bytes_out = est;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsRcacheInstallArgs<'a0, 'a1, 'a2> {
+    pub(crate) locator: *const CRelFileLocator,
+    pub(crate) scope_dir_gen: u64,
+    pub(crate) scope_dir_blk: u32,
+    pub(crate) sref: *const CSiftManifestScopeRef,
+    pub(crate) raw: *const u8,
+    pub(crate) raw_len: u64,
+    pub(crate) root_ext: *const CExtent,
+    pub(crate) nroot_ext: c_int,
+    pub(crate) limit_bytes: usize,
+    pub(crate) tick: u64,
+    pub(crate) want_pin: bool,
+    pub(crate) view_out: *mut CSiftTransformRootView,
+    pub(crate) pin_id_out: &'a0 mut u64,
+    pub(crate) rc_out: &'a1 mut c_int,
+    pub(crate) ver_out: &'a2 mut u16,
+}
 pub(crate) unsafe fn sift_rs_rcache_install(
-    locator: *const CRelFileLocator,
-    scope_dir_gen: u64,
-    scope_dir_blk: u32,
-    sref: *const CSiftManifestScopeRef,
-    raw: *const u8,
-    raw_len: u64,
-    root_ext: *const CExtent,
-    nroot_ext: c_int,
-    limit_bytes: usize,
-    tick: u64,
-    want_pin: bool,
-    view_out: *mut CSiftTransformRootView,
-    pin_id_out: &mut u64,
-    rc_out: &mut c_int,
-    ver_out: &mut u16,
+    SiftRsRcacheInstallArgs {
+        locator,
+        scope_dir_gen,
+        scope_dir_blk,
+        sref,
+        raw,
+        raw_len,
+        root_ext,
+        nroot_ext,
+        limit_bytes,
+        tick,
+        want_pin,
+        view_out,
+        pin_id_out,
+        rc_out,
+        ver_out,
+    }: SiftRsRcacheInstallArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if locator.is_null() || sref.is_null() {
@@ -327,9 +373,11 @@ pub(crate) unsafe fn sift_rs_rcache_install(
                 sr,
                 raw_slice,
                 &exts,
-                limit_bytes,
-                tick,
-                want_pin,
+                sift_f2_compact::root_cache::RootCacheInstallArgs {
+                    limit_bytes,
+                    tick,
+                    pin: want_pin,
+                },
             ) {
                 Ok(Some(pinned)) => {
                     write_pinned_outputs(

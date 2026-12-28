@@ -17,20 +17,20 @@ use crate::f2::cube::abi::{
     sift_f2a_scope_write_pad,
 };
 use crate::f2::cube::emit::{
-    scope_l2_base, scope_monthmap_offset, sift_emit_end_section, sift_emit_relocate_l1_node,
-    sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_l0_section, sift_rs_f2a_emit_tail_sections,
-    sift_rs_f2a_scope_stream_range,
+    SiftRsF2aEmitTailSectionsArgs, scope_l2_base, scope_monthmap_offset, sift_emit_end_section,
+    sift_emit_relocate_l1_node, sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_l0_section,
+    sift_rs_f2a_emit_tail_sections, sift_rs_f2a_scope_stream_range,
 };
 use crate::f2::cube::emit_stream::{
     sift_emit_stream_set_opt, sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_finish,
 };
 use crate::f2::cube::ent_month::{
-    sift_em_drop, sift_em_set_part, sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_begin,
-    sift_rs_f2a_em_finish, sift_rs_f2a_em_fold_granule,
+    SiftRsF2aEmFoldGranuleArgs, sift_em_drop, sift_em_set_part, sift_rs_f2a_em_add_row_map,
+    sift_rs_f2a_em_begin, sift_rs_f2a_em_finish, sift_rs_f2a_em_fold_granule,
 };
 use crate::f2::cube::ent_month_read::{
-    sift_rs_f2a_em_has_parts, sift_rs_f2a_em_merge_filtered, sift_rs_f2a_em_merge_filtered_parts,
-    sift_rs_f2a_em_merge_sections, sift_rs_f2a_em_nentries,
+    SiftRsF2aEmMergeFilteredPartsArgs, sift_rs_f2a_em_has_parts, sift_rs_f2a_em_merge_filtered,
+    sift_rs_f2a_em_merge_filtered_parts, sift_rs_f2a_em_merge_sections, sift_rs_f2a_em_nentries,
 };
 use crate::f2::cube::join::sift_rs_f2a_join_rec_copy_stream;
 use crate::f2::cube::kept::sift_rs_f2a_refresh_kept_load;
@@ -56,6 +56,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 const EM_AFFECTED_CAP: usize = 4096;
 const EM_UNMAPPED_SCAN_MAX: u64 = 1024;
 use crate::f2::consts::SIFT_ROUTE_NONE;
@@ -451,9 +452,8 @@ unsafe fn em_mark_affected_granules(
                 if !bit_test(&live_bits, g) || bit_test(scan_bits, g) {
                     continue;
                 }
-                let mut h = MaybeUninit::<SiftScopeGranHeadC>::zeroed();
-                crate::try_status!(sift_f2a_gran_source_head(src, g, h.as_mut_ptr(), err));
-                let h = h.assume_init();
+                let mut h: SiftScopeGranHeadC = FromZeros::new_zeroed();
+                crate::try_status!(sift_f2a_gran_source_head(src, g, &raw mut h, err));
                 if h.nrows > 0
                     && (!h.member.has_min_max
                         || set_meets_i64(&unmapped, h.member.min, h.member.max))
@@ -466,32 +466,45 @@ unsafe fn em_mark_affected_granules(
         SiftStatus::Ok
     }
 }
+pub(crate) struct EmFoldWholeArgs<'a0, 'a1, 'a2> {
+    pub(crate) acc: *mut crate::f2::cube::abi::SiftEntityMonthAccC,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) g: u32,
+    pub(crate) h: &'a0 SiftScopeGranHeadC,
+    pub(crate) has_time: bool,
+    pub(crate) is_excl: u8,
+    pub(crate) has_rows: bool,
+    pub(crate) ok_out: &'a1 mut bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 unsafe fn em_fold_whole(
-    acc: *mut crate::f2::cube::abi::SiftEntityMonthAccC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    g: u32,
-    h: &SiftScopeGranHeadC,
-    has_time: bool,
-    is_excl: u8,
-    has_rows: bool,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    EmFoldWholeArgs {
+        acc,
+        src,
+        g,
+        h,
+        has_time,
+        is_excl,
+        has_rows,
+        ok_out,
+        err,
+    }: EmFoldWholeArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
         if has_rows {
             let mut _used = false;
-            let st = sift_rs_f2a_em_fold_granule(
-                acc,
+            let st = sift_rs_f2a_em_fold_granule(SiftRsF2aEmFoldGranuleArgs {
+                a: acc,
                 src,
-                g,
+                gidx: g,
                 h,
-                ptr::null(),
-                has_time,
+                gc: ptr::null(),
+                by_month: has_time,
                 is_excl,
-                &mut _used,
+                used_rows_out: &mut _used,
                 err,
-            );
+            });
             if st.is_ok() {
                 *ok_out = true;
             }
@@ -500,14 +513,9 @@ unsafe fn em_fold_whole(
         if has_time && h.time.nnull > 0 && h.time.nnull < h.nrows {
             return SiftStatus::Ok;
         }
-        let mut gc = MaybeUninit::<SiftScopeGranCubeC>::zeroed();
-        crate::try_status!(sift_f2a_gran_source_cube_direct(
-            src,
-            g,
-            gc.as_mut_ptr(),
-            err
-        ));
-        let gcr = gc.assume_init_ref();
+        let mut gc: SiftScopeGranCubeC = FromZeros::new_zeroed();
+        crate::try_status!(sift_f2a_gran_source_cube_direct(src, g, &raw mut gc, err));
+        let gcr = &gc;
         if has_time && h.time.nnull == 0 {
             let no_mo = gcr.months.is_null() || (*gcr.months).n == 0;
             if no_mo {
@@ -515,8 +523,17 @@ unsafe fn em_fold_whole(
             }
         }
         let mut _used = false;
-        let st =
-            sift_rs_f2a_em_fold_granule(acc, src, g, h, gcr, has_time, is_excl, &mut _used, err);
+        let st = sift_rs_f2a_em_fold_granule(SiftRsF2aEmFoldGranuleArgs {
+            a: acc,
+            src,
+            gidx: g,
+            h,
+            gc: gcr,
+            by_month: has_time,
+            is_excl,
+            used_rows_out: &mut _used,
+            err,
+        });
         if st.is_ok() {
             *ok_out = true;
         }
@@ -526,6 +543,9 @@ unsafe fn em_fold_whole(
 pub(crate) mod patch_sec;
 pub(crate) mod rebuild;
 pub(crate) mod try_patch;
-use patch_sec::{begin_concat_sec, patch_desc_section, read_sec_footer};
+use patch_sec::{
+    BeginConcatSecArgs, PatchDescSectionArgs, ReadSecFooterArgs, begin_concat_sec,
+    patch_desc_section, read_sec_footer,
+};
 pub(crate) use rebuild::*;
 pub(crate) use try_patch::*;

@@ -2,7 +2,8 @@
 
 use sift_abi::pg::FROZEN_XID;
 use sift_maint::explain::{
-    EXPLAIN_XI_KEEP, EXPLAIN_XI_SUB, format_explain_item, format_explain_refusal,
+    EXPLAIN_XI_KEEP, EXPLAIN_XI_SUB, FormatExplainRefusalArgs, format_explain_item,
+    format_explain_refusal,
 };
 use sift_maint::format_ux::{
     UxOpView, format_build_line, format_check_line, format_maintain_line, format_upgrade_line,
@@ -10,9 +11,9 @@ use sift_maint::format_ux::{
     write_ratio, write_size_summary,
 };
 use sift_maint::step_acct::{
-    SEG_IMMUTABLE, SEG_SCOPE_FLAG, STEP_RES_BUSY, STEP_RES_FAILED, SegEntryMeta, StayLoopPolicy,
-    StepAccountant, classify_unconnected, eval_request_worker, f1_in_kind_backoff, f1_retry_at_us,
-    maint_blocker_slug, page_write_cost, switch_segments,
+    EvalRequestWorkerArgs, SEG_IMMUTABLE, SEG_SCOPE_FLAG, STEP_RES_BUSY, STEP_RES_FAILED,
+    SegEntryMeta, StayLoopPolicy, StepAccountant, classify_unconnected, eval_request_worker,
+    f1_in_kind_backoff, f1_retry_at_us, maint_blocker_slug, page_write_cost, switch_segments,
 };
 use sift_maint::step_policy::pg_sqlstate;
 use sift_maint::tomb_alg::{
@@ -140,18 +141,18 @@ fn format_ux_and_explain_formatting() {
         " (5 hits"
     );
     assert!(open);
-    let refusal = format_explain_refusal(
-        true,
-        "idx",
-        Some("t_idx"),
-        Some("sift_col"),
-        2,
-        0.75,
-        0.5,
-        12.34,
-        "unsupported",
-        "no cube",
-    );
+    let refusal = format_explain_refusal(FormatExplainRefusalArgs {
+        has_oid: true,
+        cand: "idx",
+        candidate_name: Some("t_idx"),
+        candidate_am: Some("sift_col"),
+        cube_ordinal: 2,
+        coverage: 0.75,
+        linked_ratio: 0.5,
+        scan_cost: 12.34,
+        slug: "unsupported",
+        reason: "no cube",
+    });
     assert!(refusal.contains(
         "idx t_idx (am=sift_col, cube=2, coverage=75.0%, linked=50.0%, cost=12.34) [unsupported]"
     ));

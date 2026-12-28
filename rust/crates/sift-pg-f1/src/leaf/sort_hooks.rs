@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
             if col.parent >= 0 {
                 continue;
             }
-            if id as c_int == scope_leaf {
+            if id as i32 == scope_leaf {
                 ptr::write_bytes(vals.add(id), 0, 1);
                 (*vals.add(id)).tag = SIFT_COLTAG_UNKNOWN;
                 (*vals.add(id)).v = key as usize;

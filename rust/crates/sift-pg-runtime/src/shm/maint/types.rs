@@ -12,6 +12,7 @@ use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, PacerTier};
 pub use sift_pg_agg_abi::sys::shm_maint::{
     SIFT_MAINT_DEFER_STARVE_US, SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED, SIFT_TIER_P2,
 };
+use sift_pg_base::zero::FromZeros;
 pub const SIFT_MAINT_DEFER_DBS_MAX: usize = 64;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -291,6 +292,7 @@ pub struct CMaintRow {
     pub first_due: i64,
     pub tally: CMaintTally,
 }
+sift_pg_base::from_zeros!(CMaintRow);
 const _: () = assert!(size_of::<CMaintRow>() == 216);
 const _: () = assert!(offset_of!(CMaintRow, live) == 64);
 const _: () = assert!(offset_of!(CMaintRow, tally) == 160);
@@ -302,6 +304,7 @@ pub struct CMaintAdmission {
     pub derived_avail: i32,
     pub now: i64,
 }
+sift_pg_base::from_zeros!(CMaintAdmission);
 /// Exact C-ABI mirror of `SiftMaintHost`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -375,6 +378,7 @@ pub struct CMaintFullView {
     pub job_errs: *mut CMaintJobErr,
     pub job_errs_next: *mut AtomicU32,
 }
+sift_pg_base::from_zeros!(CMaintFullView);
 #[inline]
 pub fn fmix32(mut h: u32) -> u32 {
     h ^= h >> 16;
@@ -500,10 +504,10 @@ pub fn defer_add(d: &mut CMaintDeferDbs, db: u32) {
 }
 #[inline]
 pub unsafe fn fetch_full_view(m: *mut sift_abi::HostMaintTable) -> CMaintFullView {
-    let mut v = core::mem::MaybeUninit::<CMaintFullView>::zeroed();
+    let mut v: CMaintFullView = FromZeros::new_zeroed();
     unsafe {
-        sift_maint_host_view(m, v.as_mut_ptr());
-        v.assume_init()
+        sift_maint_host_view(m, &raw mut v);
+        v
     }
 }
 #[inline]

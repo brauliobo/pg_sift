@@ -385,7 +385,7 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
                 }
                 for (c, uac) in ua.iter().enumerate().take(ncols) {
                     let mut have = SiftCAggC::default();
-                    let got = net_agg_impl(seg, c as c_int, u, &mut have)?;
+                    let got = net_agg_impl(seg, c as i32, u, &mut have)?;
                     if uac.nvals == u32::MAX {
                         if got {
                             return Err(seg_corrupt(format!(

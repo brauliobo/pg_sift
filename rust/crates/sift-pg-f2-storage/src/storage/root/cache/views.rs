@@ -1,6 +1,7 @@
 use super::{
-    CPlanCardPart, CSiftPlanSnapshot, sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try,
-    sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_scope_map_read,
+    CPlanCardPart, CSiftPlanSnapshot, SiftF2s3CachePreaggGetArgs, SiftF2s3CachePreaggPutTryArgs,
+    SiftF2s3CacheScopeMapReadArgs, SiftF2s3CacheScopeMapWriteArgs, sift_f2s3_cache_preagg_get,
+    sift_f2s3_cache_preagg_put_try, sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_scope_map_read,
     sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write, sift_plan_card_replace,
     sift_plan_snapshot_account,
 };
@@ -51,15 +52,14 @@ pub unsafe extern "C" fn sift_plan_card_put(
             nparts += (*sr.partlists.add(i)).nparts.max(0) as u32;
         }
         sr.card_nparts = nparts;
-        let ns = nsampled.clamp(0, sr.card_sampled.len() as c_int) as usize;
-        sr.card_nsampled = ns as c_int;
+        let ns = nsampled.clamp(0, sr.card_sampled.len() as i32) as usize;
+        sr.card_nsampled = ns as i32;
         if ns > 0 && !sampled.is_null() {
             ptr::copy_nonoverlapping(sampled, sr.card_sampled.as_mut_ptr(), ns);
         }
         sift_plan_snapshot_account(s);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_plan_scope_map_get(
     snap: *const CSiftPlanSnapshot,
     ord: c_int,
@@ -82,27 +82,40 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
         }
         let elem_sz = sift_f2s3_cache_scope_map_sizeof();
         let m = s.scope_maps.byte_add((i as usize) * elem_sz);
-        sift_f2s3_cache_scope_map_read(
+        sift_f2s3_cache_scope_map_read(SiftF2s3CacheScopeMapReadArgs {
             m,
             ord,
             meta_gen,
             schema_hash,
             out,
             dims_out,
-            has_base_bins_out,
-            base_bins_out,
-        )
+            has_bb: has_base_bins_out,
+            bb_out: base_bins_out,
+        })
     }
 }
+#[derive(Debug)]
+pub struct SiftPlanScopeMapPutArgs {
+    pub snap: *const CSiftPlanSnapshot,
+    pub ord: c_int,
+    pub meta_gen: u64,
+    pub schema_hash: u32,
+    pub maps: *const c_void,
+    pub dims: *const c_void,
+    pub has_base_bins: bool,
+    pub base_bins: *const c_void,
+}
 pub unsafe fn sift_plan_scope_map_put(
-    snap: *const CSiftPlanSnapshot,
-    ord: c_int,
-    meta_gen: u64,
-    schema_hash: u32,
-    maps: *const c_void,
-    dims: *const c_void,
-    has_base_bins: bool,
-    base_bins: *const c_void,
+    SiftPlanScopeMapPutArgs {
+        snap,
+        ord,
+        meta_gen,
+        schema_hash,
+        maps,
+        dims,
+        has_base_bins,
+        base_bins,
+    }: SiftPlanScopeMapPutArgs,
 ) {
     unsafe {
         leaf::f2r_visit_plan_scope_map_put();
@@ -139,35 +152,49 @@ pub unsafe fn sift_plan_scope_map_put(
         let i = scope_position(sr, ord);
         if i >= 0 {
             let dst = sr.scope_maps.byte_add((i as usize) * elem_sz);
-            sift_f2s3_cache_scope_map_write(
+            sift_f2s3_cache_scope_map_write(SiftF2s3CacheScopeMapWriteArgs {
                 dst,
                 ord,
                 meta_gen,
                 schema_hash,
                 maps,
                 dims,
-                has_base_bins,
-                base_bins,
-            );
+                has_bb: has_base_bins,
+                bb: base_bins,
+            });
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftPlanPreaggGetArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub snap: *const CSiftPlanSnapshot,
+    pub part_gen: u64,
+    pub header_blk: u32,
+    pub schema_hash: u32,
+    pub nphys: c_int,
+    pub ncubes: &'a0 mut c_int,
+    pub cubes: &'a1 mut *const c_void,
+    pub phys: &'a2 mut *const i16,
+    pub cov_loaded: &'a3 mut u64,
+    pub cov: &'a4 mut *const f64,
+}
 pub unsafe fn sift_plan_preagg_get(
-    snap: *const CSiftPlanSnapshot,
-    part_gen: u64,
-    header_blk: u32,
-    schema_hash: u32,
-    nphys: c_int,
-    ncubes: &mut c_int,
-    cubes: &mut *const c_void,
-    phys: &mut *const i16,
-    cov_loaded: &mut u64,
-    cov: &mut *const f64,
+    SiftPlanPreaggGetArgs {
+        snap,
+        part_gen,
+        header_blk,
+        schema_hash,
+        nphys,
+        ncubes,
+        cubes,
+        phys,
+        cov_loaded,
+        cov,
+    }: SiftPlanPreaggGetArgs<'_, '_, '_, '_, '_>,
 ) -> bool {
     unsafe {
-        sift_f2s3_cache_preagg_get(
-            (*snap).preagg,
+        sift_f2s3_cache_preagg_get(SiftF2s3CachePreaggGetArgs {
+            pa: (*snap).preagg,
             part_gen,
             header_blk,
             schema_hash,
@@ -177,26 +204,40 @@ pub unsafe fn sift_plan_preagg_get(
             phys,
             cov_loaded,
             cov,
-        )
+        })
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftPlanPreaggPutArgs {
+    pub snap: *const CSiftPlanSnapshot,
+    pub part_gen: u64,
+    pub header_blk: u32,
+    pub schema_hash: u32,
+    pub ncubes: c_int,
+    pub cubes: *const c_void,
+    pub phys: *const i16,
+    pub nphys: c_int,
+    pub cov_loaded: u64,
+    pub cov: *const f64,
+}
 pub unsafe fn sift_plan_preagg_put(
-    snap: *const CSiftPlanSnapshot,
-    part_gen: u64,
-    header_blk: u32,
-    schema_hash: u32,
-    ncubes: c_int,
-    cubes: *const c_void,
-    phys: *const i16,
-    nphys: c_int,
-    cov_loaded: u64,
-    cov: *const f64,
+    SiftPlanPreaggPutArgs {
+        snap,
+        part_gen,
+        header_blk,
+        schema_hash,
+        ncubes,
+        cubes,
+        phys,
+        nphys,
+        cov_loaded,
+        cov,
+    }: SiftPlanPreaggPutArgs,
 ) {
     let s = snap.cast_mut();
     unsafe {
         pg_global::call(|eb| {
-            sift_f2s3_cache_preagg_put_try(
+            sift_f2s3_cache_preagg_put_try(SiftF2s3CachePreaggPutTryArgs {
                 s,
                 part_gen,
                 header_blk,
@@ -207,8 +248,8 @@ pub unsafe fn sift_plan_preagg_put(
                 nphys,
                 cov_loaded,
                 cov,
-                eb,
-            )
+                err: eb,
+            })
         });
         sift_plan_snapshot_account(s);
     }

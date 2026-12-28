@@ -13,7 +13,8 @@ use crate::bitmap::ContainerType;
 use crate::posting::SIFT_BMW128_SIZE;
 use crate::posting::posblk::{SIFT_POS_EVERY, posblk_put};
 use crate::posting::postw_logic::{
-    CBmw128, add_prep, bmw_add_batch, encode_blob_into, plan_encode,
+    AddPrepArgs, CBmw128, EncodeBlobIntoArgs, PlanEncodeArgs, add_prep, bmw_add_batch,
+    encode_blob_into, plan_encode,
 };
 
 const POSTW_KEEP: usize = 65_536;
@@ -66,7 +67,6 @@ pub trait PostwHost {
     fn sw_write_spool(&mut self, slot: SpoolSlot) -> Result<(), SiftError>;
     fn sw_write_spool32(&mut self, slot: SpoolSlot) -> Result<(), SiftError>;
 
-    #[allow(clippy::too_many_arguments)]
     fn spool_init(
         &mut self,
         pool_budget: usize,
@@ -504,20 +504,20 @@ impl PostwDriver {
         } else {
             0
         };
-        let rc = add_prep(
+        let rc = add_prep(AddPrepArgs {
             prev_key,
-            n_before as u32,
+            n_before: n_before as u32,
             keys,
             tf,
             dl,
-            self.field_length_unknown,
+            field_length_unknown: self.field_length_unknown,
             staged,
-            self.k1,
-            self.b,
-            self.avgdl_cur,
-            &mut new_bounds,
-            &mut self.open_start,
-        );
+            k1: self.k1,
+            b: self.b,
+            avgdl: self.avgdl_cur,
+            bound_out: &mut new_bounds,
+            open_start_io: &mut self.open_start,
+        });
         if rc == 1 {
             return Err(SiftError::invariant(
                 "sift: postings of a term must arrive in ascending key order",
@@ -656,39 +656,39 @@ impl PostwDriver {
             self.raw.clear();
             res?;
         }
-        let plan = plan_encode(
-            &self.keys,
-            &self.tf,
+        let plan = plan_encode(PlanEncodeArgs {
+            keys: &self.keys,
+            tf: &self.tf,
             nnib,
             nesc,
-            self.grouped_min,
-            self.ctype,
-            self.fmt64,
-            self.fmt11,
-            self.haspos,
-            self.posblk,
-            self.poslen as u64,
-        );
+            grouped_min: self.grouped_min,
+            ctype: self.ctype,
+            fmt64: self.fmt64,
+            fmt11: self.fmt11,
+            haspos: self.haspos,
+            posblk: self.posblk,
+            poslen: self.poslen as u64,
+        });
         self.check_blob_size(host, plan.total)?;
         self.out.clear();
         self.out.resize(plan.total as usize, 0);
-        let ok = encode_blob_into(
-            &plan,
-            &self.keys,
-            &self.tf,
-            &self.bound,
+        let ok = encode_blob_into(EncodeBlobIntoArgs {
+            plan: &plan,
+            keys: &self.keys,
+            tf: &self.tf,
+            bound: &self.bound,
             nnib,
-            self.ctype,
-            self.fmt64,
-            self.fmt11,
-            &self.bmw,
-            self.bmw_cur,
-            self.bmw_in,
-            self.haspos,
-            &self.ckpt,
-            &self.pos,
-            &mut self.out,
-        );
+            ctype: self.ctype,
+            fmt64: self.fmt64,
+            fmt11: self.fmt11,
+            bmw: &self.bmw,
+            bmw_cur: self.bmw_cur,
+            bmw_in: self.bmw_in,
+            haspos: self.haspos,
+            ckpt: &self.ckpt,
+            pos: &self.pos,
+            out: &mut self.out,
+        });
         if !ok {
             return Err(SiftError::invariant("sift: codec size mismatch"));
         }

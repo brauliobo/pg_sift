@@ -8,9 +8,9 @@ use crate::host::{
 use crate::kernels::sift_kern;
 use crate::pos_driver::RsPosCache;
 use crate::post_stream::{
-    RsPostStream, SiftPostStreamOpenOut, SiftPostStreamOps, sift_rs_ps_clone, sift_rs_ps_drop,
-    sift_rs_ps_fmt11_bytes, sift_rs_ps_group_read, sift_rs_ps_groups_off, sift_rs_ps_locate,
-    sift_rs_ps_nrows, sift_rs_ps_nwin, sift_rs_ps_open, sift_rs_ps_window_bound,
+    RsPostStream, SiftPostStreamOpenOut, SiftPostStreamOps, SiftRsPsOpenArgs, sift_rs_ps_clone,
+    sift_rs_ps_drop, sift_rs_ps_fmt11_bytes, sift_rs_ps_group_read, sift_rs_ps_groups_off,
+    sift_rs_ps_locate, sift_rs_ps_nrows, sift_rs_ps_nwin, sift_rs_ps_open, sift_rs_ps_window_bound,
     sift_rs_ps_window_max_bound, sift_rs_ps_window_seek,
 };
 use crate::posting::{SiftPostSidecar, sift_rs_post_attach_parse, sift_rs_post_fmt11_bytes};
@@ -79,7 +79,7 @@ pub struct CSiftPostingCursor {
     pub mcxt: *mut HostMemCtx,
 }
 pub(super) use crate::dispatch::io::{
-    cur_seek_ext_try, pg_post_phase, pg_segcache_get_sr, segcache_ready,
+    PgSegcacheGetSrArgs, cur_seek_ext_try, pg_post_phase, pg_segcache_get_sr, segcache_ready,
 };
 use crate::dispatch::io::{pg_segcache_can_keep, seg_sr_read, seg_sr_unlock};
 use crate::dispatch::pg_mem_chunk_space;
@@ -392,17 +392,17 @@ unsafe fn post_open_mode(
                 blob = braw.cast::<u8>();
             } else {
                 let mut obj = ptr::null_mut();
-                let st = pg_segcache_get_sr(
+                let st = pg_segcache_get_sr(PgSegcacheGetSrArgs {
                     sr,
-                    SIFT_SEGCACHE_BLOB,
-                    (*info).post_off,
-                    len + SIFT_KERN_PAD,
+                    kind: SIFT_SEGCACHE_BLOB,
+                    id: (*info).post_off,
+                    size: len + SIFT_KERN_PAD,
                     mcxt,
-                    &mut obj,
-                    &mut handle,
-                    &mut kept,
-                    &mut eb,
-                );
+                    obj: &mut obj,
+                    handle: &mut handle,
+                    hit_out: &mut kept,
+                    err: &mut eb,
+                });
                 check_r3(st, &eb);
                 blob = obj.cast::<u8>();
             }
@@ -580,19 +580,19 @@ pub unsafe fn sift_post_open_stream(
         (*c).posoff = (*info).post_off + (len as u64);
         let mut meta = SiftPostStreamOpenOut::default();
         let ost = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_ps_open(
-                c.cast(),
-                &PS_OPS,
-                (*info).post_off,
-                len as u64,
-                (*info).codec_len,
-                (*info).df,
-                (*info).nnib,
-                (*info).pos_len,
-                (*info).flags,
-                &mut meta,
-                &mut (*c).stream,
-            )
+            sift_rs_ps_open(SiftRsPsOpenArgs {
+                ctx: c.cast(),
+                ops: &PS_OPS,
+                post_off: (*info).post_off,
+                blob_len: len as u64,
+                codec_len: (*info).codec_len,
+                df: (*info).df,
+                nnib: (*info).nnib,
+                pos_len: (*info).pos_len,
+                flags: (*info).flags,
+                meta_out: &mut meta,
+                out: &mut (*c).stream,
+            })
         });
         check_r3(ost, &eb);
         rs_register_drop(mcxt, (*c).stream.cast(), ps_drop_void);

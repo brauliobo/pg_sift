@@ -151,19 +151,34 @@ impl HostAdapter {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsPsOpenArgs<'a0> {
+    pub ctx: *mut c_void,
+    pub ops: &'a0 SiftPostStreamOps,
+    pub post_off: u64,
+    pub blob_len: u64,
+    pub codec_len: u64,
+    pub df: u32,
+    pub nnib: u32,
+    pub pos_len: u64,
+    pub flags: u8,
+    pub meta_out: *mut SiftPostStreamOpenOut,
+    pub out: *mut *mut RsPostStream,
+}
 pub unsafe fn sift_rs_ps_open(
-    ctx: *mut c_void,
-    ops: &SiftPostStreamOps,
-    post_off: u64,
-    blob_len: u64,
-    codec_len: u64,
-    df: u32,
-    nnib: u32,
-    pos_len: u64,
-    flags: u8,
-    meta_out: *mut SiftPostStreamOpenOut,
-    out: *mut *mut RsPostStream,
+    SiftRsPsOpenArgs {
+        ctx,
+        ops,
+        post_off,
+        blob_len,
+        codec_len,
+        df,
+        nnib,
+        pos_len,
+        flags,
+        meta_out,
+        out,
+    }: SiftRsPsOpenArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ops_v = *ops;
@@ -344,19 +359,33 @@ pub unsafe fn sift_rs_ps_group_all_tf1(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsPsTfRangeArgs<'a0, 'a1> {
+    pub(crate) s: *mut RsPostStream,
+    pub(crate) ctx: *mut c_void,
+    pub(crate) ops: &'a0 SiftPostStreamOps,
+    pub(crate) gr_i: u32,
+    pub(crate) base: u32,
+    pub(crate) n: u32,
+    pub(crate) blk_rank: u32,
+    pub(crate) blk_cnt: u32,
+    pub(crate) tf_out: *mut u8,
+    pub(crate) is_block: bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_ps_tf_range(
-    s: *mut RsPostStream,
-    ctx: *mut c_void,
-    ops: &SiftPostStreamOps,
-    gr_i: u32,
-    base: u32,
-    n: u32,
-    blk_rank: u32,
-    blk_cnt: u32,
-    tf_out: *mut u8,
-    is_block: bool,
-    err: &mut SiftErrBuf,
+    SiftRsPsTfRangeArgs {
+        s,
+        ctx,
+        ops,
+        gr_i,
+        base,
+        n,
+        blk_rank,
+        blk_cnt,
+        tf_out,
+        is_block,
+        err,
+    }: SiftRsPsTfRangeArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -371,18 +400,32 @@ pub(crate) unsafe fn sift_rs_ps_tf_range(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsPsBmw128UbArgs<'a0, 'a1, 'a2> {
+    pub s: &'a0 RsPostStream,
+    pub ctx: *mut c_void,
+    pub ops: &'a1 SiftPostStreamOps,
+    pub rank_lo: u32,
+    pub rank_hi: u32,
+    pub k1: f32,
+    pub b: f32,
+    pub avgdl: f32,
+    pub w_scale: f32,
+    pub out: &'a2 mut f32,
+}
 pub unsafe fn sift_rs_ps_bmw128_ub(
-    s: &RsPostStream,
-    ctx: *mut c_void,
-    ops: &SiftPostStreamOps,
-    rank_lo: u32,
-    rank_hi: u32,
-    k1: f32,
-    b: f32,
-    avgdl: f32,
-    w_scale: f32,
-    out: &mut f32,
+    SiftRsPsBmw128UbArgs {
+        s,
+        ctx,
+        ops,
+        rank_lo,
+        rank_hi,
+        k1,
+        b,
+        avgdl,
+        w_scale,
+        out,
+    }: SiftRsPsBmw128UbArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let (st, ops_v) = (&s.0, *ops);
     let mut host = HostAdapter {

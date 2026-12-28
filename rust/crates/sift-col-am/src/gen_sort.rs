@@ -141,20 +141,35 @@ pub struct GenSortState {
     raw_buf: Vec<PctF8Rec>,
 }
 
+#[derive(Debug, Default)]
+pub struct NewArgs {
+    pub weighted: bool,
+    pub pct_cont: bool,
+    pub pct_disc: bool,
+    pub pct_desc: bool,
+    pub raw_f8: bool,
+    pub distinct: bool,
+    pub rbyval: bool,
+    pub fraction: f64,
+    pub mem_bytes: u64,
+    pub cut_kind: i32,
+    pub cut_n: i32,
+}
 impl GenSortState {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
-        weighted: bool,
-        pct_cont: bool,
-        pct_disc: bool,
-        pct_desc: bool,
-        raw_f8: bool,
-        distinct: bool,
-        rbyval: bool,
-        fraction: f64,
-        mem_bytes: u64,
-        cut_kind: i32,
-        cut_n: i32,
+        NewArgs {
+            weighted,
+            pct_cont,
+            pct_disc,
+            pct_desc,
+            raw_f8,
+            distinct,
+            rbyval,
+            fraction,
+            mem_bytes,
+            cut_kind,
+            cut_n,
+        }: NewArgs,
     ) -> Self {
         let td_max = if raw_f8 {
             ((mem_bytes / (32 * 1024)).clamp(1, 128)) as u32

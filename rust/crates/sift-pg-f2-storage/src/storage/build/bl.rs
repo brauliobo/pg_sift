@@ -95,17 +95,31 @@ pub unsafe fn bl_op_call(
     r.i32s[2] = i2;
     unsafe { bl_op(op, &mut r, err) }
 }
+#[derive(Debug)]
+pub struct BlOpBoolArgs<'a0, 'a1> {
+    pub op: u32,
+    pub k: i32,
+    pub s: i32,
+    pub i2: i32,
+    pub p0: *mut c_void,
+    pub p1: *mut c_void,
+    pub out_idx: usize,
+    pub out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn bl_op_bool(
-    op: u32,
-    k: i32,
-    s: i32,
-    i2: i32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    out_idx: usize,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
+    BlOpBoolArgs {
+        op,
+        k,
+        s,
+        i2,
+        p0,
+        p1,
+        out_idx,
+        out,
+        err,
+    }: BlOpBoolArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut r = bl_req(k, s, p0, p1);

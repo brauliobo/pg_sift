@@ -17,7 +17,7 @@ use crate::maint::merge::driver::{
     sift_rs_maint_mostly_dead_idx, sift_rs_maint_wbuf_share_due_idx,
 };
 use crate::maint::merge::exec::MergeRelInfoC;
-use crate::maint::merge::orch::sift_rs_maint_view_open_segs;
+use crate::maint::merge::orch::{SiftRsMaintViewOpenSegsArgs, sift_rs_maint_view_open_segs};
 use crate::maint::orch::sift_rs_maint_keycut_spans;
 use crate::maint::pick::SbSpansC;
 use crate::maint::pick_orch::RewriteViewC;
@@ -54,7 +54,7 @@ pub(crate) unsafe fn maint_scope_fill_begin_rs(
         *sf_out = sf.cast();
         if !sf.is_null() {
             let rc = crate::pg_value!(pg::raw::private_relation(index.cast(), true, cx.cast(), eb));
-            let nconn = rc.9 as c_int;
+            let nconn = rc.9 as i32;
             let hook = sift_scope_fill_hook(sf, conn.cast(), nconn);
             *fill_out = hook.cast();
         } else {
@@ -171,7 +171,7 @@ pub(crate) unsafe fn view_open_rs(
         let old = unsafe { sift_cpg_mcxt_switch(cx) };
         let (st, pc) = unsafe { pg::raw::dir_parts_read(index.cast(), snap.cast_mut(), eb) };
         if st == SiftStatus::Ok {
-            nrec = pc.0 as c_int;
+            nrec = pc.0 as i32;
             entries = pc.1;
             part = pc.2;
             vr.lo = alloc_z!(SiftBound, nrec.max(1) as usize);
@@ -187,23 +187,23 @@ pub(crate) unsafe fn view_open_rs(
     }
     let st = unsafe {
         crate::guard::run_ffi(eb, || {
-            sift_rs_maint_view_open_segs(
+            sift_rs_maint_view_open_segs(SiftRsMaintViewOpenSegsArgs {
                 index,
                 cx,
-                opt_slice(segs, nsegs.max(0) as usize),
+                segs: opt_slice(segs, nsegs.max(0) as usize),
                 v,
                 units,
-                kc,
+                key_cut: kc,
                 cut_leaf,
-                conn.cast(),
+                conn: conn.cast(),
                 scope,
-                vo_spans_cb,
-                vo_conn_cb,
-                vo_scope_cb,
-                entries.cast(),
-                part.cast(),
+                spans_cb: vo_spans_cb,
+                conn_stale_cb: vo_conn_cb,
+                scope_stale_cb: vo_scope_cb,
+                entries: entries.cast(),
+                parts: part.cast(),
                 nrec,
-            )
+            })
         })
     };
     if !conn.is_null() {
@@ -324,9 +324,9 @@ pub(crate) unsafe fn sift_cpg_mrg_rel_info(
         o.policy = rc.3;
         o.pagg = rc.4.cast();
         o.key_cut = rc.10;
-        o.ncut = rc.7 as c_int;
-        o.nscope = rc.8 as c_int;
-        o.nconn = rc.9 as c_int;
+        o.ncut = rc.7 as i32;
+        o.nscope = rc.8 as i32;
+        o.nconn = rc.9 as i32;
         for i in 0..(o.ncut.max(0) as usize).min(SIFT_COL_CUT_MAX) {
             o.cut[i] = *rc.5.cast::<c_int>().add(i);
         }
@@ -352,7 +352,7 @@ crate::col::maintenance_request!(BeginScope { arg0: *mut c_void, arg1: *mut c_vo
 });
 crate::col::maintenance_request!(CloseScope { number0: i64, number1: i64, arg0: *mut c_void, arg1: *mut c_void } |cr, _err| {
     cr.number1 = i64::from(unsafe {
-        crate::scope::fill::sift_scope_cut(cr.arg0, cr.number0 as c_int, cr.arg1.cast())
+        crate::scope::fill::sift_scope_cut(cr.arg0, cr.number0 as i32, cr.arg1.cast())
     });
     SiftStatus::Ok
 });
@@ -374,11 +374,11 @@ crate::col::maintenance_request!(UpdateScope { number0: i64, number1: i64, numbe
         crate::pg_value!(unsafe { pg::raw::maint_inputs_read(cr.arg0, cr.arg3, cr.number0, eb) });
     let mut rf = RefillArg {
         old: ic.1.cast(),
-        nold: cr.number0 as c_int,
+        nold: cr.number0 as i32,
         neu: cr.arg4.cast(),
-        nneu: cr.number1 as c_int,
+        nneu: cr.number1 as i32,
         ents: cr.arg5.cast(),
-        nents: cr.number2 as c_int,
+        nents: cr.number2 as i32,
         mine: &stamps,
     };
     let mut ma = DirMutArg {
@@ -409,7 +409,7 @@ crate::col::maintenance_request!(BeginConnection { flag0: bool, number0: i64, ar
         crate::try_status!(unsafe {
             sift_rs_scope_fill_carry(cr.arg0.cast(), cr.arg1.cast(), cr.arg2.cast(), &mut sf, eb)
         });
-        fill = unsafe { sift_scope_fill_hook(sf, fill.cast(), cr.number0 as c_int) };
+        fill = unsafe { sift_scope_fill_hook(sf, fill.cast(), cr.number0 as i32) };
     }
     cr.arg3 = fill.cast();
     SiftStatus::Ok

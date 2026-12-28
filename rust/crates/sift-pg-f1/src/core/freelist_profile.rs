@@ -57,7 +57,7 @@ pub unsafe fn sift_rs_free_profile_build(
             *before.add(i + 1) = acc;
         }
         *p = SiftFreeProfileC {
-            n: cnt as c_int,
+            n: cnt as i32,
             start,
             end,
             before,

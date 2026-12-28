@@ -8,12 +8,12 @@ use crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release;
 use crate::f2::storage::root::scan::par_host::CSiftParPartRef;
 use crate::host::sift_par_cdview_attach;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 struct MorselCxRs {
     part_cx: *mut sift_abi::HostMemCtx,
     pin: *mut CSiftF2PartPin,
@@ -69,7 +69,7 @@ pub(super) unsafe fn par_morsel_begin_rs(
             part_cx: ptr::null_mut(),
             pin: ptr::null_mut(),
             pin_slot: [0; 4],
-            desc: zeroed(),
+            desc: FromZeros::new_zeroed(),
             part_gen: 0,
             part_id: 0,
             px_part_id: 0,
@@ -150,7 +150,7 @@ pub(super) unsafe fn par_morsel_run_rs(
     unsafe {
         let r = &*r_raw.cast::<CSiftParPartRef>();
         let m = &mut *get_morsel(scan);
-        let mut e: SiftPartitionEntry = zeroed();
+        let mut e: SiftPartitionEntry = FromZeros::new_zeroed();
         e.part_id = r.part_id;
         e.l0_slab_blk = r.l0_slab_blk;
         e.pend_del_blk = r.pend_del_blk;

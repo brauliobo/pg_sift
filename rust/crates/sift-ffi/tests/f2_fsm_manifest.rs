@@ -1,9 +1,9 @@
 //! C-ABI FFI integration tests covering `sift-f2-fsm` and
 //! `sift-f2-manifest` live exports (`f2_fsm_manifest_ffi`).
-#![allow(clippy::expect_used)]
 
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::pages::FsmRootPage;
@@ -52,7 +52,7 @@ pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
 #[test]
 fn fsm_root_slab_coalesce_and_guard_ffi() {
     let mut root_page = [0u8; SIFT_RS_BLCKSZ];
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
 
     // SAFETY: `root_page` is a valid BLCKSZ page buffer.
     unsafe {
@@ -378,11 +378,11 @@ fn journal_pack_and_col_delta_ffi() {
     assert_eq!(tight_bins[15], 1);
 
     // ColDelta batch_check & run_init smoke
-    let mut run = core::mem::MaybeUninit::<CSiftColDeltaRun>::zeroed();
+    let mut run: CSiftColDeltaRun = FromZeros::new_zeroed();
     // SAFETY: `run` is a valid writable `CSiftColDeltaRun`.
     unsafe {
-        sift_col_delta_run_init(run.as_mut_ptr());
-        assert_eq!((*run.as_ptr()).nrows, 0);
+        sift_col_delta_run_init(&raw mut run);
+        assert_eq!((*&raw const run).nrows, 0);
     }
     let short_buf = [0u8; 8];
     // SAFETY: `short_buf` has 8 readable bytes.

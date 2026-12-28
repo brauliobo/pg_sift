@@ -6,7 +6,9 @@ use sift_pg_col::gran::chunk_api::{sift_part_granule_dir, sift_part_read_tids};
 mod api;
 #[cfg(feature = "testing")]
 use crate::cd::api::sift_col_delta_sorted_gens;
-use crate::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
+use crate::cd::api::{
+    SiftCddirCovPageAppendArgs, sift_cddir_cov_page_append, sift_cddir_cov_page_init,
+};
 use crate::cd::bridge::sift_rs_replace_segment_release_valid;
 use crate::cd::compact::{CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource};
 #[cfg(feature = "testing")]
@@ -28,8 +30,8 @@ use crate::cd::orch::{
 };
 use crate::cd::point::CSiftColDeltaTarget;
 use crate::cd::trail::{
-    sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at, sift_rs_trail_extents,
-    sift_rs_trail_info,
+    SiftRsTrailInfoArgs, sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at,
+    sift_rs_trail_extents, sift_rs_trail_info,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::col_delta_fold_group::sift_col_delta_fold_apply_group;
@@ -74,7 +76,7 @@ use crate::types::{CSiftF2GranuleBuf, CXidHorizonCache, sift_f2_pg_vac_delay_poi
 use crate::types::{CSiftPartTailView, CSiftPartitionEntry};
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
@@ -188,19 +190,34 @@ pub unsafe fn cd_trail_read_blk_try(
 pub unsafe fn cd_entry_part_id(e: *const c_void) -> u64 {
     unsafe { (*e.cast::<CSiftPartitionEntry>()).part_id }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct CdFoEnvOpenArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub rel: *mut HostRel,
+    pub parts: *const c_void,
+    pub np: c_int,
+    pub hz_u64: u64,
+    pub out_store: &'a0 mut *mut c_void,
+    pub out_ncols: &'a1 mut c_int,
+    pub out_cx: &'a2 mut *mut sift_abi::HostMemCtx,
+    pub out_hc: &'a3 mut *mut c_void,
+    pub out_hz: *mut CSiftColDeltaHorizon,
+    pub out_parts: &'a4 mut *mut c_void,
+    pub out_pe: &'a5 mut *mut c_void,
+}
 pub unsafe fn cd_fo_env_open(
-    rel: *mut HostRel,
-    parts: *const c_void,
-    np: c_int,
-    hz_u64: u64,
-    out_store: &mut *mut c_void,
-    out_ncols: &mut c_int,
-    out_cx: &mut *mut sift_abi::HostMemCtx,
-    out_hc: &mut *mut c_void,
-    out_hz: *mut CSiftColDeltaHorizon,
-    out_parts: &mut *mut c_void,
-    out_pe: &mut *mut c_void,
+    CdFoEnvOpenArgs {
+        rel,
+        parts,
+        np,
+        hz_u64,
+        out_store,
+        out_ncols,
+        out_cx,
+        out_hc,
+        out_hz,
+        out_parts,
+        out_pe,
+    }: CdFoEnvOpenArgs<'_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         crate::common::tbl_pg_void(rel, || {
@@ -315,22 +332,40 @@ pub unsafe fn cd_fo_open_hook_try(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct CdFoApplyGranArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub store_p: *const crate::types::CSiftF2Store,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub parts_p: *const c_void,
+    pub nparts: c_int,
+    pub part_id: u64,
+    pub pg: u64,
+    pub r0: u32,
+    pub it: &'a0 mut CSiftColDeltaPatchIter,
+    pub rows_p: *mut c_void,
+    pub rel_ext: *mut *mut CSiftExtent,
+    pub nrel: *mut c_int,
+    pub remap_gen: *mut u64,
+    pub remap: *mut *const c_void,
+}
 pub unsafe fn cd_fo_apply_gran(
-    rel: *mut HostRel,
-    store_p: *const crate::types::CSiftF2Store,
-    cx: *mut sift_abi::HostMemCtx,
-    parts_p: *const c_void,
-    nparts: c_int,
-    part_id: u64,
-    pg: u64,
-    r0: u32,
-    it: &mut CSiftColDeltaPatchIter,
-    rows_p: *mut c_void,
-    rel_ext: *mut *mut CSiftExtent,
-    nrel: *mut c_int,
-    remap_gen: *mut u64,
-    remap: *mut *const c_void,
+    CdFoApplyGranArgs {
+        rel,
+        store_p,
+        cx,
+        parts_p,
+        nparts,
+        part_id,
+        pg,
+        r0,
+        it,
+        rows_p,
+        rel_ext,
+        nrel,
+        remap_gen,
+        remap,
+    }: CdFoApplyGranArgs<'_>,
 ) {
     let rows = unsafe { &mut *rows_p.cast::<CRowBuf>() };
     let parts = parts_p.cast::<CSiftPartDesc>();
@@ -467,16 +502,30 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
     }
     m.twice
 }
+#[derive(Debug)]
+pub struct CdFoPlaceLeafArgs<'a0, 'a1, 'a2> {
+    pub rel: *mut HostRel,
+    pub pid: u64,
+    pub out_p: *const c_void,
+    pub nout: c_int,
+    pub want: *const u64,
+    pub nwant: c_int,
+    pub out_pl: &'a0 mut *mut c_void,
+    pub out_npl: &'a1 mut c_int,
+    pub out_twice: &'a2 mut bool,
+}
 pub unsafe fn cd_fo_place_leaf(
-    rel: *mut HostRel,
-    pid: u64,
-    out_p: *const c_void,
-    nout: c_int,
-    want: *const u64,
-    nwant: c_int,
-    out_pl: &mut *mut c_void,
-    out_npl: &mut c_int,
-    out_twice: &mut bool,
+    CdFoPlaceLeafArgs {
+        rel,
+        pid,
+        out_p,
+        nout,
+        want,
+        nwant,
+        out_pl,
+        out_npl,
+        out_twice,
+    }: CdFoPlaceLeafArgs<'_, '_, '_>,
 ) {
     let mut eb = SiftErrBuf::default();
     let v = unsafe {
@@ -521,7 +570,7 @@ pub unsafe fn cd_fo_place_leaf(
         let dir = unsafe { sift_part_granule_dir(rel.cast(), pt) }.cast::<CGranuleDesc>();
         let ngrans = unsafe { (*pt).hdr.ngranules };
         if !unsafe { sift_part_section(pt, SEC_TID_HASH) }.is_null()
-            && nwant <= (ngrans as c_int * 4).max(16)
+            && nwant <= (ngrans as i32 * 4).max(16)
         {
             twice = unsafe {
                 sift_col_delta_fold_place_hashed(rel, &*d, pt, dir, want, nwant, &mut pl)
@@ -623,18 +672,32 @@ pub fn cd_fo_prepare_check(has_out: bool, npages: u16) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct CdFoCommitEditArgs {
+    pub edit_p: *mut c_void,
+    pub na: *const CSiftColDeltaAnchor,
+    pub rel: *mut *mut CSiftExtent,
+    pub nrel: *mut c_int,
+    pub fr: *const CSiftExtent,
+    pub nf: c_int,
+    pub db: *mut u32,
+    pub ndir: c_int,
+    pub stripped: *mut CFullTransactionId,
+    pub f_str: u64,
+}
 pub unsafe fn cd_fo_commit_edit(
-    edit_p: *mut c_void,
-    na: *const CSiftColDeltaAnchor,
-    rel: *mut *mut CSiftExtent,
-    nrel: *mut c_int,
-    fr: *const CSiftExtent,
-    nf: c_int,
-    db: *mut u32,
-    ndir: c_int,
-    stripped: *mut CFullTransactionId,
-    f_str: u64,
+    CdFoCommitEditArgs {
+        edit_p,
+        na,
+        rel,
+        nrel,
+        fr,
+        nf,
+        db,
+        ndir,
+        stripped,
+        f_str,
+    }: CdFoCommitEditArgs,
 ) {
     let edit = unsafe { &mut *edit_p.cast::<crate::types::CSiftManifestEdit>() };
     edit.set_col_delta = true;

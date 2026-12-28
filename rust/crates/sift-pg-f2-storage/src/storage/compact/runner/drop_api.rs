@@ -19,8 +19,8 @@ use crate::f2::storage::part::base::api::sift_part_read_section;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try;
 use crate::f2::storage::root::stor::{sift_f2_gbuf_load, sift_f2_pin_hold, sift_f2_pin_unhold};
 use crate::f2::storage::tier::build_anchor::{
-    sift_tier_lock_compaction, sift_tier_lock_part, sift_tier_release_extents,
-    sift_tier_unlock_compaction, sift_tier_unlock_part,
+    SiftTierReleaseExtentsArgs, sift_tier_lock_compaction, sift_tier_lock_part,
+    sift_tier_release_extents, sift_tier_unlock_compaction, sift_tier_unlock_part,
 };
 pub(crate) use crate::host::sift_wal_snapshot_conflict;
 use crate::host::{
@@ -32,10 +32,11 @@ use crate::storage::compact::runner::rust_deps::{
     sift_f2_pin_open, sift_fsm_reclaim, sift_manifest_find_entry,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PART_EXT_EXPIRED, SIFT_PART_EXT_REMOTE};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtVec;
 unsafe extern "C" {
     #[link_name = "sift_manifest_read_range"]
@@ -51,8 +52,8 @@ use crate::f2::storage::compact::runner::f2cv_op::{
 pub use crate::host::sift_f2_scope_refresh;
 use crate::pg::externs::sift_tbl_is_table;
 use crate::storage::compact::runner::vac::pg_leaves::{
-    sift_f2v_drop_commit_manifest, sift_f2v_drop_read_anchor, sift_f2v_drop_reclaim_granule,
-    sift_f2v_drop_store_has_reclaim,
+    SiftF2vDropCommitManifestArgs, sift_f2v_drop_commit_manifest, sift_f2v_drop_read_anchor,
+    sift_f2v_drop_reclaim_granule, sift_f2v_drop_store_has_reclaim,
 };
 unsafe fn exception_granules(
     rel: *mut sift_abi::HostRel,
@@ -66,7 +67,7 @@ unsafe fn exception_granules(
         let ne = if ex.is_null() {
             0
         } else {
-            (len as usize / size_of::<CVariantExcSummary>()) as c_int
+            (len as usize / size_of::<CVariantExcSummary>()) as i32
         };
         let g = pg_alloc(
             ptr::null_mut(),
@@ -102,16 +103,30 @@ pub unsafe extern "C" fn sift_part_wide_extents(
         pg_free(g);
     }
 }
+#[derive(Debug)]
+pub struct SiftDropWideExtentsArgs<'a0> {
+    pub rel: *mut sift_abi::HostRel,
+    pub store: *mut CSiftF2Store,
+    pub part_id: u32,
+    pub parts: *const CSiftPartDesc,
+    pub np: c_int,
+    pub gens: *const u64,
+    pub ngens: c_int,
+    pub release: &'a0 mut *mut CExtent,
+    pub nrelease: c_int,
+}
 pub unsafe fn sift_drop_wide_extents(
-    rel: *mut sift_abi::HostRel,
-    store: *mut CSiftF2Store,
-    part_id: u32,
-    parts: *const CSiftPartDesc,
-    np: c_int,
-    gens: *const u64,
-    ngens: c_int,
-    release: &mut *mut CExtent,
-    nrelease: c_int,
+    SiftDropWideExtentsArgs {
+        rel,
+        store,
+        part_id,
+        parts,
+        np,
+        gens,
+        ngens,
+        release,
+        nrelease,
+    }: SiftDropWideExtentsArgs<'_>,
 ) -> c_int {
     unsafe {
         let mut v = SiftExtVec {
@@ -182,7 +197,7 @@ unsafe fn commit_partition(
                 let _ = sift_dv_refresh_desc(rel, parts.add(i).cast());
             }
         }
-        let mut tally: SiftDropResult = zeroed();
+        let mut tally: SiftDropResult = FromZeros::new_zeroed();
         let dirty = sift_drop_time_dirty(anchor.as_ptr().cast(), slot);
         let plan = sift_drop_plan(parts.cast(), np, slot, cutoff, horizon, dirty, &mut tally);
         let nupd = (*plan).nmark + (*plan).nunmark;
@@ -210,44 +225,44 @@ unsafe fn commit_partition(
         );
         if (*plan).ndrop + nupd > 0 {
             let mut rel_ext = ptr::null_mut();
-            let mut nrel = sift_tier_release_extents(
-                rel,
-                (*e).part_id,
-                parts.cast(),
-                np,
-                (*plan).drop_gens,
-                (*plan).ndrop,
-                true,
-                &mut rel_ext,
-            );
-            nrel = sift_drop_wide_extents(
+            let mut nrel = sift_tier_release_extents(SiftTierReleaseExtentsArgs {
+                p_0: rel,
+                p_1: (*e).part_id,
+                p_2: parts.cast(),
+                p_3: np,
+                p_4: (*plan).drop_gens,
+                p_5: (*plan).ndrop,
+                p_6: true,
+                p_7: &mut rel_ext,
+            });
+            nrel = sift_drop_wide_extents(SiftDropWideExtentsArgs {
                 rel,
                 store,
-                (*e).part_id as u32,
+                part_id: (*e).part_id as u32,
                 parts,
                 np,
-                (*plan).drop_gens,
-                (*plan).ndrop,
-                &mut rel_ext,
-                nrel,
-            );
+                gens: (*plan).drop_gens,
+                ngens: (*plan).ndrop,
+                release: &mut rel_ext,
+                nrelease: nrel,
+            });
             if (*plan).ndrop > 0 {
                 sift_drop_clear_vm(rel, parts, np, (*plan).drop_gens, (*plan).ndrop);
                 let newest =
                     sift_drop_newest_xid(parts.cast(), np, (*plan).drop_gens, (*plan).ndrop);
                 let _ = sift_wal_snapshot_conflict(rel, INVALID_BLOCK_NUMBER, newest);
             }
-            sift_f2v_drop_commit_manifest(
+            sift_f2v_drop_commit_manifest(SiftF2vDropCommitManifestArgs {
                 rel,
-                (*e).part_id,
-                (*e).key_lo.as_ptr(),
-                (*plan).drop_gens,
-                (*plan).ndrop,
+                part_id: (*e).part_id,
+                key_lo: (*e).key_lo.as_ptr(),
+                drop_gens: (*plan).drop_gens,
+                ndrop: (*plan).ndrop,
                 upd,
                 nupd,
                 rel_ext,
                 nrel,
-            );
+            });
             if !rel_ext.is_null() {
                 pg_free(rel_ext);
             }
@@ -266,7 +281,7 @@ pub(crate) unsafe fn sift_f2_drop_parts_before_rs(
     horizon: u64,
 ) -> SiftDropResult {
     unsafe {
-        let mut res: SiftDropResult = zeroed();
+        let mut res: SiftDropResult = FromZeros::new_zeroed();
         if sift_stage_has_pending(rel) {
             sift_stage_flush(rel);
         }
@@ -305,7 +320,7 @@ pub(crate) unsafe fn sift_f2_drop_parts_before_rs(
                     res.parts_unsettled += exp;
                 } else {
                     sift_tier_lock_part(rel, (*listed).part_id);
-                    let mut entry: CSiftPartitionEntry = zeroed();
+                    let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
                     if sift_manifest_find_entry(
                         rel,
                         (*listed).part_id,

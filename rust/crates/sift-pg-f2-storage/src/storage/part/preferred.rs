@@ -148,7 +148,7 @@ pub unsafe fn sift_part_take_preferred(
             }
             *want = rem;
             let _ = slice::from_raw_parts::<CExtent>;
-            taken as c_int
+            taken as i32
         })
     }
 }

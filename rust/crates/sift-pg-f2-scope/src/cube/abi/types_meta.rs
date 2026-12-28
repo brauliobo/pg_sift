@@ -18,6 +18,7 @@ pub struct SiftScopeSecEntryC {
     pub off: u64,
     pub len: u64,
 }
+sift_pg_base::from_zeros!(SiftScopeSecEntryC);
 pub use sift_pg_f2_storage::host::SiftScopeL0SliceEntryC;
 /// C-ABI mirror of `SiftScopeDimsMetaHdr`.
 #[repr(C)]
@@ -51,6 +52,7 @@ pub struct SiftKeyNodeRecC {
     pub pad1: u32,
     pub sec: *const SiftScopeSectionC,
 }
+sift_pg_base::from_zeros!(SiftKeyNodeRecC);
 /// C-ABI mirror of `SiftCubeKeyPlan` (280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -117,6 +119,7 @@ pub struct SiftScopeGranCubeC {
     pub days: *const SiftScopeDayTableC,
     pub map: *const SiftScopeDictMapC,
 }
+sift_pg_base::from_zeros!(SiftScopeGranCubeC);
 impl Default for SiftScopeGranCubeC {
     fn default() -> Self {
         Self {
@@ -160,6 +163,7 @@ pub struct SiftKeySubStateC {
     pub shape: SiftScopeShapeC,
     pub l1_sh: SiftScopeShapeC,
 }
+sift_pg_base::from_zeros!(SiftKeySubStateC);
 /// C-ABI mirror of `SiftMemberRun`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -281,6 +285,7 @@ pub struct NodeRecC {
     pub part_id: u64,
     pub part_gen: u64,
 }
+sift_pg_base::from_zeros!(NodeRecC);
 /// C-ABI mirror of `SiftScopePreaggCell` (16480 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -333,6 +338,7 @@ pub struct SiftEmitStreamStitchC {
     pub nkeys: *mut u32,
     pub nnodes: *mut u32,
 }
+sift_pg_base::from_zeros!(SiftEmitStreamStitchC);
 /// C-ABI mirror of `SiftScopePoolBudget` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -355,6 +361,7 @@ pub struct SiftPartContribWriterC {
     pub inited: bool,
     pub pad: [u8; 3],
 }
+sift_pg_base::from_zeros!(SiftPartContribWriterC);
 /// C-ABI mirror of `SiftPcontribCursor` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -369,6 +376,7 @@ pub struct SiftPcontribCursorC {
     pub has_next: bool,
     pub pad: [u8; 2],
 }
+sift_pg_base::from_zeros!(SiftPcontribCursorC);
 impl Default for SiftPcontribCursorC {
     fn default() -> Self {
         Self {
@@ -409,6 +417,7 @@ pub struct SiftJoinSrcC {
     pub npart_gidx_map: u32,
     pub slice_base: u32,
 }
+sift_pg_base::from_zeros!(SiftJoinSrcC);
 /// C-ABI mirror of `SiftMpostRec` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -440,6 +449,7 @@ pub struct SiftMpostAccC {
     pub budget: *mut SiftScopePoolBudgetC,
     pub mcxt: *mut HostMemCtx,
 }
+sift_pg_base::from_zeros!(SiftMpostAccC);
 impl core::fmt::Debug for SiftMpostAccC {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SiftMpostAccC")
@@ -468,6 +478,7 @@ pub struct SiftMpostLayoutC {
     pub nspans: u32,
     pub pad1: u32,
 }
+sift_pg_base::from_zeros!(SiftMpostLayoutC);
 /// C-ABI mirror of `SiftMemberPostHdr` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -521,6 +532,7 @@ pub struct SiftMpostWriterC {
     pub use_v2: bool,
     pub pad: [u8; 7],
 }
+sift_pg_base::from_zeros!(SiftMpostWriterC);
 impl core::fmt::Debug for SiftMpostWriterC {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SiftMpostWriterC")

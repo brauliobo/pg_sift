@@ -185,7 +185,6 @@ pub unsafe extern "C" fn sift_cc_sum_a(
         ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
     a: *mut CShmArena,
     err: *mut CShmErr,

@@ -109,10 +109,10 @@ fn numeric_form(typmod: i32) -> (NumericForm, u8) {
 pub unsafe fn sift_col_leaf_store(typid: u32, store: *mut c_int) -> bool {
     let s = match typid {
         INT2OID | INT4OID | INT8OID | BOOLOID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-        | NUMERICOID => SIFT_COLS_INT as c_int,
-        FLOAT4OID => SIFT_COLS_F4 as c_int,
-        FLOAT8OID => SIFT_COLS_F8 as c_int,
-        TEXTOID | VARCHAROID => SIFT_COLS_STR as c_int,
+        | NUMERICOID => SIFT_COLS_INT as i32,
+        FLOAT4OID => SIFT_COLS_F4 as i32,
+        FLOAT8OID => SIFT_COLS_F8 as i32,
+        TEXTOID | VARCHAROID => SIFT_COLS_STR as i32,
         _ => return false,
     };
     if let Some(sp) = unsafe { store.as_mut() } {
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sift_col_def_typid(desc: *const c_void, def: *const Sif
         }
         let path_empty = if d.path.is_null() { true } else { *d.path == 0 };
         if d.attno > 0 && (path_empty || d.lane > 0) {
-            return sift_flip7_types_desc_att_base_oid(desc, d.attno as c_int);
+            return sift_flip7_types_desc_att_base_oid(desc, d.attno as i32);
         }
         type_of_tag(d.col_type)
     }
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn sift_col_leaf_path(
         let src = if !d.path.is_null() && *d.path != 0 {
             d.path
         } else {
-            sift_flip7_types_desc_att_name(desc, d.attno as c_int)
+            sift_flip7_types_desc_att_name(desc, d.attno as i32)
         };
         if src.is_null() {
             return ptr::null_mut();
@@ -248,7 +248,7 @@ unsafe fn make_lanes(attname: *const c_char, defs: &mut [SiftColDef], lanes: usi
                 d.path = host_strdup_bytes(ptr::null_mut(), p.as_bytes());
             }
         }
-        lanes as c_int
+        lanes as i32
     }
 }
 pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr: c_int) -> c_int {
@@ -283,9 +283,9 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
             }
             _ => {}
         }
-        let mut store: c_int = SIFT_COLS_INT as c_int;
+        let mut store: c_int = SIFT_COLS_INT as i32;
         let has_store = if typid == BPCHAROID || typid == NAMEOID {
-            store = SIFT_COLS_STR as c_int;
+            store = SIFT_COLS_STR as i32;
             true
         } else {
             sift_col_leaf_store(typid, &mut store)
@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
         let lanes = (dref.lanes as usize).max(1);
         for k in 0..lanes {
             let slot = &mut *v.add(k);
-            *slot = SiftColValue::zeroed();
+            *slot = SiftColValue::zero();
             slot.tag = SIFT_COLTAG_UNKNOWN;
         }
         match dref.col_type {
@@ -561,19 +561,15 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                     (*v.add(1)).v.i = dscale as i64;
                 } else if lanes == 1 {
                     let mut key = 0i64;
-                    if sift_col_numeric_leaf_key(dref.scale as c_int, nd, &mut key) {
+                    if sift_col_numeric_leaf_key(dref.scale as i32, nd, &mut key) {
                         (*v).v.i = key;
                     } else {
                         set_numeric_exception(nd, v, lanes);
                     }
                 } else {
                     let (mut hi, mut lo) = (0i64, 0i64);
-                    if sift_flip7_types_numeric_wide_datum(
-                        nd,
-                        dref.scale as c_int,
-                        &mut hi,
-                        &mut lo,
-                    ) {
+                    if sift_flip7_types_numeric_wide_datum(nd, dref.scale as i32, &mut hi, &mut lo)
+                    {
                         (*v).v.i = hi;
                         (*v.add(1)).v.i = lo;
                     } else {

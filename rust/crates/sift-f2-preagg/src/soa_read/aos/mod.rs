@@ -5,6 +5,11 @@
 //! (sized `kept_cells * cd.cell_size()`) without allocating intermediate `Vec<PreaggCell>`,
 //! per-cell inner `Vec`s, or re-encoding AoS bytes.
 
+mod args;
+pub(crate) use args::AosCellLayout;
+pub use args::SoaAosUnpackResult;
+use args::{DecodeBlockAosArgs, UnpackBinsStreamFlatArgs};
+pub(crate) use args::{DecodeFiveBinsFlatArgs, EnsureAosBinsFlatArgs, EnsureAosMeasFlatArgs};
 pub(crate) mod compact_aos;
 
 use sift_host::SiftError;
@@ -30,7 +35,8 @@ use crate::soa::pack::str_meas;
 use crate::soa::prune::PreaggReadSpec;
 use crate::soa::prune::SoaDecodeStats;
 use crate::soa_read::{
-    DecodedStreamEntry, parse_block_entries, resolve_stream_fast, unpack_meas_stream_scratch,
+    DecodedStreamEntry, UnpackMeasStreamScratchArgs, parse_block_entries, resolve_stream_fast,
+    unpack_meas_stream_scratch,
 };
 use crate::wire::cube::compact_gran_unpack_into;
 use crate::wire::{
@@ -40,15 +46,6 @@ use crate::wire::{
     SIFT_PREAGG_MAX_MEAS, Span, corrupt,
 };
 use compact_aos::{unpack_fact_body_into_aos, unpack_sketch_body_into_aos};
-
-/// Result metadata returned by [`soa_gran_unpack_projected_into`].
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct SoaAosUnpackResult {
-    pub ncells: usize,
-    pub pruned_all: bool,
-    pub budget_exceeded: bool,
-    pub stats: SoaDecodeStats,
-}
 
 #[inline(always)]
 fn ensure_len<T: Clone + Default>(v: &mut Vec<T>, n: usize) {
@@ -89,29 +86,6 @@ impl DecodeScratch {
             float_sc: FloatDecodeScratch::default(),
         }
     }
-}
-
-/// Precomputed byte offsets within a single canonical AoS cell (`WireLayout::Compact`).
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct AosCellLayout {
-    pub cell_size: usize,
-    pub meas_off: usize,
-    pub bins_off: usize,
-    pub fact_off: usize,
-    pub fact_meas_off: usize,
-    pub fact_bins_off: usize,
-    pub fact_enum_off: usize,
-    pub fact_enum_nn_off: usize,
-    pub sketches_off: usize,
-    pub dists_off: usize,
-    pub has_bins: bool,
-    pub per_fact: bool,
-    pub has_enum: bool,
-    pub has_enum_nn: bool,
-    pub nmeas: usize,
-    pub nsketches: usize,
-    pub ndist: usize,
-    pub default_meas_flags: [u32; SIFT_PREAGG_MAX_MEAS],
 }
 
 impl AosCellLayout {
@@ -242,18 +216,19 @@ pub(crate) fn read_five_bins_at(bv: &[u64], np: usize, p: usize) -> [u32; SIFT_P
 
 /// Decodes 4 (when `elide_b.is_some()`) or 5 bin sub-vectors into `bv` (`5 * np`) and writes
 /// all 5 `u32` bins per present cell in a single pass over `aos_blk` with hoisted bounds checks.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn decode_five_bins_flat(
-    sp: &mut Span<'_>,
-    n: usize,
-    np: usize,
-    present: Option<&[u8]>,
-    elide_b: Option<usize>,
-    totals: &[u64],
-    aos_blk: &mut [u8],
-    csize: usize,
-    bins_off: usize,
-    bv: &mut Vec<u64>,
+    DecodeFiveBinsFlatArgs {
+        sp,
+        n,
+        np,
+        present,
+        elide_b,
+        totals,
+        aos_blk,
+        csize,
+        bins_off,
+        bv,
+    }: DecodeFiveBinsFlatArgs<'_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if np == 0 {
         return true;
@@ -354,14 +329,16 @@ pub(crate) fn decode_five_bins_flat(
 }
 
 fn unpack_bins_stream_flat(
-    layout: &AosCellLayout,
-    data: &[u8],
-    codec: u8,
-    n: usize,
-    rows: &[u64],
-    aos_blk: &mut [u8],
-    present: &mut Vec<u8>,
-    bv: &mut Vec<u64>,
+    UnpackBinsStreamFlatArgs {
+        layout,
+        data,
+        codec,
+        n,
+        rows,
+        aos_blk,
+        present,
+        bv,
+    }: UnpackBinsStreamFlatArgs<'_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if data.is_empty() {
         return true;
@@ -374,37 +351,38 @@ fn unpack_bins_stream_flat(
     let Some(np) = get_bitmap_counted(&mut sp, n, &mut present[..n]) else {
         return false;
     };
-    if !decode_five_bins_flat(
-        &mut sp,
+    if !decode_five_bins_flat(DecodeFiveBinsFlatArgs {
+        sp: &mut sp,
         n,
         np,
-        Some(&present[..n]),
+        present: Some(&present[..n]),
         elide_b,
-        rows,
+        totals: rows,
         aos_blk,
-        layout.cell_size,
-        layout.bins_off,
+        csize: layout.cell_size,
+        bins_off: layout.bins_off,
         bv,
-    ) {
+    }) {
         return false;
     }
     sp.is_empty()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn ensure_aos_bins_flat(
-    layout: &AosCellLayout,
-    entries: &[DecodedStreamEntry],
-    id_to_idx: &[u8; 256],
-    payload: &[u8],
-    verified: &mut [bool],
-    stats: &mut SoaDecodeStats,
-    n: usize,
-    rows: &[u64],
-    aos_blk: &mut [u8],
-    present: &mut Vec<u8>,
-    bv: &mut Vec<u64>,
-    decoded_bins: &mut bool,
+    EnsureAosBinsFlatArgs {
+        layout,
+        entries,
+        id_to_idx,
+        payload,
+        verified,
+        stats,
+        n,
+        rows,
+        aos_blk,
+        present,
+        bv,
+        decoded_bins,
+    }: EnsureAosBinsFlatArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     if *decoded_bins {
         return Ok(());
@@ -416,37 +394,38 @@ pub(crate) fn ensure_aos_bins_flat(
         SIFT_SOA_STR_BINS,
         verified,
         stats,
-    )? && !unpack_bins_stream_flat(
+    )? && !unpack_bins_stream_flat(UnpackBinsStreamFlatArgs {
         layout,
-        &payload[se.off..se.off + se.len],
-        se.codec,
+        data: &payload[se.off..se.off + se.len],
+        codec: se.codec,
         n,
         rows,
         aos_blk,
         present,
         bv,
-    ) {
+    }) {
         return Err(corrupt("invalid soa bins stream"));
     }
     *decoded_bins = true;
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn ensure_aos_meas_flat(
-    cd: &PreaggCubeDesc,
-    layout: &AosCellLayout,
-    entries: &[DecodedStreamEntry],
-    id_to_idx: &[u8; 256],
-    payload: &[u8],
-    verified: &mut [bool],
-    stats: &mut SoaDecodeStats,
-    n: usize,
-    m: usize,
-    rows: &[u64],
-    aos_blk: &mut [u8],
-    scratch: &mut DecodeScratch,
-    decoded_meas_mask: &mut u32,
+    EnsureAosMeasFlatArgs {
+        cd,
+        layout,
+        entries,
+        id_to_idx,
+        payload,
+        verified,
+        stats,
+        n,
+        m,
+        rows,
+        aos_blk,
+        scratch,
+        decoded_meas_mask,
+    }: EnsureAosMeasFlatArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     if (*decoded_meas_mask & (1u32 << m)) != 0 {
         return Ok(());
@@ -466,18 +445,18 @@ pub(crate) fn ensure_aos_meas_flat(
         }
     } else {
         ensure_len(&mut scratch.meas, n);
-        if !unpack_meas_stream_scratch(
+        if !unpack_meas_stream_scratch(UnpackMeasStreamScratchArgs {
             cd,
             data,
             n,
             m,
             rows,
-            &mut scratch.meas[..n],
-            &mut scratch.tmp,
-            &mut scratch.tmp2,
-            &mut scratch.bm,
-            &mut scratch.float_sc,
-        ) {
+            dst: &mut scratch.meas[..n],
+            v0: &mut scratch.tmp,
+            v1: &mut scratch.tmp2,
+            present: &mut scratch.bm,
+            float_sc: &mut scratch.float_sc,
+        }) {
             return Err(corrupt("invalid soa measure stream"));
         }
         for (cell, pm) in aos_blk.chunks_exact_mut(csize).zip(&scratch.meas[..n]) {
@@ -580,19 +559,20 @@ fn unpack_dist_stream_flat(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
 fn decode_block_aos(
-    cd: &PreaggCubeDesc,
-    layout: &AosCellLayout,
-    blk: &[u8],
-    n: usize,
-    spec: Option<&PreaggReadSpec>,
-    aos_blk: &mut [u8],
-    scratch: &mut DecodeScratch,
-    entries_buf: &mut [DecodedStreamEntry; SIFT_SOA_MAX_STREAMS],
-    id_to_idx: &mut [u8; 256],
-    verified: &mut [bool; SIFT_SOA_MAX_STREAMS],
-    stats: &mut SoaDecodeStats,
+    DecodeBlockAosArgs {
+        cd,
+        layout,
+        blk,
+        n,
+        spec,
+        aos_blk,
+        scratch,
+        entries_buf,
+        id_to_idx,
+        verified,
+        stats,
+    }: DecodeBlockAosArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     let (nent, payload) = parse_block_entries(blk, entries_buf, id_to_idx)?;
     let entries = &entries_buf[..nent];
@@ -601,30 +581,30 @@ fn decode_block_aos(
         ensure_len(&mut scratch.flags, n);
         ensure_len(&mut scratch.tmp, n);
 
-        compact_aos::decode_u64_stream_or_zero(
+        compact_aos::decode_u64_stream_or_zero(compact_aos::DecodeU64StreamOrZeroArgs {
             entries,
             id_to_idx,
             payload,
-            SIFT_SOA_STR_ROWS,
+            sid: SIFT_SOA_STR_ROWS,
             n,
             verified,
             stats,
-            &mut scratch.rows[..n],
-            true,
-            "invalid soa rows stream",
-        )?;
-        compact_aos::decode_u64_stream_or_zero(
+            out: &mut scratch.rows[..n],
+            zero_if_absent: true,
+            err_msg: "invalid soa rows stream",
+        })?;
+        compact_aos::decode_u64_stream_or_zero(compact_aos::DecodeU64StreamOrZeroArgs {
             entries,
             id_to_idx,
             payload,
-            SIFT_SOA_STR_FLAGS,
+            sid: SIFT_SOA_STR_FLAGS,
             n,
             verified,
             stats,
-            &mut scratch.flags[..n],
-            true,
-            "invalid soa flags stream",
-        )?;
+            out: &mut scratch.flags[..n],
+            zero_if_absent: true,
+            err_msg: "invalid soa flags stream",
+        })?;
 
         let csize = layout.cell_size;
         assert!(aos_blk.len() == n * csize && csize >= PreaggGroupHdr::WIRE_SIZE);
@@ -709,7 +689,7 @@ fn decode_block_aos(
                 continue;
             }
             let rows_ref = core::mem::take(&mut scratch.rows);
-            let res = ensure_aos_meas_flat(
+            let res = ensure_aos_meas_flat(EnsureAosMeasFlatArgs {
                 cd,
                 layout,
                 entries,
@@ -719,17 +699,17 @@ fn decode_block_aos(
                 stats,
                 n,
                 m,
-                &rows_ref[..n],
+                rows: &rows_ref[..n],
                 aos_blk,
                 scratch,
-                &mut decoded_meas_mask,
-            );
+                decoded_meas_mask: &mut decoded_meas_mask,
+            });
             scratch.rows = rows_ref;
             res?;
         }
 
         if layout.has_bins && spec.is_none_or(|s| s.need_bins) {
-            ensure_aos_bins_flat(
+            ensure_aos_bins_flat(EnsureAosBinsFlatArgs {
                 layout,
                 entries,
                 id_to_idx,
@@ -737,12 +717,12 @@ fn decode_block_aos(
                 verified,
                 stats,
                 n,
-                &scratch.rows[..n],
+                rows: &scratch.rows[..n],
                 aos_blk,
-                &mut scratch.bm,
-                &mut scratch.tmp,
-                &mut decoded_bins,
-            )?;
+                present: &mut scratch.bm,
+                bv: &mut scratch.tmp,
+                decoded_bins: &mut decoded_bins,
+            })?;
         }
 
         if layout.per_fact
@@ -958,19 +938,19 @@ where
             let dst_start = out_pos * csize;
             let dst_end = dst_start + n * csize;
             aos_buf[dst_start..dst_end].fill(0);
-            decode_block_aos(
+            decode_block_aos(DecodeBlockAosArgs {
                 cd,
-                &layout,
-                &payload[b_start..b_end],
+                layout: &layout,
+                blk: &payload[b_start..b_end],
                 n,
                 spec,
-                &mut aos_buf[dst_start..dst_end],
-                &mut scratch,
-                &mut entries_buf,
-                &mut id_to_idx,
-                &mut verified,
-                &mut stats,
-            )?;
+                aos_blk: &mut aos_buf[dst_start..dst_end],
+                scratch: &mut scratch,
+                entries_buf: &mut entries_buf,
+                id_to_idx: &mut id_to_idx,
+                verified: &mut verified,
+                stats: &mut stats,
+            })?;
             out_pos += n;
         }
         Ok(())

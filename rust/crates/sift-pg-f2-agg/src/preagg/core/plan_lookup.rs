@@ -1,10 +1,10 @@
 use super::abi::{ACCESS_SHARE_LOCK, CSiftAggPgItem, SIFT_AGG_JOINED_DIM};
 use super::cost::lookup_ready_inner;
 use super::host::{
-    copy_predicate, copy_relname, has_err, pg_env, pg_list_free, pg_list_len, pg_list_nth,
-    pg_mcxt_switch, pg_plan_rel_info, pg_rel_info, sift_pg_pp_call_c,
-    sift_pg_pp_collect_query_rels, sift_pg_pp_derived_op, sift_pg_pp_node_view,
-    sift_pg_pp_note_stat, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
+    SiftPgPpCallCArgs, SiftPgPpDerivedOpArgs, SiftPgPpRelSchemaArgs, copy_predicate, copy_relname,
+    has_err, pg_env, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_switch, pg_plan_rel_info,
+    pg_rel_info, sift_pg_pp_call_c, sift_pg_pp_collect_query_rels, sift_pg_pp_derived_op,
+    sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
 };
 use super::pred::{vatt_is_json, vatt_leaf};
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR};
@@ -22,6 +22,7 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub(super) use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
 pub use sift_pg_agg_plan::plan::pb::price_bytes::CSiftAggAggPrice;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::path::sift_preagg_find_group;
 use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::col_am::rel::sift_rs_col_plan_memo;
@@ -69,7 +70,7 @@ impl Default for PreaggPlanCand {
             group_leaf: -1,
             lookup_raw_leaf: [-1, -1],
             lookup_ncols: 0,
-            lookup_cube: unsafe { core::mem::zeroed() },
+            lookup_cube: FromZeros::new_zeroed(),
             lookup_relid: [0, 0],
             indpred: 0,
             relname: 0,
@@ -367,7 +368,7 @@ unsafe fn lookup_attr_leaf_of(schema: *const SiftColSchema, c: &CSiftAggCol) -> 
         {
             let has_path = !d.path.is_null() && *d.path != 0;
             if c_int::from(d.attno) == c.attno && !has_path {
-                return i as c_int;
+                return i as i32;
             }
         }
         -1
@@ -386,7 +387,7 @@ unsafe fn lookup_col_match(
         if c.derive > 0 {
             let d = &spec.derive[(c.derive - 1) as usize];
             if d.kind == SVD_PG_EXPR {
-                let mut it: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
+                let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
                 sift_agg_pgexpr_item(
                     ptr::from_ref(spec),
                     ptr::from_ref(d),
@@ -428,15 +429,27 @@ unsafe fn lookup_col_match(
         want_all
     }
 }
-unsafe fn lookup_expr_match(
-    spec: &CSiftAggSpec,
-    pc: &PreaggPlanCand,
+struct LookupExprMatchArgs<'a0, 'a1> {
+    spec: &'a0 CSiftAggSpec,
+    pc: &'a1 PreaggPlanCand,
     schema: *const SiftColSchema,
     expr: *const c_void,
     leaf_fn: fn(&PreaggPlanCand, c_int) -> bool,
     want_all: bool,
     check_attr: bool,
     err: *mut SiftErrBuf,
+}
+unsafe fn lookup_expr_match(
+    LookupExprMatchArgs {
+        spec,
+        pc,
+        schema,
+        expr,
+        leaf_fn,
+        want_all,
+        check_attr,
+        err,
+    }: LookupExprMatchArgs<'_, '_>,
 ) -> bool {
     unsafe {
         if expr.is_null() {
@@ -450,8 +463,7 @@ unsafe fn lookup_expr_match(
             ptr::null_mut(),
             ptr::null_mut(),
             0,
-            0,
-            err,
+            SiftPgPpCallCArgs { u1: 0, err },
         );
         if !ok || has_err(err) {
             return want_all;
@@ -460,7 +472,7 @@ unsafe fn lookup_expr_match(
         let nv = pg_list_len(vars.cast());
         let mut res = want_all;
         for i in 0..nv {
-            let mut v = core::mem::zeroed();
+            let mut v = FromZeros::new_zeroed();
             sift_pg_pp_node_view(pg_list_nth(vars.cast(), i), false, &mut v);
             let ridx = v.subkind - 1;
             if ridx >= 0 && ridx < x.nrcol {
@@ -499,16 +511,16 @@ pub(super) unsafe fn spec_uses_no_lookup_elem_keys(
         let resid = (*spec.ext).resid;
         let nr = pg_list_len(resid.cast());
         for i in 0..nr {
-            if lookup_expr_match(
+            if lookup_expr_match(LookupExprMatchArgs {
                 spec,
                 pc,
-                ptr::null(),
-                pg_list_nth(resid.cast(), i),
-                cand_leaf_is_key,
-                false,
-                false,
+                schema: ptr::null(),
+                expr: pg_list_nth(resid.cast(), i),
+                leaf_fn: cand_leaf_is_key,
+                want_all: false,
+                check_attr: false,
                 err,
-            ) || has_err(err)
+            }) || has_err(err)
             {
                 return false;
             }
@@ -533,16 +545,16 @@ pub(super) unsafe fn lookup_dims_cover(
             if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == SIFT_AGG_JOINED_DIM {
                 if k.slot >= 0
                     && k.slot < jlen
-                    && (!lookup_expr_match(
+                    && (!lookup_expr_match(LookupExprMatchArgs {
                         spec,
                         pc,
                         schema,
-                        pg_list_nth(x.jexpr.cast(), k.slot),
-                        cand_leaf_covered,
-                        true,
-                        true,
+                        expr: pg_list_nth(x.jexpr.cast(), k.slot),
+                        leaf_fn: cand_leaf_covered,
+                        want_all: true,
+                        check_attr: true,
                         err,
-                    ) || has_err(err))
+                    }) || has_err(err))
                 {
                     return false;
                 }
@@ -552,16 +564,16 @@ pub(super) unsafe fn lookup_dims_cover(
         }
         let nr = pg_list_len(x.resid.cast());
         for i in 0..nr {
-            if !lookup_expr_match(
+            if !lookup_expr_match(LookupExprMatchArgs {
                 spec,
                 pc,
                 schema,
-                pg_list_nth(x.resid.cast(), i),
-                cand_leaf_covered,
-                true,
-                true,
+                expr: pg_list_nth(x.resid.cast(), i),
+                leaf_fn: cand_leaf_covered,
+                want_all: true,
+                check_attr: true,
                 err,
-            ) || has_err(err)
+            }) || has_err(err)
             {
                 return false;
             }
@@ -597,8 +609,10 @@ pub(super) unsafe fn load_cand_lookup(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                ptr::null_mut(),
-                err,
+                SiftPgPpRelSchemaArgs {
+                    stale_out: ptr::null_mut(),
+                    err,
+                },
             );
             return_on_error!(err);
             entry.lookup_ready = true;
@@ -715,19 +729,24 @@ pub(super) unsafe fn plan_cand_get(
             entry.has_unnest = ri.has_unnest;
             if elem_unnest || (!entry.is_list_lookup && !entry.has_unnest) || env.arms_noted {
                 let mut rbase = ix_oid;
-                sift_pg_pp_derived_op(
-                    4,
-                    heap,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut rbase,
-                    ptr::null_mut(),
-                    &mut *err,
-                );
+                {
+                    let a = SiftPgPpDerivedOpArgs {
+                        oid_out: &mut rbase,
+                        err: &mut *err,
+                        spec_out: ptr::null_mut(),
+                        hdr_out: ptr::null_mut(),
+                        gran_out: ptr::null_mut(),
+                    };
+                    sift_pg_pp_derived_op(
+                        4,
+                        heap,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        a,
+                    );
+                }
                 if !has_err(err) {
                     entry.resolved_base_oid = rbase;
                     entry.base_resolved = true;
@@ -746,8 +765,10 @@ pub(super) unsafe fn plan_cand_get(
                                 ptr::null_mut(),
                                 ptr::null_mut(),
                                 ptr::null_mut(),
-                                ptr::null_mut(),
-                                err,
+                                SiftPgPpRelSchemaArgs {
+                                    stale_out: ptr::null_mut(),
+                                    err,
+                                },
                             );
                             if !has_err(err) {
                                 entry.group_leaf = sift_preagg_find_group(sc, ri.unnest_opt);

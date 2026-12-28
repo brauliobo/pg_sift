@@ -3,13 +3,14 @@
 //! idle-tail relocation helpers, refresh resume cursor, and superseded retention.
 
 use sift_f2_derived::dir_codec::{
-    RawRootV3, TailExtent, batch_tail_meta_need, check_dir_record, check_v3_branch,
-    claim_worker_cap, compute_refresh_resume, compute_step_cap, compute_tree_shape_levels,
-    compute_unchanged_source_gens, dirty_range_bisect_mid, encode_v3_root, fence_compare,
-    filter_retained_previous_gens, is_budget_hit, least_loaded_worker, next_tail_shrink_cut,
-    part_hi_block, plan_split_claims, range_count_dirty, range_has_dirty, summarize_v3_branch,
-    take_tail_extents, v3_branch_bsearch, v3_branch_reusable, validate_v3_root_fields,
-    validate_v3_root_header, validate_v4_root, wants_v4_dir,
+    BatchTailMetaNeedArgs, ComputeRefreshResumeArgs, ComputeStepCapArgs, EncodeV3RootArgs,
+    RawRootV3, TailExtent, V3BranchReusableArgs, batch_tail_meta_need, check_dir_record,
+    check_v3_branch, claim_worker_cap, compute_refresh_resume, compute_step_cap,
+    compute_tree_shape_levels, compute_unchanged_source_gens, dirty_range_bisect_mid,
+    encode_v3_root, fence_compare, filter_retained_previous_gens, is_budget_hit,
+    least_loaded_worker, next_tail_shrink_cut, part_hi_block, plan_split_claims, range_count_dirty,
+    range_has_dirty, summarize_v3_branch, take_tail_extents, v3_branch_bsearch, v3_branch_reusable,
+    validate_v3_root_fields, validate_v3_root_header, validate_v4_root, wants_v4_dir,
 };
 use sift_f2_derived::record::{DerivedRecord, INVALID_BLOCK_NUMBER, PartDesc};
 use sift_f2_wire::caps::{
@@ -24,23 +25,68 @@ use sift_f2_wire::epoch_wire::{
 #[test]
 fn budget_step_cap_and_v4_selection() {
     assert_eq!(
-        compute_step_cap(1000, true, false, false, 500, true, 200, 50),
+        compute_step_cap(ComputeStepCapArgs {
+            budget: 1000,
+            building: true,
+            has_build: false,
+            budgeted: false,
+            vac_cap: 500,
+            step_active: true,
+            step_budget: 200,
+            step_spent: 50
+        }),
         0
     );
     assert_eq!(
-        compute_step_cap(1000, true, false, true, 500, false, 0, 0),
+        compute_step_cap(ComputeStepCapArgs {
+            budget: 1000,
+            building: true,
+            has_build: false,
+            budgeted: true,
+            vac_cap: 500,
+            step_active: false,
+            step_budget: 0,
+            step_spent: 0
+        }),
         1000
     );
     assert_eq!(
-        compute_step_cap(1000, false, false, true, 500, false, 0, 0),
+        compute_step_cap(ComputeStepCapArgs {
+            budget: 1000,
+            building: false,
+            has_build: false,
+            budgeted: true,
+            vac_cap: 500,
+            step_active: false,
+            step_budget: 0,
+            step_spent: 0
+        }),
         500
     );
     assert_eq!(
-        compute_step_cap(1000, false, false, true, 500, true, 200, 50),
+        compute_step_cap(ComputeStepCapArgs {
+            budget: 1000,
+            building: false,
+            has_build: false,
+            budgeted: true,
+            vac_cap: 500,
+            step_active: true,
+            step_budget: 200,
+            step_spent: 50
+        }),
         150
     );
     assert_eq!(
-        compute_step_cap(1000, false, false, true, 500, true, 200, 250),
+        compute_step_cap(ComputeStepCapArgs {
+            budget: 1000,
+            building: false,
+            has_build: false,
+            budgeted: true,
+            vac_cap: 500,
+            step_active: true,
+            step_budget: 200,
+            step_spent: 250
+        }),
         1
     );
 
@@ -95,9 +141,20 @@ fn tree_shape_v3_v4_root_and_branch_validation() {
         },
         SiftConnStamp::default(),
     ];
-    let enc = encode_v3_root(
-        &wm, &res, true, &stamps, true, 9, 123, true, 4096, 1, 3, true,
-    );
+    let enc = encode_v3_root(EncodeV3RootArgs {
+        validated: &wm,
+        resume: &res,
+        lookup_certified: true,
+        certified_lookup: &stamps,
+        has_dv: true,
+        next_slice_id: 9,
+        corr_ack_seq: 123,
+        has_diag: true,
+        total_slack_bytes: 4096,
+        diag_flags: 1,
+        diag_dirty_granules: 3,
+        ext_write_allowed: true,
+    });
     assert!(
         validate_v3_root_header(
             SiftDerivedLinkMode::GranuleLinks as u8,
@@ -197,38 +254,38 @@ fn tree_shape_v3_v4_root_and_branch_validation() {
 
     let pages = [5, 6, 9, 100];
     let old_blocks = [5, 6, 9, 88];
-    assert!(v3_branch_reusable(
-        3,
-        3,
-        0,
-        true,
-        3,
-        3,
-        1,
-        3,
-        0,
-        &pages,
-        &old_blocks,
-        1,
-        0,
-        3
-    ));
-    assert!(!v3_branch_reusable(
-        3,
-        3,
-        0,
-        true,
-        3,
-        3,
-        1,
-        3,
-        0,
-        &[5, 7, 9, 100],
-        &old_blocks,
-        1,
-        0,
-        3
-    ));
+    assert!(v3_branch_reusable(V3BranchReusableArgs {
+        shape_levels: 3,
+        shape_fan: 3,
+        shape_offset_prev: 0,
+        old_v3: true,
+        old_levels: 3,
+        old_fan: 3,
+        old_count_level: 1,
+        old_count_prev: 3,
+        old_offset_prev: 0,
+        pages: &pages,
+        old_blocks: &old_blocks,
+        level: 1,
+        at: 0,
+        n: 3
+    }));
+    assert!(!v3_branch_reusable(V3BranchReusableArgs {
+        shape_levels: 3,
+        shape_fan: 3,
+        shape_offset_prev: 0,
+        old_v3: true,
+        old_levels: 3,
+        old_fan: 3,
+        old_count_level: 1,
+        old_count_prev: 3,
+        old_offset_prev: 0,
+        pages: &[5, 7, 9, 100],
+        old_blocks: &old_blocks,
+        level: 1,
+        at: 0,
+        n: 3
+    }));
 }
 
 #[test]
@@ -287,9 +344,10 @@ fn dir_record_and_fence_validation() {
 #[test]
 fn ledger_ops_compat_flags_and_epoch_leaf_codec() {
     use sift_f2_derived::ledger_ops::{
-        SIFT_F23_DERIVED_DIR_V3, SIFT_F25_DERIVED_EPOCH_TREE, SIFT_ROCOMPAT_PREAGG_EXTREMA,
-        compute_ledger_publish_meta, count_reusable_epoch_pages, decode_epoch_leaf_payload,
-        encode_epoch_leaf_payload, merge_settled_epochs, plan_epoch_tree_layout,
+        ComputeLedgerPublishMetaArgs, SIFT_F23_DERIVED_DIR_V3, SIFT_F25_DERIVED_EPOCH_TREE,
+        SIFT_ROCOMPAT_PREAGG_EXTREMA, compute_ledger_publish_meta, count_reusable_epoch_pages,
+        decode_epoch_leaf_payload, encode_epoch_leaf_payload, merge_settled_epochs,
+        plan_epoch_tree_layout,
     };
     use sift_f2_derived::v4::Lz4Codec;
     use sift_host::SiftError;
@@ -312,9 +370,25 @@ fn ledger_ops_compat_flags_and_epoch_leaf_codec() {
         }
     }
 
-    let meta = compute_ledger_publish_meta(
-        0, 0, 2, true, true, true, true, true, true, true, 2, 1, 1, true, true, true, true,
-    );
+    let meta = compute_ledger_publish_meta(ComputeLedgerPublishMetaArgs {
+        compat_flags: 0,
+        ro_compat_flags: 0,
+        format_minor: 2,
+        directory: true,
+        v3: true,
+        v4: true,
+        has_diag: true,
+        has_lookup_refs: true,
+        has_slices: true,
+        has_contrib_node: true,
+        link_mode: 2,
+        corr_ack_seq: 1,
+        next_slice_id: 1,
+        links_base_rows: true,
+        scope_absorbed: true,
+        f25_write_allowed: true,
+        f24_write_allowed: true,
+    });
     assert_ne!(meta.compat_flags & SIFT_F23_DERIVED_DIR_V3, 0);
     assert_ne!(meta.compat_flags & SIFT_F25_DERIVED_EPOCH_TREE, 0);
     assert_ne!(meta.ro_compat_flags & SIFT_ROCOMPAT_PREAGG_EXTREMA, 0);

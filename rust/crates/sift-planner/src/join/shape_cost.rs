@@ -75,20 +75,35 @@ pub(crate) fn resolve_fact_probe_atts(
     }
 }
 
+#[derive(Debug)]
+pub struct ResolveFactProbeAttsFlatArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    pub fact_relid: u32,
+    pub modes: &'a0 [u32],
+    pub nkeys: &'a1 [i32],
+    pub flags: &'a2 [u8],
+    pub key0_varno: &'a3 [u32],
+    pub key0_attno: &'a4 [i16],
+    pub probe0_varno: &'a5 [u32],
+    pub probe0_attno: &'a6 [i16],
+    pub probe0_role: &'a7 [i32],
+    pub allow_range: bool,
+    pub atts_out: &'a8 mut [i16],
+}
 /// Decodes flat arrays and calls [`resolve_fact_probe_atts`].
-#[allow(clippy::too_many_arguments)]
 pub fn resolve_fact_probe_atts_flat(
-    fact_relid: u32,
-    modes: &[u32],
-    nkeys: &[i32],
-    flags: &[u8],
-    key0_varno: &[u32],
-    key0_attno: &[i16],
-    probe0_varno: &[u32],
-    probe0_attno: &[i16],
-    probe0_role: &[i32],
-    allow_range: bool,
-    atts_out: &mut [i16],
+    ResolveFactProbeAttsFlatArgs {
+        fact_relid,
+        modes,
+        nkeys,
+        flags,
+        key0_varno,
+        key0_attno,
+        probe0_varno,
+        probe0_attno,
+        probe0_role,
+        allow_range,
+        atts_out,
+    }: ResolveFactProbeAttsFlatArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     let nd = modes
         .len()
@@ -142,27 +157,49 @@ pub fn dim_load_cost(
     read_cost + load_rows * cpu_operator_cost * 2.0 + cross
 }
 
+#[derive(Debug)]
+pub struct DimLookupCostArgs {
+    pub mode: u32,
+    pub nkeys: i32,
+    pub has_on: bool,
+    pub has_resid_or_splits: bool,
+    pub only_marks: bool,
+    pub has_elem: bool,
+    pub semi: bool,
+    pub elem_tuples: f64,
+    pub input_rows: f64,
+    pub fact_rows: f64,
+    pub path_rows: f64,
+    pub most_pairs: f64,
+    pub cond_selectivity: f64,
+    pub dim_read_cost: f64,
+    pub on_per_tuple: f64,
+    pub resid_per_tuple: f64,
+    pub cpu_tuple_cost: f64,
+    pub cpu_operator_cost: f64,
+}
 /// Pure cost calculation matching `sift_agg_join_dim_lookup_cost` + `sift_agg_join_key_pairs`.
-#[allow(clippy::too_many_arguments)]
 pub fn dim_lookup_cost(
-    mode: u32,
-    nkeys: i32,
-    has_on: bool,
-    has_resid_or_splits: bool,
-    only_marks: bool,
-    has_elem: bool,
-    semi: bool,
-    elem_tuples: f64,
-    input_rows: f64,
-    fact_rows: f64,
-    path_rows: f64,
-    most_pairs: f64,
-    cond_selectivity: f64,
-    dim_read_cost: f64,
-    on_per_tuple: f64,
-    resid_per_tuple: f64,
-    cpu_tuple_cost: f64,
-    cpu_operator_cost: f64,
+    DimLookupCostArgs {
+        mode,
+        nkeys,
+        has_on,
+        has_resid_or_splits,
+        only_marks,
+        has_elem,
+        semi,
+        elem_tuples,
+        input_rows,
+        fact_rows,
+        path_rows,
+        most_pairs,
+        cond_selectivity,
+        dim_read_cost,
+        on_per_tuple,
+        resid_per_tuple,
+        cpu_tuple_cost,
+        cpu_operator_cost,
+    }: DimLookupCostArgs,
 ) -> f64 {
     let kept = if has_elem && !semi {
         input_rows / elem_tuples.max(1.0)
@@ -237,17 +274,30 @@ pub(crate) const fn chain_pair_eligible(
     d.nkeys > 0
 }
 
+#[derive(Debug)]
+pub struct ChainPairEligiblePackedArgs {
+    pub e_mode: u32,
+    pub e_nkeys: i32,
+    pub e_flags: u8,
+    pub d_mode: u32,
+    pub d_nkeys: i32,
+    pub d_flags: u8,
+    pub has_raising: bool,
+    pub split_semi: bool,
+}
 /// Checks `chain_pair_eligible` from packed `(mode, nkeys, flags)` scalars.
 #[inline]
 pub const fn chain_pair_eligible_packed(
-    e_mode: u32,
-    e_nkeys: i32,
-    e_flags: u8,
-    d_mode: u32,
-    d_nkeys: i32,
-    d_flags: u8,
-    has_raising: bool,
-    split_semi: bool,
+    ChainPairEligiblePackedArgs {
+        e_mode,
+        e_nkeys,
+        e_flags,
+        d_mode,
+        d_nkeys,
+        d_flags,
+        has_raising,
+        split_semi,
+    }: ChainPairEligiblePackedArgs,
 ) -> bool {
     let e = ChainDimInfo {
         mode: e_mode,

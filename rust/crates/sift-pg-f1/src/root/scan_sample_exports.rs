@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_drop_busy(
         let mut n = (*nref).max(0) as usize;
         let slice = slice::from_raw_parts_mut(reqs, n);
         let skipped = rollup_drop_busy_for_db(slice, &mut n, db, |r| (r.db, r.busy, r.units));
-        *nref = n as c_int;
+        *nref = n as i32;
         skipped
     }
 }
@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_col_rollup_release_worker(
     };
     let mut nw = (*nw_ref).max(0) as usize;
     rollup_release_worker_slot(wdb, ll, &mut nw, mw, db);
-    *nw_ref = nw as c_int;
+    *nw_ref = nw as i32;
 }
 /* ---- f1_engine/{pg_preagg_a.c,pg_preagg_b.c,pg_misc_a.c} ---- */
 pub unsafe fn sift_rs_eng_pred_cmp_op_name(name: *const c_char) -> c_int {

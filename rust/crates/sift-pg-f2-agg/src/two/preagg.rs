@@ -38,6 +38,7 @@ use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_month
 use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_agg_plan::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::shared::CSiftPreaggVisibleParts;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap;
 
@@ -52,18 +53,32 @@ unsafe extern "C" {
     static mut sift_preagg_read_stats: [u64; 32];
 }
 /* ---- Preagg cover parts, elem_distinct, two_preagg_ctx ---- */
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3PgPreaggCoverPartsArgs {
+    pub heap: *mut HostRel,
+    pub base: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
+    pub router: *const c_void,
+    pub stored: *mut c_void,
+    pub skip_out: *mut *const u64,
+    pub nskip_out: *mut c_int,
+    pub fold_fn: *const c_void,
+    pub arg: *mut c_void,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_pg_preagg_cover_parts(
-    heap: *mut HostRel,
-    base: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    router: *const c_void,
-    stored: *mut c_void,
-    skip_out: *mut *const u64,
-    nskip_out: *mut c_int,
-    fold_fn: *const c_void,
-    arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    SiftR3PgPreaggCoverPartsArgs {
+        heap,
+        base,
+        snap,
+        router,
+        stored,
+        skip_out,
+        nskip_out,
+        fold_fn,
+        arg,
+        err,
+    }: SiftR3PgPreaggCoverPartsArgs,
 ) -> *const c_void {
     unsafe {
         *skip_out = ptr::null();
@@ -81,7 +96,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
     for i in 0..nstored {
         let s = unsafe { sift_r3_pg_list_nth(stored.cast(), i) };
         let rej: bool = unsafe { (*s.cast::<CSiftPreaggStored>()).rejected };
-        let gran: c_int = unsafe { (*s.cast::<CSiftPreaggStored>()).granularity as c_int };
+        let gran: c_int = unsafe { (*s.cast::<CSiftPreaggStored>()).granularity as i32 };
         if !rej && gran == SIFT_PREAGG_PART as i32 {
             has_part_stored = true;
         }
@@ -124,7 +139,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         }
         plan = svr.p[3];
     }
-    let mut vp: CSiftPreaggVisibleParts = unsafe { core::mem::zeroed() };
+    let mut vp: CSiftPreaggVisibleParts = FromZeros::new_zeroed();
     let mut vpr = SiftF2AsPgReq::sub(20).ptrs((heap, base, snap, &raw mut plan, &raw mut vp));
     if unsafe { f2_op_err(11, &mut vpr, err) } != SiftStatus::Ok {
         return ptr::null();
@@ -176,7 +191,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         for j in 0..nstored {
             let s = unsafe { sift_r3_pg_list_nth(stored.cast(), j) };
             let rej: bool = unsafe { (*s.cast::<CSiftPreaggStored>()).rejected };
-            let gran: c_int = unsafe { (*s.cast::<CSiftPreaggStored>()).granularity as c_int };
+            let gran: c_int = unsafe { (*s.cast::<CSiftPreaggStored>()).granularity as i32 };
             let abloom: u64 = unsafe { (*s.cast::<CSiftPreaggStored>()).att_bloom };
             if rej || gran != SIFT_PREAGG_PART as i32 || (part_cd & abloom) != 0 {
                 continue;
@@ -216,9 +231,9 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             unsafe { sift_f2as_pg_mcxt_delete(scratch, err) };
             return ptr::null();
         }
-        let mut cd_filter: CSiftColDeltaGranMap = unsafe { core::mem::zeroed() };
+        let mut cd_filter: CSiftColDeltaGranMap = FromZeros::new_zeroed();
         cd_filter.attnum_bloom = part_cd;
-        let mut offer: CSiftF2GranOffer = unsafe { core::mem::zeroed() };
+        let mut offer: CSiftF2GranOffer = FromZeros::new_zeroed();
         offer.rel = base.cast();
         offer.part = por.p[3].cast();
         offer.desc = desc.cast();
@@ -252,7 +267,6 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
     }
     plan
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_preagg_cover_parts(
     heap: *mut HostRel,
     base: *mut c_void,
@@ -267,9 +281,18 @@ pub unsafe extern "C" fn sift_preagg_cover_parts(
     let mut r = ptr::null();
     unsafe {
         pg_global::call(|eb| {
-            r = sift_r3_pg_preagg_cover_parts(
-                heap, base, snap, router, stored, skip_out, nskip_out, fold_fn, arg, eb,
-            );
+            r = sift_r3_pg_preagg_cover_parts(SiftR3PgPreaggCoverPartsArgs {
+                heap,
+                base,
+                snap,
+                router,
+                stored,
+                skip_out,
+                nskip_out,
+                fold_fn,
+                arg,
+                err: eb,
+            });
             crate::common::err_status(eb)
         });
     }
@@ -339,27 +362,50 @@ pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) ->
 fn agg_class_i32(typid: u32) -> bool {
     matches!(typid, 21 | 23 | 1082) // INT2OID, INT4OID, DATEOID
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3PgTwoPreaggCtxInitArgs {
+    pub ctx: *mut c_void,
+    pub u: *mut c_void,
+    pub outer_spec: *const c_void,
+    pub outer_group: *mut c_void,
+    pub plan: *const c_void,
+    pub ext: *const c_void,
+    pub inner_spec: *const c_void,
+    pub inner_group: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub keys: *mut c_void,
+    pub nkeys: c_int,
+    pub snap: *mut sift_abi::HostSnap,
+    pub router: *const c_void,
+    pub stats: *mut c_void,
+    pub star: *mut c_void,
+    pub shared_stored: *mut c_void,
+    pub shared: *mut c_void,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
-    ctx: *mut c_void,
-    u: *mut c_void,
-    outer_spec: *const c_void,
-    outer_group: *mut c_void,
-    plan: *const c_void,
-    ext: *const c_void,
-    inner_spec: *const c_void,
-    inner_group: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *mut c_void,
-    nkeys: c_int,
-    snap: *mut sift_abi::HostSnap,
-    router: *const c_void,
-    stats: *mut c_void,
-    star: *mut c_void,
-    shared_stored: *mut c_void,
-    shared: *mut c_void,
-    err: *mut SiftErrBuf,
+    SiftR3PgTwoPreaggCtxInitArgs {
+        ctx,
+        u,
+        outer_spec,
+        outer_group,
+        plan,
+        ext,
+        inner_spec,
+        inner_group,
+        heap,
+        index,
+        keys,
+        nkeys,
+        snap,
+        router,
+        stats,
+        star,
+        shared_stored,
+        shared,
+        err,
+    }: SiftR3PgTwoPreaggCtxInitArgs,
 ) -> bool {
     unsafe {
         let state = ctx.cast::<CTwoPreaggCtx>();
@@ -386,7 +432,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         for i in 0..outer_nkeys.max(0) as usize {
             let ke: c_int = (*cells).key_ecol[i];
             let kcol = outer_keys.add(i).cast();
-            if ke < 0 && (i as c_int) != month_kidx && sift_agg_key_generic(outer_spec, kcol) {
+            if ke < 0 && (i as i32) != month_kidx && sift_agg_key_generic(outer_spec, kcol) {
                 let kind: u8 = if ext.is_null() {
                     STWO_KEY_NONE
                 } else {
@@ -447,7 +493,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             let munit: c_int = if ext.is_null() {
                 0
             } else {
-                (*extended).month_unit as c_int
+                (*extended).month_unit as i32
             };
             if has_month && (mshifted || munit != SIFT_MUNIT_MONTH) {
                 (*state).cal_stride = sift_agg_month_unit_stride(munit as u32);
@@ -482,11 +528,11 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             let upipe = (*run).pipe;
             let ucols = (*run).cols;
             for d in 0..ndims.max(0) as usize {
-                let mode: c_int = (*ux).dim[d].mode as c_int;
+                let mode: c_int = (*ux).dim[d].mode as i32;
                 if mode == SAGG_J_RANGE_SMALL {
                     let fslot0: c_int = (*upipe).fslot[d][0]; // SIFT_STAR_MAX_KEYS=8 * 4=32
                     let leaf: c_int = (*ucols.add(fslot0 as usize)).leaf;
-                    (*state).range_dim = d as c_int;
+                    (*state).range_dim = d as i32;
                     (*state).range_leaf = leaf;
                     break;
                 }
@@ -509,7 +555,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         }
         let nel: c_int = (*run).nel;
         for c in 0..nel.max(0) as usize {
-            let etype: c_int = (*run).st[0].etype[c] as c_int;
+            let etype: c_int = (*run).st[0].etype[c] as i32;
             let sv = two_preagg_scratch_vec(etype);
             (*state).ev[c] = sv;
         }
@@ -525,13 +571,13 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             };
             let ktypid: u32 = (*outer_keys.add(i)).typid;
             (*state).rpay[i] = -1;
-            if (i as c_int) == month_kidx
+            if (i as i32) == month_kidx
                 || (!ext.is_null()
                     && kind != STWO_KEY_NONE
                     && kind != STWO_KEY_ELEM
                     && kind != STWO_KEY_RDIM_PAY)
             {
-                two_preagg_alloc_key_vec(ctx, i as c_int, ktypid);
+                two_preagg_alloc_key_vec(ctx, i as i32, ktypid);
             } else if c < 0 {
                 let pay = -1 - c;
                 let dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim =
@@ -560,7 +606,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             } else {
                 let ev = &raw mut (*state).ev[c as usize];
                 if agg_class_i32(ktypid) && (*ev).r#type == SVEC_I64 {
-                    two_preagg_alloc_key_vec(ctx, i as c_int, ktypid);
+                    two_preagg_alloc_key_vec(ctx, i as i32, ktypid);
                 } else {
                     (*state).keyvec[i] = ev;
                 }
@@ -646,7 +692,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                     return false;
                 }
                 out_list = ar.p[0];
-                let gran: c_int = (*s.cast::<CSiftPreaggStored>()).granularity as c_int;
+                let gran: c_int = (*s.cast::<CSiftPreaggStored>()).granularity as i32;
                 sgran |= gran == SIFT_PREAGG_GRANULE as i32;
                 let att: bool = (*s.cast::<CSiftPreaggStored>()).attached;
                 if att {

@@ -1,5 +1,5 @@
 use super::*;
-unsafe fn rollup_partials_into(
+struct RollupPartialsIntoArgs<'a0, 'a1> {
     index: *mut sift_abi::HostRel,
     spec: *const CPreaggIndexSpec,
     dicts: *const *const SiftDictEnc,
@@ -7,39 +7,66 @@ unsafe fn rollup_partials_into(
     rows: u64,
     granule_rows: u32,
     level: u8,
-    partials: &mut CSecInput,
-    sec: &mut CSecInput,
+    partials: &'a0 mut CSecInput,
+    sec: &'a1 mut CSecInput,
+}
+unsafe fn rollup_partials_into(
+    RollupPartialsIntoArgs {
+        index,
+        spec,
+        dicts,
+        ng,
+        rows,
+        granule_rows,
+        level,
+        partials,
+        sec,
+    }: RollupPartialsIntoArgs<'_, '_>,
 ) {
     unsafe {
-        sec.data = sift_preagg_rollup_partials(
+        sec.data = sift_preagg_rollup_partials(SiftPreaggRollupPartialsArgs {
             index,
-            spec.cast(),
+            spec: spec.cast(),
             dicts,
             ng,
             rows,
             granule_rows,
             level,
-            *partials,
-            &mut sec.len,
-        );
+            partials: *partials,
+            out_len: &mut sec.len,
+        });
         if sec.data.is_null() {
             *partials = CSecInput::default();
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftPreaggBuildCubeExecArgs {
+    pub(crate) heap: *mut sift_abi::HostRel,
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) base: *const CDerivedBase,
+    pub(crate) desc: *const SiftPartDesc,
+    pub(crate) part_id: u32,
+    pub(crate) spec: *const CPreaggIndexSpec,
+    pub(crate) record: SiftDerivedRecord,
+    pub(crate) first: u32,
+    pub(crate) end: u32,
+    pub(crate) build: *mut SiftDerivedBuildPrefix,
+    pub(crate) sink: *const CPreaggRangeSink,
+}
 pub(crate) unsafe fn sift_preagg_build_cube_exec(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const CDerivedBase,
-    desc: *const SiftPartDesc,
-    part_id: u32,
-    spec: *const CPreaggIndexSpec,
-    record: SiftDerivedRecord,
-    first: u32,
-    end: u32,
-    build: *mut SiftDerivedBuildPrefix,
-    sink: *const CPreaggRangeSink,
+    SiftPreaggBuildCubeExecArgs {
+        heap,
+        index,
+        base,
+        desc,
+        part_id,
+        spec,
+        record,
+        first,
+        end,
+        build,
+        sink,
+    }: SiftPreaggBuildCubeExecArgs,
 ) {
     unsafe {
         let base_rel = (*base).rel;
@@ -84,7 +111,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
         let mut prior = PriorSourceCache {
             cx: prior_cx.cast(),
             rec: SiftDerivedRecord::default(),
-            src: PackedPreaggSource::zeroed(),
+            src: PackedPreaggSource::zero(),
             valid: false,
         };
         let runs = CPreaggSectionOpener {
@@ -265,16 +292,18 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     }
                     if range.payload_id != 0 && record_range_contains(range, start) {
                         ensure_prior_source(
-                            &mut prior,
-                            index,
-                            reuse,
-                            spec,
-                            &mut *build,
-                            input.local_dicts,
-                            dicts,
-                            false,
-                            dir,
-                            prior_dv,
+                            crate::preagg::api::build_cube::EnsurePriorSourceArgs {
+                                cache: &mut prior,
+                                index,
+                                r: reuse,
+                                spec,
+                                build: &mut *build,
+                                local: input.local_dicts,
+                                dicts,
+                                remap_local: false,
+                                dir,
+                                prior_dv,
+                            },
                         );
                         if !prior.src.preagg.is_null() && prior.src.can_carry {
                             let can_slice = !repack_rec
@@ -301,9 +330,11 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                     spec,
                                     dir.add(clean_end as usize),
                                     clean_end,
-                                    pw,
-                                    pp,
-                                    gran_cx.cast(),
+                                    crate::preagg::api::build_cube::GranuleCleanInPriorArgs::new(
+                                        pw,
+                                        pp,
+                                        gran_cx.cast(),
+                                    ),
                                 )
                             {
                                 clean_end += 1;
@@ -340,9 +371,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                         spec,
                                         dir.add(stop as usize),
                                         stop,
-                                        pw,
-                                        pp,
-                                        gran_cx.cast(),
+                                        crate::preagg::api::build_cube::GranuleCleanInPriorArgs::new(pw, pp, gran_cx.cast()),
                                     )
                                 {
                                     stop += 1;
@@ -418,19 +447,21 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                             prior_dv
                         };
                         if sift_preagg_image_deletes_preserved(
-                            index,
-                            img_reuse,
-                            p.cast(),
-                            img_dv.cast(),
-                            base_g,
-                            input.dv.cast(),
-                            base.cast(),
-                            spec.cast(),
-                            input.cd_map,
-                            input.local_dicts,
-                            predicate.attrs,
-                            start,
-                            img_stop,
+                            SiftPreaggImageDeletesPreservedArgs {
+                                index,
+                                old_rec: img_reuse,
+                                part: p.cast(),
+                                old: img_dv.cast(),
+                                base_g,
+                                dv: input.dv.cast(),
+                                base: base.cast(),
+                                spec: spec.cast(),
+                                cd_map: input.cd_map,
+                                local_dicts: input.local_dicts,
+                                pred_attrs: predicate.attrs,
+                                start,
+                                stop: img_stop,
+                            },
                         ) {
                             img_ok = true;
                             let mut c = -1;
@@ -530,18 +561,18 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     } else {
                         sift_derived_granule_record(previous, (*desc).part_gen, g)
                     };
-                    ensure_prior_source(
-                        &mut prior,
+                    ensure_prior_source(crate::preagg::api::build_cube::EnsurePriorSourceArgs {
+                        cache: &mut prior,
                         index,
                         r,
                         spec,
-                        &mut *build,
-                        input.local_dicts,
+                        build: &mut *build,
+                        local: input.local_dicts,
                         dicts,
-                        !images.is_null(),
+                        remap_local: !images.is_null(),
                         dir,
                         prior_dv,
-                    );
+                    });
                 }
                 if !batch_cd.is_null() {
                     *batch_cd.add(slot as usize) = cur_cd;
@@ -554,17 +585,17 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     let pslot_dv = if prior.src.batch_dv { pslot } else { g };
                     let prior_clean = cd_equal(sift_preagg_cd_slot(prior.src.cd, pslot), cur_cd)
                         && (sift_dv_granule_equal(prior.src.dv, pslot_dv, input.dv, g)
-                            || sift_preagg_dv_diff_excluded(
-                                (&raw const input).cast(),
+                            || sift_preagg_dv_diff_excluded(SiftPreaggDvDiffExcludedArgs {
+                                input: (&raw const input).cast(),
                                 gd,
                                 g,
-                                prior.src.dv.cast(),
-                                pslot_dv,
-                                input.dv.cast(),
+                                prior_dv: prior.src.dv.cast(),
+                                prior_slot: pslot_dv,
+                                cur_dv: input.dv.cast(),
                                 pred_want,
                                 pred_phys,
-                                gran_cx.cast(),
-                            ));
+                                gran_cx: gran_cx.cast(),
+                            }));
                     MemoryContextSwitchTo(gran_cx.cast());
                     if prior_clean
                         && (prior.src.lookup.is_null()
@@ -600,25 +631,25 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                 !prior.src.lookup_current,
                             )
                         } else {
-                            sift_preagg_v2_copy_granule(
-                                pa,
-                                index,
-                                prior.src.preagg,
-                                prior.src.section,
-                                pslot,
-                                slot,
+                            sift_preagg_v2_copy_granule(SiftPreaggV2CopyGranuleArgs {
+                                b: pa,
+                                rel: index,
+                                src: prior.src.preagg,
+                                sec: prior.src.section,
+                                from: pslot,
+                                to: slot,
                                 gd,
-                                if !images.is_null() {
+                                map_key: if !images.is_null() {
                                     Some(sift_preagg_remap_prior_image_key)
                                 } else {
                                     None
                                 },
-                                if !images.is_null() {
+                                arg: if !images.is_null() {
                                     (&raw mut remap_ctx).cast()
                                 } else {
                                     ptr::null_mut()
                                 },
-                            )
+                            })
                         };
                         copied_rows += u64::from((*gd).nrows);
                         reused = true;
@@ -647,22 +678,22 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 }
                 if !reused {
                     MemoryContextSwitchTo(gran_cx.cast());
-                    complete &= sift_preagg_add_granule(
+                    complete &= sift_preagg_add_granule(SiftPreaggAddGranuleArgs {
                         pa,
                         stream,
-                        lookup.cast(),
+                        lookup: lookup.cast(),
                         g,
                         slot,
                         gd,
-                        (&raw const input).cast(),
-                        spec.cast(),
+                        input: (&raw const input).cast(),
+                        spec: spec.cast(),
                         want,
                         phys_want,
                         pred_want,
                         pred_phys,
                         dicts,
-                        images.cast(),
-                    );
+                        images: images.cast(),
+                    });
                     (*build).granules_read += 1;
                     (*build).base_rows_rescanned += u64::from((*gd).nrows);
                     #[cfg(feature = "testing")]
@@ -737,17 +768,17 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 if emit_part_partials {
                     partials.data = sift_preagg_v2_finish_ng(pa, g - start, &mut partials.len);
                     if sink.is_null() {
-                        rollup_partials_into(
+                        rollup_partials_into(RollupPartialsIntoArgs {
                             index,
                             spec,
                             dicts,
-                            g - start,
+                            ng: g - start,
                             rows,
-                            (*part).hdr.granule_rows,
-                            (*desc).level,
-                            &mut partials,
-                            &mut sec,
-                        );
+                            granule_rows: (*part).hdr.granule_rows,
+                            level: (*desc).level,
+                            partials: &mut partials,
+                            sec: &mut sec,
+                        });
                     }
                 } else {
                     sec.data = sift_preagg_v2_finish_ng(pa, g - start, &mut sec.len);
@@ -802,17 +833,17 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             };
             if !staged {
                 if part_partials && !partials.data.is_null() && sec.data.is_null() {
-                    rollup_partials_into(
+                    rollup_partials_into(RollupPartialsIntoArgs {
                         index,
                         spec,
                         dicts,
-                        g - start,
+                        ng: g - start,
                         rows,
-                        (*part).hdr.granule_rows,
-                        (*desc).level,
-                        &mut partials,
-                        &mut sec,
-                    );
+                        granule_rows: (*part).hdr.granule_rows,
+                        level: (*desc).level,
+                        partials: &mut partials,
+                        sec: &mut sec,
+                    });
                 }
                 let cube_elems = if !pa.is_null() {
                     sift_preagg_v2_cube_elems(pa)
@@ -828,24 +859,24 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 } else {
                     rows
                 };
-                write_cube(
+                write_cube(crate::preagg::api::build_idx::WriteCubeArgs {
                     index,
                     spec,
-                    &input,
+                    input: &input,
                     dicts,
                     dir,
                     sec,
                     partials,
                     raw_sec,
-                    batch_cd,
+                    cd_digests: batch_cd,
                     desc,
-                    batch_record,
-                    g - start,
+                    record: batch_record,
+                    ng: g - start,
                     rows,
                     cube_elems,
                     member_rows,
                     build,
-                );
+                });
             }
             if partials.tag == sift_f2_wire::tags::SiftSectionTag::SecLookupDeps as u16
                 && partials.fill.is_some()

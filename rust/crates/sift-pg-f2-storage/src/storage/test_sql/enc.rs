@@ -26,7 +26,6 @@ use crate::f2::storage::test_sql::host::{
     F2T_FROZEN_XID, SqlRet, arg_bool, arg_i32, arg_string, check_st, err_param,
 };
 use core::ffi::{c_char, c_int};
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
@@ -36,6 +35,7 @@ use sift_abi::agg::{
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::zero::FromZeros;
 const F2T_CHINT_LIST: u8 = 7;
 pub(super) use crate::f2::consts::F2T_VEC_WORDS;
 pub(super) use crate::f2::storage::abi::consts::{F2T_VEC_LEN, F2T_VEC_PAD};
@@ -148,7 +148,7 @@ fn vec_type_for(kind: &str, narrow: bool) -> c_int {
                 SVEC_I64
             }
         }
-    }) as c_int
+    }) as i32
 }
 fn elem_size(t: c_int) -> usize {
     match t as u32 {
@@ -167,8 +167,8 @@ pub(super) fn encode_and_open_one(
     let tid: Vec<u64> = (0..n)
         .map(|r| (((r / 100) as u64) << 16) | ((r % 100 + 1) as u64))
         .collect();
-    let mut gin: CGranuleIn = unsafe { zeroed() };
-    gin.nrows = n as c_int;
+    let mut gin: CGranuleIn = FromZeros::new_zeroed();
+    gin.nrows = n as i32;
     gin.ncols = 1;
     gin.compress_alg = alg;
     gin.tier = tier;
@@ -196,7 +196,7 @@ pub(super) fn encode_and_open_one(
         }
         v
     };
-    let mut view: CGranuleView = unsafe { zeroed() };
+    let mut view: CGranuleView = FromZeros::new_zeroed();
     let st2 = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             sift_rs_granule_open(raw.as_ptr().cast(), desc.data_len, &desc, &mut view)
@@ -383,7 +383,7 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         }
         let sp: Vec<*const c_char> = gs.iter().map(|b| b.as_ptr().cast()).collect();
         let slen: Vec<u32> = gs.iter().map(|b| b.len() as u32).collect();
-        let mut col: CColIn = zeroed();
+        let mut col: CColIn = FromZeros::new_zeroed();
         col.kind = if kind == "f8" {
             SIFT_CELL_F8 as i32
         } else if is_str_kind {
@@ -417,7 +417,7 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         };
         col.scale = 2;
         let (_raw, _desc, v) = encode_and_open_one(&col, nu, alg, tier)?;
-        let mut ck: CChunk = zeroed();
+        let mut ck: CChunk = FromZeros::new_zeroed();
         sift_r3_chunk_open(&v, 1, &mut ck)?;
         let mut legacy = true;
         if col.kind == SIFT_CELL_INT as i32 {
@@ -435,7 +435,7 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                 legacy &= on[r] == isnull[r] && (on[r] || o[r].to_bits() == gf[r].to_bits());
             }
         } else {
-            let mut o: Vec<CStrCell> = vec![zeroed(); nu];
+            let mut o: Vec<CStrCell> = vec![FromZeros::new_zeroed(); nu];
             sift_rs_granule_strs_range(&v, 0, 0, n, true, o.as_mut_ptr())?;
             for r in 0..nu {
                 let eq = o[r].isnull == isnull[r]
@@ -460,13 +460,13 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         if kind != "list" {
             let mut types = vec![vec_type_for(&kind, narrow)];
             if ck.enc == SIFT_CENC_DICT_CODE {
-                types.push(SVEC_DICT32 as c_int);
+                types.push(SVEC_DICT32 as i32);
             }
             let cref_flags = (*ck.ref_).flags;
             for vt in types {
                 let mut dbuf = vec![0u64; (F2T_VEC_LEN * 16 + F2T_VEC_PAD) / 8 + 16];
                 let mut vbuf = vec![0u64; F2T_VEC_WORDS + 8];
-                let mut dst: CSiftVec = zeroed();
+                let mut dst: CSiftVec = FromZeros::new_zeroed();
                 dst.vtype = vt;
                 dst.data = dbuf.as_mut_ptr().cast();
                 dst.valid = vbuf.as_mut_ptr();
@@ -505,7 +505,7 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                 }
             }
         } else {
-            let mut lay: CArrayLayout = zeroed();
+            let mut lay: CArrayLayout = FromZeros::new_zeroed();
             let mut ok = false;
             sift_r3_granule_array_layout_valid(&v, 0, &mut lay, ptr::null_mut(), &mut ok)?;
             vec_ok = ok && lay.n_parents == nu as u32;

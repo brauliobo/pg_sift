@@ -53,7 +53,7 @@ pub fn start_scan(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), SiftErr
             let it = exec::iter_begin(sh, plan, 1)?;
             let mk = &mut *hyb_matches_ptr(&*ptr);
             mk.it = it;
-            mk.word = SIFT_OFFMASK_WORDS as c_int;
+            mk.word = SIFT_OFFMASK_WORDS as i32;
         } else if hybrid_runtime_route(sh, false)? {
             let (dir2, ranked, scored, ties, k, exact_quals, host, is_table, plan2) = (
                 (*ptr).dir,

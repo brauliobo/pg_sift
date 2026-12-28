@@ -8,7 +8,8 @@ use crate::f2::storage::compact::dict::CPartDict;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::runner::hybrid::dict_api::hyb_adopt_codecs_try;
 use crate::f2::storage::compact::runner::hybrid::point_api::{
-    hyb_point_col_collect_try, hyb_point_col_put_try,
+    HybPointColCollectTryArgs, HybPointColPutTryArgs, hyb_point_col_collect_try,
+    hyb_point_col_put_try,
 };
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::part::point_dir::{CPointCol, CPointDir};
@@ -72,16 +73,29 @@ use crate::f2::storage::build::delta_hooks::{
     sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values,
 };
 use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
-fn build_col_dict_inner(
+struct BuildColDictInnerArgs<'a0, 'a1, 'a2> {
     rel: *mut HostRel,
-    cins: &[CSiftHybridIn],
+    cins: &'a0 [CSiftHybridIn],
     dp: *mut CSiftHybridDictPlan,
     c: c_int,
-    eitems: &[CSiftHybEpochInfo],
+    eitems: &'a1 [CSiftHybEpochInfo],
     est_nn: u64,
     need_pass_dict: bool,
     need_codes: bool,
-    php: &[bool],
+    php: &'a2 [bool],
+}
+fn build_col_dict_inner(
+    BuildColDictInnerArgs {
+        rel,
+        cins,
+        dp,
+        c,
+        eitems,
+        est_nn,
+        need_pass_dict,
+        need_codes,
+        php,
+    }: BuildColDictInnerArgs<'_, '_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let np = cins.len();
@@ -225,25 +239,45 @@ fn preagg_cubes_need_col(
     let sks_r: Vec<&[(u16, u16)]> = sks_own.iter().map(Vec::as_slice).collect();
     cubes_read_str_codes(&flags, &enum_leaves, &dims_r, &dists_r, &sks_r, col)
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsHybBuildDictPlanFullArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) in_parts: *const CSiftHybridIn,
+    pub(crate) ngens: c_int,
+    pub(crate) spec: *const CSiftPartSpec,
+    pub(crate) dp: *mut CSiftHybridDictPlan,
+    pub(crate) he: *const CSiftHybEpochs,
+    pub(crate) dom_has_pass: bool,
+    pub(crate) part_has_pass: *const bool,
+    pub(crate) has_preagg: bool,
+    pub(crate) pa_cubes: *const SiftPreaggCubeDesc,
+    pub(crate) pa_sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
+    pub(crate) pa_ncubes: c_int,
+    pub(crate) der_cubes: *const SiftPreaggCubeDesc,
+    pub(crate) der_sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
+    pub(crate) der_ncubes: c_int,
+    pub(crate) ok_out: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
-    rel: *mut HostRel,
-    in_parts: *const CSiftHybridIn,
-    ngens: c_int,
-    spec: *const CSiftPartSpec,
-    dp: *mut CSiftHybridDictPlan,
-    he: *const CSiftHybEpochs,
-    dom_has_pass: bool,
-    part_has_pass: *const bool,
-    has_preagg: bool,
-    pa_cubes: *const SiftPreaggCubeDesc,
-    pa_sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
-    pa_ncubes: c_int,
-    der_cubes: *const SiftPreaggCubeDesc,
-    der_sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
-    der_ncubes: c_int,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsHybBuildDictPlanFullArgs {
+        rel,
+        in_parts,
+        ngens,
+        spec,
+        dp,
+        he,
+        dom_has_pass,
+        part_has_pass,
+        has_preagg,
+        pa_cubes,
+        pa_sketches,
+        pa_ncubes,
+        der_cubes,
+        der_sketches,
+        der_ncubes,
+        ok_out,
+        err,
+    }: SiftRsHybBuildDictPlanFullArgs<'_>,
 ) -> SiftStatus {
     let _f = || {
         if spec.is_null() || dp.is_null() || he.is_null() || ok_out.is_null() {
@@ -319,13 +353,7 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                 || preagg_cubes_need_col(der_cubes, der_sketches, der_nc, c as u16);
             let mut dom_d = ptr::null();
             let st = unsafe {
-                sift_f2d_part_dict_load_str_try(
-                    rel,
-                    cins[dom].part,
-                    c as c_int,
-                    &mut dom_d,
-                    &mut eb,
-                )
+                sift_f2d_part_dict_load_str_try(rel, cins[dom].part, c as i32, &mut dom_d, &mut eb)
             };
             sift_pg_base::pg::error::check_status(st, &eb)?;
             if dom_d.is_null() && any_part_has_pass {
@@ -344,16 +372,24 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                 }
                 let mut pd = ptr::null();
                 let st = unsafe {
-                    sift_f2d_part_dict_load_str_try(rel, cins[p].part, c as c_int, &mut pd, &mut eb)
+                    sift_f2d_part_dict_load_str_try(rel, cins[p].part, c as i32, &mut pd, &mut eb)
                 };
                 sift_pg_base::pg::error::check_status(st, &eb)?;
                 if !pd.is_null() {
                     need_pass = true;
                 }
             }
-            if !build_col_dict_inner(
-                rel, cins, dp, c as c_int, eitems, total_rows, need_pass, need_codes, php,
-            )? {
+            if !build_col_dict_inner(BuildColDictInnerArgs {
+                rel,
+                cins,
+                dp,
+                c: c as i32,
+                eitems,
+                est_nn: total_rows,
+                need_pass_dict: need_pass,
+                need_codes,
+                php,
+            })? {
                 return Ok(());
             }
         }
@@ -370,31 +406,50 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
         }
         let dom_rows = cins[dom].d.nrows;
         if dom_rows.saturating_mul(4) >= total_rows || dom_rows >= 500_000 || any_part_has_pass {
-            unsafe { hyb_adopt_codecs_try(rel, cins[dom].part, dp, nc as c_int)? };
+            unsafe { hyb_adopt_codecs_try(rel, cins[dom].part, dp, nc as i32)? };
         }
         unsafe { *ok_out = true };
         Ok(())
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsHybRebuildPointDirFullArgs<'a0> {
+    pub(crate) hx_opaque: *const c_void,
+    pub(crate) in_parts: *const CSiftHybridIn,
+    pub(crate) ngens: c_int,
+    pub(crate) spec: *const CSiftPartSpec,
+    pub(crate) pd: *const CPointDir,
+    pub(crate) grans: *const CSiftHybridOutGran,
+    pub(crate) ng: u32,
+    pub(crate) nrows: u64,
+    pub(crate) part_bytes: u64,
+    pub(crate) rew_dicts: *mut c_void,
+    pub(crate) pcx: *mut c_void,
+    pub(crate) body: *mut c_void,
+    pub(crate) body_data: *const *const u8,
+    pub(crate) body_len: &'a0 c_int,
+    pub(crate) out_buf: *mut CPartBuf,
+    pub(crate) ok_out: *mut bool,
+}
 pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
-    hx_opaque: *const c_void,
-    in_parts: *const CSiftHybridIn,
-    ngens: c_int,
-    spec: *const CSiftPartSpec,
-    pd: *const CPointDir,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
-    nrows: u64,
-    part_bytes: u64,
-    rew_dicts: *mut c_void,
-    pcx: *mut c_void,
-    body: *mut c_void,
-    body_data: *const *const u8,
-    body_len: &c_int,
-    out_buf: *mut CPartBuf,
-    ok_out: *mut bool,
+    SiftRsHybRebuildPointDirFullArgs {
+        hx_opaque,
+        in_parts,
+        ngens,
+        spec,
+        pd,
+        grans,
+        ng,
+        nrows,
+        part_bytes,
+        rew_dicts,
+        pcx,
+        body,
+        body_data,
+        body_len,
+        out_buf,
+        ok_out,
+    }: SiftRsHybRebuildPointDirFullArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         if spec.is_null() || pd.is_null() || out_buf.is_null() || ok_out.is_null() {
@@ -459,32 +514,32 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
                 want[usize::from(src.leaves[i])] = true;
             }
             let mut nseen = 0u32;
-            hyb_point_col_collect_try(
-                hx_opaque,
+            hyb_point_col_collect_try(HybPointColCollectTryArgs {
+                hx_p: hx_opaque,
                 grans,
                 ng,
-                rew_dicts,
-                pcx,
+                rew_dicts_p: rew_dicts,
+                pcx_p: pcx,
                 src,
-                want.as_mut_ptr(),
-                raw_h.as_mut_ptr(),
-                raw_r.as_mut_ptr(),
-                &mut nseen,
-            )?;
+                want: want.as_mut_ptr(),
+                raw_h: raw_h.as_mut_ptr(),
+                raw_r: raw_r.as_mut_ptr(),
+                nseen_out: &mut nseen,
+            })?;
             if nseen > 0 && kept.len() < SIFT_POINT_MAX_COLS {
                 let mut col_out = CPointCol::default();
                 let mut col_kept = false;
-                hyb_point_col_put_try(
-                    raw_h.as_ptr(),
-                    raw_r.as_ptr(),
+                hyb_point_col_put_try(HybPointColPutTryArgs {
+                    raw_h: raw_h.as_ptr(),
+                    raw_r: raw_r.as_ptr(),
                     nseen,
                     part_bytes,
-                    &mut spent,
-                    body,
+                    spent_inout: &mut spent,
+                    body_p: body,
                     src,
-                    &mut col_out,
-                    &mut col_kept,
-                )?;
+                    col_out: &mut col_out,
+                    kept_out: &mut col_kept,
+                })?;
                 if col_kept {
                     let mut raw_col = [0u8; 32];
                     ptr::copy_nonoverlapping(

@@ -1,14 +1,27 @@
 use super::unspill::{ensure_l1_excl, fold_months_leaves};
 use super::*;
-unsafe fn merge_gran_tables(
+use sift_pg_base::zero::FromZeros;
+struct MergeGranTablesArgs<'a0> {
     dst_all: *mut SiftScopeCubeAccC,
     dst_months: *mut SiftScopeMonthTableC,
     dst_days: *mut SiftScopeDayTableC,
     sh: SiftScopeShapeC,
     ht: bool,
     fold_months: bool,
-    gcr: &SiftScopeGranCubeC,
+    gcr: &'a0 SiftScopeGranCubeC,
     err: *mut SiftErrBuf,
+}
+unsafe fn merge_gran_tables(
+    MergeGranTablesArgs {
+        dst_all,
+        dst_months,
+        dst_days,
+        sh,
+        ht,
+        fold_months,
+        gcr,
+        err,
+    }: MergeGranTablesArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(sift_rs_f2a_scube_merge(dst_all, gcr.all, gcr.map, err));
@@ -113,29 +126,29 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
         crate::try_status!(unsafe { ensure_l1_excl(&v, &sp, k, err) });
         let l1e = unsafe { (*k).l1_excl };
         crate::try_status!(unsafe {
-            merge_gran_tables(
-                &mut (*l1e).all,
-                &mut (*l1e).months,
-                &mut (*l1e).days,
+            merge_gran_tables(MergeGranTablesArgs {
+                dst_all: &mut (*l1e).all,
+                dst_months: &mut (*l1e).months,
+                dst_days: &mut (*l1e).days,
                 sh,
                 ht,
-                true,
+                fold_months: true,
                 gcr,
                 err,
-            )
+            })
         });
     } else {
         crate::try_status!(unsafe {
-            merge_gran_tables(
-                &mut (*k).l1_all,
-                &mut (*k).l1_months,
-                &mut (*k).l1_days,
+            merge_gran_tables(MergeGranTablesArgs {
+                dst_all: &mut (*k).l1_all,
+                dst_months: &mut (*k).l1_months,
+                dst_days: &mut (*k).l1_days,
                 sh,
                 ht,
-                !rdm,
+                fold_months: !rdm,
                 gcr,
                 err,
-            )
+            })
         });
         if ht && !gcr.months.is_null() {
             if !rdm {
@@ -188,15 +201,28 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
     }
     SiftStatus::Ok
 }
+#[derive(Debug)]
+pub struct SiftRsF2aSbldFoldMembersArgs<'a0, 'a1> {
+    pub b: &'a0 mut crate::cube::abi::RustScopeBuild,
+    pub rows: *const SiftScopeRowsC,
+    pub map: *const SiftScopeDictMapC,
+    pub runs: *const SiftMemberRunC,
+    pub nruns: u32,
+    pub nuniq: u32,
+    pub out: &'a1 mut *mut SiftMemberFoldC,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_sbld_fold_members(
-    b: &mut crate::cube::abi::RustScopeBuild,
-    rows: *const SiftScopeRowsC,
-    map: *const SiftScopeDictMapC,
-    runs: *const SiftMemberRunC,
-    nruns: u32,
-    nuniq: u32,
-    out: &mut *mut SiftMemberFoldC,
-    err: *mut SiftErrBuf,
+    SiftRsF2aSbldFoldMembersArgs {
+        b,
+        rows,
+        map,
+        runs,
+        nruns,
+        nuniq,
+        out,
+        err,
+    }: SiftRsF2aSbldFoldMembersArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (v, sp, rr) = {
@@ -282,15 +308,27 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
                             &r,
                             1,
                             map,
-                            sp.bin_cut_ptr,
-                            err,
+                            SiftRsF2aSmonthAddRowsArgs {
+                                bin_cut: sp.bin_cut_ptr,
+                                err,
+                            },
                         );
                         if !status.is_ok() {
                             break;
                         }
                     }
-                    status =
-                        sift_rs_f2a_sday_add_rows(dy, sh, &*rows, &r, 1, map, sp.bin_cut_ptr, err);
+                    status = sift_rs_f2a_sday_add_rows(
+                        dy,
+                        sh,
+                        &*rows,
+                        &r,
+                        1,
+                        map,
+                        SiftRsF2aSdayAddRowsArgs {
+                            bin_cut: sp.bin_cut_ptr,
+                            err,
+                        },
+                    );
                     if !status.is_ok() {
                         break;
                     }
@@ -370,8 +408,10 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
                     rids.as_ptr(),
                     len,
                     map,
-                    sp.bin_cut_ptr,
-                    err,
+                    SiftRsF2aSmonthAddRowsArgs {
+                        bin_cut: sp.bin_cut_ptr,
+                        err
+                    }
                 ));
                 crate::try_status!(sift_rs_f2a_sday_add_rows(
                     &mut (*l1e).days,
@@ -380,8 +420,10 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
                     rids.as_ptr(),
                     len,
                     map,
-                    sp.bin_cut_ptr,
-                    err,
+                    SiftRsF2aSdayAddRowsArgs {
+                        bin_cut: sp.bin_cut_ptr,
+                        err
+                    }
                 ));
             }
         }
@@ -446,8 +488,10 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
                 sel,
                 nsel,
                 map,
-                sp.bin_cut_ptr,
-                err,
+                SiftRsF2aSmonthAddRowsArgs {
+                    bin_cut: sp.bin_cut_ptr,
+                    err
+                }
             ));
             crate::try_status!(sift_rs_f2a_sday_add_rows(
                 &mut (*l1e).days,
@@ -456,8 +500,10 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
                 sel,
                 nsel,
                 ptr::null(),
-                sp.bin_cut_ptr,
-                err,
+                SiftRsF2aSdayAddRowsArgs {
+                    bin_cut: sp.bin_cut_ptr,
+                    err
+                }
             ));
             if !rr.time.is_null() {
                 for &er in sift_pg_base::guard::opt_slice(sel, nsel as usize) {
@@ -471,8 +517,10 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
                             &er,
                             1,
                             ptr::null(),
-                            sp.bin_cut_ptr,
-                            err,
+                            SiftRsF2aSmonthAddRowsArgs {
+                                bin_cut: sp.bin_cut_ptr,
+                                err
+                            }
                         ));
                     }
                 }
@@ -532,8 +580,8 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
             let dim_mask = (hdr_word & 0xFFFF) as u16;
             let hdr_flags = (hdr_word >> 16) as u16;
             let has_t = (hdr_flags & 1) != 0;
-            let mut sr = MaybeUninit::<SiftScopeRowsC>::zeroed();
-            let sr = sr.assume_init_mut();
+            let mut sr: SiftScopeRowsC = FromZeros::new_zeroed();
+            let sr = &mut sr;
             if has_t {
                 let mut ts_bytes = [0u8; 8];
                 c.get_bytes(&mut ts_bytes);
@@ -604,8 +652,10 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
                         ptr::null(),
                         1,
                         ptr::null(),
-                        sp.bin_cut_ptr,
-                        err,
+                        SiftRsF2aSmonthAddRowsArgs {
+                            bin_cut: sp.bin_cut_ptr,
+                            err
+                        }
                     ));
                 }
                 if !rdm || !sift_day_time_ok(ts) {
@@ -616,8 +666,10 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
                         ptr::null(),
                         1,
                         ptr::null(),
-                        sp.bin_cut_ptr,
-                        err,
+                        SiftRsF2aSmonthAddRowsArgs {
+                            bin_cut: sp.bin_cut_ptr,
+                            err
+                        }
                     ));
                 }
                 crate::try_status!(sift_rs_f2a_sday_add_rows(
@@ -627,8 +679,10 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
                     ptr::null(),
                     1,
                     ptr::null(),
-                    sp.bin_cut_ptr,
-                    err,
+                    SiftRsF2aSdayAddRowsArgs {
+                        bin_cut: sp.bin_cut_ptr,
+                        err
+                    }
                 ));
             }
         }

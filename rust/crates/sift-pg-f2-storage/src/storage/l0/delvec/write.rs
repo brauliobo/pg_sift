@@ -485,7 +485,7 @@ pub(crate) fn dv_write_streams_body_impl(
         let flush_q = |q: &[CDvQPage], nq: &mut usize| -> Result<(), SiftError> {
             if *nq > 0 {
                 let mut eb2 = SiftErrBuf::default();
-                let st = sift_r3_dv_write_fn_try(write_fn, rel, q.as_ptr(), *nq as c_int, &mut eb2);
+                let st = sift_r3_dv_write_fn_try(write_fn, rel, q.as_ptr(), *nq as i32, &mut eb2);
                 *nq = 0;
                 sift_pg_base::pg::error::check_status(st, &eb2)?;
             }
@@ -524,7 +524,7 @@ pub(crate) fn dv_write_streams_body_impl(
                         rel,
                         npages,
                         exts.as_mut_ptr(),
-                        SIFT_DV_MAX_EXTENTS as c_int,
+                        SIFT_DV_MAX_EXTENTS as i32,
                         output,
                         eb,
                     )

@@ -285,19 +285,18 @@ pub fn br_unary(b: &[u8], bp: &mut u64, nbits: u64) -> Option<u32> {
 
 /// Decoded random-access view over one Format 4+ positional block (`SiftPosBlk`).
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct PosBlk {
     data: Vec<u8>,
     nbits: u64,
     k: usize,
     raw: bool,
     wf: usize,
-    multi: u32,
+    _multi: u32,
     kr: usize,
     first_bp: u64,
     rb: u64,
     ub: u64,
-    end_bp: u64,
+    _end_bp: u64,
     cnt: [u32; SIFT_POS_EVERY],
     gofs: [u64; SIFT_POS_EVERY + 1],
 }
@@ -347,12 +346,12 @@ impl PosBlk {
                 k,
                 raw: true,
                 wf: 0,
-                multi: 0,
+                _multi: 0,
                 kr: 0,
                 first_bp: 0,
                 rb: 0,
                 ub: 0,
-                end_bp: nbits,
+                _end_bp: nbits,
                 cnt,
                 gofs,
             });
@@ -420,12 +419,12 @@ impl PosBlk {
             k,
             raw: false,
             wf,
-            multi,
+            _multi: multi,
             kr,
             first_bp,
             rb,
             ub,
-            end_bp,
+            _end_bp: end_bp,
             cnt,
             gofs,
         })

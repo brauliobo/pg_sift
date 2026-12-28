@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                 });
             }
             _ => {
-                pg_global::call(|eb| run_worker_body_rs(a, b, c, u0 as u32, u1 as c_int, eb));
+                pg_global::call(|eb| run_worker_body_rs(a, b, c, u0 as u32, u1 as i32, eb));
             }
         }
     }

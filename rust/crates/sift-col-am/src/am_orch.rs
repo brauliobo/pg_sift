@@ -252,18 +252,32 @@ pub const fn resolve_sql_major(
     }
 }
 
+#[derive(Debug)]
+pub struct ChainRootMemoHitArgs {
+    pub roots_read: bool,
+    pub memo_rel: u32,
+    pub rel: u32,
+    pub memo_relnum: u32,
+    pub relnum: u32,
+    pub memo_blk: u32,
+    pub blk: u32,
+    pub memo_cid: u32,
+    pub cid: u32,
+}
 /// Evaluates whether a `SiftChainRoots` memo cache hit applies for `(rel, relnumber, blk, cid)`.
 #[inline]
 pub const fn chain_root_memo_hit(
-    roots_read: bool,
-    memo_rel: u32,
-    rel: u32,
-    memo_relnum: u32,
-    relnum: u32,
-    memo_blk: u32,
-    blk: u32,
-    memo_cid: u32,
-    cid: u32,
+    ChainRootMemoHitArgs {
+        roots_read,
+        memo_rel,
+        rel,
+        memo_relnum,
+        relnum,
+        memo_blk,
+        blk,
+        memo_cid,
+        cid,
+    }: ChainRootMemoHitArgs,
 ) -> bool {
     roots_read && memo_rel == rel && memo_relnum == relnum && memo_blk == blk && memo_cid == cid
 }

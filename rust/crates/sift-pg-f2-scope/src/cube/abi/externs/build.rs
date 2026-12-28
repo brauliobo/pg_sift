@@ -1,4 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use crate::cube::abi::*;
 use crate::f2::cube::{palloc, set_err, stringinfo_new};
 use core::ptr;
@@ -154,17 +153,32 @@ pub unsafe fn sift_f2a_mpost_map_gidx(msrc: *const SiftScopeMergeSrcC, gidx: u32
         sift_f2a_src_map_gidx(m.part_gidx_map.cast(), m.npart_gidx_map, m.gidx_shift, gidx)
     }
 }
+#[derive(Debug)]
+pub struct SiftF2aMergeJobMpostInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    pub job_v: *const SiftScopeMergeJobC,
+    pub nsrc: &'a0 mut u32,
+    pub srcs_out: &'a1 mut *const *const c_void,
+    pub metas_out: &'a2 mut *const *const SiftScopeMetaC,
+    pub part_source: &'a3 mut *const c_void,
+    pub has_part_source: &'a4 mut bool,
+    pub parts: &'a5 mut *const SiftScopePartMapEntryC,
+    pub part_ids: &'a6 mut *const u64,
+    pub nparts: &'a7 mut u32,
+    pub err: &'a8 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2a_merge_job_mpost_info(
-    job_v: *const SiftScopeMergeJobC,
-    nsrc: &mut u32,
-    srcs_out: &mut *const *const c_void,
-    metas_out: &mut *const *const SiftScopeMetaC,
-    part_source: &mut *const c_void,
-    has_part_source: &mut bool,
-    parts: &mut *const SiftScopePartMapEntryC,
-    part_ids: &mut *const u64,
-    nparts: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftF2aMergeJobMpostInfoArgs {
+        job_v,
+        nsrc,
+        srcs_out,
+        metas_out,
+        part_source,
+        has_part_source,
+        parts,
+        part_ids,
+        nparts,
+        err,
+    }: SiftF2aMergeJobMpostInfoArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let job = &*job_v;

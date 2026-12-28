@@ -662,7 +662,6 @@ pub fn walk_owner_tree_ops(
         generation: root.generation,
     };
 
-    #[allow(clippy::too_many_arguments)]
     fn walk_rec(
         oref: OwnerRef,
         level: u8,

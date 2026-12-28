@@ -6,15 +6,27 @@ use crate::f2::storage::granule::core::{sift_rs_granule_ints, sift_rs_granule_ti
 use core::ffi::c_int;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
-fn try_morton_cluster(
-    rb: &mut CRowBuf,
-    spec: &CPartSpec,
+struct TryMortonClusterArgs<'a0, 'a1> {
+    rb: &'a0 mut CRowBuf,
+    spec: &'a1 CPartSpec,
     orig_kinds: *const c_int,
     g0: usize,
     e_avg: f64,
     best_lo: usize,
     best_hi: usize,
     cross_out: *mut bool,
+}
+fn try_morton_cluster(
+    TryMortonClusterArgs {
+        rb,
+        spec,
+        orig_kinds,
+        g0,
+        e_avg,
+        best_lo,
+        best_hi,
+        cross_out,
+    }: TryMortonClusterArgs<'_, '_>,
 ) -> Result<c_int, SiftError> {
     let mut mcols = [0usize; SIFT_CLUSTER_MAX_COLS];
     let mncols = morton_cols(rb, spec, orig_kinds, &mut mcols);
@@ -23,7 +35,7 @@ fn try_morton_cluster(
     }
     let mut scols = [0usize; SIFT_CLUSTER_MAX_COLS];
     let ndv_cap = if spec.nsort > 0 {
-        (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as c_int
+        (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as i32
     } else {
         SIFT_CLUSTER_MAX_NDV
     };
@@ -155,8 +167,16 @@ fn cluster_internal(
         let (groups, max_run, best_lo, best_hi) = group_stats(rb, spec);
         let e_avg = (rb.n as f64) / (groups as f64);
         if allow_morton && gate.is_null() && (rb.n as usize) > g0 && max_run > g0 {
-            let mr =
-                try_morton_cluster(rb, spec, orig_kinds, g0, e_avg, best_lo, best_hi, cross_out)?;
+            let mr = try_morton_cluster(TryMortonClusterArgs {
+                rb,
+                spec,
+                orig_kinds,
+                g0,
+                e_avg,
+                best_lo,
+                best_hi,
+                cross_out,
+            })?;
             if mr >= 0 {
                 return Ok(mr > 0);
             }
@@ -166,7 +186,7 @@ fn cluster_internal(
         }
         let mut cols = [0usize; SIFT_CLUSTER_MAX_COLS];
         let ndv_cap = if spec.nsort > 0 {
-            (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as c_int
+            (SIFT_CLUSTER_MAX_NDV as f64).min(e_avg / 2.0) as i32
         } else {
             SIFT_CLUSTER_MAX_NDV
         };
@@ -203,7 +223,7 @@ fn cluster_internal(
         }
         if moved && (!trial || g0 < rb.n as usize) {
             for (r, slot) in perm.iter_mut().enumerate() {
-                *slot = r as c_int;
+                *slot = r as i32;
             }
             let p = ClusterPlan {
                 rb,
@@ -237,7 +257,7 @@ fn granule_key_range_impl(
         out.phi.fill(0);
         let mut tids = vec![0u64; n.max(1)];
         let mut eb = SiftErrBuf::default();
-        sift_rs_granule_tids_head(v, n as c_int, tids.as_mut_ptr())?;
+        sift_rs_granule_tids_head(v, n as i32, tids.as_mut_ptr())?;
         let mut ints: [Vec<i64>; SIFT_KEY_ORDER_MAX] = Default::default();
         let mut nulls: [Vec<bool>; SIFT_KEY_ORDER_MAX] = Default::default();
         for k in 0..nint {
@@ -281,15 +301,28 @@ fn granule_key_range_impl(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftR3RowbufClusterExArgs {
+    pub rb: *mut CRowBuf,
+    pub spec: *const CPartSpec,
+    pub tier: c_int,
+    pub gate: *mut CClusterGate,
+    pub orig_kinds: *const c_int,
+    pub allow_morton: bool,
+    pub cross_out: *mut bool,
+    pub moved_out: *mut bool,
+}
 pub unsafe fn sift_r3_rowbuf_cluster_ex(
-    rb: *mut CRowBuf,
-    spec: *const CPartSpec,
-    tier: c_int,
-    gate: *mut CClusterGate,
-    orig_kinds: *const c_int,
-    allow_morton: bool,
-    cross_out: *mut bool,
-    moved_out: *mut bool,
+    SiftR3RowbufClusterExArgs {
+        rb,
+        spec,
+        tier,
+        gate,
+        orig_kinds,
+        allow_morton,
+        cross_out,
+        moved_out,
+    }: SiftR3RowbufClusterExArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let moved = cluster_internal(

@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn add_nonnull_sec(
     secs: *mut CSecInput,
     nsec: &mut c_int,
@@ -15,7 +16,7 @@ pub(crate) fn part_rows_writer_finish_impl(
 ) -> Result<CPartDesc, SiftError> {
     let w = unsafe { &mut *w_ptr };
     let old = unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
-    let mut desc: CPartDesc = unsafe { core::mem::zeroed() };
+    let mut desc: CPartDesc = FromZeros::new_zeroed();
     let res = (|| -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::default();
         if !w.inited || w.nrows < 1 {
@@ -46,21 +47,21 @@ pub(crate) fn part_rows_writer_finish_impl(
         };
         let rc = unsafe { sift_r3_gpw_encode_schema_init_try(&mut schema, &mut eb) };
         sift_pg_base::pg::error::check_status(rc, &eb)?;
-        part_encode_schema_impl(
-            &mut schema,
-            w.nc,
-            batch.map_or(w.col_tmpl, |r| r.cols),
-            ptr::null(),
-            w.sort_cols.as_ptr(),
-            w.sort_flags.as_ptr(),
-            w.nsort,
-            w.promos,
-            w.npromo,
-            batch.map_or(ptr::null(), |r| r.col_ids.cast()),
-            batch.map_or(0, |r| r.ncol_ids),
-            batch.is_some_and(|r| r.defaults_len > 0),
-            batch.map_or(0, |r| r.defaults_stamp),
-        )?;
+        part_encode_schema_impl(PartEncodeSchemaImplArgs {
+            out: &mut schema,
+            nc: w.nc,
+            cols: batch.map_or(w.col_tmpl, |r| r.cols),
+            kinds: ptr::null(),
+            sort_cols: w.sort_cols.as_ptr(),
+            sort_flags: w.sort_flags.as_ptr(),
+            nsort: w.nsort,
+            promos: w.promos,
+            npromo: w.npromo,
+            col_ids: batch.map_or(ptr::null(), |r| r.col_ids.cast()),
+            ncol_ids: batch.map_or(0, |r| r.ncol_ids),
+            has_defaults: batch.is_some_and(|r| r.defaults_len > 0),
+            defaults_stamp: batch.map_or(0, |r| r.defaults_stamp),
+        })?;
         let mut secs = [CSecInput::default(); 27];
         let mut nsec: c_int = 0;
         let mut pin = CPartIn::default();
@@ -377,17 +378,17 @@ pub(crate) fn part_rows_writer_finish_impl(
             if w.tier >= SIFT_TIER_WARM_L1 || (w.level > 0 && explicit_skip) {
                 let mut ok = false;
                 let rc = unsafe {
-                    sift_r3_gpw_skip_build_try(
+                    sift_r3_gpw_skip_build_try(SiftR3GpwSkipBuildTryArgs {
                         rows,
-                        w.gstart,
-                        w.ng,
-                        w.dicts.cast(),
-                        w.promos,
-                        (&raw mut aux),
-                        &mut skipsec,
-                        &mut ok,
-                        &mut eb,
-                    )
+                        gstart: w.gstart,
+                        ng: w.ng,
+                        dicts: w.dicts.cast(),
+                        promos: w.promos,
+                        aux: (&raw mut aux),
+                        out_buf: &mut skipsec,
+                        ok: &mut ok,
+                        err: &mut eb,
+                    })
                 };
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
                 if ok {
@@ -409,14 +410,16 @@ pub(crate) fn part_rows_writer_finish_impl(
                 let mut ok = false;
                 let rc = unsafe {
                     sift_r3_gpw_point_dir_build_try(
-                        rows,
-                        w.gstart,
-                        w.ng,
-                        w.gdata.len,
-                        &mut pdata,
-                        &mut plen,
-                        &mut ok,
-                        &mut eb,
+                        sift_pg_col::gran::write_stream::SiftR3GpwPointDirBuildTryArgs {
+                            rows,
+                            gstart: w.gstart,
+                            ng: w.ng,
+                            gdata_len: w.gdata.len,
+                            data_out: &mut pdata,
+                            len_out: &mut plen,
+                            ok: &mut ok,
+                            err: &mut eb,
+                        },
                     )
                 };
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
@@ -551,14 +554,16 @@ pub(crate) fn part_rows_writer_finish_impl(
             let mut msec = ptr::null_mut();
             let rc = unsafe {
                 sift_r3_gpw_mstats_finish_try(
-                    w.sum.mstats,
-                    w.dicts,
-                    w.nc,
-                    w.ng as u32,
-                    w.nrows as u64,
-                    &mut mlen,
-                    &mut msec,
-                    &mut eb,
+                    sift_pg_col::gran::write_stream::SiftR3GpwMstatsFinishTryArgs {
+                        ms: w.sum.mstats,
+                        dicts: w.dicts,
+                        nc: w.nc,
+                        ng: w.ng as u32,
+                        nrows: w.nrows as u64,
+                        len_out: &mut mlen,
+                        out: &mut msec,
+                        err: &mut eb,
+                    },
                 )
             };
             w.sum.mstats = ptr::null_mut();

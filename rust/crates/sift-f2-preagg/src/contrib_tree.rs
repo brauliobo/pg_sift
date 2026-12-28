@@ -128,22 +128,39 @@ impl ContribChild {
     }
 }
 
+#[derive(Debug)]
+pub struct SerializeContribSecArgs<'a0, 'a1, 'a2, 'a3> {
+    pub level: u32,
+    pub logical_id: u64,
+    pub derived_gen: u64,
+    pub block_ref: u32,
+    pub nbytes: u32,
+    pub ncubes: u32,
+    pub nmeasures: u32,
+    pub cube_mask: u32,
+    pub stream_caps: u32,
+    pub meas_caps: &'a0 [u32; SIFT_PREAGG_MAX_MEAS],
+    pub key_lo: &'a1 ContribKeyBound,
+    pub key_hi: &'a2 ContribKeyBound,
+    pub children: &'a3 [ContribChild],
+}
 /// Serializes `SEC_PREAGG_CONTRIB` (`SiftPreaggContribSecHdr` + `children`).
-#[allow(clippy::too_many_arguments)]
 pub fn serialize_contrib_sec(
-    level: u32,
-    logical_id: u64,
-    derived_gen: u64,
-    block_ref: u32,
-    nbytes: u32,
-    ncubes: u32,
-    nmeasures: u32,
-    cube_mask: u32,
-    stream_caps: u32,
-    meas_caps: &[u32; SIFT_PREAGG_MAX_MEAS],
-    key_lo: &ContribKeyBound,
-    key_hi: &ContribKeyBound,
-    children: &[ContribChild],
+    SerializeContribSecArgs {
+        level,
+        logical_id,
+        derived_gen,
+        block_ref,
+        nbytes,
+        ncubes,
+        nmeasures,
+        cube_mask,
+        stream_caps,
+        meas_caps,
+        key_lo,
+        key_hi,
+        children,
+    }: SerializeContribSecArgs<'_, '_, '_, '_>,
 ) -> Vec<u8> {
     let total = CONTRIB_HDR_WIRE_LEN + children.len() * CONTRIB_CHILD_WIRE_LEN;
     let mut out = Vec::with_capacity(total);

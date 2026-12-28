@@ -12,9 +12,11 @@ use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid::dict::{CSiftHybEpochs, CSiftHybridDictPlan};
 use crate::f2::storage::compact::hybrid::emit::{CSiftHybridIn, check_granule_codec_bad_inner};
 use crate::f2::storage::compact::hybrid::ops::CSiftChunkRef;
-use crate::f2::storage::compact::runner::hybrid::api::hyb_class_helper_try;
+use crate::f2::storage::compact::runner::hybrid::api::{
+    HybClassHelperTryArgs, hyb_class_helper_try,
+};
 use crate::f2::storage::compact::runner::hybrid::dict_api::{
-    hyb_remap_chunk_try, hyb_remap_encode_col_try,
+    HybRemapChunkTryArgs, HybRemapEncodeColTryArgs, hyb_remap_chunk_try, hyb_remap_encode_col_try,
 };
 use crate::f2::storage::part::tid::{
     CTidHashBuild, sift_tid_hash_build_add, sift_tid_hash_build_begin, sift_tid_hash_build_end,
@@ -29,6 +31,7 @@ use sift_f2_compact::hybrid_ops::{
     RemapChunkRef, build_remap_granule_layout, hybrid_granule_xid_passable,
 };
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 const SIFT_DICT_KIND_SHIFT: u16 = 12;
 fn hyb_class_helper(
     hx_opaque: *const c_void,
@@ -41,27 +44,52 @@ fn hyb_class_helper(
 ) -> Result<(i64, bool, u8), sift_host::SiftError> {
     let (mut i64_v, mut b_v, mut u8_v) = (0i64, false, 0u8);
     unsafe {
-        hyb_class_helper_try(
-            hx_opaque, op, p, g, c, key_lo, key_hi, &mut i64_v, &mut b_v, &mut u8_v,
-        )?;
+        hyb_class_helper_try(HybClassHelperTryArgs {
+            hx_p: hx_opaque,
+            op,
+            p,
+            g,
+            c,
+            key_lo_out: key_lo,
+            key_hi_out: key_hi,
+            i64_out: &mut i64_v,
+            bool_out: &mut b_v,
+            u8_out: &mut u8_v,
+        })?;
     }
     Ok((i64_v, b_v, u8_v))
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsHybClassifyGranulesArgs<'a0, 'a1, 'a2> {
+    pub(crate) hx_opaque: *const c_void,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) in_parts: &'a0 [CSiftHybridIn],
+    pub(crate) ngens: c_int,
+    pub(crate) dom: c_int,
+    pub(crate) spec: *const CSiftPartSpec,
+    pub(crate) hc: *mut c_void,
+    pub(crate) kb: u8,
+    pub(crate) has_tstride: bool,
+    pub(crate) has_fold: bool,
+    pub(crate) items_out: *mut *mut CSiftHybClassItem,
+    pub(crate) total_out: &'a1 mut u32,
+    pub(crate) npass_out: &'a2 mut u32,
+}
 pub(crate) unsafe fn sift_rs_hyb_classify_granules(
-    hx_opaque: *const c_void,
-    rel: *mut HostRel,
-    in_parts: &[CSiftHybridIn],
-    ngens: c_int,
-    dom: c_int,
-    spec: *const CSiftPartSpec,
-    hc: *mut c_void,
-    kb: u8,
-    has_tstride: bool,
-    has_fold: bool,
-    items_out: *mut *mut CSiftHybClassItem,
-    total_out: &mut u32,
-    npass_out: &mut u32,
+    SiftRsHybClassifyGranulesArgs {
+        hx_opaque,
+        rel,
+        in_parts,
+        ngens,
+        dom,
+        spec,
+        hc,
+        kb,
+        has_tstride,
+        has_fold,
+        items_out,
+        total_out,
+        npass_out,
+    }: SiftRsHybClassifyGranulesArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if spec.is_null() || items_out.is_null() {
@@ -76,7 +104,7 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
         let mut any_cdiff = vec![false; np];
         for (p, hin) in cins.iter().enumerate() {
             total += hin.ngranules as usize;
-            if p as c_int == dom {
+            if p as i32 == dom {
                 continue;
             }
             for c in 0..nc {
@@ -86,9 +114,9 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
                 let (_, _, diff) = hyb_class_helper(
                     hx_opaque,
                     0,
-                    p as c_int,
+                    p as i32,
                     0,
-                    c as c_int,
+                    c as i32,
                     ptr::null_mut(),
                     ptr::null_mut(),
                 )?;
@@ -104,7 +132,7 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
             let (_, cubes_ok, _) = hyb_class_helper(
                 hx_opaque,
                 1,
-                p as c_int,
+                p as i32,
                 0,
                 0,
                 ptr::null_mut(),
@@ -114,7 +142,7 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
             let (gran_i, _, _) = hyb_class_helper(
                 hx_opaque,
                 5,
-                p as c_int,
+                p as i32,
                 0,
                 0,
                 ptr::null_mut(),
@@ -149,7 +177,7 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
                     hyb_class_helper(
                         hx_opaque,
                         2,
-                        p as c_int,
+                        p as i32,
                         g,
                         0,
                         ptr::null_mut(),
@@ -162,7 +190,7 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
                 let (ep, ep_ok, _) = hyb_class_helper(
                     hx_opaque,
                     3,
-                    p as c_int,
+                    p as i32,
                     g,
                     0,
                     ptr::null_mut(),
@@ -204,7 +232,7 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
                     hyb_class_helper(
                         hx_opaque,
                         4,
-                        p as c_int,
+                        p as i32,
                         g,
                         0,
                         lo.as_mut_ptr(),
@@ -300,19 +328,33 @@ pub(crate) unsafe fn sift_rs_hyb_mark_pass_epochs(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsHybRemapPassFullArgs {
+    pub(crate) hx_opaque: *const c_void,
+    pub(crate) in_part: *const CSiftHybridIn,
+    pub(crate) dp: *const CSiftHybridDictPlan,
+    pub(crate) p: c_int,
+    pub(crate) g: u32,
+    pub(crate) ncols: c_int,
+    pub(crate) gd_out: *mut CGranuleDesc,
+    pub(crate) tid_end_out: *mut u32,
+    pub(crate) rec_out: *mut *mut c_char,
+    pub(crate) res: *mut CSiftCompactResult,
+    pub(crate) remapped_out: *mut bool,
+}
 pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
-    hx_opaque: *const c_void,
-    in_part: *const CSiftHybridIn,
-    dp: *const CSiftHybridDictPlan,
-    p: c_int,
-    g: u32,
-    ncols: c_int,
-    gd_out: *mut CGranuleDesc,
-    tid_end_out: *mut u32,
-    rec_out: *mut *mut c_char,
-    res: *mut CSiftCompactResult,
-    remapped_out: *mut bool,
+    SiftRsHybRemapPassFullArgs {
+        hx_opaque,
+        in_part,
+        dp,
+        p,
+        g,
+        ncols,
+        gd_out,
+        tid_end_out,
+        rec_out,
+        res,
+        remapped_out,
+    }: SiftRsHybRemapPassFullArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if in_part.is_null() || dp.is_null() || remapped_out.is_null() {
@@ -343,16 +385,16 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
         } else {
             ptr::null()
         };
-        hyb_remap_chunk_try(
-            hx_opaque,
+        hyb_remap_chunk_try(HybRemapChunkTryArgs {
+            hx_p: hx_opaque,
             p,
             g,
-            want_ptr,
-            &mut raw_rec,
-            &mut got_nchunks,
-            &mut nrows,
-            c_refs.as_mut_ptr(),
-        )?;
+            want: want_ptr,
+            raw_rec_out: &mut raw_rec,
+            nchunks_out: &mut got_nchunks,
+            nrows_out: &mut nrows,
+            refs_out: c_refs.as_mut_ptr(),
+        })?;
         let needs_chunk = (0..nc).any(|c| {
             let cr = &c_refs[c + 1];
             col_needs[c]
@@ -384,10 +426,18 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
                     let mut cptr = ptr::null_mut();
                     let mut clen = 0u64;
                     let mut nnn = 0u32;
-                    hyb_remap_encode_col_try(
-                        hx_opaque, raw_rec, &orig_gd, p, k as c_int, &mut hptr, &mut hlen,
-                        &mut cptr, &mut clen, &mut nnn,
-                    )?;
+                    hyb_remap_encode_col_try(HybRemapEncodeColTryArgs {
+                        hx_p: hx_opaque,
+                        raw_rec,
+                        gd: &orig_gd,
+                        p,
+                        k: k as i32,
+                        head_out: &mut hptr,
+                        head_len_out: &mut hlen,
+                        codes_out: &mut cptr,
+                        codes_len_out: &mut clen,
+                        nnonnull_out: &mut nnn,
+                    })?;
                     cr.flags &= !SIFT_CHUNK_COMPRESSED;
                     heads.push((hptr, hlen as usize));
                     owned_codes[k] = (cptr, clen as usize);
@@ -547,7 +597,7 @@ pub unsafe fn sift_dicts_section(
                 let mut entries: Vec<[u8; 24]> = Vec::with_capacity(nd);
                 for c in 0..ncols {
                     if !ds[c].is_null() {
-                        let mut pol: crate::codec_policy::SiftCcPolicy = core::mem::zeroed();
+                        let mut pol: crate::codec_policy::SiftCcPolicy = FromZeros::new_zeroed();
                         crate::f2::storage::granule::enc::f8::sift_cc_policy_tier(
                             &mut pol,
                             2,
@@ -556,7 +606,7 @@ pub unsafe fn sift_dicts_section(
                         let ent_struct =
                             crate::f2::storage::granule::part::write::part_put_str_dict_impl(
                                 sec_out,
-                                c as c_int,
+                                c as i32,
                                 ds[c].cast(),
                                 (&raw const pol).cast(),
                             )?;
@@ -614,7 +664,7 @@ pub unsafe fn sift_dicts_section(
             };
             crate::guard::run_ffi(err, _f)
         };
-        pg_global::call_out(core::mem::zeroed(), encode)
+        pg_global::call_out(FromZeros::new_zeroed(), encode)
     }
 }
 pub unsafe fn sift_hybrid_build_dicts_section(

@@ -264,10 +264,10 @@ pub unsafe extern "C" fn sift_preagg_distinct_retract(
 ) -> bool {
     unsafe {
         let taken_s = crate::guard::opt_slice(taken, ntaken as usize);
-        let mut w = SiftPreaggSetWriter::zeroed();
+        let mut w = SiftPreaggSetWriter::zero();
         sift_preagg_set_begin(&mut w, out);
         loop {
-            let mut it = SiftPreaggDistIter::zeroed();
+            let mut it = SiftPreaggDistIter::zero();
             if !sift_preagg_dist_iter_init(&mut it, ref_ptr, bytes) {
                 return false;
             }
@@ -382,7 +382,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
                 }
             }
             sift_host::sort::sort_unstable_by_key(&mut items[..], |&(v, _)| v);
-            let mut w = SiftPreaggSetWriter::zeroed();
+            let mut w = SiftPreaggSetWriter::zero();
             sift_preagg_set_begin(&mut w, dist);
             loop {
                 for &(v, c) in &items {

@@ -22,7 +22,6 @@ use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{PinCacheKey, PinCacheTable, encode_single_row_granule_rec};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 #[inline]
 fn desc_is_slab(d: &CPartDesc) -> bool {
     let ext_flags = (d.level >> 8) as u8;
@@ -35,9 +34,10 @@ use crate::f2::storage::root::scan::locate::{
     f2_locate_forget, f2_locate_invalidate, f2_locate_invalidate_hits,
 };
 use crate::f2::storage::root::stor::{
-    sift_f2_gbuf_track_xact, sift_f2_pin_track_xact, sift_f2_pin_untrack_xact,
-    sift_r3_gb_pin_build_try, sift_r3_gb_pin_cache_cx_try, sift_r3_gb_rel_key_info,
-    sift_r3_gb_single_row_init_try, sift_r3_gb_stats_pin,
+    SiftR3GbPinBuildTryArgs, SiftR3GbSingleRowInitTryArgs, sift_f2_gbuf_track_xact,
+    sift_f2_pin_track_xact, sift_f2_pin_untrack_xact, sift_r3_gb_pin_build_try,
+    sift_r3_gb_pin_cache_cx_try, sift_r3_gb_rel_key_info, sift_r3_gb_single_row_init_try,
+    sift_r3_gb_stats_pin,
 };
 #[inline]
 fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool {
@@ -304,7 +304,6 @@ pub unsafe extern "C" fn sift_f2_pin_open(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pin_open(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -321,9 +320,18 @@ pub unsafe fn sift_r3_pin_open(
             let build_pin = || -> Result<(*mut c_void, u32, u32), SiftError> {
                 let mut pin_p = ptr::null_mut();
                 let (mut rid, mut rhash) = (0u32, 0u32);
-                host_result!(sift_r3_gb_pin_build_try(
-                    rel, store, d, part_id, &mut pin_p, &mut rid, &mut rhash
-                ))?;
+                sift_pg_base::guard::call_host(|__err| {
+                    sift_r3_gb_pin_build_try(SiftR3GbPinBuildTryArgs {
+                        rel,
+                        store,
+                        d,
+                        part_id,
+                        pin_out: &mut pin_p,
+                        relid_out: &mut rid,
+                        relhash_out: &mut rhash,
+                        err: __err,
+                    })
+                })?;
                 Ok((pin_p, rid, rhash))
             };
             if force_uncached || cache_off || is_slab {
@@ -386,16 +394,16 @@ pub unsafe fn sift_r3_gbuf_single_row(
         let (tid, xmin, cmin) = (*rb.tid.add(row), *rb.xmin.add(row), *rb.cmin.add(row));
         let (mut gb_p, mut old_cx) = (ptr::null_mut(), ptr::null_mut());
         crate::guard::call_host(|eb| {
-            sift_r3_gb_single_row_init_try(
+            sift_r3_gb_single_row_init_try(SiftR3GbSingleRowInitTryArgs {
                 rel,
                 e,
                 l0_head,
                 tid,
-                ncols as u16,
-                &mut gb_p,
-                &mut old_cx,
-                eb,
-            )
+                ncols: ncols as u16,
+                gb_out: &mut gb_p,
+                old_cx_out: &mut old_cx,
+                err: eb,
+            })
         })?;
         let res: Result<(), SiftError> = (|| {
             let gb = CGbufPtr(gb_p.cast());
@@ -442,11 +450,11 @@ pub unsafe fn sift_r3_gbuf_single_row(
                     }
                 }
                 let kind = *rb.kinds.add(c);
-                if kind == SIFT_CELL_INT as c_int {
+                if kind == SIFT_CELL_INT as i32 {
                     let ip = scope_alloc(8, false)?.cast::<i64>();
                     *ip = *(*rb.i.add(c)).add(row);
                     *col_i.add(c) = ip;
-                } else if kind == SIFT_CELL_F8 as c_int {
+                } else if kind == SIFT_CELL_F8 as i32 {
                     let fp = scope_alloc(8, false)?.cast::<f64>();
                     *fp = *(*rb.f.add(c)).add(row);
                     *col_f.add(c) = fp;

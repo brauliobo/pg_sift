@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 //! The key journal over in-memory slot pages: spilling across the 16 slots,
 //! reclaiming aborted records, evicting the oldest, trimming, legacy pages and
 //! the held records of a transaction.

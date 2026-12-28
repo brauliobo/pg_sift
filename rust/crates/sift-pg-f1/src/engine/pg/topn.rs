@@ -3,7 +3,10 @@ use crate::amscan::key_to_tid_d;
 use crate::common::check_host_st;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::gorder::GWalkWinnersOut;
-use crate::engine::gorder_exec::{sift_rs_f1_gwalk_exec, sift_rs_f1_order_scan_rows};
+use crate::engine::gorder_exec::{
+    SiftRsF1GwalkExecArgs, SiftRsF1OrderScanRowsArgs, sift_rs_f1_gwalk_exec,
+    sift_rs_f1_order_scan_rows,
+};
 use crate::engine::pg::gorder::{
     BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, SIFT_CORDER_MAX_ROWS, SIFT_TOURN_MAX_KEYS,
     SiftF1GOrdKeepC, SiftF1GWalkShapeC, SiftF1GWinnersC, SiftRowsKeepC, TAG_CONST, TAG_OPER_EXPR,
@@ -20,7 +23,6 @@ use crate::root::pg_callbacks::{
 };
 use crate::store_run::sift_f1_att_leaf;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -30,6 +32,7 @@ use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_wt::{
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 /* ---- Public gorder entrypoints + `f1_order_ops` callbacks ---- */
 unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut c_void) -> Result<c_int, SiftError> {
     let qi = unsafe { pg::inspect_node(q) }.unwrap_or_default();
@@ -47,7 +50,7 @@ unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut c_void) -> Result<c_in
     Ok(if lp.is_null() {
         -1
     } else {
-        unsafe { lp.offset_from((*lay).leaf) as c_int }
+        unsafe { lp.offset_from((*lay).leaf) as i32 }
     })
 }
 unsafe fn gwalk_rows_impl(
@@ -60,7 +63,7 @@ unsafe fn gwalk_rows_impl(
         let Some((lay, leaf, _, _)) = walk_shape_init(sh, index)? else {
             return Ok(-1.0);
         };
-        let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+        let mut st: SiftSrcStatsC = FromZeros::new_zeroed();
         let _rs =
         pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: index, p3: ptr::from_mut(&mut st), b0: false).try_run()?
     ;
@@ -118,7 +121,6 @@ pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_in
     }
     att
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
     spec: *const c_void,
     rows: *mut c_void,
@@ -138,10 +140,22 @@ pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
 ) {
     unsafe {
         pg_result(index, || {
-            sift_rs_f1_order_scan_rows(
-                spec, rows, totals, star, heap, index, keys, nkeys, quals, snap, stats, next_chunk,
-                chunk_arg, keep,
-            )
+            sift_rs_f1_order_scan_rows(SiftRsF1OrderScanRowsArgs {
+                spec,
+                rows,
+                totals,
+                star,
+                heap,
+                index,
+                keys,
+                nkeys,
+                quals,
+                snap,
+                stats,
+                next_chunk,
+                chunk_arg,
+                keep,
+            })
         });
     }
 }
@@ -343,16 +357,16 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let (mut w_out, mut answered) = (GWalkWinnersOut::default(), false);
             let mut eb2 = SiftErrBuf::default();
             let st = crate::guard::run_ffi(&mut eb2, || {
-                sift_rs_f1_gwalk_exec(
+                sift_rs_f1_gwalk_exec(SiftRsF1GwalkExecArgs {
                     cx,
-                    ptr::from_ref(&sh).cast(),
+                    sh: ptr::from_ref(&sh).cast(),
                     heap,
                     index,
-                    snap.cast(),
-                    ptr::null_mut(),
-                    &mut w_out,
-                    &mut answered,
-                )
+                    snap: snap.cast(),
+                    keep: ptr::null_mut(),
+                    w_out: &mut w_out,
+                    out_ok: &mut answered,
+                })
             });
             if st != SiftStatus::Ok || !answered {
                 let _ = table_close(heap, NO_LOCK);

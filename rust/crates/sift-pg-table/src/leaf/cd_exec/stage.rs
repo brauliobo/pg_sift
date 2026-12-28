@@ -1,4 +1,5 @@
 use crate::leaf::cd_exec::*;
+use sift_pg_base::zero::FromZeros;
 /* ---- 3. Ops & Disk Reader ---- */
 unsafe extern "C" fn cdi_op_vis(c: *mut c_void, x: u32, cid: u32) -> bool {
     if c.is_null() {
@@ -149,7 +150,7 @@ pub unsafe fn cdi_head_mask_read_try(
             &*tv_p.cast::<CSiftPartTailView>(),
             &mut *o_p,
         );
-        *o = zeroed();
+        *o = FromZeros::new_zeroed();
         if tv.cd_mask != 0 {
             o.has_tv_mask = true;
             o.tv_mask = tv.cd_mask;
@@ -179,16 +180,16 @@ pub unsafe fn cdi_head_mask_read_try(
             };
             cd_op(7, &mut sio)?;
             o.sum_ok = sio.b1;
-            sift_rs_decode_head_mask_page(
-                blk.as_ptr().cast(),
-                dir,
-                &mut o.used,
-                &mut o.magic,
-                &mut o.version,
-                &mut o.flags,
-                &mut o.count,
-                &mut o.chain_mask,
-            );
+            sift_rs_decode_head_mask_page(SiftRsDecodeHeadMaskPageArgs {
+                page: blk.as_ptr().cast(),
+                is_dir: dir,
+                used_out: &mut o.used,
+                magic_out: &mut o.magic,
+                ver_out: &mut o.version,
+                flags_out: &mut o.flags,
+                count_out: &mut o.count,
+                mask_out: &mut o.chain_mask,
+            });
         }
         Ok(())
     }
@@ -209,7 +210,7 @@ fn cdi_read_cap_rs(
             head_mask: ptr::null_mut(),
         };
         let r = sift_col_delta_disk_reader(&mut d);
-        *c = zeroed();
+        *c = FromZeros::new_zeroed();
         if tv.has_col_delta
             && !pr.is_null()
             && (*pr).attnum_bloom != 0
@@ -220,7 +221,17 @@ fn cdi_read_cap_rs(
             return Ok(false);
         }
         let (mut why, mut rec) = (ptr::null(), false);
-        if !(sift_col_delta_load_chain_view(rel, e, tv, &r, pr, smv, c, &mut why, &mut rec)) {
+        if !(sift_col_delta_load_chain_view(SiftColDeltaLoadChainViewArgs {
+            rel,
+            e,
+            tv_p: tv,
+            r: &r,
+            pr,
+            smv,
+            c,
+            wo: &mut why,
+            ro: &mut rec,
+        })) {
             return Ok(false);
         }
         if !why.is_null() {
@@ -246,11 +257,11 @@ fn cdi_load_pruned_rs(
     c: *mut CSiftColDeltaChain,
 ) -> Result<bool, SiftError> {
     unsafe {
-        *c = zeroed();
+        *c = FromZeros::new_zeroed();
         if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
             return Ok(false);
         }
-        let mut tv: CSiftPartTailView = zeroed();
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             part_tail_read_inner(
                 rel,
@@ -348,19 +359,33 @@ pub unsafe fn cdi_load_pruned_try(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct CdiLoadMapPrunedTryArgs {
+    pub r: *mut c_void,
+    pub e: *const c_void,
+    pub tv: *const c_void,
+    pub p: *const CSiftColDeltaPrune,
+    pub ng: u32,
+    pub v: *mut c_void,
+    pub smv: u64,
+    pub set: *mut bool,
+    pub mo: *mut *mut c_void,
+}
 pub unsafe fn cdi_load_map_pruned_try(
-    r: *mut c_void,
-    e: *const c_void,
-    tv: *const c_void,
-    p: *const CSiftColDeltaPrune,
-    ng: u32,
-    v: *mut c_void,
-    smv: u64,
-    set: *mut bool,
-    mo: *mut *mut c_void,
+    CdiLoadMapPrunedTryArgs {
+        r,
+        e,
+        tv,
+        p,
+        ng,
+        v,
+        smv,
+        set,
+        mo,
+    }: CdiLoadMapPrunedTryArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut ch: CSiftColDeltaChain = zeroed();
+        let mut ch: CSiftColDeltaChain = FromZeros::new_zeroed();
         let loaded = if !tv.is_null() {
             cdi_read_cap_rs(
                 r.cast(),
@@ -413,15 +438,28 @@ pub unsafe fn cdi_load_map_pruned_try(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct CdiPartAttBloomTryArgs {
+    pub r: *mut c_void,
+    pub e: *const c_void,
+    pub tv: *const c_void,
+    pub part_p: *const c_void,
+    pub v: *mut c_void,
+    pub ver: u64,
+    pub inp: u64,
+    pub bo: *mut u64,
+}
 pub unsafe fn cdi_part_att_bloom_try(
-    r: *mut c_void,
-    e: *const c_void,
-    tv: *const c_void,
-    part_p: *const c_void,
-    v: *mut c_void,
-    ver: u64,
-    inp: u64,
-    bo: *mut u64,
+    CdiPartAttBloomTryArgs {
+        r,
+        e,
+        tv,
+        part_p,
+        v,
+        ver,
+        inp,
+        bo,
+    }: CdiPartAttBloomTryArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = &*part_p.cast::<CSiftPartDesc>();
@@ -462,7 +500,7 @@ pub unsafe fn cdi_plan_try(
             &*loc_p.cast::<CSiftF2Loc>(),
             &mut *plan_p.cast::<CSiftColDeltaPlan>(),
         );
-        *plan = zeroed();
+        *plan = FromZeros::new_zeroed();
         let x = tbl_extra(&*store_p);
         let mut ts = ptr::null_mut();
         sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts)?;
@@ -527,7 +565,7 @@ pub unsafe fn cdi_plan_try(
             hs |= bio.b2;
             hp |= (bio.u0 & 1) != 0;
             let n_null = *nn_ptr.add(au);
-            let mut cell: CSiftCell = zeroed();
+            let mut cell: CSiftCell = FromZeros::new_zeroed();
             cell.isnull = n_null;
             if !n_null {
                 let mut cio = CSiftF2PgIo {
@@ -568,7 +606,7 @@ pub unsafe fn cdi_plan_try(
         let after_upd = tio.b0;
         let mut chain_pages = 0u32;
         if row_in_part {
-            let mut cur: CSiftPartitionEntry = zeroed();
+            let mut cur: CSiftPartitionEntry = FromZeros::new_zeroed();
             let mut found = false;
             sift_r3_del_manifest_find_entry_try(
                 rel,
@@ -593,20 +631,20 @@ pub unsafe fn cdi_plan_try(
         };
         let _ = cd_op(7, &mut cd_io);
         let _ = cd_io;
-        plan.reason = sift_rs_cdi_admit_plan(
-            live,
+        plan.reason = sift_rs_cdi_admit_plan(SiftRsCdiAdmitPlanArgs {
+            live_attrs: live,
             row_in_part,
-            after_upd,
-            nc,
-            hi,
-            hp,
-            ov,
-            plan.cols.as_ptr(),
+            after_update_triggers: after_upd,
+            nchanged: nc,
+            hits_index: hi,
+            hits_protected: hp,
+            overflow: ov,
+            cols: plan.cols.as_ptr(),
             chain_pages,
-            stg.cast(),
-            loc.entry.part_id,
-            u64::from(SIFT_COL_DELTA_PAGE_ROOM),
-        );
+            stg: stg.cast(),
+            part_id: loc.entry.part_id,
+            page_room: u64::from(SIFT_COL_DELTA_PAGE_ROOM),
+        });
         if plan.reason == SIFT_CD_OK {
             plan.nchanged = nc;
             plan.summarizing = hs;
@@ -640,7 +678,7 @@ pub unsafe fn cdi_stage_plan_try(
             ..Default::default()
         };
         crate::leaf::lock_op(8, &mut xio)?;
-        let fl = sift_rs_stage_plan_record_flags(plan.flags, env.a as c_int, plan.nchanged);
+        let fl = sift_rs_stage_plan_record_flags(plan.flags, env.a as i32, plan.nchanged);
         let mut rec = [0u8; SIFT_COL_DELTA_MAX_REC_BYTES];
         let n = sift_col_delta_encode(
             rec.as_mut_ptr(),

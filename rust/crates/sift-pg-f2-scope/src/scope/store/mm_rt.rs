@@ -1,6 +1,6 @@
-use super::hooks_exec::sift_rs_f2b_mm_rank_finalize;
+use super::hooks_exec::{SiftRsF2bMmRankFinalizeArgs, sift_rs_f2b_mm_rank_finalize};
 use super::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
-use super::mm_count_rt::sift_f2b_hook_mm_granule_elems;
+use super::mm_count_rt::{SiftF2bHookMmGranuleElemsArgs, sift_f2b_hook_mm_granule_elems};
 use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
@@ -263,15 +263,27 @@ pub(crate) unsafe fn sift_f2b_hook_mm_sort(
         sift_pg_mm_sort_begin(kb, out, err)
     }
 }
+pub(crate) struct FinalizePickArgs {
+    pub(crate) im: *const CSiftScopeMapMeasure,
+    pub(crate) ic: *const u64,
+    pub(crate) nitems: u32,
+    pub(crate) pre_inex: *const u16,
+    pub(crate) npre: u32,
+    pub(crate) st_ptr: *const sift_pg_table::types::CSiftF2Store,
+    pub(crate) c_ptr: *mut c_void,
+    pub(crate) ms_ptr: *mut c_void,
+}
 pub(crate) unsafe fn finalize_pick(
-    im: *const CSiftScopeMapMeasure,
-    ic: *const u64,
-    nitems: u32,
-    pre_inex: *const u16,
-    npre: u32,
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
-    c_ptr: *mut c_void,
-    ms_ptr: *mut c_void,
+    FinalizePickArgs {
+        im,
+        ic,
+        nitems,
+        pre_inex,
+        npre,
+        st_ptr,
+        c_ptr,
+        ms_ptr,
+    }: FinalizePickArgs,
 ) {
     unsafe {
         let (st, c, ms) = (
@@ -293,18 +305,18 @@ pub(crate) unsafe fn finalize_pick(
         let allow_complete = !c.owner.is_null()
             && !c.spec.is_null()
             && !sift_f2s_lists_possible(st_ptr.cast(), c_ptr.cast());
-        sift_rs_f2b_mm_rank_finalize(
-            opt_slice(im, nitems as usize),
-            opt_slice(ic, nitems as usize),
-            opt_slice(pre_inex, npre as usize),
-            c.shape.nmeas,
-            allow_complete,
-            opt_slice(hcut.as_ptr(), (st.ncols as u32) as usize),
-            opt_slice(cuts.as_ptr(), (st.ncols as u32) as usize),
-            ms.entry.as_mut_ptr(),
-            &mut ms.n,
-            &mut ms.built_n,
-        );
+        sift_rs_f2b_mm_rank_finalize(SiftRsF2bMmRankFinalizeArgs {
+            items_m: opt_slice(im, nitems as usize),
+            items_cnt: opt_slice(ic, nitems as usize),
+            pre_inexact: opt_slice(pre_inex, npre as usize),
+            base_nmeas: c.shape.nmeas,
+            allow_spare: allow_complete,
+            leaf_has_cut: opt_slice(hcut.as_ptr(), (st.ncols as u32) as usize),
+            leaf_cuts: opt_slice(cuts.as_ptr(), (st.ncols as u32) as usize),
+            out_entries: ms.entry.as_mut_ptr(),
+            out_n: &mut ms.n,
+            out_built_n: &mut ms.built_n,
+        });
         bind_maps_inner(c_ptr, st_ptr, ms_ptr);
     }
 }
@@ -394,15 +406,17 @@ pub(crate) unsafe fn scan_map_granules(
             |g, want, eb| {
                 let (mut ne, mut ks) = (0u32, ptr::null_mut());
                 crate::check_status(sift_f2b_hook_mm_granule_elems(
-                    rel,
-                    part_ptr,
-                    g,
-                    want.as_ptr(),
-                    pr,
-                    k,
-                    &mut ne,
-                    &mut ks,
-                    eb,
+                    SiftF2bHookMmGranuleElemsArgs {
+                        rel,
+                        pt: part_ptr,
+                        g,
+                        w: want.as_ptr(),
+                        par: pr,
+                        ch: k,
+                        no: &mut ne,
+                        co: &mut ks,
+                        err: eb,
+                    },
                 ))?;
                 let sl = if ne > 0 && !ks.is_null() {
                     slice::from_raw_parts(ks, ne as usize)

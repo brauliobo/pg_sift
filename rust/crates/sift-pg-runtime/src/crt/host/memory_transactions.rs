@@ -9,7 +9,8 @@ use crate::crt::errctx_extlock::{
 use crate::crt::host::leaf::op_rt;
 use crate::crt::host::leaf::q;
 use crate::crt::memtrack::{
-    CMemGrant, CMemTracker, sift_rs_r3_mem_alloc, sift_rs_r3_mem_commit, sift_rs_r3_mem_init,
+    CMemGrant, CMemTracker, SiftRsR3MemInitArgs, sift_rs_r3_mem_alloc, sift_rs_r3_mem_commit,
+    sift_rs_r3_mem_init,
 };
 #[cfg(feature = "testing")]
 use crate::crt::test::mem_leak;
@@ -120,7 +121,16 @@ pub unsafe extern "C" fn sift_mem_init(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_r3_mem_init(t, name, parent_cx, create_child, cls, np, no, eb)
+            sift_rs_r3_mem_init(SiftRsR3MemInitArgs {
+                t,
+                name,
+                parent_cx,
+                create_child,
+                cls,
+                nparticipants: np,
+                noperators: no,
+                err: eb,
+            })
         });
     }
 }

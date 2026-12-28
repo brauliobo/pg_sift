@@ -241,16 +241,30 @@ pub unsafe fn sift_rdep_mark_bm(arg: *mut c_void, slice_id: u32) {
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRdepLookupHashArgs {
+    pub data: *const c_void,
+    pub len: u64,
+    pub domain: u8,
+    pub binding_id: u64,
+    pub key_hash: u64,
+    pub canon: *const c_char,
+    pub canon_len: u32,
+    pub cb: Option<SiftRdepSliceCb>,
+    pub arg: *mut c_void,
+}
 pub unsafe fn sift_rdep_lookup_hash(
-    data: *const c_void,
-    len: u64,
-    domain: u8,
-    binding_id: u64,
-    key_hash: u64,
-    canon: *const c_char,
-    canon_len: u32,
-    cb: Option<SiftRdepSliceCb>,
-    arg: *mut c_void,
+    SiftRdepLookupHashArgs {
+        data,
+        len,
+        domain,
+        binding_id,
+        key_hash,
+        canon,
+        canon_len,
+        cb,
+        arg,
+    }: SiftRdepLookupHashArgs,
 ) -> bool {
     unsafe {
         if data.is_null() {
@@ -327,16 +341,16 @@ pub unsafe fn sift_rdep_lookup_i64(
     arg: *mut c_void,
 ) -> bool {
     unsafe {
-        sift_rdep_lookup_hash(
+        sift_rdep_lookup_hash(SiftRdepLookupHashArgs {
             data,
             len,
             domain,
             binding_id,
-            rdep_i64_key(key),
-            ptr::null(),
-            0,
+            key_hash: rdep_i64_key(key),
+            canon: ptr::null(),
+            canon_len: 0,
             cb,
             arg,
-        )
+        })
     }
 }

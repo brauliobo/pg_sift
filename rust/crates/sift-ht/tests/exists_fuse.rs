@@ -1,8 +1,6 @@
 //! Unit tests for the safe Rust modules in `sift-ht`:
 //! `exists_plan`, `exists_driver`, `fuse_safety`, and `fuse_plan`.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use std::collections::BTreeMap;
 
 use sift_host::SiftError;
@@ -12,15 +10,17 @@ use sift_ht::exists_driver::{
 };
 use sift_ht::exists_plan::{
     EX_J_INNER_EQUI, EX_J_LEFT_EQUI, EX_J_RANGE_SMALL, EX_J_RIGHT_EQUI, EX_JQ_KEEP, EX_JQ_REJECT,
-    EX_JQ_SKIP, EX_REL_FUNC, EX_REL_LAT_SUBQ, EX_REL_PLAIN, ExDateRangeIr, ExEcIr, ExMainDimIr,
-    ExProbeVarIr, ExRelIr, ExSjIr, ExTestDimIr, ExTestKeyIr, ex_classify_sub_rels,
-    ex_disjoint_date_ranges, ex_extend_precheck, ex_join_clause_ok, ex_main_unique,
-    ex_plain_sub_ok, ex_route_join_qual, ex_sub_counts_check, ex_validate_test_dims,
+    EX_JQ_SKIP, EX_REL_FUNC, EX_REL_LAT_SUBQ, EX_REL_PLAIN, ExDateRangeIr, ExEcIr,
+    ExExtendPrecheckArgs, ExMainDimIr, ExProbeVarIr, ExRelIr, ExSjIr, ExTestDimIr, ExTestKeyIr,
+    ExValidateTestDimsArgs, ex_classify_sub_rels, ex_disjoint_date_ranges, ex_extend_precheck,
+    ex_join_clause_ok, ex_main_unique, ex_plain_sub_ok, ex_route_join_qual, ex_sub_counts_check,
+    ex_validate_test_dims,
 };
 use sift_ht::fuse_plan::{
     FPF_HAS_PART_PRUNE, FPF_IS_JOIN_FULL, FPF_SELF_UNSAFE, FPK_APPEND, FPK_CTE_SCAN, FPK_HASHJOIN,
-    FPK_MATERIAL, FPK_RESULT, FPK_SCAN_BASIC, FPK_SINGLE_CHILD, FusePlanHost, FusePlanWalker,
-    InitPlanView, PlanId, PlanNodeView, fuse_index_meta_raises, fuse_win_op_raises,
+    FPK_MATERIAL, FPK_RESULT, FPK_SCAN_BASIC, FPK_SINGLE_CHILD, FuseIndexMetaRaisesArgs,
+    FusePlanHost, FusePlanWalker, InitPlanView, PlanId, PlanNodeView, fuse_index_meta_raises,
+    fuse_win_op_raises,
 };
 use sift_ht::fuse_safety::{
     FS_AGG_SUM, FS_E_EACH, FS_E_RECORDSET, FS_OID_FLOAT8, FS_OID_NUMERIC, FS_OID_TEXT,
@@ -84,21 +84,34 @@ fn test_exists_plan_and_driver() {
     assert_eq!(lats, vec![2, 3]);
     assert!(lefts[2] && !lefts[3]);
 
-    assert!(ex_extend_precheck(
-        true, true, false, true, false, false, true, 1, true, true, false, true, false, false
-    ));
+    assert!(ex_extend_precheck(ExExtendPrecheckArgs {
+        is_test_dim: true,
+        has_sp: true,
+        sh_semi: false,
+        sh_has_elem: true,
+        sp_use_ht: false,
+        sp_has_testexpr: false,
+        args_match: true,
+        plan_id: 1,
+        has_ri: true,
+        ri_pushed: true,
+        ri_clone: false,
+        ri_outer_empty: true,
+        closing_match: false,
+        any_other_preserves: false
+    }));
     assert_eq!(ex_sub_counts_check(true, 15, 2), 2);
     assert_eq!(ex_route_join_qual(false, false, false), EX_JQ_REJECT);
     assert_eq!(ex_route_join_qual(true, true, true), EX_JQ_SKIP);
     assert_eq!(ex_route_join_qual(true, false, false), EX_JQ_KEEP);
 
-    assert!(ex_validate_test_dims(
-        1,
-        10,
-        2,
-        2,
-        false,
-        &[ExTestDimIr {
+    assert!(ex_validate_test_dims(ExValidateTestDimsArgs {
+        fact_relid: 1,
+        elem_relid: 10,
+        nmain: 2,
+        td_dim: 2,
+        has_resid: false,
+        dims: &[ExTestDimIr {
             dim_idx: 2,
             mode: EX_J_INNER_EQUI,
             ranked: false,
@@ -106,20 +119,20 @@ fn test_exists_plan_and_driver() {
             key_off: 0,
             key_len: 1
         }],
-        &[ExTestKeyIr {
+        keys: &[ExTestKeyIr {
             has_probe: true,
             kexpr_ok: true,
             probe_expr_ok: true,
             var_off: 0,
             var_len: 1
         }],
-        &[ExProbeVarIr {
+        vars: &[ExProbeVarIr {
             varno: 10,
             varattno: 1,
             varlevelsup: 0,
             role: -1
-        }],
-    ));
+        }]
+    }));
 
     assert!(ex_disjoint_date_ranges(&[
         ExDateRangeIr {

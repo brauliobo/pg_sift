@@ -4,7 +4,9 @@ use crate::crt::test::f1_store::{
     SIFT_ALLOC_MAX_LOCKED, SIFT_TOMB_DIR_LANE, SIFT_WRITE_SHARED, close_rel, find_segment_rs,
     maint_lock, maint_unlock, open_index,
 };
-use crate::crt::test::f1_store::{read_segment_rs, sleep_ms_rs, write_test_segment_rs};
+use crate::crt::test::f1_store::{
+    WriteTestSegmentRsArgs, read_segment_rs, sleep_ms_rs, write_test_segment_rs,
+};
 use crate::f1::store::host::{InspectRuntime, StoreCallback, StoreLock};
 use sift_pg_base::pg_leaf;
 pub(super) unsafe extern "C" fn add_seg_cb(
@@ -66,9 +68,16 @@ pub(crate) fn seg_write_rs(
             }
         };
         let mut entry = CSiftSegEntry::default();
-        if let Err(st) = write_test_segment_rs(
-            wt, generation, nbytes, seed, piece, align, &mut entry, &mut *err,
-        ) {
+        if let Err(st) = write_test_segment_rs(WriteTestSegmentRsArgs {
+            wt,
+            generation,
+            payload: nbytes,
+            seed,
+            piece,
+            align,
+            entry: &mut entry,
+            err: &mut *err,
+        }) {
             maint_unlock(index, false);
             return Err(st);
         }
@@ -285,17 +294,17 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let mut buf = INVALID_BUFFER;
             let mut _p = ptr::null_mut();
             let mut cond = false;
-            let st = read_buf_op(
-                idx.cast(),
+            let st = read_buf_op(ReadBufOpArgs {
+                rel: idx.cast(),
                 blk,
-                0,
-                INVALID_BUFFER,
-                PG_BUF_SHARE,
-                &mut buf,
-                &mut _p,
-                &mut cond,
+                read_kind: 0,
+                old_buf: INVALID_BUFFER,
+                lock_mode: PG_BUF_SHARE,
+                buf_out: &mut buf,
+                page_out: &mut _p,
+                cond_ok: &mut cond,
                 err,
-            );
+            });
             if !st.is_ok() {
                 let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
                 return Err(st);

@@ -16,7 +16,9 @@ use crate::f2::storage::build::du::{
 };
 use crate::f2::storage::l0::del::pend::{CMetaNew, sift_r3_pend_del_stamp};
 use crate::f2::storage::l0::del::pend_xlog::{sift_pd_encode, sift_pd_range_meta};
-use crate::f2::storage::l0::del::route_slab::sift_r3_pend_del_chain_ready_at;
+use crate::f2::storage::l0::del::route_slab::{
+    SiftR3PendDelChainReadyAtArgs, sift_r3_pend_del_chain_ready_at,
+};
 use crate::f2::storage::l0::del::{
     CPartTailViewBuf, CPartitionEntryBuf, CPendDelPageData, CXlPdAppend, SIFT_PD_CHAIN_ALL,
     SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_FOLD_PAGES, SIFT_PEND_DEL_PAGES_MASK,
@@ -29,6 +31,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn pd_set_chain_pages(flags: u16, pages: c_int) -> u16 {
     let clamped = pages.clamp(0, 255) as u16;
@@ -45,7 +48,7 @@ pub(super) unsafe fn pd_hdr(page: *const u8) -> &'static CPendDelPageData {
 #[inline]
 unsafe fn pd_held(page: *const u8) -> c_int {
     let used = unsafe { sift_r3_del_page_get_used(page) } as usize;
-    (used.saturating_sub(size_of::<CPendDelPageData>()) / size_of::<CPendDelRec>()) as c_int
+    (used.saturating_sub(size_of::<CPendDelPageData>()) / size_of::<CPendDelRec>()) as i32
 }
 #[inline]
 unsafe fn pd_put(
@@ -66,7 +69,7 @@ unsafe fn pd_put(
         let take = sift_pd_encode(
             recs,
             n,
-            (SIFT_PEND_DEL_CAP as c_int) - have,
+            (SIFT_PEND_DEL_CAP as i32) - have,
             count,
             enc,
             &mut held,
@@ -90,7 +93,7 @@ unsafe fn pd_room(page: *const u8, recs: *const CPendDelRec, n: c_int, waiting: 
         sift_pd_encode(
             recs,
             n,
-            (SIFT_PEND_DEL_CAP as c_int) - pd_held(page),
+            (SIFT_PEND_DEL_CAP as i32) - pd_held(page),
             i32::from(hdr.nrecs),
             ptr::null_mut(),
             &mut held,
@@ -195,7 +198,7 @@ pub(crate) unsafe fn pend_del_can_place_inner(
             return Ok(sift_pd_encode(
                 recs,
                 n,
-                SIFT_PEND_DEL_CAP as c_int,
+                SIFT_PEND_DEL_CAP as i32,
                 0,
                 ptr::null_mut(),
                 &mut held,
@@ -217,10 +220,12 @@ pub(crate) unsafe fn pend_del_can_place_inner(
                 pg,
                 SIFT_PEND_DEL_FOLD_PAGES,
                 0,
-                false,
-                false,
-                ptr::null_mut(),
-                &mut ready,
+                SiftR3PendDelChainReadyAtArgs {
+                    may_flush_slab: false,
+                    urgent: false,
+                    blocked_slab: ptr::null_mut(),
+                    out: &mut ready,
+                },
             );
             unlock_release_buf(buf);
             res?;
@@ -235,10 +240,12 @@ pub(crate) unsafe fn pend_del_can_place_inner(
             ptr::null(),
             SIFT_PEND_DEL_FOLD_PAGES,
             0,
-            false,
-            false,
-            ptr::null_mut(),
-            &mut ready,
+            SiftR3PendDelChainReadyAtArgs {
+                may_flush_slab: false,
+                urgent: false,
+                blocked_slab: ptr::null_mut(),
+                out: &mut ready,
+            },
         )?;
         Ok(!ready)
     }
@@ -276,10 +283,12 @@ pub(crate) unsafe fn pend_del_try_lock_inner(
             pg,
             SIFT_PEND_DEL_FOLD_PAGES,
             0,
-            false,
-            false,
-            ptr::null_mut(),
-            &mut ready,
+            SiftR3PendDelChainReadyAtArgs {
+                may_flush_slab: false,
+                urgent: false,
+                blocked_slab: ptr::null_mut(),
+                out: &mut ready,
+            },
         );
         if res.is_err() || ready {
             unlock_release_buf(buf);
@@ -310,7 +319,7 @@ unsafe fn pd_build_new_rec(
         let took = sift_pd_encode(
             recs,
             n,
-            SIFT_PEND_DEL_CAP as c_int,
+            SIFT_PEND_DEL_CAP as i32,
             0,
             enc.as_mut_ptr(),
             &mut held,
@@ -383,16 +392,29 @@ pub(crate) unsafe fn pend_del_place_inner(
     du_op_res(2, &mut r)?;
     Ok(r.p[4].cast())
 }
+pub(super) struct WriteNewPagesInnerArgs<'a0> {
+    pub(super) rel: *mut sift_abi::HostRel,
+    pub(super) part_id: u32,
+    pub(super) head: &'a0 mut u32,
+    pub(super) pages: *mut c_int,
+    pub(super) count_pages: bool,
+    pub(super) flags: u16,
+    pub(super) recs: *const CPendDelRec,
+    pub(super) n: c_int,
+    pub(super) guard: *mut c_void,
+}
 pub(super) unsafe fn write_new_pages_inner(
-    rel: *mut sift_abi::HostRel,
-    part_id: u32,
-    head: &mut u32,
-    pages: *mut c_int,
-    count_pages: bool,
-    flags: u16,
-    recs: *const CPendDelRec,
-    n: c_int,
-    guard: *mut c_void,
+    WriteNewPagesInnerArgs {
+        rel,
+        part_id,
+        head,
+        pages,
+        count_pages,
+        flags,
+        recs,
+        n,
+        guard,
+    }: WriteNewPagesInnerArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut pool = vec![CPendDelRec::default(); MAX_GENERIC_XLOG_PAGES * SIFT_PEND_DEL_CAP];
@@ -410,7 +432,7 @@ pub(super) unsafe fn write_new_pages_inner(
                 let take = sift_pd_encode(
                     cur_recs,
                     n - done,
-                    SIFT_PEND_DEL_CAP as c_int,
+                    SIFT_PEND_DEL_CAP as i32,
                     0,
                     out,
                     &mut held,
@@ -450,37 +472,52 @@ pub(super) unsafe fn write_new_pages_inner(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct WriteChainPagesInnerArgs {
+    pub(super) rel: *mut sift_abi::HostRel,
+    pub(super) part_id: u64,
+    pub(super) entry: *const CPartitionEntryBuf,
+    pub(super) tv: *const CPartTailViewBuf,
+    pub(super) key_lo: *const u8,
+    pub(super) head: u32,
+    pub(super) pages: *mut c_int,
+    pub(super) count_pages: bool,
+    pub(super) flags: u16,
+    pub(super) recs: *const CPendDelRec,
+    pub(super) n: c_int,
+    pub(super) commit: bool,
+}
 pub(super) unsafe fn write_chain_pages_inner(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    entry: *const CPartitionEntryBuf,
-    tv: *const CPartTailViewBuf,
-    key_lo: *const u8,
-    head: u32,
-    pages: *mut c_int,
-    count_pages: bool,
-    flags: u16,
-    recs: *const CPendDelRec,
-    n: c_int,
-    commit: bool,
+    WriteChainPagesInnerArgs {
+        rel,
+        part_id,
+        entry,
+        tv,
+        key_lo,
+        head,
+        pages,
+        count_pages,
+        flags,
+        recs,
+        n,
+        commit,
+    }: WriteChainPagesInnerArgs,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let mut guard: CSiftUncommittedGuard = core::mem::zeroed();
+        let mut guard: CSiftUncommittedGuard = FromZeros::new_zeroed();
         sift_uncommitted_guard_init(&mut guard, rel);
         let (mut committed, mut cur) = (false, head);
         let res = (|| -> Result<(), SiftError> {
-            write_new_pages_inner(
+            write_new_pages_inner(WriteNewPagesInnerArgs {
                 rel,
-                part_id as u32,
-                &mut cur,
+                part_id: part_id as u32,
+                head: &mut cur,
                 pages,
                 count_pages,
                 flags,
                 recs,
                 n,
-                (&raw mut guard).cast(),
-            )?;
+                guard: (&raw mut guard).cast(),
+            })?;
             if commit {
                 let mut st = CChainStamp::default();
                 if cur != INVALID_BLOCK_NUMBER {
@@ -507,28 +544,53 @@ pub(super) unsafe fn write_chain_pages_inner(
         Ok(cur)
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn extend_chain_inner(
+struct ExtendChainInnerArgs<'a0, 'a1, 'a2, 'a3> {
     rel: *mut sift_abi::HostRel,
     part_id: u64,
-    entry: &CPartitionEntryBuf,
-    tv: &CPartTailViewBuf,
+    entry: &'a0 CPartitionEntryBuf,
+    tv: &'a1 CPartTailViewBuf,
     key_lo: *const u8,
-    head: &mut u32,
+    head: &'a2 mut u32,
     buf: c_int,
-    pages: &mut c_int,
+    pages: &'a3 mut c_int,
     recs: *const CPendDelRec,
     n: c_int,
     waiting: u16,
+}
+unsafe fn extend_chain_inner(
+    ExtendChainInnerArgs {
+        rel,
+        part_id,
+        entry,
+        tv,
+        key_lo,
+        head,
+        buf,
+        pages,
+        recs,
+        n,
+        waiting,
+    }: ExtendChainInnerArgs<'_, '_, '_, '_>,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let (pg, old) = buf_page_and_blk(buf);
         let rev = (pd_hdr(pg).flags & SIFT_PEND_DEL_REV) != 0;
         unlock_release_buf(buf);
         if rev {
-            *head = write_chain_pages_inner(
-                rel, part_id, entry, tv, key_lo, *head, pages, true, waiting, recs, n, true,
-            )?;
+            *head = write_chain_pages_inner(WriteChainPagesInnerArgs {
+                rel,
+                part_id,
+                entry,
+                tv,
+                key_lo,
+                head: *head,
+                pages,
+                count_pages: true,
+                flags: waiting,
+                recs,
+                n,
+                commit: true,
+            })?;
             return Ok(n);
         }
         let page = meta_new_inner(rel, ptr::null_mut())?;
@@ -574,10 +636,20 @@ pub(super) unsafe fn pend_del_append_inner(
         let mut pages: c_int = 0;
         while n > 0 {
             let take = if head == INVALID_BLOCK_NUMBER {
-                head = write_chain_pages_inner(
-                    rel, part_id, &entry_buf, &tv_buf, key_lo, head, &mut pages, true, waiting,
-                    recs, n, true,
-                )?;
+                head = write_chain_pages_inner(WriteChainPagesInnerArgs {
+                    rel,
+                    part_id,
+                    entry: &entry_buf,
+                    tv: &tv_buf,
+                    key_lo,
+                    head,
+                    pages: &mut pages,
+                    count_pages: true,
+                    flags: waiting,
+                    recs,
+                    n,
+                    commit: true,
+                })?;
                 n
             } else {
                 let (buf, pg) = pd_append_target(rel, part_id as u32, head, &mut pages)?;
@@ -598,10 +670,19 @@ pub(super) unsafe fn pend_del_append_inner(
                     du_op_res(2, &mut ar)?;
                     t
                 } else {
-                    extend_chain_inner(
-                        rel, part_id, &entry_buf, &tv_buf, key_lo, &mut head, buf, &mut pages,
-                        recs, n, waiting,
-                    )?
+                    extend_chain_inner(ExtendChainInnerArgs {
+                        rel,
+                        part_id,
+                        entry: &entry_buf,
+                        tv: &tv_buf,
+                        key_lo,
+                        head: &mut head,
+                        buf,
+                        pages: &mut pages,
+                        recs,
+                        n,
+                        waiting,
+                    })?
                 }
             };
             tv_buf.0[48..52].copy_from_slice(&head.to_ne_bytes());

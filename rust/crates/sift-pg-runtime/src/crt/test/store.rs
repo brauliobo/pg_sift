@@ -30,16 +30,16 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::f1::core::freelist_profile::sift_store_space_written;
     pub(crate) use crate::f1::lane::live::{
-        CSiftLive2Dead, CSiftLiveBridge, sift_live_clear, sift_live_copy, sift_live_dirty,
-        sift_live_write, sift_live2_clear, sift_live2_dirty, sift_live2_write,
+        CSiftLive2Dead, CSiftLiveBridge, SiftLive2WriteArgs, sift_live_clear, sift_live_copy,
+        sift_live_dirty, sift_live_write, sift_live2_clear, sift_live2_dirty, sift_live2_write,
     };
     pub(crate) use crate::f1::store::freelist_ops::sift_rs_f1_recycle;
     pub(crate) use crate::f1::store::host::{
         CSiftXlog, GetCurrentTimestamp, MarkBufferDirty, PG_ACCESS_EXCLUSIVE_LOCK,
         PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR,
         PG_ELEVEL_LOG, PG_ELEVEL_WARNING, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, PG_ROW_EXCLUSIVE_LOCK,
-        RecoveryInProgress, SIFT_METAPAGE_BLKNO, SIFT_PT_LIVE, UnlockReleaseBuffer, bms_free,
-        buf_page_info, page_set_used, raise_ereport, read_buf_op, rel_nblocks,
+        ReadBufOpArgs, RecoveryInProgress, SIFT_METAPAGE_BLKNO, SIFT_PT_LIVE, UnlockReleaseBuffer,
+        bms_free, buf_page_info, page_set_used, raise_ereport, read_buf_op, rel_nblocks,
         sift_page_edit_begin, sift_page_edit_end, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::ops::{
@@ -300,17 +300,17 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let mut mb = INVALID_BUFFER;
             let mut _p = ptr::null_mut();
             let mut cond = false;
-            let st = read_buf_op(
-                idx.cast(),
-                SIFT_METAPAGE_BLKNO,
-                0,
-                INVALID_BUFFER,
-                PG_BUF_SHARE,
-                &mut mb,
-                &mut _p,
-                &mut cond,
+            let st = read_buf_op(ReadBufOpArgs {
+                rel: idx.cast(),
+                blk: SIFT_METAPAGE_BLKNO,
+                read_kind: 0,
+                old_buf: INVALID_BUFFER,
+                lock_mode: PG_BUF_SHARE,
+                buf_out: &mut mb,
+                page_out: &mut _p,
+                cond_ok: &mut cond,
                 err,
-            );
+            });
             if !st.is_ok() {
                 let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
                 return Err(st);
@@ -346,17 +346,17 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let mut buf = INVALID_BUFFER;
             let mut p = ptr::null_mut();
             let mut cond = false;
-            let st = read_buf_op(
-                idx.cast(),
+            let st = read_buf_op(ReadBufOpArgs {
+                rel: idx.cast(),
                 blk,
-                0,
-                INVALID_BUFFER,
-                PG_BUF_SHARE,
-                &mut buf,
-                &mut p,
-                &mut cond,
+                read_kind: 0,
+                old_buf: INVALID_BUFFER,
+                lock_mode: PG_BUF_SHARE,
+                buf_out: &mut buf,
+                page_out: &mut p,
+                cond_ok: &mut cond,
                 err,
-            );
+            });
             if !st.is_ok() {
                 let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
                 return Err(st);
@@ -400,17 +400,17 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let mut buf = INVALID_BUFFER;
             let mut p = ptr::null_mut();
             let mut cond = false;
-            let st = read_buf_op(
-                idx.cast(),
+            let st = read_buf_op(ReadBufOpArgs {
+                rel: idx.cast(),
                 blk,
-                0,
-                INVALID_BUFFER,
-                PG_BUF_EXCL,
-                &mut buf,
-                &mut p,
-                &mut cond,
+                read_kind: 0,
+                old_buf: INVALID_BUFFER,
+                lock_mode: PG_BUF_EXCL,
+                buf_out: &mut buf,
+                page_out: &mut p,
+                cond_ok: &mut cond,
                 err,
-            );
+            });
             if !st.is_ok() {
                 let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
                 return Err(st);

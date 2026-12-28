@@ -262,26 +262,26 @@ pub fn win_parse_frame_options(
     } else {
         SWIN_EXCL_NONE
     };
-    let (start_kind, start_off) = parse_bound(
-        opts,
-        FRAMEOPTION_START_UNBOUNDED_PRECEDING,
-        FRAMEOPTION_START_CURRENT_ROW,
-        FRAMEOPTION_START_UNBOUNDED_FOLLOWING,
-        FRAMEOPTION_START_OFFSET_PRECEDING,
-        FRAMEOPTION_START_OFFSET_FOLLOWING,
-        start_const_ok,
-        start_const_val,
-    )?;
-    let (end_kind, end_off) = parse_bound(
-        opts,
-        FRAMEOPTION_END_UNBOUNDED_PRECEDING,
-        FRAMEOPTION_END_CURRENT_ROW,
-        FRAMEOPTION_END_UNBOUNDED_FOLLOWING,
-        FRAMEOPTION_END_OFFSET_PRECEDING,
-        FRAMEOPTION_END_OFFSET_FOLLOWING,
-        end_const_ok,
-        end_const_val,
-    )?;
+    let (start_kind, start_off) = parse_bound(ParseBoundArgs {
+        o: opts,
+        unb_p: FRAMEOPTION_START_UNBOUNDED_PRECEDING,
+        cur: FRAMEOPTION_START_CURRENT_ROW,
+        unb_f: FRAMEOPTION_START_UNBOUNDED_FOLLOWING,
+        off_p: FRAMEOPTION_START_OFFSET_PRECEDING,
+        off_f: FRAMEOPTION_START_OFFSET_FOLLOWING,
+        const_ok: start_const_ok,
+        const_val: start_const_val,
+    })?;
+    let (end_kind, end_off) = parse_bound(ParseBoundArgs {
+        o: opts,
+        unb_p: FRAMEOPTION_END_UNBOUNDED_PRECEDING,
+        cur: FRAMEOPTION_END_CURRENT_ROW,
+        unb_f: FRAMEOPTION_END_UNBOUNDED_FOLLOWING,
+        off_p: FRAMEOPTION_END_OFFSET_PRECEDING,
+        off_f: FRAMEOPTION_END_OFFSET_FOLLOWING,
+        const_ok: end_const_ok,
+        const_val: end_const_val,
+    })?;
     Some((
         range,
         true,
@@ -296,7 +296,7 @@ pub fn win_parse_frame_options(
     ))
 }
 
-fn parse_bound(
+struct ParseBoundArgs {
     o: i32,
     unb_p: i32,
     cur: i32,
@@ -305,6 +305,18 @@ fn parse_bound(
     off_f: i32,
     const_ok: bool,
     const_val: i64,
+}
+fn parse_bound(
+    ParseBoundArgs {
+        o,
+        unb_p,
+        cur,
+        unb_f,
+        off_p,
+        off_f,
+        const_ok,
+        const_val,
+    }: ParseBoundArgs,
 ) -> Option<(u32, i64)> {
     if (o & unb_p) != 0 {
         Some((SWIN_BND_UNBOUNDED_PRECEDING, 0))

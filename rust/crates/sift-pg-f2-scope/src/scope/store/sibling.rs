@@ -7,12 +7,12 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::scope_journal::{
-    PendingJournalState, is_managed_journal_comment, journal_worker_range_start,
-    merge_two_path_changed, order_and_group_journals_by_heap, order_dedup_start_journals,
-    plan_journal_fill, scope_floor_lineage_changed,
+    MergeTwoPathChangedArgs, PendingJournalState, is_managed_journal_comment,
+    journal_worker_range_start, merge_two_path_changed, order_and_group_journals_by_heap,
+    order_dedup_start_journals, plan_journal_fill, scope_floor_lineage_changed,
 };
 use sift_f2_scope_store::sibling_preagg_match::{
-    PreaggCubeDescInput, ScopeMapMeasCheck, ScopeMatchTarget, cmp_sibling_cand,
+    CmpSiblingCandArgs, PreaggCubeDescInput, ScopeMapMeasCheck, ScopeMatchTarget, cmp_sibling_cand,
     match_sibling_preagg_cube,
 };
 /* ---- 1. sibling_preagg.c FFI ---- */
@@ -61,6 +61,7 @@ pub struct SiblingMatchOutFfi {
     pub meas_map: [i32; 128],
     pub meas_from_dim: [i32; 128],
 }
+sift_pg_base::from_zeros!(SiblingMatchOutFfi);
 pub(crate) fn sift_rs_f2b_sibling_match_cube(
     inp: &SiblingMatchInFfi,
     out: &mut SiblingMatchOutFfi,
@@ -121,57 +122,97 @@ pub(crate) fn sift_rs_f2b_sibling_match_cube(
     }
     Ok(())
 }
+pub(crate) struct SiftRsF2bSiblingCmpCandArgs {
+    pub(crate) a_gran: u8,
+    pub(crate) a_bytes: u64,
+    pub(crate) a_nblocks: u32,
+    pub(crate) a_ndims: u32,
+    pub(crate) b_gran: u8,
+    pub(crate) b_bytes: u64,
+    pub(crate) b_nblocks: u32,
+    pub(crate) b_ndims: u32,
+}
 pub(crate) fn sift_rs_f2b_sibling_cmp_cand(
-    a_gran: u8,
-    a_bytes: u64,
-    a_nblocks: u32,
-    a_ndims: u32,
-    b_gran: u8,
-    b_bytes: u64,
-    b_nblocks: u32,
-    b_ndims: u32,
+    SiftRsF2bSiblingCmpCandArgs {
+        a_gran,
+        a_bytes,
+        a_nblocks,
+        a_ndims,
+        b_gran,
+        b_bytes,
+        b_nblocks,
+        b_ndims,
+    }: SiftRsF2bSiblingCmpCandArgs,
 ) -> i32 {
-    match cmp_sibling_cand(
-        a_gran, a_bytes, a_nblocks, a_ndims, b_gran, b_bytes, b_nblocks, b_ndims,
-    ) {
+    match cmp_sibling_cand(CmpSiblingCandArgs {
+        a_gran,
+        a_bytes,
+        a_nblocks,
+        a_ndims,
+        b_gran,
+        b_bytes,
+        b_nblocks,
+        b_ndims,
+    }) {
         core::cmp::Ordering::Less => -1,
         core::cmp::Ordering::Equal => 0,
         core::cmp::Ordering::Greater => 1,
     }
 }
 /* ---- 2. col/scope/journal.c FFI ---- */
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF2bJournalMergeTwoPathArgs {
+    pub k0_keys: *const i64,
+    pub k0_kept: *const bool,
+    pub k0_added: *const bool,
+    pub k0_n: u32,
+    pub k2_keys: *const i64,
+    pub k2_kept: *const bool,
+    pub k2_added: *const bool,
+    pub k2_n: u32,
+    pub grouped: *const i64,
+    pub ngrouped: u32,
+    pub cap: u32,
+    pub via_added: bool,
+    pub overflow_out: *mut bool,
+    pub keys_out: *mut *mut i64,
+    pub kept_out: *mut *mut bool,
+    pub added_out: *mut *mut bool,
+    pub n_out: *mut u32,
+}
 pub unsafe fn sift_rs_f2b_journal_merge_two_path(
-    k0_keys: *const i64,
-    k0_kept: *const bool,
-    k0_added: *const bool,
-    k0_n: u32,
-    k2_keys: *const i64,
-    k2_kept: *const bool,
-    k2_added: *const bool,
-    k2_n: u32,
-    grouped: *const i64,
-    ngrouped: u32,
-    cap: u32,
-    via_added: bool,
-    overflow_out: *mut bool,
-    keys_out: *mut *mut i64,
-    kept_out: *mut *mut bool,
-    added_out: *mut *mut bool,
-    n_out: *mut u32,
+    SiftRsF2bJournalMergeTwoPathArgs {
+        k0_keys,
+        k0_kept,
+        k0_added,
+        k0_n,
+        k2_keys,
+        k2_kept,
+        k2_added,
+        k2_n,
+        grouped,
+        ngrouped,
+        cap,
+        via_added,
+        overflow_out,
+        keys_out,
+        kept_out,
+        added_out,
+        n_out,
+    }: SiftRsF2bJournalMergeTwoPathArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let merged = merge_two_path_changed(
-            opt_slice(k0_keys, k0_n as usize),
-            opt_slice(k0_kept, k0_n as usize),
-            opt_slice(k0_added, k0_n as usize),
-            opt_slice(k2_keys, k2_n as usize),
-            opt_slice(k2_kept, k2_n as usize),
-            opt_slice(k2_added, k2_n as usize),
-            opt_slice(grouped, ngrouped as usize),
+        let merged = merge_two_path_changed(MergeTwoPathChangedArgs {
+            k0_keys: opt_slice(k0_keys, k0_n as usize),
+            k0_kept: opt_slice(k0_kept, k0_n as usize),
+            k0_added: opt_slice(k0_added, k0_n as usize),
+            k2_keys: opt_slice(k2_keys, k2_n as usize),
+            k2_kept: opt_slice(k2_kept, k2_n as usize),
+            k2_added: opt_slice(k2_added, k2_n as usize),
+            grouped_members: opt_slice(grouped, ngrouped as usize),
             cap,
             via_added,
-        );
+        });
         let Some(res) = merged else {
             *overflow_out = true;
             return Ok(());
@@ -281,7 +322,6 @@ pub unsafe fn sift_rs_f2b_pending_journal_list(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_group_journals_by_heap(
     joids: *const u32,
     heaps: *const u32,
@@ -303,7 +343,6 @@ pub unsafe fn sift_rs_f2b_group_journals_by_heap(
         gh.len() as u32
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f2b_plan_journal_fill(
     indkeys: *const [i16; 2],
     n: u32,

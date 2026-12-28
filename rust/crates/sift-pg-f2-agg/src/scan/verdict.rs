@@ -181,7 +181,7 @@ pub unsafe fn sift_f2_scan_rows_to(active: *const u64, n: c_int) -> c_int {
     let words = unsafe { slice::from_raw_parts(active, nwords) };
     for w in (0..nwords).rev() {
         if words[w] != 0 {
-            return ((w << 6) + 64 - (words[w].leading_zeros() as usize)) as c_int;
+            return ((w << 6) + 64 - (words[w].leading_zeros() as usize)) as i32;
         }
     }
     0

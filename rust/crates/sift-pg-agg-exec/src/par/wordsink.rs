@@ -42,6 +42,7 @@ pub struct CSiftParWordShape {
     pub n_slot: [i8; SIFT_PAR_WORD_AGGS],
     pub v_slot: [i8; SIFT_PAR_WORD_AGGS],
 }
+sift_pg_base::from_zeros!(CSiftParWordShape);
 #[inline]
 const fn plain_col(c: &CSiftAggCol, via: u32) -> bool {
     if c.src == via {

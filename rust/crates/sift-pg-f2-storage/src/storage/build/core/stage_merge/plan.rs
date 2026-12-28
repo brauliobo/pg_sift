@@ -2,6 +2,7 @@ use super::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 pub(super) fn cursor_bytes(spec: &CPartSpec, s: &CStageSlice) -> usize {
     let rows = s.nrows.min(SIFT_STAGE_CHUNK_ROWS as u32);
     let raw = s.raw_len.min(SIFT_STAGE_CHUNK_TARGET_RAW);
@@ -26,7 +27,7 @@ pub(crate) unsafe fn stage_merge_fanin_impl(
         } else {
             sift_host_limit_get(c"stage_fanin_cap".as_ptr(), SIFT_STAGE_FANIN_CAP as i64) as usize
         };
-        (st.budget / cursor).max(floor).min(k as usize) as c_int
+        (st.budget / cursor).max(floor).min(k as usize) as i32
     }
 }
 pub(crate) unsafe fn stage_reduce_impl(
@@ -57,16 +58,16 @@ pub(crate) unsafe fn stage_reduce_impl(
                 if take == 1 {
                     *slices.add(next_k as usize) = *slices.add(off as usize);
                 } else {
-                    reduce_into(
+                    reduce_into(crate::storage::build::core::stage_merge::ReduceIntoArgs {
                         st,
                         merge_cx,
-                        slices.add(off as usize),
-                        take,
+                        inp: slices.add(off as usize),
+                        n: take,
                         is_group_parent,
                         rd,
-                        rslot as c_int,
-                        slices.add(next_k as usize),
-                    )?;
+                        rslot: rslot as i32,
+                        out: slices.add(next_k as usize),
+                    })?;
                 }
                 next_k += 1;
                 off += take;
@@ -84,16 +85,16 @@ pub(crate) unsafe fn stage_reduce_impl(
                 }
                 let si = *slices.add(i);
                 if si.in_spill && si.worker_id == u32::MAX && si.bucket_id != rslot as u16 {
-                    reduce_into(
+                    reduce_into(crate::storage::build::core::stage_merge::ReduceIntoArgs {
                         st,
                         merge_cx,
-                        slices.add(i),
-                        1,
+                        inp: slices.add(i),
+                        n: 1,
                         is_group_parent,
                         rd,
-                        rslot as c_int,
-                        slices.add(i),
-                    )?;
+                        rslot: rslot as i32,
+                        out: slices.add(i),
+                    })?;
                 }
             }
             check_host(
@@ -110,18 +111,31 @@ pub(crate) unsafe fn stage_reduce_impl(
         Ok(k)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct MergePartsArgs<'a0, 'a1> {
+    pub(super) st: &'a0 mut CF2Stage,
+    pub(super) bs: *mut sift_abi::HostF2Build,
+    pub(super) part_idx: c_int,
+    pub(super) merge_cx: *mut sift_abi::HostMemCtx,
+    pub(super) slices: *mut CStageSlice,
+    pub(super) k: c_int,
+    pub(super) is_group_parent: *const bool,
+    pub(super) rd: &'a1 CStageReduce,
+    pub(super) total_rows: u64,
+    pub(super) est_bytes: u64,
+}
 pub(super) unsafe fn merge_parts(
-    st: &mut CF2Stage,
-    bs: *mut sift_abi::HostF2Build,
-    part_idx: c_int,
-    merge_cx: *mut sift_abi::HostMemCtx,
-    slices: *mut CStageSlice,
-    k: c_int,
-    is_group_parent: *const bool,
-    rd: &CStageReduce,
-    mut total_rows: u64,
-    mut est_bytes: u64,
+    MergePartsArgs {
+        st,
+        bs,
+        part_idx,
+        merge_cx,
+        slices,
+        k,
+        is_group_parent,
+        rd,
+        mut total_rows,
+        mut est_bytes,
+    }: MergePartsArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         if stage_cut_epoch_kind(st) != SIFT_EPOCH_NONE {
@@ -137,21 +151,23 @@ pub(super) unsafe fn merge_parts(
             merge_cx,
             epoch: 0,
             writer: ptr::null_mut(),
-            desc: core::mem::zeroed(),
+            desc: FromZeros::new_zeroed(),
             unrecorded: false,
         };
         let res = (|| -> Result<(), SiftError> {
             stage_merge_batch(
-                st,
-                merge_cx,
-                slices,
-                k,
-                is_group_parent,
-                rd,
-                0,
-                ptr::null_mut(),
-                Some(&mut es),
-                ptr::null_mut(),
+                crate::storage::build::core::stage_merge::StageMergeBatchArgs {
+                    st,
+                    merge_cx,
+                    batch: slices,
+                    k,
+                    is_group_parent,
+                    rd,
+                    reduce_out_slot: 0,
+                    reduced_out: ptr::null_mut(),
+                    es: Some(&mut es),
+                    unique: ptr::null_mut(),
+                },
             )?;
             part_sink_finish_part(&mut es)
         })();
@@ -198,7 +214,7 @@ pub(super) unsafe fn read_runs(
         let mut eb = SiftErrBuf::default();
         while n > 0 {
             let mut inputs = [CStageSlice::default(); SIFT_STAGE_FANIN_CAP];
-            let take = (n as u64).min(span) as c_int;
+            let take = (n as u64).min(span) as i32;
             let count = read_runs(
                 stream,
                 level - 1,
@@ -211,16 +227,16 @@ pub(super) unsafe fn read_runs(
                 batch[k as usize] = inputs[0];
             } else {
                 reduce_append(stream.st, stream.rd, slot)?;
-                reduce_into(
-                    stream.st,
-                    stream.cx,
-                    inputs.as_mut_ptr(),
-                    count,
-                    stream.parents,
-                    stream.rd,
-                    slot as c_int,
-                    &mut batch[k as usize],
-                )?;
+                reduce_into(crate::storage::build::core::stage_merge::ReduceIntoArgs {
+                    st: stream.st,
+                    merge_cx: stream.cx,
+                    inp: inputs.as_mut_ptr(),
+                    n: count,
+                    is_group_parent: stream.parents,
+                    rd: stream.rd,
+                    rslot: slot as i32,
+                    out: &mut batch[k as usize],
+                })?;
                 check_host(
                     sift_r3_stage_buffile_tell(
                         stream.rd.files[slot],
@@ -237,16 +253,29 @@ pub(super) unsafe fn read_runs(
         Ok(k)
     }
 }
+pub(super) struct EpochRunsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(super) st: &'a0 mut CF2Stage,
+    pub(super) part: c_int,
+    pub(super) cx: *mut sift_abi::HostMemCtx,
+    pub(super) parents: *const bool,
+    pub(super) rd: &'a1 mut CStageReduce,
+    pub(super) validate: bool,
+    pub(super) batch: &'a2 mut [CStageSlice; SIFT_STAGE_FANIN_CAP],
+    pub(super) rows: &'a3 mut u64,
+    pub(super) bytes: &'a4 mut u64,
+}
 pub(super) unsafe fn epoch_runs(
-    st: &mut CF2Stage,
-    part: c_int,
-    cx: *mut sift_abi::HostMemCtx,
-    parents: *const bool,
-    rd: &mut CStageReduce,
-    validate: bool,
-    batch: &mut [CStageSlice; SIFT_STAGE_FANIN_CAP],
-    rows: &mut u64,
-    bytes: &mut u64,
+    EpochRunsArgs {
+        st,
+        part,
+        cx,
+        parents,
+        rd,
+        validate,
+        batch,
+        rows,
+        bytes,
+    }: EpochRunsArgs<'_, '_, '_, '_, '_>,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut it = CStageSliceIter {
@@ -258,7 +287,7 @@ pub(super) unsafe fn epoch_runs(
         let reserved = target + st.budget / 4;
         let epoch = stage_cut_epoch_kind(st) != SIFT_EPOCH_NONE;
         let cap =
-            sift_host_limit_get(c"stage_fanin_cap".as_ptr(), SIFT_STAGE_FANIN_CAP as i64) as c_int;
+            sift_host_limit_get(c"stage_fanin_cap".as_ptr(), SIFT_STAGE_FANIN_CAP as i64) as i32;
         let mut total_cursor = 0u64;
         let mut n: c_int = 0;
         let full_spec = &*f2rel_spec(st.f);
@@ -280,13 +309,13 @@ pub(super) unsafe fn epoch_runs(
         }
         let fanin = if epoch {
             let avail = st.budget.saturating_sub(reserved);
-            ((avail / cursor) as c_int)
+            ((avail / cursor) as i32)
                 .min(cap.min(STAGE_EPOCH_FANIN))
                 .max(2)
         } else {
             let mean = ((total_cursor / (n.max(1) as u64)) as usize).max(24 * 1024);
-            let f = ((st.budget / mean) as c_int).max(16).min(cap).max(2);
-            if n <= SIFT_STAGE_FANIN_CAP as c_int {
+            let f = ((st.budget / mean) as i32).max(16).min(cap).max(2);
+            if n <= SIFT_STAGE_FANIN_CAP as i32 {
                 let mut stream = StageRunStream {
                     input: CStageSliceIter {
                         part,
@@ -357,17 +386,17 @@ pub(super) unsafe fn merge_slices(
         let k = if stage_spilled_impl(st, part_idx)
             || (stage_cut_epoch_kind(st) != SIFT_EPOCH_NONE && tfl != 0)
         {
-            let count = epoch_runs(
+            let count = epoch_runs(EpochRunsArgs {
                 st,
-                part_idx,
-                merge_cx,
-                is_group_parent,
+                part: part_idx,
+                cx: merge_cx,
+                parents: is_group_parent,
                 rd,
                 validate,
-                &mut batch,
-                &mut total_rows,
-                &mut est_bytes,
-            )?;
+                batch: &mut batch,
+                rows: &mut total_rows,
+                bytes: &mut est_bytes,
+            })?;
             slices = batch.as_mut_ptr();
             count
         } else {
@@ -399,19 +428,21 @@ pub(super) unsafe fn merge_slices(
         }
         if validate {
             stage_merge_batch(
-                st,
-                merge_cx,
-                slices,
-                k,
-                is_group_parent,
-                rd,
-                0,
-                ptr::null_mut(),
-                None,
-                unique,
+                crate::storage::build::core::stage_merge::StageMergeBatchArgs {
+                    st,
+                    merge_cx,
+                    batch: slices,
+                    k,
+                    is_group_parent,
+                    rd,
+                    reduce_out_slot: 0,
+                    reduced_out: ptr::null_mut(),
+                    es: None,
+                    unique,
+                },
             )
         } else {
-            merge_parts(
+            merge_parts(MergePartsArgs {
                 st,
                 bs,
                 part_idx,
@@ -422,7 +453,7 @@ pub(super) unsafe fn merge_slices(
                 rd,
                 total_rows,
                 est_bytes,
-            )
+            })
         }
     }
 }
@@ -497,20 +528,44 @@ pub unsafe extern "C" fn sift_f2_stage_reduce(
 ) -> c_int {
     unsafe {
         pg_global::call_out(0, |out, eb| {
-            sift_r3_f2_stage_reduce(p_0, p_1, p_2, p_3, p_4, p_5, p_6, out, eb)
+            sift_r3_f2_stage_reduce(SiftR3F2StageReduceArgs {
+                st: p_0,
+                merge_cx: p_1,
+                slices: p_2,
+                k: p_3,
+                fanin: p_4,
+                is_group_parent: p_5,
+                rd: p_6,
+                k_out: out,
+                err: eb,
+            })
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftR3F2StageReduceArgs<'a0> {
+    pub st: *mut CF2Stage,
+    pub merge_cx: *mut sift_abi::HostMemCtx,
+    pub slices: *mut CStageSlice,
+    pub k: c_int,
+    pub fanin: c_int,
+    pub is_group_parent: *const bool,
+    pub rd: *mut CStageReduce,
+    pub k_out: *mut c_int,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_f2_stage_reduce(
-    st: *mut CF2Stage,
-    merge_cx: *mut sift_abi::HostMemCtx,
-    slices: *mut CStageSlice,
-    k: c_int,
-    fanin: c_int,
-    is_group_parent: *const bool,
-    rd: *mut CStageReduce,
-    k_out: *mut c_int,
-    err: &mut SiftErrBuf,
+    SiftR3F2StageReduceArgs {
+        st,
+        merge_cx,
+        slices,
+        k,
+        fanin,
+        is_group_parent,
+        rd,
+        k_out,
+        err,
+    }: SiftR3F2StageReduceArgs<'_>,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         *k_out = stage_reduce_impl(
@@ -548,13 +603,13 @@ pub unsafe fn sift_r3_f2_stage_merge_serial(
         stage_claim_order_impl(st, order, rem.as_mut_ptr());
         let res = (|| -> Result<(), SiftError> {
             for i in 0..st.nparts as usize {
-                let p = *order.add(i) as c_int;
+                let p = *order.add(i) as i32;
                 stage_merge_partition_impl(st, bs, p, ptr::null_mut())?;
                 sift_r3_st_progress_build_unit();
                 let b = (p % st.nbuckets) as usize;
                 rem[b] -= 1;
                 if rem[b] == 0 {
-                    stage_drop_bucket_impl(st, b as c_int)?;
+                    stage_drop_bucket_impl(st, b as i32)?;
                 }
             }
             close_reduce(&mut st.reduce, false, 0);
@@ -579,7 +634,7 @@ pub unsafe fn sift_r3_f2_stage_merge_parallel(
             if i >= st.nparts as u32 {
                 break;
             }
-            let p = *order.add(i as usize) as c_int;
+            let p = *order.add(i as usize) as i32;
             if p >= st.nparts {
                 return Err(corrupt_err(format!(
                     "sift: staged merge claimed partition {} of {}",
@@ -590,7 +645,7 @@ pub unsafe fn sift_r3_f2_stage_merge_parallel(
             sift_r3_st_progress_build_unit();
             let b = (p % st.nbuckets) as usize;
             if cl.bucket_rem[b].fetch_sub(1, Ordering::SeqCst) == 1 {
-                stage_drop_bucket_impl(st, b as c_int)?;
+                stage_drop_bucket_impl(st, b as i32)?;
             }
         }
         close_reduce(&mut st.reduce, false, 0);

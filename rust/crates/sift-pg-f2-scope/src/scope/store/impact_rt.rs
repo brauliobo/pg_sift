@@ -1,7 +1,10 @@
 use super::impact_members::{
     CSiftScopeDirty, CSiftScopeImpactPlan, sift_f2s_mark_dirty_chunks, sift_f2s_sorted_members,
 };
-use super::impact_slice::{ImpactPartInfoC, sift_rs_f2b_impact_base, sift_rs_f2b_impact_pair};
+use super::impact_slice::{
+    ImpactPartInfoC, SiftRsF2bImpactBaseArgs, SiftRsF2bImpactPairArgs, sift_rs_f2b_impact_base,
+    sift_rs_f2b_impact_pair,
+};
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeMetaHeaderC};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
@@ -10,9 +13,9 @@ use crate::f2::cube::route_api::sift_scope_member_keys_exact;
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_col_meta_manifest_version, sift_pg_cur_delta_and_bloom,
-    sift_pg_cur_lineage_handoff_extra, sift_pg_cur_lock_and_edits, sift_pg_dv_refresh_dirty,
-    sift_pg_plan_ensure_inputs, sift_pg_scope_dirty_fast,
+    SiftPgCurLineageHandoffExtraArgs, SiftPgCurLockAndEditsArgs, sift_pg_col_meta_manifest_version,
+    sift_pg_cur_delta_and_bloom, sift_pg_cur_lineage_handoff_extra, sift_pg_cur_lock_and_edits,
+    sift_pg_dv_refresh_dirty, sift_pg_plan_ensure_inputs, sift_pg_scope_dirty_fast,
 };
 use crate::scope::store::refresh::budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
@@ -106,16 +109,16 @@ unsafe fn plan_base_impact(
         ));
         let (mut have_handoff, mut extra_gens, mut nextra) = (false, ptr::null_mut(), 0u32);
         if diff.nretired > 0 {
-            let st = sift_pg_cur_lineage_handoff_extra(
+            let st = sift_pg_cur_lineage_handoff_extra(SiftPgCurLineageHandoffExtraArgs {
                 base,
-                core::ptr::from_ref(meta).cast(),
-                &diff,
+                meta: core::ptr::from_ref(meta).cast(),
+                diff: &diff,
                 bloom,
-                &mut have_handoff,
-                &mut extra_gens,
-                &mut nextra,
+                ok_out: &mut have_handoff,
+                extra_gens_out: &mut extra_gens,
+                nextra_out: &mut nextra,
                 err,
-            );
+            });
             if st != SiftStatus::Ok {
                 if !diff.retired.is_null() {
                     sift_host_free(diff.retired);
@@ -195,18 +198,18 @@ unsafe fn plan_base_impact(
         } else {
             0
         };
-        sift_rs_f2b_impact_base(
-            &all_g,
-            &dirty_g,
-            &pinfos,
+        sift_rs_f2b_impact_base(SiftRsF2bImpactBaseArgs {
+            all_added: &all_g,
+            dirty_added: &dirty_g,
+            parts: &pinfos,
             have_handoff,
-            diff.nretired,
-            any_cd,
-            meta.part_dir.len,
-            size_of::<SiftScopeMetaHeaderC>() as u64,
+            nretired: diff.nretired,
+            any_col_delta: any_cd,
+            meta_part_dir_len: meta.part_dir.len,
+            meta_hdr_bytes: size_of::<SiftScopeMetaHeaderC>() as u64,
             ledger_first_nbytes,
             out,
-        );
+        });
         if !diff.retired.is_null() {
             sift_host_free(diff.retired);
         }
@@ -216,15 +219,27 @@ unsafe fn plan_base_impact(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftF2bHookImpactPlanRunArgs<'a0, 'a1> {
+    pub(crate) _heap: *mut HostRel,
+    pub(crate) base: *mut c_void,
+    pub(crate) index: *mut HostRel,
+    pub(crate) ledger_ptr: *const c_void,
+    pub(crate) plan: *const c_void,
+    pub(crate) out: *mut CSiftScopeImpactPlan,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
-    _heap: *mut HostRel,
-    base: *mut c_void,
-    index: *mut HostRel,
-    ledger_ptr: *const c_void,
-    plan: *const c_void,
-    out: *mut CSiftScopeImpactPlan,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2bHookImpactPlanRunArgs {
+        _heap,
+        base,
+        index,
+        ledger_ptr,
+        plan,
+        out,
+        ok_out,
+        err,
+    }: SiftF2bHookImpactPlanRunArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -258,18 +273,18 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
         if status == SiftStatus::Ok {
             let (mut busy, mut have_snap, mut got_edits) = (false, false, false);
             let (mut keys_ptr, mut nkeys, mut edits) = (ptr::null_mut(), 0u32, ptr::null_mut());
-            status = sift_pg_cur_lock_and_edits(
+            status = sift_pg_cur_lock_and_edits(SiftPgCurLockAndEditsArgs {
                 index,
-                (&raw const meta).cast(),
-                SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
-                &mut busy,
-                &mut have_snap,
-                &mut got_edits,
-                &mut keys_ptr,
-                &mut nkeys,
-                &mut edits,
+                meta: (&raw const meta).cast(),
+                max_edits: SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
+                busy_out: &mut busy,
+                have_snap_out: &mut have_snap,
+                ok_out: &mut got_edits,
+                keys_out: &mut keys_ptr,
+                nkeys_out: &mut nkeys,
+                edits_out: &mut edits,
                 err,
-            );
+            });
             if status == SiftStatus::Ok {
                 if busy {
                     (*out).pairs_lock_busy = true;
@@ -281,18 +296,18 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                         u32::from((*ocr).hdr.nchunks)
                     };
                     if !got_edits {
-                        sift_rs_f2b_impact_pair(
-                            &mut *out,
-                            0,
-                            0,
+                        sift_rs_f2b_impact_pair(SiftRsF2bImpactPairArgs {
+                            out: &mut *out,
+                            kind: 0,
+                            changed_n: 0,
                             ocr_nchunks,
-                            0,
-                            0,
-                            0,
-                            meta.hdr.nkeys,
-                            ledger.header.total_linked_rows,
-                            ledger.header.total_derived_bytes,
-                        );
+                            marked_dirty_chunks: 0,
+                            marked_est_bytes: 0,
+                            ndirty_keys: 0,
+                            meta_nkeys: meta.hdr.nkeys,
+                            total_linked_rows: ledger.header.total_linked_rows,
+                            total_derived_bytes: ledger.header.total_derived_bytes,
+                        });
                     } else if nkeys > 0 {
                         if !edits.is_null() && sift_scope_member_keys_exact(&meta) {
                             let nm = sift_f2s_sorted_members(
@@ -323,33 +338,33 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                                 } else {
                                     0
                                 };
-                                sift_rs_f2b_impact_pair(
-                                    &mut *out,
-                                    if !ocr.is_null() { 1 } else { 2 },
-                                    nkeys,
+                                sift_rs_f2b_impact_pair(SiftRsF2bImpactPairArgs {
+                                    out: &mut *out,
+                                    kind: if !ocr.is_null() { 1 } else { 2 },
+                                    changed_n: nkeys,
                                     ocr_nchunks,
-                                    dc,
-                                    est_b,
-                                    nd,
-                                    meta.hdr.nkeys,
-                                    ledger.header.total_linked_rows,
-                                    ledger.header.total_derived_bytes,
-                                );
+                                    marked_dirty_chunks: dc,
+                                    marked_est_bytes: est_b,
+                                    ndirty_keys: nd,
+                                    meta_nkeys: meta.hdr.nkeys,
+                                    total_linked_rows: ledger.header.total_linked_rows,
+                                    total_derived_bytes: ledger.header.total_derived_bytes,
+                                });
                             }
                             sift_pg_base::guard::free_opt(dirty);
                         } else {
-                            sift_rs_f2b_impact_pair(
-                                &mut *out,
-                                3,
-                                nkeys,
-                                0,
-                                0,
-                                0,
-                                0,
-                                meta.hdr.nkeys,
-                                ledger.header.total_linked_rows,
-                                ledger.header.total_derived_bytes,
-                            );
+                            sift_rs_f2b_impact_pair(SiftRsF2bImpactPairArgs {
+                                out: &mut *out,
+                                kind: 3,
+                                changed_n: nkeys,
+                                ocr_nchunks: 0,
+                                marked_dirty_chunks: 0,
+                                marked_est_bytes: 0,
+                                ndirty_keys: 0,
+                                meta_nkeys: meta.hdr.nkeys,
+                                total_linked_rows: ledger.header.total_linked_rows,
+                                total_derived_bytes: ledger.header.total_derived_bytes,
+                            });
                         }
                     }
                     sift_pg_base::guard::free_opt(keys_ptr);

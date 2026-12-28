@@ -309,15 +309,27 @@ pub unsafe fn sift_r3_fsst_pred_prepare(
         crate::guard::run_ffi(err, _f)
     }
 }
+pub(crate) struct SiftR3GranuleFilterExArgs<'a0, 'a1> {
+    pub(crate) memo: *mut CStrMemo,
+    pub(crate) v: &'a0 CGranuleView,
+    pub(crate) cp: &'a1 CCfiltPred,
+    pub(crate) live: *const u64,
+    pub(crate) out_mask: *mut u64,
+    pub(crate) recheck_mask: *mut u64,
+    pub(crate) has_recheck: *mut bool,
+    pub(crate) res_out: *mut c_int,
+}
 pub(crate) unsafe fn sift_r3_granule_filter_ex(
-    memo: *mut CStrMemo,
-    v: &CGranuleView,
-    cp: &CCfiltPred,
-    live: *const u64,
-    out_mask: *mut u64,
-    recheck_mask: *mut u64,
-    has_recheck: *mut bool,
-    res_out: *mut c_int,
+    SiftR3GranuleFilterExArgs {
+        memo,
+        v,
+        cp,
+        live,
+        out_mask,
+        recheck_mask,
+        has_recheck,
+        res_out,
+    }: SiftR3GranuleFilterExArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let res = granule_filter_ex_impl(memo, v, cp, live, out_mask, recheck_mask, has_recheck)?;
@@ -336,42 +348,55 @@ pub unsafe fn sift_r3_granule_filter_compressed_live(
     unsafe {
         let m = sift_cfstr_memo_active();
         crate::guard::run_ffi(err, || {
-            sift_r3_granule_filter_ex(
-                m,
-                &*v,
-                &*cp,
+            sift_r3_granule_filter_ex(SiftR3GranuleFilterExArgs {
+                memo: m,
+                v: &*v,
+                cp: &*cp,
                 live,
                 out_mask,
-                ptr::null_mut(),
-                ptr::null_mut(),
+                recheck_mask: ptr::null_mut(),
+                has_recheck: ptr::null_mut(),
                 res_out,
-            )
+            })
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftR3GranuleFilterCompressedLiveExArgs {
+    pub v: *const CGranuleView,
+    pub cp: *const CCfiltPred,
+    pub live: *const u64,
+    pub out_mask: *mut u64,
+    pub recheck_mask: *mut u64,
+    pub has_recheck: *mut bool,
+    pub res_out: *mut c_int,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_granule_filter_compressed_live_ex(
-    v: *const CGranuleView,
-    cp: *const CCfiltPred,
-    live: *const u64,
-    out_mask: *mut u64,
-    recheck_mask: *mut u64,
-    has_recheck: *mut bool,
-    res_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    SiftR3GranuleFilterCompressedLiveExArgs {
+        v,
+        cp,
+        live,
+        out_mask,
+        recheck_mask,
+        has_recheck,
+        res_out,
+        err,
+    }: SiftR3GranuleFilterCompressedLiveExArgs,
 ) -> SiftStatus {
     unsafe {
         let m = sift_cfstr_memo_active();
         crate::guard::run_ffi(err, || {
-            sift_r3_granule_filter_ex(
-                m,
-                &*v,
-                &*cp,
+            sift_r3_granule_filter_ex(SiftR3GranuleFilterExArgs {
+                memo: m,
+                v: &*v,
+                cp: &*cp,
                 live,
                 out_mask,
                 recheck_mask,
                 has_recheck,
                 res_out,
-            )
+            })
         })
     }
 }
@@ -416,7 +441,16 @@ pub unsafe extern "C" fn sift_cfstr_bits_live_a(
 ) -> bool {
     unsafe {
         run_in_arena(a, err, false, |eb| {
-            sift_r3_cfstr_bits_live_in(m, cp, c, dense_live, live_nn, dense, handled, eb)
+            sift_r3_cfstr_bits_live_in(SiftR3CfstrBitsLiveInArgs {
+                m,
+                cp,
+                c,
+                dense_live,
+                live_nn,
+                dense,
+                handled_out: handled,
+                err: eb,
+            })
         })
     }
 }
@@ -433,16 +467,16 @@ pub unsafe extern "C" fn sift_granule_filter_compressed_live_a(
     unsafe {
         run_in_arena(a, err, false, |eb| {
             crate::guard::run_ffi(eb, || {
-                sift_r3_granule_filter_ex(
+                sift_r3_granule_filter_ex(SiftR3GranuleFilterExArgs {
                     memo,
-                    &*v,
-                    &*cp,
+                    v: &*v,
+                    cp: &*cp,
                     live,
                     out_mask,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    res,
-                )
+                    recheck_mask: ptr::null_mut(),
+                    has_recheck: ptr::null_mut(),
+                    res_out: res,
+                })
             })
         })
     }

@@ -15,7 +15,7 @@ use crate::scope::declaration::{
 };
 use crate::scope::tramps::sift_scope_is_journal;
 use crate::track::swap::sift_rs_col_swap_origin;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_CODED, SIFT_COLD_SCOPE, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT8,
@@ -337,7 +337,7 @@ pub(super) unsafe fn init_scope_leaf(
         ));
         ptr::copy_nonoverlapping(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
         *pbuf.cast::<u8>().add(pstr.len()) = 0;
-        let n = arg_column as c_int;
+        let n = arg_column as i32;
         let mut d = SiftColDef::default();
         d.id = n as i16;
         d.parent = -1;

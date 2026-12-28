@@ -1,19 +1,37 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
+use sift_pg_base::zero::FromZeros;
+#[derive(Debug)]
+pub struct SiftR3PartWriteJoinedArgs<'a0, 'a1> {
+    pub rel: *mut sift_abi::HostRel,
+    pub part_id: u32,
+    pub part_gen: u64,
+    pub level: u16,
+    pub src: *const *mut sift_pg_col::host::types::CSiftPart,
+    pub sdesc: *const CPartDesc,
+    pub n: c_int,
+    pub freeze: bool,
+    pub preagg_decl: *const c_void,
+    pub kll: *mut c_void,
+    pub granules_out: &'a0 mut u64,
+    pub writer_bytes_out: &'a1 mut u64,
+    pub out: *mut CPartDesc,
+}
 pub unsafe fn sift_r3_part_write_joined(
-    rel: *mut sift_abi::HostRel,
-    part_id: u32,
-    part_gen: u64,
-    level: u16,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
-    sdesc: *const CPartDesc,
-    n: c_int,
-    freeze: bool,
-    preagg_decl: *const c_void,
-    kll: *mut c_void,
-    granules_out: &mut u64,
-    writer_bytes_out: &mut u64,
-    out: *mut CPartDesc,
+    SiftR3PartWriteJoinedArgs {
+        rel,
+        part_id,
+        part_gen,
+        level,
+        src,
+        sdesc,
+        n,
+        freeze,
+        preagg_decl,
+        kll,
+        granules_out,
+        writer_bytes_out,
+        out,
+    }: SiftR3PartWriteJoinedArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -337,7 +355,16 @@ pub unsafe fn sift_r3_part_write_joined(
         let mut ext_flags = 0u8;
         if nrows <= u32::MAX as u64 && any_tid_hash(src, n) {
             let mut hlen = 0u64;
-            let hash = join_tid_hash(rel, src, n, first, dir, ng, nrows, &mut hlen)?;
+            let hash = join_tid_hash(crate::storage::granule::part::join::JoinTidHashArgs {
+                rel,
+                src,
+                n,
+                first,
+                dir,
+                ng,
+                nrows,
+                len: &mut hlen,
+            })?;
             ext_flags |= SIFT_PART_EXT_TID_HASH;
             sift_part_add_section(
                 secs.as_mut_ptr(),
@@ -467,7 +494,7 @@ pub unsafe fn sift_r3_part_write_joined(
             bulk_tail: true,
             ..CPartIn::default()
         };
-        let mut d: CPartDesc = core::mem::zeroed();
+        let mut d: CPartDesc = FromZeros::new_zeroed();
         let rc = sift_r3_gpw_part_write_try(rel, &pin, &mut d, &mut eb);
         if !fill.rec.is_null() {
             scope_free(fill.rec);

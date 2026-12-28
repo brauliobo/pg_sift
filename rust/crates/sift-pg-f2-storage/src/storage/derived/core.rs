@@ -328,7 +328,6 @@ pub struct SiftDepsRefIter {
     pub pool_bytes: *const c_char,
 }
 const _: () = assert!(core::mem::size_of::<SiftDepsRefIter>() == 56);
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_deps_pool_parse(
     sec: *const c_void,
     dir_end: u64,
@@ -396,7 +395,6 @@ pub unsafe extern "C" fn sift_deps_pool_parse(
         ptr::null()
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_deps_ref_iter_init(
     it: *mut SiftDepsRefIter,
     refs_ptr: *const c_char,

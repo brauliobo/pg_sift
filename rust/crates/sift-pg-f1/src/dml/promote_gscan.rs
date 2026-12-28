@@ -84,7 +84,7 @@ impl F1AuxHost for PgAuxHost {
             .call(
                 AM_ACT_FLAG_LOAD,
                 CF1AuxIo {
-                    i0: seg_idx as c_int,
+                    i0: seg_idx as i32,
                     ..Default::default()
                 },
             )?
@@ -99,7 +99,7 @@ impl F1AuxHost for PgAuxHost {
         let r = self.call(
             AM_ACT_READ_PAGE,
             CF1AuxIo {
-                i0: seg_idx as c_int,
+                i0: seg_idx as i32,
                 u0: page_idx,
                 p0: recs.as_mut_ptr().cast(),
                 ..Default::default()
@@ -129,7 +129,7 @@ impl F1AuxHost for PgAuxHost {
         self.call(
             AM_ACT_BEGIN_SEG,
             CF1AuxIo {
-                i0: seg_idx as c_int,
+                i0: seg_idx as i32,
                 u0: npages,
                 b0: unfrozen,
                 ..Default::default()
@@ -150,7 +150,7 @@ impl F1AuxHost for PgAuxHost {
         self.call(
             AM_ACT_EMIT_ROW,
             CF1AuxIo {
-                i0: seg_idx as c_int,
+                i0: seg_idx as i32,
                 u0: vblock,
                 u1: (u32::from(off) << 16) | new_sb.unwrap_or(0xFFFF).min(0xFFFF),
                 u2: xmin,
@@ -167,7 +167,7 @@ impl F1AuxHost for PgAuxHost {
         self.call(
             AM_ACT_FINISH_SEG,
             CF1AuxIo {
-                i0: seg_idx as c_int,
+                i0: seg_idx as i32,
                 ..Default::default()
             },
         )
@@ -218,15 +218,15 @@ pub(crate) fn sift_rs_f1_plan_imm_segs(
     if sort_by_sb {
         let planned = plan_bulk_copy_segments(&metas);
         for (d, s) in out.iter_mut().zip(&planned) {
-            *d = *s as c_int;
+            *d = *s as i32;
         }
-        planned.len() as c_int
+        planned.len() as i32
     } else {
         let planned = plan_verify_segments(&metas);
         for (d, &(idx, _)) in out.iter_mut().zip(&planned) {
-            *d = idx as c_int;
+            *d = idx as i32;
         }
-        planned.len() as c_int
+        planned.len() as i32
     }
 }
 struct PgGScanNavHost {
@@ -241,26 +241,24 @@ impl PgGScanNavHost {
 impl F1GScanNavHost for PgGScanNavHost {
     type Err = SiftError;
     fn col_begin(&mut self, src: i32, sb_lo: u32, sb_hi: u32) -> Result<(), Self::Err> {
-        self.call(PromoteGscanOp::GopColBegin as c_int, src, sb_lo, sb_hi)
+        self.call(PromoteGscanOp::GopColBegin as i32, src, sb_lo, sb_hi)
             .map(|_| ())
     }
     fn col_next(&mut self, src: i32) -> Result<Option<u32>, Self::Err> {
-        let (sb, ok) = self.call(PromoteGscanOp::GopColNext as c_int, src, 0, 0)?;
+        let (sb, ok) = self.call(PromoteGscanOp::GopColNext as i32, src, 0, 0)?;
         Ok(ok.then_some(sb))
     }
     fn unit_start(&mut self, src: i32) -> Result<u32, Self::Err> {
-        Ok(self
-            .call(PromoteGscanOp::GopUnitStart as c_int, src, 0, 0)?
-            .0)
+        Ok(self.call(PromoteGscanOp::GopUnitStart as i32, src, 0, 0)?.0)
     }
     fn unit_gone_err(&mut self, ordinal: u32, sb: u32) -> Self::Err {
-        match self.call(PromoteGscanOp::GopUnitGone as c_int, 0, ordinal, sb) {
+        match self.call(PromoteGscanOp::GopUnitGone as i32, 0, ordinal, sb) {
             Ok(_) => SiftError::invariant("sift_table: unit is gone"),
             Err(e) => e,
         }
     }
     fn read_rowver(&mut self, idx: u32) -> Result<(), Self::Err> {
-        self.call(PromoteGscanOp::GopRowver as c_int, 0, idx, 0)
+        self.call(PromoteGscanOp::GopRowver as i32, 0, idx, 0)
             .map(|_| ())
     }
 }

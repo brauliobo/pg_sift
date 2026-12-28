@@ -632,7 +632,6 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
 
 /// Reads a Format 2.1–2.5 derived directory (header-only or full tree + epochs)
 /// (`sift_derived_dir_read` in `src/col/f2/derived/ledger_dir.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn read_dir_io<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink>(
     host: &mut H,
     lz4: &C,

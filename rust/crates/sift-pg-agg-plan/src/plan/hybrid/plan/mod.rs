@@ -71,16 +71,16 @@ fn ints_to_pg_list(s: &[i32]) -> Result<u64, SiftError> {
 fn f64s_to_pg_list(s: &[f64]) -> Result<u64, SiftError> {
     let mut vals = Vec::with_capacity(s.len());
     for &f in s {
-        vals.push(pg_make_const(
-            FLOAT8OID,
-            f.to_bits(),
-            -1,
-            8,
-            false,
-            true,
-            0,
-            false,
-        )?);
+        vals.push(pg_make_const(crate::plan::s1::host::PgMakeConstArgs {
+            ty: FLOAT8OID,
+            val: f.to_bits(),
+            typmod: -1,
+            len: 8,
+            isnull: false,
+            byval: true,
+            collid: 0,
+            num_from_i64: false,
+        })?);
     }
     pg_node_list(&vals, false)
 }
@@ -132,6 +132,20 @@ struct S1HybPlanHost {
     tbl_relid: u32,
     scan_tlist: *mut c_void,
 }
+pub(crate) struct ParAddAggPathArgs {
+    pub(crate) e_rows: f64,
+    pub(crate) e_sel_bm25: f64,
+    pub(crate) e_reads_score: bool,
+    pub(crate) e_heap_blocks: f64,
+    pub(crate) dir: i32,
+    pub(crate) cost: f64,
+    pub(crate) groups: f64,
+    pub(crate) priv_base: u64,
+    pub(crate) exprs: u64,
+    pub(crate) atlist: *mut c_void,
+    pub(crate) having: u64,
+    pub(crate) ngroup: i64,
+}
 impl S1HybPlanHost {
     fn col_holds_var(&self, ix: u64, colrel: u64, v: *mut PgNode) -> Result<bool, SiftError> {
         let vp = pg_fields::var_info(v.cast_const());
@@ -178,18 +192,20 @@ impl S1HybPlanHost {
     }
     fn par_add_agg_path(
         &self,
-        e_rows: f64,
-        e_sel_bm25: f64,
-        e_reads_score: bool,
-        e_heap_blocks: f64,
-        dir: i32,
-        cost: f64,
-        groups: f64,
-        priv_base: u64,
-        exprs: u64,
-        atlist: *mut c_void,
-        having: u64,
-        ngroup: i64,
+        ParAddAggPathArgs {
+            e_rows,
+            e_sel_bm25,
+            e_reads_score,
+            e_heap_blocks,
+            dir,
+            cost,
+            groups,
+            priv_base,
+            exprs,
+            atlist,
+            having,
+            ngroup,
+        }: ParAddAggPathArgs,
     ) -> Result<(), SiftError> {
         if dir == HYB_DIR_OR || e_reads_score {
             return Ok(());

@@ -36,6 +36,7 @@ use sift_pg_agg_plan::plan::maint::orch_ext::{
 use sift_pg_agg_plan::plan::maint::step::{
     sift_maint_rescan_database, sift_rs_maint_acct_take_last_yielded, sift_rs_maint_blocker_slug,
 };
+use sift_pg_base::zero::FromZeros;
 const SIFT_BGW_SAMPLE_TTL_US: i64 = 1_000_000;
 const SIFT_MK_BUILD: u32 = 14;
 pub(super) const SIFT_PHASE_WAITING_PACE: u32 = 5;
@@ -66,7 +67,7 @@ sift_pg_base::pg_backend_local! {
         launcher_registered: false,
         worker_db: 0,
         worker_ticket: CMaintTicket::default(),
-        step_claim: unsafe { mem::zeroed() },
+        step_claim: FromZeros::new_zeroed(),
         worker_connected: false,
     });
 }
@@ -88,7 +89,7 @@ pub unsafe extern "C" fn sift_rs_maint_table_init_cb(ptr_m: *mut sift_abi::HostM
         (s.async_on, s.max_workers, s.naptime_ms)
     });
     unsafe {
-        let tr = maintenance_reads::tranche_new(c"SiftMaintShmem".as_ptr().cast()) as i64 as c_int;
+        let tr = maintenance_reads::tranche_new(c"SiftMaintShmem".as_ptr().cast()) as i64 as i32;
         sift_maint_shmem_init(ptr_m, tr, maxw as u32, nap as u32);
         let p = fetch_shmem_ptrs(ptr_m);
         (*p[72].cast::<AtomicU32>()).store(u32::from(async_on), Ordering::Relaxed);
@@ -348,8 +349,8 @@ pub unsafe extern "C" fn sift_rs_maint_server_effective_max(
     let p = fetch_shmem_ptrs(m);
     let cfg_max = p.get(4).map_or(0, |&ptr| unsafe {
         (*ptr.cast::<AtomicU32>()).load(Ordering::Relaxed)
-    }) as c_int;
-    let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
+    }) as i32;
+    let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
     sift_rs_sched_effective_cap(
         cfg_max,
         mwp,
@@ -365,7 +366,7 @@ pub(super) fn cached_other_bgworkers(m: *mut sift_abi::HostMaintTable) -> c_int 
         let cnt_a = &*p[80].cast::<AtomicU32>();
         let at = ts_a.load(Ordering::Acquire) as i64;
         if at != 0 && now >= at && now - at < SIFT_BGW_SAMPLE_TTL_US {
-            return cnt_a.load(Ordering::Relaxed) as c_int;
+            return cnt_a.load(Ordering::Relaxed) as i32;
         }
         let other = count_other_bgworkers();
         cnt_a.store(other as u32, Ordering::Relaxed);
@@ -379,11 +380,11 @@ pub(super) fn maint_mode_of(m: *mut sift_abi::HostMaintTable) -> u32 {
         (s.async_on, s.max_workers, s.launcher_registered)
     });
     let configured = if !m.is_null() {
-        unsafe { (*fetch_shmem_ptrs(m)[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as c_int }
+        unsafe { (*fetch_shmem_ptrs(m)[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as i32 }
     } else {
         cfg_max
     };
-    let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
+    let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
     let limit = sift_maint_effective_max(configured, mwp, 0);
     let available = !m.is_null() && !unsafe { sift_maint_worker_starts_blocked(m) };
     sift_maint_mode(
@@ -406,7 +407,7 @@ pub extern "C" fn sift_maint_active_workers() -> c_int {
     if m.is_null() {
         0
     } else {
-        unsafe { (*fetch_shmem_ptrs(m)[3].cast::<AtomicU32>()).load(Ordering::Relaxed) as c_int }
+        unsafe { (*fetch_shmem_ptrs(m)[3].cast::<AtomicU32>()).load(Ordering::Relaxed) as i32 }
     }
 }
 pub extern "C" fn sift_maint_diag() -> CMaintDiag {
@@ -416,7 +417,7 @@ pub extern "C" fn sift_maint_diag() -> CMaintDiag {
         (s.async_on, s.max_workers)
     });
     let configured = if !m.is_null() {
-        unsafe { (*fetch_shmem_ptrs(m)[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as c_int }
+        unsafe { (*fetch_shmem_ptrs(m)[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as i32 }
     } else {
         cfg_max
     };
@@ -430,7 +431,7 @@ pub extern "C" fn sift_maint_diag() -> CMaintDiag {
     } else {
         0
     };
-    let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
+    let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
     CMaintDiag {
         mode: maint_mode_of(m),
         configured_max: configured,
@@ -460,7 +461,7 @@ pub fn sift_maint_blocker_reason() -> *const c_char {
     };
     let (lv, la, eff) = if !m.is_null() {
         let p = fetch_shmem_ptrs(m);
-        let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
+        let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
         unsafe {
             (
                 (*p[5].cast::<AtomicU32>()).load(Ordering::Relaxed),
@@ -539,7 +540,7 @@ pub unsafe extern "C" fn sift_maint_enqueue_here(req: *const CMaintReq) -> u32 {
     let res = unsafe { sift_maint_enqueue(m, host, req) };
     if res != SIFT_ENQ_UNAVAILABLE {
         let session = note_launcher_session(m);
-        if sift_rs_sched_should_dispatch_enq(mode as c_int, res == SIFT_ENQ_COALESCED, session) {
+        if sift_rs_sched_should_dispatch_enq(mode as i32, res == SIFT_ENQ_COALESCED, session) {
             unsafe { sift_maint_dispatch(m, host, mode, 0) };
         }
     }

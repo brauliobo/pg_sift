@@ -64,7 +64,7 @@ pub(crate) fn sift_rs_maint_part_kb_for(
     };
     let mem_kb = (((maint_mem_bytes * 2 / 5 / 1024) as f64) / MAINT_MEM_RATIO) as u64;
     if bytes / 1024 > mem_kb && (kb == 0 || mem_kb < kb as u64) {
-        kb = mem_kb.min(c_int::MAX as u64) as c_int;
+        kb = mem_kb.min(c_int::MAX as u64) as i32;
     }
     kb
 }
@@ -115,14 +115,14 @@ pub(crate) fn sift_rs_maint_merge_parts(
     key_cut: bool,
 ) -> c_int {
     let base = if part_bytes > 0 {
-        sift_rs_maint_part_count(live_bytes, part_bytes, key_cut).max(1) as c_int
+        sift_rs_maint_part_count(live_bytes, part_bytes, key_cut).max(1) as i32
     } else {
         1
     };
     let by_rows = live_rows
         .saturating_add(SIFT_CPOINT_BUILD_ROWS - 1)
         .wrapping_div(SIFT_CPOINT_BUILD_ROWS)
-        .min(SIFT_DIR_WIDE_MAX as u64) as c_int;
+        .min(SIFT_DIR_WIDE_MAX as u64) as i32;
     base.max(by_rows)
 }
 pub fn sift_rs_maint_rows_sparse(rows: u64, sbs: u64, unit: u32) -> bool {

@@ -20,13 +20,13 @@ use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::wbuf::batches::sift_rs_cwbuf_batches;
 use crate::wbuf::lookup::sift_rs_cwbuf_verify;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL};
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_SEG_IMMUTABLE};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SIFT_COL_MAX_LANES;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp, sift_bound_unpack};
 const SIFT_NIMG_DSCALE_MAX: i64 = 16383;
@@ -122,7 +122,7 @@ fn check_wide(
                 continue;
             }
             if (cbs.def_is_shape)(def) {
-                sift_pg_base::host_result!((cbs.check_shape_wide)(index, def, row, c as c_int))?;
+                sift_pg_base::host_result!((cbs.check_shape_wide)(index, def, row, c as i32))?;
                 continue;
             }
             for k in 1..lanes.min(SIFT_COL_MAX_LANES) {
@@ -167,8 +167,7 @@ fn check_wide(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn collect_batch(
+struct CollectBatchArgs<'a0, 'a1> {
     cv: *mut c_void,
     index: *mut HostRel,
     sc: *const SiftColSchema,
@@ -178,8 +177,23 @@ fn collect_batch(
     b: *const SiftColBatchC,
     scope: bool,
     hashes: bool,
-    nscope_out: &mut u64,
-    cbs: &VfyHostCbs,
+    nscope_out: &'a0 mut u64,
+    cbs: &'a1 VfyHostCbs,
+}
+fn collect_batch(
+    CollectBatchArgs {
+        cv,
+        index,
+        sc,
+        nscope,
+        scope_leaf,
+        scope_cols,
+        b,
+        scope,
+        hashes,
+        nscope_out,
+        cbs,
+    }: CollectBatchArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (ncols, nrows) = ((*sc).ncols as usize, (*b).nrows);
@@ -242,49 +256,68 @@ pub(crate) unsafe fn vfy_step_part_bounds_impl(
     ncut: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut prev = MaybeUninit::<SiftBound>::zeroed();
-        let mut lo = MaybeUninit::<SiftBound>::zeroed();
-        let cmp_lim = if ncut > (SIFT_BOUND_COMPS as c_int) {
+        let mut prev = core::mem::MaybeUninit::new(<SiftBound as FromZeros>::new_zeroed());
+        let mut lo: SiftBound = FromZeros::new_zeroed();
+        let cmp_lim = if ncut > (SIFT_BOUND_COMPS as i32) {
             1
         } else {
             0
         };
         for (k, p) in (parts).iter().enumerate() {
-            if !sift_bound_unpack(p.lo.as_ptr(), lo.as_mut_ptr()) {
+            if !sift_bound_unpack(p.lo.as_ptr(), &raw mut lo) {
                 return Err(corrupt(format!(
                     "The lower bound of the partition {} is no bound.",
                     p.lineage
                 )));
             }
-            if k > 0 && sift_bound_cmp(prev.as_ptr(), lo.as_ptr()) >= cmp_lim {
+            if k > 0 && sift_bound_cmp(prev.as_ptr(), &raw const lo) >= cmp_lim {
                 return Err(corrupt(format!(
                     "The bounds of partitions {} and {k} do not ascend.",
                     k - 1
                 )));
             }
-            prev.write(lo.assume_init());
+            prev.write(lo);
         }
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct VfyStepSegmentImplArgs<'a0, 'a1, 'a2> {
+    pub(crate) cv: *mut c_void,
+    pub(crate) index: *mut HostRel,
+    pub(crate) sc: *const SiftColSchema,
+    pub(crate) nscope: c_int,
+    pub(crate) scope_leaf: *const c_int,
+    pub(crate) scope_cols: *const *const bool,
+    pub(crate) segcx: *mut HostMemCtx,
+    pub(crate) batch: *mut SiftColBatchC,
+    pub(crate) e: *const SiftSegEntry,
+    pub(crate) seg_at: c_int,
+    pub(crate) parts: *const SiftDirPartC,
+    pub(crate) nparts: c_int,
+    pub(crate) hashes: bool,
+    pub(crate) ndocs_io: &'a0 mut u64,
+    pub(crate) nscope_io: &'a1 mut u64,
+    pub(crate) cbs: &'a2 VfyHostCbs,
+}
 pub(crate) unsafe fn vfy_step_segment_impl(
-    cv: *mut c_void,
-    index: *mut HostRel,
-    sc: *const SiftColSchema,
-    nscope: c_int,
-    scope_leaf: *const c_int,
-    scope_cols: *const *const bool,
-    segcx: *mut HostMemCtx,
-    batch: *mut SiftColBatchC,
-    e: *const SiftSegEntry,
-    seg_at: c_int,
-    parts: *const SiftDirPartC,
-    nparts: c_int,
-    hashes: bool,
-    ndocs_io: &mut u64,
-    nscope_io: &mut u64,
-    cbs: &VfyHostCbs,
+    VfyStepSegmentImplArgs {
+        cv,
+        index,
+        sc,
+        nscope,
+        scope_leaf,
+        scope_cols,
+        segcx,
+        batch,
+        e,
+        seg_at,
+        parts,
+        nparts,
+        hashes,
+        ndocs_io,
+        nscope_io,
+        cbs,
+    }: VfyStepSegmentImplArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (ent, cb) = (&*e, &*cbs);
@@ -318,15 +351,15 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                     }
                     for k in 0..(nparts.max(0) as usize) {
                         let p = &*parts.add(k);
-                        if seg_at < p.first as c_int || seg_at >= (p.first + p.n) as c_int {
+                        if seg_at < p.first as i32 || seg_at >= (p.first + p.n) as i32 {
                             continue;
                         }
-                        let mut lo = MaybeUninit::<SiftBound>::zeroed();
-                        let mut nxt = MaybeUninit::<SiftBound>::zeroed();
+                        let mut lo: SiftBound = FromZeros::new_zeroed();
+                        let mut nxt: SiftBound = FromZeros::new_zeroed();
                         let has_nxt = k + 1 < nparts as usize;
-                        let lo_ok = sift_bound_unpack(p.lo.as_ptr(), lo.as_mut_ptr());
+                        let lo_ok = sift_bound_unpack(p.lo.as_ptr(), &raw mut lo);
                         let nxt_ok = !has_nxt || {
-                            sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), nxt.as_mut_ptr())
+                            sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), &raw mut nxt)
                         };
                         if !lo_ok || !nxt_ok {
                             return Err(corrupt(format!(
@@ -337,8 +370,8 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                         let within = sift_pg_base::guard::host_out(false, |output, eb| {
                             (cb.rows_within)(
                                 seg,
-                                lo.as_ptr(),
-                                if has_nxt { nxt.as_ptr() } else { ptr::null() },
+                                &raw const lo,
+                                if has_nxt { &raw const nxt } else { ptr::null() },
                                 output,
                                 eb,
                             )
@@ -354,19 +387,19 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                     let nsb = (*seg).nsb;
                     for u in 0..nsb {
                         decode_unit_full(seg, u, batch)?;
-                        collect_batch(
+                        collect_batch(CollectBatchArgs {
                             cv,
                             index,
                             sc,
-                            nscope.max(0) as usize,
+                            nscope: nscope.max(0) as usize,
                             scope_leaf,
                             scope_cols,
-                            batch,
-                            is_sc,
+                            b: batch,
+                            scope: is_sc,
                             hashes,
-                            &mut nscope_cnt,
-                            cb,
-                        )?;
+                            nscope_out: &mut nscope_cnt,
+                            cbs: cb,
+                        })?;
                     }
                     Ok(())
                 })();
@@ -387,19 +420,19 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                     &mut bs,
                 ))?;
                 for &bj in opt_slice(bs, n.max(0) as usize) {
-                    collect_batch(
+                    collect_batch(CollectBatchArgs {
                         cv,
                         index,
                         sc,
-                        nscope.max(0) as usize,
+                        nscope: nscope.max(0) as usize,
                         scope_leaf,
                         scope_cols,
-                        bj,
-                        false,
+                        b: bj,
+                        scope: false,
                         hashes,
-                        &mut nscope_cnt,
-                        cb,
-                    )?;
+                        nscope_out: &mut nscope_cnt,
+                        cbs: cb,
+                    })?;
                 }
             }
             *nscope_io = nscope_cnt;
@@ -451,7 +484,7 @@ pub(crate) unsafe fn vfy_step_scope_impl(
                 so += 1;
             }
             let partial = scope_partial(scope_cols, so, ncols);
-            if !(vfy_scope_same_impl(&e, &s, so as c_int, partial)) {
+            if !(vfy_scope_same_impl(&e, &s, so as i32, partial)) {
                 return Err(corrupt(format!(
                     "The values of row ({blk},{off}) in the scope segments differ from those of the segments of the entities."
                 )));

@@ -22,6 +22,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering, fence};
+use sift_pg_base::zero::FromZeros;
 const SAMPLE_US: i64 = 20_000;
 const LOCK_YIELD_US: i64 = 2_000_000;
 const WAL_REL_WINDOW_US: i64 = 10_000_000;
@@ -179,7 +180,7 @@ fn telemetry() -> &'static PacerTelemetry {
         PACER_LOC.with(|l| {
             let mut loc = l.borrow_mut();
             if ptr_out.is_null() {
-                let mut b: Box<PacerTelemetry> = Box::new(core::mem::zeroed());
+                let mut b: Box<PacerTelemetry> = Box::new(FromZeros::new_zeroed());
                 telemetry_counters_init(&b);
                 ptr_out = (&raw mut *b);
                 loc.own = Some(b);
@@ -193,7 +194,7 @@ fn count_backends_matching(mut pred: impl FnMut(&CBackendActivity) -> bool) -> c
     if maintenance_reads::my_beentry() == 0 {
         return 0;
     }
-    let max_be = maintenance_reads::max_backends() as i64 as c_int;
+    let max_be = maintenance_reads::max_backends() as i64 as i32;
     let mut n: c_int = 0;
     for i in 0..max_be {
         let mut act = CBackendActivity::default();
@@ -320,26 +321,28 @@ fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision 
         let base_delay = maintenance_reads::maintenance_cost_delay() as i64 as i32;
         unsafe {
             sift_rs_pacer_apply_sample(
-                (&raw const fg.fg_lat_ewma_us).cast_mut().cast(),
-                (&raw const fg.fg_lat_base_us).cast(),
-                (&raw const fg.last_fg_ts).cast(),
-                (&raw const w.active_oltp).cast_mut().cast(),
-                (&raw const w.pacer_mode).cast_mut().cast(),
-                (&raw const w.share_pm).cast_mut().cast(),
-                (&raw const w.eff_delay_ms).cast_mut().cast(),
-                (&raw const w.deferred_since).cast_mut().cast(),
-                (&raw const w.defer_until).cast_mut().cast(),
-                running,
-                observer,
-                cpus,
-                base_delay,
-                now,
+                sift_pg_core::sys::runtime::pacer::SiftRsPacerApplySampleArgs {
+                    fg_ewma: (&raw const fg.fg_lat_ewma_us).cast_mut().cast(),
+                    fg_base: (&raw const fg.fg_lat_base_us).cast(),
+                    fg_last_ts: (&raw const fg.last_fg_ts).cast(),
+                    w_active_oltp: (&raw const w.active_oltp).cast_mut().cast(),
+                    w_mode: (&raw const w.pacer_mode).cast_mut().cast(),
+                    w_share_pm: (&raw const w.share_pm).cast_mut().cast(),
+                    w_eff_delay: (&raw const w.eff_delay_ms).cast_mut().cast(),
+                    w_deferred_since: (&raw const w.deferred_since).cast_mut().cast(),
+                    w_defer_until: (&raw const w.defer_until).cast_mut().cast(),
+                    running,
+                    observer,
+                    cpus,
+                    base_delay_ms: base_delay,
+                    now_us: now,
+                },
             );
         }
     }
     CPaceDecision {
         mode: w.pacer_mode.load(Ordering::Relaxed),
-        share_pm: w.share_pm.load(Ordering::Relaxed) as c_int,
+        share_pm: w.share_pm.load(Ordering::Relaxed) as i32,
     }
 }
 pub unsafe extern "C" fn sift_pacer_snapshot(out: *mut CPacerSnapshot) {
@@ -362,7 +365,7 @@ pub unsafe extern "C" fn sift_pacer_snapshot(out: *mut CPacerSnapshot) {
         *out = CPacerSnapshot {
             active_oltp: w.active_oltp.load(Ordering::Relaxed),
             mode: w.pacer_mode.load(Ordering::Relaxed),
-            delay_ms: w.eff_delay_ms.load(Ordering::Relaxed) as c_int,
+            delay_ms: w.eff_delay_ms.load(Ordering::Relaxed) as i32,
         };
     }
 }
@@ -695,7 +698,7 @@ fn worker_opt_and_qrel(is_rate: bool) -> (c_int, u32) {
             maintenance_reads::maintenance_wal_rate()
         } else {
             maintenance_reads::maintenance_cost_delay()
-        }) as i64 as c_int
+        }) as i64 as i32
     } else {
         val
     };
@@ -817,3 +820,5 @@ pub extern "C" fn sift_pacer_test_reset() {
     });
     let _ = Cell::new(0);
 }
+
+sift_pg_base::from_zeros!(PacerTelemetry);

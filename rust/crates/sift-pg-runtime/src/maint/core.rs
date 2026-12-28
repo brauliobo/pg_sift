@@ -144,7 +144,7 @@ pub unsafe fn host_imm_extents_try(
     if st.is_ok() {
         unsafe {
             *ext_out = a.value0 as usize as *const CSiftExtent;
-            *k_out = a.number1 as c_int;
+            *k_out = a.number1 as i32;
         }
     }
     st
@@ -162,14 +162,14 @@ pub unsafe fn host_dir_snap_info_try(
         let st = a.call(err);
         sift_pg_base::try_status!(st);
         let snap = a.arg1;
-        let nsegs = a.number1 as c_int;
+        let nsegs = a.number1 as i32;
         let segs = a.arg2.cast::<CSiftSegEntry>();
-        let cap = a.number2 as c_int;
+        let cap = a.number2 as i32;
         let flags = a.value0 as u32;
         let req_at = a.value1 as i64;
         let mut ti = [0u64; 6];
         let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
-        let test_room = ti[0] as i64 as c_int;
+        let test_room = ti[0] as i64 as i32;
         let nsealed = sift_rs_maint_count_sealed(opt_slice(segs, nsegs.max(0) as usize));
         let nap = maintenance_reads::maintenance_naptime() as i64;
         let bo_lim = maintenance_reads::limit_or() as i64;
@@ -237,7 +237,7 @@ unsafe fn step_result(
 ) -> SiftStatus {
     if status.is_ok() {
         unsafe {
-            *res_out = result as c_int;
+            *res_out = result as i32;
             if let Some(out) = busy_out.as_mut() {
                 *out = busy;
             }
@@ -262,15 +262,28 @@ pub unsafe fn host_promote_next_try(
     let st = unsafe { a.call(err) };
     unsafe { step_result(st, a.value0, a.value1, &mut *(res_out), busy_out) }
 }
+#[derive(Debug)]
+pub struct HostMergeNextTryArgs {
+    pub ops: *const HostMaintOps,
+    pub index: *mut HostRel,
+    pub force: bool,
+    pub goal: c_int,
+    pub propagate: bool,
+    pub busy_out: *mut u64,
+    pub res_out: *mut c_int,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn host_merge_next_try(
-    ops: *const HostMaintOps,
-    index: *mut HostRel,
-    force: bool,
-    goal: c_int,
-    propagate: bool,
-    busy_out: *mut u64,
-    res_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    HostMergeNextTryArgs {
+        ops,
+        index,
+        force,
+        goal,
+        propagate,
+        busy_out,
+        res_out,
+        err,
+    }: HostMergeNextTryArgs,
 ) -> SiftStatus {
     let mut a = pg::MergeNext {
         arg0: ops.cast_mut().cast(),

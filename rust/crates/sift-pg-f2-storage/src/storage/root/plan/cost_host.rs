@@ -282,14 +282,14 @@ pub(super) unsafe fn cost_gather_rust(
                 if icol == lead_col || !ok_ty || nv == 0 || nv > point_max_vals {
                     continue;
                 }
-                if fewest == 0 || (nv as c_int) < fewest {
+                if fewest == 0 || (nv as i32) < fewest {
                     let one = [expr];
                     let enough = sift_pg_base::try_status!(
                         value,
                         enough_groups(root, path, &one, rel_tuples, err)
                     );
                     if enough {
-                        fewest = nv as c_int;
+                        fewest = nv as i32;
                     }
                 }
                 exprs.push(expr);
@@ -305,7 +305,7 @@ pub(super) unsafe fn cost_gather_rust(
                     enough_groups(root, path, &exprs, rel_tuples, err)
                 );
                 if enough {
-                    fewest = prod as c_int;
+                    fewest = prod as i32;
                 }
             }
             lookups = fewest;

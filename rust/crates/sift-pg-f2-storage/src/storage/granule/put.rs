@@ -36,7 +36,7 @@ fn chunk_rows(in_: &CGranuleIn, col: &CColIn) -> Result<c_int, sift_host::SiftEr
         }
         let g = &*in_.cols.add(gidx as usize);
         let (e0, en) = (*g.eoff, *g.eoff.add(in_.nrows as usize));
-        Ok((en - e0) as c_int)
+        Ok((en - e0) as i32)
     }
 }
 fn granule_rows_check(in_: &CGranuleIn) -> Result<(), sift_host::SiftError> {
@@ -272,7 +272,7 @@ fn encode_all_chunks<B: Clone>(
     let mut bodies = vec![empty; nchunks];
     let mut refs = vec![CChunkRef::default(); nchunks];
     for (c, (body, cref)) in bodies.iter_mut().zip(refs.iter_mut()).enumerate() {
-        if let Err(e) = host_result!(put_chunk(body, cref, c as c_int)) {
+        if let Err(e) = host_result!(put_chunk(body, cref, c as i32)) {
             return (bodies, refs, Err(e));
         }
     }
@@ -342,7 +342,7 @@ pub unsafe fn sift_rs_granule_encode(
                         + nchunks * core::mem::size_of::<CChunkRef>();
                     let start = (*out).len as usize;
                     let mut seb = SiftErrBuf::default();
-                    let sst = sift_f2d_gran_sb_spaces(out, hdrlen as c_int, &mut seb);
+                    let sst = sift_f2d_gran_sb_spaces(out, hdrlen as i32, &mut seb);
                     sift_pg_base::pg::error::check_status(sst, &seb)?;
                     let mut nulls = false;
                     for c in 0..nchunks {
@@ -494,7 +494,7 @@ pub unsafe fn sift_rs_range_zone_read(
         })?;
         let rz_sz = core::mem::size_of::<CRangeZone>() as u64;
         let n = if !raw.is_null() && len.is_multiple_of(rz_sz) {
-            (len / rz_sz) as c_int
+            (len / rz_sz) as i32
         } else {
             0
         };

@@ -1,5 +1,7 @@
 use crate::common::CScopeDecl;
 use crate::leaf::cd_exec::*;
+use sift_pg_base::zero::FromZeros;
+use sift_table_f2::col_delta::page::PointTailCacheHitArgs;
 pub unsafe fn cds_map_key_now_try(
     rel: *mut sift_abi::HostRel,
     vis_p: *mut c_void,
@@ -43,7 +45,7 @@ pub unsafe fn cds_map_key_now_try(
         let mut env = CSiftF2PgIo::default();
         cd_op(1, &mut env)?;
         let k = &mut *k_p;
-        *k = zeroed();
+        *k = FromZeros::new_zeroed();
         k.part_id = e.part_id;
         k.part_gen = pin.part_gen;
         k.recovery = rec;
@@ -122,42 +124,62 @@ pub unsafe fn cds_map_key_now_try(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct CdsLoadMapTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub rel: *mut sift_abi::HostRel,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub vis: *mut c_void,
+    pub e: *const c_void,
+    pub tv: *const c_void,
+    pub ver: u64,
+    pub pg: u64,
+    pub ng: u32,
+    pub g: u32,
+    pub whole: bool,
+    pub point: bool,
+    pub bloom: u64,
+    pub mo: &'a0 mut *mut c_void,
+    pub mb: &'a1 mut usize,
+    pub set: &'a2 mut bool,
+    pub fc: &'a3 mut bool,
+}
 pub unsafe fn cds_load_map_try(
-    rel: *mut sift_abi::HostRel,
-    cx: *mut sift_abi::HostMemCtx,
-    vis: *mut c_void,
-    e: *const c_void,
-    tv: *const c_void,
-    ver: u64,
-    pg: u64,
-    ng: u32,
-    g: u32,
-    whole: bool,
-    point: bool,
-    bloom: u64,
-    mo: &mut *mut c_void,
-    mb: &mut usize,
-    set: &mut bool,
-    fc: &mut bool,
+    CdsLoadMapTryArgs {
+        rel,
+        cx,
+        vis,
+        e,
+        tv,
+        ver,
+        pg,
+        ng,
+        g,
+        whole,
+        point,
+        bloom,
+        mo,
+        mb,
+        set,
+        fc,
+    }: CdsLoadMapTryArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut loaded = ptr::null_mut();
         let mut settled = false;
-        let hit = sift_col_delta_mapcache_get(
-            rel.cast(),
+        let hit = sift_col_delta_mapcache_get(SiftColDeltaMapcacheGetArgs {
+            r: rel.cast(),
             e,
-            tv,
+            vt: tv,
             ver,
             pg,
             ng,
-            if whole { u32::MAX } else { g },
-            if point { g } else { u32::MAX },
-            vis,
-            bloom,
-            &mut loaded,
-            &mut settled,
-        );
+            g: if whole { u32::MAX } else { g },
+            sc: if point { g } else { u32::MAX },
+            v: vis,
+            ab: bloom,
+            m: &mut loaded,
+            set: &mut settled,
+        });
         if hit {
             *fc = true;
         } else {
@@ -276,16 +298,30 @@ pub unsafe fn cds_attach_gb_try(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct CdsPointReadTryArgs<'a0, 'a1> {
+    pub rel: *mut sift_abi::HostRel,
+    pub vis_p: *mut c_void,
+    pub tail_p: *mut c_void,
+    pub entry_p: *const c_void,
+    pub gb_p: *const c_void,
+    pub ver: u64,
+    pub ds: *mut c_void,
+    pub mo: &'a0 mut *const c_void,
+    pub cur: &'a1 mut bool,
+}
 pub unsafe fn cds_point_read_try(
-    rel: *mut sift_abi::HostRel,
-    vis_p: *mut c_void,
-    tail_p: *mut c_void,
-    entry_p: *const c_void,
-    gb_p: *const c_void,
-    ver: u64,
-    ds: *mut c_void,
-    mo: &mut *const c_void,
-    cur: &mut bool,
+    CdsPointReadTryArgs {
+        rel,
+        vis_p,
+        tail_p,
+        entry_p,
+        gb_p,
+        ver,
+        ds,
+        mo,
+        cur,
+    }: CdsPointReadTryArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *mo = ptr::null();
@@ -322,21 +358,21 @@ pub unsafe fn cds_point_read_try(
             0
         };
         let tail = &mut *tail_p.cast::<CPointTailHolder>();
-        let mut tv: CSiftPartTailView = zeroed();
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         let c;
-        if sift_rs_point_tail_cache_hit(
+        if sift_rs_point_tail_cache_hit(PointTailCacheHitArgs {
             cacheable,
-            tail.ver,
-            tail.gen_id,
-            tail.part_id,
-            tail.appends,
-            tail.view.tail_blk,
+            cached_ver: tail.ver,
+            cached_gen: tail.gen_id,
+            cached_part_id: tail.part_id,
+            cached_appends: tail.appends,
+            cached_tail_blk: tail.view.tail_blk,
             ver,
-            now.manifest_gen,
-            now.part_id,
-            app,
-            partentry_disk_tail_blk(&now),
-        ) {
+            gen_id: now.manifest_gen,
+            part_id: now.part_id,
+            appends: app,
+            tail_blk: partentry_disk_tail_blk(&now),
+        }) {
             tv = tail.view;
             c = true;
         } else {
@@ -404,7 +440,7 @@ pub unsafe fn sift_col_delta_writers_of(
                 ptr::null_mut(),
             );
             let app = sift_part_appends(&rloc, e.part_id as u32);
-            let mut tv: CSiftPartTailView = zeroed();
+            let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
             if loc.captured_version != 0 {
                 part_tail_read_captured_inner(
                     rel,
@@ -615,7 +651,7 @@ pub unsafe fn cd_modify_verdict_into(
             *out = CSiftColDeltaVerdict::default();
             return;
         }
-        let mut v: CSiftTblVis = zeroed();
+        let mut v: CSiftTblVis = FromZeros::new_zeroed();
         let mut o_uninit = core::mem::MaybeUninit::<CSiftColDeltaOps>::uninit();
         let mut rloc = CRelFileLocator::default();
         {

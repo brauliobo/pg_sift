@@ -200,23 +200,41 @@ pub struct FinishSourceOutcome {
     pub preagg_stat_granules: u64,
 }
 
+#[derive(Debug)]
+pub struct ComputeFinishSourceArgs {
+    pub is_preagg: bool,
+    pub link_mode: u8,
+    pub src_gen: u64,
+    pub src_nbytes: u64,
+    pub src_ngranules: u32,
+    pub has_old: bool,
+    pub delta_bytes: u64,
+    pub delta_written: u64,
+    pub before_scanned: u64,
+    pub cur_scanned: u64,
+    pub merged: bool,
+    pub build_yielded: bool,
+    pub yield_granule: u32,
+    pub budget_hit: bool,
+}
 /// Pure accounting logic for `sift_derived_finish_source` in `src/col/f2/derived/ledger.c`.
-#[allow(clippy::too_many_arguments)]
 pub const fn compute_finish_source(
-    is_preagg: bool,
-    link_mode: u8,
-    src_gen: u64,
-    src_nbytes: u64,
-    src_ngranules: u32,
-    has_old: bool,
-    delta_bytes: u64,
-    delta_written: u64,
-    before_scanned: u64,
-    cur_scanned: u64,
-    merged: bool,
-    build_yielded: bool,
-    yield_granule: u32,
-    budget_hit: bool,
+    ComputeFinishSourceArgs {
+        is_preagg,
+        link_mode,
+        src_gen,
+        src_nbytes,
+        src_ngranules,
+        has_old,
+        delta_bytes,
+        delta_written,
+        before_scanned,
+        cur_scanned,
+        merged,
+        build_yielded,
+        yield_granule,
+        budget_hit,
+    }: ComputeFinishSourceArgs,
 ) -> FinishSourceOutcome {
     let add_scanned_bytes = if merged {
         delta_bytes
@@ -303,19 +321,33 @@ pub fn records_unsettled_carry_ok<R: DerivedRecReader>(
     Ok(any)
 }
 
+#[derive(Debug)]
+pub struct EvalReclaimPreCoarseArgs {
+    pub blocks: u32,
+    pub is_preagg: bool,
+    pub reusable: u64,
+    pub quarantine: u64,
+    pub struct_pending: u64,
+    pub total: u64,
+    pub min_blocks: u64,
+    pub pre_bloat_pct: u64,
+    pub free_pct: u64,
+}
 /// Evaluates `sift_derived_reclaim_pre` thresholds (`src/col/f2/derived/idle_tail.c`).
 /// Returns `(clean, need_bloat_check, quarantined_bloat)`.
 #[inline]
 pub const fn eval_reclaim_pre_coarse(
-    blocks: u32,
-    is_preagg: bool,
-    reusable: u64,
-    quarantine: u64,
-    struct_pending: u64,
-    total: u64,
-    min_blocks: u64,
-    pre_bloat_pct: u64,
-    free_pct: u64,
+    EvalReclaimPreCoarseArgs {
+        blocks,
+        is_preagg,
+        reusable,
+        quarantine,
+        struct_pending,
+        total,
+        min_blocks,
+        pre_bloat_pct,
+        free_pct,
+    }: EvalReclaimPreCoarseArgs,
 ) -> (bool, bool, bool) {
     let clean = reusable == 0 && quarantine == 0 && struct_pending == 0;
     let need_bloat = is_preagg
@@ -326,18 +358,32 @@ pub const fn eval_reclaim_pre_coarse(
     (clean, need_bloat, q_bloat)
 }
 
+#[derive(Debug)]
+pub struct EvalTailCutFinalArgs {
+    pub eff_hw: u32,
+    pub reusable: u64,
+    pub avail2: u64,
+    pub top: u32,
+    pub rehome_cut: u32,
+    pub min_blocks: u64,
+    pub pieces_pct: u64,
+    pub free_pct: u64,
+    pub move_blocks: u64,
+}
 /// Evaluates `sift_derived_tail_cut` final cut calculation (`src/col/f2/derived/idle_tail.c`).
 /// Returns `Some((cut, need_rehome_cut))` or `None` if cut does not qualify.
 pub const fn eval_tail_cut_final(
-    eff_hw: u32,
-    reusable: u64,
-    avail2: u64,
-    top: u32,
-    rehome_cut: u32,
-    min_blocks: u64,
-    pieces_pct: u64,
-    free_pct: u64,
-    move_blocks: u64,
+    EvalTailCutFinalArgs {
+        eff_hw,
+        reusable,
+        avail2,
+        top,
+        rehome_cut,
+        min_blocks,
+        pieces_pct,
+        free_pct,
+        move_blocks,
+    }: EvalTailCutFinalArgs,
 ) -> Option<u32> {
     let invalid = u32::MAX;
     if reusable < min_blocks || reusable.saturating_mul(100) < (eff_hw as u64) * pieces_pct {

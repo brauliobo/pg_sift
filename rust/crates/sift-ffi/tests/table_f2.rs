@@ -51,9 +51,9 @@ use sift_pg_table::cd::fold_idx::{
     sift_rs_fold_idx_add, sift_rs_fold_idx_drop, sift_rs_fold_idx_new, sift_rs_fold_idx_win_probe,
 };
 use sift_pg_table::cd::foreign::{
-    CSiftColDeltaEntryHdr, sift_col_delta_foreign_forget, sift_rs_foreign_begin_follow,
-    sift_rs_foreign_finish, sift_rs_foreign_keep, sift_rs_foreign_prepare,
-    sift_rs_foreign_scan_writers,
+    CSiftColDeltaEntryHdr, SiftRsForeignPrepareArgs, sift_col_delta_foreign_forget,
+    sift_rs_foreign_begin_follow, sift_rs_foreign_finish, sift_rs_foreign_keep,
+    sift_rs_foreign_prepare, sift_rs_foreign_scan_writers,
 };
 use sift_pg_table::cd::watch::sift_rs_col_delta_watch_matches_fields;
 use sift_pg_table::col_delta_abi::{CSiftCdCoverage, CSiftColDeltaWatch};
@@ -441,20 +441,20 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
     let mut sorted = 0;
     // SAFETY: valid pointers.
     unsafe {
-        sift_rs_foreign_prepare(
-            &loc,
-            1,
-            10,
-            0,
-            50,
-            true,
-            1,
-            100,
-            test_xid_precedes,
-            &mut fw,
-            &mut need,
-            &mut sorted,
-        );
+        sift_rs_foreign_prepare(SiftRsForeignPrepareArgs {
+            loc: &loc,
+            part_id: 1,
+            part_gen: 10,
+            granule: 0,
+            tx_xmin: 50,
+            primary: true,
+            appends: 1,
+            tick: 100,
+            xid_precedes: test_xid_precedes,
+            watch_out: &mut fw,
+            need_follow_out: &mut need,
+            sorted_out: &mut sorted,
+        });
         sift_rs_foreign_begin_follow();
         let h1 = CSiftColDeltaEntryHdr {
             part_gen: 10,
@@ -600,7 +600,7 @@ fn vm_vac_col_am_wal_and_utility() {
     }; 8];
     let mut nitems = 0;
     let mut syn_err: *const c_char = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: valid C strings and output buffers.
     unsafe {
         assert!(

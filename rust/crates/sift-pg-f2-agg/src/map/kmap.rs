@@ -6,11 +6,12 @@ use crate::consts::{
 use crate::map::abi::{CMapPreagg, SIFT_AGG_MAX_KEYS};
 use crate::map::dim::sift_agg_map_dim_ldim_first;
 pub use crate::preagg::core::abi::CSiftAggPgItem;
-use crate::preagg::elem::range::sift_agg_preagg_cell_range_matches;
+use crate::preagg::elem::range::{
+    SiftAggPreaggCellRangeMatchesArgs, sift_agg_preagg_cell_range_matches,
+};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
 use crate::preagg::live::CLiveGran;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
-use core::ffi::c_int;
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::key_buf::KeyPart;
@@ -26,6 +27,7 @@ use sift_pg_agg_plan::plan::abi::star::{
     CSiftStarDim, SIFT_STAR_MAX_PAY, SSC_F64, SSC_INT, SSC_STR,
 };
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_LEN;
 #[inline]
 pub unsafe fn sift_agg_pgexpr_item(
@@ -334,7 +336,7 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
         let mut h = 0u64;
         let nk = dim.shape.nkeys.max(0) as usize;
         for c in 0..nk {
-            let kh = if c as c_int == dc.kdim_elem_key {
+            let kh = if c as i32 == dc.kdim_elem_key {
                 star_hash_bytes64(ep)
             } else if attr_str {
                 star_hash_bytes64(ap)
@@ -354,7 +356,7 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
                     matched = false;
                     break;
                 }
-                if c as c_int == dc.kdim_elem_key {
+                if c as i32 == dc.kdim_elem_key {
                     if !star_dim_str_eq(dim, c, r0, ep) {
                         matched = false;
                         break;
@@ -400,7 +402,7 @@ fn kmap_col_depends(mr: &CMapPreagg, c: &CSiftAggCol) -> bool {
                 }
                 return kmap_col_depends(mr, &d.src);
             }
-            let mut it: CSiftAggPgItem = core::mem::zeroed();
+            let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
             sift_agg_pgexpr_item(mr.spec, d, &mut it);
             for i in 0..(it.nin.max(0) as usize).min(SIFT_AGG_MAX_COLS) {
                 if kmap_col_depends(mr, &it.col[i]) {
@@ -552,15 +554,17 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                         let rmd = mr.pb.eb.range_month_dim;
                         if ((grpr.dim_null_mask >> (rmd as u32)) & 1) != 0
                             || !sift_agg_preagg_cell_range_matches(
-                                (*(*mr.u).pipe).dim[mr.range_dim as usize].cast(),
-                                cd,
-                                grp,
-                                rmd,
-                                mr.has_count_rows,
-                                mr.dist_rpay.as_ptr(),
-                                (*mr.spec).nkeys,
-                                mr.match_rows,
-                                &mut cmatch,
+                                SiftAggPreaggCellRangeMatchesArgs {
+                                    dim: (*(*mr.u).pipe).dim[mr.range_dim as usize].cast(),
+                                    cd,
+                                    grp,
+                                    range_dim: rmd,
+                                    distinct_pay: mr.has_count_rows,
+                                    rpay: mr.dist_rpay.as_ptr(),
+                                    nkeys: (*mr.spec).nkeys,
+                                    match_rows: mr.match_rows,
+                                    nmatch: &mut cmatch,
+                                },
                             )
                             || cmatch == 0
                         {

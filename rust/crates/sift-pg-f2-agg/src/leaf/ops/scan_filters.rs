@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
     sr.gate_clause = arr.cast();
     for f in 0..nflt {
         let mut ba = leaf::preaggregate::AggClauseBind::new(
-            unsafe { pg_list_nth(flt_list.cast(), f as c_int) },
+            unsafe { pg_list_nth(flt_list.cast(), f as i32) },
             sr.spec.cast_mut().cast(),
             (unsafe { arr.cast::<u8>().add(f * cl_sz) }).cast(),
         );
@@ -132,7 +132,35 @@ pub(crate) unsafe fn sift_pg_sf_batch_op(
     let ok = unsafe { call_b(108, &mut a, err) == SiftStatus::Ok };
     ok && (op != 5 || a.b[0])
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftPgSfJsonOpArgs<'a0> {
+    pub(crate) fval: f64,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) i_out: *mut i64,
+    pub(crate) f_out: *mut f64,
+    pub(crate) s_out: *mut CSiftStrView,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
+impl<'a0> SiftPgSfJsonOpArgs<'a0> {
+    #[inline(always)]
+    pub(crate) fn new(
+        fval: f64,
+        cx: *mut HostMemCtx,
+        i_out: *mut i64,
+        f_out: *mut f64,
+        s_out: *mut CSiftStrView,
+        err: &'a0 mut SiftErrBuf,
+    ) -> Self {
+        Self {
+            fval,
+            cx,
+            i_out,
+            f_out,
+            s_out,
+            err,
+        }
+    }
+}
+
 pub(crate) unsafe fn sift_pg_sf_json_op(
     op: c_int,
     typid: u32,
@@ -140,12 +168,14 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
     cls: u32,
     pay: *const c_char,
     plen: u32,
-    fval: f64,
-    cx: *mut HostMemCtx,
-    i_out: *mut i64,
-    f_out: *mut f64,
-    s_out: *mut CSiftStrView,
-    err: &mut SiftErrBuf,
+    SiftPgSfJsonOpArgs {
+        fval,
+        cx,
+        i_out,
+        f_out,
+        s_out,
+        err,
+    }: SiftPgSfJsonOpArgs<'_>,
 ) -> c_int {
     let mut a = F2AggLeafArgs::default();
     match op {
@@ -169,9 +199,9 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
                 .bs_arr([jcast])
                 .ss_arr([if op == 1 { 0 } else { 2 }]);
             a.s[2] = if op == 1 && typid == TEXTOID {
-                SAGG_C_TEXT as c_int
+                SAGG_C_TEXT as i32
             } else {
-                cls as c_int
+                cls as i32
             };
             a.f[0] = fval;
             a.p[0] = pay.cast_mut().cast();
@@ -319,7 +349,13 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     }
     jb.arg0
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftPgMemJbOpArgs {
+    pub(crate) i_out: *mut i64,
+    pub(crate) pay_out: *mut *const c_char,
+    pub(crate) plen_out: *mut u32,
+    pub(crate) expr_out: *mut *mut c_void,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_mem_jb_op(
     op: c_int,
     jb: *mut c_void,
@@ -327,11 +363,13 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
     pay: *const c_char,
     plen: u32,
     cx: *mut HostMemCtx,
-    i_out: *mut i64,
-    pay_out: *mut *const c_char,
-    plen_out: *mut u32,
-    expr_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    SiftPgMemJbOpArgs {
+        i_out,
+        pay_out,
+        plen_out,
+        expr_out,
+        err,
+    }: SiftPgMemJbOpArgs,
 ) -> bool {
     let singleton = |item| {
         let mut list = leaf::primitives::ListMake1::new(1, item, ptr::null_mut());
@@ -463,15 +501,27 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
         }
     }
 }
+pub(crate) struct SiftPgSfltPipeOpArgs<'a0> {
+    pub(crate) op: c_int,
+    pub(crate) p: *mut c_void,
+    pub(crate) a0: *mut c_void,
+    pub(crate) b0: *mut c_void,
+    pub(crate) c0: *const c_void,
+    pub(crate) cb_i: *const c_void,
+    pub(crate) cb_e: *const c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_sflt_pipe_op(
-    op: c_int,
-    p: *mut c_void,
-    a0: *mut c_void,
-    b0: *mut c_void,
-    c0: *const c_void,
-    cb_i: *const c_void,
-    cb_e: *const c_void,
-    err: &mut SiftErrBuf,
+    SiftPgSfltPipeOpArgs {
+        op,
+        p,
+        a0,
+        b0,
+        c0,
+        cb_i,
+        cb_e,
+        err,
+    }: SiftPgSfltPipeOpArgs<'_>,
 ) -> *mut c_void {
     match op {
         0..=2 => {
@@ -556,7 +606,7 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
                 return ptr::null_mut();
             }
             let vars = vc.arg0;
-            let cap = p as usize as c_int;
+            let cap = p as usize as i32;
             let out = c0.cast_mut().cast::<c_int>();
             let len = unsafe { pg_list_len(vars.cast()) };
             let mut n = 0i32;

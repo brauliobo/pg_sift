@@ -139,15 +139,28 @@ unsafe fn try_with_dict<T: Copy>(
     write(value);
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftR3DistDictBatchArgs<'a0, 'a1> {
+    pub ds: *mut CAggDictSlot,
+    pub src: &'a0 CSiftDictSrc,
+    pub codes: *const c_void,
+    pub take: *const u64,
+    pub valid: *const u64,
+    pub n_raw: u16,
+    pub ok_out: &'a1 mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_dist_dict_batch(
-    ds: *mut CAggDictSlot,
-    src: &CSiftDictSrc,
-    codes: *const c_void,
-    take: *const u64,
-    valid: *const u64,
-    n_raw: u16,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftR3DistDictBatchArgs {
+        ds,
+        src,
+        codes,
+        take,
+        valid,
+        n_raw,
+        ok_out,
+        err,
+    }: SiftR3DistDictBatchArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::common::status(
@@ -171,16 +184,16 @@ pub(crate) unsafe fn dist_dict_batch(
             None,
             ptr::null_mut(),
             |d, emit, arg| {
-                crate::vexpr::host::sift_dictseen_batch(
+                crate::vexpr::host::sift_dictseen_batch(crate::vexpr::host::SiftDictseenBatchArgs {
                     d,
-                    src.cast(),
-                    codes.cast(),
+                    src: src.cast(),
+                    code: codes.cast(),
                     take,
                     valid,
                     n_raw,
                     emit,
                     arg,
-                )
+                })
             },
             |ok| *ok_out = ok,
         )
@@ -252,15 +265,28 @@ pub(crate) unsafe fn dist_dict_drain_one(
         )
     }
 }
+#[derive(Debug)]
+pub struct SiftR3DistPlainRowArgs {
+    pub g: *mut CSiftAggGroup,
+    pub set: *mut CAggSet,
+    pub j: i32,
+    pub slot: u32,
+    pub row_key: bool,
+    pub argvec: *const *mut CSiftVec,
+    pub r: u16,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_dist_plain_row(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    j: i32,
-    slot: u32,
-    row_key: bool,
-    argvec: *const *mut CSiftVec,
-    r: u16,
-    err: *mut SiftErrBuf,
+    SiftR3DistPlainRowArgs {
+        g,
+        set,
+        j,
+        slot,
+        row_key,
+        argvec,
+        r,
+        err,
+    }: SiftR3DistPlainRowArgs,
 ) -> SiftStatus {
     unsafe {
         sift_dkey_reset(&mut (*g).dkey);
@@ -524,17 +550,32 @@ pub(crate) unsafe fn dist_gflat_move(
         st
     }
 }
+#[derive(Debug)]
+pub struct SiftR3DistFoldValuePgArgs<'a0> {
+    pub g: *mut CSiftAggGroup,
+    pub slot: u32,
+    pub key: *const i64,
+    pub str_in: *const c_void,
+    pub nulls: u64,
+    pub value: u64,
+    pub text: *const u8,
+    pub len: u32,
+    pub is_text: bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_dist_fold_value_pg(
-    g: *mut CSiftAggGroup,
-    slot: u32,
-    key: *const i64,
-    str_in: *const c_void,
-    nulls: u64,
-    value: u64,
-    text: *const u8,
-    len: u32,
-    is_text: bool,
-    err: &mut SiftErrBuf,
+    SiftR3DistFoldValuePgArgs {
+        g,
+        slot,
+        key,
+        str_in,
+        nulls,
+        value,
+        text,
+        len,
+        is_text,
+        err,
+    }: SiftR3DistFoldValuePgArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let set = (*g).set;

@@ -299,6 +299,7 @@ pub struct CPdlPaths {
     pub raw: [c_int; 2],
     pub bypass: c_int,
 }
+sift_pg_base::from_zeros!(CPdlPaths);
 const _: () = assert!(size_of::<CPdlPaths>() == 104);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -358,6 +359,7 @@ pub struct CPdlDerivedListHdr {
     pub preagg_len: u32,
     pub _pad1: u32,
 }
+sift_pg_base::from_zeros!(CPdlDerivedListHdr);
 const _: () = assert!(size_of::<CPdlDerivedListHdr>() == 168);
 const _: () = assert!(offset_of!(CPdlDerivedListHdr, fk_leaf) == 104);
 const _: () = assert!(offset_of!(CPdlDerivedListHdr, where_str_len) == 136);

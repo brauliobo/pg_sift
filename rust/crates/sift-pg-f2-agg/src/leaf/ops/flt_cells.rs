@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         }
         for k in 0..nflt {
             let mut ba = leaf::preaggregate::AggClauseBind::new(
-                pg_list_nth(filter_list.cast(), k as c_int),
+                pg_list_nth(filter_list.cast(), k as i32),
                 spec.cast_mut(),
                 (cl_p.cast::<u8>().add(k * clause_sz)).cast(),
             );
@@ -196,20 +196,32 @@ pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
         info.fclause = aj.index0;
         info.arg_jleaf = aj.index1;
         info.arg_derive = aj.index2;
-        info.agg_leaf = aj.value0 as c_int;
+        info.agg_leaf = aj.value0 as i32;
         info.pb_src = aj.oid1;
     }
     *out = info;
 }
+pub(crate) struct SiftF2ePgBindCondStreamArgs {
+    pub(crate) pa: *const c_void,
+    pub(crate) o: *const CSiftF2GranOffer,
+    pub(crate) pb: *const sift_abi::HostPreaggBlock,
+    pub(crate) fclause: c_int,
+    pub(crate) leaf: c_int,
+    pub(crate) is_count_star: bool,
+    pub(crate) out_agg_bind: *mut c_void,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
-    pa: *const c_void,
-    o: *const CSiftF2GranOffer,
-    pb: *const sift_abi::HostPreaggBlock,
-    fclause: c_int,
-    leaf: c_int,
-    is_count_star: bool,
-    out_agg_bind: *mut c_void,
-    err: *mut SiftErrBuf,
+    SiftF2ePgBindCondStreamArgs {
+        pa,
+        o,
+        pb,
+        fclause,
+        leaf,
+        is_count_star,
+        out_agg_bind,
+        err,
+    }: SiftF2ePgBindCondStreamArgs,
 ) -> bool {
     let mut a = leaf::preaggregate::PreaggCondParseExpr::new(
         fclause,
@@ -222,15 +234,27 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
+pub(crate) struct SiftF2ePgPbSetAggFilterStateArgs {
+    pub(crate) pb: *mut sift_abi::HostPreaggBlock,
+    pub(crate) j: c_int,
+    pub(crate) set_has_cond: bool,
+    pub(crate) set_res_bind: bool,
+    pub(crate) bit: u64,
+    pub(crate) is_eval: bool,
+    pub(crate) is_res: bool,
+    pub(crate) mode: u8,
+}
 pub(crate) unsafe fn sift_f2e_pg_pb_set_agg_filter_state(
-    pb: *mut sift_abi::HostPreaggBlock,
-    j: c_int,
-    set_has_cond: bool,
-    set_res_bind: bool,
-    bit: u64,
-    is_eval: bool,
-    is_res: bool,
-    mode: u8,
+    SiftF2ePgPbSetAggFilterStateArgs {
+        pb,
+        j,
+        set_has_cond,
+        set_res_bind,
+        bit,
+        is_eval,
+        is_res,
+        mode,
+    }: SiftF2ePgPbSetAggFilterStateArgs,
 ) {
     let _a = unsafe {
         F2AggLeafArgs::default()
@@ -294,26 +318,28 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     );
     unsafe { rd.call(err) == SiftStatus::Ok }
 }
-type F2eClauseEmptyCb = unsafe fn(
-    *const SiftPreaggFcols,
-    *const c_int,
-    *const c_void,
-    *mut HostRel,
-    *const c_void,
-    *const c_void,
-    u32,
-    u32,
-    c_int,
-) -> bool;
+type F2eClauseEmptyCb = unsafe fn(crate::preagg::filter::zone::ClauseZoneEmptySampleCbArgs) -> bool;
+pub(crate) struct SiftF2ePgResidualSampleFracArgs {
+    pub(crate) f: *const SiftPreaggFcols,
+    pub(crate) first: *const c_int,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) base: *mut c_void,
+    pub(crate) store: *const sift_pg_table::types::CSiftF2Store,
+    pub(crate) res_mask: u64,
+    pub(crate) check_fn: F2eClauseEmptyCb,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
-    f: *const SiftPreaggFcols,
-    first: *const c_int,
-    heap: *mut HostRel,
-    base: *mut c_void,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    res_mask: u64,
-    check_fn: F2eClauseEmptyCb,
-    err: *mut SiftErrBuf,
+    SiftF2ePgResidualSampleFracArgs {
+        f,
+        first,
+        heap,
+        base,
+        store,
+        res_mask,
+        check_fn,
+        err,
+    }: SiftF2ePgResidualSampleFracArgs,
 ) -> f64 {
     let old = unsafe { pg_mcxt_current() };
     let mut ca = leaf::primitives::AllocSetContextCreateInternal::new(
@@ -404,11 +430,21 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                     let mut mask = res_mask;
                     let mut all_empty = true;
                     while mask != 0 {
-                        let fidx = mask.trailing_zeros() as c_int;
+                        let fidx = mask.trailing_zeros() as i32;
                         mask &= mask - 1;
                         let nrows = u32::from(unsafe { (*gdir.add(g as usize)).nrows });
                         if !unsafe {
-                            check_fn(f, first, schema, base.cast(), part, zs, g, nrows, fidx)
+                            check_fn(crate::preagg::filter::zone::ClauseZoneEmptySampleCbArgs {
+                                f,
+                                first,
+                                schema,
+                                rel: base.cast(),
+                                part,
+                                zs,
+                                g,
+                                nrows,
+                                fidx,
+                            })
                         } {
                             all_empty = false;
                             break;
@@ -433,15 +469,27 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
         (residual as f64) / (sampled as f64)
     }
 }
+pub(crate) struct SiftF2ePgGroupUpdateCellsProvArgs {
+    pub(crate) g: *mut c_void,
+    pub(crate) n: u16,
+    pub(crate) keys: *const *mut CSiftVec,
+    pub(crate) argvec: *const *mut CSiftVec,
+    pub(crate) acc: *const CAggAcc,
+    pub(crate) eval_mask: u64,
+    pub(crate) agg_mode: *const u8,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
-    g: *mut c_void,
-    n: u16,
-    keys: *const *mut CSiftVec,
-    argvec: *const *mut CSiftVec,
-    acc: *const CAggAcc,
-    eval_mask: u64,
-    agg_mode: *const u8,
-    err: *mut SiftErrBuf,
+    SiftF2ePgGroupUpdateCellsProvArgs {
+        g,
+        n,
+        keys,
+        argvec,
+        acc,
+        eval_mask,
+        agg_mode,
+        err,
+    }: SiftF2ePgGroupUpdateCellsProvArgs,
 ) {
     let mut bs = super::elem_soa::all_rows_sel(n);
     let mut a = leaf::preaggregate::AggGroupUpdateCellsProv::new(
@@ -455,15 +503,27 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     );
     unsafe { a.call(err) };
 }
+pub(crate) struct SiftF2ePgGroupDistCellsProvArgs {
+    pub(crate) g: *mut c_void,
+    pub(crate) agg: c_int,
+    pub(crate) n: u16,
+    pub(crate) keys: *const *mut CSiftVec,
+    pub(crate) v: *mut CSiftVec,
+    pub(crate) argvec: *mut *mut CSiftVec,
+    pub(crate) eval_mask: u64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
-    g: *mut c_void,
-    agg: c_int,
-    n: u16,
-    keys: *const *mut CSiftVec,
-    v: *mut CSiftVec,
-    argvec: *mut *mut CSiftVec,
-    eval_mask: u64,
-    err: *mut SiftErrBuf,
+    SiftF2ePgGroupDistCellsProvArgs {
+        g,
+        agg,
+        n,
+        keys,
+        v,
+        argvec,
+        eval_mask,
+        err,
+    }: SiftF2ePgGroupDistCellsProvArgs,
 ) {
     if eval_mask == 0 {
         let mut a = leaf::preaggregate::AggGroupMergeDist::new(

@@ -25,8 +25,9 @@ use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
 use sift_cost::{
-    PlanCostSummary, plan_cached_probe_cost_exact as plan_cached_probe_cost, plan_equiv_cost,
-    plan_no_costlier, plan_no_costlier_plain,
+    PlanCachedProbeCostExactArgs, PlanCostSummary,
+    plan_cached_probe_cost_exact as plan_cached_probe_cost, plan_equiv_cost, plan_no_costlier,
+    plan_no_costlier_plain,
 };
 use sift_host::SiftError;
 use sift_plan_ir::PathCost;
@@ -152,16 +153,16 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
         }
     }
     let tc = pg::page_costs(tblspc as u64)?;
-    Ok(plan_cached_probe_cost(
+    Ok(plan_cached_probe_cost(PlanCachedProbeCostExactArgs {
         pages,
         fetch_rows,
         scan_total,
         per_row_qual,
         reltuples,
-        tc.random,
-        scan != inner,
-        &params,
-    ))
+        spc_random: tc.random,
+        is_wrapped: scan != inner,
+        params: &params,
+    }))
 }
 fn is_lateral_jsonb_unnest(stmt: *const c_void, fs: *const c_void) -> bool {
     let pe = query::tail::plan_extra(fs.cast_mut());

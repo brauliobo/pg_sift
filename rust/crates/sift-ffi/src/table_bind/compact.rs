@@ -31,8 +31,39 @@ pub(super) static TABLE: CompactHost = CompactHost {
     sift_f2_vac_can_rewrite:
         crate::f2::storage::compact::runner::vac::run_api::sift_f2_vac_can_rewrite,
     #[cfg(feature = "host-pg")]
-    sift_f2_vac_compact_group:
-        crate::f2::storage::compact::runner::vac::run_api::sift_f2_vac_compact_group,
+    sift_f2_vac_compact_group: |rel,
+                                spec,
+                                e,
+                                gens,
+                                ngens,
+                                action,
+                                keep_level,
+                                keep_dead,
+                                scoped,
+                                horizon,
+                                cut,
+                                cx,
+                                res,
+                                progress| unsafe {
+        crate::f2::storage::compact::runner::vac::run_api::sift_f2_vac_compact_group(
+            crate::f2::storage::compact::runner::vac::run_api::SiftF2VacCompactGroupArgs {
+                rel,
+                spec,
+                e,
+                gens,
+                ngens,
+                action,
+                keep_level,
+                keep_dead,
+                scoped,
+                horizon,
+                cut,
+                cx,
+                res,
+                progress,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_f2_vac_output_budget:
         crate::f2::storage::compact::runner::vac::run_api::sift_f2_vac_output_budget,
@@ -49,16 +80,18 @@ pub(super) static TABLE: CompactHost = CompactHost {
                                        nprechecked| {
         unsafe {
             crate::f2::storage::compact::vac_req_seal::sift_f2_vac_settle_or_seal_parts(
-                rel,
-                cand,
-                all,
-                gens,
-                ngens,
-                settle_dv,
-                dv_horizon,
-                seal_hc,
-                prechecked.cast(),
-                nprechecked,
+                crate::f2::storage::compact::vac_req_seal::SiftF2VacSettleOrSealPartsArgs {
+                    rel,
+                    cand,
+                    all,
+                    gens,
+                    ngens,
+                    settle_dv,
+                    dv_horizon,
+                    seal_hc,
+                    prechecked: prechecked.cast(),
+                    nprechecked,
+                },
             )
         }
     },

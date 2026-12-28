@@ -29,6 +29,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_base::abi::engine::CExplainLine;
+use sift_pg_base::zero::FromZeros;
 use sift_planner::runtime_layout::found_shape_eligible;
 const FIRST_LOW_INVALID_ATTNO: i32 = -7;
 /// C-ABI mirror of `SiftConnKeys` (`src/col/pg.h`).
@@ -393,17 +394,17 @@ pub fn cb_lookup_reads_walk(ctx: *mut c_void, ps: *mut c_void) -> Result<u64, Si
         let is_ix = matches!(ptag, 2 | 3 | 5);
         let ins = join_host::complex::tail::planner_cost_units(ps1[3])?;
         let r = unsafe { &mut *ctx.cast::<CSiftLookupReads>() };
-        accum_lookup_reads(
-            is_scan,
-            is_ix,
-            f64::from_bits(ins.0),
-            f64::from_bits(ins.1),
-            f64::from_bits(ins.2),
-            f64::from_bits(ins.3),
-            &mut r.read,
-            &mut r.loaded,
-            &mut r.index_scans,
-        );
+        accum_lookup_reads(sift_col_api::agg_join::host_ops::AccumLookupReadsArgs {
+            is_table_or_index_scan: is_scan,
+            is_index_scan: is_ix,
+            ntuples: f64::from_bits(ins.0),
+            nfiltered1: f64::from_bits(ins.1),
+            nfiltered2: f64::from_bits(ins.2),
+            nloops: f64::from_bits(ins.3),
+            read: &mut r.read,
+            loaded: &mut r.loaded,
+            index_scans: &mut r.index_scans,
+        });
     }
     join_host::exec_state_callback(ps, ctx).map(|v| v[0])
 }
@@ -446,7 +447,7 @@ pub fn explain_lookup_reads(
                 EXPLAIN_XI_OPT,
             ),
         ];
-        let mut ln: CExplainLine = core::mem::zeroed();
+        let mut ln: CExplainLine = FromZeros::new_zeroed();
         sift_explain_begin(&raw mut ln, es, c"Lookup".as_ptr());
         for (prop, short, val, flags) in items {
             sift_explain_int(
@@ -464,18 +465,18 @@ pub fn explain_lookup_reads(
 }
 fn found_shape(x: &CSiftAggExt, d: usize) -> bool {
     let xd = &x.dim[d];
-    found_shape_eligible(
-        xd.mode,
-        xd.nkeys,
-        xd.null_safe,
-        xd.fsrc[0],
-        xd.kx[0],
-        xd.kres[0],
-        xd.kvarno[0],
-        !x.on[d].is_null(),
-        xd.ftype[0],
-        xd.ktype[0],
-    )
+    found_shape_eligible(sift_planner::runtime_layout::FoundShapeEligibleArgs {
+        mode: xd.mode,
+        nkeys: xd.nkeys,
+        null_safe: xd.null_safe,
+        fsrc0: xd.fsrc[0],
+        kx0: xd.kx[0],
+        kres0: xd.kres[0],
+        kvarno0: xd.kvarno[0],
+        has_on_quals: !x.on[d].is_null(),
+        ftype0: xd.ftype[0],
+        ktype0: xd.ktype[0],
+    })
 }
 pub extern "C" fn sift_agg_found_serves(
     spec: *const CSiftAggSpec,
@@ -619,7 +620,7 @@ pub extern "C" fn sift_agg_found_open(
                     f_in.snap.cast(),
                 )? as u32;
                 if v != 0 {
-                    why = sift_conn_why_name(v as c_int);
+                    why = sift_conn_why_name(v as i32);
                 }
             }
             if why.is_null()
@@ -642,7 +643,7 @@ pub extern "C" fn sift_agg_found_open(
                     (&raw mut found.changed).cast(),
                 )? as u32;
                 if v != 0 {
-                    why = sift_conn_why_name(v as c_int);
+                    why = sift_conn_why_name(v as i32);
                 }
             }
             let ch_n = found.changed.n as usize;
@@ -710,7 +711,7 @@ pub extern "C" fn sift_agg_found_col(f: *const CSiftAggFound) -> CSiftAggCol {
         attno: -2 - conn,
         typid: OID_BOOL,
         src: 0,
-        ..unsafe { core::mem::zeroed() }
+        ..FromZeros::new_zeroed()
     }
 }
 pub extern "C" fn sift_agg_found_explain(
@@ -744,3 +745,5 @@ pub extern "C" fn sift_agg_found_explain(
         Ok(())
     });
 }
+
+sift_pg_base::from_zeros!(CSiftConnKeys);

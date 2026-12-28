@@ -277,43 +277,6 @@ impl SiftPageOpaque {
     }
 }
 
-/// Pre-commit GenericXLog page validation violations matching `core/xlog.h`.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-#[allow(dead_code)]
-pub(crate) enum PageViolation {
-    /// Full-image page fails `sift_page_layout_ok` (bad `pd_special`, `pd_lower`, `pd_upper`, or non-FSM trailer).
-    InvalidLayout,
-    /// `pd_special` changed or does not equal `BLCKSZ - 16`, or `pd_upper > pd_special`,
-    /// or `pd_upper` changed on a non-`SIFT_PT_FSM_META` page.
-    SpecialOrUpperChanged,
-    /// `pd_lower < SIFT_PAGE_DATA_OFFSET` or `pd_lower > pd_upper`.
-    LowerOutOfBounds,
-    /// One or more bytes inside `[pd_special, BLCKSZ)` changed on a delta update.
-    SpecialSpaceChanged,
-    /// Non-zero byte written inside `[pd_lower, pd_upper)` which GenericXLog will not carry.
-    NonZeroPastLower { offset: usize },
-}
-
-impl PageViolation {
-    pub(crate) const fn message(self) -> &'static str {
-        match self {
-            Self::InvalidLayout => "the page built is not laid out as a page of the index",
-            Self::SpecialOrUpperChanged => "the page header's pd_special or pd_upper changed",
-            Self::LowerOutOfBounds => "pd_lower lies outside the payload of the page",
-            Self::SpecialSpaceChanged => "a byte of the special space changed",
-            Self::NonZeroPastLower { .. } => {
-                "a byte past pd_lower was written, which the log does not carry"
-            }
-        }
-    }
-}
-
-impl From<PageViolation> for SiftError {
-    fn from(v: PageViolation) -> Self {
-        Self::invariant(v.message())
-    }
-}
-
 /// Pure-Rust equivalent of `sift_page_layout_ok()` in `core/page.h`.
 pub fn page_layout_ok(page: &[u8; BLCKSZ]) -> bool {
     let hdr = PgPageHeader::decode(page);

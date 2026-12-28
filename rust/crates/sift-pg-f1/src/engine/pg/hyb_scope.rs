@@ -8,9 +8,10 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::HybridScan;
 use crate::engine::cube_abi::with_f1_rel;
 use crate::engine::misc_driver::{
-    HybFoldSetupC, HybScanSetupC, SiftAggFoldColC, SiftHybridBatchC, SiftScopePairC,
-    sift_rs_f1_hyb_fold_batch, sift_rs_f1_hyb_fold_begin, sift_rs_f1_hyb_fold_end,
-    sift_rs_f1_hybrid_scan, sift_rs_f1_scope_key_members,
+    HybFoldSetupC, HybScanSetupC, SiftAggFoldColC, SiftHybridBatchC, SiftRsF1HybFoldBeginArgs,
+    SiftRsF1ScopeKeyMembersArgs, SiftScopePairC, sift_rs_f1_hyb_fold_batch,
+    sift_rs_f1_hyb_fold_begin, sift_rs_f1_hyb_fold_end, sift_rs_f1_hybrid_scan,
+    sift_rs_f1_scope_key_members,
 };
 use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
 use crate::engine::pg::gorder::SiftStoreQualsC;
@@ -19,10 +20,10 @@ use crate::host::sift_agg_class;
 use crate::host::{sift_scope_key_code, sift_scope_key_datum};
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{palloc_cur, rel_meta_info};
-use crate::scan::point_scope::sift_rs_scope_key_pairs;
+use crate::scan::point_scope::{SiftRsScopeKeyPairsArgs, sift_rs_scope_key_pairs};
 use crate::store_run::{sift_f1_att_leaf, sift_rs_f1_att_typid};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -31,6 +32,7 @@ use sift_pg_base::abi::consts::RELKIND_INDEX;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct SiftScopeSpecHeadC {
     key_name: *const core::ffi::c_char,
@@ -50,7 +52,7 @@ fn hyb_vtype(cls: c_int) -> c_int {
         SVEC_STRVIEW
     } else {
         SVEC_I64
-    }) as c_int
+    }) as i32
 }
 pub(crate) unsafe fn sift_cpg_hyb_setup(
     s_p: *const c_void,
@@ -108,14 +110,14 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
                 if rlh.b0 {
                     for k in 0..inp.ncols as usize {
                         if i32::from(inp.col[k].attno) == att {
-                            slot = k as c_int;
+                            slot = k as i32;
                             break;
                         }
                     }
                     if slot < 0 {
                         slot = inp.ncols;
                         let nc = inp.ncols as usize;
-                        inp.col[nc] = MaybeUninit::zeroed().assume_init();
+                        inp.col[nc] = FromZeros::new_zeroed();
                         inp.col[nc].attno = att as i16;
                         inp.col[nc].typid = typid;
                         inp.col[nc].r#type = hyb_vtype(cls);
@@ -343,7 +345,7 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> 
             let host = if is_t { s.heap } else { s.index };
             let hm = rel_meta_info(host)?;
             let st = with_f1_rel(hm.oid, is_t, |rel| {
-                let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+                let mut st: SiftSrcStatsC = FromZeros::new_zeroed();
                 let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.rel, p3: ptr::from_mut(&mut st), b0: is_t).try_run()?;
                 Ok(st)
             })?;
@@ -356,7 +358,6 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> 
 pub unsafe extern "C" fn sift_rs_f1_hyb_table_has_preds(q: *const c_void) -> bool {
     !q.is_null() && !unsafe { (*q.cast::<SiftStoreQualsC>()).clauses.is_null() }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
     spec: *const c_void,
     g: *mut c_void,
@@ -369,11 +370,19 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
 ) -> *mut c_void {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            sift_rs_f1_hyb_fold_begin(spec, g, heap, index, stats, recheck, recheck_arg, out)
+            sift_rs_f1_hyb_fold_begin(SiftRsF1HybFoldBeginArgs {
+                spec,
+                g,
+                heap,
+                index,
+                stats,
+                recheck,
+                recheck_arg,
+                out_state: out,
+            })
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_fold_batch_entry(
     f: *mut c_void,
     tid: *const u64,
@@ -401,31 +410,43 @@ pub(crate) fn sift_cpg_scope_key_code(typid: u32, d: usize) -> i64 {
 pub(crate) fn sift_cpg_scope_key_datum(typid: u32, code: i64) -> usize {
     unsafe { sift_scope_key_datum(typid, ptr::null_mut(), code) }
 }
+pub(crate) struct SiftCpgScopeKeyPairsArgs<'a0> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) ord: c_int,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) codes: *const i64,
+    pub(crate) ncodes: c_int,
+    pub(crate) pairs_out: *mut *const SiftScopePairC,
+    pub(crate) n_out: &'a0 mut u32,
+}
 pub(crate) unsafe fn sift_cpg_scope_key_pairs(
-    heap: *mut HostRel,
-    rel: *mut HostRel,
-    ord: c_int,
-    snap: *mut sift_abi::HostSnap,
-    codes: *const i64,
-    ncodes: c_int,
-    pairs_out: *mut *const SiftScopePairC,
-    n_out: &mut u32,
+    SiftCpgScopeKeyPairsArgs {
+        heap,
+        rel,
+        ord,
+        snap,
+        codes,
+        ncodes,
+        pairs_out,
+        n_out,
+    }: SiftCpgScopeKeyPairsArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let rsp = pg::scan_scope_specs(rel)?;
         let sp = &*rsp.cast::<SiftScopeSpecsHeadC>();
         let kname = (*sp.s[ord as usize]).key_name;
-        sift_rs_scope_key_pairs(
+        sift_rs_scope_key_pairs(SiftRsScopeKeyPairsArgs {
             heap,
-            rel,
-            kname,
-            ptr::null_mut(),
+            index: rel,
+            key_name: kname,
+            km: ptr::null_mut(),
             snap,
-            codes,
-            ncodes,
-            n_out,
-            pairs_out.cast(),
-        )
+            keys: codes,
+            nkeys: ncodes,
+            n: n_out,
+            out: pairs_out.cast(),
+        })
     }
 }
 pub(crate) unsafe fn sift_cpg_scope_alloc_members(
@@ -482,7 +503,7 @@ pub unsafe extern "C" fn sift_rs_f1_scp_member_col(rel: *mut HostRel, ord: c_int
                     let rtd =
                         pg_leaf!(RootDescriptor; i32s_0: (i + 1) as i32, p0: rel).try_run()?;
                     col = if sift_conn_integer_type(rtd.u32s_0) {
-                        (i + 1) as c_int
+                        (i + 1) as i32
                     } else {
                         0
                     };
@@ -497,7 +518,6 @@ pub unsafe extern "C" fn sift_rs_f1_scp_member_col(rel: *mut HostRel, ord: c_int
 pub unsafe extern "C" fn sift_rs_f1_scp_key_codes(kt: u32, t: u32) -> bool {
     sift_conn_integer_type(kt) && sift_conn_integer_type(t)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(
     heap: *mut HostRel,
     rel: *mut HostRel,
@@ -516,7 +536,19 @@ pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(
 ) {
     unsafe {
         pg_result(rel, || {
-            sift_rs_f1_scope_key_members(heap, rel, ord, snap, kt, ks, nk, mt, bk, out.cast(), rt)
+            sift_rs_f1_scope_key_members(SiftRsF1ScopeKeyMembersArgs {
+                heap,
+                rel,
+                ord,
+                snap,
+                key_type: kt,
+                keys: ks,
+                nkeys: nk,
+                member_type: mt,
+                by_key: bk,
+                out: out.cast(),
+                router: rt,
+            })
         });
     }
 }

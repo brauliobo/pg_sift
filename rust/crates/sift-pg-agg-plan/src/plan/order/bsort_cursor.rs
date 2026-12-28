@@ -265,7 +265,7 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            super::bsort::sift_rs_bsort_begin_raw(
+            super::bsort::sift_rs_bsort_begin_raw(super::bsort::SiftRsBsortBeginRawArgs {
                 parent,
                 budget,
                 bound,
@@ -273,14 +273,13 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
                 parallel_safe,
                 cmp,
                 cmp_arg,
-                &mut out,
-                eb,
-            )
+                out: &mut out,
+                err: eb,
+            })
         });
     }
     out
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_bsort_begin_tuple(
     parent: *mut c_void,
     desc: *mut c_void,
@@ -296,7 +295,7 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            super::bsort::sift_rs_bsort_begin_tuple(
+            super::bsort::sift_rs_bsort_begin_tuple(super::bsort::SiftRsBsortBeginTupleArgs {
                 parent,
                 desc,
                 nkeys,
@@ -307,9 +306,9 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
                 budget,
                 bound,
                 random_access,
-                &mut out,
-                eb,
-            )
+                out: &mut out,
+                err: eb,
+            })
         });
     }
     out

@@ -3,7 +3,9 @@ use crate::common::{
     TABLE_ERR_SERIALIZATION_FAILURE, TM_BEING_MODIFIED, TM_DELETED, TM_OK, TM_SELF_MODIFIED,
     TM_UPDATED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
-use crate::lock::esc_ops::{esc_before_row_lock_impl, esc_promote_impl, sift_esc_should_escalate};
+use crate::lock::esc_ops::{
+    EscPromoteImplArgs, esc_before_row_lock_impl, esc_promote_impl, sift_esc_should_escalate,
+};
 use crate::lock::tier1::{
     sift_rowlock_release_new, sift_rowlock_release_tier1, sift_tbl_rowlock_lower,
     tbl_rowlock_acquire_impl, tbl_rowlock_mark_updated_impl,
@@ -62,12 +64,12 @@ impl CItemPointer {
     }
 }
 use crate::leaf::lock::{
-    esc_rel_ids as sift_r3_esc_rel_ids, lrow_2pc_probe_try, lrow_ctid_moved_parts,
-    lrow_cur_xid_try, lrow_drop_overflow_try, lrow_fetch_and_ack_try, lrow_isolation_xact_snap,
-    lrow_latest_snap_try, lrow_locked_result_try, lrow_part_count_try, lrow_stage_flush_try,
-    lrow_state_and_res_try, lrow_tmfd_ctid, lrow_tmfd_set_ctid, lrow_tmfd_set_mod,
-    lrow_tmfd_set_traversed, lrow_tmfd_set_upd_del, lrow_tmfd_xmax, lrow_tmfd_zero,
-    lrow_xact_wait_try,
+    LrowLockedResultTryArgs, esc_rel_ids as sift_r3_esc_rel_ids, lrow_2pc_probe_try,
+    lrow_ctid_moved_parts, lrow_cur_xid_try, lrow_drop_overflow_try, lrow_fetch_and_ack_try,
+    lrow_isolation_xact_snap, lrow_latest_snap_try, lrow_locked_result_try, lrow_part_count_try,
+    lrow_stage_flush_try, lrow_state_and_res_try, lrow_tmfd_ctid, lrow_tmfd_set_ctid,
+    lrow_tmfd_set_mod, lrow_tmfd_set_traversed, lrow_tmfd_set_upd_del, lrow_tmfd_xmax,
+    lrow_tmfd_zero, lrow_xact_wait_try,
 };
 fn tier1_result(lr: &CSiftRowLockResult, tid: u64, tmfd: *mut c_void) -> c_int {
     unsafe {
@@ -84,16 +86,29 @@ fn tier1_result(lr: &CSiftRowLockResult, tid: u64, tmfd: *mut c_void) -> c_int {
         lr.result
     }
 }
-fn lock_entry_or_partition(
+struct LockEntryOrPartitionArgs<'a0, 'a1, 'a2> {
     rel: *mut sift_abi::HostRel,
-    loc: &RelFileLocator,
+    loc: &'a0 RelFileLocator,
     tid: u64,
     part_id: u64,
     mode: c_int,
     wait_policy: c_int,
     tmfd: *mut c_void,
-    reread: &mut bool,
-    took: &mut CSiftRowLockResult,
+    reread: &'a1 mut bool,
+    took: &'a2 mut CSiftRowLockResult,
+}
+fn lock_entry_or_partition(
+    LockEntryOrPartitionArgs {
+        rel,
+        loc,
+        tid,
+        part_id,
+        mode,
+        wait_policy,
+        tmfd,
+        reread,
+        took,
+    }: LockEntryOrPartitionArgs<'_, '_, '_>,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let mut lr = CSiftRowLockResult {
@@ -111,18 +126,18 @@ fn lock_entry_or_partition(
         let mut nparts = 0u32;
         lrow_part_count_try(rel, &mut nparts)?;
         let mut escalated = false;
-        let res = esc_promote_impl(
+        let res = esc_promote_impl(EscPromoteImplArgs {
             rel,
             part_id,
             nparts,
             mode,
             wait_policy,
-            lr.stripe_full,
-            sift_rowlock_release_tier1,
-            &mut escalated,
-            reread,
+            stripe_full: lr.stripe_full,
+            release_cb: sift_rowlock_release_tier1,
+            escalated_out: &mut escalated,
+            reread_out: reread,
             tmfd,
-        )?;
+        })?;
         if res != TM_OK || *reread {
             return Ok(res);
         }
@@ -132,29 +147,41 @@ fn lock_entry_or_partition(
             return Ok(tier1_result(&lr, tid, tmfd));
         }
         lrow_part_count_try(rel, &mut nparts)?;
-        esc_promote_impl(
+        esc_promote_impl(EscPromoteImplArgs {
             rel,
             part_id,
             nparts,
             mode,
             wait_policy,
-            true,
-            sift_rowlock_release_tier1,
-            &mut escalated,
-            reread,
+            stripe_full: true,
+            release_cb: sift_rowlock_release_tier1,
+            escalated_out: &mut escalated,
+            reread_out: reread,
             tmfd,
-        )
+        })
     }
 }
-fn lock_held(
+struct LockHeldArgs<'a0, 'a1> {
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     tid: u64,
     mode: c_int,
     wait_policy: c_int,
     tmfd: *mut c_void,
-    reread: &mut bool,
-    took: &mut CSiftRowLockResult,
+    reread: &'a0 mut bool,
+    took: &'a1 mut CSiftRowLockResult,
+}
+fn lock_held(
+    LockHeldArgs {
+        rel,
+        part_id,
+        tid,
+        mode,
+        wait_policy,
+        tmfd,
+        reread,
+        took,
+    }: LockHeldArgs<'_, '_>,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let mut loc = RelFileLocator::default();
@@ -185,9 +212,9 @@ fn lock_held(
         if res != TM_OK || *reread || covered {
             return Ok(res);
         }
-        lock_entry_or_partition(
+        lock_entry_or_partition(LockEntryOrPartitionArgs {
             rel,
-            &loc,
+            loc: &loc,
             tid,
             part_id,
             mode,
@@ -195,7 +222,7 @@ fn lock_held(
             tmfd,
             reread,
             took,
-        )
+        })
     }
 }
 fn drop_holder(
@@ -215,8 +242,7 @@ fn drop_holder(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn lock_row_impl(
+struct LockRowImplArgs<'a0> {
     rel: *mut sift_abi::HostRel,
     tid: u64,
     mode: c_int,
@@ -225,9 +251,24 @@ fn lock_row_impl(
     cid: u32,
     tmfd: *mut c_void,
     judge_delta: bool,
-    mut initial: *const c_void,
-    waited: &mut bool,
+    initial: *const c_void,
+    waited: &'a0 mut bool,
     locked: *mut c_void,
+}
+fn lock_row_impl(
+    LockRowImplArgs {
+        rel,
+        tid,
+        mode,
+        wait_policy,
+        snap,
+        cid,
+        tmfd,
+        judge_delta,
+        mut initial,
+        waited,
+        locked,
+    }: LockRowImplArgs<'_>,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let waiting_for = CItemPointer::unpack(tid);
@@ -249,16 +290,16 @@ fn lock_row_impl(
                 ..Default::default()
             };
             if res == TM_OK {
-                res = lock_held(
+                res = lock_held(LockHeldArgs {
                     rel,
                     part_id,
                     tid,
                     mode,
                     wait_policy,
                     tmfd,
-                    &mut reread,
-                    &mut took,
-                )?;
+                    reread: &mut reread,
+                    took: &mut took,
+                })?;
             }
             if res == TM_OK && reread {
                 *waited = true;
@@ -266,16 +307,16 @@ fn lock_row_impl(
             }
             let raised = took.added || mode > took.prev_mode;
             if res == TM_OK && (raised || !delta_snap.is_null() || !locked.is_null()) {
-                lrow_locked_result_try(
+                lrow_locked_result_try(LrowLockedResultTryArgs {
                     rel,
                     tid,
                     cid,
                     raised,
-                    delta_snap.cast(),
+                    delta_snap: delta_snap.cast(),
                     tmfd,
                     locked,
-                    &mut res,
-                )?;
+                    res: &mut res,
+                })?;
             }
             if res != TM_OK && raised {
                 drop_holder(rel, tid, part_id, &took)?;
@@ -289,7 +330,30 @@ fn lock_row_impl(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftTblF2LockForModifyArgs<'a0> {
+    pub tmfd: *mut c_void,
+    pub initial: *const c_void,
+    pub waited: &'a0 mut bool,
+    pub locked: *mut c_void,
+}
+impl<'a0> SiftTblF2LockForModifyArgs<'a0> {
+    #[inline(always)]
+    pub fn new(
+        tmfd: *mut c_void,
+        initial: *const c_void,
+        waited: &'a0 mut bool,
+        locked: *mut c_void,
+    ) -> Self {
+        Self {
+            tmfd,
+            initial,
+            waited,
+            locked,
+        }
+    }
+}
+
 pub unsafe fn sift_tbl_f2_lock_for_modify(
     rel: *mut sift_abi::HostRel,
     tid: u64,
@@ -297,10 +361,12 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
     wait: bool,
     snap: *mut sift_abi::HostSnap,
     cid: u32,
-    tmfd: *mut c_void,
-    initial: *const c_void,
-    waited: &mut bool,
-    locked: *mut c_void,
+    SiftTblF2LockForModifyArgs {
+        tmfd,
+        initial,
+        waited,
+        locked,
+    }: SiftTblF2LockForModifyArgs<'_>,
 ) -> c_int {
     unsafe {
         tbl_pg_val(rel, || {
@@ -317,9 +383,19 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
             } else {
                 LOCK_WAIT_ERROR
             };
-            let res = lock_row_impl(
-                rel, tid, mode, wp, eff_snap, cid, tmfd, true, initial, &mut w, locked,
-            )?;
+            let res = lock_row_impl(LockRowImplArgs {
+                rel,
+                tid,
+                mode,
+                wait_policy: wp,
+                snap: eff_snap,
+                cid,
+                tmfd,
+                judge_delta: true,
+                initial,
+                waited: &mut w,
+                locked,
+            })?;
             *waited = w;
             Ok(res)
         })
@@ -352,7 +428,6 @@ pub unsafe fn sift_tbl_f2_record_delete(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
     rel: *mut sift_abi::HostRel,
     tid: *mut CItemPointer,
@@ -371,19 +446,19 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
             let (mut traversed, mut at_latest) = (false, false);
             loop {
                 let mut waited = false;
-                let res = lock_row_impl(
+                let res = lock_row_impl(LockRowImplArgs {
                     rel,
-                    cur.pack(),
+                    tid: cur.pack(),
                     mode,
                     wait_policy,
-                    snapshot,
+                    snap: snapshot,
                     cid,
                     tmfd,
-                    !at_latest,
-                    ptr::null(),
-                    &mut waited,
-                    ptr::null_mut(),
-                )?;
+                    judge_delta: !at_latest,
+                    initial: ptr::null(),
+                    waited: &mut waited,
+                    locked: ptr::null_mut(),
+                })?;
                 lrow_tmfd_set_traversed(tmfd, traversed);
                 if res == TM_BEING_MODIFIED && wait_policy == LOCK_WAIT_SKIP {
                     return Ok(TM_WOULD_BLOCK);

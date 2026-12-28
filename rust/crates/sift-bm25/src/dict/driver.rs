@@ -9,9 +9,9 @@ use sift_abi::varint::write_varint;
 use sift_host::SiftError;
 
 use crate::dict::block::{
-    DecodedTermMeta, DictBlockCursor, decode_block_entry, decode_block_head,
-    dict_prefix_successor_into, dict_root_range, dict_wildcard_prefix_into, lookup_in_block,
-    validate_dict_geometry,
+    DecodedTermMeta, DictBlockCursor, ValidateDictGeometryArgs, decode_block_entry,
+    decode_block_head, dict_prefix_successor_into, dict_root_range, dict_wildcard_prefix_into,
+    lookup_in_block, validate_dict_geometry,
 };
 use crate::dict::{
     SIFT_DICT_BLOCK, SIFT_DICT_PACKED, SIFT_DICT_POS2, SIFT_DICT_ROOT_FANOUT, SIFT_TERM_ALL_TF1,
@@ -334,7 +334,6 @@ pub struct DictEntryOut {
 }
 
 impl DictReaderState {
-    #[allow(clippy::too_many_arguments)]
     pub fn open<H: DictReadHost>(
         host: &mut H,
         dict_off: u64,
@@ -347,9 +346,16 @@ impl DictReaderState {
         fmt64: bool,
         stream_end: u64,
     ) -> Result<Self, SiftError> {
-        let nblocks = validate_dict_geometry(
-            dict_off, dict_len, idx_off, idx_len, root_off, nroot, nterms, fmt64,
-        )?;
+        let nblocks = validate_dict_geometry(ValidateDictGeometryArgs {
+            dict_off,
+            dict_len,
+            idx_off,
+            idx_len,
+            root_off,
+            nroot,
+            nterms,
+            fmt64,
+        })?;
         let root_bytes = (nroot as usize) * 8;
         let mut raw_root = vec![0u8; root_bytes];
         if root_bytes > 0 {

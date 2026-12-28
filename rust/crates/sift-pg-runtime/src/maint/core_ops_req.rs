@@ -66,18 +66,20 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
             let k = if !sw.neu.is_null() { 1 + sw.nmore } else { 0 };
             let (mut n, mut at): (c_int, c_int) = (0, 0);
             let ok = sift_rs_maint_switch_segments(
-                d.segs.as_mut_ptr(),
-                c_int::from(d.nsegs),
-                SIFT_DIR_WIDE_MAX as c_int,
-                opt_slice(sw.old, sw.nold.max(0) as usize),
-                sw.nold,
-                sw.neu,
-                sw.more,
-                sw.nmore,
-                &mut n,
-                &mut at,
-                &mut m.ndocs,
-                &mut m.sum_dl,
+                sift_pg_agg_plan::plan::maint::step::SiftRsMaintSwitchSegmentsArgs {
+                    segs: d.segs.as_mut_ptr(),
+                    cur_len: c_int::from(d.nsegs),
+                    max_segs: SIFT_DIR_WIDE_MAX as i32,
+                    old_gens: opt_slice(sw.old, sw.nold.max(0) as usize),
+                    nold: sw.nold,
+                    neu: sw.neu,
+                    more: sw.more,
+                    nmore: sw.nmore,
+                    new_len_out: &mut n,
+                    insert_at_out: &mut at,
+                    ndocs_io: &mut m.ndocs,
+                    sum_dl_io: &mut m.sum_dl,
+                },
             );
             if !ok {
                 return Err(err_limit(
@@ -101,8 +103,7 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn replace_n(
+struct ReplaceNArgs {
     index: *mut sift_abi::HostRel,
     wt: *mut sift_abi::HostWriteTarget,
     old: *const u64,
@@ -118,6 +119,25 @@ fn replace_n(
     part_first: c_int,
     part_n: c_int,
     part_lo: *const c_void,
+}
+fn replace_n(
+    ReplaceNArgs {
+        index,
+        wt,
+        old,
+        nold,
+        neu,
+        nneu,
+        release,
+        nrelease,
+        what,
+        start,
+        docs,
+        inserted,
+        part_first,
+        part_n,
+        part_lo,
+    }: ReplaceNArgs,
 ) {
     unsafe {
         pg_call(|| {
@@ -174,7 +194,6 @@ fn replace_n(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_maint_replace_partitions(
     index: *mut sift_abi::HostRel,
     old: *const u64,
@@ -190,9 +209,9 @@ pub unsafe extern "C" fn sift_maint_replace_partitions(
     part_n: c_int,
     part_lo: *const c_void,
 ) {
-    replace_n(
+    replace_n(ReplaceNArgs {
         index,
-        ptr::null_mut(),
+        wt: ptr::null_mut(),
         old,
         nold,
         neu,
@@ -202,13 +221,12 @@ pub unsafe extern "C" fn sift_maint_replace_partitions(
         what,
         start,
         docs,
-        0,
+        inserted: 0,
         part_first,
         part_n,
         part_lo,
-    );
+    });
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_maint_promote_n(
     index: *mut sift_abi::HostRel,
     sealed: u64,
@@ -221,11 +239,11 @@ pub unsafe extern "C" fn sift_maint_promote_n(
     start: i64,
     docs: i64,
 ) {
-    replace_n(
+    replace_n(ReplaceNArgs {
         index,
-        ptr::null_mut(),
-        &sealed,
-        1,
+        wt: ptr::null_mut(),
+        old: &sealed,
+        nold: 1,
         neu,
         nneu,
         release,
@@ -233,13 +251,12 @@ pub unsafe extern "C" fn sift_maint_promote_n(
         what,
         start,
         docs,
-        records,
-        0,
-        0,
-        ptr::null(),
-    );
+        inserted: records,
+        part_first: 0,
+        part_n: 0,
+        part_lo: ptr::null(),
+    });
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_maint_replace(
     index: *mut sift_abi::HostRel,
     wt: *mut sift_abi::HostWriteTarget,
@@ -252,23 +269,23 @@ pub unsafe extern "C" fn sift_maint_replace(
     start: i64,
     docs: i64,
 ) {
-    replace_n(
+    replace_n(ReplaceNArgs {
         index,
         wt,
         old,
         nold,
         neu,
-        i32::from(!neu.is_null()),
+        nneu: i32::from(!neu.is_null()),
         release,
         nrelease,
         what,
         start,
         docs,
-        0,
-        0,
-        0,
-        ptr::null(),
-    );
+        inserted: 0,
+        part_first: 0,
+        part_n: 0,
+        part_lo: ptr::null(),
+    });
 }
 /* ---- Backoff helpers ---- */
 pub unsafe extern "C" fn sift_maint_kind_backoff_ms(meta: *const CMetaPageHead, p0: bool) -> i64 {
@@ -296,10 +313,7 @@ pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel)
         };
         a.execute()?;
         has = unsafe {
-            sift_rs_maint_count_sealed(opt_slice(
-                a.arg2.cast(),
-                (a.number1 as c_int).max(0) as usize,
-            ))
+            sift_rs_maint_count_sealed(opt_slice(a.arg2.cast(), (a.number1 as i32).max(0) as usize))
         } > 0;
         unsafe { sift_dir_free(a.arg1) };
         Ok(())
@@ -395,7 +409,7 @@ pub unsafe extern "C" fn sift_mops_open_maintain(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_call(|| {
-        out = mops_open_impl(ops, indexoid, ROW_EXCLUSIVE_LOCK as c_int, true)?;
+        out = mops_open_impl(ops, indexoid, ROW_EXCLUSIVE_LOCK as i32, true)?;
         Ok(())
     });
     out
@@ -497,7 +511,7 @@ pub(super) fn request_worker_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let now = now_ts();
-        let stays = sift_worker_stays(kind as c_int);
+        let stays = sift_worker_stays(kind as i32);
         let p0 = matches!(
             kind,
             SIFT_WK_COL_READ_PROMOTE | SIFT_WK_BM25_READ_PROMOTE | SIFT_WK_TBL_SETTLE
@@ -535,15 +549,17 @@ pub(super) fn request_worker_impl(
         let nap = maintenance_reads::maintenance_naptime() as i64;
         let bo_lim = maintenance_reads::limit_or() as i64;
         let started = sift_rs_maint_eval_request_worker(
-            now,
-            req_at,
-            flags,
-            nap,
-            stays,
-            p0,
-            bo_lim,
-            oa.value0 != 0,
-            &mut retry_at,
+            sift_pg_agg_plan::plan::maint::step::SiftRsMaintEvalRequestWorkerArgs {
+                now_us: now,
+                maint_requested_at: req_at,
+                meta_flags: flags,
+                naptime_ms: nap,
+                stays,
+                p0,
+                backoff_limit_ms: bo_lim,
+                index_out: oa.value0 != 0,
+                retry_at_out: &mut retry_at,
+            },
         );
         if !started {
             if retry_at > 0 {

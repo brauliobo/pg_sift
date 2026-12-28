@@ -52,8 +52,8 @@ pub fn now_ms() -> f64 {
     (ts.tv_sec as f64) * 1e3 + (ts.tv_nsec as f64) / 1e6
 }
 pub fn sigs_block() -> SigSet {
-    let mut all = SigSet::zeroed();
-    let mut old = SigSet::zeroed();
+    let mut all = SigSet::zero();
+    let mut old = SigSet::zero();
     unsafe {
         sigfillset(&mut all);
         pthread_sigmask(SIG_BLOCK, &all, &mut old);

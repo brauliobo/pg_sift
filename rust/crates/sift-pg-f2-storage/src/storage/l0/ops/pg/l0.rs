@@ -26,6 +26,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -218,7 +219,7 @@ pub unsafe fn sift_r3_l0_rowbuf_new_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let z = core::mem::zeroed::<CPartSpec>();
+        let z = <CPartSpec as FromZeros>::new_zeroed();
         let sp = if empty_spec {
             &raw const z
         } else {
@@ -466,7 +467,7 @@ pub unsafe fn sift_r3_l0_hot_scan_dir_try(
 ) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
-            let mut h = CHrefIo::zeroed();
+            let mut h = CHrefIo::zero();
             sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
             let v = CL0ScanVisitor {
                 page: page_cb,
@@ -534,17 +535,17 @@ pub unsafe fn sift_r3_l0s_io_alloc_pooled_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::build::bl::bl_op_bool(
-            4,
-            4,
-            7,
-            n,
-            io.cast_mut().cast(),
-            out_blks.cast(),
-            3,
-            ok_out,
+        crate::f2::storage::build::bl::bl_op_bool(crate::f2::storage::build::bl::BlOpBoolArgs {
+            op: 4,
+            k: 4,
+            s: 7,
+            i2: n,
+            p0: io.cast_mut().cast(),
+            p1: out_blks.cast(),
+            out_idx: 3,
+            out: ok_out,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_r3_l0s_io_rec_abort_try(

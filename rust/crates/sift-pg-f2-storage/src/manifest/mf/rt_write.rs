@@ -23,7 +23,9 @@ use crate::manifest::mf::io::{
     sift_mf_pg_usage, sift_mf_pg_waits_own_xid, sift_owner_stats, write_pages_inner,
 };
 use crate::manifest::mf::rt_edit::apply_edit_inner;
-use crate::manifest::mf::rt_owners::{commit_combined_inner, prepare_owners_inner};
+use crate::manifest::mf::rt_owners::{
+    CommitCombinedInnerArgs, commit_combined_inner, prepare_owners_inner,
+};
 use crate::manifest::mf::rt_parts::new_gen_inner;
 use crate::manifest::mf::rt_read::{find_key_ver_inner, lock_part_inner, read_tree_paths_inner};
 use crate::manifest::ops::{sift_rs_mf_int_search, sift_rs_mf_leaf_search};
@@ -41,7 +43,7 @@ use sift_f2_fsm::wire::{
 };
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_f2_manifest::meta::meta_seal_buf;
-use sift_f2_manifest::partlist_stream::stamp_manifest_meta_change;
+use sift_f2_manifest::partlist_stream::{StampManifestMetaChangeArgs, stamp_manifest_meta_change};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
@@ -105,9 +107,9 @@ fn retire_init(ch: &mut MfChange) {
     ch.retire = Some(r);
 }
 fn release_capacity(batch: &CReleaseBatch) -> c_int {
-    let cap = sift_mf_pg_limit(0, SIFT_FSM_PAGE_CAP as i64) as c_int;
+    let cap = sift_mf_pg_limit(0, SIFT_FSM_PAGE_CAP as i64) as i32;
     if batch.cls == SIFT_FSM_CLASS_QUEUE {
-        cap.min(SIFT_FSM_QUEUE_CAP as c_int)
+        cap.min(SIFT_FSM_QUEUE_CAP as i32)
     } else {
         cap
     }
@@ -398,33 +400,34 @@ pub(crate) fn mf_publish_inner(
             && ch.span == t.state.leaves.len()
             && ch.ents.len() <= SIFT_META_INLINE_MAX_PARTS
         {
-            ch.ents.len() as c_int
+            ch.ents.len() as i32
         } else {
             -1
         };
         sift_mf_pg_col_meta_set_inline(p0, ch.ents.as_ptr(), inl_n);
-        stamp_manifest_meta_change(
+        let is_f21 = m.common.format_minor >= SIFT_F2_FMT_2_1;
+        stamp_manifest_meta_change(StampManifestMetaChangeArgs {
             m,
-            &ch.ents,
-            i64::from(ch.d_partitions),
-            ch.d_rows,
-            ch.d_dead,
-            ch.d_bytes,
-            ch.d_l0,
-            ch.set_scopes,
-            ch.scope_dir_blk,
-            ch.nscopes,
-            ch.scope_dir_gen,
-            ch.set_cd_dir,
-            ch.set_part_tail,
-            ch.set_ptal_v2,
-            m.common.format_minor >= SIFT_F2_FMT_2_1,
-            ch.key_sig,
-            ch.key_mixed,
-            ch.key_cut,
-            ch.key_lists,
-            ch.key_least_gen,
-        )?;
+            ents: &ch.ents,
+            d_partitions: i64::from(ch.d_partitions),
+            d_rows: ch.d_rows,
+            d_dead: ch.d_dead,
+            d_bytes: ch.d_bytes,
+            d_l0: ch.d_l0,
+            set_scopes: ch.set_scopes,
+            scope_dir_blk: ch.scope_dir_blk,
+            nscopes: ch.nscopes,
+            scope_dir_gen: ch.scope_dir_gen,
+            set_cd_dir: ch.set_cd_dir,
+            set_part_tail: ch.set_part_tail,
+            set_ptal_v2: ch.set_ptal_v2,
+            is_f21,
+            key_sig: ch.key_sig,
+            key_mixed: ch.key_mixed,
+            key_cut: ch.key_cut,
+            key_lists: ch.key_lists,
+            key_least_gen: ch.key_least_gen,
+        })?;
         if ch.set_tier {
             apply_tier_inner(m, ch);
         }
@@ -455,7 +458,7 @@ pub(crate) fn mf_publish_inner(
             sift_mf_pg_bump_appends(
                 rel,
                 ch.tail_bump_parts.as_ptr(),
-                ch.tail_bump_parts.len() as c_int,
+                ch.tail_bump_parts.len() as i32,
             );
         }
         created.mark_published();
@@ -574,16 +577,16 @@ where
                 if publish.0.lock.is_null()
                     && combine
                     && let Some(pk) = path_key
-                    && commit_combined_inner(
+                    && commit_combined_inner(CommitCombinedInnerArgs {
                         rel,
-                        &ch,
+                        ch: &ch,
                         created,
-                        &mut combined_committed,
-                        lock_ids[0],
-                        pk,
+                        combined_committed: &mut combined_committed,
+                        part_id: lock_ids[0],
+                        key_lo: pk,
                         version,
-                        SIFT_RETRY_TRIES - attempt,
-                    )?
+                        tries: SIFT_RETRY_TRIES - attempt,
+                    })?
                 {
                     created.blks.clear();
                     return Ok(true);

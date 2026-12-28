@@ -24,7 +24,7 @@ use crate::f2::scope::store::abi::CFuseHdr;
 use crate::f2::scope::store::abi::CFuseParSrcs;
 use crate::scope::store::abi::CFuseScope;
 use crate::scope::store::pg::{
-    sift_pg_dsa_alloc_copy, sift_pg_dsa_free_ptr, sift_pg_dsa_get_addr,
+    SiftPgFuseScopeCheckArgs, sift_pg_dsa_alloc_copy, sift_pg_dsa_free_ptr, sift_pg_dsa_get_addr,
     sift_pg_fuse_par_merge_plan, sift_pg_fuse_par_merge_worker, sift_pg_fuse_pm_view,
     sift_pg_fuse_scope_check, sift_pg_mem_delete_release, sift_pg_par_barrier_step,
 };
@@ -36,6 +36,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 /// Exact C ABI mirror of `SiftScopeMergeJob` (88 bytes).
 #[repr(C)]
@@ -106,16 +107,29 @@ unsafe extern "C" fn close_bf_unwind(f: *mut *mut HostBufFile) {
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_pg_buffile_close(f, true, &mut eb) };
 }
+pub(crate) struct SiftF2bHookFuseSrcsOpenRunArgs {
+    pub(crate) h_ptr: *const c_void,
+    pub(crate) s: i32,
+    pub(crate) fs: *mut PgSharedFileSet,
+    pub(crate) local: *const *mut HostBufFile,
+    pub(crate) parts: *const CSiftScopePartMapEntry,
+    pub(crate) nparts: u32,
+    pub(crate) gm: *const c_void,
+    pub(crate) out_ptr: *mut CFuseParSrcs,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
-    h_ptr: *const c_void,
-    s: i32,
-    fs: *mut PgSharedFileSet,
-    local: *const *mut HostBufFile,
-    parts: *const CSiftScopePartMapEntry,
-    nparts: u32,
-    gm: *const c_void,
-    out_ptr: *mut CFuseParSrcs,
-    err: *mut SiftErrBuf,
+    SiftF2bHookFuseSrcsOpenRunArgs {
+        h_ptr,
+        s,
+        fs,
+        local,
+        parts,
+        nparts,
+        gm,
+        out_ptr,
+        err,
+    }: SiftF2bHookFuseSrcsOpenRunArgs,
 ) -> SiftStatus {
     unsafe {
         let (h, out) = (&*h_ptr.cast::<CFuseHdr>(), &mut *out_ptr);
@@ -314,24 +328,24 @@ unsafe fn fuse_run_scopes(
             unsafe { sift_pg_fuse_pm_view(h_ptr.cast(), fs as *const CFuseScope, &mut pm, err) };
         if status == SiftStatus::Ok {
             status = unsafe {
-                sift_rs_f2b_fuse_srcs_open(
-                    h_ptr.cast(),
+                sift_rs_f2b_fuse_srcs_open(SiftF2bHookFuseSrcsOpenRunArgs {
+                    h_ptr: h_ptr.cast(),
                     s,
-                    sfs,
-                    ptr::null(),
-                    pts,
-                    h.merge_nparts,
-                    (&raw const gm).cast(),
-                    &raw mut srcs,
+                    fs: sfs,
+                    local: ptr::null(),
+                    parts: pts,
+                    nparts: h.merge_nparts,
+                    gm: (&raw const gm).cast(),
+                    out_ptr: &raw mut srcs,
                     err,
-                )
+                })
             };
         }
         if status == SiftStatus::Ok {
             let mut pb = CSiftScopePoolBudget {
                 limit: h.mem_budget,
                 live_cx: scx,
-                ..unsafe { core::mem::zeroed() }
+                ..FromZeros::new_zeroed()
             };
             spec.map_meas = &raw const fs.maps;
             spec.list_meas = ptr::null();
@@ -396,15 +410,27 @@ unsafe fn fuse_run_scopes(
     let _ = unsafe { sift_host_pg_mcxt_delete(pcx.cast(), err) };
     status
 }
+pub(crate) struct SiftF2bHookFuseParLeaderRunArgs<'a0> {
+    pub(crate) fz_ptr: *mut c_void,
+    pub(crate) sfs: *mut PgSharedFileSet,
+    pub(crate) dsa: *mut c_void,
+    pub(crate) ranges: *const c_void,
+    pub(crate) rout: *const c_void,
+    pub(crate) nranges: i32,
+    pub(crate) conc: bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
-    fz_ptr: *mut c_void,
-    sfs: *mut PgSharedFileSet,
-    dsa: *mut c_void,
-    ranges: *const c_void,
-    rout: *const c_void,
-    nranges: i32,
-    conc: bool,
-    err: &mut SiftErrBuf,
+    SiftF2bHookFuseParLeaderRunArgs {
+        fz_ptr,
+        sfs,
+        dsa,
+        ranges,
+        rout,
+        nranges,
+        conc,
+        err,
+    }: SiftF2bHookFuseParLeaderRunArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let fz = &mut *fz_ptr.cast::<CF2ScopeFuse>();
@@ -447,19 +473,19 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                     break;
                 }
                 let mut one_held = false;
-                status = sift_pg_fuse_scope_check(
-                    fz_ptr.cast(),
+                status = sift_pg_fuse_scope_check(SiftPgFuseScopeCheckArgs {
+                    fz_raw: fz_ptr.cast(),
                     store,
-                    s,
-                    ranges.cast(),
-                    rout.cast(),
+                    s_idx: s,
+                    ranges_raw: ranges.cast(),
+                    rout_raw: rout.cast(),
                     nranges,
                     conc,
-                    &mut one_held,
-                    &mut pl,
-                    &mut npl,
+                    held_out: &mut one_held,
+                    pl_io: &mut pl,
+                    npl_io: &mut npl,
                     err,
-                );
+                });
                 if one_held {
                     held |= 1u32 << s;
                 }
@@ -516,17 +542,17 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                         sift_pg_fuse_pm_view(fz.h.cast(), fs as *const CFuseScope, &mut pm, err);
                     if status == SiftStatus::Ok {
                         pm.from_btree &= !conc;
-                        status = sift_rs_f2b_fuse_srcs_open(
-                            fz.h.cast(),
+                        status = sift_rs_f2b_fuse_srcs_open(SiftF2bHookFuseSrcsOpenRunArgs {
+                            h_ptr: fz.h.cast(),
                             s,
-                            sfs,
-                            ptr::null(),
-                            pl,
-                            npl,
-                            (&raw const gm).cast(),
-                            &raw mut srcs,
+                            fs: sfs,
+                            local: ptr::null(),
+                            parts: pl,
+                            nparts: npl,
+                            gm: (&raw const gm).cast(),
+                            out_ptr: &raw mut srcs,
                             err,
-                        );
+                        });
                     }
                     if status == SiftStatus::Ok {
                         spec.map_meas = &raw const fs.maps;

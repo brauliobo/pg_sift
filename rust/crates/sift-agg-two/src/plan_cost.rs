@@ -119,21 +119,35 @@ pub struct TwoPathCostFinal {
     pub groups_est: u32,
 }
 
+#[derive(Debug)]
+pub struct CheckArmQueryShapeArgs {
+    pub has_group_clause: bool,
+    pub has_aggs: bool,
+    pub has_grouping_sets: bool,
+    pub has_distinct: bool,
+    pub has_window_funcs: bool,
+    pub has_target_srfs: bool,
+    pub has_set_ops: bool,
+    pub has_limit_count: bool,
+    pub has_offset_zero_fence: bool,
+    pub has_sort_clause: bool,
+}
 /// Checks whether a subquery arm's shape is eligible for two-level planning (`add_arm`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 #[must_use]
 pub const fn check_arm_query_shape(
-    has_group_clause: bool,
-    has_aggs: bool,
-    has_grouping_sets: bool,
-    has_distinct: bool,
-    has_window_funcs: bool,
-    has_target_srfs: bool,
-    has_set_ops: bool,
-    has_limit_count: bool,
-    has_offset_zero_fence: bool,
-    has_sort_clause: bool,
+    CheckArmQueryShapeArgs {
+        has_group_clause,
+        has_aggs,
+        has_grouping_sets,
+        has_distinct,
+        has_window_funcs,
+        has_target_srfs,
+        has_set_ops,
+        has_limit_count,
+        has_offset_zero_fence,
+        has_sort_clause,
+    }: CheckArmQueryShapeArgs,
 ) -> u8 {
     if (!has_group_clause && !has_aggs)
         || has_grouping_sets
@@ -167,17 +181,30 @@ pub fn build_grouping_set_mask(key_indices: &[i32]) -> Option<u32> {
     Some(mask)
 }
 
+#[derive(Debug)]
+pub struct IsNumericGenAggArgs<'a0> {
+    pub in_pg_catalog: bool,
+    pub name: &'a0 [u8],
+    pub has_order: bool,
+    pub is_normal_kind: bool,
+    pub is_variadic: bool,
+    pub nargs: i32,
+    pub arg_is_row: bool,
+    pub has_distinct: bool,
+}
 /// Checks `numeric_gen_agg` (`src/agg/two/plan.c`).
 #[must_use]
 pub fn is_numeric_gen_agg(
-    in_pg_catalog: bool,
-    name: &[u8],
-    has_order: bool,
-    is_normal_kind: bool,
-    is_variadic: bool,
-    nargs: i32,
-    arg_is_row: bool,
-    has_distinct: bool,
+    IsNumericGenAggArgs {
+        in_pg_catalog,
+        name,
+        has_order,
+        is_normal_kind,
+        is_variadic,
+        nargs,
+        arg_is_row,
+        has_distinct,
+    }: IsNumericGenAggArgs<'_>,
 ) -> bool {
     if !in_pg_catalog
         || name.is_empty()
@@ -294,19 +321,33 @@ pub fn compute_fold_cost(inp: &TwoFoldCostInput) -> f64 {
         + inp.spill_cost
 }
 
+#[derive(Debug)]
+pub struct CombineArmAndDimCostsArgs<'a0, 'a1> {
+    pub sum: &'a0 TwoArmCostSummary,
+    pub use_stored: bool,
+    pub arms_stream: bool,
+    pub shared_savings: f64,
+    pub dim_cache_cost: f64,
+    pub dims: &'a1 [TwoDimCostEntry],
+    pub input_rows: f64,
+    pub cpu_tuple_cost: f64,
+    pub cpu_operator_cost: f64,
+}
 /// Computes the startup cost prior to `sift_two_gen_fits` and outer-dim row scaling.
 /// Returns `(startup_before_fold, scaled_cells, scaled_fold_cells)`.
 #[must_use]
 pub fn combine_arm_and_dim_costs(
-    sum: &TwoArmCostSummary,
-    use_stored: bool,
-    arms_stream: bool,
-    shared_savings: f64,
-    dim_cache_cost: f64,
-    dims: &[TwoDimCostEntry],
-    input_rows: f64,
-    cpu_tuple_cost: f64,
-    cpu_operator_cost: f64,
+    CombineArmAndDimCostsArgs {
+        sum,
+        use_stored,
+        arms_stream,
+        shared_savings,
+        dim_cache_cost,
+        dims,
+        input_rows,
+        cpu_tuple_cost,
+        cpu_operator_cost,
+    }: CombineArmAndDimCostsArgs<'_, '_>,
 ) -> (f64, f64, f64) {
     let (base_startup, richest, richest_rows, mut fold_cells, dup_read) = if use_stored {
         (
@@ -343,20 +384,34 @@ pub fn combine_arm_and_dim_costs(
     (startup, cells, fold_cells)
 }
 
+#[derive(Debug)]
+pub struct FinalizeTwoPathCostArgs {
+    pub startup_before_fold: f64,
+    pub cells: f64,
+    pub fold_cells: f64,
+    pub fold_extra_cost: f64,
+    pub nkeys: i32,
+    pub naggs: i32,
+    pub sorted: bool,
+    pub groups: f64,
+    pub cpu_operator_cost: f64,
+    pub cpu_tuple_cost: f64,
+}
 /// Finalizes startup, total cost, and `groups_est` for `build_two_path`.
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn finalize_two_path_cost(
-    startup_before_fold: f64,
-    cells: f64,
-    fold_cells: f64,
-    fold_extra_cost: f64,
-    nkeys: i32,
-    naggs: i32,
-    sorted: bool,
-    groups: f64,
-    cpu_operator_cost: f64,
-    cpu_tuple_cost: f64,
+    FinalizeTwoPathCostArgs {
+        startup_before_fold,
+        cells,
+        fold_cells,
+        fold_extra_cost,
+        nkeys,
+        naggs,
+        sorted,
+        groups,
+        cpu_operator_cost,
+        cpu_tuple_cost,
+    }: FinalizeTwoPathCostArgs,
 ) -> TwoPathCostFinal {
     let mut startup = startup_before_fold
         + fold_cells * cpu_operator_cost * ((nkeys + naggs) as f64)

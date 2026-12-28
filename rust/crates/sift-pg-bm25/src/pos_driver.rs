@@ -179,15 +179,28 @@ pub unsafe fn sift_rs_ks_read_group(
     *n_out = k as u32;
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftRsKsEncodeListArgs<'a0> {
+    pub ctx: *mut c_void,
+    pub ops: &'a0 SiftKeySpoolOps,
+    pub n: u32,
+    pub maxoff: u32,
+    pub write_sw: bool,
+    pub has_tf_restarts: bool,
+    pub has_out_restarts: bool,
+    pub len_out: *mut u64,
+}
 pub unsafe fn sift_rs_ks_encode_list(
-    ctx: *mut c_void,
-    ops: &SiftKeySpoolOps,
-    n: u32,
-    maxoff: u32,
-    write_sw: bool,
-    has_tf_restarts: bool,
-    has_out_restarts: bool,
-    len_out: *mut u64,
+    SiftRsKsEncodeListArgs {
+        ctx,
+        ops,
+        n,
+        maxoff,
+        write_sw,
+        has_tf_restarts,
+        has_out_restarts,
+        len_out,
+    }: SiftRsKsEncodeListArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ops_v = *ops;
@@ -213,15 +226,32 @@ pub unsafe fn sift_rs_pos_cache_drop(c: *mut RsPosCache) {
         drop(unsafe { Box::from_raw(c) });
     }
 }
+pub struct SiftRsPosGetArgs<'a0, 'a1, 'a2> {
+    pub cache: &'a0 mut RsPosCache,
+    pub ctx: *mut c_void,
+    pub ops: &'a1 SiftPosIoOps,
+    pub meta: &'a2 SiftPosMetaC,
+    pub inline_pos: *const u8,
+    pub rank: u32,
+    pub reserve_cb: Option<unsafe fn(*mut c_void, u32) -> *mut u32>,
+    pub out_arg: *mut c_void,
+}
+impl core::fmt::Debug for SiftRsPosGetArgs<'_, '_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsPosGetArgs").finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_rs_pos_get(
-    cache: &mut RsPosCache,
-    ctx: *mut c_void,
-    ops: &SiftPosIoOps,
-    meta: &SiftPosMetaC,
-    inline_pos: *const u8,
-    rank: u32,
-    reserve_cb: Option<unsafe fn(*mut c_void, u32) -> *mut u32>,
-    out_arg: *mut c_void,
+    SiftRsPosGetArgs {
+        cache,
+        ctx,
+        ops,
+        meta,
+        inline_pos,
+        rank,
+        reserve_cb,
+        out_arg,
+    }: SiftRsPosGetArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (pc, ops_v, m) = (&mut cache.0, *ops, PosMeta::from(*meta));

@@ -121,16 +121,16 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             } else {
                 ptr::null()
             };
-            status = sift_rs_f2a_mpost_note_granule(
-                v.mpost,
-                *v.cur_part_id,
+            status = sift_rs_f2a_mpost_note_granule(SiftRsF2aMpostNoteGranuleArgs {
+                a: v.mpost,
+                part_id: *v.cur_part_id,
                 gidx,
-                &h,
-                ptr::null(),
+                hr: &h,
+                src: ptr::null(),
                 homes,
-                *v.caller_ptr,
+                caller: *v.caller_ptr,
                 err,
-            );
+            });
         }
         let mut nlive = 0u32;
         if status.is_ok() {
@@ -148,10 +148,31 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 }
                 if status.is_ok() {
                     if found {
-                        status = granule_whole(b, &v, &sp, src, gidx, &h, owners, first, true, err);
+                        status = granule_whole(GranuleWholeArgs {
+                            b,
+                            v: &v,
+                            sp: &sp,
+                            src,
+                            gidx,
+                            h: &h,
+                            owners,
+                            ord: first,
+                            all_excl: true,
+                            err,
+                        });
                     } else {
                         let mut _t = false;
-                        status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut _t, err);
+                        status = granule_cut(GranuleCutArgs {
+                            b,
+                            v: &v,
+                            sp: &sp,
+                            src,
+                            gidx,
+                            h: &h,
+                            skip_ord: u32::MAX,
+                            touched_out: &mut _t,
+                            err,
+                        });
                     }
                 }
                 if status.is_ok() {
@@ -159,7 +180,17 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 }
             } else if sp.row_filter || nlive < h.nrows || h.nabsorbed > 0 {
                 let mut touched = false;
-                status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut touched, err);
+                status = granule_cut(GranuleCutArgs {
+                    b,
+                    v: &v,
+                    sp: &sp,
+                    src,
+                    gidx,
+                    h: &h,
+                    skip_ord: u32::MAX,
+                    touched_out: &mut touched,
+                    err,
+                });
                 if status.is_ok() {
                     *v.stats_core
                         .add(if touched { ST_IMPURE } else { ST_SKIPPED }) += 1;
@@ -171,11 +202,30 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 if status.is_ok() {
                     if found {
                         *v.stats_core.add(ST_PURE) += 1;
-                        status =
-                            granule_whole(b, &v, &sp, src, gidx, &h, owners, first, false, err);
+                        status = granule_whole(GranuleWholeArgs {
+                            b,
+                            v: &v,
+                            sp: &sp,
+                            src,
+                            gidx,
+                            h: &h,
+                            owners,
+                            ord: first,
+                            all_excl: false,
+                            err,
+                        });
                     } else {
                         if em_want(&v, gidx) && sbld_em_in_shard(&sp, h.member.min) {
-                            status = em_fold_granule(&v, &sp, src, gidx, &h, ptr::null(), 0, err);
+                            status = em_fold_granule(EmFoldGranuleArgs {
+                                v: &v,
+                                sp: &sp,
+                                src,
+                                gidx,
+                                h: &h,
+                                gc: ptr::null(),
+                                is_excl: 0,
+                                err,
+                            });
                         }
                         if status.is_ok() {
                             *v.stats_core.add(ST_SKIPPED) += 1;
@@ -202,7 +252,18 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 if status.is_ok() && ord >= 0 && (fit & SIFT_HOMES_LACK) == 0 {
                     *v.stats_core.add(ST_PURE) += 1;
                     let empty_ow = crate::f2::cube::empty_owners();
-                    status = granule_whole(b, &v, &sp, src, gidx, &h, empty_ow, o, false, err);
+                    status = granule_whole(GranuleWholeArgs {
+                        b,
+                        v: &v,
+                        sp: &sp,
+                        src,
+                        gidx,
+                        h: &h,
+                        owners: empty_ow,
+                        ord: o,
+                        all_excl: false,
+                        err,
+                    });
                 }
                 if status.is_ok() {
                     if fit != 0 {
@@ -213,7 +274,17 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                             o
                         };
                         let mut _t = false;
-                        status = granule_cut(b, &v, &sp, src, gidx, &h, skip, &mut _t, err);
+                        status = granule_cut(GranuleCutArgs {
+                            b,
+                            v: &v,
+                            sp: &sp,
+                            src,
+                            gidx,
+                            h: &h,
+                            skip_ord: skip,
+                            touched_out: &mut _t,
+                            err,
+                        });
                     } else {
                         if ord < 0 {
                             *v.stats_core.add(ST_SKIPPED) += 1;
@@ -236,16 +307,16 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 }
                 if status.is_ok() && h.member.has_min_max && !hits_range {
                     if sbld_mpost_want(&v, gidx) && (sp.flags & SIFT_SMETA_CLUSTERED_PP) == 0 {
-                        status = sift_rs_f2a_mpost_note_granule(
-                            v.mpost,
-                            *v.cur_part_id,
+                        status = sift_rs_f2a_mpost_note_granule(SiftRsF2aMpostNoteGranuleArgs {
+                            a: v.mpost,
+                            part_id: *v.cur_part_id,
                             gidx,
-                            &h,
+                            hr: &h,
                             src,
-                            ptr::null(),
-                            *v.caller_ptr,
+                            homes: ptr::null(),
+                            caller: *v.caller_ptr,
                             err,
-                        );
+                        });
                     }
                     if status.is_ok() {
                         *v.stats_core.add(ST_SKIPPED) += 1;
@@ -256,7 +327,17 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 } else if status.is_ok() {
                     *v.stats_core.add(ST_IMPURE) += 1;
                     let mut _t = false;
-                    status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut _t, err);
+                    status = granule_cut(GranuleCutArgs {
+                        b,
+                        v: &v,
+                        sp: &sp,
+                        src,
+                        gidx,
+                        h: &h,
+                        skip_ord: u32::MAX,
+                        touched_out: &mut _t,
+                        err,
+                    });
                 }
             }
         }

@@ -508,7 +508,7 @@ impl EndProof {
         );
         let _ = pg::free_list(km)?;
         if a.flags == 0 {
-            let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as c_int;
+            let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as i32;
             for i in 0..list_length(hr.cast()) as i64 {
                 let rd = list_node(hr.cast(), i).cast();
                 let ow = fd_ptr(rd, FD_CTEREAD_KEY_OWNER);

@@ -62,9 +62,9 @@ pub unsafe fn sift_agg_scope_measure_json(
                         .unwrap_or("");
                     if mk == want_key {
                         if !key_ptr.is_null() {
-                            pext_append_map_meas(p, m as c_int, path, key_ptr)?;
+                            pext_append_map_meas(p, m as i32, path, key_ptr)?;
                         }
-                        res = m as c_int;
+                        res = m as i32;
                         return Ok(());
                     }
                 }
@@ -88,7 +88,7 @@ pub unsafe fn sift_agg_scope_dim_out_slot(p: *mut CScopePlan, n: *mut c_void) ->
             let dgs = opt_slice(plan.spec.dim_groups, ng);
             for (i, dg) in dgs.iter().enumerate() {
                 if dg.join >= 0 && expr_eq(dg.expr, n)? {
-                    slot = i as c_int;
+                    slot = i as i32;
                     return Ok(());
                 }
             }
@@ -100,9 +100,9 @@ pub unsafe fn sift_agg_scope_dim_out_slot(p: *mut CScopePlan, n: *mut c_void) ->
             let drs = opt_slice(plan.dim_rels, nd);
             for (k, dr) in drs.iter().enumerate() {
                 if scope_pg::relation_base(dr.rel)?.0 as u32 == rid {
-                    let d = dim_rel_layout_dim(p, k as c_int)?;
+                    let d = dim_rel_layout_dim(p, k as i32)?;
                     if d >= 0 {
-                        slot = register_dim_out_expr(p, k as c_int, d, n, true)?;
+                        slot = register_dim_out_expr(p, k as i32, d, n, true)?;
                     }
                     break;
                 }
@@ -143,16 +143,18 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
                     let (mut is_left, mut pk_att, mut fk_att, mut pk_type, mut pk_index) =
                         (false, 0i16, 0i16, 0u32, 0u32);
                     if !dim_join_edge(
-                        plan.root.cast(),
-                        plan.fact,
-                        dr,
-                        &mut is_left,
-                        &mut pk_att,
-                        &mut fk_att,
-                        &mut pk_type,
-                        &mut pk_index,
-                        true,
-                        true,
+                        crate::plan::scope::dim_compose::dimension_groups::DimJoinEdgeArgs {
+                            root: plan.root.cast(),
+                            fact: plan.fact,
+                            drel: dr,
+                            is_left_out: &mut is_left,
+                            pk_att: &mut pk_att,
+                            fk_att: &mut fk_att,
+                            pk_type: &mut pk_type,
+                            pk_index_out: &mut pk_index,
+                            check_unique: true,
+                            need_fk: true,
+                        },
                     )? {
                         bms_free(dim_relids)?;
                         return Ok(());
@@ -204,7 +206,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                 if scope_pg::relation_base(dr.rel)?.0 as u32 != rid {
                     continue;
                 }
-                let d = dim_rel_layout_dim(p, k as c_int)?;
+                let d = dim_rel_layout_dim(p, k as i32)?;
                 let nrefs = list_len((plan.spec.join_filter_refs) as usize as u64)?;
                 if d < 0 || nrefs >= 0x7FFF {
                     return Ok(());
@@ -237,7 +239,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                 let mut rk = vec![0i32; nr];
                 let mut rs = vec![0i32; nr];
                 for i in 0..nr {
-                    let rf = list_nth((plan.spec.join_filter_refs) as usize as u64, i as c_int)?
+                    let rf = list_nth((plan.spec.join_filter_refs) as usize as u64, i as i32)?
                         as usize as *mut c_void;
                     let (k_i, s_i) = pext_ref_pair(rf)?;
                     rk[i] = k_i;
@@ -245,7 +247,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                 }
                 let (_, is_new, fc) = encode_dim_join_filter(&rk, &rs, k as i32, slot, d);
                 if is_new {
-                    let pair = lappend_int(lappend_int(ptr::null_mut(), k as c_int)?, slot)?;
+                    let pair = lappend_int(lappend_int(ptr::null_mut(), k as i32)?, slot)?;
                     plan.spec.join_filter_refs = u2p(lappend(
                         (plan.spec.join_filter_refs) as usize as u64,
                         (pair) as usize as u64,
@@ -285,7 +287,7 @@ pub unsafe fn sift_agg_scope_topk_collect_quals(p: *mut CScopePlan, dim_needed: 
             let needed = opt_slice(dim_needed, n);
             for (k, &want) in needed.iter().enumerate() {
                 if want {
-                    pext_collect_topk_quals(p, k as c_int)?;
+                    pext_collect_topk_quals(p, k as i32)?;
                 }
             }
             Ok(())

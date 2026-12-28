@@ -249,7 +249,6 @@ pub trait PlanHost {
     fn contains_var(&self, node: u64) -> Result<bool, Self::Error>;
     fn next_member(&self, bms: u64, member: i32) -> Result<i32, Self::Error>;
     fn target_entry(&self, list: u64, attno: i16) -> Result<u64, Self::Error>;
-    #[allow(clippy::too_many_arguments)]
     fn br(
         &self,
         op: u32,
@@ -262,7 +261,6 @@ pub trait PlanHost {
     ) -> Result<[u64; 4], Self::Error>;
 
     /// Invokes the module-specific PG bridge callback.
-    #[allow(clippy::too_many_arguments)]
     fn ext(
         &self,
         op: u32,

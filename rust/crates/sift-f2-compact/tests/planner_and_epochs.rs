@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 //! Behavioral and edge-case tests for the LSM compaction planner, N-epoch
 //! `time_slice` mapping, ClickHouse-style tiered selector, Fenwick-tree stray

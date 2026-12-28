@@ -10,6 +10,7 @@ pub struct CChainStamp {
     pub _pad: u32,
     pub max_xid: u64,
 }
+sift_pg_base::from_zeros!(CChainStamp);
 const _: () = assert!(core::mem::size_of::<crate::types::CChainStamp>() == 32);
 pub use sift_pg_col::host::types::CDv;
 const _: () = assert!(core::mem::size_of::<crate::types::CDv>() == 48);
@@ -328,6 +329,7 @@ pub struct CL0Bounds {
     pub flags: u32,
     pub key_sig: u32,
 }
+sift_pg_base::from_zeros!(CL0Bounds);
 impl Default for crate::types::CL0Bounds {
     fn default() -> Self {
         Self {
@@ -353,6 +355,7 @@ pub struct CStageBy {
     pub _pad: [u8; 2],
     pub row_bounds: *const crate::types::CL0Bounds,
 }
+sift_pg_base::from_zeros!(CStageBy);
 impl Default for crate::types::CStageBy {
     fn default() -> Self {
         Self {
@@ -381,6 +384,7 @@ pub struct CStageDel {
     pub is_update: bool,
     pub _pad1: [u8; 2],
 }
+sift_pg_base::from_zeros!(CStageDel);
 const _: () = assert!(core::mem::size_of::<crate::types::CStageDel>() == 72);
 /// C-ABI mirror of `SiftXlog` from `src/core/span.h` (80 bytes).
 #[repr(C)]
@@ -445,5 +449,6 @@ pub struct CRowBuf {
     pub cx: *mut c_void,
     pub strs: [u8; 48],
 }
+sift_pg_base::from_zeros!(CRowBuf);
 const _: () = assert!(core::mem::size_of::<crate::types::CRowBuf>() == 272);
 pub use sift_pg_col::host::types::SiftColPred;

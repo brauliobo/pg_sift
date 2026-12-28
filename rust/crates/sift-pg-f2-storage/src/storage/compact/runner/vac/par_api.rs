@@ -27,7 +27,9 @@ const PG_MAX_BLOCK_NUMBER: u32 = 0xFFFF_FFFE;
 use crate::abi::SIFT_MEM_MIN_MAINT_BYTES;
 use crate::f2::consts::{SIFT_MK_COMPACT_PART, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE};
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::storage::compact::runner::vac::run_api::sift_compact_foreground;
+use crate::storage::compact::runner::vac::run_api::{
+    SiftCompactForegroundArgs, sift_compact_foreground,
+};
 pub use sift_pg_table::types::CSiftMaintWindow;
 use sift_pg_table::types::SIFT_MAINT_WINDOW;
 /// C-ABI mirror of `MaintQueue` (shared DSM struct for `sift_maint_partition_worker`).
@@ -46,7 +48,7 @@ use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2v_par_drain_begin, sift_f2v_par_drain_end, sift_f2v_par_env, sift_f2v_par_leader_ptrs,
     sift_f2v_par_queue_init, sift_f2v_vm_bounds, sift_f2v_vm_read_page,
 };
-use crate::host::sift_vac_settle;
+use crate::host::{SiftVacSettleArgs, sift_vac_settle};
 use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
 use crate::storage::compact::runner::vac::pg_leaves::{sift_f2v_check_interrupts, sift_f2v_visit};
 pub unsafe extern "C" fn sift_vm_dirty_capture(
@@ -82,8 +84,8 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
             sift_vm_dirty_scan_words(
                 ds.cast(),
                 base,
-                opt_slice(words.as_ptr(), (nwords as c_int) as usize),
-                nwords as c_int,
+                opt_slice(words.as_ptr(), (nwords as i32) as usize),
+                nwords as i32,
             );
             m += 1;
         }
@@ -183,17 +185,17 @@ pub(crate) unsafe fn sift_maint_par_drain(
                     if table {
                         let old = sift_f2d_mcxt_switch(cx);
                         let mut b = u64::MAX;
-                        let deferred = sift_vac_settle(
-                            rel.cast(),
-                            store.cast(),
-                            &w.entries[iu],
-                            sift_pg_core::sys::common::CFullTransactionId { value: w.horizon },
-                            sift_pg_core::sys::common::CFullTransactionId { value: w.raw },
-                            sift_pg_core::sys::common::CFullTransactionId { value: w.target },
-                            w.aggressive,
-                            w.keep_dead,
-                            &mut b,
-                        );
+                        let deferred = sift_vac_settle(SiftVacSettleArgs {
+                            r: rel.cast(),
+                            s: store.cast(),
+                            c: &w.entries[iu],
+                            o: sift_pg_core::sys::common::CFullTransactionId { value: w.horizon },
+                            rw: sift_pg_core::sys::common::CFullTransactionId { value: w.raw },
+                            t: sift_pg_core::sys::common::CFullTransactionId { value: w.target },
+                            ag: w.aggressive,
+                            kd: w.keep_dead,
+                            l: &mut b,
+                        });
                         w.steps[iu] = if deferred {
                             SIFT_MSTEP_DEFERRED
                         } else {
@@ -201,19 +203,19 @@ pub(crate) unsafe fn sift_maint_par_drain(
                         };
                         sift_f2d_mcxt_switch(old);
                     } else {
-                        w.steps[iu] = sift_compact_foreground(
+                        w.steps[iu] = sift_compact_foreground(SiftCompactForegroundArgs {
                             rel,
-                            &(*store).spec,
-                            &w.entries[iu],
-                            w.horizon,
-                            w.cut,
+                            spec: &(*store).spec,
+                            initial: &w.entries[iu],
+                            horizon: w.horizon,
+                            cut: w.cut,
                             cx,
-                            u64::MAX,
-                            &mut w.written[iu],
-                            false,
-                            w.backpressure,
-                            ptr::null_mut(),
-                        );
+                            budget: u64::MAX,
+                            written: &mut w.written[iu],
+                            all: false,
+                            l0_only: w.backpressure,
+                            cd_written: ptr::null_mut(),
+                        });
                     }
                     sift_f2d_mcxt_reset(cx);
                 })?;
@@ -238,7 +240,7 @@ pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow
             let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
             let reserved = size_of::<CMaintQueue>() + 2 * size_of::<CSiftMaintWindow>();
             let mut n = (*window).n.min(max_maint).min(max_par + 1);
-            let mem_cap = (budget.saturating_sub(reserved) / SIFT_MEM_MIN_MAINT_BYTES) as c_int;
+            let mem_cap = (budget.saturating_sub(reserved) / SIFT_MEM_MIN_MAINT_BYTES) as i32;
             n = n.min(mem_cap);
             if n < 2 || blocked {
                 return Ok(false);
@@ -258,7 +260,7 @@ pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow
             let (mut sh_raw, mut parts_raw) = (ptr::null_mut(), ptr::null_mut());
             sift_f2v_par_leader_ptrs(leader, &mut sh_raw, &mut parts_raw);
             let queue = sh_raw.cast::<CMaintQueue>();
-            let slice_kb = ((budget.saturating_sub(reserved)) / (n as usize) / 1024) as c_int;
+            let slice_kb = ((budget.saturating_sub(reserved)) / (n as usize) / 1024) as i32;
             sift_f2v_par_queue_init(queue.cast(), is_index, relid, slice_kb);
             ptr::copy_nonoverlapping(
                 window.cast::<u8>(),
@@ -307,7 +309,7 @@ pub unsafe fn sift_maint_index_window(
         while n < lim && ((*entries.add(n)).flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
             n += 1;
         }
-        (*window).n = n.max(1) as c_int;
+        (*window).n = n.max(1) as i32;
         if n < 2 {
             return false;
         }

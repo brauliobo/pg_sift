@@ -711,7 +711,6 @@ impl GranFoldAcc {
 }
 
 /// Folds one granule for a single cube (`sift_preagg_v2_cube_granule` in `v2.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn fold_cube_granule<H: Host>(
     host: &H,
     cd: &PreaggCubeDesc,

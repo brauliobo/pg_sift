@@ -16,8 +16,8 @@ use crate::f2::storage::l0::gc_retire::{
     sift_l0_gc_submit, sift_l0_gc_unlock_shards,
 };
 use crate::f2::storage::l0::ops::href::{
-    sift_r3_l0_href_submit, sift_r3_l0h_request_flush_try, sift_r3_l0h_spare_abort,
-    sift_r3_l0h_spare_fill_try, sift_r3_l0h_spare_release_try,
+    SiftR3L0HrefSubmitArgs, sift_r3_l0_href_submit, sift_r3_l0h_request_flush_try,
+    sift_r3_l0h_spare_abort, sift_r3_l0h_spare_fill_try, sift_r3_l0h_spare_release_try,
 };
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
 pub(crate) use crate::f2::storage::l0::ops::pg::l0::{DirFlushStamp, HotFlushCtx};
@@ -56,32 +56,45 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 /* ---- Pure-Rust Hot settle / write / flush orchestration ---- */
 pub(crate) fn hot_xid_floor() -> u64 {
     let mut r = SiftF2BlReq::default().with_i32s([0, 5]);
     unsafe { bl_fast(2, &mut r) };
     r.u64s[0]
 }
-unsafe fn hot_commit_anchor(
+struct HotCommitAnchorArgs<'a0, 'a1, 'a2> {
     rel: *mut HostRel,
-    entry: &sift_f2_manifest::SiftPartitionEntry,
-    tv: &CSiftPartTailView,
+    entry: &'a0 sift_f2_manifest::SiftPartitionEntry,
+    tv: &'a1 CSiftPartTailView,
     key_lo: *const u8,
     anchor: u32,
     totals: CL0Totals,
-    bounds: Option<&CL0Bounds>,
+    bounds: Option<&'a2 CL0Bounds>,
     committed: *mut bool,
+}
+unsafe fn hot_commit_anchor(
+    HotCommitAnchorArgs {
+        rel,
+        entry,
+        tv,
+        key_lo,
+        anchor,
+        totals,
+        bounds,
+        committed,
+    }: HotCommitAnchorArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::guard::write_opt(committed, false);
-        let mut edit = core::mem::zeroed::<CManifestEdit>();
+        let mut edit = <CManifestEdit as FromZeros>::new_zeroed();
         edit.part_id = entry.part_id;
         edit.key_lo = key_lo;
         let ep = (&raw mut edit).cast::<u8>();
         {
             let _ = (ep, anchor, totals, bounds);
         }
-        let mut full = core::mem::zeroed::<CSiftManifestEdit>();
+        let mut full = <CSiftManifestEdit as FromZeros>::new_zeroed();
         full.part_id = entry.part_id;
         full.key_lo = key_lo;
         full.set_l0_slab = true;
@@ -251,21 +264,21 @@ pub(crate) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, t
             hf.seal_dir = anchor;
             let (found, _, cur) = mf_find_entry_inner(hf.rel, hf.part_id, hf.key_lo)?;
             if found {
-                let mut tv = core::mem::zeroed::<CSiftPartTailView>();
+                let mut tv = <CSiftPartTailView as FromZeros>::new_zeroed();
                 part_tail_read_inner(hf.rel, &cur, &mut tv)?;
-                hot_commit_anchor(
-                    hf.rel,
-                    &cur,
-                    &tv,
-                    hf.key_lo,
+                hot_commit_anchor(HotCommitAnchorArgs {
+                    rel: hf.rel,
+                    entry: &cur,
+                    tv: &tv,
+                    key_lo: hf.key_lo,
                     anchor,
                     totals,
-                    None,
-                    &mut hf.seal_committed,
-                )?;
+                    bounds: None,
+                    committed: &mut hf.seal_committed,
+                })?;
             } else {
                 hf.seal_committed = false;
-                let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+                let mut edit = <CSiftManifestEdit as FromZeros>::new_zeroed();
                 edit.part_id = hf.part_id;
                 edit.key_lo = hf.key_lo;
                 edit.set_l0_slab = true;
@@ -286,7 +299,7 @@ pub(crate) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, t
 }
 pub(crate) unsafe extern "C" fn rs_flush_publish(ctx: *mut c_void, anchor: u32, totals: CL0Totals) {
     let hf = unsafe { &mut *ctx.cast::<HotFlushCtx>() };
-    let mut edit = unsafe { core::mem::zeroed::<CSiftManifestEdit>() };
+    let mut edit = <CSiftManifestEdit as FromZeros>::new_zeroed();
     edit.part_id = hf.part_id;
     edit.key_lo = hf.key_lo;
     edit.set_l0_slab = true;
@@ -324,7 +337,7 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(
                 sift_r3_l0_part_lock_acquire_try(rel, hf.part_id, 0, false, output, eb)
             })?;
             let (found, _, cur) = mf_find_entry_inner(rel, hf.part_id, hf.key_lo)?;
-            let mut tv = core::mem::zeroed::<CSiftPartTailView>();
+            let mut tv = <CSiftPartTailView as FromZeros>::new_zeroed();
             if found {
                 part_tail_read_inner(rel, &cur, &mut tv)?;
             }
@@ -385,23 +398,38 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0HotSettleBodyTryArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub t: *mut c_void,
+    pub shm: *mut c_void,
+    pub entry: *const c_void,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub href: bool,
+    pub is_dir: bool,
+    pub l0_head: u32,
+    pub tv_buf: *const c_void,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_l0_hot_settle_body_try(
-    rel: *mut HostRel,
-    t: *mut c_void,
-    shm: *mut c_void,
-    entry: *const c_void,
-    part_id: u64,
-    key_lo: *const u8,
-    href: bool,
-    is_dir: bool,
-    l0_head: u32,
-    tv_buf: *const c_void,
-    err: &mut SiftErrBuf,
+    SiftR3L0HotSettleBodyTryArgs {
+        rel,
+        t,
+        shm,
+        entry,
+        part_id,
+        key_lo,
+        href,
+        is_dir,
+        l0_head,
+        tv_buf,
+        err,
+    }: SiftR3L0HotSettleBodyTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let mut h = CHrefIo::zeroed();
+            let mut h = CHrefIo::zero();
             sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
             let sh = shm.cast::<CL0ShardShm>();
             if !is_dir {
@@ -465,7 +493,8 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                         &mut dir,
                     )?;
                 }
-                let mut d = core::mem::zeroed::<crate::f2::storage::l0::uniq::CL0ShardDirData>();
+                let mut d =
+                    <crate::f2::storage::l0::uniq::CL0ShardDirData as FromZeros>::new_zeroed();
                 sift_r3_l0_dir_read(&h.io, dir, &mut d)?;
                 let d_gc: GcL0ShardDirData = ptr::read((&raw const d));
                 let totals = sift_l0_dir_totals((&raw const h.io).cast(), dir, d_gc, false);
@@ -474,7 +503,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                     let spec = stor_store_info(store, 1).p[3];
                     sift_l0_bounds_empty_known(spec.cast())
                 } else {
-                    let mut b = core::mem::zeroed::<CL0Bounds>();
+                    let mut b = <CL0Bounds as FromZeros>::new_zeroed();
                     ptr::copy_nonoverlapping(
                         (&raw const cur_tv.l0_bounds).cast::<u8>(),
                         (&raw mut b).cast::<u8>(),
@@ -487,20 +516,20 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                 } else {
                     None
                 };
-                hot_commit_anchor(
+                hot_commit_anchor(HotCommitAnchorArgs {
                     rel,
-                    &cur,
-                    &cur_tv,
+                    entry: &cur,
+                    tv: &cur_tv,
                     key_lo,
-                    dir,
-                    CL0Totals {
+                    anchor: dir,
+                    totals: CL0Totals {
                         pages: totals.pages,
                         pd_pages: 0,
                         rows: totals.rows,
                     },
-                    b_opt,
-                    ptr::null_mut(),
-                )?;
+                    bounds: b_opt,
+                    committed: ptr::null_mut(),
+                })?;
                 (*sh)
                     .flush_wanted
                     .store(SIFT_L0_FLUSH_NONE, Ordering::Relaxed);
@@ -520,15 +549,28 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
         unit_to_status(res, err)
     }
 }
+#[derive(Debug)]
+pub struct SiftR3L0HotPeekHeadTryArgs<'a0, 'a1, 'a2> {
+    pub rel: *mut HostRel,
+    pub entry: *const c_void,
+    pub part_id: u64,
+    pub href: bool,
+    pub is_dir_out: &'a0 mut bool,
+    pub other_kind_out: &'a1 mut bool,
+    pub l0_head_out: &'a2 mut u32,
+    pub tv_buf: *mut c_void,
+}
 pub unsafe fn sift_r3_l0_hot_peek_head_try(
-    rel: *mut HostRel,
-    entry: *const c_void,
-    part_id: u64,
-    href: bool,
-    is_dir_out: &mut bool,
-    other_kind_out: &mut bool,
-    l0_head_out: &mut u32,
-    tv_buf: *mut c_void,
+    SiftR3L0HotPeekHeadTryArgs {
+        rel,
+        entry,
+        part_id,
+        href,
+        is_dir_out,
+        other_kind_out,
+        l0_head_out,
+        tv_buf,
+    }: SiftR3L0HotPeekHeadTryArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         *is_dir_out = false;
@@ -542,7 +584,7 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
             )?;
             *l0_head_out = tv.l0_head;
             if tv.l0_head != INVALID_BLOCK_NUMBER {
-                let mut h = CHrefIo::zeroed();
+                let mut h = CHrefIo::zero();
                 sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
                 let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                     crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
@@ -579,7 +621,7 @@ where
     F: FnOnce(&mut CHrefIo, &mut L0ShardCtx, &CRelFileLocator) -> Result<u32, SiftError>,
 {
     let res = (|| -> Result<(), SiftError> {
-        let mut h = CHrefIo::zeroed();
+        let mut h = CHrefIo::zero();
         let ho = stor_globals().u32s[2];
         let cx = unsafe { sift_r3_mcxt_current() };
         unsafe { sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32) };
@@ -621,20 +663,36 @@ where
     })();
     unsafe { unit_to_status(res, err) }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0HotWriteRefsTryArgs<'a0> {
+    pub t: *mut c_void,
+    pub shm: *mut c_void,
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub shard: u32,
+    pub dir: u32,
+    pub refs: *const CL0HeapRef,
+    pub n: u32,
+    pub applied: *mut u32,
+    pub res_out: *mut u32,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_l0_hot_write_refs_try(
-    t: *mut c_void,
-    shm: *mut c_void,
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    shard: u32,
-    dir: u32,
-    refs: *const CL0HeapRef,
-    n: u32,
-    applied: *mut u32,
-    res_out: *mut u32,
-    err: &mut SiftErrBuf,
+    SiftR3L0HotWriteRefsTryArgs {
+        t,
+        shm,
+        rel,
+        part_id,
+        key_lo,
+        shard,
+        dir,
+        refs,
+        n,
+        applied,
+        res_out,
+        err,
+    }: SiftR3L0HotWriteRefsTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         hot_write_common(
@@ -649,18 +707,18 @@ pub unsafe fn sift_r3_l0_hot_write_refs_try(
                 let mut result: u32 = SIFT_L0_GC_APPLIED;
                 loop {
                     let (done, mut part) = (*applied, 0u32);
-                    sift_r3_l0_href_submit(
-                        t,
-                        (c as *mut L0ShardCtx).cast(),
-                        loc as *const CRelFileLocator,
+                    sift_r3_l0_href_submit(SiftR3L0HrefSubmitArgs {
+                        gc: t,
+                        ctx: (c as *mut L0ShardCtx).cast(),
+                        loc: loc as *const CRelFileLocator,
                         part_id,
                         shard,
-                        dir,
-                        refs.add(done as usize),
-                        n - done,
-                        &mut part,
-                        &mut result,
-                    )?;
+                        anchor: dir,
+                        refs: refs.add(done as usize),
+                        n: n - done,
+                        applied: &mut part,
+                        out: &mut result,
+                    })?;
                     *applied += part;
                     if result != SIFT_L0_GC_NO_PAGES {
                         break;
@@ -672,21 +730,38 @@ pub unsafe fn sift_r3_l0_hot_write_refs_try(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0HotWriteBatchesTryArgs<'a0> {
+    pub t: *mut c_void,
+    pub shm: *mut c_void,
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub shard: u32,
+    pub dir: u32,
+    pub recs: *const *const c_void,
+    pub nrecs: u32,
+    pub applied: *mut u32,
+    pub committed: *mut bool,
+    pub res_out: *mut u32,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_l0_hot_write_batches_try(
-    t: *mut c_void,
-    shm: *mut c_void,
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    shard: u32,
-    dir: u32,
-    recs: *const *const c_void,
-    nrecs: u32,
-    applied: *mut u32,
-    committed: *mut bool,
-    res_out: *mut u32,
-    err: &mut SiftErrBuf,
+    SiftR3L0HotWriteBatchesTryArgs {
+        t,
+        shm,
+        rel,
+        part_id,
+        key_lo,
+        shard,
+        dir,
+        recs,
+        nrecs,
+        applied,
+        committed,
+        res_out,
+        err,
+    }: SiftR3L0HotWriteBatchesTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         hot_write_common(

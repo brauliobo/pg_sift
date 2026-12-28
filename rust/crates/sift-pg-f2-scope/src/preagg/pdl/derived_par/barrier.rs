@@ -76,23 +76,23 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     );
                     (*sh).refresh_heap = heapoid;
                     (*sh).has_files = false;
-                    sift_rs_derived_par_init_shared(
+                    sift_rs_derived_par_init_shared(SiftRsDerivedParInitSharedArgs {
                         sh,
-                        rel_oid((*base).rel.cast()),
+                        base_oid: rel_oid((*base).rel.cast()),
                         n,
-                        0,
-                        (*split).ndirty,
-                        (*split).npriors,
-                        0,
-                        share as u64,
+                        nranges: 0,
+                        ndirty: (*split).ndirty,
+                        npriors: (*split).npriors,
+                        range_bytes: 0,
+                        budget: share as u64,
                         record_cap,
                         has_patched,
-                        false,
+                        creating: false,
                         previous,
                         build,
                         lookup_view,
                         view_bytes,
-                    );
+                    });
                     ptr::copy_nonoverlapping(parts, base_p.cast(), n as usize);
                     ptr::copy_nonoverlapping((*split).dirty, dirty, (*split).ndirty as usize);
                     if (*split).npriors > 0 {
@@ -110,16 +110,18 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                         let mut eb = sift_abi::SiftErrBuf::default();
                         let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             sift_rs_derived_par_build_dirty_ranges(
-                                sh,
-                                parts,
-                                dirty,
-                                priors,
-                                heap,
-                                index,
-                                base,
-                                spec,
-                                build,
-                                ptr::null_mut(),
+                                SiftRsDerivedParBuildDirtyRangesArgs {
+                                    sh,
+                                    parts,
+                                    dirty,
+                                    priors,
+                                    heap,
+                                    index,
+                                    base,
+                                    spec,
+                                    build,
+                                    records: ptr::null_mut(),
+                                },
                             );
                         });
                         (*build).budget = saved_budget;

@@ -555,7 +555,7 @@ crate::col::build_request!(FinalLayout {
     let iref = unsafe { col_index_ref_impl(idx.cast())? };
     let qlit_c = unsafe { ch_str_op(2, iref.cast_mut().cast(), ptr::null_mut(), 0)? };
     let qlit = unsafe { CStr::from_ptr(qlit_c) }.to_str().unwrap_or("");
-    let minor = c.number0 as c_int;
+    let minor = c.number0 as i32;
 
         pg_notice(
             &format!("sift_col index \"{name}\": {head}"),
@@ -568,7 +568,7 @@ crate::col::build_request!(FinalLayout {
     if c.flag0 {
         unsafe { colb_scope_say_rollup(idx.cast())? };
     }
-    if minor >= c.number3 as c_int && c.flag1 {
+    if minor >= c.number3 as i32 && c.flag1 {
 
             pg_notice(
                 &format!(

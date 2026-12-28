@@ -1,6 +1,7 @@
 use super::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 fn append_section(
     sections: &mut [CSecInput],
     count: &mut c_int,
@@ -66,25 +67,25 @@ pub unsafe fn sift_r3_part_stream_finish(
             };
             sb_init(&mut schema)?;
             check_host(
-                sift_r3_bs_part_encode_schema_try(
-                    &mut schema,
+                sift_r3_bs_part_encode_schema_try(SiftR3BsPartEncodeSchemaTryArgs {
+                    schema: &mut schema,
                     nc,
-                    (*f).kinds,
-                    (*spec).sort_cols,
-                    (*spec).sort_flags.as_ptr(),
-                    (*spec).nsort,
-                    if !sh.is_null() {
+                    kinds: (*f).kinds,
+                    sort_cols: (*spec).sort_cols,
+                    sort_flags: (*spec).sort_flags.as_ptr(),
+                    nsort: (*spec).nsort,
+                    promos: if !sh.is_null() {
                         shared_promos(sh)
                     } else {
                         ptr::null()
                     },
                     npromo,
-                    (*spec).col_ids,
-                    (*spec).ncol_ids,
-                    (*spec).defaults_len > 0,
-                    (*spec).defaults_stamp,
-                    &mut eb,
-                ),
+                    col_ids: (*spec).col_ids,
+                    ncol_ids: (*spec).ncol_ids,
+                    has_defaults: (*spec).defaults_len > 0,
+                    defaults_stamp: (*spec).defaults_stamp,
+                    err: &mut eb,
+                }),
                 &eb,
             )?;
             append_section(
@@ -214,7 +215,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                     Ok(())
                 }
             }
-            unsafe fn make_part_in(
+            struct MakePartInArgs {
                 w: CStreamPtr,
                 nc: c_int,
                 part_flags: u32,
@@ -224,6 +225,19 @@ pub unsafe fn sift_r3_part_stream_finish(
                 fmt21_flags: u32,
                 inline_extent_cap: c_int,
                 bulk_tail: bool,
+            }
+            unsafe fn make_part_in(
+                MakePartInArgs {
+                    w,
+                    nc,
+                    part_flags,
+                    ng,
+                    secs,
+                    nsec,
+                    fmt21_flags,
+                    inline_extent_cap,
+                    bulk_tail,
+                }: MakePartInArgs,
             ) -> CPartIn {
                 unsafe {
                     CPartIn {
@@ -344,7 +358,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                 if !seen.is_null() {
                     sift_r3_bs_col_stats_codes_try(
                         *w.col_stats(),
-                        c as c_int,
+                        c as i32,
                         *shared_dicts(sh).add(c),
                         seen,
                     )?;
@@ -466,19 +480,19 @@ pub unsafe fn sift_r3_part_stream_finish(
             }) | SIFT_PART_FLAG_BUILT
                 | *w.time_flags()
                 | *w.extra_part_flags();
-            let mut d: CPartDesc = core::mem::zeroed();
+            let mut d: CPartDesc = FromZeros::new_zeroed();
             if !*w.streaming_started() {
-                let pin = make_part_in(
+                let pin = make_part_in(MakePartInArgs {
                     w,
                     nc,
                     part_flags,
                     ng,
-                    secs.as_ptr(),
+                    secs: secs.as_ptr(),
                     nsec,
                     fmt21_flags,
-                    -1,
-                    true,
-                );
+                    inline_extent_cap: -1,
+                    bulk_tail: true,
+                });
                 host_result!(sift_r3_bs_part_write_try(*w.rel(), &pin, &mut d))?;
             } else {
                 let hdr_ver = sift_pg_base::guard::host_out(0u16, |output, eb| {
@@ -491,17 +505,17 @@ pub unsafe fn sift_r3_part_stream_finish(
                 ))?;
                 let fixed = SIFT_PART_HDR_SIZE as u32
                     + (nsec as u32) * (core::mem::size_of::<CSecDirEntry>() as u32);
-                let mut pin = make_part_in(
+                let mut pin = make_part_in(MakePartInArgs {
                     w,
                     nc,
                     part_flags,
                     ng,
-                    secs.as_ptr(),
+                    secs: secs.as_ptr(),
                     nsec,
                     fmt21_flags,
-                    0,
-                    false,
-                );
+                    inline_extent_cap: 0,
+                    bulk_tail: false,
+                });
                 let mut req_compat = 0u64;
                 let mut compressed = ptr::null_mut();
                 {
@@ -584,37 +598,37 @@ pub unsafe fn sift_r3_part_stream_finish(
                 let ninline = (((SIFT_PAGE_PAYLOAD as u32) - fixed - inline_bytes) / 8)
                     .min(*w.nextents() as u32);
                 let mut extlist = INVALID_BLOCK_NUMBER;
-                if (ninline as c_int) < *w.nextents() {
+                if (ninline as i32) < *w.nextents() {
                     sift_r3_bs_extlist_write_try(
                         *w.rel(),
                         *w.part_gen(),
                         *w.part_id(),
                         (*w.extents()).add(ninline as usize),
-                        *w.nextents() - (ninline as c_int),
+                        *w.nextents() - (ninline as i32),
                         &mut extlist,
                     )?;
                     *w.extlist_blk() = extlist;
-                    *w.extlist_n() = *w.nextents() - (ninline as c_int);
+                    *w.extlist_n() = *w.nextents() - (ninline as i32);
                 }
                 let hdr_blk = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
                     sift_r3_bs_fsm_alloc_meta_page_try(*w.rel(), output, eb)
                 })?;
                 *w.hdr_blk() = hdr_blk;
-                sift_r3_bs_part_write_header_try(
-                    *w.rel(),
+                sift_r3_bs_part_write_header_try(SiftR3BsPartWriteHeaderTryArgs {
+                    rel: *w.rel(),
                     hdr_blk,
                     hdr_ver,
-                    &pin,
-                    secs.as_ptr(),
-                    dir.as_ptr(),
+                    pin: &pin,
+                    secs: secs.as_ptr(),
+                    dir: dir.as_ptr(),
                     nsec,
-                    *w.stream_off(),
-                    *w.extents(),
+                    stream_off: *w.stream_off(),
+                    exts: *w.extents(),
                     ninline,
-                    *w.nextents() as u32,
+                    nextents: *w.nextents() as u32,
                     extlist,
                     inline_bytes,
-                )?;
+                })?;
                 if !compressed.is_null() {
                     sift_r3_rb_ctx_delete(compressed);
                 }
@@ -626,18 +640,18 @@ pub unsafe fn sift_r3_part_stream_finish(
                 *w.extlist_n() = 0;
                 *w.hdr_blk() = INVALID_BLOCK_NUMBER;
                 let tid_bounds = [*w.tid_min(), *w.tid_max()];
-                sift_r3_bs_part_build_desc(
-                    &pin,
+                sift_r3_bs_part_build_desc(SiftR3BsPartBuildDescArgs {
+                    pin: &pin,
                     hdr_blk,
-                    *w.stream_off(),
+                    stream_off: *w.stream_off(),
                     hdr_ver,
-                    pin.fmt21_flags,
-                    tid_bounds.as_ptr(),
-                    (*w.excs()).data,
-                    (*w.excs()).len,
-                    (*w.excs()).len > 0,
-                    &mut d,
-                );
+                    fmt21_flags: pin.fmt21_flags,
+                    tid_bounds: tid_bounds.as_ptr(),
+                    excs_data: (*w.excs()).data,
+                    excs_len: (*w.excs()).len,
+                    has_excs: (*w.excs()).len > 0,
+                    out: &mut d,
+                });
             }
             let d_bytes = (&raw mut d).cast::<u8>();
             *d_bytes.add(9) = (if !marks.is_null() {
@@ -681,17 +695,17 @@ pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
             || *w.extlist_blk() != INVALID_BLOCK_NUMBER
             || *w.hdr_blk() != INVALID_BLOCK_NUMBER
         {
-            sift_r3_bs_abort_release_quiet(
-                *w.cx(),
-                *w.rel(),
-                *w.part_gen(),
-                *w.part_id(),
-                *w.extents(),
-                *w.nextents(),
-                *w.extlist_blk(),
-                *w.extlist_n(),
-                *w.hdr_blk(),
-            );
+            sift_r3_bs_abort_release_quiet(SiftR3BsAbortReleaseQuietArgs {
+                cx: *w.cx(),
+                rel: *w.rel(),
+                part_gen: *w.part_gen(),
+                part_id: *w.part_id(),
+                extents: *w.extents(),
+                nextents: *w.nextents(),
+                extlist_blk: *w.extlist_blk(),
+                extlist_n: *w.extlist_n(),
+                hdr_blk: *w.hdr_blk(),
+            });
             *w.nextents() = 0;
             *w.extlist_blk() = INVALID_BLOCK_NUMBER;
             *w.extlist_n() = 0;

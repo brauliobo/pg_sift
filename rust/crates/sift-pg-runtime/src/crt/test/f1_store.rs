@@ -24,10 +24,10 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::freelist_ops::{sift_rs_f1_alloc_extent, sift_rs_f1_recycle};
     pub(crate) use crate::f1::store::host::{
         CSiftXlog, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE,
-        PG_ROW_EXCLUSIVE_LOCK, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PT_DATA,
-        SIFT_PT_SEGHEADER, UnlockReleaseBuffer, bms_free, check_page_rs, lock_page, page_init_img,
-        page_set_used, raise_damage_index, read_buf_op, rel_name_string, rel_nblocks, unlock_page,
-        xlog_finish, xlog_register, xlog_start,
+        PG_ROW_EXCLUSIVE_LOCK, ReadBufOpArgs, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO,
+        SIFT_PT_DATA, SIFT_PT_SEGHEADER, UnlockReleaseBuffer, bms_free, check_page_rs, lock_page,
+        page_init_img, page_set_used, raise_damage_index, read_buf_op, rel_name_string,
+        rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::ops::{
         CSiftDirChange, dir_read_rs, dir_update_rs, sift_dir_free, sift_store_space_exclusive,
@@ -207,15 +207,27 @@ pub(super) fn aligned_pos(mut pos: u64, align: u32) -> u64 {
         pos += room as u64;
     }
 }
+pub(crate) struct WriteTestSegmentRsArgs<'a0, 'a1> {
+    pub(crate) wt: *mut c_void,
+    pub(crate) generation: u64,
+    pub(crate) payload: u64,
+    pub(crate) seed: u64,
+    pub(crate) piece: u32,
+    pub(crate) align: u32,
+    pub(crate) entry: &'a0 mut CSiftSegEntry,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) fn write_test_segment_rs(
-    wt: *mut c_void,
-    generation: u64,
-    payload: u64,
-    seed: u64,
-    piece: u32,
-    align: u32,
-    entry: &mut CSiftSegEntry,
-    err: &mut SiftErrBuf,
+    WriteTestSegmentRsArgs {
+        wt,
+        generation,
+        payload,
+        seed,
+        piece,
+        align,
+        entry,
+        err,
+    }: WriteTestSegmentRsArgs<'_, '_>,
 ) -> CtResult<()> {
     let mut a = pg_leaf!(TestRelation; n0: 4, p0: wt, u0: generation);
     crate::crt::test::checked(unsafe { a.call(err) })?;

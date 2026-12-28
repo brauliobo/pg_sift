@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod inits;
 #[cfg(feature = "host-pg")]
@@ -5,20 +6,23 @@ pub mod lookup;
 #[cfg(feature = "host-pg")]
 pub mod plan;
 use crate::hooks::{
-    sift_rs_un_exists_cmp_op, sift_rs_un_exists_find_param, sift_rs_un_exists_outer_cmp_types_ok,
-    sift_rs_un_exists_subplan_flags_ok,
+    SiftRsUnExistsSubplanFlagsOkArgs, sift_rs_un_exists_cmp_op, sift_rs_un_exists_find_param,
+    sift_rs_un_exists_outer_cmp_types_ok, sift_rs_un_exists_subplan_flags_ok,
 };
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim};
 use crate::plan::abi::unnest::{
     CSiftAggExistsSplit, EXISTS_SUBLINK, IS_TRUE, NOT_EXPR, OR_EXPR, PARAM_EXEC, RELOPT_BASEREL,
     vatt_is_json,
 };
-use crate::plan::unnest::elements_quals::{elem_qual_inner, unnest_elem_clause_exec_inner};
+use crate::plan::unnest::elements_quals::{
+    UnnestElemClauseExecInnerArgs, elem_qual_inner, unnest_elem_clause_exec_inner,
+};
 use crate::plan::unnest::exists::inits::{
     exists_collect_inits_inner, exists_has_subplan_param_inner,
 };
 pub use crate::plan::unnest::exists::plan::{
-    unnest_test_info_inner, unnest_test_ri_inner, unnest_tests_beside_inner,
+    UnnestTestInfoInnerArgs, unnest_test_info_inner, unnest_test_ri_inner,
+    unnest_tests_beside_inner,
 };
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
@@ -134,20 +138,20 @@ fn exists_subplan(
     spr.arg0 = sub;
     let q = node_inspect(spr.execute()?.arg0)?;
     let fl = q.u32s[0];
-    if !sift_rs_un_exists_subplan_flags_ok(
-        !sub_rel(sub)?.is_null(),
-        (fl & 1) != 0,
-        (fl & 2) != 0,
-        (fl & 4) != 0,
-        (fl & 64) != 0,
-        (fl & 256) != 0,
-        (fl & 512) != 0,
-        (fl & 1024) != 0,
-        (fl & 2048) != 0,
-        (fl & 4096) != 0,
-        (fl & 8192) != 0,
-        (fl & 16384) != 0,
-    ) {
+    if !sift_rs_un_exists_subplan_flags_ok(SiftRsUnExistsSubplanFlagsOkArgs {
+        has_sub_rel: !sub_rel(sub)?.is_null(),
+        has_aggs: (fl & 1) != 0,
+        has_window_funcs: (fl & 2) != 0,
+        has_target_srfs: (fl & 4) != 0,
+        has_group_clause: (fl & 64) != 0,
+        has_having_qual: (fl & 256) != 0,
+        has_limit_count: (fl & 512) != 0,
+        has_limit_offset: (fl & 1024) != 0,
+        has_distinct_clause: (fl & 2048) != 0,
+        has_row_marks: (fl & 4096) != 0,
+        has_set_ops: (fl & 8192) != 0,
+        has_cte_list: (fl & 16384) != 0,
+    }) {
         return Ok(ptr::null());
     }
     Ok(n)
@@ -534,16 +538,30 @@ fn filter_exists_ordered(
     }
     Ok(ordered)
 }
+#[derive(Debug)]
+pub struct CollectCandsArgs {
+    pub root: *mut HostPlannerInfo,
+    pub rel: *mut c_void,
+    pub out: *mut c_void,
+    pub extra: *mut c_void,
+    pub or_arms: bool,
+    pub table: bool,
+    pub splits: *const c_void,
+    pub aggplan_for_pres: *const c_void,
+    pub test_dims: *const c_void,
+}
 pub fn collect_cands(
-    root: *mut HostPlannerInfo,
-    rel: *mut c_void,
-    out: *mut c_void,
-    extra: *mut c_void,
-    or_arms: bool,
-    table: bool,
-    splits: *const c_void,
-    aggplan_for_pres: *const c_void,
-    test_dims: *const c_void,
+    CollectCandsArgs {
+        root,
+        rel,
+        out,
+        extra,
+        or_arms,
+        table,
+        splits,
+        aggplan_for_pres,
+        test_dims,
+    }: CollectCandsArgs,
 ) -> Result<*mut c_void, SiftError> {
     let mut cands = ptr::null_mut();
     let mut filters = ptr::null_mut();
@@ -714,19 +732,19 @@ unsafe fn outer_cmp(
 }
 fn elem_clause_ok(q: *mut c_void) -> Result<bool, SiftError> {
     unsafe {
-        let mut clause = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
+        let mut clause = <CSiftClause as FromZeros>::new_zeroed();
         let mut col = [0; SIFT_AGG_MAX_FCOLS];
         let mut nvec = 0;
-        unnest_elem_clause_exec_inner(
-            mcxt_current()?,
-            list_make1(q)?,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            true,
-            &mut clause,
-            col.as_mut_ptr(),
-            &mut nvec,
-        )
+        unnest_elem_clause_exec_inner(UnnestElemClauseExecInnerArgs {
+            cx: mcxt_current()?,
+            quals: list_make1(q)?,
+            params: ptr::null_mut(),
+            estate: ptr::null_mut(),
+            allow_unbound: true,
+            out: &mut clause,
+            col: col.as_mut_ptr(),
+            nvec: &mut nvec,
+        })
     }
 }
 unsafe fn add_cmp(

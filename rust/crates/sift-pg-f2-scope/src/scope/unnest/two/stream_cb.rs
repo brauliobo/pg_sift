@@ -1,19 +1,20 @@
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::two::outer::{
-    SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS, sift_rs_two_stream_outer_emit,
-    sift_rs_two_stream_outer_plan, sift_two_stream_outer_free, sift_two_stream_outer_new,
-    sift_two_stream_outer_size,
+    SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS, SiftRsTwoStreamOuterPlanArgs,
+    sift_rs_two_stream_outer_emit, sift_rs_two_stream_outer_plan, sift_two_stream_outer_free,
+    sift_two_stream_outer_new, sift_two_stream_outer_size,
 };
 use crate::f2::scope::unnest::two::par::{
-    sift_rs_two_stream_par_batch, sift_rs_two_stream_par_flush, sift_rs_two_stream_par_new,
-    sift_two_stream_par_batches, sift_two_stream_par_close,
+    SiftRsTwoStreamParNewArgs, sift_rs_two_stream_par_batch, sift_rs_two_stream_par_flush,
+    sift_rs_two_stream_par_new, sift_two_stream_par_batches, sift_two_stream_par_close,
 };
 use crate::f2::scope::unnest::two::par_fold::{
     CStreamParPlanInfo, SIFT_VEC_WORDS, pg_two_par_fold_partials, two_par_plan_info,
 };
 use crate::f2::scope::unnest::two::stream::{
-    STREAM_INIT_CELLS, StreamArmCells, StreamCell, StreamFoldState, t_pg_explain, ts_can_add_inner,
-    ts_cov_inner, ts_first_row_id, ts_genkeys_prep, ts_scan_driver, ts_serial_rows,
+    STREAM_INIT_CELLS, StreamArmCells, StreamCell, StreamFoldState, TsCovInnerArgs,
+    TsScanDriverArgs, t_pg_explain, ts_can_add_inner, ts_cov_inner, ts_first_row_id,
+    ts_genkeys_prep, ts_scan_driver, ts_serial_rows,
 };
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
@@ -217,19 +218,20 @@ unsafe fn ts_setup_par_cb(
         f.coded = coded;
         f.reuse_spine = reuse_spine;
         if !f.fold.is_null() {
-            let st = sift_rs_two_stream_outer_plan(
-                &mut f.outer_plan,
-                &*f.plan
+            let st = sift_rs_two_stream_outer_plan(SiftRsTwoStreamOuterPlanArgs {
+                out: &mut f.outer_plan,
+                plan: &*f
+                    .plan
                     .cast::<crate::f2::scope::unnest::two_plan::StreamPlan>(),
-                f.inputs,
-                f.fold,
-                f.spine,
-                f.spine_keys,
-                f.codes,
-                f.coded,
-                disjoint_outer,
-                f.err,
-            );
+                inputs: f.inputs,
+                fold: f.fold,
+                spine: f.spine,
+                spine_keys: f.spine_keys,
+                codes: f.codes,
+                coded: f.coded,
+                disjoint: disjoint_outer,
+                err: f.err,
+            });
             if st != SiftStatus::Ok {
                 f.cb_status = st;
                 return false;
@@ -243,21 +245,21 @@ unsafe fn ts_setup_par_cb(
         };
         let has_outer = !op_ptr.is_null();
         if allow_par {
-            let st = sift_rs_two_stream_par_new(
-                f.plan,
-                f.codes,
-                f.coded,
-                ts_serial_cb,
-                ts_finish_fact_cb,
-                ts_par_emit_cb,
-                ts_par_emit_words_cb,
+            let st = sift_rs_two_stream_par_new(SiftRsTwoStreamParNewArgs {
+                plan: f.plan,
+                codes: f.codes,
+                coded: f.coded,
+                serial_cb: ts_serial_cb,
+                finish_fact_cb: ts_finish_fact_cb,
+                emit_cb: ts_par_emit_cb,
+                emit_words_cb: ts_par_emit_words_cb,
                 arg,
-                &raw mut f.rejected,
-                f.fold,
-                op_ptr,
-                &mut f.par,
-                f.err,
-            );
+                rejected_ptr: &raw mut f.rejected,
+                fold: f.fold,
+                outer_plan: op_ptr,
+                out_par: &mut f.par,
+                err: f.err,
+            });
             if st != SiftStatus::Ok {
                 f.cb_status = st;
                 return false;
@@ -329,18 +331,33 @@ unsafe fn ts_cleanup_cb(arg: *mut c_void) -> u64 {
         batches
     }
 }
+pub(crate) struct StreamScanEntryArgs {
+    pub(crate) plan: *const c_void,
+    pub(crate) fold: *mut c_void,
+    pub(crate) inputs: *const c_void,
+    pub(crate) spine: *mut c_void,
+    pub(crate) probe: *mut c_void,
+    pub(crate) spine_keys: *const PgList,
+    pub(crate) cov: *const c_void,
+    pub(crate) complete: bool,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) ok_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 unsafe fn stream_scan_entry(
-    plan: *const c_void,
-    fold: *mut c_void,
-    inputs: *const c_void,
-    spine: *mut c_void,
-    probe: *mut c_void,
-    spine_keys: *const PgList,
-    cov: *const c_void,
-    complete: bool,
-    cx: *mut HostMemCtx,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    StreamScanEntryArgs {
+        plan,
+        fold,
+        inputs,
+        spine,
+        probe,
+        spine_keys,
+        cov,
+        complete,
+        cx,
+        ok_out,
+        err,
+    }: StreamScanEntryArgs,
 ) -> SiftStatus {
     unsafe {
         let mut info = CStreamParPlanInfo::default();
@@ -386,24 +403,24 @@ unsafe fn stream_scan_entry(
             cb_status: SiftStatus::Ok,
         });
         let ctx_ptr = (&raw mut *state).cast::<c_void>();
-        crate::try_status!(ts_scan_driver(
-            plan.cast(),
+        crate::try_status!(ts_scan_driver(TsScanDriverArgs {
+            plan_raw: plan.cast(),
             fold,
             spine,
             spine_keys,
-            cov.cast(),
+            cov_raw: cov.cast(),
             complete,
             cx,
-            ctx_ptr,
-            ts_setup_par_cb,
-            ts_batch_cb,
-            ts_active_arms_cb,
-            ts_finish_scan_cb,
-            ts_cleanup_cb,
-            &raw mut state.rejected,
+            ctx: ctx_ptr,
+            setup_par: ts_setup_par_cb,
+            batch_cb: ts_batch_cb,
+            active_arms_cb: ts_active_arms_cb,
+            finish_cb: ts_finish_scan_cb,
+            cleanup_cb: ts_cleanup_cb,
+            rejected_ptr: &raw mut state.rejected,
             ok_out,
-            err,
-        ));
+            err
+        }));
         if state.cb_status != SiftStatus::Ok {
             return state.cb_status;
         }
@@ -441,7 +458,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_cov(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        ts_cov_inner(
+        ts_cov_inner(TsCovInnerArgs {
             spec,
             inputs,
             arms,
@@ -456,10 +473,10 @@ pub unsafe extern "C" fn sift_rs_two_stream_cov(
             existing_fold,
             cov,
             streamed,
-            stream_scan_entry,
+            scan_fn: stream_scan_entry,
             fold_out,
-            &mut *err,
-        )
+            err: &mut *err,
+        })
     }
 }
 pub unsafe fn sift_two_stream_explain(arms: i32, batches: u64, es: *mut sift_abi::PgExplainState) {

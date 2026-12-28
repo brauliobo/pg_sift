@@ -22,15 +22,15 @@ use crate::index_access::host::system::{
     bm25a_table_close,
 };
 use crate::index_access::index_support::extract_key_outfn_rs;
-use crate::index_access::ranges_exec::extract_doc_run_io_rs;
+use crate::index_access::ranges_exec::{ExtractDocRunIoRsArgs, extract_doc_run_io_rs};
 use crate::index_access::{check_interrupts, pack_tid, pg_ereport};
 use crate::toast_decode::decode_toast_stream;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_bm25::build_plan::{TsvectorHost, decode_tsvector};
 use sift_bm25::doc_sort::{
-    DocOccurrence, accum_doc_field_dl, coalesce_occurrence, decode_event, encode_doc_term_prefix,
-    encode_event, fill_step_varints,
+    DocOccurrence, EncodeDocTermPrefixArgs, accum_doc_field_dl, coalesce_occurrence, decode_event,
+    encode_doc_term_prefix, encode_event, fill_step_varints,
 };
 use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_bm25::{SIFT_FIELD_BASE, SIFT_FIELD_SEP};
@@ -84,7 +84,7 @@ impl BuildTextBuf {
             }
             if !self.file.is_null() {
                 if !src.is_empty() {
-                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as c_int)?;
+                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as i32)?;
                 }
             } else if src.len() <= self.cap.saturating_sub(self.len) {
                 self.buf.extend_from_slice(src);
@@ -96,11 +96,11 @@ impl BuildTextBuf {
                     bm25a_extract_buffile_write_try(
                         self.file,
                         self.buf.as_ptr(),
-                        self.buf.len() as c_int,
+                        self.buf.len() as i32,
                     )?;
                 }
                 if !src.is_empty() {
-                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as c_int)?;
+                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as i32)?;
                 }
             }
             self.len += src.len();
@@ -129,14 +129,14 @@ struct ToastInputState {
 }
 impl ToastInputState {
     fn read_exact(&mut self, dst: &mut [u8]) -> Result<bool, SiftError> {
-        let mut rem = dst.len() as c_int;
+        let mut rem = dst.len() as i32;
         if rem > self.len - self.off {
             return Ok(false);
         }
         let mut out_pos = 0usize;
         while rem > 0 {
             if self.off == self.end {
-                let take = (BLCKSZ_BUF as c_int).min(self.len - self.off);
+                let take = (BLCKSZ_BUF as i32).min(self.len - self.off);
                 self.cache.resize(take as usize, 0);
                 unsafe {
                     bm25a_extract_toast_slice_try(
@@ -161,9 +161,9 @@ impl ToastInputState {
                     .copy_from_slice(&self.cache[self.cache_pos..self.cache_pos + take]);
                 self.cache_pos += take;
             }
-            self.off += take as c_int;
+            self.off += take as i32;
             out_pos += take;
-            rem -= take as c_int;
+            rem -= take as i32;
         }
         Ok(true)
     }
@@ -240,7 +240,7 @@ pub(crate) fn extract_varlena(out: &mut BuildTextBuf, val: u64) -> Result<(), Si
     } else {
         let mut bytes = [0u8; BLCKSZ_BUF];
         while tin.off < tin.len {
-            let count = (BLCKSZ_BUF as c_int).min(tin.len - tin.off) as usize;
+            let count = (BLCKSZ_BUF as i32).min(tin.len - tin.off) as usize;
             check_interrupts()?;
             if !tin.read_exact(&mut bytes[..count])? {
                 return Err(SiftError::invariant(
@@ -401,7 +401,7 @@ pub(crate) fn extract_key_text(
                 if nulls[i] {
                     continue;
                 }
-                let kind = bm25a_extract_key_fn_kind(bs.keys_buf, i as c_int);
+                let kind = bm25a_extract_key_fn_kind(bs.keys_buf, i as i32);
                 match kind {
                     0 => extract_varlena(out, vals[i])?,
                     1 => write_native(out, vals[i], true)?,
@@ -412,7 +412,7 @@ pub(crate) fn extract_key_text(
                             (ptr::null_mut(), 0usize, ptr::null_mut());
                         (extract_key_outfn_rs(
                             bs.keys_buf,
-                            i as c_int,
+                            i as i32,
                             vals[i],
                             &mut cstr,
                             &mut space,
@@ -511,7 +511,7 @@ impl DocSortState {
                     let mut gap = [0u8; 10];
                     let glen = put_uvarint(&mut gap, u64::from(ev.pos - last - 1));
                     unsafe {
-                        bm25a_extract_buffile_write_try(pos_file, gap.as_ptr(), glen as c_int)
+                        bm25a_extract_buffile_write_try(pos_file, gap.as_ptr(), glen as i32)
                     }?;
                     term.posbytes += glen as u64;
                 }
@@ -526,7 +526,7 @@ impl DocSortState {
                             bm25a_extract_buffile_write_try(
                                 pos_file,
                                 bytes.as_ptr(),
-                                (take * vlen) as c_int,
+                                (take * vlen) as i32,
                             )
                         }?;
                         term.posbytes += (take * vlen) as u64;
@@ -652,7 +652,7 @@ fn analyze_build_text(
 ) -> Result<u32, SiftError> {
     unsafe {
         if let Some(src) = source {
-            return analyze_reader(bs, src.file, &src.buf, src.len as c_int, ds);
+            return analyze_reader(bs, src.file, &src.buf, src.len as i32, ds);
         }
         let mut info = Bm25aIndexInfo::default();
         bm25a_index_info(bs.index, &mut info);
@@ -675,7 +675,7 @@ fn analyze_build_text(
                 extract_varlena(&mut spooled, vals[i])?;
             }
         }
-        analyze_reader(bs, spooled.file, &spooled.buf, spooled.len as c_int, ds)
+        analyze_reader(bs, spooled.file, &spooled.buf, spooled.len as i32, ds)
     }
 }
 pub(crate) fn build_document_run(
@@ -709,7 +709,7 @@ pub(crate) fn build_document_run(
                 doc_sort_emit_cb(
                     (&raw mut ds).cast::<c_void>(),
                     uterm.as_ptr().cast::<c_char>(),
-                    SIFT_UNIQUE_TERM_BYTES as c_int,
+                    SIFT_UNIQUE_TERM_BYTES as i32,
                     0,
                     false,
                 );
@@ -754,29 +754,29 @@ pub(crate) fn build_document_run(
                                   pbytes: u64,
                                   phdr: usize|
              -> Result<(), SiftError> {
-                extract_doc_run_io_rs(
+                extract_doc_run_io_rs(ExtractDocRunIoRsArgs {
                     op,
-                    bs.cxt,
-                    bs.home,
-                    bs.budget,
-                    fields as c_int,
-                    bs.positions,
-                    bs.attr_layout,
+                    cxt: bs.cxt,
+                    home: bs.home,
+                    budget: bs.budget,
+                    fields: fields as i32,
+                    positions: bs.positions,
+                    attr_layout: bs.attr_layout,
                     key,
-                    term_dl,
-                    fdl.as_ptr(),
-                    doc.attrs.as_ptr(),
-                    doc.nulls,
-                    hdr_ptr,
+                    dl: term_dl,
+                    fdl: fdl.as_ptr(),
+                    attrs: doc.attrs.as_ptr(),
+                    nulls: doc.nulls,
+                    term_hdr: hdr_ptr,
                     hdr_len,
-                    tname,
-                    tlen,
-                    pfile,
-                    pbytes,
-                    phdr,
-                    &mut io_handle,
-                    &mut run_handle,
-                )
+                    term_name: tname,
+                    term_len: tlen,
+                    pos_file: pfile,
+                    pos_bytes: pbytes,
+                    pos_hdr: phdr,
+                    io_slot: &mut io_handle,
+                    run_slot: &mut run_handle,
+                })
             };
             doc_run_io(0, dl, ptr::null(), 0, ptr::null(), 0, ptr::null_mut(), 0, 0)?;
             let mut nterms = 0u64;
@@ -801,23 +801,23 @@ pub(crate) fn build_document_run(
                 } else {
                     dl
                 };
-                let (hlen, pos_hdr) = encode_doc_term_prefix(
-                    &term.name[..term.len],
-                    term.count,
-                    term.first,
-                    term.positioned,
+                let (hlen, pos_hdr) = encode_doc_term_prefix(EncodeDocTermPrefixArgs {
+                    term: &term.name[..term.len],
+                    count: term.count,
+                    first_pos: term.first,
+                    positioned: term.positioned,
                     key,
-                    field_dl,
+                    dl: field_dl,
                     max_tf,
-                    &mut hdr,
-                );
+                    out: &mut hdr,
+                });
                 doc_run_io(
                     2,
                     field_dl,
                     hdr.as_ptr(),
                     hlen,
                     term.name.as_ptr(),
-                    term.len as c_int,
+                    term.len as i32,
                     pos_file,
                     if term.positioned { term.posbytes } else { 0 },
                     pos_hdr,

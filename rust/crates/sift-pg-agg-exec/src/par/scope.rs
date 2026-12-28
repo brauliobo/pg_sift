@@ -51,6 +51,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 const fn maxalign(n: usize) -> usize {
     (n + 7) & !7
@@ -298,7 +299,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             }
             let coord = (*hdr).coord();
             c_try(|| sift_par_worker_attach_custom(coord, seg))?;
-            let mut eng: CSiftAggParEngine = core::mem::zeroed();
+            let mut eng: CSiftAggParEngine = FromZeros::new_zeroed();
             let cur_cx = mcxt_cur();
             c_try(|| {
                 sift_agg_par_engine_make(

@@ -9,6 +9,6 @@ disallowed-methods = [
 # for opt-in clippy::pedantic audits via -- -W clippy::pedantic).
 too-many-lines-threshold = 120
 cognitive-complexity-threshold = 25
-too-many-arguments-threshold = 9
+too-many-arguments-threshold = 7
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true

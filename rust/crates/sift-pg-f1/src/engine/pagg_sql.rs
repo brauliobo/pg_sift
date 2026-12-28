@@ -11,8 +11,8 @@ use crate::pagg::read::sift_cpagg_meas_slot;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC};
 use crate::pagg::unit::{sift_rs_pagg_seg_hist, sift_rs_pagg_unit_preagg_ok};
 use crate::scan::source::ops::{
-    sift_rs_col_begin_zones, sift_rs_col_check_access, sift_rs_col_close, sift_rs_col_next,
-    sift_rs_col_open,
+    SiftRsColBeginZonesArgs, SiftRsColOpenArgs, sift_rs_col_begin_zones, sift_rs_col_check_access,
+    sift_rs_col_close, sift_rs_col_next, sift_rs_col_open,
 };
 use crate::scan::unit::seg::sift_col_unit_stored;
 use crate::seg::SiftColSegmentC;
@@ -20,12 +20,12 @@ use crate::seg::dict_exports::sift_rs_cseg_dict;
 use crate::seg::pagg::sift_rs_cseg_agg;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 pub(crate) const ACCESS_SHARE_I: c_int = 1;
 use crate::engine::pg::pagg_rc::{sift_cpg_pagg_attname, sift_cpg_pagg_index_info};
 #[derive(Copy, Clone, Debug)]
@@ -132,15 +132,28 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsColUnitHistsSqlArgs<'a0> {
+    pub rsi: *mut c_void,
+    pub index: *mut HostRel,
+    pub src: *mut crate::abi::src::SiftColSourceC,
+    pub mcxt: *mut HostMemCtx,
+    pub sc: *const SiftColSchema,
+    pub dim: c_int,
+    pub meas: c_int,
+    pub cbs: &'a0 PaggSqlCbs,
+}
 pub unsafe fn sift_rs_col_unit_hists_sql(
-    rsi: *mut c_void,
-    index: *mut HostRel,
-    src: *mut crate::abi::src::SiftColSourceC,
-    mcxt: *mut HostMemCtx,
-    sc: *const SiftColSchema,
-    dim: c_int,
-    meas: c_int,
-    cbs: &PaggSqlCbs,
+    SiftRsColUnitHistsSqlArgs {
+        rsi,
+        index,
+        src,
+        mcxt,
+        sc,
+        dim,
+        meas,
+        cbs,
+    }: SiftRsColUnitHistsSqlArgs<'_>,
 ) -> Result<(), SiftError> {
     let (cb, dd) = unsafe { (cbs, &*(*sc).cols.add(dim as usize)) };
     let md = if meas >= 0 {
@@ -153,7 +166,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
         let Some((seg, u)) = unit_stored_seg(&unit) else {
             continue;
         };
-        let mut hd: SiftCHistDimC = unsafe { MaybeUninit::zeroed().assume_init() };
+        let mut hd: SiftCHistDimC = FromZeros::new_zeroed();
         let mut ok = false;
         unsafe { sift_rs_pagg_seg_hist(seg, u, dim, mcxt, &mut hd, &mut ok) }?;
         if !ok {
@@ -189,7 +202,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
                     unsafe {
                         host_result!(sift_cpg_cstr_to_text(
                             sp.cast::<c_char>(),
-                            (off1 - off0) as c_int,
+                            (off1 - off0) as i32,
                             &mut v[3]
                         ))
                     }?;
@@ -245,7 +258,7 @@ fn find_leaf_rs(
                 sift_cpg_pagg_attname(desc, def.attno)
             };
             if !candidate.is_null() && core::ffi::CStr::from_ptr(candidate).to_bytes() == want {
-                return Ok(c as c_int);
+                return Ok(c as i32);
             }
         }
         let iname = core::ffi::CStr::from_ptr(sift_cpg_rel_name(index)).to_string_lossy();
@@ -285,28 +298,31 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
             })?;
             let mcxt = sift_cpg_mcxt_current();
             let src = host_out(ptr::null_mut(), |output, err| {
-                sift_rs_col_open(
+                sift_rs_col_open(SiftRsColOpenArgs {
                     heap,
                     index,
-                    snap.cast(),
+                    snapshot: snap.cast(),
                     mcxt,
-                    0,
-                    ptr::null(),
-                    ptr::null(),
-                    output,
+                    flags: 0,
+                    view: ptr::null(),
+                    keys: ptr::null(),
+                    out: output,
                     err,
-                )
+                })
             })?;
             let run = (|| -> Result<(), SiftError> {
-                sift_pg_base::host_result!(sift_rs_col_begin_zones(
-                    src,
-                    ptr::null(),
-                    0,
-                    ptr::null(),
-                    0,
-                    0,
-                    u32::MAX
-                ))?;
+                sift_pg_base::guard::call_host(|__err| {
+                    sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
+                        src,
+                        preds: ptr::null(),
+                        npreds: 0,
+                        zones: ptr::null(),
+                        nzones: 0,
+                        sb_lo: 0,
+                        sb_hi: u32::MAX,
+                        err: __err,
+                    })
+                })?;
                 let n1 = host_out(ptr::null_mut(), |output, err| {
                     sift_cpg_arg_cstr(fcinfo, 1, output, err)
                 })?;
@@ -323,7 +339,16 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
                     } else {
                         -1
                     };
-                    sift_rs_col_unit_hists_sql(rsi, index, src.cast(), mcxt, sc, dim, meas, cbs)
+                    sift_rs_col_unit_hists_sql(SiftRsColUnitHistsSqlArgs {
+                        rsi,
+                        index,
+                        src: src.cast(),
+                        mcxt,
+                        sc,
+                        dim,
+                        meas,
+                        cbs,
+                    })
                 }
             })();
             let cr = host_result!(sift_rs_col_close(src));

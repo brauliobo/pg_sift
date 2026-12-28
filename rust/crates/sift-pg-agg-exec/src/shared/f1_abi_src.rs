@@ -15,6 +15,7 @@ pub struct SiftAggInColC {
     pub jsonb_cast: bool,
     pub jint: bool,
 }
+sift_pg_base::from_zeros!(SiftAggInColC);
 /// C-ABI mirror of `SiftAggInMask` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -41,3 +42,4 @@ pub struct SiftAggInputC {
     pub sip_stats: *mut c_void,
     pub par: *const c_void,
 }
+sift_pg_base::from_zeros!(SiftAggInputC);

@@ -56,7 +56,7 @@ pub(crate) unsafe fn sift_rs_f1_fetch_visible(
             b1: ch,
             ..Default::default()
         };
-        call_io(ctx, F1ScanOp::FetchVisStep as c_int, &mut io)?;
+        call_io(ctx, F1ScanOp::FetchVisStep as i32, &mut io)?;
         Ok((io.b0, io.b1, (io.b != 0).then_some(io.b)))
     })?;
     unsafe {
@@ -75,7 +75,7 @@ pub(crate) fn sift_rs_f1_latest_tid(
             a: cur,
             ..Default::default()
         };
-        call_io(ctx, F1ScanOp::LatestTidStep as c_int, &mut io)?;
+        call_io(ctx, F1ScanOp::LatestTidStep as i32, &mut io)?;
         Ok(io.b0.then_some(io.b))
     })?;
     *out_key = latest;
@@ -107,7 +107,7 @@ pub(crate) fn sift_rs_f1_index_delete_tuples(
                 b1: bu,
                 ..Default::default()
             };
-            call_io(ctx, F1ScanOp::IndexDelCheck as c_int, &mut io)?;
+            call_io(ctx, F1ScanOp::IndexDelCheck as i32, &mut io)?;
             Ok((io.b0, io.u0))
         })?;
     for (dst, src) in slice.iter_mut().zip(&vec) {
@@ -116,7 +116,7 @@ pub(crate) fn sift_rs_f1_index_delete_tuples(
         dst.freespace = src.freespace;
         dst.knowndeletable = src.knowndeletable;
     }
-    *final_out = final_n as c_int;
+    *final_out = final_n as i32;
     *horizon_out = horizon;
     Ok(())
 }
@@ -136,7 +136,7 @@ pub(crate) fn sift_rs_f1_build_chain(
                 a: k,
                 ..Default::default()
             };
-            call_io(ctx, F1ScanOp::BuildChainRoot as c_int, &mut io)?;
+            call_io(ctx, F1ScanOp::BuildChainRoot as i32, &mut io)?;
             if io.i0 == 0 {
                 Ok(Ok(None))
             } else if io.i0 == 1 {
@@ -151,7 +151,7 @@ pub(crate) fn sift_rs_f1_build_chain(
                 b1: is_first,
                 ..Default::default()
             };
-            call_io(ctx, F1ScanOp::BuildChainEval as c_int, &mut io)?;
+            call_io(ctx, F1ScanOp::BuildChainEval as i32, &mut io)?;
             Ok((io.i0, io.b0.then_some(io.b)))
         },
     )?;

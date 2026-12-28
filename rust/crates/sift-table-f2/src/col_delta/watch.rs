@@ -75,20 +75,34 @@ pub fn watch_same_page_bytes(held: &WatchHeadSeenRaw, now: &[u8]) -> bool {
     crc32c(slice) == held.sum
 }
 
+#[derive(Debug)]
+pub struct WatchMatchesFieldsArgs {
+    pub w_npages: i32,
+    pub w_manifest_blk: u32,
+    pub w_manifest_gen: u64,
+    pub w_tail_blk: u32,
+    pub w_delta_head_blkno: u32,
+    pub manifest_blk: u32,
+    pub manifest_gen: u64,
+    pub tail_blk: u32,
+    pub delta_head_blkno: u32,
+    pub npages: i32,
+}
 /// Checks whether a watch tuple matches the current manifest/tail/anchor tuple.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn watch_matches_fields(
-    w_npages: i32,
-    w_manifest_blk: u32,
-    w_manifest_gen: u64,
-    w_tail_blk: u32,
-    w_delta_head_blkno: u32,
-    manifest_blk: u32,
-    manifest_gen: u64,
-    tail_blk: u32,
-    delta_head_blkno: u32,
-    npages: i32,
+    WatchMatchesFieldsArgs {
+        w_npages,
+        w_manifest_blk,
+        w_manifest_gen,
+        w_tail_blk,
+        w_delta_head_blkno,
+        manifest_blk,
+        manifest_gen,
+        tail_blk,
+        delta_head_blkno,
+        npages,
+    }: WatchMatchesFieldsArgs,
 ) -> bool {
     w_npages == npages
         && w_manifest_blk == manifest_blk
@@ -113,21 +127,36 @@ pub enum WatchEntryAction {
     Mismatch,
 }
 
+#[derive(Debug)]
+pub struct WatchDecideEntryArgs {
+    pub i: i32,
+    pub watch_npages: i32,
+    pub watch_blk: u32,
+    pub anchor_npages: i32,
+    pub entry_blkno: u32,
+    pub entry_part_gen: u64,
+    pub entry_attnum_bloom: u64,
+    pub entry_wanted: bool,
+    pub prune_present: bool,
+    pub prune_part_gen: u64,
+    pub prev_blk: u32,
+}
 /// Computes the exact action for directory entry `i` during an incremental watch walk
 /// (`watch_walk_entry` in `pg_bridge.c`).
-#[allow(clippy::too_many_arguments)]
 pub const fn watch_decide_entry(
-    i: i32,
-    watch_npages: i32,
-    watch_blk: u32,
-    anchor_npages: i32,
-    entry_blkno: u32,
-    entry_part_gen: u64,
-    entry_attnum_bloom: u64,
-    entry_wanted: bool,
-    prune_present: bool,
-    prune_part_gen: u64,
-    prev_blk: u32,
+    WatchDecideEntryArgs {
+        i,
+        watch_npages,
+        watch_blk,
+        anchor_npages,
+        entry_blkno,
+        entry_part_gen,
+        entry_attnum_bloom,
+        entry_wanted,
+        prune_present,
+        prune_part_gen,
+        prev_blk,
+    }: WatchDecideEntryArgs,
 ) -> WatchEntryAction {
     if i < watch_npages {
         if entry_blkno == watch_blk {

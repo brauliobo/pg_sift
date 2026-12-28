@@ -13,8 +13,8 @@ use crate::plan::dim::keyed::{
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_agg_vexpr::dim_cache_keyed::{
-    KEYED_INLINE_CAP, KeyedLocalCache, can_publish_shm, pack_shm_probe_val, probe_key_hash,
-    unpack_shm_probe_val,
+    CanPublishShmArgs, KEYED_INLINE_CAP, KeyedLocalCache, can_publish_shm, pack_shm_probe_val,
+    probe_key_hash, unpack_shm_probe_val,
 };
 use sift_host::SiftError;
 fn store_hit_slot(k: *mut c_void, rbytes: &[u8]) -> Result<*mut c_void, sift_host::SiftError> {
@@ -50,18 +50,32 @@ fn fill_probe_key_via_host(
     let phash = probe_key_hash(generation, a.u64_a, a.u64_b);
     Ok((pkey, phash))
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct KeyedShmOpenRunArgs<'a0, 'a1, 'a2, 'a3> {
+    pub k: *mut c_void,
+    pub set: u32,
+    pub sk: &'a0 CShmKeyedScopeKey,
+    pub cur_expr: u64,
+    pub cur_type: u64,
+    pub type_sensitive: bool,
+    pub limit_bytes: usize,
+    pub g_out: &'a1 mut u64,
+    pub st_out: &'a2 mut CSiftConnStamp,
+    pub c_out: &'a3 mut *mut c_void,
+}
 pub fn keyed_shm_open_run(
-    k: *mut c_void,
-    set: u32,
-    sk: &CShmKeyedScopeKey,
-    cur_expr: u64,
-    cur_type: u64,
-    type_sensitive: bool,
-    limit_bytes: usize,
-    g_out: &mut u64,
-    st_out: &mut CSiftConnStamp,
-    c_out: &mut *mut c_void,
+    KeyedShmOpenRunArgs {
+        k,
+        set,
+        sk,
+        cur_expr,
+        cur_type,
+        type_sensitive,
+        limit_bytes,
+        g_out,
+        st_out,
+        c_out,
+    }: KeyedShmOpenRunArgs<'_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     let mut a = CDkArgs {
         k,
@@ -233,16 +247,30 @@ fn keyed_probe_run(
         Ok(ri.ptr_a)
     }
 }
+#[derive(Debug)]
+pub struct KeyedCloseRunArgs {
+    pub k: *mut c_void,
+    pub shm_active: bool,
+    pub shm_gen: u64,
+    pub shm_expr_open: u64,
+    pub shm_type_open: u64,
+    pub local_expr_open: u64,
+    pub local_type_open: u64,
+    pub type_sensitive: bool,
+    pub local_cache: *const c_void,
+}
 pub fn keyed_close_run(
-    k: *mut c_void,
-    shm_active: bool,
-    shm_gen: u64,
-    shm_expr_open: u64,
-    shm_type_open: u64,
-    local_expr_open: u64,
-    local_type_open: u64,
-    type_sensitive: bool,
-    local_cache: *const c_void,
+    KeyedCloseRunArgs {
+        k,
+        shm_active,
+        shm_gen,
+        shm_expr_open,
+        shm_type_open,
+        local_expr_open,
+        local_type_open,
+        type_sensitive,
+        local_cache,
+    }: KeyedCloseRunArgs,
 ) -> Result<(), SiftError> {
     if !shm_active {
         let mut ca = CDkArgs {
@@ -265,20 +293,20 @@ pub fn keyed_close_run(
     };
     keyed_publish_guards(&mut g)?;
     if !g.flag_a
-        || !can_publish_shm(
-            true,
-            g.u64_a,
+        || !can_publish_shm(CanPublishShmArgs {
+            has_new: true,
+            shm_expr_now: g.u64_a,
             shm_expr_open,
-            g.u64_b,
+            shm_type_now: g.u64_b,
             shm_type_open,
-            g.u64_c,
+            local_expr_now: g.u64_c,
             local_expr_open,
-            g.pkey.generation,
+            local_type_now: g.pkey.generation,
             local_type_open,
             type_sensitive,
-            g.flag_b,
-            g.flag_c,
-        )
+            readable: g.flag_b,
+            admit_denied: g.flag_c,
+        })
     {
         return Ok(());
     }

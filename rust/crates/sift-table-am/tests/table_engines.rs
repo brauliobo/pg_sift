@@ -1,7 +1,6 @@
 //! Integration tests for `sift-table-am` safe Rust engines:
 //! `ddl_vac_engine`, `cache_util_engine`, `vac_runs_engine`, `f2_vac_orch`,
 //! and `vm_plan`.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
@@ -22,9 +21,10 @@ use sift_table_am::ddl_vac_engine::{
     snap_key_matches,
 };
 use sift_table_am::f2_vac_orch::{
-    F2VacFullHost, F2VacSettleHost, F2VacStageHost, VacRunInit, VacStageItemMeta, VacStagePartMeta,
-    dv_xmax_removable, run_vac_full, run_vac_settle, run_vac_stage, select_granule_dead_rows,
-    sort_parts_by_held, stage_window_should_flush, vac_relstats_dirty, vac_should_flush_l0,
+    F2VacFullHost, F2VacSettleHost, F2VacStageHost, StageWindowShouldFlushArgs,
+    VacRelstatsDirtyArgs, VacRunInit, VacStageItemMeta, VacStagePartMeta, dv_xmax_removable,
+    run_vac_full, run_vac_settle, run_vac_stage, select_granule_dead_rows, sort_parts_by_held,
+    stage_window_should_flush, vac_relstats_dirty, vac_should_flush_l0,
 };
 use sift_table_am::vac_order::SIFT_VAC_BOUND_BYTES;
 use sift_table_am::vac_runs_engine::{
@@ -237,16 +237,56 @@ fn f2_vac_orch_and_vm_plan_engines() {
     assert_eq!(vm_horizon_xid(50, 100), 50);
     let _ = vm_stripe(42);
 
-    assert!(stage_window_should_flush(1, true, 90, 0, 20, 0, 100, 1000));
-    assert!(!stage_window_should_flush(
-        1, false, 90, 0, 20, 0, 100, 1000
-    ));
-    assert!(vac_relstats_dirty(
-        10, 5.0, 1, 1, 10, 11, 5.0, 1, 1, true, 10, 0, false
-    ));
-    assert!(!vac_relstats_dirty(
-        10, 5.0, 1, 1, 10, 10, 5.0, 1, 1, true, 10, 0, false
-    ));
+    assert!(stage_window_should_flush(StageWindowShouldFlushArgs {
+        n: 1,
+        same_gen: true,
+        cur_bytes: 90,
+        cur_mem: 0,
+        item_bytes: 20,
+        item_mem: 0,
+        out_budget: 100,
+        mem_budget: 1000
+    }));
+    assert!(!stage_window_should_flush(StageWindowShouldFlushArgs {
+        n: 1,
+        same_gen: false,
+        cur_bytes: 90,
+        cur_mem: 0,
+        item_bytes: 20,
+        item_mem: 0,
+        out_budget: 100,
+        mem_budget: 1000
+    }));
+    assert!(vac_relstats_dirty(VacRelstatsDirtyArgs {
+        relpages: 10,
+        reltuples: 5.0,
+        relallvisible: 1,
+        relallfrozen: 1,
+        relfrozenxid: 10,
+        nb: 11,
+        live: 5.0,
+        av: 1,
+        af: 1,
+        check_allfrozen: true,
+        fx: 10,
+        oldest_mxid: 0,
+        mxid_precedes: false
+    }));
+    assert!(!vac_relstats_dirty(VacRelstatsDirtyArgs {
+        relpages: 10,
+        reltuples: 5.0,
+        relallvisible: 1,
+        relallfrozen: 1,
+        relfrozenxid: 10,
+        nb: 10,
+        live: 5.0,
+        av: 1,
+        af: 1,
+        check_allfrozen: true,
+        fx: 10,
+        oldest_mxid: 0,
+        mxid_precedes: false
+    }));
     assert!(dv_xmax_removable(5, 10, |_| true));
     assert!(!dv_xmax_removable(15, 10, |_| true));
 

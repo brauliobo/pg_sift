@@ -8,7 +8,7 @@ use crate::f2::storage::abi::granule::{
 use crate::f2::storage::abi::granule_gp::{
     CR3DictEnc, sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_part_buf_append,
 };
-use crate::f2::storage::codec::blob::sift_rs_cc_encode_strs;
+use crate::f2::storage::codec::blob::{SiftRsCcEncodeStrsArgs, sift_rs_cc_encode_strs};
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::codec::p1::merge::build_dict_lookup;
 use crate::f2::storage::codec::p1::summary::{rd_bytes, rd_u32, rd_u64};
@@ -182,14 +182,14 @@ fn shared_codecs_deserialize_impl(
             let mut p = blob.cast::<u8>();
             let end = p.add(len);
             let magic = rd_u32(&mut p, end)?;
-            let nc = rd_u32(&mut p, end)? as c_int;
+            let nc = rd_u32(&mut p, end)? as i32;
             if magic != P1_SC_MAGIC || nc != f.ncols {
                 return Err(invalid_err("sift: corrupt shared codecs blob"));
             }
             let nalloc = (nc as usize).max(1);
             sc.cx = cx;
             sc.ncols = nc;
-            sc.npromo = rd_u32(&mut p, end)? as c_int;
+            sc.npromo = rd_u32(&mut p, end)? as i32;
             let mut fl = [0u8; 2];
             rd_bytes(&mut p, end, fl.as_mut_ptr(), 2)?;
             sc.has_preagg_plan = fl[0] != 0;
@@ -378,18 +378,18 @@ fn encode_str_dict_sec(
             let mut cap_out = 0usize;
             let mut used_dict = false;
             let st = crate::guard::run_ffi(&mut eb, || {
-                sift_rs_cc_encode_strs(
-                    off.as_ptr(),
-                    bytes.as_ptr().cast::<c_char>(),
-                    cnt,
+                sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
+                    off: off.as_ptr(),
+                    bytes: bytes.as_ptr().cast::<c_char>(),
+                    n: cnt,
                     pol,
-                    ptr::null_mut(),
-                    ptr::null(),
-                    &mut used_dict,
-                    &mut ptr_out,
-                    &mut len_out,
-                    &mut cap_out,
-                )
+                    scan: ptr::null_mut(),
+                    cdict: ptr::null(),
+                    used_dict_out: &mut used_dict,
+                    out_ptr: &mut ptr_out,
+                    out_len: &mut len_out,
+                    out_cap: &mut cap_out,
+                })
             });
             if st != SiftStatus::Ok {
                 if !ptr_out.is_null() {

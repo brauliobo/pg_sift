@@ -15,6 +15,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 /* ---- C-ABI entrypoints ---- */
 pub unsafe fn sift_rs_r3_live2(
@@ -101,7 +102,7 @@ pub unsafe fn sift_rs_r3_seg_live_mask(
                 Err(st) => return st,
             }
         }
-        let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         match seg_docs_rs(s, sb, &mut dc, err) {
             Ok(true) => match seg_page_mask_live_rs(s, &dc, page as usize, mask, err) {
                 Ok(v) => {
@@ -225,7 +226,7 @@ pub unsafe fn sift_rs_r3_seg_key_live(
         }
         let blk = sift_key_block(key);
         let sb = sift_block_sb(blk);
-        let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         match seg_sb_dirty_rs(s, sb, err) {
             Ok(false) => {
                 *out = true;
@@ -303,7 +304,7 @@ pub unsafe fn sift_rs_r3_seg_term_live(
                     break;
                 }
                 let g = &*g_ptr;
-                let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+                let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
                 if !seg_docs_rs(s, g.gid, &mut dc, err)? || !dc.dirty {
                     live = true;
                     break;
@@ -350,7 +351,7 @@ pub unsafe fn sift_rs_r3_seg_live_rank(
         let blk = sift_key_block(key);
         let page = (blk as usize) & (SIFT_SB_PAGES - 1);
         let off = (key & 0xFFFF) as i32 - 1;
-        let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         let mut present = [0u64; SIFT_OFFMASK_WORDS];
         let mut live = [0u64; SIFT_OFFMASK_WORDS];
         let (mut rank, mut found) = (0u64, false);

@@ -29,7 +29,9 @@ use sift_abi::pg::{BOOLOID, DATEOID, INT4OID, INT8OID, INTERVALOID};
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_plan_ir::union_collapse::{CollapseMode, MergeColStrategy, ParsedArmBranch};
-use sift_plan_ir::union_collapse_driver::{UcKeyInfo, check_const_range_empty};
+use sift_plan_ir::union_collapse_driver::{
+    CheckConstRangeEmptyArgs, UcKeyInfo, check_const_range_empty,
+};
 pub fn build_const_range_node(
     k: &UcKeyInfo,
     b: &ParsedArmBranch,
@@ -71,7 +73,16 @@ pub fn build_const_range_node(
         } else {
             cmp = catalog::compare_range(rtc, lo_val, hi_val)? as i64 as i32;
         }
-        empty = check_const_range_empty(k.key_type, true, lo_inc, lo_i, true, hi_inc, hi_i, cmp);
+        empty = check_const_range_empty(CheckConstRangeEmptyArgs {
+            key_type: k.key_type,
+            has_lo: true,
+            lo_inc,
+            lo_val: lo_i,
+            has_hi: true,
+            hi_inc,
+            hi_val: hi_i,
+            cmp_result: cmp,
+        });
     }
     let fl = u64::from(lo_inf)
         | (u64::from(lo_inc) << 1)
@@ -110,23 +121,42 @@ fn emit_values_col(
         0,
     )
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct EmitCollapsedBodyImplArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    pub q: PgPtr,
+    pub setop: PgPtr,
+    pub arms: &'a0 [PgPtr],
+    pub arm_quals: &'a1 [Vec<PgPtr>],
+    pub arm_rhs: &'a2 [(PgPtr, PgPtr)],
+    pub branches: &'a3 [ParsedArmBranch],
+    pub mode: CollapseMode,
+    pub key: &'a4 UcKeyInfo,
+    pub common_quals: &'a5 [PgPtr],
+    pub quiet_indices: &'a6 [u32],
+    pub guard_indices: &'a7 [u32],
+    pub has_raising: bool,
+    pub raising_idx: u32,
+    pub col_strategies: &'a8 [(MergeColStrategy, u32)],
+    pub has_sublinks: bool,
+}
 pub fn emit_collapsed_body_impl(
-    q: PgPtr,
-    setop: PgPtr,
-    arms: &[PgPtr],
-    arm_quals: &[Vec<PgPtr>],
-    arm_rhs: &[(PgPtr, PgPtr)],
-    branches: &[ParsedArmBranch],
-    mode: CollapseMode,
-    key: &UcKeyInfo,
-    common_quals: &[PgPtr],
-    quiet_indices: &[u32],
-    guard_indices: &[u32],
-    has_raising: bool,
-    raising_idx: u32,
-    col_strategies: &[(MergeColStrategy, u32)],
-    has_sublinks: bool,
+    EmitCollapsedBodyImplArgs {
+        q,
+        setop,
+        arms,
+        arm_quals,
+        arm_rhs,
+        branches,
+        mode,
+        key,
+        common_quals,
+        quiet_indices,
+        guard_indices,
+        has_raising,
+        raising_idx,
+        col_strategies,
+        has_sublinks,
+    }: EmitCollapsedBodyImplArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<PgPtr, SiftError> {
     let (qu, su, first) = (
         q.raw.cast::<c_void>(),

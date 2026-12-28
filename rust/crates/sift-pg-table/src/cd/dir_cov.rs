@@ -196,7 +196,7 @@ pub fn sift_cddir_cov_mark_pages(
         return 0;
     }
     let (slice, wanted) = (cov, page_wanted);
-    dir_cov::cov_mark_pages(slice, part_gen, by_granule, granule_lo, granule_hi, wanted) as c_int
+    dir_cov::cov_mark_pages(slice, part_gen, by_granule, granule_lo, granule_hi, wanted) as i32
 }
 pub unsafe fn sift_rs_par_cdview_append(
     shared: *mut c_void,
@@ -226,15 +226,28 @@ pub unsafe fn sift_rs_par_cdview_append(
         off
     }
 }
+#[derive(Debug)]
+pub struct SiftRsParCdviewDecodeArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub base: *const c_void,
+    pub off: u32,
+    pub entries_out: &'a0 mut *const CSiftColDeltaDirEntry,
+    pub nentries_out: &'a1 mut c_int,
+    pub cov_out: &'a2 mut *const CSiftCdCoverage,
+    pub ncov_out: &'a3 mut u32,
+    pub cov_complete_out: &'a4 mut bool,
+    pub magic_out: &'a5 mut u32,
+}
 pub unsafe fn sift_rs_par_cdview_decode(
-    base: *const c_void,
-    off: u32,
-    entries_out: &mut *const CSiftColDeltaDirEntry,
-    nentries_out: &mut c_int,
-    cov_out: &mut *const CSiftCdCoverage,
-    ncov_out: &mut u32,
-    cov_complete_out: &mut bool,
-    magic_out: &mut u32,
+    SiftRsParCdviewDecodeArgs {
+        base,
+        off,
+        entries_out,
+        nentries_out,
+        cov_out,
+        ncov_out,
+        cov_complete_out,
+        magic_out,
+    }: SiftRsParCdviewDecodeArgs<'_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if base.is_null() {
         return true;
@@ -250,7 +263,7 @@ pub unsafe fn sift_rs_par_cdview_decode(
             Ok(layout) => {
                 *magic_out = dir_cov::SIFT_PAR_CDVIEW_MAGIC;
                 *entries_out = p.add(layout.entries_off).cast::<CSiftColDeltaDirEntry>();
-                *nentries_out = layout.nentries as c_int;
+                *nentries_out = layout.nentries as i32;
                 *cov_complete_out = layout.cov_complete;
                 if layout.ncov > 0 {
                     *cov_out = p.add(layout.cov_off).cast::<CSiftCdCoverage>();

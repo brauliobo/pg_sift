@@ -14,7 +14,8 @@ use crate::f2::cube::cube::{
     sift_rs_f2a_scube_merge, sift_scope_shape_compatible, sift_scube_free,
 };
 use crate::f2::cube::cubewire::{
-    sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_read_leaf_nn, sift_rs_f2a_scube_write,
+    SiftRsF2aScubeReadLeafNnArgs, sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_read_leaf_nn,
+    sift_rs_f2a_scube_write,
 };
 use crate::f2::cube::dirty::mm_zero;
 use crate::f2::cube::ent_month_day::{
@@ -26,16 +27,18 @@ use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod cursor;
 pub(crate) mod merge_sec;
 pub(crate) use cursor::{
-    sift_rs_f2a_scope_entity_month_cube, sift_rs_f2a_scope_entity_month_presence,
-    sift_rs_f2a_scope_entity_months,
+    SiftRsF2aScopeEntityMonthCubeArgs, SiftRsF2aScopeEntityMonthPresenceArgs,
+    SiftRsF2aScopeEntityMonthsArgs, sift_rs_f2a_scope_entity_month_cube,
+    sift_rs_f2a_scope_entity_month_presence, sift_rs_f2a_scope_entity_months,
 };
 pub(crate) use merge_sec::{
+    SiftRsF2aEmMergeFilteredPartsArgs, SiftRsF2aEmMergeRangeBudgetArgs,
     sift_rs_f2a_em_merge_filtered, sift_rs_f2a_em_merge_filtered_parts,
     sift_rs_f2a_em_merge_range_budget, sift_rs_f2a_em_merge_sections, sift_rs_f2a_em_split,
     sift_rs_f2a_em_stitch,

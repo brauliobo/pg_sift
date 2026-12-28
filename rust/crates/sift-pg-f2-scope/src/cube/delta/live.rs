@@ -11,14 +11,16 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
         let (mr, nr, qr) = (&*m, &*n, &*q);
         let mut have = false;
         crate::try_status!(sift_f2a_scope_node_cube_needs(
-            m,
-            n,
-            qr.month,
-            qr.distinct,
-            qr.dim_bins,
-            out,
-            &mut have,
-            err,
+            SiftF2aScopeNodeCubeNeedsArgs {
+                meta: m,
+                n,
+                month: qr.month,
+                distinct: qr.distinct,
+                dim_bins: qr.dim_bins,
+                out,
+                ok_out: &mut have,
+                err
+            }
         ));
         if qr.unfiltered_excl && (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && nr.excl_len > 0 {
             let eoff = if (nr.flags & SIFT_L1_REL_OFF) != 0 {
@@ -164,21 +166,37 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn node_live(
+struct NodeLiveArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
     m: *const SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
-    nd: &SiftScopeL1NodeC,
-    refs: &[SiftScopeGranRefC],
-    want: Option<&[u8]>,
-    dc: &[u32],
-    nr: &[u32],
+    r: &'a0 SiftScopeL2RootC,
+    nd: &'a1 SiftScopeL1NodeC,
+    refs: &'a2 [SiftScopeGranRefC],
+    want: Option<&'a3 [u8]>,
+    dc: &'a4 [u32],
+    nr: &'a5 [u32],
     ndead: u64,
-    q: &SiftScopeQueryNeedsC,
+    q: &'a6 SiftScopeQueryNeedsC,
     e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
-    st_out: &mut SiftScopeDeltaStatsC,
-    err: &mut SiftErrBuf,
+    st_out: &'a7 mut SiftScopeDeltaStatsC,
+    err: &'a8 mut SiftErrBuf,
+}
+unsafe fn node_live(
+    NodeLiveArgs {
+        m,
+        r,
+        nd,
+        refs,
+        want,
+        dc,
+        nr,
+        ndead,
+        q,
+        e,
+        out,
+        st_out,
+        err,
+    }: NodeLiveArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut have = false;
@@ -195,7 +213,18 @@ unsafe fn node_live(
                 break;
             }
             if dc[i] > 0 {
-                ok = apply_dead(out, m, r, &refs[i], dc[i], nr[i], q, e, st_out, err)?;
+                ok = apply_dead(crate::cube::delta::ApplyDeadArgs {
+                    acc: out,
+                    m,
+                    r,
+                    gref: &refs[i],
+                    ndead: dc[i],
+                    nrows: nr[i],
+                    q,
+                    e,
+                    st_out,
+                    err,
+                })?;
             }
         }
         if !ok {
@@ -208,18 +237,18 @@ unsafe fn node_live(
             }
             for i in 0..nrefs {
                 if want.is_none_or(|w| w[i] != 0) {
-                    let st = granule_contribution(
+                    let st = granule_contribution(crate::cube::delta::GranuleContributionArgs {
                         m,
                         r,
-                        &refs[i],
-                        dc[i],
+                        gref: &refs[i],
+                        ndead: dc[i],
                         q,
                         e,
                         shape,
-                        &raw mut rebuilt,
+                        acc: &raw mut rebuilt,
                         st_out,
                         err,
-                    );
+                    });
                     if !st.is_ok() {
                         sift_scube_free(&raw mut rebuilt);
                         sift_scube_free(out);
@@ -237,19 +266,33 @@ unsafe fn node_live(
         Ok(false)
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn sum_nodes(
+struct SumNodesArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
     m: *const SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
-    refs: &[SiftScopeGranRefC],
-    want: Option<&[u8]>,
-    dc: &[u32],
-    nr: &[u32],
-    q: &SiftScopeQueryNeedsC,
+    r: &'a0 SiftScopeL2RootC,
+    refs: &'a1 [SiftScopeGranRefC],
+    want: Option<&'a2 [u8]>,
+    dc: &'a3 [u32],
+    nr: &'a4 [u32],
+    q: &'a5 SiftScopeQueryNeedsC,
     e: *const sift_abi::HostScopeEntity,
     sum: *mut SiftScopeCubeAccC,
-    st_out: &mut SiftScopeDeltaStatsC,
-    err: &mut SiftErrBuf,
+    st_out: &'a6 mut SiftScopeDeltaStatsC,
+    err: &'a7 mut SiftErrBuf,
+}
+unsafe fn sum_nodes(
+    SumNodesArgs {
+        m,
+        r,
+        refs,
+        want,
+        dc,
+        nr,
+        q,
+        e,
+        sum,
+        st_out,
+        err,
+    }: SumNodesArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mr = &*m;
@@ -267,16 +310,18 @@ unsafe fn sum_nodes(
                 for i in 0..nrefs {
                     if want.is_none_or(|w| w[at + i] != 0) {
                         crate::try_status!(granule_contribution(
-                            m,
-                            r,
-                            &refs[at + i],
-                            dc[at + i],
-                            q,
-                            e,
-                            shape,
-                            sum,
-                            st_out,
-                            err,
+                            crate::cube::delta::GranuleContributionArgs {
+                                m,
+                                r,
+                                gref: &refs[at + i],
+                                ndead: dc[at + i],
+                                q,
+                                e,
+                                shape,
+                                acc: sum,
+                                st_out,
+                                err
+                            }
                         ));
                     }
                 }
@@ -308,21 +353,21 @@ unsafe fn sum_nodes(
                 ));
                 ok
             } else {
-                match node_live(
+                match node_live(NodeLiveArgs {
                     m,
                     r,
-                    &nd,
-                    &refs[at..at + nrefs],
-                    want.map(|w| &w[at..at + nrefs]),
-                    &dc[at..at + nrefs],
-                    &nr[at..at + nrefs],
-                    nd_dead,
+                    nd: &nd,
+                    refs: &refs[at..at + nrefs],
+                    want: want.map(|w| &w[at..at + nrefs]),
+                    dc: &dc[at..at + nrefs],
+                    nr: &nr[at..at + nrefs],
+                    ndead: nd_dead,
                     q,
                     e,
-                    &raw mut nc,
+                    out: &raw mut nc,
                     st_out,
                     err,
-                ) {
+                }) {
                     Ok(v) => v,
                     Err(st) => return st,
                 }
@@ -388,15 +433,27 @@ unsafe fn gone_taken_out(
         Ok(false)
     }
 }
+pub(crate) struct SiftRsF2aScopeObjectCubeLiveArgs<'a0, 'a1> {
+    pub(crate) m: *const SiftScopeMetaC,
+    pub(crate) r: *const SiftScopeL2RootC,
+    pub(crate) q: *const SiftScopeQueryNeedsC,
+    pub(crate) e: *const sift_abi::HostScopeEntity,
+    pub(crate) out: *mut SiftScopeCubeAccC,
+    pub(crate) st_out: *mut SiftScopeDeltaStatsC,
+    pub(crate) has_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
-    m: *const SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    q: *const SiftScopeQueryNeedsC,
-    e: *const sift_abi::HostScopeEntity,
-    out: *mut SiftScopeCubeAccC,
-    st_out: *mut SiftScopeDeltaStatsC,
-    has_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeObjectCubeLiveArgs {
+        m,
+        r,
+        q,
+        e,
+        out,
+        st_out,
+        has_out,
+        err,
+    }: SiftRsF2aScopeObjectCubeLiveArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (rr, qr, str_mut) = {
@@ -551,7 +608,18 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
                     None => w,
                 };
                 if dc[i] > 0 {
-                    match apply_dead(out, m, rr, &refs[i], dc[i], nr[i], qr, e, str_mut, err) {
+                    match apply_dead(crate::cube::delta::ApplyDeadArgs {
+                        acc: out,
+                        m,
+                        r: rr,
+                        gref: &refs[i],
+                        ndead: dc[i],
+                        nrows: nr[i],
+                        q: qr,
+                        e,
+                        st_out: str_mut,
+                        err,
+                    }) {
                         Ok(v) => ok = v,
                         Err(st) => {
                             sift_scube_free(out);
@@ -574,19 +642,19 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
                 dead_total: total,
                 ..Default::default()
             };
-            let st = sum_nodes(
+            let st = sum_nodes(SumNodesArgs {
                 m,
-                rr,
-                &refs,
-                want.as_deref(),
-                &dc,
-                &nr,
-                qr,
+                r: rr,
+                refs: &refs,
+                want: want.as_deref(),
+                dc: &dc,
+                nr: &nr,
+                q: qr,
                 e,
-                &raw mut sum,
-                str_mut,
+                sum: &raw mut sum,
+                st_out: str_mut,
                 err,
-            );
+            });
             if !st.is_ok() {
                 sift_scube_free(&raw mut sum);
                 return st;

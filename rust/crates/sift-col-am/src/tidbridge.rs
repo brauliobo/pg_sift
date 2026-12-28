@@ -327,7 +327,6 @@ pub fn index_superblocks<S: TidBridgeSbMut, P: TidBridgePageView>(
 
 /// Filters a batch of `tids` against finalized bridge slices, writing surviving mask to `live_out`
 /// and optional scores to `score_out`. Returns count of surviving rows.
-#[allow(clippy::too_many_arguments)]
 pub fn probe_vec_slices<S: TidBridgeSbView, P: TidBridgePageView>(
     sbs: &[S],
     pages: &[P],

@@ -48,17 +48,31 @@ unsafe fn view_mut<'a, T>(p: *mut T, n: usize) -> &'a mut [T] {
         unsafe { slice::from_raw_parts_mut(p, n) }
     }
 }
+pub(crate) struct SourceFillColRustArgs {
+    pub(crate) v: *const CColView,
+    pub(crate) r0: c_int,
+    pub(crate) n: c_int,
+    pub(crate) k0: c_int,
+    pub(crate) ty: u32,
+    pub(crate) numeric: bool,
+    pub(crate) data: *mut c_void,
+    pub(crate) valid: *mut u64,
+    pub(crate) nan: *mut u64,
+    pub(crate) has_nan: *mut bool,
+}
 pub(crate) unsafe fn source_fill_col_rust(
-    v: *const CColView,
-    r0: c_int,
-    n: c_int,
-    k0: c_int,
-    ty: u32,
-    numeric: bool,
-    data: *mut c_void,
-    valid: *mut u64,
-    nan: *mut u64,
-    has_nan: *mut bool,
+    SourceFillColRustArgs {
+        v,
+        r0,
+        n,
+        k0,
+        ty,
+        numeric,
+        data,
+        valid,
+        nan,
+        has_nan,
+    }: SourceFillColRustArgs,
 ) -> bool {
     let (r0, n, k0) = (r0 as usize, n as usize, k0 as usize);
     let words = (k0 + n).div_ceil(64);
@@ -209,7 +223,7 @@ pub(crate) unsafe fn source_cmp_rows_rust(
                 )
             })
             .find(|o| o.is_ne())
-            .map_or(0, |o| o as c_int)
+            .map_or(0, |o| o as i32)
     }
 }
 pub(crate) unsafe fn bound_preds_rust(
@@ -248,7 +262,7 @@ pub(crate) unsafe fn bound_preds_rust(
             }
         }
     }
-    n as c_int
+    n as i32
 }
 pub(crate) unsafe fn dict_code_rust(d: &CSiftGranuleDict, name: *const u8, len: u32) -> u32 {
     unsafe {
@@ -257,23 +271,43 @@ pub(crate) unsafe fn dict_code_rust(d: &CSiftGranuleDict, name: *const u8, len: 
         dict_code(off, bytes, view(name, len as usize)).unwrap_or(NO_ELEM)
     }
 }
+pub(crate) struct MemberMatchRustArgs<'a0> {
+    pub(crate) parent_null: *const bool,
+    pub(crate) offsets: *const u32,
+    pub(crate) nparents: c_int,
+    pub(crate) keys: *const CColView,
+    pub(crate) nelems: u32,
+    pub(crate) off: c_int,
+    pub(crate) n: c_int,
+    pub(crate) mask: *const u64,
+    pub(crate) name: *const u8,
+    pub(crate) len: u32,
+    pub(crate) code: u32,
+    pub(crate) collect: bool,
+    pub(crate) elem: *mut u32,
+    pub(crate) lost: *mut bool,
+    pub(crate) elems: *mut u16,
+    pub(crate) any: &'a0 mut bool,
+}
 pub(crate) unsafe fn member_match_rust(
-    parent_null: *const bool,
-    offsets: *const u32,
-    nparents: c_int,
-    keys: *const CColView,
-    nelems: u32,
-    off: c_int,
-    n: c_int,
-    mask: *const u64,
-    name: *const u8,
-    len: u32,
-    code: u32,
-    collect: bool,
-    elem: *mut u32,
-    lost: *mut bool,
-    elems: *mut u16,
-    any: &mut bool,
+    MemberMatchRustArgs {
+        parent_null,
+        offsets,
+        nparents,
+        keys,
+        nelems,
+        off,
+        n,
+        mask,
+        name,
+        len,
+        code,
+        collect,
+        elem,
+        lost,
+        elems,
+        any,
+    }: MemberMatchRustArgs<'_>,
 ) -> c_int {
     let (nparents, n) = (nparents as usize, n as usize);
     unsafe {
@@ -304,6 +338,6 @@ pub(crate) unsafe fn member_match_rust(
             },
         );
         *any = found.any;
-        found.n_elems as c_int
+        found.n_elems as i32
     }
 }

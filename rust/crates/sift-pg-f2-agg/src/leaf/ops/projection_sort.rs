@@ -165,21 +165,37 @@ pub(crate) unsafe fn sift_pg_ps_shape<T>(
         };
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftPgPsOrderKeyArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    pub(crate) root: *mut c_void,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) pk: *const c_void,
+    pub(crate) att_out: &'a0 mut i16,
+    pub(crate) type_out: &'a1 mut u32,
+    pub(crate) coll_out: &'a2 mut u32,
+    pub(crate) sortop_out: &'a3 mut u32,
+    pub(crate) desc_out: &'a4 mut bool,
+    pub(crate) nf_out: &'a5 mut bool,
+    pub(crate) nn_out: &'a6 mut bool,
+    pub(crate) opf_ok_out: &'a7 mut bool,
+    pub(crate) err: &'a8 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_ps_order_key(
-    root: *mut c_void,
-    rel: *mut HostRel,
-    heap: *mut HostRel,
-    pk: *const c_void,
-    att_out: &mut i16,
-    type_out: &mut u32,
-    coll_out: &mut u32,
-    sortop_out: &mut u32,
-    desc_out: &mut bool,
-    nf_out: &mut bool,
-    nn_out: &mut bool,
-    opf_ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgPsOrderKeyArgs {
+        root,
+        rel,
+        heap,
+        pk,
+        att_out,
+        type_out,
+        coll_out,
+        sortop_out,
+        desc_out,
+        nf_out,
+        nn_out,
+        opf_ok_out,
+        err,
+    }: SiftPgPsOrderKeyArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     let mut a = leaf::custom_scan::PathkeySortop::new(1, root, rel.cast(), pk.cast_mut());
     if unsafe { a.call(err) } != SiftStatus::Ok || !a.flag0 {
@@ -215,15 +231,27 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
     *opf_ok_out = opfam == bf.oid0;
     true
 }
+pub(crate) struct SiftPgPsPlanOpArgs<'a0> {
+    pub(crate) op: c_int,
+    pub(crate) a0: *mut c_void,
+    pub(crate) b0: *mut c_void,
+    pub(crate) c0: *mut c_void,
+    pub(crate) d0: *mut c_void,
+    pub(crate) f0: *mut f64,
+    pub(crate) f1: *mut f64,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_ps_plan_op(
-    op: c_int,
-    a0: *mut c_void,
-    b0: *mut c_void,
-    c0: *mut c_void,
-    d0: *mut c_void,
-    f0: *mut f64,
-    f1: *mut f64,
-    err: &mut SiftErrBuf,
+    SiftPgPsPlanOpArgs {
+        op,
+        a0,
+        b0,
+        c0,
+        d0,
+        f0,
+        f1,
+        err,
+    }: SiftPgPsPlanOpArgs<'_>,
 ) -> bool {
     unsafe {
         let mut a = F2AggLeafArgs::default();
@@ -348,7 +376,7 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                         return false;
                     }
                 }
-                *ints.add(1) = t as c_int;
+                *ints.add(1) = t as i32;
                 pok
             }
             8 => {
@@ -377,7 +405,7 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                     return false;
                 }
                 *ints.add(1) = strat;
-                *ints.add(2) = oc.oid0 as c_int;
+                *ints.add(2) = oc.oid0 as i32;
                 true
             }
             9 => {

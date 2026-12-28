@@ -1,10 +1,11 @@
 mod io;
 use sift_pg_base::host_result;
 pub mod exports;
-use self::io::{cursor_cmp_col, load_chunk};
 pub(crate) use self::io::{
-    stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl,
+    StageCursorOpenImplArgs, stage_cursor_close_impl, stage_cursor_emit_impl,
+    stage_cursor_open_impl,
 };
+use self::io::{cursor_cmp_col, load_chunk};
 use crate::c::{sift_host_buffile_seek, sift_host_realloc, sift_host_stringinfo_reset};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
@@ -334,9 +335,9 @@ unsafe fn decode_col_view(
         }
         if !all_null {
             let kind = *(*cur.spec).kinds.add(c);
-            if kind == SIFT_CELL_INT as c_int {
+            if kind == SIFT_CELL_INT as i32 {
                 (*cur.cols.add(c)).i = decode_compact_ints(cur, nvals, p, end)?;
-            } else if kind == SIFT_CELL_F8 as c_int {
+            } else if kind == SIFT_CELL_F8 as i32 {
                 let fv = cursor_arena_alloc(cur, nv * 8)?.cast::<f64>();
                 let raw = take_bytes(p, end, nv * 8)?;
                 ptr::copy_nonoverlapping(raw, fv.cast::<u8>(), nv * 8);
@@ -415,7 +416,7 @@ fn cursor_ensure_comp(cur: &mut CStageSliceCursor, need: u32) -> Result<*mut c_c
     unsafe {
         if !cur.comp_scratch.is_null() {
             sift_host_stringinfo_reset(cur.comp_scratch.cast());
-            sift_r3_st_sb_enlarge_try(cur.comp_scratch, need as c_int)?;
+            sift_r3_st_sb_enlarge_try(cur.comp_scratch, need as i32)?;
             return Ok((*cur.comp_scratch).data);
         }
         let cur_ptr: *const CStageSliceCursor = cur;

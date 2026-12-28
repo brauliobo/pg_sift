@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_r3_drop_list_orphans(
         );
         if st == SiftStatus::Ok {
             *out_arr = c.1.cast();
-            *out_n = c.0 as c_int;
+            *out_n = c.0 as i32;
         }
         st
     }

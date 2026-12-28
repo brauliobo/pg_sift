@@ -149,17 +149,30 @@ pub fn rewrite_pass_at(idx: usize) -> Option<RewritePassDesc> {
     REWRITE_PASSES.get(idx).copied()
 }
 
+#[derive(Debug)]
+pub struct RewriteApplyRoleArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub pass_id: u8,
+    pub role: u8,
+    pub scope_keys: i32,
+    pub rows: &'a0 mut bool,
+    pub priced: &'a1 mut bool,
+    pub keyed: &'a2 mut bool,
+    pub scoped: &'a3 mut bool,
+    pub left_partials: &'a4 mut bool,
+}
 /// Applies the role flags of a successful rewrite pass (`src/agg/plan/cte_rewrite.c`).
 #[inline]
 pub fn rewrite_apply_role(
-    pass_id: u8,
-    role: u8,
-    scope_keys: i32,
-    rows: &mut bool,
-    priced: &mut bool,
-    keyed: &mut bool,
-    scoped: &mut bool,
-    left_partials: &mut bool,
+    RewriteApplyRoleArgs {
+        pass_id,
+        role,
+        scope_keys,
+        rows,
+        priced,
+        keyed,
+        scoped,
+        left_partials,
+    }: RewriteApplyRoleArgs<'_, '_, '_, '_, '_>,
 ) {
     if pass_id == 12 {
         *left_partials = true;

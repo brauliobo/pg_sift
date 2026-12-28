@@ -24,16 +24,16 @@ pub unsafe fn sift_rs_cddir_apply_tail_anchor(
     let Some(a) = (unsafe { anchor.as_mut() }) else {
         return;
     };
-    let upd = chain::cddir_apply_tail_anchor(
-        a.flags,
-        a.min_xid,
-        a.max_xid,
+    let upd = chain::cddir_apply_tail_anchor(chain::CddirApplyTailAnchorArgs {
+        cur_flags: a.flags,
+        cur_min_xid: a.min_xid,
+        cur_max_xid: a.max_xid,
         dblk,
         ntot,
         rec_flags,
         rec_min_xid,
         rec_max_xid,
-    );
+    });
     a.delta_head_blkno = upd.delta_head_blkno;
     a.npages = upd.npages;
     a.flags = upd.flags;
@@ -98,7 +98,7 @@ pub unsafe fn sift_rs_mc_gens_snapshot(
         cols[i] = items[i].1;
         mgs[i] = items[i].2;
     }
-    n as c_int
+    n as i32
 }
 pub unsafe fn sift_rs_mc_gens_free(ptr: *mut c_void) {
     if !ptr.is_null() {
@@ -106,5 +106,5 @@ pub unsafe fn sift_rs_mc_gens_free(ptr: *mut c_void) {
     }
 }
 pub unsafe fn sift_rs_mc_gens_len(ptr: *const c_void) -> c_int {
-    unsafe { ptr.cast::<McGenTracker<*mut c_void>>().as_ref() }.map_or(0, |t| t.len() as c_int)
+    unsafe { ptr.cast::<McGenTracker<*mut c_void>>().as_ref() }.map_or(0, |t| t.len() as i32)
 }

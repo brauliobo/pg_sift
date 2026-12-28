@@ -2,6 +2,7 @@ use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_repalloc;
 pub use sift_pg_agg_abi::externs::pnstrdup;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sift_derived_predicate_pass(
     p: *const CDerivedPredicate,
@@ -51,7 +52,9 @@ unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut sift_abi::HostRel
     unsafe { crate::host::sift_corr_row_init(corr, rel.cast(), cx.cast()) }
 }
 use super::super::contrib_cd::SiftPreaggCdDigestC;
-use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
+use super::super::corr::{
+    SiftPreaggApplyCorrectionsArgs, SiftPreaggCorrFilterC, sift_preagg_apply_corrections,
+};
 use super::super::distinct::SiftDictEnc;
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
@@ -311,8 +314,7 @@ pub(super) unsafe fn cd_granule_digest_exec(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn rowbuf_write_cell_val(
+struct RowbufWriteCellValArgs {
     rb: *mut CRowBuf,
     leaf_idx: u16,
     idx: u32,
@@ -324,6 +326,21 @@ unsafe fn rowbuf_write_cell_val(
     fv: f64,
     s: *const c_char,
     slen: u32,
+}
+unsafe fn rowbuf_write_cell_val(
+    RowbufWriteCellValArgs {
+        rb,
+        leaf_idx,
+        idx,
+        arr_len,
+        kind,
+        isnull,
+        tag,
+        iv,
+        fv,
+        s,
+        slen,
+    }: RowbufWriteCellValArgs,
 ) {
     unsafe {
         let (li, iu) = (leaf_idx as usize, idx as usize);
@@ -335,9 +352,9 @@ unsafe fn rowbuf_write_cell_val(
         if !(*(*rb).tag.add(li)).is_null() {
             *(*(*rb).tag.add(li)).add(iu) = tag;
         }
-        if kind == SIFT_CELL_INT as c_int {
+        if kind == SIFT_CELL_INT as i32 {
             *(*(*rb).i.add(li)).add(iu) = if isnull { 0 } else { iv };
-        } else if kind == SIFT_CELL_F8 as c_int {
+        } else if kind == SIFT_CELL_F8 as i32 {
             *(*(*rb).f.add(li)).add(iu) = if isnull { 0.0 } else { fv };
         } else {
             *(*(*rb).slen.add(li)).add(iu) = if isnull { 0 } else { slen };
@@ -450,7 +467,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                             .cast();
                         };
                     let rk = *(*rb).kinds.add(li);
-                    if rk == SIFT_CELL_INT as c_int {
+                    if rk == SIFT_CELL_INT as i32 {
                         *(*rb).i.add(li) = sift_cdi_resize_elem_arr(
                             (*(*rb).i.add(li)).cast(),
                             size_of::<i64>(),
@@ -461,7 +478,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                             (*rb).cx,
                         )
                         .cast();
-                    } else if rk == SIFT_CELL_F8 as c_int {
+                    } else if rk == SIFT_CELL_F8 as i32 {
                         *(*rb).f.add(li) = sift_cdi_resize_elem_arr(
                             (*(*rb).f.add(li)).cast(),
                             size_of::<f64>(),
@@ -495,19 +512,19 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             }
             (u32::from(g.row), (*rb).max as u32)
         };
-        rowbuf_write_cell_val(
+        rowbuf_write_cell_val(RowbufWriteCellValArgs {
             rb,
             leaf_idx,
             idx,
             arr_len,
-            kind as c_int,
-            (*cell).isnull,
-            (*cell).tag,
-            (*cell).i,
-            (*cell).f,
-            (*cell).s,
-            (*cell).slen,
-        );
+            kind: kind as i32,
+            isnull: (*cell).isnull,
+            tag: (*cell).tag,
+            iv: (*cell).i,
+            fv: (*cell).f,
+            s: (*cell).s,
+            slen: (*cell).slen,
+        });
         let iu = idx as usize;
         if !(*cell).xp.is_null() {
             if (*(*rb).xpay.add(li)).is_null() {
@@ -579,7 +596,7 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
         }
         let wanted = opt_slice(want, (*rb).ncols.max(0) as usize);
         for (li, &needed) in wanted.iter().enumerate() {
-            let leaf = li as c_int;
+            let leaf = li as i32;
             if !needed {
                 continue;
             }
@@ -607,19 +624,19 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
                 {
                     return false;
                 }
-                rowbuf_write_cell_val(
+                rowbuf_write_cell_val(RowbufWriteCellValArgs {
                     rb,
-                    leaf as u16,
-                    u32::from((*p).row_ordinal),
-                    (*rb).max as u32,
-                    *(*rb).kinds.add(li),
+                    leaf_idx: leaf as u16,
+                    idx: u32::from((*p).row_ordinal),
+                    arr_len: (*rb).max as u32,
+                    kind: *(*rb).kinds.add(li),
                     isnull,
-                    (*p).tag,
-                    (*p).val_bits as i64,
-                    f64::from_bits((*p).val_bits),
-                    (*p).val_bits as usize as *const c_char,
-                    u32::from((*p).vlen),
-                );
+                    tag: (*p).tag,
+                    iv: (*p).val_bits as i64,
+                    fv: f64::from_bits((*p).val_bits),
+                    s: (*p).val_bits as usize as *const c_char,
+                    slen: u32::from((*p).vlen),
+                });
             }
         }
         true
@@ -644,9 +661,7 @@ unsafe fn selected_rows(
             if *unknown {
                 break;
             }
-            dst.write(sift_derived_predicate_pass(
-                p, base, rb, r as c_int, unknown,
-            ));
+            dst.write(sift_derived_predicate_pass(p, base, rb, r as i32, unknown));
         }
         selected
     }
@@ -702,7 +717,7 @@ unsafe fn try_passthrough_dcode(
         let cap = n.max(1) as usize;
         let codes = host_alloc_bytes(cap * size_of::<u32>(), false).cast::<u32>();
         let isnull = host_alloc_bytes(cap * size_of::<bool>(), false).cast::<bool>();
-        let mut gdict = MaybeUninit::<CGranuleDict>::zeroed().assume_init();
+        let mut gdict = <CGranuleDict as FromZeros>::new_zeroed();
         if !sift_granule_str_codes(view, phys, codes, isnull, &mut gdict)
             || !gdict.part
             || gdict.n != (*dict).n
@@ -723,16 +738,29 @@ unsafe fn try_passthrough_dcode(
         true
     }
 }
+pub(crate) struct EncodeDictionariesArgs<'a0> {
+    pub(crate) input: *const CPreaggPartInput,
+    pub(crate) spec: *const CPreaggIndexSpec,
+    pub(crate) view: &'a0 CGranuleView,
+    pub(crate) dicts: *const *const SiftDictEnc,
+    pub(crate) images: *mut c_void,
+    pub(crate) passthrough: *const bool,
+    pub(crate) cols: *mut CColIn,
+    pub(crate) nrows: c_int,
+    pub(crate) selected: *const bool,
+}
 unsafe fn encode_dictionaries(
-    input: *const CPreaggPartInput,
-    spec: *const CPreaggIndexSpec,
-    view: &CGranuleView,
-    dicts: *const *const SiftDictEnc,
-    images: *mut c_void,
-    passthrough: *const bool,
-    cols: *mut CColIn,
-    nrows: c_int,
-    selected: *const bool,
+    EncodeDictionariesArgs {
+        input,
+        spec,
+        view,
+        dicts,
+        images,
+        passthrough,
+        cols,
+        nrows,
+        selected,
+    }: EncodeDictionariesArgs<'_>,
 ) -> bool {
     unsafe {
         let store = (*(*input).base).store;
@@ -755,7 +783,7 @@ unsafe fn encode_dictionaries(
                 ptr::null()
             };
             let n = if !eoff.is_null() {
-                (*eoff.add(nrows as usize) - *eoff) as c_int
+                (*eoff.add(nrows as usize) - *eoff) as i32
             } else {
                 nrows
             };

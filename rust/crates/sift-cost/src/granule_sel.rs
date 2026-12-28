@@ -66,16 +66,29 @@ fn collect_offsets(dst: &mut [u16], word_idx: usize, mut bits: u64) -> usize {
     n
 }
 
+#[derive(Debug)]
+pub struct GranuleSelComposeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub nrows: u32,
+    pub live: Option<&'a0 [u64]>,
+    pub maybe: Option<&'a1 [u64]>,
+    pub scope_mask: Option<&'a2 [u64]>,
+    pub text_mask: Option<&'a3 [u64]>,
+    pub snapshot_exact: bool,
+    pub derived_ok: bool,
+    pub out_live: Option<&'a4 mut [u64]>,
+}
 /// Composes a granule's live, scope, text, and maybe bitmaps into a [`GranuleSel`].
 pub fn granule_sel_compose(
-    nrows: u32,
-    live: Option<&[u64]>,
-    maybe: Option<&[u64]>,
-    scope_mask: Option<&[u64]>,
-    text_mask: Option<&[u64]>,
-    snapshot_exact: bool,
-    derived_ok: bool,
-    mut out_live: Option<&mut [u64]>,
+    GranuleSelComposeArgs {
+        nrows,
+        live,
+        maybe,
+        scope_mask,
+        text_mask,
+        snapshot_exact,
+        derived_ok,
+        mut out_live,
+    }: GranuleSelComposeArgs<'_, '_, '_, '_, '_>,
 ) -> GranuleSel {
     let mut out = GranuleSel {
         nrows,

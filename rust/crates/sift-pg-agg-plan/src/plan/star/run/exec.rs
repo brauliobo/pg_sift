@@ -5,8 +5,8 @@ use crate::plan::host::pg;
 use crate::plan::s1::exec::star_lazy;
 use crate::plan::s1::exec::star_leaves;
 use core::ffi::c_void;
-use core::mem;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch;
+use sift_pg_base::zero::FromZeros;
 pub fn star_build_dim(r_u64: *mut c_void, d: usize, pass: u32) -> Result<(), SiftError> {
     let r = unsafe { &mut *r_u64.cast::<CSiftAggStarRun>() };
     let x = unsafe { &*r.x };
@@ -62,16 +62,16 @@ pub fn star_build_dim(r_u64: *mut c_void, d: usize, pass: u32) -> Result<(), Sif
     if pass == 0
         && r.keyed_read.is_null()
         && (gm_any & (1u32 << d)) == 0
-        && star_lazy_try(
-            r.ps[d],
-            r.x.cast_mut().cast(),
-            d as i32,
+        && star_lazy_try(crate::plan::star::lazy::exec::StarLazyTryArgs {
+            ps: r.ps[d],
+            x_u64: r.x.cast_mut().cast(),
+            d: d as i32,
             budget,
-            r.unfiltered_fact_rows,
-            r.fact_src.cast_mut(),
-            r.cx,
-            (&raw mut r.dim[d]).cast(),
-        )?
+            unfiltered_fact_rows: r.unfiltered_fact_rows,
+            fact: r.fact_src.cast_mut(),
+            cx: r.cx,
+            dim_u64: (&raw mut r.dim[d]).cast(),
+        })?
     {
         if !r.dim[d].lazy.is_null()
             && (star_lazy::starlazy_col_to_key_fields(r.dim[d].lazy)?.0 >> 32) != 0
@@ -83,7 +83,7 @@ pub fn star_build_dim(r_u64: *mut c_void, d: usize, pass: u32) -> Result<(), Sif
         let _ = pg::switch(old);
         return Ok(());
     }
-    let mut sh: CSiftStarShape = unsafe { mem::zeroed() };
+    let mut sh: CSiftStarShape = FromZeros::new_zeroed();
     if pass == 0 {
         let _ = star_leaves::star_shape_of(
             r.x.cast_mut().cast(),
@@ -182,7 +182,7 @@ pub fn star_build_dim(r_u64: *mut c_void, d: usize, pass: u32) -> Result<(), Sif
         let _ = pg::ast_check_stack()?;
         let _ = pg::reset_context(r.rowcx)?;
         let o4 = pg::switch(r.rowcx);
-        let mut row: CSiftStarRow = unsafe { mem::zeroed() };
+        let mut row: CSiftStarRow = FromZeros::new_zeroed();
         let anynull = star_leaves::star_take_row(
             r.x.cast_mut().cast(),
             d as u64,
@@ -367,7 +367,7 @@ pub fn star_open_impl(r_u64: *mut c_void, pass: u32, scans: u32) -> Result<u64, 
             }
         }
         if r.deferred >= 0 {
-            r.dim[r.deferred as usize] = mem::zeroed();
+            r.dim[r.deferred as usize] = FromZeros::new_zeroed();
         }
         let (mut gd, mut dt, mut hs, mut md, mut pc) = (
             [0u32; SIFT_STAR_MAX_DIMS],
@@ -384,18 +384,18 @@ pub fn star_open_impl(r_u64: *mut c_void, pass: u32, scans: u32) -> Result<u64, 
             pc[d] = f64::from_bits(star_leaves::star_run_aggstarrun_ps_fields(r_u64, d as u64)?);
         }
         let mut order: [c_int; SIFT_STAR_MAX_DIMS] = [0; SIFT_STAR_MAX_DIMS];
-        let norder = star_order_build_dims(
+        let norder = star_order_build_dims(sift_planner::star_run_plan::StarOrderBuildDimsArgs {
             ndims,
-            r.deferred,
+            deferred: r.deferred,
             any_raises,
-            x.nmain as usize,
-            &gd[..ndims],
-            &dt[..ndims],
-            &hs[..ndims],
-            &md[..ndims],
-            &pc[..ndims],
-            &mut order[..ndims],
-        );
+            nmain: x.nmain as usize,
+            guard_dims: &gd[..ndims],
+            dirty: &dt[..ndims],
+            has_scope_summary: &hs[..ndims],
+            modes: &md[..ndims],
+            plan_costs: &pc[..ndims],
+            order_out: &mut order[..ndims],
+        });
         let mut emptied = false;
         for &d_i in &order[..norder] {
             let d = d_i as usize;

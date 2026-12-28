@@ -1,18 +1,34 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
+use sift_pg_base::zero::FromZeros;
+pub(super) struct CollectGranuleContribArgs<'a0, 'a1, 'a2> {
+    pub(super) old: *const SiftScopeMetaC,
+    pub(super) spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    pub(super) nd: &'a0 SiftScopeL1NodeC,
+    pub(super) d: *const SiftScopeDirtyC,
+    pub(super) pm: *const SiftScopePairMapC,
+    pub(super) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(super) retired: &'a1 [SiftScopeGranRangeC],
+    pub(super) gref: SiftScopeGranRefC,
+    pub(super) key: i64,
+    pub(super) out: *mut SiftKeySubStateC,
+    pub(super) sub_granules: *mut u64,
+    pub(super) err: &'a2 mut SiftErrBuf,
+}
 pub(super) unsafe fn collect_granule_contrib(
-    old: *const SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    nd: &SiftScopeL1NodeC,
-    d: *const SiftScopeDirtyC,
-    pm: *const SiftScopePairMapC,
-    mut src: *const crate::cube::abi::SiftScopeGranSourceC,
-    retired: &[SiftScopeGranRangeC],
-    gref: SiftScopeGranRefC,
-    key: i64,
-    out: *mut SiftKeySubStateC,
-    sub_granules: *mut u64,
-    err: &mut SiftErrBuf,
+    CollectGranuleContribArgs {
+        old,
+        spec,
+        nd,
+        d,
+        pm,
+        mut src,
+        retired,
+        gref,
+        key,
+        out,
+        sub_granules,
+        err,
+    }: CollectGranuleContribArgs<'_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let oldr = &*old;
@@ -130,11 +146,11 @@ pub(super) unsafe fn collect_granule_contrib(
             return Ok(false);
         }
         let gran_cx = crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr(), err)?;
-        let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
+        let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         let rows = {
-            let p = rows.as_mut_ptr();
+            let p = &raw mut rows;
             (*p).want_filter = outr.dual_excl || outr.null_filt;
-            rows.assume_init_mut()
+            &mut rows
         };
         let mut map = ptr::null();
         let st =
@@ -161,7 +177,16 @@ pub(super) unsafe fn collect_granule_contrib(
             if !pure {
                 let mut certain = true;
                 let mem = *rb.member.add(ri);
-                match old_member_owned(old, nd, d, pm, key, mem, &mut certain, err) {
+                match old_member_owned(crate::cube::dirty_sub::OldMemberOwnedArgs {
+                    old,
+                    nd,
+                    d,
+                    pm,
+                    key,
+                    member: mem,
+                    certain: &mut certain,
+                    err,
+                }) {
                     Ok(true) => {}
                     Ok(false) => {
                         if !certain {
@@ -202,8 +227,7 @@ pub(super) unsafe fn collect_granule_contrib(
                     &r,
                     1,
                     map,
-                    bin_cut,
-                    err,
+                    SiftRsF2aSmonthAddRowsArgs { bin_cut, err },
                 );
                 if !status.is_ok() {
                     break;
@@ -215,8 +239,7 @@ pub(super) unsafe fn collect_granule_contrib(
                     &r,
                     1,
                     map,
-                    bin_cut,
-                    err,
+                    SiftRsF2aSdayAddRowsArgs { bin_cut, err },
                 );
                 if !status.is_ok() {
                     break;
@@ -228,21 +251,37 @@ pub(super) unsafe fn collect_granule_contrib(
         Ok(ok)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aScopeSubGranIntoArgs<'a0, 'a1, 'a2> {
+    pub(crate) l2: *mut SiftKeySubStateC,
+    pub(crate) g: &'a0 SiftKeySubStateC,
+    pub(crate) loss_all: *mut SiftScopeSubLossC,
+    pub(crate) time_all: *mut bool,
+    pub(crate) loss_mo: *mut SiftScopeSubLossC,
+    pub(crate) time_mo: *mut bool,
+    pub(crate) loss_day: *mut SiftScopeSubLossC,
+    pub(crate) time_day: *mut bool,
+    pub(crate) loss_ex: *mut SiftScopeSubLossC,
+    pub(crate) time_ex: *mut bool,
+    pub(crate) sub_days: bool,
+    pub(crate) ok_out: &'a1 mut bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
-    l2: *mut SiftKeySubStateC,
-    g: &SiftKeySubStateC,
-    loss_all: *mut SiftScopeSubLossC,
-    time_all: *mut bool,
-    loss_mo: *mut SiftScopeSubLossC,
-    time_mo: *mut bool,
-    loss_day: *mut SiftScopeSubLossC,
-    time_day: *mut bool,
-    loss_ex: *mut SiftScopeSubLossC,
-    time_ex: *mut bool,
-    sub_days: bool,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeSubGranIntoArgs {
+        l2,
+        g,
+        loss_all,
+        time_all,
+        loss_mo,
+        time_mo,
+        loss_day,
+        time_day,
+        loss_ex,
+        time_ex,
+        sub_days,
+        ok_out,
+        err,
+    }: SiftRsF2aScopeSubGranIntoArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (l2r, gr, la, ta, lm, tm, ld, td, le, te) = {
@@ -260,14 +299,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
                 &mut *time_ex,
             )
         };
-        match sub_cube_time_tables(
-            &mut l2r.all,
-            &mut l2r.months,
-            &mut l2r.days,
-            &gr.all,
-            &gr.months,
-            &gr.days,
-            l2r.has_time,
+        match sub_cube_time_tables(SubCubeTimeTablesArgs {
+            dst_all: &mut l2r.all,
+            dst_mo: &mut l2r.months,
+            dst_day: &mut l2r.days,
+            src_all: &gr.all,
+            src_mo: &gr.months,
+            src_day: &gr.days,
+            has_time: l2r.has_time,
             sub_days,
             la,
             ta,
@@ -276,7 +315,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
             ld,
             td,
             err,
-        ) {
+        }) {
             Ok(true) => {}
             Ok(false) => return SiftStatus::Ok,
             Err(st) => return st,
@@ -289,23 +328,23 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
                 }
                 let lex = &mut *l2r.excl;
                 let (mut le_mo, mut le_day, mut te_mo, mut te_day) = (*le, *le, *te, *te);
-                let res = sub_cube_time_tables(
-                    &mut lex.all,
-                    &mut lex.months,
-                    &mut lex.days,
-                    &gex.all,
-                    &gex.months,
-                    &gex.days,
-                    l2r.has_time,
+                let res = sub_cube_time_tables(SubCubeTimeTablesArgs {
+                    dst_all: &mut lex.all,
+                    dst_mo: &mut lex.months,
+                    dst_day: &mut lex.days,
+                    src_all: &gex.all,
+                    src_mo: &gex.months,
+                    src_day: &gex.days,
+                    has_time: l2r.has_time,
                     sub_days,
-                    le,
-                    te,
-                    &mut le_mo,
-                    &mut te_mo,
-                    &mut le_day,
-                    &mut te_day,
+                    la: le,
+                    ta: te,
+                    lm: &mut le_mo,
+                    tm: &mut te_mo,
+                    ld: &mut le_day,
+                    td: &mut te_day,
                     err,
-                );
+                });
                 le.leaves = mm_or(le.leaves, mm_or(le_mo.leaves, le_day.leaves));
                 le.float_leaves = mm_or(
                     le.float_leaves,
@@ -329,23 +368,41 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn sub_cube_time_tables(
-    dst_all: &mut SiftScopeCubeAccC,
-    dst_mo: &mut SiftScopeMonthTableC,
-    dst_day: &mut SiftScopeDayTableC,
-    src_all: &SiftScopeCubeAccC,
-    src_mo: &SiftScopeMonthTableC,
-    src_day: &SiftScopeDayTableC,
+struct SubCubeTimeTablesArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9, 'a10, 'a11, 'a12> {
+    dst_all: &'a0 mut SiftScopeCubeAccC,
+    dst_mo: &'a1 mut SiftScopeMonthTableC,
+    dst_day: &'a2 mut SiftScopeDayTableC,
+    src_all: &'a3 SiftScopeCubeAccC,
+    src_mo: &'a4 SiftScopeMonthTableC,
+    src_day: &'a5 SiftScopeDayTableC,
     has_time: bool,
     sub_days: bool,
-    la: &mut SiftScopeSubLossC,
-    ta: &mut bool,
-    lm: &mut SiftScopeSubLossC,
-    tm: &mut bool,
-    ld: &mut SiftScopeSubLossC,
-    td: &mut bool,
-    err: &mut SiftErrBuf,
+    la: &'a6 mut SiftScopeSubLossC,
+    ta: &'a7 mut bool,
+    lm: &'a8 mut SiftScopeSubLossC,
+    tm: &'a9 mut bool,
+    ld: &'a10 mut SiftScopeSubLossC,
+    td: &'a11 mut bool,
+    err: &'a12 mut SiftErrBuf,
+}
+unsafe fn sub_cube_time_tables(
+    SubCubeTimeTablesArgs {
+        dst_all,
+        dst_mo,
+        dst_day,
+        src_all,
+        src_mo,
+        src_day,
+        has_time,
+        sub_days,
+        la,
+        ta,
+        lm,
+        tm,
+        ld,
+        td,
+        err,
+    }: SubCubeTimeTablesArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if dst_all.row_count < src_all.row_count {

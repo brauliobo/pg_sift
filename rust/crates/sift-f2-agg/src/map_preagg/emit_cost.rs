@@ -65,18 +65,31 @@ pub fn map_time_fraction(
     (1.0, false)
 }
 
+#[derive(Debug)]
+pub struct MapMatchFractionArgs {
+    pub time_frac: f64,
+    pub has_mem_bounds: bool,
+    pub mem_min: i64,
+    pub mem_max: i64,
+    pub mem_nkeys: u64,
+    pub has_mem_zone: bool,
+    pub mz_min: i64,
+    pub mz_max: i64,
+}
 /// Combines time fraction and member-filter key fraction, clamping to `[0.01, 1.0]`
 /// (`map_preagg_emit.c:map_match_frac`).
 #[inline]
 pub fn map_match_fraction(
-    time_frac: f64,
-    has_mem_bounds: bool,
-    mem_min: i64,
-    mem_max: i64,
-    mem_nkeys: u64,
-    has_mem_zone: bool,
-    mz_min: i64,
-    mz_max: i64,
+    MapMatchFractionArgs {
+        time_frac,
+        has_mem_bounds,
+        mem_min,
+        mem_max,
+        mem_nkeys,
+        has_mem_zone,
+        mz_min,
+        mz_max,
+    }: MapMatchFractionArgs,
 ) -> f64 {
     let mut frac = time_frac;
     if has_mem_bounds {
@@ -126,18 +139,31 @@ pub fn cube_dims_superset(
     true
 }
 
+#[derive(Debug)]
+pub struct MapBudgetRecRejectsArgs {
+    pub has_rej: bool,
+    pub rej_part_nbytes: u64,
+    pub rej_work: f64,
+    pub rej_all_blocks: bool,
+    pub rej_time_frac: f64,
+    pub cur_time_frac: f64,
+    pub rec_nbytes: u64,
+    pub budget: f64,
+}
 /// Checks whether `rec_nbytes` is rejected by a prior part-level budget rejection
 /// (`map_preagg_emit.c:sift_agg_map_budget_rec_rejects`).
 #[inline]
 pub fn map_budget_rec_rejects(
-    has_rej: bool,
-    rej_part_nbytes: u64,
-    rej_work: f64,
-    rej_all_blocks: bool,
-    rej_time_frac: f64,
-    cur_time_frac: f64,
-    rec_nbytes: u64,
-    budget: f64,
+    MapBudgetRecRejectsArgs {
+        has_rej,
+        rej_part_nbytes,
+        rej_work,
+        rej_all_blocks,
+        rej_time_frac,
+        cur_time_frac,
+        rec_nbytes,
+        budget,
+    }: MapBudgetRecRejectsArgs,
 ) -> bool {
     if !has_rej || rej_part_nbytes == 0 || rec_nbytes == 0 {
         return false;
@@ -149,18 +175,31 @@ pub fn map_budget_rec_rejects(
         && (rec_nbytes as f64) * (rej_work / (rej_part_nbytes as f64)) >= budget * 2.0
 }
 
+#[derive(Debug)]
+pub struct MapBudgetDirRejectsArgs {
+    pub has_rej: bool,
+    pub rej_wlen: u64,
+    pub rej_work: f64,
+    pub rej_all_blocks: bool,
+    pub rej_bound_mask: u16,
+    pub rspec_bound_mask: u16,
+    pub rspec_max_stored_work: f64,
+    pub wlen: u64,
+}
 /// Checks whether granule wire length `wlen` is rejected by a prior directory-level budget rejection
 /// (`map_preagg_emit.c:sift_agg_map_budget_dir_rejects`).
 #[inline]
 pub fn map_budget_dir_rejects(
-    has_rej: bool,
-    rej_wlen: u64,
-    rej_work: f64,
-    rej_all_blocks: bool,
-    rej_bound_mask: u16,
-    rspec_bound_mask: u16,
-    rspec_max_stored_work: f64,
-    wlen: u64,
+    MapBudgetDirRejectsArgs {
+        has_rej,
+        rej_wlen,
+        rej_work,
+        rej_all_blocks,
+        rej_bound_mask,
+        rspec_bound_mask,
+        rspec_max_stored_work,
+        wlen,
+    }: MapBudgetDirRejectsArgs,
 ) -> bool {
     if !has_rej
         || rspec_max_stored_work <= 0.0
@@ -283,22 +322,39 @@ pub fn preopen_estimate_cells(inp: PreopenCubeEstInput) -> PreopenCubeEstOut {
     }
 }
 
+#[derive(Debug)]
+pub struct MapReadSpecAggMasksArgs<'a0, 'a1, 'a2, 'a3> {
+    pub meas: &'a0 [i32],
+    pub dist_mode: &'a1 [u8],
+    pub dist: &'a2 [i32],
+    pub bin_mask: &'a3 [u8],
+    pub bin_direct: bool,
+    pub cd_bin_meas: u8,
+    pub cd_flags: u8,
+    pub cd_ndims: u8,
+    pub nn_meas: i32,
+    pub bcol: i32,
+    pub is_per_fact: bool,
+    pub has_count_rows_kdim: bool,
+    pub dim_mask_in: u16,
+}
 /// Computes `(dim_mask, meas_mask, dist_mask, need_bins, need_fact)` for `sift_agg_map_build_read_spec`.
-#[allow(clippy::too_many_arguments)]
 pub fn map_read_spec_agg_masks(
-    meas: &[i32],
-    dist_mode: &[u8],
-    dist: &[i32],
-    bin_mask: &[u8],
-    bin_direct: bool,
-    cd_bin_meas: u8,
-    cd_flags: u8,
-    cd_ndims: u8,
-    nn_meas: i32,
-    bcol: i32,
-    is_per_fact: bool,
-    has_count_rows_kdim: bool,
-    dim_mask_in: u16,
+    MapReadSpecAggMasksArgs {
+        meas,
+        dist_mode,
+        dist,
+        bin_mask,
+        bin_direct,
+        cd_bin_meas,
+        cd_flags,
+        cd_ndims,
+        nn_meas,
+        bcol,
+        is_per_fact,
+        has_count_rows_kdim,
+        dim_mask_in,
+    }: MapReadSpecAggMasksArgs<'_, '_, '_, '_>,
 ) -> (u16, u16, u64, bool, bool) {
     let mut dim_mask = dim_mask_in;
     let mut meas_mask = 0u16;

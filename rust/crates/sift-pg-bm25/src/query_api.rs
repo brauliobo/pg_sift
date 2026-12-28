@@ -46,7 +46,7 @@ pub(crate) fn read_bm25_limits() -> SiftBm25Limits {
 }
 #[inline]
 pub(crate) fn max_term_bytes() -> c_int {
-    unsafe { sift_host_limit_get(c"term_bytes".as_ptr(), SIFT_MAX_TERM_BYTES as i64) as c_int }
+    unsafe { sift_host_limit_get(c"term_bytes".as_ptr(), SIFT_MAX_TERM_BYTES as i64) as i32 }
 }
 #[inline]
 pub(crate) fn is_utf8() -> bool {
@@ -115,7 +115,7 @@ fn raise_query_too_long(len: c_int, max_bytes: i64) -> ! {
         let _ = write!(
             f,
             "The query has {} bytes, the maximum is {}.",
-            len, max_bytes as c_int
+            len, max_bytes as i32
         );
         f.pos
     };

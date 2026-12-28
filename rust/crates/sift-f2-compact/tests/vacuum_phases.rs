@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 //! The sweep, the tail relocation and the end of a VACUUM run over a recording host.
 
 use sift_f2_compact::vac::orch::SIFT_F2_VACUUM_FULL;

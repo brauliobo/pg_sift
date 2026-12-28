@@ -2,6 +2,7 @@ use crate::common::CSiftF2ColMap as CSiftF2ColMapPrefix;
 use crate::host::{
     sift_cache_commit, sift_f2_gbuf_unhold, sift_f2_pin_hold_ref, sift_f2_pin_unhold,
 };
+use sift_pg_base::zero::FromZeros;
 mod fetch;
 mod ops;
 use crate::cd::delta_events::sift_epq_ack_on_mvcc_fetch;
@@ -20,9 +21,14 @@ use crate::f2::api_cache::{
     sift_f2_gcache_frame_new, sift_f2_gcache_get, sift_f2_gcache_row_pack_block,
 };
 use crate::f2::blob::sift_rs_tbl_blob_read;
-use crate::f2::engines::{sift_rs_f2_snap_key_check, sift_rs_f2_snap_key_drop};
+use crate::f2::engines::{
+    SiftRsF2SnapKeyCheckArgs, sift_rs_f2_snap_key_check, sift_rs_f2_snap_key_drop,
+};
 use crate::f2::mvcc::{sift_rs_tbl_f2_filter_page, sift_rs_tbl_f2_vis_begin};
-use crate::f2::slot_fetch::{sift_rs_f2_slot_store, sift_rs_f2_slot_store_packed};
+use crate::f2::slot_fetch::{
+    SiftRsF2SlotStoreArgs, SiftRsF2SlotStorePackedArgs, sift_rs_f2_slot_store,
+    sift_rs_f2_slot_store_packed,
+};
 use crate::host::{
     entry_current_inner, pg_mcxt_delete, pg_mcxt_reset, sift_col_delta_find_row,
     sift_f2_gbuf_row_of, sift_f2_gbuf_unref, sift_f2_locate_order, sift_r3_gbuf_cell,
@@ -31,7 +37,7 @@ use crate::host::{
     sift_subxact_callback, sift_vis_f2_manifest_now, sift_vis_part_inserts_settled,
     sift_xact_callback, sift_xact_touch, sift_xid_cache_status, store_open_impl,
 };
-use crate::leaf::mvcc::{locate_visible_res, pending_dead_try, vis_row_try};
+use crate::leaf::mvcc::{LocateVisibleResArgs, locate_visible_res, pending_dead_try, vis_row_try};
 pub use crate::leaf::slot_fetch::fetch::*;
 pub use crate::leaf::slot_fetch::ops::*;
 use crate::leaf::{
@@ -49,7 +55,6 @@ use crate::types::{
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLTAG_UNSURE, SIFT_COLTAG_WIDE_BLOB};
@@ -81,6 +86,7 @@ struct CSiftF2Cell {
     s_len: u32,
     _pad2: [u8; 4],
 }
+sift_pg_base::from_zeros!(CSiftF2Cell);
 #[repr(C)]
 struct CSiftTidHashHit {
     row_idx: u32,
@@ -233,7 +239,16 @@ fn fill_att(
                     };
                     let mut _unused = &mut at_io;
                     let k = c_int::from((pr.flags & 0x06) >> 1);
-                    sl_patch_datum_slot_try(store_p.cast(), slot, a, k, sc, p.cast(), cx, &mut dv)?;
+                    sl_patch_datum_slot_try(SlPatchDatumSlotTryArgs {
+                        st: store_p.cast(),
+                        slot,
+                        attnum: a,
+                        k,
+                        sc,
+                        p_raw: p.cast(),
+                        cx,
+                        o: &mut dv,
+                    })?;
                     *vals.add(au) = dv;
                 }
                 return Ok(false);
@@ -263,10 +278,10 @@ fn fill_att(
         } else {
             (*store.kinds.add(lfu)) as u32
         };
-        let mut cell: CSiftF2Cell = zeroed();
+        let mut cell: CSiftF2Cell = FromZeros::new_zeroed();
         let dec;
         if !src.rp.is_null()
-            && (sift_row_pack_cell(src.rp.cast(), ph, ptr::from_mut(&mut cell).cast()) as c_int)
+            && (sift_row_pack_cell(src.rp.cast(), ph, ptr::from_mut(&mut cell).cast()) as i32)
                 != SIFT_RPACK_EXTERNAL
         {
             dec = false;
@@ -319,7 +334,7 @@ fn fill_att(
                     rel,
                     (*src.gb).cast(),
                     ph,
-                    k as c_int,
+                    k as i32,
                     src.row,
                     ptr::from_mut(&mut cell).cast(),
                     &mut dec_out,
@@ -410,7 +425,7 @@ fn fill_att(
         Ok(dec)
     }
 }
-unsafe fn sl_patch_datum_slot_try(
+struct SlPatchDatumSlotTryArgs<'a0> {
     st: *const c_void,
     slot: *mut sift_abi::HostSlot,
     attnum: c_int,
@@ -418,10 +433,22 @@ unsafe fn sl_patch_datum_slot_try(
     sc: u8,
     p_raw: *const c_void,
     cx: *mut HostMemCtx,
-    o: &mut usize,
+    o: &'a0 mut usize,
+}
+unsafe fn sl_patch_datum_slot_try(
+    SlPatchDatumSlotTryArgs {
+        st,
+        slot,
+        attnum,
+        k,
+        sc,
+        p_raw,
+        cx,
+        o,
+    }: SlPatchDatumSlotTryArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     let p = unsafe { &*p_raw.cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>() };
-    let mut io = if k == SIFT_CELL_INT as c_int {
+    let mut io = if k == SIFT_CELL_INT as i32 {
         CSiftF2PgIo {
             p2: slot.cast(),
             a: attnum as u32,
@@ -430,7 +457,7 @@ unsafe fn sl_patch_datum_slot_try(
             i0: p.val_bits as i64,
             ..Default::default()
         }
-    } else if k == SIFT_CELL_F8 as c_int {
+    } else if k == SIFT_CELL_F8 as i32 {
         CSiftF2PgIo {
             p2: slot.cast(),
             a: attnum as u32,
@@ -466,7 +493,7 @@ pub unsafe fn sl_patch_datum_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = &*p_raw.cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>();
-        let mut io = if k == SIFT_CELL_INT as c_int {
+        let mut io = if k == SIFT_CELL_INT as i32 {
             CSiftF2PgIo {
                 p1: att,
                 b: 0,
@@ -474,7 +501,7 @@ pub unsafe fn sl_patch_datum_try(
                 i0: p.val_bits as i64,
                 ..Default::default()
             }
-        } else if k == SIFT_CELL_F8 as c_int {
+        } else if k == SIFT_CELL_F8 as i32 {
             CSiftF2PgIo {
                 p1: att,
                 b: 1,
@@ -517,7 +544,7 @@ fn fill_atts(
     } else {
         unsafe { (*ss.gb).pin }
     };
-    let mut ctx = unsafe { core::mem::zeroed() };
+    let mut ctx = FromZeros::new_zeroed();
     unsafe { crate::host::sift_errctx_push(&mut ctx, crate::leaf::rel_id(ss.rel)) };
     let old = unsafe { sift_r3_mcxt_switch(ss.rowcx) };
     let mut dec = false;

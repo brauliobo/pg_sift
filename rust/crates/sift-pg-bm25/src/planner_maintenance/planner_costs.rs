@@ -73,7 +73,7 @@ pub(super) fn opclause_sel(
     );
     let info = host::index_key(rt, rel.cast(), ii);
     let (rel_relid, tbl_oid, attno, opfam) = (
-        info.relid as c_int,
+        info.relid as i32,
         info.oid as u32,
         info.key as i16,
         info.family as u32,
@@ -167,7 +167,7 @@ pub(super) fn build_text_array(
         unsafe { *ts.add(i) = ni.value as usize };
     }
     pg_try(|| unsafe {
-        let arr = construct_array(ts, n as c_int, TEXTOID, -1, false, b'i' as c_char);
+        let arr = construct_array(ts, n as i32, TEXTOID, -1, false, b'i' as c_char);
         make_const(TEXTARRAYOID, -1, coll, -1, arr as usize, false, false)
     })
 }
@@ -342,23 +342,36 @@ pub(super) fn build_scan_tlist(
     Ok(tl)
 }
 
+pub(super) struct JoinAggPathsArgs {
+    pub(super) root: *mut HostPlannerInfo,
+    pub(super) join: *mut c_void,
+    pub(super) outer: *mut HostRelOptInfo,
+    pub(super) inner: *mut HostRelOptInfo,
+    pub(super) extra: *mut c_void,
+    pub(super) rels: *mut c_void,
+    pub(super) kind: i64,
+    pub(super) scored: bool,
+    pub(super) aggregate: bool,
+}
 pub(super) fn join_agg_paths(
-    root: *mut HostPlannerInfo,
-    join: *mut c_void,
-    outer: *mut HostRelOptInfo,
-    inner: *mut HostRelOptInfo,
-    extra: *mut c_void,
-    rels: *mut c_void,
-    kind: i64,
-    scored: bool,
-    aggregate: bool,
+    JoinAggPathsArgs {
+        root,
+        join,
+        outer,
+        inner,
+        extra,
+        rels,
+        kind,
+        scored,
+        aggregate,
+    }: JoinAggPathsArgs,
 ) -> Result<(), SiftError> {
     let (rt, jr, ore, ire, jt, ex, op_rels, b0, b1) = (
         root,
         join,
         outer,
         inner,
-        kind as c_int,
+        kind as i32,
         extra,
         rels,
         scored,

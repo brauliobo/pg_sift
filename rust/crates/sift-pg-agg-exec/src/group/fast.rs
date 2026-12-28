@@ -300,7 +300,7 @@ fn append_dict32_code(
     let (mut buf, mut cap) = (b.buf, b.cap);
     unsafe { write_len_bytes(b, &mut buf, &mut cap, at, src, slen) }
 }
-unsafe fn upsert_strview_pass(
+struct UpsertStrviewPassArgs {
     ht: *mut CSiftSaltedHT,
     sel: *const u16,
     valid: *const u64,
@@ -309,6 +309,18 @@ unsafe fn upsert_strview_pass(
     slots: *mut *mut CSiftAggSlot64,
     n_usize: usize,
     null_hash: Option<u64>,
+}
+unsafe fn upsert_strview_pass(
+    UpsertStrviewPassArgs {
+        ht,
+        sel,
+        valid,
+        views,
+        hash,
+        slots,
+        n_usize,
+        null_hash,
+    }: UpsertStrviewPassArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         for k in 0..n_usize {
@@ -583,24 +595,40 @@ pub(crate) unsafe fn wide_batch_upsert(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsWideDictUpsertArgs<'a0> {
+    pub wb: *mut CSiftWideBatch,
+    pub cx: *mut HostMemCtx,
+    pub ht: *mut CSiftSaltedHT,
+    pub kidx: *const c_int,
+    pub nk: c_int,
+    pub keyvec: *const *mut CSiftVec,
+    pub sel: *const u16,
+    pub n: u16,
+    pub hash: *mut u64,
+    pub slots: *mut *mut CSiftAggSlot64,
+    pub handled_out: *mut bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_wide_dict_upsert(
-    wb: *mut CSiftWideBatch,
-    cx: *mut HostMemCtx,
-    ht: *mut CSiftSaltedHT,
-    kidx: *const c_int,
-    nk: c_int,
-    keyvec: *const *mut CSiftVec,
-    sel: *const u16,
-    n: u16,
-    hash: *mut u64,
-    slots: *mut *mut CSiftAggSlot64,
-    handled_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsWideDictUpsertArgs {
+        wb,
+        cx,
+        ht,
+        kidx,
+        nk,
+        keyvec,
+        sel,
+        n,
+        hash,
+        slots,
+        handled_out,
+        err,
+    }: SiftRsWideDictUpsertArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::common::status(
-            wide_dict_upsert(
+            wide_dict_upsert(WideDictUpsertArgs {
                 wb,
                 cx,
                 ht,
@@ -612,23 +640,38 @@ pub unsafe fn sift_rs_wide_dict_upsert(
                 hash,
                 slots,
                 handled_out,
-            ),
+            }),
             err,
         )
     }
 }
+pub(crate) struct WideDictUpsertArgs {
+    pub(crate) wb: *mut CSiftWideBatch,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) ht: *mut CSiftSaltedHT,
+    pub(crate) kidx: *const c_int,
+    pub(crate) nk: c_int,
+    pub(crate) keyvec: *const *mut CSiftVec,
+    pub(crate) sel: *const u16,
+    pub(crate) n: u16,
+    pub(crate) hash: *mut u64,
+    pub(crate) slots: *mut *mut CSiftAggSlot64,
+    pub(crate) handled_out: *mut bool,
+}
 pub(crate) unsafe fn wide_dict_upsert(
-    wb: *mut CSiftWideBatch,
-    cx: *mut HostMemCtx,
-    ht: *mut CSiftSaltedHT,
-    kidx: *const c_int,
-    nk: c_int,
-    keyvec: *const *mut CSiftVec,
-    sel: *const u16,
-    n: u16,
-    hash: *mut u64,
-    slots: *mut *mut CSiftAggSlot64,
-    handled_out: *mut bool,
+    WideDictUpsertArgs {
+        wb,
+        cx,
+        ht,
+        kidx,
+        nk,
+        keyvec,
+        sel,
+        n,
+        hash,
+        slots,
+        handled_out,
+    }: WideDictUpsertArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         *handled_out = false;
@@ -797,9 +840,27 @@ pub(crate) unsafe fn str_batch_upsert(
         sift_aggk_hash_str_batch(hash, views.cast(), valid, sel, n);
         let nh = null_key_hash();
         let n_usize = usize::from(n);
-        upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, Some(nh))?;
+        upsert_strview_pass(UpsertStrviewPassArgs {
+            ht,
+            sel,
+            valid,
+            views,
+            hash,
+            slots,
+            n_usize,
+            null_hash: Some(nh),
+        })?;
         if (*ht).gen_id != gen0 {
-            return upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, None);
+            return upsert_strview_pass(UpsertStrviewPassArgs {
+                ht,
+                sel,
+                valid,
+                views,
+                hash,
+                slots,
+                n_usize,
+                null_hash: None,
+            });
         }
         Ok(())
     }

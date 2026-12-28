@@ -153,16 +153,29 @@ pub(crate) fn table_tuple_eq(
     }
     Ok(true)
 }
-fn table_insert(
+struct TableInsertArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
     pg_ctx: *const c_void,
-    tbl: &mut LookupTable,
-    used_bytes: &mut usize,
+    tbl: &'a0 mut LookupTable,
+    used_bytes: &'a1 mut usize,
     budget: usize,
-    ik: &[i64],
-    tk: &[Datum],
-    vals: &[Datum],
-    nulls: &[bool],
-    err: &mut SiftErrBuf,
+    ik: &'a2 [i64],
+    tk: &'a3 [Datum],
+    vals: &'a4 [Datum],
+    nulls: &'a5 [bool],
+    err: &'a6 mut SiftErrBuf,
+}
+fn table_insert(
+    TableInsertArgs {
+        pg_ctx,
+        tbl,
+        used_bytes,
+        budget,
+        ik,
+        tk,
+        vals,
+        nulls,
+        err,
+    }: TableInsertArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     let (nk, no) = (tbl.nkeys, tbl.nout);
     if tbl.nrows * 2 >= tbl.cap {
@@ -330,21 +343,21 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                     return st;
                 }
                 let mut row_st = 0i32;
-                let st = pg_lookup_next_row(
-                    pg_ctx.cast(),
-                    sp.cast(),
-                    k as i32,
-                    mk_ptr,
-                    nmap as i32,
-                    ik.as_mut_ptr(),
-                    tk.as_mut_ptr(),
-                    crate::nullable_mut(&mut ov),
-                    crate::nullable_mut(&mut on),
-                    &mut used_bytes,
+                let st = pg_lookup_next_row(PgLookupNextRowArgs {
+                    ptr: pg_ctx.cast(),
+                    sp_p: sp.cast(),
+                    k: k as i32,
+                    map_keys: mk_ptr,
+                    nmap: nmap as i32,
+                    ik: ik.as_mut_ptr(),
+                    tk: tk.as_mut_ptr(),
+                    ov: crate::nullable_mut(&mut ov),
+                    on: crate::nullable_mut(&mut on),
+                    used_bytes: &mut used_bytes,
                     budget,
-                    &mut row_st,
+                    status_out: &mut row_st,
                     err,
-                );
+                });
                 if st != SiftStatus::Ok {
                     pg_lookup_ctx_free(pg_ctx.cast());
                     return st;
@@ -357,17 +370,17 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                             failed = true;
                             break;
                         }
-                        match table_insert(
+                        match table_insert(TableInsertArgs {
                             pg_ctx,
-                            &mut tbl,
-                            &mut used_bytes,
+                            tbl: &mut tbl,
+                            used_bytes: &mut used_bytes,
                             budget,
-                            &ik,
-                            &tk,
-                            &ov,
-                            &on,
+                            ik: &ik,
+                            tk: &tk,
+                            vals: &ov,
+                            nulls: &on,
                             err,
-                        ) {
+                        }) {
                             Ok(true) => {}
                             Ok(false) => {
                                 failed = true;
@@ -433,16 +446,16 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             let mut mv = vec![0usize; nmap];
             let mut mn = vec![false; nmap];
             for ms in 0..nmap {
-                let st = pg_lookup_eval_map_null(
-                    pg_ctx.cast(),
+                let st = pg_lookup_eval_map_null(PgLookupEvalMapNullArgs {
+                    ptr: pg_ctx.cast(),
                     css,
-                    sp,
-                    s as i32,
-                    ms as i32,
-                    &mut mv[ms],
-                    &mut mn[ms],
+                    _sp: sp,
+                    s: s as i32,
+                    _ms: ms as i32,
+                    v_out: &mut mv[ms],
+                    n_out: &mut mn[ms],
                     err,
-                );
+                });
                 if st != SiftStatus::Ok {
                     pg_lookup_ctx_free(pg_ctx.cast());
                     return st;

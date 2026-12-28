@@ -1,23 +1,45 @@
 use crate::storage::build::core::stage::*;
 use sift_pg_base::pg::frame::global as pg_global;
+#[derive(Debug)]
+pub struct SiftR3F2StageBeginArgs<'a0, 'a1> {
+    pub index: *mut sift_abi::HostRel,
+    pub f: *const CF2Rel,
+    pub splits: *const CBuildRange,
+    pub nparts: c_int,
+    pub budget: usize,
+    pub parallel: bool,
+    pub direct_spill: bool,
+    pub est_stage_bytes: usize,
+    pub worker_id: c_int,
+    pub nparticipants: c_int,
+    pub dsa: *mut sift_abi::PgDsaArea,
+    pub fileset: *mut c_void,
+    pub slots: *mut CStageWorkerSlot,
+    pub shared_pool_used: *mut u64,
+    pub stats: *mut c_void,
+    pub out: &'a0 mut *mut CF2Stage,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_f2_stage_begin(
-    index: *mut sift_abi::HostRel,
-    f: *const CF2Rel,
-    splits: *const CBuildRange,
-    nparts: c_int,
-    budget: usize,
-    parallel: bool,
-    direct_spill: bool,
-    est_stage_bytes: usize,
-    worker_id: c_int,
-    nparticipants: c_int,
-    dsa: *mut sift_abi::PgDsaArea,
-    fileset: *mut c_void,
-    slots: *mut CStageWorkerSlot,
-    shared_pool_used: *mut u64,
-    stats: *mut c_void,
-    out: &mut *mut CF2Stage,
-    err: &mut SiftErrBuf,
+    SiftR3F2StageBeginArgs {
+        index,
+        f,
+        splits,
+        nparts,
+        budget,
+        parallel,
+        direct_spill,
+        est_stage_bytes,
+        worker_id,
+        nparticipants,
+        dsa,
+        fileset,
+        slots,
+        shared_pool_used,
+        stats,
+        out,
+        err,
+    }: SiftR3F2StageBeginArgs<'_, '_>,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::default();
@@ -91,7 +113,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
             }
             st.parallel = parallel;
             st.keys_cover_order =
-                spec.nsort <= (SIFT_BOUND_COMPS as c_int) && spec_int_keys(spec) == spec.nsort;
+                spec.nsort <= (SIFT_BOUND_COMPS as i32) && spec_int_keys(spec) == spec.nsort;
             st.worker_id = worker_id;
             st.nparticipants = nparticipants;
             st.dsa = dsa;
@@ -124,7 +146,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
                 let max_b = SIFT_STAGE_DIRECT_BUCKETS
                     .min((nparts as usize) / participants)
                     .min(budget / (128 * 1024));
-                st.nbuckets = max_b.min(est_stage_bytes / bucket_bytes).max(1) as c_int;
+                st.nbuckets = max_b.min(est_stage_bytes / bucket_bytes).max(1) as i32;
             }
             st.spill_buckets = scope_alloc((st.nbuckets.max(1) as usize) * 8, true)?.cast();
             if parallel {

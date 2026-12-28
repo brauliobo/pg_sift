@@ -25,7 +25,7 @@ use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::f2::cube::object::sift_scope_null_filter_leaf;
 use crate::f2::cube::overlay::sift_scope_edit_free;
 use crate::f2::cube::route_api::object::sift_scope_l2_find;
-use crate::f2::cube::route_api::sift_scope_overlay_classify;
+use crate::f2::cube::route_api::{SiftScopeOverlayClassifyArgs, sift_scope_overlay_classify};
 use crate::scope::store::cfg::structs::{CScopeCfgFull, sift_pg_store_is_table};
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::over::rt::sift_f2s_overlay_open;
@@ -76,16 +76,16 @@ pub(crate) unsafe fn sift_f2b_open_key_unmoved(
     let r = unsafe { sift_scope_l2_find(&(*o.sc).meta, kv, &mut r_buf) };
     let mut ed = SiftScopeEditC::default();
     unsafe {
-        sift_scope_overlay_classify(
-            &(*o.sc).meta,
+        sift_scope_overlay_classify(SiftScopeOverlayClassifyArgs {
+            m: &(*o.sc).meta,
             r,
-            kv,
-            (&raw const e).cast(),
-            (*o.sc).changed,
-            ptr::null(),
-            (*o.sc).nchanged,
-            &mut ed,
-        );
+            key: kv,
+            e: (&raw const e).cast(),
+            changed: (*o.sc).changed,
+            kept: ptr::null(),
+            n: (*o.sc).nchanged,
+            out: &mut ed,
+        });
         *unmoved = ed.exact && ed.nadded == 0 && ed.nremoved == 0;
         sift_scope_edit_free(&mut ed);
     }
@@ -199,23 +199,41 @@ pub(super) unsafe fn scope_abandon(
     }
     ptr::null_mut()
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2sScopeOpenArgs {
+    pub(crate) storage_ptr: *const CSiftScopeStorage,
+    pub(crate) ord: i32,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) excl_col: i32,
+    pub(crate) live: bool,
+    pub(crate) keys: *const i64,
+    pub(crate) nkeys: u32,
+    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) measures: CSiftMeasMask,
+    pub(crate) dim_mask: u32,
+    pub(crate) maps: *const c_void,
+    pub(crate) span: CSiftScopeSpan,
+    pub(crate) distinct: bool,
+    pub(crate) complete_maps: bool,
+    pub(crate) dim_bins: bool,
+}
 pub(crate) unsafe fn sift_f2s_scope_open(
-    storage_ptr: *const CSiftScopeStorage,
-    ord: i32,
-    snap: *mut sift_abi::HostSnap,
-    excl_col: i32,
-    live: bool,
-    keys: *const i64,
-    nkeys: u32,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    measures: CSiftMeasMask,
-    dim_mask: u32,
-    maps: *const c_void,
-    span: CSiftScopeSpan,
-    distinct: bool,
-    complete_maps: bool,
-    dim_bins: bool,
+    SiftF2sScopeOpenArgs {
+        storage_ptr,
+        ord,
+        snap,
+        excl_col,
+        live,
+        keys,
+        nkeys,
+        km,
+        measures,
+        dim_mask,
+        maps,
+        span,
+        distinct,
+        complete_maps,
+        dim_bins,
+    }: SiftF2sScopeOpenArgs,
 ) -> *mut CScopeHandle {
     unsafe {
         let storage = &*storage_ptr;
@@ -337,15 +355,27 @@ pub(crate) unsafe fn sift_f2b_np_plan_counts(
         *nnamed = (*m_ptr).hdr.nparts;
     }
 }
+pub(crate) struct SiftF2bNpFillInputsArgs<'a0, 'a1> {
+    pub(crate) p_ptr: *const CScopeParts,
+    pub(crate) plan_ptr: *const CPlanSnapshot,
+    pub(crate) m_ptr: *const SiftScopeMetaC,
+    pub(crate) partitions: *mut CPlanPartition,
+    pub(crate) gens: *mut u64,
+    pub(crate) named: *mut u64,
+    pub(crate) time_dirty: &'a0 mut bool,
+    pub(crate) _err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_np_fill_inputs(
-    p_ptr: *const CScopeParts,
-    plan_ptr: *const CPlanSnapshot,
-    m_ptr: *const SiftScopeMetaC,
-    partitions: *mut CPlanPartition,
-    gens: *mut u64,
-    named: *mut u64,
-    time_dirty: &mut bool,
-    _err: &mut SiftErrBuf,
+    SiftF2bNpFillInputsArgs {
+        p_ptr,
+        plan_ptr,
+        m_ptr,
+        partitions,
+        gens,
+        named,
+        time_dirty,
+        _err,
+    }: SiftF2bNpFillInputsArgs<'_, '_>,
 ) -> SiftStatus {
     let p = unsafe { &*p_ptr };
     let (sc, plan, m) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*plan_ptr, &*m_ptr) };
@@ -421,18 +451,31 @@ pub(crate) unsafe fn sift_f2b_np_lookup(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bNpDeletesArgs<'a0, 'a1, 'a2> {
+    pub(crate) p: *mut c_void,
+    pub(crate) plan: *const CPlanSnapshot,
+    pub(crate) retired_desc: *const SiftPartDesc,
+    pub(crate) at: u32,
+    pub(crate) index: u32,
+    pub(crate) part_id: u64,
+    pub(crate) sig: u64,
+    pub(crate) dead: &'a0 mut CBridgeDeletes,
+    pub(crate) ok: &'a1 mut bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_np_deletes(
-    p: *mut c_void,
-    plan: *const CPlanSnapshot,
-    retired_desc: *const SiftPartDesc,
-    at: u32,
-    index: u32,
-    part_id: u64,
-    sig: u64,
-    dead: &mut CBridgeDeletes,
-    ok: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2bNpDeletesArgs {
+        p,
+        plan,
+        retired_desc,
+        at,
+        index,
+        part_id,
+        sig,
+        dead,
+        ok,
+        err,
+    }: SiftF2bNpDeletesArgs<'_, '_, '_>,
 ) -> SiftStatus {
     let d = if !retired_desc.is_null() {
         retired_desc
@@ -464,16 +507,29 @@ pub(crate) unsafe fn sift_f2b_np_mark_unnamed(
     unsafe { sift_pg_w5b_bridge_mark_unnamed(p.cast(), old_desc, part_id, dead_idx, err) }
 }
 pub(crate) use crate::scope::store::pg::sift_pg_w5b_pdel_idx_build as sift_f2b_np_index_dead;
+pub(crate) struct SiftF2bNpSkippableArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) p_ptr: *const CScopeParts,
+    pub(crate) meta_ptr: *const SiftScopeMetaC,
+    pub(crate) entry: u32,
+    pub(crate) time_dirty: bool,
+    pub(crate) mask_ready: &'a0 mut bool,
+    pub(crate) can_prune: &'a1 mut bool,
+    pub(crate) mask: *mut CScopeReadMask,
+    pub(crate) ok: &'a2 mut bool,
+    pub(crate) _err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_np_skippable(
-    p_ptr: *const CScopeParts,
-    meta_ptr: *const SiftScopeMetaC,
-    entry: u32,
-    time_dirty: bool,
-    mask_ready: &mut bool,
-    can_prune: &mut bool,
-    mask: *mut CScopeReadMask,
-    ok: &mut bool,
-    _err: &mut SiftErrBuf,
+    SiftF2bNpSkippableArgs {
+        p_ptr,
+        meta_ptr,
+        entry,
+        time_dirty,
+        mask_ready,
+        can_prune,
+        mask,
+        ok,
+        _err,
+    }: SiftF2bNpSkippableArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let p = &*p_ptr;
@@ -484,16 +540,16 @@ pub(crate) unsafe fn sift_f2b_np_skippable(
             *mask_ready = true;
             *can_prune = !p.added_span.all && !time_dirty;
             if *can_prune {
-                sift_scope_rmask_build(
-                    meta,
-                    p.fkeys,
-                    p.nfkeys,
-                    ptr::null(),
-                    0,
-                    ptr::null(),
-                    &p.added_span,
-                    mask.cast(),
-                );
+                sift_scope_rmask_build(crate::scope::store::open_rt::SiftScopeRmaskBuildArgs {
+                    m: meta,
+                    keys: p.fkeys,
+                    nkeys: p.nfkeys,
+                    changed: ptr::null(),
+                    nchanged: 0,
+                    src: ptr::null(),
+                    span: &p.added_span,
+                    mask: mask.cast(),
+                });
             }
         }
         *ok =
@@ -501,18 +557,31 @@ pub(crate) unsafe fn sift_f2b_np_skippable(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bNpAddArgs<'a0> {
+    pub(crate) p_ptr: *mut c_void,
+    pub(crate) plan_ptr: *const CPlanSnapshot,
+    pub(crate) meta_ptr: *const SiftScopeMetaC,
+    pub(crate) entry: u32,
+    pub(crate) rdesc: *const SiftPartDesc,
+    pub(crate) at: u32,
+    pub(crate) index: u32,
+    pub(crate) part_id: u64,
+    pub(crate) dead_idx: *const c_void,
+    pub(crate) _err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_np_add(
-    p_ptr: *mut c_void,
-    plan_ptr: *const CPlanSnapshot,
-    meta_ptr: *const SiftScopeMetaC,
-    entry: u32,
-    rdesc: *const SiftPartDesc,
-    at: u32,
-    index: u32,
-    part_id: u64,
-    dead_idx: *const c_void,
-    _err: &mut SiftErrBuf,
+    SiftF2bNpAddArgs {
+        p_ptr,
+        plan_ptr,
+        meta_ptr,
+        entry,
+        rdesc,
+        at,
+        index,
+        part_id,
+        dead_idx,
+        _err,
+    }: SiftF2bNpAddArgs<'_>,
 ) -> SiftStatus {
     let meta = meta_ptr;
     let mut pe = SiftScopePartMapEntryC::default();
@@ -539,15 +608,27 @@ pub(crate) unsafe fn sift_f2b_np_add(
     }
     SiftStatus::Ok
 }
+pub(crate) struct SiftF2bNpFinishArgs<'a0, 'a1> {
+    pub(crate) p_ptr: *mut CScopeParts,
+    pub(crate) missing: u64,
+    pub(crate) skipped: bool,
+    pub(crate) bridged: bool,
+    pub(crate) pinned: bool,
+    pub(crate) mask_want: *mut u64,
+    pub(crate) dead: &'a0 mut CBridgeDeletes,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_np_finish(
-    p_ptr: *mut CScopeParts,
-    missing: u64,
-    skipped: bool,
-    bridged: bool,
-    pinned: bool,
-    mask_want: *mut u64,
-    dead: &mut CBridgeDeletes,
-    err: &mut SiftErrBuf,
+    SiftF2bNpFinishArgs {
+        p_ptr,
+        missing,
+        skipped,
+        bridged,
+        pinned,
+        mask_want,
+        dead,
+        err,
+    }: SiftF2bNpFinishArgs<'_, '_>,
 ) -> SiftStatus {
     let p = unsafe { &mut *p_ptr };
     if p.n > 1 {

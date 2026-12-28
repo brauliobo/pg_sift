@@ -36,27 +36,62 @@ pub struct DictPairLookupResult {
     pub has_multi: bool,
 }
 
+#[derive(Debug)]
+pub struct DictPairLookupBatchArgs<
+    'a0,
+    'a1,
+    'a2,
+    'a3,
+    'a4,
+    'a5,
+    'a6,
+    'a7,
+    'a8,
+    'a9,
+    'a10,
+    'a11,
+    'a12,
+> {
+    pub pidx: &'a0 [u32],
+    pub codes_out: &'a1 [u32],
+    pub m: usize,
+    pub dict_n: u32,
+    pub has_kexpr: bool,
+    pub kexpr_valid: &'a2 [u64],
+    pub attr_all_valid: bool,
+    pub attr_valid: &'a3 [u64],
+    pub attr_vals: &'a4 [i64],
+    pub pair_ht: &'a5 mut [DictPairSlot],
+    pub pair_used: &'a6 mut u32,
+    pub match_out: &'a7 mut [u32],
+    pub uniq_attr: &'a8 mut [i64],
+    pub uniq_code: &'a9 mut [u32],
+    pub uniq_slot: &'a10 mut [u32],
+    pub miss_row: &'a11 mut [u16],
+    pub miss_uid: &'a12 mut [u16],
+}
 /// Performs the open-addressing + overflow HT deduplication for a batch of `(attr, dict_code)`
 /// pairs (`pg_dict_spine.c:resolve_2key_matches` phase 1).
-#[allow(clippy::too_many_arguments)]
 pub fn dict_pair_lookup_batch(
-    pidx: &[u32],
-    codes_out: &[u32],
-    m: usize,
-    dict_n: u32,
-    has_kexpr: bool,
-    kexpr_valid: &[u64],
-    attr_all_valid: bool,
-    attr_valid: &[u64],
-    attr_vals: &[i64],
-    pair_ht: &mut [DictPairSlot],
-    pair_used: &mut u32,
-    match_out: &mut [u32],
-    uniq_attr: &mut [i64],
-    uniq_code: &mut [u32],
-    uniq_slot: &mut [u32],
-    miss_row: &mut [u16],
-    miss_uid: &mut [u16],
+    DictPairLookupBatchArgs {
+        pidx,
+        codes_out,
+        m,
+        dict_n,
+        has_kexpr,
+        kexpr_valid,
+        attr_all_valid,
+        attr_valid,
+        attr_vals,
+        pair_ht,
+        pair_used,
+        match_out,
+        uniq_attr,
+        uniq_code,
+        uniq_slot,
+        miss_row,
+        miss_uid,
+    }: DictPairLookupBatchArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> DictPairLookupResult {
     let mut ovf_ht = [0u16; 4096];
     let mut ovf_init = false;
@@ -157,17 +192,30 @@ pub fn dict_pair_lookup_batch(
     }
 }
 
+#[derive(Debug)]
+pub struct DictPairFinishBatchArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub mmatch: &'a0 [u32],
+    pub unique_keys: bool,
+    pub dim_next: &'a1 [u32],
+    pub uniq_slot: &'a2 [u32],
+    pub miss_row: &'a3 [u16],
+    pub miss_uid: &'a4 [u16],
+    pub pair_ht: &'a5 mut [DictPairSlot],
+    pub match_out: &'a6 mut [u32],
+}
 /// Commits probed `mmatch` results into `pair_ht` and scatters matches into `match_out`
 /// (`pg_dict_spine.c:resolve_2key_matches` phase 2).
 pub fn dict_pair_finish_batch(
-    mmatch: &[u32],
-    unique_keys: bool,
-    dim_next: &[u32],
-    uniq_slot: &[u32],
-    miss_row: &[u16],
-    miss_uid: &[u16],
-    pair_ht: &mut [DictPairSlot],
-    match_out: &mut [u32],
+    DictPairFinishBatchArgs {
+        mmatch,
+        unique_keys,
+        dim_next,
+        uniq_slot,
+        miss_row,
+        miss_uid,
+        pair_ht,
+        match_out,
+    }: DictPairFinishBatchArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     let mut has_multi = false;
     let nuniq = mmatch.len().min(uniq_slot.len());
@@ -230,20 +278,34 @@ pub fn gather_1key_dim_matches(
     has_multi
 }
 
+#[derive(Debug)]
+pub struct ComputeDictMapNeedsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub ncols: usize,
+    pub eused0: bool,
+    pub force_all_fact: bool,
+    pub has_rslot_elem_use: bool,
+    pub nan_refused: &'a0 [bool],
+    pub direct_slots: &'a1 [i32],
+    pub non_dict_dim_fslots: &'a2 [i32],
+    pub on_dim_rslots: &'a3 [i32],
+    pub all_rslots: &'a4 [i32],
+    pub fact_need: &'a5 mut [bool],
+}
 /// Computes `need_elem0_sv` and `fact_need[0..ncols]` from flattened slot references
 /// (`pg_dict_map.c:pg_dm_open_impl`).
-#[allow(clippy::too_many_arguments)]
 pub fn compute_dict_map_needs(
-    ncols: usize,
-    eused0: bool,
-    force_all_fact: bool,
-    has_rslot_elem_use: bool,
-    nan_refused: &[bool],
-    direct_slots: &[i32],
-    non_dict_dim_fslots: &[i32],
-    on_dim_rslots: &[i32],
-    all_rslots: &[i32],
-    fact_need: &mut [bool],
+    ComputeDictMapNeedsArgs {
+        ncols,
+        eused0,
+        force_all_fact,
+        has_rslot_elem_use,
+        nan_refused,
+        direct_slots,
+        non_dict_dim_fslots,
+        on_dim_rslots,
+        all_rslots,
+        fact_need,
+    }: ComputeDictMapNeedsArgs<'_, '_, '_, '_, '_, '_>,
 ) -> bool {
     let n = ncols.min(fact_need.len());
     let slot0 = ncols as i32;

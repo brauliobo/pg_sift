@@ -1,6 +1,8 @@
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::l0::gbuf::pin_cache::sift_r3_gbuf_single_row;
-use crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full;
+use crate::f2::storage::l0::ops::slab::append::{
+    SiftR3L0SlabReadFullArgs, sift_r3_l0_slab_read_full,
+};
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
@@ -8,7 +10,9 @@ use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::rowbuf::buf_granule::{
     sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named, sift_rowbuf_free,
 };
-use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
+use crate::f2::storage::l0::rowbuf::cluster_run::{
+    SiftR3RowbufClusterExArgs, sift_r3_rowbuf_cluster_ex,
+};
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
@@ -19,6 +23,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 unsafe fn slab_env(
     store: *const sift_pg_table::types::CSiftF2Store,
 ) -> Result<(*const c_void, *mut sift_abi::HostSnap, bool), SiftError> {
@@ -81,16 +86,29 @@ unsafe fn copy_rowbuf_filtered(
         Ok(copy)
     }
 }
+pub(crate) struct SlabReadRsArgs<'a0, 'a1, 'a2> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) store: *const sift_pg_table::types::CSiftF2Store,
+    pub(crate) part_id: u64,
+    pub(crate) head: u32,
+    pub(crate) limit: c_int,
+    pub(crate) tid: u64,
+    pub(crate) rb_out: &'a0 mut *mut c_void,
+    pub(crate) nrows_out: &'a1 mut c_int,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(super) unsafe fn slab_read_rs(
-    rel: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    part_id: u64,
-    head: u32,
-    limit: c_int,
-    tid: u64,
-    rb_out: &mut *mut c_void,
-    nrows_out: &mut c_int,
-    err: &mut SiftErrBuf,
+    SlabReadRsArgs {
+        rel,
+        store,
+        part_id,
+        head,
+        limit,
+        tid,
+        rb_out,
+        nrows_out,
+        err,
+    }: SlabReadRsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -99,19 +117,24 @@ pub(super) unsafe fn slab_read_rs(
                 sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), output, eb)
             })?;
             let mut ok_rd = false;
-            let read_res = host_result!(sift_r3_l0_slab_read_full(
-                rel,
-                part_id,
-                head,
-                rb.cast(),
-                spec.cast(),
-                snap,
-                tid,
-                ptr::null(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut ok_rd
-            ));
+            let read_res = sift_pg_base::guard::call_host(|__err| {
+                sift_r3_l0_slab_read_full(
+                    rel,
+                    part_id,
+                    head,
+                    rb.cast(),
+                    spec.cast(),
+                    snap,
+                    SiftR3L0SlabReadFullArgs {
+                        tid,
+                        want_cols: ptr::null(),
+                        pages: ptr::null_mut(),
+                        npages: ptr::null_mut(),
+                        out: &mut ok_rd,
+                        err: __err,
+                    },
+                )
+            });
             if let Err(e) = read_res {
                 sift_rowbuf_free(rb);
                 return Err(e);
@@ -147,15 +170,27 @@ pub(super) unsafe fn slab_read_rs(
         })
     }
 }
+pub(crate) struct SlabBuildPartRsArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) store: *const sift_pg_table::types::CSiftF2Store,
+    pub(crate) part_id: u64,
+    pub(crate) rb_in: *mut c_void,
+    pub(crate) copy_first: bool,
+    pub(crate) d_out: *mut CSiftPartDesc,
+    pub(crate) part_out: *mut *mut CSiftPart,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(super) unsafe fn slab_build_part_rs(
-    rel: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    part_id: u64,
-    rb_in: *mut c_void,
-    copy_first: bool,
-    d_out: *mut CSiftPartDesc,
-    part_out: *mut *mut CSiftPart,
-    err: &mut SiftErrBuf,
+    SlabBuildPartRsArgs {
+        rel,
+        store,
+        part_id,
+        rb_in,
+        copy_first,
+        d_out,
+        part_out,
+        err,
+    }: SlabBuildPartRsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -169,16 +204,16 @@ pub(super) unsafe fn slab_build_part_rs(
             if (*use_rb).n > 0 {
                 let _ = sift_rowbuf_sort(use_rb.cast(), spec.cast());
                 let (mut cross, mut moved) = (false, false);
-                sift_r3_rowbuf_cluster_ex(
-                    use_rb,
-                    spec.cast(),
-                    0,
-                    ptr::null_mut(),
-                    ptr::null(),
-                    true,
-                    &mut cross,
-                    &mut moved,
-                )?;
+                sift_r3_rowbuf_cluster_ex(SiftR3RowbufClusterExArgs {
+                    rb: use_rb,
+                    spec: spec.cast(),
+                    tier: 0,
+                    gate: ptr::null_mut(),
+                    orig_kinds: ptr::null(),
+                    allow_morton: true,
+                    cross_out: &mut cross,
+                    moved_out: &mut moved,
+                })?;
                 let part_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     f2e_slab_part(
                         rel,
@@ -231,12 +266,14 @@ pub(super) unsafe fn slab_locate_rs(
                     rb.cast(),
                     spec.cast(),
                     snap,
-                    tid,
-                    ptr::null(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    output,
-                    eb,
+                    SiftR3L0SlabReadFullArgs {
+                        tid,
+                        want_cols: ptr::null(),
+                        pages: ptr::null_mut(),
+                        npages: ptr::null_mut(),
+                        out: output,
+                        err: eb,
+                    },
                 )
             })?;
             let (nr, mut r) = ((*rb).n, 0);
@@ -247,7 +284,7 @@ pub(super) unsafe fn slab_locate_rs(
                 let mut gb = ptr::null_mut();
                 sift_r3_gbuf_single_row(rel, e.cast(), l0_head, rb, r, &mut gb)?;
                 let loc = &mut *loc_out.cast::<CSiftF2Loc>();
-                *loc = core::mem::zeroed();
+                *loc = FromZeros::new_zeroed();
                 loc.entry = *e;
                 loc.gb = gb;
                 *found_out = true;

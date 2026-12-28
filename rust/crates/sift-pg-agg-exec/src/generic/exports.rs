@@ -192,7 +192,7 @@ pub fn gen_agg_new(gen_u64: *mut c_void, aref: u64, j: usize) -> Result<*mut c_v
                 }
             }
         }
-        ga.ncols = atts.len() as c_int;
+        ga.ncols = atts.len() as i32;
         let (spec, call) = (&*ag.spec, &*ga.spec);
         for (c, &att) in atts.iter().enumerate() {
             let col = if c == 0 {
@@ -203,11 +203,11 @@ pub fn gen_agg_new(gen_u64: *mut c_void, aref: u64, j: usize) -> Result<*mut c_v
                 &call.xcol[c - 2]
             };
             let vec_idx = if c == 0 {
-                j as c_int
+                j as i32
             } else if c == 1 {
-                spec.naggs + j as c_int
+                spec.naggs + j as i32
             } else {
-                agg_xvec(spec, j) + (c as c_int) - 2
+                agg_xvec(spec, j) + (c as i32) - 2
             };
             ga.col[c] = CAggGenCol {
                 att,
@@ -240,7 +240,7 @@ pub fn gen_agg_new(gen_u64: *mut c_void, aref: u64, j: usize) -> Result<*mut c_v
             } else if native_ast::tag(pe.cast_const()) == TAG_VAR {
                 let att = var_attno(pe);
                 if let Some(pos) = atts.iter().position(|&a| a == att) {
-                    arg.col = pos as c_int;
+                    arg.col = pos as i32;
                 }
             } else {
                 arg.expr = crate::host::s1_init_expr(te_expr.cast(), ptr::null_mut())?;
@@ -252,7 +252,7 @@ pub fn gen_agg_new(gen_u64: *mut c_void, aref: u64, j: usize) -> Result<*mut c_v
                     let att = var_attno(native_ast::nth(vars.cast_const(), vi as i64) as usize
                         as *mut sift_abi::PgNode);
                     if let Some(pos) = atts.iter().position(|&a| a == att) {
-                        *buf.add(arg.nvars as usize) = pos as c_int;
+                        *buf.add(arg.nvars as usize) = pos as i32;
                         arg.nvars += 1;
                     }
                 }

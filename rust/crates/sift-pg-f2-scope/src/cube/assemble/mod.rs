@@ -4,17 +4,19 @@ use crate::f2::cube::abi::{
     SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
     SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_L1_OFF64, SIFT_SMETA_NATIVE_V3, SIFT_SMETA_NULL_FILTERED,
     SIFT_SMETA_OFF64, SIFT_SMETA_PART_ALIGNED, SIFT_TOPK_COMPACT_GRANS, SiftCubeKeyPlanC,
-    SiftEmitC, SiftJoinSrcC, SiftPartContribWriterC, SiftPcontribCursorC, SiftRefreshJobSnapC,
-    SiftRefreshSpecInfoC, SiftScopeDirtyC, SiftScopeGranMaskC, SiftScopeGranRangeC,
-    SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
-    SiftScopePoolC, SiftScopeSectionC, SiftSliceSwapC, StringInfoDataC, sift_f2a_allocset_create,
-    sift_f2a_bytes_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset, sift_f2a_mcxt_switch,
-    sift_f2a_phase_visit_refresh, sift_f2a_ranked_ref_cb, sift_f2a_rjob_add_stats,
-    sift_f2a_rjob_get, sift_f2a_rjob_set_base_order, sift_f2a_rjob_spec_info,
-    sift_f2a_rjob_subbuild, sift_f2a_scope_node_at, sift_f2a_scope_ring_depth,
-    sift_f2a_sec_cursor_cb, sift_f2a_topk_read_blocks_fn,
+    SiftEmitC, SiftF2aRjobSubbuildArgs, SiftJoinSrcC, SiftPartContribWriterC, SiftPcontribCursorC,
+    SiftRefreshJobSnapC, SiftRefreshSpecInfoC, SiftScopeDirtyC, SiftScopeGranMaskC,
+    SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC,
+    SiftScopeL2RootC, SiftScopeMetaC, SiftScopePoolC, SiftScopeSectionC, SiftSliceSwapC,
+    StringInfoDataC, sift_f2a_allocset_create, sift_f2a_bytes_read, sift_f2a_mcxt_delete,
+    sift_f2a_mcxt_reset, sift_f2a_mcxt_switch, sift_f2a_phase_visit_refresh,
+    sift_f2a_ranked_ref_cb, sift_f2a_rjob_add_stats, sift_f2a_rjob_get,
+    sift_f2a_rjob_set_base_order, sift_f2a_rjob_spec_info, sift_f2a_rjob_subbuild,
+    sift_f2a_scope_node_at, sift_f2a_scope_ring_depth, sift_f2a_sec_cursor_cb,
+    sift_f2a_topk_read_blocks_fn,
 };
 use crate::f2::cube::assemble_em::{
+    SiftRsF2aRefreshPartLocalEmArgs, SiftRsF2aRefreshPartialEmArgs, SiftRsF2aRefreshTryPatchArgs,
     sift_rs_f2a_refresh_part_local_em, sift_rs_f2a_refresh_partial_em,
     sift_rs_f2a_refresh_try_patch,
 };
@@ -23,14 +25,17 @@ use crate::f2::cube::emit_stream::{
     sift_rs_f2a_emit_stream_finish,
 };
 use crate::f2::cube::ent_month_read::{sift_rs_f2a_em_has_unowned, sift_rs_f2a_em_merge_sections};
-use crate::f2::cube::join::{sift_rs_f2a_join_key_stream, sift_rs_f2a_join_rec_copy_stream};
+use crate::f2::cube::join::{
+    SiftRsF2aJoinKeyStreamArgs, sift_rs_f2a_join_key_stream, sift_rs_f2a_join_rec_copy_stream,
+};
 use crate::f2::cube::kept::{
     sift_refresh_pool_inline, sift_rs_f2a_refresh_kept_load, sift_rs_f2a_refresh_kept_spool,
 };
 use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn seek_fresh_key_st(
     fresh: *const SiftScopeMetaC,
     fresh_ik: &mut u32,
@@ -71,6 +76,17 @@ pub(super) struct PeekStep {
     pub(super) st: SiftStatus,
     pub(super) take_left: bool,
 }
+pub(super) struct PeekMergeStepArgs {
+    pub(super) key_cx: *mut HostMemCtx,
+    pub(super) err: *mut SiftErrBuf,
+}
+impl PeekMergeStepArgs {
+    #[inline(always)]
+    pub(super) fn new(key_cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> Self {
+        Self { key_cx, err }
+    }
+}
+
 pub(super) unsafe fn peek_merge_step(
     meta: *const SiftScopeMetaC,
     idx: u32,
@@ -78,8 +94,7 @@ pub(super) unsafe fn peek_merge_step(
     buf: &mut SiftScopeL2RootC,
     ip: u32,
     snap: &SiftRefreshJobSnapC,
-    key_cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    PeekMergeStepArgs { key_cx, err }: PeekMergeStepArgs,
 ) -> Result<(bool, PeekStep), SiftStatus> {
     unsafe {
         let has = idx < nkeys;
@@ -100,31 +115,44 @@ pub(super) unsafe fn peek_merge_step(
         ))
     }
 }
+pub(crate) struct JoinKeyPlainArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) dst: *mut SiftEmitStreamState,
+    pub(crate) job: &'a0 crate::cube::abi::RustRefreshJob,
+    pub(crate) fresh: *const SiftScopeMetaC,
+    pub(crate) kp: &'a1 SiftCubeKeyPlanC,
+    pub(crate) old_ord: u32,
+    pub(crate) fbuf: Option<&'a2 SiftScopeL2RootC>,
+    pub(crate) wide: bool,
+    pub(crate) emitted: &'a3 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn join_key_plain(
-    dst: *mut SiftEmitStreamState,
-    job: &crate::cube::abi::RustRefreshJob,
-    fresh: *const SiftScopeMetaC,
-    kp: &SiftCubeKeyPlanC,
-    old_ord: u32,
-    fbuf: Option<&SiftScopeL2RootC>,
-    wide: bool,
-    emitted: &mut bool,
-    err: *mut SiftErrBuf,
+    JoinKeyPlainArgs {
+        dst,
+        job,
+        fresh,
+        kp,
+        old_ord,
+        fbuf,
+        wide,
+        emitted,
+        err,
+    }: JoinKeyPlainArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        sift_rs_f2a_refresh_join_key_stream(
-            dst,
+        sift_rs_f2a_refresh_join_key_stream(SiftRsF2aRefreshJoinKeyStreamArgs {
+            st: dst,
             job,
             fresh,
-            kp,
-            old_ord,
-            fbuf.map_or(ptr::null(), ptr::from_ref),
+            plan: kp,
+            o_ord: old_ord,
+            froot: fbuf.map_or(ptr::null(), ptr::from_ref),
             wide,
-            ptr::null(),
-            ptr::null_mut(),
-            emitted,
+            ref_fn: ptr::null(),
+            ref_arg: ptr::null_mut(),
+            emitted_out: emitted,
             err,
-        )
+        })
     }
 }
 pub(crate) unsafe fn merge_mpost_checked(
@@ -164,16 +192,18 @@ pub(super) unsafe fn copy_key_and_pcontrib(
         ));
         if let Some((w, out_ord, pcur)) = pcw {
             return crate::f2::cube::part_contrib::sift_rs_f2a_pcw_copy_key_filtered(
-                w,
-                out_ord,
-                src_meta,
-                src_root,
-                src_ord,
-                ptr::null(),
-                0,
-                pcur,
-                true,
-                err,
+                crate::f2::cube::part_contrib::SiftRsF2aPcwCopyKeyFilteredArgs {
+                    w,
+                    dst_ord: out_ord,
+                    src: src_meta,
+                    src_root,
+                    src_ord,
+                    skip_parts: ptr::null(),
+                    nskip: 0,
+                    cur: pcur,
+                    skip_single_part: true,
+                    err,
+                },
             );
         }
         SiftStatus::Ok
@@ -189,16 +219,16 @@ use crate::f2::cube::object::{
 use crate::f2::cube::opt_stream::sift_rs_f2a_opt_writers_seed;
 use crate::f2::cube::pairmap::spm_key_ordinal_res;
 use crate::f2::cube::part_contrib::{
-    sift_rs_f2a_pcontrib_cursor_init, sift_rs_f2a_pcw_add_bytes, sift_rs_f2a_pcw_close,
-    sift_rs_f2a_pcw_copy_key_filtered, sift_rs_f2a_pcw_finish, sift_rs_f2a_pcw_init_budget,
-    sift_scope_parts_base_order,
+    SiftRsF2aPcwCopyKeyFilteredArgs, sift_rs_f2a_pcontrib_cursor_init, sift_rs_f2a_pcw_add_bytes,
+    sift_rs_f2a_pcw_close, sift_rs_f2a_pcw_copy_key_filtered, sift_rs_f2a_pcw_finish,
+    sift_rs_f2a_pcw_init_budget, sift_scope_parts_base_order,
 };
 use crate::f2::cube::pool::{
     sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_borrow,
     sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_init_entries, sift_scpool_close,
     sift_scpool_section,
 };
-use crate::f2::cube::repair_plan::sift_rs_f2a_plan_key_repair;
+use crate::f2::cube::repair_plan::{SiftRsF2aPlanKeyRepairArgs, sift_rs_f2a_plan_key_repair};
 use crate::f2::cube::row_delta::sift_scope_slice_swaps;
 use crate::f2::cube::{palloc, palloc_huge, pfree, repalloc_or_alloc, set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
@@ -283,19 +313,33 @@ fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aPlanDropsExArgs<'a0> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    pub(crate) pm: *const crate::f2::cube::abi::SiftScopePairMapC,
+    pub(crate) dirty: *const SiftScopeDirtyC,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) retired: *const SiftScopeGranRangeC,
+    pub(crate) nretired: u32,
+    pub(crate) p: *mut SiftCubeKeyPlanC,
+    pub(crate) sub_granules: *mut u64,
+    pub(crate) job: *mut crate::cube::abi::RustRefreshJob,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
-    old: *const SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *const crate::f2::cube::abi::SiftScopePairMapC,
-    dirty: *const SiftScopeDirtyC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    retired: *const SiftScopeGranRangeC,
-    nretired: u32,
-    p: *mut SiftCubeKeyPlanC,
-    sub_granules: *mut u64,
-    job: *mut crate::cube::abi::RustRefreshJob,
-    err: &mut SiftErrBuf,
+    SiftRsF2aPlanDropsExArgs {
+        old,
+        spec,
+        pm,
+        dirty,
+        src,
+        retired,
+        nretired,
+        p,
+        sub_granules,
+        job,
+        err,
+    }: SiftRsF2aPlanDropsExArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let pr = &mut *p;
@@ -316,7 +360,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
         ));
         sift_f2a_mcxt_switch(repair_cx);
         let (mut exact_grans, mut after_part_grans) = (0u64, 0u64);
-        let st = sift_rs_f2a_plan_key_repair(
+        let st = sift_rs_f2a_plan_key_repair(SiftRsF2aPlanKeyRepairArgs {
             old,
             spec,
             pm,
@@ -326,10 +370,10 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             nretired,
             p,
             sub_granules,
-            &mut exact_grans,
-            &mut after_part_grans,
+            exact_grans_out: &mut exact_grans,
+            after_part_grans_out: &mut after_part_grans,
             err,
-        );
+        });
         sift_f2a_mcxt_switch(cx);
         if !st.is_ok() {
             sift_f2a_mcxt_delete(repair_cx);
@@ -501,25 +545,39 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aRefreshJoinKeyStreamArgs<'a0, 'a1> {
+    pub(crate) st: *mut SiftEmitStreamState,
+    pub(crate) job: &'a0 crate::cube::abi::RustRefreshJob,
+    pub(crate) fresh: *const SiftScopeMetaC,
+    pub(crate) plan: *const SiftCubeKeyPlanC,
+    pub(crate) o_ord: u32,
+    pub(crate) froot: *const SiftScopeL2RootC,
+    pub(crate) wide: bool,
+    pub(crate) ref_fn: *const c_void,
+    pub(crate) ref_arg: *mut c_void,
+    pub(crate) emitted_out: &'a1 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
-    st: *mut SiftEmitStreamState,
-    job: &crate::cube::abi::RustRefreshJob,
-    fresh: *const SiftScopeMetaC,
-    plan: *const SiftCubeKeyPlanC,
-    o_ord: u32,
-    froot: *const SiftScopeL2RootC,
-    wide: bool,
-    ref_fn: *const c_void,
-    ref_arg: *mut c_void,
-    emitted_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aRefreshJoinKeyStreamArgs {
+        st,
+        job,
+        fresh,
+        plan,
+        o_ord,
+        froot,
+        wide,
+        ref_fn,
+        ref_arg,
+        emitted_out,
+        err,
+    }: SiftRsF2aRefreshJoinKeyStreamArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
+        let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let snap = {
-            sift_f2a_rjob_get(job, snap.as_mut_ptr());
-            snap.assume_init()
+            sift_f2a_rjob_get(job, &raw mut snap);
+            snap
         };
         let (pl, oldr, sub_nkeys) = (&*plan, &*snap.old, (*snap.sub).nkeys);
         let old_meta = if pl.from_overlay {
@@ -563,21 +621,21 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
         for r in 0..oldr.ntopk_rings {
             depth[r as usize] = sift_f2a_scope_ring_depth(&*snap.spec_ptr, sub_nkeys, r);
         }
-        sift_rs_f2a_join_key_stream(
+        sift_rs_f2a_join_key_stream(SiftRsF2aJoinKeyStreamArgs {
             st,
-            &*snap.spec_ptr,
-            pl.key,
-            src.as_ptr(),
-            2,
-            depth.as_ptr(),
-            oldr.ntopk_rings,
+            spec: &*snap.spec_ptr,
+            key: pl.key,
+            src_ptr: src.as_ptr(),
+            nsrc: 2,
+            depth: depth.as_ptr(),
+            nrings: oldr.ntopk_rings,
             wide,
-            false,
+            coalesce_nodes: false,
             ref_fn,
             ref_arg,
             emitted_out,
             err,
-        )
+        })
     }
 }
 pub(crate) struct SliceRank {

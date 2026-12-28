@@ -18,6 +18,7 @@ pub struct CSiftAggStrIn {
     pub p: *const u8,
     pub len: u32,
 }
+sift_pg_base::from_zeros!(CSiftAggStrIn);
 /// C-ABI mirror of `SiftAggAccIn` (`src/agg/ext.h`, size 48).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -31,6 +32,7 @@ pub struct CSiftAggAccIn {
     pub _pad: [u8; 3],
     pub aux: i64,
 }
+sift_pg_base::from_zeros!(CSiftAggAccIn);
 #[derive(Debug)]
 pub struct RsAggBulk {
     pub open: bool,

@@ -1,7 +1,7 @@
 use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC};
 use crate::scope::exec::run::abi::CSiftScopeDimExt;
 use crate::scope::exec::run::core::switch_cx;
-use crate::scope::exec::run::exec::{emit_lookup_bucket, emit_zero_row};
+use crate::scope::exec::run::exec::{EmitLookupBucketArgs, emit_lookup_bucket, emit_zero_row};
 use crate::scope::exec::run::pg::{
     child_next, css_meta, cstring_to_text, datum_copy, eq2_coll, hash1_coll, init_and_eval_expr,
     list_nth, list_str, pg_mcxt_create, pg_mcxt_delete, scope_dict_text, scope_view, slot_col,
@@ -151,21 +151,37 @@ pub(crate) unsafe fn pg_lookup_begin_table(
     *ok_out = ok;
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct PgLookupNextRowArgs<'a0, 'a1, 'a2> {
+    pub(crate) ptr: *mut LookupPgCtx,
+    pub(crate) sp_p: *const CScopeSpec,
+    pub(crate) k: i32,
+    pub(crate) map_keys: *const Datum,
+    pub(crate) nmap: i32,
+    pub(crate) ik: *mut i64,
+    pub(crate) tk: *mut Datum,
+    pub(crate) ov: *mut Datum,
+    pub(crate) on: *mut bool,
+    pub(crate) used_bytes: &'a0 mut usize,
+    pub(crate) budget: usize,
+    pub(crate) status_out: &'a1 mut i32,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn pg_lookup_next_row(
-    ptr: *mut LookupPgCtx,
-    sp_p: *const CScopeSpec,
-    k: i32,
-    map_keys: *const Datum,
-    nmap: i32,
-    ik: *mut i64,
-    tk: *mut Datum,
-    ov: *mut Datum,
-    on: *mut bool,
-    used_bytes: &mut usize,
-    budget: usize,
-    status_out: &mut i32,
-    err: &mut SiftErrBuf,
+    PgLookupNextRowArgs {
+        ptr,
+        sp_p,
+        k,
+        map_keys,
+        nmap,
+        ik,
+        tk,
+        ov,
+        on,
+        used_bytes,
+        budget,
+        status_out,
+        err,
+    }: PgLookupNextRowArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (ctx, sp) = (&*ptr, &*sp_p);
@@ -297,15 +313,27 @@ pub(crate) unsafe fn pg_lookup_init_groups(
         }
     }
 }
+pub(crate) struct PgLookupEvalMapNullArgs<'a0, 'a1, 'a2> {
+    pub(crate) ptr: *mut LookupPgCtx,
+    pub(crate) css: *mut sift_abi::PgCustomScanState,
+    pub(crate) _sp: *const c_void,
+    pub(crate) s: i32,
+    pub(crate) _ms: i32,
+    pub(crate) v_out: &'a0 mut Datum,
+    pub(crate) n_out: &'a1 mut bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn pg_lookup_eval_map_null(
-    ptr: *mut LookupPgCtx,
-    css: *mut sift_abi::PgCustomScanState,
-    _sp: *const c_void,
-    s: i32,
-    _ms: i32,
-    v_out: &mut Datum,
-    n_out: &mut bool,
-    err: &mut SiftErrBuf,
+    PgLookupEvalMapNullArgs {
+        ptr,
+        css,
+        _sp,
+        s,
+        _ms,
+        v_out,
+        n_out,
+        err,
+    }: PgLookupEvalMapNullArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let ctx = &mut *ptr;
@@ -442,7 +470,18 @@ pub(crate) unsafe fn pg_lookup_emit_zero(
         Err(st) => st,
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct PgLookupEmitBucketArgs {
+    pub(crate) bucket: i32,
+    pub(crate) member_id: i64,
+    pub(crate) dv: *const Datum,
+    pub(crate) dn: *const bool,
+    pub(crate) lv: *const Datum,
+    pub(crate) ln: *const bool,
+    pub(crate) aggs: *const ScopeAggAccC,
+    pub(crate) _emit_fn: *const c_void,
+    pub(crate) arg: *mut sift_abi::PgCustomScanState,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn pg_lookup_emit_bucket(
     sp_p: *const CScopeSpec,
     ext_p: *const CSiftScopeDimExt,
@@ -450,16 +489,18 @@ pub(crate) unsafe fn pg_lookup_emit_bucket(
     grain: u32,
     float_meas: SiftMeasMaskC,
     grp_rep: i32,
-    bucket: i32,
-    member_id: i64,
-    dv: *const Datum,
-    dn: *const bool,
-    lv: *const Datum,
-    ln: *const bool,
-    aggs: *const ScopeAggAccC,
-    _emit_fn: *const c_void,
-    arg: *mut sift_abi::PgCustomScanState,
-    err: *mut SiftErrBuf,
+    PgLookupEmitBucketArgs {
+        bucket,
+        member_id,
+        dv,
+        dn,
+        lv,
+        ln,
+        aggs,
+        _emit_fn,
+        arg,
+        err,
+    }: PgLookupEmitBucketArgs,
 ) -> SiftStatus {
     unsafe {
         let sp = &*sp_p;
@@ -470,28 +511,58 @@ pub(crate) unsafe fn pg_lookup_emit_bucket(
         let ln_sl = crate::guard::opt_slice(ln, sp.nlookup_groups.max(0) as usize);
         let aggs_sl = crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize);
         match emit_lookup_bucket(
-            arg, sp, ext, key, grain, float_meas, grp_rep, bucket, member_id, dv_sl, dn_sl, lv_sl,
-            ln_sl, aggs_sl, err,
+            arg,
+            sp,
+            ext,
+            key,
+            grain,
+            float_meas,
+            EmitLookupBucketArgs {
+                grp_rep,
+                bucket,
+                member_id,
+                dv: dv_sl,
+                dn: dn_sl,
+                lv: lv_sl,
+                ln: ln_sl,
+                aggs: aggs_sl,
+                err,
+            },
         ) {
             Ok(()) => SiftStatus::Ok,
             Err(st) => st,
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct PgScopeReadMemberCbArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) sc: *mut sift_abi::HostScope,
+    pub(crate) sp: *const CScopeSpec,
+    pub(crate) grain: u32,
+    pub(crate) w: &'a0 ScopeMonthWindowC,
+    pub(crate) key: i64,
+    pub(crate) cb_fn: unsafe extern "C" fn(*mut c_void, *const SiftScopeCubeAccC, i64, i32),
+    pub(crate) cb_arg: *mut c_void,
+    pub(crate) keys_read: &'a1 mut u64,
+    pub(crate) inexact: &'a2 mut bool,
+    pub(crate) fallback: &'a3 mut *const c_char,
+    pub(crate) ok_out: &'a4 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn pg_scope_read_member_cb(
-    sc: *mut sift_abi::HostScope,
-    sp: *const CScopeSpec,
-    grain: u32,
-    w: &ScopeMonthWindowC,
-    key: i64,
-    cb_fn: unsafe extern "C" fn(*mut c_void, *const SiftScopeCubeAccC, i64, i32),
-    cb_arg: *mut c_void,
-    keys_read: &mut u64,
-    inexact: &mut bool,
-    fallback: &mut *const c_char,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    PgScopeReadMemberCbArgs {
+        sc,
+        sp,
+        grain,
+        w,
+        key,
+        cb_fn,
+        cb_arg,
+        keys_read,
+        inexact,
+        fallback,
+        ok_out,
+        err,
+    }: PgScopeReadMemberCbArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (mut kr, mut inex) = (*keys_read, *inexact);

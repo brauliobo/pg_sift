@@ -6,7 +6,6 @@ use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_agg_plan::plan::maint::inspect::SIFT_MEM_SOFT_PCT;
-use sift_pg_base::host_result;
 const SIFT_SCOPE_DUE_MAX_ROWS: u64 = 2_000_000;
 use crate::f2::consts::SIFT_SCOPE_DUE_PAIR_EDITS;
 use crate::f2::scope::common::{SIFT_SCOPE_FRESH, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS};
@@ -63,10 +62,11 @@ use crate::scope::store::cow::root::sift_f2s_obj_limit;
 use crate::scope::store::over::rt::sift_f2s_overlay_rows;
 use crate::scope::store::pg_leaf::sift_pg_mcxt_allocated as sift_f2b_hook_mcxt_allocated;
 use crate::scope::store::refresh::rt::{
-    sift_f2b_hook_budget_attach, sift_f2b_hook_budget_bind_spec,
-    sift_f2b_hook_budget_limit_or_members, sift_f2b_hook_budget_log_slice,
-    sift_f2b_hook_budget_member_cap_env, sift_f2b_hook_budget_pair_cap_base,
-    sift_f2b_hook_input_slice_budget_run, sift_f2b_hook_temp_file_limit,
+    SiftF2bHookInputSliceBudgetRunArgs, sift_f2b_hook_budget_attach,
+    sift_f2b_hook_budget_bind_spec, sift_f2b_hook_budget_limit_or_members,
+    sift_f2b_hook_budget_log_slice, sift_f2b_hook_budget_member_cap_env,
+    sift_f2b_hook_budget_pair_cap_base, sift_f2b_hook_input_slice_budget_run,
+    sift_f2b_hook_temp_file_limit,
 };
 /* ---- 1. refresh_diff.c ---- */
 #[inline]
@@ -333,15 +333,18 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
         if cap == 0 {
             return Ok(());
         }
-        host_result!(sift_f2b_hook_input_slice_budget_run(
-            rel,
-            full,
-            mr,
-            cap,
-            partial_out,
-            total_out,
-            out_ptr
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            sift_f2b_hook_input_slice_budget_run(SiftF2bHookInputSliceBudgetRunArgs {
+                rel,
+                full,
+                mr,
+                cap,
+                partial_out,
+                total_out,
+                out_ptr,
+                err: __err,
+            })
+        })
     }
 }
 pub(crate) use crate::scope::store::refresh::rt::sift_f2b_hook_request_refresh_run as sift_rs_f2b_request_refresh;

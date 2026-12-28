@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_refresh_run(
     job: *mut crate::cube::abi::RustRefreshJob,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -7,12 +8,12 @@ pub unsafe fn sift_rs_f2a_refresh_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
-        let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
+        let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
+        let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (mut snap, sinfo) = {
-            sift_f2a_rjob_get(&*job, snap.as_mut_ptr());
-            sift_f2a_rjob_spec_info(job, sinfo.as_mut_ptr());
-            (snap.assume_init(), sinfo.assume_init())
+            sift_f2a_rjob_get(&*job, &raw mut snap);
+            sift_f2a_rjob_spec_info(job, &raw mut sinfo);
+            (snap, sinfo)
         };
         let old = snap.old;
         let oldr = &*old;
@@ -134,37 +135,36 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         };
         let pool_inline = sift_refresh_pool_inline(&*snap.spec_ptr);
         let own_scratch = sinfo.scratch.is_null();
-        let mut scratch_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
+        let mut scratch_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut rebuilt = crate::f2::cube::empty_section();
-        let st = sift_f2a_rjob_subbuild(
+        let st = sift_f2a_rjob_subbuild(SiftF2aRjobSubbuildArgs {
             job,
             src,
-            &mask,
-            base + snap.new_l0_slices,
+            mask: &mask,
+            slice_base: base + snap.new_l0_slices,
             pool_inline,
             stats,
-            scratch_pool.as_mut_ptr(),
-            &mut rebuilt,
+            scratch_pool: &raw mut scratch_pool,
+            rebuilt_out: &mut rebuilt,
             err,
-        );
+        });
         pfree(mgidx);
         if !st.is_ok() {
             pfree(swap);
             if own_scratch {
-                sift_scpool_close(scratch_pool.as_mut_ptr());
+                sift_scpool_close(&raw mut scratch_pool);
             }
             sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
             pfree(base_order);
             return st;
         }
-        let mut fresh = MaybeUninit::<SiftScopeMetaC>::zeroed();
+        let mut fresh: SiftScopeMetaC = FromZeros::new_zeroed();
         let mut open_ok = false;
-        let st =
-            sift_rs_f2a_scope_meta_open_range(fresh.as_mut_ptr(), &rebuilt, 0, &mut open_ok, err);
+        let st = sift_rs_f2a_scope_meta_open_range(&raw mut fresh, &rebuilt, 0, &mut open_ok, err);
         if !st.is_ok() || !open_ok {
             pfree(swap);
             if own_scratch {
-                sift_scpool_close(scratch_pool.as_mut_ptr());
+                sift_scpool_close(&raw mut scratch_pool);
             }
             sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
             pfree(base_order);
@@ -178,22 +178,22 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 )
             };
         }
-        let fresh = fresh.assume_init_mut();
+        let fresh = &mut fresh;
         let cur_cx = sift_host_current_mcxt();
-        let mut pool = MaybeUninit::<SiftScopePoolC>::zeroed();
-        let mut entries_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
+        let mut pool: SiftScopePoolC = FromZeros::new_zeroed();
+        let mut entries_pool: SiftScopePoolC = FromZeros::new_zeroed();
         crate::try_status!(sift_rs_f2a_scpool_init(
-            pool.as_mut_ptr(),
+            &raw mut pool,
             cur_cx,
             pool_inline,
             err
         ));
         crate::try_status!(sift_rs_f2a_scpool_init_entries(
-            entries_pool.as_mut_ptr(),
+            &raw mut entries_pool,
             cur_cx,
             err
         ));
-        let (pool, entries_pool) = (pool.assume_init_mut(), entries_pool.assume_init_mut());
+        let (pool, entries_pool) = (&mut pool, &mut entries_pool);
         pool.borrow_source = if !sinfo.output.is_null() {
             (*sinfo.output).borrow_source
         } else {
@@ -305,9 +305,9 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             ));
             nentries += 1;
         }
-        let mut em = MaybeUninit::<SiftEmitC>::zeroed();
+        let mut em: SiftEmitC = FromZeros::new_zeroed();
         let em = {
-            let p = em.assume_init_mut();
+            let p = &mut em;
             p.hdr = oldr.hdr;
             p.hdr.flags =
                 (p.hdr.flags & !SIFT_SMETA_DICT64) | (fresh.hdr.flags & SIFT_SMETA_DICT64);
@@ -385,22 +385,8 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         }
         let mut fast_done = false;
         crate::try_status!(sift_rs_f2a_refresh_try_patch(
-            job,
-            old,
-            fresh,
-            em,
-            renumber,
-            track_pcontrib,
-            wide,
-            pool_inline,
-            &mut fast_done,
-            err,
-        ));
-        if !fast_done {
-            crate::try_status!(super::delta_journal::refresh_try_delta_journal(
+            SiftRsF2aRefreshTryPatchArgs {
                 job,
-                &snap,
-                &sinfo,
                 old,
                 fresh,
                 em,
@@ -408,8 +394,26 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 track_pcontrib,
                 wide,
                 pool_inline,
-                &mut fast_done,
-                err,
+                patched_out: &mut fast_done,
+                err
+            }
+        ));
+        if !fast_done {
+            crate::try_status!(super::delta_journal::refresh_try_delta_journal(
+                super::delta_journal::RefreshTryDeltaJournalArgs {
+                    job,
+                    snap: &snap,
+                    sinfo: &sinfo,
+                    old,
+                    fresh,
+                    em,
+                    renumber,
+                    track_pcontrib,
+                    wide,
+                    pool_inline,
+                    used_out: &mut fast_done,
+                    err
+                }
             ));
         }
         if fast_done {
@@ -418,7 +422,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             let mut eb_c = SiftErrBuf::default();
             let _ = sift_rs_f2a_scope_meta_close(fresh, &mut eb_c);
             if own_scratch {
-                sift_scpool_close(scratch_pool.as_mut_ptr());
+                sift_scpool_close(&raw mut scratch_pool);
             }
             sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
             pfree(base_order);
@@ -445,7 +449,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             live_granules,
             cur_cx,
             own_scratch,
-            scratch_pool: scratch_pool.as_mut_ptr(),
+            scratch_pool: &raw mut scratch_pool,
             base_order,
             err,
         })

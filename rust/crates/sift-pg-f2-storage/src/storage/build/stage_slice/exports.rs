@@ -35,18 +35,31 @@ pub unsafe fn sift_stage_find_split_perm(
         let b_s = raw_slice(bound, SIFT_BOUND_BYTES);
         let mut b_arr = [0u8; SIFT_BOUND_BYTES];
         b_arr.copy_from_slice(b_s);
-        stage_find_split_perm(keys, perm_s, lo.max(0) as usize, hi.max(0) as usize, &b_arr) as c_int
+        stage_find_split_perm(keys, perm_s, lo.max(0) as usize, hi.max(0) as usize, &b_arr) as i32
     }
 }
+#[derive(Debug)]
+pub struct SiftR3StageAppendSlicePermArgs {
+    pub rb: *const CRowBuf,
+    pub perm: *const c_int,
+    pub lo: c_int,
+    pub hi: c_int,
+    pub dels: *const CSliceStageDel,
+    pub ndels: c_int,
+    pub out: *mut CStringInfoData,
+    pub raw_len_out: *mut usize,
+}
 pub unsafe fn sift_r3_stage_append_slice_perm(
-    rb: *const CRowBuf,
-    perm: *const c_int,
-    lo: c_int,
-    hi: c_int,
-    dels: *const CSliceStageDel,
-    ndels: c_int,
-    out: *mut CStringInfoData,
-    raw_len_out: *mut usize,
+    SiftR3StageAppendSlicePermArgs {
+        rb,
+        perm,
+        lo,
+        hi,
+        dels,
+        ndels,
+        out,
+        raw_len_out,
+    }: SiftR3StageAppendSlicePermArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let l = append_slice_perm_impl(&*rb, perm, lo, hi, dels, ndels, &mut *out)?;
@@ -117,17 +130,17 @@ pub unsafe fn sift_r3_stage_stream_chunk(
         return Ok(());
     }
     let (mut raw, mut comp_tmp, mut payload) = (Vec::new(), Vec::new(), Vec::new());
-    let hdr = encode_chunk(
-        rb_ref,
-        None,
-        0,
-        rb_ref.n.max(0) as usize,
-        0,
-        del_s,
-        &mut raw,
-        &mut comp_tmp,
-        &mut payload,
-    );
+    let hdr = encode_chunk(crate::storage::build::stage_slice::EncodeChunkArgs {
+        rb: rb_ref,
+        perm: None,
+        lo: 0,
+        hi: rb_ref.n.max(0) as usize,
+        row_base: 0,
+        dels: del_s,
+        raw: &mut raw,
+        comp_tmp: &mut comp_tmp,
+        payloads: &mut payload,
+    });
     let hsz = core::mem::size_of::<CStageChunkHdr>();
     buffile_write_raw(out, (&raw const hdr).cast(), hsz)?;
     buffile_write_raw(out, payload.as_ptr(), payload.len())?;

@@ -1,9 +1,9 @@
 use crate::f2::cube::abi::{
-    SIFT_SCOPE_UNASSIGNED_KEY, SiftScopeDirtyC, SiftScopeMemberKeyC, SiftScopeMemberSpanC,
-    SiftScopeOwnersC, SiftScopePairMapC, sift_f2a_probe_bump_lookups, sift_f2a_probe_close,
-    sift_f2a_probe_key_at, sift_f2a_probe_lookup_member, sift_f2a_probe_lower_bound,
-    sift_f2a_probe_member_at, sift_f2a_probe_meta, sift_f2a_probe_ordinal_at,
-    sift_f2a_probe_range_hits,
+    SIFT_SCOPE_UNASSIGNED_KEY, SiftF2aProbeMetaArgs, SiftScopeDirtyC, SiftScopeMemberKeyC,
+    SiftScopeMemberSpanC, SiftScopeOwnersC, SiftScopePairMapC, sift_f2a_probe_bump_lookups,
+    sift_f2a_probe_close, sift_f2a_probe_key_at, sift_f2a_probe_lookup_member,
+    sift_f2a_probe_lower_bound, sift_f2a_probe_member_at, sift_f2a_probe_meta,
+    sift_f2a_probe_ordinal_at, sift_f2a_probe_range_hits,
 };
 use crate::f2::cube::{palloc, palloc_huge, pfree};
 use core::cmp::Ordering;
@@ -116,17 +116,17 @@ pub(super) unsafe fn probe_meta(probe: *const c_void) -> ProbeMeta {
         has_range_hits: false,
     };
     unsafe {
-        sift_f2a_probe_meta(
+        sift_f2a_probe_meta(SiftF2aProbeMetaArgs {
             probe,
-            &mut m.nsingle,
-            &mut m.repeat,
-            &mut m.has_multi,
-            &mut m.lazy_keys,
-            &mut m.first_multi,
-            &mut m.has_lower_bound,
-            &mut m.has_lookup_member,
-            &mut m.has_range_hits,
-        );
+            nsingle: &mut m.nsingle,
+            repeat: &mut m.repeat,
+            has_multi: &mut m.has_multi,
+            lazy_keys: &mut m.lazy_keys,
+            first_multi: &mut m.first_multi,
+            has_lower_bound: &mut m.has_lower_bound,
+            has_lookup_member: &mut m.has_lookup_member,
+            has_range_hits: &mut m.has_range_hits,
+        });
     }
     m
 }

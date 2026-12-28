@@ -30,7 +30,7 @@ use crate::f2::cube::part_contrib_codec::load_cold;
 use crate::f2::cube::route::{sift_rs_f2a_scope_member_keys, sift_rs_f2a_scope_member_keys_exact};
 use crate::f2::cube::{palloc, pfree, set_err_hint};
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
@@ -366,18 +366,31 @@ fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: *mut i64) -
         n
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aScopeDirtyRowsArgs<'a0> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) pm: *mut SiftScopePairMapC,
+    pub(crate) members: *const i64,
+    pub(crate) nm: u32,
+    pub(crate) held: *const SiftScopeRowHitC,
+    pub(crate) nh: u32,
+    pub(crate) whole: bool,
+    pub(crate) out: *mut *mut SiftScopeDirtyC,
+    pub(crate) n_out: *mut u32,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
-    old: *const SiftScopeMetaC,
-    pm: *mut SiftScopePairMapC,
-    members: *const i64,
-    nm: u32,
-    held: *const SiftScopeRowHitC,
-    nh: u32,
-    whole: bool,
-    out: *mut *mut SiftScopeDirtyC,
-    n_out: *mut u32,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeDirtyRowsArgs {
+        old,
+        pm,
+        members,
+        nm,
+        held,
+        nh,
+        whole,
+        out,
+        n_out,
+        err,
+    }: SiftRsF2aScopeDirtyRowsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_dirty(6);

@@ -678,18 +678,31 @@ pub fn find_slab_owner_in_addrs(addrs: &[SlabAddress], blk: u32) -> Option<u32> 
     None
 }
 
+#[derive(Debug)]
+pub struct StampDetachedReleasePageArgs<'a0> {
+    pub page: &'a0 mut [u8; BLCKSZ],
+    pub blk: u32,
+    pub cls: u16,
+    pub left: i32,
+    pub batch_tail: u32,
+    pub fence: u64,
+    pub is_queue: bool,
+    pub new_queue_next: u32,
+}
 /// Stamps `retire_epoch = fence` on every live entry of a detached release page, validates
 /// page bounds/tail invariants, and updates `next_blk` when `is_queue` (`fence_batch` in
 /// `struct_queue.c`). Returns `(nentries, old_next_blk)`.
 pub fn stamp_detached_release_page(
-    page: &mut [u8; BLCKSZ],
-    blk: u32,
-    cls: u16,
-    left: i32,
-    batch_tail: u32,
-    fence: u64,
-    is_queue: bool,
-    new_queue_next: u32,
+    StampDetachedReleasePageArgs {
+        page,
+        blk,
+        cls,
+        left,
+        batch_tail,
+        fence,
+        is_queue,
+        new_queue_next,
+    }: StampDetachedReleasePageArgs<'_>,
 ) -> Result<(u32, u32), SiftError> {
     let mut lp = crate::pages::FsmListPage::decode(page, cls)?;
     let n = lp.entries.len();

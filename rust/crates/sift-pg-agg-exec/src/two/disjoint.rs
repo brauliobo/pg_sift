@@ -15,8 +15,8 @@ use crate::two::plan_bridges::{
     sift_rs_two_common_key_mask, sift_rs_two_memo_find, sift_rs_two_memo_put,
 };
 use crate::two::plan_exports::{
-    CTwoDisjointCell, sift_rs_two_arm_stored_cells, sift_rs_two_find_per_gran_pair,
-    sift_rs_two_solve_disjoint_arms,
+    CTwoDisjointCell, SiftRsTwoFindPerGranPairArgs, sift_rs_two_arm_stored_cells,
+    sift_rs_two_find_per_gran_pair, sift_rs_two_solve_disjoint_arms,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -30,15 +30,27 @@ pub unsafe fn two_row_id(sub: *mut c_void, eb: &mut SiftErrBuf) -> Result<*mut c
     let [_, row_id, ..] = io.p;
     Ok(row_id)
 }
-unsafe fn spine_key_in_common_inputs(
-    spec: &CSiftAggSpec,
+struct SpineKeyInCommonInputsArgs<'a0, 'a1> {
+    spec: &'a0 CSiftAggSpec,
     inputs: *mut PgList,
     nin: c_int,
     common_mask: u32,
     sk_type: u32,
     sk_coll: Option<u32>,
     sk_norm: *const c_void,
-    eb: &mut SiftErrBuf,
+    eb: &'a1 mut SiftErrBuf,
+}
+unsafe fn spine_key_in_common_inputs(
+    SpineKeyInCommonInputsArgs {
+        spec,
+        inputs,
+        nin,
+        common_mask,
+        sk_type,
+        sk_coll,
+        sk_norm,
+        eb,
+    }: SpineKeyInCommonInputsArgs<'_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         for k in 0..spec.nkeys {
@@ -110,16 +122,16 @@ unsafe fn spine_join_keys_in_common(
                 return Ok(false);
             }
             let sk_norm = pg_strip_nulling(sk, eb)?;
-            if !spine_key_in_common_inputs(
+            if !spine_key_in_common_inputs(SpineKeyInCommonInputsArgs {
                 spec,
-                t.inputs,
+                inputs: t.inputs,
                 nin,
                 common_mask,
                 sk_type,
-                Some(sk_coll),
+                sk_coll: Some(sk_coll),
                 sk_norm,
                 eb,
-            )? {
+            })? {
                 return Ok(false);
             }
         }
@@ -265,7 +277,7 @@ pub unsafe fn two_disjoint_arms(
             let mut out_disj = vec![false; t.narms as usize];
             sift_rs_two_solve_disjoint_arms(
                 t.narms,
-                nvalid as c_int,
+                nvalid as i32,
                 allow_null_disjoint,
                 cells.as_ptr(),
                 tbe.as_ptr(),
@@ -276,7 +288,7 @@ pub unsafe fn two_disjoint_arms(
             }
             for (a, &is_d) in out_disj.iter().enumerate() {
                 if is_d {
-                    disjoint = pg_bms_add_member(disjoint, a as c_int, eb)?;
+                    disjoint = pg_bms_add_member(disjoint, a as i32, eb)?;
                 }
             }
         }
@@ -318,36 +330,52 @@ unsafe fn exec_spine_keys_in_common(
             let sk = list_nth_ptr(spine_keys.cast(), s);
             let (_, sk_type, _, _) = pg_expr_type_info(sk, eb)?;
             let sk_norm = pg_strip_nulling(sk, eb)?;
-            if !spine_key_in_common_inputs(
+            if !spine_key_in_common_inputs(SpineKeyInCommonInputsArgs {
                 spec,
                 inputs,
                 nin,
                 common_mask,
                 sk_type,
-                None,
+                sk_coll: None,
                 sk_norm,
                 eb,
-            )? {
+            })? {
                 return Ok(false);
             }
         }
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct TwoFindPerGranPairArgs<'a0, 'a1, 'a2, 'a3> {
+    pub spec: *const CSiftAggSpec,
+    pub inputs: *mut PgList,
+    pub dims: *mut PgList,
+    pub ndims: c_int,
+    pub dim_kind: *const c_int,
+    pub non_disjoint: *const PgBitmapset,
+    pub eligible: *const PgBitmapset,
+    pub plans: *const c_void,
+    pub a0_out: &'a0 mut c_int,
+    pub a1_out: &'a1 mut c_int,
+    pub sub_ecol_out: &'a2 mut c_int,
+    pub eb: &'a3 mut SiftErrBuf,
+}
 pub unsafe fn two_find_per_gran_pair(
-    spec: *const CSiftAggSpec,
-    inputs: *mut PgList,
-    dims: *mut PgList,
-    ndims: c_int,
-    dim_kind: *const c_int,
-    non_disjoint: *const PgBitmapset,
-    eligible: *const PgBitmapset,
-    plans: *const c_void,
-    a0_out: &mut c_int,
-    a1_out: &mut c_int,
-    sub_ecol_out: &mut c_int,
-    eb: &mut SiftErrBuf,
+    TwoFindPerGranPairArgs {
+        spec,
+        inputs,
+        dims,
+        ndims,
+        dim_kind,
+        non_disjoint,
+        eligible,
+        plans,
+        a0_out,
+        a1_out,
+        sub_ecol_out,
+        eb,
+    }: TwoFindPerGranPairArgs<'_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let sp = &*spec;
@@ -380,26 +408,28 @@ pub unsafe fn two_find_per_gran_pair(
             let [left_kind, right_kind, ..] = io.u;
             k0_kinds[k] = left_kind as u8;
             let [_, _, _, _, left_index, right_index, ..] = io.i;
-            k0_idx[k] = left_index as c_int;
+            k0_idx[k] = left_index as i32;
             let [left_null, right_null, ..] = io.b;
             k0_null[k] = k0_kinds[k] == STWO_KEY_CONST && left_null;
             k1_kinds[k] = right_kind as u8;
-            k1_idx[k] = right_index as c_int;
+            k1_idx[k] = right_index as i32;
             k1_null[k] = k1_kinds[k] == STWO_KEY_CONST && right_null;
         }
         Ok(sift_rs_two_find_per_gran_pair(
-            x0,
-            x1,
-            common_mask,
-            &k0_kinds[..sp.nkeys.max(0) as usize],
-            &k0_idx[..sp.nkeys.max(0) as usize],
-            &k0_null[..sp.nkeys.max(0) as usize],
-            &k1_kinds[..sp.nkeys.max(0) as usize],
-            &k1_idx[..sp.nkeys.max(0) as usize],
-            &k1_null[..sp.nkeys.max(0) as usize],
-            a0_out,
-            a1_out,
-            sub_ecol_out,
+            SiftRsTwoFindPerGranPairArgs {
+                x0,
+                x1,
+                common_mask,
+                k0_kinds: &k0_kinds[..sp.nkeys.max(0) as usize],
+                k0_idx: &k0_idx[..sp.nkeys.max(0) as usize],
+                k0_null: &k0_null[..sp.nkeys.max(0) as usize],
+                k1_kinds: &k1_kinds[..sp.nkeys.max(0) as usize],
+                k1_idx: &k1_idx[..sp.nkeys.max(0) as usize],
+                k1_null: &k1_null[..sp.nkeys.max(0) as usize],
+                a0_out,
+                a1_out,
+                sub_ecol_out,
+            },
         ))
     }
 }
@@ -439,16 +469,30 @@ pub unsafe fn sift_two_arm_read(
     }
     ret
 }
+#[derive(Debug)]
+pub struct TwoArmCostArgs<'a0, 'a1, 'a2, 'a3> {
+    pub arm_path: *const c_void,
+    pub read: u32,
+    pub cp: *const c_void,
+    pub ispec: *const CSiftAggSpec,
+    pub fold_cells: &'a0 mut f64,
+    pub memo: *mut CTwoSummaryMemo,
+    pub summary_oid_out: Option<&'a1 mut u32>,
+    pub summary_read_out: Option<&'a2 mut f64>,
+    pub eb: &'a3 mut SiftErrBuf,
+}
 pub unsafe fn two_arm_cost(
-    arm_path: *const c_void,
-    read: u32,
-    cp: *const c_void,
-    ispec: *const CSiftAggSpec,
-    fold_cells: &mut f64,
-    memo: *mut CTwoSummaryMemo,
-    summary_oid_out: Option<&mut u32>,
-    summary_read_out: Option<&mut f64>,
-    eb: &mut SiftErrBuf,
+    TwoArmCostArgs {
+        arm_path,
+        read,
+        cp,
+        ispec,
+        fold_cells,
+        memo,
+        summary_oid_out,
+        summary_read_out,
+        eb,
+    }: TwoArmCostArgs<'_, '_, '_, '_>,
 ) -> Result<f64, SiftStatus> {
     unsafe {
         let (arm_rows, arm_total) = super::ops::path_costs(arm_path);
@@ -547,7 +591,7 @@ pub unsafe fn two_arms_stream(
     narms: c_int,
     eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if specs.len() as c_int != narms || specs.is_empty() {
+    if specs.len() as i32 != narms || specs.is_empty() {
         return Ok(false);
     }
     let can_stream =

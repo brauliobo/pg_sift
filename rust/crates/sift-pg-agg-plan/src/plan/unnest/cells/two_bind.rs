@@ -20,9 +20,12 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{BPCHAROID, BTEQUAL_STRATEGY_NUMBER, INT8OID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::unnest::dead::{bind_dead_lookup_attnums, jexpr_injective_col_ok};
+use sift_agg_exec::unnest::dead::{
+    BindDeadLookupAttnumsArgs, bind_dead_lookup_attnums, jexpr_injective_col_ok,
+};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_KEYS};
+use sift_pg_base::zero::FromZeros;
 fn target_var(
     plan: *const c_void,
     slot: i32,
@@ -443,7 +446,7 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
             return Ok(());
         }
         let old = mcxt_switch(cx)?;
-        let mut scan = core::mem::MaybeUninit::<CSiftTwoDeadLookupPlan>::zeroed().assume_init();
+        let mut scan = <CSiftTwoDeadLookupPlan as FromZeros>::new_zeroed();
         let ok_res = inspect_dead_dim_plan(ps, fact, &mut scan);
         let _ = mcxt_switch(old);
         if !ok_res? {
@@ -465,23 +468,23 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
             has_limit_one: false,
             parameterized: false,
         };
-        if !bind_dead_lookup_attnums(
-            lookup.key_mask,
-            dim.nkeys as usize,
-            dim.npay as usize,
-            dim.probed,
-            scan.parameterized,
-            scan.has_limit_one,
-            &dim.kcol,
-            &dim.pcol,
-            &scan.key_slot,
-            &scan.key_attnum,
-            &scan.out_slot,
-            &scan.out_attnum,
-            &uks,
-            &mut bound.key_attnum,
-            &mut bound.out_attnum,
-        ) {
+        if !bind_dead_lookup_attnums(BindDeadLookupAttnumsArgs {
+            key_mask: lookup.key_mask,
+            nkeys: dim.nkeys as usize,
+            npay: dim.npay as usize,
+            dim_probed: dim.probed,
+            scan_parameterized: scan.parameterized,
+            scan_has_limit_one: scan.has_limit_one,
+            dim_kcol: &dim.kcol,
+            dim_pcol: &dim.pcol,
+            scan_key_slot: &scan.key_slot,
+            scan_key_attnum: &scan.key_attnum,
+            scan_out_slot: &scan.out_slot,
+            scan_out_attnum: &scan.out_attnum,
+            unique_keys: &uks,
+            bound_key_attnum: &mut bound.key_attnum,
+            bound_out_attnum: &mut bound.out_attnum,
+        }) {
             return Ok(());
         }
         bound.lookup_relid = scan.lookup_relid;
@@ -577,7 +580,7 @@ pub unsafe fn jexpr_injective_dim_pay_inner(
             rc.slot,
             rc.typid,
             lookup_dims,
-            SIFT_STAR_MAX_PAY as c_int,
+            SIFT_STAR_MAX_PAY as i32,
         ) {
             return Ok(false);
         }

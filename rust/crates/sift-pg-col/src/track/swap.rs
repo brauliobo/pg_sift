@@ -19,7 +19,7 @@ use crate::{
     track::hear::sift_r3_th_unregister_swap_xact, track::hear::track_ctid,
     track::hear::tracks_addresses,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
                             sw.origin,
                             sw.copy,
                             sw.triggers.as_ptr(),
-                            sw.triggers.len() as c_int,
+                            sw.triggers.len() as i32,
                             &mut done,
                             &mut eb,
                         );
@@ -302,8 +302,8 @@ pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError
         sift_r3_th_ric_find_origin(
             copy,
             am,
-            opt_slice(seen.as_ptr(), (seen.len() as c_int) as usize),
-            seen.len() as c_int,
+            opt_slice(seen.as_ptr(), (seen.len() as i32) as usize),
+            seen.len() as i32,
             output,
             need_cb,
             eb,

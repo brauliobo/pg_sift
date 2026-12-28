@@ -65,7 +65,7 @@ fn typed_output_preserves_rust_errors() {
 
 #[test]
 fn host_error_reaches_the_outer_frame_without_publishing_partial_output() {
-    let mut err = SiftErrBuf::zeroed();
+    let mut err = SiftErrBuf::default();
     let mut published = 0;
     let call = || {
         published = host_out(0, |out, eb| {
@@ -88,7 +88,7 @@ fn host_error_reaches_the_outer_frame_without_publishing_partial_output() {
 
 #[test]
 fn outer_frame_catches_a_panic_in_a_rust_output_callback() {
-    let mut err = SiftErrBuf::zeroed();
+    let mut err = SiftErrBuf::default();
     let call = || result_out((), |_| panic!("callback panic"));
     // SAFETY: err is a live writable buffer for the duration of the call.
     let status = unsafe { run_ffi(&mut err, call) };

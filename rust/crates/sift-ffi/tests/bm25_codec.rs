@@ -13,8 +13,8 @@ use sift_pg_bm25::chunk::{
     sift_chunk_width, sift_rs_keylist_decode,
 };
 use sift_pg_bm25::livebounds_walk::{
-    SiftLive2BoundEntry, SiftPartStats, sift_rs_df_class, sift_rs_doc_rank,
-    sift_rs_verify_live2_bounds, sift_rs_walk_account_term,
+    SiftLive2BoundEntry, SiftPartStats, SiftRsWalkAccountTermArgs, sift_rs_df_class,
+    sift_rs_doc_rank, sift_rs_verify_live2_bounds, sift_rs_walk_account_term,
 };
 use sift_pg_bm25::merge::sift_rs_merge_irreducible;
 use sift_pg_bm25::pos_phrase::sift_rs_pos_next;
@@ -164,7 +164,17 @@ fn merge_pos_and_livebounds_ffi() {
             max_bound: 100,
             slot: -1,
         };
-        sift_rs_walk_account_term(&mut ps, true, true, 0, 5, &inf, 0, 0, 0);
+        sift_rs_walk_account_term(SiftRsWalkAccountTermArgs {
+            ps: &mut ps,
+            packed: true,
+            fmt64: true,
+            shared: 0,
+            len: 5,
+            info: &inf,
+            ng: 0,
+            nrows: 0,
+            fmt11_bytes: 0,
+        });
         assert_eq!(ps.inline_terms, 1);
     }
 }

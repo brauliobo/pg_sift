@@ -373,8 +373,9 @@ pub struct VkWriteDescriptorSet {
 pub struct VkPhysicalDevicePropertiesRaw {
     pub bytes: [u8; 824],
 }
+sift_pg_base::from_zeros!(VkPhysicalDevicePropertiesRaw);
 impl VkPhysicalDevicePropertiesRaw {
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self { bytes: [0u8; 824] }
     }
     #[inline]
@@ -447,7 +448,7 @@ pub struct VkPhysicalDeviceFeatures2Raw {
     pub features: [u32; 55], // 220 bytes + 4 pad -> 240 total
 }
 impl VkPhysicalDeviceFeatures2Raw {
-    pub const fn zeroed(p_next: *mut c_void) -> Self {
+    pub const fn zero(p_next: *mut c_void) -> Self {
         Self {
             s_type: VK_STYPE_PHYSICAL_DEVICE_FEATURES_2,
             p_next,
@@ -477,7 +478,7 @@ pub struct VkPhysicalDeviceVulkan11FeaturesRaw {
     pub fields: [u32; 12],
 }
 impl VkPhysicalDeviceVulkan11FeaturesRaw {
-    pub const fn zeroed(p_next: *mut c_void) -> Self {
+    pub const fn zero(p_next: *mut c_void) -> Self {
         Self {
             s_type: VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
             p_next,
@@ -499,7 +500,7 @@ pub struct VkPhysicalDeviceVulkan12FeaturesRaw {
     pub fields: [u32; 47],
 }
 impl VkPhysicalDeviceVulkan12FeaturesRaw {
-    pub const fn zeroed(p_next: *mut c_void) -> Self {
+    pub const fn zero(p_next: *mut c_void) -> Self {
         Self {
             s_type: VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
             p_next,

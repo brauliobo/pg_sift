@@ -187,7 +187,7 @@ pub fn length(list: *const PgList) -> u64 {
 }
 #[inline]
 pub fn nth(list: *const PgList, index: i64) -> u64 {
-    unsafe { sift_ast_nth(list, index as c_int) }
+    unsafe { sift_ast_nth(list, index as i32) }
 }
 #[inline]
 pub fn equal(node: *const PgNode, other: *const PgNode) -> Result<u64, SiftError> {
@@ -589,7 +589,7 @@ pub fn pg_node_list(nodes: &[u64], conjunction: bool) -> Result<u64, SiftError> 
     call_host(|eb| unsafe {
         sift_agg_node_list(
             nodes.as_ptr(),
-            nodes.len() as c_int,
+            nodes.len() as i32,
             conjunction,
             &mut out,
             eb,
@@ -700,7 +700,7 @@ pub fn pg_children_into(
             flags,
             skip_const_list,
             buf.as_mut_ptr(),
-            buf.len() as c_int,
+            buf.len() as i32,
             &mut n,
             eb,
         )

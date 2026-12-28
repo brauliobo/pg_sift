@@ -4,8 +4,8 @@ use crate::consts::{SIFT_FST_MAGIC, SIFT_FST_VERSION};
 pub(super) use crate::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY, SQ_REGEX};
 use crate::dict_driver::{
     RsDictIter, RsDictReader, RsDictWriter, RsTermMatcher, SiftDictReadOps, SiftDictWriteOps,
-    sift_rs_di_drop, sift_rs_dr_drop, sift_rs_dw_add, sift_rs_dw_drop, sift_rs_dw_finish,
-    sift_rs_dw_new, sift_rs_dw_nterms, sift_rs_tm_drop,
+    SiftRsDwAddArgs, SiftRsDwFinishArgs, sift_rs_di_drop, sift_rs_dr_drop, sift_rs_dw_add,
+    sift_rs_dw_drop, sift_rs_dw_finish, sift_rs_dw_new, sift_rs_dw_nterms, sift_rs_tm_drop,
 };
 use crate::fst_api::{
     CSiftFstBuilder, CSiftFstHeader, fst_builder_add_status, sift_fst_builder_abort,
@@ -70,8 +70,9 @@ pub struct CSiftTermMatcher {
 use crate::dispatch::io::pg_dict_max;
 pub(super) use crate::dispatch::stats::pg_dict_stat;
 pub(super) use crate::dispatch::{
-    rs_drop_handle_now, rs_register_drop_handle, sift_bm25_host_dict_sample_try,
-    sift_bm25_host_dict_skip_try, sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx,
+    SiftBm25HostDictSkipTryArgs, SiftBm25HostMatcherRawPfxArgs, rs_drop_handle_now,
+    rs_register_drop_handle, sift_bm25_host_dict_sample_try, sift_bm25_host_dict_skip_try,
+    sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx,
 };
 unsafe extern "C" fn dw_drop_void(p: *mut c_void) {
     unsafe { sift_rs_dw_drop(p.cast::<RsDictWriter>()) };
@@ -168,15 +169,27 @@ unsafe fn alloc_dict_spool(
         }
     }
 }
+pub(crate) struct DictWriterBeginStatusArgs<'a0, 'a1> {
+    pub(crate) sw: *mut sift_pg_base::abi::engine::CStreamWriter,
+    pub(crate) packed: bool,
+    pub(crate) pos2: bool,
+    pub(crate) fmt64: bool,
+    pub(crate) pool: *mut c_void,
+    pub(crate) arena: *mut c_void,
+    pub(crate) out: &'a0 mut *mut CSiftDictWriter,
+    pub(crate) eb: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn dict_writer_begin_status(
-    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    packed: bool,
-    pos2: bool,
-    fmt64: bool,
-    pool: *mut c_void,
-    arena: *mut c_void,
-    out: &mut *mut CSiftDictWriter,
-    eb: &mut SiftErrBuf,
+    DictWriterBeginStatusArgs {
+        sw,
+        packed,
+        pos2,
+        fmt64,
+        pool,
+        arena,
+        out,
+        eb,
+    }: DictWriterBeginStatusArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let w = match host_alloc_typed::<CSiftDictWriter>(pg_mcxt_current(), 1, true, false, eb) {
@@ -224,16 +237,16 @@ pub(crate) unsafe fn dict_add_status(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
-            sift_rs_dw_add(
-                (*w).rs,
-                w.cast(),
-                &DW_OPS,
+            sift_rs_dw_add(SiftRsDwAddArgs {
+                w: (*w).rs,
+                ctx: w.cast(),
+                ops: &DW_OPS,
                 term,
                 len,
                 info,
-                pg_dict_max((*w).fmt64),
-                dict_block_bytes_limit(),
-            )
+                dict_max: pg_dict_max((*w).fmt64),
+                max_block_bytes: dict_block_bytes_limit(),
+            })
         })
     }
 }
@@ -277,16 +290,18 @@ pub(crate) unsafe fn dict_writer_finish_status(
     let mut root_n: u32 = 0;
     unsafe {
         crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_dw_finish(
-            (*w).rs,
-            w.cast(),
-            &DW_OPS,
-            dict_block_bytes_limit(),
-            &mut nterms,
-            nslots,
-            &mut dict_len,
-            &mut idx_len,
-            &mut root_ptr,
-            &mut root_n
+            SiftRsDwFinishArgs {
+                w: (*w).rs,
+                ctx: w.cast(),
+                ops: &DW_OPS,
+                max_block_bytes: dict_block_bytes_limit(),
+                nterms_out: &mut nterms,
+                nslots_out: nslots,
+                dict_len_out: &mut dict_len,
+                idx_len_out: &mut idx_len,
+                root_ptr_out: &mut root_ptr,
+                root_n_out: &mut root_n
+            }
         )));
         (*hdr).nterms = nterms;
         (*hdr).sections[SIFT_SEC_DICT].off = seg_sw_tell((*w).sw);

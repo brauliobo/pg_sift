@@ -1,7 +1,7 @@
 use crate::bm25::pg_b::exports_plan::CSiftIndexStats;
 use crate::crt::explain_json::{
-    CExplainLine, CStringInfoData, sift_explain_begin, sift_explain_end, sift_explain_int,
-    sift_explain_pct, sift_rs_r3_explain_format_refusal,
+    CExplainLine, CStringInfoData, SiftRsR3ExplainFormatRefusalArgs, sift_explain_begin,
+    sift_explain_end, sift_explain_int, sift_explain_pct, sift_rs_r3_explain_format_refusal,
 };
 use crate::crt::host::cache_prog::CSiftPhase;
 use crate::crt::host::leaf::op;
@@ -14,7 +14,9 @@ use crate::crt::memcensus_limits::{
     CCtxSum, sift_rs_r3_census_stmt_abort, sift_rs_r3_census_stmt_begin, sift_rs_r3_census_stmt_end,
 };
 #[cfg(feature = "testing")]
-use crate::crt::memcensus_limits::{CLimitRow, sift_rs_r3_limits_assign, sift_rs_r3_limits_parse};
+use crate::crt::memcensus_limits::{
+    CLimitRow, SiftRsR3LimitsParseArgs, sift_rs_r3_limits_assign, sift_rs_r3_limits_parse,
+};
 use crate::crt::pg_rs_call;
 use crate::crt::small::{
     sift_rs_r3_build_guard_check, sift_rs_r3_collation_ascii_lower,
@@ -313,19 +315,19 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
             if is_text {
                 for note in notes {
                     let mut line: [c_char; 512] = [0; 512];
-                    sift_rs_r3_explain_format_refusal(
-                        note.candidate_oid != 0,
-                        note.candidate,
-                        note.candidate_name,
-                        note.candidate_am,
-                        note.cube_ordinal,
-                        note.coverage,
-                        note.linked_ratio,
-                        note.scan_cost,
-                        note.slug,
-                        note.reason,
-                        &mut line,
-                    );
+                    sift_rs_r3_explain_format_refusal(SiftRsR3ExplainFormatRefusalArgs {
+                        has_oid: note.candidate_oid != 0,
+                        candidate: note.candidate,
+                        candidate_name: note.candidate_name,
+                        candidate_am: note.candidate_am,
+                        cube_ordinal: note.cube_ordinal,
+                        coverage: note.coverage,
+                        linked_ratio: note.linked_ratio,
+                        scan_cost: note.scan_cost,
+                        slug: note.slug,
+                        reason: note.reason,
+                        out: &mut line,
+                    });
                     st_try!(pg::sift_crt_pg_explain_text(
                         es,
                         c"Sift Refusal".as_ptr().cast_mut().cast(),
@@ -589,7 +591,19 @@ pub(crate) unsafe extern "C" fn sift_crt_limits_parse(
     eh: *mut c_char,
     ehc: usize,
 ) -> bool {
-    unsafe { sift_rs_r3_limits_parse(nv, rows, defs, n, ov, em, emc, eh, ehc) }
+    unsafe {
+        sift_rs_r3_limits_parse(SiftRsR3LimitsParseArgs {
+            newval: nv,
+            rows,
+            defaults: defs,
+            count: n,
+            ov,
+            err_msg: em,
+            err_msg_cap: emc,
+            err_hint: eh,
+            err_hint_cap: ehc,
+        })
+    }
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_crt_limits_assign(

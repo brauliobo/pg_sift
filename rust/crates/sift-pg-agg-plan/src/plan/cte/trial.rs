@@ -135,15 +135,28 @@ pub fn sift_rs_plan_no_costlier(
     };
     plan_no_costlier(a, b, fuzz)
 }
+#[derive(Debug)]
+pub struct SiftRsPlanNoCostlierPlainArgs {
+    pub rew_disabled: i32,
+    pub rew_total: f64,
+    pub plain_disabled: i32,
+    pub plain_total: f64,
+    pub has_equiv: bool,
+    pub equiv_plain: f64,
+    pub fuzz: f64,
+    pub eff_plain_out: *mut f64,
+}
 pub unsafe fn sift_rs_plan_no_costlier_plain(
-    rew_disabled: i32,
-    rew_total: f64,
-    plain_disabled: i32,
-    plain_total: f64,
-    has_equiv: bool,
-    equiv_plain: f64,
-    fuzz: f64,
-    eff_plain_out: *mut f64,
+    SiftRsPlanNoCostlierPlainArgs {
+        rew_disabled,
+        rew_total,
+        plain_disabled,
+        plain_total,
+        has_equiv,
+        equiv_plain,
+        fuzz,
+        eff_plain_out,
+    }: SiftRsPlanNoCostlierPlainArgs,
 ) -> bool {
     let rew = PathCost {
         disabled_nodes: rew_disabled,
@@ -172,15 +185,28 @@ pub fn sift_rs_plan_equiv_cost(
 ) -> f64 {
     plan_equiv_cost(plain_total, plain_own, child_scaled, row_scale)
 }
+#[derive(Debug)]
+pub struct SiftRsRankSortEligibleArgs {
+    pub bound: bool,
+    pub parallel: bool,
+    pub plan_rows: f64,
+    pub min_rows: f64,
+    pub num_cols: i32,
+    pub max_keys: i32,
+    pub all_keys_ok: bool,
+    pub single_int_cmp: bool,
+}
 pub fn sift_rs_rank_sort_eligible(
-    bound: bool,
-    parallel: bool,
-    plan_rows: f64,
-    min_rows: f64,
-    num_cols: i32,
-    max_keys: i32,
-    all_keys_ok: bool,
-    single_int_cmp: bool,
+    SiftRsRankSortEligibleArgs {
+        bound,
+        parallel,
+        plan_rows,
+        min_rows,
+        num_cols,
+        max_keys,
+        all_keys_ok,
+        single_int_cmp,
+    }: SiftRsRankSortEligibleArgs,
 ) -> bool {
     if bound || parallel || plan_rows < min_rows || num_cols < 1 || num_cols > max_keys {
         return false;

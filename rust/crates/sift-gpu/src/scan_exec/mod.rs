@@ -10,10 +10,10 @@ mod run;
 
 use crate::cost::{SIFT_GPU_MARGIN, SIFT_GPU_PCIE_DEFAULT_GBPS};
 use crate::scan_plan::{
-    GpuCandBuffer, GpuTopnCand, all_chunks_resident, check_keys_out_of_range, choose_agg_kernel,
-    decode_gpu_acc, estimate_distinct_pairs, fold_dense_groups, gpu_host_budget, hash_table_bytes,
-    job_cache_bytes, job_end, kernel_label, plan_dense_groups, resident_share, retry_mask_nonzero,
-    status_reason, take_distinct_count, unpack_vk_cand_meta,
+    ChooseAggKernelArgs, GpuCandBuffer, GpuTopnCand, all_chunks_resident, check_keys_out_of_range,
+    choose_agg_kernel, decode_gpu_acc, estimate_distinct_pairs, fold_dense_groups, gpu_host_budget,
+    hash_table_bytes, job_cache_bytes, job_end, kernel_label, plan_dense_groups, resident_share,
+    retry_mask_nonzero, status_reason, take_distinct_count, unpack_vk_cand_meta,
 };
 use crate::vk_types::{SIFT_VK_RETRY_WORDS, SIFT_VK_SHARED_ANY, vk_dense_groups};
 
@@ -265,7 +265,6 @@ pub trait GpuScanHost<E> {
     fn emit_unit(&mut self, unit_idx: u32) -> Result<Option<EmitUnitInfo>, E>;
     fn sync_job(&mut self, which: u32, meta: &GpuJobMeta, init_kind: u32, dist_reg: u8);
     fn job_metrics(&mut self, which: u32, shared_bytes: u32) -> (u64, bool, u64);
-    #[allow(clippy::too_many_arguments)]
     fn cost_eval(
         &mut self,
         which: u32,
@@ -281,7 +280,6 @@ pub trait GpuScanHost<E> {
     fn close_conn(&mut self);
     fn conn_error(&mut self) -> String;
     fn check_resident(&mut self, tables: u64, first: u32, n: u32) -> Result<Vec<u8>, E>;
-    #[allow(clippy::too_many_arguments)]
     fn run_job_range(
         &mut self,
         which: u32,
@@ -404,16 +402,16 @@ impl GpuScanDriver {
         if self.job.mode == SIFT_VK_TOPN {
             return;
         }
-        let ch = choose_agg_kernel(
-            self.job.nkeys,
-            &self.cfg.key_slots,
-            &self.plan.zrange,
-            &self.plan.zmin,
-            &self.plan.zmax,
-            self.plan.rows,
-            self.cfg.est_groups,
-            vk_dense_groups(self.job.naggs),
-        );
+        let ch = choose_agg_kernel(ChooseAggKernelArgs {
+            nkeys: self.job.nkeys,
+            key_slots: &self.cfg.key_slots,
+            zrange: &self.plan.zrange,
+            zmin: &self.plan.zmin,
+            zmax: &self.plan.zmax,
+            plan_rows: self.plan.rows,
+            q_est_groups: self.cfg.est_groups,
+            max_dense_groups: vk_dense_groups(self.job.naggs),
+        });
         self.job.mode = ch.mode;
         self.groups = ch.groups;
         if ch.est_groups > 0 {

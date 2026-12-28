@@ -1,6 +1,5 @@
 use super::expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
 use super::host_cb::{pg_children, pg_node_list};
-use core::ffi::c_int;
 use core::ffi::c_void;
 use sift_col_am::expr_plan::{
     ExprPlanHost, run_cache_ok, run_case_count_pred, run_coal_plan_init, run_collect_vars,
@@ -165,7 +164,7 @@ pub fn expr_plan_coalesce(expr: u64, x: &mut CSiftAggPgExpr) -> Result<(), SiftE
     let plan = run_coal_plan_init(&PgExprPlanHost, expr, &in_types, x.eval_byval)?;
     x.coal.active = plan.active;
     x.coal.all_simple = plan.all_simple;
-    x.coal.nargs = plan.args.len() as c_int;
+    x.coal.nargs = plan.args.len() as i32;
     for (arg, ca) in x.coal.arg.iter_mut().zip(&plan.args) {
         *arg = CSiftCoalesceArg {
             is_const: ca.is_const,

@@ -2,6 +2,7 @@ use crate::common::host_out;
 use crate::store_run::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_rs_f1_close(base: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         delta_close_try(base)?;
@@ -29,23 +30,26 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
             (*range).view
         };
         if is_table {
-            sift_pg_base::host_result!(rd_open_try(
-                rd,
-                rels.heap,
-                ptr::null_mut(),
-                snap,
-                cx,
-                view,
-                out
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                rd_open_try(RdOpenTryArgs {
+                    rd,
+                    heap: rels.heap,
+                    index: ptr::null_mut(),
+                    snap,
+                    cx,
+                    view,
+                    out,
+                    err: __err,
+                })
+            })?;
             return Ok(());
         }
-        let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = core::mem::zeroed();
+        let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = FromZeros::new_zeroed();
         let mut nbound: c_int = 0;
         if !quals.is_null() && range.is_null() {
             nbound = srcfold_bounds_try(quals, bounds.as_mut_ptr())?;
         }
-        let mut keys: SiftKeyRangeC = core::mem::zeroed();
+        let mut keys: SiftKeyRangeC = FromZeros::new_zeroed();
         let mut has_keys = false;
         if nbound > 0 {
             host_result!(open_reader_key_range_try(
@@ -173,7 +177,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                         "relation {indexoid} was asked for scores of a scan without a text bridge"
                     )));
                 }
-                (*sp).score_col = i as c_int;
+                (*sp).score_col = i as i32;
                 alloc_column(&mut *(sp), i, size_of::<f64>())?;
                 continue;
             }
@@ -228,7 +232,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                     (*sp).typlen[i] = tl;
                     (*sp).typbyval[i] = tbv;
                     let nd = (*sp).ndocs;
-                    (*sp).doc_col[nd as usize] = i as c_int;
+                    (*sp).doc_col[nd as usize] = i as i32;
                     (*sp).doc_att[nd as usize] = sift_f1_att_heap_column(lay, attno);
                     (*sp).ndocs = nd + 1;
                     alloc_column(&mut *(sp), i, size_of::<usize>())?;
@@ -253,7 +257,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 };
                 (*sp).jleaf[i] = jl;
                 if present {
-                    let mut st_src: SiftSrcStatsC = core::mem::zeroed();
+                    let mut st_src: SiftSrcStatsC = FromZeros::new_zeroed();
                     rd_stats_try(rd, rels.rel, &mut st_src)?;
                     let lid = (*jl).id as usize;
                     (*sp).jrootless[i] = st_src.rootless[lid] > 0.0;
@@ -349,7 +353,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 )));
             }
             {
-                let ml = input_leaf(&*(sp), c_int::from(mask_in.attno), SAGG_C_BOOL as c_int)?;
+                let ml = input_leaf(&*(sp), c_int::from(mask_in.attno), SAGG_C_BOOL as i32)?;
                 let slot = read_slot(&mut *(sp), &*ml);
                 let mb = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)?
                     as *mut u64;
@@ -403,7 +407,7 @@ pub(crate) unsafe fn f1_source_open_impl(
     scan_ptr: *const SiftF1ScanC,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let none: SiftF1ScanC = core::mem::zeroed();
+        let none: SiftF1ScanC = FromZeros::new_zeroed();
         let scan = if scan_ptr.is_null() {
             &none
         } else {

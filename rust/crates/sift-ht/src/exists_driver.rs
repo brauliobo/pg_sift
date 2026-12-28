@@ -8,10 +8,10 @@ use sift_host::SiftError;
 
 use crate::exists_plan::{
     EX_J_INNER_EQUI, EX_J_LEFT_EQUI, EX_J_RANGE_SMALL, EX_JQ_KEEP, EX_JQ_REJECT, EX_REL_PLAIN,
-    ExDateRangeIr, ExEcIr, ExMainDimIr, ExProbeVarIr, ExRelIr, ExSjIr, ExTestDimIr, ExTestKeyIr,
-    ex_classify_sub_rels, ex_disjoint_date_ranges, ex_extend_precheck, ex_main_unique,
-    ex_plain_sub_ok, ex_route_join_qual, ex_star_preserves_dim, ex_sub_counts_check,
-    ex_validate_test_dims,
+    ExDateRangeIr, ExEcIr, ExExtendPrecheckArgs, ExMainDimIr, ExProbeVarIr, ExRelIr, ExSjIr,
+    ExTestDimIr, ExTestKeyIr, ExValidateTestDimsArgs, ex_classify_sub_rels,
+    ex_disjoint_date_ranges, ex_extend_precheck, ex_main_unique, ex_plain_sub_ok,
+    ex_route_join_qual, ex_star_preserves_dim, ex_sub_counts_check, ex_validate_test_dims,
 };
 
 /// Opaque PG pointer handle (`0` = null).
@@ -110,7 +110,6 @@ pub trait ExistsPlanHost {
         rel_id: u32,
         is_left: bool,
     ) -> Result<ExRelClauses, SiftError>;
-    #[allow(clippy::too_many_arguments)]
     fn add_one_dim(
         &mut self,
         is_td: bool,
@@ -130,22 +129,22 @@ pub trait ExistsPlanHost {
 /// Runs `extend_shape` (`is_td=false`) or `extend_test_dim` (`is_td=true`) in safe Rust.
 pub fn ex_run_extend<H: ExistsPlanHost>(h: &mut H, is_td: bool) -> Result<bool, SiftError> {
     let m = h.extend_meta(is_td)?;
-    if !ex_extend_precheck(
-        is_td,
-        m.has_sp,
-        m.sh_semi,
-        m.sh_has_elem,
-        m.sp_use_ht,
-        m.sp_has_testexpr,
-        m.args_match,
-        m.plan_id,
-        m.has_ri,
-        m.ri_pushed,
-        m.ri_clone,
-        m.ri_outer_empty,
-        m.closing_match,
-        m.any_other_preserves,
-    ) {
+    if !ex_extend_precheck(ExExtendPrecheckArgs {
+        is_test_dim: is_td,
+        has_sp: m.has_sp,
+        sh_semi: m.sh_semi,
+        sh_has_elem: m.sh_has_elem,
+        sp_use_ht: m.sp_use_ht,
+        sp_has_testexpr: m.sp_has_testexpr,
+        args_match: m.args_match,
+        plan_id: m.plan_id,
+        has_ri: m.has_ri,
+        ri_pushed: m.ri_pushed,
+        ri_clone: m.ri_clone,
+        ri_outer_empty: m.ri_outer_empty,
+        closing_match: m.closing_match,
+        any_other_preserves: m.any_other_preserves,
+    }) {
         return Ok(false);
     }
     let sm = h.sub_meta(m.plan_id)?;
@@ -248,16 +247,16 @@ pub fn ex_run_extend<H: ExistsPlanHost>(h: &mut H, is_td: bool) -> Result<bool, 
     }
     if is_td {
         let post = h.test_dim_post_data()?;
-        return Ok(ex_validate_test_dims(
-            post.fact_id,
-            post.elem_relid,
-            post.nmain,
-            post.td_dim,
-            post.has_resid,
-            &post.dims,
-            &post.keys,
-            &post.vars,
-        ));
+        return Ok(ex_validate_test_dims(ExValidateTestDimsArgs {
+            fact_relid: post.fact_id,
+            elem_relid: post.elem_relid,
+            nmain: post.nmain,
+            td_dim: post.td_dim,
+            has_resid: post.has_resid,
+            dims: &post.dims,
+            keys: &post.keys,
+            vars: &post.vars,
+        }));
     }
     let _ = (
         EX_J_INNER_EQUI,

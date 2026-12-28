@@ -10,17 +10,20 @@ pub mod slab;
 pub mod slab_io;
 pub mod unique;
 pub(crate) use self::slab_io::{
-    sift_r3_uniq_chain_stamp_try, sift_r3_uniq_read_href_page_try, sift_r3_uniq_refresh_batches_try,
+    SiftR3UniqChainStampTryArgs, SiftR3UniqRefreshBatchesTryArgs, sift_r3_uniq_chain_stamp_try,
+    sift_r3_uniq_read_href_page_try, sift_r3_uniq_refresh_batches_try,
 };
 use crate::f2::storage::abi::base::CPartDesc;
 pub use crate::f2::storage::abi::consts::{SIFT_UNIQ_FILTER_MAGIC, SIFT_UNIQ_FILTER_VERSION};
 pub use crate::storage::l0::uniq::pg::{
-    sift_r3_uniq_build_add_try, sift_r3_uniq_build_begin_try, sift_r3_uniq_build_end_try,
-    sift_r3_uniq_check_live_self_try, sift_r3_uniq_find_conflict_try, sift_r3_uniq_fold_tids_try,
-    sift_r3_uniq_index_nkeyatts, sift_r3_uniq_index_nulls_not_distinct,
-    sift_r3_uniq_insert_prep_try, sift_r3_uniq_insert_state_try, sift_r3_uniq_key_violation_try,
-    sift_r3_uniq_lookup_try, sift_r3_uniq_lru_enter_try, sift_r3_uniq_lru_find,
-    sift_r3_uniq_lru_forget, sift_r3_uniq_order_matches_try, sift_r3_uniq_order_violation_try,
+    SiftR3UniqFindConflictTryArgs, SiftR3UniqFoldTidsTryArgs, SiftR3UniqInsertPrepTryArgs,
+    SiftR3UniqReadPartTagsTryArgs, SiftR3UniqWarmProbeTryArgs, sift_r3_uniq_build_add_try,
+    sift_r3_uniq_build_begin_try, sift_r3_uniq_build_end_try, sift_r3_uniq_check_live_self_try,
+    sift_r3_uniq_find_conflict_try, sift_r3_uniq_fold_tids_try, sift_r3_uniq_index_nkeyatts,
+    sift_r3_uniq_index_nulls_not_distinct, sift_r3_uniq_insert_prep_try,
+    sift_r3_uniq_insert_state_try, sift_r3_uniq_key_violation_try, sift_r3_uniq_lookup_try,
+    sift_r3_uniq_lru_enter_try, sift_r3_uniq_lru_find, sift_r3_uniq_lru_forget,
+    sift_r3_uniq_order_matches_try, sift_r3_uniq_order_violation_try,
     sift_r3_uniq_parts_lru_set_filter, sift_r3_uniq_plan_hydrated_get_try,
     sift_r3_uniq_read_part_sec_try, sift_r3_uniq_read_part_tags_try,
     sift_r3_uniq_register_shm_cbs_try, sift_r3_uniq_rel_spec_snap_try, sift_r3_uniq_reset_probe_cx,
@@ -199,6 +202,7 @@ pub struct CL0ShardDirData {
     pub slab_rows: [u64; SIFT_L0_SHARD_ABS_MAX],
     pub _tail: [u8; 16],
 }
+sift_pg_base::from_zeros!(CL0ShardDirData);
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 pub use crate::f2::storage::col_delta::CF2KeyRange;
 pub use crate::f2::storage::part::prune::CF2KeySet;
@@ -310,7 +314,7 @@ pub unsafe fn sift_r3_uniq_varlena_inline(
             return false;
         }
         let h = u32::from_ne_bytes([*p, *p.add(1), *p.add(2), *p.add(3)]);
-        *out_len = ((h >> 2) & 0x3FFF_FFFF) as c_int - 4;
+        *out_len = ((h >> 2) & 0x3FFF_FFFF) as i32 - 4;
         *out_ptr = p.add(4);
         true
     }

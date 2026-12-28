@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
             eb.set(SiftStatus::ErrLimit, msg.as_str(), detail.as_str(), "");
             sift_util_raise(ptr::null_mut(), SiftStatus::ErrLimit, &eb);
         }
-        let mut page = AlignedPage::zeroed();
+        let mut page = AlignedPage::zero();
         let gen_id = ptr::read_unaligned(h.cast::<u64>());
 
         page_init_seghdr(page.0.as_mut_ptr(), gen_id);

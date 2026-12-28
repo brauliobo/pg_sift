@@ -21,8 +21,8 @@ use sift_pg_agg_plan::plan::join::pg::{
     pg_cost_gucs, pg_expr_type_mod_coll, pg_node_tag, pg_pull_var_clause, pg_var_info,
 };
 use sift_planner::join::empty_reads::{
-    EmptyPathStep, classify_probe_key_first_join, decode_empty_step, eval_empty_reads_all,
-    lateral_arm_precheck,
+    ClassifyProbeKeyFirstJoinArgs, EmptyPathStep, classify_probe_key_first_join, decode_empty_step,
+    eval_empty_reads_all, lateral_arm_precheck,
 };
 use sift_planner::join::shape_plan::RelSet;
 #[repr(C)]
@@ -283,23 +283,23 @@ pub(crate) fn handle_er_ext(
                     | (u32::from(jk == 2 && mhi) << 7)
                     | (u32::from(cn_raises) << 8);
                 let bit = |k: u32| (fl & (1u32 << k)) != 0;
-                out[0] = classify_probe_key_first_join(
-                    jk,
-                    bit(0),
-                    bit(1),
-                    bit(2),
-                    bit(3),
-                    bit(4),
-                    bit(5),
-                    bit(6),
-                    bit(7),
-                    bit(8),
-                    bit(9),
-                    bit(10),
-                    bit(11),
-                    bit(12),
-                    bit(13),
-                ) as i64 as u64;
+                out[0] = classify_probe_key_first_join(ClassifyProbeKeyFirstJoinArgs {
+                    join_kind: jk,
+                    fact_outer: bit(0),
+                    fact_inner: bit(1),
+                    fside_singleton: bit(2),
+                    outer_param_null: bit(3),
+                    inner_param_null: bit(4),
+                    hash_outer_first: bit(5),
+                    merge_sorts_outer: bit(6),
+                    merge_has_innersort: bit(7),
+                    first_clause_raising_op: bit(8),
+                    nest_inner_raising_probe: bit(9),
+                    outer_has_fact_and_dim: bit(10),
+                    inner_overlaps_dim: bit(11),
+                    inner_has_fact_and_dim: bit(12),
+                    outer_overlaps_dim: bit(13),
+                }) as i64 as u64;
             } else if c == 1 {
                 let pexprs = join_host::structs::tail::memo_path(b)?[0] as usize as *mut c_void;
                 out[0] = u64::from(

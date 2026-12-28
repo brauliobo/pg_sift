@@ -21,13 +21,14 @@ use crate::map::fold::{SPILL_MEMORY_CLASS, map_build_cell_plan_rs, sift_agg_map_
 use crate::map::kmap::map_dim_kmap_gran_injective_rs;
 use crate::map_helpers::map_stored_slot;
 use crate::preagg::dist::verify::{
+    SiftAggPreaggElemPostVisOkArgs, SiftAggPreaggElemVerifyCellsArgs,
     sift_agg_preagg_elem_post_vis_ok, sift_agg_preagg_elem_verify_cells,
 };
-use crate::preagg::elem::preds::sift_agg_preagg_preds_pass_dims;
+use crate::preagg::elem::preds::{SiftAggPreaggPredsPassDimsArgs, sift_agg_preagg_preds_pass_dims};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::live::CLiveGran;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
-pub(crate) use cd::map_cd_filter_rs;
+pub(crate) use cd::{MapCdFilterRsArgs, map_cd_filter_rs};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -143,16 +144,16 @@ unsafe fn pre_checks_rs(
             }
         }
         if !mr.preds_checked
-            && !sift_agg_preagg_preds_pass_dims(
+            && !sift_agg_preagg_preds_pass_dims(SiftAggPreaggPredsPassDimsArgs {
                 o,
-                mr.bcx,
-                (*mr.u).ps.pred,
-                (*mr.u).ps.npred,
-                mr.psets.cast(),
-                pb.eb.pred_dim,
+                pcx: mr.bcx,
+                preds: (*mr.u).ps.pred,
+                npred: (*mr.u).ps.npred,
+                psets: mr.psets.cast(),
+                pred_dim: pb.eb.pred_dim,
                 cd,
-                ptr::addr_of_mut!(pb.pbind).cast(),
-            )
+                pb: ptr::addr_of_mut!(pb.pbind).cast(),
+            })
         {
             return 3;
         }
@@ -205,27 +206,27 @@ unsafe fn pre_checks_rs(
             } else {
                 mr.rpay.as_ptr()
             };
-            let post_ok = sift_agg_preagg_elem_post_vis_ok(
+            let post_ok = sift_agg_preagg_elem_post_vis_ok(SiftAggPreaggElemPostVisOkArgs {
                 o,
-                mr.bcx,
+                pcx: mr.bcx,
                 cd,
-                rdim.cast(),
-                mr.range_leaf,
-                mr.month_leaf,
-                mr.has_count_rows,
+                rdim: rdim.cast(),
+                range_leaf: mr.range_leaf,
+                month_leaf: mr.month_leaf,
+                distinct_pay: mr.has_count_rows,
                 rpay,
-                (*mr.spec).nkeys,
-                ptr::addr_of_mut!(mr.pb.pbind).cast(),
-                ptr::addr_of_mut!(mr.pb.eb).cast(),
-                &mut mr.use_vq_cells,
-                &mut mr.use_month_cells,
-                &mut mr.has_const_month,
-                &mut mr.const_month,
-                &mut pruned,
-                &mut mr.match_rows,
-                &mut mr.match_cap,
-                nmatch_out,
-            );
+                nkeys: (*mr.spec).nkeys,
+                pbind: ptr::addr_of_mut!(mr.pb.pbind).cast(),
+                eb: ptr::addr_of_mut!(mr.pb.eb).cast(),
+                use_vq_cells: &mut mr.use_vq_cells,
+                use_month_cells: &mut mr.use_month_cells,
+                has_const_month: &mut mr.has_const_month,
+                const_month: &mut mr.const_month,
+                pruned: &mut pruned,
+                match_rows: &mut mr.match_rows,
+                match_cap: &mut mr.match_cap,
+                nmatch: nmatch_out,
+            });
             if !post_ok {
                 rc = 3;
             } else if !pruned {
@@ -241,16 +242,29 @@ unsafe fn pre_checks_rs(
         rc
     }
 }
-unsafe fn read_gran_rs(
+struct ReadGranRsArgs<'a0, 'a1, 'a2> {
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     sp_mode: bool,
     gran_out: *mut CLiveGran,
-    need_live_out: &mut bool,
-    whole_out: &mut bool,
-    old_cx_out: &mut *mut HostMemCtx,
+    need_live_out: &'a0 mut bool,
+    whole_out: &'a1 mut bool,
+    old_cx_out: &'a2 mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
+}
+unsafe fn read_gran_rs(
+    ReadGranRsArgs {
+        m,
+        o,
+        cd,
+        sp_mode,
+        gran_out,
+        need_live_out,
+        whole_out,
+        old_cx_out,
+        err,
+    }: ReadGranRsArgs<'_, '_, '_>,
 ) -> c_int {
     unsafe {
         let mr = &mut *m;
@@ -324,21 +338,21 @@ unsafe fn verify_and_plan_rs(
 ) -> c_int {
     unsafe {
         let mr = &mut *m;
-        if !sift_agg_preagg_elem_verify_cells(
+        if !sift_agg_preagg_elem_verify_cells(SiftAggPreaggElemVerifyCellsArgs {
             o,
-            (*mr.u).ps.pred,
-            (*mr.u).ps.npred,
+            preds: (*mr.u).ps.pred,
+            npred: (*mr.u).ps.npred,
             cd,
-            mr.pb.dict.as_ptr(),
-            gran.cast(),
-            ptr::addr_of!(mr.pb.pbind).cast(),
-            ptr::addr_of!(mr.pb.eb).cast(),
-            mr.psets.cast(),
-            mr.pb.key_dim,
-            mr.pb.is_per_fact,
-            mr.use_vq_cells,
-            mr.month_key_idx >= 0 && !mr.has_const_month,
-        ) || !map_dim_verify_shift_rs(m, o, cd, gran, nmatch)
+            dicts: mr.pb.dict.as_ptr(),
+            gran: gran.cast(),
+            pbind: ptr::addr_of!(mr.pb.pbind).cast(),
+            eb: ptr::addr_of!(mr.pb.eb).cast(),
+            psets: mr.psets.cast(),
+            key_dim: mr.pb.key_dim,
+            is_per_fact: mr.pb.is_per_fact,
+            use_vq_cells: mr.use_vq_cells,
+            check_month_tz: mr.month_key_idx >= 0 && !mr.has_const_month,
+        }) || !map_dim_verify_shift_rs(m, o, cd, gran, nmatch)
         {
             return 1;
         }
@@ -358,7 +372,7 @@ unsafe fn verify_and_plan_rs(
         }
     }
 }
-unsafe fn fold_with_ctx_rs(
+struct FoldWithCtxRsArgs {
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -368,6 +382,19 @@ unsafe fn fold_with_ctx_rs(
     nmatch: u32,
     switch_gcx: bool,
     err: *mut SiftErrBuf,
+}
+unsafe fn fold_with_ctx_rs(
+    FoldWithCtxRsArgs {
+        m,
+        o,
+        cd,
+        gran,
+        plan,
+        match_rows,
+        nmatch,
+        switch_gcx,
+        err,
+    }: FoldWithCtxRsArgs,
 ) {
     unsafe {
         let mr = &mut *m;
@@ -456,17 +483,17 @@ pub(crate) unsafe fn map_apply_bound_rs(
                         } else {
                             mr.match_rows
                         };
-                        fold_with_ctx_rs(
+                        fold_with_ctx_rs(FoldWithCtxRsArgs {
                             m,
                             o,
                             cd,
-                            ptr::addr_of!(spr.gran),
-                            ptr::addr_of!(spr.plan),
-                            rows,
-                            spr.nmatch,
-                            true,
+                            gran: ptr::addr_of!(spr.gran),
+                            plan: ptr::addr_of!(spr.plan),
+                            match_rows: rows,
+                            nmatch: spr.nmatch,
+                            switch_gcx: true,
                             err,
-                        );
+                        });
                         return_on_error!(err, Ok(()));
                     }
                     sift_agg_map_release_bound(m, sp);
@@ -559,17 +586,17 @@ pub(crate) unsafe fn map_try_bound_rs(
                     }
                     let mut gran = CLiveGran::default();
                     let (mut need_live, mut whole, mut old_cx) = (false, false, ptr::null_mut());
-                    let read_rc = read_gran_rs(
+                    let read_rc = read_gran_rs(ReadGranRsArgs {
                         m,
                         o,
                         cd,
-                        !sp.is_null(),
-                        &mut gran,
-                        &mut need_live,
-                        &mut whole,
-                        &mut old_cx,
+                        sp_mode: !sp.is_null(),
+                        gran_out: &mut gran,
+                        need_live_out: &mut need_live,
+                        whole_out: &mut whole,
+                        old_cx_out: &mut old_cx,
                         err,
-                    );
+                    });
                     return_on_error!(err, Ok(()));
                     if read_rc == 1 {
                         set_miss(miss_reason, miss_fixable, SLUG_COST_EXCEEDS, false);
@@ -680,17 +707,17 @@ pub(crate) unsafe fn map_try_bound_rs(
                                     }
                                     done = true;
                                 } else {
-                                    fold_with_ctx_rs(
+                                    fold_with_ctx_rs(FoldWithCtxRsArgs {
                                         m,
                                         o,
                                         cd,
-                                        &gran,
-                                        &plan,
-                                        mr.match_rows,
+                                        gran: &gran,
+                                        plan: &plan,
+                                        match_rows: mr.match_rows,
                                         nmatch,
-                                        false,
+                                        switch_gcx: false,
                                         err,
-                                    );
+                                    });
                                     if err_failed(err) {
                                         if !old_cx.is_null() {
                                             sift_r3_pg_mcxt_switch(old_cx);

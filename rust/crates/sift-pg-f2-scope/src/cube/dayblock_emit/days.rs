@@ -1,14 +1,27 @@
 use super::*;
+pub(super) struct PackDayTableArgs {
+    pub(super) key_ord: u32,
+    pub(super) dt: *const SiftScopeDayTableC,
+    pub(super) out: *mut crate::cube::abi::SiftScopeWriteC,
+    pub(super) base: u64,
+    pub(super) entries: *mut *mut SiftScopeDayBlockEntryC,
+    pub(super) ne: *mut u32,
+    pub(super) cap: *mut u32,
+    pub(super) dir_mcxt: *mut HostMemCtx,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn pack_day_table(
-    key_ord: u32,
-    dt: *const SiftScopeDayTableC,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    base: u64,
-    entries: *mut *mut SiftScopeDayBlockEntryC,
-    ne: *mut u32,
-    cap: *mut u32,
-    dir_mcxt: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    PackDayTableArgs {
+        key_ord,
+        dt,
+        out,
+        base,
+        entries,
+        ne,
+        cap,
+        dir_mcxt,
+        err,
+    }: PackDayTableArgs,
 ) -> SiftStatus {
     unsafe {
         if dt.is_null() {
@@ -49,17 +62,17 @@ pub(super) unsafe fn pack_day_table(
                     let (mid, j) = month_run_end(dtr, k);
                     let mut e = SiftScopeDayBlockEntryC::default();
                     let off_now = pm_buf.len() as u64;
-                    let st = dayblock_pack_month_vec(
+                    let st = dayblock_pack_month_vec(DayblockPackMonthVecArgs {
                         key_ord,
-                        mid,
+                        month_id: mid,
                         dtr,
-                        k,
-                        j - k,
-                        off_now,
-                        &mut pm_buf,
-                        &mut e,
+                        start: k,
+                        nentries: j - k,
+                        out_off: off_now,
+                        out_bytes: &mut pm_buf,
+                        entry: &mut e,
                         err,
-                    );
+                    });
                     if !st.is_ok() {
                         pfree(kp_si.data);
                         return st;
@@ -111,17 +124,17 @@ pub(super) unsafe fn pack_day_table(
             let (mid, j) = month_run_end(dtr, i);
             let at = sift_f2a_write_len(out) - base;
             let (mut buf, mut e) = (Vec::new(), SiftScopeDayBlockEntryC::default());
-            crate::try_status!(dayblock_pack_month_vec(
+            crate::try_status!(dayblock_pack_month_vec(DayblockPackMonthVecArgs {
                 key_ord,
-                mid,
+                month_id: mid,
                 dtr,
-                i,
-                j - i,
-                at,
-                &mut buf,
-                &mut e,
+                start: i,
+                nentries: j - i,
+                out_off: at,
+                out_bytes: &mut buf,
+                entry: &mut e,
                 err
-            ));
+            }));
             crate::try_status!(crate::f2::cube::write_bytes_st(out, &buf, err));
             crate::try_status!(excl::dir_push(dir_mcxt, entries, ne, cap, 64, e, err));
             i = j;
@@ -143,6 +156,12 @@ fn month_run_end(dtr: &SiftScopeDayTableC, start: u32) -> (i32, u32) {
         (mid, j)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aEmitDayblocksKeyArgs {
+    pub cap: *mut u32,
+    pub dir_mcxt: *mut HostMemCtx,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     key_ord: u32,
     r: *const SiftKeyRecC,
@@ -150,16 +169,22 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     base: u64,
     entries: *mut *mut SiftScopeDayBlockEntryC,
     ne: *mut u32,
-    cap: *mut u32,
-    dir_mcxt: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    SiftRsF2aEmitDayblocksKeyArgs { cap, dir_mcxt, err }: SiftRsF2aEmitDayblocksKeyArgs,
 ) -> SiftStatus {
     unsafe {
         let rr = &*r;
         if !rr.l2_days.is_null() {
-            return pack_day_table(
-                key_ord, rr.l2_days, out, base, entries, ne, cap, dir_mcxt, err,
-            );
+            return pack_day_table(PackDayTableArgs {
+                key_ord,
+                dt: rr.l2_days,
+                out,
+                base,
+                entries,
+                ne,
+                cap,
+                dir_mcxt,
+                err,
+            });
         }
         if !rr.from.is_null() {
             let (mut l2_year, mut dayblocks, mut excl) = (ptr::null(), ptr::null(), ptr::null());
@@ -180,12 +205,12 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
                 Err(st) => return st,
             };
             if ok && cnt > 0 {
-                return copy_dayblock_run(
-                    dayblocks,
+                return copy_dayblock_run(crate::cube::dayblock_emit::CopyDayblockRunArgs {
+                    s: dayblocks,
                     off,
                     cnt,
-                    rr.from_ord,
-                    key_ord,
+                    old_ord: rr.from_ord,
+                    new_ord: key_ord,
                     out,
                     base,
                     entries,
@@ -193,7 +218,7 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
                     cap,
                     dir_mcxt,
                     err,
-                );
+                });
             }
         }
         SiftStatus::Ok
@@ -218,9 +243,11 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_dayblocks(
                     base,
                     dir,
                     n,
-                    cap,
-                    mcxt,
-                    err,
+                    SiftRsF2aEmitDayblocksKeyArgs {
+                        cap,
+                        dir_mcxt: mcxt,
+                        err,
+                    },
                 )
             },
         )

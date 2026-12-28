@@ -13,6 +13,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "testing")]
 pub static SIFT_TEST_FSST_LEN_DECODED: AtomicU64 = AtomicU64::new(0);
 #[inline]
@@ -414,7 +415,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
     unsafe {
         let cnt = n.max(0) as usize;
         let cr = &*c;
-        let mut f = core::mem::MaybeUninit::<CFsstChunk>::zeroed();
+        let mut f = core::mem::MaybeUninit::new(<CFsstChunk as FromZeros>::new_zeroed());
         let fr = open_fsst_chunk(c, &mut f)?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             let idx_slice = if cnt == 0 {
@@ -487,7 +488,7 @@ pub unsafe fn sift_rs_fsst_chunk_range(
                 cr.nnonnull
             )));
         }
-        let mut f = core::mem::MaybeUninit::<CFsstChunk>::zeroed();
+        let mut f = core::mem::MaybeUninit::new(<CFsstChunk as FromZeros>::new_zeroed());
         let fr = open_fsst_chunk(c, &mut f)?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             let cnt = n as usize;

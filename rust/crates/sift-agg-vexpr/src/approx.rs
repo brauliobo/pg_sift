@@ -49,22 +49,38 @@ pub fn approx_i64_uses_i32_hash(typid: u32) -> bool {
     matches!(typid, OID_INT2 | OID_INT4 | OID_DATE)
 }
 
+#[derive(Debug)]
+pub struct ApproxSketchEligibleArgs {
+    pub kind: u32,
+    pub fclause: i32,
+    pub nxcols: i32,
+    pub arg_src: u32,
+    pub arg_jleaf: i32,
+    pub arg_derive: i32,
+    pub nargs: i32,
+    pub has_distinct: bool,
+    pub has_order: bool,
+    pub arg0_is_var: bool,
+    pub coll_det_or_invalid: bool,
+    pub is_approx_fn: bool,
+}
 /// Checks `sift_agg_agg_sketch` eligibility.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn approx_sketch_eligible(
-    kind: u32,
-    fclause: i32,
-    nxcols: i32,
-    arg_src: u32,
-    arg_jleaf: i32,
-    arg_derive: i32,
-    nargs: i32,
-    has_distinct: bool,
-    has_order: bool,
-    arg0_is_var: bool,
-    coll_det_or_invalid: bool,
-    is_approx_fn: bool,
+    ApproxSketchEligibleArgs {
+        kind,
+        fclause,
+        nxcols,
+        arg_src,
+        arg_jleaf,
+        arg_derive,
+        nargs,
+        has_distinct,
+        has_order,
+        arg0_is_var,
+        coll_det_or_invalid,
+        is_approx_fn,
+    }: ApproxSketchEligibleArgs,
 ) -> bool {
     kind == SAGG_GEN_PG
         && fclause == 0

@@ -13,15 +13,28 @@ use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, CQuarKey, CQuarShmView}
 use sift_quarantine::orch::should_retry_rows_after_reap;
 use sift_quarantine::shm::{audit_active_slice, collect_rows_slices};
 use sift_quarantine::{QUAR_ENTRIES, QUAR_LOCAL, QUAR_SPILL};
+#[derive(Debug)]
+pub struct SiftRsQuarCollectRowsArgs<'a0> {
+    pub v: *const CQuarShmView,
+    pub local: *const CQuarEntry,
+    pub my_db: u32,
+    pub copy: *mut CQuarEntry,
+    pub foreign: *mut CQuarEntry,
+    pub nforeign_out: &'a0 mut c_int,
+    pub spill: *mut CQuarKey,
+    pub nspill_out: *mut c_int,
+}
 pub unsafe fn sift_rs_quar_collect_rows(
-    v: *const CQuarShmView,
-    local: *const CQuarEntry,
-    my_db: u32,
-    copy: *mut CQuarEntry,
-    foreign: *mut CQuarEntry,
-    nforeign_out: &mut c_int,
-    spill: *mut CQuarKey,
-    nspill_out: *mut c_int,
+    SiftRsQuarCollectRowsArgs {
+        v,
+        local,
+        my_db,
+        copy,
+        foreign,
+        nforeign_out,
+        spill,
+        nspill_out,
+    }: SiftRsQuarCollectRowsArgs<'_>,
 ) -> c_int {
     unsafe {
         let (copy_sl, foreign_sl, shared_entries, shared_spill_vec, local_sl) = {
@@ -80,9 +93,9 @@ pub unsafe fn sift_rs_quar_collect_rows(
                 *dst = CQuarKey::from_rs(src);
             }
         }
-        *nforeign_out = nforeign as c_int;
-        sift_pg_base::guard::write_opt(nspill_out, nspill as c_int);
-        n as c_int
+        *nforeign_out = nforeign as i32;
+        sift_pg_base::guard::write_opt(nspill_out, nspill as i32);
+        n as i32
     }
 }
 pub unsafe fn sift_rs_quar_active_audit(
@@ -127,28 +140,28 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
             let (mut nf, mut ns) = (0i32, 0i32);
             let n = if !q.is_null() {
                 with_shm_lock(q, false, |v| {
-                    sift_rs_quar_collect_rows(
+                    sift_rs_quar_collect_rows(SiftRsQuarCollectRowsArgs {
                         v,
-                        ptr::null(),
+                        local: ptr::null(),
                         my_db,
-                        copy_p,
-                        foreign_v.as_mut_ptr(),
-                        &mut nf,
-                        spill_a.as_mut_ptr(),
-                        &mut ns,
-                    )
+                        copy: copy_p,
+                        foreign: foreign_v.as_mut_ptr(),
+                        nforeign_out: &mut nf,
+                        spill: spill_a.as_mut_ptr(),
+                        nspill_out: &mut ns,
+                    })
                 })
             } else {
-                sift_rs_quar_collect_rows(
-                    ptr::null(),
-                    ptr::addr_of!(sift_quar_local).cast(),
+                sift_rs_quar_collect_rows(SiftRsQuarCollectRowsArgs {
+                    v: ptr::null(),
+                    local: ptr::addr_of!(sift_quar_local).cast(),
                     my_db,
-                    copy_p,
-                    foreign_v.as_mut_ptr(),
-                    &mut nf,
-                    spill_a.as_mut_ptr(),
-                    &mut ns,
-                )
+                    copy: copy_p,
+                    foreign: foreign_v.as_mut_ptr(),
+                    nforeign_out: &mut nf,
+                    spill: spill_a.as_mut_ptr(),
+                    nspill_out: &mut ns,
+                })
             };
             (n.max(0) as usize, nf.max(0) as usize, ns.max(0) as usize)
         };
@@ -196,7 +209,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
             let mut reaped = false;
             let has_xid = quar_host_has_top_xid();
             if !gone.is_empty() && !has_xid {
-                sift_quar_reap(q, gone.as_ptr(), gone.len() as c_int);
+                sift_quar_reap(q, gone.as_ptr(), gone.len() as i32);
                 reaped = true;
             }
             Ok((live, reaped))
@@ -218,7 +231,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
             live = live2;
         }
         if let Some(o) = live_out.as_mut() {
-            *o = live as c_int;
+            *o = live as i32;
         }
         Ok(())
     }

@@ -7,27 +7,31 @@ pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 
 use sift_pg_agg_plan::plan::abi::ir::SiftRsPgCostParams;
 use sift_pg_agg_plan::plan::cost::pricing::{
-    sift_rs_f6_agg_scan_cost, sift_rs_f6_block_share, sift_rs_f6_card_modulo_groups,
-    sift_rs_f6_card_mstats_pg_fresh, sift_rs_f6_card_real_pred_bound,
-    sift_rs_f6_card_rel_should_apply, sift_rs_f6_card_shape_prune_factor, sift_rs_f6_clause_share,
-    sift_rs_f6_dim_size_exceeds_fact, sift_rs_f6_group_spill_cost, sift_rs_f6_in_test_ops,
-    sift_rs_f6_key_pg_ndv, sift_rs_f6_key_skew, sift_rs_f6_key_top_excess,
-    sift_rs_f6_lookup_keys_guess, sift_rs_f6_lookups_guess, sift_rs_f6_parts_open_cost,
-    sift_rs_f6_preagg_scale, sift_rs_f6_tid_share, sift_rs_f6_two_shared_savings,
+    SiftRsF6AggScanCostArgs, SiftRsF6GroupSpillCostArgs, sift_rs_f6_agg_scan_cost,
+    sift_rs_f6_block_share, sift_rs_f6_card_modulo_groups, sift_rs_f6_card_mstats_pg_fresh,
+    sift_rs_f6_card_real_pred_bound, sift_rs_f6_card_rel_should_apply,
+    sift_rs_f6_card_shape_prune_factor, sift_rs_f6_clause_share, sift_rs_f6_dim_size_exceeds_fact,
+    sift_rs_f6_group_spill_cost, sift_rs_f6_in_test_ops, sift_rs_f6_key_pg_ndv,
+    sift_rs_f6_key_skew, sift_rs_f6_key_top_excess, sift_rs_f6_lookup_keys_guess,
+    sift_rs_f6_lookups_guess, sift_rs_f6_parts_open_cost, sift_rs_f6_preagg_scale,
+    sift_rs_f6_tid_share, sift_rs_f6_two_shared_savings,
 };
 use sift_pg_agg_plan::plan::cte::decisions::{
-    SiftRsArithBound, sift_rs_f6_advice_trunc_unit, sift_rs_f6_agg_members_again,
-    sift_rs_f6_arith_binop, sift_rs_f6_arith_const_bound, sift_rs_f6_bin_band_arm_eff,
-    sift_rs_f6_bin_band_finalize, sift_rs_f6_bin_band_remainder, sift_rs_f6_cte_alt_agg_ok,
-    sift_rs_f6_cte_alt_order_ok, sift_rs_f6_cte_lateral_beats, sift_rs_f6_int_width_max_abs,
-    sift_rs_f6_marker_join_reason, sift_rs_f6_scope_shape_reason, sift_rs_f6_semi_rel_too_small,
-    sift_rs_f6_series_cost, sift_rs_f6_star_fit_int_keys, sift_rs_f6_star_fit_int_ranges,
-    sift_rs_f6_truth_apply_op, sift_rs_f6_truth_passes_mask,
+    SiftRsArithBound, SiftRsF6BinBandFinalizeArgs, sift_rs_f6_advice_trunc_unit,
+    sift_rs_f6_agg_members_again, sift_rs_f6_arith_binop, sift_rs_f6_arith_const_bound,
+    sift_rs_f6_bin_band_arm_eff, sift_rs_f6_bin_band_finalize, sift_rs_f6_bin_band_remainder,
+    sift_rs_f6_cte_alt_agg_ok, sift_rs_f6_cte_alt_order_ok, sift_rs_f6_cte_lateral_beats,
+    sift_rs_f6_int_width_max_abs, sift_rs_f6_marker_join_reason, sift_rs_f6_scope_shape_reason,
+    sift_rs_f6_semi_rel_too_small, sift_rs_f6_series_cost, sift_rs_f6_star_fit_int_keys,
+    sift_rs_f6_star_fit_int_ranges, sift_rs_f6_truth_apply_op, sift_rs_f6_truth_passes_mask,
 };
-use sift_pg_agg_plan::plan::hybrid::sel::{SiftGranuleSelC, sift_granule_sel_compose};
+use sift_pg_agg_plan::plan::hybrid::sel::{
+    SiftGranuleSelC, SiftGranuleSelComposeArgs, sift_granule_sel_compose,
+};
 use sift_pg_agg_plan::plan::ir::rules::{
-    sift_rs_f6_agg_kind_from_name, sift_rs_f6_agg_kind_takes, sift_rs_f6_arm_cost_within_fuzz,
-    sift_rs_f6_bin_step_gcd, sift_rs_f6_calendar_values_count, sift_rs_f6_const_key_all_sets_have,
+    SiftRsF6RewriteApplyRoleArgs, SiftRsF6StepRunsGroupArgs, sift_rs_f6_agg_kind_from_name,
+    sift_rs_f6_agg_kind_takes, sift_rs_f6_arm_cost_within_fuzz, sift_rs_f6_bin_step_gcd,
+    sift_rs_f6_calendar_values_count, sift_rs_f6_const_key_all_sets_have,
     sift_rs_f6_const_key_same_set_presence, sift_rs_f6_cut_decode, sift_rs_f6_cut_encode,
     sift_rs_f6_fuse_finalize_spans, sift_rs_f6_fuse_narrow_bound, sift_rs_f6_hybrid_par_scale,
     sift_rs_f6_hybrid_par_shape_ok, sift_rs_f6_json_float_to_int, sift_rs_f6_memo_ring_oldest_idx,
@@ -66,17 +70,17 @@ fn cost_and_cardinality_ffi_parity() {
     let mut need = 0.0;
     // SAFETY: stack pointers are valid for the duration of the call.
     let spill = unsafe {
-        sift_rs_f6_group_spill_cost(
-            2,
-            3,
-            24,
-            32,
-            500_000.0,
-            2_000_000.0,
-            8_388_608.0,
-            &p,
-            &mut need,
-        )
+        sift_rs_f6_group_spill_cost(SiftRsF6GroupSpillCostArgs {
+            nkeys: 2,
+            naggs: 3,
+            slot64_bytes: 24,
+            acc_bytes: 32,
+            eff_groups: 500_000.0,
+            rows: 2_000_000.0,
+            budget_bytes: 8_388_608.0,
+            params: &p,
+            need_bytes_out: &mut need,
+        })
     };
     assert!(need > 8_388_608.0);
     assert!(spill > 0.0);
@@ -85,22 +89,22 @@ fn cost_and_cardinality_ffi_parity() {
     let mut total = 0.0;
     // SAFETY: stack pointers are valid.
     unsafe {
-        sift_rs_f6_agg_scan_cost(
-            100.0,
-            0.0,
-            100_000.0,
-            10_000.0,
-            500.0,
-            0.25,
-            0.0,
-            50.0,
-            1.0,
-            3,
-            10,
-            &p,
-            &mut startup,
-            &mut total,
-        );
+        sift_rs_f6_agg_scan_cost(SiftRsF6AggScanCostArgs {
+            open: 100.0,
+            qual_row: 0.0,
+            tuples: 100_000.0,
+            rows: 10_000.0,
+            pages: 500.0,
+            f_prune: 0.25,
+            row_frac: 0.0,
+            groups: 50.0,
+            f_join: 1.0,
+            ncols_read: 3,
+            natts: 10,
+            params: &p,
+            startup_out: &mut startup,
+            total_out: &mut total,
+        });
     }
     assert!(total >= startup && startup >= 100.0);
 
@@ -206,17 +210,17 @@ fn granule_sel_and_rules_ffi_parity() {
     };
     // SAFETY: all buffers cover 1 word (`nrows = 64`).
     unsafe {
-        sift_granule_sel_compose(
-            &mut sel,
-            64,
-            live.as_ptr(),
-            core::ptr::null(),
-            scope.as_ptr(),
-            core::ptr::null(),
-            true,
-            true,
-            out_live.as_mut_ptr(),
-        );
+        sift_granule_sel_compose(SiftGranuleSelComposeArgs {
+            out: &mut sel,
+            nrows: 64,
+            live: live.as_ptr(),
+            maybe: core::ptr::null(),
+            scope_mask: scope.as_ptr(),
+            text_mask: core::ptr::null(),
+            snapshot_exact: true,
+            derived_ok: true,
+            out_live: out_live.as_mut_ptr(),
+        });
     }
     assert_eq!(sel.kind, 2); // SPARSE_SELECTED
     assert_eq!(sel.nselected, 3);
@@ -272,16 +276,16 @@ fn granule_sel_and_rules_ffi_parity() {
     let mut head_of = [0u16; 4];
     // SAFETY: buffers match `n_raw = 4`.
     let nheads = unsafe {
-        sift_rs_f6_step_runs_group(
-            4,
-            1_000_000,
-            data.as_ptr(),
-            core::ptr::null(),
-            in_mask.as_ptr(),
-            core::ptr::null(),
-            heads_mask.as_mut_ptr(),
-            head_of.as_mut_ptr(),
-        )
+        sift_rs_f6_step_runs_group(SiftRsF6StepRunsGroupArgs {
+            n_raw: 4,
+            us: 1_000_000,
+            data: data.as_ptr(),
+            valid: core::ptr::null(),
+            in_mask: in_mask.as_ptr(),
+            offsets: core::ptr::null(),
+            heads_mask: heads_mask.as_mut_ptr(),
+            head_of: head_of.as_mut_ptr(),
+        })
     };
     assert_eq!(nheads, 2);
     assert_eq!(head_of, [0, 0, 2, 2]);
@@ -307,16 +311,16 @@ fn granule_sel_and_rules_ffi_parity() {
     let (mut rows, mut priced, mut keyed, mut scoped, mut lp) = (false, false, false, false, false);
     // SAFETY: stack pointers are valid.
     unsafe {
-        sift_rs_f6_rewrite_apply_role(
-            12,
-            1,
-            0,
-            &mut rows,
-            &mut priced,
-            &mut keyed,
-            &mut scoped,
-            &mut lp,
-        );
+        sift_rs_f6_rewrite_apply_role(SiftRsF6RewriteApplyRoleArgs {
+            pass_id: 12,
+            role: 1,
+            scope_keys: 0,
+            rows: &mut rows,
+            priced: &mut priced,
+            keyed: &mut keyed,
+            scoped: &mut scoped,
+            left_partials: &mut lp,
+        });
     }
     assert!(priced && lp);
 
@@ -446,23 +450,23 @@ fn cte_gsets_scope_star_unnest_ffi_parity() {
     let mut masks = [0b111u8, 0b111000u8];
     // SAFETY: all slices match lengths.
     assert!(unsafe {
-        sift_rs_f6_bin_band_finalize(
-            2,
-            1,
-            1,
-            0b000111,
-            false,
-            false,
-            0,
-            false,
-            false,
-            0,
-            opt_slice(kinds.as_ptr(), 1),
-            opt_slice(fclauses.as_ptr(), 1),
-            opt_slice(attnos.as_ptr(), 1),
-            1,
-            opt_slice_mut(masks.as_mut_ptr(), 2),
-        )
+        sift_rs_f6_bin_band_finalize(SiftRsF6BinBandFinalizeArgs {
+            nbin_bands: 2,
+            bin_qual_meas: 1,
+            bin_band_meas: 1,
+            bin_qual_mask: 0b000111,
+            map_each: false,
+            has_dim_usage: false,
+            nlookups: 0,
+            has_distinct_agg: false,
+            has_keys_col: false,
+            map_agg_mask: 0,
+            agg_kinds: opt_slice(kinds.as_ptr(), 1),
+            agg_fclauses: opt_slice(fclauses.as_ptr(), 1),
+            agg_attnos: opt_slice(attnos.as_ptr(), 1),
+            naggs: 1,
+            band_masks: opt_slice_mut(masks.as_mut_ptr(), 2),
+        })
     });
     assert_eq!(masks, [0b111, 0]);
 

@@ -4,11 +4,11 @@ use crate::par::group_key::{
 };
 use crate::par::tseries::CSiftErr;
 use core::cell::Cell;
-use core::ffi::c_int;
 use core::sync::atomic::Ordering;
 use core::{ptr, slice};
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_agg_exec::par::threads_pack::fsum_of_double;
+use sift_pg_base::zero::FromZeros;
 pub const DICT_FAST_MAX_N: u32 = 65_536;
 pub const DICT_SLOTS: usize = 4;
 #[derive(Copy, Clone, Debug)]
@@ -96,7 +96,7 @@ unsafe fn row_for_code(
     fwords: [u64; 4],
 ) -> CSiftParGroupRow {
     unsafe {
-        let mut r: CSiftParGroupRow = core::mem::zeroed();
+        let mut r: CSiftParGroupRow = FromZeros::new_zeroed();
         r.count = count;
         if code == dict_n {
             r.str_vals[0] = CSiftStrRef {
@@ -563,7 +563,7 @@ pub unsafe fn finish_dict_fast(g: &CSiftParGroup) {
         };
         let (dicts, nu) = collect_unique_dicts(g);
         let is_avg = (g.sp.avg_sums & 1) != 0;
-        let mut row: CSiftParGroupRow = core::mem::zeroed();
+        let mut row: CSiftParGroupRow = FromZeros::new_zeroed();
         for u in &dicts[..nu] {
             let mut accs: [*const DictAcc; 256] = [ptr::null(); 256];
             let (nact_w, any_exact) = collect_matching_accs(g, u, &mut accs);
@@ -661,7 +661,7 @@ pub unsafe fn drain_worker_dict(g: &CSiftParGroup, t: usize) {
                 continue;
             }
             for_each_acc_row(acc, |row| {
-                emit(g.hooks.arg, t as c_int, row);
+                emit(g.hooks.arg, t as i32, row);
                 true
             });
         }

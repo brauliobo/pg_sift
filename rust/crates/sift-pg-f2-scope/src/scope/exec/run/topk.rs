@@ -26,6 +26,7 @@ use sift_f2_agg::scope::exec::{TopRowC, topn_merge_kway, topn_sort_rows};
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, check_int_fk_range};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_NO_MONTH, scope_month_of, scope_year_of};
+use sift_pg_base::zero::FromZeros;
 const TOPN_WINDOW_READ_MAX: u32 = 4096;
 pub(super) unsafe fn rel_schema_first(
     rel: *mut HostRel,
@@ -52,18 +53,18 @@ pub unsafe fn cell_datum(
                 if typid == NUMERICOID {
                     let mut out = 0usize;
                     let hi = if c.i < 0 { -1 } else { 0 };
-                    let st = f2s_pg_datum_op(
-                        4,
-                        0.0,
-                        c.i as u64,
+                    let st = f2s_pg_datum_op(crate::scope::leaf::custom_scan::F2sPgDatumOpArgs {
+                        op: 4,
+                        fval: 0.0,
+                        lo: c.i as u64,
                         hi,
-                        scale,
-                        0,
-                        0,
-                        ptr::null(),
-                        &mut out,
+                        i0: scale,
+                        i1: 0,
+                        k0: 0,
+                        s: ptr::null(),
+                        out: &mut out,
                         err,
-                    );
+                    });
                     if st != SiftStatus::Ok {
                         Err(st)
                     } else {
@@ -76,7 +77,18 @@ pub unsafe fn cell_datum(
             SAGG_C_F64 => {
                 if typid == FLOAT4OID {
                     let mut out = 0usize;
-                    let st = f2s_pg_datum_op(1, c.f, 0, 0, 0, 0, 0, ptr::null(), &mut out, err);
+                    let st = f2s_pg_datum_op(crate::scope::leaf::custom_scan::F2sPgDatumOpArgs {
+                        op: 1,
+                        fval: c.f,
+                        lo: 0,
+                        hi: 0,
+                        i0: 0,
+                        i1: 0,
+                        k0: 0,
+                        s: ptr::null(),
+                        out: &mut out,
+                        err,
+                    });
                     if st != SiftStatus::Ok {
                         Err(st)
                     } else {
@@ -300,15 +312,27 @@ unsafe fn time_never_null(
         Ok(in_months == all)
     }
 }
-unsafe fn topn_collect_key(
+struct TopnCollectKeyArgs<'a0, 'a1, 'a2, 'a3> {
     sc: *mut sift_abi::HostScope,
-    sp: &CScopeSpec,
-    w: &ScopeMonthWindowC,
+    sp: &'a0 CScopeSpec,
+    w: &'a1 ScopeMonthWindowC,
     ring: i32,
     key: i64,
     tie_leaf: i32,
-    why: &mut *const c_char,
-    err: &mut SiftErrBuf,
+    why: &'a2 mut *const c_char,
+    err: &'a3 mut SiftErrBuf,
+}
+unsafe fn topn_collect_key(
+    TopnCollectKeyArgs {
+        sc,
+        sp,
+        w,
+        ring,
+        key,
+        tie_leaf,
+        why,
+        err,
+    }: TopnCollectKeyArgs<'_, '_, '_, '_>,
 ) -> Result<Option<Vec<TopRowC>>, SiftStatus> {
     let sv = unsafe { scope_view(sc) };
     let mut rbuf = SiftScopeL2RootC::default();
@@ -385,17 +409,19 @@ unsafe fn topn_collect_key(
             };
             crate::check_status(unsafe {
                 crate::f2::cube::topk::sift_rs_f2a_scope_latest_ring(
-                    sv.meta,
-                    &*root,
-                    ring as u32,
-                    req,
-                    false,
-                    sv.entity,
-                    rows.as_mut_ptr(),
-                    &mut from_ring,
-                    tac_ptr,
-                    &mut got,
-                    err,
+                    crate::cube::topk::rings::SiftRsF2aScopeLatestRingArgs {
+                        m: sv.meta,
+                        r: &*root,
+                        ring: ring as u32,
+                        n: req,
+                        filtered: false,
+                        e: sv.entity,
+                        out: rows.as_mut_ptr(),
+                        from_ring: &mut from_ring,
+                        tie_at_cut: tac_ptr,
+                        got_out: &mut got,
+                        err,
+                    },
                 )
             })?;
             let got_u = got as usize;
@@ -431,14 +457,16 @@ unsafe fn topn_collect_key(
         let mut nties = 0u32;
         crate::check_status(unsafe {
             crate::f2::cube::topk::sift_rs_f2a_scope_ring_ties(
-                sv.meta,
-                root,
-                ring as u32,
-                cut_time,
-                sv.entity,
-                &mut ties_ptr,
-                &mut nties,
-                err,
+                crate::cube::topk::rings::SiftRsF2aScopeRingTiesArgs {
+                    m: sv.meta,
+                    r: root,
+                    ring: ring as u32,
+                    value: cut_time,
+                    e: sv.entity,
+                    out: &mut ties_ptr,
+                    n_out: &mut nties,
+                    err,
+                },
             )
         })?;
         let keep = flat.iter().take_while(|r| r.time != cut_time).count();
@@ -457,7 +485,7 @@ unsafe fn topn_collect_key(
         unsafe { pg_pfree(ties_ptr) };
     }
     if edited && !flat.is_empty() {
-        let mut m: Vec<CSiftF2ScopeCell> = vec![unsafe { core::mem::zeroed() }; flat.len()];
+        let mut m: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); flat.len()];
         let ml = sv.member_leaf;
         crate::check_status(unsafe {
             crate::guard::run_ffi(err, || {
@@ -498,14 +526,16 @@ unsafe fn topn_collect_key(
     crate::check_status(unsafe {
         crate::guard::run_ffi(err, || {
             crate::f2::scope::store::added_rows::sift_rs_f2b_added_top_ring(
-                sc,
-                key,
-                ring,
-                sp.limit as u32,
-                lo,
-                hi,
-                &mut added_ptr,
-                &mut nadded,
+                crate::scope::store::added_rows::SiftRsF2bAddedTopRingArgs {
+                    sc,
+                    key,
+                    ring,
+                    n: sp.limit as u32,
+                    lo,
+                    hi,
+                    out: &mut added_ptr,
+                    count_out: &mut nadded,
+                },
             )
         })
     })?;
@@ -519,8 +549,8 @@ unsafe fn topn_collect_key(
     let mut tr = Vec::new();
     let mut ta = Vec::new();
     if sp.tie_col > 0 {
-        tr.resize(flat.len(), unsafe { core::mem::zeroed() });
-        ta.resize(added.len(), unsafe { core::mem::zeroed() });
+        tr.resize(flat.len(), FromZeros::new_zeroed());
+        ta.resize(added.len(), FromZeros::new_zeroed());
         if !flat.is_empty() {
             let st = unsafe {
                 crate::guard::run_ffi(err, || {
@@ -624,15 +654,17 @@ unsafe fn topn_collect_key(
         let mut ed = SiftScopeEditC::default();
         crate::check_status(unsafe {
             crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
-                sv.meta,
-                root,
-                key,
-                sv.entity,
-                sv.changed,
-                ptr::null(),
-                sv.nchanged,
-                &mut ed,
-                err,
+                crate::cube::overlay::SiftRsF2aScopeOverlayClassifyArgs {
+                    m: sv.meta,
+                    r: root,
+                    key,
+                    e: sv.entity,
+                    changed: sv.changed,
+                    kept: ptr::null(),
+                    n: sv.nchanged,
+                    out: &mut ed,
+                    err,
+                },
             )
         })?;
         let (gained, ng) = if ed.exact {
@@ -641,7 +673,7 @@ unsafe fn topn_collect_key(
             (ed.own, ed.nown as usize)
         };
         let mut cubes: Vec<SiftScopeCubeAccC> =
-            vec![unsafe { core::mem::zeroed() }; SIFT_SCOPE_MEMBERS_BATCH];
+            vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
         let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
         let mut rank = false;
         let mut from = 0usize;
@@ -649,19 +681,19 @@ unsafe fn topn_collect_key(
             let nb = SIFT_SCOPE_MEMBERS_BATCH.min(ng - from);
             has[..nb].fill(false);
             let st = unsafe {
-                f2s_pg_entity_op(
+                f2s_pg_entity_op(crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
                     sc,
-                    EntityOp::KeyCubes,
-                    0,
-                    nb as u32,
-                    ScopeSpanC::ALL,
-                    gained.add(from).cast(),
-                    cubes.as_mut_ptr().cast(),
-                    has.as_mut_ptr().cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
+                    op: EntityOp::KeyCubes,
+                    a0: 0,
+                    a1: nb as u32,
+                    span: ScopeSpanC::ALL,
+                    p0: gained.add(from).cast(),
+                    p1: cubes.as_mut_ptr().cast(),
+                    p2: has.as_mut_ptr().cast(),
+                    u_out: ptr::null_mut(),
+                    b_out: ptr::null_mut(),
                     err,
-                )
+                })
             };
             if st != SiftStatus::Ok {
                 unsafe { crate::f2::cube::overlay::sift_scope_edit_free(&mut ed) };
@@ -685,30 +717,44 @@ unsafe fn topn_collect_key(
     c_rows.truncate(have);
     Ok(Some(c_rows))
 }
+pub(super) struct TopnMultiArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(super) sc: *mut sift_abi::HostScope,
+    pub(super) sp: &'a0 CScopeSpec,
+    pub(super) w: &'a1 ScopeMonthWindowC,
+    pub(super) keys: &'a2 [i64],
+    pub(super) tie_leaf: i32,
+    pub(super) leaves: &'a3 [i32],
+    pub(super) why: &'a4 mut *const c_char,
+    pub(super) err: &'a5 mut SiftErrBuf,
+}
 pub(super) unsafe fn topn_multi(
-    sc: *mut sift_abi::HostScope,
-    sp: &CScopeSpec,
-    w: &ScopeMonthWindowC,
-    keys: &[i64],
-    tie_leaf: i32,
-    leaves: &[i32],
-    why: &mut *const c_char,
-    err: &mut SiftErrBuf,
+    TopnMultiArgs {
+        sc,
+        sp,
+        w,
+        keys,
+        tie_leaf,
+        leaves,
+        why,
+        err,
+    }: TopnMultiArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<Option<(Vec<CSiftF2ScopeCell>, Vec<i64>)>, SiftStatus> {
     unsafe {
         let (mut rings_ok, mut ring_u) = (false, 0u32);
         crate::check_status(f2s_pg_entity_op(
-            sc,
-            EntityOp::RingColumn,
-            i64::from(sp.ring_col),
-            0,
-            ScopeSpanC::ALL,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut ring_u,
-            &mut rings_ok,
-            err,
+            crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+                sc,
+                op: EntityOp::RingColumn,
+                a0: i64::from(sp.ring_col),
+                a1: 0,
+                span: ScopeSpanC::ALL,
+                p0: ptr::null_mut(),
+                p1: ptr::null_mut(),
+                p2: ptr::null_mut(),
+                u_out: &mut ring_u,
+                b_out: &mut rings_ok,
+                err,
+            },
         ))?;
         let ring = ring_u as i32;
         if !rings_ok || ring < 0 || (keys.len() as u32) > TOPK_KEY_LIMIT {
@@ -724,7 +770,17 @@ pub(super) unsafe fn topn_multi(
         }
         let mut streams: Vec<Vec<TopRowC>> = Vec::with_capacity(keys.len());
         for &k in keys {
-            let Some(rows) = topn_collect_key(sc, sp, w, ring, k, tie_leaf, why, err)? else {
+            let Some(rows) = topn_collect_key(TopnCollectKeyArgs {
+                sc,
+                sp,
+                w,
+                ring,
+                key: k,
+                tie_leaf,
+                why,
+                err,
+            })?
+            else {
                 return Ok(None);
             };
             if !rows.is_empty() {
@@ -756,8 +812,8 @@ pub(super) unsafe fn topn_multi(
                 });
             }
         }
-        let mut cr: Vec<CSiftF2ScopeCell> = vec![core::mem::zeroed(); rr.len() * nleaves];
-        let mut ca: Vec<CSiftF2ScopeCell> = vec![core::mem::zeroed(); aa.len() * nleaves];
+        let mut cr: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); rr.len() * nleaves];
+        let mut ca: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); aa.len() * nleaves];
         if !rr.is_empty() {
             crate::check_status(crate::guard::run_ffi(err, || {
                 crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
@@ -782,7 +838,7 @@ pub(super) unsafe fn topn_multi(
                 )
             }))?;
         }
-        let mut out: Vec<CSiftF2ScopeCell> = vec![core::mem::zeroed(); merged.len() * nleaves];
+        let mut out: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); merged.len() * nleaves];
         let (mut ir, mut ia) = (0usize, 0usize);
         for (i, m) in merged.iter().enumerate() {
             let src = if m.added {

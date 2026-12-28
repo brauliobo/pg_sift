@@ -120,23 +120,42 @@ where
         (gid, pages)
     }
 }
+trait LaneMask {
+    fn from_lanes(bits: u64) -> Self;
+}
+impl LaneMask for u64 {
+    #[inline(always)]
+    fn from_lanes(bits: u64) -> Self {
+        bits
+    }
+}
+macro_rules! narrow_lane_mask {
+    ($($mask:ty),*) => {$(
+        impl LaneMask for $mask {
+            #[inline(always)]
+            fn from_lanes(bits: u64) -> Self {
+                bits as Self
+            }
+        }
+    )*};
+}
+narrow_lane_mask!(u8, u16, u32);
 macro_rules! narrow_avx512_kernels {
     ($mod_name:ident, $l:literal, $mt:ty, $ch:literal, $load:ident, $store:ident, $expand:ident, $compress:ident, $test:ident, $mov:ident) => {
-        #[allow(trivial_numeric_casts)]
         mod $mod_name {
             use super::*;
             const W: usize = $l / 8;
             #[inline(always)]
             unsafe fn expand_chunk(p: *const u8, m: $mt) -> __m512i {
                 unsafe {
-                    let k = bz64(u64::from(m).count_ones()) as $mt;
+                    let k = <$mt as LaneMask>::from_lanes(bz64(u64::from(m).count_ones()));
                     $expand(m, $load(k, p.cast()))
                 }
             }
             #[inline(always)]
             unsafe fn store_chunk(d: &mut *mut u8, keep: $mt, v: __m512i) {
                 unsafe {
-                    let k = bz64(u64::from(keep).count_ones()) as $mt;
+                    let k = <$mt as LaneMask>::from_lanes(bz64(u64::from(keep).count_ones()));
                     $store((*d).cast(), k, $compress(keep, v));
                     *d = d.add((u64::from(keep).count_ones() as usize) * W);
                 }
@@ -154,11 +173,11 @@ macro_rules! narrow_avx512_kernels {
                     let mut d = buf;
                     let (gid, pages) =
                         narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
-                            let mm = (ma & mb & (mw[j] >> h)) as $mt;
+                            let mm = <$mt as LaneMask>::from_lanes(ma & mb & (mw[j] >> h));
                             if mm != 0 {
                                 let v = _mm512_and_si512(
-                                    expand_chunk(pa, ma as $mt),
-                                    expand_chunk(pb, mb as $mt),
+                                    expand_chunk(pa, <$mt as LaneMask>::from_lanes(ma)),
+                                    expand_chunk(pb, <$mt as LaneMask>::from_lanes(mb)),
                                 );
                                 let keep = $test(mm, v, v);
                                 store_chunk(&mut d, keep, v);
@@ -179,11 +198,11 @@ macro_rules! narrow_avx512_kernels {
                     let mut d = buf;
                     let (gid, pages) =
                         narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
-                            let mu = (ma | mb) as $mt;
+                            let mu = <$mt as LaneMask>::from_lanes(ma | mb);
                             if mu != 0 {
                                 let v = _mm512_or_si512(
-                                    expand_chunk(pa, ma as $mt),
-                                    expand_chunk(pb, mb as $mt),
+                                    expand_chunk(pa, <$mt as LaneMask>::from_lanes(ma)),
+                                    expand_chunk(pb, <$mt as LaneMask>::from_lanes(mb)),
                                 );
                                 store_chunk(&mut d, mu, v);
                                 out_p[j] |= u64::from(mu) << h;
@@ -203,8 +222,8 @@ macro_rules! narrow_avx512_kernels {
                     let mut d = buf;
                     let (gid, pages) =
                         narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
-                            let ma_m = ma as $mt;
-                            let mb_m = mb as $mt;
+                            let ma_m = <$mt as LaneMask>::from_lanes(ma);
+                            let mb_m = <$mt as LaneMask>::from_lanes(mb);
                             if ma_m != 0 {
                                 let va = expand_chunk(pa, ma_m);
                                 let v = if (mb_m & ma_m) != 0 {
@@ -227,8 +246,8 @@ macro_rules! narrow_avx512_kernels {
                     let _ = narrow_for_each_chunk(a, b, W, $ch, |_, _, ma, mb, pa, pb, _| {
                         if (ma & mb) != 0 {
                             let prod = _mm512_and_si512(
-                                expand_chunk(pa, ma as $mt),
-                                expand_chunk(pb, mb as $mt),
+                                expand_chunk(pa, <$mt as LaneMask>::from_lanes(ma)),
+                                expand_chunk(pb, <$mt as LaneMask>::from_lanes(mb)),
                             );
                             acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(prod));
                         }
@@ -244,8 +263,8 @@ macro_rules! narrow_avx512_kernels {
                     for (j, &mj) in sift_pg_base::guard::opt_slice(m, 4usize).iter().enumerate() {
                         let mut h = 0u32;
                         while h < 64 {
-                            let mg = (g_pages[j] >> h) as $mt;
-                            let mk = mg & ((mj >> h) as $mt);
+                            let mg = <$mt as LaneMask>::from_lanes(g_pages[j] >> h);
+                            let mk = mg & <$mt as LaneMask>::from_lanes((mj >> h));
                             if mk != 0 {
                                 let masked = $mov(mk, expand_chunk(p, mg));
                                 acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(masked));

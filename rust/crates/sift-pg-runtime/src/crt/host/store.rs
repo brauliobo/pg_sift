@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_qual_host_copy_opexpr(
             *out_l = result_p1;
             *out_r = result_p2;
             *out_opno = result_u0 as u32;
-            *out_nargs = result_i0 as c_int;
+            *out_nargs = result_i0 as i32;
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_qual_host_opexpr_opno(q: *const PgNode) -> u32 {
 #[inline]
 pub(crate) fn sift_qual_host_op_strategy(opno: u32, opfamily: u32) -> c_int {
     let packed = (i64::from(opno) << 32) | i64::from(opfamily);
-    q_sql::qual_op_strat(packed) as c_int
+    q_sql::qual_op_strat(packed) as i32
 }
 #[inline]
 pub(crate) unsafe fn sift_qual_host_opexpr_strip_lhs(q: *mut PgNode, l: *mut PgNode) {
@@ -283,21 +283,23 @@ pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
     match unsafe {
         crate::crt::host::outputs(|(result_p0, result_p1, result_i0)| {
             crate::crt::host::leaf::op_sql::qual_deconstruct_arr(
-                core::ptr::null_mut(),
-                arr_datum as u64,
-                u64::from(elemtype),
-                0,
-                result_i0,
-                result_p0,
-                result_p1,
-                err,
+                crate::crt::host::leaf::op_sql::QualDeconstructArrArgs {
+                    a_p0: core::ptr::null_mut(),
+                    a_u0: arr_datum as u64,
+                    a_u1: u64::from(elemtype),
+                    a_i0: 0,
+                    out_i0: result_i0,
+                    out_p0: result_p0,
+                    out_p1: result_p1,
+                    err,
+                },
             )
         })
     } {
         Ok((result_p0, result_p1, result_i0)) => {
             *out_el = result_p0.cast();
             *out_nl = result_p1.cast();
-            *out_n = result_i0 as c_int;
+            *out_n = result_i0 as i32;
 
             SiftStatus::Ok
         }
@@ -499,20 +501,22 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
         pg_global::call(|eb| {
             match crate::crt::host::outputs(|(result_p0, result_p1, result_i0)| {
                 crate::crt::host::leaf::op_sql::qual_deconstruct_arr(
-                    arr,
-                    0,
-                    u64::from(elemtype),
-                    1,
-                    result_i0,
-                    result_p0,
-                    result_p1,
-                    eb,
+                    crate::crt::host::leaf::op_sql::QualDeconstructArrArgs {
+                        a_p0: arr,
+                        a_u0: 0,
+                        a_u1: u64::from(elemtype),
+                        a_i0: 1,
+                        out_i0: result_i0,
+                        out_p0: result_p0,
+                        out_p1: result_p1,
+                        err: eb,
+                    },
                 )
             }) {
                 Ok((result_p0, result_p1, result_i0)) => {
                     *el = result_p0.cast();
                     *nl = result_p1.cast();
-                    *n = result_i0 as c_int;
+                    *n = result_i0 as i32;
                     SiftStatus::Ok
                 }
                 Err(st) => st,

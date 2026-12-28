@@ -137,18 +137,18 @@ pub unsafe fn sift_scube_shape_dim_note(
             }
             if !ge.is_null() {
                 let e = &mut *ge.add(mi);
-                ext_add_one2(
-                    sr,
+                ext_add_one2(ExtAddOne2Args {
+                    s: sr,
                     m,
                     first,
                     v,
-                    &mut e.min,
-                    &mut e.max,
-                    &mut e.min_cnt,
-                    &mut e.max_cnt,
-                    &mut e.min2_pack,
-                    &mut e.max2_pack,
-                );
+                    minp: &mut e.min,
+                    maxp: &mut e.max,
+                    min_c: &mut e.min_cnt,
+                    max_c: &mut e.max_cnt,
+                    min2_p: &mut e.min2_pack,
+                    max2_p: &mut e.max2_pack,
+                });
             }
             if !gb.is_null() && mm_test(sr.bin_meas, m) {
                 let bi = shape_bin_ord(sr, m) as usize;
@@ -171,16 +171,30 @@ pub unsafe fn sift_scube_dim_init_arr(sr: &SiftScopeShapeC, dims: *mut SiftScope
 fn dim_bytes_of(s: &SiftScopeShapeC, d: &SiftScopeDimC) -> usize {
     (d.cap as usize) * rec_size(s, u32::from(d.nk)) + (d.ht_cap as usize) * size_of::<u16>()
 }
+#[derive(Debug)]
+pub struct SiftRsF2aScubeDimAddRowArgs<'a0> {
+    pub s: &'a0 SiftScopeShapeC,
+    pub dims: *mut SiftScopeDimC,
+    pub r: *const SiftScopeRowsC,
+    pub row: u32,
+    pub valid: *const bool,
+    pub map: *const SiftScopeDictMapC,
+    pub bin_cut: *const [f64; 2],
+    pub bytes_io: *mut usize,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scube_dim_add_row(
-    s: &SiftScopeShapeC,
-    dims: *mut SiftScopeDimC,
-    r: *const SiftScopeRowsC,
-    row: u32,
-    valid: *const bool,
-    map: *const SiftScopeDictMapC,
-    bin_cut: *const [f64; 2],
-    bytes_io: *mut usize,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScubeDimAddRowArgs {
+        s,
+        dims,
+        r,
+        row,
+        valid,
+        map,
+        bin_cut,
+        bytes_io,
+        err,
+    }: SiftRsF2aScubeDimAddRowArgs<'_>,
 ) -> SiftStatus {
     let (sr, _rr) = unsafe { (&*s, &*r) };
     let ndims = u32::from(sr.ndims);
@@ -194,7 +208,17 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
         };
         crate::try_status!(unsafe {
             crate::f2::cube::cube::ops::dim_note_row_checked(
-                s, d_ptr, i, r, row, map, valid, bin_cut, err,
+                crate::f2::cube::cube::ops::DimNoteRowCheckedArgs {
+                    s,
+                    d_ptr,
+                    dim_idx: i,
+                    r,
+                    row,
+                    map,
+                    valid,
+                    bin_cut,
+                    err,
+                },
             )
         });
         if !bytes_io.is_null() {

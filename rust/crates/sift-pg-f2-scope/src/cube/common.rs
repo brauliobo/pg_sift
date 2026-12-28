@@ -4,6 +4,7 @@ use crate::host::{sift_host_alloc_huge, sift_host_realloc_huge};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) fn set_err(err: *mut SiftErrBuf, status: SiftStatus, msg: &str) -> SiftStatus {
     if let Some(eb) = unsafe { err.as_mut() } {
@@ -90,7 +91,7 @@ pub(crate) fn stringinfo_new(cap: usize) -> abi::StringInfoDataC {
 }
 #[inline]
 pub(crate) fn empty_write() -> abi::SiftScopeWriteC {
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }
 #[inline]
 pub(crate) fn writer_with_append(
@@ -121,16 +122,16 @@ pub(crate) fn pool_writer(
     wr
 }
 #[inline]
-pub(crate) unsafe fn read_init_opt<T>(
+pub(crate) unsafe fn read_init_opt<T: FromZeros>(
     init_fn: impl FnOnce(*mut T, *mut bool) -> SiftStatus,
 ) -> Result<Option<T>, SiftStatus> {
-    let mut val = core::mem::MaybeUninit::<T>::zeroed();
+    let mut val: T = FromZeros::new_zeroed();
     let mut ok = false;
-    crate::check_status(init_fn(val.as_mut_ptr(), &mut ok))?;
+    crate::check_status(init_fn(&raw mut val, &mut ok))?;
     if !ok {
         return Ok(None);
     }
-    Ok(Some(unsafe { val.assume_init() }))
+    Ok(Some(val))
 }
 #[inline]
 pub(crate) fn new_pool_budget(limit: usize, live_cx: *mut HostMemCtx) -> abi::SiftScopePoolBudgetC {

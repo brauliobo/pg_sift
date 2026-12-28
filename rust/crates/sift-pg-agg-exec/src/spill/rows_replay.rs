@@ -6,7 +6,7 @@ use crate::group::abi::CSiftAggGroup;
 use crate::spill::group::sift_rs_group_reset_state;
 use crate::spill::rows::{rows_unlock, stage_flush};
 use crate::spill::rows_abi::*;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -307,7 +307,7 @@ unsafe fn row_sort_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let work_kb = (g.budget / 1024).max(64) as c_int;
+        let work_kb = (g.budget / 1024).max(64) as i32;
         let mut sort = ptr::null_mut();
         crate::try_status!(sift_r3_rw_sort_begin(
             (*rs).cx,

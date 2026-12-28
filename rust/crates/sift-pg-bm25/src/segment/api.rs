@@ -205,7 +205,7 @@ pub unsafe fn sift_rs_r3_seg_nfields(
                 *out = if ft.is_null() {
                     0
                 } else {
-                    (*ft).nfields as c_int
+                    (*ft).nfields as i32
                 };
                 SiftStatus::Ok
             }

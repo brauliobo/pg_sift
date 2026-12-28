@@ -26,6 +26,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const VERIFY_GROUPS: u32 = 1024;
 use crate::consts::{SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST};
 #[inline]
@@ -119,7 +120,7 @@ unsafe fn verify_gorder(
         let mut addr = vec![0u64; SIFT_CGORD_CAP];
         let mut have = u32::MAX;
         let (mut pk, mut pa, mut wat, mut wn) = (0i64, 0u64, 0u32, 0u32);
-        let mut win: Vec<SiftCGOrdGrpC> = vec![core::mem::zeroed(); VERIFY_GROUPS as usize];
+        let mut win: Vec<SiftCGOrdGrpC> = vec![FromZeros::new_zeroed(); VERIFY_GROUPS as usize];
         let nranges = if gr.hdr.gcol < 0 {
             2
         } else {
@@ -331,7 +332,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                     continue;
                 }
                 if p.packed {
-                    if verify_packed(seg, c as c_int, p, total)? != p.nkeys {
+                    if verify_packed(seg, c as i32, p, total)? != p.nkeys {
                         return Err(seg_corrupt(format!(
                             "The packed point directory of leaf {c} has a different number of distinct keys than its record {}.",
                             p.nkeys
@@ -365,7 +366,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                         if p.tids {
                             let mut a = TidAccC::default();
                             a.seg = seg;
-                            a.col = c as c_int;
+                            a.col = c as i32;
                             a.pl = p;
                             sift_r3_seg_tid_slot_read(&mut a, slot)?;
                             for i in 1..(a.n as usize) {
@@ -382,21 +383,23 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                         } else if (payload & SIFT_CPOINT_LIST as u32) != 0 && p.zrows {
                             let (mut nw, mut list_ptr) = (0u32, ptr::null_mut());
                             sift_r3_seg_point_list_read(
-                                seg,
-                                c as c_int,
-                                p,
-                                payload & !SIFT_CPOINT_LIST as u32,
-                                u64::from(total - 1),
-                                u32::MAX,
-                                &mut cnt,
-                                &mut nw,
-                                &mut list_ptr,
+                                crate::seg::points::SiftRsSegPointListReadArgs {
+                                    seg,
+                                    col: c as i32,
+                                    pl: p,
+                                    off: payload & !SIFT_CPOINT_LIST as u32,
+                                    max: u64::from(total - 1),
+                                    room: u32::MAX,
+                                    cnt: &mut cnt,
+                                    nwords: &mut nw,
+                                    out: &mut list_ptr,
+                                },
                             )?;
                             host_free(list_ptr);
                             words += u64::from(nw);
                         } else if (payload & SIFT_CPOINT_LIST as u32) != 0 {
                             let off = payload & !SIFT_CPOINT_LIST as u32;
-                            sift_r3_seg_point_list_count(seg, c as c_int, p, off, &mut cnt)?;
+                            sift_r3_seg_point_list_count(seg, c as i32, p, off, &mut cnt)?;
                             words += 1 + u64::from(cnt);
                             let (mut prev, mut i) = (0u32, 0u32);
                             while i < cnt {
@@ -439,7 +442,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
             }
         }
         for c in 0..(2 * ncols) {
-            verify_gorder(seg, c as c_int, total)?;
+            verify_gorder(seg, c as i32, total)?;
         }
         Ok(())
     }

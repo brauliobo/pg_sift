@@ -44,7 +44,7 @@ unsafe fn attr_leaves(store: &CSiftF2Store, att: c_int) -> c_int {
     let first = unsafe { *store.att_first.add(att as usize) };
     let leaves =
         unsafe { sift_pg_base::guard::opt_slice(store.leaf_attno, store.ncols.max(0) as usize) };
-    store_attr_leaves(first, leaves, att as i16) as c_int
+    store_attr_leaves(first, leaves, att as i16) as i32
 }
 pub unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const c_void) -> bool {
     unsafe {
@@ -220,15 +220,28 @@ pub unsafe fn sift_r3_rs_proj_am_indexes(
         finish_out(out, err, res)
     }
 }
+#[derive(Debug)]
+pub struct SiftR3RsProjAmPickArgs<'a0, 'a1> {
+    pub index: *mut HostRel,
+    pub base: *const c_void,
+    pub cols: *const c_void,
+    pub spec: *mut c_void,
+    pub all: f64,
+    pub rest: *mut f64,
+    pub out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_rs_proj_am_pick(
-    index: *mut HostRel,
-    base: *const c_void,
-    cols: *const c_void,
-    spec: *mut c_void,
-    all: f64,
-    rest: *mut f64,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3RsProjAmPickArgs {
+        index,
+        base,
+        cols,
+        spec,
+        all,
+        rest,
+        out,
+        err,
+    }: SiftR3RsProjAmPickArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let res = sift_r3_pg_proj_am_pick(index, base, cols, spec, all, rest, err);

@@ -171,21 +171,21 @@ pub(crate) fn dyn_part_build_sec_impl(
                         gran_sec.data.cast::<c_char>().add(doff as usize)
                     };
                     sift_r3_rb_ctx_reset(row_cx);
-                    let rc = sift_r3_dyn_process_granule_try(
+                    let rc = sift_r3_dyn_process_granule_try(SiftR3DynProcessGranuleTryArgs {
                         rel,
-                        &probe,
+                        probe: &probe,
                         tmp_part,
                         has_dicts,
-                        rec_ptr,
-                        dlen,
-                        gd.cast(),
+                        rec: rec_ptr,
+                        data_len: dlen,
+                        gd_ptr: gd.cast(),
                         b,
                         row_cx,
                         scratch,
-                        &mut non_empty,
-                        &mut incomplete,
-                        &mut eb,
-                    );
+                        non_empty: &mut non_empty,
+                        incomplete: &mut incomplete,
+                        err: &mut eb,
+                    });
                     sift_pg_base::pg::error::check_status(rc, &eb)?;
                 }
                 if non_empty > 0 && !incomplete {

@@ -25,10 +25,11 @@ use crate::scope::store::pg_leaf::{
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
     CCachedSlabRef, CScopeAdded, CScopeRowSetFull, CScopeSlotFull, OFF_PARTS_LIVE_ALL_SETTLED,
-    OFF_PARTS_LIVE_DV_SIG, OFF_PARTS_LIVE_SETTLED_AFTER, OFF_PARTS_LIVE_SIG_READY, parts_field,
-    sift_pg_w5a_f2_rel_hash, sift_pg_w5a_href_rows, sift_pg_w5a_l0_slab_read,
-    sift_pg_w5a_part_set_read_page, sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_copy_cells,
-    sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_xs_bypass, slot_part_open,
+    OFF_PARTS_LIVE_DV_SIG, OFF_PARTS_LIVE_SETTLED_AFTER, OFF_PARTS_LIVE_SIG_READY,
+    SiftPgW5aL0SlabReadArgs, SiftPgW5aReadMaskArgs, parts_field, sift_pg_w5a_f2_rel_hash,
+    sift_pg_w5a_href_rows, sift_pg_w5a_l0_slab_read, sift_pg_w5a_part_set_read_page,
+    sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_free,
+    sift_pg_w5a_rowbuf_new, sift_pg_w5a_xs_bypass, slot_part_open,
 };
 use crate::scope::store::slot_meta_rt::{sift_f2s_granule_gone, sift_f2s_slot_dv};
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts};
@@ -41,17 +42,31 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 use std::collections::HashSet;
+pub(crate) struct SiftF2sCachedSlabCellsArgs<'a0> {
+    pub(crate) p_ptr: *mut CScopeParts,
+    pub(crate) sref_ptr: &'a0 CCachedSlabRef,
+    pub(crate) order: *const *const CScopeAdded,
+    pub(crate) count: i32,
+    pub(crate) base: *const CScopeAdded,
+    pub(crate) leaves: *const i32,
+    pub(crate) nleaves: i32,
+    pub(crate) cells: *mut u8,
+    pub(crate) out: *mut sift_abi::HostMemCtx,
+}
 pub(crate) unsafe fn sift_f2s_cached_slab_cells(
-    p_ptr: *mut CScopeParts,
-    sref_ptr: &CCachedSlabRef,
-    order: *const *const CScopeAdded,
-    count: i32,
-    base: *const CScopeAdded,
-    leaves: *const i32,
-    nleaves: i32,
-    cells: *mut u8,
-    out: *mut sift_abi::HostMemCtx,
+    SiftF2sCachedSlabCellsArgs {
+        p_ptr,
+        sref_ptr,
+        order,
+        count,
+        base,
+        leaves,
+        nleaves,
+        cells,
+        out,
+    }: SiftF2sCachedSlabCellsArgs<'_>,
 ) {
     unsafe {
         let p = &*p_ptr;
@@ -106,16 +121,16 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
         } else {
             let mut href = false;
             pg_rs_call(p.rel, |eb| {
-                crate::try_status!(sift_pg_w5a_l0_slab_read(
-                    p.rel,
-                    sref.part_id,
-                    sref.slab_blk,
+                crate::try_status!(sift_pg_w5a_l0_slab_read(SiftPgW5aL0SlabReadArgs {
+                    rel: p.rel,
+                    part_id: sref.part_id,
+                    head: sref.slab_blk,
                     rb,
-                    p.store.cast(),
-                    p.snap,
-                    &mut href,
-                    eb,
-                ));
+                    store: p.store.cast(),
+                    snap: p.snap,
+                    href_out: &mut href,
+                    err: eb
+                }));
                 for q in 0..cnt {
                     let raw_r = *a.row.add((*(*order.add(q))).row as usize);
                     if raw_r >= (*rb).n as u32 {
@@ -194,9 +209,17 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     if !p.meta.is_null() {
         unsafe {
             pg_rs_call(p.rel, |eb| {
-                sift_pg_w5a_read_mask(
-                    p_ptr, p.meta, &scope_key, 1, p.changed, p.nchanged, &span, &mut mask, eb,
-                )
+                sift_pg_w5a_read_mask(SiftPgW5aReadMaskArgs {
+                    p: p_ptr,
+                    m: p.meta,
+                    keys: &scope_key,
+                    nkeys: 1,
+                    changed: p.changed,
+                    nchanged: p.nchanged,
+                    span: &span,
+                    mask: &mut mask,
+                    err: eb,
+                })
             });
         }
     }
@@ -250,7 +273,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         dim_mask: all_dims | p.need.dim_mask,
         map_mask: p.need.map_mask,
         distinct: true,
-        ..unsafe { core::mem::zeroed() }
+        ..FromZeros::new_zeroed()
     };
     let excl_key = if p.meta_excl_covered { p.excl_leaf } else { -1 };
     let mut loc = CRelFileLocator::default();
@@ -319,7 +342,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
             });
         }
         let old_cx = unsafe { sift_pg_mcxt_switch(cx) };
-        let mut built: CScopeDvDeltaEntry = unsafe { core::mem::zeroed() };
+        let mut built: CScopeDvDeltaEntry = FromZeros::new_zeroed();
         built.nmeas = sc.shape.nmeas;
         built.ndims = sc.shape.ndims;
         built.has_time = sc.time_leaf >= 0;

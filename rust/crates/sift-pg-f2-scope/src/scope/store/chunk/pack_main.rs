@@ -7,14 +7,16 @@ use crate::f2::consts::{
 use crate::f2::scope::common::SIFT_SCOPE_COW_TARGET_PACKED;
 use crate::host::sift_colz_compress;
 use crate::scope::store::chunk::pack::{
-    SIFT_SCOPE_DERIVED_LEVEL, choose_nchunks, estimate_packed, hot_chunks, pack_single_blob,
-    pack_stream_chunks, sift_f2b_hook_write_stopped, stream_level, write_chunk,
+    PackStreamChunksArgs, SIFT_SCOPE_DERIVED_LEVEL, choose_nchunks, estimate_packed, hot_chunks,
+    pack_single_blob, pack_stream_chunks, sift_f2b_hook_write_stopped, stream_level, write_chunk,
 };
 use crate::scope::store::chunk::part::{
-    sift_rs_f2b_partition_stream_ex, sift_rs_f2b_preserve_stream, sift_rs_f2b_read_footer_meta,
+    SiftRsF2bPartitionStreamExArgs, SiftRsF2bReadFooterMetaArgs, sift_rs_f2b_partition_stream_ex,
+    sift_rs_f2b_preserve_stream, sift_rs_f2b_read_footer_meta,
 };
 use crate::scope::store::chunk::part_pack::{
-    sift_f2b_hook_write_mark, sift_rs_f2b_fill_chunk_keys, sift_scope_preserve_stream_direct,
+    SiftRsF2bFillChunkKeysArgs, sift_f2b_hook_write_mark, sift_rs_f2b_fill_chunk_keys,
+    sift_scope_preserve_stream_direct,
 };
 use crate::scope::store::chunk::part_plan::{CScopeKeyLayout, CScopeStreamSeg, CSiftScopeSecEntry};
 use crate::scope::store::chunk::planes_io::{le_u16, le_u32, le_u64, sift_rs_f2b_plane_spans};
@@ -200,9 +202,16 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             }
             if e.tag == SEC_SCOPE_L1 {
                 let (mut nr, mut ro, mut pl, mut o64, mut ok) = (0u32, 0u64, 0u64, false, false);
-                sift_rs_f2b_read_footer_meta(
-                    raw_obj, e, 104, &mut nr, &mut ro, &mut pl, &mut o64, &mut ok,
-                )?;
+                sift_rs_f2b_read_footer_meta(SiftRsF2bReadFooterMetaArgs {
+                    obj: raw_obj,
+                    e,
+                    rec_size: 104,
+                    nrec: &mut nr,
+                    recs_off: &mut ro,
+                    pool_len: &mut pl,
+                    off64: &mut o64,
+                    ok_out: &mut ok,
+                })?;
                 if ok {
                     kl.l1_descs_base = ro;
                     kl.l1_nnodes = nr;
@@ -214,16 +223,16 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 cold_end = e.off;
                 have_cold_end = true;
                 let (mut nr, mut ro, mut pl, mut ok) = (0u32, 0u64, 0u64, false);
-                sift_rs_f2b_read_footer_meta(
-                    raw_obj,
+                sift_rs_f2b_read_footer_meta(SiftRsF2bReadFooterMetaArgs {
+                    obj: raw_obj,
                     e,
-                    104,
-                    &mut nr,
-                    &mut ro,
-                    &mut pl,
-                    ptr::null_mut(),
-                    &mut ok,
-                )?;
+                    rec_size: 104,
+                    nrec: &mut nr,
+                    recs_off: &mut ro,
+                    pool_len: &mut pl,
+                    off64: ptr::null_mut(),
+                    ok_out: &mut ok,
+                })?;
                 if ok {
                     kl.l2_roots_base = ro;
                 }
@@ -428,19 +437,19 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                                  segs: &mut [CScopeStreamSeg],
                                  nsegs: &mut u16|
          -> Result<(), SiftError> {
-            sift_rs_f2b_partition_stream_ex(
-                &raw const kl,
-                opt_slice(dir.as_ptr(), (nsec as u32) as usize),
-                nsec as u32,
-                lo,
-                hi,
+            sift_rs_f2b_partition_stream_ex(SiftRsF2bPartitionStreamExArgs {
+                kl_ptr: &raw const kl,
+                dir_ptr: opt_slice(dir.as_ptr(), (nsec as u32) as usize),
+                _nsec: nsec as u32,
+                stream_start: lo,
+                stream_end: hi,
                 target,
-                cap,
-                stable_cow,
+                max_raw: cap,
+                stable: stable_cow,
                 split_footers,
-                segs.as_mut_ptr(),
-                nsegs,
-            )?;
+                segs_ptr: segs.as_mut_ptr(),
+                nsegs_out: nsegs,
+            })?;
             if stable_cow && old_has_ext_or_cow {
                 let cur = *nsegs;
                 sift_rs_f2b_preserve_stream(
@@ -498,19 +507,19 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             };
             usize::from(nchunks)
         ];
-        sift_rs_f2b_fill_chunk_keys(
+        sift_rs_f2b_fill_chunk_keys(SiftRsF2bFillChunkKeysArgs {
             raw_obj,
-            &raw const kl,
-            old_ctree.cast(),
+            kl_ptr: &raw const kl,
+            old_ctree: old_ctree.cast(),
             stable_cow,
-            direct_hot && direct_cold,
-            hot_segs.as_ptr(),
+            direct: direct_hot && direct_cold,
+            hot_segs_ptr: hot_segs.as_ptr(),
             nhot_segs,
-            cold_segs.as_ptr(),
+            cold_segs_ptr: cold_segs.as_ptr(),
             ncold_segs,
-            chunks.as_mut_ptr(),
+            chunks_ptr: chunks.as_mut_ptr(),
             nchunks,
-        )?;
+        })?;
         cth.nchunks = nchunks;
         cth.raw_total_len = raw_len;
         let hdr_off = out_len_of(out);
@@ -696,23 +705,23 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 } else {
                     stream_level(data_len)
                 };
-                if !pack_stream_chunks(
-                    src_obj,
+                if !pack_stream_chunks(PackStreamChunksArgs {
+                    raw_obj: src_obj,
                     out,
                     segs,
-                    hot_slice,
+                    hot_segs: hot_slice,
                     nchunks,
-                    end_off,
+                    stream_end: end_off,
                     cold_end,
-                    spans_s,
-                    lvl,
+                    spans: spans_s,
+                    level: lvl,
                     is_hot,
                     old_ctree,
                     old_compact,
                     chunk_dirty,
-                    &mut chunks,
-                    &mut patches,
-                )? {
+                    chunks: &mut chunks,
+                    patches: &mut patches,
+                })? {
                     crate::scope::store::chunk::pack_tail::free_patches(&mut patches);
                     return Ok(());
                 }

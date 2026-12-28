@@ -24,7 +24,7 @@ fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> bool {
             .enumerate()
         {
             if i32::from(d.parent) == parent {
-                if o.offer_leaf(c as c_int) == leaf {
+                if o.offer_leaf(c as i32) == leaf {
                     if d.path.is_null() {
                         return false;
                     }
@@ -62,7 +62,7 @@ pub unsafe fn sift_agg_preagg_bind_map(
         if !map_key_matches(or, c_int::from(cdr.dim_leaf[dim]), parent) {
             return false;
         }
-        sift_f2e_pg_pb_set_map_dim(pb, dim as c_int);
+        sift_f2e_pg_pb_set_map_dim(pb, dim as i32);
         true
     }
 }
@@ -129,7 +129,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
                     continue;
                 }
             }
-            *cells.add(ncells) = i as c_int;
+            *cells.add(ncells) = i as i32;
             ncells += 1;
         }
         if dim == 0 {
@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
             pb,
             gran,
             cells,
-            ncells as c_int,
+            ncells as i32,
             acc,
             SiftErrBuf::uninit_header().as_mut_ptr(),
         );

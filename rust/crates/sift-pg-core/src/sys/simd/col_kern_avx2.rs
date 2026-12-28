@@ -272,6 +272,10 @@ unsafe extern "C" fn colk_zone_notnull_avx2(
 ) {
     unsafe { call_zone_notnull(nnull, nvals, n, keep, |a, b, k| zone_notnull_avx2(a, b, k)) };
 }
+struct Unpack8Avx2Args {
+    mask: __m256i,
+    wide: bool,
+}
 #[inline(always)]
 unsafe fn unpack8_avx2(
     g: *const u8,
@@ -280,8 +284,7 @@ unsafe fn unpack8_avx2(
     cb: __m256i,
     vs: __m256i,
     vs2: __m256i,
-    mask: __m256i,
-    wide: bool,
+    Unpack8Avx2Args { mask, wide }: Unpack8Avx2Args,
 ) -> __m256i {
     unsafe {
         let lo = _mm256_castsi128_si256(_mm_loadu_si128(g.cast()));
@@ -336,8 +339,7 @@ unsafe extern "C" fn colk_unpack_avx2(src: *const u8, bits: u32, n: u32, dst: *m
                 vb,
                 vs,
                 vs2,
-                mask,
-                wide,
+                Unpack8Avx2Args { mask, wide },
             );
             _mm256_storeu_si256(dst.add(i as usize).cast(), v);
             i += 8;
@@ -351,8 +353,7 @@ unsafe extern "C" fn colk_unpack_avx2(src: *const u8, bits: u32, n: u32, dst: *m
                 vb,
                 vs,
                 vs2,
-                mask,
-                wide,
+                Unpack8Avx2Args { mask, wide },
             );
             _mm256_storeu_si256(tmp.as_mut_ptr().cast(), v);
             ptr::copy_nonoverlapping(tmp.as_ptr(), dst.add(i as usize), (n - i) as usize);

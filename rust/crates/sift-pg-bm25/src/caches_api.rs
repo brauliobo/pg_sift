@@ -1,8 +1,8 @@
 use crate::deadkeys::{
-    sift_bm25_row_max_bound, sift_rs_deadkeys_apply_bounds, sift_rs_deadkeys_bytes,
-    sift_rs_deadkeys_clear, sift_rs_deadkeys_evict_all, sift_rs_deadkeys_evict_one,
-    sift_rs_deadkeys_has_bounds, sift_rs_deadkeys_note, sift_rs_deadkeys_note_bound,
-    sift_rs_deadkeys_oldest,
+    SiftBm25RowMaxBoundArgs, SiftRsDeadkeysNoteBoundArgs, sift_bm25_row_max_bound,
+    sift_rs_deadkeys_apply_bounds, sift_rs_deadkeys_bytes, sift_rs_deadkeys_clear,
+    sift_rs_deadkeys_evict_all, sift_rs_deadkeys_evict_one, sift_rs_deadkeys_has_bounds,
+    sift_rs_deadkeys_note, sift_rs_deadkeys_note_bound, sift_rs_deadkeys_oldest,
 };
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
 use crate::host::{pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree};
@@ -352,29 +352,41 @@ pub(crate) unsafe fn sift_deadkeys_note_bound(
 ) {
     unsafe {
         with_deadkeys_locked(|limit, tick, stress| {
-            sift_rs_deadkeys_note_bound(
-                pg_rel_locator((*seg).index),
-                (*seg).entry.seg_gen,
+            sift_rs_deadkeys_note_bound(SiftRsDeadkeysNoteBoundArgs {
+                rel: pg_rel_locator((*seg).index),
+                seg_gen: (*seg).entry.seg_gen,
                 term_off,
                 sb,
                 b,
                 bound,
-                limit,
+                limit_bytes: limit,
                 tick,
                 stress,
-            );
+            });
         });
     }
 }
+pub(crate) struct DeadkeysLiveBlockStatusArgs<'a0, 'a1> {
+    pub(crate) seg: *mut CSiftSegment,
+    pub(crate) dc: *const CSiftDocChunk,
+    pub(crate) b: c_int,
+    pub(crate) tm: *const [u64; SIFT_OFFMASK_WORDS],
+    pub(crate) tmc: *mut [u64; SIFT_OFFMASK_WORDS],
+    pub(crate) live_pages: &'a0 mut u32,
+    pub(crate) changed_out: &'a1 mut bool,
+    pub(crate) eb: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn deadkeys_live_block_status(
-    seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
-    b: c_int,
-    tm: *const [u64; SIFT_OFFMASK_WORDS],
-    tmc: *mut [u64; SIFT_OFFMASK_WORDS],
-    live_pages: &mut u32,
-    changed_out: &mut bool,
-    eb: *mut SiftErrBuf,
+    DeadkeysLiveBlockStatusArgs {
+        seg,
+        dc,
+        b,
+        tm,
+        tmc,
+        live_pages,
+        changed_out,
+        eb,
+    }: DeadkeysLiveBlockStatusArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         ptr::copy_nonoverlapping(tm, tmc, SIFT_BLK_PAGES);
@@ -391,7 +403,7 @@ pub(crate) unsafe fn deadkeys_live_block_status(
                 crate::try_status!(sift_rs_r3_seg_page_mask_live(
                     seg,
                     &*dc,
-                    b * (SIFT_BLK_PAGES as c_int) + (pg as c_int),
+                    b * (SIFT_BLK_PAGES as i32) + (pg as i32),
                     row.as_mut_ptr(),
                     &mut live_cnt,
                     eb,
@@ -411,23 +423,41 @@ pub(crate) unsafe fn deadkeys_live_block_status(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct DeadkeysTightenBoundStatusArgs {
+    pub(crate) seg: *mut CSiftSegment,
+    pub(crate) dc: *const CSiftDocChunk,
+    pub(crate) b: c_int,
+    pub(crate) term_off: u64,
+    pub(crate) k1: f32,
+    pub(crate) bm_b: f32,
+    pub(crate) field: u8,
+    pub(crate) cur_bound: u8,
+    pub(crate) tm: *const [u64; SIFT_OFFMASK_WORDS],
+    pub(crate) tmc: *const [u64; SIFT_OFFMASK_WORDS],
+    pub(crate) live_pages: u32,
+    pub(crate) tf: *const u8,
+    pub(crate) zero: *const u16,
+    pub(crate) out_bound: *mut u8,
+    pub(crate) eb: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn deadkeys_tighten_bound_status(
-    seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
-    b: c_int,
-    term_off: u64,
-    k1: f32,
-    bm_b: f32,
-    field: u8,
-    cur_bound: u8,
-    tm: *const [u64; SIFT_OFFMASK_WORDS],
-    tmc: *const [u64; SIFT_OFFMASK_WORDS],
-    live_pages: u32,
-    tf: *const u8,
-    zero: *const u16,
-    out_bound: *mut u8,
-    eb: *mut SiftErrBuf,
+    DeadkeysTightenBoundStatusArgs {
+        seg,
+        dc,
+        b,
+        term_off,
+        k1,
+        bm_b,
+        field,
+        cur_bound,
+        tm,
+        tmc,
+        live_pages,
+        tf,
+        zero,
+        out_bound,
+        eb,
+    }: DeadkeysTightenBoundStatusArgs,
 ) -> SiftStatus {
     unsafe {
         if live_pages == 0 {
@@ -474,16 +504,16 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
         let (mut max_q, mut rank) = (0u8, 0u32);
         for (pg, &dl_pg) in dl.iter().enumerate() {
             let drow = if !dl_pg.is_null() { dl_pg } else { zero };
-            max_q = sift_bm25_row_max_bound(
-                &r,
-                (*tm.add(pg)).as_ptr(),
-                (*tmc.add(pg)).as_ptr(),
+            max_q = sift_bm25_row_max_bound(SiftBm25RowMaxBoundArgs {
+                bm: &r,
+                all_row: (*tm.add(pg)).as_ptr(),
+                live_row: (*tmc.add(pg)).as_ptr(),
                 tf,
                 drow,
                 max_q,
                 cur_bound,
-                &mut rank,
-            );
+                rankp: &mut rank,
+            });
             if max_q >= cur_bound {
                 *out_bound = cur_bound;
                 return SiftStatus::Ok;

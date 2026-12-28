@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 //! Analyzer, Unicode 16.0 folding, Snowball English stemmer, and SiftQL query engine tests.
 
 use sift_bm25::analyze::stem::stem_en_in_place;

@@ -110,21 +110,36 @@ pub(crate) fn any_verdict(set: &[i64], zmin: i64, zmax: i64, nnull: i64) -> i32 
     }
 }
 
+#[derive(Debug)]
+pub struct LeafPredVerdictArgs<'a0> {
+    pub kind: i32,
+    pub op: i32,
+    pub val: i64,
+    pub set: &'a0 [i64],
+    pub has_str: bool,
+    pub nvals: i64,
+    pub nnull: i64,
+    pub has_minmax: bool,
+    pub zmin: i64,
+    pub zmax: i64,
+    pub overflow: bool,
+}
 /// Evaluates zone verdict for a non-composite predicate (`SF1P_NULL`, `NOTNULL`, `CAL`, `CMP`, `ANY`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn leaf_pred_verdict(
-    kind: i32,
-    op: i32,
-    val: i64,
-    set: &[i64],
-    has_str: bool,
-    nvals: i64,
-    nnull: i64,
-    has_minmax: bool,
-    zmin: i64,
-    zmax: i64,
-    overflow: bool,
+    LeafPredVerdictArgs {
+        kind,
+        op,
+        val,
+        set,
+        has_str,
+        nvals,
+        nnull,
+        has_minmax,
+        zmin,
+        zmax,
+        overflow,
+    }: LeafPredVerdictArgs<'_>,
 ) -> i32 {
     match kind {
         SF1P_CAL => SF1V_SOME,

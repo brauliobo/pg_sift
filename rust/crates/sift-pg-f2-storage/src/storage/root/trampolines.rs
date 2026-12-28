@@ -10,21 +10,22 @@ use crate::f2::storage::part::granule_state::{
 };
 use crate::f2::storage::part::packed::sift_rs_pack_read;
 use crate::f2::storage::part::pin_scan::{
-    sift_rs_f2_exc_blocks_part_pred, sift_rs_f2_exc_has_wide_blob, sift_rs_f2_pin_daymask,
-    sift_rs_f2_pin_dyn, sift_rs_f2_pin_exc, sift_rs_f2_pin_point, sift_rs_f2_pin_range_zone,
-    sift_rs_f2_pin_zones, sift_rs_f2_scan_pin,
+    SiftRsF2ExcBlocksPartPredArgs, sift_rs_f2_exc_blocks_part_pred, sift_rs_f2_exc_has_wide_blob,
+    sift_rs_f2_pin_daymask, sift_rs_f2_pin_dyn, sift_rs_f2_pin_exc, sift_rs_f2_pin_point,
+    sift_rs_f2_pin_range_zone, sift_rs_f2_pin_zones, sift_rs_f2_scan_pin,
 };
 use crate::f2::storage::part::preferred::{
     sift_rs_part_prefer_extents, sift_rs_part_release_preferred,
 };
 use crate::f2::storage::part::sec_comp::sift_rs_part_decoded_size;
-use crate::f2::storage::part::skip_build::sift_rs_skip_build;
+use crate::f2::storage::part::skip_build::{SiftRsSkipBuildArgs, sift_rs_skip_build};
 use crate::f2::storage::part::skip_probe::{
-    CSkipQuery, CSkipReader, sift_rs_skip_check, sift_rs_skip_open, sift_rs_skip_probe_kind,
-    sift_rs_skip_query,
+    CSkipQuery, CSkipReader, SiftRsSkipProbeKindArgs, sift_rs_skip_check, sift_rs_skip_open,
+    sift_rs_skip_probe_kind, sift_rs_skip_query,
 };
 use crate::f2::storage::part::tid::{
-    CTidHashHit, CTidHashMatchFn, CTidHashProbe, sift_rs_tid_hash_find, sift_rs_tid_hash_probe,
+    CTidHashHit, CTidHashMatchFn, CTidHashProbe, SiftRsTidHashProbeArgs, sift_rs_tid_hash_find,
+    sift_rs_tid_hash_probe,
 };
 use crate::f2::storage::part::vis::{sift_rs_part_inserts_visible, sift_rs_part_try_seal};
 use core::ffi::{c_char, c_int, c_void};
@@ -140,16 +141,16 @@ pub unsafe fn sift_f2_exc_blocks_part_pred(
 ) -> bool {
     unsafe {
         pg_result_out(rel, false, |out| {
-            sift_rs_f2_exc_blocks_part_pred(
+            sift_rs_f2_exc_blocks_part_pred(SiftRsF2ExcBlocksPartPredArgs {
                 rel,
                 part,
                 def,
                 pred,
-                opt_slice(ex, nex as usize),
+                ex: opt_slice(ex, nex as usize),
                 nex,
                 col,
-                out,
-            )
+                out_blocks: out,
+            })
         })
     }
 }
@@ -236,19 +237,41 @@ pub unsafe fn sift_tid_hash_find(
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftTidHashProbeArgs {
+    pub rel: *mut HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub dir: *const CGranuleDesc,
+    pub nrows: u64,
+    pub tid: u64,
+    pub probe: *mut CTidHashProbe,
+    pub match_fn: CTidHashMatchFn,
+    pub arg: *mut c_void,
+}
 pub unsafe fn sift_tid_hash_probe(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
-    nrows: u64,
-    tid: u64,
-    probe: *mut CTidHashProbe,
-    match_fn: CTidHashMatchFn,
-    arg: *mut c_void,
+    SiftTidHashProbeArgs {
+        rel,
+        part,
+        dir,
+        nrows,
+        tid,
+        probe,
+        match_fn,
+        arg,
+    }: SiftTidHashProbeArgs,
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_tid_hash_probe(rel, part, dir, nrows, tid, probe, match_fn, arg)
+            sift_rs_tid_hash_probe(SiftRsTidHashProbeArgs {
+                rel,
+                part,
+                dir,
+                nrows,
+                tid,
+                probe,
+                match_fn,
+                arg,
+            })
         });
     }
 }
@@ -263,7 +286,16 @@ pub unsafe extern "C" fn sift_skip_build(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            sift_rs_skip_build(rows, gstart, ng, dicts, promos, aux, out_buf, out)
+            sift_rs_skip_build(SiftRsSkipBuildArgs {
+                rows,
+                gstart,
+                ng_in: ng,
+                dicts,
+                promos,
+                aux,
+                out: out_buf,
+                built_out: out,
+            })
         })
     }
 }
@@ -307,7 +339,16 @@ pub unsafe fn sift_skip_probe_kind(
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, SIFT_SKIP_MAY_MATCH, |out| {
-            sift_rs_skip_probe_kind(rel, part, r, q, g, no_nulls, kind_out, out)
+            sift_rs_skip_probe_kind(SiftRsSkipProbeKindArgs {
+                rel,
+                part,
+                r,
+                q,
+                g,
+                no_nulls,
+                kind_out,
+                verdict_out: out,
+            })
         })
     }
 }

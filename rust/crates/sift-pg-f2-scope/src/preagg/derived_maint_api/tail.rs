@@ -34,30 +34,35 @@ pub(crate) use super::reclaim::*;
 use crate::c::sift_host_free;
 pub(super) use crate::f2::consts::SIFT_TAIL_SHRINK_MIN_BLOCKS;
 pub(super) use crate::f2::preagg::derived::maintenance::{
-    sift_host_derived_move_ready_tail, sift_host_derived_reclaim_pending,
-    sift_host_derived_rehome_meta_slabs_pg, sift_host_derived_try_move_tail_loop,
+    SiftHostDerivedTryMoveTailLoopArgs, sift_host_derived_move_ready_tail,
+    sift_host_derived_reclaim_pending, sift_host_derived_rehome_meta_slabs_pg,
+    sift_host_derived_try_move_tail_loop,
 };
 pub(super) use crate::f2::preagg::derived_run::{
-    sift_host_derived_maint_can_write_pages, sift_host_derived_open_part_rec,
-    sift_host_derived_part_tail_info, sift_host_derived_reclaim_pacer_defer,
-    sift_host_derived_reclaimable_blocks, sift_host_derived_relocate_batch_exec,
-    sift_host_derived_step_budget_spent, sift_host_derived_tail_blocks_from,
-    sift_host_derived_tail_coarse, sift_host_derived_tail_shrink,
-    sift_host_derived_u64set_build_from_parts, sift_host_derived_u64set_free,
+    SiftHostDerivedRelocateBatchExecArgs, sift_host_derived_maint_can_write_pages,
+    sift_host_derived_open_part_rec, sift_host_derived_part_tail_info,
+    sift_host_derived_reclaim_pacer_defer, sift_host_derived_reclaimable_blocks,
+    sift_host_derived_relocate_batch_exec, sift_host_derived_step_budget_spent,
+    sift_host_derived_tail_blocks_from, sift_host_derived_tail_coarse,
+    sift_host_derived_tail_shrink, sift_host_derived_u64set_build_from_parts,
+    sift_host_derived_u64set_free,
 };
 use crate::host::{
     host_alloc_bytes, sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_init,
 };
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::preagg::derived::io_read::sift_rs_derived_eval_tail_cut;
+use crate::preagg::derived::io_read::{
+    SiftRsDerivedEvalTailCutArgs, sift_rs_derived_eval_tail_cut,
+};
 use crate::preagg::derived::ops::{
-    SiftExtentC, sift_rs_derived_batch_meta_need, sift_rs_derived_next_tail_cut,
-    sift_rs_derived_part_hi_block, sift_rs_derived_tail_take_extents,
+    SiftExtentC, SiftRsDerivedBatchMetaNeedArgs, sift_rs_derived_batch_meta_need,
+    sift_rs_derived_next_tail_cut, sift_rs_derived_part_hi_block,
+    sift_rs_derived_tail_take_extents,
 };
 use crate::preagg::derived::sched_tail::{
-    SiftIdleTailCandC, sift_derived_classify_live_tail_page, sift_derived_live_tail_part_owns_hw,
-    sift_derived_part_touches_tail_rs, sift_derived_plan_idle_tail_cands,
-    sift_derived_reclaim_pct_due,
+    SiftDerivedPlanIdleTailCandsArgs, SiftIdleTailCandC, sift_derived_classify_live_tail_page,
+    sift_derived_live_tail_part_owns_hw, sift_derived_part_touches_tail_rs,
+    sift_derived_plan_idle_tail_cands, sift_derived_reclaim_pct_due,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -222,7 +227,7 @@ pub(crate) unsafe fn sift_derived_tail_take_extents(
                     to_at,
                     to_used,
                     pwant,
-                    opt_slice_mut(pto, (cap as c_int).max(0) as usize),
+                    opt_slice_mut(pto, (cap as i32).max(0) as usize),
                     &mut n,
                 )
             });
@@ -311,19 +316,19 @@ pub(crate) unsafe fn sift_derived_tail_cut(
         };
         let mut ok = false;
         pg_global::result(|| {
-            sift_rs_derived_eval_tail_cut(
+            sift_rs_derived_eval_tail_cut(SiftRsDerivedEvalTailCutArgs {
                 eff_hw,
                 reusable,
                 avail2,
                 top,
-                rcut,
-                SIFT_TAIL_SHRINK_MIN_BLOCKS,
-                SIFT_TAIL_PIECES_PCT,
-                SIFT_TAIL_SHRINK_FREE_PCT,
-                SIFT_TAIL_MOVE_BLOCKS,
+                rehome_cut: rcut,
+                min_blocks: SIFT_TAIL_SHRINK_MIN_BLOCKS,
+                pieces_pct: SIFT_TAIL_PIECES_PCT,
+                free_pct: SIFT_TAIL_SHRINK_FREE_PCT,
+                move_blocks: SIFT_TAIL_MOVE_BLOCKS,
                 cut_out,
-                &mut ok,
-            )
+                ok_out: &mut ok,
+            })
         });
         ok
     }
@@ -341,18 +346,34 @@ fn alloc_u32_triples(np: usize) -> [*mut u32; 3] {
         ]
     }
 }
+#[derive(Debug)]
+pub struct SiftRsDerivedMoveTailAttemptsArgs {
+    pub index: *mut sift_abi::HostRel,
+    pub previous: *const SiftDerivedLedger,
+    pub next: *mut SiftDerivedLedger,
+    pub parts: *mut *const sift_pg_col::host::types::CSiftPart,
+    pub nparts: c_int,
+    pub cut: u32,
+    pub span_cut: u32,
+    pub hw: u32,
+    pub max_dir: u32,
+    pub reusable: u64,
+    pub guard: *mut sift_abi::HostBuildGuard,
+}
 pub unsafe fn sift_rs_derived_move_tail_attempts(
-    index: *mut sift_abi::HostRel,
-    previous: *const SiftDerivedLedger,
-    next: *mut SiftDerivedLedger,
-    parts: *mut *const sift_pg_col::host::types::CSiftPart,
-    mut nparts: c_int,
-    mut cut: u32,
-    span_cut: u32,
-    hw: u32,
-    max_dir: u32,
-    reusable: u64,
-    guard: *mut sift_abi::HostBuildGuard,
+    SiftRsDerivedMoveTailAttemptsArgs {
+        index,
+        previous,
+        next,
+        parts,
+        mut nparts,
+        mut cut,
+        span_cut,
+        hw,
+        max_dir,
+        reusable,
+        guard,
+    }: SiftRsDerivedMoveTailAttemptsArgs,
 ) -> bool {
     unsafe {
         for _attempt in 0..16 {
@@ -402,7 +423,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                 let mut nto: c_int = 0;
                 let mut to: *mut SiftExtentC = ptr::null_mut();
                 if want_data > 0 {
-                    let max = want_data.min(u64::from(SIFT_TAIL_MAX_PIECES)) as c_int;
+                    let max = want_data.min(u64::from(SIFT_TAIL_MAX_PIECES)) as i32;
                     to = host_alloc_bytes((max as usize) * size_of::<SiftExtentC>(), false)
                         .cast::<SiftExtentC>();
                     nto = sift_fsm_alloc_below(index, want_data, cut, false, to, max);
@@ -422,18 +443,18 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                     }
                     let mut final_meta = dir_meta;
                     pg_global::result(|| {
-                        sift_rs_derived_batch_meta_need(
-                            opt_slice(te, nparts.max(0) as usize),
-                            opt_slice(eo, nparts.max(0) as usize),
-                            opt_slice(il, nparts.max(0) as usize),
+                        sift_rs_derived_batch_meta_need(SiftRsDerivedBatchMetaNeedArgs {
+                            total_extents: opt_slice(te, nparts.max(0) as usize),
+                            extents_off: opt_slice(eo, nparts.max(0) as usize),
+                            inline_meta_len: opt_slice(il, nparts.max(0) as usize),
                             nparts,
                             dir_meta,
-                            nto as u32,
-                            SIFT_PAGE_PAYLOAD as u32,
-                            size_of::<SiftExtentC>() as u32,
-                            SIFT_EXTLIST_CAP,
-                            &mut final_meta,
-                        )
+                            nto: nto as u32,
+                            page_payload: SIFT_PAGE_PAYLOAD as u32,
+                            extent_size: size_of::<SiftExtentC>() as u32,
+                            extlist_cap: SIFT_EXTLIST_CAP,
+                            out_meta: &mut final_meta,
+                        })
                     });
                     if !te.is_null() {
                         sift_host_free(te);
@@ -444,7 +465,17 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                         && sift_fsm_move_meta_below(index, cut, final_meta)
                     {
                         sift_host_derived_relocate_batch_exec(
-                            index, previous, next, parts, nparts, cut, to, nto, guard,
+                            SiftHostDerivedRelocateBatchExecArgs {
+                                index,
+                                previous,
+                                next,
+                                parts,
+                                nparts,
+                                cut,
+                                to,
+                                nto,
+                                guard,
+                            },
                         );
                         return true;
                     }
@@ -559,16 +590,16 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         let nc = cands_vec.len();
         let mut kept_idx = vec![0; nc.max(1)];
         let mut nparts: c_int = 0;
-        let ok = sift_derived_plan_idle_tail_cands(
-            opt_slice(cands_vec.as_ptr(), (nc as c_int).max(0) as usize),
-            nc as c_int,
-            live_blocks,
-            &mut cut,
+        let ok = sift_derived_plan_idle_tail_cands(SiftDerivedPlanIdleTailCandsArgs {
+            cands: opt_slice(cands_vec.as_ptr(), (nc as i32).max(0) as usize),
+            ncands: nc as i32,
+            live_part_tail_blocks: live_blocks,
+            cut_io: &mut cut,
             hw,
-            SIFT_TAIL_SHRINK_MIN_BLOCKS as u32,
-            kept_idx.as_mut_ptr(),
-            &mut nparts,
-        );
+            min_blocks: SIFT_TAIL_SHRINK_MIN_BLOCKS as u32,
+            kept_idx_out: kept_idx.as_mut_ptr(),
+            nkept_out: &mut nparts,
+        });
         if !ok {
             return false;
         }
@@ -589,10 +620,19 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         for i in 0..((*previous).nblocks as usize) {
             max_dir = max_dir.max(*(*previous).blocks.add(i) + 1);
         }
-        sift_host_derived_try_move_tail_loop(
-            index, previous, &mut next, parts_pg, nparts, cut, span_cut, hw, max_dir, reusable,
+        sift_host_derived_try_move_tail_loop(SiftHostDerivedTryMoveTailLoopArgs {
+            index,
+            previous,
+            next: &mut next,
+            parts: parts_pg,
+            nparts,
+            cut,
+            span_cut,
+            hw,
+            max_dir,
+            reusable,
             guard,
-        )
+        })
     }
 }
 pub(super) unsafe fn derived_reclaim_at_pct(index: *mut sift_abi::HostRel, pct: u64) -> bool {

@@ -230,21 +230,36 @@ pub const fn vq_absent_zone_flags(has_zone: bool, flags: u32) -> u32 {
     }
 }
 
+#[derive(Debug)]
+pub struct VqEvalZoneArgs<'a0, 'a1> {
+    pub always_true: bool,
+    pub key_absent: bool,
+    pub vq_lo: &'a0 [i64],
+    pub vq_hi: &'a1 [i64],
+    pub has_zone: bool,
+    pub exc: bool,
+    pub z_flags: u32,
+    pub z_min: i64,
+    pub z_max: i64,
+    pub z_nnull: u32,
+    pub has_int_range: bool,
+}
 /// Evaluates a compiled vqual against a granule zone (`preagg_pred.c:sift_agg_preagg_vqual_zone`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn vq_eval_zone(
-    always_true: bool,
-    key_absent: bool,
-    vq_lo: &[i64],
-    vq_hi: &[i64],
-    has_zone: bool,
-    exc: bool,
-    z_flags: u32,
-    z_min: i64,
-    z_max: i64,
-    z_nnull: u32,
-    has_int_range: bool,
+    VqEvalZoneArgs {
+        always_true,
+        key_absent,
+        vq_lo,
+        vq_hi,
+        has_zone,
+        exc,
+        z_flags,
+        z_min,
+        z_max,
+        z_nnull,
+        has_int_range,
+    }: VqEvalZoneArgs<'_, '_>,
 ) -> u32 {
     const DISALLOW: u32 =
         SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN;

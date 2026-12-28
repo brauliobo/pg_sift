@@ -1,8 +1,8 @@
 use crate::abi::ws::{
-    SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, col_rel_first_att,
-    f1_idx_reader_ptr, f1_tbl_reader_ptr, par_end_try, par_morsel_begin_try, par_morsel_try,
-    par_unmatched_try, rd_begin_try, rd_close_try, rd_has_zone, rd_next_try, rd_nsb_try,
-    rd_open_try, rd_view_size, rd_zone_try,
+    RdOpenTryArgs, SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC,
+    col_rel_first_att, f1_idx_reader_ptr, f1_tbl_reader_ptr, par_end_try, par_morsel_begin_try,
+    par_morsel_try, par_unmatched_try, rd_begin_try, rd_close_try, rd_has_zone, rd_next_try,
+    rd_nsb_try, rd_open_try, rd_view_size, rd_zone_try,
 };
 use crate::common::host_out;
 use crate::common::{invariant_err, pg_alloc_aligned as pg_alloc};
@@ -13,6 +13,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::CSiftParPartHdr;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 /// Layout-matched C-ABI mirror of `F1ParScan` used by thin C fold helpers.
 #[repr(C)]
 #[derive(Debug)]
@@ -35,20 +36,35 @@ pub struct F1ParScanC {
     pub key_scan: SiftF1ScanC,
     pub cube: *mut c_void,
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF1ParBeginArgs {
+    pub(crate) spec: *const c_void,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) keys: *mut c_void,
+    pub(crate) nkeys: c_int,
+    pub(crate) quals: *const c_void,
+    pub(crate) snap: *mut HostSnap,
+    pub(crate) stats: *mut c_void,
+    pub(crate) star: *mut c_void,
+    pub(crate) emit: *const c_void,
+    pub(crate) emit_arg: *mut c_void,
+    pub(crate) out: *mut *mut c_void,
+}
 pub(crate) unsafe fn sift_rs_f1_par_begin(
-    spec: *const c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *mut c_void,
-    nkeys: c_int,
-    quals: *const c_void,
-    snap: *mut HostSnap,
-    stats: *mut c_void,
-    star: *mut c_void,
-    emit: *const c_void,
-    emit_arg: *mut c_void,
-    out: *mut *mut c_void,
+    SiftRsF1ParBeginArgs {
+        spec,
+        heap,
+        index,
+        keys,
+        nkeys,
+        quals,
+        snap,
+        stats,
+        star,
+        emit,
+        emit_arg,
+        out,
+    }: SiftRsF1ParBeginArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         if index.is_null() == quals.is_null() {
@@ -61,7 +77,7 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
         let mut key_scan: SiftF1ScanC = if !index.is_null() {
             f1_key_scan_impl(index, keys, nkeys, spec)?
         } else {
-            core::mem::zeroed()
+            FromZeros::new_zeroed()
         };
         if !index.is_null() {
             f1_star_prunes_impl(index, star, &mut key_scan)?;
@@ -103,14 +119,23 @@ pub(crate) unsafe fn f1_par_plan_impl(
             f1_idx_reader_ptr()
         };
         let src: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-            rd_open_try(rd, heap, index, snap, cx, ptr::null(), output, err)
+            rd_open_try(RdOpenTryArgs {
+                rd,
+                heap,
+                index,
+                snap,
+                cx,
+                view: ptr::null(),
+                out: output,
+                err,
+            })
         })?;
         let nsb = rd_nsb_try(rd, src)?;
         let bytes = rd_view_size(rd, src);
         let rref = pg_alloc(ptr::null_mut(), size_of::<CSiftParPartHdr>(), 8, true)?
             as *mut CSiftParPartHdr;
         (*rref).ngranules = nsb;
-        *out = core::mem::zeroed();
+        *out = FromZeros::new_zeroed();
         out.refs = rref.cast();
         out.ref_bytes = size_of::<CSiftParPartHdr>();
         out.nrefs = c_int::from(nsb != 0);
@@ -196,7 +221,16 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
             ptr::null()
         };
         let src: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-            rd_open_try(rd, s.heap, s.index, s.snap, s.cx, view, output, err)
+            rd_open_try(RdOpenTryArgs {
+                rd,
+                heap: s.heap,
+                index: s.index,
+                snap: s.snap,
+                cx: s.cx,
+                view,
+                out: output,
+                err,
+            })
         })?;
         let ngran = if pl.nrefs > 0 {
             (*(pl.refs as *const CSiftParPartHdr)).ngranules
@@ -205,7 +239,7 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
         };
         for sb in 0..ngran {
             let uz = &mut *out.add(sb as usize);
-            *uz = core::mem::zeroed();
+            *uz = FromZeros::new_zeroed();
             uz.exact = true;
             rd_begin_try(rd, src, sb, sb + 1, ptr::null(), 0)?;
             loop {

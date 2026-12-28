@@ -8,9 +8,9 @@ use crate::host::{
     pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch, pg_pfree,
 };
 use crate::livebounds_walk::{
-    SiftDfClassStats, SiftPartStats, sift_rs_df_class, sift_rs_walk_account_df_class,
-    sift_rs_walk_account_term, sift_rs_walk_check_dl_row, sift_rs_walk_check_tids,
-    sift_rs_walk_term_prefix,
+    SiftDfClassStats, SiftPartStats, SiftRsWalkAccountTermArgs, sift_rs_df_class,
+    sift_rs_walk_account_df_class, sift_rs_walk_account_term, sift_rs_walk_check_dl_row,
+    sift_rs_walk_check_tids, sift_rs_walk_term_prefix,
 };
 use crate::livestream::{sift_rs_r3_doccache_init, sift_rs_r3_sbdocs_get, sift_rs_r3_sbdocs_raw};
 use crate::pos_api::{
@@ -32,16 +32,20 @@ use crate::segment::{
     sift_rs_r3_docmap, sift_rs_r3_expand_row, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
     sift_rs_r3_seg_docs_next, sift_rs_r3_seg_nfields,
 };
-use crate::walk_post::{sift_rs_walk_finalize_parts, sift_rs_walk_verify_group_bounds};
+use crate::walk_post::{
+    SiftRsWalkFinalizePartsArgs, SiftRsWalkVerifyGroupBoundsArgs, sift_rs_walk_finalize_parts,
+    sift_rs_walk_verify_group_bounds,
+};
 use crate::walk_verify_api::{verify_dead2, verify_live, verify_live2};
 use crate::{SiftAnalyzerConfig, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::posting::tf::CGroupBounds;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 const SIFT_DICT_BLOCK: u64 = 32;
 use crate::consts::{
     SIFT_DF_CLASSES, SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_MAX_TERM_BYTES,
@@ -58,6 +62,7 @@ pub struct CSiftSegStats {
     pub cls: [SiftDfClassStats; SIFT_DF_CLASSES],
     pub parts: SiftPartStats,
 }
+sift_pg_base::from_zeros!(CSiftSegStats);
 /// C-ABI mirror of `SiftLiveHeaderData` in `src/core/f1/page.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -78,7 +83,8 @@ pub type SiftWalkVisitFn = Option<
     ),
 >;
 use crate::dispatch::io::{
-    pg_analyzer_cfg_from_index, pg_walk_visit_try, seg_corrupt_msg, seg_maint_budget,
+    PgWalkVisitTryArgs, pg_analyzer_cfg_from_index, pg_walk_visit_try, seg_corrupt_msg,
+    seg_maint_budget,
 };
 pub(super) use crate::dispatch::io::{
     pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy, seg_live2_dirty, seg_live2_header,
@@ -169,7 +175,7 @@ fn walk_docs(w: &mut Walk) {
                     .add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
                 let blk = (*dm).current.sb * (SIFT_SB_PAGES as u32) + (p as u32);
                 let row = if !ix.rows[p].is_null() {
-                    dl_row_of(dm, p as c_int, &mut eb)
+                    dl_row_of(dm, p as i32, &mut eb)
                 } else {
                     ptr::null()
                 };
@@ -212,8 +218,8 @@ fn walk_docs(w: &mut Walk) {
         }
     }
 }
-unsafe fn check_record(
-    w: &mut Walk,
+struct CheckRecordArgs<'a0> {
+    w: &'a0 mut Walk,
     pr: *mut crate::pos_api::CSiftPosReader,
     term: *const c_char,
     len: c_int,
@@ -221,6 +227,18 @@ unsafe fn check_record(
     key: u64,
     tf: u8,
     dl: u16,
+}
+unsafe fn check_record(
+    CheckRecordArgs {
+        w,
+        pr,
+        term,
+        len,
+        rank,
+        key,
+        tf,
+        dl,
+    }: CheckRecordArgs<'_>,
 ) {
     unsafe {
         let (mut reclen, mut cnt, mut last) = (0u32, 0u32, 0u32);
@@ -328,17 +346,17 @@ unsafe extern "C" fn walk_term_cb(
         let b = sift_post_bounds(c, &mut nb);
         let (mut ng, mut nrows) = (0u32, 0u32);
         sift_post_group_stats(&*c, &mut ng, &mut nrows);
-        sift_rs_walk_account_term(
-            &mut (*(*w).st).parts,
-            (*seg).fmt >= SIFT_SEGFMT_PACKED,
-            (*seg).fmt >= SIFT_SEGFMT_F21,
+        sift_rs_walk_account_term(SiftRsWalkAccountTermArgs {
+            ps: &mut (*(*w).st).parts,
+            packed: (*seg).fmt >= SIFT_SEGFMT_PACKED,
+            fmt64: (*seg).fmt >= SIFT_SEGFMT_F21,
             shared,
             len,
-            &*info,
+            info: &*info,
             ng,
             nrows,
-            sift_post_fmt11_bytes(&*c),
-        );
+            fmt11_bytes: sift_post_fmt11_bytes(&*c),
+        });
         let mut bi: c_int = 0;
         let (mut n, mut prev) = (0u32, 0u64);
         let cur = sift_post_cursor(c);
@@ -364,7 +382,7 @@ unsafe extern "C" fn walk_term_cb(
                     bi += 1;
                 }
             } else {
-                bi = sift_post_window_seek(c, bi as u32, (*g).gid) as c_int;
+                bi = sift_post_window_seek(c, bi as u32, (*g).gid) as i32;
             }
             let bound: *const CGroupBounds = if bi == nb {
                 ptr::null()
@@ -434,53 +452,53 @@ unsafe extern "C" fn walk_term_cb(
                 );
                 *(*w).gdl.add(j) = dl_v;
                 if field_term {
-                    let mut dc = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
+                    let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
                     let mut has = false;
                     check_r3(
                         sift_rs_r3_seg_docs_next(seg, (*g).gid, &mut dc, &mut has, &mut eb),
                         &eb,
                     );
                     let f = c_int::from(first_b - SIFT_FIELD_BASE);
-                    let page = (((tid >> 16) as usize) & (SIFT_SB_PAGES - 1)) as c_int;
+                    let page = (((tid >> 16) as usize) & (SIFT_SB_PAGES - 1)) as i32;
                     *bdl.add(j) = sift_seg_doc_field_dl(
                         seg,
                         &dc,
                         page,
-                        ((tid & 0xFFFF) as c_int) - 1,
+                        ((tid & 0xFFFF) as i32) - 1,
                         ptr::null(),
                         0,
                         f,
                     );
                 }
                 if !pr.is_null() {
-                    check_record(
-                        &mut *(w),
+                    check_record(CheckRecordArgs {
+                        w: &mut *(w),
                         pr,
                         term,
                         len,
-                        n + (j as u32),
-                        tid,
-                        *(*w).gtf.add(j),
-                        *(*w).gdl.add(j),
-                    );
+                        rank: n + (j as u32),
+                        key: tid,
+                        tf: *(*w).gtf.add(j),
+                        dl: *(*w).gdl.add(j),
+                    });
                 }
             }
             if (*w).verify {
                 let (mut b_idx, mut b_ub) = (0u32, 0u8);
-                if !sift_rs_walk_verify_group_bounds(
-                    (*w).ref_s.k1,
-                    (*w).ref_s.b,
+                if !sift_rs_walk_verify_group_bounds(SiftRsWalkVerifyGroupBoundsArgs {
+                    k1: (*w).ref_s.k1,
+                    b: (*w).ref_s.b,
                     avgdl,
-                    (*w).tids,
-                    (*w).gtf,
-                    bdl,
+                    tids: (*w).tids,
+                    tfs: (*w).gtf,
+                    dls: bdl,
                     k,
-                    (*info).max_bound,
-                    (*bound).bound,
-                    (*bound).blk_bound.as_ptr(),
-                    &mut b_idx,
-                    &mut b_ub,
-                ) {
+                    max_bound: (*info).max_bound,
+                    grp_bound: (*bound).bound,
+                    blk_bound: (*bound).blk_bound.as_ptr(),
+                    bad_idx_out: &mut b_idx,
+                    bad_ub_out: &mut b_ub,
+                }) {
                     let bt = *(*w).tids.add(b_idx as usize);
                     let bslot = (((bt >> 16) as usize) & (SIFT_SB_PAGES - 1)) >> SIFT_BLK_SHIFT;
                     walk_corrupt_fmt(
@@ -504,18 +522,18 @@ unsafe extern "C" fn walk_term_cb(
             prev = *(*w).tids.add((k - 1) as usize);
             if (*w).visit.is_some() {
                 check_r3(
-                    pg_walk_visit_try(
-                        (*w).visit,
-                        (*w).arg,
+                    pg_walk_visit_try(PgWalkVisitTryArgs {
+                        cb: (*w).visit,
+                        arg: (*w).arg,
                         term,
                         len,
                         info,
-                        (*w).tids,
-                        (*w).gtf,
-                        (*w).gdl,
-                        k as c_int,
-                        &mut eb,
-                    ),
+                        keys: (*w).tids,
+                        tf: (*w).gtf,
+                        dl: (*w).gdl,
+                        n: k as i32,
+                        err: &mut eb,
+                    }),
                     &eb,
                 );
             }
@@ -563,7 +581,7 @@ pub unsafe extern "C" fn sift_seg_walk(
         ref_s.avgdl = (*(*seg).hdr).avgdl_ref;
         let mut stops = false;
         if !(*seg).index.is_null() {
-            let mut cfg = MaybeUninit::<SiftAnalyzerConfig>::zeroed().assume_init();
+            let mut cfg = <SiftAnalyzerConfig as FromZeros>::new_zeroed();
             check_r3(
                 pg_analyzer_cfg_from_index((*seg).index, &mut cfg, &mut eb),
                 &eb,
@@ -581,7 +599,7 @@ pub unsafe extern "C" fn sift_seg_walk(
             visit,
             arg,
             ndocs: 0,
-            dc: MaybeUninit::zeroed().assume_init(),
+            dc: FromZeros::new_zeroed(),
             tcxt,
             tids: host_alloc_arr_checked::<u64>(cur, SIFT_GRP_MAXTIDS, false, false),
             gtf: host_alloc_arr_checked::<u8>(cur, SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false),
@@ -642,17 +660,17 @@ pub unsafe extern "C" fn sift_seg_walk(
         }
         let mut dm = ptr::null_mut();
         check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
-        sift_rs_walk_finalize_parts(
-            &raw mut (*st_out).parts,
-            s[SIFT_SEC_DOCMAP].off,
-            s[SIFT_SEC_DOCMAP].len,
-            (*dm).dir_off,
-            (*dm).recs_end,
-            s[SIFT_SEC_DICT].len,
-            s[SIFT_SEC_DICTIDX].len,
-            u64::from((*(*seg).hdr).dictroot_n),
-            sift_dict_fst_bytes(&*dict),
-        );
+        sift_rs_walk_finalize_parts(SiftRsWalkFinalizePartsArgs {
+            ps: &raw mut (*st_out).parts,
+            docmap_off: s[SIFT_SEC_DOCMAP].off,
+            docmap_len: s[SIFT_SEC_DOCMAP].len,
+            dm_dir_off: (*dm).dir_off,
+            dm_recs_end: (*dm).recs_end,
+            dict_len: s[SIFT_SEC_DICT].len,
+            dictidx_len: s[SIFT_SEC_DICTIDX].len,
+            dictroot_n: u64::from((*(*seg).hdr).dictroot_n),
+            fst_bytes: sift_dict_fst_bytes(&*dict),
+        });
         if verify && (*seg).fmt >= SIFT_SEGFMT_LIVEROWS {
             verify_dead2(&mut w);
         }

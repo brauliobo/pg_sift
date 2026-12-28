@@ -13,33 +13,50 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
+pub(crate) struct SiftPgW5bProbeViaArgs<'a0, 'a1> {
+    pub(crate) via: *mut c_void,
+    pub(crate) ix: *mut c_void,
+    pub(crate) group_att: i16,
+    pub(crate) member_att: i16,
+    pub(crate) mm: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) snap: *mut HostSnap,
+    pub(crate) groups: *mut ScopeSpool,
+    pub(crate) pairs: *mut ScopeSpool,
+    pub(crate) filter: *const i64,
+    pub(crate) nfilter: u32,
+    pub(crate) reverse: bool,
+    pub(crate) visits_out: &'a0 mut u64,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w5b_probe_via(
-    via: *mut c_void,
-    ix: *mut c_void,
-    group_att: i16,
-    member_att: i16,
-    mm: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    snap: *mut HostSnap,
-    groups: *mut ScopeSpool,
-    pairs: *mut ScopeSpool,
-    filter: *const i64,
-    nfilter: u32,
-    reverse: bool,
-    visits_out: &mut u64,
-    err: &mut SiftErrBuf,
+    SiftPgW5bProbeViaArgs {
+        via,
+        ix,
+        group_att,
+        member_att,
+        mm,
+        snap,
+        groups,
+        pairs,
+        filter,
+        nfilter,
+        reverse,
+        visits_out,
+        err,
+    }: SiftPgW5bProbeViaArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         Phase::ProbeVia.visit();
-        let mut pr = match ProberState::init(
-            via.cast(),
+        let mut pr = match ProberState::init(InitArgs {
+            rel: via.cast(),
             ix,
-            member_att,
-            group_att,
-            mm,
-            ptr::null_mut(),
+            a_att: member_att,
+            b_att: group_att,
+            ma: mm,
+            mb: ptr::null_mut(),
             snap,
             err,
-        ) {
+        }) {
             Ok(p) => p,
             Err(st) => return st,
         };
@@ -200,24 +217,45 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(
     unsafe { crate::scope::store::cow::api::sift_scope_spool_put(j.out, k0, k1) };
     true
 }
+pub(crate) struct SiftPgW5bJournalProbeArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) journal: u32,
+    pub(crate) btree: u32,
+    pub(crate) att_a: i16,
+    pub(crate) att_b: i16,
+    pub(crate) probe_att: i16,
+    pub(crate) ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) snap: *mut HostSnap,
+    pub(crate) keys: *const i64,
+    pub(crate) n: u32,
+    pub(crate) filter: *const i64,
+    pub(crate) nfilter: u32,
+    pub(crate) reverse: bool,
+    pub(crate) out: *mut ScopeSpool,
+    pub(crate) visits_out: &'a0 mut u64,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w5b_journal_probe(
-    rel: *mut HostRel,
-    journal: u32,
-    btree: u32,
-    att_a: i16,
-    att_b: i16,
-    probe_att: i16,
-    ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    snap: *mut HostSnap,
-    keys: *const i64,
-    n: u32,
-    filter: *const i64,
-    nfilter: u32,
-    reverse: bool,
-    out: *mut ScopeSpool,
-    visits_out: &mut u64,
-    err: &mut SiftErrBuf,
+    SiftPgW5bJournalProbeArgs {
+        rel,
+        journal,
+        btree,
+        att_a,
+        att_b,
+        probe_att,
+        ma,
+        mb,
+        snap,
+        keys,
+        n,
+        filter,
+        nfilter,
+        reverse,
+        out,
+        visits_out,
+        err,
+    }: SiftPgW5bJournalProbeArgs<'_, '_>,
 ) -> SiftStatus {
     crate::try_status!(unsafe { keymap_hold_opt(ma, true, err) });
     let st2 = unsafe { keymap_hold_opt(mb, true, err) };

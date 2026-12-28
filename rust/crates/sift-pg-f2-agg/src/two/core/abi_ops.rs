@@ -439,7 +439,7 @@ pub fn reads_for_aggs(
     };
     for (j, a) in aggs.iter().enumerate() {
         let m = meas_idx.get(j).copied().unwrap_or(-1);
-        if (0..TWO_MAX_MEAS as c_int).contains(&m) {
+        if (0..TWO_MAX_MEAS as i32).contains(&m) {
             let bit = 1u32 << (m as u32);
             reads.meas |= bit;
             if matches!(
@@ -455,7 +455,7 @@ pub fn reads_for_aggs(
             }
         }
     }
-    if (0..TWO_MAX_MEAS as c_int).contains(&nn_meas) {
+    if (0..TWO_MAX_MEAS as i32).contains(&nn_meas) {
         reads.meas |= 1u32 << (nn_meas as u32);
     }
     if has_bin && cd.bin_meas > 0 {
@@ -627,7 +627,7 @@ pub unsafe fn resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftT
         let kind = match key {
             Some(k) => k.kind,
             None => {
-                if (i as c_int) == (*ctx.plan).month_key_idx {
+                if (i as i32) == (*ctx.plan).month_key_idx {
                     TWO_KEY_MONTH
                 } else {
                     TWO_KEY_ELEM
@@ -653,16 +653,18 @@ pub unsafe fn call_elem_live_subtract(
             (0, ptr::null())
         };
         let sub_ok = crate::preagg::live::elem::elem_live_subtract_inner(
-            ctx.pb.stored.cast(),
-            ctx.pb.record,
-            o,
-            cd,
-            dicts,
-            ptr::from_ref(reads).cast(),
-            att_bloom,
-            inputs,
-            ptr::from_mut(gran).cast(),
-            err,
+            crate::preagg::live::elem::ElemLiveSubtractInnerArgs {
+                stored: ctx.pb.stored.cast(),
+                record: ctx.pb.record,
+                o,
+                cd,
+                dicts,
+                reads_in: ptr::from_ref(reads).cast(),
+                rel_att_bloom: att_bloom,
+                rel_inputs: inputs,
+                gran: ptr::from_mut(gran).cast(),
+                err,
+            },
         );
         !crate::common::err_failed(err) && sub_ok
     }

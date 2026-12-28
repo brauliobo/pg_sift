@@ -6,8 +6,8 @@ use crate::host::types::CPairBtreeCand;
 use crate::pg_prim::{sift_cpg_pfree, sift_cpg_rel_oid};
 use crate::scope::journal::sift_rs_scope_start;
 use crate::scope::make::{
-    sift_rs_scope_hop_journal, sift_rs_scope_journal_drop_unused, sift_rs_scope_journal_index,
-    sift_rs_scope_journal_make,
+    SiftRsScopeJournalMakeArgs, sift_rs_scope_hop_journal, sift_rs_scope_journal_drop_unused,
+    sift_rs_scope_journal_index, sift_rs_scope_journal_make,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -59,7 +59,7 @@ fn time_leaf(defs: &[SiftColDef]) -> c_int {
                     SIFT_COLT_DATE | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ
                 )
         })
-        .map_or(-1, |id| id as c_int)
+        .map_or(-1, |id| id as i32)
 }
 fn btree_memo_slot() -> u32 {
     use core::cell::Cell;
@@ -125,17 +125,17 @@ fn pair_index(
     let mut cc_candidates: *mut c_void = Default::default();
     let mut cc_count: u64 = Default::default();
     let cc_named: bool = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_a2::pair_btree_cands(
-            rel.cast(),
-            spec.cast_mut(),
-            i64::from(path),
-            i64::from(member),
-            i64::from(key),
-            &mut cc_candidates,
-            &mut cc_count,
-            output,
+        super::host_a2::pair_btree_cands(super::host_a2::PairBtreeCandsArgs {
+            arg_rel: rel.cast(),
+            arg_spec: spec.cast_mut(),
+            arg_hop: i64::from(path),
+            arg_member: i64::from(member),
+            arg_key: i64::from(key),
+            out_candidates: &mut cc_candidates,
+            out_count: &mut cc_count,
+            out_named: output,
             eb,
-        )
+        })
     })?;
     let cands_ptr = cc_candidates.cast::<CPairBtreeCand>().cast_const();
     let n = cc_count as u32;
@@ -230,15 +230,28 @@ fn path_index(
         Ok(bt)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsScopePathIndexArgs {
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub spec: *const c_void,
+    pub path: c_int,
+    pub rel_out: *mut *mut HostRel,
+    pub a_out: *mut i16,
+    pub b_out: *mut i16,
+    pub bt_out: *mut u32,
+}
 pub unsafe fn sift_rs_scope_path_index(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    spec: *const c_void,
-    path: c_int,
-    rel_out: *mut *mut HostRel,
-    a_out: *mut i16,
-    b_out: *mut i16,
-    bt_out: *mut u32,
+    SiftRsScopePathIndexArgs {
+        heap,
+        index,
+        spec,
+        path,
+        rel_out,
+        a_out,
+        b_out,
+        bt_out,
+    }: SiftRsScopePathIndexArgs,
 ) -> Result<(), SiftError> {
     let (mut rel, mut a, mut b) = (ptr::null_mut(), 0i16, 0i16);
     let bt = path_index(heap, index, spec, path, &mut rel, &mut a, &mut b)?;
@@ -338,7 +351,7 @@ pub unsafe fn sift_rs_scope_resolve(
                         .is_null();
                     if bt != 0 && has_named {
                         let named_bt =
-                            pair_index(rels[h].cast(), spec, h as c_int, atts[h][0], atts[h][1])?;
+                            pair_index(rels[h].cast(), spec, h as i32, atts[h][0], atts[h][1])?;
                         if named_bt != bt {
                             host_result!(super::host_a2::choose_err_or_notice(
                                 spec,
@@ -350,7 +363,7 @@ pub unsafe fn sift_rs_scope_resolve(
                         }
                     }
                     if bt == 0 {
-                        bt = pair_index(rels[h].cast(), spec, h as c_int, atts[h][0], atts[h][1])?;
+                        bt = pair_index(rels[h].cast(), spec, h as i32, atts[h][0], atts[h][1])?;
                         if bt == 0 {
                             host_result!(super::host_a2::choose_err_or_notice(
                                 spec,
@@ -389,7 +402,7 @@ pub unsafe fn sift_rs_scope_resolve(
                         if joined {
                             sift_rs_scope_hop_journal(
                                 rels[h].cast(),
-                                h as c_int,
+                                h as i32,
                                 atts[h][0],
                                 atts[h][1],
                                 btrees[h],
@@ -415,7 +428,7 @@ pub unsafe fn sift_rs_scope_resolve(
                             spec,
                             rel: rels[h].cast(),
                             rel_oid: sift_cpg_rel_oid(rels[h].cast()),
-                            hop: h as c_int,
+                            hop: h as i32,
                             member: atts[h][usize::from(h == 2)],
                             key: atts[h][usize::from(h != 2)],
                             btree: btrees[h],
@@ -428,9 +441,16 @@ pub unsafe fn sift_rs_scope_resolve(
                 sift_host::sort::sort_by_key(&mut needs[..], |n| n.rel_oid);
                 for n in &needs {
                     let mut joid = 0u32;
-                    sift_rs_scope_journal_make(
-                        n.spec, n.rel, n.hop, n.member, n.key, n.btree, make, &mut joid,
-                    )?;
+                    sift_rs_scope_journal_make(SiftRsScopeJournalMakeArgs {
+                        spec: n.spec,
+                        rel: n.rel,
+                        hop: n.hop,
+                        member: n.member,
+                        key: n.key,
+                        btree: n.btree,
+                        make,
+                        out_oid: &mut joid,
+                    })?;
                     push_unique(&mut keep, joid);
                 }
             }
@@ -540,21 +560,35 @@ pub unsafe fn sift_rs_scope_stamp_key(
     unsafe { *out = any };
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftRsScopeLeavesArgs<'a0, 'a1> {
+    pub index: *mut HostRel,
+    pub defs: *mut c_void,
+    pub n_in: c_int,
+    pub max: c_int,
+    pub leaf: *mut c_int,
+    pub nscope_out: &'a0 mut c_int,
+    pub kept_flat: *mut bool,
+    pub out_n: &'a1 mut c_int,
+    pub eb: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_scope_leaves(
-    index: *mut HostRel,
-    defs: *mut c_void,
-    n_in: c_int,
-    max: c_int,
-    leaf: *mut c_int,
-    nscope_out: &mut c_int,
-    kept_flat: *mut bool,
-    out_n: &mut c_int,
-    eb: *mut SiftErrBuf,
+    SiftRsScopeLeavesArgs {
+        index,
+        defs,
+        n_in,
+        max,
+        leaf,
+        nscope_out,
+        kept_flat,
+        out_n,
+        eb,
+    }: SiftRsScopeLeavesArgs<'_, '_>,
 ) -> SiftStatus {
     let _f = || {
         *nscope_out = 0;
         let nsp = specs_count(index)?;
-        let lim = max.min(SIFT_COL_MAX_COLS as c_int);
+        let lim = max.min(SIFT_COL_MAX_COLS as i32);
         if nsp > 0 && n_in + nsp > lim {
             unsafe { host_result!(super::host_a3::check_max_cols_err(i64::from(lim))) }?;
         }
@@ -607,9 +641,9 @@ pub unsafe fn sift_rs_scope_leaves(
                 let own = unsafe { *leaf.add(c) };
                 for (id, (keep, col)) in row.iter_mut().zip(cols).enumerate() {
                     *keep = if col.flags & SIFT_COLD_SCOPE != 0 {
-                        id as c_int == own
+                        id as i32 == own
                     } else {
-                        id as c_int == time || atts.contains(&col.attno)
+                        id as i32 == time || atts.contains(&col.attno)
                     };
                 }
             }

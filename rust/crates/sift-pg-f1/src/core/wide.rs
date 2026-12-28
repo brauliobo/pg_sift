@@ -35,7 +35,7 @@ pub unsafe extern "C" fn sift_col_w128_to_decimal(
         return 0;
     }
     let dst = unsafe { slice::from_raw_parts_mut(buf.cast::<u8>(), 48) };
-    w128_to_decimal(v.to_i128(), scale, dst) as c_int
+    w128_to_decimal(v.to_i128(), scale, dst) as i32
 }
 pub unsafe extern "C" fn sift_col_numimg_from_text(
     txt: *const c_char,

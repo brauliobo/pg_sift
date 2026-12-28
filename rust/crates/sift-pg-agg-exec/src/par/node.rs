@@ -30,12 +30,15 @@ use crate::par::dsm::{
 };
 use crate::par::units::{sift_agg_par_stream_rebalance, sift_agg_par_stream_units};
 use crate::pg::externs::{get_hash_memory_limit, parallel_leader_participation, pfree};
-use crate::scan::stats::{CSiftAggParSummary, sift_rs_par_worker_to_summary};
+use crate::scan::stats::{
+    CSiftAggParSummary, SiftRsParWorkerToSummaryArgs, sift_rs_par_worker_to_summary,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_morsel::{
     sift_morsel_lane_plan_add, sift_morsel_lane_plan_finish, sift_morsel_lane_plan_init,
 };
@@ -240,16 +243,16 @@ pub unsafe extern "C" fn sift_agg_par_node_summary(
 ) {
     unsafe {
         let name = sift_agg_par_strategy_name((*(*pn).spec).par_strategy);
-        sift_rs_par_worker_to_summary(
-            name,
-            (*pn).have_total,
-            (*pn).escalated,
-            u64::from((*pn).radix_parts),
-            (*pn).ring_recs,
-            (*pn).ring_bytes,
-            &raw const (*pn).total,
+        sift_rs_par_worker_to_summary(SiftRsParWorkerToSummaryArgs {
+            strategy: name,
+            ran: (*pn).have_total,
+            escalated: (*pn).escalated,
+            radix_parts: u64::from((*pn).radix_parts),
+            ring_recs: (*pn).ring_recs,
+            ring_bytes: (*pn).ring_bytes,
+            t: &raw const (*pn).total,
             o,
-        );
+        });
     }
 }
 pub unsafe extern "C" fn sift_agg_par_shape_fill(
@@ -368,7 +371,7 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
             return c_try(|| sift_agg_par_stream_units(pn, bgt));
         }
         let ns = (*pn).nsources as usize;
-        let mut st: CSiftAggScanStats = core::mem::zeroed();
+        let mut st: CSiftAggScanStats = FromZeros::new_zeroed();
         let mut each = vec![
             CSiftParPlan {
                 refs: ptr::null_mut(),

@@ -5,11 +5,12 @@ use crate::f2::scope::unnest::two_plan::{
 };
 use crate::host::{agg_col_same, sift_star_dense_next, sift_star_probe_key};
 use crate::shared::{CSiftAggExt, CSiftAggPipe, CSiftAggSpec, CSiftStarDim};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::two_stream_exec::build_rollup_dag;
 use sift_pg_base::abi::consts_shared::SSC_STR;
+use sift_pg_base::zero::FromZeros;
 struct SameColCtx<'a> {
     arm: &'a StreamArm,
     base: &'a CSiftAggSpec,
@@ -68,8 +69,8 @@ fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggC
         if da.kind != UN_SVD_PG_EXPR || db.kind != UN_SVD_PG_EXPR {
             return false;
         }
-        let mut ix: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
-        let mut iy: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
+        let mut ix: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
+        let mut iy: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
         sift_agg_pgexpr_item(spec, da, &mut *ix);
         sift_agg_pgexpr_item(base, db, &mut *iy);
         if ix.nin != iy.nin || !same_expr_nodes(arm.state, ix.expr, iy.expr) {
@@ -302,7 +303,7 @@ unsafe fn bind_dim(
             while q < yd.npay.max(0) as usize {
                 let match_pay = xd.ptype[p] == yd.ptype[q]
                     && if !a.lazy.is_null() {
-                        sift_star_lazy_same_pay(a.lazy, p as c_int, b.lazy, q as c_int)
+                        sift_star_lazy_same_pay(a.lazy, p as i32, b.lazy, q as i32)
                     } else {
                         same_pay(a, p, b, q)
                     };
@@ -314,9 +315,9 @@ unsafe fn bind_dim(
             if q == yd.npay.max(0) as usize {
                 return false;
             }
-            arm.pay[d][p] = if is_base { p as c_int } else { q as c_int };
+            arm.pay[d][p] = if is_base { p as i32 } else { q as i32 };
         }
-        arm.dim[d] = j as c_int;
+        arm.dim[d] = j as i32;
         if same_resid(arm, base_spec, x.on[d].cast(), y.on[j]) {
             return true;
         }
@@ -356,8 +357,8 @@ unsafe fn bind_arm(
         let arm_state = plan.arms[arm_idx].state;
         let spec = &*(*arm_state).spec;
         let x = &*spec.ext;
-        let mut ap: CSiftAggPipe = core::mem::zeroed();
-        let mut bp: CSiftAggPipe = core::mem::zeroed();
+        let mut ap: CSiftAggPipe = FromZeros::new_zeroed();
+        let mut bp: CSiftAggPipe = FromZeros::new_zeroed();
         let (a_star, b_star) = ((*arm_state).star, (*base_state).star);
         if !a_star.is_null() {
             crate::try_status!(u_pg_star_attach(a_star, &mut ap, false, err));
@@ -525,11 +526,11 @@ unsafe fn bind_arm(
             }
         }
         for k in 0..(spec.nkeys.max(0) as usize) {
-            let ab = spec_key_bin(spec, k as c_int);
+            let ab = spec_key_bin(spec, k as i32);
             let sk = &*spec.key.add(k);
             let mut j = 0usize;
             while j < bspec.nkeys.max(0) as usize {
-                let bb = spec_key_bin(bspec, j as c_int);
+                let bb = spec_key_bin(bspec, j as i32);
                 let bin_eq = match (ab, bb) {
                     (None, None) => true,
                     (Some(a), Some(b)) => {
@@ -546,7 +547,7 @@ unsafe fn bind_arm(
             if j == bspec.nkeys.max(0) as usize {
                 return SiftStatus::Ok;
             }
-            arm.key[k] = j as c_int;
+            arm.key[k] = j as i32;
             arm.key_mask |= 1u32 << j;
         }
         for (a, aa) in sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize)
@@ -593,8 +594,7 @@ unsafe fn bind_arm(
                             k = kk as i32;
                             break;
                         }
-                    } else if spec_key_bin(bspec, kk as c_int).is_none() && exi.kind == UN_NODE_VAR
-                    {
+                    } else if spec_key_bin(bspec, kk as i32).is_none() && exi.kind == UN_NODE_VAR {
                         let idx = exi.i2 - 1;
                         if idx >= 0
                             && idx < x.nrcol

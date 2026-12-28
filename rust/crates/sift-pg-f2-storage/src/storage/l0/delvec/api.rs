@@ -1,22 +1,23 @@
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::l0::delvec::dv_delta_exports::{
-    sift_r3_dv_consolidate, sift_r3_dv_dirty_granules, sift_r3_dv_part_ndead,
-    sift_r3_dv_refresh_desc, sift_r3_dv_stamp, sift_r3_dvd_deserialize,
-    sift_r3_dvd_deserialize_packed,
+    SiftR3DvdDeserializeArgs, SiftR3DvdDeserializePackedArgs, sift_r3_dv_consolidate,
+    sift_r3_dv_dirty_granules, sift_r3_dv_part_ndead, sift_r3_dv_refresh_desc, sift_r3_dv_stamp,
+    sift_r3_dvd_deserialize, sift_r3_dvd_deserialize_packed,
 };
 use crate::f2::storage::l0::delvec::dv_exports::{
-    sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_image_merge, sift_r3_dv_image_read,
-    sift_r3_dv_mask64, sift_r3_dv_read_stream, sift_r3_dv_row_deleted, sift_r3_dv_settle,
-    sift_r3_dv_settle_part, sift_r3_dv_visible_rows, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
+    SiftR3DvImageMergeArgs, sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_image_merge,
+    sift_r3_dv_image_read, sift_r3_dv_mask64, sift_r3_dv_read_stream, sift_r3_dv_row_deleted,
+    sift_r3_dv_settle, sift_r3_dv_settle_part, sift_r3_dv_visible_rows, sift_r3_dv_walk_begin,
+    sift_r3_dv_walk_next,
 };
 use crate::f2::storage::l0::delvec::{
     CChainStamp, CDv, CDvGran, CDvImage, CDvMark, CDvOps, CDvWalk, CXidCacheBuf,
 };
 use core::ffi::{c_char, c_int};
-use core::mem::zeroed;
 use core::ptr;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_dv_row_deleted(g: *const CDvGran, row: u16, xc: *mut CXidCacheBuf) -> bool {
     unsafe { pg_global::result_out(false, |out| sift_r3_dv_row_deleted(g, row, xc, out)) }
 }
@@ -136,19 +137,32 @@ pub unsafe fn sift_dv_image_read(
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftDvImageMergeArgs<'a0> {
+    pub img: *const CDvImage,
+    pub marks: *const CDvMark,
+    pub n: c_int,
+    pub part_gen: u64,
+    pub dv_gen: u64,
+    pub ngranules: u32,
+    pub granule_rows: *const u16,
+    pub len: &'a0 mut u32,
+}
 pub unsafe fn sift_dv_image_merge(
-    img: *const CDvImage,
-    marks: *const CDvMark,
-    n: c_int,
-    part_gen: u64,
-    dv_gen: u64,
-    ngranules: u32,
-    granule_rows: *const u16,
-    len: &mut u32,
+    SiftDvImageMergeArgs {
+        img,
+        marks,
+        n,
+        part_gen,
+        dv_gen,
+        ngranules,
+        granule_rows,
+        len,
+    }: SiftDvImageMergeArgs<'_>,
 ) -> *mut c_char {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |p| {
-            sift_r3_dv_image_merge(
+            sift_r3_dv_image_merge(SiftR3DvImageMergeArgs {
                 img,
                 marks,
                 n,
@@ -157,8 +171,8 @@ pub unsafe fn sift_dv_image_merge(
                 ngranules,
                 granule_rows,
                 len,
-                p,
-            )
+                out: p,
+            })
         })
     }
 }
@@ -173,7 +187,16 @@ pub unsafe extern "C" fn sift_dvd_deserialize(
 ) -> *mut CDv {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |dv| {
-            sift_r3_dvd_deserialize(bytes, len, part_gen, dv_gen, granule_rows, ops, why, dv)
+            sift_r3_dvd_deserialize(SiftR3DvdDeserializeArgs {
+                bytes,
+                len,
+                part_gen,
+                dv_gen,
+                granule_rows,
+                ops,
+                why,
+                out: dv,
+            })
         })
     }
 }
@@ -188,12 +211,25 @@ pub unsafe extern "C" fn sift_dvd_deserialize_packed(
 ) -> *mut CDv {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |dv| {
-            sift_r3_dvd_deserialize_packed(bytes, len, nrows, grow, dir, ops, why, dv)
+            sift_r3_dvd_deserialize_packed(SiftR3DvdDeserializePackedArgs {
+                bytes,
+                len,
+                nrows,
+                grow,
+                dir,
+                ops,
+                why,
+                out: dv,
+            })
         })
     }
 }
 pub unsafe fn sift_dv_stamp(rel: *mut sift_abi::HostRel, dv_blk: u32) -> CChainStamp {
-    unsafe { pg_result_out(rel, zeroed(), |c| sift_r3_dv_stamp(rel, dv_blk, c)) }
+    unsafe {
+        pg_result_out(rel, FromZeros::new_zeroed(), |c| {
+            sift_r3_dv_stamp(rel, dv_blk, c)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_dv_stream_len(rel: *mut sift_abi::HostRel, dv_blk: u32) -> u32 {
     unsafe { sift_dv_stamp(rel, dv_blk).pages }

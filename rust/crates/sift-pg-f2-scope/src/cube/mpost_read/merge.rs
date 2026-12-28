@@ -1,5 +1,6 @@
 use super::lookup::{decode_part_to_acc, mw_copy_part_verbatim};
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     job: *const c_void,
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
@@ -17,16 +18,18 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
         let (mut part_source, mut has_part_source) = (ptr::null(), false);
         let (mut parts, mut part_ids, mut nparts) = (ptr::null(), ptr::null(), 0u32);
         crate::try_status!(sift_f2a_merge_job_mpost_info(
-            job.cast(),
-            &mut nsrc,
-            &mut srcs,
-            &mut metas,
-            &mut part_source,
-            &mut has_part_source,
-            &mut parts,
-            &mut part_ids,
-            &mut nparts,
-            err,
+            SiftF2aMergeJobMpostInfoArgs {
+                job_v: job.cast(),
+                nsrc: &mut nsrc,
+                srcs_out: &mut srcs,
+                metas_out: &mut metas,
+                part_source: &mut part_source,
+                has_part_source: &mut has_part_source,
+                parts: &mut parts,
+                part_ids: &mut part_ids,
+                nparts: &mut nparts,
+                err
+            }
         ));
         let free_job_tmp = |srcs: *const *const c_void, metas: *const *const SiftScopeMetaC| {
             pfree(srcs.cast_mut());
@@ -47,7 +50,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             free_job_tmp(srcs, metas);
             return SiftStatus::Ok;
         }
-        let mut acc = MaybeUninit::<SiftMpostAccC>::zeroed();
+        let mut acc: SiftMpostAccC = FromZeros::new_zeroed();
         let mut budget = SiftScopePoolBudgetC {
             used: 0,
             peak: 0,
@@ -55,12 +58,12 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             live_cx: ptr::null_mut(),
         };
         let mcxt = sift_host_current_mcxt();
-        let st = sift_rs_f2a_mpost_init(acc.as_mut_ptr(), mcxt, &mut budget, err);
+        let st = sift_rs_f2a_mpost_init(&raw mut acc, mcxt, &mut budget, err);
         if !st.is_ok() {
             free_job_tmp(srcs, metas);
             return st;
         }
-        let acc = acc.assume_init_mut();
+        let acc = &mut acc;
         let psz = size_of::<SiftMemberPostPartC>() as u64;
         let mut ok = true;
         let mut status = SiftStatus::Ok;
@@ -145,16 +148,16 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             }
         }
         if status.is_ok() && ok {
-            status = sift_rs_f2a_mpost_finish_source(
-                acc,
-                part_source,
+            status = sift_rs_f2a_mpost_finish_source(SiftRsF2aMpostFinishSourceArgs {
+                a: acc,
+                src: part_source,
                 parts,
                 part_ids,
                 nparts,
                 out_pool,
                 out_sec,
                 err,
-            );
+            });
         }
         let mut eb_close = SiftErrBuf::default();
         let _ = sift_rs_f2a_mpost_close(acc, &mut eb_close);
@@ -256,16 +259,12 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         }
         let (mut out_limit, mut out_shared) = (0u64, ptr::null_mut());
         sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
-        let mut w = MaybeUninit::<SiftMpostWriterC>::zeroed();
+        let mut w: SiftMpostWriterC = FromZeros::new_zeroed();
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(sift_rs_f2a_mpost_mw_init(
-            w.as_mut_ptr(),
-            mcxt,
-            out_limit,
-            out_shared,
-            err
+            &raw mut w, mcxt, out_limit, out_shared, err
         ));
-        let w = w.assume_init_mut();
+        let w = &mut w;
         let psz = size_of::<SiftMemberPostPartC>() as u64;
         let find_part = |sec: &SiftScopeSectionC,
                          h: &SiftMemberPostHdrC,
@@ -352,16 +351,16 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             if let Some((sec, hdr, part)) = verbatim_src {
                 status = mw_copy_part_verbatim(w, sec, hdr, part, new_pl.gen_hash, new_base, err);
             } else if in_old || in_fresh {
-                let mut acc = MaybeUninit::<SiftMpostAccC>::zeroed();
+                let mut acc: SiftMpostAccC = FromZeros::new_zeroed();
                 let mut budget = SiftScopePoolBudgetC {
                     used: 0,
                     peak: 0,
                     limit: SIFT_SCOPE_POOL_INLINE,
                     live_cx: ptr::null_mut(),
                 };
-                status = sift_rs_f2a_mpost_init(acc.as_mut_ptr(), mcxt, &mut budget, err);
+                status = sift_rs_f2a_mpost_init(&raw mut acc, mcxt, &mut budget, err);
                 if status.is_ok() {
-                    let acc = acc.assume_init_mut();
+                    let acc = &mut acc;
                     if in_old {
                         match decode_meta_part(old, pid, &oh, &op, acc, err) {
                             Ok(v) => ok = v,

@@ -34,6 +34,7 @@ use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const SIFT_DYN_SUBCOL_DEFAULT: u32 = 256;
 const SIFT_DYN_BLOB_THRESHOLD: u32 = 4096;
 /* ---- Dyn JSONB builder / probe / granule processor (in Rust!) ---- */
@@ -342,21 +343,38 @@ unsafe fn dyn_read_exc_jsonb(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3DynProcessGranuleTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub rel: *mut HostRel,
+    pub probe: &'a0 CDynProbe,
+    pub tmp_part: *const c_void,
+    pub has_dicts: bool,
+    pub rec: *const c_char,
+    pub data_len: u32,
+    pub gd_ptr: *const c_void,
+    pub b: *mut c_void,
+    pub row_cx: *mut sift_abi::HostMemCtx,
+    pub scratch: *mut sift_abi::HostMemCtx,
+    pub non_empty: &'a1 mut u64,
+    pub incomplete: &'a2 mut bool,
+    pub err: &'a3 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_dyn_process_granule_try(
-    rel: *mut HostRel,
-    probe: &CDynProbe,
-    tmp_part: *const c_void,
-    has_dicts: bool,
-    rec: *const c_char,
-    data_len: u32,
-    gd_ptr: *const c_void,
-    b: *mut c_void,
-    row_cx: *mut sift_abi::HostMemCtx,
-    scratch: *mut sift_abi::HostMemCtx,
-    non_empty: &mut u64,
-    incomplete: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3DynProcessGranuleTryArgs {
+        rel,
+        probe,
+        tmp_part,
+        has_dicts,
+        rec,
+        data_len,
+        gd_ptr,
+        b,
+        row_cx,
+        scratch,
+        non_empty,
+        incomplete,
+        err,
+    }: SiftR3DynProcessGranuleTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -364,7 +382,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
             let mut tags = vec![0u8; SIFT_GRANULE_ROWS];
             let mut jbuf: Vec<u8> = Vec::new();
             sift_r3_mcxt_switch(row_cx);
-            let mut v = core::mem::zeroed::<CGranuleView>();
+            let mut v = <CGranuleView as FromZeros>::new_zeroed();
             call_host(|eb| {
                 if has_dicts {
                     crate::guard::run_ffi(eb, || {
@@ -472,7 +490,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             let jb = dyn_read_exc_jsonb(
                                 &v,
                                 probe.group_col,
-                                row as c_int,
+                                row as i32,
                                 &mut jbuf,
                                 row_cx,
                                 scratch,
@@ -532,7 +550,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             let jb = dyn_read_exc_jsonb(
                                 &v,
                                 probe.val_col,
-                                e as c_int,
+                                e as i32,
                                 &mut jbuf,
                                 row_cx,
                                 scratch,
@@ -575,7 +593,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                         let wres = sift_rs_granule_exc_payload_in(
                             &v,
                             probe.jsonb_col,
-                            row as c_int,
+                            row as i32,
                             &mut er,
                             &mut rlen,
                             &mut rref,

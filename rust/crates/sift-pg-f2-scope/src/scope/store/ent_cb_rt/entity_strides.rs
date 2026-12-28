@@ -1,6 +1,9 @@
 use super::*;
+use crate::scope::store::dims::slot_ent::{SiftRsF2bEntScanRingArgs, SiftRsF2bEntScanStrideArgs};
+use crate::scope::store::ent_rt::DecodeSelArgs;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn stride_rows(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
@@ -16,16 +19,16 @@ pub(super) unsafe fn stride_rows(
         if *dec_slot != slot_idx || *dec_g != g {
             with_reset_child_cx(p_ptr, OFF_PARTS_DCX2, c"sift scope stride granule", || {
                 ptr::write_bytes(dec_rows, 0, 1);
-                decode_sel(
+                decode_sel(DecodeSelArgs {
                     p_ptr,
                     s_ptr,
                     g,
-                    ptr::null(),
-                    0,
-                    SIFT_F2S_NEED_MEMBER | SIFT_F2S_NEED_TIME,
-                    0,
-                    dec_rows,
-                );
+                    at: ptr::null(),
+                    nat: 0,
+                    need: SIFT_F2S_NEED_MEMBER | SIFT_F2S_NEED_TIME,
+                    dflags: 0,
+                    r_ptr: dec_rows,
+                });
             });
             *dec_slot = slot_idx;
             *dec_g = g;
@@ -117,24 +120,24 @@ unsafe extern "C" fn ent_scan_stride(
         let r = &*stride_rows(p_ptr, s, g);
         let mut n = 0u32;
         crate::pg_result((*p_ptr).rel, || {
-            sift_rs_f2b_ent_scan_stride(
+            sift_rs_f2b_ent_scan_stride(SiftRsF2bEntScanStrideArgs {
                 gidx,
                 stride,
                 impure,
                 key,
-                r.n,
-                r.time,
-                r.time_null,
-                r.excluded,
+                n: r.n,
+                times: r.time,
+                time_null: r.time_null,
+                excluded: r.excluded,
                 dead,
-                nd,
-                r.member,
-                r.member_null,
-                ent_owns_cb,
-                arg,
-                out.cast(),
-                &mut n,
-            )
+                ndead: nd,
+                members: r.member,
+                member_null: r.member_null,
+                owns_cb: ent_owns_cb,
+                owns_arg: arg,
+                out: out.cast(),
+                n_out: &mut n,
+            })
         });
         n
     }
@@ -216,18 +219,18 @@ unsafe extern "C" fn ent_dead_rows(
                 SiftStatus::Ok
             });
             let old = sift_pg_mcxt_switch(gcx);
-            let mut all: CScopeRowsFull = core::mem::zeroed();
+            let mut all: CScopeRowsFull = FromZeros::new_zeroed();
             all.want_filter = p.meta_excl_covered;
-            decode_sel(
+            decode_sel(DecodeSelArgs {
                 p_ptr,
-                s,
+                s_ptr: s,
                 g,
-                if few { ords } else { ptr::null() },
-                if few { nd } else { 0 },
-                SIFT_F2S_NEED_ALL,
-                0,
-                &mut all,
-            );
+                at: if few { ords } else { ptr::null() },
+                nat: if few { nd } else { 0 },
+                need: SIFT_F2S_NEED_ALL,
+                dflags: 0,
+                r_ptr: &mut all,
+            });
             let _ = sift_pg_mcxt_switch((*dcx_slot).cast());
             let sc = &*p.sc.cast::<CScopeCfgFull>();
             let mut gathered = ptr::null_mut();
@@ -269,7 +272,16 @@ unsafe extern "C" fn ent_granule_rows(
             if !(*r_ptr).span.is_null() && sc.time_leaf >= 0 {
                 sift_f2s_span_rows(p_ptr.cast(), s.cast(), g, r_ptr.cast(), ords, nd, dead);
             } else {
-                decode_sel(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, 0, r_ptr);
+                decode_sel(DecodeSelArgs {
+                    p_ptr,
+                    s_ptr: s,
+                    g,
+                    at: ptr::null(),
+                    nat: 0,
+                    need: SIFT_F2S_NEED_ALL,
+                    dflags: 0,
+                    r_ptr,
+                });
                 if nd > 0 {
                     let mut flags: *mut u8 = ptr::null_mut();
                     pg_rs_call((*p_ptr).rel, |eb| {
@@ -310,9 +322,18 @@ unsafe extern "C" fn ent_granule_cube(
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         *map = ptr::null();
-        let mut r: CScopeRowsFull = core::mem::zeroed();
+        let mut r: CScopeRowsFull = FromZeros::new_zeroed();
         with_reset_gcx(p_ptr, || {
-            decode_sel(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, 0, &mut r)
+            decode_sel(DecodeSelArgs {
+                p_ptr,
+                s_ptr: s,
+                g,
+                at: ptr::null(),
+                nat: 0,
+                need: SIFT_F2S_NEED_ALL,
+                dflags: 0,
+                r_ptr: &mut r,
+            })
         });
         let mut sel = vec![0u32; r.n.max(1) as usize];
         let nsel = sift_rs_f2b_select_granule_cube_rows(
@@ -373,39 +394,39 @@ unsafe extern "C" fn ent_scan_ring(
         let mut gone = ptr::null();
         let ng = sift_f2s_granule_excl(p_ptr, s, g, &mut gone);
         with_reset_gcx(p_ptr, || {
-            let mut r: CScopeRowsFull = core::mem::zeroed();
+            let mut r: CScopeRowsFull = FromZeros::new_zeroed();
             r.want_extra = 1u8 << (ring - 1);
             let mut n = 0u32;
-            decode_sel(
+            decode_sel(DecodeSelArgs {
                 p_ptr,
-                s,
+                s_ptr: s,
                 g,
-                ptr::null(),
-                0,
-                if impure { SIFT_F2S_NEED_MEMBER } else { 0 },
-                0,
-                &mut r,
-            );
+                at: ptr::null(),
+                nat: 0,
+                need: if impure { SIFT_F2S_NEED_MEMBER } else { 0 },
+                dflags: 0,
+                r_ptr: &mut r,
+            });
             crate::pg_result((*p_ptr).rel, || {
-                sift_rs_f2b_ent_scan_ring(
+                sift_rs_f2b_ent_scan_ring(SiftRsF2bEntScanRingArgs {
                     gidx,
                     impure,
                     key,
                     lo,
                     hi,
-                    r.n,
-                    r.extra[(ring - 1) as usize],
-                    r.extra_null[(ring - 1) as usize],
-                    r.excluded,
+                    n: r.n,
+                    vals: r.extra[(ring - 1) as usize],
+                    val_null: r.extra_null[(ring - 1) as usize],
+                    excluded: r.excluded,
                     gone,
-                    ng,
-                    r.member,
-                    r.member_null,
-                    ent_owns_cb,
-                    arg,
-                    out.cast(),
-                    &mut n,
-                )
+                    ngone: ng,
+                    members: r.member,
+                    member_null: r.member_null,
+                    owns_cb: ent_owns_cb,
+                    owns_arg: arg,
+                    out: out.cast(),
+                    n_out: &mut n,
+                })
             });
             n
         })

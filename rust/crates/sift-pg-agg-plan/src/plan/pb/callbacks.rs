@@ -182,17 +182,17 @@ pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
         let _f = || {
             let value = {
                 let pp = planner_params(parse, query_string, cursor_options, bound_params);
-                cte_alt::plan_cte_alt_rs(
+                cte_alt::plan_cte_alt_rs(cte_alt::PlanCteAltRsArgs {
                     pp,
-                    ao,
+                    alt_orig: ao,
                     w,
-                    ca.cast(),
+                    caller: ca.cast(),
                     cx,
-                    po.cast(),
-                    pcx.cast(),
-                    bcx.cast(),
-                    pg,
-                )
+                    plain_out: po.cast(),
+                    plain_cx: pcx.cast(),
+                    best_cx: bcx.cast(),
+                    postgres: pg,
+                })
             }?;
             *out = value;
             Ok(())
@@ -219,7 +219,16 @@ pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
         let _f = || {
             let value = {
                 let pp = planner_params(parse, query_string, cursor_options, bound_params);
-                cte_alt::plan_dim_alt_rs(pp, op, w, md, cx, pl, po.cast(), pcx.cast())
+                cte_alt::plan_dim_alt_rs(cte_alt::PlanDimAltRsArgs {
+                    pp,
+                    orig_parse: op,
+                    w,
+                    mark_dimensions: md,
+                    cx,
+                    plain: pl,
+                    plain_out: po.cast(),
+                    plain_cx: pcx.cast(),
+                })
             }?;
             *out = value;
             Ok(())
@@ -247,17 +256,17 @@ pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
         let _f = || {
             let value = {
                 let pp = planner_params(parse, query_string, cursor_options, bound_params);
-                cte_alt::plan_lateral_share_alt_rs(
+                cte_alt::plan_lateral_share_alt_rs(cte_alt::PlanLateralShareAltRsArgs {
                     pp,
-                    lt,
+                    lat: lt,
                     lcx,
-                    mm,
-                    jo,
-                    ca.cast(),
-                    bt,
-                    bcx.cast(),
-                    pl,
-                )
+                    memo: mm,
+                    join_origins: jo,
+                    caller: ca.cast(),
+                    best: bt,
+                    best_cx: bcx.cast(),
+                    plain: pl,
+                })
             }?;
             *out = value;
             Ok(())

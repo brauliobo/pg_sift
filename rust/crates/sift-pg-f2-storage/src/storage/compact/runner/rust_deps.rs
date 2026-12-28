@@ -127,7 +127,7 @@ pub unsafe fn sift_part_tail_read(
     unsafe { crate::f2::manifest::mf::rt_tail::sift_part_tail_read(rel, e.cast(), out) };
 }
 pub use crate::f2::storage::root::dml::write::sift_f2_settled_manifest;
-pub use crate::f2::storage::root::tail::sift_f2_tail_relocate_ex;
+pub use crate::f2::storage::root::tail::{SiftF2TailRelocateExArgs, sift_f2_tail_relocate_ex};
 pub use crate::f2::storage::store::sift_f2_store_open;
 pub use crate::f2::storage::tier::step_run::sift_f2_tier_maintain;
 #[inline]
@@ -235,7 +235,6 @@ pub(crate) unsafe fn sift_pend_del_worker_ready(
 }
 pub(crate) use crate::f2::storage::compact::dict::sift_dict_merge_spec;
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_compact_join_outputs(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -264,7 +263,6 @@ pub(crate) unsafe fn sift_compact_join_outputs(
     };
 }
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_compact_join_parts_at_level(
     rel: *mut sift_abi::HostRel,
     part_id: u64,

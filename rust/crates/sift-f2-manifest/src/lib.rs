@@ -62,8 +62,8 @@ pub use partdir::{
     validate_partdir_page_buf,
 };
 pub use partlist::{
-    decode_partlist_anchor_from_page, fold_entry, format_partlist_checkpoint_page,
-    format_partlist_delta_page, read_partlist,
+    FormatPartlistDeltaPageArgs, decode_partlist_anchor_from_page, fold_entry,
+    format_partlist_checkpoint_page, format_partlist_delta_page, read_partlist,
 };
 pub use plan_cache::{CtxAction, CtxId, PlanCardLifecycle, SnapId, SnapViewState};
 pub use scopedir::{

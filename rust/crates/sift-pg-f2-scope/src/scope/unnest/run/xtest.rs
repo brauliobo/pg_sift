@@ -1,11 +1,13 @@
 use crate::f2::scope::unnest::core::{
-    sift_rs_unnest_active_elem_range, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
-    sift_rs_xtest_eval_item, sift_rs_xtest_item_begin, sift_rs_xtest_item_commit,
-    sift_rs_xtest_nactive, sift_rs_xtest_new,
+    SiftRsXtestAddConjArgs, SiftRsXtestEvalItemArgs, sift_rs_unnest_active_elem_range,
+    sift_rs_xtest_add_conj, sift_rs_xtest_drop, sift_rs_xtest_eval_item, sift_rs_xtest_item_begin,
+    sift_rs_xtest_item_commit, sift_rs_xtest_nactive, sift_rs_xtest_new,
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::path_recheck;
-use crate::f2::scope::unnest::run::{elem_vecs, unnest_materialize_dict_inner};
+use crate::f2::scope::unnest::run::{
+    UnnestMaterializeDictInnerArgs, elem_vecs, unnest_materialize_dict_inner,
+};
 use crate::host::sift_f2_pull_stats;
 use crate::shared::{CSiftAggStreamIn, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftVec};
 use core::ffi::{c_char, c_int, c_void};
@@ -13,6 +15,7 @@ use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 unsafe fn unpack_elem_var_const(
     q: *const c_void,
 ) -> Option<(u32, CUNodeInfo, CUNodeInfo, CUNodeInfo, *const c_void)> {
@@ -107,7 +110,16 @@ unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> 
             let (mut sp, mut slen) = (ptr::null(), 0u32);
             let (mut m, mut d, mut t, mut fin) = (0, 0, 0, false);
             u_pg_const_extract(
-                c_node, 0, &mut sp, &mut slen, &mut m, &mut d, &mut t, &mut fin,
+                c_node,
+                0,
+                &mut sp,
+                &mut slen,
+                &mut m,
+                &mut d,
+                UPgConstExtractArgs {
+                    it: &mut t,
+                    fin: &mut fin,
+                },
             );
             return Some(ParsedConj {
                 vcol: col,
@@ -212,7 +224,7 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
         let mut promoted = [[false; UN_XELEM_COLS]; UN_XSTREAMS];
         let tq_len = sift_r3_pg_list_len(x.test_quals.cast()).min(u.ntests);
         for k in 0..(tq_len as usize) {
-            let tq = sift_r3_pg_list_nth(x.test_quals.cast(), k as c_int);
+            let tq = sift_r3_pg_list_nth(x.test_quals.cast(), k as i32);
             let (parts, ors) = (
                 sift_r3_pg_list_nth(tq.cast(), 0),
                 sift_r3_pg_list_nth(tq.cast(), 2),
@@ -242,18 +254,18 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
                             ok = false;
                             break;
                         };
-                        sift_rs_xtest_add_conj(
-                            xt.rs.cast(),
-                            k as i32,
-                            p,
-                            cj.vcol,
-                            cj.kcol,
-                            cj.op,
-                            cj.is_text,
-                            cj.sv.cast::<u8>(),
-                            cj.slen,
-                            cj.ival,
-                        );
+                        sift_rs_xtest_add_conj(SiftRsXtestAddConjArgs {
+                            ptr: xt.rs.cast(),
+                            k: k as i32,
+                            part_idx: p,
+                            vcol: cj.vcol,
+                            kcol: cj.kcol,
+                            op: cj.op,
+                            is_text: cj.is_text,
+                            str_val: cj.sv.cast::<u8>(),
+                            str_len: cj.slen,
+                            i64_val: cj.ival,
+                        });
                     }
                     if !ok {
                         break;
@@ -328,19 +340,19 @@ pub(crate) fn xtest_eval_inner(
         for k in 0..xt.ntests {
             let st = &in_arr[xt.stream[k]];
             let offs = (*st.lay).offsets;
-            let ok = sift_rs_xtest_eval_item(
-                xt.rs.cast(),
-                k as i32,
-                st.ev,
-                UN_XELEM_COLS as i32,
-                offs,
-                u32::from(b.n),
-                u.held.as_ptr(),
-                st.doc_valid,
-                u.yes[k].as_mut_ptr(),
-                u.known[k].as_mut_ptr(),
-                &raw mut (*u.stats).xtest_elems_tested,
-            );
+            let ok = sift_rs_xtest_eval_item(SiftRsXtestEvalItemArgs {
+                ptr: xt.rs.cast(),
+                k: k as i32,
+                ev: st.ev,
+                nev: UN_XELEM_COLS as i32,
+                offsets_in: offs,
+                n_parents: u32::from(b.n),
+                held: u.held.as_ptr(),
+                doc_valid: st.doc_valid,
+                yes_out: u.yes[k].as_mut_ptr(),
+                known_out: u.known[k].as_mut_ptr(),
+                elems_tested_out: &raw mut (*u.stats).xtest_elems_tested,
+            });
             if ok {
                 handled |= 1u32 << k;
             }
@@ -360,7 +372,7 @@ pub(crate) unsafe fn xtest_materialize_rem(
         for s in 0..(u.nst.max(0) as usize) {
             let mut need = false;
             for k in 0..(u.ntests.max(0) as usize) {
-                if ((rem >> k) & 1) != 0 && x.test[k].stream == s as c_int {
+                if ((rem >> k) & 1) != 0 && x.test[k].stream == s as i32 {
                     need = true;
                 }
             }
@@ -385,14 +397,16 @@ pub(crate) unsafe fn xtest_materialize_rem(
                 let c = u.st[s].child_slot[pc] as usize;
                 if ev[s][c].r#type == SVEC_DICT32 {
                     crate::try_status!(unnest_materialize_dict_inner(
-                        u,
-                        s as c_int,
-                        c as c_int,
-                        es,
-                        lo,
-                        hi,
-                        &mut ev[s][c],
-                        err,
+                        UnnestMaterializeDictInnerArgs {
+                            u,
+                            s: s as i32,
+                            c: c as i32,
+                            es,
+                            lo,
+                            hi,
+                            v: &mut ev[s][c],
+                            err
+                        }
                     ));
                 }
             }
@@ -418,8 +432,8 @@ pub(crate) unsafe fn decide_tests(
         }
         let nt = u.ntests.max(0) as usize;
         if any_held != 0 {
-            let mut ev: [[CSiftVec; UN_XELEM_COLS]; UN_XSTREAMS] = core::mem::zeroed();
-            let mut in_arr: [CSiftAggStreamIn; UN_XSTREAMS] = core::mem::zeroed();
+            let mut ev: [[CSiftVec; UN_XELEM_COLS]; UN_XSTREAMS] = FromZeros::new_zeroed();
+            let mut in_arr: [CSiftAggStreamIn; UN_XSTREAMS] = FromZeros::new_zeroed();
             for s in 0..(u.nst.max(0) as usize) {
                 let es = &*b.elem.cast::<CSiftF2ElemStream>().add(s);
                 crate::try_status!(elem_vecs(u, s, es, &mut ev[s], err));

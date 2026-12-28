@@ -41,9 +41,9 @@ use crate::shm::maint::types::{
     SIFT_MAINT_COALESCED_SHARDS, SIFT_TIER_P0,
 };
 use core::ffi::{c_int, c_void};
-use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use sift_pg_base::zero::FromZeros;
 const SIFT_UNCONNECTED_TERMINATED: u32 = 0;
 const SIFT_UNCONNECTED_FAILED: u32 = 1;
 /* ---- Direct Rust host hooks for `tbc_rest_ffi::maint_types` ---- */
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_maint_run(
         let mut n: c_int = 0;
         *yielded = false;
         pg_call(|| {
-            let mut c: CMaintClaim = mem::zeroed();
+            let mut c: CMaintClaim = FromZeros::new_zeroed();
             let mut next_check = 0i64;
             let h = &*host;
             while n < max_steps
@@ -410,19 +410,21 @@ pub unsafe extern "C" fn sift_maint_worker_started(
     unsafe {
         sift_maint_begin(m);
         let ok = sift_rs_maint_worker_started(
-            p[14].cast(),
-            p[3].cast(),
-            (*p[1].cast::<AtomicU32>()).load(Ordering::Relaxed) != 0,
-            (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as i32,
-            crate::runtime::maint::reap::CWorkerTicket {
-                worker: t.worker,
-                generation: t.generation,
-                pool: t.pool,
-                session_launched: t.session_launched,
+            sift_pg_core::sys::runtime::maint::reap::SiftRsMaintWorkerStartedArgs {
+                workers: p[14].cast(),
+                active_workers: p[3].cast(),
+                incompatible: (*p[1].cast::<AtomicU32>()).load(Ordering::Relaxed) != 0,
+                maxw: (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as i32,
+                t: crate::runtime::maint::reap::CWorkerTicket {
+                    worker: t.worker,
+                    generation: t.generation,
+                    pool: t.pool,
+                    session_launched: t.session_launched,
+                },
+                db,
+                pid,
+                procno,
             },
-            db,
-            pid,
-            procno,
         );
         sift_maint_end(m);
         ok
@@ -624,17 +626,19 @@ pub unsafe extern "C" fn sift_maint_reap(
         let nowners = {
             host_lock(m);
             let n = sift_rs_maint_collect_owner_pids(
-                p[14].cast(),
-                p[16].cast(),
-                p[27].cast(),
-                *p[8].cast::<u32>(),
-                p[46].cast(),
-                *p[47].cast::<u32>(),
-                *p[11].cast::<u32>(),
-                now,
-                &mut o,
-                owners.as_mut_ptr(),
-                cap,
+                sift_pg_core::sys::runtime::maint::reap::SiftRsMaintCollectOwnerPidsArgs {
+                    workers: p[14].cast(),
+                    slots: p[16].cast(),
+                    claimed: p[27].cast(),
+                    nclaimed: *p[8].cast::<u32>(),
+                    rel_holds: p[46].cast(),
+                    rel_holds_active: *p[47].cast::<u32>(),
+                    next_gen: *p[11].cast::<u32>(),
+                    now,
+                    owners_out: &mut o,
+                    pids_out: owners.as_mut_ptr(),
+                    pids_cap: cap,
+                },
             );
             host_unlock(m);
             n
@@ -656,21 +660,25 @@ pub unsafe extern "C" fn sift_maint_reap(
             ];
             sift_maint_begin(m);
             let nreaped = sift_rs_maint_reap_dead(
-                p[14].cast(),
-                p[3].cast(),
-                &mut (*p[13].cast::<crate::shm::maint::types::CMaintStats>()).lease_lapsed,
-                p[46].cast(),
-                p[47].cast(),
-                p[16].cast(),
-                p[27].cast(),
-                *p[8].cast::<u32>(),
-                *p[6].cast::<u32>(),
-                now,
-                dead.as_ptr(),
-                dead.len(),
-                &o,
-                reaped.as_mut_ptr(),
-                cap_r,
+                sift_pg_core::sys::runtime::maint::reap::SiftRsMaintReapDeadArgs {
+                    workers: p[14].cast(),
+                    active_workers: p[3].cast(),
+                    lease_lapsed_stat: &mut (*p[13]
+                        .cast::<crate::shm::maint::types::CMaintStats>())
+                    .lease_lapsed,
+                    rel_holds: p[46].cast(),
+                    rel_holds_active: p[47].cast(),
+                    slots: p[16].cast(),
+                    claimed: p[27].cast(),
+                    nclaimed: *p[8].cast::<u32>(),
+                    naptime_ms: *p[6].cast::<u32>(),
+                    now,
+                    dead_pids: dead.as_ptr(),
+                    ndead: dead.len(),
+                    owners: &o,
+                    reap_claims_out: reaped.as_mut_ptr(),
+                    reap_claims_cap: cap_r,
+                },
             );
             let slots = p[16].cast::<CMaintSlot>();
             for item in reaped.iter().take(nreaped) {

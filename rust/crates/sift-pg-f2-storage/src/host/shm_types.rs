@@ -23,6 +23,7 @@ pub struct CMaintClaim {
     pub _pad1: [u8; 7],
     pub first_due: i64,
 }
+sift_pg_base::from_zeros!(CMaintClaim);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintCursor {
@@ -57,6 +58,7 @@ pub struct CMaintReq {
     pub horizon: u64,
     pub part_key: CMaintPartKey8,
 }
+sift_pg_base::from_zeros!(CMaintReq);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCombPool {

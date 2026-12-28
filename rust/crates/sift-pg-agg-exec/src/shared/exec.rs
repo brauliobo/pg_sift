@@ -9,3 +9,4 @@ pub struct CSiftAggBudget {
     pub comp_cur: [u64; SIFT_AMEM_COUNT],
     pub comp_peak: [u64; SIFT_AMEM_COUNT],
 }
+sift_pg_base::from_zeros!(CSiftAggBudget);

@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::super::impact_members::sift_f2s_selected_key;
 use super::super::io_api::sift_f2s_member_add;
 use super::super::route_reader::sift_rs_f2b_i64_in_sorted;
@@ -16,8 +15,9 @@ use crate::scope::store::cow::api::{
     sift_scope_spool_new, sift_scope_spool_next, sift_scope_spool_put, sift_scope_spool_sort,
 };
 use crate::scope::store::pg::{
-    sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w5b_mem_init,
-    sift_pg_w5b_probe_keys, sift_pg_w5b_scan_pairs,
+    SiftPgW5bProbeKeysArgs, SiftPgW5bScanPairsArgs, sift_pg_w4_index_close_nolock,
+    sift_pg_w4_table_close_nolock, sift_pg_w5b_mem_init, sift_pg_w5b_probe_keys,
+    sift_pg_w5b_scan_pairs,
 };
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -45,71 +45,71 @@ pub unsafe extern "C" fn sift_f2s_read_members(
         if !ix.is_null() {
             let mut vis = 0u64;
             pg_rs_call(index, |eb| {
-                sift_pg_w5b_probe_keys(
-                    rel.cast(),
+                sift_pg_w5b_probe_keys(SiftPgW5bProbeKeysArgs {
+                    rel: rel.cast(),
                     ix,
-                    member,
-                    key,
-                    r.map,
-                    km,
+                    a_att: member,
+                    b_att: key,
+                    ma: r.map,
+                    mb: km,
                     snap,
-                    r.keys,
-                    r.nkeys,
+                    keys: r.keys,
+                    nkeys: r.nkeys,
                     pairs,
-                    ptr::null(),
-                    0,
-                    false,
-                    r.mem.as_mut_ptr().cast(),
-                    false,
-                    &mut vis,
-                    eb,
-                )
+                    filter: ptr::null(),
+                    nfilter: 0,
+                    reverse: false,
+                    mem: r.mem.as_mut_ptr().cast(),
+                    batch: false,
+                    visits_out: &mut vis,
+                    err: eb,
+                })
             });
             sift_pg_w4_index_close_nolock(ix.cast());
         } else {
             pg_rs_call(index, |eb| {
-                sift_pg_w5b_scan_pairs(
+                sift_pg_w5b_scan_pairs(SiftPgW5bScanPairsArgs {
                     btree,
-                    rel.cast(),
-                    member,
-                    r.map,
-                    key,
-                    km,
+                    rel: rel.cast(),
+                    a_att: member,
+                    ma: r.map,
+                    b_att: key,
+                    mb: km,
                     snap,
-                    pairs,
-                    r_ptr,
-                    &mut pairs,
-                    eb,
-                )
+                    out: pairs,
+                    read: r_ptr,
+                    out_io: &mut pairs,
+                    err: eb,
+                })
             });
         }
         sift_pg_w4_table_close_nolock(rel.cast());
         if !spec_r.joined.is_null()
-            && !probe_hops(
+            && !probe_hops(ProbeHopsArgs {
                 heap,
                 index,
                 spec,
-                r.map,
+                mm: r.map,
                 km,
                 snap,
-                r.keys,
-                r.nkeys,
-                r.mem.as_mut_ptr().cast(),
+                keys: r.keys,
+                nkeys: r.nkeys,
+                mem: r.mem.as_mut_ptr().cast(),
                 pairs,
-            )
+            })
         {
-            scan_hops(
+            scan_hops(ScanHopsArgs {
                 heap,
                 index,
                 spec,
-                r.map,
+                mm: r.map,
                 km,
                 snap,
-                r.mem.as_mut_ptr().cast(),
+                mem: r.mem.as_mut_ptr().cast(),
                 pairs,
-                r_ptr,
-                SIFT_RUN_READ,
-            );
+                read: r_ptr,
+                kind: SIFT_RUN_READ,
+            });
         }
         if !pairs.is_null() {
             let (mut m, mut k) = (0i64, 0i64);

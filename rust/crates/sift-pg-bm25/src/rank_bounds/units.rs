@@ -205,7 +205,7 @@ pub(crate) unsafe fn term_bound_find_rs(
         } else {
             let mut out = 0u32;
             status_ok(rank_post_window_seek(t.pc, 0, gid, &raw mut out, err))?;
-            out as c_int
+            out as i32
         };
         if lo >= t.ngb {
             return Ok(ptr::null());
@@ -227,7 +227,7 @@ pub(crate) fn ub_accum_max(
     unsafe {
         let ub_accum = (*sift_kern.load(AtomOrd::Acquire)).ub_accum;
         let mut v = [0.0f32; SIFT_BLKS_PER_SB];
-        ub_accum(v.as_mut_ptr(), bb.as_ptr(), ubw, SIFT_BLKS_PER_SB as c_int);
+        ub_accum(v.as_mut_ptr(), bb.as_ptr(), ubw, SIFT_BLKS_PER_SB as i32);
         for k in 0..SIFT_BLKS_PER_SB {
             if v[k] > ub[k] {
                 ub[k] = v[k];
@@ -323,7 +323,7 @@ pub(crate) fn unit_make_rs(
             return None;
         }
         let mut u = CUnit {
-            seg: s as c_int,
+            seg: s as i32,
             gid,
             maxub: 0.0,
             nblk: 0,
@@ -377,7 +377,7 @@ unsafe fn leaf_bounds_list(
             status_ok(eval_leaf_ub_weight(
                 p,
                 l,
-                rs.s as c_int,
+                rs.s as i32,
                 (*terms).w,
                 &raw mut wt,
                 err,
@@ -395,7 +395,7 @@ unsafe fn leaf_bounds_list(
                 let gb = &*g.add(j);
                 let bb = term_blk_bounds(seg, rs.has_live_bounds, post_off, gb.gid, &gb.blk_bound);
                 let mut ub = [0.0f32; SIFT_BLKS_PER_SB];
-                ub_accum(ub.as_mut_ptr(), bb.as_ptr(), wt, SIFT_BLKS_PER_SB as c_int);
+                ub_accum(ub.as_mut_ptr(), bb.as_ptr(), wt, SIFT_BLKS_PER_SB as i32);
                 out.push((gb.gid, ub));
             }
             return Ok(out);
@@ -417,7 +417,7 @@ unsafe fn leaf_bounds_list(
             status_ok(eval_leaf_ub_weight(
                 p,
                 l,
-                rs.s as c_int,
+                rs.s as i32,
                 (*terms.add(i)).w,
                 &raw mut ws[i],
                 err,
@@ -454,12 +454,7 @@ unsafe fn leaf_bounds_list(
                 let gb = &*gbs[i].add(pos[i]);
                 let bb = term_blk_bounds(seg, rs.has_live_bounds, post_off, gid, &gb.blk_bound);
                 let mut v = [0.0f32; SIFT_BLKS_PER_SB];
-                ub_accum(
-                    v.as_mut_ptr(),
-                    bb.as_ptr(),
-                    ws[i],
-                    SIFT_BLKS_PER_SB as c_int,
-                );
+                ub_accum(v.as_mut_ptr(), bb.as_ptr(), ws[i], SIFT_BLKS_PER_SB as i32);
                 for k in 0..SIFT_BLKS_PER_SB {
                     if v[k] > ub[k] {
                         ub[k] = v[k];

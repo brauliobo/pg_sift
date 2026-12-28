@@ -100,7 +100,7 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
                     index,
                     e.part_id,
                     parts.as_ptr().cast(),
-                    parts.len() as c_int,
+                    parts.len() as i32,
                     arg,
                 ))
             },
@@ -108,16 +108,29 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
         Ok(())
     }
 }
+pub(super) struct SiftF2s3ClusterPinZonesTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(super) index: *mut HostRel,
+    pub(super) desc: &'a0 CSiftPartDesc,
+    pub(super) part_id: u32,
+    pub(super) col: c_int,
+    pub(super) pin_out: &'a1 mut *mut CSiftF2PartPin,
+    pub(super) zones_out: &'a2 mut *const CSiftZone,
+    pub(super) exc_out: &'a3 mut *const CVariantExcSummary,
+    pub(super) nexc_out: &'a4 mut c_int,
+    pub(super) gdir_out: &'a5 mut *const CGranuleDesc,
+}
 pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
-    index: *mut HostRel,
-    desc: &CSiftPartDesc,
-    part_id: u32,
-    col: c_int,
-    pin_out: &mut *mut CSiftF2PartPin,
-    zones_out: &mut *const CSiftZone,
-    exc_out: &mut *const CVariantExcSummary,
-    nexc_out: &mut c_int,
-    gdir_out: &mut *const CGranuleDesc,
+    SiftF2s3ClusterPinZonesTryArgs {
+        index,
+        desc,
+        part_id,
+        col,
+        pin_out,
+        zones_out,
+        exc_out,
+        nexc_out,
+        gdir_out,
+    }: SiftF2s3ClusterPinZonesTryArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pin = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
@@ -420,18 +433,33 @@ pub(super) unsafe fn sift_f2s3_cost_def_fields(
     }
 }
 pub(super) use leaf::f2r_visit_stored as sift_f2s3_order_visit_stored_try;
+pub(super) struct SiftF2s3OrderVisitRangeTryArgs<'a0, 'a1> {
+    pub(super) heap: *mut HostRel,
+    pub(super) snap: *mut sift_abi::HostSnap,
+    pub(super) slot: *mut c_void,
+    pub(super) start: u32,
+    pub(super) len: u32,
+    pub(super) range_idx: c_int,
+    pub(super) limit: c_int,
+    pub(super) seen_inout: &'a0 mut c_int,
+    pub(super) visit: SampleVisitFn,
+    pub(super) arg: *mut c_void,
+    pub(super) err: &'a1 mut SiftErrBuf,
+}
 pub(super) unsafe fn sift_f2s3_order_visit_range_try(
-    heap: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    slot: *mut c_void,
-    start: u32,
-    len: u32,
-    range_idx: c_int,
-    limit: c_int,
-    seen_inout: &mut c_int,
-    visit: SampleVisitFn,
-    arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftF2s3OrderVisitRangeTryArgs {
+        heap,
+        snap,
+        slot,
+        start,
+        len,
+        range_idx,
+        limit,
+        seen_inout,
+        visit,
+        arg,
+        err,
+    }: SiftF2s3OrderVisitRangeTryArgs<'_, '_>,
 ) -> SiftStatus {
     let mut c = 0;
     let st = unsafe {

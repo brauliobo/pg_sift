@@ -2,10 +2,10 @@ use super::layout::{OrderedCursor, OrderedScan, ScanState};
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
 use crate::consts::OFF_ORDROW_RET;
 use crate::leaf::pg::{
-    sift_f2as_pg_cdi_map_patch, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
-    sift_f2as_pg_ord_form_tuple, sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_sort_drain_begin,
-    sift_f2as_pg_scan_sort_end_pg, sift_f2as_pg_scan_sort_put_row, sift_f2as_pg_view_datum_idx,
-    sift_r3_pg_mcxt_switch,
+    SiftF2asPgOrdFormTupleArgs, sift_f2as_pg_cdi_map_patch, sift_f2as_pg_lazy_gran_load,
+    sift_f2as_pg_lazy_gran_open, sift_f2as_pg_ord_form_tuple, sift_f2as_pg_scan_emit_tid,
+    sift_f2as_pg_scan_sort_drain_begin, sift_f2as_pg_scan_sort_end_pg,
+    sift_f2as_pg_scan_sort_put_row, sift_f2as_pg_view_datum_idx, sift_r3_pg_mcxt_switch,
 };
 use crate::scan::layout::IndexScanPrefix;
 use crate::scan::ord_cursor::{COrdRow, ord_cur_granule};
@@ -31,17 +31,17 @@ pub(crate) unsafe fn ord_emit_row_impl(
     unsafe {
         let want_itup = (*index_scan).want_itup;
         if !want_itup {
-            sift_f2as_pg_ord_form_tuple(
+            sift_f2as_pg_ord_form_tuple(SiftF2asPgOrdFormTupleArgs {
                 scan,
                 os,
                 c,
-                ptr::null(),
-                ptr::null(),
+                vals_in: ptr::null(),
+                nulls_in: ptr::null(),
                 tid,
                 maybe,
-                false,
-                &mut *err,
-            );
+                from_slab: false,
+                err: &mut *err,
+            });
             return;
         }
         let s = (*ordered).s;
@@ -51,17 +51,17 @@ pub(crate) unsafe fn ord_emit_row_impl(
         let mut nulls = [true; 32];
         let slab_sort = (*cursor).slab_sort;
         if !slab_sort.is_null() {
-            sift_f2as_pg_ord_form_tuple(
+            sift_f2as_pg_ord_form_tuple(SiftF2asPgOrdFormTupleArgs {
                 scan,
                 os,
                 c,
-                vals.as_mut_ptr(),
-                nulls.as_mut_ptr(),
+                vals_in: vals.as_mut_ptr(),
+                nulls_in: nulls.as_mut_ptr(),
                 tid,
                 maybe,
-                true,
-                &mut *err,
-            );
+                from_slab: true,
+                err: &mut *err,
+            });
             return;
         }
         let o = &*o_raw.cast::<COrdRow>();
@@ -114,7 +114,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                         rel.cast(),
                         mat_lg,
                         chunks.as_ptr(),
-                        nbyref as c_int,
+                        nbyref as i32,
                         err,
                     );
                 }
@@ -170,10 +170,10 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 let ok = sift_f2as_pg_view_datum_idx(
                     schema.cols.add(lf).cast(),
                     views.add(lf),
-                    o.row_idx as c_int,
+                    o.row_idx as i32,
                     &mut vals[att],
                     itupdesc.cast(),
-                    att as c_int,
+                    att as i32,
                     &mut *err,
                 );
                 nulls[att] = !ok;
@@ -181,17 +181,17 @@ pub(crate) unsafe fn ord_emit_row_impl(
             sift_r3_pg_mcxt_switch(old);
             return_on_error!(err);
         }
-        sift_f2as_pg_ord_form_tuple(
+        sift_f2as_pg_ord_form_tuple(SiftF2asPgOrdFormTupleArgs {
             scan,
             os,
             c,
-            vals.as_ptr(),
-            nulls.as_ptr(),
+            vals_in: vals.as_ptr(),
+            nulls_in: nulls.as_ptr(),
             tid,
             maybe,
-            false,
-            &mut *err,
-        );
+            from_slab: false,
+            err: &mut *err,
+        });
     }
 }
 pub(crate) unsafe fn scan_sort_end_impl(s: *mut c_void, err: *mut SiftErrBuf) {

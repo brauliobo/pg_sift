@@ -210,15 +210,27 @@ pub(crate) unsafe fn sift_cd_pg_remap_init_try(
         })
     }
 }
+pub(crate) struct SiftCdPgHostLoadInfoTryArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) cx: *mut sift_abi::HostMemCtx,
+    pub(crate) r_out: *mut *const c_void,
+    pub(crate) f_out: *mut *const CSiftF2Rel,
+    pub(crate) skip_out: *mut *const c_char,
+    pub(crate) tslice_out: *mut *const c_char,
+    pub(crate) track_out: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
-    rel: *mut HostRel,
-    cx: *mut sift_abi::HostMemCtx,
-    r_out: *mut *const c_void,
-    f_out: *mut *const CSiftF2Rel,
-    skip_out: *mut *const c_char,
-    tslice_out: *mut *const c_char,
-    track_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftCdPgHostLoadInfoTryArgs {
+        rel,
+        cx,
+        r_out,
+        f_out,
+        skip_out,
+        tslice_out,
+        track_out,
+        err,
+    }: SiftCdPgHostLoadInfoTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {

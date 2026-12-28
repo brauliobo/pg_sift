@@ -1,14 +1,28 @@
 use super::*;
+#[derive(Debug)]
+pub struct SiftR3StageAddBatchArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub st: *mut sift_abi::HostTransactionStage,
+    pub n: c_int,
+    pub keys: *const [u8; SIFT_BOUND_BYTES],
+    pub tids: *const u64,
+    pub by: CStageBy,
+    pub cells: *const u8,
+    pub elem: *const *const u8,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_stage_add_batch(
-    rel: *mut sift_abi::HostRel,
-    st: *mut sift_abi::HostTransactionStage,
-    n: c_int,
-    keys: *const [u8; SIFT_BOUND_BYTES],
-    tids: *const u64,
-    by: CStageBy,
-    cells: *const u8,
-    elem: *const *const u8,
-    err: *mut SiftErrBuf,
+    SiftR3StageAddBatchArgs {
+        rel,
+        st,
+        n,
+        keys,
+        tids,
+        by,
+        cells,
+        elem,
+        err,
+    }: SiftR3StageAddBatchArgs,
 ) -> SiftStatus {
     unsafe {
         {
@@ -24,19 +38,19 @@ pub unsafe fn sift_r3_stage_add_batch(
                     } else {
                         ptr::null()
                     };
-                    stage_row_impl(
+                    stage_row_impl(crate::storage::l0::ops::stage::StageRowImplArgs {
                         rel,
                         st,
                         p,
                         key,
-                        *tids.add(i),
-                        by.xid,
-                        by.cid,
-                        by.sub,
-                        c_ptr,
-                        e_ptr,
-                        ptr::null(),
-                    )?;
+                        tid: *tids.add(i),
+                        xmin: by.xid,
+                        cmin: by.cid,
+                        sub: by.sub,
+                        cells: c_ptr,
+                        elem: e_ptr,
+                        row_bounds: ptr::null(),
+                    })?;
                 }
                 Ok(())
             };
@@ -115,7 +129,7 @@ pub unsafe fn sift_r3_stage_cancel_tid(
             {
                 sift_r3_stage_part_mark_dropped(st, &mut *p, row_idx)?;
             } else {
-                let rc = sift_r3_l0_rowbuf_drop_at_try(rb, row_idx as c_int, &mut eb);
+                let rc = sift_r3_l0_rowbuf_drop_at_try(rb, row_idx as i32, &mut eb);
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
                 if row_idx != last {
                     let mslot = tid_htab_find(st, moved, first, last);
@@ -292,7 +306,7 @@ pub unsafe fn sift_r3_stage_dead(
             }
         }
         core::slice::from_raw_parts_mut(dead, n).sort_unstable();
-        *n_out = n as c_int;
+        *n_out = n as i32;
         *out = dead;
         Ok(())
     }

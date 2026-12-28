@@ -418,18 +418,31 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
         flush_res
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct HoldEditImplArgs {
+    pub(crate) index: u32,
+    pub(crate) kind: u32,
+    pub(crate) op: u8,
+    pub(crate) domain: u8,
+    pub(crate) edit_flags: u16,
+    pub(crate) spec: u64,
+    pub(crate) before_key: i64,
+    pub(crate) after_key: i64,
+    pub(crate) tid: u64,
+    pub(crate) attrs: u64,
+}
 pub(crate) fn hold_edit_impl(
-    index: u32,
-    kind: u32,
-    op: u8,
-    domain: u8,
-    edit_flags: u16,
-    spec: u64,
-    before_key: i64,
-    after_key: i64,
-    tid: u64,
-    attrs: u64,
+    HoldEditImplArgs {
+        index,
+        kind,
+        op,
+        domain,
+        edit_flags,
+        spec,
+        before_key,
+        after_key,
+        tid,
+        attrs,
+    }: HoldEditImplArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(6, 1);

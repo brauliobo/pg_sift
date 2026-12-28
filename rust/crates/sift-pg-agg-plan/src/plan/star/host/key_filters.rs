@@ -2,7 +2,7 @@ use super::*;
 use crate::hooks::pg_fields;
 use crate::plan::s1::exec::star_leaves;
 use core::ffi::c_void;
-use core::mem;
+use sift_pg_base::zero::FromZeros;
 pub fn star_try_scope_probe(r_u64: *mut c_void, d: i32, budget: u64) -> Result<bool, SiftError> {
     unsafe {
         let r = &mut *r_u64.cast::<CSiftAggStarRun>();
@@ -62,7 +62,7 @@ pub fn star_try_scope_probe(r_u64: *mut c_void, d: i32, budget: u64) -> Result<b
         if !ok {
             return Ok(false);
         }
-        let mut sh: CSiftStarShape = mem::zeroed();
+        let mut sh: CSiftStarShape = FromZeros::new_zeroed();
         let _ = star_leaves::star_shape_of(
             r.x.cast_mut().cast(),
             d as u64,
@@ -73,7 +73,7 @@ pub fn star_try_scope_probe(r_u64: *mut c_void, d: i32, budget: u64) -> Result<b
         let mut kept = 0u32;
         for i in 0..nm {
             if keep[i] {
-                let mut row: CSiftStarRow = mem::zeroed();
+                let mut row: CSiftStarRow = FromZeros::new_zeroed();
                 row.key_i[0] = members[i];
                 let _ = star_leaves::star_dim_add_key(
                     (&raw mut r.dim[d as usize]).cast(),
@@ -103,16 +103,16 @@ pub fn star_map_impl(r_u64: *mut c_void, src: u64) -> Result<(), SiftError> {
                         r.ps[d] = star_leaves::list_ptr(r_u64, d as u64)?;
                     }
                     let budget = star_dim_budget_impl(r_u64, d)?;
-                    if !star_lazy_try(
-                        r.ps[d],
-                        r.x.cast_mut().cast(),
-                        d as i32,
+                    if !star_lazy_try(crate::plan::star::lazy::exec::StarLazyTryArgs {
+                        ps: r.ps[d],
+                        x_u64: r.x.cast_mut().cast(),
+                        d: d as i32,
                         budget,
-                        0.0,
-                        r.fact_src.cast_mut(),
-                        r.cx,
-                        (&raw mut r.dim[d]).cast(),
-                    )? {
+                        unfiltered_fact_rows: 0.0,
+                        fact: r.fact_src.cast_mut(),
+                        cx: r.cx,
+                        dim_u64: (&raw mut r.dim[d]).cast(),
+                    })? {
                         return Err(SiftError::invalid(
                             "parallel lazy lookup initialization failed",
                         ));

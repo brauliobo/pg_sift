@@ -19,20 +19,34 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" fn colw_drop_cb(ptr: *mut c_void) {
     if !ptr.is_null() {
         drop(unsafe { Box::from_raw(ptr.cast::<ColSegWriter>()) });
     }
 }
+#[derive(Debug)]
+pub struct SiftRsColwBeginArgs {
+    pub wt: *mut c_void,
+    pub seg_gen: u64,
+    pub schema: *const SiftColSchema,
+    pub pol: *const SiftCcPolicyC,
+    pub format: c_int,
+    pub parent: *mut HostMemCtx,
+    pub budget: usize,
+    pub out: *mut *mut ColSegWriter,
+}
 pub unsafe fn sift_rs_colw_begin(
-    wt: *mut c_void,
-    seg_gen: u64,
-    schema: *const SiftColSchema,
-    pol: *const SiftCcPolicyC,
-    format: c_int,
-    parent: *mut HostMemCtx,
-    budget: usize,
-    out: *mut *mut ColSegWriter,
+    SiftRsColwBeginArgs {
+        wt,
+        seg_gen,
+        schema,
+        pol,
+        format,
+        parent,
+        budget,
+        out,
+    }: SiftRsColwBeginArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         if schema.is_null() || out.is_null() {
@@ -131,7 +145,7 @@ pub unsafe fn sift_rs_colw_begin(
             super::init_si_array(mcxt, &mut sis)?;
             let [vblob, cube, ecube, xcube, xecube, buf] = sis;
             sift_r3_mem_rebase(&mut tracker)?;
-            let pagg: SiftCPaggSpecC = core::mem::zeroed();
+            let pagg: SiftCPaggSpecC = FromZeros::new_zeroed();
             let writer = Box::new(ColSegWriter {
                 tracker,
                 kg: None,

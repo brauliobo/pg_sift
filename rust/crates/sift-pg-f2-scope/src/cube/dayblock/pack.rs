@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub(crate) fn day_entry_as_cube(
     days: &SiftScopeDayTableC,
     de: &SiftScopeDayEntryC,
@@ -115,9 +116,9 @@ pub(crate) fn sday_write_cube_vec(
         if nm > 0 {
             ptr::copy_nonoverlapping(t.meas.add((de.slot as usize) * nm), leaf.as_mut_ptr(), nm);
         }
-        let mut acc = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut acc: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let acc = {
-            let p = acc.as_mut_ptr();
+            let p = &raw mut acc;
             (*p).shape = SiftScopeShapeC {
                 nmeas: t.shape.nmeas,
                 float_meas: t.shape.float_meas,
@@ -133,7 +134,7 @@ pub(crate) fn sday_write_cube_vec(
             (*p).time_nn = u64::from(de.time_nn);
             (*p).time_min_cnt = u64::from(de.time_min_cnt);
             (*p).time_max_cnt = u64::from(de.time_max_cnt);
-            acc.assume_init()
+            acc
         };
         scube_write_ex_vec(out, &acc, ptr::null_mut(), SIFT_EXT_TOP2_MIN_ROWS, err)
     }
@@ -150,16 +151,29 @@ pub unsafe fn sift_rs_f2a_sday_write_cube(
         si_append(out, &buf, err)
     }
 }
+pub(crate) struct DayblockPackMonthVecArgs<'a0, 'a1, 'a2> {
+    pub(crate) key_ord: u32,
+    pub(crate) month_id: i32,
+    pub(crate) dtr: &'a0 SiftScopeDayTableC,
+    pub(crate) start: u32,
+    pub(crate) nentries: u32,
+    pub(crate) out_off: u64,
+    pub(crate) out_bytes: &'a1 mut Vec<u8>,
+    pub(crate) entry: &'a2 mut SiftScopeDayBlockEntryC,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) fn dayblock_pack_month_vec(
-    key_ord: u32,
-    month_id: i32,
-    dtr: &SiftScopeDayTableC,
-    start: u32,
-    nentries: u32,
-    out_off: u64,
-    out_bytes: &mut Vec<u8>,
-    entry: &mut SiftScopeDayBlockEntryC,
-    err: *mut SiftErrBuf,
+    DayblockPackMonthVecArgs {
+        key_ord,
+        month_id,
+        dtr,
+        start,
+        nentries,
+        out_off,
+        out_bytes,
+        entry,
+        err,
+    }: DayblockPackMonthVecArgs<'_, '_, '_>,
 ) -> SiftStatus {
     let mstart_day = sift_scope_day_of(sift_scope_month_start(month_id));
     let (mut dense_raw, mut mask) = (Vec::new(), 0u32);
@@ -237,6 +251,19 @@ pub(crate) fn dayblock_pack_month_vec(
     out_bytes.extend_from_slice(stored_bytes);
     SiftStatus::Ok
 }
+#[derive(Debug)]
+pub struct SiftRsF2aDayblockPackMonthArgs {
+    pub base: u64,
+    pub entry: *mut SiftScopeDayBlockEntryC,
+    pub err: *mut SiftErrBuf,
+}
+impl SiftRsF2aDayblockPackMonthArgs {
+    #[inline(always)]
+    pub fn new(base: u64, entry: *mut SiftScopeDayBlockEntryC, err: *mut SiftErrBuf) -> Self {
+        Self { base, entry, err }
+    }
+}
+
 pub unsafe fn sift_rs_f2a_dayblock_pack_month(
     key_ord: u32,
     month_id: i32,
@@ -244,24 +271,22 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_month(
     start: u32,
     nentries: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    base: u64,
-    entry: *mut SiftScopeDayBlockEntryC,
-    err: *mut SiftErrBuf,
+    SiftRsF2aDayblockPackMonthArgs { base, entry, err }: SiftRsF2aDayblockPackMonthArgs,
 ) -> SiftStatus {
     unsafe {
         let cur_len = sift_f2a_write_len(out);
         let mut buf = Vec::new();
-        crate::try_status!(dayblock_pack_month_vec(
+        crate::try_status!(dayblock_pack_month_vec(DayblockPackMonthVecArgs {
             key_ord,
             month_id,
-            &*dt,
+            dtr: &*dt,
             start,
             nentries,
-            cur_len - base,
-            &mut buf,
-            &mut *entry,
-            err,
-        ));
+            out_off: cur_len - base,
+            out_bytes: &mut buf,
+            entry: &mut *entry,
+            err
+        }));
         crate::f2::cube::write_bytes_st(out, &buf, err)
     }
 }

@@ -14,6 +14,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_agg_group::filter::{CachedMaskMatch, bitmap_popcount, filter_mask_subset_consume};
+use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 pub unsafe fn group_derive_init(g_raw: *mut c_void) {
     unsafe {
@@ -358,7 +359,7 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
         mcxt_switch(old);
         for k in 0..(nd.max(0) as usize) {
             if gr.dclause[k] != 0 {
-                let mut rows: CSiftBatchSel = core::mem::zeroed();
+                let mut rows: CSiftBatchSel = FromZeros::new_zeroed();
                 sift_fmasks_union_rows(gr.fmasks, gr.dclause[k], bs, &raw mut rows);
                 sift_agg_derived_eval(dv.add(k), &raw const rows);
             }

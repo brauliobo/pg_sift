@@ -7,6 +7,7 @@ use core::ptr;
 use sift_abi::align::align8;
 use sift_abi::ffi::CSiftCardZone;
 use sift_abi::pg::NAMEDATALEN;
+use sift_pg_base::zero::FromZeros;
 const CARDINALITY_SAMPLE_GRANULES: u32 = 64;
 const CARDINALITY_MCV_CAPACITY: usize = 16;
 const CARDINALITY_HISTOGRAM_BUCKETS: usize = 16;
@@ -82,6 +83,7 @@ pub struct SiftSrcStatsC {
     pub rootless: [f64; SIFT_COLSRC_MAX_LEAVES],
     pub nokinds: [bool; SIFT_COLSRC_MAX_LEAVES],
 }
+sift_pg_base::from_zeros!(SiftSrcStatsC);
 /// C-ABI mirror of `SiftColZones` (`src/col/api/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -128,9 +130,10 @@ pub struct SiftColCardStatsC {
     pub hist_bounds: [i64; CARDINALITY_HISTOGRAM_BUCKETS + 1],
     pub mcvs: [SiftCardMcvC; CARDINALITY_MCV_CAPACITY],
 }
+sift_pg_base::from_zeros!(SiftColCardStatsC);
 impl Default for SiftColCardStatsC {
     fn default() -> Self {
-        unsafe { core::mem::zeroed() }
+        FromZeros::new_zeroed()
     }
 }
 /// C-ABI mirror of `SiftSampleGranule` (`src/agg/ext.h`).

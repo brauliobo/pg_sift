@@ -20,11 +20,11 @@ use crate::table::col::setsum::{
 use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
 use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
 use core::ffi::c_int;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 pub use sift_pg_col::host::types::CBlobDamage;
 pub(crate) const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
 unsafe fn parse_seg_unit_view(
@@ -47,14 +47,13 @@ fn decode_unit_chunk_keys(
     c: usize,
 ) -> Result<(SiftCChunkC, Vec<i64>), SiftError> {
     unsafe {
-        let mut ch = MaybeUninit::<SiftCChunkC>::zeroed();
+        let mut ch: SiftCChunkC = FromZeros::new_zeroed();
         let has_ch = host_out(false, |output, err| {
-            sift_rs_cunit_chunk(uv, c as c_int, ch.as_mut_ptr(), output, err)
+            sift_rs_cunit_chunk(uv, c as i32, &raw mut ch, output, err)
         })?;
         if !has_ch {
             return Err(SiftError::invariant("unit has no chunk"));
         }
-        let ch = ch.assume_init();
         let mut keys = vec![0i64; ch.n as usize + SIFT_COL_PAD / 8];
         host_result!(sift_rs_cchunk_decode(&ch, keys.as_mut_ptr()))?;
         Ok((ch, keys))
@@ -77,7 +76,7 @@ pub unsafe fn sift_rs_test_unit_set_damage(
                         break;
                     }
                     let (mut len, mut blob) = (0u32, ptr::null());
-                    sift_rs_cseg_set(seg, c as c_int, u, &mut len, &mut blob)?;
+                    sift_rs_cseg_set(seg, c as i32, u, &mut len, &mut blob)?;
                     if blob.is_null() {
                         continue;
                     }
@@ -229,15 +228,14 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                     if d.blobs >= max_blobs {
                         break;
                     }
-                    let mut r = MaybeUninit::<SiftCRunC>::zeroed();
+                    let mut r: SiftCRunC = FromZeros::new_zeroed();
                     let mut at = 0u64;
                     let has_r = sift_pg_base::guard::result_out(false, |output| {
-                        sift_rs_cseg_run(seg, c as c_int, u, r.as_mut_ptr(), &mut at, output)
+                        sift_rs_cseg_run(seg, c as i32, u, &raw mut r, &mut at, output)
                     })?;
                     if !has_r {
                         continue;
                     }
-                    let r = r.assume_init();
                     d.blobs += 1;
                     let len = sift_crun_total(&r);
                     let len_u = len as usize;

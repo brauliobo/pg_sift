@@ -67,6 +67,7 @@ pub(super) use crate::engine::pg::cal_key::{
     sift_f1_pred_cbs_ptr,
 };
 pub(super) use crate::engine::pg::cube::{
+    SiftCpgF1rdSegCountArgs, SiftCpgF1rdUnitHistArgs, SiftCpgF1rdUnitRollupArgs,
     sift_cpg_f1_agg_merge_cells, sift_cpg_f1_agg_merge_dist, sift_cpg_f1_agg_sketch_acc,
     sift_cpg_f1_agg_takes_cells, sift_cpg_f1_cube_extract, sift_cpg_f1_dc_extract,
     sift_cpg_f1_leaf_typid_text, sift_cpg_f1_pre_stats_ratio, sift_cpg_f1_preagg_rollups,

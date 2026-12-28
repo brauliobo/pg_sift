@@ -24,6 +24,7 @@ use sift_pg_agg_abi::host_rt::CTgvIo;
 use sift_pg_agg_abi::host_rt::VexprHostOp;
 use sift_pg_agg_abi::vector::CSiftStrView;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::shred::SiftLikeNeedle;
 const PG_UNKNOWNOID: u32 = 705;
 use crate::plan::consts::{SVX_CONST, SVX_NULL, VEXPR_FLAG_NEGATE};
@@ -181,9 +182,9 @@ impl ConvCtx {
             pr.is_regex = rx;
             pr.icase = ic;
             pr.pat_text = pt_io.p[2];
-            pr.nd = CSiftLikeNeedle::zeroed();
+            pr.nd = CSiftLikeNeedle::zero();
             if rx {
-                pr.cflags = pt_io.i[0] as c_int;
+                pr.cflags = pt_io.i[0] as i32;
             } else {
                 let lit = host_alloc_in(self.keep, (pl as usize).max(1), 0, false)?.cast::<u8>();
                 let mut ll = 0u32;
@@ -329,7 +330,7 @@ impl ConvCtx {
                 let mut li = CTgvIo::default();
                 li.p[0] = el_list;
                 pg_vx_op(VexprHostOp::ListLen as u32, &mut li)?;
-                let nel = li.i[0] as c_int;
+                let nel = li.i[0] as i32;
                 if nel < 1 {
                     return Ok(ptr::null_mut());
                 }
@@ -447,7 +448,7 @@ impl ConvCtx {
                         num: ci.u[1] as usize,
                     };
                 } else {
-                    let mut tmp: CSiftVexprNode = core::mem::zeroed();
+                    let mut tmp: CSiftVexprNode = FromZeros::new_zeroed();
                     sift_vexpr_const_set(&mut tmp, elt, datum);
                     let idx = sr.n as usize;
                     sr.n += 1;

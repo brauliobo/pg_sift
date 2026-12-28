@@ -367,7 +367,6 @@ fn cold_pick_offer<H: Host>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn cc_cold_leaf<H: Host>(
     pol: CcPolicy,
     host: &H,

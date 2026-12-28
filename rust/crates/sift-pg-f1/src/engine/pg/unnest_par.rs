@@ -2,7 +2,8 @@ use crate::abi::pg_req::{ParallelJson, RootMemory};
 use crate::abi::ws::SiftF1RangeC;
 use crate::engine::pg::unnest::{UnRun, new_unrun_zeroed};
 use crate::engine::unnest_exec::{
-    sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run, unnest_open_impl, unnest_read_impl,
+    SiftRsF1UnnestRunArgs, sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run, unnest_open_impl,
+    unnest_read_impl,
 };
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::root::pg_callbacks::{cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
@@ -21,7 +22,6 @@ struct F1UnPar {
     cx: *mut HostMemCtx,
     morsel_cx: *mut HostMemCtx,
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f1_unnest_run(
     spec: *const c_void,
     g: *mut c_void,
@@ -36,7 +36,17 @@ pub unsafe extern "C" fn sift_f1_unnest_run(
 ) {
     unsafe {
         pg_global::result(|| {
-            sift_rs_f1_unnest_run(spec, g, heap, index, keys, nkeys, snap, stats, star)
+            sift_rs_f1_unnest_run(SiftRsF1UnnestRunArgs {
+                spec,
+                g,
+                heap,
+                index,
+                keys,
+                nkeys,
+                snap,
+                stats,
+                star,
+            })
         });
     }
 }
@@ -52,7 +62,6 @@ pub unsafe extern "C" fn sift_f1_unnest_run_arms(
         pg_global::result(|| sift_rs_f1_unnest_arms(cohort, arms, heap, index, snap, alone));
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
     spec: *const c_void,
     heap: *mut HostRel,
@@ -89,16 +98,16 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
                     cx,
                     morsel_cx: rmc.p2.cast(),
                 });
-                unnest_open_impl(
-                    &mut p.u,
+                unnest_open_impl(crate::engine::unnest_exec::UnnestOpenImplArgs {
+                    u: &mut p.u,
                     spec,
-                    ptr::null_mut(),
+                    g: ptr::null_mut(),
                     heap,
                     index,
                     stats,
                     star,
-                    false,
-                )?;
+                    with_count: false,
+                })?;
                 p.u.star = ptr::null_mut();
                 Ok(Box::into_raw(p))
             })();

@@ -413,19 +413,33 @@ pub fn pack_ext_ints(
     out
 }
 
+#[derive(Debug)]
+pub struct UnpackExtIntsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
+    pub inp: &'a0 [i32],
+    pub dims: &'a1 mut [SpecXDim],
+    pub ndims_out: &'a2 mut i32,
+    pub rcols: &'a3 mut [SpecCol],
+    pub nrcol_out: &'a4 mut i32,
+    pub tail_out: &'a5 mut [i32; 17],
+    pub series_out: &'a6 mut SpecXSeries,
+    pub elem_out: &'a7 mut SpecXElem,
+    pub streams_out: &'a8 mut [SpecXElem],
+    pub tests_out: &'a9 mut [SpecXTest],
+}
 /// Unpacks `SiftAggExt`'s integer stream identically to `ext_unpack`.
-#[allow(clippy::too_many_arguments)]
 pub fn unpack_ext_ints(
-    inp: &[i32],
-    dims: &mut [SpecXDim],
-    ndims_out: &mut i32,
-    rcols: &mut [SpecCol],
-    nrcol_out: &mut i32,
-    tail_out: &mut [i32; 17],
-    series_out: &mut SpecXSeries,
-    elem_out: &mut SpecXElem,
-    streams_out: &mut [SpecXElem],
-    tests_out: &mut [SpecXTest],
+    UnpackExtIntsArgs {
+        inp,
+        dims,
+        ndims_out,
+        rcols,
+        nrcol_out,
+        tail_out,
+        series_out,
+        elem_out,
+        streams_out,
+        tests_out,
+    }: UnpackExtIntsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     let mut at = 0usize;
     let ndims = inp[at];
@@ -512,23 +526,41 @@ pub fn unpack_ext_ints(
     }
 }
 
+#[derive(Debug)]
+pub struct PackSpecCoreIntsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
+    pub relid: u32,
+    pub is_table: bool,
+    pub keys: &'a0 [SpecCol],
+    pub aggs: &'a1 [SpecCall],
+    pub set_masks: &'a2 [u32],
+    pub funcs: &'a3 [SpecFunc],
+    pub fcols: &'a4 [SpecCol],
+    pub bins: &'a5 [SpecBin],
+    pub part_index: &'a6 [u32],
+    pub part_is_table: &'a7 [bool],
+    pub tail: &'a8 [i32; 11],
+    pub tid_lo: u64,
+    pub tid_hi: u64,
+    pub dtail: &'a9 [i32; 7],
+}
 /// Packs `SiftAggSpec`'s core integer stream (up to `sift_agg_derive_pack`).
-#[allow(clippy::too_many_arguments)]
 pub fn pack_spec_core_ints(
-    relid: u32,
-    is_table: bool,
-    keys: &[SpecCol],
-    aggs: &[SpecCall],
-    set_masks: &[u32],
-    funcs: &[SpecFunc],
-    fcols: &[SpecCol],
-    bins: &[SpecBin],
-    part_index: &[u32],
-    part_is_table: &[bool],
-    tail: &[i32; 11],
-    tid_lo: u64,
-    tid_hi: u64,
-    dtail: &[i32; 7],
+    PackSpecCoreIntsArgs {
+        relid,
+        is_table,
+        keys,
+        aggs,
+        set_masks,
+        funcs,
+        fcols,
+        bins,
+        part_index,
+        part_is_table,
+        tail,
+        tid_lo,
+        tid_hi,
+        dtail,
+    }: PackSpecCoreIntsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Vec<i32> {
     let mut out = Vec::with_capacity(128);
     out.extend_from_slice(&[
@@ -606,24 +638,59 @@ pub fn spec_unpack_counts(inp: &[i32]) -> (i32, i32, i32, i32, i32) {
     (nkeys, naggs, nsets, nfuncs, nparts)
 }
 
+#[derive(Debug)]
+pub struct UnpackSpecCoreIntsArgs<
+    'a0,
+    'a1,
+    'a2,
+    'a3,
+    'a4,
+    'a5,
+    'a6,
+    'a7,
+    'a8,
+    'a9,
+    'a10,
+    'a11,
+    'a12,
+    'a13,
+    'a14,
+> {
+    pub inp: &'a0 [i32],
+    pub keys: &'a1 mut [SpecCol],
+    pub aggs: &'a2 mut [SpecCall],
+    pub set_masks: &'a3 mut [u32],
+    pub funcs: &'a4 mut [SpecFunc],
+    pub fcols: &'a5 mut [SpecCol],
+    pub nfcols_out: &'a6 mut i32,
+    pub bins: &'a7 mut [SpecBin],
+    pub nbins_out: &'a8 mut i32,
+    pub part_index: &'a9 mut [u32],
+    pub part_is_table: &'a10 mut [bool],
+    pub tail_out: &'a11 mut [i32; 11],
+    pub tid_lo_out: &'a12 mut u64,
+    pub tid_hi_out: &'a13 mut u64,
+    pub dtail_out: &'a14 mut [i32; 7],
+}
 /// Unpacks `SiftAggSpec`'s core integer stream and returns the next `at` offset for `sift_agg_derive_unpack`.
-#[allow(clippy::too_many_arguments)]
 pub fn unpack_spec_core_ints(
-    inp: &[i32],
-    keys: &mut [SpecCol],
-    aggs: &mut [SpecCall],
-    set_masks: &mut [u32],
-    funcs: &mut [SpecFunc],
-    fcols: &mut [SpecCol],
-    nfcols_out: &mut i32,
-    bins: &mut [SpecBin],
-    nbins_out: &mut i32,
-    part_index: &mut [u32],
-    part_is_table: &mut [bool],
-    tail_out: &mut [i32; 11],
-    tid_lo_out: &mut u64,
-    tid_hi_out: &mut u64,
-    dtail_out: &mut [i32; 7],
+    UnpackSpecCoreIntsArgs {
+        inp,
+        keys,
+        aggs,
+        set_masks,
+        funcs,
+        fcols,
+        nfcols_out,
+        bins,
+        nbins_out,
+        part_index,
+        part_is_table,
+        tail_out,
+        tid_lo_out,
+        tid_hi_out,
+        dtail_out,
+    }: UnpackSpecCoreIntsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> usize {
     let mut at = 4usize;
     for k in keys.iter_mut() {

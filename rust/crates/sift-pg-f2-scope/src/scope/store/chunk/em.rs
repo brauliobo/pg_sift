@@ -153,16 +153,18 @@ impl<'a> EmPackCtx<'a> {
         };
         let mut packed = Vec::new();
         let plen = crate::scope::store::pack_par::pack_subs_core(
-            src,
-            src_off,
-            u64::from(len),
-            ptr::null(),
-            0,
-            SIFT_SCOPE_BULK_LEVEL,
-            Some(&mut packed),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
+            crate::scope::store::pack_par::PackSubsCoreArgs {
+                raw_obj: src,
+                start: src_off,
+                raw_len: u64::from(len),
+                spans: ptr::null(),
+                nspans: 0,
+                level: SIFT_SCOPE_BULK_LEVEL,
+                vec_out: Some(&mut packed),
+                wr_out: ptr::null_mut(),
+                raw_crc_out: ptr::null_mut(),
+                patch: ptr::null_mut(),
+            },
         )?;
         let packed_len = plen as u32;
         unsafe { crate::scope::store::write_scope_data(self.out, packed.as_ptr().cast(), plen) }?;
@@ -403,15 +405,27 @@ impl<'a> EmPackCtx<'a> {
         Ok(self.out_len() - self.packed_start)
     }
 }
+pub(crate) struct SiftRsF2bEmPackArgs<'a0> {
+    pub(crate) raw: *const CSiftScopeSection,
+    pub(crate) start: u64,
+    pub(crate) len: u64,
+    pub(crate) section_len: u64,
+    pub(crate) pair_data: u64,
+    pub(crate) old_ctree: *mut c_void,
+    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
+    pub(crate) bytes_out: &'a0 mut u64,
+}
 pub(crate) unsafe fn sift_rs_f2b_em_pack(
-    raw: *const CSiftScopeSection,
-    start: u64,
-    len: u64,
-    section_len: u64,
-    pair_data: u64,
-    old_ctree: *mut c_void,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    bytes_out: &mut u64,
+    SiftRsF2bEmPackArgs {
+        raw,
+        start,
+        len,
+        section_len,
+        pair_data,
+        old_ctree,
+        out,
+        bytes_out,
+    }: SiftRsF2bEmPackArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut old_em_start, mut old_em_off, mut old_spans_ptr) = (0u64, 0u64, ptr::null());

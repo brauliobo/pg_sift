@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_f2_part::store::cover::PathCoverage;
 use sift_f2_part::store::cover::PathKey;
 use sift_f2_part::store::cover::PreaggPartRows;

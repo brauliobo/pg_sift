@@ -1,5 +1,8 @@
 //! PAG2 v8/v9 SoA block decoder and projected AoS/SoA reader (`src/col/f2/preagg/v2_soa.c`).
 
+mod args;
+use args::{DecodeBlockArgs, DecodeSelectedBlocksArgs};
+pub(crate) use args::{EnsureAosMeasArgs, UnpackMeasStreamScratchArgs};
 pub(crate) mod aos;
 
 pub use aos::soa_gran_unpack_projected_into;
@@ -108,7 +111,6 @@ pub struct SoaReuseResult {
 
 /// Result of [`soa_gran_unpack_projected`].
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct SoaUnpackResult {
     pub cells: Vec<PreaggCell>,
     pub soa: Option<PreaggSoaGran>,
@@ -250,18 +252,19 @@ fn resolve_stream<'a>(
     Err(corrupt("soa alias loop"))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn unpack_meas_stream_scratch(
-    cd: &PreaggCubeDesc,
-    data: &[u8],
-    n: usize,
-    m: usize,
-    rows: &[u64],
-    dst: &mut [PreaggMeasure],
-    v0: &mut Vec<u64>,
-    v1: &mut Vec<u64>,
-    present: &mut Vec<u8>,
-    float_sc: &mut FloatDecodeScratch,
+    UnpackMeasStreamScratchArgs {
+        cd,
+        data,
+        n,
+        m,
+        rows,
+        dst,
+        v0,
+        v1,
+        present,
+        float_sc,
+    }: UnpackMeasStreamScratchArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if data.is_empty() {
         let mk = cd.meas_kind_at(m).unwrap_or(MeasKind::Int64);
@@ -386,18 +389,18 @@ fn unpack_meas_stream(
     let mut v1 = Vec::new();
     let mut present = Vec::new();
     let mut float_sc = FloatDecodeScratch::default();
-    unpack_meas_stream_scratch(
+    unpack_meas_stream_scratch(UnpackMeasStreamScratchArgs {
         cd,
         data,
         n,
         m,
         rows,
         dst,
-        &mut v0,
-        &mut v1,
-        &mut present,
-        &mut float_sc,
-    )
+        v0: &mut v0,
+        v1: &mut v1,
+        present: &mut present,
+        float_sc: &mut float_sc,
+    })
 }
 
 fn unpack_bins_stream(data: &[u8], codec: u8, cells: &mut [PreaggCell]) -> bool {
@@ -475,15 +478,17 @@ pub(crate) fn ensure_aos_bins(
 }
 
 pub(crate) fn ensure_aos_meas(
-    cd: &PreaggCubeDesc,
-    entries: &[DecodedStreamEntry],
-    payload: &[u8],
-    verified: &mut [bool],
-    stats: &mut SoaDecodeStats,
-    m: usize,
-    rows: &[u64],
-    cells: &mut [PreaggCell],
-    decoded_meas_mask: &mut u32,
+    EnsureAosMeasArgs {
+        cd,
+        entries,
+        payload,
+        verified,
+        stats,
+        m,
+        rows,
+        cells,
+        decoded_meas_mask,
+    }: EnsureAosMeasArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     if (*decoded_meas_mask & (1u32 << m)) != 0 {
         return Ok(());
@@ -549,14 +554,16 @@ fn unpack_dist_stream(data: &[u8], slot: usize, cells: &mut [PreaggCell]) -> boo
 }
 
 fn decode_block(
-    cd: &PreaggCubeDesc,
-    blk: &[u8],
-    n: usize,
-    spec: Option<&PreaggReadSpec>,
-    aos_dst: Option<&mut [PreaggCell]>,
-    mut soa_dst: Option<&mut PreaggSoaGran>,
-    cell_base: usize,
-    stats: &mut SoaDecodeStats,
+    DecodeBlockArgs {
+        cd,
+        blk,
+        n,
+        spec,
+        aos_dst,
+        mut soa_dst,
+        cell_base,
+        stats,
+    }: DecodeBlockArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     let mut entries = [DecodedStreamEntry::default(); SIFT_SOA_MAX_STREAMS];
     let mut id_to_idx = [u8::MAX; 256];
@@ -568,30 +575,30 @@ fn decode_block(
     let mut flags_vec = vec![0u64; n];
     let mut tmp_vec = vec![0u64; n];
 
-    aos::compact_aos::decode_u64_stream_or_zero(
+    aos::compact_aos::decode_u64_stream_or_zero(aos::compact_aos::DecodeU64StreamOrZeroArgs {
         entries,
-        &id_to_idx,
+        id_to_idx: &id_to_idx,
         payload,
-        SIFT_SOA_STR_ROWS,
+        sid: SIFT_SOA_STR_ROWS,
         n,
-        &mut verified,
+        verified: &mut verified,
         stats,
-        &mut rows,
-        false,
-        "invalid soa rows stream",
-    )?;
-    aos::compact_aos::decode_u64_stream_or_zero(
+        out: &mut rows,
+        zero_if_absent: false,
+        err_msg: "invalid soa rows stream",
+    })?;
+    aos::compact_aos::decode_u64_stream_or_zero(aos::compact_aos::DecodeU64StreamOrZeroArgs {
         entries,
-        &id_to_idx,
+        id_to_idx: &id_to_idx,
         payload,
-        SIFT_SOA_STR_FLAGS,
+        sid: SIFT_SOA_STR_FLAGS,
         n,
-        &mut verified,
+        verified: &mut verified,
         stats,
-        &mut flags_vec,
-        false,
-        "invalid soa flags stream",
-    )?;
+        out: &mut flags_vec,
+        zero_if_absent: false,
+        err_msg: "invalid soa flags stream",
+    })?;
 
     let mut aos = aos_dst;
     if let Some(cells) = aos.as_deref_mut() {
@@ -846,16 +853,16 @@ pub fn soa_gran_unpack_projected(
         let mut g = PreaggSoaGran::default();
         let (dm, mm) = spec.map_or((u16::MAX, u16::MAX), |s| (s.dim_mask, s.meas_mask));
         g.prepare_for(cd, dm, mm, kept_cells);
-        decode_selected_blocks(
+        decode_selected_blocks(DecodeSelectedBlocksArgs {
             cd,
-            &metas,
-            &keep,
+            metas: &metas,
+            keep: &keep,
             payload,
             spec,
-            None,
-            Some(&mut g),
-            &mut stats,
-        )?;
+            aos_dst: None,
+            soa_dst: Some(&mut g),
+            stats: &mut stats,
+        })?;
         return Ok(SoaUnpackResult {
             cells: Vec::new(),
             soa: Some(g),
@@ -866,16 +873,16 @@ pub fn soa_gran_unpack_projected(
         });
     }
     let mut cells = vec![PreaggCell::empty_for_cube(cd); kept_cells];
-    decode_selected_blocks(
+    decode_selected_blocks(DecodeSelectedBlocksArgs {
         cd,
-        &metas,
-        &keep,
+        metas: &metas,
+        keep: &keep,
         payload,
         spec,
-        Some(&mut cells),
-        None,
-        &mut stats,
-    )?;
+        aos_dst: Some(&mut cells),
+        soa_dst: None,
+        stats: &mut stats,
+    })?;
     Ok(SoaUnpackResult {
         cells,
         soa: None,
@@ -887,14 +894,16 @@ pub fn soa_gran_unpack_projected(
 }
 
 fn decode_selected_blocks(
-    cd: &PreaggCubeDesc,
-    metas: &[crate::soa::prune::SoaBlockMeta],
-    keep: &[bool],
-    payload: &[u8],
-    spec: Option<&PreaggReadSpec>,
-    mut aos_dst: Option<&mut [PreaggCell]>,
-    mut soa_dst: Option<&mut PreaggSoaGran>,
-    stats: &mut SoaDecodeStats,
+    DecodeSelectedBlocksArgs {
+        cd,
+        metas,
+        keep,
+        payload,
+        spec,
+        mut aos_dst,
+        mut soa_dst,
+        stats,
+    }: DecodeSelectedBlocksArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     let mut out_pos = 0usize;
     for (b, bm) in metas.iter().enumerate() {
@@ -904,16 +913,16 @@ fn decode_selected_blocks(
         let n = bm.ncells as usize;
         let b_start = bm.block_off as usize;
         let aos_slice = aos_dst.as_deref_mut().map(|c| &mut c[out_pos..out_pos + n]);
-        decode_block(
+        decode_block(DecodeBlockArgs {
             cd,
-            &payload[b_start..b_start + bm.block_len as usize],
+            blk: &payload[b_start..b_start + bm.block_len as usize],
             n,
             spec,
-            aos_slice,
-            soa_dst.as_deref_mut(),
-            out_pos,
+            aos_dst: aos_slice,
+            soa_dst: soa_dst.as_deref_mut(),
+            cell_base: out_pos,
             stats,
-        )?;
+        })?;
         out_pos += n;
     }
     Ok(())
@@ -945,16 +954,16 @@ pub fn soa_gran_unpack_projected_into_soa(
     }
     let (dm, mm) = spec.map_or((u16::MAX, u16::MAX), |s| (s.dim_mask, s.meas_mask));
     soa_dst.prepare_for(cd, dm, mm, kept_cells);
-    decode_selected_blocks(
+    decode_selected_blocks(DecodeSelectedBlocksArgs {
         cd,
-        &metas,
-        &keep,
+        metas: &metas,
+        keep: &keep,
         payload,
         spec,
-        None,
-        Some(soa_dst),
-        &mut stats,
-    )?;
+        aos_dst: None,
+        soa_dst: Some(soa_dst),
+        stats: &mut stats,
+    })?;
     Ok(SoaReuseResult {
         ncells: kept_cells,
         pruned_all: false,

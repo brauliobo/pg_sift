@@ -164,18 +164,31 @@ pub fn accum_doc_field_dl(
     }
 }
 
+#[derive(Debug)]
+pub struct EncodeDocTermPrefixArgs<'a0, 'a1> {
+    pub term: &'a0 [u8],
+    pub count: u32,
+    pub first_pos: u32,
+    pub positioned: bool,
+    pub key: u64,
+    pub dl: u32,
+    pub max_tf: u32,
+    pub out: &'a1 mut [u8],
+}
 /// Encodes the run-stream prefix for one single-doc term (`document_put` in `document.c`),
 /// writing `[term_len][term][1][positioned][key<<1|(tf>1)][tf?][dl][pos_hdr?]` into `out`.
 /// Returns `(total_bytes, pos_hdr_bytes)`.
 pub fn encode_doc_term_prefix(
-    term: &[u8],
-    count: u32,
-    first_pos: u32,
-    positioned: bool,
-    key: u64,
-    dl: u32,
-    max_tf: u32,
-    out: &mut [u8],
+    EncodeDocTermPrefixArgs {
+        term,
+        count,
+        first_pos,
+        positioned,
+        key,
+        dl,
+        max_tf,
+        out,
+    }: EncodeDocTermPrefixArgs<'_, '_>,
 ) -> (usize, usize) {
     let tf = count.min(max_tf) as u8;
     let mut p = 0usize;

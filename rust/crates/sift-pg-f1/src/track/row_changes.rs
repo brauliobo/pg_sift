@@ -13,7 +13,7 @@ use crate::col::track::hear::{
 use crate::col::track::swap::{
     sift_rs_col_hear_apply, sift_rs_col_hear_remove, sift_rs_col_track_trigger_index,
 };
-use crate::dml::tomb_dv::sift_dv_encode;
+use crate::dml::tomb_dv::{SiftDvEncodeArgs, sift_dv_encode};
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{
     sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
@@ -244,7 +244,7 @@ pub(crate) unsafe fn sift_r3_trk_catmemo_valid(_ring: *mut c_void, memo_gen: u64
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_catmemo_slot(_ring: *mut c_void, _n: c_int) -> c_int {
-    unsafe { pg::catmemo_slot() as c_int }
+    unsafe { pg::catmemo_slot() as i32 }
 }
 pub(crate) unsafe fn sift_r3_trk_snap_check(
     indexoid: u32,
@@ -327,7 +327,7 @@ pub(crate) unsafe fn sift_r3_dv_init(
         let c = crate::pg_value!(pg::raw::relation_info(index.cast(), old_rel, eb));
         let wb = sift_cpg_mem_budget(0, 1, 1);
         let flush_at = ((wb / 4).min(4 * 1024 * 1024) / 8).max(64) as u32;
-        let (mut cut_leaf, cut_att) = (c.0 as c_int, c.3 as i16);
+        let (mut cut_leaf, cut_att) = (c.0 as i32, c.3 as i16);
         if cut_leaf >= 0 && cut_att == 0 {
             cut_leaf = -1;
         }
@@ -344,15 +344,27 @@ pub(crate) unsafe fn sift_r3_dv_init(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftR3DvSlotCutValArgs<'a0, 'a1> {
+    pub(crate) slot: *mut sift_abi::HostSlot,
+    pub(crate) upto: i16,
+    pub(crate) cut_att: i16,
+    pub(crate) cut_def: *const c_void,
+    pub(crate) cut_name: bool,
+    pub(crate) out_isnull: &'a0 mut bool,
+    pub(crate) out_val: *mut i64,
+    pub(crate) eb: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_dv_slot_cut_val(
-    slot: *mut sift_abi::HostSlot,
-    upto: i16,
-    cut_att: i16,
-    cut_def: *const c_void,
-    cut_name: bool,
-    out_isnull: &mut bool,
-    out_val: *mut i64,
-    eb: &mut SiftErrBuf,
+    SiftR3DvSlotCutValArgs {
+        slot,
+        upto,
+        cut_att,
+        cut_def,
+        cut_name,
+        out_isnull,
+        out_val,
+        eb,
+    }: SiftR3DvSlotCutValArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::slot_getsomeattrs(
@@ -372,19 +384,33 @@ pub(crate) unsafe fn sift_r3_dv_slot_cut_val(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftR3DvDirReadArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) cut_leaf: c_int,
+    pub(crate) has_val: bool,
+    pub(crate) has_null: bool,
+    pub(crate) lo: i64,
+    pub(crate) hi: i64,
+    pub(crate) out_snap: &'a0 mut *mut c_void,
+    pub(crate) out_partial: &'a1 mut bool,
+    pub(crate) out_segs: &'a2 mut *mut TrackSegInfoC,
+    pub(crate) out_nsegs: *mut c_int,
+    pub(crate) eb: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_dv_dir_read(
-    index: *mut HostRel,
-    cut_leaf: c_int,
-    has_val: bool,
-    has_null: bool,
-    lo: i64,
-    hi: i64,
-    out_snap: &mut *mut c_void,
-    out_partial: &mut bool,
-    out_segs: &mut *mut TrackSegInfoC,
-    out_nsegs: *mut c_int,
-    eb: &mut SiftErrBuf,
+    SiftR3DvDirReadArgs {
+        index,
+        cut_leaf,
+        has_val,
+        has_null,
+        lo,
+        hi,
+        out_snap,
+        out_partial,
+        out_segs,
+        out_nsegs,
+        eb,
+    }: SiftR3DvDirReadArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let c = crate::pg_value!(pg::raw::col_key_range_by(
@@ -484,33 +510,47 @@ pub(crate) unsafe fn sift_r3_dv_stamp_format(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftR3DvEncodeIntoArgs<'a0, 'a1, 'a2> {
+    pub(crate) slots_ptr: *mut *mut SiftTombC,
+    pub(crate) nslots: &'a0 mut u32,
+    pub(crate) capslots: &'a1 mut u32,
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) seg_gen: u64,
+    pub(crate) unit: u32,
+    pub(crate) xid: u32,
+    pub(crate) cid: u32,
+    pub(crate) rows: *const u32,
+    pub(crate) nrows: u32,
+    pub(crate) _eb: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_dv_encode_into(
-    slots_ptr: *mut *mut SiftTombC,
-    nslots: &mut u32,
-    capslots: &mut u32,
-    mcxt: *mut HostMemCtx,
-    seg_gen: u64,
-    unit: u32,
-    xid: u32,
-    cid: u32,
-    rows: *const u32,
-    nrows: u32,
-    _eb: &mut SiftErrBuf,
+    SiftR3DvEncodeIntoArgs {
+        slots_ptr,
+        nslots,
+        capslots,
+        mcxt,
+        seg_gen,
+        unit,
+        xid,
+        cid,
+        rows,
+        nrows,
+        _eb,
+    }: SiftR3DvEncodeIntoArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let _ = sift_dv_encode(
-            slots_ptr.cast(),
-            nslots,
-            capslots,
-            mcxt,
-            seg_gen,
-            unit,
+        let _ = sift_dv_encode(SiftDvEncodeArgs {
+            out: slots_ptr.cast(),
+            nout: nslots,
+            cap: capslots,
+            cxt: mcxt,
+            generation: seg_gen,
+            part: unit,
             xid,
             cid,
-            opt_slice(rows, nrows as usize),
-            nrows,
-        );
+            rows: opt_slice(rows, nrows as usize),
+            n: nrows,
+        });
     }
     SiftStatus::Ok
 }

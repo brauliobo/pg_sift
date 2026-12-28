@@ -8,10 +8,12 @@ use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::sink::core::sift_r3_rs_pull_begin;
 use crate::sink::granule::sift_r3_rs_pull_next;
 use crate::source::plan_injective::{
-    sift_r3_rs_preagg_cover_parts, sift_r3_rs_two_preagg_ctx_finish, sift_r3_rs_two_preagg_ctx_init,
+    SiftR3RsPreaggCoverPartsArgs, SiftR3RsTwoPreaggCtxInitArgs, sift_r3_rs_preagg_cover_parts,
+    sift_r3_rs_two_preagg_ctx_finish, sift_r3_rs_two_preagg_ctx_init,
 };
 use crate::source::small::{
-    CSiftF2ExtBatch, CTwoSlabArmMap, sift_r3_rs_derived_list_close_mvcc_cache,
+    CSiftF2ExtBatch, CTwoSlabArmMap, SiftR3RsTwoFanoutSlabBatchArgs,
+    TwoPreaggPrepareSlabFanoutArgs, sift_r3_rs_derived_list_close_mvcc_cache,
     sift_r3_rs_preagg_probe_first_granule, sift_r3_rs_two_fanout_slab_batch,
     two_preagg_prepare_slab_fanout,
 };
@@ -284,7 +286,6 @@ unsafe fn begin_and_pull_next(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
     arms: *mut CSiftTwoSharedArm,
     narms: c_int,
@@ -428,28 +429,28 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                             a.handled = false;
                             a.bailed = false;
                             let mut init_ok = false;
-                            let _ = sift_r3_rs_two_preagg_ctx_init(
-                                ctxs.add(i).cast::<c_void>(),
-                                runs.add(i).cast::<c_void>(),
-                                a.outer_spec,
-                                a.outer_group,
-                                a.plan,
-                                ext.cast::<c_void>(),
-                                a.inner_spec,
-                                a.inner_group,
+                            let _ = sift_r3_rs_two_preagg_ctx_init(SiftR3RsTwoPreaggCtxInitArgs {
+                                ctx: ctxs.add(i).cast::<c_void>(),
+                                u: runs.add(i).cast::<c_void>(),
+                                outer_spec: a.outer_spec,
+                                outer_group: a.outer_group,
+                                plan: a.plan,
+                                ext: ext.cast::<c_void>(),
+                                inner_spec: a.inner_spec,
+                                inner_group: a.inner_group,
                                 heap,
                                 index,
                                 keys,
                                 nkeys,
                                 snap,
                                 router,
-                                a.stats.cast::<c_void>(),
-                                a.star,
-                                cohort_stored,
-                                sh_raw,
-                                &mut init_ok,
+                                stats: a.stats.cast::<c_void>(),
+                                star: a.star,
+                                shared_stored: cohort_stored,
+                                shared: sh_raw,
+                                out: &mut init_ok,
                                 err,
-                            );
+                            });
                             if err_failed(err) || !init_ok {
                                 return false;
                             }
@@ -578,19 +579,20 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                             < 0))
                             {
                                 let mut plan = ptr::null();
-                                let _ = sift_r3_rs_preagg_cover_parts(
-                                    (*lead).vet_heap.cast(),
-                                    (*lead).host,
-                                    snap,
-                                    (*lead).ps.router,
-                                    active_stored,
-                                    &mut (*lead).ps.skip_gens,
-                                    &mut (*lead).ps.nskip_gens,
-                                    sift_f2pg_two_shared_try_whole_cb as *const c_void,
-                                    sh_raw,
-                                    &mut plan,
-                                    err,
-                                );
+                                let _ =
+                                    sift_r3_rs_preagg_cover_parts(SiftR3RsPreaggCoverPartsArgs {
+                                        heap: (*lead).vet_heap.cast(),
+                                        base: (*lead).host,
+                                        snap,
+                                        router: (*lead).ps.router,
+                                        stored: active_stored,
+                                        skip_out: &mut (*lead).ps.skip_gens,
+                                        nskip_out: &mut (*lead).ps.nskip_gens,
+                                        fold_fn: sift_f2pg_two_shared_try_whole_cb as *const c_void,
+                                        arg: sh_raw,
+                                        out: &mut plan,
+                                        err,
+                                    });
                                 (*lead).ps.plan = plan;
                                 if err_failed(err) {
                                     return false;
@@ -613,16 +615,16 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                 ptr::null_mut()
                             };
                             let mut lead_ps = (*lead).ps;
-                            two_preagg_prepare_slab_fanout(
-                                ctxs.cast::<c_void>(),
-                                sh.active.as_ptr(),
+                            two_preagg_prepare_slab_fanout(TwoPreaggPrepareSlabFanoutArgs {
+                                ctxs: ctxs.cast::<c_void>(),
+                                active: sh.active.as_ptr(),
                                 narms,
-                                pull_idx,
-                                sh_cx,
-                                (&raw mut lead_ps).cast(),
+                                lead_idx: pull_idx,
+                                cx: sh_cx,
+                                lead_ps: (&raw mut lead_ps).cast(),
                                 smap,
                                 slab_shared,
-                            );
+                            });
                             sift_f2pg_two_rstat_inc(15, 1);
                             while let Some(bp) = begin_and_pull_next(
                                 &mut *(lead),
@@ -695,14 +697,16 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                 }
                                 if b.part.is_null() {
                                     let _ = sift_r3_rs_two_fanout_slab_batch(
-                                        ctxs.cast::<c_void>(),
-                                        narms,
-                                        pull_idx,
-                                        arms.cast::<c_void>(),
-                                        smap,
-                                        slab_shared,
-                                        b,
-                                        &mut *err,
+                                        SiftR3RsTwoFanoutSlabBatchArgs {
+                                            ctxs: ctxs.cast::<c_void>(),
+                                            narms,
+                                            lead_idx: pull_idx,
+                                            arms: arms.cast::<c_void>(),
+                                            smap,
+                                            slab_shared,
+                                            b,
+                                            err: &mut *err,
+                                        },
                                     );
                                     if err_failed(err) {
                                         return false;
@@ -775,7 +779,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                         } else {
                                             wsl.as_ptr()
                                         };
-                                        (*u).ps.nskip_gens = wsl.len() as c_int;
+                                        (*u).ps.nskip_gens = wsl.len() as i32;
                                         (*u).ps.plan = if !wsl.is_empty() {
                                             (*lead).ps.plan
                                         } else {

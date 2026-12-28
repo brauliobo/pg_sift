@@ -1,21 +1,38 @@
 use super::*;
 use sift_pg_base::host_result;
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct WideWriteImplArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) pin: &'a0 mut CPartIn,
+    pub(crate) secs: *mut CSecInput,
+    pub(crate) dir: *mut CSecDirEntry,
+    pub(crate) nsec: &'a1 mut c_int,
+    pub(crate) inline_bytes: &'a2 mut u32,
+    pub(crate) stream_bytes: u64,
+    pub(crate) chunk: u64,
+    pub(crate) ext_out: &'a3 mut *mut CExtent,
+    pub(crate) next_out: &'a4 mut c_int,
+    pub(crate) taken_out: &'a5 mut c_int,
+    pub(crate) extlist_out: &'a6 mut u32,
+    pub(crate) ninline_out: &'a7 mut u32,
+    pub(crate) meta_out: &'a8 mut CWideMeta,
+}
 pub(crate) fn wide_write_impl(
-    rel: *mut sift_abi::HostRel,
-    pin: &mut CPartIn,
-    secs: *mut CSecInput,
-    dir: *mut CSecDirEntry,
-    nsec: &mut c_int,
-    inline_bytes: &mut u32,
-    stream_bytes: u64,
-    chunk: u64,
-    ext_out: &mut *mut CExtent,
-    next_out: &mut c_int,
-    taken_out: &mut c_int,
-    extlist_out: &mut u32,
-    ninline_out: &mut u32,
-    meta_out: &mut CWideMeta,
+    WideWriteImplArgs {
+        rel,
+        pin,
+        secs,
+        dir,
+        nsec,
+        inline_bytes,
+        stream_bytes,
+        chunk,
+        ext_out,
+        next_out,
+        taken_out,
+        extlist_out,
+        ninline_out,
+        meta_out,
+    }: WideWriteImplArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let (_, gdir_sec) = find_sec_in(secs, *nsec, SEC_GRANULE_DIR)
@@ -309,43 +326,43 @@ pub(crate) fn wide_write_impl(
             .cast();
             *next_out = 0;
             let mut pre_extended = false;
-            let rc = sift_r3_pf_part_alloc_try(
+            let rc = sift_r3_pf_part_alloc_try(SiftR3PfPartAllocTryArgs {
                 rel,
-                pin.bulk_tail,
+                bulk_tail: pin.bulk_tail,
                 npages,
                 chunk,
-                *ext_out,
+                ext: *ext_out,
                 next_out,
                 taken_out,
-                &mut pre_extended,
-                &mut eb,
-            );
+                pre_ext_out: &mut pre_extended,
+                err: &mut eb,
+            });
             sift_pg_base::pg::error::check_status(rc, &eb)?;
             ninline = ninline.min(*next_out as u32);
             *ninline_out = ninline;
-            if (ninline as c_int) < *next_out {
-                let rc = sift_r3_pf_extlist_write_try(
+            if (ninline as i32) < *next_out {
+                let rc = sift_r3_pf_extlist_write_try(SiftR3PfExtlistWriteTryArgs {
                     rel,
-                    pin.part_gen,
-                    pin.part_id,
-                    (*ext_out).add(ninline as usize),
-                    *next_out - ninline as c_int,
-                    ptr::null_mut(),
-                    extlist_out,
-                    &mut eb,
-                );
+                    part_gen: pin.part_gen,
+                    part_id: pin.part_id,
+                    ext: (*ext_out).add(ninline as usize),
+                    n: *next_out - ninline as i32,
+                    guard: ptr::null_mut(),
+                    out: extlist_out,
+                    err: &mut eb,
+                });
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
             }
-            let rc = sift_r3_pf_bulk_open_try(
+            let rc = sift_r3_pf_bulk_open_try(SiftR3PfBulkOpenTryArgs {
                 rel,
-                *ext_out,
-                *next_out,
-                pre_extended,
-                pin.bulk_tail,
-                &mut bw,
-                &mut run,
-                &mut eb,
-            );
+                ext: *ext_out,
+                next: *next_out,
+                pre_ext: pre_extended,
+                bulk_tail: pin.bulk_tail,
+                bw_out: &mut bw,
+                run_out: &mut run,
+                err: &mut eb,
+            });
             sift_pg_base::pg::error::check_status(rc, &eb)?;
             let mut wpe = WidePageEmitter {
                 part_gen: pin.part_gen,

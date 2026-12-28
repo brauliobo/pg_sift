@@ -32,7 +32,6 @@ pub unsafe fn sift_rs_f2a_mmap_write(
         let mut payload = Vec::new();
         let mut data =
             (size_of::<SiftScopeMonthMapHeaderC>() + n * size_of::<SiftScopeMonthBucketC>()) as u64;
-        #[allow(clippy::needless_range_loop)]
         for i in 0..n {
             let e = &mut *ar.e.add(n - 1 - i);
             if !remap.is_null() && e.n > 0 {

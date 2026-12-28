@@ -151,7 +151,7 @@ pub(super) unsafe fn reader_next_term_rs(
             rd.thaspos = haspos;
             return Ok(());
         }
-        let tlen = io_get_varint_rs(&mut rd.io, err)? as c_int;
+        let tlen = io_get_varint_rs(&mut rd.io, err)? as i32;
         rd.len = tlen;
         if tlen == 0 {
             return Ok(());
@@ -301,14 +301,16 @@ pub(super) unsafe fn post_next_rs(
         if !rd.sc.is_null() {
             let (mut rec, mut ok) = (ptr::null(), false);
             status_ok(crate::livestream::sift_rs_r3_seg_cursor_posting(
-                rd.sc.cast(),
-                &raw mut rd.pkey,
-                &raw mut rd.ptf,
-                &raw mut rd.pdl,
-                &raw mut rec,
-                &raw mut rd.prlen,
-                &raw mut ok,
-                err,
+                crate::livestream::SiftRsR3SegCursorPostingArgs {
+                    c: rd.sc.cast(),
+                    key: &raw mut rd.pkey,
+                    tf: &raw mut rd.ptf,
+                    dl: &raw mut rd.pdl,
+                    rec: &raw mut rec,
+                    len: &raw mut rd.prlen,
+                    out_ok: &raw mut ok,
+                    err,
+                },
             ))?;
             if !ok {
                 return Ok(false);
@@ -366,7 +368,7 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
         *ndocs = 0;
         for i in 0..nr {
             let r = &mut *rd.add(i);
-            r.idx = i as c_int;
+            r.idx = i as i32;
             r.khi = u64::MAX;
             let mut sp = ptr::null_mut();
             let st = crate::runs::entry::run_open_read_status(*runs.add(i), &raw mut sp, err);
@@ -398,7 +400,7 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
                         );
                     }
                     r.io.lz4 = true;
-                    r.io.cap = frame as c_int;
+                    r.io.cap = frame as i32;
                     let mut b = ptr::null_mut();
                     crate::try_status!(pg_alloc(
                         ptr::null_mut(),
@@ -411,7 +413,7 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
                     r.io.buf = b.cast();
                     if frame > frame_max {
                         frame_max = frame;
-                        let bound = pg_lz4_bound(frame_max as c_int).max(1) as usize;
+                        let bound = pg_lz4_bound(frame_max as i32).max(1) as usize;
                         let mut nb = ptr::null_mut();
                         crate::try_status!(if compressed.is_null() {
                             pg_alloc(pg_mcxt_current(), bound, false, false, &raw mut nb, err)
@@ -448,7 +450,7 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
                 Err(st) => return st,
             };
             r.nf = match io_get_varint_rs(&mut r.io, err) {
-                Ok(v) => v as c_int,
+                Ok(v) => v as i32,
                 Err(st) => return st,
             };
             r.attr_layout = match io_get_varint_rs(&mut r.io, err) {

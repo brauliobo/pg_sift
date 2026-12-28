@@ -9,7 +9,7 @@ use crate::core::ctest::{
 use crate::core::f1_limit;
 use crate::core::store_card::SiftColZonesC;
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC};
-use crate::pagg::read::sift_cpagg_census;
+use crate::pagg::read::{SiftCpaggCensusArgs, sift_cpagg_census};
 use crate::pagg::types::{SIFT_PAGG_ROLLUP_TUPLES, SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::seg::gorder::sub::{seg_gord_dirent_impl, seg_gord_leaf_impl};
 use crate::seg::pagg::cseg_cube_impl;
@@ -131,7 +131,7 @@ pub unsafe fn sift_rs_cseg_zone_sample(
         let mut z = [ptr::null::<ZoneArraysC>(); SIFT_COL_MAX_COLS];
         for (c, slot) in z.iter_mut().enumerate().take(ncols) {
             if !(*zsr.lo.add(c)).is_null() {
-                *slot = zone_arrays_impl(seg, c as c_int)?;
+                *slot = zone_arrays_impl(seg, c as i32)?;
             }
         }
         for u in 0..s.nsb {
@@ -195,16 +195,16 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
             let (mut len, mut elen, mut ecube) = (0u32, 0u32, ptr::null());
             let cube = cseg_cube_impl(seg, u, &mut len)?;
             sift_r3_cseg_ecube(seg, u, &mut elen, &mut ecube)?;
-            sift_cpagg_census(
-                s.schema,
+            sift_cpagg_census(SiftCpaggCensusArgs {
+                s: s.schema,
                 spec,
                 minmax,
-                cube,
-                if cube.is_null() { 0 } else { len },
-                ecube,
-                if ecube.is_null() { 0 } else { elen },
+                blob: cube,
+                len: if cube.is_null() { 0 } else { len },
+                eblob: ecube,
+                elen: if ecube.is_null() { 0 } else { elen },
                 c,
-            );
+            });
         }
         Ok(())
     }
@@ -287,13 +287,12 @@ fn set_meets_i64(set: &[i64], lo: i64, hi: i64) -> bool {
     let idx = set.partition_point(|&v| v < lo);
     idx < set.len() && set[idx] <= hi
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn prune_notnull_and_sets(
+struct PruneNotnullAndSetsArgs<'a0, 'a1, 'a2, 'a3> {
     seg: *mut SiftColSegmentC,
     col: c_int,
-    z: &Zones<'_>,
-    t: &SiftCTestC,
-    keep: &mut [u64],
+    z: &'a0 Zones<'a1>,
+    t: &'a2 SiftCTestC,
+    keep: &'a3 mut [u64],
     lo: u32,
     hi: u32,
     n: u32,
@@ -301,6 +300,22 @@ unsafe fn prune_notnull_and_sets(
     uhi: u32,
     sets: bool,
     setcut: *mut u64,
+}
+unsafe fn prune_notnull_and_sets(
+    PruneNotnullAndSetsArgs {
+        seg,
+        col,
+        z,
+        t,
+        keep,
+        lo,
+        hi,
+        n,
+        ulo,
+        uhi,
+        sets,
+        setcut,
+    }: PruneNotnullAndSetsArgs<'_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let kw = keep[lo as usize / 64..].as_mut_ptr();
@@ -327,19 +342,33 @@ unsafe fn prune_notnull_and_sets(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn prune_words(
+struct PruneWordsArgs<'a0, 'a1, 'a2, 'a3> {
     seg: *mut SiftColSegmentC,
     col: c_int,
-    t: &SiftCTestC,
-    keep: &mut [u64],
+    t: &'a0 SiftCTestC,
+    keep: &'a1 mut [u64],
     ulo: u32,
     uhi: u32,
     setcut: *mut u64,
-    z: &Zones<'_>,
+    z: &'a2 Zones<'a3>,
     lo: u32,
     hi: u32,
     sets: bool,
+}
+unsafe fn prune_words(
+    PruneWordsArgs {
+        seg,
+        col,
+        t,
+        keep,
+        ulo,
+        uhi,
+        setcut,
+        z,
+        lo,
+        hi,
+        sets,
+    }: PruneWordsArgs<'_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let n = hi - lo;
@@ -380,10 +409,36 @@ unsafe fn prune_words(
                         }
                     }
                 }
-                prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, n, ulo, uhi, sets, setcut)?;
+                prune_notnull_and_sets(PruneNotnullAndSetsArgs {
+                    seg,
+                    col,
+                    z,
+                    t,
+                    keep,
+                    lo,
+                    hi,
+                    n,
+                    ulo,
+                    uhi,
+                    sets,
+                    setcut,
+                })?;
             }
             COL_TEST_LUT => {
-                prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, n, ulo, uhi, sets, setcut)?;
+                prune_notnull_and_sets(PruneNotnullAndSetsArgs {
+                    seg,
+                    col,
+                    z,
+                    t,
+                    keep,
+                    lo,
+                    hi,
+                    n,
+                    ulo,
+                    uhi,
+                    sets,
+                    setcut,
+                })?;
             }
             COL_TEST_NON_NULL | COL_TEST_NOT_NULL | COL_TEST_NOT_SET | COL_TEST_STRS => {
                 sift_r3_colk_zone_notnull(
@@ -449,15 +504,27 @@ unsafe fn prune_words(
         Ok(())
     }
 }
+pub(crate) struct SiftRsCsegPruneArgs<'a0> {
+    pub(crate) seg: *mut SiftColSegmentC,
+    pub(crate) col: c_int,
+    pub(crate) tr: &'a0 SiftCTestC,
+    pub(crate) keep: *mut u64,
+    pub(crate) ulo: u32,
+    pub(crate) uhi: u32,
+    pub(crate) setcut: *mut u64,
+    pub(crate) sets: bool,
+}
 pub(crate) unsafe fn sift_rs_cseg_prune(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    tr: &SiftCTestC,
-    keep: *mut u64,
-    ulo: u32,
-    mut uhi: u32,
-    setcut: *mut u64,
-    sets: bool,
+    SiftRsCsegPruneArgs {
+        seg,
+        col,
+        tr,
+        keep,
+        ulo,
+        mut uhi,
+        setcut,
+        sets,
+    }: SiftRsCsegPruneArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let z = &*zone_arrays_impl(seg, col)?;
@@ -495,19 +562,19 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
             while e < w1 && (keep[e] != 0 || tr.kind == COL_TEST_NONE) {
                 e += 1;
             }
-            prune_words(
+            prune_words(PruneWordsArgs {
                 seg,
                 col,
-                tr,
+                t: tr,
                 keep,
                 ulo,
                 uhi,
                 setcut,
-                &zones,
-                (w as u32) * 64,
-                nsb.min((e as u32) * 64),
+                z: &zones,
+                lo: (w as u32) * 64,
+                hi: nsb.min((e as u32) * 64),
                 sets,
-            )?;
+            })?;
             w = e;
         }
         Ok(())

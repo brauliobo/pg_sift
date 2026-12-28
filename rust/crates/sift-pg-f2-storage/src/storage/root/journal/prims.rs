@@ -1,11 +1,12 @@
 //! Shared C-ABI structs and thin PG leaf imports for `f2_journal_ffi`.
 use crate::f2::storage::abi::base::CRelFileLocator;
 pub use crate::f2::storage::root::journal::host::{
-    sift_f2s3_jrnl_added_extract, sift_f2s3_jrnl_check_drop_nn_try,
-    sift_f2s3_jrnl_consumer_key_try, sift_f2s3_jrnl_discover_specs_try,
-    sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_shm_lookup,
-    sift_f2s3_jrnl_shm_publish, sift_f2s3_jrnl_sole_unique_cands_try,
-    sift_f2s3_jrnl_tuple_map_hash_try,
+    SiftF2s3JrnlDiscoverSpecsTryArgs, SiftF2s3JrnlHeapFetchMapTryArgs,
+    SiftF2s3JrnlTupleMapHashTryArgs, sift_f2s3_jrnl_added_extract,
+    sift_f2s3_jrnl_check_drop_nn_try, sift_f2s3_jrnl_consumer_key_try,
+    sift_f2s3_jrnl_discover_specs_try, sift_f2s3_jrnl_ended_keys_try,
+    sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_shm_lookup, sift_f2s3_jrnl_shm_publish,
+    sift_f2s3_jrnl_sole_unique_cands_try, sift_f2s3_jrnl_tuple_map_hash_try,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 pub use sift_abi::format::SIFT_F2_FMT_2_1;
@@ -347,7 +348,7 @@ pub unsafe fn sift_f2s3_jrnl_create_pages_try(
                     index,
                     pages.as_ptr(),
                     imgs.as_ptr(),
-                    pages.len() as c_int,
+                    pages.len() as i32,
                 )?;
                 let mut x = PgXlog::start(index, sift_abi::pg::INVALID_BUFFER)?;
                 let b0 = PgBuf::lock_meta(index, BUFFER_LOCK_EXCLUSIVE)?;

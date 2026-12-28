@@ -93,16 +93,16 @@ fn to_comb_mut(
 }
 fn collect_plain_arms(s: *mut c_void) -> Result<(bool, u64), SiftError> {
     let mut refs = ptr::null_mut::<c_void>();
-    if !collect_union_arms_impl(
-        s,
-        read::query_set_operations(s).cast(),
-        true,
-        true,
-        0,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        &mut refs,
-    )? {
+    if !collect_union_arms_impl(crate::plan::bridge::ast_helpers::CollectUnionArmsImplArgs {
+        sq: s,
+        node: read::query_set_operations(s).cast(),
+        want_all: true,
+        rej_sb: true,
+        max_arms: 0,
+        arm_ok_fn: ptr::null_mut(),
+        arm_ok_arg: ptr::null_mut(),
+        refs: &mut refs,
+    })? {
         return Ok((false, 0));
     }
     let rt = read::query_rtable(s).cast::<c_void>();

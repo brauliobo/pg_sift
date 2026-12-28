@@ -7,9 +7,10 @@ use sift_host::SiftError;
 use crate::lateral_plan::{
     LAT_PICK_PROBED, LAT_PICK_REJECT, LAT_Q_GATE, LAT_Q_REJECT, LAT_Q_REST, LAT_Q_TIE_0,
     LAT_Q_TIE_1, LAT_ROLE_FACT, LAT_STRAT_DISTINCT_IDX, LAT_STRAT_RANKED, LAT_STRAT_REJECT,
-    LAT_STRAT_UNIQUE, LatQualIr, LatShapeIn, lat_check_shape, lat_choose_dim, lat_classify_qual,
-    lat_dim_load, lat_dim_strategy, lat_keyed_path_cost, lat_native_order, lat_pick_gate_key,
-    lat_skip_keyed, lat_ties_finalize, lat_unread_left, lat_validate_dim_keys,
+    LAT_STRAT_UNIQUE, LatChooseDimArgs, LatNativeOrderArgs, LatQualIr, LatShapeIn,
+    LatUnreadLeftArgs, lat_check_shape, lat_choose_dim, lat_classify_qual, lat_dim_load,
+    lat_dim_strategy, lat_keyed_path_cost, lat_native_order, lat_pick_gate_key, lat_skip_keyed,
+    lat_ties_finalize, lat_unread_left, lat_validate_dim_keys,
 };
 
 /// Opaque PG pointer handle (`0` = null).
@@ -79,7 +80,6 @@ pub struct LatLoadInputs {
 pub trait LatPlanHost {
     fn precheck_and_shape(&mut self) -> Result<Option<LatShapeIn>, SiftError>;
     fn where_conjuncts(&mut self) -> Result<Vec<LatConjunctInfo>, SiftError>;
-    #[allow(clippy::too_many_arguments)]
     fn commit_ties(
         &mut self,
         keys: &[LatPtr],
@@ -104,7 +104,6 @@ pub trait LatPlanHost {
     ) -> Result<bool, SiftError>;
     fn dim_rel_ok(&mut self, keyed: bool) -> Result<bool, SiftError>;
     fn dim_load_inputs(&mut self, keyed: bool) -> Result<LatLoadInputs, SiftError>;
-    #[allow(clippy::type_complexity)]
     fn build_keyed_dim(
         &mut self,
         is_ranked: bool,
@@ -114,7 +113,6 @@ pub trait LatPlanHost {
     fn unkeyed_raises(&mut self) -> Result<bool, SiftError>;
     fn gate_roles(&mut self, probed: bool) -> Result<(bool, bool, Vec<bool>, Vec<i32>), SiftError>;
     fn apply_gate(&mut self, probed: bool, gk: i32) -> Result<(), SiftError>;
-    #[allow(clippy::type_complexity)]
     fn dim_key_checks(
         &mut self,
         probed: bool,
@@ -179,32 +177,32 @@ pub fn lat_run_join_dim<H: LatPlanHost>(
         need_gate_key,
     )?;
     let um = h.unread_meta()?;
-    let unread = lat_unread_left(
-        um.mode,
-        um.is_subquery,
-        um.has_offset,
-        sh_out.limit_is_one,
-        um.has_baserestrict,
-        um.needs_whole_row,
-        um.any_visible_needed,
-        um.joininfo_bad,
-        um.sub_bad,
-    );
+    let unread = lat_unread_left(LatUnreadLeftArgs {
+        mode: um.mode,
+        is_subquery: um.is_subquery,
+        has_offset: um.has_offset,
+        limit_is_one: sh_out.limit_is_one,
+        has_baserestrict: um.has_baserestrict,
+        needs_whole_row: um.needs_whole_row,
+        any_visible_needed: um.any_visible_needed,
+        joininfo_bad: um.joininfo_bad,
+        sub_bad: um.sub_bad,
+    });
     let dm = h.dim_probe_meta()?;
     let nkeys = if need_gate_key { 1 } else { keys.len() as i32 };
-    let ord = lat_native_order(
-        dm.scan_kind,
-        dm.forward,
+    let ord = lat_native_order(LatNativeOrderArgs {
+        scan_kind: dm.scan_kind,
+        forward: dm.forward,
         nkeys,
-        dm.idx_has_sortop,
-        dm.idx_nkeycols,
-        dm.path_rows,
-        dm.tbm_max_entries,
-        &dm.idx_keys,
-        &dm.rev_sort,
-        &dm.nulls_first,
-        &dm.tie_attnos,
-    );
+        idx_has_sortop: dm.idx_has_sortop,
+        idx_nkeycols: dm.idx_nkeycols,
+        path_rows: dm.path_rows,
+        tbm_max_entries: dm.tbm_max_entries,
+        idx_keys: &dm.idx_keys,
+        rev_sort: &dm.rev_sort,
+        nulls_first: &dm.nulls_first,
+        tie_attnos: &dm.tie_attnos,
+    });
     let strat = lat_dim_strategy(
         dm.unique,
         dm.has_sort,
@@ -274,16 +272,16 @@ pub fn lat_run_join_dim<H: LatPlanHost>(
     } else {
         false
     };
-    let pick = lat_choose_dim(
+    let pick = lat_choose_dim(LatChooseDimArgs {
         has_keyed,
-        kld_load,
-        ld_load,
-        ld_ok,
+        keyed_load: kld_load,
+        unkeyed_load: ld_load,
+        unkeyed_ok: ld_ok,
         check_raise,
-        k_ok,
-        k_raises,
-        u_raises,
-    );
+        keyed_ok: k_ok,
+        keyed_raises: k_raises,
+        unkeyed_raises: u_raises,
+    });
     if pick == LAT_PICK_REJECT {
         return Ok(false);
     }

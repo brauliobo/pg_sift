@@ -1,14 +1,17 @@
 use crate::c::CAbiHost;
-use crate::f2::manifest::core_ext_vis::{sift_rs_extlist_read, sift_rs_extlist_write_guarded};
+use crate::f2::manifest::core_ext_vis::{
+    SiftRsExtlistReadArgs, sift_rs_extlist_read, sift_rs_extlist_write_guarded,
+};
 use crate::f2::manifest::fsm::rehome_coalesce::sift_rs_fsm_move_meta_below;
 use crate::f2::manifest::fsm::release_guard::{
     CSiftUncommittedGuard, sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_init,
 };
 use crate::manifest::CSiftExtent;
 use crate::manifest::batch::{
-    sift_manifest_batch_retire, sift_rs_mf_batch_entry_current, sift_rs_mf_batch_flush_final,
-    sift_rs_mf_batch_free, sift_rs_mf_batch_meta, sift_rs_mf_batch_new, sift_rs_mf_batch_put,
-    sift_rs_mf_batch_set_owner, sift_rs_mf_batch_state, sift_rs_mf_batch_vector_at,
+    SiftRsMfBatchMetaArgs, sift_manifest_batch_retire, sift_rs_mf_batch_entry_current,
+    sift_rs_mf_batch_flush_final, sift_rs_mf_batch_free, sift_rs_mf_batch_meta,
+    sift_rs_mf_batch_new, sift_rs_mf_batch_put, sift_rs_mf_batch_set_owner, sift_rs_mf_batch_state,
+    sift_rs_mf_batch_vector_at,
 };
 use crate::manifest::fsm::rt_release::sift_fsm_release_unpublished_blocks_quiet;
 use crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
@@ -41,7 +44,9 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_manifest::edit::{apply_combined_entry_delta, combine_is_entry_only};
+use sift_f2_manifest::edit::{
+    CombineIsEntryOnlyArgs, apply_combined_entry_delta, combine_is_entry_only,
+};
 use sift_f2_manifest::owners_ops::{
     OwnerRewriteHost, OwnerSpillHost, rewrite_owner_tree_spilled, walk_owner_tree_ops,
 };
@@ -54,6 +59,7 @@ use sift_host::{Host, SiftError};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 /* ---- PackOwners host adapters ---- */
 struct RsOwnerRewriteHost<'a> {
     rel: *mut HostRel,
@@ -441,16 +447,16 @@ unsafe extern "C" fn publish_batch_cb(
                 } else {
                     let mut ext = ptr::null_mut();
                     unsafe {
-                        sift_rs_extlist_read(
+                        sift_rs_extlist_read(SiftRsExtlistReadArgs {
                             rel,
-                            d.release_blk,
-                            0,
-                            d.part_id as u32,
-                            d.nrelease as c_int,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            &mut ext,
-                        )
+                            head: d.release_blk,
+                            part_gen: 0,
+                            part_id: d.part_id as u32,
+                            n: d.nrelease as i32,
+                            pages: ptr::null_mut(),
+                            npages: ptr::null_mut(),
+                            out_ext: &mut ext,
+                        })
                     }?;
                     let sl = unsafe { core::slice::from_raw_parts(ext, d.nrelease as usize) };
                     ch.release.extend_from_slice(sl);
@@ -488,27 +494,39 @@ unsafe extern "C" fn publish_batch_cb(
         version
     }
 }
+pub(crate) struct CommitCombinedInnerArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) ch: &'a0 MfChange,
+    pub(crate) created: &'a1 mut MfCreated,
+    pub(crate) combined_committed: &'a2 mut bool,
+    pub(crate) part_id: u64,
+    pub(crate) key_lo: &'a3 [u8; 40],
+    pub(crate) version: &'a4 mut u64,
+    pub(crate) tries: usize,
+}
 pub(crate) fn commit_combined_inner(
-    rel: *mut HostRel,
-    ch: &MfChange,
-    created: &mut MfCreated,
-    combined_committed: &mut bool,
-    part_id: u64,
-    key_lo: &[u8; 40],
-    version: &mut u64,
-    tries: usize,
+    CommitCombinedInnerArgs {
+        rel,
+        ch,
+        created,
+        combined_committed,
+        part_id,
+        key_lo,
+        version,
+        tries,
+    }: CommitCombinedInnerArgs<'_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let entry_only = combine_is_entry_only(
-            ch.owners.is_some(),
-            ch.set_scopes,
-            ch.set_tier,
-            ch.set_cd_dir,
-            ch.set_part_tail,
-            ch.set_ptal_v2,
-            ch.d_partitions,
-            ch.struct_release.len() as i32,
-        );
+        let entry_only = combine_is_entry_only(CombineIsEntryOnlyArgs {
+            has_owners: ch.owners.is_some(),
+            set_scopes: ch.set_scopes,
+            set_tier: ch.set_tier,
+            set_cd_dir: ch.set_cd_dir,
+            set_part_tail: ch.set_part_tail,
+            set_ptal_v2: ch.set_ptal_v2,
+            d_partitions: ch.d_partitions,
+            nstruct_release: ch.struct_release.len() as i32,
+        });
         if !entry_only || !sift_mf_pg_combine_available() {
             return Ok(false);
         }
@@ -547,7 +565,7 @@ pub(crate) fn commit_combined_inner(
                 };
             }
         }
-        let mut guard = Box::new(core::mem::zeroed::<CSiftUncommittedGuard>());
+        let mut guard = Box::new(<CSiftUncommittedGuard as FromZeros>::new_zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel);
         struct GuardAbort(*mut CSiftUncommittedGuard);
         impl Drop for GuardAbort {
@@ -571,7 +589,7 @@ pub(crate) fn commit_combined_inner(
                 0,
                 part_id as u32,
                 ext.as_ptr(),
-                ext.len() as c_int,
+                ext.len() as i32,
                 (&raw mut *guard).cast(),
                 &mut rel_blk,
             ))?;
@@ -655,17 +673,17 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
         let rel = batch_rel(b);
         let mut before = SiftPartitionEntry::default();
         let mut nvectors = 0usize;
-        sift_rs_mf_batch_meta(
-            b,
-            &mut before,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut nvectors,
-        );
+        sift_rs_mf_batch_meta(SiftRsMfBatchMetaArgs {
+            ptr: b,
+            out_before: &mut before,
+            out_after: ptr::null_mut(),
+            out_key_sig: ptr::null_mut(),
+            out_least: ptr::null_mut(),
+            out_oldest: ptr::null_mut(),
+            out_has_scope: ptr::null_mut(),
+            out_scope: ptr::null_mut(),
+            out_nvectors: &mut nvectors,
+        });
         let mut flushed = false;
         sift_rs_mf_batch_flush_final(b, committed, &mut flushed)?;
         if !flushed && (before.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
@@ -724,17 +742,17 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
                         ptr::null_mut(),
                         ptr::null_mut(),
                     );
-                    sift_rs_mf_batch_meta(
-                        b,
-                        &mut b_before,
-                        &mut b_after,
-                        &mut key_sig,
-                        &mut least,
-                        &mut oldest,
-                        &mut has_scope,
-                        &mut scope_ref,
-                        &mut nvecs,
-                    );
+                    sift_rs_mf_batch_meta(SiftRsMfBatchMetaArgs {
+                        ptr: b,
+                        out_before: &mut b_before,
+                        out_after: &mut b_after,
+                        out_key_sig: &mut key_sig,
+                        out_least: &mut least,
+                        out_oldest: &mut oldest,
+                        out_has_scope: &mut has_scope,
+                        out_scope: &mut scope_ref,
+                        out_nvectors: &mut nvecs,
+                    });
                 }
                 let lf = find_leaf(t, b_before.key_lo.as_ptr());
                 read_leaves(t, lf, 1, ch)?;

@@ -72,15 +72,28 @@ unsafe fn opt_c_bytes<'a>(p: *const c_char, len: u32) -> Option<&'a [u8]> {
         Some(unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) })
     }
 }
+#[derive(Debug)]
+pub struct SiftRdepEncodeCompositeArgs {
+    pub p0: *const c_char,
+    pub len0: u32,
+    pub p1: *const c_char,
+    pub len1: u32,
+    pub p2: *const c_char,
+    pub len2: u32,
+    pub dst: *mut c_char,
+    pub dst_cap: u32,
+}
 pub unsafe fn sift_rdep_encode_composite(
-    p0: *const c_char,
-    len0: u32,
-    p1: *const c_char,
-    len1: u32,
-    p2: *const c_char,
-    len2: u32,
-    dst: *mut c_char,
-    dst_cap: u32,
+    SiftRdepEncodeCompositeArgs {
+        p0,
+        len0,
+        p1,
+        len1,
+        p2,
+        len2,
+        dst,
+        dst_cap,
+    }: SiftRdepEncodeCompositeArgs,
 ) -> u32 {
     unsafe {
         if dst.is_null() {
@@ -206,18 +219,34 @@ pub unsafe fn sift_rdep_add_i64(
 ) {
     unsafe { sift_rdep_add_hash(b, domain, binding_id, rdep_i64_key(key), slice_id) };
 }
+#[derive(Debug)]
+pub struct SiftRdepAddCompositeArgs {
+    pub b: *mut SiftRdepBuilder,
+    pub domain: u8,
+    pub binding_id: u64,
+    pub key_hash: u64,
+    pub p0: *const c_char,
+    pub len0: u32,
+    pub p1: *const c_char,
+    pub len1: u32,
+    pub p2: *const c_char,
+    pub len2: u32,
+    pub slice_id: u32,
+}
 pub unsafe fn sift_rdep_add_composite(
-    b: *mut SiftRdepBuilder,
-    domain: u8,
-    binding_id: u64,
-    key_hash: u64,
-    p0: *const c_char,
-    len0: u32,
-    p1: *const c_char,
-    len1: u32,
-    p2: *const c_char,
-    len2: u32,
-    slice_id: u32,
+    SiftRdepAddCompositeArgs {
+        b,
+        domain,
+        binding_id,
+        key_hash,
+        p0,
+        len0,
+        p1,
+        len1,
+        p2,
+        len2,
+        slice_id,
+    }: SiftRdepAddCompositeArgs,
 ) {
     unsafe {
         if b.is_null() {
@@ -274,16 +303,16 @@ pub unsafe fn sift_rdep_add_composite(
             builder.keys_cap = next;
         }
         let off = builder.keys_len as u32;
-        let _ = sift_rdep_encode_composite(
+        let _ = sift_rdep_encode_composite(SiftRdepEncodeCompositeArgs {
             p0,
             len0,
             p1,
             len1,
             p2,
             len2,
-            builder.keys.add(off as usize),
-            need as u32,
-        );
+            dst: builder.keys.add(off as usize),
+            dst_cap: need as u32,
+        });
         builder.keys_len += need;
         let idx = builder.nrecs as usize;
         builder.nrecs += 1;

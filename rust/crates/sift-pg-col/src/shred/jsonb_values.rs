@@ -178,18 +178,32 @@ pub unsafe fn sift_flip7_jsonb_shred_ensure(
 pub unsafe fn sift_flip7_jsonb_shred_set_pay_fn(sh: *mut c_void) {
     unsafe { (*sh.cast::<CSiftShred>()).pay_fn = Some(sift_shred_pay_jsonb) };
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftFlip7JsonbShredRowFillArgs<'a0> {
+    pub sh_p: *mut c_void,
+    pub mcxt: *mut HostMemCtx,
+    pub natts: c_int,
+    pub names: *const *const c_char,
+    pub has_leaves: *const bool,
+    pub is_array: *const bool,
+    pub values: *const usize,
+    pub isnull: *const bool,
+    pub rc: *mut c_void,
+    pub text_out: &'a0 mut *const c_char,
+}
 pub unsafe fn sift_flip7_jsonb_shred_row_fill(
-    sh_p: *mut c_void,
-    mcxt: *mut HostMemCtx,
-    natts: c_int,
-    names: *const *const c_char,
-    has_leaves: *const bool,
-    is_array: *const bool,
-    values: *const usize,
-    isnull: *const bool,
-    rc: *mut c_void,
-    text_out: &mut *const c_char,
+    SiftFlip7JsonbShredRowFillArgs {
+        sh_p,
+        mcxt,
+        natts,
+        names,
+        has_leaves,
+        is_array,
+        values,
+        isnull,
+        rc,
+        text_out,
+    }: SiftFlip7JsonbShredRowFillArgs<'_>,
 ) -> bool {
     unsafe {
         let old = sift_cpg_mcxt_switch(mcxt);
@@ -223,7 +237,7 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
                 }
                 let nm = *names.add(i);
                 let mut k = SIFT_SHRED_SKIP;
-                let nmlen = core::ffi::CStr::from_ptr(nm).to_bytes().len() as c_int;
+                let nmlen = core::ffi::CStr::from_ptr(nm).to_bytes().len() as i32;
                 if crate::guard::run_ffi(&mut eb, || sift_rs_shred_key(sh, nm, nmlen, &mut k))
                     != SiftStatus::Ok
                 {

@@ -1,6 +1,7 @@
 use super::*;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 const EMPTY_MEMBER: CParMember = CParMember {
     b: ptr::null_mut(),
     pcxt: ptr::null_mut(),
@@ -30,15 +31,27 @@ pub(super) unsafe fn check_unique(
         sift_r3_bld_unique_end_try(u, false)
     }
 }
+pub(super) struct LeaderEndArgs<'a0> {
+    pub(super) ldr: *mut CParLeader,
+    pub(super) phase: &'a0 mut CParMember,
+    pub(super) leader: *mut sift_abi::HostF2Build,
+    pub(super) live: bool,
+    pub(super) entered: bool,
+    pub(super) ranged: bool,
+    pub(super) dsa: *mut sift_abi::PgDsaArea,
+    pub(super) unwind: bool,
+}
 pub(super) unsafe fn leader_end(
-    ldr: *mut CParLeader,
-    phase: &mut CParMember,
-    leader: *mut sift_abi::HostF2Build,
-    live: bool,
-    entered: bool,
-    ranged: bool,
-    dsa: *mut sift_abi::PgDsaArea,
-    unwind: bool,
+    LeaderEndArgs {
+        ldr,
+        phase,
+        leader,
+        live,
+        entered,
+        ranged,
+        dsa,
+        unwind,
+    }: LeaderEndArgs<'_>,
 ) {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -79,7 +92,7 @@ pub unsafe fn sift_r3_f2_build_workers(
             return Ok(());
         }
         let grows = sift_r3_bs_granule_rows() as f64;
-        *out = req.min(((tuples / grows) as c_int) - 1).max(0);
+        *out = req.min(((tuples / grows) as i32) - 1).max(0);
         Ok(())
     })
 }
@@ -137,9 +150,16 @@ pub unsafe fn sift_r3_f2_build_par(
             entered = setup_ok;
             let mut sh_ptr: *mut CF2BuildShared = ptr::null_mut();
             if live {
-                sh_ptr = init_shared(
-                    &*ldr, &lay, heap, index, is_conc, leader, nworkers, &mut sort,
-                )?;
+                sh_ptr = init_shared(crate::storage::build::core::par::InitSharedArgs {
+                    ldr: &*ldr,
+                    lay: &lay,
+                    heap,
+                    index,
+                    concurrent: is_conc,
+                    leader,
+                    nworkers,
+                    sort: &mut sort,
+                })?;
                 sift_r3_par_barrier_join(&mut phase, (*sh_ptr).phase.as_mut_ptr(), (*ldr).pcxt);
                 live = false;
                 entered = false;
@@ -164,19 +184,22 @@ pub unsafe fn sift_r3_f2_build_par(
                 if ranged {
                     sift_r3_f2_build_share(leader, ptr::null_mut(), &mut sh.gens, ptr::null_mut());
                     sift_r3_f2_build_use_range_out(leader, range_out_of(sh_ptr));
-                    host_result!(sift_r3_f2_build_stage_begin(
-                        leader,
-                        true,
-                        sh.direct_spill,
-                        sh.est_stage_bytes,
-                        0,
-                        sh.nparticipants,
-                        dsa,
-                        sh.fileset.as_mut_ptr().cast(),
-                        (*ldr).parts,
-                        (&raw mut sh.pool_used).cast(),
-                        sh.stage_stats.as_mut_ptr().cast()
-                    ))?;
+                    sift_pg_base::guard::call_host(|__err| {
+                        sift_r3_f2_build_stage_begin(SiftR3F2BuildStageBeginArgs {
+                            bs: leader,
+                            parallel: true,
+                            direct_spill: sh.direct_spill,
+                            est_stage_bytes: sh.est_stage_bytes,
+                            worker_id: 0,
+                            nparticipants: sh.nparticipants,
+                            dsa,
+                            fileset: sh.fileset.as_mut_ptr().cast(),
+                            slots: (*ldr).parts,
+                            shared_pool_used: (&raw mut sh.pool_used).cast(),
+                            stats: sh.stage_stats.as_mut_ptr().cast(),
+                            err: __err,
+                        })
+                    })?;
                 } else {
                     let hand = (*ldr)
                         .parts
@@ -283,10 +306,28 @@ pub unsafe fn sift_r3_f2_build_par(
             Ok(())
         })();
         if let Err(e) = body {
-            leader_end(ldr, &mut phase, leader, live, entered, staged, dsa, true);
+            leader_end(LeaderEndArgs {
+                ldr,
+                phase: &mut phase,
+                leader,
+                live,
+                entered,
+                ranged: staged,
+                dsa,
+                unwind: true,
+            });
             return Err(e);
         }
-        leader_end(ldr, &mut phase, leader, live, entered, staged, dsa, false);
+        leader_end(LeaderEndArgs {
+            ldr,
+            phase: &mut phase,
+            leader,
+            live,
+            entered,
+            ranged: staged,
+            dsa,
+            unwind: false,
+        });
         *out_ran = live;
         Ok(())
     })
@@ -381,7 +422,7 @@ pub unsafe fn sift_r3_f2_build_worker(
     run_status(err, || unsafe {
         let cx = sift_r3_mcxt_current();
         let mut w: CParWorker =
-            sift_pg_base::guard::host_out(core::mem::zeroed(), |output, eb| {
+            sift_pg_base::guard::host_out(FromZeros::new_zeroed(), |output, eb| {
                 sift_r3_par_worker_begin_try(output, toc, eb)
             })?;
         let sh_ptr = w.shared.cast::<CF2BuildShared>();
@@ -422,19 +463,22 @@ pub unsafe fn sift_r3_f2_build_worker(
                     seg,
                     &mut dsa,
                 )?;
-                host_result!(sift_r3_f2_build_stage_begin(
-                    bs,
-                    true,
-                    sh.direct_spill,
-                    sh.est_stage_bytes,
-                    sift_r3_par_worker_number() + 1,
-                    sh.nparticipants,
-                    dsa,
-                    sh.fileset.as_mut_ptr().cast(),
-                    w.parts,
-                    (&raw mut sh.pool_used).cast(),
-                    sh.stage_stats.as_mut_ptr().cast()
-                ))?;
+                sift_pg_base::guard::call_host(|__err| {
+                    sift_r3_f2_build_stage_begin(SiftR3F2BuildStageBeginArgs {
+                        bs,
+                        parallel: true,
+                        direct_spill: sh.direct_spill,
+                        est_stage_bytes: sh.est_stage_bytes,
+                        worker_id: sift_r3_par_worker_number() + 1,
+                        nparticipants: sh.nparticipants,
+                        dsa,
+                        fileset: sh.fileset.as_mut_ptr().cast(),
+                        slots: w.parts,
+                        shared_pool_used: (&raw mut sh.pool_used).cast(),
+                        stats: sh.stage_stats.as_mut_ptr().cast(),
+                        err: __err,
+                    })
+                })?;
             } else {
                 sift_r3_par_tranche_register(sh.commit_tranche, false);
                 let hand = w

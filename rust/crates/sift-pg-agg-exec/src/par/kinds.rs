@@ -1,5 +1,5 @@
 use crate::abi::agg::{CSiftParArenas, SIFT_PAR_MAX_THREADS};
-use crate::abi::bridges::sift_rs_par_distinct_direct_slots;
+use crate::abi::bridges::{SiftRsParDistinctDirectSlotsArgs, sift_rs_par_distinct_direct_slots};
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::c::sift_host_limit_get;
 use crate::common::{agg_class_of_oid, opt_slice};
@@ -20,8 +20,11 @@ use crate::par::rows::{
     sift_par_rows_create, sift_par_rows_excludes, sift_par_rows_ops,
 };
 use crate::par::run::{CParShape, par_plain_col, sift_rs_par_dist_shape};
-use crate::par::run_fill::{sift_rs_par_dist_fill, sift_rs_par_rows_fill};
-use crate::par::threads::{sift_rs_par_decode_dkeys, sift_rs_par_unpack_dist_accs};
+use crate::par::run_fill::{SiftRsParDistFillArgs, sift_rs_par_dist_fill, sift_rs_par_rows_fill};
+use crate::par::threads::{
+    SiftRsParDecodeDkeysArgs, SiftRsParUnpackDistAccsArgs, sift_rs_par_decode_dkeys,
+    sift_rs_par_unpack_dist_accs,
+};
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::SIFT_PAR_GROUP_MAX_SUM;
 use crate::pg::externs::work_mem;
@@ -172,16 +175,16 @@ unsafe extern "C" fn dist_fill(
 ) -> bool {
     unsafe {
         let p = &mut *arg.cast::<CSiftAggParScan>();
-        sift_rs_par_dist_fill(
-            p.spec,
-            &p.sh,
-            p.win,
+        sift_rs_par_dist_fill(SiftRsParDistFillArgs {
+            sp: p.spec,
+            sh: &p.sh,
+            win: p.win,
             lo,
             sc,
             b,
-            &mut p.w[worker as usize].rows,
+            rows_out: &mut p.w[worker as usize].rows,
             err,
-        )
+        })
     }
 }
 unsafe extern "C" fn dist_setup(p: *mut CSiftAggParScan) {
@@ -221,16 +224,16 @@ unsafe extern "C" fn dist_create(
                     break;
                 }
             }
-            if sift_rs_par_distinct_direct_slots(
+            if sift_rs_par_distinct_direct_slots(SiftRsParDistinctDirectSlotsArgs {
                 lo,
                 hi,
                 has_null,
-                (*ar).w[0].state.cap as u64,
-                SIFT_KEY_HEAD as u64,
-                u32::from((*ds).nsum),
-                u32::from((*ds).nmm),
-                &mut (*ds).direct_n,
-            ) {
+                state_cap: (*ar).w[0].state.cap as u64,
+                key_head_words: SIFT_KEY_HEAD as u64,
+                nsum: u32::from((*ds).nsum),
+                nmm: u32::from((*ds).nmm),
+                direct_n_out: &mut (*ds).direct_n,
+            }) {
                 (*ds).direct_lo = lo;
                 return sift_par_distinct_create(ar.cast(), ds, &hk, err);
             }
@@ -252,32 +255,32 @@ unsafe extern "C" fn dist_emit(arg: *mut c_void, row: *const CSiftParDistinctRow
             len: 0,
         }; SIFT_AGG_MAX_KEYS];
         let mut kinds = [0u32; SIFT_PAR_GROUP_MAX_SUM as usize];
-        let nl = sift_rs_par_decode_dkeys(
-            p.sh.nk,
-            opt_slice(p.sh.ktext.as_ptr(), p.sh.nk.max(0) as usize),
-            p.sh.dist_knulls,
-            c_int::from(p.sh.ds.kw),
-            row.key.as_ptr(),
-            row.str_p,
-            row.len,
-            key.as_mut_ptr(),
-            opt_slice_mut(str_in.as_mut_ptr(), p.sh.nk.max(0) as usize),
-        );
+        let nl = sift_rs_par_decode_dkeys(SiftRsParDecodeDkeysArgs {
+            nk: p.sh.nk,
+            ktext: opt_slice(p.sh.ktext.as_ptr(), p.sh.nk.max(0) as usize),
+            dist_knulls: p.sh.dist_knulls,
+            ds_kw: c_int::from(p.sh.ds.kw),
+            rk: row.key.as_ptr(),
+            str_ptr: row.str_p,
+            str_len: row.len,
+            key_out: key.as_mut_ptr(),
+            str_out: opt_slice_mut(str_in.as_mut_ptr(), p.sh.nk.max(0) as usize),
+        });
         let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
         for (j, a) in aggs.iter().enumerate() {
             kinds[j] = a.kind;
         }
-        sift_rs_par_unpack_dist_accs(
-            sp.naggs,
-            opt_slice(kinds.as_ptr(), sp.naggs.max(0) as usize),
-            row.rows,
-            row.distinct,
-            opt_slice(row.sum.as_ptr(), p.sh.nsum.max(0) as usize),
-            p.sh.nsum,
-            opt_slice(row.mm.as_ptr(), c_int::from(p.sh.ds.nmm).max(0) as usize),
-            c_int::from(p.sh.ds.nmm),
-            opt_slice_mut(p.acc, sp.naggs.max(0) as usize),
-        );
+        sift_rs_par_unpack_dist_accs(SiftRsParUnpackDistAccsArgs {
+            naggs: sp.naggs,
+            agg_kinds: opt_slice(kinds.as_ptr(), sp.naggs.max(0) as usize),
+            row_rows: row.rows,
+            row_distinct: row.distinct,
+            row_sums: opt_slice(row.sum.as_ptr(), p.sh.nsum.max(0) as usize),
+            nsum: p.sh.nsum,
+            row_mm: opt_slice(row.mm.as_ptr(), c_int::from(p.sh.ds.nmm).max(0) as usize),
+            nmm: c_int::from(p.sh.ds.nmm),
+            acc_out: opt_slice_mut(p.acc, sp.naggs.max(0) as usize),
+        });
         sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
     }
 }
@@ -293,17 +296,17 @@ unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, 
             p: ptr::null(),
             len: 0,
         }; SIFT_AGG_MAX_KEYS];
-        let nl = sift_rs_par_decode_dkeys(
-            p.sh.nk,
-            opt_slice(p.sh.ktext.as_ptr(), p.sh.nk.max(0) as usize),
-            p.sh.dist_knulls,
-            c_int::from(p.sh.ds.kw),
-            ks,
-            ks_s.p,
-            ks_s.len,
-            wd.as_mut_ptr(),
-            opt_slice_mut(str_in.as_mut_ptr(), p.sh.nk.max(0) as usize),
-        );
+        let nl = sift_rs_par_decode_dkeys(SiftRsParDecodeDkeysArgs {
+            nk: p.sh.nk,
+            ktext: opt_slice(p.sh.ktext.as_ptr(), p.sh.nk.max(0) as usize),
+            dist_knulls: p.sh.dist_knulls,
+            ds_kw: c_int::from(p.sh.ds.kw),
+            rk: ks,
+            str_ptr: ks_s.p,
+            str_len: ks_s.len,
+            key_out: wd.as_mut_ptr(),
+            str_out: opt_slice_mut(str_in.as_mut_ptr(), p.sh.nk.max(0) as usize),
+        });
         let mut sl = 0u32;
         let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
         for (j, a) in aggs.iter().enumerate() {
@@ -314,16 +317,18 @@ unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, 
         }
         pg_global::call(|eb| {
             crate::group::dist_ops::sift_rs_group_dist_fold_value(
-                p.g,
-                sl,
-                wd.as_ptr(),
-                str_in.as_ptr().cast(),
-                nl,
-                v,
-                vs.p,
-                vs.len,
-                p.sh.ds.vstr,
-                eb,
+                crate::group::dist_ops::SiftRsGroupDistFoldValueArgs {
+                    g: p.g,
+                    slot: sl,
+                    key: wd.as_ptr(),
+                    str_in: str_in.as_ptr().cast(),
+                    nulls: nl,
+                    value: v,
+                    text: vs.p,
+                    len: vs.len,
+                    is_text: p.sh.ds.vstr,
+                    err: eb,
+                },
             )
         });
     }
@@ -353,7 +358,7 @@ unsafe extern "C" fn rows_shape(
         let spec = &*sp;
         let shape = &mut *sh;
         let max_keys =
-            sift_host_limit_get(c"par_rows_keys".as_ptr(), SIFT_PAR_ROWS_MAX_KEYS as i64) as c_int;
+            sift_host_limit_get(c"par_rows_keys".as_ptr(), SIFT_PAR_ROWS_MAX_KEYS as i64) as i32;
         let max_k = sift_host_limit_get(c"par_rows_k".as_ptr(), SIFT_PAR_ROWS_K_MAX as i64) as u32;
         if !spec.rows
             || spec.naggs != 0
@@ -380,7 +385,7 @@ unsafe extern "C" fn rows_shape(
             let is_str = cl == SAGG_C_TEXT;
             shape.rs.is_str[i] = is_str;
             if !par_plain_col(c)
-                || it.pos != i as c_int
+                || it.pos != i as i32
                 || !(cl == SAGG_C_I32
                     || cl == SAGG_C_I64
                     || (is_str && sift_f2e_pg_collate_is_c(it.collid)))

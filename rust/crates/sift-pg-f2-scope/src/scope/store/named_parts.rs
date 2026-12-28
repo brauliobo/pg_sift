@@ -2,13 +2,13 @@ use super::bridge_skip::sift_f2s_bridge_is_replacement;
 use super::status_to_err;
 use crate::shared::SiftPartDesc;
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::named_parts::{
     BridgeRecord, NamedPartsHost, PartSource, PlanPartition, resolve_named_parts,
 };
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const BRIDGE_MAX_OLD: usize = 32;
 const BRIDGE_MAX_NEW: usize = 8;
 const NO_DEAD: u32 = u32::MAX;
@@ -60,9 +60,11 @@ struct RetiredEntry {
     out: SiftPartDesc,
     old: [SiftPartDesc; BRIDGE_MAX_OLD],
 }
+sift_pg_base::from_zeros!(RetiredEntry);
 use super::open_rt::{
-    sift_f2b_np_add, sift_f2b_np_deletes, sift_f2b_np_fill_inputs, sift_f2b_np_finish,
-    sift_f2b_np_index_dead, sift_f2b_np_lookup, sift_f2b_np_mark_replacements,
+    SiftF2bNpAddArgs, SiftF2bNpDeletesArgs, SiftF2bNpFillInputsArgs, SiftF2bNpFinishArgs,
+    SiftF2bNpSkippableArgs, sift_f2b_np_add, sift_f2b_np_deletes, sift_f2b_np_fill_inputs,
+    sift_f2b_np_finish, sift_f2b_np_index_dead, sift_f2b_np_lookup, sift_f2b_np_mark_replacements,
     sift_f2b_np_mark_unnamed, sift_f2b_np_pin, sift_f2b_np_plan_counts, sift_f2b_np_skippable,
 };
 struct NamedPartsHostState {
@@ -105,7 +107,7 @@ impl NamedPartsHost for NamedPartsHostState {
         Ok(())
     }
     fn lookup(&mut self, part_gen: u64) -> Result<Option<BridgeRecord>, SiftError> {
-        let mut entry: Box<RetiredEntry> = Box::new(unsafe { MaybeUninit::zeroed().assume_init() });
+        let mut entry: Box<RetiredEntry> = Box::new(FromZeros::new_zeroed());
         let mut r = CBridgeRecord {
             part_id: 0,
             old_gens: [0; BRIDGE_MAX_OLD],
@@ -146,18 +148,18 @@ impl NamedPartsHost for NamedPartsHostState {
         let (rdesc, at, idx) = self.retired_desc(source);
         let mut ok = false;
         Self::call(|eb| unsafe {
-            sift_f2b_np_deletes(
-                self.p,
-                self.plan.cast(),
-                rdesc,
+            sift_f2b_np_deletes(SiftF2bNpDeletesArgs {
+                p: self.p,
+                plan: self.plan.cast(),
+                retired_desc: rdesc,
                 at,
-                idx,
+                index: idx,
                 part_id,
                 sig,
-                &mut self.dead,
-                &mut ok,
-                eb,
-            )
+                dead: &mut self.dead,
+                ok: &mut ok,
+                err: eb,
+            })
         })?;
         Ok(ok)
     }
@@ -206,17 +208,17 @@ impl NamedPartsHost for NamedPartsHostState {
     fn skippable(&mut self, entry: u32) -> Result<bool, SiftError> {
         let mut ok = false;
         Self::call(|eb| unsafe {
-            sift_f2b_np_skippable(
-                self.p.cast(),
-                self.meta.cast(),
+            sift_f2b_np_skippable(SiftF2bNpSkippableArgs {
+                p_ptr: self.p.cast(),
+                meta_ptr: self.meta.cast(),
                 entry,
-                self.time_dirty,
-                &mut self.mask_ready,
-                &mut self.can_prune,
-                &mut self.mask,
-                &mut ok,
-                eb,
-            )
+                time_dirty: self.time_dirty,
+                mask_ready: &mut self.mask_ready,
+                can_prune: &mut self.can_prune,
+                mask: &mut self.mask,
+                ok: &mut ok,
+                _err: eb,
+            })
         })?;
         Ok(ok)
     }
@@ -230,18 +232,18 @@ impl NamedPartsHost for NamedPartsHostState {
         let (rdesc, at, idx) = self.retired_desc(source);
         let dead_ptr = self.dead_ptr(dead);
         Self::call(|eb| unsafe {
-            sift_f2b_np_add(
-                self.p,
-                self.plan.cast(),
-                self.meta.cast(),
+            sift_f2b_np_add(SiftF2bNpAddArgs {
+                p_ptr: self.p,
+                plan_ptr: self.plan.cast(),
+                meta_ptr: self.meta.cast(),
                 entry,
                 rdesc,
                 at,
-                idx,
+                index: idx,
                 part_id,
-                dead_ptr,
-                eb,
-            )
+                dead_idx: dead_ptr,
+                _err: eb,
+            })
         })
     }
 }
@@ -272,16 +274,16 @@ unsafe fn run_named_parts(
         let mut named = vec![0u64; nnamed as usize];
         let mut time_dirty = false;
         NamedPartsHostState::call(|eb| {
-            sift_f2b_np_fill_inputs(
-                p.cast(),
-                plan.cast(),
-                meta.cast(),
-                cparts.as_mut_ptr(),
-                gens.as_mut_ptr(),
-                named.as_mut_ptr(),
-                &mut time_dirty,
-                eb,
-            )
+            sift_f2b_np_fill_inputs(SiftF2bNpFillInputsArgs {
+                p_ptr: p.cast(),
+                plan_ptr: plan.cast(),
+                m_ptr: meta.cast(),
+                partitions: cparts.as_mut_ptr(),
+                gens: gens.as_mut_ptr(),
+                named: named.as_mut_ptr(),
+                time_dirty: &mut time_dirty,
+                _err: eb,
+            })
         })?;
         let partitions: Vec<PlanPartition> = cparts
             .iter()
@@ -315,16 +317,16 @@ unsafe fn run_named_parts(
         };
         let r = resolve_named_parts(&mut state, &partitions, &gens, &named)?;
         NamedPartsHostState::call(|eb| {
-            sift_f2b_np_finish(
-                p.cast(),
-                r.missing,
-                r.skipped,
-                r.bridged,
-                state.pinned,
-                state.mask.want,
-                &mut state.dead,
-                eb,
-            )
+            sift_f2b_np_finish(SiftF2bNpFinishArgs {
+                p_ptr: p.cast(),
+                missing: r.missing,
+                skipped: r.skipped,
+                bridged: r.bridged,
+                pinned: state.pinned,
+                mask_want: state.mask.want,
+                dead: &mut state.dead,
+                err: eb,
+            })
         })?;
         *missing_out = r.missing;
         Ok(())

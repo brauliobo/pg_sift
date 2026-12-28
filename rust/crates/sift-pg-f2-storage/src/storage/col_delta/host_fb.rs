@@ -2,10 +2,10 @@ use crate::f2::manifest::col_delta::sift_col_delta_decode_col;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStage};
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartSpec};
 use crate::f2::storage::col_delta::{
-    CD_ATT_TID_REMAP, CD_COMPAT_NATIVE_MVCC, CMetaCommon, check_interrupts, run_pg,
-    sift_cd_pg_col_info, sift_cd_pg_host_load_info_try, sift_cd_pg_part_spec_clone_try,
-    sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try,
-    sift_cd_pg_vis_filter,
+    CD_ATT_TID_REMAP, CD_COMPAT_NATIVE_MVCC, CMetaCommon, SiftCdPgHostLoadInfoTryArgs,
+    check_interrupts, run_pg, sift_cd_pg_col_info, sift_cd_pg_host_load_info_try,
+    sift_cd_pg_part_spec_clone_try, sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try,
+    sift_cd_pg_restore_step_try, sift_cd_pg_vis_filter,
 };
 use crate::f2::storage::common::pg_alloc_in;
 use crate::f2::storage::l0::ops::CStageBy;
@@ -13,11 +13,11 @@ use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_pop_update;
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_get;
 use crate::host::sift_col_shred_reset_keys;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
     vis_ctx: *mut c_void,
     tidx: *const c_void,
@@ -65,16 +65,16 @@ unsafe fn host_load_options_impl(
             (ptr::null(), ptr::null(), ptr::null(), ptr::null());
         let mut track = false;
         let mut eb = SiftErrBuf::default();
-        let st = sift_cd_pg_host_load_info_try(
+        let st = sift_cd_pg_host_load_info_try(SiftCdPgHostLoadInfoTryArgs {
             rel,
             cx,
-            &mut r_raw,
-            &mut f_raw,
-            &mut skip_s,
-            &mut tslice_s,
-            &mut track,
-            &mut eb,
-        );
+            r_out: &mut r_raw,
+            f_out: &mut f_raw,
+            skip_out: &mut skip_s,
+            tslice_out: &mut tslice_s,
+            track_out: &mut track,
+            err: &mut eb,
+        });
         sift_pg_base::pg::error::check_status(st, &eb)?;
         let mut schema = ptr::null();
         sift_cd_pg_col_info(
@@ -126,14 +126,14 @@ unsafe fn host_load_options_impl(
             sift_cd_pg_col_info(
                 ptr::null_mut(),
                 r_raw,
-                a as c_int,
+                a as i32,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 &mut is_json,
             );
             *leaf_attno.add(i) = a as i16;
-            *att_first.add(a) = i as c_int;
+            *att_first.add(a) = i as i32;
             st_ref.has_jsonb = st_ref.has_jsonb || is_json;
         }
         st_ref.att_first = att_first;
@@ -218,13 +218,13 @@ pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
         );
         for c in 0..st.ncols.max(0) as usize {
             if *st.key_leaf.add(c)
-                && (*st.key_attno.add(c) as c_int) == attno
+                && (*st.key_attno.add(c) as i32) == attno
                 && (*st.key_len.add(c) as usize) == want.len()
             {
                 let kp = *st.key_name.add(c);
                 if !kp.is_null() && core::slice::from_raw_parts(kp.cast::<u8>(), want.len()) == want
                 {
-                    return c as c_int;
+                    return c as i32;
                 }
             }
         }
@@ -281,7 +281,7 @@ unsafe fn restore_rows_impl(
             check_interrupts()?;
             let (new_tid, old_tid, by) = if cd.is_null() {
                 let mut ntid = 0u64;
-                let mut by: CStageBy = zeroed();
+                let mut by: CStageBy = FromZeros::new_zeroed();
                 let mut popped = false;
                 sift_r3_stage_pop_update(st, &mut ntid, &mut by, &mut popped)?;
                 if !popped {

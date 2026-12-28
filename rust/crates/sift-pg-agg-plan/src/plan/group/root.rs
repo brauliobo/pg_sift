@@ -105,7 +105,7 @@ pub fn sift_rs_stats_misses_reset() {
     ROLLUP_MISS_TABLE.with(|cell| cell.borrow_mut().clear());
 }
 pub fn sift_rs_stats_misses_count() -> c_int {
-    ROLLUP_MISS_TABLE.with(|cell| cell.borrow().len() as c_int)
+    ROLLUP_MISS_TABLE.with(|cell| cell.borrow().len() as i32)
 }
 pub unsafe fn sift_rs_stats_misses_sorted_order(order_out: *mut c_int, max_n: c_int) -> c_int {
     let cap = max_n.max(0) as usize;
@@ -114,9 +114,9 @@ pub unsafe fn sift_rs_stats_misses_sorted_order(order_out: *mut c_int, max_n: c_
         let sorted = cell.borrow().sorted_indices();
         let n = sorted.len().min(dst.len());
         for i in 0..n {
-            dst[i] = sorted[i] as c_int;
+            dst[i] = sorted[i] as i32;
         }
-        n as c_int
+        n as i32
     })
 }
 fn copy_c_string(src: &str, dst: &mut [u8]) {
@@ -133,19 +133,34 @@ unsafe fn write_opt<T>(ptr: *mut T, val: T) {
         *p = val;
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsStatsMissGetArgs {
+    pub idx: c_int,
+    pub rel_out: *mut u32,
+    pub table_out: *mut u32,
+    pub fixable_out: *mut bool,
+    pub index_only_out: *mut bool,
+    pub scans_out: *mut i64,
+    pub units_out: *mut i64,
+    pub slug_buf: *mut c_char,
+    pub slug_cap: usize,
+    pub advice_buf: *mut c_char,
+    pub advice_cap: usize,
+}
 pub unsafe fn sift_rs_stats_miss_get(
-    idx: c_int,
-    rel_out: *mut u32,
-    table_out: *mut u32,
-    fixable_out: *mut bool,
-    index_only_out: *mut bool,
-    scans_out: *mut i64,
-    units_out: *mut i64,
-    slug_buf: *mut c_char,
-    slug_cap: usize,
-    advice_buf: *mut c_char,
-    advice_cap: usize,
+    SiftRsStatsMissGetArgs {
+        idx,
+        rel_out,
+        table_out,
+        fixable_out,
+        index_only_out,
+        scans_out,
+        units_out,
+        slug_buf,
+        slug_cap,
+        advice_buf,
+        advice_cap,
+    }: SiftRsStatsMissGetArgs,
 ) -> bool {
     if idx < 0 {
         return false;

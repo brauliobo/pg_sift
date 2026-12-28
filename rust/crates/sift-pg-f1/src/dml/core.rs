@@ -159,14 +159,14 @@ pub(crate) fn dir_backpressure_rs(st: *const sift_abi::HostTableState) -> bool {
     }
     let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
     let nsegs: c_int = unsafe { rd_at(dir, dir_off::NSEGS) };
-    let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
+    let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as i32;
     nsegs * 100 > max_segs * bp
 }
 #[inline]
 pub(crate) fn dir_pressure_rs(st: *const sift_abi::HostTableState) -> bool {
     let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
     let nsegs: c_int = unsafe { rd_at(dir, dir_off::NSEGS) };
-    let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
+    let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as i32;
     nsegs * 2 >= max_segs
 }
 #[inline]
@@ -322,7 +322,7 @@ pub(crate) fn refresh_full_rs(
     let dir_ver = tbl_q(Q_F1_DIR_FIELDS, dir, ptr::null(), 2) as u32;
     unsafe {
         wr_at(st, rel_off::WBUF, wbuf);
-        wr_at(st, rel_off::NWBUF, n as c_int);
+        wr_at(st, rel_off::NWBUF, n as i32);
         wr_at(st, rel_off::WBUF_VER, dir_ver);
         if !old_wbuf.is_null() {
             pfree(old_wbuf.cast());
@@ -470,7 +470,7 @@ fn create_wbuf_rs(
     loop {
         let dir = active_lock_reload_dir(rel, st)?;
         let nsegs: c_int = unsafe { rd_at(dir, dir_off::NSEGS) };
-        let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
+        let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as i32;
         let act = find_open_wbuf(dir);
         let act_gen = act.map_or(0, |x| x.1);
         if act_gen == seen {
@@ -494,7 +494,7 @@ fn create_wbuf_rs(
                 )?;
                 let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
                 let lkb = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
-                let mb = ((max_segs - 2) as u64 * (lkb as u64) / 1024) as c_int;
+                let mb = ((max_segs - 2) as u64 * (lkb as u64) / 1024) as i32;
                 return Err(raise_pg_err(
                     TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
                     &format!("sift_table \"{rname}\" has {nsegs} segments"),
@@ -543,7 +543,7 @@ fn create_wbuf_rs(
                 let hdr_vcap = vcap;
                 #[cfg(feature = "testing")]
                 let hdr_vcap = if lkb < SIFT_TBL_WBUF_MIN_KB {
-                    vcap.min(((lkb * 1024 / BLCKSZ as c_int).max(1)) as u32)
+                    vcap.min(((lkb * 1024 / BLCKSZ as i32).max(1)) as u32)
                 } else {
                     vcap
                 };
@@ -725,15 +725,27 @@ pub(super) fn extend_wbuf_rs(
     unsafe { UnlockReleaseBuffer(next_buf) };
     Ok((blk, lk.vblock))
 }
+pub(crate) struct AppendRsArgs<'a0> {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) st: *mut sift_abi::HostTableState,
+    pub(crate) mtup: *mut c_void,
+    pub(crate) xmin: u32,
+    pub(crate) cmin: u32,
+    pub(crate) token: u32,
+    pub(crate) tid_out: &'a0 mut CItemPointerData,
+    pub(crate) update: *mut c_void,
+}
 pub(crate) fn append_rs(
-    rel: *mut sift_abi::HostRel,
-    st: *mut sift_abi::HostTableState,
-    mtup: *mut c_void,
-    xmin: u32,
-    cmin: u32,
-    token: u32,
-    tid_out: &mut CItemPointerData,
-    update: *mut c_void,
+    AppendRsArgs {
+        rel,
+        st,
+        mtup,
+        xmin,
+        cmin,
+        token,
+        tid_out,
+        update,
+    }: AppendRsArgs<'_>,
 ) -> Result<(), SiftError> {
     let t_len = tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, mtup, ptr::null(), 0) as u32;
     let mut rec = CSiftTblRec {

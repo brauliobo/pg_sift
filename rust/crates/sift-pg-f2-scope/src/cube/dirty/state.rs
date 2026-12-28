@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_scope_fold_repair(
     repair: &mut SiftScopeCubeAccC,
     src: *mut SiftScopeCubeAccC,
@@ -268,18 +269,31 @@ pub(super) unsafe fn load_node_months(
         Ok(ok)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aScopeLoadL1NodeStateArgs<'a0> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) nd: *const SiftScopeL1NodeC,
+    pub(crate) l1_sh: SiftScopeShapeC,
+    pub(crate) dual_excl: bool,
+    pub(crate) all: *mut SiftScopeCubeAccC,
+    pub(crate) months: *mut SiftScopeMonthTableC,
+    pub(crate) days: *mut SiftScopeDayTableC,
+    pub(crate) excl: *mut SiftKeySubStateC,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
-    old: *const SiftScopeMetaC,
-    nd: *const SiftScopeL1NodeC,
-    l1_sh: SiftScopeShapeC,
-    dual_excl: bool,
-    all: *mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
-    excl: *mut SiftKeySubStateC,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScopeLoadL1NodeStateArgs {
+        old,
+        nd,
+        l1_sh,
+        dual_excl,
+        all,
+        months,
+        days,
+        excl,
+        ok_out,
+        err,
+    }: SiftRsF2aScopeLoadL1NodeStateArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let (oldr, ndr) = (&*old, &*nd);
@@ -391,20 +405,12 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             *ok_out = false;
             (&*old, &*r)
         };
-        let mut all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut all: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut have = false;
-        let st = sift_f2a_scope_key_cube(
-            old,
-            r,
-            SIFT_SCOPE_NO_MONTH,
-            all.as_mut_ptr(),
-            &mut have,
-            err,
-        );
+        let st = sift_f2a_scope_key_cube(old, r, SIFT_SCOPE_NO_MONTH, &raw mut all, &mut have, err);
         if !st.is_ok() || !have {
             return st;
         }
-        let all = all.assume_init();
         let has_time = oldr.hdr.time_leaf >= 0;
         let dual_excl = (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;

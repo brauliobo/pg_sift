@@ -1,9 +1,11 @@
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::manifest::core_ext_vis::CSiftVisF2Guard;
 #[repr(C)]
 struct ProjectionSeek {
     keys: sift_pg_agg_exec::f2_proj::CSiftKeySpec,
     plan: sift_pg_table::types::CSiftKeyPlan,
 }
+sift_pg_base::from_zeros!(ProjectionSeek);
 const _: () = assert!(core::mem::size_of::<ProjectionSeek>() == 1392);
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_mcxt_switch, f2_op_err, f2_palloc_in, sift_f2as_attr_info,
@@ -70,7 +72,7 @@ pub unsafe fn sift_r3_pg_sort_ios_fill_slot(
             if cell.isnull {
                 *vals.add(at) = 0;
             } else {
-                let mut ar = SiftF2AsPgReq::default().i(1, at as c_int).p(0, td);
+                let mut ar = SiftF2AsPgReq::default().i(1, at as i32).p(0, td);
                 if sift_f2as_attr_info(&mut ar, err) != SiftStatus::Ok {
                     return false;
                 }
@@ -306,7 +308,7 @@ pub unsafe fn sift_r3_pg_sort_cursor_step(
         for i in 0..nlay.max(0) as usize {
             let lf: c_int = i32::from((*part_spec).lay[i].leaf);
             let mut cr = SiftF2AsPgReq::sub(3)
-                .i(1, i as c_int)
+                .i(1, i as i32)
                 .i(2, r)
                 .ptrs((rows, row_out.add(lf as usize)));
             if f2_op_err(8, &mut cr, err) != SiftStatus::Ok {
@@ -375,15 +377,27 @@ pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: &mut CPr
         };
     }
 }
+pub(crate) struct SiftR3PgSortCtxAllocOpenArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) h: *const c_void,
+    pub(crate) q: *const sift_pg_agg_exec::f2_proj::CSiftAggProjQuery,
+    pub(crate) ctx_out: &'a0 mut *mut c_void,
+    pub(crate) cv_out: &'a1 mut CProjCtxView,
+    pub(crate) ch_out: &'a2 mut sift_pg_agg_exec::f2_proj::CSiftAggProjChoice,
+    pub(crate) src_out: &'a3 mut *const c_void,
+    pub(crate) sv_out: &'a4 mut CProjSrcView,
+    pub(crate) err: &'a5 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
-    h: *const c_void,
-    q: *const sift_pg_agg_exec::f2_proj::CSiftAggProjQuery,
-    ctx_out: &mut *mut c_void,
-    cv_out: &mut CProjCtxView,
-    ch_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjChoice,
-    src_out: &mut *const c_void,
-    sv_out: &mut CProjSrcView,
-    err: &mut SiftErrBuf,
+    SiftR3PgSortCtxAllocOpenArgs {
+        h,
+        q,
+        ctx_out,
+        cv_out,
+        ch_out,
+        src_out,
+        sv_out,
+        err,
+    }: SiftR3PgSortCtxAllocOpenArgs<'_, '_, '_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         let ctx = f2_palloc_in(ptr::null_mut(), 152, true, err);
@@ -577,15 +591,28 @@ pub unsafe fn sift_r3_pg_sort_open_read(
         r.p[2]
     }
 }
+#[derive(Debug)]
+pub struct SiftR3PgSortCursorOnSeekArgs<'a0, 'a1> {
+    pub read: *mut c_void,
+    pub pps: *const c_void,
+    pub spec: *const sift_pg_agg_exec::f2_proj::CSiftProjSpec,
+    pub preds: *const sift_pg_agg_exec::f2_proj::CSiftProjPred,
+    pub npreds: c_int,
+    pub seek_cx: *mut HostMemCtx,
+    pub seeked_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
-    read: *mut c_void,
-    pps: *const c_void,
-    spec: *const sift_pg_agg_exec::f2_proj::CSiftProjSpec,
-    preds: *const sift_pg_agg_exec::f2_proj::CSiftProjPred,
-    npreds: c_int,
-    seek_cx: *mut HostMemCtx,
-    seeked_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3PgSortCursorOnSeekArgs {
+        read,
+        pps,
+        spec,
+        preds,
+        npreds,
+        seek_cx,
+        seeked_out,
+        err,
+    }: SiftR3PgSortCursorOnSeekArgs<'_, '_>,
 ) -> *mut c_void {
     unsafe {
         let mut cr = SiftF2AsPgReq::default().p(0, read).p(1, pps.cast_mut());
@@ -594,7 +621,7 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
         }
         let cur = cr.p[2];
         let old = f2_mcxt_switch(seek_cx);
-        let mut seek: ProjectionSeek = core::mem::zeroed();
+        let mut seek: ProjectionSeek = FromZeros::new_zeroed();
         let ks_p = &raw mut seek.keys;
         let plan_p = &raw mut seek.plan;
         let mut spr = SiftF2AsPgReq::default()
@@ -638,16 +665,35 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
         }
     }
 }
+pub struct SiftR3PgSortScanRestArgs<'a0> {
+    pub h: *const c_void,
+    pub plan: *const c_void,
+    pub skip: *const u64,
+    pub nskip: c_int,
+    pub leaves: *const c_int,
+    pub nleaves: c_int,
+    pub cb: unsafe extern "C" fn(*mut c_void, u64, *const CSiftCell),
+    pub cb_arg: *mut c_void,
+    pub err: &'a0 mut SiftErrBuf,
+}
+impl core::fmt::Debug for SiftR3PgSortScanRestArgs<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftR3PgSortScanRestArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_r3_pg_sort_scan_rest(
-    h: *const c_void,
-    plan: *const c_void,
-    skip: *const u64,
-    nskip: c_int,
-    leaves: *const c_int,
-    nleaves: c_int,
-    cb: unsafe extern "C" fn(*mut c_void, u64, *const CSiftCell),
-    cb_arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftR3PgSortScanRestArgs {
+        h,
+        plan,
+        skip,
+        nskip,
+        leaves,
+        nleaves,
+        cb,
+        cb_arg,
+        err,
+    }: SiftR3PgSortScanRestArgs<'_>,
 ) -> bool {
     unsafe {
         let mut gr = SiftF2AsPgReq::default();
@@ -656,16 +702,18 @@ pub unsafe fn sift_r3_pg_sort_scan_rest(
         }
         let mut ok = false;
         let st = crate::proj::host_store::sift_r3_rs_agg_host_scan_rest(
-            h,
-            plan,
-            skip,
-            nskip,
-            leaves,
-            nleaves,
-            (cb as *const ()).cast(),
-            cb_arg,
-            &mut ok,
-            err,
+            crate::proj::host_store::SiftR3RsAggHostScanRestArgs {
+                h,
+                plan,
+                skip,
+                nskip,
+                leaves,
+                nleaves,
+                fn_cb: (cb as *const ()).cast(),
+                arg: cb_arg,
+                out: &mut ok,
+                err,
+            },
         );
         st == SiftStatus::Ok && ok
     }

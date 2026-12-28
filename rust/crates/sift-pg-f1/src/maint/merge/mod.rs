@@ -79,7 +79,7 @@ pub(crate) unsafe fn sift_rs_col_view_key_overlap(
         let partition: Vec<bool> = (0..n)
             .map(|i| sift_rs_maint_is_partition(imm.add(i)))
             .collect();
-        mark_key_overlap(&keys, &partition, after_build, over, key_over) as c_int
+        mark_key_overlap(&keys, &partition, after_build, over, key_over) as i32
     }
 }
 pub(crate) unsafe fn sift_rs_col_key_chain(

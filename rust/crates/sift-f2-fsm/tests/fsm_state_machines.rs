@@ -1,10 +1,11 @@
 //! Unit tests for safe-Rust FSM slab, directory, queue, sweep, and
 //! bulk-run state machines (`sift-f2-fsm`).
-#![allow(clippy::expect_used)]
 
 use sift_f2_fsm::coalesce::{extents_contain_block, sort_extents_and_max_end};
 use sift_f2_fsm::pages::{FsmChainPage, FsmListPage, FsmRootPage};
-use sift_f2_fsm::quarantine::{eval_struct_head_block, eval_tail_blocker, summarize_queue_extents};
+use sift_f2_fsm::quarantine::{
+    EvalStructHeadBlockArgs, eval_struct_head_block, eval_tail_blocker, summarize_queue_extents,
+};
 use sift_f2_fsm::slab::{
     SlabDirectory, bitmap_set_lowest, meta_below_reserve_raw, slab_dir_choose_take,
     slab_first_free, slab_flip_checked, slab_free_class, slab_init, slab_mark_allocated,

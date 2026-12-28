@@ -13,7 +13,9 @@ use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_maint_here_available;
 use crate::f2::storage::l0::ops::shard_dir::{
     CL0Flush, CL0ShardShm, sift_l0_flush_epoch, sift_r3_l0_flush_publish, sift_r3_l0_flush_seal,
 };
-use crate::f2::storage::l0::ops::slab::{sift_r3_l0_slab_read_full, sift_r3_l0_slab_write_part};
+use crate::f2::storage::l0::ops::slab::{
+    SiftR3L0SlabReadFullArgs, sift_r3_l0_slab_read_full, sift_r3_l0_slab_write_part,
+};
 use crate::f2::storage::l0::ops::{
     SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES, sift_f2_spec_key_sig,
 };
@@ -33,8 +35,9 @@ use core::sync::atomic::Ordering;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 unsafe fn hot_flush_commit_clear(rel: *mut HostRel, hf: &mut HotFlushCtx) -> Result<(), SiftError> {
-    let mut edit = unsafe { core::mem::zeroed::<CSiftManifestEdit>() };
+    let mut edit = <CSiftManifestEdit as FromZeros>::new_zeroed();
     edit.part_id = hf.part_id;
     edit.key_lo = hf.key_lo;
     edit.set_l0_slab = true;
@@ -45,15 +48,27 @@ unsafe fn hot_flush_commit_clear(rel: *mut HostRel, hf: &mut HotFlushCtx) -> Res
     edit.committed = &mut hf.committed;
     manifest_commit_inner(rel, &edit).map(|_| ())
 }
-unsafe fn hot_flush_read_write_part(
+struct HotFlushReadWritePartArgs<'a0, 'a1> {
     rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
-    rb: &mut *mut CRowBuf,
-    part: &mut CPartDesc,
+    rb: &'a0 mut *mut CRowBuf,
+    part: &'a1 mut CPartDesc,
     adm_ptr: *const c_void,
     budgeted_gate: bool,
+}
+unsafe fn hot_flush_read_write_part(
+    HotFlushReadWritePartArgs {
+        rel,
+        part_id,
+        anchor,
+        spec,
+        rb,
+        part,
+        adm_ptr,
+        budgeted_gate,
+    }: HotFlushReadWritePartArgs<'_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
@@ -69,12 +84,14 @@ unsafe fn hot_flush_read_write_part(
                 (*rb).cast(),
                 spec,
                 ptr::null_mut(),
-                0,
-                ptr::null(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                output,
-                eb,
+                SiftR3L0SlabReadFullArgs {
+                    tid: 0,
+                    want_cols: ptr::null(),
+                    pages: ptr::null_mut(),
+                    npages: ptr::null_mut(),
+                    out: output,
+                    err: eb,
+                },
             )
         })?;
         if budgeted_gate {
@@ -93,7 +110,36 @@ unsafe fn hot_flush_read_write_part(
         Ok(adm)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0HotFlushBodyTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub anchor: u32,
+    pub started: *const u64,
+    pub admitted_out: &'a0 mut bool,
+    pub has_part_out: &'a1 mut bool,
+    pub part_out: &'a2 mut CPartDesc,
+    pub err: &'a3 mut SiftErrBuf,
+}
+impl<'a0, 'a1, 'a2, 'a3> SiftR3L0HotFlushBodyTryArgs<'a0, 'a1, 'a2, 'a3> {
+    #[inline(always)]
+    pub fn new(
+        anchor: u32,
+        started: *const u64,
+        admitted_out: &'a0 mut bool,
+        has_part_out: &'a1 mut bool,
+        part_out: &'a2 mut CPartDesc,
+        err: &'a3 mut SiftErrBuf,
+    ) -> Self {
+        Self {
+            anchor,
+            started,
+            admitted_out,
+            has_part_out,
+            part_out,
+            err,
+        }
+    }
+}
+
 pub unsafe fn sift_r3_l0_hot_flush_body_try(
     t: *mut c_void,
     shm: *mut c_void,
@@ -101,12 +147,14 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
     part_id: u64,
     key_lo: *const u8,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
-    anchor: u32,
-    started: *const u64,
-    admitted_out: &mut bool,
-    has_part_out: &mut bool,
-    part_out: &mut CPartDesc,
-    err: &mut SiftErrBuf,
+    SiftR3L0HotFlushBodyTryArgs {
+        anchor,
+        started,
+        admitted_out,
+        has_part_out,
+        part_out,
+        err,
+    }: SiftR3L0HotFlushBodyTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *admitted_out = false;
@@ -116,7 +164,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                 rel,
                 part_id,
                 key_lo,
-                part: core::mem::zeroed(),
+                part: FromZeros::new_zeroed(),
                 has_part: false,
                 seal_committed: false,
                 committed: false,
@@ -127,7 +175,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                 started: if started.is_null() { 0 } else { *started },
                 stamp: DirFlushStamp::default(),
             };
-            let mut h = CHrefIo::zeroed();
+            let mut h = CHrefIo::zero();
             sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
             let old_cx = sift_r3_mcxt_current();
             let budgeted = !started.is_null();
@@ -136,16 +184,16 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
             let mut rb = ptr::null_mut();
             if shm.is_null() && !budgeted {
                 let run = (|| -> Result<(), SiftError> {
-                    let adm = hot_flush_read_write_part(
+                    let adm = hot_flush_read_write_part(HotFlushReadWritePartArgs {
                         rel,
                         part_id,
                         anchor,
                         spec,
-                        &mut rb,
-                        &mut hf.part,
-                        ptr::null(),
-                        false,
-                    )?;
+                        rb: &mut rb,
+                        part: &mut hf.part,
+                        adm_ptr: ptr::null(),
+                        budgeted_gate: false,
+                    })?;
                     *admitted_out = adm;
                     if adm {
                         hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
@@ -219,20 +267,20 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                     if !budgeted {
                         hot_gate(0)?;
                     }
-                    let adm = hot_flush_read_write_part(
+                    let adm = hot_flush_read_write_part(HotFlushReadWritePartArgs {
                         rel,
                         part_id,
                         anchor,
                         spec,
-                        &mut rb,
-                        &mut hf.part,
-                        if budgeted {
+                        rb: &mut rb,
+                        part: &mut hf.part,
+                        adm_ptr: if budgeted {
                             (&raw const adm_cfg).cast()
                         } else {
                             ptr::null()
                         },
-                        budgeted,
-                    )?;
+                        budgeted_gate: budgeted,
+                    })?;
                     *admitted_out = adm;
                     if adm {
                         hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;

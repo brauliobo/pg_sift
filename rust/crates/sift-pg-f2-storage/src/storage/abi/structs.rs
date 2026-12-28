@@ -32,6 +32,7 @@ pub struct CSiftColIn {
     pub _pad4: [u8; 7],
     pub promo: *const CColPromo,
 }
+sift_pg_base::from_zeros!(CSiftColIn);
 pub use sift_pg_col::host::types::{CSiftF2PartPin, CSiftPart};
 /// C-ABI mirror of `SiftRows` (`src/col/granule/granule.h`, 320 bytes).
 #[repr(C)]
@@ -91,6 +92,7 @@ pub struct CSiftRows {
     pub _pad8: u32,
     pub admission: *const c_void,
 }
+sift_pg_base::from_zeros!(CSiftRows);
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/preagg/v2.h`, 176 bytes).
 pub use crate::abi::sift_types::CSiftPartSpec;
 pub use sift_pg_table::types::{CSiftColRemap, CSiftPartitionEntry, CSiftRowBuf};
@@ -105,6 +107,7 @@ pub struct CSiftManifestRead {
     pub path_hi: u32,
     pub _pad0: u32,
 }
+sift_pg_base::from_zeros!(CSiftManifestRead);
 /// C-ABI mirror of `SiftL0Flush` (`src/col/f2/l0/shard_dir.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -239,6 +242,7 @@ pub struct CSiftEpochSink {
     pub ht_cap: c_int,
     pub _pad0: u32,
 }
+sift_pg_base::from_zeros!(CSiftEpochSink);
 pub use crate::f2::storage::compact::runner::pg_try::CSiftCompactIn;
 /// C-ABI mirror of `SiftHybridOutGran` (`src/col/f2/journal.h`, 344 bytes).
 #[repr(C)]
@@ -282,6 +286,7 @@ pub struct CSiftHybridOutGran {
     pub derived_sec: *const c_void,
     pub derived_len: u64,
 }
+sift_pg_base::from_zeros!(CSiftHybridOutGran);
 /// C-ABI mirror of `SiftHybClassItem` (`src/col/f2/journal.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -344,6 +349,7 @@ pub struct CSiftHybridCtx {
     pub draft: *mut c_void,
     pub corr_buf: *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftHybridCtx);
 /// C-ABI mirror of `SiftTransformEvent` (`src/col/f2/journal.h`, 80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -400,6 +406,7 @@ pub struct CSiftTransformEventView {
     pub _pad1: u32,
     pub corr_backing: *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftTransformEventView);
 /// C-ABI mirror of `SiftCompactLineageSrc` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut sift_abi::HostRel) -> *mut
             let l = layout_of_rs(rel, st.cast())?;
             let cur = (*l).schema;
             let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
-            let natts = crate::table::f2::leaf_fast::natts(desc)? as c_int;
+            let natts = crate::table::f2::leaf_fast::natts(desc)? as i32;
             let lay = pg_alloc_in(ptr::null_mut(), src_off::LAYOUT_SIZE, true)?;
             ptr::write_bytes(lay.cast::<u8>(), 0, src_off::LAYOUT_SIZE);
             wr_at::<u32>(
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut sift_abi::HostRel) -> *mut
             wr_at(lay, src_off::LAYOUT_ATTEXPRS, attexprs);
             wr_at(lay, src_off::LAYOUT_ATTALIAS, attalias);
             let nleaves = (rd_at::<c_int>(cur, col_off::SCHEMA_NCOLS) - 1).max(0) as usize;
-            wr_at::<c_int>(lay, src_off::LAYOUT_NLEAVES, nleaves as c_int);
+            wr_at::<c_int>(lay, src_off::LAYOUT_NLEAVES, nleaves as i32);
             let leaves = pg_alloc_in(ptr::null_mut(), nleaves.max(1) * src_off::LEAF_SIZE, true)?;
             ptr::write_bytes(leaves.cast::<u8>(), 0, nleaves.max(1) * src_off::LEAF_SIZE);
             wr_at(lay, src_off::LAYOUT_LEAF, leaves);
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut sift_abi::HostRel) -> *mut
                 } else {
                     INVALID_OID
                 };
-                wr_at::<c_int>(lf, src_off::LEAF_ID, i as c_int);
+                wr_at::<c_int>(lf, src_off::LEAF_ID, i as i32);
                 wr_at::<c_int>(lf, src_off::LEAF_ATTNO, c_int::from(attno));
                 wr_at::<c_int>(lf, src_off::LEAF_PARENT, -1);
                 wr_at::<c_int>(lf, src_off::LEAF_KIND, SCL_SCALAR);
@@ -310,7 +310,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                         wr_at::<i64>(absent[i].as_mut_ptr(), src_off::CONST_V, val);
                     }
                 }
-                let nwbuf_c = wbuf.len() as c_int;
+                let nwbuf_c = wbuf.len() as i32;
                 let wbuf_ptr = if wbuf.is_empty() {
                     ptr::null_mut()
                 } else {
@@ -499,7 +499,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_view_export(impl_ptr: *mut c_void, buf: 
         let dlen = dir_bytes_rs(t.dir);
         {
             let vh = &mut *buf.cast::<TblViewHdr>();
-            vh.nwbuf = t.wbuf.len() as c_int;
+            vh.nwbuf = t.wbuf.len() as i32;
             vh.dir_len = dlen;
             ptr::copy_nonoverlapping(
                 t.dir.cast::<u8>(),
@@ -572,17 +572,13 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
         };
         let sb_hi = sift_rs_f1_reader_wbuf_window(
             sp_ptr,
-            spans.len() as c_int,
+            spans.len() as i32,
             sb_lo,
             t.range_hi,
             u64::from(SIFT_SB_PAGES),
         );
-        let has_wb = sift_rs_f1_reader_wbuf_has(
-            sp_ptr,
-            spans.len() as c_int,
-            sb_lo,
-            u64::from(SIFT_SB_PAGES),
-        );
+        let has_wb =
+            sift_rs_f1_reader_wbuf_has(sp_ptr, spans.len() as i32, sb_lo, u64::from(SIFT_SB_PAGES));
         crate::dml::stor_direct::col_drop_batches(
             t.parts[0].src,
             u64::from(sb_lo),
@@ -605,7 +601,7 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
             } else {
                 t.wbuf.as_mut_ptr()
             };
-            let batch = wbuf_batch_rs(t.rel, t.st, wb_ptr, t.wbuf.len() as c_int, sb_lo, cx)?;
+            let batch = wbuf_batch_rs(t.rel, t.st, wb_ptr, t.wbuf.len() as i32, sb_lo, cx)?;
             let mut b_arr = [batch];
             let _ = crate::dml::stor_direct::col_add_batches(
                 1,
@@ -679,9 +675,9 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut c_void, unit: *mut c
                     sbs.push(p.unit.sb);
                 }
                 let bk = sift_rs_f1_reader_pick_part(
-                    opt_slice(have.as_ptr(), (nparts as c_int).max(0) as usize),
-                    opt_slice(sbs.as_ptr(), (nparts as c_int).max(0) as usize),
-                    nparts as c_int,
+                    opt_slice(have.as_ptr(), (nparts as i32).max(0) as usize),
+                    opt_slice(sbs.as_ptr(), (nparts as i32).max(0) as usize),
+                    nparts as i32,
                 );
                 if bk < 0 {
                     if t.win_hi < t.range_hi {
@@ -742,7 +738,6 @@ pub unsafe extern "C" fn sift_f1_tbl_dict_match(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f1_tbl_filter_text(
     impl_ptr: *mut c_void,
     unit: *const c_void,

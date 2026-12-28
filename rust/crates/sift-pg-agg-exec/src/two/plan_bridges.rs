@@ -1,4 +1,4 @@
-use crate::abi::bridges::sift_rs_two_xdim_keys_match;
+use crate::abi::bridges::{SiftRsTwoXdimKeysMatchArgs, sift_rs_two_xdim_keys_match};
 use crate::abi::spec::{
     CSiftAggCall, CSiftAggExplainStats, CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXDim,
     SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
@@ -8,10 +8,11 @@ use crate::unnest::plan::sift_agg_elem_int_bits;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::slice;
 use sift_agg_two::plan::{
-    TwoGenKeyMeta, star_keeps_fact, two_arm_scope_cost, two_bin_op_of_name, two_common_key_mask,
-    two_covers_all, two_explain_has_nonzero, two_ext_preserves_any_dim, two_gen_fits_generic_keys,
-    two_guard_blocks_dim, two_inner_spec_header_ok, two_map_inner_elem_agg, two_mapping_entity_dim,
-    two_plan_header_ok,
+    TwoCoversAllArgs, TwoExplainHasNonzeroArgs, TwoGenKeyMeta, TwoInnerSpecHeaderOkArgs,
+    TwoPlanHeaderOkArgs, star_keeps_fact, two_arm_scope_cost, two_bin_op_of_name,
+    two_common_key_mask, two_covers_all, two_explain_has_nonzero, two_ext_preserves_any_dim,
+    two_gen_fits_generic_keys, two_guard_blocks_dim, two_inner_spec_header_ok,
+    two_map_inner_elem_agg, two_mapping_entity_dim, two_plan_header_ok,
 };
 /// C-ABI mirror of `TwoGenKeyMeta` (`src/agg/two/cost.c`).
 #[repr(C)]
@@ -70,7 +71,7 @@ pub unsafe fn sift_rs_two_memo_find(memo: *const CTwoSummaryMemo, sum_oid: u32) 
     let n = m.n.clamp(0, 32) as usize;
     for j in 0..n {
         if m.oid[j] == sum_oid {
-            return j as c_int;
+            return j as i32;
         }
     }
     -1
@@ -124,18 +125,18 @@ pub fn sift_rs_two_accum_arm_stats(ex: &mut CSiftAggExplainStats, st: &CSiftAggS
 }
 pub unsafe fn sift_rs_two_explain_has_stats(ex: *const CSiftAggExplainStats) -> bool {
     unsafe { ex.as_ref() }.is_some_and(|e| {
-        two_explain_has_nonzero(
-            e.grans_scanned,
-            e.grans_pruned_zone,
-            e.grans_pruned_skip,
-            e.grans_pruned_search,
-            e.grans_pruned_dict,
-            e.grans_pruned_router,
-            e.grans_preagg,
-            e.spill_count,
-            e.peak_mem_bytes,
-            e.budget_mem_bytes,
-        )
+        two_explain_has_nonzero(TwoExplainHasNonzeroArgs {
+            grans_scanned: e.grans_scanned,
+            grans_pruned_zone: e.grans_pruned_zone,
+            grans_pruned_skip: e.grans_pruned_skip,
+            grans_pruned_search: e.grans_pruned_search,
+            grans_pruned_dict: e.grans_pruned_dict,
+            grans_pruned_router: e.grans_pruned_router,
+            grans_preagg: e.grans_preagg,
+            spill_count: e.spill_count,
+            peak_mem_bytes: e.peak_mem_bytes,
+            budget_mem_bytes: e.budget_mem_bytes,
+        })
     })
 }
 pub unsafe fn sift_rs_two_star_dims_compat(
@@ -151,8 +152,8 @@ pub unsafe fn sift_rs_two_star_dims_compat(
             return false;
         }
         let (xe, ye) = (&*x, &*y);
-        let nx = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
-        let ny = ye.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
+        let nx = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
+        let ny = ye.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
         if (npa as usize) < nx || (npb as usize) < ny {
             return false;
         }
@@ -174,7 +175,7 @@ pub unsafe fn sift_rs_two_star_dims_compat(
                 if ((matched >> j) & 1) != 0 || !ye.on[j].is_null() {
                     continue;
                 }
-                if !(compat_cb(cb_ctx, d as c_int, j as c_int)) {
+                if !(compat_cb(cb_ctx, d as i32, j as i32)) {
                     continue;
                 }
                 matched |= 1u32 << j;
@@ -279,24 +280,24 @@ pub unsafe fn sift_two_xdim_keys_match(
     }
     unsafe {
         let (a, b) = (&*xd, &*yd);
-        sift_rs_two_xdim_keys_match(
-            a.mode,
-            b.mode,
-            a.nkeys,
-            b.nkeys,
-            a.null_safe,
-            b.null_safe,
-            star_keeps_fact(a.mode),
+        sift_rs_two_xdim_keys_match(SiftRsTwoXdimKeysMatchArgs {
+            x_mode: a.mode,
+            y_mode: b.mode,
+            x_nkeys: a.nkeys,
+            y_nkeys: b.nkeys,
+            x_null_safe: a.null_safe,
+            y_null_safe: b.null_safe,
+            keeps_fact: star_keeps_fact(a.mode),
             require_plain_attr,
-            a.kx.as_ptr(),
-            b.kx.as_ptr(),
-            a.fsrc.as_ptr(),
-            b.fsrc.as_ptr(),
-            a.fatt.as_ptr(),
-            b.fatt.as_ptr(),
-            a.ftype.as_ptr(),
-            b.ftype.as_ptr(),
-        )
+            x_kx: a.kx.as_ptr(),
+            y_kx: b.kx.as_ptr(),
+            x_fsrc: a.fsrc.as_ptr(),
+            y_fsrc: b.fsrc.as_ptr(),
+            x_fatt: a.fatt.as_ptr(),
+            y_fatt: b.fatt.as_ptr(),
+            x_ftype: a.ftype.as_ptr(),
+            y_ftype: b.ftype.as_ptr(),
+        })
     }
 }
 pub unsafe fn sift_rs_two_inner_header_ok(
@@ -309,26 +310,26 @@ pub unsafe fn sift_rs_two_inner_header_ok(
         return false;
     }
     let sp = unsafe { &*inner };
-    two_inner_spec_header_ok(
+    two_inner_spec_header_ok(TwoInnerSpecHeaderOkArgs {
         allow_ext,
         allow_month,
         allow_vqual,
-        sp.nfilters,
-        sp.nbins,
-        sp.nfuncs,
-        sp.nderive,
-        sp.nsets,
-        !sp.text_queries.is_null(),
-        !sp.jsonqual.is_null(),
-        !sp.vqual.is_null(),
-        !sp.genref.is_null(),
-        sp.constant_groups,
-        sp.lock_k as i32,
-        sp.rows,
-        sp.affine,
-        sp.tid_range,
-        !sp.indexqual.is_null(),
-    )
+        nfilters: sp.nfilters,
+        nbins: sp.nbins,
+        nfuncs: sp.nfuncs,
+        nderive: sp.nderive,
+        nsets: sp.nsets,
+        has_text_queries: !sp.text_queries.is_null(),
+        has_jsonqual: !sp.jsonqual.is_null(),
+        has_vqual: !sp.vqual.is_null(),
+        has_genref: !sp.genref.is_null(),
+        constant_groups: sp.constant_groups,
+        lock_k: sp.lock_k as i32,
+        rows: sp.rows,
+        affine: sp.affine,
+        tid_range: sp.tid_range,
+        has_indexqual: !sp.indexqual.is_null(),
+    })
 }
 pub unsafe fn sift_rs_two_elem_cols_ok(x: *const CSiftAggExt) -> bool {
     use crate::consts::SIFT_AGG_ORD_LEAF;
@@ -341,7 +342,7 @@ pub unsafe fn sift_rs_two_elem_cols_ok(x: *const CSiftAggExt) -> bool {
         for c in 0..nc {
             if xe.elem.col_leaf[c] == SIFT_AGG_ORD_LEAF
                 || xe.elem.col_kind[c]
-                || sift_agg_elem_int_bits(&xe.elem, c as c_int) > 0
+                || sift_agg_elem_int_bits(&xe.elem, c as i32) > 0
             {
                 return false;
             }
@@ -358,19 +359,19 @@ pub unsafe fn sift_rs_two_plan_header_ok(
         return false;
     }
     let (o, i) = unsafe { (&*outer, &*inner) };
-    two_plan_header_ok(
+    two_plan_header_ok(TwoPlanHeaderOkArgs {
         allow_ext,
-        o.naggs,
-        o.nkeys,
-        i.nkeys,
-        o.nfilters,
-        o.nbins,
-        o.nfuncs,
-        o.nsets,
-        o.nderive,
-        o.constant_groups,
-        o.lock_k as i32,
-    )
+        outer_naggs: o.naggs,
+        outer_nkeys: o.nkeys,
+        inner_nkeys: i.nkeys,
+        outer_nfilters: o.nfilters,
+        outer_nbins: o.nbins,
+        outer_nfuncs: o.nfuncs,
+        outer_nsets: o.nsets,
+        outer_nderive: o.nderive,
+        outer_constant_groups: o.constant_groups,
+        outer_lock_k: o.lock_k as i32,
+    })
 }
 pub fn sift_rs_two_map_inner_elem_agg(
     oa: &CSiftAggCall,
@@ -394,26 +395,21 @@ pub fn sift_rs_two_map_inner_elem_agg(
     *ecol_out = ecol;
     true
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsTwoCoversAllArgs {
+    pub inner_elem: u64,
+    pub common_elem: u64,
+    pub inner_rdim: u32,
+    pub common_rdim: u32,
+    pub inner_month: bool,
+    pub common_month: bool,
+    pub multi_in_collapses: bool,
+    pub outer_nsets: c_int,
+    pub lookup_group_pay: *const u32,
+    pub outer_lookup_pay: *const u32,
+}
 pub unsafe fn sift_rs_two_covers_all(
-    inner_elem: u64,
-    common_elem: u64,
-    inner_rdim: u32,
-    common_rdim: u32,
-    inner_month: bool,
-    common_month: bool,
-    multi_in_collapses: bool,
-    outer_nsets: c_int,
-    lookup_group_pay: *const u32,
-    outer_lookup_pay: *const u32,
-) -> bool {
-    let (gp, op) = unsafe {
-        (
-            opt_slice(lookup_group_pay, SIFT_STAR_MAX_DIMS),
-            opt_slice(outer_lookup_pay, SIFT_STAR_MAX_DIMS),
-        )
-    };
-    two_covers_all(
+    SiftRsTwoCoversAllArgs {
         inner_elem,
         common_elem,
         inner_rdim,
@@ -422,16 +418,35 @@ pub unsafe fn sift_rs_two_covers_all(
         common_month,
         multi_in_collapses,
         outer_nsets,
-        gp,
-        op,
-    )
+        lookup_group_pay,
+        outer_lookup_pay,
+    }: SiftRsTwoCoversAllArgs,
+) -> bool {
+    let (gp, op) = unsafe {
+        (
+            opt_slice(lookup_group_pay, SIFT_STAR_MAX_DIMS),
+            opt_slice(outer_lookup_pay, SIFT_STAR_MAX_DIMS),
+        )
+    };
+    two_covers_all(TwoCoversAllArgs {
+        inner_elem,
+        common_elem,
+        inner_rdim,
+        common_rdim,
+        inner_month,
+        common_month,
+        multi_in_collapses,
+        outer_nsets,
+        lookup_group_pay: gp,
+        outer_lookup_pay: op,
+    })
 }
 pub unsafe fn sift_rs_two_guard_blocks_dim(x: *const CSiftAggExt, d: c_int) -> bool {
     if x.is_null() || d < 0 {
         return false;
     }
     let xe = unsafe { &*x };
-    let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
+    let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
     let guards: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].guard_dims);
     two_guard_blocks_dim(&guards[..nd], d)
 }
@@ -444,7 +459,7 @@ pub unsafe fn sift_rs_two_cohort_xdims_match(x: *const CSiftAggExt, y: *const CS
         if xe.ndims != ye.ndims || xe.ndims < 0 {
             return false;
         }
-        let nd = xe.ndims.min(SIFT_STAR_MAX_DIMS as c_int) as usize;
+        let nd = xe.ndims.min(SIFT_STAR_MAX_DIMS as i32) as usize;
         for d in 0..nd {
             if !sift_two_xdim_keys_match(&xe.dim[d], &ye.dim[d], false) {
                 return false;

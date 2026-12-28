@@ -160,16 +160,29 @@ pub(crate) unsafe fn native_call_group_acc_fn(
         )
     }
 }
+#[derive(Debug)]
+pub struct LeafSortPutArgs<'a0> {
+    pub op: u32,
+    pub sub_op: u64,
+    pub sort: *mut c_void,
+    pub in_slot: *mut c_void,
+    pub n: i32,
+    pub values: *const u64,
+    pub isnull: *const bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn leaf_sort_put(
-    op: u32,
-    sub_op: u64,
-    sort: *mut c_void,
-    in_slot: *mut c_void,
-    n: i32,
-    values: *const u64,
-    isnull: *const bool,
-    err: &mut SiftErrBuf,
+    LeafSortPutArgs {
+        op,
+        sub_op,
+        sort,
+        in_slot,
+        n,
+        values,
+        isnull,
+        err,
+    }: LeafSortPutArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         leaf_void(

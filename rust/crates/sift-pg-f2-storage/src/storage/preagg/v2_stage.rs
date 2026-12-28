@@ -366,7 +366,7 @@ pub unsafe fn sift_preagg_build_fits(
         let nc = bld.plan.ncubes.max(0) as usize;
         let mut bytes = [0u64; SIFT_PREAGG_MAX_CUBES];
         for (k, slot) in bytes.iter_mut().enumerate().take(nc) {
-            *slot = build_cube_bytes(bld, k) + if k as c_int == grown { extra } else { 0 };
+            *slot = build_cube_bytes(bld, k) + if k as i32 == grown { extra } else { 0 };
         }
         sift_preagg_v2_bytes_fit(
             bld.plan.ncubes,

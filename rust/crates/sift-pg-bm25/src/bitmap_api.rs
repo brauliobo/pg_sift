@@ -5,10 +5,10 @@ use super::cursor_list::{
     sift_rs_ls_seek,
 };
 use super::cursor_ops::{
-    SiftCurHostOps, sift_rs_cur_and_seek, sift_rs_cur_andnot_seek, sift_rs_cur_count,
-    sift_rs_cur_gr_seek, sift_rs_cur_init_and, sift_rs_cur_init_andnot, sift_rs_cur_init_or,
-    sift_rs_cur_init_window, sift_rs_cur_or_seek, sift_rs_cur_peek_gid, sift_rs_cur_peek_pages,
-    sift_rs_cur_seek_eq, sift_rs_cur_tids,
+    SiftCurHostOps, SiftRsCurInitWindowArgs, sift_rs_cur_and_seek, sift_rs_cur_andnot_seek,
+    sift_rs_cur_count, sift_rs_cur_gr_seek, sift_rs_cur_init_and, sift_rs_cur_init_andnot,
+    sift_rs_cur_init_or, sift_rs_cur_init_window, sift_rs_cur_or_seek, sift_rs_cur_peek_gid,
+    sift_rs_cur_peek_pages, sift_rs_cur_seek_eq, sift_rs_cur_tids,
 };
 use super::{SiftCur, sift_k};
 use crate::host::{pg_raise_err, sift_codec_corrupt};
@@ -210,7 +210,18 @@ pub(crate) unsafe fn sift_cur_window(
     locate: Option<unsafe extern "C" fn(*mut SiftCur, u32, u32) -> u32>,
     read: Option<unsafe extern "C" fn(*mut SiftCur, u64, u32) -> *const u8>,
 ) {
-    unsafe { sift_rs_cur_init_window(c, ng, total, plen, buf, locate, read, Some(gr_seek)) };
+    unsafe {
+        sift_rs_cur_init_window(SiftRsCurInitWindowArgs {
+            c,
+            ng,
+            total,
+            plen,
+            buf,
+            locate,
+            read,
+            gr_seek_fn: Some(gr_seek),
+        })
+    };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_blob(c: *mut SiftCur, blob: *const u8, len: usize, buf: *mut u8) {

@@ -326,7 +326,7 @@ unsafe fn open_shard_locked(
         Some((l.area, cv, sh))
     }
 }
-unsafe fn mutate_impl(
+struct MutateImplArgs {
     loc: *mut CDHashLocal,
     key: *const c_void,
     hash: u64,
@@ -335,6 +335,18 @@ unsafe fn mutate_impl(
     mutate_fn: MutateFn,
     arg: *mut c_void,
     created: *mut bool,
+}
+unsafe fn mutate_impl(
+    MutateImplArgs {
+        loc,
+        key,
+        hash,
+        insert_if_missing,
+        shard_cap,
+        mutate_fn,
+        arg,
+        created,
+    }: MutateImplArgs,
 ) -> bool {
     unsafe {
         sift_pg_base::guard::write_opt(created, false);
@@ -387,16 +399,16 @@ pub unsafe fn sift_shm_dhash_mutate(
     created: *mut bool,
 ) -> bool {
     unsafe {
-        mutate_impl(
+        mutate_impl(MutateImplArgs {
             loc,
             key,
             hash,
             insert_if_missing,
-            0,
+            shard_cap: 0,
             mutate_fn,
             arg,
             created,
-        )
+        })
     }
 }
 pub unsafe fn sift_shm_dhash_insert_capped(
@@ -408,16 +420,16 @@ pub unsafe fn sift_shm_dhash_insert_capped(
     arg: *mut c_void,
 ) -> bool {
     unsafe {
-        mutate_impl(
+        mutate_impl(MutateImplArgs {
             loc,
             key,
             hash,
-            true,
+            insert_if_missing: true,
             shard_cap,
             mutate_fn,
             arg,
-            ptr::null_mut(),
-        )
+            created: ptr::null_mut(),
+        })
     }
 }
 pub(crate) unsafe fn sift_shm_dhash_take(

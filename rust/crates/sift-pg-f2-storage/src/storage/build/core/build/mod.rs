@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub mod exports;
 mod run;
 pub(crate) use self::run::build_sample_plan;
@@ -7,10 +8,10 @@ use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::core::commit::{
-    sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop,
-    sift_r3_f2_build_fuse_begin, sift_r3_f2_build_fuse_decide, sift_r3_f2_build_fuse_end,
-    sift_r3_f2_build_refresh_budget, sift_r3_f2_build_stage_begin, sift_r3_f2_build_stage_end,
-    sift_r3_f2_build_stage_merge, sift_r3_f2_build_stage_p1_summary,
+    SiftR3F2BuildStageBeginArgs, sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged,
+    sift_r3_f2_build_drop, sift_r3_f2_build_fuse_begin, sift_r3_f2_build_fuse_decide,
+    sift_r3_f2_build_fuse_end, sift_r3_f2_build_refresh_budget, sift_r3_f2_build_stage_begin,
+    sift_r3_f2_build_stage_end, sift_r3_f2_build_stage_merge, sift_r3_f2_build_stage_p1_summary,
     sift_r3_f2_build_stage_set_shared_codecs,
 };
 use crate::f2::storage::build::core::stage::{
@@ -112,6 +113,7 @@ pub struct CEpochSink {
     pub nbuckets: c_int,
     pub _rest: [u8; 36],
 }
+sift_pg_base::from_zeros!(CEpochSink);
 const _: () = assert!(core::mem::size_of::<CBuildGens>() == 24);
 const _: () = assert!(core::mem::size_of::<CBuildHand>() == 7808);
 const _: () = assert!(core::mem::size_of::<CColSample>() == 40);
@@ -269,14 +271,16 @@ pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
-                rb,
-                spec,
-                tier,
-                ptr::null_mut(),
-                ptr::null(),
-                false,
-                ptr::null_mut(),
-                &mut moved,
+                crate::f2::storage::l0::rowbuf::SiftR3RowbufClusterExArgs {
+                    rb,
+                    spec,
+                    tier,
+                    gate: ptr::null_mut(),
+                    orig_kinds: ptr::null(),
+                    allow_morton: false,
+                    cross_out: ptr::null_mut(),
+                    moved_out: &mut moved,
+                },
             )
         })
     }
@@ -303,13 +307,15 @@ pub unsafe fn sift_r3_bld_row_key_prefix(spec: &CPartSpec, cells: *const CCell, 
 }
 pub use crate::f2::storage::build::core::par::sift_r3_f2_build_par as sift_r3_bld_par_run_try;
 pub use crate::f2::storage::build::core::pg::build::{
-    sift_r3_bld_ambuild_after_ranges_try, sift_r3_bld_ambuild_epilogue_try,
-    sift_r3_bld_ambuild_prelude_try, sift_r3_bld_ambuild_setup_try, sift_r3_bld_ambuildempty_try,
-    sift_r3_bld_derived_view_end, sift_r3_bld_epoch_split_try, sift_r3_bld_f2_key_of_try,
-    sift_r3_bld_f2_progress_heap, sift_r3_bld_f2_progress_phase, sift_r3_bld_f2_progress_row,
-    sift_r3_bld_f2_progress_rows_flush, sift_r3_bld_f2_rel_try, sift_r3_bld_f2_row_try,
-    sift_r3_bld_forget_file_try, sift_r3_bld_gate_scan_try, sift_r3_bld_gate_write_try,
-    sift_r3_bld_info_flags, sift_r3_bld_manifest_commit_try, sift_r3_bld_manifest_new_gen_try,
+    SiftR3BldAmbuildEpilogueTryArgs, SiftR3BldAmbuildSetupTryArgs, SiftR3BldF2RowTryArgs,
+    SiftR3BldTableIndexScanTryArgs, sift_r3_bld_ambuild_after_ranges_try,
+    sift_r3_bld_ambuild_epilogue_try, sift_r3_bld_ambuild_prelude_try,
+    sift_r3_bld_ambuild_setup_try, sift_r3_bld_ambuildempty_try, sift_r3_bld_derived_view_end,
+    sift_r3_bld_epoch_split_try, sift_r3_bld_f2_key_of_try, sift_r3_bld_f2_progress_heap,
+    sift_r3_bld_f2_progress_phase, sift_r3_bld_f2_progress_row, sift_r3_bld_f2_progress_rows_flush,
+    sift_r3_bld_f2_rel_try, sift_r3_bld_f2_row_try, sift_r3_bld_forget_file_try,
+    sift_r3_bld_gate_scan_try, sift_r3_bld_gate_write_try, sift_r3_bld_info_flags,
+    sift_r3_bld_manifest_commit_try, sift_r3_bld_manifest_new_gen_try,
     sift_r3_bld_manifest_split_empty_try, sift_r3_bld_part_write_rows_try,
     sift_r3_bld_read_ended_try, sift_r3_bld_sample_plan_try, sift_r3_bld_sample_visit_try,
     sift_r3_bld_set_col_building, sift_r3_bld_stage_check_unique_try, sift_r3_bld_stats_monotonic,
@@ -361,7 +367,7 @@ unsafe fn commit_parts(b: CBuildPtr, parts: *const CPartDesc, n: c_int) -> Resul
             return Ok(());
         }
         let sp = &*(*b.splits()).add(*b_range(b) as usize);
-        let mut e: CManifestEdit = core::mem::zeroed();
+        let mut e: CManifestEdit = FromZeros::new_zeroed();
         e.part_id = sp.id;
         e.key_lo = sp.lo.as_ptr();
         e.add_parts = parts;

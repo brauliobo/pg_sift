@@ -28,6 +28,7 @@ use sift_pg_base::abi::consts::{SSP_EXACT, SSP_RANGE_LIST};
 use sift_pg_base::abi::consts_shared::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
 use sift_pg_base::guard;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColWTest;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_SETS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
@@ -59,13 +60,13 @@ const fn col_def_shape(d: &SiftColDef) -> u32 {
 }
 #[inline]
 pub(crate) fn zero_prune() -> CSiftColPrune {
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }
 #[inline]
 pub(crate) fn index_col(in_r: &CSiftAggInput, att: i16) -> c_int {
     for i in 0..(in_r.nkeys.max(0) as usize) {
         if in_r.keys[i] == att {
-            return i as c_int;
+            return i as i32;
         }
     }
     -1
@@ -136,20 +137,20 @@ unsafe fn net_ways(
         let mut args_or_vals: *mut c_void = ptr::null_mut();
         let mut nvals: c_int = 0;
         let mut info = [0u32; 3];
-        if !sift_pg_zones_eval_op(
-            9,
-            index.cast(),
-            q,
-            info.as_mut_ptr().cast(),
-            0,
-            0,
-            0,
-            0,
-            ptr::addr_of_mut!(is_or).cast(),
-            ptr::addr_of_mut!(args_or_vals).cast(),
-            ptr::addr_of_mut!(nvals).cast(),
-            &mut *err,
-        ) || err_failed(err)
+        if !sift_pg_zones_eval_op(crate::leaf::ops::zone_and_topn::SiftPgZonesEvalOpArgs {
+            op: 9,
+            a0: index.cast(),
+            b0: q,
+            c0: info.as_mut_ptr().cast(),
+            o0: 0,
+            o1: 0,
+            i0: 0,
+            d0: 0,
+            out0: ptr::addr_of_mut!(is_or).cast(),
+            out1: ptr::addr_of_mut!(args_or_vals).cast(),
+            out2: ptr::addr_of_mut!(nvals).cast(),
+            err: &mut *err,
+        }) || err_failed(err)
         {
             return false;
         }
@@ -174,20 +175,20 @@ unsafe fn net_ways(
             return false;
         }
         let mut strat: c_int = 0;
-        let _ = sift_pg_zones_eval_op(
-            8,
-            index.cast(),
-            ptr::null(),
-            ptr::null(),
-            opno,
-            0,
-            col,
-            0,
-            ptr::addr_of_mut!(strat).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut *err,
-        );
+        let _ = sift_pg_zones_eval_op(crate::leaf::ops::zone_and_topn::SiftPgZonesEvalOpArgs {
+            op: 8,
+            a0: index.cast(),
+            b0: ptr::null(),
+            c0: ptr::null(),
+            o0: opno,
+            o1: 0,
+            i0: col,
+            d0: 0,
+            out0: ptr::addr_of_mut!(strat).cast(),
+            out1: ptr::null_mut(),
+            out2: ptr::null_mut(),
+            err: &mut *err,
+        });
         return_on_error!(err, false);
         let shop = sift_col_shape_op(def, strat as u16);
         if shop == 0 {
@@ -243,7 +244,7 @@ unsafe fn net_test(
             guard::write_slice(kids, ways.as_ref());
             let mut z = zero_prune();
             z.any = true;
-            z.nkids = ways.len() as c_int;
+            z.nkids = ways.len() as i32;
             z.kids = kids;
             *out = z;
         }
@@ -268,22 +269,22 @@ pub(crate) unsafe fn star_zone_tests_impl(
         let mut key = [0i32; MAX_PUSHED_KEYS];
         let mut xdim = [ptr::null::<c_void>(); MAX_PUSHED_KEYS];
         let mut dim = [ptr::null::<c_void>(); MAX_PUSHED_KEYS];
-        let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] = core::mem::zeroed();
+        let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] = FromZeros::new_zeroed();
         let mut np: c_int = 0;
-        let _ = sift_pg_zones_eval_op(
-            10,
-            star,
-            att.as_mut_ptr().cast(),
-            xdim.as_mut_ptr().cast(),
-            0,
-            0,
-            0,
-            (push.as_mut_ptr().cast::<c_void>()) as usize as u64,
-            ptr::addr_of_mut!(np).cast(),
-            dim.as_mut_ptr().cast(),
-            key.as_mut_ptr().cast(),
-            &mut *err,
-        );
+        let _ = sift_pg_zones_eval_op(crate::leaf::ops::zone_and_topn::SiftPgZonesEvalOpArgs {
+            op: 10,
+            a0: star,
+            b0: att.as_mut_ptr().cast(),
+            c0: xdim.as_mut_ptr().cast(),
+            o0: 0,
+            o1: 0,
+            i0: 0,
+            d0: (push.as_mut_ptr().cast::<c_void>()) as usize as u64,
+            out0: ptr::addr_of_mut!(np).cast(),
+            out1: dim.as_mut_ptr().cast(),
+            out2: key.as_mut_ptr().cast(),
+            err: &mut *err,
+        });
         return_on_error!(err);
         let sch = &*schema;
         let defs = sch.cols;
@@ -367,23 +368,23 @@ pub(crate) unsafe fn zone_tests_impl(
         if zones.is_null() {
             return ptr::null();
         }
-        let mut in_b: Box<CSiftAggInput> = Box::new(core::mem::zeroed());
+        let mut in_b: Box<CSiftAggInput> = Box::new(FromZeros::new_zeroed());
         let mut estate: *mut sift_abi::PgExecutorState = ptr::null_mut();
         let mut params: *mut c_void = ptr::null_mut();
-        let table = sift_pg_zones_eval_op(
-            6,
-            host,
-            spec.cast(),
-            ptr::null(),
-            0,
-            0,
-            0,
-            0,
-            in_b.as_mut() as *mut CSiftAggInput as *mut c_void,
-            ptr::addr_of_mut!(estate).cast(),
-            ptr::addr_of_mut!(params).cast(),
-            &mut *err,
-        );
+        let table = sift_pg_zones_eval_op(crate::leaf::ops::zone_and_topn::SiftPgZonesEvalOpArgs {
+            op: 6,
+            a0: host,
+            b0: spec.cast(),
+            c0: ptr::null(),
+            o0: 0,
+            o1: 0,
+            i0: 0,
+            d0: 0,
+            out0: in_b.as_mut() as *mut CSiftAggInput as *mut c_void,
+            out1: ptr::addr_of_mut!(estate).cast(),
+            out2: ptr::addr_of_mut!(params).cast(),
+            err: &mut *err,
+        });
         return_on_error!(err, ptr::null());
         let mut cr: *const CSiftColRelPrefix = ptr::null();
         let mut meta = CF2ScanRelMeta::default();
@@ -392,20 +393,20 @@ pub(crate) unsafe fn zone_tests_impl(
                 return ptr::null();
             }
         } else {
-            let _ = sift_pg_zones_eval_op(
-                7,
-                host,
-                ptr::null(),
-                ptr::null(),
-                0,
-                0,
-                0,
-                0,
-                ptr::addr_of_mut!(cr).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut *err,
-            );
+            let _ = sift_pg_zones_eval_op(crate::leaf::ops::zone_and_topn::SiftPgZonesEvalOpArgs {
+                op: 7,
+                a0: host,
+                b0: ptr::null(),
+                c0: ptr::null(),
+                o0: 0,
+                o1: 0,
+                i0: 0,
+                d0: 0,
+                out0: ptr::addr_of_mut!(cr).cast(),
+                out1: ptr::null_mut(),
+                out2: ptr::null_mut(),
+                err: &mut *err,
+            });
             if err_failed(err) || cr.is_null() {
                 return ptr::null();
             }
@@ -455,18 +456,20 @@ pub(crate) unsafe fn zone_tests_impl(
             };
             let mut has_or = false;
             let has_set = sift_pg_zones_or_and_ranges(
-                host,
-                store,
-                schema.cast(),
-                first,
-                estate,
-                params,
-                in_b.as_mut() as *mut CSiftAggInput as *mut c_void,
-                clause,
-                ptr::addr_of_mut!(z).cast(),
-                ptr::addr_of_mut!(set).cast(),
-                &mut has_or,
-                &mut *err,
+                crate::leaf::ops::zone_and_topn::SiftPgZonesOrAndRangesArgs {
+                    host,
+                    store,
+                    schema: schema.cast(),
+                    first,
+                    estate,
+                    params,
+                    in_p: in_b.as_mut() as *mut CSiftAggInput as *mut c_void,
+                    clause,
+                    z_out: ptr::addr_of_mut!(z).cast(),
+                    set_out: ptr::addr_of_mut!(set).cast(),
+                    has_or_out: &mut has_or,
+                    err: &mut *err,
+                },
             );
             return_on_error!(err, ptr::null());
             let mut ok = false;
@@ -502,14 +505,16 @@ pub(crate) unsafe fn zone_tests_impl(
             }
         }
         let _ = sift_r3_rs_agg_time_bound_zones(
-            spec.cast(),
-            in_b.as_ref() as *const CSiftAggInput as *const c_void,
-            schema.cast(),
-            first,
-            params,
-            zones.cast(),
-            n,
-            &mut *err,
+            crate::source::qual_dim::SiftR3RsAggTimeBoundZonesArgs {
+                spec: spec.cast(),
+                in_p: in_b.as_ref() as *const CSiftAggInput as *const c_void,
+                schema: schema.cast(),
+                first,
+                params,
+                zones: zones.cast(),
+                n,
+                err: &mut *err,
+            },
         );
         return_on_error!(err, ptr::null());
         star_zone_tests_impl(star, schema, first, table, zones, n, err);

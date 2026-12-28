@@ -86,7 +86,7 @@ pub fn key_sublink_impl(
     set::sublink_location(sl, (-1i64) as u64);
     Ok(sl)
 }
-fn make_key_array_saop(
+struct MakeKeyArraySaopArgs {
     drte: *mut c_void,
     perminfos: *mut c_void,
     d: u32,
@@ -95,6 +95,18 @@ fn make_key_array_saop(
     opno: u32,
     inputcollid: u32,
     dconds: *mut c_void,
+}
+fn make_key_array_saop(
+    MakeKeyArraySaopArgs {
+        drte,
+        perminfos,
+        d,
+        dv,
+        key,
+        opno,
+        inputcollid,
+        dconds,
+    }: MakeKeyArraySaopArgs,
 ) -> Result<u64, SiftError> {
     let vt = (nodes::var(dv)[2] >> 32) as u32;
     if catalog::type_base(u64::from(vt))?.2 == 0 {
@@ -133,16 +145,16 @@ pub unsafe extern "C" fn sift_agg_key_push(q: *mut c_void) -> bool {
                             b as usize as *mut c_void,
                         )?)? as usize as *mut c_void)?
                     };
-                    out[0] = make_key_array_saop(
-                        b as usize as *mut c_void,
-                        perms,
-                        c as u32,
-                        in_u64[0] as usize as *mut c_void,
-                        in_u64[1] as usize as *mut c_void,
-                        in_u64[2] as u32,
-                        in_u64[3] as u32,
-                        in_u64[4] as usize as *mut c_void,
-                    )?;
+                    out[0] = make_key_array_saop(MakeKeyArraySaopArgs {
+                        drte: b as usize as *mut c_void,
+                        perminfos: perms,
+                        d: c as u32,
+                        dv: in_u64[0] as usize as *mut c_void,
+                        key: in_u64[1] as usize as *mut c_void,
+                        opno: in_u64[2] as u32,
+                        inputcollid: in_u64[3] as u32,
+                        dconds: in_u64[4] as usize as *mut c_void,
+                    })?;
                 }
                 Ok(out)
             });

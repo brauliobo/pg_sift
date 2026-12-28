@@ -9,7 +9,8 @@ use std::collections::BinaryHeap;
 use sift_host::SiftError;
 
 use crate::facet_logic::{
-    FacetQSb, add_page_plan, count_rows_total, grp_has_key, prepare_trim_keep, qsb_lower_bound,
+    AddPagePlanArgs, FacetQSb, PrepareTrimKeepArgs, add_page_plan, count_rows_total, grp_has_key,
+    prepare_trim_keep, qsb_lower_bound,
 };
 use crate::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 
@@ -101,20 +102,20 @@ impl FacetChunkState {
         let page = (blk as usize) & (SIFT_SB_PAGES - 1);
         let nqsb = self.qsb.len() as i64;
         let last_sb = self.qsb.last().map_or(0, |q| q.sb);
-        let (accept, new_sb, next_qcap, next_rcap) = add_page_plan(
+        let (accept, new_sb, next_qcap, next_rcap) = add_page_plan(AddPagePlanArgs {
             sb,
             nqsb,
             last_sb,
-            self.qsb_cap as i64,
-            self.rows.len() as i64,
-            self.row_cap as i64,
-            self.viewbytes,
+            qsbcap: self.qsb_cap as i64,
+            nrows: self.rows.len() as i64,
+            rowcap: self.row_cap as i64,
+            viewbytes: self.viewbytes,
             chunk_sbs,
             work_mem_kb,
-            core::mem::size_of::<FacetQSb>(),
-            GRP_SIZEOF,
-            ROW_BYTES,
-        );
+            qsb_sizeof: core::mem::size_of::<FacetQSb>(),
+            grp_sizeof: GRP_SIZEOF,
+            row_sizeof: ROW_BYTES,
+        });
         if !accept {
             if !new_sb && let Some(popped) = self.qsb.pop() {
                 self.rows.truncate(popped.row as usize);
@@ -246,17 +247,17 @@ impl FacetChunkState {
         ) -> Result<(Option<LiveView>, bool, usize), SiftError>,
     {
         let n_dirty = dirty_flags.iter().filter(|&&d| d).count();
-        let keep = prepare_trim_keep(
+        let keep = prepare_trim_keep(PrepareTrimKeepArgs {
             n_dirty,
-            self.qsb.len() as i64,
-            self.qsb_cap as i64,
-            self.row_cap as i64,
+            nqsb: self.qsb.len() as i64,
+            qsbcap: self.qsb_cap as i64,
+            rowcap: self.row_cap as i64,
             work_mem_kb,
-            core::mem::size_of::<FacetQSb>(),
-            GRP_SIZEOF,
-            ROW_BYTES,
-            PTR_SIZE,
-        );
+            qsb_sizeof: core::mem::size_of::<FacetQSb>(),
+            grp_sizeof: GRP_SIZEOF,
+            row_sizeof: ROW_BYTES,
+            ptr_size: PTR_SIZE,
+        });
         if keep > 0 {
             self.trim_chunk(keep as usize);
         }

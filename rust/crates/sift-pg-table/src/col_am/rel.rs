@@ -4,12 +4,12 @@ use crate::host::{quar_host_view as sift_quar_host_view, sift_quar_table};
 use crate::types::sift_quar_local;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::quarantine::CQuarShmView;
 use std::collections::HashMap;
 #[derive(Copy, Clone, Debug)]
@@ -57,9 +57,8 @@ fn quarantine_state() -> (bool, u64) {
         if q.is_null() {
             return (local_any, 0);
         }
-        let mut v = MaybeUninit::<CQuarShmView>::zeroed();
-        sift_quar_host_view(q, v.as_mut_ptr());
-        let v = v.assume_init();
+        let mut v: CQuarShmView = FromZeros::new_zeroed();
+        sift_quar_host_view(q, &raw mut v);
         let (act, nsp, gen_num) = (
             (*v.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed),
             (*v.nspill.cast::<AtomicU32>()).load(Ordering::Relaxed),

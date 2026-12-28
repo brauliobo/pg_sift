@@ -11,10 +11,11 @@ use crate::host::{
 use crate::liveness::{seg_live_count_rs, seg_page_live_rs};
 use crate::seg_abi::{
     CSBDocs, CSiftDocChunk, CSiftSegSink, CSiftSegment, SIFT_BLK_PAGES, SIFT_FIELD_BASE,
-    SIFT_KERN_PAD, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL, SIFT_TERM_POS, seg_cur_next,
-    seg_dict_scan, seg_doc_field_dl, seg_doc_fields, seg_index_nfields, seg_legacy_field_dl,
-    seg_post_group_tf, seg_post_open, seg_post_pos_next, seg_post_pos_reader, seg_sink_docs,
-    seg_sink_postings, seg_sink_term, sift_field_term, sift_key_block,
+    SIFT_KERN_PAD, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL, SIFT_TERM_POS,
+    SegDocFieldDlArgs, SegDocFieldsArgs, SegSinkPostingsArgs, seg_cur_next, seg_dict_scan,
+    seg_doc_field_dl, seg_doc_fields, seg_index_nfields, seg_legacy_field_dl, seg_post_group_tf,
+    seg_post_open, seg_post_pos_next, seg_post_pos_reader, seg_sink_docs, seg_sink_postings,
+    seg_sink_term, sift_field_term, sift_key_block,
 };
 use crate::segment::{
     seg_block_field_dl_rs, seg_docs_next_rs, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs,
@@ -25,6 +26,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 pub(super) unsafe fn work_new_rs(
     mcxt: *mut sift_abi::HostMemCtx,
@@ -86,15 +88,27 @@ unsafe fn regrow_in<T>(
     *ptr_ref = nb.cast();
     Ok(())
 }
+pub(super) struct StreamSliceAddArgs<'a0, 'a1, 'a2> {
+    pub(super) s: &'a0 mut CStream,
+    pub(super) g: &'a1 SiftGrp,
+    pub(super) e: &'a2 CSBDocs,
+    pub(super) w_idx: usize,
+    pub(super) rank: u32,
+    pub(super) group_rank: u32,
+    pub(super) pr: *mut c_void,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn stream_slice_add(
-    s: &mut CStream,
-    g: &SiftGrp,
-    e: &CSBDocs,
-    w_idx: usize,
-    rank: u32,
-    group_rank: u32,
-    pr: *mut c_void,
-    err: *mut SiftErrBuf,
+    StreamSliceAddArgs {
+        s,
+        g,
+        e,
+        w_idx,
+        rank,
+        group_rank,
+        pr,
+        err,
+    }: StreamSliceAddArgs<'_, '_, '_>,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let mut mask = [0u64; 4];
@@ -120,7 +134,7 @@ pub(super) unsafe fn stream_slice_add(
             )?;
         }
         let k = crate::chunk::sift_grp_tids(g, mask.as_ptr(), sw.tids);
-        let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         if k > 0 && s.field >= 0 {
             seg_docs_rs(&mut *s.seg, g.gid, &mut dc, err)?;
         }
@@ -183,17 +197,17 @@ pub(super) unsafe fn stream_slice_add(
                 let page = (sift_key_block(tid) as usize) & (SIFT_SB_PAGES - 1);
                 let off = (tid & 0xFFFF) as usize - 1;
                 if !s.legacy.is_null() {
-                    status_ok(seg_doc_field_dl(
-                        s.seg,
-                        &raw const dc,
-                        page as c_int,
-                        off as c_int,
-                        s.legacy,
-                        s.nf,
-                        s.field,
-                        &raw mut dl,
-                        &mut *err,
-                    ))?;
+                    status_ok(seg_doc_field_dl(SegDocFieldDlArgs {
+                        seg: s.seg,
+                        dc: &raw const dc,
+                        page: page as i32,
+                        off: off as i32,
+                        legacy: s.legacy,
+                        nf: s.nf,
+                        field: s.field,
+                        out: &raw mut dl,
+                        _err: &mut *err,
+                    }))?;
                 } else {
                     if page as i32 != field_page {
                         let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
@@ -231,17 +245,17 @@ unsafe fn stream_flush_rs(
         unsafe {
             if let Some(cb) = (*s.sink).postings {
                 let sw = &*s.w;
-                status_ok(seg_sink_postings(
+                status_ok(seg_sink_postings(SegSinkPostingsArgs {
                     cb,
-                    s.arg,
-                    sw.keys,
-                    sw.tf,
-                    sw.dl,
-                    if haspos { sw.pos } else { ptr::null() },
-                    if haspos { sw.plen } else { ptr::null() },
-                    s.n as c_int,
-                    &mut *err,
-                ))?;
+                    arg: s.arg,
+                    keys: sw.keys,
+                    tf: sw.tf,
+                    dl: sw.dl,
+                    pos: if haspos { sw.pos } else { ptr::null() },
+                    plen: if haspos { sw.plen } else { ptr::null() },
+                    n: s.n as i32,
+                    err: &mut *err,
+                }))?;
             }
         }
     }
@@ -362,7 +376,16 @@ pub(super) unsafe extern "C" fn stream_term_cb(
                     stream_group_tf(s, pc, g, err)?;
                     let mut rank = 0u32;
                     for w_idx in 0..STREAM_SLICES {
-                        rank += stream_slice_add(s, g, docs, w_idx, rank, 0, pr, err)?;
+                        rank += stream_slice_add(StreamSliceAddArgs {
+                            s,
+                            g,
+                            e: docs,
+                            w_idx,
+                            rank,
+                            group_rank: 0,
+                            pr,
+                            err,
+                        })?;
                         if !buffered {
                             stream_flush_rs(s, haspos, err)?;
                         }
@@ -406,7 +429,7 @@ unsafe fn flush_docs(
             keys.as_ptr(),
             dl.as_ptr(),
             fp,
-            n as c_int,
+            n as i32,
             err,
         ))
     }
@@ -455,7 +478,7 @@ pub unsafe fn sift_rs_r3_seg_stream(
         ));
         let old = pg_mcxt_switch(cxt);
         let res = (|| -> Result<(), SiftStatus> {
-            let mut s = core::mem::zeroed::<CStream>();
+            let mut s = <CStream as FromZeros>::new_zeroed();
             s.seg = seg;
             s.sink = sink;
             s.arg = arg;
@@ -484,7 +507,7 @@ pub unsafe fn sift_rs_r3_seg_stream(
             let mut n = 0usize;
             let mut sb = (*(*seg).hdr).sb_lo;
             let sb_hi = (*(*seg).hdr).sb_hi;
-            let mut ch = core::mem::zeroed::<CSiftDocChunk>();
+            let mut ch = <CSiftDocChunk as FromZeros>::new_zeroed();
             while sb <= sb_hi && seg_docs_next_rs(&mut *seg, sb, &mut ch, err)? {
                 ch.dirty = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
                 for p in 0..SIFT_SB_PAGES {
@@ -505,16 +528,16 @@ pub unsafe fn sift_rs_r3_seg_stream(
                                 << 16)
                                 | ((o + 1) as u64);
                             if s.nf > 0 {
-                                status_ok(seg_doc_fields(
-                                    &mut *seg,
-                                    &raw const ch,
-                                    p as c_int,
-                                    o as c_int,
-                                    s.legacy,
-                                    s.nf,
-                                    fdl_vec.as_mut_ptr().add(n * (s.nf as usize)),
-                                    err,
-                                ))?;
+                                status_ok(seg_doc_fields(SegDocFieldsArgs {
+                                    seg: &mut *seg,
+                                    dc: &raw const ch,
+                                    page: p as i32,
+                                    off: o as i32,
+                                    legacy: s.legacy,
+                                    nf: s.nf,
+                                    out: fdl_vec.as_mut_ptr().add(n * (s.nf as usize)),
+                                    _err: err,
+                                }))?;
                             }
                             dl[n] = *row.add(o);
                             n += 1;

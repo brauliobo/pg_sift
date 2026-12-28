@@ -184,7 +184,16 @@ pub unsafe fn sift_vac_runs_finish_rs(
     unsafe {
         crate::common::tbl_pg_out(ptr::null_mut(), ptr::null_mut(), |out| {
             crate::f2::vac_dml_scan::sift_rs_f2_vac_runs_finish(
-                pool, file0, file1, runs_n, by_key, mixed, item_size, out,
+                crate::f2::vac_dml_scan::SiftRsF2VacRunsFinishArgs {
+                    pool,
+                    file0,
+                    file1,
+                    runs_n,
+                    by_key,
+                    mixed,
+                    item_size,
+                    out,
+                },
             )
         })
     }

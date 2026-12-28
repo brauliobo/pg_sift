@@ -97,19 +97,33 @@ where
     Ok(true)
 }
 
+#[derive(Debug)]
+pub struct PlanParCompactionArgs {
+    pub total_granules: u64,
+    pub workers_req: i32,
+    pub max_par_maint: i32,
+    pub max_par_workers: i32,
+    pub blocked: bool,
+    pub cut_splits: bool,
+    pub epoch_kind_is_none: bool,
+    pub max_alloc_size: usize,
+    pub part_desc_size: usize,
+    pub slot_hdr_offset: usize,
+}
 /// Computes `participants_of` and `nshares` + `slot_cap` for parallel compaction (`par.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn plan_par_compaction(
-    total_granules: u64,
-    workers_req: i32,
-    max_par_maint: i32,
-    max_par_workers: i32,
-    blocked: bool,
-    cut_splits: bool,
-    epoch_kind_is_none: bool,
-    max_alloc_size: usize,
-    part_desc_size: usize,
-    slot_hdr_offset: usize,
+    PlanParCompactionArgs {
+        total_granules,
+        workers_req,
+        max_par_maint,
+        max_par_workers,
+        blocked,
+        cut_splits,
+        epoch_kind_is_none,
+        max_alloc_size,
+        part_desc_size,
+        slot_hdr_offset,
+    }: PlanParCompactionArgs,
 ) -> Option<(u32, u32, u32)> {
     if blocked || workers_req < 2 || max_par_workers < 1 {
         return None;
@@ -247,16 +261,29 @@ pub struct WriteOutputsPlan {
     pub defer_preagg: bool,
 }
 
+#[derive(Debug)]
+pub struct PlanWriteOutputsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub levels: &'a0 [u16],
+    pub nbytes: &'a1 [u64],
+    pub nrows: &'a2 [u64],
+    pub ndead: &'a3 [u64],
+    pub has_remap: &'a4 [bool],
+    pub unsettled: &'a5 [bool],
+    pub action: i32,
+    pub keep_level: bool,
+}
 /// Summarizes input descriptors for `write_outputs`.
 pub fn plan_write_outputs(
-    levels: &[u16],
-    nbytes: &[u64],
-    nrows: &[u64],
-    ndead: &[u64],
-    has_remap: &[bool],
-    unsettled: &[bool],
-    action: i32,
-    keep_level: bool,
+    PlanWriteOutputsArgs {
+        levels,
+        nbytes,
+        nrows,
+        ndead,
+        has_remap,
+        unsettled,
+        action,
+        keep_level,
+    }: PlanWriteOutputsArgs<'_, '_, '_, '_, '_, '_>,
 ) -> WriteOutputsPlan {
     let n = levels.len();
     let mut max_level = 0u16;
@@ -369,16 +396,29 @@ pub fn compute_granule_ends(src_nrows: &[u64], rb_nrows: u64) -> Vec<u32> {
         .collect()
 }
 
+#[derive(Debug)]
+pub struct SinkFlushDueShouldFlushArgs {
+    pub held: usize,
+    pub used: usize,
+    pub budget: usize,
+    pub least_held: usize,
+    pub incoming: usize,
+    pub nsort: i32,
+    pub largest_rb_n: i32,
+    pub granule_rows: i32,
+}
 /// Computes `sink_flush_due` decision for one iteration of the flush loop.
 pub const fn sink_flush_due_should_flush(
-    held: usize,
-    used: usize,
-    budget: usize,
-    least_held: usize,
-    incoming: usize,
-    nsort: i32,
-    largest_rb_n: i32,
-    granule_rows: i32,
+    SinkFlushDueShouldFlushArgs {
+        held,
+        used,
+        budget,
+        least_held,
+        incoming,
+        nsort,
+        largest_rb_n,
+        granule_rows,
+    }: SinkFlushDueShouldFlushArgs,
 ) -> bool {
     let other = used.saturating_sub(held);
     let avail = budget.saturating_sub(other);

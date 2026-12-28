@@ -50,15 +50,28 @@ pub fn scope_route_cache_get(
         None
     })
 }
+#[derive(Debug)]
+pub struct ScopeRouteCachePutArgs<'a0> {
+    pub cx: usize,
+    pub index: u32,
+    pub summary_oid: u32,
+    pub ord: i32,
+    pub by_member: bool,
+    pub snap: usize,
+    pub keys: &'a0 [i64],
+    pub router: usize,
+}
 pub fn scope_route_cache_put(
-    cx: usize,
-    index: u32,
-    summary_oid: u32,
-    ord: i32,
-    by_member: bool,
-    snap: usize,
-    keys: &[i64],
-    router: usize,
+    ScopeRouteCachePutArgs {
+        cx,
+        index,
+        summary_oid,
+        ord,
+        by_member,
+        snap,
+        keys,
+        router,
+    }: ScopeRouteCachePutArgs<'_>,
 ) -> bool {
     SHARED_ROUTES.with(|routes| {
         let mut routes = routes.borrow_mut();

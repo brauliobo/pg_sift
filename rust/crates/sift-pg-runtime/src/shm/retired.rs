@@ -11,6 +11,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_pg_base::zero::FromZeros;
 use sift_shm::{RelFileLocator, fmix64, fold64};
 pub const SIFT_LEASE_PAGES: usize = 32;
 const SIFT_RETIRED_SLOTS: usize = 1024;
@@ -38,6 +39,7 @@ struct CRetiredOverflowVal {
     n: i32,
     pages: [u32; SIFT_LEASE_PAGES],
 }
+sift_pg_base::from_zeros!(CRetiredOverflowVal);
 #[repr(C)]
 struct CRetiredOvfPutCtx {
     overflow_count: *mut AtomicU32,
@@ -231,17 +233,17 @@ pub(crate) unsafe fn sift_retired_pool_take(
         if ovf_loc.is_null() {
             return -1;
         }
-        let mut ovf = core::mem::MaybeUninit::<CRetiredOverflowVal>::zeroed();
+        let mut ovf: CRetiredOverflowVal = FromZeros::new_zeroed();
         if !sift_shm_dhash_take(
             ovf_loc,
             loc.cast::<c_void>(),
             retired_hash64(&l),
-            ovf.as_mut_ptr().cast::<c_void>(),
+            (&raw mut ovf).cast::<c_void>(),
         ) {
             return -1;
         }
         (*v.overflow_count).fetch_sub(1, Ordering::Relaxed);
-        let ov = ovf.assume_init();
+        let ov = ovf;
         if ov.n > 0 {
             ptr::copy_nonoverlapping(ov.pages.as_ptr(), pages, ov.n as usize);
         }

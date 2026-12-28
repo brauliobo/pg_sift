@@ -38,19 +38,33 @@ pub fn format_explain_item(
     out
 }
 
+#[derive(Debug)]
+pub struct FormatExplainRefusalArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub has_oid: bool,
+    pub cand: &'a0 str,
+    pub candidate_name: Option<&'a1 str>,
+    pub candidate_am: Option<&'a2 str>,
+    pub cube_ordinal: i32,
+    pub coverage: f64,
+    pub linked_ratio: f64,
+    pub scan_cost: f64,
+    pub slug: &'a3 str,
+    pub reason: &'a4 str,
+}
 /// Formats a refusal line for `EXPLAIN (SIFT)` text output.
-#[allow(clippy::too_many_arguments)]
 pub fn format_explain_refusal(
-    has_oid: bool,
-    cand: &str,
-    candidate_name: Option<&str>,
-    candidate_am: Option<&str>,
-    cube_ordinal: i32,
-    coverage: f64,
-    linked_ratio: f64,
-    scan_cost: f64,
-    slug: &str,
-    reason: &str,
+    FormatExplainRefusalArgs {
+        has_oid,
+        cand,
+        candidate_name,
+        candidate_am,
+        cube_ordinal,
+        coverage,
+        linked_ratio,
+        scan_cost,
+        slug,
+        reason,
+    }: FormatExplainRefusalArgs<'_, '_, '_, '_, '_>,
 ) -> String {
     if !has_oid {
         return format!("{cand} [{slug}] \u{2014} {reason}");

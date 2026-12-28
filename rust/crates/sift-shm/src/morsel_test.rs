@@ -66,17 +66,30 @@ pub const fn lane_left(total: u32, participants: u32, flat: u32) -> u32 {
     (((total as u64) * (l + 1) / lanes) as u32).saturating_sub(flat)
 }
 
+#[derive(Debug)]
+pub struct ClaimOkArgs<'a0> {
+    pub sizes: &'a0 [u32],
+    pub total: u32,
+    pub participants: u32,
+    pub weighted: bool,
+    pub part: u32,
+    pub first: u32,
+    pub n: u32,
+    pub flat: u32,
+}
 /// Validates whether a claimed morsel satisfies part bounds and guided run protocol.
 #[inline]
 pub fn claim_ok(
-    sizes: &[u32],
-    total: u32,
-    participants: u32,
-    weighted: bool,
-    part: u32,
-    first: u32,
-    n: u32,
-    flat: u32,
+    ClaimOkArgs {
+        sizes,
+        total,
+        participants,
+        weighted,
+        part,
+        first,
+        n,
+        flat,
+    }: ClaimOkArgs<'_>,
 ) -> bool {
     let Some(&part_sz) = sizes.get(part as usize) else {
         return false;

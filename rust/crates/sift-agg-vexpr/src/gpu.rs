@@ -118,17 +118,31 @@ pub fn in_list_domain_ok(var_typid: u32, elem_typid: u32, nin: usize) -> bool {
         && nin < GPU_MAX_COLS
 }
 
+#[derive(Debug)]
+pub struct DeviceShapeOkArgs {
+    pub gpu_mode: i32,
+    pub nderive: i32,
+    pub has_vqual: bool,
+    pub nsets: i32,
+    pub nfuncs: i32,
+    pub naggs: i32,
+    pub has_jsonqual: bool,
+    pub all_keys_plain: bool,
+    pub all_aggs_plain: bool,
+}
 /// Checks `device_shape(spec)`.
 pub fn device_shape_ok(
-    gpu_mode: i32,
-    nderive: i32,
-    has_vqual: bool,
-    nsets: i32,
-    nfuncs: i32,
-    naggs: i32,
-    has_jsonqual: bool,
-    all_keys_plain: bool,
-    all_aggs_plain: bool,
+    DeviceShapeOkArgs {
+        gpu_mode,
+        nderive,
+        has_vqual,
+        nsets,
+        nfuncs,
+        naggs,
+        has_jsonqual,
+        all_keys_plain,
+        all_aggs_plain,
+    }: DeviceShapeOkArgs,
 ) -> bool {
     gpu_mode != GPU_MODE_OFF
         && nderive == 0

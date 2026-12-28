@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_shred::{
     JsonbContainer, ShredDec, ShredType, f8_exact_int, int_fits, ovf_flags, shred_held_int,
 };

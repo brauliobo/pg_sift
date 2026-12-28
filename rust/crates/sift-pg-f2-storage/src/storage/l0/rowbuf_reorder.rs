@@ -166,7 +166,7 @@ pub unsafe fn sift_rowbuf_drop_sub(rb: *mut SiftRowBuf, sub: u32, to: u32, order
             subxids[first..n].fill(to);
             return 0;
         }
-        let dropped = (n - first) as c_int;
+        let dropped = (n - first) as i32;
         if dropped == 0 {
             return 0;
         }
@@ -174,7 +174,7 @@ pub unsafe fn sift_rowbuf_drop_sub(rb: *mut SiftRowBuf, sub: u32, to: u32, order
             let g = *buf.groups.add(gi) as usize;
             *buf.nelem.add(g) = *(*buf.estart.add(g)).add(first);
         }
-        buf.n = first as c_int;
+        buf.n = first as i32;
         dropped
     }
 }
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(
         let mut keep = 0usize;
         let mut dropped: c_int = 0;
         for r in 0..n {
-            if drop_fn(buf as *mut SiftRowBuf, r as c_int, arg) {
+            if drop_fn(buf as *mut SiftRowBuf, r as i32, arg) {
                 dropped += 1;
                 continue;
             }
@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(
             }
             keep += 1;
         }
-        buf.n = keep as c_int;
+        buf.n = keep as i32;
         for gi in 0..ngroups {
             {
                 let g = *buf.groups.add(gi) as usize;

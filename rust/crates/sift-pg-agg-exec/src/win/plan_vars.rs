@@ -12,6 +12,7 @@ use crate::win::plan_node::*;
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 /* ---- Planner ---- */
 pub unsafe fn clause_var(
     root: *mut sift_abi::HostPlannerInfo,
@@ -99,7 +100,7 @@ pub unsafe fn int_vars(vars: *const sift_abi::PgList) -> Result<bool, SiftError>
         for i in 0..n {
             let v = list_nth_ptr(vars, i);
             let vf = node_fields(0, v)?;
-            let mut c: CSiftAggInCol = core::mem::zeroed();
+            let mut c: CSiftAggInCol = FromZeros::new_zeroed();
             if !(sift_agg_vec_type(vf[3] as u32, vf[4] as i64 as i32, &raw mut c))
                 || !is_key_type(&c)
             {

@@ -140,22 +140,40 @@ unsafe fn read_u64_relaxed(p: *const u64) -> u64 {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsPacerApplySampleArgs {
+    pub fg_ewma: *mut u64,
+    pub fg_base: *const u64,
+    pub fg_last_ts: *const u64,
+    pub w_active_oltp: *mut u32,
+    pub w_mode: *mut u32,
+    pub w_share_pm: *mut u32,
+    pub w_eff_delay: *mut u32,
+    pub w_deferred_since: *mut u64,
+    pub w_defer_until: *mut u64,
+    pub running: u32,
+    pub observer: bool,
+    pub cpus: i32,
+    pub base_delay_ms: i32,
+    pub now_us: i64,
+}
 pub unsafe fn sift_rs_pacer_apply_sample(
-    fg_ewma: *mut u64,
-    fg_base: *const u64,
-    fg_last_ts: *const u64,
-    w_active_oltp: *mut u32,
-    w_mode: *mut u32,
-    w_share_pm: *mut u32,
-    w_eff_delay: *mut u32,
-    w_deferred_since: *mut u64,
-    w_defer_until: *mut u64,
-    running: u32,
-    observer: bool,
-    cpus: i32,
-    base_delay_ms: i32,
-    now_us: i64,
+    SiftRsPacerApplySampleArgs {
+        fg_ewma,
+        fg_base,
+        fg_last_ts,
+        w_active_oltp,
+        w_mode,
+        w_share_pm,
+        w_eff_delay,
+        w_deferred_since,
+        w_defer_until,
+        running,
+        observer,
+        cpus,
+        base_delay_ms,
+        now_us,
+    }: SiftRsPacerApplySampleArgs,
 ) {
     unsafe {
         let ewma_a = &*fg_ewma.cast::<AtomicU64>();

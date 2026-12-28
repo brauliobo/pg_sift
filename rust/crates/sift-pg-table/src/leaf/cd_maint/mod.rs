@@ -1,11 +1,12 @@
 use crate::common::{SyncCacheKind, sift_f2_invalidator_register};
 use crate::host::{sift_f2_gbuf_unhold, sift_horizon, sift_part_appends};
+use sift_pg_base::zero::FromZeros;
 mod flush;
 use crate::cd::api::{sift_col_delta_disk_append_in_place, sift_col_delta_sorted_gens};
 use crate::cd::api_io::sift_col_delta_stage_event;
 use crate::cd::bridge::sift_rs_all_gens_present_sorted;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
-use crate::cd::delta_events::sift_col_delta_watch_read;
+use crate::cd::delta_events::{SiftColDeltaWatchReadArgs, sift_col_delta_watch_read};
 use crate::cd::dir_cov_pg::{CSiftColDeltaDirEntry, CSiftColDeltaPrune};
 use crate::cd::flush::sift_rs_col_delta_flush_stage_loop;
 use crate::cd::maint::{
@@ -43,8 +44,9 @@ use crate::host::{
     sift_subxact_callback, sift_xact_callback, sift_xid_cache_status, store_open_impl,
 };
 use crate::leaf::cd_disk::{
-    CSiftColDeltaPatch, DiskChainRs, cd_anchor_has_chain, cd_anchor_sane, cd_disk_release_and_free,
-    sift_col_delta_disk_writer, sift_col_delta_watch_read_safe,
+    CSiftColDeltaPatch, DiskChainRs, SiftColDeltaWatchReadSafeArgs, cd_anchor_has_chain,
+    cd_anchor_sane, cd_disk_release_and_free, sift_col_delta_disk_writer,
+    sift_col_delta_watch_read_safe,
 };
 use crate::leaf::cd_exec::{CSiftColDeltaOps, sift_col_delta_ops_init, sift_col_delta_ops_make};
 pub use crate::leaf::cd_maint::flush::*;
@@ -60,7 +62,7 @@ use crate::types::{
     CSiftPartitionEntry, CSiftStageColDelta, CSiftTblVis, CStageBy, StructReadGuard,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS};
@@ -241,7 +243,7 @@ pub unsafe fn mc_tail_info_try(
     o_p: *mut CMapTailInfo,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut tv: CSiftPartTailView = zeroed();
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         if !vt_p.is_null() {
             tv = *vt_p.cast::<CSiftPartTailView>();
         } else {
@@ -332,28 +334,70 @@ pub unsafe fn cd_mc_vis_init(
         sift_col_delta_ops_init(tail_ops.cast::<CSiftColDeltaOps>(), vis);
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub struct CdMcWatchReadTryArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub e: *const c_void,
+    pub vt: *const c_void,
+    pub ver: u64,
+    pub a: *const CSiftColDeltaAnchor,
+    pub w: *const CSiftColDeltaWatch,
+    pub pr: *const CSiftColDeltaPrune,
+    pub v: unsafe extern "C" fn(*mut c_void, u32, *const c_char, u32) -> bool,
+    pub arg: *mut c_void,
+    pub r: *mut CSiftColDeltaWatchRead,
+    pub out_adv: &'a0 mut bool,
+}
+impl core::fmt::Debug for CdMcWatchReadTryArgs<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("CdMcWatchReadTryArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn cd_mc_watch_read_try(
-    rel: *mut HostRel,
-    e: *const c_void,
-    vt: *const c_void,
-    ver: u64,
-    a: *const CSiftColDeltaAnchor,
-    w: *const CSiftColDeltaWatch,
-    pr: *const CSiftColDeltaPrune,
-    v: unsafe extern "C" fn(*mut c_void, u32, *const c_char, u32) -> bool,
-    arg: *mut c_void,
-    r: *mut CSiftColDeltaWatchRead,
-    out_adv: &mut bool,
+    CdMcWatchReadTryArgs {
+        rel,
+        e,
+        vt,
+        ver,
+        a,
+        w,
+        pr,
+        v,
+        arg,
+        r,
+        out_adv,
+    }: CdMcWatchReadTryArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let use_direct = !vt.is_null()
             && (ver == 0 || !((*vt.cast::<CSiftPartTailView>()).cd_entries).is_null());
         let adv = if use_direct {
             let ents = (*vt.cast::<CSiftPartTailView>()).cd_entries;
-            sift_col_delta_watch_read(rel, e, a, ents.cast(), ver, w, pr, v as *mut c_void, arg, r)
+            sift_col_delta_watch_read(
+                rel,
+                e,
+                a,
+                ents.cast(),
+                ver,
+                w,
+                SiftColDeltaWatchReadArgs {
+                    prune: pr,
+                    visit: v as *mut c_void,
+                    arg,
+                    r,
+                },
+            )
         } else {
-            sift_col_delta_watch_read_safe(rel, e.cast(), a, w, pr, v as *mut c_void, arg, r)
+            sift_col_delta_watch_read_safe(SiftColDeltaWatchReadSafeArgs {
+                rel,
+                e: e.cast(),
+                a,
+                w,
+                pr,
+                v: v as *mut c_void,
+                arg,
+                r,
+            })
         };
         *out_adv = adv;
         Ok(())

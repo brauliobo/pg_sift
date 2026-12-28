@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub mod bind;
 pub mod cov;
 pub mod driver;
@@ -107,7 +108,7 @@ impl StreamPlan {
             roots: [0; 32],
             children: [0; 32],
             resid: ptr::null_mut(),
-            filter: [unsafe { core::mem::zeroed() }; STREAM_MAX_AGGS],
+            filter: [FromZeros::new_zeroed(); STREAM_MAX_AGGS],
         }
     }
     #[inline]
@@ -291,7 +292,16 @@ unsafe fn bounded_shift(
             let (mut sp, mut sl, mut im, mut id, mut it, mut fin) =
                 (ptr::null(), 0, 0, 0, 0, false);
             u_pg_const_extract(
-                shift, 1, &mut sp, &mut sl, &mut im, &mut id, &mut it, &mut fin,
+                shift,
+                1,
+                &mut sp,
+                &mut sl,
+                &mut im,
+                &mut id,
+                UPgConstExtractArgs {
+                    it: &mut it,
+                    fin: &mut fin,
+                },
             );
             return date_range_safe(dim, base, im, id, it, fin);
         }
@@ -367,7 +377,7 @@ pub(crate) unsafe fn two_stream_date_key(
             }
             for d in 0..(x.ndims.max(0) as usize) {
                 if x.dim[d].mode == UN_J_RANGE_SMALL
-                    && bounded_shift(x, d as c_int, dims.dim[d], base, shift)
+                    && bounded_shift(x, d as i32, dims.dim[d], base, shift)
                 {
                     return true;
                 }
@@ -411,7 +421,16 @@ pub(crate) unsafe fn two_stream_date_key(
         }
         let (mut sp, mut slen, mut im, mut id, mut it, mut fin) = (ptr::null(), 0, 0, 0, 0, false);
         u_pg_const_extract(
-            u_node, 0, &mut sp, &mut slen, &mut im, &mut id, &mut it, &mut fin,
+            u_node,
+            0,
+            &mut sp,
+            &mut slen,
+            &mut im,
+            &mut id,
+            UPgConstExtractArgs {
+                it: &mut it,
+                fin: &mut fin,
+            },
         );
         if !(sift_rs_two_stream_trunc_unit_ok(
             opt_slice(sp.cast::<u8>(), slen as usize),
@@ -424,7 +443,7 @@ pub(crate) unsafe fn two_stream_date_key(
             if xd.mode == UN_J_RANGE_SMALL && xd.kx[0] == 0 && xd.ftype[0] == UN_OID_DATE {
                 let c = xdim_key_col(xd, 0);
                 if agg_col_same(&x.rcol[(vi.i2 - 1) as usize], &c)
-                    && bounded_shift(x, d as c_int, dims.dim[d], ptr::null(), shift)
+                    && bounded_shift(x, d as i32, dims.dim[d], ptr::null(), shift)
                 {
                     return true;
                 }
@@ -487,7 +506,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
             || spec.tid_range
             || spec.text_indexoid != 0
             || spec.naggs < 1
-            || spec.naggs > STREAM_MAX_AGGS as c_int
+            || spec.naggs > STREAM_MAX_AGGS as i32
             || !x.test_inits.is_null()
             || { t_pg_node_pred(x.stream_arrays, ptr::null(), 3) }
             || !t_pg_node_pred(x.stream_arrays, ptr::null(), 1)
@@ -570,7 +589,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
                 if dr.kind != UN_SVD_PG_EXPR {
                     return false;
                 }
-                let mut it: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
+                let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
                 sift_agg_pgexpr_item(spec, dr, &mut *it);
                 if !t_pg_node_pred(it.expr, ptr::null(), 5) {
                     return false;
@@ -595,8 +614,8 @@ pub(crate) fn same_spec_rows(p: &CSiftAggSpec, bp: &CSiftAggSpec) -> bool {
         for i in 0..(x.ntests.max(0) as usize) {
             let ta = &x.test[i];
             let tb = &y.test[i];
-            let l = sift_r3_pg_list_nth(x.test_quals.cast(), i as c_int);
-            let r = sift_r3_pg_list_nth(y.test_quals.cast(), i as c_int);
+            let l = sift_r3_pg_list_nth(x.test_quals.cast(), i as i32);
+            let r = sift_r3_pg_list_nth(y.test_quals.cast(), i as i32);
             let (l0, l1, l2) = (
                 sift_r3_pg_list_nth(l.cast(), 0),
                 sift_r3_pg_list_nth(l.cast(), 1),
@@ -726,7 +745,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
         for i in 0..(nout as usize) {
             let mut expr = t_pg_tle_expr(
                 if !sub_tl.is_null() { sub_tl } else { node_tl },
-                (i + 1) as c_int,
+                (i + 1) as i32,
             );
             if !sub_tl.is_null() && !expr.is_null() {
                 let mut ni = CUNodeInfo::default();

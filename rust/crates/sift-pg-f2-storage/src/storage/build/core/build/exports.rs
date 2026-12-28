@@ -63,7 +63,7 @@ pub unsafe fn sift_r3_f2_build_begin(
         *b.field::<*const CF2Rel>(16) = f;
         let spec = &*f2rel_spec(f);
         *b_keys_cover_order(b) =
-            spec.nsort <= (SIFT_BOUND_COMPS as c_int) && spec_int_keys(spec) == spec.nsort;
+            spec.nsort <= (SIFT_BOUND_COMPS as i32) && spec_int_keys(spec) == spec.nsort;
         let mut rcx = ptr::null_mut();
         check_host(
             sift_r3_bld_small_allocset_try(
@@ -150,16 +150,16 @@ pub unsafe fn sift_r3_f2_build_scan(
         }
         let mut reltuples = 0.0f64;
         check_host(
-            sift_r3_bld_table_index_scan_try(
-                b.heap().cast(),
-                b.index().cast(),
+            sift_r3_bld_table_index_scan_try(SiftR3BldTableIndexScanTryArgs {
+                heap: b.heap().cast(),
+                index: b.index().cast(),
                 info,
                 progress,
                 bs,
                 scan,
-                &mut reltuples,
-                &mut eb,
-            ),
+                out: &mut reltuples,
+                err: &mut eb,
+            }),
             &eb,
         )?;
         if !(*b_unique(b)).is_null() {
@@ -242,7 +242,7 @@ pub unsafe fn sift_r3_f2_build_commit_hands(
                 }
                 *b_tiny(b) |= h.tiny;
             }
-            commit_parts(b, all, nall as c_int)
+            commit_parts(b, all, nall as i32)
         })();
         scope_free(all);
         res
@@ -334,18 +334,18 @@ pub unsafe fn sift_r3_f2_ambuild(
             let mut plan = CColSample::default();
             let mut sample_cx = ptr::null_mut();
             check_host(
-                sift_r3_bld_ambuild_setup_try(
+                sift_r3_bld_ambuild_setup_try(SiftR3BldAmbuildSetupTryArgs {
                     heap,
                     index,
                     info,
-                    &choices,
+                    choices: &choices,
                     cx,
                     budget,
-                    &mut plan,
-                    &mut bs_raw,
-                    &mut sample_cx,
-                    &mut eb,
-                ),
+                    plan: &mut plan,
+                    bs_out: &mut bs_raw,
+                    sample_cx_out: &mut sample_cx,
+                    err: &mut eb,
+                }),
                 &eb,
             )?;
             let b = CBuildPtr(bs_raw.cast());
@@ -370,20 +370,20 @@ pub unsafe fn sift_r3_f2_ambuild(
                         stage_pool_cap_impl(*b.budget() as usize),
                     );
                     check_host(
-                        sift_r3_f2_build_stage_begin(
-                            bs_raw,
-                            false,
+                        sift_r3_f2_build_stage_begin(SiftR3F2BuildStageBeginArgs {
+                            bs: bs_raw,
+                            parallel: false,
                             direct_spill,
-                            *b_est_comp_bytes(b) as usize,
-                            0,
-                            1,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            b_stage_stats(b),
-                            &mut eb,
-                        ),
+                            est_stage_bytes: *b_est_comp_bytes(b) as usize,
+                            worker_id: 0,
+                            nparticipants: 1,
+                            dsa: ptr::null_mut(),
+                            fileset: ptr::null_mut(),
+                            slots: ptr::null_mut(),
+                            shared_pool_used: ptr::null_mut(),
+                            stats: b_stage_stats(b),
+                            err: &mut eb,
+                        }),
                         &eb,
                     )?;
                 }
@@ -466,9 +466,17 @@ pub unsafe fn sift_r3_f2_ambuild(
         let fused = *b.scopes_fused();
         check_host(sift_r3_f2_build_end(bs_raw, &mut eb), &eb)?;
         check_host(
-            sift_r3_bld_ambuild_epilogue_try(
-                heap, index, info, res_ptr, start, &choices, tiny, fused, &mut eb,
-            ),
+            sift_r3_bld_ambuild_epilogue_try(SiftR3BldAmbuildEpilogueTryArgs {
+                heap,
+                index,
+                info,
+                res_in: res_ptr,
+                start,
+                choices: &choices,
+                tiny,
+                fused,
+                err: &mut eb,
+            }),
             &eb,
         )?;
         *out_res = res_ptr;

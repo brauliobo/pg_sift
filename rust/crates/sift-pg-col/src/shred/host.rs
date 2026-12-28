@@ -13,22 +13,26 @@ pub use crate::{
     shred::jsonb_values::sift_flip7_jsonb_desc_attr_info,
     shred::jsonb_values::sift_flip7_jsonb_doc_group_info,
     shred::jsonb_values::sift_flip7_jsonb_doc_group_key,
-    shred::jsonb_values::sift_flip7_jsonb_doc_pay, shred::jsonb_values::sift_flip7_jsonb_doc_slot,
+    shred::jsonb_values::sift_flip7_jsonb_doc_pay,
+    shred::jsonb_values::sift_flip7_jsonb_doc_slot,
     shred::jsonb_values::sift_flip7_jsonb_index_desc,
     shred::jsonb_values::sift_flip7_jsonb_present_mask,
     shred::jsonb_values::sift_flip7_jsonb_shred_ensure,
-    shred::jsonb_values::sift_flip7_jsonb_shred_row_fill,
     shred::jsonb_values::sift_flip7_jsonb_shred_set_pay_fn,
     shred::jsonb_values::sift_flip7_jsonb_spec_col,
     shred::jsonb_values::sift_flip7_jsonb_spec_group,
-    shred::jsonb_values::sift_flip7_jsonb_spec_parse, shred::jsonb_values::sift_r3_arr_iter_begin,
-    shred::jsonb_values::sift_r3_arr_iter_end, shred::jsonb_values::sift_r3_arr_iter_next,
-    shred::jsonb_values::sift_r3_int8_out, shred::jsonb_values::sift_r3_recheck_format_type,
+    shred::jsonb_values::sift_flip7_jsonb_spec_parse,
+    shred::jsonb_values::sift_r3_arr_iter_begin,
+    shred::jsonb_values::sift_r3_arr_iter_end,
+    shred::jsonb_values::sift_r3_arr_iter_next,
+    shred::jsonb_values::sift_r3_int8_out,
+    shred::jsonb_values::sift_r3_recheck_format_type,
     shred::jsonb_values::sift_r3_recheck_input_call_safe,
     shred::jsonb_values::sift_r3_recheck_json_null_cast_raises,
     shred::jsonb_values::sift_r3_recheck_numeric_int8,
     shred::jsonb_values::sift_r3_recheck_save_error,
     shred::jsonb_values::sift_r3_recheck_value_text,
+    shred::jsonb_values::{SiftFlip7JsonbShredRowFillArgs, sift_flip7_jsonb_shred_row_fill},
 };
 pub(super) use crate::{
     shred::pg::JBV_BINARY, shred::pg::JBV_BOOL, shred::pg::JBV_NULL, shred::pg::JBV_NUMERIC,
@@ -210,7 +214,7 @@ pub(super) unsafe fn fast_jb_fill(
                     ty: JBV_STRING,
                     boolean: false,
                     ptr: p.cast(),
-                    len: len as c_int,
+                    len: len as i32,
                 };
             }
             true
@@ -256,7 +260,7 @@ pub(super) unsafe fn fast_jb_fill(
         }
         JENTRY_ISCONTAINER => {
             let al = (off + 3) & !3;
-            let bl = (len - (al - off)) as c_int;
+            let bl = (len - (al - off)) as i32;
             let p = unsafe { data.add(al as usize) };
             unsafe {
                 write_jbv(jbv_buf, JBV_BINARY, p as usize, bl as usize, 0);
@@ -279,7 +283,7 @@ pub unsafe fn sift_r3_jb_root_info(
     cont_len_out: &mut c_int,
 ) {
     let vl_hdr = unsafe { *jb.cast::<u32>() };
-    let varsize = (vl_hdr >> 2) as c_int;
+    let varsize = (vl_hdr >> 2) as i32;
     let cont = unsafe { jb.cast::<u8>().add(4) };
     let jc_hdr = unsafe { *cont.cast::<u32>() };
     *is_scalar = (jc_hdr & JB_FSCALAR) != 0;
@@ -474,7 +478,7 @@ pub unsafe fn sift_r3_jb_iter_next(
                             ty: JBV_STRING,
                             boolean: false,
                             ptr: p.cast(),
-                            len: len as c_int,
+                            len: len as i32,
                         };
                     }
                     fi.key_off = off.wrapping_add(len);
@@ -528,7 +532,7 @@ pub unsafe fn sift_r3_jb_iter_next(
     let st =
         unsafe { values::sift_cm_jb_iter_next(it_io.cast(), jbv_buf, out.cast(), &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *tok_out = c_res as c_int };
+        unsafe { *tok_out = c_res as i32 };
     }
     st
 }
@@ -570,7 +574,7 @@ pub unsafe fn sift_r3_numeric_scale(
     let mut c_res: i64 = 0;
     let st = unsafe { values::sift_cm_numeric_scale(num as *mut c_void, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        *out = c_res as c_int;
+        *out = c_res as i32;
     }
     st
 }

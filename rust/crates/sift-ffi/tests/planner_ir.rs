@@ -14,21 +14,25 @@ use sift_pg_agg_plan::plan::abi::ir::{
     SiftRsPathCost, SiftRsPgCaps, SiftRsPgCostParams, SiftRsPlanDecision, SiftRsPlannerConfig,
 };
 use sift_pg_agg_plan::plan::cost::scope::{
-    SiftRsPartLeafPrice, SiftRsStarDimPassIn, sift_rs_price_partitioned_scan,
-    sift_rs_refusal_arm_why, sift_rs_scope_dim_set_elem_ok, sift_rs_scope_readiness_refusal,
-    sift_rs_scope_repair_reason, sift_rs_star_pass_cost, sift_rs_star_str_bytes,
+    SiftRsPartLeafPrice, SiftRsPricePartitionedScanArgs, SiftRsRefusalArmWhyArgs,
+    SiftRsStarDimPassIn, sift_rs_price_partitioned_scan, sift_rs_refusal_arm_why,
+    sift_rs_scope_dim_set_elem_ok, sift_rs_scope_readiness_refusal, sift_rs_scope_repair_reason,
+    sift_rs_star_pass_cost, sift_rs_star_str_bytes,
 };
 use sift_pg_agg_plan::plan::cte::trial::{
-    SiftRsCteStep, SiftRsPlannedStmtSummary, sift_rs_cte_copy_cap, sift_rs_cte_driver_begin,
+    SiftRsCteStep, SiftRsPlanNoCostlierPlainArgs, SiftRsPlannedStmtSummary,
+    SiftRsRankSortEligibleArgs, sift_rs_cte_copy_cap, sift_rs_cte_driver_begin,
     sift_rs_cte_driver_drop, sift_rs_cte_driver_feed, sift_rs_cte_driver_new,
     sift_rs_plan_equiv_cost, sift_rs_plan_no_costlier, sift_rs_plan_no_costlier_plain,
     sift_rs_rank_sort_eligible,
 };
 use sift_pg_agg_plan::plan::fuse::planner::{
-    SiftRsFuseArmDesc, sift_rs_fuse_arm_excluded, sift_rs_fuse_arms_may_fuse,
-    sift_rs_fuse_union_keys, sift_rs_fuse_union_time,
+    SiftRsFuseArmDesc, SiftRsFuseUnionKeysArgs, SiftRsFuseUnionTimeArgs, sift_rs_fuse_arm_excluded,
+    sift_rs_fuse_arms_may_fuse, sift_rs_fuse_union_keys, sift_rs_fuse_union_time,
 };
 use sift_pg_agg_plan::plan::ir::builder::{
+    SiftRsCatalogAddStoreArgs, SiftRsQueryIrAddConstExprArgs, SiftRsQueryIrAddCteArgs,
+    SiftRsQueryIrAddNodeExprArgs, SiftRsQueryIrAddSortGroupArgs, SiftRsQueryIrAddVarExprArgs,
     SiftRsRelDesc, sift_rs_catalog_add_store, sift_rs_catalog_drop, sift_rs_catalog_new,
     sift_rs_query_ir_add_const_expr, sift_rs_query_ir_add_cte, sift_rs_query_ir_add_existing_path,
     sift_rs_query_ir_add_node_expr, sift_rs_query_ir_add_qual, sift_rs_query_ir_add_rel,
@@ -37,8 +41,8 @@ use sift_pg_agg_plan::plan::ir::builder::{
 };
 use sift_pg_agg_plan::plan::ir::decision::{sift_rs_plan_query, sift_rs_plan_scope};
 use sift_pg_agg_plan::plan::qual::normalize::{
-    sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit, sift_rs_date_trunc_unit,
-    sift_rs_json_len_int4_const,
+    SiftRsCalendarGrainStepArgs, sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit,
+    sift_rs_date_trunc_unit, sift_rs_json_len_int4_const,
 };
 
 fn default_caps(major: u16) -> SiftRsPgCaps {
@@ -101,20 +105,20 @@ fn query_ir_plan_single_agg_and_scope_ffi() {
         let cat = sift_rs_catalog_new();
         let attnos = [1i16, 2i16];
         let typids = [pg_oid::INT4, pg_oid::INT8];
-        let idx_id = sift_rs_catalog_add_store(
+        let idx_id = sift_rs_catalog_add_store(SiftRsCatalogAddStoreArgs {
             cat,
-            1001,
-            2001,
-            false,
-            true,
-            true,
-            true,
-            200_000.0,
-            25,
-            attnos.as_ptr(),
-            typids.as_ptr(),
-            2,
-        );
+            index_oid: 1001,
+            rel_oid: 2001,
+            is_table: false,
+            jsonb_raise_after_quals: true,
+            supports_scope_summary: true,
+            supports_scope_router: true,
+            live_rows: 200_000.0,
+            total_granules: 25,
+            attnos: attnos.as_ptr(),
+            typids: typids.as_ptr(),
+            natts: 2,
+        });
         assert_eq!(idx_id, 0);
 
         let ir = sift_rs_query_ir_new(3, 0, 1, QueryFlags::HAS_AGGS.bits(), &caps, &params);
@@ -158,23 +162,44 @@ fn query_ir_plan_single_agg_and_scope_ffi() {
         );
         assert_eq!(rid, 0);
 
-        let v_key = sift_rs_query_ir_add_var_expr(ir, 10, pg_oid::INT4, -1, 0, 0, 1, 1, 0);
-        let agg = sift_rs_query_ir_add_node_expr(
+        let v_key = sift_rs_query_ir_add_var_expr(SiftRsQueryIrAddVarExprArgs {
             ir,
-            11,
-            pg_oid::INT8,
-            0,
-            0.0,
-            6,
-            0,
-            2803,
-            ptr::null(),
-            0,
-            0,
-        );
+            pg_node: 10,
+            typid: pg_oid::INT4,
+            typmod: -1,
+            collation: 0,
+            props: 0,
+            rti: 1,
+            attno: 1,
+            levelsup: 0,
+        });
+        let agg = sift_rs_query_ir_add_node_expr(SiftRsQueryIrAddNodeExprArgs {
+            ir,
+            pg_node: 11,
+            typid: pg_oid::INT8,
+            props: 0,
+            eval_cost: 0.0,
+            node_tag: 6,
+            code: 0,
+            aux_oid: 2803,
+            args: ptr::null(),
+            nargs: 0,
+            var_relids_mask: 0,
+        });
         sift_rs_query_ir_add_target(ir, 1, v_key, false, 1, ptr::null(), 0);
         sift_rs_query_ir_add_target(ir, 2, agg, false, 0, ptr::null(), 0);
-        sift_rs_query_ir_add_sort_group(ir, 0, 1, true, v_key, 96, 97, false, false, true);
+        sift_rs_query_ir_add_sort_group(SiftRsQueryIrAddSortGroupArgs {
+            ir,
+            clause_kind: 0,
+            tle_ref: 1,
+            has_expr: true,
+            expr_id: v_key,
+            eqop: 96,
+            sortop: 97,
+            desc: false,
+            nulls_first: false,
+            hashable: true,
+        });
         sift_rs_query_ir_add_existing_path(
             ir,
             99,
@@ -221,20 +246,20 @@ fn cte_driver_fuse_cost_refusal_and_jsonb_ffi() {
         let cat = sift_rs_catalog_new();
         let ir = sift_rs_query_ir_new(0, 0, 1, 0, &caps17, &params);
         let cte_name = b"filtered";
-        sift_rs_query_ir_add_cte(
+        sift_rs_query_ir_add_cte(SiftRsQueryIrAddCteArgs {
             ir,
-            cte_name.as_ptr().cast::<c_char>(),
-            cte_name.len(),
-            false,
-            1,
-            2,
-            false,
-            false,
-            true,
-            false,
-            false,
-            5000.0,
-        );
+            name_ptr: cte_name.as_ptr().cast::<c_char>(),
+            name_len: cte_name.len(),
+            recursive: false,
+            materialize: 1,
+            ref_count: 2,
+            is_dimension_like: false,
+            is_scope_pairs: false,
+            has_sift_scan: true,
+            has_raising_expr: false,
+            has_lateral_ref: false,
+            est_rows: 5000.0,
+        });
 
         let drv = sift_rs_cte_driver_new(&cfg);
         let mut step = SiftRsCteStep::default();
@@ -272,23 +297,39 @@ fn cte_driver_fuse_cost_refusal_and_jsonb_ffi() {
         assert!(!sift_rs_plan_no_costlier(1, 10.0, 0, 500.0, 1.01));
         let mut eff_plain = 0.0;
         assert!(sift_rs_plan_no_costlier_plain(
-            0,
-            80.0,
-            0,
-            200.0,
-            true,
-            120.0,
-            1.01,
-            &mut eff_plain
+            SiftRsPlanNoCostlierPlainArgs {
+                rew_disabled: 0,
+                rew_total: 80.0,
+                plain_disabled: 0,
+                plain_total: 200.0,
+                has_equiv: true,
+                equiv_plain: 120.0,
+                fuzz: 1.01,
+                eff_plain_out: &mut eff_plain
+            }
         ));
         assert!((eff_plain - 120.0).abs() < 1e-9);
         assert!((sift_rs_plan_equiv_cost(200.0, 50.0, 40.0, 2.0) - 140.0).abs() < 1e-9);
-        assert!(sift_rs_rank_sort_eligible(
-            false, false, 5000.0, 1000.0, 2, 16, true, true
-        ));
-        assert!(!sift_rs_rank_sort_eligible(
-            false, false, 5000.0, 1000.0, 1, 16, true, true
-        ));
+        assert!(sift_rs_rank_sort_eligible(SiftRsRankSortEligibleArgs {
+            bound: false,
+            parallel: false,
+            plan_rows: 5000.0,
+            min_rows: 1000.0,
+            num_cols: 2,
+            max_keys: 16,
+            all_keys_ok: true,
+            single_int_cmp: true
+        }));
+        assert!(!sift_rs_rank_sort_eligible(SiftRsRankSortEligibleArgs {
+            bound: false,
+            parallel: false,
+            plan_rows: 5000.0,
+            min_rows: 1000.0,
+            num_cols: 1,
+            max_keys: 16,
+            all_keys_ok: true,
+            single_int_cmp: true
+        }));
         let bc = [2i32];
         let be = [2i32];
         assert_eq!(
@@ -304,18 +345,18 @@ fn cte_driver_fuse_cost_refusal_and_jsonb_ffi() {
         let mut o_lo = [0i64; 32];
         let mut o_hi = [0i64; 32];
         let mut on = 0u32;
-        assert!(sift_rs_fuse_union_keys(
-            a_lo.as_ptr(),
-            a_hi.as_ptr(),
-            2,
-            b_lo.as_ptr(),
-            b_hi.as_ptr(),
-            2,
-            32,
-            o_lo.as_mut_ptr(),
-            o_hi.as_mut_ptr(),
-            &mut on,
-        ));
+        assert!(sift_rs_fuse_union_keys(SiftRsFuseUnionKeysArgs {
+            a_lo: a_lo.as_ptr(),
+            a_hi: a_hi.as_ptr(),
+            na: 2,
+            b_lo: b_lo.as_ptr(),
+            b_hi: b_hi.as_ptr(),
+            nb: 2,
+            max_spans: 32,
+            out_lo: o_lo.as_mut_ptr(),
+            out_hi: o_hi.as_mut_ptr(),
+            out_n: &mut on
+        }));
         assert_eq!(on, 3);
         assert_eq!((o_lo[0], o_hi[0]), (10, 30));
 
@@ -328,18 +369,18 @@ fn cte_driver_fuse_cost_refusal_and_jsonb_ffi() {
         let mut ou = [false; 2];
         let mut otlo = [0i64; 2];
         let mut othi = [0i64; 2];
-        assert!(sift_rs_fuse_union_time(
-            au.as_ptr(),
-            atlo.as_ptr(),
-            athi.as_ptr(),
-            bu.as_ptr(),
-            btlo.as_ptr(),
-            bthi.as_ptr(),
-            2,
-            ou.as_mut_ptr(),
-            otlo.as_mut_ptr(),
-            othi.as_mut_ptr(),
-        ));
+        assert!(sift_rs_fuse_union_time(SiftRsFuseUnionTimeArgs {
+            a_use: au.as_ptr(),
+            a_lo: atlo.as_ptr(),
+            a_hi: athi.as_ptr(),
+            b_use: bu.as_ptr(),
+            b_lo: btlo.as_ptr(),
+            b_hi: bthi.as_ptr(),
+            ncols: 2,
+            out_use: ou.as_mut_ptr(),
+            out_lo: otlo.as_mut_ptr(),
+            out_hi: othi.as_mut_ptr()
+        }));
         assert!(ou[0] && otlo[0] == 100 && othi[0] == 309);
         assert!(sift_rs_fuse_arm_excluded(
             false, false, false, false, true, 1
@@ -382,15 +423,17 @@ fn cte_driver_fuse_cost_refusal_and_jsonb_ffi() {
         ];
         let (mut st_out, mut tot_out, mut r_out) = (0.0, 0.0, 0.0);
         assert!(sift_rs_price_partitioned_scan(
-            opt_slice(leaves.as_ptr(), 2),
-            2,
-            true,
-            false,
-            1.0,
-            0.0025,
-            &mut st_out,
-            &mut tot_out,
-            &mut r_out,
+            SiftRsPricePartitionedScanArgs {
+                leaves: opt_slice(leaves.as_ptr(), 2),
+                nleaves: 2,
+                all_alike: true,
+                has_start_prune: false,
+                start_prune_share: 1.0,
+                cpu_operator_cost: 0.0025,
+                startup_out: &mut st_out,
+                total_out: &mut tot_out,
+                rows_out: &mut r_out
+            }
         ));
         assert!((r_out - 2200.0).abs() < 1e-6);
         assert!(tot_out > st_out);
@@ -427,7 +470,16 @@ fn cte_driver_fuse_cost_refusal_and_jsonb_ffi() {
         assert!(sift_rs_scope_dim_set_elem_ok(1, pg_oid::TEXT, true, true));
         assert!(!sift_rs_scope_dim_set_elem_ok(1, pg_oid::TEXT, true, false));
         assert_eq!(
-            sift_rs_refusal_arm_why(false, 120.0, 100.0, 30.0, false, 0.0, 0.0, 0),
+            sift_rs_refusal_arm_why(SiftRsRefusalArmWhyArgs {
+                used: false,
+                scan: 120.0,
+                normal: 100.0,
+                spill: 30.0,
+                placed: false,
+                why_rows: 0.0,
+                scan_rows: 0.0,
+                raw_why: 0
+            }),
             25
         );
 
@@ -450,9 +502,18 @@ fn cte_driver_fuse_cost_refusal_and_jsonb_ffi() {
         ));
         assert_eq!((keep, stays), (0x3, 0x6));
         let (mut oc, mut ok, mut os) = (0u8, 0i32, 0i32);
-        assert!(sift_rs_calendar_grain_step(
-            1, 1, keep, stays, 1, 0, 0x7, &mut oc, &mut ok, &mut os
-        ));
+        assert!(sift_rs_calendar_grain_step(SiftRsCalendarGrainStepArgs {
+            in_clock: 1,
+            own_clock: 1,
+            own_keep: keep,
+            own_stays: stays,
+            arg_clock: 1,
+            arg_keep: 0,
+            arg_stays: 0x7,
+            out_clock: &mut oc,
+            out_keep: &mut ok,
+            out_stays: &mut os
+        }));
         assert_eq!((oc, ok, os), (1, 0x3, 0x6));
         let mut narrow = 0i32;
         assert!(sift_rs_json_len_int4_const(pg_oid::INT8, 42, &mut narrow));
@@ -466,54 +527,80 @@ fn cte_driver_fuse_cost_refusal_and_jsonb_ffi() {
         // Time bounds & JSONB safety check via IR.
         let attnos = [1i16];
         let typids = [pg_oid::JSONB];
-        let store_id = sift_rs_catalog_add_store(
+        let store_id = sift_rs_catalog_add_store(SiftRsCatalogAddStoreArgs {
             cat,
-            5001,
-            6001,
-            false,
-            false,
-            false,
-            false,
-            1000.0,
-            2,
-            attnos.as_ptr(),
-            typids.as_ptr(),
-            1,
-        );
+            index_oid: 5001,
+            rel_oid: 6001,
+            is_table: false,
+            jsonb_raise_after_quals: false,
+            supports_scope_summary: false,
+            supports_scope_router: false,
+            live_rows: 1000.0,
+            total_granules: 2,
+            attnos: attnos.as_ptr(),
+            typids: typids.as_ptr(),
+            natts: 1,
+        });
         let qir = sift_rs_query_ir_new(3, 0, 1, 0, &caps17, &params);
-        let ts_var = sift_rs_query_ir_add_var_expr(qir, 1, pg_oid::DATE, -1, 0, 0, 1, 2, 0);
-        let lo_c =
-            sift_rs_query_ir_add_const_expr(qir, 2, pg_oid::DATE, 2, 100, 0.0, ptr::null(), 0);
-        let hi_c =
-            sift_rs_query_ir_add_const_expr(qir, 3, pg_oid::DATE, 2, 200, 0.0, ptr::null(), 0);
+        let ts_var = sift_rs_query_ir_add_var_expr(SiftRsQueryIrAddVarExprArgs {
+            ir: qir,
+            pg_node: 1,
+            typid: pg_oid::DATE,
+            typmod: -1,
+            collation: 0,
+            props: 0,
+            rti: 1,
+            attno: 2,
+            levelsup: 0,
+        });
+        let lo_c = sift_rs_query_ir_add_const_expr(SiftRsQueryIrAddConstExprArgs {
+            ir: qir,
+            pg_node: 2,
+            typid: pg_oid::DATE,
+            kind: 2,
+            i64_val: 100,
+            f64_val: 0.0,
+            text_ptr: ptr::null(),
+            text_len: 0,
+        });
+        let hi_c = sift_rs_query_ir_add_const_expr(SiftRsQueryIrAddConstExprArgs {
+            ir: qir,
+            pg_node: 3,
+            typid: pg_oid::DATE,
+            kind: 2,
+            i64_val: 200,
+            f64_val: 0.0,
+            text_ptr: ptr::null(),
+            text_len: 0,
+        });
         let ge_args = [ts_var, lo_c];
         let le_args = [ts_var, hi_c];
-        let ge_op = sift_rs_query_ir_add_node_expr(
-            qir,
-            4,
-            pg_oid::BOOL,
-            0,
-            0.0,
-            1,
-            4,
-            1098,
-            ge_args.as_ptr(),
-            2,
-            0,
-        );
-        let le_op = sift_rs_query_ir_add_node_expr(
-            qir,
-            5,
-            pg_oid::BOOL,
-            0,
-            0.0,
-            1,
-            2,
-            1096,
-            le_args.as_ptr(),
-            2,
-            0,
-        );
+        let ge_op = sift_rs_query_ir_add_node_expr(SiftRsQueryIrAddNodeExprArgs {
+            ir: qir,
+            pg_node: 4,
+            typid: pg_oid::BOOL,
+            props: 0,
+            eval_cost: 0.0,
+            node_tag: 1,
+            code: 4,
+            aux_oid: 1098,
+            args: ge_args.as_ptr(),
+            nargs: 2,
+            var_relids_mask: 0,
+        });
+        let le_op = sift_rs_query_ir_add_node_expr(SiftRsQueryIrAddNodeExprArgs {
+            ir: qir,
+            pg_node: 5,
+            typid: pg_oid::BOOL,
+            props: 0,
+            eval_cost: 0.0,
+            node_tag: 1,
+            code: 2,
+            aux_oid: 1096,
+            args: le_args.as_ptr(),
+            nargs: 2,
+            var_relids_mask: 0,
+        });
         sift_rs_query_ir_add_qual(qir, 4, ge_op, 1 << 1, false, true, 0);
         sift_rs_query_ir_add_qual(qir, 5, le_op, 1 << 1, false, true, 1);
 

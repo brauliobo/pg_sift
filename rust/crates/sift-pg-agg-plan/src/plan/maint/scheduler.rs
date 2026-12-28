@@ -20,8 +20,9 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use sift_abi::engine::SIFT_GOAL_VACUUM;
 use sift_maint::orch::{
-    LauncherAction, MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction, count_sealed_kinds,
-    eval_launcher_round, eval_vacuum_merge_step, f1_step_should_defer, room_segments_threshold,
+    EvalLauncherRoundArgs, LauncherAction, MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction,
+    count_sealed_kinds, eval_launcher_round, eval_vacuum_merge_step, f1_step_should_defer,
+    room_segments_threshold,
 };
 use sift_maint::types::MaintMode;
 use sift_pg_base::abi::engine::CSiftSegEntry;
@@ -191,21 +192,35 @@ pub fn sift_rs_sched_should_yield_early(
         )
     })
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsSchedLauncherActionArgs {
+    pub starts_blocked: bool,
+    pub async_on: bool,
+    pub sgen: u32,
+    pub cleared_gen: u32,
+    pub table_idle: bool,
+    pub tail_deferred: bool,
+    pub horizon_streaming: bool,
+    pub horizon_watchable: bool,
+    pub naptime_ms: i64,
+    pub nap_ms_out: *mut i64,
+}
 pub unsafe fn sift_rs_sched_launcher_action(
-    starts_blocked: bool,
-    async_on: bool,
-    sgen: u32,
-    cleared_gen: u32,
-    table_idle: bool,
-    tail_deferred: bool,
-    horizon_streaming: bool,
-    horizon_watchable: bool,
-    naptime_ms: i64,
-    nap_ms_out: *mut i64,
+    SiftRsSchedLauncherActionArgs {
+        starts_blocked,
+        async_on,
+        sgen,
+        cleared_gen,
+        table_idle,
+        tail_deferred,
+        horizon_streaming,
+        horizon_watchable,
+        naptime_ms,
+        nap_ms_out,
+    }: SiftRsSchedLauncherActionArgs,
 ) -> c_int {
     unsafe {
-        match eval_launcher_round(
+        match eval_launcher_round(EvalLauncherRoundArgs {
             starts_blocked,
             async_on,
             sgen,
@@ -215,7 +230,7 @@ pub unsafe fn sift_rs_sched_launcher_action(
             horizon_streaming,
             horizon_watchable,
             naptime_ms,
-        ) {
+        }) {
             LauncherAction::SleepUntilWoken => 0,
             LauncherAction::NapMs(ms) => {
                 if let Some(o) = nap_ms_out.as_mut() {

@@ -54,15 +54,17 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         )
                     } else {
                         crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred(
-                            a.rel,
-                            a.pin.cast(),
-                            a.part,
-                            col_def,
-                            a.p0.cast(),
-                            a.p1.cast(),
-                            a.n,
-                            a.g,
-                            a.k,
+                            crate::f2::storage::part::pin_scan::SiftF2ExcBlocksPredArgs {
+                                rel: a.rel,
+                                pin: a.pin.cast(),
+                                part: a.part,
+                                def: col_def,
+                                pred: a.p0.cast(),
+                                ex: a.p1.cast(),
+                                nex: a.n,
+                                g: a.g,
+                                col: a.k,
+                            },
                         )
                     };
                 }
@@ -148,14 +150,16 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                 14 => {
                     let info = CScanPgInfo::load(a.s);
                     a.n = crate::f2::storage::store::scan_rows::sift_f2_dyn_prune_granule(
-                        a.rel,
-                        a.schema,
-                        a.pin,
-                        info.dyn_preds.cast(),
-                        info.ndyn_preds,
-                        a.g,
-                        a.p0.cast(),
-                        false,
+                        crate::f2::storage::store::scan_rows::SiftF2DynPruneGranuleArgs {
+                            rel: a.rel,
+                            schema: a.schema,
+                            pin: a.pin,
+                            dyn_preds: info.dyn_preds.cast(),
+                            ndyn_preds: info.ndyn_preds,
+                            g: a.g,
+                            patches: a.p0.cast(),
+                            all_patched: false,
+                        },
                     );
                 }
                 15 => {
@@ -405,7 +409,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                             a.n,
                             a.b0,
                             a.p1.cast(),
-                            a.g as c_int,
+                            a.g as i32,
                         );
                     }
                     if a.b1 {

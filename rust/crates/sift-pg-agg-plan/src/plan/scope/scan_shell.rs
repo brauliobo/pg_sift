@@ -13,11 +13,13 @@ use crate::plan::bridge::support::{
 };
 use crate::plan::join::grace::{CSiftGraceStats, sift_rs_gjoin_build};
 use crate::plan::join::par::{
-    sift_rs_jpar_atomic_max_u32, sift_rs_jpar_atomic_max_u64, sift_rs_jpar_buf_append,
-    sift_rs_jpar_buf_cap, sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
+    SiftRsJparBufAppendArgs, SiftRsJparNextRecArgs, sift_rs_jpar_atomic_max_u32,
+    sift_rs_jpar_atomic_max_u64, sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap,
+    sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
 };
 use crate::plan::star::row::{
-    sift_rs_star_cls_from_flags, sift_rs_star_norm_period, sift_rs_star_shape_build,
+    SiftRsStarNormPeriodArgs, SiftRsStarShapeBuildArgs, sift_rs_star_cls_from_flags,
+    sift_rs_star_norm_period, sift_rs_star_shape_build,
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -139,7 +141,7 @@ pub unsafe fn sift_jpar_attach(dsm: *mut c_void, attached: &mut bool) -> c_int {
         let mut a = planner::BarrierAttach::default();
         a.arg0 = dsm;
         a.execute()?;
-        phase = a.number1 as c_int;
+        phase = a.number1 as i32;
         Ok(())
     });
     phase
@@ -212,17 +214,17 @@ pub unsafe extern "C" fn sift_jpar_buf_append(
     let mut info = [0u64; 10];
     let _ = join_dsm_fields(dsm, info.as_mut_ptr().cast());
     unsafe {
-        sift_rs_jpar_buf_append(
-            dsm.cast::<u8>().add(info[9] as usize),
-            info[1],
-            info[4] as usize as *mut u64,
-            info[5] as usize as *mut u64,
-            key.cast(),
+        sift_rs_jpar_buf_append(SiftRsJparBufAppendArgs {
+            data_base: dsm.cast::<u8>().add(info[9] as usize),
+            buf_cap: info[1],
+            buf_used: info[4] as usize as *mut u64,
+            rec_count: info[5] as usize as *mut u64,
+            key: key.cast(),
             klen,
             key_null,
-            payload.cast(),
+            payload: payload.cast(),
             plen,
-        )
+        })
     }
 }
 pub fn sift_jpar_publish(dsm: *mut c_void, shared_ok: bool) {
@@ -352,16 +354,16 @@ pub fn replay_into_impl(dsm: *const c_void, gj: *mut CSiftGraceJoin) -> Result<(
             let (mut key, mut pay) = (ptr::null(), ptr::null());
             let (mut klen, mut plen) = (0u32, 0u32);
             let mut key_null = false;
-            if !sift_rs_jpar_next_rec(
-                base,
+            if !sift_rs_jpar_next_rec(SiftRsJparNextRecArgs {
+                data_base: base,
                 buf_used,
-                &mut off,
-                &mut key,
-                &mut klen,
-                &mut key_null,
-                &mut pay,
-                &mut plen,
-            ) {
+                off_io: &mut off,
+                key_out: &mut key,
+                klen_out: &mut klen,
+                key_null_out: &mut key_null,
+                pay_out: &mut pay,
+                plen_out: &mut plen,
+            }) {
                 break;
             }
             sift_pg_base::host_result!(sift_rs_gjoin_build(
@@ -456,16 +458,30 @@ pub fn sift_star_cls_of_type(typid: u32) -> u32 {
     });
     cls
 }
+#[derive(Debug)]
+pub struct PutCellImplArgs<'a0> {
+    pub c: &'a0 CStarCell,
+    pub v: usize,
+    pub isnull: bool,
+    pub is_key: bool,
+    pub date_to_ts: bool,
+    pub i_out: *mut i64,
+    pub p_out: *mut *const c_char,
+    pub len_out: *mut u32,
+    pub null_out: *mut bool,
+}
 pub fn put_cell_impl(
-    c: &CStarCell,
-    v: usize,
-    isnull: bool,
-    is_key: bool,
-    date_to_ts: bool,
-    i_out: *mut i64,
-    p_out: *mut *const c_char,
-    len_out: *mut u32,
-    null_out: *mut bool,
+    PutCellImplArgs {
+        c,
+        v,
+        isnull,
+        is_key,
+        date_to_ts,
+        i_out,
+        p_out,
+        len_out,
+        null_out,
+    }: PutCellImplArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         *null_out = isnull;
@@ -519,7 +535,6 @@ pub fn put_cell_impl(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_star_put_cell(
     c: *const CStarCell,
     v: usize,
@@ -533,9 +548,17 @@ pub unsafe extern "C" fn sift_star_put_cell(
 ) {
     crate::plan::bridge::support::pg_call(|| {
         let cell = unsafe { &*c };
-        put_cell_impl(
-            cell, v, isnull, is_key, date_to_ts, i_out, p_out, len_out, null_out,
-        )
+        put_cell_impl(PutCellImplArgs {
+            c: cell,
+            v,
+            isnull,
+            is_key,
+            date_to_ts,
+            i_out,
+            p_out,
+            len_out,
+            null_out,
+        })
     });
 }
 pub fn shape_of_impl(
@@ -556,23 +579,23 @@ pub fn shape_of_impl(
         pcls[c] = sift_rs_star_cls_from_flags(nat, bv, ac);
     }
     unsafe {
-        sift_rs_star_shape_build(
-            xd.mode,
-            xd.nkeys,
-            xd.null_safe,
-            xd.npay,
+        sift_rs_star_shape_build(SiftRsStarShapeBuildArgs {
+            mode: xd.mode,
+            nkeys: xd.nkeys,
+            null_safe: xd.null_safe,
+            npay: xd.npay,
             budget,
-            !x.on[d].is_null(),
-            xd.sparse,
-            xd.span,
-            xd.plan_rows,
-            xd.ftype.as_ptr(),
-            xd.ktype.as_ptr(),
-            kcls.as_ptr(),
-            xd.ptype.as_ptr(),
-            pcls.as_ptr(),
-            sh,
-        );
+            has_on: !x.on[d].is_null(),
+            sparse: xd.sparse,
+            span: xd.span,
+            plan_rows: xd.plan_rows,
+            ftype: xd.ftype.as_ptr(),
+            ktype: xd.ktype.as_ptr(),
+            kcls: kcls.as_ptr(),
+            ptype: xd.ptype.as_ptr(),
+            pcls: pcls.as_ptr(),
+            sh_out: sh,
+        });
     }
     Ok(())
 }
@@ -665,9 +688,16 @@ pub unsafe extern "C" fn sift_star_take_row(
                     }
                     rw.key_null[0] = isnull;
                     if empty
-                        || !sift_rs_star_norm_period(
-                            lo_inf, lo_inc, lo_k, hi_inf, hi_inc, hi_k, &mut rw.lo, &mut rw.hi,
-                        )
+                        || !sift_rs_star_norm_period(SiftRsStarNormPeriodArgs {
+                            lo_inf,
+                            lo_inc,
+                            lo_val: lo_k,
+                            hi_inf,
+                            hi_inc,
+                            hi_val: hi_k,
+                            lo_out: &mut rw.lo,
+                            hi_out: &mut rw.hi,
+                        })
                     {
                         rw.lo_null = true;
                         rw.hi_null = true;
@@ -677,17 +707,17 @@ pub unsafe extern "C" fn sift_star_take_row(
                         rw.key_i[0] = rw.lo;
                     }
                 } else {
-                    put_cell_impl(
-                        &r.key[k],
+                    put_cell_impl(PutCellImplArgs {
+                        c: &r.key[k],
                         v,
                         isnull,
-                        true,
-                        ((r.shape.dim_date_to_ts_mask >> k) & 1) != 0,
-                        &mut rw.key_i[k],
-                        &mut rw.key_p[k],
-                        &mut rw.key_len[k],
-                        &mut rw.key_null[k],
-                    )?;
+                        is_key: true,
+                        date_to_ts: ((r.shape.dim_date_to_ts_mask >> k) & 1) != 0,
+                        i_out: &mut rw.key_i[k],
+                        p_out: &mut rw.key_p[k],
+                        len_out: &mut rw.key_len[k],
+                        null_out: &mut rw.key_null[k],
+                    })?;
                 }
                 anynull |= isnull && (is_per || ((xd.null_safe >> k) & 1) == 0);
             }
@@ -709,17 +739,17 @@ pub unsafe extern "C" fn sift_star_take_row(
                     };
                     continue;
                 }
-                put_cell_impl(
-                    &r.pay[c],
+                put_cell_impl(PutCellImplArgs {
+                    c: &r.pay[c],
                     v,
                     isnull,
-                    false,
-                    false,
-                    &mut rw.pay_i[c],
-                    &mut rw.pay_p[c],
-                    &mut rw.pay_len[c],
-                    &mut rw.pay_null[c],
-                )?;
+                    is_key: false,
+                    date_to_ts: false,
+                    i_out: &mut rw.pay_i[c],
+                    p_out: &mut rw.pay_p[c],
+                    len_out: &mut rw.pay_len[c],
+                    null_out: &mut rw.pay_null[c],
+                })?;
             }
             Ok(())
         });

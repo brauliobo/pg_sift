@@ -71,7 +71,7 @@ fn match_date_var(
         *d = *dc;
     }
     if let Some(ci) = col_idx_out {
-        *ci = idx as c_int;
+        *ci = idx as i32;
     }
     Ok(true)
 }
@@ -200,15 +200,27 @@ fn split_shifted_month_op(
     }
     Ok(None)
 }
-fn match_month_expr(
+struct MatchMonthExprArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
     expr: *const c_void,
-    cols: &[CSiftAggCol],
+    cols: &'a0 [CSiftAggCol],
     check_iv_bound: bool,
-    munit: &mut u32,
-    mut date_col: Option<&mut CSiftAggCol>,
-    mut date_idx: Option<&mut c_int>,
-    iv_var: &mut *mut c_void,
-    const_iv: &mut CPgInterval,
+    munit: &'a1 mut u32,
+    date_col: Option<&'a2 mut CSiftAggCol>,
+    date_idx: Option<&'a3 mut c_int>,
+    iv_var: &'a4 mut *mut c_void,
+    const_iv: &'a5 mut CPgInterval,
+}
+fn match_month_expr(
+    MatchMonthExprArgs {
+        expr,
+        cols,
+        check_iv_bound,
+        munit,
+        mut date_col,
+        mut date_idx,
+        iv_var,
+        const_iv,
+    }: MatchMonthExprArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     *iv_var = ptr::null_mut();
     *const_iv = CPgInterval {
@@ -306,16 +318,16 @@ pub unsafe fn month_expr_derive_inner(
         };
         if it.restype != DATEOID
             || it.nin != 1
-            || !match_month_expr(
-                it.expr,
-                &it.col[..it.nin as usize],
-                true,
-                &mut munit,
-                Some(&mut date_col),
-                None,
-                &mut iv_var,
-                &mut iv,
-            )?
+            || !match_month_expr(MatchMonthExprArgs {
+                expr: it.expr,
+                cols: &it.col[..it.nin as usize],
+                check_iv_bound: true,
+                munit: &mut munit,
+                date_col: Some(&mut date_col),
+                date_idx: None,
+                iv_var: &mut iv_var,
+                const_iv: &mut iv,
+            })?
             || !iv_var.is_null()
         {
             return Ok(false);
@@ -348,15 +360,28 @@ pub unsafe extern "C" fn sift_agg_month_expr_derive(
         )
     })
 }
+#[derive(Debug)]
+pub struct MonthExprJexprInnerArgs {
+    pub spec_ptr: *const CSiftAggSpec,
+    pub jexpr_idx: c_int,
+    pub rdim: c_int,
+    pub check_iv_bound: bool,
+    pub unit_out: *mut u32,
+    pub date_rcol_out: *mut c_int,
+    pub iv_pay_out: *mut c_int,
+    pub const_iv_out: *mut CPgInterval,
+}
 pub unsafe fn month_expr_jexpr_inner(
-    spec_ptr: *const CSiftAggSpec,
-    jexpr_idx: c_int,
-    rdim: c_int,
-    check_iv_bound: bool,
-    unit_out: *mut u32,
-    date_rcol_out: *mut c_int,
-    iv_pay_out: *mut c_int,
-    const_iv_out: *mut CPgInterval,
+    MonthExprJexprInnerArgs {
+        spec_ptr,
+        jexpr_idx,
+        rdim,
+        check_iv_bound,
+        unit_out,
+        date_rcol_out,
+        iv_pay_out,
+        const_iv_out,
+    }: MonthExprJexprInnerArgs,
 ) -> Result<bool, SiftError> {
     if spec_ptr.is_null() {
         return Ok(false);
@@ -375,16 +400,16 @@ pub unsafe fn month_expr_jexpr_inner(
         };
         let x_ref = &*x;
         let nrcol = (x_ref.nrcol as usize).min(sift_pg_agg_abi::agg::SIFT_AGG_RESID_COLS);
-        if !match_month_expr(
-            list_nth(x_ref.jexpr, jexpr_idx)?,
-            &x_ref.rcol[..nrcol],
+        if !match_month_expr(MatchMonthExprArgs {
+            expr: list_nth(x_ref.jexpr, jexpr_idx)?,
+            cols: &x_ref.rcol[..nrcol],
             check_iv_bound,
-            &mut munit,
-            None,
-            Some(&mut date_rcol),
-            &mut iv_var,
-            &mut iv,
-        )? {
+            munit: &mut munit,
+            date_col: None,
+            date_idx: Some(&mut date_rcol),
+            iv_var: &mut iv_var,
+            const_iv: &mut iv,
+        })? {
             return Ok(false);
         }
         let mut iv_pay = -1;
@@ -416,8 +441,8 @@ pub unsafe extern "C" fn sift_agg_month_expr_jexpr(
     const_iv_out: *mut CPgInterval,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        month_expr_jexpr_inner(
-            spec,
+        month_expr_jexpr_inner(MonthExprJexprInnerArgs {
+            spec_ptr: spec,
             jexpr_idx,
             rdim,
             check_iv_bound,
@@ -425,7 +450,7 @@ pub unsafe extern "C" fn sift_agg_month_expr_jexpr(
             date_rcol_out,
             iv_pay_out,
             const_iv_out,
-        )
+        })
     })
 }
 fn extract_unit_month_inv(unit_node: *const c_void) -> Result<bool, SiftError> {

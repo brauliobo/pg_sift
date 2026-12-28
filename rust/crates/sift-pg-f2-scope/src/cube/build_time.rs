@@ -1,15 +1,16 @@
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
-    KeyAccC, SIFT_L2_HAS_MONTHS, SIFT_SCOPE_SPILL_BLK, SiftEmitStreamStitchC, SiftKeyRecC,
-    SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeExclKeyC,
-    SiftScopeExclMonthCellC, SiftScopeL2RootC, SiftScopeMonthCellC, SiftScopeMonthTableC,
-    SiftScopeSectionC, SiftScopeShapeC, SiftScopeYearCellC, SiftScopeYearEntryC,
-    sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_phase_visit_build_time,
-    sift_f2a_sbld_build_close_files, sift_f2a_sbld_end_close_files, sift_f2a_sbld_key_rec_set_l2,
-    sift_f2a_sbld_run_close_files, sift_f2a_sbld_time_info, sift_f2a_scope_stream_range,
-    sift_f2a_scope_write, sift_f2a_scpool_append, sift_f2a_scpool_attach_budget,
-    sift_f2a_scpool_close, sift_f2a_scpool_init_blk, sift_f2a_scpool_init_entries,
-    sift_f2a_scpool_len, sift_f2a_scpool_seal, sift_f2a_scpool_section, sift_f2a_scpool_set_limit,
+    KeyAccC, SIFT_L2_HAS_MONTHS, SIFT_SCOPE_SPILL_BLK, SiftEmitStreamStitchC,
+    SiftF2aSbldTimeInfoArgs, SiftKeyRecC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC,
+    SiftScopeDayTableC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeL2RootC,
+    SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopeSectionC, SiftScopeShapeC,
+    SiftScopeYearCellC, SiftScopeYearEntryC, sift_f2a_bytes_read, sift_f2a_bytes_view,
+    sift_f2a_phase_visit_build_time, sift_f2a_sbld_build_close_files,
+    sift_f2a_sbld_end_close_files, sift_f2a_sbld_key_rec_set_l2, sift_f2a_sbld_run_close_files,
+    sift_f2a_sbld_time_info, sift_f2a_scope_stream_range, sift_f2a_scope_write,
+    sift_f2a_scpool_append, sift_f2a_scpool_attach_budget, sift_f2a_scpool_close,
+    sift_f2a_scpool_init_blk, sift_f2a_scpool_init_entries, sift_f2a_scpool_len,
+    sift_f2a_scpool_seal, sift_f2a_scpool_section, sift_f2a_scpool_set_limit,
     sift_f2a_scpool_write_init, sift_f2a_scsort_close, sift_f2a_scsort_finish,
     sift_f2a_scsort_init_time, sift_f2a_scsort_len, sift_f2a_scsort_put, sift_f2a_temp_file_limit,
     sift_f2a_write_len,
@@ -20,16 +21,17 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_write};
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_dayblock_pack_month, sift_rs_f2a_sday_merge_cube, sift_rs_f2a_sday_write_cube,
-    sift_scope_day_start, sift_scope_year_of, sift_sday_bytes, sift_sday_free, sift_sday_init,
-    sift_sday_sort,
+    SiftRsF2aDayblockPackMonthArgs, sift_rs_f2a_dayblock_pack_month, sift_rs_f2a_sday_merge_cube,
+    sift_rs_f2a_sday_write_cube, sift_scope_day_start, sift_scope_year_of, sift_sday_bytes,
+    sift_sday_free, sift_sday_init, sift_sday_sort,
 };
 use crate::f2::cube::{pfree, set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TimeCellC {
@@ -67,8 +69,10 @@ unsafe fn sbld_time_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldTimeIn
             &mut pool_budget,
             &mut order,
             &mut cubes,
-            &mut directory,
-            &mut block,
+            SiftF2aSbldTimeInfoArgs {
+                directory: &mut directory,
+                block: &mut block,
+            },
         );
     }
     SbldTimeInfo {
@@ -382,7 +386,17 @@ unsafe fn end_month(
             let key_ord = *out.st.nkeys;
             let wr = if excl { out.st.excl_wr } else { out.st.day_wr };
             crate::try_status!(sift_rs_f2a_dayblock_pack_month(
-                key_ord, month, days, 0, dr.n, wr, 0, &mut entry, err
+                key_ord,
+                month,
+                days,
+                0,
+                dr.n,
+                wr,
+                SiftRsF2aDayblockPackMonthArgs {
+                    base: 0,
+                    entry: &mut entry,
+                    err
+                }
             ));
             let pool = if excl {
                 out.st.excl_db_pool
@@ -424,15 +438,15 @@ unsafe fn merge_time(
         let mut pos = 0u64;
         while pos < order.len {
             let (excl, month) = (cell.excl, cell.month);
-            let mut days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-            let mut cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-            sift_sday_init(days.as_mut_ptr());
-            let st = scube_init_inner(cube.as_mut_ptr(), shape, err);
+            let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
+            let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
+            sift_sday_init(&raw mut days);
+            let st = scube_init_inner(&raw mut cube, shape, err);
             if !st.is_ok() {
-                sift_sday_free(days.as_mut_ptr());
+                sift_sday_free(&raw mut days);
                 return st;
             }
-            let (cube, days) = (cube.assume_init_mut(), days.assume_init_mut());
+            let (cube, days) = (&mut cube, &mut days);
             let mut status;
             loop {
                 status = sift_host_check_interrupts(err);
@@ -451,12 +465,12 @@ unsafe fn merge_time(
                 if !status.is_ok() {
                     break;
                 }
-                let mut part = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+                let mut part: SiftScopeCubeAccC = FromZeros::new_zeroed();
                 let mut ok = false;
                 status = sift_rs_f2a_scube_read_bytes(
                     bytes,
                     cell.len,
-                    part.as_mut_ptr(),
+                    &raw mut part,
                     true,
                     true,
                     &mut ok,
@@ -478,7 +492,7 @@ unsafe fn merge_time(
                     );
                     break;
                 }
-                let part = part.assume_init_mut();
+                let part = &mut part;
                 if cell.is_day {
                     status = sift_rs_f2a_sday_merge_cube(
                         days,
@@ -543,12 +557,12 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         let mut order_sec = crate::f2::cube::empty_section();
         crate::try_status!(sift_f2a_scsort_finish(order_sort, &mut order_sec, err));
         let mut out = TimeOutput {
-            st: core::mem::zeroed(),
+            st: FromZeros::new_zeroed(),
             block_wr: [0u64; 11],
             directory: dir_pool,
             root: &mut (*rec).root,
             excl: SiftScopeExclKeyC::default(),
-            year: core::mem::zeroed(),
+            year: FromZeros::new_zeroed(),
             have_year: false,
         };
         crate::f2::cube::emit_stream::finish::sift_emit_stream_stitch_info(

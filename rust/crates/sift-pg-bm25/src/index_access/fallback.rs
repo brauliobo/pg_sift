@@ -2,13 +2,15 @@ use crate::entry::score_fallback::{
     RsFbClause, fb_clause_count_rs, fb_clause_new_rs, fb_clause_score_rs, fb_clause_weigh_rs,
 };
 use crate::index_access::host::build::{
-    bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try, bm25a_cscan_rescan_leaf,
-    bm25a_fb_plan_leaf_try, bm25a_fb_publish_finish_try, bm25a_fb_publish_leaf_try,
+    Bm25aFbPlanLeafTryArgs, Bm25aFbPublishLeafTryArgs, bm25a_cscan_epq_fetch_try,
+    bm25a_cscan_exec_leaf_try, bm25a_cscan_rescan_leaf, bm25a_fb_plan_leaf_try,
+    bm25a_fb_publish_finish_try, bm25a_fb_publish_leaf_try,
 };
 use crate::index_access::host::system::{bm25a_is_utf8, bm25a_limit};
 use crate::index_access::scan_init::fb_begin_rs;
 use crate::index_access::scan_recheck::{
-    cscan_epq_finish_rs, fb_bind_clause_rs, fb_plan_build_rs, fb_scan_op_rs,
+    FbPlanBuildRsArgs, FbScanOpRsArgs, cscan_epq_finish_rs, fb_bind_clause_rs, fb_plan_build_rs,
+    fb_scan_op_rs,
 };
 use crate::index_access::{check_interrupts, pg_call, status_from_err};
 use crate::query_match::RsDoc;
@@ -18,7 +20,6 @@ use sift_abi::{HostPlannerInfo, HostRelOptInfo, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::score_fallback::{fb_classify_clauses, fb_path_costs, fb_select_key_index};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 const LIMIT_TERM_BYTES: c_int = 8;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -53,24 +54,24 @@ impl FbScanState {
     ) -> Result<(bool, *mut c_void), SiftError> {
         let (ok, p) =
             sift_pg_base::guard::host_out((false, ptr::null_mut()), |(ok, p), eb| unsafe {
-                fb_scan_op_rs(
+                fb_scan_op_rs(FbScanOpRsArgs {
                     op,
-                    self.pg_handles,
+                    pg_handles: self.pg_handles,
                     idx,
                     keep,
                     score,
-                    self.max_score,
-                    ok,
-                    p,
-                    eb,
-                )
+                    max_score: self.max_score,
+                    ok_out: ok,
+                    ptr_out: p,
+                    err: eb,
+                })
             })?;
         Ok((ok, p))
     }
     fn count_row(&mut self) -> Result<(), SiftError> {
-        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
+        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as i32;
         for i in 0..self.nclause {
-            let (_ok, doc_ptr) = self.op(FallbackOp::ClauseDoc as c_int, i as c_int, false, 0.0)?;
+            let (_ok, doc_ptr) = self.op(FallbackOp::ClauseDoc as i32, i as i32, false, 0.0)?;
             if !doc_ptr.is_null() {
                 unsafe { fb_clause_count_rs(&mut self.clauses[i], doc_ptr.cast::<RsDoc>(), lim)? };
             }
@@ -78,10 +79,10 @@ impl FbScanState {
         Ok(())
     }
     fn row_score(&self) -> Result<f32, SiftError> {
-        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
+        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as i32;
         let mut total = 0.0f32;
         for i in 0..self.nclause {
-            let (_ok, doc_ptr) = self.op(FallbackOp::ClauseDoc as c_int, i as c_int, false, 0.0)?;
+            let (_ok, doc_ptr) = self.op(FallbackOp::ClauseDoc as i32, i as i32, false, 0.0)?;
             if !doc_ptr.is_null() {
                 total +=
                     unsafe { fb_clause_score_rs(&self.clauses[i], doc_ptr.cast::<RsDoc>(), lim)? };
@@ -94,13 +95,13 @@ impl FbScanState {
         self.empty = false;
         self.clauses.clear();
         let utf8 = bm25a_is_utf8();
-        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
+        let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as i32;
         for i in 0..self.nclause {
             let (mut root, mut k1, mut b, mut ok) = (ptr::null(), 0.0f32, 0.0f32, false);
             unsafe {
                 fb_bind_clause_rs(
                     self.pg_handles,
-                    i as c_int,
+                    i as i32,
                     &mut root,
                     &mut k1,
                     &mut b,
@@ -114,11 +115,11 @@ impl FbScanState {
             let cl = fb_clause_new_rs(root, k1, b, utf8, lim)?;
             self.clauses.push(cl);
         }
-        self.op(FallbackOp::BeginPass1 as c_int, 0, keep, 0.0)?;
+        self.op(FallbackOp::BeginPass1 as i32, 0, keep, 0.0)?;
         let pass1: Result<(), SiftError> = (|| {
             loop {
                 check_interrupts()?;
-                let (has, _) = self.op(FallbackOp::NextPass1 as c_int, 0, keep, 0.0)?;
+                let (has, _) = self.op(FallbackOp::NextPass1 as i32, 0, keep, 0.0)?;
                 if !has {
                     break;
                 }
@@ -126,7 +127,7 @@ impl FbScanState {
             }
             Ok(())
         })();
-        let end_res = self.op(FallbackOp::EndPass1 as c_int, 0, keep, 0.0);
+        let end_res = self.op(FallbackOp::EndPass1 as i32, 0, keep, 0.0);
         pass1?;
         end_res?;
         for cl in &mut self.clauses {
@@ -134,7 +135,7 @@ impl FbScanState {
         }
         if keep && self.need_max {
             loop {
-                let (has, _) = self.op(FallbackOp::NextKept as c_int, 0, true, 0.0)?;
+                let (has, _) = self.op(FallbackOp::NextKept as i32, 0, true, 0.0)?;
                 if !has {
                     break;
                 }
@@ -143,7 +144,7 @@ impl FbScanState {
                     self.max_score = s;
                 }
             }
-            self.op(FallbackOp::RescanKept as c_int, 0, true, 0.0)?;
+            self.op(FallbackOp::RescanKept as i32, 0, true, 0.0)?;
         }
         Ok(())
     }
@@ -152,12 +153,12 @@ impl FbScanState {
             self.prepare(true)?;
         }
         while !self.empty {
-            let (has, _) = self.op(FallbackOp::NextKept as c_int, 0, true, 0.0)?;
+            let (has, _) = self.op(FallbackOp::NextKept as i32, 0, true, 0.0)?;
             if !has {
                 break;
             }
             let score = self.row_score()?;
-            let (passed, slot) = self.op(FallbackOp::StampCuts as c_int, 0, true, score)?;
+            let (passed, slot) = self.op(FallbackOp::StampCuts as i32, 0, true, score)?;
             if passed {
                 return Ok(slot);
             }
@@ -175,7 +176,7 @@ impl FbScanState {
         if self.empty {
             return Ok(ptr::null_mut());
         }
-        self.op(FallbackOp::EpqFill as c_int, 0, false, 0.0)?;
+        self.op(FallbackOp::EpqFill as i32, 0, false, 0.0)?;
         let score = self.row_score()?;
         sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
             cscan_epq_finish_rs(self.pg_handles, score, self.max_score, output, eb)
@@ -186,7 +187,7 @@ impl FbScanState {
         self.started = false;
         self.empty = false;
         self.max_score = 0.0;
-        self.op(FallbackOp::Release as c_int, 0, false, 0.0)?;
+        self.op(FallbackOp::Release as i32, 0, false, 0.0)?;
         Ok(())
     }
 }
@@ -285,7 +286,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_end(
         }
         let mut fb = unsafe { Box::from_raw(rs_ptr.cast::<FbScanState>()) };
         let r1 = fb.release();
-        let r2 = fb.op(FallbackOp::End as c_int, 0, false, 0.0);
+        let r2 = fb.op(FallbackOp::End as i32, 0, false, 0.0);
         r1?;
         r2?;
         Ok(())
@@ -321,54 +322,57 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
             let mut pseudo = vec![false; 256];
             let mut rscore = vec![false; 256];
             let mut n = sift_pg_base::guard::host_out(0, |n, eb| {
-                bm25a_fb_plan_leaf_try(
+                bm25a_fb_plan_leaf_try(Bm25aFbPlanLeafTryArgs {
                     root,
                     rel,
                     best,
                     tlist,
                     clauses,
-                    n,
-                    levels.as_mut_ptr(),
-                    pseudo.as_mut_ptr(),
-                    rscore.as_mut_ptr(),
-                    256,
-                    eb,
-                )
+                    n_out: n,
+                    levels: levels.as_mut_ptr(),
+                    pseudo: pseudo.as_mut_ptr(),
+                    rscore: rscore.as_mut_ptr(),
+                    cap: 256,
+                    err: eb,
+                })
             })?;
             let nu = n.max(0) as usize;
             if nu > 256 {
                 levels.resize(nu, 0);
                 pseudo.resize(nu, false);
                 rscore.resize(nu, false);
-                (host_result!(bm25a_fb_plan_leaf_try(
-                    root,
-                    rel,
-                    best,
-                    tlist,
-                    clauses,
-                    &mut n,
-                    levels.as_mut_ptr(),
-                    pseudo.as_mut_ptr(),
-                    rscore.as_mut_ptr(),
-                    nu as c_int
-                )))?;
+                (sift_pg_base::guard::call_host(|__err| {
+                    bm25a_fb_plan_leaf_try(Bm25aFbPlanLeafTryArgs {
+                        root,
+                        rel,
+                        best,
+                        tlist,
+                        clauses,
+                        n_out: &mut n,
+                        levels: levels.as_mut_ptr(),
+                        pseudo: pseudo.as_mut_ptr(),
+                        rscore: rscore.as_mut_ptr(),
+                        cap: nu as i32,
+                        err: __err,
+                    })
+                }))?;
             }
             let classified =
                 fb_classify_clauses(&levels[..nu], &pseudo[..nu], &rscore[..nu], qual_sec_level);
-            let order: Vec<c_int> = classified.iter().map(|&(idx, _)| idx as c_int).collect();
+            let order: Vec<c_int> = classified.iter().map(|&(idx, _)| idx as i32).collect();
             let bucket: Vec<u8> = classified.iter().map(|&(_, b)| b as u8).collect();
             let mut plan = ptr::null_mut();
-            (fb_plan_build_rs(
+            (fb_plan_build_rs(FbPlanBuildRsArgs {
                 root,
                 rel,
                 best,
-                tlist.cast(),
-                clauses.cast(),
-                order.as_ptr(),
-                bucket.as_ptr(),
-                nu as c_int,
-                &mut plan,
-            ))?;
+                tlist: tlist.cast(),
+                clauses: clauses.cast(),
+                order: order.as_ptr(),
+                bucket: bucket.as_ptr(),
+                n: nu as i32,
+                out_plan: &mut plan,
+            }))?;
             *plan_out = plan;
             Ok(())
         })
@@ -387,9 +391,16 @@ pub unsafe fn sift_fallback_publish(root: *mut HostPlannerInfo, rel: *mut HostRe
                 sift_pg_base::guard::host_out(
                     (0.0, 0.0, 0.0, 0.0, 0.0),
                     |(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple), eb| {
-                        bm25a_fb_publish_leaf_try(
-                            root, rel, seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple, eb,
-                        )
+                        bm25a_fb_publish_leaf_try(Bm25aFbPublishLeafTryArgs {
+                            root,
+                            rel,
+                            seq_total_out: seq_total,
+                            rel_tuples_out: rel_tuples,
+                            rel_rows_out: rel_rows,
+                            cpu_op_out: cpu_op,
+                            cpu_tuple_out: cpu_tuple,
+                            err: eb,
+                        })
                     },
                 )?;
             let (startup, total) =

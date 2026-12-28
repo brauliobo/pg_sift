@@ -81,14 +81,14 @@ const _: () = assert!(core::mem::size_of::<PartDesc>() == SIFT_PART_DESC_WIRE_SI
 
 impl Default for PartDesc {
     fn default() -> Self {
-        Self::zeroed()
+        Self::zero()
     }
 }
 
 impl PartDesc {
     pub const WIRE_SIZE: usize = SIFT_PART_DESC_WIRE_SIZE;
 
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self {
             part_gen: 0,
             level: 0,
@@ -127,7 +127,7 @@ impl PartDesc {
 
     #[inline]
     pub(crate) fn is_zero(&self) -> bool {
-        *self == Self::zeroed()
+        *self == Self::zero()
     }
 
     /// Converts a compact V4 descriptor back into a full 312-byte `PartDesc`
@@ -137,7 +137,7 @@ impl PartDesc {
         nrows_lo: u32,
         cp: DerivedCompactPart,
     ) -> Self {
-        let mut out = Self::zeroed();
+        let mut out = Self::zero();
         out.part_gen = derived_gen;
         out.level = cp.level;
         out.ext_flags = cp.ext_flags;

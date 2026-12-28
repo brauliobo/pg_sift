@@ -270,17 +270,31 @@ pub const fn date_or_ts_safe(typid: u32, val: i64, check_hi: bool) -> bool {
     }
 }
 
+#[derive(Debug)]
+pub struct DateApplyStratArgs<'a0, 'a1, 'a2, 'a3> {
+    pub strat: i32,
+    pub blo: i32,
+    pub bhi: i32,
+    pub has_nb: bool,
+    pub has_ne: bool,
+    pub no_lo_inf: &'a0 mut bool,
+    pub no_hi_inf: &'a1 mut bool,
+    pub dlo: &'a2 mut i32,
+    pub dhi: &'a3 mut i32,
+}
 /// Applies a B-tree comparison strategy to date bounds (`date_in_range_depth`).
 pub fn date_apply_strat(
-    strat: i32,
-    blo: i32,
-    bhi: i32,
-    has_nb: bool,
-    has_ne: bool,
-    no_lo_inf: &mut bool,
-    no_hi_inf: &mut bool,
-    dlo: &mut i32,
-    dhi: &mut i32,
+    DateApplyStratArgs {
+        strat,
+        blo,
+        bhi,
+        has_nb,
+        has_ne,
+        no_lo_inf,
+        no_hi_inf,
+        dlo,
+        dhi,
+    }: DateApplyStratArgs<'_, '_, '_, '_>,
 ) {
     if strat == BT_EQ {
         if !has_nb {

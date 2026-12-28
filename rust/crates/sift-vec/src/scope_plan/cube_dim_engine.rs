@@ -134,19 +134,33 @@ pub fn lc_find_or_add_out_col(
     -1
 }
 
+#[derive(Debug)]
+pub struct LcFinalizeFlagsOkArgs {
+    pub has_dim_usage: bool,
+    pub by_member: bool,
+    pub has_distinct_agg: bool,
+    pub nlookups: i32,
+    pub nbin_bands: i32,
+    pub nperiods: i32,
+    pub nkey_rel_groups: i32,
+    pub month_shifted: bool,
+    pub map_each: bool,
+    pub windows_whole: bool,
+}
 /// Pure list-cube finalization flag check (`sift_agg_scope_list_cube_finalize`).
-#[allow(clippy::too_many_arguments)]
 pub const fn lc_finalize_flags_ok(
-    has_dim_usage: bool,
-    by_member: bool,
-    has_distinct_agg: bool,
-    nlookups: i32,
-    nbin_bands: i32,
-    nperiods: i32,
-    nkey_rel_groups: i32,
-    month_shifted: bool,
-    map_each: bool,
-    windows_whole: bool,
+    LcFinalizeFlagsOkArgs {
+        has_dim_usage,
+        by_member,
+        has_distinct_agg,
+        nlookups,
+        nbin_bands,
+        nperiods,
+        nkey_rel_groups,
+        month_shifted,
+        map_each,
+        windows_whole,
+    }: LcFinalizeFlagsOkArgs,
 ) -> bool {
     !has_dim_usage
         && !by_member

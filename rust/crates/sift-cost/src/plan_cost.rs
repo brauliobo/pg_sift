@@ -67,19 +67,33 @@ pub const fn rows_served_asks(naggs: i32, nderive: i32, has_ext: bool, has_text:
     asks
 }
 
+#[derive(Debug)]
+pub struct RowsIndexWalkCostArgs {
+    pub walked: f64,
+    pub tuples: f64,
+    pub rel_rows: f64,
+    pub open_cost: f64,
+    pub base_scan_cost: f64,
+    pub heap_fetch_cost: f64,
+    pub can_walk: bool,
+    pub open_part_ops: f64,
+    pub cpu_op_cost: f64,
+}
 /// Computes fed rows and adjusted scan cost for `sift_agg_rows_index_price`.
 /// Returns `(fed_rows, scan_cost_out, walks)`.
 #[inline]
 pub fn rows_index_walk_cost(
-    walked: f64,
-    tuples: f64,
-    rel_rows: f64,
-    open_cost: f64,
-    base_scan_cost: f64,
-    heap_fetch_cost: f64,
-    can_walk: bool,
-    open_part_ops: f64,
-    cpu_op_cost: f64,
+    RowsIndexWalkCostArgs {
+        walked,
+        tuples,
+        rel_rows,
+        open_cost,
+        base_scan_cost,
+        heap_fetch_cost,
+        can_walk,
+        open_part_ops,
+        cpu_op_cost,
+    }: RowsIndexWalkCostArgs,
 ) -> (f64, f64, bool) {
     let walks = walked >= 0.0;
     let fed = if walks { walked.min(tuples) } else { rel_rows };

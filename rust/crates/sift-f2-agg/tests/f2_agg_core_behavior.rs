@@ -2,20 +2,21 @@
 //! two-preagg, scan-fill, live-overlay, and core preagg binding engines.
 
 use sift_f2_agg::map_preagg::contract_emit::{
-    PlanCubeInfo, PlanMapAgg, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE,
-    SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING,
-    SAGG_SRC_ELEM, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS,
-    SIFT_PCUBE_PER_FACT, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PMEAS_F4, SPK_F64, SPK_INT,
-    SPO_EQ, SPO_GE, SPO_GT, SPO_IS_NULL, SPO_LE, SPO_LT, SPO_NE, SPO_NOT_NULL, agg_class_for_oid,
-    bin_pred_mask, budget_dominated_eval, compute_bin_direct_masks, elem_cube_beats_raw,
-    elem_cube_per_cell, elem_raw_budget, elem_work_est, enum_cube_ready,
-    plan_cube_matches_map_core, preopen_mem_zone_eval, select_best_plan_cube, validate_bin_aggs,
+    ElemWorkEstArgs, PlanCubeInfo, PlanMapAgg, PreopenMemZoneEvalArgs, SAGG_C_BOOL, SAGG_C_F64,
+    SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT,
+    SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SRC_ELEM, SIFT_PCUBE_ELEM_ENUM,
+    SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_PER_FACT, SIFT_PDIM_DICT32,
+    SIFT_PDIM_INT64, SIFT_PMEAS_F4, SPK_F64, SPK_INT, SPO_EQ, SPO_GE, SPO_GT, SPO_IS_NULL, SPO_LE,
+    SPO_LT, SPO_NE, SPO_NOT_NULL, agg_class_for_oid, bin_pred_mask, budget_dominated_eval,
+    compute_bin_direct_masks, elem_cube_beats_raw, elem_cube_per_cell, elem_raw_budget,
+    elem_work_est, enum_cube_ready, plan_cube_matches_map_core, preopen_mem_zone_eval,
+    select_best_plan_cube, validate_bin_aggs,
 };
 use sift_f2_agg::map_preagg::fold_cover::{
-    MapSpecRingCache, MapSpecRingEntry, classify_map_date_zone, dim_add_req_leaf, ldim_hash_probe,
-    map_bin_direct_counts, map_bin_mask_sum, map_can_try_fast_stored, map_group_dist_aggs,
-    map_rows_count_tag, map_should_skip_stored_cand, select_best_int_in_pred,
-    select_combine_date_spans, star_mix64,
+    ClassifyMapDateZoneArgs, MapGroupDistAggsArgs, MapSpecRingCache, MapSpecRingEntry,
+    classify_map_date_zone, dim_add_req_leaf, ldim_hash_probe, map_bin_direct_counts,
+    map_bin_mask_sum, map_can_try_fast_stored, map_group_dist_aggs, map_rows_count_tag,
+    map_should_skip_stored_cand, select_best_int_in_pred, select_combine_date_spans, star_mix64,
 };
 use sift_f2_agg::preagg::core_bind::{
     ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS, ASRC_NONE, ASRC_ROWS, BOOLOID,
@@ -28,9 +29,9 @@ use sift_f2_agg::preagg::core_bind::{
     preagg_row_dim,
 };
 use sift_f2_agg::preagg::live_engine::{
-    LivePatchVal, check_live_cube_supported, collect_live_delta_with_prior,
-    compute_live_overlay_reserve, filter_non_dead_rows, live_dim_transform, pag_bin_f8,
-    pag_bin_i64, patch_vals_equal,
+    CheckLiveCubeSupportedArgs, ComputeLiveOverlayReserveArgs, LivePatchVal,
+    check_live_cube_supported, collect_live_delta_with_prior, compute_live_overlay_reserve,
+    filter_non_dead_rows, live_dim_transform, pag_bin_f8, pag_bin_i64, patch_vals_equal,
 };
 use sift_f2_agg::scan::fill_engine::{
     agg_class_vec_type, aggregate_raise_masks, col_is_elided, col_only_gated,
@@ -38,20 +39,21 @@ use sift_f2_agg::scan::fill_engine::{
     intersect_valid_with_mask, json_type_name,
 };
 use sift_f2_agg::two_preagg::comp_exec::{
-    STWO_AGG_ELEM_CNT_STAR, TwoGranSet, comp_index_build, comp_index_probe, comp_index_table_size,
-    enum_hash_slot_count, lookup_advance_cartesian, lookup_common_distinct, lookup_row_mult,
-    two_bin_count_sum, two_ctx_needs_hybrid_month, two_dist_span_ok, two_init_dist_slots,
-    two_join_zero_key_ok, two_need_nn_elems, two_plan_mult_invariant,
+    STWO_AGG_ELEM_CNT_STAR, TwoGranSet, TwoInitDistSlotsArgs, TwoNeedNnElemsArgs, comp_index_build,
+    comp_index_probe, comp_index_table_size, enum_hash_slot_count, lookup_advance_cartesian,
+    lookup_common_distinct, lookup_row_mult, two_bin_count_sum, two_ctx_needs_hybrid_month,
+    two_dist_span_ok, two_init_dist_slots, two_join_zero_key_ok, two_need_nn_elems,
+    two_plan_mult_invariant,
 };
 use sift_f2_agg::two_preagg::fold_engine::{
     TwoAcc, TwoAggDesc, TwoFoldHost, finalize_two_cell_acc, run_emit_reduced, run_fold_cells,
     scale_two_accs,
 };
 use sift_f2_agg::two_preagg::shared_coord::{
-    GranuleStepInput, SharedGranKey, SharedPartKey, SharedPartVal, SharedSelKey, SharedStepAction,
-    TwoSharedCacheState, bail_paired_arms, cov_ht_next_cap, cov_insert_one, cov_rehash,
-    decide_granule_step, decide_whole_part_step, month_plans_equal, months_to_day_bounds,
-    recompute_active_arms,
+    DecideWholePartStepArgs, GranuleStepInput, SharedGranKey, SharedPartKey, SharedPartVal,
+    SharedSelKey, SharedStepAction, TwoSharedCacheState, bail_paired_arms, cov_ht_next_cap,
+    cov_insert_one, cov_rehash, decide_granule_step, decide_whole_part_step, month_plans_equal,
+    months_to_day_bounds, recompute_active_arms,
 };
 use sift_vec::VEC_WORDS;
 
@@ -162,31 +164,31 @@ fn two_lookup_cartesian_and_dist_helpers() {
     let mut out_dim = [0u8; 8];
     let mut out_bin = [0u8; 8];
     let mut out_cap = [0u32; 8];
-    let nsets = two_init_dist_slots(
-        2,
-        1,
-        false,
-        &[3, 3],
-        &[0, 0],
-        &[0, 0],
-        &[64, 64],
-        &mut set_slot,
-        &mut out_dim,
-        &mut out_bin,
-        &mut out_cap,
-    );
+    let nsets = two_init_dist_slots(TwoInitDistSlotsArgs {
+        naggs: 2,
+        nbins: 1,
+        has_bin_meas: false,
+        dist_mode: &[3, 3],
+        dist_idx: &[0, 0],
+        bin_mask: &[0, 0],
+        dist_cap: &[64, 64],
+        set_slot: &mut set_slot,
+        out_dim: &mut out_dim,
+        out_bin: &mut out_bin,
+        out_cap: &mut out_cap,
+    });
     assert_eq!(nsets, 1);
-    assert!(!two_need_nn_elems(
-        &[0],
-        &[false],
-        &[0],
-        &[-1],
-        &[0],
-        -1,
-        0,
-        false,
-        false
-    ));
+    assert!(!two_need_nn_elems(TwoNeedNnElemsArgs {
+        agg_src: &[0],
+        agg_has_bin: &[false],
+        agg_fclause: &[0],
+        pb_meas: &[-1],
+        pb_dist_mode: &[0],
+        nn_meas: -1,
+        bin_meas: 0,
+        enum_used: false,
+        has_nn_enum: false
+    }));
 }
 
 #[test]
@@ -290,25 +292,25 @@ fn two_shared_cache_and_step_coordination() {
     );
     assert_eq!(out.action, SharedStepAction::ReturnNormal);
 
-    let wout = decide_whole_part_step(
-        false,
-        true,
-        false,
-        false,
-        true,
-        true,
-        false,
-        false,
-        0,
-        0b11,
-        0,
-        &mut act,
-        &mut bld,
-        &[false, false],
-        &[true, true],
-        &[0, 0],
-        &[0, 0],
-    );
+    let wout = decide_whole_part_step(DecideWholePartStepArgs {
+        deferred_stream: false,
+        has_cov: true,
+        cov_any_covered: false,
+        allow_bail_all: false,
+        all_ok_in: true,
+        same_cov: true,
+        _any_partial: false,
+        any_data_rej: false,
+        first_ok_in: 0,
+        ok_mask_in: 0b11,
+        lead_idx_in: 0,
+        active: &mut act,
+        arm_bailed: &mut bld,
+        data_rejected: &[false, false],
+        arm_whole_done: &[true, true],
+        pair_ok: &[0, 0],
+        pair_check: &[0, 0],
+    });
     assert_eq!(wout.action, SharedStepAction::ReturnNormal);
 }
 
@@ -541,7 +543,16 @@ fn map_contract_emit_and_fold_cover() {
     assert_eq!(bmasks[0], 0b00_1100);
 
     assert!(budget_dominated_eval(&[cube], &[cube], &[1]));
-    let mz = preopen_mem_zone_eval(10, 20, 0, 10, 20, 5, None, None);
+    let mz = preopen_mem_zone_eval(PreopenMemZoneEvalArgs {
+        zmin: 10,
+        zmax: 20,
+        znnull: 0,
+        mem_min: 10,
+        mem_max: 20,
+        mem_nkeys: 5,
+        exact_vals: None,
+        in_ov: None,
+    });
     assert!(mz.key_frac > 0.0);
     assert_eq!(
         select_best_plan_cube(&[true, true], &[0, 0], &[1, 0], &[50.0, 20.0]),
@@ -550,16 +561,16 @@ fn map_contract_emit_and_fold_cover() {
     assert!(elem_cube_per_cell(2, &[SIFT_PDIM_DICT32, SIFT_PDIM_INT64], false) > 0.0);
     assert!(elem_raw_budget(1000, 0.5, 2.0) > 0.0);
     assert!(
-        elem_work_est(
-            2,
-            &[SIFT_PDIM_DICT32, SIFT_PDIM_INT64],
-            1000,
-            0.5,
-            2.0,
-            10.0,
-            None,
-            false
-        )
+        elem_work_est(ElemWorkEstArgs {
+            ndims: 2,
+            dim_kind: &[SIFT_PDIM_DICT32, SIFT_PDIM_INT64],
+            base_rows: 1000,
+            match_frac: 0.5,
+            row_elems: 2.0,
+            kept_cells: 10.0,
+            matched_cells: None,
+            has_dist: false
+        })
         .0 > 0.0
     );
     assert!(elem_cube_beats_raw(
@@ -613,9 +624,31 @@ fn map_contract_emit_and_fold_cover() {
         select_best_int_in_pred(&[true, true], &[1, 2], &[50, 5], &[0, 10], &[100, 20]).unwrap();
     assert_eq!(best_in.pred_idx, 1);
 
-    let d_all = classify_map_date_zone(true, false, true, 0, 10, 50, 20, 40, &[10, 41], &[19, 50]);
+    let d_all = classify_map_date_zone(ClassifyMapDateZoneArgs {
+        unaligned_date_span: true,
+        date_preds_zall: false,
+        has_date_zone: true,
+        z_nnull: 0,
+        gmin: 10,
+        gmax: 50,
+        interior_lo: 20,
+        interior_hi: 40,
+        boundary_lo: &[10, 41],
+        boundary_hi: &[19, 50],
+    });
     assert!(d_all.prefer_month && !d_all.try_combine);
-    let d = classify_map_date_zone(true, false, true, 0, 5, 55, 20, 40, &[10, 41], &[19, 50]);
+    let d = classify_map_date_zone(ClassifyMapDateZoneArgs {
+        unaligned_date_span: true,
+        date_preds_zall: false,
+        has_date_zone: true,
+        z_nnull: 0,
+        gmin: 5,
+        gmax: 55,
+        interior_lo: 20,
+        interior_hi: 40,
+        boundary_lo: &[10, 41],
+        boundary_hi: &[19, 50],
+    });
     assert!(d.try_combine);
     let (slo, shi, wm, ns) = select_combine_date_spans(true, 10, 50, 20, 40, &[10, 41], &[19, 50]);
     assert_eq!((ns, wm[0], slo[0], shi[0]), (3, true, 20, 40));
@@ -635,16 +668,16 @@ fn map_contract_emit_and_fold_cover() {
     let mut seen = [false; 3];
     let mut grp = [0i32; 3];
     assert_eq!(
-        map_group_dist_aggs(
-            0,
-            &[1, 2, 1],
-            &[0, 0, 0],
-            &[false; 3],
-            &[-1; 3],
-            &[2; 3],
-            &mut seen,
-            &mut grp
-        ),
+        map_group_dist_aggs(MapGroupDistAggsArgs {
+            start: 0,
+            dist_mode: &[1, 2, 1],
+            dist_idx: &[0, 0, 0],
+            dist_str: &[false; 3],
+            dist_nn_meas: &[-1; 3],
+            vtypes: &[2; 3],
+            seen: &mut seen,
+            out_aggs: &mut grp
+        }),
         2
     );
     let (bcnt, wcnt) = map_bin_direct_counts(&[1, 2, 3, 4, 5], 20, 0b00_0011).unwrap();
@@ -722,11 +755,34 @@ fn scan_fill_live_and_core_bind_engines() {
     assert_eq!((n, add, ign), (2, 1, 1));
 
     assert_eq!(
-        check_live_cube_supported(true, false, false, 0, false, 0, 0, &[SIFT_PDIM_INT64]),
+        check_live_cube_supported(CheckLiveCubeSupportedArgs {
+            stored_live: true,
+            has_phys: false,
+            has_cond_stream: false,
+            cd_nsketches: 0,
+            reads_sketches: false,
+            cd_flags: 0,
+            cd_ndistinct: 0,
+            dim_kinds: &[SIFT_PDIM_INT64]
+        }),
         None
     );
-    let (res_total, res_cap) =
-        compute_live_overlay_reserve(1024, 512, 4096, 10, 4, 160, false, 0, 0, 4, 2, 1, 0, 0);
+    let (res_total, res_cap) = compute_live_overlay_reserve(ComputeLiveOverlayReserveArgs {
+        masks_bytes: 1024,
+        gcx_alloc: 512,
+        gd_data_len: 4096,
+        gran_ncells: 10,
+        add: 4,
+        cell_size: 160,
+        work_cap_sufficient: false,
+        dist_cap: 0,
+        cell_ndist: 0,
+        n_rows: 4,
+        ndims: 2,
+        nmeasures: 1,
+        ndistinct: 0,
+        patch_map_bytes: 0,
+    });
     assert!(res_total > 0 && res_cap >= 14);
     let mut ins = [0u16; 4];
     assert_eq!(filter_non_dead_rows(&[0, 1, 2], &[0b010], &mut ins), 2);

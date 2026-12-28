@@ -76,7 +76,6 @@ pub unsafe extern "C" fn sift_tbl_f2_rewrite_rows(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_copy_for_cluster_rs(
     old_tbl: *mut c_void,
     new_tbl: *mut c_void,
@@ -89,21 +88,20 @@ pub unsafe extern "C" fn sift_tbl_f2_copy_for_cluster_rs(
 ) {
     unsafe {
         crate::common::tbl_pg_void(old_tbl.cast(), || {
-            crate::leaf::am::am_copy_for_cluster_try(
-                old_tbl,
-                new_tbl,
-                oldest,
-                xid_cutoff,
-                multi_cutoff,
-                num_tuples,
-                tups_vac,
-                tups_dead,
-            )
+            crate::leaf::am::am_copy_for_cluster_try(crate::leaf::am::AmCopyForClusterTryArgs {
+                o: old_tbl,
+                n: new_tbl,
+                ox: oldest,
+                xc: xid_cutoff,
+                mc: multi_cutoff,
+                nt: num_tuples,
+                tv: tups_vac,
+                td: tups_dead,
+            })
         })
     }
 }
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_index_build_range_scan(
     tbl: *mut c_void,
     idx: *mut sift_abi::HostRel,
@@ -119,19 +117,19 @@ pub unsafe extern "C" fn sift_tbl_f2_index_build_range_scan(
 ) -> f64 {
     unsafe {
         crate::common::tbl_pg_out(tbl.cast(), 0.0f64, |out| {
-            crate::leaf::am::am_index_build_try(
-                tbl,
-                idx.cast(),
-                info,
+            crate::leaf::am::am_index_build_try(crate::leaf::am::AmIndexBuildTryArgs {
+                tr: tbl,
+                ir: idx.cast(),
+                ii: info,
                 allow_sync,
                 progress,
-                start_blk,
-                numblks,
-                cb,
-                cb_state,
-                scan,
+                sb: start_blk,
+                nb: numblks,
+                cb_p: cb,
+                cs: cb_state,
+                sc: scan,
                 out,
-            )
+            })
         })
     }
 }
@@ -245,7 +243,6 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_row_scoped(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
     rel: *mut sift_abi::HostRel,
     tid: *mut c_void,
@@ -258,20 +255,19 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
 ) -> c_int {
     unsafe {
         crate::common::tbl_pg_val(rel, || {
-            crate::leaf::dml::dml_tuple_delete_try(
+            crate::leaf::dml::dml_tuple_delete_try(crate::leaf::dml::DmlTupleDeleteTryArgs {
                 rel,
                 tid,
                 cid,
-                snap.cast(),
-                cross,
+                sn: snap.cast(),
+                cr: cross,
                 wait,
-                tmfd,
-                moving,
-            )
+                tf: tmfd,
+                mv: moving,
+            })
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
     rel: *mut sift_abi::HostRel,
     otid: *mut c_void,
@@ -286,18 +282,18 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
 ) -> c_int {
     unsafe {
         crate::common::tbl_pg_val(rel, || {
-            crate::leaf::dml::dml_tuple_update_try(
+            crate::leaf::dml::dml_tuple_update_try(crate::leaf::dml::DmlTupleUpdateTryArgs {
                 rel,
-                otid,
-                slot,
+                ot: otid,
+                sl: slot,
                 cid,
-                snap.cast(),
-                cross,
+                sn: snap.cast(),
+                cr: cross,
                 wait,
-                tmfd,
-                lockmode,
-                upd_idx,
-            )
+                tf: tmfd,
+                lm_p: lockmode,
+                ui_p: upd_idx,
+            })
         })
     }
 }

@@ -227,18 +227,8 @@ impl CteScopeHost for PgCteHost {
             .raw
             .cast::<c_void>();
         let out: ReadersRaiseOut = run_cte_readers_raise_alike_rs(
-            top.raw,
-            owner.raw,
-            cte.raw,
-            folded_cache.raw.cast::<c_void>(),
-            3, // SIFT_CTE_READERS_DIMENSION
-            0,
-            indep_list.cast::<PgNode>(),
-            false,
-            false,
-            false,
-            true,
-            true,
+            crate::plan::cte::read::RunCteReadersRaiseAlikeRsArgs { top: top.raw, owner: owner.raw, cte: cte.raw, folded_cache: folded_cache.raw.cast::<c_void>(), proof: 3, max_copies: // SIFT_CTE_READERS_DIMENSION
+            0, safe_queries: indep_list.cast::<PgNode>(), force_where_raises: false, has_fj_out: false, want_mb: false, want_fr: true, want_dr: true },
         )?;
         p_list_free(indep_list);
         let ok = out.ok && out.fence_rtes == 0 && out.deferred_fence_rtes == 0;

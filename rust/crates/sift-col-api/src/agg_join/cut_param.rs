@@ -156,7 +156,6 @@ fn outer_join_info<H: JoinHost>(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn dim_key_enforced<H: JoinHost>(
     h: &H,
     root: u64,

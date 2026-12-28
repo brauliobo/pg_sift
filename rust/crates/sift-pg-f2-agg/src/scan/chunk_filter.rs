@@ -1,6 +1,6 @@
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_decode_keyp, sift_f2e_pg_decode_payloads, sift_f2e_pg_decode_view,
-    sift_f2e_pg_f2scan_decode_view,
+    SiftF2ePgDecodeViewArgs, sift_f2e_pg_decode_keyp, sift_f2e_pg_decode_payloads,
+    sift_f2e_pg_decode_view, sift_f2e_pg_f2scan_decode_view,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
@@ -26,15 +26,28 @@ pub struct CF2ScanDecodeView {
     pub sink_dict: *const bool,
     pub bytes_decoded: *mut u64,
 }
+#[derive(Debug)]
+pub struct SiftF2CfiltApplyResArgs {
+    pub res: u32,
+    pub mask: *mut u64,
+    pub recheck: *const u64,
+    pub has_recheck: bool,
+    pub nrows: u32,
+    pub active: *mut u64,
+    pub nactive: *mut u32,
+    pub decided: *mut bool,
+}
 pub unsafe fn sift_f2_cfilt_apply_res(
-    res: u32,
-    mask: *mut u64,
-    recheck: *const u64,
-    has_recheck: bool,
-    nrows: u32,
-    active: *mut u64,
-    nactive: *mut u32,
-    decided: *mut bool,
+    SiftF2CfiltApplyResArgs {
+        res,
+        mask,
+        recheck,
+        has_recheck,
+        nrows,
+        active,
+        nactive,
+        decided,
+    }: SiftF2CfiltApplyResArgs,
 ) -> bool {
     unsafe {
         if res == SIFT_CFILT_UNSUPPORTED as u32 {
@@ -124,15 +137,28 @@ pub unsafe fn sift_f2_colview_decoded_bytes(
         bytes
     }
 }
+#[derive(Debug)]
+pub struct SiftF2ScanDecodePredViewsArgs {
+    pub s: *const sift_abi::HostF2Scan,
+    pub schema: *const SiftColSchema,
+    pub v: *const c_void,
+    pub decided: *const bool,
+    pub n: c_int,
+    pub rows: *const u16,
+    pub nrows: c_int,
+    pub views: *mut CColView,
+}
 pub unsafe fn sift_f2_scan_decode_pred_views(
-    s: *const sift_abi::HostF2Scan,
-    schema: *const SiftColSchema,
-    v: *const c_void,
-    decided: *const bool,
-    n: c_int,
-    rows: *const u16,
-    nrows: c_int,
-    views: *mut CColView,
+    SiftF2ScanDecodePredViewsArgs {
+        s,
+        schema,
+        v,
+        decided,
+        n,
+        rows,
+        nrows,
+        views,
+    }: SiftF2ScanDecodePredViewsArgs,
 ) {
     unsafe {
         if s.is_null() || schema.is_null() || views.is_null() {
@@ -169,23 +195,23 @@ pub unsafe fn sift_f2_scan_decode_pred_views(
             for c in col..(col + nleaves) {
                 let vc = views.add(c);
                 if (*vc).isnull.is_null() {
-                    decode_view_and_count(
-                        cols.add(c),
+                    decode_view_and_count(DecodeViewAndCountArgs {
+                        def: cols.add(c),
                         v,
-                        c as c_int,
+                        leaf: c as i32,
                         n,
-                        false,
+                        as_dict: false,
                         rows,
                         nrows,
                         vc,
-                        dv.bytes_decoded,
-                    );
+                        bytes_decoded: dv.bytes_decoded,
+                    });
                 }
             }
         }
     }
 }
-unsafe fn decode_view_and_count(
+struct DecodeViewAndCountArgs {
     def: *const SiftColDef,
     v: *const c_void,
     leaf: c_int,
@@ -195,10 +221,33 @@ unsafe fn decode_view_and_count(
     nrows: c_int,
     vc: *mut CColView,
     bytes_decoded: *mut u64,
+}
+unsafe fn decode_view_and_count(
+    DecodeViewAndCountArgs {
+        def,
+        v,
+        leaf,
+        n,
+        as_dict,
+        rows,
+        nrows,
+        vc,
+        bytes_decoded,
+    }: DecodeViewAndCountArgs,
 ) {
     unsafe {
         let mut eb = SiftErrBuf::uninit_header();
-        sift_f2e_pg_decode_view(def, v, leaf, n, as_dict, rows, nrows, vc, eb.as_mut_ptr());
+        sift_f2e_pg_decode_view(SiftF2ePgDecodeViewArgs {
+            def,
+            v,
+            col: leaf,
+            n,
+            as_dict,
+            rows,
+            nrows,
+            out: vc,
+            err: eb.as_mut_ptr(),
+        });
         if !bytes_decoded.is_null() {
             let b = sift_f2_colview_decoded_bytes(vc, n, rows, nrows);
             *bytes_decoded += b;
@@ -240,17 +289,17 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
                 let lu = leaf as usize;
                 let vl = views.add(lu);
                 if (*vl).isnull.is_null() {
-                    decode_view_and_count(
-                        cols.add(lu),
+                    decode_view_and_count(DecodeViewAndCountArgs {
+                        def: cols.add(lu),
                         v,
                         leaf,
                         n,
-                        false,
+                        as_dict: false,
                         rows,
                         nrows,
-                        vl,
-                        dv.bytes_decoded,
-                    );
+                        vc: vl,
+                        bytes_decoded: dv.bytes_decoded,
+                    });
                 }
             }
         }
@@ -268,17 +317,17 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
                     } else {
                         *dv.sink_dict.add(j)
                     };
-                    decode_view_and_count(
-                        cols.add(lu),
+                    decode_view_and_count(DecodeViewAndCountArgs {
+                        def: cols.add(lu),
                         v,
                         leaf,
                         n,
                         as_dict,
                         rows,
                         nrows,
-                        vl,
-                        dv.bytes_decoded,
-                    );
+                        vc: vl,
+                        bytes_decoded: dv.bytes_decoded,
+                    });
                 }
                 let path = (*cols.add(lu)).path;
                 let has_path = if path.is_null() { false } else { *path != 0 };

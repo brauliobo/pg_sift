@@ -40,6 +40,7 @@ use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_exec::f2_proj_pred::sift_f2_agg_lead_range;
 use sift_pg_agg_plan::plan::expr::lower::{CSiftAggInput, sift_agg_input_attno};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 const SIFT_SOURCE_PAGE_PARTS: u32 = 16;
@@ -286,15 +287,27 @@ pub(super) unsafe fn part_close(s: *mut TopSrc, stats: *mut CSiftTournStats, err
         (*s).current.part = ptr::null_mut();
     }
 }
+pub(super) struct TournPushArgs<'a0> {
+    pub(super) t: *mut c_void,
+    pub(super) kind: c_int,
+    pub(super) slot: u32,
+    pub(super) g: u32,
+    pub(super) idx: u32,
+    pub(super) k0: *const CSiftTournBound,
+    pub(super) k1: *const CSiftTournBound,
+    pub(super) err: &'a0 mut SiftErrBuf,
+}
 pub(super) unsafe fn tourn_push(
-    t: *mut c_void,
-    kind: c_int,
-    slot: u32,
-    g: u32,
-    idx: u32,
-    k0: *const CSiftTournBound,
-    k1: *const CSiftTournBound,
-    err: &mut SiftErrBuf,
+    TournPushArgs {
+        t,
+        kind,
+        slot,
+        g,
+        idx,
+        k0,
+        k1,
+        err,
+    }: TournPushArgs<'_>,
 ) -> bool {
     let u = [slot, g, idx];
     let kb = [k0, k1];
@@ -345,20 +358,20 @@ pub(super) unsafe fn push_granule(
             (*(*s).ev).skips.granules += 1;
             return;
         }
-        let _ = tourn_push(
+        let _ = tourn_push(TournPushArgs {
             t,
             kind,
-            pi,
+            slot: pi,
             g,
-            pj,
-            &k0,
-            if (*s).spec.nkeys > 1 {
+            idx: pj,
+            k0: &k0,
+            k1: if (*s).spec.nkeys > 1 {
                 &k1
             } else {
                 ptr::null()
             },
             err,
-        );
+        });
     }
 }
 unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
@@ -464,7 +477,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
             let plan = &*(*(*s).c).plan;
             let skips = ptr::addr_of_mut!((*(*s).ev).skips);
             let cap = sift_pg_topn_phase_and_cap(0);
-            let _ = sift_pg_topn_op(4, t, ptr::null(), ptr::null_mut(), cap as c_int, eb);
+            let _ = sift_pg_topn_op(4, t, ptr::null(), ptr::null_mut(), cap as i32, eb);
             sift_pg_base::try_status!(err_status(eb));
             let (pp, ptp, gr) = topn_frontier_pages(cap, SIFT_SOURCE_PAGE_PARTS);
             (*s).part_page = pp;
@@ -474,7 +487,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
             sift_pg_base::try_status!(err_status(eb));
             let nparts = plan.npartitions.max(0) as usize;
             for i in 0..nparts {
-                let mut tv_local: CSiftPartTailView = core::mem::zeroed();
+                let mut tv_local: CSiftPartTailView = FromZeros::new_zeroed();
                 let tvp = if !plan.tails.is_null() {
                     plan.tails.add(i)
                 } else {
@@ -492,16 +505,16 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 if eval_slab_wanted((*s).ev, tvp)
                     && eval_entry_meets_keys((*s).ev, plan.partitions.add(i))
                 {
-                    let _ = tourn_push(
+                    let _ = tourn_push(TournPushArgs {
                         t,
-                        TOPN_L0_SLAB,
-                        i as u32,
-                        0,
-                        0,
-                        ptr::null(),
-                        ptr::null(),
-                        eb,
-                    );
+                        kind: TOPN_L0_SLAB,
+                        slot: i as u32,
+                        g: 0,
+                        idx: 0,
+                        k0: ptr::null(),
+                        k1: ptr::null(),
+                        err: eb,
+                    });
                     sift_pg_base::try_status!(err_status(eb));
                 }
                 if (i + 1) % ((*s).partition_page as usize) == 0 {
@@ -557,20 +570,20 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 } else {
                     UNKNOWN_BOUND
                 };
-                let _ = tourn_push(
+                let _ = tourn_push(TournPushArgs {
                     t,
-                    STOK_PARTITION,
-                    i as u32,
-                    0,
-                    0,
-                    &k0,
-                    if (*s).spec.nkeys > 1 {
+                    kind: STOK_PARTITION,
+                    slot: i as u32,
+                    g: 0,
+                    idx: 0,
+                    k0: &k0,
+                    k1: if (*s).spec.nkeys > 1 {
                         &k1
                     } else {
                         ptr::null()
                     },
-                    eb,
-                );
+                    err: eb,
+                });
                 sift_pg_base::try_status!(err_status(eb));
             }
             SiftStatus::Ok
@@ -666,20 +679,20 @@ pub(super) unsafe fn expand_partition(
                 } else {
                     UNKNOWN_BOUND
                 };
-                pushed |= tourn_push(
+                pushed |= tourn_push(TournPushArgs {
                     t,
-                    STOK_PART,
-                    pi,
-                    0,
-                    j,
-                    &k0,
-                    if (*s).spec.nkeys > 1 {
+                    kind: STOK_PART,
+                    slot: pi,
+                    g: 0,
+                    idx: j,
+                    k0: &k0,
+                    k1: if (*s).spec.nkeys > 1 {
                         &k1
                     } else {
                         ptr::null()
                     },
-                    &mut *err,
-                );
+                    err: &mut *err,
+                });
                 return_on_error!(err);
                 p += 1;
             }

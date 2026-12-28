@@ -18,13 +18,14 @@ use crate::storage::store::pg::{
     pg_snap_is_mvcc,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_f2_l0::scan_algo::active_rows_sparse;
 use sift_f2_part::store::scan::{
     build_phys_col_bitmap, has_unsure_live_row, plan_ensure_want_chunks_into,
 };
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 fn leaf_has_col_delta(p: *const CSiftStorePart, leaf: usize) -> bool {
     unsafe {
         let gb = &*(*(*p).r).gb;
@@ -140,7 +141,7 @@ fn constant_view(
                 lens.add(r).write(c.slen);
             }
         }
-        let mut v: CColView = core::mem::zeroed();
+        let mut v: CColView = FromZeros::new_zeroed();
         v.kind = kind as u32;
         v.isnull = isnull;
         v.tag = tags;
@@ -181,7 +182,7 @@ fn codes_view(
             }
         }
     }
-    let mut v: CColView = unsafe { core::mem::zeroed() };
+    let mut v: CColView = FromZeros::new_zeroed();
     v.kind = SIFT_CELL_STR;
     v.isnull = nulls;
     v.tag = tags;
@@ -197,7 +198,7 @@ fn decode_view_op(
     want_codes: bool,
     rows: &[u16],
 ) -> Result<CColView, SiftError> {
-    let mut v = MaybeUninit::<CColView>::zeroed();
+    let mut v: CColView = FromZeros::new_zeroed();
     crate::storage::store::filter::decode_view(
         cdef.cast_mut(),
         gview.cast_mut(),
@@ -206,13 +207,13 @@ fn decode_view_op(
         } else {
             rows.as_ptr().cast_mut().cast()
         },
-        v.as_mut_ptr().cast(),
+        (&raw mut v).cast(),
         phys,
-        rows.len() as c_int,
+        rows.len() as i32,
         u64::from(nrows),
         want_codes,
     )?;
-    Ok(unsafe { v.assume_init() })
+    Ok(v)
 }
 fn sparse_decoded_view(
     p: *mut CSiftStorePart,
@@ -245,7 +246,7 @@ fn sparse_decoded_view(
                 for &row in rows {
                     let r = usize::from(row);
                     if *v.tag.add(r) == SIFT_COLTAG_WIDE_BLOB {
-                        let (ref_p, ref_len) = exc_payload(p, phys, r as c_int)?;
+                        let (ref_p, ref_len) = exc_payload(p, phys, r as i32)?;
                         let (val_p, val_len) =
                             read_wide_blob_raw(s.store, o.rel, attno, ref_p, ref_len, gcx)?;
                         v.s.cast_mut().add(r).write(val_p);
@@ -254,7 +255,7 @@ fn sparse_decoded_view(
                     }
                 }
             }
-            if leaf_is_path_impl(s.store, leaf as c_int) && !v.tag.is_null() {
+            if leaf_is_path_impl(s.store, leaf as i32) && !v.tag.is_null() {
                 pg_decode_payloads(gview, phys, &mut v)?;
             }
             Ok(v)
@@ -295,7 +296,7 @@ fn decoded_view(
         if !(*gb.col_decoded.add(pu)) {
             super::op_dispatch_scan::decode_buffer((*(*p).r).gb.cast(), phys, kind)?;
         }
-        let mut v: CColView = core::mem::zeroed();
+        let mut v: CColView = FromZeros::new_zeroed();
         v.kind = kind as u32;
         v.isnull = *gb.col_isnull.add(pu);
         v.tag = *gb.col_tag.add(pu);
@@ -319,7 +320,7 @@ fn decoded_view(
                     && *tags.add(r) == SIFT_COLTAG_WIDE_BLOB
                     && (mask.is_null() || { ((*mask.add(r >> 6) >> (r & 63)) & 1) != 0 });
                 if wide {
-                    let (ref_p, ref_len) = exc_payload(p, phys, r as c_int)?;
+                    let (ref_p, ref_len) = exc_payload(p, phys, r as i32)?;
                     let (val_p, val_len) =
                         read_wide_blob_raw(s.store, o.rel, attno, ref_p, ref_len, gcx)?;
                     ss.add(r).write(val_p);
@@ -337,7 +338,7 @@ fn decoded_view(
             v.slen = lens;
             v.isnull = nulls;
         }
-        if leaf_is_path_impl(s.store, leaf as c_int) && !v.tag.is_null() {
+        if leaf_is_path_impl(s.store, leaf as i32) && !v.tag.is_null() {
             let old = pg_mcxt_switch(gcx);
             let res = pg_decode_payloads((&raw const gb.view), phys, &mut v);
             pg_mcxt_switch(old);
@@ -369,7 +370,7 @@ fn widened_view(
         } else {
             rows
         };
-        let dv = decoded_view(p, leaf, phys, SIFT_CELL_INT as c_int, mask, rows)?;
+        let dv = decoded_view(p, leaf, phys, SIFT_CELL_INT as i32, mask, rows)?;
         let old = pg_mcxt_switch(gcx);
         let res = (|| -> Result<(), SiftError> {
             for r in selected_rows(rows, n) {
@@ -379,7 +380,7 @@ fn widened_view(
                 ss.add(r).write(ptr::null());
                 lens.add(r).write(0);
                 if exc {
-                    let (pay, plen) = exc_payload(p, phys, r as c_int)?;
+                    let (pay, plen) = exc_payload(p, phys, r as i32)?;
                     let d_data = crate::storage::store::filter::numeric_exception(
                         pay.cast_mut().cast(),
                         u64::from(plen),
@@ -408,7 +409,7 @@ fn widened_view(
         })();
         pg_mcxt_switch(old);
         res?;
-        let mut out: CColView = core::mem::zeroed();
+        let mut out: CColView = FromZeros::new_zeroed();
         out.kind = SIFT_CELL_STR;
         out.isnull = nulls;
         out.s = ss;
@@ -504,17 +505,18 @@ fn patch_loaded_elems(p: *mut CSiftStorePart) -> Result<(), SiftError> {
             return Ok(());
         }
         let old = pg_mcxt_switch(r.gcx);
-        let res = super::op_dispatch_scan::patch_granule(
-            patch_arg,
-            (*s.store).spec.parent.cast_mut().cast(),
-            (*s.store).leaf_attno.cast(),
-            r.views.cast(),
-            r.gcx,
-            (load_group_leaves_cb as *const ()).cast_mut().cast(),
-            (*s.store).ncols,
-            c_int::from((*r.gb).nrows),
-            p.cast(),
-        );
+        let res =
+            super::op_dispatch_scan::patch_granule(super::op_dispatch_scan::PatchGranuleArgs {
+                patch: patch_arg,
+                parents: (*s.store).spec.parent.cast_mut().cast(),
+                attrs: (*s.store).leaf_attno.cast(),
+                views: r.views.cast(),
+                cx: r.gcx,
+                load: (load_group_leaves_cb as *const ()).cast_mut().cast(),
+                ncols: (*s.store).ncols,
+                nrows: c_int::from((*r.gb).nrows),
+                callback_arg: p.cast(),
+            });
         pg_mcxt_switch(old);
         res
     }
@@ -696,9 +698,9 @@ pub(crate) fn store_scan_load_views(
         let phys = if !map.is_null() {
             c_int::from(unsafe { *(*map).phys_col.add(leaf) })
         } else {
-            leaf as c_int
+            leaf as i32
         };
-        if phys < 0 && leaf_is_path_impl(s.store, leaf as c_int) {
+        if phys < 0 && leaf_is_path_impl(s.store, leaf as i32) {
             let name = unsafe { (*(*(*s.store).schema).cols.add(leaf)).name };
             crate::storage::store::filter::unsupported_column(name.cast_mut().cast())?;
         }
@@ -788,7 +790,7 @@ pub(crate) fn store_part_dicts_answer(p: *mut CSiftStorePart) -> Result<bool, Si
         let (exc_p, nexc_v) = pg_pin_exc(o.rel, pin)?;
         let exc = crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize);
         let nl = o.nleaves.max(0) as usize;
-        let mut dicts: Vec<CSiftGranuleDict> = vec![core::mem::zeroed(); nl.max(1)];
+        let mut dicts: Vec<CSiftGranuleDict> = vec![FromZeros::new_zeroed(); nl.max(1)];
         for (j, &leaf) in sift_pg_base::guard::opt_slice(o.leaves, nl)
             .iter()
             .enumerate()

@@ -196,18 +196,32 @@ pub struct AutoCfgSelection {
     pub bool_dim_leaves: Vec<i32>,
 }
 
+#[derive(Debug)]
+pub struct SelectAutoCfgColsArgs<'a0> {
+    pub cols: &'a0 [CfgColMeta],
+    pub member_leaf: i32,
+    pub time_leaf: i32,
+    pub auto_dims: bool,
+    pub auto_meas: bool,
+    pub cur_nmeas: usize,
+    pub cur_ndims: usize,
+    pub meas_cap: usize,
+    pub dims_cap: usize,
+}
 /// Selects auto measures (plain first, then non-float4 path leaves, then float4 path leaves)
 /// and auto boolean dimensions up to `meas_cap` and `dims_cap` (`f2b_cfg_auto`).
 pub fn select_auto_cfg_cols(
-    cols: &[CfgColMeta],
-    member_leaf: i32,
-    time_leaf: i32,
-    auto_dims: bool,
-    auto_meas: bool,
-    cur_nmeas: usize,
-    cur_ndims: usize,
-    meas_cap: usize,
-    dims_cap: usize,
+    SelectAutoCfgColsArgs {
+        cols,
+        member_leaf,
+        time_leaf,
+        auto_dims,
+        auto_meas,
+        cur_nmeas,
+        cur_ndims,
+        meas_cap,
+        dims_cap,
+    }: SelectAutoCfgColsArgs<'_>,
 ) -> AutoCfgSelection {
     let mut out = AutoCfgSelection::default();
     let mut nmeas = cur_nmeas;

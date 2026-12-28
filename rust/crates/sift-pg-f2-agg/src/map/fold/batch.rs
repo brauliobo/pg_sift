@@ -16,6 +16,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SVEC_I64;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn prep_batch_rs(
     m: *mut CMapPreagg,
     n: u32,
@@ -74,7 +75,7 @@ pub(crate) unsafe fn prep_batch_rs(
                 );
             }
         }
-        *bs = core::mem::zeroed();
+        *bs = FromZeros::new_zeroed();
         (*bs).n_raw = n as u16;
         let nwords = (n as usize).div_ceil(64);
         let mut active = 0u16;
@@ -104,7 +105,7 @@ pub(crate) unsafe fn prep_batch_rs(
             for k in 0..nderive {
                 if mr.dim_ctx.derive_on[k] {
                     let is_pg = (*mr.spec).derive[k].kind == SVD_PG_EXPR;
-                    sift_pg_map_un_emit_derive(em_ptr, k as c_int, is_pg, n, err);
+                    sift_pg_map_un_emit_derive(em_ptr, k as i32, is_pg, n, err);
                     if err_failed(err) {
                         return;
                     }

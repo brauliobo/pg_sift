@@ -1,5 +1,5 @@
 use super::super::INVALID_BLOCK_NUMBER;
-use super::super::cur_twohop::sift_rs_f2b_bridge_coverage_walk;
+use super::super::cur_twohop::{SiftRsF2bBridgeCoverageWalkArgs, sift_rs_f2b_bridge_coverage_walk};
 use super::super::named_parts::CBridgeDeletes;
 use super::super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_switch};
 use super::super::slot_rt::sift_f2s_gen_map_put;
@@ -26,6 +26,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_f2s_bridge_prune_shm(rel: *mut HostRel) {
     let prev = BRIDGE_SKIP_LINEAGE.with(|c| c.replace(true));
     struct Reset(bool);
@@ -37,16 +38,29 @@ pub(crate) unsafe fn sift_f2s_bridge_prune_shm(rel: *mut HostRel) {
     let _guard = Reset(prev);
     unsafe { sift_f2s_bridge_prune(rel) };
 }
+pub(crate) struct SiftF2sBridgeLookupArgs<'a0, 'a1, 'a2> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) old_gen: u64,
+    pub(crate) out_desc: *mut SiftPartDesc,
+    pub(crate) out_part_id: &'a0 mut u64,
+    pub(crate) out_old_parts: *mut SiftPartDesc,
+    pub(crate) out_nold: &'a1 mut u32,
+    pub(crate) out_new_gens: *mut u64,
+    pub(crate) out_new_dv_sigs: *mut u64,
+    pub(crate) out_nnew: &'a2 mut u32,
+}
 pub(crate) unsafe fn sift_f2s_bridge_lookup(
-    rel: *mut HostRel,
-    old_gen: u64,
-    out_desc: *mut SiftPartDesc,
-    out_part_id: &mut u64,
-    out_old_parts: *mut SiftPartDesc,
-    out_nold: &mut u32,
-    out_new_gens: *mut u64,
-    out_new_dv_sigs: *mut u64,
-    out_nnew: &mut u32,
+    SiftF2sBridgeLookupArgs {
+        rel,
+        old_gen,
+        out_desc,
+        out_part_id,
+        out_old_parts,
+        out_nold,
+        out_new_gens,
+        out_new_dv_sigs,
+        out_nnew,
+    }: SiftF2sBridgeLookupArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         let s = bridge_get(false);
@@ -106,34 +120,48 @@ pub(crate) unsafe fn sift_f2s_bridge_lookup(
         false
     }
 }
+#[derive(Debug)]
+pub struct BridgeCovLookupCbArgs {
+    pub ctx: *mut c_void,
+    pub gen_val: u64,
+    pub found_out: *mut bool,
+    pub old_gens: *mut u64,
+    pub old_rows: *mut u64,
+    pub nold_out: *mut u32,
+    pub new_gens: *mut u64,
+    pub nnew_out: *mut u32,
+    pub _err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn bridge_cov_lookup_cb(
-    ctx: *mut c_void,
-    gen_val: u64,
-    found_out: *mut bool,
-    old_gens: *mut u64,
-    old_rows: *mut u64,
-    nold_out: *mut u32,
-    new_gens: *mut u64,
-    nnew_out: *mut u32,
-    _err: *mut SiftErrBuf,
+    BridgeCovLookupCbArgs {
+        ctx,
+        gen_val,
+        found_out,
+        old_gens,
+        old_rows,
+        nold_out,
+        new_gens,
+        nnew_out,
+        _err,
+    }: BridgeCovLookupCbArgs,
 ) -> SiftStatus {
     unsafe {
-        let mut desc: SiftPartDesc = core::mem::zeroed();
-        let mut inputs: [SiftPartDesc; SIFT_BRIDGE_MAX_OLD] = core::mem::zeroed();
+        let mut desc: SiftPartDesc = FromZeros::new_zeroed();
+        let mut inputs: [SiftPartDesc; SIFT_BRIDGE_MAX_OLD] = FromZeros::new_zeroed();
         let mut part_id = 0u64;
         let mut sigs = [0u64; SIFT_BRIDGE_MAX_NEW];
         let (mut nold, mut nnew) = (0u32, 0u32);
-        let found = sift_f2s_bridge_lookup(
-            ctx.cast(),
-            gen_val,
-            &mut desc,
-            &mut part_id,
-            inputs.as_mut_ptr(),
-            &mut nold,
-            new_gens,
-            sigs.as_mut_ptr(),
-            &mut nnew,
-        );
+        let found = sift_f2s_bridge_lookup(SiftF2sBridgeLookupArgs {
+            rel: ctx.cast(),
+            old_gen: gen_val,
+            out_desc: &mut desc,
+            out_part_id: &mut part_id,
+            out_old_parts: inputs.as_mut_ptr(),
+            out_nold: &mut nold,
+            out_new_gens: new_gens,
+            out_new_dv_sigs: sigs.as_mut_ptr(),
+            out_nnew: &mut nnew,
+        });
         *found_out = found;
         if found {
             crate::scope::store::rt::record_lineage_replay(1);
@@ -160,18 +188,18 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
         let (mut cov_gens, mut ncov, mut added_unnamed) = (ptr::null_mut(), 0u32, 0u64);
         let mut ok = false;
         crate::pg_result(rel, || {
-            sift_rs_f2b_bridge_coverage_walk(
-                opt_slice(retired, nretired as usize),
-                opt_slice(live.gen_arr, (live.mask + 1) as usize),
-                opt_slice(named.gen_arr, (named.mask + 1) as usize),
-                SIFT_BRIDGE_MAX_HOPS,
-                rel.cast(),
-                bridge_cov_lookup_cb,
-                &mut cov_gens,
-                &mut ncov,
-                &mut added_unnamed,
-                &mut ok,
-            )
+            sift_rs_f2b_bridge_coverage_walk(SiftRsF2bBridgeCoverageWalkArgs {
+                retired: opt_slice(retired, nretired as usize),
+                live_gens: opt_slice(live.gen_arr, (live.mask + 1) as usize),
+                named_gens: opt_slice(named.gen_arr, (named.mask + 1) as usize),
+                max_hops: SIFT_BRIDGE_MAX_HOPS,
+                ctx: rel.cast(),
+                lookup_cb: bridge_cov_lookup_cb,
+                covered_out: &mut cov_gens,
+                ncovered_out: &mut ncov,
+                unnamed_rows_out: &mut added_unnamed,
+                ok_out: &mut ok,
+            })
         });
         if ok {
             for i in 0..ncov as usize {

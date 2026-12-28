@@ -1,16 +1,30 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
+use sift_pg_base::zero::FromZeros;
+pub(crate) struct SiftRsF2aScopeMergeKeyRangeArgs<'a0, 'a1> {
+    pub(crate) job: &'a0 SiftScopeMergeJobC,
+    pub(crate) slice_base: *const u32,
+    pub(crate) depth: *const u32,
+    pub(crate) nrings: u32,
+    pub(crate) wide: bool,
+    pub(crate) key_lo: u32,
+    pub(crate) key_hi: u32,
+    pub(crate) st: *mut SiftEmitStreamState,
+    pub(crate) root_cx: *mut HostMemCtx,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
-    job: &SiftScopeMergeJobC,
-    slice_base: *const u32,
-    depth: *const u32,
-    nrings: u32,
-    wide: bool,
-    key_lo: u32,
-    key_hi: u32,
-    st: *mut SiftEmitStreamState,
-    root_cx: *mut HostMemCtx,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeMergeKeyRangeArgs {
+        job,
+        slice_base,
+        depth,
+        nrings,
+        wide,
+        key_lo,
+        key_hi,
+        st,
+        root_cx,
+        err,
+    }: SiftRsF2aScopeMergeKeyRangeArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let jr = {
@@ -26,7 +40,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
         for (s, meta) in src_meta.iter_mut().enumerate().take(nsrc) {
             merge_win_setup(meta, src_win.as_mut_ptr().add(s));
         }
-        let mut js: Vec<SiftJoinSrcC> = vec![MaybeUninit::zeroed().assume_init(); nsrc.max(1)];
+        let mut js: Vec<SiftJoinSrcC> = vec![FromZeros::new_zeroed(); nsrc.max(1)];
         let mut rbuf = vec![SiftScopeL2RootC::default(); nsrc.max(1)];
         let mut cursor = vec![0u32; nsrc.max(1)];
         let cur_cx = sift_host_current_mcxt();
@@ -142,21 +156,21 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                     );
                 } else {
                     let mut _em = false;
-                    status = sift_rs_f2a_join_key_stream(
+                    status = sift_rs_f2a_join_key_stream(SiftRsF2aJoinKeyStreamArgs {
                         st,
-                        &*jr.spec,
+                        spec: &*jr.spec,
                         key,
-                        js.as_ptr(),
-                        jr.nsrc,
+                        src_ptr: js.as_ptr(),
+                        nsrc: jr.nsrc,
                         depth,
                         nrings,
                         wide,
-                        true,
-                        ptr::null(),
-                        ptr::null_mut(),
-                        &mut _em,
+                        coalesce_nodes: true,
+                        ref_fn: ptr::null(),
+                        ref_arg: ptr::null_mut(),
+                        emitted_out: &mut _em,
                         err,
-                    );
+                    });
                 }
                 if status.is_ok() && ((o & 63) == 0 || o + 1 == key_hi) {
                     merge_sample_peak(jr, root_cx);
@@ -287,22 +301,22 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let mut spec_legacy_f2 = false;
     let mut spec_opt_v2 = false;
     unsafe {
-        sift_f2a_merge_spec_info(
+        sift_f2a_merge_spec_info(SiftF2aMergeSpecInfoArgs {
             job,
-            &mut total,
-            &mut part_budget,
-            &mut pool_limit,
-            &mut spec_pb,
-            &mut spec_output,
-            &mut spec_source,
-            &mut spec_schema_hash,
-            &mut spec_meta_epoch,
-            spec_stamps.as_mut_ptr(),
-            &mut spec_absorbed,
-            &mut spec_nrows,
-            &mut spec_legacy_f2,
-            &mut spec_opt_v2,
-        );
+            total_out: &mut total,
+            part_budget_out: &mut part_budget,
+            pool_limit_out: &mut pool_limit,
+            pool_budget_out: &mut spec_pb,
+            output_out: &mut spec_output,
+            source_out: &mut spec_source,
+            schema_hash_out: &mut spec_schema_hash,
+            meta_epoch_out: &mut spec_meta_epoch,
+            stamps_out: spec_stamps.as_mut_ptr(),
+            absorbed_out: &mut spec_absorbed,
+            nrows_out: &mut spec_nrows,
+            legacy_f2_out: &mut spec_legacy_f2,
+            opt_v2_out: &mut spec_opt_v2,
+        });
     }
     let mut local_budget = crate::f2::cube::new_pool_budget(part_budget, root_cx);
     let pb = if !spec_pb.is_null() {
@@ -374,9 +388,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         cur_off: 0,
     };
     crate::try_status!(unsafe { merge_slices(jr, dest, &mut slice_base, &mut l0, err) });
-    let mut em = MaybeUninit::<SiftEmitC>::zeroed();
+    let mut em: SiftEmitC = FromZeros::new_zeroed();
     let em = unsafe {
-        let p = em.assume_init_mut();
+        let p = &mut em;
         p.hdr = m0.hdr;
         sift_emit_parts(&mut *p, spec_source, jr.parts, jr.nparts);
         let mut src_has_owners = false;
@@ -430,12 +444,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         p.opt_stream_v2 = spec_opt_v2;
         p
     };
-    let mut em_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
-    let em_pool = unsafe { em_pool.assume_init_mut() };
-    let mut mp_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
-    let mp_pool = unsafe { mp_pool.assume_init_mut() };
-    let mut pcw = MaybeUninit::<SiftPartContribWriterC>::zeroed();
-    let pcw = unsafe { pcw.assume_init_mut() };
+    let mut em_pool: SiftScopePoolC = FromZeros::new_zeroed();
+    let em_pool = &mut em_pool;
+    let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
+    let mp_pool = &mut mp_pool;
+    let mut pcw: SiftPartContribWriterC = FromZeros::new_zeroed();
+    let pcw = &mut pcw;
     let mut mp_inited = false;
     let mut st_ptr = ptr::null_mut();
     let mut status = unsafe {
@@ -460,16 +474,16 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         em.l0_entries = ptr::null();
         em.l0_entries_sec = em.l0;
         status = unsafe {
-            sift_f2a_merge_call_keys_fn(
+            sift_f2a_merge_call_keys_fn(SiftF2aMergeCallKeysFnArgs {
                 keys_fn,
                 job,
-                slice_base.as_ptr(),
-                total > SIFT_TOPK_COMPACT_GRANS as u32,
-                st_ptr.cast::<c_void>(),
+                slice_base: slice_base.as_ptr(),
+                wide: total > SIFT_TOPK_COMPACT_GRANS as u32,
+                st: st_ptr.cast::<c_void>(),
                 root_cx,
                 arg,
                 err,
-            )
+            })
         };
     }
     if status.is_ok() {
@@ -631,17 +645,17 @@ pub unsafe fn sift_rs_f2a_merge_keys_serial(
         for r in 0..m0.ntopk_rings {
             depth[r as usize] = sift_f2a_scope_ring_depth(&*jr.spec, nkeys, r);
         }
-        sift_rs_f2a_scope_merge_key_range(
-            &*job,
+        sift_rs_f2a_scope_merge_key_range(SiftRsF2aScopeMergeKeyRangeArgs {
+            job: &*job,
             slice_base,
-            depth.as_ptr(),
-            m0.ntopk_rings,
+            depth: depth.as_ptr(),
+            nrings: m0.ntopk_rings,
             wide,
-            0,
-            nkeys,
+            key_lo: 0,
+            key_hi: nkeys,
             st,
             root_cx,
             err,
-        )
+        })
     }
 }

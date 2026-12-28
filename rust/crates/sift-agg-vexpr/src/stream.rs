@@ -120,23 +120,42 @@ pub enum StreamDatumPlan {
     IntKeyMinMax(i64),
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct PlanStreamDatumArgs {
+    pub kind: i32,
+    pub restype: u32,
+    pub is_f64: bool,
+    pub has_val: bool,
+    pub group_rows: u64,
+    pub v_n: u64,
+    pub v_n_nan: u64,
+    pub v_sum_lo: u64,
+    pub v_sum_hi: i64,
+    pub v_min: i64,
+    pub v_max: i64,
+    pub v_fsum: f64,
+    pub v_fsum_overflow: bool,
+    pub v_fmin: f64,
+    pub v_fmax: f64,
+}
 pub fn plan_stream_datum(
-    kind: i32,
-    restype: u32,
-    is_f64: bool,
-    has_val: bool,
-    group_rows: u64,
-    v_n: u64,
-    v_n_nan: u64,
-    v_sum_lo: u64,
-    v_sum_hi: i64,
-    v_min: i64,
-    v_max: i64,
-    v_fsum: f64,
-    v_fsum_overflow: bool,
-    v_fmin: f64,
-    v_fmax: f64,
+    PlanStreamDatumArgs {
+        kind,
+        restype,
+        is_f64,
+        has_val,
+        group_rows,
+        v_n,
+        v_n_nan,
+        v_sum_lo,
+        v_sum_hi,
+        v_min,
+        v_max,
+        v_fsum,
+        v_fsum_overflow,
+        v_fmin,
+        v_fmax,
+    }: PlanStreamDatumArgs,
 ) -> StreamDatumPlan {
     if kind == SAGG_COUNT_STAR as i32 || kind == SAGG_COUNT as i32 {
         let count = if has_val { v_n } else { group_rows };

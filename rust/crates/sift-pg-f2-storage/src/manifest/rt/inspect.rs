@@ -17,8 +17,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::inspect::{
-    CSecDirEntry, compute_space_f2_blocks, extract_quarantine_info, preagg_section_bytes,
-    summarize_free_classes, tally_l0_backlog,
+    CSecDirEntry, ComputeSpaceF2BlocksArgs, compute_space_f2_blocks, extract_quarantine_info,
+    preagg_section_bytes, summarize_free_classes, tally_l0_backlog,
 };
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry};
 use sift_host::SiftError;
@@ -106,6 +106,7 @@ pub struct CManifestMaintainResult {
     pub step: u32,
     pub shrink_blocked: u16,
 }
+sift_pg_base::from_zeros!(CManifestMaintainResult);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CF2StatusFill {
@@ -135,6 +136,7 @@ pub struct CF2StatusFill {
 }
 use crate::manifest::core_f2::sift_f2_maintenance_busy;
 pub(crate) use crate::manifest::core_f2_wrap_f2i::{
+    SiftF2iPgCompactDueTryArgs, SiftF2iPgPartOpenInspectTryArgs, SiftF2iPgVisitCbTryArgs,
     sift_f2i_pg_col_meta_read_now_try, sift_f2i_pg_compact_due_try, sift_f2i_pg_compact_l0_due_try,
     sift_f2i_pg_derived_parts_try, sift_f2i_pg_derived_space_try, sift_f2i_pg_emit_buffer_try,
     sift_f2i_pg_emit_part_try, sift_f2i_pg_fill_status_row_try, sift_f2i_pg_fold_due_try,
@@ -214,7 +216,7 @@ where
             }
         }
         let _wd = WalkDrop(walk.inl);
-        count.partitions = walk.npartitions as c_int;
+        count.partitions = walk.npartitions as i32;
         let _ = walk_entries_inner(&walk, |e| {
             pg_check_interrupts()?;
             let mut tail = CSiftPartTailView::none(false);
@@ -253,16 +255,16 @@ pub unsafe fn sift_f2_inspect_partitions(
             };
             let mut more = false;
             unsafe {
-                sift_f2i_pg_visit_cb_try(
-                    cb,
+                sift_f2i_pg_visit_cb_try(SiftF2iPgVisitCbTryArgs {
+                    visit: cb,
                     rel,
                     e,
                     tail,
-                    parts.as_ptr(),
-                    parts.len() as c_int,
+                    parts: parts.as_ptr(),
+                    nparts: parts.len() as i32,
                     arg,
-                    &mut more,
-                )
+                    out_more: &mut more,
+                })
             }?;
             Ok(more)
         })
@@ -376,16 +378,16 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
                 let cnt = inspect_partitions_with(rel, false, |_, _, _| Ok(true))?;
                 sp.parts = cnt.parts as i32;
             }
-            let (fe, pb, fb, ub) = compute_space_f2_blocks(
-                st.reusable_blocks,
-                st.reusable_extents,
-                st.quarantine_blocks,
-                st.quarantine_extents,
-                st.struct_pending_blocks,
-                sp.high_water as u32,
-                rel_blks,
-                cow_dead,
-            );
+            let (fe, pb, fb, ub) = compute_space_f2_blocks(ComputeSpaceF2BlocksArgs {
+                reusable_blocks: st.reusable_blocks,
+                reusable_extents: st.reusable_extents,
+                quarantine_blocks: st.quarantine_blocks,
+                quarantine_extents: st.quarantine_extents,
+                struct_pending_blocks: st.struct_pending_blocks,
+                eff_hw: sp.high_water as u32,
+                relation_blocks: rel_blks,
+                cow_dead_bytes: cow_dead,
+            });
             sp.free_extents = fe;
             sp.pending_blocks = pb;
             sp.free_blocks = fb;

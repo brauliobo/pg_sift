@@ -19,6 +19,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
     fn sift_scan_pg_fallback(state: *mut c_void) -> ();
     fn sift_scan_pg_detach(ps: *mut c_void) -> ();
@@ -163,8 +164,8 @@ unsafe fn exec_agg_path_avgs_ok_inner(
     if info.b0 {
         return Ok(!info.b1);
     }
-    let nsources = info.i0 as c_int;
-    let path_avgs = info.i1 as c_int;
+    let nsources = info.i0 as i32;
+    let path_avgs = info.i1 as i32;
     let mut safe = true;
     for k in 0..nsources {
         if !safe {
@@ -201,9 +202,9 @@ unsafe fn exec_agg_path_avgs_ok_inner(
             safe = false;
             continue;
         }
-        let mut probe: CSiftAggSpec = unsafe { core::mem::zeroed() };
+        let mut probe: CSiftAggSpec = FromZeros::new_zeroed();
         let mut aggs =
-            vec![unsafe { core::mem::zeroed::<CSiftAggCall>() }; (2 * path_avgs.max(1)) as usize];
+            vec![<CSiftAggCall as FromZeros>::new_zeroed(); (2 * path_avgs.max(1)) as usize];
         let n =
             unsafe { sift_rs_exec_init_path_avg_probe(src_spec, &mut probe, aggs.as_mut_ptr()) };
         let nu = n.max(0) as usize;
@@ -263,7 +264,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
         let mut eff_spec = orig_spec;
         let has_star = !info.p1.is_null();
         let gcx = info.p2;
-        let nsources = info.i0 as c_int;
+        let nsources = info.i0 as i32;
         let sources_nonnull = info.u0 != 0;
         let mut pass0 = SSO_DONE;
         let sp = &*orig_spec;
@@ -358,7 +359,7 @@ pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
         if !step.b0 {
             return Ok(());
         }
-        let scan_res = agg_scan_source_inner(st, step.i0 as c_int, step.p1.cast(), false);
+        let scan_res = agg_scan_source_inner(st, step.i0 as i32, step.p1.cast(), false);
         let mut fin = SiftCoreBArgs {
             p0: st,
             p1: step.p2,

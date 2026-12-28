@@ -166,20 +166,34 @@ pub fn cow_select_unretained_extents(
     drop_idx
 }
 
+#[derive(Debug)]
+pub struct CowValidateRootHdrArgs {
+    pub magic: u32,
+    pub expected_magic: u32,
+    pub nextents: u32,
+    pub min_ext: u32,
+    pub max_ext: u32,
+    pub first_gen: u64,
+    pub owner_gen: u64,
+    pub hdr_bytes: u64,
+    pub ext_bytes: u64,
+    pub sec_len: u64,
+}
 /// Validates COW root header fields (`f2b_read_root`).
 /// Returns 0 = ok, 1 = invalid root, 2 = truncated extent directory.
-#[allow(clippy::too_many_arguments)]
 pub fn cow_validate_root_hdr(
-    magic: u32,
-    expected_magic: u32,
-    nextents: u32,
-    min_ext: u32,
-    max_ext: u32,
-    first_gen: u64,
-    owner_gen: u64,
-    hdr_bytes: u64,
-    ext_bytes: u64,
-    sec_len: u64,
+    CowValidateRootHdrArgs {
+        magic,
+        expected_magic,
+        nextents,
+        min_ext,
+        max_ext,
+        first_gen,
+        owner_gen,
+        hdr_bytes,
+        ext_bytes,
+        sec_len,
+    }: CowValidateRootHdrArgs,
 ) -> u8 {
     if magic != expected_magic
         || nextents < min_ext
@@ -461,18 +475,31 @@ pub fn build_group_estart(counts: &[i64], isnull: &[bool]) -> Vec<u32> {
     estart
 }
 
+#[derive(Debug)]
+pub struct SelectDeltaPatchRowsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub patches: &'a0 [(i16, u32)],
+    pub nrows: u32,
+    pub is_table: bool,
+    pub att_first: &'a1 [i32],
+    pub ncols: usize,
+    pub has_px: bool,
+    pub want: &'a2 [bool],
+    pub patched_leaves: &'a3 mut [bool],
+}
 /// Selects unique sorted patched row ordinals from `(attnum, row_ordinal)` patch records,
 /// marks `patched_leaves`, and validates `row_ordinal < nrows` (`sift_f2b_hook_replacements_run`).
 /// Returns `Err(bad_row_ordinal)` on corruption.
 pub fn select_delta_patch_rows(
-    patches: &[(i16, u32)],
-    nrows: u32,
-    is_table: bool,
-    att_first: &[i32],
-    ncols: usize,
-    has_px: bool,
-    want: &[bool],
-    patched_leaves: &mut [bool],
+    SelectDeltaPatchRowsArgs {
+        patches,
+        nrows,
+        is_table,
+        att_first,
+        ncols,
+        has_px,
+        want,
+        patched_leaves,
+    }: SelectDeltaPatchRowsArgs<'_, '_, '_, '_>,
 ) -> Result<Vec<u16>, u32> {
     let nr = nrows as usize;
     let mut sel = vec![false; nr];

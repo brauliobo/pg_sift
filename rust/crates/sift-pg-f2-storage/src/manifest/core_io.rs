@@ -52,15 +52,28 @@ pub unsafe fn sift_rs_ios_next_req(
         true
     }
 }
+#[derive(Debug)]
+pub struct SiftRsIosNextRangeArgs {
+    pub extents: *const CSiftExtent,
+    pub pagestart: *const u64,
+    pub nextents: u32,
+    pub ext_cursor: *mut u32,
+    pub cur_lpage: *mut u64,
+    pub end_lpage: u64,
+    pub out_req_idx: *mut u32,
+    pub out_blkno: *mut u32,
+}
 pub unsafe fn sift_rs_ios_next_range(
-    extents: *const CSiftExtent,
-    pagestart: *const u64,
-    nextents: u32,
-    ext_cursor: *mut u32,
-    cur_lpage: *mut u64,
-    end_lpage: u64,
-    out_req_idx: *mut u32,
-    out_blkno: *mut u32,
+    SiftRsIosNextRangeArgs {
+        extents,
+        pagestart,
+        nextents,
+        ext_cursor,
+        cur_lpage,
+        end_lpage,
+        out_req_idx,
+        out_blkno,
+    }: SiftRsIosNextRangeArgs,
 ) -> bool {
     unsafe {
         if extents.is_null() || pagestart.is_null() || nextents == 0 {
@@ -288,15 +301,28 @@ pub(crate) fn sift_f2_block_extent_name(kind: u32) -> *const c_char {
         _ => c"unknown".as_ptr(),
     }
 }
+#[derive(Debug)]
+pub struct SiftRsBlockWalkLostPoolArgs<'a0> {
+    pub pool_lo: u32,
+    pub pool_mask: u32,
+    pub pool_seen: u32,
+    pub pool_span: u32,
+    pub high_water: u32,
+    pub out: *mut u32,
+    pub out_cap: u32,
+    pub out_n: &'a0 mut u32,
+}
 pub unsafe fn sift_rs_block_walk_lost_pool(
-    pool_lo: u32,
-    pool_mask: u32,
-    pool_seen: u32,
-    pool_span: u32,
-    high_water: u32,
-    out: *mut u32,
-    out_cap: u32,
-    out_n: &mut u32,
+    SiftRsBlockWalkLostPoolArgs {
+        pool_lo,
+        pool_mask,
+        pool_seen,
+        pool_span,
+        high_water,
+        out,
+        out_cap,
+        out_n,
+    }: SiftRsBlockWalkLostPoolArgs<'_>,
 ) -> Result<(), SiftError> {
     let blks = lost_pool_blocks(pool_lo, pool_mask, pool_seen, pool_span, high_water);
     unsafe {

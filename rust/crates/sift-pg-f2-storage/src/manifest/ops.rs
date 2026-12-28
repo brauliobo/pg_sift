@@ -8,7 +8,8 @@ use sift_f2_manifest::partdir::{
     dedup_sorted_leaves, int_search, leaf_search, validate_partdir_page_buf,
 };
 use sift_f2_manifest::partlist::{
-    decode_partlist_anchor_from_page, fold_entry, format_partlist_delta_page,
+    FormatPartlistDeltaPageArgs, decode_partlist_anchor_from_page, fold_entry,
+    format_partlist_delta_page,
 };
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftPartDesc, SiftPartDirKey, SiftPartitionEntry,
@@ -29,21 +30,38 @@ pub unsafe fn sift_rs_mf_partlist_anchor(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsMfFormatDeltaPageArgs {
+    pub img: *mut u8,
+    pub part_id: u64,
+    pub generation: u64,
+    pub prev_blk: u32,
+    pub prev_gen: u64,
+    pub depth: u16,
+    pub drop_gens: *const u64,
+    pub ndrop: i32,
+    pub add_parts: *const SiftPartDesc,
+    pub nadd: i32,
+    pub upd_parts: *const SiftPartDesc,
+    pub nupdate: i32,
+    pub anchor: *const SiftColDeltaAnchor,
+}
 pub unsafe fn sift_rs_mf_format_delta_page(
-    img: *mut u8,
-    part_id: u64,
-    generation: u64,
-    prev_blk: u32,
-    prev_gen: u64,
-    depth: u16,
-    drop_gens: *const u64,
-    ndrop: i32,
-    add_parts: *const SiftPartDesc,
-    nadd: i32,
-    upd_parts: *const SiftPartDesc,
-    nupdate: i32,
-    anchor: *const SiftColDeltaAnchor,
+    SiftRsMfFormatDeltaPageArgs {
+        img,
+        part_id,
+        generation,
+        prev_blk,
+        prev_gen,
+        depth,
+        drop_gens,
+        ndrop,
+        add_parts,
+        nadd,
+        upd_parts,
+        nupdate,
+        anchor,
+    }: SiftRsMfFormatDeltaPageArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if ndrop < 0 || nadd < 0 || nupdate < 0 {
@@ -56,18 +74,18 @@ pub unsafe fn sift_rs_mf_format_delta_page(
         let adds = in_slice(add_parts, nadd as usize, "add_parts")?;
         let upds = in_slice(upd_parts, nupdate as usize, "upd_parts")?;
         let anc = anchor.as_ref();
-        format_partlist_delta_page(
-            buf,
+        format_partlist_delta_page(FormatPartlistDeltaPageArgs {
+            img: buf,
             part_id,
             generation,
-            BlockNo::new(prev_blk),
+            prev_blk: BlockNo::new(prev_blk),
             prev_gen,
-            depth,
-            drops,
-            adds,
-            upds,
-            anc,
-        )
+            delta_depth: depth,
+            drop_gens: drops,
+            add_parts: adds,
+            update_parts: upds,
+            anchor: anc,
+        })
     }
 }
 pub(crate) unsafe fn sift_mf_fold_entry(
@@ -176,15 +194,28 @@ fn prefix_rel_err(rel_name: *const c_char, err: SiftError) -> SiftError {
         other => SiftError::new(other),
     }
 }
+#[derive(Debug)]
+pub struct SiftRsMfSplitEntryArgs<'a0> {
+    pub rel_name: *const c_char,
+    pub ent: *mut SiftPartitionEntry,
+    pub split_key: *const u8,
+    pub new_id: u64,
+    pub parts: &'a0 [SiftPartDesc],
+    pub _nparts: i32,
+    pub out_new: *mut SiftPartitionEntry,
+    pub out_retired_tail: *mut u32,
+}
 pub unsafe fn sift_rs_mf_split_entry(
-    rel_name: *const c_char,
-    ent: *mut SiftPartitionEntry,
-    split_key: *const u8,
-    new_id: u64,
-    parts: &[SiftPartDesc],
-    _nparts: i32,
-    out_new: *mut SiftPartitionEntry,
-    out_retired_tail: *mut u32,
+    SiftRsMfSplitEntryArgs {
+        rel_name,
+        ent,
+        split_key,
+        new_id,
+        parts,
+        _nparts,
+        out_new,
+        out_retired_tail,
+    }: SiftRsMfSplitEntryArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(entry), Some(new_dst), Some(tail_dst)) =

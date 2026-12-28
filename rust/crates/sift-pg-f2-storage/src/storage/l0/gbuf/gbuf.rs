@@ -28,6 +28,7 @@ use sift_f2_l0::gbuf_algo::{
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 fn gbuf_resync(gb: CGbufPtr) {
     unsafe {
         if !gb.cached() {
@@ -46,7 +47,7 @@ fn gbuf_tids_impl(gb: CGbufPtr) -> Result<*const u64, SiftError> {
             let old = sift_r3_mcxt_switch(gb.cx().cast());
             let res = (|| -> Result<*mut u64, SiftError> {
                 let tids = scope_alloc(nrows.max(1) * 8, false)?.cast::<u64>();
-                sift_rs_granule_tids_head(gb.view(), nrows as c_int, tids)?;
+                sift_rs_granule_tids_head(gb.view(), nrows as i32, tids)?;
                 Ok(tids)
             })();
             let _ = sift_r3_mcxt_switch(old);
@@ -115,7 +116,7 @@ fn decode_column(gb: CGbufPtr, phys: c_int, kind: c_int) -> Result<(), SiftError
         let tagged = column_has_tags(gb, phys);
         let (nrows, cached) = (gb.nrows() as usize, gb.cached());
         if cached {
-            let vbytes = if kind == SIFT_CELL_INT as c_int || kind == SIFT_CELL_F8 as c_int {
+            let vbytes = if kind == SIFT_CELL_INT as i32 || kind == SIFT_CELL_F8 as i32 {
                 8usize
             } else {
                 core::mem::size_of::<CStrCell>()
@@ -127,18 +128,18 @@ fn decode_column(gb: CGbufPtr, phys: c_int, kind: c_int) -> Result<(), SiftError
             let p = phys as usize;
             let isnull = scope_alloc(nrows.max(1), false)?.cast::<bool>();
             *gb.col_isnull().add(p) = isnull;
-            if kind == SIFT_CELL_INT as c_int {
+            if kind == SIFT_CELL_INT as i32 {
                 let ci = scope_alloc(nrows.max(1) * 8, false)?.cast::<i64>();
                 *gb.col_i().add(p) = ci;
                 sift_rs_granule_ints(gb.view(), phys, ci, isnull)?;
-            } else if kind == SIFT_CELL_F8 as c_int {
+            } else if kind == SIFT_CELL_F8 as i32 {
                 let cf = scope_alloc(nrows.max(1) * 8, false)?.cast::<f64>();
                 *gb.col_f().add(p) = cf;
                 sift_rs_granule_f8(gb.view(), phys, cf, isnull)?;
             } else {
                 let cs = scope_alloc(nrows.max(1) * core::mem::size_of::<CStrCell>(), false)?
                     .cast::<CStrCell>();
-                sift_rs_granule_strs_range(gb.view(), phys, 0, nrows as c_int, true, cs)?;
+                sift_rs_granule_strs_range(gb.view(), phys, 0, nrows as i32, true, cs)?;
                 let (cs_s, nu_s) = {
                     *gb.col_s().add(p) = cs;
                     (raw_slice(cs, nrows), raw_slice_mut(isnull, nrows))
@@ -181,9 +182,9 @@ fn cell_alone(
     c: &mut CF2Cell,
 ) -> Result<(), SiftError> {
     unsafe {
-        if kind == SIFT_CELL_INT as c_int {
+        if kind == SIFT_CELL_INT as i32 {
             { sift_rs_granule_point_ints(gb.view(), phys, &row, 1, &mut c.i, &mut c.isnull) }?;
-        } else if kind == SIFT_CELL_F8 as c_int {
+        } else if kind == SIFT_CELL_F8 as i32 {
             { sift_rs_granule_point_f8(gb.view(), phys, &row, 1, &mut c.f, &mut c.isnull) }?;
         } else {
             let (mut present, mut p, mut len) = (false, ptr::null(), 0u32);
@@ -325,15 +326,28 @@ pub unsafe fn sift_r3_gbuf_decode(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || gbuf_decode_impl(CGbufPtr(gb_p.cast()), phys, kind)) }
 }
+#[derive(Debug)]
+pub struct SiftR3GbufCellArgs {
+    pub rel: *mut HostRel,
+    pub gb_p: *mut c_void,
+    pub phys: c_int,
+    pub kind: c_int,
+    pub row: u16,
+    pub cell: *mut CF2Cell,
+    pub out_decoded: *mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_gbuf_cell(
-    rel: *mut HostRel,
-    gb_p: *mut c_void,
-    phys: c_int,
-    kind: c_int,
-    row: u16,
-    cell: *mut CF2Cell,
-    out_decoded: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftR3GbufCellArgs {
+        rel,
+        gb_p,
+        phys,
+        kind,
+        row,
+        cell,
+        out_decoded,
+        err,
+    }: SiftR3GbufCellArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -404,9 +418,9 @@ pub unsafe fn sift_r3_gbuf_cell(
             c.isnull = *(*gb.col_isnull().add(p)).add(ri);
             let tg = *gb.col_tag().add(p);
             c.tag = if tg.is_null() { 0 } else { *tg.add(ri) };
-            if kind == SIFT_CELL_INT as c_int {
+            if kind == SIFT_CELL_INT as i32 {
                 c.i = *(*gb.col_i().add(p)).add(ri);
-            } else if kind == SIFT_CELL_F8 as c_int {
+            } else if kind == SIFT_CELL_F8 as i32 {
                 c.f = *(*gb.col_f().add(p)).add(ri);
             } else {
                 c.s = *(*gb.col_s().add(p)).add(ri);
@@ -426,24 +440,21 @@ pub unsafe fn sift_r3_pin_granule_tids(
     unsafe {
         let pin = CPinPtr(pin_p.cast());
         let (part, gd) = (pin.part().cast_const(), pin.gdir().add(g as usize));
-        let mut lg = core::mem::MaybeUninit::<CLazyGranule>::zeroed();
-        sift_r3_lazy_granule_open_desc(rel, part.cast(), g, gd, lg.as_mut_ptr())?;
-        let mut lg = lg.assume_init();
+        let mut lg: CLazyGranule = FromZeros::new_zeroed();
+        sift_r3_lazy_granule_open_desc(rel, part.cast(), g, gd, &raw mut lg)?;
         let _record = PgFreePtr(lg.rec.cast());
         let tid_chunk: c_int = 0;
         let mut bytes = 0u64;
         sift_r3_lazy_granule_load(rel, &mut lg, &tid_chunk, 1, &mut bytes)?;
-        let mut view =
-            core::mem::MaybeUninit::<crate::f2::storage::abi::granule::CGranuleView>::zeroed();
+        let mut view: crate::f2::storage::abi::granule::CGranuleView = FromZeros::new_zeroed();
         sift_r3_gb_granule_open_part_try(
             rel,
             part.cast(),
             lg.rec,
             lg.gd.data_len,
             &lg.gd,
-            view.as_mut_ptr(),
+            &raw mut view,
         )?;
-        let view = view.assume_init();
         sift_rs_granule_tids_head(&view, c_int::from(lg.gd.nrows), out)?;
         Ok(())
     }

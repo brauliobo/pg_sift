@@ -129,19 +129,33 @@ pub(crate) fn cold_claims(v: &CMaintFullView) -> u32 {
             .count() as u32
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct PickPacedArgs<'a0> {
+    pub(crate) m: *mut sift_abi::HostMaintTable,
+    pub(crate) v: &'a0 CMaintFullView,
+    pub(crate) host: *const CMaintHost,
+    pub(crate) db: u32,
+    pub(crate) allow_cold: bool,
+    pub(crate) now: i64,
+    pub(crate) mode: u32,
+    pub(crate) shared: bool,
+    pub(crate) check_cold_cap: bool,
+    pub(crate) defer: *mut CMaintDeferDbs,
+    pub(crate) claim: bool,
+}
 pub(crate) unsafe fn pick_paced(
-    m: *mut sift_abi::HostMaintTable,
-    v: &CMaintFullView,
-    host: *const CMaintHost,
-    db: u32,
-    allow_cold: bool,
-    now: i64,
-    mode: u32,
-    shared: bool,
-    check_cold_cap: bool,
-    defer: *mut CMaintDeferDbs,
-    claim: bool,
+    PickPacedArgs {
+        m,
+        v,
+        host,
+        db,
+        allow_cold,
+        now,
+        mode,
+        shared,
+        check_cold_cap,
+        defer,
+        claim,
+    }: PickPacedArgs<'_>,
 ) -> i32 {
     unsafe {
         let pick_once = |defer_p: *mut CMaintDeferDbs| -> i32 {
@@ -223,9 +237,19 @@ pub(crate) unsafe fn sift_rs_maint_claim_next(
         } else {
             core::ptr::null_mut()
         };
-        let i = pick_paced(
-            m, &v, host, db, allow_cold, now, PICK_BEST, false, true, defer_ptr, true,
-        );
+        let i = pick_paced(PickPacedArgs {
+            m,
+            v: &v,
+            host,
+            db,
+            allow_cold,
+            now,
+            mode: PICK_BEST,
+            shared: false,
+            check_cold_cap: true,
+            defer: defer_ptr,
+            claim: true,
+        });
         if i < 0 {
             sift_maint_host_unlock(m);
             return false;
@@ -473,9 +497,19 @@ pub(crate) unsafe fn sift_rs_maint_other_db_waits(
         let v = fetch_full_view(m);
         let mut defer = CMaintDeferDbs::default();
         sift_maint_host_lock(m);
-        let waits = pick_paced(
-            m, &v, host, db, true, now, mode, false, false, &mut defer, false,
-        ) >= 0;
+        let waits = pick_paced(PickPacedArgs {
+            m,
+            v: &v,
+            host,
+            db,
+            allow_cold: true,
+            now,
+            mode,
+            shared: false,
+            check_cold_cap: false,
+            defer: &mut defer,
+            claim: false,
+        }) >= 0;
         sift_maint_host_unlock(m);
         waits
     }

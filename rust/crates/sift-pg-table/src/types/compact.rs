@@ -25,6 +25,7 @@ pub struct CSiftCompactResult {
     pub _pad: [u8; 3],
     pub fail_reason: c_int,
 }
+sift_pg_base::from_zeros!(CSiftCompactResult);
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftCompactResult>() == 120);
 /// C-ABI mirror of `SiftCompactBatch` (`src/col/f2/compact/batch.h`, 208 bytes).
 #[repr(C)]
@@ -49,6 +50,7 @@ pub struct CSiftCompactBatch {
     pub xform_prep: crate::types::CSiftTransformPrepared,
     pub xform_cx: *mut HostMemCtx,
 }
+sift_pg_base::from_zeros!(CSiftCompactBatch);
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftCompactBatch>() == 208);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -89,6 +91,7 @@ pub struct CSiftMaintWindow {
     pub steps: [c_int; crate::types::SIFT_MAINT_WINDOW],
     pub written: [u64; crate::types::SIFT_MAINT_WINDOW],
 }
+sift_pg_base::from_zeros!(CSiftMaintWindow);
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftMaintWindow>() == 13136);
 pub const SIFT_MAINT_WINDOW: usize = 64;
 /// C-ABI mirror of `SiftZone` (24 bytes).
@@ -136,6 +139,7 @@ pub struct CSiftTransformDraft {
     pub corr_payload_bytes: u32,
     pub _pad3: u32,
 }
+sift_pg_base::from_zeros!(CSiftTransformDraft);
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftTransformDraft>() == 144);
 /// C-ABI mirror of `SiftTransformPrepared` (`transform_log.h`, 72 bytes).
 #[repr(C)]
@@ -153,4 +157,5 @@ pub struct CSiftTransformPrepared {
     pub root_raw: *mut c_void,
     pub root_raw_len: u64,
 }
+sift_pg_base::from_zeros!(CSiftTransformPrepared);
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftTransformPrepared>() == 72);

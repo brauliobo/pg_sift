@@ -6,19 +6,35 @@ use sift_pg_f2_storage::storage::leaf::{
     A_ARRAY_OP, A_COLL_OP, A_ENV_GLOBALS, A_ERR_OP, A_MCXT_CREATE, A_STAT_PHASE, A_SYSCACHE_OP,
     F2AggLeafArgs, call_a, call_b,
 };
+pub(crate) struct SiftPgZonesEvalOpArgs<'a0> {
+    pub(crate) op: c_int,
+    pub(crate) a0: *const c_void,
+    pub(crate) b0: *const c_void,
+    pub(crate) c0: *const c_void,
+    pub(crate) o0: u32,
+    pub(crate) o1: u32,
+    pub(crate) i0: c_int,
+    pub(crate) d0: u64,
+    pub(crate) out0: *mut c_void,
+    pub(crate) out1: *mut c_void,
+    pub(crate) out2: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_zones_eval_op(
-    op: c_int,
-    a0: *const c_void,
-    b0: *const c_void,
-    c0: *const c_void,
-    o0: u32,
-    o1: u32,
-    i0: c_int,
-    d0: u64,
-    out0: *mut c_void,
-    out1: *mut c_void,
-    out2: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftPgZonesEvalOpArgs {
+        op,
+        a0,
+        b0,
+        c0,
+        o0,
+        o1,
+        i0,
+        d0,
+        out0,
+        out1,
+        out2,
+        err,
+    }: SiftPgZonesEvalOpArgs<'_>,
 ) -> bool {
     let mut a = F2AggLeafArgs::default();
     match op {
@@ -204,20 +220,35 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftPgZonesOrAndRangesArgs<'a0, 'a1> {
+    pub(crate) host: *mut c_void,
+    pub(crate) store: *const sift_pg_table::types::CSiftF2Store,
+    pub(crate) schema: *const c_void,
+    pub(crate) first: *const c_int,
+    pub(crate) estate: *mut sift_abi::PgExecutorState,
+    pub(crate) params: *mut c_void,
+    pub(crate) in_p: *mut c_void,
+    pub(crate) clause: *const c_void,
+    pub(crate) z_out: *mut c_void,
+    pub(crate) set_out: *mut c_void,
+    pub(crate) has_or_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
-    host: *mut c_void,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    schema: *const c_void,
-    first: *const c_int,
-    estate: *mut sift_abi::PgExecutorState,
-    params: *mut c_void,
-    in_p: *mut c_void,
-    clause: *const c_void,
-    z_out: *mut c_void,
-    set_out: *mut c_void,
-    has_or_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgZonesOrAndRangesArgs {
+        host,
+        store,
+        schema,
+        first,
+        estate,
+        params,
+        in_p,
+        clause,
+        z_out,
+        set_out,
+        has_or_out,
+        err,
+    }: SiftPgZonesOrAndRangesArgs<'_, '_>,
 ) -> bool {
     *has_or_out = false;
     let mut io = leaf::primitives::IsOrclause404::new(clause.cast_mut());
@@ -226,15 +257,17 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
         let mut has_or = false;
         let st = unsafe {
             sift_pg_f2_scope::scope::unnest::where_eval::sift_rs_agg_or_zone_test(
-                host,
-                store,
-                schema,
-                first,
-                estate,
-                clause,
-                z_out,
-                &mut has_or,
-                err,
+                sift_pg_f2_scope::scope::unnest::where_eval::SiftRsAggOrZoneTestArgs {
+                    host: host,
+                    store: store,
+                    schema: schema,
+                    first: first,
+                    estate: estate,
+                    or_expr: clause,
+                    out: z_out,
+                    ok_out: &mut has_or,
+                    err: err,
+                },
             )
         };
         if st != SiftStatus::Ok {
@@ -245,6 +278,18 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
     let mut ro = leaf::preaggregate::AggRangesOf::new(clause.cast_mut(), params, in_p, set_out);
     unsafe { ro.call(err) == SiftStatus::Ok && ro.flag0 }
 }
+pub(crate) struct SiftPgCardOpArgs<'a0> {
+    pub(crate) d0: *mut c_void,
+    pub(crate) n: c_int,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
+impl<'a0> SiftPgCardOpArgs<'a0> {
+    #[inline(always)]
+    pub(crate) fn new(d0: *mut c_void, n: c_int, err: &'a0 mut SiftErrBuf) -> Self {
+        Self { d0, n, err }
+    }
+}
+
 pub(crate) unsafe fn sift_pg_card_op(
     op: c_int,
     rel: *mut HostRel,
@@ -252,9 +297,7 @@ pub(crate) unsafe fn sift_pg_card_op(
     b0: *mut c_void,
     u0: u32,
     c0: *mut c_void,
-    d0: *mut c_void,
-    n: c_int,
-    err: &mut SiftErrBuf,
+    SiftPgCardOpArgs { d0, n, err }: SiftPgCardOpArgs<'_>,
 ) -> *mut c_void {
     let mut a = F2AggLeafArgs::default();
     match op {
@@ -353,6 +396,11 @@ pub(crate) unsafe fn sift_pg_card_op(
         }
     }
 }
+pub(crate) struct SiftPgSrcStoreOpArgs<'a0> {
+    pub(crate) sink: *const c_void,
+    pub(crate) sink_arg: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_src_store_op(
     op: c_int,
     a0: *mut c_void,
@@ -360,9 +408,11 @@ pub(crate) unsafe fn sift_pg_src_store_op(
     b0: *mut c_void,
     g: u32,
     n: u32,
-    sink: *const c_void,
-    sink_arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftPgSrcStoreOpArgs {
+        sink,
+        sink_arg,
+        err,
+    }: SiftPgSrcStoreOpArgs<'_>,
 ) -> *mut c_void {
     unsafe {
         let mut a = F2AggLeafArgs::default();

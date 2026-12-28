@@ -1,4 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use super::pg_io::{CSiftXlog, SiftF2BlockEmitFn};
 use super::{CSiftExtent, core_f2_dsm_rt};
 use crate::f2::manifest::common::SIFT_BLK_SCOPE;
@@ -51,20 +50,36 @@ pub(crate) unsafe fn sift_f2r_pg_emit_try(
     };
     unsafe { a.try_call() }
 }
+pub(crate) struct SiftF2rPgWalkOpenPartTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) open_cx: *mut HostMemCtx,
+    pub(crate) kind: u32,
+    pub(crate) d: *const SiftPartDesc,
+    pub(crate) header_blk: u32,
+    pub(crate) part_gen: u64,
+    pub(crate) part_id: u32,
+    pub(crate) out_is_packed: &'a0 mut bool,
+    pub(crate) out_packed_blk: &'a1 mut u32,
+    pub(crate) out_ext: &'a2 mut *mut CSiftExtent,
+    pub(crate) out_n: &'a3 mut c_int,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_walk_open_part_try(
-    rel: *mut HostRel,
-    open_cx: *mut HostMemCtx,
-    kind: u32,
-    d: *const SiftPartDesc,
-    header_blk: u32,
-    part_gen: u64,
-    part_id: u32,
-    out_is_packed: &mut bool,
-    out_packed_blk: &mut u32,
-    out_ext: &mut *mut CSiftExtent,
-    out_n: &mut c_int,
-    err: &mut SiftErrBuf,
+    SiftF2rPgWalkOpenPartTryArgs {
+        rel,
+        open_cx,
+        kind,
+        d,
+        header_blk,
+        part_gen,
+        part_id,
+        out_is_packed,
+        out_packed_blk,
+        out_ext,
+        out_n,
+        err,
+    }: SiftF2rPgWalkOpenPartTryArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2StoreContext; p2: d.cast_mut(), p1: open_cx, p0: rel, n2: part_id, n1: header_blk, n0: kind, u0: part_gen);
     unsafe {
@@ -77,7 +92,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_open_part_try(
             *out_is_packed = a.b0;
             *out_packed_blk = a.n3;
             *out_ext = a.p3.cast();
-            *out_n = a.i0 as c_int;
+            *out_n = a.i0 as i32;
         }
         st
     }
@@ -94,7 +109,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_part_wide_try(
     let mut a = pg_leaf!(Cf2StoreOpen; p2: d.cast_mut(), p1: open_cx, p0: rel, n0: part_id);
     unsafe {
         let status = a.try_call();
-        write_extents(status, out_ext, &mut *(out_n), a.p3.cast(), a.i0 as c_int)
+        write_extents(status, out_ext, &mut *(out_n), a.p3.cast(), a.i0 as i32)
     }
 }
 #[inline]
@@ -114,7 +129,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_delta_try(
         a.try_call()?;
         *out_bad = a.b0;
         *out_ext = a.p2.cast();
-        *out_n = a.i0 as c_int;
+        *out_n = a.i0 as i32;
         Ok(())
     }
 }
@@ -128,21 +143,36 @@ pub(crate) unsafe fn sift_f2r_pg_walk_dv_try(
     let mut a = pg_leaf!(Cf2DvExtents; p1: d.cast_mut(), p0: rel);
     unsafe {
         let status = a.try_call();
-        write_extents(status, out_ext, &mut *(out_n), a.p2.cast(), a.i0 as c_int)
+        write_extents(status, out_ext, &mut *(out_n), a.p2.cast(), a.i0 as i32)
     }
 }
+pub(crate) struct SiftF2rPgWalkSlabTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) open_cx: *mut HostMemCtx,
+    pub(crate) part_id: u64,
+    pub(crate) l0_head: u32,
+    pub(crate) emit_ctx: *mut c_void,
+    pub(crate) on_slab_page: unsafe extern "C" fn(*mut c_void, u32, u32),
+    pub(crate) out_is_dir: &'a0 mut bool,
+    pub(crate) out_bad: &'a1 mut bool,
+    pub(crate) out_wide: &'a2 mut *mut CSiftExtent,
+    pub(crate) out_nwide: &'a3 mut c_int,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
-    rel: *mut HostRel,
-    open_cx: *mut HostMemCtx,
-    part_id: u64,
-    l0_head: u32,
-    emit_ctx: *mut c_void,
-    on_slab_page: unsafe extern "C" fn(*mut c_void, u32, u32),
-    out_is_dir: &mut bool,
-    out_bad: &mut bool,
-    out_wide: &mut *mut CSiftExtent,
-    out_nwide: &mut c_int,
-    err: &mut SiftErrBuf,
+    SiftF2rPgWalkSlabTryArgs {
+        rel,
+        open_cx,
+        part_id,
+        l0_head,
+        emit_ctx,
+        on_slab_page,
+        out_is_dir,
+        out_bad,
+        out_wide,
+        out_nwide,
+        err,
+    }: SiftF2rPgWalkSlabTryArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *out_is_dir = false;
@@ -182,7 +212,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
         let st2 = a.call(err);
         if st2 == SiftStatus::Ok {
             *out_wide = a.p4.cast();
-            *out_nwide = a.i0 as c_int;
+            *out_nwide = a.i0 as i32;
         }
         st2
     }
@@ -219,20 +249,20 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
                 };
                 let (mut is_packed, mut packed_blk) = (false, INVALID_BLOCK_NUMBER);
                 let (mut ext, mut next) = (ptr::null_mut(), 0);
-                res = sift_f2r_pg_walk_open_part_try(
+                res = sift_f2r_pg_walk_open_part_try(SiftF2rPgWalkOpenPartTryArgs {
                     rel,
                     open_cx,
                     kind,
-                    ptr::null(),
-                    part.header_blk,
-                    part.part_gen,
+                    d: ptr::null(),
+                    header_blk: part.header_blk,
+                    part_gen: part.part_gen,
                     part_id,
-                    &mut is_packed,
-                    &mut packed_blk,
-                    &mut ext,
-                    &mut next,
+                    out_is_packed: &mut is_packed,
+                    out_packed_blk: &mut packed_blk,
+                    out_ext: &mut ext,
+                    out_n: &mut next,
                     err,
-                );
+                });
                 if res != SiftStatus::Ok {
                     break;
                 }

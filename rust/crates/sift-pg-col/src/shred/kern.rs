@@ -62,7 +62,6 @@ pub static sift_shred_kernels_scalar: SiftShredKernels = SiftShredKernels {
     minmax_i64: minmax_i64_scalar,
     minmax_f64: minmax_f64_scalar,
 };
-#[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static sift_shred_kern: AtomicPtr<SiftShredKernels> =
     AtomicPtr::new((&raw const sift_shred_kernels_scalar).cast_mut());

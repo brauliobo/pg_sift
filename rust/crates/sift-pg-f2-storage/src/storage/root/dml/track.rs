@@ -85,12 +85,13 @@ pub(super) struct CTrackReadinessInfo {
     pub(super) after_trig_pending: bool,
 }
 use super::track_prims::{
-    sift_f2s3_trk_catmemo_begin, sift_f2s3_trk_catmemo_valid, sift_f2s3_trk_close_heap,
-    sift_f2s3_trk_inline_seal_try, sift_f2s3_trk_install_try, sift_f2s3_trk_note_info,
-    sift_f2s3_trk_readiness_info_try, sift_f2s3_trk_reconcile_try, sift_f2s3_trk_reg_xact_cbs,
-    sift_f2s3_trk_seal_ask_try, sift_f2s3_trk_seal_step_try, sift_f2s3_trk_seal_try,
-    sift_f2s3_trk_state_try, sift_f2s3_trk_swap_witness_try, sift_f2s3_trk_take_info,
-    sift_f2s3_trk_trigger_try, sift_f2s3_trk_trigger_whole_try,
+    SiftF2s3TrkNoteInfoArgs, SiftF2s3TrkSealAskTryArgs, sift_f2s3_trk_catmemo_begin,
+    sift_f2s3_trk_catmemo_valid, sift_f2s3_trk_close_heap, sift_f2s3_trk_inline_seal_try,
+    sift_f2s3_trk_install_try, sift_f2s3_trk_note_info, sift_f2s3_trk_readiness_info_try,
+    sift_f2s3_trk_reconcile_try, sift_f2s3_trk_reg_xact_cbs, sift_f2s3_trk_seal_ask_try,
+    sift_f2s3_trk_seal_step_try, sift_f2s3_trk_seal_try, sift_f2s3_trk_state_try,
+    sift_f2s3_trk_swap_witness_try, sift_f2s3_trk_take_info, sift_f2s3_trk_trigger_try,
+    sift_f2s3_trk_trigger_whole_try,
 };
 unsafe extern "C" fn unchanged_xact_end_cb() {
     TRACK.with(|c| c.borrow_mut().unchanged = PgHash::default());
@@ -141,16 +142,16 @@ pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_t
     unsafe {
         let (mut on, mut loc) = (false, CRelFileLocator::default());
         let (mut tid, mut subid, mut cid, mut work_mem_kb) = (0u64, 0u32, 0u32, 0usize);
-        sift_f2s3_trk_note_info(
+        sift_f2s3_trk_note_info(SiftF2s3TrkNoteInfoArgs {
             index,
             new_tid,
-            &mut on,
-            &mut loc,
-            &mut tid,
-            &mut subid,
-            &mut cid,
-            &mut work_mem_kb,
-        );
+            track_on_out: &mut on,
+            loc_out: &mut loc,
+            tid_u64_out: &mut tid,
+            subid_out: &mut subid,
+            cid_out: &mut cid,
+            work_mem_kb_out: &mut work_mem_kb,
+        });
         if !on {
             return;
         }
@@ -286,16 +287,16 @@ unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), 
     unsafe {
         let (mut idx_oid, mut now, mut nap_us, mut eligible) = (0u32, 0i64, 0i64, false);
         let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_trk_seal_ask_try(
+        let st = sift_f2s3_trk_seal_ask_try(SiftF2s3TrkSealAskTryArgs {
             index,
             heap,
-            &mut idx_oid,
-            &mut now,
-            &mut nap_us,
-            &mut eligible,
-            false,
-            &mut eb,
-        );
+            index_oid_out: &mut idx_oid,
+            now_out: &mut now,
+            nap_us_out: &mut nap_us,
+            eligible_out: &mut eligible,
+            do_enqueue: false,
+            err: &mut eb,
+        });
         sift_pg_base::pg::error::check_status(st, &eb)?;
         if !eligible {
             return Ok(());
@@ -313,16 +314,16 @@ unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), 
         if skip {
             return Ok(());
         }
-        let st = sift_f2s3_trk_seal_ask_try(
+        let st = sift_f2s3_trk_seal_ask_try(SiftF2s3TrkSealAskTryArgs {
             index,
             heap,
-            &mut idx_oid,
-            &mut now,
-            &mut nap_us,
-            &mut eligible,
-            true,
-            &mut eb,
-        );
+            index_oid_out: &mut idx_oid,
+            now_out: &mut now,
+            nap_us_out: &mut nap_us,
+            eligible_out: &mut eligible,
+            do_enqueue: true,
+            err: &mut eb,
+        });
         sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }

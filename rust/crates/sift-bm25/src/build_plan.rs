@@ -135,7 +135,6 @@ pub struct ParallelBuildLayout {
 }
 
 /// Computes the shared-memory layout of a parallel BM25 build (`begin_parallel`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn compute_parallel_layout(
     total: usize,

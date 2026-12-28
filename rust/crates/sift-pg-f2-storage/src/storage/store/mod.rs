@@ -445,7 +445,7 @@ fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Resul
             n += 1;
         }
         (*store).packers = k_ptr.cast();
-        (*store).npackers = n as c_int;
+        (*store).npackers = n as i32;
         op_dispatch::resync_cache(cx.cast())?;
         let cmt_committed = op_dispatch::commit_cache()?;
         if !cmt_committed {
@@ -552,18 +552,32 @@ pub unsafe extern "C" fn sift_f2_cell_of_datum(
         pack_cell_raw(&pk, d, row_cx, spill, c)
     });
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2StorePackRowArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub store: *mut CSiftF2Store,
+    pub row_cx: *mut sift_abi::HostMemCtx,
+    pub tid: *const c_void,
+    pub values: *const u64,
+    pub isnull: *const bool,
+    pub spill_wide_blobs: bool,
+    pub cells: *mut CSiftCell,
+    pub elem: *mut *mut CSiftCell,
+    pub key: *mut u8,
+}
 pub unsafe fn sift_f2_store_pack_row(
-    rel: *mut sift_abi::HostRel,
-    store: *mut CSiftF2Store,
-    row_cx: *mut sift_abi::HostMemCtx,
-    tid: *const c_void,
-    values: *const u64,
-    isnull: *const bool,
-    spill_wide_blobs: bool,
-    cells: *mut CSiftCell,
-    elem: *mut *mut CSiftCell,
-    key: *mut u8,
+    SiftF2StorePackRowArgs {
+        rel,
+        store,
+        row_cx,
+        tid,
+        values,
+        isnull,
+        spill_wide_blobs,
+        cells,
+        elem,
+        key,
+    }: SiftF2StorePackRowArgs,
 ) {
     unsafe {
         run_store(rel, (), || {
@@ -637,20 +651,20 @@ pub unsafe fn sift_f2_store_pack_row(
     }
 }
 pub unsafe extern "C" fn sift_f2_kind_of_attribute(att: *mut c_void) -> c_int {
-    run_store(ptr::null_mut(), SIFT_CELL_STR as c_int, || {
+    run_store(ptr::null_mut(), SIFT_CELL_STR as i32, || {
         let pi = attr_pack_info(ptr::null_mut(), att, 0)?;
         if pi.is_num64 {
-            Ok(SIFT_CELL_INT as c_int)
+            Ok(SIFT_CELL_INT as i32)
         } else if pi.attbyval {
             Ok(
                 if pi.atttypid == PG_FLOAT4OID || pi.atttypid == PG_FLOAT8OID {
-                    SIFT_CELL_F8 as c_int
+                    SIFT_CELL_F8 as i32
                 } else {
-                    SIFT_CELL_INT as c_int
+                    SIFT_CELL_INT as i32
                 },
             )
         } else {
-            Ok(SIFT_CELL_STR as c_int)
+            Ok(SIFT_CELL_STR as i32)
         }
     })
 }
@@ -663,7 +677,7 @@ pub unsafe extern "C" fn sift_f2_path_key_leaves(s: *const CSiftF2Store) -> *mut
             let (ncols, path_def) = ((*s).ncols.max(0) as usize, (*s).path_def);
             let keys = pg_alloc0(ptr::null_mut(), ncols.max(1))?.cast::<bool>();
             for c in 0..ncols {
-                if leaf_is_path_impl(s, c as c_int) {
+                if leaf_is_path_impl(s, c as i32) {
                     let op_has_key = op_dispatch::has_top_key(path_def.add(c).cast())?;
                     keys.add(c).write(op_has_key);
                 }
@@ -687,7 +701,7 @@ pub(crate) unsafe fn sift_f2_unnamed_path_ids(
                 ptr::copy_nonoverlapping(src, dst, ncol_ids);
             }
             for c in 0..ncol_ids {
-                if leaf_is_path_impl(s, c as c_int) {
+                if leaf_is_path_impl(s, c as i32) {
                     let cur = *dst.add(c);
                     dst.add(c).write(CSiftPartColIdentity {
                         attnum: 0,

@@ -24,7 +24,8 @@ use crate::preagg::derived::abi::{
 };
 use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
 use crate::preagg::derived::io::{
-    SiftRecGetTryFn, SiftRecNextTryFn, sift_rs_derived_dir_touched_pages,
+    SiftRecGetTryFn, SiftRecNextTryFn, SiftRsDerivedReadEpochTreeIoArgs,
+    SiftRsDerivedV2V3DirWriteArgs, sift_rs_derived_dir_touched_pages,
     sift_rs_derived_read_epoch_tree_io, sift_rs_derived_read_epochs_io,
     sift_rs_derived_v2_v3_dir_write,
 };
@@ -33,9 +34,9 @@ use crate::preagg::derived::io_read::{
 };
 use crate::preagg::derived::ops::SiftExtentC;
 use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
-use crate::preagg::derived::v4_api::sift_derived_v4_dir_write;
+use crate::preagg::derived::v4_api::{SiftDerivedV4DirWriteArgs, sift_derived_v4_dir_write};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{
     SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_INLINE_STREAM, SIFT_PART_FLAG_PACKED_SLOT,
@@ -43,6 +44,7 @@ use sift_abi::format::{
 };
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 unsafe fn read_epochs(
     index: *mut sift_abi::HostRel,
     read: impl FnOnce(
@@ -86,16 +88,16 @@ pub(crate) unsafe fn derived_read_epoch_tree(
 ) -> bool {
     unsafe {
         read_epochs(index, |host, same, pages_read| {
-            sift_rs_derived_read_epoch_tree_io(
-                &*host,
+            sift_rs_derived_read_epoch_tree_io(SiftRsDerivedReadEpochTreeIoArgs {
+                host: &*host,
                 mark,
                 levels,
                 expected_pages,
                 check,
                 ledger,
-                same,
-                pages_read,
-            )
+                same_out: same,
+                pages_read_out: pages_read,
+            })
         })
     }
 }
@@ -295,13 +297,12 @@ pub unsafe fn sift_rs_derived_retire_records(
                 ptr::copy_nonoverlapping(data, (&raw mut seen).cast::<u8>(), size_of::<u64>());
                 continue;
             }
-            let mut desc = MaybeUninit::<crate::shared::SiftPartDesc>::zeroed();
+            let mut desc: crate::shared::SiftPartDesc = FromZeros::new_zeroed();
             ptr::copy_nonoverlapping(
                 data,
-                desc.as_mut_ptr().cast::<u8>(),
+                (&raw mut desc).cast::<u8>(),
                 size_of::<crate::shared::SiftPartDesc>(),
             );
-            let desc = desc.assume_init();
             if desc.part_gen == seen {
                 continue;
             }
@@ -435,16 +436,27 @@ pub(crate) unsafe fn derived_dir_touched_pages(
         touched
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftDerivedDirWriteArgs<'a0, 'a1> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) ledger: *const SiftDerivedLedger,
+    pub(crate) previous: *const SiftDerivedLedger,
+    pub(crate) pgen: u64,
+    pub(crate) guard: *mut c_void,
+    pub(crate) blocks: &'a0 mut *mut u32,
+    pub(crate) nblocks: &'a1 mut c_int,
+    pub(crate) below: u32,
+}
 pub(crate) unsafe fn sift_derived_dir_write(
-    index: *mut sift_abi::HostRel,
-    ledger: *const SiftDerivedLedger,
-    previous: *const SiftDerivedLedger,
-    pgen: u64,
-    guard: *mut c_void,
-    blocks: &mut *mut u32,
-    nblocks: &mut c_int,
-    below: u32,
+    SiftDerivedDirWriteArgs {
+        index,
+        ledger,
+        previous,
+        pgen,
+        guard,
+        blocks,
+        nblocks,
+        below,
+    }: SiftDerivedDirWriteArgs<'_, '_>,
 ) -> u32 {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_DIR_WRITE);
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LAYOUT);
@@ -463,9 +475,16 @@ pub(crate) unsafe fn sift_derived_dir_write(
         #[cfg(not(feature = "testing"))]
         let (v4, v3, legacy_21) = (want_v4, true, false);
         if v4 {
-            return sift_derived_v4_dir_write(
-                index, ledger, previous, pgen, guard, blocks, nblocks, below,
-            );
+            return sift_derived_v4_dir_write(SiftDerivedV4DirWriteArgs {
+                index,
+                ledger,
+                previous,
+                generation: pgen,
+                guard,
+                blocks,
+                nblocks,
+                below,
+            });
         }
         let mut io = SiftDerivedPgIoCtxC::default();
         let host = sift_derived_io_host_make(&raw mut io, index, guard);
@@ -482,7 +501,7 @@ pub(crate) unsafe fn sift_derived_dir_write(
                 (*previous).v4,
             )
         } else {
-            MaybeUninit::<DirShape>::zeroed().assume_init()
+            <DirShape as FromZeros>::new_zeroed()
         };
         let validate = below == INVALID_BLOCK_NUMBER
             && old.levels != 0
@@ -492,7 +511,7 @@ pub(crate) unsafe fn sift_derived_dir_write(
             && (*ledger).input == (*previous).input
             && (v3
                 || (((*ledger).lookup_certified == (*previous).lookup_certified
-                    || (*previous).nleaves <= (CERT_BRANCH_CAP as c_int))
+                    || (*previous).nleaves <= (CERT_BRANCH_CAP as i32))
                     && !((*ledger).lookup_certified
                         && old.levels == 1
                         && (*ledger).n > CERT_ROOT_LEAF_CAP)));
@@ -531,28 +550,28 @@ pub(crate) unsafe fn sift_derived_dir_write(
             Some(sift_derived_rec_get_try)
         };
         crate::pg_result(index, || {
-            sift_rs_derived_v2_v3_dir_write(
-                &host,
-                &*ledger,
+            sift_rs_derived_v2_v3_dir_write(SiftRsDerivedV2V3DirWriteArgs {
+                host: &host,
+                ledger: &*ledger,
                 previous,
-                ledger.cast_mut().cast(),
-                get_fn,
+                cur_ctx: ledger.cast_mut().cast(),
+                cur_get: get_fn,
                 stream_ctx,
                 stream_next,
-                previous.cast_mut().cast(),
+                prev_ctx: previous.cast_mut().cast(),
                 prev_get,
                 v3,
                 legacy_21,
-                validate,
+                validate_only: validate,
                 root_branches,
-                nroot,
-                pgen,
+                nroot_branches: nroot,
+                generation: pgen,
                 below,
-                blocks,
-                nblocks,
-                &mut reused,
-                &mut root,
-            )
+                blocks_out: blocks,
+                nblocks_out: nblocks,
+                reused_out: &mut reused,
+                root_out: &mut root,
+            })
         });
         sift_pg_base::guard::free_opt(root_branches);
         #[cfg(feature = "testing")]

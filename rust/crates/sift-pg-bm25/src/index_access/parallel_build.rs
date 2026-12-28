@@ -8,9 +8,9 @@ use crate::index_access::build::runs::{
 };
 use crate::index_access::build::{BuildCtx, build_begin, build_scan};
 use crate::index_access::host::build::{
-    Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_merge_limits, bm25a_build_par_add_counts,
-    bm25a_build_shared_info, bm25a_build_shrink_runs_try, bm25a_build_worker_begin_try,
-    bm25a_build_worker_end_try,
+    Bm25aBuildWorkerBeginTryArgs, Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_merge_limits,
+    bm25a_build_par_add_counts, bm25a_build_shared_info, bm25a_build_shrink_runs_try,
+    bm25a_build_worker_begin_try, bm25a_build_worker_end_try,
 };
 use crate::index_access::host::system::{
     Bm25aIndexInfo, bm25a_index_info, bm25a_mcxt_delete, bm25a_mem_sample, bm25a_testing_knob,
@@ -32,7 +32,7 @@ pub(crate) fn export_keys(bs: &mut BuildCtx) -> Result<(), SiftError> {
         if !bs.unique_keys[p].is_null() {
             let sp = bs.unique_keys[p];
             bs.unique_keys[p] = ptr::null_mut();
-            unsafe { build_unique_spool_export_rs(bs.shared, bs.worker, p as c_int, sp) }?;
+            unsafe { build_unique_spool_export_rs(bs.shared, bs.worker, p as i32, sp) }?;
         }
     }
     Ok(())
@@ -97,8 +97,8 @@ fn shrink_by_group(bs: &mut BuildCtx, target: usize) -> Result<(), SiftError> {
         let n = unsafe {
             bm25a_build_shrink_runs_try(
                 bs.runs[first..].as_mut_ptr(),
-                (end - first) as c_int,
-                share as c_int,
+                (end - first) as i32,
+                share as i32,
                 bs.budget,
                 bs.home,
             )
@@ -147,7 +147,7 @@ fn hand_over_runs(bs: &mut BuildCtx, part: *mut c_void) -> Result<(), SiftError>
                 part,
                 bs.worker,
                 bs.runs.as_mut_ptr(),
-                bs.runs.len() as c_int,
+                bs.runs.len() as i32,
             )
         })
     }
@@ -163,17 +163,17 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
             ptr::null_mut(),
         );
         let mut worker_num = 0;
-        bm25a_build_worker_begin_try(
+        bm25a_build_worker_begin_try(Bm25aBuildWorkerBeginTryArgs {
             seg,
             toc,
-            &mut w,
-            &mut shared,
-            &mut part,
-            &mut heap,
-            &mut index,
-            &mut info,
-            &mut worker_num,
-        )?;
+            out_w: &mut w,
+            out_shared: &mut shared,
+            out_part: &mut part,
+            out_heap: &mut heap,
+            out_index: &mut index,
+            out_info: &mut info,
+            worker_num_out: &mut worker_num,
+        })?;
         let (mut sinfo, mut idx_info) = (Bm25aSharedInfo::default(), Bm25aIndexInfo::default());
         bm25a_build_shared_info(shared, ptr::null(), &mut sinfo);
         bm25a_index_info(index, &mut idx_info);

@@ -203,15 +203,28 @@ pub unsafe fn lrow_2pc_probe_try(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct LrowLockedResultTryArgs<'a0> {
+    pub rel: *mut sift_abi::HostRel,
+    pub tid: u64,
+    pub cid: u32,
+    pub raised: bool,
+    pub delta_snap: *mut c_void,
+    pub tmfd: *mut c_void,
+    pub locked: *mut c_void,
+    pub res: &'a0 mut c_int,
+}
 pub unsafe fn lrow_locked_result_try(
-    rel: *mut sift_abi::HostRel,
-    tid: u64,
-    cid: u32,
-    raised: bool,
-    delta_snap: *mut c_void,
-    tmfd: *mut c_void,
-    locked: *mut c_void,
-    res: &mut c_int,
+    LrowLockedResultTryArgs {
+        rel,
+        tid,
+        cid,
+        raised,
+        delta_snap,
+        tmfd,
+        locked,
+        res,
+    }: LrowLockedResultTryArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     let r = unsafe { row_locked_result_inner(rel, tid, cid, raised, delta_snap, tmfd, locked)? };
     *res = r;
@@ -427,7 +440,7 @@ pub fn ovf_point_spare_taken() {
 /* ---- Tier-1 settle helpers ---- */
 pub unsafe fn t1_stripe_of(k: *const RowLockKey) -> c_int {
     (unsafe { sift_host_hash_bytes(k.cast::<u8>(), size_of::<RowLockKey>()) }
-        % (SIFT_ROWLOCK_PARTITIONS as u32)) as c_int
+        % (SIFT_ROWLOCK_PARTITIONS as u32)) as i32
 }
 pub unsafe fn t1_stripe_empty(t: *mut c_void, si: c_int) -> bool {
     let empty = unsafe {
@@ -501,21 +514,16 @@ pub fn t1_oldest_needed() -> u64 {
     unsafe {
         let mut old = 0u64;
         let mut eb = SiftErrBuf::default();
-        let _ = sift_f2_pg_vm_op_try(
-            ptr::null_mut(),
-            14,
-            0,
-            0,
-            0,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null(),
-            ptr::null(),
-            &mut old,
-            ptr::null_mut(),
-            &mut eb,
-        );
+        let a = SiftF2PgVmOpTryArgs {
+            p0: ptr::null_mut(),
+            p1: ptr::null_mut(),
+            cp0: ptr::null(),
+            cp1: ptr::null(),
+            out_u64: &mut old,
+            out_b: ptr::null_mut(),
+            err: &mut eb,
+        };
+        let _ = sift_f2_pg_vm_op_try(ptr::null_mut(), 14, 0, 0, 0, 0, a);
         xid_fxid_at(sift_r3_host_read_next_fxid(), old as u32)
     }
 }
@@ -656,16 +664,16 @@ pub unsafe fn esc_rel_ids(
     }
 }
 pub fn esc_max_prepared() -> c_int {
-    fi_gucs().u2 as c_int
+    fi_gucs().u2 as i32
 }
 pub fn esc_max_locks_per_xact() -> c_int {
-    (fi_gucs().u2 >> 32) as c_int
+    (fi_gucs().u2 >> 32) as i32
 }
 pub fn esc_backend_cache_kb() -> c_int {
-    fi_gucs().i0 as c_int
+    fi_gucs().i0 as i32
 }
 pub fn esc_temp_file_limit() -> c_int {
-    (fi_gucs().i0 >> 32) as c_int
+    (fi_gucs().i0 >> 32) as i32
 }
 pub fn esc_page_lock_try(
     db: u32,

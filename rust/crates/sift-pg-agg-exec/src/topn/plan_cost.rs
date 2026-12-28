@@ -38,6 +38,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_LEN;
 fn leading_key_clustered(p: &TopNPlan) -> Result<f64, SiftError> {
     let att = i32::from(p.spec.key[0].attno);
@@ -85,7 +86,7 @@ fn index_walk_rows(p: &TopNPlan, k: f64, allow_quals: bool) -> Result<f64, SiftE
         } else {
             1.0
         };
-        let mut walk: CSiftAggSpec = core::mem::zeroed();
+        let mut walk: CSiftAggSpec = FromZeros::new_zeroed();
         walk.relid = p.spec.indexoid;
         walk.rows = true;
         walk.nkeys = p.spec.nkeys;
@@ -476,7 +477,7 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
             if stage == PG_UPPERREL_FINAL {
                 push_offsets(output_rel.cast())?;
             }
-            let mut shape: CSiftAggTopNSpec = core::mem::zeroed();
+            let mut shape: CSiftAggTopNSpec = FromZeros::new_zeroed();
             if stage != PG_UPPERREL_ORDERED
                 || !c_try(|| sift_agg_base_rel_ok(root, input_rel))?
                 || !shape_ok(root, &raw mut shape)?

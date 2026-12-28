@@ -16,6 +16,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 const RANGE_SAMPLE_KEYS: usize = 65_536;
 const RANGE_SLACK: f64 = 2.0;
 const RANGE_MAX: f64 = 512.0;
@@ -171,7 +172,7 @@ pub(crate) unsafe fn colsort_begin_impl(
             pg_ts = sift_r3_sort_pg_begin(cx, nleaf, work_kb)?;
             let mut buf = zero_si();
             sift_r3_si_init(cx, &mut buf)?;
-            let in_row: SiftColRowC = host_out(core::mem::zeroed(), |output, eb| {
+            let in_row: SiftColRowC = host_out(FromZeros::new_zeroed(), |output, eb| {
                 sift_r3_sort_row_init(cx, (*schema).ncols, output, eb)
             })?;
             let mut leaves = [0; SIFT_COL_CUT_MAX];
@@ -188,7 +189,7 @@ pub(crate) unsafe fn colsort_begin_impl(
                 sample: Vec::new(),
                 sampled: 0,
                 sample_bytes: 0,
-                row: core::mem::zeroed(),
+                row: FromZeros::new_zeroed(),
                 in_row,
                 buf,
                 cx,
@@ -254,7 +255,7 @@ pub unsafe fn colsort_done_impl(ptr: *mut c_void) -> Result<(), SiftError> {
             for (i, &rf) in rg.files.iter().enumerate() {
                 host_result!(sift_r3_rowfile_seal(rf, rg.rows[i]))?;
             }
-            return sift_r3_sort_spill_gate(s.rows, rg.files.len() as c_int);
+            return sift_r3_sort_spill_gate(s.rows, rg.files.len() as i32);
         }
         sift_r3_sort_pg_perform(s.pg_ts, s.rows)
     }
@@ -287,13 +288,7 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
                     "sift_col sort: the file of a key range ends before its rows",
                 ));
             }
-            sift_r3_sort_read_keys(
-                s.schema,
-                s.leaf.as_ptr(),
-                s.nleaf as c_int,
-                &s.in_row,
-                &mut k,
-            );
+            sift_r3_sort_read_keys(s.schema, s.leaf.as_ptr(), s.nleaf as i32, &s.in_row, &mut k);
             sift_pg_base::host_result!(sift_r3_sort_pg_put_tuple(
                 s.pg_ts, s.schema, &s.in_row, &k, &mut s.buf
             ))?;

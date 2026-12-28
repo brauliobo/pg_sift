@@ -36,7 +36,7 @@ use crate::f2::scope::common::{
 /// Exact C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
 pub(crate) use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
 use crate::scope::store::chunk::cow::sift_f2b_hook_scope_write;
-use crate::scope::store::dims::lin_rt::sift_pg_mpost_build_layout;
+use crate::scope::store::dims::lin_rt::{SiftPgMpostBuildLayoutArgs, sift_pg_mpost_build_layout};
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use crate::scope::store::lineage::rewrite::{
     sift_rs_f2b_handoff_rewrite_ent_route, sift_rs_f2b_handoff_rewrite_mpost,
@@ -51,6 +51,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct CMemberPostHdr {
@@ -244,16 +245,16 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
         ));
         for pd in &mut pdirs {
             let (mut gh, mut bg, mut ng) = (0u64, 0u32, 0u32);
-            crate::try_status!(sift_pg_mpost_build_layout(
-                pd.part_id,
-                np_ptr,
-                pids_ptr,
-                plan.new_nparts,
-                &mut gh,
-                &mut bg,
-                &mut ng,
-                err,
-            ));
+            crate::try_status!(sift_pg_mpost_build_layout(SiftPgMpostBuildLayoutArgs {
+                part_id: pd.part_id,
+                np: np_ptr,
+                pids: pids_ptr,
+                nparts: plan.new_nparts,
+                gen_hash_out: &mut gh,
+                base_out: &mut bg,
+                ngran_out: &mut ng,
+                err
+            }));
             if ng == pd.ngranules {
                 pd.part_gen_hash = gh;
                 pd.base_granule = bg;
@@ -347,7 +348,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
         let mut l1_64 = (old.hdr.flags & SIFT_SMETA_L1_OFF64) != 0;
         let mut roots: Vec<SiftScopeL2RootC> = Vec::new();
         if nr && old.hdr.nkeys > 0 {
-            roots.resize(old.hdr.nkeys as usize, core::mem::zeroed());
+            roots.resize(old.hdr.nkeys as usize, FromZeros::new_zeroed());
             crate::try_status!(sift_f2b_hook_bytes_read(
                 (&raw const old.l2).cast(),
                 old.roots_off,
@@ -529,10 +530,10 @@ unsafe fn rewrite_l1_section(
         let mut ds: Vec<SiftScopeL1NodeC> = Vec::with_capacity(nn);
         let mut hi: Vec<u32> = vec![0u32; nn];
         *l1_64 = false;
-        let mut blk: StringInfoDataC = core::mem::zeroed();
+        let mut blk: StringInfoDataC = FromZeros::new_zeroed();
         crate::try_status!(sift_pg_stringinfo_init((&raw mut blk).cast(), err));
         let l1_sec = (&raw const old.l1).cast::<CSiftScopeSection>();
-        let mut refs = [core::mem::zeroed::<SiftScopeGranRefC>(); SIFT_SCOPE_L1_CAP];
+        let mut refs = [<SiftScopeGranRefC as FromZeros>::new_zeroed(); SIFT_SCOPE_L1_CAP];
         let mut status = SiftStatus::Ok;
         for k in 0..nn {
             let mut nd = SiftScopeL1NodeC::default();
@@ -651,8 +652,8 @@ unsafe fn rewrite_topk_section(
     unsafe {
         let nk = old.hdr.nkeys as usize;
         let nrg = sift_hdr_rings(&old.hdr);
-        let mut recs: Vec<SiftKeyRecC> = vec![core::mem::zeroed(); nk.max(1)];
-        let mut rb: StringInfoDataC = core::mem::zeroed();
+        let mut recs: Vec<SiftKeyRecC> = vec![FromZeros::new_zeroed(); nk.max(1)];
+        let mut rb: StringInfoDataC = FromZeros::new_zeroed();
         crate::try_status!(sift_pg_stringinfo_init((&raw mut rb).cast(), err));
         let mut owned_bufs: Vec<Vec<u8>> = Vec::with_capacity(nk);
         let mut status = SiftStatus::Ok;
@@ -665,7 +666,7 @@ unsafe fn rewrite_topk_section(
             }
             rb.len = 0;
             for r in 0..nrg {
-                let mut e = [core::mem::zeroed::<SiftScopeNewestC>(); SIFT_SCOPE_TOPK_CAP];
+                let mut e = [<SiftScopeNewestC as FromZeros>::new_zeroed(); SIFT_SCOPE_TOPK_CAP];
                 let mut ne = 0u32;
                 status = sift_rs_f2a_scope_topk_get_ring(
                     core::ptr::from_ref(old),

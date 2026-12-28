@@ -42,6 +42,7 @@ pub struct CSiftColDeltaWatch {
     pub blk: u32,
     pub head: CSiftColDeltaHeadSeen,
 }
+sift_pg_base::from_zeros!(CSiftColDeltaWatch);
 const _: () = assert!(size_of::<CSiftColDeltaWatch>() == 56);
 const _: () = assert!(offset_of!(CSiftColDeltaWatch, manifest_gen) == 8);
 const _: () = assert!(offset_of!(CSiftColDeltaWatch, npages) == 24);

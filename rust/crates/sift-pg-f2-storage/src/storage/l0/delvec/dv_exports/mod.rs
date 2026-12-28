@@ -1,8 +1,8 @@
 pub mod tail;
 pub use self::tail::{
-    sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_gran_bits, sift_r3_dv_image_merge,
-    sift_r3_dv_image_read, sift_r3_dv_read_masks, sift_r3_dv_read_stream, sift_r3_dv_release,
-    sift_r3_dv_settle_part, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
+    SiftR3DvImageMergeArgs, sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_gran_bits,
+    sift_r3_dv_image_merge, sift_r3_dv_image_read, sift_r3_dv_read_masks, sift_r3_dv_read_stream,
+    sift_r3_dv_release, sift_r3_dv_settle_part, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
 };
 use super::*;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
@@ -121,7 +121,7 @@ pub unsafe fn sift_dv_image_dead(img: *const CDvImage, granule: u32, row: u16) -
     unsafe {
         let img = &*img;
         let mut lo: c_int = 0;
-        let mut hi: c_int = img.n as c_int - 1;
+        let mut hi: c_int = img.n as i32 - 1;
         while lo <= hi {
             let mid = (lo + hi) / 2;
             let s = &*img.g.add(mid as usize);

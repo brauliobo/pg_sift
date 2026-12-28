@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod cover;
 #[cfg(feature = "host-pg")]
@@ -37,7 +38,6 @@ use crate::plan::scope::plan_path::{fact_ok, index_col, opfamily};
 use crate::plan::scope::route_plan::route_keys_eval;
 use crate::plan::scope::union_probe::sift_agg_scope_match_union_probe;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_scope_plan::window::{
@@ -571,7 +571,7 @@ pub fn try_key_rels(
                             && scope_pg::relation_shape(fact)?.2 == 0,
                     );
                 } else if b == 1 {
-                    let mut p: CScopePlan = unsafe { MaybeUninit::zeroed().assume_init() };
+                    let mut p: CScopePlan = FromZeros::new_zeroed();
                     p.scope = scope;
                     p.root = root;
                     p.fact = fact;
@@ -586,7 +586,7 @@ pub fn try_key_rels(
                     let krels = in_u64[0] as usize as *mut c_void;
                     let pcol = in_u64[1] as usize as *mut c_void;
                     let rvar = in_u64[2];
-                    let mut p: CScopePlan = unsafe { MaybeUninit::zeroed().assume_init() };
+                    let mut p: CScopePlan = FromZeros::new_zeroed();
                     p.scope = scope;
                     p.root = root;
                     p.fact = fact;
@@ -620,16 +620,18 @@ pub fn try_key_rels(
                             let keys_listed = p.spec.key_given && p.spec.key_array;
                             p.spec.key_rel = true;
                             let ok = sift_vec::scope_plan::rewrite_keyrels::side_keys_scope_ok(
-                                pairs_attno(&p, pcol)? == p.leg.key,
-                                rv1[0] as u32,
-                                p.spec.key_type,
-                                p.semi,
-                                p.once,
-                                p.spec.by_month,
-                                p.spec.by_key,
-                                p.spec.nkey_rel_groups,
-                                keys_listed,
-                                key_count_ok(&p, 1)?,
+                                sift_vec::scope_plan::rewrite_keyrels::SideKeysScopeOkArgs {
+                                    pairs_att_matches: pairs_attno(&p, pcol)? == p.leg.key,
+                                    root_type: rv1[0] as u32,
+                                    key_type: p.spec.key_type,
+                                    semi: p.semi,
+                                    once: p.once,
+                                    by_month: p.spec.by_month,
+                                    by_key: p.spec.by_key,
+                                    nkey_rel_groups: p.spec.nkey_rel_groups,
+                                    keys_listed,
+                                    key_count_ok: key_count_ok(&p, 1)?,
+                                },
                             );
                             if ok {
                                 add_path_parts(

@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub(crate) use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 pub(crate) use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
     sift_col_delta_find_row, sift_col_delta_patches_all,
@@ -40,15 +41,15 @@ pub(crate) fn sift_col_delta_patch_next(it: &mut CSiftColDeltaPatchIter) -> *con
     }
 }
 pub(crate) mod elem;
-mod pred_rows;
+pub(crate) mod pred_rows;
 use crate::abi_readers::part_hdr_dims;
 pub(crate) use crate::consts::{
     SIFT_PAG_NBINS, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_DEAD_MAX,
 };
 use crate::preagg::core::abi::CSiftF2StoreView;
 use crate::preagg::core::host::{
-    has_err, pg_alloc_cur, pg_bms_next, sift_f2e_pg_bms_is_member, sift_pg_pp_call_c,
-    sift_pg_pp_note_stat,
+    SiftPgPpCallCArgs, has_err, pg_alloc_cur, pg_bms_next, sift_f2e_pg_bms_is_member,
+    sift_pg_pp_call_c, sift_pg_pp_note_stat,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftKeyDict;
@@ -377,7 +378,7 @@ pub(crate) unsafe fn live_changed_rows(
             return;
         }
         let relevant = ((*patch).attnum_bloom & stored.att_bloom) != 0;
-        let mut it = core::mem::zeroed();
+        let mut it = FromZeros::new_zeroed();
         sift_col_delta_patches_all(&mut it, patch.cast());
         loop {
             let p = sift_col_delta_patch_next(&mut it);
@@ -441,7 +442,7 @@ pub(crate) unsafe fn live_open_view(
             sift_rs_preagg_v2_subtract_cols(
                 cd,
                 reads.cast(),
-                opt_slice_mut(want, (ncols as c_int).max(0) as usize),
+                opt_slice_mut(want, (ncols as i32).max(0) as usize),
             )
         });
         return_on_error!(err);
@@ -464,8 +465,7 @@ pub(crate) unsafe fn live_open_view(
             view_out,
             ptr::null_mut(),
             0,
-            0,
-            err,
+            SiftPgPpCallCArgs { u1: 0, err },
         );
     }
 }
@@ -479,7 +479,7 @@ pub(crate) unsafe fn live_cell_from(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        *cell = core::mem::zeroed();
+        *cell = FromZeros::new_zeroed();
         let p = if !patch.is_null() {
             sift_col_delta_find_row(patch.cast(), (leaf + 1) as i16, row).cast::<CLivePatch>()
         } else {

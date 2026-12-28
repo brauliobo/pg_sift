@@ -394,7 +394,6 @@ fn join_on_pure_equijoin<H: CteBarrierHost>(
     Ok(true)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn cte_uncond_mat_barrier<H: CteBarrierHost>(
     h: &mut H,
     cte: PgPtr,
@@ -729,7 +728,6 @@ fn mark_from_rtis<H: CteBarrierHost>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn mat_barrier_from_walk<H: CteBarrierHost>(
     h: &mut H,
     q: PgPtr,

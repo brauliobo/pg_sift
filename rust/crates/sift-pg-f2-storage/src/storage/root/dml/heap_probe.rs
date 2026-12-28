@@ -110,9 +110,9 @@ pub unsafe extern "C" fn sift_f2s3_hp_stream_next_rs(
         let sl = opt_slice(entries, len);
         let pos = usize::try_from(*pos_inout).unwrap_or(len);
         if let Some((blk, start, count)) = probe_stream_next_span(sl, pos) {
-            *pos_inout = (start + count) as c_int;
-            sift_pg_base::guard::write_opt(start_out, start as c_int);
-            sift_pg_base::guard::write_opt(count_out, count as c_int);
+            *pos_inout = (start + count) as i32;
+            sift_pg_base::guard::write_opt(start_out, start as i32);
+            sift_pg_base::guard::write_opt(count_out, count as i32);
             blk
         } else {
             INVALID_BLOCK_NUMBER
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_f2s3_hp_same_tid_end_rs(
     let lim = usize::try_from(limit).unwrap_or(0);
     let st = usize::try_from(start).unwrap_or(lim);
     let sl = unsafe { opt_slice(entries, lim) };
-    probe_same_tid_end(sl, st, lim) as c_int
+    probe_same_tid_end(sl, st, lim) as i32
 }
 unsafe fn flush_hits(
     hits: &mut Vec<ProbeDeadHitC>,
@@ -139,7 +139,7 @@ unsafe fn flush_hits(
         return Ok(());
     }
     let st =
-        unsafe { sift_f2s3_hp_apply_batch_try(apply, arg, hits.as_ptr(), hits.len() as c_int, eb) };
+        unsafe { sift_f2s3_hp_apply_batch_try(apply, arg, hits.as_ptr(), hits.len() as i32, eb) };
     check_eb(st, eb)?;
     hits.clear();
     Ok(())
@@ -282,7 +282,7 @@ impl HeapVisibilityProbe {
         let mut hits: Vec<ProbeDeadHitC> = Vec::new();
         let mut st_buf = HpStreamStateC {
             entries: self.entries.as_ptr(),
-            n: self.entries.len() as c_int,
+            n: self.entries.len() as i32,
             pos: 0,
         };
         let mut rs_ptr = ptr::null_mut();

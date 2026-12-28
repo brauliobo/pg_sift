@@ -14,6 +14,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::f2_check::HeapTidTracker;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 unsafe fn run_key_units_impl(
     rel: *mut HostRel,
     units: &[KeyCheckUnit],
@@ -97,7 +98,7 @@ unsafe fn check_key_batch(
         let res = (|| -> Result<(), SiftError> {
             let mut ran = false;
             if parallel && units.len() > 1 && max_workers > 0 {
-                let nworkers = max_workers.min((units.len() - 1) as c_int);
+                let nworkers = max_workers.min((units.len() - 1) as i32);
                 let mut eb = SiftErrBuf::default();
                 let st = sift_f2s3_chk_par_run_try(
                     rel,
@@ -152,7 +153,7 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
                     for p in 0..=npu {
                         let is_l0 = p == npu;
                         let desc = if is_l0 {
-                            zeroed()
+                            FromZeros::new_zeroed()
                         } else {
                             *parts_ptr.cast::<CSiftPartDesc>().add(p)
                         };
@@ -255,7 +256,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_slice_rs(
         sift_pg_base::ffi_catch_or!((), {
             let sl = (*tracker.cast::<HeapTidTracker>()).sort_recheck();
             *tids_out = sl.as_ptr();
-            *n_out = sl.len() as c_int;
+            *n_out = sl.len() as i32;
         });
     }
 }

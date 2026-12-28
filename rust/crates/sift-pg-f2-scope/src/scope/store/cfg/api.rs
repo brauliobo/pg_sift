@@ -51,16 +51,16 @@ pub unsafe extern "C" fn sift_f2s_cfg_options(
     let mut ret_val = false;
     unsafe {
         crate::pg_status(base.cast(), |eb| {
-            sift_rs_f2b_cfg_options(
+            sift_rs_f2b_cfg_options(crate::scope::store::cfg::rt::SiftF2bHookCfgOptionsRunArgs {
                 base,
-                store,
+                st_ptr: store,
                 ord,
-                options.cast(),
-                sc.cast(),
-                missing_ok,
-                &mut ret_val,
-                eb,
-            )
+                opt_ptr: options.cast(),
+                sc_ptr: sc.cast(),
+                mok: missing_ok,
+                ok_out: &mut ret_val,
+                err: eb,
+            })
         });
     }
     ret_val
@@ -253,7 +253,19 @@ pub(crate) unsafe fn sift_f2s_granule_elems(
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_status(rel, |eb| {
-            sift_rs_f2b_granule_elems(rel, part, g, want, parent, child, n_out, &mut ret_val, eb)
+            sift_rs_f2b_granule_elems(
+                crate::scope::store::mm_count_rt::SiftF2bHookMmGranuleElemsArgs {
+                    rel,
+                    pt: part,
+                    g,
+                    w: want,
+                    par: parent,
+                    ch: child,
+                    no: n_out,
+                    co: &mut ret_val,
+                    err: eb,
+                },
+            )
         });
     }
     ret_val

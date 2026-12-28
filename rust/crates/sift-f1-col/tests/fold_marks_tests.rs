@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_f1_col::fold_marks::{
     FROZEN_XID, FoldHost, FoldKeys, LogMark, MarkSource, count_foldable, dedup_sorted, fold_pays,
     fold_price, newest_record_xid,

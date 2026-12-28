@@ -481,7 +481,7 @@ impl ParRun {
                 return;
             }
             let mut err = zero_shm_err();
-            if !unsafe { prepare(self.ctx, t as c_int, &mut err) } {
+            if !unsafe { prepare(self.ctx, t as i32, &mut err) } {
                 self.fail(&err);
             }
         }
@@ -594,15 +594,28 @@ fn leader_prepare(r: &ParRun) {
 fn leader_phase2(r: &ParRun) {
     r.phase2_loop(0);
 }
+#[derive(Debug)]
+pub struct SiftRsParRunArgs {
+    pub cfg: *const CParCfg,
+    pub ops: *const CParOps,
+    pub ctx: *mut c_void,
+    pub arenas: *mut CParArenas,
+    pub out_ok: *mut bool,
+    pub out_rethrow_worker: *mut bool,
+    pub out_worker_err: *mut CShmErr,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_par_run(
-    cfg: *const CParCfg,
-    ops: *const CParOps,
-    ctx: *mut c_void,
-    arenas: *mut CParArenas,
-    out_ok: *mut bool,
-    out_rethrow_worker: *mut bool,
-    out_worker_err: *mut CShmErr,
-    err: *mut SiftErrBuf,
+    SiftRsParRunArgs {
+        cfg,
+        ops,
+        ctx,
+        arenas,
+        out_ok,
+        out_rethrow_worker,
+        out_worker_err,
+        err,
+    }: SiftRsParRunArgs,
 ) -> SiftStatus {
     unsafe {
         let (cfg_ref, ops_val) = (&*cfg, *ops);

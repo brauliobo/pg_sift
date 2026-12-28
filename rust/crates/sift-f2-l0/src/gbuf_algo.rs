@@ -102,17 +102,30 @@ pub fn dv_cov_granule_clean(bits: &[u64], g: u32) -> bool {
         .is_some_and(|&word| ((word >> (g & 63)) & 1) == 0)
 }
 
+#[derive(Debug)]
+pub struct DvCovMatchesArgs {
+    pub valid: bool,
+    pub cov_gen: u64,
+    pub cov_blk: u32,
+    pub cov_len: u32,
+    pub d_gen: u64,
+    pub d_blk: u32,
+    pub cur_len: u32,
+    pub check_len: bool,
+}
 /// Returns `true` when cached DV coverage matches `(d_gen, d_blk)` and optional `cur_len`.
 #[inline]
 pub const fn dv_cov_matches(
-    valid: bool,
-    cov_gen: u64,
-    cov_blk: u32,
-    cov_len: u32,
-    d_gen: u64,
-    d_blk: u32,
-    cur_len: u32,
-    check_len: bool,
+    DvCovMatchesArgs {
+        valid,
+        cov_gen,
+        cov_blk,
+        cov_len,
+        d_gen,
+        d_blk,
+        cur_len,
+        check_len,
+    }: DvCovMatchesArgs,
 ) -> bool {
     valid && cov_gen == d_gen && cov_blk == d_blk && (!check_len || cov_len == cur_len)
 }

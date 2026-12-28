@@ -1,4 +1,5 @@
 use crate::leaf::mvcc::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn vis_failed_inserts(gb: *const c_void, sel: *const u64) -> u16 {
     unsafe {
         let g = &*gb.cast::<CSiftF2GranuleBuf>();
@@ -341,16 +342,30 @@ unsafe extern "C" fn chk_vis_cb(
         sift_f2_pg_gate(SIFT_F2_GATE_LOCATE_VISIBLE);
     }
 }
+#[derive(Debug)]
+pub struct LocateVisibleResArgs<'a0, 'a1> {
+    pub rel: *mut sift_abi::HostRel,
+    pub store_slot: &'a0 mut *mut c_void,
+    pub tid: u64,
+    pub vis: *mut c_void,
+    pub hold_gb: bool,
+    pub loc_p: *mut c_void,
+    pub mver: *mut u64,
+    pub waiting: &'a1 mut bool,
+    pub packed_p: *mut c_void,
+}
 pub unsafe fn locate_visible_res(
-    rel: *mut sift_abi::HostRel,
-    store_slot: &mut *mut c_void,
-    tid: u64,
-    vis: *mut c_void,
-    hold_gb: bool,
-    loc_p: *mut c_void,
-    mver: *mut u64,
-    waiting: &mut bool,
-    packed_p: *mut c_void,
+    LocateVisibleResArgs {
+        rel,
+        store_slot,
+        tid,
+        vis,
+        hold_gb,
+        loc_p,
+        mver,
+        waiting,
+        packed_p,
+    }: LocateVisibleResArgs<'_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let vr = &mut *vis.cast::<CSiftTblVis>();
@@ -415,21 +430,46 @@ pub unsafe fn locate_visible_res(
         Ok(p.vis_ok)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct LocateVisibleTryArgs<'a0, 'a1, 'a2> {
+    pub rel: *mut sift_abi::HostRel,
+    pub store: &'a0 mut *mut c_void,
+    pub tid: u64,
+    pub vis: *mut c_void,
+    pub hold_gb: bool,
+    pub loc: *mut c_void,
+    pub mver: *mut u64,
+    pub waiting: &'a1 mut bool,
+    pub packed: *mut c_void,
+    pub ok_out: &'a2 mut bool,
+}
 pub unsafe fn locate_visible_try(
-    rel: *mut sift_abi::HostRel,
-    store: &mut *mut c_void,
-    tid: u64,
-    vis: *mut c_void,
-    hold_gb: bool,
-    loc: *mut c_void,
-    mver: *mut u64,
-    waiting: &mut bool,
-    packed: *mut c_void,
-    ok_out: &mut bool,
+    LocateVisibleTryArgs {
+        rel,
+        store,
+        tid,
+        vis,
+        hold_gb,
+        loc,
+        mver,
+        waiting,
+        packed,
+        ok_out,
+    }: LocateVisibleTryArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
-    let ok =
-        unsafe { locate_visible_res(rel, store, tid, vis, hold_gb, loc, mver, waiting, packed)? };
+    let ok = unsafe {
+        locate_visible_res(LocateVisibleResArgs {
+            rel,
+            store_slot: store,
+            tid,
+            vis,
+            hold_gb,
+            loc_p: loc,
+            mver,
+            waiting,
+            packed_p: packed,
+        })?
+    };
     *ok_out = ok;
     Ok(())
 }
@@ -441,24 +481,24 @@ pub unsafe fn tuple_satisfies_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut store = store_open_impl(rel)?.cast::<c_void>();
     let tid = unsafe { sift_f2_pg_slot_tid(slot) };
-    let mut v: CSiftTblVis = unsafe { zeroed() };
-    let mut loc: CSiftF2Loc = unsafe { zeroed() };
+    let mut v: CSiftTblVis = FromZeros::new_zeroed();
+    let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
     let mut wait = false;
     unsafe { sift_r3_stage_flush(rel) }?;
     unsafe { crate::leaf::serializable_check(rel, snap.cast(), tid, 3) }?;
     unsafe { sift_rs_tbl_f2_vis_begin((&raw mut v).cast(), rel, snap) };
     let ok = unsafe {
-        locate_visible_res(
+        locate_visible_res(LocateVisibleResArgs {
             rel,
-            &mut store,
+            store_slot: &mut store,
             tid,
-            (&raw mut v).cast(),
-            false,
-            (&raw mut loc).cast(),
-            ptr::null_mut(),
-            &mut wait,
-            ptr::null_mut(),
-        )?
+            vis: (&raw mut v).cast(),
+            hold_gb: false,
+            loc_p: (&raw mut loc).cast(),
+            mver: ptr::null_mut(),
+            waiting: &mut wait,
+            packed_p: ptr::null_mut(),
+        })?
     };
     if ok && !wait {
         unsafe { sift_f2_gbuf_unref(loc.gb) };

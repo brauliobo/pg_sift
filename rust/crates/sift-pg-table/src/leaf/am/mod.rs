@@ -1,4 +1,5 @@
 use crate::common::CSiftTblF2Bulk;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::spool::{
     sift_spool_close, sift_spool_len, sift_spool_pool, sift_spool_read, sift_spool_rewind,
     sift_spool_seek, sift_spool_write,
@@ -32,7 +33,7 @@ use crate::lock::tier1::sift_tbl_rowlock_drop_rel;
 use crate::row::orch::{sift_row_state_at, sift_row_version_at};
 use crate::types::{CPendDelRec, CSiftPartitionEntry, CSiftSourcePage};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CItemPointerData;
@@ -72,7 +73,7 @@ struct RewriteState {
     recently_dead: f64,
 }
 pub fn dml_blcksz() -> c_int {
-    BLCKSZ as c_int
+    BLCKSZ as i32
 }
 unsafe fn forget_file(rel: *mut HostRel) {
     let sloc = crate::leaf::rel_locator(rel);
@@ -282,7 +283,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
                 recs.push(r.dead[j].rec);
                 j += 1;
             }
-            let mut e: CSiftPartitionEntry = zeroed();
+            let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
             let next_lo = if m + 1 < mr.len() {
                 mr[m + 1].key_lo.as_ptr()
             } else {
@@ -301,7 +302,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
                 e.part_id,
                 e.key_lo.as_ptr(),
                 recs.as_ptr(),
-                recs.len() as c_int,
+                recs.len() as i32,
                 spec,
             );
             sift_part_lock_release(rel, e.part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);

@@ -144,15 +144,27 @@ fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<
     a.execute()?;
     Ok(Some(a.number0))
 }
-fn bound_add(
-    c: &BoundCtx,
+struct BoundAddArgs<'a0, 'a1, 'a2> {
+    c: &'a0 BoundCtx,
     var: *const c_void,
-    bounds: &mut [CSiftAggBound],
-    n: &mut i32,
+    bounds: &'a1 mut [CSiftAggBound],
+    n: &'a2 mut i32,
     has_lo: bool,
     lo: i64,
     has_hi: bool,
     hi: i64,
+}
+fn bound_add(
+    BoundAddArgs {
+        c,
+        var,
+        bounds,
+        n,
+        has_lo,
+        lo,
+        has_hi,
+        hi,
+    }: BoundAddArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     let vp = pg_fields::var_info(var as *const _);
     let varno = (vp & 0xffff) as u32;
@@ -285,7 +297,16 @@ fn bound_of_op(
         return Ok(());
     };
     if let Some((has_lo, lo, has_hi, hi)) = bound_interval_for_cmp(cmp, swapped, v) {
-        bound_add(c, var, bounds, n, has_lo, lo, has_hi, hi)?;
+        bound_add(BoundAddArgs {
+            c,
+            var,
+            bounds,
+            n,
+            has_lo,
+            lo,
+            has_hi,
+            hi,
+        })?;
     }
     Ok(())
 }
@@ -339,7 +360,16 @@ fn bounds_of_res(
         if let Some((var, vals, cnt)) = scalar_array_ints(c, clause)? {
             if cnt > 0 {
                 let (lo, hi) = unsafe { (*vals, *vals.add(cnt - 1)) };
-                bound_add(c, var, bounds, n, true, lo, true, hi)?;
+                bound_add(BoundAddArgs {
+                    c,
+                    var,
+                    bounds,
+                    n,
+                    has_lo: true,
+                    lo,
+                    has_hi: true,
+                    hi,
+                })?;
             }
         }
     } else if tag == 6 {
@@ -360,7 +390,16 @@ fn bounds_of_res(
                             if pg_fields::tag(var as *const _) == 1 {
                                 let vt = native_ast::expr_type(var as *const _)? as u32;
                                 if let Some(v) = bound_operand(c, other, vt)? {
-                                    bound_add(c, var, bounds, n, true, v, true, v)?;
+                                    bound_add(BoundAddArgs {
+                                        c,
+                                        var,
+                                        bounds,
+                                        n,
+                                        has_lo: true,
+                                        lo: v,
+                                        has_hi: true,
+                                        hi: v,
+                                    })?;
                                 }
                             }
                         }
@@ -452,14 +491,32 @@ fn ranges_of(
                 let mut r = zero_range();
                 if cnt > 0 {
                     let (lo, hi) = (*vals, *vals.add(cnt - 1));
-                    bound_add(c, var, &mut r.bound, &mut r.nbounds, true, lo, true, hi)?;
+                    bound_add(BoundAddArgs {
+                        c,
+                        var,
+                        bounds: &mut r.bound,
+                        n: &mut r.nbounds,
+                        has_lo: true,
+                        lo,
+                        has_hi: true,
+                        hi,
+                    })?;
                 }
                 return Ok(range_add(out, &r));
             }
             for i in 0..cnt {
                 let mut r = zero_range();
                 let v = *vals.add(i);
-                bound_add(c, var, &mut r.bound, &mut r.nbounds, true, v, true, v)?;
+                bound_add(BoundAddArgs {
+                    c,
+                    var,
+                    bounds: &mut r.bound,
+                    n: &mut r.nbounds,
+                    has_lo: true,
+                    lo: v,
+                    has_hi: true,
+                    hi: v,
+                })?;
                 if !range_add(out, &r) {
                     return Ok(false);
                 }
@@ -484,7 +541,16 @@ fn ranges_of(
                 let argisrow = (nt >> 8) != 0;
                 let inner = native_ast::null_arg(arg as *const _) as usize as *const c_void;
                 if nt_type == 0 && !argisrow && pg_fields::tag(inner as *const _) == 1 {
-                    bound_add(c, inner, &mut r.bound, &mut r.nbounds, false, 0, false, 0)?;
+                    bound_add(BoundAddArgs {
+                        c,
+                        var: inner,
+                        bounds: &mut r.bound,
+                        n: &mut r.nbounds,
+                        has_lo: false,
+                        lo: 0,
+                        has_hi: false,
+                        hi: 0,
+                    })?;
                     continue;
                 }
             }

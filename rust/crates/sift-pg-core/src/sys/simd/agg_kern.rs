@@ -387,7 +387,6 @@ pub(crate) unsafe fn upd_minmax_f64(mn: *mut f64, mx: *mut f64, g: usize, v: f64
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub(crate) unsafe fn mask_op_vec<V: Copy, A, const STEP: usize>(
     dst: *mut u64,
@@ -422,19 +421,40 @@ pub(crate) unsafe fn mask_op_vec<V: Copy, A, const STEP: usize>(
             on_vec(&mut acc, x);
             w += STEP;
         }
-        mask_tail_finish(dst, a, b, c, w, n, andn, finish_pc(acc))
+        mask_tail_finish(MaskTailFinishArgs {
+            dst,
+            a,
+            b,
+            c,
+            w,
+            n,
+            andn,
+            pc: finish_pc(acc),
+        })
     }
+}
+pub(crate) struct MaskTailFinishArgs {
+    pub(crate) dst: *mut u64,
+    pub(crate) a: *const u64,
+    pub(crate) b: *const u64,
+    pub(crate) c: *const u64,
+    pub(crate) w: usize,
+    pub(crate) n: u16,
+    pub(crate) andn: bool,
+    pub(crate) pc: u64,
 }
 #[inline(always)]
 pub(crate) unsafe fn mask_tail_finish(
-    dst: *mut u64,
-    a: *const u64,
-    b: *const u64,
-    c: *const u64,
-    mut w: usize,
-    n: u16,
-    andn: bool,
-    mut pc: u64,
+    MaskTailFinishArgs {
+        dst,
+        a,
+        b,
+        c,
+        mut w,
+        n,
+        andn,
+        mut pc,
+    }: MaskTailFinishArgs,
 ) -> u16 {
     let nw = ak_nw(n);
     while w < nw {
@@ -599,19 +619,32 @@ pub(crate) unsafe fn mask_and_gran_with(
     }
     pc as u16
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SbbfProbeVecI64WithArgs {
+    pub(crate) level: u32,
+    pub(crate) cmp_i64_fn: unsafe extern "C" fn(*mut u64, *const i64, u16, u32, i64),
+    pub(crate) hash_i64_fn: unsafe extern "C" fn(*mut u64, *const i64, *const u16, u16, bool),
+    pub(crate) blocks: *const c_void,
+    pub(crate) nblocks: u32,
+    pub(crate) min_key: i64,
+    pub(crate) max_key: i64,
+    pub(crate) keys: *const i64,
+    pub(crate) io_mask: *mut u64,
+    pub(crate) n: u16,
+}
 #[inline(always)]
 pub(crate) unsafe fn sbbf_probe_vec_i64_with(
-    level: u32,
-    cmp_i64_fn: unsafe extern "C" fn(*mut u64, *const i64, u16, u32, i64),
-    hash_i64_fn: unsafe extern "C" fn(*mut u64, *const i64, *const u16, u16, bool),
-    blocks: *const c_void,
-    nblocks: u32,
-    min_key: i64,
-    max_key: i64,
-    keys: *const i64,
-    io_mask: *mut u64,
-    n: u16,
+    SbbfProbeVecI64WithArgs {
+        level,
+        cmp_i64_fn,
+        hash_i64_fn,
+        blocks,
+        nblocks,
+        min_key,
+        max_key,
+        keys,
+        io_mask,
+        n,
+    }: SbbfProbeVecI64WithArgs,
 ) -> u16 {
     let ops = sift_sbbf_ops_for(level);
     let nw = ak_nw(n);
@@ -711,10 +744,18 @@ macro_rules! def_sbbf_slots {
                 n: u16,
             ) -> u16 {
                 unsafe {
-                    sbbf_probe_vec_i64_with(
-                        $level, $cmp_i64, $hash_i64, blocks, nblocks, min_key, max_key, keys,
-                        io_mask, n,
-                    )
+                    sbbf_probe_vec_i64_with($crate::sys::simd::agg_kern::SbbfProbeVecI64WithArgs {
+                        level: $level,
+                        cmp_i64_fn: $cmp_i64,
+                        hash_i64_fn: $hash_i64,
+                        blocks,
+                        nblocks,
+                        min_key,
+                        max_key,
+                        keys,
+                        io_mask,
+                        n,
+                    })
                 }
             }
         }

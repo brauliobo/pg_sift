@@ -8,13 +8,13 @@ use crate::storage::root::scan::prims::{
     sift_f2s3_par_visit_window,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SIFT_PARTDIR_MAX_LEVEL;
 use sift_f2_wire::page::BLCKSZ;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_plan_window() -> usize {
     unsafe {
@@ -30,15 +30,28 @@ pub extern "C" fn sift_f2_plan_window() -> usize {
 pub unsafe extern "C" fn sift_f2_stream_ref(stream: *mut c_void, r: *const c_void) {
     unsafe { pg_global::result(|| sift_f2s3_par_stream_ref_try(stream, r)) };
 }
+#[derive(Debug)]
+pub struct SiftF2StreamPartsMatchingArgs {
+    pub rel: *mut HostRel,
+    pub snap: *mut sift_abi::HostSnap,
+    pub bytes: usize,
+    pub emit: *const c_void,
+    pub arg: *mut c_void,
+    pub match_fn: *const c_void,
+    pub visit: *const c_void,
+    pub state: *mut c_void,
+}
 pub unsafe fn sift_f2_stream_parts_matching(
-    rel: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    bytes: usize,
-    emit: *const c_void,
-    arg: *mut c_void,
-    match_fn: *const c_void,
-    visit: *const c_void,
-    state: *mut c_void,
+    SiftF2StreamPartsMatchingArgs {
+        rel,
+        snap,
+        bytes,
+        emit,
+        arg,
+        match_fn,
+        visit,
+        state,
+    }: SiftF2StreamPartsMatchingArgs,
 ) -> usize {
     let min_bytes = sift_f2_plan_window();
     unsafe {
@@ -46,14 +59,25 @@ pub unsafe fn sift_f2_stream_parts_matching(
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_par_stream_parts_try(
-                    rel, snap, bytes, min_bytes, emit, arg, match_fn, visit, state, out, &mut ceb,
+                    crate::storage::root::scan::par_host::ParStreamPartsRsArgs {
+                        rel,
+                        snap,
+                        bytes,
+                        min_bytes,
+                        emit,
+                        arg,
+                        match_fn,
+                        visit,
+                        state,
+                        peak_out: out,
+                        err: &mut ceb,
+                    },
                 );
                 check_eb(st, &ceb)
             })
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_stream_parts(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -63,10 +87,25 @@ pub unsafe extern "C" fn sift_f2_stream_parts(
     visit: *const c_void,
     state: *mut c_void,
 ) -> usize {
-    unsafe { sift_f2_stream_parts_matching(rel, snap, bytes, emit, arg, ptr::null(), visit, state) }
+    unsafe {
+        sift_f2_stream_parts_matching(SiftF2StreamPartsMatchingArgs {
+            rel,
+            snap,
+            bytes,
+            emit,
+            arg,
+            match_fn: ptr::null(),
+            visit,
+            state,
+        })
+    }
 }
 pub unsafe extern "C" fn sift_f2_par_plan_build(scan: *mut c_void, out: *mut c_void) {
-    let _ = (INVALID_BLOCK_NUMBER, sift_f2rs_par_part_flags, zeroed::<u8>);
+    let _ = (
+        INVALID_BLOCK_NUMBER,
+        sift_f2rs_par_part_flags,
+        <u8 as FromZeros>::new_zeroed,
+    );
     unsafe { pg_global::result(|| sift_f2s3_par_plan_build_try(scan, out)) };
 }
 pub unsafe extern "C" fn sift_f2_par_plan_stream(

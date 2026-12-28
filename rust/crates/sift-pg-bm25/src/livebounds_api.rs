@@ -3,7 +3,7 @@ use crate::bmw128::{SiftLive2BoundEntryC, sift_rs_live2_apply_bounds};
 use crate::consts::{
     SIFT_BLKS_PER_SB, SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_LIVE2_BOUNDS_MAX, SIFT_TERM_INLINE,
 };
-use crate::deadkeys::sift_bm25_row_max_bound;
+use crate::deadkeys::{SiftBm25RowMaxBoundArgs, sift_bm25_row_max_bound};
 use crate::dict_api::CSiftDict;
 use crate::dict_read_api::sift_dict_scan;
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
@@ -30,17 +30,18 @@ use crate::segment::{
     sift_rs_r3_seg_nfields,
 };
 use crate::walk_driver::{
-    RsBoundSession, SiftLiveBoundsOps, sift_rs_lb_collect, sift_rs_lb_drain, sift_rs_lb_drop,
-    sift_rs_lb_len, sift_rs_lb_term,
+    RsBoundSession, SiftLiveBoundsOps, SiftRsLbCollectArgs, sift_rs_lb_collect, sift_rs_lb_drain,
+    sift_rs_lb_drop, sift_rs_lb_len, sift_rs_lb_term,
 };
 use crate::{SiftBm25, SiftCur, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::tf::CGroupBounds;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 /// C-ABI mirror of `SiftLive2BoundsHdr` in `src/core/f1/page.h`.
 #[repr(C)]
@@ -55,11 +56,11 @@ pub struct CSiftLive2BoundsHdr {
 }
 #[cfg(not(feature = "host-embed"))]
 pub(super) use crate::dispatch::io::pg_seg_index_nfields_pg;
+pub(super) use crate::dispatch::io::{
+    SegcacheGetArgs, seg_corrupt_msg, seg_maint_budget, segcache_get, segcache_ready,
+};
 pub(super) use crate::dispatch::io::{pg_budget_check_label, pg_live2_dead_fields};
 use crate::dispatch::io::{pg_live2_bounds_header, pg_live2_bounds_read};
-pub(super) use crate::dispatch::io::{
-    seg_corrupt_msg, seg_maint_budget, segcache_get, segcache_ready,
-};
 use crate::dispatch::io::{seg_live_copy, seg_live2_header, seg_sr_release, seg_sr_unlock};
 #[inline]
 pub(crate) unsafe fn seg_live_of(seg: &CSiftSegment) -> CSiftLive {
@@ -424,7 +425,16 @@ unsafe fn lb_row_max_bound(
             (*b).zero.as_ptr()
         };
         let tf = if all_tf1 { ptr::null() } else { (*b).blk_tf };
-        sift_bm25_row_max_bound(&(*b).bm, tm, tmc, tf, drow, max_q, cur_bound, rank)
+        sift_bm25_row_max_bound(SiftBm25RowMaxBoundArgs {
+            bm: &(*b).bm,
+            all_row: tm,
+            live_row: tmc,
+            tf,
+            drow,
+            max_q,
+            cur_bound,
+            rankp: rank,
+        })
     }
 }
 static LB_OPS: SiftLiveBoundsOps = SiftLiveBoundsOps {
@@ -558,7 +568,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             cur: ptr::null_mut(),
             gb: ptr::null(),
             ngb: 0,
-            dc: MaybeUninit::zeroed().assume_init(),
+            dc: FromZeros::new_zeroed(),
             bm: SiftBm25::default(),
             blk_tf: ptr::null_mut(),
             tfcap: 0,
@@ -567,16 +577,16 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
         };
         let mut ndirty: u32 = 0;
         let st_col = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_lb_collect(
-                (&raw mut bs).cast(),
-                &LB_OPS,
-                bh.cap.min(SIFT_LIVE2_BOUNDS_MAX),
-                i64::from((*dm).nsb),
-                (*(*seg).hdr).sb_lo,
-                u64::from(h.nsb).div_ceil(8),
-                &mut bs.sess,
-                &mut ndirty,
-            )
+            sift_rs_lb_collect(SiftRsLbCollectArgs {
+                ctx: (&raw mut bs).cast(),
+                ops: &LB_OPS,
+                max_cand: bh.cap.min(SIFT_LIVE2_BOUNDS_MAX),
+                nsb_dm: i64::from((*dm).nsb),
+                sb_lo: (*(*seg).hdr).sb_lo,
+                total_dirty_bytes: u64::from(h.nsb).div_ceil(8),
+                out: &mut bs.sess,
+                ndirty_out: &mut ndirty,
+            })
         });
         if st_col != SiftStatus::Ok {
             pg_mcxt_delete(cx);

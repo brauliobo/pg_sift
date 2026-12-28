@@ -5,8 +5,8 @@ use crate::hooks::{
     sift_rs_vx_ext_str_concat, sift_rs_vx_ext_str_unary, sift_rs_vx_ext_substr_masks,
 };
 use crate::plan::expr::vector::{
-    sift_rs_vx_before_fail, sift_rs_vx_cmp_str_byte, sift_rs_vx_drop_dead,
-    sift_rs_vx_like_ascii_ic, sift_rs_vx_str_substr, sift_rs_vx_vword,
+    SiftRsVxCmpStrByteArgs, SiftRsVxStrSubstrArgs, sift_rs_vx_before_fail, sift_rs_vx_cmp_str_byte,
+    sift_rs_vx_drop_dead, sift_rs_vx_like_ascii_ic, sift_rs_vx_str_substr, sift_rs_vx_vword,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -75,7 +75,6 @@ pub unsafe fn vx_ext_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
 pub unsafe extern "C" fn sift_agg_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
     unsafe { vx_ext_numeric_from_i128(v, scale) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn vx_ext_num_arith(
     bcx: *mut HostMemCtx,
     d: *mut CSiftVec,
@@ -91,7 +90,7 @@ pub unsafe extern "C" fn vx_ext_num_arith(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
             let mut live = [0u64; VEC_WORDS];
-            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), chk, &*f, nw as c_int);
+            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), chk, &*f, nw as i32);
             let act_s = opt_slice(active, nw);
             let x = opt_slice((*a).data.cast::<usize>(), n as usize);
             let y = if b.is_null() {
@@ -106,7 +105,7 @@ pub unsafe extern "C" fn vx_ext_num_arith(
                 while m != 0 {
                     let row = 64 * w + m.trailing_zeros() as usize;
                     m &= m - 1;
-                    (*f).at = row as c_int;
+                    (*f).at = row as i32;
                     let rhs = if row < y.len() { y[row] } else { 0 };
                     host_err = ptr::null_mut();
                     sift_pg_base::try_status!(sift_row_arithmetic(
@@ -221,8 +220,8 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
             for w in 0..nw {
                 out_s[w] = 0;
                 let mut rows = act_s[w]
-                    & sift_rs_vx_vword(&*a, w as c_int, n)
-                    & sift_rs_vx_vword(&*b, w as c_int, n);
+                    & sift_rs_vx_vword(&*a, w as i32, n)
+                    & sift_rs_vx_vword(&*b, w as i32, n);
                 while rows != 0 {
                     let bit = rows.trailing_zeros() as usize;
                     rows &= rows - 1;
@@ -241,7 +240,6 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn vx_ext_cmp_str(
     a: *const CSiftVec,
     b: *const CSiftVec,
@@ -265,10 +263,19 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
                 }
                 let is_c = ci.b[0];
                 let det = ci.b[1];
-                byte_fast = is_c || ((cmp as c_int == SCMP_EQ || cmp as c_int == SCMP_NE) && det);
+                byte_fast = is_c || ((cmp as i32 == SCMP_EQ || cmp as i32 == SCMP_NE) && det);
             }
             if byte_fast {
-                sift_rs_vx_cmp_str_byte(&*a, b, bc, bk, cmp, act, n, true_out);
+                sift_rs_vx_cmp_str_byte(SiftRsVxCmpStrByteArgs {
+                    av_v: &*a,
+                    b,
+                    bc,
+                    bk,
+                    cmp,
+                    act,
+                    n,
+                    true_out,
+                });
                 return SiftStatus::Ok;
             }
             let nw = words_for_rows(n);
@@ -284,11 +291,11 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
             let mut host_err = ptr::null_mut();
             for w in 0..nw {
                 let mut rows = act_s[w]
-                    & sift_rs_vx_vword(&*a, w as c_int, n)
+                    & sift_rs_vx_vword(&*a, w as i32, n)
                     & if bk {
                         !0u64
                     } else {
-                        sift_rs_vx_vword(&*b, w as c_int, n)
+                        sift_rs_vx_vword(&*b, w as i32, n)
                     };
                 let mut res = 0u64;
                 while rows != 0 {
@@ -300,9 +307,9 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
                     let mut order = 0;
                     sift_pg_base::try_status!(sift_row_string_cmp(
                         ab.as_ptr(),
-                        ab.len() as c_int,
+                        ab.len() as i32,
                         bb.as_ptr(),
-                        bb.len() as c_int,
+                        bb.len() as i32,
                         collid,
                         &mut order,
                         &mut host_err,
@@ -405,16 +412,29 @@ unsafe fn like_pg_fb_row(
         Ok(Some(hit))
     }
 }
-unsafe fn run_str_match(
+struct RunStrMatchArgs<'a0, 'a1, 'a2> {
     bcx: *mut HostMemCtx,
-    a: &CSiftVec,
-    op: &CSiftVecOp,
+    a: &'a0 CSiftVec,
+    op: &'a1 CSiftVecOp,
     act: *const u64,
     n: u16,
     m_v: *mut u64,
     m_k: *mut u64,
     f: *mut CVexprFail,
-    eb: &mut SiftErrBuf,
+    eb: &'a2 mut SiftErrBuf,
+}
+unsafe fn run_str_match(
+    RunStrMatchArgs {
+        bcx,
+        a,
+        op,
+        act,
+        n,
+        m_v,
+        m_k,
+        f,
+        eb,
+    }: RunStrMatchArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let nw = words_for_rows(n);
@@ -431,14 +451,14 @@ unsafe fn run_str_match(
         let mut re = ptr::null_mut();
         let mut host_err: *mut c_void;
         for w in 0..nw {
-            let vw = sift_rs_vx_vword(a, w as c_int, n);
+            let vw = sift_rs_vx_vword(a, w as i32, n);
             mk_s[w] = vw;
             let mut rows = act_s[w] & vw;
             while rows != 0 {
                 let bit = rows.trailing_zeros() as usize;
                 rows &= rows - 1;
                 let row = 64 * w + bit;
-                (*f).at = row as c_int;
+                (*f).at = row as i32;
                 let sb = av[row].as_bytes();
                 let sl = sb.len() as u32;
                 let hit = if pat.is_regex {
@@ -523,7 +543,6 @@ unsafe fn run_str_match(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn vx_ext_op_run(
     bcx: *mut HostMemCtx,
     regs: *mut CSiftVec,
@@ -543,11 +562,21 @@ pub unsafe extern "C" fn vx_ext_op_run(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
             let mut live = [0u64; VEC_WORDS];
-            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), act, &*f, nw as c_int);
+            let active = sift_rs_vx_before_fail(live.as_mut_ptr(), act, &*f, nw as i32);
             let op_r = &*op;
             let a = *regs.add(op_r.a as usize);
             let st = if op_r.op == VEXPR_STR_MATCH {
-                run_str_match(bcx, &a, op_r, active, n, m_v, m_k, f, eb)
+                run_str_match(RunStrMatchArgs {
+                    bcx,
+                    a: &a,
+                    op: op_r,
+                    act: active,
+                    n,
+                    m_v,
+                    m_k,
+                    f,
+                    eb,
+                })
             } else if op_r.op == VEXPR_STR_CONCAT {
                 let b = *regs.add(op_r.b as usize);
                 let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
@@ -586,14 +615,14 @@ pub unsafe extern "C" fn vx_ext_op_run(
                 let mut ret = SiftStatus::Ok;
                 'jloop: for w in 0..nw {
                     let mut rows = act_s[w]
-                        & sift_rs_vx_vword(&a, w as c_int, n)
-                        & sift_rs_vx_vword(&b, w as c_int, n);
+                        & sift_rs_vx_vword(&a, w as i32, n)
+                        & sift_rs_vx_vword(&b, w as i32, n);
                     dv[w] = 0;
                     while rows != 0 {
                         let bit = rows.trailing_zeros() as usize;
                         rows &= rows - 1;
                         let row = 64 * w + bit;
-                        (*f).at = row as c_int;
+                        (*f).at = row as i32;
                         let kb = keys[row].as_bytes();
                         let mut res_ptr = ptr::null();
                         let mut res_len = 0;
@@ -681,7 +710,16 @@ pub unsafe extern "C" fn vx_ext_op_run(
                         n,
                         chk.as_mut_ptr(),
                     );
-                    sift_rs_vx_str_substr(d, &a, &st_v, &ln_v, op_r.aux != 0, chk.as_ptr(), n, f);
+                    sift_rs_vx_str_substr(SiftRsVxStrSubstrArgs {
+                        d,
+                        a: &a,
+                        start: &st_v,
+                        cnt: &ln_v,
+                        has_cnt: op_r.aux != 0,
+                        chk: chk.as_ptr(),
+                        n,
+                        f,
+                    });
                     SiftStatus::Ok
                 }
             };

@@ -13,7 +13,8 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::compact::digest::{sift_col_digest_cols, sift_col_lineage_write_allowed};
 use crate::f2::storage::compact::hybrid::ops::{
-    CHybXidOut, sift_rs_hyb_classify_xids, sift_rs_hyb_encode_zones_and_strides,
+    CHybXidOut, SiftRsHybEncodeZonesAndStridesArgs, sift_rs_hyb_classify_xids,
+    sift_rs_hyb_encode_zones_and_strides,
 };
 use crate::f2::storage::granule::core::{sift_colin_slice, sift_xid_to_fxid};
 use crate::f2::storage::granule::part::sift_exc_classify_col;
@@ -26,12 +27,13 @@ use crate::storage::compact::runner::hybrid::dict_api::{
 };
 use crate::storage::compact::runner::plan_api::sift_hybrid_lookup_encode;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::zero::FromZeros;
 /// C-ABI mirror of `SiftGranuleIn` (`src/col/granule/granule.h`, 96 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -63,6 +65,7 @@ struct CSiftPreaggBudget {
     slack: u64,
     _tail: [u8; 8],
 }
+sift_pg_base::from_zeros!(CSiftPreaggBudget);
 /// C-ABI mirror of `SiftAuxBudget` (`src/col/f2/portable.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -145,7 +148,7 @@ pub unsafe fn sift_hybrid_row_key_bytes(
         let h = &*hx;
         let rbr = &*rb;
         let km_ncols = usize::from(h.km_spec_ncols);
-        let mut vals: [SiftKeyValC; SIFT_KEY_COLS_MAX] = zeroed();
+        let mut vals: [SiftKeyValC; SIFT_KEY_COLS_MAX] = FromZeros::new_zeroed();
         let ru = r as usize;
         for (k, v) in vals.iter_mut().enumerate().take(km_ncols) {
             let col = usize::from(*(*h.spec).sort_cols.add(k));
@@ -189,7 +192,7 @@ pub unsafe fn sift_hybrid_encode_slice(
         let cnt = to - from;
         let cols = pg_alloc(ptr::null_mut(), nc_u * size_of::<CColIn>(), false).cast::<CColIn>();
         let gcols = pg_alloc(ptr::null_mut(), nc_u * size_of::<CColIn>(), false).cast::<CColIn>();
-        let mut rows: CSiftRows = zeroed();
+        let mut rows: CSiftRows = FromZeros::new_zeroed();
         let r_tmp = sift_rowbuf_rows(rb.cast(), cols, h.spec.cast());
         ptr::copy_nonoverlapping(
             (&raw const r_tmp).cast::<u8>(),
@@ -203,7 +206,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             let rc = &*rows.cols.add(c).cast::<CColIn>();
             let sl_from = if rc.group1 > 0 {
                 let gcol = &*rows.cols.add(usize::from(rc.group1) - 1).cast::<CColIn>();
-                *gcol.eoff.add(from as usize) as c_int
+                *gcol.eoff.add(from as usize) as i32
             } else {
                 from
             };
@@ -212,7 +215,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             if !ddict.is_null() && sl.dcode.is_null() {
                 let nv = if sl.group1 > 0 {
                     let gcol = &*rows.cols.add(usize::from(sl.group1) - 1).cast::<CColIn>();
-                    (*gcol.eoff.add(to as usize) - *gcol.eoff.add(from as usize)) as c_int
+                    (*gcol.eoff.add(to as usize) - *gcol.eoff.add(from as usize)) as i32
                 } else {
                     cnt
                 };
@@ -225,7 +228,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             }
             *gcols.add(c) = sl;
         }
-        *og = zeroed();
+        *og = FromZeros::new_zeroed();
         let ogr = &mut *og;
         ogr.epoch_id = epoch_id;
         let mut xinfo = CHybXidOut::default();
@@ -295,7 +298,7 @@ pub unsafe fn sift_hybrid_encode_slice(
         if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel) {
             ogr.out_col_digests = sift_col_digest_cols(h.rel, gcols.cast(), nc, cnt).cast();
         }
-        let mut gbuf: CPartBuf = zeroed();
+        let mut gbuf: CPartBuf = FromZeros::new_zeroed();
         ogr.gd = sift_granule_encode_buf(&mut gbuf, &gi);
         if xinfo.single_xact {
             ogr.gd.flags |= SIFT_GDESC_SINGLE_XACT;
@@ -322,30 +325,30 @@ pub unsafe fn sift_hybrid_encode_slice(
         }
         let km_ncols = c_int::from(h.km_spec_ncols);
         pg_result(h.rel, || {
-            sift_rs_hyb_encode_zones_and_strides(
-                opt_slice(gcols, nc.max(0) as usize),
+            sift_rs_hyb_encode_zones_and_strides(SiftRsHybEncodeZonesAndStridesArgs {
+                gcols: opt_slice(gcols, nc.max(0) as usize),
                 nc,
                 cnt,
-                opt_slice(encs, nc.max(0) as usize),
-                sp.sort_cols,
-                km_ncols,
-                sp.time_col,
-                (&raw mut ogr.zones).cast(),
-                &mut ogr.km_broken,
-                (&raw mut ogr.tstrides).cast(),
-                &mut ogr.ntstrides,
-            )
+                chunk_encs: opt_slice(encs, nc.max(0) as usize),
+                sort_cols: sp.sort_cols,
+                nsort_km: km_ncols,
+                time_col: sp.time_col,
+                zones_out: (&raw mut ogr.zones).cast(),
+                km_broken_out: &mut ogr.km_broken,
+                tstrides_out: (&raw mut ogr.tstrides).cast(),
+                ntstrides_out: &mut ogr.ntstrides,
+            })
         });
         pg_free(encs);
         sift_hybrid_row_key_bytes(hx, rb, from, ogr.key_lo.as_mut_ptr(), &mut ogr.key_cut);
         sift_hybrid_row_key_bytes(hx, rb, to - 1, ogr.key_hi.as_mut_ptr(), &mut ogr.key_cut);
         if !h.range_types.is_null() {
-            let mut rzb: CPartBuf = zeroed();
+            let mut rzb: CPartBuf = FromZeros::new_zeroed();
             sift_range_zone_build(&mut rzb, 0, cnt, gcols, nc, h.range_types);
             ogr.rz = rzb.data.cast();
-            ogr.nrz = (rzb.len as usize / 48) as c_int;
+            ogr.nrz = (rzb.len as usize / 48) as i32;
         }
-        let mut exb: CPartBuf = zeroed();
+        let mut exb: CPartBuf = FromZeros::new_zeroed();
         for c in 0..nc.max(0) as usize {
             let gc = &*gcols.add(c);
             if !gc.tag.is_null() {
@@ -358,7 +361,7 @@ pub unsafe fn sift_hybrid_encode_slice(
                 };
                 let nv = if gc.group1 > 0 {
                     let parent = &*gcols.add(usize::from(gc.group1) - 1);
-                    (*parent.eoff.add(cnt as usize) - *parent.eoff) as c_int
+                    (*parent.eoff.add(cnt as usize) - *parent.eoff) as i32
                 } else {
                     cnt
                 };
@@ -376,9 +379,9 @@ pub unsafe fn sift_hybrid_encode_slice(
             }
         }
         ogr.excs = exb.data.cast();
-        ogr.nexcs = (exb.len as usize / size_of::<CVariantExcSummary>()) as c_int;
+        ogr.nexcs = (exb.len as usize / size_of::<CVariantExcSummary>()) as i32;
         if h.has_preagg {
-            let mut pab: CSiftPreaggBudget = zeroed();
+            let mut pab: CSiftPreaggBudget = FromZeros::new_zeroed();
             pab.slack = h.slack;
             let pa = sift_preagg_v2_begin((&raw const h.pa_plan).cast(), 1, &pab);
             if !sift_preagg_v2_add_granule(
@@ -427,7 +430,7 @@ pub unsafe fn sift_hybrid_encode_slice(
                 level: SIFT_MAX_PART_LEVEL as i32,
                 _pad: 0,
             };
-            let mut sbuf: CPartBuf = zeroed();
+            let mut sbuf: CPartBuf = FromZeros::new_zeroed();
             if sift_skip_build(
                 (&raw const grows).cast(),
                 gstart.as_ptr(),

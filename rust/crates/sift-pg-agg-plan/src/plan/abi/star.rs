@@ -51,6 +51,7 @@ pub struct CSiftStarRow {
     pub lo_null: bool,
     pub hi_null: bool,
 }
+sift_pg_base::from_zeros!(CSiftStarRow);
 /// C-ABI mirror of `SiftStarProbe` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -59,6 +60,7 @@ pub struct CSiftStarProbe {
     pub n: u16,
     pub active: *const u64,
 }
+sift_pg_base::from_zeros!(CSiftStarProbe);
 /// C-ABI mirror of `SiftStarCursor` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -93,6 +95,7 @@ pub struct CSiftStarPush {
     pub ranges: *mut CSiftStarRange,
     pub empty: bool,
 }
+sift_pg_base::from_zeros!(CSiftStarPush);
 impl Default for CSiftStarPush {
     fn default() -> Self {
         Self {

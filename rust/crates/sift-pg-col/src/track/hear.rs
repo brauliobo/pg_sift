@@ -267,7 +267,7 @@ pub fn hear_read_impl(
                 whole &= on == 1;
             }
             h[e as usize] = CHear {
-                n: mine.len() as c_int,
+                n: mine.len() as i32,
                 whole,
                 ok: whole && ok,
                 origin: whole && enabled && any_origin,
@@ -372,7 +372,7 @@ pub unsafe fn sift_rs_col_hear_tables(
             let tables = collect_hear_tables(heapoid, row)?;
             (sift_pg_base::host_result!(sift_r3_th_oid_list_make(
                 tables.as_ptr(),
-                tables.len() as c_int,
+                tables.len() as i32,
                 out
             )))?;
             Ok(())

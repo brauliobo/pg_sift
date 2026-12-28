@@ -145,17 +145,31 @@ pub fn observe_int_col(
     }
 }
 
+#[derive(Debug)]
+pub struct ObserveF8ReservoirArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub vals: &'a0 [f64],
+    pub isnull: Option<&'a1 [bool]>,
+    pub nv: usize,
+    pub samp: &'a2 mut [f64],
+    pub nsamples: &'a3 mut u32,
+    pub sample_cap: u32,
+    pub seen: &'a4 mut u64,
+    pub non_null_count: &'a5 mut u64,
+    pub prng: &'a6 mut u64,
+}
 /// Observes a slice of float8 values into a reservoir sample buffer.
 pub fn observe_f8_reservoir(
-    vals: &[f64],
-    isnull: Option<&[bool]>,
-    nv: usize,
-    samp: &mut [f64],
-    nsamples: &mut u32,
-    sample_cap: u32,
-    seen: &mut u64,
-    non_null_count: &mut u64,
-    prng: &mut u64,
+    ObserveF8ReservoirArgs {
+        vals,
+        isnull,
+        nv,
+        samp,
+        nsamples,
+        sample_cap,
+        seen,
+        non_null_count,
+        prng,
+    }: ObserveF8ReservoirArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) {
     let step = (nv / 64).max(1);
     let mut i = 0usize;

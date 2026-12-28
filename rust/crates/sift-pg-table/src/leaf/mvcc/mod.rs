@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 mod vis;
 use crate::common::{
     INVALID_BLOCK_NUMBER, SIFT_PD_TID_MASK, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC,
@@ -27,7 +28,7 @@ use crate::types::{
     CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
@@ -372,7 +373,7 @@ pub unsafe fn pending_index_head_res(
         if (head == INVALID_BLOCK_NUMBER && nst == 0) || stype == SNAPSHOT_ANY {
             return Ok(ptr::null_mut());
         }
-        let mut v: CSiftTblVis = zeroed();
+        let mut v: CSiftTblVis = FromZeros::new_zeroed();
         let ds = dsave(snap);
         sift_rs_tbl_f2_vis_begin((&raw mut v).cast(), rel, snap);
         let mut n: c_int = 0;
@@ -413,7 +414,7 @@ pub unsafe fn pending_index_head_res(
                 return Ok(ptr::null_mut());
             }
             let mut idx = ptr::null_mut();
-            sift_r3_pdel_idx_build(dead.as_ptr(), dead.len() as c_int, &mut idx)?;
+            sift_r3_pdel_idx_build(dead.as_ptr(), dead.len() as i32, &mut idx)?;
             Ok(idx)
         })();
         if !recs.is_null() {

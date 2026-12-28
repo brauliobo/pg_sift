@@ -59,6 +59,20 @@ pub struct SrcFoldState {
     pub has_bq: bool,
 }
 
+#[derive(Debug)]
+pub struct AddOrFindColArgs {
+    pub attno: i32,
+    pub jmember: i32,
+    pub cls: i32,
+    pub takes_nan: bool,
+    pub gate: i32,
+    pub vatt: i32,
+    pub jsonb_cast: bool,
+    pub jint: bool,
+    pub vatt_raises: bool,
+    pub reads_vqual: bool,
+    pub next_slot: i32,
+}
 impl SrcFoldState {
     pub fn new() -> Self {
         Self {
@@ -75,20 +89,21 @@ impl SrcFoldState {
 
     /// Finds an existing matching column or inserts a new one at `next_slot`.
     /// Returns `Ok((slot, is_new))` or `Err` if `MAX_COLS` exceeded.
-    #[allow(clippy::too_many_arguments)]
     pub fn add_or_find_col(
         &mut self,
-        attno: i32,
-        jmember: i32,
-        cls: i32,
-        takes_nan: bool,
-        gate: i32,
-        vatt: i32,
-        jsonb_cast: bool,
-        jint: bool,
-        vatt_raises: bool,
-        reads_vqual: bool,
-        next_slot: i32,
+        AddOrFindColArgs {
+            attno,
+            jmember,
+            cls,
+            takes_nan,
+            gate,
+            vatt,
+            jsonb_cast,
+            jint,
+            vatt_raises,
+            reads_vqual,
+            next_slot,
+        }: AddOrFindColArgs,
     ) -> Result<(i32, bool), SiftError> {
         for c in &mut self.cols {
             if c.attno == attno

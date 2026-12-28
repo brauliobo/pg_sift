@@ -5,8 +5,8 @@ use sift_host::SiftError;
 use crate::jsonb_rules::{
     JQ_ALL_TYPE_MASK, JQ_COLK_SCALAR, JQ_COLS_F8, JQ_IXPR_VATT, JQ_JPRES_VATT, JQ_NT_IS_NOT_NULL,
     JQ_OID_BOOL, JQ_OID_JSONB, JQ_OID_NUMERIC, JQ_OID_TEXT, JQ_OID_TEXTARRAY, JqLeafMeta,
-    jq_coerce_typid_ok, jq_oid_is_int, jsonb_group_ok, jsonb_leaf_reads, jsonb_member_leaf_check,
-    jsonb_object_key, jsonb_text_unambiguous, jsonb_type_bit,
+    JsonbMemberLeafCheckArgs, jq_coerce_typid_ok, jq_oid_is_int, jsonb_group_ok, jsonb_leaf_reads,
+    jsonb_member_leaf_check, jsonb_object_key, jsonb_text_unambiguous, jsonb_type_bit,
 };
 
 /// Opaque PG AST node handle (`0` = null).
@@ -256,7 +256,6 @@ pub(crate) fn jq_parse_member<H: JqHost>(
 }
 
 /// Parses a chain of `->`, `->>`, `#>`, `#>>`, and `['k']` subscripts down to a JSONB `Var`.
-#[allow(clippy::type_complexity)]
 pub(crate) fn jq_parse_chain<H: JqHost>(
     h: &mut H,
     mut cur: JqNodeId,
@@ -514,19 +513,19 @@ fn eval_map_member<H: JqHost>(
     if m.att <= 0 || m.leaf < 0 {
         return Ok(None);
     }
-    let chk = jsonb_member_leaf_check(
-        m.is_table,
-        m.exact_values,
-        m.path_casts,
-        m.numeric_paths,
-        m.int_casts,
-        m.parent,
-        m.store,
-        m.col_type,
+    let chk = jsonb_member_leaf_check(JsonbMemberLeafCheckArgs {
+        is_table: m.is_table,
+        exact_values: m.exact_values,
+        path_casts: m.path_casts,
+        numeric_paths: m.numeric_paths,
+        int_casts: m.int_casts,
+        parent: m.parent,
+        store: m.store,
+        col_type: m.col_type,
         typid,
         jsonb_cast,
-        m.varattno,
-    );
+        varattno: m.varattno,
+    });
     if !chk.ok {
         return Ok(None);
     }

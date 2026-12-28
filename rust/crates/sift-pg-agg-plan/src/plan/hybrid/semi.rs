@@ -145,7 +145,7 @@ pub fn commuted_fold_collation(op: *mut c_void) -> Result<u32, SiftError> {
     }
 }
 pub fn int_op_strat(opno: u32) -> Result<c_int, SiftError> {
-    Ok(hybrid::integer_operator_strategy(u64::from(opno))? as c_int)
+    Ok(hybrid::integer_operator_strategy(u64::from(opno))? as i32)
 }
 #[derive(Debug)]
 pub struct S1HybQualsHost {
@@ -470,16 +470,16 @@ impl SemiPlanHost for S1SemiHost {
             native_ast::copy(inner_var as *const _)? as usize as *mut c_void,
             1,
         )?;
-        let lim = pg_make_const(
-            INT8OID,
-            i64::from(cap + 1) as u64,
-            -1,
-            8,
-            false,
-            true,
-            0,
-            false,
-        )?;
+        let lim = pg_make_const(crate::plan::s1::host::PgMakeConstArgs {
+            ty: INT8OID,
+            val: i64::from(cap + 1) as u64,
+            typmod: -1,
+            len: 8,
+            isnull: false,
+            byval: true,
+            collid: 0,
+            num_from_i64: false,
+        })?;
         Ok(u64_p(custom_scan::hyb_plan_copy(
             sub as usize as *mut c_void,
             join_op as usize as *mut c_void,

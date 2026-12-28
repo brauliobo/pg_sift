@@ -437,21 +437,36 @@ pub struct WbufPackTerm<'a> {
     pub pos: &'a [u8],
 }
 
+#[derive(Debug)]
+pub struct WbufPackPieceIntoArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub dst: &'a0 mut [u8],
+    pub tid_words: [u16; 3],
+    pub dl: u16,
+    pub fdl: &'a1 [u16],
+    pub cont: bool,
+    pub terms: &'a2 [WbufPackTerm<'a3>],
+    pub term_bytes: usize,
+    pub store_pos: bool,
+    pub pos_bytes: u32,
+    pub has_empty: bool,
+    pub bloom: &'a4 mut [u64; 4],
+}
 /// Packs one document piece into `dst` (which must have exact capacity `size`), updating `bloom`
 /// (`src/bm25/wbuf.c:put_piece`). Returns bytes written.
-#[allow(clippy::too_many_arguments)]
 pub fn wbuf_pack_piece_into(
-    dst: &mut [u8],
-    tid_words: [u16; 3],
-    dl: u16,
-    fdl: &[u16],
-    cont: bool,
-    terms: &[WbufPackTerm<'_>],
-    term_bytes: usize,
-    store_pos: bool,
-    pos_bytes: u32,
-    has_empty: bool,
-    bloom: &mut [u64; 4],
+    WbufPackPieceIntoArgs {
+        dst,
+        tid_words,
+        dl,
+        fdl,
+        cont,
+        terms,
+        term_bytes,
+        store_pos,
+        pos_bytes,
+        has_empty,
+        bloom,
+    }: WbufPackPieceIntoArgs<'_, '_, '_, '_, '_>,
 ) -> usize {
     let nf = if cont { 0 } else { fdl.len() };
     let n = terms.len();

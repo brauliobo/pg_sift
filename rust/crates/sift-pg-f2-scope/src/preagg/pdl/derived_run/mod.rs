@@ -14,6 +14,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_f2_wire::epoch_wire::{DIR_HEADER, GranuleDirPageHdr};
 use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 mod status;
 pub use crate::f2::preagg::derived_maint_api::check::CCheckBaseInfo;
@@ -359,7 +360,7 @@ pub(crate) unsafe fn sift_host_derived_meta_hw(
 ) -> u32 {
     pg_call_val(|| {
         *nblocks_out = rel_nblocks(index.cast());
-        let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
+        let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
         sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
         Ok(meta.high_water)
     })

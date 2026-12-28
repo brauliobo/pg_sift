@@ -7,6 +7,7 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::zero::FromZeros;
 use sift_shm::RelFileLocator;
 use sift_table_f2::col_delta::{
     ForeignEntryHdr, ForeignKey, ForeignRun, lru_remove, lru_touch, merge_runs_tail,
@@ -317,19 +318,41 @@ pub fn sift_rs_foreign_evict_one(used_in_xact: unsafe extern "C" fn(u64) -> bool
         }
     })
 }
+pub struct SiftRsForeignPrepareArgs<'a0, 'a1> {
+    pub loc: *const RelFileLocator,
+    pub part_id: u64,
+    pub part_gen: u64,
+    pub granule: u32,
+    pub tx_xmin: u32,
+    pub primary: bool,
+    pub appends: u64,
+    pub tick: u64,
+    pub xid_precedes: unsafe fn(u32, u32) -> bool,
+    pub watch_out: *mut CSiftColDeltaWatch,
+    pub need_follow_out: &'a0 mut bool,
+    pub sorted_out: &'a1 mut c_int,
+}
+impl core::fmt::Debug for SiftRsForeignPrepareArgs<'_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsForeignPrepareArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_rs_foreign_prepare(
-    loc: *const RelFileLocator,
-    part_id: u64,
-    part_gen: u64,
-    granule: u32,
-    tx_xmin: u32,
-    primary: bool,
-    appends: u64,
-    tick: u64,
-    xid_precedes: unsafe fn(u32, u32) -> bool,
-    watch_out: *mut CSiftColDeltaWatch,
-    need_follow_out: &mut bool,
-    sorted_out: &mut c_int,
+    SiftRsForeignPrepareArgs {
+        loc,
+        part_id,
+        part_gen,
+        granule,
+        tx_xmin,
+        primary,
+        appends,
+        tick,
+        xid_precedes,
+        watch_out,
+        need_follow_out,
+        sorted_out,
+    }: SiftRsForeignPrepareArgs<'_, '_>,
 ) {
     unsafe {
         let Some(&l) = loc.as_ref() else {
@@ -364,7 +387,7 @@ pub unsafe fn sift_rs_foreign_prepare(
                 sift_pg_base::guard::write_opt(watch_out, log.watch);
                 *need_follow_out = need_meta;
 
-                *sorted_out = log.runs.len() as c_int;
+                *sorted_out = log.runs.len() as i32;
             }
         });
     }
@@ -525,7 +548,7 @@ pub unsafe fn sift_rs_foreign_visit_page_recs(
                 let rows = sift_col_delta_rec_rows(buf.as_ptr().add(off));
                 sift_rs_foreign_advance_seq(u64::from(rows));
             } else {
-                let mut recs: CSiftColDeltaRecs = core::mem::MaybeUninit::zeroed().assume_init();
+                let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
                 let (mut rec_ptr, mut row) = (ptr::null(), SiftColDeltaEntryHdr::default());
                 sift_col_delta_recs_init_hdrs(
                     &mut recs,

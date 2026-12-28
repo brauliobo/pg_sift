@@ -81,18 +81,31 @@ unsafe fn finish_excl_section(s: &mut SiftEmitStreamState, err: *mut SiftErrBuf)
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn finish_desc_section(
+struct FinishDescSectionArgs<'a0, 'a1> {
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
     nsec: *mut u32,
     tag: u16,
     pay: *mut SiftScopePoolC,
-    has_pay: &mut bool,
+    has_pay: &'a0 mut bool,
     desc: *mut SiftScopePoolC,
-    has_desc: &mut bool,
+    has_desc: &'a1 mut bool,
     cnt: u32,
     err: *mut SiftErrBuf,
+}
+unsafe fn finish_desc_section(
+    FinishDescSectionArgs {
+        out,
+        dir,
+        nsec,
+        tag,
+        pay,
+        has_pay,
+        desc,
+        has_desc,
+        cnt,
+        err,
+    }: FinishDescSectionArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut start = 0u64;
@@ -222,18 +235,18 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
         ];
         for (tag, pay, has_pay, desc, has_desc, cnt) in time_secs {
             crate::try_status!(unsafe {
-                finish_desc_section(
+                finish_desc_section(FinishDescSectionArgs {
                     out,
-                    s.dir.as_mut_ptr(),
-                    &mut s.nsec,
+                    dir: s.dir.as_mut_ptr(),
+                    nsec: &mut s.nsec,
                     tag,
                     pay,
-                    &mut *has_pay,
+                    has_pay: &mut *has_pay,
                     desc,
-                    &mut *has_desc,
+                    has_desc: &mut *has_desc,
                     cnt,
                     err,
-                )
+                })
             });
         }
     }
@@ -241,23 +254,23 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
         crate::try_status!(unsafe { finish_excl_section(s, err) });
     }
     crate::try_status!(unsafe {
-        sift_rs_f2a_emit_tail_sections(
+        sift_rs_f2a_emit_tail_sections(SiftRsF2aEmitTailSectionsArgs {
             out,
-            s.dir.as_mut_ptr(),
-            &mut s.nsec,
+            dir: s.dir.as_mut_ptr(),
+            nsec: &mut s.nsec,
             em,
-            &mut hdr,
-            s.nkeys,
-            s.nnodes,
-            if s.keydir.is_empty() {
+            hdr: &mut hdr,
+            nkeys: s.nkeys,
+            nnodes: s.nnodes,
+            keydir: if s.keydir.is_empty() {
                 ptr::null()
             } else {
                 s.keydir.as_ptr()
             },
-            s.keydir.len() as u32,
-            s.opt,
+            nkeydir: s.keydir.len() as u32,
+            opt: s.opt,
             err,
-        )
+        })
     });
     unsafe { stream_close(st, false) };
     SiftStatus::Ok

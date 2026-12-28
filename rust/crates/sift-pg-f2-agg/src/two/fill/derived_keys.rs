@@ -8,8 +8,8 @@ use crate::two::core::pg::sift_f2pg_two_ps_inspect;
 use core::ffi::c_void;
 use sift_abi::SiftErrBuf;
 use sift_f2_agg::two_preagg::derived_keys::{
-    ConstEqPred, DerivedKeySlotInput, const_entity_pred_matches, match_derived_key_slots,
-    plan_entity_key_match,
+    ConstEqPred, DerivedKeySlotInput, PlanEntityKeyMatchArgs, const_entity_pred_matches,
+    match_derived_key_slots, plan_entity_key_match,
 };
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr;
@@ -116,18 +116,18 @@ unsafe fn entity_key_matches(
         } else {
             -1
         };
-        let plan = plan_entity_key_match(
-            ext.mapping_entity_dim,
-            ext.lookup_dims,
-            key.src as u8,
-            key.dim,
-            dim.map_or(0, |d| d.mode),
-            dim.map_or(0, |d| d.null_safe),
-            dim.map_or(0, |d| d.nkeys),
-            fk_leaf,
-            fk_phys,
-            dlh_fk_leaf(h),
-        ) as u8;
+        let plan = plan_entity_key_match(PlanEntityKeyMatchArgs {
+            mapping_entity_dim: ext.mapping_entity_dim,
+            lookup_dims: ext.lookup_dims,
+            key_src: key.src as u8,
+            key_dim: key.dim,
+            dim_mode: dim.map_or(0, |d| d.mode),
+            dim_null_safe: dim.map_or(0, |d| d.null_safe),
+            dim_nkeys: dim.map_or(0, |d| d.nkeys),
+            fk_raw_leaf: fk_leaf,
+            fk_phys_leaf: fk_phys,
+            hdr_fk_leaf: dlh_fk_leaf(h),
+        }) as u8;
         if plan == 0 {
             return false;
         }

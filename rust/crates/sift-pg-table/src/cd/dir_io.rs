@@ -203,21 +203,35 @@ unsafe fn read_cdd_page_checked(
         ))
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCddirCovChunkTakeArgs<'a0, 'a1, 'a2, 'a3> {
+    pub rel: *mut HostRel,
+    pub blks: *const u32,
+    pub parts: *const CSiftColDeltaBatch,
+    pub n: c_int,
+    pub first_ord: u32,
+    pub cov_out: &'a0 mut *mut CSiftCdCoverage,
+    pub ncov_out: &'a1 mut u32,
+    pub take_out: &'a2 mut c_int,
+    pub err: &'a3 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_cddir_cov_chunk_take(
-    rel: *mut HostRel,
-    blks: *const u32,
-    parts: *const CSiftColDeltaBatch,
-    n: c_int,
-    first_ord: u32,
-    cov_out: &mut *mut CSiftCdCoverage,
-    ncov_out: &mut u32,
-    take_out: &mut c_int,
-    err: &mut SiftErrBuf,
+    SiftRsCddirCovChunkTakeArgs {
+        rel,
+        blks,
+        parts,
+        n,
+        first_ord,
+        cov_out,
+        ncov_out,
+        take_out,
+        err,
+    }: SiftRsCddirCovChunkTakeArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
             let payload_cap = sift_r3_cdd_page_payload_cap();
-            let mut take = n.min(SIFT_CDDIR_MAX_ENTRIES as c_int);
+            let mut take = n.min(SIFT_CDDIR_MAX_ENTRIES as i32);
             while take > 1 {
                 let mut ncov = 0u32;
                 let mut cov = ptr::null_mut();
@@ -244,16 +258,30 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
         crate::guard::run_ffi(err, _f)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCddirCovPromoteEntriesArgs<'a0, 'a1> {
+    pub head: u32,
+    pub n: c_int,
+    pub reader: *const CSiftColDeltaPageReader,
+    pub entries: *mut CSiftColDeltaDirEntry,
+    pub cov_out: &'a0 mut *mut CSiftCdCoverage,
+    pub ncov_out: &'a1 mut u32,
+    pub min_xid: *mut u64,
+    pub max_xid: *mut u64,
+    pub why_out: *mut *const c_char,
+}
 pub unsafe fn sift_rs_cddir_cov_promote_entries(
-    head: u32,
-    n: c_int,
-    reader: *const CSiftColDeltaPageReader,
-    entries: *mut CSiftColDeltaDirEntry,
-    cov_out: &mut *mut CSiftCdCoverage,
-    ncov_out: &mut u32,
-    min_xid: *mut u64,
-    max_xid: *mut u64,
-    why_out: *mut *const c_char,
+    SiftRsCddirCovPromoteEntriesArgs {
+        head,
+        n,
+        reader,
+        entries,
+        cov_out,
+        ncov_out,
+        min_xid,
+        max_xid,
+        why_out,
+    }: SiftRsCddirCovPromoteEntriesArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut page = vec![0u8; BLCKSZ];
@@ -308,7 +336,33 @@ pub unsafe fn sift_rs_cddir_cov_promote_entries(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsCddirReadDirChainArgs {
+    pub entries_out: *mut *mut CSiftColDeltaDirEntry,
+    pub cov_out: *mut *mut CSiftCdCoverage,
+    pub ncov_out: *mut u32,
+    pub cov_complete_out: *mut bool,
+    pub why_out: *mut *const c_char,
+}
+impl SiftRsCddirReadDirChainArgs {
+    #[inline(always)]
+    pub fn new(
+        entries_out: *mut *mut CSiftColDeltaDirEntry,
+        cov_out: *mut *mut CSiftCdCoverage,
+        ncov_out: *mut u32,
+        cov_complete_out: *mut bool,
+        why_out: *mut *const c_char,
+    ) -> Self {
+        Self {
+            entries_out,
+            cov_out,
+            ncov_out,
+            cov_complete_out,
+            why_out,
+        }
+    }
+}
+
 pub unsafe fn sift_rs_cddir_read_dir_chain(
     anchor_ptr: *const CSiftColDeltaAnchor,
     reader_ptr: *const CSiftColDeltaPageReader,
@@ -316,11 +370,13 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
     dir_blks_out: *mut *mut u32,
     ndir_out: *mut c_int,
     want_entries: bool,
-    entries_out: *mut *mut CSiftColDeltaDirEntry,
-    cov_out: *mut *mut CSiftCdCoverage,
-    ncov_out: *mut u32,
-    cov_complete_out: *mut bool,
-    why_out: *mut *const c_char,
+    SiftRsCddirReadDirChainArgs {
+        entries_out,
+        cov_out,
+        ncov_out,
+        cov_complete_out,
+        why_out,
+    }: SiftRsCddirReadDirChainArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (anchor, reader) = (&*anchor_ptr, &*reader_ptr);
@@ -410,7 +466,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
             p
         };
         *dir_blks_out = blks_pg;
-        *ndir_out = dir_blks.len() as c_int;
+        *ndir_out = dir_blks.len() as i32;
         if want_entries && !entries_out.is_null() {
             *entries_out = ent_ptr;
         }

@@ -35,7 +35,7 @@ pub unsafe extern "C" fn sift_agg_bq_plan_stage(
     s1_enter(
         batch::bq_plan_stage_entry,
         S1Io::handles([handle(root), handle(inp), handle(clause)]),
-    )[0] as c_int
+    )[0] as i32
 }
 pub unsafe extern "C" fn sift_agg_bq_plan_ok(
     root: *mut sift_abi::HostPlannerInfo,
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_agg_bq_clause_stage(
     s1_enter(
         batch::bq_clause_stage_entry,
         S1Io::handles([handle(inp), handle(clause)]),
-    )[0] as c_int
+    )[0] as i32
 }
 pub unsafe extern "C" fn sift_agg_bq_vx_stable(inp: *const c_void, quals: *const c_void) -> bool {
     s1_enter(
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_agg_bq_pg_clauses(
         S1Io::handles([handle(ix), handle(vqual)]),
     )[0] as usize as *mut c_void
 }
-fn open_batch(
+struct OpenBatchArgs {
     entry: fn(&mut S1Io) -> Result<(), SiftError>,
     cx: *mut c_void,
     q: *const c_void,
@@ -89,6 +89,18 @@ fn open_batch(
     arg: *mut c_void,
     ex: *const c_void,
     ord: bool,
+}
+fn open_batch(
+    OpenBatchArgs {
+        entry,
+        cx,
+        q,
+        inp,
+        col,
+        arg,
+        ex,
+        ord,
+    }: OpenBatchArgs,
 ) -> *mut c_void {
     let io =
         S1Io::handles([cx.cast_const(), q, inp, col, arg.cast_const(), ex]).ints([i64::from(ord)]);
@@ -103,7 +115,16 @@ pub unsafe extern "C" fn sift_agg_bq_open(
     ex: *const c_void,
     ord: bool,
 ) -> *mut c_void {
-    open_batch(batch::bq_open_entry, cx, q, inp, col, arg, ex, ord)
+    open_batch(OpenBatchArgs {
+        entry: batch::bq_open_entry,
+        cx,
+        q,
+        inp,
+        col,
+        arg,
+        ex,
+        ord,
+    })
 }
 pub unsafe extern "C" fn sift_agg_bq_uncast(quals: *const c_void) -> *mut c_void {
     s1_enter(batch::bq_uncast_entry, S1Io::handles([handle(quals)]))[0] as usize as *mut c_void
@@ -117,7 +138,16 @@ pub unsafe extern "C" fn sift_agg_bq_open_uncast(
     ex: *const c_void,
     ord: bool,
 ) -> *mut c_void {
-    open_batch(batch::bq_open_uncast_entry, cx, q, inp, col, arg, ex, ord)
+    open_batch(OpenBatchArgs {
+        entry: batch::bq_open_uncast_entry,
+        cx,
+        q,
+        inp,
+        col,
+        arg,
+        ex,
+        ord,
+    })
 }
 pub unsafe extern "C" fn sift_agg_bq_filter(bq: *mut c_void, bs: *mut c_void) {
     let _ = s1_enter(
@@ -147,7 +177,7 @@ pub unsafe extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32
         S1Io::handles([])
             .word(0, u64::from(opno))
             .word(1, u64::from(opfamily)),
-    )[0] as c_int
+    )[0] as i32
 }
 pub unsafe extern "C" fn sift_agg_qual_like_exact(pattern: *const c_void) -> bool {
     s1_enter(
@@ -229,7 +259,7 @@ pub unsafe extern "C" fn sift_agg_qual_plan_optional(
     unsafe {
         *iq_out = out[1] as usize as *mut c_void;
         *vq_out = out[2] as usize as *mut c_void;
-        *pn_out = out[3] as c_int;
+        *pn_out = out[3] as i32;
     }
     true
 }
@@ -323,7 +353,7 @@ pub unsafe extern "C" fn sift_agg_json_doc_att(
         eval::json_doc_att_entry,
         S1Io::handles([handle(rel), handle(e)]),
     );
-    unsafe { *att = r[1] as c_int };
+    unsafe { *att = r[1] as i32 };
     r[0] != 0
 }
 #[unsafe(no_mangle)]
@@ -373,7 +403,7 @@ pub unsafe extern "C" fn sift_agg_json_presence(
     s1_enter(
         eval::json_presence_entry,
         S1Io::handles([handle(rel), handle(clause)]),
-    )[0] as c_int
+    )[0] as i32
 }
 pub unsafe extern "C" fn sift_agg_values_exact(rel: *const c_void) -> bool {
     s1_enter(eval::values_exact_entry, S1Io::handles([handle(rel)]))[0] != 0

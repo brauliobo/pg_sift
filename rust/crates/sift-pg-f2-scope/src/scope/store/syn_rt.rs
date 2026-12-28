@@ -1,8 +1,9 @@
 use super::pack_open::sift_rs_f2b_scope_open_part;
 use super::pg_leaf::{
-    PartHdrPrefix, sift_host_pg_mcxt_delete, sift_pg_bms_add_member, sift_pg_col_meta_caps,
-    sift_pg_col_meta_tail_apply, sift_pg_mcxt_switch, sift_pg_page_col_meta, sift_pg_part_section,
-    sift_pg_rel_and_store_meta, sift_pg_seg_corrupt,
+    PartHdrPrefix, SiftPgColMetaTailApplyArgs, SiftPgRelAndStoreMetaArgs, sift_host_pg_mcxt_delete,
+    sift_pg_bms_add_member, sift_pg_col_meta_caps, sift_pg_col_meta_tail_apply,
+    sift_pg_mcxt_switch, sift_pg_page_col_meta, sift_pg_part_section, sift_pg_rel_and_store_meta,
+    sift_pg_seg_corrupt,
 };
 use super::plan_synopsis::{CPlanSynopsisBuildRaw, CPlanSynopsisKeyRow, CScopePlanSynopsis};
 use super::{INVALID_BLOCK_NUMBER, SIFT_SCOPE_CHUNK_BYTES};
@@ -40,6 +41,7 @@ use sift_f2_wire::synopses::{
     SIFT_SSYN_HAS_EM_DAY_MASKS, SIFT_SSYN_HAS_ENTITY_MONTH, SiftScopeLayoutRollup,
     SiftScopePlanSynopsisHdr,
 };
+use sift_pg_base::zero::FromZeros;
 const SIFT_F25_SCOPE_SYNOPSIS: u64 = 1u64 << 61;
 const SIFT_META_TAIL_SYNOPSIS_MASK: u64 = (1u64 << 53) | (1u64 << 60) | (1u64 << 61);
 #[repr(C)]
@@ -100,7 +102,7 @@ pub(crate) unsafe fn ctree_verify_part(
             return crate::guard::run_ffi(err, || sift_rs_f2b_dj_verify(rel, part));
         }
         let part_gen = (*part.cast::<PartHdrPrefix>()).part_gen;
-        let mut m: SiftScopeMetaC = core::mem::zeroed();
+        let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
         let mut opened = false;
         crate::try_status!(crate::guard::run_ffi(err, || {
             sift_rs_f2b_scope_open_part(rel, part, (&raw mut m).cast::<c_void>(), 0, &mut opened)
@@ -392,32 +394,32 @@ pub(crate) unsafe fn syn_apply(
 ) -> SiftStatus {
     unsafe {
         if !has_syn {
-            return sift_pg_col_meta_tail_apply(
+            return sift_pg_col_meta_tail_apply(SiftPgColMetaTailApplyArgs {
                 page,
-                SIFT_F25_SCOPE_SYNOPSIS,
-                SIFT_META_TAIL_SYNOPSIS_MASK,
-                ptr::null_mut(),
-                0,
-                0,
-                0,
+                compat_bit: SIFT_F25_SCOPE_SYNOPSIS,
+                mask: SIFT_META_TAIL_SYNOPSIS_MASK,
+                data: ptr::null_mut(),
+                len: 0,
+                crc_off: 0,
+                crc_from: 0,
                 err,
-            );
+            });
         }
         let (m, mut out) = (&*sift_pg_page_col_meta(page), *syn);
         out.hdr.derived_link_gen = m.derived_link_gen;
         out.hdr.derived_link_blk = m.derived_link_blk;
         out.hdr.nderived_links = m.nderived_links;
         out.hdr.covered_base_rows = m.total_rows;
-        sift_pg_col_meta_tail_apply(
+        sift_pg_col_meta_tail_apply(SiftPgColMetaTailApplyArgs {
             page,
-            SIFT_F25_SCOPE_SYNOPSIS,
-            SIFT_META_TAIL_SYNOPSIS_MASK,
-            (&raw mut out).cast::<c_void>(),
-            syn_bytes,
+            compat_bit: SIFT_F25_SCOPE_SYNOPSIS,
+            mask: SIFT_META_TAIL_SYNOPSIS_MASK,
+            data: (&raw mut out).cast::<c_void>(),
+            len: syn_bytes,
             crc_off,
             crc_from,
             err,
-        )
+        })
     }
 }
 pub(crate) unsafe fn syn_links_match(
@@ -460,37 +462,53 @@ pub(crate) unsafe fn syn_tail_check(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SynFillLayoutApplyArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) _owner: *mut c_void,
+    pub(crate) store: *const c_void,
+    pub(crate) time_leaf: i32,
+    pub(crate) syn_ptr: *const CScopePlanSynopsis,
+    pub(crate) dims_layout_ptr: *mut CSiftF2ScopeLayout,
+    pub(crate) has_base_bins: &'a0 mut bool,
+    pub(crate) base_bins_ptr: *mut SiftScopeBaseBinsC,
+    pub(crate) summary_gen: &'a1 mut u64,
+    pub(crate) topk: &'a2 mut i32,
+    pub(crate) rings: &'a3 mut *mut c_void,
+    pub(crate) ok_out: *mut bool,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 pub(crate) unsafe fn syn_fill_layout_apply(
-    rel: *mut HostRel,
-    _owner: *mut c_void,
-    store: *const c_void,
-    time_leaf: i32,
-    syn_ptr: *const CScopePlanSynopsis,
-    dims_layout_ptr: *mut CSiftF2ScopeLayout,
-    has_base_bins: &mut bool,
-    base_bins_ptr: *mut SiftScopeBaseBinsC,
-    summary_gen: &mut u64,
-    topk: &mut i32,
-    rings: &mut *mut c_void,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SynFillLayoutApplyArgs {
+        rel,
+        _owner,
+        store,
+        time_leaf,
+        syn_ptr,
+        dims_layout_ptr,
+        has_base_bins,
+        base_bins_ptr,
+        summary_gen,
+        topk,
+        rings,
+        ok_out,
+        err,
+    }: SynFillLayoutApplyArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
         let mut loc = CRelFileLocator::default();
         let (mut shash, mut thash, mut is_tbl, mut ncols) = (0u64, 0u32, false, 0i32);
         let mut cols_ptr = ptr::null();
-        sift_pg_rel_and_store_meta(
+        sift_pg_rel_and_store_meta(SiftPgRelAndStoreMetaArgs {
             rel,
             store,
-            &mut loc,
-            &mut shash,
-            &mut thash,
-            &mut is_tbl,
-            &mut ncols,
-            &mut cols_ptr,
-        );
+            loc_out: &mut loc,
+            schema_hash_out: &mut shash,
+            tbl_schema_hash_out: &mut thash,
+            is_table_out: &mut is_tbl,
+            ncols_out: &mut ncols,
+            cols_out: &mut cols_ptr,
+        });
         let (syn, layout) = (&*syn_ptr, &mut *dims_layout_ptr);
         if syn.hdr.link_hdr.base_relnumber != loc.rel_number
             || syn.hdr.link_hdr.base_spc_oid != loc.spc_oid

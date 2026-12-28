@@ -1,20 +1,36 @@
 use super::*;
 use sift_pg_base::guard::opt_slice;
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct PartEncodeSchemaImplArgs {
+    pub(crate) out: *mut CStringInfoData,
+    pub(crate) nc: c_int,
+    pub(crate) cols: *const CColIn,
+    pub(crate) kinds: *const c_int,
+    pub(crate) sort_cols: *const u16,
+    pub(crate) sort_flags: *const u8,
+    pub(crate) nsort: c_int,
+    pub(crate) promos: *const CColPromo,
+    pub(crate) npromo: c_int,
+    pub(crate) col_ids: *const CPartColIdentity,
+    pub(crate) ncol_ids: c_int,
+    pub(crate) has_defaults: bool,
+    pub(crate) defaults_stamp: u32,
+}
 pub(crate) fn part_encode_schema_impl(
-    out: *mut CStringInfoData,
-    nc: c_int,
-    cols: *const CColIn,
-    kinds: *const c_int,
-    sort_cols: *const u16,
-    sort_flags: *const u8,
-    nsort: c_int,
-    promos: *const CColPromo,
-    npromo: c_int,
-    col_ids: *const CPartColIdentity,
-    ncol_ids: c_int,
-    has_defaults: bool,
-    defaults_stamp: u32,
+    PartEncodeSchemaImplArgs {
+        out,
+        nc,
+        cols,
+        kinds,
+        sort_cols,
+        sort_flags,
+        nsort,
+        promos,
+        npromo,
+        col_ids,
+        ncol_ids,
+        has_defaults,
+        defaults_stamp,
+    }: PartEncodeSchemaImplArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         if ncol_ids != 0 && ncol_ids != nc {
@@ -97,7 +113,7 @@ pub(crate) fn part_encode_schema_impl(
                 if p.kind != SIFT_PROMO_NONE {
                     append(
                         (p as *const CColPromo).cast(),
-                        core::mem::size_of::<CColPromo>() as c_int,
+                        core::mem::size_of::<CColPromo>() as i32,
                         &mut eb,
                     )?;
                 }
@@ -107,7 +123,7 @@ pub(crate) fn part_encode_schema_impl(
             pad8(&mut eb)?;
             append(
                 col_ids.cast(),
-                ncol_ids * core::mem::size_of::<CPartColIdentity>() as c_int,
+                ncol_ids * core::mem::size_of::<CPartColIdentity>() as i32,
                 &mut eb,
             )?;
         }
@@ -188,8 +204,8 @@ pub(super) fn part_promos(
             };
             if !dict.is_null() {
                 let skip_dist = dict_enc_n(dict) <= SIFT_PAG_DIST_BM_BITS as u32
-                    && sift_preagg_decl_distinct(decl.cast(), c as c_int);
-                let skip_dim = sift_preagg_decl_dim(decl.cast(), c as c_int);
+                    && sift_preagg_decl_distinct(decl.cast(), c as i32);
+                let skip_dim = sift_preagg_decl_dim(decl.cast(), c as i32);
                 let skip_index = crate::f2::storage::part::skip_build::needs_dict_bitset(
                     rows.skip_decl,
                     c,
@@ -419,28 +435,28 @@ pub unsafe fn sift_r3_rows_granule_len(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftR3GranuleSummarizeArgs {
+    pub(crate) g: u32,
+    pub(crate) cnt: c_int,
+    pub(crate) nc: c_int,
+    pub(crate) gi: *const CGranuleIn,
+    pub(crate) gcols: *const CColIn,
+    pub(crate) rec: *const c_char,
+    pub(crate) gd: *mut CGranuleDesc,
+    pub(crate) tix: *mut CTidIndexEntry,
+    pub(crate) tid_end: *mut u32,
+    pub(crate) zones_out: *mut CZone,
+    pub(crate) zone_stride: usize,
+    pub(crate) range_types: *const u32,
+    pub(crate) time_col: c_int,
+    pub(crate) tstride_off: *mut u32,
+    pub(crate) xmin: *const u32,
+    pub(crate) cmin: *const u32,
+    pub(crate) dicts: *const *const c_void,
+    pub(crate) st: *mut CGranuleSummaryState,
+}
 pub(crate) fn sift_r3_granule_summarize(
-    g: u32,
-    cnt: c_int,
-    nc: c_int,
-    gi: *const CGranuleIn,
-    gcols: *const CColIn,
-    rec: *const c_char,
-    gd: *mut CGranuleDesc,
-    tix: *mut CTidIndexEntry,
-    tid_end: *mut u32,
-    zones_out: *mut CZone,
-    zone_stride: usize,
-    range_types: *const u32,
-    time_col: c_int,
-    tstride_off: *mut u32,
-    xmin: *const u32,
-    cmin: *const u32,
-    dicts: *const *const c_void,
-    st: *mut CGranuleSummaryState,
-) -> Result<(), sift_host::SiftError> {
-    granule_summarize_impl(
+    SiftR3GranuleSummarizeArgs {
         g,
         cnt,
         nc,
@@ -459,19 +475,53 @@ pub(crate) fn sift_r3_granule_summarize(
         cmin,
         dicts,
         st,
-    )
+    }: SiftR3GranuleSummarizeArgs,
+) -> Result<(), sift_host::SiftError> {
+    granule_summarize_impl(GranuleSummarizeImplArgs {
+        g,
+        cnt,
+        nc,
+        gi,
+        gcols,
+        rec,
+        gd,
+        tix,
+        tid_end,
+        zones_out,
+        zone_stride,
+        range_types,
+        time_col,
+        tstride_off,
+        xmin,
+        cmin,
+        dicts,
+        st,
+    })
 }
 pub use self::part_add_tstride_section_impl as sift_r3_part_add_tstride_section;
 pub(crate) use self::part_encode_schema_impl as sift_r3_part_encode_schema;
+#[derive(Debug)]
+pub struct SiftR3PartWriteRowsArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub part_id: u32,
+    pub part_gen: u64,
+    pub level: u16,
+    pub tier: c_int,
+    pub rows: *const c_void,
+    pub memory: *mut *mut c_void,
+    pub out: *mut CPartDesc,
+}
 pub unsafe fn sift_r3_part_write_rows(
-    rel: *mut sift_abi::HostRel,
-    part_id: u32,
-    part_gen: u64,
-    level: u16,
-    tier: c_int,
-    rows: *const c_void,
-    memory: *mut *mut c_void,
-    out: *mut CPartDesc,
+    SiftR3PartWriteRowsArgs {
+        rel,
+        part_id,
+        part_gen,
+        level,
+        tier,
+        rows,
+        memory,
+        out,
+    }: SiftR3PartWriteRowsArgs,
 ) -> Result<(), sift_host::SiftError> {
     let d = write_rows_impl(rel, part_id, part_gen, level, tier, rows, memory)?;
     unsafe { *out = d };

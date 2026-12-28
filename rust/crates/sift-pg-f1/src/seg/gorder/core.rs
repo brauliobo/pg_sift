@@ -1,6 +1,9 @@
 use crate::common::align8;
 use crate::seg::core::seg_read_impl;
-use crate::seg::gorder::exports::{sift_rs_seg_gord_pos_head, sift_rs_seg_gord_seek_fill};
+use crate::seg::gorder::exports::{
+    SiftRsSegGordPosHeadArgs, SiftRsSegGordSeekFillArgs, sift_rs_seg_gord_pos_head,
+    sift_rs_seg_gord_seek_fill,
+};
 use crate::seg::gorder::sub::{seg_gord_dirent_impl, seg_gord_gat_impl, seg_gord_leaf_impl};
 use crate::seg::probe::{probe_close_impl, probe_key_impl, probe_ok_impl, probe_open_impl};
 use crate::seg::{
@@ -8,7 +11,8 @@ use crate::seg::{
     SiftColSegmentC, cgord_anchor_bytes, cgord_anchors, cgord_chunk_rows, seg_corrupt,
 };
 use crate::table::col::gorder::dec::{
-    sift_cgord_decode, sift_cgord_decode_addrs, sift_cgord_decode_compact, sift_cgord_decode_keys,
+    SiftCgordDecodeAddrsArgs, SiftCgordDecodeArgs, SiftCgordDecodeCompactArgs, sift_cgord_decode,
+    sift_cgord_decode_addrs, sift_cgord_decode_compact, sift_cgord_decode_keys,
     sift_cgord_group_bounds,
 };
 use crate::table::col::gorder::read::{sift_cgord_grp_span, sift_cgord_grp_unpack};
@@ -19,6 +23,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) unsafe fn gord_leaf(
     seg: *mut SiftColSegmentC,
@@ -178,24 +183,24 @@ pub(crate) unsafe fn compact_load(
         let anc = cgord_anchor_bytes(nan) as usize;
         let mut raw = vec![0u8; front + anc + SIFT_COL_PAD];
         seg_read_impl(seg, g.at + u64::from(d.off), front + anc, raw.as_mut_ptr())?;
-        let ok = sift_cgord_decode_compact(
-            (*seg).mcxt,
-            raw.as_ptr(),
-            d.klen,
-            raw.as_ptr().add(klen8),
-            d.alen,
-            d.pad,
+        let ok = sift_cgord_decode_compact(SiftCgordDecodeCompactArgs {
+            _mcxt: (*seg).mcxt,
+            kb: raw.as_ptr(),
+            klen: d.klen,
+            ab: raw.as_ptr().add(klen8),
+            alen: d.alen,
+            pad: d.pad,
             m,
-            d.first,
-            m,
-            if keys {
+            first: d.first,
+            w: m,
+            kmin: if keys {
                 buf.kmin.as_mut_ptr()
             } else {
                 ptr::null_mut()
             },
-            &mut buf.sh,
-            buf.addr.as_mut_ptr(),
-        );
+            sh: &mut buf.sh,
+            addr: buf.addr.as_mut_ptr(),
+        });
         buf.exact.fill(0);
         let bounds_ok = !keys
             || nan == 0
@@ -282,7 +287,7 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
         let d = seg_gord_dirent_impl(seg, g, col, c)?;
         let m = cgord_chunk_rows(&(*g).hdr, c);
         if (d.pad & SIFT_CGORD_COMPACT) != 0 {
-            let mut all: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
+            let mut all: Box<SiftCGOrdBufC> = Box::new(FromZeros::new_zeroed());
             compact_all(seg, g, col, c, &d, &mut all)?;
             let take = w.min(m) as usize;
             ptr::copy_nonoverlapping(all.key.as_ptr(), key, take);
@@ -291,7 +296,17 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
         }
         if (d.pad & SIFT_CGORD_POS) != 0 {
             let mut out_n = 0u32;
-            sift_rs_seg_gord_pos_head(seg, &*g, col, c, &d, w, key, addr, &mut out_n)?;
+            sift_rs_seg_gord_pos_head(SiftRsSegGordPosHeadArgs {
+                seg,
+                g: &*g,
+                col,
+                c,
+                d: &d,
+                w,
+                key,
+                addr,
+                out: &mut out_n,
+            })?;
             return Ok(out_n);
         }
         let klen8 = align8(d.klen as usize);
@@ -303,19 +318,19 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
             klen8 + alen8,
             buf.as_mut_ptr(),
         )?;
-        let ok = sift_cgord_decode(
-            (*seg).mcxt,
-            buf.as_ptr(),
-            d.klen,
-            buf.as_ptr().add(klen8),
-            d.alen,
-            d.pad,
+        let ok = sift_cgord_decode(SiftCgordDecodeArgs {
+            mcxt: (*seg).mcxt,
+            kb: buf.as_ptr(),
+            klen: d.klen,
+            ab: buf.as_ptr().add(klen8),
+            alen: d.alen,
+            pad: d.pad,
             m,
-            d.first,
+            first: d.first,
             w,
             key,
             addr,
-        );
+        });
         if !ok {
             return Err(seg_corrupt(format!(
                 "The global order of leaf {col} has a malformed chunk {c}."
@@ -326,15 +341,27 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
         Ok(take)
     }
 }
+pub(crate) struct GordWindowArgs<'a0, 'a1, 'a2> {
+    pub(crate) seg: *mut SiftColSegmentC,
+    pub(crate) g: &'a0 GOrdLeafC,
+    pub(crate) col: c_int,
+    pub(crate) c: u32,
+    pub(crate) d: &'a1 SiftCGOrdDirC,
+    pub(crate) p: u32,
+    pub(crate) w: u32,
+    pub(crate) buf: &'a2 mut SiftCGOrdBufC,
+}
 pub(crate) unsafe fn gord_window(
-    seg: *mut SiftColSegmentC,
-    g: &GOrdLeafC,
-    col: c_int,
-    c: u32,
-    d: &SiftCGOrdDirC,
-    p: u32,
-    w: u32,
-    buf: &mut SiftCGOrdBufC,
+    GordWindowArgs {
+        seg,
+        g,
+        col,
+        c,
+        d,
+        p,
+        w,
+        buf,
+    }: GordWindowArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let at = c * g.hdr.crows;
@@ -365,17 +392,17 @@ pub(crate) unsafe fn gord_window(
             gord_decoded(e);
             buf.cm = e;
         }
-        let ok = sift_cgord_decode_addrs(
-            (*seg).mcxt,
-            raw.as_ptr().add(klen8),
-            d.alen,
-            d.pad,
+        let ok = sift_cgord_decode_addrs(SiftCgordDecodeAddrsArgs {
+            _mcxt: (*seg).mcxt,
+            ab: raw.as_ptr().add(klen8),
+            alen: d.alen,
+            pad: d.pad,
             m,
-            buf.key.as_ptr(),
-            &mut a0,
-            e,
-            buf.addr.as_mut_ptr(),
-        );
+            key: buf.key.as_ptr(),
+            a0: &mut a0,
+            a1: e,
+            addr: buf.addr.as_mut_ptr(),
+        });
         if !ok {
             return Err(seg_corrupt(format!(
                 "The global order of leaf {col} has a malformed chunk {c}."
@@ -419,7 +446,16 @@ pub(crate) unsafe fn gord_fill_impl(
             return Ok(());
         }
         if (d.pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
-            return sift_rs_seg_gord_seek_fill(seg, g, col, c, &d, p, w, buf);
+            return sift_rs_seg_gord_seek_fill(SiftRsSegGordSeekFillArgs {
+                seg,
+                g,
+                col,
+                c,
+                dr: &d,
+                p,
+                w,
+                buf,
+            });
         }
         if w == u32::MAX {
             buf.at = c * crows;
@@ -439,7 +475,16 @@ pub(crate) unsafe fn gord_fill_impl(
             buf.kn = buf.cm;
             return Ok(());
         }
-        gord_window(seg, &*g, col, c, &d, p, w, buf)
+        gord_window(GordWindowArgs {
+            seg,
+            g: &*g,
+            col,
+            c,
+            d: &d,
+            p,
+            w,
+            buf,
+        })
     }
 }
 pub(crate) unsafe fn seg_gord_grp_read_impl(
@@ -584,15 +629,27 @@ pub(crate) unsafe fn cseg_gorder_range_impl(
         Ok(())
     }
 }
+pub(crate) struct CsegGorderGroupAtImplArgs {
+    pub(crate) seg: *mut SiftColSegmentC,
+    pub(crate) col: c_int,
+    pub(crate) gi: u32,
+    pub(crate) group: *mut i64,
+    pub(crate) vs: *mut u32,
+    pub(crate) ve: *mut u32,
+    pub(crate) ns: *mut u32,
+    pub(crate) ne: *mut u32,
+}
 pub(crate) unsafe fn cseg_gorder_group_at_impl(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    gi: u32,
-    group: *mut i64,
-    vs: *mut u32,
-    ve: *mut u32,
-    ns: *mut u32,
-    ne: *mut u32,
+    CsegGorderGroupAtImplArgs {
+        seg,
+        col,
+        gi,
+        group,
+        vs,
+        ve,
+        ns,
+        ne,
+    }: CsegGorderGroupAtImplArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;

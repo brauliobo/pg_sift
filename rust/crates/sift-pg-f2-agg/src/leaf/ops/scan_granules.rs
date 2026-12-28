@@ -14,6 +14,7 @@ use core::ptr;
 use sift_abi::{HostF2Scan, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_base::abi::SIFT_CDCOL_IS_NULL;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_CDCOL_HAS_TAG;
@@ -265,21 +266,37 @@ pub(crate) unsafe fn sift_f2e_pg_lg_nrows(lg: *const c_void) -> c_int {
     let a = unsafe { leaf::preaggregate::SiftLazyGranule::new(lg.cast_mut()).query() };
     a.index1
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2ePgBridgeLoadTidsArgs<'a0, 'a1, 'a2> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) cd_map: *const c_void,
+    pub(crate) g: u32,
+    pub(crate) lg: *mut c_void,
+    pub(crate) v: *const c_void,
+    pub(crate) dg: *const c_void,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) tids: *mut u64,
+    pub(crate) dead: *mut u64,
+    pub(crate) n_out: &'a0 mut c_int,
+    pub(crate) bytes_out: &'a1 mut u64,
+    pub(crate) any_dead_out: &'a2 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2e_pg_bridge_load_tids(
-    rel: *mut HostRel,
-    cd_map: *const c_void,
-    g: u32,
-    lg: *mut c_void,
-    v: *const c_void,
-    dg: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    tids: *mut u64,
-    dead: *mut u64,
-    n_out: &mut c_int,
-    bytes_out: &mut u64,
-    any_dead_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftF2ePgBridgeLoadTidsArgs {
+        rel,
+        cd_map,
+        g,
+        lg,
+        v,
+        dg,
+        snap,
+        tids,
+        dead,
+        n_out,
+        bytes_out,
+        any_dead_out,
+        err,
+    }: SiftF2ePgBridgeLoadTidsArgs<'_, '_, '_>,
 ) {
     *bytes_out = 0;
     *any_dead_out = false;
@@ -441,19 +458,33 @@ pub(crate) unsafe fn sift_f2e_pg_pull_image_view(
         poison: a.arg0.cast(),
     };
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2ePgPullImageFinishArgs {
+    pub(crate) p: *mut c_void,
+    pub(crate) g: c_int,
+    pub(crate) n: u32,
+    pub(crate) total: u32,
+    pub(crate) doc_valid: *mut u64,
+    pub(crate) blocks: *mut u32,
+    pub(crate) lengths: *mut u32,
+    pub(crate) offsets: *mut u32,
+    pub(crate) data: *mut c_void,
+    pub(crate) valid: *mut u64,
+    pub(crate) child_type: u32,
+}
 pub(crate) unsafe fn sift_f2e_pg_pull_image_finish(
-    p: *mut c_void,
-    g: c_int,
-    n: u32,
-    total: u32,
-    doc_valid: *mut u64,
-    blocks: *mut u32,
-    lengths: *mut u32,
-    offsets: *mut u32,
-    data: *mut c_void,
-    valid: *mut u64,
-    child_type: u32,
+    SiftF2ePgPullImageFinishArgs {
+        p,
+        g,
+        n,
+        total,
+        doc_valid,
+        blocks,
+        lengths,
+        offsets,
+        data,
+        valid,
+        child_type,
+    }: SiftF2ePgPullImageFinishArgs,
 ) {
     let _a = unsafe {
         leaf::preaggregate::Grp {
@@ -491,7 +522,7 @@ pub(crate) unsafe fn sift_f2e_pg_pull_read_and_patch_images(
     if unsafe { rd.call(err) } != SiftStatus::Ok || gm.is_null() {
         return;
     }
-    let mut it: CSiftColDeltaPatchIter = unsafe { core::mem::zeroed() };
+    let mut it: CSiftColDeltaPatchIter = FromZeros::new_zeroed();
     let mut init = leaf::preaggregate::ColDeltaPatchesOf::new(leaf + 1, (&raw mut it).cast(), gm);
     unsafe { init.call(err) };
     loop {

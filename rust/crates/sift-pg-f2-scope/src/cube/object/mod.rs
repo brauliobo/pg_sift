@@ -17,28 +17,35 @@ use crate::f2::cube::abi::{
     SIFT_SMETA_LIST_MEAS, SIFT_SMETA_MAP_MEAS, SIFT_SMETA_META_MAGIC, SIFT_SMETA_MULTI_TOPK,
     SIFT_SMETA_NATIVE_V3, SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_OPEN_LAZY_TOPK,
     SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE, SIFT_SMETA_VAR_TOPK, SIFT_TOPK_COMPACT_GRANS,
-    SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayTableC,
-    SiftScopeDimDescC, SiftScopeDimsMetaHdrC, SiftScopeGranRefC, SiftScopeL0SliceEntryC,
-    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopeMonthCellC,
-    SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopePartMapEntryC, SiftScopeRollupDefC,
-    SiftScopeSecEntryC, SiftScopeSectionC, SiftScopeTopKDescC, SiftScopeTopKEntryWideC,
-    SiftScopeTrailerC, SiftScopeYearCellC, sift_f2a_base_bins_read, sift_f2a_bytes_read,
-    sift_f2a_bytes_view, sift_f2a_call_void_cb, sift_f2a_colz_require_lz4,
-    sift_f2a_l2_month_dir_off, sift_f2a_list_meas_read, sift_f2a_map_meas_read,
-    sift_f2a_mcxt_delete, sift_f2a_mcxt_switch, sift_f2a_member_hash, sift_f2a_mpost_check,
-    sift_f2a_pck2_check, sift_f2a_scope_key_cube_mask, sift_f2a_scope_key_year_cube_mask,
-    sift_f2a_scope_node_cube_needs, sift_f2a_scope_slice_cube_needs, sift_f2a_topk_read_blocks_fn,
-    sift_f2a_v3_key_cube_needs, sift_f2a_v3_key_dayrange_cube, sift_f2a_v3_key_days_cubes,
-    sift_f2a_v3_key_is_part_local, sift_f2a_v3_key_year_cube,
+    SiftF2aScopeNodeCubeNeedsArgs, SiftF2aV3KeyDaysCubesArgs, SiftMeasMaskC, SiftScopeCubeAccC,
+    SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeDimDescC, SiftScopeDimsMetaHdrC,
+    SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
+    SiftScopeMetaHeaderC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopeNeedMaskC,
+    SiftScopePartMapEntryC, SiftScopeRollupDefC, SiftScopeSecEntryC, SiftScopeSectionC,
+    SiftScopeTopKDescC, SiftScopeTopKEntryWideC, SiftScopeTrailerC, SiftScopeYearCellC,
+    sift_f2a_base_bins_read, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_call_void_cb,
+    sift_f2a_colz_require_lz4, sift_f2a_l2_month_dir_off, sift_f2a_list_meas_read,
+    sift_f2a_map_meas_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_switch, sift_f2a_member_hash,
+    sift_f2a_mpost_check, sift_f2a_pck2_check, sift_f2a_scope_key_cube_mask,
+    sift_f2a_scope_key_year_cube_mask, sift_f2a_scope_node_cube_needs,
+    sift_f2a_scope_slice_cube_needs, sift_f2a_topk_read_blocks_fn, sift_f2a_v3_key_cube_needs,
+    sift_f2a_v3_key_dayrange_cube, sift_f2a_v3_key_days_cubes, sift_f2a_v3_key_is_part_local,
+    sift_f2a_v3_key_year_cube,
 };
 use crate::f2::cube::cube::{scope_month_of, sift_smonth_free, sift_smonth_init};
-use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_ext, sift_rs_f2a_scube_read_needs};
-use crate::f2::cube::dayblock::{
-    sift_rs_f2a_dayblock_unpack_days, sift_rs_f2a_dayblock_unpack_mask, sift_rs_f2a_l1_days_read,
-    sift_rs_f2a_smonth_from_days, sift_scope_day_of, sift_scope_day_start, sift_scope_month_start,
-    sift_scope_year_of, sift_sday_free, sift_sday_init,
+use crate::f2::cube::cubewire::{
+    SiftRsF2aScubeReadExtArgs, SiftRsF2aScubeReadNeedsArgs, sift_rs_f2a_scube_read_ext,
+    sift_rs_f2a_scube_read_needs,
 };
-use crate::f2::cube::dayblock_sparse::sift_rs_f2a_dayblock_sparse_key_walk;
+use crate::f2::cube::dayblock::{
+    SiftRsF2aDayblockUnpackDaysArgs, sift_rs_f2a_dayblock_unpack_days,
+    sift_rs_f2a_dayblock_unpack_mask, sift_rs_f2a_l1_days_read, sift_rs_f2a_smonth_from_days,
+    sift_scope_day_of, sift_scope_day_start, sift_scope_month_start, sift_scope_year_of,
+    sift_sday_free, sift_sday_init,
+};
+use crate::f2::cube::dayblock_sparse::{
+    SiftRsF2aDayblockSparseKeyWalkArgs, sift_rs_f2a_dayblock_sparse_key_walk,
+};
 use crate::f2::cube::native_v3::{sift_rs_f2a_v3_gidx_part, sift_rs_f2a_v3_meta_open};
 use crate::f2::cube::ring_io::sift_rs_f2a_scope_topk_open_blocks;
 use crate::f2::cube::route::sift_rs_f2a_ent_route_check;
@@ -46,7 +53,7 @@ use crate::f2::cube::wire::{WireCurC, wire_unzig};
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, align_of, size_of};
+use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod gidx;
@@ -64,9 +71,10 @@ pub use meta::{
     sift_rs_f2a_scope_meta_open_range, sift_rs_f2a_scope_root_ordinal,
 };
 pub use query::{
-    sift_rs_f2a_scope_key_dayrange_cube_stored, sift_rs_f2a_scope_key_days_cubes_stored,
-    sift_rs_f2a_scope_key_year_cube, sift_rs_f2a_scope_key_year_cube_mask_stored,
-    sift_rs_f2a_scope_node_cube, sift_rs_f2a_scope_slice_cube,
+    SiftRsF2aScopeKeyDaysCubesStoredArgs, sift_rs_f2a_scope_key_dayrange_cube_stored,
+    sift_rs_f2a_scope_key_days_cubes_stored, sift_rs_f2a_scope_key_year_cube,
+    sift_rs_f2a_scope_key_year_cube_mask_stored, sift_rs_f2a_scope_node_cube,
+    sift_rs_f2a_scope_slice_cube,
 };
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 const SIFT_PAIR_CKPT_V2_HDR_SIZE: u64 = 48;
@@ -222,16 +230,29 @@ unsafe fn part_at(
         )
     }
 }
-unsafe fn resolve_off64(
-    sec: &SiftScopeSectionC,
+struct ResolveOff64Args<'a0, 'a1> {
+    sec: &'a0 SiftScopeSectionC,
     table_off: u64,
     count: u32,
     rec_sz: u64,
     id: u32,
     lo: u32,
     is_off64: bool,
-    out: &mut u64,
+    out: &'a1 mut u64,
     err: *mut SiftErrBuf,
+}
+unsafe fn resolve_off64(
+    ResolveOff64Args {
+        sec,
+        table_off,
+        count,
+        rec_sz,
+        id,
+        lo,
+        is_off64,
+        out,
+        err,
+    }: ResolveOff64Args<'_, '_>,
 ) -> SiftStatus {
     let val = if is_off64 {
         let (hi_off, mut hi) = (
@@ -257,17 +278,17 @@ pub unsafe fn sift_rs_f2a_scope_l0_cube_off(
 ) -> SiftStatus {
     unsafe {
         let (mr, sr) = (&*m, &*slice);
-        resolve_off64(
-            &mr.l0,
-            mr.slices_off,
-            mr.hdr.nl0_slices,
-            size_of::<SiftScopeL0SliceEntryC>() as u64,
-            slice_id,
-            sr.cube_off,
-            mr.l0_off64,
-            &mut *(out),
+        resolve_off64(ResolveOff64Args {
+            sec: &mr.l0,
+            table_off: mr.slices_off,
+            count: mr.hdr.nl0_slices,
+            rec_sz: size_of::<SiftScopeL0SliceEntryC>() as u64,
+            id: slice_id,
+            lo: sr.cube_off,
+            is_off64: mr.l0_off64,
+            out: &mut *(out),
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_rs_f2a_scope_l1_base(
@@ -278,17 +299,17 @@ pub unsafe fn sift_rs_f2a_scope_l1_base(
 ) -> SiftStatus {
     unsafe {
         let (mr, nr) = (&*m, &*n);
-        resolve_off64(
-            &mr.l1,
-            mr.nodes_off,
-            mr.hdr.nl1_nodes,
-            size_of::<SiftScopeL1NodeC>() as u64,
-            nr.node_id,
-            nr.ref_off,
-            (nr.flags & SIFT_L1_REL_OFF) != 0,
-            &mut *(out),
+        resolve_off64(ResolveOff64Args {
+            sec: &mr.l1,
+            table_off: mr.nodes_off,
+            count: mr.hdr.nl1_nodes,
+            rec_sz: size_of::<SiftScopeL1NodeC>() as u64,
+            id: nr.node_id,
+            lo: nr.ref_off,
+            is_off64: (nr.flags & SIFT_L1_REL_OFF) != 0,
+            out: &mut *(out),
             err,
-        )
+        })
     }
 }
 fn section_find(
@@ -361,15 +382,27 @@ unsafe fn footer_read(
         Ok(*recs_off >= *pool)
     }
 }
+pub(crate) struct FooterOpenArgs<'a0, 'a1, 'a2> {
+    pub(crate) s: &'a0 SiftScopeSectionC,
+    pub(crate) expect: u32,
+    pub(crate) rec_size: u64,
+    pub(crate) off: &'a1 mut u64,
+    pub(crate) lazy: bool,
+    pub(crate) expect_hi: bool,
+    pub(crate) out_hi: Option<&'a2 mut bool>,
+    pub(crate) err: *mut SiftErrBuf,
+}
 unsafe fn footer_open(
-    s: &SiftScopeSectionC,
-    expect: u32,
-    rec_size: u64,
-    off: &mut u64,
-    lazy: bool,
-    expect_hi: bool,
-    out_hi: Option<&mut bool>,
-    err: *mut SiftErrBuf,
+    FooterOpenArgs {
+        s,
+        expect,
+        rec_size,
+        off,
+        lazy,
+        expect_hi,
+        out_hi,
+        err,
+    }: FooterOpenArgs<'_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     if !lazy {
         let (mut cnt, mut pool, mut hi) = (0u32, 0u64, false);

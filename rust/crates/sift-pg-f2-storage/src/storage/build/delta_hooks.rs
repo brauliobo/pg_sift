@@ -24,7 +24,6 @@ use crate::f2::storage::root::entry::{
 };
 use crate::host::sift_maint_objects;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::{
     SIFT_F2_FMT_2_4, SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNFROZEN,
@@ -32,6 +31,7 @@ use sift_abi::format::{
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 const SIFT_F24_COMPAT_LATEST: c_int = 1;
 #[repr(C)]
 struct CCompactResult {
@@ -52,28 +52,44 @@ struct CCompactResult {
     nparts_out: c_int,
     promoted: bool,
 }
+sift_pg_base::from_zeros!(CCompactResult);
 use sift_pg_base::pg::externs::{sift_dead_rewrite_pct, sift_format_write_ceiling};
 unsafe extern "C" {
     static sift_format_24_compat: c_int;
 }
 use crate::f2::storage::compact::runner::f2cv_op::sift_transform_has_preagg;
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2dCompactJoinOutputsTryArgs {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub out: *mut u8,
+    pub slots: *const c_int,
+    pub n: c_int,
+    pub spec: *const sift_pg_base::abi::CSiftPartSpec,
+    pub cut: *const c_void,
+    pub bounds_hold: bool,
+    pub horizon: u64,
+    pub res: *mut u8,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_f2d_compact_join_outputs_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    out: *mut u8,
-    slots: *const c_int,
-    mut n: c_int,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    cut: *const c_void,
-    bounds_hold: bool,
-    horizon: u64,
-    res: *mut u8,
-    err: *mut SiftErrBuf,
+    SiftF2dCompactJoinOutputsTryArgs {
+        rel,
+        part_id,
+        out,
+        slots,
+        mut n,
+        spec,
+        cut,
+        bounds_hold,
+        horizon,
+        res,
+        err,
+    }: SiftF2dCompactJoinOutputsTryArgs,
 ) -> SiftStatus {
     unsafe {
-        let mut joined: CSiftPartDesc = zeroed();
-        let mut result: CCompactResult = zeroed();
+        let mut joined: CSiftPartDesc = FromZeros::new_zeroed();
+        let mut result: CCompactResult = FromZeros::new_zeroed();
         let mut done = false;
         {
             let _sc = match ScratchCx::enter(c"sift compact output join".as_ptr(), err) {
@@ -99,22 +115,24 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                             done_cur: &mut bool|
              -> SiftStatus {
                 crate::f2::storage::compact::runner::sift_rs_compact_join_parts(
-                    rel,
-                    part_id,
-                    at.as_ptr(),
-                    cnt,
-                    spec,
-                    cut,
-                    bounds_hold,
-                    horizon,
-                    false,
-                    allow_micro,
-                    given_p,
-                    ngiven_p,
-                    core::ptr::from_mut(res_cur).cast(),
-                    core::ptr::from_mut(joined_cur).cast(),
-                    done_cur,
-                    &mut *err,
+                    crate::f2::storage::compact::runner::SiftRsCompactJoinPartsArgs {
+                        rel,
+                        part_id,
+                        at: at.as_ptr(),
+                        n: cnt,
+                        spec,
+                        cut,
+                        bounds_hold,
+                        horizon,
+                        keep_level: false,
+                        allow_micro,
+                        rel_ext: given_p,
+                        nrel: ngiven_p,
+                        res: core::ptr::from_mut(res_cur).cast(),
+                        out: core::ptr::from_mut(joined_cur).cast(),
+                        joined_out: done_cur,
+                        err: &mut *err,
+                    },
                 )
             };
             sift_pg_base::try_status!(try_join(
@@ -127,7 +145,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
             ));
             if !done && n > 2 {
                 ngiven = 0;
-                result = zeroed();
+                result = FromZeros::new_zeroed();
                 sift_pg_base::try_status!(try_join(
                     n - 1,
                     &mut given,
@@ -226,24 +244,44 @@ unsafe fn w4b_mixed_time_nulls(
         Ok(mixed)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2dCompactJoinScratchTryArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub at_in: *const *const c_void,
+    pub n: c_int,
+    pub spec_p: *const sift_pg_base::abi::CSiftPartSpec,
+    pub cut_p: *const c_void,
+    pub bounds_hold: bool,
+    pub horizon: u64,
+    pub keep_level: bool,
+    pub allow_micro: bool,
+    pub rel_ext: *mut *mut CExtent,
+    pub nrel: *mut c_int,
+    pub res_p: *mut u8,
+    pub out_p: *mut u8,
+    pub joined_out: *mut bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2d_compact_join_scratch_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    at_in: *const *const c_void,
-    n: c_int,
-    spec_p: *const sift_pg_base::abi::CSiftPartSpec,
-    cut_p: *const c_void,
-    bounds_hold: bool,
-    horizon: u64,
-    keep_level: bool,
-    allow_micro: bool,
-    rel_ext: *mut *mut CExtent,
-    nrel: *mut c_int,
-    res_p: *mut u8,
-    out_p: *mut u8,
-    joined_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2dCompactJoinScratchTryArgs {
+        rel,
+        part_id,
+        at_in,
+        n,
+        spec_p,
+        cut_p,
+        bounds_hold,
+        horizon,
+        keep_level,
+        allow_micro,
+        rel_ext,
+        nrel,
+        res_p,
+        out_p,
+        joined_out,
+        err,
+    }: SiftF2dCompactJoinScratchTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *joined_out = false;
@@ -397,19 +435,21 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         };
         let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::part::sift_r3_part_write_joined(
-                rel,
-                part_id as u32,
-                res.new_gen,
-                out_level,
-                src.as_ptr().cast(),
-                sorted.as_ptr().cast(),
-                n,
-                freeze,
-                spec.preagg_decl,
-                kll.cast(),
-                &mut ngranules,
-                &mut writer_bytes,
-                out_p.cast(),
+                crate::f2::storage::granule::part::SiftR3PartWriteJoinedArgs {
+                    rel,
+                    part_id: part_id as u32,
+                    part_gen: res.new_gen,
+                    level: out_level,
+                    src: src.as_ptr().cast(),
+                    sdesc: sorted.as_ptr().cast(),
+                    n,
+                    freeze,
+                    preagg_decl: spec.preagg_decl,
+                    kll: kll.cast(),
+                    granules_out: &mut ngranules,
+                    writer_bytes_out: &mut writer_bytes,
+                    out: out_p.cast(),
+                },
             )
         });
         sift_pg_base::try_status!(st);

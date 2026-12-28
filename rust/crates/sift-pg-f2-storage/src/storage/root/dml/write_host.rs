@@ -11,8 +11,9 @@ use crate::f2::storage::part::base::sift_part_section;
 use crate::f2::storage::root::dml::heap_probe::HeapVisibilityProbe;
 use crate::f2::storage::root::dml::prims::sift_f2s3_wr_apply_del_bulk_try;
 use crate::f2::storage::root::dml::write::{
-    sift_f2s3_vac_stat_bump_rs, sift_f2s3_write_apply_probe_hits_rs,
-    sift_f2s3_write_plan_gran_runs_rs, sift_f2s3_write_should_probe_part_rs,
+    SiftF2s3WriteApplyProbeHitsRsArgs, sift_f2s3_vac_stat_bump_rs,
+    sift_f2s3_write_apply_probe_hits_rs, sift_f2s3_write_plan_gran_runs_rs,
+    sift_f2s3_write_should_probe_part_rs,
 };
 use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_switch;
 pub(super) use crate::host::CIndexBulkDeleteResult;
@@ -25,6 +26,7 @@ use sift_f2_part::probe_write::{GranuleScanRunC, PendDelRecC, ProbeDeadHitC};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct WrApplyCtx {
     rel: *mut HostRel,
@@ -36,16 +38,16 @@ unsafe extern "C" fn wr_apply_probe_cb(arg: *mut c_void, hits: *const ProbeDeadH
     unsafe {
         let ctx = &*arg.cast::<WrApplyCtx>();
         let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_write_apply_probe_hits_rs(
-            ctx.rel,
-            ctx.spec,
-            ctx.stats,
-            ctx.slots.as_ptr(),
-            ctx.slots.len() as c_int,
-            hits,
+        let st = sift_f2s3_write_apply_probe_hits_rs(SiftF2s3WriteApplyProbeHitsRsArgs {
+            rel: ctx.rel,
+            spec: ctx.spec,
+            stats: ctx.stats,
+            slots: ctx.slots.as_ptr(),
+            nslots: ctx.slots.len() as i32,
+            hits_in: hits,
             nhits,
-            &mut eb,
-        );
+            err: &mut eb,
+        });
         if st != SiftStatus::Ok {
             crate::f2::storage::abi::sift_pg_raise_status(ctx.rel.cast(), st, &eb);
         }
@@ -85,20 +87,22 @@ impl WrDeadBuf {
             if self.recs.is_empty() {
                 return Ok(());
             }
-            let n = self.recs.len() as c_int;
+            let n = self.recs.len() as i32;
             let fold = !self.use_probe;
             if fold {
                 let mut out_n = 0;
                 crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-                    self.rel,
-                    (*self.entry).part_id,
-                    (*self.entry).key_lo.as_ptr(),
-                    ptr::null(),
-                    self.recs.as_ptr().cast(),
-                    n,
-                    true,
-                    self.spec,
-                    &mut out_n,
+                    crate::storage::l0::del::delete::SiftR3DelBulkRangeArgs {
+                        rel: self.rel,
+                        part_id: (*self.entry).part_id,
+                        key_lo: (*self.entry).key_lo.as_ptr(),
+                        key_hi: ptr::null(),
+                        recs_in: self.recs.as_ptr().cast(),
+                        n_in: n,
+                        fold: true,
+                        spec: self.spec,
+                        out_resolved: &mut out_n,
+                    },
                 )?;
                 (*self.stats).tuples_removed += f64::from(n);
                 (*self.stats).num_index_tuples -= f64::from(n);
@@ -371,20 +375,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                         }
                         let rbg = RbDrop(rb);
                         sift_pg_base::guard::host_out(false, |output, eb| {
-                            crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full(
-                                rel,
-                                (*e).part_id,
-                                l0_head,
-                                rbg.0.cast(),
-                                spec,
-                                ptr::null_mut(),
-                                0,
-                                ptr::null(),
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                output,
-                                eb,
-                            )
+                            crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full(rel, (*e).part_id, l0_head, rbg.0.cast(), spec, ptr::null_mut(), crate::f2::storage::l0::ops::slab::append::SiftR3L0SlabReadFullArgs { tid: 0, want_cols: ptr::null(), pages: ptr::null_mut(), npages: ptr::null_mut(), out: output, err: eb })
                         })?;
                         let nr = (*rbg.0).n.max(0) as usize;
                         tids.extend_from_slice(core::slice::from_raw_parts((*rbg.0).tid, nr));
@@ -408,22 +399,22 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             for p_idx in 0..(np.max(0) as usize) {
                 let d = parts.add(p_idx).cast::<CSiftPartDesc>();
                 sift_f2s3_chk_mcxt_switch(part_cx);
-                let live = wr_offer_part_rs(
+                let live = wr_offer_part_rs(WrOfferPartRsArgs {
                     rel,
                     e,
                     d,
                     cb,
                     cb_state,
-                    &mut dead,
-                    env.probe.as_mut(),
+                    dead: &mut dead,
+                    probe: env.probe.as_mut(),
                     dirty_vm,
                     rm,
                     sparse_tids,
                     sparse_ntids,
                     use_sparse,
                     probe_all,
-                    bg,
-                )?;
+                    batch_granules: bg,
+                })?;
                 if validate {
                     scanned += live;
                     f2e_vac_progress(scanned);
@@ -437,15 +428,17 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 let mut out_n = 0;
                 {
                     crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-                        rel,
-                        (*e).part_id,
-                        (*e).key_lo.as_ptr(),
-                        ptr::null(),
-                        ptr::null(),
-                        0,
-                        true,
-                        spec,
-                        &mut out_n,
+                        crate::storage::l0::del::delete::SiftR3DelBulkRangeArgs {
+                            rel,
+                            part_id: (*e).part_id,
+                            key_lo: (*e).key_lo.as_ptr(),
+                            key_hi: ptr::null(),
+                            recs_in: ptr::null(),
+                            n_in: 0,
+                            fold: true,
+                            spec,
+                            out_resolved: &mut out_n,
+                        },
                     )
                 }?;
             }
@@ -462,15 +455,14 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn wr_offer_part_rs(
+struct WrOfferPartRsArgs<'a0, 'a1> {
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
     cb: *const c_void,
     cb_state: *mut c_void,
-    dead: &mut WrDeadBuf,
-    mut probe: Option<&mut HeapVisibilityProbe>,
+    dead: &'a0 mut WrDeadBuf,
+    probe: Option<&'a1 mut HeapVisibilityProbe>,
     dirty_vm: *const c_void,
     rm: *mut c_void,
     sparse_tids: *const u64,
@@ -478,6 +470,24 @@ unsafe fn wr_offer_part_rs(
     use_sparse: bool,
     probe_all: bool,
     batch_granules: u32,
+}
+unsafe fn wr_offer_part_rs(
+    WrOfferPartRsArgs {
+        rel,
+        e,
+        d,
+        cb,
+        cb_state,
+        dead,
+        mut probe,
+        dirty_vm,
+        rm,
+        sparse_tids,
+        sparse_ntids,
+        use_sparse,
+        probe_all,
+        batch_granules,
+    }: WrOfferPartRsArgs<'_, '_>,
 ) -> Result<u64, SiftError> {
     unsafe {
         let probe_part =
@@ -679,7 +689,7 @@ unsafe fn wr_offer_part_rs(
                     let nd = if m.is_null() { 0 } else { (*m).ndead };
                     let fast = (m.is_null() || nd == 0) && o.rm.is_null();
                     let mut mv: crate::f2::manifest::col_delta_idx::CSiftCdRemapCursor =
-                        core::mem::zeroed();
+                        FromZeros::new_zeroed();
                     if !fast {
                         crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_cursor_init(
                             &mut mv, o.rm, o.gen_v, g,
@@ -719,14 +729,16 @@ unsafe fn wr_offer_part_rs(
             };
             let io_mode = if dead.use_probe { 0 } else { 2 }; // SIFT_IOS_FULL_SEQ : SIFT_IOS_MAINT_SEQ
             crate::f2::storage::granule::part::read_tids::sift_r3_part_visit_tids(
-                rel,
-                part,
-                dir,
-                run.g0,
-                run.count,
-                io_mode,
-                visit_collect_cb,
-                (&raw mut vc).cast(),
+                crate::f2::storage::granule::part::read_tids::SiftR3PartVisitTidsArgs {
+                    rel,
+                    part,
+                    dir,
+                    g0: run.g0,
+                    n: run.count,
+                    mode: io_mode,
+                    visit: visit_collect_cb,
+                    arg: (&raw mut vc).cast(),
+                },
             )?;
             wr_check_tids_cb(cb, cb_state, &vc.tids, dead, probe_part)?;
             dead.drain_pending(probe.as_deref_mut())?;

@@ -24,6 +24,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::externs::sift_pg_tranche_new;
 use sift_pg_base::pg::externs::sift_pg_tranche_register;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 const PG_CACHE_LINE: usize = 128;
 const MC_NAME: &core::ffi::CStr = c"sift_shm_mc_2";
 const MC_TABLE_SIZE: usize = 1_126_784;
@@ -185,6 +186,7 @@ struct McSlotC {
     delta: CSiftManifestEntryDelta,
     _tail: [u8; SIFT_MC_SLOT_SIZE - 40 - core::mem::size_of::<CSiftManifestEntryDelta>()],
 }
+sift_pg_base::from_zeros!(McSlotC);
 const _: () = {
     assert!(core::mem::size_of::<McSlotC>() == SIFT_MC_SLOT_SIZE);
     assert!(core::mem::offset_of!(McSlotC, hdr_out) == 16);
@@ -266,7 +268,7 @@ pub(crate) unsafe fn combine_submit_try(
                 apply_unlocked: false,
             };
             let mut cctx = McDynCtx { publish, ctx };
-            let mut req: McSlotC = core::mem::zeroed();
+            let mut req: McSlotC = FromZeros::new_zeroed();
             req.locator = loc;
             req.delta = *d;
             let q_val = qpin[1] as *mut u8;

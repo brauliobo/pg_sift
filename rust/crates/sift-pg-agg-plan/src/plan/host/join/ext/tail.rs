@@ -62,15 +62,28 @@ pub fn mem_alloc(a: *mut c_void, b: *mut c_void, value0: u64) -> Result<*mut c_v
         value0,
     )?)
 }
+#[derive(Debug)]
+pub struct ScopeRouteBuildArgs {
+    pub a: *mut c_void,
+    pub b: *mut c_void,
+    pub value0: u64,
+    pub value1: u64,
+    pub value2: *mut c_void,
+    pub value3: *mut c_void,
+    pub value4: *mut c_void,
+    pub value5: *mut c_void,
+}
 pub fn scope_route_build(
-    a: *mut c_void,
-    b: *mut c_void,
-    value0: u64,
-    value1: u64,
-    value2: *mut c_void,
-    value3: *mut c_void,
-    value4: *mut c_void,
-    value5: *mut c_void,
+    ScopeRouteBuildArgs {
+        a,
+        b,
+        value0,
+        value1,
+        value2,
+        value3,
+        value4,
+        value5,
+    }: ScopeRouteBuildArgs,
 ) -> Result<*mut c_void, SiftError> {
     Ok(invoke::ptr_ptr_ptr_u32_int_ptr_ptr_ptr_ptr(
         sift_agg_scope_route_build as *mut c_void,
@@ -99,17 +112,32 @@ pub fn scope_route_explain_choice(
     operations::scope_exec(&mut ap)?;
     Ok(ap.u[0])
 }
+#[derive(Debug)]
+pub struct ScopeRouteProbeArgs {
+    pub a: *mut c_void,
+    pub b: *mut c_void,
+    pub value0: *mut c_void,
+    pub value1: *mut c_void,
+    pub value2: *mut c_void,
+    pub value3: u64,
+    pub value4: u64,
+    pub value5: *mut c_void,
+    pub value6: *mut c_void,
+    pub value7: *mut c_void,
+}
 pub fn scope_route_probe(
-    a: *mut c_void,
-    b: *mut c_void,
-    value0: *mut c_void,
-    value1: *mut c_void,
-    value2: *mut c_void,
-    value3: u64,
-    value4: u64,
-    value5: *mut c_void,
-    value6: *mut c_void,
-    value7: *mut c_void,
+    ScopeRouteProbeArgs {
+        a,
+        b,
+        value0,
+        value1,
+        value2,
+        value3,
+        value4,
+        value5,
+        value6,
+        value7,
+    }: ScopeRouteProbeArgs,
 ) -> Result<u64, SiftError> {
     Ok({
         let mut ap = SiftApArgs::default();
@@ -134,7 +162,7 @@ pub fn scope_route_probe(
         if ap.u[0] != 0 {
             unsafe {
                 if !value5.is_null() {
-                    *value5.cast::<c_int>() = ap.u[1] as i64 as c_int;
+                    *value5.cast::<c_int>() = ap.u[1] as i64 as i32;
                 }
                 if !value6.is_null() {
                     *value6.cast::<u64>() = ap.u[2];

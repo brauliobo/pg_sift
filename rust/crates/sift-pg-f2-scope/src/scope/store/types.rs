@@ -1,6 +1,12 @@
 use crate::f2::cube::abi::SiftScopePoolC;
+pub(crate) use crate::scope::store::pg::bridge::scan::{
+    SiftPgBridgeCoverageArgs, SiftPgScanPartsNewArgs,
+};
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::gate_scope_lookup;
+pub(crate) use crate::scope::store::pg::part_manifest::{
+    SiftPgDerivedTailTakeExtentsArgs, SiftPgManifestCommitScopesArgs, SiftPgPartMoveTailGuardedArgs,
+};
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::sift_pg_scan_pair_fold;
 pub(crate) use crate::scope::store::pg::{
@@ -315,3 +321,12 @@ pub(crate) unsafe fn enter_temp_mcxt_vac(
     }
     Ok((cx.cast(), old.cast()))
 }
+
+sift_pg_base::from_zeros!(CSourcePage);
+
+sift_pg_base::from_zeros!(CManifestRead);
+sift_pg_base::from_zeros!(CScopeCursor);
+sift_pg_base::from_zeros!(CScopeWrite);
+sift_pg_base::from_zeros!(CScopeObjectOutput);
+sift_pg_base::from_zeros!(CScopeInputPart);
+sift_pg_base::from_zeros!(CGenMap);

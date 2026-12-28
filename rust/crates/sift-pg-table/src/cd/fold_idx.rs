@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_fold_idx_info(
             *ngranules_out = idx.inner.ngranules(g);
         }
         if !npages_out.is_null() {
-            *npages_out = idx.inner.npages() as c_int;
+            *npages_out = idx.inner.npages() as i32;
         }
         if !part_gen_out.is_null() {
             *part_gen_out = idx.inner.part_gen(g);
@@ -235,21 +235,38 @@ pub type FoldCollectRecTryFn = unsafe fn(
     hdr: *const SiftColDeltaEntryHdr,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsFoldIdxGranCollectArgs<'a0> {
+    pub x: *const SiftRsFoldIdx,
+    pub gen_idx: c_int,
+    pub granule_id: u32,
+    pub win_hi: u32,
+    pub npages: c_int,
+    pub nrecords: u32,
+    pub tid_remap_only: bool,
+    pub collector: *mut CSiftColDeltaCollector,
+    pub page_read_try: FoldPageReadTryFn,
+    pub page_fn: *mut c_void,
+    pub page_ctx: *mut c_void,
+    pub collect_rec_try: FoldCollectRecTryFn,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_fold_idx_gran_collect(
-    x: *const SiftRsFoldIdx,
-    gen_idx: c_int,
-    granule_id: u32,
-    win_hi: u32,
-    npages: c_int,
-    nrecords: u32,
-    tid_remap_only: bool,
-    collector: *mut CSiftColDeltaCollector,
-    page_read_try: FoldPageReadTryFn,
-    page_fn: *mut c_void,
-    page_ctx: *mut c_void,
-    collect_rec_try: FoldCollectRecTryFn,
-    err: &mut SiftErrBuf,
+    SiftRsFoldIdxGranCollectArgs {
+        x,
+        gen_idx,
+        granule_id,
+        win_hi,
+        npages,
+        nrecords,
+        tid_remap_only,
+        collector,
+        page_read_try,
+        page_fn,
+        page_ctx,
+        collect_rec_try,
+        err,
+    }: SiftRsFoldIdxGranCollectArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         {
@@ -270,7 +287,7 @@ pub unsafe fn sift_rs_fold_idx_gran_collect(
                         page_read_try(
                             page_fn,
                             page_ctx,
-                            i as c_int,
+                            i as i32,
                             &mut first_seq,
                             &mut nrec,
                             &mut pg,
@@ -418,21 +435,38 @@ pub unsafe fn sift_rs_fold_apply_row_tids(gm: *const CSiftColDeltaGranMap, tids:
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsFoldIdxGranBuildArgs<'a0> {
+    pub x: *mut SiftRsFoldIdx,
+    pub gen_idx: c_int,
+    pub granule_id: u32,
+    pub win_hi: u32,
+    pub npages: c_int,
+    pub nrecords: u32,
+    pub tid_remap_only: bool,
+    pub page_read_try: FoldPageReadTryFn,
+    pub page_fn: *mut c_void,
+    pub page_ctx: *mut c_void,
+    pub collect_rec_try: FoldCollectRecTryFn,
+    pub gm_out: *mut *const CSiftColDeltaGranMap,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_fold_idx_gran_build(
-    x: *mut SiftRsFoldIdx,
-    gen_idx: c_int,
-    granule_id: u32,
-    win_hi: u32,
-    npages: c_int,
-    nrecords: u32,
-    tid_remap_only: bool,
-    page_read_try: FoldPageReadTryFn,
-    page_fn: *mut c_void,
-    page_ctx: *mut c_void,
-    collect_rec_try: FoldCollectRecTryFn,
-    gm_out: *mut *const CSiftColDeltaGranMap,
-    err: &mut SiftErrBuf,
+    SiftRsFoldIdxGranBuildArgs {
+        x,
+        gen_idx,
+        granule_id,
+        win_hi,
+        npages,
+        nrecords,
+        tid_remap_only,
+        page_read_try,
+        page_fn,
+        page_ctx,
+        collect_rec_try,
+        gm_out,
+        err,
+    }: SiftRsFoldIdxGranBuildArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         use crate::host::{sift_col_delta_collector_free, sift_rs_col_delta_collector_new};
@@ -449,7 +483,7 @@ pub unsafe fn sift_rs_fold_idx_gran_build(
                     host_call(|eb| {
                         sift_pg_base::guard::run_ffi(eb, || sift_rs_col_delta_collector_new(&mut c))
                     })?;
-                    let st2 = sift_rs_fold_idx_gran_collect(
+                    let st2 = sift_rs_fold_idx_gran_collect(SiftRsFoldIdxGranCollectArgs {
                         x,
                         gen_idx,
                         granule_id,
@@ -457,13 +491,13 @@ pub unsafe fn sift_rs_fold_idx_gran_build(
                         npages,
                         nrecords,
                         tid_remap_only,
-                        c,
+                        collector: c,
                         page_read_try,
                         page_fn,
                         page_ctx,
                         collect_rec_try,
-                        &mut eb,
-                    );
+                        err: &mut eb,
+                    });
                     if st2 != SiftStatus::Ok {
                         sift_col_delta_collector_free(c);
                         return Err(host_err(st2, &eb));

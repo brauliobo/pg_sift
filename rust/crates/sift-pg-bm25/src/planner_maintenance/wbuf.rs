@@ -19,8 +19,8 @@ pub(super) use sift_abi::pg::BLCKSZ;
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::wbuf_codec::{WbufTermSize, wbuf_fit_piece, wbuf_terms_pos_inlineable};
 use sift_bm25::wbuf_read::{
-    SIFT_WBUF_WIDE_WORDS, WbufPackTerm, wbuf_accum_recs_fields, wbuf_build_wide_bloom,
-    wbuf_pack_piece_into,
+    SIFT_WBUF_WIDE_WORDS, WbufPackPieceIntoArgs, WbufPackTerm, wbuf_accum_recs_fields,
+    wbuf_build_wide_bloom, wbuf_pack_piece_into,
 };
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_LANES;
@@ -221,14 +221,16 @@ pub(super) fn lock_open_tail(
     h: &mut WbufHint,
 ) -> Result<(i32, i32), SiftError> {
     loop {
-        host_status!(pg_check_interrupts)?;
+        unsafe { host_status!(pg_check_interrupts) }?;
         if h.seg_gen == 0 {
             let mut cfg = SiftAnalyzerConfig::default();
-            host_status!(
-                crate::dispatch::io::pg_analyzer_cfg_from_index,
-                index,
-                &raw mut cfg
-            )?;
+            unsafe {
+                host_status!(
+                    crate::dispatch::io::pg_analyzer_cfg_from_index,
+                    index,
+                    &raw mut cfg
+                )
+            }?;
             let fmt = new_format(index)?;
             let r = write_buffer::open_lane(
                 index,
@@ -248,20 +250,37 @@ pub(super) fn lock_open_tail(
         h.seg_gen = 0;
     }
 }
+pub(super) struct PagePutPieceArgs<'a0, 'a1> {
+    pub(super) page_ptr: *mut c_void,
+    pub(super) pdata: *mut u8,
+    pub(super) used: usize,
+    pub(super) format: u16,
+    pub(super) tid: [u16; 3],
+    pub(super) dl: u32,
+    pub(super) fdl: &'a0 [u16],
+    pub(super) cont: bool,
+    pub(super) terms: &'a1 [SiftTermFreq],
+    pub(super) termbytes: usize,
+    pub(super) store_pos: bool,
+    pub(super) posbytes: u32,
+    pub(super) has_empty: bool,
+}
 pub(super) unsafe fn page_put_piece(
-    page_ptr: *mut c_void,
-    pdata: *mut u8,
-    used: usize,
-    format: u16,
-    tid: [u16; 3],
-    dl: u32,
-    fdl: &[u16],
-    cont: bool,
-    terms: &[SiftTermFreq],
-    termbytes: usize,
-    store_pos: bool,
-    posbytes: u32,
-    has_empty: bool,
+    PagePutPieceArgs {
+        page_ptr,
+        pdata,
+        used,
+        format,
+        tid,
+        dl,
+        fdl,
+        cont,
+        terms,
+        termbytes,
+        store_pos,
+        posbytes,
+        has_empty,
+    }: PagePutPieceArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let nf = if cont { 0 } else { fdl.len() };
@@ -293,19 +312,19 @@ pub(super) unsafe fn page_put_piece(
                 pos: pb,
             });
         }
-        let sz = wbuf_pack_piece_into(
-            out,
-            tid,
-            dl as u16,
+        let sz = wbuf_pack_piece_into(WbufPackPieceIntoArgs {
+            dst: out,
+            tid_words: tid,
+            dl: dl as u16,
             fdl,
             cont,
-            &pack_terms,
-            termbytes,
+            terms: &pack_terms,
+            term_bytes: termbytes,
             store_pos,
-            posbytes,
+            pos_bytes: posbytes,
             has_empty,
-            &mut ph.bloom,
-        );
+            bloom: &mut ph.bloom,
+        });
         if !cont {
             ph.ndocs += 1;
             ph.sum_dl += dl;
@@ -339,21 +358,21 @@ pub(crate) fn fill_piece_cb(
         let a = &*arg.cast::<PieceFill>();
         if a.place {
             let tslice = opt_slice(a.terms, a.n);
-            page_put_piece(
-                cp,
+            page_put_piece(PagePutPieceArgs {
+                page_ptr: cp,
                 pdata,
                 used,
-                a.format,
-                a.tid,
-                a.dl,
-                &a.fdl[..a.nfields],
-                a.cont,
-                tslice,
-                a.termbytes,
-                a.store_pos,
-                a.posbytes,
-                a.has_empty,
-            )?;
+                format: a.format,
+                tid: a.tid,
+                dl: a.dl,
+                fdl: &a.fdl[..a.nfields],
+                cont: a.cont,
+                terms: tslice,
+                termbytes: a.termbytes,
+                store_pos: a.store_pos,
+                posbytes: a.posbytes,
+                has_empty: a.has_empty,
+            })?;
             if a.spans {
                 (*pdata.cast::<WbufPageHdr>()).flags |= SIFT_WBUFPAGE_SPANS;
             }
@@ -366,15 +385,27 @@ pub(crate) fn fill_piece_cb(
         Ok(())
     }
 }
+pub(super) struct AppendRecsArgs<'a0, 'a1> {
+    pub(super) page_ptr: *mut c_void,
+    pub(super) pdata: *mut u8,
+    pub(super) used: usize,
+    pub(super) format: u16,
+    pub(super) recs: &'a0 [u8],
+    pub(super) ndocs: u32,
+    pub(super) sum_dl: u32,
+    pub(super) bloom: &'a1 [u64; 4],
+}
 pub(super) fn append_recs(
-    page_ptr: *mut c_void,
-    pdata: *mut u8,
-    used: usize,
-    format: u16,
-    recs: &[u8],
-    ndocs: u32,
-    sum_dl: u32,
-    bloom: &[u64; 4],
+    AppendRecsArgs {
+        page_ptr,
+        pdata,
+        used,
+        format,
+        recs,
+        ndocs,
+        sum_dl,
+        bloom,
+    }: AppendRecsArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::guard::write_slice(pdata.add(used), recs.as_ref());
@@ -413,9 +444,16 @@ pub(crate) fn fill_stage_cb(
             }
         }
         let recs = opt_slice(f.recs, f.bytes);
-        append_recs(
-            np, np_data, np_used, f.format, recs, f.ndocs, f.sum_dl, &f.bloom,
-        )
+        append_recs(AppendRecsArgs {
+            page_ptr: np,
+            pdata: np_data,
+            used: np_used,
+            format: f.format,
+            recs,
+            ndocs: f.ndocs,
+            sum_dl: f.sum_dl,
+            bloom: &f.bloom,
+        })
     }
 }
 pub(super) fn term_sizes(terms: &[SiftTermFreq]) -> Vec<WbufTermSize> {
@@ -428,15 +466,27 @@ pub(super) fn term_sizes(terms: &[SiftTermFreq]) -> Vec<WbufTermSize> {
         })
         .collect()
 }
-fn write_doc(
+struct WriteDocArgs<'a0, 'a1, 'a2> {
     index: *mut sift_abi::HostRel,
-    h: &WbufHint,
+    h: &'a0 WbufHint,
     lane: i32,
-    mut cur: i32,
+    cur: i32,
     tid: [u16; 3],
-    terms: &[SiftTermFreq],
+    terms: &'a1 [SiftTermFreq],
     dl: u32,
-    fdl: &[u16],
+    fdl: &'a2 [u16],
+}
+fn write_doc(
+    WriteDocArgs {
+        index,
+        h,
+        lane,
+        mut cur,
+        tid,
+        terms,
+        dl,
+        fdl,
+    }: WriteDocArgs<'_, '_, '_>,
 ) -> Result<(bool, u32), SiftError> {
     let sizes = term_sizes(terms);
     let max_rec = SIFT_PAGE_PAYLOAD - HDR_FIELD;
@@ -477,21 +527,21 @@ fn write_doc(
         if fit.count == rem as i32 {
             let ed = host::edit_page(u64::from(h.format), i64::from(cur))?;
             unsafe {
-                page_put_piece(
-                    ed.page,
-                    ed.data.cast(),
-                    ed.used as usize,
-                    h.format,
+                page_put_piece(PagePutPieceArgs {
+                    page_ptr: ed.page,
+                    pdata: ed.data.cast(),
+                    used: ed.used as usize,
+                    format: h.format,
                     tid,
                     dl,
                     fdl,
-                    !first,
-                    &terms[i..],
-                    fit.term_bytes,
+                    cont: !first,
+                    terms: &terms[i..],
+                    termbytes: fit.term_bytes,
                     store_pos,
-                    fit.pos_bytes,
-                    fit.has_empty,
-                )?;
+                    posbytes: fit.pos_bytes,
+                    has_empty: fit.has_empty,
+                })?;
             }
             write_buffer::end_edit(index, ed.edit)?;
             break;
@@ -533,18 +583,18 @@ fn write_doc(
                 );
             }
         }
-        let lr = write_buffer::link_lane(
+        let lr = write_buffer::link_lane(write_buffer::LinkLaneArgs {
             index,
-            (&raw mut pa).cast(),
-            h.seg_gen,
-            u64::from(h.hdr),
-            hs as u64,
-            u64::from(lim),
-            i64::from(lane),
-            i64::from(cur),
-            false,
+            arg: (&raw mut pa).cast(),
+            generation: h.seg_gen,
+            header: u64::from(h.hdr),
+            size: hs as u64,
+            block: u64::from(lim),
+            lane: i64::from(lane),
+            buffer: i64::from(cur),
+            staged: false,
             crossed,
-        )?;
+        })?;
         cur = lr.buffer as i32;
         crossed = lr.crossed;
         if place {
@@ -567,7 +617,16 @@ pub(super) fn wbuf_append(
     unsafe {
         let mut hint = *get_hint(index)?;
         let (buf, lane) = lock_open_tail(index, &mut hint)?;
-        let (crossed, tail) = write_doc(index, &hint, lane, buf, tid, terms, dl, fdl)?;
+        let (crossed, tail) = write_doc(WriteDocArgs {
+            index,
+            h: &hint,
+            lane,
+            cur: buf,
+            tid,
+            terms,
+            dl,
+            fdl,
+        })?;
         hint.tail[lane as usize] = tail;
         *get_hint(index)? = hint;
         Ok(crossed)

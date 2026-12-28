@@ -351,18 +351,20 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
 ) -> bool {
     planner_entry(|| {
         let res = run_cte_readers_raise_alike_rs(
-            t.cast::<PgNode>(),
-            ow.cast::<PgNode>(),
-            c.cast::<PgNode>(),
-            fc,
-            pr,
-            mc,
-            sq.cast::<PgNode>(),
-            fw,
-            !fj.is_null(),
-            !mb.is_null(),
-            !fr.is_null(),
-            !dr.is_null(),
+            crate::plan::cte::read::RunCteReadersRaiseAlikeRsArgs {
+                top: t.cast::<PgNode>(),
+                owner: ow.cast::<PgNode>(),
+                cte: c.cast::<PgNode>(),
+                folded_cache: fc,
+                proof: pr,
+                max_copies: mc,
+                safe_queries: sq.cast::<PgNode>(),
+                force_where_raises: fw,
+                has_fj_out: !fj.is_null(),
+                want_mb: !mb.is_null(),
+                want_fr: !fr.is_null(),
+                want_dr: !dr.is_null(),
+            },
         )?;
         unsafe {
             if res.ok {

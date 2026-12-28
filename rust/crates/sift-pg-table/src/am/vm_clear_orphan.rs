@@ -12,7 +12,9 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_shm::RelFileLocator;
-use sift_table_f2::vm::state::{VmClearTracker, vm_counts_stored, vm_merge_ranges, vm_orphan_hash};
+use sift_table_f2::vm::state::{
+    VmClearTracker, VmCountsStoredArgs, vm_counts_stored, vm_merge_ranges, vm_orphan_hash,
+};
 const SIFT_VM_LOCK_SLOTS: u32 = 32;
 sift_pg_base::pg_backend_local! {
     static VM_CLEAR: RefCell<VmClearTracker> = RefCell::new(VmClearTracker::default());
@@ -32,7 +34,7 @@ pub struct CSiftVmOrphanSeen {
     pub made: u64,
 }
 use crate::leaf::vm::{
-    vm_store_try, vmc_can_clear_try, vmc_clear_one_try, vmc_clear_page_cb,
+    VmStoreTryArgs, vm_store_try, vmc_can_clear_try, vmc_clear_one_try, vmc_clear_page_cb,
     vmc_clear_ranges_begin_try, vmc_clear_ranges_end, vmc_lock_stripe_try, vmo_ensure, vmo_my_db,
     vmo_relid, vmo_visit,
 };
@@ -43,7 +45,7 @@ pub fn sift_rs_vm_merge_ranges(ranges: &mut [CSiftVmClearRange], n: c_int) -> c_
         return 0;
     }
     let slice = ranges;
-    vm_merge_ranges(slice) as c_int
+    vm_merge_ranges(slice) as i32
 }
 pub unsafe fn sift_rs_vm_record_locked(locator: *const RelFileLocator, stripe: u32) -> bool {
     let Some(&loc) = (unsafe { locator.as_ref() }) else {
@@ -113,7 +115,6 @@ pub unsafe fn sift_rs_vm_orphan_clear_val(
         .compare_exchange(s.orphans, 0, Ordering::SeqCst, Ordering::SeqCst)
         .is_ok()
 }
-#[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_rs_vm_counts_stored(
     ro_compat_flags: u64,
     rocompat_table_vm: u64,
@@ -129,7 +130,7 @@ pub extern "C" fn sift_rs_vm_counts_stored(
     set_flags: u32,
     clear_flags: u32,
 ) -> bool {
-    vm_counts_stored(
+    vm_counts_stored(VmCountsStoredArgs {
         ro_compat_flags,
         rocompat_table_vm,
         state_flags,
@@ -143,7 +144,7 @@ pub extern "C" fn sift_rs_vm_counts_stored(
         total,
         set_flags,
         clear_flags,
-    )
+    })
 }
 /* ---- Direct C-ABI VM clear, orphan, and metapage exports ---- */
 fn vm_can_clear(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
@@ -333,17 +334,17 @@ pub unsafe fn sift_vm_mark_orphans(rel: *mut sift_abi::HostRel) {
     let _ = SIFT_ROCOMPAT_TABLE_VM;
     unsafe {
         tbl_pg_void(rel, || {
-            vm_store_try(
+            vm_store_try(VmStoreTryArgs {
                 rel,
-                false,
-                false,
-                0,
-                0,
-                0,
-                SIFT_META_FLAG_VM_ORPHANS,
-                0,
-                sift_rs_vm_counts_stored,
-            )
+                en: false,
+                cnt: false,
+                av: 0,
+                af: 0,
+                tot: 0,
+                sf: SIFT_META_FLAG_VM_ORPHANS,
+                cf: 0,
+                chk: sift_rs_vm_counts_stored,
+            })
         });
     }
 }

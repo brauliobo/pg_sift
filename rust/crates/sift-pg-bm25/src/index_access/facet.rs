@@ -6,12 +6,15 @@ use crate::index_access::facet_access::{
     facet_rls_spi_rs, facet_sort_kb_rs, facet_srf_init_rs,
 };
 use crate::index_access::facet_exec::{
-    facet_dict_terms_rs, facet_eval_chunk_rs, facet_fseg_close_all_rs, facet_fseg_dict_begin_rs,
-    facet_fseg_dict_next_rs, facet_fseg_open_all_rs, facet_fseg_page_live_rs,
-    facet_fseg_post_close_rs, facet_fseg_post_open_rs, facet_fseg_probe_end_rs,
-    facet_fseg_probe_sb_rs, facet_fseg_term_info_rs, facet_state_bind_rs, facet_state_open_rs,
+    FacetEvalChunkRsArgs, FacetStateBindRsArgs, facet_dict_terms_rs, facet_eval_chunk_rs,
+    facet_fseg_close_all_rs, facet_fseg_dict_begin_rs, facet_fseg_dict_next_rs,
+    facet_fseg_open_all_rs, facet_fseg_page_live_rs, facet_fseg_post_close_rs,
+    facet_fseg_post_open_rs, facet_fseg_probe_end_rs, facet_fseg_probe_sb_rs,
+    facet_fseg_term_info_rs, facet_state_bind_rs, facet_state_open_rs,
 };
-use crate::index_access::facet_f2::{FacetBufferState, FacetReduceState, try_f2_facets};
+use crate::index_access::facet_f2::{
+    FacetBufferState, FacetReduceState, TryF2FacetsArgs, try_f2_facets,
+};
 use crate::index_access::host::build::{
     bm25a_facet_fseg_post_seek_try, bm25a_facet_open_check_try, bm25a_facet_rls_open_try,
     bm25a_facet_rls_version_try, bm25a_facet_stat_inc, bm25a_facet_state_close,
@@ -227,7 +230,7 @@ fn build_view_for(
             check_budget,
             |sb| {
                 let mut rc = -1i32;
-                (facet_fseg_probe_sb_rs(fsegs, seg as c_int, sb, &mut rc))?;
+                (facet_fseg_probe_sb_rs(fsegs, seg as i32, sb, &mut rc))?;
                 probed = rc > 0;
                 Ok(match rc {
                     x if x < 0 => None,
@@ -237,12 +240,12 @@ fn build_view_for(
             },
             |page| {
                 let mut live = [0u64; 8];
-                (facet_fseg_page_live_rs(fsegs, seg as c_int, page, live.as_mut_ptr()))?;
+                (facet_fseg_page_live_rs(fsegs, seg as i32, page, live.as_mut_ptr()))?;
                 Ok(live)
             },
         );
         if probed {
-            facet_fseg_probe_end_rs(fsegs, seg as c_int);
+            facet_fseg_probe_end_rs(fsegs, seg as i32);
         }
         let (lv, is_q, need) = res?;
         if !check_budget && lv.is_some() {
@@ -286,7 +289,7 @@ impl FacetSession {
                 self.chunkcx,
                 &mut self.fsegs,
                 dirty_flags.as_mut_ptr(),
-                cap as c_int,
+                cap as i32,
                 &mut nseg,
             )
         }?;
@@ -376,9 +379,7 @@ impl FacetSession {
             ns,
             |seg| {
                 let (mut tp, mut tl, mut more) = (ptr::null(), 0, false);
-                unsafe {
-                    facet_fseg_dict_next_rs(fsegs, seg as c_int, &mut tp, &mut tl, &mut more)
-                }?;
+                unsafe { facet_fseg_dict_next_rs(fsegs, seg as i32, &mut tp, &mut tl, &mut more) }?;
                 if more {
                     bm25a_facet_stat_inc(STAT_TERMS, 1);
                     Ok(Some(
@@ -394,7 +395,7 @@ impl FacetSession {
                 unsafe {
                     facet_fseg_term_info_rs(
                         fsegs,
-                        seg as c_int,
+                        seg as i32,
                         &mut is_inline,
                         &mut keys_ptr,
                         &mut df,
@@ -408,7 +409,7 @@ impl FacetSession {
                     });
                 }
                 let mut cur = ptr::null_mut();
-                unsafe { facet_fseg_post_open_rs(fsegs, seg as c_int, tmpcx, &mut cur) }?;
+                unsafe { facet_fseg_post_open_rs(fsegs, seg as i32, tmpcx, &mut cur) }?;
                 let res = (|| {
                     let mut count = 0i64;
                     let mut i = 0usize;
@@ -435,7 +436,7 @@ impl FacetSession {
                     }
                     Ok(count)
                 })();
-                unsafe { facet_fseg_post_close_rs(fsegs, seg as c_int, tmpcx) };
+                unsafe { facet_fseg_post_close_rs(fsegs, seg as i32, tmpcx) };
                 res
             },
             |term, total| {
@@ -524,17 +525,17 @@ impl FacetSession {
                 err: None,
             };
             let mut total = sift_pg_base::guard::host_out(0i64, |total, eb| unsafe {
-                facet_eval_chunk_rs(
-                    self.heap,
-                    self.index,
+                facet_eval_chunk_rs(FacetEvalChunkRsArgs {
+                    heap: self.heap,
+                    index: self.index,
                     plan,
                     collectcx,
                     lo_sb,
-                    page_trampoline,
-                    (&raw mut pctx).cast::<c_void>(),
-                    total,
-                    eb,
-                )
+                    page_cb: page_trampoline,
+                    page_arg: (&raw mut pctx).cast::<c_void>(),
+                    total_out: total,
+                    err: eb,
+                })
             })?;
             if let Some(e) = pctx.err.take() {
                 return Err(e);
@@ -557,16 +558,16 @@ impl FacetSession {
         with_mcxt(self.mcxt, || {
             let (mut st, mut plan, mut snap) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
             unsafe {
-                facet_state_bind_rs(
-                    self.index,
-                    self.heap,
-                    self.mcxt,
-                    query.as_ptr(),
-                    query.len() as c_int,
-                    &mut st,
-                    &mut plan,
-                    &mut snap,
-                )
+                facet_state_bind_rs(FacetStateBindRsArgs {
+                    index: self.index,
+                    heap: self.heap,
+                    mcxt: self.mcxt,
+                    query: query.as_ptr(),
+                    qlen: query.len() as i32,
+                    st_out: &mut st,
+                    plan_out: &mut plan,
+                    snap_out: &mut snap,
+                })
             }?;
             bm25a_facet_stat_inc(STAT_BINDS, 1);
             let wm = bm25a_work_mem_kb();
@@ -700,16 +701,16 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
             if lim == 0 {
                 return Ok(());
             }
-            if try_f2_facets(
-                args.rsinfo,
+            if try_f2_facets(TryF2FacetsArgs {
+                rsinfo: args.rsinfo,
                 heap,
                 index,
                 findex,
-                &query_bytes,
+                query: &query_bytes,
                 lim,
                 nulls,
                 mcxt,
-            )? {
+            })? {
                 return Ok(());
             }
             let chunk_sbs = bm25a_limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) as u32;

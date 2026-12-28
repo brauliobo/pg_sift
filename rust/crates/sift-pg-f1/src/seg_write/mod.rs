@@ -324,7 +324,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
             .iter()
             .enumerate()
         {
-            let inl = !dptr.is_null() && sift_cbatch_str_inline(b, c as c_int, dptr, dict_max);
+            let inl = !dptr.is_null() && sift_cbatch_str_inline(b, c as i32, dptr, dict_max);
             *w.inl.add(c) = inl;
         }
         map_dicts(w, b)?;

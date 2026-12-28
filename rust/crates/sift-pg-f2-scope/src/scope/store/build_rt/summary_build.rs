@@ -1,32 +1,45 @@
 use super::*;
 use crate::f2::scope::store::common::mcxt_create_switch;
+use sift_pg_base::zero::FromZeros;
+pub(super) struct BuildSummaryPartsArgs<'a0, 'a1, 'a2> {
+    pub(super) storage: &'a0 CScopeStorageFull,
+    pub(super) scan: &'a1 mut CScopeCursor,
+    pub(super) cfg: &'a2 mut CScopeCfgFull,
+    pub(super) par: *mut CF2ScopePar,
+    pub(super) keep_pairs: bool,
+    pub(super) flags: u32,
+    pub(super) summary: *mut SiftPartDesc,
+    pub(super) envelope: *mut CMemTracker,
+}
 pub(super) unsafe fn build_summary_parts(
-    storage: &CScopeStorageFull,
-    scan: &mut CScopeCursor,
-    cfg: &mut CScopeCfgFull,
-    par: *mut CF2ScopePar,
-    keep_pairs: bool,
-    flags: u32,
-    summary: *mut SiftPartDesc,
-    envelope: *mut CMemTracker,
+    BuildSummaryPartsArgs {
+        storage,
+        scan,
+        cfg,
+        par,
+        keep_pairs,
+        flags,
+        summary,
+        envelope,
+    }: BuildSummaryPartsArgs<'_, '_, '_>,
 ) -> CSiftManifestScopeRef {
     unsafe {
         let rel = storage.summaries;
         let store = scan.store.cast::<CF2Store>();
         let pm = scan.pm.cast::<SiftScopePairMapC>();
-        let mut maps: CScopeMapMeasures = core::mem::zeroed();
-        let mut lists: CSiftScopeListMeasures = core::mem::zeroed();
-        let mut spec: CScopeBuildSpec = core::mem::zeroed();
+        let mut maps: CScopeMapMeasures = FromZeros::new_zeroed();
+        let mut lists: CSiftScopeListMeasures = FromZeros::new_zeroed();
+        let mut spec: CScopeBuildSpec = FromZeros::new_zeroed();
         let mut dim_plan = CScopeDimPlan::default();
         let mut out = [0u64; 185];
         let started = sift_pg_w6a_maint_step_bytes();
         if !sift_f2s_reserve_publication(core::ptr::from_ref(storage).cast(), started) {
             sift_f2s_cursor_close(core::ptr::from_mut(scan).cast());
-            return core::mem::zeroed();
+            return FromZeros::new_zeroed();
         }
         let frontier_in = (*scan.input).frontier;
         if !frontier_in.is_null() {
-            let mut fscan: CScopeCursor = core::mem::zeroed();
+            let mut fscan: CScopeCursor = FromZeros::new_zeroed();
             fscan.input = frontier_in.cast_mut();
             fscan.rel = scan.rel;
             fscan.heap = scan.heap;
@@ -65,7 +78,7 @@ pub(super) unsafe fn build_summary_parts(
         }
         if sift_pg_w6a_maint_step_lock_waiter() {
             sift_f2s_cursor_close(core::ptr::from_mut(scan).cast());
-            return core::mem::zeroed();
+            return FromZeros::new_zeroed();
         }
         sift_f2s_lists_infer(scan as *mut CScopeCursor, cfg, &raw mut lists);
         sift_f2s_spec_init(
@@ -142,9 +155,9 @@ pub(super) unsafe fn build_summary_parts(
             sift_pg_w6b_scan_progress((*scan.input).pages, spec.nrows);
         }
         if sift_pg_w6a_maint_step_lock_waiter() {
-            return core::mem::zeroed();
+            return FromZeros::new_zeroed();
         }
-        let mut rbudget: CScopeRefreshBudget = core::mem::zeroed();
+        let mut rbudget: CScopeRefreshBudget = FromZeros::new_zeroed();
         let mut output = SiftScopeWriteC::default();
         output.append = sift_f2s_obj_append as *const c_void;
         output.arg = out.as_mut_ptr().cast();
@@ -171,7 +184,7 @@ pub(super) unsafe fn build_summary_parts(
             );
         if sift_pg_w6a_maint_step_lock_waiter() {
             sift_f2s_obj_close(out.as_mut_ptr().cast());
-            return core::mem::zeroed();
+            return FromZeros::new_zeroed();
         }
         if parallel {
             sift_pg_w6b_scope_note(c"parallel".as_ptr(), false);
@@ -181,23 +194,23 @@ pub(super) unsafe fn build_summary_parts(
         }
         if sift_pg_w6a_maint_step_lock_waiter() {
             sift_f2s_obj_close(out.as_mut_ptr().cast());
-            return core::mem::zeroed();
+            return FromZeros::new_zeroed();
         }
         with_refreshes(|r| r.reread_granules += i64::from((*scan.input).granules));
         sift_pg_w6b_progress_build_phase(c"write".as_ptr(), 1);
-        let built_ref = sift_f2s_write_object(
-            core::ptr::from_ref(storage).cast(),
-            cfg.ord,
-            out.as_mut_ptr().cast(),
-            0,
-            (*pm).nkeys,
-            spec.flags,
-            ptr::null_mut(),
-            ptr::null(),
-            keep_pairs,
-            summary.cast(),
+        let built_ref = sift_f2s_write_object(SiftF2sWriteObjectArgs {
+            storage: core::ptr::from_ref(storage).cast(),
+            ord: cfg.ord,
+            obj: out.as_mut_ptr().cast(),
+            gen_id: 0,
+            nkeys: (*pm).nkeys,
+            smeta_flags: spec.flags,
+            old_ctree: ptr::null_mut(),
+            chunk_dirty: ptr::null(),
+            prebuilt: keep_pairs,
+            part: summary.cast(),
             started,
-        );
+        });
         crate::host::sift_progress_build_count(1, 1);
         if parallel && cfg.report_progress {
             sift_pg_w6b_progress_incr_part_done(scan.heap);
@@ -205,21 +218,35 @@ pub(super) unsafe fn build_summary_parts(
         built_ref
     }
 }
+pub(super) struct BuildStorageSummaryArgs<'a0, 'a1> {
+    pub(super) storage: &'a0 CScopeStorageFull,
+    pub(super) heap: *mut sift_abi::HostRel,
+    pub(super) store: *mut CF2Store,
+    pub(super) cfg: &'a1 mut CScopeCfgFull,
+    pub(super) mr: *const CManifestRead,
+    pub(super) pairs: *mut SiftScopePairMapC,
+    pub(super) snap: *mut sift_abi::HostSnap,
+    pub(super) keep_pairs: bool,
+    pub(super) flags: u32,
+    pub(super) summary: *mut SiftPartDesc,
+}
 pub(super) unsafe fn build_storage_summary(
-    storage: &CScopeStorageFull,
-    heap: *mut sift_abi::HostRel,
-    store: *mut CF2Store,
-    cfg: &mut CScopeCfgFull,
-    mr: *const CManifestRead,
-    mut pairs: *mut SiftScopePairMapC,
-    snap: *mut sift_abi::HostSnap,
-    keep_pairs: bool,
-    flags: u32,
-    summary: *mut SiftPartDesc,
+    BuildStorageSummaryArgs {
+        storage,
+        heap,
+        store,
+        cfg,
+        mr,
+        mut pairs,
+        snap,
+        keep_pairs,
+        flags,
+        summary,
+    }: BuildStorageSummaryArgs<'_, '_>,
 ) -> CSiftManifestScopeRef {
     unsafe {
         let owner = sift_scope_am_owner(storage);
-        let mut scan: CScopeCursor = core::mem::zeroed();
+        let mut scan: CScopeCursor = FromZeros::new_zeroed();
         scan.rel = storage.base.cast();
         scan.heap = heap;
         scan.store = store.cast();
@@ -287,16 +314,16 @@ pub(super) unsafe fn build_storage_summary(
             0
         };
         let par = sift_f2s_par_begin(storage, heap, cfg, pairs, scan.input, snap, sort_bytes);
-        let built_ref = build_summary_parts(
+        let built_ref = build_summary_parts(BuildSummaryPartsArgs {
             storage,
-            &mut scan,
+            scan: &mut scan,
             cfg,
             par,
             keep_pairs,
             flags,
             summary,
-            &mut envelope,
-        );
+            envelope: &mut envelope,
+        });
         sift_f2s_par_end(par);
         if load_pairs {
             spm_free(pairs);
@@ -309,6 +336,10 @@ pub(super) unsafe fn build_storage_summary(
         built_ref
     }
 }
+pub(crate) struct SiftScopeStorageBuildArgs {
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) summary: *mut SiftPartDesc,
+}
 pub(crate) unsafe fn sift_scope_storage_build(
     storage_ptr: &CScopeStorageFull,
     fact: *mut c_void,
@@ -316,8 +347,7 @@ pub(crate) unsafe fn sift_scope_storage_build(
     base: &CScopeCfgFull,
     parts: &CManifestRead,
     pairs: *mut SiftScopePairMapC,
-    snap: *mut sift_abi::HostSnap,
-    summary: *mut SiftPartDesc,
+    SiftScopeStorageBuildArgs { snap, summary }: SiftScopeStorageBuildArgs,
 ) -> CSiftManifestScopeRef {
     unsafe {
         let storage = storage_ptr;
@@ -329,18 +359,18 @@ pub(crate) unsafe fn sift_scope_storage_build(
         if prog {
             sift_pg_w6b_progress_build(storage.summaries.cast(), c"scan".as_ptr());
         }
-        let built_ref = build_storage_summary(
+        let built_ref = build_storage_summary(BuildStorageSummaryArgs {
             storage,
-            fact.cast(),
+            heap: fact.cast(),
             store,
-            &mut cfg,
-            parts,
+            cfg: &mut cfg,
+            mr: parts,
             pairs,
             snap,
-            false,
-            0,
+            keep_pairs: false,
+            flags: 0,
             summary,
-        );
+        });
         if prog {
             crate::host::sift_progress_build_end();
         }
@@ -379,18 +409,18 @@ unsafe fn build_one_summary(
             publication_cost: 0,
         };
         let mut cfg: CScopeCfgFull = ptr::read(base);
-        build_storage_summary(
-            &storage,
+        build_storage_summary(BuildStorageSummaryArgs {
+            storage: &storage,
             heap,
             store,
-            &mut cfg,
+            cfg: &mut cfg,
             mr,
-            ptr::null_mut(),
+            pairs: ptr::null_mut(),
             snap,
-            prebuild,
-            SIFT_SMETA_L2_ONLY,
-            ptr::null_mut(),
-        )
+            keep_pairs: prebuild,
+            flags: SIFT_SMETA_L2_ONLY,
+            summary: ptr::null_mut(),
+        })
     }
 }
 unsafe fn prebuild_one(
@@ -429,7 +459,7 @@ pub(super) unsafe fn load_live_ref(
     out: &mut CSiftManifestScopeRef,
 ) -> bool {
     unsafe {
-        let mut meta: SiftColMetaPageData = core::mem::zeroed();
+        let mut meta: SiftColMetaPageData = FromZeros::new_zeroed();
         let (mut tlen, mut refs, mut n) = (0usize, ptr::null_mut(), 0i32);
         pg_rs_call(rel, |eb| {
             sift_pg_col_meta_read_tail(
@@ -481,7 +511,7 @@ pub(super) unsafe fn build_all(
 ) -> bool {
     unsafe {
         let mut store = ptr::null_mut();
-        let mut mr: CManifestRead = core::mem::zeroed();
+        let mut mr: CManifestRead = FromZeros::new_zeroed();
         let mut snap = ptr::null_mut();
         pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store, eb));
         pg_rs_call(rel, |eb| {
@@ -675,7 +705,7 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
 ) -> bool {
     unsafe {
         let mut cur = CSiftManifestScopeRef::default();
-        let mut mv: CPartMove = core::mem::zeroed();
+        let mut mv: CPartMove = FromZeros::new_zeroed();
         let mut moved = false;
         pg_rs_call(rel, |eb| sift_pg_w4_horizon_begin(rel, eb));
         if load_live_ref(rel, ord, &mut cur) && cur.meta_gen == gen_val && cur.header_blk == header

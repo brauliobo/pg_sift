@@ -12,6 +12,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::needs_drop;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub const SIFT_F2_LINEAGE_LOCK_BLKNO: u32 = 4_294_965_253;
 pub use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
 pub const SIFT_COMPACT_ADOPT_MAX: i64 = 1_073_741_823;
@@ -36,6 +37,7 @@ pub struct CSiftCompactChain {
     pub rel: *mut HostRel,
     pub part_id: u64,
 }
+sift_pg_base::from_zeros!(CSiftCompactChain);
 /// C-ABI mirror of `SiftCompactDead` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -266,7 +268,7 @@ pub(crate) unsafe fn part_l0_head(rel: *mut HostRel, e: *const CSiftPartitionEnt
         if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             return (*e).l0_slab_blk;
         }
-        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = core::mem::zeroed();
+        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = FromZeros::new_zeroed();
         sift_part_tail_read(rel, e, &mut tv);
         tv.l0_head
     }
@@ -276,7 +278,7 @@ pub(crate) unsafe fn part_pd_head(rel: *mut HostRel, e: *const CSiftPartitionEnt
         if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             return (*e).pend_del_blk;
         }
-        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = core::mem::zeroed();
+        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = FromZeros::new_zeroed();
         sift_part_tail_read(rel, e, &mut tv);
         tv.pd_head
     }
@@ -289,7 +291,7 @@ pub(crate) unsafe fn part_has_col_delta(rel: *mut HostRel, e: *const CSiftPartit
         if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             return true;
         }
-        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = core::mem::zeroed();
+        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = FromZeros::new_zeroed();
         sift_part_tail_read(rel, e, &mut tv);
         tv.has_col_delta
     }
@@ -487,27 +489,39 @@ impl Drop for DepHintGuard {
         sift_transform_dep_hint_end();
     }
 }
+pub(crate) struct PgTryFoldGensArgs {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) e: *const CSiftPartitionEntry,
+    pub(crate) parts: *const crate::f2::storage::abi::structs::CSiftPartDesc,
+    pub(crate) np: c_int,
+    pub(crate) horizon: u64,
+    pub(crate) all: bool,
+    pub(crate) out: *mut u64,
+    pub(crate) limit: c_int,
+}
 pub(crate) unsafe fn sift_col_delta_fold_gens(
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    parts: *const crate::f2::storage::abi::structs::CSiftPartDesc,
-    np: c_int,
-    horizon: u64,
-    all: bool,
-    out: *mut u64,
-    limit: c_int,
+    PgTryFoldGensArgs {
+        rel,
+        e,
+        parts,
+        np,
+        horizon,
+        all,
+        out,
+        limit,
+    }: PgTryFoldGensArgs,
 ) -> c_int {
     unsafe {
-        crate::host::sift_col_delta_fold_gens(
-            rel.cast(),
-            e.cast(),
-            parts.cast(),
+        crate::host::sift_col_delta_fold_gens(crate::host::SiftColDeltaFoldGensArgs {
+            r: rel.cast(),
+            e: e.cast(),
+            p: parts.cast(),
             np,
-            sift_pg_core::sys::common::CFullTransactionId { value: horizon },
-            all,
-            out,
-            limit,
-        )
+            hz: sift_pg_core::sys::common::CFullTransactionId { value: horizon },
+            fs: all,
+            g: out,
+            ng: limit,
+        })
     }
 }
 pub(crate) unsafe fn sift_col_delta_gc(

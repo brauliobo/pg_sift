@@ -120,20 +120,20 @@ fn journal_index_inner(
         let mut cc_index: *mut c_void = Default::default();
         let cc_valid: bool =
             sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                super::host_b2::journal_cand_check(
-                    u64::from(ioid),
-                    u64::from(pair_btree),
-                    i64::from(member),
-                    i64::from(scope_key),
-                    sift_rs_f2b_pending_journal_has(ioid),
-                    have_pair_pred,
-                    pair_pred,
-                    &mut cc_loaded,
-                    &mut cc_predicate,
-                    &mut cc_index,
-                    output,
+                super::host_b2::journal_cand_check(super::host_b2::JournalCandCheckArgs {
+                    arg_oid: u64::from(ioid),
+                    arg_btree: u64::from(pair_btree),
+                    arg_member: i64::from(member),
+                    arg_key: i64::from(scope_key),
+                    arg_pending: sift_rs_f2b_pending_journal_has(ioid),
+                    arg_have_pred: have_pair_pred,
+                    arg_pred: pair_pred,
+                    out_loaded: &mut cc_loaded,
+                    out_predicate: &mut cc_predicate,
+                    out_index: &mut cc_index,
+                    out_valid: output,
                     eb,
-                )
+                })
             })?;
         have_pair_pred = cc_loaded;
         pair_pred = cc_predicate;
@@ -204,15 +204,28 @@ pub unsafe fn sift_rs_scope_hop_journal(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsScopeJournalMakeArgs<'a0> {
+    pub spec: *const c_void,
+    pub rel: *mut HostRel,
+    pub hop: c_int,
+    pub member: i16,
+    pub key: i16,
+    pub btree: u32,
+    pub make: c_int,
+    pub out_oid: &'a0 mut u32,
+}
 pub unsafe fn sift_rs_scope_journal_make(
-    spec: *const c_void,
-    rel: *mut HostRel,
-    hop: c_int,
-    member: i16,
-    key: i16,
-    btree: u32,
-    make: c_int,
-    out_oid: &mut u32,
+    SiftRsScopeJournalMakeArgs {
+        spec,
+        rel,
+        hop,
+        member,
+        key,
+        btree,
+        make,
+        out_oid,
+    }: SiftRsScopeJournalMakeArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         host_result!(super::host_b2::journal_make_lock_check(

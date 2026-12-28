@@ -8,10 +8,11 @@ use crate::shared::{
     A_MEM_TRACKER, A_REL_META, A_REL_OPEN_CLOSE, A_STORE_META, F2AggLeafArgs, SIFT_MEM_GEN_BLOCK,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INT4OID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf;
 pub(crate) unsafe fn open_relation(
     oid: u32,
@@ -174,7 +175,7 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut iv: F2sVarFind = unsafe { zeroed() };
+    let mut iv: F2sVarFind = FromZeros::new_zeroed();
     let mut w = leaf::custom_scan::F2SFindVarWalk::new(de, (&raw mut iv).cast());
     crate::try_status!(unsafe { w.call(err) });
     let ok = !iv.bad && iv.ninputs > 0;
@@ -237,19 +238,33 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     SiftStatus::Ok
 }
 use crate::f2::scope::store::impact_members::{CSiftF2MemberRead, CSiftF2MemberRow};
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct F2sPgLiveKeyMembersArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) base: *mut c_void,
+    pub(crate) owner: *mut c_void,
+    pub(crate) is_table: bool,
+    pub(crate) ord: i32,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) km: *mut c_void,
+    pub(crate) key: i64,
+    pub(crate) out: &'a0 mut *mut i64,
+    pub(crate) nout: &'a1 mut i32,
+    pub(crate) ok_out: &'a2 mut bool,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn f2s_pg_live_key_members(
-    base: *mut c_void,
-    owner: *mut c_void,
-    is_table: bool,
-    ord: i32,
-    snap: *mut sift_abi::HostSnap,
-    km: *mut c_void,
-    key: i64,
-    out: &mut *mut i64,
-    nout: &mut i32,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    F2sPgLiveKeyMembersArgs {
+        base,
+        owner,
+        is_table,
+        ord,
+        snap,
+        km,
+        key,
+        out,
+        nout,
+        ok_out,
+        err,
+    }: F2sPgLiveKeyMembersArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
@@ -295,7 +310,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     mb.call(err);
                     let share = ((mb.value0 as usize) / 4).max(SIFT_MEM_GEN_BLOCK);
                     let mut sm = [0u64; 16];
-                    let mut r: CSiftF2MemberRead = zeroed();
+                    let mut r: CSiftF2MemberRead = FromZeros::new_zeroed();
                     r.out = sm.as_mut_ptr().cast();
                     r.keys = &raw const key;
                     r.nkeys = 1;
@@ -404,3 +419,5 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
         st
     }
 }
+
+sift_pg_base::from_zeros!(F2sVarFind);

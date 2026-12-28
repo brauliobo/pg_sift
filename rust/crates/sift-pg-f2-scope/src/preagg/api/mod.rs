@@ -48,6 +48,7 @@ pub struct CPreaggMergePart {
     pub remap: Option<unsafe extern "C" fn(*const c_void, u16, u32) -> u32>,
     pub remap_arg: *const c_void,
 }
+sift_pg_base::from_zeros!(CPreaggMergePart);
 pub type CPreaggMergeRead = unsafe extern "C" fn(*const c_void, c_int) -> CPreaggMergePart;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

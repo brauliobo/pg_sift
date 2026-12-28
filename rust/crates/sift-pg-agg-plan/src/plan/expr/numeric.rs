@@ -8,9 +8,10 @@ use sift_abi::agg::{SVEC_NUM64, SVEC_NUM128};
 use sift_abi::ffi::CSiftI128;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::num_affine::{
-    AFFINE_MAX_FACTORS, AffineCol, DeriveVecBits, affine_is_proper_prefix, combine_derive_validity,
-    decode_i256_mag, eval_affine_64, eval_affine_128, eval_affine_256, i128_to_mag, limbs_to_i128,
-    parse_scaled_numeric, pow10_i64_exact,
+    AFFINE_MAX_FACTORS, AffineCol, AffineIsProperPrefixArgs, DeriveVecBits,
+    affine_is_proper_prefix, combine_derive_validity, decode_i256_mag, eval_affine_64,
+    eval_affine_128, eval_affine_256, i128_to_mag, limbs_to_i128, parse_scaled_numeric,
+    pow10_i64_exact,
 };
 use sift_pg_agg_abi::core_expr_str::{CSiftAggDerive, CSiftVxOut};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
@@ -56,16 +57,16 @@ pub unsafe extern "C" fn sift_vn_prefix_of(
     }
     let a_att = [da.cond[0].attno, da.cond[1].attno, da.cond[2].attno];
     let b_att = [db.cond[0].attno, db.cond[1].attno, db.cond[2].attno];
-    affine_is_proper_prefix(
-        da.ncond,
-        &a_att,
-        &da.cval,
-        &da.else_bytes,
-        db.ncond,
-        &b_att,
-        &db.cval,
-        &db.else_bytes,
-    )
+    affine_is_proper_prefix(AffineIsProperPrefixArgs {
+        a_ncond: da.ncond,
+        a_attnos: &a_att,
+        a_cval: &da.cval,
+        a_else: &da.else_bytes,
+        b_ncond: db.ncond,
+        b_attnos: &b_att,
+        b_cval: &db.cval,
+        b_else: &db.else_bytes,
+    })
 }
 #[inline]
 fn vec_bits<'a>(v: &'a CSiftVec, words: usize) -> DeriveVecBits<'a> {
@@ -109,7 +110,7 @@ pub unsafe fn sift_rs_vn_derive(
             };
             return SiftStatus::Ok;
         }
-        let nf = (dr.ncond - nprefix).clamp(0, AFFINE_MAX_FACTORS as c_int) as usize;
+        let nf = (dr.ncond - nprefix).clamp(0, AFFINE_MAX_FACTORS as i32) as usize;
         let cond_ptrs = opt_slice(cond, dr.ncond.max(0) as usize);
         let mut facs = [AffineCol { x: &[], k: 0, m: 0 }; AFFINE_MAX_FACTORS];
         let mut used = [DeriveVecBits {

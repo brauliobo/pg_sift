@@ -185,7 +185,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
                 let budget =
                     sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 2);
                 s.r = wbuf_open_impl(index, &*entry, schema, cx)?;
-                let work_kb = (budget / 2048).max(64) as c_int;
+                let work_kb = (budget / 2048).max(64) as i32;
                 host_result!(tuplesort_begin_try(work_kb, &mut s.ts))?;
                 s.xwait.top = INVALID_XID;
                 let mut lanes = [WbufLaneC {

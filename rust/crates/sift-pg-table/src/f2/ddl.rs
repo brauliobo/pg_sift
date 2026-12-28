@@ -10,7 +10,8 @@ use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_COL_PROMO_SIZE: usize = 8;
 const SIFT_PART_COL_IDENTITY_SIZE: usize = 8;
 use crate::leaf::ddl::{
-    ddl_before_try, ddl_build_col_map_try as sift_r3_ddl_build_col_map_try, ddl_define_leaves_try,
+    DdlBeforeTryArgs, ddl_before_try, ddl_build_col_map_try as sift_r3_ddl_build_col_map_try,
+    ddl_define_leaves_try,
 };
 use sift_abi::align::align8;
 pub unsafe fn sift_rs_tbl_f2_schema_identities(
@@ -85,16 +86,16 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
         let mut err_kind: c_int = 0;
         let (mut col_p, mut opt_or_what_p, mut type_p) = (ptr::null(), ptr::null(), ptr::null());
         let (mut qcol_p, mut is_str) = (ptr::null(), false);
-        ddl_before_try(
+        ddl_before_try(DdlBeforeTryArgs {
             rel,
             stmt,
-            &mut err_kind,
-            &mut col_p,
-            &mut opt_or_what_p,
-            &mut type_p,
-            &mut qcol_p,
-            &mut is_str,
-        )?;
+            ek: &mut err_kind,
+            co: &mut col_p,
+            ow: &mut opt_or_what_p,
+            to_t: &mut type_p,
+            qc: &mut qcol_p,
+            is_s: &mut is_str,
+        })?;
         if err_kind == 0 {
             return Ok(());
         }

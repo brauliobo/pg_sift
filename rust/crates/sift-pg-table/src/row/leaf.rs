@@ -42,7 +42,6 @@ use core::ffi::c_char;
 use core::ffi::{c_int, c_void};
 #[cfg(feature = "testing")]
 use core::fmt::Write as _;
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator as RelFileLocator;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
@@ -55,6 +54,7 @@ use sift_pg_base::abi::consts_shared::SEC_ROW_PACK;
 use sift_pg_base::abi::consts_shared::SIFT_PD_TID_UPDATED;
 #[cfg(feature = "testing")]
 use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct CRowVerEntry {
@@ -209,7 +209,7 @@ unsafe fn col_delta_writers_rs(
     delta_cid: u32,
 ) -> CColDeltaWriters {
     unsafe {
-        let mut vis: CSiftTblVis = zeroed();
+        let mut vis: CSiftTblVis = FromZeros::new_zeroed();
         let mut ops = core::mem::MaybeUninit::<CColDeltaOps>::uninit();
         sift_tbl_f2_vis_begin((&raw mut vis).cast(), rel, snap);
         sift_col_delta_ops_init(ops.as_mut_ptr(), ptr::from_mut(&mut vis).cast());
@@ -340,7 +340,7 @@ fn locate_checked_rs(
 ) -> Result<(bool, CSiftF2Loc), SiftError> {
     unsafe {
         let store = store_open_impl(rel)?;
-        let mut loc: CSiftF2Loc = zeroed();
+        let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
         let ok = sift_f2_locate_checked(
             rel,
             store,
@@ -452,7 +452,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             io.u32_0 = ctx.locker;
             io.b0 = ctx.writers.seen.found;
             io.u32_1 = ctx.writers.seen.xid;
-            io.i0 = ctx.writers.seen.cid as c_int;
+            io.i0 = ctx.writers.seen.cid as i32;
             io.b1 = ctx.writers.newest.found;
             io.u64_0 =
                 u64::from(ctx.writers.newest.xid) | (u64::from(ctx.writers.newest.cid) << 32);

@@ -32,7 +32,9 @@ use crate::plan::unnest::host::{
 use crate::plan::unnest::host_plan::{
     agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item, safety_flag,
 };
-use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
+use crate::plan::unnest::month_shift::{
+    MonthExprJexprInnerArgs, month_expr_derive_inner, month_expr_jexpr_inner,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
@@ -42,6 +44,7 @@ use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 use sift_pg_agg_abi::exec_unnest_leaf::CPgInterval;
+use sift_pg_base::zero::FromZeros;
 fn unwrap_num_cast(n: *const c_void) -> Result<*mut c_void, SiftError> {
     let mut cur = strip_relabel_const(n)?;
     while !cur.is_null() {
@@ -274,15 +277,27 @@ fn two_bin_op_of(opno: u32, swapped: bool) -> Result<Option<u8>, SiftError> {
         Ok(None)
     }
 }
-unsafe fn two_bin_atom(
+struct TwoBinAtomArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     n: *const c_void,
     sub_tlist: *const c_void,
     inner_tlist: *const c_void,
-    inner: &CSiftAggSpec,
-    inner_agg_io: &mut c_int,
-    map_only: &mut bool,
-    op_out: &mut u8,
-    val_out: &mut f64,
+    inner: &'a0 CSiftAggSpec,
+    inner_agg_io: &'a1 mut c_int,
+    map_only: &'a2 mut bool,
+    op_out: &'a3 mut u8,
+    val_out: &'a4 mut f64,
+}
+unsafe fn two_bin_atom(
+    TwoBinAtomArgs {
+        n,
+        sub_tlist,
+        inner_tlist,
+        inner,
+        inner_agg_io,
+        map_only,
+        op_out,
+        val_out,
+    }: TwoBinAtomArgs<'_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     let s = strip_relabel_const(n)?;
     if s.is_null() {
@@ -371,31 +386,31 @@ pub unsafe fn two_bin_pred(
             bp.is_or = sn.i32s[0] == OR_EXPR;
             for i in 0..alen {
                 let idx = bp.nclauses as usize;
-                if !two_bin_atom(
-                    list_nth(sn.ptrs[0], i)?,
+                if !two_bin_atom(TwoBinAtomArgs {
+                    n: list_nth(sn.ptrs[0], i)?,
                     sub_tlist,
                     inner_tlist,
                     inner,
-                    &mut ia_idx,
+                    inner_agg_io: &mut ia_idx,
                     map_only,
-                    &mut bp.op[idx],
-                    &mut bp.val[idx],
-                )? {
+                    op_out: &mut bp.op[idx],
+                    val_out: &mut bp.val[idx],
+                })? {
                     return Ok(false);
                 }
                 bp.nclauses += 1;
             }
         } else {
-            if !two_bin_atom(
-                s,
+            if !two_bin_atom(TwoBinAtomArgs {
+                n: s,
                 sub_tlist,
                 inner_tlist,
                 inner,
-                &mut ia_idx,
+                inner_agg_io: &mut ia_idx,
                 map_only,
-                &mut bp.op[0],
-                &mut bp.val[0],
-            )? {
+                op_out: &mut bp.op[0],
+                val_out: &mut bp.val[0],
+            })? {
                 return Ok(false);
             }
             bp.nclauses = 1;
@@ -561,16 +576,16 @@ pub unsafe fn two_inner_ok(
                     && nmonth == 0
                     && k.scale == 0
                     && k.typid == DATEOID
-                    && month_expr_jexpr_inner(
-                        inner_ptr,
-                        k.slot,
+                    && month_expr_jexpr_inner(MonthExprJexprInnerArgs {
+                        spec_ptr: inner_ptr,
+                        jexpr_idx: k.slot,
                         rdim,
-                        false,
-                        &mut munit,
-                        &mut date_rcol,
-                        &mut iv_pay,
-                        &mut const_iv,
-                    )?
+                        check_iv_bound: false,
+                        unit_out: &mut munit,
+                        date_rcol_out: &mut date_rcol,
+                        iv_pay_out: &mut iv_pay,
+                        const_iv_out: &mut const_iv,
+                    })?
                 {
                     covered_jexprs = bms_add_member(covered_jexprs, k.slot)?;
                     nmonth += 1;
@@ -735,8 +750,8 @@ pub unsafe fn two_filter_eq_ok(
     if fclause < 1 || fclause > inner.nfilters {
         return Ok(false);
     }
-    unsafe {
-        let mut cl = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
+    {
+        let mut cl = <CSiftClause as FromZeros>::new_zeroed();
         let cx = mcxt_current()?;
         let quals = list_nth(inner.filter, fclause - 1)?;
         if !clause_bind(cx, quals, inner, &mut cl)? {
@@ -752,7 +767,7 @@ pub unsafe fn two_filter_eq_ok(
         if fc.derive != 0
             || fc.src != SAGG_SRC_ELEM
             || fc.slot < 0
-            || fc.slot >= SIFT_AGG_XELEM_COLS as c_int
+            || fc.slot >= SIFT_AGG_XELEM_COLS as i32
         {
             return Ok(false);
         }

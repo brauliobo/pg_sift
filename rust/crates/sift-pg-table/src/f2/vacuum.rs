@@ -7,9 +7,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::f2_vac_orch::{
-    F2VacFullHost, F2VacSettleHost, F2VacStageHost, SIFT_MAINT_WINDOW, SettlePartsList, VacRunInit,
-    VacStageItemMeta, VacStagePartMeta, run_vac_full, run_vac_settle, run_vac_stage,
-    select_granule_dead_rows, vac_relstats_dirty,
+    F2VacFullHost, F2VacSettleHost, F2VacStageHost, SIFT_MAINT_WINDOW, SettlePartsList,
+    VacRelstatsDirtyArgs, VacRunInit, VacStageItemMeta, VacStagePartMeta, run_vac_full,
+    run_vac_settle, run_vac_stage, select_granule_dead_rows, vac_relstats_dirty,
 };
 const SIFT_VAC_ROW_BYTES: u64 = 64;
 const SIFT_VAC_EXPANSION: u64 = 8;
@@ -62,8 +62,8 @@ pub struct CVacSettlePart {
     pub needs_compact: bool,
 }
 use crate::leaf::vac::{
-    vac_compact_dead_due, vac_cutoff_allowable as sift_r3_vac_cutoff_allowable, vac_io_try,
-    vac_part_info,
+    VacPartInfoArgs, vac_compact_dead_due, vac_cutoff_allowable as sift_r3_vac_cutoff_allowable,
+    vac_io_try, vac_part_info,
 };
 struct VacPartInfo {
     level: u8,
@@ -85,16 +85,16 @@ unsafe fn read_vac_part_info(d: *const c_void) -> VacPartInfo {
         min_xid: 0,
     };
     unsafe {
-        vac_part_info(
-            d,
-            &mut info.level,
-            &mut info.flags,
-            &mut info.ext_flags,
-            &mut info.nrows,
-            &mut info.ndead,
-            &mut info.nbytes,
-            &mut info.min_xid,
-        );
+        vac_part_info(VacPartInfoArgs {
+            d_p: d,
+            lv: &mut info.level,
+            fl: &mut info.flags,
+            ef: &mut info.ext_flags,
+            nr: &mut info.nrows,
+            nd: &mut info.ndead,
+            nb: &mut info.nbytes,
+            mx: &mut info.min_xid,
+        });
     }
     info
 }
@@ -489,21 +489,43 @@ pub unsafe fn sift_rs_tbl_f2_vacuum_run(ctx: *mut c_void) -> Result<(), sift_hos
     unsafe { crate::leaf::sift_f2_pg_phase_visit_tbl(3) };
     run_vac_full(&mut host)
 }
-#[allow(clippy::too_many_arguments)]
+pub struct SiftRsF2VacSelectDeadArgs<'a0, 'a1> {
+    pub nrows: u16,
+    pub frz: bool,
+    pub sgl: bool,
+    pub sab: bool,
+    pub dv_rows: &'a0 [u16],
+    pub dv_xmaxs: &'a1 [u32],
+    pub ndv: c_int,
+    pub row_xmins: *const u32,
+    pub old_x: u32,
+    pub did_commit: fn(*mut c_void, u32) -> bool,
+    pub xmin_aborted: fn(*mut c_void, u32) -> bool,
+    pub cb_ctx: *mut c_void,
+    pub out_rows: *mut u16,
+}
+impl core::fmt::Debug for SiftRsF2VacSelectDeadArgs<'_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsF2VacSelectDeadArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_rs_f2_vac_select_dead(
-    nrows: u16,
-    frz: bool,
-    sgl: bool,
-    sab: bool,
-    dv_rows: &[u16],
-    dv_xmaxs: &[u32],
-    ndv: c_int,
-    row_xmins: *const u32,
-    old_x: u32,
-    did_commit: fn(*mut c_void, u32) -> bool,
-    xmin_aborted: fn(*mut c_void, u32) -> bool,
-    cb_ctx: *mut c_void,
-    out_rows: *mut u16,
+    SiftRsF2VacSelectDeadArgs {
+        nrows,
+        frz,
+        sgl,
+        sab,
+        dv_rows,
+        dv_xmaxs,
+        ndv,
+        row_xmins,
+        old_x,
+        did_commit,
+        xmin_aborted,
+        cb_ctx,
+        out_rows,
+    }: SiftRsF2VacSelectDeadArgs<'_, '_>,
 ) -> u32 {
     unsafe {
         let _nd = ndv.max(0) as usize;
@@ -525,7 +547,6 @@ pub unsafe fn sift_rs_f2_vac_select_dead(
         dead.len() as u32
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_rs_f2_vac_relstats_dirty(
     relpages: i32,
     reltuples: f32,
@@ -541,7 +562,7 @@ pub extern "C" fn sift_rs_f2_vac_relstats_dirty(
     oldest_mxid: u32,
     mxid_precedes: bool,
 ) -> bool {
-    vac_relstats_dirty(
+    vac_relstats_dirty(VacRelstatsDirtyArgs {
         relpages,
         reltuples,
         relallvisible,
@@ -555,5 +576,5 @@ pub extern "C" fn sift_rs_f2_vac_relstats_dirty(
         fx,
         oldest_mxid,
         mxid_precedes,
-    )
+    })
 }

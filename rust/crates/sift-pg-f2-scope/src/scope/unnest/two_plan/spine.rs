@@ -14,7 +14,7 @@ use crate::host::{
     sift_two_hash_spilled, sift_two_hash_spine_typid, sift_two_hash_unique_keys,
 };
 use crate::shared::{CSiftTwoGranCov, CSiftVec};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::agg::{SVEC_I32, SVEC_I64};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -203,7 +203,7 @@ pub(crate) unsafe fn two_stream_word_datum(
     k: usize,
 ) -> usize {
     if ((coded >> k) & 1) != 0 {
-        return unsafe { sift_agg_genkeys_datum(codes, k as c_int, word) };
+        return unsafe { sift_agg_genkeys_datum(codes, k as i32, word) };
     }
     match typid {
         UN_OID_INT2 => (word as i16 as u16) as usize,
@@ -224,7 +224,7 @@ pub(crate) unsafe fn two_stream_key(
     unsafe {
         if ((coded >> k) & 1) != 0 {
             let code = *(*v).data.cast::<i64>().add(row as usize);
-            return sift_agg_genkeys_datum(codes, k as c_int, code);
+            return sift_agg_genkeys_datum(codes, k as i32, code);
         }
         sift_agg_native_datum(v, row, typid, 0)
     }
@@ -282,18 +282,31 @@ pub(crate) unsafe fn outer_add_lit(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn spine_build(
-    out: &mut StreamOuterPlan,
-    plan: &StreamPlan,
+struct SpineBuildArgs<'a0, 'a1, 'a2> {
+    out: &'a0 mut StreamOuterPlan,
+    plan: &'a1 StreamPlan,
     inputs: *const c_void,
     fold: *mut c_void,
     spine: *mut c_void,
     spine_keys: *const sift_abi::PgList,
     codes: *mut c_void,
     coded: u32,
-    ok_out: &mut bool,
+    ok_out: &'a2 mut bool,
     err: *mut SiftErrBuf,
+}
+unsafe fn spine_build(
+    SpineBuildArgs {
+        out,
+        plan,
+        inputs,
+        fold,
+        spine,
+        spine_keys,
+        codes,
+        coded,
+        ok_out,
+        err,
+    }: SpineBuildArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -334,16 +347,16 @@ unsafe fn spine_build(
         };
         let mut var_key = [-1i32; 32];
         for s in 0..nsk {
-            let v_node = sift_r3_pg_list_nth(spine_keys, s as c_int);
+            let v_node = sift_r3_pg_list_nth(spine_keys, s as i32);
             let mut vi = CUNodeInfo::default();
             u_pg_node_unpack(v_node, false, &mut vi);
             let att = (vi.i2 - 1) as usize;
             let ct = vi.oid;
-            let st = sift_two_hash_spine_typid(spine.cast(), s as c_int);
+            let st = sift_two_hash_spine_typid(spine.cast(), s as i32);
             let fixed = is_outer_fixed_type(ct)
                 && is_outer_fixed_type(st)
                 && (ct == st || (is_outer_int_type(ct) && is_outer_int_type(st)));
-            let coll = sift_two_hash_collid(spine.cast(), s as c_int);
+            let coll = sift_two_hash_collid(spine.cast(), s as i32);
             let is_str = !fixed
                 && (ct == UN_OID_TEXT || ct == UN_OID_VARCHAR)
                 && st == ct
@@ -351,7 +364,7 @@ unsafe fn spine_build(
             if !fixed && !is_str {
                 return SiftStatus::Ok;
             }
-            if sift_two_hash_null_safe(spine.cast(), s as c_int) {
+            if sift_two_hash_null_safe(spine.cast(), s as i32) {
                 sm.null_safe |= 1u32 << s;
             }
             for (a, arm) in plan.arms.iter().enumerate() {
@@ -450,7 +463,7 @@ unsafe fn spine_build(
                             can_match = false;
                         }
                     } else {
-                        let st = sift_two_hash_spine_typid(spine.cast(), s as c_int);
+                        let st = sift_two_hash_spine_typid(spine.cast(), s as i32);
                         let rk = (*rkeys.add(s)) as usize;
                         if is_outer_fixed_type(st) {
                             sm.join_keys[jbase + s] = outer_datum_word(st, rk);
@@ -574,18 +587,31 @@ pub(crate) unsafe fn spine_probe(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct TwoStreamOuterPlanBuildArgs<'a0, 'a1> {
+    pub(crate) plan: &'a0 StreamPlan,
+    pub(crate) inputs: *const c_void,
+    pub(crate) fold: *mut c_void,
+    pub(crate) spine: *mut c_void,
+    pub(crate) spine_keys: *const sift_abi::PgList,
+    pub(crate) codes: *mut c_void,
+    pub(crate) coded: u32,
+    pub(crate) disjoint: bool,
+    pub(crate) out_opt: &'a1 mut Option<StreamOuterPlan>,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn two_stream_outer_plan_build(
-    plan: &StreamPlan,
-    inputs: *const c_void,
-    fold: *mut c_void,
-    spine: *mut c_void,
-    spine_keys: *const sift_abi::PgList,
-    codes: *mut c_void,
-    coded: u32,
-    disjoint: bool,
-    out_opt: &mut Option<StreamOuterPlan>,
-    err: *mut SiftErrBuf,
+    TwoStreamOuterPlanBuildArgs {
+        plan,
+        inputs,
+        fold,
+        spine,
+        spine_keys,
+        codes,
+        coded,
+        disjoint,
+        out_opt,
+        err,
+    }: TwoStreamOuterPlanBuildArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *out_opt = None;
@@ -593,7 +619,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
         let base = plan.base_spec();
         if spec.nkeys == 0
             || spec.nsets != 0
-            || spec.naggs > STREAM_OUTER_AGGS as c_int
+            || spec.naggs > STREAM_OUTER_AGGS as i32
             || spec.nfilters != 0
             || !sift_rs_two_fold_empty(fold.cast())
         {
@@ -717,9 +743,18 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
         }
         if !spine.is_null() {
             let mut sp_ok = false;
-            crate::try_status!(spine_build(
-                &mut out, plan, inputs, fold, spine, spine_keys, codes, coded, &mut sp_ok, err,
-            ));
+            crate::try_status!(spine_build(SpineBuildArgs {
+                out: &mut out,
+                plan,
+                inputs,
+                fold,
+                spine,
+                spine_keys,
+                codes,
+                coded,
+                ok_out: &mut sp_ok,
+                err
+            }));
             if !sp_ok {
                 return SiftStatus::Ok;
             }

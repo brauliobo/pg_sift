@@ -106,20 +106,35 @@ pub fn inset_member(
     }
 }
 
+#[derive(Debug)]
+pub struct InsetFilterBitmapArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub vmin: i64,
+    pub vmax: i64,
+    pub has_empty: bool,
+    pub vals: &'a0 [i64],
+    pub bloom: Option<&'a1 [u64]>,
+    pub table: Option<&'a2 [i64]>,
+    pub valid: Option<&'a3 [u64]>,
+    pub data_i32: Option<&'a4 [i32]>,
+    pub data_i64: Option<&'a5 [i64]>,
+    pub out: &'a6 mut [u64],
+    pub left: u16,
+}
 /// Filters active row bitmap `out` over `i32` or `i64` column values by membership in `InSet`.
-#[allow(clippy::too_many_arguments)]
 pub fn inset_filter_bitmap(
-    vmin: i64,
-    vmax: i64,
-    has_empty: bool,
-    vals: &[i64],
-    bloom: Option<&[u64]>,
-    table: Option<&[i64]>,
-    valid: Option<&[u64]>,
-    data_i32: Option<&[i32]>,
-    data_i64: Option<&[i64]>,
-    out: &mut [u64],
-    mut left: u16,
+    InsetFilterBitmapArgs {
+        vmin,
+        vmax,
+        has_empty,
+        vals,
+        bloom,
+        table,
+        valid,
+        data_i32,
+        data_i64,
+        out,
+        mut left,
+    }: InsetFilterBitmapArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> u16 {
     for (w, out_word) in out.iter_mut().enumerate() {
         let mut bits = *out_word;

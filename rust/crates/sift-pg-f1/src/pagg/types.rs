@@ -83,6 +83,7 @@ pub struct SiftCHistC {
     pub ndims: c_int,
     pub dim: [SiftCHistDimC; SIFT_PAGG_MAX_DIMS],
 }
+sift_pg_base::from_zeros!(SiftCHistC);
 /// C-ABI mirror of `SiftCRollup` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -105,6 +106,7 @@ pub struct SiftCRollupC {
     pub minf: [*mut f64; SIFT_PAGG_MAX_MEAS],
     pub maxf: [*mut f64; SIFT_PAGG_MAX_MEAS],
 }
+sift_pg_base::from_zeros!(SiftCRollupC);
 /// C-ABI mirror of `SiftCRollupNeed` measure slot.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -556,7 +558,7 @@ pub unsafe fn sift_cdsets_leaves(
         {
             return -1;
         }
-        *cal = cal_id as c_int;
+        *cal = cal_id as i32;
         let (mut at, mut prev) = (16u64 + mbytes, -1i32);
         for i in 0..nleaf {
             if at + 16 > u64::from(len) {
@@ -569,17 +571,17 @@ pub unsafe fn sift_cdsets_leaves(
             if nwords == 0
                 || bytes > u64::from(len) - at - 16
                 || lf >= (sr.ncols as u32)
-                || !sift_cdsets_leaf_ok(s, lf as c_int)
+                || !sift_cdsets_leaf_ok(s, lf as i32)
                 || (i > 0 && (lf as i32) <= prev)
             {
                 return -1;
             }
             at += 16 + bytes;
             prev = lf as i32;
-            *leaf.add(i as usize) = lf as c_int;
+            *leaf.add(i as usize) = lf as i32;
         }
         if at == u64::from(len) {
-            nleaf as c_int
+            nleaf as i32
         } else {
             -1
         }

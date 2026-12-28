@@ -1,5 +1,5 @@
 use crate::c::sift_host_free;
-use crate::f2::manifest::core_ext_vis::sift_rs_extlist_read;
+use crate::f2::manifest::core_ext_vis::{SiftRsExtlistReadArgs, sift_rs_extlist_read};
 use crate::f2::manifest::fsm::release_guard::{
     sift_fsm_release_blocks_quiet, sift_fsm_release_quiet, sift_rs_uncommitted_guard_alloc_meta,
 };
@@ -221,16 +221,30 @@ pub unsafe fn sift_r3_part_read_single_req_try(
         unit_to_status(res, err)
     }
 }
+#[derive(Debug)]
+pub struct SiftR3PartIosExecSlicesTryArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub reqs: *const CBlockReq,
+    pub nreqs: u32,
+    pub slices: *const CCopySlice,
+    pub dst_base: *mut c_char,
+    pub part_gen: u64,
+    pub part_id: u32,
+    pub mode: c_int,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_part_ios_exec_slices_try(
-    rel: *mut HostRel,
-    reqs: *const CBlockReq,
-    nreqs: u32,
-    slices: *const CCopySlice,
-    dst_base: *mut c_char,
-    part_gen: u64,
-    part_id: u32,
-    mode: c_int,
-    err: &mut SiftErrBuf,
+    SiftR3PartIosExecSlicesTryArgs {
+        rel,
+        reqs,
+        nreqs,
+        slices,
+        dst_base,
+        part_gen,
+        part_id,
+        mode,
+        err,
+    }: SiftR3PartIosExecSlicesTryArgs<'_>,
 ) -> SiftStatus {
     let mut r =
         crate::f2::storage::root::stor::st_req(10, mode, rel.cast(), reqs.cast_mut().cast());
@@ -255,19 +269,39 @@ pub fn sift_r3_wide_colz_require_try(alg: c_int) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default().with_i32s([12, alg]);
     crate::storage::root::stor::st_op_res(3, &mut r)
 }
-#[allow(clippy::too_many_arguments)]
+pub struct SiftR3WideReadBlockTryArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub stream_id: u32,
+    pub bidx: u32,
+    pub boff: u32,
+    pub take: u32,
+    pub dst: *mut c_char,
+    pub cache_put: bool,
+    pub loader: unsafe extern "C" fn(*mut c_void, *mut c_char, u32) -> u32,
+    pub ctx: *mut c_void,
+    pub err: &'a0 mut SiftErrBuf,
+}
+impl core::fmt::Debug for SiftR3WideReadBlockTryArgs<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftR3WideReadBlockTryArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_r3_wide_read_block_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    stream_id: u32,
-    bidx: u32,
-    boff: u32,
-    take: u32,
-    dst: *mut c_char,
-    cache_put: bool,
-    loader: unsafe extern "C" fn(*mut c_void, *mut c_char, u32) -> u32,
-    ctx: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftR3WideReadBlockTryArgs {
+        rel,
+        part,
+        stream_id,
+        bidx,
+        boff,
+        take,
+        dst,
+        cache_put,
+        loader,
+        ctx,
+        err,
+    }: SiftR3WideReadBlockTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let ri = stor_rel_info(rel, ptr::null_mut());
@@ -405,16 +439,30 @@ pub unsafe fn sift_r3_pf_manifest_new_gen_try(
     }
     st
 }
+#[derive(Debug)]
+pub struct SiftR3PfPartAllocTryArgs<'a0, 'a1, 'a2> {
+    pub rel: *mut HostRel,
+    pub bulk_tail: bool,
+    pub npages: u64,
+    pub chunk: u64,
+    pub ext: *mut CExtent,
+    pub next_out: *mut c_int,
+    pub taken_out: &'a0 mut c_int,
+    pub pre_ext_out: &'a1 mut bool,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_pf_part_alloc_try(
-    rel: *mut HostRel,
-    bulk_tail: bool,
-    npages: u64,
-    chunk: u64,
-    ext: *mut CExtent,
-    next_out: *mut c_int,
-    taken_out: &mut c_int,
-    pre_ext_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3PfPartAllocTryArgs {
+        rel,
+        bulk_tail,
+        npages,
+        chunk,
+        ext,
+        next_out,
+        taken_out,
+        pre_ext_out,
+        err,
+    }: SiftR3PfPartAllocTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -456,7 +504,7 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
                     remaining,
                     chunk as u32,
                     ext,
-                    (npages + 1) as c_int,
+                    (npages + 1) as i32,
                     next_out,
                 )?;
             }
@@ -496,16 +544,30 @@ pub unsafe fn sift_r3_pf_fsm_alloc_meta_try(
         st
     }
 }
+#[derive(Debug)]
+pub struct SiftR3PfAbandonQuietArgs {
+    pub rel: *mut HostRel,
+    pub part_gen: u64,
+    pub part_id: u32,
+    pub ext: *const CExtent,
+    pub n: c_int,
+    pub extlist: u32,
+    pub nlisted: c_int,
+    pub hdr_blk: u32,
+    pub note_orphans: bool,
+}
 pub unsafe fn sift_r3_pf_abandon_quiet(
-    rel: *mut HostRel,
-    part_gen: u64,
-    part_id: u32,
-    ext: *const CExtent,
-    n: c_int,
-    extlist: u32,
-    nlisted: c_int,
-    hdr_blk: u32,
-    note_orphans: bool,
+    SiftR3PfAbandonQuietArgs {
+        rel,
+        part_gen,
+        part_id,
+        ext,
+        n,
+        extlist,
+        nlisted,
+        hdr_blk,
+        note_orphans,
+    }: SiftR3PfAbandonQuietArgs,
 ) {
     unsafe {
         let mut loc = CRelFileLocator {
@@ -525,16 +587,16 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
             let mut eb = SiftErrBuf::default();
             let mut exts_unused = ptr::null_mut();
             let st = crate::guard::run_ffi(&mut eb, || {
-                sift_rs_extlist_read(
+                sift_rs_extlist_read(SiftRsExtlistReadArgs {
                     rel,
-                    extlist,
+                    head: extlist,
                     part_gen,
                     part_id,
-                    nlisted,
-                    &mut pages,
-                    &mut npages,
-                    (&raw mut exts_unused),
-                )
+                    n: nlisted,
+                    pages: &mut pages,
+                    npages: &mut npages,
+                    out_ext: (&raw mut exts_unused),
+                })
             });
             if st == SiftStatus::Ok {
                 let mut back: Vec<CExtent> =
@@ -552,7 +614,7 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
                     });
                 }
                 if !back.is_empty() {
-                    sift_fsm_release_quiet(rel, back.as_ptr(), back.len() as c_int, 0);
+                    sift_fsm_release_quiet(rel, back.as_ptr(), back.len() as i32, 0);
                 }
                 if !pages.is_null() {
                     sift_host_free(pages);
@@ -569,15 +631,28 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftR3PfBulkOpenTryArgs<'a0, 'a1, 'a2> {
+    pub rel: *mut HostRel,
+    pub ext: *const CExtent,
+    pub next: c_int,
+    pub pre_ext: bool,
+    pub bulk_tail: bool,
+    pub bw_out: &'a0 mut *mut c_void,
+    pub run_out: &'a1 mut *mut c_void,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_pf_bulk_open_try(
-    rel: *mut HostRel,
-    ext: *const CExtent,
-    next: c_int,
-    pre_ext: bool,
-    bulk_tail: bool,
-    bw_out: &mut *mut c_void,
-    run_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftR3PfBulkOpenTryArgs {
+        rel,
+        ext,
+        next,
+        pre_ext,
+        bulk_tail,
+        bw_out,
+        run_out,
+        err,
+    }: SiftR3PfBulkOpenTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     *bw_out = ptr::null_mut();
     *run_out = ptr::null_mut();
@@ -627,7 +702,7 @@ pub unsafe fn sift_r3_pf_bulk_n(bw: *const c_void) -> c_int {
         .with_i32s([8, 5])
         .p(0, bw.cast_mut());
     st_fast(2, &mut r);
-    r.u64s[0] as c_int
+    r.u64s[0] as i32
 }
 pub unsafe fn sift_r3_pf_bulk_finish_try(
     bw: *mut c_void,

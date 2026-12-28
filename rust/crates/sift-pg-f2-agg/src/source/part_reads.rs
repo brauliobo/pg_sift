@@ -1,8 +1,9 @@
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
 use crate::consts::SIFT_VET_NONE;
 use crate::leaf::pg::{
-    CF2AggGran, cd_att_bit, key_row_present, sift_f2as_pg_cdi_changes, sift_f2as_pg_l0_slab_read,
-    sift_f2as_pg_pin_aux, sift_f2as_pg_rowbuf_view, sift_f2as_pg_vet_fetch, sift_f2as_pg_vet_mask,
+    CF2AggGran, SiftF2asPgL0SlabReadArgs, cd_att_bit, key_row_present, sift_f2as_pg_cdi_changes,
+    sift_f2as_pg_l0_slab_read, sift_f2as_pg_pin_aux, sift_f2as_pg_rowbuf_view,
+    sift_f2as_pg_vet_fetch, sift_f2as_pg_vet_mask,
 };
 use crate::scan::batch::bridge::{CF2AggCtx, CF2AggPart};
 use crate::source::pred::CColView;
@@ -17,16 +18,29 @@ use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartitionEn
 const SIFT_VET_COL_DELTA: c_int = 5;
 use crate::source::read::read_live_rows_impl;
 use sift_abi::format::SIFT_ZONE_NONE;
+pub(crate) struct SiftR3RsF2aggSlabArgs<'a0> {
+    pub(crate) c: *mut c_void,
+    pub(crate) e: *const CSiftPartitionEntry,
+    pub(crate) l0_head: u32,
+    pub(crate) px: *const sift_abi::HostPendingIndex,
+    pub(crate) sorted: bool,
+    pub(crate) leaves: *const c_int,
+    pub(crate) nleaves: c_int,
+    pub(crate) out: *mut CF2AggGran,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
-    c: *mut c_void,
-    e: *const CSiftPartitionEntry,
-    l0_head: u32,
-    px: *const sift_abi::HostPendingIndex,
-    sorted: bool,
-    leaves: *const c_int,
-    nleaves: c_int,
-    out: *mut CF2AggGran,
-    err: &mut SiftErrBuf,
+    SiftR3RsF2aggSlabArgs {
+        c,
+        e,
+        l0_head,
+        px,
+        sorted,
+        leaves,
+        nleaves,
+        out,
+        err,
+    }: SiftR3RsF2aggSlabArgs<'_>,
 ) -> SiftStatus {
     let ctx = c.cast::<CF2AggCtx>();
 
@@ -52,18 +66,18 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
             }
         }
         let mut rb = ptr::null_mut();
-        let _ = sift_f2as_pg_l0_slab_read(
-            index.cast(),
-            (*e).part_id,
+        let _ = sift_f2as_pg_l0_slab_read(SiftF2asPgL0SlabReadArgs {
+            rel: index.cast(),
+            pid: (*e).part_id,
             e,
             l0_head,
-            &mut rb,
-            &f.spec,
-            snap.cast(),
-            want.as_ptr(),
-            sorted,
+            rb_io: &mut rb,
+            spec: &f.spec,
+            snap: snap.cast(),
+            want: want.as_ptr(),
+            sort_rb: sorted,
             err,
-        );
+        });
         if err_failed(err) || rb.is_null() {
             return err_status(err);
         }
@@ -169,7 +183,7 @@ pub(crate) unsafe fn f2agg_part_why(c: *mut c_void, p: *const c_void) -> c_int {
     let part_state = p.cast::<CF2AggPart>();
     unsafe {
         if p.is_null() {
-            return SIFT_VET_L0_SLAB as c_int;
+            return SIFT_VET_L0_SLAB as i32;
         }
         let d = { (*part_state).d.cast::<c_void>() };
         let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast::<c_void>();
@@ -180,19 +194,31 @@ pub(crate) unsafe fn f2agg_part_why(c: *mut c_void, p: *const c_void) -> c_int {
         if !cd.is_null() {
             SIFT_VET_COL_DELTA
         } else {
-            SIFT_VET_UNSETTLED as c_int
+            SIFT_VET_UNSETTLED as i32
         }
     }
 }
+pub(crate) struct SiftR3RsF2aggFetchArgs<'a0, 'a1> {
+    pub(crate) c: *mut c_void,
+    pub(crate) addr: u64,
+    pub(crate) attnos: *const i16,
+    pub(crate) n: c_int,
+    pub(crate) values: *mut u64,
+    pub(crate) isnull: *mut bool,
+    pub(crate) out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_f2agg_fetch(
-    c: *mut c_void,
-    addr: u64,
-    attnos: *const i16,
-    n: c_int,
-    values: *mut u64,
-    isnull: *mut bool,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3RsF2aggFetchArgs {
+        c,
+        addr,
+        attnos,
+        n,
+        values,
+        isnull,
+        out,
+        err,
+    }: SiftR3RsF2aggFetchArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast::<c_void>();

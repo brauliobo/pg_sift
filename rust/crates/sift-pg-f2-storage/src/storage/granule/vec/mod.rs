@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub mod layout;
 use crate::f2::storage::abi::granule::{
     CChunk, CExcHeader, CGranuleDict, CGranuleView, COLUMN_PADDING_BYTES, SIFT_EXC_MASKED,
@@ -496,7 +497,7 @@ fn cursor_decode_inner(
                 cur.chunk.idx - 1
             )));
         }
-        if (row_off as c_int) < cur.rank_word * 64 {
+        if (row_off as i32) < cur.rank_word * 64 {
             cur.rank_word = 0;
             cur.rank_sum = 0;
         }
@@ -504,18 +505,18 @@ fn cursor_decode_inner(
             &cur.chunk,
             &mut cur.rank_word,
             &mut cur.rank_sum,
-            row_off as c_int,
+            row_off as i32,
         );
         let k1 = chunk_rank_advance_impl(
             &cur.chunk,
             &mut cur.rank_word,
             &mut cur.rank_sum,
-            (row_off + nrows as u32) as c_int,
+            (row_off + nrows as u32) as i32,
         );
         let mut local = [0u64; SIFT_VEC_WORDS];
         validity_slice(
             &cur.chunk,
-            row_off as c_int,
+            row_off as i32,
             i32::from(nrows),
             local.as_mut_ptr(),
         );
@@ -626,7 +627,7 @@ fn granule_decode_vec_impl(
     exc_out: *mut *const CVariantExcStream,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut cur: CGranVecCursor = core::mem::zeroed();
+        let mut cur: CGranVecCursor = FromZeros::new_zeroed();
         let views = matches!(
             dst.vtype as u32,
             SVEC_STRVIEW | SVEC_UUID | SVEC_NUM128 | SVEC_INTERVAL

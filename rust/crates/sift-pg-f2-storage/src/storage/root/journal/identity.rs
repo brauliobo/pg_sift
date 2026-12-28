@@ -131,7 +131,7 @@ pub unsafe fn resolve_identity(
             pg_free(oids_ptr);
         }
         let (st_enum, att, uoid) = resolve_sole_unique(&pairs);
-        let mut status = st_enum as c_int;
+        let mut status = st_enum as i32;
         if status == SIFT_JID_NONE && pk_status == SIFT_JID_NOT_INTEGER {
             status = SIFT_JID_NOT_INTEGER;
         }

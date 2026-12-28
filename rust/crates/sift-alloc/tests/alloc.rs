@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_alloc::{ArenaFull, BudgetClass, BumpArena, MemPressure};
 
 #[test]

@@ -24,6 +24,7 @@ use sift_abi::{HostRel, PgBitmapset, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::CSiftProjLink;
 use sift_pg_agg_exec::misc::sift_enable_agg;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::{scope::store::abi::CDerivedLedger, shared::CSiftDerivedBase};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_spec_uses;
@@ -83,7 +84,7 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
             let mut gr2 = SiftF2AsPgReq::default().b(1, false).p(0, ctx.index);
             let _ = sift_f2as_horizon_guard(&mut gr2, eb);
             let dg = gr2.b[0];
-            let mut ledger: CDerivedLedger = core::mem::zeroed();
+            let mut ledger: CDerivedLedger = FromZeros::new_zeroed();
             let mut lr = SiftF2AsPgReq::default()
                 .b(1, true)
                 .b(2, false)
@@ -294,7 +295,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         if sift_f2as_derived_base(&mut br, err) != SiftStatus::Ok {
             return false;
         }
-        let mut ledger: CDerivedLedger = core::mem::zeroed();
+        let mut ledger: CDerivedLedger = FromZeros::new_zeroed();
         let mut sc = F2AsProjSrcCtx {
             index: idx.cast(),
             base: (&raw const base).cast(),
@@ -440,7 +441,7 @@ pub unsafe extern "C" fn sift_agg_proj_am_explain(
                 let mut gr = SiftF2AsPgReq::default().b(1, false).p(0, idx);
                 let _ = sift_f2as_horizon_guard(&mut gr, eb);
                 let g = gr.b[0];
-                let mut ledger: CDerivedLedger = core::mem::zeroed();
+                let mut ledger: CDerivedLedger = FromZeros::new_zeroed();
                 let mut lr = SiftF2AsPgReq::default()
                     .b(1, false)
                     .b(2, true)

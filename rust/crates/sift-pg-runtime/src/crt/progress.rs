@@ -14,6 +14,7 @@ use crate::crt::progress_sql::{sift_progress_notice, sift_progress_sum};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicU64, Ordering, fence};
+use sift_pg_base::zero::FromZeros;
 pub const PROGRESS_PARTICIPANTS: usize = 5;
 pub const PROGRESS_CELLS: usize = 5;
 pub const PROGRESS_HISTORY: usize = 31;
@@ -137,9 +138,10 @@ pub struct CProgressRow {
     pub defer_reasons: u16,
     pub participants: [CProgressSample; PROGRESS_PARTICIPANTS],
 }
+sift_pg_base::from_zeros!(CProgressRow);
 impl Default for CProgressRow {
     fn default() -> Self {
-        unsafe { core::mem::zeroed() }
+        FromZeros::new_zeroed()
     }
 }
 #[repr(C)]
@@ -150,9 +152,10 @@ pub struct CProgressHistory {
     pub truncated: bool,
     pub rows: [CProgressRow; PROGRESS_HISTORY],
 }
+sift_pg_base::from_zeros!(CProgressHistory);
 impl Default for CProgressHistory {
     fn default() -> Self {
-        unsafe { core::mem::zeroed() }
+        FromZeros::new_zeroed()
     }
 }
 #[cfg(target_arch = "x86_64")]
@@ -204,9 +207,10 @@ pub(crate) struct Frame {
     pub xlog_pages: u64,
     pub published: CProgressSample,
 }
+sift_pg_base::from_zeros!(Frame);
 impl Default for Frame {
     fn default() -> Self {
-        unsafe { core::mem::zeroed() }
+        FromZeros::new_zeroed()
     }
 }
 pub(crate) struct ProgressLocal {

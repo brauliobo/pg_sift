@@ -128,7 +128,7 @@ pub unsafe fn sift_r3_stage_del_end_sub(
             (*st_ndels_mut(st)).max(0) as usize,
         );
         if !disordered {
-            let mut i = (ndels_init as c_int) - 1;
+            let mut i = (ndels_init as i32) - 1;
             while i >= 0 {
                 let cur_sub = (*st_dels(st).add(i as usize)).subxid;
                 if cur_sub != sub {
@@ -158,7 +158,7 @@ pub unsafe fn sift_r3_stage_del_end_sub(
                 }
             }
             if k < dels.len() {
-                *st_ndels_mut(st) = k as c_int;
+                *st_ndels_mut(st) = k as i32;
             }
             k
         };

@@ -57,7 +57,7 @@ fn unit_parse_chunks(
                 return false;
             }
             if chunks {
-                let mut c = SiftCChunkC::zeroed();
+                let mut c = SiftCChunkC::zero();
                 let ok = sift_cchunk_parse(rec.add(coff[col] as usize), clen[col], &mut c);
                 if !ok
                     || (cols[col].parent < 0 && c.n != v.nrows)

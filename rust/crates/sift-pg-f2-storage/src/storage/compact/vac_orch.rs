@@ -12,6 +12,7 @@ use sift_f2_compact::vac::orch::{
 };
 use sift_f2_compact::visit::CompactVisit;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 /// Uniform 64-byte op message for single-switch PG host dispatchers (`vacuum/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -197,7 +198,7 @@ impl CompactWalkHost for PgMaintHost {
         part_id: u64,
         key_lo: &[u8; 40],
     ) -> Result<Option<VacPartInfo>, SiftError> {
-        let mut fresh: CSiftPartitionEntry = unsafe { core::mem::zeroed() };
+        let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
         let r = call_maint(
             self.ctx,
             3,
@@ -596,7 +597,7 @@ pub(crate) unsafe fn sift_rs_vac_maint_step(
         let mut host = PgMaintHost {
             ctx: host_ctx,
             last_raw: Vec::new(),
-            fresh_raw: core::mem::zeroed(),
+            fresh_raw: FromZeros::new_zeroed(),
         };
         let out = run_maint_step(&mut host, &ctx)?;
         *step_out = out.step;

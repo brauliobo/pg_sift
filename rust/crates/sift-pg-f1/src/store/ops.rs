@@ -8,22 +8,25 @@ pub(crate) mod prelude {
     pub(crate) use crate::lane::live::seg_read_header_used_rs;
     pub(crate) use crate::lane::ops::segs_have_layout;
     pub(crate) use crate::store::dirchain::{
-        CSiftDirEntries, sift_dir_flat_max, sift_dirchain_entries_release,
-        sift_rs_f1_dirchain_entries, sift_rs_f1_dirchain_load, sift_rs_f1_dirchain_read,
+        CSiftDirEntries, SiftRsF1DirchainReadArgs, sift_dir_flat_max,
+        sift_dirchain_entries_release, sift_rs_f1_dirchain_entries, sift_rs_f1_dirchain_load,
+        sift_rs_f1_dirchain_read,
     };
-    pub(crate) use crate::store::dirchain_write::sift_rs_f1_dirchain_write;
+    pub(crate) use crate::store::dirchain_write::{
+        SiftRsF1DirchainWriteArgs, sift_rs_f1_dirchain_write,
+    };
     pub(crate) use crate::store::eng::dirpart_arrange_rs;
     pub(crate) use crate::store::freelist::{CFreePageView, CFreePlan};
     pub(crate) use crate::store::freelist_ops::{apply_free, sift_rs_f1_prepare_free};
     pub(crate) use crate::store::host::{
         CSiftXlog, FIRST_DATA_BLKNO, GENERIC_XLOG_FULL_IMAGE, MAX_GENERIC_XLOG_PAGES,
         META_PAGE_TYPE, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
-        PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO,
-        SIFT_PT_DATA, SIFT_PT_DIRECTORY, SIFT_PT_FREELIST, SIFT_PT_LIVE, SIFT_PT_SEGHEADER,
-        UnlockReleaseBuffer, buf_page_info, check_page_rs, log_pages, page_init_img, page_set_used,
-        raise_damage_index, raise_ereport, raise_store_corrupt, read_buf_op, rel_info,
-        rel_name_string, rel_nblocks, switch_mcxt, xlog_abort, xlog_finish, xlog_register,
-        xlog_start,
+        PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, ReadBufOpArgs, SIFT_DIRECTORY_BLKNO,
+        SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_DIRECTORY, SIFT_PT_FREELIST, SIFT_PT_LIVE,
+        SIFT_PT_SEGHEADER, UnlockReleaseBuffer, buf_page_info, check_page_rs, log_pages,
+        page_init_img, page_set_used, raise_damage_index, raise_ereport, raise_store_corrupt,
+        read_buf_op, rel_info, rel_name_string, rel_nblocks, switch_mcxt, xlog_abort, xlog_finish,
+        xlog_register, xlog_start,
     };
     pub(crate) use crate::store::space::CFreeStats;
     pub(crate) use crate::store::store::{
@@ -32,14 +35,14 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::types::{
         CSiftChainRef, CSiftDirChain, CSiftDirPart, CSiftExtent, CSiftFreeExtent, CSiftSegEntry,
     };
-    pub(crate) use crate::store::upd::sift_rs_f1_check_dir_result;
     #[cfg(feature = "testing")]
     pub(crate) use crate::store::upd::sift_rs_f1_dir_test_chain_point;
     #[cfg(feature = "testing")]
     pub(crate) use crate::store::upd::sift_rs_f1_dir_test_leave;
     #[cfg(feature = "testing")]
     pub(crate) use crate::store::upd::sift_rs_f1_dir_test_point;
-    pub(crate) use crate::store::upd::sift_rs_f1_seg_minor;
+    pub(crate) use crate::store::upd::{SiftRsF1CheckDirResultArgs, sift_rs_f1_check_dir_result};
+    pub(crate) use crate::store::upd::{SiftRsF1SegMinorArgs, sift_rs_f1_seg_minor};
     pub(crate) use core::ffi::{c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
@@ -354,16 +357,16 @@ pub fn dir_read_rs(
                 let mut chain = CSiftDirChain::default();
                 let mut n = 0i32;
                 let st = crate::guard::run_ffi(err, || {
-                    sift_rs_f1_dirchain_read(
+                    sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
                         index,
                         root,
-                        u64::from(version),
-                        0,
+                        version: u64::from(version),
+                        room: 0,
                         keys,
-                        &mut segs,
-                        &mut chain,
-                        &mut n,
-                    )
+                        segs_out: &mut segs,
+                        chain_out: &mut chain,
+                        n_out: &mut n,
+                    })
                 });
                 if !st.is_ok() {
                     UnlockReleaseBuffer(db);

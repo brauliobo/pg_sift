@@ -1,5 +1,6 @@
 use super::*;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_r3_dv_extents(
     rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
@@ -134,9 +135,9 @@ pub unsafe fn sift_r3_dv_read_masks(
             }
             let mut hc = CXidHorizonCacheBuf([0; 528]);
             sift_r3_dv_horizon_init_try(&mut hc, 0)?;
-            let mut walk = core::mem::zeroed::<CDvWalk>();
+            let mut walk = <CDvWalk as FromZeros>::new_zeroed();
             dv_walk_begin_impl(&mut walk, rel, desc, rows)?;
-            let mut g = core::mem::zeroed::<CDvGran>();
+            let mut g = <CDvGran as FromZeros>::new_zeroed();
             while dv_walk_next_impl(&mut walk, &mut g)? {
                 let _ = gran_unabort(&mut g, &mut hc)?;
                 if g.ndead > 0 {
@@ -181,7 +182,7 @@ pub unsafe fn sift_r3_dv_image_read(
     unsafe {
         sift_r3_dv_count_image_walk();
         let img = scope_alloc(core::mem::size_of::<CDvImage>(), true)?.cast::<CDvImage>();
-        let mut w = core::mem::zeroed::<CDvWalk>();
+        let mut w = <CDvWalk as FromZeros>::new_zeroed();
         dv_walk_begin_impl(&mut w, rel, desc, granule_rows)?;
         let mut hc = CXidHorizonCacheBuf([0; 528]);
         sift_r3_dv_horizon_init_try(&mut hc, 0)?;
@@ -191,7 +192,7 @@ pub unsafe fn sift_r3_dv_image_read(
         (*img).base_len = w.base_len;
         (*img).g = alloc_huge(cap * core::mem::size_of::<ImageGran>(), false)?.cast();
         *unaborted = false;
-        let mut g = core::mem::zeroed::<CDvGran>();
+        let mut g = <CDvGran as FromZeros>::new_zeroed();
         while dv_walk_next_impl(&mut w, &mut g)? {
             let dropped = gran_unabort(&mut g, &mut hc)?;
             let whole = !w.patched && !dropped;
@@ -204,7 +205,7 @@ pub unsafe fn sift_r3_dv_image_read(
                         granule_id: g.granule_id,
                         _pad: 0,
                         ent: w.ent,
-                        patch: core::mem::zeroed(),
+                        patch: FromZeros::new_zeroed(),
                     }
                 } else {
                     ImageGran {
@@ -225,16 +226,30 @@ pub unsafe fn sift_r3_dv_image_read(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftR3DvImageMergeArgs<'a0> {
+    pub img: *const CDvImage,
+    pub marks: *const CDvMark,
+    pub n: c_int,
+    pub part_gen: u64,
+    pub dv_gen: u64,
+    pub ngranules: u32,
+    pub granule_rows: *const u16,
+    pub len: &'a0 mut u32,
+    pub out: *mut *mut c_char,
+}
 pub unsafe fn sift_r3_dv_image_merge(
-    img: *const CDvImage,
-    marks: *const CDvMark,
-    n: c_int,
-    part_gen: u64,
-    dv_gen: u64,
-    ngranules: u32,
-    granule_rows: *const u16,
-    len: &mut u32,
-    out: *mut *mut c_char,
+    SiftR3DvImageMergeArgs {
+        img,
+        marks,
+        n,
+        part_gen,
+        dv_gen,
+        ngranules,
+        granule_rows,
+        len,
+        out,
+    }: SiftR3DvImageMergeArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let nimg = if !img.is_null() { (*img).n } else { 0 };
@@ -260,7 +275,7 @@ pub unsafe fn sift_r3_dv_image_merge(
             };
             let (run_start, m) = marks_run(&mut t, &mut i, gid);
             if m > 0 {
-                let mut base = core::mem::zeroed::<CDvGran>();
+                let mut base = <CDvGran as FromZeros>::new_zeroed();
                 let mut g = CDvGran {
                     granule_id: gid,
                     granule_rows: *granule_rows.add(gid as usize),

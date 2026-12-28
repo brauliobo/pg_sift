@@ -1,8 +1,9 @@
 use super::backend;
 use super::backend::query;
 use super::misc::{
-    hybrid_par_can_parallel_rs, hybrid_par_shape_ok_rs, scope_memo_evict_oldest_rs,
-    scope_memo_oldest_rs, scope_memo_publish_rs, slice_cuts_rs, text_qual_of_rs,
+    HybridParCanParallelRsArgs, hybrid_par_can_parallel_rs, hybrid_par_shape_ok_rs,
+    scope_memo_evict_oldest_rs, scope_memo_oldest_rs, scope_memo_publish_rs, slice_cuts_rs,
+    text_qual_of_rs,
 };
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
@@ -320,18 +321,42 @@ pub(super) fn export_hybrid_par_shape_ok(
 ) -> Result<u64, SiftError> {
     hybrid_par_shape_ok_rs(r.cast(), l, t, fa).map(u64::from)
 }
+pub(crate) struct ExportHybridParCanParArgs {
+    pub(crate) r: *mut c_void,
+    pub(crate) l: *mut sift_abi::HostRelOptInfo,
+    pub(crate) ks: *mut c_void,
+    pub(crate) qs: *mut c_void,
+    pub(crate) ql: *mut c_void,
+    pub(crate) cl: *mut c_void,
+    pub(crate) dj: bool,
+    pub(crate) rk: bool,
+    pub(crate) k: i64,
+}
 pub(super) fn export_hybrid_par_can_par(
-    r: *mut c_void,
-    l: *mut sift_abi::HostRelOptInfo,
-    ks: *mut c_void,
-    qs: *mut c_void,
-    ql: *mut c_void,
-    cl: *mut c_void,
-    dj: bool,
-    rk: bool,
-    k: i64,
+    ExportHybridParCanParArgs {
+        r,
+        l,
+        ks,
+        qs,
+        ql,
+        cl,
+        dj,
+        rk,
+        k,
+    }: ExportHybridParCanParArgs,
 ) -> Result<u64, SiftError> {
-    hybrid_par_can_parallel_rs(r.cast(), l, dj, rk, k, ks, qs.cast(), ql, cl.cast()).map(u64::from)
+    hybrid_par_can_parallel_rs(HybridParCanParallelRsArgs {
+        root: r.cast(),
+        rel: l,
+        disjunct: dj,
+        ranked: rk,
+        k,
+        keyset: ks,
+        queries: qs.cast(),
+        quals: ql,
+        clauses: cl.cast(),
+    })
+    .map(u64::from)
 }
 pub(super) fn export_text_qual_of(
     cl: *mut c_void,

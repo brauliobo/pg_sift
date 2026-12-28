@@ -272,16 +272,29 @@ pub fn fingerprint_plan_parts(
     (h, v, visited)
 }
 
+#[derive(Debug)]
+pub struct AdmitDirectoryBytesArgs<'a0> {
+    pub npartitions: usize,
+    pub nscopes: usize,
+    pub nparts_per_partition: &'a0 [u32],
+    pub snap_sz: usize,
+    pub scope_ref_sz: usize,
+    pub part_list_sz: usize,
+    pub part_entry_sz: usize,
+    pub part_desc_sz: usize,
+}
 /// Estimates total snapshot bytes for `cache.c:admit_directory`.
 pub fn admit_directory_bytes(
-    npartitions: usize,
-    nscopes: usize,
-    nparts_per_partition: &[u32],
-    snap_sz: usize,
-    scope_ref_sz: usize,
-    part_list_sz: usize,
-    part_entry_sz: usize,
-    part_desc_sz: usize,
+    AdmitDirectoryBytesArgs {
+        npartitions,
+        nscopes,
+        nparts_per_partition,
+        snap_sz,
+        scope_ref_sz,
+        part_list_sz,
+        part_entry_sz,
+        part_desc_sz,
+    }: AdmitDirectoryBytesArgs<'_>,
 ) -> u64 {
     let mut bytes = (snap_sz as u64)
         .saturating_add((nscopes as u64).saturating_mul(scope_ref_sz as u64))

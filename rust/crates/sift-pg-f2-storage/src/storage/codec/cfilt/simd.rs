@@ -241,7 +241,6 @@ static CF_SIMD_NEON: SiftCfSimdOps = SiftCfSimdOps {
     vblock_set: sift_cf_vblock_set_neon,
     vblock_bitmap: sift_cf_vblock_bitmap_neon,
 };
-#[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static sift_cf_simd: AtomicPtr<SiftCfSimdOps> =
     AtomicPtr::new((&raw const CF_SIMD_SCALAR).cast_mut());

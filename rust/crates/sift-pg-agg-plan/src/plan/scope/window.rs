@@ -37,7 +37,7 @@ pub unsafe fn sift_agg_scope_windows_whole_units(p: *const CScopePlan) -> bool {
             let mut hi_vec = Vec::with_capacity(np * nhi);
             for pi in 0..np {
                 for (i, &st) in strats.iter().enumerate().take(nlo) {
-                    let e = list_nth((plan.lo_exprs) as usize as u64, (pi * nlo + i) as c_int)?
+                    let e = list_nth((plan.lo_exprs) as usize as u64, (pi * nlo + i) as i32)?
                         as usize as *mut c_void;
                     let b = window_extract_bound(e, st)?;
                     lo_vec.push(WindowBoundItem {
@@ -49,7 +49,7 @@ pub unsafe fn sift_agg_scope_windows_whole_units(p: *const CScopePlan) -> bool {
                     });
                 }
                 for i in 0..nhi {
-                    let e = list_nth((plan.hi_exprs) as usize as u64, (pi * nhi + i) as c_int)?
+                    let e = list_nth((plan.hi_exprs) as usize as u64, (pi * nhi + i) as i32)?
                         as usize as *mut c_void;
                     let b = window_extract_bound(e, strats[nlo + i])?;
                     hi_vec.push(WindowBoundItem {
@@ -61,16 +61,16 @@ pub unsafe fn sift_agg_scope_windows_whole_units(p: *const CScopePlan) -> bool {
                     });
                 }
             }
-            ok = windows_whole_units(
-                plan.spec.ranged,
+            ok = windows_whole_units(sift_scope_plan::window::WindowsWholeUnitsArgs {
+                ranged: plan.spec.ranged,
                 grain,
-                np,
+                nperiods: np,
                 nlo,
                 nhi,
-                plan.spec.time_type,
-                &lo_vec,
-                &hi_vec,
-            );
+                time_type: plan.spec.time_type,
+                lo_bounds: &lo_vec,
+                hi_bounds: &hi_vec,
+            });
             Ok(())
         })();
         ok

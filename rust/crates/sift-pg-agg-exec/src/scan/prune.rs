@@ -122,9 +122,8 @@ unsafe fn plan_prune_unit_rs(
         let nq = pg_list_len(quals)?;
         let (mut array, mut q_list) = (ptr::null_mut(), ptr::null_mut());
         for idx in 0..nq {
-            q_list = c_try(|| {
-                sift_prune_rewrite(root, parent, quals, idx as c_int, q_list, &mut array)
-            })?;
+            q_list =
+                c_try(|| sift_prune_rewrite(root, parent, quals, idx as i32, q_list, &mut array))?;
         }
         let mut n_levels = 0;
         let prune = c_try(|| sift_prune_make(root, parent, subpaths, q_list, &mut n_levels))?;
@@ -153,7 +152,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_plan(
         if quals.is_null() {
             return Ok(());
         }
-        let n_ord = pg_list_len(ordered.cast())? as c_int;
+        let n_ord = pg_list_len(ordered.cast())? as i32;
         let (_, prune, rels, arr) = plan_prune_unit_rs(root, parent, subpaths, quals.cast())?;
         let sp = &mut *spec;
         sp.prune = prune;
@@ -289,7 +288,7 @@ unsafe fn part_prune_keep_all_rs(
                     break;
                 }
                 let (enabled, plan, rels, array) = {
-                    let opt = crate::abi::pg_leaves::list_nth_ptr(prune_opt.cast(), idx as c_int);
+                    let opt = crate::abi::pg_leaves::list_nth_ptr(prune_opt.cast(), idx as i32);
                     let mut css_i = [0u64; 9];
                     let _ = fast_scan(opaque(ps), opaque(css_i.as_mut_ptr()));
                     let params = u64_p::<c_void>(css_i[7]);

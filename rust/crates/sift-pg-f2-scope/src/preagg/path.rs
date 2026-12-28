@@ -106,12 +106,12 @@ pub unsafe fn sift_preagg_find_group(base: *const SiftColSchema, name: *const c_
                 continue;
             }
             if path == nm || path.strip_suffix("[]") == Some(nm) {
-                return i as c_int;
+                return i as i32;
             }
             if let Some(prefix) = wildcard_prefix
                 && path.strip_suffix("[]") == Some(prefix)
             {
-                array = i as c_int;
+                array = i as i32;
             }
         }
         array
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
         let (Some(schema), sp) = (c_schema_to_safe(base), &*spec) else {
             return host_alloc_cstr("invalid preagg schema");
         };
-        if sp.ndims > SIFT_PREAGG_MAX_DIMS as c_int {
+        if sp.ndims > SIFT_PREAGG_MAX_DIMS as i32 {
             return host_alloc_cstr("too many preagg dimensions");
         }
         if sp.nmeasures < 0 {
@@ -188,31 +188,31 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
         };
         let mut dim_arr = [0; SIFT_PREAGG_MAX_DIMS];
         for (i, &leaf) in resolved.dims.iter().enumerate() {
-            dim_arr[i] = leaf as c_int;
+            dim_arr[i] = leaf as i32;
         }
         let nm = resolved.measures.len();
         let meas_ptr = if nm > 0 {
             let p = host_alloc_bytes(nm * size_of::<c_int>(), true).cast::<c_int>();
             let dst = opt_slice_mut(p, nm);
             for (slot, m) in dst.iter_mut().zip(resolved.measures.iter()) {
-                *slot = m.map_or(-1, |idx| idx as c_int);
+                *slot = m.map_or(-1, |idx| idx as i32);
             }
             p
         } else {
             ptr::null_mut()
         };
         *out = SiftPreaggPaths {
-            group: resolved.group.map_or(-1, |g| g as c_int),
+            group: resolved.group.map_or(-1, |g| g as i32),
             dim: dim_arr,
             measure: meas_ptr,
-            bucket: resolved.bucket.map_or(-1, |b| b as c_int),
-            enum_leaf: resolved.enum_leaf.map_or(-1, |e| e as c_int),
-            fk: resolved.fk.map_or(-1, |f| f as c_int),
+            bucket: resolved.bucket.map_or(-1, |b| b as i32),
+            enum_leaf: resolved.enum_leaf.map_or(-1, |e| e as i32),
+            fk: resolved.fk.map_or(-1, |f| f as i32),
             raw: [
-                resolved.raw[0].map_or(-1, |r| r as c_int),
-                resolved.raw[1].map_or(-1, |r| r as c_int),
+                resolved.raw[0].map_or(-1, |r| r as i32),
+                resolved.raw[1].map_or(-1, |r| r as i32),
             ],
-            bypass: resolved.bypass.map_or(-1, |b| b as c_int),
+            bypass: resolved.bypass.map_or(-1, |b| b as i32),
         };
         ptr::null()
     }

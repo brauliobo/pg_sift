@@ -11,7 +11,6 @@ use crate::seg::dict::cdict_perm_bits;
 use crate::table::col::gorder::meta::{
     sift_cgord_leaf_numeric, sift_cgord_leaf_ok, sift_cgord_leaf_text, sift_cgord_leaf_time,
 };
-use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -200,7 +199,7 @@ pub(crate) unsafe fn auto_gorder_impl(
             }
             let mut cut = false;
             for k in 0..(rel.ncut as usize) {
-                cut |= rel.cut[k] == (c as c_int);
+                cut |= rel.cut[k] == (c as i32);
             }
             cut = cut && rel.key_cut;
             let Some((ndistinct, mut cr, width)) = super::kc_col_stats(heap, hatt)? else {
@@ -321,7 +320,7 @@ pub(crate) unsafe fn auto_gorder_impl(
                 }
                 let mut cut = false;
                 for k in 0..(rel.ncut as usize) {
-                    cut |= rel.cut[k] == (c as c_int);
+                    cut |= rel.cut[k] == (c as i32);
                 }
                 if cut {
                     continue;
@@ -402,7 +401,7 @@ pub(crate) unsafe fn auto_gorder_impl(
                 let mut cut = false;
                 if rel.key_cut {
                     for k in 0..(rel.ncut as usize) {
-                        cut |= rel.cut[k] == (c as c_int);
+                        cut |= rel.cut[k] == (c as i32);
                     }
                 }
                 let is_time = sift_cgord_leaf_time(d);

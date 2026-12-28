@@ -42,7 +42,6 @@ pub struct CursorNodeOut {
 
 /// Reads and validates a single directory page for `SiftDerivedCursor`
 /// (`read_cursor_node` + `probe_leaf` in `src/col/f2/derived/ledger_dir.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
     host: &mut H,
     lz4: &C,

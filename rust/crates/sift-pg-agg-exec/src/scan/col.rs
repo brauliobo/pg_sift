@@ -20,11 +20,15 @@ use core::ptr;
 use sift_abi::agg::{SAGG_C_DATUM, SVEC_DATUM};
 use sift_abi::pg::NUMERICOID;
 use sift_agg_vexpr::ast::PgAstHost;
-use sift_agg_vexpr::col_scan::{col_scan_fetch_cost, col_scan_path_costs, col_scan_rel_eligible};
+use sift_agg_vexpr::col_scan::{
+    ColScanPathCostsArgs, ColScanRelEligibleArgs, col_scan_fetch_cost, col_scan_path_costs,
+    col_scan_rel_eligible,
+};
 use sift_agg_vexpr::stream::fill_stream_batch_sel;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCALE_DATUM};
 use sift_pg_base::abi::consts_shared::FIRST_LOW_INVALID_HEAP_ATT;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
     fn sift_scan_pg_relation(
         root: *mut c_void,
@@ -154,7 +158,7 @@ fn col_scan_add_attr_rs(
             let mut pos: c_int = -1;
             for i in 0..(in_data.nkeys.max(0) as usize) {
                 if in_data.keys[i] == att {
-                    pos = i as c_int;
+                    pos = i as i32;
                     break;
                 }
             }
@@ -165,7 +169,7 @@ fn col_scan_add_attr_rs(
             let ncols = in_data.ncols.max(0) as usize;
             for k in 0..ncols {
                 if in_data.col[k].attno == target_att {
-                    return Ok(k as c_int);
+                    return Ok(k as i32);
                 }
             }
             if ncols == SIFT_AGG_MAX_COLS
@@ -189,7 +193,7 @@ fn col_scan_add_attr_rs(
                 jint: false,
             };
             in_data.ncols += 1;
-            return Ok(ncols as c_int);
+            return Ok(ncols as i32);
         }
         c_try(|| sift_scan_pg_value(in_data, relid, att, typid, typmod, collid))
     }
@@ -259,20 +263,20 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
         let mut relid = 0;
         let mut rinfos = ptr::null_mut();
         let f = c_try(|| sift_scan_pg_relation(root.cast(), rel, rte, &mut relid, &mut rinfos))?;
-        let eligible = col_scan_rel_eligible(
-            (f & (1 << 0)) != 0,
-            (f & (1 << 1)) != 0,
-            (f & (1 << 2)) != 0,
-            (f & (1 << 3)) != 0,
-            (f & (1 << 4)) != 0,
-            (f & (1 << 5)) != 0,
-            (f & (1 << 6)) != 0,
-            (f & (1 << 7)) != 0,
-            (f & (1 << 8)) != 0,
-            (f & (1 << 9)) != 0,
-            (f & (1 << 10)) != 0,
-            (f & (1 << 11)) != 0,
-        );
+        let eligible = col_scan_rel_eligible(ColScanRelEligibleArgs {
+            enable_agg: (f & (1 << 0)) != 0,
+            enable_col_scan: (f & (1 << 1)) != 0,
+            enable_indexscan: (f & (1 << 2)) != 0,
+            planning_without: (f & (1 << 3)) != 0,
+            is_rte_rel: (f & (1 << 4)) != 0,
+            is_baserel: (f & (1 << 5)) != 0,
+            has_quals: (f & (1 << 6)) != 0,
+            has_rowmarks: (f & (1 << 7)) != 0,
+            is_result_rel: (f & (1 << 8)) != 0,
+            has_upper_ops: (f & (1 << 9)) != 0,
+            base_rel_ok: (f & (1 << 10)) != 0,
+            reads_sys_col: (f & (1 << 11)) != 0,
+        });
         if !eligible {
             return Ok(());
         }
@@ -388,10 +392,19 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                     costs[10], costs[9], costs[11], costs[12], costs[13], costs[7],
                 )
             };
-            let (startup, total) = col_scan_path_costs(
-                cover, costs[0], costs[1], costs[2], costs[3], costs[4], costs[5], costs[6],
-                costs[8], costs[10], fetch,
-            );
+            let (startup, total) = col_scan_path_costs(ColScanPathCostsArgs {
+                cover,
+                open: costs[0],
+                scan: costs[1],
+                target_startup: costs[2],
+                target_per_tuple: costs[3],
+                qual_startup: costs[4],
+                qual_per_tuple: costs[5],
+                cpu_tuple_cost: costs[6],
+                rows: costs[8],
+                pushed_rows: costs[10],
+                fetch_cost: fetch,
+            });
             c_try(|| {
                 sift_scan_pg_add(
                     rel,
@@ -473,7 +486,7 @@ unsafe fn col_scan_run_rs(ss: *mut c_void, st: &mut ColScanStateRs) -> Result<()
         let cover = b.list_nth_int(ints, 2)? != 0;
         let vexpr_clauses = b.list_nth(priv_p, 1)? as usize as *mut c_void;
         let raw_bq = b.list_nth(priv_p, 2)? as usize as *mut c_void;
-        let mut in_data: CSiftAggInput = core::mem::zeroed();
+        let mut in_data: CSiftAggInput = FromZeros::new_zeroed();
         let mut bq_clauses = ptr::null_mut();
         let mut vexpr_ptr = ptr::null_mut();
         let mut heapoid = 0;

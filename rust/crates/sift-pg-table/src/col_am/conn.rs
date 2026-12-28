@@ -9,8 +9,8 @@ pub use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::dispatch::{FormatMajor, SIFT_FORMAT1_MAJOR, SIFT_FORMAT2_MAJOR_ID};
 use sift_col_am::route::{
-    ParentIndexCandidate, jrnl_covers_rows, parse_repack_index_oid, scope_journal_read_stamp,
-    select_serving_index, xid_precedes,
+    JrnlCoversRowsArgs, ParentIndexCandidate, jrnl_covers_rows, parse_repack_index_oid,
+    scope_journal_read_stamp, select_serving_index, xid_precedes,
 };
 use sift_col_api::{ConnStamp, HostAttrNum, HostRelId};
 use sift_pg_base::host_result;
@@ -22,8 +22,8 @@ unsafe fn sift_conn_specs_free(specs: *mut CSiftConnSpecs) {
     unsafe { crate::host::sift_conn_specs_free(specs.cast()) }
 }
 use sift_pg_col::am::connection_journal::{
-    sift_r3_conn_collect_serving_cands_try, sift_r3_conn_format_major_try,
-    sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try,
+    SiftR3ConnJrnlChangedTryArgs, sift_r3_conn_collect_serving_cands_try,
+    sift_r3_conn_format_major_try, sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try,
     sift_r3_conn_jrnl_covers_info_try, sift_r3_conn_jrnl_inserted_rows_try,
     sift_r3_conn_jrnl_on_try, sift_r3_conn_jrnl_take_try, sift_r3_conn_jrnl_unchanged_try,
     sift_r3_conn_jrnl_vouches_try, sift_r3_conn_major_of_try, sift_r3_conn_rel_is_f1_index_try,
@@ -71,17 +71,17 @@ pub unsafe fn sift_rs_jrnl_covers_rows(
         } else {
             FormatMajor::F1
         };
-        let covers = jrnl_covers_rows(
-            info.index_ready,
-            info.indisvalid,
-            info.indislive,
-            info.is_col_index,
-            info.is_partial,
-            info.jrnl_on,
-            fmt,
-            info.track_ctid,
-            info.key_not_null_validated,
-        );
+        let covers = jrnl_covers_rows(JrnlCoversRowsArgs {
+            is_sift_col: info.index_ready,
+            is_ready: info.indisvalid,
+            is_valid: info.indislive,
+            is_live: info.is_col_index,
+            is_partial: info.is_partial,
+            journal_on: info.jrnl_on,
+            major: fmt,
+            tracks_ctid: info.track_ctid,
+            key_att_not_null_validated: info.key_not_null_validated,
+        });
         *out = covers;
         Ok(())
     }
@@ -172,29 +172,42 @@ pub unsafe fn sift_rs_jrnl_inserted_rows(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsJrnlChangedArgs {
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub stamp: *const CSiftConnStamp,
+    pub snap: *mut sift_abi::HostSnap,
+    pub cap: u32,
+    pub heap_rows: bool,
+    pub out_keys: *mut c_void,
+    pub out_why: *mut c_int,
+}
 pub unsafe fn sift_rs_jrnl_changed(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    stamp: *const CSiftConnStamp,
-    snap: *mut sift_abi::HostSnap,
-    cap: u32,
-    heap_rows: bool,
-    out_keys: *mut c_void,
-    out_why: *mut c_int,
+    SiftRsJrnlChangedArgs {
+        heap,
+        index,
+        stamp,
+        snap,
+        cap,
+        heap_rows,
+        out_keys,
+        out_why,
+    }: SiftRsJrnlChangedArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |output, eb| {
-            sift_r3_conn_jrnl_changed_try(
+            sift_r3_conn_jrnl_changed_try(SiftR3ConnJrnlChangedTryArgs {
                 heap,
                 index,
-                stamp.cast(),
+                stamp: stamp.cast(),
                 snap,
                 cap,
                 heap_rows,
                 out_keys,
-                output,
-                eb,
-            )
+                out_why: output,
+                err: eb,
+            })
         })?;
         *out_why = why;
         Ok(())
@@ -456,7 +469,7 @@ pub unsafe fn sift_rs_conn_parents(
         for (i, item) in refs.iter().enumerate() {
             *out.add(i) = *item;
         }
-        *out_n = refs.len() as c_int;
+        *out_n = refs.len() as i32;
         Ok(())
     }
 }

@@ -1,5 +1,6 @@
 use super::*;
-unsafe fn emit_stream_alloc_init(
+use sift_pg_base::zero::FromZeros;
+struct EmitStreamAllocInitArgs {
     parent: *mut HostMemCtx,
     wide: bool,
     nrings: u32,
@@ -9,6 +10,19 @@ unsafe fn emit_stream_alloc_init(
     use_opt: bool,
     pool_limit: u64,
     err: *mut SiftErrBuf,
+}
+unsafe fn emit_stream_alloc_init(
+    EmitStreamAllocInitArgs {
+        parent,
+        wide,
+        nrings,
+        has_time,
+        has_excl,
+        shard_mode,
+        use_opt,
+        pool_limit,
+        err,
+    }: EmitStreamAllocInitArgs,
 ) -> Result<*mut SiftEmitStreamState, SiftStatus> {
     unsafe {
         let mut mcxt = ptr::null_mut();
@@ -32,7 +46,9 @@ unsafe fn emit_stream_alloc_init(
             SIFT_EMIT_STREAM_POOL_CAP
         };
         let b = {
-            let mut uninit = Box::new(MaybeUninit::<SiftEmitStreamState>::zeroed());
+            let mut uninit = Box::new(core::mem::MaybeUninit::new(
+                <SiftEmitStreamState as FromZeros>::new_zeroed(),
+            ));
             let p = uninit.as_mut_ptr();
             ptr::write(&raw mut (*p).keydir, Vec::new());
             ptr::write(&raw mut (*p).topk_dir, Vec::new());
@@ -189,17 +205,17 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
                 || emr.nrollups_meta > 0
                 || (emr.hdr.flags & SIFT_SMETA_DSETS) != 0);
         let nrings = sift_hdr_rings(&emr.hdr);
-        let raw = match emit_stream_alloc_init(
+        let raw = match emit_stream_alloc_init(EmitStreamAllocInitArgs {
             parent,
-            emr.hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS),
+            wide: emr.hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS),
             nrings,
-            emr.hdr.time_leaf >= 0,
-            (emr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
-            false,
+            has_time: emr.hdr.time_leaf >= 0,
+            has_excl: (emr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+            shard_mode: false,
             use_opt,
             pool_limit,
             err,
-        ) {
+        }) {
             Ok(p) => p,
             Err(st) => {
                 sift_f2a_mcxt_switch(caller);
@@ -270,21 +286,41 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftRsF2aEmitStreamShardBeginArgs<'a0, 'a1, 'a2> {
+    pub(crate) l1_out: &'a0 mut SiftScopeWriteC,
+    pub(crate) wide: bool,
+    pub(crate) nrings: u32,
+    pub(crate) has_time: bool,
+    pub(crate) has_excl: bool,
+    pub(crate) pool_limit: u64,
+    pub(crate) st_out: &'a1 mut *mut SiftEmitStreamState,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
-    l1_out: &mut SiftScopeWriteC,
-    wide: bool,
-    nrings: u32,
-    has_time: bool,
-    has_excl: bool,
-    pool_limit: u64,
-    st_out: &mut *mut SiftEmitStreamState,
-    err: &mut SiftErrBuf,
+    SiftRsF2aEmitStreamShardBeginArgs {
+        l1_out,
+        wide,
+        nrings,
+        has_time,
+        has_excl,
+        pool_limit,
+        st_out,
+        err,
+    }: SiftRsF2aEmitStreamShardBeginArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let caller = sift_host_current_mcxt();
-        let raw = match emit_stream_alloc_init(
-            caller, wide, nrings, has_time, has_excl, true, false, pool_limit, err,
-        ) {
+        let raw = match emit_stream_alloc_init(EmitStreamAllocInitArgs {
+            parent: caller,
+            wide,
+            nrings,
+            has_time,
+            has_excl,
+            shard_mode: true,
+            use_opt: false,
+            pool_limit,
+            err,
+        }) {
             Ok(p) => p,
             Err(st) => {
                 sift_f2a_mcxt_switch(caller);

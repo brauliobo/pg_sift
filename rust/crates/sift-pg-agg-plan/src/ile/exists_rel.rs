@@ -124,15 +124,27 @@ fn clause_has_later_dim(
     }
     Ok(exists_rel_has_later_dim(&roles, at))
 }
-fn add_rel_equi_keys(
+struct AddRelEquiKeysArgs<'a0> {
     root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     at: i32,
     relid: u32,
     sub_relid: u32,
     on_clauses: *mut PgList,
-    base_clauses: &mut *mut PgList,
+    base_clauses: &'a0 mut *mut PgList,
     is_left: bool,
+}
+fn add_rel_equi_keys(
+    AddRelEquiKeysArgs {
+        root,
+        sh,
+        at,
+        relid,
+        sub_relid,
+        on_clauses,
+        base_clauses,
+        is_left,
+    }: AddRelEquiKeysArgs<'_>,
 ) -> Result<bool, SiftError> {
     let jd_ptr = unsafe { &raw mut (*sh).dim[at as usize] };
     for i in 0..list_len(on_clauses.cast())? {
@@ -191,8 +203,21 @@ fn add_rel_equi_keys(
         let has_later =
             !is_left && !singleton && !a_ok && !b_ok && clause_has_later_dim(sh, cl, relid, at)?;
         let act = classify_exists_rel_clause(
-            singleton, may_raise, is_vol, is_op, nargs, opno, false, coll_det, op_ok, a_ok, b_ok,
-            is_left, has_later,
+            sift_planner::exists_rel_plan::ClassifyExistsRelClauseArgs {
+                is_singleton_rel: singleton,
+                may_raise,
+                is_volatile: is_vol,
+                is_op_expr: is_op,
+                nargs,
+                opno,
+                opretset: false,
+                coll_det,
+                hashjoinable: op_ok,
+                a_key_ok: a_ok,
+                b_key_ok: b_ok,
+                is_left,
+                has_later_dim: has_later,
+            },
         );
         match act {
             EXISTS_REL_ACT_PUSH_BASE => {
@@ -252,18 +277,34 @@ fn add_rel_equi_keys(
     }
     Ok(unsafe { (*jd_ptr).nkeys } > 0)
 }
+#[derive(Debug)]
+pub struct ExistsPlainRelDimImplArgs {
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub sub_home: *mut c_void,
+    pub rel: *mut c_void,
+    pub relid: u32,
+    pub on_clauses: *mut PgList,
+    pub base_clauses: *mut PgList,
+    pub resid_out: *mut *mut PgList,
+    pub sh: *mut CSiftAggJoinShape,
+    pub at: c_int,
+    pub is_left: bool,
+    pub ndims: c_int,
+}
 pub fn exists_plain_rel_dim_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    sub_home: *mut c_void,
-    rel: *mut c_void,
-    relid: u32,
-    on_clauses: *mut PgList,
-    mut base_clauses: *mut PgList,
-    resid_out: *mut *mut PgList,
-    sh: *mut CSiftAggJoinShape,
-    at: c_int,
-    is_left: bool,
-    ndims: c_int,
+    ExistsPlainRelDimImplArgs {
+        root,
+        sub_home,
+        rel,
+        relid,
+        on_clauses,
+        mut base_clauses,
+        resid_out,
+        sh,
+        at,
+        is_left,
+        ndims,
+    }: ExistsPlainRelDimImplArgs,
 ) -> Result<bool, SiftError> {
     let r_id = native::rel_info_raw(rel as *mut _)?[0] as u32;
     let rte = native::rte_ptr(sub_home as *mut _, u64::from(r_id))?;
@@ -273,16 +314,16 @@ pub fn exists_plain_rel_dim_impl(
         || (rw[2] & 8) != 0
         || (rw[2] & 16) != 0
         || native_ast::volatile(base_clauses.cast())? != 0
-        || !add_rel_equi_keys(
+        || !add_rel_equi_keys(AddRelEquiKeysArgs {
             root,
             sh,
             at,
             relid,
-            r_id,
+            sub_relid: r_id,
             on_clauses,
-            &mut base_clauses,
+            base_clauses: &mut base_clauses,
             is_left,
-        )?
+        })?
     {
         return Ok(false);
     }

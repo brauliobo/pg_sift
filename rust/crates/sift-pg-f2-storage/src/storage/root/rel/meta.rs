@@ -19,6 +19,7 @@ use sift_f2_wire::caps::{
 };
 use sift_f2_wire::page::SIFT_FSM_BLKNO;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[derive(Copy, Clone)]
 struct PendingTrackSeal {
     index: u32,
@@ -160,7 +161,7 @@ pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut HostRel) -> bool
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
-                let mut m: SiftColMetaPageData = core::mem::zeroed();
+                let mut m: SiftColMetaPageData = FromZeros::new_zeroed();
                 let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_meta_read_direct_try(rel, &mut m, &mut ceb);
                 sift_pg_base::pg::error::check_status(st, &ceb)?;

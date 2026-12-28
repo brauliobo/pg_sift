@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_abi::SiftStatus;
 use sift_abi::hash::fmix64;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;

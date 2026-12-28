@@ -3,10 +3,10 @@ use crate::f2::cube::abi::{
     SIFT_ENT_ROUTE_MULT, SIFT_ENT_ROUTE_MULTI, SIFT_ENT_ROUTE_PARTS_MAGIC, SIFT_ENT_ROUTE_VER,
     SIFT_GRANULE_ROW_BITS, SIFT_HOMES_LACK, SIFT_HOMES_OTHER, SIFT_SMETA_MULTISET, SiftEntHomeC,
     SiftEntRouteHeaderC, SiftEntRoutePartRecC, SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC,
-    SiftHomeSetC, SiftRouteViewC, SiftScopeGranHeadC, SiftScopeMemberSpanC, SiftScopePairMapC,
-    SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_gran_source_runs, sift_f2a_meta_route_info,
-    sift_f2a_route_init_probe, sift_f2a_scsort_init_route, sift_f2a_scsort_put,
-    sift_f2a_section_len,
+    SiftF2aRouteInitProbeArgs, SiftHomeSetC, SiftRouteViewC, SiftScopeGranHeadC,
+    SiftScopeMemberSpanC, SiftScopePairMapC, SiftScopeSectionC, sift_f2a_bytes_read,
+    sift_f2a_gran_source_runs, sift_f2a_meta_route_info, sift_f2a_route_init_probe,
+    sift_f2a_scsort_init_route, sift_f2a_scsort_put, sift_f2a_section_len,
 };
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
 use crate::f2::cube::{align8_u64, palloc_in, set_err};

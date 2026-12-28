@@ -158,7 +158,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
             18 => rd_at::<usize>(p0, pg_layout().scan_snapshot) as u64,
             27 => i64::from(sift_vacuum_parallel_workers) as u64,
             28 => {
-                sift_vacuum_parallel_workers = i0 as c_int;
+                sift_vacuum_parallel_workers = i0 as i32;
                 0
             }
             29 => {
@@ -340,7 +340,7 @@ pub fn external_attr(index: i64, desc: *mut c_void, datum: u64) -> Result<u64, S
     }
 }
 pub fn identity_member(index: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
-    unsafe { Ok(u64::from(bms_is_member((index as c_int) + 8, attrs.cast()))) }
+    unsafe { Ok(u64::from(bms_is_member((index as i32) + 8, attrs.cast()))) }
 }
 pub fn free_bitmap(attrs: *mut c_void) -> Result<(), SiftError> {
     unsafe {
@@ -546,7 +546,7 @@ pub fn mark_deleted(
 }
 pub fn set_delete_count(count: i64, state: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        wr_at::<c_int>(state, pg_layout().del_count, count as c_int);
+        wr_at::<c_int>(state, pg_layout().del_count, count as i32);
         Ok(())
     }
 }
@@ -643,7 +643,7 @@ pub fn register_callbacks(
     }
 }
 pub fn maint_busy(worker: i64) -> Result<u64, SiftError> {
-    Ok(u64::from(sift_maint_busy(worker as c_int)))
+    Ok(u64::from(sift_maint_busy(worker as i32)))
 }
 pub fn rewrite_budget(requested: u64) -> Result<u64, SiftError> {
     Ok(sift_vacuum_rewrite_budget(requested != 0))
@@ -686,12 +686,7 @@ pub fn natts(desc: *mut c_void) -> Result<u64, SiftError> {
     unsafe { Ok(u64::from(sys::pg_tupdesc_natts(desc.cast()) as u32)) }
 }
 pub fn attr_member(number: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
-    unsafe {
-        Ok(u64::from(bms_is_member(
-            (number as c_int) + 7,
-            attrs.cast(),
-        )))
-    }
+    unsafe { Ok(u64::from(bms_is_member((number as i32) + 7, attrs.cast()))) }
 }
 pub fn outer_user() -> Result<u64, SiftError> {
     unsafe { Ok(u64::from(GetOuterUserId())) }

@@ -134,6 +134,7 @@ pub struct SiftRefreshJobSnapC {
     pub new_l0_slices: u32,
     pub sub_granules: u64,
 }
+sift_pg_base::from_zeros!(SiftRefreshJobSnapC);
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRefreshSpecInfoC {
     pub shape: SiftScopeShapeC,
@@ -161,6 +162,7 @@ pub struct SiftRefreshSpecInfoC {
     pub output: *mut SiftScopeWriteC,
     pub scratch: *mut SiftScopeWriteC,
 }
+sift_pg_base::from_zeros!(SiftRefreshSpecInfoC);
 /// C-ABI mirror of `SiftEntityMonthAcc`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -256,6 +258,7 @@ pub struct SiftOptWritersC {
     pub base_src: *const crate::cube::abi::SiftScopeMetaC,
     pub v2: bool,
 }
+sift_pg_base::from_zeros!(SiftOptWritersC);
 /// C-ABI mirror of `SiftScopeMonthCell`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -320,6 +323,7 @@ pub struct SiftScopeSubLossC {
     pub float_groups: SiftMeasMaskC,
     pub time_lost: bool,
 }
+sift_pg_base::from_zeros!(SiftScopeSubLossC);
 /// C-ABI mirror of `SiftScopeDictMap`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -347,6 +351,7 @@ pub struct SiftScopeMonthTableC {
     pub bytes: usize,
     pub e: *mut SiftScopeMonthEntryC,
 }
+sift_pg_base::from_zeros!(SiftScopeMonthTableC);
 /// C-ABI mirror of `SiftMaxHeap`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -366,6 +371,7 @@ pub struct SiftScopeNewestC {
     pub gidx: u32,
     pub row_ord: u32,
 }
+sift_pg_base::from_zeros!(SiftScopeNewestC);
 /// C-ABI mirror of `SiftTopKOrder`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -491,6 +497,7 @@ pub struct SiftScopeMemberSpanC {
     pub first: u64,
     pub end: u64,
 }
+sift_pg_base::from_zeros!(SiftScopeMemberSpanC);
 /// C-ABI mirror of `SiftScopeOwners`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

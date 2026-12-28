@@ -9,20 +9,34 @@ pub(crate) const PACK_TERM_POS: usize = 8;
 pub(crate) const PACK_FLAG_POS: u32 = 0x8000_0000;
 pub(crate) const PACK_PAYLOAD_HEAD: usize = 8 + 4 + 2 + 4;
 
+#[derive(Debug)]
+pub struct PackSortedDocPayloadArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub key: u64,
+    pub seq: u32,
+    pub dl: u16,
+    pub hashes: &'a0 [u32],
+    pub tfs: &'a1 [u8],
+    pub lens: &'a2 [u8],
+    pub terms_bytes: &'a3 [u8],
+    pub poslens: Option<&'a4 [u16]>,
+    pub pos_bytes: &'a5 [u8],
+    pub dst: &'a6 mut Vec<u8>,
+}
 /// Packs one document payload (excluding PostgreSQL `VARHDRSZ`) for tuplesort key ordering
 /// (`src/bm25/step.c:pack_doc`).
-#[allow(clippy::too_many_arguments)]
 pub fn pack_sorted_doc_payload(
-    key: u64,
-    seq: u32,
-    dl: u16,
-    hashes: &[u32],
-    tfs: &[u8],
-    lens: &[u8],
-    terms_bytes: &[u8],
-    poslens: Option<&[u16]>,
-    pos_bytes: &[u8],
-    dst: &mut Vec<u8>,
+    PackSortedDocPayloadArgs {
+        key,
+        seq,
+        dl,
+        hashes,
+        tfs,
+        lens,
+        terms_bytes,
+        poslens,
+        pos_bytes,
+        dst,
+    }: PackSortedDocPayloadArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) {
     let nterms = hashes.len();
     let with_pos = poslens.is_some();

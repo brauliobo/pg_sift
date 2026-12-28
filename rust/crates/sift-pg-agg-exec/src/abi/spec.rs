@@ -44,6 +44,7 @@ pub struct CSiftDeltaStats {
     pub pages: u64,
     pub reason: [c_char; 40],
 }
+sift_pg_base::from_zeros!(CSiftDeltaStats);
 /// C-ABI mirror of `SiftAggScanStats` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -105,6 +106,7 @@ pub struct CSiftAggScanStats {
     pub xtest_elems_tested: u64,
     pub dim_probes: u64,
 }
+sift_pg_base::from_zeros!(CSiftAggScanStats);
 /// C-ABI mirror of `SiftAggExplainStats` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -194,6 +196,7 @@ pub struct CSiftAggExplainStats {
     pub xtest_elems_tested: u64,
     pub dim_probes: u64,
 }
+sift_pg_base::from_zeros!(CSiftAggExplainStats);
 
 /// C-ABI mirror of `SiftAggPipeGate` (`src/agg/accumulator.h`).
 #[repr(C)]
@@ -216,6 +219,7 @@ pub struct CSiftAggPipeGate {
     pub joined_off: *const bool,
     pub derive_on: *const bool,
 }
+sift_pg_base::from_zeros!(CSiftAggPipeGate);
 /// C-ABI mirror of `SiftAggPipeBatch` (`src/agg/pipe_int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -282,6 +286,7 @@ pub struct CSiftAggPipe {
     pub rows_out: u64,
     pub dim_probes: u64,
 }
+sift_pg_base::from_zeros!(CSiftAggPipe);
 #[inline]
 pub fn agg_col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
     a.attno == b.attno
@@ -299,7 +304,7 @@ pub fn agg_col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
 #[cfg(feature = "host-pg")]
 impl CSiftAggPipeGate {
     #[inline]
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self {
             reach: core::ptr::null(),
             reach_arg: core::ptr::null_mut(),

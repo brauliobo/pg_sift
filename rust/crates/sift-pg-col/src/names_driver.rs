@@ -96,9 +96,9 @@ fn open_rel(is_index: bool, oid: u32, lock: i64) -> Result<*mut c_void, SiftErro
     let mut rel = ptr::null_mut();
     crate::guard::call_host(|eb| unsafe {
         if is_index {
-            crate::pg_prim::sift_cpg_index_open(oid, lock as c_int, &mut rel, eb)
+            crate::pg_prim::sift_cpg_index_open(oid, lock as i32, &mut rel, eb)
         } else {
-            crate::pg_prim::sift_cpg_table_open(oid, lock as c_int, &mut rel, eb)
+            crate::pg_prim::sift_cpg_table_open(oid, lock as i32, &mut rel, eb)
         }
     })?;
     Ok(rel.cast())
@@ -106,9 +106,9 @@ fn open_rel(is_index: bool, oid: u32, lock: i64) -> Result<*mut c_void, SiftErro
 fn close_rel(is_index: bool, rel: *mut sift_abi::HostRel, lock: i64) -> Result<(), SiftError> {
     unsafe {
         if is_index {
-            crate::pg_prim::sift_cpg_index_close(rel, lock as c_int)
+            crate::pg_prim::sift_cpg_index_close(rel, lock as i32)
         } else {
-            crate::pg_prim::sift_cpg_table_close(rel, lock as c_int)
+            crate::pg_prim::sift_cpg_table_close(rel, lock as i32)
         }
     }
     Ok(())

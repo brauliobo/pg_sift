@@ -42,6 +42,7 @@ use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::engine::CExplainLine;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const SWEEP_PAIR_BYTES: f64 = 32.0;
 #[repr(C)]
@@ -475,15 +476,28 @@ pub unsafe extern "C" fn sift_agg_sweep_end(w_raw: *mut c_void) {
         });
     }
 }
+#[derive(Debug)]
+pub struct SiftAggDistSweepArgs {
+    pub g_io: *mut *mut CSiftAggGroup,
+    pub gcx: *mut HostMemCtx,
+    pub spec: *const CSiftAggSpec,
+    pub src: *const CSiftAggScanSrc,
+    pub nsources: i32,
+    pub snap: *mut HostSnap,
+    pub stats: *mut CSiftAggScanStats,
+    pub desc: *mut c_void,
+}
 pub unsafe fn sift_agg_dist_sweep(
-    g_io: *mut *mut CSiftAggGroup,
-    gcx: *mut HostMemCtx,
-    spec: *const CSiftAggSpec,
-    src: *const CSiftAggScanSrc,
-    nsources: i32,
-    snap: *mut HostSnap,
-    stats: *mut CSiftAggScanStats,
-    desc: *mut c_void,
+    SiftAggDistSweepArgs {
+        g_io,
+        gcx,
+        spec,
+        src,
+        nsources,
+        snap,
+        stats,
+        desc,
+    }: SiftAggDistSweepArgs,
 ) -> bool {
     unsafe {
         pwt_pg_entry(|| {
@@ -503,7 +517,7 @@ pub unsafe fn sift_agg_dist_sweep(
             } else {
                 -1
             };
-            let mut lead = core::mem::zeroed::<CSiftAggSweepLead>();
+            let mut lead = <CSiftAggSweepLead as FromZeros>::new_zeroed();
             let lim = get_hash_memory_limit() as f64;
             if j < 0
                 || f64::from((*spec).groups_est) * SWEEP_GROUP_BYTES > lim
@@ -575,7 +589,7 @@ pub unsafe extern "C" fn sift_agg_explain_dist_sweep(
             if (*stats).dist_stream_units == 0 || (fast_flags(opaque(es)) & 2) == 0 {
                 return Ok(());
             }
-            let mut ln = core::mem::zeroed::<CExplainLine>();
+            let mut ln = <CExplainLine as FromZeros>::new_zeroed();
             c_try(|| {
                 sift_explain_begin(&raw mut ln, es, c"Ordered Distinct".as_ptr());
                 sift_explain_int(

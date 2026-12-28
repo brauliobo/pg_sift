@@ -16,12 +16,12 @@ use crate::seg::{
     sift_r3_seg_points_read, sift_r3_sr_point,
 };
 use crate::table::col::dict_order::sift_cdict_str;
-use crate::table::col::gorder::dec::sift_cgord_decode;
+use crate::table::col::gorder::dec::{SiftCgordDecodeArgs, sift_cgord_decode};
 use crate::table::col::gorder::read::{
-    SiftCGOrdHdrC, SiftCGOrdSeekC, sift_cgord_dirent, sift_cgord_grp_bytes, sift_cgord_head,
-    sift_cgord_perm_head, sift_cgord_pos_decode, sift_cgord_pos_open, sift_cgord_seek_decode,
-    sift_cgord_seek_fence, sift_cgord_seek_get, sift_cgord_seek_open, sift_cgord_str_get,
-    sift_cgord_str_head,
+    SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCgordSeekOpenArgs, sift_cgord_dirent, sift_cgord_grp_bytes,
+    sift_cgord_head, sift_cgord_perm_head, sift_cgord_pos_decode, sift_cgord_pos_open,
+    sift_cgord_seek_decode, sift_cgord_seek_fence, sift_cgord_seek_get, sift_cgord_seek_open,
+    sift_cgord_str_get, sift_cgord_str_head,
 };
 use crate::table::col::gorder::seek::SiftCGOrdDirC;
 use crate::table::host_helpers::{host_alloc, host_free};
@@ -403,16 +403,16 @@ pub(crate) unsafe fn seek_load(
         let ok = if (d.pad & SIFT_CGORD_POS) != 0 {
             sift_cgord_pos_open(s, raw.as_ptr(), d.klen, raw.as_ptr().add(kl), d.alen, m)
         } else {
-            sift_cgord_seek_open(
+            sift_cgord_seek_open(SiftCgordSeekOpenArgs {
                 s,
-                raw.as_ptr(),
-                d.klen,
-                raw.as_ptr().add(kl),
-                d.alen,
-                d.pad,
+                kb: raw.as_ptr(),
+                klen: d.klen,
+                ab: raw.as_ptr().add(kl),
+                alen: d.alen,
+                pad: d.pad,
                 m,
-                d.first,
-            )
+                first: d.first,
+            })
         };
         if !ok {
             return Err(seg_corrupt(format!(
@@ -476,30 +476,30 @@ unsafe fn plain_load(
         pc.n = 0;
         pc.seek = (d.pad & SIFT_CGORD_SEEK) != 0;
         let ok = if pc.seek {
-            sift_cgord_seek_open(
-                &mut pc.s,
-                raw,
-                d.klen,
-                raw.add(kl),
-                d.alen,
-                d.pad,
+            sift_cgord_seek_open(SiftCgordSeekOpenArgs {
+                s: &mut pc.s,
+                kb: raw,
+                klen: d.klen,
+                ab: raw.add(kl),
+                alen: d.alen,
+                pad: d.pad,
                 m,
-                d.first,
-            )
+                first: d.first,
+            })
         } else {
-            sift_cgord_decode(
-                (*seg).mcxt,
-                raw,
-                d.klen,
-                raw.add(kl),
-                d.alen,
-                d.pad,
+            sift_cgord_decode(SiftCgordDecodeArgs {
+                mcxt: (*seg).mcxt,
+                kb: raw,
+                klen: d.klen,
+                ab: raw.add(kl),
+                alen: d.alen,
+                pad: d.pad,
                 m,
-                d.first,
-                m,
-                pc.key.as_mut_ptr(),
-                pc.addr.as_mut_ptr(),
-            )
+                first: d.first,
+                w: m,
+                key: pc.key.as_mut_ptr(),
+                addr: pc.addr.as_mut_ptr(),
+            })
         };
         if !ok {
             return Err(seg_corrupt(format!(

@@ -76,17 +76,32 @@ pub fn sift_dv_count(rows: &[u32], n: u32) -> u32 {
     let slice = rows;
     dv_count_slots(slice) as u32
 }
+#[derive(Debug)]
+pub struct SiftDvEncodeArgs<'a0, 'a1, 'a2> {
+    pub out: *mut *mut CSiftTomb,
+    pub nout: &'a0 mut u32,
+    pub cap: &'a1 mut u32,
+    pub cxt: *mut HostMemCtx,
+    pub generation: u64,
+    pub part: u32,
+    pub xid: u32,
+    pub cid: u32,
+    pub rows: &'a2 [u32],
+    pub n: u32,
+}
 pub unsafe fn sift_dv_encode(
-    out: *mut *mut CSiftTomb,
-    nout: &mut u32,
-    cap: &mut u32,
-    cxt: *mut HostMemCtx,
-    generation: u64,
-    part: u32,
-    xid: u32,
-    cid: u32,
-    rows: &[u32],
-    n: u32,
+    SiftDvEncodeArgs {
+        out,
+        nout,
+        cap,
+        cxt,
+        generation,
+        part,
+        xid,
+        cid,
+        rows,
+        n,
+    }: SiftDvEncodeArgs<'_, '_, '_>,
 ) -> u32 {
     unsafe {
         if n == 0 || rows.is_empty() || out.is_null() {

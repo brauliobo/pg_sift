@@ -233,11 +233,11 @@ fn make_device(vk: &mut SiftVk, cache_bytes: u64) -> bool {
                 p_queue_priorities: &prio,
             },
         ];
-        let mut f11 = VkPhysicalDeviceVulkan11FeaturesRaw::zeroed(ptr::null_mut());
+        let mut f11 = VkPhysicalDeviceVulkan11FeaturesRaw::zero(ptr::null_mut());
         f11.set_required();
-        let mut f12 = VkPhysicalDeviceVulkan12FeaturesRaw::zeroed((&raw mut f11).cast::<c_void>());
+        let mut f12 = VkPhysicalDeviceVulkan12FeaturesRaw::zero((&raw mut f11).cast::<c_void>());
         f12.set_required();
-        let mut f2 = VkPhysicalDeviceFeatures2Raw::zeroed((&raw mut f12).cast::<c_void>());
+        let mut f2 = VkPhysicalDeviceFeatures2Raw::zero((&raw mut f12).cast::<c_void>());
         f2.set_required();
         let exts = [c"VK_EXT_memory_budget".as_ptr()];
         let di = VkDeviceCreateInfo {

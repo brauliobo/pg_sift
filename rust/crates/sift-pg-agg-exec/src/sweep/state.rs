@@ -34,6 +34,7 @@ pub struct CSiftAggSweepLead {
     pub _pad1: [u8; 6],
     pub value_rows: f64,
 }
+sift_pg_base::from_zeros!(CSiftAggSweepLead);
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 struct SweepPlace {
     tier: u8,

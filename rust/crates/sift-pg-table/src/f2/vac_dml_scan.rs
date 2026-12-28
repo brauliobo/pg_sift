@@ -262,15 +262,28 @@ sift_pg_base::pg_backend_local! {
     static F2_PAR_IMAGES: RefCell<F2ParImageQueue> = RefCell::new(F2ParImageQueue::default());
     static F2_PATH_READY: RefCell<F2PathReadyRegistry> = RefCell::new(F2PathReadyRegistry::default());
 }
+#[derive(Debug)]
+pub struct SiftRsF2VacRunsFinishArgs {
+    pub pool: *mut c_void,
+    pub file0: *mut c_void,
+    pub file1: *mut c_void,
+    pub runs_n: u32,
+    pub by_key: bool,
+    pub mixed: bool,
+    pub item_size: usize,
+    pub out: *mut *mut c_void,
+}
 pub unsafe fn sift_rs_f2_vac_runs_finish(
-    pool: *mut c_void,
-    file0: *mut c_void,
-    file1: *mut c_void,
-    runs_n: u32,
-    by_key: bool,
-    mixed: bool,
-    item_size: usize,
-    out: *mut *mut c_void,
+    SiftRsF2VacRunsFinishArgs {
+        pool,
+        file0,
+        file1,
+        runs_n,
+        by_key,
+        mixed,
+        item_size,
+        out,
+    }: SiftRsF2VacRunsFinishArgs,
 ) -> Result<(), sift_host::SiftError> {
     let mut host = PgVacSpoolHost { pool };
     let stream = VacRunStream {

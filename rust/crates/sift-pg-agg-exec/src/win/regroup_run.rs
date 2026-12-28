@@ -28,9 +28,10 @@ use crate::win::partsort::{
 };
 use crate::win::plan_node::window_keep;
 use crate::win::regroup::{
-    CRegroupOrdKey, drain_to_spill, sift_rs_win_rg_drop, sift_rs_win_rg_fits,
-    sift_rs_win_rg_memory_batch, sift_rs_win_rg_new, sift_rs_win_rg_push_row,
-    sift_rs_win_rg_seal_vec, sift_rs_win_rg_spill_peers,
+    CRegroupOrdKey, SiftRsWinRgNewArgs, SiftRsWinRgPushRowArgs, SiftRsWinRgSealVecArgs,
+    drain_to_spill, sift_rs_win_rg_drop, sift_rs_win_rg_fits, sift_rs_win_rg_memory_batch,
+    sift_rs_win_rg_new, sift_rs_win_rg_push_row, sift_rs_win_rg_seal_vec,
+    sift_rs_win_rg_spill_peers,
 };
 use crate::win::spill_run::{
     CSiftWinSpill, sift_win_spill_begin, sift_win_spill_end, sift_win_spill_put,
@@ -44,6 +45,7 @@ use sift_abi::pg::NUMERICOID;
 use sift_agg_exec::win::regroup::WinRegroup;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const RG_MAX_ROWS: i64 = (PG_MAX_ALLOC_SIZE / 16) as i64;
 const RG_MAX_GROUPS: i64 = 33_554_431;
@@ -293,7 +295,7 @@ fn free_genkeys(g: &mut Regroup) -> Result<(), SiftError> {
 }
 unsafe fn start_spill(g: *mut Regroup) -> Result<(), SiftError> {
     unsafe {
-        let mut ps: CSiftWinPsSpec = core::mem::zeroed();
+        let mut ps: CSiftWinPsSpec = FromZeros::new_zeroed();
         ps.ncols = (*g).spec.ncols;
         ps.n_ord = (*g).spec.n_part + (*g).spec.n_ord;
         let ord_arr = mcxt_alloc((*g).cx, (ps.n_ord as usize) * size_of::<CSiftWinPsKey>())?
@@ -386,16 +388,16 @@ unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
                 cells[c] = v.data.cast::<u8>().add(r * (*g).esz[c]);
             }
         }
-        if !sift_rs_win_rg_push_row(
-            (*g).rs,
-            *b.tag.add(r),
-            (*g).key,
-            (*g).nulls,
-            gkb,
-            states.as_ptr(),
-            cells.as_ptr(),
-            extra_datum,
-        ) {
+        if !sift_rs_win_rg_push_row(SiftRsWinRgPushRowArgs {
+            p: (*g).rs,
+            tag: *b.tag.add(r),
+            key: (*g).key,
+            nulls: (*g).nulls,
+            genkey_bytes: gkb,
+            states: states.as_ptr(),
+            cells: cells.as_ptr(),
+            extra_datum_bytes: extra_datum,
+        }) {
             start_spill(g)?;
             spill_row(&mut *(g), b, r)?;
         }
@@ -404,7 +406,7 @@ unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
 }
 unsafe fn drain_regroup(g: *mut Regroup) -> Result<(), SiftError> {
     unsafe {
-        let mut b: CSiftAggBatch = core::mem::zeroed();
+        let mut b: CSiftAggBatch = FromZeros::new_zeroed();
         let next_fn = (*(*g).inp).next.unwrap_or_else(|| unreachable!());
         let inp = (*g).inp;
         while c_try(|| next_fn(inp, &raw mut b))? {
@@ -469,16 +471,16 @@ unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch)
             }
             let nc = (*g).spec.ncols as usize;
             for c in 0..nc {
-                sift_rs_win_rg_seal_vec(
-                    (*g).obuf[c].cast(),
-                    (*g).ostate[c],
+                sift_rs_win_rg_seal_vec(SiftRsWinRgSealVecArgs {
+                    data: (*g).obuf[c].cast(),
+                    ostate: (*g).ostate[c],
                     m,
-                    (*g).spec.vtype[c],
-                    (*g).spec.scale[c],
-                    (*g).ovalid[c].as_mut_ptr(),
-                    (*g).onan[c].as_mut_ptr(),
-                    (*g).ovec.add(c),
-                );
+                    vtype: (*g).spec.vtype[c],
+                    scale: (*g).spec.scale[c],
+                    valid_words: (*g).ovalid[c].as_mut_ptr(),
+                    nan_words: (*g).onan[c].as_mut_ptr(),
+                    out_vec: (*g).ovec.add(c),
+                });
             }
             *(*g).ovec.add(nc) = CSiftVec {
                 data: (*g).opart.as_mut_ptr().cast(),
@@ -486,7 +488,7 @@ unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch)
                 all_valid: true,
                 dense: true,
                 r#type: SVEC_I64,
-                ..core::mem::zeroed()
+                ..FromZeros::new_zeroed()
             };
             if !(*g).sp.is_null() {
                 let np = (*g).spec.n_part as usize;
@@ -497,7 +499,7 @@ unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch)
                         all_valid: true,
                         dense: true,
                         r#type: SVEC_I64,
-                        ..core::mem::zeroed()
+                        ..FromZeros::new_zeroed()
                     };
                 }
             }
@@ -673,21 +675,21 @@ pub unsafe fn sift_win_regroup_over(
             }
             let max_r = sift_host_limit_get(c"win_regroup_rows".as_ptr(), RG_MAX_ROWS) as u64;
             let max_g = sift_host_limit_get(c"win_regroup_groups".as_ptr(), RG_MAX_GROUPS) as u64;
-            (*g).rs = sift_rs_win_rg_new(
-                types.as_ptr(),
-                nc,
-                np,
-                if ords.is_empty() {
+            (*g).rs = sift_rs_win_rg_new(SiftRsWinRgNewArgs {
+                types: types.as_ptr(),
+                ncols: nc,
+                n_part: np,
+                ord: if ords.is_empty() {
                     ptr::null()
                 } else {
                     ords.as_ptr()
                 },
-                no,
-                rg.keep,
-                rg.max_bytes,
-                max_r,
-                max_g,
-            );
+                n_ord: no,
+                keep: rg.keep,
+                max_bytes: rg.max_bytes,
+                max_rows_limit: max_r,
+                max_groups_limit: max_g,
+            });
             let rs_p = (*g).rs;
             (*g).own = c_try(|| sift_rs_own(cx, rs_p.cast(), sift_rs_win_rg_drop))?;
             (*g).src = CSiftAggSource {
@@ -711,7 +713,7 @@ pub unsafe fn sift_win_regroup_over(
             } else {
                 let idx = (*inp).ncols as usize;
                 (*inp).ncols += 1;
-                let mut ic: CSiftAggInCol = core::mem::zeroed();
+                let mut ic: CSiftAggInCol = FromZeros::new_zeroed();
                 ic.typid = INT8OID;
                 ic.r#type = SVEC_I64;
                 (*inp).col[idx] = ic;

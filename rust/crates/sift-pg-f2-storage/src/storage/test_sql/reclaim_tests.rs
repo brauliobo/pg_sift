@@ -9,13 +9,13 @@ use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_image_read;
 use crate::f2::storage::l0::delvec::v2_append::{sift_r3_dv_prepare_delta, sift_r3_dv_write_delta};
 use crate::f2::storage::l0::gbuf::{CGbufPtr, sift_f2_pin_tidx};
 use crate::f2::storage::l0::ops::CStageBy;
-use crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_read_full;
+use crate::f2::storage::l0::ops::slab::{SiftR3L0SlabReadFullArgs, sift_r3_l0_slab_read_full};
 use crate::f2::storage::l0::ops::stage_exports::{
-    sift_r3_stage_add, sift_r3_stage_flush, sift_r3_stage_get, sift_stage_rows,
+    SiftR3StageAddArgs, sift_r3_stage_add, sift_r3_stage_flush, sift_r3_stage_get, sift_stage_rows,
 };
 use crate::f2::storage::l0::rowbuf::CCell;
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
-use crate::f2::storage::part::vis::sift_rs_part_count_visible;
+use crate::f2::storage::part::vis::{SiftRsPartCountVisibleArgs, sift_rs_part_count_visible};
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::test_sql::common::{
     CPlanSnap, col_meta_read, dir_rows_vec, dv_read_stream_rs, encode_key, find_gen_rs,
@@ -33,13 +33,13 @@ use crate::host::{
     SiftCardEst, SiftCardPred, SiftCardQuery, SiftCardStatsView, sift_rs_card_estimate,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_cost::card_stats::{CSTAT_HAS_HIST, CSTAT_HAS_RANGE, CardPredKind};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const F2T_DV_ARRAY_MAX: u16 = 512;
 const F2T_COL_CMP_GE: i32 = 6;
 use super::alloc::*;
@@ -66,7 +66,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         while i >= 0 {
             let k = base + i64::from(i) * step;
             let (mv, _mn, dv, _dn, sv, _sn) = gen_row(0, k);
-            let mut cells: [CCell; 4] = zeroed();
+            let mut cells: [CCell; 4] = FromZeros::new_zeroed();
             cells[0].i = k;
             cells[1].s = sv.as_ptr().cast();
             cells[1].slen = sv.len() as u32;
@@ -79,16 +79,16 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
                 ..CStageBy::default()
             };
             check_st(
-                sift_r3_stage_add(
-                    rel.raw(),
-                    stage_ptr,
-                    key.as_ptr(),
-                    make_tid(tid_base, i),
+                sift_r3_stage_add(SiftR3StageAddArgs {
+                    rel: rel.raw(),
+                    st: stage_ptr,
+                    key: key.as_ptr(),
+                    tid: make_tid(tid_base, i),
                     by,
-                    cells.as_ptr().cast(),
-                    ptr::null(),
-                    &mut eb,
-                ),
+                    cells: cells.as_ptr().cast(),
+                    elem: ptr::null(),
+                    err: &mut eb,
+                }),
                 &eb,
             )?;
             i -= 1;
@@ -137,12 +137,14 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 rb.cast(),
                 (&raw const spec),
                 snap,
-                0,
-                ptr::null(),
-                &mut pages,
-                &mut np,
-                &mut found_slab,
-                &mut eb,
+                SiftR3L0SlabReadFullArgs {
+                    tid: 0,
+                    want_cols: ptr::null(),
+                    pages: &mut pages,
+                    npages: &mut np,
+                    out: &mut found_slab,
+                    err: &mut eb,
+                },
             ),
             &eb,
         )?;
@@ -328,16 +330,16 @@ pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let snap = pg_xact_ctx(8)?.snap;
     let (mut st_vis, mut count) = (CVisStats::default(), 0u64);
     unsafe {
-        sift_rs_part_count_visible(
-            rel.raw(),
-            (&raw const d).cast::<CPartDesc>(),
-            entry.part_id as u32,
+        sift_rs_part_count_visible(SiftRsPartCountVisibleArgs {
+            rel: rel.raw(),
+            d_in: (&raw const d).cast::<CPartDesc>(),
+            part_id: entry.part_id as u32,
             pend,
             npend,
             snap,
-            &mut st_vis,
-            &mut count,
-        )
+            st: &mut st_vis,
+            out_count: &mut count,
+        })
     }?;
     let summary = format!(
         "clean={} settled_dv={} granule_settled={} per_row={} rows_checked={}",
@@ -415,14 +417,14 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             (cr, (*cr.cols).flags)
         };
         let first_v = 0u64;
-        let mut cpred: SiftCardPred = zeroed();
-        cpred.kind = CardPredKind::Eq as c_int;
+        let mut cpred: SiftCardPred = FromZeros::new_zeroed();
+        cpred.kind = CardPredKind::Eq as i32;
         cpred.vals = &first_v;
         cpred.nvals = 1;
-        let mut cq: SiftCardQuery = zeroed();
+        let mut cq: SiftCardQuery = FromZeros::new_zeroed();
         cq.preds = &cpred;
         cq.npreds = 1;
-        let mut est: SiftCardEst = zeroed();
+        let mut est: SiftCardEst = FromZeros::new_zeroed();
         sift_rs_card_estimate(card, &cq, &mut est);
         if est.exact_zero
             || (col0_flags & (CSTAT_HAS_RANGE | CSTAT_HAS_HIST))
@@ -432,8 +434,8 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 "the sampled range or histogram is missing or ruled out an unsampled value",
             ));
         }
-        let mut cpred2: SiftCardPred = zeroed();
-        cpred2.kind = CardPredKind::Range as c_int;
+        let mut cpred2: SiftCardPred = FromZeros::new_zeroed();
+        cpred2.kind = CardPredKind::Range as i32;
         cpred2.has_hi = true;
         cpred2.hi = last_val / 2;
         cq.preds = &cpred2;
@@ -444,11 +446,11 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 est.selectivity
             )));
         }
-        let mut low: CColValue = zeroed();
+        let mut low: CColValue = FromZeros::new_zeroed();
         low.v_bits = i64::MIN as u64;
-        let mut last: CColValue = zeroed();
+        let mut last: CColValue = FromZeros::new_zeroed();
         last.v_bits = last_val as u64;
-        let mut preds: [CColPred; 33] = zeroed();
+        let mut preds: [CColPred; 33] = FromZeros::new_zeroed();
         for (k, p) in preds.iter_mut().enumerate() {
             p.op = F2T_COL_CMP_GE;
             p.nvals = 1;

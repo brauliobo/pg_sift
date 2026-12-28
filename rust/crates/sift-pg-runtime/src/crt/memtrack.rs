@@ -176,15 +176,28 @@ pub unsafe extern "C" fn sift_mem_init_slice(
         sift_r3_host_memtrack_begin(t);
     }
 }
+#[derive(Debug)]
+pub struct SiftRsR3MemInitArgs {
+    pub t: *mut CMemTracker,
+    pub name: *const c_char,
+    pub parent_cx: *mut sift_abi::HostMemCtx,
+    pub create_child: bool,
+    pub cls: i32,
+    pub nparticipants: i32,
+    pub noperators: i32,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_r3_mem_init(
-    t: *mut CMemTracker,
-    name: *const c_char,
-    parent_cx: *mut sift_abi::HostMemCtx,
-    create_child: bool,
-    cls: i32,
-    nparticipants: i32,
-    noperators: i32,
-    err: *mut SiftErrBuf,
+    SiftRsR3MemInitArgs {
+        t,
+        name,
+        parent_cx,
+        create_child,
+        cls,
+        nparticipants,
+        noperators,
+        err,
+    }: SiftRsR3MemInitArgs,
 ) -> SiftStatus {
     unsafe {
         let budget = share(sift_mem_raw_bytes(cls), nparticipants, noperators);

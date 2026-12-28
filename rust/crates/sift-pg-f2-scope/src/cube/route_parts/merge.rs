@@ -1,5 +1,5 @@
 use super::*;
-unsafe fn route_merge_parts(
+struct RouteMergePartsArgs {
     out: *mut crate::cube::abi::SiftScopeWriteC,
     secs: *const SiftScopeSectionC,
     nsecs: u32,
@@ -8,6 +8,18 @@ unsafe fn route_merge_parts(
     nretired: u32,
     max_part_gen: u64,
     err: *mut SiftErrBuf,
+}
+unsafe fn route_merge_parts(
+    RouteMergePartsArgs {
+        out,
+        secs,
+        nsecs,
+        raw,
+        retired_gens,
+        nretired,
+        max_part_gen,
+        err,
+    }: RouteMergePartsArgs,
 ) -> SiftStatus {
     unsafe {
         if nsecs == 0 {
@@ -416,16 +428,16 @@ pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
         let s0 = { *old_sec };
         let s1 = { *new_sec };
         let secs = [s0, s1];
-        route_merge_parts(
+        route_merge_parts(RouteMergePartsArgs {
             out,
-            secs.as_ptr(),
-            2,
-            false,
+            secs: secs.as_ptr(),
+            nsecs: 2,
+            raw: false,
             retired_gens,
             nretired,
             max_part_gen,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_rs_f2a_ent_route_union(
@@ -435,7 +447,18 @@ pub unsafe fn sift_rs_f2a_ent_route_union(
     max_part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { route_merge_parts(out, secs, nsecs, false, ptr::null(), 0, max_part_gen, err) }
+    unsafe {
+        route_merge_parts(RouteMergePartsArgs {
+            out,
+            secs,
+            nsecs,
+            raw: false,
+            retired_gens: ptr::null(),
+            nretired: 0,
+            max_part_gen,
+            err,
+        })
+    }
 }
 pub unsafe fn sift_rs_f2a_ent_route_write_parts(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -453,6 +476,15 @@ pub unsafe fn sift_rs_f2a_ent_route_write_parts(
                 "Split the scope or reduce the number of parts per summary.",
             );
         }
-        route_merge_parts(out, parts, 1, true, ptr::null(), 0, max_part_gen, err)
+        route_merge_parts(RouteMergePartsArgs {
+            out,
+            secs: parts,
+            nsecs: 1,
+            raw: true,
+            retired_gens: ptr::null(),
+            nretired: 0,
+            max_part_gen,
+            err,
+        })
     }
 }

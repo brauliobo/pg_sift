@@ -8,6 +8,7 @@ use crate::host::sift_f2_build_add_derived_temp;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sift_bsort_begin_raw(
     cx: *mut c_void,
@@ -72,7 +73,9 @@ unsafe fn sift_manifest_walk_partitions(
 }
 use crate::c::sift_host_free;
 use crate::f2::preagg::api::abi::{CDerivedBase, CPart, CPreaggIndexSpec};
-use crate::f2::preagg::api::build_idx::{sift_preagg_build_range, sift_preagg_index_part};
+use crate::f2::preagg::api::build_idx::{
+    SiftPreaggBuildRangeArgs, sift_preagg_build_range, sift_preagg_index_part,
+};
 use crate::f2::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart,
 };
@@ -101,7 +104,7 @@ use crate::host::{
 };
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 const CLAIM_CAP: usize = 16;
 const LEDGER_BYTES: usize = 104 * 1024;
@@ -201,6 +204,7 @@ struct CSourceCursor {
     peak: u64,
     _tail: [u8; 2752],
 }
+sift_pg_base::from_zeros!(CSourceCursor);
 const _: () = assert!(size_of::<CSourceCursor>() == 2824);
 use crate::f2::scope::store::types::CSourcePage;
 const _: () = assert!(size_of::<CSourcePage>() == 5000);
@@ -292,17 +296,17 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
                     b,
                 );
             } else {
-                sift_preagg_build_range(
-                    (*p).heap,
-                    (*p).index,
-                    (*p).base.cast(),
-                    src,
-                    (*p).spec.cast(),
-                    claim.first,
-                    claim.end,
-                    b,
-                    ptr::null(),
-                );
+                sift_preagg_build_range(SiftPreaggBuildRangeArgs {
+                    heap: (*p).heap,
+                    index: (*p).index,
+                    base: (*p).base.cast(),
+                    source: src,
+                    spec: (*p).spec.cast(),
+                    first: claim.first,
+                    end: claim.end,
+                    build: b,
+                    sink: ptr::null(),
+                });
             }
             claim.rows = (*b).base_rows_rescanned;
             claim.reads = (*b).granules_read;
@@ -343,7 +347,7 @@ unsafe fn flush_claims(s: *mut CSchedule) {
             let records = sift_host_sched_claim_spool_open(
                 (*p).arena,
                 (*w).files.as_mut_ptr().cast(),
-                i as c_int,
+                i as i32,
                 c.records,
             );
             let mut off = 0u64;
@@ -363,7 +367,7 @@ unsafe fn flush_claims(s: *mut CSchedule) {
             sift_host_sched_claim_spool_delete(
                 (*p).arena,
                 (*w).files.as_mut_ptr().cast(),
-                i as c_int,
+                i as i32,
                 c.records,
             );
             #[cfg(feature = "testing")]
@@ -435,7 +439,7 @@ unsafe fn assign_claim(
         }
         *(*s).tail.add(ou) = i;
         (*s).claimed += u64::from(end - first);
-        if (*w).n == CLAIM_CAP as c_int {
+        if (*w).n == CLAIM_CAP as i32 {
             flush_claims(s);
         }
     }
@@ -505,8 +509,8 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
     unsafe {
         sift_host_sched_phase_visit(4);
         let s = arg.cast::<CSchedule>();
-        let mut cursor = MaybeUninit::<CSourceCursor>::zeroed().assume_init();
-        let mut page = MaybeUninit::<CSourcePage>::zeroed().assume_init();
+        let mut cursor = <CSourceCursor as FromZeros>::new_zeroed();
+        let mut page = <CSourcePage as FromZeros>::new_zeroed();
         let part_id = entry.cast::<u64>().read() as u32;
         sift_source_begin(&mut cursor, entry);
         while sift_source_next(rel, entry, &mut cursor, &mut page) {
@@ -641,7 +645,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
             let (mut data, mut len) = (ptr::null(), 0u32);
             sift_bsort_finish((*s).whole);
             while sift_bsort_next_raw((*s).whole, &mut data, &mut len) {
-                let mut src = MaybeUninit::<SiftDerivedSourcePart>::zeroed().assume_init();
+                let mut src = <SiftDerivedSourcePart as FromZeros>::new_zeroed();
                 ptr::copy_nonoverlapping(
                     data,
                     (&raw mut src).cast::<u8>(),

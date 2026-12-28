@@ -113,17 +113,31 @@ pub const fn scope_journal_read_stamp(
 /// Wraparound-safe 32-bit PostgreSQL `TransactionIdPrecedes`.
 pub use sift_abi::xid::xid_precedes;
 
+#[derive(Debug)]
+pub struct JrnlCoversRowsArgs {
+    pub is_sift_col: bool,
+    pub is_ready: bool,
+    pub is_valid: bool,
+    pub is_live: bool,
+    pub is_partial: bool,
+    pub journal_on: bool,
+    pub major: FormatMajor,
+    pub tracks_ctid: bool,
+    pub key_att_not_null_validated: bool,
+}
 /// Checks whether a parent index journal covers every heap row change (`sift_jrnl_covers_rows`).
 pub const fn jrnl_covers_rows(
-    is_sift_col: bool,
-    is_ready: bool,
-    is_valid: bool,
-    is_live: bool,
-    is_partial: bool,
-    journal_on: bool,
-    major: FormatMajor,
-    tracks_ctid: bool,
-    key_att_not_null_validated: bool,
+    JrnlCoversRowsArgs {
+        is_sift_col,
+        is_ready,
+        is_valid,
+        is_live,
+        is_partial,
+        journal_on,
+        major,
+        tracks_ctid,
+        key_att_not_null_validated,
+    }: JrnlCoversRowsArgs,
 ) -> bool {
     if !is_sift_col || !is_ready || !is_valid || !is_live || is_partial || !journal_on {
         return false;

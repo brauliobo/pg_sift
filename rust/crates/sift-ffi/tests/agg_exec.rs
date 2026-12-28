@@ -1,8 +1,7 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
@@ -10,7 +9,8 @@ use sift_pg_agg_plan::plan::expr::acc_wide::{
     SiftAggAcc, sift_rs_acc_wide_add, sift_rs_acc_wide_combine, sift_rs_acc_wide_overflow_err,
 };
 use sift_pg_agg_plan::plan::expr::calendar::{
-    sift_rs_vcal_date_to_ts, sift_rs_vcal_date_trunc, sift_rs_vcal_extract, vcal_extract_scale,
+    SiftRsVcalDateTruncArgs, SiftRsVcalExtractArgs, sift_rs_vcal_date_to_ts,
+    sift_rs_vcal_date_trunc, sift_rs_vcal_extract, vcal_extract_scale,
 };
 use sift_pg_agg_plan::plan::group::distinct_tiered::{
     sift_rs_tiered_add_slow, sift_rs_tiered_bytes, sift_rs_tiered_create,
@@ -40,10 +40,10 @@ use sift_pg_agg_plan::plan::order::tournament::{
     TOURN_STEP_STOP,
 };
 use sift_pg_agg_plan::plan::order::tournament_abi::{
-    sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_finish, sift_rs_tourn_merge,
-    sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step,
-    sift_rs_tourn_push, sift_rs_tourn_rewind, sift_rs_tourn_stats, sift_rs_tourn_theta,
-    sift_tourn_fits,
+    SiftRsTournPushArgs, sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_finish,
+    sift_rs_tourn_merge, sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_page_frontier,
+    sift_rs_tourn_pop_step, sift_rs_tourn_push, sift_rs_tourn_rewind, sift_rs_tourn_stats,
+    sift_rs_tourn_theta, sift_tourn_fits,
 };
 use sift_pg_agg_plan::plan::qual::adaptive::{
     SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_dense, sift_afilt_granule_done,
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_host_buffile_close(f: *mut HostBufFile) {
 fn test_acc_wide_and_overflow_ffi() {
     let mut a = SiftAggAcc::default();
     let mut b = SiftAggAcc::default();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: all pointers reference valid stack/owned buffers for this test call.
     unsafe {
         assert_eq!(
@@ -269,11 +269,11 @@ fn test_filter_adapt_ffi() {
             io_bytes_row: 1.0,
         },
     ];
-    let mut af = MaybeUninit::<SiftAdaptiveFilter>::zeroed();
+    let mut af: SiftAdaptiveFilter = FromZeros::new_zeroed();
     // SAFETY: all pointers reference valid stack/owned buffers for this test call.
     unsafe {
-        sift_afilt_init(af.as_mut_ptr(), init.as_ptr(), 3, false);
-        let af = af.assume_init_mut();
+        sift_afilt_init(&raw mut af, init.as_ptr(), 3, false);
+        let af = &mut af;
         assert!(sift_afilt_sample_cpu(af));
         assert!(sift_afilt_dense(af));
         let ord = core::slice::from_raw_parts(sift_afilt_order(af), 3);
@@ -294,17 +294,17 @@ fn test_filter_adapt_ffi() {
 
 #[test]
 fn test_tdigest_ffi_roundtrip() {
-    let mut td1 = MaybeUninit::<SiftTDigest>::zeroed();
-    let mut td2 = MaybeUninit::<SiftTDigest>::zeroed();
-    let mut td3 = MaybeUninit::<SiftTDigest>::zeroed();
+    let mut td1: SiftTDigest = FromZeros::new_zeroed();
+    let mut td2: SiftTDigest = FromZeros::new_zeroed();
+    let mut td3: SiftTDigest = FromZeros::new_zeroed();
     // SAFETY: all pointers reference valid stack/owned buffers for this test call.
     unsafe {
-        sift_tdigest_init(td1.as_mut_ptr(), ptr::null_mut(), 100.0);
-        sift_tdigest_init(td2.as_mut_ptr(), ptr::null_mut(), 100.0);
-        sift_tdigest_init(td3.as_mut_ptr(), ptr::null_mut(), 100.0);
-        let td1 = td1.assume_init_mut();
-        let td2 = td2.assume_init_mut();
-        let td3 = td3.assume_init_mut();
+        sift_tdigest_init(&raw mut td1, ptr::null_mut(), 100.0);
+        sift_tdigest_init(&raw mut td2, ptr::null_mut(), 100.0);
+        sift_tdigest_init(&raw mut td3, ptr::null_mut(), 100.0);
+        let td1 = &mut td1;
+        let td2 = &mut td2;
+        let td3 = &mut td3;
 
         for i in 1..=500 {
             sift_tdigest_add(td1, f64::from(i));
@@ -363,31 +363,31 @@ fn test_calendar_ffi() {
         // In-place date_trunc(YEAR) (unit = 7)
         ts[0] = 86_400_000_000 * 45; // 2000-02-15
         assert_eq!(
-            sift_rs_vcal_date_trunc(
-                ts.as_mut_ptr(),
-                ts.as_ptr(),
-                3,
-                7,
-                ptr::null(),
-                ptr::null(),
-                0,
-                chk.as_ptr()
-            ),
+            sift_rs_vcal_date_trunc(SiftRsVcalDateTruncArgs {
+                d: ts.as_mut_ptr(),
+                a: ts.as_ptr(),
+                n: 3,
+                unit: 7,
+                zone_from: ptr::null(),
+                zone_off: ptr::null(),
+                zone_n: 0,
+                chk: chk.as_ptr()
+            }),
             -1
         );
         assert_eq!(ts[0], 0); // 2000-01-01
-        sift_rs_vcal_extract(
-            years.as_mut_ptr().cast(),
-            dates.as_ptr().cast(),
-            true,
-            3,
-            0,
-            ptr::null(),
-            ptr::null(),
-            0,
-            chk.as_ptr(),
-            special.as_mut_ptr(),
-        );
+        sift_rs_vcal_extract(SiftRsVcalExtractArgs {
+            out: years.as_mut_ptr().cast(),
+            a: dates.as_ptr().cast(),
+            is_date: true,
+            n: 3,
+            field: 0,
+            zone_from: ptr::null(),
+            zone_off: ptr::null(),
+            zone_n: 0,
+            chk: chk.as_ptr(),
+            special: special.as_mut_ptr(),
+        });
         assert_eq!(years, [2000, 2001, i64::MAX]);
     }
 }
@@ -446,7 +446,7 @@ fn test_distinct_u64_du64g_tiered_and_rawkey_ffi() {
 
         // Grouped SiftRsDu64G with radix transition
         let mut st = SiftDuStats::default();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let dg = sift_rs_du64g_create(1024 * 1024, 64);
         let gids: Vec<u32> = (0..300).map(|i| i % 5).collect();
         let vs: Vec<u64> = (0..300u32).map(|i| u64::from(i / 2)).collect();
@@ -558,7 +558,7 @@ fn test_topn_tournament_ffi() {
         limit: 2,
         with_ties: true,
     };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let mut t1 = ptr::null_mut();
     let mut t2 = ptr::null_mut();
     // SAFETY: all pointers reference valid stack/owned buffers for this test call.
@@ -582,7 +582,19 @@ fn test_topn_tournament_ffi() {
         };
         let (mut acc, mut toks) = (false, 0u32);
         assert!(
-            sift_rs_tourn_push(t1, 3, 0, 0, 0, &b, ptr::null(), 0, &mut acc, &mut toks).is_ok()
+            sift_rs_tourn_push(SiftRsTournPushArgs {
+                t: t1,
+                kind: 3,
+                part_slot: 0,
+                local_g: 0,
+                part_idx: 0,
+                k0: &b,
+                k1: ptr::null(),
+                shared_theta: 0,
+                accepted_out: &mut acc,
+                tokens_out: &mut toks
+            })
+            .is_ok()
         );
         assert!(acc && toks > 0);
         let mut tok = SiftTopNSchedTok::default();

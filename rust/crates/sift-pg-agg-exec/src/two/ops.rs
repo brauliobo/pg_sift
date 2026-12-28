@@ -171,7 +171,7 @@ pub(super) unsafe fn spine_expr_ok(
         }
         let e = expr;
         let sp = &*spec.cast::<CSiftAggSpec>();
-        let k = key_index as c_int;
+        let k = key_index as i32;
         let has_bin = (0..(sp.nbins as usize)).any(|b| sp.bin[b].key == k);
         let mut ok = !e.is_null() && !has_bin;
         if ok {
@@ -186,7 +186,7 @@ pub(super) unsafe fn spine_expr_ok(
             ok = !vars.is_null();
             for i in 0..list_len(vars) {
                 let f = node_fields(0, list_nth_ptr(vars, i))?;
-                if f[0] as c_int != pg_layout().outer_var || f[2] != 0 || (f[1] as i64) < 1 {
+                if f[0] as i32 != pg_layout().outer_var || f[2] != 0 || (f[1] as i64) < 1 {
                     ok = false;
                 }
             }
@@ -247,7 +247,7 @@ pub(super) unsafe fn subquery_path(
     unsafe {
         use crate::abi::pg_leaves::{list_len, list_nth_ptr, node_fields, u64_p};
         let ptl = u64_p::<c_void>(node_fields(21, subroot)?[1]);
-        let trivial = list_len(ptl.cast()) == column_count as c_int;
+        let trivial = list_len(ptl.cast()) == column_count as i32;
         let sp = c_try(|| {
             create_subqueryscan_path(
                 root,
@@ -460,7 +460,7 @@ pub(super) unsafe fn stream_specs(specs: &[*const CSiftAggSpec]) -> Result<bool,
         };
         let f: unsafe extern "C" fn(*const *const CSiftAggSpec, c_int) -> bool =
             crate::abi::pg_leaves::fn_ptr(json.two_stream_specs);
-        c_try(|| f(specs.as_ptr(), specs.len() as c_int))
+        c_try(|| f(specs.as_ptr(), specs.len() as i32))
     }
 }
 pub(super) unsafe fn add_target(
@@ -563,33 +563,53 @@ pub(super) unsafe fn fold_cost(
         let mut need = 0.0f64;
         let sc = c_try(|| sift_agg_group_spill_cost(t.spec.cast(), adj, cells, &raw mut need))?;
         Ok(super::plan_exports::sift_rs_two_fold_cost(
-            j.startup,
-            j.per_tuple,
-            te.startup,
-            te.per_tuple,
-            !having.is_null(),
-            hsel,
-            cells,
-            groups,
-            sc,
+            super::plan_exports::SiftRsTwoFoldCostArgs {
+                join_startup: j.startup,
+                join_per_tuple: j.per_tuple,
+                test_startup: te.startup,
+                test_per_tuple: te.per_tuple,
+                has_having: !having.is_null(),
+                having_sel: hsel,
+                cells,
+                groups,
+                spill_cost: sc,
+            },
         ))
     }
 }
+pub(super) struct BuildPathArgs<'a0> {
+    pub(super) t: &'a0 CTwoPlan,
+    pub(super) output_rel: *mut c_void,
+    pub(super) having: *mut c_void,
+    pub(super) arms: *mut sift_abi::PgList,
+    pub(super) spine: *mut c_void,
+    pub(super) dims: *mut sift_abi::PgList,
+    pub(super) arm_ids: *mut sift_abi::PgList,
+    pub(super) stored_arms: *mut sift_abi::PgList,
+    pub(super) startup: f64,
+    pub(super) total: f64,
+    pub(super) groups: f64,
+    pub(super) single_id: c_int,
+    pub(super) sorted: bool,
+    pub(super) parallel_safe: bool,
+}
 pub(super) unsafe fn build_path(
-    t: &CTwoPlan,
-    output_rel: *mut c_void,
-    having: *mut c_void,
-    arms: *mut sift_abi::PgList,
-    spine: *mut c_void,
-    dims: *mut sift_abi::PgList,
-    arm_ids: *mut sift_abi::PgList,
-    stored_arms: *mut sift_abi::PgList,
-    startup: f64,
-    total: f64,
-    groups: f64,
-    single_id: c_int,
-    sorted: bool,
-    parallel_safe: bool,
+    BuildPathArgs {
+        t,
+        output_rel,
+        having,
+        arms,
+        spine,
+        dims,
+        arm_ids,
+        stored_arms,
+        startup,
+        total,
+        groups,
+        single_id,
+        sorted,
+        parallel_safe,
+    }: BuildPathArgs<'_>,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         use crate::abi::pg_leaves::{node_fields, u64_p};

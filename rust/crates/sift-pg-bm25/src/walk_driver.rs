@@ -262,7 +262,7 @@ impl LiveBoundsHost for LbAdapter {
             Some(cb) => unsafe {
                 cb(
                     self.ctx,
-                    pg as c_int,
+                    pg as i32,
                     tm.as_ptr(),
                     tmc.as_ptr(),
                     all_tf1,
@@ -313,7 +313,7 @@ impl FieldDlHost for FdlAdapter {
     }
     fn block_field_dl_row(&self, pg: usize) -> Option<&[u16]> {
         let cb = self.ops.block_fdl_row?;
-        let p = unsafe { cb(self.ctx, pg as c_int) };
+        let p = unsafe { cb(self.ctx, pg as i32) };
         if p.is_null() {
             None
         } else {
@@ -346,15 +346,28 @@ impl FieldDlHost for FdlAdapter {
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsLbCollectArgs<'a0, 'a1> {
+    pub ctx: *mut c_void,
+    pub ops: &'a0 SiftLiveBoundsOps,
+    pub max_cand: u32,
+    pub nsb_dm: i64,
+    pub sb_lo: u32,
+    pub total_dirty_bytes: u64,
+    pub out: *mut *mut RsBoundSession,
+    pub ndirty_out: &'a1 mut u32,
+}
 pub unsafe fn sift_rs_lb_collect(
-    ctx: *mut c_void,
-    ops: &SiftLiveBoundsOps,
-    max_cand: u32,
-    nsb_dm: i64,
-    sb_lo: u32,
-    total_dirty_bytes: u64,
-    out: *mut *mut RsBoundSession,
-    ndirty_out: &mut u32,
+    SiftRsLbCollectArgs {
+        ctx,
+        ops,
+        max_cand,
+        nsb_dm,
+        sb_lo,
+        total_dirty_bytes,
+        out,
+        ndirty_out,
+    }: SiftRsLbCollectArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ops_v = *ops;
@@ -425,16 +438,28 @@ pub unsafe fn sift_rs_fdl_dead_sums(
     let mut host = FdlAdapter { ctx, ops: ops_v };
     compute_dead_field_sums(&mut host, nf.max(0) as usize, sb_lo, sb_hi, dead)
 }
+#[derive(Debug)]
+pub struct SiftRsFdlVerifyArgs<'a0, 'a1, 'a2, 'a3> {
+    pub ctx: *mut c_void,
+    pub ops: &'a0 SiftFieldDlOps,
+    pub nf: c_int,
+    pub sb_lo: u32,
+    pub sb_hi: u32,
+    pub want: &'a1 [u16],
+    pub stored: &'a2 [u64],
+    pub stored_nz: &'a3 [u64],
+}
 pub unsafe fn sift_rs_fdl_verify(
-    ctx: *mut c_void,
-    ops: &SiftFieldDlOps,
-    nf: c_int,
-    sb_lo: u32,
-    sb_hi: u32,
-    want: &[u16],
-
-    stored: &[u64],
-    stored_nz: &[u64],
+    SiftRsFdlVerifyArgs {
+        ctx,
+        ops,
+        nf,
+        sb_lo,
+        sb_hi,
+        want,
+        stored,
+        stored_nz,
+    }: SiftRsFdlVerifyArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let nfu = nf.max(0) as usize;
     let (ops_v, ws, st, snz) = (*ops, want, stored, stored_nz);

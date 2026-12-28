@@ -4,17 +4,31 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{A_REL_META, A_STORE_META, F2AggLeafArgs, call_a, call_b};
+pub(crate) struct SiftPgPpPredCtxOpArgs<'a0> {
+    pub(crate) op: c_int,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) indpred: *mut c_void,
+    pub(crate) pred: *mut CSiftDerivedPredicate,
+    pub(crate) base: *const CSiftDerivedBase,
+    pub(crate) cells: *const c_void,
+    pub(crate) atts: *const c_int,
+    pub(crate) leaves: *const c_int,
+    pub(crate) n: c_int,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_pp_pred_ctx_op(
-    op: c_int,
-    heap: *mut HostRel,
-    indpred: *mut c_void,
-    pred: *mut CSiftDerivedPredicate,
-    base: *const CSiftDerivedBase,
-    cells: *const c_void,
-    atts: *const c_int,
-    leaves: *const c_int,
-    n: c_int,
-    err: &mut SiftErrBuf,
+    SiftPgPpPredCtxOpArgs {
+        op,
+        heap,
+        indpred,
+        pred,
+        base,
+        cells,
+        atts,
+        leaves,
+        n,
+        err,
+    }: SiftPgPpPredCtxOpArgs<'_>,
 ) -> bool {
     unsafe {
         let mut a = F2AggLeafArgs::ws(2, op);
@@ -52,6 +66,17 @@ pub(crate) unsafe fn sift_pg_pp_collect_query_rels(
     );
     unsafe { a.call(err) };
 }
+pub(crate) struct SiftPgPpCallCArgs {
+    pub(crate) u1: u64,
+    pub(crate) err: *mut SiftErrBuf,
+}
+impl SiftPgPpCallCArgs {
+    #[inline(always)]
+    pub(crate) fn new(u1: u64, err: *mut SiftErrBuf) -> Self {
+        Self { u1, err }
+    }
+}
+
 pub(crate) unsafe fn sift_pg_pp_call_c(
     op: c_int,
     a0: *mut c_void,
@@ -59,8 +84,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
     c0: *mut c_void,
     d0: *mut c_void,
     u0: u64,
-    u1: u64,
-    err: *mut SiftErrBuf,
+    SiftPgPpCallCArgs { u1, err }: SiftPgPpCallCArgs,
 ) -> bool {
     let mut a = F2AggLeafArgs::default();
     match op {
@@ -69,7 +93,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
             unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
         }
         2 => {
-            let mut a = leaf::primitives::StatAdd::new(u0 as c_int, u1);
+            let mut a = leaf::primitives::StatAdd::new(u0 as i32, u1);
             unsafe { a.call(err) == SiftStatus::Ok }
         }
         10 => {
@@ -136,14 +160,16 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
             let mut ok = false;
             let st = unsafe {
                 crate::map::contract::plan::sift_rs_map_preagg_plan_match(
-                    a0.cast(),
-                    b0,
-                    c0.cast(),
-                    d0.cast(),
-                    u0 as usize as *mut c_int,
-                    u1 as usize as *mut _,
-                    &mut ok,
-                    err,
+                    crate::map::contract::plan::SiftRsMapPreaggPlanMatchArgs {
+                        spec: a0.cast(),
+                        base: b0,
+                        definition: c0.cast(),
+                        cube_stats: d0.cast(),
+                        matched_cube: u0 as usize as *mut c_int,
+                        cov_out: u1 as usize as *mut _,
+                        out: &mut ok,
+                        err: err,
+                    },
                 )
             };
             st == SiftStatus::Ok && ok
@@ -184,7 +210,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
         44 if u0 == 0 || u0 == 1 => {
             let mut a = F2AggLeafArgs::default()
                 .ws_arr([5, u1 as u32])
-                .ss_arr([if u0 == 0 { 12 } else { 11 }, (u1 >> 32) as c_int])
+                .ss_arr([if u0 == 0 { 12 } else { 11 }, (u1 >> 32) as i32])
                 .ptrs((a0, b0));
             if u0 == 0 {
                 a.p[2] = c0;
@@ -243,6 +269,11 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
         }
     }
 }
+pub(crate) struct SiftPgPpPlanOpArgs {
+    pub(crate) d0: f64,
+    pub(crate) d1: f64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_pp_plan_op(
     op: c_int,
     root: *mut sift_abi::HostPlannerInfo,
@@ -250,9 +281,7 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
     a0: *mut c_void,
     b0: *mut c_void,
     c0: *mut c_void,
-    d0: f64,
-    d1: f64,
-    err: *mut SiftErrBuf,
+    SiftPgPpPlanOpArgs { d0, d1, err }: SiftPgPpPlanOpArgs,
 ) {
     unsafe {
         let mut a = F2AggLeafArgs::default();
@@ -336,17 +365,19 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
                 let mut oid = 0u32;
                 {
                     let _ = crate::leaf::ops::granule_filter::sift_rs_map_month_day_pair(
-                        root.cast(),
-                        rel.cast(),
-                        (*ptrs).cast(),
-                        *ptrs.add(1),
-                        *ptrs.add(2),
-                        *ptrs.add(3),
-                        d0,
-                        b0.cast(),
-                        &mut cs,
-                        &mut oid,
-                        err,
+                        crate::leaf::ops::granule_filter::SiftRsMapMonthDayPairArgs {
+                            root: root.cast(),
+                            rel: rel.cast(),
+                            heap: (*ptrs).cast(),
+                            base: *ptrs.add(1),
+                            spec: *ptrs.add(2),
+                            indexes: *ptrs.add(3),
+                            rows: d0,
+                            veto_io: b0.cast(),
+                            cover_share_out: &mut cs,
+                            out: &mut oid,
+                            err: err,
+                        },
                     );
                     *c0.cast::<u32>() = oid;
                 }

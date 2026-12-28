@@ -1,4 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod calls;
 use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
@@ -63,7 +64,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 #[inline]
 pub(crate) unsafe fn sift_pg_w5b_part_l0_head(rel: *mut HostRel, e: *const c_void) -> u32 {
     unsafe {
-        let mut tv: crate::shared::CSiftPartTailView = core::mem::zeroed();
+        let mut tv: crate::shared::CSiftPartTailView = FromZeros::new_zeroed();
         sift_part_tail_read(rel, e, &mut tv);
         tv.l0_head
     }

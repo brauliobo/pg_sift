@@ -6,10 +6,10 @@ pub(crate) mod prelude {
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::store::host::{
         CSiftXlog, LockBuffer, MAX_GENERIC_XLOG_PAGES, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
-        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, ReleaseBuffer, SIFT_PT_LIVE, SIFT_PT_SEGHEADER,
-        UnlockReleaseBuffer, buf_page_info, check_page_rs, page_init_img, page_set_used,
-        raise_ereport, raise_seg_corrupt, read_buf_op, sift_spool_close, sift_spool_len,
-        xlog_abort, xlog_finish, xlog_register, xlog_start,
+        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, ReadBufOpArgs, ReleaseBuffer, SIFT_PT_LIVE,
+        SIFT_PT_SEGHEADER, UnlockReleaseBuffer, buf_page_info, check_page_rs, page_init_img,
+        page_set_used, raise_ereport, raise_seg_corrupt, read_buf_op, sift_spool_close,
+        sift_spool_len, xlog_abort, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::store::ops::CSiftDirChange;
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
@@ -33,8 +33,8 @@ pub(crate) mod prelude {
 use self::prelude::*;
 pub(crate) use crate::bm25::consts::SIFT_SEG_DIRTY;
 pub use crate::lane::live2::{
-    sift_live_clear, sift_live_copy, sift_live_dirty, sift_live2_clear, sift_live2_dirty,
-    sift_live2_write,
+    SiftLive2WriteArgs, sift_live_clear, sift_live_copy, sift_live_dirty, sift_live2_clear,
+    sift_live2_dirty, sift_live2_write,
 };
 use crate::store::host::StoreLock;
 use sift_pg_base::pg_leaf;
@@ -329,17 +329,17 @@ impl LiveEdit {
             let mut buf = INVALID_BUFFER;
             let mut _page = ptr::null_mut();
             let mut cond = false;
-            let st = read_buf_op(
-                l.index,
-                l.first + pno,
-                0,
-                INVALID_BUFFER,
-                PG_BUF_EXCL,
-                &mut buf,
-                &mut _page,
-                &mut cond,
+            let st = read_buf_op(ReadBufOpArgs {
+                rel: l.index,
+                blk: l.first + pno,
+                read_kind: 0,
+                old_buf: INVALID_BUFFER,
+                lock_mode: PG_BUF_EXCL,
+                buf_out: &mut buf,
+                page_out: &mut _page,
+                cond_ok: &mut cond,
                 err,
-            );
+            });
             if !st.is_ok() {
                 let _ = xlog_abort(&mut x, err);
                 for i in 0..x.n.max(0) as usize {
@@ -573,15 +573,27 @@ pub(crate) fn live2_copy_into_edit(e: &LiveEdit, lo: u64, src: &[u8]) {
         at += n as u64;
     }
 }
+pub(crate) struct Live2WriteRunRsArgs<'a0, 'a1, 'a2> {
+    pub(crate) l: &'a0 CSiftLiveBridge,
+    pub(crate) lo: u64,
+    pub(crate) hi: u64,
+    pub(crate) src: &'a1 [u8],
+    pub(crate) first: u32,
+    pub(crate) last: u32,
+    pub(crate) tail: bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) fn live2_write_run_rs(
-    l: &CSiftLiveBridge,
-    lo: u64,
-    hi: u64,
-    src: &[u8],
-    first: u32,
-    last: u32,
-    tail: bool,
-    err: &mut SiftErrBuf,
+    Live2WriteRunRsArgs {
+        l,
+        lo,
+        hi,
+        src,
+        first,
+        last,
+        tail,
+        err,
+    }: Live2WriteRunRsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     let b0 = lo.max(payload_bytes(first));
     let end = hi.min(payload_bytes(last + 1));

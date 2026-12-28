@@ -34,16 +34,30 @@ pub struct CSiftPreaggPlanPredQuery {
     pub cube_ok: Option<unsafe extern "C" fn(*const CSiftPreaggCubeDesc, *mut c_void) -> bool>,
     pub cube_arg: *mut c_void,
 }
+#[derive(Debug)]
+pub struct SiftPreaggCubeCoversPredsArgs {
+    pub cd: *const CSiftPreaggCubeDesc,
+    pub o: *const CSiftF2GranOffer,
+    pub schema: *const SiftColSchema,
+    pub preds: *const SiftColPred,
+    pub npred: c_int,
+    pub implied: *const sift_abi::PgBitmapset,
+    pub psets: *mut CSiftPredSet,
+    pub uncovered_out: *mut c_int,
+    pub decided_ok_out: *mut bool,
+}
 pub unsafe fn sift_preagg_cube_covers_preds(
-    cd: *const CSiftPreaggCubeDesc,
-    o: *const CSiftF2GranOffer,
-    schema: *const SiftColSchema,
-    preds: *const SiftColPred,
-    npred: c_int,
-    implied: *const sift_abi::PgBitmapset,
-    psets: *mut CSiftPredSet,
-    uncovered_out: *mut c_int,
-    decided_ok_out: *mut bool,
+    SiftPreaggCubeCoversPredsArgs {
+        cd,
+        o,
+        schema,
+        preds,
+        npred,
+        implied,
+        psets,
+        uncovered_out,
+        decided_ok_out,
+    }: SiftPreaggCubeCoversPredsArgs,
 ) -> bool {
     unsafe {
         if cd.is_null() {
@@ -69,7 +83,7 @@ pub unsafe fn sift_preagg_cube_covers_preds(
                 p.col
             };
             let d = cols.add(p.col as usize);
-            let mut in_cube = sift_f2e_pg_bms_is_member(k as c_int, implied);
+            let mut in_cube = sift_f2e_pg_bms_is_member(k as i32, implied);
             for dim in 0..ndims {
                 if in_cube {
                     break;
@@ -86,7 +100,7 @@ pub unsafe fn sift_preagg_cube_covers_preds(
             uncovered += 1;
             if !o.is_null() {
                 let or = &*o;
-                if or.preds == preds && (k as c_int) < or.npreds {
+                if or.preds == preds && (k as i32) < or.npreds {
                     if !or.decided.is_null() {
                         if *or.decided.add(k) {
                             continue;
@@ -173,17 +187,17 @@ pub(crate) unsafe fn sift_rs_preagg_layout_cube_preds_ok(
                 && !(*o).gd.is_null()
         };
         let (mut uncovered, mut decided_ok) = (0i32, true);
-        if sift_preagg_cube_covers_preds(
+        if sift_preagg_cube_covers_preds(SiftPreaggCubeCoversPredsArgs {
             cd,
             o,
-            qr.schema,
-            qr.preds,
-            qr.npred,
-            qr.implied,
-            qr.psets,
-            &mut uncovered,
-            &mut decided_ok,
-        ) {
+            schema: qr.schema,
+            preds: qr.preds,
+            npred: qr.npred,
+            implied: qr.implied,
+            psets: qr.psets,
+            uncovered_out: &mut uncovered,
+            decided_ok_out: &mut decided_ok,
+        }) {
             if qr.reject_all_uncovered_without_zones
                 && !have_decided
                 && !have_zones

@@ -12,11 +12,11 @@ use core::ptr;
 use sift_abi::ffi::CStringInfoData;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::codec::blob::{
-    CSiftCcScan, sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_encode_bits,
-    sift_rs_cc_encode_strs, sift_rs_cc_strs_bytes,
+    CSiftCcScan, SiftRsCcEncodeStrsArgs, sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into,
+    sift_rs_cc_encode_bits, sift_rs_cc_encode_strs, sift_rs_cc_strs_bytes,
 };
 use sift_pg_f2_storage::storage::codec::core::{
-    CSiftCcInfo, sift_rs_cc_buf_free, sift_rs_cc_decode, sift_rs_cc_decode_f8,
+    CSiftCcInfo, SiftRsCcEncodeArgs, sift_rs_cc_buf_free, sift_rs_cc_decode, sift_rs_cc_decode_f8,
     sift_rs_cc_decode_head, sift_rs_cc_decode_off32, sift_rs_cc_decode_range,
     sift_rs_cc_decode_sel, sift_rs_cc_decode_u32, sift_rs_cc_drop, sift_rs_cc_encode,
     sift_rs_cc_filter_live, sift_rs_cc_get, sift_rs_cc_kind, sift_rs_cc_max, sift_rs_cc_min,
@@ -406,7 +406,17 @@ pub unsafe extern "C" fn sift_cc_encode(
         encode_and_append(out, true, |p, l, c, eb| {
             (
                 crate::guard::run_ffi(eb, || {
-                    sift_rs_cc_encode(kind, keys, n, nulls, pol, info, p, l, c)
+                    sift_rs_cc_encode(SiftRsCcEncodeArgs {
+                        kind,
+                        keys,
+                        n,
+                        nulls,
+                        pol,
+                        info,
+                        out_ptr: p,
+                        out_len: l,
+                        out_cap: c,
+                    })
                 }),
                 true,
             )
@@ -514,18 +524,18 @@ pub unsafe extern "C" fn sift_cc_encode_strs(
     unsafe {
         encode_and_append(out, true, |p, l, c, eb| {
             let st = crate::guard::run_ffi(eb, || {
-                sift_rs_cc_encode_strs(
+                sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
                     off,
                     bytes,
                     n,
                     pol,
                     scan,
-                    ptr::null(),
-                    ptr::null_mut(),
-                    p,
-                    l,
-                    c,
-                )
+                    cdict: ptr::null(),
+                    used_dict_out: ptr::null_mut(),
+                    out_ptr: p,
+                    out_len: l,
+                    out_cap: c,
+                })
             });
             (st, true)
         });
@@ -543,18 +553,18 @@ pub unsafe extern "C" fn sift_cc_encode_strs_dict(
         encode_and_append(out, true, |p, l, c, eb| {
             let mut used = false;
             let st = crate::guard::run_ffi(eb, || {
-                sift_rs_cc_encode_strs(
+                sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
                     off,
                     bytes,
                     n,
                     pol,
-                    ptr::null_mut(),
+                    scan: ptr::null_mut(),
                     cdict,
-                    &mut used,
-                    p,
-                    l,
-                    c,
-                )
+                    used_dict_out: &mut used,
+                    out_ptr: p,
+                    out_len: l,
+                    out_cap: c,
+                })
             });
             (st, used)
         })
@@ -571,7 +581,6 @@ pub unsafe extern "C" fn sift_cc_strs_bytes(blob: *const u8, len: usize, n: u32)
         total
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_cc_decode_strs_dict(
     mcxt: *mut sift_abi::HostMemCtx,
     blob: *const u8,
@@ -610,7 +619,6 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict(
         *bytes = b;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_cc_decode_strs(
     mcxt: *mut sift_abi::HostMemCtx,
     blob: *const u8,

@@ -6,7 +6,9 @@ pub use sift_planner::join::exec::{
     SIFT_ASOF_ACT_ERR_DIM_ORDER, SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_BATCH,
     SIFT_ASOF_ACT_NEED_RETAIN, SIFT_ASOF_BACKWARD,
 };
-use sift_planner::join::exec::{asof_match_arrays, asof_probe_begin, asof_probe_step};
+use sift_planner::join::exec::{
+    AsofMatchArraysArgs, AsofProbeStepArgs, asof_match_arrays, asof_probe_begin, asof_probe_step,
+};
 /// C-ABI mirror of `SiftAsofBatch` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -122,7 +124,16 @@ pub unsafe fn sift_rs_asof_probe_step(
             opt_slice(s.b.ts_valid, words),
         );
         let mut cur = s.cursor();
-        let (rc, hit, tag) = asof_probe_step(&mut cur, dk, dt, dtag, kv, tv, key, ts);
+        let (rc, hit, tag) = asof_probe_step(AsofProbeStepArgs {
+            cur: &mut cur,
+            dim_keys: dk,
+            dim_ts: dt,
+            dim_tags: dtag,
+            key_valid: kv,
+            ts_valid: tv,
+            key,
+            ts,
+        });
         s.apply_cursor(cur);
         if rc == SIFT_ASOF_ACT_NEED_RETAIN {
             *retain_out = tag;
@@ -135,16 +146,28 @@ pub unsafe fn sift_rs_asof_probe_step(
 pub unsafe fn sift_asof_stats(s_ptr: *const CSiftAsofStream) -> *const CSiftAsofStats {
     unsafe { &raw const (*s_ptr).st }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftAsofMatchArraysArgs {
+    pub spec: CSiftAsofSpec,
+    pub dim_ptr: *const CSiftAsofArrays,
+    pub nfact: u32,
+    pub key: *const i64,
+    pub ts: *const i64,
+    pub key_valid: *const u64,
+    pub ts_valid: *const u64,
+    pub hits: *mut CSiftAsofHit,
+}
 pub unsafe fn sift_asof_match_arrays(
-    spec: CSiftAsofSpec,
-    dim_ptr: *const CSiftAsofArrays,
-    nfact: u32,
-    key: *const i64,
-    ts: *const i64,
-    key_valid: *const u64,
-    ts_valid: *const u64,
-    hits: *mut CSiftAsofHit,
+    SiftAsofMatchArraysArgs {
+        spec,
+        dim_ptr,
+        nfact,
+        key,
+        ts,
+        key_valid,
+        ts_valid,
+        hits,
+    }: SiftAsofMatchArraysArgs,
 ) {
     unsafe {
         let dim = &*dim_ptr;
@@ -160,6 +183,16 @@ pub unsafe fn sift_asof_match_arrays(
             opt_slice(ts_valid, fwords),
             c_slice_mut(hits, nf),
         );
-        asof_match_arrays(spec, dim_keys, dim_ts, dim_tags, fk, ft, kv, tv, hits_s);
+        asof_match_arrays(AsofMatchArraysArgs {
+            spec,
+            dim_keys,
+            dim_ts,
+            dim_tags,
+            fact_keys: fk,
+            fact_ts: ft,
+            key_valid: kv,
+            ts_valid: tv,
+            hits: hits_s,
+        });
     }
 }

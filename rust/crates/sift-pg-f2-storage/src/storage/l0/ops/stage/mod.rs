@@ -9,6 +9,7 @@ use sift_f2_l0::l0_stage_algo::{
     stage_tid_htab_has, stage_tid_htab_last_row,
 };
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn rb_alloc_typed<T>(
     cx: *mut HostMemCtx,
     count: usize,
@@ -72,7 +73,7 @@ sift_pg_base::pg_backend_local! {
 }
 use crate::f2::manifest::aux::sift_l0_bounds_widen;
 use crate::f2::storage::l0::rowbuf::CPartSpec;
-use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add;
+use crate::f2::storage::l0::rowbuf::buf_granule::{SiftR3RowbufAddArgs, sift_r3_rowbuf_add};
 #[inline]
 unsafe fn same_bytes_opt(a: *const u8, b: *const u8, n: usize) -> bool {
     if n == 0 || a == b {
@@ -412,7 +413,7 @@ fn tid_htab_build(st: *mut HostTransactionStage) -> Result<(), SiftError> {
                 let nr = rb_n(p.rb).max(0) as usize;
                 let tids = raw_slice(rb_tid(&*p.rb), nr);
                 for (r, &tid) in tids.iter().enumerate() {
-                    if !sift_r3_l0_bms_is_member(p.dropped, r as c_int) {
+                    if !sift_r3_l0_bms_is_member(p.dropped, r as i32) {
                         tid_htab_put(st, tid, i as u32, r as u32);
                     }
                 }
@@ -470,7 +471,7 @@ fn part_holds_in(p: &CStagePart, lo: u64, hi: u64) -> bool {
     unsafe {
         let tids = raw_slice(rb_tid(&*p.rb), nr);
         for (r, &t) in tids.iter().enumerate() {
-            if t >= lo && t <= hi && !sift_r3_l0_bms_is_member(p.dropped, r as c_int) {
+            if t >= lo && t <= hi && !sift_r3_l0_bms_is_member(p.dropped, r as i32) {
                 return true;
             }
         }
@@ -521,19 +522,33 @@ fn bound_stages(keep: *const HostTransactionStage) -> Result<(), SiftError> {
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct StageRowImplArgs {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) st: *mut HostTransactionStage,
+    pub(crate) p: *mut CStagePart,
+    pub(crate) key: *const u8,
+    pub(crate) tid: u64,
+    pub(crate) xmin: u32,
+    pub(crate) cmin: u32,
+    pub(crate) sub: u32,
+    pub(crate) cells: *const u8,
+    pub(crate) elem: *const *const u8,
+    pub(crate) row_bounds: *const CL0Bounds,
+}
 fn stage_row_impl(
-    rel: *mut HostRel,
-    st: *mut HostTransactionStage,
-    p: *mut CStagePart,
-    key: *const u8,
-    tid: u64,
-    xmin: u32,
-    cmin: u32,
-    sub: u32,
-    cells: *const u8,
-    elem: *const *const u8,
-    row_bounds: *const CL0Bounds,
+    StageRowImplArgs {
+        rel,
+        st,
+        p,
+        key,
+        tid,
+        xmin,
+        cmin,
+        sub,
+        cells,
+        elem,
+        row_bounds,
+    }: StageRowImplArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let rb = (*p).rb;
@@ -573,16 +588,16 @@ fn stage_row_impl(
         }
         let mut eb = SiftErrBuf::default();
         let rc = sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_r3_rowbuf_add(
-                rb.cast(),
+            sift_r3_rowbuf_add(SiftR3RowbufAddArgs {
+                rb: rb.cast(),
                 tid,
                 xmin,
                 cmin,
-                sub,
+                subxid: sub,
                 key,
-                cells.cast(),
-                elem.cast(),
-            )
+                cells: cells.cast(),
+                elem: elem.cast(),
+            })
         });
         sift_r3_mcxt_switch(old);
         sift_pg_base::pg::error::check_status(rc, &eb)?;
@@ -674,7 +689,7 @@ fn add_delete_impl(
         if idx > 0 && by.sub < (*dels.add(idx - 1)).subxid {
             *st_dels_disordered_mut(st) = true;
         }
-        let mut rec: CStageDel = core::mem::zeroed();
+        let mut rec: CStageDel = FromZeros::new_zeroed();
         rec.tid = tid;
         rec.succ_tid = succ_tid;
         rec.xmax = by.xid;
@@ -683,7 +698,7 @@ fn add_delete_impl(
         rec.is_update = is_update;
         ptr::copy_nonoverlapping(key, rec._head.as_mut_ptr(), SIFT_BOUND_BYTES);
         *dels.add(idx) = rec;
-        *ndels_p = (idx + 1) as c_int;
+        *ndels_p = (idx + 1) as i32;
         let sm = st_sub_max_mut(st);
         if by.sub > *sm {
             *sm = by.sub;
@@ -692,7 +707,7 @@ fn add_delete_impl(
         if htab.is_null() || ((idx + 1) as u32) * 4 > hcap * 3 {
             stage_del_index_reset_impl(st)?;
         } else {
-            sift_stage_del_index_add(st, idx as c_int);
+            sift_stage_del_index_add(st, idx as i32);
         }
         let bytes = (2 * core::mem::size_of::<CStageDel>()) as u64;
         let wm = sift_r3_stg_work_mem_bytes();

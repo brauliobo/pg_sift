@@ -17,12 +17,12 @@ use crate::plan::hybrid::state::{
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::S1Io;
 use crate::plan::s1::hybrid::exec;
-use core::ffi::{c_int, c_void};
-use core::mem;
+use core::ffi::c_void;
 use core::ptr;
 use sift_cost::hybrid_cost::{HybridDir, HybridEst, HybridHost, hybrid_pick};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_planner::hybrid_scan::{hybrid_key_set_scale, hybrid_runtime_route_decide};
 const SIFT_HYB_TABLE_ROW: f64 = 0.2;
 use crate::abi::consts::SK_ISNULL;
@@ -279,7 +279,7 @@ pub fn hybrid_finish(sh: *mut c_void) -> Result<(), SiftError> {
         if !mit.is_null() {
             let _ = exec::iter_end(mit)?;
         }
-        *hyb_matches_ptr(&*ptr) = mem::zeroed();
+        *hyb_matches_ptr(&*ptr) = FromZeros::new_zeroed();
         if !or_rows.is_null() {
             let _ = exec::or_rows_end(sh, or_rows)?;
             let _ = pg::drop_slot(or_slot)?;
@@ -344,14 +344,14 @@ fn scan_struct_of(
             } else {
                 st.ext_preds.as_ptr()
             },
-            n_ext_preds: st.ext_preds.len() as c_int,
+            n_ext_preds: st.ext_preds.len() as i32,
             leaves: if with_leaves && !st.leaves.is_empty() {
                 st.leaves.as_ptr()
             } else {
                 ptr::null()
             },
             nleaves: if with_leaves {
-                st.leaves.len() as c_int
+                st.leaves.len() as i32
             } else {
                 0
             },
@@ -469,9 +469,17 @@ pub fn hybrid_runtime_route(sh: *mut c_void, agg: bool) -> Result<bool, SiftErro
             };
             picked = dir_to_u32(hybrid_pick(&he));
         }
-        let r = hybrid_runtime_route_decide(
-            has_plan, docs, is_table, has_sq, surv, adaptive, cur_dir, picked,
-        );
+        let r =
+            hybrid_runtime_route_decide(sift_planner::hybrid_scan::HybridRuntimeRouteDecideArgs {
+                has_plan,
+                plan_docs: docs,
+                is_table,
+                has_store_quals: has_sq,
+                surv_granules: surv,
+                adaptive,
+                cur_dir,
+                picked_dir: picked,
+            });
         (*ptr).empty = r.empty;
         (*ptr).dir = r.new_dir;
         if r.resolved {
@@ -655,7 +663,7 @@ pub fn hybrid_explain_strategy(
             (*ptr).cs,
         )
     };
-    let strategy = chooser::sift_hybrid_dir_name(dir as c_int);
+    let strategy = chooser::sift_hybrid_dir_name(dir as i32);
     if !strategy.is_null() && (!adaptive || resolved) {
         hyb_explain_text(es, c"Search Strategy", strategy)?;
     }

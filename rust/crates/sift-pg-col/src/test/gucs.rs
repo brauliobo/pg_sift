@@ -123,8 +123,8 @@ fn reg_bool(name: &CStr, desc: &'static CStr, var: *mut bool, boot: bool) -> Res
         )
     }
 }
-fn reg_int(
-    name: &CStr,
+struct ColRegIntArgs<'a0> {
+    name: &'a0 CStr,
     desc: &'static CStr,
     var: *mut c_int,
     boot: i64,
@@ -132,6 +132,18 @@ fn reg_int(
     max: i64,
     unit_kb: bool,
     sighup: bool,
+}
+fn reg_int(
+    ColRegIntArgs {
+        name,
+        desc,
+        var,
+        boot,
+        min,
+        max,
+        unit_kb,
+        sighup,
+    }: ColRegIntArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_leaf!(
@@ -288,7 +300,16 @@ fn register_int_gucs() -> Result<(), SiftError> {
         (c"sift.test_check_rechecks", c"Testing: heap addresses above the kept set that the heap checks of sift.check of this session found in the index by address (set 0 before).", &raw mut sift_test_check_rechecks, 0, 0, 0, false, false),
     ];
     for &(name, desc, var, boot, min, max, ukb, sighup) in ints {
-        reg_int(name, desc, var, boot, min, max, ukb, sighup)?;
+        reg_int(ColRegIntArgs {
+            name,
+            desc,
+            var,
+            boot,
+            min,
+            max,
+            unit_kb: ukb,
+            sighup,
+        })?;
     }
     Ok(())
 }

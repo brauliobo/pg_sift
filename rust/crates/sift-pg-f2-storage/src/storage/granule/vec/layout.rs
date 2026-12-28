@@ -1,6 +1,8 @@
 //! Submodule `layout` of `granule_vec_ffi`.
 
 use core::cell::Cell;
+#[cfg(feature = "testing")]
+use sift_pg_base::zero::FromZeros;
 
 use sift_codec::CcChunk;
 use sift_granule::granule_algo::{
@@ -487,7 +489,7 @@ pub unsafe fn sift_array_layout_runs(
                 bits &= (1u64 << (n - w * 64)) - 1;
             }
             while bits != 0 {
-                let r = (off + w * 64 + bits.trailing_zeros() as c_int) as usize;
+                let r = (off + w * 64 + bits.trailing_zeros() as i32) as usize;
                 bits &= bits - 1;
                 let (lo, hi) = (*lay.offsets.add(r), *lay.offsets.add(r + 1));
                 if lo == hi {
@@ -686,7 +688,7 @@ pub(crate) unsafe fn sift_r3_granule_decode_key_present(
     st_out: &mut c_int,
 ) -> Result<(), SiftError> {
     // SAFETY: zeroed cursor initialized below.
-    let mut cur: CGranVecCursor = unsafe { core::mem::zeroed() };
+    let mut cur: CGranVecCursor = FromZeros::new_zeroed();
     vec_cursor_open_key_present_impl(&*v, col, &mut cur)?;
     let r = vec_cursor_key_present_impl(&mut cur, row_off, nrows, out_mask);
     vec_cursor_close_impl(&mut cur);

@@ -5,6 +5,7 @@ use core::{ptr, slice};
 use sift_abi::pg::{DATEOID, INVALID_OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::kll_wire::sift_kll_quantiles;
 use sift_pg_core::{kll::SiftKll, kll::sift_kll_free, kll::sift_kll_init};
 #[derive(Copy, Clone, Debug)]
@@ -45,17 +46,32 @@ fn value_expr(typid: u32, col: &str) -> (String, String) {
         _ => (format!("({col})::float8"), String::new()),
     }
 }
+#[derive(Debug)]
+pub struct SiftRsApproxQuantileArgs<'a0, 'a1> {
+    pub relid: u32,
+    pub col: *const c_char,
+    pub ps: *const f64,
+    pub np: u32,
+    pub where_sql: *const c_char,
+    pub scalar: bool,
+    pub ps_datum: usize,
+    pub out_vals: *mut f64,
+    pub exact_out: &'a0 mut usize,
+    pub mode_out: &'a1 mut c_int,
+}
 pub unsafe fn sift_rs_approx_quantile(
-    relid: u32,
-    col: *const c_char,
-    ps: *const f64,
-    np: u32,
-    where_sql: *const c_char,
-    scalar: bool,
-    ps_datum: usize,
-    out_vals: *mut f64,
-    exact_out: &mut usize,
-    mode_out: &mut c_int,
+    SiftRsApproxQuantileArgs {
+        relid,
+        col,
+        ps,
+        np,
+        where_sql,
+        scalar,
+        ps_datum,
+        out_vals,
+        exact_out,
+        mode_out,
+    }: SiftRsApproxQuantileArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -91,14 +107,13 @@ pub unsafe fn sift_rs_approx_quantile(
             let mut can = false;
             sift_r3_kll_sql_can_sketch(target.heap, &mut can)?;
             if can {
-                let mut sk = core::mem::MaybeUninit::<SiftKll>::zeroed();
+                let mut sk: SiftKll = FromZeros::new_zeroed();
                 let cxt = sift_r3_kll_sql_current_cx();
-                if !sift_kll_init(sk.as_mut_ptr(), SIFT_KLL_K_DEFAULT, cxt) {
+                if !sift_kll_init(&raw mut sk, SIFT_KLL_K_DEFAULT, cxt) {
                     return Err(SiftError::invariant(
                         "sift: the default sketch parameter k is out of range",
                     ));
                 }
-                let mut sk = sk.assume_init();
                 let mut ok = false;
                 let st = sift_r3_kll_sql_index_sketch(&target, &mut sk, &mut ok, &mut eb);
                 if !st.is_ok() {

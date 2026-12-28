@@ -6,15 +6,28 @@ use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
+#[derive(Debug)]
+pub struct SiftRsF1GwalkExecArgs<'a0> {
+    pub cx: *mut HostMemCtx,
+    pub sh: *const c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub snap: *mut HostSnap,
+    pub keep: *mut c_void,
+    pub w_out: *mut GWalkWinnersOut,
+    pub out_ok: &'a0 mut bool,
+}
 pub unsafe fn sift_rs_f1_gwalk_exec(
-    cx: *mut HostMemCtx,
-    sh: *const c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut HostSnap,
-    keep: *mut c_void,
-    w_out: *mut GWalkWinnersOut,
-    out_ok: &mut bool,
+    SiftRsF1GwalkExecArgs {
+        cx,
+        sh,
+        heap,
+        index,
+        snap,
+        keep,
+        w_out,
+        out_ok,
+    }: SiftRsF1GwalkExecArgs<'_>,
 ) -> Result<(), SiftError> {
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let res = (|| -> Result<bool, SiftError> {
@@ -51,22 +64,40 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
     *out_ok = ok;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF1OrderScanRowsArgs {
+    pub spec: *const c_void,
+    pub rows: *mut c_void,
+    pub totals: *mut c_void,
+    pub star: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub keys: *mut c_void,
+    pub nkeys: c_int,
+    pub quals: *const c_void,
+    pub snap: *mut HostSnap,
+    pub stats: *mut c_void,
+    pub next_chunk: *const c_void,
+    pub chunk_arg: *mut c_void,
+    pub keep: *mut c_void,
+}
 pub unsafe fn sift_rs_f1_order_scan_rows(
-    spec: *const c_void,
-    rows: *mut c_void,
-    totals: *mut c_void,
-    star: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *mut c_void,
-    nkeys: c_int,
-    quals: *const c_void,
-    snap: *mut HostSnap,
-    stats: *mut c_void,
-    next_chunk: *const c_void,
-    chunk_arg: *mut c_void,
-    keep: *mut c_void,
+    SiftRsF1OrderScanRowsArgs {
+        spec,
+        rows,
+        totals,
+        star,
+        heap,
+        index,
+        keys,
+        nkeys,
+        quals,
+        snap,
+        stats,
+        next_chunk,
+        chunk_arg,
+        keep,
+    }: SiftRsF1OrderScanRowsArgs,
 ) -> Result<(), SiftError> {
     let mut answered = false;
     let caller = unsafe { sift_cpg_mcxt_current() };
@@ -95,7 +126,16 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
             unsafe { pc.execute() }?;
             let (sh_p, keep_p) = (pc.arg0, pc.arg1);
             unsafe {
-                sift_rs_f1_gwalk_exec(cx, sh_p, heap, index, snap, keep_p, &mut w, &mut answered)
+                sift_rs_f1_gwalk_exec(SiftRsF1GwalkExecArgs {
+                    cx,
+                    sh: sh_p,
+                    heap,
+                    index,
+                    snap,
+                    keep: keep_p,
+                    w_out: &mut w,
+                    out_ok: &mut answered,
+                })
             }?;
             let mut ec = gorder_op::ReleaseRows {
                 arg0: rows,

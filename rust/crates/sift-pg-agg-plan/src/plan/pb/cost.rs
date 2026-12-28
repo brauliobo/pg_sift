@@ -19,7 +19,7 @@ use core::ffi::{CStr, c_char, c_void};
 use core::{ptr, slice};
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_cost::card_stats::{card_ndv, card_ndv_multi};
-use sift_cost::group_spill_cost_exact;
+use sift_cost::{GroupSpillCostExactArgs, group_spill_cost_exact};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::guard::opt_slice;
@@ -167,8 +167,16 @@ pub fn group_spill_cost_rs(
                 eff = eff.min(card_ndv_multi(&ndvs, rows.max(1.0), 0.0));
             }
         }
-        let (cost, need) =
-            group_spill_cost_exact(nkeys, naggs, slot64_bytes, acc_bytes, eff, rows, budget, &p);
+        let (cost, need) = group_spill_cost_exact(GroupSpillCostExactArgs {
+            nkeys,
+            naggs,
+            slot64_bytes,
+            acc_bytes,
+            eff_groups: eff,
+            rows,
+            budget_bytes: budget,
+            params: &p,
+        });
         sift_pg_base::guard::write_opt(need_bytes_out, need);
         Ok(cost)
     }

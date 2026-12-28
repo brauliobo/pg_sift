@@ -1,5 +1,6 @@
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 mod api;
 pub mod cuts_api;
 mod cuts_shrink;
@@ -13,8 +14,8 @@ pub(super) use crate::consts::{
     MAX_MERGE_FANIN, SIFT_ATTR_MAXCOLS, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES,
 };
 pub use cuts_shrink::{
-    sift_rs_r3_dump_docs, sift_rs_r3_dump_postings, sift_rs_r3_dump_term, sift_rs_r3_runs_cuts,
-    sift_rs_r3_runs_seek_range, sift_rs_r3_runs_shrink,
+    SiftRsR3DumpPostingsArgs, SiftRsR3RunsCutsArgs, sift_rs_r3_dump_docs, sift_rs_r3_dump_postings,
+    sift_rs_r3_dump_term, sift_rs_r3_runs_cuts, sift_rs_r3_runs_seek_range, sift_rs_r3_runs_shrink,
 };
 pub(crate) use io::{batch_pos_limit, io_put_rs};
 #[cfg(feature = "host-pg")]
@@ -71,6 +72,7 @@ pub struct CRunIO {
     pub nsmp: u32,
     pub smp_at: u64,
 }
+sift_pg_base::from_zeros!(CRunIO);
 /// C-ABI mirror of `RunReader` in `src/bm25/runs/int.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -122,6 +124,7 @@ pub struct CBatch {
     pub pos_limit: usize,
     pub plen: [u32; BATCH],
 }
+sift_pg_base::from_zeros!(CBatch);
 /// C-ABI mirror of `RunHome` in `src/bm25/runs.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -136,6 +139,7 @@ pub struct CRunHome {
     pub merge_total: u64,
     pub progress: Option<unsafe extern "C" fn(u64, u64)>,
 }
+sift_pg_base::from_zeros!(CRunHome);
 /// C-ABI mirror of `MergeOut` in `src/bm25/runs/int.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -159,28 +163,40 @@ pub(super) use crate::dispatch::eval::{
     runs_test_sample_bytes, runs_visit_finish,
 };
 pub(super) use crate::dispatch::io::runs_spool_export;
+pub(super) struct RunsPostwAddSourceArgs<'a0> {
+    pub(super) pw: *mut c_void,
+    pub(super) key: u64,
+    pub(super) tf: u8,
+    pub(super) dl: u16,
+    pub(super) head: *const u8,
+    pub(super) head_len: usize,
+    pub(super) rd: *mut CRunReader,
+    pub(super) err: &'a0 mut SiftErrBuf,
+}
 pub(super) unsafe fn runs_postw_add_source(
-    pw: *mut c_void,
-    key: u64,
-    tf: u8,
-    dl: u16,
-    head: *const u8,
-    head_len: usize,
-    rd: *mut CRunReader,
-    err: &mut SiftErrBuf,
+    RunsPostwAddSourceArgs {
+        pw,
+        key,
+        tf,
+        dl,
+        head,
+        head_len,
+        rd,
+        err,
+    }: RunsPostwAddSourceArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        crate::postw_api::postw_add_source_status(
-            pw.cast(),
+        crate::postw_api::postw_add_source_status(crate::postw_api::PostwAddSourceStatusArgs {
+            w: pw.cast(),
             key,
             tf,
             dl,
-            head,
-            head_len,
-            Some(api::runs_post_read),
-            rd.cast(),
-            err,
-        )
+            prefix: head,
+            len: head_len,
+            read: Some(api::runs_post_read),
+            arg: rd.cast(),
+            eb: err,
+        })
     }
 }
 pub(super) unsafe fn runs_segw_begin_term(
@@ -211,7 +227,7 @@ pub(super) unsafe fn runs_seg_cursor_term(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut info = core::mem::MaybeUninit::<crate::SiftTermInfo>::zeroed().assume_init();
+        let mut info = <crate::SiftTermInfo as FromZeros>::new_zeroed();
         let mut ok = false;
         let st = crate::livestream::sift_rs_r3_seg_cursor_term(
             sc.cast(),

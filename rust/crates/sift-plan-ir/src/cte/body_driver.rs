@@ -119,7 +119,6 @@ pub trait CteBodyHost: PgAstRead {
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
     fn pull_varnos(&mut self, expr: PgPtr) -> Result<BTreeSet<u32>, Self::Error>;
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    #[allow(clippy::too_many_arguments)]
     fn exists_same_srf(
         &mut self,
         parents: PgPtr,

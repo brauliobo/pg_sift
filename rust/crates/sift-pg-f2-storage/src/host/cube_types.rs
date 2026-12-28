@@ -66,6 +66,7 @@ pub struct SiftScopeL2RootC {
     pub key_epoch: u64,
     pub reserved1: [u64; 2],
 }
+sift_pg_base::from_zeros!(SiftScopeL2RootC);
 /// C-ABI mirror of `SiftScopePartMapEntry`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -74,6 +75,7 @@ pub struct SiftScopePartMapEntryC {
     pub base_granule_idx: u32,
     pub ngranules: u32,
 }
+sift_pg_base::from_zeros!(SiftScopePartMapEntryC);
 /// C-ABI mirror of `SiftScopeMeta` (22672 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -149,6 +151,7 @@ pub struct SiftScopeMetaC {
     pub hot_pin: *mut c_void,
     pub hot_unpin: *const c_void,
 }
+sift_pg_base::from_zeros!(SiftScopeMetaC);
 /// C-ABI mirror of `SiftScopeReadMask`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -184,6 +187,7 @@ pub struct SiftScopeWriteC {
     pub borrow_source: *const c_void,
     pub stop: *const c_void,
 }
+sift_pg_base::from_zeros!(SiftScopeWriteC);
 /// C-ABI mirror of `SiftScopeDimDesc`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

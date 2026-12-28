@@ -13,6 +13,7 @@ pub struct CSiftCompactDeletes {
     pub n: c_int,
     pub _pad: u32,
 }
+sift_pg_base::from_zeros!(CSiftCompactDeletes);
 pub use sift_pg_table::types::CSiftCompactResult;
 /// Full C-ABI mirror of `SiftDvGran` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
@@ -113,7 +114,7 @@ pub(crate) unsafe fn sift_rs_par_collect_slot_outputs(
             }
         }
         *out_ptr = pg_dup_array(&all)?;
-        *nout_out = all.len() as c_int;
+        *nout_out = all.len() as i32;
         Ok(())
     }
 }

@@ -268,8 +268,7 @@ pub unsafe fn sift_r3_stage_part_mark_dropped(
     unsafe {
         let old = sift_r3_mcxt_switch(st_cx(st));
         let mut eb = SiftErrBuf::default();
-        let rc =
-            sift_r3_l0_bms_add_member_try(p.dropped, row_idx as c_int, &mut p.dropped, &mut eb);
+        let rc = sift_r3_l0_bms_add_member_try(p.dropped, row_idx as i32, &mut p.dropped, &mut eb);
         sift_r3_mcxt_switch(old);
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         p.ndropped += 1;
@@ -380,7 +379,7 @@ pub unsafe fn sift_r3_stage_cancel_staged(
             *dels.add(kept) = d;
             kept += 1;
         }
-        *st_ndels_mut(st) = kept as c_int;
+        *st_ndels_mut(st) = kept as i32;
         Ok(())
     }
 }

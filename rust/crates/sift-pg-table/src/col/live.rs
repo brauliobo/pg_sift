@@ -44,12 +44,12 @@ pub unsafe fn dir_clear_order_rs(segs: &[SiftSegEntryC], nsegs: c_int, order: *m
         for want_scope in [true, false] {
             for (i, seg) in slice.iter().enumerate() {
                 if seg.kind != SIFT_SEG_TOMB && ((seg.flags & SIFT_SEG_SCOPE) != 0) == want_scope {
-                    *order.add(n) = i as c_int;
+                    *order.add(n) = i as i32;
                     n += 1;
                 }
             }
         }
-        n as c_int
+        n as i32
     }
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]

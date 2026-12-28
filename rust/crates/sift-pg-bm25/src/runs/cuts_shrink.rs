@@ -54,7 +54,7 @@ pub unsafe fn sift_rs_r3_runs_shrink(
                 merge_cb(
                     ctx,
                     selected.as_mut_ptr(),
-                    selected.len() as c_int,
+                    selected.len() as i32,
                     &mut merged,
                     eb,
                 )
@@ -135,18 +135,32 @@ impl SampleStreamHost for RunSamplesAdapter<'_> {
         check_interrupts(&mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsR3RunsCutsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub ios: *mut CRunIO,
+    pub nruns: c_int,
+    pub min_bytes: u64,
+    pub target: c_int,
+    pub offsets_spool: *mut c_void,
+    pub cuts_out: *mut CSiftTermCut,
+    pub ncuts_out: &'a0 mut c_int,
+    pub samples_out: &'a1 mut u64,
+    pub comparisons_out: &'a2 mut u64,
+    pub live_out: &'a3 mut c_int,
+}
 pub unsafe fn sift_rs_r3_runs_cuts(
-    ios: *mut CRunIO,
-    nruns: c_int,
-    min_bytes: u64,
-    target: c_int,
-    offsets_spool: *mut c_void,
-    cuts_out: *mut CSiftTermCut,
-    ncuts_out: &mut c_int,
-    samples_out: &mut u64,
-    comparisons_out: &mut u64,
-    live_out: &mut c_int,
+    SiftRsR3RunsCutsArgs {
+        ios,
+        nruns,
+        min_bytes,
+        target,
+        offsets_spool,
+        cuts_out,
+        ncuts_out,
+        samples_out,
+        comparisons_out,
+        live_out,
+    }: SiftRsR3RunsCutsArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = nruns.max(0) as usize;
@@ -161,11 +175,11 @@ pub unsafe fn sift_rs_r3_runs_cuts(
         let dst = opt_slice_mut(cuts_out, res.cuts.len());
         for (slot, term) in dst.iter_mut().zip(&res.cuts) {
             let len = term.len().min(SIFT_MAX_TERM_BYTES);
-            slot.len = len as c_int;
+            slot.len = len as i32;
             slot.term[..len].copy_from_slice(&term[..len]);
         }
 
-        *ncuts_out = res.cuts.len() as c_int;
+        *ncuts_out = res.cuts.len() as i32;
 
         *samples_out = res.total_samples;
         *comparisons_out = res.comparisons;
@@ -249,15 +263,28 @@ pub fn sift_rs_r3_dump_term(
     encode_dump_term(t, df, haspos, &mut buf);
     put_encoded_to_io(io, &buf)
 }
+#[derive(Debug)]
+pub struct SiftRsR3DumpPostingsArgs<'a0, 'a1, 'a2> {
+    pub io: *mut CRunIO,
+    pub prev_io: *mut u64,
+    pub keys: &'a0 [u64],
+    pub tf: &'a1 [u8],
+    pub dl: &'a2 [u16],
+    pub pos: *const u8,
+    pub poslen: *const u32,
+    pub n: c_int,
+}
 pub unsafe fn sift_rs_r3_dump_postings(
-    io: *mut CRunIO,
-    prev_io: *mut u64,
-    keys: &[u64],
-    tf: &[u8],
-    dl: &[u16],
-    pos: *const u8,
-    poslen: *const u32,
-    n: c_int,
+    SiftRsR3DumpPostingsArgs {
+        io,
+        prev_io,
+        keys,
+        tf,
+        dl,
+        pos,
+        poslen,
+        n,
+    }: SiftRsR3DumpPostingsArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let count = n.max(0) as usize;

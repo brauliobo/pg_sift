@@ -7,10 +7,10 @@ pub use crate::f2::storage::l0::ops::pg::l0::{
 };
 use crate::host::{sift_horizon_vacuum_read_end, sift_part_lock_release};
 use core::ffi::c_int;
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
     pub fn sift_f2_pg_mf_read_parts_try(
         rel: *mut HostRel,
@@ -115,7 +115,7 @@ pub unsafe fn mf_read_range(
     hi: *const u8,
 ) -> Result<CSiftManifestRead, SiftError> {
     unsafe {
-        let mut out: CSiftManifestRead = zeroed();
+        let mut out: CSiftManifestRead = FromZeros::new_zeroed();
         let mut eb = SiftErrBuf::default();
         let st = sift_f2_pg_mf_read_range_try(rel, lo, hi, &mut out, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -128,7 +128,7 @@ pub unsafe fn mf_find_entry(
     key_lo: *const u8,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
     unsafe {
-        let mut entry: CSiftPartitionEntry = zeroed();
+        let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
         let mut found = false;
         let mut eb = SiftErrBuf::default();
         let st = sift_r3_del_manifest_find_entry_try(

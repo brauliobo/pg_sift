@@ -17,6 +17,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 const TID_VISIT_BATCH_GRANULES: u32 = 1024;
 const TID_VISIT_BATCH_BYTES: usize = 16 << 20;
 #[inline]
@@ -62,7 +63,7 @@ fn tid_view(
                 "The _tid offset of granule {g} does not match its header."
             )));
         }
-        let mut v = core::mem::zeroed::<CGranuleView>();
+        let mut v = <CGranuleView as FromZeros>::new_zeroed();
         {
             let vp = (&raw mut v).cast::<u8>();
             *vp.cast::<*const c_char>() = rec;
@@ -104,15 +105,33 @@ pub unsafe fn sift_r3_part_read_tids(
         crate::guard::run_ffi(err, _f)
     }
 }
+pub struct SiftR3PartVisitTidsArgs {
+    pub rel: *mut HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub dir: *const CGranuleDesc,
+    pub g0: u32,
+    pub n: u32,
+    pub mode: c_int,
+    pub visit: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
+    pub arg: *mut c_void,
+}
+impl core::fmt::Debug for SiftR3PartVisitTidsArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftR3PartVisitTidsArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_r3_part_visit_tids(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
-    g0: u32,
-    n: u32,
-    mode: c_int,
-    visit: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
-    arg: *mut c_void,
+    SiftR3PartVisitTidsArgs {
+        rel,
+        part,
+        dir,
+        g0,
+        n,
+        mode,
+        visit,
+        arg,
+    }: SiftR3PartVisitTidsArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         if n == 0 {
@@ -152,7 +171,7 @@ pub unsafe fn sift_r3_part_visit_tids(
                 rel,
                 part.cast(),
                 ranges.as_ptr(),
-                wn as c_int,
+                wn as i32,
                 buf.as_mut_ptr().cast(),
                 mode
             ))?;

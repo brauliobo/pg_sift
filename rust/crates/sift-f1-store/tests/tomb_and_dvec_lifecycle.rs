@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use sift_f1_store::tomb::{
     SIFT_DV_BITMAP, SIFT_TOMB_CAP, SIFT_TOMB_HOT, SIFT_TOMB_SIZE, SiftTomb, SiftTombKind,

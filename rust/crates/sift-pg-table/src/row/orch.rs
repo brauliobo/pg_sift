@@ -9,13 +9,13 @@ use crate::row::pack::{
     SiftRowPackHdrC, SiftRowPackRowC,
 };
 use crate::row::pack_read::{
-    sift_rs_row_pack_decode_block, sift_rs_row_pack_holds, sift_rs_row_pack_row,
-    sift_rs_row_pack_validate_head,
+    SiftRsRowPackDecodeBlockArgs, sift_rs_row_pack_decode_block, sift_rs_row_pack_holds,
+    sift_rs_row_pack_row, sift_rs_row_pack_validate_head,
 };
 use crate::row::state::{
     PG_TM_BEING_MODIFIED, PG_TM_DELETED, PG_TM_INVISIBLE, PG_TM_SELF_MODIFIED, PG_TM_UPDATED,
-    SiftRowStateC, sift_rs_row_state_judge, sift_rs_row_succ_followable,
-    sift_rs_row_sysattr_finalize, sift_rs_row_version_apply,
+    SiftRowStateC, SiftRsRowStateJudgeArgs, SiftRsRowSysattrFinalizeArgs, sift_rs_row_state_judge,
+    sift_rs_row_succ_followable, sift_rs_row_sysattr_finalize, sift_rs_row_version_apply,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -177,21 +177,21 @@ pub fn row_pack_read_block_rs(
             read_sec_bytes(rel, part, se, payload_off, &mut payload)?;
         }
         sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_rs_row_pack_decode_block(
+            sift_rs_row_pack_decode_block(SiftRsRowPackDecodeBlockArgs {
                 ncols,
-                head.as_ptr().add(hdr_sz),
-                &ev2,
+                cols_bytes: head.as_ptr().add(hdr_sz),
+                entry: &ev2,
                 v2,
-                hdr.data_off,
+                data_off: hdr.data_off,
                 sec_len,
-                if payload.is_empty() {
+                payload: if payload.is_empty() {
                     ptr::null()
                 } else {
                     payload.as_ptr()
                 },
-                output,
-                eb,
-            )
+                out_blk: output,
+                err: eb,
+            })
         })
     }
 }
@@ -309,16 +309,16 @@ pub unsafe fn sift_row_sysattr_read(
                 ..Default::default()
             };
             row_op(5, &mut io)?;
-            sift_rs_row_sysattr_finalize(
-                &mut rs,
-                io.u32_0,
-                io.b0,
-                io.u32_1,
-                io.i0 as u32,
-                io.b1,
-                (io.u64_0 & 0xFFFF_FFFF) as u32,
-                (io.u64_0 >> 32) as u32,
-            );
+            sift_rs_row_sysattr_finalize(SiftRsRowSysattrFinalizeArgs {
+                s: &mut rs,
+                held_locker: io.u32_0,
+                seen_found: io.b0,
+                seen_xid: io.u32_1,
+                seen_cid: io.i0 as u32,
+                newest_found: io.b1,
+                newest_xid: (io.u64_0 & 0xFFFF_FFFF) as u32,
+                newest_cid: (io.u64_0 >> 32) as u32,
+            });
             Ok(rs)
         })
     }
@@ -403,19 +403,19 @@ pub fn sift_row_state_result(rs: &SiftRowStateC, cid: u32, tmfd: *mut c_void, ti
     let xmax_cur = (flags & 8) != 0;
     let xmax_ip = (flags & 16) != 0;
     let (mut out_xmax, mut out_cmax, mut out_ctid) = (0u32, 0u32, 0u64);
-    let res = sift_rs_row_state_judge(
+    let res = sift_rs_row_state_judge(SiftRsRowStateJudgeArgs {
         rs,
         cid,
         tid,
-        xmin_cur,
-        xmin_ip,
-        xmin_com,
-        xmax_cur,
-        xmax_ip,
-        &mut out_xmax,
-        &mut out_cmax,
-        &mut out_ctid,
-    );
+        xmin_is_cur: xmin_cur,
+        xmin_in_prog: xmin_ip,
+        xmin_committed: xmin_com,
+        xmax_is_cur: xmax_cur,
+        xmax_in_prog: xmax_ip,
+        out_xmax: &mut out_xmax,
+        out_cmax: &mut out_cmax,
+        out_ctid: &mut out_ctid,
+    });
     if res == PG_TM_SELF_MODIFIED
         || res == PG_TM_BEING_MODIFIED
         || res == PG_TM_UPDATED

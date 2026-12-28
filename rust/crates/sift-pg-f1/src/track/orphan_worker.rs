@@ -11,15 +11,27 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
+pub(crate) struct SiftR3DropWorkerTakeWorkArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) slot_p: *mut c_void,
+    pub(crate) first: bool,
+    pub(crate) last_seq: &'a0 mut u64,
+    pub(crate) seen_seq: &'a1 mut u64,
+    pub(crate) out_xids: *mut u32,
+    pub(crate) max_xids: c_int,
+    pub(crate) out_nxids: &'a2 mut c_int,
+    pub(crate) out_new_work: &'a3 mut bool,
+}
 pub(crate) unsafe fn sift_r3_drop_worker_take_work(
-    slot_p: *mut c_void,
-    first: bool,
-    last_seq: &mut u64,
-    seen_seq: &mut u64,
-    out_xids: *mut u32,
-    max_xids: c_int,
-    out_nxids: &mut c_int,
-    out_new_work: &mut bool,
+    SiftR3DropWorkerTakeWorkArgs {
+        slot_p,
+        first,
+        last_seq,
+        seen_seq,
+        out_xids,
+        max_xids,
+        out_nxids,
+        out_new_work,
+    }: SiftR3DropWorkerTakeWorkArgs<'_, '_, '_, '_>,
 ) {
     unsafe {
         let shm = orphan_shm_ptr();
@@ -35,7 +47,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_take_work(
         *seen_seq = seq;
         *out_new_work = (!first && seq != *last_seq) || take > 0;
         *last_seq = seq;
-        *out_nxids = take as c_int;
+        *out_nxids = take as i32;
         orphan_spin(shm, false);
     }
 }
@@ -77,7 +89,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_list_orphans_tx(
         crate::col::pg_prim::sift_cpg_mcxt_switch(wcx);
         if st == SiftStatus::Ok {
             *out_arr = c.1.cast();
-            *out_n = c.0 as c_int;
+            *out_n = c.0 as i32;
         }
         st
     }

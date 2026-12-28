@@ -142,8 +142,8 @@ pub unsafe extern "C" fn sift_agg_scaled_numeric(v: sift_abi::ffi::CSiftI128, sc
         }
         let mut wire = sift_abi::ffi::CStringInfoData {
             data: buf.as_mut_ptr().cast(),
-            len: len as c_int,
-            maxlen: buf.len() as c_int,
+            len: len as i32,
+            maxlen: buf.len() as i32,
             cursor: 0,
             pad: 0,
         };

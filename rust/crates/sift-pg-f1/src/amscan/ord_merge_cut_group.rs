@@ -12,9 +12,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 const GORD_PEND_MAX: i64 = 1 << 20;
 use crate::scan::gorder::{
-    sift_rs_col_gorder_before, sift_rs_col_gorder_exact, sift_rs_col_gorder_group_at,
-    sift_rs_col_gorder_head, sift_rs_col_gorder_seek, sift_rs_col_gorder_str,
-    sift_rs_col_gorder_strrank,
+    SiftRsColGorderBeforeArgs, SiftRsColGorderGroupAtArgs, SiftRsColGorderSeekArgs,
+    SiftRsColGorderStrrankArgs, sift_rs_col_gorder_before, sift_rs_col_gorder_exact,
+    sift_rs_col_gorder_group_at, sift_rs_col_gorder_head, sift_rs_col_gorder_seek,
+    sift_rs_col_gorder_str, sift_rs_col_gorder_strrank,
 };
 use crate::scan::{alloc_in_try, check_status, palloc_try, palloc0_try, pfree_try, repalloc_try};
 const GORD_SKIP_LEFT: i64 = 32;
@@ -40,10 +41,7 @@ unsafe fn ordm_group_load(
                 gi,
                 &mut (*c).gval,
                 &mut vs,
-                &mut ve,
-                &mut (*c).ns,
-                &mut (*c).ne,
-                err,
+                SiftRsColGorderGroupAtArgs::new(&mut ve, &mut (*c).ns, &mut (*c).ne, err),
             ))?;
             (*c).gnext += 1;
             (*c).pos = vs;
@@ -108,10 +106,7 @@ unsafe fn gm_before(
                 mid,
                 &mut grp,
                 &mut vs,
-                &mut ve,
-                &mut ns,
-                &mut ne,
-                err,
+                SiftRsColGorderGroupAtArgs::new(&mut ve, &mut ns, &mut ne, err),
             ))?;
             if if g.desc { grp <= v } else { grp < v } {
                 lo = mid + 1;
@@ -130,10 +125,7 @@ unsafe fn gm_before(
                 idx,
                 &mut grp,
                 &mut vs,
-                &mut ve,
-                &mut ns,
-                &mut ne,
-                err,
+                SiftRsColGorderGroupAtArgs::new(&mut ve, &mut ns, &mut ne, err),
             ))?;
             vs + (ns - (*c).values)
         };
@@ -217,10 +209,7 @@ unsafe fn ordm_group_skip(
                     gi,
                     &mut grp,
                     vs,
-                    ve,
-                    ns,
-                    ne,
-                    &mut *err,
+                    SiftRsColGorderGroupAtArgs::new(ve, ns, ne, &mut *err),
                 ))?;
                 Ok(grp)
             };
@@ -313,7 +302,7 @@ unsafe fn ordm_group_skip(
                                         &mut *(g),
                                         *addr.add(e),
                                         grp,
-                                        i as c_int,
+                                        i as i32,
                                         true,
                                         &mut *err,
                                     )?;
@@ -348,18 +337,18 @@ unsafe fn seek_far(g: &mut SiftOrdMergeC, err: &mut SiftErrBuf) -> Result<(), Si
             }
             (*c).lazy = false;
             let mut out = 0u32;
-            check_status(sift_rs_col_gorder_seek(
-                g.src,
-                (*c).src,
-                g.leaf,
-                (*c).vs,
-                (*c).ve,
-                g.far,
-                !g.desc,
-                ptr::null_mut(),
-                &mut out,
+            check_status(sift_rs_col_gorder_seek(SiftRsColGorderSeekArgs {
+                src: g.src,
+                i: (*c).src,
+                col: g.leaf,
+                vs: (*c).vs,
+                ve: (*c).ve,
+                key: g.far,
+                after: !g.desc,
+                keep: ptr::null_mut(),
+                out: &mut out,
                 err,
-            ))?;
+            }))?;
             if g.desc {
                 (*c).vs = out;
             } else {
@@ -381,20 +370,20 @@ unsafe fn skip_count(
         for i in 0..g.ncur as usize {
             let c = *g.cur.add(i);
             let (mut lo, mut hi, mut ok) = (0u32, 0u32, false);
-            check_status(sift_rs_col_gorder_before(
-                g.src,
-                (*c).src,
-                g.leaf,
-                (*c).vs,
-                (*c).ve,
+            check_status(sift_rs_col_gorder_before(SiftRsColGorderBeforeArgs {
+                src: g.src,
+                i: (*c).src,
+                col: g.leaf,
+                vs: (*c).vs,
+                ve: (*c).ve,
                 v,
-                g.desc,
-                &mut lo,
-                &mut hi,
-                (*c).buf,
-                &mut ok,
+                desc: g.desc,
+                clo: &mut lo,
+                chi: &mut hi,
+                memo: (*c).buf,
+                out: &mut ok,
                 err,
-            ))?;
+            }))?;
             if !ok {
                 lo = 0;
                 hi = (*c).ve - (*c).vs;
@@ -416,22 +405,29 @@ unsafe fn cur_before_str(
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let mut rank = 0u32;
-        check_status(sift_rs_col_gorder_strrank(
-            g.src, c.src, g.leaf, s, len, g.desc, &mut rank, err,
-        ))?;
-        let mut pos = 0u32;
-        check_status(sift_rs_col_gorder_seek(
-            g.src,
-            c.src,
-            g.leaf,
-            c.vs,
-            c.ve,
-            rank as i64,
-            false,
-            ptr::null_mut(),
-            &mut pos,
+        check_status(sift_rs_col_gorder_strrank(SiftRsColGorderStrrankArgs {
+            src: g.src,
+            i: c.src,
+            col: g.leaf,
+            s,
+            len,
+            after: g.desc,
+            out: &mut rank,
             err,
-        ))?;
+        }))?;
+        let mut pos = 0u32;
+        check_status(sift_rs_col_gorder_seek(SiftRsColGorderSeekArgs {
+            src: g.src,
+            i: c.src,
+            col: g.leaf,
+            vs: c.vs,
+            ve: c.ve,
+            key: rank as i64,
+            after: false,
+            keep: ptr::null_mut(),
+            out: &mut pos,
+            err,
+        }))?;
         Ok(if g.desc { c.ve - pos } else { pos - c.vs })
     }
 }
@@ -521,7 +517,7 @@ unsafe fn text_skip(
                         }
                         *clen.add(nc) =
                             cur_nth_str(g, c, q as u32, cand.add(nc * SIFT_CGORD_STR_MAX), err)?;
-                        *ord.add(nc) = nc as c_int;
+                        *ord.add(nc) = nc as i32;
                         nc += 1;
                     }
                 }
@@ -543,8 +539,8 @@ unsafe fn text_skip(
                         if if (*g).desc { cmp <= 0 } else { cmp >= 0 } {
                             break;
                         }
-                        *ord.add(j - 1) = y as c_int;
-                        *ord.add(j) = x as c_int;
+                        *ord.add(j - 1) = y as i32;
+                        *ord.add(j) = x as i32;
                         j -= 1;
                     }
                 }
@@ -757,7 +753,7 @@ pub unsafe fn sift_rs_ordm_skip(
                                     *(((*c).buf as *const u8).add(GBUF_OFF_KEY) as *const i64)
                                         .add(idx)
                                 };
-                                pend_push(&mut *(g), a, kv, i as c_int, !compact, err)?;
+                                pend_push(&mut *(g), a, kv, i as i32, !compact, err)?;
                             }
                             n += 1;
                         }

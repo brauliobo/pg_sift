@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_abi::SiftStatus;
 use sift_f2_wire::caps::*;
 use sift_f2_wire::daymask::*;

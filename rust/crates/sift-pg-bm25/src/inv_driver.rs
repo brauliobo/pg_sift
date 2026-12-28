@@ -116,7 +116,7 @@ impl InvHost for InvHostAdapter {
                 fdl.map_or(ptr::null(), |s| s.as_ptr()),
                 attrs.map_or(ptr::null(), |s| s.as_ptr()),
                 nulls.map_or(ptr::null(), |s| s.as_ptr()),
-                keys.len() as c_int,
+                keys.len() as i32,
                 &mut eb,
             )
         };
@@ -157,7 +157,7 @@ impl InvHost for InvHostAdapter {
                     dl.as_ptr(),
                     pos.as_ptr(),
                     plen.as_ptr(),
-                    keys.len() as c_int,
+                    keys.len() as i32,
                     haspos,
                     &mut eb,
                 )
@@ -178,7 +178,7 @@ impl InvHost for InvHostAdapter {
             .ok_or_else(|| crate::bitmap_abi::cb_missing("run_put"))?;
         let mut eb = SiftErrBuf::default();
         crate::bitmap_abi::cb_status_ok(
-            unsafe { cb(self.ctx, data.as_ptr(), data.len() as c_int, &mut eb) },
+            unsafe { cb(self.ctx, data.as_ptr(), data.len() as i32, &mut eb) },
             &eb,
         )
     }
@@ -303,22 +303,40 @@ pub unsafe fn sift_rs_ib_admit(
     }
     ok
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsIbAddArgs<'a0, 'a1, 'a2> {
+    pub b: *mut RsInvBuf,
+    pub ctx: *mut c_void,
+    pub ops: &'a0 SiftInvHostOps,
+    pub key: u64,
+    pub terms: &'a1 mut [SiftTermFreq],
+    pub nterms: c_int,
+    pub dl: u32,
+    pub attrs: *const i64,
+    pub nulls: u8,
+    pub resolve_first: bool,
+    pub pool_max: u32,
+    pub run_docs_limit: u32,
+    pub dict_max: u64,
+    pub full_out: &'a2 mut bool,
+}
 pub unsafe fn sift_rs_ib_add(
-    b: *mut RsInvBuf,
-    ctx: *mut c_void,
-    ops: &SiftInvHostOps,
-    key: u64,
-    terms: &mut [SiftTermFreq],
-    nterms: c_int,
-    dl: u32,
-    attrs: *const i64,
-    nulls: u8,
-    resolve_first: bool,
-    pool_max: u32,
-    run_docs_limit: u32,
-    dict_max: u64,
-    full_out: &mut bool,
+    SiftRsIbAddArgs {
+        b,
+        ctx,
+        ops,
+        key,
+        terms,
+        nterms,
+        dl,
+        attrs,
+        nulls,
+        resolve_first,
+        pool_max,
+        run_docs_limit,
+        dict_max,
+        full_out,
+    }: SiftRsIbAddArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let _nu = nterms.max(0) as usize;

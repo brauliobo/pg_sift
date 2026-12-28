@@ -4,12 +4,14 @@ use crate::f2::scope::common::{
     pg_scope_phase_visit_map_dim, read_agg_desc, read_spec_info, scope_rec_size, scope_rec_view,
 };
 use crate::f2::scope::exec::dimension_filter::{
-    sift_f2_scope_ext_cell_matches, sift_f2_scope_ext_filter_matches, sift_rs_scope_resolve_dim_out,
+    SiftF2ScopeExtFilterMatchesArgs, SiftRsScopeResolveDimOutArgs, sift_f2_scope_ext_cell_matches,
+    sift_f2_scope_ext_filter_matches, sift_rs_scope_resolve_dim_out,
 };
 use crate::f2::scope::exec::dimensions::sift_f2_scope_ext_bin_cnt;
 use crate::f2::scope::exec::map_each::{
-    sift_f2_scope_build_slot_groups, sift_f2_scope_dim_setup, sift_f2_scope_ent_dim_view,
-    sift_f2_scope_map_dim_acc, sift_rs_scope_can_ent_month_dist,
+    SiftF2ScopeMapDimAccArgs, SiftRsScopeCanEntMonthDistArgs, sift_f2_scope_build_slot_groups,
+    sift_f2_scope_dim_setup, sift_f2_scope_ent_dim_view, sift_f2_scope_map_dim_acc,
+    sift_rs_scope_can_ent_month_dist,
 };
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 use crate::shared::{
@@ -137,20 +139,20 @@ pub(super) fn query_ent_month_dist(
     let (mut mo_lo, mut mo_hi, mut ids_ptr, mut nent) = (0i32, 0i32, ptr::null(), 0u32);
     let mut can_em = false;
     crate::check_status(unsafe {
-        sift_rs_scope_can_ent_month_dist(
+        sift_rs_scope_can_ent_month_dist(SiftRsScopeCanEntMonthDistArgs {
             sp,
             sc,
             w,
             grain,
             bucket,
             cube,
-            &mut mo_lo,
-            &mut mo_hi,
-            &mut ids_ptr,
-            &mut nent,
-            &mut can_em,
+            mo_lo: &mut mo_lo,
+            mo_hi: &mut mo_hi,
+            ids_out: &mut ids_ptr,
+            nent_out: &mut nent,
+            ok_out: &mut can_em,
             err,
-        )
+        })
     })?;
     if !can_em {
         return Ok(None);
@@ -222,17 +224,17 @@ pub(super) fn for_each_ent_month_cube(
             }
             crate::f2::scope::exec::run::pg::pg_mcxt_reset(scratch_cx);
             let mut ec = SiftScopeCubeAccC::default();
-            let st = pg_scope_read_ent_cube_impl(
+            let st = pg_scope_read_ent_cube_impl(PgScopeReadEntCubeImplArgs {
                 sc,
-                sp.cast(),
+                sp: sp.cast(),
                 id,
-                prep.mo_lo,
-                prep.mo_hi,
-                prep.span,
+                mo_lo: prep.mo_lo,
+                mo_hi: prep.mo_hi,
+                span: prep.span,
                 cube,
-                &mut ec,
-                &mut *err,
-            );
+                ec: &mut ec,
+                err: &mut *err,
+            });
             if st != SiftStatus::Ok {
                 ret_st = st;
                 break;
@@ -252,19 +254,33 @@ pub(super) fn for_each_ent_month_cube(
         Ok(!*inexact)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct MatchAndResolveDimCellArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(super) sp: *const c_void,
+    pub(super) sc: *mut HostScope,
+    pub(super) dx: *const c_void,
+    pub(super) ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+    pub(super) keys: *const i64,
+    pub(super) dim_slot: &'a0 [i32; SIFT_SCOPE_DIMS_CAP],
+    pub(super) resolve_out: bool,
+    pub(super) rvals: &'a1 mut [Datum],
+    pub(super) rnulls: &'a2 mut [bool],
+    pub(super) inexact: &'a3 mut bool,
+    pub(super) err: &'a4 mut SiftErrBuf,
+}
 pub(super) fn match_and_resolve_dim_cell(
-    sp: *const c_void,
-    sc: *mut HostScope,
-    dx: *const c_void,
-    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    keys: *const i64,
-    dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
-    resolve_out: bool,
-    rvals: &mut [Datum],
-    rnulls: &mut [bool],
-    inexact: &mut bool,
-    err: &mut SiftErrBuf,
+    MatchAndResolveDimCellArgs {
+        sp,
+        sc,
+        dx,
+        ext,
+        keys,
+        dim_slot,
+        resolve_out,
+        rvals,
+        rnulls,
+        inexact,
+        err,
+    }: MatchAndResolveDimCellArgs<'_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let matched = sift_f2_scope_ext_cell_matches(sp, sc, dx, keys, dim_slot.as_ptr(), inexact);
@@ -276,47 +292,63 @@ pub(super) fn match_and_resolve_dim_cell(
         }
         let mut ok = false;
         crate::check_status(sift_rs_scope_resolve_dim_out(
-            sp,
-            sc,
-            ext,
-            keys,
-            dim_slot.as_ptr(),
-            rvals.as_mut_ptr(),
-            rnulls.as_mut_ptr(),
-            inexact,
-            &mut ok,
-            err,
+            SiftRsScopeResolveDimOutArgs {
+                sp,
+                sc,
+                ext,
+                keys,
+                dim_slot: dim_slot.as_ptr(),
+                rvals: rvals.as_mut_ptr(),
+                rnulls: rnulls.as_mut_ptr(),
+                inexact,
+                ok_out: &mut ok,
+                err,
+            },
         ))?;
         Ok(!*inexact && ok)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct BumpFilteredDistAggArgs<'a0, 'a1> {
+    pub(super) sp: *const c_void,
+    pub(super) sc: *const HostScope,
+    pub(super) dx: *const c_void,
+    pub(super) ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+    pub(super) agg_idx: usize,
+    pub(super) fclause: i32,
+    pub(super) keys: *const i64,
+    pub(super) dim_slot: *const i32,
+    pub(super) seq: i32,
+    pub(super) acc: &'a0 mut ScopeAggAccC,
+    pub(super) inexact: &'a1 mut bool,
+}
 pub(super) fn bump_filtered_dist_agg(
-    sp: *const c_void,
-    sc: *const HostScope,
-    dx: *const c_void,
-    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    agg_idx: usize,
-    fclause: i32,
-    keys: *const i64,
-    dim_slot: *const i32,
-    seq: i32,
-    acc: &mut ScopeAggAccC,
-    inexact: &mut bool,
+    BumpFilteredDistAggArgs {
+        sp,
+        sc,
+        dx,
+        ext,
+        agg_idx,
+        fclause,
+        keys,
+        dim_slot,
+        seq,
+        acc,
+        inexact,
+    }: BumpFilteredDistAggArgs<'_, '_>,
 ) {
     if fclause != 0 && (fclause & SCOPE_FCLAUSE_DIST_NOTNULL) == 0 {
         let ok = unsafe {
-            sift_f2_scope_ext_filter_matches(
+            sift_f2_scope_ext_filter_matches(SiftF2ScopeExtFilterMatchesArgs {
                 sp,
                 sc,
                 dx,
                 ext,
-                agg_idx as i32,
-                fclause,
+                j: agg_idx as i32,
+                fc: fclause,
                 keys,
                 dim_slot,
                 inexact,
-            )
+            })
         };
         if !ok {
             return;
@@ -327,16 +359,29 @@ pub(super) fn bump_filtered_dist_agg(
         acc.cnt = acc.cnt.wrapping_add(1);
     }
 }
+pub(super) struct ExtractDimGroupMeasArgs {
+    pub(super) shape: SiftScopeShapeC,
+    pub(super) gm: *const SiftScopeGroupMC,
+    pub(super) ge: *const SiftScopeGroupExtC,
+    pub(super) gb: *const SiftScopeGroupBinsC,
+    pub(super) use_att: i32,
+    pub(super) cnt: u64,
+    pub(super) kind: u32,
+    pub(super) fclause: i32,
+    pub(super) incl_nulls_for_bins: bool,
+}
 pub(super) fn extract_dim_group_meas(
-    shape: SiftScopeShapeC,
-    gm: *const SiftScopeGroupMC,
-    ge: *const SiftScopeGroupExtC,
-    gb: *const SiftScopeGroupBinsC,
-    use_att: i32,
-    cnt: u64,
-    kind: u32,
-    fclause: i32,
-    incl_nulls_for_bins: bool,
+    ExtractDimGroupMeasArgs {
+        shape,
+        gm,
+        ge,
+        gb,
+        use_att,
+        cnt,
+        kind,
+        fclause,
+        incl_nulls_for_bins,
+    }: ExtractDimGroupMeasArgs,
 ) -> (u64, i128, f64, bool, Option<(i64, i64)>, u64) {
     unsafe {
         if kind == SAGG_COUNT_STAR {
@@ -379,19 +424,33 @@ fn map_dim_vals_hash(
 ) -> Result<u32, SiftStatus> {
     hash_group_datums(ext, ngroup_key_dims, vals, nulls, 1, err)
 }
-#[allow(clippy::too_many_arguments)]
-fn find_map_dim_bucket(
+struct FindMapDimBucketArgs<'a0, 'a1, 'a2, 'a3> {
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     ngroup_key_dims: usize,
-    buckets: &mut Vec<MapDimBucket>,
-    ht: &mut [u32],
+    buckets: &'a0 mut Vec<MapDimBucket>,
+    ht: &'a1 mut [u32],
     grp_idx: i32,
     vhash: u32,
-    vals: &[Datum],
-    nulls: &[bool],
+    vals: &'a2 [Datum],
+    nulls: &'a3 [bool],
     naggs: usize,
     create: bool,
     err: *mut SiftErrBuf,
+}
+fn find_map_dim_bucket(
+    FindMapDimBucketArgs {
+        ext,
+        ngroup_key_dims,
+        buckets,
+        ht,
+        grp_idx,
+        vhash,
+        vals,
+        nulls,
+        naggs,
+        create,
+        err,
+    }: FindMapDimBucketArgs<'_, '_, '_, '_>,
 ) -> Result<Option<usize>, SiftStatus> {
     let hash = (fmix64(grp_idx as u64) as u32) ^ vhash;
     let mask = (ht.len() - 1) as u32;
@@ -428,23 +487,41 @@ fn find_map_dim_bucket(
     ht[h as usize] = (idx + 1) as u32;
     Ok(Some(idx))
 }
-#[allow(clippy::too_many_arguments)]
-fn count_dim_distinct(
+struct CountDimDistinctArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
     sp: *const c_void,
-    info: &ScopeSpecInfo,
-    aggs_desc: &[ScopeAggDesc],
+    info: &'a0 ScopeSpecInfo,
+    aggs_desc: &'a1 [ScopeAggDesc],
     sc: *mut HostScope,
     dx: *const c_void,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     cube: *const SiftScopeCubeAccC,
     bucket: i32,
     grain: u32,
-    dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
-    slot_grp: &[i32],
-    buckets: &mut Vec<MapDimBucket>,
-    ht: &mut [u32],
-    inexact: &mut bool,
+    dim_slot: &'a2 [i32; SIFT_SCOPE_DIMS_CAP],
+    slot_grp: &'a3 [i32],
+    buckets: &'a4 mut Vec<MapDimBucket>,
+    ht: &'a5 mut [u32],
+    inexact: &'a6 mut bool,
     err: *mut SiftErrBuf,
+}
+fn count_dim_distinct(
+    CountDimDistinctArgs {
+        sp,
+        info,
+        aggs_desc,
+        sc,
+        dx,
+        ext,
+        cube,
+        bucket,
+        grain,
+        dim_slot,
+        slot_grp,
+        buckets,
+        ht,
+        inexact,
+        err,
+    }: CountDimDistinctArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let w_cur = pg_scope_ext_w_cur(ext);
@@ -488,19 +565,19 @@ fn count_dim_distinct(
                         enk,
                     );
                     if rv.cnt == 0
-                        || !match_and_resolve_dim_cell(
+                        || !match_and_resolve_dim_cell(MatchAndResolveDimCellArgs {
                             sp,
                             sc,
                             dx,
                             ext,
-                            rv.keys,
+                            keys: rv.keys,
                             dim_slot,
-                            true,
-                            &mut rvals,
-                            &mut rnulls,
+                            resolve_out: true,
+                            rvals: &mut rvals,
+                            rnulls: &mut rnulls,
                             inexact,
-                            &mut *err,
-                        )?
+                            err: &mut *err,
+                        })?
                     {
                         continue;
                     }
@@ -517,19 +594,19 @@ fn count_dim_distinct(
                         if (*rv.gm.add(attno)).nn == 0 {
                             continue;
                         }
-                        let Some(b_idx) = find_map_dim_bucket(
+                        let Some(b_idx) = find_map_dim_bucket(FindMapDimBucketArgs {
                             ext,
-                            ngkd,
+                            ngroup_key_dims: ngkd,
                             buckets,
                             ht,
-                            sg,
+                            grp_idx: sg,
                             vhash,
-                            &rvals,
-                            &rnulls,
-                            aggs_desc.len(),
-                            false,
+                            vals: &rvals,
+                            nulls: &rnulls,
+                            naggs: aggs_desc.len(),
+                            create: false,
                             err,
-                        )?
+                        })?
                         else {
                             continue;
                         };
@@ -546,19 +623,19 @@ fn count_dim_distinct(
                                 *inexact = true;
                                 break;
                             }
-                            bump_filtered_dist_agg(
+                            bump_filtered_dist_agg(BumpFilteredDistAggArgs {
                                 sp,
                                 sc,
                                 dx,
                                 ext,
-                                j,
-                                ad.fclause,
-                                rv.keys,
-                                dim_slot.as_ptr(),
+                                agg_idx: j,
+                                fclause: ad.fclause,
+                                keys: rv.keys,
+                                dim_slot: dim_slot.as_ptr(),
                                 seq,
-                                &mut b.aggs[j],
+                                acc: &mut b.aggs[j],
                                 inexact,
-                            );
+                            });
                         }
                     }
                 }
@@ -567,19 +644,36 @@ fn count_dim_distinct(
         )
     }
 }
+#[derive(Debug)]
+pub struct SiftRsScopeMapDimEmitArgs {
+    pub sp: *const c_void,
+    pub sc: *mut HostScope,
+    pub dx: *const c_void,
+    pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+    pub cube: *const SiftScopeCubeAccC,
+    pub key: Datum,
+    pub bucket: i32,
+    pub grain: u32,
+    pub emit_fn: *const c_void,
+    pub arg: *mut sift_abi::PgCustomScanState,
+    pub inexact: *mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_scope_map_dim_emit(
-    sp: *const c_void,
-    sc: *mut HostScope,
-    dx: *const c_void,
-    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    cube: *const SiftScopeCubeAccC,
-    key: Datum,
-    bucket: i32,
-    grain: u32,
-    emit_fn: *const c_void,
-    arg: *mut sift_abi::PgCustomScanState,
-    inexact: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsScopeMapDimEmitArgs {
+        sp,
+        sc,
+        dx,
+        ext,
+        cube,
+        key,
+        bucket,
+        grain,
+        emit_fn,
+        arg,
+        inexact,
+        err,
+    }: SiftRsScopeMapDimEmitArgs,
 ) -> SiftStatus {
     unsafe {
         pg_scope_phase_visit_map_dim();
@@ -630,9 +724,19 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                 if rv.cnt == 0 {
                     return Ok(None);
                 }
-                let ok = match_and_resolve_dim_cell(
-                    sp, sc, dx, ext, rv.keys, &dim_slot, true, rvals, rnulls, inex, &mut *err,
-                )?;
+                let ok = match_and_resolve_dim_cell(MatchAndResolveDimCellArgs {
+                    sp,
+                    sc,
+                    dx,
+                    ext,
+                    keys: rv.keys,
+                    dim_slot: &dim_slot,
+                    resolve_out: true,
+                    rvals,
+                    rnulls,
+                    inexact: inex,
+                    err: &mut *err,
+                })?;
                 Ok(ok.then_some(rv))
             };
         for i in 0..sd.ngroups {
@@ -654,19 +758,19 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                 if (*rv.gm.add(attno as usize)).nn == 0 {
                     continue;
                 }
-                let b_idx = match find_map_dim_bucket(
+                let b_idx = match find_map_dim_bucket(FindMapDimBucketArgs {
                     ext,
-                    ngkd,
-                    &mut buckets,
-                    &mut ht,
-                    sg,
+                    ngroup_key_dims: ngkd,
+                    buckets: &mut buckets,
+                    ht: &mut ht,
+                    grp_idx: sg,
                     vhash,
-                    &rvals,
-                    &rnulls,
+                    vals: &rvals,
+                    nulls: &rnulls,
                     naggs,
-                    false,
+                    create: false,
                     err,
-                ) {
+                }) {
                     Ok(Some(idx)) => idx,
                     Ok(None) => {
                         if buckets.len() == ht_cap / 2 {
@@ -698,19 +802,19 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                                 ht[h as usize] = (k + 1) as u32;
                             }
                         }
-                        match find_map_dim_bucket(
+                        match find_map_dim_bucket(FindMapDimBucketArgs {
                             ext,
-                            ngkd,
-                            &mut buckets,
-                            &mut ht,
-                            sg,
+                            ngroup_key_dims: ngkd,
+                            buckets: &mut buckets,
+                            ht: &mut ht,
+                            grp_idx: sg,
                             vhash,
-                            &rvals,
-                            &rnulls,
+                            vals: &rvals,
+                            nulls: &rnulls,
                             naggs,
-                            true,
+                            create: true,
                             err,
-                        ) {
+                        }) {
                             Ok(Some(idx)) => idx,
                             Ok(None) => continue,
                             Err(st) => return st,
@@ -719,23 +823,23 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                     Err(st) => return st,
                 };
                 let b = &mut buckets[b_idx];
-                sift_f2_scope_map_dim_acc(
+                sift_f2_scope_map_dim_acc(SiftF2ScopeMapDimAccArgs {
                     sp,
                     sc,
                     dx,
                     ext,
-                    c.shape,
-                    rv.keys,
-                    dim_slot.as_ptr(),
-                    rv.cnt,
-                    rv.gm,
-                    rv.ge,
-                    rv.gb,
+                    shape: c.shape,
+                    keys: rv.keys,
+                    dim_slot: dim_slot.as_ptr(),
+                    cnt: rv.cnt,
+                    gm: rv.gm,
+                    ge: rv.ge,
+                    gb: rv.gb,
                     attno,
-                    b.aggs.as_mut_ptr(),
-                    &mut b.has_rows,
-                    &mut inex,
-                );
+                    aggs: b.aggs.as_mut_ptr(),
+                    has_rows: &mut b.has_rows,
+                    inexact: &mut inex,
+                });
                 if inex {
                     *inexact = true;
                     return SiftStatus::Ok;
@@ -743,23 +847,23 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
             }
         }
         if has_dist && !buckets.is_empty() {
-            match count_dim_distinct(
+            match count_dim_distinct(CountDimDistinctArgs {
                 sp,
-                &info,
-                &aggs_desc,
+                info: &info,
+                aggs_desc: &aggs_desc,
                 sc,
                 dx,
                 ext,
                 cube,
                 bucket,
                 grain,
-                &dim_slot,
-                &slot_grp,
-                &mut buckets,
-                &mut ht,
-                &mut inex,
+                dim_slot: &dim_slot,
+                slot_grp: &slot_grp,
+                buckets: &mut buckets,
+                ht: &mut ht,
+                inexact: &mut inex,
                 err,
-            ) {
+            }) {
                 Ok(true) => {}
                 Ok(false) => {
                     *inexact = inex;
@@ -775,21 +879,21 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
             if !b.has_rows {
                 continue;
             }
-            crate::try_status!(pg_scope_emit_map_dim_bucket(
-                sp.cast(),
-                ext,
-                c.shape,
+            crate::try_status!(pg_scope_emit_map_dim_bucket(PgScopeEmitMapDimBucketArgs {
+                sp_p: sp.cast(),
+                ext_p: ext,
+                shape: c.shape,
                 key,
                 bucket,
                 grain,
-                grp_rep[b.grp_idx as usize],
-                b.out_vals.as_ptr(),
-                b.out_nulls.as_ptr(),
-                b.aggs.as_ptr(),
-                emit_fn,
+                grp_rep: grp_rep[b.grp_idx as usize],
+                ov: b.out_vals.as_ptr(),
+                on: b.out_nulls.as_ptr(),
+                aggs: b.aggs.as_ptr(),
+                _emit_fn: emit_fn,
                 arg,
-                &mut *err,
-            ));
+                err: &mut *err
+            }));
         }
         SiftStatus::Ok
     }

@@ -521,7 +521,7 @@ pub(crate) unsafe fn f1_idx_stats_impl(
         let mut wovf = [false; SIFT_COLSRC_MAX_LEAVES];
         let mut wjnull = [false; SIFT_COLSRC_MAX_LEAVES];
         for i in 0..n {
-            let bit = col_ovf_bit(i as c_int);
+            let bit = col_ovf_bit(i as i32);
             wovf[i] = (stats.wbuf_ovf & bit) != 0;
             wjnull[i] = (stats.wbuf_jnull & bit) != 0;
         }

@@ -17,18 +17,31 @@ fn tier_from_c(t: c_int) -> CompressTier {
         _ => CompressTier::ColdL2,
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsChunkPutTidsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) tid: &'a0 [u64],
+    pub(crate) _n: c_int,
+    pub(crate) tier: c_int,
+    pub(crate) alg: c_int,
+    pub(crate) framed: bool,
+    pub(crate) framed_large: bool,
+    pub(crate) cref: *mut CSiftChunkRef,
+    pub(crate) out_ptr: &'a1 mut *mut u8,
+    pub(crate) out_len: &'a2 mut usize,
+    pub(crate) out_cap: &'a3 mut usize,
+}
 pub(crate) unsafe fn sift_rs_chunk_put_tids(
-    tid: &[u64],
-    _n: c_int,
-    tier: c_int,
-    alg: c_int,
-    framed: bool,
-    framed_large: bool,
-    cref: *mut CSiftChunkRef,
-    out_ptr: &mut *mut u8,
-    out_len: &mut usize,
-    out_cap: &mut usize,
+    SiftRsChunkPutTidsArgs {
+        tid,
+        _n,
+        tier,
+        alg,
+        framed,
+        framed_large,
+        cref,
+        out_ptr,
+        out_len,
+        out_cap,
+    }: SiftRsChunkPutTidsArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let tids = tid;

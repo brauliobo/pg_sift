@@ -40,6 +40,7 @@ pub struct CSiftF2DiffResult {
     pub nchanged_atts: c_int,
     pub leaves: CSiftF2LeafDiff,
 }
+sift_pg_base::from_zeros!(CSiftF2DiffResult);
 use crate::f2::storage::root::stor::{sift_r3_diff_update_try, sift_r3_diff_varlena_fast_equal};
 pub(crate) fn sift_f2_att_diff(
     atts: &[CSiftF2AttDesc],
@@ -220,20 +221,37 @@ pub(crate) fn sift_f2_col_delta_admit_index(
     }
     (payload_bytes as usize) <= SIFT_COL_DELTA_MAX_PAYLOAD
 }
+pub(crate) struct SiftRsDiffFinishShredArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
+    pub(crate) schema: *const CSiftColSchema,
+    pub(crate) kinds: &'a0 [u32],
+    pub(crate) parent: &'a1 [i16],
+    pub(crate) att_is_jsonb: &'a2 [bool],
+    pub(crate) key_cols: &'a3 [u16],
+    pub(crate) changed: u64,
+    pub(crate) want: &'a4 [bool],
+    pub(crate) oc: &'a5 [CSiftCell],
+    pub(crate) oe: &'a6 [*mut CSiftCell],
+    pub(crate) nc: &'a7 [CSiftCell],
+    pub(crate) ne: &'a8 [*mut CSiftCell],
+    pub(crate) out_cx: *mut HostMemCtx,
+    pub(crate) out: &'a9 mut CSiftF2DiffResult,
+}
 pub(crate) unsafe fn sift_rs_diff_finish_shred(
-    schema: *const CSiftColSchema,
-    kinds: &[u32],
-    parent: &[i16],
-    att_is_jsonb: &[bool],
-    key_cols: &[u16],
-    changed: u64,
-    want: &[bool],
-    oc: &[CSiftCell],
-    oe: &[*mut CSiftCell],
-    nc: &[CSiftCell],
-    ne: &[*mut CSiftCell],
-    out_cx: *mut HostMemCtx,
-    out: &mut CSiftF2DiffResult,
+    SiftRsDiffFinishShredArgs {
+        schema,
+        kinds,
+        parent,
+        att_is_jsonb,
+        key_cols,
+        changed,
+        want,
+        oc,
+        oe,
+        nc,
+        ne,
+        out_cx,
+        out,
+    }: SiftRsDiffFinishShredArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         out.leaves = sift_f2_leaf_diff(kinds, parent, want, oc, oe, nc, ne);
@@ -247,7 +265,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                 if ((changed >> a) & 1) == 0 {
                     continue;
                 }
-                let attno = (a + 1) as c_int;
+                let attno = (a + 1) as i32;
                 let has_group = jsonb
                     && cols
                         .iter()

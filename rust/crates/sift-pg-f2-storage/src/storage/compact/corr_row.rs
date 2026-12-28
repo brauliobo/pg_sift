@@ -59,6 +59,7 @@ pub struct CCorrRowBuf {
     pub enabled: bool,
     pub _pad: [u8; 6],
 }
+sift_pg_base::from_zeros!(CCorrRowBuf);
 #[derive(Debug)]
 pub struct CorrSnap {
     n: usize,
@@ -163,15 +164,27 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
         true
     }
 }
-fn push_corr_record(
-    buf: &mut CCorrRowBuf,
+struct PushCorrRecordArgs<'a0, 'a1, 'a2> {
+    buf: &'a0 mut CCorrRowBuf,
     hdr: CCorrRowHdr,
-    vals: &[CCorrVal],
-    strs: &[u8],
+    vals: &'a1 [CCorrVal],
+    strs: &'a2 [u8],
     src_gen: u64,
     granule: u32,
     kind: u16,
     flags: u16,
+}
+fn push_corr_record(
+    PushCorrRecordArgs {
+        buf,
+        hdr,
+        vals,
+        strs,
+        src_gen,
+        granule,
+        kind,
+        flags,
+    }: PushCorrRecordArgs<'_, '_, '_>,
 ) {
     unsafe {
         let total = 8u32 + (vals.len() as u32) * 16 + (strs.len() as u32);
@@ -234,15 +247,27 @@ impl RowBufPtrs {
         }
     }
 }
-fn finish_corr_row(
-    buf: &mut CCorrRowBuf,
+struct FinishCorrRowArgs<'a0, 'a1, 'a2> {
+    buf: &'a0 mut CCorrRowBuf,
     hdr_flags: u16,
-    vals: &[CCorrVal],
-    strs: &[u8],
+    vals: &'a1 [CCorrVal],
+    strs: &'a2 [u8],
     src_gen: u64,
     granule: u32,
     kind: u16,
     flags: u16,
+}
+fn finish_corr_row(
+    FinishCorrRowArgs {
+        buf,
+        hdr_flags,
+        vals,
+        strs,
+        src_gen,
+        granule,
+        kind,
+        flags,
+    }: FinishCorrRowArgs<'_, '_, '_>,
 ) {
     if vals.len() > usize::from(u16::MAX) {
         buf.overflow = true;
@@ -253,7 +278,16 @@ fn finish_corr_row(
         flags: hdr_flags,
         str_bytes: strs.len() as u32,
     };
-    push_corr_record(buf, hdr, vals, strs, src_gen, granule, kind, flags);
+    push_corr_record(PushCorrRecordArgs {
+        buf,
+        hdr,
+        vals,
+        strs,
+        src_gen,
+        granule,
+        kind,
+        flags,
+    });
 }
 #[inline]
 fn make_corr_val(leaf: usize, ck: i32, base_f: u8, is_n: bool) -> CCorrVal {
@@ -352,7 +386,16 @@ unsafe fn emit_row_from_rb(
                 vals.push(v);
             }
         }
-        finish_corr_row(buf, hdr_flags, &vals, &strs, src_gen, granule, kind, flags);
+        finish_corr_row(FinishCorrRowArgs {
+            buf,
+            hdr_flags,
+            vals: &vals,
+            strs: &strs,
+            src_gen,
+            granule,
+            kind,
+            flags,
+        });
     }
 }
 fn emit_row_from_snap(
@@ -418,7 +461,16 @@ fn emit_row_from_snap(
             vals.push(v);
         }
     }
-    finish_corr_row(buf, hdr_flags, &vals, &strs, src_gen, granule, kind, flags);
+    finish_corr_row(FinishCorrRowArgs {
+        buf,
+        hdr_flags,
+        vals: &vals,
+        strs: &strs,
+        src_gen,
+        granule,
+        kind,
+        flags,
+    });
 }
 pub unsafe fn sift_corr_row_init(p_0: *mut CCorrRowBuf, p_1: *mut c_void, p_2: *mut HostMemCtx) {
     unsafe { pg_result(p_1.cast(), || sift_rs_corr_row_init(p_0, p_1.cast(), p_2)) };

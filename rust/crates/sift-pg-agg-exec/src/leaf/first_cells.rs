@@ -13,7 +13,7 @@ use crate::leaf::{
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
-use crate::win::dict::sift_rs_win_dict_intern_prep;
+use crate::win::dict::{SiftRsWinDictInternPrepArgs, sift_rs_win_dict_intern_prep};
 use crate::win::frame::{CSiftWinDict, CSiftWinVarLoc, sift_rs_win_frame_create};
 use crate::win::frame_eval::{sift_rs_win_frame_finish, sift_rs_win_frame_next};
 use crate::win::stream_abi::{CSiftWinBatch, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
@@ -45,15 +45,28 @@ pub unsafe fn sift_r3_first_init_pg(
 pub unsafe fn sift_r3_first_free_pg(pg_state: *mut c_void) {
     unsafe { first_free_pg(pg_state) };
 }
+#[derive(Debug)]
+pub struct SiftR3FirstPassNewPgArgs<'a0, 'a1, 'a2> {
+    pub parent_cx: *mut HostMemCtx,
+    pub pg_state: *mut c_void,
+    pub keys: *const CSiftAggFirstKeys,
+    pub budget: u64,
+    pub make_sort: bool,
+    pub cx_out: &'a0 mut *mut HostMemCtx,
+    pub sort_out: &'a1 mut *mut c_void,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_first_pass_new_pg(
-    parent_cx: *mut HostMemCtx,
-    pg_state: *mut c_void,
-    keys: *const CSiftAggFirstKeys,
-    budget: u64,
-    make_sort: bool,
-    cx_out: &mut *mut HostMemCtx,
-    sort_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftR3FirstPassNewPgArgs {
+        parent_cx,
+        pg_state,
+        keys,
+        budget,
+        make_sort,
+        cx_out,
+        sort_out,
+        err,
+    }: SiftR3FirstPassNewPgArgs<'_, '_, '_>,
 ) -> SiftStatus {
     match unsafe {
         crate::leaf::leaf_call(
@@ -210,16 +223,30 @@ pub unsafe fn sift_r3_first_sort_offer(
         )
     }
 }
+#[derive(Debug)]
+pub struct SiftR3FirstSortNextArgs<'a0, 'a1> {
+    pub pg_state: *mut c_void,
+    pub keys: *const CSiftAggFirstKeys,
+    pub pass_cx: *mut HostMemCtx,
+    pub sort: *mut c_void,
+    pub first_call: bool,
+    pub last_io: *mut *mut c_void,
+    pub slot: *mut c_void,
+    pub got_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_first_sort_next(
-    pg_state: *mut c_void,
-    keys: *const CSiftAggFirstKeys,
-    pass_cx: *mut HostMemCtx,
-    sort: *mut c_void,
-    first_call: bool,
-    last_io: *mut *mut c_void,
-    slot: *mut c_void,
-    got_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3FirstSortNextArgs {
+        pg_state,
+        keys,
+        pass_cx,
+        sort,
+        first_call,
+        last_io,
+        slot,
+        got_out,
+        err,
+    }: SiftR3FirstSortNextArgs<'_, '_>,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(
         &[
@@ -325,15 +352,28 @@ pub(crate) unsafe fn sift_r3_cells_table_only_pg(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftR3CellsEnterPgArgs<'a0> {
+    pub g: *mut CSiftAggGroup,
+    pub bs: *const CSiftBatchSel,
+    pub keyvec_io: *mut *const *mut CSiftVec,
+    pub argvec: *const *mut CSiftVec,
+    pub eval_fclause_mask: u64,
+    pub eval_filters: bool,
+    pub old_cx_out: &'a0 mut *mut c_void,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_cells_enter_pg(
-    g: *mut CSiftAggGroup,
-    bs: *const CSiftBatchSel,
-    keyvec_io: *mut *const *mut CSiftVec,
-    argvec: *const *mut CSiftVec,
-    eval_fclause_mask: u64,
-    eval_filters: bool,
-    old_cx_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    SiftR3CellsEnterPgArgs {
+        g,
+        bs,
+        keyvec_io,
+        argvec,
+        eval_fclause_mask,
+        eval_filters,
+        old_cx_out,
+        err,
+    }: SiftR3CellsEnterPgArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::leaf::leaf_output(
@@ -540,9 +580,16 @@ pub unsafe fn sift_r3_win_dict_intern(
 ) -> SiftStatus {
     unsafe {
         let (mut code, mut found) = (0u32, false);
-        crate::try_status!(sift_rs_win_dict_intern_prep(
-            &mut *d, cx, p, len, &mut code, added, &mut found, err
-        ));
+        crate::try_status!(sift_rs_win_dict_intern_prep(SiftRsWinDictInternPrepArgs {
+            d_ptr: &mut *d,
+            cx,
+            p,
+            len,
+            code_out: &mut code,
+            added_out: added,
+            found_out: &mut found,
+            err
+        }));
         if !found {
             let mut txt = 0u64;
             crate::try_status!(sift_r3_cstring_to_text_in(cx, p, len, &mut txt, err));
@@ -552,17 +599,32 @@ pub unsafe fn sift_r3_win_dict_intern(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftR3WinVarWriteArgs<'a0, 'a1> {
+    pub cxt: *mut HostMemCtx,
+    pub var_spill: *mut *mut HostBufFile,
+    pub var_off: &'a0 mut i64,
+    pub is_str: bool,
+    pub typbyval: bool,
+    pub typlen: i16,
+    pub d: u64,
+    pub seek: bool,
+    pub loc_out: &'a1 mut CSiftWinVarLoc,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_win_var_write(
-    cxt: *mut HostMemCtx,
-    var_spill: *mut *mut HostBufFile,
-    var_off: &mut i64,
-    is_str: bool,
-    typbyval: bool,
-    typlen: i16,
-    d: u64,
-    seek: bool,
-    loc_out: &mut CSiftWinVarLoc,
-    err: *mut SiftErrBuf,
+    SiftR3WinVarWriteArgs {
+        cxt,
+        var_spill,
+        var_off,
+        is_str,
+        typbyval,
+        typlen,
+        d,
+        seek,
+        loc_out,
+        err,
+    }: SiftR3WinVarWriteArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         super::direct::pg_out(

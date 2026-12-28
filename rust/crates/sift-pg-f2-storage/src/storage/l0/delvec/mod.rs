@@ -262,6 +262,7 @@ pub struct CDvWalk {
     pub patched: bool,
     pub _pad: [u8; 7],
 }
+sift_pg_base::from_zeros!(CDvWalk);
 /// C-ABI mirror of `SiftDvMask` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -290,6 +291,7 @@ pub struct CDvHorizon {
     pub hc: CXidHorizonCacheBuf,
     pub ops: CDvOps,
 }
+sift_pg_base::from_zeros!(CDvHorizon);
 const _: () = assert!(core::mem::size_of::<CDvWalk>() == 72);
 const _: () = assert!(core::mem::size_of::<CDvMask>() == 16);
 const _: () = assert!(core::mem::size_of::<CDvHorizon>() == 552);

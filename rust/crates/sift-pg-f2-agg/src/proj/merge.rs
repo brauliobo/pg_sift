@@ -111,7 +111,7 @@ unsafe fn proj_order_cmp(
     b: *const CSiftCell,
 ) -> i32 {
     unsafe {
-        let nkeys = sp.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
+        let nkeys = sp.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
         for k in 0..nkeys {
             let key = &sp.key[k];
             let leaf = key.leaf as usize;
@@ -507,7 +507,7 @@ pub(crate) unsafe fn sift_proj_topk_add(
             unsafe { host_free_ptr(tr.kept) };
         }
         tr.kept = next;
-        tr.cap = cap as c_int;
+        tr.cap = cap as i32;
     }
     let Some(copied) = (unsafe { kept_copy(tr, tid, row, bytes, stale) }) else {
         tr.over = true;

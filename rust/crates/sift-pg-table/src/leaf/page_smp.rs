@@ -6,12 +6,14 @@ use crate::common::INVALID_BLOCK_NUMBER;
 use crate::common::sift_crc32c;
 use crate::f2::api_cache::sift_f2_gcache_get;
 use crate::f2::blob::sift_rs_tbl_blob_release_ref;
-use crate::f2::engines::{sift_rs_f2_blob_slice_extents, sift_rs_f2_page_filter_rows};
+use crate::f2::engines::{
+    SiftRsF2PageFilterRowsArgs, sift_rs_f2_blob_slice_extents, sift_rs_f2_page_filter_rows,
+};
 use crate::f2::page_sample::{
     CSamplePartInfo, sift_rs_pg_push_row, sift_rs_tbl_f2_scan_page_emit,
     sift_rs_tbl_f2_scan_page_load, sift_rs_tbl_f2_scan_page_store, sift_rs_tbl_f2_scan_page_view,
 };
-use crate::f2::slot_fetch::sift_rs_f2_slot_store;
+use crate::f2::slot_fetch::{SiftRsF2SlotStoreArgs, sift_rs_f2_slot_store};
 use crate::host::sift_f2_pin_unhold;
 use crate::host::{
     new_gen_inner, sift_bulk_abort, sift_bulk_begin, sift_bulk_end, sift_bulk_extend,
@@ -173,7 +175,7 @@ fn visit_wide_raw(
                     }
                     for r in 0..r1.max(0) as usize {
                         if *tags.add(r) == SIFT_COLTAG_WIDE_RAW {
-                            visit(rb_p, c as c_int, r as c_int, arg);
+                            visit(rb_p, c as i32, r as i32, arg);
                         }
                     }
                 }
@@ -213,7 +215,7 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                 };
                 mx
             ];
-            let ne = sift_fsm_alloc_stream(rel, ctx.npages, ext.as_mut_ptr(), mx as c_int);
+            let ne = sift_fsm_alloc_stream(rel, ctx.npages, ext.as_mut_ptr(), mx as i32);
             let mut w_buf = [0u8; 256];
             sift_bulk_begin(w_buf.as_mut_ptr().cast(), rel);
             let mut run = ptr::null_mut();
@@ -379,15 +381,28 @@ pub unsafe fn blob_reclaim_visit_try(
     Ok(())
 }
 /* ---- Page & Sample scan helpers ---- */
+#[derive(Debug)]
+pub struct PgOpenStateTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub scan: *mut sift_abi::HostScan,
+    pub st: *mut crate::types::CSiftF2Store,
+    pub d: *mut c_void,
+    pub par: *mut c_void,
+    pub ro: &'a0 mut *mut HostRel,
+    pub oo: &'a1 mut *mut c_void,
+    pub tso: &'a2 mut *mut c_void,
+    pub pcx: &'a3 mut *mut sift_abi::HostMemCtx,
+}
 pub unsafe fn pg_open_state_try(
-    scan: *mut sift_abi::HostScan,
-    st: *mut crate::types::CSiftF2Store,
-    d: *mut c_void,
-    par: *mut c_void,
-    ro: &mut *mut HostRel,
-    oo: &mut *mut c_void,
-    tso: &mut *mut c_void,
-    pcx: &mut *mut sift_abi::HostMemCtx,
+    PgOpenStateTryArgs {
+        scan,
+        st,
+        d,
+        par,
+        ro,
+        oo,
+        tso,
+        pcx,
+    }: PgOpenStateTryArgs<'_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     let rel = unsafe { scan_rel(scan) };
     let old = unsafe { sift_r3_mcxt_switch(par.cast()) };
@@ -469,16 +484,16 @@ unsafe extern "C" fn pg_visit_cb(
             let tids_sorted = *gb.byte_add(344).cast::<bool>();
             let mut rows = vec![0u16; SIFT_GRANULE_ROWS];
             let mut offs = vec![0u16; SIFT_GRANULE_ROWS];
-            let nh = sift_rs_f2_page_filter_rows(
+            let nh = sift_rs_f2_page_filter_rows(SiftRsF2PageFilterRowsArgs {
                 tids,
-                g.nrows,
+                nrows: g.nrows,
                 tids_sorted,
-                pl.vb,
-                pl.offs,
-                pl.no,
-                rows.as_mut_ptr(),
-                offs.as_mut_ptr(),
-            );
+                vb: pl.vb,
+                offs: pl.offs,
+                no: pl.no,
+                rows_out: rows.as_mut_ptr(),
+                offs_out: offs.as_mut_ptr(),
+            });
             for i in 0..nh.max(0) as usize {
                 let mut ok = false;
                 vis_row_try(
@@ -503,20 +518,36 @@ unsafe extern "C" fn pg_visit_cb(
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct PgLoadVisitTryArgs<'a0, 'a1> {
+    pub pg: *mut c_void,
+    pub rel: *mut HostRel,
+    pub vis: *mut c_void,
+    pub delta: *mut c_void,
+    pub ts: *mut c_void,
+    pub ow: *mut c_void,
+    pub pcx: *mut sift_abi::HostMemCtx,
+    pub pdel: &'a0 mut *mut c_void,
+    pub pp: &'a1 mut u64,
+    pub vb: u32,
+    pub offs: *const u16,
+    pub no: c_int,
+}
 pub unsafe fn pg_load_visit_try(
-    pg: *mut c_void,
-    rel: *mut HostRel,
-    vis: *mut c_void,
-    delta: *mut c_void,
-    ts: *mut c_void,
-    ow: *mut c_void,
-    pcx: *mut sift_abi::HostMemCtx,
-    pdel: &mut *mut c_void,
-    pp: &mut u64,
-    vb: u32,
-    offs: *const u16,
-    no: c_int,
+    PgLoadVisitTryArgs {
+        pg,
+        rel,
+        vis,
+        delta,
+        ts,
+        ow,
+        pcx,
+        pdel,
+        pp,
+        vb,
+        offs,
+        no,
+    }: PgLoadVisitTryArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     let vr = unsafe { &mut *vis.cast::<CSiftTblVis>() };
     let mut pl = PageLoadCtx {
@@ -550,19 +581,42 @@ pub unsafe fn pg_load_visit_try(
     }
     Ok(())
 }
+#[derive(Debug)]
+pub struct PgEmitTryArgs {
+    pub slot: *mut sift_abi::HostSlot,
+    pub rel: *mut HostRel,
+    pub st: *mut crate::types::CSiftF2Store,
+    pub gb: *mut c_void,
+    pub row: u16,
+    pub pm: *mut c_void,
+    pub gm: *const c_void,
+    pub rcx: *mut sift_abi::HostMemCtx,
+}
 pub unsafe fn pg_emit_try(
-    slot: *mut sift_abi::HostSlot,
-    rel: *mut HostRel,
-    st: *mut crate::types::CSiftF2Store,
-    gb: *mut c_void,
-    row: u16,
-    pm: *mut c_void,
-    gm: *const c_void,
-    rcx: *mut sift_abi::HostMemCtx,
+    PgEmitTryArgs {
+        slot,
+        rel,
+        st,
+        gb,
+        row,
+        pm,
+        gm,
+        rcx,
+    }: PgEmitTryArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         crate::host::pg_mcxt_reset(rcx);
-        sift_rs_f2_slot_store(slot, rel, st, gb, row, pm, gm, rcx, ptr::null_mut())?;
+        sift_rs_f2_slot_store(SiftRsF2SlotStoreArgs {
+            slot,
+            rel,
+            store: st,
+            gb,
+            row,
+            map: pm,
+            gm,
+            rowcx: rcx,
+            frames: ptr::null_mut(),
+        })?;
         Ok(())
     }
 }
@@ -634,19 +688,37 @@ pub unsafe fn smp_collect_parts_try(
         *ro = scan_rel(scan).cast();
         *so = st_ptr;
         *po = arr;
-        *np = tot as c_int;
+        *np = tot as i32;
         Ok(())
     }
 }
+pub struct SmpSparsePartTryArgs {
+    pub rel: *mut HostRel,
+    pub store: *mut crate::types::CSiftF2Store,
+    pub pid: u32,
+    pub d: *const c_void,
+    pub flo: u32,
+    pub fhi: u32,
+    pub ctx: *mut c_void,
+    pub push_fn: unsafe fn(*mut c_void, u32, u32) -> bool,
+}
+impl core::fmt::Debug for SmpSparsePartTryArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SmpSparsePartTryArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn smp_sparse_part_try(
-    rel: *mut HostRel,
-    store: *mut crate::types::CSiftF2Store,
-    pid: u32,
-    d: *const c_void,
-    flo: u32,
-    fhi: u32,
-    ctx: *mut c_void,
-    push_fn: unsafe fn(*mut c_void, u32, u32) -> bool,
+    SmpSparsePartTryArgs {
+        rel,
+        store,
+        pid,
+        d,
+        flo,
+        fhi,
+        ctx,
+        push_fn,
+    }: SmpSparsePartTryArgs,
 ) -> Result<(), SiftError> {
     let mut pin_raw = ptr::null_mut();
     unsafe { sift_r3_pin_open(rel, store, d.cast(), pid, true, &mut pin_raw) }?;
@@ -772,7 +844,7 @@ pub unsafe fn smp_bitmap_next_try(
             sift_rs_tbl_f2_scan_page_load(scan, io.a, ptr::null(), -1)?;
             unsafe { *lp += 1 };
         } else {
-            sift_rs_tbl_f2_scan_page_load(scan, io.a, offs.as_ptr(), io.b as c_int)?;
+            sift_rs_tbl_f2_scan_page_load(scan, io.a, offs.as_ptr(), io.b as i32)?;
             unsafe { *ep += 1 };
         }
         unsafe { *rc = io.b2 };

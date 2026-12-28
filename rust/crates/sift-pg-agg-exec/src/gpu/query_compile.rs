@@ -45,7 +45,7 @@ impl GpuQueryBox {
             sift_rs_gpu_slot_of_leaf(
                 self.q.leaf.as_mut_ptr(),
                 &mut self.q.ncols,
-                SIFT_VK_MAXCOLS as c_int,
+                SIFT_VK_MAXCOLS as i32,
                 leaf,
             )
         }
@@ -137,10 +137,7 @@ impl GpuQueryBox {
             );
             st.into_result()?;
             let [strategy_value, comparison, ..] = cio.i;
-            Ok(sift_rs_gpu_cmp_op(
-                strategy_value as c_int,
-                comparison as c_int,
-            ))
+            Ok(sift_rs_gpu_cmp_op(strategy_value as i32, comparison as i32))
         }
     }
     #[inline]
@@ -366,7 +363,7 @@ impl GpuQueryBox {
             let lst = vector_leaf(VexprHostOp::ListLen as u32, &mut li, eb);
             lst.into_result()?;
             let [qual_count, ..] = li.i;
-            let nq = qual_count as c_int;
+            let nq = qual_count as i32;
             for i in 0..nq {
                 let mut ni = CTgvIo::default()
                     .ptrs((quals.cast_mut(),))

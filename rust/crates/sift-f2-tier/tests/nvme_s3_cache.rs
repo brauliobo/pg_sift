@@ -9,7 +9,8 @@ use sift_f2_tier::nvmeseg::{
     NvmeSegEntry, NvmeSegHeader, encode_entries, parse_tmp_pid,
 };
 use sift_f2_tier::s3::{
-    S3Config, S3RequestBuilder, parse_content_range_full, validate_range_fields,
+    S3Config, S3RequestBuilder, ValidateRangeFieldsArgs, parse_content_range_full,
+    validate_range_fields,
 };
 
 #[test]
@@ -66,12 +67,96 @@ fn content_range_and_s3_range_validation() {
     assert_eq!(parse_content_range_full("bytes 10-100/100"), None);
     assert_eq!(parse_content_range_full("items 0-5/10"), None);
 
-    assert!(validate_range_fields(206, true, false, 10, 19, 10, 10, "k", 10, 10).is_ok());
-    assert!(validate_range_fields(416, false, false, 0, 0, u64::MAX, 0, "k", 10, 10).is_err());
-    assert!(validate_range_fields(206, false, false, 0, 0, 10, 10, "k", 10, 10).is_err());
-    assert!(validate_range_fields(206, true, false, 10, 18, 10, 10, "k", 10, 10).is_err());
-    assert!(validate_range_fields(206, true, false, 10, 19, 9, 10, "k", 10, 10).is_err());
-    assert!(validate_range_fields(206, true, false, 10, 19, 10, 9, "k", 10, 10).is_err());
+    assert!(
+        validate_range_fields(ValidateRangeFieldsArgs {
+            status: 206,
+            has_content_range: true,
+            bad_content_range: false,
+            cr_start: 10,
+            cr_end: 19,
+            content_length: 10,
+            received: 10,
+            key: "k",
+            off: 10,
+            len: 10
+        })
+        .is_ok()
+    );
+    assert!(
+        validate_range_fields(ValidateRangeFieldsArgs {
+            status: 416,
+            has_content_range: false,
+            bad_content_range: false,
+            cr_start: 0,
+            cr_end: 0,
+            content_length: u64::MAX,
+            received: 0,
+            key: "k",
+            off: 10,
+            len: 10
+        })
+        .is_err()
+    );
+    assert!(
+        validate_range_fields(ValidateRangeFieldsArgs {
+            status: 206,
+            has_content_range: false,
+            bad_content_range: false,
+            cr_start: 0,
+            cr_end: 0,
+            content_length: 10,
+            received: 10,
+            key: "k",
+            off: 10,
+            len: 10
+        })
+        .is_err()
+    );
+    assert!(
+        validate_range_fields(ValidateRangeFieldsArgs {
+            status: 206,
+            has_content_range: true,
+            bad_content_range: false,
+            cr_start: 10,
+            cr_end: 18,
+            content_length: 10,
+            received: 10,
+            key: "k",
+            off: 10,
+            len: 10
+        })
+        .is_err()
+    );
+    assert!(
+        validate_range_fields(ValidateRangeFieldsArgs {
+            status: 206,
+            has_content_range: true,
+            bad_content_range: false,
+            cr_start: 10,
+            cr_end: 19,
+            content_length: 9,
+            received: 10,
+            key: "k",
+            off: 10,
+            len: 10
+        })
+        .is_err()
+    );
+    assert!(
+        validate_range_fields(ValidateRangeFieldsArgs {
+            status: 206,
+            has_content_range: true,
+            bad_content_range: false,
+            cr_start: 10,
+            cr_end: 19,
+            content_length: 10,
+            received: 9,
+            key: "k",
+            off: 10,
+            len: 10
+        })
+        .is_err()
+    );
 
     let (sch, host) = S3Config::parse_endpoint("https://s3.example.com:9000").expect("ep");
     assert_eq!(

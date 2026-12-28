@@ -90,7 +90,7 @@ pub(super) fn merge_rows(
     for (dst, &(xmax, cmax)) in out_x_raw.iter_mut().take(k).zip(ox.iter()) {
         *dst = CDvXmaxEntry { xmax, cmax };
     }
-    g.ndead = k as c_int;
+    g.ndead = k as i32;
     Ok(())
 }
 pub(super) fn marks_sorted(
@@ -121,7 +121,7 @@ pub(super) fn marks_sorted(
                 xmax: mk.xmax,
                 cmax: mk.cmax,
             },
-            seq: k as c_int,
+            seq: k as i32,
         });
     }
     sift_host::sort::sort_unstable_by(&mut v[..], &mut |a, b| {
@@ -336,7 +336,7 @@ pub(super) fn gran_unabort(
         if k == g.ndead as usize {
             return Ok(false);
         }
-        g.ndead = k as c_int;
+        g.ndead = k as i32;
         let (_, hi) = xmax_bounds(g, hc.next_fxid());
         g.xid_max = hi;
         Ok(true)
@@ -507,7 +507,7 @@ pub(crate) fn dv_extents_impl(
                         next * esz,
                     );
                     *out = exts;
-                    return Ok((next + 1) as c_int);
+                    return Ok((next + 1) as i32);
                 }
             }
         }

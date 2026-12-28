@@ -16,12 +16,12 @@ use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tail_plan::Extent;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn add_scopes(
     rel: *mut HostRel,
     t: &mut CTail,
@@ -45,7 +45,7 @@ pub(super) unsafe fn add_scopes(
                 let resuming = !t.resume.is_null();
                 if resuming {
                     let r = &mut *t.resume;
-                    r.scope = i as c_int;
+                    r.scope = i as i32;
                     if t.n >= r.limit {
                         break;
                     }
@@ -88,7 +88,7 @@ pub(super) unsafe fn add_scopes(
                 };
                 if need_scope_holder {
                     if !admit_holder(t, part, 0) {
-                        (*t.resume).scope = i as c_int;
+                        (*t.resume).scope = i as i32;
                         break;
                     }
                     let mv = movable_part(t, part);
@@ -98,7 +98,7 @@ pub(super) unsafe fn add_scopes(
                     if !resuming && !sift_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
                         let old2 = sift_f2s3_chk_mcxt_switch(t.scan);
                         let xres = (|| -> Result<(), SiftError> {
-                            let mut rv: CSiftTransformRootView = zeroed();
+                            let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
                             let mut ok = false;
                             sift_f2s3_tail_xform_root_try(rel, part, &mut rv, &mut ok)?;
                             if ok {
@@ -185,7 +185,7 @@ pub(super) unsafe fn add_scopes(
                             + 1
                             + u64::try_from(pr.nextlist_pages).unwrap_or(0);
                         if !admit_holder(t, chunk, extra) {
-                            (*t.resume).scope = i as c_int;
+                            (*t.resume).scope = i as i32;
                             (*t.resume).chunk = j + 1;
                             sift_f2s3_chk_mcxt_switch(old2);
                             pg_mcxt_delete(tmp_cx);

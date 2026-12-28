@@ -73,19 +73,33 @@ pub fn verify_key_side_tree(
     side_rels.iter().all(|r| reached.contains(r))
 }
 
+#[derive(Debug)]
+pub struct SideKeysScopeOkArgs {
+    pub pairs_att_matches: bool,
+    pub root_type: u32,
+    pub key_type: u32,
+    pub semi: bool,
+    pub once: bool,
+    pub by_month: bool,
+    pub by_key: bool,
+    pub nkey_rel_groups: i32,
+    pub keys_listed: bool,
+    pub key_count_ok: bool,
+}
 /// Pure eligibility check matching `side_keys_scope` in `src/agg/scope/key_rels.c`.
-#[allow(clippy::too_many_arguments)]
 pub const fn side_keys_scope_ok(
-    pairs_att_matches: bool,
-    root_type: u32,
-    key_type: u32,
-    semi: bool,
-    once: bool,
-    by_month: bool,
-    by_key: bool,
-    nkey_rel_groups: i32,
-    keys_listed: bool,
-    key_count_ok: bool,
+    SideKeysScopeOkArgs {
+        pairs_att_matches,
+        root_type,
+        key_type,
+        semi,
+        once,
+        by_month,
+        by_key,
+        nkey_rel_groups,
+        keys_listed,
+        key_count_ok,
+    }: SideKeysScopeOkArgs,
 ) -> bool {
     let type_ok = root_type == key_type || (is_int_type(root_type) && is_int_type(key_type));
     if !pairs_att_matches || !type_ok || semi || once {

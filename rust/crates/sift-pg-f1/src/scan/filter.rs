@@ -27,6 +27,7 @@ use sift_abi::col::{
     SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 const TYPES_VALS: u32 =
     (1u32 << SIFT_COLTAG_STRING) | (1u32 << SIFT_COLTAG_NUMBER) | (1u32 << SIFT_COLTAG_BOOLEAN);
 use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
@@ -72,7 +73,7 @@ unsafe fn chunk_filter_impl(
         let inl = !nulltest && unit_inline_impl(cu, (*p).col, err)?;
         let old = sift_r3_mcxt_switch(src_field(src, CS_OFF_ARENA));
         let body = (|| -> Result<bool, SiftStatus> {
-            let mut t = core::mem::zeroed::<SiftCTestC>();
+            let mut t = <SiftCTestC as FromZeros>::new_zeroed();
             if inl {
                 crate::core::ctest::sift_ctest_make_strs(p, (&raw mut t));
             } else if !(*cu).seg.is_null() && !nulltest && (*def).store == SIFT_COLS_STR {
@@ -85,7 +86,7 @@ unsafe fn chunk_filter_impl(
                 };
                 make_test_impl(&mut *src, def, d, p, &mut t, err)?;
             }
-            let mut c = core::mem::zeroed::<SiftCChunkC>();
+            let mut c = <SiftCChunkC as FromZeros>::new_zeroed();
             let has = if inl {
                 unit_chunk_raw_impl(cu, (*p).col, &mut c, err)?
             } else {
@@ -117,7 +118,7 @@ unsafe fn chunk_filter_impl(
                 let mut window = false;
                 if t.kind == COL_TEST_RANGE && !(*cu).seg.is_null() && c.ovf.is_null() {
                     if !p2.is_null() && !inl {
-                        let mut t2 = core::mem::zeroed::<SiftCTestC>();
+                        let mut t2 = <SiftCTestC as FromZeros>::new_zeroed();
                         let d2 = unit_dict_impl(cu, (*p2).col, err)?;
                         make_test_impl(&mut *src, def, d2, p2, &mut t2, err)?;
                         if t2.kind == COL_TEST_RANGE {
@@ -361,16 +362,29 @@ pub(crate) unsafe fn sift_rs_col_filter_lane(
         }
     }
 }
+pub(crate) struct SiftRsColFilterTypesArgs<'a0, 'a1, 'a2> {
+    pub(crate) unit: *const SiftColUnitC,
+    pub(crate) col: c_int,
+    pub(crate) tagmask: u32,
+    pub(crate) deftag: u8,
+    pub(crate) mixed: bool,
+    pub(crate) sel: *mut SiftColSelC,
+    pub(crate) known: &'a0 mut bool,
+    pub(crate) out: &'a1 mut bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_col_filter_types(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    tagmask: u32,
-    deftag: u8,
-    mixed: bool,
-    sel: *mut SiftColSelC,
-    known: &mut bool,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsColFilterTypesArgs {
+        unit,
+        col,
+        tagmask,
+        deftag,
+        mixed,
+        sel,
+        known,
+        out,
+        err,
+    }: SiftRsColFilterTypesArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -393,7 +407,7 @@ pub(crate) unsafe fn sift_rs_col_filter_types(
         let (keep, tagged) = (kp as *mut u64, tp as *mut u64);
         let nw = (*sel).n.div_ceil(64);
         let body = (|| -> Result<bool, SiftStatus> {
-            let mut c = core::mem::zeroed::<SiftCChunkC>();
+            let mut c = <SiftCChunkC as FromZeros>::new_zeroed();
             if !unit_chunk_impl(cu, col, &mut c, err)? {
                 let fill = if ((tagmask >> SIFT_COLTAG_NONE) & 1) != 0 {
                     u64::MAX
@@ -474,7 +488,7 @@ pub(crate) unsafe fn sift_rs_col_ovf_bits(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         ptr::write_bytes(bits, 0, col_nwords((*unit).nrows));
-        let mut c = core::mem::zeroed::<SiftCChunkC>();
+        let mut c = <SiftCChunkC as FromZeros>::new_zeroed();
         match unit_chunk_impl(cu, col, &mut c, err) {
             Ok(false) => {
                 *out = false;
@@ -510,7 +524,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
             if !(*g).ready {
                 check_status(unit_group_pg_try(cu, (*gp).group, err))?;
             }
-            let mut el = core::mem::zeroed::<SiftColSelC>();
+            let mut el = <SiftColSelC as FromZeros>::new_zeroed();
             sel_alloc_impl((*cu).src, (*g).nelems, &mut el, &mut *err)?;
             set_ones(el.bits, (*g).nelems);
             let mut up = ptr::null_mut();

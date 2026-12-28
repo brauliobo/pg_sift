@@ -47,15 +47,27 @@ pub(crate) fn sift_derived_par_dirty_record_cap(
     *cap = found.unwrap_or(0);
     found.is_some()
 }
+pub(crate) struct SiftDerivedParBuildShapeArgs<'a0> {
+    pub(crate) parts: *const SiftDerivedSourcePart,
+    pub(crate) n: c_int,
+    pub(crate) requested: c_int,
+    pub(crate) preagg: bool,
+    pub(crate) granular: bool,
+    pub(crate) lookup: bool,
+    pub(crate) dict_leaves: bool,
+    pub(crate) shape: &'a0 mut SiftDerivedBuildShape,
+}
 pub(crate) unsafe fn sift_derived_par_build_shape(
-    parts: *const SiftDerivedSourcePart,
-    n: c_int,
-    requested: c_int,
-    preagg: bool,
-    granular: bool,
-    lookup: bool,
-    dict_leaves: bool,
-    shape: &mut SiftDerivedBuildShape,
+    SiftDerivedParBuildShapeArgs {
+        parts,
+        n,
+        requested,
+        preagg,
+        granular,
+        lookup,
+        dict_leaves,
+        shape,
+    }: SiftDerivedParBuildShapeArgs<'_>,
 ) -> bool {
     let parts = unsafe { opt_slice(parts, n.max(0) as usize) };
     let spec = BuildSpec {
@@ -93,7 +105,7 @@ pub(crate) unsafe fn sift_derived_part_disp(
         if let Some(out) = defer_reasons.as_mut() {
             *out |= reason;
         }
-        disp as c_int
+        disp as i32
     }
 }
 pub(crate) unsafe fn sift_derived_par_scan_part(
@@ -111,7 +123,7 @@ pub(crate) unsafe fn sift_derived_par_scan_part(
     };
     let (found, action) = scan.step(part, reasons);
     *disp = found as u8;
-    action as c_int
+    action as i32
 }
 pub(crate) fn sift_derived_par_splits_ranges(
     scan: &SiftDerivedRefreshScan,

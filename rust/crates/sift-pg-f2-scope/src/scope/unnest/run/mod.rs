@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub mod abi;
 pub mod cols;
 pub mod host;
@@ -32,7 +33,7 @@ use crate::shared::{CSiftAggSpec, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnes
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-pub(crate) use open::unnest_open_run_inner;
+pub(crate) use open::{UnnestOpenRunInnerArgs, unnest_open_run_inner};
 pub(crate) use par_cb::{par_elem_keep, par_fold_slot, par_next_batch, par_redo};
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -87,17 +88,17 @@ pub(crate) unsafe fn elem_vecs(
                     ev[c] = v;
                 }
             } else {
-                crate::try_status!(u_pg_elem_col_vec(
-                    st.el,
-                    c as c_int,
-                    st.etype[c],
-                    es.child_data[pc],
-                    es.child_valid[pc],
-                    es.n_elems,
-                    u.bcx,
-                    &mut ev[c],
-                    err,
-                ));
+                crate::try_status!(u_pg_elem_col_vec(UPgElemColVecArgs {
+                    el: st.el,
+                    c: c as i32,
+                    et: st.etype[c],
+                    data: es.child_data[pc],
+                    valid: es.child_valid[pc],
+                    n: es.n_elems,
+                    cx: u.bcx,
+                    out: &mut ev[c],
+                    err
+                }));
             }
         }
         if ord_slot >= 0 {
@@ -139,15 +140,27 @@ pub(crate) unsafe fn elem_vecs(
         SiftStatus::Ok
     }
 }
+pub(crate) struct UnnestMaterializeDictInnerArgs<'a0, 'a1, 'a2> {
+    pub(crate) u: &'a0 mut CUnRun,
+    pub(crate) s: c_int,
+    pub(crate) c: c_int,
+    pub(crate) es: &'a1 CSiftF2ElemStream,
+    pub(crate) lo: u32,
+    pub(crate) hi: u32,
+    pub(crate) v: &'a2 mut CSiftVec,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn unnest_materialize_dict_inner(
-    u: &mut CUnRun,
-    s: c_int,
-    c: c_int,
-    es: &CSiftF2ElemStream,
-    mut lo: u32,
-    mut hi: u32,
-    v: &mut CSiftVec,
-    err: *mut SiftErrBuf,
+    UnnestMaterializeDictInnerArgs {
+        u,
+        s,
+        c,
+        es,
+        mut lo,
+        mut hi,
+        v,
+        err,
+    }: UnnestMaterializeDictInnerArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         if v.r#type != SVEC_DICT32 || v.dict.is_null() {
@@ -294,15 +307,27 @@ pub(super) unsafe fn expand_unnest_loop(
         SiftStatus::Ok
     }
 }
+pub(super) struct FoldHeapFallbackArgs<'a0, 'a1, 'a2> {
+    pub(super) u: &'a0 mut CUnRun,
+    pub(super) b: &'a1 CSiftF2ExtBatch,
+    pub(super) cols: *const CSiftVec,
+    pub(super) heap_mask: &'a2 [u64; VEC_WORDS],
+    pub(super) words: usize,
+    pub(super) check_pulled: bool,
+    pub(super) allow_tests: bool,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn fold_heap_fallback(
-    u: &mut CUnRun,
-    b: &CSiftF2ExtBatch,
-    cols: *const CSiftVec,
-    heap_mask: &[u64; VEC_WORDS],
-    words: usize,
-    check_pulled: bool,
-    allow_tests: bool,
-    err: *mut SiftErrBuf,
+    FoldHeapFallbackArgs {
+        u,
+        b,
+        cols,
+        heap_mask,
+        words,
+        check_pulled,
+        allow_tests,
+        err,
+    }: FoldHeapFallbackArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut rows: Vec<(u64, u32)> = Vec::new();
@@ -412,7 +437,7 @@ pub(crate) unsafe fn unnest_batch_inner(
                 {
                     *u.fv.add(i) = *b.col.add(i);
                 } else {
-                    *u.fv.add(i) = core::mem::zeroed();
+                    *u.fv.add(i) = FromZeros::new_zeroed();
                 }
             }
             crate::try_status!(decide_tests(u, b, err));
@@ -447,16 +472,16 @@ pub(crate) unsafe fn unnest_batch_inner(
             }
             if c.month {
                 let mut mv = CSiftVec::default();
-                crate::try_status!(u_pg_un_month_col(
-                    &mut u.em,
-                    i as c_int,
-                    b.col.add(i),
+                crate::try_status!(u_pg_un_month_col(UPgUnMonthColArgs {
+                    em: &mut u.em,
+                    i: i as i32,
+                    src: b.col.add(i),
                     n,
-                    u.bs.mask.as_ptr(),
-                    u.bcx,
-                    &mut mv,
-                    err,
-                ));
+                    mask: u.bs.mask.as_ptr(),
+                    cx: u.bcx,
+                    out: &mut mv,
+                    err
+                }));
                 *u.fv.add(i) = mv;
             }
         }
@@ -476,7 +501,7 @@ pub(crate) unsafe fn unnest_batch_inner(
         }
         (*u.stats).rows += u64::from(u.bs.n_active);
         crate::try_status!(star_parent_left(u, b, err));
-        let mut ev: [CSiftVec; UN_XELEM_COLS] = core::mem::zeroed();
+        let mut ev: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
         crate::try_status!(elem_vecs(u, 0, es0, &mut ev, err));
         crate::try_status!(dict_begin_batch(u, b, &mut ev, err));
         let mut fallback = [0u64; VEC_WORDS];
@@ -527,14 +552,16 @@ pub(crate) unsafe fn unnest_batch_inner(
                         for c in 0..(u.nel.max(0) as usize) {
                             if ev_eval[c].r#type == SVEC_DICT32 {
                                 crate::try_status!(unnest_materialize_dict_inner(
-                                    u,
-                                    0,
-                                    c as c_int,
-                                    es0,
-                                    lo,
-                                    hi,
-                                    &mut ev_eval[c],
-                                    err,
+                                    UnnestMaterializeDictInnerArgs {
+                                        u,
+                                        s: 0,
+                                        c: c as i32,
+                                        es: es0,
+                                        lo,
+                                        hi,
+                                        v: &mut ev_eval[c],
+                                        err
+                                    }
                                 ));
                             }
                         }
@@ -585,7 +612,19 @@ pub(crate) unsafe fn unnest_batch_inner(
         for w in 0..words {
             hm[w] = fallback[w] & u.bs.mask[w];
         }
-        crate::try_status!(fold_heap_fallback(u, b, u.fv, &hm, words, false, true, err));
+        crate::try_status!({
+            let u_fv = u.fv;
+            fold_heap_fallback(FoldHeapFallbackArgs {
+                u,
+                b,
+                cols: u_fv,
+                heap_mask: &hm,
+                words,
+                check_pulled: false,
+                allow_tests: true,
+                err,
+            })
+        });
         if u.stream_rejected.is_null() || !*u.stream_rejected {
             crate::try_status!(heap_flush_inner(u, u.fv, err));
         }
@@ -634,7 +673,6 @@ pub unsafe extern "C" fn sift_rs_unnest_batch(
 ) -> SiftStatus {
     unsafe { unnest_batch_inner(&mut *u.cast::<CUnRun>(), &*b.cast::<CSiftF2ExtBatch>(), err) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_unnest_open_run(
     u: *mut c_void,
     spec: *const c_void,
@@ -650,9 +688,9 @@ pub unsafe extern "C" fn sift_rs_unnest_open_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        unnest_open_run_inner(
-            &mut *u.cast::<CUnRun>(),
-            spec.cast(),
+        unnest_open_run_inner(UnnestOpenRunInnerArgs {
+            u: &mut *u.cast::<CUnRun>(),
+            spec_p: spec.cast(),
             g,
             rows,
             heap,
@@ -660,18 +698,17 @@ pub unsafe extern "C" fn sift_rs_unnest_open_run(
             keys,
             nkeys,
             snap,
-            stats.cast(),
+            stats: stats.cast(),
             star,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_rs_unnest_pull_end(u: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { unnest_pull_end_inner(&mut *u.cast::<CUnRun>(), err) }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn open_run_with_router(
-    u: &mut CUnRun,
+struct OpenRunWithRouterArgs<'a0, 'a1> {
+    u: &'a0 mut CUnRun,
     spec: *const c_void,
     g: *mut c_void,
     rows: *mut c_void,
@@ -683,12 +720,29 @@ unsafe fn open_run_with_router(
     router: *const c_void,
     stats: *mut c_void,
     star: *mut c_void,
-    err: &mut SiftErrBuf,
+    err: &'a1 mut SiftErrBuf,
+}
+unsafe fn open_run_with_router(
+    OpenRunWithRouterArgs {
+        u,
+        spec,
+        g,
+        rows,
+        heap,
+        index,
+        keys,
+        nkeys,
+        snap,
+        router,
+        stats,
+        star,
+        err,
+    }: OpenRunWithRouterArgs<'_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        crate::check_status(unnest_open_run_inner(
+        crate::check_status(unnest_open_run_inner(UnnestOpenRunInnerArgs {
             u,
-            spec.cast(),
+            spec_p: spec.cast(),
             g,
             rows,
             heap,
@@ -696,10 +750,10 @@ unsafe fn open_run_with_router(
             keys,
             nkeys,
             snap,
-            stats.cast(),
+            stats: stats.cast(),
             star,
             err,
-        ))?;
+        }))?;
         if u.where_empty || (!star.is_null() && sift_agg_star_joins_none(star)) {
             return Ok(false);
         }
@@ -708,27 +762,56 @@ unsafe fn open_run_with_router(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsAggUnnestScanRowsArgs<'a0> {
+    pub u_ptr: *mut c_void,
+    pub spec: *const c_void,
+    pub rows: *mut c_void,
+    pub totals: *mut c_void,
+    pub star: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub keys: *mut c_void,
+    pub nkeys: i32,
+    pub snap: *mut sift_abi::HostSnap,
+    pub router: *const c_void,
+    pub stats: *mut c_void,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_agg_unnest_scan_rows(
-    u_ptr: *mut c_void,
-    spec: *const c_void,
-    rows: *mut c_void,
-    totals: *mut c_void,
-    star: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *mut c_void,
-    nkeys: i32,
-    snap: *mut sift_abi::HostSnap,
-    router: *const c_void,
-    stats: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftRsAggUnnestScanRowsArgs {
+        u_ptr,
+        spec,
+        rows,
+        totals,
+        star,
+        heap,
+        index,
+        keys,
+        nkeys,
+        snap,
+        router,
+        stats,
+        err,
+    }: SiftRsAggUnnestScanRowsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let u = &mut *u_ptr.cast::<CUnRun>();
-        let active = match open_run_with_router(
-            u, spec, totals, rows, heap, index, keys, nkeys, snap, router, stats, star, err,
-        ) {
+        let active = match open_run_with_router(OpenRunWithRouterArgs {
+            u,
+            spec,
+            g: totals,
+            rows,
+            heap,
+            index,
+            keys,
+            nkeys,
+            snap,
+            router,
+            stats,
+            star,
+            err,
+        }) {
             Ok(a) => a,
             Err(st) => return st,
         };
@@ -755,7 +838,6 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_agg_unnest_run(
     u_ptr: *mut c_void,
     spec_p: *const c_void,
@@ -772,11 +854,11 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
 ) -> SiftStatus {
     unsafe {
         let u = &mut *u_ptr.cast::<CUnRun>();
-        let active = match open_run_with_router(
+        let active = match open_run_with_router(OpenRunWithRouterArgs {
             u,
-            spec_p,
+            spec: spec_p,
             g,
-            ptr::null_mut(),
+            rows: ptr::null_mut(),
             heap,
             index,
             keys,
@@ -785,8 +867,8 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
             router,
             stats,
             star,
-            &mut *err,
-        ) {
+            err: &mut *err,
+        }) {
             Ok(a) => a,
             Err(st) => return st,
         };

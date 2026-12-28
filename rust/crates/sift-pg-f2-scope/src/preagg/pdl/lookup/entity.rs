@@ -1,6 +1,7 @@
 use crate::preagg::pdl::lookup::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
     entry: *mut CLookupDirtyView,
     r: *const CPdlListLookupResolved,
@@ -164,7 +165,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
             mcxt_switch(old)?;
             let mut ok = false;
             if !cache.is_null() {
-                let mut bv = core::mem::zeroed::<CDerivedListBuildView>();
+                let mut bv = <CDerivedListBuildView as FromZeros>::new_zeroed();
                 bv.snapshot = (*cache).snap;
                 bv.header = (*cache).h;
                 bv.where_str = (*cache).r.where_str.cast_mut();
@@ -179,7 +180,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                             false,
                         )
                 });
-                sift_derived_cache_close(cache.cast(), PDL_ACCESS_SHARE_LOCK as c_int);
+                sift_derived_cache_close(cache.cast(), PDL_ACCESS_SHARE_LOCK as i32);
                 sift_pdl_pg_mem_end(val_buf.as_mut_ptr().cast())?;
                 match res {
                     Ok(v) => ok = v,
@@ -192,17 +193,32 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftHostLookupBeginForIndexArgs {
+    pub index: *mut sift_abi::HostRel,
+    pub ncols: c_int,
+    pub _decl: *const c_void,
+    pub view: *mut CDerivedListBuildView,
+    pub int_card: *const u8,
+    pub rows: *const c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub owns_cache_out: *mut bool,
+    pub schema_out: *mut *const CColSchema,
+    pub row_card_out: *mut *mut u8,
+}
 pub unsafe fn sift_host_lookup_begin_for_index(
-    index: *mut sift_abi::HostRel,
-    ncols: c_int,
-    _decl: *const c_void,
-    view: *mut CDerivedListBuildView,
-    int_card: *const u8,
-    rows: *const c_void,
-    cx: *mut sift_abi::HostMemCtx,
-    owns_cache_out: *mut bool,
-    schema_out: *mut *const CColSchema,
-    row_card_out: *mut *mut u8,
+    SiftHostLookupBeginForIndexArgs {
+        index,
+        ncols,
+        _decl,
+        view,
+        int_card,
+        rows,
+        cx,
+        owns_cache_out,
+        schema_out,
+        row_card_out,
+    }: SiftHostLookupBeginForIndexArgs,
 ) -> *mut CDerivedListCache {
     unsafe {
         pg_call_val(|| {
@@ -443,7 +459,7 @@ pub(crate) unsafe fn sift_derived_cache_prepare_view(
     cx: *mut sift_abi::HostMemCtx,
 ) -> CDerivedListBuildView {
     unsafe {
-        let mut out = core::mem::zeroed::<CDerivedListBuildView>();
+        let mut out = <CDerivedListBuildView as FromZeros>::new_zeroed();
         pg_call(|| {
             out = derived_cache_prepare_view_rs(&*r, cx)?;
             Ok(())

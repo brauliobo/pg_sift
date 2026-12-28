@@ -16,6 +16,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 #[repr(transparent)]
 struct SyncEvalNode(CEvalNode);
 unsafe impl Sync for SyncEvalNode {}
@@ -46,7 +47,7 @@ pub(super) unsafe fn state_segment(
     unsafe {
         let slot = st.priv_segs.add(i);
         if (*slot).is_null() {
-            let entry = eval_dir_seg(st.dir, i as c_int);
+            let entry = eval_dir_seg(st.dir, i as i32);
             let mut seg = ptr::null_mut();
             status_ok(sift_rs_r3_seg_open(
                 st.index,
@@ -166,7 +167,7 @@ unsafe fn indexed_leaf(
             p,
             n,
             term.cast(),
-            (len as c_int) + n.textlen,
+            (len as i32) + n.textlen,
             at,
             ptr::null(),
             err,
@@ -221,7 +222,7 @@ unsafe fn relax_phrase(
             *leaf.add(i) = (*k).leaf;
             nk += 1;
         }
-        let and = en_make(p, EN_AND, nk as c_int, kids, err)?;
+        let and = en_make(p, EN_AND, nk as i32, kids, err)?;
         if !positions {
             return Ok(and);
         }
@@ -353,13 +354,7 @@ pub(super) unsafe fn relax(
                         (&raw const NOTHING_NODE.0).cast_mut()
                     });
                 }
-                en_make(
-                    p,
-                    if is_and { EN_AND } else { EN_OR },
-                    nk as c_int,
-                    kids,
-                    err,
-                )
+                en_make(p, if is_and { EN_AND } else { EN_OR }, nk as i32, kids, err)
             }
             SQ_TERM | SQ_PREFIX => {
                 let is_idx = if n.kind == SQ_TERM as i32 {
@@ -539,15 +534,27 @@ unsafe extern "C" fn expand_visit_cb(
         true
     }
 }
+pub(crate) struct ExpandBoundedRsArgs<'a0, 'a1, 'a2> {
+    pub(crate) p: &'a0 mut CSiftPlan,
+    pub(crate) l: &'a1 mut CEvalLeaf,
+    pub(crate) s: usize,
+    pub(crate) live_only: bool,
+    pub(crate) limit: c_int,
+    pub(crate) min_bound: c_int,
+    pub(crate) left_out: Option<&'a2 mut u8>,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn expand_bounded_rs(
-    p: &mut CSiftPlan,
-    l: &mut CEvalLeaf,
-    s: usize,
-    live_only: bool,
-    limit: c_int,
-    min_bound: c_int,
-    left_out: Option<&mut u8>,
-    err: *mut SiftErrBuf,
+    ExpandBoundedRsArgs {
+        p,
+        l,
+        s,
+        live_only,
+        limit,
+        min_bound,
+        left_out,
+        err,
+    }: ExpandBoundedRsArgs<'_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let seg = *p.seg.add(s);
@@ -571,7 +578,7 @@ pub(crate) unsafe fn expand_bounded_rs(
             status: SiftStatus::Ok,
         };
         if l.m.is_null() {
-            let mut info = core::mem::zeroed::<SiftTermInfo>();
+            let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
             let mut ok = false;
             status_ok(sift_rs_r3_seg_lookup(
                 seg,

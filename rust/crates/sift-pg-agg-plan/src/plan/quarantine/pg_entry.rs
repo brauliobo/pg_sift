@@ -336,7 +336,7 @@ pub unsafe extern "C" fn sift_qset_add(loc: *const RelFileLocator) {
 }
 /* ---- Quarantine host helpers & public APIs (replaces core_quarantine_pg.c) ---- */
 pub unsafe fn sift_quar_entries() -> c_int {
-    unsafe { core_limits()[2] as c_int }
+    unsafe { core_limits()[2] as i32 }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_quar_table() -> *mut c_void {

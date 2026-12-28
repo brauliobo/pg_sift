@@ -277,25 +277,45 @@ const fn pack_key(k: u64) -> u64 {
     ((k >> 16) << 9) | ((k & 0xffff) - 1)
 }
 
+#[derive(Debug)]
+pub struct WalkAccountTermArgs<'a0> {
+    pub ps: &'a0 mut CPartStats,
+    pub packed: bool,
+    pub fmt64: bool,
+    pub shared: usize,
+    pub len: usize,
+    pub flags: u8,
+    pub df: u32,
+    pub nnib: u32,
+    pub post_len: u64,
+    pub codec_len: u64,
+    pub pos_len: u64,
+    pub inline_k0: u64,
+    pub inline_k1: u64,
+    pub ng: u32,
+    pub nrows: u32,
+    pub fmt11_bytes: u64,
+}
 /// Accounts one term's storage bytes into `CPartStats` and optionally `CDfClassStats`.
-#[allow(clippy::too_many_arguments)]
 pub fn walk_account_term(
-    ps: &mut CPartStats,
-    packed: bool,
-    fmt64: bool,
-    shared: usize,
-    len: usize,
-    flags: u8,
-    df: u32,
-    nnib: u32,
-    post_len: u64,
-    codec_len: u64,
-    pos_len: u64,
-    inline_k0: u64,
-    inline_k1: u64,
-    ng: u32,
-    nrows: u32,
-    fmt11_bytes: u64,
+    WalkAccountTermArgs {
+        ps,
+        packed,
+        fmt64,
+        shared,
+        len,
+        flags,
+        df,
+        nnib,
+        post_len,
+        codec_len,
+        pos_len,
+        inline_k0,
+        inline_k1,
+        ng,
+        nrows,
+        fmt11_bytes,
+    }: WalkAccountTermArgs<'_>,
 ) {
     let df64 = u64::from(df);
     let pos = (flags & SIFT_TERM_POS) != 0;
@@ -579,19 +599,32 @@ pub(crate) const fn key_sb_blk(key: u64) -> usize {
     ((tid_blk(key) & ((SIFT_SB_PAGES as u32) - 1)) >> SIFT_BLK_SHIFT) as usize
 }
 
+#[derive(Debug)]
+pub struct VerifyLiveLegacyArgs<'a0, 'a1> {
+    pub nsb: u32,
+    pub live_npages: u32,
+    pub ndocs: u64,
+    pub lh_nsb: u32,
+    pub lh_ndead: u32,
+    pub dirty_bytes: &'a0 [u8],
+    pub live_bytes: &'a1 [u8],
+    pub dirty_flag: bool,
+}
 /// Validates legacy liveness bytes (`verify_live` in `src/bm25/bridge/walk.c`).
 /// Returns `Ok(())`, or `Err((code, live_count))`:
 /// `1` = header nsb/npages mismatch, `2` = trailing live bits set past `ndocs`,
 /// `3` = live + ndead != ndocs or dirty flag inconsistency.
 pub fn verify_live_legacy(
-    nsb: u32,
-    live_npages: u32,
-    ndocs: u64,
-    lh_nsb: u32,
-    lh_ndead: u32,
-    dirty_bytes: &[u8],
-    live_bytes: &[u8],
-    dirty_flag: bool,
+    VerifyLiveLegacyArgs {
+        nsb,
+        live_npages,
+        ndocs,
+        lh_nsb,
+        lh_ndead,
+        dirty_bytes,
+        live_bytes,
+        dirty_flag,
+    }: VerifyLiveLegacyArgs<'_, '_>,
 ) -> Result<(), (i32, u64)> {
     let start = ((8 + u64::from(nsb.div_ceil(8))) + 7) & !7;
     let payload = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
@@ -635,19 +668,33 @@ pub const fn verify_pos_record_meta(
     ckpt && tf_ok && dl_ok
 }
 
+#[derive(Debug)]
+pub struct VerifyGroupBoundsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub k1: f32,
+    pub b: f32,
+    pub avgdl: f32,
+    pub tids: &'a0 [u64],
+    pub tfs: &'a1 [u8],
+    pub dls: &'a2 [u16],
+    pub max_bound: u8,
+    pub grp_bound: u8,
+    pub blk_bound: &'a3 [u8; SIFT_BLKS_PER_SB],
+}
 /// Verifies every posting in a non-field group satisfies `tf > 0` and `ub <= {max, grp, blk}`
 /// (`walk_term` inner loop in `src/bm25/bridge/walk.c`).
 /// Returns `Ok(())` or `Err((bad_idx, bad_ub))`.
 pub fn verify_group_bounds(
-    k1: f32,
-    b: f32,
-    avgdl: f32,
-    tids: &[u64],
-    tfs: &[u8],
-    dls: &[u16],
-    max_bound: u8,
-    grp_bound: u8,
-    blk_bound: &[u8; SIFT_BLKS_PER_SB],
+    VerifyGroupBoundsArgs {
+        k1,
+        b,
+        avgdl,
+        tids,
+        tfs,
+        dls,
+        max_bound,
+        grp_bound,
+        blk_bound,
+    }: VerifyGroupBoundsArgs<'_, '_, '_, '_>,
 ) -> Result<(), (usize, u8)> {
     for j in 0..tids.len() {
         let tf = tfs[j];
@@ -660,17 +707,31 @@ pub fn verify_group_bounds(
     Ok(())
 }
 
+#[derive(Debug)]
+pub struct WalkFinalizePartsArgs<'a0> {
+    pub ps: &'a0 mut CPartStats,
+    pub docmap_off: u64,
+    pub docmap_len: u64,
+    pub dm_dir_off: u64,
+    pub dm_recs_end: u64,
+    pub dict_len: u64,
+    pub dictidx_len: u64,
+    pub dictroot_n: u64,
+    pub fst_bytes: u64,
+}
 /// Finalizes docmap/dict breakdown fields on `CPartStats` (`sift_seg_walk`).
 pub fn walk_finalize_parts(
-    ps: &mut CPartStats,
-    docmap_off: u64,
-    docmap_len: u64,
-    dm_dir_off: u64,
-    dm_recs_end: u64,
-    dict_len: u64,
-    dictidx_len: u64,
-    dictroot_n: u64,
-    fst_bytes: u64,
+    WalkFinalizePartsArgs {
+        ps,
+        docmap_off,
+        docmap_len,
+        dm_dir_off,
+        dm_recs_end,
+        dict_len,
+        dictidx_len,
+        dictroot_n,
+        fst_bytes,
+    }: WalkFinalizePartsArgs<'_>,
 ) {
     ps.docmap_attr = dm_dir_off.saturating_sub(dm_recs_end);
     ps.docmap_dir = (docmap_off + docmap_len).saturating_sub(dm_dir_off);

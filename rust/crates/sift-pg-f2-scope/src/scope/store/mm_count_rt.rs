@@ -1,8 +1,9 @@
 use super::hooks_exec::{sift_rs_f2b_mm_key_append, sift_rs_f2b_mm_raw_add_granule};
 use super::map_cells::{CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_rt::{
-    finalize_pick, for_each_map_granule, map_phys_of, phys_direct_triple, put_key_to_sink,
-    scan_map_granules, sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_possible, sift_f2b_hook_mm_sort,
+    FinalizePickArgs, finalize_pick, for_each_map_granule, map_phys_of, phys_direct_triple,
+    put_key_to_sink, scan_map_granules, sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_possible,
+    sift_f2b_hook_mm_sort,
 };
 use super::pg_leaf::sift_pg_mcxt_switch;
 use super::scan_rt::sift_f2b_hook_cursor_part_run;
@@ -26,6 +27,7 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_f2b_hook_mm_count(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
@@ -60,7 +62,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
             if k < 0 || vp < 0 {
                 continue;
             }
-            let mut m: CSiftScopeMapMeasure = core::mem::zeroed();
+            let mut m: CSiftScopeMapMeasure = FromZeros::new_zeroed();
             m.val_leaf = v as u16;
             m.key_leaf = key as u16;
             let mut inex = ppp < 0;
@@ -103,7 +105,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                     }
                 }
                 if !ok {
-                    let mut bad: CSiftScopeMapMeasure = core::mem::zeroed();
+                    let mut bad: CSiftScopeMapMeasure = FromZeros::new_zeroed();
                     bad.slot = u16::MAX;
                     bad.val_leaf = v as u16;
                     bad.key_leaf = key as u16;
@@ -157,7 +159,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                     err,
                     |g, want, eb| {
                         let mut gd = CSiftGranuleDesc::default();
-                        let mut gv: CGranuleView = core::mem::zeroed();
+                        let mut gv: CGranuleView = FromZeros::new_zeroed();
                         crate::check_status(sift_pg_granule_read_open(
                             p.rel,
                             part_ptr,
@@ -177,7 +179,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                         if ne > 0 {
                             let mut cds = vec![0u32; ne as usize];
                             let mut kn = vec![false; ne as usize];
-                            let mut gdct: CSiftGranuleDict = core::mem::zeroed();
+                            let mut gdct: CSiftGranuleDict = FromZeros::new_zeroed();
                             let mut got_codes = false;
                             crate::check_status(sift_pg_granule_str_codes(
                                 &gv,
@@ -217,7 +219,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                 }
             }
             if inex {
-                let mut bad: CSiftScopeMapMeasure = core::mem::zeroed();
+                let mut bad: CSiftScopeMapMeasure = FromZeros::new_zeroed();
                 bad.slot = u16::MAX;
                 bad.val_leaf = v as u16;
                 bad.key_leaf = key as u16;
@@ -241,7 +243,16 @@ pub(crate) unsafe fn sift_f2b_hook_mm_pick(
         crate::try_status!(sift_pg_mm_sort_finish_all(
             sort, &mut im, &mut ic, &mut n, err
         ));
-        finalize_pick(im, ic, n, ptr::null(), 0, st_ptr, c_ptr, ms_ptr);
+        finalize_pick(FinalizePickArgs {
+            im,
+            ic,
+            nitems: n,
+            pre_inex: ptr::null(),
+            npre: 0,
+            st_ptr,
+            c_ptr,
+            ms_ptr,
+        });
         sift_host_free(ic);
         sift_host_free(im);
         SiftStatus::Ok
@@ -311,7 +322,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
                     pre.push(v as u16);
                     continue;
                 }
-                let mut ent: CSiftScopeMapMeasure = core::mem::zeroed();
+                let mut ent: CSiftScopeMapMeasure = FromZeros::new_zeroed();
                 ent.val_leaf = v as u16;
                 ent.key_leaf = key as u16;
                 ptr::copy_nonoverlapping(dstr.cast::<u8>(), ent.key.as_mut_ptr(), dlen as usize);
@@ -320,16 +331,16 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
             }
         }
         if ok {
-            finalize_pick(
-                im.as_ptr(),
-                ic.as_ptr(),
-                im.len() as u32,
-                pre.as_ptr(),
-                pre.len() as u32,
+            finalize_pick(FinalizePickArgs {
+                im: im.as_ptr(),
+                ic: ic.as_ptr(),
+                nitems: im.len() as u32,
+                pre_inex: pre.as_ptr(),
+                npre: pre.len() as u32,
                 st_ptr,
                 c_ptr,
                 ms_ptr,
-            );
+            });
         }
         *ok_out = ok;
         SiftStatus::Ok
@@ -426,20 +437,33 @@ pub(crate) unsafe fn sift_f2b_hook_mm_part_exact(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftF2bHookMmGranuleElemsArgs<'a0, 'a1, 'a2> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) pt: *mut sift_pg_col::host::types::CSiftPart,
+    pub(crate) g: u32,
+    pub(crate) w: *const bool,
+    pub(crate) par: i32,
+    pub(crate) ch: i32,
+    pub(crate) no: &'a0 mut u32,
+    pub(crate) co: &'a1 mut *mut CSiftStrCell,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
-    rel: *mut HostRel,
-    pt: *mut sift_pg_col::host::types::CSiftPart,
-    g: u32,
-    w: *const bool,
-    par: i32,
-    ch: i32,
-    no: &mut u32,
-    co: &mut *mut CSiftStrCell,
-    err: &mut SiftErrBuf,
+    SiftF2bHookMmGranuleElemsArgs {
+        rel,
+        pt,
+        g,
+        w,
+        par,
+        ch,
+        no,
+        co,
+        err,
+    }: SiftF2bHookMmGranuleElemsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut gd = CSiftGranuleDesc::default();
-        let mut gv: CGranuleView = core::mem::zeroed();
+        let mut gv: CGranuleView = FromZeros::new_zeroed();
         crate::try_status!(sift_pg_granule_read_open(
             rel, pt, g, w, &mut gd, &mut gv, err
         ));

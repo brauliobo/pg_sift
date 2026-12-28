@@ -184,17 +184,30 @@ pub fn dict_scatter_keep(
     }
 }
 
+#[derive(Debug)]
+pub struct DictResolveTodoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub eidx: &'a0 [u32],
+    pub codes: &'a1 [u32],
+    pub valid0: Option<&'a2 [u64]>,
+    pub dict_n: u32,
+    pub codes_out: &'a3 mut [u32],
+    pub e0_valid: Option<&'a4 mut [u64]>,
+    pub seen: &'a5 mut [u8],
+    pub todo: &'a6 mut [u32],
+}
 /// Resolves `codes_out[0..m]`, optional `e0_valid`, and unique unseen `todo` dict codes (`dict_emit.c`).
 /// Returns `(ntodo, elem0_all_valid)`.
 pub fn dict_resolve_todo(
-    eidx: &[u32],
-    codes: &[u32],
-    valid0: Option<&[u64]>,
-    dict_n: u32,
-    codes_out: &mut [u32],
-    e0_valid: Option<&mut [u64]>,
-    seen: &mut [u8],
-    todo: &mut [u32],
+    DictResolveTodoArgs {
+        eidx,
+        codes,
+        valid0,
+        dict_n,
+        codes_out,
+        e0_valid,
+        seen,
+        todo,
+    }: DictResolveTodoArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> (usize, bool) {
     let m = eidx.len();
     let mut e0v = e0_valid;

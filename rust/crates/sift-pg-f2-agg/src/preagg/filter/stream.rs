@@ -53,7 +53,7 @@ pub unsafe fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: *const H
                 continue;
             }
             let mut fc = CFcolInfo::default();
-            crate::abi_readers::fcol_at(fr.spec, c as c_int, &mut fc);
+            crate::abi_readers::fcol_at(fr.spec, c as i32, &mut fc);
             let vtype = if d == -2 {
                 if fc.agg_class == SAGG_C_TEXT {
                     SVEC_STRVIEW
@@ -157,7 +157,7 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
                 continue;
             }
             let mut fc = CFcolInfo::default();
-            crate::abi_readers::fcol_at(fr.spec, c as c_int, &mut fc);
+            crate::abi_readers::fcol_at(fr.spec, c as i32, &mut fc);
             let vp = fr.vec.add(c);
             ptr::write_bytes((*vp).valid, 0, VEC_WORDS);
             crate::abi_readers::star_gather_col(
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
         } else {
             ptr::null()
         };
-        sift_f2e_pg_group_update_cells_prov(
+        sift_f2e_pg_group_update_cells_prov(SiftF2ePgGroupUpdateCellsProvArgs {
             g,
             n,
             keys,
@@ -207,8 +207,8 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
             acc,
             eval_mask,
             agg_mode,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+            err: SiftErrBuf::uninit_header().as_mut_ptr(),
+        });
     }
 }
 pub unsafe fn sift_agg_preagg_dist_to(
@@ -245,7 +245,7 @@ pub unsafe fn sift_agg_preagg_dist_to(
         } else {
             ptr::null_mut()
         };
-        sift_f2e_pg_group_dist_cells_prov(
+        sift_f2e_pg_group_dist_cells_prov(SiftF2ePgGroupDistCellsProvArgs {
             g,
             agg,
             n,
@@ -253,7 +253,7 @@ pub unsafe fn sift_agg_preagg_dist_to(
             v,
             argvec,
             eval_mask,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+            err: SiftErrBuf::uninit_header().as_mut_ptr(),
+        });
     }
 }

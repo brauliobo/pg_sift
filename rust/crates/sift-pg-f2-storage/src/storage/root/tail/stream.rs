@@ -10,18 +10,19 @@ use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
+use sift_pg_base::zero::FromZeros;
 struct SourceGuard {
     cur: CSiftSourceCursor,
     highest: u32,
 }
 impl SourceGuard {
     fn begin(e: *const SiftPartitionEntry) -> Self {
-        let mut cur: CSiftSourceCursor = unsafe { zeroed() };
+        let mut cur: CSiftSourceCursor = FromZeros::new_zeroed();
         unsafe { sift_source_begin(&mut cur, e) };
         Self { cur, highest: 0 }
     }
@@ -39,7 +40,7 @@ impl SourceGuard {
         for i in 0..(self.cur.depth as usize) {
             hi = hi.max(self.cur.deltas[i].block);
         }
-        let reads = self.cur.reads as c_int;
+        let reads = self.cur.reads as i32;
         unsafe { sift_source_close(&mut self.cur) };
         self.cur.image = ptr::null_mut();
         (hi, reads)
@@ -67,15 +68,28 @@ impl Drop for RelistGuard {
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftF2s3TailMfStreamPartlistTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub rel: *mut HostRel,
+    pub e: *const CSiftPartitionEntry,
+    pub offset: c_int,
+    pub max_parts: c_int,
+    pub parts_out: &'a0 mut *mut CSiftPartDesc,
+    pub n_out: &'a1 mut c_int,
+    pub highest_out: &'a2 mut u32,
+    pub reads_out: &'a3 mut c_int,
+}
 pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    offset: c_int,
-    max_parts: c_int,
-    parts_out: &mut *mut CSiftPartDesc,
-    n_out: &mut c_int,
-    highest_out: &mut u32,
-    reads_out: &mut c_int,
+    SiftF2s3TailMfStreamPartlistTryArgs {
+        rel,
+        e,
+        offset,
+        max_parts,
+        parts_out,
+        n_out,
+        highest_out,
+        reads_out,
+    }: SiftF2s3TailMfStreamPartlistTryArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *parts_out = ptr::null_mut();
@@ -83,7 +97,7 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
         *highest_out = 0;
         *reads_out = 0;
         let rem = if (*e).nparts > offset.max(0) as u32 {
-            ((*e).nparts - offset.max(0) as u32) as c_int
+            ((*e).nparts - offset.max(0) as u32) as i32
         } else {
             0
         };
@@ -96,13 +110,13 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
         let mut n = 0usize;
         let mut guard = SourceGuard::begin(e.cast());
         let mut blk = guard.cur.next;
-        let mut page: CSiftSourcePage = zeroed();
+        let mut page: CSiftSourcePage = FromZeros::new_zeroed();
         while source_next_inner(rel, e.cast(), &mut guard.cur, &mut page)? {
             if blk != INVALID_BLOCK_NUMBER {
                 guard.highest = guard.highest.max(blk);
             }
             for i in 0..(page.n as usize) {
-                if ((page.first + i as u32) as c_int) < offset || (n as c_int) >= max_parts {
+                if ((page.first + i as u32) as i32) < offset || (n as i32) >= max_parts {
                     continue;
                 }
                 if n == cap {
@@ -127,7 +141,7 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
         }
         let (hi, reads) = guard.finish();
         *parts_out = parts;
-        *n_out = n as c_int;
+        *n_out = n as i32;
         *highest_out = hi;
         *reads_out = reads;
         Ok(())
@@ -155,7 +169,7 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
         if now.part_id == (*e).part_id && now.key_lo == (*e).key_lo && cur_ver == version {
             guard.batch = batch_begin_inner(rel, &now, version, key_sig)?;
             let mut sguard = SourceGuard::begin(&now);
-            let mut page: CSiftSourcePage = zeroed();
+            let mut page: CSiftSourcePage = FromZeros::new_zeroed();
             while source_next_inner(rel, &now, &mut sguard.cur, &mut page)? {
                 for i in 0..(page.n as usize) {
                     let part = &page.parts[i];
@@ -217,7 +231,7 @@ pub unsafe fn tail_dv_copy_rs(
                         );
                     }
                 }
-                sift_f2_pg_newlog_write_try(rel, blks.as_ptr(), imgs.as_ptr(), nb as c_int)?;
+                sift_f2_pg_newlog_write_try(rel, blks.as_ptr(), imgs.as_ptr(), nb as i32)?;
             }
             Ok(())
         })

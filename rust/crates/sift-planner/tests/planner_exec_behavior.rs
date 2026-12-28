@@ -1,5 +1,6 @@
 use sift_planner::analytical_plan::{
-    FormatLackCode, single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm,
+    FormatLackCode, SingleFormatLacksArgs, single_adjust_dead_dim_cost, single_format_lacks,
+    single_prune_share_ppm,
 };
 use sift_planner::distinct_du64g::Du64GCore;
 use sift_planner::distinct_tiered::{
@@ -17,14 +18,14 @@ use sift_planner::join::exec::SIFT_ASOF_ACT_DONE;
 use sift_planner::join::exec::SIFT_ASOF_ACT_ERR_DIM_ORDER;
 use sift_planner::join::exec::SIFT_ASOF_ACT_ERR_FACT_ORDER;
 use sift_planner::join::exec::SIFT_ASOF_BACKWARD;
-use sift_planner::join::exec::asof_match_arrays;
 use sift_planner::join::exec::asof_probe_begin;
-use sift_planner::join::exec::asof_probe_step;
 use sift_planner::join::exec::jpar_buf_append;
 use sift_planner::join::exec::jpar_buf_cap;
 use sift_planner::join::exec::jpar_next_rec;
 use sift_planner::join::exec::jpar_worker_budget;
 use sift_planner::join::exec::series_expand;
+use sift_planner::join::exec::{AsofMatchArraysArgs, asof_match_arrays};
+use sift_planner::join::exec::{AsofProbeStepArgs, asof_probe_step};
 use sift_planner::join::order_plan::JOIN_KIND_HASH;
 use sift_planner::join::order_plan::JOIN_KIND_MERGE;
 use sift_planner::join::order_plan::JOIN_KIND_NEST;
@@ -33,21 +34,23 @@ use sift_planner::join::order_plan::PG_JOIN_LEFT;
 use sift_planner::join::order_plan::PG_JOIN_RIGHT;
 use sift_planner::join::order_plan::TdEmptyKind;
 use sift_planner::join::order_plan::join_side_whole;
-use sift_planner::join::order_plan::td_classify_above_join;
 use sift_planner::join::order_plan::td_schedule_dims;
 use sift_planner::join::order_plan::topo_sort_main_dims;
+use sift_planner::join::order_plan::{TdClassifyAboveJoinArgs, td_classify_above_join};
 use sift_planner::star_run_plan::{
-    StarDimRunInfo, StarPassDim, star_budget, star_dim_budget, star_filters_fact, star_guards_ok,
-    star_in_keys_budget, star_joins_none, star_next_pass, star_order_build_dims, star_pass_mode,
-    star_scan_end_masks,
+    StarDimBudgetArgs, StarDimRunInfo, StarFiltersFactArgs, StarJoinsNoneArgs,
+    StarOrderBuildDimsArgs, StarPassDim, star_budget, star_dim_budget, star_filters_fact,
+    star_guards_ok, star_in_keys_budget, star_joins_none, star_next_pass, star_order_build_dims,
+    star_pass_mode, star_scan_end_masks,
 };
 use sift_planner::tourn_sched::{
     STOK_GRANULE, SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec,
     TieEffect, TournamentCore, Verdict, best_of,
 };
 use sift_planner::unnest_exec::{
-    CSiftUnnestCursor, SIFT_UNNEST_NONE, unnest_any, unnest_count_bits, unnest_count_codes,
-    unnest_elem_mask, unnest_expand, unnest_int_cells, unnest_semi, unnest_weights,
+    CSiftUnnestCursor, SIFT_UNNEST_NONE, UnnestCountCodesArgs, UnnestExpandArgs, UnnestSemiArgs,
+    UnnestWeightsArgs, unnest_any, unnest_count_bits, unnest_count_codes, unnest_elem_mask,
+    unnest_expand, unnest_int_cells, unnest_semi, unnest_weights,
 };
 
 #[test]
@@ -180,7 +183,19 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
     let mut pidx = [0u32; 8];
     let mut eidx = [0u32; 8];
     let n = unnest_expand(
-        3, &offsets, None, None, None, None, true, &mut cur, &mut pidx, &mut eidx, None,
+        3,
+        &offsets,
+        None,
+        None,
+        None,
+        None,
+        UnnestExpandArgs {
+            left: true,
+            cur: &mut cur,
+            parent_idx: &mut pidx,
+            elem_idx: &mut eidx,
+            fallback: None,
+        },
     );
     assert_eq!(n, 5);
     assert_eq!(&pidx[..5], &[0, 0, 1, 2, 2]);
@@ -188,13 +203,36 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
 
     let mut wt = [0u32; 3];
     assert_eq!(
-        unnest_weights(3, &offsets, None, None, None, None, true, &mut wt, None),
+        unnest_weights(
+            3,
+            &offsets,
+            None,
+            None,
+            None,
+            None,
+            UnnestWeightsArgs {
+                left: true,
+                weight: &mut wt,
+                fallback: None
+            }
+        ),
         5
     );
     assert_eq!(wt, [2, 1, 2]);
     let mut hit = [0u64; 1];
     assert_eq!(
-        unnest_semi(3, &offsets, None, None, None, None, &mut hit, None),
+        unnest_semi(
+            3,
+            &offsets,
+            None,
+            None,
+            None,
+            None,
+            UnnestSemiArgs {
+                hit_out: &mut hit,
+                fallback: None
+            }
+        ),
         2
     );
     let mut tout = [0u64; 1];
@@ -217,17 +255,17 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
     assert_eq!(unnest_count_bits(Some(&[0b1011]), 0, 4), 3);
 
     let mut cells_cnt = [0u64; 8];
-    unnest_count_codes(
-        &[0, 1, 0, 1],
-        None,
-        None,
-        None,
-        0,
-        None,
-        0,
-        4,
-        &mut cells_cnt,
-    );
+    unnest_count_codes(UnnestCountCodesArgs {
+        code0: &[0, 1, 0, 1],
+        valid0: None,
+        code1: None,
+        valid1: None,
+        ncodes1: 0,
+        sel: None,
+        lo: 0,
+        hi: 4,
+        cells: &mut cells_cnt,
+    });
     assert_eq!((cells_cnt[1], cells_cnt[2]), (2, 2));
 
     let mut raw_cells = [
@@ -251,16 +289,16 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
         ..AsofCursor::default()
     };
     assert_eq!(asof_probe_begin(&mut acur, 1, false, 10, false).0, 1);
-    let (rc, h, _) = asof_probe_step(
-        &mut acur,
-        &[1, 1, 2],
-        &[5, 12, 1],
-        &[100, 200, 300],
-        None,
-        None,
-        1,
-        10,
-    );
+    let (rc, h, _) = asof_probe_step(AsofProbeStepArgs {
+        cur: &mut acur,
+        dim_keys: &[1, 1, 2],
+        dim_ts: &[5, 12, 1],
+        dim_tags: &[100, 200, 300],
+        key_valid: None,
+        ts_valid: None,
+        key: 1,
+        ts: 10,
+    });
     assert_eq!(rc, SIFT_ASOF_ACT_DONE);
     assert!(h.found && h.tag == 100 && h.ts == 5);
     assert_eq!(
@@ -276,25 +314,35 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
         ..AsofCursor::default()
     };
     assert_eq!(
-        asof_probe_step(&mut acur_bad, &[2, 1], &[1, 1], &[1, 2], None, None, 2, 10).0,
+        asof_probe_step(AsofProbeStepArgs {
+            cur: &mut acur_bad,
+            dim_keys: &[2, 1],
+            dim_ts: &[1, 1],
+            dim_tags: &[1, 2],
+            key_valid: None,
+            ts_valid: None,
+            key: 2,
+            ts: 10
+        })
+        .0,
         SIFT_ASOF_ACT_ERR_DIM_ORDER
     );
 
     let mut ahits = [CSiftAsofHit::default(); 2];
-    asof_match_arrays(
-        CSiftAsofSpec {
+    asof_match_arrays(AsofMatchArraysArgs {
+        spec: CSiftAsofSpec {
             dir: SIFT_ASOF_BACKWARD,
             strict: false,
         },
-        &[1, 1, 2],
-        &[5, 15, 20],
-        &[10, 20, 30],
-        &[1, 2],
-        &[10, 10],
-        None,
-        None,
-        &mut ahits,
-    );
+        dim_keys: &[1, 1, 2],
+        dim_ts: &[5, 15, 20],
+        dim_tags: &[10, 20, 30],
+        fact_keys: &[1, 2],
+        fact_ts: &[10, 10],
+        key_valid: None,
+        ts_valid: None,
+        hits: &mut ahits,
+    });
     assert!(ahits[0].found && ahits[0].tag == 10 && !ahits[1].found);
 
     // Series expand + Jpar framing

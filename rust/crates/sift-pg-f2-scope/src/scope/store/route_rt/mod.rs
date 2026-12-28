@@ -5,7 +5,8 @@ use super::caches::{CSiftScopeSpan, sift_cache_cx_bytes};
 use super::cur_rt::{sift_f2s_readiness, sift_f2s_schema_matches};
 use super::ent_rt::sift_f2s_parts_new;
 use super::hot_cache::{
-    register_pin_cache_kind, sift_cache_adopt, sift_cache_commit, sift_cache_delete_context,
+    RegisterPinCacheKindArgs, register_pin_cache_kind, sift_cache_adopt, sift_cache_commit,
+    sift_cache_delete_context,
 };
 use super::named_parts::sift_f2s_named_parts;
 use super::pack_open::CSiftManifestScopeRef;
@@ -14,8 +15,8 @@ use super::pg_leaf::{
     sift_pg_part_read_sec_bytes,
 };
 use super::route_reader::{
-    sift_rs_f2b_route_reader_bind, sift_rs_f2b_route_reader_free, sift_rs_f2b_route_reader_open,
-    sift_rs_f2b_route_reader_read,
+    SiftRsF2bRouteReaderOpenArgs, sift_rs_f2b_route_reader_bind, sift_rs_f2b_route_reader_free,
+    sift_rs_f2b_route_reader_open, sift_rs_f2b_route_reader_read,
 };
 use super::scan_storage::CSiftScopeStorage;
 use super::slot_abi::{
@@ -54,6 +55,7 @@ use sift_f2_wire::page::crc32c;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 mod member_router;
 pub use self::member_router::*;
 pub(super) const ROUTE_META_CACHE_SLOTS: usize = 8;
@@ -74,6 +76,7 @@ pub(super) struct RouteMetaSlot {
     meta: SiftScopeMetaC,
     reader: *mut c_void,
 }
+sift_pg_base::from_zeros!(RouteMetaSlot);
 pub(super) use crate::f2::scope::store::members_scan_rt::CColVal;
 pub(crate) use crate::shared::CColPred;
 pub(crate) use sift_pg_f2_storage::host::CScopeRouter;
@@ -88,8 +91,7 @@ use crate::scope::store::rt::{
     sift_pg_horizon_vac_end as sift_pg_w4_horizon_end, sift_pg_w5b_part_l0_head,
     sift_pg_w5b_part_open,
 };
-#[inline]
-unsafe fn sift_scope_rmask_build(
+struct RouteRmaskBuildArgs {
     m: *const SiftScopeMetaC,
     keys: *const i64,
     nkeys: u32,
@@ -98,6 +100,19 @@ unsafe fn sift_scope_rmask_build(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     span: *const CSiftScopeSpan,
     mask: *mut SiftScopeReadMaskC,
+}
+#[inline]
+unsafe fn sift_scope_rmask_build(
+    RouteRmaskBuildArgs {
+        m,
+        keys,
+        nkeys,
+        changed,
+        nchanged,
+        src,
+        span,
+        mask,
+    }: RouteRmaskBuildArgs,
 ) {
     unsafe {
         crate::f2::cube::api_build::sift_scope_rmask_build(
@@ -187,13 +202,13 @@ pub(super) unsafe extern "C" fn route_bytes_cb(ctx: *mut c_void) -> usize {
     unsafe { sift_pin_cache_bytes(ctx) }
 }
 pub(super) fn with_route_cache<R>(f: impl FnOnce(&mut RouteCacheState) -> R) -> R {
-    unsafe {
+    {
         ROUTE_CACHE.with(|cell| {
             let mut opt = cell.borrow_mut();
             let st = opt.get_or_insert_with(|| {
                 let mut slots: Box<[RouteMetaSlot; ROUTE_META_CACHE_SLOTS]> =
-                    Box::new(core::mem::zeroed());
-                let mut pool: Box<SiftPinCache> = Box::new(core::mem::zeroed());
+                    Box::new(FromZeros::new_zeroed());
+                let mut pool: Box<SiftPinCache> = Box::new(FromZeros::new_zeroed());
                 pool.slots = slots.as_mut_ptr().cast();
                 pool.stride = size_of::<RouteMetaSlot>();
                 pool.n = ROUTE_META_CACHE_SLOTS as i32;
@@ -213,8 +228,10 @@ pub(super) fn with_route_cache<R>(f: impl FnOnce(&mut RouteCacheState) -> R) -> 
                     Some(route_evict_all_cb),
                     Some(route_bytes_cb),
                     ptr::null_mut(),
-                    (&raw mut *st.pool).cast(),
-                    Some(route_inval_cb),
+                    RegisterPinCacheKindArgs {
+                        ctx: (&raw mut *st.pool).cast(),
+                        invalidator: Some(route_inval_cb),
+                    },
                 );
             }
             f(st)
@@ -320,7 +337,7 @@ pub(super) unsafe fn route_meta_acquire(
             sift_pg_w5b_part_open(rel, sref.header_blk, sref.meta_gen, &mut part, eb)
         })
     };
-    let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
+    let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
     let mut reader: *mut c_void = ptr::null_mut();
     let mut ok = false;
     let sec = unsafe { sift_pg_w5a_part_section(part, SEC_SCOPE_HDR) };
@@ -328,18 +345,18 @@ pub(super) unsafe fn route_meta_acquire(
         let (mut ro_ok, mut rawlen, mut handle) = (false, 0u64, ptr::null_mut::<c_void>());
         unsafe {
             crate::pg_result(rel, || {
-                sift_rs_f2b_route_reader_open(
+                sift_rs_f2b_route_reader_open(SiftRsF2bRouteReaderOpenArgs {
                     rel,
                     part,
-                    sec.cast(),
-                    (*sec).len,
-                    route_read_sec_cb,
-                    sift_pg_w5b_colz_zstd_decomp,
-                    route_crc_cb,
-                    &mut ro_ok,
-                    &mut rawlen,
-                    &mut handle,
-                )
+                    sec: sec.cast(),
+                    sec_len: (*sec).len,
+                    read_sec: route_read_sec_cb,
+                    zstd_decomp: sift_pg_w5b_colz_zstd_decomp,
+                    crc32c: route_crc_cb,
+                    ok_out: &mut ro_ok,
+                    rawlen_out: &mut rawlen,
+                    handle_out: &mut handle,
+                })
             });
         }
         if ro_ok {
@@ -456,15 +473,27 @@ pub(super) unsafe extern "C" fn timed_head(arg: *mut c_void, gidx: u32, h: *mut 
         member_head(arg, gidx, h);
     }
 }
+pub(crate) struct SiftF2sReadMaskArgs {
+    pub(crate) p: *mut CScopeParts,
+    pub(crate) m: *const SiftScopeMetaC,
+    pub(crate) keys: *const i64,
+    pub(crate) nkeys: u32,
+    pub(crate) changed: *const i64,
+    pub(crate) nchanged: u32,
+    pub(crate) span: *const CSiftScopeSpan,
+    pub(crate) mask: *mut SiftScopeReadMaskC,
+}
 pub(crate) unsafe fn sift_f2s_read_mask(
-    p: *mut CScopeParts,
-    m: *const SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    changed: *const i64,
-    nchanged: u32,
-    span: *const CSiftScopeSpan,
-    mask: *mut SiftScopeReadMaskC,
+    SiftF2sReadMaskArgs {
+        p,
+        m,
+        keys,
+        nkeys,
+        changed,
+        nchanged,
+        span,
+        mask,
+    }: SiftF2sReadMaskArgs,
 ) {
     unsafe {
         let src = CScopeGranSourceFull {
@@ -481,16 +510,16 @@ pub(crate) unsafe fn sift_f2s_read_mask(
             member_mask: ptr::null(),
             part_preagg: ptr::null(),
         };
-        sift_scope_rmask_build(
+        sift_scope_rmask_build(crate::scope::store::route_rt::RouteRmaskBuildArgs {
             m,
             keys,
             nkeys,
             changed,
             nchanged,
-            (&raw const src).cast(),
+            src: (&raw const src).cast(),
             span,
             mask,
-        );
+        });
         sift_pg_w5b_xs_mask((*mask).kept);
     }
 }
@@ -563,7 +592,7 @@ pub(super) unsafe fn with_scope_meta(
     };
     let old = unsafe { sift_pg_mcxt_switch(scratch) };
     let mut plan_raw = ptr::null();
-    let mut local_slot: RouteMetaSlot = unsafe { core::mem::zeroed() };
+    let mut local_slot: RouteMetaSlot = FromZeros::new_zeroed();
     let mut slot: *mut RouteMetaSlot = ptr::null_mut();
     let mut pin = ptr::null_mut();
     unsafe {

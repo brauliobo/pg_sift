@@ -1,6 +1,6 @@
 use crate::admin::{
-    sift_rs_cache_stats, sift_rs_col_projection_filter_served, sift_rs_col_projection_index_sql,
-    sift_rs_shared_memory,
+    SiftRsColProjectionIndexSqlArgs, sift_rs_cache_stats, sift_rs_col_projection_filter_served,
+    sift_rs_col_projection_index_sql, sift_rs_shared_memory,
 };
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FMT_KNOWN,
@@ -343,7 +343,7 @@ unsafe fn sql_conn_state(
             if run_st == SiftStatus::Ok {
                 nulls[0] = !jc_b1;
                 nulls[1] = !jc_b1;
-                why = jc_i1 as c_int;
+                why = jc_i1 as i32;
                 lin = jc_u1;
                 recs = jc_u2;
             }
@@ -566,15 +566,17 @@ unsafe fn sql_proj_index_sql(
         let flt_s = sift_pg_base::try_status!(value, crate::common::arg_cstr_opt(fcinfo, 4, err));
         let mut out_sql = ptr::null_mut();
         crate::try_status!(sift_rs_col_projection_index_sql(
-            idx_name,
-            sift_cpg_arg_oid(fcinfo, 1),
-            leaves,
-            n,
-            opt_s,
-            flt_s,
-            sift_cpg_arg_bool(fcinfo, 5),
-            &mut out_sql,
-            err,
+            SiftRsColProjectionIndexSqlArgs {
+                index_name: idx_name,
+                source_oid: sift_cpg_arg_oid(fcinfo, 1),
+                leaves,
+                nleaves: n,
+                options: opt_s,
+                filter: flt_s,
+                concurrently: sift_cpg_arg_bool(fcinfo, 5),
+                out_sql: &mut out_sql,
+                err
+            }
         ));
         crate::pg_prim::cstr_to_text_z(out_sql, out, err)
     }

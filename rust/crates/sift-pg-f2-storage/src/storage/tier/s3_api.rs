@@ -6,7 +6,7 @@ use crate::f2::storage::tier::io::{CTierBackend, CTierListing, CTierObjInfo, CTi
 use crate::f2::storage::tier::s3::{
     sift_rs_s3_del, sift_rs_s3_get, sift_rs_s3_get_batch, sift_rs_s3_head, sift_rs_s3_put,
 };
-use crate::f2::storage::tier::s3_multi::sift_rs_s3_multipart;
+use crate::f2::storage::tier::s3_multi::{SiftRsS3MultipartArgs, sift_rs_s3_multipart};
 use crate::f2::storage::tier::s3_open::{
     sift_r3_s3_async_cancel, sift_r3_s3_async_step, sift_r3_s3_async_submit, sift_r3_s3_close,
     sift_rs_s3_async_pop, sift_rs_s3_list,
@@ -88,7 +88,18 @@ unsafe extern "C" fn s3_multipart_c(
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
     unsafe {
-        pg_global::result(|| sift_rs_s3_multipart(be, key, src, crc, sha, info, err, &mut rc));
+        pg_global::result(|| {
+            sift_rs_s3_multipart(SiftRsS3MultipartArgs {
+                be,
+                key,
+                src,
+                crc_out: crc,
+                sha_out: sha,
+                info,
+                tier_err: err,
+                rc_out: &mut rc,
+            })
+        });
     }
     rc
 }

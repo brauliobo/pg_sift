@@ -2,9 +2,9 @@ use crate::analyze::sift_analyze_stemmer;
 use crate::consts::{ERR_INVALID_PARAM, SIFT_STEM_TS};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::index_access::host::system::{
-    Bm25aLexRes, bm25a_palloc_try, bm25a_ts_cache_room, bm25a_ts_cache_tick,
-    bm25a_ts_config_lenmap_try, bm25a_ts_dict_count_try, bm25a_ts_dict_lexize_try,
-    bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
+    Bm25aLexRes, Bm25aTsDictLexizeTryArgs, bm25a_palloc_try, bm25a_ts_cache_room,
+    bm25a_ts_cache_tick, bm25a_ts_config_lenmap_try, bm25a_ts_dict_count_try,
+    bm25a_ts_dict_lexize_try, bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
 };
 use crate::index_access::{pg_call, pg_ereport};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -176,16 +176,16 @@ fn lexize_pg(cfg: u32, tok_type: c_int, input: &[u8]) -> Result<(c_int, Vec<u8>)
     for d in 0..ndicts {
         let mut res = Bm25aLexRes::default();
         unsafe {
-            bm25a_ts_dict_lexize_try(
+            bm25a_ts_dict_lexize_try(Bm25aTsDictLexizeTryArgs {
                 cfg,
                 tok_type,
-                d,
-                cur.as_ptr(),
-                cur.len() as c_int,
-                buf.as_mut_ptr(),
-                buf.len() as c_int,
-                &mut res,
-            )
+                dict_idx: d,
+                w: cur.as_ptr(),
+                len: cur.len() as i32,
+                out_buf: buf.as_mut_ptr(),
+                out_cap: buf.len() as i32,
+                res_out: &mut res,
+            })
         }?;
         match res.status {
             0 => continue,
@@ -206,7 +206,7 @@ fn lexize_pg(cfg: u32, tok_type: c_int, input: &[u8]) -> Result<(c_int, Vec<u8>)
 }
 fn stem_uncached(cfg: u32, word: &mut [u8]) -> Result<c_int, SiftError> {
     let Some(tok_type) = classify_word(word) else {
-        return Ok(word.len() as c_int);
+        return Ok(word.len() as i32);
     };
     let lenmap = bm25a_ts_config_lenmap_try(cfg)?;
     if lenmap <= tok_type {
@@ -217,9 +217,9 @@ fn stem_uncached(cfg: u32, word: &mut [u8]) -> Result<c_int, SiftError> {
         return Ok(rc);
     }
     if out.len() > SIFT_MAX_TERM_BYTES || out.len() > word.len().max(SIFT_MAX_TERM_BYTES) {
-        Ok(word.len() as c_int)
+        Ok(word.len() as i32)
     } else {
-        Ok(out.len() as c_int)
+        Ok(out.len() as i32)
     }
 }
 fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> {
@@ -238,7 +238,7 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
                         Some(stemmed) => {
                             let dst = opt_slice_mut(w.cast::<u8>(), stemmed.len());
                             dst.copy_from_slice(stemmed);
-                            Ok(stemmed.len() as c_int)
+                            Ok(stemmed.len() as i32)
                         }
                     };
                 }
@@ -267,7 +267,7 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
         } else {
             let dst = opt_slice_mut(w.cast::<u8>(), out.len());
             dst.copy_from_slice(&out);
-            (out.len() as c_int, Some(Some(out.into_boxed_slice())))
+            (out.len() as i32, Some(Some(out.into_boxed_slice())))
         };
         if let Some(entry_val) = store_val {
             let mut cache = TS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
                     if !out_ptr.is_null() {
                         *out_ptr = map.add(val_off);
                     }
-                    sift_pg_base::guard::write_opt(out_len, val_len as c_int);
+                    sift_pg_base::guard::write_opt(out_len, val_len as i32);
                     return true;
                 }
             }

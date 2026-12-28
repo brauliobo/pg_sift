@@ -1,0 +1,60 @@
+//! All-zero initialization for C-ABI records.
+
+use core::mem::MaybeUninit;
+
+/// Types whose all-zero byte pattern is a valid value.
+///
+/// Zeroing covers padding, so records that are hashed or written byte for byte stay deterministic.
+///
+/// # Safety
+/// Every field must accept all-zero bytes: no references, function pointers outside `Option`, or
+/// enums without a zero discriminant.
+pub unsafe trait FromZeros: Sized {
+    #[inline(always)]
+    fn new_zeroed() -> Self {
+        // SAFETY: implementors guarantee that all-zero bytes are a valid value.
+        unsafe { MaybeUninit::zeroed().assume_init() }
+    }
+}
+
+/// Declares C-ABI records whose all-zero byte pattern is a valid value.
+#[macro_export]
+macro_rules! from_zeros {
+    ($($ty:ty),* $(,)?) => {
+        $(
+            // SAFETY: the record holds only integers, floats, bools, raw pointers, `Option` function
+            // pointers and other `FromZeros` records.
+            unsafe impl $crate::zero::FromZeros for $ty {}
+        )*
+    };
+}
+
+from_zeros!(
+    u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64, bool
+);
+
+// SAFETY: null is a valid raw pointer.
+unsafe impl<T> FromZeros for *const T {}
+// SAFETY: null is a valid raw pointer.
+unsafe impl<T> FromZeros for *mut T {}
+// SAFETY: every element accepts all-zero bytes.
+unsafe impl<T: FromZeros, const N: usize> FromZeros for [T; N] {}
+from_zeros!(sift_abi::ffi::CSiftColDef);
+from_zeros!(sift_abi::ffi::CSiftArrayLayout);
+from_zeros!(sift_abi::ffi::CSiftExtent);
+from_zeros!(sift_abi::ffi::CSiftManifestScopeRef);
+from_zeros!(sift_abi::ffi::CRelFileLocator);
+from_zeros!(sift_abi::ffi::CStringInfoData);
+from_zeros!(
+    sift_col_am::range::SiftBound,
+    sift_col_am::range::SiftRange,
+    sift_f2_derived::PartDesc,
+    sift_f2_manifest::SiftColDeltaAnchor,
+    sift_f2_manifest::SiftPartDesc,
+    sift_f2_manifest::SiftPartitionEntry,
+    sift_f2_manifest::wire::SiftColMetaPageData,
+    sift_f2_preagg::PreaggCubeDesc,
+    sift_f2_wire::cost_est::NativeOrderCol,
+);
+from_zeros!(sift_abi::ffi::CItemPointerData);
+from_zeros!(sift_abi::ffi::CSiftGranuleDesc);

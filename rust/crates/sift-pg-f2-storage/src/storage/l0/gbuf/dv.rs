@@ -20,7 +20,8 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{
-    DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older, dv_part_takes_delta,
+    DvCovMatchesArgs, DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older,
+    dv_part_takes_delta,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result_out;
@@ -115,16 +116,16 @@ fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(
         *pin.dv_blk() = snap.dv_blk;
         *pin.dv_len() = len;
         if *pin.dv_cov_valid()
-            && !dv_cov_matches(
-                true,
-                *pin.dv_cov_gen(),
-                *pin.dv_cov_blk(),
-                *pin.dv_cov_len(),
-                snap.dv_gen,
-                snap.dv_blk,
-                len,
-                true,
-            )
+            && !dv_cov_matches(DvCovMatchesArgs {
+                valid: true,
+                cov_gen: *pin.dv_cov_gen(),
+                cov_blk: *pin.dv_cov_blk(),
+                cov_len: *pin.dv_cov_len(),
+                d_gen: snap.dv_gen,
+                d_blk: snap.dv_blk,
+                cur_len: len,
+                check_len: true,
+            })
         {
             if !(*pin.dv_cov_bits()).is_null() {
                 scope_free(*pin.dv_cov_bits());
@@ -214,16 +215,16 @@ fn pin_dv_cov_clean(
             if cur_len == p_len {
                 let clean = {
                     *pin.dv_current() = true;
-                    if dv_cov_matches(
-                        cov_valid,
+                    if dv_cov_matches(DvCovMatchesArgs {
+                        valid: cov_valid,
                         cov_gen,
                         cov_blk,
                         cov_len,
-                        d_snap.dv_gen,
-                        d_snap.dv_blk,
+                        d_gen: d_snap.dv_gen,
+                        d_blk: d_snap.dv_blk,
                         cur_len,
-                        takes,
-                    ) {
+                        check_len: takes,
+                    }) {
                         let bits = raw_slice(*pin.dv_cov_bits(), *pin.dv_cov_nwords() as usize);
                         dv_cov_granule_clean(bits, g)
                     } else {
@@ -237,16 +238,16 @@ fn pin_dv_cov_clean(
                 return Ok(false);
             }
         }
-        let mut need_cov = !dv_cov_matches(
-            cov_valid,
+        let mut need_cov = !dv_cov_matches(DvCovMatchesArgs {
+            valid: cov_valid,
             cov_gen,
             cov_blk,
             cov_len,
-            d_snap.dv_gen,
-            d_snap.dv_blk,
-            0,
-            false,
-        );
+            d_gen: d_snap.dv_gen,
+            d_blk: d_snap.dv_blk,
+            cur_len: 0,
+            check_len: false,
+        });
         if !need_cov && takes {
             let sl = if *have_slen {
                 *slen_out

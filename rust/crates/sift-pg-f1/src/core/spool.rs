@@ -8,6 +8,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 pub const SIFT_ESET_ROWS: u32 = 16_384;
 const SIFT_ESET_FANIN: usize = 64;
 const SIFT_ESET_LEVELS: usize = 4;
@@ -76,6 +77,7 @@ pub struct SiftEntSetC {
     pub sealed_run: *const SiftEntRunC,
     pub nsealed: u32,
 }
+sift_pg_base::from_zeros!(SiftEntSetC);
 /// C-ABI mirror of `SiftEntCur` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -96,6 +98,7 @@ pub struct SiftEntCurC {
     pub cnt: [u32; SIFT_ESET_FANIN],
     pub blk: *mut SiftEntC,
 }
+sift_pg_base::from_zeros!(SiftEntCurC);
 /// C-ABI mirror of `SiftEntSrc` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -105,6 +108,7 @@ pub struct SiftEntSrcC {
     pub cur: SiftEntCurC,
     pub innulls: bool,
 }
+sift_pg_base::from_zeros!(SiftEntSrcC);
 fn ent_sort(a: &mut [SiftEntC]) {
     sift_host::sort::sort_unstable_by(&mut a[..], &mut |x, y| {
         x.key.cmp(&y.key).then_with(|| x.code.cmp(&y.code))
@@ -373,9 +377,9 @@ fn ecur_close(c: *mut SiftEntCurC) {
     }
 }
 fn eset_merge_runs(s: &mut SiftEntSetC, run: *const SiftEntRunC, k: u32) -> SiftEntRunC {
-    let mut cur = core::mem::MaybeUninit::<SiftEntCurC>::zeroed();
-    ecur_open_runs(cur.as_mut_ptr(), s.cxt, run, k);
-    let c = unsafe { cur.assume_init_mut() };
+    let mut cur: SiftEntCurC = FromZeros::new_zeroed();
+    ecur_open_runs(&raw mut cur, s.cxt, run, k);
+    let c = &mut cur;
     let mut out = vec![SiftEntC::default(); SIFT_ESET_BLOCK];
     let mut ro = runout_begin(s);
     loop {

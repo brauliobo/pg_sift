@@ -2,12 +2,12 @@ use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::caches::CSiftScopeSpan;
 use super::super::cur_rt::{
-    sift_f2s_cfg_deltas_clear, sift_f2s_deltas_clear, sift_f2s_pair_edits,
+    SiftF2sPairEditsArgs, sift_f2s_cfg_deltas_clear, sift_f2s_deltas_clear, sift_f2s_pair_edits,
     sift_f2s_route_deltas_clear,
 };
 use super::super::io_api::{
-    sift_scope_member_mask_multi, sift_scope_pck2_cursor_lookup, sift_scope_pck2_cursor_open,
-    sift_scope_route_members_keys,
+    SiftScopeRouteMembersKeysArgs, sift_scope_member_mask_multi, sift_scope_pck2_cursor_lookup,
+    sift_scope_pck2_cursor_open, sift_scope_route_members_keys,
 };
 use super::super::mem_replace::sift_f2s_mem_leaf;
 use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_switch};
@@ -159,15 +159,28 @@ pub(super) unsafe fn build_router_with(
     }
     out
 }
+#[derive(Debug)]
+pub struct SiftF2ScopeBuildRouterStorageArgs {
+    pub storage_ptr: *const CSiftScopeStorage,
+    pub ord: i32,
+    pub snap: *mut sift_abi::HostSnap,
+    pub keys: *const i64,
+    pub nkeys: u32,
+    pub km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub span_ptr: *const CSiftScopeSpan,
+    pub mcxt: *mut sift_abi::HostMemCtx,
+}
 pub unsafe fn sift_f2_scope_build_router_storage(
-    storage_ptr: *const CSiftScopeStorage,
-    ord: i32,
-    snap: *mut sift_abi::HostSnap,
-    keys: *const i64,
-    nkeys: u32,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    span_ptr: *const CSiftScopeSpan,
-    mcxt: *mut sift_abi::HostMemCtx,
+    SiftF2ScopeBuildRouterStorageArgs {
+        storage_ptr,
+        ord,
+        snap,
+        keys,
+        nkeys,
+        km,
+        span_ptr,
+        mcxt,
+    }: SiftF2ScopeBuildRouterStorageArgs,
 ) -> *mut CScopeRouter {
     unsafe {
         build_router_with(storage_ptr, ord, snap, mcxt, |st, store, plan, m, mask| {
@@ -225,21 +238,30 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                 &cfg,
                 !(*span).all,
                 (*plan).manifest_version,
-            ) || !sift_f2s_pair_edits(
-                (*st).summaries.cast(),
+            ) || !sift_f2s_pair_edits(SiftF2sPairEditsArgs {
+                rel: (*st).summaries.cast(),
                 ord,
                 m,
                 snap,
                 keys,
                 nkeys,
                 km,
-                &mut changed,
-                &mut nchanged,
-            ) {
+                out: &mut changed,
+                nout: &mut nchanged,
+            }) {
                 return false;
             }
             if nchanged == 0 {
-                sift_scope_rmask_build(m, keys, nkeys, ptr::null(), 0, ptr::null(), span, mask);
+                sift_scope_rmask_build(crate::scope::store::route_rt::RouteRmaskBuildArgs {
+                    m,
+                    keys,
+                    nkeys,
+                    changed: ptr::null(),
+                    nchanged: 0,
+                    src: ptr::null(),
+                    span,
+                    mask,
+                });
             } else {
                 let mut heap = ptr::null_mut();
                 if sift_f2s_mem_leaf((*(*store).schema).cols.add(cfg.member_leaf as usize).cast()) {
@@ -249,7 +271,16 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                 if p.is_null() {
                     return false;
                 }
-                sift_f2s_read_mask(p, m, keys, nkeys, changed, nchanged, span, mask);
+                sift_f2s_read_mask(SiftF2sReadMaskArgs {
+                    p,
+                    m,
+                    keys,
+                    nkeys,
+                    changed,
+                    nchanged,
+                    span,
+                    mask,
+                });
                 if heap != rel {
                     sift_pg_w4_table_close_nolock(heap.cast());
                 }
@@ -258,15 +289,28 @@ pub unsafe fn sift_f2_scope_build_router_storage(
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftF2ScopeBuildRouterArgs {
+    pub rel: *mut HostRel,
+    pub ord: i32,
+    pub snap: *mut sift_abi::HostSnap,
+    pub keys: *const i64,
+    pub nkeys: u32,
+    pub km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub span: *const CSiftScopeSpan,
+    pub mcxt: *mut sift_abi::HostMemCtx,
+}
 pub unsafe fn sift_f2_scope_build_router(
-    rel: *mut HostRel,
-    ord: i32,
-    snap: *mut sift_abi::HostSnap,
-    keys: *const i64,
-    nkeys: u32,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    span: *const CSiftScopeSpan,
-    mcxt: *mut sift_abi::HostMemCtx,
+    SiftF2ScopeBuildRouterArgs {
+        rel,
+        ord,
+        snap,
+        keys,
+        nkeys,
+        km,
+        span,
+        mcxt,
+    }: SiftF2ScopeBuildRouterArgs,
 ) -> *mut CScopeRouter {
     let st = CSiftScopeStorage {
         base: rel.cast(),
@@ -275,7 +319,18 @@ pub unsafe fn sift_f2_scope_build_router(
         build: core::ptr::null_mut(),
         publication_cost: 0,
     };
-    unsafe { sift_f2_scope_build_router_storage(&st, ord, snap, keys, nkeys, km, span, mcxt) }
+    unsafe {
+        sift_f2_scope_build_router_storage(SiftF2ScopeBuildRouterStorageArgs {
+            storage_ptr: &st,
+            ord,
+            snap,
+            keys,
+            nkeys,
+            km,
+            span_ptr: span,
+            mcxt,
+        })
+    }
 }
 pub(super) struct RouteProbeCtx {
     edits: *mut SiftScopePairMapC,
@@ -327,15 +382,28 @@ pub(super) unsafe fn route_ckpt_lookup_cb(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftF2ScopeProbeMembersArgs {
+    pub storage_ptr: *const CSiftScopeStorage,
+    pub ord: i32,
+    pub snap: *mut sift_abi::HostSnap,
+    pub keys: *const i64,
+    pub nkeys: u32,
+    pub members: *const i64,
+    pub nmembers: u32,
+    pub keep: *mut bool,
+}
 pub unsafe fn sift_f2_scope_probe_members(
-    storage_ptr: *const CSiftScopeStorage,
-    ord: i32,
-    snap: *mut sift_abi::HostSnap,
-    keys: *const i64,
-    nkeys: u32,
-    members: *const i64,
-    nmembers: u32,
-    keep: *mut bool,
+    SiftF2ScopeProbeMembersArgs {
+        storage_ptr,
+        ord,
+        snap,
+        keys,
+        nkeys,
+        members,
+        nmembers,
+        keep,
+    }: SiftF2ScopeProbeMembersArgs,
 ) -> bool {
     if nkeys == 0 || nmembers == 0 {
         if nmembers > 0 {
@@ -360,17 +428,17 @@ pub unsafe fn sift_f2_scope_probe_members(
                 let mut cfg = CScopeCfgFull::default();
                 sift_f2s_storage_cfg(st, store, ord, &mut cfg);
                 let (mut changed, mut nchanged) = (ptr::null_mut::<i64>(), 0u32);
-                if !sift_f2s_pair_edits(
-                    (*st).summaries.cast(),
+                if !sift_f2s_pair_edits(SiftF2sPairEditsArgs {
+                    rel: (*st).summaries.cast(),
                     ord,
                     m,
                     snap,
                     keys,
                     nkeys,
-                    ptr::null_mut(),
-                    &mut changed,
-                    &mut nchanged,
-                ) {
+                    km: ptr::null_mut(),
+                    out: &mut changed,
+                    nout: &mut nchanged,
+                }) {
                     return;
                 }
                 let mut edits: *mut SiftScopePairMapC = ptr::null_mut();
@@ -467,16 +535,16 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
             let (mut keys, mut keyless) = (ptr::null_mut::<i64>(), ptr::null_mut::<i64>());
             let (mut nkeys, mut nkeyless) = (0u32, 0u32);
             let mut multi = [0u64; 5];
-            sift_scope_route_members_keys(
-                m.cast(),
+            sift_scope_route_members_keys(SiftScopeRouteMembersKeysArgs {
+                m: m.cast(),
                 members,
                 nmembers,
-                &mut keys,
-                &mut nkeys,
-                multi.as_mut_ptr().cast(),
-                &mut keyless,
-                &mut nkeyless,
-            );
+                keys: &mut keys,
+                nkeys: &mut nkeys,
+                multi: multi.as_mut_ptr().cast(),
+                keyless: &mut keyless,
+                nkeyless: &mut nkeyless,
+            });
             if nkeyless == 0 {
                 sift_scope_rmask_members(&*m, keys, nkeys, ptr::null(), 0, ptr::null(), mask);
             } else {

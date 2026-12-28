@@ -60,16 +60,18 @@ pub fn route_exact_share_memo(
         cache_epoch = memo.2;
         max_entries = guc_snapshot()?.3;
         use_cache = true;
-        if let Some(ex) = route_exact_cache_get_rs(
-            cache_epoch,
-            max_entries,
-            inval,
-            cid,
-            relid,
-            summary_oid,
-            ord,
-            k,
-        ) {
+        if let Some(ex) =
+            route_exact_cache_get_rs(crate::plan::scope::options::RouteExactCacheGetRsArgs {
+                cache_epoch,
+                max_entries,
+                inval,
+                cid,
+                relid,
+                summary_oid,
+                ord,
+                keys: k,
+            })
+        {
             return Ok(ex);
         }
     }
@@ -107,7 +109,7 @@ pub fn route_exact_share_memo(
     let _ = cat::index_close(summary, PG_LOCK_ACCESS_SHARE)?;
     let _ = cat::source_close(rel, u64::from(is_table))?;
     if use_cache {
-        route_exact_cache_put_rs(
+        route_exact_cache_put_rs(crate::plan::scope::options::RouteExactCachePutRsArgs {
             cache_epoch,
             max_entries,
             inval,
@@ -115,21 +117,34 @@ pub fn route_exact_share_memo(
             relid,
             summary_oid,
             ord,
-            k,
+            keys: k,
             exact,
-        );
+        });
     }
     Ok(exact)
 }
+#[derive(Debug)]
+pub struct RouteShareSummaryArgs {
+    pub ops: *const c_void,
+    pub relid: u32,
+    pub is_table: bool,
+    pub summary_oid: u32,
+    pub ord: i32,
+    pub keys: *const c_void,
+    pub member_col: i32,
+    pub join_share: f64,
+}
 pub fn route_share_summary(
-    ops: *const c_void,
-    relid: u32,
-    is_table: bool,
-    summary_oid: u32,
-    ord: i32,
-    keys: *const c_void,
-    member_col: i32,
-    join_share: f64,
+    RouteShareSummaryArgs {
+        ops,
+        relid,
+        is_table,
+        summary_oid,
+        ord,
+        keys,
+        member_col,
+        join_share,
+    }: RouteShareSummaryArgs,
 ) -> Result<f64, SiftError> {
     ROUTE_WHY.with(|c| c.set(0));
     ROUTE_USED_JOIN_SHARE.with(|c| c.set(false));
@@ -171,18 +186,20 @@ pub fn route_share_summary(
             cache_epoch = memo.2;
             max_entries = guc_snapshot()?.3;
             use_cache = true;
-            if let Some((cs, cw, cj)) = route_share_cache_get_rs(
-                cache_epoch,
-                max_entries,
-                inval,
-                cid,
-                relid,
-                summary_oid,
-                ord,
-                member_col,
-                k_slice,
-                jsbp,
-            ) {
+            if let Some((cs, cw, cj)) =
+                route_share_cache_get_rs(crate::plan::scope::options::RouteShareCacheGetRsArgs {
+                    cache_epoch,
+                    max_entries,
+                    inval,
+                    cid,
+                    relid,
+                    summary_oid,
+                    ord,
+                    member_col,
+                    keys: k_slice,
+                    jsbp,
+                })
+            {
                 if !kptr.is_null() && kptr != stack.as_mut_ptr() {
                     pg_free(kptr.cast())?;
                 }
@@ -270,7 +287,7 @@ pub fn route_share_summary(
         }
         if use_cache {
             let wc = route_why_code(ROUTE_WHY.with(Cell::get) as *const c_char);
-            route_share_cache_put_rs(
+            route_share_cache_put_rs(crate::plan::scope::options::RouteShareCachePutRsArgs {
                 cache_epoch,
                 max_entries,
                 inval,
@@ -279,12 +296,12 @@ pub fn route_share_summary(
                 summary_oid,
                 ord,
                 member_col,
-                k_slice,
+                keys: k_slice,
                 jsbp,
                 share,
-                wc,
-                used_join,
-            );
+                why_code: wc,
+                used_join_share: used_join,
+            });
         }
         if !kptr.is_null() && kptr != stack.as_mut_ptr() {
             pg_free(kptr.cast())?;
@@ -313,16 +330,16 @@ pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const c_void, join_
                 let is_table = ((ap.2 >> 32) & 1) != 0;
                 let mut shares = [1.0f64; SIFT_AGG_SCOPE_ROUTES_MAX + 1];
                 let mut ns = 1usize;
-                shares[0] = route_share_summary(
-                    u2p(ap.1),
+                shares[0] = route_share_summary(RouteShareSummaryArgs {
+                    ops: u2p(ap.1),
                     relid,
                     is_table,
-                    r_mut.summary_oid,
-                    r_mut.ord,
-                    r_mut.keys,
-                    r_mut.member_col,
+                    summary_oid: r_mut.summary_oid,
+                    ord: r_mut.ord,
+                    keys: r_mut.keys,
+                    member_col: r_mut.member_col,
                     join_share,
-                )?;
+                })?;
                 let wc = route_why_code(ROUTE_WHY.with(Cell::get) as *const c_char);
                 let mut cur = r_mut.next;
                 while !cur.is_null() && ns <= SIFT_AGG_SCOPE_ROUTES_MAX {
@@ -330,16 +347,16 @@ pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const c_void, join_
                     shares[ns] = if nr.share >= 0.0 {
                         nr.share
                     } else {
-                        route_share_summary(
-                            u2p(ap.1),
+                        route_share_summary(RouteShareSummaryArgs {
+                            ops: u2p(ap.1),
                             relid,
                             is_table,
-                            nr.summary_oid,
-                            nr.ord,
-                            nr.keys,
-                            nr.member_col,
-                            -1.0,
-                        )?
+                            summary_oid: nr.summary_oid,
+                            ord: nr.ord,
+                            keys: nr.keys,
+                            member_col: nr.member_col,
+                            join_share: -1.0,
+                        })?
                     };
                     ns += 1;
                     cur = nr.next;
@@ -509,16 +526,16 @@ pub unsafe extern "C" fn sift_agg_scope_route_attach(p: *mut c_void) {
                             if !has_rp {
                                 let relid = ap0.2 as u32;
                                 let is_tab = ((ap0.2 >> 32) & 1) != 0;
-                                let share = route_share_summary(
-                                    u2p(ap0.1),
+                                let share = route_share_summary(RouteShareSummaryArgs {
+                                    ops: u2p(ap0.1),
                                     relid,
-                                    is_tab,
-                                    summary,
+                                    is_table: is_tab,
+                                    summary_oid: summary,
                                     ord,
                                     keys,
-                                    i32::from(fatt),
-                                    -1.0,
-                                )?;
+                                    member_col: i32::from(fatt),
+                                    join_share: -1.0,
+                                })?;
                                 let d0 = scope_pg::relation_base(b as usize as *mut c_void)?;
                                 let d3 = scope_pg::relation_shape(b as usize as *mut c_void)?;
                                 let joined = (d3.0 & 1) == 0
@@ -693,15 +710,17 @@ pub unsafe extern "C" fn sift_agg_scope_route_attach(p: *mut c_void) {
                                 )?[0] as usize
                                     as *mut c_void;
                                 let nm = route_members(
-                                    sc_ptr,
-                                    u2p(ap0.3),
-                                    u2p(ap1[0]),
-                                    dim,
-                                    u2p(ap1[1]),
-                                    fa,
-                                    ords.as_mut_ptr(),
-                                    sums.as_mut_ptr(),
-                                    SIFT_AGG_SCOPE_ROUTES_MAX as i32,
+                                    crate::plan::scope::keys_cube::keys::RouteMembersArgs {
+                                        scope: sc_ptr,
+                                        root: u2p(ap0.3),
+                                        fact: u2p(ap1[0]),
+                                        dim,
+                                        ix: u2p(ap1[1]),
+                                        fact_att: fa,
+                                        ords: ords.as_mut_ptr(),
+                                        summaries: sums.as_mut_ptr(),
+                                        cap: SIFT_AGG_SCOPE_ROUTES_MAX as i32,
+                                    },
                                 )?;
                                 if nm > 0 {
                                     let d0 = scope_pg::relation_base(dim)?;

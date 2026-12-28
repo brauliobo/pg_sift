@@ -15,17 +15,17 @@ pub unsafe fn sift_r3_bs_needs_unique_sort_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::build::bl::bl_op_bool(
-            1,
-            4,
-            2,
-            0,
-            bs.cast_mut().cast(),
-            ptr::null_mut(),
-            2,
+        crate::f2::storage::build::bl::bl_op_bool(crate::f2::storage::build::bl::BlOpBoolArgs {
+            op: 1,
+            k: 4,
+            s: 2,
+            i2: 0,
+            p0: bs.cast_mut().cast(),
+            p1: ptr::null_mut(),
+            out_idx: 2,
             out,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_r3_bs_dsa_alloc_try(
@@ -92,17 +92,17 @@ pub unsafe fn sift_r3_bs_fuse_can_begin_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::build::bl::bl_op_bool(
-            1,
-            5,
-            0,
-            0,
-            index.cast(),
-            ptr::null_mut(),
-            2,
+        crate::f2::storage::build::bl::bl_op_bool(crate::f2::storage::build::bl::BlOpBoolArgs {
+            op: 1,
+            k: 5,
+            s: 0,
+            i2: 0,
+            p0: index.cast(),
+            p1: ptr::null_mut(),
+            out_idx: 2,
             out,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_r3_bs_fuse_begin_try(
@@ -145,17 +145,17 @@ pub unsafe fn sift_r3_bs_fuse_decide_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::build::bl::bl_op_bool(
-            1,
-            5,
-            4,
-            npart,
-            fuse,
-            sc.cast_mut(),
-            3,
-            ok_out,
+        crate::f2::storage::build::bl::bl_op_bool(crate::f2::storage::build::bl::BlOpBoolArgs {
+            op: 1,
+            k: 5,
+            s: 4,
+            i2: npart,
+            p0: fuse,
+            p1: sc.cast_mut(),
+            out_idx: 3,
+            out: ok_out,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_r3_bs_fuse_attach_try(
@@ -233,15 +233,28 @@ pub unsafe fn sift_r3_bs_preagg_begin_try(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftR3BsPreaggAddGranuleTryArgs<'a0> {
+    pub pa: *mut c_void,
+    pub g: u32,
+    pub gcols: *const CColIn,
+    pub cnt: c_int,
+    pub dicts: *const *const c_void,
+    pub enc_len: u64,
+    pub ok_out: &'a0 mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_bs_preagg_add_granule_try(
-    pa: *mut c_void,
-    g: u32,
-    gcols: *const CColIn,
-    cnt: c_int,
-    dicts: *const *const c_void,
-    enc_len: u64,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftR3BsPreaggAddGranuleTryArgs {
+        pa,
+        g,
+        gcols,
+        cnt,
+        dicts,
+        enc_len,
+        ok_out,
+        err,
+    }: SiftR3BsPreaggAddGranuleTryArgs<'_>,
 ) -> SiftStatus {
     let _ = err;
     unsafe {

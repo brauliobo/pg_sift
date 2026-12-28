@@ -1,7 +1,7 @@
 use crate::scope::store::chunk::part_plan::{
-    CScopeKeyLayout, CScopeStreamSeg, CSiftScopeSecEntry, KeyBin, L2_ROOT_SIZE, PlanItem, SecPlan,
-    SlotTarget, ceil_div_u64, emit_byte_split, emit_footer_split, emit_key_bin, footer_rec_size,
-    le_i64, le_u32, le_u64, plan_stream_items, raw_read, read_footer_meta_inner,
+    CScopeKeyLayout, CScopeStreamSeg, CSiftScopeSecEntry, EmitByteSplitArgs, KeyBin, L2_ROOT_SIZE,
+    PlanItem, SecPlan, SlotTarget, ceil_div_u64, emit_byte_split, emit_footer_split, emit_key_bin,
+    footer_rec_size, le_i64, le_u32, le_u64, plan_stream_items, raw_read, read_footer_meta_inner,
     sift_f2b_hook_preserve_check,
 };
 use crate::scope::store::{
@@ -15,15 +15,27 @@ use sift_f2_scope_store::chunk_wire::{
 };
 use sift_host::SiftError;
 const EXCL_FOOTER_SIZE: u64 = 48;
+pub(crate) struct SiftRsF2bReadFooterMetaArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) obj: *const CSiftScopeSection,
+    pub(crate) e: *const CSiftScopeSecEntry,
+    pub(crate) rec_size: u32,
+    pub(crate) nrec: &'a0 mut u32,
+    pub(crate) recs_off: &'a1 mut u64,
+    pub(crate) pool_len: &'a2 mut u64,
+    pub(crate) off64: *mut bool,
+    pub(crate) ok_out: &'a3 mut bool,
+}
 pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
-    obj: *const CSiftScopeSection,
-    e: *const CSiftScopeSecEntry,
-    rec_size: u32,
-    nrec: &mut u32,
-    recs_off: &mut u64,
-    pool_len: &mut u64,
-    off64: *mut bool,
-    ok_out: &mut bool,
+    SiftRsF2bReadFooterMetaArgs {
+        obj,
+        e,
+        rec_size,
+        nrec,
+        recs_off,
+        pool_len,
+        off64,
+        ok_out,
+    }: SiftRsF2bReadFooterMetaArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ent = *e;
@@ -42,18 +54,33 @@ pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
         Ok(())
     }
 }
+pub(crate) struct SiftRsF2bPartitionStreamExArgs<'a0> {
+    pub(crate) kl_ptr: *const CScopeKeyLayout,
+    pub(crate) dir_ptr: &'a0 [CSiftScopeSecEntry],
+    pub(crate) _nsec: u32,
+    pub(crate) stream_start: u64,
+    pub(crate) stream_end: u64,
+    pub(crate) target: u16,
+    pub(crate) max_raw: u64,
+    pub(crate) stable: bool,
+    pub(crate) split_footers: bool,
+    pub(crate) segs_ptr: *mut CScopeStreamSeg,
+    pub(crate) nsegs_out: *mut u16,
+}
 pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
-    kl_ptr: *const CScopeKeyLayout,
-    dir_ptr: &[CSiftScopeSecEntry],
-    _nsec: u32,
-    stream_start: u64,
-    stream_end: u64,
-    target: u16,
-    max_raw: u64,
-    stable: bool,
-    split_footers: bool,
-    segs_ptr: *mut CScopeStreamSeg,
-    nsegs_out: *mut u16,
+    SiftRsF2bPartitionStreamExArgs {
+        kl_ptr,
+        dir_ptr,
+        _nsec,
+        stream_start,
+        stream_end,
+        target,
+        max_raw,
+        stable,
+        split_footers,
+        segs_ptr,
+        nsegs_out,
+    }: SiftRsF2bPartitionStreamExArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if stream_end <= stream_start {
@@ -123,9 +150,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                 stream_len,
                 ceil_div_u64(stream_len, eff_max) as u32,
                 eff_max,
-                0,
-                0,
-                false,
+                EmitByteSplitArgs::new(0, 0, false),
             );
             *nsegs_out = n;
             return Ok(());
@@ -154,9 +179,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                     stream_len,
                     ceil_div_u64(stream_len, eff_max) as u32,
                     eff_max,
-                    0,
-                    0,
-                    false,
+                    EmitByteSplitArgs::new(0, 0, false),
                 );
                 *nsegs_out = n;
                 return Ok(());
@@ -275,9 +298,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                         stream_len,
                         ceil_div_u64(stream_len, cap_limit) as u32,
                         cap_limit,
-                        0,
-                        0,
-                        false,
+                        EmitByteSplitArgs::new(0, 0, false),
                     );
                     *nsegs_out = n;
                     return Ok(());
@@ -327,9 +348,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                             kb.b1 - kb.b0,
                             kb.slots,
                             eff_max,
-                            kb.k0,
-                            kb.k1,
-                            true,
+                            EmitByteSplitArgs::new(kb.k0, kb.k1, true),
                         );
                     } else {
                         nsegs = emit_key_bin(&kl, plan, &kb, segs, nsegs)?;
@@ -346,9 +365,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                     plan.span_end - plan.sec.off,
                     plan.chunks,
                     eff_max,
-                    0,
-                    0,
-                    false,
+                    EmitByteSplitArgs::new(0, 0, false),
                 );
             }
         }
@@ -386,20 +403,22 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
             let mut key_first = 0u32;
             let mut key_count = 0u32;
             let found = crate::scope::store::chunk::part_pack::sift_scope_chunk_next_reusable_keys(
-                obj,
-                old,
-                hot,
-                &mut ref_i,
-                &mut chunk_k,
-                selected.as_ptr(),
-                cursor,
-                end_limit,
-                false,
-                &mut k,
-                &mut len,
-                &mut dst,
-                &mut key_first,
-                &mut key_count,
+                crate::scope::store::chunk::part_pack::SiftScopeChunkNextReusableKeysArgs {
+                    obj,
+                    old,
+                    hot,
+                    ref_i: &mut ref_i,
+                    chunk_k: &mut chunk_k,
+                    selected: selected.as_ptr(),
+                    cursor,
+                    limit: end_limit,
+                    skip_empty: false,
+                    k_out: &mut k,
+                    len_out: &mut len,
+                    dst_out: &mut dst,
+                    key_first_out: &mut key_first,
+                    key_count_out: &mut key_count,
+                },
             );
             if !found {
                 break;

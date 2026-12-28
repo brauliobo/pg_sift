@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod exports;
 pub use self::exports::sift_rs_f2a_sbld_emit;
 use super::*;
@@ -36,10 +37,10 @@ unsafe fn build_end_emit(
             pfree((*v.homes).runs.cast::<c_void>());
             (*v.homes).runs = ptr::null_mut();
         }
-        let mut em = MaybeUninit::<SiftEmitC>::zeroed();
-        let mut base_bins = MaybeUninit::<SiftScopeBaseBinsC>::zeroed();
+        let mut em: SiftEmitC = FromZeros::new_zeroed();
+        let mut base_bins: SiftScopeBaseBinsC = FromZeros::new_zeroed();
         let em = {
-            let p = em.assume_init_mut();
+            let p = &mut em;
             p.hdr.scope_ord = sp.scope_ord;
             p.map_meas = sp.map_meas;
             let mut bin_meas = sp.shape.bin_meas;
@@ -49,15 +50,10 @@ unsafe fn build_end_emit(
                     bin_meas = mm_and(bin_meas, mm_low_bits(u32::from(lm.entry[0].avg_slot)));
                 }
             }
-            sift_f2a_bld_base_bins_of(
-                bin_meas,
-                sp.bin_cut_ptr,
-                sp.map_meas,
-                base_bins.as_mut_ptr(),
-            );
-            let bb = base_bins.assume_init_ref();
+            sift_f2a_bld_base_bins_of(bin_meas, sp.bin_cut_ptr, sp.map_meas, &raw mut base_bins);
+            let bb = &base_bins;
             p.base_bins = if mm_any(bb.bin_meas) {
-                base_bins.as_ptr().cast::<c_void>()
+                (&raw const base_bins).cast::<c_void>()
             } else {
                 ptr::null()
             };
@@ -276,28 +272,28 @@ unsafe fn build_end_emit(
             let mut k = ptr::null_mut();
             let mut ev_nodes = zero_sec;
             let mut ev_n = 0u32;
-            status = end_next_key(
+            status = end_next_key(crate::cube::build_end::coalesce::EndNextKeyArgs {
                 b,
-                &v,
+                v: &v,
                 raw,
-                &l1_sec,
+                l1_sec: &l1_sec,
                 ki,
-                &mut n,
-                &mut ev_nodes,
-                &mut ev_n,
-                &mut k,
+                n: &mut n,
+                nodes: &mut ev_nodes,
+                nnodes: &mut ev_n,
+                k_out: &mut k,
                 err,
-            );
+            });
             if !status.is_ok() || k.is_null() {
                 sift_f2a_mcxt_switch(prev_cx);
                 break;
             }
-            let mut rec = MaybeUninit::<SiftKeyRecC>::zeroed();
-            let rec = rec.assume_init_mut();
-            let mut l2_years = MaybeUninit::<SiftScopeYearTableC>::zeroed();
-            let l2_years = l2_years.assume_init_mut();
-            let mut excl_rec = MaybeUninit::<SiftKeyExclC>::zeroed();
-            let excl_rec = excl_rec.assume_init_mut();
+            let mut rec: SiftKeyRecC = FromZeros::new_zeroed();
+            let rec = &mut rec;
+            let mut l2_years: SiftScopeYearTableC = FromZeros::new_zeroed();
+            let l2_years = &mut l2_years;
+            let mut excl_rec: SiftKeyExclC = FromZeros::new_zeroed();
+            let excl_rec = &mut excl_rec;
             let mut final_node = NodeRecC::default();
             let mut final_blk = StringInfoDataC::default();
             let mut has_final = false;
@@ -363,42 +359,36 @@ unsafe fn build_end_emit(
                 if evictions > 0 && raw_n > 1 {
                     let mut mtotal = 0u64;
                     status = emit_key_nodes_coalesced_stream(
-                        &v,
-                        &sp,
-                        st,
-                        &l1_sec,
-                        &ev_nodes,
-                        ev_n,
-                        if has_final {
-                            (&raw const final_node)
-                        } else {
-                            ptr::null()
+                        crate::cube::build_end::coalesce::EmitKeyNodesCoalescedStreamArgs {
+                            v: &v,
+                            sp: &sp,
+                            st,
+                            l1_sec: &l1_sec,
+                            ev_nodes: &ev_nodes,
+                            ev_n,
+                            final_node: if has_final {
+                                (&raw const final_node)
+                            } else {
+                                ptr::null()
+                            },
+                            final_blk: if has_final { &final_blk } else { ptr::null() },
+                            pool_limit,
+                            remap,
+                            out_nnodes: &mut rec.nnodes,
+                            out_final: &mut final_g,
+                            out_member_total: &mut mtotal,
+                            err,
                         },
-                        if has_final { &final_blk } else { ptr::null() },
-                        pool_limit,
-                        remap,
-                        &mut rec.nnodes,
-                        &mut final_g,
-                        &mut mtotal,
-                        err,
                     );
                     rec.root.member_count = mtotal.min(u64::from(u32::MAX)) as u32;
                 } else {
                     let mut pending = has_final;
                     for j in 0..ev_n {
-                        let mut node = MaybeUninit::<NodeRecC>::zeroed();
-                        status = raw_node_at(
-                            &ev_nodes,
-                            ev_n,
-                            ptr::null(),
-                            j,
-                            node.assume_init_mut(),
-                            err,
-                        );
+                        let mut node: NodeRecC = FromZeros::new_zeroed();
+                        status = raw_node_at(&ev_nodes, ev_n, ptr::null(), j, &mut node, err);
                         if !status.is_ok() {
                             break;
                         }
-                        let node = node.assume_init();
                         if pending && node_ord(&node, &final_node) != Ordering::Less {
                             status = emit_node_direct(
                                 st,
@@ -678,27 +668,27 @@ unsafe fn build_end_emit(
                 return status;
             }
         }
-        let mut mp_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
+        let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mp_active = (*v.mpost).active;
         if mp_active {
-            status = sift_rs_f2a_scpool_init(mp_pool.as_mut_ptr(), v.run_cx, l1_lim, err);
+            status = sift_rs_f2a_scpool_init(&raw mut mp_pool, v.run_cx, l1_lim, err);
             if status.is_ok() {
-                sift_scpool_attach_budget(mp_pool.as_mut_ptr(), *v.pool_budget_ptr);
+                sift_scpool_attach_budget(&raw mut mp_pool, *v.pool_budget_ptr);
                 let pids = if *v.has_part_ids {
                     *v.part_ids_ptr
                 } else {
                     ptr::null()
                 };
-                status = sift_rs_f2a_mpost_finish_source(
-                    v.mpost,
-                    sp.source,
-                    *v.parts_ptr,
-                    pids,
-                    *v.nparts,
-                    mp_pool.as_mut_ptr(),
-                    &mut em.member_postings,
+                status = sift_rs_f2a_mpost_finish_source(SiftRsF2aMpostFinishSourceArgs {
+                    a: v.mpost,
+                    src: sp.source,
+                    parts: *v.parts_ptr,
+                    part_ids: pids,
+                    nparts: *v.nparts,
+                    out_pool: &raw mut mp_pool,
+                    out_sec: &mut em.member_postings,
                     err,
-                );
+                });
             }
             if !status.is_ok() {
                 sift_f2a_mcxt_switch(old_cx);
@@ -709,7 +699,7 @@ unsafe fn build_end_emit(
         status = sift_rs_f2a_emit_stream_finish(st, em, err);
         let mut eb_c = SiftErrBuf::default();
         if mp_active {
-            sift_scpool_close(mp_pool.as_mut_ptr());
+            sift_scpool_close(&raw mut mp_pool);
         }
         let _ = sift_rs_f2a_pcw_close(&raw mut out_pcw, &mut eb_c);
         let _ = sift_rs_f2a_pcw_close(v.pcw, &mut eb_c);

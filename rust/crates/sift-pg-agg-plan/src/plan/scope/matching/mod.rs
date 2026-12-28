@@ -53,24 +53,26 @@ pub fn plain_select(
         }
     }
     Ok(plain_select_flags_ok(
-        (q0[0] & 1) != 0,
-        has_resjunk,
-        (q2.0 & 1) != 0,
-        (q2.0 & 2) != 0,
-        (q2.0 & 32) != 0,
-        allow_sublinks,
-        (q2.0 & 4) != 0,
-        (q2.0 & 8) != 0,
-        q2.1 != 0,
-        !q1.3.is_null(),
-        q3.0 != 0,
-        q3.1 != 0,
-        !q1.1.is_null(),
-        q3.3 != 0,
-        !q1.2.is_null(),
-        q2.3 != 0,
-        allow_distinct,
-        !q1.0.is_null(),
+        sift_scope_plan::match_core::PlainSelectFlagsOkArgs {
+            is_select: (q0[0] & 1) != 0,
+            has_resjunk,
+            has_aggs: (q2.0 & 1) != 0,
+            has_win: (q2.0 & 2) != 0,
+            has_sublinks: (q2.0 & 32) != 0,
+            allow_sublinks,
+            has_srfs: (q2.0 & 4) != 0,
+            has_rls: (q2.0 & 8) != 0,
+            has_group: q2.1 != 0,
+            has_sort: !q1.3.is_null(),
+            has_limit: q3.0 != 0,
+            has_offset: q3.1 != 0,
+            has_cte: !q1.1.is_null(),
+            has_row_marks: q3.3 != 0,
+            has_having: !q1.2.is_null(),
+            has_distinct: q2.3 != 0,
+            allow_distinct,
+            has_setops: !q1.0.is_null(),
+        },
     ))
 }
 fn roles_of(q: u64, member_rel: i32, member: i16, key_rel: i32, key: i16) -> Result<u8, SiftError> {
@@ -580,18 +582,32 @@ pub fn match_union_inspect(
         b_second,
     ))
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct MatchUnionEvalArmsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub ctx: &'a0 mut UnionArmCtx,
+    pub legs: &'a1 [CSiftScopeLeg; 2],
+    pub swapped: bool,
+    pub nested: bool,
+    pub role_a_out: &'a2 mut u8,
+    pub role_b_out: &'a3 mut u8,
+    pub ka_out: &'a4 mut *mut c_void,
+    pub kb_out: &'a5 mut *mut c_void,
+    pub b_query_out: &'a6 mut *mut c_void,
+    pub why_out: &'a7 mut *const c_char,
+}
 pub fn match_union_eval_arms(
-    ctx: &mut UnionArmCtx,
-    legs: &[CSiftScopeLeg; 2],
-    swapped: bool,
-    nested: bool,
-    role_a_out: &mut u8,
-    role_b_out: &mut u8,
-    ka_out: &mut *mut c_void,
-    kb_out: &mut *mut c_void,
-    b_query_out: &mut *mut c_void,
-    why_out: &mut *const c_char,
+    MatchUnionEvalArmsArgs {
+        ctx,
+        legs,
+        swapped,
+        nested,
+        role_a_out,
+        role_b_out,
+        ka_out,
+        kb_out,
+        b_query_out,
+        why_out,
+    }: MatchUnionEvalArmsArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     if swapped {
         mem::swap(&mut ctx.a, &mut ctx.b);

@@ -7,12 +7,12 @@ use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
 use crate::leaves::access;
 use crate::pg_rs_call_out;
 use crate::scope::decl::{
-    SiftScopeLegC, sift_rs_scope_legs_find, sift_rs_scope_path_index, sift_rs_scope_resolve,
-    sift_rs_scope_stamp_key, sift_rs_scope_stamp_key_of,
+    SiftRsScopePathIndexArgs, SiftScopeLegC, sift_rs_scope_legs_find, sift_rs_scope_path_index,
+    sift_rs_scope_resolve, sift_rs_scope_stamp_key, sift_rs_scope_stamp_key_of,
 };
 use crate::scope::journal::{
-    SiftConnKeysC, SiftConnStampC, sift_rs_scope_changed, sift_rs_scope_has_journal,
-    sift_rs_scope_start, sift_rs_scope_take, sift_rs_scope_vouch,
+    SiftConnKeysC, SiftConnStampC, SiftRsScopeChangedArgs, sift_rs_scope_changed,
+    sift_rs_scope_has_journal, sift_rs_scope_start, sift_rs_scope_take, sift_rs_scope_vouch,
 };
 use crate::scope::make::{sift_rs_scope_journal_drop_unused, sift_rs_scope_journals_validate};
 use crate::scope::stale::{
@@ -69,11 +69,19 @@ pub unsafe extern "C" fn sift_scope_relation_index(
 ) -> u32 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0, |out| {
-            sift_rs_scope_path_index(heap, index, s, 0, rel, member, scope_key, out)
+            sift_rs_scope_path_index(SiftRsScopePathIndexArgs {
+                heap,
+                index,
+                spec: s,
+                path: 0,
+                rel_out: rel,
+                a_out: member,
+                b_out: scope_key,
+                bt_out: out,
+            })
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_scope_hop_index(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -85,7 +93,16 @@ pub unsafe extern "C" fn sift_scope_hop_index(
 ) -> u32 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0, |out| {
-            sift_rs_scope_path_index(heap, index, s, hop, rel, a, b, out)
+            sift_rs_scope_path_index(SiftRsScopePathIndexArgs {
+                heap,
+                index,
+                spec: s,
+                path: hop,
+                rel_out: rel,
+                a_out: a,
+                b_out: b,
+                bt_out: out,
+            })
         })
     }
 }
@@ -149,7 +166,6 @@ pub unsafe extern "C" fn sift_scope_vouch(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_scope_changed(
     index: *mut HostRel,
     scope: c_int,
@@ -163,9 +179,18 @@ pub unsafe extern "C" fn sift_scope_changed(
 ) -> c_int {
     unsafe {
         pg_result_out(index, SIFT_CONN_NO_JOURNAL, |out| {
-            sift_rs_scope_changed(
-                index, scope, stamp, snap, cap, keys, nkeys, km, out_keys, out,
-            )
+            sift_rs_scope_changed(SiftRsScopeChangedArgs {
+                index,
+                scope,
+                stamp,
+                snap,
+                cap,
+                keys,
+                nkeys,
+                km,
+                out: out_keys,
+                why_out: out,
+            })
         })
     }
 }
@@ -293,7 +318,7 @@ pub unsafe extern "C" fn sift_scope_users(index: u32) -> *mut c_void {
             let users = sift_pg_base::try_status!(value, scope_users_vec(index, eb));
             crate::track::host::sift_r3_th_oid_list_make(
                 users.as_ptr(),
-                users.len() as c_int,
+                users.len() as i32,
                 out,
                 eb,
             )

@@ -1,4 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use super::pg_io::CSiftXlog;
 use super::{CSiftPartTailView, core_f2_dsm_rt};
 use crate::f2::manifest::common::{
@@ -423,16 +422,29 @@ pub(crate) unsafe fn sift_mf_pg_store_open_meta_try(
         err,
     )
 }
+#[derive(Debug)]
+pub struct SiftMfPgPageExpectSnapTryArgs {
+    pub rel: *mut HostRel,
+    pub page: *const u8,
+    pub blk: u32,
+    pub ptype: u16,
+    pub generation: u64,
+    pub part_id: u32,
+    pub snap_ver: u64,
+    pub err: *mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn sift_mf_pg_page_expect_snap_try(
-    rel: *mut HostRel,
-    page: *const u8,
-    blk: u32,
-    ptype: u16,
-    generation: u64,
-    part_id: u32,
-    snap_ver: u64,
-    err: *mut SiftErrBuf,
+    SiftMfPgPageExpectSnapTryArgs {
+        rel,
+        page,
+        blk,
+        ptype,
+        generation,
+        part_id,
+        snap_ver,
+        err,
+    }: SiftMfPgPageExpectSnapTryArgs,
 ) -> SiftStatus {
     res_to_status(
         crate::manifest::rt::io_meta::page_expect_snap_inner(
@@ -460,7 +472,7 @@ pub(crate) unsafe fn sift_mf_pg_standby_recycled_cd(
         let a = &*cd;
         let stamp = hash_bytes_extended(
             cd.cast(),
-            core::mem::size_of::<SiftColDeltaAnchor>() as c_int,
+            core::mem::size_of::<SiftColDeltaAnchor>() as i32,
             0,
         );
         sift_mf_pg_standby_recycled(rel, a.delta_head_blkno, stamp, snap_ver)
@@ -537,15 +549,27 @@ pub(crate) unsafe fn sift_mf_pg_write_pages_try(
     }
 }
 pub(crate) use super::vm_xlog_rt::part_tail_write_xlog_inner as sift_mf_pg_write_part_tail_xlog_try;
+pub(crate) struct SiftMfPgCddirLoadTryArgs {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u32,
+    pub(crate) snap_ver: u64,
+    pub(crate) v: *mut CSiftPartTailView,
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) inputs_mode: bool,
+    pub(crate) inputs: u64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_mf_pg_cddir_load_try(
-    rel: *mut HostRel,
-    part_id: u32,
-    snap_ver: u64,
-    v: *mut CSiftPartTailView,
-    mcxt: *mut HostMemCtx,
-    inputs_mode: bool,
-    inputs: u64,
-    err: *mut SiftErrBuf,
+    SiftMfPgCddirLoadTryArgs {
+        rel,
+        part_id,
+        snap_ver,
+        v,
+        mcxt,
+        inputs_mode,
+        inputs,
+        err,
+    }: SiftMfPgCddirLoadTryArgs,
 ) -> SiftStatus {
     unsafe {
         let vr = &mut *v;
@@ -610,6 +634,11 @@ pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(
     }
     st
 }
+pub(crate) struct SiftMfPgPlanSnapViewArgs<'a5, 'a6, 'a7> {
+    pub(crate) stats_cached: &'a5 mut bool,
+    pub(crate) tail_appends: &'a6 mut u64,
+    pub(crate) stats: &'a7 mut CSiftPlanTailStats,
+}
 pub(crate) unsafe fn sift_mf_pg_plan_snap_view(
     plan: *const c_void,
     ver: &mut u64,
@@ -617,9 +646,11 @@ pub(crate) unsafe fn sift_mf_pg_plan_snap_view(
     parts: &mut *const SiftPartitionEntry,
     tails: &mut *const CSiftPartTailView,
     cacheable: &mut bool,
-    stats_cached: &mut bool,
-    tail_appends: &mut u64,
-    stats: &mut CSiftPlanTailStats,
+    SiftMfPgPlanSnapViewArgs {
+        stats_cached,
+        tail_appends,
+        stats,
+    }: SiftMfPgPlanSnapViewArgs<'_, '_, '_>,
 ) {
     unsafe {
         let base = plan.cast::<u8>();

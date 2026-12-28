@@ -85,7 +85,20 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_mem_trim_if_free: crate::sys::crt::memtrack::sift_mem_trim_if_free,
     sift_mem_trim_os: crate::sys::crt::memtrack::sift_mem_trim_os,
     sift_mem_used: crate::sys::crt::memtrack::sift_mem_used,
-    sift_rs_r3_mem_init: crate::sys::crt::memtrack::sift_rs_r3_mem_init,
+    sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| unsafe {
+        crate::sys::crt::memtrack::sift_rs_r3_mem_init(
+            crate::sys::crt::memtrack::SiftRsR3MemInitArgs {
+                t,
+                name,
+                parent_cx,
+                create_child,
+                cls,
+                nparticipants,
+                noperators,
+                err,
+            },
+        )
+    },
     sift_meta_memo_inval: crate::sys::crt::meta_peek::sift_meta_memo_inval,
     sift_rs_r3_meta_resolve_minor: crate::sys::crt::meta_peek::sift_rs_r3_meta_resolve_minor,
     sift_par_barrier_finish: crate::sys::crt::parbuild::sift_par_barrier_finish,

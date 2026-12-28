@@ -1,5 +1,6 @@
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 mod summary_build;
 pub use self::summary_build::*;
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
@@ -13,7 +14,7 @@ pub(super) use super::ent_cb_rt::{sift_f2s_source, src_runs};
 pub(super) use super::ent_rt::sift_f2s_parts_exact;
 pub(super) use super::io_api::sift_f2s_unnamed_written;
 pub(super) use super::ops_api::{
-    sift_f2s_list_cube_attach, sift_f2s_mem_open, sift_f2s_part_shape,
+    SiftF2sListCubeAttachArgs, sift_f2s_list_cube_attach, sift_f2s_mem_open, sift_f2s_part_shape,
     sift_f2s_refresh_budget_attach,
 };
 pub(super) use super::pack_open::CSiftManifestScopeRef;
@@ -26,10 +27,11 @@ pub(super) use super::scope_open_rt::sift_f2s_storage_cfg;
 pub(super) use super::slot_abi::{CScopeSlotFull, sift_pg_w5a_corrupt, sift_pg_w5a_part_section};
 pub(super) use super::slot_meta_rt::{sift_f2s_slot_gdesc, sift_f2s_slot_zone};
 pub(super) use super::storage_api::{
-    sift_f2s_build_pairs, sift_f2s_capture, sift_f2s_commit_scopes, sift_f2s_commit_scopes_cas,
-    sift_f2s_cursor_begin_pass, sift_f2s_cursor_close, sift_f2s_cursor_find, sift_f2s_cursor_part,
-    sift_f2s_key_map, sift_f2s_obj_append, sift_f2s_obj_close, sift_f2s_reserve_publication,
-    sift_f2s_scan, sift_f2s_write_object, sift_f2s_write_summary,
+    SiftF2sWriteObjectArgs, sift_f2s_build_pairs, sift_f2s_capture, sift_f2s_commit_scopes,
+    sift_f2s_commit_scopes_cas, sift_f2s_cursor_begin_pass, sift_f2s_cursor_close,
+    sift_f2s_cursor_find, sift_f2s_cursor_part, sift_f2s_key_map, sift_f2s_obj_append,
+    sift_f2s_obj_close, sift_f2s_reserve_publication, sift_f2s_scan, sift_f2s_write_object,
+    sift_f2s_write_summary,
 };
 pub(super) use super::structs::CScopeParts;
 pub(super) use super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
@@ -153,7 +155,7 @@ pub(crate) unsafe fn sift_f2s_spec_init(
 ) {
     unsafe {
         let (store, sc, spec) = (&*store_ptr, &*sc_ptr, &mut *spec_ptr);
-        *spec = core::mem::zeroed();
+        *spec = FromZeros::new_zeroed();
         let minor = sift_pg_w6b_meta_resolve_minor(rel);
         spec.map_meas = sc.map_meas;
         spec.list_meas = sc.list_meas.cast();
@@ -528,7 +530,7 @@ pub(crate) unsafe fn sift_f2s_input_buildable(
                 }
             }
         }
-        let mut scan: CScopeCursor = core::mem::zeroed();
+        let mut scan: CScopeCursor = FromZeros::new_zeroed();
         scan.rel = rel;
         scan.store = store;
         scan.heap = heap;
@@ -690,18 +692,18 @@ pub(super) fn build_serial(
         if sift_pg_w6a_maint_step_lock_waiter() {
             sift_scope_build_abort(b);
         } else {
-            let mut lc_buf: StringInfoDataC = core::mem::zeroed();
-            sift_f2s_list_cube_attach(
-                core::ptr::from_mut(scan).cast(),
+            let mut lc_buf: StringInfoDataC = FromZeros::new_zeroed();
+            sift_f2s_list_cube_attach(SiftF2sListCubeAttachArgs {
+                scan: core::ptr::from_mut(scan).cast(),
                 b,
-                spec.legacy_f2,
+                legacy_f2: spec.legacy_f2,
                 excl_leaf,
-                0,
-                granules,
-                0,
-                0,
-                (&raw mut lc_buf).cast(),
-            );
+                first: 0,
+                end: granules,
+                key_shard_id: 0,
+                key_shard_n: 0,
+                buf: (&raw mut lc_buf).cast(),
+            });
             if (*scan.cfg.cast::<CScopeCfgFull>()).report_progress {
                 sift_pg_w6b_progress_phase(SIFT_F2_PHASE_SCOPE);
             }

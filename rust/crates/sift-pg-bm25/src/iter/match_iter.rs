@@ -22,6 +22,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 pub unsafe fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSiftFilterSB {
     unsafe {
@@ -121,8 +122,8 @@ unsafe fn iter_merge(
         let pos = !sure && p.npleaf > 0;
         let decided = !sure && !it.som.is_null() && (p.segheap.is_null() || !*p.segheap.add(s));
         let fs = iter_filter_sb(it);
-        let mut dc = core::mem::zeroed::<CSiftDocChunk>();
-        let mut attr = [core::mem::zeroed::<CSiftAttrBlock>(); SIFT_ATTR_MAXCOLS];
+        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+        let mut attr = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
         let mut ncols = 0;
         if p.nattrs > 0 {
             status_ok(sift_rs_r3_seg_attr_ncols(seg, &raw mut ncols, err))?;
@@ -171,7 +172,7 @@ unsafe fn iter_merge(
                 }
                 ptr::copy_nonoverlapping(page_data, mask.as_mut_ptr().cast(), g.w as usize);
                 if let Some(ref mut b) = bridge {
-                    let blk = (page / SIFT_BLK_PAGES) as c_int;
+                    let blk = (page / SIFT_BLK_PAGES) as i32;
                     let in_blk = page % SIFT_BLK_PAGES;
                     if b.block != blk {
                         b.block = blk;
@@ -182,7 +183,7 @@ unsafe fn iter_merge(
                     }
                 }
                 if !fs.is_null()
-                    && !filter_page_mask(p.filter, &*fs, page as c_int, mask.as_mut_ptr())
+                    && !filter_page_mask(p.filter, &*fs, page as i32, mask.as_mut_ptr())
                 {
                     page_data = page_data.add(g.w as usize);
                     m &= m - 1;
@@ -193,7 +194,7 @@ unsafe fn iter_merge(
                     status_ok(sift_rs_r3_seg_live_mask(
                         &mut *seg,
                         g.gid,
-                        page as c_int,
+                        page as i32,
                         mask.as_mut_ptr(),
                         &raw mut left,
                         err,
@@ -227,7 +228,7 @@ unsafe fn iter_merge(
                     };
                     sift_seg_attr_page_mask(
                         ab,
-                        (page % SIFT_BLK_PAGES) as c_int,
+                        (page % SIFT_BLK_PAGES) as i32,
                         at,
                         mask.as_mut_ptr(),
                         unknown.as_mut_ptr(),
@@ -242,9 +243,9 @@ unsafe fn iter_merge(
                             let mut ok = false;
                             status_ok(eval_phrases_hold(
                                 it.pos,
-                                s as c_int,
-                                page as c_int,
-                                o as c_int,
+                                s as i32,
+                                page as i32,
+                                o as i32,
                                 &raw mut ok,
                                 err,
                             ))?;
@@ -468,7 +469,7 @@ pub(crate) unsafe fn iter_begin_rs(
             )?
             .cast();
         }
-        it.page = SIFT_SB_PAGES as c_int;
+        it.page = SIFT_SB_PAGES as i32;
         it.sb_end = u32::MAX;
         if p.nphr > 0 {
             status_ok(eval_posctx_create(plan, &raw mut it.pos, err))?;
@@ -629,7 +630,7 @@ pub(crate) unsafe fn iter_next_rs(
             }
             out.recheck = undecided != 0;
         }
-        it.page = (page + 1) as c_int;
+        it.page = (page + 1) as i32;
         Ok(true)
     }
 }

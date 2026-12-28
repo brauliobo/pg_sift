@@ -8,6 +8,7 @@ use crate::filter::eval::{CSiftInSet, sift_in_set_has_row};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::kern::CVexprFail;
 use crate::vexpr::ops::{
+    ExecArithF64Args, ExecArithI32Args, ExecArithI64Args, ExecCastValuesArgs, ExecCmpVecArgs,
     SCMP_NE, esize, exec_arith_f64, exec_arith_i32, exec_arith_i64, exec_arith_i128,
     exec_cast_values, exec_cmp_vec, fail_live, nan_cmp, nword, ones, pow10_i128, source_of, vword,
 };
@@ -28,6 +29,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const REG_BYTES_NARROW: usize = VEC_LEN * 8 + VEC_PAD;
 const REG_BYTES_WIDE: usize = VEC_LEN * 16 + VEC_PAD;
@@ -97,6 +99,7 @@ pub struct CSiftVexprRun {
     pub src_b: CSiftVec,
     pub cal_src: *const c_void,
 }
+sift_pg_base::from_zeros!(CSiftVexprRun);
 fn own_reg(c: &mut CSiftVexprCtx, reg: usize, ty: u32, scale: i16, n: u16) -> *mut CSiftVec {
     let data = unsafe { c.bufs.add(reg * c.reg_bytes) }.cast::<c_void>();
     let valid_p = c.valid[reg].as_mut_ptr();
@@ -225,7 +228,7 @@ pub(super) unsafe fn begin(
         ctx.m[0].v[w] = act_w & mask_w;
         ctx.m[0].k[w] = mask_w;
     }
-    let mut run: CSiftVexprRun = unsafe { core::mem::zeroed() };
+    let mut run: CSiftVexprRun = FromZeros::new_zeroed();
     run.n = n;
     run.nw = nw;
     run.tail = tail;
@@ -413,7 +416,17 @@ pub unsafe fn sift_rs_vexpr_step(
                         r.src_a.data = src.cast_mut();
                         return VX_ACT_EXT_CAST_DATUM;
                     }
-                    exec_cast_values(ty, ty_to, src, (*d_ptr).data, &a, op.aux, n_usize, nw, tail);
+                    exec_cast_values(ExecCastValuesArgs {
+                        ty,
+                        ty_to,
+                        src,
+                        dst: (*d_ptr).data,
+                        a: &a,
+                        scale_from: op.aux,
+                        n_usize,
+                        nw,
+                        tail,
+                    });
                 }
                 VEXPR_RESCALE => {
                     let a = ctx.regs[oa];
@@ -490,17 +503,17 @@ pub unsafe fn sift_rs_vexpr_step(
                                 r.src_b = b;
                                 return VX_ACT_EXT_ARITH_I16;
                             }
-                            exec_arith_i32(
-                                op.op,
-                                (*d_ptr).data,
-                                a.data,
-                                b.data,
-                                op.imm.imm_i64 as i32,
+                            exec_arith_i32(ExecArithI32Args {
+                                op: op.op,
+                                dst: (*d_ptr).data,
+                                a: a.data,
+                                b: b.data,
+                                c: op.imm.imm_i64 as i32,
                                 bk,
-                                r.chk.as_ptr(),
+                                chk: r.chk.as_ptr(),
                                 n,
-                                &mut r.fail,
-                            );
+                                fail: &mut r.fail,
+                            });
                         }
                         SVEC_I64 | SVEC_NUM64 => {
                             exec_arith_i64(
@@ -510,9 +523,11 @@ pub unsafe fn sift_rs_vexpr_step(
                                 b.data,
                                 op.imm.imm_i64,
                                 bk,
-                                r.chk.as_ptr(),
-                                n,
-                                &mut r.fail,
+                                ExecArithI64Args {
+                                    chk: r.chk.as_ptr(),
+                                    n,
+                                    fail: &mut r.fail,
+                                },
                             );
                         }
                         SVEC_NUM128 => {
@@ -537,17 +552,17 @@ pub unsafe fn sift_rs_vexpr_step(
                                 r.src_b = b;
                                 return VX_ACT_EXT_ARITH_F32;
                             }
-                            exec_arith_f64(
-                                op.op,
-                                (*d_ptr).data,
-                                a.data,
-                                b.data,
-                                op.imm.imm_f64,
+                            exec_arith_f64(ExecArithF64Args {
+                                op: op.op,
+                                dst: (*d_ptr).data,
+                                a: a.data,
+                                b: b.data,
+                                c: op.imm.imm_f64,
                                 bk,
-                                r.chk.as_ptr(),
+                                chk: r.chk.as_ptr(),
                                 n,
-                                &mut r.fail,
-                            );
+                                fail: &mut r.fail,
+                            });
                         }
                     }
                 }
@@ -561,7 +576,16 @@ pub unsafe fn sift_rs_vexpr_step(
                     if ty == SVEC_STRVIEW {
                         return VX_ACT_EXT_CMP_STR;
                     }
-                    exec_cmp_vec(ty, op.aux, &a, &b, bk, op, n_usize, &mut ctx.m[dst].v);
+                    exec_cmp_vec(ExecCmpVecArgs {
+                        ty,
+                        cmp: op.aux,
+                        a: &a,
+                        b: &b,
+                        bk,
+                        op,
+                        n: n_usize,
+                        out: &mut ctx.m[dst].v,
+                    });
                     sift_rs_vexpr_cmp_finish(&mut *ctx, &*op, &*r);
                 }
                 VEXPR_IN => {

@@ -89,18 +89,32 @@ pub fn sift_rs_winx_arg_oid_ok(oid: u32) -> bool {
 pub fn sift_rs_winx_value_oid_ok(oid: u32) -> bool {
     winx_value_oid_ok(oid)
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsWinParseFrameArgs {
+    pub opts: c_int,
+    pub has_start_node: bool,
+    pub start_const_ok: bool,
+    pub start_const_val: i64,
+    pub has_end_node: bool,
+    pub end_const_ok: bool,
+    pub end_const_val: i64,
+    pub range_out: *mut c_int,
+    pub has_frame_out: *mut bool,
+    pub fr_out: *mut CSiftWinFrame,
+}
 pub unsafe fn sift_rs_win_parse_frame(
-    opts: c_int,
-    has_start_node: bool,
-    start_const_ok: bool,
-    start_const_val: i64,
-    has_end_node: bool,
-    end_const_ok: bool,
-    end_const_val: i64,
-    range_out: *mut c_int,
-    has_frame_out: *mut bool,
-    fr_out: *mut CSiftWinFrame,
+    SiftRsWinParseFrameArgs {
+        opts,
+        has_start_node,
+        start_const_ok,
+        start_const_val,
+        has_end_node,
+        end_const_ok,
+        end_const_val,
+        range_out,
+        has_frame_out,
+        fr_out,
+    }: SiftRsWinParseFrameArgs,
 ) -> bool {
     let Some((range, has_frame, desc)) = win_parse_frame_options(
         opts,

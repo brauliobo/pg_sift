@@ -66,8 +66,9 @@ pub struct SiftMStatsC {
     pub cols: *const u8,
     pub joints: *const u8,
 }
+sift_pg_base::from_zeros!(SiftMStatsC);
 impl SiftMStatsC {
-    pub fn zeroed() -> Self {
+    pub fn zero() -> Self {
         Self {
             base: ptr::null(),
             len: 0,

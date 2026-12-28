@@ -83,7 +83,7 @@ fn vx_op(op: VexprHostOp, a: &mut ExprArgs) -> Result<(), SiftError> {
     unsafe { host_result!(vector_leaf(op as u32, &mut io)) }?;
     match op {
         VexprHostOp::Inspect => {
-            (a.i32_a, a.i32_b, a.i32_c) = (io.i[0] as c_int, io.i[1] as c_int, io.i[2] as c_int);
+            (a.i32_a, a.i32_b, a.i32_c) = (io.i[0] as i32, io.i[1] as i32, io.i[2] as i32);
             (a.u32_a, a.u32_b, a.u32_c, a.u32_d) = (
                 io.u[0] as u32,
                 io.u[1] as u32,
@@ -97,7 +97,7 @@ fn vx_op(op: VexprHostOp, a: &mut ExprArgs) -> Result<(), SiftError> {
         VexprHostOp::InputHolds | VexprHostOp::QualPrepass => a.flag_a = io.b[0],
         VexprHostOp::DatumCopyVarlena => a.u64_b = io.u[1],
         VexprHostOp::NumericConst => {
-            (a.flag_a, a.flag_b, a.i32_a, a.i64_a) = (io.b[0], io.b[1], io.i[1] as c_int, io.i[2]);
+            (a.flag_a, a.flag_b, a.i32_a, a.i64_a) = (io.b[0], io.b[1], io.i[1] as i32, io.i[2]);
         }
         VexprHostOp::ParamEval | VexprHostOp::UnwrapConst => {
             (a.flag_a, a.flag_b, a.u64_a) = (io.b[0], io.b[1], io.u[0])
@@ -126,7 +126,7 @@ pub fn input_add_inner(
     let ncols = (inp.ncols.max(0) as usize).min(SIFT_AGG_MAX_COLS);
     for (k, existing) in inp.col.iter().enumerate().take(ncols) {
         if existing.attno == col.attno {
-            return Ok(k as c_int);
+            return Ok(k as i32);
         }
     }
     if ncols >= SIFT_AGG_MAX_COLS {
@@ -144,7 +144,7 @@ pub fn input_add_inner(
     }
     inp.col[ncols] = col;
     inp.ncols += 1;
-    Ok(ncols as c_int)
+    Ok(ncols as i32)
 }
 pub unsafe fn sift_agg_cmp_op_of(name: *const c_char, op: *mut c_int) -> bool {
     unsafe {
@@ -332,15 +332,28 @@ pub unsafe fn sift_rs_vexpr_compile(
     }
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftRsVexprQualsArgs {
+    pub keep: *mut HostMemCtx,
+    pub clauses: *const sift_abi::PgList,
+    pub nclauses: c_int,
+    pub relid: u32,
+    pub params: *mut c_void,
+    pub input: *mut CSiftAggInput,
+    pub out: *mut c_void,
+    pub ok_out: *mut bool,
+}
 pub unsafe fn sift_rs_vexpr_quals(
-    keep: *mut HostMemCtx,
-    clauses: *const sift_abi::PgList,
-    nclauses: c_int,
-    relid: u32,
-    params: *mut c_void,
-    input: *mut CSiftAggInput,
-    out: *mut c_void,
-    ok_out: *mut bool,
+    SiftRsVexprQualsArgs {
+        keep,
+        clauses,
+        nclauses,
+        relid,
+        params,
+        input,
+        out,
+        ok_out,
+    }: SiftRsVexprQualsArgs,
 ) -> Result<(), sift_host::SiftError> {
     let ok = conv::compile_quals(keep, clauses, nclauses, relid, params, input, out)?;
     if let Some(o) = unsafe { ok_out.as_mut() } {
@@ -441,16 +454,16 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
             li.p[0] = clauses.cast_mut().cast();
             sift_pg_base::try_status!(vector_leaf(VexprHostOp::ListLen as u32, &mut li, eb));
             crate::guard::run_ffi(eb, || {
-                sift_rs_vexpr_quals(
-                    cxt,
+                sift_rs_vexpr_quals(SiftRsVexprQualsArgs {
+                    keep: cxt,
                     clauses,
-                    li.i[0] as c_int,
+                    nclauses: li.i[0] as i32,
                     relid,
                     params,
-                    inp,
+                    input: inp,
                     out,
-                    &mut ok,
-                )
+                    ok_out: &mut ok,
+                })
             })
         });
     }

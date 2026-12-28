@@ -146,7 +146,6 @@ fn tree_join_quals_raise<H: CteReadEvalHost>(
 }
 
 /// Runs `sift_cte_quiet_own_raises_ok`.
-#[allow(clippy::too_many_arguments)]
 pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
     host: &mut H,
     q: PgPtr,

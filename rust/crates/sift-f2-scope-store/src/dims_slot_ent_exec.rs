@@ -357,21 +357,36 @@ pub fn select_granule_cube_rows(
     out
 }
 
+#[derive(Debug)]
+pub struct MarkProjectWantBaseArgs<'a0, 'a1, 'a2> {
+    pub want: &'a0 mut [bool],
+    pub member_leaf: i32,
+    pub time_leaf: i32,
+    pub excl_phys: i32,
+    pub need_member: bool,
+    pub need_time: bool,
+    pub need_meas: bool,
+    pub meas_mask: SiftMeasMask,
+    pub base_meas_leaves: &'a1 [i32],
+    pub ring_leaves: &'a2 [i32],
+    pub want_extra: u8,
+}
 /// Computes `want[leaf] = true` for member, time, exclusion, base measures, and extra rings
 /// (`sift_f2s_project_want` in `ent.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn mark_project_want_base(
-    want: &mut [bool],
-    member_leaf: i32,
-    time_leaf: i32,
-    excl_phys: i32,
-    need_member: bool,
-    need_time: bool,
-    need_meas: bool,
-    meas_mask: SiftMeasMask,
-    base_meas_leaves: &[i32],
-    ring_leaves: &[i32],
-    want_extra: u8,
+    MarkProjectWantBaseArgs {
+        want,
+        member_leaf,
+        time_leaf,
+        excl_phys,
+        need_member,
+        need_time,
+        need_meas,
+        meas_mask,
+        base_meas_leaves,
+        ring_leaves,
+        want_extra,
+    }: MarkProjectWantBaseArgs<'_, '_, '_>,
 ) {
     if need_member
         && let Ok(i) = usize::try_from(member_leaf)

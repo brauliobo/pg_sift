@@ -1,10 +1,10 @@
 pub mod tail;
 pub use self::tail::{
-    sift_r3_stage_add_batch, sift_r3_stage_cancel_tid, sift_r3_stage_dead, sift_r3_stage_delete,
-    sift_r3_stage_delete_spec_abort, sift_r3_stage_delete_update, sift_r3_stage_find_insert,
-    sift_r3_stage_flush, sift_r3_stage_flush_all, sift_r3_stage_flush_host_pending,
-    sift_r3_stage_flush_with_deletes, sift_r3_stage_holds_in, sift_r3_stage_rows_among,
-    sift_r3_stage_stream_dead,
+    SiftR3StageAddBatchArgs, sift_r3_stage_add_batch, sift_r3_stage_cancel_tid, sift_r3_stage_dead,
+    sift_r3_stage_delete, sift_r3_stage_delete_spec_abort, sift_r3_stage_delete_update,
+    sift_r3_stage_find_insert, sift_r3_stage_flush, sift_r3_stage_flush_all,
+    sift_r3_stage_flush_host_pending, sift_r3_stage_flush_with_deletes, sift_r3_stage_holds_in,
+    sift_r3_stage_rows_among, sift_r3_stage_stream_dead,
 };
 use super::*;
 pub unsafe fn sift_stage_define_gucs() {
@@ -297,16 +297,28 @@ pub fn sift_r3_stage_host_staged(
     host_mem_set(st, bytes);
     bound_stages(st)
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3StageAddArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub st: *mut sift_abi::HostTransactionStage,
+    pub key: *const u8,
+    pub tid: u64,
+    pub by: CStageBy,
+    pub cells: *const u8,
+    pub elem: *const *const u8,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_stage_add(
-    rel: *mut sift_abi::HostRel,
-    st: *mut sift_abi::HostTransactionStage,
-    key: *const u8,
-    tid: u64,
-    by: CStageBy,
-    cells: *const u8,
-    elem: *const *const u8,
-    err: *mut SiftErrBuf,
+    SiftR3StageAddArgs {
+        rel,
+        st,
+        key,
+        tid,
+        by,
+        cells,
+        elem,
+        err,
+    }: SiftR3StageAddArgs,
 ) -> SiftStatus {
     unsafe {
         {
@@ -319,19 +331,19 @@ pub unsafe fn sift_r3_stage_add(
                 }
                 let mut p = ptr::null_mut();
                 sift_r3_stage_part_get(rel, st, key, &mut p)?;
-                stage_row_impl(
+                stage_row_impl(crate::storage::l0::ops::stage::StageRowImplArgs {
                     rel,
                     st,
                     p,
                     key,
                     tid,
-                    by.xid,
-                    by.cid,
-                    by.sub,
+                    xmin: by.xid,
+                    cmin: by.cid,
+                    sub: by.sub,
                     cells,
                     elem,
-                    by.row_bounds,
-                )
+                    row_bounds: by.row_bounds,
+                })
             };
             sift_pg_base::guard::run_ffi(err, _f)
         }

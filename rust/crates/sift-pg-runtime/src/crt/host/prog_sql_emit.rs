@@ -40,7 +40,7 @@ unsafe fn explain_reading(
         st_try!(explain_open(es, c"Resource", None, true, &mut *err));
         if let Some(ri) = m.res_idx {
             let res = &resources[ri];
-            st_try!(explain_resource_inner(es, ri as c_int, &mut *err));
+            st_try!(explain_resource_inner(es, ri as i32, &mut *err));
             st_try!(explain_text(es, c"Action", res.action, err));
             st_try!(explain_text(es, c"Owner ID", res.site, err));
             st_try!(explain_text(es, c"Bound Source", phase.source, err));
@@ -590,7 +590,7 @@ unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
         }
         for i in 0..PROGRESS_PARTICIPANTS {
             if row.participants[i].pid != 0 {
-                out.status = emit_sample_rows(out, row, &row.participants[i], i as c_int);
+                out.status = emit_sample_rows(out, row, &row.participants[i], i as i32);
                 if out.status != SiftStatus::Ok {
                     return;
                 }
@@ -717,7 +717,7 @@ pub unsafe fn sift_progress_explain(
                 for (i, res) in resources_slice().iter().enumerate() {
                     if res.phase == phase {
                         st_try!(explain_open(es, c"Resource", None, true, eb));
-                        st_try!(explain_resource_inner(es, i as c_int, eb));
+                        st_try!(explain_resource_inner(es, i as i32, eb));
                         st_try!(explain_close(es, c"Resource", None, true, eb));
                     }
                 }

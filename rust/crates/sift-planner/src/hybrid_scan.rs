@@ -308,18 +308,32 @@ pub fn hybrid_par_morsel_blocks(first: u32, n: u32, n_units: u32, blk_step: u32)
     (blk_lo, blk_hi)
 }
 
+#[derive(Debug)]
+pub struct HybridParChunkBudgetArgs {
+    pub groups_est: f64,
+    pub naggs: i32,
+    pub rec_hdr_sz: usize,
+    pub acc_sz: usize,
+    pub nparticipants: i32,
+    pub radix_nparts: u32,
+    pub radix_chunk_sz: usize,
+    pub hash_limit: usize,
+    pub pool_max: usize,
+}
 /// Computes DSM chunk pool budget for parallel hybrid aggregate.
 #[inline]
 pub fn hybrid_par_chunk_budget(
-    groups_est: f64,
-    naggs: i32,
-    rec_hdr_sz: usize,
-    acc_sz: usize,
-    nparticipants: i32,
-    radix_nparts: u32,
-    radix_chunk_sz: usize,
-    hash_limit: usize,
-    pool_max: usize,
+    HybridParChunkBudgetArgs {
+        groups_est,
+        naggs,
+        rec_hdr_sz,
+        acc_sz,
+        nparticipants,
+        radix_nparts,
+        radix_chunk_sz,
+        hash_limit,
+        pool_max,
+    }: HybridParChunkBudgetArgs,
 ) -> f64 {
     let groups = groups_est.max(1.0);
     let rec_size = (rec_hdr_sz + (naggs.max(1) as usize) * acc_sz + 32) as f64;
@@ -391,16 +405,29 @@ pub struct HybridRouteOutcome {
     pub resolved: bool,
 }
 
+#[derive(Debug)]
+pub struct HybridRuntimeRouteDecideArgs {
+    pub has_plan: bool,
+    pub plan_docs: f64,
+    pub is_table: bool,
+    pub has_store_quals: bool,
+    pub surv_granules: f64,
+    pub adaptive: bool,
+    pub cur_dir: u32,
+    pub picked_dir: u32,
+}
 /// Resolves empty-short-circuit and adaptive/fixed direction routing at scan start.
 pub fn hybrid_runtime_route_decide(
-    has_plan: bool,
-    plan_docs: f64,
-    is_table: bool,
-    has_store_quals: bool,
-    surv_granules: f64,
-    adaptive: bool,
-    cur_dir: u32,
-    picked_dir: u32,
+    HybridRuntimeRouteDecideArgs {
+        has_plan,
+        plan_docs,
+        is_table,
+        has_store_quals,
+        surv_granules,
+        adaptive,
+        cur_dir,
+        picked_dir,
+    }: HybridRuntimeRouteDecideArgs,
 ) -> HybridRouteOutcome {
     if has_plan && plan_docs == 0.0 {
         return HybridRouteOutcome {
@@ -450,21 +477,36 @@ pub fn hybrid_runtime_route_decide(
     }
 }
 
+#[derive(Debug)]
+pub struct HybridBetterColIndexArgs {
+    pub agg: bool,
+    pub covers: bool,
+    pub pushed: i32,
+    pub held: i32,
+    pub lead: bool,
+    pub ncols: i32,
+    pub best_covers: bool,
+    pub best_pushed: i32,
+    pub best_held: i32,
+    pub best_lead: bool,
+    pub best_cols: i32,
+}
 /// Compares two candidate F2 `sift_col` indexes for hybrid scan / aggregate planning.
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub const fn hybrid_better_col_index(
-    agg: bool,
-    covers: bool,
-    pushed: i32,
-    held: i32,
-    lead: bool,
-    ncols: i32,
-    best_covers: bool,
-    best_pushed: i32,
-    best_held: i32,
-    best_lead: bool,
-    best_cols: i32,
+    HybridBetterColIndexArgs {
+        agg,
+        covers,
+        pushed,
+        held,
+        lead,
+        ncols,
+        best_covers,
+        best_pushed,
+        best_held,
+        best_lead,
+        best_cols,
+    }: HybridBetterColIndexArgs,
 ) -> bool {
     if !agg && (pushed > 0) != (best_pushed > 0) {
         return pushed > 0;

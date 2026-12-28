@@ -153,7 +153,7 @@ pub fn sift_maint_step_cap_yield() -> bool {
 }
 pub fn sift_maint_step_lock(kind: u32, part_id: u64) -> c_int {
     if sift_rs_maint_step_uses_row_excl(kind, part_id) {
-        ROW_EXCLUSIVE_LOCK as c_int
+        ROW_EXCLUSIVE_LOCK as i32
     } else {
         SHARE_UPDATE_EXCLUSIVE_LOCK
     }

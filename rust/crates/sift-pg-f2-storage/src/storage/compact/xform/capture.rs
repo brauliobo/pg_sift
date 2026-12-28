@@ -33,11 +33,13 @@ use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_compact::dict::is_code_map_identity;
 use sift_f2_compact::lineage_codec::HybridRunGran;
 use sift_f2_compact::skip_splice::{
-    LineageDictInput, LineageGranInput, LineageSrcInput, build_lineage_section_wire,
+    BuildLineageSectionWireArgs, LineageDictInput, LineageGranInput, LineageSrcInput,
+    build_lineage_section_wire,
 };
 use sift_f2_compact::visit::CompactVisit;
 use sift_f2_compact::xform_draft::{
-    DraftColLineageInput, DraftDictInput, DraftGranFoldInput, DraftSrcInput, build_draft_core,
+    BuildDraftCoreArgs, DraftColLineageInput, DraftDictInput, DraftGranFoldInput, DraftSrcInput,
+    build_draft_core,
 };
 use sift_f2_compact::xform_wire::OutIdxEntry;
 use sift_f2_wire::transform_log::SiftTransformColDigest;
@@ -159,24 +161,43 @@ unsafe fn collect_src_dicts<'a>(
         out
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsLineageBuildFromInputsArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) spec: *const CSiftPartSpec,
+    pub(crate) at: *const *const CSiftPartDesc,
+    pub(crate) src_ngranules: *const u32,
+    pub(crate) hx_in: *const CSiftHybridIn,
+    pub(crate) hx_dp: *const CSiftHybridDictPlan,
+    pub(crate) dm: *const CDictMerge,
+    pub(crate) ngens: c_int,
+    pub(crate) fold: *mut c_void,
+    pub(crate) all_settled_ok: bool,
+    pub(crate) concat: bool,
+    pub(crate) grans: *const CSiftHybridOutGran,
+    pub(crate) ng: u32,
+    pub(crate) out_nrows: u64,
+    pub(crate) out_ptr: *mut *mut u8,
+    pub(crate) len_out: &'a0 mut u64,
+}
 pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
-    rel: *mut HostRel,
-    spec: *const CSiftPartSpec,
-    at: *const *const CSiftPartDesc,
-    src_ngranules: *const u32,
-    hx_in: *const CSiftHybridIn,
-    hx_dp: *const CSiftHybridDictPlan,
-    dm: *const CDictMerge,
-    ngens: c_int,
-    fold: *mut c_void,
-    all_settled_ok: bool,
-    concat: bool,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
-    out_nrows: u64,
-    out_ptr: *mut *mut u8,
-    len_out: &mut u64,
+    SiftRsLineageBuildFromInputsArgs {
+        rel,
+        spec,
+        at,
+        src_ngranules,
+        hx_in,
+        hx_dp,
+        dm,
+        ngens,
+        fold,
+        all_settled_ok,
+        concat,
+        grans,
+        ng,
+        out_nrows,
+        out_ptr,
+        len_out,
+    }: SiftRsLineageBuildFromInputsArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         if spec.is_null() || out_ptr.is_null() {
@@ -254,30 +275,42 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
         } else {
             Vec::new()
         };
-        let wire = build_lineage_section_wire(
-            &srcs,
-            &dicts,
-            has_grans.then_some(lgrans.as_slice()),
-            all_settled_ok,
+        let wire = build_lineage_section_wire(BuildLineageSectionWireArgs {
+            srcs: &srcs,
+            dicts: &dicts,
+            grans: has_grans.then_some(lgrans.as_slice()),
+            whole_ok: all_settled_ok,
             concat,
             out_nrows,
-            f_bloom,
-            f_dgen,
-        );
+            folded_att_bloom: f_bloom,
+            folded_delta_gen: f_dgen,
+        });
         *out_ptr = pg_dup_slice(&wire)?;
         *len_out = wire.len() as u64;
         Ok(())
     }
 }
+pub(crate) struct SiftRsGranuleStateBuildFullArgs {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) at: *const *const CSiftPartDesc,
+    pub(crate) src_ngranules: *const u32,
+    pub(crate) hx_in: *const CSiftHybridIn,
+    pub(crate) ngens: c_int,
+    pub(crate) fold: *mut c_void,
+    pub(crate) out_ptr: *mut *mut c_void,
+    pub(crate) len_out: *mut u64,
+}
 pub(crate) unsafe fn sift_rs_granule_state_build_full(
-    rel: *mut HostRel,
-    at: *const *const CSiftPartDesc,
-    src_ngranules: *const u32,
-    hx_in: *const CSiftHybridIn,
-    ngens: c_int,
-    fold: *mut c_void,
-    out_ptr: *mut *mut c_void,
-    len_out: *mut u64,
+    SiftRsGranuleStateBuildFullArgs {
+        rel,
+        at,
+        src_ngranules,
+        hx_in,
+        ngens,
+        fold,
+        out_ptr,
+        len_out,
+    }: SiftRsGranuleStateBuildFullArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let (Some(op), Some(lo)) = (out_ptr.as_mut(), len_out.as_mut()) else {
@@ -354,28 +387,51 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsXformCaptureDraftDirectArgs {
+    pub(crate) d: *mut CSiftTransformDraft,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u64,
+    pub(crate) spec: *const CSiftPartSpec,
+    pub(crate) at: *const *const CSiftPartDesc,
+    pub(crate) src_ngranules: *const u32,
+    pub(crate) hx_in: *const CSiftHybridIn,
+    pub(crate) hx_dp: *const CSiftHybridDictPlan,
+    pub(crate) dm: *const CDictMerge,
+    pub(crate) ngens: c_int,
+    pub(crate) fold: *mut c_void,
+    pub(crate) want_dicts: bool,
+    pub(crate) allow_v2: bool,
+    pub(crate) all_settled_ok: bool,
+    pub(crate) aborted_removed: bool,
+    pub(crate) concat: bool,
+    pub(crate) grans: *const CSiftHybridOutGran,
+    pub(crate) ng: u32,
+    pub(crate) out_desc: *const CSiftPartDesc,
+    pub(crate) out_nrows: u64,
+}
 pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
-    d: *mut CSiftTransformDraft,
-    rel: *mut HostRel,
-    part_id: u64,
-    spec: *const CSiftPartSpec,
-    at: *const *const CSiftPartDesc,
-    src_ngranules: *const u32,
-    hx_in: *const CSiftHybridIn,
-    hx_dp: *const CSiftHybridDictPlan,
-    dm: *const CDictMerge,
-    ngens: c_int,
-    fold: *mut c_void,
-    want_dicts: bool,
-    allow_v2: bool,
-    all_settled_ok: bool,
-    aborted_removed: bool,
-    concat: bool,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
-    out_desc: *const CSiftPartDesc,
-    out_nrows: u64,
+    SiftRsXformCaptureDraftDirectArgs {
+        d,
+        rel,
+        part_id,
+        spec,
+        at,
+        src_ngranules,
+        hx_in,
+        hx_dp,
+        dm,
+        ngens,
+        fold,
+        want_dicts,
+        allow_v2,
+        all_settled_ok,
+        aborted_removed,
+        concat,
+        grans,
+        ng,
+        out_desc,
+        out_nrows,
+    }: SiftRsXformCaptureDraftDirectArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         if d.is_null() || spec.is_null() {
@@ -504,24 +560,24 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
             && cgrs
                 .iter()
                 .all(|g| g.is_pass || g.has_lineage_src || g.has_col_lineage);
-        let built = build_draft_core(
-            &srcs_in,
-            &dicts_in,
+        let built = build_draft_core(BuildDraftCoreArgs {
+            srcs_in: &srcs_in,
+            dicts_in: &dicts_in,
             want_dicts,
-            part_fold_bc,
-            &gran_folds,
-            &col_lins,
-            od.part_gen,
+            part_fold_bloom_cut: part_fold_bc,
+            gran_folds: &gran_folds,
+            col_lineage_grans: &col_lins,
+            out_gen: od.part_gen,
             out_nrows,
-            od.ndead,
-            if !hx_in.is_null() { ng } else { od.ngranules },
+            out_ndead: od.ndead,
+            out_ngranules: if !hx_in.is_null() { ng } else { od.ngranules },
             all_settled_ok,
             aborted_removed,
             concat,
-            (!grans.is_null()).then_some(hgrans.as_slice()),
-            all_mapped,
-            &mut compact_visit,
-        );
+            hybrid_grans: (!grans.is_null()).then_some(hgrans.as_slice()),
+            all_grans_mapped: all_mapped,
+            visit: &mut compact_visit,
+        });
         write_draft_build_out(d, part_id, &built)?;
         Ok(())
     }
@@ -595,7 +651,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
             }
         }
         *out_drafts = pg_dup_slice(&list)?;
-        *nout_out = list.len() as c_int;
+        *nout_out = list.len() as i32;
         Ok(())
     }
 }

@@ -117,7 +117,6 @@ fn is_valid_row(valid: Option<&[u64]>, r: usize) -> bool {
 
 /// Runs calendar-granularity (`month`/`week`/`quarter`/`year`) binning across active rows.
 /// Returns `Ok(())` or `Err((status, err_row))`.
-#[allow(clippy::too_many_arguments)]
 pub fn datebin_batch_calendar(
     stride: i64,
     n_raw: u16,
@@ -166,21 +165,36 @@ pub fn datebin_batch_calendar(
     }
 }
 
+#[derive(Debug)]
+pub struct DatebinBatchFixedArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub stride: i64,
+    pub origin: i64,
+    pub n_raw: u16,
+    pub n_active: u16,
+    pub has_sel: bool,
+    pub all_active: bool,
+    pub sel: &'a0 [u16],
+    pub mask: &'a1 [u64; VEC_WORDS],
+    pub xs: &'a2 [i64],
+    pub valid: Option<&'a3 [u64]>,
+    pub dst: &'a4 mut [i64],
+}
 /// Runs fixed-stride `date_bin` across active rows with monotonic span caching.
 /// Returns `Ok(())` or `Err((status, err_row))`.
-#[allow(clippy::too_many_arguments)]
 pub fn datebin_batch_fixed(
-    stride: i64,
-    origin: i64,
-    n_raw: u16,
-    n_active: u16,
-    has_sel: bool,
-    all_active: bool,
-    sel: &[u16],
-    mask: &[u64; VEC_WORDS],
-    xs: &[i64],
-    valid: Option<&[u64]>,
-    dst: &mut [i64],
+    DatebinBatchFixedArgs {
+        stride,
+        origin,
+        n_raw,
+        n_active,
+        has_sel,
+        all_active,
+        sel,
+        mask,
+        xs,
+        valid,
+        dst,
+    }: DatebinBatchFixedArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), (u32, u32)> {
     let reach = if origin < 0 {
         i64::MAX + origin + 1

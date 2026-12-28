@@ -13,8 +13,8 @@ use crate::plan::scope::pg_leaf::{bms_next, expr_eq, list_len, rel_at};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::match_core::{
     check_union_arms_why, check_union_header_why, decide_union_arms,
 };
@@ -161,7 +161,7 @@ impl ScopeMatchHost for DirectMatchHost {
     }
 }
 pub unsafe fn sift_agg_scope_matches(p: *mut CScopePlan, ord: c_int) -> bool {
-    let legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
+    let legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
     let mut host = DirectMatchHost { p, legs };
     drive_scope_matches(&mut host, ord)
 }
@@ -250,18 +250,18 @@ pub unsafe fn sift_agg_scope_match_two_paths(
                 core::ptr::null_mut::<c_void>(),
                 ptr::null(),
             );
-            if !match_union_eval_arms(
-                &mut arm_ctx,
-                &legs_arr,
-                dec.swapped,
-                dec.nested,
-                &mut ra,
-                &mut rb,
-                &mut ka,
-                &mut kb,
-                &mut bq,
-                &mut w_eval,
-            )? {
+            if !match_union_eval_arms(crate::plan::scope::matching::MatchUnionEvalArmsArgs {
+                ctx: &mut arm_ctx,
+                legs: &legs_arr,
+                swapped: dec.swapped,
+                nested: dec.nested,
+                role_a_out: &mut ra,
+                role_b_out: &mut rb,
+                ka_out: &mut ka,
+                kb_out: &mut kb,
+                b_query_out: &mut bq,
+                why_out: &mut w_eval,
+            })? {
                 if let Some(wslot) = why.as_mut() {
                     *wslot = w_eval;
                 }

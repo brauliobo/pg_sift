@@ -31,6 +31,7 @@ pub struct SiftDropResult {
     pub parts_partial: i32,
     pub parts_unsettled: i32,
 }
+sift_pg_base::from_zeros!(SiftDropResult);
 const _: () = assert!(core::mem::size_of::<SiftDropResult>() == 32);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -243,13 +244,13 @@ pub unsafe fn sift_compact_merge_next(m: *const SiftCompactMerge) -> c_int {
                 continue;
             }
             if mr.sequential {
-                return i as c_int;
+                return i as i32;
             }
             if least.is_none_or(|l| bound[i] < bound[l]) {
                 least = Some(i);
             }
         }
-        least.map_or(-1, |l| l as c_int)
+        least.map_or(-1, |l| l as i32)
     }
 }
 pub(crate) unsafe fn sift_compact_merge_read(
@@ -317,7 +318,7 @@ pub unsafe fn sift_compact_key_order(at: *const *const SiftPartDesc, n: c_int) -
                 slice::from_raw_parts_mut(out, cnt),
             );
             for (i, slot) in ord.iter_mut().enumerate() {
-                *slot = i as c_int;
+                *slot = i as i32;
             }
             sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| {
                 let (ka, kb) = (&(*at_s[a as usize]).key_lo, &(*at_s[b as usize]).key_lo);
@@ -436,7 +437,7 @@ pub unsafe fn sift_compact_drains_l0(
     keep_dead: bool,
     scale: f64,
 ) -> bool {
-    let dead_only = l0_count < (SIFT_COMPACT_L0_FANOUT as c_int);
+    let dead_only = l0_count < (SIFT_COMPACT_L0_FANOUT as i32);
     if dead_only && (l0_count != 1 || keep_dead) {
         return false;
     }
@@ -452,8 +453,8 @@ pub fn sift_compact_l0_due(
     if threshold > 0 && count >= threshold {
         return true;
     }
-    let l0_max = eff_limit(f2cv_op::sift_f2c_l0_max, SIFT_COMPACT_L0_MAX as u64) as c_int;
-    let l0_fanout = eff_limit(f2cv_op::sift_f2c_l0_fanout, SIFT_COMPACT_L0_FANOUT as u64) as c_int;
+    let l0_max = eff_limit(f2cv_op::sift_f2c_l0_max, SIFT_COMPACT_L0_MAX as u64) as i32;
+    let l0_fanout = eff_limit(f2cv_op::sift_f2c_l0_fanout, SIFT_COMPACT_L0_FANOUT as u64) as i32;
     count >= l0_max
         || bytes >= SIFT_COMPACT_L0_BYTES
         || (threshold <= 0

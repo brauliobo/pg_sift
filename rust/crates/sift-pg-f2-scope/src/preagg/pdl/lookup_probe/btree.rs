@@ -61,14 +61,14 @@ pub(super) fn eval_lookup_btree(
     idx: *mut sift_abi::HostRel,
     cand: &mut BtreeCand,
 ) -> Result<bool, SiftError> {
-    let nind = sift_pdl_index_nkeys(idx.cast()) as c_int;
+    let nind = sift_pdl_index_nkeys(idx.cast()) as i32;
     let nprefix = (nind as usize).min(DERIVED_LOOKUP_MAX_KEYS);
     let mut keys = [-1i8; DERIVED_LOOKUP_MAX_KEYS];
     for (i, slot) in keys.iter_mut().take(nprefix).enumerate() {
         *slot = lookup_btree_key(r, idx, i)?;
     }
     let last_key =
-        unsafe { crate::host::sift_rs_lookup_btree_last_key(keys.as_ptr(), nprefix as c_int) };
+        unsafe { crate::host::sift_rs_lookup_btree_last_key(keys.as_ptr(), nprefix as i32) };
     let partial = sift_pdl_has_predicate(idx.cast()) != 0;
     if last_key < 0 || (partial && r.qual.is_null()) {
         return Ok(false);
@@ -121,16 +121,16 @@ pub(super) fn eval_lookup_btree(
         }
         let np = cand.nprobe as usize;
         if !r.qual.is_null()
-            && match_const_scankey(
+            && match_const_scankey(MatchConstScankeyArgs {
                 idx,
-                i,
-                a,
+                col: i,
+                att: a,
                 expr,
-                r.qual,
-                cand.sk[np].as_mut_ptr().cast(),
-                &mut cand.const_len[np],
-                &mut cand.const_byval[np],
-            )?
+                qual: r.qual,
+                sk: cand.sk[np].as_mut_ptr().cast(),
+                clen: &mut cand.const_len[np],
+                cbyval: &mut cand.const_byval[np],
+            })?
         {
             cand.dyn_k[np] = -1;
             cand.nprobe += 1;
@@ -139,7 +139,7 @@ pub(super) fn eval_lookup_btree(
         }
         break;
     }
-    let mut scored = unsafe { core::mem::zeroed::<sift_f2_part::lookup::dict::BtreePrefixScore>() };
+    let mut scored = sift_f2_part::lookup::dict::BtreePrefixScore::default();
     let is_unique = (rel_indflags(idx.cast()) & 4) != 0;
     if !crate::host::sift_rs_lookup_btree_score(
         cand.mask,

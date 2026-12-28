@@ -13,7 +13,7 @@ use crate::pagg::types::sift_cpagg_cal_cell;
 use crate::root::pg_callbacks::{mcxt_switch, palloc_cur};
 use crate::store_run::sift_f1_att_leaf;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
@@ -25,6 +25,7 @@ use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 /// C-ABI mirror of `SiftSrcFoldArgs` (`src/col/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -58,6 +59,7 @@ pub(crate) struct SiftAggPgItemC {
     pub nin: c_int,
     pub col: [CSiftAggCol; SIFT_AGG_MAX_COLS],
 }
+sift_pg_base::from_zeros!(SiftAggPgItemC);
 #[repr(C)]
 pub(crate) struct SiftF1CalKeyC {
     pub x: *mut c_void,
@@ -141,11 +143,8 @@ unsafe fn cal_key_open_impl(
         let mut x: *mut c_void = ptr::null_mut();
         let l: *const SiftSrcLeafC = if !bin.is_null() {
             let br = &*bin;
-            cells = sift_f1_col::engine_logic::cal_bin_cells(
-                br.status as c_int,
-                br.stride_us,
-                br.origin,
-            );
+            cells =
+                sift_f1_col::engine_logic::cal_bin_cells(br.status as i32, br.stride_us, br.origin);
             if d.is_null() {
                 sift_f1_att_leaf(lay, key.attno)
             } else {
@@ -155,7 +154,7 @@ unsafe fn cal_key_open_impl(
             if d.is_null() || { (*d).kind } != SVD_PG_EXPR {
                 return Ok(ptr::null_mut());
             }
-            let mut it: SiftAggPgItemC = MaybeUninit::zeroed().assume_init();
+            let mut it: SiftAggPgItemC = FromZeros::new_zeroed();
             let _ri =
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 0, p0: spec_p.cast_mut(), p1: d.cast_mut(), p2: ptr::from_mut(&mut it)).try_run()?
         ;
@@ -246,7 +245,7 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
 ) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *ck.cast::<SiftF1CalKeyC>();
-        let mut bs: CSiftBatchSel = MaybeUninit::zeroed().assume_init();
+        let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         bs.n_raw = n as u16;
         bs.n_active = n as u16;
         bs.all_active = true;
@@ -271,7 +270,7 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
                 len: bs.n_raw,
                 all_valid: false,
                 dense: true,
-                r#type: SVEC_I64 as c_int,
+                r#type: SVEC_I64 as i32,
                 scale: 0,
                 dict: ptr::null(),
                 nan: ptr::null(),
@@ -287,7 +286,7 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
 }
 fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, SiftError> {
     unsafe {
-        let mut bs: CSiftBatchSel = MaybeUninit::zeroed().assume_init();
+        let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         bs.mask[0] = 1;
         bs.n_raw = 1;
         bs.n_active = 1;
@@ -377,7 +376,7 @@ fn calendar_input(data: *mut c_void, valid: *mut u64, len: u16) -> SiftVecC {
         sel: ptr::null_mut(),
         all_valid: false,
         dense: true,
-        r#type: SVEC_I64 as c_int,
+        r#type: SVEC_I64 as i32,
         scale: 0,
         dict: ptr::null(),
         nan: ptr::null(),

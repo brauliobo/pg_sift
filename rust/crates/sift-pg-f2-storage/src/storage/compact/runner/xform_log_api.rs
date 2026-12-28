@@ -4,7 +4,8 @@ use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::compact::xform::batch::sift_rs_xform_read_part_ev;
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::compact::xform::gc::{
-    sift_rs_xform_move_event_full, sift_rs_xform_part_blocks_full, sift_rs_xform_prune_full,
+    SiftRsXformMoveEventFullArgs, sift_rs_xform_move_event_full, sift_rs_xform_part_blocks_full,
+    sift_rs_xform_prune_full,
 };
 use crate::f2::storage::compact::xform::log::{
     CSiftTransformPrepared, CSiftU64SetPrefix, sift_rs_xform_encode_inline_full,
@@ -14,21 +15,21 @@ use crate::f2::storage::compact::xform::ops::sift_rs_xform_max_seq_at_ver;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
 pub(crate) use crate::storage::compact::runner::xform_rcache_api::{
-    find_lineage_ref_try, note_full_sort, note_root_read, note_root_write, open_part_try,
-    parse_root_bytes_try, part_blocks_raw_try, rcache_install_or_invalidate, rcache_install_try,
-    rcache_lookup_part_try, rcache_lookup_try, read_meta_dir_try, read_root_try, read_sec_raw_try,
-    with_scratch_mcxt,
+    RcacheInstallTryArgs, RcacheLookupTryArgs, find_lineage_ref_try, note_full_sort,
+    note_root_read, note_root_write, open_part_try, parse_root_bytes_try, part_blocks_raw_try,
+    rcache_install_or_invalidate, rcache_install_try, rcache_lookup_part_try, rcache_lookup_try,
+    read_meta_dir_try, read_root_try, read_sec_raw_try, with_scratch_mcxt,
 };
 pub use crate::storage::compact::runner::xform_rcache_api::{
     sift_transform_read_root, sift_transform_root_free,
 };
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static DEP_HINT_REL: Cell<u32> = const { Cell::new(0) };
     static DEP_HINT_VAL: Cell<bool> = const { Cell::new(false) };
@@ -86,7 +87,7 @@ pub unsafe fn sift_transform_prepare_batch(
     unsafe {
         sift_xform_pg_visit(17);
         if ndrafts <= 0 {
-            return zeroed();
+            return FromZeros::new_zeroed();
         }
         let has_c = sift_f2s_lineage_has_consumers(rel);
         let has_d = if has_c {
@@ -96,7 +97,7 @@ pub unsafe fn sift_transform_prepare_batch(
         } else {
             has_derived_dependents(rel)
         };
-        pg_result_out(rel, zeroed(), |prep| {
+        pg_result_out(rel, FromZeros::new_zeroed(), |prep| {
             sift_rs_xform_prepare_batch_full(rel, drafts, ndrafts, has_c, has_d, prep)
         })
     }
@@ -130,7 +131,7 @@ pub unsafe fn sift_transform_max_seq_at_version(
 ) -> u64 {
     unsafe {
         sift_xform_pg_visit(20);
-        let mut rv: CSiftTransformRootView = zeroed();
+        let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
         if max_manifest_version == 0 || !sift_transform_read_root(rel, &mut rv) {
             return 0;
         }
@@ -169,7 +170,16 @@ pub unsafe extern "C" fn sift_transform_move_event(
 ) -> bool {
     unsafe {
         pg_result_out(rel, false, |applied| {
-            sift_rs_xform_move_event_full(rel, slot, part_gen, header, cut, to, nto, applied)
+            sift_rs_xform_move_event_full(SiftRsXformMoveEventFullArgs {
+                rel,
+                slot,
+                gen_val: part_gen,
+                header,
+                cut,
+                to,
+                nto,
+                applied_out: applied,
+            })
         })
     }
 }

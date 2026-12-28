@@ -56,6 +56,19 @@ struct PrefixCache {
     by_key: HashMap<PrefixKey, u64>,
     total_bytes: usize,
 }
+struct FindIdArgs<'a0> {
+    rel: CRelFileLocator,
+    seg_gen: u64,
+    header_blk: u32,
+    live_ndocs: u64,
+    seg_sb_lo: u32,
+    seg_sb_hi: u32,
+    sb_lo: u32,
+    sb_hi: u32,
+    scoring: bool,
+    min_bound: u8,
+    key: &'a0 [u8],
+}
 impl PrefixCache {
     fn new() -> Self {
         Self {
@@ -110,20 +123,21 @@ impl PrefixCache {
         }
         true
     }
-    #[allow(clippy::too_many_arguments)]
     fn find_id(
         &self,
-        rel: CRelFileLocator,
-        seg_gen: u64,
-        header_blk: u32,
-        live_ndocs: u64,
-        seg_sb_lo: u32,
-        seg_sb_hi: u32,
-        sb_lo: u32,
-        sb_hi: u32,
-        scoring: bool,
-        min_bound: u8,
-        key: &[u8],
+        FindIdArgs {
+            rel,
+            seg_gen,
+            header_blk,
+            live_ndocs,
+            seg_sb_lo,
+            seg_sb_hi,
+            sb_lo,
+            sb_hi,
+            scoring,
+            min_bound,
+            key,
+        }: FindIdArgs<'_>,
     ) -> Option<u64> {
         let nr = if sb_lo != seg_sb_lo || sb_hi != seg_sb_hi {
             2
@@ -247,19 +261,19 @@ fn with_prefix_entry<R>(
         )
     };
     let mut cache = PREFIX_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(id) = cache.find_id(
-        rel_v,
-        p.seg_gen,
-        p.header_blk,
-        p.live_ndocs,
-        p.seg_sb_lo,
-        p.seg_sb_hi,
-        p.sb_lo,
-        p.sb_hi,
-        p.scoring,
-        p.min_bound as u8,
-        key_bytes,
-    ) else {
+    let Some(id) = cache.find_id(FindIdArgs {
+        rel: rel_v,
+        seg_gen: p.seg_gen,
+        header_blk: p.header_blk,
+        live_ndocs: p.live_ndocs,
+        seg_sb_lo: p.seg_sb_lo,
+        seg_sb_hi: p.seg_sb_hi,
+        sb_lo: p.sb_lo,
+        sb_hi: p.sb_hi,
+        scoring: p.scoring,
+        min_bound: p.min_bound as u8,
+        key: key_bytes,
+    }) else {
         return default;
     };
     let Some(e) = cache.entries.get_mut(&id) else {
@@ -309,25 +323,46 @@ pub fn sift_rs_prefix_cache_unpin(entry_id: u64, tick: u64) {
         cache.drop_entry(entry_id);
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsPrefixCachePutArgs {
+    pub rel: *const CRelFileLocator,
+    pub seg_gen: u64,
+    pub header_blk: u32,
+    pub live_ndocs: u64,
+    pub sb_lo: u32,
+    pub sb_hi: u32,
+    pub scoring: bool,
+    pub min_bound: c_int,
+    pub key: *const c_char,
+    pub keylen: c_int,
+    pub info: *const SiftTermInfo,
+    pub blob: *const u8,
+    pub left_out: u8,
+    pub nterms: u64,
+    pub limit_bytes: usize,
+    pub tick: u64,
+    pub stress: bool,
+}
 pub unsafe fn sift_rs_prefix_cache_put(
-    rel: *const CRelFileLocator,
-    seg_gen: u64,
-    header_blk: u32,
-    live_ndocs: u64,
-    sb_lo: u32,
-    sb_hi: u32,
-    scoring: bool,
-    min_bound: c_int,
-    key: *const c_char,
-    keylen: c_int,
-    info: *const SiftTermInfo,
-    blob: *const u8,
-    left_out: u8,
-    nterms: u64,
-    limit_bytes: usize,
-    tick: u64,
-    stress: bool,
+    SiftRsPrefixCachePutArgs {
+        rel,
+        seg_gen,
+        header_blk,
+        live_ndocs,
+        sb_lo,
+        sb_hi,
+        scoring,
+        min_bound,
+        key,
+        keylen,
+        info,
+        blob,
+        left_out,
+        nterms,
+        limit_bytes,
+        tick,
+        stress,
+    }: SiftRsPrefixCachePutArgs,
 ) {
     unsafe {
         if key.is_null() || keylen <= 0 || limit_bytes == 0 {

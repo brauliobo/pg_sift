@@ -1,14 +1,14 @@
 use core::ffi::c_char;
 use core::slice;
 use sift_plan_ir::{
-    agg_kind_from_catalog_name, agg_kind_takes, arm_cost_within_fuzz, bin_step_gcd,
-    calendar_values_count, json_float_to_int, plan_arm_from_name, refusal_cat_name,
+    StepRunsGroupArgs, agg_kind_from_catalog_name, agg_kind_takes, arm_cost_within_fuzz,
+    bin_step_gcd, calendar_values_count, json_float_to_int, plan_arm_from_name, refusal_cat_name,
     step_runs_group, step_unit_lookup, text_qual_op_classify, tid_column_first, tid_narrow,
 };
 use sift_planner::{
-    const_key_all_sets_have, const_key_same_set_presence, cut_decode, cut_encode,
-    fuse_finalize_spans, fuse_narrow_bound, hybrid_par_scale, hybrid_par_shape_ok, path_cost_at_k,
-    rewrite_apply_role, rewrite_pass_at,
+    RewriteApplyRoleArgs, const_key_all_sets_have, const_key_same_set_presence, cut_decode,
+    cut_encode, fuse_finalize_spans, fuse_narrow_bound, hybrid_par_scale, hybrid_par_shape_ok,
+    path_cost_at_k, rewrite_apply_role, rewrite_pass_at,
 };
 use sift_scope_plan::memo_ring_oldest_idx;
 pub fn sift_rs_f6_refusal_cat_name(cat: u32) -> *const c_char {
@@ -128,15 +128,28 @@ pub fn sift_rs_f6_calendar_values_count(
 ) -> f64 {
     calendar_values_count(span_us, unit_len, unit_cycle, calls)
 }
+#[derive(Debug)]
+pub struct SiftRsF6StepRunsGroupArgs {
+    pub n_raw: u16,
+    pub us: i64,
+    pub data: *const i64,
+    pub valid: *const u64,
+    pub in_mask: *const u64,
+    pub offsets: *const i64,
+    pub heads_mask: *mut u64,
+    pub head_of: *mut u16,
+}
 pub unsafe fn sift_rs_f6_step_runs_group(
-    n_raw: u16,
-    us: i64,
-    data: *const i64,
-    valid: *const u64,
-    in_mask: *const u64,
-    offsets: *const i64,
-    heads_mask: *mut u64,
-    head_of: *mut u16,
+    SiftRsF6StepRunsGroupArgs {
+        n_raw,
+        us,
+        data,
+        valid,
+        in_mask,
+        offsets,
+        heads_mask,
+        head_of,
+    }: SiftRsF6StepRunsGroupArgs,
 ) -> u16 {
     unsafe {
         if n_raw == 0
@@ -157,9 +170,16 @@ pub unsafe fn sift_rs_f6_step_runs_group(
             slice::from_raw_parts_mut(heads_mask, words),
             slice::from_raw_parts_mut(head_of, n),
         );
-        step_runs_group(
-            n_raw, us, data_s, valid_s, mask_s, offsets_s, heads_s, head_of_s,
-        )
+        step_runs_group(StepRunsGroupArgs {
+            n_raw,
+            us,
+            data: data_s,
+            valid: valid_s,
+            in_mask: mask_s,
+            offsets: offsets_s,
+            heads_mask: heads_s,
+            head_of: head_of_s,
+        })
     }
 }
 pub unsafe fn sift_rs_f6_json_float_to_int(int_bits: u8, f: f64, val_out: *mut i64) -> u8 {
@@ -201,15 +221,28 @@ pub unsafe fn sift_rs_f6_rewrite_pass_at(
         true
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF6RewriteApplyRoleArgs {
+    pub pass_id: u8,
+    pub role: u8,
+    pub scope_keys: i32,
+    pub rows: *mut bool,
+    pub priced: *mut bool,
+    pub keyed: *mut bool,
+    pub scoped: *mut bool,
+    pub left_partials: *mut bool,
+}
 pub unsafe fn sift_rs_f6_rewrite_apply_role(
-    pass_id: u8,
-    role: u8,
-    scope_keys: i32,
-    rows: *mut bool,
-    priced: *mut bool,
-    keyed: *mut bool,
-    scoped: *mut bool,
-    left_partials: *mut bool,
+    SiftRsF6RewriteApplyRoleArgs {
+        pass_id,
+        role,
+        scope_keys,
+        rows,
+        priced,
+        keyed,
+        scoped,
+        left_partials,
+    }: SiftRsF6RewriteApplyRoleArgs,
 ) {
     unsafe {
         let (Some(r), Some(p), Some(k), Some(s), Some(lp)) = (
@@ -221,7 +254,16 @@ pub unsafe fn sift_rs_f6_rewrite_apply_role(
         ) else {
             return;
         };
-        rewrite_apply_role(pass_id, role, scope_keys, r, p, k, s, lp);
+        rewrite_apply_role(RewriteApplyRoleArgs {
+            pass_id,
+            role,
+            scope_keys,
+            rows: r,
+            priced: p,
+            keyed: k,
+            scoped: s,
+            left_partials: lp,
+        });
     }
 }
 pub unsafe fn sift_rs_f6_cut_decode(location: i32, kind_out: *mut u32, n_out: *mut i32) {

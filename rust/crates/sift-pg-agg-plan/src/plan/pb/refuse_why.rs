@@ -135,16 +135,16 @@ fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
             None
         };
         let detail = arm_detail(a, explaining);
-        report_arm(
-            &a.name,
-            arm_why(a),
-            detail.as_deref(),
-            a.used,
-            if priced { a.scan } else { 0.0 },
-            if priced { a.normal } else { -1.0 },
-            Some(a),
-            w,
-        )?;
+        report_arm(ReportArmArgs {
+            name: &a.name,
+            why: arm_why(a),
+            detail: detail.as_deref(),
+            used: a.used,
+            scan: if priced { a.scan } else { 0.0 },
+            normal: if priced { a.normal } else { -1.0 },
+            arm: Some(a),
+            winner: w,
+        })?;
     }
     Ok(!top.is_empty())
 }
@@ -229,40 +229,40 @@ fn why_index_arm(
     let pti = query::tail::plan_info(plan_tree);
     let ps_cost = pti.total;
     if used {
-        return report_arm(
-            "index",
-            AGG_REFUSE_NONE,
-            None,
-            true,
-            ps_cost,
-            -1.0,
-            None,
-            None,
-        );
+        return report_arm(ReportArmArgs {
+            name: "index",
+            why: AGG_REFUSE_NONE,
+            detail: None,
+            used: true,
+            scan: ps_cost,
+            normal: -1.0,
+            arm: None,
+            winner: None,
+        });
     }
     if !tables_have_source(ps, amoid)? {
-        return report_arm(
-            "index",
-            AGG_REFUSE_NO_SOURCE,
-            None,
-            false,
-            0.0,
-            -1.0,
-            None,
-            None,
-        );
+        return report_arm(ReportArmArgs {
+            name: "index",
+            why: AGG_REFUSE_NO_SOURCE,
+            detail: None,
+            used: false,
+            scan: 0.0,
+            normal: -1.0,
+            arm: None,
+            winner: None,
+        });
     }
     if has_aggs {
-        return report_arm(
-            "single",
-            AGG_REFUSE_OTHER,
-            None,
-            false,
-            0.0,
-            -1.0,
-            None,
-            None,
-        );
+        return report_arm(ReportArmArgs {
+            name: "single",
+            why: AGG_REFUSE_OTHER,
+            detail: None,
+            used: false,
+            scan: 0.0,
+            normal: -1.0,
+            arm: None,
+            winner: None,
+        });
     }
     let again = backend::run::tail::replan(
         raw,
@@ -275,28 +275,28 @@ fn why_index_arm(
         let apsi = query::tail::pstmt_info(again);
         if plan_has_rs(apsi.plan, apsi.subplans, &|n| reads_index(n, amoid))? {
             let apti = query::tail::plan_info(apsi.plan);
-            return report_arm(
-                "index",
-                AGG_REFUSE_COST,
-                None,
-                false,
-                apti.total,
-                ps_cost,
-                None,
-                None,
-            );
+            return report_arm(ReportArmArgs {
+                name: "index",
+                why: AGG_REFUSE_COST,
+                detail: None,
+                used: false,
+                scan: apti.total,
+                normal: ps_cost,
+                arm: None,
+                winner: None,
+            });
         }
     }
-    report_arm(
-        "index",
-        AGG_REFUSE_WHERE,
-        None,
-        false,
-        0.0,
-        -1.0,
-        None,
-        None,
-    )
+    report_arm(ReportArmArgs {
+        name: "index",
+        why: AGG_REFUSE_WHERE,
+        detail: None,
+        used: false,
+        scan: 0.0,
+        normal: -1.0,
+        arm: None,
+        winner: None,
+    })
 }
 fn why_select(
     raw: *mut c_void,
@@ -330,18 +330,27 @@ fn why_select(
         let unread_p = unread_ptr.cast::<c_char>();
         if !unread_p.is_null() {
             let unread = unsafe { cstr_opt(unread_p) };
-            report_arm(
-                "scope",
-                AGG_REFUSE_SCOPE,
-                unread,
-                false,
-                0.0,
-                -1.0,
-                None,
-                None,
-            )?;
+            report_arm(ReportArmArgs {
+                name: "scope",
+                why: AGG_REFUSE_SCOPE,
+                detail: unread,
+                used: false,
+                scan: 0.0,
+                normal: -1.0,
+                arm: None,
+                winner: None,
+            })?;
         } else if planned {
-            report_arm("scope", AGG_REFUSE_NONE, None, true, 0.0, -1.0, None, None)?;
+            report_arm(ReportArmArgs {
+                name: "scope",
+                why: AGG_REFUSE_NONE,
+                detail: None,
+                used: true,
+                scan: 0.0,
+                normal: -1.0,
+                arm: None,
+                winner: None,
+            })?;
         }
     }
     Ok(())
@@ -482,15 +491,27 @@ pub fn explain_planned_rs(ps: *const c_void) -> Result<(), SiftError> {
     });
     Ok(())
 }
-fn emit_arm(
-    name: &str,
+struct EmitArmArgs<'a0, 'a1, 'a2, 'a3> {
+    name: &'a0 str,
     why: u32,
-    detail_in: Option<&str>,
+    detail_in: Option<&'a1 str>,
     used: bool,
     scan: f64,
     normal: f64,
-    arm: Option<&ArmPrice>,
-    winner: Option<&ArmPrice>,
+    arm: Option<&'a2 ArmPrice>,
+    winner: Option<&'a3 ArmPrice>,
+}
+fn emit_arm(
+    EmitArmArgs {
+        name,
+        why,
+        detail_in,
+        used,
+        scan,
+        normal,
+        arm,
+        winner,
+    }: EmitArmArgs<'_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut slug_p = ptr::null();
@@ -498,7 +519,7 @@ fn emit_arm(
         let mut action_p = ptr::null();
         let mut is_lim = false;
         let has_why = sift_agg_refusal_row(
-            why as c_int,
+            why as i32,
             &raw mut slug_p,
             &raw mut base_p,
             &raw mut action_p,
@@ -639,15 +660,28 @@ fn emit_arm(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct ReportArmArgs<'a0, 'a1, 'a2, 'a3> {
+    pub name: &'a0 str,
+    pub why: u32,
+    pub detail: Option<&'a1 str>,
+    pub used: bool,
+    pub scan: f64,
+    pub normal: f64,
+    pub arm: Option<&'a2 ArmPrice>,
+    pub winner: Option<&'a3 ArmPrice>,
+}
 pub fn report_arm(
-    name: &str,
-    why: u32,
-    detail: Option<&str>,
-    used: bool,
-    scan: f64,
-    normal: f64,
-    arm: Option<&ArmPrice>,
-    winner: Option<&ArmPrice>,
+    ReportArmArgs {
+        name,
+        why,
+        detail,
+        used,
+        scan,
+        normal,
+        arm,
+        winner,
+    }: ReportArmArgs<'_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     let explain_refusals = (gf.flags & (1 << 8)) != 0;
@@ -657,5 +691,14 @@ pub fn report_arm(
     if !used && why != AGG_REFUSE_NONE {
         backend::run::path_properties::record_refusal(why)?;
     }
-    emit_arm(name, why, detail, used, scan, normal, arm, winner)
+    emit_arm(EmitArmArgs {
+        name,
+        why,
+        detail_in: detail,
+        used,
+        scan,
+        normal,
+        arm,
+        winner,
+    })
 }

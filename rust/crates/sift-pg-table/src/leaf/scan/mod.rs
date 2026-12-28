@@ -14,7 +14,8 @@ use crate::common::{
 };
 use crate::f2::engines::{sift_rs_f2_analyze_blk_range, sift_rs_f2_scan_next_sel};
 use crate::f2::mvcc::{
-    sift_rs_tbl_f2_vis_begin, sift_rs_tbl_f2_vis_granule, sift_rs_tbl_f2_vis_scan_dirty_row,
+    SiftRsTblF2VisScanDirtyRowArgs, sift_rs_tbl_f2_vis_begin, sift_rs_tbl_f2_vis_granule,
+    sift_rs_tbl_f2_vis_scan_dirty_row,
 };
 use crate::f2::page_sample::{sift_rs_tbl_f2_page_end, sift_rs_tbl_f2_page_open};
 use crate::f2::scan_prune::{
@@ -22,7 +23,7 @@ use crate::f2::scan_prune::{
     sift_rs_tbl_f2_prune_granule, sift_rs_tbl_f2_prune_part, sift_rs_tbl_f2_prune_rows,
     sift_rs_tbl_f2_prune_slab,
 };
-use crate::f2::slot_fetch::sift_rs_f2_slot_store;
+use crate::f2::slot_fetch::{SiftRsF2SlotStoreArgs, sift_rs_f2_slot_store};
 use crate::f2::vac_dml_scan::{
     sift_rs_f2_par_img_clear, sift_rs_f2_par_img_push, sift_rs_f2_par_img_subxact,
     sift_rs_f2_par_img_take,
@@ -47,7 +48,7 @@ use crate::types::{
 };
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
@@ -85,6 +86,7 @@ pub struct CScanPartRef {
     pub manifest_ver: u64,
     pub cd_off: usize,
 }
+sift_pg_base::from_zeros!(CScanPartRef);
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CScanUnit {
@@ -101,6 +103,7 @@ pub struct CScanWindow {
     pub nparts: c_int,
     pub n: c_int,
 }
+sift_pg_base::from_zeros!(CScanWindow);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CUnitCursor {
@@ -119,6 +122,7 @@ pub struct CUnitCursor {
     pub started: bool,
     pub done: bool,
 }
+sift_pg_base::from_zeros!(CUnitCursor);
 #[repr(C)]
 struct ParImage {
     relid: u32,

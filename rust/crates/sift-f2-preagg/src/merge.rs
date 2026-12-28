@@ -81,18 +81,31 @@ pub(crate) fn combine_enum_slots(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
-fn combine_lane(
-    cd: &PreaggCubeDesc,
-    dst_cnt: &mut u64,
+struct CombineLaneArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    cd: &'a0 PreaggCubeDesc,
+    dst_cnt: &'a1 mut u64,
     src_cnt: u64,
-    dst_meas: &mut [PreaggMeasure],
-    src_meas: &[PreaggMeasure],
-    dst_bins: &mut Option<PreaggBins>,
+    dst_meas: &'a2 mut [PreaggMeasure],
+    src_meas: &'a3 [PreaggMeasure],
+    dst_bins: &'a4 mut Option<PreaggBins>,
     src_bins: Option<PreaggBins>,
     op_cnt: fn(&mut u64, u64) -> bool,
     op_meas: fn(&mut PreaggMeasure, &PreaggMeasure) -> bool,
     op_bins: fn(&mut PreaggBins, &PreaggBins) -> bool,
+}
+fn combine_lane(
+    CombineLaneArgs {
+        cd,
+        dst_cnt,
+        src_cnt,
+        dst_meas,
+        src_meas,
+        dst_bins,
+        src_bins,
+        op_cnt,
+        op_meas,
+        op_bins,
+    }: CombineLaneArgs<'_, '_, '_, '_, '_>,
 ) -> bool {
     if !op_cnt(dst_cnt, src_cnt) {
         return false;
@@ -121,33 +134,33 @@ pub(crate) fn combine_cell_parts(
     op_bins: fn(&mut PreaggBins, &PreaggBins) -> bool,
     op_enum: fn(&PreaggCubeDesc, &mut PreaggCell, &PreaggCell) -> bool,
 ) -> bool {
-    if !combine_lane(
+    if !combine_lane(CombineLaneArgs {
         cd,
-        &mut dst.hdr.row_count,
-        src.hdr.row_count,
-        &mut dst.measures,
-        &src.measures,
-        &mut dst.bins,
-        src.bins,
+        dst_cnt: &mut dst.hdr.row_count,
+        src_cnt: src.hdr.row_count,
+        dst_meas: &mut dst.measures,
+        src_meas: &src.measures,
+        dst_bins: &mut dst.bins,
+        src_bins: src.bins,
         op_cnt,
         op_meas,
         op_bins,
-    ) {
+    }) {
         return false;
     }
     if (cd.flags & SIFT_PCUBE_PER_FACT) != 0 {
-        if !combine_lane(
+        if !combine_lane(CombineLaneArgs {
             cd,
-            &mut dst.fact_count,
-            src.fact_count,
-            &mut dst.fact_measures,
-            &src.fact_measures,
-            &mut dst.fact_bins,
-            src.fact_bins,
+            dst_cnt: &mut dst.fact_count,
+            src_cnt: src.fact_count,
+            dst_meas: &mut dst.fact_measures,
+            src_meas: &src.fact_measures,
+            dst_bins: &mut dst.fact_bins,
+            src_bins: src.fact_bins,
             op_cnt,
             op_meas,
             op_bins,
-        ) {
+        }) {
             return false;
         }
         if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 && !op_enum(cd, dst, src) {

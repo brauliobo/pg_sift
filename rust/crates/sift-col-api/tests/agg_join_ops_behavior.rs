@@ -36,8 +36,8 @@ use sift_col_api::agg_join::host::{
     star_filters, star_keeps_fact, star_period, star_preserves_dim, star_preserves_only_dim,
 };
 use sift_col_api::agg_join::host_ops::{
-    FOUND_MAX_PROBES, accum_lookup_reads, batch_active_word, found_collect_probes,
-    found_filter_present, found_pay_cols_match, found_serves,
+    AccumLookupReadsArgs, FOUND_MAX_PROBES, accum_lookup_reads, batch_active_word,
+    found_collect_probes, found_filter_present, found_pay_cols_match, found_serves,
 };
 use sift_col_api::agg_join::join_path::JoinPathCostIn;
 use sift_col_api::agg_join::join_path::compute_join_path_costs;
@@ -364,7 +364,17 @@ fn host_ops_found_and_lookup_stats() {
     assert_eq!(found_collect_probes(&many_keys, &none_kept, &mut []), None);
 
     let (mut rd, mut ld, mut ix) = (0.0, 0.0, 0.0);
-    accum_lookup_reads(true, true, 10.0, 2.0, 3.0, 4.0, &mut rd, &mut ld, &mut ix);
+    accum_lookup_reads(AccumLookupReadsArgs {
+        is_table_or_index_scan: true,
+        is_index_scan: true,
+        ntuples: 10.0,
+        nfiltered1: 2.0,
+        nfiltered2: 3.0,
+        nloops: 4.0,
+        read: &mut rd,
+        loaded: &mut ld,
+        index_scans: &mut ix,
+    });
     assert_eq!((rd, ld, ix), (15.0, 10.0, 4.0));
 
     assert_eq!(batch_active_word(true, 0, 0, 1, 5), 0b11111);

@@ -7,7 +7,9 @@ use crate::f2::scope::common::{
 use crate::f2::scope::common::{
     SIFT_SCOPE_COW_TARGET_PACKED, SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT,
 };
-use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_copy_spans};
+use crate::scope::store::chunk::cow::{
+    CScopeCowDir, CScopeCowSpan, SiftRsF2bCowCopySpansArgs, sift_rs_f2b_cow_copy_spans,
+};
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange,
 };
@@ -50,6 +52,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 const F2B_ROOT_MAGIC: u32 = 0x5343_5232;
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -190,20 +193,20 @@ pub(crate) unsafe extern "C" fn pmark_reused_cb(
     let mut ok = false;
     unsafe {
         pg_global::result(|| {
-            sift_rs_f2b_cow_copy_spans(
-                o.prior,
-                oo,
+            sift_rs_f2b_cow_copy_spans(SiftRsF2bCowCopySpansArgs {
+                prior: o.prior,
+                old_off: oo,
                 len,
                 tag,
-                o.phys_len + o.borrowed_total,
-                &mut o.spans,
-                &mut o.span_borrowed,
-                &mut o.nspans,
-                &mut o.cap,
-                &mut o.borrowed_total,
-                o.mcxt,
-                &mut ok,
-            )
+                new_off: o.phys_len + o.borrowed_total,
+                spans_p: &mut o.spans,
+                borrowed_p: &mut o.span_borrowed,
+                nspans_p: &mut o.nspans,
+                cap_p: &mut o.cap,
+                borrowed_total: &mut o.borrowed_total,
+                mcxt: o.mcxt,
+                ok_out: &mut ok,
+            })
         });
     }
     ok
@@ -394,16 +397,18 @@ pub(crate) unsafe fn read_root_hdr(
             err,
         ))?;
         let rc = sift_f2_scope_store::hooks_exec2::cow_validate_root_hdr(
-            h.magic,
-            F2B_ROOT_MAGIC,
-            h.nextents,
-            5,
-            2 * SIFT_SCOPE_CTREE_MAX_CHUNKS as u32 + 6,
-            h.first_gen,
-            h.owner_gen,
-            size_of::<RootHdr>() as u64,
-            size_of::<CScopeChunkExtent>() as u64,
-            se.len,
+            sift_f2_scope_store::hooks_exec2::CowValidateRootHdrArgs {
+                magic: h.magic,
+                expected_magic: F2B_ROOT_MAGIC,
+                nextents: h.nextents,
+                min_ext: 5,
+                max_ext: 2 * SIFT_SCOPE_CTREE_MAX_CHUNKS as u32 + 6,
+                first_gen: h.first_gen,
+                owner_gen: h.owner_gen,
+                hdr_bytes: size_of::<RootHdr>() as u64,
+                ext_bytes: size_of::<CScopeChunkExtent>() as u64,
+                sec_len: se.len,
+            },
         );
         if rc == 1 {
             return Err(sift_pg_seg_corrupt(
@@ -473,8 +478,7 @@ unsafe fn note_part_blocks(p: &CSiftPart) {
     }
     count_extent_bytes(b * (BLCKSZ as u64));
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn store_extent(
+struct StoreExtentArgs<'a0, 'a1> {
     rel: *mut HostRel,
     ord: i32,
     gen_base: u64,
@@ -482,9 +486,23 @@ unsafe fn store_extent(
     ex: *mut CScopeChunkExtent,
     pk: *const CScopeWrite,
     old_ptr: *const CScopeChunkReader,
-    off: &mut u64,
+    off: &'a0 mut u64,
     len: u64,
-    err: &mut SiftErrBuf,
+    err: &'a1 mut SiftErrBuf,
+}
+unsafe fn store_extent(
+    StoreExtentArgs {
+        rel,
+        ord,
+        gen_base,
+        sl,
+        ex,
+        pk,
+        old_ptr,
+        off,
+        len,
+        err,
+    }: StoreExtentArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         if len == 0 {
@@ -546,15 +564,17 @@ unsafe fn store_extent(
             }
             let mut rf = CSiftManifestScopeRef::default();
             let st = sift_rs_f2b_write_sections(
-                rel,
-                ord,
-                &raw const sec,
-                1,
-                gen_base + u64::from(sl),
-                0,
-                ptr::null_mut(),
-                &mut rf,
-                err,
+                crate::scope::store::storage_rt::SiftF2bHookWriteSectionsRunArgs {
+                    rel,
+                    ord,
+                    sec: &raw const sec,
+                    nsec: 1,
+                    gen_id: gen_base + u64::from(sl),
+                    nkeys: 0,
+                    part: ptr::null_mut(),
+                    out: &mut rf,
+                    err,
+                },
             );
             let mut pt = ptr::null_mut();
             let st = if st == SiftStatus::Ok {
@@ -633,24 +653,39 @@ unsafe extern "C" fn fill_root_cb(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct WriteRootObjectArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) ord: i32,
+    pub(crate) pk: &'a0 CScopeWrite,
+    pub(crate) old: *const CScopeChunkReader,
+    pub(crate) gen_id: u64,
+    pub(crate) nk: u32,
+    pub(crate) fl: u32,
+    pub(crate) pt: *mut c_void,
+    pub(crate) st_t: u64,
+    pub(crate) tree: CScopeChunkTreeHdr,
+    pub(crate) ref_out: *mut CSiftManifestScopeRef,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn write_root_object(
-    rel: *mut HostRel,
-    ord: i32,
-    pk: &CScopeWrite,
-    old: *const CScopeChunkReader,
-    mut gen_id: u64,
-    nk: u32,
-    fl: u32,
-    pt: *mut c_void,
-    st_t: u64,
-    mut tree: CScopeChunkTreeHdr,
-    ref_out: *mut CSiftManifestScopeRef,
-    err: &mut SiftErrBuf,
+    WriteRootObjectArgs {
+        rel,
+        ord,
+        pk,
+        old,
+        mut gen_id,
+        nk,
+        fl,
+        pt,
+        st_t,
+        mut tree,
+        ref_out,
+        err,
+    }: WriteRootObjectArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let nch = usize::from(tree.nchunks);
-        let mut chs = vec![core::mem::zeroed::<CScopeKeyRangeChunk>(); nch];
+        let mut chs = vec![<CScopeKeyRangeChunk as FromZeros>::new_zeroed(); nch];
         let aat = tree.chunks_off
             + (nch * size_of::<CScopeKeyRangeChunk>()) as u64
             + 5 * (size_of::<u64>() as u64)
@@ -742,30 +777,30 @@ pub(crate) unsafe fn write_root_object(
         }
         for (c, ch) in chs.iter_mut().enumerate() {
             let cu = c as u32;
-            crate::try_status!(store_extent(
+            crate::try_status!(store_extent(StoreExtentArgs {
                 rel,
                 ord,
-                rt.hdr.first_gen,
-                2 * cu,
-                rt.exts,
+                gen_base: rt.hdr.first_gen,
+                sl: 2 * cu,
+                ex: rt.exts,
                 pk,
-                old,
-                &mut ch.hot_off,
-                u64::from(ch.hot_len),
-                err,
-            ));
-            crate::try_status!(store_extent(
+                old_ptr: old,
+                off: &mut ch.hot_off,
+                len: u64::from(ch.hot_len),
+                err
+            }));
+            crate::try_status!(store_extent(StoreExtentArgs {
                 rel,
                 ord,
-                rt.hdr.first_gen,
-                2 * cu + 1,
-                rt.exts,
+                gen_base: rt.hdr.first_gen,
+                sl: 2 * cu + 1,
+                ex: rt.exts,
                 pk,
-                old,
-                &mut ch.cold_off,
-                u64::from(ch.cold_len),
-                err,
-            ));
+                old_ptr: old,
+                off: &mut ch.cold_off,
+                len: u64::from(ch.cold_len),
+                err
+            }));
         }
         wfn(
             pk_arg,
@@ -775,47 +810,47 @@ pub(crate) unsafe fn write_root_object(
         );
         for (i, a) in aux.iter_mut().enumerate() {
             let alen = a[1];
-            crate::try_status!(store_extent(
+            crate::try_status!(store_extent(StoreExtentArgs {
                 rel,
                 ord,
-                rt.hdr.first_gen,
-                2 * (nch as u32) + (i as u32),
-                rt.exts,
+                gen_base: rt.hdr.first_gen,
+                sl: 2 * (nch as u32) + (i as u32),
+                ex: rt.exts,
                 pk,
-                old,
-                &mut a[0],
-                alen,
-                err,
-            ));
+                old_ptr: old,
+                off: &mut a[0],
+                len: alen,
+                err
+            }));
             wfn(pk_arg, aat + (i as u64) * 24, a.as_ptr().cast(), 16);
         }
         let rlen = tree.reserved[1];
-        crate::try_status!(store_extent(
+        crate::try_status!(store_extent(StoreExtentArgs {
             rel,
             ord,
-            rt.hdr.first_gen,
-            2 * (nch as u32) + 2,
-            rt.exts,
+            gen_base: rt.hdr.first_gen,
+            sl: 2 * (nch as u32) + 2,
+            ex: rt.exts,
             pk,
-            old,
-            &mut tree.reserved[0],
-            rlen,
-            err,
-        ));
+            old_ptr: old,
+            off: &mut tree.reserved[0],
+            len: rlen,
+            err
+        }));
         if nopt > 0 {
             for (i, o) in orng.iter_mut().take(nopt).enumerate() {
-                crate::try_status!(store_extent(
+                crate::try_status!(store_extent(StoreExtentArgs {
                     rel,
                     ord,
-                    rt.hdr.first_gen,
-                    2 * (nch as u32) + 3 + (i as u32),
-                    rt.exts,
+                    gen_base: rt.hdr.first_gen,
+                    sl: 2 * (nch as u32) + 3 + (i as u32),
+                    ex: rt.exts,
                     pk,
-                    old,
-                    &mut o.blob_off,
-                    o.blob_len,
-                    err,
-                ));
+                    old_ptr: old,
+                    off: &mut o.blob_off,
+                    len: o.blob_len,
+                    err
+                }));
             }
             wfn(
                 pk_arg,
@@ -852,15 +887,17 @@ pub(crate) unsafe fn write_root_object(
         );
         let mut rf = CSiftManifestScopeRef::default();
         crate::try_status!(sift_rs_f2b_write_sections(
-            rel,
-            ord,
-            &raw const sec,
-            1,
-            gen_id,
-            nk,
-            pt.cast(),
-            &mut rf,
-            err,
+            crate::scope::store::storage_rt::SiftF2bHookWriteSectionsRunArgs {
+                rel,
+                ord,
+                sec: &raw const sec,
+                nsec: 1,
+                gen_id,
+                nkeys: nk,
+                part: pt.cast(),
+                out: &mut rf,
+                err
+            }
         ));
         #[cfg(feature = "testing")]
         {

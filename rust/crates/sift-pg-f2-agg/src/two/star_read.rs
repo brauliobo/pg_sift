@@ -45,6 +45,7 @@ pub struct CSiftPreaggReadSpec {
     pub budget_work: *mut f64,
     pub budget_all_blocks: *mut bool,
 }
+sift_pg_base::from_zeros!(CSiftPreaggReadSpec);
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoStarReadView {
     pub pred: *const SiftColPred,
@@ -127,7 +128,7 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
                     let mut nsp = 0u16;
                     let vals = sift_f2e_pg_two_star_in_values(
                         ctx,
-                        k as c_int,
+                        k as i32,
                         p.vals,
                         p.nvals,
                         &mut nsp,

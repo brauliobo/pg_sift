@@ -1,17 +1,17 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 #![forbid(unsafe_code)]
 
 use std::collections::HashMap;
 
-use sift_f2_derived::host_io::dir::count_dir_touched_pages;
 use sift_f2_derived::host_io::dir::write_v2_v3_dir_io;
+use sift_f2_derived::host_io::dir::{CountDirTouchedPagesArgs, count_dir_touched_pages};
 use sift_f2_derived::host_io::dir_read::{DerivedRecSink, read_cursor_node_io, read_dir_io};
 use sift_f2_derived::host_io::epochs::{
     OldEpochTree, read_epoch_chain_io, read_epoch_tree_io, write_epoch_chain_io,
     write_epoch_tree_io,
 };
 use sift_f2_derived::host_io::ledger_queries::{
-    RetireDiffSink, compute_finish_source, compute_full_part_dirty_rows, eval_reclaim_pre_coarse,
+    ComputeFinishSourceArgs, EvalReclaimPreCoarseArgs, EvalTailCutFinalArgs, RetireDiffSink,
+    compute_finish_source, compute_full_part_dirty_rows, eval_reclaim_pre_coarse,
     eval_tail_cut_final, granule_record_pos_io, is_fresh_tail, ledgers_payloads_identical_io,
     ledgers_same_records_io, lower_bound_io, records_unsettled_carry_ok, retirement_diff_io,
 };
@@ -266,18 +266,18 @@ fn v3_and_v4_dir_write_read_cursor_and_cow_roundtrip() {
     assert_eq!(sink3.0, recs);
     assert_eq!(r3.nrecords, recs.len());
     assert!(
-        count_dir_touched_pages(
-            recs.len(),
-            r3.leaf_ends.len(),
-            Some(&r3.leaf_ends),
-            &r3.blocks,
-            false,
-            true,
-            false,
-            None,
-            &[],
-            w3.root_blk,
-        ) >= 1
+        count_dir_touched_pages(CountDirTouchedPagesArgs {
+            nrecords: recs.len(),
+            nleaves: r3.leaf_ends.len(),
+            leaf_ends: Some(&r3.leaf_ends),
+            blocks: &r3.blocks,
+            lookup_certified: false,
+            v3: true,
+            v4: false,
+            rec_derived_gens: None,
+            moved_gens: &[],
+            below: w3.root_blk
+        }) >= 1
     );
 
     // V4 stream write -> read_dir_io -> V4 CoW write -> cursor read.
@@ -394,20 +394,53 @@ fn ledger_queries_retirement_and_tail_decisions() {
     assert_eq!(sink.0, vec![100, 101, 102]);
     assert_eq!(sink.1, vec![99, 105]);
 
-    let fs = compute_finish_source(
-        true, 3, 10, 4096, 4, true, 2048, 0, 0, 0, true, false, 0, false,
-    );
+    let fs = compute_finish_source(ComputeFinishSourceArgs {
+        is_preagg: true,
+        link_mode: 3,
+        src_gen: 10,
+        src_nbytes: 4096,
+        src_ngranules: 4,
+        has_old: true,
+        delta_bytes: 2048,
+        delta_written: 0,
+        before_scanned: 0,
+        cur_scanned: 0,
+        merged: true,
+        build_yielded: false,
+        yield_granule: 0,
+        budget_hit: false,
+    });
     assert!(fs.inc_reused_batches);
     assert_eq!(fs.preagg_stat_merges, 1);
     assert_eq!(fs.preagg_stat_granules, 4);
 
     assert_eq!(
-        eval_reclaim_pre_coarse(100, true, 0, 0, 0, 0, 8, 25, 20),
+        eval_reclaim_pre_coarse(EvalReclaimPreCoarseArgs {
+            blocks: 100,
+            is_preagg: true,
+            reusable: 0,
+            quarantine: 0,
+            struct_pending: 0,
+            total: 0,
+            min_blocks: 8,
+            pre_bloat_pct: 25,
+            free_pct: 20
+        }),
         (true, false, false)
     );
     assert!(is_fresh_tail(200, 100, 200, 10, 8));
     assert_eq!(
-        eval_tail_cut_final(1000, 200, 200, u32::MAX, u32::MAX, 8, 10, 20, 128),
+        eval_tail_cut_final(EvalTailCutFinalArgs {
+            eff_hw: 1000,
+            reusable: 200,
+            avail2: 200,
+            top: u32::MAX,
+            rehome_cut: u32::MAX,
+            min_blocks: 8,
+            pieces_pct: 10,
+            free_pct: 20,
+            move_blocks: 128
+        }),
         Some(872)
     );
     let (dr, reasons) = compute_full_part_dirty_rows(false, 500, 0, 0, 0, 0, false);

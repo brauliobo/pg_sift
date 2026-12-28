@@ -47,11 +47,11 @@ pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_plan_collect_sources, sift_host_derived_preagg_spec_meta,
 };
 pub(super) use crate::f2::preagg::derived_run::{
-    sift_host_derived_base_is_table_global, sift_host_derived_base_rel,
-    sift_host_derived_ops_check_source, sift_host_derived_ops_has_check_source,
-    sift_host_derived_ops_has_merge, sift_host_derived_ops_kind,
-    sift_host_derived_ops_merge_or_build, sift_host_derived_ops_reuse_part,
-    sift_host_derived_repalloc_sources,
+    SiftHostDerivedOpsMergeOrBuildArgs, sift_host_derived_base_is_table_global,
+    sift_host_derived_base_rel, sift_host_derived_ops_check_source,
+    sift_host_derived_ops_has_check_source, sift_host_derived_ops_has_merge,
+    sift_host_derived_ops_kind, sift_host_derived_ops_merge_or_build,
+    sift_host_derived_ops_reuse_part, sift_host_derived_repalloc_sources,
 };
 pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 pub(super) use crate::f2::preagg::trampoline::sift_derived_rec_get_try;
@@ -76,7 +76,10 @@ use crate::f2::preagg::common::{
     SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_READY, SIFT_DERIVED_SRC_PATCHED,
 };
 use crate::guard::opt_slice;
-use crate::host::{host_alloc_bytes, sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init};
+use crate::host::{
+    SiftLookupPlanCtxInitArgs, host_alloc_bytes, sift_lookup_plan_ctx_end,
+    sift_lookup_plan_ctx_init,
+};
 use crate::preagg::api::am::sift_preagg_certified_lookup_current;
 use crate::preagg::derived::abi::{
     SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
@@ -129,6 +132,7 @@ pub struct CDerivedDirtyPlan {
     pub cursor: SiftDerivedResumeCursor,
     pub target_gen: u64,
 }
+sift_pg_base::from_zeros!(CDerivedDirtyPlan);
 const _: () = assert!(size_of::<CDerivedDirtyPlan>() == 152);
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPlanSpecMeta {
@@ -201,16 +205,29 @@ pub(crate) unsafe fn derived_epochs_sufficient(
         true
     }
 }
+pub(crate) struct SiftDerivedSourceCurrentArgs {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) base: *const c_void,
+    pub(crate) ops: *const c_void,
+    pub(crate) ledger: *const SiftDerivedLedger,
+    pub(crate) source: *const SiftDerivedSourcePart,
+    pub(crate) old: *const SiftDerivedRecord,
+    pub(crate) cd_base: *const c_void,
+    pub(crate) plan: *const c_void,
+    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+}
 pub(crate) unsafe fn sift_derived_source_current(
-    index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    ops: *const c_void,
-    ledger: *const SiftDerivedLedger,
-    source: *const SiftDerivedSourcePart,
-    old: *const SiftDerivedRecord,
-    cd_base: *const c_void,
-    plan: *const c_void,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    SiftDerivedSourceCurrentArgs {
+        index,
+        base,
+        ops,
+        ledger,
+        source,
+        old,
+        cd_base,
+        plan,
+        spec,
+    }: SiftDerivedSourceCurrentArgs,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_SOURCE_CURRENT);
     unsafe {
@@ -290,6 +307,26 @@ pub(crate) unsafe fn sift_derived_source_current(
             || sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source)
     }
 }
+pub(crate) struct DerivedSourceCheckedArgs {
+    pub(crate) cd_base: *const c_void,
+    pub(crate) plan: *const c_void,
+    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+}
+impl DerivedSourceCheckedArgs {
+    #[inline(always)]
+    pub(crate) fn new(
+        cd_base: *const c_void,
+        plan: *const c_void,
+        spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    ) -> Self {
+        Self {
+            cd_base,
+            plan,
+            spec,
+        }
+    }
+}
+
 pub(crate) unsafe fn derived_source_checked(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
@@ -297,21 +334,39 @@ pub(crate) unsafe fn derived_source_checked(
     ledger: *const SiftDerivedLedger,
     source: *const SiftDerivedSourcePart,
     old: *const SiftDerivedRecord,
-    cd_base: *const c_void,
-    plan: *const c_void,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    DerivedSourceCheckedArgs {
+        cd_base,
+        plan,
+        spec,
+    }: DerivedSourceCheckedArgs,
 ) -> bool {
     unsafe {
         if !(*source).unchanged {
-            return sift_derived_source_current(
-                index, base, ops, ledger, source, old, cd_base, plan, spec,
-            );
+            return sift_derived_source_current(SiftDerivedSourceCurrentArgs {
+                index,
+                base,
+                ops,
+                ledger,
+                source,
+                old,
+                cd_base,
+                plan,
+                spec,
+            });
         }
         #[cfg(feature = "testing")]
         if sift_test_derived_change_audit {
-            debug_assert!(sift_derived_source_current(
-                index, base, ops, ledger, source, old, cd_base, plan, spec,
-            ));
+            debug_assert!(sift_derived_source_current(SiftDerivedSourceCurrentArgs {
+                index,
+                base,
+                ops,
+                ledger,
+                source,
+                old,
+                cd_base,
+                plan,
+                spec
+            }));
         }
         true
     }
@@ -364,25 +419,45 @@ pub(crate) unsafe fn derived_part_needs_repack(
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftDerivedDirtyPlanBuildArgs {
+    pub(crate) heap: *mut sift_abi::HostRel,
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) base: *const c_void,
+    pub(crate) ops: *const c_void,
+    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    pub(crate) previous: *const SiftDerivedLedger,
+    pub(crate) plan: *const c_void,
+    pub(crate) lookup_view: *mut CDerivedListBuildView,
+    pub(crate) verdict: *mut c_void,
+    pub(crate) sources: *const SiftDerivedSourcePart,
+    pub(crate) nsources: c_int,
+    pub(crate) allow_reuse: bool,
+    pub(crate) for_health: bool,
+    pub(crate) note_stats: bool,
+    pub(crate) cursor: SiftDerivedResumeCursor,
+    pub(crate) scan_cap: u64,
+    pub(crate) out: *mut CDerivedDirtyPlan,
+}
 pub(crate) unsafe fn sift_derived_dirty_plan_build(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    ops: *const c_void,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    previous: *const SiftDerivedLedger,
-    mut plan: *const c_void,
-    lookup_view: *mut CDerivedListBuildView,
-    verdict: *mut c_void,
-    mut sources: *const SiftDerivedSourcePart,
-    nsources: c_int,
-    allow_reuse: bool,
-    for_health: bool,
-    note_stats: bool,
-    mut cursor: SiftDerivedResumeCursor,
-    scan_cap: u64,
-    out: *mut CDerivedDirtyPlan,
+    SiftDerivedDirtyPlanBuildArgs {
+        heap,
+        index,
+        base,
+        ops,
+        spec,
+        previous,
+        mut plan,
+        lookup_view,
+        verdict,
+        mut sources,
+        nsources,
+        allow_reuse,
+        for_health,
+        note_stats,
+        mut cursor,
+        scan_cap,
+        out,
+    }: SiftDerivedDirtyPlanBuildArgs,
 ) {
     unsafe {
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
@@ -444,16 +519,16 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             };
         }
         if !lookup_view.is_null() && !preagg.is_null() && !previous.is_null() && allow_reuse {
-            sift_lookup_plan_ctx_init(
-                &mut lctx,
+            sift_lookup_plan_ctx_init(SiftLookupPlanCtxInitArgs {
+                lctx: &mut lctx,
                 index,
-                preagg.cast(),
-                previous,
-                lookup_view,
+                spec: preagg.cast(),
+                ledger: previous,
+                view: lookup_view,
                 verdict,
-                cx.cast(),
-                &mut budget,
-            );
+                cx: cx.cast(),
+                budget: &mut budget,
+            });
         }
         let mut matched_gens: c_int = 0;
         let mut in_window_done: c_int = 0;
@@ -464,21 +539,21 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             let before = !for_health && derived_cursor_before(&cursor, (*src).part.part_gen);
             let after =
                 !for_health && (*out).target_gen != 0 && (*src).part.part_gen > (*out).target_gen;
-            dv_diff::plan_step_part(
+            dv_diff::plan_step_part(dv_diff::PlanStepPartArgs {
                 heap,
                 index,
                 base,
                 ops,
                 skip_check_src,
                 preagg,
-                &sm,
+                sm: &sm,
                 previous,
                 plan,
                 lookup_view,
                 verdict,
-                &mut lctx,
-                &mut budget,
-                src,
+                lctx: &mut lctx,
+                budget: &mut budget,
+                source: src,
                 allow_reuse,
                 for_health,
                 note_stats,
@@ -489,9 +564,9 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
                 after,
                 pp,
                 out,
-                &mut matched_gens,
-                &mut in_window_done,
-            );
+                matched_gens: &mut matched_gens,
+                in_window_done: &mut in_window_done,
+            });
         }
         if !for_health
             && !(*out).has_work_after
@@ -535,34 +610,34 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
                 if !(*pp).dirty_bits.is_null() {
                     sift_host_free((*pp).dirty_bits);
                 }
-                dv_diff::plan_step_part(
+                dv_diff::plan_step_part(dv_diff::PlanStepPartArgs {
                     heap,
                     index,
                     base,
                     ops,
                     skip_check_src,
                     preagg,
-                    &sm,
+                    sm: &sm,
                     previous,
                     plan,
                     lookup_view,
                     verdict,
-                    &mut lctx,
-                    &mut budget,
-                    sources.add(i as usize),
+                    lctx: &mut lctx,
+                    budget: &mut budget,
+                    source: sources.add(i as usize),
                     allow_reuse,
                     for_health,
                     note_stats,
                     by_granule,
                     cursor,
                     scan_cap,
-                    false,
-                    false,
+                    before: false,
+                    after: false,
                     pp,
                     out,
-                    &mut matched_gens,
-                    &mut in_window_done,
-                );
+                    matched_gens: &mut matched_gens,
+                    in_window_done: &mut in_window_done,
+                });
             }
         }
         sift_lookup_plan_ctx_end(&mut lctx);

@@ -22,7 +22,8 @@ use crate::f2::storage::compact::runner::sift_compact_drop_cols_wide;
 use crate::f2::storage::compact::sink::*;
 use crate::f2::storage::compact::walk::{sift_compact_row_bytes_of, sift_compact_rows_stat};
 use crate::f2::storage::l0::rowbuf::api::{
-    sift_rowbuf_add_granule_mapped, sift_rowbuf_copy_row, sift_rowbuf_new,
+    SiftRowbufAddGranuleMappedArgs, sift_rowbuf_add_granule_mapped, sift_rowbuf_copy_row,
+    sift_rowbuf_new,
 };
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free;
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
@@ -30,11 +31,12 @@ use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
 use crate::guard::opt_slice;
 use crate::host::{sift_mem_release_os, sift_mem_used};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
 use sift_f2_compact::sink::{FlushAt, GranuleHost, OutStat, RowsStat, SinkHost};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_drain};
 impl SinkHost for PgCompact<'_> {
     type Rows = *mut c_void;
@@ -229,12 +231,12 @@ impl SinkHost for PgCompact<'_> {
     }
     fn join_outputs(&mut self, slots: &[usize]) -> Result<(), SiftError> {
         unsafe {
-            let c_slots: Vec<c_int> = slots.iter().map(|&s| s as c_int).collect();
+            let c_slots: Vec<c_int> = slots.iter().map(|&s| s as i32).collect();
             let rel = self.job.rel;
             let part_id = self.job.part_id;
             let out = *self.job.out;
             let slots_ptr = c_slots.as_ptr();
-            let n = c_slots.len() as c_int;
+            let n = c_slots.len() as i32;
             let mspec_ptr = &raw const self.job.mspec;
             let cut = self.job.cut;
             let bounds_hold = self.job.bounds_hold;
@@ -258,11 +260,11 @@ impl SinkHost for PgCompact<'_> {
     }
     fn drop_empty_outputs(&mut self, from: usize) -> Result<(), SiftError> {
         unsafe {
-            let mut es: CSiftEpochSink = zeroed();
+            let mut es: CSiftEpochSink = FromZeros::new_zeroed();
             sift_compact_drop_dead_outputs(
                 (*self.job.out).cast(),
                 self.job.nout,
-                from as c_int,
+                from as i32,
                 (&raw mut es).cast(),
             );
         }
@@ -326,16 +328,16 @@ impl GranuleHost for PgCompact<'_> {
                 let probe = sift_rowbuf_new(mspec_ptr.cast());
                 let nrows = i32::from((*(*view_ptr).hdr).nrows).min(1024);
                 let map = (*dm).map.add(input * ((*dm).ncols as usize));
-                sift_rowbuf_add_granule_mapped(
-                    probe,
-                    view_ptr,
-                    vers.cast(),
-                    mspec_ptr.cast(),
-                    map,
-                    (*ins).remap.cast(),
-                    0,
-                    nrows,
-                );
+                sift_rowbuf_add_granule_mapped(SiftRowbufAddGranuleMappedArgs {
+                    rb: probe,
+                    v: view_ptr,
+                    vers: vers.cast(),
+                    spec: mspec_ptr.cast(),
+                    code_map: map,
+                    remap: (*ins).remap.cast(),
+                    r0: 0,
+                    r1: nrows,
+                });
                 let bytes = sift_compact_row_bytes_of(&*probe.cast::<CSiftRowBuf>());
                 sift_rowbuf_free(probe);
                 bytes
@@ -371,16 +373,16 @@ impl GranuleHost for PgCompact<'_> {
                 let one = sift_rowbuf_new(mspec_ptr.cast());
                 sift_f2d_mcxt_switch(prev);
                 let map = (*dm).map.add(input * ((*dm).ncols as usize));
-                sift_rowbuf_add_granule_mapped(
-                    one,
-                    view_ptr,
-                    vers.cast(),
-                    mspec_ptr.cast(),
-                    map,
-                    (*ins).remap.cast(),
+                sift_rowbuf_add_granule_mapped(SiftRowbufAddGranuleMappedArgs {
+                    rb: one,
+                    v: view_ptr,
+                    vers: vers.cast(),
+                    spec: mspec_ptr.cast(),
+                    code_map: map,
+                    remap: (*ins).remap.cast(),
                     r0,
                     r1,
-                );
+                });
                 if !(*ins).remap.is_null() {
                     sift_compact_drop_cols_wide(
                         rel,
@@ -464,7 +466,7 @@ impl GranuleHost for PgCompact<'_> {
                     (&raw mut gr).cast(),
                 );
                 sift_ext_vec_drain(&mut wide, rel_ext.cast(), nrel);
-                sift_compact_merge_read(merge, input as c_int, rows.cast());
+                sift_compact_merge_read(merge, input as i32, rows.cast());
             })
         }
     }

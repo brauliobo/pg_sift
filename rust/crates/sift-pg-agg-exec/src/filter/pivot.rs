@@ -40,7 +40,7 @@ pub unsafe fn sift_batch_mask_copy(dst: *mut u64, bs: *const CSiftBatchSel) -> u
 }
 pub unsafe fn sift_fmasks_create(cx: *mut HostMemCtx, nfilters: c_int) -> *mut CSiftFilterMasks {
     unsafe {
-        let nf = nfilters.clamp(0, PIVOT_MAX_FILTERS as c_int);
+        let nf = nfilters.clamp(0, PIVOT_MAX_FILTERS as i32);
         let m =
             host_alloc_in(cx, size_of::<CSiftFilterMasks>(), 8, true).cast::<CSiftFilterMasks>();
         if m.is_null() {
@@ -176,7 +176,7 @@ pub unsafe fn sift_fmasks_union_rows(
         dst.mask.fill(0);
         let mut c = clauses;
         while c != 0 {
-            let f = c.trailing_zeros() as c_int;
+            let f = c.trailing_zeros() as i32;
             c &= c - 1;
             let bits = sift_fmasks_bits(m, f);
             if bits.is_null() {

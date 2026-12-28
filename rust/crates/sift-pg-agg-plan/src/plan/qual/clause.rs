@@ -24,6 +24,7 @@ use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred, CSiftPredStr, CSiftPredValue};
 use sift_pg_base::guard;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const SIFT_LIKE_PREFIX: u32 = 2;
 use sift_pg_table::col_am::preds_core::SIFT_LIKE_EQUAL;
@@ -77,15 +78,15 @@ impl FBuild {
                 let existing = self.fcol.add(i).cast::<c_void>();
                 let same = ast::col_same(existing, (&col as *const CSiftAggCol).cast_mut().cast())?;
                 if same != 0 {
-                    return Ok(i as c_int);
+                    return Ok(i as i32);
                 }
             }
             if !self.add || nf >= SIFT_AGG_MAX_FCOLS {
                 return Ok(-1);
             }
             *self.fcol.add(nf) = col;
-            *self.nfcols = (nf + 1) as c_int;
-            Ok(nf as c_int)
+            *self.nfcols = (nf + 1) as i32;
+            Ok(nf as i32)
         }
     }
     fn str_of(&self, datum: u64) -> Result<CSiftPredStr, SiftError> {
@@ -99,7 +100,7 @@ impl FBuild {
         let list = ast::op_strategies(u64::from(opno))?.cast::<PgList>();
         let len = pg_fields::length(list.cast_const()) as i64;
         for i in 0..len {
-            let st = ast::list_int(list.cast(), i)? as c_int;
+            let st = ast::list_int(list.cast(), i)? as i32;
             if let Some(op) = filter_op_of(st) {
                 return Ok(Some(op));
             }
@@ -317,7 +318,7 @@ impl FBuild {
                     p.set.has_nan = true;
                     continue;
                 }
-                let mut one: CSiftPred = core::mem::zeroed();
+                let mut one: CSiftPred = FromZeros::new_zeroed();
                 one.op = SPO_EQ;
                 if !self.set_const(&mut one, vtype, col_scale, elemtype, false, ev)?
                     || (one.op != SPO_EQ && one.op != SPO_IN)
@@ -386,7 +387,7 @@ impl FBuild {
             if idx >= SIFT_CLAUSE_MAX_PREDS {
                 return Ok(false);
             }
-            let mut pred: CSiftPred = core::mem::zeroed();
+            let mut pred: CSiftPred = FromZeros::new_zeroed();
             pred.group = grp;
             let mut ok = false;
             if tag == TAG_OPEXPR {
@@ -551,7 +552,7 @@ impl FBuild {
         quals: *mut PgList,
         out: &mut CSiftClause,
     ) -> Result<bool, SiftError> {
-        *out = unsafe { core::mem::zeroed() };
+        *out = FromZeros::new_zeroed();
         let len = pg_fields::length(quals.cast_const()) as i64;
         for i in 0..len {
             let q = pg_fields::nth(quals.cast_const(), i);

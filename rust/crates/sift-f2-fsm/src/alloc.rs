@@ -389,18 +389,32 @@ pub fn alloc_meta_page_flow<H: MetaGrowHost>(host: &H) -> Result<(u32, bool), Si
     Ok((blk, grew))
 }
 
+#[derive(Debug)]
+pub struct SlabFlipAndUpdateDirBitsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub slab: &'a0 mut crate::wire::SiftFsmSlab,
+    pub blk: BlockNo,
+    pub free: bool,
+    pub chain_host: bool,
+    pub k: usize,
+    pub has_free_bits: &'a1 mut [u64],
+    pub has_partial_bits: &'a2 mut [u64],
+    pub lowest_free: &'a3 mut i32,
+    pub lowest_partial: &'a4 mut i32,
+}
 /// Flips a block's free bit in a slab and updates `has_free_bits`/`has_partial_bits`
 /// (`flip` in `chain.c`).
 pub fn slab_flip_and_update_dir_bits(
-    slab: &mut crate::wire::SiftFsmSlab,
-    blk: BlockNo,
-    free: bool,
-    chain_host: bool,
-    k: usize,
-    has_free_bits: &mut [u64],
-    has_partial_bits: &mut [u64],
-    lowest_free: &mut i32,
-    lowest_partial: &mut i32,
+    SlabFlipAndUpdateDirBitsArgs {
+        slab,
+        blk,
+        free,
+        chain_host,
+        k,
+        has_free_bits,
+        has_partial_bits,
+        lowest_free,
+        lowest_partial,
+    }: SlabFlipAndUpdateDirBitsArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     use crate::slab::{bitmap_set_lowest, slab_flip_checked, slab_has_free, slab_is_partial};
 

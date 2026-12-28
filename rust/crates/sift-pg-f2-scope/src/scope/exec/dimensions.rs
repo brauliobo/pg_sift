@@ -3,8 +3,8 @@ use crate::shared::{
 };
 use core::{ptr, slice};
 use sift_f2_agg::scope::exec_ext::{
-    DistWindowPartsC, ScopeSpanC, check_int_fk_range, dist_window_split, select_dim_level,
-    window_to_span,
+    DistWindowPartsC, ScopeSpanC, SelectDimLevelArgs, check_int_fk_range, dist_window_split,
+    select_dim_level, window_to_span,
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP};
@@ -100,16 +100,16 @@ pub unsafe fn sift_f2_scope_select_dim(
         {
             *slot = c.dim[d].overflow;
         }
-        let Some(sel) = select_dim_level(
+        let Some(sel) = select_dim_level(SelectDimLevelArgs {
             use_rollup,
             dim_mask,
-            c.shape.ndims,
-            c.shape.nrollups,
-            &r_nds,
-            &r_dims,
-            &r_ovf,
-            &d_ovf,
-        ) else {
+            ndims: c.shape.ndims,
+            nrollups: c.shape.nrollups,
+            rollup_nds: &r_nds,
+            rollup_dims: &r_dims,
+            rollup_overflow: &r_ovf,
+            dim_overflow: &d_ovf,
+        }) else {
             return false;
         };
         let sd_ptr: *const SiftScopeDimC = if sel.is_rollup {

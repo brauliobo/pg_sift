@@ -108,18 +108,32 @@ fn read_u32_le(b: &[u8], off: usize) -> Result<u32, SiftError> {
         b[off + 3],
     ]))
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsCcEncodeStrsArgs {
+    pub off: *const u32,
+    pub bytes: *const c_char,
+    pub n: u32,
+    pub pol: *const SiftCcPolicy,
+    pub scan: *mut CSiftCcScan,
+    pub cdict: *const c_void,
+    pub used_dict_out: *mut bool,
+    pub out_ptr: *mut *mut u8,
+    pub out_len: *mut usize,
+    pub out_cap: *mut usize,
+}
 pub unsafe fn sift_rs_cc_encode_strs(
-    off: *const u32,
-    bytes: *const c_char,
-    n: u32,
-    pol: *const SiftCcPolicy,
-    scan: *mut CSiftCcScan,
-    cdict: *const c_void,
-    used_dict_out: *mut bool,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
+    SiftRsCcEncodeStrsArgs {
+        off,
+        bytes,
+        n,
+        pol,
+        scan,
+        cdict,
+        used_dict_out,
+        out_ptr,
+        out_len,
+        out_cap,
+    }: SiftRsCcEncodeStrsArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::guard::write_opt(used_dict_out, false);

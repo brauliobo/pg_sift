@@ -46,6 +46,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_AGG_BQ_RELID;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
     fn pull_varattnos(node: *const sift_abi::PgNode, varno: u32, varattnos: *mut *mut c_void);
 }
@@ -304,7 +305,7 @@ pub fn probe_path_averages(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                     c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift avg bounds".as_ptr()))?;
                 let old = mcxt_switch(cx.cast());
                 let res = (|| -> Result<(), SiftError> {
-                    let mut stats: CSiftAggScanStats = core::mem::zeroed();
+                    let mut stats: CSiftAggScanStats = FromZeros::new_zeroed();
                     let g = c_try(|| {
                         crate::host::sift_agg_group_new(a.p1.cast(), cx.cast(), ptr::null_mut())
                     })?;
@@ -381,17 +382,15 @@ pub fn open_star(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 let pass0 = if st.star_preopened {
                     st.star_preopened = false;
                     SSO_SCAN
-                } else if (a.i0 as c_int) >= 0 {
+                } else if (a.i0 as i32) >= 0 {
                     let nsrc = if !st.sources.is_null() {
                         st.nsources
                     } else {
                         1
                     };
-                    c_try(|| {
-                        sift_agg_star_open_deferred(st.star, nsrc as u32, a.i0 as c_int) as c_int
-                    })?
+                    c_try(|| sift_agg_star_open_deferred(st.star, nsrc as u32, a.i0 as i32) as i32)?
                 } else {
-                    c_try(|| sift_agg_star_open(st.star, 0, st.nsources as u32))? as c_int
+                    c_try(|| sift_agg_star_open(st.star, 0, st.nsources as u32))? as i32
                 };
                 if pass0 == SSO_SCAN {
                     let qcx = u64_p::<c_void>(css_info(a.p0)[5]);
@@ -414,7 +413,7 @@ pub fn open_star(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                         );
                     })?;
                 }
-                let mp = pass0 != SSO_DONE as c_int && !c_try(|| sift_agg_star_one_pass(st.star))?;
+                let mp = pass0 != SSO_DONE as i32 && !c_try(|| sift_agg_star_one_pass(st.star))?;
                 a.b0 = mp;
                 st.star_multipass |= mp;
                 a.i0 = i64::from(pass0);
@@ -456,17 +455,17 @@ pub fn prepare_group(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                     .map_or(0.0, |r| f64::from_bits(r[5]));
                 let s0 = &*st.sources;
                 st.group = c_try(|| {
-                    sift_agg_gpu_agg(
-                        a.p1.cast(),
-                        s0.heap,
-                        s0.index,
-                        a.p2.cast(),
-                        plan_rows,
-                        has_qual,
-                        st.gcx,
+                    sift_agg_gpu_agg(crate::gpu::query_api::SiftAggGpuAggArgs {
+                        spec: a.p1.cast(),
+                        heap: s0.heap,
+                        index: s0.index,
+                        snap: a.p2.cast(),
+                        est_groups: plan_rows,
+                        having: has_qual,
+                        gcx: st.gcx,
                         desc,
-                        &raw mut st.gpu,
-                    )
+                        gpu: &raw mut st.gpu,
+                    })
                 })?
                 .cast();
             }
@@ -491,16 +490,16 @@ pub fn sweep_distinct(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         let st = agg_state_tail(a.p0);
         let desc = slot_desc(u64_p(css_info(a.p0)[1]));
         a.b0 = c_try(|| {
-            crate::sweep::exec::sift_agg_dist_sweep(
-                &raw mut st.group,
-                st.gcx,
-                st.spec,
-                st.sources,
-                st.nsources,
-                a.p1.cast(),
-                &raw mut st.stats,
+            crate::sweep::exec::sift_agg_dist_sweep(crate::sweep::exec::SiftAggDistSweepArgs {
+                g_io: &raw mut st.group,
+                gcx: st.gcx,
+                spec: st.spec,
+                src: st.sources,
+                nsources: st.nsources,
+                snap: a.p1.cast(),
+                stats: &raw mut st.stats,
                 desc,
-            )
+            })
         })?;
         Ok(())
     }
@@ -642,7 +641,7 @@ pub fn source_info(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 pub fn open_scan_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         let inp = &mut *a.p2.cast::<CSiftAggInput>();
-        inp.ncols = a.i0 as c_int;
+        inp.ncols = a.i0 as i32;
         let ops = &*a.p0.cast::<CSiftStoreOps>();
         let open_fn: unsafe extern "C" fn(
             *mut c_void,
@@ -672,7 +671,7 @@ pub fn open_scan_next(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         {
             let src = &*a.p0.cast::<CSiftAggSource>();
-            let mut b: crate::win::carry::CSiftAggBatch = core::mem::zeroed();
+            let mut b: crate::win::carry::CSiftAggBatch = FromZeros::new_zeroed();
             let got = c_try(|| {
                 if let Some(f) = src.next {
                     f(a.p0.cast(), &raw mut b)

@@ -7,10 +7,10 @@ use sift_host::SiftError;
 
 use crate::compact_exec::{
     SIFT_COMPACT_FLOOR_BYTES, SIFT_COMPACT_FLUSH_SHARE, SIFT_EPOCH_JOIN_MAX,
-    sink_flush_due_should_flush,
+    SinkFlushDueShouldFlushArgs, sink_flush_due_should_flush,
 };
 use crate::tiered::SIFT_MAX_PART_LEVEL;
-use crate::xform_wire::compact_slice_rows;
+use crate::xform_wire::{CompactSliceRowsArgs, compact_slice_rows};
 
 /// Fill of one host row buffer.
 #[derive(Copy, Clone, Debug, Default)]
@@ -354,16 +354,16 @@ impl<R: Copy> Sink<R> {
             let Some((b, rows, n)) = self.largest(h) else {
                 return Ok(());
             };
-            if !sink_flush_due_should_flush(
-                self.held(h),
+            if !sink_flush_due_should_flush(SinkFlushDueShouldFlushArgs {
+                held: self.held(h),
                 used,
-                self.p.budget,
+                budget: self.p.budget,
                 least_held,
                 incoming,
-                self.p.nsort,
-                n,
-                self.p.granule_rows,
-            ) {
+                nsort: self.p.nsort,
+                largest_rb_n: n,
+                granule_rows: self.p.granule_rows,
+            }) {
                 return Ok(());
             }
             self.cut_deferred = merge && used < self.p.budget && h.merge_under(rows)?;
@@ -469,20 +469,20 @@ impl<R: Copy> Sink<R> {
             }
             let sliced = slice_g || vrows as usize * self.row_bytes > self.flush_bytes();
             let (rows_in, dropped) = h.row_counts();
-            let step = compact_slice_rows(
-                vrows,
-                vrows - r0,
-                sliced,
-                self.cut_deferred,
-                self.row_bytes,
-                self.flush_bytes(),
-                self.p.budget,
-                h.mem_used()?,
-                self.held(h),
-                self.p.row_cap,
+            let step = compact_slice_rows(CompactSliceRowsArgs {
+                nrows: vrows,
+                left: vrows - r0,
+                force_slice: sliced,
+                cut_deferred: self.cut_deferred,
+                row_bytes: self.row_bytes,
+                flush_bytes: self.flush_bytes(),
+                budget: self.p.budget,
+                used: h.mem_used()?,
+                held: self.held(h),
+                row_cap: self.p.row_cap,
                 rows_in,
                 dropped,
-            );
+            });
             let r1 = r0 + step;
             let (one, row_bytes) = h.take_slice(input, g, r0, r1)?;
             self.row_bytes = row_bytes;

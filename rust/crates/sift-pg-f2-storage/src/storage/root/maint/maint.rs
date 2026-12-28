@@ -6,23 +6,25 @@ use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_range_try;
 use crate::f2::storage::root::tail::prims::sift_f2s3_tail_part_open_desc_try;
 use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CByteRange;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::rel_view::{LeafCensusC, census_granule_hdrs, plan_granule_hdr_ranges_gdir};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 const SIFT_GRANULE_HEADER_BASE: u32 = 16;
 const CHUNK_REF_BYTES: u32 = 16;
 const SIFT_SQL_LEAVES: c_int = 5;
 const SIFT_SQL_SECTIONS: c_int = 6;
 const SIFT_SQL_VERIFY: c_int = 7;
 use super::prims::{
-    sift_f2s3_maint_check_close, sift_f2s3_maint_check_open_try, sift_f2s3_maint_gran_meta_try,
-    sift_f2s3_maint_leaves_begin_try, sift_f2s3_maint_leaves_emit_close_try,
-    sift_f2s3_maint_leaves_part_stats_try, sift_f2s3_maint_read_ranges_try,
-    sift_f2s3_maint_seg_corrupt_try, sift_f2s3_maint_sql_dispatch_try, sift_f2s3_maint_verify_try,
+    SiftF2s3MaintGranMetaTryArgs, sift_f2s3_maint_check_close, sift_f2s3_maint_check_open_try,
+    sift_f2s3_maint_gran_meta_try, sift_f2s3_maint_leaves_begin_try,
+    sift_f2s3_maint_leaves_emit_close_try, sift_f2s3_maint_leaves_part_stats_try,
+    sift_f2s3_maint_read_ranges_try, sift_f2s3_maint_seg_corrupt_try,
+    sift_f2s3_maint_sql_dispatch_try, sift_f2s3_maint_verify_try,
 };
 unsafe extern "C" {
     fn sift_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
@@ -35,18 +37,18 @@ unsafe fn read_granule_hdr_buf(
         let (mut ng, mut ncols, mut part_gen, mut has_sec) = (0u32, 0u32, 0u64, false);
         let (mut sec_off, mut sec_len, mut gdir) = (0u64, 0u64, ptr::null_mut());
         let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_maint_gran_meta_try(
-            index,
+        let st = sift_f2s3_maint_gran_meta_try(SiftF2s3MaintGranMetaTryArgs {
+            rel: index,
             part,
-            &mut ng,
-            &mut ncols,
-            &mut part_gen,
-            &mut has_sec,
-            &mut sec_off,
-            &mut sec_len,
-            &mut gdir,
-            &mut eb,
-        );
+            ng_out: &mut ng,
+            ncols_out: &mut ncols,
+            part_gen_out: &mut part_gen,
+            has_sec_out: &mut has_sec,
+            sec_off_out: &mut sec_off,
+            sec_len_out: &mut sec_len,
+            gdir_out: &mut gdir,
+            err: &mut eb,
+        });
         check_eb(st, &eb)?;
         let nchunks = ncols + 1;
         let hdrlen = SIFT_GRANULE_HEADER_BASE + nchunks * CHUNK_REF_BYTES;
@@ -80,7 +82,7 @@ unsafe fn read_granule_hdr_buf(
             index,
             part,
             cranges.as_ptr(),
-            ng as c_int,
+            ng as i32,
             buf.as_mut_ptr(),
             &mut eb,
         );
@@ -123,7 +125,7 @@ pub unsafe fn sift_f2_part_chunk_refs(
                         let ref_ptr = buf
                             .as_ptr()
                             .add(chunks_off + (c + 1) * (CHUNK_REF_BYTES as usize));
-                        cb(c as c_int, ref_ptr.cast(), arg);
+                        cb(c as i32, ref_ptr.cast(), arg);
                     }
                 }
                 let _ = size_of::<LeafCensusC>();
@@ -176,7 +178,7 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
         sift_f2s3_maint_leaves_begin_try(fcinfo, &mut index, &mut ncols)?;
         let nc = usize::try_from(ncols).unwrap_or(0);
         let mut lc = vec![LeafCensusC::default(); nc.max(1)];
-        let mut mr: CSiftManifestRead = zeroed();
+        let mut mr: CSiftManifestRead = FromZeros::new_zeroed();
         let st = sift_f2_pg_mf_read_range_try(index, ptr::null(), ptr::null(), &mut mr, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
         let (ents, nents) = (mr.entries, mr.n);

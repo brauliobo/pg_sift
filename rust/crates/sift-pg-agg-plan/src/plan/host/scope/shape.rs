@@ -173,7 +173,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     )?),
                     4 => u64::from(safety_pred::outer_refs_node_impl(
                         p0.cast::<c_void>(),
-                        a.i[1] as c_int,
+                        a.i[1] as i32,
                     )?),
                     5 => invoke::int_u32_u32(agg_op_strategy as *mut c_void, a.u[1], a.u[2])?,
                     6 => u64::from(safety_pred::planned_expr_may_raise_after_impl(

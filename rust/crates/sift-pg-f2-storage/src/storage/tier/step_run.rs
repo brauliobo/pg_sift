@@ -11,7 +11,9 @@ use crate::f2::storage::tier::policy::{
     policy_row_by_relid, sift_tier_backend, sift_tier_cutoff, sift_tier_time_slot,
     tier_backend_try_impl, tier_cache_try_impl, tier_op, tier_raise_err, tier_refs_impl,
 };
-use crate::f2::storage::tier::remote_api::{sift_tier_mark_exists, sift_tier_sweep_key};
+use crate::f2::storage::tier::remote_api::{
+    SiftTierSweepKeyArgs, sift_tier_mark_exists, sift_tier_sweep_key,
+};
 use crate::f2::storage::tier::step::{
     SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1, Step, TierManifestWalk, TierOutRunner,
     TierPartLockGuard, TierRun, TtlRunner, crash_or_gate, current_ts, my_db_oid, unlock_op,
@@ -19,13 +21,13 @@ use crate::f2::storage::tier::step::{
 };
 use crate::f2::storage::tier::sweep::{CTierSweepGate, CTierSweepTally, sift_tier_named};
 use core::ffi::{CStr, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::USECS_PER_SEC;
 use sift_f2_tier::fc_shm::estimate_tier_backlog;
 use sift_f2_tier::step::{SweepEnd, SweepListing, sweep_listing, tier_out, ttl_step};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 fn tier_readers_active(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let mut op = CTierPgOp {
@@ -160,16 +162,16 @@ impl SweepListing for SweepRunner<'_> {
             _pad: [0; 7],
         };
         self.st = unsafe {
-            sift_tier_sweep_key(
-                self.t.be,
-                self.t.pol.scope_id,
-                self.page.keys[key].as_ptr(),
-                self.refs,
-                self.nrefs,
-                &gate,
-                &mut *self.tally,
-                self.err,
-            )
+            sift_tier_sweep_key(SiftTierSweepKeyArgs {
+                be: self.t.be,
+                scope: self.t.pol.scope_id,
+                key: self.page.keys[key].as_ptr(),
+                refs: self.refs,
+                n: self.nrefs,
+                gate: &gate,
+                tally: &mut *self.tally,
+                err: self.err,
+            })
         };
         Ok(self.st == SIFT_TIER_OK)
     }
@@ -202,8 +204,8 @@ fn sweep_store(
             tally,
             err,
             st: SIFT_TIER_OK,
-            page: Box::new(zeroed()),
-            probe: Box::new(zeroed()),
+            page: Box::new(FromZeros::new_zeroed()),
+            probe: Box::new(FromZeros::new_zeroed()),
             refs: ptr::null(),
             nrefs: 0,
             prefix: CString::new(format!("r{:016x}/", t.pol.scope_id)).unwrap_or_default(),
@@ -257,7 +259,7 @@ pub(crate) unsafe fn tier_reclaim_impl(
         if st != SIFT_TIER_OK {
             tier_raise_err(st, &err, "cannot sweep the object store")?;
         }
-        Ok((tally.marked + tally.waiting) as c_int)
+        Ok((tally.marked + tally.waiting) as i32)
     }
 }
 fn tier_step(s: &Step, t: &mut TierRun) -> Result<bool, SiftError> {
@@ -331,7 +333,7 @@ fn tier_step(s: &Step, t: &mut TierRun) -> Result<bool, SiftError> {
             s: *s,
             t,
             walk,
-            e: zeroed(),
+            e: FromZeros::new_zeroed(),
             parts: Vec::new(),
             uploaded: Vec::new(),
             refs: Vec::new(),

@@ -7,8 +7,9 @@ use crate::f2::manifest::fsm::core::{sift_fsm_class_floor, sift_rs_fsm_coalesce_
 use crate::f2::manifest::fsm::rt::alloc_below_inner;
 use crate::f2::manifest::fsm::rt_slab::claim_slab_inner;
 use crate::f2::manifest::fsm::tree::{
-    adopt_below, close_ctx_box, coalesce_commit, dir_take_n, format_list_page, list_head,
-    list_next, read_list_page_copy, rehome_list_page, reopen_ctx_box, root_snapshot_copy,
+    CoalesceCommitArgs, adopt_below, close_ctx_box, coalesce_commit, dir_take_n, format_list_page,
+    list_head, list_next, read_list_page_copy, rehome_list_page, reopen_ctx_box,
+    root_snapshot_copy,
 };
 use crate::f2::manifest::pg_io::{CFsmCtx, sift_f2_pg_phase_visit};
 use crate::manifest::{INVALID_BLOCK_NUMBER, err_from_buf, internal_err};
@@ -20,7 +21,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire::{SIFT_FSM_NCLASSES, SIFT_FSM_WINDOW_CLASSES, SiftFsmExtent};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
-const SIFT_FSM_CLASS_STRUCT_Q: c_int = (SIFT_FSM_NCLASSES as c_int) + 1;
+const SIFT_FSM_CLASS_STRUCT_Q: c_int = (SIFT_FSM_NCLASSES as i32) + 1;
 const SIFT_FSM_WINDOW_MAX_PAGES: usize = 8;
 use crate::f2::manifest::common::SIFT_FSM_PAGE_HDR_SIZE;
 const SIFT_FSM_PAGE_CAP: usize =
@@ -80,7 +81,7 @@ pub unsafe fn sift_rs_fsm_move_meta_below(
         let mut ext = [CSiftExtent::default(); 16];
         let mut n = alloc_below_inner(rel, u64::from(want), cut, true, ext.as_mut_ptr(), 1)?;
         if n == 0 {
-            let max_pieces = lack.min(ext.len() as u32) as c_int;
+            let max_pieces = lack.min(ext.len() as u32) as i32;
             n = alloc_below_inner(
                 rel,
                 u64::from(lack),
@@ -288,14 +289,14 @@ pub unsafe fn sift_rs_fsm_coalesce_window(
                 w.replacement_before_last = prev;
                 let mut blk = heads[k];
                 if w.prev != INVALID_BLOCK_NUMBER {
-                    read_list_page_copy(rel, w.prev, k as c_int, &mut page_img)?;
+                    read_list_page_copy(rel, w.prev, k as i32, &mut page_img)?;
                     blk = read_u32_le(&page_img, SIFT_PAGE_DATA_OFFSET + 16);
                 }
                 for _ in 0..limit {
                     if blk == INVALID_BLOCK_NUMBER {
                         break;
                     }
-                    read_list_page_copy(rel, blk, k as c_int, &mut page_img)?;
+                    read_list_page_copy(rel, blk, k as i32, &mut page_img)?;
                     if pagelist.len() >= page_cap {
                         return Err(internal_err("a coalescing pass exceeded its page budget"));
                     }
@@ -362,12 +363,7 @@ pub unsafe fn sift_rs_fsm_coalesce_window(
                     for j in 0..cnt {
                         rev.push(ext[start_idx + cnt - 1 - j]);
                     }
-                    format_list_page(
-                        new_imgs.as_mut_ptr().add(at * BLCKSZ),
-                        k as c_int,
-                        next,
-                        &rev,
-                    );
+                    format_list_page(new_imgs.as_mut_ptr().add(at * BLCKSZ), k as i32, next, &rev);
                     next = blk;
                     at += 1;
                 }
@@ -410,19 +406,19 @@ pub unsafe fn sift_rs_fsm_coalesce_window(
             added_counts[k] = byclass[k].len() as u32;
         }
         {
-            coalesce_commit(
+            coalesce_commit(CoalesceCommitArgs {
                 c,
                 merge,
                 target,
-                next_first as c_int,
-                &next_prev,
-                &swaps,
-                &heads,
-                &added_counts,
-                &newpages,
-                &new_imgs,
-                &pagelist,
-            )?;
+                first: next_first as i32,
+                next_prev: &next_prev,
+                swaps: &swaps,
+                new_heads: &heads,
+                added_counts: &added_counts,
+                newpages: &newpages,
+                new_imgs: &new_imgs,
+                oldpages: &pagelist,
+            })?;
         }
         *out_merged = merge;
         Ok(())

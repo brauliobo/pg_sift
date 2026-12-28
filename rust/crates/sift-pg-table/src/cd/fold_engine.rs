@@ -5,7 +5,8 @@ use crate::cd::compact::{
 use crate::cd::fold::CFoldDensity;
 use crate::cd::fold_idx::{SiftRsFoldIdx, sift_rs_fold_idx_add};
 use crate::cd::trail::{
-    TrailReadBlkTryFn, sift_rs_trail_info, sift_rs_trail_page_meta, sift_rs_trail_read_page,
+    SiftRsTrailInfoArgs, SiftRsTrailReadPageArgs, TrailReadBlkTryFn, sift_rs_trail_info,
+    sift_rs_trail_page_meta, sift_rs_trail_read_page,
 };
 use crate::common::SIFT_CDC_FOLD;
 use crate::common::{host_call, host_err, init_page_recs};
@@ -30,7 +31,6 @@ pub struct CPartDensityIn {
     pub nbytes: u64,
     pub is_remote: bool,
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn walk_folded_trail_recs(
     trail: *mut c_void,
     npages: c_int,
@@ -61,9 +61,16 @@ unsafe fn walk_folded_trail_recs(
                     (ptr::null(), 0, 0, ptr::null());
                 host_call(|eb| {
                     crate::guard::run_ffi(eb, || {
-                        sift_rs_trail_read_page(
-                            trail, i, read_fn, read_ctx, &mut pg, &mut nrec, &mut fs, &mut why,
-                        )
+                        sift_rs_trail_read_page(SiftRsTrailReadPageArgs {
+                            ptr: trail,
+                            idx: i,
+                            read_fn,
+                            read_ctx,
+                            page_out: &mut pg,
+                            nrec_out: &mut nrec,
+                            first_seq_out: &mut fs,
+                            why_out: &mut why,
+                        })
                     })
                 })?;
                 if !why.is_null() {
@@ -90,16 +97,30 @@ unsafe fn walk_folded_trail_recs(
         res
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCdfoFoldGensCollectArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub trail: *mut c_void,
+    pub parts: &'a0 [CPartDensityIn],
+    pub nparts: c_int,
+    pub hz: &'a1 CSiftColDeltaHorizon,
+    pub read_fn: TrailReadBlkTryFn,
+    pub read_ctx: *mut c_void,
+    pub rank_out: &'a2 mut *mut CFoldDensity,
+    pub nrank_out: &'a3 mut c_int,
+    pub why_out: &'a4 mut *const c_char,
+}
 pub unsafe fn sift_rs_cdfo_fold_gens_collect(
-    trail: *mut c_void,
-    parts: &[CPartDensityIn],
-    nparts: c_int,
-    hz: &CSiftColDeltaHorizon,
-    read_fn: TrailReadBlkTryFn,
-    read_ctx: *mut c_void,
-    rank_out: &mut *mut CFoldDensity,
-    nrank_out: &mut c_int,
-    why_out: &mut *const c_char,
+    SiftRsCdfoFoldGensCollectArgs {
+        trail,
+        parts,
+        nparts,
+        hz,
+        read_fn,
+        read_ctx,
+        rank_out,
+        nrank_out,
+        why_out,
+    }: SiftRsCdfoFoldGensCollectArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let np = nparts.max(0) as usize;
@@ -115,23 +136,23 @@ pub unsafe fn sift_rs_cdfo_fold_gens_collect(
         let (live, mut rank) = fold_engine::init_fold_density(&part_in);
         let mut npages: c_int = 0;
         {
-            sift_rs_trail_info(
-                trail,
-                &mut npages,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
+            sift_rs_trail_info(SiftRsTrailInfoArgs {
+                ptr: trail,
+                npages_out: &mut npages,
+                ndir_out: ptr::null_mut(),
+                from_out: ptr::null_mut(),
+                nrecords_out: ptr::null_mut(),
+                head_gen_out: ptr::null_mut(),
+                min_xid_out: ptr::null_mut(),
+                prefix_held_out: ptr::null_mut(),
+            });
             walk_folded_trail_recs(
                 trail,
                 npages,
                 live.as_ptr(),
-                live.len() as c_int,
+                live.len() as i32,
                 live.as_ptr(),
-                live.len() as c_int,
+                live.len() as i32,
                 hz,
                 read_fn,
                 read_ctx,
@@ -174,7 +195,7 @@ pub unsafe fn sift_rs_cdfo_fold_gens_collect(
                 };
             }
             *rank_out = buf;
-            *nrank_out = np as c_int;
+            *nrank_out = np as i32;
         }
         Ok(())
     }
@@ -187,25 +208,46 @@ pub type FoldOpenHookFn = unsafe fn(
     leaf_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsFoldOpenScanArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub trail: *mut c_void,
+    pub gens: *const u64,
+    pub ngens: c_int,
+    pub live: *const u64,
+    pub nlive: c_int,
+    pub hz: &'a0 CSiftColDeltaHorizon,
+    pub idx: *mut SiftRsFoldIdx,
+    pub folded_leaf: *mut bool,
+    pub ncols: c_int,
+    pub read_fn: TrailReadBlkTryFn,
+    pub read_ctx: *mut c_void,
+    pub hook_fn: FoldOpenHookFn,
+    pub hook_ctx: *mut c_void,
+    pub has_folds_out: &'a1 mut bool,
+    pub delta_cut_out: &'a2 mut u64,
+    pub nrecords_out: &'a3 mut u32,
+    pub why_out: &'a4 mut *const c_char,
+}
 pub unsafe fn sift_rs_fold_open_scan(
-    trail: *mut c_void,
-    gens: *const u64,
-    ngens: c_int,
-    live: *const u64,
-    nlive: c_int,
-    hz: &CSiftColDeltaHorizon,
-    idx: *mut SiftRsFoldIdx,
-    folded_leaf: *mut bool,
-    ncols: c_int,
-    read_fn: TrailReadBlkTryFn,
-    read_ctx: *mut c_void,
-    hook_fn: FoldOpenHookFn,
-    hook_ctx: *mut c_void,
-    has_folds_out: &mut bool,
-    delta_cut_out: &mut u64,
-    nrecords_out: &mut u32,
-    why_out: &mut *const c_char,
+    SiftRsFoldOpenScanArgs {
+        trail,
+        gens,
+        ngens,
+        live,
+        nlive,
+        hz,
+        idx,
+        folded_leaf,
+        ncols,
+        read_fn,
+        read_ctx,
+        hook_fn,
+        hook_ctx,
+        has_folds_out,
+        delta_cut_out,
+        nrecords_out,
+        why_out,
+    }: SiftRsFoldOpenScanArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (gen_slice, leaf_slice) = {
@@ -218,16 +260,16 @@ pub unsafe fn sift_rs_fold_open_scan(
         let mut sess = FoldSession::new(gen_slice, leaf_slice.len());
         let (mut npages, mut total_nrec, mut head_gen): (c_int, u32, u64) = (0, 0, 0);
         {
-            sift_rs_trail_info(
-                trail,
-                &mut npages,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut total_nrec,
-                &mut head_gen,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
+            sift_rs_trail_info(SiftRsTrailInfoArgs {
+                ptr: trail,
+                npages_out: &mut npages,
+                ndir_out: ptr::null_mut(),
+                from_out: ptr::null_mut(),
+                nrecords_out: &mut total_nrec,
+                head_gen_out: &mut head_gen,
+                min_xid_out: ptr::null_mut(),
+                prefix_held_out: ptr::null_mut(),
+            });
             walk_folded_trail_recs(
                 trail,
                 npages,
@@ -253,7 +295,7 @@ pub unsafe fn sift_rs_fold_open_scan(
                     let end = rec_ptr.add(usize::from(h.rec_bytes));
                     let end_off = (end as usize).saturating_sub(base as usize);
                     sess.note_fold_cut(cd_record_cut(page_bytes, end_off));
-                    let gidx = sess.gen_index(h.part_gen) as c_int;
+                    let gidx = sess.gen_index(h.part_gen) as i32;
                     sift_rs_fold_idx_add(idx, gidx, i, seq, h.part_gen, h.granule_id, h.ncols);
                     let mut p = rec_ptr.add(size_of::<SiftColDeltaEntryHdr>());
                     let mut eb = SiftErrBuf::default();

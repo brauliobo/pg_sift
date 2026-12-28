@@ -60,19 +60,33 @@ pub unsafe fn sift_f2a_mpost_rdep_part_cb(arg: *mut c_void, pi: u32) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aMpostLookupPartsArgs<'a0, 'a1> {
+    pub(crate) old: &'a0 SiftScopeMetaC,
+    pub(crate) parts: *const SiftScopePartMapEntryC,
+    pub(crate) part_ids: *const u64,
+    pub(crate) nparts: u32,
+    pub(crate) sorted_members: *const i64,
+    pub(crate) nmembers: u32,
+    pub(crate) covered: *mut bool,
+    pub(crate) cb: *const c_void,
+    pub(crate) cb_arg: *mut c_void,
+    pub(crate) ok_out: *mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
-    old: &SiftScopeMetaC,
-    parts: *const SiftScopePartMapEntryC,
-    part_ids: *const u64,
-    nparts: u32,
-    sorted_members: *const i64,
-    nmembers: u32,
-    covered: *mut bool,
-    cb: *const c_void,
-    cb_arg: *mut c_void,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aMpostLookupPartsArgs {
+        old,
+        parts,
+        part_ids,
+        nparts,
+        sorted_members,
+        nmembers,
+        covered,
+        cb,
+        cb_arg,
+        ok_out,
+        err,
+    }: SiftRsF2aMpostLookupPartsArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let oldr = {

@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_begin(
             };
             idx += 1;
         }
-        (*b).ncols = n as c_int;
+        (*b).ncols = n as i32;
         (*b).gcap = 0;
         (*b).cols = arr;
         if ng_hint > 0 {

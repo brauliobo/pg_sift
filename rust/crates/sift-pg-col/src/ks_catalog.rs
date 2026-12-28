@@ -483,7 +483,6 @@ pub unsafe extern "C" fn sift_keystore_find_code(
 ) -> i64 {
     unsafe { pg_global::result_out(-1, |out| sift_rs_ks_find_code(ks, s, len, out)) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_keystore_word_codes(
     ks: *mut c_void,
     words: *const i64,

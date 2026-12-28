@@ -594,15 +594,28 @@ pub fn json_column(
         leaf: lf,
     })
 }
+#[derive(Debug)]
+pub struct WriteCardQueryArgs {
+    pub output: *mut c_void,
+    pub preds: *mut c_void,
+    pub values: *mut c_void,
+    pub rest: *mut c_void,
+    pub equalities: *mut c_void,
+    pub offsets: *mut c_void,
+    pub count: u64,
+    pub length: u64,
+}
 pub fn write_card_query(
-    output: *mut c_void,
-    preds: *mut c_void,
-    values: *mut c_void,
-    rest: *mut c_void,
-    equalities: *mut c_void,
-    offsets: *mut c_void,
-    count: u64,
-    length: u64,
+    WriteCardQueryArgs {
+        output,
+        preds,
+        values,
+        rest,
+        equalities,
+        offsets,
+        count,
+        length,
+    }: WriteCardQueryArgs,
 ) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
     pack!(ap, p = [output, preds, values, rest, equalities, offsets]);

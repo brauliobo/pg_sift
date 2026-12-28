@@ -3,6 +3,7 @@ use crate::guard::opt_slice;
 use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_col_am::src_fold::AddOrFindColArgs;
 use sift_col_am::src_fold::{FoldRaiseKind, SrcFoldState, VEC_WORDS};
 use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
@@ -35,7 +36,7 @@ pub unsafe extern "C" fn sift_rs_srcfold_add_col(
         let _f = || {
             let s = (st.cast::<SrcFoldState>().as_mut())
                 .ok_or_else(|| SiftError::invalid("null SrcFoldState"))?;
-            let (slot, is_new) = s.add_or_find_col(
+            let (slot, is_new) = s.add_or_find_col(AddOrFindColArgs {
                 attno,
                 jmember,
                 cls,
@@ -47,7 +48,7 @@ pub unsafe extern "C" fn sift_rs_srcfold_add_col(
                 vatt_raises,
                 reads_vqual,
                 next_slot,
-            )?;
+            })?;
             sift_pg_base::guard::write_opt(slot_out, slot);
             sift_pg_base::guard::write_opt(is_new_out, is_new);
             Ok(())
@@ -98,17 +99,32 @@ pub unsafe fn sift_rs_srcfold_get_raise(
         s.raising
     }
 }
+#[derive(Debug)]
+pub struct SiftRsSrcfoldTakeRaisesArgs {
+    pub st: *mut c_void,
+    pub bs: *mut CSiftBatchSel,
+    pub raises: *const *const u64,
+    pub ncols: c_int,
+    pub kind: c_int,
+    pub rows: *const u64,
+    pub tags: *const u64,
+    pub gated_scratch: *mut u64,
+    pub ctx: *mut c_void,
+    pub cb: PgOpCb,
+}
 pub unsafe fn sift_rs_srcfold_take_raises(
-    st: *mut c_void,
-    bs: *mut CSiftBatchSel,
-    raises: *const *const u64,
-    ncols: c_int,
-    kind: c_int,
-    rows: *const u64,
-    tags: *const u64,
-    gated_scratch: *mut u64,
-    ctx: *mut c_void,
-    cb: PgOpCb,
+    SiftRsSrcfoldTakeRaisesArgs {
+        st,
+        bs,
+        raises,
+        ncols,
+        kind,
+        rows,
+        tags,
+        gated_scratch,
+        ctx,
+        cb,
+    }: SiftRsSrcfoldTakeRaisesArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let (s, b) = (st.cast::<SrcFoldState>().as_mut(), bs.as_mut());

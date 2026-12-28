@@ -242,20 +242,35 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsColbSpillFinishDrainArgs {
+    pub(crate) ng: c_int,
+    pub(crate) has_plan: bool,
+    pub(crate) chunks: *mut *mut c_void,
+    pub(crate) files: *mut *mut c_void,
+    pub(crate) rows_cnt: *const u64,
+    pub(crate) target: u64,
+    pub(crate) rcx: *mut HostMemCtx,
+    pub(crate) row: *mut SiftColRowC,
+    pub(crate) batch_io: *mut *mut SiftColBatchC,
+    pub(crate) flush_run_cb: unsafe fn(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus,
+    pub(crate) switch_rcx_cb: unsafe fn(rcx: *mut HostMemCtx) -> *mut HostMemCtx,
+    pub(crate) ctx: *mut c_void,
+}
 pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
-    ng: c_int,
-    has_plan: bool,
-    chunks: *mut *mut c_void,
-    files: *mut *mut c_void,
-    rows_cnt: *const u64,
-    target: u64,
-    rcx: *mut HostMemCtx,
-    row: *mut SiftColRowC,
-    batch_io: *mut *mut SiftColBatchC,
-    flush_run_cb: unsafe fn(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus,
-    switch_rcx_cb: unsafe fn(rcx: *mut HostMemCtx) -> *mut HostMemCtx,
-    ctx: *mut c_void,
+    SiftRsColbSpillFinishDrainArgs {
+        ng,
+        has_plan,
+        chunks,
+        files,
+        rows_cnt,
+        target,
+        rcx,
+        row,
+        batch_io,
+        flush_run_cb,
+        switch_rcx_cb,
+        ctx,
+    }: SiftRsColbSpillFinishDrainArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = ng.max(0) as usize;
@@ -282,9 +297,9 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                         sift_rs_chunkspool_bytes(c)
                     }
                 };
-                crate::build::SIFT_TEST_COL_SPILL_BYTES.fetch_add(b as c_int, Ordering::Relaxed);
+                crate::build::SIFT_TEST_COL_SPILL_BYTES.fetch_add(b as i32, Ordering::Relaxed);
                 crate::build::SIFT_TEST_COL_SPILL_ROWS
-                    .fetch_add((*rows_cnt.add(k)) as c_int, Ordering::Relaxed);
+                    .fetch_add((*rows_cnt.add(k)) as i32, Ordering::Relaxed);
             }
         }
         let mut i = 0usize;
@@ -363,30 +378,55 @@ pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_colb_old_check_segs(
-    view: *mut c_void,
-    sc: *const SiftColSchema,
-    seg_cx: *mut HostMemCtx,
-    segs: &[SiftSegEntry],
-
-    track: bool,
-    key_cut: bool,
-    cut: *const c_int,
-    ncut: c_int,
-    next_xid: u32,
-    same_leaves_cb: unsafe extern "C" fn(
+pub struct SiftRsColbOldCheckSegsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub view: *mut c_void,
+    pub sc: *const SiftColSchema,
+    pub seg_cx: *mut HostMemCtx,
+    pub segs: &'a0 [SiftSegEntry],
+    pub track: bool,
+    pub key_cut: bool,
+    pub cut: *const c_int,
+    pub ncut: c_int,
+    pub next_xid: u32,
+    pub same_leaves_cb: unsafe extern "C" fn(
         seg_sc: *const SiftColSchema,
         idx_sc: *const SiftColSchema,
         view: *mut c_void,
     ) -> bool,
-    xstamp_ok_cb: unsafe fn(ents: *const SiftSegEntry, n: c_int) -> bool,
-    in_out: *mut SiftSegEntry,
-    nin_out: &mut c_int,
-    bufs_out: *mut SiftSegEntry,
-    nbufs_out: &mut c_int,
-    rows_out: &mut u64,
-    why_out: &mut *const c_char,
+    pub xstamp_ok_cb: unsafe fn(ents: *const SiftSegEntry, n: c_int) -> bool,
+    pub in_out: *mut SiftSegEntry,
+    pub nin_out: &'a1 mut c_int,
+    pub bufs_out: *mut SiftSegEntry,
+    pub nbufs_out: &'a2 mut c_int,
+    pub rows_out: &'a3 mut u64,
+    pub why_out: &'a4 mut *const c_char,
+}
+impl core::fmt::Debug for SiftRsColbOldCheckSegsArgs<'_, '_, '_, '_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsColbOldCheckSegsArgs")
+            .finish_non_exhaustive()
+    }
+}
+pub unsafe fn sift_rs_colb_old_check_segs(
+    SiftRsColbOldCheckSegsArgs {
+        view,
+        sc,
+        seg_cx,
+        segs,
+        track,
+        key_cut,
+        cut,
+        ncut,
+        next_xid,
+        same_leaves_cb,
+        xstamp_ok_cb,
+        in_out,
+        nin_out,
+        bufs_out,
+        nbufs_out,
+        rows_out,
+        why_out,
+    }: SiftRsColbOldCheckSegsArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut nin, mut nbufs, mut rows) = (0usize, 0usize, 0u64);
@@ -405,8 +445,8 @@ pub unsafe fn sift_rs_colb_old_check_segs(
                 }
             }
         }
-        *nin_out = nin as c_int;
-        *nbufs_out = nbufs as c_int;
+        *nin_out = nin as i32;
+        *nbufs_out = nbufs as i32;
         *rows_out = rows;
         let mut why: *const c_char = ptr::null();
         if nin + nbufs == 0 {
@@ -450,7 +490,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
                 }
             }
         }
-        if why.is_null() && track && nin > 0 && !(xstamp_ok_cb(in_out, nin as c_int)) {
+        if why.is_null() && track && nin > 0 && !(xstamp_ok_cb(in_out, nin as i32)) {
             why = c"a segment does not say who inserted its rows".as_ptr();
         }
         for i in 0..nin {
@@ -473,31 +513,58 @@ pub unsafe fn sift_rs_colb_old_check_segs(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsColbFormatChooseDetailArgs {
+    pub mcxt: *mut HostMemCtx,
+    pub os: bool,
+    pub has_old: bool,
+    pub old_rows: u64,
+    pub old_blocks: u32,
+    pub old_us: f64,
+    pub old_refusal: *const c_char,
+    pub has_bt: bool,
+    pub bt_name: *const c_char,
+    pub bt_reads: f64,
+    pub bt_rand_reads: f64,
+    pub bt_rand_us: f64,
+    pub bt_measured: bool,
+    pub bt_us: f64,
+    pub participants: c_int,
+    pub bt_be_us: f64,
+    pub ranges: bool,
+    pub heap_priced: bool,
+    pub hblks: u32,
+    pub heap_mb: f64,
+    pub heap_us: f64,
+    pub btrees: *const c_char,
+    pub sp_leaves: c_int,
+}
 pub unsafe fn sift_rs_colb_format_choose_detail(
-    mcxt: *mut HostMemCtx,
-    os: bool,
-    has_old: bool,
-    old_rows: u64,
-    old_blocks: u32,
-    old_us: f64,
-    old_refusal: *const c_char,
-    has_bt: bool,
-    bt_name: *const c_char,
-    bt_reads: f64,
-    bt_rand_reads: f64,
-    bt_rand_us: f64,
-    bt_measured: bool,
-    bt_us: f64,
-    participants: c_int,
-    bt_be_us: f64,
-    ranges: bool,
-    heap_priced: bool,
-    hblks: u32,
-    heap_mb: f64,
-    heap_us: f64,
-    btrees: *const c_char,
-    sp_leaves: c_int,
+    SiftRsColbFormatChooseDetailArgs {
+        mcxt,
+        os,
+        has_old,
+        old_rows,
+        old_blocks,
+        old_us,
+        old_refusal,
+        has_bt,
+        bt_name,
+        bt_reads,
+        bt_rand_reads,
+        bt_rand_us,
+        bt_measured,
+        bt_us,
+        participants,
+        bt_be_us,
+        ranges,
+        heap_priced,
+        hblks,
+        heap_mb,
+        heap_us,
+        btrees,
+        sp_leaves,
+    }: SiftRsColbFormatChooseDetailArgs,
 ) -> *mut c_char {
     unsafe {
         use core::fmt::Write;

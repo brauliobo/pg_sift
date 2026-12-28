@@ -268,7 +268,7 @@ pub unsafe fn sift_rs_dirpart_arrange(
         }
         for g in &groups {
             if (g.len as u32) > leaf_cap {
-                return -(g.len as c_int);
+                return -(g.len as i32);
             }
         }
         sift_host::sort::sort_unstable_by(&mut groups[..], &mut |a, b| {
@@ -301,7 +301,7 @@ pub unsafe fn sift_rs_dirpart_arrange(
         }
         seg_slice.copy_from_slice(&out);
         *parts = parts_ptr;
-        ng as c_int
+        ng as i32
     }
 }
 pub unsafe extern "C" fn sift_dirpart_leave(e: *mut SiftDirPartsC) {

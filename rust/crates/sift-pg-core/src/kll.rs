@@ -24,6 +24,7 @@ pub struct SiftKll {
     pub lvl: [u32; KLL_MAX_LEVELS + 1],
     pub items: *mut f64,
 }
+sift_pg_base::from_zeros!(SiftKll);
 /// C-ABI mirror of `SiftKllSecIn` in `src/col/kll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -42,6 +43,7 @@ pub struct SiftKllSpecCol {
     pub kll: bool,
     pub quoted: bool,
 }
+sift_pg_base::from_zeros!(SiftKllSpecCol);
 pub(crate) fn kll_fill_caps(k: u32, nlevels: usize, by_depth: &mut [u32; KLL_MAX_LEVELS]) -> u32 {
     let (mut c, mut sum) = (k, 0u32);
     for slot in by_depth.iter_mut().take(nlevels) {

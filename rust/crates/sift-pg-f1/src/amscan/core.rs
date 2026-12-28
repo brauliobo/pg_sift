@@ -24,6 +24,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 unsafe fn col_scan_end_impl(
     so: *mut ColScanOpaqueC,
     keep: bool,
@@ -83,7 +84,7 @@ unsafe fn col_tomb_keep(
                 if !bit_test((*sel).bits, i) {
                     continue;
                 }
-                let mut tid = core::mem::zeroed::<CItemPointerData>();
+                let mut tid = <CItemPointerData as FromZeros>::new_zeroed();
                 check_status(sift_rs_col_row_tids(unit, &i, 1, &mut tid, err))?;
                 let mut hides = false;
                 check_status(tomb_hides_pg_try(so, snap, &tid, &mut hides, err))?;
@@ -168,8 +169,8 @@ unsafe fn col_fill_batch(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let so = scan_opaque(scan);
-        let mut unit = core::mem::zeroed::<SiftColUnitC>();
-        let mut sel = core::mem::zeroed::<SiftColSelC>();
+        let mut unit = <SiftColUnitC as FromZeros>::new_zeroed();
+        let mut sel = <SiftColSelC as FromZeros>::new_zeroed();
         if !col_scan_unit(
             so,
             ord_snapshot(scan),
@@ -204,15 +205,27 @@ unsafe fn col_fill_batch(
         Ok(true)
     }
 }
+pub(crate) struct UnorderedBatchImplArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) scan: *mut sift_abi::HostIndexScan,
+    pub(crate) n: &'a0 mut u32,
+    pub(crate) tids: &'a1 mut *const CItemPointerData,
+    pub(crate) vals: &'a2 mut *const i64,
+    pub(crate) nulls: &'a3 mut *const u64,
+    pub(crate) vals2: *mut *const i64,
+    pub(crate) nulls2: *mut *const u64,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 pub(crate) unsafe fn unordered_batch_impl(
-    scan: *mut sift_abi::HostIndexScan,
-    n: &mut u32,
-    tids: &mut *const CItemPointerData,
-    vals: &mut *const i64,
-    nulls: &mut *const u64,
-    vals2: *mut *const i64,
-    nulls2: *mut *const u64,
-    err: &mut SiftErrBuf,
+    UnorderedBatchImplArgs {
+        scan,
+        n,
+        tids,
+        vals,
+        nulls,
+        vals2,
+        nulls2,
+        err,
+    }: UnorderedBatchImplArgs<'_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let so = scan_opaque(scan);
@@ -324,14 +337,14 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
                 check_status(tbm_add_tuples_try(
                     tbm,
                     (*so).dtids,
-                    (*so).ndtids as c_int,
+                    (*so).ndtids as i32,
                     true,
                     err,
                 ))?;
                 ntids += (*so).ndtids as i64;
             }
-            let mut unit = core::mem::zeroed::<SiftColUnitC>();
-            let mut sel = core::mem::zeroed::<SiftColSelC>();
+            let mut unit = <SiftColUnitC as FromZeros>::new_zeroed();
+            let mut sel = <SiftColSelC as FromZeros>::new_zeroed();
             while col_scan_unit(so, snap, &mut unit, &mut sel, false, err)? {
                 if sel.count > (*so).cap {
                     (*so).cap = sel.count.max((*so).cap * 2);
@@ -360,7 +373,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
                 check_status(tbm_add_tuples_try(
                     tbm,
                     (*so).tids,
-                    sel.count as c_int,
+                    sel.count as i32,
                     (*so).recheck,
                     err,
                 ))?;

@@ -53,7 +53,7 @@ use crate::f2::storage::granule::fsst::{
     sift_fsst_chunk_close, sift_rs_fsst_chunk_offsets_for, sift_rs_fsst_chunk_open,
 };
 use crate::f2::storage::granule::str_simd::{
-    cfs_invert_impl, cfstr_bits_live_in_impl, sift_r3_cfstr_bits_live_in,
+    SiftR3CfstrBitsLiveInArgs, cfs_invert_impl, cfstr_bits_live_in_impl, sift_r3_cfstr_bits_live_in,
 };
 use crate::host::sift_ctest_key;
 use crate::shred::{sift_like_dict, sift_like_needle_borrow};
@@ -402,7 +402,7 @@ pub(crate) fn cfilt_compile_impl(
             return Ok(true);
         }
         if p.op == (SIFT_COL_CMP_IIN as i32) || p.op == (SIFT_COL_CMP_IEQ as i32) {
-            if (def.store as c_int) != (SIFT_COLS_STR as i32) || sift_f2_undecided(def, p) {
+            if (def.store as i32) != (SIFT_COLS_STR as i32) || sift_f2_undecided(def, p) {
                 return Ok(false);
             }
             cp.str_flag = true;
@@ -707,12 +707,12 @@ fn float_dense(
             if alp_rd {
                 sift_rs_alp_rd_f8(
                     (&raw const rd).cast(),
-                    base as c_int,
-                    (base + n) as c_int,
+                    base as i32,
+                    (base + n) as i32,
                     f.as_mut_ptr(),
                 )?;
             } else {
-                chunk_f8_impl(c, base as c_int, (base + n) as c_int, f.as_mut_ptr())?;
+                chunk_f8_impl(c, base as i32, (base + n) as i32, f.as_mut_ptr())?;
             }
             for (i, &fv) in f.iter().enumerate().take(n as usize) {
                 let key = col_f8_key(fv);

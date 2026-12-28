@@ -192,6 +192,29 @@ pub struct DepsWriterEngine {
     pub slots_bytes: Vec<u8>,
 }
 
+#[derive(Debug)]
+pub struct AddGranuleArgs<'a0, 'a1, 'a2, 'a3> {
+    pub g: u32,
+    pub spool_len: u64,
+    pub gd: GranDepsSummary,
+    pub fks: &'a0 [i64],
+    pub maps: &'a1 [i64],
+    pub refs_data: &'a2 [u8],
+    pub src_pooled: bool,
+    pub src_n_out: u16,
+    pub src_pool: SrcStringPool<'a3>,
+}
+#[derive(Debug)]
+pub struct CopyV2SlotArgs<'a0, 'a1> {
+    pub dst_g: u32,
+    pub spool_len: u64,
+    pub src_slot: DepsSlot,
+    pub src_data: &'a0 [u8],
+    pub src_pooled: bool,
+    pub src_n_out: u16,
+    pub src_pool: SrcStringPool<'a1>,
+    pub want_rdep: bool,
+}
 impl DepsWriterEngine {
     pub fn new(ng: u32, n_out: u16, pooled: bool, spec: u64, max_alloc_size: u64) -> Self {
         let dir_end = (DEPS_HDR_BYTES as u64) + u64::from(ng) * (DEPS_SLOT_BYTES as u64);
@@ -393,18 +416,19 @@ impl DepsWriterEngine {
     }
 
     /// Adds one granule's deps + refs and returns bytes to write to spool (empty = candidate-only).
-    #[allow(clippy::too_many_arguments)]
     pub fn add_granule(
         &mut self,
-        g: u32,
-        spool_len: u64,
-        gd: GranDepsSummary,
-        fks: &[i64],
-        maps: &[i64],
-        refs_data: &[u8],
-        src_pooled: bool,
-        src_n_out: u16,
-        src_pool: SrcStringPool<'_>,
+        AddGranuleArgs {
+            g,
+            spool_len,
+            gd,
+            fks,
+            maps,
+            refs_data,
+            src_pooled,
+            src_n_out,
+            src_pool,
+        }: AddGranuleArgs<'_, '_, '_, '_>,
     ) -> Vec<u8> {
         if g >= self.ngranules {
             return Vec::new();
@@ -479,14 +503,16 @@ impl DepsWriterEngine {
     /// Fast-path copy of a v2 slot (`!recompute_routes`), unpacking packed FKs if needed.
     pub fn copy_v2_slot(
         &mut self,
-        dst_g: u32,
-        spool_len: u64,
-        src_slot: DepsSlot,
-        src_data: &[u8],
-        src_pooled: bool,
-        src_n_out: u16,
-        src_pool: SrcStringPool<'_>,
-        want_rdep: bool,
+        CopyV2SlotArgs {
+            dst_g,
+            spool_len,
+            src_slot,
+            src_data,
+            src_pooled,
+            src_n_out,
+            src_pool,
+            want_rdep,
+        }: CopyV2SlotArgs<'_, '_>,
     ) -> SlotAppendData {
         if dst_g >= self.ngranules {
             return SlotAppendData::default();
@@ -640,17 +666,17 @@ impl DepsWriterEngine {
             maps.push(le::i64_at(span, GRAN_DEPS_BYTES + fks_sz + i * 8));
         }
         let refs_slice = &span[prefix..];
-        let spool_bytes = self.add_granule(
-            dst_g,
+        let spool_bytes = self.add_granule(AddGranuleArgs {
+            g: dst_g,
             spool_len,
             gd,
-            &fks,
-            &maps,
-            refs_slice,
-            false,
+            fks: &fks,
+            maps: &maps,
+            refs_data: refs_slice,
+            src_pooled: false,
             src_n_out,
-            SrcStringPool::default(),
-        );
+            src_pool: SrcStringPool::default(),
+        });
         let rdep_fks = if want_rdep { fks } else { Vec::new() };
         let rdep_maps = if want_rdep {
             maps.into_iter().map(|m| m as u64).collect()

@@ -12,6 +12,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::PgNode;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_cost::star::leaves::LeavesHost;
@@ -512,12 +513,12 @@ pub fn dim_leaves_open(ps: *mut c_void, cx: *mut c_void) -> Result<*mut c_void, 
         varno,
         estate,
         ps,
-        base_in: unsafe { core::mem::zeroed() },
-        cur_in: unsafe { core::mem::zeroed() },
+        base_in: FromZeros::new_zeroed(),
+        cur_in: FromZeros::new_zeroed(),
         att: [0; SIFT_AGG_MAX_COLS],
         rel: ptr::null_mut(),
         src: ptr::null_mut(),
-        batch: unsafe { core::mem::zeroed() },
+        batch: FromZeros::new_zeroed(),
         done: false,
         pushed: ptr::null_mut(),
         all_quals: quals,
@@ -631,3 +632,5 @@ pub fn dim_leaves_reads(l_u64: *mut c_void) -> u64 {
     // SAFETY: valid `RustDimLeaves*`.
     unsafe { (*l_u64.cast::<RustDimLeaves>()).reads }
 }
+
+sift_pg_base::from_zeros!(CStarAggBatch);

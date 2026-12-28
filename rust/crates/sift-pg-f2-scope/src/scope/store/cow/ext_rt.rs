@@ -18,7 +18,9 @@ use crate::scope::store::cow::root::{
     sift_rs_f2b_scope_root_read, sift_rs_f2b_write_object, sift_rs_f2b_write_root_header,
 };
 use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
-use crate::scope::store::hooks_exec2::sift_rs_f2b_cow_unretained_extents;
+use crate::scope::store::hooks_exec2::{
+    SiftRsF2bCowUnretainedExtentsArgs, sift_rs_f2b_cow_unretained_extents,
+};
 use crate::scope::store::io_api::sift_f2s_unnamed_written;
 use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_part};
 use crate::scope::store::pg_leaf::{
@@ -29,11 +31,11 @@ use crate::scope::store::pg_leaf::{
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 use crate::scope::store::types::{
     CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, CSiftPartMove,
-    sift_pg_fsm_release, sift_pg_horizon_vac_end, sift_pg_maint_step_active,
-    sift_pg_maint_step_can_reserve_since, sift_pg_maint_step_lock_waiter,
-    sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_mem_budget_maint,
-    sift_pg_part_blocks, sift_pg_part_move_tail, sift_pg_tail_write_preferred,
-    sift_pg_transform_part_blocks,
+    SiftPgManifestCommitScopesArgs, sift_pg_fsm_release, sift_pg_horizon_vac_end,
+    sift_pg_maint_step_active, sift_pg_maint_step_can_reserve_since,
+    sift_pg_maint_step_lock_waiter, sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes,
+    sift_pg_mem_budget_maint, sift_pg_part_blocks, sift_pg_part_move_tail,
+    sift_pg_tail_write_preferred, sift_pg_transform_part_blocks,
 };
 use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 use core::ffi::c_void;
@@ -41,6 +43,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 /* ---- Direct Rust implementations of cow_root_ffi hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_init(
     obj: *mut CScopeObjectOutput,
@@ -116,19 +119,33 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reserve_pub(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookCowPublishBorrowedRunArgs<'a0, 'a1> {
+    pub(crate) st_ptr: *const c_void,
+    pub(crate) ord: i32,
+    pub(crate) old_ptr: *const SiftScopeMetaC,
+    pub(crate) out: *mut c_void,
+    pub(crate) fl: u32,
+    pub(crate) ab: bool,
+    pub(crate) sref: *mut CSiftManifestScopeRef,
+    pub(crate) sm: *mut c_void,
+    pub(crate) started: u64,
+    pub(crate) wr: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
-    st_ptr: *const c_void,
-    ord: i32,
-    old_ptr: *const SiftScopeMetaC,
-    out: *mut c_void,
-    fl: u32,
-    ab: bool,
-    sref: *mut CSiftManifestScopeRef,
-    sm: *mut c_void,
-    started: u64,
-    wr: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2bHookCowPublishBorrowedRunArgs {
+        st_ptr,
+        ord,
+        old_ptr,
+        out,
+        fl,
+        ab,
+        sref,
+        sm,
+        started,
+        wr,
+        err,
+    }: SiftF2bHookCowPublishBorrowedRunArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let old = &*old_ptr;
@@ -146,19 +163,21 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
         }
         let cd_ptr = cd_vec.as_ref().map_or(ptr::null(), Vec::as_ptr);
         let st = sift_rs_f2b_write_object(
-            st_ptr,
-            ord,
-            out.cast(),
-            0,
-            old.hdr.nkeys,
-            fl,
-            old.chunk_reader.cast(),
-            cd_ptr,
-            false,
-            sm,
-            started,
-            sref,
-            err,
+            crate::scope::store::cow::root_rt::SiftF2bHookCowWriteObjectRunArgs {
+                st_ptr,
+                ord,
+                obj_ptr: out.cast(),
+                gen_id: 0,
+                nk: old.hdr.nkeys,
+                fl,
+                old_ptr: old.chunk_reader.cast(),
+                cd: cd_ptr,
+                preb: false,
+                pt: sm,
+                started,
+                ref_out: sref,
+                err,
+            },
         );
         if st == SiftStatus::Ok {
             *wr = true;
@@ -276,16 +295,29 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
         sift_pg_part_read_sec_bytes(r.rel, rd.part, sec, u64::from(lc), len, dst, err)
     }
 }
+pub(crate) struct SiftF2bHookCowWriteRootHdrRunArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) ord: i32,
+    pub(crate) old_ptr: *mut CScopeChunkReader,
+    pub(crate) tr: *const CScopeChunkTreeHdr,
+    pub(crate) hot: *const u8,
+    pub(crate) gen_id: u64,
+    pub(crate) nk: u32,
+    pub(crate) out: *mut CSiftManifestScopeRef,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
-    rel: *mut HostRel,
-    ord: i32,
-    old_ptr: *mut CScopeChunkReader,
-    tr: *const CScopeChunkTreeHdr,
-    hot: *const u8,
-    gen_id: u64,
-    nk: u32,
-    out: *mut CSiftManifestScopeRef,
-    err: &mut SiftErrBuf,
+    SiftF2bHookCowWriteRootHdrRunArgs {
+        rel,
+        ord,
+        old_ptr,
+        tr,
+        hot,
+        gen_id,
+        nk,
+        out,
+        err,
+    }: SiftF2bHookCowWriteRootHdrRunArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let (old, tr_r) = (&*old_ptr, &*tr);
@@ -333,15 +365,17 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
             fill_arg: ptr::null_mut(),
         };
         sift_rs_f2b_write_sections(
-            rel,
-            ord,
-            &raw const sec,
-            1,
-            gen_id,
-            nk,
-            ptr::null_mut(),
-            out,
-            err,
+            crate::scope::store::storage_rt::SiftF2bHookWriteSectionsRunArgs {
+                rel,
+                ord,
+                sec: &raw const sec,
+                nsec: 1,
+                gen_id,
+                nkeys: nk,
+                part: ptr::null_mut(),
+                out,
+                err,
+            },
         )
     }
 }
@@ -360,34 +394,49 @@ unsafe extern "C" fn rhw_cb(a: *mut c_void) {
     unsafe {
         let w = &mut *a.cast::<RhwArg>();
         crate::pg_status(w.rel, |eb| {
-            sift_rs_f2b_write_root_header(
-                w.rel,
-                w.ord,
-                w.r.cast(),
-                w.hdr.cast(),
-                w.hot,
-                w.gen_id,
-                w.nr,
-                &mut w.upd,
-                eb,
-            )
+            sift_rs_f2b_write_root_header(SiftF2bHookCowWriteRootHdrRunArgs {
+                rel: w.rel,
+                ord: w.ord,
+                old_ptr: w.r.cast(),
+                tr: w.hdr.cast(),
+                hot: w.hot,
+                gen_id: w.gen_id,
+                nk: w.nr,
+                out: &mut w.upd,
+                err: eb,
+            })
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookCowMoveChunkRunArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) ord: i32,
+    pub(crate) sl: u32,
+    pub(crate) gen_id: u64,
+    pub(crate) hdr: u32,
+    pub(crate) cut: u32,
+    pub(crate) to: *const c_void,
+    pub(crate) nto: i32,
+    pub(crate) rto: *const CSiftExtent,
+    pub(crate) nrto: i32,
+    pub(crate) app_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
-    rel: *mut HostRel,
-    ord: i32,
-    sl: u32,
-    gen_id: u64,
-    hdr: u32,
-    cut: u32,
-    to: *const c_void,
-    nto: i32,
-    rto: *const CSiftExtent,
-    nrto: i32,
-    app_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2bHookCowMoveChunkRunArgs {
+        rel,
+        ord,
+        sl,
+        gen_id,
+        hdr,
+        cut,
+        to,
+        nto,
+        rto,
+        nrto,
+        app_out,
+        err,
+    }: SiftF2bHookCowMoveChunkRunArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (cx, old) = match crate::scope::store::types::enter_temp_mcxt_vac(
@@ -398,7 +447,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut m: SiftScopeMetaC = core::mem::zeroed();
+        let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
         let mut op = false;
         let mut cons = false;
         let mut app = false;
@@ -514,17 +563,17 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 if mv.nfreed > 0 {
                     rl.extend_from_slice(slice::from_raw_parts(mv.freed, mv.nfreed as usize));
                 }
-                status = sift_pg_manifest_commit_scopes(
+                status = sift_pg_manifest_commit_scopes(SiftPgManifestCommitScopesArgs {
                     rel,
-                    &mut w.upd,
-                    1,
-                    &cur,
-                    rl.as_ptr(),
-                    rl.len() as i32,
-                    &mut app,
-                    ptr::null_mut(),
+                    upd: &mut w.upd,
+                    nupd: 1,
+                    exp: &cur,
+                    release: rl.as_ptr(),
+                    nrelease: rl.len() as i32,
+                    applied_out: &mut app,
+                    committed_out: ptr::null_mut(),
                     err,
-                );
+                });
                 if status != SiftStatus::Ok {
                     break;
                 }
@@ -620,16 +669,16 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
         let part_gen = (*part_ptr).hdr.part_gen;
         let (mut drop_idx, mut ndrop) = (ptr::null_mut(), 0u32);
         let st = crate::guard::run_ffi(err, || {
-            sift_rs_f2b_cow_unretained_extents(
-                opt_slice(ex, h.nextents as usize),
-                opt_slice(kp, nk as usize),
-                oo,
-                h.owner_gen,
+            sift_rs_f2b_cow_unretained_extents(SiftRsF2bCowUnretainedExtentsArgs {
+                extents: opt_slice(ex, h.nextents as usize),
+                keep: opt_slice(kp, nk as usize),
+                owned_only: oo,
+                owner_gen: h.owner_gen,
                 part_gen,
-                h.first_gen,
-                &mut drop_idx,
-                &mut ndrop,
-            )
+                first_gen: h.first_gen,
+                idx_out: &mut drop_idx,
+                nidx_out: &mut ndrop,
+            })
         });
         if st != SiftStatus::Ok {
             sift_host_free(ex);

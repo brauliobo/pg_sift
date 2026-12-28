@@ -83,7 +83,7 @@ pub fn dimcache_publish_inner(
 }
 #[inline]
 pub fn dimcache_pin_inner(ent_ptr: *mut c_void, tick: u64) -> c_int {
-    DIM_CACHE.with(|c| c.borrow_mut().pin(ent_ptr as usize, tick).unwrap_or(0) as c_int)
+    DIM_CACHE.with(|c| c.borrow_mut().pin(ent_ptr as usize, tick).unwrap_or(0) as i32)
 }
 #[inline]
 pub fn dimcache_unpin_inner(

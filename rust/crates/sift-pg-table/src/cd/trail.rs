@@ -54,18 +54,32 @@ impl TrailHost for PgTrailHost {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsTrailOpenArgs<'a0, 'a1, 'a2> {
+    pub part_id: u64,
+    pub anchor: &'a0 CSiftColDeltaAnchor,
+    pub entries: *const DirEntry,
+    pub dir_blks: *const u32,
+    pub ndir: c_int,
+    pub pre: *const c_void,
+    pub read_fn: TrailReadBlkTryFn,
+    pub read_ctx: *mut c_void,
+    pub out_handle: &'a1 mut *mut c_void,
+    pub why_out: &'a2 mut *const c_char,
+}
 pub unsafe fn sift_rs_trail_open(
-    part_id: u64,
-    anchor: &CSiftColDeltaAnchor,
-    entries: *const DirEntry,
-    dir_blks: *const u32,
-    ndir: c_int,
-    pre: *const c_void,
-    read_fn: TrailReadBlkTryFn,
-    read_ctx: *mut c_void,
-    out_handle: &mut *mut c_void,
-    why_out: &mut *const c_char,
+    SiftRsTrailOpenArgs {
+        part_id,
+        anchor,
+        entries,
+        dir_blks,
+        ndir,
+        pre,
+        read_fn,
+        read_ctx,
+        out_handle,
+        why_out,
+    }: SiftRsTrailOpenArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     let (anc, ent_blks_opt, d_blks, pre_ref) = unsafe {
         *out_handle = ptr::null_mut();
@@ -109,15 +123,28 @@ pub unsafe fn sift_rs_trail_free(ptr: *mut c_void) {
         let _ = unsafe { Box::from_raw(ptr.cast::<TrailState>()) };
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTrailReadPageArgs<'a0, 'a1> {
+    pub ptr: *mut c_void,
+    pub idx: c_int,
+    pub read_fn: TrailReadBlkTryFn,
+    pub read_ctx: *mut c_void,
+    pub page_out: &'a0 mut *const c_char,
+    pub nrec_out: *mut u32,
+    pub first_seq_out: *mut u32,
+    pub why_out: &'a1 mut *const c_char,
+}
 pub unsafe fn sift_rs_trail_read_page(
-    ptr: *mut c_void,
-    idx: c_int,
-    read_fn: TrailReadBlkTryFn,
-    read_ctx: *mut c_void,
-    page_out: &mut *const c_char,
-    nrec_out: *mut u32,
-    first_seq_out: *mut u32,
-    why_out: &mut *const c_char,
+    SiftRsTrailReadPageArgs {
+        ptr,
+        idx,
+        read_fn,
+        read_ctx,
+        page_out,
+        nrec_out,
+        first_seq_out,
+        why_out,
+    }: SiftRsTrailReadPageArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(trail) = ptr.cast::<TrailState>().as_mut() else {
@@ -140,15 +167,28 @@ pub unsafe fn sift_rs_trail_read_page(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTrailInfoArgs {
+    pub ptr: *const c_void,
+    pub npages_out: *mut c_int,
+    pub ndir_out: *mut c_int,
+    pub from_out: *mut c_int,
+    pub nrecords_out: *mut u32,
+    pub head_gen_out: *mut u64,
+    pub min_xid_out: *mut u64,
+    pub prefix_held_out: *mut bool,
+}
 pub unsafe fn sift_rs_trail_info(
-    ptr: *const c_void,
-    npages_out: *mut c_int,
-    ndir_out: *mut c_int,
-    from_out: *mut c_int,
-    nrecords_out: *mut u32,
-    head_gen_out: *mut u64,
-    min_xid_out: *mut u64,
-    prefix_held_out: *mut bool,
+    SiftRsTrailInfoArgs {
+        ptr,
+        npages_out,
+        ndir_out,
+        from_out,
+        nrecords_out,
+        head_gen_out,
+        min_xid_out,
+        prefix_held_out,
+    }: SiftRsTrailInfoArgs,
 ) {
     unsafe {
         let Some(t) = ptr.cast::<TrailState>().as_ref() else {
@@ -156,12 +196,12 @@ pub unsafe fn sift_rs_trail_info(
             return;
         };
         if !npages_out.is_null() {
-            *npages_out = t.pages.len() as c_int;
+            *npages_out = t.pages.len() as i32;
         }
         if !ndir_out.is_null() {
-            *ndir_out = t.dir_blks.len() as c_int;
+            *ndir_out = t.dir_blks.len() as i32;
         }
-        sift_pg_base::guard::write_opt(from_out, t.from as c_int);
+        sift_pg_base::guard::write_opt(from_out, t.from as i32);
         sift_pg_base::guard::write_opt(nrecords_out, t.nrecords);
         sift_pg_base::guard::write_opt(head_gen_out, t.head_gen);
         sift_pg_base::guard::write_opt(min_xid_out, t.min_xid);
@@ -222,7 +262,7 @@ pub unsafe fn sift_rs_trail_extents(
                 nblocks: 1,
             };
         }
-        *n_out = len as c_int;
+        *n_out = len as i32;
         buf
     }
 }
@@ -232,7 +272,7 @@ pub unsafe fn sift_rs_trail_copy_dir_blks(ptr: *const c_void, ndir_out: &mut c_i
             *ndir_out = 0;
             return ptr::null_mut();
         };
-        *ndir_out = t.dir_blks.len() as c_int;
+        *ndir_out = t.dir_blks.len() as i32;
         if t.dir_blks.is_empty() {
             return ptr::null_mut();
         }

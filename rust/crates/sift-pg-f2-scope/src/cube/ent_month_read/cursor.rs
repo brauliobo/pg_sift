@@ -1,17 +1,31 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
-unsafe fn em_next_entry(
-    m: &SiftScopeMetaC,
-    hdr: &SiftScopeEntityMonthHeaderC,
-    at: &mut u32,
+struct EmNextEntryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    m: &'a0 SiftScopeMetaC,
+    hdr: &'a1 SiftScopeEntityMonthHeaderC,
+    at: &'a2 mut u32,
     entity_id: i64,
     include_live: bool,
     include_excl: bool,
     month_lo: i32,
     month_hi: i32,
-    e: &mut SiftScopeEntityMonthEntryC,
-    found_out: &mut bool,
+    e: &'a3 mut SiftScopeEntityMonthEntryC,
+    found_out: &'a4 mut bool,
     err: *mut SiftErrBuf,
+}
+unsafe fn em_next_entry(
+    EmNextEntryArgs {
+        m,
+        hdr,
+        at,
+        entity_id,
+        include_live,
+        include_excl,
+        month_lo,
+        month_hi,
+        e,
+        found_out,
+        err,
+    }: EmNextEntryArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     *found_out = false;
     let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
@@ -40,18 +54,31 @@ unsafe fn em_next_entry(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aScopeEntityMonthCubeArgs {
+    pub(crate) m: *const SiftScopeMetaC,
+    pub(crate) entity_id: i64,
+    pub(crate) month_lo: i32,
+    pub(crate) month_hi: i32,
+    pub(crate) include_live: bool,
+    pub(crate) include_excl: bool,
+    pub(crate) _shape: SiftScopeShapeC,
+    pub(crate) out: *mut SiftScopeCubeAccC,
+    pub(crate) ok_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
-    m: *const SiftScopeMetaC,
-    entity_id: i64,
-    month_lo: i32,
-    month_hi: i32,
-    include_live: bool,
-    include_excl: bool,
-    _shape: SiftScopeShapeC,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScopeEntityMonthCubeArgs {
+        m,
+        entity_id,
+        month_lo,
+        month_hi,
+        include_live,
+        include_excl,
+        _shape,
+        out,
+        ok_out,
+        err,
+    }: SiftRsF2aScopeEntityMonthCubeArgs,
 ) -> SiftStatus {
     unsafe {
         let mr = {
@@ -112,16 +139,29 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftRsF2aEmReadCubePresenceArgs<'a0, 'a1> {
+    pub(crate) m: *const SiftScopeMetaC,
+    pub(crate) hdr: *const SiftScopeEntityMonthHeaderC,
+    pub(crate) e: *const SiftScopeEntityMonthEntryC,
+    pub(crate) meas_mask: SiftMeasMaskC,
+    pub(crate) require_rows: bool,
+    pub(crate) any_io: &'a0 mut bool,
+    pub(crate) present_io: *mut SiftMeasMaskC,
+    pub(crate) skip_io: *mut SiftMeasMaskC,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
-    m: *const SiftScopeMetaC,
-    hdr: *const SiftScopeEntityMonthHeaderC,
-    e: *const SiftScopeEntityMonthEntryC,
-    meas_mask: SiftMeasMaskC,
-    require_rows: bool,
-    any_io: &mut bool,
-    present_io: *mut SiftMeasMaskC,
-    skip_io: *mut SiftMeasMaskC,
-    err: &mut SiftErrBuf,
+    SiftRsF2aEmReadCubePresenceArgs {
+        m,
+        hdr,
+        e,
+        meas_mask,
+        require_rows,
+        any_io,
+        present_io,
+        skip_io,
+        err,
+    }: SiftRsF2aEmReadCubePresenceArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (mr, hr, er) = (&*m, &*hdr, &*e);
@@ -162,17 +202,17 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
         let mut zflags = [0u16; SIFT_SCOPE_MEAS_CAP as usize];
         let mut nmeas = 0u16;
         let mut ok = false;
-        let st = sift_rs_f2a_scube_read_leaf_nn(
-            bytes,
-            er.cube_len,
+        let st = sift_rs_f2a_scube_read_leaf_nn(SiftRsF2aScubeReadLeafNnArgs {
+            p: bytes,
+            len: er.cube_len,
             meas_mask,
-            &mut row_count,
-            nnull.as_mut_ptr(),
-            zflags.as_mut_ptr(),
-            &mut nmeas,
-            &mut ok,
+            row_count_out: &mut row_count,
+            nnull_out: nnull.as_mut_ptr(),
+            zflags_out: zflags.as_mut_ptr(),
+            nmeas_out: &mut nmeas,
+            ok_out: &mut ok,
             err,
-        );
+        });
         pfree(owned);
         crate::try_status!(st);
         if ok && (!require_rows || row_count > 0) {
@@ -245,19 +285,19 @@ unsafe fn for_each_em_entry(
     loop {
         let mut found = false;
         crate::try_status!(unsafe {
-            em_next_entry(
-                mr,
-                &hdr,
-                &mut at,
+            em_next_entry(EmNextEntryArgs {
+                m: mr,
+                hdr: &hdr,
+                at: &mut at,
                 entity_id,
                 include_live,
                 include_excl,
                 month_lo,
                 month_hi,
-                &mut e,
-                &mut found,
+                e: &mut e,
+                found_out: &mut found,
                 err,
-            )
+            })
         });
         if !found {
             break;
@@ -270,21 +310,37 @@ unsafe fn for_each_em_entry(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aScopeEntityMonthPresenceArgs {
+    pub(crate) m: *const SiftScopeMetaC,
+    pub(crate) entity_id: i64,
+    pub(crate) month_lo: i32,
+    pub(crate) month_hi: i32,
+    pub(crate) include_live: bool,
+    pub(crate) include_excl: bool,
+    pub(crate) meas_mask: SiftMeasMaskC,
+    pub(crate) grp_masks: *const SiftMeasMaskC,
+    pub(crate) ngrps: i32,
+    pub(crate) present_mask_out: *mut SiftMeasMaskC,
+    pub(crate) skip_mask_out: *mut SiftMeasMaskC,
+    pub(crate) any_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
-    m: *const SiftScopeMetaC,
-    entity_id: i64,
-    month_lo: i32,
-    month_hi: i32,
-    include_live: bool,
-    include_excl: bool,
-    meas_mask: SiftMeasMaskC,
-    grp_masks: *const SiftMeasMaskC,
-    ngrps: i32,
-    present_mask_out: *mut SiftMeasMaskC,
-    skip_mask_out: *mut SiftMeasMaskC,
-    any_out: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScopeEntityMonthPresenceArgs {
+        m,
+        entity_id,
+        month_lo,
+        month_hi,
+        include_live,
+        include_excl,
+        meas_mask,
+        grp_masks,
+        ngrps,
+        present_mask_out,
+        skip_mask_out,
+        any_out,
+        err,
+    }: SiftRsF2aScopeEntityMonthPresenceArgs,
 ) -> SiftStatus {
     unsafe {
         let mr = {
@@ -306,15 +362,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
             err,
             |hdr, e| {
                 crate::check_status(sift_rs_f2a_em_read_cube_presence(
-                    m,
-                    hdr,
-                    e,
-                    meas_mask,
-                    false,
-                    &mut any,
-                    &mut present,
-                    &mut skip,
-                    &mut *err,
+                    SiftRsF2aEmReadCubePresenceArgs {
+                        m,
+                        hdr,
+                        e,
+                        meas_mask,
+                        require_rows: false,
+                        any_io: &mut any,
+                        present_io: &mut present,
+                        skip_io: &mut skip,
+                        err: &mut *err,
+                    },
                 ))?;
                 if mm_any(mm_and(skip, meas_mask))
                     || sift_em_presence_done(present, meas_mask, grp_masks, ngrps)
@@ -331,6 +389,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftRsF2aScopeEntityMonthsArgs<'a1> {
+    pub(crate) n_out: &'a1 mut u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
     m: &SiftScopeMetaC,
     entity_id: i64,
@@ -338,8 +400,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
     include_excl: bool,
     months: *mut i32,
     max: u32,
-    n_out: &mut u32,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScopeEntityMonthsArgs { n_out, err }: SiftRsF2aScopeEntityMonthsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mr = {

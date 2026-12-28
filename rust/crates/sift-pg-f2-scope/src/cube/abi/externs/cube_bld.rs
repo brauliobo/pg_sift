@@ -1,4 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use crate::cube::abi::*;
 use crate::f2::cube::{palloc, set_err};
 use crate::host::sift_mem_end;
@@ -15,17 +14,31 @@ pub fn sift_f2a_sbld_evict_l1_info(
         *time_leaf = br.spec.time_leaf;
     }
 }
+#[derive(Debug)]
+pub struct SiftF2aSbldL1InfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub b: *mut RustScopeBuild,
+    pub shape: *mut SiftScopeShapeC,
+    pub time_leaf: &'a0 mut i16,
+    pub l1_meas_only: &'a1 mut bool,
+    pub l1_full_shape: &'a2 mut bool,
+    pub no_opt_streams: &'a3 mut bool,
+    pub acc_cx: &'a4 mut *mut HostMemCtx,
+    pub acc_limit: &'a5 mut usize,
+    pub l1pool: &'a6 mut *mut crate::cube::abi::SiftScopePoolC,
+}
 #[inline]
 pub unsafe fn sift_f2a_sbld_l1_info(
-    b: *mut RustScopeBuild,
-    shape: *mut SiftScopeShapeC,
-    time_leaf: &mut i16,
-    l1_meas_only: &mut bool,
-    l1_full_shape: &mut bool,
-    no_opt_streams: &mut bool,
-    acc_cx: &mut *mut HostMemCtx,
-    acc_limit: &mut usize,
-    l1pool: &mut *mut crate::cube::abi::SiftScopePoolC,
+    SiftF2aSbldL1InfoArgs {
+        b,
+        shape,
+        time_leaf,
+        l1_meas_only,
+        l1_full_shape,
+        no_opt_streams,
+        acc_cx,
+        acc_limit,
+        l1pool,
+    }: SiftF2aSbldL1InfoArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         let br = &mut *b;
@@ -76,6 +89,11 @@ pub unsafe fn sift_f2a_sbld_append_node(
 pub unsafe fn sift_f2a_mcxt_mem_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
     unsafe { MemoryContextMemAllocated(cx, recurse) }
 }
+#[derive(Debug)]
+pub struct SiftF2aSbldTimeInfoArgs<'a5, 'a6> {
+    pub directory: &'a5 mut *mut crate::cube::abi::SiftScopePoolC,
+    pub block: &'a6 mut *mut crate::cube::abi::SiftScopePoolC,
+}
 #[inline]
 pub unsafe fn sift_f2a_sbld_time_info(
     b: *mut RustScopeBuild,
@@ -84,8 +102,7 @@ pub unsafe fn sift_f2a_sbld_time_info(
     pool_budget: &mut *mut c_void,
     order: &mut *mut c_void,
     cubes: &mut *mut crate::cube::abi::SiftScopePoolC,
-    directory: &mut *mut crate::cube::abi::SiftScopePoolC,
-    block: &mut *mut crate::cube::abi::SiftScopePoolC,
+    SiftF2aSbldTimeInfoArgs { directory, block }: SiftF2aSbldTimeInfoArgs<'_, '_>,
 ) {
     unsafe {
         let br = &mut *b;
@@ -186,24 +203,62 @@ pub unsafe fn sift_f2a_sbld_build_close_files(b_v: *mut crate::cube::abi::RustSc
         sift_mem_end(&raw mut b.mem);
     }
 }
+#[derive(Debug)]
+pub struct SiftF2aSbldPreaggInfoArgs<
+    'a0,
+    'a1,
+    'a2,
+    'a3,
+    'a4,
+    'a5,
+    'a6,
+    'a7,
+    'a8,
+    'a9,
+    'a10,
+    'a11,
+    'a12,
+    'a13,
+    'a14,
+> {
+    pub b_v: *mut RustScopeBuild,
+    pub src_v: *const SiftScopeGranSourceC,
+    pub has_part_preagg: &'a0 mut bool,
+    pub flags: &'a1 mut u32,
+    pub shape: &'a2 mut SiftScopeShapeC,
+    pub time_leaf: &'a3 mut i16,
+    pub has_list_meas: &'a4 mut bool,
+    pub store_l0: &'a5 mut bool,
+    pub row_filter: &'a6 mut bool,
+    pub key_shard_n: &'a7 mut u32,
+    pub key_shard_id: &'a8 mut u32,
+    pub nrings: &'a9 mut u32,
+    pub pm: &'a10 mut *const SiftScopePairMapC,
+    pub acc_cx: &'a11 mut *mut HostMemCtx,
+    pub gran_cx: &'a12 mut *mut HostMemCtx,
+    pub dset_filter_meas: &'a13 mut i32,
+    pub em_live: &'a14 mut bool,
+}
 pub unsafe fn sift_f2a_sbld_preagg_info(
-    b_v: *mut RustScopeBuild,
-    src_v: *const SiftScopeGranSourceC,
-    has_part_preagg: &mut bool,
-    flags: &mut u32,
-    shape: &mut SiftScopeShapeC,
-    time_leaf: &mut i16,
-    has_list_meas: &mut bool,
-    store_l0: &mut bool,
-    row_filter: &mut bool,
-    key_shard_n: &mut u32,
-    key_shard_id: &mut u32,
-    nrings: &mut u32,
-    pm: &mut *const SiftScopePairMapC,
-    acc_cx: &mut *mut HostMemCtx,
-    gran_cx: &mut *mut HostMemCtx,
-    dset_filter_meas: &mut i32,
-    em_live: &mut bool,
+    SiftF2aSbldPreaggInfoArgs {
+        b_v,
+        src_v,
+        has_part_preagg,
+        flags,
+        shape,
+        time_leaf,
+        has_list_meas,
+        store_l0,
+        row_filter,
+        key_shard_n,
+        key_shard_id,
+        nrings,
+        pm,
+        acc_cx,
+        gran_cx,
+        dset_filter_meas,
+        em_live,
+    }: SiftF2aSbldPreaggInfoArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         let b = &*b_v;
@@ -379,27 +434,92 @@ pub unsafe fn sift_f2a_pcw_pools_fields(
         *sort_budget = p.entry_sort.budget.cast();
     }
 }
+#[derive(Debug)]
+pub struct SiftF2aSbldPcontribInfoArgs<
+    'a0,
+    'a1,
+    'a2,
+    'a3,
+    'a4,
+    'a5,
+    'a6,
+    'a7,
+    'a8,
+    'a9,
+    'a10,
+    'a11,
+    'a12,
+    'a13,
+    'a14,
+    'a15,
+    'a16,
+    'a17,
+    'a18,
+> {
+    pub b_v: *mut RustScopeBuild,
+    pub track: &'a0 mut bool,
+    pub has_part_ids: &'a1 mut bool,
+    pub l1_full_shape: &'a2 mut bool,
+    pub cur_part_id: &'a3 mut u64,
+    pub cur_part_gen: &'a4 mut u64,
+    pub shape: &'a5 mut SiftScopeShapeC,
+    pub time_leaf: &'a6 mut i16,
+    pub flags: &'a7 mut u32,
+    pub run_cx: &'a8 mut *mut HostMemCtx,
+    pub acc_cx: &'a9 mut *mut HostMemCtx,
+    pub l1pool_limit: &'a10 mut u64,
+    pub pool_budget: &'a11 mut *mut SiftScopePoolBudgetC,
+    pub pcw: &'a12 mut *mut SiftPartContribWriterC,
+    pub pcw_sec: &'a13 mut *mut SiftScopeSectionC,
+    pub pcw_hdr: &'a14 mut *mut SiftScopePartContribHdrC,
+    pub pcw_ready: &'a15 mut bool,
+    pub nruns: &'a16 mut u32,
+    pub nactive: &'a17 mut u32,
+    pub keys: &'a18 mut *mut *mut KeyAccC,
+}
 pub unsafe fn sift_f2a_sbld_pcontrib_info(
-    b_v: *mut RustScopeBuild,
-    track: &mut bool,
-    has_part_ids: &mut bool,
-    l1_full_shape: &mut bool,
-    cur_part_id: &mut u64,
-    cur_part_gen: &mut u64,
-    shape: &mut SiftScopeShapeC,
-    time_leaf: &mut i16,
-    flags: &mut u32,
-    run_cx: &mut *mut HostMemCtx,
-    acc_cx: &mut *mut HostMemCtx,
-    l1pool_limit: &mut u64,
-    pool_budget: &mut *mut SiftScopePoolBudgetC,
-    pcw: &mut *mut SiftPartContribWriterC,
-    pcw_sec: &mut *mut SiftScopeSectionC,
-    pcw_hdr: &mut *mut SiftScopePartContribHdrC,
-    pcw_ready: &mut bool,
-    nruns: &mut u32,
-    nactive: &mut u32,
-    keys: &mut *mut *mut KeyAccC,
+    SiftF2aSbldPcontribInfoArgs {
+        b_v,
+        track,
+        has_part_ids,
+        l1_full_shape,
+        cur_part_id,
+        cur_part_gen,
+        shape,
+        time_leaf,
+        flags,
+        run_cx,
+        acc_cx,
+        l1pool_limit,
+        pool_budget,
+        pcw,
+        pcw_sec,
+        pcw_hdr,
+        pcw_ready,
+        nruns,
+        nactive,
+        keys,
+    }: SiftF2aSbldPcontribInfoArgs<
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+        '_,
+    >,
 ) {
     unsafe {
         let b = &mut *b_v;
@@ -441,15 +561,28 @@ pub fn sift_f2a_sbld_pcontrib_set_ready(
         b.pcw_ready = ready;
     }
 }
+#[derive(Debug)]
+pub struct SiftF2aMergeJobPcontribInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub job_v: *const SiftScopeMergeJobC,
+    pub nsrc: &'a0 mut u32,
+    pub metas_out: &'a1 mut *const *const SiftScopeMetaC,
+    pub shape: *mut SiftScopeShapeC,
+    pub time_leaf: &'a2 mut i16,
+    pub has_multi: &'a3 mut bool,
+    pub pool_budget: &'a4 mut *mut SiftScopePoolBudgetC,
+    pub err: &'a5 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2a_merge_job_pcontrib_info(
-    job_v: *const SiftScopeMergeJobC,
-    nsrc: &mut u32,
-    metas_out: &mut *const *const SiftScopeMetaC,
-    shape: *mut SiftScopeShapeC,
-    time_leaf: &mut i16,
-    has_multi: &mut bool,
-    pool_budget: &mut *mut SiftScopePoolBudgetC,
-    err: &mut SiftErrBuf,
+    SiftF2aMergeJobPcontribInfoArgs {
+        job_v,
+        nsrc,
+        metas_out,
+        shape,
+        time_leaf,
+        has_multi,
+        pool_budget,
+        err,
+    }: SiftF2aMergeJobPcontribInfoArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let job = &*job_v;

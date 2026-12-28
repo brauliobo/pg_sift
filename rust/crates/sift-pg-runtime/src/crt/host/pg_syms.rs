@@ -79,6 +79,7 @@ pub(crate) struct CSiftAnalyzerConfig {
     pub keyword: bool,
     pub hash: u32,
 }
+sift_pg_base::from_zeros!(CSiftAnalyzerConfig);
 #[repr(C)]
 pub(crate) struct CSiftWriteTarget {
     pub index: *mut sift_abi::HostRel,

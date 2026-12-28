@@ -2,16 +2,17 @@ use crate::common::host_out;
 use crate::core::batch::SiftColRowC;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::{
-    encode_row_vec, sift_cwbuf_key_leaf, wbuf_flag_overflow_impl, wbuf_limit_pages,
-    wbuf_new_format, wbuf_payload_key, wbuf_ref_to_arena_impl, wbuf_refresh_impl,
+    WbufWriteRowImplArgs, encode_row_vec, sift_cwbuf_key_leaf, wbuf_flag_overflow_impl,
+    wbuf_limit_pages, wbuf_new_format, wbuf_payload_key, wbuf_ref_to_arena_impl, wbuf_refresh_impl,
     wbuf_write_row_impl,
 };
 use crate::wbuf::{
-    SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC,
-    SiftLaneIterC, SiftLanePageHeadC, SiftSegEntryC, WbufKeyC, lane_flag_sealed_try,
-    lane_rotate_try, lane_seal_try, page_data, pend_check_slots_try, pend_page_room,
-    pend_write_batch_try, recsize, rel_locator, rel_schema_and_hint, rel_set_hint, rel_tablespace,
-    relid_by_filenumber_try, reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room,
+    LaneSealTryArgs, PendWriteBatchTryArgs, SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN,
+    SIFT_LANES, SiftCWbufHintC, SiftLaneIterC, SiftLanePageHeadC, SiftSegEntryC, WbufKeyC,
+    lane_flag_sealed_try, lane_rotate_try, lane_seal_try, page_data, pend_check_slots_try,
+    pend_page_room, pend_write_batch_try, recsize, rel_locator, rel_schema_and_hint, rel_set_hint,
+    rel_tablespace, relid_by_filenumber_try, reloid_exists_try, seal_limit_try, wbuf_hs,
+    wbuf_rec_flags, wbuf_room,
 };
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -21,6 +22,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 const PEND_SLOTS: usize = 8;
 const PEND_HEAD: usize = size_of::<CItemPointerData>() + size_of::<u32>();
 const PEND_XMIN: u32 = 0x8000_0000;
@@ -199,7 +201,7 @@ unsafe fn parse_pend_rec(
 unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, SiftError> {
     unsafe {
         let mut schema = ptr::null();
-        let mut h: SiftCWbufHintC = host_out(core::mem::zeroed(), |output, eb| {
+        let mut h: SiftCWbufHintC = host_out(FromZeros::new_zeroed(), |output, eb| {
             rel_schema_and_hint(index, &mut schema, output, eb)
         })?;
         let keyleaf = sift_cwbuf_key_leaf(index);
@@ -264,18 +266,18 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
                     ptr::null()
                 };
                 let mut tail = 0u32;
-                crossed |= wbuf_write_row_impl(
+                crossed |= wbuf_write_row_impl(WbufWriteRowImplArgs {
                     index,
-                    &h,
+                    h: &h,
                     lane,
-                    tailbuf,
-                    &first.tid,
-                    first.flags,
-                    rows.as_ptr().add(first.off),
-                    first.len,
-                    key_ptr,
-                    &mut tail,
-                )?;
+                    cur_buf: tailbuf,
+                    tid: &first.tid,
+                    flags: first.flags,
+                    payload: rows.as_ptr().add(first.off),
+                    len: first.len,
+                    key: key_ptr,
+                    tail_out: &mut tail,
+                })?;
                 h.tail[lane as usize] = tail;
                 cur += PEND_HEAD + first.stored;
             } else {
@@ -321,18 +323,18 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
                     room -= recsize(r.len);
                     end += PEND_HEAD + r.stored;
                 }
-                let tail = pend_write_batch_try(
+                let tail = pend_write_batch_try(PendWriteBatchTryArgs {
                     index,
-                    tailbuf,
-                    wbuf_hs(h.format),
-                    batch_tids.as_ptr(),
-                    batch_flags.as_ptr(),
-                    batch_pays.as_ptr(),
-                    batch_lens.as_ptr(),
-                    batch_keys.as_ptr(),
+                    buf: tailbuf,
+                    hs: wbuf_hs(h.format),
+                    tids: batch_tids.as_ptr(),
+                    flags: batch_flags.as_ptr(),
+                    payloads: batch_pays.as_ptr(),
+                    lens: batch_lens.as_ptr(),
+                    keys: batch_keys.as_ptr(),
                     has_keys,
-                    batch_tids.len() as c_int,
-                )?;
+                    n: batch_tids.len() as i32,
+                })?;
                 h.tail[lane as usize] = tail;
                 cur = end;
             }
@@ -363,15 +365,28 @@ pub unsafe fn sift_rs_cwbuf_flush(index: *mut HostRel, out: *mut bool) -> Result
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCwbufPendArgs {
+    pub index: *mut HostRel,
+    pub h: *mut SiftCWbufHintC,
+    pub schema: *const SiftColSchema,
+    pub row: *const SiftColRowC,
+    pub xmin: u32,
+    pub is_ref: bool,
+    pub crossed: *mut bool,
+    pub out: *mut bool,
+}
 pub unsafe fn sift_rs_cwbuf_pend(
-    index: *mut HostRel,
-    h: *mut SiftCWbufHintC,
-    schema: *const SiftColSchema,
-    row: *const SiftColRowC,
-    xmin: u32,
-    is_ref: bool,
-    crossed: *mut bool,
-    out: *mut bool,
+    SiftRsCwbufPendArgs {
+        index,
+        h,
+        schema,
+        row,
+        xmin,
+        is_ref,
+        crossed,
+        out,
+    }: SiftRsCwbufPendArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         *crossed = false;
@@ -482,7 +497,7 @@ pub(crate) unsafe fn wbuf_count_rows_impl(
     first_only: bool,
 ) -> Result<u64, SiftError> {
     unsafe {
-        let mut it: SiftLaneIterC = core::mem::zeroed();
+        let mut it: SiftLaneIterC = FromZeros::new_zeroed();
         let mut page = vec![0u8; BLCKSZ];
         let hs = wbuf_hs(u16::from(entry.format));
         {
@@ -534,15 +549,18 @@ pub unsafe fn sift_rs_cwbuf_seal(
         let limit = host_out(limit_pages, |output, eb| {
             seal_limit_try(index, limit_pages, output, eb)
         })?;
-        sift_pg_base::host_result!(lane_seal_try(
-            index,
-            force,
-            wbuf_hs(format),
-            format,
-            limit,
-            false,
-            out
-        ))?;
+        sift_pg_base::guard::call_host(|__err| {
+            lane_seal_try(LaneSealTryArgs {
+                index,
+                force,
+                hs: wbuf_hs(format),
+                format,
+                limit,
+                quarter: false,
+                out,
+                err: __err,
+            })
+        })?;
         Ok(())
     }
 }
@@ -563,27 +581,30 @@ pub unsafe fn sift_rs_cwbuf_seal_vacuum(
         wbuf_flush_for_read_impl(index)?;
         let lim = (wbuf_limit_pages(index) / 4).max((2 * SIFT_LANES) as u32);
         let mut seg_gen: u64 = host_out(0, |output, err| {
-            lane_seal_try(
+            lane_seal_try(LaneSealTryArgs {
                 index,
-                false,
-                wbuf_hs(format),
+                force: false,
+                hs: wbuf_hs(format),
                 format,
-                lim,
-                false,
-                output,
+                limit: lim,
+                quarter: false,
+                out: output,
                 err,
-            )
+            })
         })?;
         if seg_gen == 0 {
-            host_result!(lane_seal_try(
-                index,
-                true,
-                wbuf_hs(format),
-                format,
-                0,
-                true,
-                &mut seg_gen
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                lane_seal_try(LaneSealTryArgs {
+                    index,
+                    force: true,
+                    hs: wbuf_hs(format),
+                    format,
+                    limit: 0,
+                    quarter: true,
+                    out: &mut seg_gen,
+                    err: __err,
+                })
+            })?;
         }
         *out = seg_gen;
         Ok(())

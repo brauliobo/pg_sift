@@ -28,9 +28,11 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_agg_vexpr::ast::PgAstHost;
 use sift_agg_vexpr::stream::{
-    StreamDatumPlan, StreamKeyWidth, fill_stream_batch_sel, plan_stream_datum, stream_key_width,
+    PlanStreamDatumArgs, StreamDatumPlan, StreamKeyWidth, fill_stream_batch_sel, plan_stream_datum,
+    stream_key_width,
 };
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const PRIV_INTS: usize = 0;
 pub const PRIV_TLIST: usize = 1;
@@ -57,6 +59,7 @@ pub struct CSiftAggStreamSpec {
     pub naggs: c_int,
     pub agg: *mut CStreamAggSpec,
 }
+sift_pg_base::from_zeros!(CSiftAggStreamSpec);
 /// C-ABI mirror of `SiftAggFifo` (`src/agg/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -219,23 +222,23 @@ fn stream_agg_datum_rs(
         let a = &*sp.agg.add(j);
         let c = (a.val >= 0).then(|| &*sp.val.add(a.val as usize));
         let v = c.map(|_| &*g.v.add(a.val as usize));
-        let plan = plan_stream_datum(
-            a.kind,
-            a.restype,
-            c.is_some_and(|cv| cv.is_f64),
-            v.is_some(),
-            g.rows,
-            v.map_or(0, |vv| vv.n),
-            v.map_or(0, |vv| vv.n_nan),
-            v.map_or(0, |vv| vv.sum.lo),
-            v.map_or(0, |vv| vv.sum.hi),
-            v.map_or(0, |vv| vv.min),
-            v.map_or(0, |vv| vv.max),
-            v.map_or(0.0, |vv| vv.fsum),
-            v.is_some_and(|vv| vv.fsum_overflow),
-            v.map_or(0.0, |vv| vv.fmin),
-            v.map_or(0.0, |vv| vv.fmax),
-        );
+        let plan = plan_stream_datum(PlanStreamDatumArgs {
+            kind: a.kind,
+            restype: a.restype,
+            is_f64: c.is_some_and(|cv| cv.is_f64),
+            has_val: v.is_some(),
+            group_rows: g.rows,
+            v_n: v.map_or(0, |vv| vv.n),
+            v_n_nan: v.map_or(0, |vv| vv.n_nan),
+            v_sum_lo: v.map_or(0, |vv| vv.sum.lo),
+            v_sum_hi: v.map_or(0, |vv| vv.sum.hi),
+            v_min: v.map_or(0, |vv| vv.min),
+            v_max: v.map_or(0, |vv| vv.max),
+            v_fsum: v.map_or(0.0, |vv| vv.fsum),
+            v_fsum_overflow: v.is_some_and(|vv| vv.fsum_overflow),
+            v_fmin: v.map_or(0.0, |vv| vv.fmin),
+            v_fmax: v.map_or(0.0, |vv| vv.fmax),
+        });
         match plan {
             StreamDatumPlan::Null => Ok(None),
             StreamDatumPlan::Count(iv) | StreamDatumPlan::Int64(iv) => Ok(Some(iv as u64)),
@@ -406,7 +409,7 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
         let keys = ast.list_nth(priv_u, PRIV_KEYS)?;
         let aggs = ast.list_nth(priv_u, PRIV_AGGS)?;
         let nt = ast.list_len(tlist)?;
-        sr.n_tlist = nt as c_int;
+        sr.n_tlist = nt as i32;
         sr.entry = pg_alloc_in::<c_int>(ptr::null_mut(), nt, 0, true)?;
         sr.vals = pg_alloc_in::<u64>(ptr::null_mut(), nt, 0, false)?;
         sr.nulls = pg_alloc_in::<bool>(ptr::null_mut(), nt, 0, false)?;
@@ -435,11 +438,7 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
             for j in 0..len {
                 let item = ast.list_nth(list, j)?;
                 if ast.equal_nodes(item, expr)? {
-                    *sr.entry.add(i) = if is_agg {
-                        -1 - (j as c_int)
-                    } else {
-                        j as c_int
-                    };
+                    *sr.entry.add(i) = if is_agg { -1 - (j as i32) } else { j as i32 };
                     break;
                 }
             }
@@ -454,7 +453,7 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     let oid = ast.list_nth_int(ints, 0)? as u32;
     let is_tbl = ast.list_nth_int(ints, 2)? != 0;
     let where_list = ast.list_nth(priv_u, PRIV_QUALS)? as usize as *mut c_void;
-    let mut in_data: CSiftAggInput = unsafe { core::mem::zeroed() };
+    let mut in_data: CSiftAggInput = FromZeros::new_zeroed();
     let mut op_a = SiftCoreBArgs {
         p0: st.node,
         p1: (&raw mut in_data).cast::<c_void>(),

@@ -179,15 +179,27 @@ pub(crate) fn tomb_lock_seg_rs(
         SiftStatus::Ok
     }
 }
+pub(crate) struct TombPrepRsArgs<'a0, 'a1, 'a2> {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) log: *mut CSiftTombLog,
+    pub(crate) e: &'a0 CSiftSegEntry,
+    pub(crate) tail: u32,
+    pub(crate) ents: *const CSiftTomb,
+    pub(crate) n: c_int,
+    pub(crate) ap_out: &'a1 mut CSiftTombAppend,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn tomb_prep_rs(
-    rel: *mut sift_abi::HostRel,
-    log: *mut CSiftTombLog,
-    e: &CSiftSegEntry,
-    mut tail: u32,
-    ents: *const CSiftTomb,
-    n: c_int,
-    ap_out: &mut CSiftTombAppend,
-    err: &mut SiftErrBuf,
+    TombPrepRsArgs {
+        rel,
+        log,
+        e,
+        mut tail,
+        ents,
+        n,
+        ap_out,
+        err,
+    }: TombPrepRsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         if tail == INVALID_BLOCK_NUMBER {
@@ -213,7 +225,7 @@ pub(crate) unsafe fn tomb_prep_rs(
         let mut count = sift_rs_f1_tomb_fit_whole(
             ents,
             n,
-            (SIFT_TOMB_CAP as u32 - used) as c_int,
+            (SIFT_TOMB_CAP as u32 - used) as i32,
             sift_dv_slots_of,
         );
         if count == 0 {
@@ -233,20 +245,20 @@ pub(crate) unsafe fn tomb_prep_rs(
             }
             let mut cr = false;
             let mut new_buf = INVALID_BUFFER;
-            crate::try_status!(lane_grow_rs(
-                rel,
-                e.generation,
-                e.header_blk,
+            crate::try_status!(lane_grow_rs(LaneGrowRsArgs {
+                index: rel,
+                generation: e.generation,
+                hdr_blk: e.header_blk,
                 lane,
-                tail_buf,
-                SIFT_TOMB_PAGE_INIT,
-                u32::MAX,
-                ptr::null(),
-                ptr::null_mut(),
-                &mut cr,
-                &mut new_buf,
-                err,
-            ));
+                cur: tail_buf,
+                hdrsize: SIFT_TOMB_PAGE_INIT,
+                limit: u32::MAX,
+                fill: ptr::null(),
+                arg: ptr::null_mut(),
+                crossed: &mut cr,
+                nb_out: &mut new_buf,
+                err
+            }));
             tail_buf = new_buf;
             if sd {
                 sum.next = buf_page_info(tail_buf).blk;
@@ -256,7 +268,7 @@ pub(crate) unsafe fn tomb_prep_rs(
                     return st;
                 }
             }
-            count = sift_rs_f1_tomb_fit_whole(ents, n, SIFT_TOMB_CAP as c_int, sift_dv_slots_of);
+            count = sift_rs_f1_tomb_fit_whole(ents, n, SIFT_TOMB_CAP as i32, sift_dv_slots_of);
         }
         let mut head_buf = INVALID_BUFFER;
         let mut _hp = ptr::null_mut();
@@ -286,15 +298,27 @@ pub(crate) unsafe fn tomb_prep_rs(
         SiftStatus::Ok
     }
 }
+pub(crate) struct TombAppendSegRsArgs<'a0, 'a1, 'a2> {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) log: *mut CSiftTombLog,
+    pub(crate) e: &'a0 CSiftSegEntry,
+    pub(crate) tail: u32,
+    pub(crate) ents: *const CSiftTomb,
+    pub(crate) n: c_int,
+    pub(crate) tail_out: &'a1 mut u32,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn tomb_append_seg_rs(
-    rel: *mut sift_abi::HostRel,
-    log: *mut CSiftTombLog,
-    e: &CSiftSegEntry,
-    mut tail: u32,
-    mut ents: *const CSiftTomb,
-    mut n: c_int,
-    tail_out: &mut u32,
-    err: &mut SiftErrBuf,
+    TombAppendSegRsArgs {
+        rel,
+        log,
+        e,
+        mut tail,
+        mut ents,
+        mut n,
+        tail_out,
+        err,
+    }: TombAppendSegRsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     while n > 0 {
         let mut ap = CSiftTombAppend {
@@ -302,7 +326,18 @@ pub(crate) unsafe fn tomb_append_seg_rs(
             tail: INVALID_BUFFER,
             count: 0,
         };
-        crate::try_status!(unsafe { tomb_prep_rs(rel, log, e, tail, ents, n, &mut ap, err) });
+        crate::try_status!(unsafe {
+            tomb_prep_rs(TombPrepRsArgs {
+                rel,
+                log,
+                e,
+                tail,
+                ents,
+                n,
+                ap_out: &mut ap,
+                err,
+            })
+        });
         let mut a =
             pg_leaf!(StoreWal; p0: rel, p1: ptr::from_mut(&mut ap), p2: ents.cast_mut(), n0: 10);
         let st = unsafe { a.call(err) };
@@ -363,15 +398,27 @@ pub(crate) unsafe fn f1tw_rewrite_keep_rs(
     }
     st
 }
+pub(crate) struct F1twRewriteFlushPageRsArgs<'a0, 'a1> {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) generation: u64,
+    pub(crate) has_lineage: bool,
+    pub(crate) dv2: bool,
+    pub(crate) ents: *const CSiftTomb,
+    pub(crate) nent: u32,
+    pub(crate) s_ptr: &'a0 mut CRewriteState,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
-    rel: *mut sift_abi::HostRel,
-    generation: u64,
-    has_lineage: bool,
-    dv2: bool,
-    ents: *const CSiftTomb,
-    nent: u32,
-    s_ptr: &mut CRewriteState,
-    err: &mut SiftErrBuf,
+    F1twRewriteFlushPageRsArgs {
+        rel,
+        generation,
+        has_lineage,
+        dv2,
+        ents,
+        nent,
+        s_ptr,
+        err,
+    }: F1twRewriteFlushPageRsArgs<'_, '_>,
 ) -> SiftStatus {
     let s = &mut *s_ptr;
     let mut nb = INVALID_BUFFER;
@@ -487,15 +534,27 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
     s.np += 1;
     SiftStatus::Ok
 }
+pub(crate) struct F1twRewriteFinishHdrRsArgs<'a0> {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) t: *const CSiftTombLog,
+    pub(crate) old: *const CSiftSegEntry,
+    pub(crate) generation: u64,
+    pub(crate) kept: u64,
+    pub(crate) s_ptr: *mut CRewriteState,
+    pub(crate) fresh_out: *mut CSiftSegEntry,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
-    rel: *mut sift_abi::HostRel,
-    t: *const CSiftTombLog,
-    old: *const CSiftSegEntry,
-    generation: u64,
-    kept: u64,
-    s_ptr: *mut CRewriteState,
-    fresh_out: *mut CSiftSegEntry,
-    err: &mut SiftErrBuf,
+    F1twRewriteFinishHdrRsArgs {
+        rel,
+        t,
+        old,
+        generation,
+        kept,
+        s_ptr,
+        fresh_out,
+        err,
+    }: F1twRewriteFinishHdrRsArgs<'_>,
 ) -> SiftStatus {
     let s = unsafe { &mut *s_ptr };
     if s.prev == INVALID_BUFFER {
@@ -585,16 +644,29 @@ pub(crate) unsafe extern "C" fn swap_tomb_cb(
         }
     }
 }
+pub(crate) struct F1twRewriteDrainAndPublishRsArgs {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) t: *mut CSiftTombLog,
+    pub(crate) old: *const CSiftSegEntry,
+    pub(crate) fresh: *const CSiftSegEntry,
+    pub(crate) built: *const CSiftExtent,
+    pub(crate) nbuilt: c_int,
+    pub(crate) kept_before: u64,
+    pub(crate) kept_out: *mut u64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
-    old: *const CSiftSegEntry,
-    fresh: *const CSiftSegEntry,
-    built: *const CSiftExtent,
-    nbuilt: c_int,
-    kept_before: u64,
-    kept_out: *mut u64,
-    err: *mut SiftErrBuf,
+    F1twRewriteDrainAndPublishRsArgs {
+        rel,
+        t,
+        old,
+        fresh,
+        built,
+        nbuilt,
+        kept_before,
+        kept_out,
+        err,
+    }: F1twRewriteDrainAndPublishRsArgs,
 ) -> SiftStatus {
     unsafe {
         *kept_out = kept_before;
@@ -663,16 +735,16 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
             }
             tb = tp.next;
             UnlockReleaseBuffer(b);
-            crate::try_status!(tomb_append_seg_rs(
+            crate::try_status!(tomb_append_seg_rs(TombAppendSegRsArgs {
                 rel,
-                ptr::null_mut(),
-                &sw.fresh,
-                ttail,
-                pg_buf.as_ptr(),
-                m as c_int,
-                &mut ttail,
-                &mut *err,
-            ));
+                log: ptr::null_mut(),
+                e: &sw.fresh,
+                tail: ttail,
+                ents: pg_buf.as_ptr(),
+                n: m as i32,
+                tail_out: &mut ttail,
+                err: &mut *err
+            }));
             ntail += m as u32;
             from = 0;
         }
@@ -720,7 +792,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
             fn_cb: Some(swap_tomb_cb),
             arg: ptr::from_mut(&mut sw).cast(),
             release: relext.as_ptr(),
-            nrelease: relext.len() as c_int,
+            nrelease: relext.len() as i32,
             extra: INVALID_BUFFER,
             ..CSiftDirChange::default()
         };

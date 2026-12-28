@@ -70,6 +70,7 @@ pub struct CScopeCfgFull {
     pub _pad3: [u8; 7],
     pub run: *const c_void,
 }
+sift_pg_base::from_zeros!(CScopeCfgFull);
 impl Default for CScopeCfgFull {
     fn default() -> Self {
         Self {
@@ -123,6 +124,7 @@ pub struct CScopeMapMeasures {
     pub entry: [CSiftScopeMapMeasure; SIFT_SCOPE_MEAS_CAP],
     pub slot_cut: [[f64; 2]; SIFT_SCOPE_MEAS_CAP],
 }
+sift_pg_base::from_zeros!(CScopeMapMeasures);
 /// C ABI mirror of `SiftScopeListMeasures`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -131,6 +133,7 @@ pub struct CSiftScopeListMeasures {
     pub pad: [u8; 6],
     pub entry: [CSiftScopeListMeasure; LIST_MAX],
 }
+sift_pg_base::from_zeros!(CSiftScopeListMeasures);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeMapMeasure {
@@ -142,6 +145,7 @@ pub struct CSiftScopeMapMeasure {
     pub complete: u8,
     pub bin_cut: [f64; 2],
 }
+sift_pg_base::from_zeros!(CSiftScopeMapMeasure);
 pub use sift_f2_wire::meas_mask::SiftMeasMask as CSiftMeasMask;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -150,6 +154,7 @@ pub struct CScopePlanSynopsis {
     pub top_keys:
         [sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey; SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS],
 }
+sift_pg_base::from_zeros!(CScopePlanSynopsis);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLineageEvent {
@@ -175,6 +180,7 @@ pub struct CSiftLineageFoldBuf {
     pub overflow: bool,
     pub pad: [u8; 7],
 }
+sift_pg_base::from_zeros!(CSiftLineageFoldBuf);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLineageLog {
@@ -184,6 +190,7 @@ pub struct CSiftLineageLog {
     pub events: *mut CSiftLineageEvent,
     pub raw: *mut u8,
 }
+sift_pg_base::from_zeros!(CSiftLineageLog);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeRoutePart {
@@ -242,6 +249,7 @@ pub struct CScopeLayoutFull {
     pub list_cubes: [u8; 76],
     pub _pad2: [u8; 2],
 }
+sift_pg_base::from_zeros!(CScopeLayoutFull);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeListEnum {
@@ -346,3 +354,4 @@ pub struct CScopeDimPlan {
     pub _pad: u32,
     pub _ptrs: [u64; 3],
 }
+sift_pg_base::from_zeros!(CScopeDimPlan);

@@ -26,7 +26,9 @@ pub struct CHeadMaskInfo {
     pub anchor_npages: u32,
     pub chain_mask: u32,
 }
+sift_pg_base::from_zeros!(CHeadMaskInfo);
 use crate::leaf::cd_exec::{
+    CdiLoadMapPrunedTryArgs, CdiPartAttBloomTryArgs,
     cdi_fresh_entry_try as sift_r3_cdi_fresh_entry_try,
     cdi_head_mask_read_try as sift_r3_cdi_head_mask_read_try,
     cdi_load_map_pruned_try as sift_r3_cdi_load_map_pruned_try,
@@ -103,44 +105,80 @@ pub unsafe fn sift_rs_col_delta_load_chain(
     unsafe { sift_r3_cdi_load_pruned_try(rel.cast(), entry, smv, ptr::null(), chain, loaded_out) }?;
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftRsColDeltaLoadMapPrunedArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub entry: *const c_void,
+    pub tv: *const c_void,
+    pub prune: *const CSiftColDeltaPrune,
+    pub ngranules: u32,
+    pub vis: *mut c_void,
+    pub smv: u64,
+    pub settled: *mut bool,
+    pub map_out: *mut *mut c_void,
+}
 pub unsafe fn sift_rs_col_delta_load_map_pruned(
-    rel: *mut sift_abi::HostRel,
-    entry: *const c_void,
-    tv: *const c_void,
-    prune: *const CSiftColDeltaPrune,
-    ngranules: u32,
-    vis: *mut c_void,
-    smv: u64,
-    settled: *mut bool,
-    map_out: *mut *mut c_void,
+    SiftRsColDeltaLoadMapPrunedArgs {
+        rel,
+        entry,
+        tv,
+        prune,
+        ngranules,
+        vis,
+        smv,
+        settled,
+        map_out,
+    }: SiftRsColDeltaLoadMapPrunedArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_r3_cdi_load_map_pruned_try(
-            rel.cast(),
-            entry,
+        sift_r3_cdi_load_map_pruned_try(CdiLoadMapPrunedTryArgs {
+            r: rel.cast(),
+            e: entry,
             tv,
-            prune,
-            ngranules,
-            vis,
+            p: prune,
+            ng: ngranules,
+            v: vis,
             smv,
-            settled,
-            map_out,
-        )
+            set: settled,
+            mo: map_out,
+        })
     }?;
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftRsColDeltaPartAttBloomArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub entry: *const c_void,
+    pub tv: *const c_void,
+    pub part: *const c_void,
+    pub vis: *mut c_void,
+    pub ver: u64,
+    pub inputs: u64,
+    pub bloom_out: *mut u64,
+}
 pub unsafe fn sift_rs_col_delta_part_att_bloom(
-    rel: *mut sift_abi::HostRel,
-    entry: *const c_void,
-    tv: *const c_void,
-    part: *const c_void,
-    vis: *mut c_void,
-    ver: u64,
-    inputs: u64,
-    bloom_out: *mut u64,
+    SiftRsColDeltaPartAttBloomArgs {
+        rel,
+        entry,
+        tv,
+        part,
+        vis,
+        ver,
+        inputs,
+        bloom_out,
+    }: SiftRsColDeltaPartAttBloomArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_r3_cdi_part_att_bloom_try(rel.cast(), entry, tv, part, vis, ver, inputs, bloom_out)
+        sift_r3_cdi_part_att_bloom_try(CdiPartAttBloomTryArgs {
+            r: rel.cast(),
+            e: entry,
+            tv,
+            part_p: part,
+            v: vis,
+            ver,
+            inp: inputs,
+            bo: bloom_out,
+        })
     }?;
     Ok(())
 }

@@ -80,8 +80,8 @@ pub(crate) unsafe fn sift_r3_scope_cut_info(
     time_leaf_out: &mut c_int,
 ) {
     let c = unsafe { pg::scope_time_leaf(r.cast_mut(), i64::from(scope)) };
-    let tl = c.0 as i64 as c_int;
-    *scope_leaf_out = c.1 as c_int;
+    let tl = c.0 as i64 as i32;
+    *scope_leaf_out = c.1 as i32;
     *time_leaf_out = tl;
 }
 pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: *mut SiftScopeFillHeadC) {
@@ -119,16 +119,29 @@ pub(crate) unsafe fn sift_r3_scope_snap_end(
 pub(crate) unsafe fn sift_r3_scope_snap_xmin(snap: *mut HostSnap) -> u32 {
     unsafe { pg::xmin(snap) as u32 }
 }
+pub(crate) struct SiftR3ScopeOpenAllArgs<'a0, 'a1> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) snap: *mut HostSnap,
+    pub(crate) n_out: &'a0 mut c_int,
+    pub(crate) nsrc_out: *mut c_int,
+    pub(crate) srcs_out: *mut ScopeSrcC,
+    pub(crate) stamps_out: *mut SiftConnStampC,
+    pub(crate) fk_leaves_out: *mut c_int,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_scope_open_all(
-    index: *mut HostRel,
-    mcxt: *mut HostMemCtx,
-    snap: *mut HostSnap,
-    n_out: &mut c_int,
-    nsrc_out: *mut c_int,
-    srcs_out: *mut ScopeSrcC,
-    stamps_out: *mut SiftConnStampC,
-    fk_leaves_out: *mut c_int,
-    err: &mut SiftErrBuf,
+    SiftR3ScopeOpenAllArgs {
+        index,
+        mcxt,
+        snap,
+        n_out,
+        nsrc_out,
+        srcs_out,
+        stamps_out,
+        fk_leaves_out,
+        err,
+    }: SiftR3ScopeOpenAllArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *n_out = 0;
@@ -144,7 +157,7 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
         let heap = hc;
         let snap_xmin = { pg::xmin(snap) as u32 };
         let mut out_st = SiftStatus::Ok;
-        *n_out = n as c_int;
+        *n_out = n as i32;
         for i in 0..n {
             let (src0, stamp0) = (srcs_out.add(i * 3), stamps_out.add(i * SIFT_SCOPE_JOURNALS));
             let (st, s0) = pg::raw::scope_relation(
@@ -163,8 +176,8 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
                 break;
             }
             let nsrc = s0.0 as usize;
-            *nsrc_out.add(i) = nsrc as c_int;
-            *fk_leaves_out.add(i) = s0.1 as c_int;
+            *nsrc_out.add(i) = nsrc as i32;
+            *fk_leaves_out.add(i) = s0.1 as i32;
             for h in 1..nsrc {
                 let srch = src0.add(h);
                 let (st, _) = pg::raw::scope_relation(
@@ -213,7 +226,7 @@ pub(crate) unsafe fn sift_r3_scope_carry_info(
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::scope_config(index.cast(), nj_out.cast(), err) };
     if st == SiftStatus::Ok {
-        *n_out = c as c_int;
+        *n_out = c as i32;
     }
     st
 }
@@ -247,7 +260,18 @@ pub(crate) unsafe fn sift_r3_scope_scan_pairs(
         if collect_km && !s.km.is_null() {
             crate::pg_value!(pg::raw::keymap_collect_begin(s.km, err));
         }
-        let st = conn_scan_pairs_rs(s.rel, s.btree, s.a, s.kma, s.b, s.km, snap, cb, arg, err);
+        let st = conn_scan_pairs_rs(ConnScanPairsRsArgs {
+            rel: s.rel,
+            pred_index: s.btree,
+            key: s.a,
+            km1: s.kma,
+            key2: s.b,
+            km2: s.km,
+            snap,
+            f: cb,
+            arg,
+            err,
+        });
         sift_pg_base::try_status!(st);
         if collect_km && !s.km.is_null() {
             return pg::raw::keymap_collect_end(s.km, err).0;
@@ -329,15 +353,27 @@ unsafe extern "C" fn probe_collect_cb(arg: *mut c_void, slot: *mut c_void) -> bo
         true
     }
 }
+pub(crate) struct SiftR3ScopeProbeKeyArgs<'a0> {
+    pub(crate) probe: *mut c_void,
+    pub(crate) run: *mut c_void,
+    pub(crate) out_att: i16,
+    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) val: i64,
+    pub(crate) cb: unsafe extern "C" fn(*mut c_void, i64),
+    pub(crate) arg: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_scope_probe_key(
-    probe: *mut c_void,
-    run: *mut c_void,
-    out_att: i16,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    val: i64,
-    cb: unsafe extern "C" fn(*mut c_void, i64),
-    arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftR3ScopeProbeKeyArgs {
+        probe,
+        run,
+        out_att,
+        km,
+        val,
+        cb,
+        arg,
+        err,
+    }: SiftR3ScopeProbeKeyArgs<'_>,
 ) -> SiftStatus {
     let mut ctx = ProbeCollectCtx {
         out_att,
@@ -455,7 +491,7 @@ pub(crate) unsafe fn sift_r3_scope_precheck_info(
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::scope_count(index.cast(), heap, err) };
     if st == SiftStatus::Ok {
-        *n_out = c.1 as c_int;
+        *n_out = c.1 as i32;
         *nblocks_out = c.0 as u32;
     }
     st
@@ -482,21 +518,37 @@ pub(crate) unsafe fn sift_r3_scope_sample_close(
 ) -> SiftStatus {
     unsafe { pg::raw::snapshot_slot_drop(slot.cast(), snap.cast(), err) }.0
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftR3ScopeSampleRunArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) fill: *mut SiftScopeFillHeadC,
+    pub(crate) scope: c_int,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) snap: *mut HostSnap,
+    pub(crate) slot: *mut HostSlot,
+    pub(crate) start: u32,
+    pub(crate) nblocks: u32,
+    pub(crate) fk: &'a0 mut *mut i64,
+    pub(crate) nulls: &'a1 mut *mut u64,
+    pub(crate) cap: &'a2 mut u32,
+    pub(crate) nrows_out: *mut u32,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_scope_sample_run(
-    fill: *mut SiftScopeFillHeadC,
-    scope: c_int,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut HostSnap,
-    slot: *mut HostSlot,
-    start: u32,
-    nblocks: u32,
-    fk: &mut *mut i64,
-    nulls: &mut *mut u64,
-    cap: &mut u32,
-    nrows_out: *mut u32,
-    err: &mut SiftErrBuf,
+    SiftR3ScopeSampleRunArgs {
+        fill,
+        scope,
+        heap,
+        index,
+        snap,
+        slot,
+        start,
+        nblocks,
+        fk,
+        nulls,
+        cap,
+        nrows_out,
+        err,
+    }: SiftR3ScopeSampleRunArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let ac = crate::pg_value!(pg::raw::scope_attribute(
@@ -581,16 +633,29 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
         out_st
     }
 }
+pub(crate) struct SiftR3ScopeSampleCheckRefuseArgs {
+    pub(crate) index: *mut HostRel,
+    pub(crate) scope: c_int,
+    pub(crate) ratio: f64,
+    pub(crate) se: f64,
+    pub(crate) sigmas: f64,
+    pub(crate) rows: f64,
+    pub(crate) n: c_int,
+    pub(crate) run_blocks: u32,
+    pub(crate) nblocks: u32,
+}
 pub(crate) unsafe fn sift_r3_scope_sample_check_refuse(
-    index: *mut HostRel,
-    scope: c_int,
-    ratio: f64,
-    se: f64,
-    sigmas: f64,
-    rows: f64,
-    n: c_int,
-    run_blocks: u32,
-    nblocks: u32,
+    SiftR3ScopeSampleCheckRefuseArgs {
+        index,
+        scope,
+        ratio,
+        se,
+        sigmas,
+        rows,
+        n,
+        run_blocks,
+        nblocks,
+    }: SiftR3ScopeSampleCheckRefuseArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg::scope_journal(

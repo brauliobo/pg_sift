@@ -257,15 +257,27 @@ fn fill_syn_meta(a: &F2AggLeafArgs, mo: &mut CSynMetaInfo) {
         };
     }
 }
+pub(crate) struct SiftF2ePgSynReadTailInlineArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) ents_out: &'a0 mut *mut c_void,
+    pub(crate) nents_out: &'a1 mut c_int,
+    pub(crate) raw: *mut u8,
+    pub(crate) cap: usize,
+    pub(crate) tlen: &'a2 mut usize,
+    pub(crate) mo: &'a3 mut CSynMetaInfo,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2e_pg_syn_read_tail_inline(
-    rel: *mut HostRel,
-    ents_out: &mut *mut c_void,
-    nents_out: &mut c_int,
-    raw: *mut u8,
-    cap: usize,
-    tlen: &mut usize,
-    mo: &mut CSynMetaInfo,
-    err: *mut SiftErrBuf,
+    SiftF2ePgSynReadTailInlineArgs {
+        rel,
+        ents_out,
+        nents_out,
+        raw,
+        cap,
+        tlen,
+        mo,
+        err,
+    }: SiftF2ePgSynReadTailInlineArgs<'_, '_, '_, '_>,
 ) {
     *ents_out = ptr::null_mut();
     *nents_out = 0;
@@ -339,23 +351,41 @@ pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const c_void, out: &mut CS
         partitions: a.arg0,
     };
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2ePgSynAllocViewArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) syn: &'a0 CSiftColPlanSynopsis,
+    pub(crate) _parts: *const c_void,
+    pub(crate) npartitions: c_int,
+    pub(crate) live: u64,
+    pub(crate) ncols: u32,
+    pub(crate) _timed: bool,
+    pub(crate) has_l0: bool,
+    pub(crate) is_table: bool,
+    pub(crate) card_cx: *mut sift_abi::HostMemCtx,
+    pub(crate) cols_out: &'a1 mut *mut F2ColCardStats,
+    pub(crate) col_loaded_out: &'a2 mut *mut u8,
+    pub(crate) parts_out: &'a3 mut *mut CSiftCardPartition,
+    pub(crate) joints_dst_out: &'a4 mut *mut CSiftCardJoint,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
-    rel: *mut HostRel,
-    syn: &CSiftColPlanSynopsis,
-    _parts: *const c_void,
-    npartitions: c_int,
-    live: u64,
-    ncols: u32,
-    _timed: bool,
-    has_l0: bool,
-    is_table: bool,
-    card_cx: *mut sift_abi::HostMemCtx,
-    cols_out: &mut *mut F2ColCardStats,
-    col_loaded_out: &mut *mut u8,
-    parts_out: &mut *mut CSiftCardPartition,
-    joints_dst_out: &mut *mut CSiftCardJoint,
-    err: *mut SiftErrBuf,
+    SiftF2ePgSynAllocViewArgs {
+        rel,
+        syn,
+        _parts,
+        npartitions,
+        live,
+        ncols,
+        _timed,
+        has_l0,
+        is_table,
+        card_cx,
+        cols_out,
+        col_loaded_out,
+        parts_out,
+        joints_dst_out,
+        err,
+    }: SiftF2ePgSynAllocViewArgs<'_, '_, '_, '_, '_>,
 ) -> *mut c_void {
     let old = unsafe { pg_mcxt_switch(card_cx) };
     let mut al = leaf::preaggregate::F2CardViewAlloc {

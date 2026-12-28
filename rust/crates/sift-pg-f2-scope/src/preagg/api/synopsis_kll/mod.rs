@@ -5,6 +5,7 @@ use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_synopsis_allowed,
 };
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 mod shims;
 use self::shims::*;
 use super::super::corr::{
@@ -17,15 +18,16 @@ use super::super::derived_ledger_api::{
     sift_derived_granule_record, sift_derived_record,
 };
 use super::super::meta::{
-    SiftPreaggFamilyMeta, sift_preagg_family_meta_accum, sift_preagg_family_meta_decode,
-    sift_preagg_family_meta_scale, sift_preagg_family_meta_serialize,
+    SiftPreaggFamilyMeta, SiftPreaggFamilyMetaSerializeArgs, sift_preagg_family_meta_accum,
+    sift_preagg_family_meta_decode, sift_preagg_family_meta_scale,
+    sift_preagg_family_meta_serialize,
 };
 use super::super::overlay::{
     sift_preagg_quantile_global_covers, sift_preagg_quantile_granules, sift_preagg_quantile_record,
     sift_preagg_quantile_sketch_column,
 };
 use super::super::soa_read::{sift_preagg_soa_gran_inspect, sift_preagg_soa_gran_lead_keys};
-use super::super::spec::sift_rs_preagg_synopsis_may_carry;
+use super::super::spec::{SiftRsPreaggSynopsisMayCarryArgs, sift_rs_preagg_synopsis_may_carry};
 use super::CPreaggSoaSample;
 use super::engine_v2::{
     sift_preagg_dist_span_read, sift_preagg_gran_read, sift_preagg_part_open,
@@ -49,7 +51,7 @@ use crate::preagg::derived::demand::sift_derived_same_base;
 use crate::preagg::derived::v4_api::sift_derived_quarantine_guard;
 use crate::shared::{CDerivedListHdr, CPreaggGran, CPreaggPart, SiftPartDesc};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::record::SIFT_DERIVED_GLOBAL_GEN;
@@ -213,16 +215,29 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
         out
     }
 }
-unsafe fn collect_sample_records(
+struct CollectSampleRecordsArgs<'a0, 'a1, 'a2> {
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     root_blk: u32,
     root_gen: u64,
     dir_flags: u64,
     samples: *mut SiftDerivedRecord,
-    nsamples_out: &mut c_int,
-    total_parts_out: &mut u32,
-    is_global_out: &mut bool,
+    nsamples_out: &'a0 mut c_int,
+    total_parts_out: &'a1 mut u32,
+    is_global_out: &'a2 mut bool,
+}
+unsafe fn collect_sample_records(
+    CollectSampleRecordsArgs {
+        index,
+        ledger,
+        root_blk,
+        root_gen,
+        dir_flags,
+        samples,
+        nsamples_out,
+        total_parts_out,
+        is_global_out,
+    }: CollectSampleRecordsArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         let lr = &*ledger;
@@ -254,8 +269,7 @@ unsafe fn collect_sample_records(
                     } else {
                         0
                     };
-                let mut tmp_meta =
-                    MaybeUninit::<super::abi::CColMetaPageData>::zeroed().assume_init();
+                let mut tmp_meta = <super::abi::CColMetaPageData as FromZeros>::new_zeroed();
                 let mut tmp_ledger = SiftDerivedLedger::default();
                 tmp_meta.compat_flags = cflags;
                 tmp_meta.derived_link_blk = root_blk;
@@ -305,8 +319,8 @@ unsafe fn collect_sample_records(
             }
         } else {
             let n = lr.n;
-            let step = (n / (SYNOPSIS_SAMPLE_PARTS as c_int)).max(1);
-            for p in 0..(SYNOPSIS_SAMPLE_PARTS as c_int) {
+            let step = (n / (SYNOPSIS_SAMPLE_PARTS as i32)).max(1);
+            for p in 0..(SYNOPSIS_SAMPLE_PARTS as i32) {
                 let idx = (p * step).min(n - 1);
                 sift_derived_get(ledger, idx, &mut item);
                 if item.link.derived_gen != 0 && item.part.header_blk != INVALID_BLOCK_NUMBER {
@@ -346,7 +360,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
             return true;
         }
         if lr.n > 64 {
-            let mut cur = MaybeUninit::<SiftPreaggCostSynopsisC>::zeroed().assume_init();
+            let mut cur = <SiftPreaggCostSynopsisC as FromZeros>::new_zeroed();
             let mut has_cur = false;
             let mut may_carry = false;
             let mut tlen = 0usize;
@@ -357,7 +371,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                 &mut tlen,
             );
             if tlen > 0 {
-                let mut dec = MaybeUninit::<SiftPreaggCostSynopsisC>::zeroed().assume_init();
+                let mut dec = <SiftPreaggCostSynopsisC as FromZeros>::new_zeroed();
                 has_cur = sift_preagg_cost_synopsis_decode(
                     (&raw const meta).cast(),
                     (&raw const cur).cast(),
@@ -369,17 +383,17 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                 }
             }
             pg_global::result(|| {
-                sift_rs_preagg_synopsis_may_carry(
-                    lr.n,
+                sift_rs_preagg_synopsis_may_carry(SiftRsPreaggSynopsisMayCarryArgs {
+                    ledger_n: lr.n,
                     has_cur,
-                    cur.hdr.link_hdr.base_relnumber,
-                    lr.header.base_relnumber,
-                    cur.hdr.link_hdr.spec_hash,
-                    lr.header.spec_hash,
-                    cur.hdr.link_hdr.total_derived_bytes,
-                    lr.header.total_derived_bytes,
-                    &mut may_carry,
-                )
+                    cur_base_relnum: cur.hdr.link_hdr.base_relnumber,
+                    led_base_relnum: lr.header.base_relnumber,
+                    cur_spec_hash: cur.hdr.link_hdr.spec_hash,
+                    led_spec_hash: lr.header.spec_hash,
+                    prev_bytes: cur.hdr.link_hdr.total_derived_bytes,
+                    cur_bytes: lr.header.total_derived_bytes,
+                    out_ok: &mut may_carry,
+                })
             });
             if may_carry {
                 *out = cur;
@@ -390,24 +404,23 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
         let old = sift_f2c_current_mem_ctx().cast::<c_void>();
         let scratch = sift_mem_allocset_create(old.cast(), c"sift preagg cost synopsis".as_ptr());
         MemoryContextSwitchTo(scratch.cast());
-        let mut samples =
-            MaybeUninit::<[SiftDerivedRecord; SYNOPSIS_SAMPLE_PARTS]>::zeroed().assume_init();
+        let mut samples = <[SiftDerivedRecord; SYNOPSIS_SAMPLE_PARTS] as FromZeros>::new_zeroed();
         let mut nsamples = 0;
         let mut total_parts = 0u32;
         let mut is_global = false;
-        if collect_sample_records(
+        if collect_sample_records(CollectSampleRecordsArgs {
             index,
             ledger,
             root_blk,
             root_gen,
             dir_flags,
-            samples.as_mut_ptr(),
-            &mut nsamples,
-            &mut total_parts,
-            &mut is_global,
-        ) {
+            samples: samples.as_mut_ptr(),
+            nsamples_out: &mut nsamples,
+            total_parts_out: &mut total_parts,
+            is_global_out: &mut is_global,
+        }) {
             let part_id = sift_derived_part_id(index);
-            let mut fm = MaybeUninit::<SiftPreaggFamilyMeta>::zeroed().assume_init();
+            let mut fm = <SiftPreaggFamilyMeta as FromZeros>::new_zeroed();
             let mut fm_sampled = 0u32;
             let mut has_fm = false;
             for i in 0..(nsamples as usize) {
@@ -426,9 +439,9 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                         (*out).hdr.flags |= u32::from(SIFT_PSYN_HAS_CUBE_STATS);
                         for k in 0..((*pp).hdr.ncubes as usize) {
                             let (st_bytes, st_est_cells) =
-                                sift_preagg_part_cube_stats(pp, k as c_int);
+                                sift_preagg_part_cube_stats(pp, k as i32);
                             let sample =
-                                sift_preagg_sample_soa_cube(index, pp, k as c_int, st_est_cells);
+                                sift_preagg_sample_soa_cube(index, pp, k as i32, st_est_cells);
                             (*out).cube[k].cube_bytes = st_bytes;
                             (*out).cube[k].cube_cells = (sample.cells + 0.5).max(0.0) as u64;
                             (*out).cube[k].soa_blocks = sample.blocks;
@@ -436,7 +449,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                         }
                     }
                 }
-                let mut pm = MaybeUninit::<SiftPreaggFamilyMeta>::zeroed().assume_init();
+                let mut pm = <SiftPreaggFamilyMeta as FromZeros>::new_zeroed();
                 let mut got_pm = sift_preagg_family_meta_read(index, part, &mut pm);
                 if !got_pm && is_global {
                     let mut pag_len = 0u64;
@@ -448,17 +461,18 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                     );
                     if !pag_raw.is_null() {
                         let mut fm_len = 0u64;
-                        let fm_raw = sift_preagg_family_meta_serialize(
-                            pag_raw,
-                            pag_len,
-                            SIFT_PREAGG_GLOBAL as u8,
-                            0,
-                            0,
-                            0,
-                            ptr::null(),
-                            0,
-                            &mut fm_len,
-                        );
+                        let fm_raw =
+                            sift_preagg_family_meta_serialize(SiftPreaggFamilyMetaSerializeArgs {
+                                pag_sec: pag_raw,
+                                pag_len,
+                                grain: SIFT_PREAGG_GLOBAL as u8,
+                                dict_domains: 0,
+                                predicate_hash: 0,
+                                ncond_preds: 0,
+                                cube_elems: ptr::null(),
+                                member_rows: 0,
+                                len_out: &mut fm_len,
+                            });
                         got_pm = !fm_raw.is_null()
                             && sift_preagg_family_meta_decode(fm_raw, fm_len, &mut pm);
                     }
@@ -502,7 +516,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
         } else {
             0
         };
-        let mut out_syn = MaybeUninit::<SiftPreaggCostSynopsisC>::zeroed().assume_init();
+        let mut out_syn = <SiftPreaggCostSynopsisC as FromZeros>::new_zeroed();
         let tail_ptr = if valid && syn_bytes > 0 {
             ptr::copy_nonoverlapping(syn.cast::<u8>(), (&raw mut out_syn).cast::<u8>(), syn_bytes);
             let m = &*page.byte_add(24).cast::<super::abi::CColMetaPageData>();
@@ -533,7 +547,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
     unsafe {
         ptr::write_bytes(out, 0, 1);
         let m = &*meta.cast::<super::abi::CColMetaPageData>();
-        let mut hdr = MaybeUninit::<SiftPreaggCostSynopsisHdrC>::zeroed().assume_init();
+        let mut hdr = <SiftPreaggCostSynopsisHdrC as FromZeros>::new_zeroed();
         if !sift_col_meta_tail_check_hdr(
             core::ptr::from_ref(m).cast(),
             SIFT_F24_PLANNER_COST_SYNOPSIS,
@@ -584,7 +598,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_read_meta(
     has_syn_out: *mut bool,
 ) -> super::abi::CColMetaPageData {
     unsafe {
-        let mut raw_syn = MaybeUninit::<SiftPreaggCostSynopsisC>::zeroed().assume_init();
+        let mut raw_syn = <SiftPreaggCostSynopsisC as FromZeros>::new_zeroed();
         let mut tlen = 0usize;
         let meta = sift_col_meta_read_tail(
             index,

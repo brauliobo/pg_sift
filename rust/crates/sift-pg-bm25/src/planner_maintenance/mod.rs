@@ -1,14 +1,17 @@
 macro_rules! host_status {
-    ($func:path $(, $arg:expr)* $(,)?) => {{
-        #[allow(unused_unsafe)]
-        let __r = unsafe { sift_pg_base::host_result!(($func)($($arg),*)) };
-        __r
-    }};
+    ($func:path $(, $arg:expr)* $(,)?) => {
+        sift_pg_base::host_result!(($func)($($arg),*))
+    };
 }
 macro_rules! pg_function {
+    (safe $name:ident($($arg:ident: $ty:ty),*) -> $out:ty => $expr:expr) => {
+        #[inline]
+        pub(crate) fn $name($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
+            crate::planner_maintenance::pg_syms::pg_try(|| $expr)
+        }
+    };
     ($name:ident($($arg:ident: $ty:ty),*) -> $out:ty => $expr:expr) => {
         #[inline]
-        #[allow(unused_unsafe)]
         pub(crate) fn $name($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
             crate::planner_maintenance::pg_syms::pg_try(|| unsafe { $expr })
         }
@@ -69,15 +72,17 @@ pub(crate) fn pg_emit_row(
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
-    host_status!(
-        bm25_pg_row,
-        fcinfo,
-        kinds.as_ptr(),
-        vals.as_ptr(),
-        nulls.as_ptr(),
-        kinds.len() as i32,
-        ptr::null_mut()
-    )
+    unsafe {
+        host_status!(
+            bm25_pg_row,
+            fcinfo,
+            kinds.as_ptr(),
+            vals.as_ptr(),
+            nulls.as_ptr(),
+            kinds.len() as i32,
+            ptr::null_mut()
+        )
+    }
 }
 pub(crate) fn pg_result_row(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -86,15 +91,17 @@ pub(crate) fn pg_result_row(
     nulls: &[bool],
 ) -> Result<u64, SiftError> {
     let mut out = 0;
-    host_status!(
-        bm25_pg_row,
-        fcinfo,
-        kinds.as_ptr(),
-        vals.as_ptr(),
-        nulls.as_ptr(),
-        kinds.len() as i32,
-        &mut out
-    )?;
+    unsafe {
+        host_status!(
+            bm25_pg_row,
+            fcinfo,
+            kinds.as_ptr(),
+            vals.as_ptr(),
+            nulls.as_ptr(),
+            kinds.len() as i32,
+            &mut out
+        )
+    }?;
     Ok(out)
 }
 pub unsafe extern "C" fn sift_rs_bm25_sql_entry(

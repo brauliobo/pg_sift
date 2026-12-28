@@ -8,6 +8,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 const _: () = assert!(size_of::<CScopeChunkExtent>() == 24);
 use crate::scope::store::cow::ext_rt::{
+    SiftF2bHookCowMoveChunkRunArgs, SiftF2bHookCowPublishBorrowedRunArgs,
     sift_f2b_hook_cow_move_chunk_run, sift_f2b_hook_cow_obj_limit,
     sift_f2b_hook_cow_publish_borrowed_run,
 };
@@ -63,34 +64,48 @@ pub(crate) use crate::scope::store::cow::ext_rt::{
     sift_f2b_hook_cow_reserve_pub as sift_rs_f2b_reserve_publication,
 };
 pub(crate) use crate::scope::store::cow::root_rt::sift_f2b_hook_cow_write_object_run as sift_rs_f2b_write_object;
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bPublishBorrowedObjectArgs<'a0, 'a1> {
+    pub(crate) storage: *const c_void,
+    pub(crate) ord: i32,
+    pub(crate) old: *const c_void,
+    pub(crate) out: *mut c_void,
+    pub(crate) smeta_flags: u32,
+    pub(crate) allow_borrow: bool,
+    pub(crate) sref: *mut CSiftManifestScopeRef,
+    pub(crate) summary: *mut c_void,
+    pub(crate) started: u64,
+    pub(crate) written_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2b_publish_borrowed_object(
-    storage: *const c_void,
-    ord: i32,
-    old: *const c_void,
-    out: *mut c_void,
-    smeta_flags: u32,
-    allow_borrow: bool,
-    sref: *mut CSiftManifestScopeRef,
-    summary: *mut c_void,
-    started: u64,
-    written_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2bPublishBorrowedObjectArgs {
+        storage,
+        ord,
+        old,
+        out,
+        smeta_flags,
+        allow_borrow,
+        sref,
+        summary,
+        started,
+        written_out,
+        err,
+    }: SiftRsF2bPublishBorrowedObjectArgs<'_, '_>,
 ) -> SiftStatus {
     crate::scope::store::run_eb(err, |eb| unsafe {
-        sift_f2b_hook_cow_publish_borrowed_run(
-            storage,
+        sift_f2b_hook_cow_publish_borrowed_run(SiftF2bHookCowPublishBorrowedRunArgs {
+            st_ptr: storage,
             ord,
-            old.cast(),
+            old_ptr: old.cast(),
             out,
-            smeta_flags,
-            allow_borrow,
+            fl: smeta_flags,
+            ab: allow_borrow,
             sref,
-            summary,
+            sm: summary,
             started,
-            written_out,
-            eb,
-        )
+            wr: written_out,
+            err: eb,
+        })
     })
 }
 pub(crate) use crate::scope::store::cow::ext_rt::{
@@ -99,36 +114,51 @@ pub(crate) use crate::scope::store::cow::ext_rt::{
     sift_f2b_hook_cow_root_read_run as sift_rs_f2b_scope_root_read,
     sift_f2b_hook_cow_write_root_hdr_run as sift_rs_f2b_write_root_header,
 };
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bMoveChunkArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) ord: i32,
+    pub(crate) slot: u32,
+    pub(crate) gen_id: u64,
+    pub(crate) header: u32,
+    pub(crate) cut: u32,
+    pub(crate) to: *const c_void,
+    pub(crate) nto: i32,
+    pub(crate) root_to: *const c_void,
+    pub(crate) nroot_to: i32,
+    pub(crate) applied_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2b_move_chunk(
-    rel: *mut HostRel,
-    ord: i32,
-    slot: u32,
-    gen_id: u64,
-    header: u32,
-    cut: u32,
-    to: *const c_void,
-    nto: i32,
-    root_to: *const c_void,
-    nroot_to: i32,
-    applied_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2bMoveChunkArgs {
+        rel,
+        ord,
+        slot,
+        gen_id,
+        header,
+        cut,
+        to,
+        nto,
+        root_to,
+        nroot_to,
+        applied_out,
+        err,
+    }: SiftRsF2bMoveChunkArgs<'_, '_>,
 ) -> SiftStatus {
     crate::scope::store::run_eb(err, |eb| unsafe {
-        sift_f2b_hook_cow_move_chunk_run(
+        sift_f2b_hook_cow_move_chunk_run(SiftF2bHookCowMoveChunkRunArgs {
             rel,
             ord,
-            slot,
+            sl: slot,
             gen_id,
-            header,
+            hdr: header,
             cut,
             to,
             nto,
-            root_to.cast(),
-            nroot_to,
-            applied_out,
-            eb,
-        )
+            rto: root_to.cast(),
+            nrto: nroot_to,
+            app_out: applied_out,
+            err: eb,
+        })
     })
 }
 pub(crate) use crate::scope::store::cow::ext_rt::sift_f2b_hook_cow_part_blocks_run as sift_rs_f2b_scope_part_blocks;

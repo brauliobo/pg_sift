@@ -3,7 +3,7 @@ use crate::abi::consts::SIFT_COL_MAX_COLS;
 use crate::bm25::SiftSegEntry;
 use crate::conn::decl::sift_conn_specs_free;
 use crate::conn::fill_found::{
-    sift_conn_probe_cheaper, sift_fill_list_limit, sift_rs_conn_stale_one,
+    SiftRsConnStaleOneArgs, sift_conn_probe_cheaper, sift_fill_list_limit, sift_rs_conn_stale_one,
 };
 use crate::conn::keys_probe::sift_rs_conn_keyset_load;
 use crate::conn::{
@@ -204,15 +204,28 @@ pub unsafe fn sift_rs_conn_leaves(
     }
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftRsConnFindArgs<'a0> {
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub fk: i16,
+    pub parent_relid: u32,
+    pub parent_key: i16,
+    pub found_out: &'a0 mut c_int,
+    pub pidx_out: *mut u32,
+    pub out_c: *mut c_int,
+}
 pub unsafe fn sift_rs_conn_find(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    fk: i16,
-    parent_relid: u32,
-    parent_key: i16,
-    found_out: &mut c_int,
-    pidx_out: *mut u32,
-    out_c: *mut c_int,
+    SiftRsConnFindArgs {
+        heap,
+        index,
+        fk,
+        parent_relid,
+        parent_key,
+        found_out,
+        pidx_out,
+        out_c,
+    }: SiftRsConnFindArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe { *out_c = -1 };
     let specs = conn_specs(index)?;
@@ -234,12 +247,12 @@ pub unsafe fn sift_rs_conn_find(
         unsafe { q.execute() }?;
         if q.flag0 {
             if q.number2 >= 0 {
-                *found_out = q.number2 as c_int;
+                *found_out = q.number2 as i32;
             }
             let pidx = q.value1 as u32;
             unsafe {
                 *pidx_out = pidx;
-                *out_c = if pidx != 0 { ci as c_int } else { -1 };
+                *out_c = if pidx != 0 { ci as i32 } else { -1 };
             }
             return Ok(());
         }
@@ -442,20 +455,36 @@ pub unsafe fn sift_rs_conn_fill_srf(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsConnFillOneArgs<'a0, 'a1> {
+    pub _index: *mut c_void,
+    pub mcxt: *mut HostMemCtx,
+    pub rows: u64,
+    pub parent: *mut c_void,
+    pub pindex: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
+    pub key_att: i16,
+    pub parent_rows: f64,
+    pub no_horizon: bool,
+    pub stamp_out: *mut SiftConnStampC,
+    pub keys_out: &'a0 mut *mut c_void,
+    pub probing_out: &'a1 mut bool,
+}
 pub unsafe fn sift_rs_conn_fill_one(
-    _index: *mut c_void,
-    mcxt: *mut HostMemCtx,
-    rows: u64,
-    parent: *mut c_void,
-    pindex: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    key_att: i16,
-    parent_rows: f64,
-    no_horizon: bool,
-    stamp_out: *mut SiftConnStampC,
-    keys_out: &mut *mut c_void,
-    probing_out: &mut bool,
+    SiftRsConnFillOneArgs {
+        _index,
+        mcxt,
+        rows,
+        parent,
+        pindex,
+        snap,
+        key_att,
+        parent_rows,
+        no_horizon,
+        stamp_out,
+        keys_out,
+        probing_out,
+    }: SiftRsConnFillOneArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let why: c_int = sift_pg_base::guard::result_out(0, |output| unsafe {
         sift_rs_conn_take(
@@ -488,19 +517,34 @@ pub unsafe fn sift_rs_conn_fill_one(
     *probing_out = ks.is_null();
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsConnStaleCheckArgs {
+    pub n: c_int,
+    pub heaps: *const *mut c_void,
+    pub pindexes: *const *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
+    pub vouches: *const bool,
+    pub lineages: *const u64,
+    pub horizons: *const u32,
+    pub rows: *const f64,
+    pub seg_nconn: c_int,
+    pub seg_conn: *const SiftConnStampC,
+    pub stale_out: *mut bool,
+}
 pub unsafe fn sift_rs_conn_stale_check(
-    n: c_int,
-    heaps: *const *mut c_void,
-    pindexes: *const *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    vouches: *const bool,
-    lineages: *const u64,
-    horizons: *const u32,
-    rows: *const f64,
-    seg_nconn: c_int,
-    seg_conn: *const SiftConnStampC,
-    stale_out: *mut bool,
+    SiftRsConnStaleCheckArgs {
+        n,
+        heaps,
+        pindexes,
+        snap,
+        vouches,
+        lineages,
+        horizons,
+        rows,
+        seg_nconn,
+        seg_conn,
+        stale_out,
+    }: SiftRsConnStaleCheckArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *stale_out = false;
@@ -508,22 +552,22 @@ pub unsafe fn sift_rs_conn_stale_check(
             if !(*vouches.add(i)) {
                 continue;
             }
-            let st = if (i as c_int) < seg_nconn {
+            let st = if (i as i32) < seg_nconn {
                 *seg_conn.add(i)
             } else {
                 SiftConnStampC::default()
             };
             let mut one = false;
-            (sift_rs_conn_stale_one(
-                (*heaps.add(i)).cast(),
-                *pindexes.add(i),
+            (sift_rs_conn_stale_one(SiftRsConnStaleOneArgs {
+                heap: (*heaps.add(i)).cast(),
+                pindex: *pindexes.add(i),
                 snap,
-                *lineages.add(i),
-                *horizons.add(i),
-                *rows.add(i),
-                &st,
-                &mut one,
-            ))?;
+                now_lineage: *lineages.add(i),
+                horizon: *horizons.add(i),
+                rows: *rows.add(i),
+                st: &st,
+                stale_out: &mut one,
+            }))?;
             if one {
                 *stale_out = true;
                 return Ok(());

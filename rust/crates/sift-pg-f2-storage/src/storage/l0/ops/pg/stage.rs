@@ -27,6 +27,7 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const STG_CX: usize = 0;
 const STG_RELID: usize = 8;
 const STG_LOCATOR: usize = 12;
@@ -425,20 +426,33 @@ pub unsafe fn sift_r3_sf_note_direct_l1() {
     let mut r = SiftF2BlReq::default().with_i32s([1, 5]);
     unsafe { bl_fast(2, &mut r) };
 }
+#[derive(Debug)]
+pub struct SiftR3SfManifestCommitAddTryArgs<'a0, 'a1, 'a2> {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub d: *const CPartDesc,
+    pub key_sig: u32,
+    pub committed_out: &'a0 mut bool,
+    pub is_table_out: &'a1 mut bool,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_sf_manifest_commit_add_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    d: *const CPartDesc,
-    key_sig: u32,
-    committed_out: &mut bool,
-    is_table_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3SfManifestCommitAddTryArgs {
+        rel,
+        part_id,
+        key_lo,
+        d,
+        key_sig,
+        committed_out,
+        is_table_out,
+        err,
+    }: SiftR3SfManifestCommitAddTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *committed_out = false;
         *is_table_out = stor_rel_info(rel, ptr::null_mut()).i32s[2] != RELKIND_INDEX;
-        let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+        let mut edit = <CSiftManifestEdit as FromZeros>::new_zeroed();
         edit.part_id = part_id;
         edit.key_lo = key_lo;
         edit.add_parts = d.cast();

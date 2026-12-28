@@ -15,6 +15,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::zero::FromZeros;
 #[derive(Copy, Clone)]
 struct SliceReq {
     chunk: usize,
@@ -134,7 +135,7 @@ fn read_slice_batch(
                     rel,
                     part,
                     ranges.as_ptr(),
-                    ranges.len() as c_int,
+                    ranges.len() as i32,
                     stage.cast(),
                     mode,
                     eb,
@@ -262,8 +263,8 @@ pub unsafe fn sift_r3_gbuf_load_maint(
     let gb = CGbufPtr(gb_p.cast());
     unsafe { *gb.maint_io() = true };
     let nc = unsafe { *gb.nchunks() } as usize;
-    let chunks: Vec<c_int> = (0..nc as c_int).collect();
-    let _ = gbuf_ensure_chunks_impl(rel, gb, chunks.as_ptr(), nc as c_int)?;
+    let chunks: Vec<c_int> = (0..nc as i32).collect();
+    let _ = gbuf_ensure_chunks_impl(rel, gb, chunks.as_ptr(), nc as i32)?;
     Ok(())
 }
 pub unsafe fn sift_f2_gbuf_init_sliced(
@@ -332,7 +333,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
             true,
         )?
         .cast::<*mut c_char>();
-        let mut view = core::mem::zeroed::<CGranuleView>();
+        let mut view = <CGranuleView as FromZeros>::new_zeroed();
         call_host(|eb| {
             crate::guard::run_ffi(eb, || {
                 sift_r3_gb_granule_open_part_try(
@@ -361,10 +362,10 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
             chunks.push(0);
             for c in 1..nchunks as usize {
                 if want.is_null() || *want.add(c - 1) {
-                    chunks.push(c as c_int);
+                    chunks.push(c as i32);
                 }
             }
-            let _ = gbuf_ensure_chunks_impl(rel, gb, chunks.as_ptr(), chunks.len() as c_int)?;
+            let _ = gbuf_ensure_chunks_impl(rel, gb, chunks.as_ptr(), chunks.len() as i32)?;
         }
         Ok(())
     }

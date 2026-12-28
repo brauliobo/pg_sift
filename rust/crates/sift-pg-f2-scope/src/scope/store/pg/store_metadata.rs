@@ -323,19 +323,35 @@ pub(crate) unsafe fn sift_pg_par_bg_env(
         )
     };
 }
+pub(crate) struct SiftPgReadinessEnvArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    pub(crate) base: *mut c_void,
+    pub(crate) sum: *mut c_void,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) ser: &'a0 mut bool,
+    pub(crate) mvcc: &'a1 mut bool,
+    pub(crate) hm: &'a2 mut bool,
+    pub(crate) ep: &'a3 mut u64,
+    pub(crate) bo: &'a4 mut u32,
+    pub(crate) so: &'a5 mut u32,
+    pub(crate) inv: &'a6 mut u64,
+    pub(crate) cid: &'a7 mut u32,
+    pub(crate) scid: &'a8 mut u32,
+}
 pub(crate) unsafe fn sift_pg_readiness_env(
-    base: *mut c_void,
-    sum: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    ser: &mut bool,
-    mvcc: &mut bool,
-    hm: &mut bool,
-    ep: &mut u64,
-    bo: &mut u32,
-    so: &mut u32,
-    inv: &mut u64,
-    cid: &mut u32,
-    scid: &mut u32,
+    SiftPgReadinessEnvArgs {
+        base,
+        sum,
+        snap,
+        ser,
+        mvcc,
+        hm,
+        ep,
+        bo,
+        so,
+        inv,
+        cid,
+        scid,
+    }: SiftPgReadinessEnvArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     let mut a_u1: u64 = 0;
     let mut a_u2: u64 = 0;

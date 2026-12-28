@@ -3,6 +3,7 @@ use crate::storage::build::stream::*;
 use sift_granule::granule_algo::{
     SkipIntCompact, analyze_skip_int_col, collect_str_trigrams, skip_gen_tab_insert,
 };
+use sift_pg_base::zero::FromZeros;
 pub(super) fn skip_stream_ensure_gcap(s: &mut CSkipStreamCol, need: u32) -> Result<(), SiftError> {
     unsafe {
         if s.gcap >= need {
@@ -79,7 +80,7 @@ pub(super) fn skip_stream_of(
             is_explicit: false,
             param,
             _pad0: 0,
-            data: core::mem::zeroed::<CPartBuf>(),
+            data: <CPartBuf as FromZeros>::new_zeroed(),
             plen: ptr::null_mut(),
             flags: ptr::null_mut(),
             gcap: 0,
@@ -432,7 +433,7 @@ pub(super) fn stream_skip_add_impl(
                 c >= 64 || shared.is_null() || ((*shared).skip_colmask & (1u64 << c)) != 0;
             let auto_bloom = !exact_done
                 && cnt >= SIFT_SKIP_FILTER_MIN_ROWS
-                && ((c as c_int) != lead || col.kind == SIFT_CELL_STR as i32)
+                && ((c as i32) != lead || col.kind == SIFT_CELL_STR as i32)
                 && shared_ok
                 && skip_auto_room(*w, stream_cap);
             let do_exp = exp_bloom

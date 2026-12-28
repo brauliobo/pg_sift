@@ -98,7 +98,7 @@ fn elem_values(rows: &SiftRows, group1: u16, n: usize) -> c_int {
     unsafe {
         let len = &*rows.cols.add(usize::from(group1 - 1));
         let (e0, en) = (*len.eoff, *len.eoff.add(n));
-        (en - e0) as c_int
+        (en - e0) as i32
     }
 }
 fn int_dim(rows: &SiftRows, c: usize) -> bool {
@@ -147,15 +147,27 @@ fn add_bins(dc: Option<&SiftPreaggDecl>, cd: &mut SiftPreaggCubeDesc) {
         }
     }
 }
+pub(crate) struct AddCubeGroupArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) rows: &'a0 SiftRows,
+    pub(crate) plan: &'a1 mut SiftPreaggPlan,
+    pub(crate) flags: u8,
+    pub(crate) group1: u16,
+    pub(crate) dims: &'a2 [c_int],
+    pub(crate) dkind: &'a3 [u8],
+    pub(crate) groups: u32,
+    pub(crate) dist: &'a4 [c_int],
+}
 pub(crate) fn add_cube_group(
-    rows: &SiftRows,
-    plan: &mut SiftPreaggPlan,
-    flags: u8,
-    group1: u16,
-    dims: &[c_int],
-    dkind: &[u8],
-    groups: u32,
-    dist: &[c_int],
+    AddCubeGroupArgs {
+        rows,
+        plan,
+        flags,
+        group1,
+        dims,
+        dkind,
+        groups,
+        dist,
+    }: AddCubeGroupArgs<'_, '_, '_, '_, '_>,
 ) {
     unsafe {
         debug_assert!((plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES);
@@ -177,11 +189,11 @@ pub(crate) fn add_cube_group(
             if usize::from(cd.nmeasures) >= SIFT_PREAGG_MAX_MEAS {
                 break;
             }
-            if !listed(dims, v as c_int)
+            if !listed(dims, v as i32)
                 && col.group1 == group1
                 && let Some(kind) = map_measure(col)
             {
-                if declared_meas(rows, group1, v as c_int) {
+                if declared_meas(rows, group1, v as i32) {
                     let m = usize::from(cd.nmeasures);
                     cd.meas_leaf[m] = v as u16;
                     cd.meas_kind[m] = kind;
@@ -217,7 +229,16 @@ fn add_cube(
     dist: &[c_int],
 ) {
     let g1 = unsafe { (*rows.cols.add(dims[dims.len() - 1] as usize)).group1 };
-    add_cube_group(rows, plan, flags, g1, dims, dkind, groups, dist);
+    add_cube_group(AddCubeGroupArgs {
+        rows,
+        plan,
+        flags,
+        group1: g1,
+        dims,
+        dkind,
+        groups,
+        dist,
+    });
 }
 pub(crate) unsafe fn joint_fits_group(
     rows: &SiftRows,
@@ -241,8 +262,8 @@ pub(crate) unsafe fn joint_fits_group(
             if groups >= cap {
                 break;
             }
-            let first = (pair[0] - base_eoff) as c_int;
-            let end = (pair[1] - base_eoff) as c_int;
+            let first = (pair[0] - base_eoff) as i32;
+            let end = (pair[1] - base_eoff) as i32;
             let mut e = first - c_int::from(row_dim);
             while e < end && groups < cap {
                 let mut h = u64::from(e < first);
@@ -257,7 +278,7 @@ pub(crate) unsafe fn joint_fits_group(
                         } else {
                             *dicts.add(lu)
                         };
-                        let idx = if c.group1 == 0 { r as c_int } else { e };
+                        let idx = if c.group1 == 0 { r as i32 } else { e };
                         sift_pag_plan_key(c, dp, u32::from(dkind[d]), idx)
                     };
                     h = fmix64(h ^ (key as u64)).wrapping_add(d as u64);
@@ -313,7 +334,7 @@ fn declared_dim(rows: &SiftRows, c: c_int) -> bool {
 fn list_declared(rows: &SiftRows, l: usize) -> bool {
     let g1 = (l + 1) as u16;
     for c in 0..(rows.ncols.max(0) as usize) {
-        if unsafe { (*rows.cols.add(c)).group1 } == g1 && declared_dim(rows, c as c_int) {
+        if unsafe { (*rows.cols.add(c)).group1 } == g1 && declared_dim(rows, c as i32) {
             return true;
         }
     }
@@ -336,7 +357,7 @@ unsafe fn list_dims(
             }
             let col = &*rows.cols.add(c);
             let is_str = col.group1 == g1 && elem_cube_flags(rows, dicts, c) != 0;
-            if declared && !declared_dim(rows, c as c_int) {
+            if declared && !declared_dim(rows, c as i32) {
                 continue;
             }
             let is_int = if col.group1 == g1 {
@@ -349,7 +370,7 @@ unsafe fn list_dims(
                 false
             };
             if is_str || is_int {
-                dims[nd] = c as c_int;
+                dims[nd] = c as i32;
                 dkind[nd] = if is_str {
                     SIFT_PDIM_DICT32
                 } else {
@@ -390,7 +411,7 @@ pub(crate) unsafe fn pick_enum_leaf(
         let mut best: c_int = -1;
         let mut best_card = u32::MAX;
         for c in 0..(rows.ncols.max(0) as usize) {
-            if (*rows.cols.add(c)).group1 != group1 || listed(dims, c as c_int) {
+            if (*rows.cols.add(c)).group1 != group1 || listed(dims, c as i32) {
                 continue;
             }
             if elem_cube_flags(rows, dicts, c) != SIFT_PCUBE_KIND {
@@ -402,7 +423,7 @@ pub(crate) unsafe fn pick_enum_leaf(
             }
             if n <= best_card {
                 best_card = n;
-                best = c as c_int;
+                best = c as i32;
             }
         }
         best
@@ -586,9 +607,9 @@ pub(crate) unsafe fn add_tier_cubes(
             let tier_match = flags != 0 && elem_group_tier(rows, g1) == tier;
             let decl_ok = flags != SIFT_PCUBE_KIND
                 || !list_declared(rows, usize::from(g1 - 1))
-                || declared_dim(rows, c as c_int);
+                || declared_dim(rows, c as i32);
             if tier_match && decl_ok {
-                let groups = if declared_dim(rows, c as c_int) {
+                let groups = if declared_dim(rows, c as i32) {
                     SIFT_PAG_DECLARED_GROUPS
                 } else {
                     PAG_MAP_GROUPS
@@ -597,7 +618,7 @@ pub(crate) unsafe fn add_tier_cubes(
                     rows,
                     plan,
                     flags,
-                    &[c as c_int],
+                    &[c as i32],
                     &[SIFT_PDIM_DICT32],
                     groups,
                     dist,
@@ -658,15 +679,27 @@ pub(crate) fn cube_exists_group(
     }
     false
 }
+pub(crate) struct AddMapRowCubeArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) rows: &'a0 SiftRows,
+    pub(crate) dicts: *const *const SiftDictEnc,
+    pub(crate) plan: &'a1 mut SiftPreaggPlan,
+    pub(crate) row_first: usize,
+    pub(crate) row_last: usize,
+    pub(crate) rank: &'a2 [u32],
+    pub(crate) cube_idx: usize,
+    pub(crate) dist: &'a3 [c_int],
+}
 pub(crate) unsafe fn add_map_row_cube(
-    rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
-    plan: &mut SiftPreaggPlan,
-    row_first: usize,
-    row_last: usize,
-    rank: &[u32],
-    cube_idx: usize,
-    dist: &[c_int],
+    AddMapRowCubeArgs {
+        rows,
+        dicts,
+        plan,
+        row_first,
+        row_last,
+        rank,
+        cube_idx,
+        dist,
+    }: AddMapRowCubeArgs<'_, '_, '_, '_>,
 ) {
     unsafe {
         let elem = plan.cube[cube_idx];

@@ -1,6 +1,6 @@
 use crate::common::{host_alloc_in, host_free_ptr};
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_bridge_load_tids, sift_f2e_pg_f2scan_bridge_view,
+    SiftF2ePgBridgeLoadTidsArgs, sift_f2e_pg_bridge_load_tids, sift_f2e_pg_f2scan_bridge_view,
     sift_f2e_pg_f2scan_note_bridge_probe, sift_f2e_pg_f2scan_note_pruned_search,
     sift_f2e_pg_f2scan_set_bscores, sift_f2e_pg_lg_nrows, sift_f2e_pg_scan_set_ext_preds,
     sift_f2e_pg_scan_set_ext_recheck, sift_f2e_pg_scan_set_heap_decide,
@@ -13,8 +13,8 @@ pub use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_agg_exec::f2_bridge_stream::{
-    sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows,
-    sift_f2_bridge_slab_rows, sift_f2_tid_range_excludes,
+    SiftF2BridgeProbeRowsArgs, sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded,
+    sift_f2_bridge_probe_rows, sift_f2_bridge_slab_rows, sift_f2_tid_range_excludes,
 };
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
@@ -163,23 +163,42 @@ pub unsafe fn sift_f2_scan_tid_granule_miss(
         tid_range_excludes_bounds(s, remapped, te.tid_min, te.tid_max)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2ScanBridgeProbeArgs {
+    pub rel: *mut HostRel,
+    pub s: *mut sift_abi::HostF2Scan,
+    pub cd_map: *const c_void,
+    pub g: u32,
+    pub lg: *mut c_void,
+    pub v: *const c_void,
+    pub dg: *const c_void,
+    pub px: *const sift_abi::HostPendingIndex,
+    pub pend_hit: bool,
+    pub snap: *mut sift_abi::HostSnap,
+    pub active: *mut u64,
+    pub tids_out: *mut *mut u64,
+    pub dead_out: *mut u64,
+    pub any_dead_out: *mut bool,
+    pub dv_done_out: *mut bool,
+}
 pub unsafe fn sift_f2_scan_bridge_probe(
-    rel: *mut HostRel,
-    s: *mut sift_abi::HostF2Scan,
-    cd_map: *const c_void,
-    g: u32,
-    lg: *mut c_void,
-    v: *const c_void,
-    dg: *const c_void,
-    px: *const sift_abi::HostPendingIndex,
-    pend_hit: bool,
-    snap: *mut sift_abi::HostSnap,
-    active: *mut u64,
-    tids_out: *mut *mut u64,
-    dead_out: *mut u64,
-    any_dead_out: *mut bool,
-    dv_done_out: *mut bool,
+    SiftF2ScanBridgeProbeArgs {
+        rel,
+        s,
+        cd_map,
+        g,
+        lg,
+        v,
+        dg,
+        px,
+        pend_hit,
+        snap,
+        active,
+        tids_out,
+        dead_out,
+        any_dead_out,
+        dv_done_out,
+    }: SiftF2ScanBridgeProbeArgs,
 ) -> c_int {
     unsafe {
         sift_pg_base::guard::write_opt(tids_out, ptr::null_mut());
@@ -209,7 +228,7 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         };
         let mut loaded_n = n;
         let (mut bytes_comp, mut any_dead) = (0u64, false);
-        sift_f2e_pg_bridge_load_tids(
+        sift_f2e_pg_bridge_load_tids(SiftF2ePgBridgeLoadTidsArgs {
             rel,
             cd_map,
             g,
@@ -219,11 +238,11 @@ pub unsafe fn sift_f2_scan_bridge_probe(
             snap,
             tids,
             dead,
-            &mut loaded_n,
-            &mut bytes_comp,
-            &mut any_dead,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+            n_out: &mut loaded_n,
+            bytes_out: &mut bytes_comp,
+            any_dead_out: &mut any_dead,
+            err: SiftErrBuf::uninit_header().as_mut_ptr(),
+        });
         sift_pg_base::guard::write_opt(any_dead_out, any_dead);
         sift_pg_base::guard::write_opt(dv_done_out, true);
         let bscores =
@@ -234,16 +253,16 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         } else {
             None
         };
-        let kept = sift_f2_bridge_probe_rows(
-            bv.bridge,
+        let kept = sift_f2_bridge_probe_rows(SiftF2BridgeProbeRowsArgs {
+            br: bv.bridge,
             tids,
-            loaded_n,
-            if any_dead { dead } else { ptr::null() },
-            cb,
-            px.cast_mut().cast(),
+            n: loaded_n,
+            dead: if any_dead { dead } else { ptr::null() },
+            pend_dead: cb,
+            pend_arg: px.cast_mut().cast(),
             active,
-            bscores,
-        );
+            scores: bscores,
+        });
         sift_f2e_pg_f2scan_note_bridge_probe(s, bytes_comp, kept, false);
         if kept == 0 && !bv.bridge_skipped.is_null() {
             *bv.bridge_skipped += 1;

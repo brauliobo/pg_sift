@@ -70,7 +70,16 @@ pub(crate) unsafe fn sift_scope_cube_live(
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live(
-                m, r, q, e, out, st_in, o, eb,
+                crate::f2::cube::delta::patch::SiftRsF2aScopeCubeLiveArgs {
+                    m,
+                    r,
+                    q,
+                    e,
+                    out,
+                    st_in,
+                    has_out: o,
+                    err: eb,
+                },
             )
         })
     }
@@ -88,7 +97,18 @@ pub(crate) unsafe fn sift_scope_dirty_rows(
     unsafe {
         rs_out(0u32, |o, eb| {
             crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(
-                old, pm, members, nm, held, nh, whole, out, o, eb,
+                crate::f2::cube::dirty::SiftRsF2aScopeDirtyRowsArgs {
+                    old,
+                    pm,
+                    members,
+                    nm,
+                    held,
+                    nh,
+                    whole,
+                    out,
+                    n_out: o,
+                    err: eb,
+                },
             )
         })
     }
@@ -106,16 +126,18 @@ pub unsafe extern "C" fn sift_scope_entity_month_cube(
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::ent_month_read::cursor::sift_rs_f2a_scope_entity_month_cube(
-                m,
-                entity_id,
-                month_lo,
-                month_hi,
-                include_live,
-                include_excl,
-                _shape,
-                out,
-                o,
-                eb,
+                crate::f2::cube::ent_month_read::cursor::SiftRsF2aScopeEntityMonthCubeArgs {
+                    m,
+                    entity_id,
+                    month_lo,
+                    month_hi,
+                    include_live,
+                    include_excl,
+                    _shape,
+                    out,
+                    ok_out: o,
+                    err: eb,
+                },
             )
         })
     }
@@ -186,7 +208,18 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_combined(
-                old, spec, pm, swap, dirty, ndirty, src, out, stats, eb,
+                crate::f2::cube::refresh::combined::SiftRsF2aScopeRefreshCombinedArgs {
+                    old,
+                    spec,
+                    pm,
+                    swap,
+                    dirty,
+                    ndirty,
+                    src,
+                    out,
+                    stats,
+                    err: eb,
+                },
             )
         })
     };
@@ -203,8 +236,11 @@ pub(crate) unsafe fn sift_scope_refresh_dirty(
 ) {
     unsafe {
         rs_void(|eb| {
+            let __a = crate::f2::cube::refresh::dirty::SiftRsF2aScopeRefreshDirtyArgs::new(
+                out, stats, eb,
+            );
             crate::f2::cube::refresh::dirty::sift_rs_f2a_scope_refresh_dirty(
-                old, spec, pm, dirty, ndirty, src, out, stats, eb,
+                old, spec, pm, dirty, ndirty, src, __a,
             )
         })
     };
@@ -221,7 +257,16 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_parts(
-                old, spec, pm, swap, src, out, stats, eb,
+                old,
+                spec,
+                pm,
+                swap,
+                src,
+                out,
+                crate::f2::cube::refresh::combined::SiftRsF2aScopeRefreshPartsArgs {
+                    stats,
+                    err: eb,
+                },
             )
         })
     };
@@ -251,7 +296,17 @@ pub(crate) unsafe fn sift_scope_rmask_build(
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::mask::sift_rs_f2a_scope_rmask_build(
-                m, keys, nkeys, changed, nchanged, src, &*span, out, eb,
+                crate::f2::cube::mask::SiftRsF2aScopeRmaskBuildArgs {
+                    m,
+                    keys,
+                    nkeys,
+                    changed,
+                    nchanged,
+                    src,
+                    span: &*span,
+                    out,
+                    err: eb,
+                },
             )
         })
     };
@@ -268,7 +323,16 @@ pub unsafe fn sift_scope_rmask_members(
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members(
-                m, keys, nkeys, members, nmembers, src, out, eb,
+                crate::f2::cube::mask::SiftRsF2aScopeRmaskMembersArgs {
+                    m,
+                    keys,
+                    nkeys,
+                    members,
+                    nmembers,
+                    src,
+                    out,
+                    err: eb,
+                },
             )
         })
     };

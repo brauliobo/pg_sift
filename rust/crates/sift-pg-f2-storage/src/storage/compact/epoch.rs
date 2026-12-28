@@ -90,6 +90,7 @@ pub struct SiftHybEpochs {
     pub ht: *mut c_int,
     pub ht_cap: c_int,
 }
+sift_pg_base::from_zeros!(SiftHybEpochs);
 const _: () = assert!(core::mem::size_of::<SiftHybEpochs>() == 32);
 pub type SiftEpochNewRbFn =
     unsafe extern "C" fn(ctx: *mut c_void, spec: *const SiftPartSpecView) -> *mut SiftRowBufView;
@@ -414,13 +415,13 @@ unsafe fn ht_rebuild(
             while table[pos] >= 0 {
                 pos = (pos + 1) & (ncap - 1);
             }
-            table[pos] = i as c_int;
+            table[pos] = i as i32;
         }
         if !ht_p.is_null() {
             sift_host_free(*ht_p);
         }
         *ht_p = nht;
-        *ht_cap_p = ncap as c_int;
+        *ht_cap_p = ncap as i32;
     }
 }
 unsafe fn ht_append(
@@ -446,7 +447,7 @@ unsafe fn ht_append(
         while table[pos] >= 0 {
             pos = (pos + 1) & mask;
         }
-        table[pos] = (n - 1) as c_int;
+        table[pos] = (n - 1) as i32;
     }
 }
 unsafe fn ht_lookup(
@@ -462,7 +463,7 @@ unsafe fn ht_lookup(
             for i in 0..n {
                 let k = ptr::read(base.add(i * stride).cast::<i64>());
                 if k == key {
-                    return i as c_int;
+                    return i as i32;
                 }
             }
             return -1;
@@ -474,22 +475,34 @@ unsafe fn ht_lookup(
             let idx = table[pos] as usize;
             let k = ptr::read(base.add(idx * stride).cast::<i64>());
             if k == key {
-                return idx as c_int;
+                return idx as i32;
             }
             pos = (pos + 1) & mask;
         }
         -1
     }
 }
-unsafe fn epoch_ensure_raw(
-    ht: &mut *mut c_int,
-    ht_cap: &mut c_int,
-    items: &mut *mut u8,
-    nbuckets: &mut c_int,
-    cap: &mut c_int,
+struct EpochEnsureRawArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    ht: &'a0 mut *mut c_int,
+    ht_cap: &'a1 mut c_int,
+    items: &'a2 mut *mut u8,
+    nbuckets: &'a3 mut c_int,
+    cap: &'a4 mut c_int,
     elem_sz: usize,
     cx: *mut HostMemCtx,
     epoch_id: i64,
+}
+unsafe fn epoch_ensure_raw(
+    EpochEnsureRawArgs {
+        ht,
+        ht_cap,
+        items,
+        nbuckets,
+        cap,
+        elem_sz,
+        cx,
+        epoch_id,
+    }: EpochEnsureRawArgs<'_, '_, '_, '_, '_>,
 ) -> c_int {
     unsafe {
         let n = (*nbuckets).max(0) as usize;
@@ -514,7 +527,7 @@ unsafe fn epoch_ensure_raw(
                 sift_host_free(*items);
             }
             *items = new_items;
-            *cap = new_cap as c_int;
+            *cap = new_cap as i32;
         }
         let out_idx = *nbuckets;
         *nbuckets += 1;
@@ -553,16 +566,16 @@ pub unsafe fn sift_epoch_sink_ensure(es: *mut SiftEpochSink, epoch_id: i64) -> c
             return -1;
         };
         let mut raw_items = esr.items.cast::<u8>();
-        let idx = epoch_ensure_raw(
-            &mut esr.ht,
-            &mut esr.ht_cap,
-            &mut raw_items,
-            &mut esr.nbuckets,
-            &mut esr.cap,
-            core::mem::size_of::<SiftEpochSinkSlot>(),
-            esr.cx,
+        let idx = epoch_ensure_raw(EpochEnsureRawArgs {
+            ht: &mut esr.ht,
+            ht_cap: &mut esr.ht_cap,
+            items: &mut raw_items,
+            nbuckets: &mut esr.nbuckets,
+            cap: &mut esr.cap,
+            elem_sz: core::mem::size_of::<SiftEpochSinkSlot>(),
+            cx: esr.cx,
             epoch_id,
-        );
+        });
         esr.items = raw_items.cast::<SiftEpochSinkSlot>();
         idx
     }
@@ -671,16 +684,16 @@ pub unsafe extern "C" fn sift_hyb_epochs_ensure(he: *mut SiftHybEpochs, epoch_id
         };
         let mut raw_items = her.items.cast::<u8>();
         let stride = core::mem::size_of::<SiftHybEpochInfo>();
-        let idx = epoch_ensure_raw(
-            &mut her.ht,
-            &mut her.ht_cap,
-            &mut raw_items,
-            &mut her.nbuckets,
-            &mut her.cap,
-            stride,
-            ptr::null_mut(),
+        let idx = epoch_ensure_raw(EpochEnsureRawArgs {
+            ht: &mut her.ht,
+            ht_cap: &mut her.ht_cap,
+            items: &mut raw_items,
+            nbuckets: &mut her.nbuckets,
+            cap: &mut her.cap,
+            elem_sz: stride,
+            cx: ptr::null_mut(),
             epoch_id,
-        );
+        });
         her.items = raw_items.cast::<SiftHybEpochInfo>();
         idx
     }

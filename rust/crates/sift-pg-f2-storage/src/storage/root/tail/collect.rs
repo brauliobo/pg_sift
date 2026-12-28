@@ -1,13 +1,13 @@
 use super::prims::{
     CTail, CTailItem, CTailList, CTailPart, CTailResume, SIFT_FSM_REHOME_SLACK,
     SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_TAIL_LIST_PAGES, SIFT_TAIL_MOVE_HOLDERS,
-    TAIL_PART, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
-    sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_fsm_is_meta_try,
-    sift_f2s3_tail_fsm_move_meta_below_try, sift_f2s3_tail_mcxt_current,
-    sift_f2s3_tail_mf_commit_flag_try, sift_f2s3_tail_mf_leaf_from_try,
-    sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_mf_relist_try,
-    sift_f2s3_tail_mf_scopedir_from_try, sift_f2s3_tail_mf_stream_partlist_try,
-    sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
+    SiftF2s3TailMfStreamPartlistTryArgs, TAIL_PART, partentry_disk_tail_blk,
+    sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_fsm_action_try,
+    sift_f2s3_tail_fsm_is_meta_try, sift_f2s3_tail_fsm_move_meta_below_try,
+    sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_commit_flag_try,
+    sift_f2s3_tail_mf_leaf_from_try, sift_f2s3_tail_mf_parts_bounded_try,
+    sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_scopedir_from_try,
+    sift_f2s3_tail_mf_stream_partlist_try, sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
 };
 use crate::f2::storage::abi::base::{CExtent, pg_free};
 use crate::f2::storage::abi::structs::{
@@ -21,7 +21,7 @@ pub(super) use crate::f2::storage::root::maint::pack::sample_tail_peak as sample
 use crate::f2::storage::root::pg_prims::meta_manifest_version;
 use crate::guard::opt_slice;
 use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_PAGE_PAYLOAD};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -33,6 +33,7 @@ use sift_f2_wire::tail_pass::collect::{
 };
 use sift_f2_wire::tail_plan::{Extent, Span};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn slab_run_start(rel: *mut HostRel, high_water: u32) -> Result<u32, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(1);
@@ -88,7 +89,7 @@ pub(super) unsafe fn tail_add(
             t.span = new_span;
             t.item = new_item;
             t.part = new_part;
-            t.cap = cap as c_int;
+            t.cap = cap as i32;
         }
         if part.nstream > 0 {
             let ns = part.nstream as usize;
@@ -117,7 +118,7 @@ pub(super) unsafe fn movable_part(t: &CTail, p: *const CSiftPart) -> CTailPart {
         }
         if t.resume.is_null() {
             m.stream = pr.extents.cast::<Extent>();
-            m.nstream = pr.hdr.total_extents as c_int;
+            m.nstream = pr.hdr.total_extents as i32;
         }
         let np = usize::try_from(pr.nextlist_pages).unwrap_or(0);
         let pages = opt_slice(pr.extlist_pages, np);
@@ -302,11 +303,11 @@ pub(super) unsafe fn tail_collect(
                 t.slab_pins = fsm_action_u64(rel, 6, u64::from(slab_lo))? > 0;
             }
             let mut left = SIFT_TAIL_LIST_PAGES;
-            let mut holders = limit as c_int;
+            let mut holders = limit as i32;
             let mut all_lists = true;
             let first = key[0] == 0;
             while !resuming || !(*resume).directory_done {
-                let mut leaf: CSiftManifestRead = zeroed();
+                let mut leaf: CSiftManifestRead = FromZeros::new_zeroed();
                 let mut path_hi = 0u32;
                 sift_f2s3_tail_mf_leaf_from_try(rel, key.as_ptr(), &mut leaf, &mut path_hi)?;
                 let mut full = false;
@@ -331,14 +332,16 @@ pub(super) unsafe fn tail_collect(
                         let (pages, streamed) = if resuming {
                             let mut reads: c_int = 0;
                             sift_f2s3_tail_mf_stream_partlist_try(
-                                rel,
-                                e,
-                                start,
-                                holders,
-                                &mut list.parts,
-                                &mut list.nparts,
-                                &mut list.highest,
-                                &mut reads,
+                                SiftF2s3TailMfStreamPartlistTryArgs {
+                                    rel,
+                                    e,
+                                    offset: start,
+                                    max_parts: holders,
+                                    parts_out: &mut list.parts,
+                                    n_out: &mut list.nparts,
+                                    highest_out: &mut list.highest,
+                                    reads_out: &mut reads,
+                                },
                             )?;
                             left -= left.min(reads);
                             (reads, true)

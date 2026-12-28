@@ -136,17 +136,30 @@ pub struct ScheduleRunPlan {
     pub use_sort: bool,
 }
 
+#[derive(Debug)]
+pub struct PlanScheduleRunArgs {
+    pub nparts: i32,
+    pub split: u64,
+    pub planned: i32,
+    pub more: bool,
+    pub locked: bool,
+    pub in_parallel: bool,
+    pub unordered: bool,
+    pub has_whole: bool,
+}
 /// Computes whether the schedule runs, its target `derived_state`, parallel worker count,
 /// and whether output uses block-sort (`sift_derived_schedule` & `run_schedule`).
 pub fn plan_schedule_run(
-    nparts: i32,
-    split: u64,
-    planned: i32,
-    more: bool,
-    locked: bool,
-    in_parallel: bool,
-    unordered: bool,
-    has_whole: bool,
+    PlanScheduleRunArgs {
+        nparts,
+        split,
+        planned,
+        more,
+        locked,
+        in_parallel,
+        unordered,
+        has_whole,
+    }: PlanScheduleRunArgs,
 ) -> ScheduleRunPlan {
     let parallel_range = nparts == 1 && split > 1 && planned > 0;
     let scheduled = more || (nparts > 0 && !parallel_range);

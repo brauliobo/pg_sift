@@ -35,7 +35,7 @@ unsafe fn gb_lower(
                 &raw mut out,
                 err,
             ))?;
-            return Ok(out as c_int);
+            return Ok(out as i32);
         }
         let n = t.ngb;
         if pos >= n || (*t.gb.add(pos as usize)).gid >= target {
@@ -143,12 +143,7 @@ unsafe fn lbcur_ub(
             }
             let bb = term_blk_bounds(seg, has_live_bounds, t.post_off, gid, &b.blk_bound);
             if c.nterms == 1 {
-                ub_accum(
-                    ub.as_mut_ptr(),
-                    bb.as_ptr(),
-                    t.ubw,
-                    SIFT_BLKS_PER_SB as c_int,
-                );
+                ub_accum(ub.as_mut_ptr(), bb.as_ptr(), t.ubw, SIFT_BLKS_PER_SB as i32);
                 return Ok(ub);
             }
             crate::rank_bounds::units::ub_accum_max(&mut ub, &bb, t.ubw);
@@ -192,7 +187,7 @@ fn leaf_required(p: &CSiftPlan, leaf: usize) -> bool {
         let root = &*p.root;
         for i in 0..(root.nchild as usize) {
             let ch = &*(*root.child.add(i));
-            if ch.kind == EN_LEAF && ch.leaf == leaf as c_int {
+            if ch.kind == EN_LEAF && ch.leaf == leaf as i32 {
                 return true;
             }
         }
@@ -246,7 +241,7 @@ fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
             }
         }
         UnitStream {
-            s: rs.s,
+            _s: rs.s,
             seed: Vec::new(),
             seed_i: 0,
             cur,
@@ -322,7 +317,7 @@ unsafe fn lbcur_skip_windows(
                         if (other_max + f64::from(t.ubw * (wm as f32))) * slack > f64::from(theta) {
                             break;
                         }
-                        pos = (((wi + 1) * SIFT_POST_WINDOW as u32) as c_int).min(t.ngb);
+                        pos = (((wi + 1) * SIFT_POST_WINDOW as u32) as i32).min(t.ngb);
                         skipped += 1;
                     }
                     c.tpos[i] = pos;
@@ -633,7 +628,7 @@ pub(crate) unsafe fn rank_seed_units_rs(
             let lo = wi * SIFT_POST_WINDOW as u32;
             let hi = (lo + SIFT_POST_WINDOW as u32).min(t.ngb as u32);
             for g in lo..hi {
-                let b = &*rank_group_bound(t, g as c_int, err)?;
+                let b = &*rank_group_bound(t, g as i32, err)?;
                 push_seed(
                     &mut ent,
                     gb_seed_entry(seg, hlb, t, s, b.bound, b.gid, &b.blk_bound),
@@ -723,13 +718,13 @@ pub(crate) unsafe fn unit_stream_next_theta_rs(
                     return Ok(None);
                 }
                 while st.seed_i < st.seed.len()
-                    && (st.seed[st.seed_i].0 < s as c_int
-                        || (st.seed[st.seed_i].0 == s as c_int && st.seed[st.seed_i].1 < gid))
+                    && (st.seed[st.seed_i].0 < s as i32
+                        || (st.seed[st.seed_i].0 == s as i32 && st.seed[st.seed_i].1 < gid))
                 {
                     st.seed_i += 1;
                 }
                 let seeded = st.seed_i < st.seed.len()
-                    && st.seed[st.seed_i].0 == s as c_int
+                    && st.seed[st.seed_i].0 == s as i32
                     && st.seed[st.seed_i].1 == gid;
                 let made = if seeded {
                     None

@@ -15,7 +15,7 @@ use crate::seg_write::{CDICT_LOOKUP_MIN, ColSegWriter, segw_sw_pad8};
 use crate::table::col::dict_ser::{sift_cdict_blocks_extra, sift_cdict_serialize};
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::host_helpers::{host_free, si_append, si_reset};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostBufFile, SiftErrBuf};
@@ -199,7 +199,7 @@ pub(crate) fn segw_write_dicts(
             if !dptr.is_null() {
                 let uncached = segw_dict_uncached(w, c, 100);
                 (*dptr).scan = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && uncached;
-                (*dptr).leaf1 = (c + 1) as c_int;
+                (*dptr).leaf1 = (c + 1) as i32;
             }
         }
         if plan.blocks {

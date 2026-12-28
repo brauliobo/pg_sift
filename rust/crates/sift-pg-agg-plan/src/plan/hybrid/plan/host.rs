@@ -259,7 +259,6 @@ impl HybPlanHost for S1HybPlanHost {
         let skip = !has_quals && !rk && sbs && lim > 0;
         Ok((rk, sbs, k, skip))
     }
-    #[allow(clippy::too_many_arguments)]
     fn build_est_input(
         &mut self,
         is_table: bool,
@@ -351,7 +350,7 @@ impl HybPlanHost for S1HybPlanHost {
             if pg_fields::tag(col.cast_const()) == TAG_VAR
                 && pg_fields::tag(set.cast_const()) == TAG_PARAM
             {
-                let catt = ((pg_fields::var_info(col.cast_const()) >> 16) & 0xffff) as c_int;
+                let catt = ((pg_fields::var_info(col.cast_const()) >> 16) & 0xffff) as i32;
                 let ixl = hybrid::plan_shape(self.root, self.rel, self.out, self.rte, 0)?.3 as usize
                     as *mut PgList;
                 for k in 0..(pg_fields::length(ixl.cast_const()) as i64) {
@@ -536,7 +535,6 @@ impl HybPlanHost for S1HybPlanHost {
         let cheapest = min_path_cost(self.root, self.rel)?;
         Ok((ok, cheapest))
     }
-    #[allow(clippy::too_many_arguments)]
     fn emit_scan_path(
         &mut self,
         ch: &HybScanChoiceOut,
@@ -713,19 +711,19 @@ impl HybPlanHost for S1HybPlanHost {
             ch.total_cost,
             ch.groups,
         )?;
-        self.par_add_agg_path(
-            calc.rows,
-            calc.sel_bm25,
-            calc.reads_score,
-            calc.heap_blocks,
-            ch.par_dir,
-            ch.par_base_cost,
-            ch.groups,
+        self.par_add_agg_path(crate::plan::hybrid::plan::ParAddAggPathArgs {
+            e_rows: calc.rows,
+            e_sel_bm25: calc.sel_bm25,
+            e_reads_score: calc.reads_score,
+            e_heap_blocks: calc.heap_blocks,
+            dir: ch.par_dir,
+            cost: ch.par_base_cost,
+            groups: ch.groups,
             priv_base,
-            u64_p(exprs),
+            exprs: u64_p(exprs),
             atlist,
-            hv,
+            having: hv,
             ngroup,
-        )
+        })
     }
 }

@@ -9,7 +9,8 @@ pub(crate) use crate::f2::storage::tier::obj::{
     sift_tier_obj_build, sift_tier_obj_build_v2, sift_tier_obj_free,
 };
 pub(crate) use crate::f2::storage::tier::obj_parse::{
-    sift_tier_obj_parse_header, sift_tier_obj_parse_tail, sift_tier_obj_parse_v2_root,
+    SiftTierObjParseV2RootArgs, sift_tier_obj_parse_header, sift_tier_obj_parse_tail,
+    sift_tier_obj_parse_v2_root,
 };
 use crate::f2::storage::tier::prefetch::{CRemoteRange, RustTierPrefetch};
 use core::ffi::{c_char, c_int, c_void};
@@ -19,7 +20,6 @@ use sift_abi::SiftErrBuf;
 use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend, hex_encode};
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_OBJ_V2, SIFT_TIER_REMOTE_ONLY};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CRemoteIdxEntry {
@@ -112,8 +112,8 @@ pub struct CTierObj {
 const _: () = assert!(size_of::<CTierObj>() == 168);
 pub(crate) use crate::f2::storage::store::jsonb::cstr_str;
 use crate::f2::storage::tier::policy::op_dispatch::{
-    sift_r3_be_get_try, sift_r3_be_head_try, sift_r3_be_upload_try, sift_r3_tier_obj_digest_try,
-    sift_r3_tier_src_read_try,
+    SiftR3BeGetTryArgs, SiftR3BeUploadTryArgs, sift_r3_be_get_try, sift_r3_be_head_try,
+    sift_r3_be_upload_try, sift_r3_tier_obj_digest_try, sift_r3_tier_src_read_try,
 };
 #[inline]
 pub(crate) fn stream_base(r: &CTierRemote) -> u64 {
@@ -171,16 +171,16 @@ fn same_bytes(
             want.as_mut_ptr().cast()
         ))?;
         let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            sift_r3_be_get_try(
+            sift_r3_be_get_try(SiftR3BeGetTryArgs {
                 be,
                 key,
                 off,
-                n,
-                got.as_mut_ptr().cast(),
+                len: n,
+                dst: got.as_mut_ptr().cast(),
                 tier_err,
-                output,
-                eb,
-            )
+                rc_out: output,
+                err: eb,
+            })
         })?;
         if rc == SIFT_TIER_OK && want != got {
             rc = write_tier_err(
@@ -210,15 +210,18 @@ fn digest_stored(
             let mut eb = SiftErrBuf::default();
             let ist = sift_host_check_interrupts(&mut eb);
             sift_pg_base::pg::error::check_status(ist, &eb)?;
-            host_result!(sift_r3_be_get_try(
-                be,
-                key,
-                off,
-                n,
-                buf.as_mut_ptr().cast(),
-                tier_err,
-                &mut rc
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                sift_r3_be_get_try(SiftR3BeGetTryArgs {
+                    be,
+                    key,
+                    off,
+                    len: n,
+                    dst: buf.as_mut_ptr().cast(),
+                    tier_err,
+                    rc_out: &mut rc,
+                    err: __err,
+                })
+            })?;
             if rc != SIFT_TIER_OK {
                 break;
             }
@@ -375,16 +378,30 @@ fn verify_object(
         Ok(SIFT_TIER_OK)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTierUploadOptsArgs {
+    pub be: *mut CTierBackend,
+    pub key: *const c_char,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub policy_id: u32,
+    pub now: i64,
+    pub v2: bool,
+    pub rref: *mut SiftTierPartRefC,
+    pub tier_err: *mut SiftTierErrC,
+    pub rc_out: *mut c_int,
+}
 pub unsafe fn sift_rs_tier_upload_opts(
-    be: *mut CTierBackend,
-    key: *const c_char,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    policy_id: u32,
-    now: i64,
-    v2: bool,
-    rref: *mut SiftTierPartRefC,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
+    SiftRsTierUploadOptsArgs {
+        be,
+        key,
+        part,
+        policy_id,
+        now,
+        v2,
+        rref,
+        tier_err,
+        rc_out,
+    }: SiftRsTierUploadOptsArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         if !sift_tier_key_ok(key) {
@@ -433,19 +450,19 @@ pub unsafe fn sift_rs_tier_upload_opts(
             hex_buf[..64].copy_from_slice(hex.as_bytes());
         }
         let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-            sift_r3_be_upload_try(
+            sift_r3_be_upload_try(SiftR3BeUploadTryArgs {
                 be,
                 key,
-                &mut obj,
+                obj: &mut obj,
                 use_multipart,
-                hex_buf.as_ptr().cast(),
-                &mut crc,
-                sha.as_mut_ptr(),
-                &mut info,
+                sha_hex: hex_buf.as_ptr().cast(),
+                crc: &mut crc,
+                sha: sha.as_mut_ptr(),
+                info: &mut info,
                 tier_err,
-                output,
-                eb,
-            )
+                rc_out: output,
+                err: eb,
+            })
         })?;
         if rc == SIFT_TIER_OK {
             rc = check_stored(be, key, &obj, &info, crc, &sha, tier_err)?;
@@ -526,30 +543,33 @@ pub unsafe fn sift_rs_tier_check_object(
                 return Ok(());
             }
             let mut root = vec![0u8; root_len as usize];
-            host_result!(sift_r3_be_get_try(
-                be,
-                key,
-                root_off,
-                u64::from(root_len),
-                root.as_mut_ptr().cast(),
-                tier_err,
-                &mut rc
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                sift_r3_be_get_try(SiftR3BeGetTryArgs {
+                    be,
+                    key,
+                    off: root_off,
+                    len: u64::from(root_len),
+                    dst: root.as_mut_ptr().cast(),
+                    tier_err,
+                    rc_out: &mut rc,
+                    err: __err,
+                })
+            })?;
             let (mut image, mut rmeta) = (ptr::null_mut(), CRemoteRootMeta::default());
             let mut iranges: *mut CRemoteRange = ptr::null_mut();
             let mut rentries: *mut CRemoteIdxEntry = ptr::null_mut();
             if rc == SIFT_TIER_OK {
-                rc = sift_tier_obj_parse_v2_root(
-                    root.as_ptr().cast(),
-                    root_len,
-                    r as *const SiftTierPartRefC,
-                    &mut hdr,
-                    &mut image,
-                    (&raw mut rmeta).cast(),
-                    (&raw mut iranges).cast(),
-                    (&raw mut rentries).cast(),
-                    tier_err,
-                );
+                rc = sift_tier_obj_parse_v2_root(SiftTierObjParseV2RootArgs {
+                    buf: root.as_ptr().cast(),
+                    len: root_len,
+                    ref_p: r as *const SiftTierPartRefC,
+                    hdr: &mut hdr,
+                    image: &mut image,
+                    rmeta: (&raw mut rmeta).cast(),
+                    inline_ranges: (&raw mut iranges).cast(),
+                    root_entries: (&raw mut rentries).cast(),
+                    err: tier_err,
+                });
             }
             if rc == SIFT_TIER_OK {
                 rc = header_names_ref(&hdr, r, ks, tier_err);
@@ -574,15 +594,18 @@ pub unsafe fn sift_rs_tier_check_object(
                 return Ok(());
             }
             let mut first = [0u8; size_of::<SiftRemotePartHeaderC>()];
-            host_result!(sift_r3_be_get_try(
-                be,
-                key,
-                0,
-                hdr_sz,
-                first.as_mut_ptr().cast(),
-                tier_err,
-                &mut rc
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                sift_r3_be_get_try(SiftR3BeGetTryArgs {
+                    be,
+                    key,
+                    off: 0,
+                    len: hdr_sz,
+                    dst: first.as_mut_ptr().cast(),
+                    tier_err,
+                    rc_out: &mut rc,
+                    err: __err,
+                })
+            })?;
             if rc == SIFT_TIER_OK {
                 rc = sift_tier_obj_parse_header(first.as_ptr().cast(), &mut hdr, tier_err);
             }

@@ -35,7 +35,7 @@ pub unsafe extern "C" fn sift_bm25_unique_terms(
             buf[1..9].copy_from_slice(&key.to_be_bytes());
             buf.as_ptr().cast::<c_char>()
         });
-        let khash = sift_term_hash(key_ptr, SIFT_UNIQUE_TERM_BYTES as c_int);
+        let khash = sift_term_hash(key_ptr, SIFT_UNIQUE_TERM_BYTES as i32);
         let kentry = SiftTermFreq {
             term: key_ptr,
             len: SIFT_UNIQUE_TERM_BYTES as u16,
@@ -72,6 +72,6 @@ pub unsafe extern "C" fn sift_bm25_unique_terms(
             *dl = (*dl).max(1);
             *out = merged;
         }
-        (n + 1) as c_int
+        (n + 1) as i32
     }
 }

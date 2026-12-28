@@ -4,16 +4,29 @@ use crate::scope::store::pg::host_try_copy;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+pub(crate) struct SiftPgV3ProbePairsArgs<'a0, 'a1> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) cfg: *const c_void,
+    pub(crate) snap: *mut HostSnap,
+    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) fkeys: *const i64,
+    pub(crate) nfkeys: u32,
+    pub(crate) out: &'a0 mut *mut SiftScopePairMapC,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_v3_probe_pairs(
-    heap: *mut HostRel,
-    rel: *mut HostRel,
-    cfg: *const c_void,
-    snap: *mut HostSnap,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    fkeys: *const i64,
-    nfkeys: u32,
-    out: &mut *mut SiftScopePairMapC,
-    err: &mut SiftErrBuf,
+    SiftPgV3ProbePairsArgs {
+        heap,
+        rel,
+        cfg,
+        snap,
+        km,
+        fkeys,
+        nfkeys,
+        out,
+        err,
+    }: SiftPgV3ProbePairsArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
@@ -78,15 +91,27 @@ pub(crate) unsafe fn sift_pg_v3_range_resume_start(
         })
     }
 }
+pub(crate) struct SiftPgV3CheckpointChangesArgs<'a0, 'a1> {
+    pub(crate) ow: *mut c_void,
+    pub(crate) h: *mut c_void,
+    pub(crate) cfg: *const c_void,
+    pub(crate) old: *const c_void,
+    pub(crate) sn: *mut HostSnap,
+    pub(crate) d: *mut c_void,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_v3_checkpoint_changes(
-    ow: *mut c_void,
-    h: *mut c_void,
-    cfg: *const c_void,
-    old: *const c_void,
-    sn: *mut HostSnap,
-    d: *mut c_void,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgV3CheckpointChangesArgs {
+        ow,
+        h,
+        cfg,
+        old,
+        sn,
+        d,
+        ok_out,
+        err,
+    }: SiftPgV3CheckpointChangesArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;

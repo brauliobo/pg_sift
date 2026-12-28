@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_granule_prepare_dicts(v: *mut CGranuleView, want: 
                 SIFT_CENC_STR_FSST => SIFT_DICT_KIND_FSST,
                 _ => SIFT_DICT_KIND_ZSTD,
             };
-            let _ = sift_granule_part_dict(vr, (c - 1) as c_int, i32::from(kind));
+            let _ = sift_granule_part_dict(vr, (c - 1) as i32, i32::from(kind));
         }
         vr.dicts = sift_f2d_gran_part_dicts_of(vr.dict_part);
         vr.load_dict = None;
@@ -277,7 +277,7 @@ pub unsafe fn sift_rs_granule_ints(
         let ist = sift_f2d_gran_chunk_ints_try(cr, 0, cr.nnonnull, out);
         if ist.is_ok() {
             for i in (0..(cr.nrows as usize)).rev() {
-                let valid = chunk_row_valid(cr, i as c_int);
+                let valid = chunk_row_valid(cr, i as i32);
                 *isnull.add(i) = !valid;
                 if valid {
                     k -= 1;
@@ -354,7 +354,7 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
             let r = sift_pg_base::host_result!(sel_fn(
                 cr,
                 idx.as_ptr(),
-                idx.len() as c_int,
+                idx.len() as i32,
                 vals.as_mut_ptr()
             ));
             if r.is_ok() {
@@ -429,7 +429,7 @@ pub unsafe fn sift_rs_granule_f8(
         if res.is_ok() {
             let mut k = 0usize;
             for i in 0..(cr.nrows as usize) {
-                let valid = chunk_row_valid(cr, i as c_int);
+                let valid = chunk_row_valid(cr, i as i32);
                 *isnull.add(i) = !valid;
                 *out.add(i) = if valid {
                     let val = vals[k];

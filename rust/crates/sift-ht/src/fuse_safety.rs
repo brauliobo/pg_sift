@@ -247,7 +247,6 @@ pub trait FuseSafetyHost {
     ) -> Result<bool, SiftError>;
     fn probe_recordset_pair(&mut self) -> Result<Option<(FuseElemIr, FuseElemIr)>, SiftError>;
     fn probe_recordset_exact(&mut self, leaves: &[i32]) -> Result<bool, SiftError>;
-    #[allow(clippy::type_complexity)]
     fn const_param_sets(&mut self) -> Result<(Vec<u32>, Vec<Vec<u32>>, Vec<Vec<u32>>), SiftError>;
 }
 

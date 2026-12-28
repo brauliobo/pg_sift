@@ -33,6 +33,7 @@ pub struct CSiftDimStrVec {
     pub max_items: u32,
     pub pad: u32,
 }
+sift_pg_base::from_zeros!(CSiftDimStrVec);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeDimDesc {
@@ -55,6 +56,7 @@ pub struct CSiftDimCand {
     pub ndict: u32,
     pub dict: *mut CSiftDimStrItem,
 }
+sift_pg_base::from_zeros!(CSiftDimCand);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeDimPlan {

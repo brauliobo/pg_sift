@@ -12,12 +12,12 @@ use crate::host::{
     SiftDerivedRecord, sift_preagg_copy_sketches, sift_preagg_distinct_unpack,
     sift_preagg_v2_assemble,
 };
-use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const F2T_PREAGG_MAX_CUBES: usize = 16;
 const F2T_PREAGG_MAX_SKETCHES: usize = 16;
 const F2T_PREAGG_V2_MAX_DIMS: usize = 4;
@@ -59,6 +59,7 @@ struct CPreaggCubeDescV2 {
     pad: [u8; 4],
     bin_cut: [f64; 2],
 }
+sift_pg_base::from_zeros!(CPreaggCubeDescV2);
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CPreaggGroupHdrV2 {
@@ -211,7 +212,7 @@ where
             .collect();
         let mut nlen = 0u64;
         let repacked = sift_preagg_v2_assemble(
-            ncubes as c_int,
+            ncubes as i32,
             cds.as_ptr(),
             sketches.as_ptr(),
             h.ngranules,
@@ -329,7 +330,7 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
         let (old_ver, new_ver) = (hdr.version, hdr.version - 3);
         let (ncubes, ngran) = (hdr.ncubes as usize, hdr.ngranules as usize);
         let cds = read_cube_descs(sec, hdr.cubes_off, ncubes);
-        let mut v2cd: Vec<CPreaggCubeDescV2> = vec![zeroed(); ncubes];
+        let mut v2cd: Vec<CPreaggCubeDescV2> = vec![FromZeros::new_zeroed(); ncubes];
         let mut cells: Vec<CPartBuf> = vec![
             CPartBuf {
                 data: ptr::null_mut(),
@@ -521,7 +522,7 @@ pub(super) fn preagg_wire_op(
             let pid = derived_part_id(rel)?;
             if inspect_only {
                 for i in 0..ledger.n {
-                    let mut rec: SiftDerivedRecord = zeroed();
+                    let mut rec: SiftDerivedRecord = FromZeros::new_zeroed();
                     let mut gc = F2tCall::default().p(0, (&raw const ledger).cast_mut());
                     gc.i[0] = i64::from(i);
                     gc.p[1] = (&raw mut rec).cast();
@@ -543,15 +544,16 @@ pub(super) fn preagg_wire_op(
                 return Err(err_msg("derived preagg index has no SEC_PREAGG part"));
             }
             let mut next = ledger;
-            let mut next_recs: Vec<SiftDerivedRecord> = vec![zeroed(); (ledger.n.max(1)) as usize];
+            let mut next_recs: Vec<SiftDerivedRecord> =
+                vec![FromZeros::new_zeroed(); (ledger.n.max(1)) as usize];
             next.records = next_recs.as_mut_ptr();
             next.header.total_derived_bytes = 0;
             next.total_slack_bytes = 0;
-            let mut guard: CSiftUncommittedGuard = zeroed();
+            let mut guard: CSiftUncommittedGuard = FromZeros::new_zeroed();
             let (mut old_ver, mut new_ver, mut rewritten) = (0u16, 0u16, 0i32);
             let mut eb = SiftErrBuf::default();
             for i in 0..ledger.n {
-                let mut rec: SiftDerivedRecord = zeroed();
+                let mut rec: SiftDerivedRecord = FromZeros::new_zeroed();
                 let mut gc = F2tCall::default().p(0, (&raw const ledger).cast_mut());
                 gc.i[0] = i64::from(i);
                 gc.p[1] = (&raw mut rec).cast();
@@ -588,9 +590,16 @@ pub(super) fn preagg_wire_op(
                     }
                 }
                 if changed {
-                    let npd = write_rewritten_part(
-                        rel, pid, pd.level, &hdr, pd.min_xid, pd.max_xid, secdir, &sec_bufs,
-                    )?;
+                    let npd = write_rewritten_part(WriteRewrittenPartArgs {
+                        rel,
+                        part_id: pid,
+                        level: pd.level,
+                        hdr: &hdr,
+                        min_xid: pd.min_xid,
+                        max_xid: pd.max_xid,
+                        secdir,
+                        sec_bufs: &sec_bufs,
+                    })?;
                     ptr::copy_nonoverlapping(
                         (&raw const npd).cast::<u8>(),
                         (&raw mut rec.part).cast::<u8>(),

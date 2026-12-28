@@ -147,15 +147,28 @@ pub unsafe fn sift_rs_dw_drop(w: *mut RsDictWriter) {
         drop(unsafe { Box::from_raw(w) });
     }
 }
+#[derive(Debug)]
+pub struct SiftRsDwAddArgs<'a0> {
+    pub w: *mut RsDictWriter,
+    pub ctx: *mut c_void,
+    pub ops: &'a0 SiftDictWriteOps,
+    pub term: *const c_char,
+    pub len: c_int,
+    pub info: *const SiftTermInfo,
+    pub dict_max: u64,
+    pub max_block_bytes: u32,
+}
 pub unsafe fn sift_rs_dw_add(
-    w: *mut RsDictWriter,
-    ctx: *mut c_void,
-    ops: &SiftDictWriteOps,
-    term: *const c_char,
-    len: c_int,
-    info: *const SiftTermInfo,
-    dict_max: u64,
-    max_block_bytes: u32,
+    SiftRsDwAddArgs {
+        w,
+        ctx,
+        ops,
+        term,
+        len,
+        info,
+        dict_max,
+        max_block_bytes,
+    }: SiftRsDwAddArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (wr, ops_v, inf, tbytes) = (
@@ -177,18 +190,32 @@ pub unsafe fn sift_rs_dw_add(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsDwFinishArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub w: *mut RsDictWriter,
+    pub ctx: *mut c_void,
+    pub ops: *const SiftDictWriteOps,
+    pub max_block_bytes: u32,
+    pub nterms_out: &'a0 mut u64,
+    pub nslots_out: &'a1 mut u32,
+    pub dict_len_out: &'a2 mut u64,
+    pub idx_len_out: &'a3 mut u64,
+    pub root_ptr_out: &'a4 mut *const u64,
+    pub root_n_out: &'a5 mut u32,
+}
 pub unsafe fn sift_rs_dw_finish(
-    w: *mut RsDictWriter,
-    ctx: *mut c_void,
-    ops: *const SiftDictWriteOps,
-    max_block_bytes: u32,
-    nterms_out: &mut u64,
-    nslots_out: &mut u32,
-    dict_len_out: &mut u64,
-    idx_len_out: &mut u64,
-    root_ptr_out: &mut *const u64,
-    root_n_out: &mut u32,
+    SiftRsDwFinishArgs {
+        w,
+        ctx,
+        ops,
+        max_block_bytes,
+        nterms_out,
+        nslots_out,
+        dict_len_out,
+        idx_len_out,
+        root_ptr_out,
+        root_n_out,
+    }: SiftRsDwFinishArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (wr, ops_v) = (&mut (*w).0, *ops);
@@ -207,20 +234,36 @@ pub fn sift_rs_dw_nterms(w: &RsDictWriter) -> u64 {
     w.0.nterms
 }
 /* ---- Reader & Iterator exports ---- */
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsDrOpenArgs<'a0> {
+    pub ctx: *mut c_void,
+    pub ops: &'a0 SiftDictReadOps,
+    pub dict_off: u64,
+    pub dict_len: u64,
+    pub idx_off: u64,
+    pub idx_len: u64,
+    pub root_off: u64,
+    pub nroot: u32,
+    pub nterms: u64,
+    pub fmt64: bool,
+    pub stream_end: u64,
+    pub out: *mut *mut RsDictReader,
+}
 pub unsafe fn sift_rs_dr_open(
-    ctx: *mut c_void,
-    ops: &SiftDictReadOps,
-    dict_off: u64,
-    dict_len: u64,
-    idx_off: u64,
-    idx_len: u64,
-    root_off: u64,
-    nroot: u32,
-    nterms: u64,
-    fmt64: bool,
-    stream_end: u64,
-    out: *mut *mut RsDictReader,
+    SiftRsDrOpenArgs {
+        ctx,
+        ops,
+        dict_off,
+        dict_len,
+        idx_off,
+        idx_len,
+        root_off,
+        nroot,
+        nterms,
+        fmt64,
+        stream_end,
+        out,
+    }: SiftRsDrOpenArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ops_v = *ops;
@@ -307,7 +350,7 @@ pub unsafe fn sift_rs_dr_samples(
             let st = cb(
                 visit_arg,
                 t.as_ptr().cast::<c_char>(),
-                t.len() as c_int,
+                t.len() as i32,
                 post,
                 cnt,
                 &mut eb,
@@ -319,15 +362,15 @@ pub unsafe fn sift_rs_dr_samples(
         })
     }
 }
-pub unsafe fn sift_rs_dr_visit_block(
-    d: *const RsDictReader,
-    ctx: *mut c_void,
-    ops: &SiftDictReadOps,
-    block_id: u64,
-    match_try: Option<
+pub struct SiftRsDrVisitBlockArgs<'a0, 'a1> {
+    pub d: *const RsDictReader,
+    pub ctx: *mut c_void,
+    pub ops: &'a0 SiftDictReadOps,
+    pub block_id: u64,
+    pub match_try: Option<
         unsafe fn(*mut c_void, *const c_char, c_int, *mut bool, *mut SiftErrBuf) -> SiftStatus,
     >,
-    visit_try: Option<
+    pub visit_try: Option<
         unsafe fn(
             *mut c_void,
             *const c_char,
@@ -337,9 +380,28 @@ pub unsafe fn sift_rs_dr_visit_block(
             *mut SiftErrBuf,
         ) -> SiftStatus,
     >,
-    cb_arg: *mut c_void,
-    cont_out: &mut bool,
-    err: *mut SiftErrBuf,
+    pub cb_arg: *mut c_void,
+    pub cont_out: &'a1 mut bool,
+    pub err: *mut SiftErrBuf,
+}
+impl core::fmt::Debug for SiftRsDrVisitBlockArgs<'_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsDrVisitBlockArgs")
+            .finish_non_exhaustive()
+    }
+}
+pub unsafe fn sift_rs_dr_visit_block(
+    SiftRsDrVisitBlockArgs {
+        d,
+        ctx,
+        ops,
+        block_id,
+        match_try,
+        visit_try,
+        cb_arg,
+        cont_out,
+        err,
+    }: SiftRsDrVisitBlockArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -357,7 +419,7 @@ pub unsafe fn sift_rs_dr_visit_block(
                     let st = mcb(
                         cb_arg,
                         t.as_ptr().cast::<c_char>(),
-                        t.len() as c_int,
+                        t.len() as i32,
                         &mut ok,
                         &mut eb,
                     );
@@ -372,7 +434,7 @@ pub unsafe fn sift_rs_dr_visit_block(
                     let st = vcb(
                         cb_arg,
                         t.as_ptr().cast::<c_char>(),
-                        t.len() as c_int,
+                        t.len() as i32,
                         &info,
                         &mut keep,
                         &mut eb,
@@ -415,15 +477,14 @@ pub unsafe fn sift_rs_di_drop(it: *mut RsDictIter) {
         drop(unsafe { Box::from_raw(it) });
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_di_next(
-    it: *mut RsDictIter,
-    d: *mut RsDictReader,
-    ctx: *mut c_void,
-    ops: &SiftDictReadOps,
-    hi: *const c_char,
-    hilen: c_int,
-    skip_try: Option<
+pub struct SiftRsDiNextArgs<'a0> {
+    pub it: *mut RsDictIter,
+    pub d: *mut RsDictReader,
+    pub ctx: *mut c_void,
+    pub ops: &'a0 SiftDictReadOps,
+    pub hi: *const c_char,
+    pub hilen: c_int,
+    pub skip_try: Option<
         unsafe extern "C" fn(
             *mut c_void,
             *const c_char,
@@ -434,11 +495,32 @@ pub unsafe fn sift_rs_di_next(
             *mut SiftErrBuf,
         ) -> SiftStatus,
     >,
-    skip_arg: *mut c_void,
-    term_out: *mut *const c_char,
-    len_out: *mut c_int,
-    info_out: *mut SiftTermInfo,
-    has_out: *mut bool,
+    pub skip_arg: *mut c_void,
+    pub term_out: *mut *const c_char,
+    pub len_out: *mut c_int,
+    pub info_out: *mut SiftTermInfo,
+    pub has_out: *mut bool,
+}
+impl core::fmt::Debug for SiftRsDiNextArgs<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsDiNextArgs").finish_non_exhaustive()
+    }
+}
+pub unsafe fn sift_rs_di_next(
+    SiftRsDiNextArgs {
+        it,
+        d,
+        ctx,
+        ops,
+        hi,
+        hilen,
+        skip_try,
+        skip_arg,
+        term_out,
+        len_out,
+        info_out,
+        has_out,
+    }: SiftRsDiNextArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (itr, dr, ops_v) = (&mut (*it).0, &mut (*d).0, *ops);
@@ -460,7 +542,7 @@ pub unsafe fn sift_rs_di_next(
                     let st = scb(
                         skip_arg,
                         t.as_ptr().cast::<c_char>(),
-                        t.len() as c_int,
+                        t.len() as i32,
                         &mut next_p,
                         &mut next_len,
                         &mut did_skip,
@@ -488,7 +570,7 @@ pub unsafe fn sift_rs_di_next(
             Some(entry) => {
                 *info_out = entry_to_c(&entry, &itr.blk_buf);
                 *term_out = itr.term_buf.as_ptr().cast::<c_char>();
-                *len_out = itr.term_len as c_int;
+                *len_out = itr.term_len as i32;
                 *has_out = true;
             }
             None => *has_out = false,
@@ -526,7 +608,7 @@ fn write_opt_cstr(opt: Option<&[u8]>, ptr_out: *mut *const c_char, len_out: &mut
         match opt {
             Some(s) => {
                 *ptr_out = s.as_ptr().cast::<c_char>();
-                *len_out = s.len() as c_int;
+                *len_out = s.len() as i32;
             }
             None => {
                 *ptr_out = ptr::null();
@@ -566,7 +648,7 @@ pub unsafe fn sift_rs_tm_strip(
         match tm.strip_for_match(tbytes) {
             Some(s) => {
                 *stripped_out = s.as_ptr().cast::<c_char>();
-                *slen_out = s.len() as c_int;
+                *slen_out = s.len() as i32;
                 true
             }
             None => false,

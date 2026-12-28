@@ -7,7 +7,9 @@ use crate::f2::manifest::mf::rt_write::manifest_commit_many_inner;
 use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_page_cat_rs;
-use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC, sift_f2s3_pack_match_swap_rs};
+use crate::f2::storage::root::maint::pack::{
+    PackCand, PackGroupC, SiftF2s3PackMatchSwapRsArgs, sift_f2s3_pack_match_swap_rs,
+};
 use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -18,6 +20,7 @@ use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 const SIFT_PART_PACK_SLOT_MASK: u16 = 0xF << SIFT_PART_PACK_SLOT_SHIFT;
 struct PackLocksGuard {
     rel: *mut HostRel,
@@ -68,7 +71,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
             }
             let mut items: Vec<crate::f2::storage::abi::base::CPackItem> = Vec::with_capacity(nu);
             for i in 0..nu {
-                let mut it: crate::f2::storage::abi::base::CPackItem = core::mem::zeroed();
+                let mut it: crate::f2::storage::abi::base::CPackItem = FromZeros::new_zeroed();
                 let cand = &*cands.add(i);
                 crate::f2::storage::part::packed::sift_rs_pack_item(
                     rel,
@@ -143,16 +146,16 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 let mut si = [0i32; SIFT_PACKED_MAX_SLOTS];
                 let mut li = [0i32; SIFT_PACKED_MAX_SLOTS];
                 let mut rb = [INVALID_BLOCK_NUMBER; SIFT_PACKED_MAX_SLOTS];
-                let k = sift_f2s3_pack_match_swap_rs(
-                    cands,
-                    grp.slots.as_ptr(),
-                    grp.n,
-                    parts.cast(),
+                let k = sift_f2s3_pack_match_swap_rs(SiftF2s3PackMatchSwapRsArgs {
+                    c: cands,
+                    slots: grp.slots.as_ptr(),
+                    n: grp.n,
+                    parts: parts.cast(),
                     np,
-                    si.as_mut_ptr(),
-                    li.as_mut_ptr(),
-                    rb.as_mut_ptr(),
-                ) as usize;
+                    out_slot_idx: si.as_mut_ptr(),
+                    out_live_idx: li.as_mut_ptr(),
+                    out_rel_blk: rb.as_mut_ptr(),
+                }) as usize;
                 let r0 = nrel;
                 for m in 0..k {
                     let pd = *parts.add(li[m] as usize);
@@ -193,7 +196,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                         crate::f2::storage::part::packed::sift_rs_pack_write(
                             rel,
                             items.as_ptr().add(i),
-                            (end - i) as c_int,
+                            (end - i) as i32,
                             &mut blk,
                         )?;
                         host_result!(f2e_pack_track(guard_ptr, blk))?;
@@ -218,14 +221,14 @@ pub(super) unsafe fn pack_commit_batch_rs(
                         key_lo: ents[gi].key_lo.as_ptr(),
                         update_parts: upd.as_ptr().add(uoff),
                         expect_parts: exp.as_ptr().add(uoff),
-                        nupdate: k as c_int,
+                        nupdate: k as i32,
                         release: rext.as_ptr().add(r0),
-                        nrelease: nr as c_int,
+                        nrelease: nr as i32,
                         committed: &raw mut comm,
                         ..CSiftManifestEdit::default()
                     });
                 }
-                manifest_commit_many_inner(rel, eds.as_ptr(), eds.len() as c_int)?;
+                manifest_commit_many_inner(rel, eds.as_ptr(), eds.len() as i32)?;
                 lg.comm = true;
                 host_result!(f2e_pack_publish(
                     rel,
@@ -233,7 +236,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                     (nrel as u64) + sift_owner_stats.retired.saturating_sub(before_ret)
                 ))?;
             }
-            *swapped_out = nupd as c_int;
+            *swapped_out = nupd as i32;
             Ok(())
         })
     }
@@ -360,7 +363,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
             for g in 0..(*part).hdr.ngranules {
                 sift_pg_base::pg::check_interrupts()?;
                 let mut gd = CGranuleDesc::default();
-                let mut v: CGranuleView = core::mem::zeroed();
+                let mut v: CGranuleView = FromZeros::new_zeroed();
                 crate::f2::storage::root::check::prims::read_open_granule_inner(
                     rel,
                     part,
@@ -375,12 +378,12 @@ pub(super) unsafe fn insp_gran_exact_rs(
                     let mut ch = CChunk::default();
                     crate::f2::storage::granule::dec::exports::sift_r3_chunk_open(
                         (&raw const v),
-                        i as c_int,
+                        i as i32,
                         (&raw mut ch),
                     )?;
                     let clen = u64::from((*ch.ref_).len);
                     chs += clen;
-                    if i >= 1 && (i as c_int) <= nleaf {
+                    if i >= 1 && (i as i32) <= nleaf {
                         *leaf.add(i - 1) += clen;
                     } else {
                         let excl = u64::from(ptr::read((&raw const ch._f48).cast::<u32>()));

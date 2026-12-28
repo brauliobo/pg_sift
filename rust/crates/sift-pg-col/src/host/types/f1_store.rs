@@ -352,6 +352,7 @@ pub struct SiftCWbufHintC {
     pub ref_gen: u64,
     pub format: u16,
 }
+sift_pg_base::from_zeros!(SiftCWbufHintC);
 /// Fixed header prefix of `PaggHeader` (32 bytes; flexible `lagg_off[]` follows).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

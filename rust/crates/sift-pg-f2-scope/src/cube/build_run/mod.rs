@@ -48,9 +48,10 @@ use crate::f2::cube::route::sift_rs_f2a_homes_init;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc, set_err};
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 const KEYS_INIT: u32 = 64;
 const RUN_POOL_BLK: u32 = 32 * 1024;
 const RING_ADAPT_KEYS: u32 = 16;
@@ -78,6 +79,7 @@ struct RawKey {
     has_excl: bool,
     pad0: u8,
 }
+sift_pg_base::from_zeros!(RawKey);
 #[derive(Debug)]
 pub struct RawCursors {
     sec: SiftScopeSectionC,
@@ -396,10 +398,10 @@ pub unsafe fn sift_rs_f2a_scope_ring_depth(
     nkeys: u32,
     ring: u32,
 ) -> u32 {
-    let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
+    let mut sp: SiftBuildSpecSnapC = FromZeros::new_zeroed();
     let sp = unsafe {
-        sift_f2a_bld_spec_snap(spec, sp.as_mut_ptr());
-        sp.assume_init()
+        sift_f2a_bld_spec_snap(spec, &raw mut sp);
+        sp
     };
     if sp.topk != 0 {
         return u32::from(sp.topk);
@@ -495,5 +497,5 @@ pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: &crate::cube::abi::RustScopeBuil
 /* ---- Key record serialization & folding ---- */
 pub(crate) mod codec;
 pub(crate) mod merge;
-use codec::{fold_key, fold_key_body, put_key, rd_bytes};
+use codec::{FoldKeyArgs, FoldKeyBodyArgs, fold_key, fold_key_body, put_key, rd_bytes};
 pub use merge::*;

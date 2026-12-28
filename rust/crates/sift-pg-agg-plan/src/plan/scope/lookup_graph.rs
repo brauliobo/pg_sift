@@ -26,7 +26,7 @@ pub unsafe fn sift_agg_scope_lookup_out_col(p: *const CScopePlan, n: *const c_vo
         let lgs = unsafe { opt_slice(plan.spec.lookup_groups, ng) };
         for (i, lg) in lgs.iter().enumerate() {
             if expr_eq(n.cast_mut(), lg.expr)? {
-                col = i as c_int;
+                col = i as i32;
                 break;
             }
         }
@@ -62,16 +62,16 @@ pub unsafe fn sift_agg_scope_compile_lookups(p: *mut CScopePlan) -> bool {
                     fact_idx_col: fcol,
                 };
             }
-            if !compile_lookup_keys(
-                plan.spec.map_each,
-                plan.layout.member_col,
-                plan.layout.has_entity_month,
-                plan.layout.has_dsets,
-                &dims,
-                &kin[..nk],
-                &mut plan.spec.dim_mask,
-                &mut kout[..nk],
-            ) {
+            if !compile_lookup_keys(sift_scope_plan::lookup::CompileLookupKeysArgs {
+                map_each: plan.spec.map_each,
+                member_col: plan.layout.member_col,
+                has_entity_month: plan.layout.has_entity_month,
+                has_dsets: plan.layout.has_dsets,
+                dims: &dims,
+                in_keys: &kin[..nk],
+                dim_mask: &mut plan.spec.dim_mask,
+                out_keys: &mut kout[..nk],
+            }) {
                 return Ok(());
             }
             let lk = &mut unsafe { opt_slice_mut(plan.spec.lookups, n) }[k];
@@ -119,24 +119,24 @@ pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
         let cols = unsafe { opt_slice(plan.spec.col, ncols) };
         let has_keys_col = cols.contains(&-3);
         let whole = unsafe { sift_agg_scope_windows_whole_units(p) };
-        ok = finalize_lookups(
-            plan.spec.nlookups,
-            !plan.leaf.is_null(),
+        ok = finalize_lookups(sift_scope_plan::lookup::FinalizeLookupsArgs {
+            nlookups: plan.spec.nlookups,
+            has_leaf: !plan.leaf.is_null(),
             has_member,
-            plan.spec.by_member,
-            plan.layout.has_entity_month,
-            plan.layout.has_dsets,
-            plan.spec.key_given,
-            plan.spec.key_array,
-            plan.spec.by_key,
-            plan.spec.nkey_rel_groups,
-            plan.spec.by_month,
-            grain,
-            whole,
-            &kinds,
-            &fclauses,
+            by_member: plan.spec.by_member,
+            has_entity_month: plan.layout.has_entity_month,
+            has_dsets: plan.layout.has_dsets,
+            key_given: plan.spec.key_given,
+            key_array: plan.spec.key_array,
+            by_key: plan.spec.by_key,
+            nkey_rel_groups: plan.spec.nkey_rel_groups,
+            by_month: plan.spec.by_month,
+            month_grain: grain,
+            windows_whole_units: whole,
+            agg_kinds: &kinds,
+            agg_fclauses: &fclauses,
             has_keys_col,
-        );
+        });
         Ok(())
     })();
     ok
@@ -156,7 +156,7 @@ pub unsafe fn sift_agg_scope_lookup_cost(p: *const CScopePlan, out_rows: f64) ->
         let mut rrs = Vec::with_capacity(n);
         let mut nks = Vec::with_capacity(n);
         for (k, lr) in lrs.iter().enumerate() {
-            let (dc, rr) = lookup_rel_cost_rows(p, k as c_int)?;
+            let (dc, rr) = lookup_rel_cost_rows(p, k as i32)?;
             dcs.push(dc);
             rrs.push(rr);
             nks.push(lr.nkeys);
@@ -222,7 +222,7 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
         let existing = unsafe { opt_slice(plan.spec.lookup_groups, ng) };
         for (i, lg) in existing.iter().enumerate() {
             if expr_eq(lg.expr, e)? {
-                slot = i as c_int;
+                slot = i as i32;
                 return Ok(());
             }
         }

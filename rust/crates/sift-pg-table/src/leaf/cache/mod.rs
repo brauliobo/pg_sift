@@ -1,11 +1,13 @@
 use crate::common::SyncCacheKind;
 use crate::host::sift_part_appends;
+use sift_pg_base::zero::FromZeros;
 mod gcache;
 use crate::cd::api_io::CSiftColDeltaDiskReader;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::cd::watch::{
-    CSiftColDeltaWatchRead, sift_col_delta_watch_release, sift_rs_col_delta_watch_matches_fields,
-    sift_rs_col_delta_watch_set, sift_rs_walk_reverse_run, sift_rs_watch_read_run,
+    CSiftColDeltaWatchRead, SiftRsWatchReadRunArgs, sift_col_delta_watch_release,
+    sift_rs_col_delta_watch_matches_fields, sift_rs_col_delta_watch_set, sift_rs_walk_reverse_run,
+    sift_rs_watch_read_run,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::col_delta_abi::CSiftColDeltaWatch;
@@ -50,7 +52,7 @@ use crate::types::{
 };
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::ffi::CRelFileLocator;
@@ -452,18 +454,32 @@ pub unsafe fn cc_adopt_cached(cx: *mut HostMemCtx) {
         sift_cache_resync_context(cx);
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct CcRelInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub rel: *mut HostRel,
+    pub entry: *const c_void,
+    pub loc_out: &'a0 mut RelFileLocator,
+    pub rh_out: &'a1 mut u32,
+    pub pid_out: &'a2 mut u64,
+    pub mg_out: &'a3 mut u64,
+    pub rec_out: &'a4 mut bool,
+    pub tb_out: &'a5 mut bool,
+    pub blk_out: &'a6 mut u32,
+    pub app_out: &'a7 mut u64,
+}
 pub unsafe fn cc_rel_info(
-    rel: *mut HostRel,
-    entry: *const c_void,
-    loc_out: &mut RelFileLocator,
-    rh_out: &mut u32,
-    pid_out: &mut u64,
-    mg_out: &mut u64,
-    rec_out: &mut bool,
-    tb_out: &mut bool,
-    blk_out: &mut u32,
-    app_out: &mut u64,
+    CcRelInfoArgs {
+        rel,
+        entry,
+        loc_out,
+        rh_out,
+        pid_out,
+        mg_out,
+        rec_out,
+        tb_out,
+        blk_out,
+        app_out,
+    }: CcRelInfoArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         let (mut cloc, mut flags) = (CRelFileLocator::default(), 0u8);
@@ -499,7 +515,7 @@ pub unsafe fn cc_read_pd_head_try(
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut tv: CSiftPartTailView = zeroed();
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         let ent = &*entry.cast::<SiftPartitionEntry>();
         if ver != 0 {
             part_tail_read_captured_inner(rel, ent, ver, &mut *ptr::from_mut(&mut tv))?;
@@ -530,15 +546,28 @@ pub unsafe fn cc_pd_set_probe_rel(log: *mut c_void, rel: *mut HostRel) {
         p.rel = rel;
     }
 }
+#[derive(Debug)]
+pub struct CcPdLoadTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub rel: *mut HostRel,
+    pub entry: *const c_void,
+    pub head: u32,
+    pub cx_out: &'a0 mut *mut HostMemCtx,
+    pub log_out: &'a1 mut *mut c_void,
+    pub stamp_out: &'a2 mut CPageStamp,
+    pub is_probe_out: &'a3 mut bool,
+    pub stable_out: &'a4 mut bool,
+}
 pub unsafe fn cc_pd_load_try(
-    rel: *mut HostRel,
-    entry: *const c_void,
-    head: u32,
-    cx_out: &mut *mut HostMemCtx,
-    log_out: &mut *mut c_void,
-    stamp_out: &mut CPageStamp,
-    is_probe_out: &mut bool,
-    stable_out: &mut bool,
+    CcPdLoadTryArgs {
+        rel,
+        entry,
+        head,
+        cx_out,
+        log_out,
+        stamp_out,
+        is_probe_out,
+        stable_out,
+    }: CcPdLoadTryArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let e = &*entry.cast::<CSiftPartitionEntry>();
@@ -678,7 +707,7 @@ pub unsafe fn cc_pd_load_try(
                 log.ix_rs = sift_rs_f2_rowix_new();
                 for (i, rec) in log.deletes.iter().enumerate() {
                     let sk = (rec.tid & SIFT_PD_TID_SUCC) != 0;
-                    sift_rs_f2_rowix_push(log.ix_rs, rec.tid & SIFT_PD_TID_MASK, i as c_int, sk);
+                    sift_rs_f2_rowix_push(log.ix_rs, rec.tid & SIFT_PD_TID_MASK, i as i32, sk);
                 }
                 stable = is_stable;
             }
@@ -747,9 +776,9 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(
             p_bytes.add(SIFT_PAGE_HDR_SIZE + size_of::<crate::types::CSiftColDeltaPageData>())
         };
         let end = p_bytes.add(SIFT_PAGE_HDR_SIZE + used);
-        let mut recs: CSiftColDeltaRecs = zeroed();
+        let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
         let mut rec_ptr = ptr::null();
-        let mut h: CSiftColDeltaEntryHdr = zeroed();
+        let mut h: CSiftColDeltaEntryHdr = FromZeros::new_zeroed();
         sift_col_delta_recs_init_hdrs(&mut recs, start, end);
         if l.ix_rs.is_null() {
             l.ix_rs = sift_rs_f2_rowix_new();
@@ -793,25 +822,25 @@ pub unsafe fn cc_cd_follow_try(
             head_mask: ptr::null_mut(),
         };
         let reader = sift_col_delta_disk_reader(&mut dr);
-        let mut r: CSiftColDeltaWatchRead = zeroed();
+        let mut r: CSiftColDeltaWatchRead = FromZeros::new_zeroed();
         let mut ext = false;
         let old = sift_r3_mcxt_switch(cx);
-        let res = sift_rs_watch_read_run(
-            e.manifest_blk,
-            e.manifest_gen,
-            partentry_disk_tail_blk(e),
-            ptr::from_ref(&a),
-            t.cd_entries.cast(),
-            &l.watch,
-            ptr::null(),
-            ptr::from_ref(&reader),
-            sift_pg_cd_watch_read_page_try,
-            sift_pg_cd_watch_visit_try,
-            cc_cd_idx_pg_cb as *mut c_void,
-            log,
-            &mut r,
-            &mut ext,
-        );
+        let res = sift_rs_watch_read_run(SiftRsWatchReadRunArgs {
+            manifest_blk: e.manifest_blk,
+            manifest_gen: e.manifest_gen,
+            tail_blk: partentry_disk_tail_blk(e),
+            anchor: ptr::from_ref(&a),
+            entries: t.cd_entries.cast(),
+            w: &l.watch,
+            prune: ptr::null(),
+            reader: ptr::from_ref(&reader),
+            read_page_try: sift_pg_cd_watch_read_page_try,
+            visit_try: sift_pg_cd_watch_visit_try,
+            visit_fn: cc_cd_idx_pg_cb as *mut c_void,
+            visit_arg: log,
+            r: &mut r,
+            ok_out: &mut ext,
+        });
         if res.is_ok() && l.err.is_none() && ext {
             sift_rs_col_delta_watch_set(&mut l.watch, c_int::from(a.npages), &r);
             sift_col_delta_watch_release(&mut r);

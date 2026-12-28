@@ -29,28 +29,28 @@ pub(super) unsafe fn sbld_pcontrib_info(
         ..Default::default()
     };
     unsafe {
-        sift_f2a_sbld_pcontrib_info(
-            b,
-            &mut info.track,
-            &mut info.has_part_ids,
-            &mut info.l1_full_shape,
-            &mut info.cur_part_id,
-            &mut info.cur_part_gen,
-            &mut info.shape,
-            &mut info.time_leaf,
-            &mut info.flags,
-            &mut info.run_cx,
-            &mut info.acc_cx,
-            &mut info.l1pool_limit,
-            &mut info.pool_budget,
-            &mut info.pcw,
-            &mut info.pcw_sec,
-            &mut info.pcw_hdr,
-            &mut info.pcw_ready,
-            &mut info.nruns,
-            &mut info.nactive,
-            &mut info.keys,
-        );
+        sift_f2a_sbld_pcontrib_info(SiftF2aSbldPcontribInfoArgs {
+            b_v: b,
+            track: &mut info.track,
+            has_part_ids: &mut info.has_part_ids,
+            l1_full_shape: &mut info.l1_full_shape,
+            cur_part_id: &mut info.cur_part_id,
+            cur_part_gen: &mut info.cur_part_gen,
+            shape: &mut info.shape,
+            time_leaf: &mut info.time_leaf,
+            flags: &mut info.flags,
+            run_cx: &mut info.run_cx,
+            acc_cx: &mut info.acc_cx,
+            l1pool_limit: &mut info.l1pool_limit,
+            pool_budget: &mut info.pool_budget,
+            pcw: &mut info.pcw,
+            pcw_sec: &mut info.pcw_sec,
+            pcw_hdr: &mut info.pcw_hdr,
+            pcw_ready: &mut info.pcw_ready,
+            nruns: &mut info.nruns,
+            nactive: &mut info.nactive,
+            keys: &mut info.keys,
+        });
     }
     info
 }
@@ -107,19 +107,19 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
         let mut ex = ptr::null_mut();
         let mut fok = false;
         let st = unsafe {
-            sift_rs_f2a_pcontrib_fold_blob(
+            sift_rs_f2a_pcontrib_fold_blob(SiftRsF2aPcontribFoldBlobArgs {
                 bytes,
-                e.cube_len,
+                len: e.cube_len,
                 shape,
                 has_time,
-                dual,
-                &mut kr.l2_all,
-                &mut kr.l2_months,
-                &mut kr.l2_days,
-                &mut ex,
-                &mut fok,
+                dual_excl: dual,
+                all: &mut kr.l2_all,
+                months: &mut kr.l2_months,
+                days: &mut kr.l2_days,
+                excl: &mut ex,
+                ok_out: &mut fok,
                 err,
-            )
+            })
         };
         unsafe { pfree(owned) };
         if !st.is_ok() {
@@ -301,14 +301,16 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         let mut has_multi = false;
         let mut pool_budget = ptr::null_mut();
         crate::try_status!(sift_f2a_merge_job_pcontrib_info(
-            job.cast(),
-            &mut nsrc,
-            &mut metas,
-            &mut shape,
-            &mut time_leaf,
-            &mut has_multi,
-            &mut pool_budget,
-            err,
+            SiftF2aMergeJobPcontribInfoArgs {
+                job_v: job.cast(),
+                nsrc: &mut nsrc,
+                metas_out: &mut metas,
+                shape: &mut shape,
+                time_leaf: &mut time_leaf,
+                has_multi: &mut has_multi,
+                pool_budget: &mut pool_budget,
+                err
+            }
         ));
         if nsrc == 0 {
             pfree(metas.cast_mut());
@@ -326,7 +328,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         let mut total_keys = 0u64;
         let mut pos = vec![0u32; ns];
         let mut curs: Vec<SiftPcontribCursorC> = vec![SiftPcontribCursorC::default(); ns];
-        #[allow(clippy::needless_range_loop)]
         for s in 0..ns {
             let ms = *metas.add(s);
             total_keys += u64::from((*ms).hdr.nkeys);
@@ -348,7 +349,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         for _step in 0..total_keys {
             let mut have = false;
             let mut min_key = 0i64;
-            #[allow(clippy::needless_range_loop)]
             for (s, &ms) in sources.iter().enumerate() {
                 if pos[s] >= (*ms).hdr.nkeys {
                     continue;
@@ -378,18 +378,18 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                 if rbuf.scope_key == min_key {
                     let ord = pos[s];
                     pos[s] += 1;
-                    status = sift_rs_f2a_pcw_copy_key_filtered(
-                        pcw,
+                    status = sift_rs_f2a_pcw_copy_key_filtered(SiftRsF2aPcwCopyKeyFilteredArgs {
+                        w: pcw,
                         dst_ord,
-                        ms,
-                        &rbuf,
-                        ord,
-                        ptr::null(),
-                        0,
-                        &mut curs[s],
-                        false,
+                        src: ms,
+                        src_root: &rbuf,
+                        src_ord: ord,
+                        skip_parts: ptr::null(),
+                        nskip: 0,
+                        cur: &mut curs[s],
+                        skip_single_part: false,
                         err,
-                    );
+                    });
                     if !status.is_ok() {
                         break;
                     }

@@ -36,6 +36,7 @@ pub struct CScanMapKey {
     pub curcid: u32,
     pub subxid: u32,
 }
+sift_pg_base::from_zeros!(CScanMapKey);
 impl CScanMapKey {
     fn same(&self, other: &Self, check_completions: bool) -> bool {
         self.part_id == other.part_id
@@ -89,8 +90,9 @@ pub struct SiftColDeltaScanRs {
     bytes: usize,
 }
 use crate::leaf::cd_exec::{
-    cdp_inc_v2_neg, cds_alloc_holders_try, cds_attach_gb_try, cds_entry_pin_info,
-    cds_gate_scan_view, cds_gb_pin_gran, cds_gran_changes, cds_load_map_try,
+    CdsEntryPinInfoArgs, CdsLoadMapTryArgs, CdsPointReadTryArgs, cdp_inc_v2_neg,
+    cds_alloc_holders_try, cds_attach_gb_try, cds_entry_pin_info, cds_gate_scan_view,
+    cds_gb_pin_gran, cds_gran_changes, cds_load_map_try,
     cds_map_key_now_try as sift_r3_cds_map_key_now_try,
     cds_point_read_try as sift_r3_cds_point_read_try, cds_set_par_tail, cds_view_tail,
     cds_vis_info,
@@ -230,18 +232,18 @@ fn scan_granule_impl(
         let mutable_snap = s.point_lookup && snap_type != SNAPSHOT_MVCC;
         let (mut part_id, mut entry_flags, mut part_gen) = (0u64, 0u32, 0u64);
         let (mut ngranules, mut tv_has_cd, mut tv_cov_clean) = (0u32, false, false);
-        cds_entry_pin_info(
-            entry,
-            pin,
-            tv,
-            &mut part_id,
-            &mut entry_flags,
-            &mut part_gen,
-            &mut ngranules,
-            &mut tv_has_cd,
-            &mut tv_cov_clean,
-            granule_id,
-        );
+        cds_entry_pin_info(CdsEntryPinInfoArgs {
+            e_p: entry,
+            pin_p: pin,
+            tv_p: tv,
+            pid: &mut part_id,
+            ef: &mut entry_flags,
+            pg: &mut part_gen,
+            ng: &mut ngranules,
+            thc: &mut tv_has_cd,
+            tcc: &mut tv_cov_clean,
+            g: granule_id,
+        });
         let has_cd = if !tv.is_null() {
             tv_has_cd
         } else {
@@ -311,24 +313,24 @@ fn scan_granule_impl(
                 }
                 let (mut loaded, mut mbytes, mut settled) = (ptr::null_mut(), 0usize, false);
                 let mut from_cache = false;
-                cds_load_map_try(
-                    s.rel,
-                    s.cx,
-                    s.vis,
-                    entry,
+                cds_load_map_try(CdsLoadMapTryArgs {
+                    rel: s.rel,
+                    cx: s.cx,
+                    vis: s.vis,
+                    e: entry,
                     tv,
                     ver,
-                    part_gen,
-                    ngranules,
-                    granule_id,
+                    pg: part_gen,
+                    ng: ngranules,
+                    g: granule_id,
                     whole,
                     point,
-                    s.attnum_bloom,
-                    &mut loaded,
-                    &mut mbytes,
-                    &mut settled,
-                    &mut from_cache,
-                )?;
+                    bloom: s.attnum_bloom,
+                    mo: &mut loaded,
+                    mb: &mut mbytes,
+                    set: &mut settled,
+                    fc: &mut from_cache,
+                })?;
                 if from_cache && settled && !point {
                     now.one_granule = false;
                     now.granule = 0;
@@ -418,17 +420,17 @@ pub unsafe fn sift_rs_col_delta_scan_point(
     unsafe {
         let s = &mut *ds;
         s.cur_key = None;
-        sift_r3_cds_point_read_try(
-            s.rel,
-            s.vis,
-            s.point_tail_holder,
-            entry,
-            gb,
-            manifest_ver,
-            ds.cast(),
-            map_out,
-            current_out,
-        )?;
+        sift_r3_cds_point_read_try(CdsPointReadTryArgs {
+            rel: s.rel,
+            vis_p: s.vis,
+            tail_p: s.point_tail_holder,
+            entry_p: entry,
+            gb_p: gb,
+            ver: manifest_ver,
+            ds: ds.cast(),
+            mo: map_out,
+            cur: current_out,
+        })?;
         Ok(())
     }
 }

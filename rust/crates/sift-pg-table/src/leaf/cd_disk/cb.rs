@@ -1,5 +1,6 @@
 use crate::leaf::cd_disk::*;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" fn disk_append_head_cb(
     ctx: *mut c_void,
     h: u32,
@@ -39,7 +40,8 @@ unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -
         let (pid, rel) = ((*d.entry).part_id as u32, d.rel);
         crate::common::tbl_pg_val(rel, || {
             flush_new_pages(d)?;
-            let mut ent: [CSiftColDeltaDirEntry; SIFT_CDDIR_FLAT_PAGES as usize] = zeroed();
+            let mut ent: [CSiftColDeltaDirEntry; SIFT_CDDIR_FLAT_PAGES as usize] =
+                FromZeros::new_zeroed();
             let (mut cov, mut ncov) = (ptr::null_mut(), 0u32);
             let mut dr = CSiftColDeltaDiskReader {
                 rel,
@@ -50,16 +52,16 @@ unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -
             let r = sift_col_delta_disk_reader(&mut dr);
             let mut lo = CFullTransactionId { value: 0 };
             let mut hi = CFullTransactionId { value: 0 };
-            let why = sift_cddir_cov_promote_entries(
-                dh,
-                np,
-                &r,
-                ent.as_mut_ptr(),
-                &mut cov,
-                &mut ncov,
-                &mut lo,
-                &mut hi,
-            );
+            let why = sift_cddir_cov_promote_entries(SiftCddirCovPromoteEntriesArgs {
+                h: dh,
+                n: np,
+                r: &r,
+                e: ent.as_mut_ptr(),
+                c: &mut cov,
+                nc: &mut ncov,
+                lo: &mut lo,
+                hi: &mut hi,
+            });
             if !why.is_null() {
                 let ws = core::ffi::CStr::from_ptr(why).to_string_lossy();
                 return Err(cd_corrupt_err(rel, &format!("{ws} (partition {pid}).")));
@@ -67,22 +69,22 @@ unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -
             let blk = sift_fsm_alloc_meta_page(rel);
             let gen_id = sift_manifest_new_gen(rel, 1);
             let v2 = sift_rs_cddir_promote_fits_v2(np, ncov);
-            fmt_dir_pg_gen(
+            fmt_dir_pg_gen(FmtDirPgGenArgs {
                 rel,
                 blk,
                 gen_id,
                 pid,
-                INVALID_BLOCK_NUMBER,
-                0,
-                0,
-                ent.as_ptr(),
-                np,
+                next: INVALID_BLOCK_NUMBER,
+                pb: 0,
+                pfx: 0,
+                f: ent.as_ptr(),
+                nf: np,
                 v2,
-                cov,
-                ncov,
-                lo.value,
-                hi.value,
-            )?;
+                c: cov,
+                nc: ncov,
+                lo: lo.value,
+                hi: hi.value,
+            })?;
             sift_pg_base::guard::free_opt(cov);
             if blk != INVALID_BLOCK_NUMBER {
                 d.alloc_blks.push(blk);
@@ -128,24 +130,24 @@ unsafe extern "C" fn disk_dir_add_cb(
                 },
             )?;
             d.tail_committed = false;
-            sift_rs_disk_dir_add(
-                ptr::from_mut(&mut dc).cast(),
+            sift_rs_disk_dir_add(SiftRsDiskDirAddArgs {
+                ctx: ptr::from_mut(&mut dc).cast(),
                 rel,
-                dd_op_rs,
-                pid,
-                is_idx,
+                op_fn: dd_op_rs,
+                part_id: pid,
+                is_index: is_idx,
                 dh,
                 blks,
                 parts,
                 n,
-                opt_slice(
+                alloc_blks: opt_slice(
                     d.alloc_blks.as_ptr(),
-                    (d.alloc_blks.len() as c_int).max(0) as usize,
+                    (d.alloc_blks.len() as i32).max(0) as usize,
                 ),
-                !d.capture.is_null(),
-                d.tail_blk,
-                &mut head,
-            )?;
+                has_capture: !d.capture.is_null(),
+                tail_blk: d.tail_blk,
+                head_out: &mut head,
+            })?;
             Ok(head)
         })
     }
@@ -256,7 +258,7 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
                 )?;
                 return Ok(());
             }
-            let mut tv: CSiftPartTailView = zeroed();
+            let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
             tv.tail_blk = d.tail_blk;
             if d.tail_blk != INVALID_BLOCK_NUMBER {
                 part_tail_read_inner(
@@ -275,7 +277,7 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
                 })
                 .collect();
             d.committed = false;
-            let mut edit: crate::types::CSiftManifestEdit = zeroed();
+            let mut edit: crate::types::CSiftManifestEdit = FromZeros::new_zeroed();
             edit.part_id = (*d.entry).part_id;
             edit.key_lo = (*d.entry).key_lo.as_ptr();
             edit.set_col_delta = true;
@@ -285,7 +287,7 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
             } else {
                 rel_ext.as_ptr()
             };
-            edit.nrelease = rel_ext.len() as c_int;
+            edit.nrelease = rel_ext.len() as i32;
             edit.committed = ptr::from_mut(&mut d.committed);
             sift_part_tail_commit_heads(
                 rel,

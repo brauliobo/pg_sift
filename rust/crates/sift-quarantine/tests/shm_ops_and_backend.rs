@@ -1,5 +1,4 @@
 //! Unit tests for `sift_quarantine::shm_ops`.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use sift_quarantine::shm::QUAR_ASKS;
 use sift_quarantine::shm::QuarBackendState;

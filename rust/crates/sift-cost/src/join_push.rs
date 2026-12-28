@@ -39,22 +39,38 @@ pub const fn push_key_type_ok(typid: u32) -> bool {
     matches!(typid, INT2OID | INT4OID | INT8OID | DATEOID)
 }
 
+#[derive(Debug)]
+pub struct PushQueryEligibleArgs {
+    pub enable_agg: bool,
+    pub without_sift_agg: bool,
+    pub has_aggs: bool,
+    pub has_rls: bool,
+    pub has_distinct_on: bool,
+    pub has_target_srfs: bool,
+    pub has_window_funcs: bool,
+    pub has_grouping_sets: bool,
+    pub nrels: i32,
+    pub has_reltarget: bool,
+    pub njoins: i32,
+    pub first_is_semi: bool,
+}
 /// Checks query-level eligibility for `sift_agg_join_push_paths`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn push_query_eligible(
-    enable_agg: bool,
-    without_sift_agg: bool,
-    has_aggs: bool,
-    has_rls: bool,
-    has_distinct_on: bool,
-    has_target_srfs: bool,
-    has_window_funcs: bool,
-    has_grouping_sets: bool,
-    nrels: i32,
-    has_reltarget: bool,
-    njoins: i32,
-    first_is_semi: bool,
+    PushQueryEligibleArgs {
+        enable_agg,
+        without_sift_agg,
+        has_aggs,
+        has_rls,
+        has_distinct_on,
+        has_target_srfs,
+        has_window_funcs,
+        has_grouping_sets,
+        nrels,
+        has_reltarget,
+        njoins,
+        first_is_semi,
+    }: PushQueryEligibleArgs,
 ) -> bool {
     enable_agg
         && !without_sift_agg
@@ -107,21 +123,37 @@ pub fn push_skew_charge(
     raw.min(cap)
 }
 
+#[derive(Debug)]
+pub struct PushChargeProbeCostArgs {
+    pub g: f64,
+    pub charged: f64,
+    pub is_btree_ios_allvis: bool,
+    pub loops: f64,
+    pub probe_rows: f64,
+    pub ix_pages: f64,
+    pub ix_tuples: f64,
+    pub page_cost: f64,
+    pub cpu_index_tuple_cost: f64,
+    pub cpu_tuple_cost: f64,
+    pub startup: f64,
+    pub total: f64,
+}
 /// Updates `(startup, total)` cost for one probe path in `sift_agg_charge_probes`.
-#[allow(clippy::too_many_arguments)]
 pub fn push_charge_probe_cost(
-    g: f64,
-    charged: f64,
-    is_btree_ios_allvis: bool,
-    loops: f64,
-    probe_rows: f64,
-    ix_pages: f64,
-    ix_tuples: f64,
-    page_cost: f64,
-    cpu_index_tuple_cost: f64,
-    cpu_tuple_cost: f64,
-    startup: f64,
-    total: f64,
+    PushChargeProbeCostArgs {
+        g,
+        charged,
+        is_btree_ios_allvis,
+        loops,
+        probe_rows,
+        ix_pages,
+        ix_tuples,
+        page_cost,
+        cpu_index_tuple_cost,
+        cpu_tuple_cost,
+        startup,
+        total,
+    }: PushChargeProbeCostArgs,
 ) -> (f64, f64) {
     let step = g / charged;
     if step <= 1.0 {
@@ -142,22 +174,39 @@ pub fn push_charge_probe_cost(
     }
 }
 
+#[derive(Debug)]
+pub struct PushPathCostsArgs {
+    pub dim_total: f64,
+    pub dim_rows: f64,
+    pub open: f64,
+    pub scan: f64,
+    pub spill: f64,
+    pub fact_rows: f64,
+    pub key_runs: i32,
+    pub key_share: f64,
+    pub agg_row_cost: f64,
+    pub join_rows: f64,
+    pub cpu_op_cost: f64,
+    pub groups: f64,
+    pub having_sel: f64,
+}
 /// Computes `(startup, total, est_rows)` for `add_push_path`.
-#[allow(clippy::too_many_arguments)]
 pub fn push_path_costs(
-    dim_total: f64,
-    dim_rows: f64,
-    open: f64,
-    scan: f64,
-    spill: f64,
-    fact_rows: f64,
-    key_runs: i32,
-    key_share: f64,
-    agg_row_cost: f64,
-    join_rows: f64,
-    cpu_op_cost: f64,
-    groups: f64,
-    having_sel: f64,
+    PushPathCostsArgs {
+        dim_total,
+        dim_rows,
+        open,
+        scan,
+        spill,
+        fact_rows,
+        key_runs,
+        key_share,
+        agg_row_cost,
+        join_rows,
+        cpu_op_cost,
+        groups,
+        having_sel,
+    }: PushPathCostsArgs,
 ) -> (f64, f64, f64) {
     let share = if key_runs > 0 { key_share } else { 1.0 };
     let startup = dim_total + open + spill;

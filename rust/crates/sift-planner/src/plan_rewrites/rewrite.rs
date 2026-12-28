@@ -282,7 +282,6 @@ fn fixed_by_restrict<H: PlanHost>(
     Ok(false)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn col_fixed<H: PlanHost>(
     host: &H,
     root: u64,

@@ -40,6 +40,7 @@ struct DistKeyHdr {
 }
 pub type AggDistKeyFn = unsafe extern "C" fn(*mut c_void, u32, u32, *const c_void, u32);
 pub use crate::leaf::{
+    SiftR3DistDictBatchArgs, SiftR3DistFoldValuePgArgs, SiftR3DistPlainRowArgs,
     sift_distinct_bytes, sift_distinct_count, sift_distinct_free, sift_distinct_reset,
     sift_distinct_set_budget, sift_distinct_stats, sift_r3_dist_add_dkey, sift_r3_dist_add_raw,
     sift_r3_dist_add_u64, sift_r3_dist_dict_batch, sift_r3_dist_dict_create,
@@ -534,8 +535,16 @@ pub unsafe fn sift_rs_group_dist_plain(
             };
             let mut handled = false;
             let valid_p = if v.all_valid { ptr::null() } else { v.valid };
-            let st =
-                sift_r3_dist_dict_batch(ds, &src, v.data, take, valid_p, n_raw, &mut handled, err);
+            let st = sift_r3_dist_dict_batch(SiftR3DistDictBatchArgs {
+                ds,
+                src: &src,
+                codes: v.data,
+                take,
+                valid: valid_p,
+                n_raw,
+                ok_out: &mut handled,
+                err,
+            });
             if !st.is_ok() || handled {
                 return st;
             }
@@ -553,7 +562,16 @@ pub unsafe fn sift_rs_group_dist_plain(
                 if !has_put && !row_key {
                     return sift_r3_dist_add_u64(d, slot, vec_int_at(v, r) as u64, err);
                 }
-                sift_r3_dist_plain_row(g, set, j, slot, row_key, argvec, r as u16, err)
+                sift_r3_dist_plain_row(SiftR3DistPlainRowArgs {
+                    g,
+                    set,
+                    j,
+                    slot,
+                    row_key,
+                    argvec,
+                    r: r as u16,
+                    err,
+                })
             }
         ));
     }

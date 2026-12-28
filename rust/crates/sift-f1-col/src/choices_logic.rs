@@ -255,7 +255,6 @@ pub fn format_choices_notice(
 }
 
 /// Formats cap-report choice pairs `(id, csv_names)` for `sift_col_caps` (`src/col/f1/rollup.c`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn format_col_caps(
     units: u32,

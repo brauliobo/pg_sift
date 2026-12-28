@@ -32,6 +32,7 @@ pub struct CSiftStarIntersectOut {
     pub used: bool,
     pub push: CSiftStarPush,
 }
+sift_pg_base::from_zeros!(CSiftStarIntersectOut);
 #[derive(Copy, Clone)]
 struct SubsetFilter {
     dim_idx: usize,
@@ -605,17 +606,32 @@ unsafe fn build_intersect_ctx<'a>(
     }; SIFT_STAR_MAX_DIMS];
     (ctx, dominated, subs)
 }
+#[derive(Debug)]
+pub struct SiftRsStarIntersectPushesArgs {
+    pub ndims: c_int,
+    pub xdim_ptr: *const CSiftStarXDimMeta,
+    pub dim_ptr: *const CSiftStarDim,
+    pub have_ptr: *const bool,
+    pub pushes_ptr: *const bool,
+    pub has_found_ptr: *const bool,
+    pub budget: u64,
+    pub src: u32,
+    pub fit: bool,
+    pub out: *mut CSiftStarIntersectOut,
+}
 pub unsafe fn sift_rs_star_intersect_pushes(
-    ndims: c_int,
-    xdim_ptr: *const CSiftStarXDimMeta,
-    dim_ptr: *const CSiftStarDim,
-    have_ptr: *const bool,
-    pushes_ptr: *const bool,
-    has_found_ptr: *const bool,
-    budget: u64,
-    src: u32,
-    fit: bool,
-    out: *mut CSiftStarIntersectOut,
+    SiftRsStarIntersectPushesArgs {
+        ndims,
+        xdim_ptr,
+        dim_ptr,
+        have_ptr,
+        pushes_ptr,
+        has_found_ptr,
+        budget,
+        src,
+        fit,
+        out,
+    }: SiftRsStarIntersectPushesArgs,
 ) -> c_int {
     unsafe {
         let nd = ndims.max(0) as usize;
@@ -652,19 +668,19 @@ pub unsafe fn sift_rs_star_intersect_pushes(
                 let raw = if !used && fit {
                     CSiftStarPush::default()
                 } else if !used {
-                    sift_star_push(dm, k as c_int)
+                    sift_star_push(dm, k as i32)
                 } else {
                     project_hash_col(&ctx, dm, k, keep.as_deref(), &subs[..nsubs], !any)
                 };
                 *out.add(n) = CSiftStarIntersectOut {
-                    dim_idx: d as c_int,
-                    key_idx: k as c_int,
+                    dim_idx: d as i32,
+                    key_idx: k as i32,
                     used,
                     push: raw,
                 };
                 n += 1;
             }
         }
-        n as c_int
+        n as i32
     }
 }

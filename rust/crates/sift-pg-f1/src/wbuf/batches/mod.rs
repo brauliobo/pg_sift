@@ -9,8 +9,9 @@ use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_registe
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::corrupt_index;
 use crate::wbuf::read::{
-    wbuf_decode_row_impl, wbuf_keys_plan_impl, wbuf_load_heads_impl, wbuf_open_impl,
-    wbuf_open_lazy_impl, wbuf_page_dead_list_impl, wbuf_read_lane_impl, wbuf_reader_keys,
+    WbufPageDeadListImplArgs, wbuf_decode_row_impl, wbuf_keys_plan_impl, wbuf_load_heads_impl,
+    wbuf_open_impl, wbuf_open_lazy_impl, wbuf_page_dead_list_impl, wbuf_read_lane_impl,
+    wbuf_reader_keys,
 };
 use crate::wbuf::{
     INVALID_XID, RawRecC, SIFT_COL_FORMAT_WBUFKEY, SIFT_LANES, SiftCWbufKeysC, SiftCWbufReaderC,
@@ -29,6 +30,7 @@ use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 const SET_XOPEN: usize = 16;
 const BATCH_SETS: usize = 4;
 const KEY_READS: usize = 4;
@@ -96,6 +98,7 @@ struct BatchSetC {
     nopen: c_int,
     xbad: bool,
 }
+sift_pg_base::from_zeros!(BatchSetC);
 #[derive(Copy, Clone, Default)]
 struct KeyReads {
     db: u32,
@@ -113,7 +116,7 @@ struct WrittenEntry {
     seg_gen: u64,
 }
 #[derive(Copy, Clone, Default)]
-struct KeyRead {
+pub(crate) struct KeyRead {
     page_recs: u64,
     read_recs: u64,
     decoded: u64,
@@ -193,16 +196,16 @@ unsafe fn stamp_same(
         if page_lsn(page) == st.lsn && rel_needs_wal(index.cast()) {
             return Ok(true);
         }
-        let dead = wbuf_page_dead_list_impl(
+        let dead = wbuf_page_dead_list_impl(WbufPageDeadListImplArgs {
             index,
             hs,
             page,
-            0,
-            st.used,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-        )?;
+            from: 0,
+            upto: st.used,
+            pos: ptr::null_mut(),
+            key: ptr::null_mut(),
+            cap: 0,
+        })?;
         Ok(dead == st.dead)
     }
 }
@@ -214,16 +217,16 @@ unsafe fn stamp_dead(
     upto: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let n = wbuf_page_dead_list_impl(
-            sl.index,
-            sl.hs,
+        let n = wbuf_page_dead_list_impl(WbufPageDeadListImplArgs {
+            index: sl.index,
+            hs: sl.hs,
             page,
             from,
             upto,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-        )?;
+            pos: ptr::null_mut(),
+            key: ptr::null_mut(),
+            cap: 0,
+        })?;
         if n == 0 {
             return Ok(());
         }
@@ -235,16 +238,16 @@ unsafe fn stamp_dead(
             pg_realloc(st.dpos.cast(), bytes)?.cast()
         };
         let mut keys = vec![0u64; n as usize];
-        let _ = wbuf_page_dead_list_impl(
-            sl.index,
-            sl.hs,
+        let _ = wbuf_page_dead_list_impl(WbufPageDeadListImplArgs {
+            index: sl.index,
+            hs: sl.hs,
             page,
             from,
             upto,
-            st.dpos.add(st.dead as usize),
-            keys.as_mut_ptr(),
-            n,
-        )?;
+            pos: st.dpos.add(st.dead as usize),
+            key: keys.as_mut_ptr(),
+            cap: n,
+        })?;
         st.dead += n;
         Ok(())
     }
@@ -513,7 +516,7 @@ fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bo
 }
 fn fresh_stamp(f: &Fresh, w: &mut SiftXWaitC) {
     unsafe {
-        *w = core::mem::zeroed();
+        *w = FromZeros::new_zeroed();
         w.top = INVALID_XID;
         for h in &f.held {
             let bad = (h.xst != XST_COMMITTED && h.xst != XST_OPEN)
@@ -562,16 +565,29 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
         Ok(())
     }
 }
+pub(crate) struct BatchesReadArgs<'a0, 'a1, 'a2> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) entry: &'a0 SiftSegEntryC,
+    pub(crate) schema: *const SiftColSchema,
+    pub(crate) keys: *const SiftCWbufKeysC,
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) n_out: &'a1 mut c_int,
+    pub(crate) stamp: *mut SiftXWaitC,
+    pub(crate) scan_stamp: *mut u32,
+    pub(crate) kr: &'a2 mut KeyRead,
+}
 unsafe fn batches_read(
-    index: *mut HostRel,
-    entry: &SiftSegEntryC,
-    schema: *const SiftColSchema,
-    keys: *const SiftCWbufKeysC,
-    mcxt: *mut HostMemCtx,
-    n_out: &mut c_int,
-    stamp: *mut SiftXWaitC,
-    scan_stamp: *mut u32,
-    kr: &mut KeyRead,
+    BatchesReadArgs {
+        index,
+        entry,
+        schema,
+        keys,
+        mcxt,
+        n_out,
+        stamp,
+        scan_stamp,
+        kr,
+    }: BatchesReadArgs<'_, '_, '_>,
 ) -> Result<*mut *mut SiftColBatchC, SiftError> {
     unsafe {
         let tmp =
@@ -582,7 +598,7 @@ unsafe fn batches_read(
             if !keys.is_null() {
                 wbuf_reader_keys(&mut *r, keys);
             }
-            let mut s: BatchSetC = core::mem::zeroed();
+            let mut s: BatchSetC = FromZeros::new_zeroed();
             s.cx = mcxt;
             s.schema = schema;
             let mut lane = [WbufLaneC {

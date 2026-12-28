@@ -68,14 +68,13 @@ pub fn cut_into_classes(run: ExtentRange) -> Vec<(usize, ExtentRange)> {
 
 /// Result of merging listed + newly matured extents (`FsmMerge` + `split_runs` in `merge.h`).
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub(crate) struct MergeSplitPlan {
     /// Coalesced maximal contiguous runs in ascending `start` order.
     pub runs: Vec<ExtentRange>,
     /// Largest single run capped at `SIFT_FSM_META_SLAB` (256).
-    pub largest: u32,
+    pub _largest: u32,
     /// `first[n]` = lowest start block of a run with `>= n` blocks (`1..=largest`).
-    pub first: Vec<BlockNo>,
+    pub _first: Vec<BlockNo>,
     /// Power-of-two extents per class (`0..SIFT_FSM_NCLASSES`) after carving `home` and `cut`.
     pub by_class: [Vec<BlockNo>; SIFT_FSM_NCLASSES],
     /// Count of output extents in class `k` that already existed identically in `listed`.
@@ -102,8 +101,8 @@ impl MergeSplitPlan {
 
         Ok(Self {
             runs,
-            largest,
-            first,
+            _largest: largest,
+            _first: first,
             by_class: core::array::from_fn(|_| Vec::new()),
             matched: [0; SIFT_FSM_NCLASSES],
         })

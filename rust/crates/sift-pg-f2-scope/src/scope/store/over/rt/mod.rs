@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeReadMaskC};
 use crate::f2::cube::cube::sift_scube_free;
 use crate::f2::cube::mask::sift_rmask_want_span;
@@ -25,11 +24,12 @@ use crate::scope::store::ops_api::{sift_f2s_mem_hold, sift_f2s_mem_release, sift
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::over::delta_rt::sift_f2s_slab_meas_null;
 use crate::scope::store::over::exec::{
-    sift_rs_f2b_added_months, sift_rs_f2b_key_runs, sift_rs_f2b_rowset_run_of,
-    sift_rs_f2b_slab_row_in_span,
+    SiftRsF2bAddedMonthsArgs, SiftRsF2bKeyRunsArgs, sift_rs_f2b_added_months, sift_rs_f2b_key_runs,
+    sift_rs_f2b_rowset_run_of, sift_rs_f2b_slab_row_in_span,
 };
 use crate::scope::store::over::rowset::{
-    sift_rs_f2b_rowset_finish_cols, sift_rs_f2b_rowset_put_rows, sift_rs_f2b_rowset_room,
+    SiftRsF2bRowsetPutRowsArgs, sift_rs_f2b_rowset_finish_cols, sift_rs_f2b_rowset_put_rows,
+    sift_rs_f2b_rowset_room,
 };
 use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
 use crate::scope::store::query_rt::sift_pg_vis_snap_xmin;
@@ -283,17 +283,17 @@ pub(crate) unsafe fn sift_f2s_rowset_append(
             }
         }
         let sc = &*a.sc;
-        sift_rs_f2b_rowset_put_rows(
-            a_ptr.cast(),
-            r_ptr.cast(),
-            ptr::null(),
-            1,
-            i,
-            row,
-            sc.nrings.max(0) as u32,
-            sc.shape.ndims,
-            sc.shape.nmeas,
-        );
+        sift_rs_f2b_rowset_put_rows(SiftRsF2bRowsetPutRowsArgs {
+            a: a_ptr.cast(),
+            r: r_ptr.cast(),
+            rows_arr: ptr::null(),
+            n: 1,
+            single_i: i,
+            single_row: row,
+            nrings: sc.nrings.max(0) as u32,
+            ndims: sc.shape.ndims,
+            nmeas: sc.shape.nmeas,
+        });
     }
 }
 pub(crate) unsafe fn sift_f2s_added_slab_rows(
@@ -303,17 +303,40 @@ pub(crate) unsafe fn sift_f2s_added_slab_rows(
     px: *const c_void,
     buf: u32,
 ) {
-    unsafe { sift_f2s_added_rows(a, p, rb, px, buf, 0, ptr::null(), (*rb).n.max(0) as u32) };
+    unsafe {
+        sift_f2s_added_rows(SiftF2sAddedRowsArgs {
+            a_ptr: a,
+            p_ptr: p,
+            rb_ptr: rb,
+            px,
+            buf,
+            g: 0,
+            rows: ptr::null(),
+            n: (*rb).n.max(0) as u32,
+        })
+    };
+}
+pub(crate) struct SiftF2sAddedRowsArgs {
+    pub(crate) a_ptr: *mut CScopeRowSetFull,
+    pub(crate) p_ptr: *mut CScopeParts,
+    pub(crate) rb_ptr: *const CRowBuf,
+    pub(crate) px: *const c_void,
+    pub(crate) buf: u32,
+    pub(crate) g: u32,
+    pub(crate) rows: *const u16,
+    pub(crate) n: u32,
 }
 pub(crate) unsafe fn sift_f2s_added_rows(
-    a_ptr: *mut CScopeRowSetFull,
-    p_ptr: *mut CScopeParts,
-    rb_ptr: *const CRowBuf,
-    px: *const c_void,
-    buf: u32,
-    g: u32,
-    rows: *const u16,
-    n: u32,
+    SiftF2sAddedRowsArgs {
+        a_ptr,
+        p_ptr,
+        rb_ptr,
+        px,
+        buf,
+        g,
+        rows,
+        n,
+    }: SiftF2sAddedRowsArgs,
 ) {
     unsafe {
         Phase::AddedRows.visit();
@@ -524,21 +547,21 @@ pub unsafe extern "C" fn sift_f2s_key_runs(
         };
         let mut runs = ptr::null_mut();
         crate::pg_result(p.rel, || {
-            sift_rs_f2b_key_runs(
-                opt_slice(a.key_val, a.nkeys as usize),
-                a.key_off,
-                a.nkeys,
-                opt_slice(a.key_run, nkr as usize),
-                opt_slice(a.member, a.n as usize),
-                a.run_first,
-                a.nruns,
-                opt_slice(p.pair_changed, p.npair_changed as usize),
+            sift_rs_f2b_key_runs(SiftRsF2bKeyRunsArgs {
+                key_val: opt_slice(a.key_val, a.nkeys as usize),
+                key_off: a.key_off,
+                nkeys: a.nkeys,
+                key_run: opt_slice(a.key_run, nkr as usize),
+                members: opt_slice(a.member, a.n as usize),
+                run_first: a.run_first,
+                nruns: a.nruns,
+                pair_changed: opt_slice(p.pair_changed, p.npair_changed as usize),
                 key,
-                over_owns_cb,
-                p_ptr.cast(),
-                &mut runs,
-                n,
-            )
+                owns_cb: over_owns_cb,
+                owns_arg: p_ptr.cast(),
+                runs_out: &mut runs,
+                n_out: n,
+            })
         });
         runs
     }
@@ -572,17 +595,17 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_months(
         let runs = sift_f2s_key_runs(p_ptr, a_ptr, scope_key, &mut nruns);
         let (mut all, mut n) = (ptr::null_mut::<i32>(), 0u32);
         crate::pg_result((*p_ptr).rel, || {
-            sift_rs_f2b_added_months(
+            sift_rs_f2b_added_months(SiftRsF2bAddedMonthsArgs {
                 runs,
-                nruns,
-                a.run_first,
-                a.nruns,
-                a.time,
-                a.time_null,
-                a.n,
-                &mut all,
-                &mut n,
-            )
+                nruns_sel: nruns,
+                run_first: a.run_first,
+                nruns_total: a.nruns,
+                time: a.time,
+                time_null: a.time_null,
+                nrows: a.n,
+                months_out: &mut all,
+                n_out: &mut n,
+            })
         });
         sift_pg_base::guard::free_opt(runs);
         *months = all;

@@ -130,17 +130,29 @@ pub fn def_map_key(parent: i16, path: &[u8]) -> bool {
     parent >= 0 && path.len() > 4 && path.ends_with(b"#key")
 }
 
+pub(crate) struct IsTimeLeafArgs {
+    pub(crate) path_empty: bool,
+    pub(crate) store: u8,
+    pub(crate) lanes: u8,
+    pub(crate) lane: u8,
+    pub(crate) kind: u8,
+    pub(crate) parent: i16,
+    pub(crate) flags: u16,
+    pub(crate) col_type: u8,
+}
 /// Checks whether a leaf is a manifest time-bound candidate (`is_time_leaf`).
 #[inline]
 pub(crate) const fn is_time_leaf(
-    path_empty: bool,
-    store: u8,
-    lanes: u8,
-    lane: u8,
-    kind: u8,
-    parent: i16,
-    flags: u16,
-    col_type: u8,
+    IsTimeLeafArgs {
+        path_empty,
+        store,
+        lanes,
+        lane,
+        kind,
+        parent,
+        flags,
+        col_type,
+    }: IsTimeLeafArgs,
 ) -> bool {
     path_empty
         && store == COLS_INT
@@ -181,16 +193,16 @@ pub fn select_time_leaves(key_cols: &[u16], cols: &[TimeLeafMetaC]) -> ([u16; 2]
             return;
         }
         let m = &cols[c];
-        if !is_time_leaf(
-            m.path_empty,
-            m.store,
-            m.lanes,
-            m.lane,
-            m.kind,
-            m.parent,
-            m.flags,
-            m.col_type,
-        ) {
+        if !is_time_leaf(IsTimeLeafArgs {
+            path_empty: m.path_empty,
+            store: m.store,
+            lanes: m.lanes,
+            lane: m.lane,
+            kind: m.kind,
+            parent: m.parent,
+            flags: m.flags,
+            col_type: m.col_type,
+        }) {
             return;
         }
         time_cols[n] = col1;

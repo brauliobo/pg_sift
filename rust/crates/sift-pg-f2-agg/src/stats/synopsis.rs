@@ -1,7 +1,8 @@
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_syn_alloc_view, sift_f2e_pg_syn_build_view, sift_f2e_pg_syn_can_refresh,
-    sift_f2e_pg_syn_finish_build, sift_f2e_pg_syn_plan_info, sift_f2e_pg_syn_publish_wire,
-    sift_f2e_pg_syn_read_inline_only, sift_f2e_pg_syn_read_tail, sift_f2e_pg_syn_read_tail_inline,
+    SiftF2ePgSynAllocViewArgs, SiftF2ePgSynReadTailInlineArgs, sift_f2e_pg_syn_alloc_view,
+    sift_f2e_pg_syn_build_view, sift_f2e_pg_syn_can_refresh, sift_f2e_pg_syn_finish_build,
+    sift_f2e_pg_syn_plan_info, sift_f2e_pg_syn_publish_wire, sift_f2e_pg_syn_read_inline_only,
+    sift_f2e_pg_syn_read_tail, sift_f2e_pg_syn_read_tail_inline,
 };
 use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats, SIFT_CARD_JOINT_MAX};
 use core::ffi::{c_int, c_void};
@@ -214,10 +215,9 @@ unsafe fn decode_with_meta(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn materialize_synopsis_view(
+struct MaterializeSynopsisViewArgs<'a0> {
     rel: *mut HostRel,
-    syn: &CSiftColPlanSynopsis,
+    syn: &'a0 CSiftColPlanSynopsis,
     parts: *const c_void,
     npartitions: c_int,
     live: u64,
@@ -226,6 +226,20 @@ unsafe fn materialize_synopsis_view(
     has_l0: bool,
     is_table: bool,
     card_cx: *mut sift_abi::HostMemCtx,
+}
+unsafe fn materialize_synopsis_view(
+    MaterializeSynopsisViewArgs {
+        rel,
+        syn,
+        parts,
+        npartitions,
+        live,
+        ncols,
+        timed,
+        has_l0,
+        is_table,
+        card_cx,
+    }: MaterializeSynopsisViewArgs<'_>,
 ) -> *mut c_void {
     unsafe {
         let (mut cols_ptr, mut col_loaded_ptr, mut parts_ptr, mut joints_dst) = (
@@ -234,23 +248,23 @@ unsafe fn materialize_synopsis_view(
             ptr::null_mut::<CSiftCardPartition>(),
             ptr::null_mut::<CSiftCardJoint>(),
         );
-        let v = sift_f2e_pg_syn_alloc_view(
+        let v = sift_f2e_pg_syn_alloc_view(SiftF2ePgSynAllocViewArgs {
             rel,
             syn,
-            parts,
+            _parts: parts,
             npartitions,
             live,
             ncols,
-            timed,
+            _timed: timed,
             has_l0,
             is_table,
             card_cx,
-            &mut cols_ptr,
-            &mut col_loaded_ptr,
-            &mut parts_ptr,
-            &mut joints_dst,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+            cols_out: &mut cols_ptr,
+            col_loaded_out: &mut col_loaded_ptr,
+            parts_out: &mut parts_ptr,
+            joints_dst_out: &mut joints_dst,
+            err: SiftErrBuf::uninit_header().as_mut_ptr(),
+        });
         if v.is_null() {
             return ptr::null_mut();
         }
@@ -297,35 +311,49 @@ unsafe fn materialize_synopsis_view(
         v
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn load_inline_col_synopsis(
+struct LoadInlineColSynopsisArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
     rel: *mut HostRel,
     schema_hash: u32,
     ncols: u32,
     require_zero_dead: bool,
     require_zero_scopes: bool,
-    syn: &mut CSiftColPlanSynopsis,
-    ents_out: Option<&mut *mut c_void>,
-    nents_out: Option<&mut c_int>,
-    total_parts_out: Option<&mut u32>,
-    has_l0_out: Option<&mut bool>,
-    live_out: Option<&mut u64>,
+    syn: &'a0 mut CSiftColPlanSynopsis,
+    ents_out: Option<&'a1 mut *mut c_void>,
+    nents_out: Option<&'a2 mut c_int>,
+    total_parts_out: Option<&'a3 mut u32>,
+    has_l0_out: Option<&'a4 mut bool>,
+    live_out: Option<&'a5 mut u64>,
+}
+unsafe fn load_inline_col_synopsis(
+    LoadInlineColSynopsisArgs {
+        rel,
+        schema_hash,
+        ncols,
+        require_zero_dead,
+        require_zero_scopes,
+        syn,
+        ents_out,
+        nents_out,
+        total_parts_out,
+        has_l0_out,
+        live_out,
+    }: LoadInlineColSynopsisArgs<'_, '_, '_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         let mut raw = [0u8; SIFT_PAGE_PAYLOAD];
         let (mut tlen, mut ents) = (0usize, ptr::null_mut());
         let mut nents: c_int = 0;
         let mut mi = CSynMetaInfo::default();
-        sift_f2e_pg_syn_read_tail_inline(
+        sift_f2e_pg_syn_read_tail_inline(SiftF2ePgSynReadTailInlineArgs {
             rel,
-            &mut ents,
-            &mut nents,
-            raw.as_mut_ptr(),
-            raw.len(),
-            &mut tlen,
-            &mut mi,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+            ents_out: &mut ents,
+            nents_out: &mut nents,
+            raw: raw.as_mut_ptr(),
+            cap: raw.len(),
+            tlen: &mut tlen,
+            mo: &mut mi,
+            err: SiftErrBuf::uninit_header().as_mut_ptr(),
+        });
         let live = mi.total_rows.saturating_sub(mi.total_dead);
         let decoded = tlen > 0
             && decode_with_meta(
@@ -397,27 +425,36 @@ pub(crate) unsafe fn synopsis_load_meta_view_impl(
         let mut ents = ptr::null_mut();
         let mut nents: c_int = 0;
         let (mut total_parts, mut has_l0, mut live) = (0u32, false, 0u64);
-        let ok = load_inline_col_synopsis(
+        let ok = load_inline_col_synopsis(LoadInlineColSynopsisArgs {
             rel,
             schema_hash,
             ncols,
-            false,
-            true,
-            &mut syn,
-            Some(&mut ents),
-            Some(&mut nents),
-            Some(&mut total_parts),
-            Some(&mut has_l0),
-            Some(&mut live),
-        );
+            require_zero_dead: false,
+            require_zero_scopes: true,
+            syn: &mut syn,
+            ents_out: Some(&mut ents),
+            nents_out: Some(&mut nents),
+            total_parts_out: Some(&mut total_parts),
+            has_l0_out: Some(&mut has_l0),
+            live_out: Some(&mut live),
+        });
         if !ok {
             return ptr::null_mut();
         }
         let mut v = ptr::null_mut();
         if live > 0 && total_parts >= 4 {
-            v = materialize_synopsis_view(
-                rel, &syn, ents, nents, live, ncols, timed, has_l0, is_table, card_cx,
-            );
+            v = materialize_synopsis_view(MaterializeSynopsisViewArgs {
+                rel,
+                syn: &syn,
+                parts: ents,
+                npartitions: nents,
+                live,
+                ncols,
+                timed,
+                has_l0,
+                is_table,
+                card_cx,
+            });
         }
         crate::common::host_free_ptr(ents);
         v
@@ -456,15 +493,27 @@ unsafe fn load_synopsis_tail(
         decoded.then_some((syn, mi, pi, live))
     }
 }
+pub(crate) struct SynopsisLoadViewImplArgs {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) plan: *const c_void,
+    pub(crate) schema_hash: u32,
+    pub(crate) ncols: u32,
+    pub(crate) timed: bool,
+    pub(crate) has_l0: bool,
+    pub(crate) is_table: bool,
+    pub(crate) card_cx: *mut sift_abi::HostMemCtx,
+}
 pub(crate) unsafe fn synopsis_load_view_impl(
-    rel: *mut HostRel,
-    plan: *const c_void,
-    schema_hash: u32,
-    ncols: u32,
-    timed: bool,
-    has_l0: bool,
-    is_table: bool,
-    card_cx: *mut sift_abi::HostMemCtx,
+    SynopsisLoadViewImplArgs {
+        rel,
+        plan,
+        schema_hash,
+        ncols,
+        timed,
+        has_l0,
+        is_table,
+        card_cx,
+    }: SynopsisLoadViewImplArgs,
 ) -> *mut c_void {
     unsafe {
         let Some((syn, mi, pi, live)) = load_synopsis_tail(rel, plan, schema_hash, ncols) else {
@@ -480,18 +529,18 @@ pub(crate) unsafe fn synopsis_load_view_impl(
         {
             return ptr::null_mut();
         }
-        materialize_synopsis_view(
+        materialize_synopsis_view(MaterializeSynopsisViewArgs {
             rel,
-            &syn,
-            pi.partitions,
-            pi.npartitions,
+            syn: &syn,
+            parts: pi.partitions,
+            npartitions: pi.npartitions,
             live,
             ncols,
             timed,
             has_l0,
             is_table,
             card_cx,
-        )
+        })
     }
 }
 pub unsafe extern "C" fn sift_col_plan_synopsis_stats(
@@ -501,19 +550,19 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_stats(
     unsafe {
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let mut live = 0u64;
-        if !load_inline_col_synopsis(
+        if !load_inline_col_synopsis(LoadInlineColSynopsisArgs {
             rel,
-            0,
-            0,
-            true,
-            true,
-            &mut syn,
-            None,
-            None,
-            None,
-            None,
-            Some(&mut live),
-        ) {
+            schema_hash: 0,
+            ncols: 0,
+            require_zero_dead: true,
+            require_zero_scopes: true,
+            syn: &mut syn,
+            ents_out: None,
+            nents_out: None,
+            total_parts_out: None,
+            has_l0_out: None,
+            live_out: Some(&mut live),
+        }) {
             return false;
         }
         *live_rows_out = live;
@@ -527,9 +576,19 @@ pub unsafe fn sift_col_plan_synopsis_has_preagg_meta(
     unsafe {
         *known_out = false;
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
-        if !load_inline_col_synopsis(
-            rel, 0, 0, false, false, &mut syn, None, None, None, None, None,
-        ) {
+        if !load_inline_col_synopsis(LoadInlineColSynopsisArgs {
+            rel,
+            schema_hash: 0,
+            ncols: 0,
+            require_zero_dead: false,
+            require_zero_scopes: false,
+            syn: &mut syn,
+            ents_out: None,
+            nents_out: None,
+            total_parts_out: None,
+            has_l0_out: None,
+            live_out: None,
+        }) {
             return false;
         }
         *known_out = true;

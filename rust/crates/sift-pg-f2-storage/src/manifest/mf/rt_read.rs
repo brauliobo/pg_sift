@@ -280,7 +280,7 @@ pub(crate) fn read_range_inner(
         }
         unsafe { free_opt(inl) };
         out.entries = unsafe { palloc_copy(&kept, true)?.cast() };
-        out.n = kept.len() as c_int;
+        out.n = kept.len() as i32;
     } else {
         let (ents, pages) = collect_range_inner(
             read.rel,
@@ -291,7 +291,7 @@ pub(crate) fn read_range_inner(
             pack,
         )?;
         out.entries = unsafe { palloc_copy(&ents, true)?.cast() };
-        out.n = ents.len() as c_int;
+        out.n = ents.len() as i32;
         out.pages = pages;
     }
     Ok((out, meta))
@@ -389,8 +389,8 @@ pub(crate) fn read_leaf_from_inner(
     };
     Ok(CSiftManifestRead {
         entries: unsafe { palloc_copy(&entries, false)?.cast() },
-        n: entries.len() as c_int,
-        pages: pages as c_int,
+        n: entries.len() as i32,
+        pages: pages as i32,
         version: meta.manifest_version,
         path_hi: path_hi.as_u32(),
         _pad0: 0,
@@ -660,7 +660,7 @@ pub unsafe extern "C" fn sift_manifest_walk_open(
             inl,
             ninl,
             root: meta.partdir_root_blk,
-            level: meta.partdir_level as c_int,
+            level: meta.partdir_level as i32,
             _pad: 0,
             version: meta.manifest_version,
             npartitions: meta.npartitions,
@@ -745,7 +745,7 @@ pub(crate) fn open_walk_from_read(
         inl,
         ninl,
         root: meta.partdir_root_blk,
-        level: meta.partdir_level as c_int,
+        level: meta.partdir_level as i32,
         _pad: 0,
         version: meta.manifest_version,
         npartitions: meta.npartitions,

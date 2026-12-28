@@ -126,8 +126,7 @@ pub(crate) struct LeafBoundCur {
 }
 #[derive(Debug)]
 pub(crate) struct UnitStream {
-    #[allow(dead_code)]
-    pub s: usize,
+    pub _s: usize,
     pub seed: Vec<(c_int, u32)>,
     pub seed_i: usize,
     pub cur: Vec<LeafBoundCur>,
@@ -144,7 +143,6 @@ pub(crate) struct UnitStream {
 }
 #[derive(Debug)]
 pub(crate) struct RankSeg {
-    #[allow(dead_code)]
     pub s: usize,
     pub cs: CSegCurs,
     pub phrase_score: Vec<*mut c_void>,

@@ -25,22 +25,32 @@ pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn open_checked_sec(
-    objr: &SiftScopeSectionC,
+struct OpenCheckedSecArgs<'a0, 'a1, 'a2> {
+    objr: &'a0 SiftScopeSectionC,
     dir_off: u64,
-    dir: &[SiftScopeSecEntryC],
+    dir: &'a1 [SiftScopeSecEntryC],
     tag: u16,
-    dst: &mut SiftScopeSectionC,
+    dst: &'a2 mut SiftScopeSectionC,
     require_flag: bool,
     lazy: bool,
     min_len: u64,
-    check_fn: unsafe extern "C" fn(
-        *const SiftScopeSectionC,
-        *mut bool,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
+    check_fn:
+        unsafe extern "C" fn(*const SiftScopeSectionC, *mut bool, *mut SiftErrBuf) -> SiftStatus,
     err: *mut SiftErrBuf,
+}
+unsafe fn open_checked_sec(
+    OpenCheckedSecArgs {
+        objr,
+        dir_off,
+        dir,
+        tag,
+        dst,
+        require_flag,
+        lazy,
+        min_len,
+        check_fn,
+        err,
+    }: OpenCheckedSecArgs<'_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     if !section_find(objr, dir_off, dir, tag, dst) {
         return Ok(true);
@@ -67,16 +77,16 @@ unsafe fn open_footer_table<T>(
 ) -> Result<bool, SiftStatus> {
     let mut off = 0u64;
     if !unsafe {
-        footer_open(
-            sec,
+        footer_open(crate::cube::object::FooterOpenArgs {
+            s: sec,
             expect,
-            size_of::<T>() as u64,
-            &mut off,
+            rec_size: size_of::<T>() as u64,
+            off: &mut off,
             lazy,
             expect_hi,
             out_hi,
             err,
-        )?
+        })?
     } {
         return Ok(false);
     }
@@ -258,9 +268,18 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 sift_f2a_mpost_check,
             ),
         ] {
-            match open_checked_sec(
-                objr, tr.dir_off, dir, tag, dst, req_flag, lazy, min_len, check_fn, err,
-            ) {
+            match open_checked_sec(OpenCheckedSecArgs {
+                objr,
+                dir_off: tr.dir_off,
+                dir,
+                tag,
+                dst,
+                require_flag: req_flag,
+                lazy,
+                min_len,
+                check_fn,
+                err,
+            }) {
                 Ok(true) => {}
                 Ok(false) => return SiftStatus::Ok,
                 Err(st) => return st,

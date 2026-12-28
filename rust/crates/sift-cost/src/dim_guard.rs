@@ -118,17 +118,30 @@ pub const fn range_ctor_of(elem_oid: u32) -> (u32, u32) {
     }
 }
 
+#[derive(Debug)]
+pub struct ConstRangeNonEmptyArgs {
+    pub range_oid: u32,
+    pub is_empty: bool,
+    pub lo_inf: bool,
+    pub lo_inc: bool,
+    pub lo_val: i64,
+    pub hi_inf: bool,
+    pub hi_inc: bool,
+    pub hi_val: i64,
+}
 /// Returns true iff a deserialized range constant of type `range_oid` contains
 /// at least one discrete/timestamp point (`const_range_non_empty`).
 pub const fn const_range_non_empty(
-    range_oid: u32,
-    is_empty: bool,
-    lo_inf: bool,
-    lo_inc: bool,
-    lo_val: i64,
-    hi_inf: bool,
-    hi_inc: bool,
-    hi_val: i64,
+    ConstRangeNonEmptyArgs {
+        range_oid,
+        is_empty,
+        lo_inf,
+        lo_inc,
+        lo_val,
+        hi_inf,
+        hi_inc,
+        hi_val,
+    }: ConstRangeNonEmptyArgs,
 ) -> bool {
     if is_empty {
         return false;

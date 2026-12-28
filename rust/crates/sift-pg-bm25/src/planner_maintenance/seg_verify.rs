@@ -5,7 +5,8 @@ use crate::analyze::{
     RsAnalyzer, sift_analyzer_reset, sift_rs_analyzer_create, sift_rs_analyzer_drop,
 };
 use crate::analyze_doc::{
-    sift_analyzer_spare_terms, sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes,
+    SiftRsAnalyzeDocArgs, sift_analyzer_spare_terms, sift_rs_analyze_doc,
+    sift_rs_analyzer_expand_prefixes,
 };
 use crate::consts::{SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_SEALED};
 use crate::dispatch::io::{pg_dir_segs, seg_maint_budget};
@@ -26,13 +27,13 @@ use crate::walk_api::CSiftSegStats;
 use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_bm25::highlight::SeenBlocks;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_SB_PAGES;
+use sift_pg_base::zero::FromZeros;
 /* ---- Verification (`sift.verify` / `sift_bm25_check`) ---- */
 struct VerifyBloom {
     bits: Vec<u64>,
@@ -136,8 +137,8 @@ fn verify_disjoint_pair(
         );
         let mut sb = a_lo.max(b_lo);
         let hi = a_hi.min(b_hi);
-        let mut da = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
-        let mut db = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
+        let mut da = <CSiftDocChunk as FromZeros>::new_zeroed();
+        let mut db = <CSiftDocChunk as FromZeros>::new_zeroed();
         while sb <= hi {
             let mut ok_a = false;
             host_status!(
@@ -169,14 +170,14 @@ fn verify_disjoint_pair(
                         sift_rs_r3_seg_page_live,
                         seg_a,
                         &raw const da,
-                        p as c_int,
+                        p as i32,
                         pa.as_mut_ptr()
                     )?;
                     host_status!(
                         sift_rs_r3_seg_page_live,
                         seg_b,
                         &raw const db,
-                        p as c_int,
+                        p as i32,
                         pb.as_mut_ptr()
                     )?;
                     for w in 0..SIFT_OFFMASK_WORDS {
@@ -234,7 +235,7 @@ pub(crate) fn verify_step_segment(
             &raw mut segcx
         )?;
         let score_ref = meta_ref_from_snap(snap);
-        let mut st = MaybeUninit::<CSiftSegStats>::zeroed().assume_init();
+        let mut st = <CSiftSegStats as FromZeros>::new_zeroed();
         let seg = match open_seg_rs(index, &entry, segcx, true) {
             Ok(s) => s,
             Err(e) => {
@@ -255,7 +256,7 @@ pub(crate) fn verify_step_segment(
             let budget = seg_maint_budget() / 2;
             let seen = vctx.seen.get_or_insert_with(|| SeenBlocks::new(budget));
             let mut clash = false;
-            let mut dc = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
+            let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
             for &[rlo, rhi] in &vctx.shared {
                 if clash {
                     break;
@@ -277,7 +278,7 @@ pub(crate) fn verify_step_segment(
                             sift_rs_r3_seg_page_live,
                             seg,
                             &raw const dc,
-                            p as c_int,
+                            p as i32,
                             live.as_mut_ptr()
                         )?;
                         if live.iter().any(|&w| w != 0)
@@ -407,16 +408,18 @@ pub(crate) unsafe fn bm25_heap_check_doc_cb(
         }
         let lim = read_bm25_limits();
         let (mut terms, mut dl, mut nt) = (ptr::null_mut(), 0u32, 0i32);
-        let r = host_status!(
-            sift_rs_analyze_doc,
-            d.an,
-            text_ptr,
-            text_len,
-            &raw const lim,
-            &raw mut terms,
-            &raw mut dl,
-            &raw mut nt
-        );
+        let r = sift_pg_base::guard::call_host(|__err| {
+            sift_rs_analyze_doc(SiftRsAnalyzeDocArgs {
+                a: d.an,
+                text: text_ptr,
+                len: text_len,
+                lim: &raw const lim,
+                out: &raw mut terms,
+                dl: &raw mut dl,
+                out_nterms: &raw mut nt,
+                err: __err,
+            })
+        });
         if let Err(e) = r {
             d.err = Some(e);
             return false;
@@ -449,7 +452,7 @@ pub(crate) fn verify_step_heap(
 ) -> Result<(), SiftError> {
     unsafe {
         let vctx = &*vctx_ptr.cast::<VerifyCtx>();
-        let mut cfg = MaybeUninit::<SiftAnalyzerConfig>::zeroed().assume_init();
+        let mut cfg = <SiftAnalyzerConfig as FromZeros>::new_zeroed();
         host_status!(pg_analyzer_cfg_from_index, index, &raw mut cfg)?;
         let utf8 = sift_bm25_host_is_utf8();
         let mut ts = ptr::null_mut();
@@ -518,7 +521,7 @@ pub(crate) fn verify_step_heap(
                 } else {
                     let cur = pg_mcxt_current();
                     let r = wbuf_open(index, e, cur, None, ptr::null_mut())?;
-                    let mut doc = CSiftWbufDoc::zeroed();
+                    let mut doc = CSiftWbufDoc::zero();
                     let wr = (|| -> Result<(), SiftError> {
                         while wbuf_next(&mut *r, &mut doc)? {
                             if doc.deleted {
@@ -554,7 +557,7 @@ pub(crate) fn verify_step_heap(
                                     sift_rs_analyzer_expand_prefixes,
                                     ctx.pfx_an,
                                     spare,
-                                    doc.nterms as c_int,
+                                    doc.nterms as i32,
                                     &raw const lim,
                                     &raw mut out_t,
                                     &raw mut out_n

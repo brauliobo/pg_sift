@@ -7,8 +7,8 @@ use crate::analyze::{
     sift_rs_term_encode_field,
 };
 use crate::analyze_doc::{
-    SiftSourceTerm, sift_rs_analyze_doc, sift_rs_analyze_emit_word,
-    sift_rs_analyzer_expand_prefixes,
+    SiftRsAnalyzeDocArgs, SiftRsAnalyzeEmitWordArgs, SiftSourceTerm, sift_rs_analyze_doc,
+    sift_rs_analyze_emit_word, sift_rs_analyzer_expand_prefixes,
 };
 use crate::c::sift_host_limit_get;
 use crate::consts::{SIFT_ANALYZER_KEYWORD, SIFT_FIELD_SEP, SIFT_STEM_NONE, SIFT_STEM_TS};
@@ -24,14 +24,16 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 const SIFT_FIELD_GAP: u32 = 65536;
 const SIFT_MAX_PREFIX_INDEX: usize = 15;
 pub type SiftTextReadFn = Option<unsafe extern "C" fn(*mut c_void, c_int, *mut u8, c_int)>;
 pub type SiftTermEmitFn =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool)>;
 use crate::dispatch::{
-    sift_bm25_host_check_encoding, sift_bm25_host_options_read, sift_bm25_host_term_emit_try,
-    sift_bm25_host_text_read_try, sift_bm25_host_ts_begin, sift_bm25_host_ts_open,
+    SiftBm25HostOptionsReadArgs, sift_bm25_host_check_encoding, sift_bm25_host_options_read,
+    sift_bm25_host_term_emit_try, sift_bm25_host_text_read_try, sift_bm25_host_ts_begin,
+    sift_bm25_host_ts_open,
 };
 #[inline]
 unsafe fn analyzer_ts_begin_local(a: *mut RsAnalyzer) {
@@ -44,7 +46,7 @@ unsafe fn analyzer_ts_begin_local(a: *mut RsAnalyzer) {
 }
 #[inline]
 fn max_fields_limit() -> c_int {
-    unsafe { sift_host_limit_get(c"fields".as_ptr(), SIFT_MAX_FIELDS as i64) as c_int }
+    unsafe { sift_host_limit_get(c"fields".as_ptr(), SIFT_MAX_FIELDS as i64) as i32 }
 }
 pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
     unsafe {
@@ -89,20 +91,21 @@ struct OptionsSnapshot {
     stemmer: *const c_char,
     fields: *const c_char,
 }
+sift_pg_base::from_zeros!(OptionsSnapshot);
 impl OptionsSnapshot {
     unsafe fn load(opts: *const c_void) -> Self {
         unsafe {
-            let mut s: Self = core::mem::MaybeUninit::zeroed().assume_init();
-            sift_bm25_host_options_read(
+            let mut s: Self = FromZeros::new_zeroed();
+            sift_bm25_host_options_read(SiftBm25HostOptionsReadArgs {
                 opts,
-                &mut s.case_fold,
-                &mut s.accent_fold,
-                &mut s.accent_fold_set,
-                &mut s.prefix_index,
-                &mut s.analyzer,
-                &mut s.stemmer,
-                &mut s.fields,
-            );
+                case_fold: &mut s.case_fold,
+                accent_fold: &mut s.accent_fold,
+                accent_fold_set: &mut s.accent_fold_set,
+                prefix_index: &mut s.prefix_index,
+                analyzer: &mut s.analyzer,
+                stemmer: &mut s.stemmer,
+                fields: &mut s.fields,
+            });
             s
         }
     }
@@ -244,7 +247,16 @@ pub unsafe extern "C" fn sift_analyze_doc(
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
         analyzer_ts_begin_local(a);
-        sift_rs_analyze_doc(a, text, len, &lim, out, dl, &mut nterms, &mut eb)
+        sift_rs_analyze_doc(SiftRsAnalyzeDocArgs {
+            a,
+            text,
+            len,
+            lim: &lim,
+            out,
+            dl,
+            out_nterms: &mut nterms,
+            err: &mut eb,
+        })
     };
     check_bm25(st, &eb);
     nterms
@@ -287,8 +299,7 @@ pub unsafe extern "C" fn sift_analyze_fold(
 fn is_ascii_sep(c: u8) -> bool {
     c < 0x80 && !c.is_ascii_alphanumeric()
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn analyze_source_inner(
+struct AnalyzeSourceInnerArgs<'a0, 'a1> {
     a: *mut RsAnalyzer,
     len: c_int,
     read: SiftTextReadFn,
@@ -297,8 +308,22 @@ unsafe fn analyze_source_inner(
     cap: c_int,
     emit: SiftTermEmitFn,
     out: *mut c_void,
-    dl_out: &mut u32,
-    eb: &mut SiftErrBuf,
+    dl_out: &'a0 mut u32,
+    eb: &'a1 mut SiftErrBuf,
+}
+unsafe fn analyze_source_inner(
+    AnalyzeSourceInnerArgs {
+        a,
+        len,
+        read,
+        arg,
+        buf,
+        cap,
+        emit,
+        out,
+        dl_out,
+        eb,
+    }: AnalyzeSourceInnerArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let lim = read_bm25_limits();
@@ -428,7 +453,7 @@ unsafe fn analyze_source_inner(
                 }
                 let before = section;
                 if nfields > 0 {
-                    let tstart = tok.start as c_int;
+                    let tstart = tok.start as i32;
                     for p in prev..tstart {
                         if section >= nfields {
                             break;
@@ -453,17 +478,17 @@ unsafe fn analyze_source_inner(
                     positioned: false,
                 }; 2 * (SIFT_MAX_PREFIX_INDEX + 1)];
                 let mut nbatch: c_int = 0;
-                sift_rs_analyze_emit_word(
+                sift_rs_analyze_emit_word(SiftRsAnalyzeEmitWordArgs {
                     a,
-                    tok.str,
-                    c_int::from(tok.len),
+                    word: tok.str,
+                    wlen: c_int::from(tok.len),
                     section,
                     pos,
-                    max_tb,
-                    batch.as_mut_ptr(),
-                    batch.len() as c_int,
-                    &mut nbatch,
-                );
+                    max_term_bytes: max_tb,
+                    out_terms: batch.as_mut_ptr(),
+                    out_cap: batch.len() as i32,
+                    out_count: &mut nbatch,
+                });
                 for item in batch.iter().take(nbatch.max(0) as usize) {
                     let est = sift_bm25_host_term_emit_try(
                         emit,
@@ -481,7 +506,7 @@ unsafe fn analyze_source_inner(
                 }
                 pos = pos.wrapping_add(1);
                 ntok = ntok.wrapping_add(1);
-                prev = tok.end as c_int;
+                prev = tok.end as i32;
             }
             if nfields > 0 {
                 let before = section;
@@ -504,20 +529,44 @@ unsafe fn analyze_source_inner(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftAnalyzeSourceArgs {
+    pub a: *mut RsAnalyzer,
+    pub len: c_int,
+    pub read: SiftTextReadFn,
+    pub arg: *mut c_void,
+    pub buf: *mut u8,
+    pub cap: c_int,
+    pub emit: SiftTermEmitFn,
+    pub out: *mut c_void,
+}
 pub unsafe fn sift_analyze_source(
-    a: *mut RsAnalyzer,
-    len: c_int,
-    read: SiftTextReadFn,
-    arg: *mut c_void,
-    buf: *mut u8,
-    cap: c_int,
-    emit: SiftTermEmitFn,
-    out: *mut c_void,
+    SiftAnalyzeSourceArgs {
+        a,
+        len,
+        read,
+        arg,
+        buf,
+        cap,
+        emit,
+        out,
+    }: SiftAnalyzeSourceArgs,
 ) -> u32 {
     unsafe {
         let mut dl = 0u32;
         let mut eb = SiftErrBuf::default();
-        let st = analyze_source_inner(a, len, read, arg, buf, cap, emit, out, &mut dl, &mut eb);
+        let st = analyze_source_inner(AnalyzeSourceInnerArgs {
+            a,
+            len,
+            read,
+            arg,
+            buf,
+            cap,
+            emit,
+            out,
+            dl_out: &mut dl,
+            eb: &mut eb,
+        });
         check_r3(st, &eb);
         dl
     }

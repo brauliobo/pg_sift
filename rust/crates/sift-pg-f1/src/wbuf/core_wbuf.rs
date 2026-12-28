@@ -13,9 +13,9 @@ use crate::wbuf::{
     SIFT_COLR_XMIN, SIFT_LANES, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_WBUFPAGE_KEYS,
     SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK, SIFT_WBUFPAGE_LEAF_SHIFT, SiftCWbufHintC,
     SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC, StringInfoDataC, WbufKeyC,
-    flag_overflow_try, flag_ref_try, get_varint64_n, invalidate_plans_try, lane_lock_tail_try,
-    lane_refresh_try, page_data, page_data_mut, page_get_used, page_set_used, recsize, unzigzag,
-    wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags, write_row_try,
+    WriteRowTryArgs, flag_overflow_try, flag_ref_try, get_varint64_n, invalidate_plans_try,
+    lane_lock_tail_try, lane_refresh_try, page_data, page_data_mut, page_get_used, page_set_used,
+    recsize, unzigzag, wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags, write_row_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -127,10 +127,10 @@ pub(crate) fn encode_row_vec(
             if def.parent < 0 {
                 put_value(out, def, val);
                 if val.overflow {
-                    ovf |= col_ovf_bit(id as c_int);
+                    ovf |= col_ovf_bit(id as i32);
                 }
                 if value_jnull(val) {
-                    jnull |= col_ovf_bit(id as c_int);
+                    jnull |= col_ovf_bit(id as i32);
                 }
             }
         }
@@ -146,10 +146,10 @@ pub(crate) fn encode_row_vec(
                     for ev in sift_pg_base::guard::opt_slice(elems, n) {
                         put_value(out, def, ev);
                         if ev.overflow {
-                            ovf |= col_ovf_bit(id as c_int);
+                            ovf |= col_ovf_bit(id as i32);
                         }
                         if value_jnull(ev) {
-                            jnull |= col_ovf_bit(id as c_int);
+                            jnull |= col_ovf_bit(id as i32);
                         }
                     }
                 }
@@ -412,26 +412,50 @@ pub unsafe fn wbuf_payload_key(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct WbufWriteRowImplArgs<'a0, 'a1, 'a2> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) h: &'a0 SiftCWbufHintC,
+    pub(crate) lane: c_int,
+    pub(crate) cur_buf: c_int,
+    pub(crate) tid: &'a1 CItemPointerData,
+    pub(crate) flags: u16,
+    pub(crate) payload: *const u8,
+    pub(crate) len: usize,
+    pub(crate) key: *const WbufKeyC,
+    pub(crate) tail_out: &'a2 mut u32,
+}
 pub(crate) unsafe fn wbuf_write_row_impl(
-    index: *mut HostRel,
-    h: &SiftCWbufHintC,
-    lane: c_int,
-    cur_buf: c_int,
-    tid: &CItemPointerData,
-    flags: u16,
-    payload: *const u8,
-    len: usize,
-    key: *const WbufKeyC,
-    tail_out: &mut u32,
+    WbufWriteRowImplArgs {
+        index,
+        h,
+        lane,
+        cur_buf,
+        tid,
+        flags,
+        payload,
+        len,
+        key,
+        tail_out,
+    }: WbufWriteRowImplArgs<'_, '_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let limit = wbuf_limit_pages(index);
         host_out(false, |output, err| {
-            write_row_try(
-                index, h, lane, cur_buf, tid, flags, payload, len, key, limit, tail_out, output,
+            write_row_try(WriteRowTryArgs {
+                index,
+                h,
+                lane,
+                cur_buf,
+                tid,
+                flags,
+                payload,
+                len,
+                key,
+                limit,
+                tail_out,
+                crossed_out: output,
                 err,
-            )
+            })
         })
     }
 }
@@ -518,18 +542,18 @@ pub unsafe fn sift_rs_cwbuf_append(
             ptr::null()
         };
         let mut tail = 0u32;
-        crossed |= wbuf_write_row_impl(
+        crossed |= wbuf_write_row_impl(WbufWriteRowImplArgs {
             index,
-            href,
+            h: href,
             lane,
-            tailbuf,
-            &tid,
+            cur_buf: tailbuf,
+            tid: &tid,
             flags,
-            buf.as_ptr(),
+            payload: buf.as_ptr(),
             len,
-            key_ptr,
-            &mut tail,
-        )?;
+            key: key_ptr,
+            tail_out: &mut tail,
+        })?;
         href.tail[lane as usize] = tail;
         *out = crossed;
         Ok(())

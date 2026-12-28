@@ -91,7 +91,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_agg_info(
             linear: a.flag0,
             agg_kind: a.oid0,
             arg_typid: a.oid2,
-            arg_scale: a.value1 as c_int,
+            arg_scale: a.value1 as i32,
             arg_class: a.oid3,
             agg_call: a.arg0,
         };
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
             };
             let aj = leaf::preaggregate::AggClass {
                 index0: 3,
-                index1: j as c_int,
+                index1: j as i32,
                 arg0: (ptr::null_mut::<core::ffi::c_void>()),
                 arg1: pb_p,
                 arg2: spec_p.cast_mut(),
@@ -396,7 +396,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
             let last = pg_list_nth(path.cast(), plen - 1);
             let sv = leaf::primitives::StrVal::new(last).query();
             let _sm = F2AggLeafArgs::default()
-                .ss_arr([7, j as c_int])
+                .ss_arr([7, j as i32])
                 .ptrs((ptr::null_mut::<core::ffi::c_void>(), pb_p, sv.arg0))
                 .qb(106);
             pg_list_free(path.cast());

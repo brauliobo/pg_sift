@@ -18,10 +18,10 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_agg_exec::agg_tail::{
-    array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull,
-    is_plain_date_col, par_groups_est_split, rdim_iv_pay_ok, recfn_col_vec_type,
-    recfn_value_cast_fn, test_dim_rcol_attr_ok, topn_partition_payload, topn_tournament_rows,
-    two_key_input_dim_ok,
+    CellsF2ClassifyKeyArgs, IsPlainDateColArgs, RdimIvPayOkArgs, array_elem_type_ok,
+    cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull, is_plain_date_col,
+    par_groups_est_split, rdim_iv_pay_ok, recfn_col_vec_type, recfn_value_cast_fn,
+    test_dim_rcol_attr_ok, topn_partition_payload, topn_tournament_rows, two_key_input_dim_ok,
 };
 pub use sift_pg_base::abi::consts::SVD_PG_EXPR;
 use sift_pg_base::abi::consts::{SAGG_SRC_ELEM, SIFT_STAR_MAX_PAY};
@@ -168,7 +168,7 @@ pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIn
     unsafe {
         let e = &*em;
         let sp = &*e.spec;
-        let nd = sp.nderive.clamp(0, SIFT_AGG_MAX_DERIVE as c_int) as usize;
+        let nd = sp.nderive.clamp(0, SIFT_AGG_MAX_DERIVE as i32) as usize;
         di.ncols = e.ncols;
         di.nel = e.nel;
         di.nderive = sp.nderive;
@@ -190,18 +190,18 @@ pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIn
 /* ---- 2. Bridges for month_shift.c, cells.c, recordset.c, exists_lookup.c, array_test.c, test_dim.c ---- */
 #[inline]
 fn col_is_plain_date(c: &CSiftAggCol) -> bool {
-    is_plain_date_col(
-        c.derive,
-        c.src,
-        c.attno,
-        c.scale,
-        c.jleaf,
-        c.jtype,
-        c.jsonb_cast,
-        c.jmember,
-        c.jint,
-        c.typid,
-    )
+    is_plain_date_col(IsPlainDateColArgs {
+        derive: c.derive,
+        src: c.src,
+        attno: c.attno,
+        scale: c.scale,
+        jleaf: c.jleaf,
+        jtype: c.jtype,
+        jsonb_cast: c.jsonb_cast,
+        jmember: c.jmember,
+        jint: c.jint,
+        typid: c.typid,
+    })
 }
 pub unsafe fn sift_rs_un_is_plain_date_col(dc: *const CSiftAggCol) -> bool {
     unsafe { dc.as_ref().is_some_and(col_is_plain_date) }
@@ -213,7 +213,7 @@ pub fn sift_rs_un_single_date_col(cols: &[CSiftAggCol]) -> c_int {
             if found != 0 {
                 return 0;
             }
-            found = (i as c_int) + 1;
+            found = (i as i32) + 1;
         }
     }
     found
@@ -239,9 +239,18 @@ pub unsafe fn sift_rs_un_rdim_iv_pay(x: *const CSiftAggExt, rdim: c_int, attno: 
         } else {
             0
         };
-        if rdim_iv_pay_ok(
-            ic.derive, ic.src, ic.dim, rdim, ic.slot, ic.typid, ic.scale, rd.mode, rd.npay, ptype,
-        ) {
+        if rdim_iv_pay_ok(RdimIvPayOkArgs {
+            derive: ic.derive,
+            src: ic.src,
+            dim: ic.dim,
+            rdim,
+            slot: ic.slot,
+            typid: ic.typid,
+            scale: ic.scale,
+            rdim_mode: rd.mode,
+            rdim_npay: rd.npay,
+            rdim_ptype: ptype,
+        }) {
             ic.slot
         } else {
             -1
@@ -264,7 +273,7 @@ pub unsafe fn sift_rs_un_two_key_dim_input(
             c.dim,
             lookup_dims,
             c.slot,
-            SIFT_STAR_MAX_PAY as c_int,
+            SIFT_STAR_MAX_PAY as i32,
         ) {
             *key_lookup_dims |= 1u32 << (c.dim as u32);
             return true;
@@ -293,13 +302,13 @@ pub unsafe fn sift_rs_un_ext_elem_slots(x: *const CSiftAggExt) -> u64 {
     }
     let xe = unsafe { &*x };
     let mut mask = 0u64;
-    let nr = xe.nrcol.clamp(0, xe.rcol.len() as c_int) as usize;
+    let nr = xe.nrcol.clamp(0, xe.rcol.len() as i32) as usize;
     for rc in &xe.rcol[..nr] {
         if rc.src == SAGG_SRC_ELEM && rc.derive == 0 && rc.slot >= 0 && rc.slot < 64 {
             mask |= 1u64 << (rc.slot as u32);
         }
     }
-    let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
+    let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
     for d in 0..nd {
         let dim = &xe.dim[d];
         let nk = dim.nkeys.clamp(0, 8) as usize;
@@ -311,32 +320,46 @@ pub unsafe fn sift_rs_un_ext_elem_slots(x: *const CSiftAggExt) -> u64 {
     }
     mask
 }
+#[derive(Debug)]
+pub struct SiftRsUnCellsClassifyKeyArgs<'a0> {
+    pub k: &'a0 CSiftAggCol,
+    pub allow_month: bool,
+    pub rdim: c_int,
+    pub ldim: c_int,
+    pub kdim: c_int,
+    pub is_native: bool,
+    pub is_generic: bool,
+    pub has_bin: bool,
+    pub attr_key_ok: bool,
+}
 pub fn sift_rs_un_cells_classify_key(
-    k: &CSiftAggCol,
-    allow_month: bool,
-    rdim: c_int,
-    ldim: c_int,
-    kdim: c_int,
-    is_native: bool,
-    is_generic: bool,
-    has_bin: bool,
-    attr_key_ok: bool,
-) -> u32 {
-    let col = k;
-    cells_f2_classify_key(
+    SiftRsUnCellsClassifyKeyArgs {
+        k,
         allow_month,
         rdim,
         ldim,
         kdim,
-        col.derive,
-        col.src,
-        col.dim,
-        col.scale,
         is_native,
         is_generic,
         has_bin,
         attr_key_ok,
-    ) as u32
+    }: SiftRsUnCellsClassifyKeyArgs<'_>,
+) -> u32 {
+    let col = k;
+    cells_f2_classify_key(CellsF2ClassifyKeyArgs {
+        allow_month,
+        rdim,
+        ldim,
+        kdim,
+        derive: col.derive,
+        src: col.src,
+        dim: col.dim,
+        scale: col.scale,
+        is_native,
+        is_generic,
+        has_bin,
+        attr_key_ok,
+    }) as u32
 }
 pub fn sift_rs_un_recfn_cast_fn(vread: u32, typid: u32) -> u32 {
     recfn_value_cast_fn(vread, typid)
@@ -384,21 +407,38 @@ pub unsafe fn sift_rs_un_late_elem_mask(e: *const CSiftAggXElem) -> u64 {
         mask
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsUnPairsGatherArgs {
+    pub ncols: c_int,
+    pub nel: c_int,
+    pub eused: u32,
+    pub pipe_types: *const u32,
+    pub out: *const *mut CSiftVec,
+    pub out_valid: *const *mut u64,
+    pub out_data: *const *mut c_void,
+    pub fact: *const CSiftVec,
+    pub elems: *const CSiftVec,
+    pub pidx: *const u32,
+    pub eidx: *const u32,
+    pub bs: *mut crate::abi::vec::CSiftBatchSel,
+    pub m: u32,
+}
 pub unsafe fn sift_rs_un_pairs_gather(
-    ncols: c_int,
-    nel: c_int,
-    eused: u32,
-    pipe_types: *const u32,
-    out: *const *mut CSiftVec,
-    out_valid: *const *mut u64,
-    out_data: *const *mut c_void,
-    fact: *const CSiftVec,
-    elems: *const CSiftVec,
-    pidx: *const u32,
-    eidx: *const u32,
-    bs: *mut crate::abi::vec::CSiftBatchSel,
-    m: u32,
+    SiftRsUnPairsGatherArgs {
+        ncols,
+        nel,
+        eused,
+        pipe_types,
+        out,
+        out_valid,
+        out_data,
+        fact,
+        elems,
+        pidx,
+        eidx,
+        bs,
+        m,
+    }: SiftRsUnPairsGatherArgs,
 ) {
     unsafe {
         let nc = ncols.max(0) as usize;
@@ -508,7 +548,7 @@ pub unsafe fn sift_rs_topn_partition_payload(
         let kc = slice::from_raw_parts_mut(keycol_out, na);
         let po = slice::from_raw_parts_mut(payload_out, na);
         let pp = slice::from_raw_parts_mut(payload_pos_out, na);
-        topn_partition_payload(at, ka, kc, po, pp) as c_int
+        topn_partition_payload(at, ka, kc, po, pp) as i32
     }
 }
 /* ---- 5. Parallel scan stats & engine init (`par/node_pg.c`, `par/exec_pg_ext.c`) ---- */

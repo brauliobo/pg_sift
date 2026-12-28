@@ -7,7 +7,8 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::merge_policy::{
-    MergePlanSeg, merge_irreducible_count, merge_reducible_counts, merge_same_tier, pick_merge_plan,
+    MergePlanSeg, PickMergePlanArgs, merge_irreducible_count, merge_reducible_counts,
+    merge_same_tier, pick_merge_plan,
 };
 /// C-ABI mirror of `SiftMergeQueue` in `src/bm25/merge/merge.h`.
 #[repr(C)]
@@ -64,8 +65,8 @@ fn update_reducible(q: &mut SiftMergeQueue) {
         let order = opt_slice(q.order, q.n.max(0) as usize);
         let sorted_bytes: Vec<u64> = order.iter().map(|&p| (*p).bytes).collect();
         let (eligible, irreducible) = merge_reducible_counts(&sorted_bytes, q.cap);
-        q.eligible = eligible as c_int;
-        q.irreducible = irreducible as c_int;
+        q.eligible = eligible as i32;
+        q.irreducible = irreducible as i32;
     }
 }
 pub fn sift_rs_merge_irreducible(segs: &[SiftSegEntry], max_merge_bytes: u64) -> c_int {
@@ -75,7 +76,7 @@ pub fn sift_rs_merge_irreducible(segs: &[SiftSegEntry], max_merge_bytes: u64) ->
         .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
         .map(|e| e.bytes)
         .collect();
-    merge_irreducible_count(&mut sizes, max_merge_bytes) as c_int
+    merge_irreducible_count(&mut sizes, max_merge_bytes) as i32
 }
 pub unsafe fn sift_rs_merge_immutables(
     segs: &[SiftSegEntry],
@@ -101,7 +102,7 @@ pub unsafe fn sift_rs_merge_immutables(
                 cnt += 1;
             }
         }
-        qr.n = cnt as c_int;
+        qr.n = cnt as i32;
         let mut comps = 0i64;
         if cnt > 1 {
             sift_host::sort::sort_by(&mut order_all[..cnt], &mut |&a, &b| {
@@ -192,18 +193,18 @@ pub unsafe fn sift_rs_merge_pick_plan(
                 }
             })
             .collect();
-        let (first, picked) = pick_merge_plan(
-            &ordered,
-            qr.eligible.max(0) as usize,
-            qr.count,
-            pol.tier_base,
-            pol.fanin,
-            pol.max_merge_bytes,
-            qr.cap,
-            pol.subtier_ratio,
+        let (first, picked) = pick_merge_plan(PickMergePlanArgs {
+            ordered: &ordered,
+            eligible: qr.eligible.max(0) as usize,
+            total_count: qr.count,
+            tier_base: pol.tier_base,
+            fanin: pol.fanin,
+            max_merge_bytes: pol.max_merge_bytes,
+            cap: qr.cap,
+            subtier_ratio: pol.subtier_ratio,
             force,
-        );
-        qr.first = first as c_int;
+        });
+        qr.first = first as i32;
         if picked > 0 && !sel.is_null() {
             let dst = slice::from_raw_parts_mut(sel, picked as usize);
             for (k, out_slot) in dst.iter_mut().enumerate() {

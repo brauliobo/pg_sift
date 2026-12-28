@@ -24,12 +24,13 @@ use crate::scan::SIFT_GORD_PIN_MAX;
 use crate::store_run::sift_f1_att_leaf;
 use crate::store_run::zone::{sift_rs_f1_key_scan, sift_rs_f1_star_prunes};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 unsafe fn keep_reader(
     k: &mut SiftF1GOrdKeepC,
     heap: *mut HostRel,
@@ -148,7 +149,7 @@ unsafe extern "C" fn head_offer_tramp(
     unsafe {
         pg_global::result(|| {
             let h = &mut *arg.cast::<HeadSink>();
-            let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] = core::mem::zeroed();
+            let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] = FromZeros::new_zeroed();
             let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 13, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), i32s_3: h.leaf, b1: h.desc, u32s_0: h.want, p3: ents.as_mut_ptr()).try_run()?;
             if !r.b0 {
                 out = false;
@@ -188,10 +189,10 @@ crate::col::build_request!(BeginWalk {
         heap_att,
         typid: unsafe { (*sh.key.add(sh.lead as usize)).typid },
         collid,
-        bound: unsafe { MaybeUninit::zeroed().assume_init() },
+        bound: FromZeros::new_zeroed(),
         bounded: Vec::new(),
         pinned: Vec::new(),
-        zone: unsafe { MaybeUninit::zeroed().assume_init() },
+        zone: FromZeros::new_zeroed(),
         nzone: 0,
         att: [0; SIFT_AGG_MAX_KEYS],
         byval: [false; SIFT_AGG_MAX_KEYS],
@@ -216,7 +217,7 @@ crate::col::build_request!(BeginWalk {
         let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(p.att[i]), p0: heap).try_run()? };
         p.typlen[i] = rtd.i32s_3 as i16;
         p.byval[i] = rtd.b3;
-        if i as c_int != sh.lead {
+        if i as i32 != sh.lead {
             let att_i = p.att[i];
             p.ukeys &= int_key_type(k.typid) &&  ucol_add(&mut p, att_i)? ;
         }
@@ -235,7 +236,7 @@ crate::col::build_request!(BeginWalk {
         };
         if qleaf >= 0 && (p.nzone as usize) < GORD_ZONE_TESTS {
             let idx = p.nzone as usize;
-            p.zone[idx] = unsafe { MaybeUninit::zeroed().assume_init() };
+            p.zone[idx] = FromZeros::new_zeroed();
             p.zone[idx].col = qleaf;
             p.zone[idx].lo = i64::MIN;
             p.zone[idx].hi = i64::MAX;
@@ -243,7 +244,7 @@ crate::col::build_request!(BeginWalk {
                 for k in 0..n {
                     p.zone[idx].vals[k] = vals[k];
                 }
-                p.zone[idx].nvals = n as c_int;
+                p.zone[idx].nvals = n as i32;
                 p.nzone += 1;
             } else if sift_rs_eng_strat_range(
                 strat,
@@ -343,7 +344,7 @@ crate::col::build_request!(BeginWalk {
         },
         has_clauses: !sh.clauses.is_null(),
         ukeys: unsafe { (*raw).ukeys },
-        nucol: unsafe { (*raw).ucol_leaf.len() as c_int },
+        nucol: unsafe { (*raw).ucol_leaf.len() as i32 },
         ucol_leaf: unsafe { (*raw).ucol_leaf.as_ptr() },
         zone: unsafe { (*raw).zone.as_ptr() },
         nzone: unsafe { (*raw).nzone },
@@ -384,7 +385,7 @@ crate::col::build_request!(OrderKeys {
 } |c| {
     let spec = unsafe { &*c.arg0.cast::<CSiftAggSpec>() };
     let keys = c.arg2;
-    let nkeys = c.number0 as c_int;
+    let nkeys = c.number0 as i32;
     let mut ok = c.flag0
         && !c.arg1.is_null()
         && spec.nderive == 0
@@ -474,11 +475,11 @@ crate::col::build_request!(FinishOrder {
     let snap = c.value3 as usize as *mut c_void;
     let stats = c.value4 as usize as *mut CSiftAggScanStats;
     let next_chunk = c.value5 as usize;
-    let nkeys = c.number0 as c_int;
+    let nkeys = c.number0 as i32;
     let chunk_arg = c.number1 as usize as *mut c_void;
     let is_table = index.is_null();
     let host = if is_table { heap } else { index };
-    let mut scan: SiftF1ScanC = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut scan: SiftF1ScanC = FromZeros::new_zeroed();
     if !is_table {
         unsafe { sift_rs_f1_key_scan(index.cast(), keys, nkeys, c.arg1, &mut scan) }?;
         unsafe { sift_rs_f1_star_prunes(index.cast(), star, &mut scan) }?;
@@ -561,7 +562,7 @@ crate::col::build_request!(FinishOrder {
                     },
                     rows,
                     stats,
-                    leaf: unsafe { lp.offset_from((*lay).leaf) as c_int },
+                    leaf: unsafe { lp.offset_from((*lay).leaf) as i32 },
                     desc:  sort_desc(&spec.topk_item[0])? ,
                     want: spec.topk,
                 });

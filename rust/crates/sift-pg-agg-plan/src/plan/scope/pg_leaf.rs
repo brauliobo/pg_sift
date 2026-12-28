@@ -6,6 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::scope_plan::ScopeHost;
 pub const PG_LOCK_NO_LOCK: u64 = 0;
 pub const PG_LOCK_ACCESS_SHARE: u64 = 1;
@@ -397,7 +398,7 @@ pub fn init_aux_scope_plan(
 ) -> Result<crate::plan::abi::scope::CScopePlan, SiftError> {
     unsafe {
         let semi = &*tc.semi;
-        let mut p: crate::plan::abi::scope::CScopePlan = mem::MaybeUninit::zeroed().assume_init();
+        let mut p: crate::plan::abi::scope::CScopePlan = FromZeros::new_zeroed();
         p.scope = tc.scope;
         p.root = tc.root;
         p.fact = rel_at(tc.root.cast(), fact_rti)?;

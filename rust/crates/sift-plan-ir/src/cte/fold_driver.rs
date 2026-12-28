@@ -159,7 +159,6 @@ fn query_needs_own_raises_copy<H: CteFoldHost>(
 }
 
 /// Public entry for `sift_cte_query_own_raises`.
-#[allow(clippy::too_many_arguments)]
 pub fn run_query_own_raises<H: CteFoldHost>(
     h: &mut H,
     orig_q: PgPtr,

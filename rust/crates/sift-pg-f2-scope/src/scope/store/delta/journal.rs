@@ -4,9 +4,9 @@ use crate::c::{
 };
 use crate::host::sift_colz_compress;
 use crate::scope::store::dj_rt::{
-    sift_f2b_hook_dj_corrupt, sift_f2b_hook_dj_open_attach, sift_f2b_hook_dj_read_sec,
-    sift_f2b_hook_dj_sec_info, sift_f2b_hook_dj_verify_finish, sift_f2b_hook_dj_write_base_info,
-    sift_f2b_hook_dj_write_commit,
+    SiftF2bHookDjWriteCommitArgs, sift_f2b_hook_dj_corrupt, sift_f2b_hook_dj_open_attach,
+    sift_f2b_hook_dj_read_sec, sift_f2b_hook_dj_sec_info, sift_f2b_hook_dj_verify_finish,
+    sift_f2b_hook_dj_write_base_info, sift_f2b_hook_dj_write_commit,
 };
 use crate::scope::store::{
     CScopeDeltaJournalHdr, INVALID_BLOCK_NUMBER, MAX_ALLOC_SIZE, host_palloc, host_pfree,
@@ -202,19 +202,35 @@ pub(crate) unsafe fn sift_rs_f2b_dj_verify(
         ))
     }
 }
+pub(crate) struct SiftRsF2bDjWriteArgs<'a0> {
+    pub(crate) storage: *const c_void,
+    pub(crate) ord: i32,
+    pub(crate) old: *const c_void,
+    pub(crate) raw: *const u8,
+    pub(crate) raw_len: u32,
+    pub(crate) nkeys: u32,
+    pub(crate) part_gen: u64,
+    pub(crate) total_nkeys: u32,
+    pub(crate) ref_out: *mut c_void,
+    pub(crate) summary: *mut c_void,
+    pub(crate) started: u64,
+    pub(crate) wrote_out: &'a0 mut bool,
+}
 pub(crate) unsafe fn sift_rs_f2b_dj_write(
-    storage: *const c_void,
-    ord: i32,
-    old: *const c_void,
-    raw: *const u8,
-    raw_len: u32,
-    nkeys: u32,
-    part_gen: u64,
-    total_nkeys: u32,
-    ref_out: *mut c_void,
-    summary: *mut c_void,
-    started: u64,
-    wrote_out: &mut bool,
+    SiftRsF2bDjWriteArgs {
+        storage,
+        ord,
+        old,
+        raw,
+        raw_len,
+        nkeys,
+        part_gen,
+        total_nkeys,
+        ref_out,
+        summary,
+        started,
+        wrote_out,
+    }: SiftRsF2bDjWriteArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if raw.is_null() || raw_len == 0 {
@@ -306,17 +322,20 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
         );
         buf.extend_from_slice(hdr_bytes);
         buf.extend_from_slice(payload);
-        host_result!(sift_f2b_hook_dj_write_commit(
-            storage.cast(),
-            ord,
-            buf.as_ptr(),
-            sec_len,
-            part_gen,
-            total_nkeys,
-            ref_out.cast(),
-            summary.cast(),
-            started
-        ))?;
+        sift_pg_base::guard::call_host(|__err| {
+            sift_f2b_hook_dj_write_commit(SiftF2bHookDjWriteCommitArgs {
+                storage_ptr: storage.cast(),
+                ord,
+                buf: buf.as_ptr(),
+                sec_len,
+                gen_id: part_gen,
+                total_nkeys,
+                ref_out: ref_out.cast(),
+                summary: summary.cast(),
+                started,
+                err: __err,
+            })
+        })?;
         *wrote_out = true;
         Ok(())
     }

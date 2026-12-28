@@ -338,7 +338,7 @@ pub unsafe fn sift_gpu_chunk_fill(
         o.vlen = if (flags & (SIFT_VK_CF_ALL_NULL | SIFT_VK_CF_ALL_VALID)) != 0 {
             0
         } else {
-            sift_chunk_validity_len(ref_ptr.cast(), nrows as c_int)
+            sift_chunk_validity_len(ref_ptr.cast(), nrows as i32)
         };
         if (flags & SIFT_VK_CF_ALL_NULL) == 0 && (flags & SIFT_VK_CF_LZ4) == 0 && blob_enc(enc) {
             let body_off = o.vlen + if enc == SIFT_VK_ENC_NUM64 { 8 } else { 0 };

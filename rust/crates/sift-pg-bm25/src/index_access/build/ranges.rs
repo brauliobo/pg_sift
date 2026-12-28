@@ -3,14 +3,16 @@ use crate::consts::{MAX_MERGE_FANIN, WAIT_RANGE_FIN};
 use crate::index_access::build::runs::progress_segment_cb;
 use crate::index_access::build::{BuildCtx, build_unique_partition};
 use crate::index_access::host::build::{
-    Bm25aRangesInfo, Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_shared_info,
-    bm25a_ranges_exec_write_try, bm25a_ranges_info, bm25a_ranges_publish_leaf,
-    bm25a_ranges_segw_ext_fst, bm25a_ranges_spin_op, bm25a_ranges_wait_try,
+    Bm25aRangesExecWriteTryArgs, Bm25aRangesInfo, Bm25aRunMeta, Bm25aSharedInfo,
+    bm25a_build_shared_info, bm25a_ranges_exec_write_try, bm25a_ranges_info,
+    bm25a_ranges_publish_leaf, bm25a_ranges_segw_ext_fst, bm25a_ranges_spin_op,
+    bm25a_ranges_wait_try,
 };
 use crate::index_access::host::system::{bm25a_phase_visit, bm25a_testing_knob};
 use crate::index_access::ranges_exec::{
-    build_run_meta_rs, ranges_prepare_write_rs, ranges_stitch_finish_rs, ranges_stitch_one_rs,
-    ranges_stitch_plan_fits_rs, ranges_stream_worker_rs, ranges_write_fst_rs, ranges_write_one_rs,
+    RangesPrepareWriteRsArgs, build_run_meta_rs, ranges_prepare_write_rs, ranges_stitch_finish_rs,
+    ranges_stitch_one_rs, ranges_stitch_plan_fits_rs, ranges_stream_worker_rs, ranges_write_fst_rs,
+    ranges_write_one_rs,
 };
 use crate::seg_abi::SIFT_SEGFMT_FIELDLIVE;
 use core::ffi::{c_int, c_void};
@@ -204,19 +206,19 @@ pub(crate) fn ranges_write(
         }
         let (mut ncuts, mut reader_mem, mut splittable) = (0, 0usize, false);
         let mut plan_opaque = ptr::null_mut();
-        ranges_prepare_write_rs(
-            bs.shared,
-            bs.runs[first..].as_mut_ptr(),
-            nruns as c_int,
+        ranges_prepare_write_rs(RangesPrepareWriteRsArgs {
+            sh: bs.shared,
+            runs: bs.runs[first..].as_mut_ptr(),
+            nruns: nruns as i32,
             spool,
-            0,
-            0,
-            &sref,
-            &mut ncuts,
-            &mut reader_mem,
-            &mut splittable,
-            &mut plan_opaque,
-        )?;
+            writers: 0,
+            writer_mem: 0,
+            sref: &sref,
+            ncuts_out: &mut ncuts,
+            reader_mem_out: &mut reader_mem,
+            splittable_out: &mut splittable,
+            plan_out: &mut plan_opaque,
+        })?;
         if !splittable {
             return Ok(false);
         }
@@ -229,40 +231,43 @@ pub(crate) fn ranges_write(
         if writers <= 0 {
             return Ok(false);
         }
-        ranges_prepare_write_rs(
-            bs.shared,
-            bs.runs[first..].as_mut_ptr(),
-            nruns as c_int,
+        ranges_prepare_write_rs(RangesPrepareWriteRsArgs {
+            sh: bs.shared,
+            runs: bs.runs[first..].as_mut_ptr(),
+            nruns: nruns as i32,
             spool,
             writers,
             writer_mem,
-            &sref,
-            &mut ncuts,
-            &mut reader_mem,
-            &mut splittable,
-            &mut plan_opaque,
-        )?;
+            sref: &sref,
+            ncuts_out: &mut ncuts,
+            reader_mem_out: &mut reader_mem,
+            splittable_out: &mut splittable,
+            plan_out: &mut plan_opaque,
+        })?;
         if ncuts <= 0 {
             return Ok(false);
         }
-        host_result!(bm25a_ranges_exec_write_try(
-            bs.shared,
-            bs.pcxt,
-            bs.index,
-            bs.wt,
-            bs.runs[first..].as_mut_ptr(),
-            nruns as c_int,
-            spool,
-            bs.attr_layout != 0,
-            ncuts,
-            writers,
-            seg_gen,
-            &bs.sref,
-            plan_opaque,
-            progress_segment_cb,
-            core::ptr::from_mut(bs).cast::<c_void>(),
-            entry
-        ))?;
+        sift_pg_base::guard::call_host(|__err| {
+            bm25a_ranges_exec_write_try(Bm25aRangesExecWriteTryArgs {
+                shared: bs.shared,
+                pcxt: bs.pcxt,
+                index: bs.index,
+                wt: bs.wt,
+                runs: bs.runs[first..].as_mut_ptr(),
+                nruns: nruns as i32,
+                spool,
+                has_attrs: bs.attr_layout != 0,
+                ncuts,
+                writers,
+                seg_gen,
+                sref: &bs.sref,
+                _plan_opaque: plan_opaque,
+                progress_cb: progress_segment_cb,
+                progress_arg: core::ptr::from_mut(bs).cast::<c_void>(),
+                entry_out: entry,
+                err: __err,
+            })
+        })?;
         Ok(true)
     }
 }

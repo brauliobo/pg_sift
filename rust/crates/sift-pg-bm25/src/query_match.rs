@@ -29,7 +29,7 @@ fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, S
                 let st = sift_bm25_host_regex_exec(
                     leaf.re,
                     term.as_ptr().cast::<c_char>(),
-                    term.len() as c_int,
+                    term.len() as i32,
                     &mut matched,
                     &mut eb,
                 );
@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_query_leaf_dead_prefix(
             opt_slice(node.tail, node.ntail.max(0) as usize),
             slice::from_raw_parts(term.cast::<u8>(), len as usize),
         );
-        fuzzy_dead_prefix(head, qw, node.fuzzy.max(0) as usize, bytes, utf8) as c_int
+        fuzzy_dead_prefix(head, qw, node.fuzzy.max(0) as usize, bytes, utf8) as i32
     }
 }
 struct DocTok {
@@ -131,7 +131,7 @@ impl core::fmt::Debug for DocTok {
 }
 impl RsDoc {
     fn open(an: &RsAnalyzer, text: &[u8], lim: SiftBm25Limits) -> Result<Self, SiftError> {
-        an.check_fold_len(text.len() as c_int, &lim, false)?;
+        an.check_fold_len(text.len() as i32, &lim, false)?;
         let raw_toks = an.scan_tokens_checked(text)?;
         let nfields = usize::from(an.c_cfg.nfields);
         let mut sep = if nfields > 0 && text.contains(&SIFT_FIELD_SEP) {
@@ -338,7 +338,8 @@ pub unsafe fn sift_rs_doc_open(
     lim: *const SiftBm25Limits,
     out_doc: &mut *mut RsDoc,
 ) -> Result<(), sift_host::SiftError> {
-    let an = unsafe { a.as_ref() }.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
+    let an =
+        unsafe { a.as_ref() }.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
 
     let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
     let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
@@ -352,7 +353,7 @@ pub unsafe extern "C" fn sift_rs_doc_drop(d: *mut c_void) {
     }
 }
 pub unsafe fn sift_doc_ntokens(d: *const RsDoc) -> c_int {
-    unsafe { d.as_ref() }.map_or(0, |doc| doc.toks.len() as c_int)
+    unsafe { d.as_ref() }.map_or(0, |doc| doc.toks.len() as i32)
 }
 pub unsafe fn sift_doc_field_dl(d: *mut RsDoc, field: c_int) -> c_int {
     let Some(doc) = (unsafe { d.as_mut() }) else {
@@ -374,7 +375,7 @@ pub unsafe fn sift_doc_field_dl(d: *mut RsDoc, field: c_int) -> c_int {
         .values()
         .map(|&c| c.min(usize::from(SIFT_MAX_TF)))
         .sum::<usize>()
-        .min(usize::from(SIFT_MAX_DL)) as c_int;
+        .min(usize::from(SIFT_MAX_DL)) as i32;
     if field >= 1 && (field as usize) <= SIFT_MAX_FIELDS {
         doc.field_dl_cache[(field - 1) as usize] = dl + 1;
     }
@@ -404,20 +405,20 @@ pub unsafe fn sift_rs_doc_term_tf(
             .toks
             .iter()
             .filter(|t| (field == 0 || t.sec + 1 == field) && t.term.starts_with(pfx))
-            .count() as c_int;
+            .count() as i32;
     }
     doc.ensure_grouped();
     let Some(ref map) = doc.grouped else {
         return 0;
     };
     if field == 0 {
-        return map.get(bytes).map_or(0, |v| v.len() as c_int);
+        return map.get(bytes).map_or(0, |v| v.len() as i32);
     }
     if let Some(indices) = map.get(bytes) {
         return indices
             .iter()
             .filter(|&&ti| doc.toks[ti].sec + 1 == field)
-            .count() as c_int;
+            .count() as i32;
     }
     if bytes.len() >= SIFT_TERM_TAIL
         && &bytes[bytes.len() - SIFT_TERM_TAIL..bytes.len() - SIFT_TERM_TAIL + 3] == b"\xEF\xBF\xBF"
@@ -430,7 +431,7 @@ pub unsafe fn sift_rs_doc_term_tf(
                     return indices
                         .iter()
                         .filter(|&&ti| doc.toks[ti].sec + 1 == field)
-                        .count() as c_int;
+                        .count() as i32;
                 }
             }
         }
@@ -480,7 +481,7 @@ pub unsafe fn sift_rs_doc_leaf_tf(
                     }
                 }
             }
-            unsafe { sift_pg_base::guard::write_opt(out_tf, best as c_int) };
+            unsafe { sift_pg_base::guard::write_opt(out_tf, best as i32) };
             Ok(())
         };
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }

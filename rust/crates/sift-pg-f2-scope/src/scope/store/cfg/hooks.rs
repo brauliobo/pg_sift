@@ -1,14 +1,15 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{CStr, c_char};
 use sift_f2_scope_store::cfg_plan::{
-    CfgColMeta, apply_null_filter_rows, classify_ring_kind, eval_null_filter_chunk_fast,
-    eval_null_match, is_measure_leaf, is_mem_leaf, is_member_ok, is_path_leaf, is_plain_leaf,
-    parse_measure_token, select_auto_cfg_cols, validate_measures_option,
+    CfgColMeta, SelectAutoCfgColsArgs, apply_null_filter_rows, classify_ring_kind,
+    eval_null_filter_chunk_fast, eval_null_match, is_measure_leaf, is_mem_leaf, is_member_ok,
+    is_path_leaf, is_plain_leaf, parse_measure_token, select_auto_cfg_cols,
+    validate_measures_option,
 };
 use sift_f2_scope_store::hooks_exec2::{
-    ScopeRefId, build_group_estart, cow_dir_any_moved, cow_dir_patch_headers,
-    filter_live_replaced_rows, merge_unique_i64, pair_pages_bsearch_span, scope_refs_cas_match,
-    scope_refs_superseded_pairs, select_delta_patch_rows,
+    ScopeRefId, SelectDeltaPatchRowsArgs, build_group_estart, cow_dir_any_moved,
+    cow_dir_patch_headers, filter_live_replaced_rows, merge_unique_i64, pair_pages_bsearch_span,
+    scope_refs_cas_match, scope_refs_superseded_pairs, select_delta_patch_rows,
 };
 pub(crate) unsafe fn sift_rs_f2b_build_group_estart(
     counts: &[i64],
@@ -25,28 +26,52 @@ pub(crate) unsafe fn sift_rs_f2b_build_group_estart(
         last
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bSelectDeltaPatchRowsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) patch_atts: &'a0 [i16],
+    pub(crate) patch_rows: &'a1 [u32],
+    pub(crate) npatches: u32,
+    pub(crate) nrows: u32,
+    pub(crate) is_table: bool,
+    pub(crate) att_first: &'a2 [i32],
+    pub(crate) ncols: u32,
+    pub(crate) has_px: bool,
+    pub(crate) want: &'a3 [bool],
+    pub(crate) patched_leaves: &'a4 mut [bool],
+    pub(crate) rows_out: *mut u16,
+    pub(crate) nrows_out: &'a5 mut u32,
+    pub(crate) bad_row_out: &'a6 mut u32,
+}
 pub(crate) unsafe fn sift_rs_f2b_select_delta_patch_rows(
-    patch_atts: &[i16],
-    patch_rows: &[u32],
-    npatches: u32,
-    nrows: u32,
-    is_table: bool,
-    att_first: &[i32],
-
-    ncols: u32,
-    has_px: bool,
-    want: &[bool],
-    patched_leaves: &mut [bool],
-    rows_out: *mut u16,
-    nrows_out: &mut u32,
-    bad_row_out: &mut u32,
+    SiftRsF2bSelectDeltaPatchRowsArgs {
+        patch_atts,
+        patch_rows,
+        npatches,
+        nrows,
+        is_table,
+        att_first,
+        ncols,
+        has_px,
+        want,
+        patched_leaves,
+        rows_out,
+        nrows_out,
+        bad_row_out,
+    }: SiftRsF2bSelectDeltaPatchRowsArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         let _np = npatches as usize;
         let (atts, prows, af, w, pl) = (patch_atts, patch_rows, att_first, want, patched_leaves);
         let pairs: Vec<(i16, u32)> = atts.iter().copied().zip(prows.iter().copied()).collect();
-        match select_delta_patch_rows(&pairs, nrows, is_table, af, ncols as usize, has_px, w, pl) {
+        match select_delta_patch_rows(SelectDeltaPatchRowsArgs {
+            patches: &pairs,
+            nrows,
+            is_table,
+            att_first: af,
+            ncols: ncols as usize,
+            has_px,
+            want: w,
+            patched_leaves: pl,
+        }) {
             Ok(rows) => {
                 if !rows.is_empty() {
                     opt_slice_mut(rows_out, rows.len()).copy_from_slice(&rows);
@@ -244,35 +269,51 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_validate_measures(val: *const c_char, max_m
     };
     validate_measures_option(bytes, max_meas as usize)
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bCfgSelectAutoArgs<'a0, 'a1, 'a2> {
+    pub(crate) cols: &'a0 [F2bCfgColMetaC],
+    pub(crate) member_leaf: i32,
+    pub(crate) time_leaf: i32,
+    pub(crate) auto_dims: bool,
+    pub(crate) auto_meas: bool,
+    pub(crate) cur_nmeas: u32,
+    pub(crate) cur_ndims: u32,
+    pub(crate) meas_cap: u32,
+    pub(crate) dims_cap: u32,
+    pub(crate) meas_out: *mut i32,
+    pub(crate) nmeas_out: &'a1 mut u32,
+    pub(crate) dims_out: *mut i32,
+    pub(crate) ndims_out: &'a2 mut u32,
+}
 pub(crate) unsafe fn sift_rs_f2b_cfg_select_auto(
-    cols: &[F2bCfgColMetaC],
-    member_leaf: i32,
-    time_leaf: i32,
-    auto_dims: bool,
-    auto_meas: bool,
-    cur_nmeas: u32,
-    cur_ndims: u32,
-    meas_cap: u32,
-    dims_cap: u32,
-    meas_out: *mut i32,
-    nmeas_out: &mut u32,
-    dims_out: *mut i32,
-    ndims_out: &mut u32,
+    SiftRsF2bCfgSelectAutoArgs {
+        cols,
+        member_leaf,
+        time_leaf,
+        auto_dims,
+        auto_meas,
+        cur_nmeas,
+        cur_ndims,
+        meas_cap,
+        dims_cap,
+        meas_out,
+        nmeas_out,
+        dims_out,
+        ndims_out,
+    }: SiftRsF2bCfgSelectAutoArgs<'_, '_, '_>,
 ) {
     unsafe {
         let metas: Vec<CfgColMeta> = cols.iter().map(to_cfg_meta).collect();
-        let sel = select_auto_cfg_cols(
-            &metas,
+        let sel = select_auto_cfg_cols(SelectAutoCfgColsArgs {
+            cols: &metas,
             member_leaf,
             time_leaf,
             auto_dims,
             auto_meas,
-            cur_nmeas as usize,
-            cur_ndims as usize,
-            meas_cap as usize,
-            dims_cap as usize,
-        );
+            cur_nmeas: cur_nmeas as usize,
+            cur_ndims: cur_ndims as usize,
+            meas_cap: meas_cap as usize,
+            dims_cap: dims_cap as usize,
+        });
         if !sel.meas_leaves.is_empty() {
             opt_slice_mut(meas_out, sel.meas_leaves.len()).copy_from_slice(&sel.meas_leaves);
         }
@@ -304,15 +345,27 @@ pub(crate) fn sift_rs_f2b_cfg_null_match(
         Ok(true) => 1,
     }
 }
+pub(crate) struct SiftRsF2bCfgNullFilterRowsArgs<'a0, 'a1> {
+    pub(crate) col_type: u8,
+    pub(crate) is_table: bool,
+    pub(crate) want_null: bool,
+    pub(crate) prev_excluded: *const u8,
+    pub(crate) row_valid: &'a0 [bool],
+    pub(crate) row_tags: *const u8,
+    pub(crate) nrows: u32,
+    pub(crate) excluded_out: &'a1 mut [u8],
+}
 pub(crate) unsafe fn sift_rs_f2b_cfg_null_filter_rows(
-    col_type: u8,
-    is_table: bool,
-    want_null: bool,
-    prev_excluded: *const u8,
-    row_valid: &[bool],
-    row_tags: *const u8,
-    nrows: u32,
-    excluded_out: &mut [u8],
+    SiftRsF2bCfgNullFilterRowsArgs {
+        col_type,
+        is_table,
+        want_null,
+        prev_excluded,
+        row_valid,
+        row_tags,
+        nrows,
+        excluded_out,
+    }: SiftRsF2bCfgNullFilterRowsArgs<'_, '_>,
 ) -> i32 {
     let nr = nrows as usize;
     let (prev, valid, tags, out) = unsafe {

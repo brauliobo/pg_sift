@@ -1,4 +1,3 @@
-#![allow(clippy::missing_safety_doc)]
 use super::core_walk_meta::{sift_rs_vm_filter_set, sift_rs_vm_redo_set};
 #[cfg(feature = "testing")]
 use super::pg_io::BUFFER_LOCK_SHARE;
@@ -34,6 +33,7 @@ use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPE
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 const SIFT_RMGR_ID: u8 = 142;
 const SIFT_XLOG_VM_SET: u8 = 0x10;
 const SIFT_XLOG_VM_CLEAR: u8 = 0x20;
@@ -310,7 +310,7 @@ unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
     let mut buf = INVALID_BUFFER;
     let has_blk = unsafe { sift_cf2_redo_record(r, &mut data, &mut len) };
     let legacy = len > 0;
-    let mut rec: CSiftXlPartTailSet = unsafe { core::mem::zeroed() };
+    let mut rec: CSiftXlPartTailSet = FromZeros::new_zeroed();
     let is_new = if legacy {
         unsafe { sift_rs_part_tail_parse(&mut rec, data.cast(), len as usize) }?;
         rec.is_new != 0

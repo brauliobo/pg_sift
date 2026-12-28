@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_rs_maint_cheapest_window(
     let bytes: Vec<u64> = slice.iter().map(|e| e.bytes).collect();
     let at = cheapest_window_start(&bytes, fu);
     slice.copy_within(at..(at + fu), 0);
-    fu as c_int
+    fu as i32
 }
 pub(crate) fn sift_rs_maint_span_cover(sp: &mut [KeySpanC], nspan: u64) -> f64 {
     if nspan == 0 || sp.is_empty() {
@@ -198,5 +198,5 @@ pub(crate) unsafe fn sift_rs_maint_relocated_moves(
             _pad: 0,
         };
     }
-    moves.len() as c_int
+    moves.len() as i32
 }

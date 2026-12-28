@@ -326,7 +326,7 @@ pub fn numeric_preds_impl(
                 return Ok(false);
             }
             p.op = SIFT_COL_CMP_IN;
-            p.nvals = m as c_int;
+            p.nvals = m as i32;
             p.vals = vals.cast_const();
             return Ok(true);
         }
@@ -406,7 +406,7 @@ fn same_constant(def: &SiftColDef, a: &SiftColValue, b: &SiftColValue) -> bool {
 fn constant_hash(def: &SiftColDef, v: &SiftColValue) -> u32 {
     unsafe {
         if is_bytes_type(def) {
-            return sift_r3_pred_hash_bytes(v.v.s.cast::<u8>(), v.len as c_int);
+            return sift_r3_pred_hash_bytes(v.v.s.cast::<u8>(), v.len as i32);
         }
         let x = v.v.i as u64;
         ((x.wrapping_mul(11_400_714_819_323_198_485u64)) >> 32) as u32
@@ -514,7 +514,7 @@ fn commit_narrowed_vals(
         unsafe { sift_r3_pred_pfree(kept.cast()) };
         return m > 0;
     }
-    pred.nvals = m as c_int;
+    pred.nvals = m as i32;
     pred.vals = kept.cast_const();
     true
 }

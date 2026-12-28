@@ -27,6 +27,7 @@ use sift_abi::col::SIFT_COL_CMP_EQ;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 static EMPTY_CSTR: [u8; 1] = [0];
 use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try, sb_append_try};
 #[inline]
@@ -124,7 +125,7 @@ unsafe fn read_strs(
         Ok(())
     }
 }
-unsafe fn read_positions(
+struct ReadPositionsArgs<'a0> {
     cu: *mut ColUnitC,
     col: c_int,
     idx: *const u32,
@@ -133,7 +134,20 @@ unsafe fn read_positions(
     arena: *mut HostMemCtx,
     codes_only: bool,
     vec: *mut SiftColVecC,
-    err: &mut SiftErrBuf,
+    err: &'a0 mut SiftErrBuf,
+}
+unsafe fn read_positions(
+    ReadPositionsArgs {
+        cu,
+        col,
+        idx,
+        m,
+        total,
+        arena,
+        codes_only,
+        vec,
+        err,
+    }: ReadPositionsArgs<'_>,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
@@ -146,7 +160,7 @@ unsafe fn read_positions(
             err,
         ))?;
         let keys = keys_p as *mut i64;
-        let mut c = core::mem::zeroed::<SiftCChunkC>();
+        let mut c = <SiftCChunkC as FromZeros>::new_zeroed();
         let present = unit_chunk_sel_impl(cu, col, idx, m, &mut c, err)?;
         (*vec).store = i32::from(def.store);
         (*vec).n = m;
@@ -281,15 +295,27 @@ unsafe fn sel_positions(
         Ok(sc.idx)
     }
 }
-unsafe fn group_expand(
+struct GroupExpandArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     arena: *mut HostMemCtx,
-    g: &ColGroupC,
+    g: &'a0 ColGroupC,
     idx: *const u32,
     m: u32,
-    offsets: &mut *mut u32,
-    pos: &mut *mut u32,
-    nelems: &mut u32,
-    err: &mut SiftErrBuf,
+    offsets: &'a1 mut *mut u32,
+    pos: &'a2 mut *mut u32,
+    nelems: &'a3 mut u32,
+    err: &'a4 mut SiftErrBuf,
+}
+unsafe fn group_expand(
+    GroupExpandArgs {
+        arena,
+        g,
+        idx,
+        m,
+        offsets,
+        pos,
+        nelems,
+        err,
+    }: GroupExpandArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let mut ne = 0u32;
@@ -327,41 +353,73 @@ unsafe fn ensure_group(
         Ok(g)
     }
 }
+pub(crate) struct ReadIdxImplArgs<'a0> {
+    pub(crate) cu: *mut ColUnitC,
+    pub(crate) col: c_int,
+    pub(crate) idx: *const u32,
+    pub(crate) m: u32,
+    pub(crate) arena: *mut HostMemCtx,
+    pub(crate) codes_only: bool,
+    pub(crate) vec: *mut SiftColVecC,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 unsafe fn read_idx_impl(
-    cu: *mut ColUnitC,
-    col: c_int,
-    idx: *const u32,
-    m: u32,
-    arena: *mut HostMemCtx,
-    codes_only: bool,
-    vec: *mut SiftColVecC,
-    err: &mut SiftErrBuf,
+    ReadIdxImplArgs {
+        cu,
+        col,
+        idx,
+        m,
+        arena,
+        codes_only,
+        vec,
+        err,
+    }: ReadIdxImplArgs<'_>,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
         let parent = i32::from((*(*schema).cols.add(col as usize)).parent);
         ptr::write_bytes(vec, 0, 1);
         if parent < 0 {
-            return read_positions(cu, col, idx, m, (*cu).v.nrows, arena, codes_only, vec, err);
+            return read_positions(ReadPositionsArgs {
+                cu,
+                col,
+                idx,
+                m,
+                total: (*cu).v.nrows,
+                arena,
+                codes_only,
+                vec,
+                err,
+            });
         }
         let g = ensure_group(cu, parent, err)?;
         let (pos, ne, offsets) = if idx.is_null() {
             (ptr::null(), (*g).nelems, (*g).eoff as *const u32)
         } else {
             let (mut offsets, mut pos, mut ne) = (ptr::null_mut(), ptr::null_mut(), 0u32);
-            group_expand(
-                src_field((*cu).src, CS_OFF_ARENA),
-                &*(g),
+            group_expand(GroupExpandArgs {
+                arena: src_field((*cu).src, CS_OFF_ARENA),
+                g: &*(g),
                 idx,
                 m,
-                &mut offsets,
-                &mut pos,
-                &mut ne,
+                offsets: &mut offsets,
+                pos: &mut pos,
+                nelems: &mut ne,
                 err,
-            )?;
+            })?;
             (pos as *const u32, ne, offsets as *const u32)
         };
-        read_positions(cu, col, pos, ne, (*g).nelems, arena, codes_only, vec, err)?;
+        read_positions(ReadPositionsArgs {
+            cu,
+            col,
+            idx: pos,
+            m: ne,
+            total: (*g).nelems,
+            arena,
+            codes_only,
+            vec,
+            err,
+        })?;
         (*vec).offsets = offsets;
         (*vec).nrows = m;
         Ok(())
@@ -393,34 +451,43 @@ unsafe fn read_sel_impl(
             let g = ensure_group(cu, parent, err)?;
             ptr::write_bytes(vec, 0, 1);
             if (*g).selgen != (*cu).selc.gen_id {
-                group_expand(
-                    src_field((*cu).src, CS_OFF_ARENA),
-                    &*(g),
+                group_expand(GroupExpandArgs {
+                    arena: src_field((*cu).src, CS_OFF_ARENA),
+                    g: &*(g),
                     idx,
                     m,
-                    &mut (*g).seloff,
-                    &mut (*g).selpos,
-                    &mut (*g).selne,
+                    offsets: &mut (*g).seloff,
+                    pos: &mut (*g).selpos,
+                    nelems: &mut (*g).selne,
                     err,
-                )?;
+                })?;
                 (*g).selgen = (*cu).selc.gen_id;
             }
-            read_positions(
+            read_positions(ReadPositionsArgs {
                 cu,
                 col,
-                (*g).selpos,
-                (*g).selne,
-                (*g).nelems,
+                idx: (*g).selpos,
+                m: (*g).selne,
+                total: (*g).nelems,
                 arena,
                 codes_only,
                 vec,
                 err,
-            )?;
+            })?;
             (*vec).offsets = (*g).seloff;
             (*vec).nrows = m;
             return Ok(());
         }
-        read_idx_impl(cu, col, idx, m, arena, codes_only, vec, err)
+        read_idx_impl(ReadIdxImplArgs {
+            cu,
+            col,
+            idx,
+            m,
+            arena,
+            codes_only,
+            vec,
+            err,
+        })
     }
 }
 unsafe fn unit_keys_impl(cu: *mut ColUnitC, err: &mut SiftErrBuf) -> Result<*mut u64, SiftStatus> {
@@ -457,7 +524,16 @@ unsafe fn read_strs_inplace(
         ))?;
         let order = ord_p as *mut u64;
         let body = (|| -> Result<(), SiftStatus> {
-            read_idx_impl(cu, col, idx, m, cx, true, vec, err)?;
+            read_idx_impl(ReadIdxImplArgs {
+                cu,
+                col,
+                idx,
+                m,
+                arena: cx,
+                codes_only: true,
+                vec,
+                err,
+            })?;
             let (codes, mut n) = ((*vec).codes as *mut u32, 0usize);
             for k in 0..m {
                 if !(!(*vec).nulls.is_null() && bit_test((*vec).nulls, k)) {

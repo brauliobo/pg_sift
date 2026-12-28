@@ -296,7 +296,6 @@ fn build_stray_tree<H: VacSpoolHost>(
     Ok(range)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn attach_stray_tree<H: VacSpoolHost>(
     host: &mut H,
     parts_sp: usize,

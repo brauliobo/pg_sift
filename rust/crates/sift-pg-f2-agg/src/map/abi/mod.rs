@@ -50,6 +50,7 @@ pub struct CMapCombineSpan {
     pub _pad0: [u8; 3],
     pub const_month: i64,
 }
+sift_pg_base::from_zeros!(CMapCombineSpan);
 const _: () = {
     assert!(size_of::<CMapReqLeaf>() == 8);
     assert!(size_of::<CMapReqBind>() == 12);

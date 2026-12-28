@@ -130,15 +130,28 @@ pub unsafe fn sift_rs_coal_put_vec_native(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsPgexprDeriveEndArgs {
+    pub native: bool,
+    pub restype: u32,
+    pub res_vec_type: u32,
+    pub res_typlen: i16,
+    pub res_typbyval: bool,
+    pub bs: *const CSiftBatchSel,
+    pub all_valid: bool,
+    pub out: *mut CSiftVxOut,
+}
 pub unsafe fn sift_rs_pgexpr_derive_end(
-    native: bool,
-    restype: u32,
-    res_vec_type: u32,
-    res_typlen: i16,
-    res_typbyval: bool,
-    bs: *const CSiftBatchSel,
-    all_valid: bool,
-    out: *mut CSiftVxOut,
+    SiftRsPgexprDeriveEndArgs {
+        native,
+        restype,
+        res_vec_type,
+        res_typlen,
+        res_typbyval,
+        bs,
+        all_valid,
+        out,
+    }: SiftRsPgexprDeriveEndArgs,
 ) {
     let (bsel, o) = unsafe { (&*bs, &mut *out) };
     o.vec = CSiftVec {
@@ -305,15 +318,28 @@ pub unsafe fn sift_rs_val_cache_prepare_insert(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsValCacheFinishInsertArgs {
+    pub vc: *mut CSiftValCache,
+    pub hash: u64,
+    pub ikey: i64,
+    pub kcopy: *const u8,
+    pub slen: u32,
+    pub val: usize,
+    pub isnull: bool,
+    pub extra: usize,
+}
 pub unsafe fn sift_rs_val_cache_finish_insert(
-    vc: *mut CSiftValCache,
-    hash: u64,
-    ikey: i64,
-    kcopy: *const u8,
-    slen: u32,
-    val: usize,
-    isnull: bool,
-    extra: usize,
+    SiftRsValCacheFinishInsertArgs {
+        vc,
+        hash,
+        ikey,
+        kcopy,
+        slen,
+        val,
+        isnull,
+        extra,
+    }: SiftRsValCacheFinishInsertArgs,
 ) {
     let (c, slots) = unsafe {
         let c = &mut *vc;

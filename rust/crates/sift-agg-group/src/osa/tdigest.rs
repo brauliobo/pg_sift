@@ -40,6 +40,18 @@ impl Default for TDigest {
     }
 }
 
+#[derive(Debug)]
+pub struct FromRawArgs {
+    pub compression: f64,
+    pub total_weight: f64,
+    pub min_val: f64,
+    pub max_val: f64,
+    pub neg_inf_count: u64,
+    pub pos_inf_count: u64,
+    pub nan_count: u64,
+    pub cents: Vec<TDigestCentroid>,
+    pub buf: Vec<f64>,
+}
 impl TDigest {
     pub fn new(compression: f64) -> Self {
         Self {
@@ -106,15 +118,17 @@ impl TDigest {
 
     /// Reconstructs a [`TDigest`] from raw fields (for C-ABI `SiftTDigest` bridge).
     pub fn from_raw(
-        compression: f64,
-        total_weight: f64,
-        min_val: f64,
-        max_val: f64,
-        neg_inf_count: u64,
-        pos_inf_count: u64,
-        nan_count: u64,
-        cents: Vec<TDigestCentroid>,
-        buf: Vec<f64>,
+        FromRawArgs {
+            compression,
+            total_weight,
+            min_val,
+            max_val,
+            neg_inf_count,
+            pos_inf_count,
+            nan_count,
+            cents,
+            buf,
+        }: FromRawArgs,
     ) -> Self {
         Self {
             compression: if compression >= 20.0 {

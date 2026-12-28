@@ -3,12 +3,13 @@ use crate::common::{err_from_buf, pg_alloc_u8 as pg_alloc};
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
 use crate::guard::opt_slice;
 use crate::store::shims::{
-    sift_f1c_buf_page_info, sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register,
-    sift_f1c_dir_read_raw_try, sift_f1c_dir_reload_try, sift_f1c_dir_snap_copy_bytes_try,
-    sift_f1c_dir_snap_info, sift_f1c_dir_version_pin_peek_try, sift_f1c_err_format_newer_try,
-    sift_f1c_err_live_corrupt_try, sift_f1c_limit_max_segments, sift_f1c_meta_peek_try,
-    sift_f1c_meta_upgrade_bm25_f21_try, sift_f1c_new_gen_try, sift_f1c_recovery_in_progress,
-    sift_f1c_rekey_layout_try, sift_f1c_rel_name, sift_f1c_rel_oid_file, with_buffer_unlocked,
+    SiftF1cDirReadRawTryArgs, sift_f1c_buf_page_info, sift_f1c_dir_has_page_try,
+    sift_f1c_dir_memo_cache_register, sift_f1c_dir_read_raw_try, sift_f1c_dir_reload_try,
+    sift_f1c_dir_snap_copy_bytes_try, sift_f1c_dir_snap_info, sift_f1c_dir_version_pin_peek_try,
+    sift_f1c_err_format_newer_try, sift_f1c_err_live_corrupt_try, sift_f1c_limit_max_segments,
+    sift_f1c_meta_peek_try, sift_f1c_meta_upgrade_bm25_f21_try, sift_f1c_new_gen_try,
+    sift_f1c_recovery_in_progress, sift_f1c_rekey_layout_try, sift_f1c_rel_name,
+    sift_f1c_rel_oid_file, with_buffer_unlocked,
 };
 use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
@@ -173,16 +174,16 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
         }
         let (mut snap, mut nbytes, mut ver) = (ptr::null_mut(), 0usize, 0u32);
         let cacheable = host_out(false, |output, err| {
-            sift_f1c_dir_read_raw_try(
+            sift_f1c_dir_read_raw_try(SiftF1cDirReadRawTryArgs {
                 index,
-                true,
-                ptr::null(),
-                &mut snap,
-                &mut nbytes,
-                &mut ver,
-                output,
+                with_meta: true,
+                keys: ptr::null(),
+                snap_out: &mut snap,
+                bytes_out: &mut nbytes,
+                ver_out: &mut ver,
+                cacheable_out: output,
                 err,
-            )
+            })
         })?;
         if cacheable && nbytes > 0 {
             if sift_cache_room(nbytes) {

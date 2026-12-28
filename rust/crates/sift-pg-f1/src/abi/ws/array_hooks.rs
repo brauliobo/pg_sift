@@ -1,7 +1,8 @@
 pub use crate::col::shred::host_b::sift_shred_held_int;
 pub(crate) use crate::leaf::predicate_hooks::{
-    agg_in_vec_fill, agg_json_exc_raise_try, agg_json_exc_read_try, att_opfamily_try,
-    col_rel_first_att, collation_is_det_try, const_val, cstring_to_text_datum_try, cube_offer_try,
+    RdOpenTryArgs, SrcFetchRowTryArgs, ZoneFoldRunTryArgs, ZoneScanArmsTryArgs, agg_in_vec_fill,
+    agg_json_exc_raise_try, agg_json_exc_read_try, att_opfamily_try, col_rel_first_att,
+    collation_is_det_try, const_val, cstring_to_text_datum_try, cube_offer_try,
     deconstruct_text_array_try, delta_changes_try, delta_close_try, delta_next_try, expr_type_try,
     expr_var_attno, f1_close_pg_try, f1_found_leaf_try, f1_idx_reader_ptr, f1_init_source_base,
     f1_open_estate, f1_owns_rel_try, f1_rel_close_try, f1_rel_open_try, f1_tbl_reader_ptr,

@@ -28,7 +28,7 @@ use crate::f2::storage::source_root::sift_f2rs_par_part_flags;
 use crate::guard::run_ffi;
 use crate::host::sift_f2_entry_meets_keys;
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -36,6 +36,7 @@ use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntr
 use sift_host::SiftError;
 pub use sift_pg_base::abi::agg_types::CSiftParPartHdr;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParPartRef {
@@ -55,6 +56,7 @@ pub struct CSiftParPartRef {
     pub key_lo: [u8; 40],
     pub cd_view_off: u32,
 }
+sift_pg_base::from_zeros!(CSiftParPartRef);
 const _: () = assert!(size_of::<CSiftParPartHdr>() == 16);
 const _: () = assert!(size_of::<CSiftParPartRef>() == 456);
 pub use sift_pg_base::abi::agg_types::CSiftParPlan;
@@ -106,7 +108,7 @@ fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), SiftError
     }
 }
 pub(super) unsafe fn par_stream_ref_rs(
-    #[allow(dead_code)] stream: *mut c_void,
+    stream: *mut c_void,
     r: *const c_void,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -227,7 +229,7 @@ where
             };
             par_emit_rs(&mut stream, &page)
         })?;
-        let mut rd: CSiftStructRead = zeroed();
+        let mut rd: CSiftStructRead = FromZeros::new_zeroed();
         struct_read_push_inner(rel, &mut rd, false)?;
         let sr = ParStructGuard(rd);
         let walk = open_walk_from_read(rel, &sr.0)?;
@@ -272,9 +274,9 @@ where
                     er?;
                 }
             }
-            let mut cur = SourceCurGuard(zeroed());
+            let mut cur = SourceCurGuard(FromZeros::new_zeroed());
             sift_source_begin(&mut cur.0, e);
-            let mut spage: CSiftSourcePage = zeroed();
+            let mut spage: CSiftSourcePage = FromZeros::new_zeroed();
             while source_next_inner(rel, e, &mut cur.0, &mut spage)? {
                 let pm = sift_f2s3_tail_mcxt_bytes(part_cx.cast(), false);
                 par_charge_rs(&mut stream, cur.0.peak + pm)?;
@@ -300,19 +302,33 @@ where
         Ok(stream.peak)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct ParStreamPartsRsArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) bytes: usize,
+    pub(crate) min_bytes: usize,
+    pub(crate) emit: *const c_void,
+    pub(crate) arg: *mut c_void,
+    pub(crate) match_fn: *const c_void,
+    pub(crate) visit: *const c_void,
+    pub(crate) state: *mut c_void,
+    pub(crate) peak_out: *mut usize,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(super) unsafe fn par_stream_parts_rs(
-    rel: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    bytes: usize,
-    min_bytes: usize,
-    emit: *const c_void,
-    arg: *mut c_void,
-    match_fn: *const c_void,
-    visit: *const c_void,
-    state: *mut c_void,
-    peak_out: *mut usize,
-    err: &mut SiftErrBuf,
+    ParStreamPartsRsArgs {
+        rel,
+        snap,
+        bytes,
+        min_bytes,
+        emit,
+        arg,
+        match_fn,
+        visit,
+        state,
+        peak_out,
+        err,
+    }: ParStreamPartsRsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -368,7 +384,7 @@ fn par_ref_from_entry(
     tv: Option<&CSiftPartTailView>,
     ver: u64,
 ) -> CSiftParPartRef {
-    let mut r: CSiftParPartRef = unsafe { zeroed() };
+    let mut r: CSiftParPartRef = FromZeros::new_zeroed();
     r.part_id = e.part_id;
     r.key_lo = e.key_lo;
     r.l0_slab_blk = e.l0_slab_blk;

@@ -10,9 +10,9 @@ use sift_pg_agg_abi::core_par_tseries::CSiftErr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 pub use sift_pg_agg_exec::shared::plan::par_compute::CParSizes;
 use sift_vec::par_compute::{
-    ParArenaSizes, pack_valid_from_isnull, par_affine_holds, par_arenas_state_size,
-    par_cmp_commute, par_distinct_sizes, par_group_sizes, par_rows_sizes, pin_arenas_fit,
-    pin_fit_threads, slice_active_mask,
+    ParArenaSizes, ParDistinctSizesArgs, ParGroupSizesArgs, pack_valid_from_isnull,
+    par_affine_holds, par_arenas_state_size, par_cmp_commute, par_distinct_sizes, par_group_sizes,
+    par_rows_sizes, pin_arenas_fit, pin_fit_threads, slice_active_mask,
 };
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
@@ -128,15 +128,28 @@ pub fn sift_rs_pin_fit_threads(scratch_bytes: usize, max_threads: c_int) -> c_in
     }
     pin_fit_threads(par_thread_hash_bytes(1), scratch_bytes, max_threads)
 }
+#[derive(Debug)]
+pub struct SiftRsPinArenasFitArgs {
+    pub has_strs: bool,
+    pub words: u32,
+    pub rows: u64,
+    pub out_rec: u64,
+    pub scratch_bytes: usize,
+    pub nthreads: c_int,
+    pub state_out: *mut usize,
+    pub sink_out: *mut usize,
+}
 pub unsafe fn sift_rs_pin_arenas_fit(
-    has_strs: bool,
-    words: u32,
-    rows: u64,
-    out_rec: u64,
-    scratch_bytes: usize,
-    nthreads: c_int,
-    state_out: *mut usize,
-    sink_out: *mut usize,
+    SiftRsPinArenasFitArgs {
+        has_strs,
+        words,
+        rows,
+        out_rec,
+        scratch_bytes,
+        nthreads,
+        state_out,
+        sink_out,
+    }: SiftRsPinArenasFitArgs,
 ) -> bool {
     let Some((state, sink)) = pin_arenas_fit(
         par_thread_hash_bytes(nthreads),
@@ -177,22 +190,22 @@ pub unsafe fn sift_rs_par_arenas_size(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsParGroupSizesArgs {
+    pub nk: u32,
+    pub nsum: u32,
+    pub strs_mask: u64,
+    pub nleaves: c_int,
+    pub topk: u32,
+    pub word_rec_size: u64,
+    pub slot_words: u64,
+    pub groups_est: u32,
+    pub rows: u64,
+    pub nthreads: c_int,
+    pub sz: *mut CParSizes,
+}
 pub unsafe fn sift_rs_par_group_sizes(
-    nk: u32,
-    nsum: u32,
-    strs_mask: u64,
-    nleaves: c_int,
-    topk: u32,
-    word_rec_size: u64,
-    slot_words: u64,
-    groups_est: u32,
-    rows: u64,
-    nthreads: c_int,
-    sz: *mut CParSizes,
-) {
-    let res = par_group_sizes(
-        par_thread_hash_bytes(nthreads),
+    SiftRsParGroupSizesArgs {
         nk,
         nsum,
         strs_mask,
@@ -203,22 +216,38 @@ pub unsafe fn sift_rs_par_group_sizes(
         groups_est,
         rows,
         nthreads,
-    );
+        sz,
+    }: SiftRsParGroupSizesArgs,
+) {
+    let res = par_group_sizes(ParGroupSizesArgs {
+        each: par_thread_hash_bytes(nthreads),
+        nk,
+        nsum,
+        strs_mask,
+        nleaves,
+        topk,
+        word_rec_size,
+        slot_words,
+        groups_est,
+        rows,
+        nthreads,
+    });
     unsafe { *sz = res.into() };
 }
+#[derive(Debug)]
+pub struct SiftRsParDistinctSizesArgs {
+    pub kw_raw: u32,
+    pub kstr: bool,
+    pub vstr: bool,
+    pub nsum: u32,
+    pub nmm: u32,
+    pub groups_est: u32,
+    pub rows: u64,
+    pub nthreads: c_int,
+    pub sz: *mut CParSizes,
+}
 pub unsafe fn sift_rs_par_distinct_sizes(
-    kw_raw: u32,
-    kstr: bool,
-    vstr: bool,
-    nsum: u32,
-    nmm: u32,
-    groups_est: u32,
-    rows: u64,
-    nthreads: c_int,
-    sz: *mut CParSizes,
-) {
-    let res = par_distinct_sizes(
-        par_thread_hash_bytes(nthreads),
+    SiftRsParDistinctSizesArgs {
         kw_raw,
         kstr,
         vstr,
@@ -227,7 +256,20 @@ pub unsafe fn sift_rs_par_distinct_sizes(
         groups_est,
         rows,
         nthreads,
-    );
+        sz,
+    }: SiftRsParDistinctSizesArgs,
+) {
+    let res = par_distinct_sizes(ParDistinctSizesArgs {
+        each: par_thread_hash_bytes(nthreads),
+        kw_raw,
+        kstr,
+        vstr,
+        nsum,
+        nmm,
+        groups_est,
+        rows,
+        nthreads,
+    });
     unsafe { *sz = res.into() };
 }
 pub unsafe fn sift_rs_par_rows_sizes(

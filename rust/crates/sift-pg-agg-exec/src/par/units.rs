@@ -22,6 +22,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_morsel::{
     sift_morsel_lane_plan_add, sift_morsel_lane_plan_finish, sift_morsel_lane_plan_init,
     sift_morsel_set_lanes,
@@ -257,19 +258,21 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
                 sift_agg_par_leader_bytes(pn) + (((*pn).nsources as usize) + 1) * 8
             };
             let acap = sift_agg_exec::par::exec::stream_units_arena_cap(
-                zord,
-                has_hdr,
-                if has_hdr {
-                    (*(*pn).hdr).part_ref_bytes
-                } else {
-                    0
+                sift_agg_exec::par::exec::StreamUnitsArenaCapArgs {
+                    zord,
+                    has_hdr,
+                    part_ref_bytes: if has_hdr {
+                        (*(*pn).hdr).part_ref_bytes
+                    } else {
+                        0
+                    },
+                    hov,
+                    budget,
+                    fixed_base,
+                    plan_window: (*pn).plan_window,
+                    blcksz: BLCKSZ,
+                    max_arena: UNITS_ARENA_MAX_BYTES,
                 },
-                hov,
-                budget,
-                fixed_base,
-                (*pn).plan_window,
-                BLCKSZ,
-                UNITS_ARENA_MAX_BYTES,
             );
             let bytes = size_of::<UnitsHdr>() + sift_spool_arena_size(acap);
             let mut u = palloc0(bytes)?.cast::<UnitsHdr>();
@@ -337,7 +340,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
             w.refs = c_try(|| sift_spool_shared(ar, fs, c"refs".as_ptr()))?;
             w.dead = c_try(|| sift_spool_shared(ar, fs, c"dead".as_ptr()))?;
             w.cdview = c_try(|| sift_spool_shared(ar, fs, c"cdview".as_ptr()))?;
-            let mut st: CSiftAggScanStats = core::mem::zeroed();
+            let mut st: CSiftAggScanStats = FromZeros::new_zeroed();
             for k in 0..((*pn).nsources as usize) {
                 let src = (*pn).sources.add(k);
                 let ops = sift_agg_src_par(src);

@@ -1,9 +1,9 @@
 use core::cmp::Ordering;
 
 use sift_cost::plan_cost::{
-    SIFT_ROWS_DERIVED, SIFT_ROWS_STAR, SIFT_ROWS_TEXT, SIFT_ROWS_TOTALS, part_prune_start_share,
-    rows_index_walk_cost, rows_limit_skip_check, rows_served_asks, topk_limit_plus_offset,
-    topk_path_force_skip,
+    RowsIndexWalkCostArgs, SIFT_ROWS_DERIVED, SIFT_ROWS_STAR, SIFT_ROWS_TEXT, SIFT_ROWS_TOTALS,
+    part_prune_start_share, rows_index_walk_cost, rows_limit_skip_check, rows_served_asks,
+    topk_limit_plus_offset, topk_path_force_skip,
 };
 use sift_plan_ir::scan_quals::{
     BT_EQUAL, BT_GREATER, BT_LESS, COL_STRAT_LIKE, COL_STRAT_NE, COL_STRAT_NOT_LIKE, OID_DATE,
@@ -27,6 +27,7 @@ use sift_planner::fusion_safety::{
     jsonb_col_raising_read,
 };
 use sift_planner::hybrid_scan::{
+    HybridBetterColIndexArgs, HybridParChunkBudgetArgs, HybridRuntimeRouteDecideArgs,
     HybridStringVerdict, INVALID_BLOCK_NUMBER, OID_INT4, OID_INT8, OID_UUID, OID_VARCHAR,
     SAGG_P_RADIX_GROUPED, SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_TWO_STAGE, SIFT_COL_CMP_EQ,
     SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ,
@@ -211,7 +212,19 @@ fn hybrid_core_decisions_and_masks() {
         hybrid_par_morsel_blocks(units - 1, 1, units, step).1,
         INVALID_BLOCK_NUMBER
     );
-    assert!(hybrid_par_chunk_budget(100.0, 2, 16, 24, 4, 8, 4096, 1_000_000, 500_000) > 0.0);
+    assert!(
+        hybrid_par_chunk_budget(HybridParChunkBudgetArgs {
+            groups_est: 100.0,
+            naggs: 2,
+            rec_hdr_sz: 16,
+            acc_sz: 24,
+            nparticipants: 4,
+            radix_nparts: 8,
+            radix_chunk_sz: 4096,
+            hash_limit: 1_000_000,
+            pool_max: 500_000
+        }) > 0.0
+    );
     assert_eq!(
         hybrid_par_choose_strategy(1, 0, 0, 1.0, 100),
         SAGG_P_RADIX_UNGROUPED_DIST
@@ -228,31 +241,41 @@ fn hybrid_core_decisions_and_masks() {
     assert!(hybrid_par_total_cost(1000.0, 4000.0, 2.0, 0.01, 0.1, 10.0) > 3000.0);
     assert_eq!(hybrid_key_set_scale(1000.0, 5, 100, 10.0), 0.5);
 
-    let r0 = hybrid_runtime_route_decide(
-        true,
-        0.0,
-        false,
-        true,
-        10.0,
-        true,
-        SIFT_HYB_ADAPTIVE,
-        SIFT_HYB_COL_TO_BM25,
-    );
+    let r0 = hybrid_runtime_route_decide(HybridRuntimeRouteDecideArgs {
+        has_plan: true,
+        plan_docs: 0.0,
+        is_table: false,
+        has_store_quals: true,
+        surv_granules: 10.0,
+        adaptive: true,
+        cur_dir: SIFT_HYB_ADAPTIVE,
+        picked_dir: SIFT_HYB_COL_TO_BM25,
+    });
     assert!(!r0.proceed && r0.empty && r0.new_dir == SIFT_HYB_BM25_TO_COL);
-    let r1 = hybrid_runtime_route_decide(
-        true,
-        50.0,
-        false,
-        false,
-        10.0,
-        false,
-        SIFT_HYB_COL_TO_BM25,
-        SIFT_HYB_COL_TO_BM25,
-    );
+    let r1 = hybrid_runtime_route_decide(HybridRuntimeRouteDecideArgs {
+        has_plan: true,
+        plan_docs: 50.0,
+        is_table: false,
+        has_store_quals: false,
+        surv_granules: 10.0,
+        adaptive: false,
+        cur_dir: SIFT_HYB_COL_TO_BM25,
+        picked_dir: SIFT_HYB_COL_TO_BM25,
+    });
     assert!(r1.proceed && r1.new_dir == SIFT_HYB_BM25_TO_COL);
-    assert!(hybrid_better_col_index(
-        true, true, 1, 3, true, 4, false, 2, 2, true, 4
-    ));
+    assert!(hybrid_better_col_index(HybridBetterColIndexArgs {
+        agg: true,
+        covers: true,
+        pushed: 1,
+        held: 3,
+        lead: true,
+        ncols: 4,
+        best_covers: false,
+        best_pushed: 2,
+        best_held: 2,
+        best_lead: true,
+        best_cols: 4
+    }));
 }
 
 #[test]
@@ -397,8 +420,17 @@ fn qual_fuse_and_plan_core_rules() {
         rows_served_asks(1, 1, true, true),
         SIFT_ROWS_TOTALS | SIFT_ROWS_DERIVED | SIFT_ROWS_STAR | SIFT_ROWS_TEXT
     );
-    let (fed, sc, walks) =
-        rows_index_walk_cost(50.0, 1000.0, 200.0, 10.0, 500.0, 40.0, true, 100.0, 0.01);
+    let (fed, sc, walks) = rows_index_walk_cost(RowsIndexWalkCostArgs {
+        walked: 50.0,
+        tuples: 1000.0,
+        rel_rows: 200.0,
+        open_cost: 10.0,
+        base_scan_cost: 500.0,
+        heap_fetch_cost: 40.0,
+        can_walk: true,
+        open_part_ops: 100.0,
+        cpu_op_cost: 0.01,
+    });
     assert!(walks && (fed - 50.0).abs() < 1e-9 && (sc - 51.0).abs() < 1e-9);
     assert!(rows_limit_skip_check(
         500,

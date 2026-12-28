@@ -211,25 +211,49 @@ pub struct DraftBuildOut {
     pub col_digests: Vec<SiftTransformColDigest>,
 }
 
+pub struct BuildDraftCoreArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub srcs_in: &'a0 [DraftSrcInput],
+    pub dicts_in: &'a1 [DraftDictInput<'a2>],
+    pub want_dicts: bool,
+    pub part_fold_bloom_cut: Option<(u64, u64)>,
+    pub gran_folds: &'a3 [DraftGranFoldInput],
+    pub col_lineage_grans: &'a4 [DraftColLineageInput<'a5>],
+    pub out_gen: u64,
+    pub out_nrows: u64,
+    pub out_ndead: u64,
+    pub out_ngranules: u32,
+    pub all_settled_ok: bool,
+    pub aborted_removed: bool,
+    pub concat: bool,
+    pub hybrid_grans: Option<&'a6 [HybridRunGran]>,
+    pub all_grans_mapped: bool,
+    pub visit: &'a7 mut dyn FnMut(CompactVisit),
+}
+impl core::fmt::Debug for BuildDraftCoreArgs<'_, '_, '_, '_, '_, '_, '_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("BuildDraftCoreArgs").finish_non_exhaustive()
+    }
+}
 /// Builds a complete Format 2.3/2.4 transformation draft for hybrid or full compaction.
-#[allow(clippy::too_many_arguments)]
 pub fn build_draft_core(
-    srcs_in: &[DraftSrcInput],
-    dicts_in: &[DraftDictInput<'_>],
-    want_dicts: bool,
-    part_fold_bloom_cut: Option<(u64, u64)>,
-    gran_folds: &[DraftGranFoldInput],
-    col_lineage_grans: &[DraftColLineageInput<'_>],
-    out_gen: u64,
-    out_nrows: u64,
-    out_ndead: u64,
-    out_ngranules: u32,
-    mut all_settled_ok: bool,
-    aborted_removed: bool,
-    concat: bool,
-    hybrid_grans: Option<&[HybridRunGran]>,
-    all_grans_mapped: bool,
-    visit: &mut dyn FnMut(CompactVisit),
+    BuildDraftCoreArgs {
+        srcs_in,
+        dicts_in,
+        want_dicts,
+        part_fold_bloom_cut,
+        gran_folds,
+        col_lineage_grans,
+        out_gen,
+        out_nrows,
+        out_ndead,
+        out_ngranules,
+        mut all_settled_ok,
+        aborted_removed,
+        concat,
+        hybrid_grans,
+        all_grans_mapped,
+        visit,
+    }: BuildDraftCoreArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> DraftBuildOut {
     let mut out = DraftBuildOut {
         flags: SIFT_XFORM_F_COMPLETE_SRC | SIFT_XFORM_F_COMPLETE_DST,

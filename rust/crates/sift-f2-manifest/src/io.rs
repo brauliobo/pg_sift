@@ -85,7 +85,6 @@ where
 }
 
 /// Formats and seals a page consisting of a fixed header followed by fixed-size entries.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn seal_entry_page<T, FH, FE>(
     img: &mut [u8; BLCKSZ],
     page_type: SiftPageType,

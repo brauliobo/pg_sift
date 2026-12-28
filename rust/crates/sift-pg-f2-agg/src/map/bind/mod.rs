@@ -1,4 +1,5 @@
 pub(crate) use crate::leaf::ops::{sift_pg_map_bind_filter_clause, sift_pg_map_where_bin_mask};
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod payload;
 pub(crate) mod stored;
 use crate::common::{err_failed, host_alloc_in};
@@ -9,7 +10,9 @@ use crate::consts::{
 use crate::map::abi::{CMapBind, CMapPreagg, SIFT_AGG_XELEM_COLS};
 use crate::map::contract::{map_enum_bind_dispatch_rs, sift_pg_map_dist_notnull_elem};
 use crate::map::dim::sift_agg_map_dim_bind_cube;
-use crate::preagg::dist::{sift_agg_preagg_bind_dist_attr, sift_agg_preagg_row_dim_leaf};
+use crate::preagg::dist::{
+    SiftAggPreaggBindDistAttrArgs, sift_agg_preagg_bind_dist_attr, sift_agg_preagg_row_dim_leaf,
+};
 use crate::preagg::elem::dicts::{
     sift_agg_preagg_bind_nullflag_preds, sift_agg_preagg_find_dim, sift_agg_preagg_find_meas,
     sift_agg_preagg_fn_map,
@@ -165,18 +168,18 @@ pub(crate) unsafe fn bind_aggs_rs(
                     leaf = (*o).offer_leaf(raw_leaf);
                     zone_ok = !uc.month && !uc.json && !uc.member && uc.mask == 0 && !uc.jtype;
                 }
-                if !sift_agg_preagg_bind_dist_attr(
-                    dict,
-                    &*cd,
+                if !sift_agg_preagg_bind_dist_attr(SiftAggPreaggBindDistAttrArgs {
+                    o: dict,
+                    cd: &*cd,
                     raw_leaf,
-                    leaf,
+                    phys_leaf: leaf,
                     is_str,
-                    zone_ok,
-                    true,
-                    pbr.ddict.as_mut_ptr(),
-                    pbr.dist_mode.add(j),
-                    pbr.dist.add(j),
-                ) {
+                    col_zone_ok: zone_ok,
+                    allow_list: true,
+                    ddict: pbr.ddict.as_mut_ptr(),
+                    mode_out: pbr.dist_mode.add(j),
+                    idx_out: pbr.dist.add(j),
+                }) {
                     return false;
                 }
                 *pbr.meas.add(j) = MAP_DIST_ONLY;
@@ -261,7 +264,7 @@ pub(crate) unsafe fn bind_dims_rs(
             } else {
                 SIFT_PDIM_INT64
             };
-            let d = col_dim_rs(&*(m), &*o, &*cd, &*(pb), c as c_int);
+            let d = col_dim_rs(&*(m), &*o, &*cd, &*(pb), c as i32);
             pbr.cdim[c] = d;
             if d < 0 && ((mr.fonly >> c) & 1) != 0 {
                 continue;
@@ -273,7 +276,7 @@ pub(crate) unsafe fn bind_dims_rs(
             if d < 0
                 && !mr.eev.is_null()
                 && spec.nfilters == 0
-                && map_enum_bind_dispatch_rs(1, m, o, cd, pb, c as c_int, err)
+                && map_enum_bind_dispatch_rs(1, m, o, cd, pb, c as i32, err)
             {
                 continue;
             }
@@ -281,7 +284,7 @@ pub(crate) unsafe fn bind_dims_rs(
             if d < 0
                 && mr.eev.is_null()
                 && spec.nfilters == 0
-                && map_enum_bind_dispatch_rs(2, m, o, cd, pb, c as c_int, err)
+                && map_enum_bind_dispatch_rs(2, m, o, cd, pb, c as i32, err)
             {
                 continue;
             }
@@ -335,7 +338,7 @@ pub(crate) unsafe fn bind_dims_rs(
             }
             let dk = cdr.dim_kind[d];
             if dk == SIFT_PDIM_NULLFLAG && nf_dim < 0 && (is_map || pbr.is_per_fact) {
-                nf_dim = d as c_int;
+                nf_dim = d as i32;
             } else {
                 let is_mon = dk == SIFT_PDIM_MONTH || dk == SIFT_PDIM_DATE_MONTH;
                 let is_dict = dk == SIFT_PDIM_DICT32 || dk == SIFT_PDIM_IMAGE32;
@@ -403,7 +406,7 @@ pub(crate) unsafe fn bind_bins_rs(
             {
                 return false;
             }
-            pbr.bcol = c as c_int;
+            pbr.bcol = c as i32;
         }
         if pbr.bcol < 0 {
             return true;
@@ -439,13 +442,13 @@ pub(crate) unsafe fn bind_bins_rs(
         let mut read = 0u64;
         let mut clause_mask = [0u8; 64];
         let mut pure_bin = spec.nfilters > 0 && spec.nfilters <= 64;
-        let mut cl: CSiftClause = core::mem::zeroed();
+        let mut cl: CSiftClause = FromZeros::new_zeroed();
         for (f, slot) in clause_mask
             .iter_mut()
             .enumerate()
             .take(spec.nfilters.max(0) as usize)
         {
-            sift_pg_map_bind_filter_clause(mr.spec.cast(), f as c_int, &mut cl, err);
+            sift_pg_map_bind_filter_clause(mr.spec.cast(), f as i32, &mut cl, err);
             return_on_error!(err, false);
             let (mut cmask, mut p) = (0x3Fu8, 0usize);
             let np = cl.npred.max(0) as usize;
@@ -541,15 +544,27 @@ pub(crate) unsafe fn spec_ring_get_rs(
     }
     0
 }
+pub(crate) struct SpecRingPutRsArgs {
+    pub(crate) oid: u32,
+    pub(crate) base_oid: u32,
+    pub(crate) inval: u64,
+    pub(crate) cid: u32,
+    pub(crate) ok: bool,
+    pub(crate) group_leaf: c_int,
+    pub(crate) gran: u32,
+    pub(crate) layout: *const u8,
+}
 pub(crate) unsafe fn spec_ring_put_rs(
-    oid: u32,
-    base_oid: u32,
-    inval: u64,
-    cid: u32,
-    ok: bool,
-    group_leaf: c_int,
-    gran: u32,
-    layout: *const u8,
+    SpecRingPutRsArgs {
+        oid,
+        base_oid,
+        inval,
+        cid,
+        ok,
+        group_leaf,
+        gran,
+        layout,
+    }: SpecRingPutRsArgs,
 ) {
     let mut buf = [0u8; BIND_LAYOUT_BYTES];
     if !layout.is_null() {

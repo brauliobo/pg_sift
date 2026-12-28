@@ -56,8 +56,7 @@ pub(crate) enum PreaggGranCells {
         slab: Arc<PreaggCellSlab>,
         range: Range<usize>,
     },
-    #[allow(dead_code)]
-    Soa(Box<PreaggSoaGran>),
+    Soa,
 }
 
 impl PreaggGranCells {
@@ -67,22 +66,21 @@ impl PreaggGranCells {
             Self::Empty => Some(&[]),
             Self::Owned(v) => Some(v.as_slice()),
             Self::Shared { slab, range } => slab.cells().get(range.clone()),
-            Self::Soa(_) => None,
+            Self::Soa => None,
         }
     }
 }
 
 /// Decoded granule handle (`SiftPreaggGran`) with zero raw pointers.
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub(crate) struct PreaggGran {
-    pub granule: u32,
+    pub _granule: u32,
     pub cells: PreaggGranCells,
-    pub patched_dist: Vec<u8>,
-    pub pruned_all: bool,
-    pub budget_exceeded: bool,
-    pub read_key: u64,
-    pub stats: SoaDecodeStats,
+    pub _patched_dist: Vec<u8>,
+    pub _pruned_all: bool,
+    pub _budget_exceeded: bool,
+    pub _read_key: u64,
+    pub _stats: SoaDecodeStats,
 }
 
 /// Byte source abstraction for reading a `PAG2` section (in-memory slice, buffer, or page store).
@@ -158,13 +156,12 @@ struct CubeReadState {
 
 /// Validated `PAG2` v2..v9 section reader (`SiftPreaggPart`).
 #[derive(Debug)]
-#[allow(dead_code)]
 pub struct PreaggPartReader<S: PreaggPartSource = BytesPartSource> {
     source: S,
     hdr: PreaggSecHdr,
     layout: WireLayout,
     cubes: Vec<PreaggCubeDesc>,
-    sketches: Vec<Vec<PreaggSketchSpec>>,
+    _sketches: Vec<Vec<PreaggSketchSpec>>,
     state: Vec<CubeReadState>,
 }
 
@@ -313,7 +310,7 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
             hdr,
             layout,
             cubes,
-            sketches,
+            _sketches: sketches,
             state: vec![CubeReadState::default(); ncubes],
         })
     }
@@ -391,7 +388,6 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
         }
     }
 
-    #[allow(clippy::type_complexity)]
     fn read_stored_raw(
         &mut self,
         cube: usize,
@@ -513,8 +509,8 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
             self.read_stored_raw(cube, g, spec)?
         };
 
-        let gran_cells = if let Some(soa_gran) = soa {
-            PreaggGranCells::Soa(Box::new(soa_gran))
+        let gran_cells = if let Some(_soa_gran) = soa {
+            PreaggGranCells::Soa
         } else if cells.is_empty() {
             PreaggGranCells::Empty
         } else if shared_slab {
@@ -527,13 +523,13 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
         };
 
         Ok(PreaggGran {
-            granule: g,
+            _granule: g,
             cells: gran_cells,
-            patched_dist: Vec::new(),
-            pruned_all,
-            budget_exceeded,
-            read_key: 0,
-            stats,
+            _patched_dist: Vec::new(),
+            _pruned_all: pruned_all,
+            _budget_exceeded: budget_exceeded,
+            _read_key: 0,
+            _stats: stats,
         })
     }
 

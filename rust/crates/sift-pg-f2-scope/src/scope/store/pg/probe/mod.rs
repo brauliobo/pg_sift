@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub mod ixscan;
 pub mod journal;
 use crate::host::{p_bms_free, p_bms_members, p_list_free, p_list_len, p_list_nth_oid};
@@ -16,7 +17,6 @@ use crate::scope::store::pg::storage;
 use crate::scope::store::spool::ScopeSpool;
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
 use core::ffi::{c_char, c_void};
-use core::mem;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::engine;
@@ -128,12 +128,12 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     arg: *mut c_void,
 ) -> bool {
     let bloom = unsafe { *arg.cast::<u64>() };
-    let mut chain: crate::shared::CSiftColDeltaChain = unsafe { mem::zeroed() };
+    let mut chain: crate::shared::CSiftColDeltaChain = FromZeros::new_zeroed();
     let mut ok = false;
     unsafe {
         frame::pg_rs_call(rel, |eb| {
             host_try_copy(eb, || {
-                let mut prune: crate::shared::CSiftColDeltaPrune = mem::zeroed();
+                let mut prune: crate::shared::CSiftColDeltaPrune = FromZeros::new_zeroed();
                 prune.attnum_bloom = bloom;
                 ok = crate::host::sift_col_delta_read_captured_chain(
                     rel.cast(),
@@ -453,17 +453,17 @@ pub(crate) unsafe fn sift_pg_key_map_open_rel(
 ) -> SiftStatus {
     let sub = if heap == ix.cast() { 13 } else { 12 };
     unsafe {
-        crate::scope::store::pg::pg_open_keymap_rel(
+        crate::scope::store::pg::pg_open_keymap_rel(crate::scope::store::pg::PgOpenKeymapRelArgs {
             sub,
             heap,
             ix,
             spec,
-            true,
+            second_att: true,
             write,
             out,
-            ptr::null_mut(),
+            oid_out: ptr::null_mut(),
             err,
-        )
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_build_pairs_leads(
@@ -693,14 +693,16 @@ pub(crate) unsafe fn open_pair_rel_and_bt(
     let mut bt = 0u32;
     crate::check_status(unsafe {
         sift_pg_w5b_rel_index(
-            heap,
-            ix.cast(),
-            spec,
-            &mut rel,
-            &mut att_a,
-            &mut att_b,
-            &mut bt,
-            err,
+            crate::scope::store::pg::derived_relations::SiftPgW5bRelIndexArgs {
+                heap,
+                index: ix.cast(),
+                spec,
+                rel_out: &mut rel,
+                m_out: &mut att_a,
+                k_out: &mut att_b,
+                btree_out: &mut bt,
+                err,
+            },
         )
     })?;
     let mut bix = ptr::null_mut();

@@ -14,7 +14,8 @@ use sift_abi::pg::{
 use sift_agg_vexpr::cal::USECS_PER_HOUR;
 use sift_host::SiftError;
 use sift_plan_ir::{
-    bin_step_gcd, calendar_values_count, json_float_to_int, step_runs_group, step_unit_lookup,
+    StepRunsGroupArgs, bin_step_gcd, calendar_values_count, json_float_to_int, step_runs_group,
+    step_unit_lookup,
 };
 const F_DATE_TRUNC_TS: u64 = 2020;
 const F_DATE_TRUNC_TSTZ: u64 = 1217;
@@ -348,7 +349,16 @@ pub(super) fn step_runs_rs(
         };
         let hm = slice::from_raw_parts_mut(heads_mask, nwords);
         let ho = slice::from_raw_parts_mut(head_of, n_raw as usize);
-        let n_active = step_runs_group(n_raw, us, data_s, valid_opt, in_m, off_opt, hm, ho);
+        let n_active = step_runs_group(StepRunsGroupArgs {
+            n_raw,
+            us,
+            data: data_s,
+            valid: valid_opt,
+            in_mask: in_m,
+            offsets: off_opt,
+            heads_mask: hm,
+            head_of: ho,
+        });
         let mut fin = backend::jstar_fuse::fuse::FinishBatch::default();
         fin.state = heads;
         fin.rows = n_active as u64;

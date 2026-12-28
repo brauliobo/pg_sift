@@ -399,7 +399,7 @@ pub unsafe fn sift_gq_decode(
     kmin: *mut i64,
     sh: *mut u32,
 ) -> bool {
-    let active = sift_simd::cpu_state().active_level() as c_int;
+    let active = sift_simd::cpu_state().active_level() as i32;
     let dec = sift_gq_decode_for(active);
     unsafe { dec(b, len, m, first, kmin, sh) }
 }

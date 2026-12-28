@@ -80,17 +80,19 @@ pub(super) struct CGranIntervalIdx {
     pub(super) max: *mut u64,
 }
 pub(super) use crate::storage::root::scan::prims::{
-    sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_gbuf_load_fn, sift_f2s3_loc_gcache_has_try,
-    sift_f2s3_loc_hash_find_try, sift_f2s3_loc_ordinal_try, sift_f2s3_loc_packed_call_try,
-    sift_f2s3_loc_pin_gidx, sift_f2s3_loc_pin_meta, sift_f2s3_loc_pin_open_try,
-    sift_f2s3_loc_pin_release, sift_f2s3_loc_pin_uncache_if_over, sift_f2s3_loc_point_try,
-    sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta, sift_f2s3_loc_slab_env_try,
-    sift_f2s3_loc_stage_flush_if_try, sift_f2s3_loc_stress, sift_f2s3_loc_tail_at,
-    sift_f2s3_loc_tid_dir_grans_try, sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try,
-    sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try,
+    SiftF2s3LocOrdinalTryArgs, SiftF2s3LocPinMetaArgs, SiftF2s3LocSlabEnvTryArgs,
+    SiftF2s3LocTidDirGransTryArgs, SiftF2s3LocVisitGranTryArgs, sift_f2s3_loc_filter_key_marks_try,
+    sift_f2s3_loc_gbuf_load_fn, sift_f2s3_loc_gcache_has_try, sift_f2s3_loc_hash_find_try,
+    sift_f2s3_loc_ordinal_try, sift_f2s3_loc_packed_call_try, sift_f2s3_loc_pin_gidx,
+    sift_f2s3_loc_pin_meta, sift_f2s3_loc_pin_open_try, sift_f2s3_loc_pin_release,
+    sift_f2s3_loc_pin_uncache_if_over, sift_f2s3_loc_point_try, sift_f2s3_loc_register_cache,
+    sift_f2s3_loc_rel_meta, sift_f2s3_loc_slab_env_try, sift_f2s3_loc_stage_flush_if_try,
+    sift_f2s3_loc_stress, sift_f2s3_loc_tail_at, sift_f2s3_loc_tid_dir_grans_try,
+    sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try, sift_f2s3_loc_visit_build,
+    sift_f2s3_loc_visit_gran_try,
 };
 pub extern "C" fn sift_f2s3_loc_cache_count_rs() -> c_int {
-    TIDS.with(|c| c.borrow().by_loc.len() as c_int)
+    TIDS.with(|c| c.borrow().by_loc.len() as i32)
 }
 fn tid_victim(force: bool) -> *mut TidIndex {
     let stress = unsafe { sift_f2s3_loc_stress() };
@@ -356,15 +358,28 @@ pub use super::locate_ops::*;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_rs_call_out};
 use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_create_try;
 use crate::guard::run_ffi;
+#[derive(Debug)]
+pub struct LocateCheckedPackedResArgs {
+    pub rel: *mut HostRel,
+    pub store: *mut sift_pg_table::types::CSiftF2Store,
+    pub tid: u64,
+    pub check: *const c_void,
+    pub arg: *mut c_void,
+    pub packed: *mut c_void,
+    pub loc: *mut CSiftF2Loc,
+    pub version: *mut u64,
+}
 pub unsafe fn locate_checked_packed_res(
-    rel: *mut HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    tid: u64,
-    check: *const c_void,
-    arg: *mut c_void,
-    packed: *mut c_void,
-    loc: *mut CSiftF2Loc,
-    version: *mut u64,
+    LocateCheckedPackedResArgs {
+        rel,
+        store,
+        tid,
+        check,
+        arg,
+        packed,
+        loc,
+        version,
+    }: LocateCheckedPackedResArgs,
 ) -> Result<bool, SiftError> {
     let mut pins = ptr::null_mut();
     let mut ceb = SiftErrBuf::default();
@@ -381,25 +396,25 @@ pub unsafe fn locate_checked_packed_res(
         let pk = if staged { ptr::null_mut() } else { packed };
         let mut found = false;
         let st = unsafe {
-            sift_f2s3_loc_point_try(
-                pins.cast(),
+            sift_f2s3_loc_point_try(crate::storage::root::scan::loc::LocPointRsArgs {
+                pins: pins.cast(),
                 rel,
                 store,
                 tid,
-                false,
-                false,
-                ptr::null(),
-                ptr::null_mut(),
-                ptr::null(),
-                ptr::null(),
+                live_only: false,
+                published: false,
+                range: ptr::null(),
+                xc: ptr::null_mut(),
+                accept: ptr::null(),
+                remap: ptr::null(),
                 check,
-                pk,
+                packed: pk,
                 arg,
                 loc,
                 version,
-                &mut found,
-                &mut ceb,
-            )
+                found_out: &mut found,
+                err: &mut ceb,
+            })
         };
         crate::f2::storage::common::check_eb(st, &ceb)?;
         Ok(found)
@@ -407,21 +422,42 @@ pub unsafe fn locate_checked_packed_res(
     unsafe { pg_mcxt_delete(pins) };
     res
 }
+#[derive(Debug)]
+pub struct SiftF2LocateCheckedPackedArgs {
+    pub rel: *mut HostRel,
+    pub store: *mut sift_pg_table::types::CSiftF2Store,
+    pub tid: u64,
+    pub check: *const c_void,
+    pub arg: *mut c_void,
+    pub packed: *mut c_void,
+    pub loc: *mut CSiftF2Loc,
+    pub version: *mut u64,
+}
 pub unsafe fn sift_f2_locate_checked_packed(
-    rel: *mut HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    tid: u64,
-    check: *const c_void,
-    arg: *mut c_void,
-    packed: *mut c_void,
-    loc: *mut CSiftF2Loc,
-    version: *mut u64,
+    SiftF2LocateCheckedPackedArgs {
+        rel,
+        store,
+        tid,
+        check,
+        arg,
+        packed,
+        loc,
+        version,
+    }: SiftF2LocateCheckedPackedArgs,
 ) -> bool {
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
-                *out =
-                    locate_checked_packed_res(rel, store, tid, check, arg, packed, loc, version)?;
+                *out = locate_checked_packed_res(LocateCheckedPackedResArgs {
+                    rel,
+                    store,
+                    tid,
+                    check,
+                    arg,
+                    packed,
+                    loc,
+                    version,
+                })?;
                 Ok(())
             })
         })
@@ -437,7 +473,16 @@ pub unsafe fn sift_f2_locate_checked(
     version: *mut u64,
 ) -> bool {
     unsafe {
-        sift_f2_locate_checked_packed(rel, store, tid, check, arg, ptr::null_mut(), loc, version)
+        sift_f2_locate_checked_packed(SiftF2LocateCheckedPackedArgs {
+            rel,
+            store,
+            tid,
+            check,
+            arg,
+            packed: ptr::null_mut(),
+            loc,
+            version,
+        })
     }
 }
 /// A `TidIndex` over the intervals `[i, ends[i]]`, for the lookups of the scaling gate.

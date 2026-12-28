@@ -14,6 +14,7 @@ pub struct SiftKeyValC {
     pub p: *const u8,
     pub len: u32,
 }
+sift_pg_base::from_zeros!(SiftKeyValC);
 pub(crate) fn c_val_to_wire<'a>(c: &SiftKeyCol, v: &'a SiftKeyValC) -> Option<WireKeyVal<'a>> {
     if v.isnull {
         return Some(WireKeyVal::Null);

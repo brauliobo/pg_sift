@@ -47,6 +47,7 @@ pub struct SiftDeltaRowValsC {
     pub distnull: [*const bool; SIFT_PREAGG_MAX_DIST],
     pub enum_str: *const SiftStrCellC,
 }
+sift_pg_base::from_zeros!(SiftDeltaRowValsC);
 pub type DistReadTryFn = unsafe extern "C" fn(
     ctx: *mut c_void,
     dref: *const SiftPreaggDistRef,
@@ -198,28 +199,52 @@ pub unsafe fn sift_rs_preagg_v2_subtract_cols(
     mark_subtract_cols(c_cd, &sr, w_sl);
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsPreaggV2SubtractExecArgs<'a0, 'a1, 'a2, 'a3> {
+    pub cd: &'a0 SiftPreaggCubeDesc,
+    pub cells_raw: *mut u8,
+    pub ncells: u32,
+    pub dist_base: u32,
+    pub out_patch_dist: &'a1 mut SiftPartBuf,
+    pub rv_c: &'a2 SiftDeltaRowValsC,
+    pub rows: *const u16,
+    pub nrows: u16,
+    pub nerows: u32,
+    pub elem_offsets: *const u32,
+    pub elem_offsets_len: u32,
+    pub edim: *const bool,
+    pub emeas: *const bool,
+    pub edist: *const bool,
+    pub eenum: bool,
+    pub reads: *const SiftPreaggReadsC,
+    pub dist_read: Option<DistReadTryFn>,
+    pub dist_free: Option<DistFreeFn>,
+    pub dist_ctx: *mut c_void,
+    pub out_ok: &'a3 mut bool,
+}
 pub unsafe fn sift_rs_preagg_v2_subtract_exec(
-    cd: &SiftPreaggCubeDesc,
-    cells_raw: *mut u8,
-    ncells: u32,
-    dist_base: u32,
-    out_patch_dist: &mut SiftPartBuf,
-    rv_c: &SiftDeltaRowValsC,
-    rows: *const u16,
-    nrows: u16,
-    nerows: u32,
-    elem_offsets: *const u32,
-    elem_offsets_len: u32,
-    edim: *const bool,
-    emeas: *const bool,
-    edist: *const bool,
-    eenum: bool,
-    reads: *const SiftPreaggReadsC,
-    dist_read: Option<DistReadTryFn>,
-    dist_free: Option<DistFreeFn>,
-    dist_ctx: *mut c_void,
-    out_ok: &mut bool,
+    SiftRsPreaggV2SubtractExecArgs {
+        cd,
+        cells_raw,
+        ncells,
+        dist_base,
+        out_patch_dist,
+        rv_c,
+        rows,
+        nrows,
+        nerows,
+        elem_offsets,
+        elem_offsets_len,
+        edim,
+        emeas,
+        edist,
+        eenum,
+        reads,
+        dist_read,
+        dist_free,
+        dist_ctx,
+        out_ok,
+    }: SiftRsPreaggV2SubtractExecArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (c_cd, rv_ref, rd_ref, ok_p) = (cd, &*rv_c, &*reads, &mut *out_ok);
@@ -317,16 +342,30 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsPreaggV2RepatchExecArgs<'a0, 'a1, 'a2> {
+    pub cd: &'a0 SiftPreaggCubeDesc,
+    pub cells_raw: *mut u8,
+    pub ncells: u32,
+    pub rv_c: &'a1 SiftDeltaRowValsC,
+    pub m: c_int,
+    pub values: *const i64,
+    pub isnull: *const bool,
+    pub nrows: u16,
+    pub out_ok: &'a2 mut bool,
+}
 pub unsafe fn sift_rs_preagg_v2_repatch_exec(
-    cd: &SiftPreaggCubeDesc,
-    cells_raw: *mut u8,
-    ncells: u32,
-    rv_c: &SiftDeltaRowValsC,
-    m: c_int,
-    values: *const i64,
-    isnull: *const bool,
-    nrows: u16,
-    out_ok: &mut bool,
+    SiftRsPreaggV2RepatchExecArgs {
+        cd,
+        cells_raw,
+        ncells,
+        rv_c,
+        m,
+        values,
+        isnull,
+        nrows,
+        out_ok,
+    }: SiftRsPreaggV2RepatchExecArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (c_cd, rv_ref, ok_p) = (cd, &*rv_c, &mut *out_ok);
@@ -352,18 +391,28 @@ pub unsafe fn sift_rs_preagg_v2_repatch_exec(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsPreaggDvGranuleNewlyDeadArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub prior_rows: &'a0 [u16],
+    pub cur_rows: &'a1 [u16],
+    pub nrows: u16,
+    pub dead_max: c_int,
+    pub dead_pct: u32,
+    pub diff_buf: &'a2 mut [u16],
+    pub ndiff_out: &'a3 mut u16,
+    pub out_ok: &'a4 mut bool,
+}
 pub fn sift_rs_preagg_dv_granule_newly_dead(
-    prior_rows: &[u16],
-
-    cur_rows: &[u16],
-
-    nrows: u16,
-    dead_max: c_int,
-    dead_pct: u32,
-    diff_buf: &mut [u16],
-    ndiff_out: &mut u16,
-    out_ok: &mut bool,
+    SiftRsPreaggDvGranuleNewlyDeadArgs {
+        prior_rows,
+        cur_rows,
+        nrows,
+        dead_max,
+        dead_pct,
+        diff_buf,
+        ndiff_out,
+        out_ok,
+    }: SiftRsPreaggDvGranuleNewlyDeadArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let dmax = dead_max.max(0) as usize;
     let (pr, cr, dst, nd, ok_p) = (

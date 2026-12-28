@@ -1,4 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub unsafe fn sift_list_lookup_option(rel: *mut HostRel) -> *const c_void {
     unsafe { (crate::host::sift_list_lookup_option(rel)).cast() }
@@ -52,11 +53,11 @@ use crate::storage::compact::runner::plan_api::sift_compact_plan_all_cut;
 use crate::storage::compact::runner::vac::maint_api::sift_f2_compact_policy;
 use crate::storage::compact::runner::vac::par_api::CSiftMaintWindow;
 use crate::storage::compact::runner::vac::req_plan_api::{
-    sift_f2_vac_mode_runs_group, sift_f2_vac_plan_budget, sift_f2_vac_plan_partition,
-    sift_f2_vac_planned_groups,
+    SiftF2VacPlanPartitionArgs, SiftF2VacPlannedGroupsArgs, sift_f2_vac_mode_runs_group,
+    sift_f2_vac_plan_budget, sift_f2_vac_plan_partition, sift_f2_vac_planned_groups,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
@@ -120,6 +121,7 @@ pub struct CSiftColMeta {
     pub _pad7: [u8; 196],
     pub total_l0: u64,
 }
+sift_pg_base::from_zeros!(CSiftColMeta);
 /// C-ABI mirror of `IndexBulkDeleteResult` (PG 18, 40 bytes).
 pub use crate::host::CIndexBulkDeleteResult;
 /// C-ABI mirror of `IndexVacuumInfo` (PG 18, 40 bytes).
@@ -169,7 +171,7 @@ impl RunHostCtx {
         horizon: u64,
         cut: CSiftCompactCut,
     ) -> Self {
-        unsafe {
+        {
             Self {
                 rel,
                 spec,
@@ -189,16 +191,16 @@ impl RunHostCtx {
                 vmode: 0,
                 tr: ptr::null_mut(),
                 errctx: ptr::null_mut(),
-                meta_before: zeroed(),
+                meta_before: FromZeros::new_zeroed(),
                 pass_gen_floor: 0,
                 budget: 0,
                 start: 0,
-                mr: zeroed(),
+                mr: FromZeros::new_zeroed(),
                 backpressure: false,
                 vac_hold: false,
                 vac_read: ptr::null_mut(),
                 window: ptr::null_mut(),
-                meta_after: zeroed(),
+                meta_after: FromZeros::new_zeroed(),
             }
         }
     }
@@ -269,18 +271,18 @@ pub(crate) use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2v_rel_is_index, sift_f2v_sweep_env, sift_f2v_vac_update_costs,
 };
 pub(crate) use crate::storage::compact::runner::pg_try::{
-    sift_col_delta_fold_gens, sift_col_delta_gc,
+    PgTryFoldGensArgs, sift_col_delta_fold_gens, sift_col_delta_gc,
+};
+pub use crate::storage::compact::runner::rust_deps::{
+    SiftF2TailRelocateExArgs, sift_del_bulk, sift_f2_settled_manifest, sift_f2_store_open,
+    sift_f2_tail_rehome_settled, sift_f2_tail_relocate_ex, sift_f2_tier_maintain,
+    sift_fsm_meta_pool_drain, sift_fsm_reclaim, sift_fsm_reclaim_maintenance,
+    sift_fsm_reusable_blocks, sift_fsm_stats_fast, sift_fsm_tail_shrink,
 };
 pub(crate) use crate::storage::compact::runner::rust_deps::{
     sift_compact_pack_tails, sift_f2_journal_trim, sift_f2_rel, sift_f2_track_seal_step,
     sift_fsm_quarantine_backpressure, sift_fsm_quarantine_backpressure_for, sift_fsm_sweep_due,
     sift_l0_slab_due, sift_manifest_find_entry, sift_manifest_pack_due,
-};
-pub use crate::storage::compact::runner::rust_deps::{
-    sift_del_bulk, sift_f2_settled_manifest, sift_f2_store_open, sift_f2_tail_rehome_settled,
-    sift_f2_tail_relocate_ex, sift_f2_tier_maintain, sift_fsm_meta_pool_drain, sift_fsm_reclaim,
-    sift_fsm_reclaim_maintenance, sift_fsm_reusable_blocks, sift_fsm_stats_fast,
-    sift_fsm_tail_shrink,
 };
 pub(crate) use crate::storage::compact::runner::vac::pg_leaves::{
     sift_f2v_has_tier_or_ttl, sift_f2v_meta_read, sift_f2v_read_col_delta_anchor, sift_f2v_visit,
@@ -362,22 +364,40 @@ pub unsafe fn sift_f2_vac_stage_chunk(
         Ok(written)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2VacCompactGroupArgs {
+    pub rel: *mut HostRel,
+    pub spec: *const CSiftPartSpec,
+    pub e: *const CSiftPartitionEntry,
+    pub gens: *const u64,
+    pub ngens: c_int,
+    pub action: c_int,
+    pub keep_level: bool,
+    pub keep_dead: bool,
+    pub scoped: bool,
+    pub horizon: u64,
+    pub cut: CSiftCompactCut,
+    pub cx: *mut HostMemCtx,
+    pub res: *mut CSiftCompactResult,
+    pub progress: *mut bool,
+}
 pub unsafe fn sift_f2_vac_compact_group(
-    rel: *mut HostRel,
-    spec: *const CSiftPartSpec,
-    e: *const CSiftPartitionEntry,
-    gens: *const u64,
-    ngens: c_int,
-    action: c_int,
-    keep_level: bool,
-    keep_dead: bool,
-    scoped: bool,
-    horizon: u64,
-    cut: CSiftCompactCut,
-    cx: *mut HostMemCtx,
-    res: *mut CSiftCompactResult,
-    progress: *mut bool,
+    SiftF2VacCompactGroupArgs {
+        rel,
+        spec,
+        e,
+        gens,
+        ngens,
+        action,
+        keep_level,
+        keep_dead,
+        scoped,
+        horizon,
+        cut,
+        cx,
+        res,
+        progress,
+    }: SiftF2VacCompactGroupArgs,
 ) -> bool {
     unsafe {
         let tmp = if cx.is_null() {
@@ -422,24 +442,43 @@ pub unsafe fn sift_f2_vac_compact_group(
 }
 pub(crate) use crate::storage::compact::runner::vac::run::vac_run_op_try;
 pub(crate) use crate::storage::compact::runner::vac::run_clean::{
-    sift_compact_foreground, sift_f2_vac_fold_high_cd, sift_f2_vac_shrink_tail,
+    SiftCompactForegroundArgs, SiftF2VacFoldHighCdArgs, sift_compact_foreground,
+    sift_f2_vac_fold_high_cd, sift_f2_vac_shrink_tail,
 };
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2VacCompactPartitionArgs {
+    pub rel: *mut HostRel,
+    pub spec: *const CSiftPartSpec,
+    pub e: *const CSiftPartitionEntry,
+    pub horizon: u64,
+    pub cut: CSiftCompactCut,
+    pub cx: *mut HostMemCtx,
+    pub budget: u64,
+    pub written: *mut u64,
+    pub paced: *const crate::storage::compact::runner::vac::maint_api::CSiftMaintClaim,
+    pub all: bool,
+    pub l0_only: bool,
+    pub keep_dead: bool,
+    pub compact: u8,
+    pub progress: *mut bool,
+}
 pub unsafe fn sift_f2_vac_compact_partition(
-    rel: *mut HostRel,
-    spec: *const CSiftPartSpec,
-    e: *const CSiftPartitionEntry,
-    horizon: u64,
-    cut: CSiftCompactCut,
-    cx: *mut HostMemCtx,
-    budget: u64,
-    written: *mut u64,
-    paced: *const crate::storage::compact::runner::vac::maint_api::CSiftMaintClaim,
-    all: bool,
-    l0_only: bool,
-    keep_dead: bool,
-    compact: u8,
-    progress: *mut bool,
+    SiftF2VacCompactPartitionArgs {
+        rel,
+        spec,
+        e,
+        horizon,
+        cut,
+        cx,
+        budget,
+        written,
+        paced,
+        all,
+        l0_only,
+        keep_dead,
+        compact,
+        progress,
+    }: SiftF2VacCompactPartitionArgs,
 ) -> c_int {
     unsafe {
         let mut np: c_int = 0;
@@ -477,7 +516,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
                 &mut ngroups,
             )
         } else {
-            sift_f2_vac_plan_partition(
+            sift_f2_vac_plan_partition(SiftF2VacPlanPartitionArgs {
                 rel,
                 spec,
                 e,
@@ -488,16 +527,16 @@ pub unsafe fn sift_f2_vac_compact_partition(
                 keep_dead,
                 mode,
                 compact,
-                plan_budget,
-                &mut ngroups,
-                &mut settle_deltas,
-                !paced.is_null() && (*paced).part_id != 0,
-            )
+                budget: plan_budget,
+                ngroups: &mut ngroups,
+                settle_deltas: &mut settle_deltas,
+                selected: !paced.is_null() && (*paced).part_id != 0,
+            })
         };
         if !all
             && ngroups == 0
             && plan_budget < full_budget
-            && sift_f2_vac_planned_groups(
+            && sift_f2_vac_planned_groups(SiftF2VacPlannedGroupsArgs {
                 rel,
                 spec,
                 e,
@@ -506,9 +545,9 @@ pub unsafe fn sift_f2_vac_compact_partition(
                 keep_dead,
                 mode,
                 compact,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            ) > 0
+                settle: ptr::null_mut(),
+                l2_groups: ptr::null_mut(),
+            }) > 0
         {
             return SIFT_MSTEP_MORE;
         }
@@ -602,7 +641,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             sift_f2v_visit(3);
             let full = mode == SIFT_F2_VACUUM_FULL || mode == SIFT_F2_VACUUM_MERGE_ALL;
             let f = pg_try(move || sift_f2_rel(rel))?;
-            let mut meta_before: CSiftColMeta = zeroed();
+            let mut meta_before: CSiftColMeta = FromZeros::new_zeroed();
             let mb_ptr = &raw mut meta_before;
             pg_try_void(move || sift_f2v_meta_read(rel, mb_ptr))?;
             let capture_cutoff = stats.is_null();

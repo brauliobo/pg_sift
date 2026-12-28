@@ -10,10 +10,11 @@ use crate::pagg::types::{
 };
 use crate::table::col::api::{SiftColSchema, def_needs_wide};
 use crate::table::host_helpers::{cstr_bytes, host_strdup_bytes};
-use core::ffi::{c_char, c_int};
+use core::ffi::c_char;
 use core::{ptr, slice};
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
 use sift_col_api::ident::ident_take;
+use sift_pg_base::zero::FromZeros;
 const SKIP_ROWS_TWO: &str = "a rollup of the rows needs two columns, the cube answers one";
 const SKIP_NOT_DIM: &str =
     "not a low-cardinality leaf: a boolean, integer, date, numeric or text one is";
@@ -315,7 +316,7 @@ where
     unsafe {
         let is_off = !spec.is_null() && (*spec).off;
         if is_off {
-            let mut dummy: SiftCPaggSpecC = core::mem::zeroed();
+            let mut dummy: SiftCPaggSpecC = FromZeros::new_zeroed();
             return res_to_c(f(raw, s.as_ref(), names, Some(&mut dummy)));
         }
         res_to_c(f(raw, s.as_ref(), names, spec.as_mut()))
@@ -604,7 +605,7 @@ fn parse_rollup_dims(
             sp.rollup[n] = ru;
             n += 1;
         }
-        sp.nrollups = n as c_int;
+        sp.nrollups = n as i32;
         sift_host::sort::sort_by_key(&mut sp.rollup[..n], |r| r.list);
     }
     Ok(())

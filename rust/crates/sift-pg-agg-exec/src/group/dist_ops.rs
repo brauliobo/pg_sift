@@ -4,12 +4,13 @@ use crate::c::sift_host_free;
 use crate::common::{alloc_pg_bytes, vec_int_at, vec_is_valid};
 use crate::group::abi::{CAggDistBatch, CAggSet, CSiftAggGroup, CSiftBytes, group_dist_tiers};
 use crate::group::dist::{
-    dict_slot_of, dist_by_row, dist_set_budget, dist_valued, flat_add, sift_dictseen_free,
-    sift_distinct_count, sift_distinct_free, sift_distinct_reset, sift_distinct_set_budget,
-    sift_distinct_stats, sift_dkey_free, sift_du64_count, sift_du64_free, sift_r3_dist_dict_exact,
-    sift_r3_dist_dict_rows, sift_r3_dist_finish_add_fn, sift_r3_dist_finish_d,
-    sift_r3_dist_fold_value_pg, sift_r3_dist_gflat_add_batch, sift_r3_dist_gflat_create,
-    sift_r3_dist_gflat_move, sift_r3_dist_row_to_dist_pg, sift_rs_group_dist_dict_drain,
+    SiftR3DistFoldValuePgArgs, dict_slot_of, dist_by_row, dist_set_budget, dist_valued, flat_add,
+    sift_dictseen_free, sift_distinct_count, sift_distinct_free, sift_distinct_reset,
+    sift_distinct_set_budget, sift_distinct_stats, sift_dkey_free, sift_du64_count, sift_du64_free,
+    sift_r3_dist_dict_exact, sift_r3_dist_dict_rows, sift_r3_dist_finish_add_fn,
+    sift_r3_dist_finish_d, sift_r3_dist_fold_value_pg, sift_r3_dist_gflat_add_batch,
+    sift_r3_dist_gflat_create, sift_r3_dist_gflat_move, sift_r3_dist_row_to_dist_pg,
+    sift_rs_group_dist_dict_drain,
 };
 use crate::group::dist_dict::group_dist_dict_pairs_free;
 use crate::group::dist_fused::sift_rs_group_dist_fused_single;
@@ -234,18 +235,32 @@ pub unsafe fn sift_rs_group_dist_group_rows(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsGroupDistFoldValueArgs<'a0> {
+    pub g: *mut CSiftAggGroup,
+    pub slot: u32,
+    pub key: *const i64,
+    pub str_in: *const c_void,
+    pub nulls: u64,
+    pub value: u64,
+    pub text: *const u8,
+    pub len: u32,
+    pub is_text: bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_group_dist_fold_value(
-    g: *mut CSiftAggGroup,
-    slot: u32,
-    key: *const i64,
-    str_in: *const c_void,
-    nulls: u64,
-    value: u64,
-    text: *const u8,
-    len: u32,
-    is_text: bool,
-    err: &mut SiftErrBuf,
+    SiftRsGroupDistFoldValueArgs {
+        g,
+        slot,
+        key,
+        str_in,
+        nulls,
+        value,
+        text,
+        len,
+        is_text,
+        err,
+    }: SiftRsGroupDistFoldValueArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let set0 = (*g).set;
@@ -258,7 +273,18 @@ pub unsafe fn sift_rs_group_dist_fold_value(
             crate::try_status!(dict_slot_of(g, set0, slot, &mut ds, err));
             (*ds).mixed = true;
         }
-        sift_r3_dist_fold_value_pg(g, slot, key, str_in, nulls, value, text, len, is_text, err)
+        sift_r3_dist_fold_value_pg(SiftR3DistFoldValuePgArgs {
+            g,
+            slot,
+            key,
+            str_in,
+            nulls,
+            value,
+            text,
+            len,
+            is_text,
+            err,
+        })
     }
 }
 pub(crate) unsafe fn group_dist_add(

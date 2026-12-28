@@ -9,6 +9,7 @@ use crate::store::ops::{
 };
 use crate::store::upd_run::{dir_update_rs, store_update_rs};
 use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn f1c_init_new_pages_rs(
     index: *mut sift_abi::HostRel,
     first: u32,
@@ -138,15 +139,27 @@ pub(crate) unsafe fn f1c_meta_set_fl_hwm_rs(
     }
     st
 }
+pub(crate) struct F1cLiveRewritePageRsArgs<'a0> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) blk: u32,
+    pub(crate) generation: u64,
+    pub(crate) nbytes: u32,
+    pub(crate) head_slice: *const u8,
+    pub(crate) head_len: usize,
+    pub(crate) written_out: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn f1c_live_rewrite_page_rs(
-    index: *mut sift_abi::HostRel,
-    blk: u32,
-    generation: u64,
-    nbytes: u32,
-    head_slice: *const u8,
-    head_len: usize,
-    written_out: *mut bool,
-    err: &mut SiftErrBuf,
+    F1cLiveRewritePageRsArgs {
+        index,
+        blk,
+        generation,
+        nbytes,
+        head_slice,
+        head_len,
+        written_out,
+        err,
+    }: F1cLiveRewritePageRsArgs<'_>,
 ) -> SiftStatus {
     let (buf, page) = sift_pg_base::try_status!(
         value,
@@ -220,11 +233,10 @@ pub(crate) unsafe fn f1c_ref_span_rs(
     to_out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut bounds =
-        vec![
-            unsafe { core::mem::zeroed::<sift_pg_core::sys::root::range::SiftBound>() };
-            n.max(1) as usize
-        ];
+    let mut bounds = vec![
+        <sift_pg_core::sys::root::range::SiftBound as FromZeros>::new_zeroed();
+        n.max(1) as usize
+    ];
     for (i, r) in refs.iter().enumerate() {
         if !unsafe { sift_bound_unpack(r.lo.as_ptr(), &mut bounds[i]) } {
             let msg = format!("The lower bound of directory reference {i} is no bound.");

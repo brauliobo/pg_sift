@@ -1,5 +1,7 @@
+use crate::hooks::{
+    SiftRsUnCellsClassifyKeyArgs, sift_rs_un_cells_classify_key, sift_rs_un_ext_elem_slots,
+};
 use crate::hooks::{sift_agg_cells_agg_ok, sift_agg_cells_filter_dims, sift_agg_cells_range_dim};
-use crate::hooks::{sift_rs_un_cells_classify_key, sift_rs_un_ext_elem_slots};
 use crate::hooks::{sift_rs_un_cells_spec_header_ok, sift_rs_un_cells_vqual_oid_ok};
 use crate::plan::abi::unnest::{
     AND_EXPR, CSiftAggPgItem, NOT_EXPR, OR_EXPR, PARAM_EXEC, SAGG_SRC_ELEM, SIFT_AGG_BQ_RELID,
@@ -22,7 +24,8 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{
-    month_expr_derive_inner, month_expr_jexpr_inner, month_invariant_derive_inner,
+    MonthExprJexprInnerArgs, month_expr_derive_inner, month_expr_jexpr_inner,
+    month_invariant_derive_inner,
 };
 use crate::plan::unnest::test_eval::elem_eval_cols_inner;
 use core::ffi::{c_int, c_void};
@@ -336,16 +339,16 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
         if !spec.ext.is_null() {
             let jexpr = (*spec.ext).jexpr;
             for i in 0..list_len(jexpr)? {
-                if month_expr_jexpr_inner(
+                if month_expr_jexpr_inner(MonthExprJexprInnerArgs {
                     spec_ptr,
-                    i,
+                    jexpr_idx: i,
                     rdim,
-                    true,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )? {
+                    check_iv_bound: true,
+                    unit_out: ptr::null_mut(),
+                    date_rcol_out: ptr::null_mut(),
+                    iv_pay_out: ptr::null_mut(),
+                    const_iv_out: ptr::null_mut(),
+                })? {
                     continue;
                 }
                 if !cells_pgexpr_ok_inner(list_nth(jexpr, i)?)? {
@@ -422,17 +425,17 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 break;
             }
             let k = &*spec.key.add(i as usize);
-            let act = sift_rs_un_cells_classify_key(
+            let act = sift_rs_un_cells_classify_key(SiftRsUnCellsClassifyKeyArgs {
                 k,
                 allow_month,
                 rdim,
                 ldim,
                 kdim,
-                agg_type_native(k.typid)?,
-                agg_key_generic(spec_ptr, k)?,
-                key_bin_idx(spec, i).is_some(),
-                attr_key_ok(k)?,
-            );
+                is_native: agg_type_native(k.typid)?,
+                is_generic: agg_key_generic(spec_ptr, k)?,
+                has_bin: key_bin_idx(spec, i).is_some(),
+                attr_key_ok: attr_key_ok(k)?,
+            });
             if act == 0 {
                 continue;
             }
@@ -440,16 +443,16 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 let jlen = list_len((*spec.ext).jexpr)?;
                 if k.slot < 0 || k.slot >= jlen {
                     ok = false;
-                } else if month_expr_jexpr_inner(
+                } else if month_expr_jexpr_inner(MonthExprJexprInnerArgs {
                     spec_ptr,
-                    k.slot,
+                    jexpr_idx: k.slot,
                     rdim,
-                    true,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )? {
+                    check_iv_bound: true,
+                    unit_out: ptr::null_mut(),
+                    date_rcol_out: ptr::null_mut(),
+                    iv_pay_out: ptr::null_mut(),
+                    const_iv_out: ptr::null_mut(),
+                })? {
                     ok = !has_month;
                     has_month = true;
                     jexpr_ok[k.slot as usize] = true;

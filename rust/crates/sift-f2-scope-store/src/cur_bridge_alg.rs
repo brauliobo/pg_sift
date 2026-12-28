@@ -175,10 +175,9 @@ pub fn diff_superseded_cow_spans(
 
 /// Generic fixed-size ring cache for `ScopeRootCacheEntry` (32 slots) and `btree_memo` (8 slots).
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct RingMemo<K, V, const N: usize> {
     slots: Vec<Option<(K, V)>>,
-    next_slot: usize,
+    _next_slot: usize,
 }
 
 impl<K: Eq, V: Copy, const N: usize> Default for RingMemo<K, V, N> {
@@ -191,7 +190,7 @@ impl<K: Eq, V: Copy, const N: usize> RingMemo<K, V, N> {
     pub fn new() -> Self {
         Self {
             slots: (0..N).map(|_| None).collect(),
-            next_slot: 0,
+            _next_slot: 0,
         }
     }
 
@@ -289,21 +288,37 @@ pub fn select_pair_btree(cands: &[PairBtreeCand], want_named: bool) -> PairBtree
     PairBtreeChoice::NoneFound
 }
 
+#[derive(Debug)]
+pub struct SnapshotFieldsEqualArgs<'a0, 'a1, 'a2, 'a3> {
+    pub a_xmin: u32,
+    pub a_xmax: u32,
+    pub a_curcid: u32,
+    pub a_suboverflowed: bool,
+    pub a_xip: &'a0 [u32],
+    pub a_subxip: &'a1 [u32],
+    pub b_xmin: u32,
+    pub b_xmax: u32,
+    pub b_curcid: u32,
+    pub b_suboverflowed: bool,
+    pub b_xip: &'a2 [u32],
+    pub b_subxip: &'a3 [u32],
+}
 /// Checks whether a parked `PairDelta` snapshot matches a live PG snapshot.
-#[allow(clippy::too_many_arguments)]
 pub fn snapshot_fields_equal(
-    a_xmin: u32,
-    a_xmax: u32,
-    a_curcid: u32,
-    a_suboverflowed: bool,
-    a_xip: &[u32],
-    a_subxip: &[u32],
-    b_xmin: u32,
-    b_xmax: u32,
-    b_curcid: u32,
-    b_suboverflowed: bool,
-    b_xip: &[u32],
-    b_subxip: &[u32],
+    SnapshotFieldsEqualArgs {
+        a_xmin,
+        a_xmax,
+        a_curcid,
+        a_suboverflowed,
+        a_xip,
+        a_subxip,
+        b_xmin,
+        b_xmax,
+        b_curcid,
+        b_suboverflowed,
+        b_xip,
+        b_subxip,
+    }: SnapshotFieldsEqualArgs<'_, '_, '_, '_>,
 ) -> bool {
     a_xmin == b_xmin
         && a_xmax == b_xmax

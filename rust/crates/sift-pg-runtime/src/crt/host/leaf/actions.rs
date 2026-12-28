@@ -47,11 +47,7 @@ unsafe fn read_fc_text_arg(
 }
 fn append_str(si: &mut CStringInfoData, s: &[u8]) {
     unsafe {
-        appendBinaryStringInfo(
-            ptr::from_mut(si).cast(),
-            s.as_ptr().cast(),
-            s.len() as c_int,
-        );
+        appendBinaryStringInfo(ptr::from_mut(si).cast(), s.as_ptr().cast(), s.len() as i32);
     }
 }
 unsafe fn json_categorize(
@@ -117,7 +113,7 @@ pub(crate) unsafe fn inspect_open_target(
     unsafe {
         let relid = a_u0 as u32;
         let any_of = a_u1 as u32;
-        let lock = a_i0 as c_int;
+        let lock = a_i0 as i32;
         let mut ma_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_must_exist(
             u64::from(relid),
@@ -157,7 +153,7 @@ pub(crate) unsafe fn inspect_try_open(
 ) -> SiftStatus {
     unsafe {
         let relid = a_u0 as u32;
-        let lock = a_i0 as c_int;
+        let lock = a_i0 as i32;
         let busy = a_p0.cast::<bool>();
         if !busy.is_null() {
             *busy = false;
@@ -741,9 +737,9 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: &mut SiftErrBuf) -> S
             let t = &*toks.add(i);
             let start = t.start as usize;
             let end = t.end as usize;
-            chr += externs::pg_mbstrlen_with_len(buf.data.add(byte), (start - byte) as c_int);
+            chr += externs::pg_mbstrlen_with_len(buf.data.add(byte), (start - byte) as i32);
             let start_chr = chr;
-            chr += externs::pg_mbstrlen_with_len(buf.data.add(start), (end - start) as c_int);
+            chr += externs::pg_mbstrlen_with_len(buf.data.add(start), (end - start) as i32);
             byte = end;
             let mut td_ret: u64 = 0;
             let st_td = pg::sift_crt_pg_text_len(
@@ -817,15 +813,27 @@ pub(crate) unsafe fn filter_build(
         }
     }
 }
+pub(crate) struct ShmLeaseGrowTryArgs<'a0, 'a1, 'a2> {
+    pub(crate) a_p0: *mut c_void,
+    pub(crate) a_p1: *mut c_void,
+    pub(crate) a_p2: *mut c_void,
+    pub(crate) a_u0: u64,
+    pub(crate) a_i0: i64,
+    pub(crate) out_ret: &'a0 mut u64,
+    pub(crate) out_u1: &'a1 mut u64,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn shm_lease_grow_try(
-    a_p0: *mut c_void,
-    a_p1: *mut c_void,
-    a_p2: *mut c_void,
-    a_u0: u64,
-    a_i0: i64,
-    out_ret: &mut u64,
-    out_u1: &mut u64,
-    err: &mut SiftErrBuf,
+    ShmLeaseGrowTryArgs {
+        a_p0,
+        a_p1,
+        a_p2,
+        a_u0,
+        a_i0,
+        out_ret,
+        out_u1,
+        err,
+    }: ShmLeaseGrowTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_grow_lease(a_p0, a_p1, a_p2, a_u0, a_i0, out_u1, out_ret, err) }
 }

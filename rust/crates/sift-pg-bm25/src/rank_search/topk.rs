@@ -8,8 +8,8 @@ use crate::kernels::{
     SiftHit, SiftLazyHit, SiftTopK, sift_kern_topk_init, sift_kern_topk_push, sift_kern_topk_theta,
 };
 use crate::rank::{
-    block_live_rs, block_terms_rs, rank_seek_unit_pages_rs, score_block_rs, seg_rewind_rs,
-    term_locate_bound,
+    RankSeekUnitPagesRsArgs, ScoreBlockRsArgs, block_live_rs, block_terms_rs,
+    rank_seek_unit_pages_rs, score_block_rs, seg_rewind_rs, term_locate_bound,
 };
 use crate::rank_abi::{
     CUnit, RankSeg, Ranker, SIFT_KERN_SLOTS, SIFT_RM_BATCH_BMW, rank_budget_check,
@@ -31,6 +31,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 const RANK_FIRST_BATCH: usize = 4;
 const RANK_BATCH: usize = 16;
 pub(super) const RANK_INITIAL_K: i64 = 1024;
@@ -260,8 +261,8 @@ unsafe fn rank_candidate(
             status_ok(eval_phrases_hold(
                 r.phrpos,
                 seg,
-                ((sift_key_block(key) as usize) & (SIFT_SB_PAGES - 1)) as c_int,
-                ((key & 0xFFFF) as c_int) - 1,
+                ((sift_key_block(key) as usize) & (SIFT_SB_PAGES - 1)) as i32,
+                ((key & 0xFFFF) as i32) - 1,
                 &raw mut ok_ph,
                 err,
             ))?;
@@ -488,20 +489,29 @@ pub(super) unsafe fn rank_unit_stg(
                         kids_scratch
                             .push(crate::posting_api::sift_post_cursor(t0.pc.cast()).cast());
                     }
-                    rank_cur_set_or_kids(orc, kids_scratch.as_ptr(), kids_scratch.len() as c_int);
+                    rank_cur_set_or_kids(orc, kids_scratch.as_ptr(), kids_scratch.len() as i32);
                 }
             }
             rank_cur_reset_ops(r.seg[s].cs.ops);
             let mut g = ptr::null();
             let mut pages = [0u64; 4];
-            let mut have = rank_seek_unit_pages_rs(
-                r, s, u.gid, blk_mask, theta0, fs, bsb, &mut g, &mut pages, err,
-            )?;
+            let mut have = rank_seek_unit_pages_rs(RankSeekUnitPagesRsArgs {
+                r,
+                s,
+                gid: u.gid,
+                blk_mask,
+                theta: theta0,
+                fs,
+                bsb,
+                gp: &mut g,
+                pages: &mut pages,
+                err,
+            })?;
             (*r.plan).stats.sb_scanned += 1;
             if have {
                 have = unit_mask_pages(&mut *r.plan, u, blk_mask, theta0, &mut pages);
             }
-            let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+            let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
             if !have || !seg_docs_rs(&mut *seg, u.gid, &mut dc, err)? {
                 return Ok(());
             }
@@ -552,7 +562,7 @@ pub(super) unsafe fn rank_unit_stg(
                     posok = false;
                     break;
                 }
-                crate::phrase_api::posctx_group(r.phrpos.cast(), pl as c_int, t.gc, t.g);
+                crate::phrase_api::posctx_group(r.phrpos.cast(), pl as i32, t.gc, t.g);
             }
             r.posok = posok;
             sift_host::sort::sort_by(&mut order[..nblk], &mut |&a, &b| {
@@ -599,7 +609,18 @@ pub(super) unsafe fn rank_unit_stg(
                     continue;
                 }
                 (*r.plan).stats.blocks_scored += 1;
-                let nsel = score_block_rs(r, s, g, fs, bsb, &dc, b, theta, live, err)?;
+                let nsel = score_block_rs(ScoreBlockRsArgs {
+                    r,
+                    s,
+                    g,
+                    fs,
+                    bsb,
+                    dc: &dc,
+                    b,
+                    theta,
+                    live,
+                    err,
+                })?;
                 seg_sr_release(&raw mut (*seg).sr);
                 for j in 0..(nsel as usize) {
                     let slot = usize::from(r.wk.slot[j]);
@@ -654,7 +675,7 @@ pub(super) unsafe fn rank_zero_rs(
             return Ok(());
         }
         let it = iter_begin_rs(r.plan, !p.score_root.is_null(), err)?;
-        let mut pm = core::mem::zeroed::<CSiftPageMatch>();
+        let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
         let res = (|| -> Result<(), SiftStatus> {
             while iter_next_rs(&mut *it, &mut pm, err)? {
                 for w in 0..SIFT_OFFMASK_WORDS {

@@ -11,11 +11,12 @@ use sift_pg_agg_exec::{CSiftVec, SVEC_I32, SVEC_I64};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarRange;
 use sift_pg_agg_plan::plan::bridge::support::CSiftArrayLayout;
 use sift_pg_agg_plan::plan::join::asof::{
-    CSiftAsofArrays, CSiftAsofHit, CSiftAsofSpec, SIFT_ASOF_BACKWARD, sift_asof_match_arrays,
+    CSiftAsofArrays, CSiftAsofHit, CSiftAsofSpec, SIFT_ASOF_BACKWARD, SiftAsofMatchArraysArgs,
+    sift_asof_match_arrays,
 };
 use sift_pg_agg_plan::plan::join::par::{
-    sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap, sift_rs_jpar_next_rec,
-    sift_rs_jpar_worker_budget,
+    SiftRsJparBufAppendArgs, SiftRsJparNextRecArgs, sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap,
+    sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
 };
 use sift_pg_agg_plan::plan::join::series::{CSiftSeriesCursor, sift_series_expand, sift_series_in};
 use sift_pg_agg_plan::plan::qual::time_bounds::{
@@ -26,15 +27,17 @@ use sift_pg_agg_plan::plan::scope::col_keys::{
     sift_keymap_type, sift_member_hash_bytes, sift_rs_keymap_column_refusal, sift_scope_word_type,
 };
 use sift_pg_agg_plan::plan::star::push::sift_star_coalesce_ranges;
-use sift_pg_agg_plan::plan::star::row::{sift_rs_star_norm_period, sift_star_int_width};
+use sift_pg_agg_plan::plan::star::row::{
+    SiftRsStarNormPeriodArgs, sift_rs_star_norm_period, sift_star_int_width,
+};
 use sift_pg_agg_plan::plan::unnest::cursor::{
-    CSiftUnnestCursor, CSiftUnnestIn, sift_unnest_any, sift_unnest_count_bits,
-    sift_unnest_count_codes, sift_unnest_done, sift_unnest_elem_mask, sift_unnest_expand,
-    sift_unnest_float_int, sift_unnest_semi, sift_unnest_weights,
+    CSiftUnnestCursor, CSiftUnnestIn, SiftUnnestCountCodesArgs, sift_unnest_any,
+    sift_unnest_count_bits, sift_unnest_count_codes, sift_unnest_done, sift_unnest_elem_mask,
+    sift_unnest_expand, sift_unnest_float_int, sift_unnest_semi, sift_unnest_weights,
 };
 use sift_pg_agg_plan::plan::unnest::rules::{
-    sift_agg_table_elem_type, sift_rs_cells_month_key_ok, sift_rs_table_elems_seed_kind,
-    sift_rs_two_i64_exact_f64,
+    SiftRsCellsMonthKeyOkArgs, sift_agg_table_elem_type, sift_rs_cells_month_key_ok,
+    sift_rs_table_elems_seed_kind, sift_rs_two_i64_exact_f64,
 };
 use sift_plan_ir::agg2_time_bounds::{
     BT_EQUAL, BT_GREATER_EQUAL, DATEOID, ExtractYearPlan, TIMESTAMPOID, extract_year_plan,
@@ -138,17 +141,17 @@ fn unnest_core_expand_weights_semi_codes_and_float_int() {
     let mut cells = [0u64; 3];
     // SAFETY: valid buffers.
     unsafe {
-        sift_unnest_count_codes(
-            code0.as_ptr(),
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            0,
-            em_out.as_ptr(),
-            0,
-            5,
-            cells.as_mut_ptr(),
-        );
+        sift_unnest_count_codes(SiftUnnestCountCodesArgs {
+            code0: code0.as_ptr(),
+            valid0: ptr::null(),
+            code1: ptr::null(),
+            valid1: ptr::null(),
+            ncodes1: 0,
+            sel: em_out.as_ptr(),
+            lo: 0,
+            hi: 5,
+            cells: cells.as_mut_ptr(),
+        });
     }
     assert_eq!(cells, [0, 3, 0]);
 
@@ -236,19 +239,19 @@ fn series_and_asof_matching() {
     let mut hits = [CSiftAsofHit::default(); 4];
     // SAFETY: valid buffers.
     unsafe {
-        sift_asof_match_arrays(
-            CSiftAsofSpec {
+        sift_asof_match_arrays(SiftAsofMatchArraysArgs {
+            spec: CSiftAsofSpec {
                 dir: SIFT_ASOF_BACKWARD,
                 strict: false,
             },
-            &dim,
-            4,
-            f_keys.as_ptr(),
-            f_ts.as_ptr(),
-            ptr::null(),
-            ptr::null(),
-            hits.as_mut_ptr(),
-        );
+            dim_ptr: &dim,
+            nfact: 4,
+            key: f_keys.as_ptr(),
+            ts: f_ts.as_ptr(),
+            key_valid: ptr::null(),
+            ts_valid: ptr::null(),
+            hits: hits.as_mut_ptr(),
+        });
     }
     assert!(hits[0].found && hits[0].tag == 100);
     assert!(hits[1].found && hits[1].tag == 200);
@@ -280,9 +283,16 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
     assert_eq!(sift_star_int_width(23), 4);
     assert_eq!(sift_star_int_width(20), 8);
     let (mut plo, mut phi) = (0i64, 0i64);
-    assert!(sift_rs_star_norm_period(
-        false, false, 10, false, true, 12, &mut plo, &mut phi
-    ));
+    assert!(sift_rs_star_norm_period(SiftRsStarNormPeriodArgs {
+        lo_inf: false,
+        lo_inc: false,
+        lo_val: 10,
+        hi_inf: false,
+        hi_inc: true,
+        hi_val: 12,
+        lo_out: &mut plo,
+        hi_out: &mut phi
+    }));
     assert_eq!((plo, phi), (11, 12));
 
     // Join par DSM buffer append & replay
@@ -294,17 +304,17 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
     let pay = b"payload";
     // SAFETY: `dsm_buf` is 256 bytes.
     assert!(unsafe {
-        sift_rs_jpar_buf_append(
-            dsm_buf.as_mut_ptr(),
-            256,
-            &mut used,
-            &mut cnt,
-            key.as_ptr(),
-            key.len() as u32,
-            false,
-            pay.as_ptr(),
-            pay.len() as u32,
-        )
+        sift_rs_jpar_buf_append(SiftRsJparBufAppendArgs {
+            data_base: dsm_buf.as_mut_ptr(),
+            buf_cap: 256,
+            buf_used: &mut used,
+            rec_count: &mut cnt,
+            key: key.as_ptr(),
+            klen: key.len() as u32,
+            key_null: false,
+            payload: pay.as_ptr(),
+            plen: pay.len() as u32,
+        })
     });
     assert_eq!(cnt, 1);
     let mut off = 0u64;
@@ -313,16 +323,16 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
     let mut kn = true;
     // SAFETY: decodes record written above.
     assert!(unsafe {
-        sift_rs_jpar_next_rec(
-            dsm_buf.as_ptr(),
-            used,
-            &mut off,
-            &mut kp,
-            &mut kl,
-            &mut kn,
-            &mut pp,
-            &mut pl,
-        )
+        sift_rs_jpar_next_rec(SiftRsJparNextRecArgs {
+            data_base: dsm_buf.as_ptr(),
+            buf_used: used,
+            off_io: &mut off,
+            key_out: &mut kp,
+            klen_out: &mut kl,
+            key_null_out: &mut kn,
+            pay_out: &mut pp,
+            plen_out: &mut pl,
+        })
     });
     assert_eq!((kl, pl, kn, off), (2, 7, false, used));
 
@@ -405,8 +415,21 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
     assert_eq!(d, 1_000_000.0);
     // SAFETY: writable pointer.
     assert!(!unsafe { sift_rs_two_i64_exact_f64(i64::MAX, &mut d) });
-    assert!(sift_rs_cells_month_key_ok(
-        0, 0, 1, 0, 0, false, false, false, false, DATEOID, true, true, 0, true
-    ));
+    assert!(sift_rs_cells_month_key_ok(SiftRsCellsMonthKeyOkArgs {
+        derive: 0,
+        src: 0,
+        attno: 1,
+        scale: 0,
+        jleaf: 0,
+        jtype: false,
+        jsonb_cast: false,
+        jmember: false,
+        jint: false,
+        typid: DATEOID,
+        has_bin: true,
+        bin_status_ok: true,
+        bin_origin: 0,
+        stride_ok: true
+    }));
     assert_eq!(sift_rs_table_elems_seed_kind(7, false, true), 5);
 }

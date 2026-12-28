@@ -5,17 +5,19 @@ use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs}
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::{
     CCdAnchor, CPlanPartList, CPlanSnapshotPrefix, CSiftF2Loc, CXidCache, McxtRestoreGuard,
-    cd_anchor_of, cd_corrupt, check_interrupts, run_pg_out, sift_cd_pg_chunk_space,
-    sift_cd_pg_l0_scan_try, sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook, sift_cd_pg_move_deleted_try,
-    sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_slab_page_check, sift_cd_pg_slab_visit_try,
-    sift_cd_pg_store_spec_try, sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read,
-    sift_cd_pg_tmp_write, sift_cd_pg_validate_consts, sift_cd_pg_validate_locate_try,
-    sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
-    sift_host_pg_mcxt_create_small, sift_r3_host_alloc_exact_cx,
+    SiftCdPgMoveDeletedTryArgs, SiftCdPgSlabVisitTryArgs, SiftCdPgValidateLocateTryArgs,
+    SiftCdPgWalkReverseTryArgs, cd_anchor_of, cd_corrupt, check_interrupts, run_pg_out,
+    sift_cd_pg_chunk_space, sift_cd_pg_l0_scan_try, sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook,
+    sift_cd_pg_move_deleted_try, sift_cd_pg_part_tail_read_captured_try,
+    sift_cd_pg_slab_page_check, sift_cd_pg_slab_visit_try, sift_cd_pg_store_spec_try,
+    sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write,
+    sift_cd_pg_validate_consts, sift_cd_pg_validate_locate_try, sift_cd_pg_vis_inserted,
+    sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init, sift_host_pg_mcxt_create_small,
+    sift_r3_host_alloc_exact_cx,
 };
 use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -23,6 +25,7 @@ use sift_f2_agg::col_delta::srv_validate::{move_slot_hash, tid_bit_pos};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
+use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 const LIVE_GENERATION: u64 = u64::MAX;
 const REMAP_RESIDENT_BYTES: usize = 2 * BLCKSZ;
@@ -229,7 +232,7 @@ unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, d
     let pd_lower = unsafe { ptr::read_unaligned(page.byte_add(12).cast::<u16>()) } as usize;
     let first = unsafe { page.cast::<u8>().add(PAGE_HDR_SZ + CD_PAGE_DATA_SZ) };
     let end = unsafe { page.cast::<u8>().add(pd_lower) };
-    let mut recs: CSiftColDeltaRecs = unsafe { zeroed() };
+    let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
     unsafe { sift_col_delta_recs_init_hdrs(&mut recs, first, end) };
     let mut rec = ptr::null();
     let mut h = SiftColDeltaEntryHdr::default();
@@ -351,16 +354,16 @@ unsafe extern "C" fn visit_slab_page_cb(arg: *mut c_void, blk: u32) {
     let c = unsafe { &mut *s.validation };
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
-        sift_cd_pg_slab_visit_try(
-            s.index,
+        sift_cd_pg_slab_visit_try(SiftCdPgSlabVisitTryArgs {
+            index: s.index,
             blk,
-            s.image.as_ptr().cast(),
-            s.spec,
-            (&raw mut c.xc).cast(),
-            remember_tid_cb,
+            pg: s.image.as_ptr().cast(),
+            spec: s.spec,
+            xc: (&raw mut c.xc).cast(),
+            on_tid: remember_tid_cb,
             arg,
-            &mut eb,
-        )
+            err: &mut eb,
+        })
     };
     if st != SiftStatus::Ok && s.err.is_none() {
         s.err = Some(err_from_buf(st, &eb));
@@ -429,16 +432,16 @@ unsafe fn collect_part(
     let mut why = ptr::null();
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
-        sift_cd_pg_walk_reverse_try(
-            index,
-            entry.part_id as u32,
-            version,
+        sift_cd_pg_walk_reverse_try(SiftCdPgWalkReverseTryArgs {
+            rel: index,
+            part_id: entry.part_id as u32,
+            ver: version,
             anchor,
-            count_part_moves_cb,
-            (&raw mut bound).cast(),
-            &mut why,
-            &mut eb,
-        )
+            cb: count_part_moves_cb,
+            arg: (&raw mut bound).cast(),
+            why_out: &mut why,
+            err: &mut eb,
+        })
     };
     sift_pg_base::pg::error::check_status(st, &eb)?;
     if !why.is_null() {
@@ -449,16 +452,16 @@ unsafe fn collect_part(
     moves.pages = RemapPages::new(bytes.min(REMAP_RESIDENT_BYTES));
     let mut eb2 = SiftErrBuf::default();
     let st2 = unsafe {
-        sift_cd_pg_walk_reverse_try(
-            index,
-            entry.part_id as u32,
-            version,
+        sift_cd_pg_walk_reverse_try(SiftCdPgWalkReverseTryArgs {
+            rel: index,
+            part_id: entry.part_id as u32,
+            ver: version,
             anchor,
-            part_moves_page_cb,
-            core::ptr::from_mut(moves).cast(),
-            &mut why,
-            &mut eb2,
-        )
+            cb: part_moves_page_cb,
+            arg: core::ptr::from_mut(moves).cast(),
+            why_out: &mut why,
+            err: &mut eb2,
+        })
     };
     if let Some(e) = moves.err.take() {
         return Err(e);
@@ -495,16 +498,16 @@ unsafe fn collect_part(
         let mut deleted = false;
         let mut deb = SiftErrBuf::default();
         let dst = unsafe {
-            sift_cd_pg_move_deleted_try(
+            sift_cd_pg_move_deleted_try(SiftCdPgMoveDeletedTryArgs {
                 index,
-                entry.part_id as u32,
-                part_desc,
-                (slot.row >> 16) as u32,
-                (slot.row & 0xFFFF) as u16,
-                moves.xc.cast(),
-                &mut deleted,
-                &mut deb,
-            )
+                part_id: entry.part_id as u32,
+                part: part_desc,
+                g: (slot.row >> 16) as u32,
+                row: (slot.row & 0xFFFF) as u16,
+                xc: moves.xc.cast(),
+                del_out: &mut deleted,
+                err: &mut deb,
+            })
         };
         sift_pg_base::pg::error::check_status(dst, &deb)?;
         if !deleted {
@@ -540,7 +543,7 @@ unsafe fn build_membership(
     for i in 0..view.npartitions.max(0) as usize {
         check_interrupts()?;
         let (entry, parts) = unsafe { (&*view.partitions.add(i), view.partlists.add(i)) };
-        let mut tv: CSiftPartTailView = unsafe { zeroed() };
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         let mut teb = SiftErrBuf::default();
         let tst = unsafe {
             sift_cd_pg_part_tail_read_captured_try(
@@ -658,7 +661,7 @@ pub unsafe extern "C" fn sift_cdi_validation_begin(
         let mut val = Box::new(SiftCdiValidation {
             cx,
             visit: visit.cast(),
-            xc: zeroed(),
+            xc: FromZeros::new_zeroed(),
             tids: RemapPages::new(0),
             slabs: RemapPages::new(tid_kb * 1024),
             heads: RemapPages::new(BLCKSZ),
@@ -723,16 +726,16 @@ pub unsafe extern "C" fn sift_cdi_validation_holds(
         let val = &mut *c;
         let mut found = false;
         let mut leb = SiftErrBuf::default();
-        let st = sift_cd_pg_validate_locate_try(
-            val.visit,
+        let st = sift_cd_pg_validate_locate_try(SiftCdPgValidateLocateTryArgs {
+            visit: val.visit,
             index,
             tid,
-            (&raw mut val.xc).cast(),
-            locate_member_cb,
-            c.cast(),
-            &mut found,
-            &mut leb,
-        );
+            xc: (&raw mut val.xc).cast(),
+            cb: locate_member_cb,
+            arg: c.cast(),
+            found_out: &mut found,
+            err: &mut leb,
+        });
         sift_pg_base::pg::error::check_status(st, &leb)?;
         Ok(found)
     })

@@ -7,7 +7,8 @@ use super::sibling_preagg_rt::CPreaggPart;
 use super::slot_abi::{
     CPlanSnapshot, CScopeExcl, CScopeSlotFull, CSiftZone, OFF_PARTS_CD, OFF_PARTS_CD_SLOT,
     OFF_PARTS_LIVE_OVERLAY, OFF_PARTS_PX_BUILT, OFF_PARTS_PX_PART, OFF_PARTS_XC, OFF_PARTS_XCACHE,
-    OFF_PARTS_XCX, OFF_PARTS_XSCRATCH, ensure_parts_cx, parts_field, sift_pg_w5a_build_col_map,
+    OFF_PARTS_XCX, OFF_PARTS_XSCRATCH, SiftPgW5aCdiSnapshotMapArgs,
+    SiftPgW5aPartReadNonnullRowsArgs, ensure_parts_cx, parts_field, sift_pg_w5a_build_col_map,
     sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_snapshot_map, sift_pg_w5a_col_map_info,
     sift_pg_w5a_corrupt, sift_pg_w5a_dv_granule, sift_pg_w5a_dv_read_stream,
     sift_pg_w5a_dv_visible_rows, sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check,
@@ -31,7 +32,9 @@ use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_mcxt_of};
 use crate::scope::store::dims::ent_slot::{
     sift_rs_f2b_extract_replaced_rows, sift_rs_f2b_match_single_day_meas,
 };
-use crate::scope::store::dims::slot_ent::sift_rs_f2b_single_day_time;
+use crate::scope::store::dims::slot_ent::{
+    SiftRsF2bSingleDayTimeArgs, sift_rs_f2b_single_day_time,
+};
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::over::rt::sift_f2s_unseen_rows;
 use crate::scope::store::types::{CGenMap, CManifestRead};
@@ -114,16 +117,16 @@ unsafe fn nonnull_rows(
                 Err(st) => return st,
             };
             let old = sift_pg_mcxt_switch(xcx);
-            let rs = sift_pg_w5a_part_read_nonnull_rows(
-                (*p_ptr).rel,
-                s.part,
+            let rs = sift_pg_w5a_part_read_nonnull_rows(SiftPgW5aPartReadNonnullRowsArgs {
+                rel: (*p_ptr).rel,
+                part: s.part,
                 gd,
                 phys,
                 out,
-                SIFT_GRANULE_ROWS as u32,
-                &mut n,
-                eb,
-            );
+                cap: SIFT_GRANULE_ROWS as u32,
+                n_out: &mut n,
+                err: eb,
+            });
             let _ = sift_pg_mcxt_switch(old);
             let _ = sift_host_pg_mcxt_reset(xcx, eb);
             rs
@@ -287,17 +290,17 @@ pub(crate) unsafe fn sift_f2s_preagg_single_day(
         let (mut tmin, mut tmax, mut day_id, mut month_id) = (0i64, 0i64, 0i32, 0i32);
         if sc.time_leaf >= 0 {
             let tz = sift_f2s_slot_zone(p_ptr, s_ptr, sc.time_leaf, g);
-            if !(sift_rs_f2b_single_day_time(
-                tz.flags,
-                tz.nnull,
-                tz.lo_bits as i64,
-                tz.hi_bits as i64,
-                sc.time_unit,
-                &mut tmin,
-                &mut tmax,
-                &mut day_id,
-                &mut month_id,
-            )) {
+            if !(sift_rs_f2b_single_day_time(SiftRsF2bSingleDayTimeArgs {
+                zflags: tz.flags,
+                nnull: tz.nnull,
+                zmin: tz.lo_bits as i64,
+                zmax: tz.hi_bits as i64,
+                time_unit: sc.time_unit,
+                tmin_out: &mut tmin,
+                tmax_out: &mut tmax,
+                day_out: &mut day_id,
+                month_out: &mut month_id,
+            })) {
                 return false;
             }
         }
@@ -749,16 +752,16 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map(
                 {
                     let part = slot_part_open(p_ptr, s_ptr);
                     let entries = p.mr_entries.cast::<crate::shared::CSiftPartitionEntry>();
-                    st = sift_pg_w5a_cdi_snapshot_map(
-                        p.rel,
-                        entries.add(k as usize),
-                        p.tails.add(k as usize),
-                        p.mr_version,
+                    st = sift_pg_w5a_cdi_snapshot_map(SiftPgW5aCdiSnapshotMapArgs {
+                        rel: p.rel,
+                        e: entries.add(k as usize),
+                        tail: p.tails.add(k as usize),
+                        version: p.mr_version,
                         part,
-                        parts_field::<c_void>(p_ptr, OFF_PARTS_XC),
-                        cd_p,
-                        eb,
-                    );
+                        xc: parts_field::<c_void>(p_ptr, OFF_PARTS_XC),
+                        out: cd_p,
+                        err: eb,
+                    });
                 }
                 *cd_slot = s_ptr;
                 let _ = sift_pg_mcxt_switch(old);

@@ -392,7 +392,7 @@ unsafe fn put_image(
         loop {
             let (mut ep, mut elen, mut v) = (ptr::null(), 0u32, 0i64);
             let step =
-                crate::table::col::api::sift_arr_img_next(a, &mut ep, &mut elen, &mut v) as c_int;
+                crate::table::col::api::sift_arr_img_next(a, &mut ep, &mut elen, &mut v) as i32;
             if step <= ARRAY_ITER_END {
                 return Ok(step == ARRAY_ITER_END);
             }
@@ -539,7 +539,7 @@ unsafe fn elems_batch(
             e.blocks[b] = e.offsets[(b * 64).min(n)];
         }
         e.out.layout = SiftArrayLayoutC {
-            n_parents: n as c_int,
+            n_parents: n as i32,
             n_elems: total,
             block_elem_off: e.blocks.as_ptr(),
             lengths: e.lengths.as_ptr(),

@@ -110,12 +110,12 @@ pub(crate) unsafe fn shape_ways_rs(
         st.into_result()?;
         let (v_ptr, opno) = (vc.0 as usize, vc.1 as u32);
         let vals = vc.2.cast::<usize>();
-        let (nvals, varattno, vartype) = (vc.3 as c_int, vc.4 as i16, vc.5 as u32);
+        let (nvals, varattno, vartype) = (vc.3 as i32, vc.4 as i16, vc.5 as u32);
         if v_ptr == 0 || nvals <= 0 {
             return Ok(false);
         }
         let (_, nq) = crate::leaf::helpers::index_attribute(index, 0);
-        let (indnatts, mut col) = (nq.6 as c_int, -1);
+        let (indnatts, mut col) = (nq.6 as i32, -1);
         for i in 0..indnatts {
             let (_, kq) = crate::leaf::helpers::index_attribute(index, i64::from(i));
             let key_att = kq.1 as i16;
@@ -154,7 +154,7 @@ pub(crate) unsafe fn shape_ways_rs(
             err,
         );
         st.into_result()?;
-        let shop = sc as i64 as c_int;
+        let shop = sc as i64 as i32;
         if shop == 0 {
             return Ok(false);
         }
@@ -195,7 +195,7 @@ pub(crate) unsafe fn shape_ways_rs(
                         lo: 0,
                         hi: 0,
                         any: false,
-                        nkids: k as c_int,
+                        nkids: k as i32,
                         kids: ands,
                         nvals: 0,
                         vals: ptr::null(),
@@ -248,7 +248,7 @@ pub(crate) unsafe fn shape_qual_try(
                         lo: 0,
                         hi: 0,
                         any: true,
-                        nkids: n as c_int,
+                        nkids: n as i32,
                         kids,
                         nvals: 0,
                         vals: ptr::null(),
@@ -268,7 +268,7 @@ pub(crate) unsafe fn star_attr_pushes_try(
     push: *mut SiftStarPushC,
 ) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::agg_star_attr_pushes(star.cast_mut(), att.cast(), push.cast()) }?;
-    Ok(c as i64 as c_int)
+    Ok(c as i64 as i32)
 }
 pub(crate) unsafe fn expr_type_try(
     e: *const c_void,
@@ -484,7 +484,7 @@ pub(crate) unsafe fn vexpr_filter_try(
     out: *mut SiftAggBatchC,
 ) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::agg_vexpr_cover(s, out.cast()) }?;
-    Ok(c as i64 as c_int)
+    Ok(c as i64 as i32)
 }
 pub(crate) unsafe fn src_tid_narrow_try(
     s: *mut c_void,
@@ -493,15 +493,27 @@ pub(crate) unsafe fn src_tid_narrow_try(
     let c = unsafe { pg::f1_src_tid_narrow(s, out.cast()) }?;
     Ok(c != 0)
 }
+pub(crate) struct SrcFetchRowTryArgs<'a0> {
+    pub(crate) s: *mut c_void,
+    pub(crate) tag: u64,
+    pub(crate) attnos: *const i16,
+    pub(crate) n: c_int,
+    pub(crate) values: *mut usize,
+    pub(crate) isnull: *mut bool,
+    pub(crate) ok: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn src_fetch_row_try(
-    s: *mut c_void,
-    tag: u64,
-    attnos: *const i16,
-    n: c_int,
-    values: *mut usize,
-    isnull: *mut bool,
-    ok: *mut bool,
-    err: &mut SiftErrBuf,
+    SrcFetchRowTryArgs {
+        s,
+        tag,
+        attnos,
+        n,
+        values,
+        isnull,
+        ok,
+        err,
+    }: SrcFetchRowTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::f1_src_fetch_row(

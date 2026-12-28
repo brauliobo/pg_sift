@@ -30,6 +30,7 @@ use sift_pg_agg_abi::externs::{
 };
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::zero::FromZeros;
 use sift_plan_ir::rawkey::RawKeysCore;
 /* ---- SiftAggGenKeys (opaque to C) ---- */
 const N_VEC_TYPES: usize = (SVEC_NUM256 as usize) + 1;
@@ -257,7 +258,7 @@ pub fn genkeys_new_res(
             }
             if g.is_none() {
                 let scratch = pg_mcxt_create(0, cx, c"sift agg generic key values")?;
-                let mut key_cols: [CSiftAggCol; SIFT_AGG_MAX_KEYS] = core::mem::zeroed();
+                let mut key_cols: [CSiftAggCol; SIFT_AGG_MAX_KEYS] = FromZeros::new_zeroed();
                 for j in 0..nkeys {
                     key_cols[j] = *spec.key.add(j);
                 }

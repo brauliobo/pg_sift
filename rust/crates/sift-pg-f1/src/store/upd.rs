@@ -54,21 +54,38 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     fn sift_test_wait(gate: i32);
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF1CheckDirResultArgs {
+    pub index: *mut HostRel,
+    pub before_magic: u32,
+    pub before_hwm: u32,
+    pub before_fl_head: u32,
+    pub before_next_gen: u64,
+    pub after_magic: u32,
+    pub after_hwm: u32,
+    pub after_fl_head: u32,
+    pub after_next_gen: u64,
+    pub segs: *const CSiftSegEntry,
+    pub nsegs: i32,
+    pub limit: i32,
+    pub max_fmt: u8,
+}
 pub unsafe fn sift_rs_f1_check_dir_result(
-    index: *mut HostRel,
-    before_magic: u32,
-    before_hwm: u32,
-    before_fl_head: u32,
-    before_next_gen: u64,
-    after_magic: u32,
-    after_hwm: u32,
-    after_fl_head: u32,
-    after_next_gen: u64,
-    segs: *const CSiftSegEntry,
-    nsegs: i32,
-    limit: i32,
-    max_fmt: u8,
+    SiftRsF1CheckDirResultArgs {
+        index,
+        before_magic,
+        before_hwm,
+        before_fl_head,
+        before_next_gen,
+        after_magic,
+        after_hwm,
+        after_fl_head,
+        after_next_gen,
+        segs,
+        nsegs,
+        limit,
+        max_fmt,
+    }: SiftRsF1CheckDirResultArgs,
 ) -> Result<(), sift_host::SiftError> {
     if after_magic != before_magic
         || after_hwm != before_hwm
@@ -115,17 +132,32 @@ pub unsafe fn sift_rs_f1_check_dir_result(
     }
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftRsF1SegMinorArgs {
+    pub is_bm25_am: bool,
+    pub kind: u8,
+    pub format: u8,
+    pub flags: u16,
+    pub bm25_max: u16,
+    pub col_wbufkey: u8,
+    pub minor_wbufkey: u16,
+    pub seg_vers_flag: u16,
+    pub minor_vers: u16,
+    pub minor_base: u16,
+}
 pub fn sift_rs_f1_seg_minor(
-    is_bm25_am: bool,
-    kind: u8,
-    format: u8,
-    flags: u16,
-    bm25_max: u16,
-    col_wbufkey: u8,
-    minor_wbufkey: u16,
-    seg_vers_flag: u16,
-    minor_vers: u16,
-    minor_base: u16,
+    SiftRsF1SegMinorArgs {
+        is_bm25_am,
+        kind,
+        format,
+        flags,
+        bm25_max,
+        col_wbufkey,
+        minor_wbufkey,
+        seg_vers_flag,
+        minor_vers,
+        minor_base,
+    }: SiftRsF1SegMinorArgs,
 ) -> u16 {
     if is_bm25_am {
         return u16::from(format).min(bm25_max);

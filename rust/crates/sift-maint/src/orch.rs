@@ -98,17 +98,31 @@ pub enum LauncherAction {
     KickAndNapMs(i64),
 }
 
+#[derive(Debug)]
+pub struct EvalLauncherRoundArgs {
+    pub starts_blocked: bool,
+    pub async_on: bool,
+    pub sgen: u32,
+    pub cleared_gen: u32,
+    pub table_idle: bool,
+    pub tail_deferred: bool,
+    pub horizon_streaming: bool,
+    pub horizon_watchable: bool,
+    pub naptime_ms: i64,
+}
 /// Evaluates one round of the maintenance launcher loop.
 pub const fn eval_launcher_round(
-    starts_blocked: bool,
-    async_on: bool,
-    sgen: u32,
-    cleared_gen: u32,
-    table_idle: bool,
-    tail_deferred: bool,
-    horizon_streaming: bool,
-    horizon_watchable: bool,
-    naptime_ms: i64,
+    EvalLauncherRoundArgs {
+        starts_blocked,
+        async_on,
+        sgen,
+        cleared_gen,
+        table_idle,
+        tail_deferred,
+        horizon_streaming,
+        horizon_watchable,
+        naptime_ms,
+    }: EvalLauncherRoundArgs,
 ) -> LauncherAction {
     if starts_blocked || (!async_on && sgen == cleared_gen) || table_idle {
         if tail_deferred {

@@ -346,9 +346,9 @@ impl PartFilter for StorePartHost {
             {
                 flags |= SIFT_BIND_UNDECIDED;
             }
-            if pr.op == SIFT_COL_CMP_EQ as c_int
-                || pr.op == SIFT_COL_CMP_IN as c_int
-                || pr.op == SIFT_COL_CMP_PREFIX as c_int
+            if pr.op == SIFT_COL_CMP_EQ as i32
+                || pr.op == SIFT_COL_CMP_IN as i32
+                || pr.op == SIFT_COL_CMP_PREFIX as i32
             {
                 flags |= SIFT_BIND_FSST_OP;
             }
@@ -421,14 +421,16 @@ impl PartFilter for StorePartHost {
         let pp_dir = crate::storage::store::filter::point_dir(rel, pin.cast())?;
         if !pp_dir.is_null() {
             let pc_found = crate::storage::store::filter::point_candidates(
-                rel,
-                unsafe { (*pin).part },
-                pp_dir,
-                schema.cast(),
-                preds.cast_mut().cast(),
-                pcx,
-                npreds,
-                cands_ptr.cast(),
+                crate::storage::store::filter::PointCandidatesArgs {
+                    rel,
+                    part: unsafe { (*pin).part },
+                    dir: pp_dir,
+                    schema: schema.cast(),
+                    preds: preds.cast_mut().cast(),
+                    cx: pcx,
+                    count: npreds,
+                    cands_out: cands_ptr.cast(),
+                },
             )?;
             if pc_found {
                 unsafe { (*(*self.p).r).has_cands = true };
@@ -577,15 +579,27 @@ impl DynGranule for StoreDynHost<'_> {
         Ok(unsafe { sift_dyn_skip_may_match_i64(zp, d.lo) })
     }
 }
+pub(crate) struct DynPruneGranuleImplArgs {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) schema: *const CSiftColSchema,
+    pub(crate) pin: *mut CSiftF2PartPin,
+    pub(crate) dyn_preds: *const CSiftDynPred,
+    pub(crate) ndyn_preds: c_int,
+    pub(crate) g: u32,
+    pub(crate) patches: *const CSiftColDeltaGranMap,
+    pub(crate) all_patched: bool,
+}
 pub(crate) fn dyn_prune_granule_impl(
-    rel: *mut sift_abi::HostRel,
-    schema: *const CSiftColSchema,
-    pin: *mut CSiftF2PartPin,
-    dyn_preds: *const CSiftDynPred,
-    ndyn_preds: c_int,
-    g: u32,
-    patches: *const CSiftColDeltaGranMap,
-    all_patched: bool,
+    DynPruneGranuleImplArgs {
+        rel,
+        schema,
+        pin,
+        dyn_preds,
+        ndyn_preds,
+        g,
+        patches,
+        all_patched,
+    }: DynPruneGranuleImplArgs,
 ) -> Result<StorePrune, SiftError> {
     if ndyn_preds <= 0 || unsafe { ((*(*pin).part).hdr.fmt21_flags & SIFT_PART_F21_DYN_JSONB) == 0 }
     {
@@ -690,15 +704,17 @@ impl GranuleFacts for StorePruneHost {
     fn zone_admits(&mut self, zone: usize) -> Result<bool, SiftError> {
         let (s, o, pin) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, (*self.p).pin) };
         let op_admitted = crate::storage::store::filter::zone_admits(
-            o.rel,
-            unsafe { (*s.store).schema.cast() },
-            pin.cast(),
-            unsafe { o.zones.add(zone * SIFT_COL_PRUNE_BYTES).cast_mut().cast() },
-            self.exc.cast_mut().cast(),
-            unsafe { (*(*self.p).r).phys.cast_mut().cast() },
-            self.nexc,
-            u64::from(self.g),
-            u64::from(self.nrows),
+            crate::storage::store::filter::FilterZoneAdmitsArgs {
+                rel: o.rel,
+                schema: unsafe { (*s.store).schema.cast() },
+                pin: pin.cast(),
+                zone: unsafe { o.zones.add(zone * SIFT_COL_PRUNE_BYTES).cast_mut().cast() },
+                exc: self.exc.cast_mut().cast(),
+                phys: unsafe { (*(*self.p).r).phys.cast_mut().cast() },
+                nexc: self.nexc,
+                granule: u64::from(self.g),
+                nrows: u64::from(self.nrows),
+            },
         )?;
         Ok(op_admitted)
     }
@@ -736,16 +752,16 @@ impl GranuleFacts for StorePruneHost {
     }
     fn dyn_prune(&mut self) -> Result<StorePrune, SiftError> {
         let (s, o, pin) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, (*self.p).pin) };
-        dyn_prune_granule_impl(
-            o.rel,
-            unsafe { (*s.store).schema },
+        dyn_prune_granule_impl(DynPruneGranuleImplArgs {
+            rel: o.rel,
+            schema: unsafe { (*s.store).schema },
             pin,
-            o.dyn_preds,
-            o.ndyn_preds,
-            self.g,
-            self.patches,
-            self.all_patched,
-        )
+            dyn_preds: o.dyn_preds,
+            ndyn_preds: o.ndyn_preds,
+            g: self.g,
+            patches: self.patches,
+            all_patched: self.all_patched,
+        })
     }
 }
 pub(crate) fn store_granule_prune_impl(
@@ -806,5 +822,5 @@ pub(crate) fn store_granule_prune_impl(
             }
         }
     }
-    Ok(res as c_int)
+    Ok(res as i32)
 }

@@ -8,7 +8,8 @@ pub(crate) use crate::crt::host::misc::{
 use core::ffi::{c_char, c_void};
 pub use sift_abi::ffi::CStringInfoData;
 use sift_maint::explain::{
-    EXPLAIN_XI_KEEP, EXPLAIN_XI_OPT, format_explain_item, format_explain_refusal,
+    EXPLAIN_XI_KEEP, EXPLAIN_XI_OPT, FormatExplainRefusalArgs, format_explain_item,
+    format_explain_refusal,
 };
 pub use sift_pg_base::abi::engine::CExplainLine;
 fn append_str(buf: *mut CStringInfoData, s: &str) {
@@ -102,19 +103,33 @@ pub unsafe fn sift_explain_end(ln_ptr: *mut CExplainLine) {
         sift_r3_host_pfree(ln.buf.data.cast::<c_void>());
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsR3ExplainFormatRefusalArgs<'a0> {
+    pub(crate) has_oid: bool,
+    pub(crate) candidate: *const c_char,
+    pub(crate) candidate_name: *const c_char,
+    pub(crate) candidate_am: *const c_char,
+    pub(crate) cube_ordinal: i32,
+    pub(crate) coverage: f64,
+    pub(crate) linked_ratio: f64,
+    pub(crate) scan_cost: f64,
+    pub(crate) slug: *const c_char,
+    pub(crate) reason: *const c_char,
+    pub(crate) out: &'a0 mut [c_char],
+}
 pub(crate) unsafe fn sift_rs_r3_explain_format_refusal(
-    has_oid: bool,
-    candidate: *const c_char,
-    candidate_name: *const c_char,
-    candidate_am: *const c_char,
-    cube_ordinal: i32,
-    coverage: f64,
-    linked_ratio: f64,
-    scan_cost: f64,
-    slug: *const c_char,
-    reason: *const c_char,
-    out: &mut [c_char],
+    SiftRsR3ExplainFormatRefusalArgs {
+        has_oid,
+        candidate,
+        candidate_name,
+        candidate_am,
+        cube_ordinal,
+        coverage,
+        linked_ratio,
+        scan_cost,
+        slug,
+        reason,
+        out,
+    }: SiftRsR3ExplainFormatRefusalArgs<'_>,
 ) {
     let (cand, cname, cam, slug_s, reason_s, slice) = unsafe {
         (
@@ -126,18 +141,18 @@ pub(crate) unsafe fn sift_rs_r3_explain_format_refusal(
             out,
         )
     };
-    let line = format_explain_refusal(
+    let line = format_explain_refusal(FormatExplainRefusalArgs {
         has_oid,
         cand,
-        cname,
-        cam,
+        candidate_name: cname,
+        candidate_am: cam,
         cube_ordinal,
         coverage,
         linked_ratio,
         scan_cost,
-        slug_s,
-        reason_s,
-    );
+        slug: slug_s,
+        reason: reason_s,
+    });
     if !slice.is_empty() {
         copy_cstr(slice, &line);
     }

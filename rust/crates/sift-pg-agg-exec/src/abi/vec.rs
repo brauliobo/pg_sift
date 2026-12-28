@@ -48,6 +48,7 @@ pub struct CSiftStrView {
     pub prefix: [u8; 4],
     pub u: CSiftStrViewTail,
 }
+sift_pg_base::from_zeros!(CSiftStrView);
 impl core::fmt::Debug for CSiftStrView {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CSiftStrView")
@@ -151,6 +152,7 @@ pub struct CSiftBytes {
     pub len: u32,
     pub cap: u32,
 }
+sift_pg_base::from_zeros!(CSiftBytes);
 /// C-ABI mirror of `SiftAggSlot64` (`src/agg/planning.h`).
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
@@ -186,6 +188,7 @@ pub struct CSiftSaltedHT {
     pub arena: *mut c_void,
     pub inline_ext: bool,
 }
+sift_pg_base::from_zeros!(CSiftSaltedHT);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDistSet {

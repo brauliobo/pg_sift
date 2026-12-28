@@ -7,6 +7,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::hll::{SiftHll, sift_hll_check, sift_hll_init, sift_hll_merge_blob};
 /// C-ABI mirror of `SiftPreaggSketch` union in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
@@ -49,7 +50,7 @@ pub unsafe extern "C" fn sift_preagg_sketch_merge(
             sift_hll_merge_blob(acc.state.cast::<SiftHll>(), blob);
             return true;
         }
-        let mut incoming: SiftKll = core::mem::zeroed();
+        let mut incoming: SiftKll = FromZeros::new_zeroed();
         if !sift_kll_decode(&mut incoming, blob, len, cx) {
             return false;
         }

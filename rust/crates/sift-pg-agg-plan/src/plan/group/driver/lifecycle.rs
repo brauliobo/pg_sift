@@ -22,7 +22,7 @@ use crate::plan::group::node::{
     host_held_any_overflow, host_new_group, host_new_tail, host_raise_overflow,
     host_set_init_alloc, host_tables_next_step,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -84,7 +84,7 @@ pub unsafe fn group_new_run(
                 st.mask = mask;
                 for i in 0..(sp.nkeys.max(0) as usize) {
                     if ((mask >> i) & 1) != 0 {
-                        st.kidx[st.nk as usize] = i as c_int;
+                        st.kidx[st.nk as usize] = i as i32;
                         st.nk += 1;
                     }
                 }

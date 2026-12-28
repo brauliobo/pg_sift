@@ -39,7 +39,7 @@ pub unsafe fn sift_rs_scope_parsed_drop(p: *mut c_void) {
     }
 }
 pub unsafe fn sift_rs_scope_parsed_len(p: *const SiftRsScopeParsed) -> c_int {
-    unsafe { p.as_ref() }.map_or(0, |s| s.specs.len() as c_int)
+    unsafe { p.as_ref() }.map_or(0, |s| s.specs.len() as i32)
 }
 pub unsafe fn sift_rs_scope_parsed_get(
     p: *const SiftRsScopeParsed,

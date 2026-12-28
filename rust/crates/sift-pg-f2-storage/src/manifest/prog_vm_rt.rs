@@ -262,7 +262,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
         let env = cf2_env_flags();
         let notice_on = (env.n0 & 4) != 0;
         let async_on = (env.n0 & 8) != 0;
-        let log_min = env.i1 as c_int;
+        let log_min = env.i1 as i32;
         let irf = cf2_rel_flags(index);
         let is_temp = (irf.n0 & 1024) != 0;
         if async_on && !is_temp && notice_on {
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn sift_f2_say_maintain(t: *const CSiftF2Trace) {
         let tr = &*t;
         pg_call_res(tr.index, || {
             let v = index_facts(tr, 0, false)?;
-            let log_min = cf2_env_flags().i1 as c_int;
+            let log_min = cf2_env_flags().i1 as i32;
             let client = sift_ux_should_emit_timing(v.elapsed_us);
             let server = sift_f2_ux_log_due(v.elapsed_us, log_min);
             if !client && !server {

@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError> {
     unsafe {
         if !cur.streaming && cur.chunk_idx >= cur.nchunks {
@@ -149,9 +150,9 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         if spec.nsort == 0 {
             ptr::write_bytes(keys, 0, nrows as usize);
         } else {
-            let ncomp = spec_int_keys(&*ptr::from_ref(spec).cast()).min(SIFT_BOUND_COMPS as c_int);
+            let ncomp = spec_int_keys(&*ptr::from_ref(spec).cast()).min(SIFT_BOUND_COMPS as i32);
             for r in 0..nrows as usize {
-                let mut b: SiftBound = core::mem::zeroed();
+                let mut b: SiftBound = FromZeros::new_zeroed();
                 sift_bound_clear(&mut b);
                 for k in 0..ncomp as usize {
                     let col = *spec.sort_cols.add(k) as usize;
@@ -189,16 +190,29 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         Ok(true)
     }
 }
+pub(crate) struct StageCursorOpenImplArgs {
+    pub(crate) merge_cx: *mut sift_abi::HostMemCtx,
+    pub(crate) slice_ptr: *const CStageSlice,
+    pub(crate) spec: *const CPartSpec,
+    pub(crate) is_group_parent: *const bool,
+    pub(crate) io_cap: u32,
+    pub(crate) mem_base: *const c_void,
+    pub(crate) spill_file: *mut sift_abi::HostBufFile,
+    pub(crate) owns_file: bool,
+    pub(crate) comp_scratch: *mut CStringInfoData,
+}
 pub(crate) unsafe fn stage_cursor_open_impl(
-    merge_cx: *mut sift_abi::HostMemCtx,
-    slice_ptr: *const CStageSlice,
-    spec: *const CPartSpec,
-    is_group_parent: *const bool,
-    io_cap: u32,
-    mem_base: *const c_void,
-    spill_file: *mut sift_abi::HostBufFile,
-    owns_file: bool,
-    comp_scratch: *mut CStringInfoData,
+    StageCursorOpenImplArgs {
+        merge_cx,
+        slice_ptr,
+        spec,
+        is_group_parent,
+        io_cap,
+        mem_base,
+        spill_file,
+        owns_file,
+        comp_scratch,
+    }: StageCursorOpenImplArgs,
 ) -> Result<*mut CStageSliceCursor, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
@@ -333,7 +347,7 @@ pub(super) fn cursor_cmp_col(
         let ca = &*a.cols.add(c);
         let cb = &*b.cols.add(c);
         let kind = *(*a.spec).kinds.add(c);
-        if kind == SIFT_CELL_INT as c_int {
+        if kind == SIFT_CELL_INT as i32 {
             let va = *ca.i.add(ra);
             let vb = *cb.i.add(rb);
             if va < vb {
@@ -343,7 +357,7 @@ pub(super) fn cursor_cmp_col(
             } else {
                 0
             }
-        } else if kind == SIFT_CELL_F8 as c_int {
+        } else if kind == SIFT_CELL_F8 as i32 {
             let va = *ca.f.add(ra);
             let vb = *cb.f.add(rb);
             if va.is_nan() {
@@ -388,9 +402,9 @@ pub(super) fn col_view_cell(cv: &CStageColView, kind: c_int, idx: usize) -> CCel
             ..CCell::default()
         };
         if !cell.isnull {
-            if kind == SIFT_CELL_INT as c_int {
+            if kind == SIFT_CELL_INT as i32 {
                 cell.i = *cv.i.add(idx);
-            } else if kind == SIFT_CELL_F8 as c_int {
+            } else if kind == SIFT_CELL_F8 as i32 {
                 cell.f = *cv.f.add(idx);
             } else {
                 cell.s = *cv.s.add(idx);
@@ -427,7 +441,7 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
             let old = sift_r3_mcxt_current();
             sift_r3_mcxt_switch(sift_r3_st_chunk_cx(cur_ptr.cast()));
             let alloc_res = (|| -> Result<(), SiftError> {
-                ext.emit_ncols = nc as c_int;
+                ext.emit_ncols = nc as i32;
                 ext.emit_cells = scope_alloc(nc * core::mem::size_of::<CCell>(), false)?.cast();
                 ext.emit_elem = scope_alloc(nc * 8, true)?.cast();
                 ext.emit_elem_buf = scope_alloc(nc * 8, true)?.cast();
@@ -502,14 +516,16 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
             *has_del_out = false;
         }
         sift_r3_st_rowbuf_add_try(
-            dst_rb,
-            tid,
-            xmin,
-            cmin,
-            0,
-            (*cur.keys.add(r)).as_ptr(),
-            cells,
-            elem.cast(),
+            crate::storage::l0::rowbuf::buf_granule::SiftR3RowbufAddArgs {
+                rb: dst_rb,
+                tid,
+                xmin,
+                cmin,
+                subxid: 0,
+                key: (*cur.keys.add(r)).as_ptr(),
+                cells,
+                elem: elem.cast(),
+            },
         )
     }
 }

@@ -3,7 +3,9 @@ use crate::f2::scope::common::{
     Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, apply_merge_view, check_interrupts,
     leaf_to_merge_view, read_agg_desc, read_spec_info,
 };
-use crate::f2::scope::exec::dimension_filter::sift_f2_scope_ext_filter_matches;
+use crate::f2::scope::exec::dimension_filter::{
+    SiftF2ScopeExtFilterMatchesArgs, sift_f2_scope_ext_filter_matches,
+};
 use crate::f2::scope::exec::dimensions::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
 use crate::shared::{
     SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC,
@@ -189,22 +191,42 @@ pub unsafe fn sift_f2_scope_dim_setup(
         true
     }
 }
+#[derive(Debug)]
+pub struct SiftF2ScopeMapDimAccArgs<'a0, 'a1> {
+    pub sp: *const c_void,
+    pub sc: *const HostScope,
+    pub dx: *const c_void,
+    pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+    pub shape: SiftScopeShapeC,
+    pub keys: *const i64,
+    pub dim_slot: *const i32,
+    pub cnt: u64,
+    pub gm: *const SiftScopeGroupMC,
+    pub ge: *const SiftScopeGroupExtC,
+    pub gb: *const SiftScopeGroupBinsC,
+    pub attno: i32,
+    pub aggs: *mut ScopeAggAccC,
+    pub has_rows: &'a0 mut bool,
+    pub inexact: &'a1 mut bool,
+}
 pub unsafe fn sift_f2_scope_map_dim_acc(
-    sp: *const c_void,
-    sc: *const HostScope,
-    dx: *const c_void,
-    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    shape: SiftScopeShapeC,
-    keys: *const i64,
-    dim_slot: *const i32,
-    cnt: u64,
-    gm: *const SiftScopeGroupMC,
-    ge: *const SiftScopeGroupExtC,
-    gb: *const SiftScopeGroupBinsC,
-    attno: i32,
-    aggs: *mut ScopeAggAccC,
-    has_rows: &mut bool,
-    inexact: &mut bool,
+    SiftF2ScopeMapDimAccArgs {
+        sp,
+        sc,
+        dx,
+        ext,
+        shape,
+        keys,
+        dim_slot,
+        cnt,
+        gm,
+        ge,
+        gb,
+        attno,
+        aggs,
+        has_rows,
+        inexact,
+    }: SiftF2ScopeMapDimAccArgs<'_, '_>,
 ) {
     unsafe {
         let mut info = ScopeSpecInfo::default();
@@ -222,9 +244,17 @@ pub unsafe fn sift_f2_scope_map_dim_acc(
                 continue;
             }
             if ad.fclause != 0 {
-                let matched = sift_f2_scope_ext_filter_matches(
-                    sp, sc, dx, ext, j, ad.fclause, keys, dim_slot, inexact,
-                );
+                let matched = sift_f2_scope_ext_filter_matches(SiftF2ScopeExtFilterMatchesArgs {
+                    sp,
+                    sc,
+                    dx,
+                    ext,
+                    j,
+                    fc: ad.fclause,
+                    keys,
+                    dim_slot,
+                    inexact,
+                });
                 if *inexact {
                     return;
                 }
@@ -235,7 +265,17 @@ pub unsafe fn sift_f2_scope_map_dim_acc(
             let use_att = if ad.is_map { attno } else { ad.attno };
             let (m_nn, m_sum, m_sum_f, is_flt, ext_mm, bin_cnt) =
                 crate::f2::scope::exec::map_dim::extract_dim_group_meas(
-                    shape, gm, ge, gb, use_att, cnt, ad.kind, ad.fclause, !ad.is_map,
+                    crate::f2::scope::exec::map_dim::ExtractDimGroupMeasArgs {
+                        shape,
+                        gm,
+                        ge,
+                        gb,
+                        use_att,
+                        cnt,
+                        kind: ad.kind,
+                        fclause: ad.fclause,
+                        incl_nulls_for_bins: !ad.is_map,
+                    },
                 );
             let mut st: ScopeAggAccState = (*aggs.add(j as usize)).to_state();
             let agg = ScopeAggregate {
@@ -319,19 +359,36 @@ fn accumulate_presence_dist(
     }
     Ok(true)
 }
+#[derive(Debug)]
+pub struct SiftRsScopeCanEntMonthDistArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub sp: *const c_void,
+    pub sc: *mut HostScope,
+    pub w: *const ScopeMonthWindowC,
+    pub grain: u32,
+    pub bucket: i32,
+    pub cube: *const SiftScopeCubeAccC,
+    pub mo_lo: &'a0 mut i32,
+    pub mo_hi: &'a1 mut i32,
+    pub ids_out: &'a2 mut *const i64,
+    pub nent_out: &'a3 mut u32,
+    pub ok_out: &'a4 mut bool,
+    pub err: &'a5 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_scope_can_ent_month_dist(
-    sp: *const c_void,
-    sc: *mut HostScope,
-    w: *const ScopeMonthWindowC,
-    grain: u32,
-    bucket: i32,
-    cube: *const SiftScopeCubeAccC,
-    mo_lo: &mut i32,
-    mo_hi: &mut i32,
-    ids_out: &mut *const i64,
-    nent_out: &mut u32,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsScopeCanEntMonthDistArgs {
+        sp,
+        sc,
+        w,
+        grain,
+        bucket,
+        cube,
+        mo_lo,
+        mo_hi,
+        ids_out,
+        nent_out,
+        ok_out,
+        err,
+    }: SiftRsScopeCanEntMonthDistArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut info = ScopeSpecInfo::default();
@@ -381,21 +438,37 @@ fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
         w: [a.w[0] | b.w[0], a.w[1] | b.w[1]],
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn compute_map_each_dist(
+struct ComputeMapEachDistArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     sc: *mut HostScope,
     sp: *const c_void,
-    info: &ScopeSpecInfo,
+    info: &'a0 ScopeSpecInfo,
     w: *const ScopeMonthWindowC,
     grain: u32,
     month: i32,
-    c: &SiftScopeCubeAccC,
+    c: &'a1 SiftScopeCubeAccC,
     d1m: i32,
-    slot_grp: &[i32],
+    slot_grp: &'a2 [i32],
     ngroups: usize,
-    grp_dist: &mut [u64],
-    inexact: &mut bool,
+    grp_dist: &'a3 mut [u64],
+    inexact: &'a4 mut bool,
     err: *mut SiftErrBuf,
+}
+fn compute_map_each_dist(
+    ComputeMapEachDistArgs {
+        sc,
+        sp,
+        info,
+        w,
+        grain,
+        month,
+        c,
+        d1m,
+        slot_grp,
+        ngroups,
+        grp_dist,
+        inexact,
+        err,
+    }: ComputeMapEachDistArgs<'_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut grp_masks = [SiftMeasMaskC::default(); SIFT_SCOPE_LAYOUT_MEAS];
@@ -489,21 +562,21 @@ fn compute_map_each_dist(
                 inexact,
                 err,
                 |id, present, skip, unknown, hit| {
-                    pg_scope_em_day_presence(
+                    pg_scope_em_day_presence(PgScopeEmDayPresenceArgs {
                         sc,
                         id,
                         d_lo,
                         d_hi,
-                        info.excl_col == 0,
-                        need_mask,
-                        grp_masks.as_ptr(),
-                        ngrps as i32,
-                        present,
+                        excl_zero: info.excl_col == 0,
+                        need: need_mask,
+                        grps: grp_masks.as_ptr(),
+                        ngrps: ngrps as i32,
+                        pres: present,
                         skip,
-                        unknown,
+                        unk: unknown,
                         hit,
-                        &mut *err,
-                    )
+                        err: &mut *err,
+                    })
                 },
             );
         };
@@ -522,41 +595,62 @@ fn compute_map_each_dist(
             inexact,
             err,
             |id, present, skip, _unknown, hit| {
-                pg_scope_em_month_presence(
+                pg_scope_em_month_presence(PgScopeEmMonthPresenceArgs {
                     sc,
                     id,
-                    prep.mo_lo,
-                    prep.mo_hi,
-                    info.excl_col == 0,
-                    need_mask,
-                    grp_masks.as_ptr(),
-                    ngrps as i32,
-                    present,
+                    mo_lo: prep.mo_lo,
+                    mo_hi: prep.mo_hi,
+                    excl_zero: info.excl_col == 0,
+                    need: need_mask,
+                    grps: grp_masks.as_ptr(),
+                    ngrps: ngrps as i32,
+                    pres: present,
                     skip,
                     hit,
-                    &mut *err,
-                )
+                    err: &mut *err,
+                })
             },
         )
     }
 }
+#[derive(Debug)]
+pub struct SiftRsScopeMapEachEmitArgs<'a0, 'a1> {
+    pub sc: *mut HostScope,
+    pub sp: *const c_void,
+    pub w: *const ScopeMonthWindowC,
+    pub grain: u32,
+    pub d1m: i32,
+    pub key: Datum,
+    pub month: i32,
+    pub cube: *const SiftScopeCubeAccC,
+    pub kr_vals: *const Datum,
+    pub kr_nulls: *const bool,
+    pub merged_keys: i64,
+    pub member_key_datum: Datum,
+    pub emit_fn: *const c_void,
+    pub arg: *mut sift_abi::PgCustomScanState,
+    pub inexact: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_scope_map_each_emit(
-    sc: *mut HostScope,
-    sp: *const c_void,
-    w: *const ScopeMonthWindowC,
-    grain: u32,
-    d1m: i32,
-    key: Datum,
-    month: i32,
-    cube: *const SiftScopeCubeAccC,
-    kr_vals: *const Datum,
-    kr_nulls: *const bool,
-    merged_keys: i64,
-    member_key_datum: Datum,
-    emit_fn: *const c_void,
-    arg: *mut sift_abi::PgCustomScanState,
-    inexact: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsScopeMapEachEmitArgs {
+        sc,
+        sp,
+        w,
+        grain,
+        d1m,
+        key,
+        month,
+        cube,
+        kr_vals,
+        kr_nulls,
+        merged_keys,
+        member_key_datum,
+        emit_fn,
+        arg,
+        inexact,
+        err,
+    }: SiftRsScopeMapEachEmitArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut info = ScopeSpecInfo::default();
@@ -593,21 +687,21 @@ pub unsafe fn sift_rs_scope_map_each_emit(
         let mut grp_dist = [0u64; SIFT_SCOPE_LAYOUT_MEAS];
         let mut inex = false;
         if has_dist {
-            match compute_map_each_dist(
+            match compute_map_each_dist(ComputeMapEachDistArgs {
                 sc,
                 sp,
-                &info,
+                info: &info,
                 w,
                 grain,
                 month,
                 c,
                 d1m,
-                &slot_grp,
+                slot_grp: &slot_grp,
                 ngroups,
-                &mut grp_dist,
-                &mut inex,
+                grp_dist: &mut grp_dist,
+                inexact: &mut inex,
                 err,
-            ) {
+            }) {
                 Ok(true) => {}
                 Ok(false) => {
                     *inexact = inex;
@@ -682,31 +776,31 @@ pub unsafe fn sift_rs_scope_map_each_emit(
                 cube
             };
             let mut grp_emitted = false;
-            crate::try_status!(pg_scope_emit_map_each_group(
+            crate::try_status!(pg_scope_emit_map_each_group(PgScopeEmitMapEachGroupArgs {
                 sc,
-                sp.cast(),
+                sp: sp.cast(),
                 w,
                 grain,
                 d1m,
                 key,
                 month,
-                cube,
+                c: cube,
                 use_c,
-                ngroups as i32,
-                grp_rep[g],
+                ngroups: ngroups as i32,
+                grp_rep_g: grp_rep[g],
                 use_attno,
                 nslots_in_g,
-                grp_dist[g],
+                grp_dist_g: grp_dist[g],
                 kr_vals,
                 kr_nulls,
                 merged_keys,
                 member_key_datum,
-                emit_fn,
+                _emit_fn: emit_fn,
                 arg,
                 inexact,
-                &mut grp_emitted,
-                err,
-            ));
+                emitted_out: &mut grp_emitted,
+                err
+            }));
             if *inexact {
                 return SiftStatus::Ok;
             }

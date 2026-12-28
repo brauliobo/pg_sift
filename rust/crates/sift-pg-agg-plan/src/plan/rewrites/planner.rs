@@ -134,7 +134,7 @@ pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<()
         let nfcols = usize::try_from(sp.nfcols).unwrap_or(0).min(sp.fcol.len());
         let dps = decode_derive_spec(slice, 0, nkeys, naggs, nfcols);
         let nd = dps.derives.len().min(sp.derive.len());
-        sp.nderive = nd as c_int;
+        sp.nderive = nd as i32;
         for (i, d) in dps.derives.iter().take(nd).enumerate() {
             let dst = &mut sp.derive[i];
             dst.kind = d.kind as u32;
@@ -171,11 +171,11 @@ pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<()
         sp.topk_ties = dps.topk_ties != 0;
         sp.rows_unbounded = dps.rows_unbounded != 0;
         let nt = dps.topk_items.len().min(sp.topk_item.len());
-        sp.ntopk = nt as c_int;
+        sp.ntopk = nt as i32;
         for (dst, &src) in sp.topk_item[..nt].iter_mut().zip(dps.topk_items.iter()) {
             *dst = item_from_rs(src);
         }
-        sp.nout = dps.outs.len() as c_int;
+        sp.nout = dps.outs.len() as i32;
         let out_bytes = dps.outs.len().max(1) * core::mem::size_of::<CSiftAggRowOut>();
         let out_ptr = host_alloc_in(ptr::null_mut(), out_bytes, false) as *mut CSiftAggRowOut;
         sp.out = out_ptr;
@@ -191,7 +191,7 @@ pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<()
         sp.lock_k = dps.lock_k;
         sp.having = dps.having != 0;
         let no = dps.ord_items.len().min(sp.ord.len());
-        sp.nord = no as c_int;
+        sp.nord = no as i32;
         for (dst, &src) in sp.ord[..no].iter_mut().zip(dps.ord_items.iter()) {
             *dst = item_from_rs(src);
         }
@@ -233,26 +233,40 @@ pub unsafe fn add_derive_rs(
                     && a.collid == b.collid
             });
         if same {
-            return (i + 1) as c_int;
+            return (i + 1) as i32;
         }
     }
     if n >= limit {
         return 0;
     }
     sp.derive[n] = *dv;
-    sp.nderive = (n + 1) as c_int;
+    sp.nderive = (n + 1) as i32;
     sp.nderive
 }
+#[derive(Debug)]
+pub struct RemapParentSchemaRsArgs<'a0, 'a1, 'a2> {
+    pub natts: c_int,
+    pub own_natts: c_int,
+    pub tab_att: *const i16,
+    pub own_first: *const c_int,
+    pub own_nleaves: *const c_int,
+    pub own_opfamily: *const u32,
+    pub out_first: &'a0 mut *mut c_int,
+    pub out_nleaves: &'a1 mut *mut c_int,
+    pub out_opfamily: &'a2 mut *mut u32,
+}
 pub unsafe fn remap_parent_schema_rs(
-    natts: c_int,
-    own_natts: c_int,
-    tab_att: *const i16,
-    own_first: *const c_int,
-    own_nleaves: *const c_int,
-    own_opfamily: *const u32,
-    out_first: &mut *mut c_int,
-    out_nleaves: &mut *mut c_int,
-    out_opfamily: &mut *mut u32,
+    RemapParentSchemaRsArgs {
+        natts,
+        own_natts,
+        tab_att,
+        own_first,
+        own_nleaves,
+        own_opfamily,
+        out_first,
+        out_nleaves,
+        out_opfamily,
+    }: RemapParentSchemaRsArgs<'_, '_, '_>,
 ) {
     unsafe {
         let n = usize::try_from(natts).unwrap_or(0);

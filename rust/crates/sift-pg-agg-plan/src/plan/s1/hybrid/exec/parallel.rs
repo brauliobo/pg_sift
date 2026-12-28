@@ -73,15 +73,28 @@ pub fn parallel_shape(
     };
     Ok((out[0], out[1], out[2], out[3]))
 }
+#[derive(Debug)]
+pub struct ParallelInitializeArgs<'a0> {
+    pub a0: *mut c_void,
+    pub a1: *mut c_void,
+    pub a2: *mut c_void,
+    pub a3: u64,
+    pub a4: *mut c_void,
+    pub a5: u64,
+    pub i2: i64,
+    pub f: &'a0 mut [f64; 4],
+}
 pub fn parallel_initialize(
-    a0: *mut c_void,
-    a1: *mut c_void,
-    a2: *mut c_void,
-    a3: u64,
-    a4: *mut c_void,
-    a5: u64,
-    i2: i64,
-    f: &mut [f64; 4],
+    ParallelInitializeArgs {
+        a0,
+        a1,
+        a2,
+        a3,
+        a4,
+        a5,
+        i2,
+        f,
+    }: ParallelInitializeArgs<'_>,
 ) -> Result<u64, SiftError> {
     let mut ap = SiftApArgs::default();
     pack!(
@@ -200,15 +213,28 @@ pub fn fold_batch(
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
+#[derive(Debug)]
+pub struct FoldScoredArgs<'a0> {
+    pub a0: *mut c_void,
+    pub a1: u64,
+    pub a3: u64,
+    pub a4: *mut c_void,
+    pub a5: *mut c_void,
+    pub i2: i64,
+    pub i3: i64,
+    pub f: &'a0 mut [f64; 4],
+}
 pub fn fold_scored(
-    a0: *mut c_void,
-    a1: u64,
-    a3: u64,
-    a4: *mut c_void,
-    a5: *mut c_void,
-    i2: i64,
-    i3: i64,
-    f: &mut [f64; 4],
+    FoldScoredArgs {
+        a0,
+        a1,
+        a3,
+        a4,
+        a5,
+        i2,
+        i3,
+        f,
+    }: FoldScoredArgs<'_>,
 ) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
     pack!(

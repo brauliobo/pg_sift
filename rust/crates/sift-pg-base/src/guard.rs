@@ -102,7 +102,7 @@ where
 
 /// Out-of-line core for `SIFT_HOST_TRY` wrappers (`c_try`, `pg_try`) that lease
 /// a pooled `SiftErrBuf` and invoke a C `try_fn(tramp, arg, err)` without
-/// inlining `HostErrPool` or `SiftErrBuf::default()` into every call site.
+/// inlining `HostErrPool` or `SiftErrBuf::zero()` into every call site.
 ///
 /// # Safety
 /// `try_fn` must invoke `tramp(arg)` at most once and only write errors to `err`.
@@ -234,7 +234,7 @@ pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
 #[cold]
 #[inline(never)]
 pub unsafe fn err_from_uninit(st: SiftStatus, eb: &SiftErrBufUninit) -> SiftError {
-    let mut full = SiftErrBuf::default();
+    let mut full = SiftErrBuf::zero();
     full.status = eb.status;
     full.arg0 = eb.arg0;
     full.arg1 = eb.arg1;
@@ -266,7 +266,7 @@ impl HostErrPool {
     const fn new() -> Self {
         Self {
             depth: Cell::new(0),
-            bufs: [const { UnsafeCell::new(SiftErrBuf::zeroed()) }; HOST_ERR_POOL_DEPTH],
+            bufs: [const { UnsafeCell::new(SiftErrBuf::zero()) }; HOST_ERR_POOL_DEPTH],
         }
     }
 }

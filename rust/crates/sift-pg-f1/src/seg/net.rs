@@ -4,7 +4,7 @@ use crate::core::unit_read::sift_cunit_parse;
 use crate::core::wide::SiftW128C;
 use crate::core::{SIFT_COLENC_ISTR, SIFT_COLZ_JNULL, SiftCChunkC, SiftCUnitViewC, SiftCZoneC};
 use crate::pagg::build::sift_cpagg_leaf_in;
-use crate::pagg::rollup_read::sift_cpagg_cube_like;
+use crate::pagg::rollup_read::{SiftCpaggCubeLikeArgs, sift_cpagg_cube_like};
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
 use crate::seg::core::{cseg_live_impl, seg_read_impl};
 use crate::seg::{
@@ -373,7 +373,7 @@ pub(crate) unsafe fn net_unit(
         for (c, def) in opt_slice(sc.cols, ncols).iter().enumerate() {
             let mut ch = SiftCChunkC::default();
             let ok_ch = host_out(false, |output, err| {
-                sift_r3_cunit_chunk(&v, c as c_int, &mut ch, output, err)
+                sift_r3_cunit_chunk(&v, c as i32, &mut ch, output, err)
             })?;
             let absent = !ok_ch;
             if absent {
@@ -430,7 +430,7 @@ pub(crate) unsafe fn net_unit(
                 hi: 0,
             };
             let orig = sift_pg_base::guard::result_out(SiftCAggC::default(), |output| {
-                sift_r3_cseg_agg(seg, c as c_int, u, output)
+                sift_r3_cseg_agg(seg, c as i32, u, output)
             })?;
             if !ready {
                 agg[c] = SiftCAggC {
@@ -472,18 +472,18 @@ pub(crate) unsafe fn net_unit(
             val_vecs.push(vals);
             null_vecs.push(nulls_vec);
         }
-        let built = sift_cpagg_cube_like(
-            s.schema,
-            pcol.as_ptr(),
-            nl,
-            cb,
-            clen,
-            eb_ptr,
+        let built = sift_cpagg_cube_like(SiftCpaggCubeLikeArgs {
+            s: s.schema,
+            cols: pcol.as_ptr(),
+            nrows: nl,
+            blob: cb,
+            len: clen,
+            eblob: eb_ptr,
             elen,
-            i32::from(s.entry.format),
-            cube.cast(),
-            ecube.cast(),
-        );
+            format: i32::from(s.entry.format),
+            out: cube.cast(),
+            eout: ecube.cast(),
+        });
         drop(val_vecs);
         drop(null_vecs);
         Ok(built)

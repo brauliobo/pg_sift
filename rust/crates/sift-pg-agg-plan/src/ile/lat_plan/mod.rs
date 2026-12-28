@@ -424,6 +424,12 @@ pub fn keyed_query(
     fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
     Ok(q)
 }
+#[derive(Debug)]
+pub struct DimensionRelArgs<'a1> {
+    pub map: *const u32,
+    pub out: &'a1 mut CSiftAggLateralDim,
+    pub fl_low: i32,
+}
 pub fn dimension_rel(
     root: *mut sift_abi::HostPlannerInfo,
     lateral: *const c_void,
@@ -431,9 +437,7 @@ pub fn dimension_rel(
     sub: *mut c_void,
     t: &Ties,
     attrs: *const c_void,
-    map: *const u32,
-    out: &mut CSiftAggLateralDim,
-    fl_low: i32,
+    DimensionRelArgs { map, out, fl_low }: DimensionRelArgs<'_>,
 ) -> Result<*mut c_void, SiftError> {
     if needed_column(attrs, 0, fl_low)? {
         return Ok(ptr::null_mut());
@@ -595,7 +599,7 @@ pub unsafe extern "C" fn sift_agg_lateral_join_dim(
 ) -> bool {
     ile_pg_entry!(false, {
         let nd = unsafe { (*sh).nd };
-        lateral_join_dim_impl(
+        lateral_join_dim_impl(LateralJoinDimImplArgs {
             root,
             home,
             map,
@@ -603,11 +607,11 @@ pub unsafe extern "C" fn sift_agg_lateral_join_dim(
             relid,
             sh,
             at,
-            false,
-            ptr::null(),
-            0,
-            nd,
-        )
+            check_raise: false,
+            sp: ptr::null(),
+            outer_resid_len: 0,
+            ndims: nd,
+        })
     })
 }
 pub unsafe extern "C" fn sift_agg_lateral_adopt(

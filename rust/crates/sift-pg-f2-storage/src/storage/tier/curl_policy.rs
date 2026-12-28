@@ -94,7 +94,6 @@ pub(crate) use crate::f2::storage::tier::curl_cb::{
 };
 use crate::host::sift_wait;
 unsafe extern "C" {
-    #[allow(clashing_extern_declarations)]
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
 use crate::abi::externs::{dlclose, dlopen};
@@ -476,7 +475,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
                 crc = (cr.multi_perform)(cr.multi, &mut running);
             }
             drain_multi_info(c, st);
-            let inflight = st.count_owner_inflight(owner as usize) as c_int;
+            let inflight = st.count_owner_inflight(owner as usize) as i32;
             if !owner_inflight.is_null() {
                 owner_inflight.write(inflight);
             }
@@ -495,15 +494,27 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
         crate::guard::run_ffi(err, _f)
     }
 }
+pub(crate) struct SiftRsCurlMultiPopArgs {
+    pub(crate) c: *mut CSiftCurl,
+    pub(crate) owner: *mut c_void,
+    pub(crate) req_out: *mut *mut CSiftCurlReq,
+    pub(crate) ud_out: *mut *mut c_void,
+    pub(crate) status_out: *mut c_int,
+    pub(crate) held_out: *mut *mut c_void,
+    pub(crate) found_out: *mut bool,
+    pub(crate) tier_err: *mut SiftTierErrC,
+}
 pub(crate) unsafe fn sift_rs_curl_multi_pop(
-    c: *mut CSiftCurl,
-    owner: *mut c_void,
-    req_out: *mut *mut CSiftCurlReq,
-    ud_out: *mut *mut c_void,
-    status_out: *mut c_int,
-    held_out: *mut *mut c_void,
-    found_out: *mut bool,
-    tier_err: *mut SiftTierErrC,
+    SiftRsCurlMultiPopArgs {
+        c,
+        owner,
+        req_out,
+        ud_out,
+        status_out,
+        held_out,
+        found_out,
+        tier_err,
+    }: SiftRsCurlMultiPopArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         held_out.write(ptr::null_mut());
@@ -588,16 +599,16 @@ unsafe fn drain_completed_xfers(
         let mut found = false;
         unsafe {
             let _ = crate::guard::run_ffi(eb, || {
-                sift_rs_curl_multi_pop(
+                sift_rs_curl_multi_pop(SiftRsCurlMultiPopArgs {
                     c,
                     owner,
-                    &mut done_req,
-                    &mut ud,
-                    &mut item_st,
-                    held,
-                    &mut found,
-                    ptr::null_mut(),
-                )
+                    req_out: &mut done_req,
+                    ud_out: &mut ud,
+                    status_out: &mut item_st,
+                    held_out: held,
+                    found_out: &mut found,
+                    tier_err: ptr::null_mut(),
+                })
             });
         }
         if !found || !(*held).is_null() {
@@ -676,15 +687,27 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
         Ok(())
     }
 }
+pub(crate) struct SiftRsCurlPerformOnceArgs {
+    pub(crate) c: *mut CSiftCurl,
+    pub(crate) r: *mut CSiftCurlReq,
+    pub(crate) tier_err: *mut SiftTierErrC,
+    pub(crate) again_out: *mut bool,
+    pub(crate) retry_after_out: *mut c_long,
+    pub(crate) aborted_out: *mut bool,
+    pub(crate) held_out: *mut *mut c_void,
+    pub(crate) rc_out: *mut c_int,
+}
 pub(crate) unsafe fn sift_rs_curl_perform_once(
-    c: *mut CSiftCurl,
-    r: *mut CSiftCurlReq,
-    tier_err: *mut SiftTierErrC,
-    again_out: *mut bool,
-    retry_after_out: *mut c_long,
-    aborted_out: *mut bool,
-    held_out: *mut *mut c_void,
-    rc_out: *mut c_int,
+    SiftRsCurlPerformOnceArgs {
+        c,
+        r,
+        tier_err,
+        again_out,
+        retry_after_out,
+        aborted_out,
+        held_out,
+        rc_out,
+    }: SiftRsCurlPerformOnceArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (cr, req) = (&*c, &mut *r);

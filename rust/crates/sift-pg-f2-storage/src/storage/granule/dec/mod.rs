@@ -38,8 +38,9 @@ use crate::f2::storage::common::{
     scope_alloc_t, scope_free, unsupported_err,
 };
 use crate::f2::storage::granule::codes::{
-    sift_rs_cc_blob_u32, sift_rs_granule_point_str, sift_rs_granule_point_str_codes,
-    sift_rs_granule_point_strs, sift_rs_granule_point_tag, sift_rs_granule_str_codes_cap,
+    SiftRsGranulePointStrCodesArgs, sift_rs_cc_blob_u32, sift_rs_granule_point_str,
+    sift_rs_granule_point_str_codes, sift_rs_granule_point_strs, sift_rs_granule_point_tag,
+    sift_rs_granule_str_codes_cap,
 };
 use crate::f2::storage::granule::core::{
     sift_rs_granule_chunk_len, sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_point_f8,
@@ -274,7 +275,7 @@ pub(crate) fn cc_blob_ints_impl(
             )
         })?;
         let m = k1 - k0;
-        let res = if m == nvals as c_int {
+        let res = if m == nvals as i32 {
             let cap = (nvals as usize) + COLUMN_PADDING_BYTES / 8 + 8;
             match scope_alloc_t::<i64>(cap, false) {
                 Ok(all) => {
@@ -388,7 +389,7 @@ fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
             } else {
                 false
             };
-            if (ei.row_idx as c_int) >= nrows || bad_prev || enext.payload_off < ei.payload_off {
+            if (ei.row_idx as i32) >= nrows || bad_prev || enext.payload_off < ei.payload_off {
                 return Err(corrupt_err(format!(
                     "sift: exception {i} of a chunk of {nrows} rows is out of order or past its rows"
                 )));
@@ -437,7 +438,7 @@ fn group_total(v: &CGranuleView, col: c_int) -> Result<c_int, SiftError> {
             Ok(()) => {
                 let mut b = [0u8; 4];
                 unsafe { ptr::copy_nonoverlapping(g.body.cast::<u8>().add(4), b.as_mut_ptr(), 4) };
-                total = u32::from_ne_bytes(b).min(SIFT_GRANULE_ROWS as u32 + 1) as c_int;
+                total = u32::from_ne_bytes(b).min(SIFT_GRANULE_ROWS as u32 + 1) as i32;
                 Ok(())
             }
             Err(e) => Err(e),
@@ -447,7 +448,7 @@ fn group_total(v: &CGranuleView, col: c_int) -> Result<c_int, SiftError> {
     };
     chunk_close_impl(&mut g);
     res?;
-    if total > SIFT_GRANULE_ROWS as c_int {
+    if total > SIFT_GRANULE_ROWS as i32 {
         return Err(corrupt_err(format!(
             "sift: the arrays of column {col} hold more elements than a granule"
         )));
@@ -474,7 +475,7 @@ pub(crate) fn chunk_open_impl(
         c.idx = idx;
         c.enc = rf.enc & SIFT_ENC_MASK;
         c.nrows = nrows;
-        c.nnonnull = rf.nnonnull as c_int;
+        c.nnonnull = rf.nnonnull as i32;
         let res: Result<(), SiftError> = (|| {
             if (rf.flags & SIFT_CHUNK_COMPRESSED) != 0 {
                 if rf.len < 8 {
@@ -501,7 +502,7 @@ pub(crate) fn chunk_open_impl(
                 chunk_set_raw(c, raw);
                 c.owned |= SIFT_CHUNK_OWN_RAW;
                 let ok = sift_colz_decompress(
-                    alg as c_int,
+                    alg as i32,
                     p.add(8).cast(),
                     (rf.len - 8) as usize,
                     raw.cast(),
@@ -575,7 +576,7 @@ pub(crate) fn chunk_open_impl(
                 }
                 let stored = &*p.add(off).cast::<CExcHeader>();
                 if (stored.n_entries as usize) > SIFT_GRANULE_ROWS
-                    || c.nrows > SIFT_GRANULE_ROWS as c_int
+                    || c.nrows > SIFT_GRANULE_ROWS as i32
                 {
                     return Err(corrupt_err(format!(
                         "sift: a chunk has {} exceptions",
@@ -611,9 +612,9 @@ pub(crate) fn chunk_open_impl(
                 if (kh.mode != SIFT_KP_ARRAY16
                     && kh.mode != SIFT_KP_NEG_ARRAY16
                     && kh.mode != SIFT_KP_BITMAP)
-                    || (kh.count as c_int) > c.nrows
-                    || (kh.npresent as c_int) > c.nrows
-                    || (kh.mode == SIFT_KP_BITMAP && (kh.count as c_int) != c.nrows)
+                    || (kh.count as i32) > c.nrows
+                    || (kh.npresent as i32) > c.nrows
+                    || (kh.mode == SIFT_KP_BITMAP && (kh.count as i32) != c.nrows)
                     || off + core::mem::size_of::<CKeyPresentHdr>() + bytes > len as usize
                 {
                     return Err(corrupt_err(format!(

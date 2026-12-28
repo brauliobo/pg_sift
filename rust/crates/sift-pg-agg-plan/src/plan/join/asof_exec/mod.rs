@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::hooks::{child_resno, target_has};
@@ -128,14 +129,14 @@ fn describe(outerrel: *mut c_void, sub: u64, id: &mut Idiom) -> Result<bool, Sif
             id.fact_k = r;
         } else if kind == 2 {
             id.shape.nts_cmp += 1;
-            id.shape.ts_cmp = ts_cmp as c_int;
+            id.shape.ts_cmp = ts_cmp as i32;
             id.dim_ts = l;
             id.fact_ts = r;
         } else {
             id.shape.nother += 1;
         }
     }
-    id.shape.nsort = list_len(q1[0] as usize as *mut sift_abi::PgList)? as c_int;
+    id.shape.nsort = list_len(q1[0] as usize as *mut sift_abi::PgList)? as i32;
     if id.shape.nsort == 1 && id.dim_ts != 0 {
         let sgc = list_nth(q1[0] as usize as *mut sift_abi::PgList, 0)?.cast::<c_void>();
         let sgci = join_host::structs::sort_group(sgc, q0[2])?;
@@ -246,7 +247,7 @@ pub fn sift_agg_asof_paths(
             }
             let subq = join_host::complex::tail::rte_children(r, u64::from(ir_id))?.0;
             let mut id = Idiom {
-                shape: mem::zeroed(),
+                shape: FromZeros::new_zeroed(),
                 dim_k: 0,
                 dim_ts: 0,
                 fact_k: 0,
@@ -307,7 +308,7 @@ pub fn sift_agg_asof_paths(
                 }
             }
             let (mut host_oid, mut host_is_table, mut found_host) = (0u32, false, false);
-            let mut inp: CSiftAggInput = mem::zeroed();
+            let mut inp: CSiftAggInput = FromZeros::new_zeroed();
             if join_host::ext::rel_ordered(drte0.1, 1)? != 0 {
                 let tbl = join_host::open_table(drte0.1)?;
                 join_host::ext::tail::input_init_table((&raw mut inp).cast(), tbl)?;

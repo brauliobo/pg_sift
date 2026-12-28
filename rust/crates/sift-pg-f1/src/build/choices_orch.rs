@@ -73,27 +73,43 @@ pub(crate) unsafe fn sift_rs_ch_find_msg_row(
         ptr::null()
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsChDeriveOrderArraysArgs<'a0, 'a1, 'a2> {
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) index: *mut HostRel,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) defs: *const SiftColDef,
+    pub(crate) ncols: c_int,
+    pub(crate) ls: *const SiftColLeafStatsC,
+    pub(crate) al: bool,
+    pub(crate) ga: bool,
+    pub(crate) gl_raw: *const c_char,
+    pub(crate) leaf_name_cb:
+        unsafe fn(index: *mut HostRel, def: *const SiftColDef) -> *const c_char,
+    pub(crate) chunks_cb: unsafe fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
+    pub(crate) group_reason_cb:
+        unsafe fn(heap: *mut HostRel, index: *mut HostRel, col: *const c_char) -> *const c_char,
+    pub(crate) out_val: &'a0 mut *mut c_char,
+    pub(crate) out_cost: &'a1 mut *mut c_char,
+    pub(crate) out_minor: &'a2 mut c_int,
+}
 pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
-    mcxt: *mut HostMemCtx,
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    defs: *const SiftColDef,
-    ncols: c_int,
-    ls: *const SiftColLeafStatsC,
-    al: bool,
-    ga: bool,
-    gl_raw: *const c_char,
-    leaf_name_cb: unsafe fn(index: *mut HostRel, def: *const SiftColDef) -> *const c_char,
-    chunks_cb: unsafe fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
-    group_reason_cb: unsafe fn(
-        heap: *mut HostRel,
-        index: *mut HostRel,
-        col: *const c_char,
-    ) -> *const c_char,
-    out_val: &mut *mut c_char,
-    out_cost: &mut *mut c_char,
-    out_minor: &mut c_int,
+    SiftRsChDeriveOrderArraysArgs {
+        mcxt,
+        index,
+        heap,
+        defs,
+        ncols,
+        ls,
+        al,
+        ga,
+        gl_raw,
+        leaf_name_cb,
+        chunks_cb,
+        group_reason_cb,
+        out_val,
+        out_cost,
+        out_minor,
+    }: SiftRsChDeriveOrderArraysArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         let nc = ncols.max(0) as usize;
@@ -120,7 +136,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
                         nm.push_str(" (second order only)");
                     }
                 }
-                if chunks_cb(index, c as c_int, SIFT_CGORD_SEEK | SIFT_CGORD_POS, false) > 0 {
+                if chunks_cb(index, c as i32, SIFT_CGORD_SEEK | SIFT_CGORD_POS, false) > 0 {
                     has_seek = true;
                 }
             }
@@ -165,19 +181,34 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsChDeriveOrderLayoutArgs<'a0, 'a1, 'a2> {
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) index: *mut HostRel,
+    pub(crate) defs: *const SiftColDef,
+    pub(crate) ncols: c_int,
+    pub(crate) ls: *const SiftColLeafStatsC,
+    pub(crate) explicit_opt: bool,
+    pub(crate) leaf_name_cb:
+        unsafe fn(index: *mut HostRel, def: *const SiftColDef) -> *const c_char,
+    pub(crate) chunks_cb: unsafe fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
+    pub(crate) out_val: &'a0 mut *mut c_char,
+    pub(crate) out_cost: &'a1 mut *mut c_char,
+    pub(crate) out_minor: &'a2 mut c_int,
+}
 pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
-    mcxt: *mut HostMemCtx,
-    index: *mut HostRel,
-    defs: *const SiftColDef,
-    ncols: c_int,
-    ls: *const SiftColLeafStatsC,
-    explicit_opt: bool,
-    leaf_name_cb: unsafe fn(index: *mut HostRel, def: *const SiftColDef) -> *const c_char,
-    chunks_cb: unsafe fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
-    out_val: &mut *mut c_char,
-    out_cost: &mut *mut c_char,
-    out_minor: &mut c_int,
+    SiftRsChDeriveOrderLayoutArgs {
+        mcxt,
+        index,
+        defs,
+        ncols,
+        ls,
+        explicit_opt,
+        leaf_name_cb,
+        chunks_cb,
+        out_val,
+        out_cost,
+        out_minor,
+    }: SiftRsChDeriveOrderLayoutArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         let nc = ncols.max(0) as usize;
@@ -195,7 +226,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
             }
             if s.gord_compact_blocks > 0.0 {
                 any = true;
-                let cc = chunks_cb(index, c as c_int, SIFT_CGORD_COMPACT, true) as f64;
+                let cc = chunks_cb(index, c as i32, SIFT_CGORD_COMPACT, true) as f64;
                 let _ = write!(
                     out,
                     "{nm} compact in {:.0}% of chunks",
@@ -294,7 +325,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
                 r.doc,
             ];
             found = true;
-            put_row_cb(rsi, cells.as_ptr(), cells.len() as c_int);
+            put_row_cb(rsi, cells.as_ptr(), cells.len() as i32);
         }
         if !all {
             let mut i: c_int = 1;
@@ -326,7 +357,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
                     c"USAGE.md#why-a-query-kept-the-normal-plan".as_ptr(),
                 ];
                 found = true;
-                put_row_cb(rsi, cells.as_ptr(), cells.len() as c_int);
+                put_row_cb(rsi, cells.as_ptr(), cells.len() as i32);
             }
         }
         if !found {
@@ -350,19 +381,39 @@ fn scan_bytes_fmt(b: f64) -> String {
         format!("about {:.0} kB", (b / 1e3).floor())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub struct SiftRsColbScanReportFmtArgs<'a0, 'a1, 'a2> {
+    pub mcxt: *mut HostMemCtx,
+    pub nleaves: c_int,
+    pub nkinds: c_int,
+    pub max_leaves: c_int,
+    pub sums: *const SiftCcScanSumC,
+    pub leaf_name_cb: unsafe fn(ctx: *mut c_void, leaf: c_int) -> *const c_char,
+    pub terms_cb: unsafe fn(z: f64, l: f64, raw: f64, out: *mut SiftCcScanTermsC),
+    pub ctx: *mut c_void,
+    pub nlz4_out: &'a0 mut c_int,
+    pub nkept_out: &'a1 mut c_int,
+    pub detail_out: &'a2 mut *mut c_char,
+}
+impl core::fmt::Debug for SiftRsColbScanReportFmtArgs<'_, '_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsColbScanReportFmtArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_rs_colb_scan_report_fmt(
-    mcxt: *mut HostMemCtx,
-    nleaves: c_int,
-    nkinds: c_int,
-    max_leaves: c_int,
-    sums: *const SiftCcScanSumC,
-    leaf_name_cb: unsafe fn(ctx: *mut c_void, leaf: c_int) -> *const c_char,
-    terms_cb: unsafe fn(z: f64, l: f64, raw: f64, out: *mut SiftCcScanTermsC),
-    ctx: *mut c_void,
-    nlz4_out: &mut c_int,
-    nkept_out: &mut c_int,
-    detail_out: &mut *mut c_char,
+    SiftRsColbScanReportFmtArgs {
+        mcxt,
+        nleaves,
+        nkinds,
+        max_leaves,
+        sums,
+        leaf_name_cb,
+        terms_cb,
+        ctx,
+        nlz4_out,
+        nkept_out,
+        detail_out,
+    }: SiftRsColbScanReportFmtArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         let mut detail = String::new();
@@ -391,7 +442,7 @@ pub unsafe fn sift_rs_colb_scan_report_fmt(
                 }
                 dict |= kind == 0 && lz4.n > 0;
                 any = true;
-                let name = cstr(leaf_name_cb(ctx, leaf as c_int));
+                let name = cstr(leaf_name_cb(ctx, leaf as i32));
                 let kname = if kind == 0 {
                     "dictionary"
                 } else {

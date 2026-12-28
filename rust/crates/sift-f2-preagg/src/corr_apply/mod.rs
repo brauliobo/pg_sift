@@ -2,7 +2,10 @@
 //! contrib-tree signed cell patching (`contrib_patch.c`), and planner cost
 //! synopsis wire decoding (`cost_synopsis.c`).
 
+mod args;
 use crate::fold::exact::{SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN};
+pub use args::ApplyCorrectionsSectionArgs;
+use args::ApplyOneRowCellArgs;
 use core::cmp::Ordering;
 use std::collections::HashMap;
 
@@ -323,18 +326,19 @@ fn apply_elem_enum(
     None
 }
 
-#[allow(clippy::too_many_arguments)]
 fn apply_one_row_cell(
-    cd: &PreaggCubeDesc,
-    reader: &PreaggPartReader<BytesPartSource>,
-    dicts: &[Option<Vec<&[u8]>>],
-    cells: &mut Vec<PreaggCell>,
-    local_dist: &mut Vec<u8>,
-    vals: &[CorrVal],
-    strs: &[u8],
-    is_add: bool,
-    elem_idx: Option<u32>,
-    rfa: Option<&mut Vec<FactAcc>>,
+    ApplyOneRowCellArgs {
+        cd,
+        reader,
+        dicts,
+        cells,
+        local_dist,
+        vals,
+        strs,
+        is_add,
+        elem_idx,
+        rfa,
+    }: ApplyOneRowCellArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Option<Option<usize>> {
     let mut null_mask = 0u16;
     let mut keys = [0i64; SIFT_PREAGG_MAX_DIMS];
@@ -566,15 +570,17 @@ fn flush_fact_accs(
 /// Applies Format 2.4 row-delta corrections directly to a serialized `PAG2`
 /// section (`sift_preagg_apply_corrections` in `src/col/f2/preagg/corr_apply.c`).
 pub fn apply_corrections_section(
-    pa_data: &[u8],
-    group_leaf: i32,
-    dicts: &[Option<Vec<&[u8]>>],
-    ngranules: u32,
-    by_granule: bool,
-    corrs: &[CorrRecord],
-    payload: &[u8],
-    filters: &[CorrFilter],
-    allow_seek: bool,
+    ApplyCorrectionsSectionArgs {
+        pa_data,
+        group_leaf,
+        dicts,
+        ngranules,
+        by_granule,
+        corrs,
+        payload,
+        filters,
+        allow_seek,
+    }: ApplyCorrectionsSectionArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Option<Vec<u8>> {
     let mut reader =
         PreaggPartReader::open(BytesPartSource::new(pa_data.to_vec()), dicts.len(), 0).ok()?;
@@ -644,18 +650,18 @@ pub fn apply_corrections_section(
                     if (cd.flags & SIFT_PCUBE_ELEMENTS) != 0 {
                         let nelem = find_group_nelem(&vals, group_leaf)?;
                         for e in 0..nelem {
-                            let fa_idx = apply_one_row_cell(
+                            let fa_idx = apply_one_row_cell(ApplyOneRowCellArgs {
                                 cd,
-                                &reader,
+                                reader: &reader,
                                 dicts,
-                                &mut cells,
-                                &mut local_dist,
-                                &vals,
+                                cells: &mut cells,
+                                local_dist: &mut local_dist,
+                                vals: &vals,
                                 strs,
                                 is_add,
-                                Some(e),
-                                per_fact.then_some(&mut rfa),
-                            )?;
+                                elem_idx: Some(e),
+                                rfa: per_fact.then_some(&mut rfa),
+                            })?;
                             if let Some(fi) = fa_idx
                                 && !update_fact_acc(cd, &mut rfa[fi], &vals, Some(e))
                             {
@@ -663,18 +669,18 @@ pub fn apply_corrections_section(
                             }
                         }
                     } else {
-                        let fa_idx = apply_one_row_cell(
+                        let fa_idx = apply_one_row_cell(ApplyOneRowCellArgs {
                             cd,
-                            &reader,
+                            reader: &reader,
                             dicts,
-                            &mut cells,
-                            &mut local_dist,
-                            &vals,
+                            cells: &mut cells,
+                            local_dist: &mut local_dist,
+                            vals: &vals,
                             strs,
                             is_add,
-                            None,
-                            per_fact.then_some(&mut rfa),
-                        )?;
+                            elem_idx: None,
+                            rfa: per_fact.then_some(&mut rfa),
+                        })?;
                         if let Some(fi) = fa_idx
                             && !update_fact_acc(cd, &mut rfa[fi], &vals, None)
                         {

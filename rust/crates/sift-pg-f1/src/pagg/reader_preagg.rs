@@ -39,6 +39,7 @@ pub struct SiftSrcPreaggC {
     pub nrollups: c_int,
     pub rollup: [SiftSrcPreaggRollupC; SIFT_SRC_MAX_ROLLUPS],
 }
+sift_pg_base::from_zeros!(SiftSrcPreaggC);
 pub unsafe fn sift_src_preagg_spec(spec: *const SiftCPaggSpecC, pa: *mut SiftSrcPreaggC) {
     if spec.is_null() || pa.is_null() {
         return;
@@ -55,7 +56,7 @@ pub unsafe fn sift_src_preagg_spec(spec: *const SiftCPaggSpecC, pa: *mut SiftSrc
             break;
         }
         if sp.pres[c] {
-            out.pres[out.npres as usize] = c as c_int;
+            out.pres[out.npres as usize] = c as i32;
             out.npres += 1;
         }
     }
@@ -82,7 +83,7 @@ pub unsafe fn sift_src_preagg_spec(spec: *const SiftCPaggSpecC, pa: *mut SiftSrc
         }
         let (mut d, mut cal) = (-1isize, false);
         for i in 0..(out.ndims as usize) {
-            if out.dim[i].leaf == c as c_int {
+            if out.dim[i].leaf == c as i32 {
                 cal |= out.dim[i].cal;
                 if !out.dim[i].cal {
                     d = i as isize;
@@ -95,7 +96,7 @@ pub unsafe fn sift_src_preagg_spec(spec: *const SiftCPaggSpecC, pa: *mut SiftSrc
         let didx = if d < 0 {
             let idx = out.ndims as usize;
             out.ndims += 1;
-            out.dim[idx].leaf = c as c_int;
+            out.dim[idx].leaf = c as i32;
             out.dim[idx].nmeas = 0;
             out.dim[idx].minmax = true;
             out.dim[idx].cal = false;

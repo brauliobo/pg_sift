@@ -22,21 +22,36 @@ pub enum TdEmptyKind {
     Unsafe = 3,
 }
 
+#[derive(Debug)]
+pub struct TdClassifyAboveJoinArgs {
+    pub join_kind: u8,
+    pub keeps_td_side: bool,
+    pub keeps_other_side: bool,
+    pub td_outer: bool,
+    pub provably_non_empty: bool,
+    pub hash_outer_first: bool,
+    pub has_single_dim: bool,
+    pub strict_clauses_cover: bool,
+    pub other_dim_non_empty: bool,
+    pub merge_sorts_outer: bool,
+    pub merge_has_innersort_and_clauses: bool,
+}
 /// Classifies empty-input behavior of a join node above a raising test_dim EXISTS probe
 /// (`agg/join/td_order.c::above_join_empty`).
-#[allow(clippy::too_many_arguments)]
 pub fn td_classify_above_join(
-    join_kind: u8,
-    keeps_td_side: bool,
-    keeps_other_side: bool,
-    td_outer: bool,
-    provably_non_empty: bool,
-    hash_outer_first: bool,
-    has_single_dim: bool,
-    strict_clauses_cover: bool,
-    other_dim_non_empty: bool,
-    merge_sorts_outer: bool,
-    merge_has_innersort_and_clauses: bool,
+    TdClassifyAboveJoinArgs {
+        join_kind,
+        keeps_td_side,
+        keeps_other_side,
+        td_outer,
+        provably_non_empty,
+        hash_outer_first,
+        has_single_dim,
+        strict_clauses_cover,
+        other_dim_non_empty,
+        merge_sorts_outer,
+        merge_has_innersort_and_clauses,
+    }: TdClassifyAboveJoinArgs,
 ) -> (TdEmptyKind, bool) {
     if keeps_td_side {
         return (TdEmptyKind::Safe, false);

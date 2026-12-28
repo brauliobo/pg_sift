@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-mod parallel;
+pub(crate) mod parallel;
 use super::*;
 use crate::ile::host_spec;
 use crate::plan::host::client::fd_get;

@@ -104,7 +104,7 @@ fn disk_release_blks_quiet(rel: *mut sift_abi::HostRel, blks: &[u32]) {
             nblocks: 1,
         })
         .collect();
-    unsafe { sift_fsm_release_quiet(rel, ext.as_ptr(), ext.len() as c_int, 0) };
+    unsafe { sift_fsm_release_quiet(rel, ext.as_ptr(), ext.len() as i32, 0) };
 }
 pub unsafe fn cd_disk_release_and_free(d_p: *mut c_void, is_abort: bool) {
     let d = unsafe { &mut *d_p.cast::<DiskChainRs>() };
@@ -267,21 +267,39 @@ pub(super) fn append_in_place_rs(
         res
     }
 }
+pub(super) struct FmtDirPgGenArgs {
+    pub(super) rel: *mut sift_abi::HostRel,
+    pub(super) blk: u32,
+    pub(super) gen_id: u64,
+    pub(super) pid: u32,
+    pub(super) next: u32,
+    pub(super) pb: u32,
+    pub(super) pfx: u32,
+    pub(super) f: *const CSiftColDeltaDirEntry,
+    pub(super) nf: c_int,
+    pub(super) v2: bool,
+    pub(super) c: *const CSiftCdCoverage,
+    pub(super) nc: u32,
+    pub(super) lo: u64,
+    pub(super) hi: u64,
+}
 pub(super) fn fmt_dir_pg_gen(
-    rel: *mut sift_abi::HostRel,
-    blk: u32,
-    gen_id: u64,
-    pid: u32,
-    next: u32,
-    pb: u32,
-    pfx: u32,
-    f: *const CSiftColDeltaDirEntry,
-    nf: c_int,
-    v2: bool,
-    c: *const CSiftCdCoverage,
-    nc: u32,
-    lo: u64,
-    hi: u64,
+    FmtDirPgGenArgs {
+        rel,
+        blk,
+        gen_id,
+        pid,
+        next,
+        pb,
+        pfx,
+        f,
+        nf,
+        v2,
+        c,
+        nc,
+        lo,
+        hi,
+    }: FmtDirPgGenArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = cd_op(
@@ -293,7 +311,7 @@ pub(super) fn fmt_dir_pg_gen(
             },
         );
         if v2 {
-            sift_cddir_cov_format_page_gen(
+            sift_cddir_cov_format_page_gen(SiftCddirCovFormatPageGenArgs {
                 rel,
                 blk,
                 gen_id,
@@ -305,9 +323,9 @@ pub(super) fn fmt_dir_pg_gen(
                 nf,
                 c,
                 nc,
-                CFullTransactionId { value: lo },
-                CFullTransactionId { value: hi },
-            );
+                lo: CFullTransactionId { value: lo },
+                hi: CFullTransactionId { value: hi },
+            });
             return Ok(());
         }
         let mut xlog = [0u8; 96];
@@ -441,16 +459,16 @@ pub(super) unsafe fn dd_op_rs(
                     }
                     4 => {
                         let tbf = lock_tail_buf_rs(d.rel, d.tail_blk, x.pid)?;
-                        sift_cddir_xlog_append(
-                            d.rel.cast(),
-                            x.hbuf,
-                            tbf,
-                            a.xl,
-                            ptr::null(),
-                            a.ents.cast(),
-                            a.cov.cast(),
-                            a.u32_a,
-                        );
+                        sift_cddir_xlog_append(SiftCddirXlogAppendArgs {
+                            r: d.rel.cast(),
+                            db: x.hbuf,
+                            tb: tbf,
+                            rec: a.xl,
+                            nh: ptr::null(),
+                            e: a.ents.cast(),
+                            c: a.cov.cast(),
+                            nc: a.u32_a,
+                        });
                         sift_f2_pg_buf_unlock_release(tbf);
                         sift_f2_pg_buf_unlock_release(x.hbuf);
                         x.hbuf = 0;
@@ -468,16 +486,16 @@ pub(super) unsafe fn dd_op_rs(
                         cd_op(7, &mut io)?;
                         let p: *mut c_char = io.p2.cast();
                         if a.flag_a {
-                            sift_cddir_cov_page_append(
-                                p,
-                                a.ents,
-                                a.i32_a,
-                                a.cov,
-                                a.u32_a,
-                                a.u32_b,
-                                CFullTransactionId { value: a.u64_a },
-                                CFullTransactionId { value: a.u64_b },
-                            );
+                            sift_cddir_cov_page_append(SiftCddirCovPageAppendArgs {
+                                page: p,
+                                ents: a.ents,
+                                n: a.i32_a,
+                                cov: a.cov,
+                                ncov: a.u32_a,
+                                ep: a.u32_b,
+                                lo: CFullTransactionId { value: a.u64_a },
+                                hi: CFullTransactionId { value: a.u64_b },
+                            });
                         } else {
                             sift_cddir_page_append_batch(
                                 p, a.ents, a.i32_a, a.u32_b, a.u64_a, a.u64_b,
@@ -525,38 +543,38 @@ pub(super) unsafe fn dd_op_rs(
                         };
                         cd_op(7, &mut bio)?;
                         let obuf = bio.i0 as i32;
-                        sift_cddir_xlog_append(
-                            d.rel.cast(),
-                            obuf,
-                            x.tbuf,
-                            a.xl,
-                            a.nh,
-                            a.ents.cast(),
-                            a.cov.cast(),
-                            a.u32_a,
-                        );
+                        sift_cddir_xlog_append(SiftCddirXlogAppendArgs {
+                            r: d.rel.cast(),
+                            db: obuf,
+                            tb: x.tbuf,
+                            rec: a.xl,
+                            nh: a.nh,
+                            e: a.ents.cast(),
+                            c: a.cov.cast(),
+                            nc: a.u32_a,
+                        });
                         if x.tbuf != 0 {
                             sift_f2_pg_buf_unlock_release(x.tbuf);
                             x.tbuf = 0;
                         }
                         sift_f2_pg_buf_unlock_release(obuf);
                     }
-                    11 => fmt_dir_pg_gen(
-                        d.rel,
-                        a.blk,
-                        a.u64_a,
-                        x.pid,
-                        a.next_blk,
-                        a.u32_b,
-                        a.blks as usize as u32,
-                        a.ents,
-                        a.i32_a,
-                        a.flag_a,
-                        a.cov,
-                        a.u32_a,
-                        a.u64_b,
-                        a.u64_c,
-                    )?,
+                    11 => fmt_dir_pg_gen(FmtDirPgGenArgs {
+                        rel: d.rel,
+                        blk: a.blk,
+                        gen_id: a.u64_a,
+                        pid: x.pid,
+                        next: a.next_blk,
+                        pb: a.u32_b,
+                        pfx: a.blks as usize as u32,
+                        f: a.ents,
+                        nf: a.i32_a,
+                        v2: a.flag_a,
+                        c: a.cov,
+                        nc: a.u32_a,
+                        lo: a.u64_b,
+                        hi: a.u64_c,
+                    })?,
                     13 => {
                         d.tail_committed = a.flag_a;
                         if a.flag_b && a.blk != INVALID_BLOCK_NUMBER {

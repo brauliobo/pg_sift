@@ -20,6 +20,7 @@ use sift_codec::f8_from_key;
 use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_rs_cfound_put(
     view: *mut SiftColBatchC,
     leaf: c_int,
@@ -223,11 +224,11 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
         elems.fill(ptr::null_mut());
         for (id, (cdef, value)) in cols.iter().zip(values).enumerate() {
             if cdef.parent >= 0 {
-                *value = core::mem::zeroed();
+                *value = FromZeros::new_zeroed();
                 value.isnull = true;
                 continue;
             }
-            sift_cbatch_value(b, id as c_int, r, value);
+            sift_cbatch_value(b, id as i32, r, value);
             if cdef.kind == SIFT_COLK_GROUP {
                 let range = span(id);
                 for (c, _) in children(id) {
@@ -238,7 +239,7 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
                         slots.as_mut_ptr().cast()
                     };
                     for (slot, row) in slots.iter_mut().zip(range.clone()) {
-                        sift_cbatch_value(b, c as c_int, row, slot.as_mut_ptr());
+                        sift_cbatch_value(b, c as i32, row, slot.as_mut_ptr());
                     }
                     remaining = rest;
                 }
@@ -298,7 +299,7 @@ fn copy_slot_inner(
                 xplen: 0,
                 tag: 0,
             };
-            sift_cbatch_value(src, id as c_int, slot, &mut val);
+            sift_cbatch_value(src, id as i32, slot, &mut val);
             put_value_inner(dst, id, &val)
         }
     }
@@ -398,7 +399,7 @@ fn batch_copy_rows_inner(
             if cdef.parent >= 0 {
                 continue;
             }
-            let scoped = id as c_int == scope_leaf;
+            let scoped = id as i32 == scope_leaf;
             if scoped || (!is_kept && cdef.kind != SIFT_COLK_GROUP && cdef.store != SIFT_COLS_VAR) {
                 let dv = &mut *dst.col.add(id);
                 vals_reserve_inner(mcxt, dv, n);

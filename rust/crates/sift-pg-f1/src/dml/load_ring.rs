@@ -239,7 +239,7 @@ pub(crate) fn ring_room_rs(st: *mut sift_abi::HostTableState, pending: c_int) ->
     unsafe {
         let dir: *const c_void = rd_at(st, rel_off::DIR);
         let nsegs: c_int = rd_at(dir, crate::dml::c_prims::dir_off::NSEGS);
-        let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
+        let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as i32;
         !dir_backpressure_rs(st) && nsegs + pending + LOAD_RING_ROOM <= max_segs
     }
 }
@@ -369,7 +369,7 @@ pub(crate) fn ring_claim_rs(rg: *mut CLoadRing) -> Option<(*mut CLoadSlot, c_int
                     Ordering::AcqRel,
                     Ordering::Acquire,
                 ) {
-                    Ok(_) => return Some((sl, (c & 0xff) as c_int)),
+                    Ok(_) => return Some((sl, (c & 0xff) as i32)),
                     Err(cur) => c = cur,
                 }
             }
@@ -472,8 +472,8 @@ pub(crate) fn ring_publish_inline_rs(
             sift_dir_reload(rel, dir_slot.cast(), st_cxt);
             let dir: *const c_void = rd_at(st, rel_off::DIR);
             let nsegs: c_int = rd_at(dir, crate::dml::c_prims::dir_off::NSEGS);
-            let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
-            if nsegs + rl.segs.len() as c_int > max_segs - 2 || dir_backpressure_rs(st) {
+            let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as i32;
+            if nsegs + rl.segs.len() as i32 > max_segs - 2 || dir_backpressure_rs(st) {
                 let _ = crate::table::f2::pg::unlock_page(
                     rel,
                     SIFT_ACTIVE_LOCK_BLKNO as u32,
@@ -483,7 +483,7 @@ pub(crate) fn ring_publish_inline_rs(
             } else {
                 let mut pb = CPublished {
                     segs: rl.segs.as_ptr(),
-                    n: rl.segs.len() as c_int,
+                    n: rl.segs.len() as i32,
                 };
                 let ch = CDirChange::new(load_pub_cb, (&raw mut pb).cast(), pb.n);
                 let upd = crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast());
@@ -496,7 +496,7 @@ pub(crate) fn ring_publish_inline_rs(
                 rl.segs.clear();
             }
         }
-        Ok(pub_ok && ring_room_rs(st, rl.segs.len() as c_int + (rl.head - rl.tail) as c_int))
+        Ok(pub_ok && ring_room_rs(st, rl.segs.len() as i32 + (rl.head - rl.tail) as i32))
     }
 }
 pub(crate) fn ring_start_rs(
@@ -507,7 +507,7 @@ pub(crate) fn ring_start_rs(
     rows_buf: &[u8],
 ) -> Result<Option<(LoadRingLeader, *mut u8, usize)>, SiftError> {
     unsafe {
-        let nw = max_parallel_maintenance_workers.min((LOAD_MAX_GROUPS - 1) as c_int);
+        let nw = max_parallel_maintenance_workers.min((LOAD_MAX_GROUPS - 1) as i32);
         let cap = (LOAD_RING_UNITS as usize) * (unit_kb as usize) * 1024 / 4 * 5;
         let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
         let ns = sift_rs_f1_load_ring_nslots(nw, maint_mem, cap);
@@ -586,7 +586,7 @@ fn take_shared_groups(
     unsafe {
         let ng = (*sh).ngroups;
         loop {
-            let g = (*sh).next.fetch_add(1, Ordering::AcqRel) as c_int;
+            let g = (*sh).next.fetch_add(1, Ordering::AcqRel) as i32;
             if g >= ng {
                 break;
             }

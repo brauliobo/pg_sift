@@ -3,7 +3,7 @@ use crate::f2::scope::unnest::dict_map::{
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two::stream_core::{
-    gather_fixed, resolve_codes, sift_rs_unnest_dict_scatter_keep,
+    ResolveCodesArgs, gather_fixed, resolve_codes, sift_rs_unnest_dict_scatter_keep,
 };
 use crate::host::{
     sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup,
@@ -12,12 +12,12 @@ use crate::host::{
     sift_rs_star_probe, sift_un_emit_row_numbers, sift_vec_gather, sift_vec_gather_nan,
 };
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView, CSiftVec};
-use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::two_stream_exec::fill_dense_mask;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) unsafe fn dict_begin_batch(
     u: &mut CUnRun,
@@ -187,7 +187,7 @@ fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) {
         }
         {
             let out0 = &mut **u.em.out.add(slot0);
-            *out0 = core::mem::zeroed();
+            *out0 = FromZeros::new_zeroed();
             out0.data = dst.cast();
             out0.valid = valid;
             out0.len = m as u16;
@@ -207,7 +207,7 @@ fn bind_elem0_dict(
     let slot0 = u.ncols as usize;
     unsafe {
         let out0 = &mut **u.em.out.add(slot0);
-        *out0 = core::mem::zeroed();
+        *out0 = FromZeros::new_zeroed();
         out0.data = dm.codes_out.as_mut_ptr().cast();
         out0.valid = if all_valid {
             ptr::null_mut()
@@ -314,7 +314,7 @@ unsafe fn resolve_2key_matches(
                 ve.typlen = dd.dim_ktyplen;
                 ve.typbyval = dd.dim_ktypbyval;
             }
-            let mut pr: crate::shared::CSiftStarProbe = core::mem::zeroed();
+            let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
             pr.n = nuniq as u16;
             pr.active = active.as_ptr();
             pr.key[dd.attr_key_idx as usize] = &raw const va;
@@ -378,16 +378,16 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         } else {
             ptr::null_mut()
         };
-        let (ntodo, elem0_all_valid) = resolve_codes(
-            u.eidx,
-            dm.codes,
-            dm.valid0,
-            &mut dm.codes_out[..m as usize],
+        let (ntodo, elem0_all_valid) = resolve_codes(ResolveCodesArgs {
+            eidx: u.eidx,
+            codes: dm.codes,
+            valid0: dm.valid0,
+            codes_out: &mut dm.codes_out[..m as usize],
             e0_valid,
-            dm.seen,
-            &mut dm.todo,
-            dn,
-        );
+            seen: dm.seen,
+            todo: &mut dm.todo,
+            dict_n: dn,
+        });
         if ntodo > 0 {
             crate::try_status!(resolve_todo_all(u, dm, ntodo, err));
         }
@@ -466,7 +466,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                 );
                 {
                     let ov = &mut *u.em.outv.add(slot);
-                    *ov = core::mem::zeroed();
+                    *ov = FromZeros::new_zeroed();
                     ov.data = odata;
                     ov.valid = ovalid;
                     ov.len = m as u16;
@@ -490,7 +490,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                             ptr::null(),
                             ptr::null(),
                             0,
-                            k as c_int,
+                            k as i32,
                             err
                         ));
                     } else {
@@ -500,7 +500,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                             ptr::null(),
                             ptr::null(),
                             m,
-                            k as c_int,
+                            k as i32,
                             err
                         ));
                     }

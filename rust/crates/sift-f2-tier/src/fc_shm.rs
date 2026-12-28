@@ -341,21 +341,38 @@ fn shard_dir_bytes_oldest(slots: &[FcSlotState], dir_hash: u64) -> (u64, Option<
     (total, oldest)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct FcShardInsertLocArgs<'a0, 'a1, 'a2, 'a3> {
+    pub slots: &'a0 mut [FcSlotState],
+    pub clock: &'a1 mut u64,
+    pub total_entries: &'a2 mut u32,
+    pub total_bytes: &'a3 mut u64,
+    pub home: usize,
+    pub dir_hash: u64,
+    pub dir_id: u8,
+    pub hi: u64,
+    pub lo: u64,
+    pub idx: u32,
+    pub loc: FcLoc,
+    pub budget_bytes: u64,
+    pub max_evicted: usize,
+}
 pub fn fc_shard_insert_loc(
-    slots: &mut [FcSlotState],
-    clock: &mut u64,
-    total_entries: &mut u32,
-    total_bytes: &mut u64,
-    home: usize,
-    dir_hash: u64,
-    dir_id: u8,
-    hi: u64,
-    lo: u64,
-    idx: u32,
-    loc: FcLoc,
-    budget_bytes: u64,
-    max_evicted: usize,
+    FcShardInsertLocArgs {
+        slots,
+        clock,
+        total_entries,
+        total_bytes,
+        home,
+        dir_hash,
+        dir_id,
+        hi,
+        lo,
+        idx,
+        loc,
+        budget_bytes,
+        max_evicted,
+    }: FcShardInsertLocArgs<'_, '_, '_, '_>,
 ) -> (Vec<FcEvictOut>, u64) {
     let mut evicted = Vec::new();
     let mut gen_delta = 0u64;
@@ -442,15 +459,28 @@ pub fn fc_shard_insert_loc(
     (evicted, gen_delta)
 }
 
+#[derive(Debug)]
+pub struct FcShardRemoveArgs<'a0, 'a1, 'a2> {
+    pub slots: &'a0 mut [FcSlotState],
+    pub total_entries: &'a1 mut u32,
+    pub total_bytes: &'a2 mut u64,
+    pub home: usize,
+    pub dir_hash: u64,
+    pub hi: u64,
+    pub lo: u64,
+    pub idx: u32,
+}
 pub fn fc_shard_remove(
-    slots: &mut [FcSlotState],
-    total_entries: &mut u32,
-    total_bytes: &mut u64,
-    home: usize,
-    dir_hash: u64,
-    hi: u64,
-    lo: u64,
-    idx: u32,
+    FcShardRemoveArgs {
+        slots,
+        total_entries,
+        total_bytes,
+        home,
+        dir_hash,
+        hi,
+        lo,
+        idx,
+    }: FcShardRemoveArgs<'_, '_, '_>,
 ) -> (bool, u64) {
     let (pos, _) = shard_find(slots, home, dir_hash, hi, lo, idx, false);
     let Some(p) = pos else {

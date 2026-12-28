@@ -1,6 +1,7 @@
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod prelude {
     pub(crate) use crate::abi::src::SiftF1SrcC;
     pub(crate) use crate::abi::ws::{SiftColUnitC, SiftF1RelC};
@@ -26,7 +27,9 @@ pub(crate) mod prelude {
     pub(crate) use crate::host::{sift_col_marks_take, sift_reads_pending};
 
     pub(crate) use crate::pagg::reader_preagg::sift_src_preagg_spec;
-    pub(crate) use crate::store::dirchain::{sift_dirchain_leaf_cap, sift_rs_f1_dirchain_read};
+    pub(crate) use crate::store::dirchain::{
+        SiftRsF1DirchainReadArgs, sift_dirchain_leaf_cap, sift_rs_f1_dirchain_read,
+    };
     pub(crate) use crate::store::entry::sift_dirchain_parts;
     pub(crate) use crate::store::host::{
         GetCurrentCommandId, GetCurrentTimestamp, MemoryContextDelete, MemoryContextReset,
@@ -160,8 +163,8 @@ pub unsafe fn sift_xstamp_make(w_ptr: *mut CSiftXWait) -> SiftXStampC {
                 _ => return sift_xstamp_pack(0, ptr::null(), 0),
             }
         }
-        w.n = kept as c_int;
-        sift_xstamp_pack(w.top, w.xid.as_ptr(), kept as c_int)
+        w.n = kept as i32;
+        sift_xstamp_pack(w.top, w.xid.as_ptr(), kept as i32)
     }
 }
 pub unsafe fn sift_xstamp_settle(s: &mut SiftXStampC) -> bool {
@@ -262,16 +265,16 @@ pub unsafe extern "C" fn sift_dir_parts_read(
         let mut chain = CSiftDirChain::default();
         let mut n = 0;
         sift_pg_base::pg::frame::pg_result(index, || {
-            sift_rs_f1_dirchain_read(
+            sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
                 index,
-                *s.chain,
-                u64::from(s.version),
-                0,
-                ptr::null(),
-                segs,
-                &mut chain,
-                &mut n,
-            )
+                root: *s.chain,
+                version: u64::from(s.version),
+                room: 0,
+                keys: ptr::null(),
+                segs_out: segs,
+                chain_out: &mut chain,
+                n_out: &mut n,
+            })
         });
         sift_dirchain_parts(&chain, parts)
     }
@@ -341,8 +344,8 @@ pub unsafe extern "C" fn sift_colk_rows_within(
 ) -> bool {
     unsafe {
         let (_, _, _, ncut, _) = cseg_meta_query(seg);
-        let mut first: SiftBound = core::mem::zeroed();
-        let mut last: SiftBound = core::mem::zeroed();
+        let mut first: SiftBound = FromZeros::new_zeroed();
+        let mut last: SiftBound = FromZeros::new_zeroed();
         if !(sift_colk_segment_bound(seg, false, &mut first))
             || !(sift_colk_segment_bound(seg, true, &mut last))
         {
@@ -354,7 +357,7 @@ pub unsafe extern "C" fn sift_colk_rows_within(
             sift_bound_cmp(&last, hi)
         };
         (lo.is_null() || { sift_bound_cmp(&first, lo) } >= 0)
-            && if ncut <= SIFT_BOUND_COMPS as c_int {
+            && if ncut <= SIFT_BOUND_COMPS as i32 {
                 c < 0
             } else {
                 c <= 0
@@ -611,7 +614,7 @@ pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_
                 nd = a.n2;
             }
             if nd != 0 {
-                res = (nrows - nd) as c_int;
+                res = (nrows - nd) as i32;
             }
             SiftStatus::Ok
         });

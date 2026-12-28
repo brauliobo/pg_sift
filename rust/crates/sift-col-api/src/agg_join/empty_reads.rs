@@ -283,7 +283,6 @@ fn extract_spine<H: JoinHost>(
     Ok((off, (sw.len() / 3) as u32 - off))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn empty_reads_of<H: JoinHost>(
     h: &H,
     root: u64,

@@ -64,6 +64,7 @@ pub struct CSiftVkJob {
     pub host_budget: u64,
     pub tab: CSiftVkTabKey,
 }
+sift_pg_base::from_zeros!(CSiftVkJob);
 /// C-ABI mirror of `SiftVkTimes` (`src/agg/vk/vk.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -124,6 +125,7 @@ pub struct CSiftVkCaps {
     pub pci_bus: u32,
     pub pci_dev: u32,
 }
+sift_pg_base::from_zeros!(CSiftVkCaps);
 /// C-ABI mirror of `SiftGpuWireChunk` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

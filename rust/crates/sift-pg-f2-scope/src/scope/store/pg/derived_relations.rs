@@ -11,6 +11,7 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_pg_derived_ledger_write_below<L>(
     ix: *mut c_void,
     nx: *mut L,
@@ -68,7 +69,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_note_unusable(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            let mut base: crate::scope::store::abi::CDerivedBase = core::mem::zeroed();
+            let mut base: crate::scope::store::abi::CDerivedBase = FromZeros::new_zeroed();
             base.rel = base_rel.cast();
             base.store = store.cast();
             crate::f2::preagg::derived_maint_api::inspect::sift_derived_note_unusable(
@@ -263,17 +264,31 @@ pub(crate) unsafe fn sift_pg_w5b_scope_changed<K>(
         Err(st) => st,
     }
 }
-unsafe fn scope_rel_or_hop_index(
+struct ScopeRelOrHopIndexArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     sub: u64,
     heap: *mut HostRel,
     index: *mut HostRel,
     spec: *const CScopeKeyDecl,
     hop: i32,
-    rel_out: &mut *mut HostRel,
-    a_out: &mut i16,
-    b_out: &mut i16,
-    btree_out: &mut u32,
-    err: &mut SiftErrBuf,
+    rel_out: &'a0 mut *mut HostRel,
+    a_out: &'a1 mut i16,
+    b_out: &'a2 mut i16,
+    btree_out: &'a3 mut u32,
+    err: &'a4 mut SiftErrBuf,
+}
+unsafe fn scope_rel_or_hop_index(
+    ScopeRelOrHopIndexArgs {
+        sub,
+        heap,
+        index,
+        spec,
+        hop,
+        rel_out,
+        a_out,
+        b_out,
+        btree_out,
+        err,
+    }: ScopeRelOrHopIndexArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut a_i1: i64 = 0;
     let mut a_i2: i64 = 0;
@@ -313,30 +328,47 @@ unsafe fn scope_rel_or_hop_index(
 
     st
 }
+pub(crate) struct SiftPgW5bRelIndexArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) spec: *const CScopeKeyDecl,
+    pub(crate) rel_out: &'a0 mut *mut HostRel,
+    pub(crate) m_out: &'a1 mut i16,
+    pub(crate) k_out: &'a2 mut i16,
+    pub(crate) btree_out: &'a3 mut u32,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w5b_rel_index(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    spec: *const CScopeKeyDecl,
-    rel_out: &mut *mut HostRel,
-    m_out: &mut i16,
-    k_out: &mut i16,
-    btree_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftPgW5bRelIndexArgs {
+        heap,
+        index,
+        spec,
+        rel_out,
+        m_out,
+        k_out,
+        btree_out,
+        err,
+    }: SiftPgW5bRelIndexArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        scope_rel_or_hop_index(
-            13,
+        scope_rel_or_hop_index(ScopeRelOrHopIndexArgs {
+            sub: 13,
             heap,
             index,
             spec,
-            0,
+            hop: 0,
             rel_out,
-            &mut *(m_out),
-            k_out,
+            a_out: &mut *(m_out),
+            b_out: k_out,
             btree_out,
             err,
-        )
+        })
     }
+}
+pub(crate) struct SiftPgW5bHopIndexArgs<'a2, 'a3, 'a4> {
+    pub(crate) b_out: &'a2 mut i16,
+    pub(crate) btree_out: &'a3 mut u32,
+    pub(crate) err: &'a4 mut SiftErrBuf,
 }
 pub(crate) unsafe fn sift_pg_w5b_hop_index(
     heap: *mut HostRel,
@@ -345,23 +377,25 @@ pub(crate) unsafe fn sift_pg_w5b_hop_index(
     hop: i32,
     rel_out: &mut *mut HostRel,
     a_out: &mut i16,
-    b_out: &mut i16,
-    btree_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftPgW5bHopIndexArgs {
+        b_out,
+        btree_out,
+        err,
+    }: SiftPgW5bHopIndexArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        scope_rel_or_hop_index(
-            14,
+        scope_rel_or_hop_index(ScopeRelOrHopIndexArgs {
+            sub: 14,
             heap,
             index,
             spec,
             hop,
             rel_out,
-            &mut *(a_out),
+            a_out: &mut *(a_out),
             b_out,
             btree_out,
             err,
-        )
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_list_append_int(
@@ -531,29 +565,42 @@ pub(crate) unsafe fn sift_pg_w6a_plan_has_l0(
         })
     }
 }
+pub(crate) struct SiftPgW4PlanMapPutArgs<'a0> {
+    pub(crate) plan: *const c_void,
+    pub(crate) ord: i32,
+    pub(crate) meta_gen: u64,
+    pub(crate) hash: u32,
+    pub(crate) maps: *const CScopeMapMeasures,
+    pub(crate) lay: *const CScopeLayoutFull,
+    pub(crate) has_bb: bool,
+    pub(crate) bb: *const crate::f2::cube::abi::SiftScopeBaseBinsC,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w4_plan_map_put(
-    plan: *const c_void,
-    ord: i32,
-    meta_gen: u64,
-    hash: u32,
-    maps: *const CScopeMapMeasures,
-    lay: *const CScopeLayoutFull,
-    has_bb: bool,
-    bb: *const crate::f2::cube::abi::SiftScopeBaseBinsC,
-    err: &mut SiftErrBuf,
+    SiftPgW4PlanMapPutArgs {
+        plan,
+        ord,
+        meta_gen,
+        hash,
+        maps,
+        lay,
+        has_bb,
+        bb,
+        err,
+    }: SiftPgW4PlanMapPutArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            crate::host::sift_plan_scope_map_put(
-                plan.cast(),
+            crate::host::sift_plan_scope_map_put(crate::host::SiftPlanScopeMapPutArgs {
+                snap: plan.cast(),
                 ord,
                 meta_gen,
-                hash,
-                maps.cast(),
-                lay.cast(),
-                has_bb,
-                bb.cast(),
-            );
+                schema_hash: hash,
+                maps: maps.cast(),
+                dims: lay.cast(),
+                has_base_bins: has_bb,
+                base_bins: bb.cast(),
+            });
         })
     }
 }

@@ -509,17 +509,31 @@ pub(crate) unsafe fn sift_pg_spool_read_row<R>(
         access::sift_f2s_pg_spool_read(spool, row.cast(), core::mem::size_of::<R>() as u64, err)
     }
 }
+pub(crate) struct SiftPgPartWriteOneArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_gen: u64,
+    pub(crate) tag: u16,
+    pub(crate) flags: u16,
+    pub(crate) data: *const c_void,
+    pub(crate) len: u64,
+    pub(crate) fill: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
+    pub(crate) fill_arg: *mut c_void,
+    pub(crate) desc_out: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_part_write_one(
-    rel: *mut HostRel,
-    part_gen: u64,
-    tag: u16,
-    flags: u16,
-    data: *const c_void,
-    len: u64,
-    fill: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
-    fill_arg: *mut c_void,
-    desc_out: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftPgPartWriteOneArgs {
+        rel,
+        part_gen,
+        tag,
+        flags,
+        data,
+        len,
+        fill,
+        fill_arg,
+        desc_out,
+        err,
+    }: SiftPgPartWriteOneArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         access::sift_f2s_pg_xid_to_fxid(
@@ -538,15 +552,27 @@ pub(crate) unsafe fn sift_pg_part_write_one(
         )
     }
 }
+pub(crate) struct SiftPgPartWriteScopeArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) gen_id: u64,
+    pub(crate) secs: *const CSecInput,
+    pub(crate) nsec: i32,
+    pub(crate) nkeys: u32,
+    pub(crate) bulk_tail: bool,
+    pub(crate) desc_out: *mut CSiftPartDesc,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_part_write_scope(
-    rel: *mut HostRel,
-    gen_id: u64,
-    secs: *const CSecInput,
-    nsec: i32,
-    nkeys: u32,
-    bulk_tail: bool,
-    desc_out: *mut CSiftPartDesc,
-    err: &mut SiftErrBuf,
+    SiftPgPartWriteScopeArgs {
+        rel,
+        gen_id,
+        secs,
+        nsec,
+        nkeys,
+        bulk_tail,
+        desc_out,
+        err,
+    }: SiftPgPartWriteScopeArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         access::sift_f2s_pg_xid_to_fxid(

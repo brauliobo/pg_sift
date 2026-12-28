@@ -62,6 +62,7 @@ pub struct CShmErr {
     pub hint: *const c_char,
     pub msg: [u8; 96],
 }
+sift_pg_base::from_zeros!(CShmErr);
 /// C-ABI mirror of `SiftErrLatch` in `src/core/sift.h`.
 #[repr(C)]
 #[derive(Debug)]

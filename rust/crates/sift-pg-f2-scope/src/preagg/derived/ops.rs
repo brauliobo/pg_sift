@@ -4,10 +4,10 @@ use crate::preagg::derived::epochs::SiftDerivedEpoch;
 use core::ffi::c_int;
 use core::mem::size_of;
 use sift_f2_derived::dir_codec::{
-    TailExtent, batch_tail_meta_need, claim_worker_cap, compute_tree_shape_levels,
-    compute_unchanged_source_gens, fence_compare, filter_retained_previous_gens,
-    least_loaded_worker, next_tail_shrink_cut, part_hi_block, plan_split_claims, take_tail_extents,
-    v3_branch_bsearch,
+    BatchTailMetaNeedArgs, TailExtent, batch_tail_meta_need, claim_worker_cap,
+    compute_tree_shape_levels, compute_unchanged_source_gens, fence_compare,
+    filter_retained_previous_gens, least_loaded_worker, next_tail_shrink_cut, part_hi_block,
+    plan_split_claims, take_tail_extents, v3_branch_bsearch,
 };
 use sift_f2_derived::record::DerivedRecord;
 pub use sift_f2_part::extlist::SiftExtent as SiftExtentC;
@@ -74,7 +74,7 @@ pub(crate) fn sift_rs_derived_v3_branch_bsearch(
     let _nu = n.max(0) as usize;
     let (raw, o) = (entries, &mut *out_idx);
     let wire: Vec<WireBranchEntry> = raw.iter().copied().map(to_wire_branch).collect();
-    *o = v3_branch_bsearch(&wire, src_gen, granule).map_or(-1, |idx| idx as c_int);
+    *o = v3_branch_bsearch(&wire, src_gen, granule).map_or(-1, |idx| idx as i32);
     Ok(())
 }
 pub(crate) fn sift_rs_derived_fence_compare(
@@ -95,7 +95,7 @@ pub(crate) fn sift_rs_derived_least_loaded(
     out_idx: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let (sl, o) = (loads, &mut *out_idx);
-    *o = least_loaded_worker(sl) as c_int;
+    *o = least_loaded_worker(sl) as i32;
     Ok(())
 }
 pub(crate) fn sift_rs_derived_claim_worker_cap(
@@ -121,12 +121,12 @@ pub(crate) fn sift_rs_derived_plan_split_claims(
     let n = planned.len().min(claim_sl.len());
     for (dst, src) in claim_sl[..n].iter_mut().zip(planned.iter()) {
         *dst = SiftSplitClaimC {
-            owner: src.owner as c_int,
+            owner: src.owner as i32,
             first: src.first,
             end: src.end,
         };
     }
-    *on = n as c_int;
+    *on = n as i32;
     Ok(())
 }
 pub(crate) fn sift_rs_derived_tail_take_extents(
@@ -150,7 +150,7 @@ pub(crate) fn sift_rs_derived_tail_take_extents(
         .collect();
     let mut at = (*at_ref).max(0) as usize;
     let taken = take_tail_extents(&safe_to, &mut at, used_ref, want);
-    *at_ref = at as c_int;
+    *at_ref = at as i32;
     let n = taken.len().min(out_sl.len());
     for (dst, src) in out_sl[..n].iter_mut().zip(taken.iter()) {
         *dst = SiftExtentC {
@@ -158,7 +158,7 @@ pub(crate) fn sift_rs_derived_tail_take_extents(
             nblocks: src.nblocks,
         };
     }
-    *pnto_ref = n as c_int;
+    *pnto_ref = n as i32;
     Ok(())
 }
 pub(crate) fn sift_rs_derived_part_hi_block(
@@ -172,31 +172,44 @@ pub(crate) fn sift_rs_derived_part_hi_block(
     *o = part_hi_block(header_blk, stream_hi, pages);
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsDerivedBatchMetaNeedArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) total_extents: &'a0 [u32],
+    pub(crate) extents_off: &'a1 [u32],
+    pub(crate) inline_meta_len: &'a2 [u32],
+    pub(crate) nparts: c_int,
+    pub(crate) dir_meta: u32,
+    pub(crate) nto: u32,
+    pub(crate) page_payload: u32,
+    pub(crate) extent_size: u32,
+    pub(crate) extlist_cap: u32,
+    pub(crate) out_meta: &'a3 mut u32,
+}
 pub(crate) fn sift_rs_derived_batch_meta_need(
-    total_extents: &[u32],
-    extents_off: &[u32],
-    inline_meta_len: &[u32],
-    nparts: c_int,
-    dir_meta: u32,
-    nto: u32,
-    page_payload: u32,
-    extent_size: u32,
-    extlist_cap: u32,
-    out_meta: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let _np = nparts.max(0) as usize;
-    let (te, eo, im, om) = (total_extents, extents_off, inline_meta_len, &mut *out_meta);
-    *om = batch_tail_meta_need(
-        te,
-        eo,
-        im,
+    SiftRsDerivedBatchMetaNeedArgs {
+        total_extents,
+        extents_off,
+        inline_meta_len,
+        nparts,
         dir_meta,
         nto,
         page_payload,
         extent_size,
         extlist_cap,
-    );
+        out_meta,
+    }: SiftRsDerivedBatchMetaNeedArgs<'_, '_, '_, '_>,
+) -> Result<(), sift_host::SiftError> {
+    let _np = nparts.max(0) as usize;
+    let (te, eo, im, om) = (total_extents, extents_off, inline_meta_len, &mut *out_meta);
+    *om = batch_tail_meta_need(BatchTailMetaNeedArgs {
+        total_extents: te,
+        extents_off: eo,
+        inline_meta_len: im,
+        dir_meta,
+        nto,
+        page_payload,
+        extent_size,
+        extlist_cap,
+    });
     Ok(())
 }
 pub(crate) fn sift_rs_derived_next_tail_cut(
@@ -268,8 +281,8 @@ pub(crate) fn sift_rs_derived_filter_retained(
     let kept = filter_retained_previous_gens(cur, prev, ret, synthetic_base);
     let n = kept.len().min(out.len());
     for (dst, &idx) in out[..n].iter_mut().zip(kept.iter()) {
-        *dst = idx as c_int;
+        *dst = idx as i32;
     }
-    *on = n as c_int;
+    *on = n as i32;
     Ok(())
 }

@@ -118,4 +118,5 @@ pub struct DirShape {
     pub count: [c_int; GRANULE_DIR_LEVELS],
     pub offset: [c_int; GRANULE_DIR_LEVELS],
 }
+sift_pg_base::from_zeros!(DirShape);
 const _: () = assert!(size_of::<DirShape>() == 72);

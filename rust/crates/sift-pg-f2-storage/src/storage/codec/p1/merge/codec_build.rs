@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub(super) fn build_str_codec(
     sc: &mut CBuildSharedCodecs,
     m: &MergeColState,
@@ -24,7 +25,7 @@ pub(super) fn build_str_codec(
                 t,
                 m.str_p.as_ptr(),
                 m.str_len.as_ptr(),
-                m.str_p.len() as c_int,
+                m.str_p.len() as i32,
                 ptr::null_mut(),
             );
             let mut tmp = [0u8; 1024];
@@ -173,7 +174,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
             let nc = (f.ncols as usize).max(1);
             let mut mc: Vec<MergeColState> = (0..nc)
                 .map(|c| {
-                    let mut acc: CP1ColSummary = core::mem::zeroed();
+                    let mut acc: CP1ColSummary = FromZeros::new_zeroed();
                     acc.dict_max = SIFT_P1_GLOBAL_DICT_CAP as u32;
                     acc.dict_bytes_max = SIFT_P1_GLOBAL_BYTES_CAP as u32;
                     let (kind, hint, group1, astext) = if c < f.ncols as usize {
@@ -304,7 +305,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                         || (nd <= SIFT_PAG_DIST_BM_BITS as u32
                             && crate::host::sift_preagg_decl_distinct(
                                 f.spec.preagg_decl.cast(),
-                                c as c_int,
+                                c as i32,
                             ))
                 };
                 if m.kind == (SIFT_CELL_STR as u8) && m.astext && m.str_p.len() >= 64 && !skip_promo
@@ -335,7 +336,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     let mut ok = false;
                     sift_r3_p1_promo_infer_try(
                         &col_in,
-                        m.str_p.len() as c_int,
+                        m.str_p.len() as i32,
                         sc.promos.add(c),
                         &mut ok,
                     )?;
@@ -374,7 +375,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
             }
             if !preagg_rb.is_null() && (*preagg_rb).n >= 64 {
                 let prb = &mut *preagg_rb;
-                let mut cols: Vec<CColIn> = vec![core::mem::zeroed(); nc];
+                let mut cols: Vec<CColIn> = vec![FromZeros::new_zeroed(); nc];
                 let srows = sift_rowbuf_rows(prb, cols.as_mut_ptr(), &f.spec);
                 let gstart = [0i32, prb.n];
                 let mut sdicts_owned: Vec<Option<(Box<CR3DictEnc>, Vec<u32>)>> =
@@ -398,7 +399,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                         }
                         let mut dc = Box::new(*dptr);
                         dc.row_codes = rcodes.as_mut_ptr();
-                        dc.nrows = nv as c_int;
+                        dc.nrows = nv as i32;
                         sdicts_ptrs[c] = &*dc;
                         sdicts_owned[c] = Some((dc, rcodes));
                     }

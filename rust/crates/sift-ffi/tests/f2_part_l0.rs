@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
@@ -30,10 +28,12 @@ use sift_pg_f2_storage::storage::codec::cfilt::vert::sift_cf_for_vert;
 use sift_pg_f2_storage::storage::l0::delvec_wire::{
     sift_dv_cov_check_stream, sift_dvd_base_crc, sift_dvd_check_stream, sift_l0_slab_sum_ok,
 };
-use sift_pg_f2_storage::storage::l0::rdep::sift_rdep_encode_composite;
+use sift_pg_f2_storage::storage::l0::rdep::{
+    SiftRdepEncodeCompositeArgs, sift_rdep_encode_composite,
+};
 use sift_pg_f2_storage::storage::l0::rdep_read::{
-    SiftRdepBmCtx, sift_rdep_lookup_hash, sift_rdep_lookup_i64, sift_rdep_mark_bm,
-    sift_rdep_validate, sift_rdep_validate_header,
+    SiftRdepBmCtx, SiftRdepLookupHashArgs, sift_rdep_lookup_hash, sift_rdep_lookup_i64,
+    sift_rdep_mark_bm, sift_rdep_validate, sift_rdep_validate_header,
 };
 use sift_pg_f2_storage::storage::l0::rowbuf_reorder::{
     sift_rowbuf_drop_at, sift_rowbuf_drop_sub, sift_rowbuf_permute,
@@ -491,16 +491,16 @@ fn rdep_builder_validate_and_lookup_all_encodings() {
     let mut cbuf = [0i8; 64];
     // SAFETY: encodes composite key.
     let clen = unsafe {
-        sift_rdep_encode_composite(
-            b"alpha".as_ptr().cast(),
-            5,
-            b"beta".as_ptr().cast(),
-            4,
-            ptr::null(),
-            0,
-            cbuf.as_mut_ptr(),
-            64,
-        )
+        sift_rdep_encode_composite(SiftRdepEncodeCompositeArgs {
+            p0: b"alpha".as_ptr().cast(),
+            len0: 5,
+            p1: b"beta".as_ptr().cast(),
+            len1: 4,
+            p2: ptr::null(),
+            len2: 0,
+            dst: cbuf.as_mut_ptr(),
+            dst_cap: 64,
+        })
     };
     assert!(clen > 0);
     let mut got_slices = Vec::<u32>::new();
@@ -510,17 +510,17 @@ fn rdep_builder_validate_and_lookup_all_encodings() {
     }
     // SAFETY: valid lookup.
     assert!(unsafe {
-        sift_rdep_lookup_hash(
-            sec,
-            sec_len,
-            SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-            3,
-            0xBEEF,
-            cbuf.as_ptr(),
-            clen,
-            Some(push_slice),
-            (&mut got_slices as *mut Vec<u32>).cast(),
-        )
+        sift_rdep_lookup_hash(SiftRdepLookupHashArgs {
+            data: sec,
+            len: sec_len,
+            domain: SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+            binding_id: 3,
+            key_hash: 0xBEEF,
+            canon: cbuf.as_ptr(),
+            canon_len: clen,
+            cb: Some(push_slice),
+            arg: (&mut got_slices as *mut Vec<u32>).cast(),
+        })
     });
     assert_eq!(got_slices, vec![19]);
 }
@@ -571,8 +571,8 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
         SiftRowBuf {
             ncols: 2,
             kinds: kinds.as_mut_ptr(),
-            n: n as c_int,
-            max: n as c_int,
+            n: n as i32,
+            max: n as i32,
             tid: alloc_copy(&[100u64, 200, 300, 150]),
             xmin: alloc_copy(&[1u32, 2, 3, 4]),
             cmin: alloc_copy(&[0u32, 0, 0, 0]),

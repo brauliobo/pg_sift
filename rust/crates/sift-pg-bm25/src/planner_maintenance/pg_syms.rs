@@ -335,7 +335,7 @@ pub(crate) unsafe fn shm_mq_send(
     nowait: bool,
     force_flush: bool,
 ) -> c_int {
-    unsafe { crate::pg::server::shm_mq_send(mqh, nbytes, data, nowait, force_flush) as c_int }
+    unsafe { crate::pg::server::shm_mq_send(mqh, nbytes, data, nowait, force_flush) as i32 }
 }
 #[inline]
 pub(crate) unsafe fn shm_mq_receive(
@@ -344,7 +344,7 @@ pub(crate) unsafe fn shm_mq_receive(
     datap: *mut *mut c_void,
     nowait: bool,
 ) -> c_int {
-    unsafe { crate::pg::server::shm_mq_receive(mqh, nbytesp, datap, nowait) as c_int }
+    unsafe { crate::pg::server::shm_mq_receive(mqh, nbytesp, datap, nowait) as i32 }
 }
 #[inline]
 pub(crate) fn unpack_sql_state(sql_state: c_int) -> *mut c_char {

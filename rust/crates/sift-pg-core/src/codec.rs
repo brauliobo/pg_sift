@@ -25,6 +25,7 @@ pub struct SiftFsst {
     pub bucket: [SiftFsstBucket; FSST_BUCKETS],
     pub order: [u8; FSST_MAX_SYMBOLS],
 }
+sift_pg_base::from_zeros!(SiftFsst);
 #[inline]
 fn bucket_hash(prefix: u32) -> usize {
     (prefix.wrapping_mul(0x9E37_79B1) >> (32 - BUCKET_BITS)) as usize

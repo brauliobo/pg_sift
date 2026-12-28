@@ -3,6 +3,7 @@ use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_read_link_page_raw,
 };
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sift_host_derived_run_with_try_post(
     body: unsafe fn(*mut c_void),
@@ -98,7 +99,8 @@ use super::dir::{
     sift_host_derived_corrupt_blk, sift_spool_rewind, sift_spool_write,
 };
 use super::epochs::{
-    sift_derived_dir_write, sift_rs_derived_retire_records, sift_rs_derived_retirement_diff_build,
+    SiftDerivedDirWriteArgs, sift_derived_dir_write, sift_rs_derived_retire_records,
+    sift_rs_derived_retirement_diff_build,
 };
 use super::{CDerivedOutput, sift_derived_record_cmp};
 use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
@@ -116,11 +118,12 @@ use crate::host::{
 };
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use crate::preagg::derived::ledger::{
+    SiftRsDerivedCheckLegacyLinkHeaderArgs, SiftRsDerivedLedgerPublishMetaArgs,
     sift_rs_derived_check_legacy_link_header, sift_rs_derived_ledger_publish_meta,
 };
 use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
@@ -184,13 +187,14 @@ use crate::shared::CSiftManifestPublish as CManifestPublish;
 struct CXlogBuf {
     _raw: [u64; 10],
 }
+sift_pg_base::from_zeros!(CXlogBuf);
 const _: () = assert!(size_of::<CXlogBuf>() == 80);
 #[repr(C)]
 struct CScopePlanSynopsisBuf {
     _raw: [u64; 254],
 }
+sift_pg_base::from_zeros!(CScopePlanSynopsisBuf);
 const _: () = assert!(size_of::<CScopePlanSynopsisBuf>() == 2032);
-#[allow(clashing_extern_declarations)]
 use sift_pg_base::pg::externs::{sift_format_version, sift_format_write_ceiling};
 unsafe extern "C" {
     fn sift_manifest_publish_lock(index: *mut sift_abi::HostRel, mode: c_int) -> CManifestPublish;
@@ -248,16 +252,16 @@ unsafe fn check_legacy_header(
             .cast::<CDerivedLinkPageHdr>();
         let (hdr, mut ok) = (&*p, false);
         pg_global::result(|| {
-            sift_rs_derived_check_legacy_link_header(
-                page_used(page) as usize,
-                LINK_HEADER_SIZE,
-                LEGACY_RECORD_BYTES,
-                LINK_CAP,
-                hdr.n,
-                hdr.header.derived_state,
-                hdr.header.link_mode,
-                &mut ok,
-            )
+            sift_rs_derived_check_legacy_link_header(SiftRsDerivedCheckLegacyLinkHeaderArgs {
+                page_used: page_used(page) as usize,
+                link_header_size: LINK_HEADER_SIZE,
+                legacy_record_bytes: LEGACY_RECORD_BYTES,
+                link_cap: LINK_CAP,
+                n: hdr.n,
+                derived_state: hdr.header.derived_state,
+                link_mode: hdr.header.link_mode,
+                out_ok: &mut ok,
+            })
         });
         if !ok {
             sift_host_derived_corrupt_blk(
@@ -329,7 +333,7 @@ unsafe extern "C" fn legacy_read_page(
         if l.nblocks == 0 {
             l.header = ph.header;
         }
-        let max_blocks = (((r.count as usize) + LINK_CAP - 1) / LINK_CAP).max(1) as c_int;
+        let max_blocks = (((r.count as usize) + LINK_CAP - 1) / LINK_CAP).max(1) as i32;
         let hdr_same = core::slice::from_raw_parts(
             (&raw const ph.header).cast::<u8>(),
             size_of::<SiftDerivedLinkHeader>(),
@@ -338,7 +342,7 @@ unsafe extern "C" fn legacy_read_page(
             size_of::<SiftDerivedLinkHeader>(),
         );
         if l.nblocks >= max_blocks
-            || l.n + c_int::from(ph.n) > r.count as c_int
+            || l.n + c_int::from(ph.n) > r.count as i32
             || (ph.next != INVALID_BLOCK_NUMBER && usize::from(ph.n) != LINK_CAP)
             || !hdr_same
         {
@@ -426,7 +430,7 @@ pub(super) unsafe fn sift_host_derived_chain_read_full(
             ledger,
             count: n,
             _pad: 0,
-            last: MaybeUninit::zeroed().assume_init(),
+            last: FromZeros::new_zeroed(),
         };
         let spec = CChainReadSpec {
             what: c"the derived link ledger".as_ptr(),
@@ -445,7 +449,7 @@ pub(super) unsafe fn sift_host_derived_chain_read_full(
             sift_spool_rewind(l.input);
         }
         l.gens_valid = true;
-        if l.n != n as c_int {
+        if l.n != n as i32 {
             sift_host_derived_corrupt(
                 index,
                 c"The derived link ledger entry count disagrees with the metapage.".as_ptr(),
@@ -565,16 +569,16 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
         let has_diag = v3 && l.has_diag && sift_f24_ext_write_allowed();
         c.diff = sift_rs_derived_retirement_diff_build(ledger, previous);
         let blk = if directory {
-            sift_derived_dir_write(
+            sift_derived_dir_write(SiftDerivedDirWriteArgs {
                 index,
                 ledger,
                 previous,
                 pgen,
-                c.guard,
-                &mut blocks,
-                &mut nblocks,
-                c.below,
-            )
+                guard: c.guard,
+                blocks: &mut blocks,
+                nblocks: &mut nblocks,
+                below: c.below,
+            })
         } else {
             let mut w = LegacyLedgerWrite {
                 ledger,
@@ -583,7 +587,7 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
             };
             let spec = CChainSpec {
                 n: l.n.max(1),
-                cap: LINK_CAP as c_int,
+                cap: LINK_CAP as i32,
                 alloc: legacy_alloc_page,
                 alloc_arg: (&raw mut w).cast(),
                 fill: legacy_fill_page,
@@ -593,8 +597,8 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
         };
         let carry_syn =
             !c.reuse_syn && !is_scope && sift_preagg_cost_synopsis_may_carry(&*ledger, previous);
-        let mut synopsis = MaybeUninit::<SiftPreaggCostSynopsisC>::zeroed().assume_init();
-        let mut scope_syn = MaybeUninit::<CScopePlanSynopsisBuf>::zeroed().assume_init();
+        let mut synopsis = <SiftPreaggCostSynopsisC as FromZeros>::new_zeroed();
+        let mut scope_syn = <CScopePlanSynopsisBuf as FromZeros>::new_zeroed();
         let (mut has_synopsis, mut has_scope_syn) = (false, false);
         if !c.reuse_syn && !carry_syn {
             if is_scope {
@@ -625,7 +629,7 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
         }
         sift_host_derived_ledger_crash_and_phase(0, c.below != INVALID_BLOCK_NUMBER);
         c.publish = sift_manifest_publish_lock(index, 0);
-        let mut xlog = MaybeUninit::<CXlogBuf>::zeroed().assume_init();
+        let mut xlog = <CXlogBuf as FromZeros>::new_zeroed();
         let mut horizon = 0u64;
         let page = sift_host_derived_meta_xlog_begin(index, &mut xlog, &mut horizon);
         let meta = &mut *page.add(SIFT_PAGE_DATA_OFFSET).cast::<CColMetaPageData>();
@@ -661,25 +665,25 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
         let has_contrib = ledger_has_flag(&*ledger, SIFT_DERIVED_CONTRIB_NODE);
         let f25_ok = sift_f25_write_allowed();
         pg_global::result(|| {
-            sift_rs_derived_ledger_publish_meta(
-                &mut meta.compat_flags,
-                &mut meta.ro_compat_flags,
-                &mut meta.format_minor,
+            sift_rs_derived_ledger_publish_meta(SiftRsDerivedLedgerPublishMetaArgs {
+                compat_flags: &mut meta.compat_flags,
+                ro_compat_flags: &mut meta.ro_compat_flags,
+                format_minor: &mut meta.format_minor,
                 directory,
                 v3,
                 v4,
                 has_diag,
                 has_lookup_refs,
                 has_slices,
-                has_contrib,
-                l.header.link_mode,
-                l.corr_ack_seq,
-                l.next_slice_id,
-                l.links_base_rows,
-                l.scope_absorbed,
-                f25_ok,
-                f24_ok,
-            )
+                has_contrib_node: has_contrib,
+                link_mode: l.header.link_mode,
+                corr_ack_seq: l.corr_ack_seq,
+                next_slice_id: l.next_slice_id,
+                links_base_rows: l.links_base_rows,
+                scope_absorbed: l.scope_absorbed,
+                f25_write_allowed: f25_ok,
+                f24_write_allowed: f24_ok,
+            })
         });
         meta.derived_link_blk = blk;
         meta.nderived_links = l.n as u32;

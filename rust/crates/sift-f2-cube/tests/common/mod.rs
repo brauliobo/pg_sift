@@ -1,5 +1,3 @@
-#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
-
 use sift_alloc::{BudgetClass, MemPressure};
 use sift_host::{Host, RelHandle, SiftError, TrackerHandle};
 

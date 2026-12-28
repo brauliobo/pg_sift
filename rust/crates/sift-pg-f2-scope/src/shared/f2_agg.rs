@@ -57,6 +57,7 @@ pub struct CMapBindLayout {
     pub _pad0: [u8; 4],
     pub cube: [CSiftPreaggCubeDesc; crate::consts::SIFT_PREAGG_MAX_CUBES],
 }
+sift_pg_base::from_zeros!(CMapBindLayout);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapListBindCtx {
@@ -96,6 +97,7 @@ pub struct CMapTwoExtPlan {
     pub jexpr_elem_slot: *mut i8,
     pub _pad6: [u8; 32],
 }
+sift_pg_base::from_zeros!(CMapTwoExtPlan);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapReqLeaf {
@@ -178,6 +180,7 @@ pub struct CMapPredBind {
     pub nexc: c_int,
     pub _pad2: [u8; 4],
 }
+sift_pg_base::from_zeros!(CMapPredBind);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapBind {
@@ -221,6 +224,7 @@ pub struct CMapBind {
     pub cd_att_bloom: u64,
     pub cd_inputs: *const sift_abi::PgBitmapset,
 }
+sift_pg_base::from_zeros!(CMapBind);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapStoredPartCache {
@@ -570,6 +574,7 @@ pub struct CSiftPreaggStored {
     pub cd: *const c_void,
     pub cd_part_gen: u64,
 }
+sift_pg_base::from_zeros!(CSiftPreaggStored);
 /// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/scan/int.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -587,6 +592,7 @@ pub struct CSiftStoreQuals {
     pub _pad2: u32,
     pub rt: *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftStoreQuals);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggVisibleParts {
@@ -595,6 +601,7 @@ pub struct CSiftPreaggVisibleParts {
     pub nclean: c_int,
     pub nparts: c_int,
 }
+sift_pg_base::from_zeros!(CSiftPreaggVisibleParts);
 /// C-ABI mirror of `SiftPreaggVqual` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -621,9 +628,10 @@ pub struct CPreaggKeyDict {
     pub d: sift_pg_base::abi::sift_types::SiftGranuleDict,
     pub gen_id: u64,
 }
+sift_pg_base::from_zeros!(CPreaggKeyDict);
 impl CPreaggKeyDict {
     #[inline]
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self {
             d: sift_pg_base::abi::sift_types::SiftGranuleDict {
                 n: 0,

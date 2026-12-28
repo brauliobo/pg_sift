@@ -1,4 +1,6 @@
-use crate::f2::manifest::core_ext_vis::{sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_part};
+use crate::f2::manifest::core_ext_vis::{
+    SiftRsVisF2GranuleFilterArgs, sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_part,
+};
 use crate::f2::storage::abi::base::{
     CColDef, CPartDesc, CVariantExcSummary, SEC_TID_INDEX, SEC_VARIANT_EXC, SIFT_GDESC_SINGLE_XACT,
     pg_free,
@@ -22,13 +24,14 @@ use crate::f2::storage::test_sql::host::{
 use crate::host::sift_meta_memo_inval;
 use crate::host::{sift_rs_vis_begin, sift_vis_end};
 use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::caps::{SIFT_F24_PLANNER_COST_SYNOPSIS, SIFT_KNOWN_COMPAT_MASK};
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const F2T_PART_DESC_F21_FORMAT21: u32 = 1 << 8;
 const F2T_EXC_CLS_VALID: u16 = 1 << 15;
 use crate::f2::storage::abi::consts::{F2T_DV_MASK_WORDS, F2T_SOURCE_PAGE_PARTS};
@@ -38,6 +41,7 @@ pub(crate) struct CF2tSourcePage {
     pub n: u32,
     pub parts: [CSiftPartDesc; F2T_SOURCE_PAGE_PARTS],
 }
+sift_pg_base::from_zeros!(CF2tSourcePage);
 #[repr(C)]
 struct CF2tTidIndexEntry {
     tid_min: u64,
@@ -82,7 +86,7 @@ pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             let cur = sc.p[1];
             let (mut count, mut pages) = (0usize, 0i32);
             let mut depth;
-            let mut page: CF2tSourcePage = zeroed();
+            let mut page: CF2tSourcePage = FromZeros::new_zeroed();
             loop {
                 let mut nc = F2tCall::default().ptrs((
                     rel.raw(),
@@ -497,16 +501,16 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                                 (ti.tid_min, ti.tid_max)
                             };
                             let mut out_vis = 0u16;
-                            sift_rs_vis_f2_granule_filter(
-                                vis_ptr,
-                                guard_ptr.cast(),
+                            sift_rs_vis_f2_granule_filter(SiftRsVisF2GranuleFilterArgs {
+                                v: vis_ptr,
+                                g: guard_ptr.cast(),
                                 tid_min,
                                 tid_max,
                                 tids,
                                 nrows,
-                                sel.as_mut_ptr(),
-                                &mut out_vis,
-                            )?;
+                                sel: sel.as_mut_ptr(),
+                                out_left: &mut out_vis,
+                            })?;
                             visible += u64::from(out_vis);
                         }
                     }

@@ -98,24 +98,43 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut c_void, node: *mut c_void) {
         })
     };
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct CscanExplainRsArgs<'a0> {
+    pub(crate) node: *mut c_void,
+    pub(crate) pg_handles: *mut c_void,
+    pub(crate) ancestors: *mut c_void,
+    pub(crate) es: *mut sift_abi::PgExplainState,
+    pub(crate) mode: c_int,
+    pub(crate) k: i64,
+    pub(crate) ties: bool,
+    pub(crate) nattr_disp: c_int,
+    pub(crate) gated: bool,
+    pub(crate) gate: f64,
+    pub(crate) gate_to: f64,
+    pub(crate) secure: bool,
+    pub(crate) nsearches: i64,
+    pub(crate) nkeys: c_int,
+    pub(crate) kpasses: i64,
+    pub(crate) tot: &'a0 sift_bm25::planner_rules::CScanTotals,
+}
 pub(crate) unsafe fn cscan_explain_rs(
-    node: *mut c_void,
-    pg_handles: *mut c_void,
-    ancestors: *mut c_void,
-    es: *mut sift_abi::PgExplainState,
-    mode: c_int,
-    k: i64,
-    ties: bool,
-    nattr_disp: c_int,
-    gated: bool,
-    gate: f64,
-    gate_to: f64,
-    secure: bool,
-    nsearches: i64,
-    nkeys: c_int,
-    kpasses: i64,
-    tot: &sift_bm25::planner_rules::CScanTotals,
+    CscanExplainRsArgs {
+        node,
+        pg_handles,
+        ancestors,
+        es,
+        mode,
+        k,
+        ties,
+        nattr_disp,
+        gated,
+        gate,
+        gate_to,
+        secure,
+        nsearches,
+        nkeys,
+        kpasses,
+        tot,
+    }: CscanExplainRsArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -306,7 +325,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
             let mut a = Bm25aCall::new((pg_handles,)).ints([i64::from(semi_idx)]);
             let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_fb(19, &mut a, &mut eb), &eb);
-            let (roid, col, att) = (a.u[0] as u32, a.i[1] as c_int, a.i[2] as i16);
+            let (roid, col, att) = (a.u[0] as u32, a.i[1] as i32, a.i[2] as i16);
             let (es, snap, qcxt, qs, key) =
                 (a.p[1], a.p[2], a.p[3], a.p[4], a.p[5].cast::<c_char>());
             let mut set = ptr::null_mut();
@@ -372,7 +391,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
                     if vals.len() > max_set as usize {
                         nset = SIFT_SEMI_OVER;
                     } else {
-                        nset = vals.len() as c_int;
+                        nset = vals.len() as i32;
                         let buf = palloc(vals.len() * core::mem::size_of::<i64>()).cast::<i64>();
                         sift_pg_base::guard::write_slice(buf, vals.as_ref());
                         set = buf;
@@ -460,7 +479,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
                     }
                 }
                 if m > 0 {
-                    sift_query_parse_any(src, ln, m as c_int)
+                    sift_query_parse_any(src, ln, m as i32)
                 } else {
                     ptr::null_mut()
                 }
@@ -483,16 +502,29 @@ pub(crate) unsafe fn fb_bind_clause_rs(
         })
     }
 }
+pub(crate) struct FbScanOpRsArgs<'a0, 'a1, 'a2> {
+    pub(crate) op: c_int,
+    pub(crate) pg_handles: *mut c_void,
+    pub(crate) idx: c_int,
+    pub(crate) keep: bool,
+    pub(crate) score: f32,
+    pub(crate) max_score: f32,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) ptr_out: &'a1 mut *mut c_void,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn fb_scan_op_rs(
-    op: c_int,
-    pg_handles: *mut c_void,
-    idx: c_int,
-    keep: bool,
-    score: f32,
-    max_score: f32,
-    ok_out: &mut bool,
-    ptr_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
+    FbScanOpRsArgs {
+        op,
+        pg_handles,
+        idx,
+        keep,
+        score,
+        max_score,
+        ok_out,
+        ptr_out,
+        err,
+    }: FbScanOpRsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         if matches!(op, 0 | 1 | 2 | 4 | 6 | 9) {
@@ -545,16 +577,29 @@ pub(crate) unsafe fn fb_scan_op_rs(
         })
     }
 }
+pub(crate) struct FbPlanBuildRsArgs<'a0> {
+    pub(crate) root: *mut sift_abi::HostPlannerInfo,
+    pub(crate) rel: *mut sift_abi::HostRelOptInfo,
+    pub(crate) best: *mut c_void,
+    pub(crate) tlist: *mut PgList,
+    pub(crate) clauses: *mut PgList,
+    pub(crate) order: *const c_int,
+    pub(crate) bucket: *const u8,
+    pub(crate) n: c_int,
+    pub(crate) out_plan: &'a0 mut *mut c_void,
+}
 pub(crate) unsafe fn fb_plan_build_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    best: *mut c_void,
-    tlist: *mut PgList,
-    clauses: *mut PgList,
-    order: *const c_int,
-    bucket: *const u8,
-    n: c_int,
-    out_plan: &mut *mut c_void,
+    FbPlanBuildRsArgs {
+        root,
+        rel,
+        best,
+        tlist,
+        clauses,
+        order,
+        bucket,
+        n,
+        out_plan,
+    }: FbPlanBuildRsArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -590,9 +635,9 @@ pub(crate) unsafe fn fb_plan_build_rs(
                     let mut ix = a.u[0] as u32;
                     if ix == 0 && !a.p[5].is_null() {
                         ix = sift_rs_bm25a_fb_select_key_index(
-                            opt_slice(a.p[5].cast(), (a.i[1] as c_int).max(0) as usize),
-                            opt_slice(a.p[6].cast(), (a.i[1] as c_int).max(0) as usize),
-                            a.i[1] as c_int,
+                            opt_slice(a.p[5].cast(), (a.i[1] as i32).max(0) as usize),
+                            opt_slice(a.p[6].cast(), (a.i[1] as i32).max(0) as usize),
+                            a.i[1] as i32,
                         );
                         pfree(a.p[5]);
                         pfree(a.p[6]);
@@ -684,15 +729,27 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
         })
     }
 }
+pub(crate) struct CscanRankCheckHitRsArgs<'a0, 'a1> {
+    pub(crate) pg_handles: *mut c_void,
+    pub(crate) blk: u32,
+    pub(crate) off: u16,
+    pub(crate) score: f32,
+    pub(crate) max_score: f32,
+    pub(crate) late: bool,
+    pub(crate) kept_out: &'a0 mut bool,
+    pub(crate) slot_out: &'a1 mut *mut HostSlot,
+}
 pub(crate) unsafe fn cscan_rank_check_hit_rs(
-    pg_handles: *mut c_void,
-    blk: u32,
-    off: u16,
-    score: f32,
-    max_score: f32,
-    late: bool,
-    kept_out: &mut bool,
-    slot_out: &mut *mut HostSlot,
+    CscanRankCheckHitRsArgs {
+        pg_handles,
+        blk,
+        off,
+        score,
+        max_score,
+        late,
+        kept_out,
+        slot_out,
+    }: CscanRankCheckHitRsArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -711,20 +768,35 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct CscanVerifyLeafRsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) pg_handles: *mut c_void,
+    pub(crate) blk_io: &'a0 mut u32,
+    pub(crate) off_io: &'a1 mut u16,
+    pub(crate) wd: bool,
+    pub(crate) late: bool,
+    pub(crate) isc: bool,
+    pub(crate) vm_sb_io: &'a2 mut u32,
+    pub(crate) allvis: *mut u64,
+    pub(crate) _kept_only: bool,
+    pub(crate) ok_out: &'a3 mut bool,
+    pub(crate) doc_out: *mut *mut c_void,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 pub(crate) unsafe fn cscan_verify_leaf_rs(
-    pg_handles: *mut c_void,
-    blk_io: &mut u32,
-    off_io: &mut u16,
-    wd: bool,
-    late: bool,
-    isc: bool,
-    vm_sb_io: &mut u32,
-    allvis: *mut u64,
-    _kept_only: bool,
-    ok_out: &mut bool,
-    doc_out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
+    CscanVerifyLeafRsArgs {
+        pg_handles,
+        blk_io,
+        off_io,
+        wd,
+        late,
+        isc,
+        vm_sb_io,
+        allvis,
+        _kept_only,
+        ok_out,
+        doc_out,
+        err,
+    }: CscanVerifyLeafRsArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -805,7 +877,7 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
         let mut eb = SiftErrBuf::default();
         for i in 0..(h.nattr as usize) {
             let mut t = *src.add(i);
-            if (i as c_int) < h.nattr_base {
+            if (i as i32) < h.nattr_base {
                 let mut ev = Bm25aCall::new((pg_handles,));
                 ev.i = [2, i as i64, 0, 0, 0, 0];
                 check_st(bm25a_leaf_cscan(20, &mut ev, &mut eb), &eb);
@@ -815,7 +887,7 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
                     let pt = ev.u[1] as u32;
                     if t.op == SIFT_AT_IN || t.op == SIFT_AT_NOT_IN {
                         let (mut set, mut an) = (ptr::null_mut(), false);
-                        let lim = bm25a_limit(7, SIFT_SEMI_MAX_SET) as c_int;
+                        let lim = bm25a_limit(7, SIFT_SEMI_MAX_SET) as i32;
                         let kk = if isn {
                             0
                         } else {
@@ -826,7 +898,7 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
                             if !set.is_null() {
                                 pfree(set.cast());
                             }
-                            return (true, at, m as c_int);
+                            return (true, at, m as i32);
                         }
                         if t.op == SIFT_AT_NOT_IN && kk == 0 {
                             continue;
@@ -834,7 +906,7 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
                         t.set = set;
                         t.nset = kk;
                     } else if isn {
-                        return (true, at, m as c_int);
+                        return (true, at, m as i32);
                     } else {
                         t.v = attr_datum_rs(pt, d);
                     }
@@ -843,6 +915,6 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
             *at.add(m) = t;
             m += 1;
         }
-        (false, at, m as c_int)
+        (false, at, m as i32)
     }
 }

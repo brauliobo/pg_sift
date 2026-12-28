@@ -37,22 +37,39 @@ impl From<&CLineageSrcIn> for LineageSrcInput {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsXformCaptureGenericArgs {
+    pub(crate) inputs: *const u8,
+    pub(crate) stride: usize,
+    pub(crate) nold: c_int,
+    pub(crate) outputs: *const SiftPartDesc,
+    pub(crate) nnew: c_int,
+    pub(crate) pure_granule_order: bool,
+    pub(crate) dead_dropped: u64,
+    pub(crate) aborted_dropped: u64,
+    pub(crate) folded_deltas: bool,
+    pub(crate) flags_out: *mut u16,
+    pub(crate) srcs_out: *mut *mut CSiftTransformPart,
+    pub(crate) outs_out: *mut *mut CSiftTransformPart,
+    pub(crate) runs_out: *mut *mut CSiftTransformRun,
+    pub(crate) nruns_out: *mut u32,
+}
 pub(crate) unsafe fn sift_rs_xform_capture_generic(
-    inputs: *const u8,
-    stride: usize,
-    nold: c_int,
-    outputs: *const SiftPartDesc,
-    nnew: c_int,
-    pure_granule_order: bool,
-    dead_dropped: u64,
-    aborted_dropped: u64,
-    folded_deltas: bool,
-    flags_out: *mut u16,
-    srcs_out: *mut *mut CSiftTransformPart,
-    outs_out: *mut *mut CSiftTransformPart,
-    runs_out: *mut *mut CSiftTransformRun,
-    nruns_out: *mut u32,
+    SiftRsXformCaptureGenericArgs {
+        inputs,
+        stride,
+        nold,
+        outputs,
+        nnew,
+        pure_granule_order,
+        dead_dropped,
+        aborted_dropped,
+        folded_deltas,
+        flags_out,
+        srcs_out,
+        outs_out,
+        runs_out,
+        nruns_out,
+    }: SiftRsXformCaptureGenericArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let to_in = |d: &SiftPartDesc| GenericDraftPartIn {

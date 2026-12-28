@@ -21,6 +21,7 @@ use crate::try_status;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 pub const SPC_AM: usize = 0;
 pub const SPC_RELATION_BLOCKS: usize = 1;
 pub const SPC_HIGH_WATER: usize = 2;
@@ -71,7 +72,7 @@ impl Default for CApiRel {
 pub use sift_pg_base::abi::engine::CApiSpace;
 #[inline]
 fn zero_maintain_result() -> CMaintainResult {
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }
 #[inline]
 pub const fn api_am_is_derived(am: u32) -> bool {
@@ -163,7 +164,7 @@ pub extern "C" fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_ch
     if shrink_blocked == SIFT_SHRINK_OPEN {
         ptr::null()
     } else {
-        sift_sql_host_shrink_block_name(shrink_blocked as c_int)
+        sift_sql_host_shrink_block_name(shrink_blocked as i32)
     }
 }
 pub unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool) {

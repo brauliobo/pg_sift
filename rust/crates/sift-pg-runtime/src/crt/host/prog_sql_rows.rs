@@ -59,9 +59,9 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
             pg::sift_crt_pg_progress_open(u64::from(relid), inputs.as_mut_ptr().cast(), result, err)
         }));
         let st = (|| -> SiftStatus {
-            let phase_id = super::pg::sift_crt_pg_agg_phase() as c_int;
-            let res_id = super::pg::sift_crt_pg_agg_resource() as c_int;
-            if count < 0 || count > (PROGRESS_HISTORY as c_int) + 1 {
+            let phase_id = super::pg::sift_crt_pg_agg_phase() as i32;
+            let res_id = super::pg::sift_crt_pg_agg_resource() as i32;
+            if count < 0 || count > (PROGRESS_HISTORY as i32) + 1 {
                 return set_pg_err(
                     err,
                     ERRCODE_INVALID_PARAM,

@@ -496,16 +496,16 @@ pub(super) unsafe fn bind_quals_and_dims(
     let mut npred_i = 0i64;
     let mut ok_q = false;
     crate::check_status(unsafe {
-        bind_index_quals(
-            tp.index.cast(),
-            heap.cast(),
-            tp.inner_spec.cast_mut().cast(),
-            nkeys,
-            p_arr.as_mut_ptr(),
-            &mut npred_i,
-            &mut ok_q,
+        bind_index_quals(crate::scope::leaf::entity_probe::BindIndexQualsArgs {
+            a0: tp.index.cast(),
+            b0: heap.cast(),
+            d0: tp.inner_spec.cast_mut().cast(),
+            i0: nkeys,
+            p_out: p_arr.as_mut_ptr(),
+            i_out: &mut npred_i,
+            b_out: &mut ok_q,
             err,
-        )
+        })
     })?;
     if !ok_q {
         return Ok(false);
@@ -530,14 +530,16 @@ pub(super) unsafe fn bind_quals_and_dims(
             let mut ex_ok = false;
             crate::check_status(unsafe {
                 excluded_column_supported(
-                    tp.index.cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    tp.ord,
-                    attno,
-                    &mut ex_ok,
-                    err,
+                    crate::scope::leaf::entity_probe::ExcludedColumnSupportedArgs {
+                        a0: tp.index.cast(),
+                        b0: ptr::null_mut(),
+                        c0: ptr::null_mut(),
+                        d0: ptr::null_mut(),
+                        i0: tp.ord,
+                        i1: attno,
+                        b_out: &mut ex_ok,
+                        err,
+                    },
                 )
             })?;
             if ex_ok {

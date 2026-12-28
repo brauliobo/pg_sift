@@ -15,7 +15,7 @@ use crate::abi::win_topn::{
 };
 pub use crate::consts::FMGR_INFO_SIZE;
 use crate::consts::INT8OID;
-use crate::gpu::query_api::{sift_agg_gpu_end, sift_agg_gpu_topn};
+use crate::gpu::query_api::{SiftAggGpuTopnArgs, sift_agg_gpu_end, sift_agg_gpu_topn};
 use crate::host::sift_tourn_fits;
 use crate::host::{
     sift_agg_rel_open, sift_agg_source_close, sift_agg_source_enter, sift_agg_source_open,
@@ -45,6 +45,7 @@ use sift_host::SiftError;
 pub use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 unsafe fn tournament_rows(params: *mut c_void, spec: &CSiftAggTopNSpec, rows: *mut u64) -> bool {
     let (mut limit, mut offset) = (0i64, 0i64);
     unsafe {
@@ -171,7 +172,7 @@ pub unsafe fn topn_release(st: &mut TopNState) -> Result<(), SiftError> {
             c_try(|| MemoryContextDelete(cx))?;
         }
         st.resources = ptr::null_mut();
-        st.src = core::mem::zeroed();
+        st.src = FromZeros::new_zeroed();
         st.ran = false;
         st.npayload = 0;
         Ok(())
@@ -395,7 +396,7 @@ unsafe fn topn_sort_rows(
                 sift_bsort_set_bound(st.sort.cast(), bound);
             }
         }
-        let mut b: CSiftAggBatch = core::mem::zeroed();
+        let mut b: CSiftAggBatch = FromZeros::new_zeroed();
         let next_fn = (*st.sort_src).next.unwrap_or_else(|| unreachable!());
         let ss = st.sort_src;
         let mut isf = [0u64; 4];
@@ -536,18 +537,18 @@ unsafe fn topn_device(
         };
         let ordered = sift_agg_topn_leading_key_ordered(st.spec);
         let taken = c_try(|| {
-            sift_agg_gpu_topn(
-                st.spec.cast(),
+            sift_agg_gpu_topn(SiftAggGpuTopnArgs {
+                spec: st.spec.cast(),
                 inp,
-                st.quals,
+                quals: st.quals,
                 heap,
                 index,
                 snap,
-                ordered,
-                st.cx,
-                &raw mut st.gpu,
-                &mut dev,
-            )
+                prunable: ordered,
+                cx: st.cx,
+                gpu: &raw mut st.gpu,
+                dev: &mut dev,
+            })
         });
         let _ = c_try(|| table_close(heap, 0));
         if taken? {
@@ -584,7 +585,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
         let params: *mut c_void = u64_p(csf[7]);
         let instr = csf[8] != 0;
         let spec = st.spec;
-        let mut inp: CSiftAggInput = core::mem::zeroed();
+        let mut inp: CSiftAggInput = FromZeros::new_zeroed();
         let source = c_try(|| {
             sift_agg_source_open((*spec).indexoid, (*spec).is_table, 1, (&raw mut inp).cast())
         })?;

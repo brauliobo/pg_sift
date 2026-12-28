@@ -352,7 +352,7 @@ pub use sift_pg_base::pg::externs::{
 };
 #[inline]
 pub unsafe fn pg_list_len(list: *const PgList) -> c_int {
-    unsafe { sift_pg_sys::pg_list_len(list.cast()) as c_int }
+    unsafe { sift_pg_sys::pg_list_len(list.cast()) as i32 }
 }
 #[inline]
 pub unsafe fn pg_list_nth(list: *const PgList, index: c_int) -> *mut c_void {

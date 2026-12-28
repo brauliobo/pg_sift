@@ -112,12 +112,7 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
         };
         let res = (|| -> Result<(), sift_host::SiftError> {
             sift_f2d_gran_chunk_put_int_try(
-                &mut inner,
-                &t_col,
-                nt as c_int,
-                nt as c_int,
-                &mut iref,
-                opt,
+                &mut inner, &t_col, nt as i32, nt as i32, &mut iref, opt,
             )?;
             let hdr = [xrank.len() as u32, u32::from(iref.enc)];
             let mut aeb = SiftErrBuf::default();
@@ -252,7 +247,7 @@ pub unsafe fn sift_rs_promo_strs(
                 ));
             }
             b = b.add(xbytes_aligned);
-            let nt = cr.nnonnull - (nx as c_int);
+            let nt = cr.nnonnull - (nx as i32);
             let iref = CChunkRef {
                 off: 0,
                 len: 0,
@@ -288,12 +283,7 @@ pub unsafe fn sift_rs_promo_strs(
             if arena.is_null() {
                 return Err(oom_err());
             }
-            sift_f2d_gran_chunk_ints_try(
-                &ic,
-                k0 - (x0 as c_int),
-                k1 - (x1 as c_int),
-                tv.as_mut_ptr(),
-            )?;
+            sift_f2d_gran_chunk_ints_try(&ic, k0 - (x0 as i32), k1 - (x1 as i32), tv.as_mut_ptr())?;
             let (mut xi, mut ti) = (x0, 0usize);
             for r in k0..k1 {
                 let dst = (r - k0) as usize;

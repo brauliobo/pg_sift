@@ -48,17 +48,17 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
             crate::crt::test::checked(s1.call(err))?;
             let mut s2 = pg_leaf!(TestRelation; n0: 24);
             crate::crt::test::checked(s2.call(err))?;
-            sift_live2_write(
-                wt.cast(),
-                l.generation,
+            sift_live2_write(SiftLive2WriteArgs {
+                wt: wt.cast(),
+                generation: l.generation,
                 nsb,
-                4200,
-                s1.p0,
-                s2.p0,
-                false,
-                &mut l.first,
-                &mut l.npages,
-            );
+                nslots: 4200,
+                regions: s1.p0,
+                rows: s2.p0,
+                fields: false,
+                first: &mut l.first,
+                npages: &mut l.npages,
+            });
         } else {
             sift_live_write(
                 wt.cast(),
@@ -239,17 +239,17 @@ pub(super) fn run_test_seghdr(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
     let mut buf = INVALID_BUFFER;
     let mut _p = ptr::null_mut();
     let mut cond = false;
-    let st = read_buf_op(
-        idx.cast(),
-        hdr_blk,
-        0,
-        INVALID_BUFFER,
-        PG_BUF_SHARE,
-        &mut buf,
-        &mut _p,
-        &mut cond,
+    let st = read_buf_op(ReadBufOpArgs {
+        rel: idx.cast(),
+        blk: hdr_blk,
+        read_kind: 0,
+        old_buf: INVALID_BUFFER,
+        lock_mode: PG_BUF_SHARE,
+        buf_out: &mut buf,
+        page_out: &mut _p,
+        cond_ok: &mut cond,
         err,
-    );
+    });
     if !st.is_ok() {
         maint_unlock(idx.cast(), false);
         let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);

@@ -9,6 +9,7 @@ use sift_abi::col::{
     SIFT_COL_CMP_SUFFIX,
 };
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::shred::{sift_like_find, sift_like_needle_borrow};
 const DICT_SORT_AFTER: u32 = 16;
 const DICT_SORT_AFTER_SHARED: u32 = 1;
@@ -126,7 +127,7 @@ pub unsafe fn sift_csorted_range(
                     let m = lo + (hi - lo) / 2;
                     let mut len = 0u32;
                     let p = (sr.str_fn)(sr.ctx, m, &mut len);
-                    if sift_cstr_matches(SIFT_COL_CMP_PREFIX as c_int, p, len, c) {
+                    if sift_cstr_matches(SIFT_COL_CMP_PREFIX as i32, p, len, c) {
                         lo = m + 1;
                     } else {
                         hi = m;
@@ -202,14 +203,13 @@ pub unsafe extern "C" fn sift_cstrs_contains(
         let fold = op as u32 == SIFT_COL_CMP_ICONTAINS;
         let needle_bytes = opt_slice(c0.as_str_ptr(), c0.len as usize);
         let mut needle_buf = needle_bytes.to_vec();
-        let mut nd = core::mem::MaybeUninit::zeroed();
+        let mut nd = FromZeros::new_zeroed();
         sift_like_needle_borrow(
-            nd.as_mut_ptr(),
+            &raw mut nd,
             needle_buf.as_mut_ptr(),
             needle_buf.len() as u32,
             fold,
         );
-        let nd = nd.assume_init();
         let mut scratch = Vec::new();
         let (c1, c2) = if nvals >= 3 {
             let v1 = &*c.add(1);
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_cdict_match(
         let dr = &mut *d;
         let nw = (dr.n as usize).div_ceil(64);
         if op as u32 == SIFT_COL_CMP_NOTCONTAINS {
-            let count = sift_cdict_match(d, SIFT_COL_CMP_CONTAINS as c_int, c, nvals, lut);
+            let count = sift_cdict_match(d, SIFT_COL_CMP_CONTAINS as i32, c, nvals, lut);
             let words = core::slice::from_raw_parts_mut(lut, nw);
             for w in words.iter_mut() {
                 *w = !*w;

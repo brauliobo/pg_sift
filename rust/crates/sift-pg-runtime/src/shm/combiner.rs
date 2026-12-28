@@ -517,15 +517,27 @@ unsafe fn cancel_lead(a: &CCombArena, q: *mut c_void, slot: *mut CCombHdr, idx: 
         }
     }
 }
-unsafe fn park(
-    a: &CCombArena,
+struct ParkArgs<'a0, 'a1> {
+    a: &'a0 CCombArena,
     q: *mut c_void,
-    ops: &CCombOps,
+    ops: &'a1 CCombOps,
     ctx: *mut c_void,
     req: *mut CCombHdr,
     used: usize,
     idx: u32,
     saved_err: *mut *mut sift_abi::PgErrorData,
+}
+unsafe fn park(
+    ParkArgs {
+        a,
+        q,
+        ops,
+        ctx,
+        req,
+        used,
+        idx,
+        saved_err,
+    }: ParkArgs<'_, '_>,
 ) -> Option<u32> {
     unsafe {
         let qv = qview(q);
@@ -595,15 +607,27 @@ fn lock_for_lead(qv: &CCombQueueView) -> bool {
         }
     }
 }
+pub(crate) struct SiftRsCombSubmitArgs<'a0> {
+    pub(crate) a: *const CCombArena,
+    pub(crate) q: *mut c_void,
+    pub(crate) ops: &'a0 CCombOps,
+    pub(crate) ctx: *mut c_void,
+    pub(crate) req: *mut CCombHdr,
+    pub(crate) used: usize,
+    pub(crate) force_lead: bool,
+    pub(crate) saved_err: *mut *mut sift_abi::PgErrorData,
+}
 pub(crate) unsafe fn sift_rs_comb_submit(
-    a: *const CCombArena,
-    q: *mut c_void,
-    ops: &CCombOps,
-    ctx: *mut c_void,
-    req: *mut CCombHdr,
-    used: usize,
-    force_lead: bool,
-    saved_err: *mut *mut sift_abi::PgErrorData,
+    SiftRsCombSubmitArgs {
+        a,
+        q,
+        ops,
+        ctx,
+        req,
+        used,
+        force_lead,
+        saved_err,
+    }: SiftRsCombSubmitArgs<'_>,
 ) -> i32 {
     unsafe {
         let (arena, ops_ref) = (&*a, ops);
@@ -642,7 +666,16 @@ pub(crate) unsafe fn sift_rs_comb_submit(
         }
         let (uidx, mut retries) = (idx as u32, 0i32);
         loop {
-            let Some(state) = park(arena, q, ops_ref, ctx, req, used, uidx, saved_err) else {
+            let Some(state) = park(ParkArgs {
+                a: arena,
+                q,
+                ops: ops_ref,
+                ctx,
+                req,
+                used,
+                idx: uidx,
+                saved_err,
+            }) else {
                 return COMB_SUBMIT_ERROR;
             };
             if state != SIFT_COMB_RETRY {

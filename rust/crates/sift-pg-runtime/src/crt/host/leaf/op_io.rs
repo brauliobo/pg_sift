@@ -138,7 +138,7 @@ unsafe fn sr_walk_range(
                 read_stream_end(s);
                 return st;
             }
-            let buf = na_i0 as c_int;
+            let buf = na_i0 as i32;
             if buf == INVALID_BUFFER {
                 break;
             }
@@ -161,7 +161,7 @@ pub(crate) unsafe fn wt_begin(
 ) -> SiftStatus {
     unsafe {
         let index = a_p0;
-        let mode = a_i0 as c_int;
+        let mode = a_i0 as i32;
         let mut pa_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_alloc_zero(
             ptr::null_mut(),
@@ -427,8 +427,8 @@ pub(crate) unsafe fn wt_finish_layout(
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
         *wt.meta.as_mut_ptr().add(52).cast::<u32>() = wt.next;
-        let mut meta_pg = common::AlignedPage::zeroed();
-        let mut dir_pg = common::AlignedPage::zeroed();
+        let mut meta_pg = common::AlignedPage::zero();
+        let mut dir_pg = common::AlignedPage::zero();
         wt_fill_layout_pages(wt, meta_pg.0.as_mut_ptr(), dir_pg.0.as_mut_ptr());
         pg::sift_crt_pg_reserve_blocks(
             wt.index.cast(),
@@ -508,7 +508,7 @@ pub(crate) unsafe fn wt_store_update_rel(
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
         let (ptr_e, n_e) = if !a_p1.is_null() {
-            (a_p1, a_i0 as c_int)
+            (a_p1, a_i0 as i32)
         } else {
             (wt.taken.cast(), wt.ntaken)
         };

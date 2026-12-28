@@ -1,5 +1,6 @@
 use super::*;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn need_with_flags(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
     let mut need = crate::f2::cube::delta::need_all_mask();
@@ -35,18 +36,42 @@ pub(crate) unsafe fn scube_read_slice(
         )
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aScubeReadNeedsArgs {
+    pub s: *const crate::cube::abi::SiftScopeSectionC,
+    pub off: u64,
+    pub len: u32,
+    pub distinct: bool,
+    pub dim_bins: bool,
+    pub a: *mut SiftScopeCubeAccC,
+    pub ok_out: *mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scube_read_needs(
-    s: *const crate::cube::abi::SiftScopeSectionC,
-    off: u64,
-    len: u32,
-    distinct: bool,
-    dim_bins: bool,
-    a: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScubeReadNeedsArgs {
+        s,
+        off,
+        len,
+        distinct,
+        dim_bins,
+        a,
+        ok_out,
+        err,
+    }: SiftRsF2aScubeReadNeedsArgs,
 ) -> SiftStatus {
     let need = need_with_flags(distinct, dim_bins);
-    unsafe { sift_rs_f2a_scube_read_ext(ptr::null(), s, off, len, need, a, ok_out, err) }
+    unsafe {
+        sift_rs_f2a_scube_read_ext(SiftRsF2aScubeReadExtArgs {
+            m: ptr::null(),
+            s,
+            off,
+            len,
+            need,
+            a,
+            ok_out,
+            err,
+        })
+    }
 }
 #[cfg(feature = "host-pg")]
 pub unsafe extern "C" fn sift_scube_read(
@@ -95,10 +120,10 @@ fn get_leaf_nn(
     unsafe {
         let mut c = WireCurC::from_raw(p, len as usize);
         let (mut shape, mut rem) = (SiftScopeShapeC::default(), meas_mask);
-        let mut tmp = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut tmp: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let tmp = {
-            (*tmp.as_mut_ptr()).row_count = h.row_count;
-            tmp.assume_init_mut()
+            (*&raw mut tmp).row_count = h.row_count;
+            &mut tmp
         };
         if (h.flags & SIFT_SCUBE_COMPACT) != 0 {
             get_time_compact(
@@ -147,16 +172,30 @@ fn get_leaf_nn(
         !c.bad
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aScubeReadLeafNnArgs<'a0, 'a1, 'a2, 'a3> {
+    pub p: *const c_char,
+    pub len: u32,
+    pub meas_mask: SiftMeasMaskC,
+    pub row_count_out: &'a0 mut u64,
+    pub nnull_out: *mut u64,
+    pub zflags_out: *mut u16,
+    pub nmeas_out: &'a1 mut u16,
+    pub ok_out: &'a2 mut bool,
+    pub err: &'a3 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
-    p: *const c_char,
-    len: u32,
-    meas_mask: SiftMeasMaskC,
-    row_count_out: &mut u64,
-    nnull_out: *mut u64,
-    zflags_out: *mut u16,
-    nmeas_out: &mut u16,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScubeReadLeafNnArgs {
+        p,
+        len,
+        meas_mask,
+        row_count_out,
+        nnull_out,
+        zflags_out,
+        nmeas_out,
+        ok_out,
+        err,
+    }: SiftRsF2aScubeReadLeafNnArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let sec = SiftScopeSectionC {

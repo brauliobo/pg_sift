@@ -7,8 +7,9 @@ use crate::bm25::SiftSegEntry;
 use crate::common::host_out;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{
-    SiftScopeFillHeadC, sift_rs_scope_fill_begin, sift_rs_scope_fill_end,
-    sift_rs_scope_fill_expand, sift_scope_fill_stamps, sift_scope_stamp_older,
+    SiftRsScopeFillExpandArgs, SiftScopeFillHeadC, sift_rs_scope_fill_begin,
+    sift_rs_scope_fill_end, sift_rs_scope_fill_expand, sift_scope_fill_stamps,
+    sift_scope_stamp_older,
 };
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
 use core::ffi::{c_int, c_void};
@@ -25,10 +26,11 @@ unsafe extern "C" {
     static sift_test_scope_sample_blocks: c_int;
 }
 use crate::conn::pg::dispatch::{
-    sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put,
-    sift_r3_pg_prng_range, sift_r3_pg_prng_seed, sift_r3_scope_carry_info,
-    sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info, sift_r3_scope_sample_check_refuse,
-    sift_r3_scope_sample_close, sift_r3_scope_sample_open, sift_r3_scope_sample_run,
+    SiftR3ScopeSampleCheckRefuseArgs, SiftR3ScopeSampleRunArgs, sift_r3_dir_read_full,
+    sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put, sift_r3_pg_prng_range,
+    sift_r3_pg_prng_seed, sift_r3_scope_carry_info, sift_r3_scope_dir_update_put,
+    sift_r3_scope_precheck_info, sift_r3_scope_sample_check_refuse, sift_r3_scope_sample_close,
+    sift_r3_scope_sample_open, sift_r3_scope_sample_run,
 };
 fn has_entities(segs: &[SiftSegEntry]) -> bool {
     segs.iter()
@@ -41,7 +43,7 @@ unsafe fn lowered(
     s: usize,
 ) -> ([SiftConnStampC; SIFT_SCOPE_JOURNALS], bool) {
     let mut now = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-    unsafe { sift_r3_meta_floor_get(meta, s as c_int, now.as_mut_ptr()) };
+    unsafe { sift_r3_meta_floor_get(meta, s as i32, now.as_mut_ptr()) };
     let mut out = now;
     let nj = mine.nj[s] as usize;
     if !entities {
@@ -78,7 +80,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
         let mr = &*mine;
         for s in 0..(mr.n as usize) {
             let (next, _) = lowered(meta, entities, mr, s);
-            sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr());
+            sift_r3_meta_floor_put(meta, s as i32, next.as_ptr());
         }
     }
 }
@@ -92,7 +94,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
             let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
             let nj = fr.nj[s] as usize;
             next[..nj].copy_from_slice(&fr.stamp[s][..nj]);
-            sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr());
+            sift_r3_meta_floor_put(meta, s as i32, next.as_ptr());
         }
     }
 }
@@ -161,7 +163,7 @@ pub unsafe fn sift_scope_floor_raise(
             let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
             let nj = mr.nj[s] as usize;
             next[..nj].copy_from_slice(&mr.stamp[s][..nj]);
-            sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr());
+            sift_r3_meta_floor_put(meta, s as i32, next.as_ptr());
         }
     }
 }
@@ -226,7 +228,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
                 let sr = &*seg;
                 for s in 0..(fs.n as usize) {
                     for j in 0..(fs.nj[s] as usize) {
-                        let st = if (s as c_int) < sr.nscope && sr.scope_journals[s] == fs.nj[s] {
+                        let st = if (s as i32) < sr.nscope && sr.scope_journals[s] == fs.nj[s] {
                             sr.scope[s][j]
                         } else {
                             SiftConnStampC::default()
@@ -303,38 +305,38 @@ pub unsafe fn sift_rs_scope_precheck(
                             u64::from(nblocks - SCOPE_SAMPLE_RUN_BLOCKS),
                         ) as u32;
                         let nrows = host_out(0u32, |output, err| {
-                            sift_r3_scope_sample_run(
+                            sift_r3_scope_sample_run(SiftR3ScopeSampleRunArgs {
                                 fill,
-                                s as c_int,
+                                scope: s as i32,
                                 heap,
                                 index,
                                 snap,
-                                slot.cast(),
+                                slot: slot.cast(),
                                 start,
-                                SCOPE_SAMPLE_RUN_BLOCKS,
-                                &mut fk,
-                                &mut nulls,
-                                &mut fkcap,
-                                output,
+                                nblocks: SCOPE_SAMPLE_RUN_BLOCKS,
+                                fk: &mut fk,
+                                nulls: &mut nulls,
+                                cap: &mut fkcap,
+                                nrows_out: output,
                                 err,
-                            )
+                            })
                         })?;
                         crate::pg::error::check_interrupts()?;
                         if nrows == 0 {
                             continue;
                         }
                         let ent = sift_pg_base::guard::result_out(0u32, |output| {
-                            sift_rs_scope_fill_expand(
-                                fill,
-                                s as c_int,
+                            sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
+                                f: fill,
+                                scope: s as i32,
                                 fk,
                                 nulls,
                                 nrows,
-                                &mut row,
-                                &mut key,
-                                &mut rowcap,
-                                output,
-                            )
+                                row_out: &mut row,
+                                key_out: &mut key,
+                                cap_io: &mut rowcap,
+                                out_n: output,
+                            })
                         })?;
                         runs[n] = (nrows, ent);
                         rows_sum += f64::from(nrows);
@@ -351,17 +353,17 @@ pub unsafe fn sift_rs_scope_precheck(
                     }
                     let nf = n as f64;
                     let se = (resid / (nf * (nf - 1.0))).sqrt() / (rows_sum / nf);
-                    sift_r3_scope_sample_check_refuse(
+                    sift_r3_scope_sample_check_refuse(SiftR3ScopeSampleCheckRefuseArgs {
                         index,
-                        s as c_int,
+                        scope: s as i32,
                         ratio,
                         se,
-                        SCOPE_SAMPLE_SIGMAS,
-                        rows_sum,
-                        n as c_int,
-                        SCOPE_SAMPLE_RUN_BLOCKS,
+                        sigmas: SCOPE_SAMPLE_SIGMAS,
+                        rows: rows_sum,
+                        n: n as i32,
+                        run_blocks: SCOPE_SAMPLE_RUN_BLOCKS,
                         nblocks,
-                    )?;
+                    })?;
                 }
                 Ok(())
             })();

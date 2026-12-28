@@ -172,7 +172,7 @@ pub unsafe fn sift_agg_totals_begin(
         let mut infos = Vec::with_capacity(na);
         for j in 0..na {
             let mut info = CTotalsAggInfo::default();
-            crate::abi_readers::totals_spec_agg(spec, j as c_int, &mut info);
+            crate::abi_readers::totals_spec_agg(spec, j as i32, &mut info);
             let Some((kind, scale)) = agg_eligible(&info) else {
                 return ptr::null_mut();
             };
@@ -246,7 +246,7 @@ pub unsafe fn sift_agg_totals_begin(
                     return ptr::null_mut();
                 }
             }
-            *at.add(j) = k as c_int;
+            *at.add(j) = k as i32;
         }
         let nbind = tr.nleaf.max(1) as usize;
         tr.bind = host_alloc_in(
@@ -417,7 +417,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> bool {
             let stride = size_of::<CVariantExcSummary>() as u64;
             if !ep.is_null() && elen % stride == 0 {
                 t.exc = ep;
-                t.nexc = (elen / stride) as c_int;
+                t.nexc = (elen / stride) as i32;
             }
         }
         t.usable = true;

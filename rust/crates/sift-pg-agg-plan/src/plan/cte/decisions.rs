@@ -7,7 +7,8 @@ use sift_planner::{
     truth_passes_mask,
 };
 use sift_scope_plan::{
-    bin_band_arm_eff, bin_band_finalize, bin_band_remainder, marker_join_reason, scope_shape_reason,
+    BinBandFinalizeArgs, bin_band_arm_eff, bin_band_finalize, bin_band_remainder,
+    marker_join_reason, scope_shape_reason,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -213,27 +214,27 @@ pub unsafe fn sift_rs_f6_bin_band_arm_eff(pm: u8, map_mode: bool, seen: *mut u8)
 pub fn sift_rs_f6_bin_band_remainder(map_mode: bool, seen: u8) -> u8 {
     bin_band_remainder(map_mode, seen)
 }
+#[derive(Debug)]
+pub struct SiftRsF6BinBandFinalizeArgs<'a0, 'a1, 'a2, 'a3> {
+    pub nbin_bands: u32,
+    pub bin_qual_meas: i32,
+    pub bin_band_meas: i32,
+    pub bin_qual_mask: u8,
+    pub map_each: bool,
+    pub has_dim_usage: bool,
+    pub nlookups: i32,
+    pub has_distinct_agg: bool,
+    pub has_keys_col: bool,
+    pub map_agg_mask: u32,
+    pub agg_kinds: &'a0 [u32],
+    pub agg_fclauses: &'a1 [i32],
+    pub agg_attnos: &'a2 [i32],
+    pub naggs: u32,
+    pub band_masks: &'a3 mut [u8],
+}
 pub fn sift_rs_f6_bin_band_finalize(
-    nbin_bands: u32,
-    bin_qual_meas: i32,
-    bin_band_meas: i32,
-    bin_qual_mask: u8,
-    map_each: bool,
-    has_dim_usage: bool,
-    nlookups: i32,
-    has_distinct_agg: bool,
-    has_keys_col: bool,
-    map_agg_mask: u32,
-    agg_kinds: &[u32],
-    agg_fclauses: &[i32],
-    agg_attnos: &[i32],
-    naggs: u32,
-    band_masks: &mut [u8],
-) -> bool {
-    let (_n, nb) = (naggs as usize, nbin_bands as usize);
-    let (kinds, fclauses, attnos, masks) = (agg_kinds, agg_fclauses, agg_attnos, band_masks);
-    bin_band_finalize(
-        nb,
+    SiftRsF6BinBandFinalizeArgs {
+        nbin_bands,
         bin_qual_meas,
         bin_band_meas,
         bin_qual_mask,
@@ -243,11 +244,31 @@ pub fn sift_rs_f6_bin_band_finalize(
         has_distinct_agg,
         has_keys_col,
         map_agg_mask,
-        kinds,
-        fclauses,
-        attnos,
-        masks,
-    )
+        agg_kinds,
+        agg_fclauses,
+        agg_attnos,
+        naggs,
+        band_masks,
+    }: SiftRsF6BinBandFinalizeArgs<'_, '_, '_, '_>,
+) -> bool {
+    let (_n, nb) = (naggs as usize, nbin_bands as usize);
+    let (kinds, fclauses, attnos, masks) = (agg_kinds, agg_fclauses, agg_attnos, band_masks);
+    bin_band_finalize(BinBandFinalizeArgs {
+        nbin_bands: nb,
+        bin_qual_meas,
+        bin_band_meas,
+        bin_qual_mask,
+        map_each,
+        has_dim_usage,
+        nlookups,
+        has_distinct_agg,
+        has_keys_col,
+        map_agg_mask,
+        agg_kinds: kinds,
+        agg_fclauses: fclauses,
+        agg_attnos: attnos,
+        band_masks: masks,
+    })
 }
 pub fn sift_rs_f6_marker_join_reason(scope_enabled: bool, is_pushed_down: bool) -> *const c_char {
     match marker_join_reason(scope_enabled, is_pushed_down) {

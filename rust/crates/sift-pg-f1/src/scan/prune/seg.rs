@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn scan_keep_cached_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     preds: *const SiftColPredC,
@@ -115,7 +116,7 @@ unsafe fn prune_points_once(
                 } else {
                     num_test(src, def, preds, i, true, &mut t)?;
                 }
-                if scan_prune_point_impl(src, seg, c, i as c_int, pi.col, &t, c.ckeep)?
+                if scan_prune_point_impl(src, seg, c, i as i32, pi.col, &t, c.ckeep)?
                     && (*def).parent < 0
                 {
                     break;
@@ -138,9 +139,19 @@ unsafe fn prune_points_once(
                     lo[i] = t.lo;
                     hi[i] = t.hi;
                 }
-                prune_groups(
-                    src, seg, c, preds, npreds, &lo, &hi, &range, c.ckeep, &mut gdone,
-                )?;
+                let c_ckeep = c.ckeep;
+                prune_groups(crate::scan::prune::PruneGroupsArgs {
+                    src,
+                    seg,
+                    c,
+                    preds,
+                    npreds,
+                    lo: &lo,
+                    hi: &hi,
+                    range: &range,
+                    keep: c_ckeep,
+                    gdone: &mut gdone,
+                })?;
             }
             Ok(())
         })();
@@ -148,15 +159,27 @@ unsafe fn prune_points_once(
         res
     }
 }
-unsafe fn prune_new_words(
+struct PruneNewWordsArgs<'a0> {
     src: *mut crate::abi::src::SiftColSourceC,
-    c: &mut ColCursorC,
+    c: &'a0 mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: usize,
     zones: *const SiftColPruneC,
     nzones: usize,
     w0: u32,
     w1: u32,
+}
+unsafe fn prune_new_words(
+    PruneNewWordsArgs {
+        src,
+        c,
+        preds,
+        npreds,
+        zones,
+        nzones,
+        w0,
+        w1,
+    }: PruneNewWordsArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let seg = c.seg;
@@ -187,16 +210,29 @@ unsafe fn prune_new_words(
         Ok(())
     }
 }
+pub(crate) struct ScanPruneSegmentImplArgs<'a0> {
+    pub(crate) src: *mut crate::abi::src::SiftColSourceC,
+    pub(crate) c: &'a0 mut ColCursorC,
+    pub(crate) preds: *const SiftColPredC,
+    pub(crate) npreds: c_int,
+    pub(crate) zones: *const SiftColPruneC,
+    pub(crate) nzones: c_int,
+    pub(crate) sb_lo: u32,
+    pub(crate) sb_hi: u32,
+    pub(crate) cached: bool,
+}
 pub(crate) unsafe fn scan_prune_segment_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
-    c: &mut ColCursorC,
-    preds: *const SiftColPredC,
-    npreds: c_int,
-    zones: *const SiftColPruneC,
-    nzones: c_int,
-    sb_lo: u32,
-    sb_hi: u32,
-    cached: bool,
+    ScanPruneSegmentImplArgs {
+        src,
+        c,
+        preds,
+        npreds,
+        zones,
+        nzones,
+        sb_lo,
+        sb_hi,
+        cached,
+    }: ScanPruneSegmentImplArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let seg = c.seg;
@@ -250,12 +286,30 @@ pub(crate) unsafe fn scan_prune_segment_impl(
                         listed |= cseg_point_count(seg, col) > 0;
                     }
                     if listed {
-                        prune_new_words(src, c, preds, np, zones, nz, 0, nsb.div_ceil(64))?;
+                        prune_new_words(PruneNewWordsArgs {
+                            src,
+                            c,
+                            preds,
+                            npreds: np,
+                            zones,
+                            nzones: nz,
+                            w0: 0,
+                            w1: nsb.div_ceil(64),
+                        })?;
                     }
                     prune_points_once(src, seg, c, preds, np)?;
                 }
             }
-            prune_new_words(src, c, preds, np, zones, nz, ulo / 64, uhi.div_ceil(64))?;
+            prune_new_words(PruneNewWordsArgs {
+                src,
+                c,
+                preds,
+                npreds: np,
+                zones,
+                nzones: nz,
+                w0: ulo / 64,
+                w1: uhi.div_ceil(64),
+            })?;
             c.keep = c.ckeep;
             c.setcut = c.csetcut;
             return Ok(());
@@ -291,21 +345,43 @@ pub(crate) unsafe fn scan_prune_segment_impl(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsScanPruneSegmentArgs<'a0> {
+    pub src: *mut crate::abi::src::SiftColSourceC,
+    pub c: &'a0 mut ColCursorC,
+    pub preds: *const SiftColPredC,
+    pub npreds: c_int,
+    pub zones: *const SiftColPruneC,
+    pub nzones: c_int,
+    pub sb_lo: u32,
+    pub sb_hi: u32,
+    pub cached: bool,
+}
 pub unsafe fn sift_rs_scan_prune_segment(
-    src: *mut crate::abi::src::SiftColSourceC,
-    c: &mut ColCursorC,
-    preds: *const SiftColPredC,
-    npreds: c_int,
-    zones: *const SiftColPruneC,
-    nzones: c_int,
-    sb_lo: u32,
-    sb_hi: u32,
-    cached: bool,
+    SiftRsScanPruneSegmentArgs {
+        src,
+        c,
+        preds,
+        npreds,
+        zones,
+        nzones,
+        sb_lo,
+        sb_hi,
+        cached,
+    }: SiftRsScanPruneSegmentArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        scan_prune_segment_impl(
-            src, &mut *c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached,
-        )
+        scan_prune_segment_impl(ScanPruneSegmentImplArgs {
+            src,
+            c: &mut *c,
+            preds,
+            npreds,
+            zones,
+            nzones,
+            sb_lo,
+            sb_hi,
+            cached,
+        })
     }
 }
 pub unsafe fn sift_rs_col_zone_rows(
@@ -345,7 +421,7 @@ pub unsafe fn sift_rs_col_zone_rows(
                         continue;
                     }
                     let z: SiftCZoneC =
-                        sift_pg_base::guard::host_out(core::mem::zeroed(), |output, eb| {
+                        sift_pg_base::guard::host_out(FromZeros::new_zeroed(), |output, eb| {
                             cseg_zone_try(seg, tt.col, u, output, eb)
                         })?;
                     let mut hit = tt.nvals == 0;
@@ -364,7 +440,7 @@ pub unsafe fn sift_rs_col_zone_rows(
                     continue;
                 }
                 let z: SiftCZoneC =
-                    sift_pg_base::guard::host_out(core::mem::zeroed(), |output, eb| {
+                    sift_pg_base::guard::host_out(FromZeros::new_zeroed(), |output, eb| {
                         cseg_zone_try(seg, col, u, output, eb)
                     })?;
                 let urows = (*sbdir.add(u as usize)).nrows;

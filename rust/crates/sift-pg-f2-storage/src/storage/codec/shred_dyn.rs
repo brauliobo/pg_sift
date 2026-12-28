@@ -228,7 +228,7 @@ pub unsafe fn sift_rs_dyn_find_subcol(p: *const c_void, key: *const c_char, klen
         }
         let part = &*p.cast::<RsDynPart>();
         let k = slice_bytes(key, klen);
-        part.inner.find_subcol(k).map_or(-1, |idx| idx as c_int)
+        part.inner.find_subcol(k).map_or(-1, |idx| idx as i32)
     }
 }
 pub(crate) unsafe fn sift_rs_dyn_subcol_type_mask(p: *const c_void, subcol: c_int) -> u16 {
@@ -319,18 +319,18 @@ pub(crate) unsafe fn sift_rs_dyn_get_value(
         };
         match val {
             DynValue::Null => {
-                cv.tag = DynTypeTag::Null as c_int;
+                cv.tag = DynTypeTag::Null as i32;
             }
             DynValue::Bool(b) => {
-                cv.tag = DynTypeTag::Bool as c_int;
+                cv.tag = DynTypeTag::Bool as i32;
                 cv.b = b;
             }
             DynValue::Int64(i) => {
-                cv.tag = DynTypeTag::Int64 as c_int;
+                cv.tag = DynTypeTag::Int64 as i32;
                 cv.i = i;
             }
             DynValue::Float64(f) => {
-                cv.tag = DynTypeTag::Float64 as c_int;
+                cv.tag = DynTypeTag::Float64 as i32;
                 cv.f = f;
             }
             DynValue::String(s) | DynValue::Array(s) | DynValue::Object(s) | DynValue::Blob(s) => {
@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_rs_dyn_get_value(
                     DynValue::Array(_) => DynTypeTag::Array,
                     DynValue::Object(_) => DynTypeTag::Object,
                     _ => DynTypeTag::Blob,
-                } as c_int;
+                } as i32;
                 cv.s = s.as_ptr().cast::<c_char>();
                 cv.slen = s.len() as u32;
             }

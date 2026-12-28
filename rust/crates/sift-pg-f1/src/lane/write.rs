@@ -20,15 +20,27 @@ fn lock_active_read_dir(
     }
     st
 }
-fn publish_wbuf_swap(
+struct PublishWbufSwapArgs<'a0, 'a1> {
     index: *mut sift_abi::HostRel,
     snap: *mut CSiftDirSnapshot,
     hdrsize: usize,
     format: u16,
     flags: u16,
     cb: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void),
-    arg: &mut LaneSwapArg,
-    err: &mut SiftErrBuf,
+    arg: &'a0 mut LaneSwapArg,
+    err: &'a1 mut SiftErrBuf,
+}
+fn publish_wbuf_swap(
+    PublishWbufSwapArgs {
+        index,
+        snap,
+        hdrsize,
+        format,
+        flags,
+        cb,
+        arg,
+        err,
+    }: PublishWbufSwapArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let st = new_wbuf_seg_rs(index, hdrsize, format, flags, &mut arg.fresh, err);
@@ -52,19 +64,33 @@ fn publish_wbuf_swap(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct F1ltSealOpenRsArgs<'a0> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) rotate: bool,
+    pub(crate) force: bool,
+    pub(crate) hdrsize: usize,
+    pub(crate) format: u16,
+    pub(crate) flags: u16,
+    pub(crate) limit: u32,
+    pub(crate) has_records: *const c_void,
+    pub(crate) sealed_out: *mut CSiftSegEntry,
+    pub(crate) gen_out: *mut u64,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn f1lt_seal_open_rs(
-    index: *mut sift_abi::HostRel,
-    rotate: bool,
-    force: bool,
-    hdrsize: usize,
-    format: u16,
-    flags: u16,
-    limit: u32,
-    has_records: *const c_void,
-    sealed_out: *mut CSiftSegEntry,
-    gen_out: *mut u64,
-    err: &mut SiftErrBuf,
+    F1ltSealOpenRsArgs {
+        index,
+        rotate,
+        force,
+        hdrsize,
+        format,
+        flags,
+        limit,
+        has_records,
+        sealed_out,
+        gen_out,
+        err,
+    }: F1ltSealOpenRsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut snap = ptr::null_mut();
@@ -103,16 +129,16 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
                 if nsegs < cap {
                     sealed = act;
                     arg.sealed = act.generation;
-                    crate::try_status!(publish_wbuf_swap(
+                    crate::try_status!(publish_wbuf_swap(PublishWbufSwapArgs {
                         index,
                         snap,
                         hdrsize,
                         format,
                         flags,
-                        swap_active_cb,
-                        &mut arg,
-                        err,
-                    ));
+                        cb: swap_active_cb,
+                        arg: &mut arg,
+                        err
+                    }));
                 } else if force {
                     let warn_due = sift_warn_due(index, SIFT_WARN_BUFFER_OPEN as i32);
                     if warn_due {
@@ -155,20 +181,35 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct F1ltLaneRefreshRsArgs<'a0> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) hash: u32,
+    pub(crate) what: *const c_char,
+    pub(crate) hdrsize: usize,
+    pub(crate) format: u16,
+    pub(crate) flags: u16,
+    pub(crate) make_room: *const c_void,
+    pub(crate) gen_out: *mut u64,
+    pub(crate) hdr_blk_out: *mut u32,
+    pub(crate) seg_format_out: *mut u16,
+    pub(crate) tail_out: *mut u32,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn f1lt_lane_refresh_rs(
-    index: *mut sift_abi::HostRel,
-    hash: u32,
-    what: *const c_char,
-    hdrsize: usize,
-    format: u16,
-    flags: u16,
-    make_room: *const c_void,
-    gen_out: *mut u64,
-    hdr_blk_out: *mut u32,
-    seg_format_out: *mut u16,
-    tail_out: *mut u32,
-    err: &mut SiftErrBuf,
+    F1ltLaneRefreshRsArgs {
+        index,
+        hash,
+        what,
+        hdrsize,
+        format,
+        flags,
+        make_room,
+        gen_out,
+        hdr_blk_out,
+        seg_format_out,
+        tail_out,
+        err,
+    }: F1ltLaneRefreshRsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         loop {
@@ -224,16 +265,16 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
                         fresh: CSiftSegEntry::default(),
                         hash,
                     };
-                    crate::try_status!(publish_wbuf_swap(
+                    crate::try_status!(publish_wbuf_swap(PublishWbufSwapArgs {
                         index,
-                        s2,
+                        snap: s2,
                         hdrsize,
                         format,
                         flags,
-                        open_first_cb,
-                        &mut a,
-                        err,
-                    ));
+                        cb: open_first_cb,
+                        arg: &mut a,
+                        err
+                    }));
                 }
             }
             unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
@@ -360,9 +401,17 @@ pub(crate) unsafe fn lane_lock_tail_rs(
                     if nx == INVALID_BLOCK_NUMBER {
                         break;
                     }
-                    crate::try_status!(read_buf_op(
-                        index, nx, 4, buf, 0, &mut buf, &mut page, &mut cond, err
-                    ));
+                    crate::try_status!(read_buf_op(ReadBufOpArgs {
+                        rel: index,
+                        blk: nx,
+                        read_kind: 4,
+                        old_buf: buf,
+                        lock_mode: 0,
+                        buf_out: &mut buf,
+                        page_out: &mut page,
+                        cond_ok: &mut cond,
+                        err
+                    }));
                 }
             }
             if buf == INVALID_BUFFER {
@@ -395,17 +444,17 @@ unsafe fn alloc_lane_page_and_hdr(
         let mut hb = INVALID_BUFFER;
         let (mut _hp, mut counted) = (ptr::null_mut(), false);
         let st = if cond_lock {
-            read_buf_op(
-                index,
-                hdr_blk,
-                0,
-                INVALID_BUFFER,
-                PG_BUF_COND,
-                &mut hb,
-                &mut _hp,
-                &mut counted,
+            read_buf_op(ReadBufOpArgs {
+                rel: index,
+                blk: hdr_blk,
+                read_kind: 0,
+                old_buf: INVALID_BUFFER,
+                lock_mode: PG_BUF_COND,
+                buf_out: &mut hb,
+                page_out: &mut _hp,
+                cond_ok: &mut counted,
                 err,
-            )
+            })
         } else {
             lane_read_locked_rs(index, hdr_blk, PG_BUF_EXCL as i32, &mut hb, &mut _hp, err)
         };
@@ -416,20 +465,35 @@ unsafe fn alloc_lane_page_and_hdr(
         Ok((nb, hb, counted))
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct LaneGrowRsArgs<'a0, 'a1> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) generation: u64,
+    pub(crate) hdr_blk: u32,
+    pub(crate) lane: i32,
+    pub(crate) cur: i32,
+    pub(crate) hdrsize: usize,
+    pub(crate) limit: u32,
+    pub(crate) fill: *const c_void,
+    pub(crate) arg: *mut c_void,
+    pub(crate) crossed: *mut bool,
+    pub(crate) nb_out: &'a0 mut i32,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn lane_grow_rs(
-    index: *mut sift_abi::HostRel,
-    generation: u64,
-    hdr_blk: u32,
-    lane: i32,
-    cur: i32,
-    hdrsize: usize,
-    limit: u32,
-    fill: *const c_void,
-    arg: *mut c_void,
-    crossed: *mut bool,
-    nb_out: &mut i32,
-    err: &mut SiftErrBuf,
+    LaneGrowRsArgs {
+        index,
+        generation,
+        hdr_blk,
+        lane,
+        cur,
+        hdrsize,
+        limit,
+        fill,
+        arg,
+        crossed,
+        nb_out,
+        err,
+    }: LaneGrowRsArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (nb, hb, _) = sift_pg_base::try_status!(
@@ -460,20 +524,35 @@ pub(crate) unsafe fn lane_grow_rs(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct LaneLinkRsArgs<'a0, 'a1> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) generation: u64,
+    pub(crate) hdr_blk: u32,
+    pub(crate) lane: i32,
+    pub(crate) cur: i32,
+    pub(crate) hdrsize: usize,
+    pub(crate) limit: u32,
+    pub(crate) fill: *const c_void,
+    pub(crate) arg: *mut c_void,
+    pub(crate) crossed: *mut bool,
+    pub(crate) nb_out: &'a0 mut i32,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn lane_link_rs(
-    index: *mut sift_abi::HostRel,
-    generation: u64,
-    hdr_blk: u32,
-    lane: i32,
-    cur: i32,
-    hdrsize: usize,
-    limit: u32,
-    fill: *const c_void,
-    arg: *mut c_void,
-    crossed: *mut bool,
-    nb_out: &mut i32,
-    err: &mut SiftErrBuf,
+    LaneLinkRsArgs {
+        index,
+        generation,
+        hdr_blk,
+        lane,
+        cur,
+        hdrsize,
+        limit,
+        fill,
+        arg,
+        crossed,
+        nb_out,
+        err,
+    }: LaneLinkRsArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (nb, hb, counted) = match alloc_lane_page_and_hdr(index, generation, hdr_blk, true, err)
@@ -629,7 +708,6 @@ pub unsafe extern "C" fn sift_lane_lock_tail(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_lane_grow(
     index: *mut sift_abi::HostRel,
     generation: u64,
@@ -644,30 +722,66 @@ pub unsafe extern "C" fn sift_lane_grow(
 ) -> i32 {
     unsafe {
         pg_rs_call_out(index, INVALID_BUFFER, |out, eb| {
-            lane_grow_rs(
-                index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed, out, eb,
-            )
+            lane_grow_rs(LaneGrowRsArgs {
+                index,
+                generation,
+                hdr_blk,
+                lane,
+                cur,
+                hdrsize,
+                limit,
+                fill,
+                arg,
+                crossed,
+                nb_out: out,
+                err: eb,
+            })
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftLaneLinkArgs {
+    pub index: *mut sift_abi::HostRel,
+    pub generation: u64,
+    pub hdr_blk: u32,
+    pub lane: c_int,
+    pub cur: i32,
+    pub hdrsize: usize,
+    pub limit: u32,
+    pub fill: *const c_void,
+    pub arg: *mut c_void,
+    pub crossed: *mut bool,
+}
 pub unsafe fn sift_lane_link(
-    index: *mut sift_abi::HostRel,
-    generation: u64,
-    hdr_blk: u32,
-    lane: c_int,
-    cur: i32,
-    hdrsize: usize,
-    limit: u32,
-    fill: *const c_void,
-    arg: *mut c_void,
-    crossed: *mut bool,
+    SiftLaneLinkArgs {
+        index,
+        generation,
+        hdr_blk,
+        lane,
+        cur,
+        hdrsize,
+        limit,
+        fill,
+        arg,
+        crossed,
+    }: SiftLaneLinkArgs,
 ) -> i32 {
     unsafe {
         pg_rs_call_out(index, INVALID_BUFFER, |out, eb| {
-            lane_link_rs(
-                index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed, out, eb,
-            )
+            lane_link_rs(LaneLinkRsArgs {
+                index,
+                generation,
+                hdr_blk,
+                lane,
+                cur,
+                hdrsize,
+                limit,
+                fill,
+                arg,
+                crossed,
+                nb_out: out,
+                err: eb,
+            })
         })
     }
 }

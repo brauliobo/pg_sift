@@ -1,7 +1,8 @@
 use crate::consts::{ASRC_MEAS, ASRC_RESIDUAL, SIFT_PMEAS_INT64};
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_patch_agg_at, sift_f2e_pg_patch_check_view, sift_f2e_pg_patch_collect_int_meas,
-    sift_f2e_pg_repatch_apply, sift_f2e_pg_repatch_view,
+    SiftF2ePgPatchCollectIntMeasArgs, SiftF2ePgRepatchApplyArgs, sift_f2e_pg_patch_agg_at,
+    sift_f2e_pg_patch_check_view, sift_f2e_pg_patch_collect_int_meas, sift_f2e_pg_repatch_apply,
+    sift_f2e_pg_repatch_view,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
@@ -179,16 +180,16 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
             done |= 1u32 << (m as u32);
             let attno = *v.patch_attno.add(leaf as usize);
             let mut n = 0u16;
-            let ok = sift_f2e_pg_patch_collect_int_meas(
+            let ok = sift_f2e_pg_patch_collect_int_meas(SiftF2ePgPatchCollectIntMeasArgs {
                 o,
                 attno,
                 dead,
                 ndead,
-                rows.as_mut_ptr(),
-                values.as_mut_ptr(),
-                isnull.as_mut_ptr(),
-                &mut n,
-            );
+                rows: rows.as_mut_ptr(),
+                values: values.as_mut_ptr(),
+                isnull: isnull.as_mut_ptr(),
+                n_out: &mut n,
+            });
             if !ok {
                 return false;
             }
@@ -206,18 +207,18 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
             if ml < want.len() {
                 want[ml] = true;
             }
-            if !sift_f2e_pg_repatch_apply(
-                v.cd,
+            if !sift_f2e_pg_repatch_apply(SiftF2ePgRepatchApplyArgs {
+                cd: v.cd,
                 o,
                 gran,
-                want.as_ptr(),
+                want: want.as_ptr(),
                 m,
-                rows.as_ptr(),
-                values.as_ptr(),
-                isnull.as_ptr(),
+                rows: rows.as_ptr(),
+                values: values.as_ptr(),
+                isnull: isnull.as_ptr(),
                 n,
-                SiftErrBuf::uninit_header().as_mut_ptr(),
-            ) {
+                err: SiftErrBuf::uninit_header().as_mut_ptr(),
+            }) {
                 return false;
             }
         }

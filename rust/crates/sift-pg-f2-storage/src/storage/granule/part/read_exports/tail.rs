@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_r3_part_read_nonnull_rows(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -65,7 +66,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
                 r.len as u64,
                 rec.add(r.off as usize).cast(),
             )?;
-            let mut v = core::mem::zeroed::<CGranuleView>();
+            let mut v = <CGranuleView as FromZeros>::new_zeroed();
             {
                 let vp = (&raw mut v).cast::<u8>();
                 *vp.cast::<*const c_char>() = rec;
@@ -374,7 +375,7 @@ pub unsafe fn sift_r3_part_read_tstride(
                 res.cast(),
             )?;
         }
-        *n_out = cnt as c_int;
+        *n_out = cnt as i32;
         *out = res;
         Ok(())
     }

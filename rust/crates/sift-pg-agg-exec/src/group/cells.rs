@@ -46,14 +46,18 @@ use crate::group::dist_fused::sift_rs_group_dist_fused_group_arms as sift_r3_cel
 
 use crate::group::dist_ops::sift_rs_group_dist_group_rows as sift_r3_cells_dist_group_rows;
 
-use crate::group::dist_fused::sift_rs_group_dist_fused_plain_arms as sift_r3_cells_dist_fused_plain_arms;
+use crate::group::dist_fused::{
+    SiftRsGroupDistFusedPlainArmsArgs,
+    sift_rs_group_dist_fused_plain_arms as sift_r3_cells_dist_fused_plain_arms,
+};
 
 use crate::group::dist::sift_rs_group_dist_plain as sift_r3_cells_dist_plain;
 
 use crate::leaf::{
-    group_filter_take_c, group_row_takes_c, sift_r3_agg_set_bytes, sift_r3_cells_enter_pg,
-    sift_r3_cells_fold_row, sift_r3_cells_grouped_slots, sift_r3_cells_leave_pg,
-    sift_r3_cells_merge_acc, sift_r3_fmasks_rows, sift_r3_group_set_needs_check,
+    SiftR3CellsEnterPgArgs, group_filter_take_c, group_row_takes_c, sift_r3_agg_set_bytes,
+    sift_r3_cells_enter_pg, sift_r3_cells_fold_row, sift_r3_cells_grouped_slots,
+    sift_r3_cells_leave_pg, sift_r3_cells_merge_acc, sift_r3_fmasks_rows,
+    sift_r3_group_set_needs_check,
 };
 
 #[inline]
@@ -123,7 +127,7 @@ pub(crate) unsafe fn native_group_table_only(
     Ok(())
 }
 
-unsafe fn dist_nan(
+struct DistNanArgs {
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     agg: i32,
@@ -132,6 +136,18 @@ unsafe fn dist_nan(
     n_raw: u16,
     n: u16,
     err: *mut SiftErrBuf,
+}
+unsafe fn dist_nan(
+    DistNanArgs {
+        g,
+        set,
+        agg,
+        v,
+        take,
+        n_raw,
+        n,
+        err,
+    }: DistNanArgs,
 ) -> SiftStatus {
     // SAFETY: reads `spec->agg[agg]`, `v->nan`, and folds NaN rows through safe trampoline.
     unsafe {
@@ -257,11 +273,10 @@ impl ExtLoc {
     }
 }
 
-#[inline(always)]
-unsafe fn merge_rows_op(
+struct MergeRowsOpArgs<'a0> {
     g: *mut CSiftAggGroup,
     a: *const crate::abi::spec::CSiftAggCall,
-    loc: &ExtLoc,
+    loc: &'a0 ExtLoc,
     slots: *const *mut crate::abi::vec::CSiftAggSlot64,
     sel: *const u16,
     take: *const u64,
@@ -274,6 +289,26 @@ unsafe fn merge_rows_op(
     op: AccOp,
     nmask: u8,
     err: *mut SiftErrBuf,
+}
+#[inline(always)]
+unsafe fn merge_rows_op(
+    MergeRowsOpArgs {
+        g,
+        a,
+        loc,
+        slots,
+        sel,
+        take,
+        has_filter,
+        acc,
+        naggs,
+        j,
+        agg_off,
+        count,
+        op,
+        nmask,
+        err,
+    }: MergeRowsOpArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         for k in 0..count {
@@ -291,7 +326,7 @@ unsafe fn merge_rows_op(
     SiftStatus::Ok
 }
 
-unsafe fn cells_merge_chunk(
+struct CellsMergeChunkArgs {
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     bs: *const CSiftBatchSel,
@@ -300,6 +335,18 @@ unsafe fn cells_merge_chunk(
     agg_mode: *const u8,
     count: u16,
     err: *mut SiftErrBuf,
+}
+unsafe fn cells_merge_chunk(
+    CellsMergeChunkArgs {
+        g,
+        set,
+        bs,
+        acc,
+        filters,
+        agg_mode,
+        count,
+        err,
+    }: CellsMergeChunkArgs,
 ) -> SiftStatus {
     // SAFETY: merges active cell accumulators into plain or grouped slots.
     unsafe {
@@ -376,10 +423,23 @@ unsafe fn cells_merge_chunk(
                     let nmask = nan_mask(agg_nan_op_index(kind, call.arg.typid));
                     macro_rules! dispatch_op {
                         ($op:expr) => {
-                            crate::try_status!(merge_rows_op(
-                                g, a, &loc, slots, sel, take, has_filter, acc, naggs, j, agg_off,
-                                count_us, $op, nmask, err,
-                            ))
+                            crate::try_status!(merge_rows_op(MergeRowsOpArgs {
+                                g,
+                                a,
+                                loc: &loc,
+                                slots,
+                                sel,
+                                take,
+                                has_filter,
+                                acc,
+                                naggs,
+                                j,
+                                agg_off,
+                                count: count_us,
+                                op: $op,
+                                nmask,
+                                err
+                            }))
                         };
                     }
                     match op {
@@ -480,9 +540,16 @@ unsafe fn cells_for_chunks(
                     filters,
                     agg_mode,
                 } => {
-                    crate::try_status!(cells_merge_chunk(
-                        g, set, *mbs, *acc, *filters, *agg_mode, chunk, err
-                    ));
+                    crate::try_status!(cells_merge_chunk(CellsMergeChunkArgs {
+                        g,
+                        set,
+                        bs: *mbs,
+                        acc: *acc,
+                        filters: *filters,
+                        agg_mode: *agg_mode,
+                        count: chunk,
+                        err
+                    }));
                 }
                 ChunkKind::Dist { aggs, argvec } => {
                     let g_ref = &*g;
@@ -507,16 +574,16 @@ unsafe fn cells_for_chunks(
                                 ));
                             }
                         } else {
-                            crate::try_status!(dist_nan(
+                            crate::try_status!(dist_nan(DistNanArgs {
                                 g,
                                 set,
                                 agg,
-                                *argvec.add(agg as usize),
-                                ptr::null(),
-                                0,
-                                chunk,
-                                err,
-                            ));
+                                v: *argvec.add(agg as usize),
+                                take: ptr::null(),
+                                n_raw: 0,
+                                n: chunk,
+                                err
+                            }));
                             crate::try_status!(sift_r3_cells_dist_group_rows(
                                 g, set, agg, *argvec, chunk, err
                             ));
@@ -533,22 +600,36 @@ unsafe fn cells_for_chunks(
     SiftStatus::Ok
 }
 
+#[derive(Debug)]
+pub struct SiftRsCellsUpdateArgs {
+    pub g: *mut CSiftAggGroup,
+    pub bs_in: *const CSiftBatchSel,
+    pub all_n: u16,
+    pub use_all_rows: bool,
+    pub keyvec: *const *mut CSiftVec,
+    pub argvec: *const *mut CSiftVec,
+    pub acc: *const CAggAcc,
+    pub eval_fclause_mask: u64,
+    pub agg_mode: *const u8,
+    pub err: *mut SiftErrBuf,
+}
 /// Rust entrypoint for `sift_agg_group_merge_cells` / `update_cells` / `update_cells_prov`.
 ///
 /// # Safety
 /// `g`, `bs` (when `use_all_rows` is false), `keyvec`, `acc`, `err` must be valid.
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cells_update(
-    g: *mut CSiftAggGroup,
-    bs_in: *const CSiftBatchSel,
-    all_n: u16,
-    use_all_rows: bool,
-    mut keyvec: *const *mut CSiftVec,
-    argvec: *const *mut CSiftVec,
-    acc: *const CAggAcc,
-    eval_fclause_mask: u64,
-    agg_mode: *const u8,
-    err: *mut SiftErrBuf,
+    SiftRsCellsUpdateArgs {
+        g,
+        bs_in,
+        all_n,
+        use_all_rows,
+        mut keyvec,
+        argvec,
+        acc,
+        eval_fclause_mask,
+        agg_mode,
+        err,
+    }: SiftRsCellsUpdateArgs,
 ) -> SiftStatus {
     let owned_bs;
     let bs = if use_all_rows {
@@ -573,16 +654,16 @@ pub unsafe fn sift_rs_cells_update(
         let chunk_cap = group_batch_chunk_cap(g);
         let eval_filters = !argvec.is_null() && eval_fclause_mask != 0;
         let mut old_cx = ptr::null_mut();
-        crate::try_status!(sift_r3_cells_enter_pg(
+        crate::try_status!(sift_r3_cells_enter_pg(SiftR3CellsEnterPgArgs {
             g,
             bs,
-            &mut keyvec,
+            keyvec_io: &mut keyvec,
             argvec,
             eval_fclause_mask,
             eval_filters,
-            &mut old_cx,
-            err,
-        ));
+            old_cx_out: &mut old_cx,
+            err
+        }));
         (*g).codes_in_flight = !(*g).gkeys.is_null();
 
         let only = if (*g).fold >= 0 && !(*g).fold_off {
@@ -614,7 +695,16 @@ pub unsafe fn sift_rs_cells_update(
             let st = if nk == 0 {
                 let n = mask_to_sel16((*g).sel.as_mut_ptr(), (*bs).mask.as_ptr(), (*bs).n_raw);
                 (*set).plain_row |= const_groups;
-                cells_merge_chunk(g, set, bs, acc, eval_filters, agg_mode, n, err)
+                cells_merge_chunk(CellsMergeChunkArgs {
+                    g,
+                    set,
+                    bs,
+                    acc,
+                    filters: eval_filters,
+                    agg_mode,
+                    count: n,
+                    err,
+                })
             } else {
                 cells_for_chunks(g, set, &*(bs), keyvec, &kind, err)
             };
@@ -642,23 +732,38 @@ pub unsafe fn sift_rs_cells_update(
     }
 }
 
+#[derive(Debug)]
+pub struct SiftRsCellsDistUpdateArgs {
+    pub g: *mut CSiftAggGroup,
+    pub aggs_ptr: *const i32,
+    pub naggs: i32,
+    pub bs_in: *const CSiftBatchSel,
+    pub all_n: u16,
+    pub use_all_rows: bool,
+    pub keyvec: *const *mut CSiftVec,
+    pub argvec_in: *const *mut CSiftVec,
+    pub single_dist_arg: *mut CSiftVec,
+    pub eval_fclause_mask: u64,
+    pub err: *mut SiftErrBuf,
+}
 /// Rust entrypoint for `sift_agg_group_update_dist_cells` / `_prov` / `_batch` / `merge_dist`.
 ///
 /// # Safety
 /// `g`, `aggs`, `keyvec`, `argvec`, `err` must be valid.
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cells_dist_update(
-    g: *mut CSiftAggGroup,
-    aggs_ptr: *const i32,
-    naggs: i32,
-    bs_in: *const CSiftBatchSel,
-    all_n: u16,
-    use_all_rows: bool,
-    mut keyvec: *const *mut CSiftVec,
-    argvec_in: *const *mut CSiftVec,
-    single_dist_arg: *mut CSiftVec,
-    eval_fclause_mask: u64,
-    err: *mut SiftErrBuf,
+    SiftRsCellsDistUpdateArgs {
+        g,
+        aggs_ptr,
+        naggs,
+        bs_in,
+        all_n,
+        use_all_rows,
+        mut keyvec,
+        argvec_in,
+        single_dist_arg,
+        eval_fclause_mask,
+        err,
+    }: SiftRsCellsDistUpdateArgs,
 ) -> SiftStatus {
     // SAFETY: prepares optional temporary argvec for `merge_dist` and updates every set.
     unsafe {
@@ -704,16 +809,16 @@ pub unsafe fn sift_rs_cells_dist_update(
 
         let filters = eval_fclause_mask != 0;
         let mut old_cx = ptr::null_mut();
-        let st = sift_r3_cells_enter_pg(
+        let st = sift_r3_cells_enter_pg(SiftR3CellsEnterPgArgs {
             g,
             bs,
-            &mut keyvec,
+            keyvec_io: &mut keyvec,
             argvec,
             eval_fclause_mask,
-            filters,
-            &mut old_cx,
+            eval_filters: filters,
+            old_cx_out: &mut old_cx,
             err,
-        );
+        });
         if !st.is_ok() {
             sift_pg_base::guard::free_opt(owned_argvec);
             return st;
@@ -751,16 +856,16 @@ pub unsafe fn sift_rs_cells_dist_update(
                         (*bs).mask.as_ptr()
                     };
                     if taken != 0 {
-                        let st = dist_nan(
+                        let st = dist_nan(DistNanArgs {
                             g,
                             set,
                             agg,
-                            *argvec.add(agg as usize),
+                            v: *argvec.add(agg as usize),
                             take,
-                            (*bs).n_raw,
-                            0,
+                            n_raw: (*bs).n_raw,
+                            n: 0,
                             err,
-                        );
+                        });
                         if !st.is_ok() {
                             fail_st = st;
                             break 'sets;
@@ -776,14 +881,16 @@ pub unsafe fn sift_rs_cells_dist_update(
                                 ptr::null()
                             };
                             let st = sift_r3_cells_dist_fused_plain_arms(
-                                g,
-                                set,
-                                f,
-                                *argvec.add(agg as usize),
-                                arms,
-                                bs,
-                                frows,
-                                err,
+                                SiftRsGroupDistFusedPlainArmsArgs {
+                                    g,
+                                    set,
+                                    f,
+                                    v: *argvec.add(agg as usize),
+                                    arms,
+                                    bs,
+                                    frows,
+                                    err,
+                                },
                             );
                             if !st.is_ok() {
                                 fail_st = st;

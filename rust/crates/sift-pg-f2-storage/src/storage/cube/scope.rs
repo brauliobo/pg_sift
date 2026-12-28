@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_scope_router_filter_spans(
                 n += 1;
             }
         }
-        n as c_int
+        n as i32
     }
 }
 fn extract_words(words: &[u64], base: u32, out: &mut [u32], n: &mut usize) -> bool {
@@ -485,15 +485,27 @@ fn intersect_seg_bits(
     }
     kept
 }
-fn intersect_part_runs(
+struct IntersectPartRunsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
     pgen: u64,
-    ma: Option<(u32, &[u64])>,
-    pa: &[SiftScopeRoutePart],
-    mb: Option<(u32, &[u64])>,
-    pb: &[SiftScopeRoutePart],
-    mut out: Option<(&mut [u64], &mut [SiftScopeRoutePart], &mut u64)>,
-    nruns: &mut usize,
-    ngrans: &mut u32,
+    ma: Option<(u32, &'a0 [u64])>,
+    pa: &'a1 [SiftScopeRoutePart],
+    mb: Option<(u32, &'a2 [u64])>,
+    pb: &'a3 [SiftScopeRoutePart],
+    out: Option<(&'a4 mut [u64], &'a5 mut [SiftScopeRoutePart], &'a6 mut u64)>,
+    nruns: &'a7 mut usize,
+    ngrans: &'a8 mut u32,
+}
+fn intersect_part_runs(
+    IntersectPartRunsArgs {
+        pgen,
+        ma,
+        pa,
+        mb,
+        pb,
+        mut out,
+        nruns,
+        ngrans,
+    }: IntersectPartRunsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     let (mut i, mut j, mut cur) = (0usize, 0usize, 0u32);
     loop {
@@ -587,43 +599,43 @@ fn intersect_pass(
         let reborrow = out.as_mut().map(|(w, p, k)| (&mut **w, &mut **p, &mut **k));
         if has_a && (!has_b || gen_a < gen_b) {
             let ea = part_gen_end(pa, ia);
-            intersect_part_runs(
-                gen_a,
-                Some(ma),
-                &pa[ia..ea],
-                None,
-                &[],
-                reborrow,
-                &mut nruns,
-                &mut ngrans,
-            );
+            intersect_part_runs(IntersectPartRunsArgs {
+                pgen: gen_a,
+                ma: Some(ma),
+                pa: &pa[ia..ea],
+                mb: None,
+                pb: &[],
+                out: reborrow,
+                nruns: &mut nruns,
+                ngrans: &mut ngrans,
+            });
             ia = ea;
         } else if has_b && (!has_a || gen_b < gen_a) {
             let eb = part_gen_end(pb, ib);
-            intersect_part_runs(
-                gen_b,
-                None,
-                &[],
-                Some(mb),
-                &pb[ib..eb],
-                reborrow,
-                &mut nruns,
-                &mut ngrans,
-            );
+            intersect_part_runs(IntersectPartRunsArgs {
+                pgen: gen_b,
+                ma: None,
+                pa: &[],
+                mb: Some(mb),
+                pb: &pb[ib..eb],
+                out: reborrow,
+                nruns: &mut nruns,
+                ngrans: &mut ngrans,
+            });
             ib = eb;
         } else {
             let ea = part_gen_end(pa, ia);
             let eb = part_gen_end(pb, ib);
-            intersect_part_runs(
-                gen_a,
-                Some(ma),
-                &pa[ia..ea],
-                Some(mb),
-                &pb[ib..eb],
-                reborrow,
-                &mut nruns,
-                &mut ngrans,
-            );
+            intersect_part_runs(IntersectPartRunsArgs {
+                pgen: gen_a,
+                ma: Some(ma),
+                pa: &pa[ia..ea],
+                mb: Some(mb),
+                pb: &pb[ib..eb],
+                out: reborrow,
+                nruns: &mut nruns,
+                ngrans: &mut ngrans,
+            });
             ia = ea;
             ib = eb;
         }

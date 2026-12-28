@@ -84,8 +84,8 @@ fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
                 };
                 m.ngrans += 1;
             }
-            summary_add(&mut parts[(m.nparts - 1) as usize], r, i as c_int);
-            summary_add(&mut grans[(m.ngrans - 1) as usize], r, i as c_int);
+            summary_add(&mut parts[(m.nparts - 1) as usize], r, i as i32);
+            summary_add(&mut grans[(m.ngrans - 1) as usize], r, i as i32);
         }
         if m.n <= SIFT_CD_REMAP_HASH_MIN {
             return Ok(());
@@ -181,7 +181,7 @@ pub unsafe fn sift_rs_cd_remap_build(
                     m += 1;
                 }
             }
-            map.n = m as c_int;
+            map.n = m as i32;
             map.by_new = try_alloc(cx, m * size_of::<CSiftCdRemap>(), false, false)?.cast();
             ptr::copy_nonoverlapping(map.slot, map.by_new, m);
             sift_host::sort::sort_unstable_by(opt_slice_mut(map.by_new, m), &mut |a, b| {

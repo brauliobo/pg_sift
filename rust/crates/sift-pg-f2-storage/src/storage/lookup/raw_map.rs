@@ -56,6 +56,7 @@ pub struct CDerivedListHdr {
     pub preagg_len: u32,
     pub _tail_pad: u32,
 }
+sift_pg_base::from_zeros!(CDerivedListHdr);
 const _: () = assert!(size_of::<CDerivedListHdr>() == 168);
 /// C-ABI mirror of `RawCubeMap` in `src/col/f2/lookup/raw_cube_int.h` (20 bytes).
 #[repr(C)]
@@ -66,6 +67,7 @@ pub struct CRawCubeMap {
     pub bypass_dim: i8,
     pub out_to_raw: [i8; SIFT_PREAGG_MAX_DIMS],
 }
+sift_pg_base::from_zeros!(CRawCubeMap);
 const _: () = assert!(size_of::<CRawCubeMap>() == 20);
 #[inline]
 fn to_shape(cd: &SiftPreaggCubeDesc) -> RawCubeShape {

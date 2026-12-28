@@ -5,6 +5,7 @@ use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::exec;
 use crate::plan::scope::pg::nodes;
 use core::ffi::c_void;
+use sift_pg_base::zero::FromZeros;
 /* ---- Cover engine (`agg_plan_scope_cover.c`) ---- */
 pub fn table_col_is_unique(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let rel = cat::table_open(u64::from(relid))?;
@@ -51,8 +52,7 @@ pub fn rel_has_scope_pairs_index(
                     let mut found = false;
                     if (ix_meta.2 & 1) != 0 {
                         let nspecs = summary::spec_count(ix)? as i32;
-                        let mut legs: [CSiftScopeLeg; 2] =
-                            unsafe { MaybeUninit::zeroed().assume_init() };
+                        let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
                         for ord in 0..nspecs {
                             let nlegs =
                                 summary::scope_legs(ix, ord as u64, legs.as_mut_ptr().cast())?

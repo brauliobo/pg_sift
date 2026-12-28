@@ -12,6 +12,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use std::cell::RefCell;
 const MEMO_SLOTS: usize = 128;
 const MEMO_PAIRS_MAX: usize = 1 << 20;
@@ -32,6 +33,7 @@ struct MemoSlot {
     n: u32,
     pair: *mut MemoPair,
 }
+sift_pg_base::from_zeros!(MemoSlot);
 #[repr(C)]
 pub(crate) struct CacheCounts {
     pub(crate) hits: u64,
@@ -113,13 +115,15 @@ pub use crate::host::{
     sift_cache_cx_bytes, sift_r3_cache_delete_context as sift_cache_delete_context,
     sift_r3_uniq_cache_limit_bytes as sift_cache_limit_bytes,
 };
+use crate::scope::store::delta::rt::{
+    SiftF2bHookTidResolveArgs, sift_f2b_hook_tid_resolve, sift_f2b_hook_tid_slot_info,
+};
 pub(crate) use crate::scope::store::delta::rt::{
     sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_copy_in_cx,
     sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current,
     sift_pg_probe_env as sift_f2b_hook_probe_env,
     sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache,
 };
-use crate::scope::store::delta::rt::{sift_f2b_hook_tid_resolve, sift_f2b_hook_tid_slot_info};
 /* ---- 1. tid_memo.c ---- */
 struct MemoState {
     registered: bool,
@@ -129,8 +133,8 @@ struct MemoState {
 }
 impl MemoState {
     fn new() -> Self {
-        let mut slots: Box<[MemoSlot; MEMO_SLOTS]> = unsafe { Box::new(core::mem::zeroed()) };
-        let mut cache: Box<SiftPinCache> = unsafe { Box::new(core::mem::zeroed()) };
+        let mut slots: Box<[MemoSlot; MEMO_SLOTS]> = Box::new(FromZeros::new_zeroed());
+        let mut cache: Box<SiftPinCache> = Box::new(FromZeros::new_zeroed());
         cache.slots = slots.as_mut_ptr().cast();
         cache.stride = size_of::<MemoSlot>();
         cache.n = MEMO_SLOTS as i32;
@@ -214,8 +218,10 @@ pub(crate) fn register_once(
             Some(evict_all),
             Some(bytes),
             counts,
-            ptr::null_mut(),
-            invalidate,
+            super::hot_cache::RegisterPinCacheKindArgs {
+                ctx: ptr::null_mut(),
+                invalidator: invalidate,
+            },
         );
     }
 }
@@ -332,17 +338,17 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             let mut nhits = 0u32;
             let mut resolved = false;
             let mut eb = SiftErrBuf::default();
-            let st = sift_f2b_hook_tid_resolve(
-                p,
-                s,
-                miss.as_ptr(),
-                miss.len() as u32,
-                &mut h_tids,
-                &mut h_grans,
-                &mut nhits,
-                &mut resolved,
-                &mut eb,
-            );
+            let st = sift_f2b_hook_tid_resolve(SiftF2bHookTidResolveArgs {
+                p_ptr: p,
+                s_ptr: s,
+                miss: miss.as_ptr(),
+                nmiss: miss.len() as u32,
+                hits_tid_out: &mut h_tids,
+                hits_gran_out: &mut h_grans,
+                nhits_out: &mut nhits,
+                ok_out: &mut resolved,
+                err: &mut eb,
+            });
             if let Err(e) = status_to_err(st, &eb) {
                 if !pin.is_null() {
                     sift_pin_cache_unpin(pin);
@@ -418,7 +424,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                                 }
                                 sift_cache_adopt(cx);
                                 let claimed = with_memo(|st| {
-                                    let mut probe: MemoSlot = core::mem::zeroed();
+                                    let mut probe: MemoSlot = FromZeros::new_zeroed();
                                     probe.locator = locator;
                                     probe.part_gen = part_gen;
                                     let pool = &raw mut *st.cache;

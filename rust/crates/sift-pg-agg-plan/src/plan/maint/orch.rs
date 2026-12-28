@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_maint_inputs(
             *o = CSiftMaintInputs {
                 gens: gens_ptr,
                 release: rel_ptr,
-                nrelease: release_vec.len() as c_int,
+                nrelease: release_vec.len() as i32,
                 _pad: 0,
                 bytes: total_bytes,
             };

@@ -10,8 +10,8 @@ use crate::am::relation_access::{
     sift_cpg_rel_oid, sift_r3_raise_err_try,
 };
 use crate::host::agg::{
-    sift_rs_col_eval_att_leaves, sift_rs_col_paths_unresolved, sift_rs_col_rekey_matches_any,
-    sift_rs_col_track_ctid,
+    SiftRsColEvalAttLeavesArgs, sift_rs_col_eval_att_leaves, sift_rs_col_paths_unresolved,
+    sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
 };
 use crate::host::f1::sift_col_row_key_on;
 use crate::host::sys::{
@@ -24,7 +24,7 @@ use crate::host::table::{
 };
 use crate::host::types::SiftColSchema;
 use crate::leaves::access;
-use crate::scope::decl::sift_rs_scope_leaves;
+use crate::scope::decl::{SiftRsScopeLeavesArgs, sift_rs_scope_leaves};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{JSONBOID, NAMEOID};
@@ -60,7 +60,7 @@ pub(super) unsafe fn build_rel_with_inner(
         let (infer_paths, mut mlc_res) = (format_flags.infer_paths, 0i64);
         let st = access::sift_cm_max_leaves(ops as *mut c_void, &mut mlc_res, err);
         st.into_result()?;
-        let max_leaves = mlc_res as c_int;
+        let max_leaves = mlc_res as i32;
         let defs: *mut SiftColDef = (alloc_arr(mcxt.cast(), max_leaves as usize, true, err))?;
         r.hdr_ops = ops;
         r.natts = natts;
@@ -108,7 +108,7 @@ pub(super) unsafe fn build_rel_with_inner(
             if !isjson {
                 let keeps_img = !r.shred.is_null() && sift_col_shred_keeps_image(r.shred.cast(), a);
                 let arr_mode = sift_col_am::am_orch::att_array_lane_mode(
-                    arrlen_mode as c_int,
+                    arrlen_mode as i32,
                     kshred,
                     keeps_img,
                 );
@@ -122,18 +122,18 @@ pub(super) unsafe fn build_rel_with_inner(
                 && !r.shred.is_null()
                 && sift_col_shred_drop_present(r.shred.cast(), a);
             let (mut pending, mut dropped) = (false, false);
-            let eval_rc = sift_rs_col_eval_att_leaves(
-                isjson,
+            let eval_rc = sift_rs_col_eval_att_leaves(SiftRsColEvalAttLeavesArgs {
+                is_json: isjson,
                 k,
                 infer_paths,
                 paths_unresolved,
-                n,
+                cur_n: n,
                 max_leaves,
-                drop_pres,
-                &mut k,
-                &mut pending,
-                &mut dropped,
-            );
+                has_droppable_present: drop_pres,
+                final_k_out: &mut k,
+                paths_pending_out: &mut pending,
+                dropped_out: &mut dropped,
+            });
             if eval_rc == 1 {
                 return Err(raise_jsonb_needs_paths(att_name, err));
             }
@@ -196,20 +196,20 @@ pub(super) unsafe fn build_rel_with_inner(
             err,
         );
         st.into_result()?;
-        n = dlc_res as c_int;
+        n = dlc_res as i32;
         r.scope_first = n;
         let mut n_after_scope = n;
-        let st = sift_rs_scope_leaves(
+        let st = sift_rs_scope_leaves(SiftRsScopeLeavesArgs {
             index,
-            defs.cast(),
-            n,
-            max_leaves,
-            r.scope_leaf.as_mut_ptr(),
-            &mut r.nscope,
-            r.scope_cols.as_mut_ptr().cast(),
-            &mut n_after_scope,
-            err,
-        );
+            defs: defs.cast(),
+            n_in: n,
+            max: max_leaves,
+            leaf: r.scope_leaf.as_mut_ptr(),
+            nscope_out: &mut r.nscope,
+            kept_flat: r.scope_cols.as_mut_ptr().cast(),
+            out_n: &mut n_after_scope,
+            eb: err,
+        });
         st.into_result()?;
         n = n_after_scope;
         let (ret_opt_p, _) = cm_opt_str_raw(index, 17);

@@ -12,17 +12,17 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches(
 ) -> Result<(), sift_host::SiftError> {
     let mut kr = KeyRead::default();
     let b = unsafe {
-        batches_read(
+        batches_read(crate::wbuf::batches::BatchesReadArgs {
             index,
-            &*entry,
+            entry: &*entry,
             schema,
-            ptr::null(),
+            keys: ptr::null(),
             mcxt,
-            &mut *n,
+            n_out: &mut *n,
             stamp,
-            ptr::null_mut(),
-            &mut kr,
-        )?
+            scan_stamp: ptr::null_mut(),
+            kr: &mut kr,
+        })?
     };
     *out = b;
     Ok(())
@@ -151,31 +151,31 @@ unsafe fn stamp_new_dead(
     dk: &mut Vec<u64>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let n = wbuf_page_dead_list_impl(
+        let n = wbuf_page_dead_list_impl(WbufPageDeadListImplArgs {
             index,
-            sl.hs,
+            hs: sl.hs,
             page,
-            0,
-            st.used,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-        )?;
+            from: 0,
+            upto: st.used,
+            pos: ptr::null_mut(),
+            key: ptr::null_mut(),
+            cap: 0,
+        })?;
         if n < st.dead {
             return Ok(false);
         }
         let mut pos = vec![0u32; (n as usize).max(1)];
         let mut key = vec![0u64; (n as usize).max(1)];
-        let _ = wbuf_page_dead_list_impl(
+        let _ = wbuf_page_dead_list_impl(WbufPageDeadListImplArgs {
             index,
-            sl.hs,
+            hs: sl.hs,
             page,
-            0,
-            st.used,
-            pos.as_mut_ptr(),
-            key.as_mut_ptr(),
-            n,
-        )?;
+            from: 0,
+            upto: st.used,
+            pos: pos.as_mut_ptr(),
+            key: key.as_mut_ptr(),
+            cap: n,
+        })?;
         let mut old = 0u32;
         for i in 0..(n as usize) {
             if old < st.dead {
@@ -258,7 +258,7 @@ unsafe fn set_settle(s: &mut BatchSetC, index: *mut sift_abi::HostRel) -> Result
             }
             let (pos, found) = set_find(s, sb);
             if found {
-                cbatch_mark_dead_try(*s.b.add(pos), dk.as_ptr().add(i), (j - i) as c_int)?;
+                cbatch_mark_dead_try(*s.b.add(pos), dk.as_ptr().add(i), (j - i) as i32)?;
             }
             i = j;
         }
@@ -345,15 +345,27 @@ unsafe fn set_refresh(
         Ok(true)
     }
 }
-unsafe fn cwbuf_batches_shared_impl(
+struct CwbufBatchesSharedImplArgs<'a0, 'a1> {
     index: *mut sift_abi::HostRel,
-    entry: &SiftSegEntryC,
+    entry: &'a0 SiftSegEntryC,
     schema: *const SiftColSchema,
     dirver: u32,
     mcxt: *mut HostMemCtx,
-    n_out: &mut c_int,
+    n_out: &'a1 mut c_int,
     tok: *mut SiftCWbufTokenC,
     stamp: *mut u32,
+}
+unsafe fn cwbuf_batches_shared_impl(
+    CwbufBatchesSharedImplArgs {
+        index,
+        entry,
+        schema,
+        dirver,
+        mcxt,
+        n_out,
+        tok,
+        stamp,
+    }: CwbufBatchesSharedImplArgs<'_, '_>,
 ) -> Result<*mut *mut SiftColBatchC, SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -481,36 +493,73 @@ unsafe fn cwbuf_batches_shared_impl(
     }
 }
 #[cfg(feature = "testing")]
+pub(crate) struct SiftRsCwbufBatchesSharedArgs<'a0, 'a1, 'a2> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) entry: &'a0 SiftSegEntryC,
+    pub(crate) schema: *const SiftColSchema,
+    pub(crate) dirver: u32,
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) n: &'a1 mut c_int,
+    pub(crate) tok: *mut SiftCWbufTokenC,
+    pub(crate) stamp: *mut u32,
+    pub(crate) out: &'a2 mut *mut *mut SiftColBatchC,
+}
+#[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
-    index: *mut sift_abi::HostRel,
-    entry: &SiftSegEntryC,
-    schema: *const SiftColSchema,
-    dirver: u32,
-    mcxt: *mut HostMemCtx,
-    n: &mut c_int,
-    tok: *mut SiftCWbufTokenC,
-    stamp: *mut u32,
-    out: &mut *mut *mut SiftColBatchC,
+    SiftRsCwbufBatchesSharedArgs {
+        index,
+        entry,
+        schema,
+        dirver,
+        mcxt,
+        n,
+        tok,
+        stamp,
+        out,
+    }: SiftRsCwbufBatchesSharedArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let b = cwbuf_batches_shared_impl(index, entry, schema, dirver, mcxt, &mut *n, tok, stamp)?;
+        let b = cwbuf_batches_shared_impl(CwbufBatchesSharedImplArgs {
+            index,
+            entry,
+            schema,
+            dirver,
+            mcxt,
+            n_out: &mut *n,
+            tok,
+            stamp,
+        })?;
         *out = b;
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsCwbufBatchesKeysArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) eref: &'a0 SiftSegEntryC,
+    pub(crate) schema: *const SiftColSchema,
+    pub(crate) dirver: u32,
+    pub(crate) keys: *const SiftCWbufKeysC,
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) n: &'a1 mut c_int,
+    pub(crate) tok: *mut SiftCWbufTokenC,
+    pub(crate) stamp: *mut u32,
+    pub(crate) partial: &'a2 mut bool,
+    pub(crate) out: &'a3 mut *mut *mut SiftColBatchC,
+}
 pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
-    index: *mut sift_abi::HostRel,
-    eref: &SiftSegEntryC,
-    schema: *const SiftColSchema,
-    dirver: u32,
-    keys: *const SiftCWbufKeysC,
-    mcxt: *mut HostMemCtx,
-    n: &mut c_int,
-    tok: *mut SiftCWbufTokenC,
-    stamp: *mut u32,
-    partial: &mut bool,
-    out: &mut *mut *mut SiftColBatchC,
+    SiftRsCwbufBatchesKeysArgs {
+        index,
+        eref,
+        schema,
+        dirver,
+        keys,
+        mcxt,
+        n,
+        tok,
+        stamp,
+        partial,
+        out,
+    }: SiftRsCwbufBatchesKeysArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *partial = false;
@@ -553,24 +602,32 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
             }
         }
         if read_whole {
-            let b =
-                cwbuf_batches_shared_impl(index, eref, schema, dirver, mcxt, &mut *n, tok, stamp)?;
+            let b = cwbuf_batches_shared_impl(CwbufBatchesSharedImplArgs {
+                index,
+                entry: eref,
+                schema,
+                dirver,
+                mcxt,
+                n_out: &mut *n,
+                tok,
+                stamp,
+            })?;
             *out = b;
             return Ok(());
         }
         *partial = true;
         let mut kr = KeyRead::default();
-        let b = batches_read(
+        let b = batches_read(crate::wbuf::batches::BatchesReadArgs {
             index,
-            eref,
+            entry: eref,
             schema,
             keys,
             mcxt,
-            &mut *n,
-            ptr::null_mut(),
-            stamp,
-            &mut kr,
-        )?;
+            n_out: &mut *n,
+            stamp: ptr::null_mut(),
+            scan_stamp: stamp,
+            kr: &mut kr,
+        })?;
         crate::host::sift_cwbuf_decoded_note(index, eref.r#gen, kr.decoded);
         BCACHE.with(|cell| {
             let mut c = cell.borrow_mut();

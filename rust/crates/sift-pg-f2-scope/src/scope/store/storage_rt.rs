@@ -40,6 +40,7 @@ use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 /* ---- 3. Storage / commit / readiness hooks (replaces f2_scope_pg_storage.c part 2) ---- */
 pub(crate) unsafe fn sift_f2b_hook_storage_ref_run(
     st_ptr: *const CSiftScopeStorage,
@@ -81,25 +82,47 @@ pub(crate) unsafe fn sift_f2b_hook_storage_ref_run(
     }
 }
 pub(crate) use super::pack_open::sift_rs_f2b_scope_open_ref as sift_f2b_hook_storage_open_ref;
+pub(crate) struct SiftF2bHookWriteSectionsRunArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) ord: i32,
+    pub(crate) sec: *const CSecInput,
+    pub(crate) nsec: i32,
+    pub(crate) gen_id: u64,
+    pub(crate) nkeys: u32,
+    pub(crate) part: *mut CSiftPartDesc,
+    pub(crate) out: *mut CSiftManifestScopeRef,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
-    rel: *mut HostRel,
-    ord: i32,
-    sec: *const CSecInput,
-    nsec: i32,
-    gen_id: u64,
-    nkeys: u32,
-    part: *mut CSiftPartDesc,
-    out: *mut CSiftManifestScopeRef,
-    err: &mut SiftErrBuf,
+    SiftF2bHookWriteSectionsRunArgs {
+        rel,
+        ord,
+        sec,
+        nsec,
+        gen_id,
+        nkeys,
+        part,
+        out,
+        err,
+    }: SiftF2bHookWriteSectionsRunArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let sec0 = &*sec;
         let bulk_tail = sift_pg_bulk_run_eligible(rel)
             || (sec0.tag != SEC_SCOPE_ROOT && sec0.tag != SEC_SCOPE_CHUNK);
         sift_f2s_unnamed_written(rel);
-        let mut d: CSiftPartDesc = core::mem::zeroed();
+        let mut d: CSiftPartDesc = FromZeros::new_zeroed();
         crate::try_status!(sift_pg_part_write_scope(
-            rel, gen_id, sec, nsec, nkeys, bulk_tail, &mut d, err
+            crate::scope::store::pg::memory_context::SiftPgPartWriteScopeArgs {
+                rel,
+                gen_id,
+                secs: sec,
+                nsec,
+                nkeys,
+                bulk_tail,
+                desc_out: &mut d,
+                err
+            }
         ));
         if !part.is_null() {
             ptr::write(part, d);
@@ -276,15 +299,17 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
         }
         crate::try_status!(gate_scope(err));
         crate::try_status!(sift_pg_manifest_commit_scopes(
-            rel,
-            refs,
-            nrefs,
-            ptr::null(),
-            release.as_ptr(),
-            release.len() as i32,
-            ptr::null_mut(),
-            committed,
-            err,
+            crate::scope::store::pg::part_manifest::SiftPgManifestCommitScopesArgs {
+                rel,
+                upd: refs,
+                nupd: nrefs,
+                exp: ptr::null(),
+                release: release.as_ptr(),
+                nrelease: release.len() as i32,
+                applied_out: ptr::null_mut(),
+                committed_out: committed,
+                err
+            }
         ));
         sift_f2s_unnamed_named(rel);
         *rel_out = !release.is_empty();
@@ -359,15 +384,17 @@ unsafe fn commit_scopes_cas_inner(
             *applied = true;
             crate::try_status!(gate_scope(err));
             crate::try_status!(sift_pg_manifest_commit_scopes(
-                rel,
-                refs,
-                nrefs,
-                expect,
-                release.as_ptr(),
-                release.len() as i32,
-                applied,
-                committed,
-                err,
+                crate::scope::store::pg::part_manifest::SiftPgManifestCommitScopesArgs {
+                    rel,
+                    upd: refs,
+                    nupd: nrefs,
+                    exp: expect,
+                    release: release.as_ptr(),
+                    nrelease: release.len() as i32,
+                    applied_out: applied,
+                    committed_out: committed,
+                    err
+                }
             ));
         }
         if !*applied {
@@ -376,22 +403,54 @@ unsafe fn commit_scopes_cas_inner(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookReadinessEnvArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    pub(crate) base: *mut c_void,
+    pub(crate) sum: *mut c_void,
+    pub(crate) snap: *mut HostSnap,
+    pub(crate) ser: &'a0 mut bool,
+    pub(crate) mvcc: &'a1 mut bool,
+    pub(crate) hm: &'a2 mut bool,
+    pub(crate) ep: &'a3 mut u64,
+    pub(crate) bo: &'a4 mut u32,
+    pub(crate) so: &'a5 mut u32,
+    pub(crate) inv: &'a6 mut u64,
+    pub(crate) cid: &'a7 mut u32,
+    pub(crate) scid: &'a8 mut u32,
+}
 pub(crate) unsafe fn sift_f2b_hook_readiness_env(
-    base: *mut c_void,
-    sum: *mut c_void,
-    snap: *mut HostSnap,
-    ser: &mut bool,
-    mvcc: &mut bool,
-    hm: &mut bool,
-    ep: &mut u64,
-    bo: &mut u32,
-    so: &mut u32,
-    inv: &mut u64,
-    cid: &mut u32,
-    scid: &mut u32,
+    SiftF2bHookReadinessEnvArgs {
+        base,
+        sum,
+        snap,
+        ser,
+        mvcc,
+        hm,
+        ep,
+        bo,
+        so,
+        inv,
+        cid,
+        scid,
+    }: SiftF2bHookReadinessEnvArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
-    unsafe { sift_pg_readiness_env(base, sum, snap, ser, mvcc, hm, ep, bo, so, inv, cid, scid) };
+    unsafe {
+        sift_pg_readiness_env(
+            crate::scope::store::pg::store_metadata::SiftPgReadinessEnvArgs {
+                base,
+                sum,
+                snap,
+                ser,
+                mvcc,
+                hm,
+                ep,
+                bo,
+                so,
+                inv,
+                cid,
+                scid,
+            },
+        )
+    };
 }
 pub(crate) use super::scan_storage::sift_rs_f2b_readiness_memo as sift_f2b_hook_base_readiness;
 use super::slot_abi::CPlanSnapshot;
@@ -455,7 +514,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut m: SiftScopeMetaC = core::mem::zeroed();
+        let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
         let mut ok = true;
         let mut status = sift_rs_f2b_scope_open_ref(
             sum.cast(),
@@ -501,8 +560,8 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                                 mask: 0,
                                 _pad: 0,
                             },
-                            core::mem::zeroed(),
-                            core::mem::zeroed(),
+                            FromZeros::new_zeroed(),
+                            FromZeros::new_zeroed(),
                         );
                         let mut ur = 0u64;
                         status = sift_pg_gen_map_init(&mut live, cap, err);
@@ -517,15 +576,17 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                         }
                         if status == SiftStatus::Ok {
                             status = sift_pg_bridge_coverage(
-                                base,
-                                ret.as_ptr(),
-                                nret,
-                                &live,
-                                &nm,
-                                &mut cov,
-                                &mut ur,
-                                &mut ok,
-                                err,
+                                crate::scope::store::pg::bridge::scan::SiftPgBridgeCoverageArgs {
+                                    base,
+                                    ret: ret.as_ptr(),
+                                    nret,
+                                    live: &live,
+                                    nm: &nm,
+                                    cov: &mut cov,
+                                    ur: &mut ur,
+                                    ok_out: &mut ok,
+                                    err,
+                                },
                             );
                         }
                     }

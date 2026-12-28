@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 #[derive(Default)]
 struct SubLosses {
     all: SiftScopeSubLossC,
@@ -19,21 +20,21 @@ unsafe fn sub_gran_checked(
 ) -> SiftStatus {
     let mut sok = false;
     let st = unsafe {
-        sift_rs_f2a_scope_sub_gran_into(
+        sift_rs_f2a_scope_sub_gran_into(SiftRsF2aScopeSubGranIntoArgs {
             l2,
-            &*src,
-            &mut losses.all,
-            &mut losses.time_all,
-            &mut losses.mo,
-            &mut losses.time_mo,
-            &mut losses.day,
-            &mut losses.time_day,
-            &mut losses.ex,
-            &mut losses.time_ex,
-            true,
-            &mut sok,
+            g: &*src,
+            loss_all: &mut losses.all,
+            time_all: &mut losses.time_all,
+            loss_mo: &mut losses.mo,
+            time_mo: &mut losses.time_mo,
+            loss_day: &mut losses.day,
+            time_day: &mut losses.time_day,
+            loss_ex: &mut losses.ex,
+            time_ex: &mut losses.time_ex,
+            sub_days: true,
+            ok_out: &mut sok,
             err,
-        )
+        })
     };
     if st.is_ok() && !sok {
         *exact = false;
@@ -58,9 +59,9 @@ unsafe fn repair_l2_from_slices(
         if l2r.has_time || l2r.dual_excl {
             return Ok(false);
         }
-        let mut repair = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        crate::check_status(scube_init_inner(repair.as_mut_ptr(), l2r.shape, err))?;
-        let repair = repair.assume_init_mut();
+        let mut repair: SiftScopeCubeAccC = FromZeros::new_zeroed();
+        crate::check_status(scube_init_inner(&raw mut repair, l2r.shape, err))?;
+        let repair = &mut repair;
         let mut seen = mm_zero();
         let mut exact = true;
         let (l1_first, l1_count) = ((*p.old).l1_first, (*p.old).l1_count);
@@ -144,19 +145,33 @@ unsafe extern "C" fn never_gone_cb(
 ) -> bool {
     false
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aScopeSubtractKeyArgs<'a0> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    pub(crate) pm: *const SiftScopePairMapC,
+    pub(crate) dirty: *const SiftScopeDirtyC,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) retired: *const SiftScopeGranRangeC,
+    pub(crate) nretired: u32,
+    pub(crate) p: *mut SiftCubeKeyPlanC,
+    pub(crate) sub_granules: *mut u64,
+    pub(crate) exact_out: &'a0 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
-    old: *const SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *const SiftScopePairMapC,
-    dirty: *const SiftScopeDirtyC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    retired: *const SiftScopeGranRangeC,
-    nretired: u32,
-    p: *mut SiftCubeKeyPlanC,
-    sub_granules: *mut u64,
-    exact_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScopeSubtractKeyArgs {
+        old,
+        spec,
+        pm,
+        dirty,
+        src,
+        retired,
+        nretired,
+        p,
+        sub_granules,
+        exact_out,
+        err,
+    }: SiftRsF2aScopeSubtractKeyArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let pr = {
@@ -170,14 +185,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         if ord == u32::MAX {
             return SiftStatus::Ok;
         }
-        let mut l2 = MaybeUninit::<SiftKeySubStateC>::zeroed();
+        let mut l2: SiftKeySubStateC = FromZeros::new_zeroed();
         let mut lok = false;
         let st =
-            sift_rs_f2a_scope_load_l2_state(old, pr.old, ord, l2.as_mut_ptr(), &mut lok, &mut *err);
+            sift_rs_f2a_scope_load_l2_state(old, pr.old, ord, &raw mut l2, &mut lok, &mut *err);
         if !st.is_ok() || !lok {
             return st;
         }
-        let l2 = l2.assume_init_mut();
+        let l2 = &mut l2;
         let (mut spec_shape, mut old_src) = (SiftScopeShapeC::default(), ptr::null());
         let mut bin_cut: *const [f64; 2] = ptr::null();
         let mut retired_lossless = false;
@@ -254,9 +269,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 } else {
                     l2.l1_sh
                 };
-                let mut node_st = MaybeUninit::<SiftKeySubStateC>::zeroed();
+                let mut node_st: SiftKeySubStateC = FromZeros::new_zeroed();
                 status = sift_rs_f2a_scope_sub_state_init(
-                    node_st.as_mut_ptr(),
+                    &raw mut node_st,
                     nsh,
                     l2.has_time,
                     l2.dual_excl,
@@ -266,21 +281,21 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 if !status.is_ok() {
                     break;
                 }
-                let node_st = node_st.assume_init_mut();
+                let node_st = &mut node_st;
                 sift_scube_free(&mut node_st.all);
                 let mut lok2 = false;
-                status = sift_rs_f2a_scope_load_l1_node_state(
+                status = sift_rs_f2a_scope_load_l1_node_state(SiftRsF2aScopeLoadL1NodeStateArgs {
                     old,
-                    &node,
-                    nsh,
-                    l2.dual_excl,
-                    &mut node_st.all,
-                    &mut node_st.months,
-                    &mut node_st.days,
-                    node_st,
-                    &mut lok2,
+                    nd: &node,
+                    l1_sh: nsh,
+                    dual_excl: l2.dual_excl,
+                    all: &mut node_st.all,
+                    months: &mut node_st.months,
+                    days: &mut node_st.days,
+                    excl: node_st,
+                    ok_out: &mut lok2,
                     err,
-                );
+                });
                 if status.is_ok() && !lok2 {
                     exact = false;
                 }
@@ -311,20 +326,20 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 |gref: SiftScopeGranRefC| -> Result<Option<SiftKeySubStateC>, SiftStatus> {
                     let mut g = SiftKeySubStateC::default();
                     g.shape = l2.shape;
-                    match collect_granule_contrib(
+                    match collect_granule_contrib(CollectGranuleContribArgs {
                         old,
                         spec,
-                        &node,
-                        dirty,
+                        nd: &node,
+                        d: dirty,
                         pm,
                         src,
-                        ret_slice,
+                        retired: ret_slice,
                         gref,
-                        pr.key,
-                        &raw mut g,
+                        key: pr.key,
+                        out: &raw mut g,
                         sub_granules,
-                        &mut *err,
-                    ) {
+                        err: &mut *err,
+                    }) {
                         Ok(true) => Ok(Some(g)),
                         Ok(false) => {
                             sift_scope_sub_state_free(&raw mut g);
@@ -352,22 +367,22 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             }
             if status.is_ok() && exact && !all_dirty {
                 let mut pok = false;
-                status = sift_rs_f2a_scope_patch_node(
+                status = sift_rs_f2a_scope_patch_node(SiftRsF2aScopePatchNodeArgs {
                     old,
-                    &node,
-                    mask,
-                    grans.as_ptr(),
-                    grans.len() as u32,
-                    ptr::null(),
-                    ptr::null(),
-                    l2.l1_sh,
-                    l2.has_time,
-                    l2.dual_excl,
-                    patched.add(i as usize),
-                    &mut widened[i as usize],
-                    &mut pok,
+                    nd: &node,
+                    dirty_mask: mask,
+                    grans: grans.as_ptr(),
+                    ngrans: grans.len() as u32,
+                    adds: ptr::null(),
+                    ref_overrides: ptr::null(),
+                    l1_sh: l2.l1_sh,
+                    has_time: l2.has_time,
+                    dual_excl: l2.dual_excl,
+                    out: patched.add(i as usize),
+                    time_widened: &mut widened[i as usize],
+                    ok_out: &mut pok,
                     err,
-                );
+                });
                 if status.is_ok() {
                     if pok {
                         any_patched = true;
@@ -462,20 +477,20 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     }
                     let mut g = SiftKeySubStateC::default();
                     g.shape = l2.shape;
-                    let cg_res = collect_granule_contrib(
+                    let cg_res = collect_granule_contrib(CollectGranuleContribArgs {
                         old,
                         spec,
-                        &node,
-                        dirty,
+                        nd: &node,
+                        d: dirty,
                         pm,
                         src,
-                        ret_slice,
+                        retired: ret_slice,
                         gref,
-                        pr.key,
-                        &raw mut g,
+                        key: pr.key,
+                        out: &raw mut g,
                         sub_granules,
-                        &mut *err,
-                    );
+                        err: &mut *err,
+                    });
                     match cg_res {
                         Ok(true) => {
                             status = sub_gran_checked(
@@ -536,22 +551,22 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             }
         }
         if status.is_ok() && exact {
-            status = sift_rs_f2a_scope_repair_l2_from_l1(
+            status = sift_rs_f2a_scope_repair_l2_from_l1(SiftRsF2aScopeRepairL2FromL1Args {
                 old,
                 p,
-                if any_patched { patched } else { ptr::null() },
+                patched: if any_patched { patched } else { ptr::null() },
                 l2,
-                &losses.all,
-                losses.time_all,
-                &losses.mo,
-                losses.time_mo,
-                &losses.day,
-                losses.time_day,
-                &losses.ex,
-                losses.time_ex,
-                &mut exact,
-                &mut *err,
-            );
+                loss_all: &losses.all,
+                time_all: losses.time_all,
+                loss_mo: &losses.mo,
+                time_mo: losses.time_mo,
+                loss_day: &losses.day,
+                time_day: losses.time_day,
+                loss_ex: &losses.ex,
+                time_ex: losses.time_ex,
+                ok_out: &mut exact,
+                err: &mut *err,
+            });
         }
         if status.is_ok() && exact {
             status = sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut exact, &mut *err);

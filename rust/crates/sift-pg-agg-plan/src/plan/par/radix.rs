@@ -131,16 +131,30 @@ pub fn sift_rs_dist_value_head(flags: u16, plen: u32) -> u32 {
             0
         }
 }
+#[derive(Debug)]
+pub struct SiftRsDistFillValueArgs {
+    pub rec: *mut u8,
+    pub rlen: u32,
+    pub flags: u16,
+    pub slot: u32,
+    pub hash: u64,
+    pub value: u64,
+    pub mask: u64,
+    pub prefix: *const u8,
+    pub plen: u32,
+}
 pub unsafe fn sift_rs_dist_fill_value(
-    rec: *mut u8,
-    rlen: u32,
-    flags: u16,
-    slot: u32,
-    hash: u64,
-    value: u64,
-    mask: u64,
-    prefix: *const u8,
-    plen: u32,
+    SiftRsDistFillValueArgs {
+        rec,
+        rlen,
+        flags,
+        slot,
+        hash,
+        value,
+        mask,
+        prefix,
+        plen,
+    }: SiftRsDistFillValueArgs,
 ) {
     unsafe {
         let h = CSiftAggDistRec {

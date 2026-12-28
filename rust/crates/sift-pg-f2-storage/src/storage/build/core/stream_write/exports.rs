@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_r3_part_stream_push_cursor_row(
     w_raw: *mut c_void,
     cur_raw: *mut CStageSliceCursor,
@@ -102,9 +103,9 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                     0
                 };
                 let kind = *rb.kinds.add(c);
-                if kind == SIFT_CELL_INT as c_int {
+                if kind == SIFT_CELL_INT as i32 {
                     *(*rb.i.add(c)).add(dst_idx) = if nu { 0 } else { *cv.i.add(src_idx) };
-                } else if kind == SIFT_CELL_F8 as c_int {
+                } else if kind == SIFT_CELL_F8 as i32 {
                     *(*rb.f.add(c)).add(dst_idx) = if nu { 0.0 } else { *cv.f.add(src_idx) };
                 } else if nu {
                     *(*rb.s.add(c)).add(dst_idx) = ptr::null();
@@ -164,7 +165,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                 let c = *rb.children.add(k) as usize;
                 let cv = &*cur.cols.add(c);
                 crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_reserve_child(
-                    rb, c as c_int, cnt as u32,
+                    rb, c as i32, cnt as u32,
                 )?;
                 let ecap = *rb.ecap.add(c) as usize;
                 for j in 0..cnt {
@@ -243,7 +244,7 @@ pub unsafe fn sift_r3_part_stream_begin(
             *w.est_pages() = payload_pages(est_bytes).max(64);
             *w.extlist_blk() = INVALID_BLOCK_NUMBER;
             *w.hdr_blk() = INVALID_BLOCK_NUMBER;
-            let mut dummy: CRows = core::mem::zeroed();
+            let mut dummy: CRows = FromZeros::new_zeroed();
             dummy.ncols = (*f).ncols;
             dummy.ncol_ids = (*spec).ncol_ids;
             dummy.col_ids = (*spec).col_ids;

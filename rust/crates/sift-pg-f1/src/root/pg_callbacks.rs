@@ -359,7 +359,7 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb(
             5 => return u64::from(super::rel_cache::rc_leaf_evict_one_impl()),
             6 => super::rel_cache::rc_leaf_evict_all_impl(),
             7 => super::tomblog::tl_inval_impl(u as u32),
-            8 => super::tomblog::tl_xact_impl(u as c_int),
+            8 => super::tomblog::tl_xact_impl(u as i32),
             9 => return super::tomblog::tl_oldest_impl(),
             10 => return u64::from(super::tomblog::tl_evict_one_impl()),
             11 => super::tomblog::tl_evict_all_impl(),
@@ -386,11 +386,11 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
         let _f = || {
             let val = match id {
                 0 => {
-                    super::am::batch_xact_impl(u as c_int)?;
+                    super::am::batch_xact_impl(u as i32)?;
                     0
                 }
                 1 => {
-                    super::am::batch_subxact_impl(u as c_int)?;
+                    super::am::batch_subxact_impl(u as i32)?;
                     0
                 }
                 14 => {

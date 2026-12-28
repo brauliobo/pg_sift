@@ -1,5 +1,6 @@
 use super::*;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 unsafe fn len_open(out: *mut StringInfoDataC, at_out: &mut u32) {
     unsafe {
         let at = ((*out).len) as u32;
@@ -268,15 +269,28 @@ unsafe fn fold_tables(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aKeyTablesFoldArgs<'a0> {
+    pub p: *const c_char,
+    pub end: *const c_char,
+    pub shape: SiftScopeShapeC,
+    pub all: *mut SiftScopeCubeAccC,
+    pub months: *mut SiftScopeMonthTableC,
+    pub days: *mut SiftScopeDayTableC,
+    pub next_out: &'a0 mut *const c_char,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_key_tables_fold(
-    p: *const c_char,
-    end: *const c_char,
-    shape: SiftScopeShapeC,
-    all: *mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
-    next_out: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    SiftRsF2aKeyTablesFoldArgs {
+        p,
+        end,
+        shape,
+        all,
+        months,
+        days,
+        next_out,
+        err,
+    }: SiftRsF2aKeyTablesFoldArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut r = RawRd {
@@ -310,14 +324,13 @@ unsafe fn fold_rings(
             ));
             let rq = k.ring.add(q);
             for i in 0..n {
-                let mut e = MaybeUninit::<SiftScopeNewestC>::zeroed();
+                let mut e: SiftScopeNewestC = FromZeros::new_zeroed();
                 crate::try_status!(rd_bytes(
                     r,
-                    e.as_mut_ptr().cast::<u8>(),
+                    (&raw mut e).cast::<u8>(),
                     size_of::<SiftScopeNewestC>(),
                     err,
                 ));
-                let e = e.assume_init();
                 let is_excl = ((excl_bits >> i) & 1) != 0;
                 sift_topk_offer_excl(rq, e.time, e.gidx, e.row_ord, is_excl);
             }
@@ -352,15 +365,27 @@ unsafe fn fold_mmap(r: &mut RawRd, k: *mut KeyAccC, base: u32, err: *mut SiftErr
         SiftStatus::Ok
     }
 }
+pub(super) struct FoldKeyBodyArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(super) b: *mut crate::cube::abi::RustScopeBuild,
+    pub(super) v: &'a0 SiftBuildViewC,
+    pub(super) sp: &'a1 SiftBuildSpecSnapC,
+    pub(super) k: *mut KeyAccC,
+    pub(super) r: &'a2 mut RawRd,
+    pub(super) rk: &'a3 RawKey,
+    pub(super) run_nodes_out: &'a4 mut SiftScopeSectionC,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn fold_key_body(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
-    r: &mut RawRd,
-    rk: &RawKey,
-    run_nodes_out: &mut SiftScopeSectionC,
-    err: *mut SiftErrBuf,
+    FoldKeyBodyArgs {
+        b,
+        v,
+        sp,
+        k,
+        r,
+        rk,
+        run_nodes_out,
+        err,
+    }: FoldKeyBodyArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let rn_len = u64::from(rk.nnodes) * (size_of::<NodeRecC>() as u64);
@@ -411,28 +436,48 @@ pub(super) unsafe fn fold_key_body(
         SiftStatus::Ok
     }
 }
+pub(super) struct FoldKeyArgs<'a0, 'a1, 'a2> {
+    pub(super) b: *mut crate::cube::abi::RustScopeBuild,
+    pub(super) v: &'a0 SiftBuildViewC,
+    pub(super) sp: &'a1 SiftBuildSpecSnapC,
+    pub(super) k: *mut KeyAccC,
+    pub(super) r: &'a2 mut RawRd,
+    pub(super) l1_sec: *const SiftScopeSectionC,
+    pub(super) nodes: *mut SiftScopePoolC,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn fold_key(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
-    r: &mut RawRd,
-    l1_sec: *const SiftScopeSectionC,
-    nodes: *mut SiftScopePoolC,
-    err: *mut SiftErrBuf,
+    FoldKeyArgs {
+        b,
+        v,
+        sp,
+        k,
+        r,
+        l1_sec,
+        nodes,
+        err,
+    }: FoldKeyArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_bld_phase_visit(1);
-        let mut rk = MaybeUninit::<RawKey>::zeroed();
+        let mut rk: RawKey = FromZeros::new_zeroed();
         crate::try_status!(rd_bytes(
             r,
-            rk.as_mut_ptr().cast::<u8>(),
+            (&raw mut rk).cast::<u8>(),
             size_of::<RawKey>(),
             err
         ));
-        let rk = rk.assume_init();
         let mut run_nodes = crate::f2::cube::empty_section();
-        crate::try_status!(fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes, err));
+        crate::try_status!(fold_key_body(FoldKeyBodyArgs {
+            b,
+            v,
+            sp,
+            k,
+            r,
+            rk: &rk,
+            run_nodes_out: &mut run_nodes,
+            err
+        }));
         if rk.spill_file >= 0 {
             (*k).spill_file = rk.spill_file;
             (*k).spill_off = rk.spill_off;
@@ -448,9 +493,8 @@ pub(super) unsafe fn fold_key(
         }
         let narr = (*k).narrivals;
         for j in 0..rk.nnodes {
-            let mut node = MaybeUninit::<NodeRecC>::zeroed();
-            crate::try_status!(sbld_node_at(&run_nodes, j, node.assume_init_mut(), err));
-            let mut node = node.assume_init();
+            let mut node: NodeRecC = FromZeros::new_zeroed();
+            crate::try_status!(sbld_node_at(&run_nodes, j, &mut node, err));
             node.first_arrival += narr;
             crate::try_status!(sift_rs_f2a_scpool_append(
                 nodes,

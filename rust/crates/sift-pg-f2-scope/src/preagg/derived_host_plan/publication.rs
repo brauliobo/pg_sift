@@ -34,16 +34,29 @@ pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
         ncd > 0
     }
 }
+pub(crate) struct SiftHostDerivedL1PartsCurrentPgArgs {
+    pub(crate) heap: *mut sift_abi::HostRel,
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) base: *const c_void,
+    pub(crate) ops: *const c_void,
+    pub(crate) ledger: *const SiftDerivedLedger,
+    pub(crate) plan: *const c_void,
+    pub(crate) sync_stamps: bool,
+    pub(crate) unchanged: *const c_void,
+    pub(crate) prev_gens: c_int,
+}
 pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    ops: *const c_void,
-    ledger: *const SiftDerivedLedger,
-    plan: *const c_void,
-    sync_stamps: bool,
-    unchanged: *const c_void,
-    prev_gens: c_int,
+    SiftHostDerivedL1PartsCurrentPgArgs {
+        heap,
+        index,
+        base,
+        ops,
+        ledger,
+        plan,
+        sync_stamps,
+        unchanged,
+        prev_gens,
+    }: SiftHostDerivedL1PartsCurrentPgArgs,
 ) -> bool {
     unsafe {
         let o = &*ops.cast::<CDerivedOps>();
@@ -90,9 +103,17 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                     bloom,
                     vis.as_mut_ptr().cast(),
                 );
-                if !sift_derived_source_current(
-                    index, base, ops, ledger, &src, old, base, plan, spec,
-                ) {
+                if !sift_derived_source_current(SiftDerivedSourceCurrentArgs {
+                    index,
+                    base,
+                    ops,
+                    ledger,
+                    source: &src,
+                    old,
+                    cd_base: base,
+                    plan,
+                    spec,
+                }) {
                     return false;
                 }
             }

@@ -270,17 +270,17 @@ pub fn plan_table_rs(p: *mut c_void, relid: u32) -> Result<bool, SiftError> {
         };
         let (mut pf, mut pnl, mut pof) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         unsafe {
-            remap_parent_schema_rs(
-                na,
+            remap_parent_schema_rs(crate::plan::rewrites::planner::RemapParentSchemaRsArgs {
+                natts: na,
                 own_natts,
-                tab_att.cast(),
-                own_first.cast(),
-                own_nleaves.cast(),
-                own_opfam.cast(),
-                &mut pf,
-                &mut pnl,
-                &mut pof,
-            );
+                tab_att: tab_att.cast(),
+                own_first: own_first.cast(),
+                own_nleaves: own_nleaves.cast(),
+                own_opfamily: own_opfam.cast(),
+                out_first: &mut pf,
+                out_nleaves: &mut pnl,
+                out_opfamily: &mut pof,
+            });
         }
         fd_set_ptr(sch, FD_SCH_ATT_FIRST, pf.cast::<c_void>())?;
         fd_set_ptr(sch, FD_SCH_ATT_NLEAVES, pnl.cast::<c_void>())?;

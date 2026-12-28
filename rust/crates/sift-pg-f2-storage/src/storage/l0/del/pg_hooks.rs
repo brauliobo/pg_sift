@@ -25,8 +25,8 @@ use crate::f2::storage::compact::runner::vac::maint_api::{
 };
 use crate::f2::storage::l0::del::bulk_orch::api::CDelCommitEdit;
 use crate::f2::storage::l0::del::pg::{
-    MAX_GENERIC_XLOG_PAGES, SIFT_BUDGET_MAINT_MEM, WALK_MAX, pd_hdr, pend_del_append_inner,
-    write_chain_pages_inner,
+    MAX_GENERIC_XLOG_PAGES, SIFT_BUDGET_MAINT_MEM, WALK_MAX, WriteChainPagesInnerArgs, pd_hdr,
+    pend_del_append_inner, write_chain_pages_inner,
 };
 use crate::f2::storage::l0::del::{
     CPartTailViewBuf, CPartitionEntryBuf, CXlPdAppend, SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_SETTLED,
@@ -42,6 +42,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 /* ---- Direct C-ABI export replacing `sift_pd_xlog_redo` ---- */
 pub unsafe extern "C" fn sift_pd_xlog_redo(r_ptr: *mut c_void) {
     unsafe {
@@ -233,15 +234,28 @@ pub fn sift_r3_del_grace_visit() {
     let mut r = SiftF2DuReq::default().with_i32s([4]);
     du_fast(2, &mut r);
 }
+#[derive(Debug)]
+pub struct SiftR3DelPdAppendTryArgs<'a0, 'a1> {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub recs: *const CPendDelRec,
+    pub n: c_int,
+    pub waiting: u16,
+    pub out_pages: &'a0 mut c_int,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_del_pd_append_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    recs: *const CPendDelRec,
-    n: c_int,
-    waiting: u16,
-    out_pages: &mut c_int,
-    err: &mut SiftErrBuf,
+    SiftR3DelPdAppendTryArgs {
+        rel,
+        part_id,
+        key_lo,
+        recs,
+        n,
+        waiting,
+        out_pages,
+        err,
+    }: SiftR3DelPdAppendTryArgs<'_, '_>,
 ) -> SiftStatus {
     let (v, st) = unsafe {
         res_to_status(
@@ -426,21 +440,34 @@ pub(crate) unsafe fn sift_r3_del_l0_lock_range_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_l0_lock_range(rel, part_id, key_lo, key_hi, entry_out.cast(), ok_out) }
 }
+pub(crate) struct SiftR3DelLfSnapshotTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u64,
+    pub(crate) key_lo: *const u8,
+    pub(crate) entry_out: *mut CSiftPartitionEntry,
+    pub(crate) tv_out: &'a0 mut CPartTailViewBuf,
+    pub(crate) ver_out: &'a1 mut u64,
+    pub(crate) cd_appends_out: &'a2 mut u64,
+    pub(crate) ok_out: &'a3 mut bool,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    entry_out: *mut CSiftPartitionEntry,
-    tv_out: &mut CPartTailViewBuf,
-    ver_out: &mut u64,
-    cd_appends_out: &mut u64,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3DelLfSnapshotTryArgs {
+        rel,
+        part_id,
+        key_lo,
+        entry_out,
+        tv_out,
+        ver_out,
+        cd_appends_out,
+        ok_out,
+        err,
+    }: SiftR3DelLfSnapshotTryArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
         let res = (|| -> Result<(), SiftError> {
-            let mut read = core::mem::zeroed::<CSiftStructRead>();
+            let mut read = <CSiftStructRead as FromZeros>::new_zeroed();
             struct_read_push_inner(rel, &mut read, false)?;
             struct EndGuard(*mut CSiftStructRead);
             impl Drop for EndGuard {
@@ -537,20 +564,20 @@ pub(crate) unsafe fn sift_r3_del_pend_settle_try(
 ) -> SiftStatus {
     let (v, st) = unsafe {
         res_to_status(
-            write_chain_pages_inner(
+            write_chain_pages_inner(WriteChainPagesInnerArgs {
                 rel,
                 part_id,
-                ptr::null(),
-                ptr::null(),
-                ptr::null(),
-                settled,
-                ptr::null_mut(),
-                false,
-                SIFT_PEND_DEL_SETTLED,
+                entry: ptr::null(),
+                tv: ptr::null(),
+                key_lo: ptr::null(),
+                head: settled,
+                pages: ptr::null_mut(),
+                count_pages: false,
+                flags: SIFT_PEND_DEL_SETTLED,
                 recs,
                 n,
-                false,
-            ),
+                commit: false,
+            }),
             err,
         )
     };
@@ -559,6 +586,17 @@ pub(crate) unsafe fn sift_r3_del_pend_settle_try(
     }
     st
 }
+pub(crate) struct SiftR3DelPendChainTryArgs<'a0, 'a1> {
+    pub(crate) out: &'a0 mut u32,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
+impl<'a0, 'a1> SiftR3DelPendChainTryArgs<'a0, 'a1> {
+    #[inline(always)]
+    pub(crate) fn new(out: &'a0 mut u32, err: &'a1 mut SiftErrBuf) -> Self {
+        Self { out, err }
+    }
+}
+
 pub(crate) unsafe fn sift_r3_del_pend_chain_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -566,26 +604,25 @@ pub(crate) unsafe fn sift_r3_del_pend_chain_try(
     recs: *const CPendDelRec,
     n: c_int,
     waiting: u16,
-    out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftR3DelPendChainTryArgs { out, err }: SiftR3DelPendChainTryArgs<'_, '_>,
 ) -> SiftStatus {
     let mut pages: c_int = 0;
     let (v, st) = unsafe {
         res_to_status(
-            write_chain_pages_inner(
+            write_chain_pages_inner(WriteChainPagesInnerArgs {
                 rel,
                 part_id,
-                ptr::null(),
-                ptr::null(),
-                ptr::null(),
-                below,
-                &mut pages,
-                true,
-                waiting,
+                entry: ptr::null(),
+                tv: ptr::null(),
+                key_lo: ptr::null(),
+                head: below,
+                pages: &mut pages,
+                count_pages: true,
+                flags: waiting,
                 recs,
                 n,
-                false,
-            ),
+                commit: false,
+            }),
             err,
         )
     };
@@ -594,15 +631,27 @@ pub(crate) unsafe fn sift_r3_del_pend_chain_try(
     }
     st
 }
+pub(crate) struct SiftR3DelPendReleaseTrimmedTryArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u64,
+    pub(crate) key_lo: *const u8,
+    pub(crate) settled: u32,
+    pub(crate) pages: *const u32,
+    pub(crate) n: c_int,
+    pub(crate) quiet: bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_del_pend_release_trimmed_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    settled: u32,
-    pages: *const u32,
-    n: c_int,
-    quiet: bool,
-    err: &mut SiftErrBuf,
+    SiftR3DelPendReleaseTrimmedTryArgs {
+        rel,
+        part_id,
+        key_lo,
+        settled,
+        pages,
+        n,
+        quiet,
+        err,
+    }: SiftR3DelPendReleaseTrimmedTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         if settled == INVALID_BLOCK_NUMBER || n <= 0 {

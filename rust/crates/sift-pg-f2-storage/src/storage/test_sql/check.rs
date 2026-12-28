@@ -6,7 +6,9 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CGranuleView, SIFT_ENC_MASK};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::granule::core::{sift_rs_granule_open_part, sift_rs_granule_visit_wide};
+use crate::f2::storage::granule::core::{
+    SiftRsGranuleVisitWideArgs, sift_rs_granule_open_part, sift_rs_granule_visit_wide,
+};
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::l0::delvec::CDvHeaderData;
 use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
@@ -22,13 +24,14 @@ use crate::f2::storage::test_sql::host::{
 };
 use crate::host::SiftDerivedLedger;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const F2T_SCOPEREF_HELD: u8 = 1 | 2 | 4;
 const F2T_L0_DIR_HEAPREF: u16 = 1 << 0;
 const F2T_L0_SLAB_HEAPREF: u16 = 1 << 3;
@@ -163,7 +166,7 @@ pub(super) fn derived_ledger_read_rs(rel: *mut HostRel) -> Result<SiftDerivedLed
     if !am_is_derived(meta.common.am_kind) {
         return Err(err_msg("the relation is not a derived index"));
     }
-    let mut ledger: SiftDerivedLedger = unsafe { zeroed() };
+    let mut ledger: SiftDerivedLedger = FromZeros::new_zeroed();
     let mut c = F2tCall::default().ptrs((rel, (&raw const meta).cast_mut(), &raw mut ledger));
     host_call(150, &mut c)?;
     Ok(ledger)
@@ -224,21 +227,21 @@ unsafe extern "C" fn first_wide_block_cb(
 fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, SiftError> {
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
-        let mut v: CGranuleView = zeroed();
+        let mut v: CGranuleView = FromZeros::new_zeroed();
         sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v)?;
         let nchunks = i32::from((*v.hdr).nchunks);
         let (mut blk, mut stopped) = (INVALID_BLOCK_NUMBER, false);
-        sift_rs_granule_visit_wide(
-            &v,
-            0,
-            nchunks - 1,
-            ptr::null(),
-            0,
-            c_int::from(gd.nrows),
-            first_wide_block_cb,
-            (&raw mut blk).cast(),
-            &mut stopped,
-        )?;
+        sift_rs_granule_visit_wide(SiftRsGranuleVisitWideArgs {
+            v: &v,
+            c0_in: 0,
+            c1_in: nchunks - 1,
+            cols: ptr::null(),
+            r0_in: 0,
+            r1_in: c_int::from(gd.nrows),
+            visit: first_wide_block_cb,
+            arg: (&raw mut blk).cast(),
+            stopped_out: &mut stopped,
+        })?;
         if stopped {
             Ok(blk)
         } else {
@@ -365,15 +368,27 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
         Ok(SqlRet::Void)
     }
 }
+pub(super) struct WriteRewrittenPartArgs<'a0, 'a1, 'a2> {
+    pub(super) rel: *mut HostRel,
+    pub(super) part_id: u32,
+    pub(super) level: u8,
+    pub(super) hdr: &'a0 crate::f2::storage::abi::base::CPartHeaderData,
+    pub(super) min_xid: u64,
+    pub(super) max_xid: u64,
+    pub(super) secdir: &'a1 [CSecDirEntry],
+    pub(super) sec_bufs: &'a2 [Vec<u8>],
+}
 pub(super) fn write_rewritten_part(
-    rel: *mut HostRel,
-    part_id: u32,
-    level: u8,
-    hdr: &crate::f2::storage::abi::base::CPartHeaderData,
-    min_xid: u64,
-    max_xid: u64,
-    secdir: &[CSecDirEntry],
-    sec_bufs: &[Vec<u8>],
+    WriteRewrittenPartArgs {
+        rel,
+        part_id,
+        level,
+        hdr,
+        min_xid,
+        max_xid,
+        secdir,
+        sec_bufs,
+    }: WriteRewrittenPartArgs<'_, '_, '_>,
 ) -> Result<CSiftPartDesc, SiftError> {
     let secs: Vec<CSecInput> = secdir
         .iter()
@@ -390,7 +405,7 @@ pub(super) fn write_rewritten_part(
             fill_arg: ptr::null_mut(),
         })
         .collect();
-    let mut pin: CPartIn = unsafe { zeroed() };
+    let mut pin: CPartIn = FromZeros::new_zeroed();
     pin.part_id = part_id;
     pin.part_gen = manifest_new_gen(rel, 1)?;
     pin.level = u16::from(level);
@@ -402,7 +417,7 @@ pub(super) fn write_rewritten_part(
     pin.min_xid = min_xid;
     pin.max_xid = max_xid;
     pin.sections = secs.as_ptr();
-    pin.nsections = secs.len() as c_int;
+    pin.nsections = secs.len() as i32;
     part_write_rs(rel, &pin)
 }
 pub use super::check_rewrite::sql_check_rewrite;

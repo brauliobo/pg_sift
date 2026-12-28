@@ -1,6 +1,7 @@
 use super::*;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::ffi::CItemPointerData;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_rs_col_read_idx(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -12,7 +13,16 @@ pub(crate) unsafe fn sift_rs_col_read_idx(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let arena = src_field((*cu).src, CS_OFF_ARENA);
-        match read_idx_impl(cu, col, idx, m, arena, false, vec, err) {
+        match read_idx_impl(crate::scan::read::ReadIdxImplArgs {
+            cu,
+            col,
+            idx,
+            m,
+            arena,
+            codes_only: false,
+            vec,
+            err,
+        }) {
             Ok(()) => SiftStatus::Ok,
             Err(s) => s,
         }
@@ -86,15 +96,28 @@ pub unsafe fn sift_rs_col_unit_dict_match(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsColUnitFilterInlineTextArgs<'a0> {
+    pub unit: *const SiftColUnitC,
+    pub col: c_int,
+    pub op: c_int,
+    pub c: *const SiftColValueC,
+    pub negate: bool,
+    pub bits: *mut u64,
+    pub out: *mut bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_col_unit_filter_inline_text(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    op: c_int,
-    c: *const SiftColValueC,
-    negate: bool,
-    bits: *mut u64,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsColUnitFilterInlineTextArgs {
+        unit,
+        col,
+        op,
+        c,
+        negate,
+        bits,
+        out,
+        err,
+    }: SiftRsColUnitFilterInlineTextArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -102,7 +125,7 @@ pub unsafe fn sift_rs_col_unit_filter_inline_text(
             if (*cu).seg.is_null() || !unit_inline_impl(cu, col, err)? {
                 return Ok(false);
             }
-            let mut ch = core::mem::zeroed::<SiftCChunkC>();
+            let mut ch = <SiftCChunkC as FromZeros>::new_zeroed();
             if !unit_chunk_raw_impl(cu, col, &mut ch, err)?
                 || ch.enc != SIFT_COLENC_ISTR
                 || ch.n != (*cu).v.nrows
@@ -148,7 +171,7 @@ pub unsafe fn sift_rs_col_read_text(
                 err,
             ))?;
             let vo = vo_p as *mut u64;
-            let mut c = core::mem::zeroed::<SiftColVecC>();
+            let mut c = <SiftColVecC as FromZeros>::new_zeroed();
             read_sel_impl(cu, col, sel, arena, lazy, &mut c, err)?;
             let (mut sb_buf, mut sb_len, mut sb_cap) = (ptr::null_mut(), 0usize, 0usize);
             let mut buf = [0u8; SIFT_COL_DICT_MAX_ENTRY as usize];
@@ -254,7 +277,16 @@ pub unsafe fn sift_rs_col_read_rows(
         let res = if store == SIFT_COLS_STR && cseg_dict_inplace((*cu).seg, col) {
             read_strs_inplace(cu, col, idx, m, cx, vec, err)
         } else {
-            read_idx_impl(cu, col, idx, m, cx, false, vec, err)
+            read_idx_impl(crate::scan::read::ReadIdxImplArgs {
+                cu,
+                col,
+                idx,
+                m,
+                arena: cx,
+                codes_only: false,
+                vec,
+                err,
+            })
         };
         let _ = pfree_try(idx_p, err);
         match res {
@@ -346,7 +378,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                 }
             }
             let mut nulls: *const u64 = ptr::null();
-            let mut c = core::mem::zeroed::<SiftCChunkC>();
+            let mut c = <SiftCChunkC as FromZeros>::new_zeroed();
             if def.kind == SIFT_COLK_GROUP {
                 let g = ensure_group(cu, col, err)?;
                 ptr::copy_nonoverlapping((*g).counts, dst as *mut u32, n as usize);

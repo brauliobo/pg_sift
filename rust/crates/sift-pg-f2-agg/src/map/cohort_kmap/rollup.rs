@@ -1,7 +1,7 @@
 use crate::common::err_failed;
 use crate::preagg::core::CSiftPreaggReads;
 use crate::preagg::dist::sift_agg_preagg_cell_month;
-use crate::preagg::dist::verify::elem_cell_passes_inner;
+use crate::preagg::dist::verify::{ElemCellPassesInnerArgs, elem_cell_passes_inner};
 use crate::preagg::elem::{sift_agg_preagg_find_meas, sift_agg_preagg_mapped_masks_pass};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::elem_where::sift_agg_preagg_elem_where_passes;
@@ -11,20 +11,25 @@ use crate::two::core::abi::{
     pag_group, pag_measure, stored_slot, two_preagg_cell_fcnt,
 };
 use crate::two::core::comp::two_preagg_entity_present;
-use crate::two::core::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_rstat_inc};
+use crate::two::core::pg::{
+    SiftF2pgTwoGranReadArgs, sift_f2pg_two_gran_read, sift_f2pg_two_rstat_inc,
+};
 use crate::two::fill::derived::two_preagg_read_rel;
-use crate::two::shared::cache::two_preagg_shared_read_gran;
+use crate::two::shared::cache::{TwoPreaggSharedReadGranArgs, two_preagg_shared_read_gran};
 use crate::two::star_read::CSiftPreaggReadSpec;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT};
-use sift_f2_agg::two_preagg::cohort::{RollupCellIndex, match_pair_rollup_dims};
+use sift_f2_agg::two_preagg::cohort::{
+    MatchPairRollupDimsArgs, RollupCellIndex, match_pair_rollup_dims,
+};
 use sift_f2_agg::two_preagg::comp_exec::{
     STWO_AGG_BIN_COUNT, STWO_AGG_FACT_COUNT, two_bin_count_sum,
 };
 use sift_f2_agg::two_preagg::par_reduce::month_in_plan;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 #[inline]
@@ -66,14 +71,16 @@ fn find_pair_rollup_cube(
                 &cd.dim_leaf[..cn],
                 &cd.dim_kind[..cn],
                 rcd.flags,
-                rcd.bin_meas,
-                [rcd.bin_cut[0].to_bits(), rcd.bin_cut[1].to_bits()],
-                &rcd.dim_leaf[..rn],
-                &rcd.dim_kind[..rn],
-                kind_mask,
-                sub_dim,
-                &mut dim_map[..cn],
-                &mut parent_dim[..rn],
+                MatchPairRollupDimsArgs {
+                    rcd_bin_meas: rcd.bin_meas,
+                    rcd_bin_cut: [rcd.bin_cut[0].to_bits(), rcd.bin_cut[1].to_bits()],
+                    rcd_leaves: &rcd.dim_leaf[..rn],
+                    rcd_kinds: &rcd.dim_kind[..rn],
+                    kind_mask,
+                    sub_dim,
+                    dim_map_out: &mut dim_map[..cn],
+                    parent_dim_out: &mut parent_dim[..rn],
+                },
             ) {
                 continue;
             }
@@ -87,14 +94,13 @@ fn find_pair_rollup_cube(
             } else {
                 *rnn_meas_out = -1;
             }
-            return k as c_int;
+            return k as i32;
         }
         -1
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn verify_null_sub_with_bins(
-    ctx: &mut CTwoPreaggCtx,
+struct VerifyNullSubWithBinsArgs<'a0> {
+    ctx: &'a0 mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     gran: *const CPreaggGran,
@@ -104,6 +110,20 @@ unsafe fn verify_null_sub_with_bins(
     subtract: bool,
     star: *const CSiftPreaggReadSpec,
     err: *mut SiftErrBuf,
+}
+unsafe fn verify_null_sub_with_bins(
+    VerifyNullSubWithBinsArgs {
+        ctx,
+        o,
+        cd,
+        gran,
+        sel,
+        nsel,
+        sub_dim,
+        subtract,
+        star,
+        err,
+    }: VerifyNullSubWithBinsArgs<'_>,
 ) -> bool {
     unsafe {
         if !star.is_null() && (((*star).bound_mask >> (sub_dim as u32)) & 1) != 0 {
@@ -138,33 +158,33 @@ unsafe fn verify_null_sub_with_bins(
         let read_slot = stored_slot(ctx.pb.record, offer.g);
         let mut rgran = CPreaggGran::default();
         if !ctx.shared.is_null() && !subtract {
-            two_preagg_shared_read_gran(
-                ctx.shared,
-                read_rel.cast(),
-                read_gen,
-                ctx.pb.pp,
-                rcube,
-                read_slot,
-                ptr::null(),
-                0,
-                &mut rgran,
-                &mut *err,
-            );
+            two_preagg_shared_read_gran(TwoPreaggSharedReadGranArgs {
+                shared_p: ctx.shared,
+                rel: read_rel.cast(),
+                part_gen: read_gen,
+                pp: ctx.pb.pp,
+                cube: rcube,
+                slot: read_slot,
+                spec: ptr::null(),
+                spec_key: 0,
+                out: &mut rgran,
+                err: &mut *err,
+            });
         } else {
-            sift_f2pg_two_gran_read(
-                read_rel,
-                ctx.pb.pp,
-                rcube,
-                read_slot,
-                true,
-                ptr::null(),
-                &mut rgran,
-                &mut *err,
-            );
+            sift_f2pg_two_gran_read(SiftF2pgTwoGranReadArgs {
+                r: read_rel,
+                pp: ctx.pb.pp,
+                c: rcube,
+                s: read_slot,
+                b: true,
+                sp: ptr::null(),
+                o: &mut rgran,
+                err: &mut *err,
+            });
         }
         return_on_error!(err, false);
         if rgran.ncells > 0 && subtract {
-            let mut rdict = [core::mem::zeroed::<CSiftKeyDict>(); SIFT_PREAGG_MAX_DIMS];
+            let mut rdict = [<CSiftKeyDict as FromZeros>::new_zeroed(); SIFT_PREAGG_MAX_DIMS];
             for rd in 0..usize::from(rcd.ndims).min(SIFT_PREAGG_MAX_DIMS) {
                 rdict[rd] = ctx.pb.dict[parent_dim[rd] as usize];
             }
@@ -176,7 +196,7 @@ unsafe fn verify_null_sub_with_bins(
                 per_fact: true,
                 _pad0: [0; 31],
             };
-            if (0..TWO_MAX_MEAS as c_int).contains(&rnn_meas) {
+            if (0..TWO_MAX_MEAS as i32).contains(&rnn_meas) {
                 reads.meas |= 1u32 << (rnn_meas as u32);
             }
             if rcd.bin_meas > 0 {
@@ -290,18 +310,31 @@ unsafe fn verify_null_sub_with_bins(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct TwoPreaggPairVerifyNullSubArgs<'a0, 'a1> {
+    pub(crate) ctx: &'a0 mut CTwoPreaggCtx,
+    pub(crate) o: *const CSiftF2GranOffer,
+    pub(crate) cd: *const CSiftPreaggCubeDesc,
+    pub(crate) gran: *const CPreaggGran,
+    pub(crate) sel: *const u32,
+    pub(crate) nsel: u32,
+    pub(crate) sub_dim: c_int,
+    pub(crate) subtract: bool,
+    pub(crate) star: *const CSiftPreaggReadSpec,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
-    ctx: &mut CTwoPreaggCtx,
-    o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
-    gran: *const CPreaggGran,
-    sel: *const u32,
-    nsel: u32,
-    sub_dim: c_int,
-    subtract: bool,
-    star: *const CSiftPreaggReadSpec,
-    err: &mut SiftErrBuf,
+    TwoPreaggPairVerifyNullSubArgs {
+        ctx,
+        o,
+        cd,
+        gran,
+        sel,
+        nsel,
+        sub_dim,
+        subtract,
+        star,
+        err,
+    }: TwoPreaggPairVerifyNullSubArgs<'_, '_>,
 ) -> bool {
     unsafe {
         if ctx.ext.is_null()
@@ -325,9 +358,18 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
             }
         }
         if has_bin {
-            return verify_null_sub_with_bins(
-                ctx, o, cd, gran, sel, nsel, sub_dim, subtract, star, err,
-            );
+            return verify_null_sub_with_bins(VerifyNullSubWithBinsArgs {
+                ctx,
+                o,
+                cd,
+                gran,
+                sel,
+                nsel,
+                sub_dim,
+                subtract,
+                star,
+                err,
+            });
         }
         let gr = &*gran;
         let Some(zmask) = alloc_zmask(gr.ncells, err) else {
@@ -364,20 +406,20 @@ unsafe fn two_preagg_cell_passes(
                 return false;
             }
         }
-        if !elem_cell_passes_inner(
+        if !elem_cell_passes_inner(ElemCellPassesInnerArgs {
             o,
-            (*ctx.u).ps.pred,
+            preds: (*ctx.u).ps.pred,
             npred,
             cd,
-            ctx.pb.dict.as_ptr(),
+            dicts: ctx.pb.dict.as_ptr(),
             grp,
-            &ctx.pb.pbind,
-            &ctx.pb.eb,
-            ctx.psets.cast(),
-            ctx.pb.key_dim,
-            ctx.pb.is_list,
-            ctx.use_vq_cells,
-        ) {
+            pbind: &ctx.pb.pbind,
+            eb: &ctx.pb.eb,
+            psets: ctx.psets.cast(),
+            key_dim: ctx.pb.key_dim,
+            is_per_fact: ctx.pb.is_list,
+            use_vq_cells: ctx.use_vq_cells,
+        }) {
             return false;
         }
         if !ctx.ext.is_null()

@@ -143,7 +143,7 @@ pub unsafe fn sift_rs_fold_store_leaf_keys(
     let (keys, next) = store.leaf_keys(leaf_id)?;
     let n = keys.len().min(dst.len());
     dst[..n].copy_from_slice(&keys[..n]);
-    *n_out = n as c_int;
+    *n_out = n as i32;
     *next_out = next;
     Ok(())
 }

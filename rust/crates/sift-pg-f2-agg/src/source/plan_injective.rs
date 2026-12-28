@@ -6,7 +6,8 @@ use crate::leaf::pg::{
 };
 use crate::map::abi::{CMapAggPipe, CMapUnEmit};
 use crate::preagg::ord::{
-    sift_r3_pg_preagg_cover_parts, sift_r3_pg_two_preagg_ctx_finish, sift_r3_pg_two_preagg_ctx_init,
+    SiftR3PgPreaggCoverPartsArgs, SiftR3PgTwoPreaggCtxInitArgs, sift_r3_pg_preagg_cover_parts,
+    sift_r3_pg_two_preagg_ctx_finish, sift_r3_pg_two_preagg_ctx_init,
 };
 use crate::scan::fetch_part::sift_f2_scan_set_scope_router;
 use crate::scan::fill::CAggScan;
@@ -22,6 +23,7 @@ use sift_pg_agg_exec::{
 use sift_pg_agg_exec::{abi::spec::CSiftAggSpec, shared::exec_vexpr_expr_str::CSiftAggCol};
 use sift_pg_agg_plan::plan::consts::{SAGG_SRC_ELEM, SVD_PG_EXPR};
 use sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_cols;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
@@ -217,7 +219,7 @@ unsafe fn mark_slot0_derives(
             let src = (&raw const (*drv).src).cast();
             mark_slot0_derives(spec, src, need, err);
         } else {
-            let mut buf: [CSiftAggCol; 32] = core::mem::zeroed();
+            let mut buf: [CSiftAggCol; 32] = FromZeros::new_zeroed();
             let mut nin = 0;
             sift_f2as_pg_inj_pgexpr_inputs(
                 spec,
@@ -235,16 +237,29 @@ unsafe fn mark_slot0_derives(
         }
     }
 }
+pub(crate) struct SiftR3RsAggPreaggMapInjectiveArgs<'a0, 'a1> {
+    pub(crate) spec: *const c_void,
+    pub(crate) em: *mut c_void,
+    pub(crate) eev: *mut c_void,
+    pub(crate) pipe: *const c_void,
+    pub(crate) dict_ptr: *const CSiftGranuleDict,
+    pub(crate) pcx: *mut HostMemCtx,
+    pub(crate) keep: *mut u64,
+    pub(crate) out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
-    spec: *const c_void,
-    em: *mut c_void,
-    eev: *mut c_void,
-    pipe: *const c_void,
-    dict_ptr: *const CSiftGranuleDict,
-    pcx: *mut HostMemCtx,
-    keep: *mut u64,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3RsAggPreaggMapInjectiveArgs {
+        spec,
+        em,
+        eev,
+        pipe,
+        dict_ptr,
+        pcx,
+        keep,
+        out,
+        err,
+    }: SiftR3RsAggPreaggMapInjectiveArgs<'_, '_>,
 ) -> SiftStatus {
     let agg_spec = spec.cast::<CSiftAggSpec>();
 
@@ -370,7 +385,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
             }
             for (k, &need) in need_drv.iter().enumerate().take(nderive as usize) {
                 if need {
-                    sift_f2as_pg_inj_run_derive(spec, em, k as c_int, cnt, err);
+                    sift_f2as_pg_inj_run_derive(spec, em, k as i32, cnt, err);
                     if err_failed(err) {
                         break;
                     }
@@ -438,19 +453,34 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
         finish_out(out, err, inj)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3RsPreaggCoverPartsArgs<'a0> {
+    pub heap: *mut HostRel,
+    pub base: *mut c_void,
+    pub snap: *mut HostSnap,
+    pub router: *const c_void,
+    pub stored: *mut sift_abi::PgList,
+    pub skip_out: *mut *const u64,
+    pub nskip_out: *mut c_int,
+    pub fold_fn: *const c_void,
+    pub arg: *mut c_void,
+    pub out: &'a0 mut *const c_void,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_rs_preagg_cover_parts(
-    heap: *mut HostRel,
-    base: *mut c_void,
-    snap: *mut HostSnap,
-    router: *const c_void,
-    stored: *mut sift_abi::PgList,
-    skip_out: *mut *const u64,
-    nskip_out: *mut c_int,
-    fold_fn: *const c_void,
-    arg: *mut c_void,
-    out: &mut *const c_void,
-    err: *mut SiftErrBuf,
+    SiftR3RsPreaggCoverPartsArgs {
+        heap,
+        base,
+        snap,
+        router,
+        stored,
+        skip_out,
+        nskip_out,
+        fold_fn,
+        arg,
+        out,
+        err,
+    }: SiftR3RsPreaggCoverPartsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let res = {
@@ -459,18 +489,18 @@ pub unsafe fn sift_r3_rs_preagg_cover_parts(
             if stored.is_null() {
                 ptr::null()
             } else {
-                sift_r3_pg_preagg_cover_parts(
+                sift_r3_pg_preagg_cover_parts(SiftR3PgPreaggCoverPartsArgs {
                     heap,
                     base,
                     snap,
                     router,
-                    stored.cast(),
+                    stored: stored.cast(),
                     skip_out,
                     nskip_out,
                     fold_fn,
                     arg,
                     err,
-                )
+                })
             }
         };
         finish_out(out, err, res)
@@ -483,31 +513,55 @@ pub unsafe fn sift_r3_rs_two_preagg_ctx_finish(
     unsafe { sift_r3_pg_two_preagg_ctx_finish(ctx, err) };
     err_status(err)
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3RsTwoPreaggCtxInitArgs<'a0> {
+    pub ctx: *mut c_void,
+    pub u: *mut c_void,
+    pub outer_spec: *const c_void,
+    pub outer_group: *mut c_void,
+    pub plan: *const c_void,
+    pub ext: *const c_void,
+    pub inner_spec: *const c_void,
+    pub inner_group: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub keys: *mut c_void,
+    pub nkeys: c_int,
+    pub snap: *mut HostSnap,
+    pub router: *const c_void,
+    pub stats: *mut c_void,
+    pub star: *mut c_void,
+    pub shared_stored: *mut c_void,
+    pub shared: *mut c_void,
+    pub out: &'a0 mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_rs_two_preagg_ctx_init(
-    ctx: *mut c_void,
-    u: *mut c_void,
-    outer_spec: *const c_void,
-    outer_group: *mut c_void,
-    plan: *const c_void,
-    ext: *const c_void,
-    inner_spec: *const c_void,
-    inner_group: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *mut c_void,
-    nkeys: c_int,
-    snap: *mut HostSnap,
-    router: *const c_void,
-    stats: *mut c_void,
-    star: *mut c_void,
-    shared_stored: *mut c_void,
-    shared: *mut c_void,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftR3RsTwoPreaggCtxInitArgs {
+        ctx,
+        u,
+        outer_spec,
+        outer_group,
+        plan,
+        ext,
+        inner_spec,
+        inner_group,
+        heap,
+        index,
+        keys,
+        nkeys,
+        snap,
+        router,
+        stats,
+        star,
+        shared_stored,
+        shared,
+        out,
+        err,
+    }: SiftR3RsTwoPreaggCtxInitArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        let res = sift_r3_pg_two_preagg_ctx_init(
+        let res = sift_r3_pg_two_preagg_ctx_init(SiftR3PgTwoPreaggCtxInitArgs {
             ctx,
             u,
             outer_spec,
@@ -527,7 +581,7 @@ pub unsafe fn sift_r3_rs_two_preagg_ctx_init(
             shared_stored,
             shared,
             err,
-        );
+        });
         finish_out(out, err, res)
     }
 }

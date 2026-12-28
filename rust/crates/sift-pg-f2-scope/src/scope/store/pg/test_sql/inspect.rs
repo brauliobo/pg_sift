@@ -17,12 +17,15 @@ use crate::scope::store::pg::test_sql::*;
 use crate::scope::store::pg::{TestArgs, pg_t};
 use crate::scope::store::rt::scope_root_at;
 use crate::scope::store::scope_open_rt;
-use crate::scope::store::test_rt::{sift_rs_f2b_test_info_fmt, sift_rs_f2b_test_storage};
+use crate::scope::store::test_rt::{
+    SiftRsF2bTestStorageArgs, sift_rs_f2b_test_info_fmt, sift_rs_f2b_test_storage,
+};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 unsafe fn emit_cube_row<const N: usize>(
     rel: *mut HostRel,
     rsi: *mut c_void,
@@ -69,7 +72,7 @@ pub(crate) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
             build: ptr::null_mut(),
             publication_cost: 0,
         };
-        let mut meta: SiftScopeMetaC = core::mem::zeroed();
+        let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
         if !crate::scope::store::storage_api::sift_scope_storage_open(
             (&raw const stg).cast(),
             0,
@@ -235,7 +238,7 @@ pub(crate) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
         };
         let mut pair = SiftScopeMemberKeyC { member: 1, key: 1 };
         let pairs = crate::f2::cube::pairmap::sift_spm_build(&mut pair, 1, false);
-        let mut out: StringInfoDataC = core::mem::zeroed();
+        let mut out: StringInfoDataC = FromZeros::new_zeroed();
         let mut err_msg = ptr::null();
         pg_rs_call(base.cast(), |eb| {
             sift_pg_stringinfo_init((&raw mut out).cast(), eb)
@@ -243,16 +246,16 @@ pub(crate) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
         pg_rs_call(base.cast(), |eb| {
             crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast(), eb)
         });
-        let ok = sift_rs_f2b_test_storage(
-            &storage,
+        let ok = sift_rs_f2b_test_storage(SiftRsF2bTestStorageArgs {
+            storage_ptr: &storage,
             fact,
-            &options,
+            options_ptr: &options,
             pairs,
-            active_snap(),
-            arg_u64(fcinfo, 2, 7) != 0,
-            &mut out,
-            &mut err_msg,
-        );
+            snap: active_snap(),
+            do_build: arg_u64(fcinfo, 2, 7) != 0,
+            out: &mut out,
+            err_msg_out: &mut err_msg,
+        });
         crate::f2::cube::api_io::sift_spm_free(pairs);
         let _ = crate::scope::store::pg::reads::sift_f2s_pg_horizon_vacuum_read_end(base);
         if fact != base {
@@ -295,7 +298,7 @@ pub(crate) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
             let mut rbuf = SiftScopeL2RootC::default();
             let root = scope_root_at(&sc_ref.meta, i, &mut rbuf);
             let mut cube = SiftScopeCubeAccC::default();
-            let mut dst: crate::f2::cube::abi::SiftScopeDeltaStatsC = core::mem::zeroed();
+            let mut dst: crate::f2::cube::abi::SiftScopeDeltaStatsC = FromZeros::new_zeroed();
             if !crate::f2::cube::api_build::sift_scope_cube_live(
                 &sc_ref.meta,
                 root,
@@ -419,7 +422,7 @@ pub(crate) unsafe fn test_scope_info(fcinfo: *mut HostCallInfo) -> usize {
         if sc.is_null() {
             err_no_summary(rel.cast(), ord);
         }
-        let mut buf: StringInfoDataC = core::mem::zeroed();
+        let mut buf: StringInfoDataC = FromZeros::new_zeroed();
         pg_rs_call(rel.cast(), |eb| {
             sift_pg_stringinfo_init((&raw mut buf).cast(), eb)
         });

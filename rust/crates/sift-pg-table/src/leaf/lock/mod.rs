@@ -3,6 +3,7 @@ use sift_pg_base::pg::externs::{
     sift_r3_host_read_next_fxid, sift_shm_host_backoff_no_cfi, sift_shm_host_dsa_alloc_nooom,
     sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
 };
+use sift_pg_base::zero::FromZeros;
 mod tier1;
 use crate::cd::epq::sift_epq_ack_scope_id;
 use crate::common::{
@@ -22,7 +23,7 @@ use crate::host::{
 pub use crate::leaf::lock::tier1::*;
 use crate::leaf::slot_fetch::sift_f2_slot_note_epq_ack;
 use crate::leaf::{
-    CSiftF2PgIo, d_op, d2_op, lock_op, sift_f2_pg_point, sift_f2_pg_snap_info,
+    CSiftF2PgIo, SiftF2PgVmOpTryArgs, d_op, d2_op, lock_op, sift_f2_pg_point, sift_f2_pg_snap_info,
     sift_f2_pg_snap_set_dirty, sift_f2_pg_top_xact_cx, sift_f2_pg_vm_op_try, sift_f2_pg_xid_flags,
 };
 use crate::lock::api::sift_tbl_rowlock_probe_staged;
@@ -519,7 +520,7 @@ pub unsafe fn mx_free(m: &mut CSiftMxMembers) {
     if !m.running.is_null() {
         unsafe { sift_host_free(m.running) };
     }
-    *m = unsafe { core::mem::zeroed() };
+    *m = FromZeros::new_zeroed();
 }
 pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32) -> Result<(), SiftError> {
     unsafe { mx_free(&mut *m_p) };
@@ -532,7 +533,7 @@ pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32) -> Result<(), SiftE
         ..Default::default()
     };
     lock_op(10, &mut io)?;
-    m.n = io.i0 as c_int;
+    m.n = io.i0 as i32;
     if m.n > 0 {
         let mut eb = SiftErrBuf::default();
         let raw = unsafe {

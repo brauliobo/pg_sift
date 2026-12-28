@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod plan;
 use crate::plan::abi::scope::CSiftScopeLeg;
@@ -25,7 +26,6 @@ use crate::plan::scope::route_cache::{
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_scope_plan::route_plan::{
@@ -99,7 +99,7 @@ pub unsafe extern "C" fn sift_agg_route_keys(
         })
     }
 }
-fn route_build_one(
+struct RouteBuildOneArgs {
     ops: *mut c_void,
     index: *mut c_void,
     summary_oid: u32,
@@ -109,6 +109,19 @@ fn route_build_one(
     n: i32,
     snap: *mut c_void,
     cx: *mut c_void,
+}
+fn route_build_one(
+    RouteBuildOneArgs {
+        ops,
+        index,
+        summary_oid,
+        ord,
+        by_member,
+        keys,
+        n,
+        snap,
+        cx,
+    }: RouteBuildOneArgs,
 ) -> Result<u64, SiftError> {
     let summary = if summary_oid != 0 {
         cat::rel_misc_try_index_open(u64::from(summary_oid))?
@@ -162,17 +175,17 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
             if n < 0 {
                 return Ok(ptr::null());
             }
-            let r = route_build_one(
-                ops.cast_mut(),
-                index.cast(),
+            let r = route_build_one(RouteBuildOneArgs {
+                ops: ops.cast_mut(),
+                index: index.cast(),
                 summary_oid,
                 ord,
-                false,
-                k,
+                by_member: false,
+                keys: k,
                 n,
-                snap.cast(),
+                snap: snap.cast(),
                 cx,
-            )? as usize as *mut c_void;
+            })? as usize as *mut c_void;
             if !k.is_null() && k != stack.as_mut_ptr() {
                 pg_free(k.cast())?;
             }
@@ -183,15 +196,27 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
 pub extern "C" fn sift_rs_scope_route_cx_gone(cx: *mut c_void) {
     scope_route_cache_clear_cx(cx as usize);
 }
-fn shared_route_lookup(
+struct SharedRouteLookupArgs<'a0> {
     ops: *mut c_void,
     index: *mut c_void,
-    r: &CSiftAggScopeRoute,
+    r: &'a0 CSiftAggScopeRoute,
     by_member: bool,
     k: *const i64,
     n: i32,
     snap: *mut c_void,
     cx: *mut c_void,
+}
+fn shared_route_lookup(
+    SharedRouteLookupArgs {
+        ops,
+        index,
+        r,
+        by_member,
+        k,
+        n,
+        snap,
+        cx,
+    }: SharedRouteLookupArgs<'_>,
 ) -> Result<u64, SiftError> {
     let idx_oid = tail::relation_info(index)?[0] as u32;
     let ks = unsafe { crate::guard::opt_slice(k, n.max(0) as usize) };
@@ -206,17 +231,27 @@ fn shared_route_lookup(
     ) {
         return Ok(hit as u64);
     }
-    let router = route_build_one(ops, index, r.summary_oid, r.ord, by_member, k, n, snap, cx)?;
-    if scope_route_cache_put(
-        (cx as usize as u64) as usize,
-        idx_oid,
-        r.summary_oid,
-        r.ord,
+    let router = route_build_one(RouteBuildOneArgs {
+        ops,
+        index,
+        summary_oid: r.summary_oid,
+        ord: r.ord,
         by_member,
-        (snap as usize as u64) as usize,
-        ks,
-        router as usize,
-    ) {
+        keys: k,
+        n,
+        snap,
+        cx,
+    })?;
+    if scope_route_cache_put(crate::plan::scope::route_cache::ScopeRouteCachePutArgs {
+        cx: (cx as usize as u64) as usize,
+        index: idx_oid,
+        summary_oid: r.summary_oid,
+        ord: r.ord,
+        by_member,
+        snap: (snap as usize as u64) as usize,
+        keys: ks,
+        router: router as usize,
+    }) {
         let _ = exec::route_callback(cx)?;
     }
     Ok(router)
@@ -279,9 +314,16 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(
                         let mut stack = [0i64; 64];
                         let (n, k) = route_keys_eval(ev.2 as u32, ev.0, &mut stack)?;
                         if n >= 0 {
-                            let router =
-                                shared_route_lookup(ops, index, r, false, k, n, ps0.1, ps0.2)?
-                                    as usize as *mut c_void;
+                            let router = shared_route_lookup(SharedRouteLookupArgs {
+                                ops,
+                                index,
+                                r,
+                                by_member: false,
+                                k,
+                                n,
+                                snap: ps0.1,
+                                cx: ps0.2,
+                            })? as usize as *mut c_void;
                             if !k.is_null() && k != stack.as_mut_ptr() {
                                 pg_free(k.cast())?;
                             }
@@ -369,16 +411,16 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                 if r.keys.is_null() {
                     let dr = tail::star_dimension(star, r.dim as u64)?;
                     if dr.0 != 0 {
-                        let router = shared_route_lookup(
+                        let router = shared_route_lookup(SharedRouteLookupArgs {
                             ops,
                             index,
                             r,
-                            true,
-                            u2p(dr.1),
-                            dr.2 as i32,
-                            snap.cast(),
+                            by_member: true,
+                            k: u2p(dr.1),
+                            n: dr.2 as i32,
+                            snap: snap.cast(),
                             cx,
-                        )? as usize as *mut c_void;
+                        })? as usize as *mut c_void;
                         if !router.is_null() {
                             route_combine_step(
                                 ops,
@@ -551,7 +593,7 @@ fn collect_index_scope_rels(
     mut rels: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let nspecs = crate::plan::host::scope::summary::spec_count(index)? as i32;
-    let mut legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
     for ord in 0..nspecs {
         let n = crate::plan::host::scope::summary::scope_legs(
             index,

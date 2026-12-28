@@ -205,8 +205,10 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
     }
 }
 pub use crate::f2::storage::l0::ops::pg::l0::{
-    sift_r3_l0_bms_add_member_try, sift_r3_l0_bms_del_member, sift_r3_l0_bms_free,
-    sift_r3_l0_bms_is_member, sift_r3_l0_cdi_restore_updates_try, sift_r3_l0_hot_flush_body_try,
+    SiftR3L0HotFlushBodyTryArgs, SiftR3L0HotPeekHeadTryArgs, SiftR3L0HotSettleBodyTryArgs,
+    SiftR3L0HotWriteBatchesTryArgs, SiftR3L0HotWriteRefsTryArgs, sift_r3_l0_bms_add_member_try,
+    sift_r3_l0_bms_del_member, sift_r3_l0_bms_free, sift_r3_l0_bms_is_member,
+    sift_r3_l0_cdi_restore_updates_try, sift_r3_l0_hot_flush_body_try,
     sift_r3_l0_hot_flush_post_try, sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot,
     sift_r3_l0_hot_peek_head_try, sift_r3_l0_hot_scan_dir_try, sift_r3_l0_hot_settle_body_try,
     sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c, sift_r3_l0_hot_test_fatal_try,
@@ -244,6 +246,20 @@ pub(crate) unsafe fn sift_r3_l0_hot_is_dir_try(
     unsafe { *out = shard_dir::sift_l0_page_is_dir(bg.page_ptr()) };
     Ok(())
 }
+pub(crate) struct SiftR3L0HotPageInfoArgs<'a5, 'a6> {
+    pub(crate) nrecs_out: &'a5 mut u16,
+    pub(crate) max_xid_out: &'a6 mut u64,
+}
+impl<'a5, 'a6> SiftR3L0HotPageInfoArgs<'a5, 'a6> {
+    #[inline(always)]
+    pub(crate) fn new(nrecs_out: &'a5 mut u16, max_xid_out: &'a6 mut u64) -> Self {
+        Self {
+            nrecs_out,
+            max_xid_out,
+        }
+    }
+}
+
 pub(crate) unsafe fn sift_r3_l0_hot_page_info(
     pg: *const c_char,
     lsn_out: &mut u64,
@@ -251,8 +267,10 @@ pub(crate) unsafe fn sift_r3_l0_hot_page_info(
     ptype_out: &mut u16,
     is_dir_out: &mut bool,
     page_rows_out: &mut u32,
-    nrecs_out: &mut u16,
-    max_xid_out: &mut u64,
+    SiftR3L0HotPageInfoArgs {
+        nrecs_out,
+        max_xid_out,
+    }: SiftR3L0HotPageInfoArgs<'_, '_>,
 ) {
     unsafe {
         let page = &*pg.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
@@ -313,15 +331,27 @@ pub(crate) unsafe fn sift_r3_l0_slab_is_href_try(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftR3L0SlabFlushColdTryArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u64,
+    pub(crate) key_lo: *const u8,
+    pub(crate) spec: *const sift_pg_base::abi::CSiftPartSpec,
+    pub(crate) head: u32,
+    pub(crate) started: *const u64,
+    pub(crate) out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    head: u32,
-    started: *const u64,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3L0SlabFlushColdTryArgs {
+        rel,
+        part_id,
+        key_lo,
+        spec,
+        head,
+        started,
+        out,
+        err,
+    }: SiftR3L0SlabFlushColdTryArgs<'_, '_>,
 ) -> SiftStatus {
     use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
     use crate::f2::storage::codec::p1::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
@@ -348,26 +378,28 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
                 rb.cast(),
                 spec,
                 core::ptr::null_mut(),
-                0,
-                core::ptr::null(),
-                &mut pages,
-                &mut npages,
-                &mut is_href,
-                err,
+                slab::SiftR3L0SlabReadFullArgs {
+                    tid: 0,
+                    want_cols: core::ptr::null(),
+                    pages: &mut pages,
+                    npages: &mut npages,
+                    out: &mut is_href,
+                    err,
+                },
             );
             if st == SiftStatus::Ok {
                 st = sift_pg_base::guard::run_ffi(err, || {
-                    slab::sift_r3_l0_slab_publish(
+                    slab::sift_r3_l0_slab_publish(slab::SiftR3L0SlabPublishArgs {
                         rel,
                         part_id,
                         key_lo,
                         spec,
-                        rb.cast(),
+                        rb: rb.cast(),
                         pages,
                         npages,
                         started,
                         out,
-                    )
+                    })
                 });
             }
             sift_r3_l0_rowbuf_free(rb.cast());

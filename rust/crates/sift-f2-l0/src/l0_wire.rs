@@ -407,17 +407,30 @@ pub fn inspect_href_page_tids(
     ))
 }
 
+#[derive(Debug)]
+pub struct SlabStampAccumulateArgs<'a0, 'a1, 'a2, 'a3> {
+    pub lsn: &'a0 mut u64,
+    pub pages: &'a1 mut u32,
+    pub count: &'a2 mut u64,
+    pub max_xid: &'a3 mut u64,
+    pub page_lsn: u64,
+    pub is_slab_non_dir: bool,
+    pub page_rows: u16,
+    pub page_max_xid: u64,
+}
 /// Accumulates one L0 slab page into a chain stamp (`tb_page` / `sift_l0_slab_stamp`).
 #[inline]
 pub fn slab_stamp_accumulate(
-    lsn: &mut u64,
-    pages: &mut u32,
-    count: &mut u64,
-    max_xid: &mut u64,
-    page_lsn: u64,
-    is_slab_non_dir: bool,
-    page_rows: u16,
-    page_max_xid: u64,
+    SlabStampAccumulateArgs {
+        lsn,
+        pages,
+        count,
+        max_xid,
+        page_lsn,
+        is_slab_non_dir,
+        page_rows,
+        page_max_xid,
+    }: SlabStampAccumulateArgs<'_, '_, '_, '_>,
 ) {
     *lsn = lsn.wrapping_add(page_lsn);
     *pages = pages.saturating_add(1);

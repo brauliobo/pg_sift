@@ -1,10 +1,13 @@
+use sift_pg_base::zero::FromZeros;
 mod parallel_build_worker;
 pub use self::parallel_build_worker::*;
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
 pub(super) use super::build_fused_rt::dim_plan_bytes;
 pub(super) use super::build_rt::sift_f2s_build_mem;
 pub(super) use super::map_cells::CSiftScopeMapMeasure;
-pub(super) use super::ops_api::{sift_f2s_list_cube_attach, sift_f2s_mem_open};
+pub(super) use super::ops_api::{
+    SiftF2sListCubeAttachArgs, sift_f2s_list_cube_attach, sift_f2s_mem_open,
+};
 pub(super) use super::pair_pages_rt::{sift_f2s_pair_attach, sift_f2s_pair_share};
 pub(super) use super::pairs_probe::sift_f2s_pair_bytes;
 pub(super) use super::pg_leaf::{
@@ -31,7 +34,9 @@ pub(super) use crate::scope::store::abi::{
     CF2ScopeRun, CHandoffLen, CHandoffReader, CHandoffWriter, CMemTracker, CScopeBuildSpec,
     CScopeDimPlan, CScopeInput, CScopeStorageFull, SIFT_F2_PHASE_SCOPE, with_refreshes,
 };
-pub(super) use crate::scope::store::build_cur::{CParBudgetOut, sift_rs_f2b_solve_par_budget};
+pub(super) use crate::scope::store::build_cur::{
+    CParBudgetOut, SiftRsF2bSolveParBudgetArgs, sift_rs_f2b_solve_par_budget,
+};
 pub(super) use crate::scope::store::cfg::api::{
     sift_f2s_maps_count, sift_f2s_maps_pick, sift_f2s_maps_sort, sift_f2s_maps_sort_put,
 };
@@ -120,6 +125,7 @@ pub(super) struct ParShared {
     fileset: [u8; 52],
     _pad3: [u8; 4],
 }
+sift_pg_base::from_zeros!(ParShared);
 #[repr(C)]
 pub(super) struct ParPool {
     leader: *mut CParLeader,
@@ -224,26 +230,26 @@ pub(crate) unsafe fn sift_f2s_par_begin(
             merge_share: 0,
             pool: ptr::null_mut(),
         };
-        let mut header: ParShared = core::mem::zeroed();
+        let mut header: ParShared = FromZeros::new_zeroed();
         let mut sol = CParBudgetOut::default();
         let max_p = (((*cfg.run.cast::<CF2ScopeRun>()).workers + 1) as u32).min(inp.granules);
         let fixed_layout = layout_par(&par, &mut header);
         let key_bytes = sift_scope_build_key_bytes(cfg.shape, cfg.time_leaf >= 0);
-        sift_rs_f2b_solve_par_budget(
-            max_p,
+        sift_rs_f2b_solve_par_budget(SiftRsF2bSolveParBudgetArgs {
+            max_np: max_p,
             budget,
             held,
-            sift_pg_w6b_limit_build_mem_min() as usize,
+            slice_min: sift_pg_w6b_limit_build_mem_min() as usize,
             sort_bytes,
-            sift_f2s_obj_limit(),
-            (*pm).nkeys,
-            key_bytes as u64,
-            SIFT_SCOPE_SPILL_BLK as u64,
-            fixed_layout,
-            size_of::<CHandoffLen>(),
-            u64::from(BUILDER_PART),
-            &mut sol,
-        );
+            obj_limit: sift_f2s_obj_limit(),
+            nkeys: (*pm).nkeys,
+            key_bytes_per_key: key_bytes as u64,
+            spill_blk: SIFT_SCOPE_SPILL_BLK as u64,
+            base_layout_bytes: fixed_layout,
+            handoff_len_size: size_of::<CHandoffLen>(),
+            builder_part: u64::from(BUILDER_PART),
+            out: &mut sol,
+        });
         if !sol.found {
             return ptr::null_mut();
         }
@@ -476,7 +482,7 @@ pub(super) unsafe fn participate(
             }
         }
     }
-    let mut scan: CScopeCursor = unsafe { core::mem::zeroed() };
+    let mut scan: CScopeCursor = FromZeros::new_zeroed();
     scan.rel = storage.base.cast();
     scan.heap = heap;
     scan.store = store;
@@ -549,7 +555,7 @@ pub(super) unsafe fn participate(
     } else {
         unsafe { sift_f2s_cursor_source((&raw mut scan).cast()) };
         let mut spec = unsafe { (*sh).spec };
-        let mut maps_local: CScopeMapMeasures = unsafe { core::mem::zeroed() };
+        let mut maps_local: CScopeMapMeasures = FromZeros::new_zeroed();
         unsafe { ptr::copy_nonoverlapping(&(*sh).maps, &mut maps_local, 1) };
         let lists_local = unsafe { (*sh).lists };
         let mut sink = ParOutput { writer: out, mem };
@@ -599,24 +605,24 @@ pub(super) unsafe fn participate(
                 qend,
                 mem.cast(),
             );
-            let mut lc_buf: StringInfoDataC = core::mem::zeroed();
-            sift_f2s_list_cube_attach(
-                (&raw mut scan).cast(),
+            let mut lc_buf: StringInfoDataC = FromZeros::new_zeroed();
+            sift_f2s_list_cube_attach(SiftF2sListCubeAttachArgs {
+                scan: (&raw mut scan).cast(),
                 b,
-                spec.legacy_f2,
-                (*sh).excl_leaf,
-                qfirst,
-                qend,
-                spec.key_shard_id,
-                spec.key_shard_n,
-                (&raw mut lc_buf).cast(),
-            );
+                legacy_f2: spec.legacy_f2,
+                excl_leaf: (*sh).excl_leaf,
+                first: qfirst,
+                end: qend,
+                key_shard_id: spec.key_shard_id,
+                key_shard_n: spec.key_shard_n,
+                buf: (&raw mut lc_buf).cast(),
+            });
             #[cfg(feature = "testing")]
             let _ =
                 sift_pg_w6b_atomic_u64_fetch_add(&mut (*sh).granule_visits, scan.granule_visits);
             #[cfg(feature = "testing")]
             {
-                let mut stats: super::stats_test::CScopeBuildStatsIn = core::mem::zeroed();
+                let mut stats: super::stats_test::CScopeBuildStatsIn = FromZeros::new_zeroed();
                 (*pcb).build = ptr::null_mut();
                 sift_scope_build_end(b, ptr::null_mut(), (&raw mut stats).cast());
                 super::pg_leaf::debug1_str(&format!(

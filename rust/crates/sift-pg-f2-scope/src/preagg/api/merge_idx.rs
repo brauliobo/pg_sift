@@ -41,11 +41,11 @@ use super::super::derived_ledger_api::{
     sift_derived_append, sift_derived_get, sift_derived_record,
 };
 use super::abi::{CDerivedBase, CPart, CPreaggIndexSpec, CTransformPreaggCorrs};
-use super::cd_stamp::sift_preagg_cd_folded_matches;
+use super::cd_stamp::{SiftPreaggCdFoldedMatchesArgs, sift_preagg_cd_folded_matches};
 use super::contrib_tree::sift_preagg_record_mergeable;
 use super::delta_merge::sift_preagg_plan_keeps_fact_lists;
 use super::merge_exec::merge_opened_parts;
-use super::merge_relink::relink_or_lookup_merge;
+use super::merge_relink::{RelinkOrLookupMergeArgs, relink_or_lookup_merge};
 use super::merge_runs::{
     sift_merge_sources_sliced, sift_merge_try_col_lineage_carry, sift_preagg_read_run,
 };
@@ -137,21 +137,21 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
                 && (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS
                 && sift_merge_sources_sliced(&lin, previous));
         if use_relink {
-            let ok = relink_or_lookup_merge(
+            let ok = relink_or_lookup_merge(RelinkOrLookupMergeArgs {
                 heap,
                 index,
-                cbase,
+                base: cbase,
                 spec,
                 src,
                 part,
-                &lin,
+                lin: &lin,
                 folded_gs,
                 relevant_fold,
-                &corrs_buf,
+                corrs_buf: &corrs_buf,
                 have_corrs,
                 previous,
                 build,
-            );
+            });
             if ok && have_corrs && corrs_max_seq > (*build).ledger.corr_ack_seq {
                 (*build).ledger.corr_ack_seq = corrs_max_seq;
             }
@@ -186,32 +186,32 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
                 sift_transform_preagg_corrs_free(&mut corrs_buf);
                 return false;
             }
-            if !sift_preagg_cd_folded_matches(
+            if !sift_preagg_cd_folded_matches(SiftPreaggCdFoldedMatchesArgs {
                 index,
-                m,
-                (s as *const crate::shared::CSiftCompactLineageSrc).cast(),
-                slot_base,
-                0,
-                s.ngranules,
+                r: m,
+                s: (s as *const crate::shared::CSiftCompactLineageSrc).cast(),
+                src_gran_base: slot_base,
+                start_g: 0,
+                span: s.ngranules,
                 folded_gs,
-                (*spec).att_bloom,
+                att_bloom: (*spec).att_bloom,
                 relevant_fold,
-                false,
-            ) {
+                dv_aligned: false,
+            }) {
                 let dv_miss = (*m).link.src_dv_gen != s.dv_gen || (*m).link.src_ndead != s.ndead;
                 let cd_miss = relevant_fold
-                    && !sift_preagg_cd_folded_matches(
+                    && !sift_preagg_cd_folded_matches(SiftPreaggCdFoldedMatchesArgs {
                         index,
-                        m,
-                        (s as *const crate::shared::CSiftCompactLineageSrc).cast(),
-                        slot_base,
-                        0,
-                        s.ngranules,
+                        r: m,
+                        s: (s as *const crate::shared::CSiftCompactLineageSrc).cast(),
+                        src_gran_base: slot_base,
+                        start_g: 0,
+                        span: s.ngranules,
                         folded_gs,
-                        (*spec).att_bloom,
+                        att_bloom: (*spec).att_bloom,
                         relevant_fold,
-                        true,
-                    );
+                        dv_aligned: true,
+                    });
                 if !have_corrs
                     || !corrs_complete
                     || ((*m).link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV))
@@ -269,31 +269,31 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         if rows != desc.nrows
             || (any_base_ref && !all_base_ref)
             || (want_pp && keeps_facts && !keep_pp)
-            || !merge_opened_parts(
+            || !merge_opened_parts(crate::preagg::api::merge_exec::MergeOpenedPartsArgs {
                 index,
-                cbase,
-                part,
-                &lin,
-                all_base_ref,
+                base: cbase,
+                base_part: part,
+                lin: &lin,
+                base_dict_ref: all_base_ref,
                 spec,
                 src_parts,
                 src_nrows,
-                n as c_int,
-                if any_corr { &corrs_buf } else { ptr::null() },
-                if any_corr { filters } else { ptr::null() },
-                if any_corr { n as c_int } else { 0 },
-                if keep_pp { rollup_tags } else { ptr::null() },
-                &mut record,
+                n: n as i32,
+                corrs: if any_corr { &corrs_buf } else { ptr::null() },
+                corr_filters: if any_corr { filters } else { ptr::null() },
+                ncorr_filters: if any_corr { n as i32 } else { 0 },
+                rollup_tags: if keep_pp { rollup_tags } else { ptr::null() },
+                out: &mut record,
                 build,
-                ptr::null_mut(),
-            )
+                runs: ptr::null_mut(),
+            })
         {
             sift_transform_preagg_corrs_free(&mut corrs_buf);
             return false;
         }
         if !any_corr && all_global_members && n > 0 {
             record.link.flags |= SIFT_DERIVED_GLOBAL_MEMBER;
-            (*build).repacked_global_delta += (n as c_int) - 1;
+            (*build).repacked_global_delta += (n as i32) - 1;
         }
         if have_corrs && corrs_max_seq > (*build).ledger.corr_ack_seq {
             (*build).ledger.corr_ack_seq = corrs_max_seq;
@@ -304,15 +304,28 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         true
     }
 }
+#[derive(Debug)]
+pub struct SiftPreaggGlobalMergeArgs<'a0> {
+    pub index: *mut sift_abi::HostRel,
+    pub spec: *const CPreaggIndexSpec,
+    pub build: *mut SiftDerivedBuildPrefix,
+    pub prior: *const SiftDerivedRecord,
+    pub adjusted: *const sift_pg_col::host::types::CSiftPart,
+    pub count: c_int,
+    pub largest: u64,
+    pub record: &'a0 mut SiftDerivedRecord,
+}
 pub unsafe fn sift_preagg_global_merge(
-    index: *mut sift_abi::HostRel,
-    spec: *const CPreaggIndexSpec,
-    build: *mut SiftDerivedBuildPrefix,
-    prior: *const SiftDerivedRecord,
-    adjusted: *const sift_pg_col::host::types::CSiftPart,
-    mut count: c_int,
-    mut largest: u64,
-    record: &mut SiftDerivedRecord,
+    SiftPreaggGlobalMergeArgs {
+        index,
+        spec,
+        build,
+        prior,
+        adjusted,
+        mut count,
+        mut largest,
+        record,
+    }: SiftPreaggGlobalMergeArgs<'_>,
 ) -> bool {
     unsafe {
         const RUN_CAP: c_int = 16;
@@ -332,7 +345,7 @@ pub unsafe fn sift_preagg_global_merge(
                 + (ncols as u64) * size_of::<*const u32>() as u64;
             let input_est =
                 fixed + largest.max(2 * BLCKSZ as u64) + if !runs.is_null() { largest } else { 0 };
-            let fan = RUN_CAP.min((limit / input_est) as c_int);
+            let fan = RUN_CAP.min((limit / input_est) as i32);
             if fan < count.min(2) {
                 if !runs.is_null() {
                     sift_spool_close(runs);
@@ -402,24 +415,24 @@ pub unsafe fn sift_preagg_global_merge(
                 };
                 if ok {
                     sift_host_preagg_mem_commit(batch, charge);
-                    ok = merge_opened_parts(
+                    ok = merge_opened_parts(crate::preagg::api::merge_exec::MergeOpenedPartsArgs {
                         index,
-                        ptr::null(),
-                        ptr::null(),
-                        ptr::null(),
-                        false,
-                        cspec,
-                        parts.as_ptr().cast(),
-                        rows.as_ptr(),
+                        base: ptr::null(),
+                        base_part: ptr::null(),
+                        lin: ptr::null(),
+                        base_dict_ref: false,
+                        spec: cspec,
+                        src_parts: parts.as_ptr().cast(),
+                        src_nrows: rows.as_ptr(),
                         n,
-                        ptr::null(),
-                        ptr::null(),
-                        0,
-                        ptr::null(),
-                        record,
+                        corrs: ptr::null(),
+                        corr_filters: ptr::null(),
+                        ncorr_filters: 0,
+                        rollup_tags: ptr::null(),
+                        out: record,
                         build,
-                        next,
-                    );
+                        runs: next,
+                    });
                 }
                 if !next.is_null() {
                     let delta = sift_spool_len(next) - before;

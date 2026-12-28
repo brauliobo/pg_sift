@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_alloc::ArenaFull;
 use sift_host::{Host, MemHost, RelHandle, SiftError, check_interrupts};
@@ -7,7 +5,7 @@ use sift_host::{Host, MemHost, RelHandle, SiftError, check_interrupts};
 #[test]
 fn error_roundtrips_through_err_buf() {
     let err = SiftError::limit("too many entries", "Raise work_mem.");
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     err.write_to_buf(&mut eb);
     assert_eq!(eb.status, SiftStatus::ErrLimit as u32);
     let decoded = SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb);

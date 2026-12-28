@@ -6,7 +6,6 @@ use crate::hooks::{
 };
 use crate::hooks::{group_sum_f64_batch, sift_rs_group_ext_fold_row, sift_rs_group_ext_plain};
 use crate::plan::group::node::host_gen_plain;
-use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW};
 use sift_agg_vexpr::agg_root::group_sum_f64_exact_batch;
@@ -292,7 +291,7 @@ pub unsafe fn plain_batch_inner(
                     ptr_b: argvec.cast_mut().cast(),
                     ptr_c: mk.cast_mut().cast(),
                     u32_a: u32::from(n_raw),
-                    i32_a: j as c_int,
+                    i32_a: j as i32,
                     ..CGrpArgs::default()
                 };
                 host_gen_plain(&mut ha)?;
@@ -332,7 +331,7 @@ pub unsafe fn plain_batch_inner(
                     }
                 } else {
                     sift_pg_base::host_result!(sift_rs_group_dist_plain(
-                        g, set, j as c_int, n_raw, mk, argvec
+                        g, set, j as i32, n_raw, mk, argvec
                     ))?;
                 }
                 continue;

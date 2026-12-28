@@ -128,17 +128,17 @@ pub unsafe fn sift_r3_par_barrier_arrive_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::build::bl::bl_op_bool(
-            2,
-            1,
-            2,
-            0,
-            member.cast(),
-            ptr::null_mut(),
-            2,
-            ok_out,
+        crate::f2::storage::build::bl::bl_op_bool(crate::f2::storage::build::bl::BlOpBoolArgs {
+            op: 2,
+            k: 1,
+            s: 2,
+            i2: 0,
+            p0: member.cast(),
+            p1: ptr::null_mut(),
+            out_idx: 2,
+            out: ok_out,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_r3_par_stage_dsa_tranche_try(

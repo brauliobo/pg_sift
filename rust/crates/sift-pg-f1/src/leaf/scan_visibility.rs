@@ -23,6 +23,7 @@ use crate::scan::{SiftColRangeC, SiftColVisibilityC};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core_exports::sift_rs_col_dir_read;
 use crate::seg::gorder::scan::{
+    SiftRsCsegGorderEachArgs, SiftRsCsegGorderStrkeysArgs, SiftRsCsegGorderTidsArgs,
     sift_rs_cseg_gorder_count, sift_rs_cseg_gorder_each, sift_rs_cseg_gorder_strkeys,
     sift_rs_cseg_gorder_tids,
 };
@@ -31,7 +32,8 @@ use crate::store::ops::CSiftDirSnapshot;
 use crate::table::col::dict::SiftCDictC;
 pub(crate) use crate::table::common::SNAPSHOT_MVCC;
 use crate::tomb::verdict::{
-    sift_rs_f1_tomb_deleted_blocks, sift_rs_f1_tomb_deleted_in, sift_rs_f1_tomb_deleted_offsets,
+    SiftRsF1TombDeletedOffsetsArgs, sift_rs_f1_tomb_deleted_blocks, sift_rs_f1_tomb_deleted_in,
+    sift_rs_f1_tomb_deleted_offsets,
 };
 pub(crate) use crate::track::SIFT_TOMB_DELETE;
 use crate::track::sift_col_track_on;
@@ -273,43 +275,78 @@ pub(crate) fn dir_read_segs_try(
     };
     st
 }
+pub(crate) struct TombDeletedOffsetsTryArgs {
+    pub(crate) index: *mut HostRel,
+    pub(crate) log: *mut sift_abi::HostF1Log,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) blk: u32,
+    pub(crate) max: c_int,
+    pub(crate) gone: *mut u64,
+    pub(crate) memo: *mut c_void,
+    pub(crate) out: *mut bool,
+}
 pub(crate) unsafe fn tomb_deleted_offsets_try(
-    index: *mut HostRel,
-    log: *mut sift_abi::HostF1Log,
-    snap: *mut sift_abi::HostSnap,
-    blk: u32,
-    max: c_int,
-    gone: *mut u64,
-    memo: *mut c_void,
-    out: *mut bool,
+    TombDeletedOffsetsTryArgs {
+        index,
+        log,
+        snap,
+        blk,
+        max,
+        gone,
+        memo,
+        out,
+    }: TombDeletedOffsetsTryArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_rs_f1_tomb_deleted_offsets(
-            index,
-            log.cast(),
+        sift_rs_f1_tomb_deleted_offsets(SiftRsF1TombDeletedOffsetsArgs {
+            rel: index,
+            t: log.cast(),
             snap,
-            blk,
-            max as u32,
-            gone,
-            memo.cast(),
+            block: blk,
+            budget: max as u32,
+            mask: gone,
+            memo: memo.cast(),
             out,
-        )
+        })
     }
 }
+pub(crate) struct CsegGorderTidsTryArgs<'a0> {
+    pub(crate) seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    pub(crate) col: c_int,
+    pub(crate) lo: i64,
+    pub(crate) hi: i64,
+    pub(crate) limit: u32,
+    pub(crate) tids: *mut *mut u64,
+    pub(crate) n: *mut u32,
+    pub(crate) out: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn cseg_gorder_tids_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    col: c_int,
-    lo: i64,
-    hi: i64,
-    limit: u32,
-    tids: *mut *mut u64,
-    n: *mut u32,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
+    CsegGorderTidsTryArgs {
+        seg,
+        col,
+        lo,
+        hi,
+        limit,
+        tids,
+        n,
+        out,
+        err,
+    }: CsegGorderTidsTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            sift_rs_cseg_gorder_tids(seg, col, false, lo, hi, limit, tids, n, out)
+            sift_rs_cseg_gorder_tids(SiftRsCsegGorderTidsArgs {
+                seg,
+                col,
+                is_str: false,
+                lo,
+                hi,
+                limit,
+                tids,
+                ntids: n,
+                out,
+            })
         })
     }
 }
@@ -527,20 +564,20 @@ pub(crate) unsafe fn cseg_gorder_strkeys_try(
     unsafe {
         let rr = &*r;
         crate::guard::run_ffi(err, || {
-            sift_rs_cseg_gorder_strkeys(
+            sift_rs_cseg_gorder_strkeys(SiftRsCsegGorderStrkeysArgs {
                 seg,
                 col,
-                rr.collid,
-                rr.slo,
-                rr.slolen,
-                rr.slo_excl,
-                rr.shi,
-                rr.shilen,
-                rr.shi_excl,
-                lo,
-                hi,
+                collid: rr.collid,
+                lo: rr.slo,
+                lolen: rr.slolen,
+                lo_excl: rr.slo_excl,
+                hi: rr.shi,
+                hilen: rr.shilen,
+                hi_excl: rr.shi_excl,
+                klo: lo,
+                khi: hi,
                 out,
-            )
+            })
         })
     }
 }
@@ -556,32 +593,45 @@ unsafe extern "C" fn exact_tid_cb(arg: *mut c_void, tid: u64) {
         }
     }
 }
+pub(crate) struct CsegGorderEachExactTryArgs<'a0, 'a1, 'a2> {
+    pub(crate) seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    pub(crate) col: c_int,
+    pub(crate) is_str: bool,
+    pub(crate) lo: i64,
+    pub(crate) hi: i64,
+    pub(crate) exact: *const bool,
+    pub(crate) n_out: &'a0 mut u64,
+    pub(crate) ok_out: &'a1 mut bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn cseg_gorder_each_exact_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    col: c_int,
-    is_str: bool,
-    lo: i64,
-    hi: i64,
-    exact: *const bool,
-    n_out: &mut u64,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    CsegGorderEachExactTryArgs {
+        seg,
+        col,
+        is_str,
+        lo,
+        hi,
+        exact,
+        n_out,
+        ok_out,
+        err,
+    }: CsegGorderEachExactTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     let mut ctx = ExactCtxC { seg, exact, n: 0 };
     let st = unsafe {
         crate::guard::run_ffi(err, || {
-            sift_rs_cseg_gorder_each(
+            sift_rs_cseg_gorder_each(SiftRsCsegGorderEachArgs {
                 seg,
                 col,
                 is_str,
-                false,
+                group: false,
                 lo,
                 hi,
-                u32::MAX,
-                exact_tid_cb as *const c_void,
-                (&raw mut ctx).cast(),
-                ok_out,
-            )
+                limit: u32::MAX,
+                fn_ptr: exact_tid_cb as *const c_void,
+                arg: (&raw mut ctx).cast(),
+                out: ok_out,
+            })
         })
     };
     if st == SiftStatus::Ok {

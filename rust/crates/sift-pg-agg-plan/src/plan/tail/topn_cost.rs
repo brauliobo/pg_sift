@@ -29,7 +29,6 @@ use crate::plan::rewrites::path_build::make_path_impl;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_cost;
 use core::ffi::c_int;
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::pg::INT4OID;
 use sift_cost::plan_tail::rows_topn::{
@@ -40,6 +39,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 use sift_pg_base::guard;
+use sift_pg_base::zero::FromZeros;
 pub fn rows_sorted(
     root: *mut c_void,
     out_rel: *mut c_void,
@@ -218,15 +218,28 @@ fn rows_order_cost(
     )?);
     Ok(hc.max(cpu_op * fed * (page + 1.0).log2() + off_c))
 }
+#[derive(Debug)]
+pub struct RowsPathArgs {
+    pub p: *mut CAggPlan,
+    pub k: u32,
+    pub offered: f64,
+    pub scan: f64,
+    pub fed: f64,
+    pub dims: *mut c_void,
+    pub dims_startup: f64,
+    pub dims_total: f64,
+}
 pub fn rows_path(
-    p: *mut CAggPlan,
-    k: u32,
-    offered: f64,
-    scan: f64,
-    fed: f64,
-    dims: *mut c_void,
-    dims_startup: f64,
-    dims_total: f64,
+    RowsPathArgs {
+        p,
+        k,
+        offered,
+        scan,
+        fed,
+        dims,
+        dims_startup,
+        dims_total,
+    }: RowsPathArgs,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let ap = &mut *p;
@@ -270,25 +283,35 @@ pub fn rows_path(
         let out3 = nodes::relation_cost(ap.out);
         let cpu_tup = snapshot::planner_settings().tuple_cost;
         let fc_tot = fetch_cost(ap, (sz1 - off).max(0.0))?;
-        let (pr0, pr1, pr2) = topn_rows_path_prices(
-            scan,
-            ex_c,
-            ap.spec.key_share,
-            has_tests,
-            roc,
-            sec,
-            fc_unit,
-            sz0,
-            sz1,
-            f64::from_bits(out3[2]),
-            f64::from_bits(out3[3]),
-            cpu_tup,
-            fc_tot,
-            dims_startup,
-            dims_total,
-        );
+        let (pr0, pr1, pr2) =
+            topn_rows_path_prices(sift_cost::plan_tail::rows_topn::TopnRowsPathPricesArgs {
+                base_scan: scan,
+                unnest_exists_cost: ex_c,
+                key_share: ap.spec.key_share,
+                has_tests_no_dims: has_tests,
+                order_cost: roc,
+                sort_exprs_cost: sec,
+                fetch_unit: fc_unit,
+                bound: sz0,
+                kept: sz1,
+                target_startup: f64::from_bits(out3[2]),
+                target_per_tuple: f64::from_bits(out3[3]),
+                cpu_tuple_cost: cpu_tup,
+                winner_fetch_cost: fc_tot,
+                dims_startup,
+                dims_total,
+            });
         let gm = snapshot::plan_methods().group;
-        let path = make_path_impl(ap.out, gm, pr1, pr2, sz1, order, ptr::null_mut(), dims)?;
+        let path = make_path_impl(crate::plan::rewrites::path_build::MakePathImplArgs {
+            output_rel: ap.out,
+            methods: gm,
+            startup: pr1,
+            total: pr2,
+            rows: sz1,
+            pathkeys: order,
+            custom_private: ptr::null_mut(),
+            custom_paths: dims,
+        })?;
         let has_morsels = !ap.ops.is_null()
             && ((nodes::features(ap.ops.cast())[1] as u8) & SIFT_ROWS_MORSELS) != 0;
         let not_unnest = ap.spec.ext.is_null() || !((*ap.spec.ext).unnest);
@@ -322,15 +345,28 @@ pub fn rows_path(
         rows_sorted(root, ap.out, path, sz3)
     }
 }
+#[derive(Debug)]
+pub struct RowsAddImplArgs {
+    pub p: *mut CAggPlan,
+    pub k: u32,
+    pub offered: f64,
+    pub fed: f64,
+    pub scan: f64,
+    pub dims: *mut c_void,
+    pub dims_startup: f64,
+    pub dims_total: f64,
+}
 pub fn rows_add_impl(
-    p: *mut CAggPlan,
-    k: u32,
-    offered: f64,
-    fed: f64,
-    scan: f64,
-    dims: *mut c_void,
-    dims_startup: f64,
-    dims_total: f64,
+    RowsAddImplArgs {
+        p,
+        k,
+        offered,
+        fed,
+        scan,
+        dims,
+        dims_startup,
+        dims_total,
+    }: RowsAddImplArgs,
 ) -> Result<(), SiftError> {
     let mut passes = 1.0f64;
     let (ext, out_rel) = unsafe { ((*p).spec.ext.cast::<c_void>(), (*p).out) };
@@ -342,16 +378,16 @@ pub fn rows_add_impl(
         (&raw mut passes).cast(),
     )?);
     if extra >= 0.0 {
-        let rp = rows_path(
+        let rp = rows_path(RowsPathArgs {
             p,
             k,
             offered,
             scan,
             fed,
             dims,
-            dims_startup + extra,
-            dims_total + extra,
-        )?;
+            dims_startup: dims_startup + extra,
+            dims_total: dims_total + extra,
+        })?;
         let _ = catalog::add_path(out_rel, rp)?;
     }
     Ok(())
@@ -419,7 +455,7 @@ pub fn rows_scan_target(
     for i in 0..sp.nderive as usize {
         let d = &sp.derive[i];
         if d.kind == SVD_PG_EXPR {
-            let mut it: CSiftAggPgItem = unsafe { MaybeUninit::zeroed().assume_init() };
+            let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
             let _ = invoke::void_ptr_ptr_ptr(
                 sift_agg_pgexpr_item as *mut c_void,
                 spec.cast_mut().cast(),

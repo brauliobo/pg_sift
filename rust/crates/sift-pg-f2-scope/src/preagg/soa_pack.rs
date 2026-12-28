@@ -5,8 +5,8 @@ use super::{
     F2C_PV_SOA_PACK_FACT, F2C_PV_SOA_PUT_MEAS_HEAD, f2c_phase_visit, format_24_ext_write_allowed,
 };
 use crate::host::{
-    host_alloc_bytes, host_free_ptr, part_buf_append, part_buf_free, read_u64_le,
-    sift_preagg_rollup_elidable, sift_preagg_rollup_elide,
+    SiftPreaggRollupElideArgs, host_alloc_bytes, host_free_ptr, part_buf_append, part_buf_free,
+    read_u64_le, sift_preagg_rollup_elidable, sift_preagg_rollup_elide,
 };
 use crate::shared::{SiftPartBuf, SiftPreaggCubeDesc};
 use core::ffi::{c_char, c_int, c_void};
@@ -235,18 +235,34 @@ fn compact_cube_pack(
         wdir[ng] = packed.len as u32;
     }
 }
+#[derive(Debug)]
+pub struct SiftPreaggV2AssemblePackedArgs {
+    pub ncubes: c_int,
+    pub cube: *const SiftPreaggCubeDesc,
+    pub sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
+    pub ng: u32,
+    pub flags: u32,
+    pub use_soa: bool,
+    pub wdir: *const *mut u32,
+    pub packed: *mut SiftPartBuf,
+    pub nulls: *mut SiftPreaggGranNulls,
+    pub dist: *const SiftPartBuf,
+    pub len: *mut u64,
+}
 pub unsafe fn sift_preagg_v2_assemble_packed(
-    ncubes: c_int,
-    cube: *const SiftPreaggCubeDesc,
-    sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
-    ng: u32,
-    flags: u32,
-    use_soa: bool,
-    wdir: *const *mut u32,
-    packed: *mut SiftPartBuf,
-    nulls: *mut SiftPreaggGranNulls,
-    dist: *const SiftPartBuf,
-    len: *mut u64,
+    SiftPreaggV2AssemblePackedArgs {
+        ncubes,
+        cube,
+        sketches,
+        ng,
+        flags,
+        use_soa,
+        wdir,
+        packed,
+        nulls,
+        dist,
+        len,
+    }: SiftPreaggV2AssemblePackedArgs,
 ) -> *mut c_void {
     let nc = ncubes.max(0) as usize;
     let ng_u = ng as usize;
@@ -459,18 +475,18 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
             }
             if can_elide {
                 unsafe {
-                    sift_preagg_rollup_elide(
-                        &cube_s[0],
-                        first_s[0],
-                        &cells_s[0],
-                        &cube_s[k],
-                        first_s[k],
-                        &cells_s[k],
+                    sift_preagg_rollup_elide(SiftPreaggRollupElideArgs {
+                        _full: &cube_s[0],
+                        ffirst: first_s[0],
+                        fcells: &cells_s[0],
+                        cd: &cube_s[k],
+                        first: first_s[k],
+                        cells: &cells_s[k],
                         ng,
                         dist,
-                        &mut elided_cells,
-                        elided_first.as_mut_ptr(),
-                    )
+                        out: &mut elided_cells,
+                        out_first: elided_first.as_mut_ptr(),
+                    })
                 }
             } else {
                 false
@@ -522,18 +538,18 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
         }
     }
     unsafe {
-        sift_preagg_v2_assemble_packed(
+        sift_preagg_v2_assemble_packed(SiftPreaggV2AssemblePackedArgs {
             ncubes,
-            cd.as_ptr(),
+            cube: cd.as_ptr(),
             sketches,
             ng,
             flags,
             use_soa,
-            wdir.as_ptr(),
-            packed.as_mut_ptr(),
+            wdir: wdir.as_ptr(),
+            packed: packed.as_mut_ptr(),
             nulls,
             dist,
             len,
-        )
+        })
     }
 }

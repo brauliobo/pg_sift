@@ -21,17 +21,17 @@ pub(super) fn legacy_dirty_bit_rs(
         }
         let mut first = INVALID_BUFFER;
         let (mut fp, mut cond) = (ptr::null_mut(), false);
-        let st = read_buf_op(
-            l.index,
-            l.first,
-            0,
-            INVALID_BUFFER,
-            0,
-            &mut first,
-            &mut fp,
-            &mut cond,
+        let st = read_buf_op(ReadBufOpArgs {
+            rel: l.index,
+            blk: l.first,
+            read_kind: 0,
+            old_buf: INVALID_BUFFER,
+            lock_mode: 0,
+            buf_out: &mut first,
+            page_out: &mut fp,
+            cond_ok: &mut cond,
             err,
-        );
+        });
         st.into_result()?;
         let rblk = l.first + (b / SIFT_PAGE_PAYLOAD as u64) as u32;
         let (right, rp) =
@@ -259,16 +259,16 @@ pub(crate) fn run_test_ambuild(
         entries.resize(n, CSiftSegEntry::default());
         for i in 0..n {
             let v = bs.vals[i];
-            write_test_segment_rs(
+            write_test_segment_rs(WriteTestSegmentRsArgs {
                 wt,
-                (i + 1) as u64,
-                i64::from(v).unsigned_abs(),
-                if v < 0 { 0 } else { v as u64 + 1 },
-                0,
-                0,
-                &mut entries[i],
-                eb,
-            )?;
+                generation: (i + 1) as u64,
+                payload: i64::from(v).unsigned_abs(),
+                seed: if v < 0 { 0 } else { v as u64 + 1 },
+                piece: 0,
+                align: 0,
+                entry: &mut entries[i],
+                err: eb,
+            })?;
         }
         Ok(())
     })?;

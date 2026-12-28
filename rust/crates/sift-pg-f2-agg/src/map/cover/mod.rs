@@ -1,6 +1,7 @@
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_cover_parts, sift_pg_map_inline_ok, sift_pg_map_rel_has_embedded_preagg,
 };
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod combine;
 pub mod lifecycle;
 use crate::common::{err_failed, finish_out, host_alloc_in};
@@ -21,16 +22,17 @@ use crate::map::emit::{
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggMonthDaySplit};
 use combine::{
-    bind_payload_cb_rs, date_classify_rs, fold_raw_span_rs, open_month_day_recs_rs,
-    sift_pg_map_stored_elem_record, sift_preagg_stored_scan, stored_is_month_for_leaf_rs,
+    DateClassifyRsArgs, OpenMonthDayRecsRsArgs, bind_payload_cb_rs, date_classify_rs,
+    fold_raw_span_rs, open_month_day_recs_rs, sift_pg_map_stored_elem_record,
+    sift_preagg_stored_scan, stored_is_month_for_leaf_rs,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::{SIFT_PART_EXT_PREAGG, SIFT_ZONE_NONE};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::map_preagg::fold_cover::{
-    classify_map_date_zone, map_can_try_fast_stored, map_should_skip_stored_cand,
-    select_combine_date_spans,
+    ClassifyMapDateZoneArgs, classify_map_date_zone, map_can_try_fast_stored,
+    map_should_skip_stored_cand, select_combine_date_spans,
 };
 use sift_f2_agg::preagg_pred::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
@@ -99,16 +101,29 @@ unsafe fn stored_rec_and_budget_rs(
         if rej2 { 2 } else { 1 }
     }
 }
+pub(crate) struct ClassifyDateSpanRsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) unaligned_date_span: bool,
+    pub(crate) o: *const CSiftF2GranOffer,
+    pub(crate) npred_u: c_int,
+    pub(crate) span_lo: c_int,
+    pub(crate) span_hi: c_int,
+    pub(crate) split: &'a0 CSiftPreaggMonthDaySplit,
+    pub(crate) skip_month_out: &'a1 mut bool,
+    pub(crate) prefer_month_out: &'a2 mut bool,
+    pub(crate) try_combine_out: &'a3 mut bool,
+}
 pub(crate) unsafe fn classify_date_span_rs(
-    unaligned_date_span: bool,
-    o: *const CSiftF2GranOffer,
-    npred_u: c_int,
-    span_lo: c_int,
-    span_hi: c_int,
-    split: &CSiftPreaggMonthDaySplit,
-    skip_month_out: &mut bool,
-    prefer_month_out: &mut bool,
-    try_combine_out: &mut bool,
+    ClassifyDateSpanRsArgs {
+        unaligned_date_span,
+        o,
+        npred_u,
+        span_lo,
+        span_hi,
+        split,
+        skip_month_out,
+        prefer_month_out,
+        try_combine_out,
+    }: ClassifyDateSpanRsArgs<'_, '_, '_, '_>,
 ) {
     if o.is_null() {
         return;
@@ -143,33 +158,46 @@ pub(crate) unsafe fn classify_date_span_rs(
             blo[i] = sp.boundary[i].lo;
             bhi[i] = sp.boundary[i].hi;
         }
-        let dec = classify_map_date_zone(
+        let dec = classify_map_date_zone(ClassifyMapDateZoneArgs {
             unaligned_date_span,
-            zall,
+            date_preds_zall: zall,
             has_date_zone,
             z_nnull,
             gmin,
             gmax,
-            sp.interior_lo,
-            sp.interior_hi,
-            &blo[..nb],
-            &bhi[..nb],
-        );
+            interior_lo: sp.interior_lo,
+            interior_hi: sp.interior_hi,
+            boundary_lo: &blo[..nb],
+            boundary_hi: &bhi[..nb],
+        });
         *skip_month_out = dec.skip_month;
         *prefer_month_out = dec.prefer_month;
         *try_combine_out = dec.try_combine;
     }
 }
+pub(crate) struct TryCombineMonthDayRsArgs<'a0> {
+    pub(crate) m: *mut CMapPreagg,
+    pub(crate) o: *const CSiftF2GranOffer,
+    pub(crate) lo_idx: c_int,
+    pub(crate) hi_idx: c_int,
+    pub(crate) date_leaf: c_int,
+    pub(crate) split: &'a0 CSiftPreaggMonthDaySplit,
+    pub(crate) miss_reason: *mut *const c_char,
+    pub(crate) miss_fixable: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn try_combine_month_day_rs(
-    m: *mut CMapPreagg,
-    o: *const CSiftF2GranOffer,
-    lo_idx: c_int,
-    hi_idx: c_int,
-    date_leaf: c_int,
-    split: &CSiftPreaggMonthDaySplit,
-    miss_reason: *mut *const c_char,
-    miss_fixable: *mut bool,
-    err: *mut SiftErrBuf,
+    TryCombineMonthDayRsArgs {
+        m,
+        o,
+        lo_idx,
+        hi_idx,
+        date_leaf,
+        split,
+        miss_reason,
+        miss_fixable,
+        err,
+    }: TryCombineMonthDayRsArgs<'_>,
 ) -> bool {
     if m.is_null() || o.is_null() {
         return false;
@@ -191,12 +219,14 @@ pub(crate) unsafe fn try_combine_month_day_rs(
             &mut month_st,
             &mut month_idx,
             &mut month_rec,
-            &mut day_st,
-            &mut day_idx,
-            &mut day_rec,
-            miss_reason,
-            miss_fixable,
-            err,
+            OpenMonthDayRecsRsArgs {
+                day_stored: &mut day_st,
+                day_idx: &mut day_idx,
+                day_rec: &mut day_rec,
+                miss_reason,
+                miss_fixable,
+                err,
+            },
         ) || err_failed(err)
         {
             return false;
@@ -241,13 +271,13 @@ pub(crate) unsafe fn try_combine_month_day_rs(
         let orig_mc = mr.use_month_cells;
         let orig_hcm = mr.has_const_month;
         let orig_cm = mr.const_month;
-        let mut saved: [CMapCombineSpan; 3] = core::mem::zeroed();
+        let mut saved: [CMapCombineSpan; 3] = FromZeros::new_zeroed();
         let mut raw_span = [false; 3];
         let mut nprepared = 0usize;
         let mut last_cube: c_int = -1;
         let mut sub_o = *or;
-        let mut tmp_lo: SiftColValue = core::mem::zeroed();
-        let mut tmp_hi: SiftColValue = core::mem::zeroed();
+        let mut tmp_lo: SiftColValue = FromZeros::new_zeroed();
+        let mut tmp_hi: SiftColValue = FromZeros::new_zeroed();
         let preds = (*mr.u).ps.pred.cast_mut();
         let orig_lo: SiftColPred = *preds.add(lo_idx as usize);
         let orig_hi: SiftColPred = *preds.add(hi_idx as usize);
@@ -316,7 +346,7 @@ pub(crate) unsafe fn try_combine_month_day_rs(
                 continue;
             }
             nprepared += 1;
-            last_cube = s as c_int;
+            last_cube = s as i32;
         }
         *preds.add(lo_idx as usize) = orig_lo;
         *preds.add(hi_idx as usize) = orig_hi;
@@ -399,17 +429,17 @@ unsafe fn bind_granule_rs(
         if or.phys.is_null() && !mr.stored.is_null() {
             let mut span_leaf: c_int = -1;
             let (mut skip_month, mut prefer_month, mut combined) = (false, false, false);
-            date_classify_rs(
+            date_classify_rs(DateClassifyRsArgs {
                 m,
                 o,
-                &mut span_leaf,
-                &mut skip_month,
-                &mut prefer_month,
-                &mut combined,
+                span_leaf_out: &mut span_leaf,
+                skip_month_out: &mut skip_month,
+                prefer_month_out: &mut prefer_month,
+                combined_out: &mut combined,
                 miss_reason,
                 miss_fixable,
                 err,
-            );
+            });
             return_on_error!(err, false);
             if combined {
                 return true;
@@ -468,7 +498,7 @@ unsafe fn bind_granule_rs(
             let pass_start = if prefer_month { 0 } else { 1 };
             for pass in pass_start..2 {
                 for cur_idx in 0..nstored {
-                    let st = sift_pg_map_list_nth(mr.stored.cast(), cur_idx as c_int);
+                    let st = sift_pg_map_list_nth(mr.stored.cast(), cur_idx as i32);
                     if st.is_null() {
                         continue;
                     }
@@ -498,15 +528,8 @@ unsafe fn bind_granule_rs(
                         continue;
                     }
                     let (mut rec, mut ce) = (ptr::null(), ptr::null_mut());
-                    let brc = stored_rec_and_budget_rs(
-                        m,
-                        o,
-                        st,
-                        cur_idx as c_int,
-                        &mut rec,
-                        &mut ce,
-                        err,
-                    );
+                    let brc =
+                        stored_rec_and_budget_rs(m, o, st, cur_idx as i32, &mut rec, &mut ce, err);
                     return_on_error!(err, false);
                     if brc == 0 {
                         continue;
@@ -517,7 +540,7 @@ unsafe fn bind_granule_rs(
                     }
                     let mut incompat = false;
                     let bound_ok =
-                        bind_payload_cb_rs(m, o, st, cur_idx as c_int, rec, &mut incompat, err);
+                        bind_payload_cb_rs(m, o, st, cur_idx as i32, rec, &mut incompat, err);
                     return_on_error!(err, false);
                     if bound_ok {
                         if try_bound(m) {

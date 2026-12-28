@@ -69,10 +69,11 @@ struct DatumCand {
 }
 pub use crate::common::sift_r3_mcxt_reset;
 pub use crate::leaf::{
-    sift_r3_ps_collate_is_c, sift_r3_rows_cand_compare_fn, sift_r3_rows_datum_f4_wide,
-    sift_r3_rows_datum_value_fn, sift_r3_rows_init_pg, sift_r3_rows_int_key_datum,
-    sift_r3_rows_key_datum, sift_r3_rows_sort_end, sift_r3_rows_sort_finish,
-    sift_r3_rows_sort_next, sift_r3_rows_sort_put, sift_r3_rows_sort_skip, sift_r3_rows_text_datum,
+    SiftR3RowsInitPgArgs, SiftR3RowsKeyDatumArgs, sift_r3_ps_collate_is_c,
+    sift_r3_rows_cand_compare_fn, sift_r3_rows_datum_f4_wide, sift_r3_rows_datum_value_fn,
+    sift_r3_rows_init_pg, sift_r3_rows_int_key_datum, sift_r3_rows_key_datum,
+    sift_r3_rows_sort_end, sift_r3_rows_sort_finish, sift_r3_rows_sort_next, sift_r3_rows_sort_put,
+    sift_r3_rows_sort_skip, sift_r3_rows_text_datum,
 };
 #[inline]
 const fn text_type(typid: u32) -> bool {
@@ -235,22 +236,22 @@ pub unsafe fn sift_rs_agg_rows_new(
             && bound_type(key0.typid);
         r.by_code = by_code(spec_ref);
         let mut tupdesc = ptr::null_mut();
-        crate::try_status!(sift_r3_rows_init_pg(
+        crate::try_status!(sift_r3_rows_init_pg(SiftR3RowsInitPgArgs {
             cx,
             spec,
-            r.base_typid.as_mut_ptr(),
-            &mut r.text_items,
-            &mut r.simd_key0,
-            &mut r.desc,
-            r.bounded,
-            r.by_code,
-            &mut tupdesc,
-            &mut r.sort,
-            &mut r.in_slot,
-            &mut r.out_slot,
-            &mut r.tmp,
-            err,
-        ));
+            base_typid_out: r.base_typid.as_mut_ptr(),
+            text_items_out: &mut r.text_items,
+            simd_key0_out: &mut r.simd_key0,
+            desc_out: &mut r.desc,
+            bounded: r.bounded,
+            by_code: r.by_code,
+            desc_tup_out: &mut tupdesc,
+            sort_out: &mut r.sort,
+            in_out: &mut r.in_slot,
+            out_slot_out: &mut r.out_slot,
+            tmp_out: &mut r.tmp,
+            err
+        }));
         if spec_ref.topk != SIFT_AGG_ROWS_ALL {
             crate::try_status!(crate::common::status(
                 sift_rs_topk_run_new(cx, spec, tupdesc).map(|run| r.run = run),
@@ -376,17 +377,17 @@ pub unsafe fn sift_rs_agg_rows_update(
                     }
                 }
                 for i in 0..nkeys {
-                    let st = sift_r3_rows_key_datum(
-                        r.spec,
-                        r.base_typid[i],
-                        i as i32,
-                        *keyvec.add(i),
+                    let st = sift_r3_rows_key_datum(SiftR3RowsKeyDatumArgs {
+                        spec: r.spec,
+                        base_typid: r.base_typid[i],
+                        k: i as i32,
+                        v: *keyvec.add(i),
                         row,
-                        r.sbuf[i].as_mut_ptr(),
-                        &mut r.values[i],
-                        &mut r.isnull[i],
+                        sbuf: r.sbuf[i].as_mut_ptr(),
+                        val_out: &mut r.values[i],
+                        isnull_out: &mut r.isnull[i],
                         err,
-                    );
+                    });
                     if !st.is_ok() {
                         fail = st;
                         break 'outer;

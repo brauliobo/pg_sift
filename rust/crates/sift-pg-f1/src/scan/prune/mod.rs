@@ -8,16 +8,16 @@ use crate::core::SiftCZoneC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::src_zone::SiftColPruneC;
 use crate::scan::prune_point::{
-    scan_prune_group_tids_impl, scan_prune_places_impl, scan_prune_point_impl,
-    scan_prune_range_tids_impl, scan_prune_set_tids_impl, scan_window_empty,
+    ScanPruneGroupTidsImplArgs, scan_prune_group_tids_impl, scan_prune_places_impl,
+    scan_prune_point_impl, scan_prune_range_tids_impl, scan_prune_set_tids_impl, scan_window_empty,
 };
 use crate::scan::source::seg_test_impl;
 use crate::scan::{
     COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE, COL_TEST_NOT_SET, COL_TEST_RANGE,
-    COL_TEST_SET, ColCursorC, PruneRangeC, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS,
-    SIFT_COLO_POINTS, SiftColZoneTestC, bit_set, bit_test, cseg_gorder_count_try,
-    cseg_gorder_grouped_by, cseg_point_count, cseg_prune_full_try, cseg_prune_sets_try,
-    cseg_set_kinds,
+    COL_TEST_SET, ColCursorC, CsegPruneFullTryArgs, CsegPruneSetsTryArgs, PruneRangeC,
+    SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS, SIFT_COLO_POINTS, SiftColZoneTestC, bit_set,
+    bit_test, cseg_gorder_count_try, cseg_gorder_grouped_by, cseg_point_count, cseg_prune_full_try,
+    cseg_prune_sets_try, cseg_set_kinds,
 };
 use crate::seg::SiftColSegmentC;
 use crate::store_run::widescan::{sift_colw_is_wide_pred, sift_rs_colw_prune};
@@ -93,18 +93,31 @@ unsafe fn range_hint(
         Ok(best)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct PruneGroupsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) src: *mut crate::abi::src::SiftColSourceC,
+    pub(crate) seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    pub(crate) c: &'a0 mut ColCursorC,
+    pub(crate) preds: *const SiftColPredC,
+    pub(crate) npreds: usize,
+    pub(crate) lo: &'a1 [i64],
+    pub(crate) hi: &'a2 [i64],
+    pub(crate) range: &'a3 [bool],
+    pub(crate) keep: *mut u64,
+    pub(crate) gdone: &'a4 mut [bool],
+}
 unsafe fn prune_groups(
-    src: *mut crate::abi::src::SiftColSourceC,
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    c: &mut ColCursorC,
-    preds: *const SiftColPredC,
-    npreds: usize,
-    lo: &[i64],
-    hi: &[i64],
-    range: &[bool],
-    keep: *mut u64,
-    gdone: &mut [bool],
+    PruneGroupsArgs {
+        src,
+        seg,
+        c,
+        preds,
+        npreds,
+        lo,
+        hi,
+        range,
+        keep,
+        gdone,
+    }: PruneGroupsArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let ncols = (*(*(seg as *const SiftColSegmentC)).schema).ncols as usize;
@@ -122,9 +135,17 @@ unsafe fn prune_groups(
                 if ecol == icol || !cseg_gorder_grouped_by(seg, icol, ecol) {
                     continue;
                 }
-                if scan_prune_group_tids_impl(
-                    src, c, i as c_int, icol, ecol, lo[e], rc.l[i], rc.h[i], keep,
-                )? {
+                if scan_prune_group_tids_impl(ScanPruneGroupTidsImplArgs {
+                    src,
+                    c,
+                    i: i as i32,
+                    col: icol,
+                    gcol: ecol,
+                    group: lo[e],
+                    lo: rc.l[i],
+                    hi: rc.h[i],
+                    keep,
+                })? {
                     gdone[e] = true;
                     for (j, gd) in gdone.iter_mut().enumerate().take(npreds) {
                         if (*preds.add(j)).col == icol {
@@ -252,9 +273,17 @@ unsafe fn prune_set_meets(
                     t.hi = vals[vals.len() - 1];
                 }
                 t.fold_valid = false;
-                sift_pg_base::host_result!(cseg_prune_full_try(
-                    seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true
-                ))?;
+                sift_pg_base::guard::call_host(|__err| {
+                    cseg_prune_full_try(
+                        seg,
+                        pi.col,
+                        &t,
+                        keep,
+                        pr.ulo,
+                        pr.uhi,
+                        CsegPruneFullTryArgs::new(pr.setcut, true, __err),
+                    )
+                })?;
             }
         }
         Ok(())
@@ -338,7 +367,7 @@ unsafe fn prune_preds(
                 if pass == 1
                     && (*def).store == SIFT_COLS_STR
                     && !pr.top.is_null()
-                    && scan_prune_places_impl(src, &mut *pr.top, i as c_int, pi.col, pi, keep)?
+                    && scan_prune_places_impl(src, &mut *pr.top, i as i32, pi.col, pi, keep)?
                 {
                     continue;
                 }
@@ -350,12 +379,20 @@ unsafe fn prune_preds(
                 }
                 let pt_done = pass == 1
                     && !pr.top.is_null()
-                    && scan_prune_point_impl(src, seg, &mut *pr.top, i as c_int, pi.col, &t, keep)?;
+                    && scan_prune_point_impl(src, seg, &mut *pr.top, i as i32, pi.col, &t, keep)?;
                 if !pt_done {
                     late[i] = npreds > 1 && cseg_set_kinds(seg, pi.col) != 0;
-                    host_result!(cseg_prune_full_try(
-                        seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, !late[i]
-                    ))?;
+                    sift_pg_base::guard::call_host(|__err| {
+                        cseg_prune_full_try(
+                            seg,
+                            pi.col,
+                            &t,
+                            keep,
+                            pr.ulo,
+                            pr.uhi,
+                            CsegPruneFullTryArgs::new(pr.setcut, !late[i], __err),
+                        )
+                    })?;
                 }
                 range[i] = t.kind == COL_TEST_RANGE;
                 lo[i] = t.lo;
@@ -381,23 +418,31 @@ unsafe fn prune_preds(
             } else {
                 num_test(src, def, preds, i, sig, &mut t)?;
             }
-            sift_pg_base::host_result!(cseg_prune_full_try(
-                seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                cseg_prune_full_try(
+                    seg,
+                    pi.col,
+                    &t,
+                    keep,
+                    pr.ulo,
+                    pr.uhi,
+                    CsegPruneFullTryArgs::new(pr.setcut, true, __err),
+                )
+            })?;
         }
         if !pr.top.is_null() {
-            prune_groups(
+            prune_groups(PruneGroupsArgs {
                 src,
                 seg,
-                &mut *pr.top,
+                c: &mut *pr.top,
                 preds,
                 npreds,
-                &lo,
-                &hi,
-                &range,
+                lo: &lo,
+                hi: &hi,
+                range: &range,
                 keep,
-                &mut gdone,
-            )?;
+                gdone: &mut gdone,
+            })?;
         }
         for i in 0..npreds {
             if !range[i] {
@@ -421,15 +466,24 @@ unsafe fn prune_preds(
                 }
             }
             if n > 1 && t.lo <= t.hi {
-                sift_pg_base::host_result!(cseg_prune_sets_try(
-                    seg, icol, &t, keep, pr.ulo, pr.uhi, pr.setcut
-                ))?;
+                sift_pg_base::guard::call_host(|__err| {
+                    cseg_prune_sets_try(CsegPruneSetsTryArgs {
+                        seg,
+                        col: icol,
+                        t: &t,
+                        keep,
+                        ulo: pr.ulo,
+                        uhi: pr.uhi,
+                        setcut: pr.setcut,
+                        err: __err,
+                    })
+                })?;
             }
             if !pr.top.is_null() && !gdone[i] {
                 let _ = scan_prune_range_tids_impl(
                     src,
                     &mut *pr.top,
-                    i as c_int,
+                    i as i32,
                     icol,
                     t.lo,
                     t.hi,
@@ -450,7 +504,7 @@ unsafe fn prune_preds(
                 let _ = scan_prune_set_tids_impl(
                     src,
                     &mut *pr.top,
-                    i as c_int,
+                    i as i32,
                     icol,
                     set_ptrs[i],
                     nset[i],

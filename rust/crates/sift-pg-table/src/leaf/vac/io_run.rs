@@ -1,6 +1,7 @@
 use crate::leaf::vac::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(), SiftError> {
     unsafe {
         let vr = &mut *ctx.cast::<VacRunCtx>();
@@ -88,7 +89,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                         ..Default::default()
                     };
                     d2_op(13, &mut iio)?;
-                    vr.vc.nindexes = iio.a as c_int;
+                    vr.vc.nindexes = iio.a as i32;
                     vr.vc.indexes = iio.p1.cast();
                     vr.vc.stats = iio.p2.cast();
                 }
@@ -125,14 +126,14 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 };
                 c_op(6, &mut nb_io)?;
                 vr.vc.nblocks = nb_io.a;
-                vr.vc.parts_total = vr.entries.iter().map(|e| e.nparts as c_int).sum();
+                vr.vc.parts_total = vr.entries.iter().map(|e| e.nparts as i32).sum();
                 host_result!(sift_f2s3_chk_mcxt_create_try(
                     c"sift table vacuum partition".as_ptr(),
                     &mut vr.pcx
                 ))?;
                 vr.rb = sift_vacuum_rewrite_budget(vr.ag);
                 if vr.em && vr.entries.len() > 1 {
-                    let mut wb: Box<CSiftMaintWindow> = Box::new(zeroed());
+                    let mut wb: Box<CSiftMaintWindow> = Box::new(FromZeros::new_zeroed());
                     wb.horizon = vr.old_fx;
                     wb.raw = vr.raw_o;
                     wb.target = vr.tgt_fx;
@@ -232,17 +233,17 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             26 => {
                 let oc = sift_r3_mcxt_switch(vr.pcx);
                 let cand = vr.entries[io.i0 as usize];
-                io.b0 = sift_vac_settle(
-                    vr.rel.cast(),
-                    vr.store.cast(),
-                    &cand,
-                    CFullTransactionId { value: vr.old_fx },
-                    CFullTransactionId { value: vr.raw_o },
-                    CFullTransactionId { value: vr.tgt_fx },
-                    vr.ag,
-                    vr.kd,
-                    &mut io.a,
-                );
+                io.b0 = sift_vac_settle(SiftVacSettleArgs {
+                    r: vr.rel.cast(),
+                    s: vr.store.cast(),
+                    c: &cand,
+                    o: CFullTransactionId { value: vr.old_fx },
+                    rw: CFullTransactionId { value: vr.raw_o },
+                    t: CFullTransactionId { value: vr.tgt_fx },
+                    ag: vr.ag,
+                    kd: vr.kd,
+                    l: &mut io.a,
+                });
                 sift_r3_mcxt_switch(oc);
                 pg_mcxt_reset(vr.pcx);
             }
@@ -280,22 +281,22 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 let (idef, asw) = (io.b0, io.b1);
                 let mut tot_dead = 0u64;
                 sift_f2_tier_maintain(vr.rel, vr.store, vr.old_fx, vr.kd);
-                let vm_ok = sift_tbl_vm_vacuum_opts(
-                    vr.rel,
-                    CFullTransactionId { value: vr.raw_o },
-                    CFullTransactionId { value: vr.frz_fx },
-                    vr.vc.indexes,
-                    vr.vc.nindexes,
-                    vr.vc.stats,
-                    vr.bs,
-                    asw,
-                    crate::f2::vm::CVmOrphanSeen {
+                let vm_ok = sift_tbl_vm_vacuum_opts(SiftTblVmVacuumOptsArgs {
+                    rel: vr.rel,
+                    oldest: CFullTransactionId { value: vr.raw_o },
+                    freeze: CFullTransactionId { value: vr.frz_fx },
+                    indexes: vr.vc.indexes,
+                    nindexes: vr.vc.nindexes,
+                    stats: vr.vc.stats,
+                    bstrategy: vr.bs,
+                    already_swept: asw,
+                    seen: crate::f2::vm::CVmOrphanSeen {
                         orphans: vr.seen.orphans,
                         swept: vr.seen.swept,
                         made: vr.seen.made,
                     },
-                    vr.ski,
-                );
+                    skip_indexes: vr.ski,
+                });
                 io.b0 = idef || !vm_ok;
                 sift_rs_f2_vac_batch_stats(
                     vr.vc.rs_batch,
@@ -569,22 +570,46 @@ unsafe fn vc_chunk_run_cb(ctx: *mut c_void, gens: *const u64, k: c_int, out: u64
     if !unsafe { sift_f2_vac_can_rewrite(out, k) } {
         return false;
     }
-    let wr = vc_cmp_grp(c.r, c.s, c.e, gens, k, false, false, c.kd, c.ox);
+    let wr = vc_cmp_grp(VcCmpGrpArgs {
+        r: c.r,
+        s: c.s,
+        e: c.e,
+        g: gens,
+        ng: k,
+        jn: false,
+        kl: false,
+        kd: c.kd,
+        ox: c.ox,
+    });
     *rl = rl.saturating_sub(wr);
     true
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct VacCompactChunksTryArgs {
+    pub r: *mut c_void,
+    pub s: *mut c_void,
+    pub e: *const c_void,
+    pub pts: *const c_void,
+    pub np: c_int,
+    pub gens: *const u64,
+    pub ng: c_int,
+    pub kd: bool,
+    pub ox_u: u64,
+    pub rl: *mut u64,
+}
 pub unsafe fn vac_compact_chunks_try(
-    r: *mut c_void,
-    s: *mut c_void,
-    e: *const c_void,
-    pts: *const c_void,
-    np: c_int,
-    gens: *const u64,
-    ng: c_int,
-    kd: bool,
-    ox_u: u64,
-    rl: *mut u64,
+    VacCompactChunksTryArgs {
+        r,
+        s,
+        e,
+        pts,
+        np,
+        gens,
+        ng,
+        kd,
+        ox_u,
+        rl,
+    }: VacCompactChunksTryArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut inp = Vec::with_capacity(np.max(0) as usize);
@@ -629,16 +654,30 @@ pub unsafe fn vac_compact_chunks_try(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftVacStageArgs {
+    pub r: *mut c_void,
+    pub s: *mut c_void,
+    pub c: *const CSiftPartitionEntry,
+    pub o: CFullTransactionId,
+    pub ro: CFullTransactionId,
+    pub t: CFullTransactionId,
+    pub l: *mut u64,
+    pub pl: *mut bool,
+    pub df: *mut bool,
+}
 pub unsafe fn sift_vac_stage(
-    r: *mut c_void,
-    s: *mut c_void,
-    c: *const CSiftPartitionEntry,
-    o: CFullTransactionId,
-    ro: CFullTransactionId,
-    t: CFullTransactionId,
-    l: *mut u64,
-    pl: *mut bool,
-    df: *mut bool,
+    SiftVacStageArgs {
+        r,
+        s,
+        c,
+        o,
+        ro,
+        t,
+        l,
+        pl,
+        df,
+    }: SiftVacStageArgs,
 ) -> bool {
     unsafe {
         let mut vs = VacStageCtx {
@@ -649,35 +688,49 @@ pub unsafe fn sift_vac_stage(
             raw_o: ro.value,
             target: t.value,
             pool: CSiftSpoolPool { budget: 0, used: 0 },
-            runs: zeroed(),
-            entry: zeroed(),
+            runs: FromZeros::new_zeroed(),
+            entry: FromZeros::new_zeroed(),
             ver: 0,
             ds: 0.0,
             old_cx: ptr::null_mut(),
             keep: ptr::null_mut(),
             ord: ptr::null_mut(),
             grp: ptr::null_mut(),
-            cur: zeroed(),
-            pg: zeroed(),
+            cur: FromZeros::new_zeroed(),
+            pg: FromZeros::new_zeroed(),
             pk: 0,
             b: None,
             ord_at: 0,
             ord_len: 0,
-            cur_it: zeroed(),
+            cur_it: FromZeros::new_zeroed(),
         };
         sift_vac_stage_run_c(r.cast(), ptr::from_mut(&mut vs).cast(), l, pl, df)
     }
 }
+#[derive(Debug)]
+pub struct SiftVacSettleArgs {
+    pub r: *mut c_void,
+    pub s: *mut c_void,
+    pub c: *const CSiftPartitionEntry,
+    pub o: CFullTransactionId,
+    pub rw: CFullTransactionId,
+    pub t: CFullTransactionId,
+    pub ag: bool,
+    pub kd: bool,
+    pub l: *mut u64,
+}
 pub unsafe fn sift_vac_settle(
-    r: *mut c_void,
-    s: *mut c_void,
-    c: *const CSiftPartitionEntry,
-    o: CFullTransactionId,
-    rw: CFullTransactionId,
-    t: CFullTransactionId,
-    ag: bool,
-    kd: bool,
-    l: *mut u64,
+    SiftVacSettleArgs {
+        r,
+        s,
+        c,
+        o,
+        rw,
+        t,
+        ag,
+        kd,
+        l,
+    }: SiftVacSettleArgs,
 ) -> bool {
     unsafe {
         let mut sc = VacSettleCtx {
@@ -689,10 +742,10 @@ pub unsafe fn sift_vac_settle(
             tgt: t.value,
             ag,
             kd,
-            entry: zeroed(),
+            entry: FromZeros::new_zeroed(),
             pts: Vec::new(),
             meta: Vec::new(),
-            shc: zeroed(),
+            shc: FromZeros::new_zeroed(),
         };
         sift_vac_settle_run_c(r.cast(), ptr::from_mut(&mut sc).cast(), kd, l)
     }

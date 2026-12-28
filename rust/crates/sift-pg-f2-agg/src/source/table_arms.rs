@@ -1,7 +1,8 @@
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
 use crate::consts::{AGG_SCAN_SIZE, SIFT_VET_VM, SK_ROW_HEADER};
 use crate::leaf::pg::{
-    CSiftStoreScanOpts, sift_f2as_pg_agg_dict_leaves, sift_f2as_pg_agg_ext_preds,
+    CSiftStoreScanOpts, SiftF2asPgAggFoldSliceArgs, SiftF2asPgAggPreaggSetupArgs,
+    SiftF2asPgAggVetSliceArgs, sift_f2as_pg_agg_dict_leaves, sift_f2as_pg_agg_ext_preds,
     sift_f2as_pg_agg_fold_batch_begin, sift_f2as_pg_agg_fold_slice, sift_f2as_pg_agg_par_attach,
     sift_f2as_pg_agg_preagg_setup, sift_f2as_pg_agg_recheck_row, sift_f2as_pg_agg_rows_bound_leaf,
     sift_f2as_pg_agg_scan_end, sift_f2as_pg_agg_scan_setup, sift_f2as_pg_agg_scope_router,
@@ -30,6 +31,7 @@ use sift_pg_agg_exec::abi::win_topn::CSiftScopeWeights;
 use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_bound;
 use sift_pg_agg_plan::plan::consts::SIFT_AGG_SCORE_ATTNO;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::scope::unnest::run::abi::CScanKeyData;
 use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
@@ -214,11 +216,11 @@ unsafe fn scope_table_unit_quals(
         }
         let pred = &mut *preds.add(qn);
         pred.col = leaf;
-        pred.op = SIFT_COL_CMP_IN as c_int;
-        pred.nvals = n as c_int;
+        pred.op = SIFT_COL_CMP_IN as i32;
+        pred.nvals = n as i32;
         pred.vals = vals;
         quals_out.preds = preds.cast();
-        quals_out.npreds = (qn + 1) as c_int;
+        quals_out.npreds = (qn + 1) as i32;
         true
     }
 }
@@ -321,20 +323,20 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels(
             let preagg =
                 if emit.is_some() && !tid_range && !sift_f2as_pg_agg_spec_distinct(spec.cast()) {
                     let (mut sk, mut nsk, mut pl) = (ptr::null(), 0i32, ptr::null());
-                    let pa = sift_f2as_pg_agg_preagg_setup(
+                    let pa = sift_f2as_pg_agg_preagg_setup(SiftF2asPgAggPreaggSetupArgs {
                         s,
-                        ptr::null_mut(),
+                        rel: ptr::null_mut(),
                         snap,
-                        (*store).att_first,
-                        ptr::null_mut(),
-                        false,
-                        ptr::null(),
-                        0,
-                        &mut sk,
-                        &mut nsk,
-                        &mut pl,
-                        &mut *err,
-                    );
+                        first: (*store).att_first,
+                        star: ptr::null_mut(),
+                        cover: false,
+                        preds: ptr::null(),
+                        npreds: 0,
+                        skip_io: &mut sk,
+                        nskip_io: &mut nsk,
+                        plan_out: &mut pl,
+                        err: &mut *err,
+                    });
                     return_on_error!(err);
                     pa
                 } else {
@@ -355,17 +357,31 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels(
         err_status(err)
     }
 }
+pub(crate) struct SiftR3RsAggScanTableRunArgs {
+    pub(crate) s: *mut c_void,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) quals: *const CSiftStoreQuals,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) skip: *const u64,
+    pub(crate) nskip: c_int,
+    pub(crate) star: *mut c_void,
+    pub(crate) next_chunk: *const c_void,
+    pub(crate) chunk_arg: *mut c_void,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
-    s: *mut c_void,
-    rel: *mut HostRel,
-    quals: *const CSiftStoreQuals,
-    snap: *mut sift_abi::HostSnap,
-    skip: *const u64,
-    nskip: c_int,
-    star: *mut c_void,
-    next_chunk: *const c_void,
-    chunk_arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    SiftR3RsAggScanTableRunArgs {
+        s,
+        rel,
+        quals,
+        snap,
+        skip,
+        nskip,
+        star,
+        next_chunk,
+        chunk_arg,
+        err,
+    }: SiftR3RsAggScanTableRunArgs,
 ) -> SiftStatus {
     let agg_scan = s.cast::<CAggScan>();
     unsafe {
@@ -449,20 +465,20 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
             let want_cover =
                 reads && next_chunk.is_null() && o.ndyn_preds == 0 && o.row_mask.is_null();
             if want_preagg {
-                let pa = sift_f2as_pg_agg_preagg_setup(
+                let pa = sift_f2as_pg_agg_preagg_setup(SiftF2asPgAggPreaggSetupArgs {
                     s,
                     rel,
                     snap,
-                    (*store).att_first,
+                    first: (*store).att_first,
                     star,
-                    want_cover,
-                    o.preds,
-                    o.npreds,
-                    &mut o.skip_gens,
-                    &mut o.nskip_gens,
-                    (&raw mut o.plan).cast(),
-                    &mut *err,
-                );
+                    cover: want_cover,
+                    preds: o.preds,
+                    npreds: o.npreds,
+                    skip_io: &mut o.skip_gens,
+                    nskip_io: &mut o.nskip_gens,
+                    plan_out: (&raw mut o.plan).cast(),
+                    err: &mut *err,
+                });
                 return_on_error!(err);
                 (*agg_scan).preagg = pa;
                 if !pa.is_null() {
@@ -510,46 +526,85 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
         err_status(err)
     }
 }
+pub(crate) struct SiftR3RsAggScanTableArgs<'a0> {
+    pub(crate) spec: *const c_void,
+    pub(crate) g: *mut c_void,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) quals: *const CSiftStoreQuals,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) skip: *const u64,
+    pub(crate) nskip: c_int,
+    pub(crate) stats: *mut c_void,
+    pub(crate) star: *mut c_void,
+    pub(crate) next_chunk: *const c_void,
+    pub(crate) chunk_arg: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_agg_scan_table(
-    spec: *const c_void,
-    g: *mut c_void,
-    rel: *mut HostRel,
-    quals: *const CSiftStoreQuals,
-    snap: *mut sift_abi::HostSnap,
-    skip: *const u64,
-    nskip: c_int,
-    stats: *mut c_void,
-    star: *mut c_void,
-    next_chunk: *const c_void,
-    chunk_arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftR3RsAggScanTableArgs {
+        spec,
+        g,
+        rel,
+        quals,
+        snap,
+        skip,
+        nskip,
+        stats,
+        star,
+        next_chunk,
+        chunk_arg,
+        err,
+    }: SiftR3RsAggScanTableArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let router = sift_f2as_pg_agg_scope_router(spec, err);
         sift_pg_base::try_status!(err_status(err));
-        let mut s_buf = Box::new(core::mem::zeroed::<crate::scan::fill::CAggScan>());
+        let mut s_buf = Box::new(<crate::scan::fill::CAggScan as FromZeros>::new_zeroed());
         let s = ptr::from_mut(s_buf.as_mut()).cast::<c_void>();
         let agg_scan = s.cast::<CAggScan>();
         (*agg_scan).spec = spec.cast();
         (*agg_scan).group = g;
         (*agg_scan).stats = stats.cast();
         (*agg_scan).router = router;
-        sift_r3_rs_agg_scan_table_run(
-            s, rel, quals, snap, skip, nskip, star, next_chunk, chunk_arg, err,
-        )
+        sift_r3_rs_agg_scan_table_run(SiftR3RsAggScanTableRunArgs {
+            s,
+            rel,
+            quals,
+            snap,
+            skip,
+            nskip,
+            star,
+            next_chunk,
+            chunk_arg,
+            err,
+        })
     }
 }
+pub(crate) struct SiftR3RsAggFoldBeginArgs<'a0> {
+    pub(crate) spec: *const c_void,
+    pub(crate) g: *mut c_void,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) stats: *mut c_void,
+    pub(crate) recheck: *const c_void,
+    pub(crate) recheck_arg: *mut c_void,
+    pub(crate) out: &'a0 mut *mut c_void,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_agg_fold_begin(
-    spec: *const c_void,
-    g: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    stats: *mut c_void,
-    recheck: *const c_void,
-    recheck_arg: *mut c_void,
-    out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    SiftR3RsAggFoldBeginArgs {
+        spec,
+        g,
+        heap,
+        index,
+        snap,
+        stats,
+        recheck,
+        recheck_arg,
+        out,
+        err,
+    }: SiftR3RsAggFoldBeginArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> *mut c_void {
@@ -608,7 +663,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin(
                 pub_arr.add(nstore as usize).write(CFoldCol {
                     attno: col.attno,
                     leaf: col.leaf,
-                    cls: col.cls as c_int,
+                    cls: col.cls as i32,
                     scale: col.scale,
                 });
                 nstore += 1;
@@ -620,17 +675,31 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin(
         finish_out(out, err, res)
     }
 }
+pub(crate) struct SiftR3RsAggFoldBatchScoredArgs {
+    pub(crate) s: *mut c_void,
+    pub(crate) tid: *const u64,
+    pub(crate) live: *const u64,
+    pub(crate) maybe: *const u64,
+    pub(crate) views: *const c_void,
+    pub(crate) score: *const f32,
+    pub(crate) total: c_int,
+    pub(crate) vm_trusted: *const c_void,
+    pub(crate) vm_arg: *mut c_void,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_agg_fold_batch_scored(
-    s: *mut c_void,
-    tid: *const u64,
-    live: *const u64,
-    maybe: *const u64,
-    views: *const c_void,
-    score: *const f32,
-    total: c_int,
-    vm_trusted: *const c_void,
-    vm_arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    SiftR3RsAggFoldBatchScoredArgs {
+        s,
+        tid,
+        live,
+        maybe,
+        views,
+        score,
+        total,
+        vm_trusted,
+        vm_arg,
+        err,
+    }: SiftR3RsAggFoldBatchScoredArgs,
 ) -> SiftStatus {
     let scan = s.cast::<CAggScan>();
 
@@ -647,18 +716,18 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_batch_scored(
             let bs_mask = (&raw mut (*bs).mask).cast::<u64>();
             let mut off = 0i32;
             while off < total {
-                let n = (VEC_LEN as c_int).min(total - off);
+                let n = (VEC_LEN as i32).min(total - off);
                 (*stats).batches += 1;
-                sift_f2as_pg_agg_vet_slice(
+                sift_f2as_pg_agg_vet_slice(SiftF2asPgAggVetSliceArgs {
                     s,
-                    ptr::null(),
+                    part: ptr::null(),
                     live,
                     tid,
-                    SIFT_VET_VM,
+                    why: SIFT_VET_VM,
                     off,
                     n,
-                    &mut *err,
-                );
+                    err: &mut *err,
+                });
                 return_on_error!(err);
                 if !maybe.is_null() {
                     let words = (n as usize).div_ceil(64).min(VEC_WORDS);
@@ -685,10 +754,19 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_batch_scored(
                     (*bs).all_active = i32::from(n_active) == n;
                 }
                 if (*bs).n_active > 0 {
-                    sift_f2as_pg_agg_fold_slice(s, views, score, tid, 0, off, n, &mut *err);
+                    sift_f2as_pg_agg_fold_slice(SiftF2asPgAggFoldSliceArgs {
+                        s,
+                        views,
+                        score,
+                        tid,
+                        pgen: 0,
+                        off,
+                        n,
+                        err: &mut *err,
+                    });
                     return_on_error!(err);
                 }
-                off += VEC_LEN as c_int;
+                off += VEC_LEN as i32;
             }
         })();
         err_status(err)
@@ -704,8 +782,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_end(s: *mut c_void, err: &mut SiftErrBu
     err_status(err)
 }
 pub(crate) use crate::source::part_reads::{
-    f2agg_part_why, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
-    sift_r3_rs_f2agg_zones,
+    SiftR3RsF2aggFetchArgs, SiftR3RsF2aggSlabArgs, f2agg_part_why, sift_r3_rs_f2agg_fetch,
+    sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet, sift_r3_rs_f2agg_zones,
 };
 pub(crate) use crate::source::read::{
     sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,

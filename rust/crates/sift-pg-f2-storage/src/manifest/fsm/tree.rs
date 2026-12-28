@@ -437,30 +437,44 @@ pub(crate) unsafe fn format_list_page(
         sift_fsm_list_seal(img);
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct CoalesceCommitArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub(crate) c: &'a0 mut CFsmCtx,
+    pub(crate) merge: bool,
+    pub(crate) target: c_int,
+    pub(crate) first: c_int,
+    pub(crate) next_prev: &'a1 [u32; SIFT_FSM_WINDOW_CLASSES],
+    pub(crate) swaps: &'a2 [CR3WindowSwap; SIFT_FSM_NCLASSES],
+    pub(crate) new_heads: &'a3 [u32; SIFT_FSM_NCLASSES],
+    pub(crate) added_counts: &'a4 [u32; SIFT_FSM_NCLASSES],
+    pub(crate) newpages: &'a5 [u32],
+    pub(crate) new_imgs: &'a6 [u8],
+    pub(crate) oldpages: &'a7 [u32],
+}
 pub(crate) fn coalesce_commit(
-    c: &mut CFsmCtx,
-    merge: bool,
-    target: c_int,
-    first: c_int,
-    next_prev: &[u32; SIFT_FSM_WINDOW_CLASSES],
-    swaps: &[CR3WindowSwap; SIFT_FSM_NCLASSES],
-    new_heads: &[u32; SIFT_FSM_NCLASSES],
-    added_counts: &[u32; SIFT_FSM_NCLASSES],
-    newpages: &[u32],
-    new_imgs: &[u8],
-    oldpages: &[u32],
+    CoalesceCommitArgs {
+        c,
+        merge,
+        target,
+        first,
+        next_prev,
+        swaps,
+        new_heads,
+        added_counts,
+        newpages,
+        new_imgs,
+        oldpages,
+    }: CoalesceCommitArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let rel = c.rel;
         let res: Result<(), SiftError> = (|| {
             if merge {
-                slab_mark_inner(rel, newpages.as_ptr(), newpages.len() as c_int, false)?;
+                slab_mark_inner(rel, newpages.as_ptr(), newpages.len() as i32, false)?;
                 (sift_f2_pg_newlog_write_try(
                     rel,
                     newpages.as_ptr(),
                     new_imgs.as_ptr(),
-                    newpages.len() as c_int,
+                    newpages.len() as i32,
                 ))?;
             }
             let mut x = PgXlog::start(rel, c.buf0)?;
@@ -504,7 +518,7 @@ pub(crate) fn coalesce_commit(
                 drop(x);
             }
             if merge {
-                slab_mark_inner(rel, oldpages.as_ptr(), oldpages.len() as c_int, true)?;
+                slab_mark_inner(rel, oldpages.as_ptr(), oldpages.len() as i32, true)?;
             }
             Ok(())
         })();

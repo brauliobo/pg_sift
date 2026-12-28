@@ -1,10 +1,10 @@
-pub(crate) use super::cov::{ts_can_add_inner, ts_cov_inner};
+pub(crate) use super::cov::{TsCovInnerArgs, ts_can_add_inner, ts_cov_inner};
 use crate::f2::scope::common::{Datum, check_interrupts};
 use crate::f2::scope::unnest::run::abi::{sift_agg_genkeys_bytes, *};
 use crate::f2::scope::unnest::run::cols::sift_f2_unnest_close;
 use crate::f2::scope::unnest::run::rows::xtest_open_inner;
 use crate::f2::scope::unnest::run::{
-    unnest_batch_inner, unnest_open_run_inner, unnest_pull_end_inner,
+    UnnestOpenRunInnerArgs, unnest_batch_inner, unnest_open_run_inner, unnest_pull_end_inner,
 };
 use crate::f2::scope::unnest::two::outer::{
     CStreamParContResult, CStreamParValue, SIFT_AGG_MAX_KEYS,
@@ -25,30 +25,48 @@ use crate::host::{
     sift_two_fold_set_stream_parallel_batches as sift_rs_two_fold_set_stream_parallel_batches,
 };
 use crate::shared::{CSiftAggExt, CSiftAggSpec, CSiftBatchSel, CSiftF2GranOffer, CSiftVec};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CAggAcc;
 use sift_vec::VEC_WORDS;
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct TsFoldOutputArgs<'a0, 'a1> {
+    pub(crate) plan_raw: *const StreamPlan,
+    pub(crate) fold: *mut c_void,
+    pub(crate) inputs: *const c_void,
+    pub(crate) spine: *mut c_void,
+    pub(crate) probe: *mut c_void,
+    pub(crate) spine_keys: *const sift_abi::PgList,
+    pub(crate) last_spine: &'a0 mut *mut c_void,
+    pub(crate) reuse_spine: bool,
+    pub(crate) probed_spine: &'a1 mut bool,
+    pub(crate) arm_idx: i32,
+    pub(crate) key: *const Datum,
+    pub(crate) valid: u32,
+    pub(crate) agg: *const Datum,
+    pub(crate) agg_valid: u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn ts_fold_output(
-    plan_raw: *const StreamPlan,
-    fold: *mut c_void,
-    inputs: *const c_void,
-    spine: *mut c_void,
-    probe: *mut c_void,
-    spine_keys: *const sift_abi::PgList,
-    last_spine: &mut *mut c_void,
-    reuse_spine: bool,
-    probed_spine: &mut bool,
-    arm_idx: i32,
-    key: *const Datum,
-    valid: u32,
-    agg: *const Datum,
-    agg_valid: u32,
-    err: *mut SiftErrBuf,
+    TsFoldOutputArgs {
+        plan_raw,
+        fold,
+        inputs,
+        spine,
+        probe,
+        spine_keys,
+        last_spine,
+        reuse_spine,
+        probed_spine,
+        arm_idx,
+        key,
+        valid,
+        agg,
+        agg_valid,
+        err,
+    }: TsFoldOutputArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let plan = &*plan_raw;
@@ -175,15 +193,27 @@ pub(crate) unsafe fn ts_fold_output(
         SiftStatus::Ok
     }
 }
+pub(crate) struct TsEmitParRowArgs {
+    pub(crate) plan_raw: *const StreamPlan,
+    pub(crate) codes: *const c_void,
+    pub(crate) coded: u32,
+    pub(crate) row: u16,
+    pub(crate) keys: *const *mut CSiftVec,
+    pub(crate) words: *const i64,
+    pub(crate) valid: u32,
+    pub(crate) out: *mut Datum,
+}
 pub(crate) unsafe fn ts_emit_par_row(
-    plan_raw: *const StreamPlan,
-    codes: *const c_void,
-    coded: u32,
-    row: u16,
-    keys: *const *mut CSiftVec,
-    words: *const i64,
-    valid: u32,
-    out: *mut Datum,
+    TsEmitParRowArgs {
+        plan_raw,
+        codes,
+        coded,
+        row,
+        keys,
+        words,
+        valid,
+        out,
+    }: TsEmitParRowArgs,
 ) {
     unsafe {
         let spec = (*plan_raw).base_spec();
@@ -201,20 +231,35 @@ pub(crate) unsafe fn ts_emit_par_row(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct TsFinalizeCellArgs {
+    pub(crate) plan_raw: *const StreamPlan,
+    pub(crate) codes: *const c_void,
+    pub(crate) coded: u32,
+    pub(crate) cell_keys: *const Datum,
+    pub(crate) cell_valid: u32,
+    pub(crate) cell_acc: *const CAggAcc,
+    pub(crate) for_outer: bool,
+    pub(crate) row_out: *mut CStreamParContResult,
+    pub(crate) agg_d: *mut Datum,
+    pub(crate) agg_valid: *mut u32,
+    pub(crate) key_d: *mut Datum,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn ts_finalize_cell(
-    plan_raw: *const StreamPlan,
-    codes: *const c_void,
-    coded: u32,
-    cell_keys: *const Datum,
-    cell_valid: u32,
-    cell_acc: *const CAggAcc,
-    for_outer: bool,
-    row_out: *mut CStreamParContResult,
-    agg_d: *mut Datum,
-    agg_valid: *mut u32,
-    key_d: *mut Datum,
-    err: *mut SiftErrBuf,
+    TsFinalizeCellArgs {
+        plan_raw,
+        codes,
+        coded,
+        cell_keys,
+        cell_valid,
+        cell_acc,
+        for_outer,
+        row_out,
+        agg_d,
+        agg_valid,
+        key_d,
+        err,
+    }: TsFinalizeCellArgs,
 ) -> SiftStatus {
     unsafe {
         let spec = (*plan_raw).base_spec();
@@ -273,7 +318,7 @@ pub(crate) unsafe fn ts_finalize_cell(
                 m &= m - 1;
                 let ck = *cell_keys.add(k);
                 let kd = if ((coded >> k) & 1) != 0 {
-                    sift_agg_genkeys_datum(codes, k as c_int, ck as i64)
+                    sift_agg_genkeys_datum(codes, k as i32, ck as i64)
                 } else {
                     ck
                 };
@@ -497,29 +542,48 @@ unsafe extern "C" fn stream_cov_gran_skip(arg: *mut c_void, offer: *const c_void
         er.whole_granule && (er.arm_mask & all) == all
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn ts_scan_driver(
-    plan_raw: *const StreamPlan,
-    fold: *mut c_void,
-    spine: *mut c_void,
-    spine_keys: *const sift_abi::PgList,
-    cov_raw: *const CUnnestCoverage,
-    complete: bool,
-    cx: *mut sift_abi::HostMemCtx,
-    ctx: *mut c_void,
-    setup_par: unsafe fn(*mut c_void, *mut c_void, u32, bool, bool, bool) -> bool,
-    batch_cb: unsafe extern "C" fn(
+pub(crate) struct TsScanDriverArgs {
+    pub(crate) plan_raw: *const StreamPlan,
+    pub(crate) fold: *mut c_void,
+    pub(crate) spine: *mut c_void,
+    pub(crate) spine_keys: *const sift_abi::PgList,
+    pub(crate) cov_raw: *const CUnnestCoverage,
+    pub(crate) complete: bool,
+    pub(crate) cx: *mut sift_abi::HostMemCtx,
+    pub(crate) ctx: *mut c_void,
+    pub(crate) setup_par: unsafe fn(*mut c_void, *mut c_void, u32, bool, bool, bool) -> bool,
+    pub(crate) batch_cb: unsafe extern "C" fn(
         *mut c_void,
         *const c_void,
         *const *mut CSiftVec,
         *const *mut CSiftVec,
     ),
-    active_arms_cb: unsafe fn(*mut c_void, u32),
-    finish_cb: unsafe fn(*mut c_void),
-    cleanup_cb: unsafe fn(*mut c_void) -> u64,
-    rejected_ptr: *mut bool,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    pub(crate) active_arms_cb: unsafe fn(*mut c_void, u32),
+    pub(crate) finish_cb: unsafe fn(*mut c_void),
+    pub(crate) cleanup_cb: unsafe fn(*mut c_void) -> u64,
+    pub(crate) rejected_ptr: *mut bool,
+    pub(crate) ok_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
+pub(crate) unsafe fn ts_scan_driver(
+    TsScanDriverArgs {
+        plan_raw,
+        fold,
+        spine,
+        spine_keys,
+        cov_raw,
+        complete,
+        cx,
+        ctx,
+        setup_par,
+        batch_cb,
+        active_arms_cb,
+        finish_cb,
+        cleanup_cb,
+        rejected_ptr,
+        ok_out,
+        err,
+    }: TsScanDriverArgs,
 ) -> SiftStatus {
     unsafe {
         let plan = &*plan_raw;
@@ -542,7 +606,7 @@ pub(crate) unsafe fn ts_scan_driver(
         let base_nkeys = (*ast.spec).nkeys.max(0) as usize;
         if !codes.is_null() {
             for k in 0..base_nkeys {
-                if sift_agg_genkeys_is(codes, k as c_int) {
+                if sift_agg_genkeys_is(codes, k as i32) {
                     coded |= 1u32 << k;
                 }
             }
@@ -554,16 +618,16 @@ pub(crate) unsafe fn ts_scan_driver(
         let (mut keys, mut nkeys, mut in_keys_max) = (src.keys, src.nkeys, 0i32);
         let snap = t_pg_ast_meta(ast_p, ptr::null_mut(), ptr::null_mut(), &mut in_keys_max);
         if !ast.star.is_null() && !src.index.is_null() {
-            st = u_pg_star_scan_keys(
-                ast.star,
-                src.index,
-                keys,
-                0,
-                in_keys_max,
-                &mut keys,
-                &mut nkeys,
+            st = u_pg_star_scan_keys(UPgStarScanKeysArgs {
+                star: ast.star,
+                index: src.index,
+                base: keys,
+                nbase: 0,
+                max_vals: in_keys_max,
+                out: &mut keys,
+                n_out: &mut nkeys,
                 err,
-            );
+            });
             if st != SiftStatus::Ok {
                 u_pg_mcxt_ctx(old_cx, 2);
                 MemoryContextDelete(scan_cx);
@@ -585,20 +649,20 @@ pub(crate) unsafe fn ts_scan_driver(
             return status_from_err(err);
         }
         let u = &mut *u_raw.cast::<CUnRun>();
-        st = unnest_open_run_inner(
+        st = unnest_open_run_inner(UnnestOpenRunInnerArgs {
             u,
-            &spec_copy,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            src.heap,
-            src.index,
+            spec_p: &spec_copy,
+            g: ptr::null_mut(),
+            rows: ptr::null_mut(),
+            heap: src.heap,
+            index: src.index,
             keys,
             nkeys,
             snap,
-            &mut ast.stats,
-            ast.star,
+            stats: &mut ast.stats,
+            star: ast.star,
             err,
-        );
+        });
         if st != SiftStatus::Ok {
             u_pg_mcxt_ctx(old_cx, 2);
             MemoryContextDelete(scan_cx);
@@ -622,7 +686,7 @@ pub(crate) unsafe fn ts_scan_driver(
                     .enumerate()
                 {
                     if c.leaf == cr.date_leaf && !c.month && !c.json && c.mask == 0 {
-                        u.cov_date_col = i as c_int;
+                        u.cov_date_col = i as i32;
                         break;
                     }
                 }

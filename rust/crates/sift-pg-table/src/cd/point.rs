@@ -98,9 +98,9 @@ pub struct CPointTailView {
     pub cd_cov_complete: bool,
 }
 use crate::leaf::cd_exec::{
-    cdp_inc_v2_neg, cdp_load_dir_entries_try, cdp_note_build_run, cdp_note_matches,
-    cdp_read_data_try, cdp_read_dir_head_try, cdp_rel_loc, cdp_tv_info,
-    cdp_visit_page_try as sift_r3_cdp_visit_page_try, cdp_work_mem_kb,
+    CdpLoadDirEntriesTryArgs, CdpReadDataTryArgs, cdp_inc_v2_neg, cdp_load_dir_entries_try,
+    cdp_note_build_run, cdp_note_matches, cdp_read_data_try, cdp_read_dir_head_try, cdp_rel_loc,
+    cdp_tv_info, cdp_visit_page_try as sift_r3_cdp_visit_page_try, cdp_work_mem_kb,
 };
 #[inline]
 const fn fmix64(mut x: u64) -> u64 {
@@ -143,17 +143,17 @@ fn read_data(
 ) -> Result<PointCursor, sift_host::SiftError> {
     let (mut page_gen, mut prev, mut left) = (0u64, INVALID_BLOCK_NUMBER, 0u32);
     unsafe {
-        cdp_read_data_try(
+        cdp_read_data_try(CdpReadDataTryArgs {
             rel,
-            part_id,
+            pid: part_id,
             ver,
             blk,
             depth,
-            page.as_mut_ptr().cast::<c_char>(),
-            &mut page_gen,
-            &mut prev,
-            &mut left,
-        )
+            pg: page.as_mut_ptr().cast::<c_char>(),
+            gen_out: &mut page_gen,
+            prev_out: &mut prev,
+            left_out: &mut left,
+        })
     }?;
     Ok(PointCursor {
         page_gen,
@@ -274,18 +274,31 @@ fn build_run(
         Ok(run)
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn match_run(
+struct MatchRunArgs<'a0, 'a1> {
     rel: *mut HostRel,
     part_id: u32,
     ver: u64,
-    run: &PointRun,
+    run: &'a0 PointRun,
     q_hash: u32,
     reverse: bool,
     target: *mut CSiftColDeltaTarget,
     ops: *const c_void,
     collector: *mut c_void,
-    page: &mut [u8],
+    page: &'a1 mut [u8],
+}
+fn match_run(
+    MatchRunArgs {
+        rel,
+        part_id,
+        ver,
+        run,
+        q_hash,
+        reverse,
+        target,
+        ops,
+        collector,
+        page,
+    }: MatchRunArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         cdp_note_matches();
@@ -328,7 +341,7 @@ pub unsafe fn sift_rs_col_delta_index_pages(
             let loc = cdp_rel_loc(rel);
             let mut page = vec![0u8; BLCKSZ];
             let mut cur = read_data(rel, part_id, 0, head, 0, &mut page)?;
-            let stop = (cur.left as c_int - added).max(0) as u32;
+            let stop = (cur.left as i32 - added).max(0) as u32;
             while cur.left > stop {
                 let key = RunKey {
                     loc,
@@ -400,16 +413,16 @@ pub unsafe fn sift_rs_col_delta_point(
             let nent = c_int::from(tvi.anchor.npages);
             let mut handled = false;
             if ent.is_null() {
-                cdp_load_dir_entries_try(
+                cdp_load_dir_entries_try(CdpLoadDirEntriesTryArgs {
                     rel,
-                    part_id,
+                    pid: part_id,
                     ver,
-                    &tvi.anchor,
-                    &mut owned_ent,
-                    &mut owned_cov,
-                    &mut ncov,
-                    &mut cov_complete,
-                )?;
+                    a: &tvi.anchor,
+                    e: &mut owned_ent,
+                    c: &mut owned_cov,
+                    nc: &mut ncov,
+                    comp: &mut cov_complete,
+                })?;
                 ent = owned_ent.cast_const();
                 cov = owned_cov.cast_const();
             }
@@ -533,9 +546,18 @@ pub unsafe fn sift_rs_col_delta_point(
                     None => build_run(rel, loc, part_id, ver, cur, key, &mut page)?,
                 };
                 let n = run.next;
-                match_run(
-                    rel, part_id, ver, &run, q_hash, reverse, target_ptr, ops, collector, &mut page,
-                )?;
+                match_run(MatchRunArgs {
+                    rel,
+                    part_id,
+                    ver,
+                    run: &run,
+                    q_hash,
+                    reverse,
+                    target: target_ptr,
+                    ops,
+                    collector,
+                    page: &mut page,
+                })?;
                 n
             } else {
                 cur

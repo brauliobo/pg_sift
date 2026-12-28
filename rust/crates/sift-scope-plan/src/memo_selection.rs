@@ -40,23 +40,41 @@ pub fn bin_band_remainder(map_mode: bool, seen: u8) -> u8 {
     full_mask & !seen
 }
 
+#[derive(Debug)]
+pub struct BinBandFinalizeArgs<'a0, 'a1, 'a2, 'a3> {
+    pub nbin_bands: usize,
+    pub bin_qual_meas: i32,
+    pub bin_band_meas: i32,
+    pub bin_qual_mask: u8,
+    pub map_each: bool,
+    pub has_dim_usage: bool,
+    pub nlookups: i32,
+    pub has_distinct_agg: bool,
+    pub has_keys_col: bool,
+    pub map_agg_mask: u32,
+    pub agg_kinds: &'a0 [u32],
+    pub agg_fclauses: &'a1 [i32],
+    pub agg_attnos: &'a2 [i32],
+    pub band_masks: &'a3 mut [u8],
+}
 /// Validates and applies bin-qual masking across compiled bin bands (`sift_agg_scope_finalize_bin_bands`).
-#[allow(clippy::too_many_arguments)]
 pub fn bin_band_finalize(
-    nbin_bands: usize,
-    bin_qual_meas: i32,
-    bin_band_meas: i32,
-    bin_qual_mask: u8,
-    map_each: bool,
-    has_dim_usage: bool,
-    nlookups: i32,
-    has_distinct_agg: bool,
-    has_keys_col: bool,
-    map_agg_mask: u32,
-    agg_kinds: &[u32],
-    agg_fclauses: &[i32],
-    agg_attnos: &[i32],
-    band_masks: &mut [u8],
+    BinBandFinalizeArgs {
+        nbin_bands,
+        bin_qual_meas,
+        bin_band_meas,
+        bin_qual_mask,
+        map_each,
+        has_dim_usage,
+        nlookups,
+        has_distinct_agg,
+        has_keys_col,
+        map_agg_mask,
+        agg_kinds,
+        agg_fclauses,
+        agg_attnos,
+        band_masks,
+    }: BinBandFinalizeArgs<'_, '_, '_, '_>,
 ) -> bool {
     if nbin_bands == 0 {
         return bin_qual_meas < 0;

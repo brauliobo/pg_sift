@@ -301,6 +301,17 @@ pub struct ScopePlanMemo {
     state_map: HashMap<ScopeMemoKey, ScopeKeyStateVal>,
 }
 
+#[derive(Debug)]
+pub struct StoreStateArgs {
+    pub epoch: u64,
+    pub key: ScopeMemoKey,
+    pub inval: u64,
+    pub cid: u32,
+    pub ok: bool,
+    pub published: bool,
+    pub dirty_members: i32,
+    pub dirty_lookup_pages: f64,
+}
 impl ScopePlanMemo {
     pub fn new() -> Self {
         Self::default()
@@ -364,14 +375,16 @@ impl ScopePlanMemo {
 
     pub fn store_state(
         &mut self,
-        epoch: u64,
-        key: ScopeMemoKey,
-        inval: u64,
-        cid: u32,
-        ok: bool,
-        published: bool,
-        dirty_members: i32,
-        dirty_lookup_pages: f64,
+        StoreStateArgs {
+            epoch,
+            key,
+            inval,
+            cid,
+            ok,
+            published,
+            dirty_members,
+            dirty_lookup_pages,
+        }: StoreStateArgs,
     ) {
         if self.state_epoch != epoch {
             self.state_map.clear();
@@ -531,18 +544,32 @@ use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 const SIFT_PMEAS_NUM64: u8 = 2;
 const SIFT_PMEAS_F4: u8 = 3;
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct CubeMatchesRowSpecArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub cube_flags: u8,
+    pub dim_leaves: &'a0 [u16],
+    pub dim_kinds: &'a1 [u8],
+    pub meas_leaves: &'a2 [u16],
+    pub meas_kinds: &'a3 [u8],
+    pub dist_leaves: &'a4 [u16],
+    pub key_leaves: &'a5 [(i32, bool)],
+    pub fcol_leaves: &'a6 [(i32, bool)],
+    pub aggs: &'a7 [RowAggCheckItem],
+    pub exact_float: bool,
+}
 pub fn cube_matches_row_spec(
-    cube_flags: u8,
-    dim_leaves: &[u16],
-    dim_kinds: &[u8],
-    meas_leaves: &[u16],
-    meas_kinds: &[u8],
-    dist_leaves: &[u16],
-    key_leaves: &[(i32, bool)],
-    fcol_leaves: &[(i32, bool)],
-    aggs: &[RowAggCheckItem],
-    exact_float: bool,
+    CubeMatchesRowSpecArgs {
+        cube_flags,
+        dim_leaves,
+        dim_kinds,
+        meas_leaves,
+        meas_kinds,
+        dist_leaves,
+        key_leaves,
+        fcol_leaves,
+        aggs,
+        exact_float,
+    }: CubeMatchesRowSpecArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if (cube_flags & SIFT_PCUBE_ELEMENTS) != 0 {
         return false;

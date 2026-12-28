@@ -412,6 +412,17 @@ pub struct DimGroupRecord<'a> {
     pub minmax: Option<(i64, i64)>,
 }
 
+#[derive(Debug)]
+pub struct AddRecordArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub rec: &'a0 DimGroupRecord<'a1>,
+    pub dim_slot: &'a2 [i32; SIFT_SCOPE_DIMS_CAP],
+    pub str_out_dim_mask: u32,
+    pub filters: &'a3 [TwoScopeDimFilter<'a4>],
+    pub period_row: u32,
+    pub month_bucket: i32,
+    pub need_cnt: bool,
+    pub used_enum_mask: u32,
+}
 impl TwoScopeDimCollector {
     pub fn new(out_dim_mask: u32, capacity: usize) -> Self {
         Self {
@@ -436,14 +447,16 @@ impl TwoScopeDimCollector {
     /// inexact filter, or order-dependent NaN sum.
     pub fn add_record(
         &mut self,
-        rec: &DimGroupRecord<'_>,
-        dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
-        str_out_dim_mask: u32,
-        filters: &[TwoScopeDimFilter<'_>],
-        period_row: u32,
-        month_bucket: i32,
-        need_cnt: bool,
-        used_enum_mask: u32,
+        AddRecordArgs {
+            rec,
+            dim_slot,
+            str_out_dim_mask,
+            filters,
+            period_row,
+            month_bucket,
+            need_cnt,
+            used_enum_mask,
+        }: AddRecordArgs<'_, '_, '_, '_, '_>,
     ) -> Result<(), bool> {
         if rec.cnt == 0 || rec.avg_nn == 0 {
             return Ok(());
@@ -615,6 +628,18 @@ pub struct TwoScopeAccPlanC {
     pub enum_idx: i8,
 }
 
+#[derive(Debug)]
+pub struct BuildOneGroupAccArgs {
+    pub min_bits: i64,
+    pub max_bits: i64,
+}
+impl BuildOneGroupAccArgs {
+    #[inline(always)]
+    pub fn new(min_bits: i64, max_bits: i64) -> Self {
+        Self { min_bits, max_bits }
+    }
+}
+
 /// Computes `AggAccC` for one outer aggregate slot from a collected group (`build_group_acc`).
 pub fn build_one_group_acc(
     plan: TwoScopeAccPlanC,
@@ -623,8 +648,7 @@ pub fn build_one_group_acc(
     cnt_sum: i128,
     enum_sums: &[i128; SIFT_SCOPE_LIST_ENUM_MAX],
     bin_n: &[u64; 5],
-    min_bits: i64,
-    max_bits: i64,
+    BuildOneGroupAccArgs { min_bits, max_bits }: BuildOneGroupAccArgs,
 ) -> AggAccC {
     let mut acc = AggAccC::default();
     match plan.agg_src {

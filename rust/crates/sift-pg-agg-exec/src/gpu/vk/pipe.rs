@@ -20,7 +20,7 @@ use crate::gpu::vk::abi::{
 };
 use crate::gpu::vk::fast::free_fast;
 use crate::gpu::vk::mem::{account_job_host, buf_free, buf_new, fail};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 const NBIND: usize = 12;
 pub fn make_pipelines(vk: &mut SiftVk) -> bool {
@@ -103,7 +103,7 @@ pub fn make_pipelines(vk: &mut SiftVk) -> bool {
         }
         for i in 0..PL_N {
             let mut size = 0usize;
-            let code = sift_vk_spv_shader(i as c_int, &mut size);
+            let code = sift_vk_spv_shader(i as i32, &mut size);
             let smi = VkShaderModuleCreateInfo {
                 s_type: VK_STYPE_SHADER_MODULE_CREATE_INFO,
                 p_next: ptr::null(),

@@ -5,16 +5,18 @@ use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners,
 };
 use crate::host::{
-    sift_rs_slc_builder_add, sift_rs_slc_builder_drop, sift_rs_slc_builder_finish,
-    sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new, sift_rs_slc_read_header,
+    SiftRsSlcBuilderAddArgs, sift_rs_slc_builder_add, sift_rs_slc_builder_drop,
+    sift_rs_slc_builder_finish, sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new,
+    sift_rs_slc_read_header,
 };
 use crate::scope::store::cfg::rt::{
     sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_predicate_filter, sift_f2b_hook_cfg_predicate_want,
 };
 use crate::scope::store::cfg::structs::{
-    CF2Store, CF2sGranView, CGranuleView, CScopeCfgFull, sift_pg_build_set_list_cube,
-    sift_pg_def_map_key, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs,
-    sift_pg_granule_tags_exact, sift_pg_slot_phys_direct, sift_pg_view_open_project,
+    CF2Store, CF2sGranView, CGranuleView, CScopeCfgFull, SiftPgViewOpenProjectArgs,
+    sift_pg_build_set_list_cube, sift_pg_def_map_key, sift_pg_granule_f8, sift_pg_granule_ints,
+    sift_pg_granule_strs, sift_pg_granule_tags_exact, sift_pg_slot_phys_direct,
+    sift_pg_view_open_project,
 };
 use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
 use crate::scope::store::list::cube::{
@@ -44,6 +46,7 @@ use sift_abi::col::{
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::shape::scope_month_of;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 unsafe fn tags_exact_or_invalidate(
     v: &CGranuleView,
     ph: i32,
@@ -150,23 +153,41 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
         ng
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn slc_scan_grp(
+struct SlcScanGrpArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
     lcb: *mut c_void,
     gi: u8,
-    g: &CSiftScopeListCubeGroup,
+    g: &'a0 CSiftScopeListCubeGroup,
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
-    v: &CGranuleView,
+    v: &'a1 CGranuleView,
     nr: usize,
-    mem: &[i64],
-    mn: &[bool],
-    tm: &[i64],
-    tn: &[bool],
+    mem: &'a2 [i64],
+    mn: &'a3 [bool],
+    tm: &'a4 [i64],
+    tn: &'a5 [bool],
     ex: *const u8,
     ksid: u32,
     ksn: u32,
-    err: &mut SiftErrBuf,
+    err: &'a6 mut SiftErrBuf,
+}
+unsafe fn slc_scan_grp(
+    SlcScanGrpArgs {
+        lcb,
+        gi,
+        g,
+        p_ptr,
+        s_ptr,
+        v,
+        nr,
+        mem,
+        mn,
+        tm,
+        tn,
+        ex,
+        ksid,
+        ksn,
+        err,
+    }: SlcScanGrpArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut pp = -1i32;
@@ -228,7 +249,7 @@ unsafe fn slc_scan_grp(
         }
         let mut sc_vecs: [Vec<CSiftStrCell>; SIFT_SLC_MAX_STR] = Default::default();
         for j in 0..usize::from(g.nstr) {
-            sc_vecs[j] = vec![core::mem::zeroed(); ne];
+            sc_vecs[j] = vec![FromZeros::new_zeroed(); ne];
             crate::try_status!(sift_pg_granule_strs(v, sp[j], sc_vecs[j].as_mut_ptr(), err));
             match tags_exact_or_invalidate(v, sp[j], ne as u32, lcb, gi, err) {
                 Ok(true) => {}
@@ -313,33 +334,46 @@ unsafe fn slc_scan_grp(
                             };
                         }
                     }
-                    sift_rs_slc_builder_add(
-                        lcb,
-                        gi,
-                        sk,
-                        mo,
-                        sptr.as_ptr(),
-                        slen.as_ptr(),
-                        snull.as_ptr(),
-                        vv.as_ptr(),
-                        vnl.as_ptr(),
-                    );
+                    sift_rs_slc_builder_add(SiftRsSlcBuilderAddArgs {
+                        b: lcb,
+                        group_idx: gi,
+                        scope_key: sk,
+                        month: mo,
+                        strs: sptr.as_ptr(),
+                        str_lens: slen.as_ptr(),
+                        str_nulls: snull.as_ptr(),
+                        vals: vv.as_ptr(),
+                        val_nulls: vnl.as_ptr(),
+                    });
                 }
             }
         }
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftF2bHookListCubeAttachRunArgs<'a0> {
+    pub(crate) scan_ptr: *mut c_void,
+    pub(crate) b: *mut crate::cube::abi::RustScopeBuild,
+    pub(crate) excl_leaf: i32,
+    pub(crate) first: u32,
+    pub(crate) end: u32,
+    pub(crate) ksid: u32,
+    pub(crate) ksn: u32,
+    pub(crate) buf: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
-    scan_ptr: *mut c_void,
-    b: *mut crate::cube::abi::RustScopeBuild,
-    excl_leaf: i32,
-    first: u32,
-    end: u32,
-    ksid: u32,
-    ksn: u32,
-    buf: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftF2bHookListCubeAttachRunArgs {
+        scan_ptr,
+        b,
+        excl_leaf,
+        first,
+        end,
+        ksid,
+        ksn,
+        buf,
+        err,
+    }: SiftF2bHookListCubeAttachRunArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let rs = sift_pg_stringinfo_init(buf, err);
@@ -449,18 +483,18 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                             }
                         }
                     }
-                    let mut gv: CF2sGranView = core::mem::zeroed();
+                    let mut gv: CF2sGranView = FromZeros::new_zeroed();
                     if status == SiftStatus::Ok {
-                        status = sift_pg_view_open_project(
-                            &mut gv,
-                            p_ptr,
-                            s_ptr,
+                        status = sift_pg_view_open_project(SiftPgViewOpenProjectArgs {
+                            gv: &mut gv,
+                            p: p_ptr,
+                            s: s_ptr,
                             gi,
-                            want.as_mut_ptr(),
+                            want: want.as_mut_ptr(),
                             mp,
                             ep,
                             err,
-                        );
+                        });
                     }
                     let nr = usize::from(gv.gd.nrows);
                     if status == SiftStatus::Ok && nr > 0 {
@@ -520,23 +554,23 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                             }
                             if status == SiftStatus::Ok && pass {
                                 for (k_i, grp) in groups.iter().take(usize::from(ng)).enumerate() {
-                                    status = slc_scan_grp(
+                                    status = slc_scan_grp(SlcScanGrpArgs {
                                         lcb,
-                                        k_i as u8,
-                                        grp,
+                                        gi: k_i as u8,
+                                        g: grp,
                                         p_ptr,
                                         s_ptr,
-                                        &gv.v,
+                                        v: &gv.v,
                                         nr,
-                                        &mem,
-                                        &mn,
-                                        &tm,
-                                        &tn,
-                                        rows.excluded,
+                                        mem: &mem,
+                                        mn: &mn,
+                                        tm: &tm,
+                                        tn: &tn,
+                                        ex: rows.excluded,
                                         ksid,
                                         ksn,
                                         err,
-                                    );
+                                    });
                                     if status != SiftStatus::Ok {
                                         break;
                                     }

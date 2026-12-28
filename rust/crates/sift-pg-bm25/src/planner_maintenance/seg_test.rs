@@ -18,11 +18,11 @@ use crate::segment::{
 };
 use crate::walk_api::CSiftSegStats;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const SIFT_TERM_POS2: u8 = 0x10;
 /* ---- Segment test SQL functions (`bm25_seg_test.c`) ---- */
 struct PostEmitArg {
@@ -86,7 +86,7 @@ pub(crate) fn sql_test_postings(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(
                     continue;
                 }
                 let seg = open_seg_rs(index.cast(), e, cxt.cast(), false)?;
-                let mut st = MaybeUninit::<CSiftSegStats>::zeroed().assume_init();
+                let mut st = <CSiftSegStats as FromZeros>::new_zeroed();
                 let mut po = PostEmitArg {
                     fcinfo,
                     seg_gen: e.seg_gen,
@@ -121,7 +121,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Res
                     continue;
                 }
                 let old = pg_mcxt_switch(cxt.cast());
-                let mut st = MaybeUninit::<CSiftSegStats>::zeroed().assume_init();
+                let mut st = <CSiftSegStats as FromZeros>::new_zeroed();
                 let mut live_npages = 0u32;
                 let wr = open_seg_rs(index.cast(), e, cxt.cast(), false).and_then(|seg| {
                     live_npages = (*(*seg).hdr).live_npages;
@@ -211,8 +211,8 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                             return Ok(());
                         }
                         let mut sb = (*(*seg).hdr).sb_lo;
-                        let mut dc = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
-                        let mut ab = MaybeUninit::<CSiftAttrBlock>::zeroed().assume_init();
+                        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+                        let mut ab = <CSiftAttrBlock as FromZeros>::new_zeroed();
                         loop {
                             let mut ok = false;
                             host_status!(
@@ -235,7 +235,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                                     sift_rs_r3_seg_page,
                                     seg,
                                     &raw const dc,
-                                    pg as c_int,
+                                    pg as i32,
                                     pres.as_mut_ptr(),
                                     ptr::null_mut(),
                                     &raw mut pok
@@ -248,7 +248,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                                         sift_rs_r3_seg_block_attr,
                                         seg,
                                         &raw const dc,
-                                        (pg / SIFT_BLK_PAGES) as c_int,
+                                        (pg / SIFT_BLK_PAGES) as i32,
                                         1u32 << (pg % SIFT_BLK_PAGES),
                                         col,
                                         &raw mut ab
@@ -260,7 +260,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                                         let (st, val) = attr_block_get(
                                             &ab,
                                             pg % SIFT_BLK_PAGES,
-                                            (off - 1) as c_int,
+                                            (off - 1) as i32,
                                         );
                                         let name = SEGMENT_COLUMN_NAMES[(st as usize).min(2)];
                                         let vals = [
@@ -378,7 +378,7 @@ pub(crate) fn sql_test_blob_op(
                         sift_rs_r3_seg_lookup,
                         seg,
                         term.as_ptr(),
-                        term.len() as c_int,
+                        term.len() as i32,
                         &raw mut info,
                         &raw mut found
                     );

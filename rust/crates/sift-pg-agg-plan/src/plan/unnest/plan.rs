@@ -30,6 +30,7 @@ use sift_abi::pg::{BPCHAROID, FLOAT8OID, NUMERICOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{SIFT_AGG_RESID_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::zero::FromZeros;
 pub const UNNEST_FLOOR_ROWS: f64 = 100.0;
 pub use crate::plan::consts::SIFT_COL_ARRLEN_LANES_BYTE as SIFT_COL_ARRLEN_LANES;
 pub fn join_kind(
@@ -335,9 +336,10 @@ pub unsafe fn unnest_where_inner(p: *mut c_void) -> Result<bool, SiftError> {
                 Ok(true)
             };
         }
-        let mut clause =
-            core::mem::MaybeUninit::<sift_pg_agg_abi::core_filter_eval::CSiftClause>::zeroed()
-                .assume_init();
+        let mut clause = core::mem::MaybeUninit::new(
+            <sift_pg_agg_abi::core_filter_eval::CSiftClause as FromZeros>::new_zeroed(),
+        )
+        .assume_init();
         let mut cr = requests::TupleExec::default();
         cr.i32s[0] = 2;
         cr.arg0 = mcxt_current()?.cast();

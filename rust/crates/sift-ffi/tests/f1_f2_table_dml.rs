@@ -6,10 +6,9 @@
 //! - F2 `vac_order` (`sift_vac_order_chunks`) and VM bitmap mark (`sift_rs_vm_words_mark`)
 //! - F1 table `page_rec` and `vers_rowver`
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
@@ -19,8 +18,9 @@ use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 use sift_pg_f1::dml::store_ks::{CSiftChainRef, CSiftDirPart, sift_rs_f1_dirchain_parts};
 use sift_pg_f1::dml::table::{CSiftTblVerPage, sift_rs_f1_tbl_page_rec, sift_rs_f1_vers_rowver};
 use sift_pg_f1::dml::tomb_dv::{
-    CSiftDvDesc, CSiftDvRec, CSiftTomb, sift_dv_count, sift_dv_decode, sift_dv_encode,
-    sift_dv_head_rows, sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
+    CSiftDvDesc, CSiftDvRec, CSiftTomb, SiftDvEncodeArgs, sift_dv_count, sift_dv_decode,
+    sift_dv_encode, sift_dv_head_rows, sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows,
+    sift_dv_slots_of,
 };
 use sift_pg_table::{col_delta_fold_group::sift_col_delta_fold_apply_group, types::CSiftRowBuf};
 use sift_rs::f2::lock_vm_vac::{CSiftPartDesc, sift_rs_vm_words_mark, sift_vac_order_chunks};
@@ -92,18 +92,18 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
     let mut cap = 0u32;
     // SAFETY: `sift_dv_encode` uses `sift_host_alloc` (stubbed by `sift-ffi` test harness / std malloc).
     let added = unsafe {
-        sift_dv_encode(
-            &mut out,
-            &mut nout,
-            &mut cap,
-            ptr::null_mut::<HostMemCtx>(),
-            42,
-            7,
-            1001,
-            3,
-            &rows,
-            rows.len() as u32,
-        )
+        sift_dv_encode(SiftDvEncodeArgs {
+            out: &mut out,
+            nout: &mut nout,
+            cap: &mut cap,
+            cxt: ptr::null_mut::<HostMemCtx>(),
+            generation: 42,
+            part: 7,
+            xid: 1001,
+            cid: 3,
+            rows: &rows,
+            n: rows.len() as u32,
+        })
     };
     assert_eq!(added, expected_slots);
     assert_eq!(nout, expected_slots);
@@ -290,7 +290,7 @@ fn f2_vac_order_and_vm_words_mark() {
         min_xid: 10,
         nbytes: 32_768,
         // SAFETY: CSiftPartDesc contains only integers and integer arrays.
-        ..unsafe { core::mem::zeroed() }
+        ..FromZeros::new_zeroed()
     };
     p0.key_lo[0] = 10;
     p0.key_hi[0] = 20;
@@ -342,7 +342,7 @@ fn f1_table_page_rec_and_vers_rowver() {
     page[24 + 600 + 14..24 + 600 + 16].copy_from_slice(&16u16.to_le_bytes()); // inline_len = 16
 
     let mut rec_ptr: *const u8 = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: `page` is 8 KiB.
     let st = unsafe { sift_rs_f1_tbl_page_rec(page.as_ptr(), 55, 1, &mut rec_ptr, &mut eb) };
     assert_eq!(st, SiftStatus::Ok);

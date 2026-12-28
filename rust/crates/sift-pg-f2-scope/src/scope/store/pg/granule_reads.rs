@@ -28,15 +28,27 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_ranges<R>(
         )
     }
 }
+pub(crate) struct SiftPgW5aPartReadNonnullRowsArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part: *mut sift_pg_col::host::types::CSiftPart,
+    pub(crate) gd: *const CSiftGranuleDesc,
+    pub(crate) phys: i32,
+    pub(crate) out: *mut u16,
+    pub(crate) cap: u32,
+    pub(crate) n_out: &'a0 mut u16,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w5a_part_read_nonnull_rows(
-    rel: *mut HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    gd: *const CSiftGranuleDesc,
-    phys: i32,
-    out: *mut u16,
-    cap: u32,
-    n_out: &mut u16,
-    err: &mut SiftErrBuf,
+    SiftPgW5aPartReadNonnullRowsArgs {
+        rel,
+        part,
+        gd,
+        phys,
+        out,
+        cap,
+        n_out,
+        err,
+    }: SiftPgW5aPartReadNonnullRowsArgs<'_, '_>,
 ) -> SiftStatus {
     let mut count = 0;
     let status = unsafe {
@@ -279,7 +291,7 @@ pub(crate) unsafe fn sift_pg_mem_read_strs(
         )
     }
 }
-unsafe fn granule_point_call(
+struct GranulePointCallArgs<'a0> {
     sub: u64,
     v: *const CGranuleView,
     leaf: i32,
@@ -287,7 +299,19 @@ unsafe fn granule_point_call(
     n: u16,
     o: *mut c_void,
     nl: *mut bool,
-    err: &mut SiftErrBuf,
+    err: &'a0 mut SiftErrBuf,
+}
+unsafe fn granule_point_call(
+    GranulePointCallArgs {
+        sub,
+        v,
+        leaf,
+        at,
+        n,
+        o,
+        nl,
+        err,
+    }: GranulePointCallArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         {
@@ -327,7 +351,18 @@ pub(crate) unsafe fn sift_pg_w5a_granule_point_ints(
     nl: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { granule_point_call(7, v, leaf, at, n, o.cast(), nl, err) }
+    unsafe {
+        granule_point_call(GranulePointCallArgs {
+            sub: 7,
+            v,
+            leaf,
+            at,
+            n,
+            o: o.cast(),
+            nl,
+            err,
+        })
+    }
 }
 pub(crate) unsafe fn sift_pg_w5a_granule_point_f8(
     v: *const CGranuleView,
@@ -338,7 +373,18 @@ pub(crate) unsafe fn sift_pg_w5a_granule_point_f8(
     nl: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { granule_point_call(8, v, leaf, at, n, o.cast(), nl, err) }
+    unsafe {
+        granule_point_call(GranulePointCallArgs {
+            sub: 8,
+            v,
+            leaf,
+            at,
+            n,
+            o: o.cast(),
+            nl,
+            err,
+        })
+    }
 }
 pub(crate) unsafe fn sift_pg_w4_granule_tags(
     v: *const CGranuleView,

@@ -2,7 +2,8 @@ use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
 use super::sibling_preagg::{
-    sift_rs_f2b_preagg_measures_to_leaves, sift_rs_f2b_sibling_scope_eligible,
+    SiftRsF2bSiblingScopeEligibleArgs, sift_rs_f2b_preagg_measures_to_leaves,
+    sift_rs_f2b_sibling_scope_eligible,
 };
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::c::sift_host_free;
@@ -16,8 +17,8 @@ use crate::scope::store::pg::{
     sift_pg_w4_preagg_open, sift_pg_w4_preagg_pred_exact,
 };
 use crate::scope::store::sibling::{
-    SiblingMatchInFfi, SiblingMatchOutFfi, sift_rs_f2b_sibling_cmp_cand,
-    sift_rs_f2b_sibling_match_cube,
+    SiblingMatchInFfi, SiblingMatchOutFfi, SiftRsF2bSiblingCmpCandArgs,
+    sift_rs_f2b_sibling_cmp_cand, sift_rs_f2b_sibling_match_cube,
 };
 use crate::shared::{SiftMeasMaskC, SiftScopeLeafAggC};
 use core::ffi::c_void;
@@ -28,6 +29,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 mod sibling_cube_fold;
 pub(crate) use self::sibling_cube_fold::*;
 pub(super) use crate::f2::consts::SIFT_PREAGG_PART;
@@ -105,6 +107,7 @@ pub(super) struct SiblingPreaggCand {
     meas_map: [i32; SIFT_SCOPE_MEAS_CAP],
     meas_from_dim: [i32; SIFT_SCOPE_MEAS_CAP],
 }
+sift_pg_base::from_zeros!(SiblingPreaggCand);
 #[repr(C)]
 pub(crate) struct CSiblingPreagg {
     cx: *mut sift_abi::HostMemCtx,
@@ -134,16 +137,29 @@ pub(super) unsafe fn sift_pg_w4_view_counts_cells(
 ) -> bool {
     unsafe { super::absorb::sift_f2s_view_counts_cells(p.cast(), s.cast()) }
 }
+pub(super) struct MatchCubeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(super) cd: &'a0 CPreaggCubeFull,
+    pub(super) store: &'a1 CF2Store,
+    pub(super) sc: &'a2 CScopeCfgFull,
+    pub(super) has_maps: bool,
+    pub(super) map_key_leaf: i32,
+    pub(super) map_val_leaf: i32,
+    pub(super) map_slot_mask: CSiftMeasMask,
+    pub(super) cand: &'a3 mut SiblingPreaggCand,
+    pub(super) err: &'a4 mut SiftErrBuf,
+}
 pub(super) unsafe fn match_cube(
-    cd: &CPreaggCubeFull,
-    store: &CF2Store,
-    sc: &CScopeCfgFull,
-    has_maps: bool,
-    map_key_leaf: i32,
-    map_val_leaf: i32,
-    map_slot_mask: CSiftMeasMask,
-    cand: &mut SiblingPreaggCand,
-    err: &mut SiftErrBuf,
+    MatchCubeArgs {
+        cd,
+        store,
+        sc,
+        has_maps,
+        map_key_leaf,
+        map_val_leaf,
+        map_slot_mask,
+        cand,
+        err,
+    }: MatchCubeArgs<'_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let cols = (*store.schema).cols;
@@ -208,7 +224,7 @@ pub(super) unsafe fn match_cube(
             map_has_bins: map_has_bins.as_ptr(),
             map_bin_cuts: map_bin_cuts.as_ptr(),
         };
-        let mut out: SiblingMatchOutFfi = core::mem::zeroed();
+        let mut out: SiblingMatchOutFfi = FromZeros::new_zeroed();
         crate::check_status(crate::guard::run_ffi(err, || {
             sift_rs_f2b_sibling_match_cube(&inp, &mut out)
         }))?;
@@ -268,18 +284,18 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
         let (mut has_maps, mut map_group_leaf, mut map_key_leaf, mut map_val_leaf) =
             (false, -1, -1, -1);
         let mut map_slot_mask_c = SiftMeasMaskC { w: [0, 0] };
-        if !(sift_rs_f2b_sibling_scope_eligible(
+        if !(sift_rs_f2b_sibling_scope_eligible(SiftRsF2bSiblingScopeEligibleArgs {
             excl_leaf,
-            !sc.mem.is_null(),
-            sc.shape.ndsets,
-            nlist,
-            SiftMeasMaskC { w: sc.path_meas.w },
-            sc.shape.bin_meas,
-            sc.shape.nmeas,
-            dim_kinds.as_ptr(),
-            sc.shape.ndims,
-            store.ncols,
-            opt_slice(
+            has_mem: !sc.mem.is_null(),
+            ndsets: sc.shape.ndsets,
+            nlist_meas: nlist,
+            path_meas: SiftMeasMaskC { w: sc.path_meas.w },
+            bin_meas: sc.shape.bin_meas,
+            scope_nmeas: sc.shape.nmeas,
+            dim_kinds: dim_kinds.as_ptr(),
+            ndims: sc.shape.ndims,
+            ncols: store.ncols,
+            col_parents: opt_slice(
                 if col_parents.is_empty() {
                     ptr::null()
                 } else {
@@ -287,16 +303,16 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 },
                 store.ncols.max(0) as usize,
             ),
-            map_val_leaves.as_ptr(),
-            map_key_leaves.as_ptr(),
-            map_slots.as_ptr(),
+            map_val_leaves: map_val_leaves.as_ptr(),
+            map_key_leaves: map_key_leaves.as_ptr(),
+            map_slots: map_slots.as_ptr(),
             nmaps,
-            &mut has_maps,
-            &mut map_group_leaf,
-            &mut map_key_leaf,
-            &mut map_val_leaf,
-            &mut map_slot_mask_c,
-        )) {
+            has_maps_out: &mut has_maps,
+            map_group_out: &mut map_group_leaf,
+            map_key_out: &mut map_key_leaf,
+            map_val_out: &mut map_val_leaf,
+            map_mask_out: &mut map_slot_mask_c,
+        })) {
             return ptr::null_mut();
         }
         let map_slot_mask = CSiftMeasMask {
@@ -353,7 +369,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 sp.cands = cands_raw.cast();
                 let status = (|| -> SiftStatus {
                     for &oid in opt_slice(oids, n_oids as usize) {
-                        let mut cand: SiblingPreaggCand = core::mem::zeroed();
+                        let mut cand: SiblingPreaggCand = FromZeros::new_zeroed();
                         let mut opened = false;
                         crate::try_status!(sift_pg_w4_preagg_open(
                             &mut cand.stored,
@@ -392,17 +408,17 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                         let mut matched_cube = -1i32;
                         for k in 0..cand.stored.plan_ncubes.max(0) as usize {
                             let cd = cand.stored.plan_cubes[k];
-                            match match_cube(
-                                &cd,
+                            match match_cube(MatchCubeArgs {
+                                cd: &cd,
                                 store,
                                 sc,
                                 has_maps,
                                 map_key_leaf,
                                 map_val_leaf,
                                 map_slot_mask,
-                                &mut cand,
-                                eb,
-                            ) {
+                                cand: &mut cand,
+                                err: eb,
+                            }) {
                                 Ok(true) => {
                                     matched_cube = k as i32;
                                     break;
@@ -450,16 +466,16 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 if sp.ncands > 1 {
                     let sl = slice::from_raw_parts_mut(sp.cands, sp.ncands as usize);
                     sift_host::sort::sort_by(&mut sl[..], &mut |x, y| {
-                        let c = sift_rs_f2b_sibling_cmp_cand(
-                            x.stored.granularity,
-                            x.stored.derived_bytes,
-                            x.stored.nblocks,
-                            u32::from(x.stored.ndims),
-                            y.stored.granularity,
-                            y.stored.derived_bytes,
-                            y.stored.nblocks,
-                            u32::from(y.stored.ndims),
-                        );
+                        let c = sift_rs_f2b_sibling_cmp_cand(SiftRsF2bSiblingCmpCandArgs {
+                            a_gran: x.stored.granularity,
+                            a_bytes: x.stored.derived_bytes,
+                            a_nblocks: x.stored.nblocks,
+                            a_ndims: u32::from(x.stored.ndims),
+                            b_gran: y.stored.granularity,
+                            b_bytes: y.stored.derived_bytes,
+                            b_nblocks: y.stored.nblocks,
+                            b_ndims: u32::from(y.stored.ndims),
+                        });
                         c.cmp(&0)
                     });
                 }

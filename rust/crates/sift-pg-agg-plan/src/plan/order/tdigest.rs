@@ -4,6 +4,7 @@ use crate::plan::common::{c_slice, c_slice_mut};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_agg_group::osa::tdigest::FromRawArgs;
 use sift_agg_group::osa::tdigest::{
     TDIGEST_BUF_MIN, TDIGEST_DEFAULT_COMPRESSION, TDigest, TDigestCentroid,
 };
@@ -98,17 +99,17 @@ fn load_tdigest(td: &SiftTDigest) -> TDigest {
             weight: c.weight,
         })
         .collect();
-    TDigest::from_raw(
-        td.compression,
-        td.total_weight,
-        td.min_val,
-        td.max_val,
-        td.neg_inf_count,
-        td.pos_inf_count,
-        td.nan_count,
+    TDigest::from_raw(FromRawArgs {
+        compression: td.compression,
+        total_weight: td.total_weight,
+        min_val: td.min_val,
+        max_val: td.max_val,
+        neg_inf_count: td.neg_inf_count,
+        pos_inf_count: td.pos_inf_count,
+        nan_count: td.nan_count,
         cents,
-        buf_s.to_vec(),
-    )
+        buf: buf_s.to_vec(),
+    })
 }
 fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) {
     unsafe {

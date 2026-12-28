@@ -145,7 +145,7 @@ pub unsafe fn sift_rs_lookup_match_leaf(
                 }
             })
             .collect();
-        let idx = match_schema_leaf(&metas, name_s, parent).map_or(-1, |i| i as c_int);
+        let idx = match_schema_leaf(&metas, name_s, parent).map_or(-1, |i| i as i32);
         idx_out.write(idx);
         Ok(())
     }
@@ -296,7 +296,7 @@ pub unsafe fn sift_rs_entity_filter_missing_fks(
         let n = host
             .entity
             .filter_missing_fks(sl, has_last.then_some(last_fk));
-        out_n.write(n as c_int);
+        out_n.write(n as i32);
         Ok(())
     }
 }
@@ -317,16 +317,30 @@ unsafe fn build_lookup_key(
     };
     LookupCacheKey::from_slices(opt(p0, l0), opt(p1, l1), opt(p2, l2))
 }
+#[derive(Debug)]
+pub struct SiftRsLookupLruFindArgs {
+    pub h: *mut c_void,
+    pub p0: *const c_char,
+    pub l0: u32,
+    pub p1: *const c_char,
+    pub l1: u32,
+    pub p2: *const c_char,
+    pub l2: u32,
+    pub touch_lru: bool,
+    pub entry_out: *mut *mut c_void,
+}
 pub unsafe fn sift_rs_lookup_lru_find(
-    h: *mut c_void,
-    p0: *const c_char,
-    l0: u32,
-    p1: *const c_char,
-    l1: u32,
-    p2: *const c_char,
-    l2: u32,
-    touch_lru: bool,
-    entry_out: *mut *mut c_void,
+    SiftRsLookupLruFindArgs {
+        h,
+        p0,
+        l0,
+        p1,
+        l1,
+        p2,
+        l2,
+        touch_lru,
+        entry_out,
+    }: SiftRsLookupLruFindArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (host, key) = (
@@ -338,18 +352,32 @@ pub unsafe fn sift_rs_lookup_lru_find(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsLookupLruInsertArgs {
+    pub h: *mut c_void,
+    pub p0: *const c_char,
+    pub l0: u32,
+    pub p1: *const c_char,
+    pub l1: u32,
+    pub p2: *const c_char,
+    pub l2: u32,
+    pub entry: *mut c_void,
+    pub charge: usize,
+    pub track_lru: bool,
+}
 pub unsafe fn sift_rs_lookup_lru_insert(
-    h: *mut c_void,
-    p0: *const c_char,
-    l0: u32,
-    p1: *const c_char,
-    l1: u32,
-    p2: *const c_char,
-    l2: u32,
-    entry: *mut c_void,
-    charge: usize,
-    track_lru: bool,
+    SiftRsLookupLruInsertArgs {
+        h,
+        p0,
+        l0,
+        p1,
+        l1,
+        p2,
+        l2,
+        entry,
+        charge,
+        track_lru,
+    }: SiftRsLookupLruInsertArgs,
 ) -> Result<(), sift_host::SiftError> {
     let (host, key) = unsafe {
         (

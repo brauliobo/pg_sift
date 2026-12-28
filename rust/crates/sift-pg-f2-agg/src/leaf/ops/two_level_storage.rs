@@ -470,15 +470,27 @@ pub(crate) unsafe fn sift_f2pg_two_dist_span_read(
     }
     a.arg0.cast()
 }
+pub(crate) struct SiftF2pgTwoGranReadArgs<'a0> {
+    pub(crate) r: *mut c_void,
+    pub(crate) pp: *const CPreaggPart,
+    pub(crate) c: c_int,
+    pub(crate) s: u32,
+    pub(crate) b: bool,
+    pub(crate) sp: *const crate::two::star_read::CSiftPreaggReadSpec,
+    pub(crate) o: *mut CPreaggGran,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2pg_two_gran_read(
-    r: *mut c_void,
-    pp: *const CPreaggPart,
-    c: c_int,
-    s: u32,
-    b: bool,
-    sp: *const crate::two::star_read::CSiftPreaggReadSpec,
-    o: *mut CPreaggGran,
-    err: &mut SiftErrBuf,
+    SiftF2pgTwoGranReadArgs {
+        r,
+        pp,
+        c,
+        s,
+        b,
+        sp,
+        o,
+        err,
+    }: SiftF2pgTwoGranReadArgs<'_>,
 ) {
     unsafe {
         let mut a = F2AggLeafArgs::default();

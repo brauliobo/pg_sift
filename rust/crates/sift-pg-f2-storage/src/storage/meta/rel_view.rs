@@ -42,6 +42,6 @@ pub unsafe fn sift_f2rs_collect_exc_rows(
         let out = opt_slice_mut(rows_out, len);
         let k = found.len().min(out.len());
         out[..k].copy_from_slice(&found[..k]);
-        k as c_int
+        k as i32
     }
 }

@@ -210,7 +210,7 @@ unsafe fn recheck_leaf(
         if !is_textual(ty) {
             return convert(sh, rc, col, text);
         }
-        let len = CStr::from_ptr(text).to_bytes().len() as c_int;
+        let len = CStr::from_ptr(text).to_bytes().len() as i32;
         (*sh).any_length = true;
         let res = shred_string_impl(sh, text, len);
         sift_host_free(text);

@@ -23,7 +23,6 @@ use crate::plan::join::shape::{
     join_outer_covered_ok, join_rows_shape_ok, join_skew_keys,
 };
 use core::ffi::{c_int, c_void};
-use core::mem;
 use core::ptr;
 use sift_cost::join_plan::{
     ROLE_FACT, ROLE_NONE, join_add_total_cost, join_int_key, join_key_prune_eligible,
@@ -32,6 +31,7 @@ use sift_cost::join_plan::{
 use sift_cost::star::plan::star_allow_row_tests;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
+use sift_pg_base::zero::FromZeros;
 fn shape_ok(
     root: *mut c_void,
     base: u64,
@@ -165,7 +165,7 @@ fn shape_of(
         return Ok(false);
     }
     let (fact, elem, rte, series) = (sh.fact, sh.elem, sh.rte, sh.series);
-    *sh = unsafe { mem::zeroed() };
+    *sh = FromZeros::new_zeroed();
     sh.fact = fact;
     sh.elem = elem;
     sh.rte = rte;
@@ -209,7 +209,7 @@ fn plan_dims(root: *mut c_void, sh: &mut CSiftAggJoinShape) -> Result<(), SiftEr
             for k in 0..jd.nkeys.max(0) as usize {
                 if !jd.kexpr[k].is_null() {
                     let exprs = join_host::pathtarget_exprs(target)? as usize as *mut c_void;
-                    jd.kpos[k] = (list_len(exprs.cast())? + 1) as c_int;
+                    jd.kpos[k] = (list_len(exprs.cast())? + 1) as i32;
                     join_host::add_column(target, jd.kexpr[k].cast_mut())?;
                 }
             }
@@ -421,8 +421,8 @@ fn try_fact(
     elem: *mut c_void,
     stmt: &JoinStmt,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut sh: CSiftAggJoinShape = mem::zeroed();
+    {
+        let mut sh: CSiftAggJoinShape = FromZeros::new_zeroed();
         sh.fact = fact;
         sh.elem = elem;
         let mut js = *stmt;
@@ -458,7 +458,7 @@ fn try_fact(
             )?;
             if !ok && need_split {
                 let (rte, series) = (sh.rte, sh.series);
-                sh = mem::zeroed();
+                sh = FromZeros::new_zeroed();
                 sh.fact = fact;
                 sh.elem = elem;
                 sh.rte = rte;

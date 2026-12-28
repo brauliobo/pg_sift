@@ -1,4 +1,5 @@
 use crate::preagg::pdl::preagg_spec::*;
+use sift_pg_base::zero::FromZeros;
 pub(super) fn preagg_spec(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -12,7 +13,7 @@ pub(super) fn preagg_spec(
         let grouping_sets = pa_opt_str(opt, |o| o.grouping_sets);
         let store = (*base).store.cast::<c_void>();
         let mut phys_schema = *(sift_pdl_schema(store) as *const CColSchema);
-        phys_schema.ncols = sift_pdl_store_ncols(store) as c_int;
+        phys_schema.ncols = sift_pdl_store_ncols(store) as i32;
         let schema: *const CColSchema = &phys_schema;
         let mut d = PreaggDecl::default();
         if let Some(why) = read_decl(opt, &mut d)? {
@@ -27,7 +28,7 @@ pub(super) fn preagg_spec(
                     .to_owned(),
             ));
         }
-        let mut paths = core::mem::zeroed::<CPdlPaths>();
+        let mut paths = <CPdlPaths as FromZeros>::new_zeroed();
         let why_p = sift_preagg_paths_validate(
             schema.cast(),
             (&raw const d.paths).cast(),
@@ -104,7 +105,7 @@ pub(super) fn preagg_spec(
             } else {
                 sift_rs_preagg_spec_measure_kind(phys_schema.cols.add(mleaf as usize))
             };
-            let mut cp = core::mem::zeroed::<SiftPreaggCondPredC>();
+            let mut cp = <SiftPreaggCondPredC as FromZeros>::new_zeroed();
             if paths.group < 0
                 && func != SPM_COUNT_DISTINCT
                 && (func == SPM_COUNT_STAR || mkind != 0)
@@ -209,19 +210,19 @@ pub(super) fn preagg_spec(
                 ninclude += 1;
             }
         }
-        let fin_why = sift_rs_preagg_spec_finalize_body(
+        let fin_why = sift_rs_preagg_spec_finalize_body(SiftRsPreaggSpecFinalizeBodyArgs {
             s,
             index,
             base,
             schema,
-            (&raw const d.paths).cast(),
-            (&raw const paths).cast(),
-            !measures.is_null(),
-            include_leaves.as_ptr(),
-            ninclude as c_int,
-            elem_dims.as_ptr(),
-            nelem_dims as c_int,
-        );
+            d_paths: (&raw const d.paths).cast(),
+            paths: (&raw const paths).cast(),
+            has_measures_opt: !measures.is_null(),
+            include_leaves: include_leaves.as_ptr(),
+            ninclude: ninclude as i32,
+            elem_dims: elem_dims.as_ptr(),
+            nelem_dims: nelem_dims as i32,
+        });
         if !fin_why.is_null() {
             return Ok(Some(cstr_to_str(fin_why).to_owned()));
         }
@@ -279,16 +280,17 @@ pub(super) fn preagg_spec(
                     set_idx[k * SIFT_PREAGG_MAX_DIMS + j] = at;
                 }
             }
-            let gs_why = sift_rs_preagg_spec_apply_grouping_sets(
-                s,
-                schema,
-                (&raw const d.paths).cast(),
-                (&raw const paths).cast(),
-                c_int::from(nbase_dims),
-                set_ndims.as_ptr(),
-                set_idx.as_ptr(),
-                nsets,
-            );
+            let gs_why =
+                sift_rs_preagg_spec_apply_grouping_sets(SiftRsPreaggSpecApplyGroupingSetsArgs {
+                    s,
+                    schema,
+                    d_paths: (&raw const d.paths).cast(),
+                    paths: (&raw const paths).cast(),
+                    nbase_dims: c_int::from(nbase_dims),
+                    set_ndims: set_ndims.as_ptr(),
+                    set_idx: set_idx.as_ptr(),
+                    nsets,
+                });
             if !gs_why.is_null() {
                 return Ok(Some(cstr_to_str(gs_why).to_owned()));
             }
@@ -418,7 +420,7 @@ pub unsafe extern "C" fn sift_preagg_index_base_error(
     base: *const CDerivedBase,
 ) -> *const c_char {
     pg_call_val(|| {
-        let mut spec = unsafe { core::mem::zeroed::<CPreaggIndexSpec>() };
+        let mut spec = <CPreaggIndexSpec as FromZeros>::new_zeroed();
         match preagg_spec(heap, index, base, &mut spec)? {
             Some(why) => Ok(pstrdup_str(&why)?.cast_const()),
             None => Ok(ptr::null()),

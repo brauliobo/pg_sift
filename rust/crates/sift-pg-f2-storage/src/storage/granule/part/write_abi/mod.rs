@@ -14,6 +14,13 @@ pub use sift_abi::format::{
 };
 pub use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
 pub mod externs;
+pub(crate) use self::externs::{
+    SiftR3GpwSkipBuildTryArgs, sift_r3_gpw_codecs_train_try, sift_r3_gpw_dict_enc_adopt_try,
+    sift_r3_gpw_dict_enc_build_try, sift_r3_gpw_is_testing, sift_r3_gpw_kll_add_sec_try,
+    sift_r3_gpw_marks_join_try, sift_r3_gpw_part_granule_dir_try, sift_r3_gpw_part_in_memory_try,
+    sift_r3_gpw_part_read_granule_try, sift_r3_gpw_part_write_try, sift_r3_gpw_preagg_join_try,
+    sift_r3_gpw_range_zone_join_try, sift_r3_gpw_skip_build_try, sift_r3_gpw_write_version_try,
+};
 pub use self::externs::{
     dict_enc_n, dict_enc_row_codes_slot, part_granule_rows, part_max_xid, part_min_xid,
     pdesc_ext_flags_mut, pdesc_flags, pdesc_key_hi_mut, pdesc_key_hi_ptr, pdesc_key_lo_mut,
@@ -41,13 +48,6 @@ pub use self::externs::{
     sift_r3_gpw_tid_hash_begin_try, sift_r3_gpw_tid_hash_build_try, sift_r3_gpw_tid_hash_end_try,
     sift_r3_gpw_tstride_check, sift_r3_gpw_uniq_filter_sec_try, sift_r3_gpw_vers_maybe_compact_try,
     sift_r3_gpw_xid_to_fxid,
-};
-pub(crate) use self::externs::{
-    sift_r3_gpw_codecs_train_try, sift_r3_gpw_dict_enc_adopt_try, sift_r3_gpw_dict_enc_build_try,
-    sift_r3_gpw_is_testing, sift_r3_gpw_kll_add_sec_try, sift_r3_gpw_marks_join_try,
-    sift_r3_gpw_part_granule_dir_try, sift_r3_gpw_part_in_memory_try,
-    sift_r3_gpw_part_read_granule_try, sift_r3_gpw_part_write_try, sift_r3_gpw_preagg_join_try,
-    sift_r3_gpw_range_zone_join_try, sift_r3_gpw_skip_build_try, sift_r3_gpw_write_version_try,
 };
 pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
@@ -162,6 +162,7 @@ pub struct CPartIn {
     pub _pad3: u64,
     pub write_out: *mut c_void,
 }
+sift_pg_base::from_zeros!(CPartIn);
 pub use crate::f2::storage::codec::p1::CPartCodecs;
 /// C-ABI mirror of `SiftGranuleSource` (24 bytes).
 #[repr(C)]

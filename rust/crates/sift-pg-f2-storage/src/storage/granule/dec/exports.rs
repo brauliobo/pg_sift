@@ -420,7 +420,16 @@ pub unsafe extern "C" fn sift_granule_point_str_codes_a(
     unsafe {
         run_in_arena(a, err, false, |eb| {
             sift_pg_base::guard::run_ffi(eb, || {
-                sift_rs_granule_point_str_codes(v, col, rows, nrows, codes, isnull, dict, coded)
+                sift_rs_granule_point_str_codes(SiftRsGranulePointStrCodesArgs {
+                    v,
+                    col,
+                    rows,
+                    nrows,
+                    codes,
+                    isnull,
+                    dict,
+                    coded_out: coded,
+                })
             })
         })
     }

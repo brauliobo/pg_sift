@@ -1,5 +1,6 @@
 use super::*;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn write_part_rb(
     b: CBuildPtr,
     rb: *mut CRowBuf,
@@ -14,7 +15,7 @@ pub(super) unsafe fn write_part_rb(
         )?
         .cast::<CColIn>();
         host_result!(sift_r3_bld_rowbuf_cluster_try(rb, spec, SIFT_TIER_COLD_L2))?;
-        let mut rows: CRows = core::mem::zeroed();
+        let mut rows: CRows = FromZeros::new_zeroed();
         sift_r3_bs_rowbuf_rows_try(rb, cols, spec, &mut rows)?;
         rows.part_flags = flags;
         rows.derived = b.derived_ptr().cast_mut();
@@ -27,7 +28,7 @@ pub(super) unsafe fn write_part_rb(
         }
         let pid = (*(*b.splits()).add(*b_range(b) as usize)).id as u32;
         let pgen = next_gen(b)?;
-        let mut desc: CPartDesc = core::mem::zeroed();
+        let mut desc: CPartDesc = FromZeros::new_zeroed();
         {
             sift_r3_bld_part_write_rows_try(
                 b.index().cast(),
@@ -43,7 +44,7 @@ pub(super) unsafe fn write_part_rb(
         *b.parts_written() += 1;
         let nbytes = *(&desc as *const CPartDesc).byte_add(72).cast::<u64>();
         *b_tiny(b) |= nbytes <= SIFT_PACKED_SLOT_MAX_BYTES;
-        *b_nwritten(b) = (nw + 1) as c_int;
+        *b_nwritten(b) = (nw + 1) as i32;
         if nw + 1 == SIFT_PARTLIST_CAP {
             commit_written(b, false)?;
         }
@@ -69,7 +70,7 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
             }
             let cuts_split =
                 epoch_kind != SIFT_EPOCH_NONE && sift_r3_st_epoch_cut_splits(cut.as_ptr(), spec);
-            let mut es: CEpochSink = core::mem::zeroed();
+            let mut es: CEpochSink = FromZeros::new_zeroed();
             let mut single_ep = 0i64;
             let mut did_split = false;
             if cuts_split {
@@ -180,7 +181,7 @@ pub(super) fn build_sample_capacity(est_bytes: f64, budget: usize) -> c_int {
         };
         want = want.max(scaled);
     }
-    want.min(max_cap).min(mem_cap) as c_int
+    want.min(max_cap).min(mem_cap) as i32
 }
 pub(super) fn build_target_parts(
     est_comp_bytes: f64,
@@ -194,7 +195,7 @@ pub(super) fn build_target_parts(
     let part_target = build_part_target_bytes(budget);
     let max_parts = (SIFT_BUILD_MAX_PARTS as usize)
         .min((capacity / 2) as usize)
-        .min(MAX_ALLOC_SIZE / core::mem::size_of::<CBuildRange>()) as c_int;
+        .min(MAX_ALLOC_SIZE / core::mem::size_of::<CBuildRange>()) as i32;
     if max_parts < 2 {
         return 1;
     }
@@ -202,16 +203,16 @@ pub(super) fn build_target_parts(
     let mut target = (est_comp_bytes / part_target)
         .ceil()
         .max(2.0)
-        .min(max_parts as f64) as c_int;
+        .min(max_parts as f64) as i32;
     if nparticipants > 1 && tuples >= (nparticipants as f64) * grows {
-        let cap_t = (tuples / grows).min(max_parts as f64) as c_int;
+        let cap_t = (tuples / grows).min(max_parts as f64) as i32;
         target = target.max((nparticipants * 2).min(cap_t));
     }
     if nparticipants > 1 && (budget as f64) < 2.0 * mem_bpr * grows && tuples >= 2.0 * grows {
         let a = (est_mem_bytes / ((budget as f64) * 0.9))
             .ceil()
-            .min(max_parts as f64) as c_int;
-        let b = (tuples / (grows / 2.0)).min(max_parts as f64) as c_int;
+            .min(max_parts as f64) as i32;
+        let b = (tuples / (grows / 2.0)).min(max_parts as f64) as i32;
         target = target.max(a.min(b));
     }
     target.min(max_parts)
@@ -235,7 +236,7 @@ pub(crate) unsafe fn build_sample_plan(
         } else {
             pages
         };
-        let nranges = page_budget.min(SIFT_BUILD_SAMPLE_RANGES) as c_int;
+        let nranges = page_budget.min(SIFT_BUILD_SAMPLE_RANGES) as i32;
         Ok(CColSample {
             pages,
             page_budget,
@@ -485,18 +486,18 @@ unsafe fn shred_f2_row(
 ) -> Result<u64, SiftError> {
     let mut tid64 = 0u64;
     unsafe {
-        sift_r3_bld_f2_row_try(
-            b.index().cast(),
-            b.f(),
-            (*b_rowcxt(b)).cast(),
+        sift_r3_bld_f2_row_try(SiftR3BldF2RowTryArgs {
+            index: b.index().cast(),
+            f: b.f(),
+            rowcxt: (*b_rowcxt(b)).cast(),
             tid,
             values,
             isnull,
-            *b_cells(b),
-            *b_elem(b),
-            key.as_mut_ptr(),
-            &mut tid64,
-        )
+            cells: *b_cells(b),
+            elem: *b_elem(b),
+            key: key.as_mut_ptr(),
+            tid64_out: &mut tid64,
+        })
     }?;
     Ok(tid64)
 }
@@ -510,14 +511,16 @@ unsafe fn push_shredded_row(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_r3_st_rowbuf_add_try(
-            rb,
-            tid64,
-            xmin,
-            cmin,
-            0,
-            key.as_ptr(),
-            *b_cells(b),
-            (*b_elem(b)).cast(),
+            crate::storage::l0::rowbuf::buf_granule::SiftR3RowbufAddArgs {
+                rb,
+                tid: tid64,
+                xmin,
+                cmin,
+                subxid: 0,
+                key: key.as_ptr(),
+                cells: *b_cells(b),
+                elem: (*b_elem(b)).cast(),
+            },
         )
     }
 }

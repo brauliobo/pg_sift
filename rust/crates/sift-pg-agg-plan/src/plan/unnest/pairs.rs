@@ -1,8 +1,12 @@
-use crate::hooks::{sift_gather_width, sift_un_derive_clear};
-use crate::hooks::{sift_rs_un_late_elem_mask, sift_rs_un_non_attr_slot, sift_rs_un_pairs_gather};
 use crate::hooks::{
-    sift_rs_un_propagate_derive_on, sift_rs_un_slot_holds, sift_rs_un_slot_raising,
+    SiftRsUnPairsGatherArgs, sift_rs_un_late_elem_mask, sift_rs_un_non_attr_slot,
+    sift_rs_un_pairs_gather,
 };
+use crate::hooks::{
+    SiftRsUnSlotRaisingArgs, sift_rs_un_propagate_derive_on, sift_rs_un_slot_holds,
+    sift_rs_un_slot_raising,
+};
+use crate::hooks::{sift_gather_width, sift_un_derive_clear};
 use crate::plan::abi::unnest::{
     CSiftAggPgIn, CSiftAggPgItem, CSiftUnArith, CSiftUnLayout, PVC_RECURSE_PLACEHOLDERS,
     SAGG_SRC_DIM, SIFT_AGG_MAX_COLS, SIFT_DATEBIN_MONTH, SIFT_UN_BATCH, SIFT_UN_SLOTS,
@@ -313,7 +317,7 @@ pub unsafe extern "C" fn sift_un_setup(
                 em,
                 layout,
                 &*spec.key.add(i),
-                key_bin_idx(spec, i as c_int).is_some(),
+                key_bin_idx(spec, i as i32).is_some(),
             )?;
         }
         for i in 0..x.nrcol as usize {
@@ -465,21 +469,21 @@ pub unsafe fn un_pairs_eidx(p: *mut c_void) -> *mut u32 {
 pub unsafe fn un_pairs_emit(p: *mut c_void, fact: *const CSiftVec, elems: *const CSiftVec, m: u32) {
     unsafe {
         let up = &mut *p.cast::<SiftUnPairs>();
-        sift_rs_un_pairs_gather(
-            up.ncols,
-            up.nel,
-            up.eused,
-            (*up.pipe).r#type,
-            up.out.as_ptr(),
-            up.out_valid.as_ptr(),
-            up.out_data.as_ptr(),
+        sift_rs_un_pairs_gather(SiftRsUnPairsGatherArgs {
+            ncols: up.ncols,
+            nel: up.nel,
+            eused: up.eused,
+            pipe_types: (*up.pipe).r#type,
+            out: up.out.as_ptr(),
+            out_valid: up.out_valid.as_ptr(),
+            out_data: up.out_data.as_ptr(),
             fact,
             elems,
-            up.pidx.as_ptr(),
-            up.eidx.as_ptr(),
-            &mut up.bs,
+            pidx: up.pidx.as_ptr(),
+            eidx: up.eidx.as_ptr(),
+            bs: &mut up.bs,
             m,
-        );
+        });
         crate::hooks::sift_agg_pipe_run(up.pipe, up.out.as_ptr(), (&raw mut up.bs));
     }
 }
@@ -493,17 +497,17 @@ fn mark_slot(di: &CSiftUnDeriveIns, on: *mut bool, slot: c_int) {
 #[inline]
 unsafe fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: *const *mut c_void) -> c_int {
     unsafe {
-        sift_rs_un_slot_raising(
-            di.ncols,
-            di.nel,
-            di.nderive,
-            sift_rs_un_late_elem_mask(di.late_elem),
-            !di.late_elem.is_null(),
-            di.nin.as_ptr(),
-            di.r#in.as_ptr(),
-            read.cast(),
+        sift_rs_un_slot_raising(SiftRsUnSlotRaisingArgs {
+            ncols: di.ncols,
+            nel: di.nel,
+            nderive: di.nderive,
+            late_elem_mask: sift_rs_un_late_elem_mask(di.late_elem),
+            has_late_elem: !di.late_elem.is_null(),
+            nin: di.nin.as_ptr(),
+            ins: di.r#in.as_ptr(),
+            read_ptrs: read.cast(),
             slot,
-        )
+        })
     }
 }
 #[inline]
@@ -630,7 +634,7 @@ pub unsafe fn late_row_gate_inner(
         let mut raise_req = requests::PipeExec::default();
         raise_req.i32s[0] = 11;
         let raise_fn = raise_req.execute()?.arg0;
-        let mut g = CSiftAggPipeGate::zeroed();
+        let mut g = CSiftAggPipeGate::zero();
         g.raise = raise_fn;
         g.raise_arg = read.cast();
         g.derive_on = on;
@@ -727,7 +731,7 @@ pub unsafe fn sift_un_late_row_gate(
     on: *mut bool,
     lazy_out: *mut bool,
 ) -> CSiftAggPipeGate {
-    pg_call_ret(CSiftAggPipeGate::zeroed(), || unsafe {
+    pg_call_ret(CSiftAggPipeGate::zero(), || unsafe {
         late_row_gate_inner(pipe, di, read, lazy, on, lazy_out)
     })
 }

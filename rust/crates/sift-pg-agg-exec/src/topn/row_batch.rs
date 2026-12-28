@@ -381,15 +381,27 @@ unsafe fn fill_dim_batch(
         res
     }
 }
-unsafe fn fill_row_batch(
-    b: &mut CSiftAggRowBatch,
+struct FillRowBatchArgs<'a0, 'a1> {
+    b: &'a0 mut CSiftAggRowBatch,
     rows: *mut c_void,
     spec: *const CSiftAggSpec,
     sources: *mut CSiftAggScanSrc,
     totals: *const u64,
     totals_null: *const bool,
     snap: *mut sift_abi::HostSnap,
-    stats: &mut CSiftAggScanStats,
+    stats: &'a1 mut CSiftAggScanStats,
+}
+unsafe fn fill_row_batch(
+    FillRowBatchArgs {
+        b,
+        rows,
+        spec,
+        sources,
+        totals,
+        totals_null,
+        snap,
+        stats,
+    }: FillRowBatchArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         c_try(|| MemoryContextReset(b.mcx))?;
@@ -501,7 +513,6 @@ unsafe fn fill_row_batch(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_row_batch_next(
     b: *mut CSiftAggRowBatch,
     rows: *mut c_void,
@@ -521,16 +532,16 @@ pub unsafe extern "C" fn sift_agg_row_batch_next(
                 if bx.eof {
                     return Ok(false);
                 }
-                fill_row_batch(
-                    bx,
+                fill_row_batch(FillRowBatchArgs {
+                    b: bx,
                     rows,
                     spec,
                     sources,
                     totals,
                     totals_null,
                     snap,
-                    &mut *(stats),
-                )?;
+                    stats: &mut *(stats),
+                })?;
                 if bx.count == 0 {
                     return Ok(false);
                 }

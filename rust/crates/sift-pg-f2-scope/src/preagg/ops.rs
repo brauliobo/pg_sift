@@ -1,7 +1,7 @@
 use super::distinct::SiftDictEnc;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::host_alloc_bytes;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_char;
 use core::mem::size_of;
 use sift_f2_preagg::merge_plan::{
     RangeMeta, compose_dict_remap, filter_selected_rows, kway_merge_dict_order, plan_write_ranges,
@@ -185,7 +185,7 @@ fn alloc_dict_enc(unique: &[&[u8]], remap: &[u32]) -> *mut SiftDictEnc {
             p: p_arr,
             len: len_arr,
             row_codes: rc_arr,
-            nrows: n_tot as c_int,
+            nrows: n_tot as i32,
         };
         enc
     }

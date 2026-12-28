@@ -2,14 +2,15 @@ use super::backend;
 use super::backend::query;
 use super::cstr_opt;
 use crate::plan::consts::{AGG_REFUSE_COST, AGG_REFUSE_NONE};
-use crate::plan::cost::scope::sift_rs_refusal_arm_why;
+use crate::plan::cost::scope::{SiftRsRefusalArmWhyArgs, sift_rs_refusal_arm_why};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::AGG_REFUSE_GROUP_MEMORY;
 use sift_plan_ir::{
-    arm_cost_within_fuzz, arm_restore_classify, arm_restore_should_replace, refusal_cat_name,
+    ArmRestoreClassifyArgs, ArmRestoreShouldReplaceArgs, arm_cost_within_fuzz,
+    arm_restore_classify, arm_restore_should_replace, refusal_cat_name,
 };
 #[derive(Clone, Debug)]
 pub struct ArmPrice {
@@ -182,16 +183,16 @@ fn watched_cx() -> Result<*mut c_void, SiftError> {
     Ok(cx)
 }
 pub fn arm_why(a: &ArmPrice) -> u32 {
-    sift_rs_refusal_arm_why(
-        a.used,
-        a.scan,
-        a.normal,
-        a.spill,
-        a.placed,
-        a.why_rows,
-        a.scan_rows,
-        a.why,
-    )
+    sift_rs_refusal_arm_why(SiftRsRefusalArmWhyArgs {
+        used: a.used,
+        scan: a.scan,
+        normal: a.normal,
+        spill: a.spill,
+        placed: a.placed,
+        why_rows: a.why_rows,
+        scan_rows: a.scan_rows,
+        raw_why: a.why,
+    })
 }
 pub fn find_or_add_arm(st: &mut RefuseState, name: &str, candidate_oid: u32) -> usize {
     if let Some(idx) = st.arms.iter().position(|x| {
@@ -229,16 +230,16 @@ pub fn flush_trial_refusals() -> Result<(), SiftError> {
         core::mem::take(&mut st.trial_refusals)
     });
     for tr in pending {
-        report_arm(
-            &tr.arm,
-            tr.why,
-            tr.detail.as_deref(),
-            false,
-            tr.scan,
-            tr.normal,
-            None,
-            None,
-        )?;
+        report_arm(ReportArmArgs {
+            name: &tr.arm,
+            why: tr.why,
+            detail: tr.detail.as_deref(),
+            used: false,
+            scan: tr.scan,
+            normal: tr.normal,
+            arm: None,
+            winner: None,
+        })?;
     }
     Ok(())
 }
@@ -279,7 +280,7 @@ pub fn arm_detail(a: &ArmPrice, explaining: bool) -> Option<String> {
         None
     }
 }
-use super::refuse_why::{explain_take_rs, report_arm};
+use super::refuse_why::{ReportArmArgs, explain_take_rs, report_arm};
 fn read_cand(cand_ptr: *const c_void) -> (u32, u32, i32, f64, f64) {
     if cand_ptr.is_null() {
         return (0, 0, -1, -1.0, -1.0);
@@ -343,16 +344,30 @@ fn touch_arms() -> Result<bool, SiftError> {
     backend::run::path_properties::touch_transaction()?;
     Ok(true)
 }
+#[derive(Debug)]
+pub struct ArmCandidateRefusedRsArgs<'a0, 'a1> {
+    pub arm: &'a0 str,
+    pub cand_oid: u32,
+    pub amoid: u32,
+    pub cube_ordinal: i32,
+    pub coverage: f64,
+    pub linked_ratio: f64,
+    pub why: u32,
+    pub detail: Option<&'a1 str>,
+    pub of_shape: bool,
+}
 pub fn arm_candidate_refused_rs(
-    arm: &str,
-    cand_oid: u32,
-    amoid: u32,
-    cube_ordinal: i32,
-    coverage: f64,
-    linked_ratio: f64,
-    why: u32,
-    detail: Option<&str>,
-    of_shape: bool,
+    ArmCandidateRefusedRsArgs {
+        arm,
+        cand_oid,
+        amoid,
+        cube_ordinal,
+        coverage,
+        linked_ratio,
+        why,
+        detail,
+        of_shape,
+    }: ArmCandidateRefusedRsArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     if !touch_arms()? {
         return Ok(());
@@ -419,17 +434,17 @@ pub fn arms_restore_rs(
             st.trial_refusals.clear();
         }
         for t in trial {
-            let (cost, shape) = arm_restore_classify(
-                t.name == "scope",
-                t.name == "single",
-                t.scan.is_infinite(),
-                arm_why(&t),
-                t.of_shape,
-                cost_arm.is_some(),
+            let (cost, shape) = arm_restore_classify(ArmRestoreClassifyArgs {
+                is_scope: t.name == "scope",
+                is_single: t.name == "single",
+                trial_scan_inf: t.scan.is_infinite(),
+                trial_why: arm_why(&t),
+                trial_of_shape: t.of_shape,
+                has_cost_arm: cost_arm.is_some(),
                 propagate_mask,
-                AGG_REFUSE_COST,
-                AGG_REFUSE_NONE,
-            );
+                refuse_cost_code: AGG_REFUSE_COST,
+                refuse_none_code: AGG_REFUSE_NONE,
+            });
             if !cost && !shape {
                 continue;
             }
@@ -445,16 +460,16 @@ pub fn arms_restore_rs(
                 st.arms[idx] = t;
             } else if let Some(idx) = pos {
                 let sa = &st.arms[idx];
-                if arm_restore_should_replace(
-                    sa.used,
-                    arm_why(sa),
-                    sa.of_shape,
-                    sa.scan.is_infinite(),
+                if arm_restore_should_replace(ArmRestoreShouldReplaceArgs {
+                    saved_used: sa.used,
+                    saved_why: arm_why(sa),
+                    saved_of_shape: sa.of_shape,
+                    saved_scan_inf: sa.scan.is_infinite(),
                     cost,
                     shape,
                     propagate_mask,
-                    AGG_REFUSE_COST,
-                ) {
+                    refuse_cost_code: AGG_REFUSE_COST,
+                }) {
                     st.arms[idx] = t;
                 }
             }
@@ -512,7 +527,16 @@ pub fn agg_refuse_rs(
     if defer {
         return Ok(());
     }
-    report_arm(arm, why, detail, false, scan, normal, None, None)
+    report_arm(ReportArmArgs {
+        name: arm,
+        why,
+        detail,
+        used: false,
+        scan,
+        normal,
+        arm: None,
+        winner: None,
+    })
 }
 pub(super) fn arm_priced_spill(
     name: *mut c_void,
@@ -635,7 +659,17 @@ pub(super) fn export_arm_cand_refused(
         let arm = cstr_opt(ar.cast()).unwrap_or("");
         let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
         let detail = cstr_opt(dt.cast());
-        arm_candidate_refused_rs(arm, oid, amoid, cube_ord, cov, lr, w, detail, os)
+        arm_candidate_refused_rs(ArmCandidateRefusedRsArgs {
+            arm,
+            cand_oid: oid,
+            amoid,
+            cube_ordinal: cube_ord,
+            coverage: cov,
+            linked_ratio: lr,
+            why: w,
+            detail,
+            of_shape: os,
+        })
     }
 }
 pub(super) fn export_arm_used(ar: *mut c_void, lv: c_int) -> Result<(), SiftError> {

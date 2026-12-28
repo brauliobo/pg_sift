@@ -7,6 +7,8 @@ use core::mem::{offset_of, size_of};
 #[cfg(feature = "host-pg")]
 use core::ptr;
 #[cfg(feature = "host-pg")]
+use sift_pg_base::zero::FromZeros;
+#[cfg(feature = "host-pg")]
 use std::ffi::CString;
 
 #[cfg(feature = "host-pg")]
@@ -301,6 +303,8 @@ pub struct CSiftMxMembers {
     pub running: *mut bool,
     pub n: i32,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftMxMembers);
 
 /// C-ABI layout matching `SiftXidAsk` (`table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
@@ -614,7 +618,7 @@ pub unsafe fn init_page_recs<'a>(
         let page_bytes = opt_slice(pg.cast::<u8>(), sift_abi::SIFT_RS_BLCKSZ);
         let used = sift_table_f2::col_delta::watch_page_used(page_bytes) as usize;
         let base = pg.cast::<u8>();
-        let mut recs: CSiftColDeltaRecs = core::mem::MaybeUninit::zeroed().assume_init();
+        let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
         let first = base.add(DATA_OFF + 64);
         let end = base.add(DATA_OFF + used);
         if hdrs_only {
@@ -722,6 +726,8 @@ pub struct CSiftVacItem {
     pub xid: u64,
     pub gen_id: u64,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftVacItem);
 
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {

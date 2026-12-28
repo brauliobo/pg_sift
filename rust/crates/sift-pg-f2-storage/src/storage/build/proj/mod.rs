@@ -47,8 +47,10 @@ pub(crate) unsafe fn sift_r3_proj_own_try(
     }
 }
 pub(crate) use crate::f2::storage::root::stor::{
-    sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead, sift_r3_proj_load_whole_try,
-    sift_r3_proj_load_window_try, sift_r3_proj_open_granule_try, sift_r3_proj_seek_try,
+    SiftR3ProjCursorInitPgTryArgs, SiftR3ProjLoadWholeTryArgs, SiftR3ProjLoadWindowTryArgs,
+    SiftR3ProjSeekTryArgs, sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead,
+    sift_r3_proj_load_whole_try, sift_r3_proj_load_window_try, sift_r3_proj_open_granule_try,
+    sift_r3_proj_seek_try,
 };
 use crate::pg::externs::sift_rs_owned_drop;
 #[derive(Debug)]
@@ -87,9 +89,17 @@ fn create_cursor_impl(
     unsafe {
         let (mut read, mut owned, mut gcx) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let (mut io, mut ng) = (ptr::null_mut(), 0u32);
-        sift_r3_proj_cursor_init_pg_try(
-            rel, d, part_id, read_in, &mut read, &mut owned, &mut gcx, &mut io, &mut ng,
-        )?;
+        sift_r3_proj_cursor_init_pg_try(SiftR3ProjCursorInitPgTryArgs {
+            rel,
+            d,
+            part_id,
+            read_in,
+            read_out: &mut read,
+            owned_out: &mut owned,
+            gcx_out: &mut gcx,
+            io_out: &mut io,
+            ng_out: &mut ng,
+        })?;
         let cur = Box::new(ProjCursor {
             read,
             owned,
@@ -127,30 +137,40 @@ fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
         let windows = c.state.progressive && !c.state.keyed;
         if !windows {
             let (mut rb, mut r0, mut one_n) = (ptr::null_mut(), 0, 0);
-            sift_r3_proj_load_whole_try(
-                c.gcx,
-                c.io,
-                c.spec,
-                c.remap,
-                c.want,
-                c.state.keyed,
-                c.state.key_lo,
-                c.state.key_hi,
-                c.state.gn,
-                &mut rb,
-                &mut r0,
-                &mut one_n,
-            )?;
+            sift_r3_proj_load_whole_try(SiftR3ProjLoadWholeTryArgs {
+                gcx: c.gcx,
+                io_ptr: c.io,
+                spec_ptr: c.spec,
+                remap: c.remap,
+                want: c.want,
+                keyed: c.state.keyed,
+                key_lo: c.state.key_lo,
+                key_hi: c.state.key_hi,
+                gn: c.state.gn,
+                rb_out: &mut rb,
+                r0_out: &mut r0,
+                n_out: &mut one_n,
+            })?;
             c.one = rb;
             c.state.note_whole_loaded(r0, one_n);
         } else {
             let (lo, hi, use_point) = c.state.begin_next_window();
             let mut rb = ptr::null_mut();
             let one_n = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_r3_proj_load_window_try(
-                    c.gcx, c.io, c.spec, c.remap, c.want, lo, hi, c.state.gn, use_point, &mut rb,
-                    output, eb,
-                )
+                sift_r3_proj_load_window_try(SiftR3ProjLoadWindowTryArgs {
+                    gcx: c.gcx,
+                    io_ptr: c.io,
+                    spec_ptr: c.spec,
+                    remap: c.remap,
+                    want: c.want,
+                    lo,
+                    hi,
+                    gn: c.state.gn,
+                    use_point,
+                    rb_out: &mut rb,
+                    n_out: output,
+                    err: eb,
+                })
             })?;
             c.one = rb;
             c.state.note_window_loaded(lo, hi, use_point, one_n);
@@ -210,16 +230,16 @@ pub unsafe fn sift_rs_proj_cursor_seek(
         let mut nspans: c_int = 0;
         let mut ng = 0u32;
         let found = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_proj_seek_try(
-                cur.read,
+            sift_r3_proj_seek_try(SiftR3ProjSeekTryArgs {
+                read_ptr: cur.read,
                 ks,
                 plan,
-                &mut spans_ptr,
-                &mut nspans,
-                &mut ng,
-                output,
-                eb,
-            )
+                spans_out: &mut spans_ptr,
+                nspans_out: &mut nspans,
+                ng_out: &mut ng,
+                found_out: output,
+                err: eb,
+            })
         })?;
         if found {
             let spans = raw_slice(spans_ptr, nspans.max(0) as usize);

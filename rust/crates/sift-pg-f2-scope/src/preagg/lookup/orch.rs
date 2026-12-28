@@ -8,6 +8,7 @@ use crate::f2::preagg::pdl::lookup_ddl::{sift_list_lookup_option, sift_list_look
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sift_list_lookup_resolve(
     source: *const CListLookupSource,
@@ -90,7 +91,7 @@ use crate::shared::{
     CColIn, CDerivedListBuildView, CDerivedListHdr, CLookupCacheMeta, SiftPartDesc,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
@@ -330,7 +331,7 @@ pub unsafe fn sift_host_lookup_schema_date_col(
         let ci = cols.cast::<CColIn>();
         for c in 0..(ncols as usize) {
             if (*(*sc).cols.add(c)).r#type == SIFT_COLT_DATE && (*ci.add(c)).group1 == 0 {
-                return c as c_int;
+                return c as i32;
             }
         }
         -1
@@ -543,7 +544,7 @@ unsafe fn prepare_view(
     binding: *const CListLookupSource,
 ) -> CDerivedListBuildView {
     unsafe {
-        let mut view = MaybeUninit::<CDerivedListBuildView>::zeroed().assume_init();
+        let mut view = <CDerivedListBuildView as FromZeros>::new_zeroed();
         let enabled = if !binding.is_null() {
             !(*binding).decl.is_null()
         } else {

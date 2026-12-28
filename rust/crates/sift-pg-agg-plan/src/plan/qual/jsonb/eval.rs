@@ -138,7 +138,16 @@ impl JqVarsHost for S1JqHost<'_> {
                 && (ri.2 & 1) != 0
                 && doc_of(self.rel, doc.0)?.is_some()
             {
-                pg_make_const(BOOLOID, u64::from(kind == 2), -1, 1, false, true, 0, false)?
+                pg_make_const(crate::plan::s1::host::PgMakeConstArgs {
+                    ty: BOOLOID,
+                    val: u64::from(kind == 2),
+                    typmod: -1,
+                    len: 1,
+                    isnull: false,
+                    byval: true,
+                    collid: 0,
+                    num_from_i64: false,
+                })?
             } else {
                 0
             }
@@ -146,16 +155,16 @@ impl JqVarsHost for S1JqHost<'_> {
             let mut tests = Vec::new();
             let mut ok = true;
             for k in keys {
-                let kc = pg_make_const(
-                    TEXTOID,
-                    cstring_text_datum(k)?,
-                    -1,
-                    -1,
-                    false,
-                    false,
-                    DEFAULT_COLLATION_OID,
-                    false,
-                )? as usize as *mut c_void;
+                let kc = pg_make_const(crate::plan::s1::host::PgMakeConstArgs {
+                    ty: TEXTOID,
+                    val: cstring_text_datum(k)?,
+                    typmod: -1,
+                    len: -1,
+                    isnull: false,
+                    byval: false,
+                    collid: DEFAULT_COLLATION_OID,
+                    num_from_i64: false,
+                })? as usize as *mut c_void;
                 let f = ast::make_function(
                     u64::from(F_JSONB_EXISTS),
                     u64::from(BOOLOID),
@@ -206,7 +215,16 @@ impl JqVarsHost for S1JqHost<'_> {
     ) -> Result<JqNodeId, SiftError> {
         let out = match act {
             1 => pres.0,
-            2 | 3 => pg_make_const(BOOLOID, u64::from(act == 3), -1, 1, false, true, 0, false)?,
+            2 | 3 => pg_make_const(crate::plan::s1::host::PgMakeConstArgs {
+                ty: BOOLOID,
+                val: u64::from(act == 3),
+                typmod: -1,
+                len: 1,
+                isnull: false,
+                byval: true,
+                collid: 0,
+                num_from_i64: false,
+            })?,
             4 | 5 => ast::make_boolean_test(
                 native_ast::copy(doc.0 as *const _)?,
                 if act == 4 {
@@ -463,8 +481,16 @@ pub fn json_map_member_entry(r: &mut S1Io) -> Result<(), SiftError> {
         if let Some((p, col)) = jq_run(7, fl, r.a[0], r.a[1])? {
             let mut pl = keys_to_pg_list(&p.keys)? as usize as *mut c_void;
             if p.kind == 4 {
-                let c = pg_make_const(INT8OID, p.num_val as u64, -1, 8, false, true, 0, false)?
-                    as usize as *mut c_void;
+                let c = pg_make_const(crate::plan::s1::host::PgMakeConstArgs {
+                    ty: INT8OID,
+                    val: p.num_val as u64,
+                    typmod: -1,
+                    len: 8,
+                    isnull: false,
+                    byval: true,
+                    collid: 0,
+                    num_from_i64: false,
+                })? as usize as *mut c_void;
                 pl = ast::append(pl, c)?;
             }
             *(r.a[2] as usize as *mut CSiftAggCol) = col;

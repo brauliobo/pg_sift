@@ -96,7 +96,7 @@ pub(crate) fn page_ruled_out_cb(reader: *mut c_void, data: *mut c_void) -> Resul
         };
         let (bloom_ptr, nwords) = if (ph.flags & SIFT_WBUFPAGE_WIDE) != 0 {
             let fh = &*data.cast::<WbufFieldHeader>();
-            (fh.wide.as_ptr(), SIFT_WBUF_WIDE_WORDS as c_int)
+            (fh.wide.as_ptr(), SIFT_WBUF_WIDE_WORDS as i32)
         } else {
             (ph.bloom.as_ptr(), 4)
         };
@@ -153,7 +153,7 @@ impl WbufPageHost for WbufPageState {
                     [0; SIFT_MAX_FIELDS],
                 ));
             }
-            host_status!(pg_check_interrupts)?;
+            unsafe { host_status!(pg_check_interrupts) }?;
         }
     }
     fn page_recs(&self) -> &[u8] {
@@ -328,7 +328,7 @@ pub(crate) fn wbuf_has_docs(index: *mut HostRel, entry: &SiftSegEntry) -> Result
     unsafe {
         let mcxt = pg_mcxt_current();
         let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
-        let mut doc = CSiftWbufDoc::zeroed();
+        let mut doc = CSiftWbufDoc::zero();
         let res = wbuf_next(&mut *r, &mut doc);
         wbuf_close(r);
         res
@@ -428,7 +428,7 @@ pub(crate) fn wbuf_walk_totals(
         TEST_WBUF_WALKS.with(|c| c.set(c.get() + 1));
         let mcxt = pg_mcxt_current();
         let r = wbuf_open(index, entry, mcxt, Some(no_page_filter), ptr::null_mut())?;
-        let mut doc = CSiftWbufDoc::zeroed();
+        let mut doc = CSiftWbufDoc::zero();
         let res = (|| -> Result<(u64, u64), SiftError> {
             let rr = &mut *r;
             while wbuf_next(rr, &mut doc)? {}

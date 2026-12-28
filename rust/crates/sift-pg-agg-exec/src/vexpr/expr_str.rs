@@ -7,7 +7,7 @@ use crate::consts::{
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::exec_abi_vec::CSiftVec;
 pub use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
@@ -202,8 +202,8 @@ pub unsafe extern "C" fn sift_vx_derive(
                 make_out_vec(o, bs_ref.n_raw, all_ok && bs_ref.all_active, SVEC_I64);
             }
             SVD_CASE_STR => {
-                let else_len = d_ref.else_len.clamp(0, SIFT_AGG_ELSE_BYTES as c_int) as usize;
-                let ncond = d_ref.ncond.clamp(0, SIFT_AGG_MAX_CASE as c_int) as usize;
+                let else_len = d_ref.else_len.clamp(0, SIFT_AGG_ELSE_BYTES as i32) as usize;
+                let ncond = d_ref.ncond.clamp(0, SIFT_AGG_MAX_CASE as i32) as usize;
                 let (sv, ov, else_view, conds) = (
                     opt_slice(src_ref.data.cast::<CSiftStrView>(), n_raw),
                     opt_slice_mut(o.data.cast::<CSiftStrView>(), n_raw),

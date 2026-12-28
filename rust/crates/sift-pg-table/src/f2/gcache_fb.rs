@@ -6,6 +6,7 @@ use crate::f2::gcache::{
     sift_r3_gc_g_refcnt, sift_r3_gc_locate_checked_try, to_bkey, to_fkey, to_loc,
 };
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
+use crate::leaf::cache::{GcFCopyKeepTryArgs, GcFInflateTryArgs};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -75,17 +76,17 @@ fn frame_get_rs(
         }
         let (mut off, mut bytes_buf, mut nstr) = (ptr::null_mut(), ptr::null_mut(), 0u32);
         let (mut f8, mut entry_bytes) = (ptr::null_mut(), 0usize);
-        sift_r3_gc_f_inflate_try(
+        sift_r3_gc_f_inflate_try(GcFInflateTryArgs {
             gb,
             kind,
-            key.col,
-            key.frame,
-            &mut off,
-            &mut bytes_buf,
-            &mut nstr,
-            &mut f8,
-            &mut entry_bytes,
-        )?;
+            col: key.col,
+            fr: key.frame,
+            oo: &mut off,
+            bo: &mut bytes_buf,
+            ns: &mut nstr,
+            fo: &mut f8,
+            eb_out: &mut entry_bytes,
+        })?;
         let (limit, now_tick) = (sift_cache_limit_bytes() / 2, sift_cache_tick());
         let slot = HostFSlot {
             key,
@@ -155,16 +156,16 @@ fn frame_of_rs(
                 if !keep.valid {
                     let e = frame_get_rs(gb, kind, key, relhash)?;
                     frame_drop_keep(keep);
-                    sift_r3_gc_f_copy_keep_try(
-                        keep.cx,
-                        e.off,
-                        e.bytes_buf,
-                        e.nstr,
-                        e.f8,
-                        &mut keep.off,
-                        &mut keep.bytes,
-                        &mut keep.f8,
-                    )?;
+                    sift_r3_gc_f_copy_keep_try(GcFCopyKeepTryArgs {
+                        cx: keep.cx,
+                        so: e.off,
+                        sb: e.bytes_buf,
+                        ns: e.nstr,
+                        sf: e.f8,
+                        do_: &mut keep.off,
+                        db: &mut keep.bytes,
+                        df: &mut keep.f8,
+                    })?;
                     keep.key = e.key;
                     keep.valid = true;
                 }

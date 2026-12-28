@@ -3,11 +3,11 @@ use super::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, PARAM_EXTERN, RELKIND_INDEX};
 use crate::hooks::pg_fields;
 use crate::hooks::{
-    sift_rs_agg_search_key_first_cmp, sift_rs_text_recheck_page, sift_rs_text_union_pick,
+    SiftRsPeriodicWindowsRangesArgs, sift_rs_periodic_field_window, sift_rs_periodic_span_ok,
+    sift_rs_periodic_to_char_window, sift_rs_periodic_windows_ranges,
 };
 use crate::hooks::{
-    sift_rs_periodic_field_window, sift_rs_periodic_span_ok, sift_rs_periodic_to_char_window,
-    sift_rs_periodic_windows_ranges,
+    sift_rs_agg_search_key_first_cmp, sift_rs_text_recheck_page, sift_rs_text_union_pick,
 };
 use crate::ile::leaf;
 use crate::ile::pg::{
@@ -60,7 +60,7 @@ unsafe extern "C" fn per_step_cmp_cb(
         let mut o = [0u64; 8];
         let st = native::sift_ile_compare(s.f as *mut _, s.operand, x as u64, o.as_mut_ptr(), err);
         if st == SiftStatus::Ok {
-            *out = o[0] as i64 as c_int;
+            *out = o[0] as i64 as i32;
         }
         st
     }
@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if expr_type(r)? != res_t || isnull {
                 return Ok(false);
             }
-            let slot = leaf::add_var(inp.cast(), var)? as i64 as c_int;
+            let slot = leaf::add_var(inp.cast(), var)? as i64 as i32;
             if slot < 0 {
                 return Ok(false);
             }
@@ -312,24 +312,27 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 reset_calls: per_reset_cb,
             };
             let mut ok = false;
-            let run_res = sift_pg_base::host_result!(sift_rs_periodic_windows_ranges(
-                &hops,
-                win,
-                slot,
-                min_i64,
-                max_i64,
-                opt_slice(
-                    if cuts.is_empty() {
-                        ptr::null()
-                    } else {
-                        cuts.as_ptr()
-                    },
-                    (cuts.len() as c_int) as usize
-                ),
-                cuts.len() as c_int,
-                out,
-                &mut ok
-            ));
+            let run_res = sift_pg_base::guard::call_host(|__err| {
+                sift_rs_periodic_windows_ranges(SiftRsPeriodicWindowsRangesArgs {
+                    ops: &hops,
+                    win,
+                    slot,
+                    min: min_i64,
+                    max: max_i64,
+                    cuts: opt_slice(
+                        if cuts.is_empty() {
+                            ptr::null()
+                        } else {
+                            cuts.as_ptr()
+                        },
+                        (cuts.len() as i32) as usize,
+                    ),
+                    ncut: cuts.len() as i32,
+                    out,
+                    ok_out: &mut ok,
+                    err: __err,
+                })
+            });
             let _ = mcxt_switch(old);
             let _ = leaf::delete_context(calls_cx);
             run_res?;
@@ -683,11 +686,11 @@ unsafe extern "C" fn text_union_next(arg: *mut c_void, key: *mut u64, score: *mu
                 let mut matched = vec![0i32; n.max(1)];
                 let mut nm: c_int = 0;
                 let ok = sift_rs_text_union_pick(
-                    n as c_int,
+                    n as i32,
                     t.arm_has.as_ptr(),
                     t.arm_pm.as_ptr(),
                     &mut t.page,
-                    opt_slice_mut(matched.as_mut_ptr(), (n as c_int).max(0) as usize),
+                    opt_slice_mut(matched.as_mut_ptr(), (n as i32).max(0) as usize),
                     &mut nm,
                 );
                 if !ok {
@@ -773,7 +776,7 @@ pub unsafe fn sift_agg_text_open(
                     arm_has: vec![false; narms],
                     arm_pm: vec![empty_page_match(); narms],
                     page: empty_page_match(),
-                    word: SIFT_OFFMASK_WORDS as c_int,
+                    word: SIFT_OFFMASK_WORDS as i32,
                     scored,
                     rank: ptr::null_mut(),
                     vis: ptr::null_mut(),

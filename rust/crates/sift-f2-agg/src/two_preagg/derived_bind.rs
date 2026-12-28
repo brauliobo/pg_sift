@@ -87,18 +87,32 @@ pub fn output_for_col(
     output_for_pay(plan_out_attnum, hdr_out_attnum, pay)
 }
 
+#[derive(Debug)]
+pub struct DerivedOutputsMatchArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub jexpr_elem_slot: &'a0 [i8],
+    pub jexpr_dead_pay: &'a1 [i8],
+    pub resid_dead_pay: &'a2 [i8],
+    pub plan_out_attnum: &'a3 [i16],
+    pub hdr_out_attnum: &'a4 [i16],
+    pub hdr_raw_key_leaf: &'a5 [i32],
+    pub raw_elem_cols: u64,
+    pub elem_raw_leaf: &'a6 [i32],
+    pub elem_phys_leaf: &'a7 [i32],
+}
 /// Verifies that every dead-lookup output referenced by `jexpr` or `resid` matches
 /// the derived-list part header's `out_attnum` and `raw_key_leaf` (`outputs_match`).
 pub fn derived_outputs_match(
-    jexpr_elem_slot: &[i8],
-    jexpr_dead_pay: &[i8],
-    resid_dead_pay: &[i8],
-    plan_out_attnum: &[i16],
-    hdr_out_attnum: &[i16],
-    hdr_raw_key_leaf: &[i32],
-    raw_elem_cols: u64,
-    elem_raw_leaf: &[i32],
-    elem_phys_leaf: &[i32],
+    DerivedOutputsMatchArgs {
+        jexpr_elem_slot,
+        jexpr_dead_pay,
+        resid_dead_pay,
+        plan_out_attnum,
+        hdr_out_attnum,
+        hdr_raw_key_leaf,
+        raw_elem_cols,
+        elem_raw_leaf,
+        elem_phys_leaf,
+    }: DerivedOutputsMatchArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     for (j, &es) in jexpr_elem_slot.iter().enumerate() {
         if es < 0 {
@@ -153,19 +167,33 @@ pub fn derived_outputs_match(
     true
 }
 
+#[derive(Debug)]
+pub struct DerivedListElemLeafArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub mapped: bool,
+    pub raw_leaf: i32,
+    pub phys_leaf: i32,
+    pub jexpr_elem_slot: &'a0 [i8],
+    pub jexpr_dead_pay: &'a1 [i8],
+    pub resid_dead_pay: &'a2 [i8],
+    pub plan_out_attnum: &'a3 [i16],
+    pub hdr_out_attnum: &'a4 [i16],
+    pub col: usize,
+}
 /// Resolves the physical or derived leaf id of element column `col`
 /// (`sift_derived_list_elem_leaf`).
 #[inline]
 pub fn derived_list_elem_leaf(
-    mapped: bool,
-    raw_leaf: i32,
-    phys_leaf: i32,
-    jexpr_elem_slot: &[i8],
-    jexpr_dead_pay: &[i8],
-    resid_dead_pay: &[i8],
-    plan_out_attnum: &[i16],
-    hdr_out_attnum: &[i16],
-    col: usize,
+    DerivedListElemLeafArgs {
+        mapped,
+        raw_leaf,
+        phys_leaf,
+        jexpr_elem_slot,
+        jexpr_dead_pay,
+        resid_dead_pay,
+        plan_out_attnum,
+        hdr_out_attnum,
+        col,
+    }: DerivedListElemLeafArgs<'_, '_, '_, '_, '_>,
 ) -> i32 {
     let out = if mapped {
         output_for_col(
@@ -445,21 +473,36 @@ pub struct BindAggItem {
     pub compiled_bin_mask: u8,
 }
 
+#[derive(Debug)]
+pub struct BindDerivedAggItemArgs<'a0, 'a1, 'a2, 'a3> {
+    pub item: &'a0 BindAggItem,
+    pub fact_agg_blocked: bool,
+    pub elem_only: bool,
+    pub is_list: bool,
+    pub comp_cube: i32,
+    pub enum_used: bool,
+    pub nn_meas: i32,
+    pub bin_meas: u8,
+    pub cdim: &'a1 [i32],
+    pub meas_leaves: &'a2 [u16],
+    pub meas_kinds: &'a3 [u8],
+}
 /// Validates and binds one non-`STWO_AGG_DIST_ATTR` aggregate (`bind_aggs`).
 /// Returns `Some((meas_idx, bin_mask))` on success, `None` if the cube cannot answer it.
-#[allow(clippy::too_many_arguments)]
 pub fn bind_derived_agg_item(
-    item: &BindAggItem,
-    fact_agg_blocked: bool,
-    elem_only: bool,
-    is_list: bool,
-    comp_cube: i32,
-    enum_used: bool,
-    nn_meas: i32,
-    bin_meas: u8,
-    cdim: &[i32],
-    meas_leaves: &[u16],
-    meas_kinds: &[u8],
+    BindDerivedAggItemArgs {
+        item,
+        fact_agg_blocked,
+        elem_only,
+        is_list,
+        comp_cube,
+        enum_used,
+        nn_meas,
+        bin_meas,
+        cdim,
+        meas_leaves,
+        meas_kinds,
+    }: BindDerivedAggItemArgs<'_, '_, '_, '_>,
 ) -> Option<(i32, u8)> {
     let mut meas = -1i32;
     let mut bin_mask = 63u8;

@@ -16,7 +16,6 @@ pub(crate) const fn lazy_key_needs_collation(typid: u32) -> bool {
 ///
 /// On success writes 1-based index column numbers into `idx_col_out[..nkeys]` and
 /// equality procedure OIDs into `eq_proc_out[..nkeys]`.
-#[allow(clippy::too_many_arguments)]
 pub fn match_index_keys_at<F>(
     indnkeyatts: usize,
     offset: usize,

@@ -56,6 +56,7 @@ pub struct CSiftWinxFunc {
     pub def_i: i64,
     pub def_f: f64,
 }
+sift_pg_base::from_zeros!(CSiftWinxFunc);
 /// C-ABI mirror of `SiftWinxSpec` (`src/agg/engine.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -25,6 +25,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_filter_eval;
 use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[derive(Debug)]
 pub struct RustBqText {
@@ -176,7 +177,7 @@ impl QualPipeHost for S1QualPipeHost {
             bq.in_ptr as usize as *mut c_void,
         )?;
         let step_ptr = out.0;
-        let slot = out.1 as i64 as c_int;
+        let slot = out.1 as i64 as i32;
         let vx_ptr = if bq_machine_eligible(clause)? {
             crate::plan::s1::qual::compile_machine(self.cx as usize as *mut c_void, ql, bq.in_ptr)?
         } else {
@@ -330,7 +331,7 @@ impl QualPipeHost for S1QualPipeHost {
                         return Ok(false);
                     }
                     let ql = ast::single_item_list(iq)?;
-                    let mut sc: core_filter_eval::CSiftClause = core::mem::zeroed();
+                    let mut sc: core_filter_eval::CSiftClause = FromZeros::new_zeroed();
                     let cur_cx = crate::plan::s1::exec::executor::current_context();
                     let mut fio = S1Io::handles([
                         handle(cur_cx),
@@ -468,7 +469,7 @@ pub fn bq_open(
         let inp_ref = &*in_copy.cast::<CSiftAggInput>();
         let ncols = inp_ref.ncols as usize;
         bq.src.resize(ncols, ptr::null());
-        bq.col.resize(ncols, core::mem::zeroed());
+        bq.col.resize(ncols, FromZeros::new_zeroed());
         bq.narrow.resize(ncols, ptr::null_mut());
         for i in 0..ncols {
             let ci = crate::plan::s1::qual::pipe_column(in_copy, i as u64, col_fn, arg)?;
@@ -539,7 +540,7 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
             if bs.n_active == 0 {
                 break;
             }
-            let mut heads: CSiftBatchSel = core::mem::zeroed();
+            let mut heads: CSiftBatchSel = FromZeros::new_zeroed();
             let mut head_of = [0u16; SIFT_VEC_LEN];
             let mut pass = [0u64; SIFT_VEC_WORDS];
             let _ = crate::plan::s1::exec::executor::step_runs(

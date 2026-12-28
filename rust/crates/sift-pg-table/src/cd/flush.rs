@@ -8,7 +8,7 @@ const SIFT_COL_DELTA_REGROUPS: c_int = 8;
 static REENCODES: AtomicU64 = AtomicU64::new(0);
 static PARTLIST_READS: AtomicU64 = AtomicU64::new(0);
 use crate::leaf::cd_maint::{
-    cd_is_serializable, cdf_compact_stage_try, cdf_conflict_in_try,
+    CdfFlushPartTryArgs, cd_is_serializable, cdf_compact_stage_try, cdf_conflict_in_try,
     cdf_flush_part_try as sift_r3_cdf_flush_part_try, cdf_item_part_id, cdf_stage_event_try,
 };
 pub extern "C" fn sift_rs_test_cd_reencodes() -> i64 {
@@ -69,20 +69,20 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
             let mut moved = 0;
             let mut reenc = 0u64;
             let mut preads = 0u64;
-            let st = sift_r3_cdf_flush_part_try(
+            let st = sift_r3_cdf_flush_part_try(CdfFlushPartTryArgs {
                 rel,
-                store,
-                st_ptr,
-                cd,
+                store_p: store,
+                ts: st_ptr,
+                cd_p: cd,
                 ord,
                 lo,
                 hi,
-                next,
-                &mut moved,
-                &mut reenc,
-                &mut preads,
-                &mut eb,
-            );
+                next_u64: next,
+                mo: &mut moved,
+                re: &mut reenc,
+                pr: &mut preads,
+                err: &mut eb,
+            });
             REENCODES.fetch_add(reenc, Ordering::Relaxed);
             PARTLIST_READS.fetch_add(preads, Ordering::Relaxed);
             sift_pg_base::pg::error::check_status(st, &eb)?;

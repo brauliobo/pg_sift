@@ -127,18 +127,32 @@ pub unsafe fn sift_preagg_rollup_elidable(
 fn part_buf_bytes(b: &SiftPartBuf) -> &[u8] {
     unsafe { crate::guard::opt_slice(b.data, b.len as usize) }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftPreaggRollupElideArgs<'a0> {
+    pub _full: &'a0 SiftPreaggCubeDesc,
+    pub ffirst: *const u32,
+    pub fcells: *const SiftPartBuf,
+    pub cd: *const SiftPreaggCubeDesc,
+    pub first: *const u32,
+    pub cells: *const SiftPartBuf,
+    pub ng: u32,
+    pub dist: *const SiftPartBuf,
+    pub out: *mut SiftPartBuf,
+    pub out_first: *mut u32,
+}
 pub unsafe fn sift_preagg_rollup_elide(
-    _full: &SiftPreaggCubeDesc,
-    ffirst: *const u32,
-    fcells: *const SiftPartBuf,
-    cd: *const SiftPreaggCubeDesc,
-    first: *const u32,
-    cells: *const SiftPartBuf,
-    ng: u32,
-    dist: *const SiftPartBuf,
-    out: *mut SiftPartBuf,
-    out_first: *mut u32,
+    SiftPreaggRollupElideArgs {
+        _full,
+        ffirst,
+        fcells,
+        cd,
+        first,
+        cells,
+        ng,
+        dist,
+        out,
+        out_first,
+    }: SiftPreaggRollupElideArgs<'_>,
 ) -> bool {
     unsafe {
         let (Some(c), Some(fc_buf), Some(c_buf), Some(d_buf), Some(out_buf)) = (
@@ -457,15 +471,28 @@ fn sec_gran_unpack(
         true
     }
 }
+#[derive(Debug)]
+pub struct SiftPreaggSecGranCellsArgs<'a0> {
+    pub sec: *const u8,
+    pub slen: u64,
+    pub layout: u32,
+    pub cubes: *const SiftPreaggCubeDesc,
+    pub k: c_int,
+    pub g: u32,
+    pub cells: *mut SiftPartBuf,
+    pub ncells_ref: &'a0 mut u32,
+}
 pub unsafe fn sift_preagg_sec_gran_cells(
-    sec: *const u8,
-    slen: u64,
-    layout: u32,
-    cubes: *const SiftPreaggCubeDesc,
-    k: c_int,
-    g: u32,
-    cells: *mut SiftPartBuf,
-    ncells_ref: &mut u32,
+    SiftPreaggSecGranCellsArgs {
+        sec,
+        slen,
+        layout,
+        cubes,
+        k,
+        g,
+        cells,
+        ncells_ref,
+    }: SiftPreaggSecGranCellsArgs<'_>,
 ) -> bool {
     unsafe {
         if sec.is_null() || cubes.is_null() || cells.is_null() || k < 0 {

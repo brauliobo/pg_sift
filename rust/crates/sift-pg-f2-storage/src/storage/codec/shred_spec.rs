@@ -54,7 +54,7 @@ fn materialize_node(node: &ShredNode) -> Result<*mut CSiftShredNode, SiftError> 
                     arr.add(i),
                     CSiftShredMember {
                         key,
-                        len: m.key.len() as c_int,
+                        len: m.key.len() as i32,
                         node: mnode,
                     },
                 );
@@ -64,15 +64,15 @@ fn materialize_node(node: &ShredNode) -> Result<*mut CSiftShredNode, SiftError> 
         ptr::write(
             out,
             CSiftShredNode {
-                kind: node.kind as c_int,
-                col: node.col as c_int,
-                ty: node.ty as c_int,
+                kind: node.kind as i32,
+                col: node.col as i32,
+                ty: node.ty as i32,
                 maxlen: node.maxlen,
-                group: node.group as c_int,
-                pgroup: node.pgroup as c_int,
+                group: node.group as i32,
+                pgroup: node.pgroup as i32,
                 elem,
-                nmembers: nmembers as c_int,
-                capmembers: nmembers as c_int,
+                nmembers: nmembers as i32,
+                capmembers: nmembers as i32,
                 members,
             },
         );
@@ -91,8 +91,8 @@ fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> 
                 cols.add(i),
                 CSiftShredColDef {
                     name,
-                    ty: c.ty as c_int,
-                    group: c.group as c_int,
+                    ty: c.ty as i32,
+                    group: c.group as i32,
                     maxlen: c.maxlen,
                     explicit_len: c.explicit_len,
                 },
@@ -105,22 +105,22 @@ fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> 
             let gcols =
                 host_alloc_zero((ncols + 1) * core::mem::size_of::<c_int>())?.cast::<c_int>();
             for (i, &cidx) in gd.cols.iter().enumerate() {
-                *gcols.add(i) = cidx as c_int;
+                *gcols.add(i) = cidx as i32;
             }
             let gch =
                 host_alloc_zero(ngroups.max(1) * core::mem::size_of::<c_int>())?.cast::<c_int>();
             for (i, &ch) in gd.children.iter().enumerate() {
-                *gch.add(i) = ch as c_int;
+                *gch.add(i) = ch as i32;
             }
             ptr::write(
                 groups.add(g),
                 CSiftShredGroupDef {
                     name,
-                    kind: gd.kind as c_int,
-                    parent: gd.parent.map_or(-1, |p| p as c_int),
-                    ncols: gd.cols.len() as c_int,
+                    kind: gd.kind as i32,
+                    parent: gd.parent.map_or(-1, |p| p as i32),
+                    ncols: gd.cols.len() as i32,
                     cols: gcols,
-                    nchildren: gd.children.len() as c_int,
+                    nchildren: gd.children.len() as i32,
                     children: gch,
                 },
             );
@@ -130,8 +130,8 @@ fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> 
         ptr::write(
             out,
             CSiftShredSpec {
-                ncols: ncols as c_int,
-                ngroups: ngroups as c_int,
+                ncols: ncols as i32,
+                ngroups: ngroups as i32,
                 cols,
                 groups,
                 canonical,
@@ -183,12 +183,12 @@ pub unsafe fn find_member(
                 Ordering::Less => lo = mid + 1,
                 Ordering::Greater => hi = mid,
                 Ordering::Equal => {
-                    sift_pg_base::guard::write_opt(pos, mid as c_int);
+                    sift_pg_base::guard::write_opt(pos, mid as i32);
                     return node.members.add(mid);
                 }
             }
         }
-        sift_pg_base::guard::write_opt(pos, lo as c_int);
+        sift_pg_base::guard::write_opt(pos, lo as i32);
         ptr::null_mut()
     }
 }

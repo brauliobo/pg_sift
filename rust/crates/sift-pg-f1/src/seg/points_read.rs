@@ -21,6 +21,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn point_version_ok(v: u32) -> bool {
     v == SIFT_CPOINT_VERSION_ROWS || v == SIFT_CPOINT_VERSION || v == SIFT_CPOINT_VERSION_ORD
@@ -193,7 +194,7 @@ pub(crate) unsafe fn seg_points_read_impl(
                     "The packed point directories of the DICT section have no room for their parameters.",
                 ));
             }
-            pars.resize(npk as usize, core::mem::zeroed());
+            pars.resize(npk as usize, FromZeros::new_zeroed());
             seg_read_impl(
                 seg,
                 sec.off + par,
@@ -376,7 +377,7 @@ pub(crate) unsafe fn seg_points_read_impl(
                 mode == SIFT_CPOINT_MODE_ZROWS,
                 exact,
                 false,
-                core::mem::zeroed(),
+                FromZeros::new_zeroed(),
             );
             prev = i64::from(rec[0]);
             next += sz;

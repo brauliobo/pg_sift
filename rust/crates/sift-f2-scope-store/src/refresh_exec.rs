@@ -127,18 +127,31 @@ pub const fn refresh_preserve_flags(old_flags: u32) -> u32 {
     old_flags & REFRESH_PRESERVE_FLAGS_MASK
 }
 
+#[derive(Debug)]
+pub struct RefreshDeltaJournalOkArgs {
+    pub has_build: bool,
+    pub opt_stream_v2: bool,
+    pub ranged: bool,
+    pub partial: bool,
+    pub nchanged: u32,
+    pub nretired: u32,
+    pub excl_len: u64,
+    pub nkeys: u32,
+}
 /// Decides whether an incremental refresh may emit a `SEC_SCOPE_DELTA_JOURNAL`
 /// (`refresh_write_budgeted` in `refresh.c`).
 #[inline]
 pub const fn refresh_delta_journal_ok(
-    has_build: bool,
-    opt_stream_v2: bool,
-    ranged: bool,
-    partial: bool,
-    nchanged: u32,
-    nretired: u32,
-    excl_len: u64,
-    nkeys: u32,
+    RefreshDeltaJournalOkArgs {
+        has_build,
+        opt_stream_v2,
+        ranged,
+        partial,
+        nchanged,
+        nretired,
+        excl_len,
+        nkeys,
+    }: RefreshDeltaJournalOkArgs,
 ) -> bool {
     has_build
         && opt_stream_v2
@@ -161,23 +174,39 @@ pub const fn refresh_can_defer_rebuild(
     !has_sibling && !partial && (separate_summaries || par_defer_ok)
 }
 
+#[derive(Debug)]
+pub struct RefreshSchemaCompatibleArgs {
+    pub schema_hash_eq: bool,
+    pub base_bins_ok: bool,
+    pub maps_ok: bool,
+    pub lists_ok: bool,
+    pub stored_measures: u16,
+    pub cfg_nmeas: u16,
+    pub map_cuts_ok: bool,
+    pub lists_buckets_ok: bool,
+    pub old_has_dsets: bool,
+    pub cfg_ndsets: u8,
+    pub old_dset_filter: i32,
+    pub cfg_dset_filter: i32,
+}
 /// Evaluates whether an existing summary is schema-compatible with `cfg`
 /// (`refresh_incremental` in `refresh.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn refresh_schema_compatible(
-    schema_hash_eq: bool,
-    base_bins_ok: bool,
-    maps_ok: bool,
-    lists_ok: bool,
-    stored_measures: u16,
-    cfg_nmeas: u16,
-    map_cuts_ok: bool,
-    lists_buckets_ok: bool,
-    old_has_dsets: bool,
-    cfg_ndsets: u8,
-    old_dset_filter: i32,
-    cfg_dset_filter: i32,
+    RefreshSchemaCompatibleArgs {
+        schema_hash_eq,
+        base_bins_ok,
+        maps_ok,
+        lists_ok,
+        stored_measures,
+        cfg_nmeas,
+        map_cuts_ok,
+        lists_buckets_ok,
+        old_has_dsets,
+        cfg_ndsets,
+        old_dset_filter,
+        cfg_dset_filter,
+    }: RefreshSchemaCompatibleArgs,
 ) -> bool {
     let want_filter = if cfg_ndsets >= 2 { cfg_dset_filter } else { -1 };
     schema_hash_eq

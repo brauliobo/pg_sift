@@ -250,7 +250,6 @@ pub(crate) unsafe fn call_for_i64_u<T>(
         );
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub(crate) unsafe fn call_alprd_f8(
     codes: &[u8],

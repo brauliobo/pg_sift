@@ -8,11 +8,11 @@ use crate::host::{check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_res
 use crate::seg_abi::{
     CItemPointerData, CSiftDocChunk, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData,
     CSiftLive2RegionData, CSiftScoreRef, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
-    SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, live2_dirty_start, seg_bump_dead_windows,
-    seg_call_bulkdelete_cb, seg_cur_peek_gid, seg_cur_seek, seg_dict_scan, seg_doc_field_dl,
-    seg_live_copy, seg_live_ndead, seg_live_of, seg_live2_header, seg_live2_set_dead,
-    seg_maint_budget, seg_post_open, seg_refresh_bounds, seg_sr_release, seg_sr_unlock,
-    sift_block_sb, sift_key_block,
+    SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, SegDocFieldDlArgs, live2_dirty_start,
+    seg_bump_dead_windows, seg_call_bulkdelete_cb, seg_cur_peek_gid, seg_cur_seek, seg_dict_scan,
+    seg_doc_field_dl, seg_live_copy, seg_live_ndead, seg_live_of, seg_live2_header,
+    seg_live2_set_dead, seg_maint_budget, seg_post_open, seg_refresh_bounds, seg_sr_release,
+    seg_sr_unlock, sift_block_sb, sift_key_block,
 };
 use crate::segment::{
     docmap_rs, docref_rs, load_sb_rs, seg_corrupt, seg_docs_next_rs, seg_docs_rs, seg_page_rs,
@@ -24,6 +24,7 @@ use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 /* ---- Dead-posting table scan (`count_dead` / `sift_seg_refresh_dead`) ---- */
 struct DeadGroup {
@@ -298,7 +299,7 @@ pub unsafe fn sift_rs_r3_seg_delete_key(
             let blk = sift_key_block(key);
             let page = (blk as usize) & (SIFT_SB_PAGES - 1);
             let off = (key & 0xFFFF) as i32 - 1;
-            let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+            let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
             let ok =
                 sift_pg_base::try_status!(value, seg_docs_rs(s, sift_block_sb(blk), &mut dc, err));
             if !ok || ((dc.pagemask[page / 64] >> (page % 64)) & 1) == 0 {
@@ -343,17 +344,17 @@ pub unsafe fn sift_rs_r3_seg_delete_key(
             ));
             for f in 0..(nfields as usize) {
                 let mut fdl_v = 0u16;
-                crate::try_status!(seg_doc_field_dl(
-                    s,
-                    &raw const dc,
-                    page as c_int,
+                crate::try_status!(seg_doc_field_dl(SegDocFieldDlArgs {
+                    seg: s,
+                    dc: &raw const dc,
+                    page: page as i32,
                     off,
-                    ptr::null(),
-                    0,
-                    f as c_int,
-                    &raw mut fdl_v,
-                    err,
-                ));
+                    legacy: ptr::null(),
+                    nf: 0,
+                    field: f as i32,
+                    out: &raw mut fdl_v,
+                    _err: err
+                }));
                 dead.fdl[f] = u64::from(fdl_v);
             }
             if let Err(st) = delete_bits2(s, dc.sb, &raw const bit, 1, &mut dead, err) {
@@ -490,7 +491,7 @@ pub unsafe fn sift_rs_r3_seg_bulkdelete(
         let mut dead: Vec<u64> = Vec::new();
         let (mut removed, mut kept) = (0i64, 0i64);
         let (mut sb, sb_hi) = ((*s.hdr).sb_lo, (*s.hdr).sb_hi);
-        let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         let res = (|| -> Result<(), SiftStatus> {
             while sb <= sb_hi && seg_docs_next_rs(s, sb, &mut dc, err)? {
                 let mut sums = CSiftLive2Dead::default();
@@ -550,17 +551,17 @@ pub unsafe fn sift_rs_r3_seg_bulkdelete(
                                     sums.dl += u64::from(*dl.add(o));
                                     for f in 0..(nfields as usize) {
                                         let mut fv = 0u16;
-                                        status_ok(seg_doc_field_dl(
-                                            s,
-                                            &raw const dc,
-                                            p as c_int,
-                                            o as c_int,
-                                            ptr::null(),
-                                            0,
-                                            f as c_int,
-                                            &raw mut fv,
-                                            &mut *err,
-                                        ))?;
+                                        status_ok(seg_doc_field_dl(SegDocFieldDlArgs {
+                                            seg: s,
+                                            dc: &raw const dc,
+                                            page: p as i32,
+                                            off: o as i32,
+                                            legacy: ptr::null(),
+                                            nf: 0,
+                                            field: f as i32,
+                                            out: &raw mut fv,
+                                            _err: &mut *err,
+                                        }))?;
                                         sums.fdl[f] += u64::from(fv);
                                     }
                                 } else {
@@ -576,7 +577,7 @@ pub unsafe fn sift_rs_r3_seg_bulkdelete(
                             s,
                             dc.sb,
                             dead.as_ptr(),
-                            dead.len() as c_int,
+                            dead.len() as i32,
                             &mut sums,
                             &mut *err,
                         )?;
@@ -621,7 +622,7 @@ pub unsafe fn sift_rs_r3_seg_bulkdelete(
                         }
                     }
                     if !dead.is_empty() {
-                        delete_ranks(s, dc.sb, dead.as_ptr(), dead.len() as c_int, &mut *err)?;
+                        delete_ranks(s, dc.sb, dead.as_ptr(), dead.len() as i32, &mut *err)?;
                     }
                 }
                 removed += dead.len() as i64;

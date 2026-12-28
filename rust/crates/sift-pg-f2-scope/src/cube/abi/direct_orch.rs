@@ -105,20 +105,35 @@ pub(crate) unsafe fn sift_f2a_compact_check_defer(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2aCompactSetupSpecArgs<'a0, 'a1, 'a2> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) spec_v: &'a0 crate::cube::abi::SiftScopeBuildSpecC,
+    pub(crate) pm: *mut SiftScopePairMapC,
+    pub(crate) src_v: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) runs: *const F2aRemapRunC,
+    pub(crate) nruns: u32,
+    pub(crate) bs_buf: *mut c_void,
+    pub(crate) _bs_buf_len: usize,
+    pub(crate) rsrc_buf: *mut F2aCompactRsrcHolderC,
+    pub(crate) _rsrc_buf_len: usize,
+    pub(crate) mat_out: &'a1 mut *mut SiftScopePairMapC,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2a_compact_setup_spec(
-    old: *const SiftScopeMetaC,
-    spec_v: &crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *mut SiftScopePairMapC,
-    src_v: *const crate::cube::abi::SiftScopeGranSourceC,
-    runs: *const F2aRemapRunC,
-    nruns: u32,
-    bs_buf: *mut c_void,
-    _bs_buf_len: usize,
-    rsrc_buf: *mut F2aCompactRsrcHolderC,
-    _rsrc_buf_len: usize,
-    mat_out: &mut *mut SiftScopePairMapC,
-    err: &mut SiftErrBuf,
+    SiftF2aCompactSetupSpecArgs {
+        old,
+        spec_v,
+        pm,
+        src_v,
+        runs,
+        nruns,
+        bs_buf,
+        _bs_buf_len,
+        rsrc_buf,
+        _rsrc_buf_len,
+        mat_out,
+        err,
+    }: SiftF2aCompactSetupSpecArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (sp, src) = (spec_v, &*src_v);
@@ -396,14 +411,16 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
         let (h, pid) = (&*head, *v.cur_part_id);
         if h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max {
             crate::f2::cube::mpost::sift_rs_f2a_mpost_note_granule(
-                mp,
-                pid,
-                gidx,
-                &*head,
-                ptr::null(),
-                ptr::null(),
-                *v.caller_ptr,
-                err,
+                crate::f2::cube::mpost::SiftRsF2aMpostNoteGranuleArgs {
+                    a: mp,
+                    part_id: pid,
+                    gidx,
+                    hr: &*head,
+                    src: ptr::null(),
+                    homes: ptr::null(),
+                    caller: *v.caller_ptr,
+                    err,
+                },
             )
         } else {
             let (lo, hi) = if h.member.has_min_max {
@@ -438,16 +455,29 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
         }
     }
 }
+pub(crate) struct SiftF2aRjobSubbuildArgs<'a0, 'a1> {
+    pub(crate) job: *mut crate::cube::abi::RustRefreshJob,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) mask: &'a0 SiftScopeGranMaskC,
+    pub(crate) slice_base: u32,
+    pub(crate) pool_inline: u64,
+    pub(crate) stats: *mut HostScopeBuildStats,
+    pub(crate) scratch_pool: *mut SiftScopePoolC,
+    pub(crate) rebuilt_out: &'a1 mut SiftScopeSectionC,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2a_rjob_subbuild(
-    job: *mut crate::cube::abi::RustRefreshJob,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    mask: &SiftScopeGranMaskC,
-    slice_base: u32,
-    pool_inline: u64,
-    stats: *mut HostScopeBuildStats,
-    scratch_pool: *mut SiftScopePoolC,
-    rebuilt_out: &mut SiftScopeSectionC,
-    err: *mut SiftErrBuf,
+    SiftF2aRjobSubbuildArgs {
+        job,
+        src,
+        mask,
+        slice_base,
+        pool_inline,
+        stats,
+        scratch_pool,
+        rebuilt_out,
+        err,
+    }: SiftF2aRjobSubbuildArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut snap = SiftRefreshJobSnapC::default();
@@ -541,7 +571,35 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2aRefreshCompactRebuildArgs<'a1> {
+    pub(crate) nparts: u32,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) out: *mut StringInfoDataC,
+    pub(crate) stats: *mut HostScopeBuildStats,
+    pub(crate) reason: *const c_char,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
+impl<'a1> SiftF2aRefreshCompactRebuildArgs<'a1> {
+    #[inline(always)]
+    pub(crate) fn new(
+        nparts: u32,
+        src: *const crate::cube::abi::SiftScopeGranSourceC,
+        out: *mut StringInfoDataC,
+        stats: *mut HostScopeBuildStats,
+        reason: *const c_char,
+        err: &'a1 mut SiftErrBuf,
+    ) -> Self {
+        Self {
+            nparts,
+            src,
+            out,
+            stats,
+            reason,
+            err,
+        }
+    }
+}
+
 pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     old: *const SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
@@ -549,12 +607,14 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
     part_phys_first: *const u32,
-    nparts: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut StringInfoDataC,
-    stats: *mut HostScopeBuildStats,
-    reason: *const c_char,
-    err: &mut SiftErrBuf,
+    SiftF2aRefreshCompactRebuildArgs {
+        nparts,
+        src,
+        out,
+        stats,
+        reason,
+        err,
+    }: SiftF2aRefreshCompactRebuildArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         if sift_f2a_compact_check_defer(spec, stats, reason) {
@@ -576,20 +636,20 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         let mut bs_buf = [0u64; 512];
         let mut rsrc_buf = [0u64; 32];
         let mut mat = ptr::null_mut();
-        crate::try_status!(sift_f2a_compact_setup_spec(
+        crate::try_status!(sift_f2a_compact_setup_spec(SiftF2aCompactSetupSpecArgs {
             old,
-            spec,
+            spec_v: spec,
             pm,
-            src,
-            runs.as_ptr(),
-            runs.len() as u32,
-            bs_buf.as_mut_ptr().cast(),
-            core::mem::size_of_val(&bs_buf),
-            rsrc_buf.as_mut_ptr().cast(),
-            core::mem::size_of_val(&rsrc_buf),
-            &mut mat,
-            err,
-        ));
+            src_v: src,
+            runs: runs.as_ptr(),
+            nruns: runs.len() as u32,
+            bs_buf: bs_buf.as_mut_ptr().cast(),
+            _bs_buf_len: core::mem::size_of_val(&bs_buf),
+            rsrc_buf: rsrc_buf.as_mut_ptr().cast(),
+            _rsrc_buf_len: core::mem::size_of_val(&rsrc_buf),
+            mat_out: &mut mat,
+            err
+        }));
         let use_pm = if mat.is_null() { pm } else { mat };
         let mut b = ptr::null_mut();
         crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_begin(

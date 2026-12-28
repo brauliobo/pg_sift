@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_scope_gidx_part(
     m: *const SiftScopeMetaC,
     gidx: u32,
@@ -126,10 +127,9 @@ pub(super) unsafe fn find_overlay_root(
     })?;
     Ok((!ov.is_null()).then_some(ov))
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn read_month_cube_from(
+struct ReadMonthCubeFromArgs<'a0> {
     m: *const SiftScopeMetaC,
-    sec: &SiftScopeSectionC,
+    sec: &'a0 SiftScopeSectionC,
     dir_off: u64,
     nmonths: u32,
     cbase: u64,
@@ -138,20 +138,34 @@ unsafe fn read_month_cube_from(
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
+}
+unsafe fn read_month_cube_from(
+    ReadMonthCubeFromArgs {
+        m,
+        sec,
+        dir_off,
+        nmonths,
+        cbase,
+        month,
+        need,
+        out,
+        ok_out,
+        err,
+    }: ReadMonthCubeFromArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut c = SiftScopeMonthCellC::default();
         match month_cell(sec, dir_off, nmonths, month, &mut c, err) {
-            Ok(true) => sift_rs_f2a_scube_read_ext(
+            Ok(true) => sift_rs_f2a_scube_read_ext(SiftRsF2aScubeReadExtArgs {
                 m,
-                ptr::from_ref(sec),
-                cbase + u64::from(c.cube_off),
-                c.cube_len,
+                s: ptr::from_ref(sec),
+                off: cbase + u64::from(c.cube_off),
+                len: c.cube_len,
                 need,
-                out,
+                a: out,
                 ok_out,
                 err,
-            ),
+            }),
             Ok(false) => {
                 *ok_out = false;
                 SiftStatus::Ok
@@ -438,14 +452,16 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
             let mut ord = u32::MAX;
             crate::try_status!(sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord, err));
             return sift_f2a_v3_key_cube_needs(
-                m,
-                ord,
-                month,
-                need.distinct,
-                need.dim_bins,
-                out,
-                ok_out,
-                err,
+                crate::cube::native_v3_read::SiftRsF2aV3KeyCubeNeedsArgs {
+                    m,
+                    key_ord: ord,
+                    month,
+                    distinct: need.distinct,
+                    dim_bins: need.dim_bins,
+                    out,
+                    ok_out,
+                    err,
+                },
             );
         }
         let base = if (rr.flags & SIFT_L2_REL_OFF) != 0 {
@@ -464,29 +480,29 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
             } else {
                 u64::from(rr.all_cube_off)
             };
-            return sift_rs_f2a_scube_read_ext(
+            return sift_rs_f2a_scube_read_ext(SiftRsF2aScubeReadExtArgs {
                 m,
-                ptr::from_ref(&mr.l2),
+                s: ptr::from_ref(&mr.l2),
                 off,
-                rr.all_cube_len,
+                len: rr.all_cube_len,
                 need,
-                out,
+                a: out,
                 ok_out,
                 err,
-            );
+            });
         }
-        read_month_cube_from(
+        read_month_cube_from(ReadMonthCubeFromArgs {
             m,
-            &mr.l2,
-            base + u64::from(rr.month_dir_off),
-            u32::from(rr.nmonths),
+            sec: &mr.l2,
+            dir_off: base + u64::from(rr.month_dir_off),
+            nmonths: u32::from(rr.nmonths),
             cbase,
             month,
             need,
             out,
             ok_out,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_rs_f2a_scope_key_cube(
@@ -499,15 +515,28 @@ pub unsafe fn sift_rs_f2a_scope_key_cube(
 ) -> SiftStatus {
     unsafe { sift_f2a_scope_key_cube_mask(m, r, month, need_all(), out, ok_out, err) }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aScopeNodeCubeNeedsStoredArgs<'a0> {
+    pub m: *const SiftScopeMetaC,
+    pub n: *const SiftScopeL1NodeC,
+    pub month: i32,
+    pub distinct: bool,
+    pub dim_bins: bool,
+    pub out: *mut SiftScopeCubeAccC,
+    pub ok_out: *mut bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
-    m: *const SiftScopeMetaC,
-    n: *const SiftScopeL1NodeC,
-    month: i32,
-    distinct: bool,
-    dim_bins: bool,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeNodeCubeNeedsStoredArgs {
+        m,
+        n,
+        month,
+        distinct,
+        dim_bins,
+        out,
+        ok_out,
+        err,
+    }: SiftRsF2aScopeNodeCubeNeedsStoredArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let (mr, nr) = (&*m, &*n);
@@ -526,16 +555,16 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             0
         };
         if month == SIFT_SCOPE_NO_MONTH {
-            return sift_rs_f2a_scube_read_ext(
+            return sift_rs_f2a_scube_read_ext(SiftRsF2aScubeReadExtArgs {
                 m,
-                ptr::from_ref(&mr.l1),
-                base + u64::from(nr.all_cube_off),
-                nr.all_cube_len,
-                legacy_need(distinct, dim_bins),
-                out,
+                s: ptr::from_ref(&mr.l1),
+                off: base + u64::from(nr.all_cube_off),
+                len: nr.all_cube_len,
+                need: legacy_need(distinct, dim_bins),
+                a: out,
                 ok_out,
                 err,
-            );
+            });
         }
         if (nr.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0 {
             if nr.day_len == 0
@@ -544,9 +573,8 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
                 *ok_out = false;
                 return SiftStatus::Ok;
             }
-            let mut days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-            sift_sday_init(days.as_mut_ptr());
-            let mut days = days.assume_init();
+            let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
+            sift_sday_init(&raw mut days);
             let (mut owned, mut dbytes) = (ptr::null_mut(), ptr::null());
             let st = sift_f2a_bytes_view(
                 ptr::from_ref(&mr.l1),
@@ -569,9 +597,8 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
                 *ok_out = false;
                 return SiftStatus::Ok;
             }
-            let mut months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-            sift_smonth_init(months.as_mut_ptr());
-            let mut months = months.assume_init();
+            let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
+            sift_smonth_init(&raw mut months);
             let st = sift_rs_f2a_smonth_from_days(&mut months, days.shape, &days, err);
             sift_sday_free(&mut days);
             if !st.is_ok() {
@@ -592,17 +619,17 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             *ok_out = found;
             return SiftStatus::Ok;
         }
-        read_month_cube_from(
+        read_month_cube_from(ReadMonthCubeFromArgs {
             m,
-            &mr.l1,
-            base + u64::from(nr.month_dir_off),
-            u32::from(nr.nmonths),
+            sec: &mr.l1,
+            dir_off: base + u64::from(nr.month_dir_off),
+            nmonths: u32::from(nr.nmonths),
             cbase,
             month,
-            legacy_need(distinct, dim_bins),
+            need: legacy_need(distinct, dim_bins),
             out,
             ok_out,
             err,
-        )
+        })
     }
 }

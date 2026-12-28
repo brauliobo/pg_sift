@@ -5,9 +5,9 @@ use crate::plan::maint::orch::{
 };
 use crate::plan::maint::scheduler::sift_rs_mops_f1_step;
 use crate::plan::quarantine::orch::{
-    sift_rs_quar_orch_cost, sift_rs_quar_orch_for_crash, sift_rs_quar_orch_is_quarantined,
-    sift_rs_quar_orch_mark, sift_rs_quar_orch_needs_mark, sift_rs_quar_orch_reason,
-    sift_rs_quar_orch_should_skip_run, sift_rs_quar_orch_skip,
+    SiftRsQuarOrchCostArgs, sift_rs_quar_orch_cost, sift_rs_quar_orch_for_crash,
+    sift_rs_quar_orch_is_quarantined, sift_rs_quar_orch_mark, sift_rs_quar_orch_needs_mark,
+    sift_rs_quar_orch_reason, sift_rs_quar_orch_should_skip_run, sift_rs_quar_orch_skip,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -15,6 +15,7 @@ use sift_pg_base::abi::engine::CSiftSegEntry;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 #[repr(C, align(8))]
 struct MaintenanceErrorContext([u8; 256]);
 /* ---- Maintenance orchestration entrypoints ---- */
@@ -29,7 +30,7 @@ pub unsafe extern "C" fn sift_maint_inputs(
     n: c_int,
 ) -> CSiftMaintInputs {
     unsafe {
-        let mut mi = core::mem::zeroed::<CSiftMaintInputs>();
+        let mut mi = <CSiftMaintInputs as FromZeros>::new_zeroed();
         pg_result(index, || {
             sift_rs_maint_inputs(index, opt_slice(segs, n.max(0) as usize), n, &mut mi)
         });
@@ -163,7 +164,6 @@ pub unsafe extern "C" fn sift_index_quarantined(index: *mut sift_abi::HostRel) -
     };
     out
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_quarantine_cost(
     index: *mut sift_abi::HostRel,
     index_pages: f64,
@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_quarantine_cost(
     let mut out = false;
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_rs_quar_orch_cost(
+            sift_rs_quar_orch_cost(SiftRsQuarOrchCostArgs {
                 index,
                 index_pages,
                 startup,
@@ -184,9 +184,9 @@ pub unsafe extern "C" fn sift_quarantine_cost(
                 selectivity,
                 correlation,
                 pages,
-                &mut out,
-                eb,
-            )
+                out: &mut out,
+                err: eb,
+            })
         })
     };
     out

@@ -8,8 +8,8 @@ pub use crate::consts::{DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZON
 use crate::consts::{SIFT_PDIM_TS_DAY, SIFT_PDIM_TS_MONTH};
 use crate::consts::{SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_STAR_MAX_DIMS};
 use crate::preagg::elem::{
-    CSiftPreaggGranPrefix, CSiftPreaggPredBind, sift_agg_preagg_dist_cells_ok,
-    sift_agg_preagg_dist_dict, sift_agg_preagg_find_dist,
+    CSiftPreaggGranPrefix, CSiftPreaggPredBind, SiftAggPreaggDistCellsOkArgs,
+    sift_agg_preagg_dist_cells_ok, sift_agg_preagg_dist_dict, sift_agg_preagg_find_dist,
 };
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DATE_DAY,
@@ -90,6 +90,7 @@ pub struct CSiftPreaggElemBind {
     pub nfdims: c_int,
     pub fdim_cube: [c_int; SIFT_STAR_MAX_DIMS],
 }
+sift_pg_base::from_zeros!(CSiftPreaggElemBind);
 const _: () = {
     assert!(size_of::<CSiftPreaggFilterDim>() == 16);
     assert!(size_of::<CSiftPreaggDictPred>() == 32);
@@ -168,7 +169,7 @@ pub unsafe fn sift_agg_preagg_find_dim_kind(
     let cdr = unsafe { &*cd };
     for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
         if c_int::from(cdr.dim_leaf[d]) == leaf && u32::from(cdr.dim_kind[d]) == kind {
-            return d as c_int;
+            return d as i32;
         }
     }
     -1
@@ -185,7 +186,7 @@ pub unsafe fn sift_agg_preagg_row_dim_leaf(o: *const CSiftF2GranOffer, part_leaf
         let (ncols, cols) = ((*or.schema).ncols, (*or.schema).cols);
         for (c, d) in opt_slice(cols, ncols.max(0) as usize).iter().enumerate() {
             if d.parent < 0 && d.lane == 0 && d.kind == SIFT_COLK_SCALAR && d.lanes <= 1 {
-                if or.offer_leaf(c as c_int) == c_int::from(part_leaf) {
+                if or.offer_leaf(c as i32) == c_int::from(part_leaf) {
                     return true;
                 }
             }
@@ -252,18 +253,32 @@ pub unsafe fn sift_agg_preagg_zone_const_part_ok(
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftAggPreaggBindDistAttrArgs<'a0> {
+    pub o: *const CSiftF2GranOffer,
+    pub cd: &'a0 CSiftPreaggCubeDesc,
+    pub raw_leaf: c_int,
+    pub phys_leaf: c_int,
+    pub is_str: bool,
+    pub col_zone_ok: bool,
+    pub allow_list: bool,
+    pub ddict: *mut CSiftKeyDict,
+    pub mode_out: *mut u8,
+    pub idx_out: *mut c_int,
+}
 pub unsafe fn sift_agg_preagg_bind_dist_attr(
-    o: *const CSiftF2GranOffer,
-    cd: &CSiftPreaggCubeDesc,
-    raw_leaf: c_int,
-    phys_leaf: c_int,
-    is_str: bool,
-    col_zone_ok: bool,
-    allow_list: bool,
-    ddict: *mut CSiftKeyDict,
-    mode_out: *mut u8,
-    idx_out: *mut c_int,
+    SiftAggPreaggBindDistAttrArgs {
+        o,
+        cd,
+        raw_leaf,
+        phys_leaf,
+        is_str,
+        col_zone_ok,
+        allow_list,
+        ddict,
+        mode_out,
+        idx_out,
+    }: SiftAggPreaggBindDistAttrArgs<'_>,
 ) -> bool {
     unsafe {
         let want_kind = if is_str {
@@ -328,22 +343,40 @@ pub unsafe fn sift_agg_preagg_read_zones(
     }
     unsafe { sift_f2e_pg_part_read_zones_cached(o, phys, SiftErrBuf::uninit_header().as_mut_ptr()) }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftAggPreaggDist3CellsOkArgs {
+    pub o: *const CSiftF2GranOffer,
+    pub pcx: *mut HostMemCtx,
+    pub cd: *const CSiftPreaggCubeDesc,
+    pub gran: *const CSiftPreaggGranPrefix,
+    pub cells: *const u32,
+    pub ncells: u32,
+    pub naggs: c_int,
+    pub dist_mode: *const u8,
+    pub dist: *const c_int,
+    pub dist_str: *const bool,
+    pub bin_mask: *const u8,
+    pub pbind: *const CSiftPreaggPredBind,
+    pub dist_zones: *mut *const SiftZone,
+    pub dist_zones_done: *mut bool,
+}
 pub unsafe fn sift_agg_preagg_dist3_cells_ok(
-    o: *const CSiftF2GranOffer,
-    pcx: *mut HostMemCtx,
-    cd: *const CSiftPreaggCubeDesc,
-    gran: *const CSiftPreaggGranPrefix,
-    cells: *const u32,
-    ncells: u32,
-    naggs: c_int,
-    dist_mode: *const u8,
-    dist: *const c_int,
-    dist_str: *const bool,
-    bin_mask: *const u8,
-    pbind: *const CSiftPreaggPredBind,
-    dist_zones: *mut *const SiftZone,
-    dist_zones_done: *mut bool,
+    SiftAggPreaggDist3CellsOkArgs {
+        o,
+        pcx,
+        cd,
+        gran,
+        cells,
+        ncells,
+        naggs,
+        dist_mode,
+        dist,
+        dist_str,
+        bin_mask,
+        pbind,
+        dist_zones,
+        dist_zones_done,
+    }: SiftAggPreaggDist3CellsOkArgs,
 ) -> bool {
     unsafe {
         if o.is_null() || naggs <= 0 {
@@ -392,16 +425,16 @@ pub unsafe fn sift_agg_preagg_dist3_cells_ok(
             } else {
                 lb.as_ptr()
             };
-            return sift_agg_preagg_dist_cells_ok(
+            return sift_agg_preagg_dist_cells_ok(SiftAggPreaggDistCellsOkArgs {
                 cd,
                 gran,
                 cells,
                 ncells,
-                ld.len() as c_int,
-                ld.as_ptr(),
-                ls.as_ptr(),
-                lb_ptr,
-            );
+                naggs: ld.len() as i32,
+                dist: ld.as_ptr(),
+                dist_str: ls.as_ptr(),
+                bin_mask: lb_ptr,
+            });
         }
         true
     }

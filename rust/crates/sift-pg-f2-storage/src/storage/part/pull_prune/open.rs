@@ -147,7 +147,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 if want && (*zbl.add(leaf)).is_null() {
                     let mut zp = ptr::null_mut();
                     let mut zeb = SiftErrBuf::default();
-                    let zst = sift_f2d_pin_zones_try(index, pin, leaf as c_int, &mut zp, &mut zeb);
+                    let zst = sift_f2d_pin_zones_try(index, pin, leaf as i32, &mut zp, &mut zeb);
                     sift_pg_base::pg::error::check_status(zst, &zeb)?;
                     *zbl.add(leaf) = zp;
                 }
@@ -173,17 +173,17 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             let plan_ptr = ptr::from_ref(&prr.plan).cast::<c_void>();
             let spans_ptr = ptr::from_mut(&mut prr.spans);
             let mut seb = SiftErrBuf::default();
-            let sst = sift_rs_f2_granule_spans(
-                index,
+            let sst = sift_rs_f2_granule_spans(SiftRsF2GranuleSpansArgs {
+                rel: index,
                 part,
-                f.cast(),
-                keys_ptr,
-                plan_ptr,
-                spans_ptr,
-                ptr::null_mut(),
-                &mut nspans,
-                &mut seb,
-            );
+                f: f.cast(),
+                ks: keys_ptr,
+                plan: plan_ptr,
+                out: spans_ptr,
+                cx: ptr::null_mut(),
+                n_out: &mut nspans,
+                err: &mut seb,
+            });
             sift_pg_base::pg::error::check_status(sst, &seb)?;
         }
         prr.nspans = nspans;
@@ -217,19 +217,19 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             prr.part_cf = pcf;
             let mut cfilt_ok = false;
             let mut eb = SiftErrBuf::default();
-            let st = sift_f2d_part_cfilt_try(
+            let st = sift_f2d_part_cfilt_try(SiftF2dPartCfiltTryArgs {
                 index,
                 part,
-                schema_void.cast(),
+                schema: schema_void.cast(),
                 exc,
                 nexc,
-                pred,
-                npred,
+                preds: pred,
+                npreds: npred,
                 cf_ok,
-                pcf.cast::<c_void>(),
-                &mut cfilt_ok,
-                &mut eb,
-            );
+                part_cf: pcf.cast::<c_void>(),
+                ok_out: &mut cfilt_ok,
+                err: &mut eb,
+            });
             sift_pg_base::pg::error::check_status(st, &eb)?;
             if !cfilt_ok {
                 stats.granules_dict_skipped += i64::from(kept);
@@ -285,7 +285,7 @@ pub unsafe fn sift_f2_pull_prune_range(pr: *mut c_void, lo: u32, hi: u32) {
         } else {
             slice::from_raw_parts(items, nspans)
         };
-        prr.span = sp.partition_point(|s| s[1] <= lo) as c_int;
+        prr.span = sp.partition_point(|s| s[1] <= lo) as i32;
         prr.next = lo;
         prr.end = hi;
     }
@@ -417,21 +417,21 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
             if !zskip && nzt > 0 {
                 let schema = sift_f2d_col_rel_schema(index);
                 let mut eb = SiftErrBuf::default();
-                let st = sift_f2d_prune_exclude_part_try(
+                let st = sift_f2d_prune_exclude_part_try(SiftF2dPruneExcludePartTryArgs {
                     index,
-                    zt.cast::<c_void>(),
-                    nzt,
+                    tests: zt.cast::<c_void>(),
+                    ntests: nzt,
                     schema,
                     part,
                     zs,
                     zbl,
-                    at,
+                    g: at,
                     nrows,
                     exc,
                     nexc,
-                    &mut zskip,
-                    &mut eb,
-                );
+                    out_excl: &mut zskip,
+                    err: &mut eb,
+                });
                 sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             if zskip {
@@ -456,9 +456,17 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                     let mut kind: c_int = 0;
                     let mut res: c_int = 0;
                     let mut eb = SiftErrBuf::default();
-                    let st = sift_f2d_skip_probe_kind_try(
-                        index, part, skip, sqk, at, no_nulls, &mut kind, &mut res, &mut eb,
-                    );
+                    let st = sift_f2d_skip_probe_kind_try(SiftF2dSkipProbeKindTryArgs {
+                        index,
+                        part,
+                        skip,
+                        sq: sqk,
+                        g: at,
+                        no_nulls,
+                        kind_out: &mut kind,
+                        out_res: &mut res,
+                        err: &mut eb,
+                    });
                     sift_pg_base::pg::error::check_status(st, &eb)?;
                     if res == SIFT_SKIP_PRUNE {
                         if sift_f2d_skip_kind_is_bloom(kind) {

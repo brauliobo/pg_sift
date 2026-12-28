@@ -9,7 +9,7 @@ pub fn sift_rs_two_cohort_plan_stream(
     nstream_out: &mut c_int,
 ) -> bool {
     let (any, nstream) = cohort_plan_stream(ok_multi, cohort_stream_ok, h, ns, sp);
-    *nstream_out = nstream as c_int;
+    *nstream_out = nstream as i32;
     any
 }
 pub fn sift_rs_two_cohort_fold_action(

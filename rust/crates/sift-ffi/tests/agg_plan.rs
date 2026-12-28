@@ -1,19 +1,19 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::cost::model::{
     SiftCardEst, SiftCardMcv, SiftCardPartition, SiftCardPred, SiftCardQuery, SiftCardScopeRoot,
-    SiftCardStatsView, SiftCardZone, SiftColCardStats, SiftCostInputs, SiftRsInterval,
-    SiftRsPbCostParams, SiftSampleGranule, sift_card_mean, sift_card_ndv, sift_card_ndv_multi,
-    sift_card_scope_rows, sift_rs_agg_choose_workers, sift_rs_agg_cold_share,
-    sift_rs_agg_estimate_cost, sift_rs_card_estimate, sift_rs_card_sample_kept,
-    sift_rs_range_join_merge_intervals, sift_rs_range_join_sample_share,
+    SiftCardStatsView, SiftCardZone, SiftColCardStats, SiftCostInputs, SiftRsAggChooseWorkersArgs,
+    SiftRsAggEstimateCostArgs, SiftRsInterval, SiftRsPbCostParams, SiftSampleGranule,
+    sift_card_mean, sift_card_ndv, sift_card_ndv_multi, sift_card_scope_rows,
+    sift_rs_agg_choose_workers, sift_rs_agg_cold_share, sift_rs_agg_estimate_cost,
+    sift_rs_card_estimate, sift_rs_card_sample_kept, sift_rs_range_join_merge_intervals,
+    sift_rs_range_join_sample_share,
 };
 use sift_pg_agg_plan::plan::hybrid::chooser::{
     SiftHybridCosts, SiftHybridEst, sift_hybrid_beats, sift_hybrid_choose, sift_hybrid_dir_name,
@@ -222,11 +222,29 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
     unsafe {
         assert_eq!(sift_rs_agg_cold_share(1000.0, &params), 0.0);
         let (mut st, mut tot) = (0.0, 0.0);
-        sift_rs_agg_estimate_cost(&cin, &params, 0.5, false, false, 10.0, 0, &mut st, &mut tot);
+        sift_rs_agg_estimate_cost(SiftRsAggEstimateCostArgs {
+            inputs: &cin,
+            params: &params,
+            selectivity: 0.5,
+            is_preagg: false,
+            is_streaming: false,
+            fixed_cost: 10.0,
+            n_workers: 0,
+            startup_out: &mut st,
+            total_out: &mut tot,
+        });
         assert!(tot > st && st > 10.0);
-        let _w = sift_rs_agg_choose_workers(
-            &cin, &params, 0.5, false, false, 10.0, 4, &mut st, &mut tot,
-        );
+        let _w = sift_rs_agg_choose_workers(SiftRsAggChooseWorkersArgs {
+            inputs: &cin,
+            params: &params,
+            selectivity: 0.5,
+            is_preagg: false,
+            is_streaming: false,
+            fixed_cost: 10.0,
+            max_workers: 4,
+            startup_out: &mut st,
+            total_out: &mut tot,
+        });
 
         // Cardinality & range-join
         let cs = SiftColCardStats {
@@ -332,7 +350,8 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
             npayload: 0,
             has_uncovered: false,
         };
-        let mut est = MaybeUninit::<SiftCardEst>::zeroed().assume_init();
+        let mut est =
+            core::mem::MaybeUninit::new(<SiftCardEst as FromZeros>::new_zeroed()).assume_init();
         sift_rs_card_estimate(&sv, &q, &mut est);
         assert!(est.est_rows > 500.0 && est.est_rows < 2000.0);
         let mut kept = [false; 1];
@@ -396,7 +415,7 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
 
         // Scope parse
         let mut parsed = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         assert_eq!(
             sift_rs_scope_parse(
                 c"tenant: acc_id -> mems(acc_id, tid) cols(a, b) max_multiplicity(50)".as_ptr(),
@@ -406,7 +425,8 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
             SiftStatus::Ok
         );
         assert_eq!(sift_rs_scope_parsed_len(parsed), 1);
-        let mut svw = MaybeUninit::<SiftRsScopeSpecView>::zeroed().assume_init();
+        let mut svw = core::mem::MaybeUninit::new(<SiftRsScopeSpecView as FromZeros>::new_zeroed())
+            .assume_init();
         assert!(sift_rs_scope_parsed_get(parsed, 0, &mut svw));
         assert_eq!(CStr::from_ptr(svw.key_name).to_str().unwrap(), "tenant");
         assert_eq!(svw.ncols, 2);

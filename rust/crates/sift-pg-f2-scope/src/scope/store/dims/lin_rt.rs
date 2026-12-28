@@ -15,11 +15,13 @@ use crate::scope::store::cfg::structs::{
 };
 use crate::scope::store::dims::p1::{CSiftDimCand, CSiftScopeDimPlan};
 use crate::scope::store::dims::slot_ent::DimColMetaFfi;
-use crate::scope::store::hooks_exec::sift_rs_f2b_dims_from_p1_select;
+use crate::scope::store::hooks_exec::{
+    SiftRsF2bDimsFromP1SelectArgs, sift_rs_f2b_dims_from_p1_select,
+};
 use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftLineageGranMap};
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_cdict_intern, sift_pg_col_def_is_present, sift_pg_dims_finalize,
-    sift_pg_dims_hold_leaf, sift_pg_dims_reset, sift_pg_mpost_build_layout,
+    SiftPgMpostBuildLayoutArgs, sift_pg_cdict_intern, sift_pg_col_def_is_present,
+    sift_pg_dims_finalize, sift_pg_dims_hold_leaf, sift_pg_dims_reset, sift_pg_mpost_build_layout,
 };
 use crate::scope::store::pg_leaf::{sift_f2b_hook_bytes_read, sift_pg_invariant_fail};
 use crate::scope::store::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog};
@@ -30,6 +32,7 @@ use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::col::SIFT_COLK_SCALAR;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 const SIFT_SCOPE_LAYOUT_DIMS: usize = 8;
 const SIFT_SCOPE_LAYOUT_ROLLUPS: usize = 4;
 const SIFT_SCOPE_LAYOUT_FLAGS: usize = 3;
@@ -267,15 +270,27 @@ pub(crate) unsafe fn sift_f2b_hook_dims_finalize_apply(
         sift_pg_spec_shape(spec_ptr, cfg_ptr);
     }
 }
+pub(crate) struct SiftF2bHookDimsFromP1RunArgs<'a0, 'a1> {
+    pub(crate) st_ptr: *const sift_pg_table::types::CSiftF2Store,
+    pub(crate) cd_ptr: *const c_void,
+    pub(crate) cfg_ptr: *mut c_void,
+    pub(crate) excl_leaf: i32,
+    pub(crate) spec_ptr: *mut c_void,
+    pub(crate) plan: *mut CSiftScopeDimPlan,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
-    st_ptr: *const sift_pg_table::types::CSiftF2Store,
-    cd_ptr: *const c_void,
-    cfg_ptr: *mut c_void,
-    excl_leaf: i32,
-    spec_ptr: *mut c_void,
-    plan: *mut CSiftScopeDimPlan,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2bHookDimsFromP1RunArgs {
+        st_ptr,
+        cd_ptr,
+        cfg_ptr,
+        excl_leaf,
+        spec_ptr,
+        plan,
+        ok_out,
+        err,
+    }: SiftF2bHookDimsFromP1RunArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(sift_pg_dims_reset(cfg_ptr, spec_ptr, plan, err));
@@ -332,20 +347,22 @@ pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
                 ..DimColMetaFfi::default()
             });
         }
-        let mut raw = [core::mem::zeroed::<CSiftDimCand>(); SIFT_DIM_RAW_CAP];
+        let mut raw = [<CSiftDimCand as FromZeros>::new_zeroed(); SIFT_DIM_RAW_CAP];
         let mut nraw = 0u32;
         crate::try_status!(sift_rs_f2b_dims_from_p1_select(
-            cm.as_ptr(),
-            cd.scope_cols.cast(),
-            cd.non_null,
-            ncols as u32,
-            cd.total_rows,
-            cfg.member_leaf,
-            cfg.time_leaf,
-            excl_leaf,
-            raw.as_mut_ptr(),
-            &mut nraw,
-            err,
+            SiftRsF2bDimsFromP1SelectArgs {
+                cols: cm.as_ptr(),
+                p1_cols: cd.scope_cols.cast(),
+                non_null: cd.non_null,
+                ncols: ncols as u32,
+                total_rows: cd.total_rows,
+                member_leaf: cfg.member_leaf,
+                time_leaf: cfg.time_leaf,
+                excl_leaf,
+                out_cands: raw.as_mut_ptr(),
+                out_n: &mut nraw,
+                err
+            }
         ));
         sift_pg_dims_finalize(raw.as_mut_ptr(), nraw, cfg_ptr, spec_ptr, plan, ok_out, err)
     }

@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 fn encode_member_grans(
     dst: &mut Vec<u8>,
     run_tmp: &mut Vec<u8>,
@@ -337,6 +338,17 @@ pub(crate) unsafe fn collect_pids_vec(
         ids
     }
 }
+pub(crate) struct SiftRsF2aMpostFinishVerArgs {
+    pub(crate) out_sec: *mut SiftScopeSectionC,
+    pub(crate) err: *mut SiftErrBuf,
+}
+impl SiftRsF2aMpostFinishVerArgs {
+    #[inline(always)]
+    pub(crate) fn new(out_sec: *mut SiftScopeSectionC, err: *mut SiftErrBuf) -> Self {
+        Self { out_sec, err }
+    }
+}
+
 pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     a: *mut SiftMpostAccC,
     parts: *const SiftScopePartMapEntryC,
@@ -344,8 +356,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     nparts: u32,
     use_v2: bool,
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
-    out_sec: *mut SiftScopeSectionC,
-    err: *mut SiftErrBuf,
+    SiftRsF2aMpostFinishVerArgs { out_sec, err }: SiftRsF2aMpostFinishVerArgs,
 ) -> SiftStatus {
     unsafe {
         let ar = {
@@ -376,16 +387,12 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         } else {
             out_shared
         };
-        let mut w = core::mem::MaybeUninit::<SiftMpostWriterC>::zeroed();
+        let mut w: SiftMpostWriterC = FromZeros::new_zeroed();
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(sift_rs_f2a_mpost_mw_init(
-            w.as_mut_ptr(),
-            mcxt,
-            out_limit,
-            budget,
-            err
+            &raw mut w, mcxt, out_limit, budget, err
         ));
-        let w = w.assume_init_mut();
+        let w = &mut w;
         w.use_v2 = use_v2;
         let mut grans: Vec<u32> = Vec::with_capacity(64);
         let mut ri = 0u64;
@@ -495,18 +502,38 @@ pub unsafe fn sift_rs_f2a_mpost_finish(
 ) -> SiftStatus {
     unsafe {
         let v2 = sift_f2a_mpost_write_v2();
-        sift_rs_f2a_mpost_finish_ver(a, parts, part_ids, nparts, v2, out_pool, out_sec, err)
+        sift_rs_f2a_mpost_finish_ver(
+            a,
+            parts,
+            part_ids,
+            nparts,
+            v2,
+            out_pool,
+            SiftRsF2aMpostFinishVerArgs { out_sec, err },
+        )
     }
 }
+pub(crate) struct SiftRsF2aMpostFinishSourceArgs {
+    pub(crate) a: *mut SiftMpostAccC,
+    pub(crate) src: *const c_void,
+    pub(crate) parts: *const SiftScopePartMapEntryC,
+    pub(crate) part_ids: *const u64,
+    pub(crate) nparts: u32,
+    pub(crate) out_pool: *mut crate::cube::abi::SiftScopePoolC,
+    pub(crate) out_sec: *mut SiftScopeSectionC,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
-    a: *mut SiftMpostAccC,
-    src: *const c_void,
-    parts: *const SiftScopePartMapEntryC,
-    part_ids: *const u64,
-    nparts: u32,
-    out_pool: *mut crate::cube::abi::SiftScopePoolC,
-    out_sec: *mut SiftScopeSectionC,
-    err: *mut SiftErrBuf,
+    SiftRsF2aMpostFinishSourceArgs {
+        a,
+        src,
+        parts,
+        part_ids,
+        nparts,
+        out_pool,
+        out_sec,
+        err,
+    }: SiftRsF2aMpostFinishSourceArgs,
 ) -> SiftStatus {
     unsafe {
         let (mut sparts, mut sowners, mut snparts) = (ptr::null_mut(), ptr::null_mut(), 0u32);

@@ -29,7 +29,7 @@ pub fn sift_rs_ring_test_count() -> c_int {
     let guard = RING_TRACKER
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    guard.len() as c_int
+    guard.len() as i32
 }
 pub unsafe fn sift_rs_ring_test_get(
     idx: c_int,

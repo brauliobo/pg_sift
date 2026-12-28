@@ -40,6 +40,7 @@ pub struct CArrayLayout {
     pub lengths: *const u32,
     pub offsets: *const u32,
 }
+sift_pg_base::from_zeros!(CArrayLayout);
 /// C-ABI mirror of `SiftCTest` (144 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -129,6 +130,7 @@ pub struct CGranVecCursor {
     pub batch_p: *mut *const c_char,
     pub batch_len: *mut u32,
 }
+sift_pg_base::from_zeros!(CGranVecCursor);
 /// Exact C-ABI mirror of `SiftColDef` (`src/col/api/leaf.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -196,6 +198,7 @@ pub struct SiftVec {
     pub typbyval: bool,
     pub _pad1: u8,
 }
+sift_pg_base::from_zeros!(SiftVec);
 pub use SiftVec as CSiftVec;
 /// C-ABI mirror of `SiftStrMemo` (336 bytes).
 #[repr(C)]

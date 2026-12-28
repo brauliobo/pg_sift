@@ -315,7 +315,7 @@ pub fn star_keys(
         }
         fl = pg::bms_add_member(fl, i64::from(att[i]))?;
     }
-    unsafe { *count.cast::<c_int>() = no as c_int };
+    unsafe { *count.cast::<c_int>() = no as i32 };
     let nfl = crate::plan::host::client::bitmap(fl.cast()).count();
     invoke::void_ptr_u32(sift_agg_star_set_key_filters as *mut c_void, state, nfl)?;
     let result = out;

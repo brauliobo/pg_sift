@@ -61,7 +61,7 @@ pub(crate) fn chunk_rank_advance_impl(
                     8,
                 );
             }
-            *cur_rank += w.count_ones() as c_int;
+            *cur_rank += w.count_ones() as i32;
             *cur_word += 1;
         }
         if rem == 0 {
@@ -77,7 +77,7 @@ pub(crate) fn chunk_rank_advance_impl(
                 avail,
             );
         }
-        *cur_rank + (tail & ((1u64 << rem) - 1)).count_ones() as c_int
+        *cur_rank + (tail & ((1u64 << rem) - 1)).count_ones() as i32
     }
 }
 pub(crate) fn chunk_rank_impl(c: &CChunk, row: c_int) -> c_int {
@@ -104,7 +104,7 @@ fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: *mut u16, cap: u16) -> u16 {
         let mut words = [0u64; SIFT_VEC_WORDS];
         let mut base = 0;
         while base < nrows {
-            let chunk = (nrows - base).min(SIFT_VEC_LEN as c_int) as u16;
+            let chunk = (nrows - base).min(SIFT_VEC_LEN as i32) as u16;
             let nw = ((chunk as usize) + 63) >> 6;
             words[nw - 1] = 0;
             let copy_bytes = ((chunk as usize) + 7) >> 3;
@@ -124,7 +124,7 @@ fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: *mut u16, cap: u16) -> u16 {
                 *out.add(n as usize) = (base as u16) + t;
                 n += 1;
             }
-            base += SIFT_VEC_LEN as c_int;
+            base += SIFT_VEC_LEN as i32;
         }
         n
     }
@@ -171,7 +171,7 @@ pub(super) fn chunk_nonnull_rows_impl(
             return Ok(rf.nnonnull as u16);
         }
         if (rf.enc & SIFT_ENC_NULL_SPARSE) != 0 {
-            let (nnull, mut i, mut n) = (nrows - rf.nnonnull as c_int, 0, 0u16);
+            let (nnull, mut i, mut n) = (nrows - rf.nnonnull as i32, 0, 0u16);
             for r in 0..nrows {
                 let null_row = if i < nnull {
                     let mut rb = [0u8; 2];
@@ -271,7 +271,7 @@ pub(super) fn values_hold(c: &CChunk, k0: i64, k1: i64) -> Result<c_int, SiftErr
             c.nnonnull
         )));
     }
-    Ok((k1 - k0) as c_int)
+    Ok((k1 - k0) as i32)
 }
 pub(crate) fn cc_blob_open_impl(
     p: *const c_char,
@@ -438,7 +438,7 @@ pub(crate) fn chunk_ints_sel_impl(
         }
         for (i, &ix) in opt_slice(idx, m as usize).iter().enumerate() {
             values_hold(c, ix as i64, ix as i64 + 1)?;
-            chunk_ints_impl(c, ix as c_int, ix as c_int + 1, out.add(i))?;
+            chunk_ints_impl(c, ix as i32, ix as i32 + 1, out.add(i))?;
         }
         Ok(())
     }
@@ -556,7 +556,7 @@ pub(crate) fn chunk_f8_sel_impl(
             _ => {
                 for (i, &ix) in opt_slice(idx, m as usize).iter().enumerate() {
                     values_hold(c, ix as i64, ix as i64 + 1)?;
-                    chunk_f8_impl(c, ix as c_int, ix as c_int + 1, out.add(i))?;
+                    chunk_f8_impl(c, ix as i32, ix as i32 + 1, out.add(i))?;
                 }
                 Ok(())
             }

@@ -36,25 +36,25 @@ pub unsafe fn sift_agg_scope_map_rel_fn(
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
         let (mut col, mut is_text) = (0i32, false);
-        ok = fn_rel_path(
+        ok = fn_rel_path(crate::plan::scope::lookup_map::map_each::FnRelPathArgs {
             root,
             rel,
             p,
             allow_join,
-            false,
-            if col_out.is_null() {
+            want_recordset: false,
+            col_out: if col_out.is_null() {
                 None
             } else {
                 Some(&mut col)
             },
-            if is_text_out.is_null() {
+            is_text_out: if is_text_out.is_null() {
                 None
             } else {
                 Some(&mut is_text)
             },
-            None,
-            None,
-        )?;
+            path_out: None,
+            rtf_out: None,
+        })?;
         if ok {
             unsafe {
                 write_opt(col_out, col);
@@ -165,10 +165,10 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
                     if !static_inj {
                         break;
                     }
-                    let ri = list_nth((plan.spec.map_slot_vals) as usize as u64, i as c_int)?
-                        as usize as *mut c_void;
+                    let ri = list_nth((plan.spec.map_slot_vals) as usize as u64, i as i32)? as usize
+                        as *mut c_void;
                     for j in 0..i {
-                        let rj = list_nth((plan.spec.map_slot_vals) as usize as u64, j as c_int)?
+                        let rj = list_nth((plan.spec.map_slot_vals) as usize as u64, j as i32)?
                             as usize as *mut c_void;
                         if const_lists_equal(ri, rj)? {
                             static_inj = false;
@@ -192,21 +192,23 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
                 }
             }
             let whole = sift_agg_scope_windows_whole_units(p);
-            if let Some(need_id) = finalize_map_each(
-                plan.spec.naggs,
-                plan.has_map_distinct_ent,
-                plan.layout.has_entity_month,
-                plan.spec.by_member,
-                plan.spec.has_dim_usage,
-                plan.layout.has_em_day_masks,
-                plan.spec.nmap_active,
-                plan.spec.map_slots[0],
-                d1m,
-                whole,
-                plan.has_map_distinct_id,
-                static_inj,
-                has_map_lookup,
-            ) {
+            if let Some(need_id) =
+                finalize_map_each(sift_scope_plan::map_each::FinalizeMapEachArgs {
+                    naggs: plan.spec.naggs,
+                    has_map_distinct_ent: plan.has_map_distinct_ent,
+                    has_entity_month: plan.layout.has_entity_month,
+                    by_member: plan.spec.by_member,
+                    has_dim_usage: plan.spec.has_dim_usage,
+                    has_em_day_masks: plan.layout.has_em_day_masks,
+                    nmap_active: plan.spec.nmap_active,
+                    slot0: plan.spec.map_slots[0],
+                    d1m,
+                    windows_whole_units: whole,
+                    has_map_distinct_id: plan.has_map_distinct_id,
+                    static_inj,
+                    has_map_lookup,
+                })
+            {
                 if need_id {
                     plan.spec.map_distinct_id = true;
                 }

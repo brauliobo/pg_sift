@@ -108,15 +108,28 @@ pub unsafe fn sift_r3_val_file_close(fd: c_int) {
     let mut r = SiftF2BlReq::default().with_i32s([4, 1, fd]);
     unsafe { bl_fast(1, &mut r) };
 }
+#[derive(Debug)]
+pub struct SiftR3ValFillVmWindowTryArgs<'a0, 'a1, 'a2> {
+    pub heap: *mut HostRel,
+    pub vm_buf: &'a0 mut c_int,
+    pub nblocks: u32,
+    pub start: u32,
+    pub count: u32,
+    pub words: *mut u64,
+    pub selected_add: &'a1 mut u32,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_val_fill_vm_window_try(
-    heap: *mut HostRel,
-    vm_buf: &mut c_int,
-    nblocks: u32,
-    start: u32,
-    count: u32,
-    words: *mut u64,
-    selected_add: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftR3ValFillVmWindowTryArgs {
+        heap,
+        vm_buf,
+        nblocks,
+        start,
+        count,
+        words,
+        selected_add,
+        err,
+    }: SiftR3ValFillVmWindowTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -176,22 +189,40 @@ pub unsafe fn sift_r3_val_scan_ctx_end(
         .ptrs((slot, moves, scan));
     unsafe { bl_fast(1, &mut r) };
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3ValScanTidrangeTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub snap: *mut sift_abi::HostSnap,
+    pub moves: *mut c_void,
+    pub scan_io: &'a0 mut *mut c_void,
+    pub slot: *mut sift_abi::HostSlot,
+    pub build_snap: *mut c_void,
+    pub lo_blk: u32,
+    pub hi_blk: u32,
+    pub mode: c_int,
+    pub arg: *mut c_void,
+    pub scanned: &'a1 mut u64,
+    pub cont_out: &'a2 mut bool,
+    pub err: &'a3 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_val_scan_tidrange_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    moves: *mut c_void,
-    scan_io: &mut *mut c_void,
-    slot: *mut sift_abi::HostSlot,
-    build_snap: *mut c_void,
-    lo_blk: u32,
-    hi_blk: u32,
-    mode: c_int,
-    arg: *mut c_void,
-    scanned: &mut u64,
-    cont_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3ValScanTidrangeTryArgs {
+        heap,
+        index,
+        snap,
+        moves,
+        scan_io,
+        slot,
+        build_snap,
+        lo_blk,
+        hi_blk,
+        mode,
+        arg,
+        scanned,
+        cont_out,
+        err,
+    }: SiftR3ValScanTidrangeTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *cont_out = true;
@@ -514,19 +545,34 @@ pub unsafe fn sift_r3_val_snapshot_usage(buf_out: *mut u8, wal_out: *mut u8) {
         .ptrs((buf_out, wal_out));
     unsafe { bl_fast(1, &mut r) };
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3ValLogDoneArgs<'a0, 'a1> {
+    pub heap: *mut HostRel,
+    pub blocks_before: u64,
+    pub worker_blocks: u64,
+    pub plan: &'a0 CValidationPlan,
+    pub workers: c_int,
+    pub reserved: usize,
+    pub budget: usize,
+    pub buf_before: *const u8,
+    pub wal_before: *const u8,
+    pub spill: c_int,
+    pub state: &'a1 CValidateIndexState,
+}
 pub unsafe fn sift_r3_val_log_done(
-    heap: *mut HostRel,
-    blocks_before: u64,
-    worker_blocks: u64,
-    plan: &CValidationPlan,
-    workers: c_int,
-    reserved: usize,
-    budget: usize,
-    buf_before: *const u8,
-    wal_before: *const u8,
-    spill: c_int,
-    state: &CValidateIndexState,
+    SiftR3ValLogDoneArgs {
+        heap,
+        blocks_before,
+        worker_blocks,
+        plan,
+        workers,
+        reserved,
+        budget,
+        buf_before,
+        wal_before,
+        spill,
+        state,
+    }: SiftR3ValLogDoneArgs<'_, '_>,
 ) {
     unsafe {
         let mut cur_buf = [0u8; 256];

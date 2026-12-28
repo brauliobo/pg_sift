@@ -75,11 +75,11 @@ pg_function!(opfamily(datatype: u64, am: u64) -> u64 =>
 pg_function!(op_strategy(oid: u64, family: u64) -> i64 =>
     i64::from(get_op_opfamily_strategy(oid as u32, family as u32)));
 pg_function!(selectivity(root: *mut sift_abi::HostPlannerInfo, clauses: *mut sift_abi::PgList, relid: u64) -> f64 =>
-    clauselist_selectivity(root, clauses, relid as c_int, pg_layout().join_inner, ptr::null_mut()));
+    clauselist_selectivity(root, clauses, relid as i32, pg_layout().join_inner, ptr::null_mut()));
 pg_function!(array_length(root: *mut sift_abi::HostPlannerInfo, expr: *mut sift_abi::PgNode) -> f64 => estimate_array_length(root, expr));
 pg_function!(promotable(clause: *mut sift_abi::PgNode, rel: *mut sift_abi::HostRelOptInfo) -> bool =>
     restriction_is_securely_promotable(clause, rel));
-pg_function!(serves(index: u64, oid: u64) -> bool =>
+pg_function!(safe serves(index: u64, oid: u64) -> bool =>
     crate::index_access::funcs::sift_index_serves(index as u32, oid as u32));
 pg_function!(has_vars(node: *mut sift_abi::PgNode) -> bool => contain_var_clause(node) || contain_volatile_functions(node));
 pg_function!(expr_type(node: *mut sift_abi::PgNode) -> u64 => u64::from(exprType(node)));
@@ -167,7 +167,7 @@ pub(super) fn estimate_src(
             let mut est = CSiftEstimate::default();
             let (mut rc, mut sc) = (0.0f64, 0.0f64);
             let idx = index_open(idx_oid, ACCESS_SHARE_LOCK);
-            sift_estimate_cached_src(idx, srcs, nq as c_int, &mut est);
+            sift_estimate_cached_src(idx, srcs, nq as i32, &mut est);
             index_close(idx, ACCESS_SHARE_LOCK);
             get_tablespace_page_costs(spc_oid, &mut rc, &mut sc);
             result.seq_cost = (sc * 1e6) as u64;
@@ -215,7 +215,7 @@ pub(super) fn corpus_stats(oid: u64) -> Result<CorpusStats, SiftError> {
     })
 }
 pub(super) fn divisor(workers: i64) -> Result<f64, SiftError> {
-    pg_try(|| crate::bm25::sift_par_divisor(workers as c_int))
+    pg_try(|| crate::bm25::sift_par_divisor(workers as i32))
 }
 pub(super) fn add_plan(
     rel: *mut sift_abi::HostRelOptInfo,
@@ -233,7 +233,7 @@ pub(super) fn add_plan(
 pg_function!(groups(root: *mut sift_abi::HostPlannerInfo, exprs: *mut sift_abi::PgList, rows: f64) -> f64 =>
     clamp_row_est(estimate_num_groups(root.cast(), exprs.cast(), rows, ptr::null_mut(), ptr::null_mut())));
 pg_function!(actual_clauses(clauses: *mut sift_abi::PgList) -> *mut sift_abi::PgNode => extract_actual_clauses(clauses, false));
-pg_function!(sift_table(oid: u64) -> bool => sift_relid_is_sift_table(oid as u32));
+pg_function!(safe sift_table(oid: u64) -> bool => sift_relid_is_sift_table(oid as u32));
 pub(super) fn append_target(
     targets: *mut sift_abi::PgList,
     expr: *mut sift_abi::PgNode,
@@ -252,15 +252,19 @@ pub(super) fn append_target(
 }
 pub(super) fn score_error(relid: u64, kind: i64) -> Result<(), SiftError> {
     if kind == 0 {
-        return host_status!(bm25a_ereport_try, 1, c"sift.score() is not available in the RETURNING of MERGE".as_ptr(), ptr::null(), c"Select the score in a subquery or a WITH query of the statement, and change the rows it returns by key.".as_ptr());
+        return unsafe {
+            host_status!(bm25a_ereport_try, 1, c"sift.score() is not available in the RETURNING of MERGE".as_ptr(), ptr::null(), c"Select the score in a subquery or a WITH query of the statement, and change the rows it returns by key.".as_ptr())
+        };
     } else if kind == 1 {
-        return host_status!(
-            bm25a_ereport_try,
-            1,
-            c"sift.max_score() is not available through a partitioned table".as_ptr(),
-            ptr::null(),
-            c"Call it on one partition, or use sift.score().".as_ptr()
-        );
+        return unsafe {
+            host_status!(
+                bm25a_ereport_try,
+                1,
+                c"sift.max_score() is not available through a partitioned table".as_ptr(),
+                ptr::null(),
+                c"Call it on one partition, or use sift.score().".as_ptr()
+            )
+        };
     }
     let relid = relid as u32;
     let rname = pg_try(|| unsafe { get_rel_name(relid) })?;
@@ -269,14 +273,16 @@ pub(super) fn score_error(relid: u64, kind: i64) -> Result<(), SiftError> {
         "sift.max_score() is not available on \"{name_s}\" while row-level security or a security barrier view applies"
     ))
     .unwrap_or_default();
-    host_status!(
-        bm25a_ereport_try,
-        1,
-        msg.as_ptr(),
-        c"It is the best score of all the matches, the rows that the policy hides included."
-            .as_ptr(),
-        c"Use sift.score(), which is that of a row the role may see.".as_ptr()
-    )
+    unsafe {
+        host_status!(
+            bm25a_ereport_try,
+            1,
+            msg.as_ptr(),
+            c"It is the best score of all the matches, the rows that the policy hides included."
+                .as_ptr(),
+            c"Use sift.score(), which is that of a row the role may see.".as_ptr()
+        )
+    }
 }
 pub(super) fn touches_sift(root: *mut sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
     pg_try(|| crate::bm25::sift_query_touches_sift(root))

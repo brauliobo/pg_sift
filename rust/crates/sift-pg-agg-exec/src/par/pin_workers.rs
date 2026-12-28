@@ -34,6 +34,7 @@ use sift_agg_exec::par::exec::extract_active_u16;
 use sift_agg_exec::par::threads_pack::prep_ts_bin_slice;
 pub use sift_pg_base::abi::agg_types::SIFT_PIN_ACTIVE_WORDS;
 use sift_pg_base::abi::consts::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -54,6 +55,7 @@ pub struct CSiftTsShapeFull {
     pub ncols: c_int,
     pub gs: CSiftParGroupSpec,
 }
+sift_pg_base::from_zeros!(CSiftTsShapeFull);
 /// C-ABI mirror of `SiftUnSlot` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -108,7 +110,7 @@ pub unsafe extern "C" fn sift_par_star_shape(
         {
             return false;
         }
-        let nd = x.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
+        let nd = x.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
         for d in 0..nd {
             let m = x.dim[d].mode;
             if (m != SAGG_J_INNER_EQUI && m != SAGG_J_LEFT_EQUI) || !x.on[d].is_null() {
@@ -190,7 +192,7 @@ fn ts_add_leaf(leaves: &mut [c_int], nleaves: &mut c_int, lf: c_int) -> c_int {
     let n = (*nleaves).max(0) as usize;
     for (i, &v) in leaves.iter().enumerate().take(n) {
         if v == lf {
-            return i as c_int;
+            return i as i32;
         }
     }
     if n >= leaves.len() {
@@ -198,7 +200,7 @@ fn ts_add_leaf(leaves: &mut [c_int], nleaves: &mut c_int, lf: c_int) -> c_int {
     }
     leaves[n] = lf;
     *nleaves += 1;
-    n as c_int
+    n as i32
 }
 pub unsafe fn sift_rs_par_ts_shape(
     sp: *const CSiftAggSpec,
@@ -215,10 +217,9 @@ pub unsafe fn sift_rs_par_ts_shape(
         *nleaves_out = 0;
         let s = &*sp;
         let max_keys =
-            sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64)
-                as c_int;
+            sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
         let max_sums =
-            sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as c_int;
+            sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         if s.is_table
             || s.nparts != 0
             || !s.ext.is_null()
@@ -322,18 +323,10 @@ pub unsafe fn sift_rs_par_ts_shape(
     }
 }
 pub unsafe fn sift_agg_tseries_wanted(sp: *const CSiftAggSpec) -> bool {
-    let mut sh = core::mem::MaybeUninit::<CSiftTsShapeFull>::zeroed();
+    let mut sh: CSiftTsShapeFull = FromZeros::new_zeroed();
     let mut leaves = [0; SIFT_TS_LEAVES_MAX];
     let mut nl: c_int = 0;
-    unsafe {
-        sift_rs_par_ts_shape(
-            sp,
-            ptr::null(),
-            sh.as_mut_ptr(),
-            leaves.as_mut_ptr(),
-            &mut nl,
-        )
-    }
+    unsafe { sift_rs_par_ts_shape(sp, ptr::null(), &raw mut sh, leaves.as_mut_ptr(), &mut nl) }
 }
 pub unsafe fn sift_agg_pin_wanted(sp: *const CSiftAggSpec) -> bool {
     if sp.is_null() {
@@ -347,15 +340,28 @@ pub unsafe fn sift_agg_pin_wanted(sp: *const CSiftAggSpec) -> bool {
             && sift_rs_pin_fit_threads(2usize << 20, sift_par_pool_threads()) >= 2
     }
 }
+#[derive(Debug)]
+pub struct SiftAggPinSlotColsArgs {
+    pub sl: *const c_void,
+    pub a: *mut CSiftArena,
+    pub err: *mut CSiftErr,
+    pub leaf: *const c_int,
+    pub nleaves: c_int,
+    pub col: *mut CSiftParCol,
+    pub active_out: *mut *mut u64,
+    pub nact_out: *mut u32,
+}
 pub unsafe fn sift_agg_pin_slot_cols(
-    sl: *const c_void,
-    a: *mut CSiftArena,
-    err: *mut CSiftErr,
-    leaf: *const c_int,
-    nleaves: c_int,
-    col: *mut CSiftParCol,
-    active_out: *mut *mut u64,
-    nact_out: *mut u32,
+    SiftAggPinSlotColsArgs {
+        sl,
+        a,
+        err,
+        leaf,
+        nleaves,
+        col,
+        active_out,
+        nact_out,
+    }: SiftAggPinSlotColsArgs,
 ) -> bool {
     unsafe {
         let memo = sift_pin_memo_new(a.cast());
@@ -382,9 +388,9 @@ pub unsafe fn sift_agg_pin_slot_cols(
             let rows_s = slice::from_raw_parts_mut(rows, nact as usize);
             let _ = extract_active_u16(n, act_s, rows_s);
         }
-        let nrows_arg = if rows.is_null() { 0 } else { nact as c_int };
+        let nrows_arg = if rows.is_null() { 0 } else { nact as i32 };
         for i in 0..(nleaves.max(0) as usize) {
-            let mut cv = core::mem::MaybeUninit::<CColView>::zeroed();
+            let mut cv: CColView = FromZeros::new_zeroed();
             if !sift_pin_slot_view_a(
                 sl,
                 a.cast(),
@@ -394,11 +400,11 @@ pub unsafe fn sift_agg_pin_slot_cols(
                 false,
                 rows,
                 nrows_arg,
-                cv.as_mut_ptr().cast(),
+                (&raw mut cv).cast(),
             ) {
                 return false;
             }
-            let cv_val = cv.assume_init();
+            let cv_val = cv;
             *col.add(i) = CSiftParCol {
                 v: cv_val.i,
                 isnull: cv_val.isnull.cast::<bool>(),
@@ -422,23 +428,23 @@ pub unsafe fn sift_rs_par_ts_fill(
             isnull: ptr::null(),
         }; SIFT_TS_LEAVES_MAX + SIFT_PAR_GROUP_MAX_KEYS];
         let (mut act, mut na) = (ptr::null_mut(), 0u32);
-        if !sift_agg_pin_slot_cols(
+        if !sift_agg_pin_slot_cols(SiftAggPinSlotColsArgs {
             sl,
-            sc,
+            a: sc,
             err,
-            leaves,
+            leaf: leaves,
             nleaves,
-            col.as_mut_ptr(),
-            &mut act,
-            &mut na,
-        ) {
+            col: col.as_mut_ptr(),
+            active_out: &mut act,
+            nact_out: &mut na,
+        }) {
             return false;
         }
         if na == 0 {
             return true;
         }
         let orig = &*base_sh;
-        let nrows = sift_pin_slot_nrows(sl) as c_int;
+        let nrows = sift_pin_slot_nrows(sl) as i32;
         let mut need_date = false;
         for j in 0..(orig.nk.max(0) as usize) {
             let k = &orig.key[j];
@@ -512,7 +518,7 @@ pub unsafe fn sift_rs_par_ts_fill(
                 v: bins,
                 isnull: c.isnull,
             };
-            sh.key[j].at = nc as c_int;
+            sh.key[j].at = nc as i32;
             sh.key[j].binned = false;
             nc += 1;
         }

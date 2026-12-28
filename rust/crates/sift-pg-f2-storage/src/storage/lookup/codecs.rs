@@ -14,10 +14,12 @@ use crate::f2::storage::lookup::raw_map::{
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::f2::storage::preagg::v2_add::{
-    sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow, sift_rs_preagg_v2_remap_images,
-    sift_rs_preagg_v2_skip_granule,
+    SiftRsPreaggV2AddSelectedArgs, sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow,
+    sift_rs_preagg_v2_remap_images, sift_rs_preagg_v2_skip_granule,
 };
-use crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_copy_granule;
+use crate::f2::storage::preagg::v2_join::{
+    SiftRsPreaggV2CopyGranuleArgs, sift_rs_preagg_v2_copy_granule,
+};
 use crate::f2::storage::preagg::v2_stage::{
     CPreaggBudget, CPreaggBuild, sift_preagg_v2_rank_leaves, sift_rs_preagg_v2_finish_ng,
 };
@@ -33,7 +35,7 @@ use crate::host::{
     sift_format_version,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::SIFT_COLTAG_JNULL;
@@ -46,6 +48,7 @@ use sift_f2_part::lookup::raw_cube::{assemble_raw_cube_section, deduplicate_raw_
 use sift_f2_part::lookup::{RawCubeShape, SIFT_DERIVED_LEAF_BASE};
 use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn copy_hdr_and_dicts<H, T>(
     sec: *const c_void,
     h: *mut H,
@@ -223,9 +226,9 @@ pub(crate) unsafe fn sift_lookup_raw_eligible(
             {
                 return false;
             }
-            let mut tmp = MaybeUninit::<SiftPreaggCubeDesc>::zeroed();
-            let mut m = MaybeUninit::<CRawCubeMap>::zeroed();
-            if !sift_raw_cube_map_build(cd, h.cast(), pr.ncols, tmp.as_mut_ptr(), m.as_mut_ptr()) {
+            let mut tmp: SiftPreaggCubeDesc = FromZeros::new_zeroed();
+            let mut m: CRawCubeMap = FromZeros::new_zeroed();
+            if !sift_raw_cube_map_build(cd, h.cast(), pr.ncols, &raw mut tmp, &raw mut m) {
                 return false;
             }
         }
@@ -260,8 +263,8 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
         (*rc).raw_plan.ncols = opr.ncols + n_raw;
         (*rc).raw_plan.ncubes = 0;
         (*rc).raw_plan.exempt = 0;
-        let mut cands = MaybeUninit::<[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES]>::zeroed();
-        let cands_ptr = cands.as_mut_ptr().cast::<SiftPreaggCubeDesc>();
+        let mut cands: [SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES] = FromZeros::new_zeroed();
+        let cands_ptr = (&raw mut cands).cast::<SiftPreaggCubeDesc>();
         let nc = opr.ncubes as usize;
         for k in 0..nc {
             let _ = sift_raw_cube_map_build(
@@ -305,7 +308,7 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
                     ex_mask |= 1u64 << j;
                 }
             }
-            (*rc).raw_plan.ncubes = kept.len() as c_int;
+            (*rc).raw_plan.ncubes = kept.len() as i32;
             (*rc).raw_plan.exempt = ex_mask;
         }
         (*rc).dict_cb = PgMcxtCallback {
@@ -463,16 +466,16 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             pg_global::result(|| sift_rs_preagg_v2_grow(pa, g + 1));
             let mut add_ok = false;
             pg_global::result(|| {
-                sift_rs_preagg_v2_add_selected(
-                    pa,
+                sift_rs_preagg_v2_add_selected(SiftRsPreaggV2AddSelectedArgs {
+                    b: pa,
                     g,
-                    all,
+                    cols: all,
                     nrows,
-                    adict,
+                    dicts: adict,
                     selected,
-                    bytes,
-                    &mut add_ok,
-                )
+                    granule_bytes: bytes,
+                    out_all: &mut add_ok,
+                })
             });
             ok = add_ok;
         }
@@ -589,18 +592,18 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
         let sv = &raw const (*rc).source_view;
         let pa_sec = (*rcp).pa_sec;
         pg_global::result(|| {
-            sift_rs_preagg_v2_copy_granule(
-                pa,
-                rel,
-                sv,
-                pa_sec,
-                g,
-                slot,
+            sift_rs_preagg_v2_copy_granule(SiftRsPreaggV2CopyGranuleArgs {
+                b: pa,
+                _rel: rel,
+                src: sv,
+                sec: pa_sec,
+                from: g,
+                to: slot,
                 gd,
-                Some(raw_copy_key),
-                (&raw mut ctx).cast(),
-                &mut ok,
-            )
+                map_key: Some(raw_copy_key),
+                arg: (&raw mut ctx).cast(),
+                out_complete: &mut ok,
+            })
         });
         if !ok {
             (*rc).skip = true;

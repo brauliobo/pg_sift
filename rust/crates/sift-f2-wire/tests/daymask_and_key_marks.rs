@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_f2_wire::daymask::*;
 use sift_f2_wire::key_marks::*;
 

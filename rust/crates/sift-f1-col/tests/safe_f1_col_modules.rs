@@ -1,7 +1,8 @@
 use sift_f1_col::f1_c_logic::{
-    MeasColsMut, MeasColsRef, RollupDimRef, float_net, hist_subtract_groups, merge_slice_room,
-    par_participants, rollup_find_finish, rollup_find_pop, rollup_is_done, rollup_subtract_tuples,
-    spool_dict_cap, spool_layer_gain_ok, spool_plan_chunk_rows,
+    HistSubtractGroupsArgs, MeasColsMut, MeasColsRef, RollupDimRef, RollupSubtractTuplesArgs,
+    float_net, hist_subtract_groups, merge_slice_room, par_participants, rollup_find_finish,
+    rollup_find_pop, rollup_is_done, rollup_subtract_tuples, spool_dict_cap, spool_layer_gain_ok,
+    spool_plan_chunk_rows,
 };
 use sift_f1_col::maint::DvMove;
 use sift_f1_col::maint_pick::{

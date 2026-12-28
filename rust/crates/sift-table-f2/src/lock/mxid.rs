@@ -329,7 +329,6 @@ pub enum HoldAddOutcome {
 }
 
 /// Adds `(cur_xid, cur_subxid)` in `mode` to `entry`, or returns `NeedGrow`.
-#[allow(clippy::too_many_arguments)]
 pub fn hold_add(
     entry: &mut RowLockEntry,
     mode: i32,

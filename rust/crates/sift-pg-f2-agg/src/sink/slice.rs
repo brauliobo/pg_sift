@@ -634,6 +634,6 @@ pub(crate) unsafe fn pull_index_payload_impl(
         }
         let gv = p.byte_add(OFF_GV);
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
-        sift_f2as_pg_gran_exc_payload(gv, gcx, leaf, at as c_int, len, err)
+        sift_f2as_pg_gran_exc_payload(gv, gcx, leaf, at as i32, len, err)
     }
 }

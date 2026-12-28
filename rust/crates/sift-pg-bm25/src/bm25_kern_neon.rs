@@ -104,7 +104,7 @@ unsafe extern "C" fn bm25_accum_neon(
             }
         }
     }
-    r as c_int
+    r as i32
 }
 #[inline(never)]
 unsafe extern "C" fn prune_gt_neon(

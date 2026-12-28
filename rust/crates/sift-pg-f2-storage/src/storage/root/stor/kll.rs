@@ -38,6 +38,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 /* ---- SQL entrypoint replacing `approx_quantile` ---- */
 pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -100,18 +101,18 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
                 let mut out_vals = vec![0.0f64; ps_vec.len().max(1)];
                 let mut exact = 0usize;
                 let mut mode: c_int = 0;
-                sift_rs_approx_quantile(
+                sift_rs_approx_quantile(sift_pg_col::f2::kll_sql::SiftRsApproxQuantileArgs {
                     relid,
-                    col_cstr,
-                    ps_vec.as_ptr(),
+                    col: col_cstr,
+                    ps: ps_vec.as_ptr(),
                     np,
-                    where_cstr,
+                    where_sql: where_cstr,
                     scalar,
                     ps_datum,
-                    out_vals.as_mut_ptr(),
-                    &mut exact,
-                    &mut mode,
-                )?;
+                    out_vals: out_vals.as_mut_ptr(),
+                    exact_out: &mut exact,
+                    mode_out: &mut mode,
+                })?;
                 if mode == 0 {
                     let mut nr = SiftF2StorReq::default().with_i32s([10, 3]).p(0, fcinfo);
                     st_op_res(1, &mut nr)?;
@@ -441,8 +442,9 @@ unsafe fn kll_parts_sketch(
             0u64
         };
         let old = sift_r3_mcxt_current();
-        let mut mem =
-            sift_pg_base::guard::host_out(core::mem::zeroed::<CMemTracker>(), |output, eb| {
+        let mut mem = sift_pg_base::guard::host_out(
+            <CMemTracker as FromZeros>::new_zeroed(),
+            |output, eb| {
                 sift_rs_r3_mem_init(
                     output,
                     c"kll sketch".as_ptr(),
@@ -453,7 +455,8 @@ unsafe fn kll_parts_sketch(
                     1,
                     eb,
                 )
-            })?;
+            },
+        )?;
         let read_cx = stor_mcxt_create(old, c"sift kll read".as_ptr(), 0)?;
         sift_r3_mcxt_switch(read_cx);
         let run = (|| -> Result<bool, SiftError> {
@@ -472,7 +475,7 @@ unsafe fn kll_parts_sketch(
                 }
             }
             let _vf = VisFree(vis.as_mut_ptr());
-            let mut xc = core::mem::zeroed::<CXidCache>();
+            let mut xc = <CXidCache as FromZeros>::new_zeroed();
             sift_xid_cache_init(&mut xc, snap.cast());
             let read = StructReadGuard::begin(idx)?;
             let mut walk = open_walk_from_read(idx, read.as_ref())?;
@@ -626,7 +629,7 @@ unsafe fn kll_parts_sketch(
                                 }
                             }
                         }
-                        let mut sec = core::mem::zeroed::<CSiftF2KllSec>();
+                        let mut sec = <CSiftF2KllSec as FromZeros>::new_zeroed();
                         if !patched
                             && sift_f2_kll_load(idx, part_p.cast(), &mut sec)
                             && sift_f2_kll_merge_col(&sec, leaf as u16, out)

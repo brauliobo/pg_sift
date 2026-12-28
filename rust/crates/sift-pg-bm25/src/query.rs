@@ -165,12 +165,12 @@ unsafe fn rust_node_to_c(
             for (i, t) in n.terms.iter().enumerate() {
                 let tp = host_pnstrdup(t)?;
                 *terms_ptr.add(i) = tp;
-                *termlens_ptr.add(i) = t.len() as c_int;
+                *termlens_ptr.add(i) = t.len() as i32;
             }
             if let Some(ref offs) = n.offs {
                 offs_ptr = alloc_c_slice::<c_int>(nt, false)?;
                 for (i, &o) in offs.iter().take(nt).enumerate() {
-                    *offs_ptr.add(i) = o as c_int;
+                    *offs_ptr.add(i) = o as i32;
                 }
             }
         }
@@ -189,8 +189,8 @@ unsafe fn rust_node_to_c(
         if analyzed && n.kind == QKind::Fuzzy && !n.text.is_empty() {
             let hl = first_char_len(&n.text, utf8);
             let tw = bytes_to_pg_wchars(&n.text[hl..], utf8);
-            headlen = hl as c_int;
-            ntail = tw.len() as c_int;
+            headlen = hl as i32;
+            ntail = tw.len() as i32;
             let alloc_n = tw.len() + 1;
             tail_ptr =
                 host_alloc_checked(ptr::null_mut(), alloc_n * core::mem::size_of::<u32>(), true)?
@@ -206,8 +206,8 @@ unsafe fn rust_node_to_c(
                 let mut eb = SiftErrBuf::default();
                 let st = sift_bm25_host_regex_compile(
                     text_ptr,
-                    n.text.len() as c_int,
-                    n.loc as c_int,
+                    n.text.len() as i32,
+                    n.loc as i32,
                     &mut re_ptr,
                     &mut nothing,
                     &mut eb,
@@ -220,19 +220,19 @@ unsafe fn rust_node_to_c(
         *raw = SiftQNode {
             kind: qkind_to_u32(n.kind),
             boost: n.boost,
-            loc: n.loc as c_int,
+            loc: n.loc as i32,
             fuzzy: c_int::from(n.fuzzy),
             text: text_ptr,
             textlen: if text_ptr.is_null() {
                 0
             } else {
-                n.text.len() as c_int
+                n.text.len() as i32
             },
-            nterms: n.terms.len() as c_int,
+            nterms: n.terms.len() as i32,
             terms: terms_ptr,
             termlens: termlens_ptr,
             offs: offs_ptr,
-            nchild: n.children.len() as c_int,
+            nchild: n.children.len() as i32,
             child: child_ptr,
             fieldname: fieldname_ptr,
             field: n.field,
@@ -257,7 +257,7 @@ unsafe fn rust_query_to_c(
         let root = rust_node_to_c(&q.root, q.analyzed, utf8, compiled_res)?;
         *cq = SiftQuery {
             root,
-            nleaves: q.nleaves as c_int,
+            nleaves: q.nleaves as i32,
             analyzed: q.analyzed,
             needs_recheck: q.needs_recheck,
         };
@@ -272,12 +272,11 @@ struct FfiAnalyzeHooks<'a> {
 impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
     fn tokenize(&mut self, _a: &Analyzer, text: &[u8]) -> Result<Vec<Token>, SiftError> {
         self.an
-            .check_fold_len(text.len() as c_int, &self.lim, false)?;
+            .check_fold_len(text.len() as i32, &self.lim, false)?;
         self.an.scan_tokens_checked(text)
     }
     fn fold(&mut self, a: &Analyzer, text: &[u8]) -> Result<Vec<u8>, SiftError> {
-        self.an
-            .check_fold_len(text.len() as c_int, &self.lim, true)?;
+        self.an.check_fold_len(text.len() as i32, &self.lim, true)?;
         Ok(a.analyze_fold(text))
     }
     fn validate_regex(&mut self, pat: &[u8], loc: usize) -> Result<bool, SiftError> {
@@ -290,8 +289,8 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
         let st = unsafe {
             sift_bm25_host_regex_compile(
                 nul.as_ptr().cast::<c_char>(),
-                pat.len() as c_int,
-                loc as c_int,
+                pat.len() as i32,
+                loc as i32,
                 &mut re_ptr,
                 &mut nothing,
                 &mut eb,
@@ -334,7 +333,9 @@ pub unsafe fn sift_rs_query_parse_any(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if srcs.is_null() || lens.is_null() || n <= 0 {
-            return Err(SiftError::invalid("sift_query_parse_any: invalid arguments"));
+            return Err(SiftError::invalid(
+                "sift_query_parse_any: invalid arguments",
+            ));
         }
         let qlim = query_lim_from_ptr(lim);
         let nu = n as usize;
@@ -463,7 +464,7 @@ pub unsafe fn sift_rs_query_weigh(
             weigh_fields_checked(&mut rust_raw, &fw, &qlim)?;
             let mut res = Vec::new();
             raw_q.root = rust_node_to_c(&rust_raw.root, false, utf8, &mut res)?;
-            raw_q.nleaves = rust_raw.nleaves as c_int;
+            raw_q.nleaves = rust_raw.nleaves as i32;
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -474,7 +475,8 @@ pub unsafe fn sift_rs_query_deparse(
     utf8: bool,
     out_str: &mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let cq = unsafe { q.as_ref() }.ok_or_else(|| SiftError::invalid("sift_query_deparse: null query"))?;
+    let cq = unsafe { q.as_ref() }
+        .ok_or_else(|| SiftError::invalid("sift_query_deparse: null query"))?;
 
     let rust_q = Query {
         root: unsafe { c_node_to_rust(cq.root) },

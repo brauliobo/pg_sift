@@ -185,20 +185,34 @@ pub fn find_unused_dim(leaves: &[u16], kinds: &[u8], used: u32, leaf: i32, kind:
     -1
 }
 
+#[derive(Debug)]
+pub struct MatchCompanionDimsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub base_flags: u8,
+    pub base_leaves: &'a0 [u16],
+    pub base_kinds: &'a1 [u8],
+    pub cand_flags: u8,
+    pub cand_leaves: &'a2 [u16],
+    pub cand_kinds: &'a3 [u8],
+    pub pcube_kind_mask: u8,
+    pub filter_phys: i32,
+    pub filter_kind: u8,
+    pub dim_map_out: &'a4 mut [i32],
+}
 /// Matches a companion cube `(cand_leaves, cand_kinds)` against base cube `(base_leaves, base_kinds)`
 /// plus `(filter_phys, filter_kind)`. Writes `dim_map_out[0..base.len()]` and returns `Some(filter_dim)`.
-#[allow(clippy::too_many_arguments)]
 pub fn match_companion_dims(
-    base_flags: u8,
-    base_leaves: &[u16],
-    base_kinds: &[u8],
-    cand_flags: u8,
-    cand_leaves: &[u16],
-    cand_kinds: &[u8],
-    pcube_kind_mask: u8,
-    filter_phys: i32,
-    filter_kind: u8,
-    dim_map_out: &mut [i32],
+    MatchCompanionDimsArgs {
+        base_flags,
+        base_leaves,
+        base_kinds,
+        cand_flags,
+        cand_leaves,
+        cand_kinds,
+        pcube_kind_mask,
+        filter_phys,
+        filter_kind,
+        dim_map_out,
+    }: MatchCompanionDimsArgs<'_, '_, '_, '_, '_>,
 ) -> Option<i32> {
     if (cand_flags & pcube_kind_mask) != (base_flags & pcube_kind_mask)
         || cand_leaves.len() != base_leaves.len() + 1

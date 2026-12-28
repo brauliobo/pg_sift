@@ -10,8 +10,8 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_ht::fuse_plan::{
-    FusePlanHost, FusePlanWalker, InitPlanView, PlanId, PlanNodeView, fuse_index_meta_raises,
-    fuse_win_op_raises,
+    FuseIndexMetaRaisesArgs, FusePlanHost, FusePlanWalker, InitPlanView, PlanId, PlanNodeView,
+    fuse_index_meta_raises, fuse_win_op_raises,
 };
 use sift_pg_base::guard;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -248,17 +248,17 @@ fn index_oid_may_raise(indexid: u32, allow_sc: bool) -> Result<bool, SiftError> 
         aa.execute()?;
         att_bad[i - 1] = aa.flag0;
     }
-    Ok(fuse_index_meta_raises(
-        true,
-        a.flag3,
-        a.oid2,
-        a.flag1,
-        a.flag2,
-        a.index0,
-        a.index1,
-        &cls[..(a.index2.max(0) as usize)],
-        &att_bad,
-    ))
+    Ok(fuse_index_meta_raises(FuseIndexMetaRaisesArgs {
+        index_valid: true,
+        is_sift_col: a.flag3,
+        relam: a.oid2,
+        has_exprs: a.flag1,
+        has_pred: a.flag2,
+        indnkeyatts: a.index0,
+        indnatts: a.index1,
+        indclasses: &cls[..(a.index2.max(0) as usize)],
+        att_bad: &att_bad,
+    }))
 }
 fn scan_relation_unsafe(pl: *const c_void, rv: bool, rel: u32) -> Result<bool, SiftError> {
     if !rv {

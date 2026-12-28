@@ -11,7 +11,7 @@ use crate::scan::gather::{sift_vec_gather, sift_vec_gather_nan};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::sweep::state::SDB_OK;
-use crate::unnest::emit::sift_rs_un_derive_clear;
+use crate::unnest::emit::{SiftRsUnDeriveClearArgs, sift_rs_un_derive_clear};
 use crate::unnest::tail::SVD_PG_EXPR;
 use core::ffi::{c_int, c_void};
 use core::slice;
@@ -20,10 +20,11 @@ use sift_abi::agg::{SAGG_MAX, SAGG_MIN};
 use sift_abi::pg::{FLOAT8OID, TEXTOID};
 use sift_agg_exec::unnest::emit::unnest_slot_holds;
 use sift_agg_exec::unnest::plan_exec::{
-    cells_f2_input_ok, cells_spec_header_ok, cells_vqual_array_oid_ok, exec_has_count_rows,
-    exec_path_avg_bounds_ok, exec_path_avg_needs_check, exec_rewrite_count_rows,
-    unnest_bin_type_ok, unnest_col_pred, unnest_fn_late, unnest_match_type, unnest_native_map_cost,
-    unnest_pairs_cost, unnest_reread_cost,
+    CellsF2InputOkArgs, CellsSpecHeaderOkArgs, UnnestColPredArgs, UnnestPairsCostArgs,
+    UnnestRereadCostArgs, cells_f2_input_ok, cells_spec_header_ok, cells_vqual_array_oid_ok,
+    exec_has_count_rows, exec_path_avg_bounds_ok, exec_path_avg_needs_check,
+    exec_rewrite_count_rows, unnest_bin_type_ok, unnest_col_pred, unnest_fn_late,
+    unnest_match_type, unnest_native_map_cost, unnest_pairs_cost, unnest_reread_cost,
 };
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
 use sift_pg_base::guard::opt_slice_mut;
@@ -77,6 +78,7 @@ pub struct CSiftUnEmit {
     pub probe: *mut c_void,
     pub econtext: *mut sift_abi::PgExprContext,
 }
+sift_pg_base::from_zeros!(CSiftUnEmit);
 #[inline]
 unsafe fn sift_agg_refuse_nan(v: *const CSiftVec, bs: *mut CSiftBatchSel) {
     unsafe { crate::host::sift_agg_refuse_nan(v, bs) };
@@ -87,7 +89,7 @@ pub unsafe fn sift_un_fn_late(x: *const CSiftAggExt) -> bool {
         return false;
     }
     let xe = unsafe { &*x };
-    let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
+    let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
     let modes: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].mode);
     unnest_fn_late(xe.elem.semi, &modes[..nd])
 }
@@ -198,17 +200,17 @@ pub unsafe fn sift_un_derive_clear(
             }
             mask
         };
-        sift_rs_un_derive_clear(
-            d.ncols,
-            d.nel,
-            d.nderive,
-            late_mask,
-            !d.late_elem.is_null(),
-            opt_slice(d.nin.as_ptr(), d.nderive.max(0) as usize),
-            opt_slice(d.r#in.as_ptr(), d.nderive.max(0) as usize),
-            read,
-            opt_slice_mut(on, d.nderive.max(0) as usize),
-        );
+        sift_rs_un_derive_clear(SiftRsUnDeriveClearArgs {
+            ncols: d.ncols,
+            nel: d.nel,
+            nderive: d.nderive,
+            late_elem_mask: late_mask,
+            has_late_elem: !d.late_elem.is_null(),
+            nin: opt_slice(d.nin.as_ptr(), d.nderive.max(0) as usize),
+            ins: opt_slice(d.r#in.as_ptr(), d.nderive.max(0) as usize),
+            read_ptrs: read,
+            on: opt_slice_mut(on, d.nderive.max(0) as usize),
+        });
     }
 }
 pub unsafe fn sift_rs_un_gather_pair_vecs(
@@ -288,7 +290,7 @@ pub unsafe fn sift_rs_un_late_pair_derive_on(
     }
     unsafe {
         let d = &*di;
-        let nd = d.nderive.clamp(0, SIFT_AGG_MAX_DERIVE as c_int) as usize;
+        let nd = d.nderive.clamp(0, SIFT_AGG_MAX_DERIVE as i32) as usize;
         let on = slice::from_raw_parts_mut(on_out, nd);
         for idx in 0..nd {
             let mut ok = true;
@@ -363,20 +365,20 @@ pub fn sift_rs_un_col_pred(
     exact_unnest_keys: bool,
 ) -> bool {
     let c = col;
-    unnest_col_pred(
+    unnest_col_pred(UnnestColPredArgs {
         pred_kind,
-        c.src,
-        c.derive,
-        c.attno as i16,
-        c.typid,
-        c.scale as i16,
-        c.jleaf,
-        c.jtype,
-        c.jmember as u8,
+        src: c.src,
+        derive: c.derive,
+        attno: c.attno as i16,
+        typid: c.typid,
+        scale: c.scale as i16,
+        jleaf: c.jleaf,
+        jtype: c.jtype,
+        jmember: c.jmember as u8,
         col_class,
-        agg_class_of_oid(c.typid),
+        agg_class: agg_class_of_oid(c.typid),
         exact_unnest_keys,
-    )
+    })
 }
 pub unsafe fn sift_rs_un_rows_from_heap(x: *mut CSiftAggExt) {
     if x.is_null() {
@@ -385,7 +387,7 @@ pub unsafe fn sift_rs_un_rows_from_heap(x: *mut CSiftAggExt) {
     unsafe {
         let xe = &mut *x;
         xe.elem.group_leaf = -1;
-        let ns = xe.nstreams.clamp(0, xe.streams.len() as c_int) as usize;
+        let ns = xe.nstreams.clamp(0, xe.streams.len() as i32) as usize;
         for s in 0..ns {
             xe.streams[s].group_leaf = -1;
         }
@@ -394,23 +396,24 @@ pub unsafe fn sift_rs_un_rows_from_heap(x: *mut CSiftAggExt) {
 pub fn sift_rs_un_match_type(typid: u32, base_typid: u32) -> bool {
     unnest_match_type(typid, base_typid, agg_class_of_oid(typid))
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsUnPairsCostArgs {
+    pub has_elem_rel: bool,
+    pub elem_tuples: f64,
+    pub input_rows: f64,
+    pub has_dims: bool,
+    pub rel_rows: f64,
+    pub rel_tuples: f64,
+    pub guess: f64,
+    pub unnest_rows: f64,
+    pub read_share: f64,
+    pub res_qual: f64,
+    pub heavy: c_int,
+    pub cpu_operator_cost: f64,
+    pub reread_cost_val: f64,
+}
 pub fn sift_rs_un_pairs_cost(
-    has_elem_rel: bool,
-    elem_tuples: f64,
-    input_rows: f64,
-    has_dims: bool,
-    rel_rows: f64,
-    rel_tuples: f64,
-    guess: f64,
-    unnest_rows: f64,
-    read_share: f64,
-    res_qual: f64,
-    heavy: c_int,
-    cpu_operator_cost: f64,
-    reread_cost_val: f64,
-) -> f64 {
-    unnest_pairs_cost(
+    SiftRsUnPairsCostArgs {
         has_elem_rel,
         elem_tuples,
         input_rows,
@@ -424,20 +427,38 @@ pub fn sift_rs_un_pairs_cost(
         heavy,
         cpu_operator_cost,
         reread_cost_val,
-    )
+    }: SiftRsUnPairsCostArgs,
+) -> f64 {
+    unnest_pairs_cost(UnnestPairsCostArgs {
+        has_elem_rel,
+        elem_tuples,
+        input_rows,
+        has_dims,
+        rel_rows,
+        rel_tuples,
+        guess,
+        unnest_rows,
+        read_share,
+        res_qual,
+        heavy,
+        cpu_operator_cost,
+        reread_cost_val,
+    })
+}
+#[derive(Debug)]
+pub struct SiftRsUnRereadCostArgs {
+    pub group_leaf: c_int,
+    pub unheld_rows: f64,
+    pub heap_rows: bool,
+    pub rel_tuples: f64,
+    pub rel_rows: f64,
+    pub fetch_cost: f64,
+    pub fn_total_cost: f64,
+    pub elem_rows: f64,
+    pub cpu_tuple_cost: f64,
 }
 pub fn sift_rs_un_reread_cost(
-    group_leaf: c_int,
-    unheld_rows: f64,
-    heap_rows: bool,
-    rel_tuples: f64,
-    rel_rows: f64,
-    fetch_cost: f64,
-    fn_total_cost: f64,
-    elem_rows: f64,
-    cpu_tuple_cost: f64,
-) -> f64 {
-    unnest_reread_cost(
+    SiftRsUnRereadCostArgs {
         group_leaf,
         unheld_rows,
         heap_rows,
@@ -447,7 +468,19 @@ pub fn sift_rs_un_reread_cost(
         fn_total_cost,
         elem_rows,
         cpu_tuple_cost,
-    )
+    }: SiftRsUnRereadCostArgs,
+) -> f64 {
+    unnest_reread_cost(UnnestRereadCostArgs {
+        group_leaf,
+        unheld_rows,
+        heap_rows,
+        rel_tuples,
+        rel_rows,
+        fetch_cost,
+        fn_total_cost,
+        elem_rows,
+        cpu_tuple_cost,
+    })
 }
 pub fn sift_rs_un_native_map_cost(
     native_read_cost: f64,
@@ -488,18 +521,18 @@ pub unsafe fn sift_rs_un_cells_f2_input_ok(
         return false;
     }
     let (c, dims_opt) = unsafe { (&*rc, { Some(&mut *dims_io) }) };
-    cells_f2_input_ok(
-        c.src,
-        c.derive,
-        c.dim as i16,
-        c.slot as i16,
+    cells_f2_input_ok(CellsF2InputOkArgs {
+        src: c.src,
+        derive: c.derive,
+        dim: c.dim as i16,
+        slot: c.slot as i16,
         base_typid,
         ldim,
         kdim,
-        max_pay as i16,
+        max_pay: max_pay as i16,
         attr_input_ok,
-        dims_opt,
-    )
+        dims: dims_opt,
+    })
 }
 pub unsafe fn sift_rs_un_cells_spec_header_ok(
     spec: *const CSiftAggSpec,
@@ -539,7 +572,7 @@ pub unsafe fn sift_rs_un_cells_spec_header_ok(
             for c in 0..nc {
                 lf[c] = x.elem.col_leaf[c];
                 kd[c] = x.elem.col_kind[c];
-                ib[c] = sift_agg_elem_int_bits(&x.elem, c as c_int) as u32;
+                ib[c] = sift_agg_elem_int_bits(&x.elem, c as i32) as u32;
             }
             (
                 x.unnest,
@@ -573,23 +606,23 @@ pub unsafe fn sift_rs_un_cells_spec_header_ok(
                 [0; 16],
             )
         };
-        cells_spec_header_ok(
+        cells_spec_header_ok(CellsSpecHeaderOkArgs {
             allow_vqual,
             allow_month,
-            sp.nbins,
-            sp.nfuncs,
-            !sp.text_queries.is_null(),
-            !sp.jsonqual.is_null(),
-            !sp.vqual.is_null(),
-            !sp.genref.is_null(),
-            sp.constant_groups,
-            sp.lock_k,
-            sp.rows,
-            sp.affine,
-            sp.tid_range,
-            !sp.indexqual.is_null(),
-            sp.naggs,
-            sp.nkeys,
+            nbins: sp.nbins,
+            nfuncs: sp.nfuncs,
+            has_text_queries: !sp.text_queries.is_null(),
+            has_jsonqual: !sp.jsonqual.is_null(),
+            has_vqual: !sp.vqual.is_null(),
+            has_genref: !sp.genref.is_null(),
+            constant_groups: sp.constant_groups,
+            lock_k: sp.lock_k,
+            rows: sp.rows,
+            affine: sp.affine,
+            tid_range: sp.tid_range,
+            has_indexqual: !sp.indexqual.is_null(),
+            naggs: sp.naggs,
+            nkeys: sp.nkeys,
             has_ext,
             unnest,
             group_leaf,
@@ -604,11 +637,11 @@ pub unsafe fn sift_rs_un_cells_spec_header_ok(
             nrcol,
             jexpr_len,
             resid_len,
-            SIFT_AGG_MAX_KEYS as c_int,
-            &leaves[..ncols],
-            &kinds[..ncols],
-            &int_bits[..ncols],
-        )
+            max_keys: SIFT_AGG_MAX_KEYS as i32,
+            col_leaves: &leaves[..ncols],
+            col_kinds: &kinds[..ncols],
+            col_int_bits: &int_bits[..ncols],
+        })
     }
 }
 /* ---- src/agg/exec/scan.c bridges ---- */
@@ -662,7 +695,7 @@ pub unsafe fn sift_rs_exec_init_path_avg_probe(
         }
         let mut p = *sp;
         p.agg = aggs_out;
-        p.naggs = n as c_int;
+        p.naggs = n as i32;
         p.nkeys = 0;
         p.nbins = 0;
         p.nsets = 0;
@@ -677,7 +710,7 @@ pub unsafe fn sift_rs_exec_init_path_avg_probe(
         p.nfuncs = 0;
         p.genref = core::ptr::null_mut();
         *probe_out = p;
-        n as c_int
+        n as i32
     }
 }
 pub fn sift_rs_exec_path_avg_bounds_ok(n: c_int, nulls: &[bool], vals: &[f64]) -> bool {
@@ -701,11 +734,11 @@ pub unsafe fn sift_rs_un_matches_native(
                 return false;
             }
         }
-        let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
+        let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
         let bd = opt_slice(base_dim, nd * SIFT_STAR_MAX_KEYS);
         for d in 0..nd {
             let dim = &xe.dim[d];
-            let nk = dim.nkeys.clamp(0, SIFT_STAR_MAX_KEYS as c_int) as usize;
+            let nk = dim.nkeys.clamp(0, SIFT_STAR_MAX_KEYS as i32) as usize;
             for k in 0..nk {
                 if dim.kx[k] == 0
                     && dim.fsrc[k] == SAGG_SRC_ATTR

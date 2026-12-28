@@ -1,10 +1,12 @@
 pub use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
+use sift_pg_base::zero::FromZeros;
 mod cb;
 mod writer;
 use crate::cd::api::{
-    sift_cddir_chain_entries, sift_cddir_cov_format_page_gen, sift_cddir_cov_page_append,
-    sift_cddir_cov_promote_entries, sift_cddir_read_entries, sift_cddir_read_entries_cov,
-    sift_cddir_xlog_append, sift_col_delta_xlog_append,
+    SiftCddirCovFormatPageGenArgs, SiftCddirCovPageAppendArgs, SiftCddirCovPromoteEntriesArgs,
+    SiftCddirXlogAppendArgs, sift_cddir_chain_entries, sift_cddir_cov_format_page_gen,
+    sift_cddir_cov_page_append, sift_cddir_cov_promote_entries, sift_cddir_read_entries,
+    sift_cddir_read_entries_cov, sift_cddir_xlog_append, sift_col_delta_xlog_append,
 };
 use crate::cd::api_io::{CSiftColDeltaDiskReader, sift_col_delta_load_chain};
 use crate::cd::bridge::{sift_rs_cd_page_append_room, sift_rs_disk_new_page_data_alloc};
@@ -12,14 +14,16 @@ use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaCompactPlan, CSiftColDeltaEntryHdr,
     CSiftColDeltaPageSource,
 };
-use crate::cd::delta_events::sift_col_delta_watch_read;
+use crate::cd::delta_events::{SiftColDeltaWatchReadArgs, sift_col_delta_watch_read};
 use crate::cd::dir_cov::sift_rs_cddir_cov_can_widen_last;
 use crate::cd::dir_cov_pg::{
     CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,
     sift_cddir_cov_extract_page, sift_cddir_page_append_batch, sift_cddir_page_check,
     sift_cddir_page_init,
 };
-use crate::cd::disk::{CDiskOpArg, sift_rs_cddir_promote_fits_v2, sift_rs_disk_dir_add};
+use crate::cd::disk::{
+    CDiskOpArg, SiftRsDiskDirAddArgs, sift_rs_cddir_promote_fits_v2, sift_rs_disk_dir_add,
+};
 use crate::cd::exec::{sift_rs_cdc_decode_col_attnums, sift_rs_cdc_page_recs_extract};
 use crate::cd::fold_store::{
     sift_rs_fold_store_free as fold_store_free, sift_rs_fold_store_new as fold_store_new,
@@ -54,7 +58,7 @@ use crate::types::{
     CSiftPlanSnapshot, CXidHorizonCache, SIFT_PARTENTRY_TAIL_BACKED,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
@@ -413,9 +417,9 @@ pub unsafe fn sift_col_delta_fold_apply(
         };
         *(*rb.isnull.add(l)).add(r) = is_null;
         let k = *rb.kinds.add(l);
-        if k == SIFT_CELL_INT as c_int {
+        if k == SIFT_CELL_INT as i32 {
             *(*rb.i.add(l)).add(r) = if is_null { 0 } else { p.val_bits as i64 };
-        } else if k == SIFT_CELL_F8 as c_int {
+        } else if k == SIFT_CELL_F8 as i32 {
             *(*rb.f.add(l)).add(r) = if is_null {
                 0.0
             } else {
@@ -465,9 +469,9 @@ pub unsafe fn cdxl_check_try(
     unsafe {
         let e = &*entry.cast::<CSiftPartitionEntry>();
         let flagged = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
-        let mut chain: CSiftColDeltaChain = zeroed();
+        let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
         if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
-            let mut tv: CSiftPartTailView = zeroed();
+            let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
             part_tail_read_inner(
                 rel,
                 &*entry.cast::<SiftPartitionEntry>(),
@@ -614,7 +618,7 @@ pub unsafe fn sift_col_delta_safe_cddir_open(
         let Ok(g) = crate::types::StructReadGuard::begin(rel) else {
             return ptr::null();
         };
-        let mut tv: CSiftPartTailView = zeroed();
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         let mut why: *const c_char = ptr::null();
         if sift_part_tail_read_current(g.as_ref(), e.cast(), ptr::from_mut(&mut tv))
             && tv.has_col_delta
@@ -628,25 +632,51 @@ pub unsafe fn sift_col_delta_safe_cddir_open(
         why
     }
 }
+#[derive(Debug)]
+pub struct SiftColDeltaWatchReadSafeArgs {
+    pub rel: *mut HostRel,
+    pub e: *const CSiftPartitionEntry,
+    pub a: *const CSiftColDeltaAnchor,
+    pub w: *const CSiftColDeltaWatch,
+    pub pr: *const CSiftColDeltaPrune,
+    pub v: *mut c_void,
+    pub arg: *mut c_void,
+    pub r: *mut CSiftColDeltaWatchRead,
+}
 pub unsafe fn sift_col_delta_watch_read_safe(
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    a: *const CSiftColDeltaAnchor,
-    w: *const CSiftColDeltaWatch,
-    pr: *const CSiftColDeltaPrune,
-    v: *mut c_void,
-    arg: *mut c_void,
-    r: *mut CSiftColDeltaWatchRead,
+    SiftColDeltaWatchReadSafeArgs {
+        rel,
+        e,
+        a,
+        w,
+        pr,
+        v,
+        arg,
+        r,
+    }: SiftColDeltaWatchReadSafeArgs,
 ) -> bool {
     unsafe {
         let (anc, pid) = (&*a, (*e).part_id);
         if (anc.flags & SIFT_CDLA_INDEXED_DIR) == 0 || part_change_held(rel, pid) {
-            return sift_col_delta_watch_read(rel, e.cast(), a, ptr::null(), 0, w, pr, v, arg, r);
+            return sift_col_delta_watch_read(
+                rel,
+                e.cast(),
+                a,
+                ptr::null(),
+                0,
+                w,
+                SiftColDeltaWatchReadArgs {
+                    prune: pr,
+                    visit: v,
+                    arg,
+                    r,
+                },
+            );
         }
         let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
             return false;
         };
-        let mut tv: CSiftPartTailView = zeroed();
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         let pg = if !pr.is_null() { (*pr).part_gen } else { 0 };
         if !sift_part_tail_read_chain(rel, e.cast(), 0, pg, ptr::from_mut(&mut tv)) {
             return false;
@@ -655,19 +685,46 @@ pub unsafe fn sift_col_delta_watch_read_safe(
         tv.has_col_delta
             && t_anc.delta_head_blkno == anc.delta_head_blkno
             && t_anc.npages >= anc.npages
-            && sift_col_delta_watch_read(rel, e.cast(), a, ptr::null(), 0, w, pr, v, arg, r)
+            && sift_col_delta_watch_read(
+                rel,
+                e.cast(),
+                a,
+                ptr::null(),
+                0,
+                w,
+                SiftColDeltaWatchReadArgs {
+                    prune: pr,
+                    visit: v,
+                    arg,
+                    r,
+                },
+            )
     }
 }
+#[derive(Debug)]
+pub struct SiftColDeltaLoadChainViewArgs {
+    pub rel: *mut HostRel,
+    pub e: *const CSiftPartitionEntry,
+    pub tv_p: *const CSiftPartTailView,
+    pub r: *const CSiftColDeltaPageReader,
+    pub pr: *const CSiftColDeltaPrune,
+    pub smv: u64,
+    pub c: *mut CSiftColDeltaChain,
+    pub wo: *mut *const c_char,
+    pub ro: *mut bool,
+}
 pub unsafe fn sift_col_delta_load_chain_view(
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    tv_p: *const CSiftPartTailView,
-    r: *const CSiftColDeltaPageReader,
-    pr: *const CSiftColDeltaPrune,
-    smv: u64,
-    c: *mut CSiftColDeltaChain,
-    wo: *mut *const c_char,
-    ro: *mut bool,
+    SiftColDeltaLoadChainViewArgs {
+        rel,
+        e,
+        tv_p,
+        r,
+        pr,
+        smv,
+        c,
+        wo,
+        ro,
+    }: SiftColDeltaLoadChainViewArgs,
 ) -> bool {
     unsafe {
         *wo = ptr::null();

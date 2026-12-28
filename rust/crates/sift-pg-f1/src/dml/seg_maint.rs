@@ -88,7 +88,7 @@ unsafe extern "C" fn freeze_swap_cb(
             sfmts.as_ptr(),
             sflgs.as_mut_ptr(),
             sresv.as_mut_ptr(),
-            nsegs as c_int,
+            nsegs as i32,
         );
         for i in 0..nsegs {
             let e = &mut *segs.add(i);
@@ -143,7 +143,7 @@ pub(crate) fn drop_dead_groups_rs(
         })();
         let _ = mcxt_delete(segcx.cast());
         scan_res?;
-        let n = gone.len() as c_int;
+        let n = gone.len() as i32;
         if n > 0 {
             let mi = sift_maint_inputs(rel, gone.as_ptr(), n);
             let desc = std::ffi::CString::new(format!(
@@ -312,7 +312,7 @@ pub(crate) fn freeze_groups_rs(
                 gens.push(e.generation);
             }
         }
-        let n = gens.len() as c_int;
+        let n = gens.len() as i32;
         if n > 0 {
             let mut fa = CFreezeArg {
                 gens: gens.as_ptr(),
@@ -612,8 +612,8 @@ pub(crate) fn merge_rs(
             let mut all = collect_matching(&segs)?;
             if !all.is_empty() {
                 n = sift_rs_f1_freeze_pick_adjacent(
-                    opt_slice_mut(all.as_mut_ptr(), (all.len() as c_int) as usize),
-                    all.len() as c_int,
+                    opt_slice_mut(all.as_mut_ptr(), (all.len() as i32) as usize),
+                    all.len() as i32,
                     (wbuf_kb as u64) * 1024 / 2,
                     sel.as_mut_ptr(),
                     n,
@@ -625,7 +625,7 @@ pub(crate) fn merge_rs(
             if !cand.is_empty() {
                 n = sift_rs_f1_freeze_pick_smallest(
                     cand.as_mut_ptr(),
-                    cand.len() as c_int,
+                    cand.len() as i32,
                     sel.as_mut_ptr(),
                 );
             }

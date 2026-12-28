@@ -7,7 +7,7 @@ use crate::host::sift_rs_bsort_next_raw;
 use crate::host::{sift_bsort_end, sift_bsort_spilled_bytes};
 use crate::par::distinct::CSiftDistCache;
 use crate::shared::plan::order_bsort::CSiftBlockSort;
-use crate::spill::set::{sift_rs_spill_drop, spill_get};
+use crate::spill::set::{SpillSetGetArgs, sift_rs_spill_drop, spill_get};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
@@ -30,16 +30,16 @@ impl SpillReadBuf {
     ) -> Result<Option<(u64, &[u8])>, sift_host::SiftError> {
         unsafe {
             let (mut tag, mut len, mut found, mut _ci) = (0u64, 0u32, false, false);
-            spill_get(
-                spill,
+            spill_get(SpillSetGetArgs {
+                p: spill,
                 part,
-                &mut tag,
-                &mut self.ptr,
-                &mut self.cap,
-                &mut len,
-                &mut found,
-                &mut _ci,
-            )?;
+                tag_out: &mut tag,
+                buf_io: &mut self.ptr,
+                cap_io: &mut self.cap,
+                len_out: &mut len,
+                found_out: &mut found,
+                check_int: &mut _ci,
+            })?;
             if !found {
                 return Ok(None);
             }
@@ -213,11 +213,11 @@ pub unsafe extern "C" fn dist_packed_cmp(
     let ka = dist_unpack(sa, &mut ua);
     let kb = dist_unpack(sb, &mut ub);
     if d.key_set.is_null() {
-        return ka.cmp(kb) as c_int;
+        return ka.cmp(kb) as i32;
     }
     let c = ka[..4].cmp(&kb[..4]);
     if c != core::cmp::Ordering::Equal {
-        return c as c_int;
+        return c as i32;
     }
     let gla = if d.has_emit {
         dist_group_bytes(&ka[4..])
@@ -238,7 +238,7 @@ pub unsafe extern "C" fn dist_packed_cmp(
     let vb = &kb[4 + glb..];
     let vc = va.cmp(vb);
     if vc != core::cmp::Ordering::Equal {
-        return vc as c_int;
+        return vc as i32;
     }
-    ka[4..4 + gla].cmp(&kb[4..4 + glb]) as c_int
+    ka[4..4 + gla].cmp(&kb[4..4 + glb]) as i32
 }

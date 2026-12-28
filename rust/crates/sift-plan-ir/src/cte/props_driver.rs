@@ -295,7 +295,6 @@ fn series_single_fn_unpack<H: CtePropsHost>(
 }
 
 /// Public entry for `sift_cte_series_eval_fn`.
-#[allow(clippy::too_many_arguments)]
 pub fn run_series_eval_fn<H: CtePropsHost>(
     h: &mut H,
     fn_expr: PgPtr,

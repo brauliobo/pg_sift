@@ -25,6 +25,7 @@ use sift_abi::pg::NUMERICOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_ht::hash::{hash_bytes, hash1};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_LEN;
 const CMP_FIRST_CAP: u64 = 1024;
 const CMP_ROWS_MAX: u64 = 1u64 << 31;
@@ -191,7 +192,7 @@ unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -
     CMP_FIRST_CAP * slot_bytes <= avail && groups_est * slot_bytes * 12 / 5 <= avail
 }
 pub unsafe fn group_compact_eligible(g_raw: *const c_void, set_raw: *const c_void) -> bool {
-    let mut c: CSiftCompact = unsafe { core::mem::zeroed() };
+    let mut c: CSiftCompact = FromZeros::new_zeroed();
     unsafe {
         compact_plan(
             &*g_raw.cast::<CSiftAggGroup>(),
@@ -461,15 +462,28 @@ unsafe fn key_rows(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsGroupCompactBatchArgs<'a0, 'a1> {
+    pub g_raw: *mut c_void,
+    pub set_raw: *mut c_void,
+    pub bs: *const CSiftBatchSel,
+    pub keyvec: *const *mut CSiftVec,
+    pub cslots_out: *mut *mut u64,
+    pub n_out: &'a0 mut u16,
+    pub action_out: *mut u8,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_group_compact_batch(
-    g_raw: *mut c_void,
-    set_raw: *mut c_void,
-    bs: *const CSiftBatchSel,
-    keyvec: *const *mut CSiftVec,
-    cslots_out: *mut *mut u64,
-    n_out: &mut u16,
-    action_out: *mut u8,
-    err: &mut SiftErrBuf,
+    SiftRsGroupCompactBatchArgs {
+        g_raw,
+        set_raw,
+        bs,
+        keyvec,
+        cslots_out,
+        n_out,
+        action_out,
+        err,
+    }: SiftRsGroupCompactBatchArgs<'_, '_>,
 ) -> SiftStatus {
     let (g, set) = unsafe {
         (

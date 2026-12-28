@@ -19,6 +19,7 @@ pub use sift_pg_agg_abi::exec_unnest_test::CSiftAggStreamIn;
 pub use sift_pg_agg_abi::plan_star::CSiftStarDim;
 pub use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
 pub use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
+use sift_pg_base::zero::FromZeros;
 /* ---- Unnest / Sift constants (verified against C headers) ---- */
 pub use crate::abi::consts::{
     SIFT_AGG_ELEM_VATT, SIFT_AGG_JHELD_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JVIRT_SPAN,
@@ -262,6 +263,7 @@ pub struct CSiftTwoDeadLookupPlan {
     pub has_limit_one: bool,
     pub parameterized: bool,
 }
+sift_pg_base::from_zeros!(CSiftTwoDeadLookupPlan);
 /// C-ABI mirror of `SiftTwoDeadLookup` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -325,6 +327,7 @@ pub struct CSiftTwoExtPlan {
     pub pair_check_grans: *mut c_void,
     pub jexpr_cache: *mut *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftTwoExtPlan);
 /// C-ABI mirror of `SiftAggPathBound` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -401,14 +404,14 @@ pub fn col_is_flag(c: &CSiftAggCol) -> bool {
         && c.derive == 0
         && c.jleaf == 0
         && c.attno >= SIFT_AGG_XFLAG_VATT
-        && c.attno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS as c_int
+        && c.attno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS as i32
 }
 #[inline]
 pub fn elem_ord_slot(e: &CSiftAggXElem) -> c_int {
     let n = (e.ncols as usize).min(SIFT_AGG_XELEM_COLS);
     for c in 0..n {
         if e.col_leaf[c] == SIFT_AGG_ORD_LEAF {
-            return c as c_int;
+            return c as i32;
         }
     }
     -1
@@ -507,11 +510,11 @@ pub fn pgexpr_item_zero() -> CSiftAggPgItem {
 }
 #[inline]
 pub fn batch_sel_zero(n_raw: u16) -> CSiftBatchSel {
-    let mut bs: CSiftBatchSel = unsafe { core::mem::zeroed() };
+    let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
     bs.n_raw = n_raw;
     bs
 }
 #[inline]
 pub fn f6_op_req_zero() -> crate::plan::common::SiftRsF6OpReq {
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }

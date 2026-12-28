@@ -8,6 +8,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 pub(crate) unsafe fn grow_pg_array<T>(
     ptr_io: &mut *mut T,
@@ -91,21 +92,14 @@ pub(crate) unsafe fn json_column(
                 let mut tptr = ptr::null();
                 let mut tlen = 0u32;
                 if !pay.is_null() && !held_i {
-                    crate::try_status!(u_pg_json_exc(
-                        jtyp,
-                        false,
-                        pay,
-                        plen,
+                    crate::try_status!(u_json_exc(
+                        (jtyp, false),
+                        (pay, plen),
                         u.bcx,
-                        0,
-                        col_cls as c_int,
+                        (0, col_cls as i32),
                         0.0,
-                        &mut res,
-                        &mut ival,
-                        &mut fval,
-                        &mut tptr,
-                        &mut tlen,
-                        err,
+                        (&mut res, &mut ival, &mut fval, &mut tptr, &mut tlen),
+                        err
                     ));
                 }
                 if res == UN_JX_RAISES {
@@ -174,26 +168,24 @@ pub(crate) unsafe fn json_raise_col(
         let mut fval = 0.0f64;
         let mut tptr = ptr::null();
         let mut tlen = 0u32;
-        crate::try_status!(u_pg_json_exc(
-            jtyp,
-            false,
-            pay,
-            plen,
+        crate::try_status!(u_json_exc(
+            (jtyp, false),
+            (pay, plen),
             u.bcx,
-            0,
-            c.cls as c_int,
+            (0, c.cls as i32),
             0.0,
-            &mut res,
-            &mut ival,
-            &mut fval,
-            &mut tptr,
-            &mut tlen,
-            err,
+            (&mut res, &mut ival, &mut fval, &mut tptr, &mut tlen),
+            err
         ));
         if res == UN_JX_RAISES {
-            return u_pg_json_exc(
-                jtyp, false, pay, plen, u.bcx, 1, 0, 0.0, &mut res, &mut ival, &mut fval,
-                &mut tptr, &mut tlen, err,
+            return u_json_exc(
+                (jtyp, false),
+                (pay, plen),
+                u.bcx,
+                (1, 0),
+                0.0,
+                (&mut res, &mut ival, &mut fval, &mut tptr, &mut tlen),
+                err,
             );
         }
         SiftStatus::Ok
@@ -272,7 +264,7 @@ pub(crate) unsafe fn member_col(
                 && uc.keylen == klen
                 && slice::from_raw_parts(uc.key.cast::<u8>(), uc.keylen as usize) == key_bytes
             {
-                *out_idx = i as c_int;
+                *out_idx = i as i32;
                 return SiftStatus::Ok;
             }
         }
@@ -310,16 +302,29 @@ fn put_match(u: &mut CUnRun, i: usize, r: u32, m: bool) {
         *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
     }
 }
-unsafe fn put_member_val(
-    u: &mut CUnRun,
+struct PutMemberValArgs<'a0, 'a1> {
+    u: &'a0 mut CUnRun,
     i: usize,
     r: u32,
     number: bool,
     f: f64,
     pay: *const c_char,
     len: u32,
-    ok_out: &mut bool,
+    ok_out: &'a1 mut bool,
     err: *mut SiftErrBuf,
+}
+unsafe fn put_member_val(
+    PutMemberValArgs {
+        u,
+        i,
+        r,
+        number,
+        f,
+        pay,
+        len,
+        ok_out,
+        err,
+    }: PutMemberValArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let c = *u.cols.add(i);
@@ -339,42 +344,28 @@ unsafe fn put_member_val(
         let mut tptr = ptr::null();
         let mut tlen = 0u32;
         if number && c.cls != UN_CLS_F64 {
-            crate::try_status!(u_pg_json_exc(
-                c.typid,
-                false,
-                ptr::null(),
-                0,
+            crate::try_status!(u_json_exc(
+                (c.typid, false),
+                (ptr::null(), 0),
                 u.bcx,
-                2,
-                c.cls as c_int,
+                (2, c.cls as i32),
                 f,
-                &mut res,
-                &mut ival,
-                &mut fval,
-                &mut tptr,
-                &mut tlen,
-                err,
+                (&mut res, &mut ival, &mut fval, &mut tptr, &mut tlen),
+                err
             ));
             if res != UN_JX_VALUE {
                 *ok_out = false;
                 return SiftStatus::Ok;
             }
         } else if !number {
-            crate::try_status!(u_pg_json_exc(
-                c.typid,
-                c.jsonb_cast,
-                pay,
-                len,
+            crate::try_status!(u_json_exc(
+                (c.typid, c.jsonb_cast),
+                (pay, len),
                 u.bcx,
-                0,
-                c.cls as c_int,
+                (0, c.cls as i32),
                 0.0,
-                &mut res,
-                &mut ival,
-                &mut fval,
-                &mut tptr,
-                &mut tlen,
-                err,
+                (&mut res, &mut ival, &mut fval, &mut tptr, &mut tlen),
+                err
             ));
             if res == UN_JX_RAISES {
                 *ok_out = false;
@@ -397,23 +388,42 @@ unsafe fn put_member_val(
         SiftStatus::Ok
     }
 }
-unsafe fn doc_member(
-    u: &mut CUnRun,
+struct DocMemberArgs<'a0, 'a1> {
+    u: &'a0 mut CUnRun,
     i: usize,
     r: u32,
     tid: u64,
     from_slot: bool,
     raise: bool,
-    ok_out: &mut bool,
+    ok_out: &'a1 mut bool,
     err: *mut SiftErrBuf,
+}
+unsafe fn doc_member(
+    DocMemberArgs {
+        u,
+        i,
+        r,
+        tid,
+        from_slot,
+        raise,
+        ok_out,
+        err,
+    }: DocMemberArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut pay = ptr::null();
         let mut plen = 0u32;
         let mut found = false;
-        crate::try_status!(u_pg_doc_payload(
-            u, i as c_int, tid, from_slot, &mut pay, &mut plen, &mut found, err,
-        ));
+        crate::try_status!(u_pg_doc_payload(UPgDocPayloadArgs {
+            u,
+            i: i as i32,
+            tid,
+            from_slot,
+            pay_out: &mut pay,
+            len_out: &mut plen,
+            found_out: &mut found,
+            err
+        }));
         let mut ok = true;
         let c = *u.cols.add(i);
         if found {
@@ -427,7 +437,17 @@ unsafe fn doc_member(
                     *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
                 }
             } else {
-                crate::try_status!(put_member_val(u, i, r, false, 0.0, pay, plen, &mut ok, err));
+                crate::try_status!(put_member_val(PutMemberValArgs {
+                    u,
+                    i,
+                    r,
+                    number: false,
+                    f: 0.0,
+                    pay,
+                    len: plen,
+                    ok_out: &mut ok,
+                    err
+                }));
             }
         }
         if !ok && raise {
@@ -441,20 +461,13 @@ unsafe fn doc_member(
             let mut fv = 0.0;
             let mut tp = ptr::null();
             let mut tl = 0;
-            return u_pg_json_exc(
-                c.typid,
-                c.jsonb_cast,
-                pay,
-                plen,
+            return u_json_exc(
+                (c.typid, c.jsonb_cast),
+                (pay, plen),
                 u.bcx,
-                1,
-                0,
+                (1, 0),
                 0.0,
-                &mut res,
-                &mut iv,
-                &mut fv,
-                &mut tp,
-                &mut tl,
+                (&mut res, &mut iv, &mut fv, &mut tp, &mut tl),
                 err,
             );
         }
@@ -470,7 +483,18 @@ unsafe fn heap_member(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = true;
-    crate::try_status!(unsafe { doc_member(u, i, r, tid, false, false, &mut ok, err) });
+    crate::try_status!(unsafe {
+        doc_member(DocMemberArgs {
+            u,
+            i,
+            r,
+            tid,
+            from_slot: false,
+            raise: false,
+            ok_out: &mut ok,
+            err,
+        })
+    });
     if !ok {
         u.raised[(r >> 6) as usize] |= 1u64 << (r & 63);
     }
@@ -504,20 +528,13 @@ unsafe fn number_member(
             let mut tp = ptr::null();
             let mut tl = 0;
             crate::try_status!(unsafe {
-                u_pg_json_exc(
-                    c.typid,
-                    false,
-                    ptr::null(),
-                    0,
+                u_json_exc(
+                    (c.typid, false),
+                    (ptr::null(), 0),
                     u.bcx,
-                    3,
-                    0,
+                    (3, 0),
                     f,
-                    &mut res,
-                    &mut iv,
-                    &mut fv,
-                    &mut tp,
-                    &mut tl,
+                    (&mut res, &mut iv, &mut fv, &mut tp, &mut tl),
                     err,
                 )
             });
@@ -528,7 +545,19 @@ unsafe fn number_member(
         }
     }
     let mut ok = false;
-    crate::try_status!(unsafe { put_member_val(u, i, r, true, f, ptr::null(), 0, &mut ok, err) });
+    crate::try_status!(unsafe {
+        put_member_val(PutMemberValArgs {
+            u,
+            i,
+            r,
+            number: true,
+            f,
+            pay: ptr::null(),
+            len: 0,
+            ok_out: &mut ok,
+            err,
+        })
+    });
     if !ok {
         u.raised[(r >> 6) as usize] |= 1u64 << (r & 63);
     }
@@ -636,7 +665,7 @@ pub(crate) unsafe fn member_column(
         {
             let cls = (*u.cols.add(i)).cls;
             let fv = &mut *u.fv.add(i);
-            *fv = core::mem::zeroed();
+            *fv = FromZeros::new_zeroed();
             fv.data = *u.jdata.add(i);
             fv.valid = *u.jvalid.add(i);
             fv.len = b.n;
@@ -661,5 +690,48 @@ pub(crate) unsafe fn member_heap_col(
         return SiftStatus::Ok;
     }
     let mut ok = true;
-    unsafe { doc_member(u, i, r, 0, true, true, &mut ok, err) }
+    unsafe {
+        doc_member(DocMemberArgs {
+            u,
+            i,
+            r,
+            tid: 0,
+            from_slot: true,
+            raise: true,
+            ok_out: &mut ok,
+            err,
+        })
+    }
+}
+
+#[inline]
+unsafe fn u_json_exc(
+    jtyp_flag: (u32, bool),
+    pay_len: (*const c_char, u32),
+    bcx: *mut sift_abi::HostMemCtx,
+    op_cls: (i32, i32),
+    fin: f64,
+    out: (&mut i32, &mut i64, &mut f64, &mut *const c_char, &mut u32),
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        u_pg_json_exc(
+            jtyp_flag.0,
+            jtyp_flag.1,
+            pay_len.0,
+            pay_len.1,
+            bcx,
+            op_cls.0,
+            UPgJsonExcArgs {
+                cls: op_cls.1,
+                fin,
+                res_out: out.0,
+                iout: out.1,
+                fout: out.2,
+                tout: out.3,
+                tlen: out.4,
+                err,
+            },
+        )
+    }
 }

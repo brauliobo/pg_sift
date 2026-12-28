@@ -7,7 +7,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::common::{corrupt_err, limit_err, oom_err};
 #[cfg(feature = "testing")]
 use crate::f2::storage::part::agg_totals::f2d_phase_visit;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::granule_state::{
@@ -18,7 +18,7 @@ use sift_f2_part::granule_state::{
 use sift_pg_base::host_result;
 #[cfg(not(feature = "testing"))]
 #[inline]
-fn f2d_phase_visit(_which: c_int) {}
+fn f2d_phase_visit(_which: i32) {}
 use crate::abi::SIFT_CDCOL_IS_NULL;
 const LEGACY_ENTRY_SIZE: usize = 48;
 #[inline]
@@ -28,7 +28,7 @@ pub fn cd_att_bit(attnum: i16) -> u64 {
 #[inline]
 fn mix_bytes(h0: &mut u64, h1: &mut u64, data: &[u8]) {
     unsafe {
-        let len = data.len() as c_int;
+        let len = data.len() as i32;
         *h0 = sift_f2d_hash_bytes_ext(data.as_ptr(), len, *h0);
         *h1 = sift_f2d_hash_bytes_ext(data.as_ptr(), len, *h1);
     }

@@ -274,7 +274,7 @@ pub unsafe fn spec_int_keys(spec: &CPartSpec) -> c_int {
     let mut n = 0;
     unsafe {
         while n < spec.nsort
-            && *spec.kinds.add(*spec.sort_cols.add(n as usize) as usize) == SIFT_CELL_INT as c_int
+            && *spec.kinds.add(*spec.sort_cols.add(n as usize) as usize) == SIFT_CELL_INT as i32
         {
             n += 1;
         }
@@ -380,7 +380,9 @@ pub unsafe fn sift_r3_st_rowbuf_sort_perm_try(
     }
     SiftStatus::Ok
 }
-pub use crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add as sift_r3_st_rowbuf_add_try;
+pub use crate::f2::storage::l0::rowbuf::{
+    SiftR3RowbufAddArgs, sift_r3_rowbuf_add as sift_r3_st_rowbuf_add_try,
+};
 #[inline]
 pub unsafe fn sift_r3_st_p1_free(p1: *mut c_void) {
     unsafe { crate::f2::storage::codec::p1::sift_p1_summary_free(p1.cast()) };
@@ -451,9 +453,9 @@ pub use crate::f2::storage::build::core::pg::par_val::{
 use crate::pg::externs::sift_r3_host_mcxt_chunk_ctx;
 /* Re-exports of existing Rust C-ABI stage_slice functions we can call directly */
 pub use crate::f2::storage::build::stage_slice::exports::{
-    sift_r3_stage_append_slice_perm, sift_r3_stage_del_hash_build, sift_r3_stage_stream_begin,
-    sift_r3_stage_stream_chunk, sift_r3_stage_stream_end, sift_stage_del_hash_find,
-    sift_stage_find_split_perm,
+    SiftR3StageAppendSlicePermArgs, sift_r3_stage_append_slice_perm, sift_r3_stage_del_hash_build,
+    sift_r3_stage_stream_begin, sift_r3_stage_stream_chunk, sift_r3_stage_stream_end,
+    sift_stage_del_hash_find, sift_stage_find_split_perm,
 };
 pub use crate::f2::storage::build::stage_slice::{
     CStageSliceHdr, STAGE_CHUNK_ALL_FROZEN, STAGE_COL_ALL_NULL, STAGE_COL_ALL_VALID,

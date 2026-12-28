@@ -347,7 +347,6 @@ fn cut_at(
 }
 pub(crate) type ColCutFnRs =
     fn(*mut c_void, *mut SiftColSegWriterC, bool) -> Result<*mut SiftColSegWriterC, SiftError>;
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cut_rows<FN, FD>(
     mut w: *mut SiftColSegWriterC,
     mut refs_slice: Option<&mut [RowRefC]>,
@@ -459,20 +458,35 @@ where
             }
             crate::pg::error::check_interrupts()?;
         }
-        Ok((seq - seq0) as c_int)
+        Ok((seq - seq0) as i32)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsColkWriteArgs {
+    pub w: *mut SiftColSegWriterC,
+    pub in_batches: *const *mut SiftColBatchC,
+    pub nin: c_int,
+    pub schema: *const SiftColSchema,
+    pub leaf: *const c_int,
+    pub nleaf: c_int,
+    pub unit_rows: u32,
+    pub cx: *mut HostMemCtx,
+    pub unit_base: u32,
+    pub out: *mut c_int,
+}
 pub unsafe fn sift_rs_colk_write(
-    w: *mut SiftColSegWriterC,
-    in_batches: *const *mut SiftColBatchC,
-    nin: c_int,
-    schema: *const SiftColSchema,
-    leaf: *const c_int,
-    nleaf: c_int,
-    unit_rows: u32,
-    cx: *mut HostMemCtx,
-    unit_base: u32,
-    out: *mut c_int,
+    SiftRsColkWriteArgs {
+        w,
+        in_batches,
+        nin,
+        schema,
+        leaf,
+        nleaf,
+        unit_rows,
+        cx,
+        unit_base,
+        out,
+    }: SiftRsColkWriteArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let ctx = OrderCtxC {

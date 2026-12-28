@@ -61,6 +61,7 @@ pub struct CSiftAggJoinDim {
     pub bound: [*mut c_void; 2],
     pub range: *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftAggJoinDim);
 /// C-ABI mirror of `SiftAggJoinShape` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -88,6 +89,7 @@ pub struct CSiftAggJoinShape {
     pub splits: *mut sift_abi::PgList,
     pub test_dims: *mut sift_abi::PgList,
 }
+sift_pg_base::from_zeros!(CSiftAggJoinShape);
 /// C-ABI mirror of `SiftAggLateralDim` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -102,6 +104,7 @@ pub struct CSiftAggLateralDim {
     pub gates: *mut sift_abi::PgList,
     pub ranked: bool,
 }
+sift_pg_base::from_zeros!(CSiftAggLateralDim);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggExistsTestDim {

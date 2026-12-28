@@ -23,10 +23,10 @@ use crate::scope::journal::SiftConnStampC;
 use crate::test::misc::TEST_ROW_EXCL as ROW_EXCL;
 use crate::test::misc::wbuf_test_schema_ptr;
 use core::ffi::{CStr, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const EXCL_LOCK: c_int = 7;
 const SIFT_TOMB_CAP: usize = 254;
 #[repr(C)]
@@ -290,8 +290,9 @@ fn run_tomb_ops(
                 }
             } else {
                 let mut walk = [0u8; 256];
-                let mut buf = [MaybeUninit::<SiftTombC>::zeroed(); SIFT_TOMB_CAP];
-                let mut dv = MaybeUninit::<CSiftDvRec>::zeroed();
+                let mut buf = [core::mem::MaybeUninit::new(<SiftTombC as FromZeros>::new_zeroed());
+                    SIFT_TOMB_CAP];
+                let mut dv: CSiftDvRec = FromZeros::new_zeroed();
                 unsafe {
                     pg_leaf!(
                         testing::sift_cm_test_walk_begin,
@@ -307,7 +308,7 @@ fn run_tomb_ops(
                                 testing::sift_cm_test_walk_next,
                                 walk.as_mut_ptr().cast(),
                                 buf.as_mut_ptr().cast(),
-                                dv.as_mut_ptr().cast()
+                                (&raw mut dv).cast()
                             )
                         }?;
                         if nc_p3.is_null() {
@@ -316,7 +317,7 @@ fn run_tomb_ops(
                         if nc_u0 == 1 {
                             continue;
                         }
-                        let r = unsafe { dv.assume_init_ref() };
+                        let r = &dv;
                         let v = [
                             r.xid as usize,
                             r.cid as usize,
@@ -452,8 +453,8 @@ fn run_tomb_ops(
                     sift_rs_col_begin_zones(src.cast(), ptr::null(), 0, ptr::null(), 0, 0, u32::MAX)
                 }?;
                 let (mut unit, mut uv) = (
-                    MaybeUninit::<SiftColUnitC>::zeroed(),
-                    MaybeUninit::<SiftCUnitViewC>::zeroed(),
+                    core::mem::MaybeUninit::new(<SiftColUnitC as FromZeros>::new_zeroed()),
+                    core::mem::MaybeUninit::new(<SiftCUnitViewC as FromZeros>::new_zeroed()),
                 );
                 while {
                     let mut more = false;
@@ -689,7 +690,7 @@ pub(crate) fn sift_cm_scope_journals(
                     (pg_leaf!(
                         sift_rs_test_scope_floor_emit,
                         rsi,
-                        ns as c_int,
+                        ns as i32,
                         nj.as_ptr(),
                         floors[0].as_ptr()
                     ))?;
@@ -743,7 +744,7 @@ pub(crate) fn sift_cm_scope_evaluate(
     }
 }
 pub(super) fn journal_count(idx: *mut c_void, ord: i64) -> Result<c_int, SiftError> {
-    Ok(scope_spec(idx, ord)?.2 as c_int)
+    Ok(scope_spec(idx, ord)?.2 as i32)
 }
 pub(crate) fn sift_cm_scope_probe(
     fcinfo: *mut sift_abi::HostCallInfo,

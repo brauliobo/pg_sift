@@ -389,7 +389,7 @@ pub unsafe fn sift_cpagg_decode(
             }
             p = &p[*blen..];
         }
-        hr.ndims = entries.len() as c_int;
+        hr.ndims = entries.len() as i32;
         true
     }
 }
@@ -586,15 +586,28 @@ fn leaves_within(have: &[i16], spec: &[i16], exact: bool) -> bool {
     }
     have.iter().all(|h| spec.contains(h))
 }
+#[derive(Debug)]
+pub struct SiftCpaggCensusArgs {
+    pub s: *const SiftColSchema,
+    pub spec: *const SiftCPaggSpecC,
+    pub minmax: bool,
+    pub blob: *const u8,
+    pub len: u32,
+    pub eblob: *const u8,
+    pub elen: u32,
+    pub c: *mut SiftCPaggCensusC,
+}
 pub unsafe fn sift_cpagg_census(
-    s: *const SiftColSchema,
-    spec: *const SiftCPaggSpecC,
-    minmax: bool,
-    blob: *const u8,
-    len: u32,
-    eblob: *const u8,
-    elen: u32,
-    c: *mut SiftCPaggCensusC,
+    SiftCpaggCensusArgs {
+        s,
+        spec,
+        minmax,
+        blob,
+        len,
+        eblob,
+        elen,
+        c,
+    }: SiftCpaggCensusArgs,
 ) {
     unsafe {
         if s.is_null() || spec.is_null() || c.is_null() {
@@ -672,7 +685,7 @@ pub unsafe fn sift_cpagg_census(
 pub fn sift_cpagg_meas_slot(dr: &SiftCHistDimC, m: c_int) -> c_int {
     for i in 0..(dr.nmeas as usize) {
         if i32::from(dr.meas[i]) == m {
-            return i as c_int;
+            return i as i32;
         }
     }
     -1

@@ -90,5 +90,5 @@ pub unsafe fn sift_rs_two_partition_cohorts(
             }
         }
     }
-    cohorts.len() as c_int
+    cohorts.len() as i32
 }

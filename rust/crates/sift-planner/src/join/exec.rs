@@ -98,16 +98,29 @@ pub fn asof_probe_begin(
     (1, hit)
 }
 
+#[derive(Debug)]
+pub struct AsofProbeStepArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub cur: &'a0 mut AsofCursor,
+    pub dim_keys: &'a1 [i64],
+    pub dim_ts: &'a2 [i64],
+    pub dim_tags: &'a3 [u64],
+    pub key_valid: Option<&'a4 [u64]>,
+    pub ts_valid: Option<&'a5 [u64]>,
+    pub key: i64,
+    pub ts: i64,
+}
 /// Advances the ASOF merge state machine over the current dim batch slices.
 pub fn asof_probe_step(
-    cur: &mut AsofCursor,
-    dim_keys: &[i64],
-    dim_ts: &[i64],
-    dim_tags: &[u64],
-    key_valid: Option<&[u64]>,
-    ts_valid: Option<&[u64]>,
-    key: i64,
-    ts: i64,
+    AsofProbeStepArgs {
+        cur,
+        dim_keys,
+        dim_ts,
+        dim_tags,
+        key_valid,
+        ts_valid,
+        key,
+        ts,
+    }: AsofProbeStepArgs<'_, '_, '_, '_, '_, '_>,
 ) -> (i32, CSiftAsofHit, u64) {
     let n = dim_keys.len().min(dim_ts.len()).min(dim_tags.len()) as u32;
     let backward = cur.spec.dir == SIFT_ASOF_BACKWARD;
@@ -203,17 +216,31 @@ pub fn asof_probe_step(
     (SIFT_ASOF_ACT_DONE, hit, 0)
 }
 
+#[derive(Debug)]
+pub struct AsofMatchArraysArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub spec: CSiftAsofSpec,
+    pub dim_keys: &'a0 [i64],
+    pub dim_ts: &'a1 [i64],
+    pub dim_tags: &'a2 [u64],
+    pub fact_keys: &'a3 [i64],
+    pub fact_ts: &'a4 [i64],
+    pub key_valid: Option<&'a5 [u64]>,
+    pub ts_valid: Option<&'a6 [u64]>,
+    pub hits: &'a7 mut [CSiftAsofHit],
+}
 /// Binary-search ASOF matching over unsorted fact slices against sorted dim slices.
 pub fn asof_match_arrays(
-    spec: CSiftAsofSpec,
-    dim_keys: &[i64],
-    dim_ts: &[i64],
-    dim_tags: &[u64],
-    fact_keys: &[i64],
-    fact_ts: &[i64],
-    key_valid: Option<&[u64]>,
-    ts_valid: Option<&[u64]>,
-    hits: &mut [CSiftAsofHit],
+    AsofMatchArraysArgs {
+        spec,
+        dim_keys,
+        dim_ts,
+        dim_tags,
+        fact_keys,
+        fact_ts,
+        key_valid,
+        ts_valid,
+        hits,
+    }: AsofMatchArraysArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     let dn = dim_keys.len().min(dim_ts.len()).min(dim_tags.len());
     let backward = spec.dir == SIFT_ASOF_BACKWARD;
@@ -275,7 +302,6 @@ fn put_series_row(
 }
 
 /// Expands at most `row.len()` lateral `generate_series` pairs using caller-supplied bound reader.
-#[allow(clippy::too_many_arguments)]
 pub fn series_expand(
     n: u32,
     step: i64,

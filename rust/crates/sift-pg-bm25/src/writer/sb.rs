@@ -12,8 +12,8 @@ use crate::seg_abi::{
     SIFT_ATTR_HAS_FIELDDL, SIFT_ATTR_MAXCOLS, SIFT_ATTR_ZONES, SIFT_MAX_OFFSET,
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEGFMT_ATTR,
     SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_PACKED, SIFT_SEGFMT_POSBLK,
-    seg_chunk_encode, seg_dictw_begin, seg_postw_open, seg_sw_tell, seg_sw_write,
-    seg_sw_write_spool,
+    SegDictwBeginArgs, seg_chunk_encode, seg_dictw_begin, seg_postw_open, seg_sw_tell,
+    seg_sw_write, seg_sw_write_spool,
 };
 use crate::status::status_ok;
 use core::ffi::c_void;
@@ -348,17 +348,17 @@ pub(super) unsafe fn start_terms(
             }
             postw_open(w, err)?;
             let mut dw = ptr::null_mut();
-            status_ok(seg_dictw_begin(
-                w.sw,
-                w.fmt >= SIFT_SEGFMT_PACKED,
-                w.fmt >= SIFT_SEGFMT_POSBLK,
-                w.fmt >= SIFT_SEGFMT_F21,
-                &raw mut w.pool,
-                w.arena,
-                w.external_fst,
-                &raw mut dw,
+            status_ok(seg_dictw_begin(SegDictwBeginArgs {
+                sw: w.sw,
+                packed: w.fmt >= SIFT_SEGFMT_PACKED,
+                posblk: w.fmt >= SIFT_SEGFMT_POSBLK,
+                f21: w.fmt >= SIFT_SEGFMT_F21,
+                pool: &raw mut w.pool,
+                arena: w.arena,
+                external_fst: w.external_fst,
+                out_dw: &raw mut dw,
                 err,
-            ))?;
+            }))?;
             w.dw = dw;
             Ok(())
         })();

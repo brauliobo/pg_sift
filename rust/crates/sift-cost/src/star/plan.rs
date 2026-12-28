@@ -100,24 +100,40 @@ pub fn star_add_key_slot(
     2
 }
 
+#[derive(Debug)]
+pub struct StarClassifyClauseKeyArgs<'a0> {
+    pub fact_rti: u32,
+    pub dim_relids: &'a0 [u32],
+    pub left_mask: u32,
+    pub is_clone: bool,
+    pub is_key_op: bool,
+    pub is_pushed_down: bool,
+    pub a_valid: bool,
+    pub a_varno: u32,
+    pub b_valid: bool,
+    pub b_varno: u32,
+    pub a_in_outer: bool,
+    pub b_in_outer: bool,
+}
 /// Validates and classifies a single join clause (`clause_key`).
 ///
 /// Returns `0` = reject, `1` = skip (clone), `2` = add key on `dim_out` with
 /// `swapped_out` indicating whether `(a, b)` must be swapped so `a` is fact.
-#[allow(clippy::too_many_arguments)]
 pub fn star_classify_clause_key(
-    fact_rti: u32,
-    dim_relids: &[u32],
-    left_mask: u32,
-    is_clone: bool,
-    is_key_op: bool,
-    is_pushed_down: bool,
-    a_valid: bool,
-    a_varno: u32,
-    b_valid: bool,
-    b_varno: u32,
-    a_in_outer: bool,
-    b_in_outer: bool,
+    StarClassifyClauseKeyArgs {
+        fact_rti,
+        dim_relids,
+        left_mask,
+        is_clone,
+        is_key_op,
+        is_pushed_down,
+        a_valid,
+        a_varno,
+        b_valid,
+        b_varno,
+        a_in_outer,
+        b_in_outer,
+    }: StarClassifyClauseKeyArgs<'_>,
 ) -> (u8, i32, bool) {
     if is_clone {
         return (1, -1, false);
@@ -175,17 +191,31 @@ pub fn star_dim_fits(bytes: f64, limited: bool, budget: u64) -> bool {
     bytes * factor <= budget as f64
 }
 
+#[derive(Debug)]
+pub struct StarAddCostsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub found: &'a0 [bool],
+    pub dim_costs: &'a1 [f64],
+    pub child_rows: &'a2 [f64],
+    pub dense: &'a3 [bool],
+    pub input_rows: f64,
+    pub cpu_operator_cost: f64,
+    pub row_tests: bool,
+    pub unnest_exists_cost: f64,
+    pub key_share: f64,
+}
 /// Accumulates startup and total extra costs for `star_add_fn`.
 pub fn star_add_costs(
-    found: &[bool],
-    dim_costs: &[f64],
-    child_rows: &[f64],
-    dense: &[bool],
-    input_rows: f64,
-    cpu_operator_cost: f64,
-    row_tests: bool,
-    unnest_exists_cost: f64,
-    key_share: f64,
+    StarAddCostsArgs {
+        found,
+        dim_costs,
+        child_rows,
+        dense,
+        input_rows,
+        cpu_operator_cost,
+        row_tests,
+        unnest_exists_cost,
+        key_share,
+    }: StarAddCostsArgs<'_, '_, '_, '_>,
 ) -> (f64, f64) {
     let n = found
         .len()
@@ -290,24 +320,42 @@ pub const fn star_hoist_dim_ok(
     npay >= 0 && (npay as usize) < STAR_MAX_PAY
 }
 
+#[derive(Debug)]
+pub struct StarJoinedColPlanArgs {
+    pub piped: bool,
+    pub derive_raises: bool,
+    pub gen_raises: bool,
+    pub raises: bool,
+    pub plan_ok: bool,
+    pub has_vars: bool,
+    pub is_native: bool,
+    pub key_generic_ok: bool,
+    pub jexpr_order: i32,
+    pub jexpr_last_order: i32,
+    pub jexpr_unordered: bool,
+    pub jexpr_row: bool,
+    pub jexpr_nonempty: bool,
+    pub jexpr_may_raise: bool,
+}
 /// Evaluates `sift_agg_star_joined_col` eligibility and updates `jexpr` raise
 /// ordering state.
-#[allow(clippy::too_many_arguments)]
 pub fn star_joined_col_plan(
-    piped: bool,
-    derive_raises: bool,
-    gen_raises: bool,
-    raises: bool,
-    plan_ok: bool,
-    has_vars: bool,
-    is_native: bool,
-    key_generic_ok: bool,
-    jexpr_order: i32,
-    jexpr_last_order: i32,
-    jexpr_unordered: bool,
-    jexpr_row: bool,
-    jexpr_nonempty: bool,
-    jexpr_may_raise: bool,
+    StarJoinedColPlanArgs {
+        piped,
+        derive_raises,
+        gen_raises,
+        raises,
+        plan_ok,
+        has_vars,
+        is_native,
+        key_generic_ok,
+        jexpr_order,
+        jexpr_last_order,
+        jexpr_unordered,
+        jexpr_row,
+        jexpr_nonempty,
+        jexpr_may_raise,
+    }: StarJoinedColPlanArgs,
 ) -> (bool, bool, i32, bool, i32) {
     if !piped
         || ((derive_raises || gen_raises) && raises)
@@ -330,32 +378,55 @@ pub fn star_joined_col_plan(
     (true, unord, last, row, scale)
 }
 
+#[derive(Debug)]
+pub struct StarResolveColumnArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
+    pub mode: u8,
+    pub nkeys: usize,
+    pub kcol: &'a0 [i16],
+    pub kvarno: &'a1 [u32],
+    pub fsrc: &'a2 [u32],
+    pub kx: &'a3 [i32],
+    pub kres: &'a4 [i32],
+    pub null_safe: u32,
+    pub ftype: &'a5 [u32],
+    pub ktype: &'a6 [u32],
+    pub fatt: &'a7 [i32],
+    pub npay: usize,
+    pub pcol: &'a8 [i16],
+    pub pvarno: &'a9 [u32],
+    pub var_attno: i16,
+    pub var_type: u32,
+    pub varno: u32,
+    pub var_cls: u32,
+    pub is_native: bool,
+}
 /// Resolution result for `sift_agg_star_column` + `probing_col`.
 /// - `action = 0`: rejected
 /// - `action = 1`: matched fact probing column (`val_out = fact attno`)
 /// - `action = 2`: existing payload slot (`val_out = slot`, `scale_out`)
 /// - `action = 3`: new payload slot (`val_out = slot`, `scale_out`)
-#[allow(clippy::too_many_arguments)]
 pub fn star_resolve_column(
-    mode: u8,
-    nkeys: usize,
-    kcol: &[i16],
-    kvarno: &[u32],
-    fsrc: &[u32],
-    kx: &[i32],
-    kres: &[i32],
-    null_safe: u32,
-    ftype: &[u32],
-    ktype: &[u32],
-    fatt: &[i32],
-    npay: usize,
-    pcol: &[i16],
-    pvarno: &[u32],
-    var_attno: i16,
-    var_type: u32,
-    varno: u32,
-    var_cls: u32,
-    is_native: bool,
+    StarResolveColumnArgs {
+        mode,
+        nkeys,
+        kcol,
+        kvarno,
+        fsrc,
+        kx,
+        kres,
+        null_safe,
+        ftype,
+        ktype,
+        fatt,
+        npay,
+        pcol,
+        pvarno,
+        var_attno,
+        var_type,
+        varno,
+        var_cls,
+        is_native,
+    }: StarResolveColumnArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> (u8, i32, i32) {
     let nk = nkeys
         .min(kcol.len())

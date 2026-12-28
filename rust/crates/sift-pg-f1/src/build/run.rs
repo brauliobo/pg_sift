@@ -139,7 +139,7 @@ pub unsafe fn sift_rs_colb_compact_pick(
         }
         *level_out = level;
 
-        n as c_int
+        n as i32
     }
 }
 
@@ -162,7 +162,7 @@ pub unsafe fn sift_rs_colb_open_victim(
     let mut v: c_int = -1;
     for i in 0..nu {
         if !cxs[i].is_null() && (v < 0 || bts[i] > bts[v as usize]) {
-            v = i as c_int;
+            v = i as i32;
         }
     }
     v

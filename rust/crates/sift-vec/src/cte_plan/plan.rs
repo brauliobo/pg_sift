@@ -16,22 +16,39 @@ pub fn compile_keys_finish(
     (ok, constant_groups)
 }
 
+#[derive(Debug)]
+pub struct AffineKeyPrepareArgs {
+    pub has_var: bool,
+    pub nkeys: i32,
+    pub has_sets: bool,
+    pub base_ok: bool,
+    pub base_attno: i32,
+    pub key0_attno: i32,
+    pub key0_derive: i32,
+    pub key0_typid: u32,
+    pub typid: u32,
+    pub is_int4: bool,
+    pub already_affine: bool,
+    pub aff_lo: i64,
+    pub aff_hi: i64,
+}
 /// Validates `affine_key` eligibility and initializes `aff_lo`/`aff_hi` when needed.
-#[allow(clippy::too_many_arguments)]
 pub fn affine_key_prepare(
-    has_var: bool,
-    nkeys: i32,
-    has_sets: bool,
-    base_ok: bool,
-    base_attno: i32,
-    key0_attno: i32,
-    key0_derive: i32,
-    key0_typid: u32,
-    typid: u32,
-    is_int4: bool,
-    already_affine: bool,
-    aff_lo: i64,
-    aff_hi: i64,
+    AffineKeyPrepareArgs {
+        has_var,
+        nkeys,
+        has_sets,
+        base_ok,
+        base_attno,
+        key0_attno,
+        key0_derive,
+        key0_typid,
+        typid,
+        is_int4,
+        already_affine,
+        aff_lo,
+        aff_hi,
+    }: AffineKeyPrepareArgs,
 ) -> (bool, i64, i64) {
     if !has_var
         || nkeys == 0
@@ -51,21 +68,35 @@ pub fn affine_key_prepare(
     (true, aff_lo, aff_hi)
 }
 
+#[derive(Debug)]
+pub struct NativeAggPostCheckArgs {
+    pub arg_ok: bool,
+    pub class_is_none: bool,
+    pub derive_is_pg_expr: bool,
+    pub derive_is_num_expr: bool,
+    pub is_moment_kind: bool,
+    pub is_sum_avg_count: bool,
+    pub two: bool,
+    pub arg2_ok: bool,
+    pub string_agg: bool,
+    pub coll_order_ok: bool,
+}
 /// Validates post-argument rules in `sift_agg_compile_agg_native`.
 ///
 /// Returns `(ok, set_datum_scale)`.
-#[allow(clippy::too_many_arguments)]
 pub fn native_agg_post_check(
-    arg_ok: bool,
-    class_is_none: bool,
-    derive_is_pg_expr: bool,
-    derive_is_num_expr: bool,
-    is_moment_kind: bool,
-    is_sum_avg_count: bool,
-    two: bool,
-    arg2_ok: bool,
-    string_agg: bool,
-    coll_order_ok: bool,
+    NativeAggPostCheckArgs {
+        arg_ok,
+        class_is_none,
+        derive_is_pg_expr,
+        derive_is_num_expr,
+        is_moment_kind,
+        is_sum_avg_count,
+        two,
+        arg2_ok,
+        string_agg,
+        coll_order_ok,
+    }: NativeAggPostCheckArgs,
 ) -> (bool, bool) {
     if !arg_ok {
         return (false, false);
@@ -85,17 +116,30 @@ pub fn native_agg_post_check(
     (true, class_is_none)
 }
 
+#[derive(Debug)]
+pub struct JoinPathGroupCountsArgs {
+    pub nkeys: i32,
+    pub nsets: i32,
+    pub floor_groups: f64,
+    pub sets_groups_est: f64,
+    pub sets_groups_raw: f64,
+    pub postgres: bool,
+    pub nparts: i32,
+    pub has_text: bool,
+}
 /// Computes derived group-path counts (`groups`, `held`) and early gates in
 /// `sift_agg_add_join_path`.
 pub fn join_path_group_counts(
-    nkeys: i32,
-    nsets: i32,
-    floor_groups: f64,
-    sets_groups_est: f64,
-    sets_groups_raw: f64,
-    postgres: bool,
-    nparts: i32,
-    has_text: bool,
+    JoinPathGroupCountsArgs {
+        nkeys,
+        nsets,
+        floor_groups,
+        sets_groups_est,
+        sets_groups_raw,
+        postgres,
+        nparts,
+        has_text,
+    }: JoinPathGroupCountsArgs,
 ) -> (bool, f64, f64) {
     let nsets_f = nsets.max(1) as f64;
     let groups = if nkeys == 0 {
@@ -112,26 +156,45 @@ pub fn join_path_group_counts(
     (true, groups, held)
 }
 
+#[derive(Debug)]
+pub struct JoinPathFinalizeCostsArgs {
+    pub startup_in: f64,
+    pub total_in: f64,
+    pub aggs_row_cost: f64,
+    pub agg_rows: f64,
+    pub extra_startup: f64,
+    pub extra_total: f64,
+    pub passes_extra: f64,
+    pub spill: f64,
+    pub groups: f64,
+    pub has_num_paths: bool,
+    pub has_ext: bool,
+    pub path_avgs: i32,
+    pub postgres: bool,
+    pub max_par_workers: i32,
+    pub has_parent_root: bool,
+}
 /// Finalizes `sift_agg_add_join_path` costs and flags.
 ///
 /// Returns `(startup, total, groups_est, can_par_add, parallel_safe_base)`.
-#[allow(clippy::too_many_arguments)]
 pub fn join_path_finalize_costs(
-    startup_in: f64,
-    total_in: f64,
-    aggs_row_cost: f64,
-    agg_rows: f64,
-    extra_startup: f64,
-    extra_total: f64,
-    passes_extra: f64,
-    spill: f64,
-    groups: f64,
-    has_num_paths: bool,
-    has_ext: bool,
-    path_avgs: i32,
-    postgres: bool,
-    max_par_workers: i32,
-    has_parent_root: bool,
+    JoinPathFinalizeCostsArgs {
+        startup_in,
+        total_in,
+        aggs_row_cost,
+        agg_rows,
+        extra_startup,
+        extra_total,
+        passes_extra,
+        spill,
+        groups,
+        has_num_paths,
+        has_ext,
+        path_avgs,
+        postgres,
+        max_par_workers,
+        has_parent_root,
+    }: JoinPathFinalizeCostsArgs,
 ) -> (f64, f64, u32, bool, bool) {
     let startup = startup_in + extra_startup + passes_extra + spill;
     let raw_total = total_in + aggs_row_cost * agg_rows + extra_total + passes_extra + spill;
@@ -158,22 +221,38 @@ pub fn scale_preagg_extra_total(
     }
 }
 
+#[derive(Debug)]
+pub struct XdimKeyIsMapKeyArgs {
+    pub dim_matches: bool,
+    pub is_src_elem: bool,
+    pub fslot: i32,
+    pub kx: i32,
+    pub kres: i32,
+    pub null_safe_bit: u32,
+    pub ftype: u32,
+    pub ktype: u32,
+    pub kcol: i32,
+    pub varattno: i32,
+    pub kvarno: u32,
+    pub varno: u32,
+}
 /// Evaluates whether a single `SiftAggXDim` key matches a map-key `Var`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn xdim_key_is_map_key(
-    dim_matches: bool,
-    is_src_elem: bool,
-    fslot: i32,
-    kx: i32,
-    kres: i32,
-    null_safe_bit: u32,
-    ftype: u32,
-    ktype: u32,
-    kcol: i32,
-    varattno: i32,
-    kvarno: u32,
-    varno: u32,
+    XdimKeyIsMapKeyArgs {
+        dim_matches,
+        is_src_elem,
+        fslot,
+        kx,
+        kres,
+        null_safe_bit,
+        ftype,
+        ktype,
+        kcol,
+        varattno,
+        kvarno,
+        varno,
+    }: XdimKeyIsMapKeyArgs,
 ) -> bool {
     dim_matches
         && is_src_elem

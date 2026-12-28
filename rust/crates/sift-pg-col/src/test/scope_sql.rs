@@ -14,7 +14,6 @@ use crate::test::scope_sql_exec::{
     lock_maint_for_wbuf_del, unlock_maint_after_wbuf_del,
 };
 use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_dir_read, f1t_open_col};
-use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 pub(super) fn dispatch_scope(
@@ -194,7 +193,7 @@ pub(super) fn dispatch_scope(
                     }
                     other => other,
                 };
-                crate::pg_prim::sift_cpg_index_close(index.cast(), lock as c_int);
+                crate::pg_prim::sift_cpg_index_close(index.cast(), lock as i32);
                 work?;
                 Ok(out)
             }

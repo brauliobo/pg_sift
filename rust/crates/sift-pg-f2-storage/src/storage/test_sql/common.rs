@@ -17,7 +17,7 @@ use crate::f2::storage::granule::part::read_exports::{
     sift_r3_part_read_granule_cols, sift_r3_part_tid_ends,
 };
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
-use crate::f2::storage::granule::part::write::sift_r3_part_write_rows;
+use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::granule::part::write_abi::CPartIn;
 use crate::f2::storage::part::base::format_exports::{
     sift_r3_part_open, sift_r3_part_open_desc, sift_r3_part_write,
@@ -35,13 +35,13 @@ use crate::f2::storage::test_sql::host::{
 };
 use crate::host::{SiftPreaggDecl, sift_part_lock_mode_held};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 static F2_KINDS: [i32; F2_NCOLS] = [
     SIFT_CELL_INT as i32,
     SIFT_CELL_STR as i32,
@@ -144,8 +144,8 @@ pub fn arg_bound_rs(
     })
 }
 pub fn make_test_spec(preagg: bool) -> CSiftPartSpec {
-    let mut spec: CSiftPartSpec = unsafe { zeroed() };
-    spec.ncols = F2_NCOLS as c_int;
+    let mut spec: CSiftPartSpec = FromZeros::new_zeroed();
+    spec.ncols = F2_NCOLS as i32;
     spec.kinds = F2_KINDS.as_ptr();
     spec.nsort = 1;
     spec.sort_cols = F2_SORT.as_ptr();
@@ -184,7 +184,7 @@ pub fn xmin_of_rs(arg: i64) -> Result<u32, SiftError> {
     Ok(arg as u32)
 }
 pub fn col_meta_read(rel: *mut HostRel) -> Result<SiftColMetaPageData, SiftError> {
-    let mut meta: SiftColMetaPageData = unsafe { zeroed() };
+    let mut meta: SiftColMetaPageData = FromZeros::new_zeroed();
     let mut c = F2tCall::default().ptrs((rel, &raw mut meta));
     host_call(40, &mut c)?;
     Ok(meta)
@@ -490,7 +490,7 @@ pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError>
 }
 pub fn part_write_rs(rel: *mut HostRel, input: &CPartIn) -> Result<CSiftPartDesc, SiftError> {
     unsafe {
-        let mut out: CSiftPartDesc = zeroed();
+        let mut out: CSiftPartDesc = FromZeros::new_zeroed();
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_r3_part_write(rel, input, (&raw mut out).cast::<CPartDesc>())
@@ -508,19 +508,19 @@ pub fn part_write_rows_rs(
     rows: *const c_void,
 ) -> Result<CSiftPartDesc, SiftError> {
     unsafe {
-        let mut out: CSiftPartDesc = zeroed();
+        let mut out: CSiftPartDesc = FromZeros::new_zeroed();
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
-            sift_r3_part_write_rows(
+            sift_r3_part_write_rows(SiftR3PartWriteRowsArgs {
                 rel,
                 part_id,
                 part_gen,
                 level,
                 tier,
                 rows,
-                ptr::null_mut(),
-                (&raw mut out).cast::<CPartDesc>(),
-            )
+                memory: ptr::null_mut(),
+                out: (&raw mut out).cast::<CPartDesc>(),
+            })
         });
         check_st(st, &eb)?;
         Ok(out)
@@ -614,12 +614,13 @@ pub struct CF2tPartTailView {
     pub pd_recs: u64,
     pub _rest: [u8; 256],
 }
+sift_pg_base::from_zeros!(CF2tPartTailView);
 pub fn part_tail_read_rs(
     rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
     ver: Option<u64>,
 ) -> Result<CF2tPartTailView, SiftError> {
-    let mut tv: CF2tPartTailView = unsafe { zeroed() };
+    let mut tv: CF2tPartTailView = FromZeros::new_zeroed();
     let mut c = F2tCall::default().ptrs((rel, (&raw const *entry).cast_mut(), &raw mut tv));
     if let Some(v) = ver {
         c.b[0] = true;
@@ -641,20 +642,36 @@ pub fn partentry_disk_tail_blk(e: &CSiftPartitionEntry) -> u32 {
         INVALID_BLOCK_NUMBER
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct ManifestCommitRsArgs {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub drop_gens: *const u64,
+    pub ndrop: i32,
+    pub add_parts: *const CSiftPartDesc,
+    pub nadd: i32,
+    pub key_sig: u32,
+    pub release: *const CExtent,
+    pub nrelease: i32,
+    pub update_scopes: *const c_void,
+    pub nupdate_scopes: i32,
+}
 pub fn manifest_commit_rs(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    drop_gens: *const u64,
-    ndrop: i32,
-    add_parts: *const CSiftPartDesc,
-    nadd: i32,
-    key_sig: u32,
-    release: *const CExtent,
-    nrelease: i32,
-    update_scopes: *const c_void,
-    nupdate_scopes: i32,
+    ManifestCommitRsArgs {
+        rel,
+        part_id,
+        key_lo,
+        drop_gens,
+        ndrop,
+        add_parts,
+        nadd,
+        key_sig,
+        release,
+        nrelease,
+        update_scopes,
+        nupdate_scopes,
+    }: ManifestCommitRsArgs,
 ) -> Result<u64, SiftError> {
     let mut c = F2tCall {
         p: [
@@ -686,7 +703,7 @@ pub fn open_part_granule_rs(
 ) -> Result<(*mut c_char, CGranuleDesc, CGranuleView), SiftError> {
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, g)?;
-        let mut v: CGranuleView = zeroed();
+        let mut v: CGranuleView = FromZeros::new_zeroed();
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v)
@@ -742,7 +759,7 @@ pub fn pend_del_read_chain_rs(
         .p(0, rel)
         .with_u([part_id, u64::from(pd_head)]);
     host_call(98, &mut c)?;
-    Ok((c.p[1].cast(), c.i[0] as c_int, c.i[1] as c_int))
+    Ok((c.p[1].cast(), c.i[0] as i32, c.i[1] as i32))
 }
 pub fn pending_dead_vec_rs(
     rel: *mut HostRel,

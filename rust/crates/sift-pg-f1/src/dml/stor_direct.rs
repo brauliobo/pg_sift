@@ -10,17 +10,20 @@ use crate::keycols::sift_rs_col_key_attr;
 use crate::pg::mcxt::mcxt_current;
 use crate::reader::meta::{sift_rs_src_def_leaf, sift_src_leaf_stats};
 use crate::reader::unit::{
-    sift_rs_f1_unit_head, sift_rs_f1_unit_hist, sift_rs_f1_unit_rollup, sift_rs_f1_unit_rows,
+    SiftRsF1UnitHistArgs, SiftRsF1UnitRollupArgs, sift_rs_f1_unit_head, sift_rs_f1_unit_hist,
+    sift_rs_f1_unit_rollup, sift_rs_f1_unit_rows,
 };
 use crate::root::cluster::sift_rs_col_zone_point;
 use crate::scan::read::ops::{
-    sift_rs_col_lane_n, sift_rs_col_leaf_windowed, sift_rs_col_read, sift_rs_col_read_rows,
-    sift_rs_col_row_tids, sift_rs_col_tids, sift_rs_col_unit_dict_match,
-    sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_index, sift_rs_col_unit_index_find,
+    SiftRsColUnitFilterInlineTextArgs, sift_rs_col_lane_n, sift_rs_col_leaf_windowed,
+    sift_rs_col_read, sift_rs_col_read_rows, sift_rs_col_row_tids, sift_rs_col_tids,
+    sift_rs_col_unit_dict_match, sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_index,
+    sift_rs_col_unit_index_find,
 };
 use crate::scan::source::ops::{
-    sift_col_drop_batches, sift_rs_col_add_batches, sift_rs_col_begin_zones, sift_rs_col_close,
-    sift_rs_col_next, sift_rs_col_open_table, sift_rs_col_sel_all,
+    SiftRsColBeginZonesArgs, SiftRsColOpenTableArgs, sift_col_drop_batches,
+    sift_rs_col_add_batches, sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_next,
+    sift_rs_col_open_table, sift_rs_col_sel_all,
 };
 use crate::seg::core::{cseg_close_impl, cseg_live_impl, cseg_open_impl};
 use crate::seg::core_exports::{sift_rs_cseg_page_rows, sift_rs_cseg_unit_keys};
@@ -31,14 +34,15 @@ use crate::seg::pagg::sift_rs_cseg_preagg_bytes;
 use crate::seg::vers_live::{sift_rs_cseg_ver_range, sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit};
 use crate::seg::zone_prune::cseg_kinds_exact_impl;
 use crate::seg::zone_prune::sift_rs_cseg_leaf_stats;
-use crate::seg_write::begin::sift_rs_colw_begin;
+use crate::seg_write::begin::{SiftRsColwBeginArgs, sift_rs_colw_begin};
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_preagg};
 use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::{
-    sift_rs_srcsel_fill, sift_rs_srcsel_filter_types, sift_rs_srcsel_leaf_buf, sift_rs_srcsel_live,
-    sift_rs_srcsel_ords, sift_rs_srcsel_read, sift_rs_srcsel_read_lane, sift_rs_srcsel_unit,
-    sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed, sift_srcsel_init,
+    SiftRsSrcselFilterTypesArgs, sift_rs_srcsel_fill, sift_rs_srcsel_filter_types,
+    sift_rs_srcsel_leaf_buf, sift_rs_srcsel_live, sift_rs_srcsel_ords, sift_rs_srcsel_read,
+    sift_rs_srcsel_read_lane, sift_rs_srcsel_unit, sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed,
+    sift_srcsel_init,
 };
 use crate::table::common::pg_alloc_in;
 use crate::track::track::sift_rs_col_track_rechain;
@@ -91,16 +95,16 @@ pub fn colw_begin(
     unsafe {
         let mut out = ptr::null_mut();
         {
-            sift_rs_colw_begin(
+            sift_rs_colw_begin(SiftRsColwBeginArgs {
                 wt,
                 seg_gen,
-                schema.cast(),
-                pol.cast(),
-                format as c_int,
+                schema: schema.cast(),
+                pol: pol.cast(),
+                format: format as i32,
                 parent,
-                budget as usize,
-                &mut out,
-            )
+                budget: budget as usize,
+                out: &mut out,
+            })
         }?;
         Ok(out as usize as u64)
     }
@@ -164,17 +168,17 @@ pub fn col_open_table(
 ) -> Result<u64, SiftError> {
     unsafe {
         let out = host_out(ptr::null_mut(), |output, err| {
-            sift_rs_col_open_table(
+            sift_rs_col_open_table(SiftRsColOpenTableArgs {
                 rel,
-                schema.cast(),
+                schema: schema.cast(),
                 dir,
-                layouts.cast(),
-                vis.cast(),
-                heap_sbs as u32,
+                layouts: layouts.cast(),
+                vis: vis.cast(),
+                heap_sbs: heap_sbs as u32,
                 mcxt,
-                output,
+                out: output,
                 err,
-            )
+            })
         })?;
         Ok(out as usize as u64)
     }
@@ -190,15 +194,18 @@ pub fn col_begin_zones(
     sb_hi: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        host_result!(sift_rs_col_begin_zones(
-            src.cast(),
-            preds.cast(),
-            npreds as c_int,
-            ptr::null(),
-            0,
-            sb_lo as u32,
-            sb_hi as u32
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
+                src: src.cast(),
+                preds: preds.cast(),
+                npreds: npreds as i32,
+                zones: ptr::null(),
+                nzones: 0,
+                sb_lo: sb_lo as u32,
+                sb_hi: sb_hi as u32,
+                err: __err,
+            })
+        })
     }
 }
 pub fn col_next(
@@ -233,7 +240,7 @@ pub fn col_unit_index_find(ix: *mut c_void, sb: u64, key: u64) -> Result<u64, Si
 pub fn col_leaf_windowed(col: i64, unit: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let out = host_out(false, |output, err| {
-            sift_rs_col_leaf_windowed(unit.cast(), col as c_int, output, err)
+            sift_rs_col_leaf_windowed(unit.cast(), col as i32, output, err)
         })?;
         Ok(u64::from(out))
     }
@@ -247,7 +254,7 @@ pub fn col_read(
     unsafe {
         sift_pg_base::host_result!(sift_rs_col_read(
             unit.cast(),
-            col as c_int,
+            col as i32,
             sel.cast(),
             vec.cast()
         ))
@@ -264,7 +271,7 @@ pub fn col_read_rows(
     unsafe {
         host_result!(sift_rs_col_read_rows(
             unit.cast(),
-            col as c_int,
+            col as i32,
             lo as u32,
             m as u32,
             vec.cast(),
@@ -283,8 +290,8 @@ pub fn col_unit_dict_match(
         let out = host_out(false, |output, err| {
             sift_rs_col_unit_dict_match(
                 unit.cast(),
-                col as c_int,
-                op as c_int,
+                col as i32,
+                op as i32,
                 c.cast(),
                 lut.cast(),
                 output,
@@ -304,16 +311,16 @@ pub fn col_unit_filter_inline_text(
 ) -> Result<u64, SiftError> {
     unsafe {
         let out = host_out(false, |output, err| {
-            sift_rs_col_unit_filter_inline_text(
-                unit.cast(),
-                col as c_int,
-                op as c_int,
-                c.cast(),
-                negate != 0,
-                bits.cast(),
-                output,
+            sift_rs_col_unit_filter_inline_text(SiftRsColUnitFilterInlineTextArgs {
+                unit: unit.cast(),
+                col: col as i32,
+                op: op as i32,
+                c: c.cast(),
+                negate: negate != 0,
+                bits: bits.cast(),
+                out: output,
                 err,
-            )
+            })
         })?;
         Ok(u64::from(out))
     }
@@ -328,15 +335,18 @@ pub fn begin_filtered_zones(
     sb_hi: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        host_result!(sift_rs_col_begin_zones(
-            src.cast(),
-            preds.cast(),
-            npreds as c_int,
-            zones.cast(),
-            nzones as c_int,
-            sb_lo as u32,
-            sb_hi as u32
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
+                src: src.cast(),
+                preds: preds.cast(),
+                npreds: npreds as i32,
+                zones: zones.cast(),
+                nzones: nzones as i32,
+                sb_lo: sb_lo as u32,
+                sb_hi: sb_hi as u32,
+                err: __err,
+            })
+        })
     }
 }
 pub fn col_add_batches(
@@ -348,7 +358,7 @@ pub fn col_add_batches(
         sift_pg_base::host_result!(sift_rs_col_add_batches(
             src,
             batches.cast(),
-            nbatches as c_int
+            nbatches as i32
         ))
     }
 }
@@ -385,30 +395,43 @@ pub fn srcsel_vet(
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_srcsel_vet(a.cast(), src, cu.cast(), bits.cast()) }
 }
+#[derive(Debug)]
+pub struct SrcselFilterTypesArgs {
+    pub col: i64,
+    pub a: *mut c_void,
+    pub cs: *mut crate::abi::src::SiftColSourceC,
+    pub cu: *mut c_void,
+    pub bits: *mut c_void,
+    pub typid: u64,
+    pub astext: u64,
+    pub types: u64,
+}
 pub fn srcsel_filter_types(
-    col: i64,
-    a: *mut c_void,
-    cs: *mut crate::abi::src::SiftColSourceC,
-    cu: *mut c_void,
-    bits: *mut c_void,
-    typid: u64,
-    astext: u64,
-    types: u64,
+    SrcselFilterTypesArgs {
+        col,
+        a,
+        cs,
+        cu,
+        bits,
+        typid,
+        astext,
+        types,
+    }: SrcselFilterTypesArgs,
 ) -> Result<u64, SiftError> {
     unsafe {
         let mut out = false;
         {
-            sift_rs_srcsel_filter_types(
-                a.cast(),
+            sift_rs_srcsel_filter_types(SiftRsSrcselFilterTypesArgs {
+                a: a.cast(),
                 cs,
-                cu.cast(),
-                col as c_int,
-                typid as u32,
-                astext != 0,
-                types as u32,
-                bits.cast(),
-                &mut out,
-            )
+                cu: cu.cast(),
+                col: col as i32,
+                typid: typid as u32,
+                astext: astext != 0,
+                types: types as u32,
+                bits: bits.cast(),
+                out: &mut out,
+            })
         }?;
         Ok(u64::from(out))
     }
@@ -419,7 +442,7 @@ pub fn srcsel_read(
     cu: *mut c_void,
     vec: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { sift_rs_srcsel_read(a.cast(), cu.cast(), col as c_int, vec.cast()) }
+    unsafe { sift_rs_srcsel_read(a.cast(), cu.cast(), col as i32, vec.cast()) }
 }
 pub fn f1_unit_head(
     col: i64,
@@ -433,7 +456,7 @@ pub fn f1_unit_head(
         {
             sift_rs_f1_unit_head(
                 unit.cast(),
-                col as c_int,
+                col as i32,
                 desc != 0,
                 want as u32,
                 out_ent.cast(),
@@ -453,18 +476,18 @@ pub(crate) fn unit_hist(
     hist: *mut c_void,
 ) -> Result<bool, SiftError> {
     sift_pg_base::guard::result_out(false, |result| unsafe {
-        sift_rs_f1_unit_hist(
-            (&raw const part.unit).cast(),
-            dim,
-            def.cast(),
-            cx,
-            part.col.as_ptr(),
-            part.leaf_of_col.as_ptr(),
-            need.cast(),
-            dict.cast(),
-            hist.cast(),
-            result,
-        )
+        sift_rs_f1_unit_hist(SiftRsF1UnitHistArgs {
+            unit: (&raw const part.unit).cast(),
+            col: dim,
+            def: def.cast(),
+            mcxt: cx,
+            col_of_leaf: part.col.as_ptr(),
+            leaf_of_col: part.leaf_of_col.as_ptr(),
+            need: need.cast(),
+            hdict: dict.cast(),
+            h: hist.cast(),
+            out: result,
+        })
     })
 }
 pub(crate) fn unit_rollup(
@@ -483,9 +506,11 @@ pub(crate) fn unit_rollup(
             part.col.as_ptr(),
             part.leaf_of_col.as_ptr(),
             need.cast(),
-            dict.cast(),
-            rollup.cast(),
-            result,
+            SiftRsF1UnitRollupArgs {
+                rdict: dict.cast(),
+                r: rollup.cast(),
+                out: result,
+            },
         )
     })
 }
@@ -624,7 +649,7 @@ pub fn cseg_leaf_stats(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     acc: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { sift_rs_cseg_leaf_stats(seg, col as c_int, acc.cast()) }
+    unsafe { sift_rs_cseg_leaf_stats(seg, col as i32, acc.cast()) }
 }
 #[derive(Debug, Default)]
 pub struct ZonePoint {
@@ -642,8 +667,8 @@ pub fn zone_point(
         let (mut pt, mut ok) = (0.0f64, false);
         sift_rs_col_zone_point(
             segs_ptr.cast(),
-            nseg as c_int,
-            c as c_int,
+            nseg as i32,
+            c as i32,
             units as i64,
             &mut pt,
             &mut ok,
@@ -659,7 +684,7 @@ pub fn src_def_leaf(
     desc: *mut c_void,
     l: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { sift_rs_src_def_leaf(cols.cast(), i as c_int, desc, l.cast()) }
+    unsafe { sift_rs_src_def_leaf(cols.cast(), i as i32, desc, l.cast()) }
 }
 pub fn leaf_stats(
     count: i64,
@@ -672,7 +697,7 @@ pub fn leaf_stats(
     unsafe {
         sift_src_leaf_stats(
             columns.cast(),
-            count as c_int,
+            count as i32,
             stats,
             overflow.cast(),
             nulls.cast(),
@@ -719,7 +744,7 @@ pub fn srcsel_read_lane(
         sift_rs_srcsel_read_lane(
             a.cast(),
             cu.cast(),
-            col as c_int,
+            col as i32,
             l.cast(),
             buf.cast(),
             dict.cast(),
@@ -749,14 +774,14 @@ pub fn srcsel_fill(
 pub fn srcsel_ords(n: i64, a: *mut c_void, rows: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let mut out = ptr::null_mut();
-        { sift_rs_srcsel_ords(a.cast(), rows.cast(), n as c_int, &mut out) }?;
+        { sift_rs_srcsel_ords(a.cast(), rows.cast(), n as i32, &mut out) }?;
         Ok(out as usize as u64)
     }
 }
 pub fn col_lane_n(col: i64, unit: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let out = host_out(0u32, |output, err| {
-            sift_rs_col_lane_n(unit.cast(), col as c_int, output, err)
+            sift_rs_col_lane_n(unit.cast(), col as i32, output, err)
         })?;
         Ok(u64::from(out))
     }

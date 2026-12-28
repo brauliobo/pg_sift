@@ -1,5 +1,6 @@
 use super::*;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::zero::FromZeros;
 pub(crate) fn sift_scube_set_time(
     d: &mut SiftScopeCubeAccC,
     time_min: i64,
@@ -101,22 +102,39 @@ fn apply_day_table_repair(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aScopeRepairL2FromL1Args<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) p: *const SiftCubeKeyPlanC,
+    pub(crate) patched: *const SiftKeyNodeRecC,
+    pub(crate) l2: *mut SiftKeySubStateC,
+    pub(crate) loss_all: &'a0 SiftScopeSubLossC,
+    pub(crate) time_all: bool,
+    pub(crate) loss_mo: &'a1 SiftScopeSubLossC,
+    pub(crate) time_mo: bool,
+    pub(crate) loss_day: &'a2 SiftScopeSubLossC,
+    pub(crate) time_day: bool,
+    pub(crate) loss_ex: &'a3 SiftScopeSubLossC,
+    pub(crate) time_ex: bool,
+    pub(crate) ok_out: &'a4 mut bool,
+    pub(crate) err: &'a5 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
-    old: *const SiftScopeMetaC,
-    p: *const SiftCubeKeyPlanC,
-    patched: *const SiftKeyNodeRecC,
-    l2: *mut SiftKeySubStateC,
-    loss_all: &SiftScopeSubLossC,
-    time_all: bool,
-    loss_mo: &SiftScopeSubLossC,
-    time_mo: bool,
-    loss_day: &SiftScopeSubLossC,
-    time_day: bool,
-    loss_ex: &SiftScopeSubLossC,
-    time_ex: bool,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeRepairL2FromL1Args {
+        old,
+        p,
+        patched,
+        l2,
+        loss_all,
+        time_all,
+        loss_mo,
+        time_mo,
+        loss_day,
+        time_day,
+        loss_ex,
+        time_ex,
+        ok_out,
+        err,
+    }: SiftRsF2aScopeRepairL2FromL1Args<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (pr, l2r, la, lm, ld, le) =
@@ -134,15 +152,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             *ok_out = true;
             return SiftStatus::Ok;
         }
-        let mut r_all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let mut r_mo = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-        let mut r_day = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-        let mut r_ex = MaybeUninit::<SiftKeySubStateC>::zeroed();
-        crate::try_status!(scube_init_inner(r_all.as_mut_ptr(), l2r.l1_sh, err));
-        sift_smonth_init(r_mo.as_mut_ptr());
-        sift_sday_init(r_day.as_mut_ptr());
+        let mut r_all: SiftScopeCubeAccC = FromZeros::new_zeroed();
+        let mut r_mo: SiftScopeMonthTableC = FromZeros::new_zeroed();
+        let mut r_day: SiftScopeDayTableC = FromZeros::new_zeroed();
+        let mut r_ex: SiftKeySubStateC = FromZeros::new_zeroed();
+        crate::try_status!(scube_init_inner(&raw mut r_all, l2r.l1_sh, err));
+        sift_smonth_init(&raw mut r_mo);
+        sift_sday_init(&raw mut r_day);
         let st = sift_rs_f2a_scope_sub_state_init(
-            r_ex.as_mut_ptr(),
+            &raw mut r_ex,
             l2r.l1_sh,
             l2r.has_time,
             l2r.dual_excl,
@@ -150,17 +168,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             err,
         );
         if !st.is_ok() {
-            sift_scube_free(r_all.as_mut_ptr());
-            sift_smonth_free(r_mo.as_mut_ptr());
-            sift_sday_free(r_day.as_mut_ptr());
+            sift_scube_free(&raw mut r_all);
+            sift_smonth_free(&raw mut r_mo);
+            sift_sday_free(&raw mut r_day);
             return st;
         }
-        let (r_all, r_mo, r_day, r_ex) = (
-            r_all.assume_init_mut(),
-            r_mo.assume_init_mut(),
-            r_day.assume_init_mut(),
-            r_ex.assume_init_mut(),
-        );
+        let (r_all, r_mo, r_day, r_ex) = (&mut r_all, &mut r_mo, &mut r_day, &mut r_ex);
         let mut seen_all = mm_zero();
         let mut ok = true;
         let mut status = SiftStatus::Ok;
@@ -271,18 +284,19 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
                 let mut nd = SiftScopeL1NodeC::default();
                 status = sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err);
                 if status.is_ok() {
-                    status = sift_rs_f2a_scope_load_l1_node_state(
-                        old,
-                        &nd,
-                        l2r.l1_sh,
-                        l2r.dual_excl,
-                        &raw mut n_all,
-                        &raw mut n_mo,
-                        &raw mut n_day,
-                        &raw mut n_ex,
-                        &mut ok,
-                        err,
-                    );
+                    status =
+                        sift_rs_f2a_scope_load_l1_node_state(SiftRsF2aScopeLoadL1NodeStateArgs {
+                            old,
+                            nd: &nd,
+                            l1_sh: l2r.l1_sh,
+                            dual_excl: l2r.dual_excl,
+                            all: &raw mut n_all,
+                            months: &raw mut n_mo,
+                            days: &raw mut n_day,
+                            excl: &raw mut n_ex,
+                            ok_out: &mut ok,
+                            err,
+                        });
                 }
             }
             if status.is_ok() && ok {
@@ -527,16 +541,18 @@ impl ColdSource<'_> {
             };
             let mut ok = false;
             check_status(sift_rs_f2a_scope_load_l1_node_state(
-                self.old,
-                node,
-                shape,
-                self.dual,
-                &mut all,
-                &mut months,
-                &mut days,
-                &mut state,
-                &mut ok,
-                err,
+                SiftRsF2aScopeLoadL1NodeStateArgs {
+                    old: self.old,
+                    nd: node,
+                    l1_sh: shape,
+                    dual_excl: self.dual,
+                    all: &mut all,
+                    months: &mut months,
+                    days: &mut days,
+                    excl: &mut state,
+                    ok_out: &mut ok,
+                    err,
+                },
             ))?;
             if !ok {
                 return Ok(false);

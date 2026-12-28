@@ -8,7 +8,9 @@ use crate::core::src_zone::SiftColPruneC;
 use crate::core::{SiftCZoneC, SiftColBatchC};
 use crate::scan::filter::make_test_impl;
 use crate::scan::point_scope::scan_ptid_merge_runs;
-use crate::scan::prune::{sift_rs_scan_keep_cached, sift_rs_scan_prune_segment};
+use crate::scan::prune::{
+    SiftRsScanPruneSegmentArgs, sift_rs_scan_keep_cached, sift_rs_scan_prune_segment,
+};
 use crate::scan::unit::{col_nwords, col_super_take_impl, segments_current_impl, unit_clean_impl};
 use crate::scan::view_mem::sift_rs_scan_load_mem;
 use crate::scan::{
@@ -21,12 +23,12 @@ use crate::scan::{
     CS_OFF_NTESTS, CS_OFF_NWTOK, CS_OFF_OCUR, CS_OFF_ORDER, CS_OFF_PSTREAM, CS_OFF_PTID,
     CS_OFF_PTID_UNSORTED, CS_OFF_SCAN, CS_OFF_SCHEMA, CS_OFF_SEG, CS_OFF_SIG_GEN, CS_OFF_SUPER,
     CS_OFF_TEST_RING, CS_OFF_TESTS, CS_OFF_WTOK, ColCursorC, ColGroupC, ColMemC, ColTestC,
-    ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL, SIFT_GORD_PIN_MAX, SiftColCountersC,
-    SiftColVisibilityC, alloc_in_try, alloc_zero_in_try, bit_test, bits_count, bits_to_idx,
-    check_access_try, check_status, chunk_mcxt, close_pg_try, cpu_active, cseg_dict_search_try,
-    cseg_live_try, cseg_unit_sb, jitter, load_memory_pg_try, load_stored_pg_try, open_pg_try,
-    open_table_pg_try, palloc0_try, pfree_try, repalloc_try, sb_pages, set_ones, sr_ahead_attach,
-    test_no_roots,
+    ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL, OpenPgTryArgs, OpenTablePgTryArgs, SIFT_GORD_PIN_MAX,
+    SiftColCountersC, SiftColVisibilityC, alloc_in_try, alloc_zero_in_try, bit_test, bits_count,
+    bits_to_idx, check_access_try, check_status, chunk_mcxt, close_pg_try, cpu_active,
+    cseg_dict_search_try, cseg_live_try, cseg_unit_sb, jitter, load_memory_pg_try,
+    load_stored_pg_try, open_pg_try, open_table_pg_try, palloc0_try, pfree_try, repalloc_try,
+    sb_pages, set_ones, sr_ahead_attach, test_no_roots,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -172,7 +174,7 @@ unsafe fn test_copy(
         let tests = src_field_mut::<ColTestC>(src, CS_OFF_TESTS);
         let e = tests.add(slot);
         let ntests = src_field_mut::<c_int>(src, CS_OFF_NTESTS);
-        if *ntests == COL_TEST_CACHE as c_int {
+        if *ntests == COL_TEST_CACHE as i32 {
             test_drop(e, err);
         } else {
             *ntests += 1;

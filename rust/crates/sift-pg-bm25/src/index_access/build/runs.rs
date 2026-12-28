@@ -1,16 +1,19 @@
 use crate::consts::{ERR_PROGRAM_LIMIT, KNOB_RANGE_BYTES};
 use crate::index_access::build::extract::{BuildTextBuf, build_document_run};
-use crate::index_access::build::progress::{build_progress_merge_rs, build_progress_write_rs};
+use crate::index_access::build::progress::{
+    BuildProgressWriteRsArgs, build_progress_merge_rs, build_progress_write_rs,
+};
 use crate::index_access::build::ranges::ranges_write;
 use crate::index_access::build::{
     BuildCtx, PHASE_MERGE, PHASE_SPILL, PHASE_WRITE, PageDoc, build_analyzer_reset, progress_docs,
     progress_phase,
 };
 use crate::index_access::host::build::{
-    Bm25aRunMeta, bm25a_build_analyzer_set_budget, bm25a_build_inv_add_attrs_try,
-    bm25a_build_inv_admit_try, bm25a_build_inv_after, bm25a_build_inv_spill_try,
-    bm25a_build_inv_write_tracked_try, bm25a_build_merge_limits, bm25a_build_merge_to_run_try,
-    bm25a_build_progress_mem, bm25a_build_runs_write_tracked_try, bm25a_build_shrink_runs_try,
+    Bm25aBuildInvAddAttrsTryArgs, Bm25aBuildRunsWriteTrackedTryArgs, Bm25aRunMeta,
+    bm25a_build_analyzer_set_budget, bm25a_build_inv_add_attrs_try, bm25a_build_inv_admit_try,
+    bm25a_build_inv_after, bm25a_build_inv_spill_try, bm25a_build_inv_write_tracked_try,
+    bm25a_build_merge_limits, bm25a_build_merge_to_run_try, bm25a_build_progress_mem,
+    bm25a_build_runs_write_tracked_try, bm25a_build_shrink_runs_try,
 };
 use crate::index_access::host::system::{
     bm25a_analyze_doc_try, bm25a_limit, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset,
@@ -144,7 +147,7 @@ impl RunHost for CompactionHost<'_> {
                 unsafe {
                     bm25a_build_merge_to_run_try(
                         self.bs.runs[first..].as_mut_ptr(),
-                        count as c_int,
+                        count as i32,
                         self.budget,
                         self.bs.home,
                         &mut out,
@@ -198,16 +201,16 @@ pub(crate) unsafe extern "C" fn progress_segment_cb(arg: *mut c_void, docs: u64)
             return;
         }
         let mut eb = sift_abi::SiftErrBuf::default();
-        let st = build_progress_write_rs(
-            bs.scanned,
-            bs.is_worker,
-            bs.write_docs,
-            bs.written,
-            bs.write_blocks,
-            docs,
-            false,
-            &mut eb,
-        );
+        let st = build_progress_write_rs(BuildProgressWriteRsArgs {
+            scanned: bs.scanned,
+            is_worker: bs.is_worker,
+            write_docs: bs.write_docs,
+            written: bs.written,
+            write_blocks: bs.write_blocks,
+            step_docs: docs,
+            is_init: false,
+            err: &mut eb,
+        });
         if st != sift_abi::SiftStatus::Ok {
             crate::host::pg_raise_err(st, &eb);
         }
@@ -250,15 +253,18 @@ fn group_fanin(bs: &BuildCtx, spool: bool) -> c_int {
 fn progress_write(bs: &mut BuildCtx) -> Result<(), SiftError> {
     if bs.scanned && !bs.is_worker {
         unsafe {
-            host_result!(build_progress_write_rs(
-                true,
-                false,
-                bs.write_docs,
-                bs.written,
-                bs.write_blocks,
-                0,
-                true
-            ))
+            sift_pg_base::guard::call_host(|__err| {
+                build_progress_write_rs(BuildProgressWriteRsArgs {
+                    scanned: true,
+                    is_worker: false,
+                    write_docs: bs.write_docs,
+                    written: bs.written,
+                    write_blocks: bs.write_blocks,
+                    step_docs: 0,
+                    is_init: true,
+                    err: __err,
+                })
+            })
         }?;
     }
     progress_phase(bs, PHASE_WRITE)
@@ -266,15 +272,18 @@ fn progress_write(bs: &mut BuildCtx) -> Result<(), SiftError> {
 fn progress_written(bs: &mut BuildCtx, entry: &SiftSegEntry) -> Result<(), SiftError> {
     if bs.scanned && !bs.is_worker {
         unsafe {
-            host_result!(build_progress_write_rs(
-                true,
-                false,
-                bs.write_docs,
-                bs.written,
-                bs.write_blocks,
-                entry.ndocs,
-                false
-            ))
+            sift_pg_base::guard::call_host(|__err| {
+                build_progress_write_rs(BuildProgressWriteRsArgs {
+                    scanned: true,
+                    is_worker: false,
+                    write_docs: bs.write_docs,
+                    written: bs.written,
+                    write_blocks: bs.write_blocks,
+                    step_docs: entry.ndocs,
+                    is_init: false,
+                    err: __err,
+                })
+            })
         }?;
     }
     bs.written += entry.ndocs;
@@ -362,7 +371,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                 let sp = spool_ranges(bs, &bs.runs[i..end]);
                 total_work += crate::runs::entry::sift_shrink_work(
                     (bs.runs[i..].as_mut_ptr()).cast(),
-                    n as c_int,
+                    n as i32,
                     group_fanin(bs, sp),
                     bs.budget,
                 );
@@ -406,8 +415,8 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                 progress_phase(bs, PHASE_MERGE)?;
                 let kept = bm25a_build_shrink_runs_try(
                     bs.runs[first..].as_mut_ptr(),
-                    n as c_int,
-                    fanin as c_int,
+                    n as i32,
+                    fanin as i32,
                     bs.budget,
                     bs.home,
                 )?;
@@ -422,17 +431,17 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
                 false
             };
             if !wrote_parallel {
-                bm25a_build_runs_write_tracked_try(
-                    bs.runs[first..].as_mut_ptr(),
-                    n as c_int,
-                    write_budget,
-                    bs.wt,
+                bm25a_build_runs_write_tracked_try(Bm25aBuildRunsWriteTrackedTryArgs {
+                    runs: bs.runs[first..].as_mut_ptr(),
+                    n: n as i32,
+                    budget: write_budget,
+                    wt: bs.wt,
                     seg_gen,
-                    &bs.sref,
-                    &mut entry,
-                    progress_segment_cb,
-                    core::ptr::from_mut(bs).cast::<c_void>(),
-                )?;
+                    sref: &bs.sref,
+                    entry_out: &mut entry,
+                    cb: progress_segment_cb,
+                    cb_arg: core::ptr::from_mut(bs).cast::<c_void>(),
+                })?;
             }
             for i in 0..n {
                 bm25a_pfree(bs.runs[first + i]);
@@ -507,7 +516,7 @@ fn analyze_terms(
         (bm25a_analyze_doc_try(
             bs.an,
             text.as_ptr(),
-            text.len() as c_int,
+            text.len() as i32,
             &mut terms,
             &mut dl,
             &mut n,
@@ -545,16 +554,16 @@ pub(crate) fn analyze_doc(bs: &mut BuildCtx, doc: &PageDoc, text: &[u8]) -> Resu
             src.len = text.len();
             build_stream_doc(bs, doc, Some(&src), ptr::null(), ptr::null())?;
         } else {
-            let need_spill = bm25a_build_inv_add_attrs_try(
-                bs.inv,
-                doc.blk,
-                doc.off_num,
+            let need_spill = bm25a_build_inv_add_attrs_try(Bm25aBuildInvAddAttrsTryArgs {
+                inv: bs.inv,
+                blk: doc.blk,
+                off: doc.off_num,
                 terms,
                 n,
                 dl,
-                doc.attrs.as_ptr(),
-                doc.nulls,
-            )?;
+                attrs: doc.attrs.as_ptr(),
+                nulls: doc.nulls,
+            })?;
             if need_spill {
                 spill(bs)?;
             }

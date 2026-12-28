@@ -1,6 +1,9 @@
 use crate::abi::vec::CSiftAggSlot64;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
-use crate::group::cells::{sift_rs_cells_dist_update, sift_rs_cells_update};
+use crate::group::cells::{
+    SiftRsCellsDistUpdateArgs, SiftRsCellsUpdateArgs, sift_rs_cells_dist_update,
+    sift_rs_cells_update,
+};
 use crate::group::topk::CSiftAggTopKItem;
 use crate::leaf::LeafOp;
 use crate::leaf::first_cells::sift_r3_datum_copy_in;
@@ -48,15 +51,28 @@ pub unsafe fn sift_r3_tf_datum_copy(
         st
     }
 }
+#[derive(Debug)]
+pub struct SiftR3TfFlushArgs {
+    pub group: *mut c_void,
+    pub bs: *mut c_void,
+    pub n: u16,
+    pub keyvec: *mut *mut c_void,
+    pub argvec: *mut *mut c_void,
+    pub bcx: *mut c_void,
+    pub econtext: *mut PgExprContext,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_tf_flush(
-    group: *mut c_void,
-    bs: *mut c_void,
-    n: u16,
-    keyvec: *mut *mut c_void,
-    argvec: *mut *mut c_void,
-    bcx: *mut c_void,
-    econtext: *mut PgExprContext,
-    err: *mut SiftErrBuf,
+    SiftR3TfFlushArgs {
+        group,
+        bs,
+        n,
+        keyvec,
+        argvec,
+        bcx,
+        econtext,
+        err,
+    }: SiftR3TfFlushArgs,
 ) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
@@ -126,19 +142,19 @@ pub unsafe fn sift_r3_tf_merge_dist(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_rs_cells_dist_update(
-            group.cast(),
-            &distinct,
-            1,
-            ptr::null(),
-            n,
-            true,
-            keyvec.cast(),
-            ptr::null(),
-            dist_arg.cast(),
-            0,
+        sift_rs_cells_dist_update(SiftRsCellsDistUpdateArgs {
+            g: group.cast(),
+            aggs_ptr: &distinct,
+            naggs: 1,
+            bs_in: ptr::null(),
+            all_n: n,
+            use_all_rows: true,
+            keyvec: keyvec.cast(),
+            argvec_in: ptr::null(),
+            single_dist_arg: dist_arg.cast(),
+            eval_fclause_mask: 0,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_r3_tf_merge_cells(
@@ -149,18 +165,18 @@ pub unsafe fn sift_r3_tf_merge_cells(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_rs_cells_update(
-            group.cast(),
-            ptr::null(),
-            n,
-            true,
-            keyvec.cast(),
-            ptr::null(),
-            acc.cast(),
-            0,
-            ptr::null(),
+        sift_rs_cells_update(SiftRsCellsUpdateArgs {
+            g: group.cast(),
+            bs_in: ptr::null(),
+            all_n: n,
+            use_all_rows: true,
+            keyvec: keyvec.cast(),
+            argvec: ptr::null(),
+            acc: acc.cast(),
+            eval_fclause_mask: 0,
+            agg_mode: ptr::null(),
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_r3_tf_group_finish(group: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
@@ -474,7 +490,7 @@ pub unsafe fn sift_r3_gtopk_cmp_item(
     let [_, cmp, ..] = unsafe { args.dispatch(LeafOp::GtopkCmp as u32)? }.i;
     Ok(cmp as i32)
 }
-unsafe fn gtopk_cmp_cb(
+struct GtopkCmpCbArgs<'a0> {
     sub_op: u64,
     cb: *mut c_void,
     ctx: *mut c_void,
@@ -483,7 +499,20 @@ unsafe fn gtopk_cmp_cb(
     worst_null: bool,
     order: *mut c_void,
     cmp_out: *mut i32,
-    err: &mut SiftErrBuf,
+    err: &'a0 mut SiftErrBuf,
+}
+unsafe fn gtopk_cmp_cb(
+    GtopkCmpCbArgs {
+        sub_op,
+        cb,
+        ctx,
+        i,
+        worst,
+        worst_null,
+        order,
+        cmp_out,
+        err,
+    }: GtopkCmpCbArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::leaf::leaf_output(
@@ -500,20 +529,38 @@ unsafe fn gtopk_cmp_cb(
         )
     }
 }
+pub struct SiftR3GtopkCallCompareArgs<'a0> {
+    pub compare: unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32,
+    pub ctx: *mut c_void,
+    pub i: i32,
+    pub worst: u64,
+    pub worst_null: bool,
+    pub order: *mut c_void,
+    pub cmp_out: *mut i32,
+    pub err: &'a0 mut SiftErrBuf,
+}
+impl core::fmt::Debug for SiftR3GtopkCallCompareArgs<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftR3GtopkCallCompareArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_r3_gtopk_call_compare(
-    compare: unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32,
-    ctx: *mut c_void,
-    i: i32,
-    worst: u64,
-    worst_null: bool,
-    order: *mut c_void,
-    cmp_out: *mut i32,
-    err: &mut SiftErrBuf,
+    SiftR3GtopkCallCompareArgs {
+        compare,
+        ctx,
+        i,
+        worst,
+        worst_null,
+        order,
+        cmp_out,
+        err,
+    }: SiftR3GtopkCallCompareArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        gtopk_cmp_cb(
-            1,
-            compare as *const () as *mut c_void,
+        gtopk_cmp_cb(GtopkCmpCbArgs {
+            sub_op: 1,
+            cb: compare as *const () as *mut c_void,
             ctx,
             i,
             worst,
@@ -521,23 +568,41 @@ pub unsafe fn sift_r3_gtopk_call_compare(
             order,
             cmp_out,
             err,
-        )
+        })
+    }
+}
+pub struct SiftR3GtopkCallValueCmpArgs<'a0> {
+    pub value: unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64,
+    pub ctx: *mut c_void,
+    pub i: i32,
+    pub worst: u64,
+    pub worst_null: bool,
+    pub order: *mut c_void,
+    pub cmp_out: *mut i32,
+    pub err: &'a0 mut SiftErrBuf,
+}
+impl core::fmt::Debug for SiftR3GtopkCallValueCmpArgs<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftR3GtopkCallValueCmpArgs")
+            .finish_non_exhaustive()
     }
 }
 pub unsafe fn sift_r3_gtopk_call_value_cmp(
-    value: unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64,
-    ctx: *mut c_void,
-    i: i32,
-    worst: u64,
-    worst_null: bool,
-    order: *mut c_void,
-    cmp_out: *mut i32,
-    err: &mut SiftErrBuf,
+    SiftR3GtopkCallValueCmpArgs {
+        value,
+        ctx,
+        i,
+        worst,
+        worst_null,
+        order,
+        cmp_out,
+        err,
+    }: SiftR3GtopkCallValueCmpArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        gtopk_cmp_cb(
-            2,
-            value as *const () as *mut c_void,
+        gtopk_cmp_cb(GtopkCmpCbArgs {
+            sub_op: 2,
+            cb: value as *const () as *mut c_void,
             ctx,
             i,
             worst,
@@ -545,7 +610,7 @@ pub unsafe fn sift_r3_gtopk_call_value_cmp(
             order,
             cmp_out,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_r3_gtopk_row_bytes(

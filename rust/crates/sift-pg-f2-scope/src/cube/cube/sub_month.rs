@@ -28,24 +28,8 @@ pub(crate) unsafe fn scube_group_sub_inner(
             dg.nn = dg.nn.wrapping_sub(sg.nn);
             if !de.is_null() {
                 let (dex, sex) = (&mut *de.add(mi), &*se.add(mi));
-                if ext_sub2(
-                    &a.shape,
-                    m,
-                    sg.nn > 0,
-                    dg.nn,
-                    &mut dex.min,
-                    &mut dex.max,
-                    &mut dex.min_cnt,
-                    &mut dex.max_cnt,
-                    &mut dex.min2_pack,
-                    &mut dex.max2_pack,
-                    sex.min,
-                    sex.max,
-                    sex.min_cnt,
-                    sex.max_cnt,
-                    sex.min2_pack,
-                    sex.max2_pack,
-                ) {
+                if crate::cube::extrema::dset::ext_sub2_rec(&a.shape, m, sg.nn > 0, dg.nn, dex, sex)
+                {
                     mm_set(ext_loss, m);
                 }
             }
@@ -143,23 +127,13 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             l.sum_f -= o.sum_f;
             l.sumsq = i128_to_a8(i128_from_a8(l.sumsq).wrapping_sub(i128_from_a8(o.sumsq)));
             l.zflags |= o.zflags & SIFT_SLA_SUMSQ_OVF;
-            if ext_sub2(
+            if crate::cube::extrema::dset::ext_sub2_leaf(
                 &s,
                 m,
                 has,
                 rem_rows.wrapping_sub(l.nnull),
-                &mut l.min,
-                &mut l.max,
-                &mut l.min_cnt,
-                &mut l.max_cnt,
-                &mut l.min2_pack,
-                &mut l.max2_pack,
-                o.min,
-                o.max,
-                o.min_cnt,
-                o.max_cnt,
-                o.min2_pack,
-                o.max2_pack,
+                l,
+                o,
             ) {
                 mm_set(&mut lr.leaves, m);
                 mask |= SIFT_SUB_BOUNDS;
@@ -180,13 +154,15 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
             &mut dr.time_nn,
             &mut dr.time_min_cnt,
             &mut dr.time_max_cnt,
-            sr.has_time,
-            sr.time_min,
-            sr.time_max,
-            sr.time_nn,
-            sr.time_min_cnt,
-            sr.time_max_cnt,
-            dr.row_count,
+            TimeSubArgs {
+                shas: sr.has_time,
+                smin: sr.time_min,
+                smax: sr.time_max,
+                snn: sr.time_nn,
+                smin_c: sr.time_min_cnt,
+                smax_c: sr.time_max_cnt,
+                rem_rows: dr.row_count,
+            },
         ) {
             lr.time_lost = true;
             mask |= SIFT_SUB_BOUNDS;
@@ -359,6 +335,18 @@ pub unsafe extern "C" fn sift_smonth_find(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aSmonthAddRowsArgs {
+    pub bin_cut: *const [f64; 2],
+    pub err: *mut SiftErrBuf,
+}
+impl SiftRsF2aSmonthAddRowsArgs {
+    #[inline(always)]
+    pub fn new(bin_cut: *const [f64; 2], err: *mut SiftErrBuf) -> Self {
+        Self { bin_cut, err }
+    }
+}
+
 pub unsafe fn sift_rs_f2a_smonth_add_rows(
     t: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
@@ -366,8 +354,7 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
     sel: *const u32,
     nsel: u32,
     map: *const SiftScopeDictMapC,
-    bin_cut: *const [f64; 2],
-    err: *mut SiftErrBuf,
+    SiftRsF2aSmonthAddRowsArgs { bin_cut, err }: SiftRsF2aSmonthAddRowsArgs,
 ) -> SiftStatus {
     unsafe {
         let tr = &mut *t;

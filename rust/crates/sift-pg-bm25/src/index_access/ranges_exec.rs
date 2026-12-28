@@ -17,8 +17,9 @@ use crate::host::{
 };
 use crate::index_access::build::io::fmt_cstr_buf;
 pub(crate) use crate::index_access::build::io::{
-    build_forget_file_rs, build_home_merge_progress_rs, build_par_adopt_runs_rs,
-    build_par_hand_over_rs, build_run_meta_rs, build_run_set_level_rs, build_unique_part_read_rs,
+    BuildUniqueSpoolWriteRsArgs, ExtractDocRunIoRsArgs, build_forget_file_rs,
+    build_home_merge_progress_rs, build_par_adopt_runs_rs, build_par_hand_over_rs,
+    build_run_meta_rs, build_run_set_level_rs, build_unique_part_read_rs,
     build_unique_spool_export_rs, build_unique_spool_write_rs, extract_doc_run_io_rs,
 };
 use crate::index_access::build::ranges::ranges_publish_impl;
@@ -32,7 +33,9 @@ use crate::index_access::host::system::{
     Bm25aCall, bm25a_mcxt_create_try, bm25a_phase_visit, bm25a_testing_knob,
 };
 use crate::planner_maintenance::pg_syms::shm_mq_detach;
-use crate::runs::cuts_api::{sift_runs_cuts, sift_runs_write_docs, sift_runs_write_range};
+use crate::runs::cuts_api::{
+    SiftRunsWriteDocsArgs, sift_runs_cuts, sift_runs_write_docs, sift_runs_write_range,
+};
 use crate::runs::entry::{
     CSiftRunPlan, sift_merge_term_bytes, sift_runs_close, sift_runs_splittable,
 };
@@ -52,13 +55,14 @@ use crate::writer::{
 };
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_MEM_MIN_MAINT_BYTES;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::shm::bm25_runs::CSegReadPlan;
 const RANGE_MESSAGE_BYTES: usize = RANGE_QUEUE_BYTES / 2;
 const RANGE_BYTES: u64 = 512 * 1024;
@@ -322,8 +326,8 @@ unsafe fn rwrite_terms(
                 });
                 let rr = r_raw.cast::<CSiftRun>();
                 (*rr).fileset = fs;
-                (*rr).worker = res.i[2] as c_int;
-                (*rr).id = res.i[3] as c_int;
+                (*rr).worker = res.i[2] as i32;
+                (*rr).id = res.i[3] as i32;
                 (*rr).arena = arena;
                 (*rr).storage = sr;
                 *rs.add(k) = rr;
@@ -520,7 +524,7 @@ pub(crate) unsafe fn ranges_stitch_plan_fits_rs(sh: *const c_void) -> bool {
         let BuildStorage {
             seg_ptr, budget, ..
         } = build_storage(sh.cast_mut());
-        let mut plan = MaybeUninit::<CSegReadPlan>::zeroed().assume_init();
+        let mut plan = <CSegReadPlan as FromZeros>::new_zeroed();
         let cand = budget.saturating_sub(2 * SIFT_MEM_MIN_MAINT_BYTES);
         let segs = seg_ptr.cast::<SiftSegEntry>();
         for i in 0..(rinfo.nsegs as usize) {
@@ -628,19 +632,33 @@ pub(crate) unsafe fn ranges_stitch_finish_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct RangesPrepareWriteRsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) sh: *mut c_void,
+    pub(crate) runs: *mut *mut c_void,
+    pub(crate) nruns: c_int,
+    pub(crate) spool: bool,
+    pub(crate) writers: c_int,
+    pub(crate) writer_mem: usize,
+    pub(crate) sref: *const CSiftScoreRef,
+    pub(crate) ncuts_out: &'a0 mut c_int,
+    pub(crate) reader_mem_out: &'a1 mut usize,
+    pub(crate) splittable_out: &'a2 mut bool,
+    pub(crate) plan_out: &'a3 mut *mut c_void,
+}
 pub(crate) unsafe fn ranges_prepare_write_rs(
-    sh: *mut c_void,
-    runs: *mut *mut c_void,
-    nruns: c_int,
-    spool: bool,
-    writers: c_int,
-    writer_mem: usize,
-    sref: *const CSiftScoreRef,
-    ncuts_out: &mut c_int,
-    reader_mem_out: &mut usize,
-    splittable_out: &mut bool,
-    plan_out: &mut *mut c_void,
+    RangesPrepareWriteRsArgs {
+        sh,
+        runs,
+        nruns,
+        spool,
+        writers,
+        writer_mem,
+        sref,
+        ncuts_out,
+        reader_mem_out,
+        splittable_out,
+        plan_out,
+    }: RangesPrepareWriteRsArgs<'_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -657,9 +675,9 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
                 let BuildStorage { cut_ptr, npart, .. } = build_storage(sh);
                 let knob = bm25a_testing_knob(KNOB_RANGE_BYTES);
                 let min_bytes = if knob > 0 { knob as u64 } else { RANGE_BYTES };
-                let target = (MAX_RANGES as c_int)
+                let target = (MAX_RANGES as i32)
                     .min(RANGES_PER_PARTICIPANT * if spool { npart } else { writers });
-                let mut pl = MaybeUninit::<CSiftRunPlan>::zeroed().assume_init();
+                let mut pl = <CSiftRunPlan as FromZeros>::new_zeroed();
                 pl.cuts = cut_ptr.cast::<CSiftTermCut>();
                 let mut nm = [0u8; 48];
                 let nc = sift_runs_cuts(
@@ -701,24 +719,43 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct RangesExecWriteRsArgs<'a0> {
+    pub(crate) sh: *mut c_void,
+    pub(crate) pcxt: *mut c_void,
+    pub(crate) idx: *mut HostRel,
+    pub(crate) wt: *mut sift_abi::HostWriteTarget,
+    pub(crate) runs: *mut *mut c_void,
+    pub(crate) nruns: c_int,
+    pub(crate) spool: bool,
+    pub(crate) has_attrs: bool,
+    pub(crate) ncuts: c_int,
+    pub(crate) writers: c_int,
+    pub(crate) seg_gen: u64,
+    pub(crate) sref: *const CSiftScoreRef,
+    pub(crate) pcb: unsafe extern "C" fn(*mut c_void, u64),
+    pub(crate) parg: *mut c_void,
+    pub(crate) entry: *mut SiftSegEntry,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn ranges_exec_write_rs(
-    sh: *mut c_void,
-    pcxt: *mut c_void,
-    idx: *mut HostRel,
-    wt: *mut sift_abi::HostWriteTarget,
-    runs: *mut *mut c_void,
-    nruns: c_int,
-    spool: bool,
-    has_attrs: bool,
-    ncuts: c_int,
-    mut writers: c_int,
-    seg_gen: u64,
-    sref: *const CSiftScoreRef,
-    pcb: unsafe extern "C" fn(*mut c_void, u64),
-    parg: *mut c_void,
-    entry: *mut SiftSegEntry,
-    err: &mut SiftErrBuf,
+    RangesExecWriteRsArgs {
+        sh,
+        pcxt,
+        idx,
+        wt,
+        runs,
+        nruns,
+        spool,
+        has_attrs,
+        ncuts,
+        mut writers,
+        seg_gen,
+        sref,
+        pcb,
+        parg,
+        entry,
+        err,
+    }: RangesExecWriteRsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -745,17 +782,17 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                 &eb,
             );
             let rs = runs.cast::<*mut CSiftRun>();
-            let sw = sift_runs_write_docs(
-                rs,
+            let sw = sift_runs_write_docs(SiftRunsWriteDocsArgs {
+                runs: rs,
                 nruns,
-                budget * (npart as usize),
+                budget: budget * (npart as usize),
                 wt,
                 seg_gen,
-                sref,
-                cx,
-                Some(pcb),
-                parg,
-            );
+                ref_p: sref,
+                mcxt: cx,
+                progress: Some(pcb),
+                arg: parg,
+            });
             let mut rinfo = Bm25aRangesInfo::default();
             if !spool {
                 writers = writers.min(ncuts + 1);

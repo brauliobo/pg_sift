@@ -10,10 +10,10 @@ use crate::storage::store::types::{
     CSiftScopePlanSynopsis, CSiftScopePlanSynopsisKey, CSiftStorePart,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_f2_part::prune::SiftVariantExcSummary;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub(crate) fn pg_open_rel(oid: u32) -> Result<*mut c_void, SiftError> {
     unsafe { pg_try(move || crate::storage::store::types::sift_store_open_rel(oid)) }
 }
@@ -137,7 +137,7 @@ pub(crate) fn pg_gbuf_ensure_chunks(
                 rel,
                 gb.cast(),
                 chunks.as_ptr(),
-                chunks.len() as c_int,
+                chunks.len() as i32,
             )
         })
     }
@@ -162,27 +162,39 @@ pub(crate) fn pg_col_delta_granule(
     )?;
     Ok(op_map.cast())
 }
+pub(crate) struct PgExcBlocksPredArgs {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) pin: *mut CSiftF2PartPin,
+    pub(crate) cdef: *const c_void,
+    pub(crate) pred: *const CColPred,
+    pub(crate) exc: *const SiftVariantExcSummary,
+    pub(crate) nexc: c_int,
+    pub(crate) g: u32,
+    pub(crate) leaf: c_int,
+}
 pub(crate) fn pg_exc_blocks_pred(
-    rel: *mut sift_abi::HostRel,
-    pin: *mut CSiftF2PartPin,
-    cdef: *const c_void,
-    pred: *const CColPred,
-    exc: *const SiftVariantExcSummary,
-    nexc: c_int,
-    g: u32,
-    leaf: c_int,
-) -> Result<bool, SiftError> {
-    crate::storage::store::filter::blocks_pred(
+    PgExcBlocksPredArgs {
         rel,
-        pin.cast(),
-        unsafe { (*pin).part },
-        cdef.cast_mut(),
-        pred.cast_mut().cast(),
-        exc.cast_mut().cast(),
+        pin,
+        cdef,
+        pred,
+        exc,
         nexc,
-        u64::from(g),
+        g,
         leaf,
-    )
+    }: PgExcBlocksPredArgs,
+) -> Result<bool, SiftError> {
+    crate::storage::store::filter::blocks_pred(crate::storage::store::filter::BlocksPredArgs {
+        rel,
+        pin: pin.cast(),
+        part: unsafe { (*pin).part },
+        def: cdef.cast_mut(),
+        pred: pred.cast_mut().cast(),
+        exc: exc.cast_mut().cast(),
+        nexc,
+        granule: u64::from(g),
+        leaf,
+    })
 }
 pub(crate) fn pg_part_dict_load(
     rel: *mut sift_abi::HostRel,
@@ -245,10 +257,10 @@ pub(crate) fn pg_synopsis_may_have_key(
     crate::storage::store::op_dispatch_meta::may_have_key(core::ptr::from_mut(syn).cast(), key)
 }
 pub(crate) fn pg_scope_l2_find(meta: *const c_void, key: i64) -> Result<Option<u64>, SiftError> {
-    let mut scratch = MaybeUninit::<CSiftScopeL2Root>::zeroed();
+    let mut scratch: CSiftScopeL2Root = FromZeros::new_zeroed();
     let op_found = crate::storage::store::op_dispatch_meta::find_l2(
         meta.cast_mut(),
-        scratch.as_mut_ptr().cast(),
+        (&raw mut scratch).cast(),
         key,
     )?;
     if op_found.is_null() {

@@ -74,6 +74,7 @@ pub struct CSiftF2GranOffer {
     pub phys: *const i16,
     pub rows_pass: bool,
 }
+sift_pg_base::from_zeros!(CSiftF2GranOffer);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartDescHead {
@@ -102,6 +103,7 @@ pub struct CSiftPreaggQual {
     pub safe_lo: i64,
     pub safe_hi: i64,
 }
+sift_pg_base::from_zeros!(CSiftPreaggQual);
 /// C-ABI mirror of `SiftF2KeyRange` (`src/core/scan_types.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -114,6 +116,7 @@ pub struct CSiftF2KeyRange {
     pub ilo: i64,
     pub ihi: i64,
 }
+sift_pg_base::from_zeros!(CSiftF2KeyRange);
 /// C-ABI mirror of `SiftF2KeySet` prefix (`src/core/scan_types.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -145,6 +148,7 @@ pub struct CSiftF2ElemStream {
     pub doc_valid: *const u64,
     pub gcx_gen: u64,
 }
+sift_pg_base::from_zeros!(CSiftF2ElemStream);
 /// C-ABI mirror of `SiftF2PullGroup` (`ext.h`, 272 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -155,6 +159,7 @@ pub struct CSiftF2PullGroup {
     pub nchild: c_int,
     pub child: [CSiftF2PullCol; SIFT_F2_PULL_MAX_CHILD],
 }
+sift_pg_base::from_zeros!(CSiftF2PullGroup);
 /// C-ABI mirror of `SiftAuxPart` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -178,6 +183,7 @@ pub struct CSiftAuxSchema {
     pub sort_flags: [u8; 8],
     pub ids: *const c_void,
 }
+sift_pg_base::from_zeros!(CSiftAuxSchema);
 /// C-ABI mirror of `SiftF2ExtBatch` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -206,6 +212,7 @@ pub struct CSiftF2PullCol {
     pub int_bits: u8,
     pub nan: bool,
 }
+sift_pg_base::from_zeros!(CSiftF2PullCol);
 /// C-ABI mirror of `SiftF2PullMask` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

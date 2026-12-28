@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::abi::consts::BTEQUAL_STRATEGY;
@@ -182,15 +183,27 @@ fn find_join(root: *mut c_void, j: &mut PushJoin) -> Result<bool, SiftError> {
     }
     class_vars(joining, j)
 }
-fn compile_fact(
+struct CompileFactArgs<'a0, 'a1, 'a2, 'a3> {
     root: *mut c_void,
-    j: &PushJoin,
+    j: &'a0 PushJoin,
     out: *mut c_void,
     extra: *mut c_void,
     ix: *mut c_void,
-    int_col: &mut i32,
-    spec: &mut CSiftAggSpec,
-    scan_tlist: &mut u64,
+    int_col: &'a1 mut i32,
+    spec: &'a2 mut CSiftAggSpec,
+    scan_tlist: &'a3 mut u64,
+}
+fn compile_fact(
+    CompileFactArgs {
+        root,
+        j,
+        out,
+        extra,
+        ix,
+        int_col,
+        spec,
+        scan_tlist,
+    }: CompileFactArgs<'_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     if ix.is_null() {
         let fact_relid = (join_host::structs::relation(j.fact.cast())?[0] >> 32) as u32;
@@ -267,22 +280,22 @@ fn add_push_path(
     ix: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut spec: CSiftAggSpec = core::mem::zeroed();
+        let mut spec: CSiftAggSpec = FromZeros::new_zeroed();
         let (mut scan_tlist, mut int_col) = (0u64, 0i32);
         let having = join_host::grouppathextradata_havingqual(extra)?;
         let fact_relid = (join_host::structs::relation(j.fact.cast())?[0] >> 32) as u32;
         let fact_oid =
             join_host::complex::tail::planner_rte_info(root.cast(), u64::from(fact_relid))?.1;
-        if !compile_fact(
-            root.cast(),
+        if !compile_fact(CompileFactArgs {
+            root: root.cast(),
             j,
             out,
             extra,
-            ix.cast(),
-            &mut int_col,
-            &mut spec,
-            &mut scan_tlist,
-        )? || spec.text_indexoid != 0
+            ix: ix.cast(),
+            int_col: &mut int_col,
+            spec: &mut spec,
+            scan_tlist: &mut scan_tlist,
+        })? || spec.text_indexoid != 0
         {
             return Ok(());
         }
@@ -327,16 +340,18 @@ fn add_push_path(
                 let (mut keys, mut summary_oid) = (ptr::null_mut::<c_void>(), 0u32);
                 let dvar_att = pg_var_info(j.dim_var)?.1;
                 let routed = join_host::ext::tail::scope_route_probe(
-                    ops.0 as usize as *mut c_void,
-                    root.cast(),
-                    j.fact.cast(),
-                    j.dim,
-                    ix.cast(),
-                    j.fact_attno as i64 as u64,
-                    dvar_att as i64 as u64,
-                    (&raw mut ord).cast(),
-                    (&raw mut keys).cast(),
-                    (&raw mut summary_oid).cast(),
+                    crate::plan::host::join::ext::tail::ScopeRouteProbeArgs {
+                        a: ops.0 as usize as *mut c_void,
+                        b: root.cast(),
+                        value0: j.fact.cast(),
+                        value1: j.dim,
+                        value2: ix.cast(),
+                        value3: j.fact_attno as i64 as u64,
+                        value4: dvar_att as i64 as u64,
+                        value5: (&raw mut ord).cast(),
+                        value6: (&raw mut keys).cast(),
+                        value7: (&raw mut summary_oid).cast(),
+                    },
                 )? != 0;
                 if routed {
                     let r_ptr = join_host::context_zero(
@@ -384,21 +399,21 @@ fn add_push_path(
                 having as usize as *mut c_void,
             )?)
         };
-        let (startup, total, est_rows) = push_path_costs(
+        let (startup, total, est_rows) = push_path_costs(sift_cost::join_push::PushPathCostsArgs {
             dim_total,
             dim_rows,
             open,
             scan,
             spill,
             fact_rows,
-            spec.key_runs as i32,
-            spec.key_share,
-            aggs_row_cost,
-            j.rows,
-            gucs.cpu_operator_cost,
+            key_runs: spec.key_runs as i32,
+            key_share: spec.key_share,
+            agg_row_cost: aggs_row_cost,
+            join_rows: j.rows,
+            cpu_op_cost: gucs.cpu_operator_cost,
             groups,
             having_sel,
-        );
+        });
         let fact_att_ty =
             join_host::complex::array_or_attribute_type(fact_oid, j.fact_attno as i64 as u64)?.3;
         let dim_vtype = pg_var_info(j.dim_var)?.2;
@@ -646,20 +661,20 @@ pub fn charge_probes(
         }
         let pr_rows = f64::from_bits(join_host::structs::tail::path_costs(probe)?[0]);
         let p67 = join_host::structs::tail::path_costs(p)?;
-        let (ns, nt) = push_charge_probe_cost(
+        let (ns, nt) = push_charge_probe_cost(sift_cost::join_push::PushChargeProbeCostArgs {
             g,
-            *charged,
-            btree_ios,
+            charged: *charged,
+            is_btree_ios_allvis: btree_ios,
             loops,
-            pr_rows,
+            probe_rows: pr_rows,
             ix_pages,
             ix_tuples,
             page_cost,
-            gucs.cpu_index_tuple_cost,
-            gucs.cpu_tuple_cost,
-            f64::from_bits(p67[1]),
-            f64::from_bits(p67[2]),
-        );
+            cpu_index_tuple_cost: gucs.cpu_index_tuple_cost,
+            cpu_tuple_cost: gucs.cpu_tuple_cost,
+            startup: f64::from_bits(p67[1]),
+            total: f64::from_bits(p67[2]),
+        });
         join_host::structs::tail::set_path_costs(p, ns.to_bits(), nt.to_bits())?;
     }
     *charged = g;
@@ -777,20 +792,20 @@ pub extern "C" fn sift_agg_join_push_paths(
         let out_target = join_host::structs::relation_partitions(orel, 0)?[3];
         let gucs = pg_cost_gucs()?;
         let has_rls = join_host::ext::query_has_rls_root(r)? != 0;
-        if !push_query_eligible(
-            gucs.sift_enable_agg,
-            gucs.sift_planning_without_sift_agg,
-            ((q42 >> 8) & 1) != 0,
+        if !push_query_eligible(sift_cost::join_push::PushQueryEligibleArgs {
+            enable_agg: gucs.sift_enable_agg,
+            without_sift_agg: gucs.sift_planning_without_sift_agg,
+            has_aggs: ((q42 >> 8) & 1) != 0,
             has_rls,
-            ((q42 >> 13) & 1) != 0,
-            ((q42 >> 10) & 1) != 0,
-            ((q42 >> 9) & 1) != 0,
-            gsets != 0,
+            has_distinct_on: ((q42 >> 13) & 1) != 0,
+            has_target_srfs: ((q42 >> 10) & 1) != 0,
+            has_window_funcs: ((q42 >> 9) & 1) != 0,
+            has_grouping_sets: gsets != 0,
             nrels,
-            out_target != 0,
-            njinfo,
-            first_semi,
-        ) {
+            has_reltarget: out_target != 0,
+            njoins: njinfo,
+            first_is_semi: first_semi,
+        }) {
             return Ok(());
         }
         let members = bms_members(ir_relids)?;

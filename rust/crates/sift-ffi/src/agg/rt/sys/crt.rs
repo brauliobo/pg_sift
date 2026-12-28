@@ -45,9 +45,63 @@ pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     sift_mem_used: crate::sys::crt::memtrack::sift_mem_used,
     #[cfg(feature = "testing")]
     sift_mem_assert_within: crate::sys::crt::test::mem_leak::sift_mem_assert_within,
-    sift_rs_vx_ext_str_concat: crate::sys::crt::vexpr_ext::sift_rs_vx_ext_str_concat,
-    sift_rs_vx_ext_str_unary: crate::sys::crt::vexpr_ext::sift_rs_vx_ext_str_unary,
-    sift_rs_vx_ext_substr_masks: crate::sys::crt::vexpr_ext::sift_rs_vx_ext_substr_masks,
+    sift_rs_vx_ext_str_concat: |bcx, d, a, b, strict, act, n, fail_at| unsafe {
+        crate::sys::crt::vexpr_ext::sift_rs_vx_ext_str_concat(
+            crate::sys::crt::vexpr_ext::SiftRsVxExtStrConcatArgs {
+                bcx,
+                d,
+                a,
+                b,
+                strict,
+                act,
+                n,
+                fail_at,
+            },
+        )
+    },
+    sift_rs_vx_ext_str_unary: |bcx,
+                               d,
+                               a,
+                               upper,
+                               c_ctype,
+                               ascii_ok,
+                               act,
+                               n,
+                               fail_at,
+                               slow_ctx,
+                               slow_cb,
+                               err| unsafe {
+        crate::sys::crt::vexpr_ext::sift_rs_vx_ext_str_unary(
+            crate::sys::crt::vexpr_ext::SiftRsVxExtStrUnaryArgs {
+                bcx,
+                d,
+                a,
+                upper,
+                c_ctype,
+                ascii_ok,
+                act,
+                n,
+                fail_at,
+                slow_ctx,
+                slow_cb,
+                err,
+            },
+        )
+    },
+    sift_rs_vx_ext_substr_masks: |d, a, st, ln, has_cnt, act, n, chk_out| unsafe {
+        crate::sys::crt::vexpr_ext::sift_rs_vx_ext_substr_masks(
+            crate::sys::crt::vexpr_ext::SiftRsVxExtSubstrMasksArgs {
+                d,
+                a,
+                st,
+                ln,
+                has_cnt,
+                act,
+                n,
+                chk_out,
+            },
+        )
+    },
     core_tranche_new: crate::sys::crt::vis_dsm::core_tranche_new,
     core_tranche_register: crate::sys::crt::vis_dsm::core_tranche_register,
     sift_tranche_shared: crate::sys::crt::vis_dsm::sift_tranche_shared,

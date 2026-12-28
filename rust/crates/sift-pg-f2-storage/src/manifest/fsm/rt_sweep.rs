@@ -11,13 +11,13 @@ use crate::f2::manifest::fsm::slab_sweep::{
 };
 use crate::f2::manifest::pg_io::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CSiftFsmSlabDir, PgBuf, PgXlog, SIFT_FSM_BLKNO,
-    SIFT_PT_FSM_META, pg_call_res, rel_nblocks, sift_f2_pg_cur_subxid, sift_f2_pg_in_xact,
-    sift_f2_pg_log, sift_f2_pg_next_fxid, sift_f2_pg_orphan_hints_get, sift_f2_pg_page_expect_try,
-    sift_f2_pg_phase_visit, sift_f2_pg_recovery, sift_f2_pg_register_alloc_cbs,
-    sift_f2_pg_rel_can_sweep, sift_f2_pg_rel_locator, sift_f2_pg_rel_name,
-    sift_f2_pg_standby_streams, sift_f2_pg_sweep_lock_try, sift_f2_pg_sweep_mcxt_enter_try,
-    sift_f2_pg_sweep_mcxt_leave, sift_f2_pg_sweep_unlock, sift_f2_pg_sweep_walk_try,
-    sift_f2_pg_swept_clean_op, sift_f2_pg_xact_touch,
+    SIFT_PT_FSM_META, SiftF2PgSweepWalkTryArgs, pg_call_res, rel_nblocks, sift_f2_pg_cur_subxid,
+    sift_f2_pg_in_xact, sift_f2_pg_log, sift_f2_pg_next_fxid, sift_f2_pg_orphan_hints_get,
+    sift_f2_pg_page_expect_try, sift_f2_pg_phase_visit, sift_f2_pg_recovery,
+    sift_f2_pg_register_alloc_cbs, sift_f2_pg_rel_can_sweep, sift_f2_pg_rel_locator,
+    sift_f2_pg_rel_name, sift_f2_pg_standby_streams, sift_f2_pg_sweep_lock_try,
+    sift_f2_pg_sweep_mcxt_enter_try, sift_f2_pg_sweep_mcxt_leave, sift_f2_pg_sweep_unlock,
+    sift_f2_pg_sweep_walk_try, sift_f2_pg_swept_clean_op, sift_f2_pg_xact_touch,
 };
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
@@ -243,18 +243,18 @@ fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
         };
         let (mut slabs, mut why_ptr) = (CSiftFsmSlabDir::default(), ptr::null());
         let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_f2_pg_sweep_walk_try(
+            sift_f2_pg_sweep_walk_try(SiftF2PgSweepWalkTryArgs {
                 rel,
-                sweep_emit_cb,
-                (&raw mut pass).cast::<c_void>(),
-                pass.meta_bytes.as_mut_ptr(),
-                pass.meta_bytes.len(),
-                pass.root.as_mut_ptr(),
-                &mut slabs,
-                &mut why_ptr,
-                output,
-                eb,
-            )
+                emit: sweep_emit_cb,
+                ctx: (&raw mut pass).cast::<c_void>(),
+                out_meta_bytes: pass.meta_bytes.as_mut_ptr(),
+                meta_cap: pass.meta_bytes.len(),
+                out_root: pass.root.as_mut_ptr(),
+                out_slabs: &mut slabs,
+                out_why: &mut why_ptr,
+                out_ok: output,
+                err: eb,
+            })
         })?;
         if !ok {
             sift_fsm_dir_free(&mut slabs);

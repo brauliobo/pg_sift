@@ -1,11 +1,12 @@
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_mcxt_switch;
 use crate::maint::dv_net_orch::{
+    SiftRsDvSettleFoldRecArgs, SiftRsDvSettleRecKeysArgs, SiftRsDvSettleRecLiveArgs,
     sift_rs_dv_rekey_plan, sift_rs_dv_settle_fold_rec, sift_rs_dv_settle_rec_keys,
     sift_rs_dv_settle_rec_live, sift_rs_maint_net_refresh_scan,
 };
 use crate::maint::inspect_orch::sift_rs_maint_reap_overflow_scan;
-use crate::maint::orch::sift_rs_maint_adopt_scan;
+use crate::maint::orch::{SiftRsMaintAdoptScanArgs, sift_rs_maint_adopt_scan};
 use crate::maint::pick::{SiftDvMoveC, sift_rs_maint_relocated_moves};
 use crate::maint::sql_worker::{
     maint_sql_impl, promote_next_impl, track_step_impl, worker_main_impl, worker_step_impl,
@@ -71,9 +72,9 @@ fn dv_rekey_impl(
                 let count = nc.value4 as u32;
                 let (mut g2, mut u2) = (0u64, 0u32);
                 let plan = sift_rs_dv_rekey_plan(
-                    opt_slice(ng.as_ptr(), (ng.len() as c_int).max(0) as usize),
+                    opt_slice(ng.as_ptr(), (ng.len() as i32).max(0) as usize),
                     bu.as_ptr(),
-                    bu.len() as c_int,
+                    bu.len() as i32,
                     seg_gen,
                     part,
                     &mut g2,
@@ -83,17 +84,17 @@ fn dv_rekey_impl(
                     continue;
                 }
                 let mut live = false;
-                sift_rs_dv_settle_rec_live(
-                    settle_rs,
+                sift_rs_dv_settle_rec_live(SiftRsDvSettleRecLiveArgs {
+                    st_p: settle_rs,
                     seg_gen,
                     part,
                     row_lo,
                     span,
-                    sift_cpg_mnt_dv_or_bits_cb,
-                    rec_ptr,
-                    ptr::null_mut(),
-                    &mut live,
-                )?;
+                    or_bits_cb: sift_cpg_mnt_dv_or_bits_cb,
+                    rec: rec_ptr,
+                    seg_out: ptr::null_mut(),
+                    live_out: &mut live,
+                })?;
                 if !live {
                     continue;
                 }
@@ -112,19 +113,19 @@ fn dv_rekey_impl(
                         keys_buf.resize(need, 0);
                     }
                     let nm = sift_pg_base::guard::result_out(0u32, |output| {
-                        sift_rs_dv_settle_rec_keys(
-                            settle_rs,
+                        sift_rs_dv_settle_rec_keys(SiftRsDvSettleRecKeysArgs {
+                            st_p: settle_rs,
                             seg_gen,
                             part,
                             row_lo,
                             span,
                             count,
-                            true,
-                            sift_cpg_mnt_dv_rows_cb,
-                            rec_ptr,
-                            keys_buf.as_mut_ptr(),
-                            output,
-                        )
+                            only_live: true,
+                            rows_cb: sift_cpg_mnt_dv_rows_cb,
+                            rec: rec_ptr,
+                            keys_out: keys_buf.as_mut_ptr(),
+                            nkeys_out: output,
+                        })
                     })?;
                     let mut ec = crate::maint::maintenance_dispatch::DvRekeyEmit {
                         arg0: (state),
@@ -176,17 +177,17 @@ pub(crate) fn dv_fold_exec_impl(
             }
             let mut cl_one = 0u64;
             unsafe {
-                sift_rs_dv_settle_fold_rec(
-                    settle_rs,
-                    nc.value0,
-                    nc.value1 as u32,
-                    nc.value2 as u32,
-                    nc.value3 as u32,
-                    nc.value4 as u32,
-                    sift_cpg_mnt_dv_rows_cb,
-                    nc.arg1,
-                    &mut cl_one,
-                )
+                sift_rs_dv_settle_fold_rec(SiftRsDvSettleFoldRecArgs {
+                    st_p: settle_rs,
+                    seg_gen: nc.value0,
+                    part: nc.value1 as u32,
+                    row_lo: nc.value2 as u32,
+                    span: nc.value3 as u32,
+                    count: nc.value4 as u32,
+                    rows_cb: sift_cpg_mnt_dv_rows_cb,
+                    rec: nc.arg1,
+                    cleared_out: &mut cl_one,
+                })
             }?;
             cl += cl_one;
         }
@@ -221,20 +222,20 @@ pub unsafe fn sift_rs_col_adopt_partitions(
         let scx = c.arg1.cast::<HostMemCtx>();
         let res = (|| -> Result<(), SiftError> {
             if c.flag0 {
-                let nsegs = c.number0 as c_int;
+                let nsegs = c.number0 as i32;
                 let mut idx: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
                 let mut los = vec![SiftBound::default(); (nsegs.max(1)) as usize];
                 let mut np: c_int = 0;
-                (sift_rs_maint_adopt_scan(
+                (sift_rs_maint_adopt_scan(SiftRsMaintAdoptScanArgs {
                     index,
                     scx,
-                    c.arg0.cast::<SiftSegEntry>(),
+                    segs: c.arg0.cast::<SiftSegEntry>(),
                     nsegs,
-                    sift_cpg_mnt_seg_bound_cb,
-                    idx.as_mut_ptr(),
-                    los.as_mut_ptr(),
-                    &mut np,
-                ))?;
+                    bound_cb: sift_cpg_mnt_seg_bound_cb,
+                    idx_out: idx.as_mut_ptr(),
+                    lo_out: los.as_mut_ptr(),
+                    np_out: &mut np,
+                }))?;
                 ADOPT_TRIED_INDEX.store(c.value0 as u32, Ordering::Relaxed);
                 ADOPT_TRIED_VER.store(c.value1, Ordering::Relaxed);
                 if np >= 2 {
@@ -350,9 +351,9 @@ pub unsafe fn sift_rs_maint_net_refresh(index: *mut HostRel) -> Result<(), SiftE
             scx,
             opt_slice(
                 bc.arg1.cast::<SiftSegEntry>(),
-                (bc.number0 as c_int).max(0) as usize,
+                (bc.number0 as i32).max(0) as usize,
             ),
-            bc.number0 as c_int,
+            bc.number0 as i32,
             sift_cpg_mnt_net_write_cb,
         );
         let _ = host_mcxt_delete(scx);
@@ -380,7 +381,7 @@ pub unsafe fn sift_rs_maint_reap_overflow(
             bc.arg0.cast::<HostMemCtx>(),
             bc.arg1.cast::<SiftSegEntry>(),
             bc.arg2.cast::<c_int>(),
-            bc.number0 as c_int,
+            bc.number0 as i32,
             bc.arg3,
             state,
         )

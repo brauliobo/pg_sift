@@ -1,9 +1,10 @@
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::consts::{AGG_DCAP_DIST, SIFT_COL_ARRLEN_LANES};
 use crate::leaf::pg::{
-    CF2Batch, sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_fold_slice,
-    sift_f2as_pg_agg_vet_slice, sift_f2as_pg_datum_one, sift_f2as_pg_hybrid_scan,
-    sift_f2as_pg_hybrid_survey, sift_r3_pg_mcxt_switch,
+    CF2Batch, SiftF2asPgAggFoldSliceArgs, SiftF2asPgAggVetSliceArgs, SiftF2asPgDatumOneArgs,
+    sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_fold_slice, sift_f2as_pg_agg_vet_slice,
+    sift_f2as_pg_datum_one, sift_f2as_pg_hybrid_scan, sift_f2as_pg_hybrid_survey,
+    sift_r3_pg_mcxt_switch,
 };
 use crate::scan::fill::{CAggCol, CAggScan, col_dict_ok};
 use crate::source::pred::CColView;
@@ -224,19 +225,19 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
         c.valid.fill(0);
         let nu = n.max(0) as usize;
         let ok_all = for_each_mask_row(mask, nu, |w, b, i| {
-            let r = off + (i as c_int);
-            let ok = sift_f2as_pg_datum_one(
+            let r = off + (i as i32);
+            let ok = sift_f2as_pg_datum_one(SiftF2asPgDatumOneArgs {
                 kind,
-                c.def,
-                c.typid,
-                c.typlen,
-                if c.is_table { c.bare } else { c.typbyval },
-                head,
+                def: c.def,
+                typid: c.typid,
+                typlen: c.typlen,
+                flag: if c.is_table { c.bare } else { c.typbyval },
+                cv: head,
                 r,
                 cx,
-                out.add(i),
-                &mut *err,
-            );
+                d: out.add(i),
+                err: &mut *err,
+            });
             return_on_error!(err, false);
             if ok {
                 c.valid[w] |= 1u64 << b;
@@ -276,7 +277,7 @@ pub(crate) unsafe fn sift_f2_agg_scan_leaves(s: *const c_void, nleaves: *mut c_i
                 n += 1;
             }
         }
-        sift_pg_base::guard::write_opt(nleaves, n as c_int);
+        sift_pg_base::guard::write_opt(nleaves, n as i32);
         leaves
     }
 }
@@ -372,61 +373,129 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
             return err_status(err);
         }
         let has_part = !b.part.is_null();
-        let why = sift_pg_agg_exec::scan::vet::vet_why(visible, has_part) as c_int;
+        let why = sift_pg_agg_exec::scan::vet::vet_why(visible, has_part) as i32;
         let pgen: u64 = if has_part { (*b.part).part_gen } else { 0 };
         let mut off = 0i32;
         while off < b.n {
-            let n = (VEC_LEN as c_int).min(b.n - off);
+            let n = (VEC_LEN as i32).min(b.n - off);
             (*stats).batches += 1;
-            let kept = sift_f2as_pg_agg_vet_slice(s, b.part, b.live, b.tid, why, off, n, err);
+            let kept = sift_f2as_pg_agg_vet_slice(SiftF2asPgAggVetSliceArgs {
+                s,
+                part: b.part,
+                live: b.live,
+                tid: b.tid,
+                why,
+                off,
+                n,
+                err,
+            });
             if err_failed(err) {
                 break;
             }
             if kept > 0 {
-                sift_f2as_pg_agg_fold_slice(s, b.views.cast(), b.scores, b.tid, pgen, off, n, err);
+                sift_f2as_pg_agg_fold_slice(SiftF2asPgAggFoldSliceArgs {
+                    s,
+                    views: b.views.cast(),
+                    score: b.scores,
+                    tid: b.tid,
+                    pgen,
+                    off,
+                    n,
+                    err,
+                });
                 if err_failed(err) {
                     break;
                 }
             }
-            off += VEC_LEN as c_int;
+            off += VEC_LEN as i32;
         }
         sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), err);
         err_status(err)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3RsF2IndexDatumArgs<'a0, 'a1, 'a2> {
+    pub def: *const SiftColDef,
+    pub typid: u32,
+    pub typlen: i16,
+    pub typbyval: bool,
+    pub head: *const CColView,
+    pub r: c_int,
+    pub cx: *mut HostMemCtx,
+    pub d_out: &'a0 mut usize,
+    pub out: &'a1 mut bool,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_rs_f2_index_datum(
-    def: *const SiftColDef,
-    typid: u32,
-    typlen: i16,
-    typbyval: bool,
-    head: *const CColView,
-    r: c_int,
-    cx: *mut HostMemCtx,
-    d_out: &mut usize,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3RsF2IndexDatumArgs {
+        def,
+        typid,
+        typlen,
+        typbyval,
+        head,
+        r,
+        cx,
+        d_out,
+        out,
+        err,
+    }: SiftR3RsF2IndexDatumArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let res = sift_f2as_pg_datum_one(0, def, typid, typlen, typbyval, head, r, cx, d_out, err);
+        let res = sift_f2as_pg_datum_one(SiftF2asPgDatumOneArgs {
+            kind: 0,
+            def,
+            typid,
+            typlen,
+            flag: typbyval,
+            cv: head,
+            r,
+            cx,
+            d: d_out,
+            err,
+        });
         crate::common::finish_out(out, err, res)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3RsF2TableDatumArgs<'a0, 'a1, 'a2> {
+    pub def: *const SiftColDef,
+    pub typid: u32,
+    pub typlen: i16,
+    pub bare: bool,
+    pub cv: *const CColView,
+    pub r: c_int,
+    pub cx: *mut HostMemCtx,
+    pub d_out: &'a0 mut usize,
+    pub out: &'a1 mut bool,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_rs_f2_table_datum(
-    def: *const SiftColDef,
-    typid: u32,
-    typlen: i16,
-    bare: bool,
-    cv: *const CColView,
-    r: c_int,
-    cx: *mut HostMemCtx,
-    d_out: &mut usize,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3RsF2TableDatumArgs {
+        def,
+        typid,
+        typlen,
+        bare,
+        cv,
+        r,
+        cx,
+        d_out,
+        out,
+        err,
+    }: SiftR3RsF2TableDatumArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let res = sift_f2as_pg_datum_one(1, def, typid, typlen, bare, cv, r, cx, d_out, err);
+        let res = sift_f2as_pg_datum_one(SiftF2asPgDatumOneArgs {
+            kind: 1,
+            def,
+            typid,
+            typlen,
+            flag: bare,
+            cv,
+            r,
+            cx,
+            d: d_out,
+            err,
+        });
         crate::common::finish_out(out, err, res)
     }
 }

@@ -372,18 +372,36 @@ fn publish_lock(idx: usize) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub struct EscPromoteImplArgs<'a0, 'a1> {
+    pub rel: *mut sift_abi::HostRel,
+    pub part_id: u64,
+    pub nparts: u32,
+    pub mode: c_int,
+    pub wait_policy: c_int,
+    pub stripe_full: bool,
+    pub release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
+    pub escalated_out: &'a0 mut bool,
+    pub reread_out: &'a1 mut bool,
+    pub tmfd: *mut c_void,
+}
+impl core::fmt::Debug for EscPromoteImplArgs<'_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("EscPromoteImplArgs").finish_non_exhaustive()
+    }
+}
 pub unsafe fn esc_promote_impl(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    nparts: u32,
-    mode: c_int,
-    wait_policy: c_int,
-    stripe_full: bool,
-    release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
-    escalated_out: &mut bool,
-    reread_out: &mut bool,
-    tmfd: *mut c_void,
+    EscPromoteImplArgs {
+        rel,
+        part_id,
+        nparts,
+        mode,
+        wait_policy,
+        stripe_full,
+        release_cb,
+        escalated_out,
+        reread_out,
+        tmfd,
+    }: EscPromoteImplArgs<'_, '_>,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         {

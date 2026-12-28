@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn merge_and_free_days(
     td: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
@@ -46,24 +47,43 @@ unsafe fn merge_excl_into(
     });
     unsafe { sift_rs_f2a_sday_merge(&mut dst.days, shape, ed, ptr::null(), err) }
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct DecodeNodeBlockArgs<'a0> {
+    pub(super) spec_shape: SiftScopeShapeC,
+    pub(super) spec_flags: u32,
+    pub(super) meta: *const SiftScopeMetaC,
+    pub(super) nd: &'a0 SiftScopeL1NodeC,
+    pub(super) blk: *const c_char,
+    pub(super) blk_len: u32,
+    pub(super) all: *mut SiftScopeCubeAccC,
+    pub(super) months: *mut SiftScopeMonthTableC,
+    pub(super) days: *mut SiftScopeDayTableC,
+    pub(super) excl: *mut *mut SiftKeyExclC,
+    pub(super) c_shape: SiftScopeShapeC,
+    pub(super) c_all: *mut SiftScopeCubeAccC,
+    pub(super) c_months: *mut SiftScopeMonthTableC,
+    pub(super) c_days: *mut SiftScopeDayTableC,
+    pub(super) c_excl: *mut *mut SiftKeyExclC,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn decode_node_block(
-    spec_shape: SiftScopeShapeC,
-    spec_flags: u32,
-    meta: *const SiftScopeMetaC,
-    nd: &SiftScopeL1NodeC,
-    blk: *const c_char,
-    blk_len: u32,
-    all: *mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
-    excl: *mut *mut SiftKeyExclC,
-    c_shape: SiftScopeShapeC,
-    c_all: *mut SiftScopeCubeAccC,
-    c_months: *mut SiftScopeMonthTableC,
-    c_days: *mut SiftScopeDayTableC,
-    c_excl: *mut *mut SiftKeyExclC,
-    err: *mut SiftErrBuf,
+    DecodeNodeBlockArgs {
+        spec_shape,
+        spec_flags,
+        meta,
+        nd,
+        blk,
+        blk_len,
+        all,
+        months,
+        days,
+        excl,
+        c_shape,
+        c_all,
+        c_months,
+        c_days,
+        c_excl,
+        err,
+    }: DecodeNodeBlockArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let bsec = SiftScopeSectionC {
@@ -93,16 +113,16 @@ pub(super) unsafe fn decode_node_block(
             }
             let mut c = SiftScopeCubeAccC::default();
             let mut ok = false;
-            crate::check_status(sift_rs_f2a_scube_read_ext(
-                meta,
-                ptr::from_ref(&bsec),
-                u64::from(off - rel_base),
+            crate::check_status(sift_rs_f2a_scube_read_ext(SiftRsF2aScubeReadExtArgs {
+                m: meta,
+                s: ptr::from_ref(&bsec),
+                off: u64::from(off - rel_base),
                 len,
-                need_all(),
-                &raw mut c,
-                &mut ok,
+                need: need_all(),
+                a: &raw mut c,
+                ok_out: &mut ok,
                 err,
-            ))?;
+            }))?;
             if !ok {
                 return Err(set_err(err, SiftStatus::ErrInvariant, msg));
             }
@@ -583,8 +603,8 @@ pub(super) unsafe fn join_monthmap(
                 total += u32::from(node_s.nd.nrefs);
             }
         }
-        let mut acc = MaybeUninit::<SiftMonthMapAccC>::zeroed();
-        let acc = acc.assume_init_mut();
+        let mut acc: SiftMonthMapAccC = FromZeros::new_zeroed();
+        let acc = &mut acc;
         let mut status = SiftStatus::Ok;
         for (si, s) in src.iter().enumerate() {
             if !s.root.is_null() {

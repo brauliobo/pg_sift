@@ -12,9 +12,9 @@ use sift_f2_agg::scope::merge_lookup::{
     sorted_has_i64,
 };
 use sift_f2_agg::unnest::parallel_streams::{
-    ArmGranSet, active_elem_span, apply_two_cov_dates, copy_bits_shifted, copy_valid_bits,
-    hash_words_key, intersect_skip_gens, outer_key_hash_words, par_threads_fit,
-    two_stream_par_budget, words_equal_mask,
+    ApplyTwoCovDatesArgs, ArmGranSet, ParThreadsFitArgs, active_elem_span, apply_two_cov_dates,
+    copy_bits_shifted, copy_valid_bits, hash_words_key, intersect_skip_gens, outer_key_hash_words,
+    par_threads_fit, two_stream_par_budget, words_equal_mask,
 };
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
 
@@ -35,12 +35,35 @@ fn unnest_r3_bitops_par_budget_cov_mask_and_arm_gset_parity() {
     assert_eq!(vdst[2], 0);
 
     // 2. par_threads_fit & two_stream_par_budget
-    let fit = par_threads_fit(4, 256 * 1024, 2, 2, 0b1, &[8, 8], &[16], 1, 1024);
+    let fit = par_threads_fit(ParThreadsFitArgs {
+        nthreads: 4,
+        work_mem_kb: 256 * 1024,
+        nk: 2,
+        nsum: 2,
+        strs_mask: 0b1,
+        col_widths: &[8, 8],
+        elem_widths: &[16],
+        eused: 1,
+        un_par_slot_size: 1024,
+    });
     assert!(fit.is_some());
     let (nt, sb, sinkb) = fit.unwrap_or((0, 0, 0));
     assert!((2..=4).contains(&nt));
     assert!(sb > sinkb && sinkb > 0);
-    assert!(par_threads_fit(1, 256 * 1024, 1, 1, 0, &[8], &[8], 1, 1024).is_none());
+    assert!(
+        par_threads_fit(ParThreadsFitArgs {
+            nthreads: 1,
+            work_mem_kb: 256 * 1024,
+            nk: 1,
+            nsum: 1,
+            strs_mask: 0,
+            col_widths: &[8],
+            elem_widths: &[8],
+            eused: 1,
+            un_par_slot_size: 1024
+        })
+        .is_none()
+    );
 
     let ts = two_stream_par_budget(4, 64 << 20, 4096, 256 * 1024, 64 * 1024, 128 * 1024, 8);
     assert!(ts.is_some());
@@ -64,7 +87,16 @@ fn unnest_r3_bitops_par_budget_cov_mask_and_arm_gset_parity() {
     // 4. apply_two_cov_dates
     let mut mask = [0b1111u64];
     let dates = [100i32, 150, 200, 250];
-    let rem = apply_two_cov_dates(&mut mask, 1, true, &dates, &[], None, &[120i32], &[210i32]);
+    let rem = apply_two_cov_dates(ApplyTwoCovDatesArgs {
+        mask: &mut mask,
+        words: 1,
+        is_i32: true,
+        dates_i32: &dates,
+        dates_i64: &[],
+        date_valid: None,
+        day_lo: &[120i32],
+        day_hi: &[210i32],
+    });
     assert!(rem);
     assert_eq!(mask[0], 0b1001u64);
 

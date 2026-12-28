@@ -28,9 +28,10 @@ use sift_table_f2::col_delta::dir_cov::{
 };
 use sift_table_f2::col_delta::{
     EpqAckLast, EpqState, FoldIdxState, FoldWinProbe, ForeignEntryHdr, ForeignKey, ForeignRun,
-    WatchEntryAction, finalize_gran_col_digests, lru_remove, lru_touch, merge_runs_tail,
-    retain_runs_in_place, scan_matching_runs, walk_reverse_check_data_blk, watch_compute_head_seen,
-    watch_decide_entry, watch_matches_fields, watch_same_page_bytes,
+    WatchDecideEntryArgs, WatchEntryAction, WatchMatchesFieldsArgs, finalize_gran_col_digests,
+    lru_remove, lru_touch, merge_runs_tail, retain_runs_in_place, scan_matching_runs,
+    walk_reverse_check_data_blk, watch_compute_head_seen, watch_decide_entry, watch_matches_fields,
+    watch_same_page_bytes,
 };
 use sift_table_f2::lock::mxid::{
     self, HoldAddOutcome, MX_STATUS_FOR_KEY_SHARE, MX_STATUS_FOR_NO_KEY_UPDATE,
@@ -53,7 +54,8 @@ use sift_table_f2::vm::recycle::{
     ActiveResvTracker, ShmVblkRelPool, vm_recycle_compute_gaps, vm_recycle_hash64,
 };
 use sift_table_f2::vm::state::{
-    VmClearRange, VmClearTracker, vm_counts_stored, vm_merge_ranges, vm_orphan_hash,
+    VmClearRange, VmClearTracker, VmCountsStoredArgs, vm_counts_stored, vm_merge_ranges,
+    vm_orphan_hash,
 };
 
 fn make_raw_delta_rec(part_gen: u64, granule_id: u32, rec_bytes: u16) -> Vec<u8> {
@@ -202,19 +204,66 @@ fn epq_watch_fold_idx_and_foreign_algorithms() {
     assert!(watch_same_page_bytes(&head, &pg));
     pg[d_off + 65] ^= 1;
     assert!(!watch_same_page_bytes(&head, &pg));
-    assert!(watch_matches_fields(3, 1, 2, 4, 5, 1, 2, 4, 5, 3));
+    assert!(watch_matches_fields(WatchMatchesFieldsArgs {
+        w_npages: 3,
+        w_manifest_blk: 1,
+        w_manifest_gen: 2,
+        w_tail_blk: 4,
+        w_delta_head_blkno: 5,
+        manifest_blk: 1,
+        manifest_gen: 2,
+        tail_blk: 4,
+        delta_head_blkno: 5,
+        npages: 3
+    }));
     assert_eq!(
-        watch_decide_entry(0, 1, 10, 3, 10, 5, 0xFF, false, true, 5, u32::MAX),
+        watch_decide_entry(WatchDecideEntryArgs {
+            i: 0,
+            watch_npages: 1,
+            watch_blk: 10,
+            anchor_npages: 3,
+            entry_blkno: 10,
+            entry_part_gen: 5,
+            entry_attnum_bloom: 0xFF,
+            entry_wanted: false,
+            prune_present: true,
+            prune_part_gen: 5,
+            prev_blk: u32::MAX
+        }),
         WatchEntryAction::ReadHead
     );
     assert_eq!(
-        watch_decide_entry(1, 1, 10, 3, 11, 5, 0xAB, false, true, 5, 10),
+        watch_decide_entry(WatchDecideEntryArgs {
+            i: 1,
+            watch_npages: 1,
+            watch_blk: 10,
+            anchor_npages: 3,
+            entry_blkno: 11,
+            entry_part_gen: 5,
+            entry_attnum_bloom: 0xAB,
+            entry_wanted: false,
+            prune_present: true,
+            prune_part_gen: 5,
+            prev_blk: 10
+        }),
         WatchEntryAction::Skip {
             add_skipped_bloom: 0xAB
         }
     );
     assert_eq!(
-        watch_decide_entry(2, 1, 10, 3, 12, 5, 0xAB, false, true, 5, 11),
+        watch_decide_entry(WatchDecideEntryArgs {
+            i: 2,
+            watch_npages: 1,
+            watch_blk: 10,
+            anchor_npages: 3,
+            entry_blkno: 12,
+            entry_part_gen: 5,
+            entry_attnum_bloom: 0xAB,
+            entry_wanted: false,
+            prune_present: true,
+            prune_part_gen: 5,
+            prev_blk: 11
+        }),
         WatchEntryAction::ReadNew {
             expected_depth: 3,
             expected_prev: 11
@@ -318,16 +367,16 @@ fn pinned_index_delta_chain_uses_one_eighth_of_partition_pages() {
 
 #[test]
 fn chain_ops_trail_placement_and_trackers() {
-    let upd = chain::cddir_apply_tail_anchor(
-        SIFT_CDLA_TID_ONLY,
-        500,
-        600,
-        42,
-        12,
-        SIFT_XL_CDDIR_DIRTY_T0 | SIFT_XL_CDDIR_DIRTY_SC | SIFT_XL_CDDIR_LEAVES,
-        400,
-        700,
-    );
+    let upd = chain::cddir_apply_tail_anchor(chain::CddirApplyTailAnchorArgs {
+        cur_flags: SIFT_CDLA_TID_ONLY,
+        cur_min_xid: 500,
+        cur_max_xid: 600,
+        dblk: 42,
+        ntot: 12,
+        rec_flags: SIFT_XL_CDDIR_DIRTY_T0 | SIFT_XL_CDDIR_DIRTY_SC | SIFT_XL_CDDIR_LEAVES,
+        rec_min_xid: 400,
+        rec_max_xid: 700,
+    });
     assert_eq!(upd.delta_head_blkno, 42);
     assert_eq!(upd.npages, 12);
     assert_eq!(
@@ -588,9 +637,21 @@ fn lock_mxid_spill_touched_and_vm_core() {
     assert!(vct.batch_hit(loc, 10, 35));
     assert_eq!(vct.take_release_snapshot(true).len(), 1);
     assert_ne!(vm_orphan_hash(2, 55), 0);
-    assert!(vm_counts_stored(
-        1, 1, 3, 5, 2, 10, true, true, 5, 2, 10, 1, 4
-    ));
+    assert!(vm_counts_stored(VmCountsStoredArgs {
+        ro_compat_flags: 1,
+        rocompat_table_vm: 1,
+        state_flags: 3,
+        cur_all_vis: 5,
+        cur_all_frz: 2,
+        cur_total: 10,
+        enable_vm: true,
+        counts: true,
+        all_visible: 5,
+        all_frozen: 2,
+        total: 10,
+        set_flags: 1,
+        clear_flags: 4
+    }));
 
     assert_ne!(vm_recycle_hash64(loc), 0);
     let mut pool = ShmVblkRelPool::default();
@@ -735,9 +796,19 @@ fn fold_btree_spill_trail_disk_ops_page_ops_and_fold_engine() {
     assert_eq!(hm.magic, 0x4344_4452);
     assert_eq!(page::time_col_flags_for_att(3, 3, 5), 1 << 2);
     assert_eq!(page::staged_pages_from_bytes(9000, 8000), 2);
-    assert!(page::point_tail_cache_hit(
-        true, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5
-    ));
+    assert!(page::point_tail_cache_hit(page::PointTailCacheHitArgs {
+        cacheable: true,
+        cached_ver: 1,
+        cached_gen: 2,
+        cached_part_id: 3,
+        cached_appends: 4,
+        cached_tail_blk: 5,
+        ver: 1,
+        gen_id: 2,
+        part_id: 3,
+        appends: 4,
+        tail_blk: 5
+    }));
     assert_ne!(cd_cell_digest(1, 2, 3, 0, 999), 0);
     assert_eq!(
         cd_record_cut(&th.pages[0].1, SIFT_PAGE_DATA_OFFSET as usize + 64 + 32),

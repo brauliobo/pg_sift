@@ -2,9 +2,9 @@ use super::SiftTermInfo;
 use crate::guard::opt_slice;
 use core::ffi::c_int;
 use sift_bm25::walk_verify::{
-    CDfClassStats, CLive2BoundEntry, CPartStats, account_df_class, df_class, doc_rank,
-    sb_dirty_blocks, verify_live2_bounds, verify_live2_page, walk_account_term, walk_check_dl_row,
-    walk_check_tids, walk_term_prefix,
+    CDfClassStats, CLive2BoundEntry, CPartStats, WalkAccountTermArgs, account_df_class, df_class,
+    doc_rank, sb_dirty_blocks, verify_live2_bounds, verify_live2_page, walk_account_term,
+    walk_check_dl_row, walk_check_tids, walk_term_prefix,
 };
 pub type SiftLive2BoundEntry = CLive2BoundEntry;
 pub type SiftPartStats = CPartStats;
@@ -21,36 +21,50 @@ pub unsafe fn sift_rs_doc_rank(
 pub fn sift_rs_df_class(df: u32) -> c_int {
     df_class(df)
 }
+#[derive(Debug)]
+pub struct SiftRsWalkAccountTermArgs<'a0, 'a1> {
+    pub ps: &'a0 mut SiftPartStats,
+    pub packed: bool,
+    pub fmt64: bool,
+    pub shared: c_int,
+    pub len: c_int,
+    pub info: &'a1 SiftTermInfo,
+    pub ng: u32,
+    pub nrows: u32,
+    pub fmt11_bytes: u64,
+}
 pub fn sift_rs_walk_account_term(
-    ps: &mut SiftPartStats,
-    packed: bool,
-    fmt64: bool,
-    shared: c_int,
-    len: c_int,
-    info: &SiftTermInfo,
-    ng: u32,
-    nrows: u32,
-    fmt11_bytes: u64,
-) {
-    let (ps_ref, inf) = (&mut *ps, info);
-    walk_account_term(
-        ps_ref,
+    SiftRsWalkAccountTermArgs {
+        ps,
         packed,
         fmt64,
-        shared as usize,
-        len as usize,
-        inf.flags,
-        inf.df,
-        inf.nnib,
-        inf.post_len,
-        inf.codec_len,
-        inf.pos_len,
-        inf.inline_keys[0],
-        inf.inline_keys[1],
+        shared,
+        len,
+        info,
         ng,
         nrows,
         fmt11_bytes,
-    );
+    }: SiftRsWalkAccountTermArgs<'_, '_>,
+) {
+    let (ps_ref, inf) = (&mut *ps, info);
+    walk_account_term(WalkAccountTermArgs {
+        ps: ps_ref,
+        packed,
+        fmt64,
+        shared: shared as usize,
+        len: len as usize,
+        flags: inf.flags,
+        df: inf.df,
+        nnib: inf.nnib,
+        post_len: inf.post_len,
+        codec_len: inf.codec_len,
+        pos_len: inf.pos_len,
+        inline_k0: inf.inline_keys[0],
+        inline_k1: inf.inline_keys[1],
+        ng,
+        nrows,
+        fmt11_bytes,
+    });
 }
 pub fn sift_rs_walk_account_df_class(cls: &mut SiftDfClassStats, n: u32, info: &SiftTermInfo) {
     let (c_ref, inf) = (&mut *cls, info);
@@ -92,7 +106,7 @@ pub unsafe fn sift_rs_walk_check_dl_row(
         match walk_check_dl_row(om_ref, rs, verify, nd, sm) {
             Ok(()) => true,
             Err((o, dl)) => {
-                *bad_off_out = o as c_int;
+                *bad_off_out = o as i32;
                 *bad_dl_out = dl;
                 false
             }
@@ -119,7 +133,7 @@ pub unsafe fn sift_rs_verify_live2_page(
         match verify_live2_page(om_ref, lb, dls, sd, ddl) {
             Ok(()) => true,
             Err(wd) => {
-                *bad_wd_out = wd as c_int;
+                *bad_wd_out = wd as i32;
                 false
             }
         }
@@ -164,7 +178,7 @@ pub unsafe fn sift_rs_walk_term_prefix(
         );
         match walk_term_prefix(p_opt, t_slice, verify, block_start) {
             Some(sh) => {
-                *shared_out = sh as c_int;
+                *shared_out = sh as i32;
                 true
             }
             None => false,

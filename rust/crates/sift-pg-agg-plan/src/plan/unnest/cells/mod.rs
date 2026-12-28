@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod two;
 #[cfg(feature = "host-pg")]
@@ -98,7 +99,7 @@ pub unsafe fn dist_notnull_elem_inner(
         if fclause <= 0 || fclause > spec.nfilters {
             return Ok(-1);
         }
-        let mut cl = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
+        let mut cl = <CSiftClause as FromZeros>::new_zeroed();
         let cx = mcxt_current()?;
         if !clause_bind(cx, list_nth(spec.filter, fclause - 1)?, spec_ptr, &mut cl)?
             || cl.npred != 1
@@ -110,7 +111,7 @@ pub unsafe fn dist_notnull_elem_inner(
         if col.src != SAGG_SRC_ELEM
             || col.derive > 0
             || col.slot < 0
-            || col.slot >= SIFT_AGG_XELEM_COLS as c_int
+            || col.slot >= SIFT_AGG_XELEM_COLS as i32
         {
             return Ok(-1);
         }
@@ -134,7 +135,7 @@ pub unsafe fn filter_cols(
         let (spec, mut cols) = (&*spec_ptr, 0u64);
         let cx = mcxt_current()?;
         for f in 0..spec.nfilters {
-            let mut cl = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
+            let mut cl = <CSiftClause as FromZeros>::new_zeroed();
             let bound = clause_bind(cx, list_nth(spec.filter, f)?, spec_ptr, &mut cl)?;
             if skip_dist_nn && filter_dist_only_notnull(spec_ptr, f)? {
                 continue;
@@ -380,7 +381,7 @@ unsafe fn f2_input_ok(
             ldim,
             kdim,
             get_base_type((*rc).typid)?,
-            SIFT_STAR_MAX_PAY as c_int,
+            SIFT_STAR_MAX_PAY as i32,
             cells_attr_input_ok_inner(rc)?,
             dims,
         ))

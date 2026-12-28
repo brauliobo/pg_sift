@@ -130,7 +130,7 @@ pub(crate) fn extract_bms(bms: *const c_void) -> Result<(Vec<i32>, bool), SiftEr
             let count = super::types::sift_store_bitmap(
                 bms.cast_mut(),
                 core::ptr::null_mut(),
-                JPATH_MAX_LEAF as c_int,
+                JPATH_MAX_LEAF as i32,
                 &mut overflow,
             );
             (count, overflow)
@@ -143,7 +143,7 @@ pub(crate) fn extract_bms(bms: *const c_void) -> Result<(Vec<i32>, bool), SiftEr
                 let count = super::types::sift_store_bitmap(
                     bms.cast_mut(),
                     out.as_mut_ptr(),
-                    JPATH_MAX_LEAF as c_int,
+                    JPATH_MAX_LEAF as i32,
                     &mut overflow,
                 );
                 (count, overflow)
@@ -152,15 +152,27 @@ pub(crate) fn extract_bms(bms: *const c_void) -> Result<(Vec<i32>, bool), SiftEr
         Ok((out, c_overflow))
     }
 }
+pub(crate) struct JpathMakeKeyArgs<'a0, 'a1> {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) is_table: bool,
+    pub(crate) store: *const CSiftF2Store,
+    pub(crate) plan: &'a0 CPlanSnapshot,
+    pub(crate) leaves: &'a1 [i32],
+    pub(crate) overflow: bool,
+    pub(crate) limit: Option<f64>,
+    pub(crate) strict_leaf: c_int,
+}
 pub(crate) fn jpath_make_key(
-    rel: *mut sift_abi::HostRel,
-    is_table: bool,
-    store: *const CSiftF2Store,
-    plan: &CPlanSnapshot,
-    leaves: &[i32],
-    overflow: bool,
-    limit: Option<f64>,
-    strict_leaf: c_int,
+    JpathMakeKeyArgs {
+        rel,
+        is_table,
+        store,
+        plan,
+        leaves,
+        overflow,
+        limit,
+        strict_leaf,
+    }: JpathMakeKeyArgs<'_, '_>,
 ) -> Result<Option<JpathKey>, SiftError> {
     unsafe {
         if plan.slabs_in_memory || overflow {

@@ -81,12 +81,12 @@ pub unsafe fn sift_cfound_create(
         let sr = &*schema;
         let ncols = sr.ncols.max(0) as usize;
         let cols = slice::from_raw_parts(sr.cols, ncols);
-        let mut first = ncols as c_int;
+        let mut first = ncols as i32;
         let mut end: c_int = 0;
         for (i, cdef) in cols.iter().enumerate() {
             if (cdef.flags & SIFT_COLD_FOUND) != 0 {
-                first = first.min(i as c_int);
-                end = (i as c_int) + 1;
+                first = first.min(i as i32);
+                end = (i as i32) + 1;
             }
         }
         if end == 0 {

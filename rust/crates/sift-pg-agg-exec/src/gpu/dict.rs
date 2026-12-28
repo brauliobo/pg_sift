@@ -99,7 +99,7 @@ fn gpu_query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
     let leaf = unsafe { *q.sch.att_first.add(attno as usize) };
     for c in 0..(q.ncols as usize) {
         if q.leaf[c] == leaf {
-            return c as c_int;
+            return c as i32;
         }
     }
     -1

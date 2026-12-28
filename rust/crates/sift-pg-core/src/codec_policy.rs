@@ -15,6 +15,7 @@ pub struct SiftCcPolicy {
     pub encs: u16,
     pub fast_decode: u8,
 }
+sift_pg_base::from_zeros!(SiftCcPolicy);
 impl From<CcPolicy> for SiftCcPolicy {
     fn from(p: CcPolicy) -> Self {
         Self {

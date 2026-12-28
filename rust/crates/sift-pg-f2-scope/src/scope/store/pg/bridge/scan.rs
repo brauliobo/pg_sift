@@ -16,17 +16,31 @@ use core::ptr;
 use sift_abi::ffi::{CSiftGranuleDesc, CSiftManifestScopeRef};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+pub(crate) struct SiftPgOverCachedSlabCellsArgs<'a0> {
+    pub(crate) p: *mut CScopeParts,
+    pub(crate) cslab_idx: u32,
+    pub(crate) grp: *const *const CSiftF2ScopeAdded,
+    pub(crate) cnt: i32,
+    pub(crate) rows: *const CSiftF2ScopeAdded,
+    pub(crate) leaves: *const i32,
+    pub(crate) nl: i32,
+    pub(crate) cells: *mut CSiftF2ScopeCell,
+    pub(crate) out_cx: *mut sift_abi::HostMemCtx,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_over_cached_slab_cells(
-    p: *mut CScopeParts,
-    cslab_idx: u32,
-    grp: *const *const CSiftF2ScopeAdded,
-    cnt: i32,
-    rows: *const CSiftF2ScopeAdded,
-    leaves: *const i32,
-    nl: i32,
-    cells: *mut CSiftF2ScopeCell,
-    out_cx: *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
+    SiftPgOverCachedSlabCellsArgs {
+        p,
+        cslab_idx,
+        grp,
+        cnt,
+        rows,
+        leaves,
+        nl,
+        cells,
+        out_cx,
+        err,
+    }: SiftPgOverCachedSlabCellsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -35,15 +49,17 @@ pub(crate) unsafe fn sift_pg_over_cached_slab_cells(
                 .cast::<crate::scope::store::slot_abi::CScopeRowSetFull>();
             let cslab = (*added).cslabs.add(cslab_idx as usize);
             crate::scope::store::over::delta_rt::sift_f2s_cached_slab_cells(
-                p,
-                &*cslab,
-                grp.cast(),
-                cnt,
-                rows.cast(),
-                leaves,
-                nl,
-                cells.cast(),
-                out_cx,
+                crate::scope::store::over::delta_rt::SiftF2sCachedSlabCellsArgs {
+                    p_ptr: p,
+                    sref_ptr: &*cslab,
+                    order: grp.cast(),
+                    count: cnt,
+                    base: rows.cast(),
+                    leaves,
+                    nleaves: nl,
+                    cells: cells.cast(),
+                    out: out_cx,
+                },
             );
         })
     }
@@ -91,16 +107,29 @@ pub(crate) unsafe fn sift_pg_over_gcx_reset(
     st2
 }
 /* ---- Scan / Build / Bridge / W4 / V3 / Pck2 Bridges ---- */
+pub(crate) struct SiftPgScanPartsNewArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) cfg: *const c_void,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) pm: *mut c_void,
+    pub(crate) cap: i32,
+    pub(crate) out: &'a0 mut *mut crate::scope::store::structs::CScopeParts,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_scan_parts_new(
-    rel: *mut HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    heap: *mut HostRel,
-    cfg: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    pm: *mut c_void,
-    cap: i32,
-    out: &mut *mut crate::scope::store::structs::CScopeParts,
-    err: &mut SiftErrBuf,
+    SiftPgScanPartsNewArgs {
+        rel,
+        store,
+        heap,
+        cfg,
+        snap,
+        pm,
+        cap,
+        out,
+        err,
+    }: SiftPgScanPartsNewArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
@@ -238,16 +267,29 @@ pub(crate) unsafe fn sift_pg_w4_build_seed_strs(
         })
     }
 }
+pub(crate) struct SiftPgBridgeCoverageArgs<'a0, 'a1, 'a2> {
+    pub(crate) base: *mut c_void,
+    pub(crate) ret: *const u64,
+    pub(crate) nret: u32,
+    pub(crate) live: *const CGenMap,
+    pub(crate) nm: *const CGenMap,
+    pub(crate) cov: *mut CGenMap,
+    pub(crate) ur: &'a0 mut u64,
+    pub(crate) ok_out: &'a1 mut bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_bridge_coverage(
-    base: *mut c_void,
-    ret: *const u64,
-    nret: u32,
-    live: *const CGenMap,
-    nm: *const CGenMap,
-    cov: *mut CGenMap,
-    ur: &mut u64,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgBridgeCoverageArgs {
+        base,
+        ret,
+        nret,
+        live,
+        nm,
+        cov,
+        ur,
+        ok_out,
+        err,
+    }: SiftPgBridgeCoverageArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -309,43 +351,66 @@ pub(crate) unsafe fn sift_pg_scope_dirty_fast(
         })
     }
 }
+pub(crate) struct SiftPgW4ScopeOpenRawArgs<'a0, 'a1> {
+    pub(crate) storage: *const CSiftScopeStorage,
+    pub(crate) ord: i32,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) excl_col: i32,
+    pub(crate) overlay: bool,
+    pub(crate) keys: *const i64,
+    pub(crate) nkeys: u32,
+    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) measures: CSiftMeasMask,
+    pub(crate) dim_mask: u32,
+    pub(crate) maps: *const c_void,
+    pub(crate) span: CSiftScopeSpan,
+    pub(crate) distinct: bool,
+    pub(crate) complete_maps: bool,
+    pub(crate) dim_bins: bool,
+    pub(crate) out: &'a0 mut *mut CScopeHandle,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w4_scope_open_raw(
-    storage: *const CSiftScopeStorage,
-    ord: i32,
-    snap: *mut sift_abi::HostSnap,
-    excl_col: i32,
-    overlay: bool,
-    keys: *const i64,
-    nkeys: u32,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    measures: CSiftMeasMask,
-    dim_mask: u32,
-    maps: *const c_void,
-    span: CSiftScopeSpan,
-    distinct: bool,
-    complete_maps: bool,
-    dim_bins: bool,
-    out: &mut *mut CScopeHandle,
-    err: &mut SiftErrBuf,
+    SiftPgW4ScopeOpenRawArgs {
+        storage,
+        ord,
+        snap,
+        excl_col,
+        overlay,
+        keys,
+        nkeys,
+        km,
+        measures,
+        dim_mask,
+        maps,
+        span,
+        distinct,
+        complete_maps,
+        dim_bins,
+        out,
+        err,
+    }: SiftPgW4ScopeOpenRawArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
             *out = crate::scope::store::open_rt::sift_f2s_scope_open(
-                storage,
-                ord,
-                snap,
-                excl_col,
-                overlay,
-                keys,
-                nkeys,
-                km,
-                measures,
-                dim_mask,
-                maps,
-                span,
-                distinct,
-                complete_maps,
-                dim_bins,
+                crate::scope::store::open_rt::SiftF2sScopeOpenArgs {
+                    storage_ptr: storage,
+                    ord,
+                    snap,
+                    excl_col,
+                    live: overlay,
+                    keys,
+                    nkeys,
+                    km,
+                    measures,
+                    dim_mask,
+                    maps,
+                    span,
+                    distinct,
+                    complete_maps,
+                    dim_bins,
+                },
             )
         })
     }
@@ -384,16 +449,29 @@ pub(crate) unsafe fn sift_pg_w4_cursor_part(
         })
     }
 }
+pub(crate) struct SiftPgW4GranuleElemsArgs<'a0, 'a1, 'a2> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part: *mut sift_pg_col::host::types::CSiftPart,
+    pub(crate) g: u32,
+    pub(crate) want: *const bool,
+    pub(crate) parent: i32,
+    pub(crate) child: i32,
+    pub(crate) out: &'a0 mut *mut CSiftStrCell,
+    pub(crate) n_out: &'a1 mut u32,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w4_granule_elems(
-    rel: *mut HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    g: u32,
-    want: *const bool,
-    parent: i32,
-    child: i32,
-    out: &mut *mut CSiftStrCell,
-    n_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftPgW4GranuleElemsArgs {
+        rel,
+        part,
+        g,
+        want,
+        parent,
+        child,
+        out,
+        n_out,
+        err,
+    }: SiftPgW4GranuleElemsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -462,15 +540,17 @@ pub(crate) unsafe fn sift_pg_w5b_bridge_lookup<D>(
     unsafe {
         host_try_copy(err, || {
             *found_out = crate::scope::store::bridge_rt::sift_f2s_bridge_lookup(
-                (*p).rel,
-                part_gen,
-                out_desc.cast(),
-                part_id_out,
-                old_descs.cast(),
-                nold_out,
-                new_gens,
-                new_sigs,
-                nnew_out,
+                crate::scope::store::bridge_rt::SiftF2sBridgeLookupArgs {
+                    rel: (*p).rel,
+                    old_gen: part_gen,
+                    out_desc: out_desc.cast(),
+                    out_part_id: part_id_out,
+                    out_old_parts: old_descs.cast(),
+                    out_nold: nold_out,
+                    out_new_gens: new_gens,
+                    out_new_dv_sigs: new_sigs,
+                    out_nnew: nnew_out,
+                },
             )
         })
     }
@@ -497,15 +577,27 @@ pub(crate) unsafe fn sift_pg_w5b_bridge_deletes<D, B>(
         })
     }
 }
+pub(crate) struct SiftPgV3BuildOneArgs<'a0> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
+    pub(crate) base: *const c_void,
+    pub(crate) mr: *const c_void,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) out: *mut CSiftManifestScopeRef,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_v3_build_one(
-    heap: *mut HostRel,
-    rel: *mut HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    base: *const c_void,
-    mr: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    out: *mut CSiftManifestScopeRef,
-    err: &mut SiftErrBuf,
+    SiftPgV3BuildOneArgs {
+        heap,
+        rel,
+        store,
+        base,
+        mr,
+        snap,
+        out,
+        err,
+    }: SiftPgV3BuildOneArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -534,15 +626,27 @@ pub(crate) unsafe fn sift_pg_v3_prebuilt_open(
         })
     }
 }
+pub(crate) struct SiftPgV3SpecForFlipArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
+    pub(crate) cfg: *mut c_void,
+    pub(crate) old: *const c_void,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) gen_id: u64,
+    pub(crate) spec: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_v3_spec_for_flip(
-    rel: *mut HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    cfg: *mut c_void,
-    old: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    gen_id: u64,
-    spec: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftPgV3SpecForFlipArgs {
+        rel,
+        store,
+        cfg,
+        old,
+        snap,
+        gen_id,
+        spec,
+        err,
+    }: SiftPgV3SpecForFlipArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -563,20 +667,37 @@ pub(crate) unsafe fn sift_pg_v3_spec_for_flip(
         })
     }
 }
+pub(crate) struct SiftPgV3RefreshWriteArgs<'a0, 'a1, 'a2> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
+    pub(crate) cfg: *mut c_void,
+    pub(crate) mr: *const c_void,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) old: *mut c_void,
+    pub(crate) diff: *const CSiftF2PartDiff,
+    pub(crate) ch: *mut c_void,
+    pub(crate) pm: *mut SiftScopePairMapC,
+    pub(crate) ref_out: &'a0 mut CSiftManifestScopeRef,
+    pub(crate) ok_out: &'a1 mut bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_v3_refresh_write(
-    rel: *mut HostRel,
-    heap: *mut HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    cfg: *mut c_void,
-    mr: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    old: *mut c_void,
-    diff: *const CSiftF2PartDiff,
-    ch: *mut c_void,
-    pm: *mut SiftScopePairMapC,
-    ref_out: &mut CSiftManifestScopeRef,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgV3RefreshWriteArgs {
+        rel,
+        heap,
+        store,
+        cfg,
+        mr,
+        snap,
+        old,
+        diff,
+        ch,
+        pm,
+        ref_out,
+        ok_out,
+        err,
+    }: SiftPgV3RefreshWriteArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -589,31 +710,45 @@ pub(crate) unsafe fn sift_pg_v3_refresh_write(
                 publication_cost: 0,
             };
             *ok_out = crate::scope::store::refresh::main_rt::sift_f2s_refresh_write(
-                &storage,
-                heap,
-                store.cast(),
-                cfg.cast(),
-                mr.cast(),
-                snap,
-                old.cast(),
-                diff.cast(),
-                ch.cast(),
-                pm,
-                ref_out,
-                ptr::null_mut(),
+                crate::scope::store::refresh::main_rt::SiftF2sRefreshWriteArgs {
+                    storage: &storage,
+                    heap,
+                    store: store.cast(),
+                    of_old: cfg.cast(),
+                    mr: mr.cast(),
+                    snap,
+                    old: old.cast(),
+                    diff: diff.cast(),
+                    changed: ch.cast(),
+                    pairs: pm,
+                    out_ref: ref_out,
+                    summary: ptr::null_mut(),
+                },
             );
         })
     }
 }
+pub(crate) struct SiftPgV3LoadPairsArgs<'a0, 'a1> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) cfg: *const c_void,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) build_mode: bool,
+    pub(crate) out: &'a0 mut *mut SiftScopePairMapC,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_v3_load_pairs(
-    heap: *mut HostRel,
-    rel: *mut HostRel,
-    cfg: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    build_mode: bool,
-    out: &mut *mut SiftScopePairMapC,
-    err: &mut SiftErrBuf,
+    SiftPgV3LoadPairsArgs {
+        heap,
+        rel,
+        cfg,
+        snap,
+        km,
+        build_mode,
+        out,
+        err,
+    }: SiftPgV3LoadPairsArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();

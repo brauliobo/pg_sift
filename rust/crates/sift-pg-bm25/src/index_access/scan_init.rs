@@ -28,6 +28,7 @@ use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
     pub(crate) fn bm25a_csc_ranked_vis(h: *mut c_void, tid: *mut CItemPointerData) -> bool;
 }
@@ -138,7 +139,7 @@ pub(crate) unsafe fn csc_bind_queries_inner(
                     }
                 }
                 if m > 0 {
-                    sift_state_query_any(st, ts, m as c_int)
+                    sift_state_query_any(st, ts, m as i32)
                 } else {
                     ptr::null_mut()
                 }
@@ -154,9 +155,9 @@ pub(crate) unsafe fn csc_bind_queries_inner(
             0
         };
         if !shared.is_null() {
-            sift_plan_bind_shared(st, qs, n as c_int, fl, shared)
+            sift_plan_bind_shared(st, qs, n as i32, fl, shared)
         } else {
-            sift_plan_bind(st, qs, n as c_int, fl)
+            sift_plan_bind(st, qs, n as i32, fl)
         }
     }
 }
@@ -169,7 +170,7 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
         let pg = page % SIFT_BLK_PAGES;
         let off = ((key & 0xFFFF) as usize).saturating_sub(1);
         if kc.blk == blk && ((kc.live[off / 64] >> (off % 64)) & 1) != 0 {
-            return pg as c_int;
+            return pg as i32;
         }
         kc.blk = INVALID_BLOCK_NUMBER;
         let nsegs = pl.nsegs.max(0) as usize;
@@ -181,12 +182,12 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
             if sb < hdr.sb_lo || sb > hdr.sb_hi {
                 continue;
             }
-            let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+            let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
             if !sift_seg_docs(seg, sb, &mut dc) {
                 sift_sr_release((&raw mut (*seg).sr).cast());
                 continue;
             }
-            sift_seg_page_live(seg, &dc, page as c_int, kc.live.as_mut_ptr());
+            sift_seg_page_live(seg, &dc, page as i32, kc.live.as_mut_ptr());
             if ((kc.live[off / 64] >> (off % 64)) & 1) != 0 {
                 let ncols = sift_seg_attr_ncols(seg);
                 for k in 0..(h.nkeys.max(0) as usize) {
@@ -199,7 +200,7 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
                     sift_seg_block_attr(
                         &mut *seg,
                         &dc,
-                        (page / SIFT_BLK_PAGES) as c_int,
+                        (page / SIFT_BLK_PAGES) as i32,
                         1u32 << pg,
                         col,
                         ab,
@@ -217,11 +218,11 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
                     }
                 }
                 kc.blk = blk;
-                kc.hint = s as c_int;
+                kc.hint = s as i32;
             }
             sift_sr_release((&raw mut (*seg).sr).cast());
             if kc.blk == blk {
-                return pg as c_int;
+                return pg as i32;
             }
         }
         -1
@@ -331,7 +332,7 @@ pub(crate) unsafe fn fb_begin_rs(
             if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
                 PredicateLockRelation(heap.cast(), snap.cast());
             }
-            *nclause_out = a.i[1] as c_int;
+            *nclause_out = a.i[1] as i32;
             *need_max_out = a.b[0];
             *pg_handles_out = h;
         })

@@ -263,7 +263,7 @@ fn key_column(attnum: i16, flags: u8) -> [u8; 4] {
 }
 fn compute_key_sig(cols: &[[u8; 4]]) -> u32 {
     let bytes = cols.as_flattened();
-    unsafe { sift_f2d_hash_bytes_u32(bytes.as_ptr(), bytes.len() as c_int) }.max(1)
+    unsafe { sift_f2d_hash_bytes_u32(bytes.as_ptr(), bytes.len() as i32) }.max(1)
 }
 pub unsafe extern "C" fn sift_f2_spec_key_sig(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
@@ -466,7 +466,7 @@ pub unsafe fn sift_rs_f2_pending_dead_head(
             return Err(oom_err());
         }
         sift_pg_base::guard::write_slice(buf, dead.as_ref());
-        *n_out = dead.len() as c_int;
+        *n_out = dead.len() as i32;
         *out_ptr = buf;
         Ok(())
     }
@@ -494,14 +494,13 @@ pub unsafe extern "C" fn sift_f2_staged_index(
     unsafe {
         if nstaged >= 2 && !staged.is_null() {
             if *staged == SIFT_PAR_VIEW_MAGIC {
-                nstaged = (*staged.add(1)) as c_int;
+                nstaged = (*staged.add(1)) as i32;
                 staged = staged.add(2);
             }
         }
         sift_f2d_pdel_idx_chain(staged, nstaged, ptr::null())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_pending_index_head(
     p_0: *mut HostRel,
     p_1: u64,
@@ -526,7 +525,7 @@ pub unsafe fn sift_rs_f2_pending_index_head(
     unsafe {
         let dead = collect_unsorted_pending_dead(rel, part_id, pd_head, snap)?;
         let px = match dead {
-            Some(ref v) => sift_f2d_pdel_idx_chain(v.as_ptr(), v.len() as c_int, staged_px),
+            Some(ref v) => sift_f2d_pdel_idx_chain(v.as_ptr(), v.len() as i32, staged_px),
             None => sift_f2d_pdel_idx_chain(ptr::null(), 0, staged_px),
         };
         *out_px = px;

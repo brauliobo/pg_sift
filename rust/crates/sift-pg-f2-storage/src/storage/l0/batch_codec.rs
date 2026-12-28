@@ -33,6 +33,7 @@ pub struct CCell {
     pub xplen: u32,
     pub _pad2: u32,
 }
+sift_pg_base::from_zeros!(CCell);
 const _: () = assert!(core::mem::size_of::<CCell>() == 56);
 #[inline]
 unsafe fn sift_f2d_row_key(
@@ -376,13 +377,13 @@ pub unsafe fn sift_rs_l0_encode_batches(
             while to < n && *xmins.add(to) == xm0 && *cmins.add(to) == cm0 {
                 to += 1;
             }
-            if ((to - from) as c_int) < SIFT_L0_COMPACT_ROWS {
+            if ((to - from) as i32) < SIFT_L0_COMPACT_ROWS {
                 if compact_bytes_bound(rbr, from, to) >= (PG_MAX_ALLOC_SIZE as u64) {
                     return Ok(());
                 }
                 let buf = encode_compact_buf(rbr, from, to);
                 let si = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_f2d_make_strinfo_bytes_try(buf.as_ptr(), buf.len() as c_int, output, eb)
+                    sift_f2d_make_strinfo_bytes_try(buf.as_ptr(), buf.len() as i32, output, eb)
                 })?;
                 *recs.add(out_n as usize) = si;
                 out_n += 1;
@@ -390,13 +391,13 @@ pub unsafe fn sift_rs_l0_encode_batches(
                 from = to;
                 continue;
             }
-            let mut actual_to: c_int = to as c_int;
+            let mut actual_to: c_int = to as i32;
             let mut si = ptr::null_mut();
             let wide = sift_pg_base::guard::host_out(false, |output, eb| {
                 sift_f2d_encode_granule_batch_try(
                     rb,
-                    from as c_int,
-                    to as c_int,
+                    from as i32,
+                    to as i32,
                     &mut actual_to,
                     &mut si,
                     output,

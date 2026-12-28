@@ -116,37 +116,40 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 {
                     let r0 = dec.run_off[oi] as usize;
                     let r1 = dec.run_off[oi + 1] as usize;
-                    status = cow_stage_emit_member(
-                        &mut stage,
-                        dec.members[oi],
-                        &dec.keys[r0..r1],
-                        &dec.mults[r0..r1],
-                        pool.as_mut_ptr().cast(),
-                        &mut blocks,
-                        &mut nblocks,
-                        &mut bcap,
-                        &mut any_mult,
-                        &mut new_mem,
-                        &mut new_pairs,
-                        err,
-                    );
+                    status =
+                        cow_stage_emit_member(crate::cube::pair_ckpt_cow::CowStageEmitMemberArgs {
+                            st: &mut stage,
+                            member: dec.members[oi],
+                            keys: &dec.keys[r0..r1],
+                            mults: &dec.mults[r0..r1],
+                            pool: pool.as_mut_ptr().cast(),
+                            blocks: &mut blocks,
+                            nblocks: &mut nblocks,
+                            bcap: &mut bcap,
+                            any_mult: &mut any_mult,
+                            new_members: &mut new_mem,
+                            new_pairs: &mut new_pairs,
+                            err,
+                        });
                     oi += 1;
                 } else {
                     let replace = oi < (dec.nmembers as usize) && dec.members[oi] == p.changed[cj];
                     status = cow_emit_edited_member(
-                        p,
-                        p.changed[cj],
-                        &mut stage,
-                        pool.as_mut_ptr().cast(),
-                        &mut blocks,
-                        &mut nblocks,
-                        &mut bcap,
-                        &mut any_mult,
-                        &mut ek,
-                        &mut em,
-                        &mut new_mem,
-                        &mut new_pairs,
-                        err,
+                        crate::cube::pair_ckpt_cow::CowEmitEditedMemberArgs {
+                            p,
+                            member: p.changed[cj],
+                            st: &mut stage,
+                            pool: pool.as_mut_ptr().cast(),
+                            blocks: &mut blocks,
+                            nblocks: &mut nblocks,
+                            bcap: &mut bcap,
+                            any_mult: &mut any_mult,
+                            ek: &mut ek,
+                            em: &mut em,
+                            new_members: &mut new_mem,
+                            new_pairs: &mut new_pairs,
+                            err,
+                        },
                     );
                     if replace {
                         oi += 1;
@@ -179,17 +182,19 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
         let final_members = ((p.h.nmembers as i64) + delta_members) as u64;
         let final_pairs = ((p.h.npairs as i64) + delta_pairs) as u64;
         crate::f2::cube::pair_ckpt::pck2_finish_and_cleanup(
-            status,
-            out,
-            final_members,
-            final_pairs,
-            any_mult,
-            blocks,
-            nblocks,
-            stage.keys,
-            stage.mults,
-            pool.as_mut_ptr().cast(),
-            err,
+            crate::f2::cube::pair_ckpt::Pck2FinishAndCleanupArgs {
+                status,
+                out,
+                total_members: final_members,
+                total_pairs: final_pairs,
+                any_mult,
+                blocks,
+                nblocks,
+                stage_keys: stage.keys,
+                stage_mults: stage.mults,
+                pool: pool.as_mut_ptr().cast(),
+                err,
+            },
         )
     }
 }

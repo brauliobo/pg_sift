@@ -62,11 +62,11 @@ pub struct CTwoHash {
 }
 pub use crate::common::sift_r3_mcxt_reset;
 pub use crate::leaf::{
-    sift_r3_th_close_pg, sift_r3_th_eval_match, sift_r3_th_eval_spine_row,
-    sift_r3_th_exec_proc_node, sift_r3_th_finish_eval, sift_r3_th_init_pg, sift_r3_th_plan_rows,
-    sift_r3_th_probe_eval, sift_r3_th_put_cell_pg, sift_r3_th_row_equals_probe,
-    sift_r3_th_save_row_in_rows_cx, sift_r3_th_spill_create, sift_r3_th_spill_row,
-    sift_r3_th_store_slot,
+    SiftR3ThEvalSpineRowArgs, sift_r3_th_close_pg, sift_r3_th_eval_match,
+    sift_r3_th_eval_spine_row, sift_r3_th_exec_proc_node, sift_r3_th_finish_eval,
+    sift_r3_th_init_pg, sift_r3_th_plan_rows, sift_r3_th_probe_eval, sift_r3_th_put_cell_pg,
+    sift_r3_th_row_equals_probe, sift_r3_th_save_row_in_rows_cx, sift_r3_th_spill_create,
+    sift_r3_th_spill_row, sift_r3_th_store_slot,
 };
 #[inline]
 pub unsafe fn sift_spill_nparts_of(sp: *const c_void) -> u32 {
@@ -190,16 +190,16 @@ pub unsafe fn sift_rs_two_hash_new(
             let mut tlen = 0u32;
             let mut row_bytes = 0usize;
             let mut keep = false;
-            let st = sift_r3_th_eval_spine_row(
-                h_ptr,
+            let st = sift_r3_th_eval_spine_row(SiftR3ThEvalSpineRowArgs {
+                h: h_ptr,
                 slot,
-                &mut hash,
-                &mut tmp_tup,
-                &mut tlen,
-                &mut row_bytes,
-                &mut keep,
+                hash_out: &mut hash,
+                tup_out: &mut tmp_tup,
+                tlen_out: &mut tlen,
+                bytes_out: &mut row_bytes,
+                keep_out: &mut keep,
                 err,
-            );
+            });
             if !st.is_ok() {
                 sift_r3_th_finish_eval(h_ptr);
                 return st;

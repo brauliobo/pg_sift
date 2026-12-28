@@ -90,7 +90,7 @@ unsafe fn bm25_accum_inner_avx2(
             }
             r += k.count_ones() as usize;
         });
-        r as c_int
+        r as i32
     }
 }
 #[inline(never)]
@@ -252,7 +252,7 @@ unsafe extern "C" fn select_gt_avx2(
                 n += g.count_ones() as usize;
             }
         });
-        n as c_int
+        n as i32
     }
 }
 #[inline]

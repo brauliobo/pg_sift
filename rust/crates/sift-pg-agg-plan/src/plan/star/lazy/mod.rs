@@ -174,18 +174,33 @@ fn trace_var(
         resno = vatt;
     }
 }
-fn match_ix(
+struct MatchIxArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
     ix: *mut c_void,
     nk: i32,
-    ka: &[i16],
-    kt: &[u32],
-    kc: &[u32],
+    ka: &'a0 [i16],
+    kt: &'a1 [u32],
+    kc: &'a2 [u32],
     srel: u32,
     sq: *mut c_void,
-    ic: &mut [i16; STAR_MAX_KEYS],
-    eq: &mut [u32; STAR_MAX_KEYS],
-    nco: Option<&mut i32>,
+    ic: &'a3 mut [i16; STAR_MAX_KEYS],
+    eq: &'a4 mut [u32; STAR_MAX_KEYS],
+    nco: Option<&'a5 mut i32>,
     csk: *mut u8,
+}
+fn match_ix(
+    MatchIxArgs {
+        ix,
+        nk,
+        ka,
+        kt,
+        kc,
+        srel,
+        sq,
+        ic,
+        eq,
+        nco,
+        csk,
+    }: MatchIxArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     let hdr = star_lazy::index_shape(ix)?;
     let nka = ((hdr.0 as usize as u64) & 0xffff_ffff) as i32;
@@ -283,17 +298,19 @@ fn tb_dir(ix: *mut c_void, nconst: i32, spec: &SiftRsLazySpecPrefix) -> Result<i
         )
     };
     Ok(index_matches_tiebreak(
-        nka,
-        nconst,
-        spec.nkeys,
-        ntb,
-        ik,
-        io_s,
-        ic,
-        &st[..n],
-        &spec.tb_attnum[..n],
-        &spec.tb_coll[..n],
-        &spec.tb_nulls_first[..n],
+        sift_cost::star::lazy::IndexMatchesTiebreakArgs {
+            indnkeyatts: nka,
+            nconst,
+            nkeys: spec.nkeys,
+            ntb,
+            indkeys: ik,
+            indopts: io_s,
+            indcolls: ic,
+            strats: &st[..n],
+            tb_attnums: &spec.tb_attnum[..n],
+            tb_colls: &spec.tb_coll[..n],
+            tb_nulls_first: &spec.tb_nulls_first[..n],
+        },
     ))
 }
 fn extract_tb(
@@ -373,18 +390,33 @@ fn cols_match(
         &atts[..(nk as usize)],
     ))
 }
+pub(crate) struct PickIxArgs<'a0> {
+    pub(crate) lz: *mut c_void,
+    pub(crate) spec: &'a0 mut SiftRsLazySpecPrefix,
+    pub(crate) heap: *mut c_void,
+    pub(crate) limit_ps: *mut c_void,
+    pub(crate) iss_ps: *mut c_void,
+    pub(crate) srel: u32,
+    pub(crate) scix: u32,
+    pub(crate) pix: *mut c_void,
+    pub(crate) fb: bool,
+    pub(crate) wtb: bool,
+    pub(crate) quals: *mut PgNode,
+}
 fn pick_ix(
-    lz: *mut c_void,
-    spec: &mut SiftRsLazySpecPrefix,
-    heap: *mut c_void,
-    limit_ps: *mut c_void,
-    iss_ps: *mut c_void,
-    srel: u32,
-    scix: u32,
-    pix: *mut c_void,
-    fb: bool,
-    wtb: bool,
-    quals: *mut PgNode,
+    PickIxArgs {
+        lz,
+        spec,
+        heap,
+        limit_ps,
+        iss_ps,
+        srel,
+        scix,
+        pix,
+        fb,
+        wtb,
+        quals,
+    }: PickIxArgs<'_>,
 ) -> Result<bool, SiftError> {
     let arrs = star_lazy::starlazy_idx_col_fields(lz)?;
     let (mut have, mut tbm) = (false, false);
@@ -392,19 +424,19 @@ fn pick_ix(
     let mut ic = [0i16; STAR_MAX_KEYS];
     let mut eq = [0u32; STAR_MAX_KEYS];
     if !pix.is_null()
-        && match_ix(
-            pix,
+        && match_ix(MatchIxArgs {
+            ix: pix,
             nk,
-            &spec.key_attnum,
-            &spec.key_typid,
-            &spec.key_coll,
+            ka: &spec.key_attnum,
+            kt: &spec.key_typid,
+            kc: &spec.key_coll,
             srel,
-            quals.cast(),
-            &mut ic,
-            &mut eq,
-            Some(&mut spec.nconst),
-            arrs[3].cast(),
-        )?
+            sq: quals.cast(),
+            ic: &mut ic,
+            eq: &mut eq,
+            nco: Some(&mut spec.nconst),
+            csk: arrs[3].cast(),
+        })?
     {
         unsafe {
             opt_slice_mut(arrs[1].cast::<i16>(), STAR_MAX_KEYS).copy_from_slice(&ic);
@@ -456,19 +488,19 @@ fn pick_ix(
             let mut csk = [0u8; STAR_MAX_KEYS * SKEY_BYTES];
             let mut cnc = 0i32;
             if pok
-                && match_ix(
+                && match_ix(MatchIxArgs {
                     ix,
                     nk,
-                    &spec.key_attnum,
-                    &spec.key_typid,
-                    &spec.key_coll,
+                    ka: &spec.key_attnum,
+                    kt: &spec.key_typid,
+                    kc: &spec.key_coll,
                     srel,
-                    quals.cast(),
-                    &mut cc,
-                    &mut ceq,
-                    Some(&mut cnc),
-                    csk.as_mut_ptr(),
-                )?
+                    sq: quals.cast(),
+                    ic: &mut cc,
+                    eq: &mut ceq,
+                    nco: Some(&mut cnc),
+                    csk: csk.as_mut_ptr(),
+                })?
             {
                 let td = if wtb { tb_dir(ix, cnc, spec)? } else { 0 };
                 let (keep, stop, clr, dir) = lazy_pick_fallback_decision(have, wtb, td);

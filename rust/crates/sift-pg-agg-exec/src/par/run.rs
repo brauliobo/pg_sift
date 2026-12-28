@@ -11,7 +11,7 @@ use crate::consts::{
 use crate::group::cmp::CSiftArena;
 use crate::host::{par_arena_full, par_rows_array, par_serial};
 use crate::par::derive::SVD_URL_HOST;
-use crate::par::derive::{CColView, CParLoad, CParSrc, par_fill_int_src};
+use crate::par::derive::{CColView, CParLoad, CParSrc, ParFillIntSrcArgs, par_fill_int_src};
 use crate::par::distinct::CSiftParDistinctSpec;
 use crate::par::distinct::SIFT_PAR_DISTINCT_MM_MAX;
 use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_PAR_GROUP_MAX_KEYS};
@@ -56,6 +56,7 @@ pub struct CParShape {
     pub rs: CSiftParRowsSpec,
     pub rkey_at: [c_int; SIFT_PAR_ROWS_MAX_KEYS],
 }
+sift_pg_base::from_zeros!(CParShape);
 use crate::host::sift_agg_key_generic;
 use crate::host::{
     sift_pin_memo_new, sift_pin_slot_filter_a, sift_pin_slot_nrows, sift_pin_slot_view_a,
@@ -158,8 +159,7 @@ pub unsafe fn par_keys_of(
         let shape = &mut *sh;
         shape.nk = spec.nkeys;
         let max_keys =
-            sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64)
-                as c_int;
+            sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
         if spec.nkeys > max_keys {
             return false;
         }
@@ -227,7 +227,7 @@ pub unsafe fn par_load(
             }
             let act_s = slice::from_raw_parts(l.active, (l.n as usize).div_ceil(64));
             let rows_s = slice::from_raw_parts_mut(rows, l.nact as usize);
-            nrows = extract_active_u16(l.n, act_s, rows_s) as c_int;
+            nrows = extract_active_u16(l.n, act_s, rows_s) as i32;
         }
         l.cv = arena_alloc(
             sc,
@@ -288,16 +288,16 @@ pub unsafe fn par_fill_sum_pair(
         if sm.is_null() || ct.is_null() {
             return false;
         }
-        if !par_fill_int_src(
-            src.cast(),
-            ld.cast(),
-            0,
-            sm,
-            ptr::null_mut(),
-            0,
-            ct,
-            ptr::null_mut(),
-        ) {
+        if !par_fill_int_src(ParFillIntSrcArgs {
+            s_raw: src.cast(),
+            ld_raw: ld.cast(),
+            xor_mask: 0,
+            out: sm,
+            knulls: ptr::null_mut(),
+            kbit: 0,
+            nonnull_cnt: ct,
+            saw_null: ptr::null_mut(),
+        }) {
             return par_serial(err, err_msg);
         }
         *sm_out = sm;
@@ -364,7 +364,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
         shape.gs.nk = (if has_int { shape.nk + 1 } else { shape.nk }) as u8;
         shape.gs.str_nulls_last = true;
         let max_sums =
-            sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as c_int;
+            sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         let aggs = opt_slice(spec.agg, spec.naggs as usize);
         let exact_f = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
         for a in aggs {
@@ -446,11 +446,11 @@ pub unsafe fn sift_rs_par_dist_shape(
                 shape.ds.kw += 1;
             }
         }
-        if shape.nk - (shape.ds.kw as c_int) > 1 {
+        if shape.nk - (shape.ds.kw as i32) > 1 {
             return false;
         }
         let max_sums =
-            sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as c_int;
+            sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
         let mut nd = 0;
         for a in aggs {

@@ -512,15 +512,27 @@ fn read_i64_le(s: *const CSiftScopeSection, off: u64) -> Result<i64, SiftError> 
     read_sec(s, off, &mut b)?;
     Ok(i64::from_le_bytes(b))
 }
+pub(crate) struct SiftRsF2bRouteMembersKeysArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) m: *const c_void,
+    pub(crate) members_ptr: &'a0 [i64],
+    pub(crate) nmembers: u32,
+    pub(crate) keys_out: &'a1 mut *mut i64,
+    pub(crate) nkeys_out: &'a2 mut u32,
+    pub(crate) multi_out: *mut CSiftScopeMultiKeyList,
+    pub(crate) keyless_out: &'a3 mut *mut i64,
+    pub(crate) nkeyless_out: &'a4 mut u32,
+}
 pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
-    m: *const c_void,
-    members_ptr: &[i64],
-    nmembers: u32,
-    keys_out: &mut *mut i64,
-    nkeys_out: &mut u32,
-    multi_out: *mut CSiftScopeMultiKeyList,
-    keyless_out: &mut *mut i64,
-    nkeyless_out: &mut u32,
+    SiftRsF2bRouteMembersKeysArgs {
+        m,
+        members_ptr,
+        nmembers,
+        keys_out,
+        nkeys_out,
+        multi_out,
+        keyless_out,
+        nkeyless_out,
+    }: SiftRsF2bRouteMembersKeysArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut s_ptr, mut pck2_ptr) = (ptr::null(), ptr::null());

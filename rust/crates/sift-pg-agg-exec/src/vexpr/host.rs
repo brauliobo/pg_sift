@@ -18,7 +18,7 @@ use crate::hash::rec;
 use crate::hash::table::{self, sift_ht_clear, sift_rs_ht_set_simd};
 use crate::hash::twolevel::{plan_evict, sift_rs_tlht_finish_evict_bucket};
 use crate::hash::{dist, twolevel};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::agg::SAGG_C_TEXT;
@@ -59,15 +59,28 @@ pub unsafe fn sift_dictseen_create(cx: *mut c_void, cap_bytes: u64) -> *mut CSif
     });
     out
 }
+#[derive(Debug)]
+pub struct SiftDictseenBatchArgs {
+    pub d: *mut CSiftDictSeen,
+    pub src: *const CSiftDictSrc,
+    pub code: *const u32,
+    pub take: *const u64,
+    pub valid: *const u64,
+    pub n_raw: u16,
+    pub emit: *const c_void,
+    pub arg: *mut c_void,
+}
 pub unsafe fn sift_dictseen_batch(
-    d: *mut CSiftDictSeen,
-    src: *const CSiftDictSrc,
-    code: *const u32,
-    take: *const u64,
-    valid: *const u64,
-    n_raw: u16,
-    emit: *const c_void,
-    arg: *mut c_void,
+    SiftDictseenBatchArgs {
+        d,
+        src,
+        code,
+        take,
+        valid,
+        n_raw,
+        emit,
+        arg,
+    }: SiftDictseenBatchArgs,
 ) -> bool {
     let mut ok = false;
     pg_run_void(|| unsafe {
@@ -132,9 +145,9 @@ pub unsafe fn sift_dist_add(s: *mut CSiftDistSet, v: u64) -> bool {
 static HT_SIMD_INIT_DONE: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" fn ht_rebind_cb(cpu: *const CSiftCpu) {
     let c = unsafe { &*cpu };
-    let use_simd = c.active > SIFT_SIMD_SCALAR as c_int;
+    let use_simd = c.active > SIFT_SIMD_SCALAR as i32;
     #[cfg(target_arch = "x86_64")]
-    let use_avx2 = c.active >= SIFT_SIMD_AVX2 as c_int && (c.flags & SIFT_CPU_AVX2) != 0;
+    let use_avx2 = c.active >= SIFT_SIMD_AVX2 as i32 && (c.flags & SIFT_CPU_AVX2) != 0;
     #[cfg(not(target_arch = "x86_64"))]
     let use_avx2 = false;
     sift_rs_ht_set_simd(use_simd, use_avx2);
@@ -272,7 +285,16 @@ pub unsafe fn sift_ht_upsert_wide(
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
         let mut out = ptr::null_mut();
-        table::upsert_wide(ht, hash, key.cast(), len, nulls, false, found, &mut out)?;
+        table::upsert_wide(table::UpsertWideArgs {
+            ht,
+            hash,
+            key: key.cast(),
+            len,
+            nulls,
+            lazy: false,
+            found,
+            out: &mut out,
+        })?;
         Ok(out)
     })
 }
@@ -286,7 +308,16 @@ pub unsafe fn sift_ht_upsert_wide_lazy(
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
         let mut out = ptr::null_mut();
-        table::upsert_wide(ht, hash, key.cast(), len, nulls, true, found, &mut out)?;
+        table::upsert_wide(table::UpsertWideArgs {
+            ht,
+            hash,
+            key: key.cast(),
+            len,
+            nulls,
+            lazy: true,
+            found,
+            out: &mut out,
+        })?;
         Ok(out)
     })
 }

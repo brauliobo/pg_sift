@@ -107,6 +107,7 @@ pub struct SiftVecC {
     pub typlen: i16,
     pub typbyval: bool,
 }
+sift_pg_base::from_zeros!(SiftVecC);
 /// C-ABI mirror of `SiftF1Src` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

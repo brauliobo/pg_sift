@@ -36,18 +36,19 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod frames;
 pub(crate) mod rebind;
 pub(crate) use frames::{
-    opt_stream_read_frame_inner, put_dim_sparse_vec, put_dset_frame_vec, put_one_dset_vec,
+    OptStreamReadFrameInnerArgs, opt_stream_read_frame_inner, put_dim_sparse_vec,
+    put_dset_frame_vec, put_one_dset_vec,
 };
 pub use frames::{
     sift_opt_dset_present_mask, sift_opt_get_dset_frame, sift_opt_get_one_dset,
     sift_opt_group_present_mask, sift_rs_f2a_opt_stream_verify,
 };
-pub(crate) use rebind::{opt_rebind_cube_vec, put_group_frame_vec};
 pub use rebind::{
-    sift_opt_get_dim_head, sift_opt_get_dim_meas_tail, sift_opt_get_dim_sparse,
-    sift_opt_get_extrema, sift_opt_get_group_frame, sift_rs_f2a_opt_rebind_cube,
-    sift_rs_f2a_opt_rebind_months,
+    SiftRsF2aOptRebindMonthsArgs, sift_opt_get_dim_head, sift_opt_get_dim_meas_tail,
+    sift_opt_get_dim_sparse, sift_opt_get_extrema, sift_opt_get_group_frame,
+    sift_rs_f2a_opt_rebind_cube, sift_rs_f2a_opt_rebind_months,
 };
+pub(crate) use rebind::{opt_rebind_cube_vec, put_group_frame_vec};
 #[cfg(feature = "testing")]
 #[repr(transparent)]
 #[derive(Debug)]

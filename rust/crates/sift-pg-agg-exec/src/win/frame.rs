@@ -86,8 +86,8 @@ pub struct CSiftWinFrameBuf {
 pub use crate::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use crate::leaf::sift_r3_win_var_read;
 use crate::leaf::{
-    create_allocset, sift_r3_cstring_to_text_in, sift_r3_datum_copy_in, sift_r3_datum_size,
-    sift_r3_get_typlenbyval, sift_r3_win_dict_intern, sift_r3_win_var_write,
+    SiftR3WinVarWriteArgs, create_allocset, sift_r3_cstring_to_text_in, sift_r3_datum_copy_in,
+    sift_r3_datum_size, sift_r3_get_typlenbyval, sift_r3_win_dict_intern, sift_r3_win_var_write,
 };
 #[inline]
 pub unsafe fn frame_row_tag(row: *const u8) -> u64 {
@@ -348,18 +348,18 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf, err: *mut SiftErrBuf) -> SiftSt
                     *(*dlocs.add(f)).add(cell.arg.as_i64() as u32 as usize)
                 } else {
                     let mut loc = CSiftWinVarLoc::default();
-                    let st = sift_r3_win_var_write(
-                        fb.cxt,
-                        &mut fb.var_spill,
-                        &mut fb.var_off,
-                        (*fb.spec.funcs.add(f)).arg_type == SVEC_STRVIEW,
-                        ff.typbyval,
-                        ff.typlen,
-                        cell.arg.as_i64() as u64,
-                        false,
-                        &mut loc,
+                    let st = sift_r3_win_var_write(SiftR3WinVarWriteArgs {
+                        cxt: fb.cxt,
+                        var_spill: &mut fb.var_spill,
+                        var_off: &mut fb.var_off,
+                        is_str: (*fb.spec.funcs.add(f)).arg_type == SVEC_STRVIEW,
+                        typbyval: ff.typbyval,
+                        typlen: ff.typlen,
+                        d: cell.arg.as_i64() as u64,
+                        seek: false,
+                        loc_out: &mut loc,
                         err,
-                    );
+                    });
                     if !st.is_ok() {
                         sift_host_free(dlocs);
                         return st;
@@ -621,18 +621,18 @@ pub unsafe fn sift_rs_win_frame_push(
                 let cell = &mut *frame_row_cell_ptr_mut(fr, f);
                 if ff.is_varlena && !(cell.null || cell.nan) {
                     let mut loc = CSiftWinVarLoc::default();
-                    crate::try_status!(sift_r3_win_var_write(
-                        fb.cxt,
-                        &mut fb.var_spill,
-                        &mut fb.var_off,
-                        (*fb.spec.funcs.add(f)).arg_type == SVEC_STRVIEW,
-                        ff.typbyval,
-                        ff.typlen,
-                        cell.arg.as_i64() as u64,
-                        true,
-                        &mut loc,
-                        err,
-                    ));
+                    crate::try_status!(sift_r3_win_var_write(SiftR3WinVarWriteArgs {
+                        cxt: fb.cxt,
+                        var_spill: &mut fb.var_spill,
+                        var_off: &mut fb.var_off,
+                        is_str: (*fb.spec.funcs.add(f)).arg_type == SVEC_STRVIEW,
+                        typbyval: ff.typbyval,
+                        typlen: ff.typlen,
+                        d: cell.arg.as_i64() as u64,
+                        seek: true,
+                        loc_out: &mut loc,
+                        err
+                    }));
                     cell.arg = CSiftWinVal::default();
                     ptr::copy_nonoverlapping(
                         (&raw const loc).cast::<u8>(),

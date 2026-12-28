@@ -1,4 +1,5 @@
 use crate::preagg::pdl::derived_run::*;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_host_derived_status_run_pg(
     row: *mut c_void,
     heap: *mut sift_abi::HostRel,
@@ -25,7 +26,7 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
 ) {
     unsafe {
         pg_call(|| {
-            let mut meta = core::mem::zeroed::<CColMetaPageData>();
+            let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
             sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
             let st = crate::host::sift_f2_inspect_free(index);
             let mut ctx = StatusSubCtx {
@@ -36,7 +37,7 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
                 index,
                 meta: (&raw const meta).cast(),
                 read_cb,
-                out: core::mem::zeroed::<CDerivedStatusReadOut>(),
+                out: <CDerivedStatusReadOut as FromZeros>::new_zeroed(),
             };
             let is_scope = rel_am(index.cast()) == sift_pdl_scope_am();
             let rel_blocks = i64::from(rel_nblocks(index.cast()));

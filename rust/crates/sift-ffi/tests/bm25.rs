@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 //! FFI integration tests covering `sift-ffi::bm25_engine`:
 //! analyzer, FST1, SiftQL query/match/doc, BMW128 + BND2 live bounds, and PosBlk.
 
@@ -8,6 +6,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use core::slice;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{
@@ -24,7 +23,9 @@ use sift_pg_bm25::analyze::{
     sift_rs_analyzer_create, sift_rs_analyzer_drop, sift_rs_field_dl, sift_rs_term_encode_field,
     sift_term_hash, sift_term_hash64,
 };
-use sift_pg_bm25::analyze_doc::{sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes};
+use sift_pg_bm25::analyze_doc::{
+    SiftRsAnalyzeDocArgs, sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes,
+};
 use sift_pg_bm25::bmw128::{
     SiftLive2BoundEntryC, sift_live2_bounds_checksum, sift_post_bmw128_ub_scan, sift_post_init,
     sift_rs_live2_apply_bounds,
@@ -164,14 +165,14 @@ unsafe extern "C" fn sift_bm25_pg_float(
 
 #[test]
 fn bm25_analyze_config_tokenize_doc_and_prefixes() {
-    let mut cfg = MaybeUninit::<SiftAnalyzerConfig>::zeroed();
+    let mut cfg: SiftAnalyzerConfig = FromZeros::new_zeroed();
     // SAFETY: valid uninit pointer passed to `sift_analyzer_config_default`.
-    unsafe { sift_analyzer_config_default(cfg.as_mut_ptr()) };
+    unsafe { sift_analyzer_config_default(&raw mut cfg) };
     // SAFETY: initialized above.
     let mut cfg = unsafe { cfg.assume_init() };
     assert!(cfg.case_fold && cfg.accent_fold && cfg.stemmer == 0);
 
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: valid C strings and config pointer.
     let st = unsafe { sift_rs_analyze_validate_fields(c"title,body".as_ptr(), 14) };
     assert!(st.is_ok());
@@ -231,7 +232,7 @@ fn bm25_analyze_config_tokenize_doc_and_prefixes() {
         sift_rs_analyze_tokens(
             an,
             doc.as_ptr().cast::<c_char>(),
-            doc.len() as c_int,
+            doc.len() as i32,
             &lim,
             &mut toks,
             &mut ntok,
@@ -240,21 +241,17 @@ fn bm25_analyze_config_tokenize_doc_and_prefixes() {
     assert!(st.is_ok());
     assert_eq!(ntok, 4);
 
-    let mut ts = MaybeUninit::<SiftTokenStream>::zeroed();
-    let mut tok = MaybeUninit::<SiftToken>::zeroed();
+    let mut ts: SiftTokenStream = FromZeros::new_zeroed();
+    let mut tok: SiftToken = FromZeros::new_zeroed();
     let mut stream_cnt = 0;
     // SAFETY: valid pointers.
     unsafe {
-        sift_analyze_begin(
-            ts.as_mut_ptr(),
-            doc.as_ptr().cast::<c_char>(),
-            doc.len() as c_int,
-        );
-        let ts_ref = ts.assume_init_mut();
+        sift_analyze_begin(&raw mut ts, doc.as_ptr().cast::<c_char>(), doc.len() as i32);
+        let ts_ref = &mut ts;
         loop {
             let mut has_next = false;
             assert_eq!(
-                sift_rs_analyze_next(an, ts_ref, tok.as_mut_ptr(), &lim, &mut has_next, &mut eb),
+                sift_rs_analyze_next(an, ts_ref, &raw mut tok, &lim, &mut has_next, &mut eb),
                 SiftStatus::Ok
             );
             if !has_next {
@@ -292,16 +289,16 @@ fn bm25_analyze_config_tokenize_doc_and_prefixes() {
     // SAFETY: valid pointers.
     unsafe {
         assert_eq!(
-            sift_rs_analyze_doc(
-                an,
-                doc.as_ptr().cast::<c_char>(),
-                doc.len() as c_int,
-                &lim,
-                &mut terms,
-                &mut dl,
-                &mut nterms,
-                &mut eb
-            ),
+            sift_rs_analyze_doc(SiftRsAnalyzeDocArgs {
+                a: an,
+                text: doc.as_ptr().cast::<c_char>(),
+                len: doc.len() as i32,
+                lim: &lim,
+                out: &mut terms,
+                dl: &mut dl,
+                out_nterms: &mut nterms,
+                err: &mut eb
+            }),
             SiftStatus::Ok
         );
         assert_eq!(dl, 4);
@@ -346,7 +343,7 @@ fn bm25_fst_streaming_build_lookup_and_scan() {
     }
 
     let b = sift_rs_fst_builder_new();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let mut payload = Vec::new();
     let items: &[(&[u8], u64)] = &[
         (b"apple", 1),
@@ -360,8 +357,7 @@ fn bm25_fst_streaming_build_lookup_and_scan() {
         sift_rs_fst_builder_set_hash(b, Some(const_hash));
         for &(t, v) in items {
             assert!(
-                sift_rs_fst_builder_add(b, t.as_ptr().cast::<c_char>(), t.len() as c_int, v)
-                    .is_ok()
+                sift_rs_fst_builder_add(b, t.as_ptr().cast::<c_char>(), t.len() as i32, v).is_ok()
             );
         }
         assert!(sift_rs_fst_builder_bytes(b) > 24);
@@ -391,7 +387,7 @@ fn bm25_fst_streaming_build_lookup_and_scan() {
             assert!(sift_fst_lookup(
                 &fst,
                 t.as_ptr().cast::<c_char>(),
-                t.len() as c_int,
+                t.len() as i32,
                 &mut got
             ));
             assert_eq!(got, expected);
@@ -438,13 +434,13 @@ fn bm25_fst_streaming_build_lookup_and_scan() {
 
 #[test]
 fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
-    let mut cfg = MaybeUninit::<SiftAnalyzerConfig>::zeroed();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut cfg: SiftAnalyzerConfig = FromZeros::new_zeroed();
+    let mut eb = SiftErrBuf::default();
     let lim = SiftBm25Limits::default();
     // SAFETY: valid pointers.
     let an = unsafe {
-        sift_analyzer_config_default(cfg.as_mut_ptr());
-        let cfg = cfg.assume_init_mut();
+        sift_analyzer_config_default(&raw mut cfg);
+        let cfg = &mut cfg;
         assert!(sift_rs_analyzer_config_set_synthetic(cfg, 0, c"title,body".as_ptr(), 14).is_ok());
         sift_rs_analyzer_create(cfg, true, ptr::null_mut())
     };
@@ -457,7 +453,7 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
         assert!(
             sift_rs_query_parse(
                 qtext.as_ptr().cast::<c_char>(),
-                qtext.len() as c_int,
+                qtext.len() as i32,
                 &lim,
                 true,
                 &mut raw
@@ -480,7 +476,7 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
                 analyzed,
                 an,
                 ok_doc.as_ptr().cast::<c_char>(),
-                ok_doc.len() as c_int,
+                ok_doc.len() as i32,
                 &lim,
                 &mut matched
             )
@@ -492,7 +488,7 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
                 analyzed,
                 an,
                 bad_doc.as_ptr().cast::<c_char>(),
-                bad_doc.len() as c_int,
+                bad_doc.len() as i32,
                 &lim,
                 &mut matched
             )
@@ -506,7 +502,7 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
             sift_rs_doc_open(
                 an,
                 ok_doc.as_ptr().cast::<c_char>(),
-                ok_doc.len() as c_int,
+                ok_doc.len() as i32,
                 &lim,
                 &mut doc_ptr
             )
@@ -594,7 +590,7 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
 
 #[test]
 fn bm25_bmw128_live2_and_posblk_roundtrip() {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let cpu_scalar = SiftRsCpu {
         flags: 0,
         detected: SIFT_SIMD_SCALAR,
@@ -687,7 +683,8 @@ fn bm25_bmw128_live2_and_posblk_roundtrip() {
         padded.resize(enc_len + 8, 0);
         sift_rs_vec_u8_free(enc_ptr, enc_len, enc_cap);
 
-        let mut bk = MaybeUninit::<SiftPosBlk>::zeroed().assume_init();
+        let mut bk =
+            core::mem::MaybeUninit::new(<SiftPosBlk as FromZeros>::new_zeroed()).assume_init();
         assert!(sift_posblk_open(
             &mut bk,
             padded.as_ptr(),

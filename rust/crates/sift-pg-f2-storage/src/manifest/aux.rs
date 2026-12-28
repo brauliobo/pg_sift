@@ -130,16 +130,30 @@ pub unsafe fn sift_rs_scopedir_format_page(
         )
     }
 }
+#[derive(Debug)]
+pub struct SiftRsScopedirMergeArgs<'a0, 'a1, 'a2, 'a3> {
+    pub existing: *const SiftManifestScopeRef,
+    pub nexisting: i32,
+    pub updates: *const SiftManifestScopeRef,
+    pub nupdates: i32,
+    pub expect: *const SiftManifestScopeRef,
+    pub out_applied: &'a0 mut bool,
+    pub out_changed: &'a1 mut bool,
+    pub out_merged: &'a2 mut *mut SiftManifestScopeRef,
+    pub out_nmerged: &'a3 mut i32,
+}
 pub unsafe fn sift_rs_scopedir_merge(
-    existing: *const SiftManifestScopeRef,
-    nexisting: i32,
-    updates: *const SiftManifestScopeRef,
-    nupdates: i32,
-    expect: *const SiftManifestScopeRef,
-    out_applied: &mut bool,
-    out_changed: &mut bool,
-    out_merged: &mut *mut SiftManifestScopeRef,
-    out_nmerged: &mut i32,
+    SiftRsScopedirMergeArgs {
+        existing,
+        nexisting,
+        updates,
+        nupdates,
+        expect,
+        out_applied,
+        out_changed,
+        out_merged,
+        out_nmerged,
+    }: SiftRsScopedirMergeArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ex = if nexisting <= 0 || existing.is_null() {
@@ -234,15 +248,28 @@ pub unsafe fn sift_rs_tierdir_find(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTierdirFindBatchArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub meta: *const SiftColMetaPageData,
+    pub part_gens: *const u64,
+    pub n: i32,
+    pub out_refs: *mut SiftTierPartRef,
+    pub out_found: *mut bool,
+    pub out_pages: *mut i32,
+    pub out_hits: &'a0 mut i32,
+}
 pub unsafe fn sift_rs_tierdir_find_batch(
-    rel: *mut HostRel,
-    meta: *const SiftColMetaPageData,
-    part_gens: *const u64,
-    n: i32,
-    out_refs: *mut SiftTierPartRef,
-    out_found: *mut bool,
-    out_pages: *mut i32,
-    out_hits: &mut i32,
+    SiftRsTierdirFindBatchArgs {
+        rel,
+        meta,
+        part_gens,
+        n,
+        out_refs,
+        out_found,
+        out_pages,
+        out_hits,
+    }: SiftRsTierdirFindBatchArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_find_batch")?;

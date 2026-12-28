@@ -85,18 +85,30 @@ fn render_value(sh: &CSiftShred, cd: &CSiftShredColDef, v: &CSiftShredVal) -> St
 }
 fn text_datum(s: &str) -> Result<usize, SiftError> {
     sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
-        sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as c_int, output, eb)
+        sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as i32, output, eb)
     })
 }
-fn put_shred_row(
+struct PutShredRowArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     rsi: *mut c_void,
-    kind: &str,
-    path: &str,
+    kind: &'a0 str,
+    path: &'a1 str,
     parent: i32,
     ord: i32,
-    key: Option<&str>,
-    state: &str,
-    val: Option<&str>,
+    key: Option<&'a2 str>,
+    state: &'a3 str,
+    val: Option<&'a4 str>,
+}
+fn put_shred_row(
+    PutShredRowArgs {
+        rsi,
+        kind,
+        path,
+        parent,
+        ord,
+        key,
+        state,
+        val,
+    }: PutShredRowArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     let nulls = [
         false,
@@ -183,16 +195,16 @@ pub unsafe extern "C" fn sift_rs_test_shred(
                             } else {
                                 None
                             };
-                            put_shred_row(
+                            put_shred_row(PutShredRowArgs {
                                 rsi,
-                                "col",
+                                kind: "col",
                                 path,
-                                if cd.group != 0 { parents[i] as i32 } else { -1 },
-                                i as i32,
-                                key_s.as_deref(),
-                                STATE_NAMES[(st as usize).min(3)],
-                                val_s.as_deref(),
-                            )?;
+                                parent: if cd.group != 0 { parents[i] as i32 } else { -1 },
+                                ord: i as i32,
+                                key: key_s.as_deref(),
+                                state: STATE_NAMES[(st as usize).min(3)],
+                                val: val_s.as_deref(),
+                            })?;
                         }
                     }
                     for g in 1..(sp_ref.ngroups as usize) {
@@ -202,16 +214,16 @@ pub unsafe extern "C" fn sift_rs_test_shred(
                             let lo = if p == 0 { 0 } else { *gr.end.add(p - 1) };
                             let (hi, lstate) = (*gr.end.add(p), *gr.lstate.add(p));
                             let cnt = format!("{}", hi - lo);
-                            put_shred_row(
+                            put_shred_row(PutShredRowArgs {
                                 rsi,
-                                "list",
-                                gname,
-                                p as i32,
-                                lo as i32,
-                                None,
-                                STATE_NAMES[(lstate as usize).min(3)],
-                                Some(&cnt),
-                            )?;
+                                kind: "list",
+                                path: gname,
+                                parent: p as i32,
+                                ord: lo as i32,
+                                key: None,
+                                state: STATE_NAMES[(lstate as usize).min(3)],
+                                val: Some(&cnt),
+                            })?;
                         }
                     }
                     for c in 0..(sp_ref.ncols as usize) {
@@ -224,7 +236,16 @@ pub unsafe extern "C" fn sift_rs_test_shred(
                         };
                         if ovf != 0 {
                             let r = format!("{ovf}");
-                            put_shred_row(rsi, "ovf", cname, -1, -1, None, "overflow", Some(&r))?;
+                            put_shred_row(PutShredRowArgs {
+                                rsi,
+                                kind: "ovf",
+                                path: cname,
+                                parent: -1,
+                                ord: -1,
+                                key: None,
+                                state: "overflow",
+                                val: Some(&r),
+                            })?;
                         }
                     }
                     Ok(())
@@ -257,7 +278,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
                     (sift_rs_shred_enter(sh, false, &mut entered))?;
                     sift_shred_in_row(&mut *sh);
                     (*sh).ev = ptr::null();
-                    let att_len = CStr::from_ptr(attname).to_bytes().len() as c_int;
+                    let att_len = CStr::from_ptr(attname).to_bytes().len() as i32;
                     let mut key_res = SIFT_SHRED_SKIP;
                     (sift_rs_shred_key(sh, attname, att_len, &mut key_res))?;
                     if key_res != SIFT_SHRED_SKIP {
@@ -584,24 +605,49 @@ pub unsafe fn sift_rs_test_shred_count_vals(sh: &CSiftShred) -> i64 {
         total
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub struct SiftRsTestDynJsonbRoundtripArgs<'a0> {
+    pub rsi: *mut c_void,
+    pub max_subcols: i32,
+    pub gran_rows: i32,
+    pub probe_key: *const c_char,
+    pub probe_key_len: u32,
+    pub probe_lo: i64,
+    pub probe_hi: i64,
+    pub probe_val: i64,
+    pub probe_str: *const c_char,
+    pub probe_str_len: u32,
+    pub jbs: *const *const u8,
+    pub jblens: *const usize,
+    pub nulls: *const bool,
+    pub nelems: c_int,
+    pub jsonb_eq_cb: unsafe extern "C" fn(orig: *const u8, got: *const u8, got_len: usize) -> bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
+impl core::fmt::Debug for SiftRsTestDynJsonbRoundtripArgs<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsTestDynJsonbRoundtripArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_rs_test_dyn_jsonb_roundtrip(
-    rsi: *mut c_void,
-    max_subcols: i32,
-    gran_rows: i32,
-    probe_key: *const c_char,
-    probe_key_len: u32,
-    probe_lo: i64,
-    probe_hi: i64,
-    probe_val: i64,
-    probe_str: *const c_char,
-    probe_str_len: u32,
-    jbs: *const *const u8,
-    jblens: *const usize,
-    nulls: *const bool,
-    nelems: c_int,
-    jsonb_eq_cb: unsafe extern "C" fn(orig: *const u8, got: *const u8, got_len: usize) -> bool,
-    err: &mut SiftErrBuf,
+    SiftRsTestDynJsonbRoundtripArgs {
+        rsi,
+        max_subcols,
+        gran_rows,
+        probe_key,
+        probe_key_len,
+        probe_lo,
+        probe_hi,
+        probe_val,
+        probe_str,
+        probe_str_len,
+        jbs,
+        jblens,
+        nulls,
+        nelems,
+        jsonb_eq_cb,
+        err,
+    }: SiftRsTestDynJsonbRoundtripArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         use crate::host::f2_store::{

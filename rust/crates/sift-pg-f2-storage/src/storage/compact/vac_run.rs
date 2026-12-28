@@ -5,8 +5,8 @@ use crate::f2::storage::compact::vac_orch::{CW14VacOp, entry_to_info};
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use sift_f2_compact::vac::orch::{
-    CleanStampCheck, VacCompactPartCtx, VacCompactPartHost, VacGroupSummary, VacPartInfo,
-    clean_stamp_matches, run_vac_compact_partition,
+    CleanStampCheck, CleanStampMatchesArgs, VacCompactPartCtx, VacCompactPartHost, VacGroupSummary,
+    VacPartInfo, clean_stamp_matches, run_vac_compact_partition,
 };
 use sift_f2_compact::vac::run_exec::{
     VacRunMainHost, run_fold_high_cd, run_hand_off, run_vacuum_step_body, scan_clean_maint_entries,
@@ -656,16 +656,29 @@ pub(crate) unsafe fn sift_rs_vac_run_step_body(
 
     Ok(())
 }
+pub(crate) struct SiftRsVacCleanAndRelocArgs {
+    pub(crate) clean: *const CSiftMaintCleanStamp,
+    pub(crate) entries: *const CSiftPartitionEntry,
+    pub(crate) nentries: c_int,
+    pub(crate) hot_mask: u16,
+    pub(crate) op: c_int,
+    pub(crate) u_args: *const u64,
+    pub(crate) i_args: *const i64,
+    pub(crate) out_b0: *mut bool,
+    pub(crate) out_b1: *mut bool,
+}
 pub(crate) unsafe fn sift_rs_vac_clean_and_reloc(
-    clean: *const CSiftMaintCleanStamp,
-    entries: *const CSiftPartitionEntry,
-    nentries: c_int,
-    hot_mask: u16,
-    op: c_int,
-    u_args: *const u64,
-    i_args: *const i64,
-    out_b0: *mut bool,
-    out_b1: *mut bool,
+    SiftRsVacCleanAndRelocArgs {
+        clean,
+        entries,
+        nentries,
+        hot_mask,
+        op,
+        u_args,
+        i_args,
+        out_b0,
+        out_b1,
+    }: SiftRsVacCleanAndRelocArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         if out_b0.is_null() {
@@ -695,21 +708,21 @@ pub(crate) unsafe fn sift_rs_vac_clean_and_reloc(
                     reusable_blocks: u[14],
                     cut_at: i[0],
                 };
-                let ok = clean_stamp_matches(
-                    &live,
-                    c.manifest_version,
-                    c.next_gen,
-                    c.scope_dir_gen,
-                    c.tier_dir_gen,
-                    c.state_flags,
-                    c.npartitions,
-                    c.high_water,
-                    c.meta_free,
-                    c.reusable_blocks,
-                    c.hot_cut,
-                    c.has_hot_parts,
-                    INVALID_BLOCK_NUMBER,
-                );
+                let ok = clean_stamp_matches(CleanStampMatchesArgs {
+                    live: &live,
+                    clean_manifest_version: c.manifest_version,
+                    clean_next_gen: c.next_gen,
+                    clean_scope_dir_gen: c.scope_dir_gen,
+                    clean_tier_dir_gen: c.tier_dir_gen,
+                    clean_state_flags: c.state_flags,
+                    clean_npartitions: c.npartitions,
+                    clean_high_water: c.high_water,
+                    clean_meta_free: c.meta_free,
+                    clean_reusable_blocks: c.reusable_blocks,
+                    clean_hot_cut: c.hot_cut,
+                    clean_has_hot_parts: c.has_hot_parts,
+                    invalid_blk: INVALID_BLOCK_NUMBER,
+                });
                 *out_b0 = ok;
             }
             1 => {

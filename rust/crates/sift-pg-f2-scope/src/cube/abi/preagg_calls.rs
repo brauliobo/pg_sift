@@ -33,27 +33,41 @@ pub(crate) unsafe fn sift_f2a_scope_root_ordinal(
 }
 pub(crate) use crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range as sift_f2a_scope_stream_range;
 pub(crate) use crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring as sift_f2a_scope_topk_get_ring;
+pub(crate) struct SiftF2aScopeWriteMonthsExArgs<'a0> {
+    pub(crate) blk: *mut StringInfoDataC,
+    pub(crate) months: *const SiftScopeMonthTableC,
+    pub(crate) all_off: u32,
+    pub(crate) all_len: u32,
+    pub(crate) opt: *mut c_void,
+    pub(crate) top2_min_rows: u32,
+    pub(crate) off_out: &'a0 mut u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_write_months_ex(
-    blk: *mut StringInfoDataC,
-    months: *const SiftScopeMonthTableC,
-    all_off: u32,
-    all_len: u32,
-    opt: *mut c_void,
-    top2_min_rows: u32,
-    off_out: &mut u32,
-    err: *mut SiftErrBuf,
+    SiftF2aScopeWriteMonthsExArgs {
+        blk,
+        months,
+        all_off,
+        all_len,
+        opt,
+        top2_min_rows,
+        off_out,
+        err,
+    }: SiftF2aScopeWriteMonthsExArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::emit::sift_rs_f2a_scope_write_months_ex(
-            blk,
-            months,
-            all_off,
-            all_len,
-            opt.cast(),
-            top2_min_rows,
-            off_out,
-            err,
+            crate::f2::cube::emit::SiftRsF2aScopeWriteMonthsExArgs {
+                blk,
+                months,
+                all_off,
+                all_len,
+                opt: opt.cast(),
+                top2_min_rows,
+                dir_out: off_out,
+                err,
+            },
         )
     }
 }
@@ -293,24 +307,55 @@ pub(crate) unsafe fn sift_f2a_v3_excl_dayrange_cube(
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_dayrange_cube(
-            meta, key_ord, true, lo_day, hi_day, out, ok_out, err,
+            crate::f2::cube::native_v3_read::query::SiftRsF2aV3DayrangeCubeArgs {
+                m: meta,
+                key_ord,
+                excl_mode: true,
+                lo_day,
+                hi_day,
+                out,
+                ok_out,
+                err,
+            },
         )
     }
 }
+pub(crate) struct SiftF2aV3ExclDaysCubesArgs<'a0, 'a1> {
+    pub(crate) meta: *const crate::cube::abi::SiftScopeMetaC,
+    pub(crate) key_ord: u32,
+    pub(crate) lo_day: i32,
+    pub(crate) hi_day: i32,
+    pub(crate) day: *mut SiftScopeCubeAccC,
+    pub(crate) has: *mut bool,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn sift_f2a_v3_excl_days_cubes(
-    meta: *const crate::cube::abi::SiftScopeMetaC,
-    key_ord: u32,
-    lo_day: i32,
-    hi_day: i32,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2aV3ExclDaysCubesArgs {
+        meta,
+        key_ord,
+        lo_day,
+        hi_day,
+        day,
+        has,
+        ok_out,
+        err,
+    }: SiftF2aV3ExclDaysCubesArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_days_cubes(
-            meta, key_ord, true, lo_day, hi_day, day, has, ok_out, err,
+            crate::f2::cube::native_v3_read::query::SiftRsF2aV3DaysCubesArgs {
+                m: meta,
+                key_ord,
+                excl_mode: true,
+                lo_day,
+                hi_day,
+                day,
+                has,
+                ok_out,
+                err,
+            },
         )
     }
 }
@@ -326,24 +371,55 @@ pub(crate) unsafe fn sift_f2a_v3_key_dayrange_cube(
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_dayrange_cube(
-            meta, key_ord, false, lo_day, hi_day, out, ok_out, err,
+            crate::f2::cube::native_v3_read::query::SiftRsF2aV3DayrangeCubeArgs {
+                m: meta,
+                key_ord,
+                excl_mode: false,
+                lo_day,
+                hi_day,
+                out,
+                ok_out,
+                err,
+            },
         )
     }
 }
+pub(crate) struct SiftF2aV3KeyDaysCubesArgs<'a0, 'a1> {
+    pub(crate) meta: *const SiftScopeMetaC,
+    pub(crate) key_ord: u32,
+    pub(crate) lo_day: i32,
+    pub(crate) hi_day: i32,
+    pub(crate) day: *mut SiftScopeCubeAccC,
+    pub(crate) has: *mut bool,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn sift_f2a_v3_key_days_cubes(
-    meta: *const SiftScopeMetaC,
-    key_ord: u32,
-    lo_day: i32,
-    hi_day: i32,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2aV3KeyDaysCubesArgs {
+        meta,
+        key_ord,
+        lo_day,
+        hi_day,
+        day,
+        has,
+        ok_out,
+        err,
+    }: SiftF2aV3KeyDaysCubesArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_days_cubes(
-            meta, key_ord, false, lo_day, hi_day, day, has, ok_out, err,
+            crate::f2::cube::native_v3_read::query::SiftRsF2aV3DaysCubesArgs {
+                m: meta,
+                key_ord,
+                excl_mode: false,
+                lo_day,
+                hi_day,
+                day,
+                has,
+                ok_out,
+                err,
+            },
         )
     }
 }

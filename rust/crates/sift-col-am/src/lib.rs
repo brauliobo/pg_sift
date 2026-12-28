@@ -56,6 +56,6 @@ pub use preds::{
 };
 pub use rel::{BuildHeapLock, plan_build_heap_lock};
 pub use route::{
-    ParentIndexCandidate, jrnl_covers_rows, parse_repack_index_oid, scope_journal_read_stamp,
-    select_serving_index, xid_precedes,
+    JrnlCoversRowsArgs, ParentIndexCandidate, jrnl_covers_rows, parse_repack_index_oid,
+    scope_journal_read_stamp, select_serving_index, xid_precedes,
 };

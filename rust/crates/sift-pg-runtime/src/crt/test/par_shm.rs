@@ -20,7 +20,7 @@ use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg_leaf;
 use sift_shm::morsel_test::{
-    check_lane_runs, claim_ok, fill_zipf_part_sizes, flat_start, lane_work_sum,
+    ClaimOkArgs, check_lane_runs, claim_ok, fill_zipf_part_sizes, flat_start, lane_work_sum,
 };
 const KEY_SHARED: u64 = 0x5200_0000_0000_0003;
 const KEY_TEST: u64 = 0x5100_0000_0000_0101;
@@ -133,16 +133,16 @@ fn participant_run(s_ptr: *mut MorselShared, v_off: usize, err: *mut SiftErrBuf)
         } else {
             s.local_claims.fetch_add(1, Ordering::Relaxed);
         }
-        if !claim_ok(
+        if !claim_ok(ClaimOkArgs {
             sizes,
-            s.total,
-            s.participants,
-            s.weighted,
-            m.part,
-            m.first,
-            m.n,
+            total: s.total,
+            participants: s.participants,
+            weighted: s.weighted,
+            part: m.part,
+            first: m.first,
+            n: m.n,
             flat,
-        ) {
+        }) {
             s.bad_claims.fetch_add(1, Ordering::Relaxed);
             continue;
         }

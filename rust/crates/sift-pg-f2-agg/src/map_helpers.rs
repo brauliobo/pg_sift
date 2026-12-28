@@ -87,15 +87,17 @@ pub(crate) unsafe fn map_cell_dims_rs(
                 .cast::<elem_month::CSiftPreaggCubeDesc>()
                 .add(mr.pb.cube as usize);
             crate::preagg::dist::verify::sift_agg_preagg_month_vec_put(
-                *(*mr.u).em.out_data.add(slot),
-                *(*mr.u).em.out_valid.add(slot),
-                false,
-                cd,
-                ptr::addr_of!(mr.pb.eb).cast(),
-                mr.has_const_month,
-                mr.const_month,
-                grp,
-                n,
+                crate::preagg::dist::verify::SiftAggPreaggMonthVecPutArgs {
+                    data: *(*mr.u).em.out_data.add(slot),
+                    valid: *(*mr.u).em.out_valid.add(slot),
+                    i32_lane: false,
+                    cd,
+                    eb: ptr::addr_of!(mr.pb.eb).cast(),
+                    has_const: mr.has_const_month,
+                    const_month: mr.const_month,
+                    grp,
+                    n,
+                },
             );
         }
         if mr.has_period_row {

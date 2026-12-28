@@ -8,9 +8,9 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::spec_parse::{
-    build_concat_lineage_gmap, build_dict_remap, build_grouping_set_cubes, build_per_fact_rollups,
-    compute_rem_want, find_missing_corr_dict_strings, parse_grouping_sets,
-    synopsis_may_carry_forward,
+    SynopsisMayCarryForwardArgs, build_concat_lineage_gmap, build_dict_remap,
+    build_grouping_set_cubes, build_per_fact_rollups, compute_rem_want,
+    find_missing_corr_dict_strings, parse_grouping_sets, synopsis_may_carry_forward,
 };
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
 fn alloc_c_str(s: &str) -> *const c_char {
@@ -36,14 +36,14 @@ pub unsafe fn sift_rs_preagg_parse_grouping_sets(
                     let d_sl =
                         opt_slice_mut(out_dims, SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS);
                     for (k, dims) in sets.iter().enumerate() {
-                        nd_sl[k] = dims.len() as c_int;
+                        nd_sl[k] = dims.len() as i32;
                         for (j, name) in dims.iter().enumerate() {
                             d_sl[k * SIFT_PREAGG_MAX_DIMS + j] = alloc_c_str(name);
                         }
                     }
                 }
                 if !out_nsets.is_null() {
-                    *out_nsets = sets.len() as c_int;
+                    *out_nsets = sets.len() as i32;
                 }
                 *why_out = ptr::null();
             }
@@ -67,22 +67,36 @@ pub unsafe fn sift_rs_preagg_per_fact_rollups(
         let added = build_per_fact_rollups(&full, &edims, cur_n);
         let dst = opt_slice_mut(cubes, SIFT_PREAGG_MAX_CUBES);
         dst[cur_n..cur_n + added.len()].copy_from_slice(&added);
-        *ncubes = (cur_n + added.len()) as c_int;
+        *ncubes = (cur_n + added.len()) as i32;
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsPreaggBuildGroupingSetCubesArgs<'a0, 'a1, 'a2> {
+    pub tmpl: &'a0 SiftPreaggCubeDesc,
+    pub nbase_dims: c_int,
+    pub set_ndims: &'a1 [c_int],
+    pub set_base_idx: *const c_int,
+    pub nsets: c_int,
+    pub dist_leaves: *const u16,
+    pub dist_kinds: *const u8,
+    pub ndist: c_int,
+    pub out_cubes: *mut SiftPreaggCubeDesc,
+    pub why_out: &'a2 mut *const c_char,
+}
 pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
-    tmpl: &SiftPreaggCubeDesc,
-    nbase_dims: c_int,
-    set_ndims: &[c_int],
-    set_base_idx: *const c_int,
-    nsets: c_int,
-    dist_leaves: *const u16,
-    dist_kinds: *const u8,
-    ndist: c_int,
-    out_cubes: *mut SiftPreaggCubeDesc,
-    why_out: &mut *const c_char,
+    SiftRsPreaggBuildGroupingSetCubesArgs {
+        tmpl,
+        nbase_dims,
+        set_ndims,
+        set_base_idx,
+        nsets,
+        dist_leaves,
+        dist_kinds,
+        ndist,
+        out_cubes,
+        why_out,
+    }: SiftRsPreaggBuildGroupingSetCubesArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (tmpl_r, sets_v, dist_v) = {
@@ -123,18 +137,20 @@ pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsPreaggSynopsisMayCarryArgs<'a0> {
+    pub ledger_n: c_int,
+    pub has_cur: bool,
+    pub cur_base_relnum: u32,
+    pub led_base_relnum: u32,
+    pub cur_spec_hash: u32,
+    pub led_spec_hash: u32,
+    pub prev_bytes: u64,
+    pub cur_bytes: u64,
+    pub out_ok: &'a0 mut bool,
+}
 pub fn sift_rs_preagg_synopsis_may_carry(
-    ledger_n: c_int,
-    has_cur: bool,
-    cur_base_relnum: u32,
-    led_base_relnum: u32,
-    cur_spec_hash: u32,
-    led_spec_hash: u32,
-    prev_bytes: u64,
-    cur_bytes: u64,
-    out_ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    *out_ok = synopsis_may_carry_forward(
+    SiftRsPreaggSynopsisMayCarryArgs {
         ledger_n,
         has_cur,
         cur_base_relnum,
@@ -143,7 +159,19 @@ pub fn sift_rs_preagg_synopsis_may_carry(
         led_spec_hash,
         prev_bytes,
         cur_bytes,
-    );
+        out_ok,
+    }: SiftRsPreaggSynopsisMayCarryArgs<'_>,
+) -> Result<(), sift_host::SiftError> {
+    *out_ok = synopsis_may_carry_forward(SynopsisMayCarryForwardArgs {
+        ledger_n,
+        has_cur,
+        cur_base_relnum,
+        led_base_relnum,
+        cur_spec_hash,
+        led_spec_hash,
+        prev_bytes,
+        cur_bytes,
+    });
     Ok(())
 }
 pub unsafe fn sift_rs_preagg_build_concat_gmap(
@@ -227,18 +255,29 @@ fn borrow_one_dict<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
         out
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsPreaggScanCorrMissingDictsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) corrs: &'a0 [SiftTransformCorrectionC],
+    pub(crate) payload: *const u8,
+    pub(crate) payload_bytes: u32,
+    pub(crate) dicts: &'a1 [*const SiftDictEnc],
+    pub(crate) is_dict_leaf: &'a2 [bool],
+    pub(crate) ncols: c_int,
+    pub(crate) intern_cb: SiftCorrInternFn,
+    pub(crate) cb_ctx: *mut core::ffi::c_void,
+    pub(crate) out_ok: &'a3 mut bool,
+}
 pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
-    corrs: &[SiftTransformCorrectionC],
-
-    payload: *const u8,
-    payload_bytes: u32,
-    dicts: &[*const SiftDictEnc],
-    is_dict_leaf: &[bool],
-    ncols: c_int,
-    intern_cb: SiftCorrInternFn,
-    cb_ctx: *mut core::ffi::c_void,
-    out_ok: &mut bool,
+    SiftRsPreaggScanCorrMissingDictsArgs {
+        corrs,
+        payload,
+        payload_bytes,
+        dicts,
+        is_dict_leaf,
+        ncols,
+        intern_cb,
+        cb_ctx,
+        out_ok,
+    }: SiftRsPreaggScanCorrMissingDictsArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nc = ncols.max(0) as usize;
@@ -272,7 +311,7 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
             let mut eb = SiftErrBuf::default();
             let rc = intern_cb(
                 cb_ctx,
-                leaf as c_int,
+                leaf as i32,
                 s.as_ptr().cast::<c_char>(),
                 s.len() as u32,
                 &mut ok,

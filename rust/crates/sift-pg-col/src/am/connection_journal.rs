@@ -139,16 +139,30 @@ pub unsafe fn sift_r3_conn_rel_is_f1_index_try(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftR3ConnJrnlChangedTryArgs<'a0, 'a1> {
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub stamp: *const SiftConnStampC,
+    pub snap: *mut HostSnap,
+    pub cap: u32,
+    pub heap_rows: bool,
+    pub out_keys: *mut c_void,
+    pub out_why: &'a0 mut c_int,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_conn_jrnl_changed_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    stamp: *const SiftConnStampC,
-    snap: *mut HostSnap,
-    cap: u32,
-    heap_rows: bool,
-    out_keys: *mut c_void,
-    out_why: &mut c_int,
-    err: &mut SiftErrBuf,
+    SiftR3ConnJrnlChangedTryArgs {
+        heap,
+        index,
+        stamp,
+        snap,
+        cap,
+        heap_rows,
+        out_keys,
+        out_why,
+        err,
+    }: SiftR3ConnJrnlChangedTryArgs<'_, '_>,
 ) -> SiftStatus {
     let mut c_res = 0i64;
     let st = unsafe {
@@ -165,7 +179,7 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
         )
     };
     if st == SiftStatus::Ok {
-        *out_why = c_res as c_int;
+        *out_why = c_res as i32;
     }
     st
 }
@@ -382,7 +396,7 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
             sift_cpg_pfree(oids.cast());
         }
         *out_cands = cands;
-        *out_n = n as c_int;
+        *out_n = n as i32;
         SiftStatus::Ok
     }
 }

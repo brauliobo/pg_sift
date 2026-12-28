@@ -119,7 +119,7 @@ fn field_count_res(expr: *mut PgNode) -> Result<i32, SiftError> {
     .run()?;
     Ok(pg_list_len(a.arg3.cast())? as i32)
 }
-fn make_var_or_te(
+struct MakeVarOrTeArgs {
     varno: u32,
     attno: i32,
     typid: u32,
@@ -129,6 +129,19 @@ fn make_var_or_te(
     template_te: *mut c_void,
     override_expr: *mut c_void,
     zero_sgref: bool,
+}
+fn make_var_or_te(
+    MakeVarOrTeArgs {
+        varno,
+        attno,
+        typid,
+        typmod,
+        coll,
+        relabel_mod,
+        template_te,
+        override_expr,
+        zero_sgref,
+    }: MakeVarOrTeArgs,
 ) -> Result<*mut c_void, SiftError> {
     let mut a = ca::Entry::default();
     a.oid1 = varno;
@@ -455,17 +468,17 @@ impl LatestHost for RsLatestHost {
                 if cut_kind != SIFT_CUT_ROWS {
                     native_ast::copy(e_u64 as *const _)? as usize as *mut c_void
                 } else {
-                    make_var_or_te(
-                        2,
-                        nfields + 1,
-                        INT8OID,
-                        -1,
-                        0,
-                        None,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        false,
-                    )?
+                    make_var_or_te(MakeVarOrTeArgs {
+                        varno: 2,
+                        attno: nfields + 1,
+                        typid: INT8OID,
+                        typmod: -1,
+                        coll: 0,
+                        relabel_mod: None,
+                        template_te: ptr::null_mut(),
+                        override_expr: ptr::null_mut(),
+                        zero_sgref: false,
+                    })?
                 }
             } else {
                 let mut key_idx = None;
@@ -479,17 +492,17 @@ impl LatestHost for RsLatestHost {
                     let t = native_ast::expr_type(e_u64 as *const _)? as u32;
                     let m = (native_ast::typmod(e_u64 as *const _)? as i64) as i32;
                     let co = native_ast::collation(e_u64 as *const _)? as u32;
-                    make_var_or_te(
-                        1,
-                        (ki + 1) as i32,
-                        t,
-                        m,
-                        co,
-                        None,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        false,
-                    )?
+                    make_var_or_te(MakeVarOrTeArgs {
+                        varno: 1,
+                        attno: (ki + 1) as i32,
+                        typid: t,
+                        typmod: m,
+                        coll: co,
+                        relabel_mod: None,
+                        template_te: ptr::null_mut(),
+                        override_expr: ptr::null_mut(),
+                        zero_sgref: false,
+                    })?
                 } else {
                     let mut col_idx = 0usize;
                     for (ci, &cv) in cols.iter().enumerate() {
@@ -515,17 +528,17 @@ impl LatestHost for RsLatestHost {
                             let t = native_ast::expr_type(arg.cast_const())? as u32;
                             let m = (native_ast::typmod(arg.cast_const())? as i64) as i32;
                             let co = native_ast::collation(arg.cast_const())? as u32;
-                            let v = make_var_or_te(
-                                2,
-                                field,
-                                t,
-                                m,
-                                co,
-                                None,
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                false,
-                            )?;
+                            let v = make_var_or_te(MakeVarOrTeArgs {
+                                varno: 2,
+                                attno: field,
+                                typid: t,
+                                typmod: m,
+                                coll: co,
+                                relabel_mod: None,
+                                template_te: ptr::null_mut(),
+                                override_expr: ptr::null_mut(),
+                                zero_sgref: false,
+                            })?;
                             field += 1;
                             nargs = pg_lappend(nargs, v)?.cast();
                         }
@@ -540,35 +553,44 @@ impl LatestHost for RsLatestHost {
                         let m = (native_ast::typmod(e_u64 as *const _)? as i64) as i32;
                         let co = native_ast::collation(e_u64 as *const _)? as u32;
                         if cols.len() > 1 {
-                            make_var_or_te(
-                                2,
-                                field,
-                                t,
-                                m,
-                                co,
-                                None,
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                false,
-                            )?
+                            make_var_or_te(MakeVarOrTeArgs {
+                                varno: 2,
+                                attno: field,
+                                typid: t,
+                                typmod: m,
+                                coll: co,
+                                relabel_mod: None,
+                                template_te: ptr::null_mut(),
+                                override_expr: ptr::null_mut(),
+                                zero_sgref: false,
+                            })?
                         } else {
-                            make_var_or_te(
-                                2,
-                                field,
-                                t,
-                                -1,
-                                co,
-                                (m != -1).then_some(m),
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                false,
-                            )?
+                            make_var_or_te(MakeVarOrTeArgs {
+                                varno: 2,
+                                attno: field,
+                                typid: t,
+                                typmod: -1,
+                                coll: co,
+                                relabel_mod: (m != -1).then_some(m),
+                                template_te: ptr::null_mut(),
+                                override_expr: ptr::null_mut(),
+                                zero_sgref: false,
+                            })?
                         }
                     }
                 }
             };
-            let new_te =
-                make_var_or_te(0, 0, 0, 0, 0, None, te, new_expr, cut_kind == SIFT_CUT_ROWS)?;
+            let new_te = make_var_or_te(MakeVarOrTeArgs {
+                varno: 0,
+                attno: 0,
+                typid: 0,
+                typmod: 0,
+                coll: 0,
+                relabel_mod: None,
+                template_te: te,
+                override_expr: new_expr,
+                zero_sgref: cut_kind == SIFT_CUT_ROWS,
+            })?;
             top_tlist = pg_lappend(top_tlist, new_te)?.cast();
         }
         let mut tq = ca::BuildUnnestProjection::default();

@@ -1,21 +1,34 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use sift_f2_scope_store::fuse_plan::{
-    FuseSpecHoldCheck, compute_flush_order, fuse_can_use_phase3_shards, fuse_header_layout,
-    fuse_spec_holds, plan_dim_pack_layout, verify_fuse_parts_covered,
+    FuseCanUsePhase3ShardsArgs, FuseSpecHoldCheck, compute_flush_order, fuse_can_use_phase3_shards,
+    fuse_header_layout, fuse_spec_holds, plan_dim_pack_layout, verify_fuse_parts_covered,
 };
 use sift_f2_scope_store::refresh_exec::{
     compute_rebuild_steps, plan_refresh_object, stamps_differ,
 };
+pub(crate) struct SiftRsF2bFusePlanHeaderLayoutArgs<'a0, 'a1, 'a2> {
+    pub(crate) hdr_base_off: usize,
+    pub(crate) scope_elem_size: usize,
+    pub(crate) n: usize,
+    pub(crate) max_p: usize,
+    pub(crate) pair_bytes: &'a0 [usize],
+    pub(crate) max_alloc: usize,
+    pub(crate) pairs_offs_out: *mut usize,
+    pub(crate) lens_off_out: &'a1 mut usize,
+    pub(crate) total_out: &'a2 mut usize,
+}
 pub(crate) unsafe fn sift_rs_f2b_fuse_plan_header_layout(
-    hdr_base_off: usize,
-    scope_elem_size: usize,
-    n: usize,
-    max_p: usize,
-    pair_bytes: &[usize],
-    max_alloc: usize,
-    pairs_offs_out: *mut usize,
-    lens_off_out: &mut usize,
-    total_out: &mut usize,
+    SiftRsF2bFusePlanHeaderLayoutArgs {
+        hdr_base_off,
+        scope_elem_size,
+        n,
+        max_p,
+        pair_bytes,
+        max_alloc,
+        pairs_offs_out,
+        lens_off_out,
+        total_out,
+    }: SiftRsF2bFusePlanHeaderLayoutArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         let pbs = pair_bytes;
@@ -32,15 +45,27 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_plan_header_layout(
         true
     }
 }
+pub(crate) struct SiftRsF2bFusePlanDimPackArgs<'a0, 'a1, 'a2> {
+    pub(crate) cur_size: usize,
+    pub(crate) n: u32,
+    pub(crate) ndicts: &'a0 [u32],
+    pub(crate) plan_bytes: &'a1 [usize],
+    pub(crate) max_alloc: usize,
+    pub(crate) lens_offs_out: *mut usize,
+    pub(crate) data_offs_out: *mut usize,
+    pub(crate) total_out: &'a2 mut usize,
+}
 pub(crate) unsafe fn sift_rs_f2b_fuse_plan_dim_pack(
-    cur_size: usize,
-    n: u32,
-    ndicts: &[u32],
-    plan_bytes: &[usize],
-    max_alloc: usize,
-    lens_offs_out: *mut usize,
-    data_offs_out: *mut usize,
-    total_out: &mut usize,
+    SiftRsF2bFusePlanDimPackArgs {
+        cur_size,
+        n,
+        ndicts,
+        plan_bytes,
+        max_alloc,
+        lens_offs_out,
+        data_offs_out,
+        total_out,
+    }: SiftRsF2bFusePlanDimPackArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         let nu = n as usize;
@@ -123,20 +148,35 @@ pub(crate) fn sift_rs_f2b_fuse_spec_holds(c: &F2bFuseSpecHoldC) -> bool {
         dims_hold: c.dims_hold,
     })
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bFuseCanUsePhase3Args {
+    pub(crate) has_sfs: bool,
+    pub(crate) has_dsa: bool,
+    pub(crate) phase3_ready: bool,
+    pub(crate) merge_active: bool,
+    pub(crate) merge_parts_valid: bool,
+    pub(crate) merge_nparts: u32,
+    pub(crate) nparts: u32,
+    pub(crate) nsrc: i32,
+    pub(crate) plan_nsrc: u32,
+    pub(crate) parts_bytes: *const u8,
+    pub(crate) merge_parts_bytes: *const u8,
+    pub(crate) byte_len: usize,
+}
 pub(crate) unsafe fn sift_rs_f2b_fuse_can_use_phase3(
-    has_sfs: bool,
-    has_dsa: bool,
-    phase3_ready: bool,
-    merge_active: bool,
-    merge_parts_valid: bool,
-    merge_nparts: u32,
-    nparts: u32,
-    nsrc: i32,
-    plan_nsrc: u32,
-    parts_bytes: *const u8,
-    merge_parts_bytes: *const u8,
-    byte_len: usize,
+    SiftRsF2bFuseCanUsePhase3Args {
+        has_sfs,
+        has_dsa,
+        phase3_ready,
+        merge_active,
+        merge_parts_valid,
+        merge_nparts,
+        nparts,
+        nsrc,
+        plan_nsrc,
+        parts_bytes,
+        merge_parts_bytes,
+        byte_len,
+    }: SiftRsF2bFuseCanUsePhase3Args,
 ) -> bool {
     if !(has_sfs
         && has_dsa
@@ -153,7 +193,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_can_use_phase3(
             opt_slice(merge_parts_bytes, byte_len),
         )
     };
-    fuse_can_use_phase3_shards(
+    fuse_can_use_phase3_shards(FuseCanUsePhase3ShardsArgs {
         has_sfs,
         has_dsa,
         phase3_ready,
@@ -163,9 +203,9 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_can_use_phase3(
         nparts,
         nsrc,
         plan_nsrc,
-        a,
-        b,
-    )
+        parts_bytes: a,
+        merge_parts_bytes: b,
+    })
 }
 pub(crate) fn sift_rs_f2b_refresh_obj_plan(
     has_parts: bool,

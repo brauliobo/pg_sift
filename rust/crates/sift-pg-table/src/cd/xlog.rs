@@ -71,6 +71,7 @@ pub struct CSiftColDeltaAnchor {
     pub min_xid: u64,
     pub max_xid: u64,
 }
+sift_pg_base::from_zeros!(CSiftColDeltaAnchor);
 const _: () = assert!(size_of::<CSiftColDeltaAnchor>() == 32);
 use crate::leaf::cd_disk::{cdxl_damage_try, cdxl_part_gen_at};
 unsafe extern "C" {
@@ -257,15 +258,28 @@ pub unsafe extern "C" fn sift_col_delta_append_desc(buf: *mut c_void, r: *mut c_
         let _ = crate::c::sift_host_stringinfo_append(buf, msg.as_ptr(), msg.len(), &mut eb);
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCddirXlogAppendArgs {
+    pub rel: *mut HostRel,
+    pub dbuf: c_int,
+    pub tbuf: c_int,
+    pub rec: *const CSiftXlCddirAppend,
+    pub newhdr: *const CSiftXlCddirNewHdr,
+    pub ents: *const c_void,
+    pub cov: *const c_void,
+    pub ncov: u32,
+}
 pub unsafe fn sift_rs_cddir_xlog_append(
-    rel: *mut HostRel,
-    dbuf: c_int,
-    tbuf: c_int,
-    rec: *const CSiftXlCddirAppend,
-    newhdr: *const CSiftXlCddirNewHdr,
-    ents: *const c_void,
-    cov: *const c_void,
-    ncov: u32,
+    SiftRsCddirXlogAppendArgs {
+        rel,
+        dbuf,
+        tbuf,
+        rec,
+        newhdr,
+        ents,
+        cov,
+        ncov,
+    }: SiftRsCddirXlogAppendArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut loc = sift_abi::ffi::CRelFileLocator::default();
@@ -418,7 +432,7 @@ pub unsafe fn sift_rs_col_delta_sorted_gens(
         if n > 0 {
             let slice = core::slice::from_raw_parts_mut(ptr, n);
             for (i, slot) in slice.iter_mut().enumerate() {
-                *slot = cdxl_part_gen_at(parts, i as c_int);
+                *slot = cdxl_part_gen_at(parts, i as i32);
             }
             slice.sort_unstable();
         }

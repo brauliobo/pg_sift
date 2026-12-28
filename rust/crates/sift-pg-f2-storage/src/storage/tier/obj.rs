@@ -35,6 +35,7 @@ pub struct SiftTierPartRefC {
     pub expires_at: i64,
     pub tail: [u8; 24],
 }
+sift_pg_base::from_zeros!(SiftTierPartRefC);
 impl SiftTierPartRefC {
     pub(crate) fn to_wire(self) -> TierPartRef {
         let tail = if (self.flags & SIFT_TIER_OBJ_V2) != 0 {
@@ -610,16 +611,29 @@ unsafe fn check_part(p: &SiftTierPartSrcC, v2: bool, err: *mut SiftTierErrC) -> 
         SIFT_TIER_OK
     }
 }
-unsafe fn init_obj_common(
+struct InitObjCommonArgs<'a0> {
     obj: *mut SiftTierObjC,
     part: *const SiftTierPartSrcC,
-    p: &SiftTierPartSrcC,
+    p: &'a0 SiftTierPartSrcC,
     version: u16,
     tail_len: u64,
     footer_off: u64,
     total_len: u64,
     copy_to_tail: bool,
     read_fn: unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void),
+}
+unsafe fn init_obj_common(
+    InitObjCommonArgs {
+        obj,
+        part,
+        p,
+        version,
+        tail_len,
+        footer_off,
+        total_len,
+        copy_to_tail,
+        read_fn,
+    }: InitObjCommonArgs<'_>,
 ) {
     unsafe {
         ptr::write_bytes(obj, 0, 1);
@@ -681,17 +695,17 @@ pub unsafe fn sift_tier_obj_build(
         let tail_len = table_len + (RemoteFooter::WIRE_SIZE as u64);
         let footer_off =
             (RemotePartHeader::WIRE_SIZE as u64) + u64::from(p.image_len) + p.stream_len;
-        init_obj_common(
+        init_obj_common(InitObjCommonArgs {
             obj,
             part,
             p,
-            SIFT_REMOTE_PART_VERSION,
+            version: SIFT_REMOTE_PART_VERSION,
             tail_len,
             footer_off,
-            footer_off + tail_len,
-            true,
-            obj_read_base,
-        );
+            total_len: footer_off + tail_len,
+            copy_to_tail: true,
+            read_fn: obj_read_base,
+        });
         let fbuf = encode_footer(p.nranges, 0);
         ptr::copy_nonoverlapping(
             fbuf.as_ptr(),
@@ -748,17 +762,17 @@ pub unsafe fn sift_tier_obj_build_v2(
             return write_tier_err(err, SIFT_TIER_E_TOO_LARGE, &msg);
         }
         let (root_off, tail_len) = (p.stream_len + idx_bytes, idx_bytes + u64::from(root_len));
-        init_obj_common(
+        init_obj_common(InitObjCommonArgs {
             obj,
             part,
             p,
-            SIFT_REMOTE_PART_VERSION_V2,
+            version: SIFT_REMOTE_PART_VERSION_V2,
             tail_len,
-            root_off,
-            root_off + u64::from(root_len),
-            false,
-            obj_read_v2,
-        );
+            footer_off: root_off,
+            total_len: root_off + u64::from(root_len),
+            copy_to_tail: false,
+            read_fn: obj_read_v2,
+        });
         (*obj).root_off = root_off;
         (*obj).root_len = root_len;
         SIFT_TIER_OK

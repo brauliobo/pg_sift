@@ -31,6 +31,7 @@ use core::ptr;
 use sift_abi::{HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{osa_accum_fused_cached, osa_round_cached};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
 unsafe extern "C" {
     fn sift_osa_sample(
@@ -188,7 +189,7 @@ unsafe fn explain_doc_reads_inner(
                 for m in 1..=nm {
                     let (mut name, mut path, mut ty) = (ptr::null(), ptr::null_mut(), ptr::null());
                     c_try(|| {
-                        sift_explain_member(spec, desc, m as c_int, &mut name, &mut path, &mut ty)
+                        sift_explain_member(spec, desc, m as i32, &mut name, &mut path, &mut ty)
                     })?;
                     if m > 1 {
                         buf.push_str(", ");
@@ -335,7 +336,7 @@ pub unsafe extern "C" fn exec_agg_explain(
         if s.analyze && (has_unnest || !sp.jmembers.is_null() || heap_reread_rows > 0) {
             explain_uint(es, c"Rows Reread From Heap", heap_reread_rows)?;
         }
-        let mut ex: CSiftAggExplainStats = core::mem::zeroed();
+        let mut ex: CSiftAggExplainStats = FromZeros::new_zeroed();
         if !s.group.is_null() {
             ex.group_mode = sift_agg_group_mode(s.group);
             ex.peak_mem_bytes = sift_agg_group_bytes(s.group);
@@ -455,10 +456,10 @@ pub unsafe fn open_scan_run_inner(
         let cols_ptr = init_a.p1.cast::<CSiftAggInCol>();
         let indexoid = init_a.u0 as u32;
         let mut os = Box::new(OpenScanRunCtx {
-            ncols: init_a.i0 as c_int,
+            ncols: init_a.i0 as i32,
             indexoid,
             cols: cols_ptr,
-            vec: core::mem::zeroed(),
+            vec: FromZeros::new_zeroed(),
             fact: [ptr::null_mut(); OPEN_SCAN_MAX_COLS],
         });
         let fits0 = sift_rs_open_scan_bind_slots(
@@ -523,7 +524,7 @@ pub unsafe fn open_scan_run_inner(
         };
         open_scan_source(&mut oa)?;
         let src = oa.p0;
-        let mut bs: CSiftBatchSel = core::mem::zeroed();
+        let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         let run_res: Result<(), SiftError> = (|| {
             loop {
                 let mut na = SiftCoreBArgs {

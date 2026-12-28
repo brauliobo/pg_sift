@@ -1,8 +1,8 @@
 mod read;
 pub(crate) use self::read::wide_read_ranges_impl;
 pub use self::read::{
-    sift_r3_wide_check, sift_r3_wide_open, sift_r3_wide_prefetch_pages, sift_r3_wide_read_bytes,
-    sift_wide_disk_bytes,
+    SiftR3WidePrefetchPagesArgs, sift_r3_wide_check, sift_r3_wide_open,
+    sift_r3_wide_prefetch_pages, sift_r3_wide_read_bytes, sift_wide_disk_bytes,
 };
 use crate::c::{sift_host_check_interrupts, sift_host_colz_available};
 use crate::f2::storage::abi::granule_gp::{
@@ -17,9 +17,10 @@ use crate::f2::storage::part::base::{
     CWideStreamHdr, CWideStreamLoc, SEC_WIDE_STREAMS, SIFT_IOS_MAINT_SEQ, SIFT_PAGE_PAYLOAD,
     SIFT_SEC_FLAG_INLINE, SIFT_WIDE_BLOCK_SIZE, SIFT_WIDE_FORMAT_VER, SIFT_WIDE_FORMAT_VER_1,
     SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC, SIFT_WIDE_STREAM_HDR, SIFT_WIDE_STREAM_MAGIC,
-    part_extents, part_inline_payload, part_io_mode, part_ncols, part_remote, part_total_extents,
-    part_wide, sift_r3_part_crc32c, sift_r3_part_crc32c_pair, sift_r3_wide_colz_require_try,
-    sift_r3_wide_note_disk, sift_r3_wide_note_stream, sift_r3_wide_read_block_try,
+    SiftR3WideReadBlockTryArgs, part_extents, part_inline_payload, part_io_mode, part_ncols,
+    part_remote, part_total_extents, part_wide, sift_r3_part_crc32c, sift_r3_part_crc32c_pair,
+    sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream,
+    sift_r3_wide_read_block_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -285,7 +286,7 @@ fn read_stream_span(
                 block_idx: bidx,
                 err: None,
             };
-            let st = sift_r3_wide_read_block_try(
+            let st = sift_r3_wide_read_block_try(SiftR3WideReadBlockTryArgs {
                 rel,
                 part,
                 stream_id,
@@ -294,10 +295,10 @@ fn read_stream_span(
                 take,
                 dst,
                 cache_put,
-                wide_block_loader_cb,
-                (&raw mut ctx).cast(),
-                &mut eb,
-            );
+                loader: wide_block_loader_cb,
+                ctx: (&raw mut ctx).cast(),
+                err: &mut eb,
+            });
             if let Some(e) = ctx.err.take() {
                 return Err(e);
             }

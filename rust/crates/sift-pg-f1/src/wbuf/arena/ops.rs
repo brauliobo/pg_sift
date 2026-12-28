@@ -68,15 +68,28 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsWbufArenaPutArgs<'a0, 'a1> {
+    pub index: *mut sift_abi::HostRel,
+    pub seg_gen: u64,
+    pub tid: &'a0 CItemPointerData,
+    pub xmin: u32,
+    pub vals: *const u8,
+    pub len: usize,
+    pub limit: usize,
+    pub out: &'a1 mut c_int,
+}
 pub unsafe fn sift_rs_wbuf_arena_put(
-    index: *mut sift_abi::HostRel,
-    seg_gen: u64,
-    tid: &CItemPointerData,
-    xmin: u32,
-    vals: *const u8,
-    len: usize,
-    limit: usize,
-    out: &mut c_int,
+    SiftRsWbufArenaPutArgs {
+        index,
+        seg_gen,
+        tid,
+        xmin,
+        vals,
+        len,
+        limit,
+        out,
+    }: SiftRsWbufArenaPutArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let r = wbuf_arena_put_impl(index, seg_gen, tid, xmin, vals, len, limit)?;
@@ -344,7 +357,7 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
                     0
                 } else if s.rebuilder < 0 {
                     s.rebuilder = me;
-                    *slot_out = si as c_int;
+                    *slot_out = si as i32;
                     arena_spin_release(a.cast());
                     1
                 } else {
@@ -455,13 +468,13 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
             } else if !c.seal_wanted && c.rebuilder < 0 {
                 if c.db == mydb {
                     if c.tick < own_tick {
-                        own_slot = i as c_int;
+                        own_slot = i as i32;
                         own_tick = c.tick;
                         own_epoch = c.epoch;
                         own_oid = c.indexoid;
                     }
                 } else if c.tick < other_tick {
-                    other_slot = i as c_int;
+                    other_slot = i as i32;
                     other_tick = c.tick;
                     other_epoch = c.epoch;
                 }
@@ -536,7 +549,7 @@ pub unsafe fn sift_rs_wbuf_arena_test_slots(n: c_int) -> Result<(), sift_host::S
         let a = arena_get()?;
         if !a.is_null() {
             arena_spin_acquire(a.cast());
-            (*a).slots_max = n.min(ARENA_SLOTS as c_int);
+            (*a).slots_max = n.min(ARENA_SLOTS as i32);
             arena_spin_release(a.cast());
         }
         Ok(())

@@ -439,18 +439,32 @@ fn prepare_batch(w: &mut CSiftWindowExec) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsWindowCreateArgs {
+    pub cxt: *mut HostMemCtx,
+    pub spec: *const CSiftWindowSpec,
+    pub max_bytes: u64,
+    pub next: Option<WinNextFn>,
+    pub skip: Option<WinSkipFn>,
+    pub src: *mut c_void,
+    pub emit: Option<WinEmitFn>,
+    pub emit_arg: *mut c_void,
+    pub out: *mut *mut CSiftWindowExec,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_window_create(
-    cxt: *mut HostMemCtx,
-    spec: *const CSiftWindowSpec,
-    max_bytes: u64,
-    next: Option<WinNextFn>,
-    skip: Option<WinSkipFn>,
-    src: *mut c_void,
-    emit: Option<WinEmitFn>,
-    emit_arg: *mut c_void,
-    out: *mut *mut CSiftWindowExec,
-    err: *mut SiftErrBuf,
+    SiftRsWindowCreateArgs {
+        cxt,
+        spec,
+        max_bytes,
+        next,
+        skip,
+        src,
+        emit,
+        emit_arg,
+        out,
+        err,
+    }: SiftRsWindowCreateArgs,
 ) -> SiftStatus {
     unsafe {
         let sp = &*spec;

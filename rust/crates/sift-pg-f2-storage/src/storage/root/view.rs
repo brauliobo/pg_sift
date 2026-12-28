@@ -22,6 +22,7 @@ use sift_abi::col::{
     SIFT_COLT_NUMERIC, SIFT_COLTAG_ARRAY, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
 };
 use sift_abi::format::SIFT_GRANULE_ROWS;
+use sift_pg_base::zero::FromZeros;
 static SIFT_ALL_VALID_ZEROES: [bool; SIFT_GRANULE_ROWS] = [false; SIFT_GRANULE_ROWS];
 static SIFT_ZERO_TAGS: [u8; SIFT_GRANULE_ROWS] = [0u8; SIFT_GRANULE_ROWS];
 use crate::f2::storage::abi::granule::CStrCell;
@@ -222,8 +223,7 @@ pub unsafe extern "C" fn sift_f2_decode_payloads(
             xl = sift_alloc0((n as usize) * size_of::<u32>()).cast::<u32>();
             for i in 0..nexc as usize {
                 let row = *rows.add(i) as usize;
-                *xp.add(row) =
-                    sift_granule_exc_payload_in(v, c, row as c_int, &mut er, xl.add(row));
+                *xp.add(row) = sift_granule_exc_payload_in(v, c, row as i32, &mut er, xl.add(row));
             }
             sift_exc_reader_close(&mut er);
         }
@@ -340,7 +340,7 @@ unsafe fn sparse_scalar_view<T: Copy>(
         dst.cast_const()
     }
 }
-unsafe fn sparse_view(
+struct SparseViewArgs<'a0> {
     memo: *const c_void,
     v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
@@ -349,7 +349,20 @@ unsafe fn sparse_view(
     rows: *const u16,
     nrows: c_int,
     nl: *mut bool,
-    cv: &mut CColView,
+    cv: &'a0 mut CColView,
+}
+unsafe fn sparse_view(
+    SparseViewArgs {
+        memo,
+        v,
+        c,
+        n,
+        codes,
+        rows,
+        nrows,
+        nl,
+        cv,
+    }: SparseViewArgs<'_>,
 ) {
     let nu = n.max(0) as usize;
     let nru = nrows.max(0) as usize;
@@ -389,18 +402,30 @@ unsafe fn sparse_view(
         }
     }
 }
-unsafe fn decode_view(
+struct ViewDecodeViewArgs {
     memo: *const c_void,
     d: *const CSiftColDefView,
     v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
-    mut n: c_int,
+    n: c_int,
     codes: bool,
-    mut rows: *const u16,
+    rows: *const u16,
     nrows: c_int,
+}
+unsafe fn decode_view(
+    ViewDecodeViewArgs {
+        memo,
+        d,
+        v,
+        c,
+        mut n,
+        codes,
+        mut rows,
+        nrows,
+    }: ViewDecodeViewArgs,
 ) -> CColView {
     unsafe {
-        let mut cv: CColView = MaybeUninit::zeroed().assume_init();
+        let mut cv: CColView = FromZeros::new_zeroed();
         let def = &*d;
         if def.parent >= 0 || def.kind == SIFT_COLK_GROUP {
             n = sift_granule_chunk_len(v, c);
@@ -419,7 +444,7 @@ unsafe fn decode_view(
             && def.store != SIFT_COLS_VAR
             && has_chunk
             && (chunk_flags & SIFT_CHUNK_ALL_VALID) != 0
-            && n <= SIFT_ALL_VALID_ZEROES.len() as c_int;
+            && n <= SIFT_ALL_VALID_ZEROES.len() as i32;
         let nl = if all_valid {
             ptr::null_mut()
         } else {
@@ -434,7 +459,17 @@ unsafe fn decode_view(
             || (chunk_flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) != 0;
         cv.kind = cell_kind_of(def.store);
         if !rows.is_null() {
-            sparse_view(memo, v, c, n, codes, rows, nrows, nl, &mut cv);
+            sparse_view(SparseViewArgs {
+                memo,
+                v,
+                c,
+                n,
+                codes,
+                rows,
+                nrows,
+                nl,
+                cv: &mut cv,
+            });
         } else if cv.kind == SIFT_CELL_INT {
             let iv = sift_alloc(nu * size_of::<i64>() + SIFT_VEC_PAD).cast::<i64>();
             ptr::write_bytes(iv.add(nu).cast::<u8>(), 0, SIFT_VEC_PAD);
@@ -496,7 +531,18 @@ pub unsafe extern "C" fn sift_f2_decode_view(
     rows: *const u16,
     nrows: c_int,
 ) -> CColView {
-    unsafe { decode_view(sift_cfstr_memo_active(), d, v, c, n, codes, rows, nrows) }
+    unsafe {
+        decode_view(ViewDecodeViewArgs {
+            memo: sift_cfstr_memo_active(),
+            d,
+            v,
+            c,
+            n,
+            codes,
+            rows,
+            nrows,
+        })
+    }
 }
 pub unsafe fn sift_f2_decode_elem_view(
     d: *const CSiftColDefView,
@@ -573,7 +619,7 @@ pub unsafe fn sift_f2_decode_elem_view(
                     (*cv).xplen = xl.cast_const();
                 }
                 if (*xp.add(r)).is_null() {
-                    *xp.add(r) = sift_granule_exc_payload_in(v, c, r as c_int, &mut er, xl.add(r));
+                    *xp.add(r) = sift_granule_exc_payload_in(v, c, r as i32, &mut er, xl.add(r));
                 }
             }
             sift_exc_reader_close(&mut er);
@@ -594,10 +640,18 @@ struct DecodeViewArgs {
 unsafe extern "C" fn decode_view_a_cb(arg: *mut c_void) {
     unsafe {
         let a = &*arg.cast::<DecodeViewArgs>();
-        *a.out = decode_view(a.memo, a.d, a.v, a.c, a.n, a.codes, a.rows, a.nrows);
+        *a.out = decode_view(ViewDecodeViewArgs {
+            memo: a.memo,
+            d: a.d,
+            v: a.v,
+            c: a.c,
+            n: a.n,
+            codes: a.codes,
+            rows: a.rows,
+            nrows: a.nrows,
+        });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_decode_view_a(
     a: *mut c_void,
     err: *mut c_void,
@@ -627,15 +681,15 @@ pub unsafe extern "C" fn sift_f2_decode_view_a(
 pub unsafe extern "C" fn sift_f2_decode_keyp(v: *const c_void, c: c_int, n: c_int) -> *mut bool {
     unsafe {
         let kp = sift_alloc0(n.max(0) as usize).cast::<bool>();
-        let mut cur: CGranVecCursor = MaybeUninit::zeroed().assume_init();
+        let mut cur: CGranVecCursor = FromZeros::new_zeroed();
         sift_vec_cursor_open_key_present(v, c, &mut cur);
         let mut off = 0;
         while off < n {
             let mut mask = [0u64; SIFT_VEC_WORDS];
-            let cnt = (SIFT_VEC_LEN as c_int).min(n - off) as u16;
+            let cnt = (SIFT_VEC_LEN as i32).min(n - off) as u16;
             let st = sift_vec_cursor_key_present(&mut cur, off as u16, cnt, mask.as_mut_ptr());
             sift_f2rs_expand_keyp_mask(st, mask.as_ptr(), cnt, kp.add(off as usize));
-            off += SIFT_VEC_LEN as c_int;
+            off += SIFT_VEC_LEN as i32;
         }
         sift_vec_cursor_close(&mut cur);
         kp

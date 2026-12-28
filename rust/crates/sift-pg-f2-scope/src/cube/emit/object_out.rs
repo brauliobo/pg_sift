@@ -1,4 +1,4 @@
-use super::sections::emit_aligned_block;
+use super::sections::{EmitAlignedBlockArgs, emit_aligned_block};
 use super::*;
 pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
     out: *mut SiftScopeWriteC,
@@ -170,18 +170,18 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
             } else {
                 &rr.l2section
             };
-            crate::try_status!(emit_aligned_block(
+            crate::try_status!(emit_aligned_block(EmitAlignedBlockArgs {
                 out,
                 p,
                 sec,
-                src_lo,
-                rr.l2block_len,
-                old_base,
-                rr.root.month_dir_off,
-                u32::from(rr.root.nmonths),
-                cell_delta,
-                err,
-            ));
+                off: src_lo,
+                len: rr.l2block_len,
+                base: old_base,
+                cells: rr.root.month_dir_off,
+                nmonths: u32::from(rr.root.nmonths),
+                delta: cell_delta,
+                err
+            }));
         }
         if at + u64::from(blk_len) <= u64::from(u32::MAX) {
             oroot.flags = (oroot.flags & !SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
@@ -288,17 +288,17 @@ pub unsafe fn sift_rs_f2a_emit_object(
             r.root.l1_count = r.nnodes;
             for j in 0..r.nnodes {
                 let idx = nnodes as usize;
-                crate::try_status!(sift_rs_f2a_emit_l1_node(
+                crate::try_status!(sift_rs_f2a_emit_l1_node(SiftRsF2aEmitL1NodeArgs {
                     out,
-                    s,
-                    nnodes,
-                    i,
-                    r.nodes.add(j as usize),
-                    &mut descs[idx],
-                    &mut l1_hi[idx],
-                    &mut l1_off64,
-                    err,
-                ));
+                    l1_start: s,
+                    node_id: nnodes,
+                    key_ord: i,
+                    nr: r.nodes.add(j as usize),
+                    out_desc: &mut descs[idx],
+                    out_hi: &mut l1_hi[idx],
+                    l1_off64: &mut l1_off64,
+                    err
+                }));
                 nnodes += 1;
             }
         }
@@ -370,18 +370,18 @@ pub unsafe fn sift_rs_f2a_emit_object(
                     let st = if !r.from.is_null() {
                         let fm = &*r.from;
                         let src_off = scope_monthmap_offset(fm, &r.root);
-                        sift_rs_f2a_emit_block(
+                        sift_rs_f2a_emit_block(SiftRsF2aEmitBlockArgs {
                             out,
-                            ptr::null(),
-                            &fm.monthmap,
-                            src_off,
-                            r.root.monthmap_len,
-                            0,
-                            0,
-                            0,
-                            0,
+                            p: ptr::null(),
+                            section: &fm.monthmap,
+                            lo: src_off,
+                            len: r.root.monthmap_len,
+                            base_off: 0,
+                            cells: 0,
+                            nmonths: 0,
+                            delta: 0,
                             err,
-                        )
+                        })
                     } else {
                         sift_f2a_scope_write(
                             out,
@@ -482,22 +482,22 @@ pub unsafe fn sift_rs_f2a_emit_object(
             keydir.push((*recs.add(i as usize)).root.scope_key);
             i += SIFT_SCOPE_KEY_BLOCK;
         }
-        sift_rs_f2a_emit_tail_sections(
+        sift_rs_f2a_emit_tail_sections(SiftRsF2aEmitTailSectionsArgs {
             out,
-            dir.as_mut_ptr(),
-            &mut nsec,
+            dir: dir.as_mut_ptr(),
+            nsec: &mut nsec,
             em,
-            &mut hdr,
-            nrecs,
+            hdr: &mut hdr,
+            nkeys: nrecs,
             nnodes,
-            if keydir.is_empty() {
+            keydir: if keydir.is_empty() {
                 ptr::null()
             } else {
                 keydir.as_ptr()
             },
             nkeydir,
-            ptr::null_mut(),
+            opt: ptr::null_mut(),
             err,
-        )
+        })
     }
 }

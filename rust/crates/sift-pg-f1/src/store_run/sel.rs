@@ -1,11 +1,11 @@
 use crate::abi::ws::{
-    SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_IDXPAD, SIFT_COLL_CODE,
-    SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64, SIFT_SRC_JT_ALL, SIFT_SRC_PAD, SiftColLaneInfoC,
-    SiftColSelC, SiftColUnitC, SiftColVecC, SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC,
-    SiftSrcSelC, SiftSrcVecC, col_filter_types_try, col_nwords, col_vet_try, dict_full_cb,
-    sift_col_sel_count, sift_col_sel_idx, sift_rs_col_filter_tids, sift_rs_col_group_offsets,
-    sift_rs_col_point_narrow, sift_rs_col_read, sift_rs_col_read_idx, sift_rs_col_read_lane,
-    sift_rs_col_sel_all, sift_rs_col_sel_alloc, sift_rs_col_unit_allvisible,
+    ColFilterTypesTryArgs, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_IDXPAD,
+    SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64, SIFT_SRC_JT_ALL, SIFT_SRC_PAD,
+    SiftColLaneInfoC, SiftColSelC, SiftColUnitC, SiftColVecC, SiftSrcBufC, SiftSrcDictC,
+    SiftSrcLeafBufC, SiftSrcSelC, SiftSrcVecC, col_filter_types_try, col_nwords, col_vet_try,
+    dict_full_cb, sift_col_sel_count, sift_col_sel_idx, sift_rs_col_filter_tids,
+    sift_rs_col_group_offsets, sift_rs_col_point_narrow, sift_rs_col_read, sift_rs_col_read_idx,
+    sift_rs_col_read_lane, sift_rs_col_sel_all, sift_rs_col_sel_alloc, sift_rs_col_unit_allvisible,
     sift_rs_cwbuf_invalidate_plans,
 };
 use crate::common::host_out;
@@ -21,6 +21,7 @@ use sift_abi::pg::{BOOLOID, NUMERICOID, TEXTOID};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
+use sift_pg_base::zero::FromZeros;
 const SEL_SPARSE: u64 = 8;
 #[unsafe(no_mangle)]
 pub static sift_src_vtype_size: [usize; 4] = [
@@ -470,7 +471,7 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
         ))?;
         vec.ovf = ptr::null();
         if info.ovf && !buf.ovf.is_null() {
-            let v: SiftColVecC = host_out(core::mem::zeroed(), |output, eb| {
+            let v: SiftColVecC = host_out(FromZeros::new_zeroed(), |output, eb| {
                 sift_rs_col_read(cu, col, ptr::null(), output, eb)
             })?;
             let nw = col_nwords(info.n as usize);
@@ -523,41 +524,84 @@ const fn stored_tag(typid: u32) -> u8 {
         SIFT_COLTAG_NUMBER
     }
 }
+pub(crate) struct SrcselFilterTypesImplArgs<'a0> {
+    pub(crate) a: &'a0 SiftSrcSelC,
+    pub(crate) cs: *mut crate::abi::src::SiftColSourceC,
+    pub(crate) cu: *const SiftColUnitC,
+    pub(crate) col: c_int,
+    pub(crate) typid: u32,
+    pub(crate) astext: bool,
+    pub(crate) types: u32,
+    pub(crate) bits: *mut u64,
+}
 pub(crate) unsafe fn srcsel_filter_types_impl(
-    a: &SiftSrcSelC,
-    cs: *mut crate::abi::src::SiftColSourceC,
-    cu: *const SiftColUnitC,
-    col: c_int,
-    typid: u32,
-    astext: bool,
-    types: u32,
-    bits: *mut u64,
+    SrcselFilterTypesImplArgs {
+        a,
+        cs,
+        cu,
+        col,
+        typid,
+        astext,
+        types,
+        bits,
+    }: SrcselFilterTypesImplArgs<'_>,
 ) -> Result<bool, SiftError> {
     let mask = (types & SIFT_SRC_JT_ALL) << 1;
     let deftag = stored_tag(typid);
     let mut known = true;
     unsafe {
         srcsel_stored(a, cs, cu, bits, |u, vs| {
-            sift_pg_base::host_result!(col_filter_types_try(
-                u, col, mask, deftag, astext, vs, &mut known
-            ))
+            sift_pg_base::guard::call_host(|__err| {
+                col_filter_types_try(ColFilterTypesTryArgs {
+                    cu: u,
+                    col,
+                    tagmask: mask,
+                    deftag,
+                    astext,
+                    sel: vs,
+                    known: &mut known,
+                    err: __err,
+                })
+            })
         })?;
     }
     Ok(known)
 }
+pub(crate) struct SiftRsSrcselFilterTypesArgs<'a0> {
+    pub(crate) a: *mut SiftSrcSelC,
+    pub(crate) cs: *mut crate::abi::src::SiftColSourceC,
+    pub(crate) cu: *const SiftColUnitC,
+    pub(crate) col: c_int,
+    pub(crate) typid: u32,
+    pub(crate) astext: bool,
+    pub(crate) types: u32,
+    pub(crate) bits: *mut u64,
+    pub(crate) out: &'a0 mut bool,
+}
 pub(crate) unsafe fn sift_rs_srcsel_filter_types(
-    a: *mut SiftSrcSelC,
-    cs: *mut crate::abi::src::SiftColSourceC,
-    cu: *const SiftColUnitC,
-    col: c_int,
-    typid: u32,
-    astext: bool,
-    types: u32,
-    bits: *mut u64,
-    out: &mut bool,
+    SiftRsSrcselFilterTypesArgs {
+        a,
+        cs,
+        cu,
+        col,
+        typid,
+        astext,
+        types,
+        bits,
+        out,
+    }: SiftRsSrcselFilterTypesArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let known = srcsel_filter_types_impl(&*a, cs, cu, col, typid, astext, types, bits)?;
+        let known = srcsel_filter_types_impl(SrcselFilterTypesImplArgs {
+            a: &*a,
+            cs,
+            cu,
+            col,
+            typid,
+            astext,
+            types,
+            bits,
+        })?;
         *out = known;
         Ok(())
     }

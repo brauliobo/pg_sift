@@ -74,6 +74,7 @@ pub struct SiftScopeShapeC {
     pub dim_bins: bool,
     pub rollup: [SiftScopeRollupDefC; SIFT_SCOPE_ROLLUPS_CAP],
 }
+sift_pg_base::from_zeros!(SiftScopeShapeC);
 
 /// C-ABI mirror of `SiftScopeNeedMask`.
 #[repr(C)]
@@ -87,6 +88,7 @@ pub struct SiftScopeNeedMaskC {
     pub distinct: bool,
     pub dim_bins: bool,
 }
+sift_pg_base::from_zeros!(SiftScopeNeedMaskC);
 
 /// C-ABI mirror of `SiftScopeLeafAgg`.
 #[repr(C)]
@@ -105,6 +107,7 @@ pub struct SiftScopeLeafAggC {
     pub max2_pack: u32,
     pub zflags: u16,
 }
+sift_pg_base::from_zeros!(SiftScopeLeafAggC);
 
 /// C-ABI mirror of `SiftScopeGroupM` value union.
 #[repr(C)]
@@ -160,6 +163,7 @@ pub struct SiftScopeDimC {
     pub ht_cap: u32,
     pub groups: *mut c_char,
 }
+sift_pg_base::from_zeros!(SiftScopeDimC);
 
 /// C-ABI mirror of `SiftScopeDSet`.
 #[repr(C)]
@@ -191,6 +195,7 @@ pub struct SiftScopeCubeAccC {
     pub rollup: [SiftScopeDimC; SIFT_SCOPE_ROLLUPS_CAP],
     pub dset: [*mut SiftScopeDSetC; SIFT_SCOPE_DSETS_CAP],
 }
+sift_pg_base::from_zeros!(SiftScopeCubeAccC);
 
 /// C-ABI mirror of `SiftScopeDayEntry`.
 #[repr(C)]
@@ -222,6 +227,7 @@ pub struct SiftScopeDayTableC {
     pub e: *mut SiftScopeDayEntryC,
     pub meas: *mut SiftScopeLeafAggC,
 }
+sift_pg_base::from_zeros!(SiftScopeDayTableC);
 
 /// C-ABI mirror of `SiftScopeMapMeasure`.
 #[repr(C)]
@@ -304,6 +310,7 @@ pub struct SiftScopeRowsC {
     pub dset_filter_meas_p1: u8,
     pub dset_ovf_mask: u8,
 }
+sift_pg_base::from_zeros!(SiftScopeRowsC);
 
 #[cfg(feature = "host-pg")]
 use crate::host::{sift_scube_view, sift_scube_widen};

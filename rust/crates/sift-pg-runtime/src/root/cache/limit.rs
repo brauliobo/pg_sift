@@ -46,5 +46,5 @@ pub fn sift_cache_auto_cap_kb(default_kb: c_int, ram_bytes: u64, max_conns: c_in
         return default_kb;
     }
     let floor = (default_kb as u64).min(CACHE_AUTO_MIN_KB);
-    per_conn_kb.max(floor) as c_int
+    per_conn_kb.max(floor) as i32
 }

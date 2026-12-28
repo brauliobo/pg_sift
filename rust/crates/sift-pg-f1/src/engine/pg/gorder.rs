@@ -167,9 +167,9 @@ pub(crate) unsafe fn int_leaf(
     let im = unsafe { rel_meta_info(index)? };
     for c in 0..im.natts as usize {
         if unsafe { *im.indkey.add(c) } == att {
-            let lp = unsafe { sift_f1_att_leaf(lay, (c + 1) as c_int) };
+            let lp = unsafe { sift_f1_att_leaf(lay, (c + 1) as i32) };
             if !lp.is_null() && int_key_type(unsafe { (*lp).typid }) {
-                return Ok(unsafe { lp.offset_from((*lay).leaf) as c_int });
+                return Ok(unsafe { lp.offset_from((*lay).leaf) as i32 });
             }
             return Ok(-1);
         }
@@ -317,7 +317,7 @@ pub(crate) unsafe fn walk_shape_init(
     if lp.is_null() {
         return Ok(None);
     }
-    let leaf = unsafe { lp.offset_from((*lay).leaf) as c_int };
+    let leaf = unsafe { lp.offset_from((*lay).leaf) as i32 };
     let hatt = unsafe { *im.indkey.add((lead.attno - 1) as usize) };
     let coll = if text { sh.collid } else { 0 };
     Ok(Some((lay, leaf, hatt, coll)))
@@ -374,7 +374,7 @@ unsafe extern "C" fn gw_prepare_quals(
             unsafe {
                 *has_quals = !p.quals.is_null();
                 *uquals = p.uquals;
-                *nucol = p.ucol.len() as c_int;
+                *nucol = p.ucol.len() as i32;
             }
             Ok(())
         })(),

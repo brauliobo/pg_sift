@@ -1,13 +1,25 @@
 use super::*;
+pub(crate) struct OptStreamReadFrameInnerArgs<'a0, 'a1> {
+    pub(crate) m: *const crate::cube::abi::SiftScopeMetaC,
+    pub(crate) expect_magic: u32,
+    pub(crate) ordinal: u32,
+    pub(crate) is_dset: bool,
+    pub(crate) count_stats: bool,
+    pub(crate) buf_out: &'a0 mut *mut c_char,
+    pub(crate) len_out: &'a1 mut u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn opt_stream_read_frame_inner(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    expect_magic: u32,
-    ordinal: u32,
-    is_dset: bool,
-    count_stats: bool,
-    buf_out: &mut *mut c_char,
-    len_out: &mut u32,
-    err: *mut SiftErrBuf,
+    OptStreamReadFrameInnerArgs {
+        m,
+        expect_magic,
+        ordinal,
+        is_dset,
+        count_stats,
+        buf_out,
+        len_out,
+        err,
+    }: OptStreamReadFrameInnerArgs<'_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if m.is_null() {

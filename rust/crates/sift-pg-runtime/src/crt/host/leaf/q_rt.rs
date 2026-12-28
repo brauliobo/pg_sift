@@ -30,12 +30,12 @@ use crate::crt::host::pg_syms::{
 use crate::crt::host::shm_budget;
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem;
 use core::ptr;
 use core::slice;
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard;
+use sift_pg_base::zero::FromZeros;
 static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal = CWorkerSlotsLocal {
     claim: [const { AtomicU64::new(0) }; SIFT_MAINT_MAX_WORKERS],
 };
@@ -141,7 +141,7 @@ pub(crate) unsafe fn explain_init_buf(p0: *const c_void) -> u64 {
 }
 pub(crate) unsafe fn explain_append(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
-        appendBinaryStringInfo(p0.cast_mut(), p1.cast(), i0 as c_int);
+        appendBinaryStringInfo(p0.cast_mut(), p1.cast(), i0 as i32);
         0
     }
 }
@@ -166,7 +166,9 @@ pub(crate) unsafe fn census_sample(p0: *const c_void, i0: i64) -> u64 {
             db: *const c_char,
         }
         let out = &mut *p0.cast_mut().cast::<CSample>();
-        let mut ru = mem::MaybeUninit::<crate::crt::host::pg_syms::CRusage>::zeroed();
+        let mut ru = core::mem::MaybeUninit::new(
+            <crate::crt::host::pg_syms::CRusage as FromZeros>::new_zeroed(),
+        );
         out.hwm = if getrusage(0, ru.as_mut_ptr()) == 0 {
             ru.assume_init().ru_maxrss
         } else {
@@ -210,7 +212,7 @@ pub(crate) unsafe fn census_ctxs(p0: *const c_void, p1: *const c_void, i0: i64) 
             walk_sift_ctxs(
                 top_cx,
                 p0.cast_mut().cast(),
-                i0 as c_int,
+                i0 as i32,
                 p1.cast_mut().cast(),
             ) as u64
         }
@@ -264,12 +266,12 @@ pub(crate) fn xid_foreign_stat(i0: i64) -> u64 {
     }
 }
 pub(crate) unsafe fn lwlock_cond(p0: *const c_void, i0: i64) -> u64 {
-    unsafe { u64::from(LWLockConditionalAcquire(p0.cast_mut(), i0 as c_int)) }
+    unsafe { u64::from(LWLockConditionalAcquire(p0.cast_mut(), i0 as i32)) }
 }
 pub(crate) unsafe fn part_lock_rel(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         let tag = partition_lock_tag(p0, p1, i0);
-        let mode = (i0 & 0xFFFF_FFFF) as c_int;
+        let mode = (i0 & 0xFFFF_FFFF) as i32;
         LockRelease((&raw const tag).cast(), mode, false);
         0
     }
@@ -277,7 +279,7 @@ pub(crate) unsafe fn part_lock_rel(p0: *const c_void, p1: *const c_void, i0: i64
 pub(crate) unsafe fn part_lock_mode_held(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         let tag = partition_lock_tag(p0, p1, i0);
-        let mode = (i0 & 0xFFFF_FFFF) as c_int;
+        let mode = (i0 & 0xFFFF_FFFF) as i32;
         u64::from(LockHeldByMe((&raw const tag).cast(), mode, false))
     }
 }
@@ -478,9 +480,9 @@ pub(crate) unsafe fn ext_held(p0: *const c_void) -> u64 {
     }
 }
 pub(crate) fn check_is_prob(i0: i64) -> u64 {
-    let code = i0 as c_int;
-    let c1 = crate::crt::host::pg_sqlstate(b"XX001") as c_int;
-    let c2 = crate::crt::host::pg_sqlstate(b"XX002") as c_int;
+    let code = i0 as i32;
+    let c1 = crate::crt::host::pg_sqlstate(b"XX001") as i32;
+    let c2 = crate::crt::host::pg_sqlstate(b"XX002") as i32;
     u64::from(code == c1 || code == c2)
 }
 pub(crate) unsafe fn subxact_must_rethrow(p0: *const sift_abi::PgErrorData) -> u64 {
@@ -489,8 +491,8 @@ pub(crate) unsafe fn subxact_must_rethrow(p0: *const sift_abi::PgErrorData) -> u
             return u64::from(QueryCancelPending != 0 || ProcDiePending != 0);
         }
         let ed = &*p0.cast::<crate::crt::host::pg_syms::CErrorDataHead>();
-        let cat_op_int = crate::crt::host::pg_sqlstate(b"57000") as c_int;
-        let oom = crate::crt::host::pg_sqlstate(b"53200") as c_int;
+        let cat_op_int = crate::crt::host::pg_sqlstate(b"57000") as i32;
+        let oom = crate::crt::host::pg_sqlstate(b"53200") as i32;
         let err_cat = ed.sqlerrcode & 0x0FFF;
         u64::from(
             QueryCancelPending != 0
@@ -626,7 +628,7 @@ pub(crate) unsafe fn terminate_workers(p0: *const sift_abi::HostParallelLeader, 
 }
 pub(crate) fn reg_syscache_cb(i0: i64) -> u64 {
     unsafe {
-        CacheRegisterSyscacheCallback(i0 as c_int, syscache_cb, 0);
+        CacheRegisterSyscacheCallback(i0 as i32, syscache_cb, 0);
         0
     }
 }

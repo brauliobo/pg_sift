@@ -108,7 +108,7 @@ pub unsafe fn sift_f2_scan_active_rows(
             crate::guard::opt_slice_mut(rows, SIFT_POINT_ROWS_MAX),
         )
     };
-    active_rows_sparse(act, live, nr, dst) as c_int
+    active_rows_sparse(act, live, nr, dst) as i32
 }
 pub unsafe fn sift_f2_scan_bitmap_answers(
     s: *const sift_abi::HostF2Scan,
@@ -184,16 +184,29 @@ pub unsafe extern "C" fn compile_preds(
         pg_op(3, &mut op)
     });
 }
+pub(crate) struct PartCfiltImplArgs {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) part: *const CSiftPart,
+    pub(crate) schema: *const CSiftColSchema,
+    pub(crate) exc: *const CVariantExcSummary,
+    pub(crate) nexc: c_int,
+    pub(crate) preds: *const CColPred,
+    pub(crate) npreds: c_int,
+    pub(crate) cf_ok: *const bool,
+    pub(crate) cf: *mut CSiftCfiltPred,
+}
 pub(crate) unsafe fn part_cfilt_impl(
-    rel: *mut sift_abi::HostRel,
-    part: *const CSiftPart,
-    schema: *const CSiftColSchema,
-    exc: *const CVariantExcSummary,
-    nexc: c_int,
-    preds: *const CColPred,
-    npreds: c_int,
-    cf_ok: *const bool,
-    cf: *mut CSiftCfiltPred,
+    PartCfiltImplArgs {
+        rel,
+        part,
+        schema,
+        exc,
+        nexc,
+        preds,
+        npreds,
+        cf_ok,
+        cf,
+    }: PartCfiltImplArgs,
 ) -> Result<bool, SiftError> {
     if npreds <= 0 {
         return Ok(true);
@@ -275,7 +288,6 @@ pub(crate) unsafe fn part_cfilt_impl(
     }
     Ok(true)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_part_cfilt(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
@@ -288,7 +300,17 @@ pub unsafe extern "C" fn sift_f2_part_cfilt(
     cf: *mut CSiftCfiltPred,
 ) -> bool {
     run_pg_out(rel, false, || unsafe {
-        part_cfilt_impl(rel, part, schema, exc, nexc, preds, npreds, cf_ok, cf)
+        part_cfilt_impl(PartCfiltImplArgs {
+            rel,
+            part,
+            schema,
+            exc,
+            nexc,
+            preds,
+            npreds,
+            cf_ok,
+            cf,
+        })
     })
 }
 pub(crate) unsafe fn scan_part_preds_impl(
@@ -313,17 +335,17 @@ pub(crate) unsafe fn scan_part_preds_impl(
         ppr.sq = pg_alloc_cur(np * size_of::<*mut c_void>(), true)?.cast();
         ppr.cf = pg_alloc_cur(np * size_of::<CSiftCfiltPred>(), false)?.cast();
         ptr::copy_nonoverlapping(info.cf, ppr.cf, np);
-        if !part_cfilt_impl(
+        if !part_cfilt_impl(PartCfiltImplArgs {
             rel,
             part,
             schema,
             exc,
             nexc,
-            info.preds,
-            info.npreds,
-            info.cf_ok,
-            ppr.cf,
-        )? {
+            preds: info.preds,
+            npreds: info.npreds,
+            cf_ok: info.cf_ok,
+            cf: ppr.cf,
+        })? {
             return Ok(false);
         }
         let mut op = CScanOp {
@@ -342,7 +364,7 @@ pub(crate) unsafe fn scan_part_preds_impl(
                     s: s.cast_mut(),
                     schema,
                     k: p.col,
-                    n: k as c_int,
+                    n: k as i32,
                     p1: ppr.skip,
                     p2: core::ptr::from_ref(p).cast_mut().cast(),
                     p3: ppr.cf.add(k).cast(),
@@ -442,7 +464,7 @@ fn partition_search_plan(
             (&parts[i].key_lo, &parts[i].key_hi)
         })
     } else {
-        first_reaching_partition(n, bnd, |i| (&parts[i].key_lo, &parts[i].key_hi)) as c_int
+        first_reaching_partition(n, bnd, |i| (&parts[i].key_lo, &parts[i].key_hi)) as i32
     }
 }
 pub unsafe extern "C" fn sift_f2_first_reaching(

@@ -115,6 +115,7 @@ pub struct CSiftFsmSlabDir {
     pub page: *mut *mut u8,
     pub own: *mut bool,
 }
+sift_pg_base::from_zeros!(CSiftFsmSlabDir);
 impl Default for CSiftFsmSlabDir {
     fn default() -> Self {
         Self {
@@ -139,11 +140,11 @@ impl Default for CSiftFsmSlabDir {
 pub type SiftF2BlockEmitFn =
     unsafe extern "C" fn(ctx: *mut c_void, kind: u32, generation: u64, start: u32, nblocks: u32);
 pub(crate) use crate::manifest::core_f2_wrap::{
-    sift_f2_pg_blk_new_try, sift_f2_pg_bridge_fence_try, sift_f2_pg_cur_subxid,
-    sift_f2_pg_f24_write_allowed, sift_f2_pg_format_version, sift_f2_pg_horizon_try,
-    sift_f2_pg_in_xact, sift_f2_pg_is_foreground, sift_f2_pg_log, sift_f2_pg_maint_request_try,
-    sift_f2_pg_meta_memo_inval, sift_f2_pg_newlog_write_try, sift_f2_pg_next_fxid,
-    sift_f2_pg_note_block0_x, sift_f2_pg_now_us, sift_f2_pg_orphan_hints_get,
+    SiftF2PgSweepWalkTryArgs, sift_f2_pg_blk_new_try, sift_f2_pg_bridge_fence_try,
+    sift_f2_pg_cur_subxid, sift_f2_pg_f24_write_allowed, sift_f2_pg_format_version,
+    sift_f2_pg_horizon_try, sift_f2_pg_in_xact, sift_f2_pg_is_foreground, sift_f2_pg_log,
+    sift_f2_pg_maint_request_try, sift_f2_pg_meta_memo_inval, sift_f2_pg_newlog_write_try,
+    sift_f2_pg_next_fxid, sift_f2_pg_note_block0_x, sift_f2_pg_now_us, sift_f2_pg_orphan_hints_get,
     sift_f2_pg_phase_visit, sift_f2_pg_point_try, sift_f2_pg_recovery,
     sift_f2_pg_register_alloc_cbs, sift_f2_pg_rel_can_sweep, sift_f2_pg_rel_is_derived,
     sift_f2_pg_rel_is_index, sift_f2_pg_rel_is_new_file, sift_f2_pg_rel_locator,

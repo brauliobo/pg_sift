@@ -21,12 +21,13 @@ use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::maintenance_callbacks::seg_set_xstamp_entry;
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{
-    sift_r3_dir_segs, sift_r3_dir_segs_raw_ptr, sift_r3_sw_begin, sift_r3_sw_finish,
-    sift_r3_wt_write_seghdr,
+    SiftR3WtWriteSeghdrArgs, sift_r3_dir_segs, sift_r3_dir_segs_raw_ptr, sift_r3_sw_begin,
+    sift_r3_sw_finish, sift_r3_wt_write_seghdr,
 };
 use crate::maint::SIFT_COL_UNIT_FLOOR;
 use crate::maint::dv_net_orch::{
-    sift_rs_dv_settle_free, sift_rs_dv_settle_new, sift_rs_net_split_extents,
+    SiftRsNetSplitExtentsArgs, sift_rs_dv_settle_free, sift_rs_dv_settle_new,
+    sift_rs_net_split_extents,
 };
 use crate::maint::inspect_orch::ExtRowC;
 use crate::pagg::types::SiftCPaggSpecC;
@@ -47,6 +48,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::{CString, c_char, c_int, c_void};
 pub(super) const B2_SEG_ROOTS: u16 = 0x0004;
@@ -290,7 +292,7 @@ pub(crate) unsafe fn maint_use_partitions_rs(
     let qc = unsafe { pg::maintenance_settings(core::ptr::null_mut(), 1, 1) };
     let budget = qc.0 as usize;
     let cap = qc.1;
-    let lim = qc.4 as c_int;
+    let lim = qc.4 as i32;
     unsafe {
         crate::maint::merge::orch::sift_rs_maint_use_partitions(
             opt_slice(segs, nsegs.max(0) as usize),
@@ -433,17 +435,17 @@ pub(crate) unsafe fn col_net_write_rs(
             eb,
         ));
         let (mut nlist, mut nrel, mut blocks) = (0, 0, 0u64);
-        let ok = sift_rs_net_split_extents(
-            opt_slice(old_exts.cast(), (old_next as u32) as usize),
+        let ok = sift_rs_net_split_extents(SiftRsNetSplitExtentsArgs {
+            old_ext: opt_slice(old_exts.cast(), (old_next as u32) as usize),
             keep_pages,
-            add.cast(),
+            add_ext: add.cast(),
             nadd,
-            list_p.cast(),
-            &mut nlist,
-            rel_p.cast(),
-            &mut nrel,
-            &mut blocks,
-        );
+            list_out: list_p.cast(),
+            nlist_out: &mut nlist,
+            rel_out: rel_p.cast(),
+            nrel_out: &mut nrel,
+            blocks_out: &mut blocks,
+        });
         if !ok {
             *nextents = nlist;
             *out_blocks = 0;
@@ -451,16 +453,16 @@ pub(crate) unsafe fn col_net_write_rs(
         }
         let mc = crate::pg_value!(pg::raw::cseg_mirror_for(seg.cast(), i64::from(nlist), eb));
         let (mir, mlen, mut hdr_blk) = (mc.0 as usize as *const c_void, mc.1 as u32, 0u32);
-        crate::try_status!(sift_r3_wt_write_seghdr(
+        crate::try_status!(sift_r3_wt_write_seghdr(SiftR3WtWriteSeghdrArgs {
             wt,
-            old_hdr,
-            list_p.cast(),
-            nlist as u32,
-            mir,
-            mlen,
-            &mut hdr_blk,
-            eb,
-        ));
+            hdr: old_hdr,
+            ext: list_p.cast(),
+            n: nlist as u32,
+            extra: mir,
+            extralen: mlen,
+            blk_out: &mut hdr_blk,
+            err: eb
+        }));
         let mut fresh = *entry;
         fresh.header_blk = hdr_blk;
         fresh.flags |= SIFT_SEG_NET;
@@ -558,19 +560,18 @@ pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
     by: *mut i64,
     ok_out: *mut bool,
 ) {
-    let mut v = unsafe { core::mem::zeroed() };
+    let mut v = FromZeros::new_zeroed();
     if !unsafe { sift_cunit_parse(rec, len, sc, &mut v) } {
         unsafe { *ok_out = false };
         return;
     }
     let ncols = unsafe { (*sc).ncols.max(0) as usize };
     for c_idx in 0..ncols {
-        let mut cc = unsafe { core::mem::zeroed() };
+        let mut cc = FromZeros::new_zeroed();
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
         if unsafe {
-            sift_rs_cunit_chunk(&v, c_idx as c_int, &mut cc, &mut ok, &mut eb) == SiftStatus::Ok
-                && ok
+            sift_rs_cunit_chunk(&v, c_idx as i32, &mut cc, &mut ok, &mut eb) == SiftStatus::Ok && ok
         } {
             let slot = if cc.enc == crate::consts::SIFT_COLENC_ISTR {
                 4

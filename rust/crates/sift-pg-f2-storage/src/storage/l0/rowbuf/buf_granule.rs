@@ -18,6 +18,7 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, write_slice};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_pack, sift_bound_set_tid, sift_bound_unpack,
 };
@@ -28,15 +29,27 @@ struct DecodedCol {
     fv: Vec<f64>,
     sv: Vec<CStrCell>,
 }
-fn decode_column(
-    rb: &CRowBuf,
-    v: &CGranuleView,
+struct DecodeColumnArgs<'a0, 'a1> {
+    rb: &'a0 CRowBuf,
+    v: &'a1 CGranuleView,
     c: usize,
     pc: c_int,
     from: c_int,
     to: c_int,
     code_map: *const CCodeMap,
     remap: *const CColRemap,
+}
+fn decode_column(
+    DecodeColumnArgs {
+        rb,
+        v,
+        c,
+        pc,
+        from,
+        to,
+        code_map,
+        remap,
+    }: DecodeColumnArgs<'_, '_>,
 ) -> Result<DecodedCol, SiftError> {
     unsafe {
         let mut len: c_int = 0;
@@ -96,7 +109,7 @@ fn decode_column(
                 };
                 d.tv[ru] = 0;
             }
-        } else if kind == SIFT_CELL_INT as c_int {
+        } else if kind == SIFT_CELL_INT as i32 {
             d.iv = vec![0i64; lcap];
             let cm = if !code_map.is_null() {
                 let cm_c = &*code_map.add(c);
@@ -120,7 +133,7 @@ fn decode_column(
                 })
             };
             sift_pg_base::pg::error::check_status(st, &eb)?;
-        } else if kind == SIFT_CELL_F8 as c_int {
+        } else if kind == SIFT_CELL_F8 as i32 {
             d.fv = vec![0.0; lcap];
             let st = sift_pg_base::guard::run_ffi(&mut eb, || {
                 sift_rs_granule_f8(v, pc, d.fv.as_mut_ptr(), d.nv.as_mut_ptr())
@@ -141,15 +154,27 @@ fn decode_column(
         Ok(d)
     }
 }
-fn store_decoded(
-    rb: &mut CRowBuf,
+struct StoreDecodedArgs<'a0, 'a1, 'a2> {
+    rb: &'a0 mut CRowBuf,
     c: usize,
     dst: usize,
     from: c_int,
     to: c_int,
-    v: &CGranuleView,
+    v: &'a1 CGranuleView,
     pc: c_int,
-    d: &DecodedCol,
+    d: &'a2 DecodedCol,
+}
+fn store_decoded(
+    StoreDecodedArgs {
+        rb,
+        c,
+        dst,
+        from,
+        to,
+        v,
+        pc,
+        d,
+    }: StoreDecodedArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     let kind = unsafe { *rb.kinds.add(c) };
     for at in from..to {
@@ -159,7 +184,7 @@ fn store_decoded(
             tag: d.tv[au],
             ..CCell::default()
         };
-        if kind == SIFT_CELL_STR as c_int {
+        if kind == SIFT_CELL_STR as i32 {
             cell.isnull = d.sv[rel].isnull;
             cell.s = d.sv[rel].p;
             cell.slen = d.sv[rel].len;
@@ -177,16 +202,29 @@ fn store_decoded(
     }
     Ok(())
 }
-fn add_granule_rows(
-    rb: &mut CRowBuf,
-    v: &CGranuleView,
+struct AddGranuleRowsArgs<'a0, 'a1, 'a2> {
+    rb: &'a0 mut CRowBuf,
+    v: &'a1 CGranuleView,
     vers: *const CRowVer,
-    spec: &CPartSpec,
+    spec: &'a2 CPartSpec,
     code_map: *const CCodeMap,
     remap: *const CColRemap,
     r0: c_int,
     r1: c_int,
     want: *const bool,
+}
+fn add_granule_rows(
+    AddGranuleRowsArgs {
+        rb,
+        v,
+        vers,
+        spec,
+        code_map,
+        remap,
+        r0,
+        r1,
+        want,
+    }: AddGranuleRowsArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let null_cell = CCell {
@@ -244,7 +282,7 @@ fn add_granule_rows(
                 let pc = if !remap.is_null() {
                     i32::from(*(*remap).phys.add(c))
                 } else {
-                    c as c_int
+                    c as i32
                 };
                 let constant = pc < 0 || (!want.is_null() && !*want.add(c));
                 {
@@ -260,8 +298,26 @@ fn add_granule_rows(
                         set_cell(rb, base + i, c, fill_c)?;
                     }
                 } else {
-                    let d = decode_column(rb, v, c, pc, r0, r1, code_map, remap)?;
-                    store_decoded(rb, c, base, r0, r1, v, pc, &d)?;
+                    let d = decode_column(DecodeColumnArgs {
+                        rb,
+                        v,
+                        c,
+                        pc,
+                        from: r0,
+                        to: r1,
+                        code_map,
+                        remap,
+                    })?;
+                    store_decoded(StoreDecodedArgs {
+                        rb,
+                        c,
+                        dst: base,
+                        from: r0,
+                        to: r1,
+                        v,
+                        pc,
+                        d: &d,
+                    })?;
                     if rowbuf_is_group(rb, c) {
                         let mut es = vec![0u32; n as usize + 1];
                         let mut offset = 0;
@@ -303,7 +359,7 @@ fn add_granule_rows(
                     let pc = if !remap.is_null() {
                         i32::from(*(*remap).phys.add(c))
                     } else {
-                        c as c_int
+                        c as i32
                     };
                     if !want.is_null() && !*want.add(c) {
                         continue;
@@ -322,26 +378,26 @@ fn add_granule_rows(
                     {
                         let _ = sift_r3_mcxt_switch(col_cx.cast());
                     }
-                    let d = decode_column(
+                    let d = decode_column(DecodeColumnArgs {
                         rb,
                         v,
                         c,
                         pc,
-                        from as c_int,
-                        (from + total) as c_int,
+                        from: from as i32,
+                        to: (from + total) as i32,
                         code_map,
                         remap,
-                    )?;
-                    store_decoded(
+                    })?;
+                    store_decoded(StoreDecodedArgs {
                         rb,
                         c,
-                        cur_nelem as usize,
-                        from as c_int,
-                        (from + total) as c_int,
+                        dst: cur_nelem as usize,
+                        from: from as i32,
+                        to: (from + total) as i32,
                         v,
                         pc,
-                        &d,
-                    )?;
+                        d: &d,
+                    })?;
                     crate::host::sift_mem_reset_release(col_cx.cast());
                 }
                 *rb.nelem.add(g) += total;
@@ -385,7 +441,7 @@ pub unsafe fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u64) {
         let rb = &mut *rb;
         let ru = r as usize;
         *rb.tid.add(ru) = tid;
-        let mut b: SiftBound = core::mem::zeroed();
+        let mut b: SiftBound = FromZeros::new_zeroed();
         let kp = (*rb.keys.add(ru)).as_mut_ptr();
         if sift_bound_unpack(kp.cast_const(), &mut b) && sift_bound_set_tid(&mut b, tid) {
             sift_bound_pack(&b, kp);
@@ -451,7 +507,7 @@ pub unsafe extern "C" fn sift_rowbuf_rows(
                 _tail: [0; 15],
             };
         }
-        let mut rows: CRows = core::mem::zeroed();
+        let mut rows: CRows = FromZeros::new_zeroed();
         rows.nrows = rb.n;
         rows.ncols = rb.ncols;
         rows.tid = rb.tid.cast_const();
@@ -513,15 +569,28 @@ pub unsafe fn sift_r3_rowbuf_reserve_child(
         reserve_elems(rb, c as usize, cur as u64 + extra as u64)
     }
 }
+#[derive(Debug)]
+pub struct SiftR3RowbufAddArgs {
+    pub rb: *mut CRowBuf,
+    pub tid: u64,
+    pub xmin: u32,
+    pub cmin: u32,
+    pub subxid: u32,
+    pub key: *const u8,
+    pub cells: *const CCell,
+    pub elem: *const *const CCell,
+}
 pub unsafe fn sift_r3_rowbuf_add(
-    rb: *mut CRowBuf,
-    tid: u64,
-    xmin: u32,
-    cmin: u32,
-    subxid: u32,
-    key: *const u8,
-    cells: *const CCell,
-    elem: *const *const CCell,
+    SiftR3RowbufAddArgs {
+        rb,
+        tid,
+        xmin,
+        cmin,
+        subxid,
+        key,
+        cells,
+        elem,
+    }: SiftR3RowbufAddArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rb = &mut *rb;
@@ -613,16 +682,42 @@ pub unsafe fn sift_r3_row_key(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftR3RowbufAddGranuleExArgs {
+    pub rb: *mut CRowBuf,
+    pub v: *const CGranuleView,
+    pub vers: *const CRowVer,
+    pub spec: *const CPartSpec,
+    pub code_map: *const CCodeMap,
+    pub remap: *const CColRemap,
+    pub r0: c_int,
+    pub r1: c_int,
+    pub want: *const bool,
+}
 pub unsafe fn sift_r3_rowbuf_add_granule_ex(
-    rb: *mut CRowBuf,
-    v: *const CGranuleView,
-    vers: *const CRowVer,
-    spec: *const CPartSpec,
-    code_map: *const CCodeMap,
-    remap: *const CColRemap,
-    r0: c_int,
-    r1: c_int,
-    want: *const bool,
+    SiftR3RowbufAddGranuleExArgs {
+        rb,
+        v,
+        vers,
+        spec,
+        code_map,
+        remap,
+        r0,
+        r1,
+        want,
+    }: SiftR3RowbufAddGranuleExArgs,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { add_granule_rows(&mut *rb, &*v, vers, &*spec, code_map, remap, r0, r1, want) }
+    unsafe {
+        add_granule_rows(AddGranuleRowsArgs {
+            rb: &mut *rb,
+            v: &*v,
+            vers,
+            spec: &*spec,
+            code_map,
+            remap,
+            r0,
+            r1,
+            want,
+        })
+    }
 }

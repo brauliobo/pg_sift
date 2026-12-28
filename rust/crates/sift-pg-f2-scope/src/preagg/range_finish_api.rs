@@ -1,14 +1,15 @@
 use super::api::CPreaggMergePart;
 use super::api::build_idx::sift_preagg_write_payload;
-use super::api::cd_stamp::sift_preagg_rollup_partials;
+use super::api::cd_stamp::{SiftPreaggRollupPartialsArgs, sift_preagg_rollup_partials};
 use super::api::contrib_tree::{
     sift_preagg_contrib_tree_finish, sift_preagg_mark_global_members, sift_preagg_record_mergeable,
 };
 use super::api::delta_merge::{
+    SiftPreaggDvSubtractSectionArgs, SiftPreaggGlobalSubtractLedgerArgs, SiftPreaggMergeInputsArgs,
     sift_preagg_dv_subtract_section, sift_preagg_global_subtract_ledger, sift_preagg_merge_inputs,
 };
 use super::api::engine_v2::sift_preagg_part_open;
-use super::api::merge_idx::sift_preagg_global_merge;
+use super::api::merge_idx::{SiftPreaggGlobalMergeArgs, sift_preagg_global_merge};
 use super::derived_ledger_api::{
     sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower,
     sift_derived_record,
@@ -29,12 +30,13 @@ use crate::preagg::derived::abi::{
 };
 use crate::shared::{CPartIn, CSecDirEntry, CSecInput, CSiftPart, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_preagg::global_finish::SiftGlobalTally;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 const F2C_PV_PREAGG_INDEX_FINISH: c_int = 57;
 const F2C_PV_MARK_INPUTS: c_int = 58;
 use crate::f2::consts::{SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_SEC_FLAG_INLINE};
@@ -93,9 +95,13 @@ struct PreaggSpecInfo {
 }
 unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, core::mem::zeroed(), |d: &mut SiftPartDesc| {
-            crate::host::sift_r3_part_write(rel, part_in, core::ptr::from_mut(d).cast())
-        })
+        sift_pg_base::pg::frame::pg_result_out(
+            rel,
+            FromZeros::new_zeroed(),
+            |d: &mut SiftPartDesc| {
+                crate::host::sift_r3_part_write(rel, part_in, core::ptr::from_mut(d).cast())
+            },
+        )
     }
 }
 unsafe fn sift_part_in_memory(
@@ -201,16 +207,16 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
         } else {
             info.granularity
         };
-        sift_preagg_merge_inputs(
-            read_range_cb,
-            (&raw const inputs).cast::<c_void>(),
+        sift_preagg_merge_inputs(SiftPreaggMergeInputsArgs {
+            read: read_range_cb,
+            arg: (&raw const inputs).cast::<c_void>(),
             n,
             ng,
             flags,
-            out_gran,
-            ptr::null(),
+            granularity: out_gran,
+            dicts: ptr::null(),
             len,
-        )
+        })
     }
 }
 unsafe fn write_one_range(
@@ -244,7 +250,7 @@ unsafe fn write_one_range(
                     flags: 0,
                     data,
                     len: range.len,
-                    ..MaybeUninit::zeroed().assume_init()
+                    ..FromZeros::new_zeroed()
                 },
                 partials,
             ];
@@ -265,15 +271,27 @@ unsafe fn write_one_range(
         sift_derived_append(build.cast(), &record);
     }
 }
+pub(crate) struct SiftPreaggWriteRangesArgs {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) source: *const SiftDerivedSourcePart,
+    pub(crate) spec: *const c_void,
+    pub(crate) ranges: *const SiftPreaggRangeC,
+    pub(crate) n: c_int,
+    pub(crate) read: RangeReadFn,
+    pub(crate) arg: *const c_void,
+    pub(crate) build: *mut SiftDerivedBuildPrefix,
+}
 pub(crate) unsafe fn sift_preagg_write_ranges(
-    index: *mut sift_abi::HostRel,
-    source: *const SiftDerivedSourcePart,
-    spec: *const c_void,
-    ranges: *const SiftPreaggRangeC,
-    n: c_int,
-    read: RangeReadFn,
-    arg: *const c_void,
-    build: *mut SiftDerivedBuildPrefix,
+    SiftPreaggWriteRangesArgs {
+        index,
+        source,
+        spec,
+        ranges,
+        n,
+        read,
+        arg,
+        build,
+    }: SiftPreaggWriteRangesArgs,
 ) {
     unsafe {
         let (info, part, link_mode, first_gran_rows) = (
@@ -300,7 +318,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
             flags: wp.whole_flags,
             ..SiftPreaggRangeC::default()
         };
-        let mut partials: CSecInput = MaybeUninit::zeroed().assume_init();
+        let mut partials: CSecInput = FromZeros::new_zeroed();
         let mut data: *const c_void = ptr::null();
         if wp.should_merge {
             data = sift_preagg_merge_ranges(index, spec, ranges, n, read, arg, &mut whole.len);
@@ -308,19 +326,19 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
                 partials.tag = SEC_PREAGG_ROLLUP;
                 partials.data = data;
                 partials.len = whole.len;
-                data = sift_preagg_rollup_partials(
+                data = sift_preagg_rollup_partials(SiftPreaggRollupPartialsArgs {
                     index,
                     spec,
-                    ptr::null(),
-                    part.ngranules,
-                    part.nrows,
-                    whole.granule_rows,
-                    part.level,
+                    dicts: ptr::null(),
+                    ng: part.ngranules,
+                    rows: part.nrows,
+                    granule_rows: whole.granule_rows,
+                    level: part.level,
                     partials,
-                    &mut whole.len,
-                );
+                    out_len: &mut whole.len,
+                });
                 if data.is_null() {
-                    partials = MaybeUninit::zeroed().assume_init();
+                    partials = FromZeros::new_zeroed();
                     whole.flags &= !SIFT_DERIVED_PART_PARTIALS;
                 }
             }
@@ -331,7 +349,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
             for i in 0..n.max(0) {
                 let r = *ranges.add(i as usize);
                 if r.len != 0 {
-                    let empty: CSecInput = MaybeUninit::zeroed().assume_init();
+                    let empty: CSecInput = FromZeros::new_zeroed();
                     write_one_range(index, part, &info, r, read(arg, i), empty, build);
                 }
             }
@@ -493,20 +511,20 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
             record = *prior;
         } else if step != SIFT_GLOBAL_DROP {
             let mut adjusted: *const sift_pg_col::host::types::CSiftPart = ptr::null();
-            let mut desc: SiftPartDesc = MaybeUninit::zeroed().assume_init();
+            let mut desc: SiftPartDesc = FromZeros::new_zeroed();
             if step == SIFT_GLOBAL_SUBTRACT_MEMBERS {
-                adjusted = sift_preagg_global_subtract_ledger(
+                adjusted = sift_preagg_global_subtract_ledger(SiftPreaggGlobalSubtractLedgerArgs {
                     index,
                     previous,
                     current,
                     prior,
-                    old_members - tally.retained,
-                    info.ncols,
-                    tally.total_nrows,
-                    tally.added == 0,
-                    &mut record,
-                    &mut desc,
-                );
+                    nret: old_members - tally.retained,
+                    ncols: info.ncols,
+                    total_nrows: tally.total_nrows,
+                    write_direct: tally.added == 0,
+                    out_record: &mut record,
+                    out_desc: &mut desc,
+                });
                 if !adjusted.is_null() {
                     incremental = true;
                     if tally.added == 0 {
@@ -525,18 +543,18 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                     }
                 }
             } else if step == SIFT_GLOBAL_SUBTRACT_ROWS {
-                let mut sec: [CSecInput; 2] = MaybeUninit::zeroed().assume_init();
+                let mut sec: [CSecInput; 2] = FromZeros::new_zeroed();
                 let mut nsections: c_int = 0;
-                incremental = sift_preagg_dv_subtract_section(
+                incremental = sift_preagg_dv_subtract_section(SiftPreaggDvSubtractSectionArgs {
                     index,
-                    (*st).base_rel,
-                    opaque,
-                    prior,
-                    (*st).deltas.cast(),
-                    (*st).ndeltas,
-                    sec.as_mut_ptr(),
-                    &mut nsections,
-                );
+                    base_rel: (*st).base_rel,
+                    spec: opaque,
+                    target: prior,
+                    deltas: (*st).deltas.cast(),
+                    ndeltas: (*st).ndeltas,
+                    sec: sec.as_mut_ptr(),
+                    nsections: &mut nsections,
+                });
                 if incremental {
                     let mut part_in = CPartIn {
                         part_id: SIFT_DERIVED_PART_ID,
@@ -580,16 +598,16 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                 tally.largest = tally.largest.max((*prior).part.nbytes);
             }
             if record.link.derived_gen == 0
-                && sift_preagg_global_merge(
+                && sift_preagg_global_merge(SiftPreaggGlobalMergeArgs {
                     index,
-                    opaque.cast(),
+                    spec: opaque.cast(),
                     build,
-                    if incremental { prior } else { ptr::null() },
+                    prior: if incremental { prior } else { ptr::null() },
                     adjusted,
-                    n,
-                    tally.largest,
-                    &mut record,
-                )
+                    count: n,
+                    largest: tally.largest,
+                    record: &mut record,
+                })
             {
                 sift_stat_add(32, i64::from(n));
                 #[cfg(feature = "testing")]

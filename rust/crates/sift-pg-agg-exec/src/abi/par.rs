@@ -238,6 +238,7 @@ pub struct CSiftAggParDsmHdr {
     pub ring: CSiftParPartialRing,
     pub mem_budget: CSiftParMemBudget,
 }
+sift_pg_base::from_zeros!(CSiftAggParDsmHdr);
 impl CSiftAggParDsmHdr {
     #[inline]
     pub unsafe fn coord(&mut self) -> *mut CSiftParCoord {
@@ -431,6 +432,7 @@ pub struct CSiftAggParEngine {
     pub local_take_sums: Option<unsafe extern "C" fn(*mut c_void, *const c_void)>,
     pub local_reset: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
 }
+sift_pg_base::from_zeros!(CSiftAggParEngine);
 
 /// C-ABI mirror of `SiftAggParRun` (`src/agg/gen/gen.h`).
 #[repr(C)]
@@ -568,3 +570,4 @@ pub struct CParLocal {
     pub keys: CSiftHugeBytes,
     pub tail: CSiftHugeBytes,
 }
+sift_pg_base::from_zeros!(CParLocal);

@@ -3,7 +3,7 @@ use crate::host::{
     sift_progress_build_reused, sift_progress_build_rows, sift_vacuum_rewrite_cap,
 };
 use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use sift_f2_derived::dir_codec::{compute_step_cap, is_budget_hit};
+use sift_f2_derived::dir_codec::{ComputeStepCapArgs, compute_step_cap, is_budget_hit};
 pub(crate) fn sift_derived_step_cap(
     budget: u64,
     building: bool,
@@ -24,7 +24,7 @@ pub(crate) fn sift_derived_step_cap(
         };
         (active, vac, sb, spent)
     };
-    compute_step_cap(
+    compute_step_cap(ComputeStepCapArgs {
         budget,
         building,
         has_build,
@@ -33,7 +33,7 @@ pub(crate) fn sift_derived_step_cap(
         step_active,
         step_budget,
         step_spent,
-    )
+    })
 }
 pub(crate) unsafe fn sift_derived_budget_hit(build: *const SiftDerivedBuildPrefix) -> bool {
     let Some(b) = (unsafe { build.as_ref() }) else {

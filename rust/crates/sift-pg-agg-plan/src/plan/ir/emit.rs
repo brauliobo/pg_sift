@@ -26,10 +26,10 @@ use crate::plan::pb::exports::card::cte_runs_agg_scan;
 use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
 use crate::plan::scope::route_plan::sift_agg_scope_planned;
 use core::ffi::{c_int, c_void};
-use core::mem;
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub const SIFT_HOOK_PLANNER_TOP: u8 = 0;
 pub const SIFT_RANK_MIN_ROWS: f64 = 1024.0;
 pub const RANK_MAX_KEYS: c_int = 8;
@@ -95,7 +95,7 @@ pub struct CCteWalk {
 }
 impl CCteWalk {
     fn with_memo(memo: *mut CScanMemo) -> Self {
-        let mut w: Self = unsafe { mem::zeroed() };
+        let mut w: Self = FromZeros::new_zeroed();
         w.memo = memo;
         w
     }
@@ -126,16 +126,30 @@ pub fn cte_prepare_variant(
     a.execute()?;
     Ok((a.value0 as usize as *mut c_void, a.arg5))
 }
+#[derive(Debug)]
+pub struct CtePlanDimAltArgs {
+    pub pctx: *mut c_void,
+    pub q: *mut c_void,
+    pub orig: *mut c_void,
+    pub w: *mut CCteWalk,
+    pub mark_dims: bool,
+    pub cx: *mut c_void,
+    pub plain: *mut c_void,
+    pub plain_out: *mut *mut c_void,
+    pub plain_cx: *mut *mut sift_abi::HostMemCtx,
+}
 pub fn cte_plan_dim_alt(
-    pctx: *mut c_void,
-    q: *mut c_void,
-    orig: *mut c_void,
-    w: *mut CCteWalk,
-    mark_dims: bool,
-    cx: *mut c_void,
-    plain: *mut c_void,
-    plain_out: *mut *mut c_void,
-    plain_cx: *mut *mut sift_abi::HostMemCtx,
+    CtePlanDimAltArgs {
+        pctx,
+        q,
+        orig,
+        w,
+        mark_dims,
+        cx,
+        plain,
+        plain_out,
+        plain_cx,
+    }: CtePlanDimAltArgs,
 ) -> Result<*mut c_void, SiftError> {
     let mut a = planner::CtePlanDimensionAlternative {
         arg0: pctx,
@@ -157,16 +171,30 @@ pub fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
     a.arg0 = cx.cast();
     a.execute()
 }
+#[derive(Debug)]
+pub struct PlanKeptDimensionsArgs<'a0> {
+    pub pctx: *mut c_void,
+    pub parse: *mut c_void,
+    pub dimensions: *mut c_void,
+    pub dw: *mut CCteWalk,
+    pub dcx: *mut c_void,
+    pub caller: *mut c_void,
+    pub plain_out: *mut *mut c_void,
+    pub plain_cx: *mut *mut sift_abi::HostMemCtx,
+    pub kept_done: &'a0 mut bool,
+}
 pub fn plan_kept_dimensions(
-    pctx: *mut c_void,
-    parse: *mut c_void,
-    dimensions: *mut c_void,
-    dw: *mut CCteWalk,
-    dcx: *mut c_void,
-    caller: *mut c_void,
-    plain_out: *mut *mut c_void,
-    plain_cx: *mut *mut sift_abi::HostMemCtx,
-    kept_done: &mut bool,
+    PlanKeptDimensionsArgs {
+        pctx,
+        parse,
+        dimensions,
+        dw,
+        dcx,
+        caller,
+        plain_out,
+        plain_cx,
+        kept_done,
+    }: PlanKeptDimensionsArgs<'_>,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let (memo, join_origins) = ((*dw).memo, (*dw).join_origins);
@@ -181,33 +209,33 @@ pub fn plan_kept_dimensions(
             &mut w,
         )?;
         mcxt_switch(caller.cast())?;
-        let kept = cte_plan_dim_alt(
+        let kept = cte_plan_dim_alt(CtePlanDimAltArgs {
             pctx,
-            kept_q,
-            parse,
-            &mut w,
-            false,
+            q: kept_q,
+            orig: parse,
+            w: &mut w,
+            mark_dims: false,
             cx,
-            ptr::null_mut(),
+            plain: ptr::null_mut(),
             plain_out,
             plain_cx,
-        )?;
+        })?;
         let mut best = ptr::null_mut();
         if !kept.is_null() {
             let mut qi = [0u64; 8];
             let _ = query_fields(parse, qi.as_mut_ptr().cast());
             let agg_scope = (qi[1] & 65536) != 0;
-            best = cte_plan_dim_alt(
+            best = cte_plan_dim_alt(CtePlanDimAltArgs {
                 pctx,
-                dimensions,
-                parse,
-                dw,
-                agg_scope,
-                dcx,
-                kept,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )?;
+                q: dimensions,
+                orig: parse,
+                w: dw,
+                mark_dims: agg_scope,
+                cx: dcx,
+                plain: kept,
+                plain_out: ptr::null_mut(),
+                plain_cx: ptr::null_mut(),
+            })?;
             if best != kept {
                 pg_mcxt_delete(cx.cast());
             }
@@ -508,34 +536,34 @@ pub fn plan_statement_impl(
             let mut lcx: *mut c_void = ptr::null_mut();
             let mut lat: *mut c_void = ptr::null_mut();
             if collapsed && dw.plain_dimension {
-                best = plan_kept_dimensions(
+                best = plan_kept_dimensions(PlanKeptDimensionsArgs {
                     pctx,
                     parse,
                     dimensions,
-                    &mut dw,
+                    dw: &mut dw,
                     dcx,
-                    caller.cast(),
-                    &mut plain,
-                    &mut plain_cx,
-                    &mut kept_done,
-                )?;
+                    caller: caller.cast(),
+                    plain_out: &mut plain,
+                    plain_cx: &mut plain_cx,
+                    kept_done: &mut kept_done,
+                })?;
                 if !best.is_null() {
                     return Ok(());
                 }
             }
             if collapsed {
                 mcxt_switch(caller)?;
-                best = cte_plan_dim_alt(
+                best = cte_plan_dim_alt(CtePlanDimAltArgs {
                     pctx,
-                    dimensions,
-                    parse,
-                    &mut dw,
-                    agg_scope,
-                    dcx,
-                    ptr::null_mut(),
-                    &mut plain,
-                    &mut plain_cx,
-                )?;
+                    q: dimensions,
+                    orig: parse,
+                    w: &mut dw,
+                    mark_dims: agg_scope,
+                    cx: dcx,
+                    plain: ptr::null_mut(),
+                    plain_out: &mut plain,
+                    plain_cx: &mut plain_cx,
+                })?;
                 if !best.is_null() {
                     return Ok(());
                 }
@@ -587,17 +615,17 @@ pub fn plan_statement_impl(
                 pa.execute()?;
                 plain = pa.value0 as usize as *mut c_void;
                 notify_cte_driver_feed(rs_driver, plain, &mut rs_step);
-                best = cte_plan_dim_alt(
+                best = cte_plan_dim_alt(CtePlanDimAltArgs {
                     pctx,
-                    dimensions,
-                    parse,
-                    &mut dw,
-                    agg_scope,
-                    dcx,
+                    q: dimensions,
+                    orig: parse,
+                    w: &mut dw,
+                    mark_dims: agg_scope,
+                    cx: dcx,
                     plain,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )?;
+                    plain_out: ptr::null_mut(),
+                    plain_cx: ptr::null_mut(),
+                })?;
                 notify_cte_driver_feed(rs_driver, best, &mut rs_step);
                 if best != plain {
                     best_cx = dcx.cast();
@@ -709,3 +737,5 @@ pub unsafe extern "C" fn sift_rs_plan_statement(
     out
 }
 pub use crate::plan::ir::emit_cost::*;
+
+sift_pg_base::from_zeros!(CCteWalk);

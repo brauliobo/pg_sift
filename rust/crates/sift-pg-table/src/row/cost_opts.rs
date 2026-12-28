@@ -43,7 +43,7 @@ pub unsafe fn sift_rs_tbl_f2_option_kind(name: *const c_char) -> c_int {
     let Ok(s) = core::str::from_utf8(unsafe { cstr_bytes(name) }) else {
         return -1;
     };
-    option_kind(s).map_or(-1, |i| i as c_int)
+    option_kind(s).map_or(-1, |i| i as i32)
 }
 pub unsafe fn sift_rs_tbl_f2_option_default(
     name: *const c_char,
@@ -81,7 +81,7 @@ pub unsafe fn sift_rs_tbl_f1_opt_find(name: *const c_char) -> c_int {
     OPTION_NAMES
         .iter()
         .position(|n| n.to_bytes() == bytes)
-        .map_or(-1, |i| i as c_int)
+        .map_or(-1, |i| i as i32)
 }
 pub fn sift_rs_tbl_f1_opt_name(id: c_int) -> *const c_char {
     OPTION_NAMES
@@ -99,8 +99,8 @@ pub unsafe fn sift_rs_tbl_f1_opt_check_int(
     max_val: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let min_eff = if id == F1OptId::WriteBufferLimit as c_int {
-        host_limit(c"tbl_wbuf_min_kb", i64::from(SIFT_TBL_WBUF_MIN_KB)) as c_int
+    let min_eff = if id == F1OptId::WriteBufferLimit as i32 {
+        host_limit(c"tbl_wbuf_min_kb", i64::from(SIFT_TBL_WBUF_MIN_KB)) as i32
     } else {
         min_default
     };

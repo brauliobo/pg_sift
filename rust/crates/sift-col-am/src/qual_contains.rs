@@ -62,18 +62,32 @@ pub enum ScalarLowerAction {
     IntHeld = 5,
 }
 
+#[derive(Debug)]
+pub struct ClassifyScalarLowerArgs {
+    pub jbv_kind: i32,
+    pub store: i32,
+    pub col_type: i32,
+    pub containment: bool,
+    pub is_table: bool,
+    pub doc_attno: i32,
+    pub ixpr_vatt: i32,
+    pub num_int_ok: bool,
+    pub num_iv: i64,
+}
 /// Decides how `lower_scalar` lowers `(jbv_kind, store, col_type)` into virtual-attribute tests.
 /// `jbv_kind`: `0 = null, 1 = string, 2 = bool, 3 = numeric`.
 pub const fn classify_scalar_lower(
-    jbv_kind: i32,
-    store: i32,
-    col_type: i32,
-    containment: bool,
-    is_table: bool,
-    doc_attno: i32,
-    ixpr_vatt: i32,
-    num_int_ok: bool,
-    num_iv: i64,
+    ClassifyScalarLowerArgs {
+        jbv_kind,
+        store,
+        col_type,
+        containment,
+        is_table,
+        doc_attno,
+        ixpr_vatt,
+        num_int_ok,
+        num_iv,
+    }: ClassifyScalarLowerArgs,
 ) -> ScalarLowerAction {
     let text_leaf = store == COLS_STR || (store == COLS_INT && col_type == COLT_BOOL);
     let int_leaf = store == COLS_INT && matches!(col_type, COLT_INT2 | COLT_INT4 | COLT_INT8);

@@ -119,7 +119,7 @@ impl RsAnalyzer {
             sift_host_ts_stem(
                 self.ts,
                 w.as_mut_ptr().cast::<c_char>(),
-                n as c_int,
+                n as i32,
                 &mut out_len,
                 &mut eb,
             )
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn sift_analyze_stem_en(w: *mut c_char, len: c_int) -> c_i
         return len.max(0);
     }
     let buf = unsafe { slice::from_raw_parts_mut(w.cast::<u8>(), len as usize) };
-    stem_en_in_place(buf, len as usize) as c_int
+    stem_en_in_place(buf, len as usize) as i32
 }
 #[cfg(feature = "host-pg")]
 pub fn sift_analyze_init() {}
@@ -394,7 +394,7 @@ pub unsafe extern "C" fn sift_analyzer_field(
     }
     for (idx, part) in stored.split(|&b| b == b',').enumerate() {
         if part.len() == needle.len() && part.eq_ignore_ascii_case(needle) {
-            return (idx + 1) as c_int;
+            return (idx + 1) as i32;
         }
     }
     0
@@ -476,14 +476,14 @@ pub unsafe fn sift_rs_term_encode_field(
     utf8: bool,
     max_term_bytes: c_int,
 ) -> c_int {
-    if dst.is_null() || field <= 0 || field > SIFT_MAX_FIELDS as c_int || n < 0 {
+    if dst.is_null() || field <= 0 || field > SIFT_MAX_FIELDS as i32 || n < 0 {
         return 0;
     }
     let w = unsafe { opt_slice(word.cast::<u8>(), n as usize) };
     let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
     let enc = term_encode_field_lim(field as u8, w, utf8, lim);
     unsafe { sift_pg_base::guard::write_slice(dst.cast::<u8>(), enc.as_ref()) };
-    enc.len() as c_int
+    enc.len() as i32
 }
 pub unsafe extern "C" fn sift_analyze_begin(
     ts: *mut SiftTokenStream,
@@ -545,7 +545,7 @@ pub unsafe fn sift_rs_analyze_tokens(
             *out = an.toks.as_mut_ptr();
         }
 
-        *out_ntok = an.toks.len() as c_int;
+        *out_ntok = an.toks.len() as i32;
 
         Ok(())
     }
@@ -593,12 +593,12 @@ pub unsafe fn sift_rs_analyze_next(
                 return Err(e);
             }
             let Some(start) = start else {
-                st.off = off as c_int;
+                st.off = off as i32;
                 return Ok(());
             };
             gap = gap.wrapping_add(an.inner.section_gap_bytes(&src[prev..start]));
             st.pos = st.pos.wrapping_add(gap);
-            st.off = off as c_int;
+            st.off = off as i32;
             if !tok.is_null() {
                 *tok = SiftToken {
                     str: an.scratch.as_ptr().cast::<c_char>(),
@@ -637,7 +637,7 @@ pub unsafe fn sift_rs_analyze_fold(
         if !out.is_null() {
             *out = an.fold_buf.as_mut_ptr().cast::<c_char>();
         }
-        *out_len = flen as c_int;
+        *out_len = flen as i32;
         Ok(())
     }
 }

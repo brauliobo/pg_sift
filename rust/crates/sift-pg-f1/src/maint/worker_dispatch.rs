@@ -17,8 +17,9 @@ use crate::maint::inspect_orch::ExtRowC;
 use crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx;
 use crate::maint::merge::step::sift_rs_maint_scope_merge_step;
 use crate::maint::scope_refill::{
-    sift_rs_maint_scope_refill, sift_rs_maint_scope_run_add, sift_rs_maint_scope_run_batch,
-    sift_rs_maint_scope_run_begin, sift_rs_maint_scope_run_end, sift_rs_maint_scope_run_write_wrap,
+    SiftRsMaintScopeRunWriteWrapArgs, sift_rs_maint_scope_refill, sift_rs_maint_scope_run_add,
+    sift_rs_maint_scope_run_batch, sift_rs_maint_scope_run_begin, sift_rs_maint_scope_run_end,
+    sift_rs_maint_scope_run_write_wrap,
 };
 use crate::maint::sql_worker::PromotePrepC;
 use crate::pagg::types::SiftCPaggSpecC;
@@ -43,6 +44,7 @@ use crate::wbuf::stream::{
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 pub(super) unsafe fn open_inspect(
@@ -103,7 +105,7 @@ pub(super) unsafe fn prepare_promotion(
         let policy = rc.3;
         let pagg_ptr = rc.4.cast::<SiftCPaggSpecC>();
         let cut = rc.5.cast::<c_int>();
-        let ncut = rc.7 as c_int;
+        let ncut = rc.7 as i32;
         let key_cut = rc.10;
         let track = rc.11;
         let mut ps = Box::new(PromoteState {
@@ -117,7 +119,7 @@ pub(super) unsafe fn prepare_promotion(
             records: 0,
             start: sift_cpg_now_ts(),
             rw: *pagg_ptr,
-            xw: core::mem::zeroed(),
+            xw: FromZeros::new_zeroed(),
             stamps: SiftScopeStampsC::default(),
             st: ptr::null_mut(),
             ba: ptr::null_mut(),
@@ -209,14 +211,16 @@ pub(super) unsafe fn finish_write(
             }
             let mut nw = 0;
             crate::try_status!(sift_rs_maint_scope_run_write_wrap(
-                run,
-                ps.wt,
-                ps.fill,
-                index_rows,
-                fmt,
-                ps.neu.as_mut_ptr().add(1),
-                &mut nw,
-                eb,
+                SiftRsMaintScopeRunWriteWrapArgs {
+                    run_p: run,
+                    wt: ps.wt,
+                    fill: ps.fill,
+                    idx_rows: index_rows,
+                    fmt,
+                    out: ps.neu.as_mut_ptr().add(1),
+                    n_out: &mut nw,
+                    eb
+                }
             ));
             ps.nneu += nw;
             crate::try_status!(sift_rs_maint_scope_run_end(run, eb));
@@ -753,7 +757,7 @@ crate::col::maintenance_request!(
         let indexoid = cr.value0 as u32;
         let cut = cr.number0 != 0;
         let mut freed = 0i64;
-        let idx = crate::f1_b2_xact_open_rx!(indexoid, eb);
+        let idx = unsafe { crate::f1_b2_xact_open_rx!(indexoid, eb) };
         if !idx.is_null() {
             let q = unsafe { pg::index_state(idx) };
             if q.1 && unsafe { pg::recovery_in_progress() == 0 } {

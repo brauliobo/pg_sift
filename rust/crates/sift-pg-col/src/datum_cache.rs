@@ -96,7 +96,7 @@ pub unsafe fn sift_flip7_types_values_to_datum(
             let mut res = 0usize;
             if bc_res as u32 != NAMEOID {
                 let _ =
-                    unsafe { sift_cpg_cstr_to_text(val.v.s, val.len as c_int, &mut res, &mut eb) };
+                    unsafe { sift_cpg_cstr_to_text(val.v.s, val.len as i32, &mut res, &mut eb) };
             } else {
                 let mut p = ptr::null_mut();
                 if unsafe { sift_cpg_palloc(cx.cast(), NAMEDATALEN, true, &mut p, &mut eb) }
@@ -380,15 +380,28 @@ pub unsafe fn sift_flip7_shape_range_elem_oid(typid: u32) -> u32 {
         0
     }
 }
+#[derive(Debug)]
+pub struct SiftFlip7ShapeRangeDeserArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub d: usize,
+    pub empty: &'a0 mut bool,
+    pub lo_inf: &'a1 mut bool,
+    pub lo_inc: &'a2 mut bool,
+    pub lo_val: &'a3 mut i64,
+    pub hi_inf: &'a4 mut bool,
+    pub hi_inc: &'a5 mut bool,
+    pub hi_val: &'a6 mut i64,
+}
 pub unsafe fn sift_flip7_shape_range_deser(
-    d: usize,
-    empty: &mut bool,
-    lo_inf: &mut bool,
-    lo_inc: &mut bool,
-    lo_val: &mut i64,
-    hi_inf: &mut bool,
-    hi_inc: &mut bool,
-    hi_val: &mut i64,
+    SiftFlip7ShapeRangeDeserArgs {
+        d,
+        empty,
+        lo_inf,
+        lo_inc,
+        lo_val,
+        hi_inf,
+        hi_inc,
+        hi_val,
+    }: SiftFlip7ShapeRangeDeserArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     let mut c_b0: bool = false;
     let mut c_b1: bool = false;
@@ -450,7 +463,7 @@ pub unsafe fn sift_flip7_shape_inet_info(
             u64::from_be_bytes(a) >> 2
         };
         *is_v4 = c_b0;
-        *bits = c_i1 as c_int;
+        *bits = c_i1 as i32;
         *prefix = pref;
     }
 }

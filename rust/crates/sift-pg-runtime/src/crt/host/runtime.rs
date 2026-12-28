@@ -6,8 +6,9 @@ use crate::crt::horizon::{
 };
 pub(crate) use crate::crt::host::leaf::q_rt::xact_touch as sift_r3_host_xact_touch;
 use crate::crt::manifest_combiner::{
-    CCombArena, CCombHdr, CManifestEntryDelta, CMcAdapter, CMcPublishFn, sift_rs_r3_mc_commit,
-    sift_rs_r3_mc_extract_deltas, sift_rs_r3_mc_finish_batch, sift_rs_r3_mc_init,
+    CCombArena, CCombHdr, CManifestEntryDelta, CMcAdapter, CMcPublishFn, SiftRsR3McCommitArgs,
+    sift_rs_r3_mc_commit, sift_rs_r3_mc_extract_deltas, sift_rs_r3_mc_finish_batch,
+    sift_rs_r3_mc_init,
 };
 use crate::crt::part_lock::{
     CAppendSlot, sift_rs_r3_part_append_counter, sift_rs_r3_part_appends_read,
@@ -106,9 +107,18 @@ pub unsafe extern "C" fn sift_mc_commit(
     let l = mc_layout();
     unsafe {
         pg_global::call_out(0u64, |out, eb| {
-            sift_rs_r3_mc_commit(
-                mc, l.qoff, l.qstride, l.soff, rel, delta, publish, ctx, out, eb,
-            )
+            sift_rs_r3_mc_commit(SiftRsR3McCommitArgs {
+                mc,
+                queues_offset: l.qoff,
+                queue_stride: l.qstride,
+                slots_offset: l.soff,
+                rel,
+                delta,
+                publish,
+                ctx,
+                out_version: out,
+                err: eb,
+            })
         })
     }
 }

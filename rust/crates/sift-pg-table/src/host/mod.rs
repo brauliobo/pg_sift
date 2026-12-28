@@ -20,7 +20,6 @@ macro_rules! host_call {
     (@unsafe [$($abi:tt)*] $g:ident $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
         $(#[$m])*
         #[inline]
-        #[allow(clippy::too_many_arguments)]
         pub unsafe $($abi)* fn $n($($a: $t),*) -> $r {
             unsafe { ($crate::host::host().$g.$n)($($a),*) }
         }
@@ -28,7 +27,6 @@ macro_rules! host_call {
     (@safe [$($abi:tt)*] $g:ident $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
         $(#[$m])*
         #[inline]
-        #[allow(clippy::too_many_arguments)]
         pub $($abi)* fn $n($($a: $t),*) -> $r {
             ($crate::host::host().$g.$n)($($a),*)
         }

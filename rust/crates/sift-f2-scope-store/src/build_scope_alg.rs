@@ -132,21 +132,37 @@ const fn maxalign8(x: usize) -> usize {
     (x + 7) & !7
 }
 
+#[derive(Debug)]
+pub struct SolveParBuildBudgetArgs {
+    pub max_np: u32,
+    pub budget: usize,
+    pub held: usize,
+    pub slice_min: usize,
+    pub sort_bytes: usize,
+    pub obj_limit: u64,
+    pub nkeys: u32,
+    pub key_bytes_per_key: u64,
+    pub spill_blk: u64,
+    pub base_layout_bytes: usize,
+    pub handoff_len_size: usize,
+    pub builder_part: u64,
+}
 /// Solves worker count and shared/handoff memory split for `sift_f2s_par_begin`.
-#[allow(clippy::too_many_arguments)]
 pub fn solve_par_build_budget(
-    max_np: u32,
-    budget: usize,
-    held: usize,
-    slice_min: usize,
-    sort_bytes: usize,
-    obj_limit: u64,
-    nkeys: u32,
-    key_bytes_per_key: u64,
-    spill_blk: u64,
-    base_layout_bytes: usize,
-    handoff_len_size: usize,
-    builder_part: u64,
+    SolveParBuildBudgetArgs {
+        max_np,
+        budget,
+        held,
+        slice_min,
+        sort_bytes,
+        obj_limit,
+        nkeys,
+        key_bytes_per_key,
+        spill_blk,
+        base_layout_bytes,
+        handoff_len_size,
+        builder_part,
+    }: SolveParBuildBudgetArgs,
 ) -> Option<ParBudgetSolution> {
     if max_np < 2 {
         return None;
@@ -260,18 +276,32 @@ pub struct ScopeOpenMasks {
     pub valid: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct ComputeScopeOpenMasksArgs {
+    pub live: bool,
+    pub nmeas: u32,
+    pub base_nmeas: u32,
+    pub requested: MeasMask,
+    pub cfg_path_meas: MeasMask,
+    pub cfg_list_slot_mask: MeasMask,
+    pub cfg_float_meas: MeasMask,
+    pub cfg_bin_meas: MeasMask,
+    pub has_base_bins: bool,
+    pub meta_base_bins: MeasMask,
+}
 pub fn compute_scope_open_masks(
-    live: bool,
-    nmeas: u32,
-    base_nmeas: u32,
-    requested: MeasMask,
-    cfg_path_meas: MeasMask,
-    cfg_list_slot_mask: MeasMask,
-    cfg_float_meas: MeasMask,
-    cfg_bin_meas: MeasMask,
-    has_base_bins: bool,
-    meta_base_bins: MeasMask,
+    ComputeScopeOpenMasksArgs {
+        live,
+        nmeas,
+        base_nmeas,
+        requested,
+        cfg_path_meas,
+        cfg_list_slot_mask,
+        cfg_float_meas,
+        cfg_bin_meas,
+        has_base_bins,
+        meta_base_bins,
+    }: ComputeScopeOpenMasksArgs,
 ) -> ScopeOpenMasks {
     let valid_mask = MeasMask::low_bits(nmeas);
     let base_mask = MeasMask::low_bits(base_nmeas);

@@ -434,7 +434,7 @@ pub(crate) fn uniq_shm_probe_impl(k: &CUniqKey, hits_out: &mut CUniqHits) -> Res
             }
             sift_r3_uniq_lwlock_rel(lock_ptr);
         }
-        hits_out.n = nhits as c_int;
+        hits_out.n = nhits as i32;
         hits_out.hit = hit_buf;
         Ok(())
     }

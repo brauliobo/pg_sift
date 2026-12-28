@@ -13,16 +13,15 @@ use crate::numeric::{encode_pg_numeric_i64, encode_pg_numeric_str};
 /// Owned JSONB value tree for constructing genuine PostgreSQL binary `JsonbContainer`
 /// and `Jsonb` varlena byte buffers.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(dead_code)]
 pub(crate) enum JsonbOwned {
     Null,
     Bool(bool),
     String(String),
     Int64(i64),
     Float64(f64),
-    NumericStr(String),
+
     RawContainer(Vec<u8>),
-    Array(Vec<JsonbOwned>),
+
     Object(Vec<(String, JsonbOwned)>),
 }
 
@@ -31,7 +30,7 @@ impl JsonbOwned {
     pub(crate) fn to_container_bytes(&self) -> Result<Vec<u8>, SiftError> {
         match self {
             Self::RawContainer(bytes) => Ok(bytes.clone()),
-            Self::Array(elems) => encode_array_container(elems),
+
             Self::Object(pairs) => encode_object_container(pairs),
             scalar => encode_scalar_container(scalar),
         }
@@ -65,19 +64,14 @@ fn push_jentry_value(
             data.extend_from_slice(&encode_pg_numeric_str(&s)?);
             JENTRY_ISNUMERIC
         }
-        JsonbOwned::NumericStr(s) => {
-            let pad = intalign(data.len()) - data.len();
-            data.resize(data.len() + pad, 0);
-            data.extend_from_slice(&encode_pg_numeric_str(s)?);
-            JENTRY_ISNUMERIC
-        }
+
         JsonbOwned::RawContainer(raw) => {
             let pad = intalign(data.len()) - data.len();
             data.resize(data.len() + pad, 0);
             data.extend_from_slice(raw);
             JENTRY_ISCONTAINER
         }
-        JsonbOwned::Array(_) | JsonbOwned::Object(_) => {
+        JsonbOwned::Object(_) => {
             let pad = intalign(data.len()) - data.len();
             data.resize(data.len() + pad, 0);
             data.extend_from_slice(&val.to_container_bytes()?);
@@ -139,34 +133,14 @@ fn encode_scalar_container(val: &JsonbOwned) -> Result<Vec<u8>, SiftError> {
     ))
 }
 
-fn encode_array_container(elems: &[JsonbOwned]) -> Result<Vec<u8>, SiftError> {
-    if elems.len() > JB_CMASK as usize {
-        return Err(SiftError::limit(
-            "jsonb array element count exceeds 28-bit limit",
-            "Use smaller arrays.",
-        ));
-    }
-    let mut jentries = Vec::with_capacity(elems.len());
-    let mut data = Vec::new();
-    for elem in elems {
-        push_jentry_value(elem, &mut jentries, &mut data)?;
-    }
-    Ok(finish_container(
-        JB_FARRAY | (elems.len() as u32),
-        &jentries,
-        &data,
-    ))
-}
-
 fn encode_object_container(pairs: &[(String, JsonbOwned)]) -> Result<Vec<u8>, SiftError> {
     let mut indexed: Vec<(usize, &str, &JsonbOwned)> = pairs
         .iter()
         .enumerate()
         .map(|(i, (k, v))| (i, k.as_str(), v))
         .collect();
-    sift_host::sort::sort_by(&mut indexed[..], &mut |a, b| {
-        cmp_jsonb_key(a.1.as_bytes(), b.1.as_bytes()).then_with(|| a.0.cmp(&b.0))
-    });
+    indexed
+        .sort_by(|a, b| cmp_jsonb_key(a.1.as_bytes(), b.1.as_bytes()).then_with(|| a.0.cmp(&b.0)));
 
     let mut deduped: Vec<(&str, &JsonbOwned)> = Vec::with_capacity(indexed.len());
     for (_, k, v) in indexed {

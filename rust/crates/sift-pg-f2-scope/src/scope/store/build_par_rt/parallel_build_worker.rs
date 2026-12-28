@@ -1,5 +1,7 @@
 use super::*;
 use crate::scope::store::Phase;
+use crate::scope::store::pg::delta_keys::SiftPgW6bParLaunchArgs;
+use sift_pg_base::zero::FromZeros;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
     let wc = PAR_WORKER_ACTIVE.with(|c| c.replace(ptr::null_mut()));
@@ -269,16 +271,16 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
         };
         let (mut launched, mut launch_ok) = (0i32, false);
         pg_rs_call(par.storage.summaries.cast(), |e| {
-            sift_pg_w6b_par_launch(
-                ldr.cast(),
+            sift_pg_w6b_par_launch(SiftPgW6bParLaunchArgs {
+                ldr: ldr.cast(),
                 label,
-                par.storage.summaries.cast(),
-                par.nworkers,
-                (*pool).phase.as_mut_ptr().cast(),
-                &mut launched,
-                &mut launch_ok,
-                e,
-            )
+                idx: par.storage.summaries.cast(),
+                nworkers: par.nworkers,
+                phase: (*pool).phase.as_mut_ptr().cast(),
+                launched_out: &mut launched,
+                ok_out: &mut launch_ok,
+                err: e,
+            })
         });
         if !launch_ok {
             return false;
@@ -320,7 +322,7 @@ pub(super) fn make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i32) -> 
     } else {
         NO_LOCK
     };
-    let mut hdr: ParShared = unsafe { core::mem::zeroed() };
+    let mut hdr: ParShared = FromZeros::new_zeroed();
     hdr.common.heaprelid = unsafe { sift_pg_rel_oid(par.heap) };
     hdr.common.indexrelid = unsafe { sift_pg_rel_oid(par.storage.summaries.cast()) };
     hdr.common.isconcurrent = run.concurrent;
@@ -365,13 +367,13 @@ pub(crate) unsafe fn sift_f2s_par_maps(
         );
         let sort = sift_f2s_maps_sort(cfg.cast());
         for who in 0..(*sh).nparticipants {
-            let mut r: CHandoffReader = core::mem::zeroed();
+            let mut r: CHandoffReader = FromZeros::new_zeroed();
             let len = *parts.add(who as usize);
             handoff_open(sh, who, MODE_MAPS, len, &mut r);
             let mut off = 0u64;
             let step = (size_of::<CSiftScopeMapMeasure>() + size_of::<u64>()) as u64;
             while off < len.raw_len {
-                let mut m: CSiftScopeMapMeasure = core::mem::zeroed();
+                let mut m: CSiftScopeMapMeasure = FromZeros::new_zeroed();
                 let mut count = 0u64;
                 sift_handoff_read(
                     (&raw mut r).cast(),

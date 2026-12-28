@@ -27,7 +27,7 @@ use crate::root::pg_callbacks::{
 use crate::store_run::elem::sift_f1_source_units;
 use crate::store_run::zone::sift_f1_spec_scan;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
@@ -36,6 +36,7 @@ use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_agg_exec::host::{sift_unnest_done, sift_unnest_expand};
 use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn to_sift_vec(v: CSiftVec) -> SiftVecC {
     const _: () = assert!(size_of::<CSiftVec>() == size_of::<SiftVecC>());
@@ -122,7 +123,7 @@ unsafe fn un_heap_elems(
         let (data, valid) = alloc_res?;
         {
             let v0 = &mut *ev;
-            v0.r#type = et0 as c_int;
+            v0.r#type = et0 as i32;
             v0.all_valid = false;
             v0.data = data.cast();
             v0.valid = valid;
@@ -152,9 +153,9 @@ fn un_emit_loaded_row(u: &mut UnRun, row: u32) -> Result<(), SiftError> {
     unsafe {
         let old = mcxt_switch(u.bcx);
         let res = (|| -> Result<(), SiftError> {
-            let mut ev: [SiftVecC; SIFT_AGG_XELEM_COLS] = MaybeUninit::zeroed().assume_init();
+            let mut ev: [SiftVecC; SIFT_AGG_XELEM_COLS] = FromZeros::new_zeroed();
             for c in 0..u.nel as usize {
-                ev[c].r#type = u.st[0].etype[c] as c_int;
+                ev[c].r#type = u.st[0].etype[c] as i32;
             }
             let mut err_p = ptr::null_mut();
             let err_out = if sift_un_fn_late(u.x) {
@@ -258,16 +259,15 @@ pub(crate) unsafe fn evaluate_tests(
         u.held.fill(0);
         if !eb_arr.is_null() {
             let mut ev: [[SiftVecC; SIFT_AGG_XELEM_COLS]; SIFT_AGG_XSTREAMS] =
-                MaybeUninit::zeroed().assume_init();
-            let mut sin: [CSiftAggStreamIn; SIFT_AGG_XSTREAMS] =
-                MaybeUninit::zeroed().assume_init();
+                FromZeros::new_zeroed();
+            let mut sin: [CSiftAggStreamIn; SIFT_AGG_XSTREAMS] = FromZeros::new_zeroed();
             for s in 0..u.nst as usize {
-                let el = sift_agg_ext_stream(&*u.x, s as c_int);
+                let el = sift_agg_ext_stream(&*u.x, s as i32);
                 let ebs = &*(*eb_arr.add(s));
                 for k in 0..(*el).ncols as usize {
                     ev[s][k] = to_sift_vec(sift_agg_elem_col_vec(
                         el,
-                        k as c_int,
+                        k as i32,
                         u.st[s].etype[k],
                         ebs.child_data[k],
                         ebs.child_valid[k],
@@ -291,7 +291,7 @@ pub(crate) unsafe fn evaluate_tests(
                 let slot = bound.slot as usize;
                 if bound.slot >= 0
                     && slot < u.espec[sidx].nchild as usize
-                    && u.espec[sidx].child_type[slot] == SVEC_F64 as c_int
+                    && u.espec[sidx].child_type[slot] == SVEC_F64 as i32
                 {
                     let stream = &*(*eb_arr.add(sidx));
                     sift_agg_unnest_path_recheck_rows(
@@ -323,7 +323,7 @@ pub(crate) fn set_flags(u: &mut UnRun, m: &UnTestMetaC, len: c_int) -> Result<()
                 len: len as u16,
                 all_valid: false,
                 dense: true,
-                r#type: SVEC_I64 as c_int,
+                r#type: SVEC_I64 as i32,
                 scale: 0,
                 dict: ptr::null(),
                 nan: ptr::null(),
@@ -360,7 +360,7 @@ pub(crate) unsafe fn filter_batch(
             u.fv[i] = if u.cols[i].month {
                 to_sift_vec(sift_un_month_column(
                     ptr::addr_of_mut!(u.em),
-                    i as c_int,
+                    i as i32,
                     bcol.add(i).cast(),
                     c_int::from(b.n),
                     u.bs.mask.as_ptr(),
@@ -413,11 +413,11 @@ pub(crate) unsafe fn emit_elements(
 ) -> Result<(), SiftError> {
     unsafe {
         mcxt_reset(u.bcx);
-        let mut ev: [SiftVecC; SIFT_AGG_XELEM_COLS] = MaybeUninit::zeroed().assume_init();
+        let mut ev: [SiftVecC; SIFT_AGG_XELEM_COLS] = FromZeros::new_zeroed();
         for k in 0..u.nel as usize {
             ev[k] = to_sift_vec(sift_agg_elem_col_vec(
                 ptr::addr_of!((*u.x).elem),
-                k as c_int,
+                k as i32,
                 u.st[0].etype[k],
                 eb0.child_data[k],
                 eb0.child_valid[k],
@@ -496,9 +496,9 @@ pub(crate) unsafe fn evaluate_stream(
     where_pass: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let joined = sift_agg_stream_joined(&*u.x, s as c_int);
+        let joined = sift_agg_stream_joined(&*u.x, s as i32);
         let held = !where_pass || joined;
-        let mut ev: [SiftVecC; SIFT_AGG_XELEM_COLS] = MaybeUninit::zeroed().assume_init();
+        let mut ev: [SiftVecC; SIFT_AGG_XELEM_COLS] = FromZeros::new_zeroed();
         let rec = u.st[s].rec;
         let nel = un_heap_elems(
             u,
@@ -520,10 +520,10 @@ pub(crate) unsafe fn evaluate_stream(
                 if !(*err_p).is_null() {
                     break;
                 }
-                if !elems[k] || x.test[k].stream != s as c_int {
+                if !elems[k] || x.test[k].stream != s as i32 {
                     continue;
                 }
-                let mut outer: [SiftVecC; SIFT_AGG_XCMPS] = MaybeUninit::zeroed().assume_init();
+                let mut outer: [SiftVecC; SIFT_AGG_XCMPS] = FromZeros::new_zeroed();
                 let mut cell = [0u64; SIFT_AGG_XCMPS];
                 let mut valid = [0u64; SIFT_AGG_XCMPS];
                 for j in 0..x.test[k].ncmps as usize {
@@ -548,7 +548,7 @@ pub(crate) unsafe fn evaluate_stream(
                         len: 1,
                         all_valid: false,
                         dense: true,
-                        r#type: (if typ == FLOAT8OID { SVEC_F64 } else { SVEC_I64 }) as c_int,
+                        r#type: (if typ == FLOAT8OID { SVEC_F64 } else { SVEC_I64 }) as i32,
                         scale: 0,
                         dict: ptr::null(),
                         nan: ptr::null(),
@@ -573,9 +573,9 @@ pub(crate) unsafe fn emit_late(
     error: *mut c_void,
     groups: bool,
 ) -> Result<(), SiftError> {
-    let mut none: [SiftVecC; SIFT_AGG_XELEM_COLS] = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut none: [SiftVecC; SIFT_AGG_XELEM_COLS] = FromZeros::new_zeroed();
     for k in 0..u.nel as usize {
-        none[k].r#type = u.st[0].etype[k] as c_int;
+        none[k].r#type = u.st[0].etype[k] as i32;
     }
     let mut rl = ParallelJson {
         p2: none.as_mut_ptr().cast(),
@@ -608,7 +608,7 @@ pub(crate) unsafe fn open_shared(
     elem: *mut SiftF1ElemSpecC,
     elems: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut scan: SiftF1ScanC = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut scan: SiftF1ScanC = FromZeros::new_zeroed();
     if elems {
         scan.elem = elem;
         scan.nelem = 1;

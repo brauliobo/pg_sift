@@ -203,7 +203,7 @@ macro_rules! bm25_ub_accum_loop {
             $step_fn(($ub).add(i), ($bounds).add(i));
             i += $step;
         }
-        ub_accum_scalar_rs(($ub).add(i), ($bounds).add(i), $w, (len - i) as c_int);
+        ub_accum_scalar_rs(($ub).add(i), ($bounds).add(i), $w, (len - i) as i32);
     }};
 }
 #[cfg(not(feature = "simd-none"))]
@@ -254,7 +254,7 @@ pub(crate) unsafe extern "C" fn expand_scalar_rs(
             left += pc64_swar(v);
         }
     }
-    left as c_int
+    left as i32
 }
 pub(crate) unsafe extern "C" fn tf_decode_scalar_rs(
     tf: *mut u8,
@@ -330,7 +330,7 @@ pub(crate) unsafe extern "C" fn bm25_accum_scalar_rs(
             }
         }
     }
-    r as c_int
+    r as i32
 }
 pub(crate) unsafe extern "C" fn bm25_sel_scalar_rs(
     scores: *mut f32,
@@ -359,7 +359,7 @@ pub(crate) unsafe extern "C" fn bm25_sel_scalar_rs(
             }
         }
     }
-    r as c_int
+    r as i32
 }
 pub(crate) unsafe extern "C" fn prune_gt_scalar_rs(
     cand: *mut u64,
@@ -445,7 +445,7 @@ pub(crate) unsafe extern "C" fn select_gt_scalar_rs(
             }
         }
     }
-    n as c_int
+    n as i32
 }
 pub(crate) unsafe extern "C" fn vm_scalar_rs(pagemask: *mut u64, vmbytes: *const u8) {
     unsafe {

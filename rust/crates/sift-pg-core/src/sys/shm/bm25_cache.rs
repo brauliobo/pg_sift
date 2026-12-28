@@ -121,16 +121,34 @@ pub fn sift_rs_semi_evict_one() -> *mut c_void {
         }
     })
 }
+pub struct SiftRsSemiFindArgs {
+    pub dim: u32,
+    pub attno: i16,
+    pub quals: *const c_char,
+    pub xmax: u64,
+    pub snap: *mut sift_abi::HostSnap,
+    pub vis_eq: unsafe fn(*const c_void, *mut sift_abi::HostSnap) -> bool,
+    pub tick: u64,
+    pub out_set: *mut *const i64,
+    pub out_nset: *mut i32,
+}
+impl core::fmt::Debug for SiftRsSemiFindArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsSemiFindArgs").finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_rs_semi_find(
-    dim: u32,
-    attno: i16,
-    quals: *const c_char,
-    xmax: u64,
-    snap: *mut sift_abi::HostSnap,
-    vis_eq: unsafe fn(*const c_void, *mut sift_abi::HostSnap) -> bool,
-    tick: u64,
-    out_set: *mut *const i64,
-    out_nset: *mut i32,
+    SiftRsSemiFindArgs {
+        dim,
+        attno,
+        quals,
+        xmax,
+        snap,
+        vis_eq,
+        tick,
+        out_set,
+        out_nset,
+    }: SiftRsSemiFindArgs,
 ) -> bool {
     unsafe {
         let target_q = CStr::from_ptr(quals);
@@ -244,15 +262,28 @@ fn make_seg_key(loc: RelFileLocator, generation: u64, id: u64, size: usize, kind
         kind,
     }
 }
+#[derive(Debug)]
+pub struct SiftRsSegcacheLookupPinArgs<'a0, 'a1> {
+    pub loc: *const RelFileLocator,
+    pub generation: u64,
+    pub id: u64,
+    pub size: usize,
+    pub kind: i32,
+    pub tick: u64,
+    pub out_obj: &'a0 mut *mut c_void,
+    pub out_ready: &'a1 mut bool,
+}
 pub unsafe fn sift_rs_segcache_lookup_pin(
-    loc: *const RelFileLocator,
-    generation: u64,
-    id: u64,
-    size: usize,
-    kind: i32,
-    tick: u64,
-    out_obj: &mut *mut c_void,
-    out_ready: &mut bool,
+    SiftRsSegcacheLookupPinArgs {
+        loc,
+        generation,
+        id,
+        size,
+        kind,
+        tick,
+        out_obj,
+        out_ready,
+    }: SiftRsSegcacheLookupPinArgs<'_, '_>,
 ) -> u64 {
     unsafe {
         let key = make_seg_key(*loc, generation, id, size, kind);

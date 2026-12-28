@@ -4,9 +4,7 @@
 use crate::scope::store::Phase;
 pub(crate) use crate::scope::store::pg::sift_pg_cd_gran_cells;
 pub(crate) use crate::scope::store::pg::sift_pg_cd_part_map_free;
-pub(crate) use crate::scope::store::pg::sift_pg_cd_settled_part_map;
 pub(crate) use crate::scope::store::pg::sift_pg_decode_rows_abs;
-pub(crate) use crate::scope::store::pg::sift_pg_deltas_unread_part;
 pub(crate) use crate::scope::store::pg::sift_pg_dv_read_for_part;
 pub(crate) use crate::scope::store::pg::sift_pg_f2_store_open;
 pub(crate) use crate::scope::store::pg::sift_pg_f24_ext_write_allowed;
@@ -18,10 +16,13 @@ pub(crate) use crate::scope::store::pg::sift_pg_slot_dv_gran;
 pub(crate) use crate::scope::store::pg::sift_pg_snap_unregister;
 pub(crate) use crate::scope::store::pg::sift_pg_storage_cfg_build;
 pub(crate) use crate::scope::store::pg::sift_pg_xid_horizon_settled_batch;
+pub(crate) use crate::scope::store::pg::{SiftPgCdSettledPartMapArgs, sift_pg_cd_settled_part_map};
+pub(crate) use crate::scope::store::pg::{SiftPgDeltasUnreadPartArgs, sift_pg_deltas_unread_part};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -74,6 +75,7 @@ pub(crate) struct GranSourceFnC {
     mask: Option<unsafe extern "C" fn(*mut c_void, *const i64, u32, u32, u32, *mut bool)>,
     pad: u64,
 }
+sift_pg_base::from_zeros!(GranSourceFnC);
 
 pub(crate) use crate::host::fxid_precedes as sift_pg_fxid_precedes;
 
@@ -195,20 +197,35 @@ pub(crate) unsafe fn sift_f2b_hook_rows_set_excluded(r_ptr: *mut SiftScopeRowsFu
     unsafe { (*r_ptr).excluded = ex };
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookExcludeAbsorbedInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub(crate) p_ptr: *const crate::scope::store::structs::CScopeParts,
+    pub(crate) s_ptr: *const c_void,
+    pub(crate) g: u32,
+    pub(crate) r_ptr: *mut SiftScopeRowsFullC,
+    pub(crate) v: &'a0 mut i32,
+    pub(crate) a: &'a1 mut *const u16,
+    pub(crate) na: &'a2 mut u32,
+    pub(crate) t: &'a3 mut *const u16,
+    pub(crate) nt: &'a4 mut u32,
+    pub(crate) m: &'a5 mut *const u16,
+    pub(crate) nm: &'a6 mut u32,
+    pub(crate) ex: &'a7 mut *mut u8,
+}
 pub(crate) unsafe fn sift_f2b_hook_exclude_absorbed_info(
-    p_ptr: *const crate::scope::store::structs::CScopeParts,
-    s_ptr: *const c_void,
-    g: u32,
-    r_ptr: *mut SiftScopeRowsFullC,
-    v: &mut i32,
-    a: &mut *const u16,
-    na: &mut u32,
-    t: &mut *const u16,
-    nt: &mut u32,
-    m: &mut *const u16,
-    nm: &mut u32,
-    ex: &mut *mut u8,
+    SiftF2bHookExcludeAbsorbedInfoArgs {
+        p_ptr,
+        s_ptr,
+        g,
+        r_ptr,
+        v,
+        a,
+        na,
+        t,
+        nt,
+        m,
+        nm,
+        ex,
+    }: SiftF2bHookExcludeAbsorbedInfoArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     let p = unsafe { &*p_ptr };
     let pg = unsafe { (*s_ptr.cast::<CScopeSlot>()).part_gen };
@@ -230,7 +247,7 @@ pub(crate) unsafe fn sift_f2b_hook_exclude_absorbed_info(
 }
 
 fn in_view_src(va: &ViewArgC) -> GranSourceFnC {
-    let mut src: GranSourceFnC = unsafe { core::mem::zeroed() };
+    let mut src: GranSourceFnC = FromZeros::new_zeroed();
     unsafe {
         pg_rs_call((*va.p).rel, |eb| {
             sift_pg_scan_source(va.p, (&raw mut src).cast(), eb)
@@ -474,7 +491,16 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
             }
             // SAFETY: decodes rows and records non-null member hits for granule `g`.
             crate::try_status!(unsafe {
-                decode_and_add_hits(p_ptr, s_ptr.cast(), s, g, rows.as_ptr(), n, hits, &mut *err)
+                decode_and_add_hits(DecodeAndAddHitsArgs {
+                    p_ptr,
+                    s_ptr: s_ptr.cast(),
+                    s,
+                    g,
+                    rows: rows.as_ptr(),
+                    n,
+                    hits,
+                    err: &mut *err,
+                })
             });
             unsafe { sift_scope_absorbed_add(a, s.part_gen, g, rows.as_ptr(), n) };
         }
@@ -535,7 +561,16 @@ pub(crate) unsafe fn sift_f2b_hook_moved_run(
         }
         // SAFETY: decodes moved rows and records non-null member hits for granule `g`.
         crate::try_status!(unsafe {
-            decode_and_add_hits(p_ptr, s_ptr, s, g, at.as_ptr(), k as u32, hits, err)
+            decode_and_add_hits(DecodeAndAddHitsArgs {
+                p_ptr,
+                s_ptr,
+                s,
+                g,
+                rows: at.as_ptr(),
+                n: k as u32,
+                hits,
+                err,
+            })
         });
         if p.moved.is_null() {
             let pcx = unsafe { sift_pg_mcxt_of(p_ptr) };
@@ -594,15 +629,27 @@ pub(crate) unsafe fn sift_f2b_hook_parts_meta_run(
     }
 }
 
-unsafe fn decode_and_add_hits(
+struct DecodeAndAddHitsArgs<'a0, 'a1, 'a2> {
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
-    s: &CScopeSlot,
+    s: &'a0 CScopeSlot,
     g: u32,
     rows: *const u16,
     n: u32,
-    hits: &mut CSiftScopeRowHits,
-    err: &mut SiftErrBuf,
+    hits: &'a1 mut CSiftScopeRowHits,
+    err: &'a2 mut SiftErrBuf,
+}
+unsafe fn decode_and_add_hits(
+    DecodeAndAddHitsArgs {
+        p_ptr,
+        s_ptr,
+        s,
+        g,
+        rows,
+        n,
+        hits,
+        err,
+    }: DecodeAndAddHitsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     // SAFETY: decodes rows for granule `g` via `SIFT_HOST_TRY` and records non-null member hits.
     let mut r = SiftScopeRowsFullC::default();

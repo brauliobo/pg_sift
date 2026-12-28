@@ -7,6 +7,7 @@ use crate::plan::scope::pg::nodes;
 use core::ffi::c_void;
 use core::mem;
 use sift_pg_base::raw_enum;
+use sift_pg_base::zero::FromZeros;
 /* ---- ScopeScanState CustomScan lifecycle ---- */
 pub fn price_f64(prices: u64, idx: i32) -> Result<f64, SiftError> {
     let sp = nodes::string_value(list_nth(prices, idx)?)?;
@@ -123,7 +124,7 @@ pub fn scan_begin(node: *mut c_void, estate: *mut c_void, eflags: i32) -> Result
             groups: ptr::null_mut(),
             scope_keys: ptr::null_mut(),
             key_at: 0,
-            stats: MaybeUninit::zeroed().assume_init(),
+            stats: sift_pg_base::zero::FromZeros::new_zeroed(),
             members: 0,
             nscope_keys: 0,
             join: price_f64(first_price, 4)?,
@@ -345,23 +346,25 @@ pub fn source_scan_price_calc(
         let guc = guc_snapshot()?.0;
         let (_, _, _, _, _, par_setup) = cost_snapshot()?;
         Ok(source_scan_price(
-            src.members.n,
-            src.router != 0,
-            kept,
-            total,
-            rparts,
-            src.parts,
-            ndv,
-            src.open,
-            src.body,
-            src.part_cost,
-            src.out,
-            with_out,
-            st.par_workers,
-            sp.is_table,
-            (guc & 32) != 0,
-            (guc & 64) != 0,
-            par_setup,
+            sift_scope_plan::scan::SourceScanPriceArgs {
+                members_n: src.members.n,
+                has_router: src.router != 0,
+                kept_granules: kept,
+                total_granules: total,
+                router_nparts: rparts,
+                source_parts: src.parts,
+                lead_member_ndv: ndv,
+                open_cost: src.open,
+                body_cost: src.body,
+                part_cost: src.part_cost,
+                out_cost: src.out,
+                with_out,
+                par_workers: st.par_workers,
+                is_table: sp.is_table,
+                parallel_scan: (guc & 32) != 0,
+                leader_participation: (guc & 64) != 0,
+                parallel_setup_cost: par_setup,
+            },
         ))
     }
 }
@@ -608,16 +611,16 @@ pub fn scan_run_groups(
             }
         }
         let work_mem_bytes = guc_snapshot()?.1.max(0) as usize * 1024;
-        let (total_m, verdict) = eval_scan_groups(
+        let (total_m, verdict) = eval_scan_groups(sift_scope_plan::scan::EvalScanGroupsArgs {
             by_key,
-            n,
-            SCOPE_TOPK_MAX_KEYS,
+            nkeys: n,
+            max_keys: SCOPE_TOPK_MAX_KEYS,
             work_mem_bytes,
-            st.join,
-            st.pairs,
-            st.sources[0].out,
-            &cells,
-        );
+            join_cost: st.join,
+            est_pairs: st.pairs,
+            first_out_cost: st.sources[0].out,
+            cells: &cells,
+        });
         st.members = total_m;
         if verdict == ScanRunVerdict::ExceedsWorkMem {
             st.fallback = c"the members of the scope keys exceed work_mem".as_ptr();
@@ -692,18 +695,18 @@ pub fn scan_run(node: *mut c_void, st: &mut ScopeScanRt) -> Result<(), SiftError
                 let _ = exec::runtime_keys(ps0.0, src.rtkeys, src.nrt as u64)?;
             }
         }
-        if scan_run_verdict(
+        if scan_run_verdict(sift_scope_plan::scan::ScanRunVerdictArgs {
             by_key,
-            n,
-            SCOPE_TOPK_MAX_KEYS,
-            false,
-            0,
-            1,
-            0.0,
-            1.0,
-            0.0,
-            0,
-        ) == ScanRunVerdict::TooManyKeys
+            nkeys: n,
+            max_keys: SCOPE_TOPK_MAX_KEYS,
+            over_mem: false,
+            bytes: 0,
+            work_mem_bytes: 1,
+            cost: 0.0,
+            join_cost: 1.0,
+            est_pairs: 0.0,
+            actual_pairs: 0,
+        }) == ScanRunVerdict::TooManyKeys
         {
             st.fallback = c"the statement names too many scope keys".as_ptr();
         } else if !by_key || n > 0 {
@@ -778,7 +781,7 @@ pub fn scan_reset(st: &mut ScopeScanRt) -> Result<(), SiftError> {
         }
         st.scope_keys = ptr::null_mut();
         st.key_at = 0;
-        st.stats = MaybeUninit::zeroed().assume_init();
+        st.stats = FromZeros::new_zeroed();
         st.members = 0;
         st.nscope_keys = 0;
         st.workers = 0;

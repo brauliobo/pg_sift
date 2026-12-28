@@ -1,7 +1,7 @@
 use super::SiftCur;
 use super::pos_api::{post_positions_rs, raise_r3_if_err};
 use super::pos_driver::{sift_rs_phrase_filter_group, sift_rs_phrase_match_eval};
-use super::pos_phrase::sift_rs_posctx_rank;
+use super::pos_phrase::{SiftRsPosctxRankArgs, sift_rs_posctx_rank};
 use crate::analyze::RsAnalyzer;
 use crate::bm25_kern::SiftBm25;
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
@@ -110,17 +110,17 @@ unsafe fn pm_get_pos_rs(
     unsafe {
         if *(*c).stamp.add(idx) != (*c).doc {
             let g = *(*c).g.add(idx);
-            let rank = sift_rs_posctx_rank(
-                (*g).pages.as_ptr(),
-                (*g).off,
-                (*g).w,
-                (*g).base,
-                (*c).page,
-                (*c).off,
-                (*c).wpage.add(idx),
-                (*c).widx.add(idx),
-                (*c).wrank.add(idx),
-            );
+            let rank = sift_rs_posctx_rank(SiftRsPosctxRankArgs {
+                pages: (*g).pages.as_ptr(),
+                off_bytes: (*g).off,
+                w: (*g).w,
+                base: (*g).base,
+                page: (*c).page,
+                off: (*c).off,
+                wpage_io: (*c).wpage.add(idx),
+                widx_io: (*c).widx.add(idx),
+                wrank_io: (*c).wrank.add(idx),
+            });
             let st = post_positions_rs(*(*c).pc.add(idx), rank, (*c).pb.add(idx), &mut *err);
             crate::try_status!(st);
             *(*c).stamp.add(idx) = (*c).doc;

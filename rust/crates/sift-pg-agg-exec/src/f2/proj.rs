@@ -69,6 +69,7 @@ pub struct CSiftProjConst {
     pub s: *const c_char,
     pub len: u32,
 }
+sift_pg_base::from_zeros!(CSiftProjConst);
 
 /// C-ABI mirror of `SiftProjPred` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
@@ -108,6 +109,7 @@ pub struct CSiftAggProjQuery {
     pub nread: c_int,
     pub read: [i16; SIFT_PROJ_MAX_COLS * 2],
 }
+sift_pg_base::from_zeros!(CSiftAggProjQuery);
 
 /// C-ABI mirror of `SiftAggProjCost` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
@@ -282,8 +284,8 @@ fn matches_order(
 ) -> (bool, bool) {
     let mut j = 0usize;
     let mut includes_in = false;
-    let nkeys = order.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
-    let norder = q.norder.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
+    let nkeys = order.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
+    let norder = q.norder.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
     for i in 0..norder {
         while j < eqs && q.order[i].leaf != order.key[j].leaf {
             j += 1;
@@ -291,7 +293,7 @@ fn matches_order(
         if j >= nkeys || !same_order(q.order[i], order.key[j], backward) {
             return (false, includes_in);
         }
-        if j as c_int == in_key_idx {
+        if j as i32 == in_key_idx {
             includes_in = true;
         }
         j += 1;
@@ -321,8 +323,8 @@ pub unsafe fn sift_agg_sort_use(
     // SAFETY: caller guarantees valid pointers.
     // SAFETY: caller guarantees valid pointer.
     let (ord, qr) = unsafe { (&*order, &*q) };
-    let nkeys = ord.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
-    let npred = qr.npred.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
+    let nkeys = ord.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
+    let npred = qr.npred.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
 
     let mut eqs = 0usize;
     let mut ranged = false;
@@ -351,7 +353,7 @@ pub unsafe fn sift_agg_sort_use(
         } else if p.op == ProjPredOp::In as u8 && eqs == k && !out.in_merge && p.nvals > 0 {
             eqs += 1;
             out.in_merge = true;
-            out.in_key_idx = k as c_int;
+            out.in_key_idx = k as i32;
         } else {
             ranged = true;
         }
@@ -373,9 +375,9 @@ fn proj_match_sort(
     cols: &CSiftProjColumns,
     q: &CSiftAggProjQuery,
 ) -> Option<CSiftAggSortUse> {
-    let nread = q.nread.clamp(0, (SIFT_PROJ_MAX_COLS * 2) as c_int) as usize;
-    let nkeys = p.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
-    let ninc = p.ninclude.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
+    let nread = q.nread.clamp(0, (SIFT_PROJ_MAX_COLS * 2) as i32) as usize;
+    let nkeys = p.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
+    let ninc = p.ninclude.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
     for &leaf in &q.read[..nread] {
         let mut kept = p.all_columns
             && leaf >= 0
@@ -433,7 +435,7 @@ pub unsafe fn sift_agg_proj_pick_sort(
             || (use_info.order && !best_use.order)
             || (use_info.order == best_use.order && use_info.prefix > best_use.prefix)
         {
-            best = i as c_int;
+            best = i as i32;
             best_use = use_info;
         }
     }
@@ -451,7 +453,7 @@ struct StreamCostIn {
 }
 
 fn overall_sel(q: &CSiftAggProjQuery) -> f64 {
-    let npred = q.npred.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
+    let npred = q.npred.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
     let mut sel = 1.0f64;
     for p in &q.pred[..npred] {
         sel *= p.sel;
@@ -653,7 +655,7 @@ pub unsafe fn sift_agg_proj_choose(
             let (cost, served) = sort_cost(inp, q, base, c, &use_info, &base_use);
             if served > 0 && cost < best {
                 best = cost;
-                ch.cand = k as c_int;
+                ch.cand = k as i32;
                 ch.cost = cost;
                 ch.served = served;
             }

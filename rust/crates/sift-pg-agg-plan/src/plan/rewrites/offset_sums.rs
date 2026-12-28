@@ -22,12 +22,12 @@ use crate::plan::ir::extract_grain::{sift_agg_date_trunc_source, sift_agg_date_t
 use crate::plan::rewrites::planner::{derive_pack_rs, derive_unpack_rs, write_derive_rs};
 use crate::plan::s1::exports::{sift_agg_strip_zero_interval, sift_vn_derive_of};
 use core::ffi::{c_int, c_void};
-use core::mem;
 use core::ptr;
 use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
+use sift_pg_base::zero::FromZeros;
 use sift_planner::plan_rewrites::dispatch_entry;
 fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
     let op = catalog::lookup_operator(
@@ -464,7 +464,7 @@ pub unsafe extern "C" fn sift_agg_derive_of(
     unsafe {
         run_pg(false, || {
             if !d.is_null() {
-                *d = mem::MaybeUninit::zeroed().assume_init();
+                *d = FromZeros::new_zeroed();
             }
             let mut rc = RwState {
                 src_out: ptr::null_mut(),

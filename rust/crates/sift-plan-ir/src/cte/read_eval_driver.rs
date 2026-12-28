@@ -9,7 +9,7 @@ use crate::cte::read_eval::float_agg_ok;
 use crate::cte::read_eval::is_float_arith_oid;
 use crate::cte::read_eval::is_passthrough_wrapper;
 use crate::cte::read_eval::lat_fence_needed;
-use crate::cte::read_eval::query_keeps_rows;
+use crate::cte::read_eval::{QueryKeepsRowsArgs, query_keeps_rows};
 
 use crate::pg_ast::{
     PG_JOIN_FULL, PG_NODE_COALESCE, PG_NODE_CONST, PG_NODE_FROM_EXPR, PG_NODE_FUNC_EXPR,
@@ -78,7 +78,6 @@ pub trait CteReadEvalHost: PgAstRead {
     fn expr_may_raise(&mut self, q: PgPtr, n: PgPtr) -> Result<bool, Self::Error>;
     fn aggref_float_info(&mut self, a: PgPtr) -> Result<(u32, u32, PgPtr), Self::Error>;
     fn te_expr_only(&self, te: PgPtr) -> (bool, PgPtr);
-    #[allow(clippy::too_many_arguments)]
     fn prepare_chk_query(
         &mut self,
         f: PgPtr,
@@ -92,7 +91,6 @@ pub trait CteReadEvalHost: PgAstRead {
     ) -> Result<(PgPtr, PgPtr, PgPtr, bool), Self::Error>;
     fn join_quals_raise(&mut self, chk: PgPtr) -> Result<bool, Self::Error>;
     fn rte_fn_raises(&mut self, chk: PgPtr, rte: PgPtr) -> Result<bool, Self::Error>;
-    #[allow(clippy::too_many_arguments)]
     fn lateral_fn_after_body_ok(
         &mut self,
         f: PgPtr,
@@ -118,7 +116,6 @@ pub trait CteReadEvalHost: PgAstRead {
         where_raises: bool,
     ) -> Result<bool, Self::Error>;
     fn tlist_may_raise(&mut self, chk: PgPtr) -> Result<bool, Self::Error>;
-    #[allow(clippy::too_many_arguments)]
     fn inspect_tlist_entry(
         &mut self,
         chk: PgPtr,
@@ -714,16 +711,16 @@ pub fn run_drops_rows<H: CteReadEvalHost>(
             true
         };
     let (having_folded, having_non_agg) = host.fold_having_keeps_rows(n)?;
-    if !query_keeps_rows(
-        qi.flags,
-        gb_ok,
-        has_jt,
-        jt_quals,
-        jt_len,
-        jt_first_rtr,
-        having_folded,
-        having_non_agg,
-    ) {
+    if !query_keeps_rows(QueryKeepsRowsArgs {
+        q_flags: qi.flags,
+        grouped_bounds_ok: gb_ok,
+        has_jointree: has_jt,
+        jt_has_quals: jt_quals,
+        jt_from_len: jt_len,
+        jt_first_is_rtr: jt_first_rtr,
+        having_folded_ok: having_folded,
+        having_has_non_agg_clause: having_non_agg,
+    }) {
         return Ok(true);
     }
     host.query_exprs_drop_rows(n, body)

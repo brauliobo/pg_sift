@@ -1,6 +1,9 @@
 //! Columnar per-fact (`SIFT_SOA_CODEC_FACT_SOA`) stream encoder and decoder
 //! (`src/col/f2/preagg/v2_soa_fact.c`).
 
+mod args;
+pub(crate) use args::FactStreams;
+use args::UnpackFactBodyStreamsFlatArgs;
 use std::collections::HashMap;
 
 use sift_host::SiftError;
@@ -26,11 +29,12 @@ use crate::soa::pack::bins_pick_elide;
 use crate::soa::pack::bins_track_elide;
 use crate::soa::prune::SoaDecodeStats;
 use crate::soa_read::aos::{
-    AosCellLayout, DecodeScratch, copy_within_cells, decode_five_bins_flat, ensure_aos_bins_flat,
+    AosCellLayout, DecodeFiveBinsFlatArgs, DecodeScratch, EnsureAosBinsFlatArgs,
+    EnsureAosMeasFlatArgs, copy_within_cells, decode_five_bins_flat, ensure_aos_bins_flat,
     ensure_aos_meas_flat, put_u32_le, put_u64_le, read_five_bins_at, write_five_bins_le,
     write_measure_at,
 };
-use crate::soa_read::{DecodedStreamEntry, ensure_aos_bins, ensure_aos_meas};
+use crate::soa_read::{DecodedStreamEntry, EnsureAosMeasArgs, ensure_aos_bins, ensure_aos_meas};
 use crate::wire::{
     MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggElemEnum, PreaggMeasure,
     SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
@@ -369,30 +373,19 @@ fn with_scratch_eq_mask(
     res
 }
 
-pub(crate) struct FactStreams<'a> {
-    pub cd: &'a PreaggCubeDesc,
-    pub rows: &'a [u64],
-    pub entries: &'a [DecodedStreamEntry],
-    pub payload: &'a [u8],
-    pub verified: &'a mut [bool],
-    pub stats: &'a mut SoaDecodeStats,
-    pub decoded_meas_mask: &'a mut u32,
-    pub decoded_bins: &'a mut bool,
-}
-
 impl FactStreams<'_> {
     fn ensure_meas(&mut self, m: usize, cells: &mut [PreaggCell]) -> Result<(), SiftError> {
-        ensure_aos_meas(
-            self.cd,
-            self.entries,
-            self.payload,
-            self.verified,
-            self.stats,
+        ensure_aos_meas(EnsureAosMeasArgs {
+            cd: self.cd,
+            entries: self.entries,
+            payload: self.payload,
+            verified: self.verified,
+            stats: self.stats,
             m,
-            self.rows,
+            rows: self.rows,
             cells,
-            self.decoded_meas_mask,
-        )
+            decoded_meas_mask: self.decoded_meas_mask,
+        })
     }
     fn ensure_bins(&mut self, cells: &mut [PreaggCell]) -> Result<(), SiftError> {
         ensure_aos_bins(
@@ -412,21 +405,21 @@ impl FactStreams<'_> {
         aos_blk: &mut [u8],
         scratch: &mut DecodeScratch,
     ) -> Result<(), SiftError> {
-        ensure_aos_meas_flat(
-            self.cd,
+        ensure_aos_meas_flat(EnsureAosMeasFlatArgs {
+            cd: self.cd,
             layout,
-            self.entries,
+            entries: self.entries,
             id_to_idx,
-            self.payload,
-            self.verified,
-            self.stats,
-            self.rows.len(),
+            payload: self.payload,
+            verified: self.verified,
+            stats: self.stats,
+            n: self.rows.len(),
             m,
-            self.rows,
+            rows: self.rows,
             aos_blk,
             scratch,
-            self.decoded_meas_mask,
-        )
+            decoded_meas_mask: self.decoded_meas_mask,
+        })
     }
     fn ensure_bins_flat(
         &mut self,
@@ -435,20 +428,20 @@ impl FactStreams<'_> {
         aos_blk: &mut [u8],
         scratch: &mut DecodeScratch,
     ) -> Result<(), SiftError> {
-        ensure_aos_bins_flat(
+        ensure_aos_bins_flat(EnsureAosBinsFlatArgs {
             layout,
-            self.entries,
+            entries: self.entries,
             id_to_idx,
-            self.payload,
-            self.verified,
-            self.stats,
-            self.rows.len(),
-            self.rows,
+            payload: self.payload,
+            verified: self.verified,
+            stats: self.stats,
+            n: self.rows.len(),
+            rows: self.rows,
             aos_blk,
-            &mut scratch.bm,
-            &mut scratch.tmp,
-            self.decoded_bins,
-        )
+            present: &mut scratch.bm,
+            bv: &mut scratch.tmp,
+            decoded_bins: self.decoded_bins,
+        })
     }
 }
 
@@ -721,9 +714,16 @@ pub(crate) fn unpack_fact_columns_flat(
         put_u64_le(cell, layout.fact_off, fc);
     }
 
-    let res = unpack_fact_body_streams_flat(
-        streams, layout, &mut sp, fact_flags, fcnt, id_to_idx, aos_blk, scratch,
-    );
+    let res = unpack_fact_body_streams_flat(UnpackFactBodyStreamsFlatArgs {
+        streams,
+        layout,
+        sp: &mut sp,
+        fact_flags,
+        fcnt,
+        id_to_idx,
+        aos_blk,
+        scratch,
+    });
     scratch.fcnt = fcnt_owned;
     res?;
 
@@ -734,14 +734,16 @@ pub(crate) fn unpack_fact_columns_flat(
 }
 
 fn unpack_fact_body_streams_flat(
-    mut streams: FactStreams<'_>,
-    layout: &AosCellLayout,
-    sp: &mut Span<'_>,
-    fact_flags: u8,
-    fcnt: &[u64],
-    id_to_idx: &[u8; 256],
-    aos_blk: &mut [u8],
-    scratch: &mut DecodeScratch,
+    UnpackFactBodyStreamsFlatArgs {
+        mut streams,
+        layout,
+        sp,
+        fact_flags,
+        fcnt,
+        id_to_idx,
+        aos_blk,
+        scratch,
+    }: UnpackFactBodyStreamsFlatArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     let cd = streams.cd;
     let rows = streams.rows;
@@ -890,18 +892,18 @@ fn unpack_fact_body_streams_flat(
                 )?;
             }
             _ => {
-                if !decode_five_bins_flat(
+                if !decode_five_bins_flat(DecodeFiveBinsFlatArgs {
                     sp,
                     n,
-                    n,
-                    None,
+                    np: n,
+                    present: None,
                     elide_b,
-                    fcnt,
+                    totals: fcnt,
                     aos_blk,
                     csize,
-                    fbins_off,
-                    &mut scratch.tmp,
-                ) {
+                    bins_off: fbins_off,
+                    bv: &mut scratch.tmp,
+                }) {
                     return Err(corrupt("invalid full fact bins subvec"));
                 }
             }

@@ -19,6 +19,7 @@ use sift_abi::agg::{SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_S
 use sift_f2_agg::two_scope::exec::fsum_of_double;
 use sift_pg_base::abi::consts_shared::{SSC_F64, SSC_STR};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
 #[inline]
@@ -103,7 +104,7 @@ pub(super) fn build_par_plan(
     let (sp, p, x) = unsafe { (&*u.spec, &*u.pipe, &*u.x) };
     let max_keys = unsafe {
         crate::c::sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64)
-    } as c_int;
+    } as i32;
     if sp.is_table
         || sp.nparts != 0
         || sp.rows
@@ -115,20 +116,20 @@ pub(super) fn build_par_plan(
         || sp.text_indexoid != 0
         || sp.naggs < 0
         || (sp.naggs == 0 && sp.nkeys == 0)
-        || sp.naggs > SIFT_PAR_WORD_AGGS as c_int
+        || sp.naggs > SIFT_PAR_WORD_AGGS as i32
         || sp.topk != 0
         || sp.nkeys > max_keys
         || x.series.lo > 0
         || x.elem.semi
         || !x.resid.is_null()
         || !x.jexpr.is_null()
-        || x.ndims > SIFT_STAR_MAX_DIMS as c_int
+        || x.ndims > SIFT_STAR_MAX_DIMS as i32
         || !p.rows.is_null()
         || u.ncols > 16
     {
         return None;
     }
-    *sh = unsafe { core::mem::zeroed() };
+    *sh = FromZeros::new_zeroed();
     sh.nk = sp.nkeys;
     let mut plan = UnParPlan {
         nk: sp.nkeys as usize,
@@ -179,7 +180,7 @@ pub(super) fn build_par_plan(
                 plan.dkey[d][k] = src;
             } else {
                 let (_aslot, _ak, ek) = dict_dim_2key(u, d)?;
-                if k as c_int != ek {
+                if k as i32 != ek {
                     return None;
                 }
                 plan.dkey[d][k] = CUnParSrc {
@@ -298,7 +299,7 @@ pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const c_void) -> bool {
             return false;
         }
         let u = &*u_ptr.cast::<CUnRun>();
-        let mut sh: CSiftParWordShape = core::mem::zeroed();
+        let mut sh: CSiftParWordShape = FromZeros::new_zeroed();
         if sift_par_unnest_shape(u.spec, &raw mut sh) {
             return true;
         }
@@ -561,7 +562,7 @@ unsafe fn star_probe_check_multi(
     out_match: *mut u32,
 ) -> bool {
     unsafe {
-        let mut pr: crate::shared::CSiftStarProbe = core::mem::zeroed();
+        let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
         pr.n = n;
         pr.active = active;
         for k in 0..nkeys {

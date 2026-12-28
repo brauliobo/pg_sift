@@ -40,6 +40,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
     fn sift_gran_is_scoped() -> bool;
     fn sift_gran_raise(
@@ -416,7 +417,7 @@ pub unsafe extern "C" fn sift_granule_exc_payload(
     l: *mut u32,
 ) -> *const c_char {
     unsafe {
-        let mut er = core::mem::zeroed::<CExcReader>();
+        let mut er = <CExcReader as FromZeros>::new_zeroed();
         let p = gran_result_out(ptr::null_mut(), ptr::null(), |go| {
             sift_rs_granule_exc_payload_in(v, c, i, &mut er, l, go)
         });
@@ -424,7 +425,6 @@ pub unsafe extern "C" fn sift_granule_exc_payload(
         p
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_granule_visit_wide(
     v: *const CGranuleView,
     c0: c_int,

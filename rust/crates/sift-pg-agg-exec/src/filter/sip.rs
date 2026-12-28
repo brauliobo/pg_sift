@@ -12,7 +12,8 @@ use sift_agg_exec::{
 };
 use sift_ht::hash::{hash_bytes, hash_lenpfx, hash1};
 use sift_ht::sip::{
-    SIP_FLAG_EMPTY, SIP_FLAG_HAS_BLOOM, SIP_FLAG_HAS_EXACT, SIP_FLAG_READY, exact_keys_insert,
+    SIP_FLAG_EMPTY, SIP_FLAG_HAS_BLOOM, SIP_FLAG_HAS_EXACT, SIP_FLAG_READY,
+    SipAdaptFinishGranuleArgs, SipAdaptUpdateBatchArgs, SipProbeGranuleEvalArgs, exact_keys_insert,
     sbbf_insert_words, sbbf_measure_fpr, sbbf_probe_words, sip_adapt_finish_granule,
     sip_adapt_update_batch, sip_blocks_for, sip_budget_for_kb, sip_filter_bits, sip_finalize_flags,
     sip_mask_and_valid, sip_mask_popcount, sip_probe_granule_eval, sip_probe_ints_mask,
@@ -235,17 +236,17 @@ pub unsafe extern "C" fn sift_sip_probe_granule(
         };
         let flags = f.state_flags.load(Ordering::Acquire);
         let blocks = sip_blocks_slice(sip, f.n_blocks);
-        let Some(keep) = sip_probe_granule_eval(
+        let Some(keep) = sip_probe_granule_eval(SipProbeGranuleEvalArgs {
             flags,
-            f.hash_only.load(Ordering::Relaxed),
-            f.min_key.load(Ordering::Relaxed),
-            f.max_key.load(Ordering::Relaxed),
-            &f.exact_keys[..usize::from(f.n_exact)],
+            hash_only: f.hash_only.load(Ordering::Relaxed),
+            min_key: f.min_key.load(Ordering::Relaxed),
+            max_key: f.max_key.load(Ordering::Relaxed),
+            exact_keys: &f.exact_keys[..usize::from(f.n_exact)],
             blocks,
-            f.n_blocks,
+            n_blocks: f.n_blocks,
             zmin,
             zmax,
-        ) else {
+        }) else {
             return true;
         };
         if let Some(s) = st.as_mut() {
@@ -376,20 +377,20 @@ pub unsafe extern "C" fn sift_sip_probe_vec_adapt(
             return rows_in;
         }
         let left = sift_sip_probe_vec(sip, keys, io_mask, &mut st.stats);
-        if sip_adapt_update_batch(
+        if sip_adapt_update_batch(SipAdaptUpdateBatchArgs {
             rows_in,
             left,
-            &mut st.ewma_hit_rate,
-            &mut st.batches_probed,
-            st.reprobing,
-            &mut st.reprobe_in,
-            &mut st.reprobe_out,
-            &mut st.vec_disabled,
-            &mut st.granules_skipped_probe,
-            &mut st.auto_disables,
-            SIP_ADAPT_WARMUP_BATCHES,
-            SIP_DISABLE_HIT_RATE,
-        ) {
+            ewma_hit_rate: &mut st.ewma_hit_rate,
+            batches_probed: &mut st.batches_probed,
+            reprobing: st.reprobing,
+            reprobe_in: &mut st.reprobe_in,
+            reprobe_out: &mut st.reprobe_out,
+            vec_disabled: &mut st.vec_disabled,
+            granules_skipped_probe: &mut st.granules_skipped_probe,
+            auto_disables: &mut st.auto_disables,
+            warmup_batches: SIP_ADAPT_WARMUP_BATCHES,
+            disable_hit_rate: SIP_DISABLE_HIT_RATE,
+        }) {
             set_adapt_op_disabled(st.op, true);
         }
         left
@@ -399,17 +400,17 @@ pub unsafe extern "C" fn sift_sip_adapt_granule_end(ps: *mut CSiftSipProbeState)
     let Some(st) = (unsafe { ps.as_mut() }) else {
         return;
     };
-    if sip_adapt_finish_granule(
-        &mut st.reprobing,
-        &mut st.reprobe_in,
-        &mut st.reprobe_out,
-        &mut st.vec_disabled,
-        &mut st.ewma_hit_rate,
-        &mut st.auto_reenables,
-        &mut st.granules_skipped_probe,
-        SIP_REENABLE_HIT_RATE,
-        SIP_REPROBE_GRANULES,
-    ) {
+    if sip_adapt_finish_granule(SipAdaptFinishGranuleArgs {
+        reprobing: &mut st.reprobing,
+        reprobe_in: &mut st.reprobe_in,
+        reprobe_out: &mut st.reprobe_out,
+        vec_disabled: &mut st.vec_disabled,
+        ewma_hit_rate: &mut st.ewma_hit_rate,
+        auto_reenables: &mut st.auto_reenables,
+        granules_skipped_probe: &mut st.granules_skipped_probe,
+        reenable_hit_rate: SIP_REENABLE_HIT_RATE,
+        reprobe_granules: SIP_REPROBE_GRANULES,
+    }) {
         unsafe { set_adapt_op_disabled(st.op, false) };
     }
 }

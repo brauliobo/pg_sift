@@ -161,9 +161,9 @@ pub unsafe fn vcal_date_to_ts_impl(
             *d.add(i) = cur;
             if !cal_is_special_ts(cur)
                 && !is_valid_timestamp(cur)
-                && (first < 0 || (i as c_int) < first)
+                && (first < 0 || (i as i32) < first)
             {
-                first = i as c_int;
+                first = i as i32;
             }
         }
         first
@@ -229,22 +229,35 @@ pub unsafe fn vcal_date_trunc_impl(
                 let res = dv - back;
                 *d.add(i) = res;
                 if res < CAL_MIN_TS_US && first < 0 {
-                    first = i as c_int;
+                    first = i as i32;
                 }
             }
         }
         first
     }
 }
+#[derive(Debug)]
+pub struct VcalExtractImplArgs {
+    pub out: *mut c_void,
+    pub a: *const c_void,
+    pub is_date: bool,
+    pub n: u16,
+    pub field: c_int,
+    pub zone: *mut ZoneOff,
+    pub chk: *const u64,
+    pub special: *mut u64,
+}
 pub unsafe fn vcal_extract_impl(
-    out: *mut c_void,
-    a: *const c_void,
-    is_date: bool,
-    n: u16,
-    field: c_int,
-    zone: *mut ZoneOff,
-    chk: *const u64,
-    special: *mut u64,
+    VcalExtractImplArgs {
+        out,
+        a,
+        is_date,
+        n,
+        field,
+        zone,
+        chk,
+        special,
+    }: VcalExtractImplArgs,
 ) {
     unsafe {
         if !is_date && !zone.is_null() {

@@ -389,17 +389,30 @@ pub const fn f1_in_kind_backoff(
             )
 }
 
+#[derive(Debug)]
+pub struct EvalRequestWorkerArgs {
+    pub now_us: i64,
+    pub maint_requested_at: i64,
+    pub meta_flags: u32,
+    pub naptime_ms: i64,
+    pub stays: bool,
+    pub p0: bool,
+    pub backoff_limit_ms: i64,
+    pub index_out: bool,
+}
 /// Evaluates whether `sift_maint_request_worker` should start a worker or schedule a retry.
 /// Returns `(should_start, retry_at_us)` (`retry_at_us == 0` if no retry should be scheduled).
 pub const fn eval_request_worker(
-    now_us: i64,
-    maint_requested_at: i64,
-    meta_flags: u32,
-    naptime_ms: i64,
-    stays: bool,
-    p0: bool,
-    backoff_limit_ms: i64,
-    index_out: bool,
+    EvalRequestWorkerArgs {
+        now_us,
+        maint_requested_at,
+        meta_flags,
+        naptime_ms,
+        stays,
+        p0,
+        backoff_limit_ms,
+        index_out,
+    }: EvalRequestWorkerArgs,
 ) -> (bool, i64) {
     let backed_off = if stays || p0 {
         f1_in_kind_backoff(

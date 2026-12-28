@@ -418,16 +418,16 @@ fn emit_spilled(
             let mut pay_ptr = ptr::null();
             let mut pay_len: usize = 0;
             let mut got = false;
-            let st = pg_merge_sort_next(
-                m.pg_ctx,
-                m.has_key,
-                &mut k,
-                &mut mo,
-                &mut pay_ptr,
-                &mut pay_len,
-                &mut got,
+            let st = pg_merge_sort_next(PgMergeSortNextArgs {
+                ptr: m.pg_ctx,
+                has_key: m.has_key,
+                key_out: &mut k,
+                mo_out: &mut mo,
+                pay_out: &mut pay_ptr,
+                pay_len: &mut pay_len,
+                got_out: &mut got,
                 err,
-            );
+            });
             if st != SiftStatus::Ok {
                 if have {
                     crate::f2::scope::exec::run::pg::scube_free(&mut cube);
@@ -525,9 +525,16 @@ fn emit_spilled(
                 continue;
             }
             if have {
-                let st = pg_merge_emit_cb(
-                    emit_fn, arg, cur_key, cur_month, &mut cube, nkeys_out, cur_nkeys, err,
-                );
+                let st = pg_merge_emit_cb(PgMergeEmitCbArgs {
+                    emit_fn,
+                    arg,
+                    key: cur_key,
+                    month: cur_month,
+                    cube: &mut cube,
+                    nkeys_out,
+                    nkeys: cur_nkeys,
+                    err,
+                });
                 pg_merge_reset_grp(m.pg_ctx);
                 if st != SiftStatus::Ok {
                     crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
@@ -551,9 +558,16 @@ fn emit_spilled(
             have = true;
         }
         if have {
-            let st = pg_merge_emit_cb(
-                emit_fn, arg, cur_key, cur_month, &mut cube, nkeys_out, cur_nkeys, err,
-            );
+            let st = pg_merge_emit_cb(PgMergeEmitCbArgs {
+                emit_fn,
+                arg,
+                key: cur_key,
+                month: cur_month,
+                cube: &mut cube,
+                nkeys_out,
+                nkeys: cur_nkeys,
+                err,
+            });
             crate::try_status!(st);
         }
         SiftStatus::Ok
@@ -667,16 +681,16 @@ fn emit_in_memory(
                     return st;
                 }
             }
-            let st = pg_merge_emit_cb(
+            let st = pg_merge_emit_cb(PgMergeEmitCbArgs {
                 emit_fn,
                 arg,
-                first.key,
-                first.month,
-                &mut cube,
+                key: first.key,
+                month: first.month,
+                cube: &mut cube,
                 nkeys_out,
                 nkeys,
                 err,
-            );
+            });
             crate::try_status!(st);
         }
         SiftStatus::Ok

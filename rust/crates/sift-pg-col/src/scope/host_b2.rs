@@ -13,7 +13,7 @@ use crate::host::table::{sift_rs_col_build_rel, sift_rs_col_drain_writers};
 use crate::host::types::SiftConnTagsC;
 use crate::leaves::access;
 use crate::pg_prim::{sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_ereport_msg};
-use crate::scope::decl::sift_rs_scope_path_index;
+use crate::scope::decl::{SiftRsScopePathIndexArgs, sift_rs_scope_path_index};
 use crate::scope::declaration::read_spec;
 use crate::scope::journal_helpers::{
     ACCESS_EXCLUSIVE_LOCK, NOTICE_ELEVEL, SHARE_ROW_EXCLUSIVE_LOCK, SIFT_SEG_SCOPE, cstr_lossy,
@@ -65,37 +65,51 @@ pub(super) unsafe fn specs_info(
     }
     SiftStatus::Ok
 }
+pub(super) struct ResolveHopArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(super) arg_heap: *mut c_void,
+    pub(super) arg_index: *mut c_void,
+    pub(super) arg_scope: i64,
+    pub(super) arg_hop: i64,
+    pub(super) out_relation: &'a0 mut *mut c_void,
+    pub(super) out_btree: &'a1 mut u64,
+    pub(super) out_journal: &'a2 mut u64,
+    pub(super) out_member: &'a3 mut i64,
+    pub(super) out_key: &'a4 mut i64,
+    pub(super) eb: &'a5 mut SiftErrBuf,
+}
 pub(super) unsafe fn resolve_hop(
-    arg_heap: *mut c_void,
-    arg_index: *mut c_void,
-    arg_scope: i64,
-    arg_hop: i64,
-    out_relation: &mut *mut c_void,
-    out_btree: &mut u64,
-    out_journal: &mut u64,
-    out_member: &mut i64,
-    out_key: &mut i64,
-    eb: &mut SiftErrBuf,
+    ResolveHopArgs {
+        arg_heap,
+        arg_index,
+        arg_scope,
+        arg_hop,
+        out_relation,
+        out_btree,
+        out_journal,
+        out_member,
+        out_key,
+        eb,
+    }: ResolveHopArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let (heap, idx) = (arg_heap, arg_index);
     let (mut count, mut spec_ptr) = (0, ptr::null_mut());
     crate::try_status!(unsafe {
         ffi::sift_sc_spec(idx.cast(), arg_scope as i32, &mut count, &mut spec_ptr, eb)
     });
-    let j = arg_hop as c_int;
+    let j = arg_hop as i32;
     let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
     crate::try_status!(unsafe {
         crate::guard::run_ffi(eb, || {
-            sift_rs_scope_path_index(
-                heap.cast(),
-                idx.cast(),
-                spec_ptr,
-                j,
-                &mut rel,
-                &mut a,
-                &mut b,
-                &mut bt,
-            )
+            sift_rs_scope_path_index(SiftRsScopePathIndexArgs {
+                heap: heap.cast(),
+                index: idx.cast(),
+                spec: spec_ptr,
+                path: j,
+                rel_out: &mut rel,
+                a_out: &mut a,
+                b_out: &mut b,
+                bt_out: &mut bt,
+            })
         })
     });
     let mut jrnl = 0u32;
@@ -186,16 +200,29 @@ pub(super) unsafe fn stale_close(arg_heap: *mut c_void, arg_snap: *mut c_void) {
         ffi::sift_sc_release_snapshot(arg_snap.cast());
     }
 }
+pub(super) struct DirSummaryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(super) arg_index: *mut c_void,
+    pub(super) arg_count: i64,
+    pub(super) arg_mask: u64,
+    pub(super) out_paid: &'a0 mut u64,
+    pub(super) out_rows: &'a1 mut u64,
+    pub(super) out_entries: &'a2 mut u64,
+    pub(super) out_columns: &'a3 mut f64,
+    pub(super) out_stored: &'a4 mut bool,
+    pub(super) eb: &'a5 mut SiftErrBuf,
+}
 pub(super) unsafe fn dir_summary(
-    arg_index: *mut c_void,
-    arg_count: i64,
-    arg_mask: u64,
-    out_paid: &mut u64,
-    out_rows: &mut u64,
-    out_entries: &mut u64,
-    out_columns: &mut f64,
-    out_stored: &mut bool,
-    eb: &mut SiftErrBuf,
+    DirSummaryArgs {
+        arg_index,
+        arg_count,
+        arg_mask,
+        out_paid,
+        out_rows,
+        out_entries,
+        out_columns,
+        out_stored,
+        eb,
+    }: DirSummaryArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (idx, nsc, mask) = (arg_index, arg_count as i32, arg_mask);
@@ -495,19 +522,35 @@ pub(super) unsafe fn journal_rel_index_list(
         *out_count = lc_i1 as u64;
     })
 }
+pub(super) struct JournalCandCheckArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(super) arg_oid: u64,
+    pub(super) arg_btree: u64,
+    pub(super) arg_member: i64,
+    pub(super) arg_key: i64,
+    pub(super) arg_pending: bool,
+    pub(super) arg_have_pred: bool,
+    pub(super) arg_pred: *mut c_void,
+    pub(super) out_loaded: &'a0 mut bool,
+    pub(super) out_predicate: &'a1 mut *mut c_void,
+    pub(super) out_index: &'a2 mut *mut c_void,
+    pub(super) out_valid: &'a3 mut bool,
+    pub(super) eb: &'a4 mut SiftErrBuf,
+}
 pub(super) unsafe fn journal_cand_check(
-    arg_oid: u64,
-    arg_btree: u64,
-    arg_member: i64,
-    arg_key: i64,
-    arg_pending: bool,
-    arg_have_pred: bool,
-    arg_pred: *mut c_void,
-    out_loaded: &mut bool,
-    out_predicate: &mut *mut c_void,
-    out_index: &mut *mut c_void,
-    out_valid: &mut bool,
-    eb: &mut SiftErrBuf,
+    JournalCandCheckArgs {
+        arg_oid,
+        arg_btree,
+        arg_member,
+        arg_key,
+        arg_pending,
+        arg_have_pred,
+        arg_pred,
+        out_loaded,
+        out_predicate,
+        out_index,
+        out_valid,
+        eb,
+    }: JournalCandCheckArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut idx = ptr::null_mut();
     crate::try_status!(unsafe {

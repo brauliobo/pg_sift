@@ -32,20 +32,33 @@ pub const fn range_type_for_type(typid: u32) -> u32 {
     }
 }
 
+#[derive(Debug)]
+pub struct ConstRangeIsEmptyArgs {
+    pub key_type: u32,
+    pub has_lo: bool,
+    pub lo_inc: bool,
+    pub lo_val: i64,
+    pub has_hi: bool,
+    pub hi_inc: bool,
+    pub hi_val: i64,
+    pub cmp_result: i32,
+}
 /// Evaluates whether a finite lower/upper range bound pair represents an empty range.
 ///
 /// For `DATE`, `INT4`, and `INT8`, discrete canonicalization is applied with exact
 /// `i128` arithmetic; for other types, `cmp_result` (result of type comparator on
 /// `(lower, upper)`) decides emptiness.
 pub const fn const_range_is_empty(
-    key_type: u32,
-    has_lo: bool,
-    lo_inc: bool,
-    lo_val: i64,
-    has_hi: bool,
-    hi_inc: bool,
-    hi_val: i64,
-    cmp_result: i32,
+    ConstRangeIsEmptyArgs {
+        key_type,
+        has_lo,
+        lo_inc,
+        lo_val,
+        has_hi,
+        hi_inc,
+        hi_val,
+        cmp_result,
+    }: ConstRangeIsEmptyArgs,
 ) -> bool {
     if !has_lo || !has_hi {
         return false;

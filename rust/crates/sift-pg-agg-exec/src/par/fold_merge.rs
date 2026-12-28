@@ -50,6 +50,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
 use sift_agg_vexpr::pipe::mode_preserves_dim;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink) {
     unsafe {
         pwt_pg_entry(|| {
@@ -184,7 +185,8 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                         }
                         let (kb, klen): (*const u8, usize) = if dk {
                             let mut ky = [0i64; SIFT_AGG_MAX_KEYS];
-                            let mut st: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = core::mem::zeroed();
+                            let mut st: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] =
+                                FromZeros::new_zeroed();
                             let mut nl = 0u64;
                             group_slot_keys(
                                 g.cast(),
@@ -781,7 +783,7 @@ pub unsafe extern "C" fn sift_agg_par_local_group(loc: *mut c_void) -> *mut CSif
 pub unsafe fn sift_agg_par_merge_group(r: *mut CSiftAggParRun, g: *mut CSiftAggGroup) {
     unsafe {
         pwt_pg_entry(|| {
-            let mut into: CParLocal = core::mem::zeroed();
+            let mut into: CParLocal = FromZeros::new_zeroed();
             into.env = (*(*r).eng).env.cast();
             into.g = g;
             for s in 0..((*g).nsets as usize) {

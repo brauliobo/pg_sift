@@ -1,6 +1,7 @@
 use super::run_writer::em_close_runs;
 use super::spill::{EmSink, em_merge, em_write_run};
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_em_get(
     a: *mut SiftEntityMonthAccC,
     mut k: EmKeyC,
@@ -350,16 +351,29 @@ unsafe fn fold_rows(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftRsF2aEmFoldGranuleArgs<'a0> {
+    pub(crate) a: *mut SiftEntityMonthAccC,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) gidx: u32,
+    pub(crate) h: *const SiftScopeGranHeadC,
+    pub(crate) gc: *const SiftScopeGranCubeC,
+    pub(crate) by_month: bool,
+    pub(crate) is_excl: u8,
+    pub(crate) used_rows_out: &'a0 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
-    a: *mut SiftEntityMonthAccC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    gidx: u32,
-    h: *const SiftScopeGranHeadC,
-    mut gc: *const SiftScopeGranCubeC,
-    by_month: bool,
-    is_excl: u8,
-    used_rows_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aEmFoldGranuleArgs {
+        a,
+        src,
+        gidx,
+        h,
+        mut gc,
+        by_month,
+        is_excl,
+        used_rows_out,
+        err,
+    }: SiftRsF2aEmFoldGranuleArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *used_rows_out = false;
@@ -375,15 +389,15 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
                 Err(st) => return st,
             }
         }
-        let mut own = MaybeUninit::<SiftScopeGranCubeC>::zeroed();
+        let mut own: SiftScopeGranCubeC = FromZeros::new_zeroed();
         if gc.is_null() {
             crate::try_status!(sift_f2a_gran_source_cube_direct(
                 src,
                 gidx,
-                own.as_mut_ptr(),
+                &raw mut own,
                 err
             ));
-            gc = own.as_ptr();
+            gc = &raw const own;
         }
         let gcr = &*gc;
         if by_month && !gcr.months.is_null() {
@@ -471,9 +485,9 @@ pub unsafe fn sift_rs_f2a_em_finish(
             em_release_dims(ar, false);
             ar.n = 0;
         }
-        let mut eo = MaybeUninit::<EmOutC>::zeroed();
-        crate::try_status!(sift_rs_f2a_em_out_init(eo.as_mut_ptr(), out, err));
-        let eo = eo.assume_init_mut();
+        let mut eo: EmOutC = FromZeros::new_zeroed();
+        crate::try_status!(sift_rs_f2a_em_out_init(&raw mut eo, out, err));
+        let eo = &mut eo;
         let (max_entries, abort_flag, mut ok) = (ar.max_entries, ar.abort_flag, true);
         let mut status = em_merge(
             a,

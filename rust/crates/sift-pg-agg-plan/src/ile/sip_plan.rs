@@ -277,7 +277,7 @@ fn sip_path(
         && g.max_parallel_workers_per_gather > 0
         && rel_par_ok_impl(reloid, is_table)?
     {
-        let nw = leaf::parallel_workers(rel, u64::from(rel_pages))? as i64 as c_int;
+        let nw = leaf::parallel_workers(rel, u64::from(rel_pages))? as i64 as i32;
         if nw > 0 {
             let div = sift_rs_sip_par_div(nw, g.parallel_leader_participation);
             let par_tot = open + dim_cost + (total - dim_cost - open) / div;
@@ -719,7 +719,7 @@ pub fn sip_add_key_col_impl(inp: *mut SiftAggInputC, v: *const c_void) -> Result
         0,
         ptr::null_mut(),
         ptr::null_mut(),
-    )? as i64 as c_int)
+    )? as i64 as i32)
 }
 pub fn sip_covered_impl(
     inp: *mut SiftAggInputC,

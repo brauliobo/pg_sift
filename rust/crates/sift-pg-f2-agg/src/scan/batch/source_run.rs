@@ -2,10 +2,10 @@ use super::bridge::{agg_in_vec, morsel_next_impl};
 use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::scan::fill::pg_scan::{
-    pg_list_len, pg_list_nth, sift_host_pg_mcxt_reset, sift_pg_src_store_op,
+    SiftPgSrcStoreOpArgs, pg_list_len, pg_list_nth, sift_host_pg_mcxt_reset, sift_pg_src_store_op,
 };
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
-use crate::source::datum_sink::sift_r3_rs_f2_table_datum;
+use crate::source::datum_sink::{SiftR3RsF2TableDatumArgs, sift_r3_rs_f2_table_datum};
 use crate::source::pred::CColView;
 use crate::stats::colstat::sift_agg_vet_f2_row;
 use core::ffi::{c_char, c_int, c_void};
@@ -65,9 +65,11 @@ unsafe fn cursor_advance(c: *mut Cursor, err: &mut SiftErrBuf) -> bool {
                 ptr::addr_of_mut!((*c).b).cast(),
                 0,
                 0,
-                ptr::null(),
-                ptr::null_mut(),
-                err,
+                SiftPgSrcStoreOpArgs {
+                    sink: ptr::null(),
+                    sink_arg: ptr::null_mut(),
+                    err,
+                },
             )
             .is_null();
             if err_failed(err) || !more {
@@ -177,7 +179,7 @@ unsafe fn cursor_start(s: *mut JoinSrc, part: *mut c_void, err: &mut SiftErrBuf)
 }
 unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
     unsafe {
-        let cur_len = pg_list_len((*s).run.cast()) as c_int;
+        let cur_len = pg_list_len((*s).run.cast()) as i32;
         if (*s).next_part == cur_len {
             let _ = sift_host_pg_mcxt_reset((*s).run_cx, err);
             return_on_error!(err, false);
@@ -188,9 +190,11 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
                 ptr::null_mut(),
                 0,
                 0,
-                ptr::null(),
-                ptr::null_mut(),
-                &mut *err,
+                SiftPgSrcStoreOpArgs {
+                    sink: ptr::null(),
+                    sink_arg: ptr::null_mut(),
+                    err: &mut *err,
+                },
             );
             return_on_error!(err, false);
             (*s).next_part = 0;
@@ -206,7 +210,7 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
                 return false;
             }
         }
-        let rlen = pg_list_len((*s).run.cast()) as c_int;
+        let rlen = pg_list_len((*s).run.cast()) as i32;
         loop {
             let idx = (*s).next_part;
             (*s).next_part += 1;
@@ -258,18 +262,18 @@ unsafe fn put_col(
         if ic.r#type == SVEC_DATUM {
             let (mut d, mut ok) = (0usize, false);
             let defs = (*(*(*s).store).schema).cols.cast::<SiftColDef>();
-            let _ = sift_r3_rs_f2_table_datum(
-                defs.add(leaf),
-                ic.typid,
-                (*s).typlen[i],
-                (*s).bare[i],
+            let _ = sift_r3_rs_f2_table_datum(SiftR3RsF2TableDatumArgs {
+                def: defs.add(leaf),
+                typid: ic.typid,
+                typlen: (*s).typlen[i],
+                bare: (*s).bare[i],
                 cv,
-                r as c_int,
-                (*o).cx,
-                &mut d,
-                &mut ok,
-                &mut *err,
-            );
+                r: r as i32,
+                cx: (*o).cx,
+                d_out: &mut d,
+                out: &mut ok,
+                err: &mut *err,
+            });
             return_on_error!(err);
             if ok {
                 *(*o).valid[i].add(n >> 6) |= 1u64 << (n & 63);
@@ -288,9 +292,11 @@ unsafe fn put_col(
                     ptr::null_mut(),
                     0,
                     0,
-                    ptr::null(),
-                    ptr::null_mut(),
-                    &mut *err,
+                    SiftPgSrcStoreOpArgs {
+                        sink: ptr::null(),
+                        sink_arg: ptr::null_mut(),
+                        err: &mut *err,
+                    },
                 );
                 return;
             }
@@ -427,7 +433,7 @@ pub(super) unsafe fn batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int 
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
             finish_out_vec(s, i, n);
         }
-        n as c_int
+        n as i32
     }
 }
 unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
@@ -461,7 +467,7 @@ unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
                 *(*s).par_tag.add(n) = *(*b).tid.add(r);
                 n += 1;
             }
-            (*s).par_nrows = n as c_int;
+            (*s).par_nrows = n as i32;
             (*s).par_pos = 0;
             SiftStatus::Ok
         });
@@ -486,9 +492,11 @@ pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_
                 pref.cast_mut().cast(),
                 g,
                 1,
-                par_gran_sink_cb as *const c_void,
-                s.cast(),
-                &mut *err,
+                SiftPgSrcStoreOpArgs {
+                    sink: par_gran_sink_cb as *const c_void,
+                    sink_arg: s.cast(),
+                    err: &mut *err,
+                },
             );
             return_on_error!(err, 0);
         }
@@ -538,7 +546,7 @@ pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_
             );
         }
         ptr::copy_nonoverlapping((*s).par_tag.add(p0), (*s).tag.as_mut_ptr(), n);
-        (*s).par_pos += n as c_int;
-        n as c_int
+        (*s).par_pos += n as i32;
+        n as i32
     }
 }

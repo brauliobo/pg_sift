@@ -136,16 +136,16 @@ pub unsafe fn sift_rs_group_tlht_next(
             *acc_out = ptr::null();
             return SiftStatus::Ok;
         }
-        crate::try_status!(sift_rs_group_key_datums(
+        crate::try_status!(sift_rs_group_key_datums(SiftRsGroupKeyDatumsArgs {
             g,
             set,
-            bht,
-            &*s,
+            ht: bht,
+            s: &*s,
             values,
             isnull,
-            AGG_KEYS_ALL,
+            want: AGG_KEYS_ALL,
             err
-        ));
+        }));
         *acc_out = sift_ht_ext_ptr(bht, s).cast();
         SiftStatus::Ok
     }
@@ -384,15 +384,28 @@ pub unsafe fn sift_rs_group_fold_rec(
         st
     }
 }
+#[derive(Debug)]
+pub struct SiftRsGroupKeyDatumsArgs<'a0, 'a1> {
+    pub g: *const CSiftAggGroup,
+    pub set: *const CAggSet,
+    pub ht: *const CSiftSaltedHT,
+    pub s: &'a0 CSiftAggSlot64,
+    pub values: *mut u64,
+    pub isnull: *mut bool,
+    pub want: u32,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_group_key_datums(
-    g: *const CSiftAggGroup,
-    set: *const CAggSet,
-    ht: *const CSiftSaltedHT,
-    s: &CSiftAggSlot64,
-    values: *mut u64,
-    isnull: *mut bool,
-    want: u32,
-    err: &mut SiftErrBuf,
+    SiftRsGroupKeyDatumsArgs {
+        g,
+        set,
+        ht,
+        s,
+        values,
+        isnull,
+        want,
+        err,
+    }: SiftRsGroupKeyDatumsArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::common::status(

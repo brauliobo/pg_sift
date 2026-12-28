@@ -7,12 +7,13 @@ use crate::engine::cube_sinks::{
     CubeVerdictCtx, RollupState, cube_zone_verdict_cb, hist_merge_dist, presence_merge_dist,
 };
 use crate::engine::preagg_eval::{
-    SiftCubeAggMetaC, sift_rs_eng_cube_bind_hist, sift_rs_eng_cube_seg_leaf,
-    sift_rs_eng_cube_unit_verdict,
+    SiftCubeAggMetaC, SiftRsEngCubeBindHistArgs, SiftRsEngCubeUnitVerdictArgs,
+    sift_rs_eng_cube_bind_hist, sift_rs_eng_cube_seg_leaf, sift_rs_eng_cube_unit_verdict,
 };
 use crate::engine::preagg_orch::{
-    AggAccC, CubeAggFlatC, SiftF1PredC, SiftSrcHistC, SiftStrViewC, sift_rs_eng_cube_cal_keep,
-    sift_rs_eng_cube_fold_loop, sift_rs_eng_cube_global_acc, sift_rs_f1_pred_passes,
+    AggAccC, CubeAggFlatC, SiftF1PredC, SiftRsEngCubeFoldLoopArgs, SiftSrcHistC, SiftStrViewC,
+    sift_rs_eng_cube_cal_keep, sift_rs_eng_cube_fold_loop, sift_rs_eng_cube_global_acc,
+    sift_rs_f1_pred_passes,
 };
 use crate::engine::{SF1V_NONE, SF1V_SOME, SIFT_CAL_DAY};
 use crate::leaf::helpers::create_context;
@@ -183,17 +184,17 @@ impl CubeState {
             err: None,
         };
         let v = unsafe {
-            sift_rs_eng_cube_unit_verdict(
-                opt_slice(kinds.as_ptr(), (self.preds.len() as c_int).max(0) as usize),
-                opt_slice(leaves.as_ptr(), (self.preds.len() as c_int).max(0) as usize),
-                self.preds.len() as c_int,
-                self.hist_leaf,
-                Some(cube_zone_verdict_cb),
-                (&raw mut ctx).cast(),
-                except,
-                alone,
-                &mut self.by_group,
-            )
+            sift_rs_eng_cube_unit_verdict(SiftRsEngCubeUnitVerdictArgs {
+                kinds: opt_slice(kinds.as_ptr(), (self.preds.len() as i32).max(0) as usize),
+                leaves: opt_slice(leaves.as_ptr(), (self.preds.len() as i32).max(0) as usize),
+                n: self.preds.len() as i32,
+                hist_leaf: self.hist_leaf,
+                verdict_cb: Some(cube_zone_verdict_cb),
+                arg: (&raw mut ctx).cast(),
+                except_out: except,
+                alone_out: alone,
+                by_group_out: &mut self.by_group,
+            })
         };
         if let Some(e) = ctx.err {
             return Err(e);
@@ -250,7 +251,16 @@ impl CubeState {
         let is_text = self.agg_text[j];
         let empty_need = SiftSrcRollupNeedC::default();
         let ok = host_out(false, |output, err| unsafe {
-            sift_cpg_f1rd_unit_hist(rd, src, unit, leaf, &empty_need, h, output, err)
+            sift_cpg_f1rd_unit_hist(SiftCpgF1rdUnitHistArgs {
+                rd,
+                src,
+                u: unit,
+                dim: leaf,
+                need: &empty_need,
+                h,
+                out: output,
+                eb: err,
+            })
         })?;
         if ok {
             return Ok(!is_text || !h.dict.is_null());
@@ -283,7 +293,7 @@ impl CubeState {
                 let buf = self.kdata.as_mut_ptr().cast();
                 hist_merge_dist(
                     self.group,
-                    j as c_int,
+                    j as i32,
                     &h,
                     self.agg_text[j],
                     buf,
@@ -292,7 +302,7 @@ impl CubeState {
                 )?;
             } else if do_merge {
                 let buf = self.kdata.as_mut_ptr().cast();
-                presence_merge_dist(self.group, j as c_int, &p, buf)?;
+                presence_merge_dist(self.group, j as i32, &p, buf)?;
             }
         }
         Ok(true)
@@ -360,7 +370,7 @@ impl CubeState {
                     let buf = self.kdata.as_mut_ptr().cast();
                     hist_merge_dist(
                         self.group,
-                        j as c_int,
+                        j as i32,
                         &h,
                         self.agg_text[j],
                         buf,
@@ -395,18 +405,18 @@ impl CubeState {
             hmm[m] = !h.min[m].is_null() && !h.max[m].is_null();
         }
         let ok = unsafe {
-            sift_rs_eng_cube_bind_hist(
-                opt_slice(metas.as_ptr(), (self.aggs.len() as c_int).max(0) as usize),
-                self.aggs.len() as c_int,
-                self.key_leaf[0],
-                self.hist_leaf,
-                opt_slice(h.meas.as_ptr(), h.nmeas.max(0) as usize),
-                opt_slice(hs.as_ptr(), h.nmeas.max(0) as usize),
-                opt_slice(hsf.as_ptr(), h.nmeas.max(0) as usize),
-                opt_slice(hmm.as_ptr(), h.nmeas.max(0) as usize),
-                h.nmeas,
-                slots.as_mut_ptr(),
-            )
+            sift_rs_eng_cube_bind_hist(SiftRsEngCubeBindHistArgs {
+                aggs: opt_slice(metas.as_ptr(), (self.aggs.len() as i32).max(0) as usize),
+                naggs: self.aggs.len() as i32,
+                key_leaf0: self.key_leaf[0],
+                hist_leaf: self.hist_leaf,
+                hist_meas: opt_slice(h.meas.as_ptr(), h.nmeas.max(0) as usize),
+                has_sum: opt_slice(hs.as_ptr(), h.nmeas.max(0) as usize),
+                has_sumf: opt_slice(hsf.as_ptr(), h.nmeas.max(0) as usize),
+                has_minmax: opt_slice(hmm.as_ptr(), h.nmeas.max(0) as usize),
+                nmeas: h.nmeas,
+                slots_out: slots.as_mut_ptr(),
+            })
         };
         if ok {
             for (j, a) in self.aggs.iter_mut().enumerate() {
@@ -421,9 +431,9 @@ impl CubeState {
         v.data = self.kdata.as_mut_ptr().cast();
         v.dense = true;
         v.r#type = if self.key_text[0] {
-            SVEC_STRVIEW as c_int
+            SVEC_STRVIEW as i32
         } else {
-            SVEC_I64 as c_int
+            SVEC_I64 as i32
         };
         v.all_valid = !has_null;
         v.valid = if has_null {
@@ -487,18 +497,18 @@ impl CubeState {
             err: None,
         };
         let ok = unsafe {
-            sift_rs_eng_cube_fold_loop(
-                self.aggs.as_ptr(),
-                self.aggs.len() as c_int,
+            sift_rs_eng_cube_fold_loop(SiftRsEngCubeFoldLoopArgs {
+                aggs: self.aggs.as_ptr(),
+                naggs: self.aggs.len() as i32,
                 h,
-                sift_f1_pred_cbs_ptr(),
-                self.acc.as_mut_ptr(),
-                SIFT_VEC_LEN as u32,
+                cbs: sift_f1_pred_cbs_ptr(),
+                acc: self.acc.as_mut_ptr(),
+                vec_len: SIFT_VEC_LEN as u32,
                 kept_cb,
-                put_cb,
+                put_key_cb: put_cb,
                 flush_cb,
-                (&raw mut ctx).cast(),
-            )
+                ctx: (&raw mut ctx).cast(),
+            })
         };
         if let Some(e) = ctx.err {
             return Err(e);
@@ -537,7 +547,7 @@ impl CubeState {
                 let buf = self.kdata.as_mut_ptr().cast();
                 hist_merge_dist(
                     self.group,
-                    j as c_int,
+                    j as i32,
                     h,
                     self.key_text[0],
                     buf,
@@ -563,29 +573,29 @@ impl CubeState {
     ) -> Result<bool, SiftError> {
         let mut h = zero_hist();
         let mut ok = host_out(false, |output, err| unsafe {
-            sift_cpg_f1rd_unit_hist(
+            sift_cpg_f1rd_unit_hist(SiftCpgF1rdUnitHistArgs {
                 rd,
                 src,
-                unit,
-                self.hist_leaf,
-                &self.need,
-                &mut h,
-                output,
-                err,
-            )
+                u: unit,
+                dim: self.hist_leaf,
+                need: &self.need,
+                h: &mut h,
+                out: output,
+                eb: err,
+            })
         })?;
         if !ok && self.cal_type != 0 {
             let cok = host_out(false, |output, err| unsafe {
-                sift_cpg_f1rd_unit_hist(
+                sift_cpg_f1rd_unit_hist(SiftCpgF1rdUnitHistArgs {
                     rd,
                     src,
-                    unit,
-                    SIFT_SRC_CAL + self.hist_leaf,
-                    &self.need,
-                    &mut h,
-                    output,
-                    err,
-                )
+                    u: unit,
+                    dim: SIFT_SRC_CAL + self.hist_leaf,
+                    need: &self.need,
+                    h: &mut h,
+                    out: output,
+                    eb: err,
+                })
             })?;
             if cok {
                 let kfit = if !self.cal_key.is_null() {
@@ -598,7 +608,7 @@ impl CubeState {
                         sift_rs_eng_cube_cal_keep(
                             &h,
                             self.preds.as_ptr(),
-                            self.preds.len() as c_int,
+                            self.preds.len() as i32,
                             self.hist_leaf,
                             self.cal_type,
                             sift_f1_pred_cbs_ptr(),
@@ -788,7 +798,7 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
                 need.meas[m].leaf = g.leaf;
                 need.meas[m].sums |= kind == SAGG_SUM || kind == SAGG_AVG;
                 need.meas[m].minmax |= kind == SAGG_MIN || kind == SAGG_MAX || g.linear;
-                need.nmeas = need.nmeas.max((m + 1) as c_int);
+                need.nmeas = need.nmeas.max((m + 1) as i32);
             }
         }
         let ffl = aggs.iter().find(|g| g.nf > 0).map_or(-1, |g| (*g.f).leaf);
@@ -920,7 +930,7 @@ pub(crate) unsafe fn sift_rs_f1_cube_seg_leaf(sink: *const c_void) -> c_int {
         sift_rs_eng_cube_seg_leaf(
             c.hist_leaf,
             c.hist_text,
-            c.nkeys as c_int,
+            c.nkeys as i32,
             !c.cal_key.is_null(),
             c.dist_leaf,
             &pl,

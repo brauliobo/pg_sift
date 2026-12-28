@@ -105,7 +105,33 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_stats_index_advice: crate::agg::plan::group::root::sift_rs_stats_index_advice,
     #[cfg(feature = "host-pg")]
-    sift_rs_stats_miss_get: crate::agg::plan::group::root::sift_rs_stats_miss_get,
+    sift_rs_stats_miss_get: |idx,
+                             rel_out,
+                             table_out,
+                             fixable_out,
+                             index_only_out,
+                             scans_out,
+                             units_out,
+                             slug_buf,
+                             slug_cap,
+                             advice_buf,
+                             advice_cap| unsafe {
+        crate::agg::plan::group::root::sift_rs_stats_miss_get(
+            crate::agg::plan::group::root::SiftRsStatsMissGetArgs {
+                idx,
+                rel_out,
+                table_out,
+                fixable_out,
+                index_only_out,
+                scans_out,
+                units_out,
+                slug_buf,
+                slug_cap,
+                advice_buf,
+                advice_cap,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_stats_misses_count: crate::agg::plan::group::root::sift_rs_stats_misses_count,
     #[cfg(feature = "host-pg")]

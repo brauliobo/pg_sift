@@ -12,6 +12,7 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_abi::PgNode;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::pg::{
@@ -111,16 +112,16 @@ fn pgexpr_item_at(s: &CSiftAggSpec, at: c_int, out: &mut CSiftAggPgItem) -> Resu
     out.restype = ast::list_int(ints.cast(), 0)? as u32;
     let ilen = pg_fields::length(ints.cast_const()) as i64;
     let nin = ((ilen - 1) / SIFT_AGG_PGX_INTS).max(0) as usize;
-    out.nin = nin as c_int;
+    out.nin = nin as i32;
     for i in 0..nin {
         let p = 1 + SIFT_AGG_PGX_INTS * (i as i64);
         // SAFETY: zero-init `CSiftAggCol`.
         let mut c = CSiftAggCol::default();
-        c.attno = ast::list_int(ints.cast(), p)? as c_int;
+        c.attno = ast::list_int(ints.cast(), p)? as i32;
         c.typid = ast::list_int(ints.cast(), p + 1)? as u32;
-        c.scale = ast::list_int(ints.cast(), p + 2)? as c_int;
+        c.scale = ast::list_int(ints.cast(), p + 2)? as i32;
         c.src = ast::list_int(ints.cast(), p + 3)? as u32;
-        c.slot = ast::list_int(ints.cast(), p + 4)? as c_int;
+        c.slot = ast::list_int(ints.cast(), p + 4)? as i32;
         out.col[i] = c;
     }
     Ok(())
@@ -128,8 +129,8 @@ fn pgexpr_item_at(s: &CSiftAggSpec, at: c_int, out: &mut CSiftAggPgItem) -> Resu
 
 fn pgexpr_vec_type(s: &CSiftAggSpec, d: &CSiftAggDerive) -> Result<u32, SiftError> {
     // SAFETY: zero-init `CSiftAggPgItem`.
-    let mut it: CSiftAggPgItem = unsafe { core::mem::zeroed() };
-    pgexpr_item_at(s, d.aux as c_int, &mut it)?;
+    let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
+    pgexpr_item_at(s, d.aux as i32, &mut it)?;
     let info = ast::type_native(u64::from(it.restype))?;
     Ok(if info.0 != 0 {
         info.1 as u32
@@ -143,8 +144,8 @@ fn pgexpr_sourceless(s: &CSiftAggSpec, d: &CSiftAggDerive) -> Result<bool, SiftE
         return Ok(false);
     }
     // SAFETY: zero-init `CSiftAggPgItem`.
-    let mut it: CSiftAggPgItem = unsafe { core::mem::zeroed() };
-    pgexpr_item_at(s, d.aux as c_int, &mut it)?;
+    let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
+    pgexpr_item_at(s, d.aux as i32, &mut it)?;
     Ok(it.nin == 0)
 }
 
@@ -569,7 +570,7 @@ pub fn pgexpr_item_entry(r: &mut S1Io) -> Result<(), SiftError> {
             &*(r.a[0] as usize as *const CSiftAggSpec),
             &mut *(r.a[1] as usize as *mut CSiftAggPgItem),
         );
-        pgexpr_item_at(s, r.i[0] as c_int, out)?;
+        pgexpr_item_at(s, r.i[0] as i32, out)?;
     }
     Ok(())
 }
@@ -606,8 +607,8 @@ pub fn spec_pg_inputs_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let mut n = 0i64;
         for k in 0..(s.nderive.max(0) as usize) {
             if s.derive[k].kind == SVD_PG_EXPR {
-                let mut it: CSiftAggPgItem = core::mem::zeroed();
-                pgexpr_item_at(s, s.derive[k].aux as c_int, &mut it)?;
+                let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
+                pgexpr_item_at(s, s.derive[k].aux as i32, &mut it)?;
                 n += i64::from(it.nin);
             }
         }
@@ -661,7 +662,7 @@ pub fn pgexpr_open_entry(r: &mut S1Io) -> Result<(), SiftError> {
         r.a[0] as usize as *mut c_void,
         r.a[1],
         r.a[2] as usize as *mut PgNode,
-        r.i[0] as c_int,
+        r.i[0] as i32,
         r.a[3] as usize as *const CSiftAggPgIn,
     )?) as usize as u64;
     Ok(())
@@ -733,16 +734,16 @@ pub fn pgexpr_derive_end_entry(r: &mut S1Io) -> Result<(), SiftError> {
             SVEC_DATUM
         };
 
-        sift_rs_pgexpr_derive_end(
-            x.res_native,
-            x.restype,
-            rvt,
-            x.res_typlen,
-            x.res_typbyval,
-            r.a[1] as usize as *const CSiftBatchSel,
-            r.i[0] != 0,
-            r.a[2] as usize as *mut CSiftVxOut,
-        );
+        sift_rs_pgexpr_derive_end(crate::plan::expr::coalesce::SiftRsPgexprDeriveEndArgs {
+            native: x.res_native,
+            restype: x.restype,
+            res_vec_type: rvt,
+            res_typlen: x.res_typlen,
+            res_typbyval: x.res_typbyval,
+            bs: r.a[1] as usize as *const CSiftBatchSel,
+            all_valid: r.i[0] != 0,
+            out: r.a[2] as usize as *mut CSiftVxOut,
+        });
     }
     Ok(())
 }
@@ -773,8 +774,8 @@ pub fn pgexpr_bind_entry(r: &mut S1Io) -> Result<(), SiftError> {
             &*(r.a[1] as usize as *const CSiftAggSpec),
             &*(r.a[2] as usize as *const CSiftAggDerive),
         );
-        let mut it: CSiftAggPgItem = core::mem::zeroed();
-        pgexpr_item_at(s, d.aux as c_int, &mut it)?;
+        let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
+        pgexpr_item_at(s, d.aux as i32, &mut it)?;
         let mut pin = [CSiftAggPgIn { typid: 0, scale: 0 }; MAX_COLS];
         for i in 0..(it.nin.max(0) as usize) {
             let c = &it.col[i];
@@ -854,8 +855,8 @@ pub fn sift_vn_derive_of_entry(r: &mut S1Io) -> Result<(), SiftError> {
             d.else_bytes[4 * i + 3] = f.col_scale as u8;
         }
         d.kind = SVD_NUM_EXPR;
-        d.ncond = n as c_int;
-        d.else_len = (4 * n) as c_int;
+        d.ncond = n as i32;
+        d.else_len = (4 * n) as i32;
         d.aux = i64::from(scale);
         d.src = cols[facs[0].col_idx];
         r.out[0] = 1;
@@ -868,7 +869,7 @@ pub fn sift_vn_derive_entry(r: &mut S1Io) -> Result<(), SiftError> {
             r.a[0] as usize as *const CSiftAggDerive,
             r.a[1] as usize as *const *mut CSiftVec,
             r.a[2] as usize as *const CSiftVec,
-            r.i[0] as c_int,
+            r.i[0] as i32,
             r.a[3] as usize as *const CSiftBatchSel,
             r.a[4] as usize as *mut CSiftVxOut
         ))?;

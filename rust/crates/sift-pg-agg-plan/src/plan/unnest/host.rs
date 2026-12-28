@@ -415,15 +415,28 @@ pub fn make_bool_expr(boolop: i32, args: *mut c_void, loc: i32) -> Result<*mut c
     r.i32s[1] = loc;
     Ok(r.execute()?.arg0)
 }
+#[derive(Debug)]
+pub struct MakeOpclauseArgs {
+    pub opno: u32,
+    pub resulttype: u32,
+    pub retset: bool,
+    pub left: *mut c_void,
+    pub right: *mut c_void,
+    pub opcollid: u32,
+    pub inputcollid: u32,
+    pub set_funcid: bool,
+}
 pub fn make_opclause(
-    opno: u32,
-    resulttype: u32,
-    retset: bool,
-    left: *mut c_void,
-    right: *mut c_void,
-    opcollid: u32,
-    inputcollid: u32,
-    set_funcid: bool,
+    MakeOpclauseArgs {
+        opno,
+        resulttype,
+        retset,
+        left,
+        right,
+        opcollid,
+        inputcollid,
+        set_funcid,
+    }: MakeOpclauseArgs,
 ) -> Result<*mut c_void, SiftError> {
     let mut r = requests::MakeOperator::default();
     r.u32s[0] = opno;

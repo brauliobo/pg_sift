@@ -645,16 +645,29 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
         Ok(())
     }
 }
+pub(crate) struct SiftRsTierPfTableStepArgs {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) pin: *mut c_void,
+    pub(crate) g: u32,
+    pub(crate) owner_cx: *mut sift_abi::HostMemCtx,
+    pub(crate) pf_slot: *mut *mut RustTierPrefetch,
+    pub(crate) next_g: *mut u32,
+    pub(crate) cb_armed: *mut bool,
+    pub(crate) wanted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
+    pub(crate) wanted_arg: *mut c_void,
+}
 pub(crate) unsafe fn sift_rs_tier_pf_table_step(
-    rel: *mut sift_abi::HostRel,
-    pin: *mut c_void,
-    g: u32,
-    owner_cx: *mut sift_abi::HostMemCtx,
-    pf_slot: *mut *mut RustTierPrefetch,
-    next_g: *mut u32,
-    cb_armed: *mut bool,
-    wanted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
-    wanted_arg: *mut c_void,
+    SiftRsTierPfTableStepArgs {
+        rel,
+        pin,
+        g,
+        owner_cx,
+        pf_slot,
+        next_g,
+        cb_armed,
+        wanted,
+        wanted_arg,
+    }: SiftRsTierPfTableStepArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if pin.is_null() {
@@ -715,7 +728,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
             }
             *next_g = hi;
             if nraw > 0 {
-                sift_tier_pf_enqueue(pf, raw.as_ptr(), nraw as c_int);
+                sift_tier_pf_enqueue(pf, raw.as_ptr(), nraw as i32);
             }
         }
         let dg = *gdir.add(g as usize);

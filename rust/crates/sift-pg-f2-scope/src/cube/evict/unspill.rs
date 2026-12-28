@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_sbld_unspill(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -24,9 +25,8 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
         }
         let spill_arr = (*k).spill_arrival;
         for j in 0..nnodes {
-            let mut node = MaybeUninit::<NodeRecC>::zeroed();
-            crate::try_status!(sbld_node_at(nodes, j, node.assume_init_mut(), err));
-            let node = node.assume_init();
+            let mut node: NodeRecC = FromZeros::new_zeroed();
+            crate::try_status!(sbld_node_at(nodes, j, &mut node, err));
             if node.first_arrival >= spill_arr {
                 continue;
             }

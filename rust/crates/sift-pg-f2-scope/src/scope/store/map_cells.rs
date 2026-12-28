@@ -7,7 +7,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapDispatch {
@@ -35,11 +34,13 @@ const _: () = assert!(size_of::<CSiftGranuleDict>() == 40);
 const _: () = assert!(size_of::<CSiftStrCell>() == 16);
 pub(crate) use super::query_rt::sift_f2b_hook_allocset_create;
 use super::query_rt::{
-    sift_f2b_hook_copy_cstr_in, sift_f2b_hook_granule_decode_col,
-    sift_f2b_hook_granule_open_for_cells, sift_f2b_hook_leaf_store_kind,
-    sift_f2b_hook_map_part_code_get, sift_f2b_hook_map_part_dict_code,
-    sift_f2b_hook_map_strings_get_or_init, sift_f2b_hook_scope_cells_run_group,
-    sift_f2b_hook_string_bucket, sift_pg_preagg_gran_step as sift_f2b_hook_preagg_gran_step,
+    SiftF2bHookGranuleDecodeColArgs, SiftF2bHookGranuleOpenForCellsArgs,
+    SiftF2bHookScopeCellsRunGroupArgs, SiftPgPreaggGranStepArgs, sift_f2b_hook_copy_cstr_in,
+    sift_f2b_hook_granule_decode_col, sift_f2b_hook_granule_open_for_cells,
+    sift_f2b_hook_leaf_store_kind, sift_f2b_hook_map_part_code_get,
+    sift_f2b_hook_map_part_dict_code, sift_f2b_hook_map_strings_get_or_init,
+    sift_f2b_hook_scope_cells_run_group, sift_f2b_hook_string_bucket,
+    sift_pg_preagg_gran_step as sift_f2b_hook_preagg_gran_step,
     sift_pg_preagg_ngranules as sift_f2b_hook_preagg_ngranules,
 };
 pub use crate::pg::externs::sift_host_pg_mcxt_delete;
@@ -129,9 +130,17 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
         for g in 0..ngran {
             crate::pg::check_interrupts()?;
             let has_cells = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_f2b_hook_preagg_gran_step(
-                    rel, pp, cube, g, dict_n, counts, inexact, output, eb,
-                )
+                sift_f2b_hook_preagg_gran_step(SiftPgPreaggGranStepArgs {
+                    rel,
+                    pp,
+                    cube,
+                    g,
+                    dict_n,
+                    counts,
+                    inexact,
+                    has_cells: output,
+                    err: eb,
+                })
             })?;
             covered |= has_cells;
         }
@@ -140,32 +149,46 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
     }
 }
 /* ---- 2. cells.c ---- */
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF2bGranuleCellsArgs {
+    pub p: *mut crate::scope::store::structs::CScopeParts,
+    pub s: *mut c_void,
+    pub g: u32,
+    pub rows: *const *const CSiftScopeNewest,
+    pub nrows: i32,
+    pub base: *const CSiftScopeNewest,
+    pub leaves: *const i32,
+    pub nleaves: i32,
+    pub cells: *mut CSiftF2ScopeCell,
+    pub out_cx: *mut HostMemCtx,
+}
 pub unsafe fn sift_rs_f2b_granule_cells(
-    p: *mut crate::scope::store::structs::CScopeParts,
-    s: *mut c_void,
-    g: u32,
-    rows: *const *const CSiftScopeNewest,
-    nrows: i32,
-    base: *const CSiftScopeNewest,
-    leaves: *const i32,
-    nleaves: i32,
-    cells: *mut CSiftF2ScopeCell,
-    out_cx: *mut HostMemCtx,
+    SiftRsF2bGranuleCellsArgs {
+        p,
+        s,
+        g,
+        rows,
+        nrows,
+        base,
+        leaves,
+        nleaves,
+        cells,
+        out_cx,
+    }: SiftRsF2bGranuleCellsArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut v_buf = [0u64; 32]; // SiftGranuleView <= 256 bytes
         let gnrows = sift_pg_base::guard::host_out(0i32, |gnrows, eb| {
-            sift_f2b_hook_granule_open_for_cells(
-                p,
-                s,
+            sift_f2b_hook_granule_open_for_cells(SiftF2bHookGranuleOpenForCellsArgs {
+                p_ptr: p,
+                s_ptr: s,
                 g,
                 leaves,
                 nleaves,
-                gnrows,
-                v_buf.as_mut_ptr() as *mut c_void,
-                eb,
-            )
+                nrows_out: gnrows,
+                v_buf: v_buf.as_mut_ptr() as *mut c_void,
+                err: eb,
+            })
         })?;
         let n = gnrows.max(0) as usize;
         let mut iv: Vec<i64> = Vec::new();
@@ -190,28 +213,31 @@ pub unsafe fn sift_rs_f2b_granule_cells(
             } else {
                 sv.resize(n.max(1), CSiftStrCell::default());
             }
-            host_result!(sift_f2b_hook_granule_decode_col(
-                v_buf.as_ptr() as *const c_void,
-                leaf,
-                kind,
-                if is_int {
-                    iv.as_mut_ptr()
-                } else {
-                    ptr::null_mut()
-                },
-                if is_flt {
-                    fv.as_mut_ptr()
-                } else {
-                    ptr::null_mut()
-                },
-                if is_str {
-                    sv.as_mut_ptr()
-                } else {
-                    ptr::null_mut()
-                },
-                nl.as_mut_ptr(),
-                tag.as_mut_ptr()
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                sift_f2b_hook_granule_decode_col(SiftF2bHookGranuleDecodeColArgs {
+                    v_buf: v_buf.as_ptr() as *const c_void,
+                    leaf,
+                    _kind: kind,
+                    iv: if is_int {
+                        iv.as_mut_ptr()
+                    } else {
+                        ptr::null_mut()
+                    },
+                    fv: if is_flt {
+                        fv.as_mut_ptr()
+                    } else {
+                        ptr::null_mut()
+                    },
+                    sv: if is_str {
+                        sv.as_mut_ptr()
+                    } else {
+                        ptr::null_mut()
+                    },
+                    nl: nl.as_mut_ptr(),
+                    tag: tag.as_mut_ptr(),
+                    err: __err,
+                })
+            })?;
             for &row_ptr in sift_pg_base::guard::opt_slice(rows, nrows.max(0) as usize) {
                 let r = (*row_ptr).row_ord as usize;
                 let row_idx = row_ptr.offset_from(base) as usize;
@@ -272,17 +298,20 @@ pub unsafe fn sift_rs_f2b_scope_cells(
                 }
                 e += 1;
             }
-            let r2 = sift_pg_base::host_result!(sift_f2b_hook_scope_cells_run_group(
-                sc.cast(),
-                cx,
-                out_cx,
-                order.as_ptr().add(k),
-                (e - k) as i32,
-                rows,
-                leaves,
-                nleaves,
-                cells
-            ));
+            let r2 = sift_pg_base::guard::call_host(|__err| {
+                sift_f2b_hook_scope_cells_run_group(SiftF2bHookScopeCellsRunGroupArgs {
+                    sc_ptr: sc.cast(),
+                    cx,
+                    out_cx,
+                    ord: order.as_ptr().add(k),
+                    cnt: (e - k) as i32,
+                    rows,
+                    leaves,
+                    nl: nleaves,
+                    cells,
+                    err: __err,
+                })
+            });
             if r2.is_err() {
                 res = r2;
                 break;

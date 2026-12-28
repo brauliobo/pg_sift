@@ -3,6 +3,7 @@ use crate::f2::storage::root::rel::rel::{CColDefInfo, CRelBuildCtx, CSiftCell, C
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 pub(super) fn sift_f2s3_meta_reg_seal_xact(unreg: bool) {
     unsafe {
         let _ = leaf::f2r_seal_callback(unreg, &mut SiftErrBuf::default());
@@ -235,6 +236,7 @@ struct CColValueWire {
     xplen: u32,
     tag: u8,
 }
+sift_pg_base::from_zeros!(CColValueWire);
 pub(super) unsafe fn sift_f2s3_rel_val_info(v: *const c_void, kind: i32, out: *mut CSiftCell) {
     unsafe {
         use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -296,18 +298,31 @@ pub(super) fn sift_f2s3_rel_spec_sizes(
         *colid_sz = c.identity;
     }
 }
+pub(super) struct SiftF2s3RelKeyOfTryArgs<'a0> {
+    pub(super) r: *const c_void,
+    pub(super) f: *const CSiftF2Rel,
+    pub(super) cells: *mut CSiftCell,
+    pub(super) tid: *const c_void,
+    pub(super) values: *const c_void,
+    pub(super) isnull: *const bool,
+    pub(super) key: *mut u8,
+    pub(super) err: &'a0 mut SiftErrBuf,
+}
 pub(super) unsafe fn sift_f2s3_rel_key_of_try(
-    r: *const c_void,
-    f: *const CSiftF2Rel,
-    cells: *mut CSiftCell,
-    tid: *const c_void,
-    values: *const c_void,
-    isnull: *const bool,
-    key: *mut u8,
-    err: &mut SiftErrBuf,
+    SiftF2s3RelKeyOfTryArgs {
+        r,
+        f,
+        cells,
+        tid,
+        values,
+        isnull,
+        key,
+        err,
+    }: SiftF2s3RelKeyOfTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        let mut vals = [core::mem::zeroed::<CColValueWire>(); sift_abi::format::SIFT_KEY_ORDER_MAX];
+        let mut vals =
+            [<CColValueWire as FromZeros>::new_zeroed(); sift_abi::format::SIFT_KEY_ORDER_MAX];
         let mut c = 0;
         sift_pg_base::try_status!(leaf::f2r_key_values(
             r,
@@ -338,18 +353,33 @@ pub(super) unsafe fn sift_f2s3_rel_key_of_try(
         )
     }
 }
+pub(super) struct SiftF2s3RelMakeRowTryArgs<'a0> {
+    pub(super) index: *mut HostRel,
+    pub(super) f: *mut CSiftF2Rel,
+    pub(super) rowcxt: *mut sift_abi::HostMemCtx,
+    pub(super) tid: *const c_void,
+    pub(super) values: *const c_void,
+    pub(super) isnull: *const bool,
+    pub(super) cells: *mut CSiftCell,
+    pub(super) elem: *mut *mut CSiftCell,
+    pub(super) key: *mut u8,
+    pub(super) writing: bool,
+    pub(super) err: &'a0 mut SiftErrBuf,
+}
 pub(super) unsafe fn sift_f2s3_rel_make_row_try(
-    index: *mut HostRel,
-    f: *mut CSiftF2Rel,
-    rowcxt: *mut sift_abi::HostMemCtx,
-    tid: *const c_void,
-    values: *const c_void,
-    isnull: *const bool,
-    cells: *mut CSiftCell,
-    elem: *mut *mut CSiftCell,
-    key: *mut u8,
-    writing: bool,
-    err: &mut SiftErrBuf,
+    SiftF2s3RelMakeRowTryArgs {
+        index,
+        f,
+        rowcxt,
+        tid,
+        values,
+        isnull,
+        cells,
+        elem,
+        key,
+        writing,
+        err,
+    }: SiftF2s3RelMakeRowTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut c = leaf::RootMakeRow::default();
@@ -470,26 +500,39 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
         SiftStatus::Ok
     }
 }
+pub(super) struct SiftF2s3RelHrefBoundsTryArgs<'a0> {
+    pub(super) index: *mut HostRel,
+    pub(super) heap: *mut HostRel,
+    pub(super) tup: *mut c_void,
+    pub(super) values: *const c_void,
+    pub(super) isnull: *const bool,
+    pub(super) key: *const u8,
+    pub(super) row_b: *mut c_void,
+    pub(super) from_tuple: bool,
+    pub(super) err: &'a0 mut SiftErrBuf,
+}
 pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    tup: *mut c_void,
-    values: *const c_void,
-    isnull: *const bool,
-    key: *const u8,
-    row_b: *mut c_void,
-    from_tuple: bool,
-    err: &mut SiftErrBuf,
+    SiftF2s3RelHrefBoundsTryArgs {
+        index,
+        heap,
+        tup,
+        values,
+        isnull,
+        key,
+        row_b,
+        from_tuple,
+        err,
+    }: SiftF2s3RelHrefBoundsTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let rb = &mut *row_b.cast::<crate::f2::storage::l0::ops::CL0Bounds>();
-        *rb = core::mem::zeroed();
+        *rb = FromZeros::new_zeroed();
         let mut c0 = leaf::RootBoundsSpec::default();
         sift_pg_base::try_status!(leaf::f2r_bounds_spec(index, &mut c0, err));
         let f: *const CSiftF2Rel = c0.f.cast();
         let (nsort, key_sig) = (c0.nsort, c0.key_sig);
         let tcols = [c0.first_time, c0.second_time];
-        let mut tvals = [core::mem::zeroed::<CColValueWire>(); 2];
+        let mut tvals = [<CColValueWire as FromZeros>::new_zeroed(); 2];
         let mut tmask = 0u64;
         for s in 0..2usize {
             let k = tcols[s] - 1;
@@ -535,16 +578,29 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
         SiftStatus::Ok
     }
 }
+pub(super) struct SiftF2s3RelStagePrepTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(super) index: *mut HostRel,
+    pub(super) f: *const CSiftF2Rel,
+    pub(super) col_rel_out: &'a0 mut *const c_void,
+    pub(super) rowcxt_out: &'a1 mut *mut sift_abi::HostMemCtx,
+    pub(super) stage_out: &'a2 mut *mut sift_abi::HostTransactionStage,
+    pub(super) row_source_out: &'a3 mut c_int,
+    pub(super) tid_in: *const c_void,
+    pub(super) tid_out: &'a4 mut u64,
+    pub(super) err: &'a5 mut SiftErrBuf,
+}
 pub(super) unsafe fn sift_f2s3_rel_stage_prep_try(
-    index: *mut HostRel,
-    f: *const CSiftF2Rel,
-    col_rel_out: &mut *const c_void,
-    rowcxt_out: &mut *mut sift_abi::HostMemCtx,
-    stage_out: &mut *mut sift_abi::HostTransactionStage,
-    row_source_out: &mut c_int,
-    tid_in: *const c_void,
-    tid_out: &mut u64,
-    err: &mut SiftErrBuf,
+    SiftF2s3RelStagePrepTryArgs {
+        index,
+        f,
+        col_rel_out,
+        rowcxt_out,
+        stage_out,
+        row_source_out,
+        tid_in,
+        tid_out,
+        err,
+    }: SiftF2s3RelStagePrepTryArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut c = leaf::RootStageRow::default();
     let st = unsafe { leaf::f2r_stage_row(index, f.cast_mut().cast(), tid_in, &mut c, err) };
@@ -553,26 +609,40 @@ pub(super) unsafe fn sift_f2s3_rel_stage_prep_try(
     *tid_out = c.tid;
     st
 }
+pub(super) struct SiftF2s3RelStageAddTryArgs<'a0> {
+    pub(super) index: *mut HostRel,
+    pub(super) st_ptr: *mut sift_abi::HostTransactionStage,
+    pub(super) key: *const u8,
+    pub(super) tid: u64,
+    pub(super) by: sift_pg_table::types::CStageBy,
+    pub(super) cells: *const CSiftCell,
+    pub(super) elem: *const *const CSiftCell,
+    pub(super) err: &'a0 mut SiftErrBuf,
+}
 pub(super) unsafe fn sift_f2s3_rel_stage_add_try(
-    index: *mut HostRel,
-    st_ptr: *mut sift_abi::HostTransactionStage,
-    key: *const u8,
-    tid: u64,
-    by: sift_pg_table::types::CStageBy,
-    cells: *const CSiftCell,
-    elem: *const *const CSiftCell,
-    err: &mut SiftErrBuf,
+    SiftF2s3RelStageAddTryArgs {
+        index,
+        st_ptr,
+        key,
+        tid,
+        by,
+        cells,
+        elem,
+        err,
+    }: SiftF2s3RelStageAddTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
-            index,
-            st_ptr,
-            key,
-            tid,
-            by,
-            cells.cast(),
-            elem.cast(),
-            err,
+            crate::f2::storage::l0::ops::stage::stage_exports::SiftR3StageAddArgs {
+                rel: index,
+                st: st_ptr,
+                key,
+                tid,
+                by,
+                cells: cells.cast(),
+                elem: elem.cast(),
+                err,
+            },
         )
     }
 }

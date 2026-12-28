@@ -96,6 +96,7 @@ pub struct CSiftCompact {
     pub emit_acc: *mut c_void,
     pub null_group: [u64; CMP_MAX_WORDS],
 }
+sift_pg_base::from_zeros!(CSiftCompact);
 #[inline]
 const fn cmp_slot_words(need: i32) -> i32 {
     let v = if need < 2 { 2u32 } else { need as u32 };

@@ -117,14 +117,16 @@ fn const_range_ok(cv: *mut c_void) -> Result<bool, SiftError> {
     let d = join_host::complex::range_bounds(u64::from(ct), ci[1])?;
     let fl = d.0;
     Ok(const_range_non_empty(
-        ct,
-        (fl & 1) != 0,
-        (fl & 2) != 0,
-        (fl & 4) != 0,
-        d.1 as i64,
-        (fl & 8) != 0,
-        (fl & 16) != 0,
-        d.2 as i64,
+        sift_cost::dim_guard::ConstRangeNonEmptyArgs {
+            range_oid: ct,
+            is_empty: (fl & 1) != 0,
+            lo_inf: (fl & 2) != 0,
+            lo_inc: (fl & 4) != 0,
+            lo_val: d.1 as i64,
+            hi_inf: (fl & 8) != 0,
+            hi_inc: (fl & 16) != 0,
+            hi_val: d.2 as i64,
+        },
     ))
 }
 pub(crate) fn handle_dg_ext(

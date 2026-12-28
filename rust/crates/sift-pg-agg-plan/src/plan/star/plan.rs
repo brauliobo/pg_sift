@@ -8,10 +8,10 @@ use crate::plan::s1::ast;
 use crate::plan::s1::star_plan;
 use crate::plan::star::plan_core;
 use core::ffi::{c_int, c_void};
-use core::mem;
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::PgNode;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_cost::star::plan::star_hoist_dim_ok;
@@ -285,7 +285,7 @@ pub fn hoist_dim_expr(
     let native = ast::type_native(u64::from(rt))?.0 != 0;
     let coll = native_ast::collation(resolved2.cast_const())? as u32;
     // SAFETY: zero-init `CSiftAggCol`.
-    *out = unsafe { mem::zeroed() };
+    *out = FromZeros::new_zeroed();
     out.typid = rt;
     out.scale = if native { 0 } else { SIFT_AGG_SCALE_DATUM };
     out.src = SAGG_SRC_DIM;
@@ -309,18 +309,18 @@ pub fn star_compile_snap(p: *mut c_void, snap_u64: *mut c_void) -> Result<(), Si
             &mut *snap_u64.cast::<CSiftAggCompileSnap>(),
         )
     };
-    s.njexpr = pg_fields::length(x.jexpr as *const _) as c_int;
+    s.njexpr = pg_fields::length(x.jexpr as *const _) as i32;
     s.jexpr_row = x.jexpr_row;
     s.nrcol = x.nrcol;
     s.elem = x.elem;
-    s.elem_nnames = pg_fields::length(x.elem_names as *const _) as c_int;
+    s.elem_nnames = pg_fields::length(x.elem_names as *const _) as i32;
     s.nstreams = x.nstreams;
     let sn_len = pg_fields::length(x.stream_names as *const _) as i32;
     for i in 0..x.nstreams.max(0) {
         s.streams[i as usize] = x.streams[i as usize];
         s.stream_nnames[i as usize] = if i < sn_len {
             pg_fields::length((pg_fields::nth(x.stream_names as *const _, i64::from(i))).cast())
-                as c_int
+                as i32
         } else {
             0
         };
@@ -436,7 +436,7 @@ pub unsafe extern "C" fn sift_agg_star_joined_col(
 
 pub unsafe extern "C" fn sift_agg_compile_snap(p: *const c_void) -> CSiftAggCompileSnap {
     // SAFETY: zero-init `CSiftAggCompileSnap` and fill via guarded Rust dispatcher.
-    let mut s: CSiftAggCompileSnap = unsafe { mem::zeroed() };
+    let mut s: CSiftAggCompileSnap = FromZeros::new_zeroed();
     let _ = s1_enter(
         plan_core::compile_snap_entry,
         S1Io::handles([handle(p), handle((&raw mut s))]),
@@ -451,7 +451,7 @@ pub unsafe extern "C" fn sift_agg_group_key_resno(
     s1_enter(
         plan_core::group_key_resno_entry,
         S1Io::handles([handle(root)]).ints([i64::from(idx)]),
-    )[0] as c_int
+    )[0] as i32
 }
 
 pub unsafe extern "C" fn sift_agg_star_column(

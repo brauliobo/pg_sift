@@ -148,15 +148,28 @@ fn to_nc<'a>(c: &'a CNameChange) -> NameChange<'a> {
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsNamesRewriteConnectArgs<'a0> {
+    pub mcxt: *mut HostMemCtx,
+    pub automatic: bool,
+    pub items: &'a0 [CConnItem],
+    pub host: u32,
+    pub now_schema: *const c_char,
+    pub c: *const CNameChange,
+    pub resolve_cb: NamesResolveOidCb,
+    pub quote_cb: NamesQuoteCb,
+}
 pub unsafe fn sift_rs_names_rewrite_connect(
-    mcxt: *mut HostMemCtx,
-    automatic: bool,
-    items: &[CConnItem],
-    host: u32,
-    now_schema: *const c_char,
-    c: *const CNameChange,
-    resolve_cb: NamesResolveOidCb,
-    quote_cb: NamesQuoteCb,
+    SiftRsNamesRewriteConnectArgs {
+        mcxt,
+        automatic,
+        items,
+        host,
+        now_schema,
+        c,
+        resolve_cb,
+        quote_cb,
+    }: SiftRsNamesRewriteConnectArgs<'_>,
 ) -> *mut c_char {
     unsafe {
         let (sl, now, nc) = (items, cstr_or_empty(now_schema), to_nc(&*c));
@@ -211,17 +224,32 @@ pub unsafe fn sift_rs_names_rewrite_scope(
         )
     }
 }
+#[derive(Debug)]
+pub struct SiftRsNamesRewritePairsArgs<'a0, 'a1, 'a2> {
+    pub mcxt: *mut HostMemCtx,
+    pub rel: &'a0 CScopeRel,
+    pub has_joined: bool,
+    pub joined: &'a1 CScopeRel,
+    pub via: &'a2 CScopeRel,
+    pub host: u32,
+    pub now_schema: *const c_char,
+    pub c: *const CNameChange,
+    pub resolve_cb: NamesResolveOidCb,
+    pub quote_cb: NamesQuoteCb,
+}
 pub unsafe fn sift_rs_names_rewrite_pairs(
-    mcxt: *mut HostMemCtx,
-    rel: &CScopeRel,
-    has_joined: bool,
-    joined: &CScopeRel,
-    via: &CScopeRel,
-    host: u32,
-    now_schema: *const c_char,
-    c: *const CNameChange,
-    resolve_cb: NamesResolveOidCb,
-    quote_cb: NamesQuoteCb,
+    SiftRsNamesRewritePairsArgs {
+        mcxt,
+        rel,
+        has_joined,
+        joined,
+        via,
+        host,
+        now_schema,
+        c,
+        resolve_cb,
+        quote_cb,
+    }: SiftRsNamesRewritePairsArgs<'_, '_, '_>,
 ) -> *mut c_char {
     let (mut r, mut j, mut v, now, nc) = unsafe {
         (
@@ -239,16 +267,30 @@ pub unsafe fn sift_rs_names_rewrite_pairs(
         rewrite_pairs(&mut r, &mut j, &mut v, host, now, &nc, &mut res, &mut q),
     )
 }
+#[derive(Debug)]
+pub struct SiftRsNamesRewriteListLookupArgs {
+    pub mcxt: *mut HostMemCtx,
+    pub item: *const CListLookupItem,
+    pub host: u32,
+    pub now_schema: *const c_char,
+    pub c: *const CNameChange,
+    pub resolve_cb: NamesResolveOidCb,
+    pub quote_cb: NamesQuoteCb,
+    pub opt_cb: NamesOptCb,
+    pub expr_cb: NamesExprCb,
+}
 pub unsafe fn sift_rs_names_rewrite_list_lookup(
-    mcxt: *mut HostMemCtx,
-    item: *const CListLookupItem,
-    host: u32,
-    now_schema: *const c_char,
-    c: *const CNameChange,
-    resolve_cb: NamesResolveOidCb,
-    quote_cb: NamesQuoteCb,
-    opt_cb: NamesOptCb,
-    expr_cb: NamesExprCb,
+    SiftRsNamesRewriteListLookupArgs {
+        mcxt,
+        item,
+        host,
+        now_schema,
+        c,
+        resolve_cb,
+        quote_cb,
+        opt_cb,
+        expr_cb,
+    }: SiftRsNamesRewriteListLookupArgs,
 ) -> *mut c_char {
     unsafe {
         let (it, now, nc) = (&*item, cstr_or_empty(now_schema), to_nc(&*c));

@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 unsafe fn spec_row_delta_info(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
 ) -> (
@@ -29,20 +30,19 @@ unsafe fn with_l2_and_psub(
 ) -> SiftStatus {
     unsafe {
         let pr = &*p;
-        let mut l2 = MaybeUninit::<SiftKeySubStateC>::zeroed();
+        let mut l2: SiftKeySubStateC = FromZeros::new_zeroed();
         let mut lok = false;
         let st = sift_rs_f2a_scope_load_l2_state(
             old,
             pr.old,
             pr.old_ord,
-            l2.as_mut_ptr(),
+            &raw mut l2,
             &mut lok,
             &mut *err,
         );
         if !st.is_ok() || !lok {
             return st;
         }
-        let mut l2 = l2.assume_init();
         let mut psub = ptr::null_mut();
         let st = sift_rs_f2a_psub_begin(old, &*p, pr.old_ord, &l2, &mut psub, &mut *err);
         if !st.is_ok() {
@@ -52,21 +52,37 @@ unsafe fn with_l2_and_psub(
         on_loaded(&mut l2, psub)
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn finish_patch_plan(
+struct FinishPatchPlanArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     job: *mut crate::cube::abi::RustRefreshJob,
     old: *const SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
     psub: *mut c_void,
-    gone: &SiftDsetGoneC,
-    dl: &mut Delta,
+    gone: &'a0 SiftDsetGoneC,
+    dl: &'a1 mut Delta,
     patched: *mut SiftKeyNodeRecC,
-    mut ok: bool,
-    loss: &mut [SiftScopeSubLossC; 4],
-    time_lost: &[bool; 4],
+    ok: bool,
+    loss: &'a2 mut [SiftScopeSubLossC; 4],
+    time_lost: &'a3 [bool; 4],
     hit_granules: u32,
-    err: &mut SiftErrBuf,
+    err: &'a4 mut SiftErrBuf,
+}
+unsafe fn finish_patch_plan(
+    FinishPatchPlanArgs {
+        job,
+        old,
+        p,
+        l2,
+        psub,
+        gone,
+        dl,
+        patched,
+        mut ok,
+        loss,
+        time_lost,
+        hit_granules,
+        err,
+    }: FinishPatchPlanArgs<'_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut status = SiftStatus::Ok;
@@ -78,22 +94,22 @@ unsafe fn finish_patch_plan(
             ok = !sub_loss_any_group(&loss[0]) && !sub_loss_any_group(&loss[1]);
         }
         if status.is_ok() && ok {
-            status = sift_rs_f2a_scope_repair_l2_from_l1(
+            status = sift_rs_f2a_scope_repair_l2_from_l1(SiftRsF2aScopeRepairL2FromL1Args {
                 old,
                 p,
                 patched,
                 l2,
-                &loss[0],
-                time_lost[0],
-                &loss[1],
-                time_lost[1],
-                &loss[2],
-                time_lost[2],
-                &loss[3],
-                time_lost[3],
-                &mut ok,
+                loss_all: &loss[0],
+                time_all: time_lost[0],
+                loss_mo: &loss[1],
+                time_mo: time_lost[1],
+                loss_day: &loss[2],
+                time_day: time_lost[2],
+                loss_ex: &loss[3],
+                time_ex: time_lost[3],
+                ok_out: &mut ok,
                 err,
-            );
+            });
         }
         if status.is_ok() && ok {
             status = sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut ok, err);
@@ -142,21 +158,37 @@ unsafe fn finish_patch_plan(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aScopeTakeRowsArgs<'a0, 'a1> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    pub(crate) pm: *const SiftScopePairMapC,
+    pub(crate) d: &'a0 SiftScopeDirtyC,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) taken: *const u32,
+    pub(crate) ntaken: u32,
+    pub(crate) live: *const u32,
+    pub(crate) nlive: u32,
+    pub(crate) p: *mut SiftCubeKeyPlanC,
+    pub(crate) job: *mut crate::cube::abi::RustRefreshJob,
+    pub(crate) ok_out: &'a1 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
-    old: *const SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *const SiftScopePairMapC,
-    d: &SiftScopeDirtyC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    taken: *const u32,
-    ntaken: u32,
-    live: *const u32,
-    nlive: u32,
-    p: *mut SiftCubeKeyPlanC,
-    job: *mut crate::cube::abi::RustRefreshJob,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScopeTakeRowsArgs {
+        old,
+        spec,
+        pm,
+        d,
+        src,
+        taken,
+        ntaken,
+        live,
+        nlive,
+        p,
+        job,
+        ok_out,
+        err,
+    }: SiftRsF2aScopeTakeRowsArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_row_delta(8);
@@ -222,10 +254,21 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
                     None,
                     err,
                     |dl, nd, pat, found, loss, time_lost| {
-                        take_node(
-                            dl, old, nd, src, taken_s, live_s, l2, psub, pat, found, loss,
-                            time_lost, &mut *err,
-                        )
+                        take_node(crate::cube::row_delta::TakeNodeArgs {
+                            dl,
+                            old,
+                            nd,
+                            src,
+                            taken: taken_s,
+                            live: live_s,
+                            l2,
+                            psub,
+                            patched: pat,
+                            found,
+                            loss,
+                            time_lost,
+                            err: &mut *err,
+                        })
                     },
                 ),
                 ok_out,
@@ -233,7 +276,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn run_l1_patch_loop(
     job: *mut crate::cube::abi::RustRefreshJob,
     old: *const SiftScopeMetaC,
@@ -289,56 +331,73 @@ unsafe fn run_l1_patch_loop(
             arg: ptr::from_ref(dl).cast::<c_void>(),
         });
         if !step_err.is_ok() {
-            let _ = finish_patch_plan(
+            let _ = finish_patch_plan(FinishPatchPlanArgs {
                 job,
                 old,
                 p,
                 l2,
                 psub,
-                &gone,
+                gone: &gone,
                 dl,
                 patched,
-                false,
-                &mut loss,
-                &time_lost,
-                expect_found,
-                &mut *err,
-            );
+                ok: false,
+                loss: &mut loss,
+                time_lost: &time_lost,
+                hit_granules: expect_found,
+                err: &mut *err,
+            });
             return Err(step_err);
         }
-        finish_patch_plan(
+        finish_patch_plan(FinishPatchPlanArgs {
             job,
             old,
             p,
             l2,
             psub,
-            &gone,
+            gone: &gone,
             dl,
             patched,
-            ok && found == expect_found,
-            &mut loss,
-            &time_lost,
-            expect_found,
-            &mut *err,
-        )
+            ok: ok && found == expect_found,
+            loss: &mut loss,
+            time_lost: &time_lost,
+            hit_granules: expect_found,
+            err: &mut *err,
+        })
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn patch_mem_node(
-    dl: &mut Delta,
+struct PatchMemNodeArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    dl: &'a0 mut Delta,
     old: *const SiftScopeMetaC,
-    nd: &SiftScopeL1NodeC,
-    d: &SiftScopeDirtyC,
+    nd: &'a1 SiftScopeL1NodeC,
+    d: &'a2 SiftScopeDirtyC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    hits: &[u32],
+    hits: &'a3 [u32],
     l2: *mut SiftKeySubStateC,
     psub: *mut c_void,
     patched: *mut SiftKeyNodeRecC,
-    found: &mut u32,
-    loss: &mut [SiftScopeSubLossC; 4],
-    time_lost: &mut [bool; 4],
-    next_new_sid: &mut u32,
-    err: &mut SiftErrBuf,
+    found: &'a4 mut u32,
+    loss: &'a5 mut [SiftScopeSubLossC; 4],
+    time_lost: &'a6 mut [bool; 4],
+    next_new_sid: &'a7 mut u32,
+    err: &'a8 mut SiftErrBuf,
+}
+unsafe fn patch_mem_node(
+    PatchMemNodeArgs {
+        dl,
+        old,
+        nd,
+        d,
+        src,
+        hits,
+        l2,
+        psub,
+        patched,
+        found,
+        loss,
+        time_lost,
+        next_new_sid,
+        err,
+    }: PatchMemNodeArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
@@ -390,8 +449,8 @@ unsafe fn patch_mem_node(
                 sift_scope_sub_state_free(&mut g_st);
                 break;
             }
-            let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
-            let rows = rows.assume_init_mut();
+            let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
+            let rows = &mut rows;
             let mut map = ptr::null();
             status = sift_f2a_gran_source_rows(src, gidx, gran_cx, rows, &mut map, err);
             if !status.is_ok() {
@@ -473,7 +532,7 @@ unsafe fn patch_mem_node(
             }
             *found += 1;
         }
-        apply_node_patch_and_sub(
+        apply_node_patch_and_sub(ApplyNodePatchAndSubArgs {
             old,
             nd,
             l2,
@@ -481,33 +540,47 @@ unsafe fn patch_mem_node(
             pid,
             l2_l1_sh,
             l2_has_time,
-            &mut grans,
-            None,
-            refs.as_ptr(),
+            grans: &mut grans,
+            gives: None,
+            refs_override: refs.as_ptr(),
             loss,
             time_lost,
             patched,
-            &mut status,
-            &mut ok,
+            status: &mut status,
+            ok: &mut ok,
             err,
-        );
+        });
         status.into_result()?;
         Ok(ok)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aScopePatchMembershipArgs<'a0> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    pub(crate) pm: *const SiftScopePairMapC,
+    pub(crate) d: *const SiftScopeDirtyC,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) hits: *const u32,
+    pub(crate) nhits: u32,
+    pub(crate) p: *mut SiftCubeKeyPlanC,
+    pub(crate) job: *mut crate::cube::abi::RustRefreshJob,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
-    old: *const SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *const SiftScopePairMapC,
-    d: *const SiftScopeDirtyC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    hits: *const u32,
-    nhits: u32,
-    p: *mut SiftCubeKeyPlanC,
-    job: *mut crate::cube::abi::RustRefreshJob,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScopePatchMembershipArgs {
+        old,
+        spec,
+        pm,
+        d,
+        src,
+        hits,
+        nhits,
+        p,
+        job,
+        ok_out,
+        err,
+    }: SiftRsF2aScopePatchMembershipArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -573,22 +646,22 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                 Some(gone),
                 err,
                 |dl, nd, pat, found, loss, time_lost| {
-                    patch_mem_node(
+                    patch_mem_node(PatchMemNodeArgs {
                         dl,
                         old,
                         nd,
-                        dr,
+                        d: dr,
                         src,
-                        hits_s,
+                        hits: hits_s,
                         l2,
                         psub,
-                        pat,
+                        patched: pat,
                         found,
                         loss,
                         time_lost,
-                        &mut next_new_sid,
-                        &mut *err,
-                    )
+                        next_new_sid: &mut next_new_sid,
+                        err: &mut *err,
+                    })
                 },
             ) {
                 Ok(true) => {

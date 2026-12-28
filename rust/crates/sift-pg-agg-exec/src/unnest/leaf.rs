@@ -61,6 +61,7 @@ pub struct CSiftAggWinx {
     pub arg_typid: *mut u32,
     pub res_typid: *mut u32,
 }
+sift_pg_base::from_zeros!(CSiftAggWinx);
 /// C-ABI mirror of `SiftAggWindowSpec` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -83,6 +84,7 @@ pub struct CSiftAggWindowSpec {
     pub empty: bool,
     pub ps: CSiftWinPsSpec,
 }
+sift_pg_base::from_zeros!(CSiftAggWindowSpec);
 #[inline]
 unsafe fn opt_cstr_bytes<'a>(p: *const c_char) -> Option<&'a [u8]> {
     if p.is_null() {
@@ -126,7 +128,7 @@ pub unsafe fn sift_agg_leaf_oid(d: *const CSiftColDef) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_elem_vatt_col(attno: c_int, typid: u32) -> CSiftAggCol {
     let elem =
-        attno >= SIFT_AGG_ELEM_VATT && attno < SIFT_AGG_ELEM_VATT + (SIFT_AGG_XELEM_COLS as c_int);
+        attno >= SIFT_AGG_ELEM_VATT && attno < SIFT_AGG_ELEM_VATT + (SIFT_AGG_XELEM_COLS as i32);
     CSiftAggCol {
         attno,
         typid,
@@ -165,7 +167,7 @@ unsafe fn find_map_group(lv: &CSiftAggLeaves, att: c_int, mkey: *const c_char) -
         let key_opt = opt_cstr_bytes(mkey);
         for i in range {
             let d = &*cols.add(i as usize);
-            if (d.attno as c_int) == att
+            if (d.attno as i32) == att
                 && d.kind == SIFT_COLK_GROUP
                 && path_matches_map_group(opt_cstr_bytes(d.path), key_opt)
             {
@@ -189,7 +191,7 @@ pub unsafe extern "C" fn sift_agg_unnest_group_of(
         let mut group: c_int = -1;
         for i in range {
             let d = &*cols.add(i as usize);
-            if (d.attno as c_int) == att
+            if (d.attno as i32) == att
                 && d.kind == SIFT_COLK_GROUP
                 && path_matches_unnest_group(opt_cstr_bytes(d.path), key_opt)
             {
@@ -213,8 +215,8 @@ pub unsafe fn sift_agg_unnest_member_leaf(
         let name_b = CStr::from_ptr(name).to_bytes();
         for i in range {
             let d = &*cols.add(i as usize);
-            if (d.attno as c_int) == att
-                && (d.parent as c_int) == group
+            if (d.attno as i32) == att
+                && (d.parent as i32) == group
                 && path_matches_member_leaf(opt_cstr_bytes(d.path), name_b)
             {
                 return i;
@@ -244,7 +246,7 @@ unsafe fn seed_map_elem(
         let mut vl: c_int = -1;
         for i in range {
             let d = &*cols.add(i as usize);
-            if (d.attno as c_int) != att || (d.parent as c_int) != grp {
+            if (d.attno as i32) != att || (d.parent as i32) != grp {
                 continue;
             }
             if path_has_hash_key(opt_cstr_bytes(d.path)) {
@@ -321,7 +323,7 @@ pub unsafe fn sift_rs_un_seed_unnest_array(
         el.col_leaf[0] = -1;
         for i in first..(first + n) {
             let d = &*cols.add(i as usize);
-            if (d.attno as c_int) == att && d.kind == SIFT_COLK_GROUP {
+            if (d.attno as i32) == att && d.kind == SIFT_COLK_GROUP {
                 el.group_leaf = i;
             }
         }
@@ -333,8 +335,8 @@ pub unsafe fn sift_rs_un_seed_unnest_array(
             };
             for i in first..(first + n) {
                 let d = &*cols.add(i as usize);
-                if (d.attno as c_int) == att
-                    && (d.parent as c_int) == el.group_leaf
+                if (d.attno as i32) == att
+                    && (d.parent as i32) == el.group_leaf
                     && d.kind == SIFT_COLK_SCALAR
                     && d.lane == 0
                     && (d.flags & SIFT_COLD_LOSSY) == 0
@@ -362,7 +364,7 @@ pub unsafe fn sift_rs_un_present_leaf(r: *const CSiftAggLeaves, att: c_int) -> c
         let mut leaf: c_int = -1;
         for i in first..(first + n) {
             let d = &*cols.add(i as usize);
-            if (d.attno as c_int) == att && path_is_present(opt_cstr_bytes(d.path)) {
+            if (d.attno as i32) == att && path_is_present(opt_cstr_bytes(d.path)) {
                 leaf = i;
             }
         }
@@ -391,7 +393,7 @@ pub fn sift_rs_un_each_kind_slot(el: &mut CSiftAggXElem) -> c_int {
         e.col_kind[at] = true;
         e.ncols += 1;
     }
-    at as c_int
+    at as i32
 }
 pub fn sift_agg_elem_fn_oid(elem_fn: u32) -> u32 {
     elem_fn_oid(elem_fn)
@@ -408,10 +410,10 @@ pub unsafe fn sift_agg_elems_leaf(r: *const CSiftAggLeaves, att: c_int, group: c
         let n = *lv.nleaves.add(att as usize);
         for i in first..(first + n) {
             let d = &*cols.add(i as usize);
-            if (d.attno as c_int) != att {
+            if (d.attno as i32) != att {
                 continue;
             }
-            if (d.parent as c_int) == group
+            if (d.parent as i32) == group
                 && d.kind == SIFT_COLK_SCALAR
                 && opt_cstr_bytes(d.path) == gpath
                 && gpath.is_some()
@@ -439,7 +441,7 @@ pub unsafe fn sift_agg_image_elems_seed(
         let cols = (*lv.schema).cols;
         for i in first..(first + n) {
             let d = &*cols.add(i as usize);
-            if (d.attno as c_int) != att {
+            if (d.attno as i32) != att {
                 continue;
             }
             if d.col_type == SIFT_COLT_VARLENA
@@ -561,7 +563,7 @@ pub unsafe fn sift_rs_un_input_of_joins(x: *const CSiftAggExt) -> bool {
         return true;
     }
     let xe = unsafe { &*x };
-    let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
+    let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
     let modes: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].mode);
     unnest_input_of_joins(&modes[..nd])
 }
@@ -627,7 +629,7 @@ pub unsafe fn sift_agg_window_partsort(
         *sp.part_slot = ps.ncols;
         sp.win.n_part = 1;
         for j in 0..n_ord {
-            *sp.ord_slot.add(j) = ps.ncols + 1 + (j as c_int);
+            *sp.ord_slot.add(j) = ps.ncols + 1 + (j as i32);
         }
         if !sp.winx.is_null() {
             (*sp.winx).spec.n_part = 1;

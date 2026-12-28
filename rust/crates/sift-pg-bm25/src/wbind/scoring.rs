@@ -13,6 +13,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 fn leaf_blended_df(ndocs: f64, ldf: &[f64]) -> f64 {
     if ldf.len() == 1 {
         return ldf[0];
@@ -292,7 +293,7 @@ pub unsafe fn sift_rs_r3_plan_export(
             ptr::copy_nonoverlapping((&raw const n).cast(), at, size_of::<i32>());
             at = at.add(size_of::<i32>());
             if n > 0 {
-                let mut tmp = vec![core::mem::zeroed::<CWbufTermEnt>(); n as usize];
+                let mut tmp = vec![<CWbufTermEnt as FromZeros>::new_zeroed(); n as usize];
                 let got = eval_mtab_dump(mtab, tmp.as_mut_ptr(), n) as usize;
                 ptr::copy_nonoverlapping(
                     tmp.as_ptr().cast::<u8>(),
@@ -315,7 +316,7 @@ pub unsafe fn sift_rs_r3_dir_export(
 ) -> SiftStatus {
     unsafe {
         let dir_len = eval_dir_bytes(dir);
-        let mut h = core::mem::zeroed::<CSharedBind>();
+        let mut h = <CSharedBind as FromZeros>::new_zeroed();
         h.dir_len = dir_len;
         let total = size_of::<CSharedBind>() + dir_len;
         let mut raw = ptr::null_mut();

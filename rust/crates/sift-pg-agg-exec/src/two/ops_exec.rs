@@ -24,6 +24,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
     pub fn ExecIndexEvalRuntimeKeys(
         econtext: *mut sift_abi::PgExprContext,
@@ -149,17 +150,31 @@ pub(super) unsafe fn unique_keys(
         })?)
     }
 }
+pub(super) struct PreaggregateArgs {
+    pub(super) state: *mut sift_abi::PgCustomScanState,
+    pub(super) estate: *mut sift_abi::PgExecutorState,
+    pub(super) subplan: *mut c_void,
+    pub(super) custom_scan: *mut c_void,
+    pub(super) inner_state: *mut c_void,
+    pub(super) outer_spec: *mut c_void,
+    pub(super) plan_ptr: u64,
+    pub(super) hash_ptr: u64,
+    pub(super) fold_ptr: u64,
+    pub(super) allow_bail: bool,
+}
 pub(super) unsafe fn preaggregate(
-    state: *mut sift_abi::PgCustomScanState,
-    estate: *mut sift_abi::PgExecutorState,
-    subplan: *mut c_void,
-    custom_scan: *mut c_void,
-    inner_state: *mut c_void,
-    outer_spec: *mut c_void,
-    plan_ptr: u64,
-    hash_ptr: u64,
-    fold_ptr: u64,
-    allow_bail: bool,
+    PreaggregateArgs {
+        state,
+        estate,
+        subplan,
+        custom_scan,
+        inner_state,
+        outer_spec,
+        plan_ptr,
+        hash_ptr,
+        fold_ptr,
+        allow_bail,
+    }: PreaggregateArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut completed: bool;
@@ -309,47 +324,70 @@ pub(super) unsafe fn preaggregate(
         Ok(completed)
     }
 }
+pub(super) struct RunCohortsArgs {
+    pub(super) state: *mut sift_abi::PgCustomScanState,
+    pub(super) estate: *mut sift_abi::PgExecutorState,
+    pub(super) order: *mut c_void,
+    pub(super) eligible: *mut sift_abi::PgBitmapset,
+    pub(super) subs: *mut c_void,
+    pub(super) scans: *mut c_void,
+    pub(super) states: u64,
+    pub(super) specs: u64,
+    pub(super) plans: u64,
+    pub(super) hashes: u64,
+    pub(super) folds: u64,
+    pub(super) groups: u64,
+    pub(super) first: i64,
+    pub(super) last: i64,
+    pub(super) start: i64,
+    pub(super) end: i64,
+    pub(super) allow_bail: bool,
+}
 pub(super) unsafe fn run_cohorts(
-    state: *mut sift_abi::PgCustomScanState,
-    estate: *mut sift_abi::PgExecutorState,
-    order: *mut c_void,
-    eligible: *mut sift_abi::PgBitmapset,
-    subs: *mut c_void,
-    scans: *mut c_void,
-    states: u64,
-    specs: u64,
-    plans: u64,
-    hashes: u64,
-    folds: u64,
-    groups: u64,
-    first: i64,
-    last: i64,
-    start: i64,
-    end: i64,
-    allow_bail: bool,
+    RunCohortsArgs {
+        state,
+        estate,
+        order,
+        eligible,
+        subs,
+        scans,
+        states,
+        specs,
+        plans,
+        hashes,
+        folds,
+        groups,
+        first,
+        last,
+        start,
+        end,
+        allow_bail,
+    }: RunCohortsArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let ists = u64_p::<*mut c_void>(states);
         let ord = order.cast::<c_int>();
         c_try(|| {
             crate::two::cohorts::sift_two_run_preagg_cohorts(
-                state,
-                estate,
-                ord,
-                first as c_int,
-                last as c_int,
-                eligible,
-                subs.cast(),
-                scans.cast(),
-                ists,
-                u64_p(specs),
-                allow_bail,
-                start as c_int,
-                end as c_int,
-                u64_p(plans),
-                u64_p(hashes),
-                u64_p(folds),
-                u64_p(groups),
+                crate::two::cohorts::SiftTwoRunPreaggCohortsArgs {
+                    st: state,
+                    estate,
+                    order: ord,
+                    nord: first as i32,
+                    narms: last as i32,
+                    eligible,
+                    subs: subs.cast(),
+                    csss: scans.cast(),
+                    ists,
+                    plans: u64_p(specs),
+                    has_pair: allow_bail,
+                    pair_a0: start as i32,
+                    pair_a1: end as i32,
+                    hash: u64_p(plans),
+                    fold_io: u64_p(hashes),
+                    shared_done_io: u64_p(folds),
+                    shared_bailed_io: u64_p(groups),
+                },
             );
         })
     }
@@ -365,20 +403,33 @@ pub(super) unsafe fn stream_can_add(
         let raises = c_try(|| crate::two::direct::sift_two_fold_arm_projection_raises(arm))?;
         Ok(!raises
             && c_try(|| {
-                sift_two_stream_can_add(remaining.cast(), ids, arm, arm_id as c_int, group_context)
+                sift_two_stream_can_add(remaining.cast(), ids, arm, arm_id as i32, group_context)
             })?)
     }
 }
+pub(super) struct ScopeLevelArgs {
+    pub(super) state: *mut sift_abi::PgCustomScanState,
+    pub(super) estate: *mut sift_abi::PgExecutorState,
+    pub(super) inner_state: *mut c_void,
+    pub(super) custom_scan: *mut c_void,
+    pub(super) outer_spec: *mut c_void,
+    pub(super) active_group: *mut c_void,
+    pub(super) plan_ptr: u64,
+    pub(super) hash_ptr: u64,
+    pub(super) arm_ptr: u64,
+}
 pub(super) unsafe fn scope_level(
-    state: *mut sift_abi::PgCustomScanState,
-    estate: *mut sift_abi::PgExecutorState,
-    inner_state: *mut c_void,
-    custom_scan: *mut c_void,
-    outer_spec: *mut c_void,
-    active_group: *mut c_void,
-    plan_ptr: u64,
-    hash_ptr: u64,
-    arm_ptr: u64,
+    ScopeLevelArgs {
+        state,
+        estate,
+        inner_state,
+        custom_scan,
+        outer_spec,
+        active_group,
+        plan_ptr,
+        hash_ptr,
+        arm_ptr,
+    }: ScopeLevelArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut used_scope: bool;
@@ -595,7 +646,7 @@ pub(super) unsafe fn sort_groups(
         st_p.sorted = c_try(|| {
             tuplesort_begin_heap(
                 td.cast(),
-                key_count as c_int,
+                key_count as i32,
                 columns.cast(),
                 operators.cast(),
                 collations.cast(),
@@ -728,7 +779,7 @@ pub(super) unsafe fn compile_grouping(
             (*func_ptr).key = keys;
             let ai = sp.naggs as usize;
             let call = sp.agg.add(ai);
-            *call = core::mem::zeroed();
+            *call = FromZeros::new_zeroed();
             (*call).kind = SAGG_GROUPING;
             (*call).arg.attno = sp.nfuncs;
             (*call).restype = INT4OID;
@@ -745,7 +796,7 @@ pub(super) unsafe fn dimension_widths(
         let st_p = state_tail(state);
         let cps = two_custom_ps(state)?;
         for d in 0..(st_p.ndims as usize) {
-            let td = c_try(|| ExecGetResultType(list_nth_ptr(cps.cast(), d as c_int)))?;
+            let td = c_try(|| ExecGetResultType(list_nth_ptr(cps.cast(), d as i32)))?;
             *st_p.dim_ncols.add(d) = *(td.cast::<c_int>());
         }
         Ok(())
@@ -759,10 +810,10 @@ pub(super) unsafe fn init_slot(
     unsafe {
         let st_p = state_tail(state);
         let cps = two_custom_ps(state)?;
-        let td = c_try(|| CreateTemplateTupleDesc((width as c_int).max(1)))?;
+        let td = c_try(|| CreateTemplateTupleDesc((width as i32).max(1)))?;
         let mut att = 1i16;
         for d in 0..(st_p.ndims as usize) {
-            let dt = c_try(|| ExecGetResultType(list_nth_ptr(cps.cast(), d as c_int)))?;
+            let dt = c_try(|| ExecGetResultType(list_nth_ptr(cps.cast(), d as i32)))?;
             let natts = *(dt.cast::<c_int>());
             for c in 0..natts {
                 c_try(|| TupleDescCopyEntry(td.cast(), att, dt, (c + 1) as i16))?;

@@ -9,7 +9,21 @@ pub const F2: F2Hooks = F2Hooks {
     #[cfg(feature = "host-pg")]
     sift_pin_slot_filter_a: crate::f2::storage::root::scan::pin_slot::sift_pin_slot_filter_a,
     #[cfg(feature = "host-pg")]
-    sift_pin_slot_view_a: crate::f2::storage::root::scan::pin_slot::sift_pin_slot_view_a,
+    sift_pin_slot_view_a: |sl, a, err, memo, leaf, codes, rows, nrows, out| unsafe {
+        crate::f2::storage::root::scan::pin_slot::sift_pin_slot_view_a(
+            crate::f2::storage::root::scan::pin_slot::SiftPinSlotViewAArgs {
+                sl,
+                a,
+                err,
+                memo,
+                leaf,
+                codes,
+                rows,
+                nrows,
+                out,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_pin_win_end: |a0| unsafe {
         crate::f2::storage::root::scan::pin_slot::sift_pin_win_end(a0.cast())

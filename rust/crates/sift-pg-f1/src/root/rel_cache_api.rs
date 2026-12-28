@@ -220,7 +220,7 @@ pub unsafe fn col_leaf_fold_check_impl(
         let n = crate::guard::opt_slice(segs, nsegs.max(0) as usize)
             .iter()
             .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
-            .count() as c_int;
+            .count() as i32;
         crate::execution_kernels::sift_dir_free(snap);
         let _ = leaf_cache_entry(index, ptr::null())?;
         let _ = col_pre_stats_impl(index, false)?;

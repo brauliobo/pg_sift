@@ -45,6 +45,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::zero::FromZeros;
 pub const FOLD_SEEN_ENTRY_BYTES: u64 = 64;
 pub const PAR_TAIL_CHUNK: usize = 64 << 20;
 #[inline]
@@ -374,8 +375,8 @@ unsafe fn batch_to_local_inner(
                         None,
                     ));
                 }
-                let mut sa: CSiftBatchSel = core::mem::zeroed();
-                let mut sb: CSiftBatchSel = core::mem::zeroed();
+                let mut sa: CSiftBatchSel = FromZeros::new_zeroed();
+                let mut sb: CSiftBatchSel = FromZeros::new_zeroed();
                 sa.n_raw = (*bs).n_raw;
                 sb.n_raw = (*bs).n_raw;
                 sift_rs_par_split_batch_half(

@@ -266,7 +266,7 @@ pub extern "C" fn sift_store_ops_any_am() -> bool {
     STORE_OPS.with(|cell| cell.borrow().any_am)
 }
 pub extern "C" fn sift_store_ops_count() -> c_int {
-    STORE_OPS.with(|cell| cell.borrow().len as c_int)
+    STORE_OPS.with(|cell| cell.borrow().len as i32)
 }
 pub extern "C" fn sift_store_ops_at(i: c_int) -> *const CStoreOps {
     STORE_OPS.with(|cell| {

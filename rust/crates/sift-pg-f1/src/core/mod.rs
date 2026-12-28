@@ -88,6 +88,7 @@ pub struct SiftCChunkC {
     pub payload: *const u8,
     pub paylen: u32,
 }
+sift_pg_base::from_zeros!(SiftCChunkC);
 /// C-ABI mirror of `SiftCKeyedWalk` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -110,6 +111,7 @@ pub struct SiftCKeyedWalkC {
     pub blk: u32,
     pub last: u32,
 }
+sift_pg_base::from_zeros!(SiftCKeyedWalkC);
 /// C-ABI mirror of `SiftAddrIdx` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -172,7 +174,7 @@ pub(crate) const fn codec_paylen(enc: u8, bits: u8, n: u32) -> u64 {
 }
 impl SiftCChunkC {
     #[inline]
-    pub(crate) const fn zeroed() -> Self {
+    pub(crate) const fn zero() -> Self {
         Self {
             enc: 0,
             bits: 0,

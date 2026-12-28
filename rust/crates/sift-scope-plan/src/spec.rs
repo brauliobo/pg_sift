@@ -10,16 +10,11 @@ pub const SCOPE_TOPK_MAX: i32 = 1000;
 pub(crate) const SCOPE_MAX_BIN_BANDS: usize = 6;
 
 #[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
-#[allow(dead_code)]
 pub(crate) enum ScopeDimFilterOp {
     EqInt,
     EqStr,
-    KeyExists,
-    ArrFlagHas,
-    JoinKeys,
     IsNull,
     IsNotNull,
-    InSet,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -29,23 +24,6 @@ pub(crate) struct ScopeDimFilter {
     pub negated: bool,
     pub ival: i64,
     pub sval: Option<String>,
-}
-
-#[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
-#[allow(dead_code)]
-pub(crate) enum ScopeLcFilterOp {
-    Eq,
-    Ne,
-    IsNull,
-    IsNotNull,
-}
-
-#[derive(Clone, Eq, PartialEq, Debug)]
-pub(crate) struct ScopeListCubeFilter {
-    pub str_idx: u8,
-    pub op: ScopeLcFilterOp,
-    pub is_where: bool,
-    pub val: Option<String>,
 }
 
 /// Single bin-band bucket over `bin_n[5]` + `nnull` (6-bit mask).
@@ -115,7 +93,6 @@ pub(crate) struct ScopeSpec {
     pub bin_band_meas: Option<usize>,
     pub list_cube_idx: Option<u8>,
     pub lc_group_strs: Vec<u8>,
-    pub lc_filters: Vec<ScopeListCubeFilter>,
     pub map_each: bool,
     pub map_slots: Vec<u8>,
     pub periods: Vec<ScopePeriodSlice>,

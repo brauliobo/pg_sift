@@ -11,8 +11,8 @@ use crate::host::{
 #[cfg(not(feature = "host-embed"))]
 use crate::livebounds_api::pg_seg_index_nfields_pg;
 use crate::livebounds_api::{
-    pg_budget_check_label, pg_live2_dead_fields, seg_corrupt_msg, seg_live_of, seg_maint_budget,
-    seg_post_open_local, segcache_get, segcache_ready,
+    SegcacheGetArgs, pg_budget_check_label, pg_live2_dead_fields, seg_corrupt_msg, seg_live_of,
+    seg_maint_budget, seg_post_open_local, segcache_get, segcache_ready,
 };
 use crate::livebounds_walk::sift_rs_doc_rank;
 use crate::liveness::{sift_rs_r3_live2, sift_rs_r3_seg_live_totals, sift_rs_r3_seg_page_live};
@@ -29,14 +29,17 @@ use crate::segment::{
     sift_rs_r3_docmap, sift_rs_r3_indexed, sift_rs_r3_seg_block_field_dl, sift_rs_r3_seg_docs_next,
     sift_rs_r3_seg_field_sums, sift_rs_r3_seg_nfields, sift_rs_r3_seg_page,
 };
-use crate::walk_driver::{SiftFieldDlOps, sift_rs_fdl_dead_sums, sift_rs_fdl_verify};
+use crate::walk_driver::{
+    SiftFieldDlOps, SiftRsFdlVerifyArgs, sift_rs_fdl_dead_sums, sift_rs_fdl_verify,
+};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 const SIFT_SEGCACHE_FIELDDEAD: c_int = 4;
 pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
     #[cfg(feature = "host-embed")]
@@ -70,7 +73,7 @@ impl FdlCtx {
         Self {
             seg,
             nf,
-            dc: unsafe { MaybeUninit::zeroed().assume_init() },
+            dc: FromZeros::new_zeroed(),
             rows: [ptr::null(); SIFT_BLK_PAGES],
         }
     }
@@ -241,16 +244,16 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
             let mut handle = ptr::null_mut();
             let mut hit = false;
             check_r3(
-                segcache_get(
+                segcache_get(SegcacheGetArgs {
                     seg,
-                    SIFT_SEGCACHE_FIELDDEAD,
-                    (*(*seg).hdr).ndocs - ndocs,
-                    (nf as usize) * size_of::<u64>(),
-                    &mut obj,
-                    &mut handle,
-                    &mut hit,
-                    &mut eb,
-                ),
+                    kind: SIFT_SEGCACHE_FIELDDEAD,
+                    id: (*(*seg).hdr).ndocs - ndocs,
+                    size: (nf as usize) * size_of::<u64>(),
+                    obj: &mut obj,
+                    handle: &mut handle,
+                    out_hit: &mut hit,
+                    err: &mut eb,
+                }),
                 &eb,
             );
             let dead = obj.cast::<u64>();
@@ -307,7 +310,7 @@ unsafe extern "C" fn legacy_term_cb(
             }
             let k = sift_grp_tids(g, ptr::null(), (*lf).tids);
             sift_post_group_tf(c, (*lf).tf);
-            let mut dc = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
+            let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
             let mut has = false;
             check_r3(
                 sift_rs_r3_seg_docs_next((*lf).seg, (*g).gid, &mut dc, &mut has, &mut eb),
@@ -325,7 +328,7 @@ unsafe extern "C" fn legacy_term_cb(
             for j in 0..(k as usize) {
                 let key = *(*lf).tids.add(j);
                 let page = ((key >> 16) as usize) & (SIFT_SB_PAGES - 1);
-                let off = ((key & 0xFFFF) as c_int) - 1;
+                let off = ((key & 0xFFFF) as i32) - 1;
                 if (*(*dm).ix).rows[page].is_null()
                     || off < 0
                     || off >= c_int::from((*(*dm).ix).rowlen[page])
@@ -345,7 +348,7 @@ unsafe extern "C" fn legacy_term_cb(
                     drop(msg);
                     check_r3(cst, &eb);
                 }
-                let rank = doc_rank_local(&dc, dm, page as c_int, off) as usize;
+                let rank = doc_rank_local(&dc, dm, page as i32, off) as usize;
                 let slot = (*lf).dl.add(rank * ((*lf).nf as usize) + f);
                 *slot = (*slot).saturating_add(u16::from(*(*lf).tf.add(j)));
             }
@@ -362,7 +365,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
     let mut eb = SiftErrBuf::default();
     unsafe {
         let bytes = ((*(*seg).hdr).ndocs as usize) * (nf as usize) * size_of::<u16>();
-        let lim_kb = (seg_maint_budget() / 1024) as c_int;
+        let lim_kb = (seg_maint_budget() / 1024) as i32;
         check_r3(
             pg_budget_check_label(
                 bytes,
@@ -439,8 +442,8 @@ pub(crate) unsafe fn sift_seg_doc_field_dl(
             return *legacy.add(rank * (nf as usize) + (field as usize));
         }
         let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
-        let blk = page / (SIFT_BLK_PAGES as c_int);
-        let pg = (page % (SIFT_BLK_PAGES as c_int)) as usize;
+        let blk = page / (SIFT_BLK_PAGES as i32);
+        let pg = (page % (SIFT_BLK_PAGES as i32)) as usize;
         check_r3(
             sift_rs_r3_seg_block_field_dl(
                 seg,
@@ -474,8 +477,8 @@ pub(crate) unsafe fn sift_seg_doc_fields(
             ptr::copy_nonoverlapping(legacy.add(rank * (nf as usize)), out, nf as usize);
             return;
         }
-        let blk = page / (SIFT_BLK_PAGES as c_int);
-        let pg = (page % (SIFT_BLK_PAGES as c_int)) as usize;
+        let blk = page / (SIFT_BLK_PAGES as i32);
+        let pg = (page % (SIFT_BLK_PAGES as i32)) as usize;
         for f in 0..nf {
             let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
             check_r3(
@@ -509,16 +512,16 @@ pub(crate) unsafe fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
         check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
         let mut fctx = FdlCtx::new(seg, nf);
         let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_fdl_verify(
-                (&raw mut fctx).cast(),
-                &FDL_OPS,
+            sift_rs_fdl_verify(SiftRsFdlVerifyArgs {
+                ctx: (&raw mut fctx).cast(),
+                ops: &FDL_OPS,
                 nf,
-                (*(*seg).hdr).sb_lo,
-                (*(*seg).hdr).sb_hi,
-                opt_slice(want, ((*(*seg).hdr).ndocs as usize) * (nf as usize)),
-                opt_slice(stored.as_ptr(), nf.max(0) as usize),
-                opt_slice((*(*dm).ft).ndocs_nz.as_ptr(), nf.max(0) as usize),
-            )
+                sb_lo: (*(*seg).hdr).sb_lo,
+                sb_hi: (*(*seg).hdr).sb_hi,
+                want: opt_slice(want, ((*(*seg).hdr).ndocs as usize) * (nf as usize)),
+                stored: opt_slice(stored.as_ptr(), nf.max(0) as usize),
+                stored_nz: opt_slice((*(*dm).ft).ndocs_nz.as_ptr(), nf.max(0) as usize),
+            })
         });
         pg_pfree(want);
         check_r3(st, &eb);

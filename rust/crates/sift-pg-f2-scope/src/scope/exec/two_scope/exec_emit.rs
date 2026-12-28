@@ -36,6 +36,7 @@ use sift_f2_agg::two_scope::{
 };
 use sift_f2_cube::shape::scope_month_first;
 use sift_pg_base::abi::consts_shared::SSC_STR;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn strview_from_bytes(p: *const u8, len: u32) -> CSiftStrView {
     let mut sv = CSiftStrView::empty();
@@ -366,23 +367,41 @@ unsafe fn build_probe_slot(
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn emit_one_target(
-    tp: &TwoScopePlan,
+struct EmitOneTargetArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
+    tp: &'a0 TwoScopePlan,
     sc: *const sift_abi::HostScope,
     outer_group: *mut c_void,
-    g: &TwoEmitGroupC,
-    ids: &[i64],
-    kv_buf: &mut [CSiftVec],
-    keyvec: &mut [*mut CSiftVec],
-    spine_expr: &[*mut c_void],
+    g: &'a1 TwoEmitGroupC,
+    ids: &'a2 [i64],
+    kv_buf: &'a3 mut [CSiftVec],
+    keyvec: &'a4 mut [*mut CSiftVec],
+    spine_expr: &'a5 [*mut c_void],
     sp: *mut c_void,
     spine_cx: *mut sift_abi::HostMemCtx,
-    dv: &mut CSiftVec,
-    argvec: &mut [*mut CSiftVec],
-    acc: &[AggAccC],
+    dv: &'a6 mut CSiftVec,
+    argvec: &'a7 mut [*mut CSiftVec],
+    acc: &'a8 [AggAccC],
     batch_cx: *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
+    err: &'a9 mut SiftErrBuf,
+}
+unsafe fn emit_one_target(
+    EmitOneTargetArgs {
+        tp,
+        sc,
+        outer_group,
+        g,
+        ids,
+        kv_buf,
+        keyvec,
+        spine_expr,
+        sp,
+        spine_cx,
+        dv,
+        argvec,
+        acc,
+        batch_cx,
+        err,
+    }: EmitOneTargetArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftStatus> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_TARGET);
@@ -423,7 +442,7 @@ unsafe fn emit_one_target(
         })();
         switch_cx(old.cast());
         fill_res?;
-        let mut bs: CSiftBatchSel = core::mem::zeroed();
+        let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         bs.n_raw = 1;
         bs.n_active = 1;
         bs.all_active = true;
@@ -449,7 +468,7 @@ unsafe fn emit_one_target(
                     continue;
                 }
                 let bn = g.neids as usize;
-                let mut dbs: CSiftBatchSel = core::mem::zeroed();
+                let mut dbs: CSiftBatchSel = FromZeros::new_zeroed();
                 dbs.n_raw = bn as u16;
                 dbs.n_active = bn as u16;
                 dbs.all_active = true;
@@ -527,7 +546,7 @@ pub unsafe fn two_scope_emit_groups(
             });
         }
         let mut acc = vec![AggAccC::default(); naggs.max(1)];
-        let mut kv_buf: Vec<CSiftVec> = vec![core::mem::zeroed(); nkeys.max(1)];
+        let mut kv_buf: Vec<CSiftVec> = vec![FromZeros::new_zeroed(); nkeys.max(1)];
         let mut spine_expr: Vec<*mut c_void> = vec![ptr::null_mut(); nkeys.max(1)];
         let elem_sz = size_of::<CSiftStrView>().max(size_of::<i64>());
         for i in 0..nkeys {
@@ -625,7 +644,7 @@ pub unsafe fn two_scope_emit_groups(
                 ret_st = s;
                 break;
             }
-            let mut g: TwoEmitGroupC = core::mem::zeroed();
+            let mut g: TwoEmitGroupC = FromZeros::new_zeroed();
             let g_bytes = core::slice::from_raw_parts_mut((&raw mut g).cast::<u8>(), grp_sz);
             if let Err(s) = tp.stage.read_exact(&mut g_bytes[..keys_sz], err) {
                 ret_st = s;
@@ -650,8 +669,10 @@ pub unsafe fn two_scope_emit_groups(
                         ci128_to_i128(g.cnt_leaf.sum),
                         &enum_sums,
                         &g.avg_bins.bin_n,
-                        g.min_bits,
-                        g.max_bits,
+                        sift_f2_agg::two_scope::exec::BuildOneGroupAccArgs {
+                            min_bits: g.min_bits,
+                            max_bits: g.max_bits,
+                        },
                     );
                 }
             } else {
@@ -687,23 +708,23 @@ pub unsafe fn two_scope_emit_groups(
                     if sp.is_null() {
                         break;
                     }
-                    if let Err(s) = emit_one_target(
+                    if let Err(s) = emit_one_target(EmitOneTargetArgs {
                         tp,
                         sc,
                         outer_group,
-                        &g,
-                        &ids,
-                        &mut kv_buf,
-                        &mut keyvec,
-                        &spine_expr,
+                        g: &g,
+                        ids: &ids,
+                        kv_buf: &mut kv_buf,
+                        keyvec: &mut keyvec,
+                        spine_expr: &spine_expr,
                         sp,
-                        spine_cx.cast(),
-                        &mut dv,
-                        &mut argvec,
-                        &acc,
+                        spine_cx: spine_cx.cast(),
+                        dv: &mut dv,
+                        argvec: &mut argvec,
+                        acc: &acc,
                         batch_cx,
                         err,
-                    ) {
+                    }) {
                         ret_st = s;
                         break;
                     }
@@ -711,23 +732,23 @@ pub unsafe fn two_scope_emit_groups(
                 if ret_st != SiftStatus::Ok {
                     break;
                 }
-            } else if let Err(s) = emit_one_target(
+            } else if let Err(s) = emit_one_target(EmitOneTargetArgs {
                 tp,
                 sc,
                 outer_group,
-                &g,
-                &ids,
-                &mut kv_buf,
-                &mut keyvec,
-                &spine_expr,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut dv,
-                &mut argvec,
-                &acc,
+                g: &g,
+                ids: &ids,
+                kv_buf: &mut kv_buf,
+                keyvec: &mut keyvec,
+                spine_expr: &spine_expr,
+                sp: ptr::null_mut(),
+                spine_cx: ptr::null_mut(),
+                dv: &mut dv,
+                argvec: &mut argvec,
+                acc: &acc,
                 batch_cx,
                 err,
-            ) {
+            }) {
                 ret_st = s;
                 break;
             }

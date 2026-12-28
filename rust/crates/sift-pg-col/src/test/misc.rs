@@ -26,7 +26,6 @@ use crate::{
     pg_prim::sift_cpg_tid_datum,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::{
@@ -39,6 +38,7 @@ use sift_col_api::source::{
     SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS, SIFT_COLO_POINTS,
 };
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -86,7 +86,7 @@ pub(super) struct ParticipantC {
 }
 pub(super) use crate::abi::consts::SIFT_SB_PAGES;
 pub(super) use crate::am::relation_access::ACCESS_SHARE_LOCK as ACCESS_SHARE;
-pub(super) const TEST_ROW_EXCL: c_int = crate::am::relation_access::ROW_EXCLUSIVE_LOCK as c_int;
+pub(super) const TEST_ROW_EXCL: c_int = crate::am::relation_access::ROW_EXCLUSIVE_LOCK as i32;
 unsafe extern "C" {
     pub(super) static mut sift_col_vet_offsets: i64;
     pub(super) static mut sift_col_gorder_decoded: i64;
@@ -228,7 +228,7 @@ pub(super) fn text_datum_bytes(b: &[u8]) -> Result<usize, SiftError> {
         pg_leaf!(
             sift_cpg_cstr_to_text,
             b.as_ptr().cast(),
-            b.len() as c_int,
+            b.len() as i32,
             &mut d
         )
     }?;
@@ -525,10 +525,10 @@ pub(super) fn run_col_read_or_counters(
                 ];
                 pg_leaf!(sift_rs_col_tids, uref, sref, tids.as_mut_ptr())?;
                 let ncols = sift_col_ncols(ts.src);
-                let mut vec = MaybeUninit::<SiftColVecC>::zeroed();
+                let mut vec: SiftColVecC = FromZeros::new_zeroed();
                 for col in 0..ncols {
                     if col != leaf {
-                        pg_leaf!(sift_rs_col_read, uref, col, sref, vec.as_mut_ptr())?;
+                        pg_leaf!(sift_rs_col_read, uref, col, sref, &raw mut vec)?;
                     }
                 }
                 if cnt > 1 {
@@ -541,10 +541,10 @@ pub(super) fn run_col_read_or_counters(
                     let f0 = first[0] as usize;
                     bits[f0 >> 6] &= !(1u64 << (f0 & 63));
                     let _ = crate::host::f1::sift_col_sel_count(&mut less);
-                    pg_leaf!(sift_rs_col_read, uref, leaf, &less, vec.as_mut_ptr())?;
+                    pg_leaf!(sift_rs_col_read, uref, leaf, &less, &raw mut vec)?;
                 }
-                pg_leaf!(sift_rs_col_read, uref, leaf, sref, vec.as_mut_ptr())?;
-                let vref = vec.assume_init_ref();
+                pg_leaf!(sift_rs_col_read, uref, leaf, sref, &raw mut vec)?;
+                let vref = &vec;
                 let def = sift_col_def(ts.src, leaf);
                 let vlanes = {
                     let d = &*def;
@@ -557,7 +557,8 @@ pub(super) fn run_col_read_or_counters(
                         c_int::from(d.lanes)
                     }
                 };
-                let mut lanes = [MaybeUninit::<SiftColVecC>::zeroed(); 4];
+                let mut lanes =
+                    [core::mem::MaybeUninit::new(<SiftColVecC as FromZeros>::new_zeroed()); 4];
                 if vlanes > 1 {
                     sift_rs_col_read_lanes(uref, leaf, sref, lanes.as_mut_ptr().cast())?;
                 }

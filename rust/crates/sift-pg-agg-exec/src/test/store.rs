@@ -6,7 +6,6 @@ use crate::test::pg::{
     read_i32_arr, read_text_arr, srf_put, str_to_text_datum,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::SiftErrBuf;
@@ -15,6 +14,7 @@ use sift_abi::agg::{
     SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
 };
 use sift_abi::pg::{FLOAT4OID, INT2OID};
+use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 use std::sync::Mutex;
 #[repr(C)]
@@ -36,6 +36,7 @@ struct CStoreSchema {
     atts: *const CStoreAtt,
     _rest: [u8; 48],
 }
+sift_pg_base::from_zeros!(CStoreSchema);
 #[repr(C)]
 #[derive(Default)]
 struct CStoreStats {
@@ -66,6 +67,7 @@ struct CStoreBatch {
     tag: *const u64,
     _rest: [u8; 8],
 }
+sift_pg_base::from_zeros!(CStoreBatch);
 #[repr(C)]
 struct CStoreSource {
     next: Option<unsafe extern "C" fn(*mut CStoreSource, *mut CStoreBatch) -> bool>,
@@ -92,7 +94,7 @@ const fn store_att_class(vec_type: u32) -> c_int {
         SVEC_F64 => SAGG_C_F64,
         SVEC_STRVIEW => SAGG_C_TEXT,
         _ => SAGG_C_DATUM,
-    }) as c_int
+    }) as i32
 }
 pub fn run_store_ops(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -113,7 +115,7 @@ pub fn run_store_ops(
         }
         let ops = &*a.p0.cast::<CStoreOpsHead>();
         let name_s = CStr::from_ptr(ops.name).to_string_lossy();
-        let mut schema: CStoreSchema = MaybeUninit::zeroed().assume_init();
+        let mut schema: CStoreSchema = FromZeros::new_zeroed();
         if let Some(f) = ops.schema {
             f(relid, is_table, &mut schema);
         }
@@ -138,7 +140,7 @@ pub fn run_store_ops(
                 if s.is_wide { "w" } else { "" }
             ));
             let h = ops.leaf_holds.map_or(false, |f| {
-                f(relid, is_table, att as c_int, store_att_class(s.vec_type))
+                f(relid, is_table, att as i32, store_att_class(s.vec_type))
             });
             holds.push(if h { '1' } else { '0' });
         }
@@ -185,7 +187,7 @@ pub fn run_store_rows(
         };
         pg_op(13, &mut ea, err)?;
         let (estate, old_cx) = (ea.p0, ea.p1);
-        let mut schema: CStoreSchema = MaybeUninit::zeroed().assume_init();
+        let mut schema: CStoreSchema = FromZeros::new_zeroed();
         if let Some(f) = ops.schema {
             f(relid, is_table, &mut schema);
         }
@@ -273,7 +275,7 @@ pub fn run_store_rows(
             Some(f) => f(estate, in_buf, quals_ptr, false),
             None => ptr::null_mut(),
         };
-        let mut b: CStoreBatch = MaybeUninit::zeroed().assume_init();
+        let mut b: CStoreBatch = FromZeros::new_zeroed();
         let (mut batch_num, next_fn) = (0i32, (*src).next);
         while let Some(nf) = next_fn {
             if !nf(src, &mut b) {
@@ -372,7 +374,7 @@ pub fn run_store_rows(
                         src,
                         tag,
                         attnos.as_ptr(),
-                        want.len() as c_int,
+                        want.len() as i32,
                         fvals.as_mut_ptr(),
                         fnulls.as_mut_ptr(),
                     )
@@ -746,7 +748,7 @@ fn filter_ids(
                 valid: valid.as_ptr(),
             })
             .collect();
-        let mut batch: CStoreBatch = unsafe { core::mem::zeroed() };
+        let mut batch: CStoreBatch = FromZeros::new_zeroed();
         batch.n = chunk.len() as u16;
         batch.col = vecs.as_ptr();
         batch.masks = mb.as_ptr().cast();

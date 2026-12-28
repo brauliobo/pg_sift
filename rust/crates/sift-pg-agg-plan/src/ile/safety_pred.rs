@@ -62,7 +62,7 @@ pub unsafe extern "C" fn agg_op_strategy(opno: u32, typid: u32) -> c_int {
             return Ok(0);
         }
         if native::family_contains_bool(u64::from(opno), opf)? {
-            return Ok(native_ast::strategy(u32::from(opno), (opf) as u32)? as c_int);
+            return Ok(native_ast::strategy(u32::from(opno), (opf) as u32)? as i32);
         }
         if neg != 0
             && native_ast::strategy((neg) as u32, (opf) as u32)? as i32 == BTEQUAL_STRATEGY_NUMBER
@@ -404,16 +404,29 @@ fn with_raise_walk<R>(f: impl FnOnce(&mut RaiseWalk) -> R) -> R {
     res
 }
 
-fn run_raises(
+struct RunRaisesArgs<'a0, 'a1> {
     inits: *mut c_void,
     planned: *mut c_void,
     glob: *mut c_void,
     quals: *mut c_void,
-    queries: &[u64],
-    quiet_ctes: &[u64],
+    queries: &'a0 [u64],
+    quiet_ctes: &'a1 [u64],
     base_queries: usize,
     flags: u32,
     node: *const c_void,
+}
+fn run_raises(
+    RunRaisesArgs {
+        inits,
+        planned,
+        glob,
+        quals,
+        queries,
+        quiet_ctes,
+        base_queries,
+        flags,
+        node,
+    }: RunRaisesArgs<'_, '_>,
 ) -> Result<bool, SiftError> {
     if node_trivially_safe(node) {
         return Ok(false);
@@ -445,30 +458,30 @@ fn run_raises(
 pub fn query_expr_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool, SiftError> {
     let jt = u64_ptr::<c_void>(fields::query((q).cast())[3]);
     let iq = inner_quals_impl(jt)?;
-    run_raises(
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        iq,
-        &[ptr_u64(q)],
-        &[],
-        1,
-        0,
-        n,
-    )
+    run_raises(RunRaisesArgs {
+        inits: ptr::null_mut(),
+        planned: ptr::null_mut(),
+        glob: ptr::null_mut(),
+        quals: iq,
+        queries: &[ptr_u64(q)],
+        quiet_ctes: &[],
+        base_queries: 1,
+        flags: 0,
+        node: n,
+    })
 }
 pub fn query_qual_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool, SiftError> {
-    run_raises(
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        &[ptr_u64(q)],
-        &[],
-        0,
-        0,
-        n,
-    )
+    run_raises(RunRaisesArgs {
+        inits: ptr::null_mut(),
+        planned: ptr::null_mut(),
+        glob: ptr::null_mut(),
+        quals: ptr::null_mut(),
+        queries: &[ptr_u64(q)],
+        quiet_ctes: &[],
+        base_queries: 0,
+        flags: 0,
+        node: n,
+    })
 }
 pub(crate) fn cte_body_expr_may_raise_stack_impl(
     ptf: *const PgList,
@@ -505,17 +518,17 @@ pub(crate) fn cte_body_expr_may_raise_stack_impl(
         &heap
     };
     let bq = qs.len() + usize::from(iq);
-    run_raises(
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
+    run_raises(RunRaisesArgs {
+        inits: ptr::null_mut(),
+        planned: ptr::null_mut(),
+        glob: ptr::null_mut(),
         quals,
-        qs,
-        qc_sl,
-        bq,
-        0,
-        n,
-    )
+        queries: qs,
+        quiet_ctes: qc_sl,
+        base_queries: bq,
+        flags: 0,
+        node: n,
+    })
 }
 pub fn planned_expr_may_raise_after_impl(
     root: *mut sift_abi::HostPlannerInfo,
@@ -523,17 +536,17 @@ pub fn planned_expr_may_raise_after_impl(
     q: *mut c_void,
 ) -> Result<bool, SiftError> {
     let rw = fields::planner((root).cast());
-    run_raises(
-        root.cast(),
-        root.cast(),
-        u64_ptr(rw[2]),
-        q,
-        &[rw[1]],
-        &[],
-        1,
-        0,
-        n,
-    )
+    run_raises(RunRaisesArgs {
+        inits: root.cast(),
+        planned: root.cast(),
+        glob: u64_ptr(rw[2]),
+        quals: q,
+        queries: &[rw[1]],
+        quiet_ctes: &[],
+        base_queries: 1,
+        flags: 0,
+        node: n,
+    })
 }
 pub unsafe extern "C" fn agg_planned_expr_may_raise_after(
     root: *mut sift_abi::HostPlannerInfo,
@@ -571,17 +584,17 @@ pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_after(
             qbuf[0] = rw[1];
             (&qbuf, u64_ptr(rw[2]))
         };
-        run_raises(
-            root.cast(),
-            root.cast(),
+        run_raises(RunRaisesArgs {
+            inits: root.cast(),
+            planned: root.cast(),
             glob,
-            q,
-            qs,
-            &[],
-            1,
-            RAISE_VIRTUAL_TOP,
-            n,
-        )
+            quals: q,
+            queries: qs,
+            quiet_ctes: &[],
+            base_queries: 1,
+            flags: RAISE_VIRTUAL_TOP,
+            node: n,
+        })
     })
 }
 pub(crate) fn planned_virtual_opt_impl(
@@ -598,17 +611,17 @@ pub(crate) fn planned_virtual_opt_impl(
         (&qbuf, u64_ptr(rw[2]))
     };
     let fl = RAISE_VIRTUAL_TOP | if ib { RAISE_IGNORE_BC_TRUNC } else { 0 };
-    run_raises(
-        root.cast(),
-        root.cast(),
+    run_raises(RunRaisesArgs {
+        inits: root.cast(),
+        planned: root.cast(),
         glob,
-        ptr::null_mut(),
-        qs,
-        &[],
-        0,
-        fl,
-        n,
-    )
+        quals: ptr::null_mut(),
+        queries: qs,
+        quiet_ctes: &[],
+        base_queries: 0,
+        flags: fl,
+        node: n,
+    })
 }
 pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_opt(
     root: *mut sift_abi::HostPlannerInfo,
@@ -625,17 +638,17 @@ pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise(
 }
 pub unsafe extern "C" fn agg_query_dropped_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
     ile_pg_entry!(true, {
-        run_raises(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &[ptr_u64(q)],
-            &[],
-            0,
-            RAISE_UNRUN | RAISE_UNPLANNED,
-            n,
-        )
+        run_raises(RunRaisesArgs {
+            inits: ptr::null_mut(),
+            planned: ptr::null_mut(),
+            glob: ptr::null_mut(),
+            quals: ptr::null_mut(),
+            queries: &[ptr_u64(q)],
+            quiet_ctes: &[],
+            base_queries: 0,
+            flags: RAISE_UNRUN | RAISE_UNPLANNED,
+            node: n,
+        })
     })
 }
 pub fn agg_planned_dim_may_raise(root: *mut sift_abi::HostPlannerInfo, n: *mut c_void) -> bool {
@@ -646,33 +659,33 @@ pub(crate) fn planned_dim_may_raise_impl(
     n: *mut c_void,
 ) -> Result<bool, SiftError> {
     let rw = fields::planner((root).cast());
-    run_raises(
-        root.cast(),
-        root.cast(),
-        u64_ptr(rw[2]),
-        ptr::null_mut(),
-        &[rw[1]],
-        &[],
-        0,
-        RAISE_UNRUN,
-        n,
-    )
+    run_raises(RunRaisesArgs {
+        inits: root.cast(),
+        planned: root.cast(),
+        glob: u64_ptr(rw[2]),
+        quals: ptr::null_mut(),
+        queries: &[rw[1]],
+        quiet_ctes: &[],
+        base_queries: 0,
+        flags: RAISE_UNRUN,
+        node: n,
+    })
 }
 pub fn planned_query_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,
 ) -> Result<bool, SiftError> {
     let rw = fields::planner((root).cast());
-    run_raises(
-        root.cast(),
-        root.cast(),
-        u64_ptr(rw[2]),
-        ptr::null_mut(),
-        &[],
-        &[],
-        1,
-        RAISE_UNRUN | RAISE_ROOT_QUALS,
-        u64_ptr(rw[1]),
-    )
+    run_raises(RunRaisesArgs {
+        inits: root.cast(),
+        planned: root.cast(),
+        glob: u64_ptr(rw[2]),
+        quals: ptr::null_mut(),
+        queries: &[],
+        quiet_ctes: &[],
+        base_queries: 1,
+        flags: RAISE_UNRUN | RAISE_ROOT_QUALS,
+        node: u64_ptr(rw[1]),
+    })
 }
 pub unsafe extern "C" fn agg_planned_query_may_raise(root: *mut sift_abi::HostPlannerInfo) -> bool {
     ile_pg_entry!(true, { planned_query_may_raise_impl(root) })
@@ -699,35 +712,36 @@ pub unsafe extern "C" fn agg_query_aggs_may_raise(q: *mut c_void) -> bool {
     })
 }
 pub fn node_may_raise_impl(n: *mut c_void) -> Result<bool, SiftError> {
-    run_raises(
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        &[],
-        &[],
-        0,
-        0,
-        n,
-    )
+    run_raises(RunRaisesArgs {
+        inits: ptr::null_mut(),
+        planned: ptr::null_mut(),
+        glob: ptr::null_mut(),
+        quals: ptr::null_mut(),
+        queries: &[],
+        quiet_ctes: &[],
+        base_queries: 0,
+        flags: 0,
+        node: n,
+    })
 }
 pub unsafe extern "C" fn agg_node_may_raise(n: *mut c_void) -> bool {
     ile_pg_entry!(true, { node_may_raise_impl(n) })
 }
-pub unsafe extern "C" fn agg_unplanned_node_may_raise(n: *mut c_void) -> bool {
-    ile_pg_entry!(true, {
-        run_raises(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &[],
-            &[],
-            0,
-            RAISE_UNPLANNED,
-            n,
-        )
+fn run_node_raises(flags: u32, node: *const c_void) -> Result<bool, SiftError> {
+    run_raises(RunRaisesArgs {
+        inits: ptr::null_mut(),
+        planned: ptr::null_mut(),
+        glob: ptr::null_mut(),
+        quals: ptr::null_mut(),
+        queries: &[],
+        quiet_ctes: &[],
+        base_queries: 0,
+        flags,
+        node,
     })
+}
+pub unsafe extern "C" fn agg_unplanned_node_may_raise(n: *mut c_void) -> bool {
+    ile_pg_entry!(true, { run_node_raises(RAISE_UNPLANNED, n) })
 }
 pub unsafe extern "C" fn agg_node_quiet(n: *mut c_void) -> bool {
     ile_pg_entry!(false, {
@@ -739,33 +753,21 @@ pub unsafe extern "C" fn agg_node_quiet(n: *mut c_void) -> bool {
 pub unsafe extern "C" fn agg_cte_query_may_raise_except(n: *mut c_void, qc: *const PgList) -> bool {
     ile_pg_entry!(true, {
         let qc_sl = crate::plan::host::client::ptr_list_slice(qc.cast());
-        run_raises(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &[],
-            qc_sl,
-            0,
-            RAISE_OUTER_CTES,
-            n,
-        )
+        run_raises(RunRaisesArgs {
+            inits: ptr::null_mut(),
+            planned: ptr::null_mut(),
+            glob: ptr::null_mut(),
+            quals: ptr::null_mut(),
+            queries: &[],
+            quiet_ctes: qc_sl,
+            base_queries: 0,
+            flags: RAISE_OUTER_CTES,
+            node: n,
+        })
     })
 }
 pub unsafe extern "C" fn agg_cte_query_may_raise(n: *mut c_void) -> bool {
-    ile_pg_entry!(true, {
-        run_raises(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &[],
-            &[],
-            0,
-            RAISE_OUTER_CTES,
-            n,
-        )
-    })
+    ile_pg_entry!(true, { run_node_raises(RAISE_OUTER_CTES, n) })
 }
 pub fn planned_support_call_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,

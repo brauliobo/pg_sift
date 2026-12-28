@@ -14,7 +14,7 @@ use crate::f2::cube::abi::{
     SiftPairCkptV2HdrC, SiftScopeMetaC, SiftScopePoolC, SiftScopeReadMaskC, SiftScopeSectionC,
     sift_f2a_scpool_read_fn,
 };
-use crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members;
+use crate::f2::cube::mask::{SiftRsF2aScopeRmaskMembersArgs, sift_rs_f2a_scope_rmask_members};
 use crate::f2::cube::object::{sift_rs_f2a_scope_meta_close, sift_rs_f2a_scope_meta_open_range};
 use crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_read_hdr;
 use crate::f2::scope::common::{
@@ -23,12 +23,13 @@ use crate::f2::scope::common::{
 use crate::scope::store::chunk::planes_io::sift_rs_f2b_ctree_verify;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_bridge_pin_rel, sift_pg_bridge_register_cbs, sift_pg_bridge_register_mcxt,
-    sift_pg_bridge_unpin_lockrel, sift_pg_col_meta_upgrade_minor, sift_pg_delta_stats_merge,
-    sift_pg_key_members_run, sift_pg_meta_probe_step, sift_pg_par_bg_env, sift_pg_par_maint_ok,
-    sift_pg_scope_key_datum, sift_pg_spool_read_row, sift_pg_spool_rewind, sift_pg_spool_write_row,
-    sift_pg_unnamed_register, sift_pg_unnamed_rel_info, sift_pg_unnamed_xact_touch,
-    sift_pg_xs_explain_info, sift_pg_xs_group, sift_pg_xs_prop_text, sift_pg_xs_prop_u64,
+    SiftPgKeyMembersRunArgs, sift_pg_bridge_pin_rel, sift_pg_bridge_register_cbs,
+    sift_pg_bridge_register_mcxt, sift_pg_bridge_unpin_lockrel, sift_pg_col_meta_upgrade_minor,
+    sift_pg_delta_stats_merge, sift_pg_key_members_run, sift_pg_meta_probe_step,
+    sift_pg_par_bg_env, sift_pg_par_maint_ok, sift_pg_scope_key_datum, sift_pg_spool_read_row,
+    sift_pg_spool_rewind, sift_pg_spool_write_row, sift_pg_unnamed_register,
+    sift_pg_unnamed_rel_info, sift_pg_unnamed_xact_touch, sift_pg_xs_explain_info,
+    sift_pg_xs_group, sift_pg_xs_prop_text, sift_pg_xs_prop_u64,
 };
 use crate::shared::CSecInput;
 use core::ffi::{c_char, c_void};
@@ -38,6 +39,7 @@ use sift_abi::ffi::{CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 #[inline]
 pub(crate) unsafe fn sift_pg_mem_would_exceed(mem: *mut c_void, bytes: usize) -> bool {
@@ -172,7 +174,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
 ) -> SiftStatus {
     unsafe {
         let hdr = &*hdr_ptr;
-        let mut dm: SiftScopeMetaC = core::mem::zeroed();
+        let mut dm: SiftScopeMetaC = FromZeros::new_zeroed();
         let dsec = SiftScopeSectionC {
             p: raw.cast::<c_char>(),
             off: 0,
@@ -253,18 +255,31 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_base_info(
         *ok_out = true;
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookDjWriteCommitArgs<'a0> {
+    pub(crate) storage_ptr: *const CSiftScopeStorage,
+    pub(crate) ord: i32,
+    pub(crate) buf: *const u8,
+    pub(crate) sec_len: u64,
+    pub(crate) gen_id: u64,
+    pub(crate) total_nkeys: u32,
+    pub(crate) ref_out: *mut CSiftManifestScopeRef,
+    pub(crate) summary: *mut CSiftPartDesc,
+    pub(crate) started: u64,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
-    storage_ptr: *const CSiftScopeStorage,
-    ord: i32,
-    buf: *const u8,
-    sec_len: u64,
-    mut gen_id: u64,
-    total_nkeys: u32,
-    ref_out: *mut CSiftManifestScopeRef,
-    summary: *mut CSiftPartDesc,
-    started: u64,
-    err: &mut SiftErrBuf,
+    SiftF2bHookDjWriteCommitArgs {
+        storage_ptr,
+        ord,
+        buf,
+        sec_len,
+        mut gen_id,
+        total_nkeys,
+        ref_out,
+        summary,
+        started,
+        err,
+    }: SiftF2bHookDjWriteCommitArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let storage = &*storage_ptr;
@@ -300,17 +315,19 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
             fill: None,
             fill_arg: ptr::null_mut(),
         };
-        let mut desc: CSiftPartDesc = core::mem::zeroed();
+        let mut desc: CSiftPartDesc = FromZeros::new_zeroed();
         let st = sift_rs_f2b_write_sections(
-            rel.cast(),
-            ord,
-            &raw const sec,
-            1,
-            gen_id,
-            total_nkeys,
-            &raw mut desc,
-            ref_out,
-            err,
+            crate::scope::store::storage_rt::SiftF2bHookWriteSectionsRunArgs {
+                rel: rel.cast(),
+                ord,
+                sec: &raw const sec,
+                nsec: 1,
+                gen_id,
+                nkeys: total_nkeys,
+                part: &raw mut desc,
+                out: ref_out,
+                err,
+            },
         );
         if st == SiftStatus::Ok && !summary.is_null() {
             ptr::write(summary, desc);
@@ -377,16 +394,16 @@ pub(crate) unsafe fn sift_f2b_hook_rmask_member_one(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_rs_f2a_scope_rmask_members(
-            m_ptr,
-            &key,
-            1,
-            ptr::null(),
-            0,
-            ptr::null(),
-            mask_out.cast::<SiftScopeReadMaskC>(),
+        sift_rs_f2a_scope_rmask_members(SiftRsF2aScopeRmaskMembersArgs {
+            m: m_ptr,
+            keys: &key,
+            nkeys: 1,
+            members: ptr::null(),
+            nmembers: 0,
+            src: ptr::null(),
+            out: mask_out.cast::<SiftScopeReadMaskC>(),
             err,
-        )
+        })
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_ocr_key_chunks(
@@ -427,7 +444,7 @@ pub(crate) unsafe fn open_desc_lazy(
     err: &mut SiftErrBuf,
 ) -> Result<SiftScopeMetaC, SiftStatus> {
     unsafe {
-        let mut meta: SiftScopeMetaC = core::mem::zeroed();
+        let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
         let st = open_active_ref_lazy(index, header_blk, meta_gen, &mut meta, err);
         if st == SiftStatus::Ok {
             Ok(meta)
@@ -436,4 +453,4 @@ pub(crate) unsafe fn open_desc_lazy(
         }
     }
 }
-pub(crate) use super::impact_rt::sift_f2b_hook_impact_plan_run;
+pub(crate) use super::impact_rt::{SiftF2bHookImpactPlanRunArgs, sift_f2b_hook_impact_plan_run};

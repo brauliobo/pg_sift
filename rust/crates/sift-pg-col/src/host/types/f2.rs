@@ -32,11 +32,13 @@ pub struct CSiftLikeNeedle {
     pub tw_ell: i32,
     pub tw_per: u32,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftLikeNeedle);
 
 #[cfg(feature = "host-pg")]
 impl CSiftLikeNeedle {
     #[inline]
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self {
             bytes: ptr::null_mut(),
             len: 0,
@@ -72,6 +74,8 @@ pub struct SiftPreaggDecl {
     pub bleaf: [c_int; SIFT_PREAGG_MAX_RLEAVES],
     pub bcut: [[f64; 2]; SIFT_PREAGG_MAX_RLEAVES],
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(SiftPreaggDecl);
 
 #[cfg(feature = "host-pg")]
 /// Candidate descriptor for `pair_index` (`col/scope/decl.c`).
@@ -197,6 +201,8 @@ pub struct CSecInput {
     pub fill: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
     pub fill_arg: *mut c_void,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSecInput);
 
 #[cfg(feature = "host-pg")]
 impl CSecInput {
@@ -264,6 +270,8 @@ pub struct CTidHashBuild {
     pub fp: *mut u16,
     pub pos: u64,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CTidHashBuild);
 
 #[cfg(feature = "host-pg")]
 /// Private writer state allocated in `w.cx` (matches `struct SiftPartRowsWriter`).
@@ -348,6 +356,8 @@ pub struct CDvGran {
     pub xmax: *mut CDvXmaxEntry,
     pub xid_max: u64,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CDvGran);
 
 #[cfg(feature = "host-pg")]
 pub type SiftColPred = sift_pg_core::sys::root::col::abi::SiftColPred<u32>;
@@ -723,6 +733,7 @@ pub struct SsSlot {
 pub struct SiftMStatsNdv {
     pub reg: [u8; SIFT_MSTATS_NDV_REGS],
 }
+sift_pg_base::from_zeros!(SiftMStatsNdv);
 
 impl Default for SiftMStatsNdv {
     fn default() -> Self {

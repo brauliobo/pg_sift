@@ -1,9 +1,9 @@
 use super::pos_driver::{
     RsKeySpoolRead, RsPosCache, RsPosReader, SiftKeySpoolOps, SiftPosIoOps, SiftPosMetaC,
-    sift_rs_ks_add, sift_rs_ks_encode_list, sift_rs_ks_read_drop, sift_rs_ks_read_group,
-    sift_rs_ks_read_open, sift_rs_pos_cache_drop, sift_rs_pos_cache_new, sift_rs_pos_get,
-    sift_rs_pr_ckpt_ok, sift_rs_pr_drop, sift_rs_pr_next, sift_rs_pr_open, sift_rs_pr_record,
-    sift_rs_pr_rest,
+    SiftRsKsEncodeListArgs, SiftRsPosGetArgs, sift_rs_ks_add, sift_rs_ks_encode_list,
+    sift_rs_ks_read_drop, sift_rs_ks_read_group, sift_rs_ks_read_open, sift_rs_pos_cache_drop,
+    sift_rs_pos_cache_new, sift_rs_pos_get, sift_rs_pr_ckpt_ok, sift_rs_pr_drop, sift_rs_pr_next,
+    sift_rs_pr_open, sift_rs_pr_record, sift_rs_pr_rest,
 };
 use super::pos_phrase::sift_rs_pos_next;
 use crate::SiftPosBuf;
@@ -14,7 +14,7 @@ use crate::host::{
 };
 use crate::posblk_api::sift_posbuf_grow;
 use crate::posting_api::CSiftPostingCursor;
-use crate::posting_tf_api::{pos_cursor_poslen, pos_cursor_view};
+use crate::posting_tf_api::{PosCursorViewArgs, pos_cursor_poslen, pos_cursor_view};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -90,19 +90,19 @@ unsafe fn read_cursor_view(c: *mut c_void) -> CursorView {
     let mut cache_slot: *mut *mut c_void = ptr::null_mut();
     let mut mcxt = ptr::null_mut();
     unsafe {
-        pos_cursor_view(
-            c.cast::<CSiftPostingCursor>(),
-            &mut post_off,
-            &mut poslen,
-            &mut df,
-            &mut nck,
-            &mut flags,
-            &mut inline_pos,
-            &mut sr,
-            &mut posoff,
-            (&raw mut cache_slot).cast(),
-            &mut mcxt,
-        );
+        pos_cursor_view(PosCursorViewArgs {
+            c: c.cast::<CSiftPostingCursor>(),
+            post_off: &mut post_off,
+            poslen: &mut poslen,
+            df: &mut df,
+            nck: &mut nck,
+            flags: &mut flags,
+            inline_pos: &mut inline_pos,
+            sr: &mut sr,
+            posoff: &mut posoff,
+            cache_slot: (&raw mut cache_slot).cast(),
+            mcxt: &mut mcxt,
+        });
     }
     CursorView {
         meta: SiftPosMetaC {
@@ -259,16 +259,16 @@ pub(crate) unsafe fn keyspool_encode_list_status(
             out_restarts,
         };
         crate::guard::run_ffi(eb, || {
-            sift_rs_ks_encode_list(
-                (&raw mut ctx).cast::<c_void>(),
-                &KS_OPS,
-                (*ks).n,
-                (*ks).maxoff,
-                !sw.is_null(),
-                !tf_restarts.is_null(),
-                !out_restarts.is_null(),
+            sift_rs_ks_encode_list(SiftRsKsEncodeListArgs {
+                ctx: (&raw mut ctx).cast::<c_void>(),
+                ops: &KS_OPS,
+                n: (*ks).n,
+                maxoff: (*ks).maxoff,
+                write_sw: !sw.is_null(),
+                has_tf_restarts: !tf_restarts.is_null(),
+                has_out_restarts: !out_restarts.is_null(),
                 len_out,
-            )
+            })
         })
     }
 }
@@ -340,16 +340,16 @@ pub(super) unsafe fn post_positions_rs(
             *view.cache_slot
         };
         crate::guard::run_ffi(err, || {
-            sift_rs_pos_get(
-                &mut *cache,
-                c,
-                &POS_IO_OPS,
-                &view.meta,
-                view.inline_pos,
+            sift_rs_pos_get(SiftRsPosGetArgs {
+                cache: &mut *cache,
+                ctx: c,
+                ops: &POS_IO_OPS,
+                meta: &view.meta,
+                inline_pos: view.inline_pos,
                 rank,
-                Some(posbuf_reserve_cb),
-                out.cast::<c_void>(),
-            )
+                reserve_cb: Some(posbuf_reserve_cb),
+                out_arg: out.cast::<c_void>(),
+            })
         })
     }
 }

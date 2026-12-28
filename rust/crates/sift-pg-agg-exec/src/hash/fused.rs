@@ -390,9 +390,8 @@ const TABLE_PUT_OK: u8 = 0;
 const TABLE_PUT_CHANGED: u8 = 1;
 const TABLE_PUT_OOM: u8 = 2;
 
-#[inline(always)]
-fn table_put_fast_in(
-    f: &mut CSiftFusedDistinct,
+struct TablePutFastInArgs<'a0> {
+    f: &'a0 mut CSiftFusedDistinct,
     tab: *mut FusedSlot,
     mask_cap: usize,
     grow_limit: usize,
@@ -400,6 +399,19 @@ fn table_put_fast_in(
     val: u64,
     mask: u64,
     h: u64,
+}
+#[inline(always)]
+fn table_put_fast_in(
+    TablePutFastInArgs {
+        f,
+        tab,
+        mask_cap,
+        grow_limit,
+        gid,
+        val,
+        mask,
+        h,
+    }: TablePutFastInArgs<'_>,
 ) -> u8 {
     let gid1 = gid.wrapping_add(1);
     let mut pos = (h as usize) & mask_cap;
@@ -444,7 +456,16 @@ fn table_put_fast(
     grow_limit: usize,
 ) -> bool {
     let (tab, mask_cap) = (f.tab, f.cap - 1);
-    table_put_fast_in(f, tab, mask_cap, grow_limit, gid, val, mask, h) != TABLE_PUT_OOM
+    table_put_fast_in(TablePutFastInArgs {
+        f,
+        tab,
+        mask_cap,
+        grow_limit,
+        gid,
+        val,
+        mask,
+        h,
+    }) != TABLE_PUT_OOM
 }
 
 #[inline(always)]
@@ -627,7 +648,16 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                     let mk = *mp.add(i);
                     if mk != 0 {
                         let (gid, val, h) = (*gp.add(i), *vp.add(i), *hashes_ptr.add(i));
-                        let st = table_put_fast_in(fd, tab, mask_cap, grow_limit, gid, val, mk, h);
+                        let st = table_put_fast_in(TablePutFastInArgs {
+                            f: fd,
+                            tab,
+                            mask_cap,
+                            grow_limit,
+                            gid,
+                            val,
+                            mask: mk,
+                            h,
+                        });
                         if st != TABLE_PUT_OK {
                             if st == TABLE_PUT_OOM {
                                 if let Some(st) = fd.stats.as_mut() {

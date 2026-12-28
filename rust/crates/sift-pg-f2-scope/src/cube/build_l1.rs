@@ -1,9 +1,10 @@
 use crate::f2::cube::abi::{
-    KeyAccC, NodeRecC, SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_IMPURE, SiftScopeL1NodeC,
-    SiftScopeMonthTableC, SiftScopeShapeC, StringInfoDataC, sift_f2a_l1_encode_full_ex,
-    sift_f2a_mcxt_mem_allocated, sift_f2a_sbld_append_node, sift_f2a_sbld_bump_l1_flushes,
-    sift_f2a_sbld_ensure_excl, sift_f2a_sbld_l1_info, sift_f2a_sbld_l1_materialize,
-    sift_f2a_scpool_append, sift_f2a_scpool_len,
+    KeyAccC, NodeRecC, SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_IMPURE,
+    SiftF2aSbldL1InfoArgs, SiftScopeL1NodeC, SiftScopeMonthTableC, SiftScopeShapeC,
+    StringInfoDataC, sift_f2a_l1_encode_full_ex, sift_f2a_mcxt_mem_allocated,
+    sift_f2a_sbld_append_node, sift_f2a_sbld_bump_l1_flushes, sift_f2a_sbld_ensure_excl,
+    sift_f2a_sbld_l1_info, sift_f2a_sbld_l1_materialize, sift_f2a_scpool_append,
+    sift_f2a_scpool_len,
 };
 use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::cube::{
@@ -20,6 +21,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 const SIFT_EXT_TOP2_KEY_ROWS: u64 = 4096;
 #[inline]
 const fn ext_top2_key_min(row_count: u64) -> u32 {
@@ -60,9 +62,10 @@ struct SbldL1Info {
     acc_limit: usize,
     l1pool: *mut crate::cube::abi::SiftScopePoolC,
 }
+sift_pg_base::from_zeros!(SbldL1Info);
 unsafe fn sbld_l1_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldL1Info {
     unsafe {
-        let mut info: SbldL1Info = core::mem::zeroed();
+        let mut info: SbldL1Info = FromZeros::new_zeroed();
         info.time_leaf = -1;
         let SbldL1Info {
             shape,
@@ -74,17 +77,17 @@ unsafe fn sbld_l1_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldL1Info {
             acc_limit,
             l1pool,
         } = &mut info;
-        sift_f2a_sbld_l1_info(
+        sift_f2a_sbld_l1_info(SiftF2aSbldL1InfoArgs {
             b,
             shape,
-            &mut *time_leaf,
-            &mut *l1_meas_only,
-            &mut *l1_full_shape,
-            &mut *no_opt_streams,
-            &mut *acc_cx,
-            &mut *acc_limit,
-            &mut *l1pool,
-        );
+            time_leaf: &mut *time_leaf,
+            l1_meas_only: &mut *l1_meas_only,
+            l1_full_shape: &mut *l1_full_shape,
+            no_opt_streams: &mut *no_opt_streams,
+            acc_cx: &mut *acc_cx,
+            acc_limit: &mut *acc_limit,
+            l1pool: &mut *l1pool,
+        });
         info
     }
 }
@@ -179,22 +182,24 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
             ext_top2_key_min(kr.l1_all.row_count)
         };
         crate::try_status!(sift_f2a_l1_encode_full_ex(
-            blkr,
-            &mut nr.d,
-            kr.refs.as_ptr(),
-            u32::from(kr.nrefs),
-            if has_members { kr.members } else { ptr::null() },
-            if has_members { kr.nmembers } else { 0 },
-            ptr::null(),
-            0,
-            &kr.l1_all,
-            &kr.l1_months,
-            &kr.l1_days,
-            ex_all,
-            ex_mo,
-            ex_day,
-            top2_min,
-            err,
+            crate::cube::join_coal::SiftRsF2aL1EncodeFullExArgs {
+                blk: blkr,
+                d: &mut nr.d,
+                refs: kr.refs.as_ptr(),
+                nrefs: u32::from(kr.nrefs),
+                members: if has_members { kr.members } else { ptr::null() },
+                nmembers: if has_members { kr.nmembers } else { 0 },
+                raw_bloom: ptr::null(),
+                raw_bloom_len: 0,
+                all: &kr.l1_all,
+                months: &kr.l1_months,
+                days: &kr.l1_days,
+                excl_all: ex_all,
+                excl_months: ex_mo,
+                excl_days: ex_day,
+                top2_min_rows: top2_min,
+                err
+            }
         ));
         if time_leaf >= 0 && !months_cover(&kr.l1_months, nr.d.row_count) {
             kr.has_null_time = true;

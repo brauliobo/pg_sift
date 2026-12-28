@@ -3,7 +3,7 @@ use crate::cd::dir_cov_pg::{
     CSiftColDeltaDirEntry as DirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,
     sift_cddir_entry_of_page, sift_cddir_entry_wanted, sift_cddir_page_span,
 };
-use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
+use crate::cd::dir_io::{SiftRsCddirReadDirChainArgs, sift_rs_cddir_read_dir_chain};
 use crate::col_delta_abi::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
 use crate::common::{host_call, host_err, sift_col_delta_check_link, sift_col_delta_page_check};
 use crate::host_helpers::{host_alloc, host_free};
@@ -18,7 +18,8 @@ use sift_table_f2::col_delta::watch_exec::{
     run_watch_read,
 };
 use sift_table_f2::col_delta::{
-    WatchHeadSeenRaw, watch_compute_head_seen, watch_matches_fields, watch_page_used,
+    WatchHeadSeenRaw, WatchMatchesFieldsArgs, watch_compute_head_seen, watch_matches_fields,
+    watch_page_used,
 };
 /// C-ABI layout matching `SiftColDeltaWatchRead` (`src/table/f2/col_delta/ffi.h`).
 #[repr(C)]
@@ -32,6 +33,7 @@ pub struct CSiftColDeltaWatchRead {
     pub last_blk: u32,
     pub skipped_bloom: u64,
 }
+sift_pg_base::from_zeros!(CSiftColDeltaWatchRead);
 #[inline]
 const fn to_raw_head(h: &CSiftColDeltaHeadSeen) -> WatchHeadSeenRaw {
     WatchHeadSeenRaw {
@@ -75,18 +77,18 @@ pub unsafe fn sift_rs_col_delta_watch_matches_fields(
     let Some(watch) = (unsafe { w.as_ref() }) else {
         return false;
     };
-    watch_matches_fields(
-        watch.npages,
-        watch.manifest_blk,
-        watch.manifest_gen,
-        watch.tail_blk,
-        watch.delta_head_blkno,
+    watch_matches_fields(WatchMatchesFieldsArgs {
+        w_npages: watch.npages,
+        w_manifest_blk: watch.manifest_blk,
+        w_manifest_gen: watch.manifest_gen,
+        w_tail_blk: watch.tail_blk,
+        w_delta_head_blkno: watch.delta_head_blkno,
         manifest_blk,
         manifest_gen,
         tail_blk,
         delta_head_blkno,
         npages,
-    )
+    })
 }
 pub unsafe fn sift_col_delta_watch_cover(
     w: *mut CSiftColDeltaWatch,
@@ -240,11 +242,13 @@ impl WatchReadHost for PgWatchReadHost {
                     &mut dir_blks,
                     &mut ndir,
                     true,
-                    &mut ents,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut why,
+                    SiftRsCddirReadDirChainArgs {
+                        entries_out: &mut ents,
+                        cov_out: ptr::null_mut(),
+                        ncov_out: ptr::null_mut(),
+                        cov_complete_out: ptr::null_mut(),
+                        why_out: &mut why,
+                    },
                 )
             })
         };
@@ -281,22 +285,40 @@ impl WatchReadHost for PgWatchReadHost {
         Ok(Some(out))
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsWatchReadRunArgs {
+    pub manifest_blk: u32,
+    pub manifest_gen: u64,
+    pub tail_blk: u32,
+    pub anchor: *const CSiftColDeltaAnchor,
+    pub entries: *const DirEntry,
+    pub w: *const CSiftColDeltaWatch,
+    pub prune: *const CSiftColDeltaPrune,
+    pub reader: *const CSiftColDeltaPageReader,
+    pub read_page_try: WatchReadPageTryFn,
+    pub visit_try: WatchVisitTryFn,
+    pub visit_fn: *mut c_void,
+    pub visit_arg: *mut c_void,
+    pub r: *mut CSiftColDeltaWatchRead,
+    pub ok_out: *mut bool,
+}
 pub unsafe fn sift_rs_watch_read_run(
-    manifest_blk: u32,
-    manifest_gen: u64,
-    tail_blk: u32,
-    anchor: *const CSiftColDeltaAnchor,
-    entries: *const DirEntry,
-    w: *const CSiftColDeltaWatch,
-    prune: *const CSiftColDeltaPrune,
-    reader: *const CSiftColDeltaPageReader,
-    read_page_try: WatchReadPageTryFn,
-    visit_try: WatchVisitTryFn,
-    visit_fn: *mut c_void,
-    visit_arg: *mut c_void,
-    r: *mut CSiftColDeltaWatchRead,
-    ok_out: *mut bool,
+    SiftRsWatchReadRunArgs {
+        manifest_blk,
+        manifest_gen,
+        tail_blk,
+        anchor,
+        entries,
+        w,
+        prune,
+        reader,
+        read_page_try,
+        visit_try,
+        visit_fn,
+        visit_arg,
+        r,
+        ok_out,
+    }: SiftRsWatchReadRunArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let (anc, watch_ref, read_out, prune_part_gen, cached_opt) = {

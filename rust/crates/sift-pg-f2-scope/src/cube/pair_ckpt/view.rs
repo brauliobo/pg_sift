@@ -437,18 +437,18 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
             raw_buf: Vec::new(),
         });
         let raw = Box::into_raw(state).cast::<c_void>();
-        let st = sift_f2a_pck2_init_probe(
-            raw,
-            h.nmembers as u32,
-            nk,
-            h.npairs,
+        let st = sift_f2a_pck2_init_probe(SiftF2aPck2InitProbeArgs {
+            state: raw,
+            nmembers: h.nmembers as u32,
+            nkeys: nk,
+            npairs: h.npairs,
             nsingle,
-            (h.flags & SIFT_PCK2_MULT) != 0,
+            repeat: (h.flags & SIFT_PCK2_MULT) != 0,
             has_multi,
             first_multi,
             out,
             err,
-        );
+        });
         if !st.is_ok() {
             drop(Box::from_raw(raw.cast::<Pck2ProbeState>()));
         }

@@ -56,18 +56,30 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsRankNewArgs<'a0> {
+    pub pcxt: *mut c_void,
+    pub cxt: *mut c_void,
+    pub tupcxt: *mut c_void,
+    pub rowcxt: *mut c_void,
+    pub desc: *mut c_void,
+    pub child: *mut c_void,
+    pub scan_slot: *mut c_void,
+    pub random: bool,
+    pub keys_init: &'a0 [CRankKeyInit],
+}
 pub unsafe fn sift_rs_rank_new(
-    pcxt: *mut c_void,
-    cxt: *mut c_void,
-    tupcxt: *mut c_void,
-    rowcxt: *mut c_void,
-    desc: *mut c_void,
-    child: *mut c_void,
-    scan_slot: *mut c_void,
-    random: bool,
-
-    keys_init: &[CRankKeyInit],
+    SiftRsRankNewArgs {
+        pcxt,
+        cxt,
+        tupcxt,
+        rowcxt,
+        desc,
+        child,
+        scan_slot,
+        random,
+        keys_init,
+    }: SiftRsRankNewArgs<'_>,
 ) -> *mut RankState {
     let init_slice = keys_init;
     let mut keys = Vec::with_capacity(init_slice.len());
@@ -313,17 +325,17 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(
                 &mut inputs,
                 eb
             ));
-            let rs = sift_rs_rank_new(
-                inputs.parent,
-                inputs.context,
-                inputs.tuples,
-                inputs.row,
-                inputs.desc,
-                inputs.child,
-                inputs.slot,
-                inputs.random,
-                opt_slice(init.as_ptr(), inputs.nkeys as usize),
-            );
+            let rs = sift_rs_rank_new(SiftRsRankNewArgs {
+                pcxt: inputs.parent,
+                cxt: inputs.context,
+                tupcxt: inputs.tuples,
+                rowcxt: inputs.row,
+                desc: inputs.desc,
+                child: inputs.child,
+                scan_slot: inputs.slot,
+                random: inputs.random,
+                keys_init: opt_slice(init.as_ptr(), inputs.nkeys as usize),
+            });
             sift_rank_own(node, inputs.parent, rs.cast(), sift_rs_rank_drop, eb)
         });
     }

@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sift_sw_begin(
                 sw.ext.ext = ext_raw.cast();
                 sw.ext.n = 0;
                 sw.ext.cap = 16;
-                sw.ext.max = q::test_max_extents() as c_int;
+                sw.ext.max = q::test_max_extents() as i32;
                 if !sift_r3_host_wt_is_bulk(wt) {
                     let mut local: *mut c_void = ptr::null_mut();
                     st_try!(super::return_value(&mut local, |result| {

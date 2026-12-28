@@ -143,25 +143,43 @@ pub fn sorted_u16_subset(old_rows: &[u16], cur_rows: &[u16]) -> bool {
     row == old_rows.len()
 }
 
+#[derive(Debug)]
+pub struct CdFoldedHeaderCheckArgs {
+    pub payload_id: u64,
+    pub rec_flags: u32,
+    pub rec_is_slice: bool,
+    pub logical_start: u32,
+    pub range_len: u32,
+    pub start_g: u32,
+    pub span: u32,
+    pub rec_dv_gen: u64,
+    pub rec_ndead: u32,
+    pub src_dv_gen: u64,
+    pub src_ndead: u32,
+    pub relevant_fold: bool,
+    pub dv_aligned: bool,
+    pub has_folded_gs: bool,
+}
 /// Evaluates the header preconditions for `sift_preagg_cd_folded_matches`.
 /// Returns `Some(true)` if matched immediately (no granule scan needed),
 /// `Some(false)` if rejected, or `None` if caller should proceed to per-granule comparison.
-#[allow(clippy::too_many_arguments)]
 pub const fn cd_folded_header_check(
-    payload_id: u64,
-    rec_flags: u32,
-    rec_is_slice: bool,
-    logical_start: u32,
-    range_len: u32,
-    start_g: u32,
-    span: u32,
-    rec_dv_gen: u64,
-    rec_ndead: u32,
-    src_dv_gen: u64,
-    src_ndead: u32,
-    relevant_fold: bool,
-    dv_aligned: bool,
-    has_folded_gs: bool,
+    CdFoldedHeaderCheckArgs {
+        payload_id,
+        rec_flags,
+        rec_is_slice,
+        logical_start,
+        range_len,
+        start_g,
+        span,
+        rec_dv_gen,
+        rec_ndead,
+        src_dv_gen,
+        src_ndead,
+        relevant_fold,
+        dv_aligned,
+        has_folded_gs,
+    }: CdFoldedHeaderCheckArgs,
 ) -> Option<bool> {
     const SRC_PATCHED: u32 = 1 << 5;
     const UNSETTLED_DV: u32 = 1 << 6;
@@ -194,19 +212,33 @@ pub const fn cd_folded_header_check(
     None
 }
 
+#[derive(Debug)]
+pub struct CdFoldedGranMatchesArgs {
+    pub f_has: bool,
+    pub f_flags: u16,
+    pub f_delta_cut: u64,
+    pub fh0: u64,
+    pub fh1: u64,
+    pub a_has: bool,
+    pub a_flags: u16,
+    pub a_delta_cut: u64,
+    pub ah0: u64,
+    pub ah1: u64,
+}
 /// Compares one folded granule's projected digest against the applied granule state.
-#[allow(clippy::too_many_arguments)]
 pub const fn cd_folded_gran_matches(
-    f_has: bool,
-    f_flags: u16,
-    f_delta_cut: u64,
-    fh0: u64,
-    fh1: u64,
-    a_has: bool,
-    a_flags: u16,
-    a_delta_cut: u64,
-    ah0: u64,
-    ah1: u64,
+    CdFoldedGranMatchesArgs {
+        f_has,
+        f_flags,
+        f_delta_cut,
+        fh0,
+        fh1,
+        a_has,
+        a_flags,
+        a_delta_cut,
+        ah0,
+        ah1,
+    }: CdFoldedGranMatchesArgs,
 ) -> bool {
     if !f_has && !a_has {
         return true;

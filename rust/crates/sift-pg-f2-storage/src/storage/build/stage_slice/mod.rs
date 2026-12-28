@@ -16,7 +16,8 @@ use core::ffi::c_int;
 use core::ptr;
 pub use exports::*;
 use sift_f2_l0::stage_slice::{
-    SIFT_STAGE_CHUNK_ROWS as RS_STAGE_CHUNK_ROWS, all_rows_frozen, is_group_empty,
+    SIFT_STAGE_CHUNK_ROWS as RS_STAGE_CHUNK_ROWS, ScanChildColStatsArgs, WriteChildIntsArgs,
+    WriteChildStrLensArgs, WriteTopColMetaArgs, all_rows_frozen, is_group_empty,
     row_at as rs_row_at, scan_child_col_stats, scan_top_col_flags, write_child_ints,
     write_child_raw_bytes, write_child_str_lens, write_compact_ints, write_compact_u32s,
     write_group_counts, write_permuted_bytes, write_stage_dels, write_top_col_meta,
@@ -64,6 +65,7 @@ pub struct CStageDelHash {
     pub slots: *mut u32,
     pub mask: usize,
 }
+sift_pg_base::from_zeros!(CStageDelHash);
 const _: () = assert!(core::mem::size_of::<CStageSliceHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CStageChunkHdr>() == 20);
 const _: () = assert!(core::mem::size_of::<CSliceStageDel>() == 12);
@@ -83,7 +85,7 @@ fn row_raw_est(rb: &CRowBuf, r: usize) -> u64 {
             if rowbuf_is_child(rb, c) {
                 continue;
             }
-            if kind == SIFT_CELL_STR as c_int && !*(*rb.isnull.add(c)).add(r) {
+            if kind == SIFT_CELL_STR as i32 && !*(*rb.isnull.add(c)).add(r) {
                 bytes += *(*rb.slen.add(c)).add(r) as u64 + 4;
             }
             if !(*rb.xpay.add(c)).is_null() {
@@ -102,7 +104,7 @@ fn row_raw_est(rb: &CRowBuf, r: usize) -> u64 {
             for k in k0..k1 {
                 let c = *rb.children.add(k) as usize;
                 bytes += ((e1 - e0) as u64) * 10;
-                if kinds[c] == SIFT_CELL_STR as c_int {
+                if kinds[c] == SIFT_CELL_STR as i32 {
                     let nu = raw_slice(*rb.isnull.add(c), e1);
                     let sl = raw_slice(*rb.slen.add(c), e1);
                     for j in e0..e1 {
@@ -145,15 +147,27 @@ fn col_meta_slices(
         (nu, tg, xp, xl, *rb.kinds.add(c))
     }
 }
-fn write_col_slice_perm(
-    rb: &CRowBuf,
-    perm: Option<&[i32]>,
+struct WriteColSlicePermArgs<'a0, 'a1, 'a2> {
+    rb: &'a0 CRowBuf,
+    perm: Option<&'a1 [i32]>,
     lo: usize,
     hi: usize,
     c: usize,
     col_len: usize,
     empty_group: bool,
-    out: &mut Vec<u8>,
+    out: &'a2 mut Vec<u8>,
+}
+fn write_col_slice_perm(
+    WriteColSlicePermArgs {
+        rb,
+        perm,
+        lo,
+        hi,
+        c,
+        col_len,
+        empty_group,
+        out,
+    }: WriteColSlicePermArgs<'_, '_, '_>,
 ) {
     unsafe {
         if hi <= lo {
@@ -168,13 +182,23 @@ fn write_col_slice_perm(
         let (flags, all_null, all_valid, has_tag, has_xpay) =
             scan_top_col_flags(nu_s, tg_s, xl_opt, perm, lo, hi, empty_group);
         out.push(flags);
-        write_top_col_meta(nu_s, tg_s, perm, lo, hi, all_null, all_valid, has_tag, out);
+        write_top_col_meta(WriteTopColMetaArgs {
+            isnull: nu_s,
+            tag: tg_s,
+            perm,
+            lo,
+            hi,
+            all_null,
+            all_valid,
+            has_tag,
+            out,
+        });
         if !all_null {
             let null_opt = if all_valid { None } else { Some(nu_s) };
-            if kind == SIFT_CELL_INT as c_int {
+            if kind == SIFT_CELL_INT as i32 {
                 let iv = raw_slice(*rb.i.add(c), col_len);
                 write_compact_ints(iv, null_opt, perm, lo, hi, out);
-            } else if kind == SIFT_CELL_F8 as c_int {
+            } else if kind == SIFT_CELL_F8 as i32 {
                 let fb = raw_slice((*rb.f.add(c)).cast::<u8>(), col_len * 8);
                 write_permuted_bytes(fb, 8, perm, lo, hi, out);
             } else {
@@ -233,18 +257,37 @@ fn write_child_slice_perm(
         let Some(p) = perm else {
             let e0 = es[lo] as usize;
             let e1 = es[hi] as usize;
-            write_col_slice_perm(rb, None, e0, e1, c, nelem, false, out);
+            write_col_slice_perm(WriteColSlicePermArgs {
+                rb,
+                perm: None,
+                lo: e0,
+                hi: e1,
+                c,
+                col_len: nelem,
+                empty_group: false,
+                out,
+            });
             return;
         };
         let (nu_s, tg_s, xp_ptr, xl_opt, kind) = col_meta_slices(rb, c, nelem);
-        let (ints_opt, slens_opt) = if kind == SIFT_CELL_INT as c_int {
+        let (ints_opt, slens_opt) = if kind == SIFT_CELL_INT as i32 {
             (Some(raw_slice(*rb.i.add(c), nelem)), None)
-        } else if kind == SIFT_CELL_STR as c_int {
+        } else if kind == SIFT_CELL_STR as i32 {
             (None, Some(raw_slice(*rb.slen.add(c), nelem)))
         } else {
             (None, None)
         };
-        let st = scan_child_col_stats(es, p, lo, hi, nu_s, tg_s, xl_opt, ints_opt, slens_opt);
+        let st = scan_child_col_stats(ScanChildColStatsArgs {
+            estart: es,
+            perm: p,
+            lo,
+            hi,
+            isnull: nu_s,
+            tag: tg_s,
+            xplen: xl_opt,
+            ints: ints_opt,
+            slens: slens_opt,
+        });
         out.push(st.flags);
         if st.nvals == 0 {
             return;
@@ -258,13 +301,31 @@ fn write_child_slice_perm(
         }
         if !st.all_null {
             if let Some(iv) = ints_opt {
-                write_child_ints(es, p, lo, hi, nu_s, iv, &st, out);
-            } else if kind == SIFT_CELL_F8 as c_int {
+                write_child_ints(WriteChildIntsArgs {
+                    estart: es,
+                    perm: p,
+                    lo,
+                    hi,
+                    isnull: nu_s,
+                    ints: iv,
+                    st: &st,
+                    out,
+                });
+            } else if kind == SIFT_CELL_F8 as i32 {
                 let fb = raw_slice((*rb.f.add(c)).cast::<u8>(), nelem * 8);
                 write_child_raw_bytes(es, p, lo, hi, fb, 8, out);
             } else if let Some(lv) = slens_opt {
                 let sv = raw_slice(*rb.s.add(c), nelem);
-                write_child_str_lens(es, p, lo, hi, nu_s, lv, &st, out);
+                write_child_str_lens(WriteChildStrLensArgs {
+                    estart: es,
+                    perm: p,
+                    lo,
+                    hi,
+                    isnull: nu_s,
+                    slens: lv,
+                    st: &st,
+                    out,
+                });
                 for &r_i32 in &p[lo..hi] {
                     let r = r_i32 as usize;
                     for j in (es[r] as usize)..(es[r + 1] as usize) {
@@ -316,16 +377,29 @@ fn compress_stage(alg: c_int, raw: &[u8], comp_tmp: &mut Vec<u8>) -> usize {
         )
     }
 }
+pub(crate) struct EncodeChunkArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) rb: &'a0 CRowBuf,
+    pub(crate) perm: Option<&'a1 [i32]>,
+    pub(crate) lo: usize,
+    pub(crate) hi: usize,
+    pub(crate) row_base: usize,
+    pub(crate) dels: &'a2 [CSliceStageDel],
+    pub(crate) raw: &'a3 mut Vec<u8>,
+    pub(crate) comp_tmp: &'a4 mut Vec<u8>,
+    pub(crate) payloads: &'a5 mut Vec<u8>,
+}
 fn encode_chunk(
-    rb: &CRowBuf,
-    perm: Option<&[i32]>,
-    lo: usize,
-    hi: usize,
-    row_base: usize,
-    dels: &[CSliceStageDel],
-    raw: &mut Vec<u8>,
-    comp_tmp: &mut Vec<u8>,
-    payloads: &mut Vec<u8>,
+    EncodeChunkArgs {
+        rb,
+        perm,
+        lo,
+        hi,
+        row_base,
+        dels,
+        raw,
+        comp_tmp,
+        payloads,
+    }: EncodeChunkArgs<'_, '_, '_, '_, '_, '_>,
 ) -> CStageChunkHdr {
     unsafe {
         let nrows_total = match perm {
@@ -367,7 +441,16 @@ fn encode_chunk(
                 } else {
                     None
                 };
-                write_col_slice_perm(rb, perm, lo, hi, c, nrows_total, empty_grp, raw);
+                write_col_slice_perm(WriteColSlicePermArgs {
+                    rb,
+                    perm,
+                    lo,
+                    hi,
+                    c,
+                    col_len: nrows_total,
+                    empty_group: empty_grp,
+                    out: raw,
+                });
                 if let Some(es) = es_opt
                     && !empty_grp
                 {
@@ -455,17 +538,17 @@ fn append_slice_perm_impl(
         while d_at < dels_all.len() && dels_all[d_at].row_idx < (c_hi - lo) as u32 {
             d_at += 1;
         }
-        let hdr = encode_chunk(
+        let hdr = encode_chunk(EncodeChunkArgs {
             rb,
             perm,
-            c_lo,
-            c_hi,
-            lo,
-            &dels_all[d_start..d_at],
-            &mut raw,
-            &mut comp_tmp,
-            &mut payloads,
-        );
+            lo: c_lo,
+            hi: c_hi,
+            row_base: lo,
+            dels: &dels_all[d_start..d_at],
+            raw: &mut raw,
+            comp_tmp: &mut comp_tmp,
+            payloads: &mut payloads,
+        });
         raw_len += hdr.raw_len as usize;
         hdrs.push(hdr);
         c_lo = c_hi;

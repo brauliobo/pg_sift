@@ -240,16 +240,16 @@ unsafe fn scan_granule_strides<C>(
                 continue;
             }
             let mut nr = 0u32;
-            crate::try_status!(sift_f2a_ent_scan_stride(
+            crate::try_status!(sift_f2a_ent_scan_stride(SiftF2aEntScanStrideArgs {
                 e,
-                gr.global_granule_idx,
-                s as u32,
-                gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
-                scope_key,
-                rows.as_mut_ptr(),
-                &mut nr,
-                err,
-            ));
+                gidx: gr.global_granule_idx,
+                stride: s as u32,
+                impure: gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
+                key: scope_key,
+                out: rows.as_mut_ptr(),
+                n_out: &mut nr,
+                err
+            }));
             for &row in &rows[..nr as usize] {
                 on_row(ctx, row);
             }
@@ -262,15 +262,27 @@ struct RingGran {
     zmax: i64,
     gr: SiftScopeGranRefC,
 }
-unsafe fn ring_granules(
+struct RingGranulesArgs<'a0, 'a1, 'a2> {
     m: *const crate::cube::abi::SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
+    r: &'a0 SiftScopeL2RootC,
     ring: u32,
     e: *const sift_abi::HostScopeEntity,
     lo: i64,
     hi: i64,
-    bound: Option<&SiftScopeNewestC>,
-    err: &mut SiftErrBuf,
+    bound: Option<&'a1 SiftScopeNewestC>,
+    err: &'a2 mut SiftErrBuf,
+}
+unsafe fn ring_granules(
+    RingGranulesArgs {
+        m,
+        r,
+        ring,
+        e,
+        lo,
+        hi,
+        bound,
+        err,
+    }: RingGranulesArgs<'_, '_, '_>,
 ) -> Result<Vec<RingGran>, SiftStatus> {
     unsafe {
         let refs = read_key_refs(m, r, err)?;
@@ -311,7 +323,16 @@ unsafe fn ring_walk(
     unsafe {
         let g = sift_pg_base::try_status!(
             value,
-            ring_granules(m, r, ring, e, i64::MIN, i64::MAX, bound, err)
+            ring_granules(RingGranulesArgs {
+                m,
+                r,
+                ring,
+                e,
+                lo: i64::MIN,
+                hi: i64::MAX,
+                bound,
+                err
+            })
         );
         let mut rows = vec![SiftScopeNewestC::default(); 1usize << SIFT_GRANULE_ROW_BITS];
         for rg in g {
@@ -319,18 +340,18 @@ unsafe fn ring_walk(
                 break;
             }
             let mut nr = 0u32;
-            crate::try_status!(sift_f2a_ent_scan_ring(
+            crate::try_status!(sift_f2a_ent_scan_ring(SiftF2aEntScanRingArgs {
                 e,
-                rg.gr.global_granule_idx,
+                gidx: rg.gr.global_granule_idx,
                 ring,
-                rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
-                r.scope_key,
-                i64::MIN,
-                i64::MAX,
-                rows.as_mut_ptr(),
-                &mut nr,
-                err,
-            ));
+                impure: rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
+                key: r.scope_key,
+                lo: i64::MIN,
+                hi: i64::MAX,
+                out: rows.as_mut_ptr(),
+                n_out: &mut nr,
+                err
+            }));
             for &row in &rows[..nr as usize] {
                 if bound.is_none_or(|b| NewestSet::cmp_item(&row, b) < 0) {
                     set.offer(row);
@@ -341,16 +362,29 @@ unsafe fn ring_walk(
         SiftStatus::Ok
     }
 }
-unsafe fn latest_ring_raw(
+struct LatestRingRawArgs<'a0, 'a1, 'a2> {
     m: *const crate::cube::abi::SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
+    r: &'a0 SiftScopeL2RootC,
     ring: u32,
     n: u32,
     filtered: bool,
     e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeNewestC,
-    from_ring: &mut u32,
-    err: &mut SiftErrBuf,
+    from_ring: &'a1 mut u32,
+    err: &'a2 mut SiftErrBuf,
+}
+unsafe fn latest_ring_raw(
+    LatestRingRawArgs {
+        m,
+        r,
+        ring,
+        n,
+        filtered,
+        e,
+        out,
+        from_ring,
+        err,
+    }: LatestRingRawArgs<'_, '_, '_>,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         *from_ring = 0;
@@ -435,20 +469,44 @@ unsafe fn latest_ring_raw(
         Ok(set_n as u32)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aScopeLatestArgs<'a0, 'a1, 'a2> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub r: &'a0 SiftScopeL2RootC,
+    pub n: u32,
+    pub filtered: bool,
+    pub e: *const sift_abi::HostScopeEntity,
+    pub out: *mut SiftScopeNewestC,
+    pub from_ring: &'a1 mut u32,
+    pub got_out: *mut u32,
+    pub err: &'a2 mut SiftErrBuf,
+}
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub unsafe fn sift_rs_f2a_scope_latest(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
-    n: u32,
-    filtered: bool,
-    e: *const sift_abi::HostScopeEntity,
-    out: *mut SiftScopeNewestC,
-    from_ring: &mut u32,
-    got_out: *mut u32,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeLatestArgs {
+        m,
+        r,
+        n,
+        filtered,
+        e,
+        out,
+        from_ring,
+        got_out,
+        err,
+    }: SiftRsF2aScopeLatestArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        match latest_ring_raw(m, r, 0, n, filtered, e, out, &mut *from_ring, err) {
+        match latest_ring_raw(LatestRingRawArgs {
+            m,
+            r,
+            ring: 0,
+            n,
+            filtered,
+            e,
+            out,
+            from_ring: &mut *from_ring,
+            err,
+        }) {
             Ok(got) => {
                 *got_out = got;
                 SiftStatus::Ok
@@ -457,19 +515,34 @@ pub unsafe fn sift_rs_f2a_scope_latest(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF2aScopeLatestRingArgs<'a0, 'a1, 'a2> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub r: &'a0 SiftScopeL2RootC,
+    pub ring: u32,
+    pub n: u32,
+    pub filtered: bool,
+    pub e: *const sift_abi::HostScopeEntity,
+    pub out: *mut SiftScopeNewestC,
+    pub from_ring: &'a1 mut u32,
+    pub tie_at_cut: *mut bool,
+    pub got_out: *mut u32,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_latest_ring(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
-    ring: u32,
-    n: u32,
-    filtered: bool,
-    e: *const sift_abi::HostScopeEntity,
-    out: *mut SiftScopeNewestC,
-    from_ring: &mut u32,
-    tie_at_cut: *mut bool,
-    got_out: *mut u32,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeLatestRingArgs {
+        m,
+        r,
+        ring,
+        n,
+        filtered,
+        e,
+        out,
+        from_ring,
+        tie_at_cut,
+        got_out,
+        err,
+    }: SiftRsF2aScopeLatestRingArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         if ring >= meta_topk_info(m).ntopk_rings {
@@ -488,17 +561,17 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
         let want = if !tie_at_cut.is_null() { n + 1 } else { n };
         let mut tmp = vec![SiftScopeNewestC::default(); want as usize];
         let mut fr = 0u32;
-        let got = match latest_ring_raw(
+        let got = match latest_ring_raw(LatestRingRawArgs {
             m,
             r,
             ring,
-            want,
+            n: want,
             filtered,
             e,
-            tmp.as_mut_ptr(),
-            &mut fr,
+            out: tmp.as_mut_ptr(),
+            from_ring: &mut fr,
             err,
-        ) {
+        }) {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -514,15 +587,28 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aScopeRingTiesArgs<'a0, 'a1, 'a2> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub r: *const SiftScopeL2RootC,
+    pub ring: u32,
+    pub value: i64,
+    pub e: *const sift_abi::HostScopeEntity,
+    pub out: &'a0 mut *mut SiftScopeNewestC,
+    pub n_out: &'a1 mut u32,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_ring_ties(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    ring: u32,
-    value: i64,
-    e: *const sift_abi::HostScopeEntity,
-    out: &mut *mut SiftScopeNewestC,
-    n_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeRingTiesArgs {
+        m,
+        r,
+        ring,
+        value,
+        e,
+        out,
+        n_out,
+        err,
+    }: SiftRsF2aScopeRingTiesArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         if ring >= meta_topk_info(m).ntopk_rings {
@@ -573,23 +659,32 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
         } else {
             let g = sift_pg_base::try_status!(
                 value,
-                ring_granules(m, rr, ring, e, value, value, None, err)
+                ring_granules(RingGranulesArgs {
+                    m,
+                    r: rr,
+                    ring,
+                    e,
+                    lo: value,
+                    hi: value,
+                    bound: None,
+                    err
+                })
             );
             let mut rows = vec![SiftScopeNewestC::default(); 1usize << SIFT_GRANULE_ROW_BITS];
             for rg in g {
                 let mut nr = 0u32;
-                crate::try_status!(sift_f2a_ent_scan_ring(
+                crate::try_status!(sift_f2a_ent_scan_ring(SiftF2aEntScanRingArgs {
                     e,
-                    rg.gr.global_granule_idx,
+                    gidx: rg.gr.global_granule_idx,
                     ring,
-                    rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
-                    rr.scope_key,
-                    value,
-                    value,
-                    rows.as_mut_ptr(),
-                    &mut nr,
-                    err,
-                ));
+                    impure: rg.gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
+                    key: rr.scope_key,
+                    lo: value,
+                    hi: value,
+                    out: rows.as_mut_ptr(),
+                    n_out: &mut nr,
+                    err
+                }));
                 ties.extend_from_slice(&rows[..nr as usize]);
             }
         }

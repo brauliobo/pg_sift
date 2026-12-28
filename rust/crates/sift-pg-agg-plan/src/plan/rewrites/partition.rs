@@ -267,7 +267,7 @@ fn pt_ext_dispatch(
                         &raw mut *pc.scratch
                     };
                     let rel = invoke::source_open(sf[0], sf[1])? as usize as *mut c_void;
-                    let mut blank = CAggPlan::zeroed();
+                    let mut blank = CAggPlan::zero();
                     blank.root = pc.root;
                     blank.rel = pc.parent;
                     blank.out = pc.out;
@@ -432,7 +432,7 @@ fn pt_ext_dispatch(
                     let sb = nodes::relation_source(b);
                     f.spec.relid = sb[0] as u32;
                     f.spec.is_table = false;
-                    f.spec.nparts = n as c_int;
+                    f.spec.nparts = n as i32;
                     f.spec.part_index = rels.cast();
                     f.spec.part_is_table = is_t.cast();
                     f.spec.part_ncols = c;
@@ -483,7 +483,7 @@ fn pt_ext_dispatch(
                     for i in 0..nsrc {
                         let sp = nodes::source_at(srcs, i as u64);
                         let sf = nodes::relation_source(sp);
-                        let mut p = CAggPlan::zeroed();
+                        let mut p = CAggPlan::zero();
                         p.root = pc.root;
                         p.rel = pc.parent;
                         p.out = pc.out;
@@ -626,7 +626,7 @@ fn run_part_plan(
         extra,
         group_exprs,
         topk,
-        scratch: Box::new(CAggPlan::zeroed()),
+        scratch: Box::new(CAggPlan::zero()),
         first,
         last_sig: Vec::new(),
         sig_cx: ptr::null_mut(),
@@ -654,7 +654,7 @@ pub fn partition_paths_impl(
     extra: *mut c_void,
     group_exprs: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut first = CAggPlan::zeroed();
+    let mut first = CAggPlan::zero();
     if run_part_plan(
         root,
         input_rel,
@@ -689,7 +689,7 @@ pub fn add_rows_partition_paths_impl(
     output_rel: *mut c_void,
     k: u32,
 ) -> Result<(), SiftError> {
-    let mut first = CAggPlan::zeroed();
+    let mut first = CAggPlan::zero();
     if run_part_plan(
         root,
         input_rel,
@@ -718,16 +718,16 @@ pub fn add_rows_partition_paths_impl(
     } else {
         1.0
     };
-    rows_add_impl(
-        &raw mut first,
+    rows_add_impl(crate::plan::tail::topn_cost::RowsAddImplArgs {
+        p: &raw mut first,
         k,
-        rows / div,
+        offered: rows / div,
         fed,
         scan,
-        ptr::null_mut(),
-        0.0,
-        0.0,
-    )
+        dims: ptr::null_mut(),
+        dims_startup: 0.0,
+        dims_total: 0.0,
+    })
 }
 pub unsafe extern "C" fn sift_agg_top_attno_of(
     root: *mut sift_abi::HostPlannerInfo,
@@ -865,7 +865,7 @@ pub unsafe extern "C" fn sift_agg_fact_paths(
 ) {
     unsafe {
         run_pg((), || {
-            let mut first = CAggPlan::zeroed();
+            let mut first = CAggPlan::zero();
             let mut pc = PartRunState {
                 root: root,
                 parent: fact,
@@ -877,7 +877,7 @@ pub unsafe extern "C" fn sift_agg_fact_paths(
                 extra: ptr::null_mut(),
                 group_exprs: ptr::null_mut(),
                 topk: 0,
-                scratch: Box::new(CAggPlan::zeroed()),
+                scratch: Box::new(CAggPlan::zero()),
                 first: &raw mut first,
                 last_sig: Vec::new(),
                 sig_cx: ptr::null_mut(),

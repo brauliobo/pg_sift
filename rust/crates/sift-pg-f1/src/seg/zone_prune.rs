@@ -375,7 +375,7 @@ pub(crate) unsafe fn cseg_kinds_exact_impl(seg: *mut SiftColSegmentC) -> Result<
             if !col_def_has_kinds(def) {
                 continue;
             }
-            let z = Zones::new(&*zone_arrays_impl(seg, c as c_int)?, s.nsb as usize);
+            let z = Zones::new(&*zone_arrays_impl(seg, c as i32)?, s.nsb as usize);
             for (&nn, &nv) in z.nnull.iter().zip(z.nvals) {
                 if !kinds_exact_at(i32::from(s.entry.format), def, nn, nv) {
                     return Ok(false);
@@ -536,7 +536,7 @@ pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), S
             } else {
                 lo.add(ns)
             };
-            let za = zone_arrays_impl(seg, c as c_int)?;
+            let za = zone_arrays_impl(seg, c as i32)?;
             let mut want = LstLeafC::default();
             sift_lst_leaf(
                 &*def,

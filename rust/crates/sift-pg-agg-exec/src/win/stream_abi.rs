@@ -95,6 +95,7 @@ pub struct CSiftWinFuncSpec {
     pub arg_scale: i16,
     pub _pad3: [u8; 10],
 }
+sift_pg_base::from_zeros!(CSiftWinFuncSpec);
 /// C-ABI mirror of `SiftWinTopK` (size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -104,6 +105,7 @@ pub struct CSiftWinTopK {
     pub func: i32,
     pub k: i64,
 }
+sift_pg_base::from_zeros!(CSiftWinTopK);
 /// C-ABI mirror of `SiftWinFrame` (size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -115,6 +117,7 @@ pub struct CSiftWinFrame {
     pub start_off: i64,
     pub end_off: i64,
 }
+sift_pg_base::from_zeros!(CSiftWinFrame);
 /// C-ABI mirror of `SiftWindowSpec` (size 96).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

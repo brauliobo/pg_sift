@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 //! Column schema and predicate codes against the C interface.
 
 use std::collections::BTreeMap;

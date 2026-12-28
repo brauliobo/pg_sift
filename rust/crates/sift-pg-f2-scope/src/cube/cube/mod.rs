@@ -13,11 +13,11 @@ use crate::f2::cube::dim::{
     sift_sdim_release, sift_sdim_search, sift_sdim_sort,
 };
 use crate::f2::cube::extrema::{
-    dim_key_checked, dim_rec, dset_full_has, dset_mark_overflow, dset_norm, ext_sub2, i128_from_a8,
-    i128_to_a8, leaf_add_val, leaf_at, leaf_bin_sub, leaf_flags, leaf_merge, mm_and, mm_andnot,
-    mm_any, mm_eq, mm_low_bits, mm_or, mm_popcount, mm_set, mm_test, need_group_mask, rec_bins_mut,
-    rec_cnt_mut, rec_ext_mut, rec_key, rec_m_mut, rec_size, shape_bin_ord, time_add_one,
-    time_merge, time_sub,
+    TimeMergeArgs, TimeSubArgs, dim_key_checked, dim_rec, dset_full_has, dset_mark_overflow,
+    dset_norm, i128_from_a8, i128_to_a8, leaf_add_val, leaf_at, leaf_bin_sub, leaf_flags,
+    leaf_merge, mm_and, mm_andnot, mm_any, mm_eq, mm_low_bits, mm_or, mm_popcount, mm_set, mm_test,
+    need_group_mask, rec_bins_mut, rec_cnt_mut, rec_ext_mut, rec_key, rec_m_mut, rec_size,
+    shape_bin_ord, time_add_one, time_merge, time_sub,
 };
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
 use crate::host::sift_dset_filter_cube_row;

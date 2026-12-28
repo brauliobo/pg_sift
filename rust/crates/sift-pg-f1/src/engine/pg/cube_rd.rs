@@ -111,15 +111,27 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_agg(
     };
     unsafe { run_rd(r, eb, |r| *out = r.b0) }
 }
+pub(crate) struct SiftCpgF1rdUnitHistArgs<'a0> {
+    pub(crate) rd: *const c_void,
+    pub(crate) src: *mut c_void,
+    pub(crate) u: *const SiftSrcUnitC,
+    pub(crate) dim: c_int,
+    pub(crate) need: *const SiftSrcRollupNeedC,
+    pub(crate) h: *mut SiftSrcHistC,
+    pub(crate) out: *mut bool,
+    pub(crate) eb: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_cpg_f1rd_unit_hist(
-    rd: *const c_void,
-    src: *mut c_void,
-    u: *const SiftSrcUnitC,
-    dim: c_int,
-    need: *const SiftSrcRollupNeedC,
-    h: *mut SiftSrcHistC,
-    out: *mut bool,
-    eb: &mut SiftErrBuf,
+    SiftCpgF1rdUnitHistArgs {
+        rd,
+        src,
+        u,
+        dim,
+        need,
+        h,
+        out,
+        eb,
+    }: SiftCpgF1rdUnitHistArgs<'_>,
 ) -> SiftStatus {
     let r = ParallelPlanner {
         i32s_3: dim,
@@ -129,15 +141,27 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_hist(
     };
     unsafe { run_rd(r, eb, |r| *out = r.b0) }
 }
+pub(crate) struct SiftCpgF1rdUnitRollupArgs<'a0> {
+    pub(crate) rd: *const c_void,
+    pub(crate) src: *mut c_void,
+    pub(crate) u: *const SiftSrcUnitC,
+    pub(crate) list: c_int,
+    pub(crate) need: *const SiftSrcRollupNeedC,
+    pub(crate) ru: *mut SiftSrcRollupC,
+    pub(crate) out: *mut bool,
+    pub(crate) eb: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_cpg_f1rd_unit_rollup(
-    rd: *const c_void,
-    src: *mut c_void,
-    u: *const SiftSrcUnitC,
-    list: c_int,
-    need: *const SiftSrcRollupNeedC,
-    ru: *mut SiftSrcRollupC,
-    out: *mut bool,
-    eb: &mut SiftErrBuf,
+    SiftCpgF1rdUnitRollupArgs {
+        rd,
+        src,
+        u,
+        list,
+        need,
+        ru,
+        out,
+        eb,
+    }: SiftCpgF1rdUnitRollupArgs<'_>,
 ) -> SiftStatus {
     let r = ParallelPlanner {
         i32s_3: list,
@@ -236,18 +260,31 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_hist(
     };
     unsafe { run_rd(r, eb, |r| *out = r.b0) }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftCpgF1rdSegCountArgs<'a0, 'a1> {
+    pub(crate) rd: *const c_void,
+    pub(crate) src: *mut c_void,
+    pub(crate) u: *const SiftSrcUnitC,
+    pub(crate) leaf: c_int,
+    pub(crate) op: c_int,
+    pub(crate) vp: *const u8,
+    pub(crate) vl: u32,
+    pub(crate) rows: &'a0 mut u64,
+    pub(crate) out: &'a1 mut bool,
+    pub(crate) eb: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_cpg_f1rd_seg_count(
-    rd: *const c_void,
-    src: *mut c_void,
-    u: *const SiftSrcUnitC,
-    leaf: c_int,
-    op: c_int,
-    vp: *const u8,
-    vl: u32,
-    rows: &mut u64,
-    out: &mut bool,
-    eb: *mut SiftErrBuf,
+    SiftCpgF1rdSegCountArgs {
+        rd,
+        src,
+        u,
+        leaf,
+        op,
+        vp,
+        vl,
+        rows,
+        out,
+        eb,
+    }: SiftCpgF1rdSegCountArgs<'_, '_>,
 ) -> SiftStatus {
     let r = ParallelPlanner {
         i32s_3: leaf,

@@ -136,16 +136,29 @@ pub fn series_distinct_vals_ok(counts: &[i32], is_srf: &[u8], nonnull: &[u8]) ->
     true
 }
 
+#[derive(Debug)]
+pub struct ValuesInspectFinishArgs<'a0, 'a1> {
+    pub has_series: bool,
+    pub any_nonempty: bool,
+    pub all_quiet: bool,
+    pub multi_ok: bool,
+    pub allow_series: bool,
+    pub total_emitted: i32,
+    pub counts: &'a0 [i32],
+    pub is_srf: &'a1 [u8],
+}
 /// Evaluates final `values_query_inspect` outputs `(nonempty, quiet, multi_ok)`.
 pub fn values_inspect_finish(
-    has_series: bool,
-    any_nonempty: bool,
-    all_quiet: bool,
-    multi_ok: bool,
-    allow_series: bool,
-    total_emitted: i32,
-    counts: &[i32],
-    is_srf: &[u8],
+    ValuesInspectFinishArgs {
+        has_series,
+        any_nonempty,
+        all_quiet,
+        multi_ok,
+        allow_series,
+        total_emitted,
+        counts,
+        is_srf,
+    }: ValuesInspectFinishArgs<'_, '_>,
 ) -> (bool, bool, bool) {
     let nonempty = if has_series { any_nonempty } else { true };
     let is_single_srf = allow_series && is_srf.len() == 1 && is_srf[0] != 0;

@@ -169,19 +169,32 @@ pub(crate) unsafe fn seg_live_write(
         })
     }
 }
+pub(crate) struct SegLive2WriteArgs<'a0> {
+    pub(crate) wt: *mut sift_abi::HostWriteTarget,
+    pub(crate) seg_gen: u64,
+    pub(crate) nsb: u32,
+    pub(crate) nslots: u32,
+    pub(crate) reg: *mut c_void,
+    pub(crate) rows: *mut c_void,
+    pub(crate) fields: bool,
+    pub(crate) first: *mut u32,
+    pub(crate) npages: *mut u32,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_live2_write(
-    wt: *mut sift_abi::HostWriteTarget,
-    seg_gen: u64,
-    nsb: u32,
-    nslots: u32,
-    reg: *mut c_void,
-    rows: *mut c_void,
-    fields: bool,
-    first: *mut u32,
-    npages: *mut u32,
-    err: &mut SiftErrBuf,
+    SegLive2WriteArgs {
+        wt,
+        seg_gen,
+        nsb,
+        nslots,
+        reg,
+        rows,
+        fields,
+        first,
+        npages,
+        err,
+    }: SegLive2WriteArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
@@ -533,29 +546,41 @@ pub(crate) unsafe fn segcache_has(
         unsafe { embed_segcache_has(sr, kind, id, size) }
     }
 }
+pub(crate) struct SegcacheGetArgs {
+    pub(crate) seg: *mut CSiftSegment,
+    pub(crate) kind: c_int,
+    pub(crate) id: u64,
+    pub(crate) size: usize,
+    pub(crate) obj: *mut *mut c_void,
+    pub(crate) handle: *mut *mut c_void,
+    pub(crate) out_hit: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn segcache_get(
-    seg: *mut CSiftSegment,
-    kind: c_int,
-    id: u64,
-    size: usize,
-    obj: *mut *mut c_void,
-    handle: *mut *mut c_void,
-    out_hit: *mut bool,
-    err: *mut SiftErrBuf,
+    SegcacheGetArgs {
+        seg,
+        kind,
+        id,
+        size,
+        obj,
+        handle,
+        out_hit,
+        err,
+    }: SegcacheGetArgs,
 ) -> SiftStatus {
     unsafe {
-        pg_segcache_get_sr(
-            &raw mut (*seg).sr,
+        pg_segcache_get_sr(PgSegcacheGetSrArgs {
+            sr: &raw mut (*seg).sr,
             kind,
             id,
             size,
-            (*seg).mcxt,
+            mcxt: (*seg).mcxt,
             obj,
             handle,
-            out_hit,
+            hit_out: out_hit,
             err,
-        )
+        })
     }
 }
 #[inline]
@@ -578,17 +603,30 @@ pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
         unsafe { embed_segcache_can_keep(bytes) }
     }
 }
+pub(crate) struct PgSegcacheGetSrArgs {
+    pub(crate) sr: *mut CSiftStreamReader,
+    pub(crate) kind: c_int,
+    pub(crate) id: u64,
+    pub(crate) size: usize,
+    pub(crate) mcxt: *mut sift_abi::HostMemCtx,
+    pub(crate) obj: *mut *mut c_void,
+    pub(crate) handle: *mut *mut c_void,
+    pub(crate) hit_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn pg_segcache_get_sr(
-    sr: *mut CSiftStreamReader,
-    kind: c_int,
-    id: u64,
-    size: usize,
-    mcxt: *mut sift_abi::HostMemCtx,
-    obj: *mut *mut c_void,
-    handle: *mut *mut c_void,
-    hit_out: *mut bool,
-    err: *mut SiftErrBuf,
+    PgSegcacheGetSrArgs {
+        sr,
+        kind,
+        id,
+        size,
+        mcxt,
+        obj,
+        handle,
+        hit_out,
+        err,
+    }: PgSegcacheGetSrArgs,
 ) -> SiftStatus {
     unsafe {
         host_try_out(hit_out, err, || {
@@ -655,7 +693,7 @@ pub(crate) unsafe fn pg_dir_segs(
     nsegs_out: &mut c_int,
 ) -> *const SiftSegEntry {
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: snap.cast_mut()).run() };
-    *nsegs_out = c.i1 as c_int;
+    *nsegs_out = c.i1 as i32;
     c.p1.cast()
 }
 #[inline]

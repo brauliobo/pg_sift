@@ -1,5 +1,7 @@
 use super::doccache::{doccache_init_rs, sbdocs_get_rs};
-use super::stream::{stream_group_tf, stream_live_count, stream_slice_add, work_new_rs};
+use super::stream::{
+    StreamSliceAddArgs, stream_group_tf, stream_live_count, stream_slice_add, work_new_rs,
+};
 use super::{
     CSiftSegCursor, CSiftSegReaders, STREAM_SLICES, doccache_release, sift_seg_cursor_close,
 };
@@ -11,9 +13,9 @@ use crate::host::{
 use crate::liveness::{seg_live_totals_rs, seg_page_live_rs};
 use crate::seg_abi::{
     CSiftSegment, SIFT_FIELD_BASE, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL,
-    SIFT_SEGFMT_LIVEROWS, SIFT_TERM_POS, seg_cur_next, seg_dict_iter_new, seg_dict_iter_next,
-    seg_doc_fields, seg_index_nfields, seg_legacy_field_dl, seg_post_open, seg_post_pos_reader,
-    seg_post_pos_record, sift_field_term,
+    SIFT_SEGFMT_LIVEROWS, SIFT_TERM_POS, SegDocFieldsArgs, seg_cur_next, seg_dict_iter_new,
+    seg_dict_iter_next, seg_doc_fields, seg_index_nfields, seg_legacy_field_dl, seg_post_open,
+    seg_post_pos_reader, seg_post_pos_record, sift_field_term,
 };
 use crate::segment::{seg_docs_next_rs, seg_page_rs, sift_seg_release_sb};
 use crate::status::status_ok;
@@ -105,8 +107,8 @@ pub unsafe fn sift_rs_r3_seg_cursor(
                 ptr::null_mut()
             };
             doccache_init_rs(&mut c.s.dc, seg, cxt, 0, shared, err)?;
-            c.page = SIFT_SB_PAGES as c_int;
-            c.wd = SIFT_OFFMASK_WORDS as c_int;
+            c.page = SIFT_SB_PAGES as i32;
+            c.wd = SIFT_OFFMASK_WORDS as i32;
             c.next_sb = (*(*seg).hdr).sb_lo;
             if !pool.is_null() {
                 status_ok(seg_dict_iter_new(
@@ -208,7 +210,7 @@ pub unsafe fn sift_rs_r3_seg_cursor_doc(
             c.docs_started = true;
             c.ch.dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
             c.page = -1;
-            c.wd = SIFT_OFFMASK_WORDS as c_int;
+            c.wd = SIFT_OFFMASK_WORDS as i32;
             if let Err(st) = check_interrupts(err) {
                 return st;
             }
@@ -223,16 +225,16 @@ pub unsafe fn sift_rs_r3_seg_cursor_doc(
         }
         *dl = *c.row.add(o);
         if c.s.nf > 0 {
-            crate::try_status!(seg_doc_fields(
+            crate::try_status!(seg_doc_fields(SegDocFieldsArgs {
                 seg,
-                &raw const c.ch,
-                c.page,
-                o as c_int,
-                c.s.legacy,
-                c.s.nf,
-                c.fdl.as_mut_ptr(),
-                err,
-            ));
+                dc: &raw const c.ch,
+                page: c.page,
+                off: o as i32,
+                legacy: c.s.legacy,
+                nf: c.s.nf,
+                out: c.fdl.as_mut_ptr(),
+                _err: err
+            }));
             *fdl = c.fdl.as_ptr();
         } else {
             *fdl = ptr::null();
@@ -295,15 +297,28 @@ pub unsafe fn sift_rs_r3_seg_cursor_term(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsR3SegCursorPostingArgs<'a0> {
+    pub c: *mut CSiftSegCursor,
+    pub key: *mut u64,
+    pub tf: *mut u8,
+    pub dl: *mut u16,
+    pub rec: *mut *const u8,
+    pub len: *mut u32,
+    pub out_ok: *mut bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_r3_seg_cursor_posting(
-    c: *mut CSiftSegCursor,
-    key: *mut u64,
-    tf: *mut u8,
-    dl: *mut u16,
-    rec: *mut *const u8,
-    len: *mut u32,
-    out_ok: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsR3SegCursorPostingArgs {
+        c,
+        key,
+        tf,
+        dl,
+        rec,
+        len,
+        out_ok,
+        err,
+    }: SiftRsR3SegCursorPostingArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let c = &mut *c;
@@ -353,16 +368,16 @@ pub unsafe fn sift_rs_r3_seg_cursor_posting(
             };
             let w_idx = c.w as usize;
             c.w += 1;
-            let added = match stream_slice_add(
-                &mut c.s,
-                &*c.g,
-                docs,
+            let added = match stream_slice_add(StreamSliceAddArgs {
+                s: &mut c.s,
+                g: &*c.g,
+                e: docs,
                 w_idx,
-                c.rank,
-                c.group_rank,
-                ptr::null_mut(),
+                rank: c.rank,
+                group_rank: c.group_rank,
+                pr: ptr::null_mut(),
                 err,
-            ) {
+            }) {
                 Ok(k) => k,
                 Err(st) => return st,
             };

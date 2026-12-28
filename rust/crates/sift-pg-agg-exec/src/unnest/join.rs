@@ -1,17 +1,31 @@
 use crate::two::plan_exports::opt_slice;
 use sift_agg_exec::unnest::dead::{
-    compute_recfn_layout, numeric_f8_needs_tiebreak, numeric_f8_tiebreak,
-    test_dim_direct_key_status, test_dim_outer_header_ok, test_dim_outer_key_ok,
+    TestDimOuterHeaderOkArgs, TestDimOuterKeyOkArgs, compute_recfn_layout,
+    numeric_f8_needs_tiebreak, numeric_f8_tiebreak, test_dim_direct_key_status,
+    test_dim_outer_header_ok, test_dim_outer_key_ok,
 };
+#[derive(Debug)]
+pub struct SiftRsUnRecfnLayoutArgs<'a0, 'a1, 'a2> {
+    pub fn_kind: u32,
+    pub ncols: i32,
+    pub ord_slot: i32,
+    pub col_types: *const u32,
+    pub col_kinds: *const bool,
+    pub kind_slot_out: &'a0 mut i32,
+    pub desc_natts_out: &'a1 mut i32,
+    pub has_late_out: &'a2 mut bool,
+}
 pub unsafe fn sift_rs_un_recfn_layout(
-    fn_kind: u32,
-    ncols: i32,
-    ord_slot: i32,
-    col_types: *const u32,
-    col_kinds: *const bool,
-    kind_slot_out: &mut i32,
-    desc_natts_out: &mut i32,
-    has_late_out: &mut bool,
+    SiftRsUnRecfnLayoutArgs {
+        fn_kind,
+        ncols,
+        ord_slot,
+        col_types,
+        col_kinds,
+        kind_slot_out,
+        desc_natts_out,
+        has_late_out,
+    }: SiftRsUnRecfnLayoutArgs<'_, '_, '_>,
 ) {
     unsafe {
         let lay = compute_recfn_layout(
@@ -32,17 +46,19 @@ pub fn sift_rs_un_numeric_f8_needs_tiebreak(fv: f64) -> bool {
 pub fn sift_rs_un_numeric_f8_tiebreak(fv: f64, cmp: i32) -> f64 {
     numeric_f8_tiebreak(fv, cmp)
 }
+#[derive(Debug)]
+pub struct SiftRsUnTestDimOuterHdrOkArgs {
+    pub md: i32,
+    pub nmain: i32,
+    pub dim_rels_len: i32,
+    pub mode: u32,
+    pub first_row: bool,
+    pub probed: bool,
+    pub has_on: bool,
+    pub nkeys: i32,
+}
 pub fn sift_rs_un_test_dim_outer_hdr_ok(
-    md: i32,
-    nmain: i32,
-    dim_rels_len: i32,
-    mode: u32,
-    first_row: bool,
-    probed: bool,
-    has_on: bool,
-    nkeys: i32,
-) -> bool {
-    test_dim_outer_header_ok(
+    SiftRsUnTestDimOuterHdrOkArgs {
         md,
         nmain,
         dim_rels_len,
@@ -51,20 +67,33 @@ pub fn sift_rs_un_test_dim_outer_hdr_ok(
         probed,
         has_on,
         nkeys,
-    )
+    }: SiftRsUnTestDimOuterHdrOkArgs,
+) -> bool {
+    test_dim_outer_header_ok(TestDimOuterHeaderOkArgs {
+        md,
+        nmain,
+        dim_rels_len,
+        mode,
+        first_row,
+        probed,
+        has_on,
+        nkeys,
+    })
+}
+#[derive(Debug)]
+pub struct SiftRsUnTestDimOuterKeyOkArgs {
+    pub kx: i32,
+    pub kres: i32,
+    pub fsrc: u32,
+    pub fatt: i32,
+    pub fatt_is_json: bool,
+    pub ftype: u32,
+    pub has_relid: bool,
+    pub kvarno: u32,
+    pub kvarno_in_drel: bool,
 }
 pub fn sift_rs_un_test_dim_outer_key_ok(
-    kx: i32,
-    kres: i32,
-    fsrc: u32,
-    fatt: i32,
-    fatt_is_json: bool,
-    ftype: u32,
-    has_relid: bool,
-    kvarno: u32,
-    kvarno_in_drel: bool,
-) -> bool {
-    test_dim_outer_key_ok(
+    SiftRsUnTestDimOuterKeyOkArgs {
         kx,
         kres,
         fsrc,
@@ -74,7 +103,19 @@ pub fn sift_rs_un_test_dim_outer_key_ok(
         has_relid,
         kvarno,
         kvarno_in_drel,
-    )
+    }: SiftRsUnTestDimOuterKeyOkArgs,
+) -> bool {
+    test_dim_outer_key_ok(TestDimOuterKeyOkArgs {
+        kx,
+        kres,
+        fsrc,
+        fatt,
+        fatt_is_json,
+        ftype,
+        has_relid,
+        kvarno,
+        kvarno_in_drel,
+    })
 }
 pub fn sift_rs_un_test_dim_direct_key_status(
     fsrc: u32,

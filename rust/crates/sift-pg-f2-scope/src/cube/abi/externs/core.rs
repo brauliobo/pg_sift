@@ -1,4 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use crate::cube::abi::*;
 use crate::f2::cube::{palloc, set_err};
 pub use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
@@ -67,17 +66,31 @@ pub unsafe fn sift_f2a_call_keep_part(
     }
     st
 }
+#[derive(Debug)]
+pub struct SiftF2aProbeMetaArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub probe: *const c_void,
+    pub nsingle: &'a0 mut u32,
+    pub repeat: &'a1 mut bool,
+    pub has_multi: &'a2 mut bool,
+    pub lazy_keys: &'a3 mut bool,
+    pub first_multi: &'a4 mut i64,
+    pub has_lower_bound: &'a5 mut bool,
+    pub has_lookup_member: &'a6 mut bool,
+    pub has_range_hits: &'a7 mut bool,
+}
 #[inline]
 pub unsafe fn sift_f2a_probe_meta(
-    probe: *const c_void,
-    nsingle: &mut u32,
-    repeat: &mut bool,
-    has_multi: &mut bool,
-    lazy_keys: &mut bool,
-    first_multi: &mut i64,
-    has_lower_bound: &mut bool,
-    has_lookup_member: &mut bool,
-    has_range_hits: &mut bool,
+    SiftF2aProbeMetaArgs {
+        probe,
+        nsingle,
+        repeat,
+        has_multi,
+        lazy_keys,
+        first_multi,
+        has_lower_bound,
+        has_lookup_member,
+        has_range_hits,
+    }: SiftF2aProbeMetaArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     let mut a = SiftF2aPgArgs::new(&[], &[probe.cast_mut()]);
     f2a_q(3, &mut a);
@@ -311,19 +324,36 @@ unsafe extern "C" fn v3_collect_append(arg: *mut c_void, bytes: *const c_void, n
         c.nparts += add;
     }
 }
+#[derive(Debug)]
+pub struct SiftF2aEmitV3PartDirInputsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    pub em_v: *const SiftEmitC,
+    pub hdr_v: *const SiftScopeMetaHeaderC,
+    pub parts_out: &'a0 mut *const SiftScopePartMapEntryC,
+    pub owners_out: &'a1 mut *const u64,
+    pub phys_first_out: &'a2 mut *const u32,
+    pub nparts_out: &'a3 mut u32,
+    pub max_part_gen_out: &'a4 mut u64,
+    pub meta_epoch_out: &'a5 mut u64,
+    pub pcontrib_sec_out: &'a6 mut *const crate::cube::abi::SiftScopeSectionC,
+    pub owned_parts_out: &'a7 mut *mut SiftScopePartMapEntryC,
+    pub owned_owners_out: &'a8 mut *mut u64,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
-    em_v: *const SiftEmitC,
-    hdr_v: *const SiftScopeMetaHeaderC,
-    parts_out: &mut *const SiftScopePartMapEntryC,
-    owners_out: &mut *const u64,
-    phys_first_out: &mut *const u32,
-    nparts_out: &mut u32,
-    max_part_gen_out: &mut u64,
-    meta_epoch_out: &mut u64,
-    pcontrib_sec_out: &mut *const crate::cube::abi::SiftScopeSectionC,
-    owned_parts_out: &mut *mut SiftScopePartMapEntryC,
-    owned_owners_out: &mut *mut u64,
-    err: *mut SiftErrBuf,
+    SiftF2aEmitV3PartDirInputsArgs {
+        em_v,
+        hdr_v,
+        parts_out,
+        owners_out,
+        phys_first_out,
+        nparts_out,
+        max_part_gen_out,
+        meta_epoch_out,
+        pcontrib_sec_out,
+        owned_parts_out,
+        owned_owners_out,
+        err,
+    }: SiftF2aEmitV3PartDirInputsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (em, hdr) = (&*em_v, &*hdr_v);
@@ -344,7 +374,6 @@ pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
             if parts.is_null() || owners.is_null() {
                 return set_err(err, SiftStatus::ErrOom, "palloc failed");
             }
-            #[allow(unused_assignments)]
             let mut col = V3ColCtx {
                 parts,
                 owners,

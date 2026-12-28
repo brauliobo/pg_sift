@@ -4,8 +4,8 @@ use crate::bitmap_api::{
 };
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::dict_read_api::{
-    dict_iter_next_skipping_status, matcher_create_status, sift_dict_scan_matcher,
-    sift_matcher_match, sift_matcher_skip,
+    DictIterNextSkippingStatusArgs, dict_iter_next_skipping_status, matcher_create_status,
+    sift_dict_scan_matcher, sift_matcher_match, sift_matcher_skip,
 };
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::{
@@ -25,7 +25,7 @@ use crate::posting_api::{
     sift_post_open, sift_post_open_blob,
 };
 use crate::posting_tf_api::sift_post_bounds;
-use crate::postw_api::{postw_add_status, sift_postw_begin, sift_postw_field};
+use crate::postw_api::{PostwAddStatusArgs, postw_add_status, sift_postw_begin, sift_postw_field};
 use crate::query_api::{sift_query_analyze, sift_query_parse, sift_query_parse_any};
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment, seg_sr_release};
 use crate::{SIFT_OR_HEAP_MIN, SiftCur, SiftTermInfo};
@@ -153,17 +153,30 @@ unsafe extern "C" fn matcher_skip_cb(
 ) -> bool {
     unsafe { sift_matcher_skip(arg.cast(), term, len, next, nextlen) }
 }
+pub(crate) struct EvalDictIterNextSkippingArgs<'a0> {
+    pub(crate) it: *mut c_void,
+    pub(crate) hi: *const u8,
+    pub(crate) hilen: c_int,
+    pub(crate) matcher: *mut c_void,
+    pub(crate) term: *mut *const u8,
+    pub(crate) len: *mut c_int,
+    pub(crate) info: *mut SiftTermInfo,
+    pub(crate) out_ok: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn eval_dict_iter_next_skipping(
-    it: *mut c_void,
-    hi: *const u8,
-    hilen: c_int,
-    matcher: *mut c_void,
-    term: *mut *const u8,
-    len: *mut c_int,
-    info: *mut SiftTermInfo,
-    out_ok: *mut bool,
-    err: &mut SiftErrBuf,
+    EvalDictIterNextSkippingArgs {
+        it,
+        hi,
+        hilen,
+        matcher,
+        term,
+        len,
+        info,
+        out_ok,
+        err,
+    }: EvalDictIterNextSkippingArgs<'_>,
 ) -> SiftStatus {
     let skip = if !matcher.is_null() {
         Some(matcher_skip_cb as _)
@@ -171,18 +184,18 @@ pub(crate) unsafe fn eval_dict_iter_next_skipping(
         None
     };
     unsafe {
-        dict_iter_next_skipping_status(
-            it.cast(),
-            hi.cast(),
+        dict_iter_next_skipping_status(DictIterNextSkippingStatusArgs {
+            it: it.cast(),
+            hi: hi.cast(),
             hilen,
             skip,
-            matcher,
-            term.cast(),
+            arg: matcher,
+            term: term.cast(),
             len,
             info,
-            out_ok,
-            err,
-        )
+            has_out: out_ok,
+            eb: err,
+        })
     }
 }
 #[inline]
@@ -209,7 +222,18 @@ pub(crate) unsafe fn eval_postw_mem_add(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { postw_add_status(w.cast(), keys, tf, dl, n, ptr::null(), ptr::null(), err) }
+    unsafe {
+        postw_add_status(PostwAddStatusArgs {
+            w: w.cast(),
+            keys,
+            tf,
+            dl,
+            n,
+            pos: ptr::null(),
+            poslen: ptr::null(),
+            eb: err,
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn eval_post_open_blob_or_seg(
@@ -381,16 +405,28 @@ pub(crate) unsafe fn eval_andnot_cursor(
     }
     SiftStatus::Ok
 }
+pub(crate) struct EvalPhraseCursorArgs {
+    pub(crate) p: *mut CSiftPlan,
+    pub(crate) s: c_int,
+    pub(crate) ph: c_int,
+    pub(crate) kid: *mut c_void,
+    pub(crate) ic: *const CIterCurs,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) out: *mut *mut c_void,
+    pub(crate) _err: *mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn eval_phrase_cursor(
-    p: *mut CSiftPlan,
-    s: c_int,
-    ph: c_int,
-    kid: *mut c_void,
-    ic: *const CIterCurs,
-    cx: *mut HostMemCtx,
-    out: *mut *mut c_void,
-    _err: *mut SiftErrBuf,
+    EvalPhraseCursorArgs {
+        p,
+        s,
+        ph,
+        kid,
+        ic,
+        cx,
+        out,
+        _err,
+    }: EvalPhraseCursorArgs,
 ) -> SiftStatus {
     unsafe { *out = phrase_cursor(p, s, ph, kid.cast(), ic, cx).cast() };
     SiftStatus::Ok

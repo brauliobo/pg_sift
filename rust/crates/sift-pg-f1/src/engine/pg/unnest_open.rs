@@ -32,7 +32,7 @@ use crate::root::pg_callbacks::{
 use crate::store_run::elem::{sift_f1_elem_spec, sift_f1_image_spec};
 use crate::store_run::zone::sift_f1_spec_scan;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -41,6 +41,7 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::host::{sift_agg_vec_col, sift_agg_xdim_key_col};
 use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct PlanStateHeadC {
     _tag: i32,
@@ -65,7 +66,7 @@ pub(crate) fn allocate_runs(n: usize) -> Result<*mut UnRun, SiftError> {
 }
 pub(crate) fn allocate_maps(n: usize) -> Result<*mut F1UnnestArmMap, SiftError> {
     let maps = (0..n)
-        .map(|_| unsafe { MaybeUninit::<F1UnnestArmMap>::zeroed().assume_init() })
+        .map(|_| <F1UnnestArmMap as FromZeros>::new_zeroed())
         .collect();
     register_vec(maps)
 }
@@ -115,9 +116,9 @@ pub(crate) unsafe fn open_core(
             u.hqual = (*spec.exec.cast::<CSiftAggExec>()).heap_qual;
         }
         for s in 0..u.nst as usize {
-            let el = sift_agg_ext_stream(&*spec.ext, s as c_int);
+            let el = sift_agg_ext_stream(&*spec.ext, s as i32);
             let elr = &*el;
-            let arr = sift_agg_ext_stream_array(&*spec.ext, s as c_int);
+            let arr = sift_agg_ext_stream_array(&*spec.ext, s as i32);
             u.st[s].el = el;
             for k in 0..elr.ncols as usize {
                 u.st[s].etype[k] = un_vec_type(sift_agg_class(elr.col_type[k]));
@@ -125,7 +126,7 @@ pub(crate) unsafe fn open_core(
             if elr.r#fn == ELEM_UNNEST {
                 u.st[s].typlen = 0;
             } else if !sift_agg_elem_fn_tests_only(elr.r#fn) {
-                let names = sift_agg_ext_stream_names(&*spec.ext, s as c_int);
+                let names = sift_agg_ext_stream_names(&*spec.ext, s as i32);
                 let rrf = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 1, p0:  cur_mcxt() , p1: el.cast_mut(), p2: names, b0: true, b4: s == 0 && !x.late_where.is_null()).try_run()?;
                 u.st[s].rec = rrf.p2;
             }
@@ -155,8 +156,8 @@ pub(crate) unsafe fn open_core(
             .enumerate()
         {
             if un_reads_batch(k) {
-                let has_bin = !sift_agg_key_bin_ptr(spec, i as c_int).is_null();
-                let tnan = sift_agg_key_takes_nan(spec_p, i as c_int);
+                let has_bin = !sift_agg_key_bin_ptr(spec, i as i32).is_null();
+                let tnan = sift_agg_key_takes_nan(spec_p, i as i32);
                 un_add_col(u, k, has_bin, tnan)?;
             }
         }
@@ -171,8 +172,8 @@ pub(crate) unsafe fn open_core(
         for d in 0..x.ndims as usize {
             let dim = &x.dim[d];
             for k in 0..dim.nkeys as usize {
-                if sift_agg_xdim_key_is_col(&*dim, k as c_int) && dim.fsrc[k] == SAGG_SRC_ATTR {
-                    let kc = sift_agg_xdim_key_col(dim, k as c_int);
+                if sift_agg_xdim_key_is_col(&*dim, k as i32) && dim.fsrc[k] == SAGG_SRC_ATTR {
+                    let kc = sift_agg_xdim_key_col(dim, k as i32);
                     un_add_col(u, &kc, false, false)?;
                 }
             }
@@ -186,7 +187,7 @@ pub(crate) unsafe fn open_core(
         for k in 0..spec.nderive as usize {
             let d = &spec.derive[k];
             if d.kind == SVD_PG_EXPR {
-                let mut it: SiftAggPgItemC = MaybeUninit::zeroed().assume_init();
+                let mut it: SiftAggPgItemC = FromZeros::new_zeroed();
                 let _ri = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 0, p0: spec_p, p1: ptr::from_ref(d).cast_mut(), p2: ptr::from_mut(&mut it)).try_run()?;
                 for j in 0..it.nin as usize {
                     if un_reads_batch(&it.col[j]) {
@@ -213,7 +214,7 @@ pub(crate) unsafe fn open_core(
         for k in 0..u.ntests as usize {
             let tk = &x.test[k];
             for j in 0..tk.ncmps as usize {
-                let mut outer: CSiftAggCol = MaybeUninit::zeroed().assume_init();
+                let mut outer: CSiftAggCol = FromZeros::new_zeroed();
                 outer.attno = tk.cmp[j].outer;
                 outer.typid = tk.cmp[j].outer_type;
                 u.outer_slot[k * SIFT_AGG_XCMPS + j] = un_col_index_impl(u, &outer, false)?;
@@ -250,7 +251,7 @@ pub(crate) unsafe fn open_core(
             u.eev = ree.p2;
         }
         if !spec.vqual.is_null() {
-            let mut inp: SiftAggInputC = MaybeUninit::zeroed().assume_init();
+            let mut inp: SiftAggInputC = FromZeros::new_zeroed();
             let _rini = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: ptr::from_mut(&mut inp), p1: host, b0: spec.is_table, b1: !spec.is_table).try_run()?;
             let rbq = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 1, p0:  cur_mcxt() , p1: spec.vqual, p2: ptr::from_mut(&mut inp), p3: ptr::from_mut(u), p4: spec.exec, p5: un_bq_col_tramp as *mut c_void, b3: spec.vqual_ordered).try_run()?;
             u.bq = rbq.p2;
@@ -315,11 +316,11 @@ pub(crate) unsafe fn open_core(
         let lay = rlay.p3.cast::<SiftSrcLayoutC>();
         let _rini = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: ptr::addr_of_mut!(u.r#in), p1: host, b0: spec.is_table, b1: !spec.is_table).try_run()?;
         for i in 0..u.ncols as usize {
-            u.r#in.col[i] = MaybeUninit::zeroed().assume_init();
+            u.r#in.col[i] = FromZeros::new_zeroed();
             u.r#in.col[i].attno = u.cols[i].attno as i16;
             u.r#in.col[i].typid = u.cols[i].typid;
             u.r#in.col[i].scale = u.cols[i].scale as i16;
-            u.r#in.col[i].r#type = un_col_vec_type(&u.cols[i]) as c_int;
+            u.r#in.col[i].r#type = un_col_vec_type(&u.cols[i]) as i32;
         }
         u.r#in.ncols = u.ncols;
         u.has_elems = true;
@@ -328,8 +329,7 @@ pub(crate) unsafe fn open_core(
             let mut typ = [0i32; SIFT_AGG_XELEM_COLS];
             let mut leaf = [0i32; SIFT_AGG_XELEM_COLS];
             for k in 0..el.ncols as usize {
-                typ[k] =
-                    un_vec_type(sift_agg_class(sift_agg_elem_read_type(el, k as c_int))) as c_int;
+                typ[k] = un_vec_type(sift_agg_class(sift_agg_elem_read_type(el, k as i32))) as i32;
             }
             leaf.copy_from_slice(&el.col_leaf);
             u.has_elems &= if el.image != 0 {
@@ -349,8 +349,8 @@ pub(crate) unsafe fn open_core(
             u.espec[s].null_arrays = el.r#fn == ELEM_UNNEST;
             u.espec[s].none_is_null = el.r#fn != ELEM_PATH;
             for k in 0..el.ncols as usize {
-                u.espec[s].child_int_bits[k] = sift_agg_elem_int_bits(el, k as c_int) as u8;
-                u.espec[s].child_null_raises[k] = sift_agg_elem_null_cast_raises(el, k as c_int);
+                u.espec[s].child_int_bits[k] = sift_agg_elem_int_bits(el, k as i32) as u8;
+                u.espec[s].child_null_raises[k] = sift_agg_elem_null_cast_raises(el, k as i32);
             }
         }
         if u.has_elems && !spec.is_table {
@@ -383,18 +383,18 @@ pub(crate) unsafe fn open_core(
                 let z = palloc_cur(size_of::<SiftColPruneC>(), true)?.cast::<SiftColPruneC>();
                 {
                     (*held).col = x.elem.group_leaf;
-                    (*held).op = SIFT_COL_CMP_LT as c_int;
+                    (*held).op = SIFT_COL_CMP_LT as i32;
                     (*held).nvals = 1;
                     (*held).vals = vals.add(n);
                     (*held.add(1)).col = x.elem.group_leaf;
-                    (*held.add(1)).op = SIFT_COL_CMP_ISNULL as c_int;
+                    (*held.add(1)).op = SIFT_COL_CMP_ISNULL as i32;
                     let make_prune = |any: bool,
                                       nkids: c_int,
                                       kids: *const SiftColPruneC,
                                       preds: *const SiftColPredC,
                                       npreds: c_int|
                      -> SiftColPruneC {
-                        let mut p: SiftColPruneC = MaybeUninit::zeroed().assume_init();
+                        let mut p: SiftColPruneC = FromZeros::new_zeroed();
                         p.any = any;
                         p.nkids = nkids;
                         p.kids = kids;
@@ -402,7 +402,7 @@ pub(crate) unsafe fn open_core(
                         p.npreds = npreds;
                         p
                     };
-                    *kids = make_prune(false, 0, ptr::null(), preds, n as c_int);
+                    *kids = make_prune(false, 0, ptr::null(), preds, n as i32);
                     *kids.add(1) = make_prune(false, 0, ptr::null(), held, 1);
                     *kids.add(2) = make_prune(false, 0, ptr::null(), held.add(1), 1);
                     *z = make_prune(true, if calls { 3 } else { 2 }, kids, ptr::null(), 0);
@@ -451,8 +451,8 @@ pub(crate) unsafe fn extract_cube(
                     .enumerate()
                 {
                     unsafe {
-                        *ak.add(j) = ag.kind as c_int;
-                        *as_p.add(j) = ag.arg.src as c_int;
+                        *ak.add(j) = ag.kind as i32;
+                        *as_p.add(j) = ag.arg.src as i32;
                         *al.add(j) = ag.arg.slot;
                         *af.add(j) = sift_agg_class(ag.arg.typid) as u32 == SAGG_C_F64;
                     }
@@ -479,7 +479,7 @@ pub(crate) unsafe fn extract_cube(
                 };
                 for e in 0..u.nel as usize {
                     bi.col_leaf[e] = x.elem.col_leaf[e];
-                    bi.etype[e] = u.st[0].etype[e] as c_int;
+                    bi.etype[e] = u.st[0].etype[e] as i32;
                 }
                 return Ok(Some(bi));
             }

@@ -3,11 +3,14 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::l0::uniq::CRelFileLocator) {
     unsafe { crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc) };
 }
-use crate::f2::storage::l0::ops::pg::slab::sift_r3_l0c_manifest_publish_try;
+use crate::f2::storage::l0::ops::pg::slab::{
+    SiftR3L0cManifestPublishTryArgs, sift_r3_l0c_manifest_publish_try,
+};
 use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_note_direct_l1;
 #[inline]
 pub unsafe fn sift_r3_l0c_note_direct_l1() {
@@ -91,21 +94,35 @@ pub unsafe fn sift_r3_l0c_free_batches(sbufs: *mut c_void, nrecs: c_int) {
     }
     unsafe { crate::c::sift_host_free(sbufs) };
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0cSlabPublishTryArgs<'a0, 'a1> {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub spec: *const sift_pg_base::abi::CSiftPartSpec,
+    pub rb: *mut c_void,
+    pub pages: *const u32,
+    pub npages: c_int,
+    pub started: *const u64,
+    pub out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_l0c_slab_publish_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    rb: *mut c_void,
-    pages: *const u32,
-    npages: c_int,
-    started: *const u64,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3L0cSlabPublishTryArgs {
+        rel,
+        part_id,
+        key_lo,
+        spec,
+        rb,
+        pages,
+        npages,
+        started,
+        out,
+        err,
+    }: SiftR3L0cSlabPublishTryArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let mut d: CPartDesc = core::mem::zeroed();
+        let mut d: CPartDesc = FromZeros::new_zeroed();
         let adm = CPartAdmission {
             before_write: None,
             arg: ptr::null_mut(),
@@ -140,18 +157,18 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
             let has_part = d.header_blk != INVALID_BLOCK_NUMBER;
             let key_sig = crate::f2::storage::root::entry::sift_f2_spec_key_sig(spec);
             let (mut committed, mut is_table) = (false, false);
-            let st = sift_r3_l0c_manifest_publish_try(
+            let st = sift_r3_l0c_manifest_publish_try(SiftR3L0cManifestPublishTryArgs {
                 rel,
                 part_id,
                 key_lo,
-                if has_part { &d } else { ptr::null() },
+                d: if has_part { &d } else { ptr::null() },
                 key_sig,
-                exts.as_ptr(),
-                npages,
-                &mut committed,
-                &mut is_table,
+                release: exts.as_ptr(),
+                nrelease: npages,
+                committed_out: &mut committed,
+                is_table_out: &mut is_table,
                 err,
-            );
+            });
             if st != SiftStatus::Ok {
                 if has_part && !committed {
                     crate::f2::storage::build::compact_hooks::sift_f2d_compact_release_outputs_quiet(

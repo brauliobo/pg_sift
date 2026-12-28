@@ -467,7 +467,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let bc = pg::append(field_pointer(bd, FD_CTEREAD_BODY_COPIES), en.cast())?;
                 fd_set_ptr(bd, FD_CTEREAD_BODY_COPIES, bc);
             }
-            unsafe { (*en).copies = ((*en).copies + a.i[0] as c_int).min(9) };
+            unsafe { (*en).copies = ((*en).copies + a.i[0] as i32).min(9) };
             Ok(true)
         }
         15 => {

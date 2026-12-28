@@ -387,15 +387,27 @@ fn tick_sample(sv: &CLeaseSlotView) {
         unsafe { (*sv.tick).store(sift_shm_host_now() as u64, Ordering::Relaxed) };
     }
 }
+pub(crate) struct SiftRsLeaseTakeStepArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) kind: u32,
+    pub(crate) loc: *const RelFileLocator,
+    pub(crate) n: u64,
+    pub(crate) min: u64,
+    pub(crate) out_first: &'a0 mut u64,
+    pub(crate) out_got: &'a1 mut u64,
+    pub(crate) out_slot: &'a2 mut *mut c_void,
+    pub(crate) out_seq: &'a3 mut u64,
+}
 pub(crate) unsafe fn sift_rs_lease_take_step(
-    kind: u32,
-    loc: *const RelFileLocator,
-    n: u64,
-    min: u64,
-    out_first: &mut u64,
-    out_got: &mut u64,
-    out_slot: &mut *mut c_void,
-    out_seq: &mut u64,
+    SiftRsLeaseTakeStepArgs {
+        kind,
+        loc,
+        n,
+        min,
+        out_first,
+        out_got,
+        out_slot,
+        out_seq,
+    }: SiftRsLeaseTakeStepArgs<'_, '_, '_, '_>,
 ) -> i32 {
     unsafe {
         let t = sift_shm_host_lease_registry();

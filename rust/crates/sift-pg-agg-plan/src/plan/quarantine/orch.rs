@@ -288,16 +288,30 @@ pub unsafe fn sift_rs_quar_orch_is_quarantined(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsQuarOrchCostArgs<'a0> {
+    pub index: *mut HostRel,
+    pub index_pages: f64,
+    pub startup: *mut f64,
+    pub total: *mut f64,
+    pub selectivity: *mut f64,
+    pub correlation: *mut f64,
+    pub pages: *mut f64,
+    pub out: *mut bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_quar_orch_cost(
-    index: *mut HostRel,
-    index_pages: f64,
-    startup: *mut f64,
-    total: *mut f64,
-    selectivity: *mut f64,
-    correlation: *mut f64,
-    pages: *mut f64,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsQuarOrchCostArgs {
+        index,
+        index_pages,
+        startup,
+        total,
+        selectivity,
+        correlation,
+        pages,
+        out,
+        err,
+    }: SiftRsQuarOrchCostArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut is_q = false;

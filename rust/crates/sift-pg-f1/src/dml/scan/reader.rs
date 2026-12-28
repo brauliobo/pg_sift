@@ -123,16 +123,29 @@ pub(crate) fn sift_rs_f1_scan_find_vblock_seg(
     }
     -1
 }
+pub(crate) struct SiftRsF1AnalyzePlanArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) segs: *const CSiftTblScanSeg,
+    pub(crate) nseg: i32,
+    pub(crate) next_vblock: u64,
+    pub(crate) ndocs: u64,
+    pub(crate) stat_target: i32,
+    pub(crate) ranges_out: &'a0 mut [u64],
+    pub(crate) nranges_out: &'a1 mut i32,
+    pub(crate) total_v_out: &'a2 mut u64,
+    pub(crate) keep_out: &'a3 mut u32,
+}
 pub(crate) unsafe fn sift_rs_f1_analyze_plan(
-    segs: *const CSiftTblScanSeg,
-    nseg: i32,
-    next_vblock: u64,
-    ndocs: u64,
-    stat_target: i32,
-    ranges_out: &mut [u64],
-    nranges_out: &mut i32,
-    total_v_out: &mut u64,
-    keep_out: &mut u32,
+    SiftRsF1AnalyzePlanArgs {
+        segs,
+        nseg,
+        next_vblock,
+        ndocs,
+        stat_target,
+        ranges_out,
+        nranges_out,
+        total_v_out,
+        keep_out,
+    }: SiftRsF1AnalyzePlanArgs<'_, '_, '_, '_>,
 ) {
     unsafe {
         let n = nseg.max(0) as usize;
@@ -186,15 +199,27 @@ pub(crate) fn sift_rs_f1_analyze_group_vblock(
     }
     false
 }
+pub(crate) struct SiftRsF1AnalyzeGroupBlockArgs<'a0, 'a1, 'a2> {
+    pub(crate) an_p: u64,
+    pub(crate) ndpages: u32,
+    pub(crate) an_m: u64,
+    pub(crate) an_v: u64,
+    pub(crate) c: u64,
+    pub(crate) cur_out: &'a0 mut u64,
+    pub(crate) end_out: &'a1 mut u64,
+    pub(crate) weight_out: &'a2 mut f64,
+}
 pub(crate) fn sift_rs_f1_analyze_group_block(
-    an_p: u64,
-    ndpages: u32,
-    an_m: u64,
-    an_v: u64,
-    c: u64,
-    cur_out: &mut u64,
-    end_out: &mut u64,
-    weight_out: &mut f64,
+    SiftRsF1AnalyzeGroupBlockArgs {
+        an_p,
+        ndpages,
+        an_m,
+        an_v,
+        c,
+        cur_out,
+        end_out,
+        weight_out,
+    }: SiftRsF1AnalyzeGroupBlockArgs<'_, '_, '_>,
 ) {
     let g = an_p.saturating_sub(ndpages as u64).max(1);
     let from = c.saturating_mul(an_v) / g;
@@ -284,16 +309,29 @@ pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
         }
     }
 }
+pub(crate) struct SiftRsF1BuildVerdictArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) st: *const sift_abi::HostTableState,
+    pub(crate) rv: *const CSiftTblRowVer,
+    pub(crate) oldest: u32,
+    pub(crate) anyvisible: bool,
+    pub(crate) mvcc: bool,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) verdict_out: *mut i32,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f1_build_verdict(
-    rel: *mut HostRel,
-    st: *const sift_abi::HostTableState,
-    rv: *const CSiftTblRowVer,
-    oldest: u32,
-    anyvisible: bool,
-    mvcc: bool,
-    snap: *mut sift_abi::HostSnap,
-    verdict_out: *mut i32,
-    err: &mut SiftErrBuf,
+    SiftRsF1BuildVerdictArgs {
+        rel,
+        st,
+        rv,
+        oldest,
+        anyvisible,
+        mvcc,
+        snap,
+        verdict_out,
+        err,
+    }: SiftRsF1BuildVerdictArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let r = &*rv;

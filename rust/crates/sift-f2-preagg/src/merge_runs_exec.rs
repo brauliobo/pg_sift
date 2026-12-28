@@ -11,7 +11,8 @@ pub use crate::merge_plan::{
 use sift_host::SiftError;
 
 use crate::merge_plan::{
-    eval_merge_run_rewrite, is_gran_dv_clean, validate_relink_runs_contiguous,
+    EvalMergeRunRewriteArgs, eval_merge_run_rewrite, is_gran_dv_clean,
+    validate_relink_runs_contiguous,
 };
 
 pub(crate) const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
@@ -92,7 +93,6 @@ pub trait MergeRunHost {
     ) -> Result<Option<(usize, DerivedRecMeta)>, SiftError>;
     fn check_dv_aligned(&mut self, si: u32) -> Result<bool, SiftError>;
     fn check_lookup_slot(&mut self, rec_slot: usize, phys_off: u32) -> Result<i32, SiftError>;
-    #[allow(clippy::too_many_arguments)]
     fn check_cd_folded(
         &mut self,
         rec_slot: usize,
@@ -115,7 +115,6 @@ pub struct MergeRunPlanOpts {
     pub write_ceiling: i32,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn gran_clean<H: MergeRunHost>(
     host: &mut H,
     rec_slot: usize,
@@ -423,24 +422,24 @@ pub fn build_gran_runs<H: MergeRunHost>(
             needs_remap = nr;
         }
 
-        let Some(rw_plan) = eval_merge_run_rewrite(
-            r.flags,
-            r.src_dv_gen,
-            r.src_ndead,
-            r.part_ngranules,
-            r.is_slice,
-            r.payload_id,
+        let Some(rw_plan) = eval_merge_run_rewrite(EvalMergeRunRewriteArgs {
+            rec_flags: r.flags,
+            rec_src_dv_gen: r.src_dv_gen,
+            rec_src_ndead: r.src_ndead,
+            rec_part_ngranules: r.part_ngranules,
+            rec_is_slice: r.is_slice,
+            payload_id: r.payload_id,
             rel_off,
             phys_off,
             span,
-            r.range_len,
-            g,
-            ng,
-            opts.write_ceiling,
+            range_len: r.range_len,
+            out_gran: g,
+            total_ng: ng,
+            write_ceiling: opts.write_ceiling,
             needs_remap,
             needs_corr,
             route_changed,
-        ) else {
+        }) else {
             return Ok(None);
         };
         let needs_rewrite = rw_plan.needs_rewrite;

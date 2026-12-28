@@ -21,8 +21,7 @@ unsafe fn sift_host_preagg_cd_load_part(
         )
     }
 }
-#[inline]
-unsafe fn sift_host_preagg_cd_prior_granule(
+struct SiftHostPreaggCdPriorGranuleArgs {
     base_rel: *mut c_void,
     entry: *const c_void,
     tail: *const c_void,
@@ -35,6 +34,23 @@ unsafe fn sift_host_preagg_cd_prior_granule(
     inputs: *const c_void,
     store: *const c_void,
     applied: SiftPreaggCdDigestC,
+}
+#[inline]
+unsafe fn sift_host_preagg_cd_prior_granule(
+    SiftHostPreaggCdPriorGranuleArgs {
+        base_rel,
+        entry,
+        tail,
+        version,
+        part_gen,
+        ngranules,
+        g,
+        snap,
+        att_bloom,
+        inputs,
+        store,
+        applied,
+    }: SiftHostPreaggCdPriorGranuleArgs,
 ) -> *mut c_void {
     unsafe {
         crate::f2::preagg::pdl::preagg::sift_host_preagg_cd_prior_granule(
@@ -89,10 +105,11 @@ unsafe fn sift_granule_state_serialize(
 }
 mod check;
 use super::super::contrib_cd::{
-    SiftGranuleStateC, SiftPreaggCdDigestC, sift_rs_preagg_cd_build_entries,
-    sift_rs_preagg_cd_folded_gran_matches, sift_rs_preagg_cd_folded_header_check,
-    sift_rs_preagg_cd_upgrade_legacy, sift_rs_preagg_same_dictionary,
-    sift_rs_preagg_sorted_u16_subset,
+    SiftGranuleStateC, SiftPreaggCdDigestC, SiftRsPreaggCdBuildEntriesArgs,
+    SiftRsPreaggCdFoldedGranMatchesArgs, SiftRsPreaggCdFoldedHeaderCheckArgs,
+    sift_rs_preagg_cd_build_entries, sift_rs_preagg_cd_folded_gran_matches,
+    sift_rs_preagg_cd_folded_header_check, sift_rs_preagg_cd_upgrade_legacy,
+    sift_rs_preagg_same_dictionary, sift_rs_preagg_sorted_u16_subset,
 };
 use super::super::derived_ledger_api::{
     record_granule_span, record_is_slice, record_slice_offset, sift_derived_lower,
@@ -213,15 +230,27 @@ pub unsafe fn sift_preagg_cd_slot(sec: *const c_void, slot: u32) -> SiftPreaggCd
         }
     }
 }
+pub(crate) struct SiftPreaggCdSerializeArgs<'a0, 'a1> {
+    pub(crate) digests: *const SiftPreaggCdDigestC,
+    pub(crate) dv: *const c_void,
+    pub(crate) dv_gen: u64,
+    pub(crate) dv_settled: bool,
+    pub(crate) start: u32,
+    pub(crate) ng: u32,
+    pub(crate) has_delta: &'a0 mut bool,
+    pub(crate) len: &'a1 mut u64,
+}
 pub(crate) unsafe fn sift_preagg_cd_serialize(
-    digests: *const SiftPreaggCdDigestC,
-    dv: *const c_void,
-    dv_gen: u64,
-    dv_settled: bool,
-    start: u32,
-    ng: u32,
-    has_delta: &mut bool,
-    len: &mut u64,
+    SiftPreaggCdSerializeArgs {
+        digests,
+        dv,
+        dv_gen,
+        dv_settled,
+        start,
+        ng,
+        has_delta,
+        len,
+    }: SiftPreaggCdSerializeArgs<'_, '_>,
 ) -> *mut c_void {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_SERIALIZE);
     unsafe {
@@ -243,9 +272,16 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
             .cast::<SiftGranuleStateC>();
         let mut count = 0u32;
         pg_global::result(|| {
-            sift_rs_preagg_cd_build_entries(
-                digests, dv_ndead, dv_gen, dv_settled, ng, entries, &mut count, has_delta,
-            )
+            sift_rs_preagg_cd_build_entries(SiftRsPreaggCdBuildEntriesArgs {
+                digests,
+                dv_ndead,
+                dv_gen,
+                dv_settled,
+                ng,
+                out_entries: entries,
+                out_count: &mut count,
+                out_has_delta: has_delta,
+            })
         });
         sift_pg_base::guard::free_opt(dv_ndead);
         let sec = if count > 0 {
@@ -356,18 +392,31 @@ pub(crate) unsafe fn sift_preagg_dv_source_aligned(
         covered == (*s).ngranules && seen_target && sum_ndead == u64::from((*s).ndead)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftPreaggCdFoldedMatchesArgs {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) r: *const SiftDerivedRecord,
+    pub(crate) s: *const SiftCompactLineageSrcC,
+    pub(crate) src_gran_base: u32,
+    pub(crate) start_g: u32,
+    pub(crate) span: u32,
+    pub(crate) folded_gs: *const c_void,
+    pub(crate) att_bloom: u64,
+    pub(crate) relevant_fold: bool,
+    pub(crate) dv_aligned: bool,
+}
 pub(crate) unsafe fn sift_preagg_cd_folded_matches(
-    index: *mut sift_abi::HostRel,
-    r: *const SiftDerivedRecord,
-    s: *const SiftCompactLineageSrcC,
-    src_gran_base: u32,
-    start_g: u32,
-    span: u32,
-    folded_gs: *const c_void,
-    att_bloom: u64,
-    relevant_fold: bool,
-    dv_aligned: bool,
+    SiftPreaggCdFoldedMatchesArgs {
+        index,
+        r,
+        s,
+        src_gran_base,
+        start_g,
+        span,
+        folded_gs,
+        att_bloom,
+        relevant_fold,
+        dv_aligned,
+    }: SiftPreaggCdFoldedMatchesArgs,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_FOLDED_MATCHES);
     unsafe {
@@ -379,23 +428,23 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
         let phys_start = record_slice_offset(rr);
         let mut verdict: c_int = 0;
         pg_global::result(|| {
-            sift_rs_preagg_cd_folded_header_check(
-                rr.link.derived_gen,
-                rr.link.flags,
-                record_is_slice(rr),
-                rr.granule,
-                rlen,
+            sift_rs_preagg_cd_folded_header_check(SiftRsPreaggCdFoldedHeaderCheckArgs {
+                payload_id: rr.link.derived_gen,
+                rec_flags: rr.link.flags,
+                rec_is_slice: record_is_slice(rr),
+                logical_start: rr.granule,
+                range_len: rlen,
                 start_g,
                 span,
-                rr.link.src_dv_gen,
-                rr.link.src_ndead,
-                (*s).dv_gen,
-                (*s).ndead,
+                rec_dv_gen: rr.link.src_dv_gen,
+                rec_ndead: rr.link.src_ndead,
+                src_dv_gen: (*s).dv_gen,
+                src_ndead: (*s).ndead,
                 relevant_fold,
                 dv_aligned,
-                !folded_gs.is_null(),
-                &mut verdict,
-            )
+                has_folded_gs: !folded_gs.is_null(),
+                out_verdict: &mut verdict,
+            })
         });
         if verdict >= 0 {
             return verdict != 0;
@@ -439,19 +488,19 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
                 }
             }
             pg_global::result(|| {
-                sift_rs_preagg_cd_folded_gran_matches(
+                sift_rs_preagg_cd_folded_gran_matches(SiftRsPreaggCdFoldedGranMatchesArgs {
                     f_has,
-                    if !f.is_null() { (*f).flags as u16 } else { 0 },
-                    if !f.is_null() { (*f).delta_cut } else { 0 },
+                    f_flags: if !f.is_null() { (*f).flags as u16 } else { 0 },
+                    f_delta_cut: if !f.is_null() { (*f).delta_cut } else { 0 },
                     fh0,
                     fh1,
                     a_has,
-                    if !a.is_null() { (*a).flags as u16 } else { 0 },
-                    if !a.is_null() { (*a).delta_cut } else { 0 },
-                    if !a.is_null() { (*a).hash_lo } else { 0 },
-                    if !a.is_null() { (*a).hash_hi } else { 0 },
-                    &mut ok,
-                )
+                    a_flags: if !a.is_null() { (*a).flags as u16 } else { 0 },
+                    a_delta_cut: if !a.is_null() { (*a).delta_cut } else { 0 },
+                    ah0: if !a.is_null() { (*a).hash_lo } else { 0 },
+                    ah1: if !a.is_null() { (*a).hash_hi } else { 0 },
+                    out_ok: &mut ok,
+                })
             });
             if !ok {
                 break;
@@ -471,7 +520,6 @@ pub(crate) unsafe fn sift_preagg_cd_load_part(
 ) -> *mut c_void {
     unsafe { sift_host_preagg_cd_load_part(base, plan, part_id, part_gen, ngranules, att_bloom) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
     base: *mut c_void,
     entry: *const c_void,
@@ -487,10 +535,20 @@ pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
     applied: SiftPreaggCdDigestC,
 ) -> *mut c_void {
     unsafe {
-        sift_host_preagg_cd_prior_granule(
-            base, entry, tail, version, part_gen, ngranules, g, snap, att_bloom, inputs, store,
+        sift_host_preagg_cd_prior_granule(SiftHostPreaggCdPriorGranuleArgs {
+            base_rel: base,
+            entry,
+            tail,
+            version,
+            part_gen,
+            ngranules,
+            g,
+            snap,
+            att_bloom,
+            inputs,
+            store,
             applied,
-        )
+        })
     }
 }
 pub(crate) unsafe fn read_derived_part_section(

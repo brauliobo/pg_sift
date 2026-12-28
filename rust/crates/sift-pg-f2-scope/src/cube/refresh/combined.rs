@@ -1,26 +1,48 @@
-use super::dirty::{keys_touched, pass_list, prepare_part_swap};
+use super::dirty::{PreparePartSwapArgs, keys_touched, pass_list, prepare_part_swap};
 use super::*;
 use sift_pg_base::guard::opt_slice;
-#[allow(clippy::too_many_arguments)]
-unsafe fn plan_combined_key(
+use sift_pg_base::zero::FromZeros;
+struct PlanCombinedKeyArgs<'a0, 'a1, 'a2, 'a3> {
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
-    mut r: *const SiftScopeL2RootC,
-    mut r_ord: u32,
+    r: *const SiftScopeL2RootC,
+    r_ord: u32,
     key: i64,
     takes_new: bool,
     d: *const SiftScopeDirtyC,
-    h: Option<&[u32]>,
+    h: Option<&'a0 [u32]>,
     held: *const u32,
     nheld: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    retired: &[SiftScopeGranRangeC],
+    retired: &'a1 [SiftScopeGranRangeC],
     p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
     job: *mut crate::cube::abi::RustRefreshJob,
-    planned_out: &mut bool,
-    err: &mut SiftErrBuf,
+    planned_out: &'a2 mut bool,
+    err: &'a3 mut SiftErrBuf,
+}
+unsafe fn plan_combined_key(
+    PlanCombinedKeyArgs {
+        old,
+        spec,
+        pm,
+        mut r,
+        mut r_ord,
+        key,
+        takes_new,
+        d,
+        h,
+        held,
+        nheld,
+        src,
+        retired,
+        p,
+        sub_granules,
+        job,
+        planned_out,
+        err,
+    }: PlanCombinedKeyArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *planned_out = false;
@@ -65,9 +87,21 @@ unsafe fn plan_combined_key(
                 Some(s) => (s.as_ptr(), s.len() as u32),
                 None => (ptr::null(), 0),
             };
-            crate::try_status!(sift_rs_f2a_scope_take_rows(
-                key_old, spec, pm, &*d, src, held, nheld, hg, hn, p, job, &mut took, err,
-            ));
+            crate::try_status!(sift_rs_f2a_scope_take_rows(SiftRsF2aScopeTakeRowsArgs {
+                old: key_old,
+                spec,
+                pm,
+                d: &*d,
+                src,
+                taken: held,
+                ntaken: nheld,
+                live: hg,
+                nlive: hn,
+                p,
+                job,
+                ok_out: &mut took,
+                err
+            }));
             if took {
                 *planned_out = true;
                 return SiftStatus::Ok;
@@ -119,19 +153,19 @@ unsafe fn plan_combined_key(
             ptr::write_bytes(p, 0, 1);
             return SiftStatus::Ok;
         }
-        crate::try_status!(sift_rs_f2a_plan_drops_ex(
-            key_old,
+        crate::try_status!(sift_rs_f2a_plan_drops_ex(SiftRsF2aPlanDropsExArgs {
+            old: key_old,
             spec,
             pm,
-            d,
+            dirty: d,
             src,
-            retired.as_ptr(),
-            retired.len() as u32,
+            retired: retired.as_ptr(),
+            nretired: retired.len() as u32,
             p,
             sub_granules,
             job,
-            err,
-        ));
+            err
+        }));
         let mut kept = Vec::with_capacity(pr.ndrop as usize);
         for &g in opt_slice(pr.drop, pr.ndrop as usize) {
             if !in_ranges(retired, g) {
@@ -149,27 +183,41 @@ unsafe fn plan_combined_key(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn finish_part_swap_job(
+struct FinishPartSwapJobArgs<'a0, 'a1, 'a2> {
     job: *mut crate::cube::abi::RustRefreshJob,
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
-    swap: &SiftScopePartSwapC,
+    swap: &'a0 SiftScopePartSwapC,
     plans: *mut SiftCubeKeyPlanC,
-    keys: &[i64],
+    keys: &'a1 [i64],
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
-    err: &mut SiftErrBuf,
+    err: &'a2 mut SiftErrBuf,
+}
+unsafe fn finish_part_swap_job(
+    FinishPartSwapJobArgs {
+        job,
+        old,
+        spec,
+        pm,
+        swap,
+        plans,
+        keys,
+        src,
+        out,
+        stats,
+        err,
+    }: FinishPartSwapJobArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
-        let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
+        let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
+        let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (snap, sinfo) = {
-            sift_f2a_rjob_get(&*job, snap.as_mut_ptr());
-            sift_f2a_refresh_spec_info_raw(&*spec, sinfo.as_mut_ptr());
-            (snap.assume_init(), sinfo.assume_init())
+            sift_f2a_rjob_get(&*job, &raw mut snap);
+            sift_f2a_refresh_spec_info_raw(&*spec, &raw mut sinfo);
+            (snap, sinfo)
         };
         let nkeys = keys.len() as u32;
         let (mut sub, mut pass, mut npass) = (ptr::null_mut(), ptr::null_mut(), 0u32);
@@ -193,29 +241,29 @@ unsafe fn finish_part_swap_job(
         }
         let mut rebuild = false;
         if status.is_ok() {
-            sift_f2a_rjob_init_fields(
-                &mut *job,
+            sift_f2a_rjob_init_fields(SiftF2aRjobInitFieldsArgs {
+                job: &mut *job,
                 old,
-                &*spec,
+                spec: &*spec,
                 sub,
-                pm,
+                pairs: pm,
                 plans,
-                nkeys,
-                snap.parts,
-                snap.part_ids,
-                snap.part_phys_first,
-                snap.dirty_part_ids,
-                snap.ndirty_part_ids,
-                snap.nparts,
-                snap.total_granules,
-                snap.max_part_gen,
-                snap.all_lo,
-                snap.all_hi,
+                nplans: nkeys,
+                parts: snap.parts,
+                part_ids: snap.part_ids,
+                part_phys_first: snap.part_phys_first,
+                dirty_part_ids: snap.dirty_part_ids,
+                ndirty_part_ids: snap.ndirty_part_ids,
+                nparts: snap.nparts,
+                total_granules: snap.total_granules,
+                max_part_gen: snap.max_part_gen,
+                all_lo: snap.all_lo,
+                all_hi: snap.all_hi,
                 pass,
                 npass,
-                swap.old_gens,
-                swap.nold,
-            );
+                retired_gens: swap.old_gens,
+                nretired_gens: swap.nold,
+            });
             let mut live = 0u64;
             for pe in opt_slice(snap.parts, snap.nparts as usize) {
                 if pe.part_gen != 0 {
@@ -247,12 +295,14 @@ unsafe fn finish_part_swap_job(
                         snap.parts,
                         snap.part_ids,
                         snap.part_phys_first,
-                        snap.nparts,
-                        src,
-                        out,
-                        stats,
-                        c"rebuild_cost".as_ptr(),
-                        err,
+                        SiftF2aRefreshCompactRebuildArgs::new(
+                            snap.nparts,
+                            src,
+                            out,
+                            stats,
+                            c"rebuild_cost".as_ptr(),
+                            err,
+                        ),
                     );
                 } else {
                     let mut total_mask = 0u64;
@@ -271,12 +321,14 @@ unsafe fn finish_part_swap_job(
                             snap.parts,
                             snap.part_ids,
                             snap.part_phys_first,
-                            snap.nparts,
-                            src,
-                            out,
-                            stats,
-                            c"refresh_budget".as_ptr(),
-                            err,
+                            SiftF2aRefreshCompactRebuildArgs::new(
+                                snap.nparts,
+                                src,
+                                out,
+                                stats,
+                                c"refresh_budget".as_ptr(),
+                                err,
+                            ),
                         );
                     } else {
                         status = sift_rs_f2a_refresh_run(job, src, out, stats, err);
@@ -307,7 +359,7 @@ unsafe fn finish_part_swap_job(
         status
     }
 }
-unsafe fn alloc_and_prepare_swap(
+struct AllocAndPrepareSwapArgs<'a0, 'a1> {
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
@@ -315,14 +367,27 @@ unsafe fn alloc_and_prepare_swap(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
-    retired: &mut Vec<SiftScopeGranRangeC>,
-    err: &mut SiftErrBuf,
+    retired: &'a0 mut Vec<SiftScopeGranRangeC>,
+    err: &'a1 mut SiftErrBuf,
+}
+unsafe fn alloc_and_prepare_swap(
+    AllocAndPrepareSwapArgs {
+        old,
+        spec,
+        pm,
+        swap,
+        src,
+        out,
+        stats,
+        retired,
+        err,
+    }: AllocAndPrepareSwapArgs<'_, '_>,
 ) -> Result<Option<*mut crate::cube::abi::RustRefreshJob>, SiftStatus> {
     unsafe {
         let mut job = ptr::null_mut();
         crate::check_status(sift_f2a_rjob_alloc(&mut job, err))?;
         let mut proceed = false;
-        let st = prepare_part_swap(
+        let st = prepare_part_swap(PreparePartSwapArgs {
             old,
             spec,
             pm,
@@ -331,10 +396,10 @@ unsafe fn alloc_and_prepare_swap(
             out,
             stats,
             job,
-            retired,
-            &mut proceed,
+            retired_out: retired,
+            proceed_out: &mut proceed,
             err,
-        );
+        });
         if !st.is_ok() {
             sift_f2a_rjob_free(job);
             return Err(st);
@@ -346,6 +411,10 @@ unsafe fn alloc_and_prepare_swap(
         Ok(Some(job))
     }
 }
+pub(crate) struct SiftRsF2aScopeRefreshPartsArgs {
+    pub(crate) stats: *mut sift_abi::HostScopeBuildStats,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
@@ -353,12 +422,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
     swap: *const SiftScopePartSwapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut StringInfoDataC,
-    stats: *mut sift_abi::HostScopeBuildStats,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScopeRefreshPartsArgs { stats, err }: SiftRsF2aScopeRefreshPartsArgs,
 ) -> SiftStatus {
     unsafe {
         let mut retired = Vec::new();
-        let job = match alloc_and_prepare_swap(
+        let job = match alloc_and_prepare_swap(AllocAndPrepareSwapArgs {
             old,
             spec,
             pm,
@@ -366,21 +434,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
             src,
             out,
             stats,
-            &mut retired,
-            &mut *err,
-        ) {
+            retired: &mut retired,
+            err: &mut *err,
+        }) {
             Ok(Some(j)) => j,
             Ok(None) => return SiftStatus::Ok,
             Err(st) => return st,
         };
-        let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
+        let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let (snap, oldr, sub_g_ptr) = {
-            sift_f2a_rjob_get(&*job, snap.as_mut_ptr());
-            (
-                snap.assume_init(),
-                &*old,
-                sift_f2a_rjob_sub_granules_ptr(job),
-            )
+            sift_f2a_rjob_get(&*job, &raw mut snap);
+            (snap, &*old, sift_f2a_rjob_sub_granules_ptr(job))
         };
         let mut touched = Vec::new();
         let mut status = keys_touched(pm, src, snap.all_lo, snap.all_hi, &mut touched, err);
@@ -398,26 +462,26 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
                                 takes_new: bool|
              -> SiftStatus {
                 let mut planned = false;
-                let st = plan_combined_key(
+                let st = plan_combined_key(PlanCombinedKeyArgs {
                     old,
                     spec,
                     pm,
-                    old_root,
+                    r: old_root,
                     r_ord,
                     key,
                     takes_new,
-                    ptr::null(),
-                    None,
-                    ptr::null(),
-                    0,
+                    d: ptr::null(),
+                    h: None,
+                    held: ptr::null(),
+                    nheld: 0,
                     src,
-                    &retired,
-                    plans.add(keys.len()),
-                    sub_g_ptr,
+                    retired: &retired,
+                    p: plans.add(keys.len()),
+                    sub_granules: sub_g_ptr,
                     job,
-                    &mut planned,
-                    &mut *err,
-                );
+                    planned_out: &mut planned,
+                    err: &mut *err,
+                });
                 if st.is_ok() && planned {
                     keys.push(key);
                 }
@@ -487,69 +551,97 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
                 }
             }
         }
-        complete_swap(
-            status, job, old, spec, pm, swap, plans, &keys, src, out, stats, &mut *err,
-        )
+        complete_swap(CompleteSwapArgs {
+            status,
+            job,
+            old,
+            spec,
+            pm,
+            swap,
+            plans,
+            keys: &keys,
+            src,
+            out,
+            stats,
+            err: &mut *err,
+        })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aScopeRefreshCombinedArgs<'a0> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    pub(crate) pm: *mut SiftScopePairMapC,
+    pub(crate) swap: *const SiftScopePartSwapC,
+    pub(crate) dirty: *const SiftScopeDirtyC,
+    pub(crate) ndirty: u32,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) out: *mut StringInfoDataC,
+    pub(crate) stats: *mut sift_abi::HostScopeBuildStats,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
-    old: *const SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *mut SiftScopePairMapC,
-    swap: *const SiftScopePartSwapC,
-    dirty: *const SiftScopeDirtyC,
-    ndirty: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut StringInfoDataC,
-    stats: *mut sift_abi::HostScopeBuildStats,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeRefreshCombinedArgs {
+        old,
+        spec,
+        pm,
+        swap,
+        dirty,
+        ndirty,
+        src,
+        out,
+        stats,
+        err,
+    }: SiftRsF2aScopeRefreshCombinedArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut retired = Vec::new();
-        let job =
-            match alloc_and_prepare_swap(old, spec, pm, swap, src, out, stats, &mut retired, err) {
-                Ok(Some(j)) => j,
-                Ok(None) => return SiftStatus::Ok,
-                Err(st) => return st,
-            };
-        let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
-        let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
+        let job = match alloc_and_prepare_swap(AllocAndPrepareSwapArgs {
+            old,
+            spec,
+            pm,
+            swap,
+            src,
+            out,
+            stats,
+            retired: &mut retired,
+            err,
+        }) {
+            Ok(Some(j)) => j,
+            Ok(None) => return SiftStatus::Ok,
+            Err(st) => return st,
+        };
+        let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
+        let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (snap, sinfo, oldr, sub_g_ptr) = {
-            sift_f2a_rjob_get(&*job, snap.as_mut_ptr());
-            sift_f2a_refresh_spec_info_raw(&*spec, sinfo.as_mut_ptr());
-            (
-                snap.assume_init(),
-                sinfo.assume_init(),
-                &*old,
-                sift_f2a_rjob_sub_granules_ptr(job),
-            )
+            sift_f2a_rjob_get(&*job, &raw mut snap);
+            sift_f2a_refresh_spec_info_raw(&*spec, &raw mut sinfo);
+            (snap, sinfo, &*old, sift_f2a_rjob_sub_granules_ptr(job))
         };
         let mut hits: Vec<Vec<u32>> = vec![Vec::new(); (ndirty as usize).max(1)];
-        let mut status = granules_hit(
-            &*old,
-            snap.parts,
-            snap.part_ids,
-            oldr.hdr.nparts,
+        let mut status = granules_hit(crate::cube::refresh::GranulesHitArgs {
+            old: &*old,
+            parts: snap.parts,
+            part_ids: snap.part_ids,
+            nparts: oldr.hdr.nparts,
             dirty,
             ndirty,
             src,
-            (sinfo.flags & SIFT_SMETA_CODED_MEM) != 0,
-            &mut hits,
+            coded: (sinfo.flags & SIFT_SMETA_CODED_MEM) != 0,
+            hits: &mut hits,
             err,
-        );
+        });
         let (mut held, mut held_off) = (ptr::null_mut(), ptr::null_mut());
         if status.is_ok() {
-            status = held_granules_hit(
-                sinfo.held,
+            status = held_granules_hit(crate::cube::refresh::HeldGranulesHitArgs {
+                spec_held: sinfo.held,
                 dirty,
                 ndirty,
-                snap.all_lo,
-                &mut hits,
-                &mut held,
-                &mut held_off,
+                below: snap.all_lo,
+                hits: &mut hits,
+                held_out: &mut held,
+                off_out: &mut held_off,
                 err,
-            );
+            });
         }
         let mut touched = Vec::new();
         if status.is_ok() {
@@ -617,26 +709,26 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
                     (ptr::null(), 0)
                 };
                 let mut planned = false;
-                status = plan_combined_key(
+                status = plan_combined_key(PlanCombinedKeyArgs {
                     old,
                     spec,
                     pm,
-                    if take_old { &peek } else { ptr::null() },
+                    r: if take_old { &peek } else { ptr::null() },
                     r_ord,
                     key,
                     takes_new,
-                    d_ptr,
-                    h_opt,
-                    hk,
-                    nhk,
+                    d: d_ptr,
+                    h: h_opt,
+                    held: hk,
+                    nheld: nhk,
                     src,
-                    &retired,
-                    plans.add(keys.len()),
-                    sub_g_ptr,
+                    retired: &retired,
+                    p: plans.add(keys.len()),
+                    sub_granules: sub_g_ptr,
                     job,
-                    &mut planned,
+                    planned_out: &mut planned,
                     err,
-                );
+                });
                 if !status.is_ok() {
                     break;
                 }
@@ -653,40 +745,67 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         if status.is_ok() {
             status = sift_rs_f2a_refresh_job_changed(&mut *job, dirty, ndirty, err);
         }
-        complete_swap(
-            status, job, old, spec, pm, swap, plans, &keys, src, out, stats, err,
-        )
+        complete_swap(CompleteSwapArgs {
+            status,
+            job,
+            old,
+            spec,
+            pm,
+            swap,
+            plans,
+            keys: &keys,
+            src,
+            out,
+            stats,
+            err,
+        })
     }
 }
-unsafe fn complete_swap(
-    mut status: SiftStatus,
+struct CompleteSwapArgs<'a0, 'a1> {
+    status: SiftStatus,
     job: *mut crate::cube::abi::RustRefreshJob,
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     swap: *const SiftScopePartSwapC,
     plans: *mut SiftCubeKeyPlanC,
-    keys: &[i64],
+    keys: &'a0 [i64],
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
-    err: &mut SiftErrBuf,
+    err: &'a1 mut SiftErrBuf,
+}
+unsafe fn complete_swap(
+    CompleteSwapArgs {
+        mut status,
+        job,
+        old,
+        spec,
+        pm,
+        swap,
+        plans,
+        keys,
+        src,
+        out,
+        stats,
+        err,
+    }: CompleteSwapArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         if status.is_ok() {
-            status = finish_part_swap_job(
+            status = finish_part_swap_job(FinishPartSwapJobArgs {
                 job,
                 old,
                 spec,
                 pm,
-                &*(swap),
+                swap: &*(swap),
                 plans,
                 keys,
                 src,
                 out,
                 stats,
                 err,
-            );
+            });
         }
         sift_f2a_rjob_free(job);
         status

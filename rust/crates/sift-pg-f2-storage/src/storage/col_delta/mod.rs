@@ -9,8 +9,12 @@ pub mod srv_stage;
 pub mod validate;
 pub use self::pg_leaves::sift_cd_pg_delta_changes;
 pub(crate) use self::pg_leaves::{
-    sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try, sift_cd_pg_locate_ord_try,
-    sift_cd_pg_locate_pub_if_try, sift_cd_pg_move_deleted_try, sift_cd_pg_part_spec_clone_try,
+    SiftCdPgChainLoadTryArgs, SiftCdPgColDeltaPointTryArgs, SiftCdPgLocateOrdTryArgs,
+    SiftCdPgLocatePubIfTryArgs, SiftCdPgMoveDeletedTryArgs, SiftCdPgSlabVisitTryArgs,
+    SiftCdPgSnapshotMapTryArgs, SiftCdPgStageActionTryArgs, SiftCdPgStageUpdPrepTryArgs,
+    SiftCdPgValidateLocateTryArgs, SiftCdPgWalkReverseTryArgs, sift_cd_pg_chain_load_try,
+    sift_cd_pg_col_delta_point_try, sift_cd_pg_locate_ord_try, sift_cd_pg_locate_pub_if_try,
+    sift_cd_pg_move_deleted_try, sift_cd_pg_part_spec_clone_try,
     sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_point_row_read_try,
     sift_cd_pg_slab_page_check, sift_cd_pg_slab_visit_try, sift_cd_pg_snapshot_map_try,
     sift_cd_pg_stage_action_try, sift_cd_pg_stage_upd_prep_try, sift_cd_pg_store_spec_try,
@@ -19,13 +23,14 @@ pub(crate) use self::pg_leaves::{
 };
 pub use self::pg_op::sift_cd_pg_rel_info;
 pub(crate) use self::pg_op::{
-    sift_cd_pg_chunk_space, sift_cd_pg_col_info, sift_cd_pg_corrupt_try, sift_cd_pg_diff_env_info,
-    sift_cd_pg_horizon_pinned_try, sift_cd_pg_host_load_info_try, sift_cd_pg_l0_scan_try,
-    sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook, sift_cd_pg_remap_init_try,
-    sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try,
-    sift_cd_pg_scan_info, sift_cd_pg_scan_set_cd, sift_cd_pg_serial_err_try,
-    sift_cd_pg_stage_fields, sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read,
-    sift_cd_pg_tmp_write, sift_cd_pg_validate_consts, sift_cd_pg_xid_status,
+    SiftCdPgHostLoadInfoTryArgs, sift_cd_pg_chunk_space, sift_cd_pg_col_info,
+    sift_cd_pg_corrupt_try, sift_cd_pg_diff_env_info, sift_cd_pg_horizon_pinned_try,
+    sift_cd_pg_host_load_info_try, sift_cd_pg_l0_scan_try, sift_cd_pg_mcxt_op,
+    sift_cd_pg_misc_hook, sift_cd_pg_remap_init_try, sift_cd_pg_restore_close_try,
+    sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try, sift_cd_pg_scan_info,
+    sift_cd_pg_scan_set_cd, sift_cd_pg_serial_err_try, sift_cd_pg_stage_fields,
+    sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write,
+    sift_cd_pg_validate_consts, sift_cd_pg_xid_status,
 };
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
@@ -80,6 +85,7 @@ pub struct CCdOps {
     pub in_progress: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
     pub is_aborted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
 }
+sift_pg_base::from_zeros!(CCdOps);
 /// C-ABI mirror of `SiftCdScanInfo` from `src/host_pg/f2_coldelta_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -94,6 +100,7 @@ pub struct CCdScanInfo {
     pub has_union_keys: bool,
     pub _pad1: [u8; 3],
 }
+sift_pg_base::from_zeros!(CCdScanInfo);
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 /// C-ABI prefix mirror of `SiftPlanSnapshot` (`src/col/f2/meta.h`).

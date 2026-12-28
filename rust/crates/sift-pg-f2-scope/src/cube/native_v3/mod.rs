@@ -3,10 +3,11 @@ use crate::f2::cube::abi::{
     SIFT_SCOPE_KEY_ROUTE_MAGIC, SIFT_SCOPE_ROOT_V3_MAGIC, SIFT_SCOPE_ROOT_V3_VER,
     SIFT_SRV3_NO_GLOBAL_L2, SIFT_SSTREAM_KEY_ROUTE, SIFT_SSTREAM_PART_CUBES, ScopeGenerationRunV3C,
     ScopeKeyPartEntryC, ScopeKeyPartRouteHdrC, ScopePartitionV3C, ScopeRootV3C, ScopeStreamV3C,
-    SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopePartMapEntryC,
-    sift_f2a_bytes_read, sift_f2a_emit_begin_section, sift_f2a_emit_end_section,
-    sift_f2a_emit_v3_part_dir_inputs, sift_f2a_meta_v3_info, sift_f2a_meta_v3_set_root,
-    sift_f2a_scope_index_check, sift_f2a_scope_stream_range, sift_f2a_section_len,
+    SiftF2aEmitV3PartDirInputsArgs, SiftF2aMetaV3InfoArgs, SiftScopePartContribEntryC,
+    SiftScopePartContribHdrC, SiftScopePartMapEntryC, sift_f2a_bytes_read,
+    sift_f2a_emit_begin_section, sift_f2a_emit_end_section, sift_f2a_emit_v3_part_dir_inputs,
+    sift_f2a_meta_v3_info, sift_f2a_meta_v3_set_root, sift_f2a_scope_index_check,
+    sift_f2a_scope_stream_range, sift_f2a_section_len,
 };
 use crate::f2::cube::part_contrib_codec::pcontrib_read_hdr_inner;
 use crate::f2::cube::pfree;
@@ -16,6 +17,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod lookup;
 pub(crate) use lookup::v3_route_key_range_inner;
 pub use lookup::{
@@ -155,7 +157,7 @@ fn build_part_dir_vec(
         out
     }
 }
-unsafe fn build_part_dir_raw(
+struct BuildPartDirRawArgs<'a0> {
     parts: *const SiftScopePartMapEntryC,
     owners: *const u64,
     phys_first: *const u32,
@@ -163,7 +165,19 @@ unsafe fn build_part_dir_raw(
     owner_gen: u64,
     epoch: u64,
     root_flags: u16,
-    streams: &[ScopeStreamV3C],
+    streams: &'a0 [ScopeStreamV3C],
+}
+unsafe fn build_part_dir_raw(
+    BuildPartDirRawArgs {
+        parts,
+        owners,
+        phys_first,
+        nparts,
+        owner_gen,
+        epoch,
+        root_flags,
+        streams,
+    }: BuildPartDirRawArgs<'_>,
 ) -> Vec<u8> {
     unsafe {
         let p_sl = if nparts == 0 {
@@ -199,18 +213,20 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
         let (mut pcontrib_sec, mut owned_parts) = (ptr::null(), ptr::null_mut());
         let mut owned_owners = ptr::null_mut();
         crate::try_status!(sift_f2a_emit_v3_part_dir_inputs(
-            em.cast(),
-            hdr.cast(),
-            &mut parts,
-            &mut owners,
-            &mut phys_first,
-            &mut nparts,
-            &mut max_part_gen,
-            &mut meta_epoch,
-            &mut pcontrib_sec,
-            &mut owned_parts,
-            &mut owned_owners,
-            err,
+            SiftF2aEmitV3PartDirInputsArgs {
+                em_v: em.cast(),
+                hdr_v: hdr.cast(),
+                parts_out: &mut parts,
+                owners_out: &mut owners,
+                phys_first_out: &mut phys_first,
+                nparts_out: &mut nparts,
+                max_part_gen_out: &mut max_part_gen,
+                meta_epoch_out: &mut meta_epoch,
+                pcontrib_sec_out: &mut pcontrib_sec,
+                owned_parts_out: &mut owned_parts,
+                owned_owners_out: &mut owned_owners,
+                err
+            }
         ));
         let mut streams = [ScopeStreamV3C::default(); 2];
         let mut nstreams = 0usize;
@@ -244,16 +260,16 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
                 nstreams = 2;
             }
         }
-        let buf = build_part_dir_raw(
+        let buf = build_part_dir_raw(BuildPartDirRawArgs {
             parts,
             owners,
             phys_first,
             nparts,
-            max_part_gen,
-            meta_epoch,
-            SIFT_SRV3_NO_GLOBAL_L2,
-            &streams[..nstreams],
-        );
+            owner_gen: max_part_gen,
+            epoch: meta_epoch,
+            root_flags: SIFT_SRV3_NO_GLOBAL_L2,
+            streams: &streams[..nstreams],
+        });
         pfree(owned_parts);
         pfree(owned_owners);
         let mut s = 0u64;
@@ -360,9 +376,10 @@ pub(crate) struct V3MetaInfo {
     pub part_owner: *const crate::cube::abi::SiftScopeSectionC,
     pub part_contrib: *const crate::cube::abi::SiftScopeSectionC,
 }
+sift_pg_base::from_zeros!(V3MetaInfo);
 pub(crate) unsafe fn query_v3_info(m: *const crate::cube::abi::SiftScopeMetaC) -> V3MetaInfo {
     unsafe {
-        let mut info: V3MetaInfo = core::mem::zeroed();
+        let mut info: V3MetaInfo = FromZeros::new_zeroed();
         let V3MetaInfo {
             is_v3,
             nparts,
@@ -374,8 +391,8 @@ pub(crate) unsafe fn query_v3_info(m: *const crate::cube::abi::SiftScopeMetaC) -
             part_owner,
             part_contrib,
         } = &mut info;
-        sift_f2a_meta_v3_info(
-            m,
+        sift_f2a_meta_v3_info(SiftF2aMetaV3InfoArgs {
+            meta: m,
             is_v3,
             nparts,
             root_v3,
@@ -385,7 +402,7 @@ pub(crate) unsafe fn query_v3_info(m: *const crate::cube::abi::SiftScopeMetaC) -
             partmap,
             part_owner,
             part_contrib,
-        );
+        });
         info
     }
 }

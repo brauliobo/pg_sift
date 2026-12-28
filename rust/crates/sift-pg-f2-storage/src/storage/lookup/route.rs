@@ -48,6 +48,7 @@ pub struct CDerivedListBuildView {
     pub cache_failed: bool,
     pub _pad1: [u8; 6],
 }
+sift_pg_base::from_zeros!(CDerivedListBuildView);
 const _: () = assert!(size_of::<CDerivedListBuildView>() == 280);
 use crate::f2::storage::abi::{
     PgMcxtCallback, SEC_LOOKUP_DEPS, mcxt_delete_raw as MemoryContextDelete,
@@ -481,7 +482,7 @@ pub unsafe fn lookup_route_finish(
         let prior_fold =
             crate::f2::storage::common::host_alloc_bytes(alloc_pn, true).cast::<bool>();
         for i in 0..pn {
-            let r = sift_derived_get(previous, pfirst + (i as c_int), &raw mut item);
+            let r = sift_derived_get(previous, pfirst + (i as i32), &raw mut item);
             prior_recs.add(i).write(*r);
             if let Some((d, l)) = open_route_sec(index, &*prior_recs.add(i)) {
                 prior_secs.add(i).write((d, l));
@@ -550,8 +551,7 @@ pub unsafe fn lookup_route_finish(
             )
             .cast::<FreshRdepDesc>();
             for i in 0..nunowned {
-                let r =
-                    sift_derived_get(current, (*unowned_recs_pg.add(i)) as c_int, &raw mut item);
+                let r = sift_derived_get(current, (*unowned_recs_pg.add(i)) as i32, &raw mut item);
                 fresh_pg.add(i).write(load_fresh_rdep(
                     index,
                     &(*r).part,

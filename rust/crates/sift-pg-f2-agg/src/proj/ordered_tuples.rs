@@ -12,18 +12,17 @@ use crate::scan::layout::{IndexScanPrefix, OrderedCursor, OrderedScan, ScanState
 use crate::scan::ord_cursor::COrdRow;
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::SIFT_COLT_OTHER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::quarantine::orch::sift_index_known_out;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartDesc, CSiftPartSpec};
 use sift_pg_table::col_am::preds_core::CColKeys;
 use sift_pg_table::leaf::dispatch::pg_off;
-#[allow(clippy::too_many_arguments)]
-unsafe fn f2_sort_put_slot_row(
+struct F2SortPutSlotRowArgs<'a0> {
     s: *mut c_void,
     schema: *const CSiftColSchema,
     views: *const CColView,
@@ -34,7 +33,22 @@ unsafe fn f2_sort_put_slot_row(
     key0: u64,
     nkey: c_int,
     row: *const c_void,
-    err: &mut SiftErrBuf,
+    err: &'a0 mut SiftErrBuf,
+}
+unsafe fn f2_sort_put_slot_row(
+    F2SortPutSlotRowArgs {
+        s,
+        schema,
+        views,
+        r_idx,
+        sort,
+        slot,
+        rowcx,
+        key0,
+        nkey,
+        row,
+        err,
+    }: F2SortPutSlotRowArgs<'_>,
 ) {
     let state = s.cast::<ScanState>();
     unsafe {
@@ -127,19 +141,19 @@ pub unsafe fn sift_f2as_pg_ord_sort_slot_put(
         let header = row.cast::<COrdRow>();
         let tid = (*header).tid;
         let maybe = (*header).maybe;
-        f2_sort_put_slot_row(
+        f2_sort_put_slot_row(F2SortPutSlotRowArgs {
             s,
             schema,
-            (*b).views,
+            views: (*b).views,
             r_idx,
             sort,
             slot,
             rowcx,
-            (tid << 1) | u64::from(maybe),
+            key0: (tid << 1) | u64::from(maybe),
             nkey,
             row,
             err,
-        );
+        });
     }
 }
 pub unsafe fn sift_f2as_pg_ord_slab_seek(
@@ -266,16 +280,30 @@ unsafe fn form_tuple(
         (sift_f2as_tuple_form(&mut fr, err) == SiftStatus::Ok).then(|| fr.p[3])
     }
 }
+#[derive(Debug)]
+pub struct SiftF2asPgOrdFormTupleArgs<'a0> {
+    pub scan: *mut sift_abi::HostF2Scan,
+    pub os: *mut c_void,
+    pub c: *mut c_void,
+    pub vals_in: *const u64,
+    pub nulls_in: *const bool,
+    pub tid: u64,
+    pub maybe: bool,
+    pub from_slab: bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_ord_form_tuple(
-    scan: *mut sift_abi::HostF2Scan,
-    os: *mut c_void,
-    c: *mut c_void,
-    vals_in: *const u64,
-    nulls_in: *const bool,
-    tid: u64,
-    maybe: bool,
-    from_slab: bool,
-    err: &mut SiftErrBuf,
+    SiftF2asPgOrdFormTupleArgs {
+        scan,
+        os,
+        c,
+        vals_in,
+        nulls_in,
+        tid,
+        maybe,
+        from_slab,
+        err,
+    }: SiftF2asPgOrdFormTupleArgs<'_>,
 ) {
     let cursor = c.cast::<OrderedCursor>();
     let ordered = os.cast::<OrderedScan>();
@@ -352,19 +380,19 @@ pub unsafe fn sift_f2as_pg_scan_sort_put_row(
 ) {
     let state = s.cast::<ScanState>();
     unsafe {
-        f2_sort_put_slot_row(
+        f2_sort_put_slot_row(F2SortPutSlotRowArgs {
             s,
-            schema.cast(),
-            views.cast(),
+            schema: schema.cast(),
+            views: views.cast(),
             r_idx,
-            (*state).sort,
-            (*state).put.cast(),
-            (*state).rowcx,
-            key,
-            0,
-            ptr::null(),
+            sort: (*state).sort,
+            slot: (*state).put.cast(),
+            rowcx: (*state).rowcx,
+            key0: key,
+            nkey: 0,
+            row: ptr::null(),
             err,
-        );
+        });
     }
 }
 /* ---- Call sink, col_keys, lead_range, amcanreturn, returned_tuple ---- */
@@ -469,19 +497,18 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
     keys: *const c_void,
     nkeys: c_int,
 ) -> CSiftF2KeyRange {
-    let mut out: CSiftF2KeyRange = unsafe { core::mem::zeroed() };
+    let mut out: CSiftF2KeyRange = FromZeros::new_zeroed();
     unsafe {
         pg_global::call(|eb| {
             let mut fr = SiftF2AsPgReq::sub(0).p(0, index);
             if f2_op_err(3, &mut fr, eb) != SiftStatus::Ok {
                 return crate::common::err_status(eb);
             }
-            let mut ck = MaybeUninit::<CColKeys>::zeroed();
-            sift_r3_pg_scan_col_keys(index, ck.as_mut_ptr().cast(), eb);
+            let mut ck: CColKeys = FromZeros::new_zeroed();
+            sift_r3_pg_scan_col_keys(index, (&raw mut ck).cast(), eb);
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
-            let mut ck = ck.assume_init();
             let f_rel = fr.p[1].cast::<sift_pg_table::types::CSiftF2Rel>();
             if spec_int_keys_rs(&(*f_rel).spec) > 0 {
                 let kc0 = i32::from((*f_rel).key_cols[0]);

@@ -32,8 +32,8 @@ use crate::win::plan_node::*;
 use crate::win::regroup_run::sift_win_regroup_over;
 use crate::win::stream_abi::{CSiftWinStats, CSiftWinVal};
 use crate::win::winx_glue::{
-    CSiftAggWinxRun, sift_agg_winx_close, sift_agg_winx_datum, sift_agg_winx_filters,
-    sift_agg_winx_open, sift_agg_winx_step,
+    CSiftAggWinxRun, SiftAggWinxOpenArgs, sift_agg_winx_close, sift_agg_winx_datum,
+    sift_agg_winx_filters, sift_agg_winx_open, sift_agg_winx_step,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
@@ -41,6 +41,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::zero::FromZeros;
 /* ---- Executor (WindowState) ---- */
 struct WindowState {
     node: *mut c_void,
@@ -256,14 +257,14 @@ unsafe fn window_start(
         let ints = list_nth_ptr(st.priv_, 0);
         let is_table = list_nth_i32(ints.cast(), 6) != 0;
         let oid = list_nth_i32(ints.cast(), 0) as u32;
-        let mut inp: CSiftAggInput = core::mem::zeroed();
+        let mut inp: CSiftAggInput = FromZeros::new_zeroed();
         let source = c_try(|| sift_agg_source_open(oid, is_table, 1, (&raw mut inp).cast()))?;
         c_try(|| sift_agg_source_enter(source, is_table, snap))?;
         st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg run".as_ptr()))?.cast();
         st.started = true;
         sift_agg_input_bind(&raw mut inp, estate);
         c_try(|| sift_agg_source_close(source, is_table, 0))?;
-        let mut quals: CSiftAggSplitQuals = core::mem::zeroed();
+        let mut quals: CSiftAggSplitQuals = FromZeros::new_zeroed();
         let old = mcxt_switch(st.cx);
         let comp = (|| -> Result<bool, SiftError> {
             if !build_window_spec(st.priv_, &raw mut inp, params, st.spec)? {
@@ -376,7 +377,16 @@ unsafe fn window_start(
             let (wx, pslot) = ((*st.spec).winx, (*st.spec).part_slot);
             let (oslot, filt) = ((*st.spec).ord_slot, st.filters);
             st.winx = c_try(|| {
-                sift_agg_winx_open(cx, wx, pslot, oslot, src, filt, winx_emit_cb, st_ptr)
+                sift_agg_winx_open(SiftAggWinxOpenArgs {
+                    cx,
+                    w: wx,
+                    part_slot: pslot,
+                    ord_slot: oslot,
+                    src,
+                    filters: filt,
+                    emit: winx_emit_cb,
+                    emit_arg: st_ptr,
+                })
             })?;
         } else {
             let (sp, ca) = (st.spec, st.carry);

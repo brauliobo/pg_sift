@@ -224,15 +224,27 @@ pub(crate) unsafe fn preagg_inputs_att_bloom(
         bloom
     }
 }
+pub(crate) struct PreaggPatchPointsArgs {
+    pub(crate) gm: *const c_void,
+    pub(crate) leaf: c_int,
+    pub(crate) rows: *const u16,
+    pub(crate) n: u16,
+    pub(crate) want: u8,
+    pub(crate) vals: *mut c_void,
+    pub(crate) nulls: *mut bool,
+    pub(crate) strs: *mut SiftStrCellC,
+}
 pub(crate) unsafe fn preagg_patch_points(
-    gm: *const c_void,
-    leaf: c_int,
-    rows: *const u16,
-    n: u16,
-    want: u8,
-    vals: *mut c_void,
-    nulls: *mut bool,
-    strs: *mut SiftStrCellC,
+    PreaggPatchPointsArgs {
+        gm,
+        leaf,
+        rows,
+        n,
+        want,
+        vals,
+        nulls,
+        strs,
+    }: PreaggPatchPointsArgs,
 ) -> bool {
     if gm.is_null() || n == 0 {
         return true;

@@ -6,11 +6,15 @@ use super::absorb::{
 use super::ent_batch::{sift_rs_f2b_member_mask, sift_rs_f2b_span_rows};
 use super::map_rows::sift_rs_f2b_maps_decode;
 use super::mem_replace::{
-    CSiftF2Mem, sift_rs_f2b_mem_bytes, sift_rs_f2b_mem_hold, sift_rs_f2b_mem_ints,
-    sift_rs_f2b_mem_open, sift_rs_f2b_mem_release, sift_rs_f2b_mem_slab, sift_rs_f2b_mem_translate,
-    sift_rs_f2b_mem_translate_stored, sift_rs_f2b_mem_translate_transient,
+    CSiftF2Mem, SiftRsF2bMemIntsArgs, SiftRsF2bMemTranslateStoredArgs,
+    SiftRsF2bMemTranslateTransientArgs, sift_rs_f2b_mem_bytes, sift_rs_f2b_mem_hold,
+    sift_rs_f2b_mem_ints, sift_rs_f2b_mem_open, sift_rs_f2b_mem_release, sift_rs_f2b_mem_slab,
+    sift_rs_f2b_mem_translate, sift_rs_f2b_mem_translate_stored,
+    sift_rs_f2b_mem_translate_transient,
 };
-use crate::scope::store::list::cube::{sift_rs_f2b_list_cube_attach, sift_rs_f2b_list_cube_layout};
+use crate::scope::store::list::cube::{
+    SiftRsF2bListCubeAttachArgs, sift_rs_f2b_list_cube_attach, sift_rs_f2b_list_cube_layout,
+};
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::refresh::budget::{
     CSiftF2PartDiff, CSiftScopeRefreshBudget, sift_rs_f2b_diff_parts_with_mode,
@@ -120,7 +124,16 @@ pub(crate) unsafe fn sift_f2s_mem_ints(
     let mut ret_val = ptr::null();
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_f2b_mem_ints(mem, v, leaf, at, n, nulls_out, &mut ret_val, eb)
+            sift_rs_f2b_mem_ints(SiftRsF2bMemIntsArgs {
+                mem,
+                v,
+                leaf,
+                at,
+                n,
+                nulls_out,
+                codes_out: &mut ret_val,
+                err: eb,
+            })
         });
     }
     ret_val
@@ -137,7 +150,7 @@ pub(crate) unsafe fn sift_f2s_mem_translate_stored(
     let mut ret_val = false;
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_f2b_mem_translate_stored(
+            sift_rs_f2b_mem_translate_stored(SiftRsF2bMemTranslateStoredArgs {
                 sc,
                 words,
                 nwords,
@@ -145,9 +158,9 @@ pub(crate) unsafe fn sift_f2s_mem_translate_stored(
                 nchanged,
                 limit,
                 all_stored,
-                &mut ret_val,
-                eb,
-            )
+                ok_out: &mut ret_val,
+                err: eb,
+            })
         });
     }
     ret_val
@@ -163,16 +176,16 @@ pub(crate) unsafe fn sift_f2s_mem_translate_transient(
     let mut ret_val = false;
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_f2b_mem_translate_transient(
+            sift_rs_f2b_mem_translate_transient(SiftRsF2bMemTranslateTransientArgs {
                 sc,
                 words,
                 nwords,
                 changed,
                 nchanged,
                 limit,
-                &mut ret_val,
-                eb,
-            )
+                ok_out: &mut ret_val,
+                err: eb,
+            })
         });
     }
     ret_val
@@ -318,21 +331,34 @@ pub(crate) unsafe fn sift_f2s_maps_decode(
         });
     }
 }
+pub(crate) struct SiftF2sListCubeAttachArgs {
+    pub(crate) scan: *mut c_void,
+    pub(crate) b: *mut crate::cube::abi::RustScopeBuild,
+    pub(crate) legacy_f2: bool,
+    pub(crate) excl_leaf: i32,
+    pub(crate) first: u32,
+    pub(crate) end: u32,
+    pub(crate) key_shard_id: u32,
+    pub(crate) key_shard_n: u32,
+    pub(crate) buf: *mut c_void,
+}
 pub(crate) unsafe fn sift_f2s_list_cube_attach(
-    scan: *mut c_void,
-    b: *mut crate::cube::abi::RustScopeBuild,
-    legacy_f2: bool,
-    excl_leaf: i32,
-    first: u32,
-    end: u32,
-    key_shard_id: u32,
-    key_shard_n: u32,
-    buf: *mut c_void,
+    SiftF2sListCubeAttachArgs {
+        scan,
+        b,
+        legacy_f2,
+        excl_leaf,
+        first,
+        end,
+        key_shard_id,
+        key_shard_n,
+        buf,
+    }: SiftF2sListCubeAttachArgs,
 ) {
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_result(rel.cast(), || {
-            sift_rs_f2b_list_cube_attach(
+            sift_rs_f2b_list_cube_attach(SiftRsF2bListCubeAttachArgs {
                 scan,
                 b,
                 legacy_f2,
@@ -342,7 +368,7 @@ pub(crate) unsafe fn sift_f2s_list_cube_attach(
                 key_shard_id,
                 key_shard_n,
                 buf,
-            )
+            })
         });
     }
 }

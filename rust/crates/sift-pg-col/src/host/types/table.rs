@@ -70,6 +70,7 @@ pub struct StringInfoDataC {
     pub maxlen: i32,
     pub cursor: i32,
 }
+sift_pg_base::from_zeros!(StringInfoDataC);
 impl Default for StringInfoDataC {
     fn default() -> Self {
         Self {
@@ -216,6 +217,8 @@ pub struct CColKeys {
     pub recheck: bool,
 }
 #[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CColKeys);
+#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScanKeyView {
@@ -280,6 +283,7 @@ pub struct SiftColDictC {
     >,
     pub gctx: *const c_void,
 }
+sift_pg_base::from_zeros!(SiftColDictC);
 /// C-ABI mirror of `SiftColValue` in `src/col/api/leaf.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -293,6 +297,7 @@ pub struct SiftColValueC {
     pub xplen: u32,
     pub tag: u8,
 }
+sift_pg_base::from_zeros!(SiftColValueC);
 impl SiftColValueC {
     #[inline]
     pub fn as_str_ptr(&self) -> *const u8 {
@@ -360,6 +365,7 @@ pub struct SiftCHistDimC {
     pub min: [*mut i64; SIFT_PAGG_MAX_MEAS],
     pub max: [*mut i64; SIFT_PAGG_MAX_MEAS],
 }
+sift_pg_base::from_zeros!(SiftCHistDimC);
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftDictEnc` in `src/col/granule/granule.h`.
 #[repr(C)]
@@ -388,6 +394,7 @@ pub struct SiftCPackParC {
     pub pmul: u32,
     pub zero1: u32,
 }
+sift_pg_base::from_zeros!(SiftCPackParC);
 /// C-ABI mirror of `SiftCStrPos` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -433,6 +440,7 @@ pub struct SiftCGOrdSeekC {
     pub kw: *const u8,
     pub am: *const u8,
 }
+sift_pg_base::from_zeros!(SiftCGOrdSeekC);
 #[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub struct MapKey {

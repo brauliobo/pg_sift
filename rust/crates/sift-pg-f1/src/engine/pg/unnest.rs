@@ -37,6 +37,7 @@ use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct UnCol {
@@ -47,6 +48,7 @@ pub(crate) struct UnCol {
     pub month: bool,
     pub nan_refused: bool,
 }
+sift_pg_base::from_zeros!(UnCol);
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct UnStream {
@@ -59,6 +61,7 @@ pub(crate) struct UnStream {
     pub arr: *mut c_void,
     pub heap_att: i16,
 }
+sift_pg_base::from_zeros!(UnStream);
 pub(crate) use crate::core::src_zone::SiftColPruneC;
 pub(crate) struct UnRun {
     pub spec: *const CSiftAggSpec,
@@ -130,6 +133,7 @@ pub(crate) struct F1UnnestArmMap {
     pub eb: SiftF1ElemBatchC,
     pub eb_ptr: *const SiftF1ElemBatchC,
 }
+sift_pg_base::from_zeros!(F1UnnestArmMap);
 pub(crate) fn new_unrun_zeroed() -> UnRun {
     UnRun {
         spec: ptr::null(),
@@ -150,48 +154,48 @@ pub(crate) fn new_unrun_zeroed() -> UnRun {
         hval: [0; SIFT_AGG_MAX_COLS],
         hnull: [false; SIFT_AGG_MAX_COLS],
         hqual: ptr::null_mut(),
-        st: unsafe { MaybeUninit::zeroed().assume_init() },
+        st: FromZeros::new_zeroed(),
         probe: ptr::null_mut(),
         ncols: 0,
-        cols: unsafe { MaybeUninit::zeroed().assume_init() },
+        cols: FromZeros::new_zeroed(),
         outer_slot: [0; SIFT_AGG_XTESTS * SIFT_AGG_XCMPS],
         outer_att: [0; SIFT_AGG_XTESTS * SIFT_AGG_XCMPS],
         has_where: false,
         where_flags: false,
-        where_clause: MaybeUninit::zeroed(),
+        where_clause: core::mem::MaybeUninit::new(FromZeros::new_zeroed()),
         wvecs: Vec::new(),
         wcol: Vec::new(),
         flag_where: [false; SIFT_AGG_XTESTS],
         flag_used: [false; SIFT_AGG_XTESTS],
-        flagv: unsafe { MaybeUninit::zeroed().assume_init() },
+        flagv: FromZeros::new_zeroed(),
         flag_data: [ptr::null_mut(); SIFT_AGG_XTESTS],
         flag_valid: [ptr::null_mut(); SIFT_AGG_XTESTS],
         eev: ptr::null_mut(),
         bq: ptr::null_mut(),
         nbq: 0,
         bqcol: [0; SIFT_AGG_MAX_COLS],
-        bqv: unsafe { MaybeUninit::zeroed().assume_init() },
+        bqv: FromZeros::new_zeroed(),
         tests: ptr::null_mut(),
         path_bounds: ptr::null_mut(),
         heap_test: [ptr::null_mut(); SIFT_AGG_XTESTS],
         yes: [[0; SIFT_VEC_WORDS]; SIFT_AGG_XTESTS],
         known: [[0; SIFT_VEC_WORDS]; SIFT_AGG_XTESTS],
         eused: [false; SIFT_AGG_XELEM_COLS],
-        obs: unsafe { MaybeUninit::zeroed().assume_init() },
-        bs: unsafe { MaybeUninit::zeroed().assume_init() },
-        em: unsafe { MaybeUninit::zeroed().assume_init() },
+        obs: FromZeros::new_zeroed(),
+        bs: FromZeros::new_zeroed(),
+        em: FromZeros::new_zeroed(),
         pipe: ptr::null_mut(),
         row_slot: -1,
-        r#in: unsafe { MaybeUninit::zeroed().assume_init() },
+        r#in: FromZeros::new_zeroed(),
         has_elems: false,
-        espec: unsafe { MaybeUninit::zeroed().assume_init() },
+        espec: FromZeros::new_zeroed(),
         elems: ptr::null(),
         cube: ptr::null(),
         src: ptr::null_mut(),
         reread_unit: 0,
         poison: [0; SIFT_VEC_WORDS],
         held: [0; SIFT_VEC_WORDS],
-        fv: unsafe { MaybeUninit::zeroed().assume_init() },
+        fv: FromZeros::new_zeroed(),
     }
 }
 #[inline]
@@ -228,7 +232,7 @@ pub(crate) fn un_heap_column(u: &UnRun, att: c_int) -> Result<i16, SiftError> {
     }
 }
 pub(crate) fn un_scan(u: &UnRun, range: *const SiftF1RangeC) -> SiftF1ScanC {
-    let mut s: SiftF1ScanC = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut s: SiftF1ScanC = FromZeros::new_zeroed();
     s.range = range;
     if u.has_elems {
         s.elem = u.espec.as_ptr();
@@ -295,7 +299,7 @@ pub(crate) fn un_col_index_impl(
     }
     for i in 0..u.ncols as usize {
         if u.cols[i].attno == attno && u.cols[i].month == month && u.cols[i].scale == c.scale {
-            return Ok(i as c_int);
+            return Ok(i as i32);
         }
     }
     if u.ncols as usize == SIFT_AGG_MAX_COLS {
@@ -317,7 +321,7 @@ pub(crate) fn un_col_index_impl(
         nan_refused: false,
     };
     u.ncols += 1;
-    Ok(idx as c_int)
+    Ok(idx as i32)
 }
 pub(crate) fn un_add_col(
     u: &mut UnRun,
@@ -376,7 +380,7 @@ pub(crate) unsafe extern "C" fn un_bq_col_tramp(
                     c_int::from(c.scale),
                 )
             } else {
-                let mut x: CSiftAggCol = MaybeUninit::zeroed().assume_init();
+                let mut x: CSiftAggCol = FromZeros::new_zeroed();
                 x.attno = c_int::from(c.attno);
                 x.typid = c.typid;
                 x.scale = c_int::from(c.scale);

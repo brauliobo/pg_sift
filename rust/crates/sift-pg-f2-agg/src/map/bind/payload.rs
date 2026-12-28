@@ -1,15 +1,15 @@
 use super::{bind_aggs_rs, bind_bins_rs, bind_dims_rs};
 use crate::common::{err_failed, host_alloc_in};
 pub(crate) use crate::leaf::ops::{
-    sift_pg_map_cube_skipped_grans, sift_pg_map_derived_list_bind_part, sift_pg_map_granule_rows,
-    sift_pg_map_injective, sift_pg_map_part_cube_stats, sift_pg_map_record_open,
-    sift_pg_map_vqual_bind,
+    SiftPgMapInjectiveArgs, sift_pg_map_cube_skipped_grans, sift_pg_map_derived_list_bind_part,
+    sift_pg_map_granule_rows, sift_pg_map_injective, sift_pg_map_part_cube_stats,
+    sift_pg_map_record_open, sift_pg_map_vqual_bind,
 };
 use crate::map::abi::{
     CMapBind, CMapDerivedListPart, CMapElemBind, CMapPreagg, CMapPreaggCubeStats, CMapPreaggPart,
     CMapPreaggStored,
 };
-use crate::map::bound::map_cd_filter_rs;
+use crate::map::bound::{MapCdFilterRsArgs, map_cd_filter_rs};
 use crate::map::contract::{map_fallback_work, map_physical_cost};
 use crate::map::dim::{sift_agg_map_bind_notnull, sift_agg_map_dim_part_init};
 use crate::map::emit::part::{
@@ -18,7 +18,7 @@ use crate::map::emit::part::{
     sift_pg_map_stored_implied_preds, sift_r3_pg_mcxt_switch,
 };
 use crate::map_helpers::{map_bind_same_layout, map_bind_save_layout, map_ensure_part_exc};
-use crate::preagg::dist::bind::sift_agg_preagg_elem_bind_cube;
+use crate::preagg::dist::bind::{SiftAggPreaggElemBindCubeArgs, sift_agg_preagg_elem_bind_cube};
 use crate::preagg::dist::sift_agg_preagg_dist_score;
 use crate::preagg::dist::verify::{
     sift_agg_preagg_elem_bind_fdims, sift_agg_preagg_pred_bind_alloc,
@@ -33,6 +33,7 @@ use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
@@ -53,7 +54,7 @@ unsafe fn sift_preagg_record_section(
         crate::preagg::core::source_live::sift_preagg_record_section(stored.cast(), record, o)
     }
 }
-unsafe fn bind_cubes_rs(
+struct BindCubesRsArgs {
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     cubes: *const CMapPreaggPart,
@@ -63,6 +64,19 @@ unsafe fn bind_cubes_rs(
     n_nf_preds: c_int,
     bind_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
+}
+unsafe fn bind_cubes_rs(
+    BindCubesRsArgs {
+        m,
+        o,
+        cubes,
+        derived,
+        stored,
+        dict,
+        n_nf_preds,
+        bind_cx,
+        err,
+    }: BindCubesRsArgs,
 ) -> bool {
     if cubes.is_null() {
         return false;
@@ -121,15 +135,15 @@ unsafe fn bind_cubes_rs(
         for k in 0..ncubes {
             let cd = ptr::addr_of!((*cubes).cube[k]);
             let mut st = CMapPreaggCubeStats::default();
-            sift_pg_map_part_cube_stats(cubes.cast(), k as c_int, &mut st);
+            sift_pg_map_part_cube_stats(cubes.cast(), k as i32, &mut st);
             if st.bytes == 0 {
                 continue;
             }
-            let mut try_pb: CMapBind = core::mem::zeroed();
+            let mut try_pb: CMapBind = FromZeros::new_zeroed();
             try_pb.key_dim = -1;
             try_pb.pp = cubes.cast::<u8>();
             try_pb.derived = derived.cast();
-            try_pb.cube = k as c_int;
+            try_pb.cube = k as i32;
             try_pb.stored = stored;
             try_pb.stored_idx = mr.pb.stored_idx;
             try_pb.dist_zones = mr.pb.dist_zones;
@@ -184,17 +198,17 @@ unsafe fn bind_cubes_rs(
             try_pb.eb.cal_stride = mr.cal_stride;
             try_pb.eb.cal_typid = mr.cal_typid;
             try_pb.eb.cal_date_source = mr.cal_date_source;
-            sift_agg_preagg_elem_bind_cube(
+            sift_agg_preagg_elem_bind_cube(SiftAggPreaggElemBindCubeArgs {
                 o,
                 cd,
-                u.ps.pred,
-                u.ps.npred,
-                ptr::addr_of_mut!(try_pb.pbind).cast(),
-                mr.range_leaf,
-                mr.month_leaf,
-                ptr::addr_of_mut!(try_pb.eb).cast(),
-                &mut fb,
-            );
+                preds: u.ps.pred,
+                npred: u.ps.npred,
+                pbind: ptr::addr_of_mut!(try_pb.pbind).cast(),
+                range_leaf: mr.range_leaf,
+                month_leaf: mr.month_leaf,
+                eb: ptr::addr_of_mut!(try_pb.eb).cast(),
+                score_io: &mut fb,
+            });
             if !sift_agg_preagg_elem_bind_fdims(
                 o,
                 cd,
@@ -208,7 +222,7 @@ unsafe fn bind_cubes_rs(
             let uncov = if !stored.is_null() {
                 0.0
             } else {
-                let sk = sift_pg_map_cube_skipped_grans((*o).rel, cubes.cast(), k as c_int, err);
+                let sk = sift_pg_map_cube_skipped_grans((*o).rel, cubes.cast(), k as i32, err);
                 return_on_error!(err, false);
                 f64::from(sk) * gran_rows
             };
@@ -234,16 +248,16 @@ unsafe fn bind_cubes_rs(
                 } else if !mr.has_count_rows || mr.dim_ctx.kdim >= 0 {
                     true
                 } else {
-                    let ok = sift_pg_map_injective(
-                        mr.spec,
-                        ptr::addr_of!(u.em).cast(),
-                        u.eev,
-                        u.pipe.cast(),
-                        ptr::addr_of!(try_pb.dict[try_pb.key_dim as usize].d).cast(),
-                        bind_cx.cast(),
-                        mr.keep.as_mut_ptr(),
+                    let ok = sift_pg_map_injective(SiftPgMapInjectiveArgs {
+                        spec: mr.spec,
+                        em: ptr::addr_of!(u.em).cast(),
+                        eev: u.eev,
+                        pipe: u.pipe.cast(),
+                        dict: ptr::addr_of!(try_pb.dict[try_pb.key_dim as usize].d).cast(),
+                        bcx: bind_cx.cast(),
+                        keep: mr.keep.as_mut_ptr(),
                         err,
-                    );
+                    });
                     return_on_error!(err, false);
                     ok
                 };
@@ -430,7 +444,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             map_ensure_part_exc(&mut *m, o, err);
             return_on_error!(err, false);
             let bind_old = sift_r3_pg_mcxt_switch(bind_cx.cast());
-            mr.pb = core::mem::zeroed();
+            mr.pb = FromZeros::new_zeroed();
             mr.pb.stored = stored;
             mr.pb.stored_idx = stored_idx;
             mr.pb.key_dim = -1;
@@ -450,17 +464,17 @@ pub(crate) unsafe fn map_bind_payload_rs(
                     n_nf_preds += 1;
                 }
             }
-            let schema_ok = bind_cubes_rs(
+            let schema_ok = bind_cubes_rs(BindCubesRsArgs {
                 m,
                 o,
-                pp,
+                cubes: pp,
                 derived,
                 stored,
-                &dict,
+                dict: &dict,
                 n_nf_preds,
-                bind_cx.cast(),
+                bind_cx: bind_cx.cast(),
                 err,
-            );
+            });
             if err_failed(err) {
                 sift_r3_pg_mcxt_switch(bind_old);
                 return false;
@@ -468,16 +482,16 @@ pub(crate) unsafe fn map_bind_payload_rs(
             if mr.pb.usable && !stored.is_null() {
                 let cd = ptr::addr_of!((*pp).cube[mr.pb.cube as usize]);
                 let pb_ptr = ptr::addr_of!(mr.pb);
-                map_cd_filter_rs(
+                map_cd_filter_rs(MapCdFilterRsArgs {
                     m,
                     o,
-                    stored.cast::<CMapPreaggStored>(),
+                    stored: stored.cast::<CMapPreaggStored>(),
                     cd,
-                    pb_ptr,
-                    &mut mr.pb.cd_att_bloom,
-                    &mut mr.pb.cd_inputs,
+                    pb: pb_ptr,
+                    att_bloom_out: &mut mr.pb.cd_att_bloom,
+                    inputs_out: &mut mr.pb.cd_inputs,
                     err,
-                );
+                });
                 if err_failed(err) {
                     sift_r3_pg_mcxt_switch(bind_old);
                     return false;

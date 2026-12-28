@@ -12,8 +12,8 @@ use crate::root::pg_callbacks::{
 };
 use crate::root::verify::{RowHashC, vfy_row_hash_impl};
 use crate::root::verify_orch::{
-    SiftDirPartC, VfyHostCbs, vfy_collect_all_keys_impl, vfy_step_part_bounds_impl,
-    vfy_step_scope_impl, vfy_step_segment_impl,
+    SiftDirPartC, VfyHostCbs, VfyStepSegmentImplArgs, vfy_collect_all_keys_impl,
+    vfy_step_part_bounds_impl, vfy_step_scope_impl, vfy_step_segment_impl,
 };
 use crate::scan::SIFT_COL_META_FLAG;
 use crate::seg::SiftColSegmentC;
@@ -21,7 +21,7 @@ use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use crate::track::tid_to_key;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -29,6 +29,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SIFT_COL_MAX_LANES;
 use sift_pg_core::sys::root::range::SiftBound;
 struct ColVerifyRs {
@@ -221,7 +222,9 @@ unsafe fn cb_check_shape_wide(
             let v = &*rr.val.add(col as usize);
             let lanes = d.lanes as usize;
             if !v.isnull {
-                let mut lane = [MaybeUninit::<SiftColValueC>::zeroed(); SIFT_COL_MAX_LANES];
+                let mut lane =
+                    [core::mem::MaybeUninit::new(<SiftColValueC as FromZeros>::new_zeroed());
+                        SIFT_COL_MAX_LANES];
                 let mut r = RootVerify {
                     i32s_0: 4,
                     p0: def.cast_mut().cast(),
@@ -311,7 +314,7 @@ pub(super) unsafe fn vfy_step_store(sh: *mut c_void) -> Result<(), SiftError> {
         cv.rel = r_rel.p2.cast();
         cv.schema = r_rel.p3.cast();
         cv.nscope = r_rel.i32s_3;
-        cv.ncut = r_rel.u32s_0 as c_int;
+        cv.ncut = r_rel.u32s_0 as i32;
         cv.scope_leaf = r_rel.p9.cast();
         cv.scope_cols = r_rel.p10.cast();
         cv.batch = crate::core::batch::sift_cbatch_create(info.cxt, cv.schema);
@@ -359,29 +362,29 @@ pub(super) unsafe fn vfy_step_segment(sh: *mut c_void) -> Result<(), SiftError> 
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
         let (segs, _, _, _, _, _, _) = snap_details(info.snap)?;
-        let seg_at = info.seg.offset_from(segs) as c_int;
+        let seg_at = info.seg.offset_from(segs) as i32;
         let mut scols = [ptr::null::<bool>(); SIFT_SCOPE_MAX];
         for s in 0..(cv.nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
             scols[s] = cv.scope_cols.add(s * SIFT_COL_MAX_COLS);
         }
-        vfy_step_segment_impl(
-            core::ptr::from_mut(cv).cast(),
-            cv.index,
-            cv.schema,
-            cv.nscope,
-            cv.scope_leaf,
-            scols.as_ptr(),
-            cv.segcx,
-            cv.batch,
-            info.seg,
+        vfy_step_segment_impl(VfyStepSegmentImplArgs {
+            cv: core::ptr::from_mut(cv).cast(),
+            index: cv.index,
+            sc: cv.schema,
+            nscope: cv.nscope,
+            scope_leaf: cv.scope_leaf,
+            scope_cols: scols.as_ptr(),
+            segcx: cv.segcx,
+            batch: cv.batch,
+            e: info.seg,
             seg_at,
-            cv.parts,
-            cv.nparts,
-            cv.hashes,
-            &mut cv.ndocs,
-            &mut cv.nscope_rows,
-            &VFY_CBS,
-        )
+            parts: cv.parts,
+            nparts: cv.nparts,
+            hashes: cv.hashes,
+            ndocs_io: &mut cv.ndocs,
+            nscope_io: &mut cv.nscope_rows,
+            cbs: &VFY_CBS,
+        })
     }
 }
 pub(super) unsafe fn vfy_step_totals(sh: *mut c_void) -> Result<(), SiftError> {

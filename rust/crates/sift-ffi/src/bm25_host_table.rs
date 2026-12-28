@@ -43,7 +43,19 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_live2_set_dead: crate::f1::lane::live2::sift_live2_set_dead,
     #[cfg(feature = "host-pg")]
-    sift_live2_write: crate::f1::lane::live2::sift_live2_write,
+    sift_live2_write: |wt, generation, nsb, nslots, regions, rows, fields, first, npages| unsafe {
+        crate::f1::lane::live2::sift_live2_write(crate::f1::lane::live2::SiftLive2WriteArgs {
+            wt,
+            generation,
+            nsb,
+            nslots,
+            regions,
+            rows,
+            fields,
+            first,
+            npages,
+        })
+    },
     #[cfg(feature = "host-pg")]
     sift_live_clear: crate::f1::lane::live2::sift_live_clear,
     #[cfg(feature = "host-pg")]
@@ -59,7 +71,20 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_seg_read_header: crate::f1::lane::live::sift_seg_read_header,
     #[cfg(feature = "host-pg")]
-    sift_lane_link: crate::f1::lane::write::sift_lane_link,
+    sift_lane_link: |index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed| unsafe {
+        crate::f1::lane::write::sift_lane_link(crate::f1::lane::write::SiftLaneLinkArgs {
+            index,
+            generation,
+            hdr_blk,
+            lane,
+            cur,
+            hdrsize,
+            limit,
+            fill,
+            arg,
+            crossed,
+        })
+    },
     #[cfg(feature = "host-pg")]
     sift_lane_lock_tail: crate::f1::lane::write::sift_lane_lock_tail,
     #[cfg(feature = "host-pg")]
@@ -91,11 +116,46 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_lane_flag_sealed: crate::f1::tomb::entry::sift_lane_flag_sealed,
     #[cfg(feature = "host-pg")]
-    sift_lane_refresh: crate::f1::tomb::entry::sift_lane_refresh,
+    sift_lane_refresh: |index,
+                        hash,
+                        what,
+                        hdrsize,
+                        format,
+                        flags,
+                        make_room,
+                        gen_out,
+                        hdr_blk_out,
+                        seg_format_out,
+                        tail_out| unsafe {
+        crate::f1::tomb::entry::sift_lane_refresh(crate::f1::tomb::entry::SiftLaneRefreshArgs {
+            index,
+            hash,
+            what,
+            hdrsize,
+            format,
+            flags,
+            make_room,
+            gen_out,
+            hdr_blk_out,
+            seg_format_out,
+            tail_out,
+        })
+    },
     #[cfg(feature = "host-pg")]
     sift_lane_rotate_ex: crate::f1::tomb::entry::sift_lane_rotate_ex,
     #[cfg(feature = "host-pg")]
-    sift_lane_seal_ex: crate::f1::tomb::entry::sift_lane_seal_ex,
+    sift_lane_seal_ex: |index, force, hdrsize, format, flags, limit, has_records, sealed_out| unsafe {
+        crate::f1::tomb::entry::sift_lane_seal_ex(crate::f1::tomb::entry::SiftLaneSealExArgs {
+            index,
+            force,
+            hdrsize,
+            format,
+            flags,
+            limit,
+            has_records,
+            sealed_out,
+        })
+    },
     #[cfg(feature = "host-pg")]
     sift_lane_verify: crate::f1::tomb::entry::sift_lane_verify,
     #[cfg(feature = "host-pg")]

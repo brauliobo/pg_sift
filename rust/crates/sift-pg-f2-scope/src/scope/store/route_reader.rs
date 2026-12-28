@@ -49,18 +49,31 @@ impl Drop for RouteReaderRegistry {
 sift_pg_base::pg_backend_local! {
     static ROUTE_READERS: RefCell<RouteReaderRegistry> = RefCell::new(RouteReaderRegistry(HashSet::new()));
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bRouteReaderOpenArgs<'a0, 'a1, 'a2> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part: *const sift_pg_col::host::types::CSiftPart,
+    pub(crate) sec: *const c_void,
+    pub(crate) sec_len: u64,
+    pub(crate) read_sec: RouteReadSecFn,
+    pub(crate) zstd_decomp: RouteZstdDecompFn,
+    pub(crate) crc32c: RouteCrc32cFn,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) rawlen_out: &'a1 mut u64,
+    pub(crate) handle_out: &'a2 mut *mut c_void,
+}
 pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const c_void,
-    sec_len: u64,
-    read_sec: RouteReadSecFn,
-    zstd_decomp: RouteZstdDecompFn,
-    crc32c: RouteCrc32cFn,
-    ok_out: &mut bool,
-    rawlen_out: &mut u64,
-    handle_out: &mut *mut c_void,
+    SiftRsF2bRouteReaderOpenArgs {
+        rel,
+        part,
+        sec,
+        sec_len,
+        read_sec,
+        zstd_decomp,
+        crc32c,
+        ok_out,
+        rawlen_out,
+        handle_out,
+    }: SiftRsF2bRouteReaderOpenArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let opened = SafeRouteReader::open(sec_len, |off, dst| unsafe {
         sift_pg_base::host_result!(read_sec(

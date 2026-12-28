@@ -27,13 +27,14 @@ use crate::shared::{
     CPartIn, CPreaggGran, CPreaggPart, CSecInput, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PCUBE_NULL_GROUPS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 /* ---- 2. Merge & dictionary union replacing col/f2/preagg/merge.c ---- */
 pub unsafe extern "C" fn sift_preagg_merge_dictionary(
     source: *const *const SiftPartDictC,
@@ -144,7 +145,7 @@ pub(crate) unsafe fn sift_preagg_section_open(
         pin.sections = sec.as_ptr();
         pin.nsections = 1;
         pin.inline_extent_cap = -1;
-        let mut desc = MaybeUninit::<SiftPartDesc>::zeroed().assume_init();
+        let mut desc = <SiftPartDesc as FromZeros>::new_zeroed();
         let part = sift_part_in_memory(op.index, &pin, &mut desc);
         sift_preagg_part_open(op.index, part)
     }
@@ -158,15 +159,27 @@ unsafe extern "C" fn merge_guard_cb(arg: *mut c_void) {
         }
     }
 }
+pub(crate) struct SiftPreaggMergeInputsArgs {
+    pub(crate) read: CPreaggMergeRead,
+    pub(crate) arg: *const c_void,
+    pub(crate) n: c_int,
+    pub(crate) ng: u64,
+    pub(crate) flags: u32,
+    pub(crate) granularity: c_int,
+    pub(crate) dicts: *const SiftPreaggMergeDictsC,
+    pub(crate) len: *mut u64,
+}
 pub(crate) unsafe fn sift_preagg_merge_inputs(
-    read: CPreaggMergeRead,
-    arg: *const c_void,
-    n: c_int,
-    ng: u64,
-    flags: u32,
-    granularity: c_int,
-    dicts: *const SiftPreaggMergeDictsC,
-    len: *mut u64,
+    SiftPreaggMergeInputsArgs {
+        read,
+        arg,
+        n,
+        ng,
+        flags,
+        granularity,
+        dicts,
+        len,
+    }: SiftPreaggMergeInputsArgs,
 ) -> *mut c_void {
     unsafe {
         let by_granule = granularity == SIFT_PREAGG_GRANULE as i32;
@@ -190,12 +203,9 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
             len: 0,
             cap: 0,
         };
-        let mut cube =
-            MaybeUninit::<[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES]>::zeroed().assume_init();
-        let mut sketches = MaybeUninit::<
-            [[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES]; SIFT_PREAGG_MAX_CUBES],
-        >::zeroed()
-        .assume_init();
+        let mut cube = <[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES] as FromZeros>::new_zeroed();
+        let mut sketches = <[[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES];
+            SIFT_PREAGG_MAX_CUBES] as FromZeros>::new_zeroed();
         let mut cells = [EMPTY_BUF; SIFT_PREAGG_MAX_CUBES];
         let mut dist = EMPTY_BUF;
         let mut first = [ptr::null_mut::<u32>(); SIFT_PREAGG_MAX_CUBES];
@@ -420,30 +430,43 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
                 });
             }
         }
-        sift_preagg_merge_inputs(
-            read_part_cb,
-            parts.cast(),
+        sift_preagg_merge_inputs(SiftPreaggMergeInputsArgs {
+            read: read_part_cb,
+            arg: parts.cast(),
             n,
             ng,
             flags,
             granularity,
             dicts,
             len,
-        )
+        })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftPreaggGlobalSubtractLedgerArgs<'a0, 'a1> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) previous: *const SiftDerivedLedger,
+    pub(crate) current: *const SiftDerivedLedger,
+    pub(crate) prior: *const SiftDerivedRecord,
+    pub(crate) nret: c_int,
+    pub(crate) ncols: c_int,
+    pub(crate) total_nrows: u64,
+    pub(crate) write_direct: bool,
+    pub(crate) out_record: &'a0 mut SiftDerivedRecord,
+    pub(crate) out_desc: &'a1 mut SiftPartDesc,
+}
 pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
-    index: *mut sift_abi::HostRel,
-    previous: *const SiftDerivedLedger,
-    current: *const SiftDerivedLedger,
-    prior: *const SiftDerivedRecord,
-    nret: c_int,
-    ncols: c_int,
-    total_nrows: u64,
-    write_direct: bool,
-    out_record: &mut SiftDerivedRecord,
-    out_desc: &mut SiftPartDesc,
+    SiftPreaggGlobalSubtractLedgerArgs {
+        index,
+        previous,
+        current,
+        prior,
+        nret,
+        ncols,
+        total_nrows,
+        write_direct,
+        out_record,
+        out_desc,
+    }: SiftPreaggGlobalSubtractLedgerArgs<'_, '_>,
 ) -> *const sift_pg_col::host::types::CSiftPart {
     unsafe {
         let retired = host_alloc_bytes((nret.max(1) as usize) * size_of::<*const c_void>(), false)

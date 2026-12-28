@@ -1,4 +1,6 @@
-use super::{CMapCubeCoverage, CMapEnumBindCtx, map_enum_bind_rs, map_plan_match_cubes_rs};
+use super::{
+    CMapCubeCoverage, CMapEnumBindCtx, MapEnumBindRsArgs, map_enum_bind_rs, map_plan_match_cubes_rs,
+};
 use crate::common::{err_failed, finish_out};
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SVD_PG_EXPR};
 use crate::consts::{
@@ -14,9 +16,9 @@ use crate::map::abi::{
     CMapPreaggStored, SIFT_PREAGG_MAX_CUBES,
 };
 use crate::map::dim::init::{
-    map_notnull_col_rs, sift_pg_map_cells_attr_input_ok, sift_pg_map_cells_month_key_ok,
-    sift_pg_map_host_schema, sift_pg_map_list_free, sift_pg_map_list_nth,
-    sift_pg_map_month_expr_derive, sift_pg_map_month_expr_jexpr,
+    SiftPgMapMonthExprJexprArgs, map_notnull_col_rs, sift_pg_map_cells_attr_input_ok,
+    sift_pg_map_cells_month_key_ok, sift_pg_map_host_schema, sift_pg_map_list_free,
+    sift_pg_map_list_nth, sift_pg_map_month_expr_derive, sift_pg_map_month_expr_jexpr,
     sift_pg_map_month_invariant_derive, sift_pg_map_pgexpr_vars, sift_pg_map_var_attno,
 };
 use crate::map::emit::part::sift_pg_map_list_len;
@@ -48,6 +50,7 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 use sift_pg_base::abi::{SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::consts::SIFT_PREAGG_RAW_ROW_ELEMS;
 use sift_pg_f2_storage::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
@@ -344,7 +347,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
             let ndims = x.ndims.max(0) as usize;
             for d in 0..ndims {
                 if x.dim[d].mode == SAGG_J_RANGE_SMALL {
-                    range_dim = d as c_int;
+                    range_dim = d as i32;
                     break;
                 }
             }
@@ -365,7 +368,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
         }
         let nkeys = sr.nkeys.max(0) as usize;
         for (i, k) in opt_slice(sr.key, nkeys).iter().enumerate() {
-            if !map_key_bin(&*spec, i as c_int).is_null() {
+            if !map_key_bin(&*spec, i as i32).is_null() {
                 break;
             }
             let (mut unit, mut iv_pay) = (0u32, -1);
@@ -388,16 +391,16 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
             }
             if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == SIFT_AGG_JOINED_DIM {
                 let mut date_rcol = -1;
-                let ok = sift_pg_map_month_expr_jexpr(
+                let ok = sift_pg_map_month_expr_jexpr(SiftPgMapMonthExprJexprArgs {
                     spec,
-                    k.slot,
-                    range_dim,
-                    &mut unit,
-                    &mut date_rcol,
-                    &mut iv_pay,
-                    civ.as_mut_ptr(),
+                    jslot: k.slot,
+                    rdim: range_dim,
+                    u: &mut unit,
+                    rc: &mut date_rcol,
+                    ivp: &mut iv_pay,
+                    civ: civ.as_mut_ptr(),
                     err,
-                );
+                });
                 return_on_error!(err, false);
                 if ok {
                     shift_jexpr = k.slot;
@@ -408,7 +411,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
         for (i, k) in opt_slice(sr.key, nkeys).iter().enumerate() {
             if k.derive == 0
                 && k.src == SAGG_SRC_ATTR
-                && !sift_pg_map_cells_month_key_ok(spec, i as c_int)
+                && !sift_pg_map_cells_month_key_ok(spec, i as i32)
             {
                 let leaf = spec_col_leaf(sr, sch, first, k);
                 let is_str = agg_class_for_oid(k.typid) == SAGG_C_TEXT;
@@ -442,12 +445,12 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
             }
         }
         for k in 0..(sr.nderive.clamp(0, 64) as usize) {
-            if sr.derive[k].kind != SVD_PG_EXPR || k as c_int == shift_derive {
+            if sr.derive[k].kind != SVD_PG_EXPR || k as i32 == shift_derive {
                 continue;
             }
-            let mut it: CSiftAggPgItem = core::mem::zeroed();
+            let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
             sift_agg_pgexpr_item(spec, &sr.derive[k], &mut it);
-            let minv = sift_pg_map_month_invariant_derive(spec, k as c_int, err);
+            let minv = sift_pg_map_month_invariant_derive(spec, k as i32, err);
             return_on_error!(err, false);
             for c in 0..(it.nin.clamp(0, 256) as usize) {
                 if sift_pg_map_cells_attr_input_ok(&it.col[c]) {
@@ -597,7 +600,7 @@ unsafe fn plan_cube_covers_map_quals(
                 is_fact_idx,
                 base,
                 attnos.as_mut_ptr(),
-                attnos.len() as c_int,
+                attnos.len() as i32,
                 err,
             );
             if err_failed(err) || n < 0 {
@@ -615,7 +618,7 @@ unsafe fn plan_cube_covers_map_quals(
         true
     }
 }
-pub(super) struct PlanAstCtx {
+pub(crate) struct PlanAstCtx {
     pub(super) spec: *const CSiftAggSpec,
     pub(super) base: *mut c_void,
     pub(super) schema: *const CSiftColSchema,
@@ -663,15 +666,27 @@ pub(super) fn plan_cube_score_rs(c: &PlanAstCtx, k: usize, cd: &CSiftPreaggCubeD
         (grain, cost)
     }
 }
+pub(crate) struct SiftRsMapPreaggPlanMatchArgs<'a0> {
+    pub(crate) spec: *const CSiftAggSpec,
+    pub(crate) base: *mut c_void,
+    pub(crate) definition: *const CMapPreaggIndexSpec,
+    pub(crate) cube_stats: *const CMapPreaggCubeStats,
+    pub(crate) matched_cube: *mut c_int,
+    pub(crate) cov_out: *mut CMapCubeCoverage,
+    pub(crate) out: &'a0 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
-    spec: *const CSiftAggSpec,
-    base: *mut c_void,
-    definition: *const CMapPreaggIndexSpec,
-    cube_stats: *const CMapPreaggCubeStats,
-    matched_cube: *mut c_int,
-    cov_out: *mut CMapCubeCoverage,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsMapPreaggPlanMatchArgs {
+        spec,
+        base,
+        definition,
+        cube_stats,
+        matched_cube,
+        cov_out,
+        out,
+        err,
+    }: SiftRsMapPreaggPlanMatchArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut ok = false;
@@ -740,21 +755,21 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
                         SIFT_PCUBE_KIND
                     };
                     let fonly = sift_pg_map_elem_filter_only(&*spec, eev);
-                    ok = map_plan_match_cubes_rs(
-                        &actx,
-                        opt_slice(def.plan_cube.as_ptr(), def.plan_ncubes.max(0) as usize),
-                        def.plan_ncubes,
+                    ok = map_plan_match_cubes_rs(crate::map::contract::MapPlanMatchCubesRsArgs {
+                        actx: &actx,
+                        cubes: opt_slice(def.plan_cube.as_ptr(), def.plan_ncubes.max(0) as usize),
+                        ncubes: def.plan_ncubes,
                         want_kind,
-                        opt_slice(el.col_leaf.as_ptr(), el.ncols.max(0) as usize),
-                        el.ncols,
+                        elem_leaves: opt_slice(el.col_leaf.as_ptr(), el.ncols.max(0) as usize),
+                        nelem: el.ncols,
                         dims,
                         fonly,
                         nn_col,
-                        &plan_aggs,
+                        plan_aggs: &plan_aggs,
                         matched_cube,
                         cov_out,
                         err,
-                    );
+                    });
                 }
                 Ok(())
             };
@@ -776,7 +791,7 @@ pub(crate) unsafe fn map_row_elems_rs(mr: &CMapPreagg, err: *mut SiftErrBuf) -> 
             && (mr.pb.cube as usize) < SIFT_PREAGG_MAX_CUBES
         {
             if (*ce).row_elems_gen != (*ce).part_gen_cached || (*ce).part_gen_cached == 0 {
-                let mut fm: CMapFamilyMeta = core::mem::zeroed();
+                let mut fm: CMapFamilyMeta = FromZeros::new_zeroed();
                 (*ce).row_elems_gen = (*ce).part_gen_cached;
                 (*ce).row_elems = 0.0;
                 let st = &*(*ce).stored.cast::<CMapPreaggStored>();
@@ -837,6 +852,15 @@ pub(crate) unsafe fn map_enum_bind_dispatch_rs(
             enum_direct: (*pb).enum_direct,
             enum_group_col: (*pb).enum_group_col,
         };
-        map_enum_bind_rs(mode, m, o, cd, pb, col, &ec, err)
+        map_enum_bind_rs(MapEnumBindRsArgs {
+            mode,
+            m,
+            o,
+            cd,
+            pb,
+            col,
+            ectx: &ec,
+            err,
+        })
     }
 }

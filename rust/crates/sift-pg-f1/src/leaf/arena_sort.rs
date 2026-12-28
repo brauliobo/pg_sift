@@ -9,7 +9,7 @@ use crate::leaf::pg;
 use crate::leaf::rollup_callbacks::b3_spin;
 use crate::leaf::write_buffer_hooks::*;
 use crate::table::col::api::SiftColSchema;
-use crate::tomb::journal::sift_rs_f1_lane_bulkdelete;
+use crate::tomb::journal::{SiftRsF1LaneBulkdeleteArgs, sift_rs_f1_lane_bulkdelete};
 use crate::wbuf::SiftSegEntryC;
 use crate::wbuf::arena::{ARENA_PAGE, ARENA_SEG_PAGES, ArenaC, sift_rs_wbuf_arena_full};
 use crate::wbuf::lookup::{
@@ -21,6 +21,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn tuplesort_begin_try(
     budget_kb: c_int,
     out: &mut *mut c_void,
@@ -172,16 +173,29 @@ unsafe extern "C" fn verify_page_rs_cb(arg: *mut c_void, page: *mut u8, blk: u32
         });
     }
 }
+pub(crate) struct LaneBulkdeleteTryArgs<'a0> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) entry: *const SiftSegEntryC,
+    pub(crate) hs: usize,
+    pub(crate) recsize0: usize,
+    pub(crate) cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
+    pub(crate) cbstate: *mut c_void,
+    pub(crate) stats: *mut c_void,
+    pub(crate) out: *mut i64,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn lane_bulkdelete_try(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-    hs: usize,
-    recsize0: usize,
-    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
-    cbstate: *mut c_void,
-    stats: *mut c_void,
-    out: *mut i64,
-    err: &mut SiftErrBuf,
+    LaneBulkdeleteTryArgs {
+        index,
+        entry,
+        hs,
+        recsize0,
+        cb,
+        cbstate,
+        stats,
+        out,
+        err,
+    }: LaneBulkdeleteTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut page = ptr::null_mut();
@@ -198,21 +212,21 @@ pub(crate) unsafe fn lane_bulkdelete_try(
             schema: ptr::null(),
         };
         let mut live = 0;
-        let st = sift_rs_f1_lane_bulkdelete(
+        let st = sift_rs_f1_lane_bulkdelete(SiftRsF1LaneBulkdeleteArgs {
             index,
-            entry.cast(),
-            hs,
-            recsize0,
-            page.cast(),
-            collect_rows_rs_cb,
-            flag_row_rs_cb,
-            (&raw mut w).cast(),
+            entry: entry.cast(),
+            hdrsize: hs,
+            minrec: recsize0,
+            scratch: page.cast(),
+            collect: collect_rows_rs_cb,
+            flag: flag_row_rs_cb,
+            arg: (&raw mut w).cast(),
             cb,
             cbstate,
-            &mut live,
-            out,
+            live_out: &mut live,
+            removed_out: out,
             err,
-        );
+        });
         sift_cpg_pfree(page);
         if st == SiftStatus::Ok {
             crate::store::shims::sift_f1lt_stats_add(stats, live, *out);
@@ -260,7 +274,7 @@ pub(crate) unsafe fn lane_npages_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut hdr = core::mem::zeroed();
+        let mut hdr = FromZeros::new_zeroed();
         let st = crate::lane::ops::lane_read_header_rs(index, &*entry.cast(), &mut hdr, err);
         if st == SiftStatus::Ok {
             *out = u64::from(sift_lane_npages(&hdr));
@@ -339,15 +353,27 @@ pub(crate) unsafe fn seal_limit_try(
         res
     }
 }
+pub(crate) struct LaneSealTryArgs<'a0> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) force: bool,
+    pub(crate) hs: usize,
+    pub(crate) format: u16,
+    pub(crate) limit: u32,
+    pub(crate) quarter: bool,
+    pub(crate) out: *mut u64,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn lane_seal_try(
-    index: *mut HostRel,
-    force: bool,
-    hs: usize,
-    format: u16,
-    limit: u32,
-    quarter: bool,
-    out: *mut u64,
-    err: &mut SiftErrBuf,
+    LaneSealTryArgs {
+        index,
+        force,
+        hs,
+        format,
+        limit,
+        quarter,
+        out,
+        err,
+    }: LaneSealTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::lane_seal(
@@ -445,7 +471,7 @@ pub(crate) fn arena_register_exit() {
 #[inline]
 pub(crate) fn my_proc_number() -> c_int {
     let env = unsafe { pg::worker_env() };
-    env.2 as c_int
+    env.2 as i32
 }
 #[inline]
 pub(crate) fn my_database_id() -> u32 {

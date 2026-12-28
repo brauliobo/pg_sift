@@ -67,6 +67,7 @@ pub struct CPartSpec {
     pub _pad4: u32,
     pub spec_gen: u64,
 }
+sift_pg_base::from_zeros!(CPartSpec);
 pub use sift_pg_table::types::CRowBuf;
 /// C-ABI mirror of `SiftClusterGate` (12 bytes).
 #[repr(C)]
@@ -148,6 +149,7 @@ pub struct CRows {
     pub _pad8: u32,
     pub admission: *const c_void,
 }
+sift_pg_base::from_zeros!(CRows);
 const _: () = assert!(core::mem::size_of::<CCell>() == 56);
 const _: () = assert!(core::mem::size_of::<CPartSpec>() == 176);
 const _: () = assert!(core::mem::size_of::<CClusterGate>() == 12);
@@ -169,7 +171,7 @@ pub(crate) fn spec_int_keys(spec: &CPartSpec) -> c_int {
         let mut n = 0;
         while n < spec.nsort {
             let col = (*spec.sort_cols.add(n as usize)) as usize;
-            if *spec.kinds.add(col) != crate::f2::storage::abi::granule_gp::SIFT_CELL_INT as c_int {
+            if *spec.kinds.add(col) != crate::f2::storage::abi::granule_gp::SIFT_CELL_INT as i32 {
                 break;
             }
             n += 1;
@@ -239,7 +241,7 @@ pub unsafe fn sift_r3_rb_elem_cap() -> u64 {
 }
 #[inline]
 pub unsafe fn sift_r3_rb_granule_rows() -> c_int {
-    unsafe { crate::c::sift_host_limit_get(c"f2_granule_rows".as_ptr(), 8192) as c_int }
+    unsafe { crate::c::sift_host_limit_get(c"f2_granule_rows".as_ptr(), 8192) as i32 }
 }
 #[inline]
 pub unsafe fn sift_r3_rb_num64_datum_try(
@@ -277,24 +279,26 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
 ) -> SiftStatus {
     unsafe {
         use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
-        use crate::f2::storage::codec::granule_tid::{CSiftChunkRef, sift_rs_chunk_put_tids};
+        use crate::f2::storage::codec::granule_tid::{
+            CSiftChunkRef, SiftRsChunkPutTidsArgs, sift_rs_chunk_put_tids,
+        };
         let mut ptr = core::ptr::null_mut();
         let mut len: usize = 0;
         let mut cap: usize = 0;
         let mut cref = CSiftChunkRef::default();
         let st = sift_pg_base::guard::run_ffi(err, || {
-            sift_rs_chunk_put_tids(
-                opt_slice(tids, n as usize),
-                n,
-                o.tier,
-                o.alg,
-                o.framed,
-                o.framed_large,
-                &mut cref,
-                &mut ptr,
-                &mut len,
-                &mut cap,
-            )
+            sift_rs_chunk_put_tids(SiftRsChunkPutTidsArgs {
+                tid: opt_slice(tids, n as usize),
+                _n: n,
+                tier: o.tier,
+                alg: o.alg,
+                framed: o.framed,
+                framed_large: o.framed_large,
+                cref: &mut cref,
+                out_ptr: &mut ptr,
+                out_len: &mut len,
+                out_cap: &mut cap,
+            })
         });
         sift_pg_base::try_status!(st);
         *rf = CChunkRef {

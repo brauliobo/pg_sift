@@ -18,6 +18,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_ht::hash::{du64_mix, du64_pair_hash};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::{sift_err_fill, sift_radix_init, sift_radix_publish};
 pub const SIFT_PAR_DISTINCT_MM_MAX: usize = 4;
 pub use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
@@ -80,6 +81,7 @@ pub struct CSiftParDistinctBatch {
     pub vstr: *const CSiftStrRef,
     pub mm: [*const CSiftStrRef; SIFT_PAR_DISTINCT_MM_MAX],
 }
+sift_pg_base::from_zeros!(CSiftParDistinctBatch);
 /// C-ABI mirror of `SiftParDistinctRow` (`src/agg/par/ffi.h`, size 872).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -93,6 +95,7 @@ pub struct CSiftParDistinctRow {
     pub distinct: u64,
     pub mm: [CSiftStrRef; SIFT_PAR_DISTINCT_MM_MAX],
 }
+sift_pg_base::from_zeros!(CSiftParDistinctRow);
 #[repr(C)]
 #[derive(Debug)]
 pub struct DistOut {
@@ -269,7 +272,7 @@ pub unsafe extern "C" fn sift_par_distinct_create(
         d.sp = *spec;
         d.hooks = *hooks;
         d.ar = ar;
-        d.nw = nw as c_int;
+        d.nw = nw as i32;
         d.grouped = d.sp.kw > 0 || d.sp.kstr;
         d.direct = d.sp.direct_n > 0;
         d.ks = CSiftKeyShape {
@@ -481,7 +484,16 @@ unsafe fn rows_in(
                     continue;
                 }
                 let kid = *kids.add(i);
-                if !put_du_pair(d, w, hs, i, val_u64, kid, du64_pair_hash(kh, kid), false) {
+                if !put_du_pair(PutDuPairArgs {
+                    d,
+                    w,
+                    hs,
+                    i,
+                    val: val_u64,
+                    kid,
+                    ph: du64_pair_hash(kh, kid),
+                    store_h32: false,
+                }) {
                     return false;
                 }
             }
@@ -505,22 +517,43 @@ unsafe fn rows_in(
                 continue;
             }
             let (v, kid) = (*b.val.add(i), *kids.add(i));
-            if !put_du_pair(d, w, hs, i, v, kid, du64_pair_hash(v, kid), d.direct) {
+            if !put_du_pair(PutDuPairArgs {
+                d,
+                w,
+                hs,
+                i,
+                val: v,
+                kid,
+                ph: du64_pair_hash(v, kid),
+                store_h32: d.direct,
+            }) {
                 return false;
             }
         }
         true
     }
 }
-unsafe fn put_du_pair(
-    d: &CSiftParDistinct,
-    w: &mut DistWorker,
+struct PutDuPairArgs<'a0, 'a1> {
+    d: &'a0 CSiftParDistinct,
+    w: &'a1 mut DistWorker,
     hs: *const u64,
     i: usize,
     val: u64,
     kid: u32,
     ph: u64,
     store_h32: bool,
+}
+unsafe fn put_du_pair(
+    PutDuPairArgs {
+        d,
+        w,
+        hs,
+        i,
+        val,
+        kid,
+        ph,
+        store_h32,
+    }: PutDuPairArgs<'_, '_>,
 ) -> bool {
     unsafe {
         let rec = CSiftDuPair {
@@ -553,7 +586,7 @@ unsafe extern "C" fn distinct_phase1(
         let Some(fill) = d.hooks.fill else {
             return false;
         };
-        let mut b: CSiftParDistinctBatch = core::mem::zeroed();
+        let mut b: CSiftParDistinctBatch = FromZeros::new_zeroed();
         if !fill(d.hooks.arg, t, lo, hi, scratch, &mut b, err) {
             return false;
         }

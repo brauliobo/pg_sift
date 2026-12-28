@@ -2,8 +2,9 @@ use crate::abi::pg_sys::{sift_gpu_cache_mb, sift_gpu_device, sift_gpu_mode};
 use crate::c::sift_host_check_interrupts;
 use crate::gpu::local::sift_gpu_local_open;
 use crate::gpu::slot::{
-    SIFT_GPU_S_FREE, sift_gpu_slot_abandon, sift_gpu_slot_set, sift_rs_gpu_result_feed,
-    sift_rs_gpu_slot_claim, sift_rs_gpu_slot_result, sift_rs_gpu_slot_stream,
+    SIFT_GPU_S_FREE, SiftRsGpuSlotResultArgs, SiftRsGpuSlotStreamArgs, sift_gpu_slot_abandon,
+    sift_gpu_slot_set, sift_rs_gpu_result_feed, sift_rs_gpu_slot_claim, sift_rs_gpu_slot_result,
+    sift_rs_gpu_slot_stream,
 };
 use crate::gpu::vk::abi::{SiftVk, SiftVkDevInfo, SiftVkJob, SiftVkResult};
 use crate::gpu::vk::cache::{sift_vk_fit_cache, sift_vk_resident_batch};
@@ -14,9 +15,9 @@ use crate::gpu::wire::{
     CSiftGpuShm, CSiftGpuSlot, CSiftVkCaps, CSiftVkJob, CSiftVkResult, sift_gpu_wire_layout,
 };
 use crate::gpu::worker::{
-    sift_rs_gpu_caps_read, sift_rs_gpu_ensure_worker_step, sift_rs_gpu_fill_request,
-    sift_rs_gpu_resident_out_off, sift_rs_gpu_result_fits_budget, sift_rs_gpu_submit,
-    sift_rs_gpu_submit_paged, sift_rs_gpu_worker_abandon_start,
+    SiftRsGpuSubmitPagedArgs, sift_rs_gpu_caps_read, sift_rs_gpu_ensure_worker_step,
+    sift_rs_gpu_fill_request, sift_rs_gpu_resident_out_off, sift_rs_gpu_result_fits_budget,
+    sift_rs_gpu_submit, sift_rs_gpu_submit_paged, sift_rs_gpu_worker_abandon_start,
 };
 use crate::gpu::worker_api::{
     GpuResSink, MAX_ALLOC_SIZE, SIFT_GPU_AUTO, SIFT_GPU_LOCAL_BATCH_BYTES, SIFT_GPU_ON,
@@ -35,6 +36,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_gpu::shm::SIFT_GPU_STAGE_BYTES;
 use sift_gpu::vk_types::SiftVkKey;
 use sift_gpu::worker_proto::status_has_data;
+use sift_pg_base::zero::FromZeros;
 struct HostProbeCache {
     probed: bool,
     found: bool,
@@ -152,11 +154,11 @@ unsafe fn host_has_device(why: &mut *const c_char) -> bool {
                 .position(|&b| b == 0)
                 .unwrap_or(h.device.len());
             if !h.probed || &h.device[..cur_len] != dev_bytes {
-                let mut devs: [SiftVkDevInfo; 16] = core::mem::zeroed();
+                let mut devs: [SiftVkDevInfo; 16] = FromZeros::new_zeroed();
                 let mut chosen: c_int = -1;
                 let n = sift_vk_list_devices(
                     devs.as_mut_ptr(),
-                    devs.len() as c_int,
+                    devs.len() as i32,
                     &mut chosen,
                     sift_gpu_device,
                     false,
@@ -204,7 +206,7 @@ pub unsafe fn gpu_conn_open(
         let mut conn = Box::new(SiftGpuConn {
             shm: ptr::null_mut(),
             vk: ptr::null_mut(),
-            caps: core::mem::zeroed(),
+            caps: FromZeros::new_zeroed(),
             error: [0; 200],
             rcx: ptr::null_mut(),
         });
@@ -334,16 +336,16 @@ unsafe fn submit_or_abandon(
                 err,
             )
         } else {
-            sift_rs_gpu_submit_paged(
+            sift_rs_gpu_submit_paged(SiftRsGpuSubmitPagedArgs {
                 shm,
                 slot_idx,
                 gen_id,
                 job,
-                c.error.as_mut_ptr(),
-                c.error.len(),
-                &mut ok,
+                err_buf: c.error.as_mut_ptr(),
+                err_cap: c.error.len(),
+                ok_out: &mut ok,
                 err,
-            )
+            })
         };
         if st != SiftStatus::Ok {
             sift_gpu_slot_abandon(shm, s, gen_id);
@@ -407,17 +409,17 @@ unsafe fn remote_run_impl(
                     answered = false;
                 } else if let Some(sink_fn) = sink {
                     let mut ok = false;
-                    let st_str = sift_rs_gpu_slot_stream(
+                    let st_str = sift_rs_gpu_slot_stream(SiftRsGpuSlotStreamArgs {
                         shm,
                         s,
                         gen_id,
-                        stage.cast::<u8>().cast_const(),
+                        stage: stage.cast::<u8>().cast_const(),
                         res,
-                        Some(sink_fn),
+                        sink: Some(sink_fn),
                         arg,
-                        &mut ok,
+                        ok_out: &mut ok,
                         err,
-                    );
+                    });
                     if st_str != SiftStatus::Ok {
                         sift_gpu_slot_abandon(shm, s, gen_id);
                         return Err(st_str);
@@ -425,16 +427,16 @@ unsafe fn remote_run_impl(
                     answered = ok;
                 } else {
                     let mut ok = false;
-                    let st_res = sift_rs_gpu_slot_result(
+                    let st_res = sift_rs_gpu_slot_result(SiftRsGpuSlotResultArgs {
                         shm,
                         s,
                         gen_id,
-                        stage.cast::<u8>().cast_const(),
-                        c.rcx,
+                        stage: stage.cast::<u8>().cast_const(),
+                        cx: c.rcx,
                         res,
-                        &mut ok,
+                        ok_out: &mut ok,
                         err,
-                    );
+                    });
                     if st_res != SiftStatus::Ok {
                         sift_gpu_slot_abandon(shm, s, gen_id);
                         return Err(st_res);

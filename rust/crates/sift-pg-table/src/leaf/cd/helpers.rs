@@ -1,4 +1,6 @@
-use crate::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
+use crate::cd::api::{
+    SiftCddirCovPageAppendArgs, sift_cddir_cov_page_append, sift_cddir_cov_page_init,
+};
 use crate::cd::bridge::sift_rs_cddir_apply_tail_anchor;
 use crate::cd::compact::CSiftColDeltaBatch;
 use crate::cd::dir_cov_pg::{
@@ -20,7 +22,7 @@ use crate::host::{sift_f2_key_set, sift_f2_time_window};
 use crate::leaf::cd_disk::cd_anchor_sane;
 use crate::leaf::cd_fold::cd_invariant_fail;
 use crate::leaf::lock::sift_rowlock_txn_cx;
-use crate::leaf::scan_prune::sift_rs_f2_prune_new;
+use crate::leaf::scan_prune::{SiftRsF2PruneNewArgs, sift_rs_f2_prune_new};
 use crate::leaf::{CSiftF2PgIo, cd_op};
 use crate::lock::touched::{
     CTouchedHostOps, sift_rs_touched_cx_gone, sift_rs_touched_set_host_ops,
@@ -31,10 +33,10 @@ use crate::types::{CSiftF2Store, CSiftKeyPlan};
 use crate::types::{CSiftPartTailPageData, CSiftXlPartTailSet};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::abi::consts_shared::SIFT_PART_TAIL_VER;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 sift_pg_base::pg_backend_local! {
     static TOUCHED_CB_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
@@ -152,7 +154,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
             ..Default::default()
         };
         let _ = cd_op(7, &mut oio);
-        let mut tset: CSiftXlPartTailSet = zeroed();
+        let mut tset: CSiftXlPartTailSet = FromZeros::new_zeroed();
         tset.pgen = oio.u0;
         tset.tail_seq = pt.tail_seq + 1;
         tset.part_id = oio.b;
@@ -170,7 +172,6 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
         sift_part_tail_apply(tpage, &tset);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_cddir_apply_both(
     dpage: *mut u8,
     dblk: u32,
@@ -210,16 +211,16 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
             *dpage.add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() = nh.prefix as u32;
         }
         if v2 {
-            sift_cddir_cov_page_append(
-                dpage.cast(),
+            sift_cddir_cov_page_append(SiftCddirCovPageAppendArgs {
+                page: dpage.cast(),
                 ents,
-                c_int::from(rec.nentries),
+                n: c_int::from(rec.nentries),
                 cov,
                 ncov,
-                rec.prev_total_delta_pages,
-                CFullTransactionId { value: rec.min_xid },
-                CFullTransactionId { value: rec.max_xid },
-            );
+                ep: rec.prev_total_delta_pages,
+                lo: CFullTransactionId { value: rec.min_xid },
+                hi: CFullTransactionId { value: rec.max_xid },
+            });
         } else {
             sift_cddir_page_append_batch(
                 dpage.cast(),
@@ -253,9 +254,9 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
         let cx = sift_r3_mcxt_current();
         let psets = sift_f2_pred_sets_new(cx, npreds);
         let f = sift_f2_store_rel(st_p.cast());
-        let mut keys: CF2KeySet = zeroed();
-        let mut tw: CF2TimeWin = zeroed();
-        let mut plan: CSiftKeyPlan = zeroed();
+        let mut keys: CF2KeySet = FromZeros::new_zeroed();
+        let mut tw: CF2TimeWin = FromZeros::new_zeroed();
+        let mut plan: CSiftKeyPlan = FromZeros::new_zeroed();
         if sift_f2_key_set(
             rel,
             ptr::from_ref(&f).cast(),
@@ -273,16 +274,16 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
             );
         }
         let _ = sift_f2_time_window(ptr::from_ref(&f).cast(), preds.cast(), npreds, &mut tw);
-        sift_rs_f2_prune_new(
+        sift_rs_f2_prune_new(SiftRsF2PruneNewArgs {
             preds,
-            psets.cast(),
+            psets: psets.cast(),
             npreds,
-            bloom,
-            ptr::from_ref(&f).cast(),
-            ptr::from_ref(&keys).cast(),
-            ptr::from_ref(&tw).cast(),
-            ptr::from_ref(&plan),
-        )
+            att_bloom: bloom,
+            f: ptr::from_ref(&f).cast(),
+            keys: ptr::from_ref(&keys).cast(),
+            tw: ptr::from_ref(&tw).cast(),
+            plan: ptr::from_ref(&plan),
+        })
     }
 }
 #[unsafe(no_mangle)]

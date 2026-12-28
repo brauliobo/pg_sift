@@ -151,7 +151,7 @@ fn sort_kb_of(spec: &CSiftAggSpec) -> Result<c_int, SiftError> {
             s += 1;
         }
     }
-    let wm = crate::host::s1_memory_settings()?.3 as c_int;
+    let wm = crate::host::s1_memory_settings()?.3 as i32;
     Ok(gen_sort_share_kb(wm, s))
 }
 pub fn anon_rec(ty: u32) -> Result<bool, SiftError> {

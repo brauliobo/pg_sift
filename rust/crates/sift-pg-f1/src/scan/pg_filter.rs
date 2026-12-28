@@ -34,11 +34,12 @@ use crate::table::col::dict::SiftColValueC;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::{SiftCRunC, sift_crun_entries};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub(crate) use sift_pg_col::host::types::SiftCLensC;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
@@ -66,10 +67,10 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
         let bytes: *mut c_char = host_out(ptr::null_mut(), |output, err| unsafe {
             sift_rs_cchunk_strs(ch, cur, &mut off, output, err)
         })?;
-        let mut nd = MaybeUninit::<SiftLikeNeedle>::zeroed();
-        unsafe { sift_like_needle_borrow(nd.as_mut_ptr(), cr.v as *const u8, cr.len, false) };
-        let nd = unsafe { nd.assume_init() };
-        if op == SIFT_COL_CMP_CONTAINS as c_int {
+        let mut nd: SiftLikeNeedle = FromZeros::new_zeroed();
+        unsafe { sift_like_needle_borrow(&raw mut nd, cr.v as *const u8, cr.len, false) };
+        let nd = nd;
+        if op == SIFT_COL_CMP_CONTAINS as i32 {
             let mut matched = vec![0u64; nw.max(1)];
             unsafe {
                 sift_like_dict(
@@ -96,9 +97,9 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
                 unsafe { *bits.add(w) &= (m & !nul) | ovf };
             }
         } else {
-            let shape = if op == SIFT_COL_CMP_PREFIX as c_int {
+            let shape = if op == SIFT_COL_CMP_PREFIX as i32 {
                 SiftLikeShape::Prefix
-            } else if op == SIFT_COL_CMP_SUFFIX as c_int {
+            } else if op == SIFT_COL_CMP_SUFFIX as i32 {
                 SiftLikeShape::Suffix
             } else {
                 SiftLikeShape::Equal

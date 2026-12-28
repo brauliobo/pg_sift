@@ -24,7 +24,7 @@ use crate::dml::seg_layout::{
     group_live_rows_rs, merge_rs, seg_is_unfrozen,
 };
 use crate::dml::seg_maint::dir_segs;
-use crate::dml::table::sift_rs_f1_auto_defrag_eval;
+use crate::dml::table::{SiftRsF1AutoDefragEvalArgs, sift_rs_f1_auto_defrag_eval};
 use crate::dml::vac::{
     CF1TombCtx, CF1VacSummary, CF1WbufSpan, sift_rs_f1_maint_get_flag, sift_rs_f1_maint_merge_done,
     sift_rs_f1_maint_pass_worked, sift_rs_f1_maint_set_flag, sift_rs_f1_maint_worker_idle,
@@ -196,7 +196,7 @@ fn group_dead_rs(
                         } else {
                             spans.as_ptr()
                         },
-                        (nwbuf as c_int).max(0) as usize,
+                        (nwbuf as i32).max(0) as usize,
                     ),
                 );
             }
@@ -213,7 +213,7 @@ fn merge_steps_rs(
     cap: u64,
 ) -> Result<c_int, SiftError> {
     let (mut bytes, mut steps) = (0u64, 0);
-    let max_active = sift_rs_f1_maint_get_flag(2) as c_int;
+    let max_active = sift_rs_f1_maint_get_flag(2) as i32;
     while steps == 0 || bytes < cap {
         if crate::table::f2::leaf_fast::maint_busy(i64::from(max_active))? != 0 {
             break;
@@ -685,21 +685,21 @@ pub(crate) fn auto_defrag_tick_rs(
         let mut wm_vblock: u64 = rd_at(st, rel_off::DEFRAG_VBLOCK);
         let dead_over = sift_rs_f1_vac_dead_over(next_vb, u64::from(SIFT_SB_PAGES), tombs, d_scans);
         let free_pct = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT);
-        let fire = sift_rs_f1_auto_defrag_eval(
-            &mut wm_tombs,
-            &mut wm_free,
-            &mut wm_vblock,
-            next_vb,
+        let fire = sift_rs_f1_auto_defrag_eval(SiftRsF1AutoDefragEvalArgs {
+            wm_tombs: &mut wm_tombs,
+            wm_free: &mut wm_free,
+            wm_vblock: &mut wm_vblock,
+            next_vblock: next_vb,
             entries,
             tombs,
             scans,
             nblocks,
             free_blocks,
             free_pct,
-            tomb_press,
+            tomb_pressure: tomb_press,
             dead_over,
             space_worth,
-        );
+        });
         wr_at(st, rel_off::DEFRAG_TOMBS, wm_tombs);
         wr_at(st, rel_off::DEFRAG_FREE, wm_free);
         wr_at(st, rel_off::DEFRAG_VBLOCK, wm_vblock);
@@ -856,7 +856,7 @@ fn maint_worker_rs(main_arg: usize, settle_only: bool) -> Result<(), SiftError> 
         if !settle_only {
             sift_rs_f1_maint_set_flag(2, sift_tbl_auto_defrag_max_active as u64);
         }
-        let max_active = sift_rs_f1_maint_get_flag(2) as c_int;
+        let max_active = sift_rs_f1_maint_get_flag(2) as i32;
         if crate::table::f2::leaf_fast::maint_busy(i64::from(max_active))? != 0 {
             return Ok(());
         }

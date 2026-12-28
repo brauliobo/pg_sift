@@ -6,9 +6,10 @@ use super::pg_leaf::{
 };
 use super::scan_storage::CSiftScopeStorage;
 use super::v3_rt::{
-    CReconcileCost, SIFT_SMETA_CODED_MEM, sift_pg_pairs_multiset, sift_pg_pck2_iter_diff_live,
-    sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes, sift_pg_v3_load_pairs,
-    sift_pg_v3_range_resume_start,
+    CReconcileCost, SIFT_SMETA_CODED_MEM, SiftPgPck2IterDiffLiveArgs,
+    SiftPgV3CheckpointChangesArgs, SiftPgV3LoadPairsArgs, sift_pg_pairs_multiset,
+    sift_pg_pck2_iter_diff_live, sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes,
+    sift_pg_v3_load_pairs, sift_pg_v3_range_resume_start,
 };
 use crate::c::{sift_host_check_interrupts, sift_host_realloc};
 use crate::f2::cube::abi::{
@@ -32,6 +33,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 pub(crate) struct CCkptDiff {
     members: *mut i64,
@@ -49,6 +51,7 @@ pub(crate) struct CCkptDiff {
     live: *mut SiftScopePairMapC,
     cx: *mut sift_abi::HostMemCtx,
 }
+sift_pg_base::from_zeros!(CCkptDiff);
 use crate::shared::CConnKeys;
 const _: () = {
     assert!(size_of::<CCkptDiff>() == 72);
@@ -105,18 +108,31 @@ unsafe extern "C" fn cdiff_cb(arg: *mut c_void, m: i64, _k: i64, _om: u64, _nm: 
     unsafe { *d.members.add(d.n as usize) = m };
     d.n += 1;
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookCheckpointDiffRunArgs<'a0, 'a1> {
+    pub(crate) h: *mut c_void,
+    pub(crate) ow: *mut c_void,
+    pub(crate) cfg_ptr: *const c_void,
+    pub(crate) sn: *mut HostSnap,
+    pub(crate) old_ptr: *const c_void,
+    pub(crate) wr: bool,
+    pub(crate) lim: u32,
+    pub(crate) out_ptr: *mut c_void,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
-    h: *mut c_void,
-    ow: *mut c_void,
-    cfg_ptr: *const c_void,
-    sn: *mut HostSnap,
-    old_ptr: *const c_void,
-    wr: bool,
-    lim: u32,
-    out_ptr: *mut c_void,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2bHookCheckpointDiffRunArgs {
+        h,
+        ow,
+        cfg_ptr,
+        sn,
+        old_ptr,
+        wr,
+        lim,
+        out_ptr,
+        ok_out,
+        err,
+    }: SiftF2bHookCheckpointDiffRunArgs<'_, '_>,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -174,33 +190,33 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
                 out.live = pm.cast();
                 s
             } else {
-                sift_pg_v3_load_pairs(
-                    h.cast(),
-                    ow.cast(),
-                    cfg_ptr,
-                    sn,
+                sift_pg_v3_load_pairs(SiftPgV3LoadPairsArgs {
+                    heap: h.cast(),
+                    rel: ow.cast(),
+                    cfg: cfg_ptr,
+                    snap: sn,
                     km,
-                    false,
-                    &mut out.live,
+                    build_mode: false,
+                    out: &mut out.live,
                     err,
-                )
+                })
             };
         }
         let (mut op, mut np) = (0u64, 0u64);
         let mut has_iter = false;
         if status == SiftStatus::Ok {
-            status = sift_pg_pck2_iter_diff_live(
-                old_ptr.cast(),
-                out.live,
-                res,
-                sm,
-                cdiff_cb,
-                out_ptr,
-                &mut op,
-                &mut np,
-                &mut has_iter,
+            status = sift_pg_pck2_iter_diff_live(SiftPgPck2IterDiffLiveArgs {
+                old: old_ptr.cast(),
+                live: out.live,
+                resumed: res,
+                start_member: sm,
+                cb: cdiff_cb,
+                arg: out_ptr,
+                op_out: &mut op,
+                np_out: &mut np,
+                has_iter_out: &mut has_iter,
                 err,
-            );
+            });
         }
         let _ = sift_pg_mcxt_switch(pv);
         if status != SiftStatus::Ok {
@@ -224,23 +240,41 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookCheckpointDiffPairsRunArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) st_ptr: *const CSiftScopeStorage,
+    pub(crate) h: *mut c_void,
+    pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
+    pub(crate) cfg_ptr: *mut c_void,
+    pub(crate) sn: *mut HostSnap,
+    pub(crate) old_ptr: *const c_void,
+    pub(crate) rb_ptr: *const CSiftScopeRefreshBudget,
+    pub(crate) lr: u64,
+    pub(crate) rs_steps: u64,
+    pub(crate) ch_ptr: *mut CConnKeys,
+    pub(crate) eo: *mut *mut c_void,
+    pub(crate) rg: &'a0 mut bool,
+    pub(crate) fb: &'a1 mut *const c_char,
+    pub(crate) ok_out: &'a2 mut bool,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
-    st_ptr: *const CSiftScopeStorage,
-    h: *mut c_void,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    cfg_ptr: *mut c_void,
-    sn: *mut HostSnap,
-    old_ptr: *const c_void,
-    rb_ptr: *const CSiftScopeRefreshBudget,
-    lr: u64,
-    rs_steps: u64,
-    ch_ptr: *mut CConnKeys,
-    eo: *mut *mut c_void,
-    rg: &mut bool,
-    fb: &mut *const c_char,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2bHookCheckpointDiffPairsRunArgs {
+        st_ptr,
+        h,
+        store,
+        cfg_ptr,
+        sn,
+        old_ptr,
+        rb_ptr,
+        lr,
+        rs_steps,
+        ch_ptr,
+        eo,
+        rg,
+        fb,
+        ok_out,
+        err,
+    }: SiftF2bHookCheckpointDiffPairsRunArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -253,18 +287,18 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
             sift_rs_f2b_mem_open(h.cast(), ow.cast(), store, cfg_ptr, true, &mut mem_p)
         }));
         cfg.mem = mem_p.cast();
-        let mut d: CCkptDiff = core::mem::zeroed();
+        let mut d: CCkptDiff = FromZeros::new_zeroed();
         let mut got_ch = false;
-        let rs = sift_pg_v3_checkpoint_changes(
+        let rs = sift_pg_v3_checkpoint_changes(SiftPgV3CheckpointChangesArgs {
             ow,
             h,
-            cfg_ptr,
-            old_ptr,
+            cfg: cfg_ptr,
+            old: old_ptr,
             sn,
-            (&raw mut d).cast(),
-            &mut got_ch,
+            d: (&raw mut d).cast(),
+            ok_out: &mut got_ch,
             err,
-        );
+        });
         if rs != SiftStatus::Ok || !got_ch {
             return rs;
         }

@@ -38,9 +38,12 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::ops::sift_dir_free;
     pub(crate) use crate::store::ops::store_free_stats_rs;
     pub(crate) use crate::store::relocate::{
-        sift_rs_f1_store_relocate, sift_rs_f1_store_shift, sift_store_relocated_block,
+        SiftRsF1StoreRelocateArgs, SiftRsF1StoreShiftArgs, sift_rs_f1_store_relocate,
+        sift_rs_f1_store_shift, sift_store_relocated_block,
     };
-    pub(crate) use crate::store::shrink_layout::sift_rs_f1_store_shrink;
+    pub(crate) use crate::store::shrink_layout::{
+        SiftRsF1StoreShrinkArgs, sift_rs_f1_store_shrink,
+    };
     pub(crate) use crate::store::space::CFreeStats;
     pub(crate) use crate::store::space_ops::sift_maint_space_worth;
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
@@ -60,7 +63,7 @@ use crate::store::host::{InspectLimits, InspectRuntime, StoreCallback, StoreLock
 pub(crate) use crate::store::inspect_ops::{
     f1i_verify_run_rs, f1s_orphan_sweep_rs, insp_cb_dispatch,
 };
-pub use crate::store::space_steps::f1s_run_move_step_rs;
+pub use crate::store::space_steps::{F1sRunMoveStepRsArgs, f1s_run_move_step_rs};
 pub(crate) use crate::store::space_steps::{
     f1s_run_chain_step_rs, f1s_run_shift_step_rs, f1s_run_shrink_step_rs, f1s_test_space_error_rs,
     space_step_cb_dispatch,
@@ -278,16 +281,29 @@ pub(crate) unsafe fn f1s_read_checked_page_rs(
         st
     }
 }
+pub(crate) struct F1sRemapPageRsArgs<'a0> {
+    pub(crate) raw_page: *mut u8,
+    pub(crate) ptype: u16,
+    pub(crate) generation: u64,
+    pub(crate) data_ext: *const CSiftExtent,
+    pub(crate) ndata: i32,
+    pub(crate) map: *const c_void,
+    pub(crate) reloc_cb: *const c_void,
+    pub(crate) call_cb: bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn f1s_remap_page_rs(
-    raw_page: *mut u8,
-    ptype: u16,
-    generation: u64,
-    data_ext: *const CSiftExtent,
-    ndata: i32,
-    map: *const c_void,
-    reloc_cb: *const c_void,
-    call_cb: bool,
-    err: &mut SiftErrBuf,
+    F1sRemapPageRsArgs {
+        raw_page,
+        ptype,
+        generation,
+        data_ext,
+        ndata,
+        map,
+        reloc_cb,
+        call_cb,
+        err,
+    }: F1sRemapPageRsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         ptr::write_unaligned(raw_page.add(SIFT_BLCKSZ - 8).cast::<u64>(), generation);

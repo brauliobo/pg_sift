@@ -119,7 +119,7 @@ fn drop_load_rs(ld: *mut c_void) -> Result<(), SiftError> {
 fn load_groups_rs(rel: *mut sift_abi::HostRel, st: *mut sift_abi::HostTableState) -> c_int {
     let info = tbl_q(Q_F1_LOAD_FIELDS, rel.cast(), ptr::null(), 3);
     let can = (info & 1) != 0;
-    let max_workers = ((info >> 1) & 0x7FFF) as c_int;
+    let max_workers = ((info >> 1) & 0x7FFF) as i32;
     let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
     let wbuf_kb = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
     sift_rs_f1_load_groups(can, max_workers, maint_mem, wbuf_kb)
@@ -129,7 +129,7 @@ fn load_publish_all_rs(
     st: *mut sift_abi::HostTableState,
     segs: &[CSiftSegEntry],
 ) -> Result<(), SiftError> {
-    let n = segs.len() as c_int;
+    let n = segs.len() as i32;
     let mut done = 0;
     while done < n {
         let want = n - done;
@@ -137,8 +137,8 @@ fn load_publish_all_rs(
         for tries in 0..=LOAD_ROOM_TRIES {
             refresh_rs(rel, st)?;
             let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
-            let nsegs = tbl_q(Q_F1_DIR_FIELDS, dir, ptr::null(), 0) as c_int;
-            let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
+            let nsegs = tbl_q(Q_F1_DIR_FIELDS, dir, ptr::null(), 0) as i32;
+            let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as i32;
             if nsegs >= max_segs - 2 || dir_backpressure_rs(st) {
                 let oldest = crate::table::f2::pg::oldest_xid(rel)?;
                 let steps = if f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_BACKPRESSURE) != 0 {
@@ -149,7 +149,7 @@ fn load_publish_all_rs(
                 let _ = settle_rs(rel, st, oldest, true, steps)?;
             }
             let dir2 = active_lock_reload_dir(rel, st)?;
-            let nsegs2 = tbl_q(Q_F1_DIR_FIELDS, dir2, ptr::null(), 0) as c_int;
+            let nsegs2 = tbl_q(Q_F1_DIR_FIELDS, dir2, ptr::null(), 0) as i32;
             room = max_segs - 2 - nsegs2;
             if room >= want || tries == LOAD_ROOM_TRIES {
                 break;
@@ -158,7 +158,7 @@ fn load_publish_all_rs(
         }
         if room < 1 {
             let dir2: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
-            let nsegs2 = tbl_q(Q_F1_DIR_FIELDS, dir2, ptr::null(), 0) as c_int;
+            let nsegs2 = tbl_q(Q_F1_DIR_FIELDS, dir2, ptr::null(), 0) as i32;
             let _ = active_unlock(rel);
             let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
             return Err(raise_pg_err(

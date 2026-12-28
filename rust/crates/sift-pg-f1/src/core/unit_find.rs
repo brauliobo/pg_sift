@@ -4,7 +4,7 @@ use crate::table::host_helpers::host_alloc;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_f1_store::unit_find::{
-    FIND_ROWS_BISECT, fill_addr_idx_first, gallop_lower_bound, match_page_hits,
+    FIND_ROWS_BISECT, MatchPageHitsArgs, fill_addr_idx_first, gallop_lower_bound, match_page_hits,
 };
 use sift_host::SiftError;
 const FIND_DENSE_KEYS: u64 = 3;
@@ -58,7 +58,16 @@ pub(crate) unsafe fn find_keyed_inner(
                     k + (r1 - r0) * FIND_ROWS_BISECT,
                     (u64::from(blk) + 1) << 16,
                 );
-                found = match_page_hits(keys, (k, kend), blk, ko, (r0, r1), rows, at, found);
+                found = match_page_hits(MatchPageHitsArgs {
+                    keys,
+                    k_range: (k, kend),
+                    blk,
+                    ko,
+                    r_range: (r0, r1),
+                    rows,
+                    at,
+                    found,
+                });
                 k = kend;
             } else {
                 let mut r = r0;
@@ -164,16 +173,16 @@ pub unsafe fn sift_rs_cunit_find_addrs(
                     page_offsets_all_inner(v.cast_mut())?;
                 }
                 let ko = keyed_page_offsets_inner(v.cast_mut(), p as u32)?;
-                found = match_page_hits(
+                found = match_page_hits(MatchPageHitsArgs {
                     keys,
-                    (ks, ke),
+                    k_range: (ks, ke),
                     blk,
                     ko,
-                    (rowstart[p] as usize, rowstart[p + 1] as usize),
-                    rslice,
-                    aslice,
+                    r_range: (rowstart[p] as usize, rowstart[p + 1] as usize),
+                    rows: rslice,
+                    at: aslice,
                     found,
-                );
+                });
             }
             p += 1;
         }

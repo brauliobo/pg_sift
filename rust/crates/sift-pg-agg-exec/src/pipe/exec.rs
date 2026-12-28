@@ -28,6 +28,7 @@ use sift_agg_vexpr::pipe::{
 };
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 use sift_planner::join::exec::CSiftSeriesCursor;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const SIFT_AGG_JOINED_DIM: usize = SIFT_STAR_MAX_DIMS;
@@ -71,7 +72,7 @@ pub unsafe fn pipe_series_begin(a: &mut CPipePgArgs) -> Result<(), SiftError> {
             pr.series_b = crate::pipe::payload::batch_new(p, 0)?;
         }
         sc.nb = pr.series_b;
-        sc.cur = core::mem::zeroed();
+        sc.cur = CSiftSeriesCursor::default();
         sc.r#in = sift_series_in(xs.r#type, xs.step, xs.left);
         sc.r#in.lo = direct::key_expr_derive(p, pr.series_lo, b, (*b).bs)?;
         sc.r#in.hi = direct::key_expr_derive(p, pr.series_hi, b, (*b).bs)?;
@@ -143,7 +144,7 @@ pub unsafe fn pipe_filter_residual_head(a: &mut CPipePgArgs) -> Result<(), SiftE
     let p = a.pipe.cast::<CSiftAggPipe>();
     unsafe {
         let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
-        let mut reach: CSiftBatchSel = core::mem::zeroed();
+        let mut reach: CSiftBatchSel = FromZeros::new_zeroed();
         let target = if true && a.flag_a {
             reach.mask = (*(*b).bs).mask;
             reach.n_raw = (*(*b).bs).n_raw;
@@ -318,7 +319,7 @@ pub unsafe fn pg_check_filter_raises_rs(
                 }
                 sift_clause_pred_reach(
                     cl,
-                    idx as c_int,
+                    idx as i32,
                     fvecs.as_ptr(),
                     u32::from(bs.n_raw),
                     bs.mask.as_ptr(),
@@ -329,7 +330,7 @@ pub unsafe fn pg_check_filter_raises_rs(
                 }
             }
             for v in 0..fvec {
-                if sift_agg_vec_fclause(pr.spec, v as c_int) == (f as c_int + 1)
+                if sift_agg_vec_fclause(pr.spec, v as i32) == (f as i32 + 1)
                     && *gate.filter_col.add(v) >= 0
                 {
                     bits = [0u64; VEC_WORDS];
@@ -474,7 +475,7 @@ pub unsafe fn pipe_new_inner(
         pr.njoined = if x.is_null() {
             0
         } else {
-            pg_list_len((*x).jexpr.cast())? as c_int
+            pg_list_len((*x).jexpr.cast())? as i32
         };
         pr.row_jexpr = !x.is_null() && (*x).jexpr_row;
         let ndims = pr.ndims.max(0) as usize;
@@ -482,7 +483,7 @@ pub unsafe fn pipe_new_inner(
         let mut dim_modes = [0i32; SIFT_STAR_MAX_DIMS];
         for d in 0..ndims {
             dim_npay[d] = (*x).dim[d].npay;
-            dim_modes[d] = (*x).dim[d].mode as c_int;
+            dim_modes[d] = (*x).dim[d].mode as i32;
             pr.nparts[d] = 1;
         }
         let has_series = !x.is_null() && (*x).series.lo > 0;
@@ -520,7 +521,7 @@ pub unsafe fn pipe_new_inner(
                 let s = pr.pay_slot[d] as usize + c;
                 let vt = pay_vec_type(
                     sift_agg_type_native(typid),
-                    crate::common::agg_class_of_oid(typid) as c_int,
+                    crate::common::agg_class_of_oid(typid) as i32,
                 );
                 *pr.r#type.add(s) = vt;
                 if vt == SVEC_DATUM {
@@ -587,7 +588,7 @@ pub unsafe fn pipe_new_inner(
             }
         }
         pr.semi_slot = -1;
-        pr.pass_dim = stop_dim as c_int;
+        pr.pass_dim = stop_dim as i32;
         pr.gate = &raw const NO_GATE.0;
         pr.r#match = pg_alloc_in::<u32>(cx, VEC_LEN, 0, false)?;
         pr.fact_idx = pg_alloc_in::<u16>(cx, VEC_LEN, 0, false)?;
@@ -656,7 +657,7 @@ pub unsafe extern "C" fn sift_agg_pipe_semi(p: *mut CSiftAggPipe, slot: c_int) {
         let x = sp.ext;
         let nmain = if x.is_null() { pr.ndims } else { (*x).nmain };
         let last_mode = if nmain > 0 && !x.is_null() {
-            Some((*x).dim[(nmain - 1) as usize].mode as c_int)
+            Some((*x).dim[(nmain - 1) as usize].mode as i32)
         } else {
             None
         };

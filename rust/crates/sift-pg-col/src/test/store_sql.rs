@@ -47,7 +47,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 pub(super) fn f1t_open_col(oid: u32, lock: i64, am_check: i64) -> Result<*mut c_void, SiftError> {
-    crate::test::scope::open_col(oid, lock as c_int, am_check)
+    crate::test::scope::open_col(oid, lock as i32, am_check)
 }
 pub(super) fn f1t_dir_read(
     index: *mut HostRel,
@@ -65,15 +65,27 @@ use crate::test::store::next_stored_unit;
 pub(super) fn f1t_text_datum(s: &str) -> Result<usize, SiftError> {
     crate::test::misc::text_datum_bytes(s.as_bytes())
 }
+pub(super) struct RunSegSrfArgs {
+    pub(super) fcinfo: *mut HostCallInfo,
+    pub(super) which: c_int,
+    pub(super) am_check: i64,
+    pub(super) leaf: c_int,
+    pub(super) arg_i64: i64,
+    pub(super) sp: *const c_char,
+    pub(super) slen: u32,
+    pub(super) op_code: c_int,
+}
 pub(super) fn run_seg_srf(
-    fcinfo: *mut HostCallInfo,
-    which: c_int,
-    am_check: i64,
-    leaf: c_int,
-    arg_i64: i64,
-    sp: *const c_char,
-    slen: u32,
-    op_code: c_int,
+    RunSegSrfArgs {
+        fcinfo,
+        which,
+        am_check,
+        leaf,
+        arg_i64,
+        sp,
+        slen,
+        op_code,
+    }: RunSegSrfArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let oid = sift_cpg_arg_oid(fcinfo, 0);
@@ -103,7 +115,7 @@ pub(super) fn run_seg_srf(
                 op_code,
             )
         })();
-        crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int);
+        crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as i32);
         res
     }
 }
@@ -127,7 +139,7 @@ where
     F: FnOnce(&Scan) -> Result<(), SiftError>,
 {
     let (mut scan, schema, pagg, unit, callbacks, ncols) =
-        crate::test::misc::open_test_scan(oid, preds, flags as c_int, want_cx)?;
+        crate::test::misc::open_test_scan(oid, preds, flags as i32, want_cx)?;
     let sc = Scan {
         ts: (&raw mut *scan).cast(),
         schema,
@@ -241,7 +253,7 @@ fn run_section_damage(fcinfo: *mut HostCallInfo, which: c_int) -> Result<usize, 
             }
             Ok(())
         })();
-        crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int);
+        crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as i32);
         work?;
         let vals = [
             items as usize,
@@ -311,14 +323,23 @@ fn dispatch_store(
                         "gt" => sift_abi::col::SIFT_COL_CMP_GT,
                         "ge" => sift_abi::col::SIFT_COL_CMP_GE,
                         _ => sift_abi::col::SIFT_COL_CMP_PREFIX,
-                    } as c_int;
+                    } as i32;
                     pg_leaf!(sift_cpg_arg_text, fcinfo, 3, &mut sp, &mut slen)?;
                 } else if which == 5 {
                     arg64 = sift_cpg_arg_i64(fcinfo, 1);
                 } else if which == 6 {
                     leaf = sift_cpg_arg_i32(fcinfo, 1);
                 }
-                run_seg_srf(fcinfo, which, am, leaf, arg64, sp, slen, opc)?;
+                run_seg_srf(RunSegSrfArgs {
+                    fcinfo,
+                    which,
+                    am_check: am,
+                    leaf,
+                    arg_i64: arg64,
+                    sp,
+                    slen,
+                    op_code: opc,
+                })?;
                 Ok(0)
             }
             31 => {
@@ -441,7 +462,7 @@ fn dispatch_store(
                         sc.src,
                         sc.callbacks,
                         sc.unit,
-                        sc.ncols as c_int,
+                        sc.ncols as i32,
                     );
                     match id {
                         41 => {
@@ -453,7 +474,7 @@ fn dispatch_store(
                                 scan.ntop,
                                 scan.grp,
                                 scan.ngrp,
-                                flags as c_int,
+                                flags as i32,
                                 scan.sb_shift as u32,
                                 qtcbs.cast(),
                             )
@@ -531,19 +552,19 @@ fn dispatch_store(
                 let mut ps_len = 0u32;
                 pg_leaf!(sift_cpg_arg_text, fcinfo, 3, &mut pk, &mut pk_len)?;
                 pg_leaf!(sift_cpg_arg_text, fcinfo, 7, &mut ps, &mut ps_len)?;
-                store::json_roundtrip(
-                    fcinfo.cast(),
-                    ac_p4,
-                    ac_p5,
+                store::json_roundtrip(store::JsonRoundtripArgs {
+                    p0: fcinfo.cast(),
+                    ac: ac_p4,
+                    p5: ac_p5,
                     pk,
                     pk_len,
                     ps,
                     ps_len,
-                    ac_p1,
-                    ac_p2,
-                    ac_p3,
-                    ac_i1,
-                )?;
+                    p1: ac_p1,
+                    p2: ac_p2,
+                    p3: ac_p3,
+                    i1: ac_i1,
+                })?;
                 Ok(0)
             }
             52..=57 => {
@@ -624,11 +645,11 @@ fn dispatch_store(
                         mcxt,
                         pc_p3.cast(),
                         pc_p4.cast(),
-                        pc_i0 as c_int,
+                        pc_i0 as i32,
                         sift_cpg_f1t_rows_within,
                     )
                 })();
-                crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int);
+                crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as i32);
                 work?;
                 Ok(0)
             }

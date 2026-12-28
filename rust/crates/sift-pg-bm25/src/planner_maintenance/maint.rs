@@ -69,7 +69,7 @@ fn with_seg_cx(
 ) -> Result<(), SiftError> {
     let cur = unsafe { pg_mcxt_current() };
     let mut cx = ptr::null_mut();
-    host_status!(pg_mcxt_create, cur, name.as_ptr(), false, &raw mut cx)?;
+    unsafe { host_status!(pg_mcxt_create, cur, name.as_ptr(), false, &raw mut cx) }?;
     let old = unsafe { pg_mcxt_switch(cx) };
     let res = open_seg_rs(index, entry, cx, true).and_then(|seg| {
         maintenance::delay()?;
@@ -146,7 +146,7 @@ pub(crate) fn refresh_dead_tables(index: *mut sift_abi::HostRel) -> Result<(), S
                 claim(index, s.seg_gen, true)?;
                 let inner = (|| -> Result<(), SiftError> {
                     if dirty_segment(index, s.seg_gen)? {
-                        with_seg_cx(c"sift dead refresh segment", index, s, |seg| {
+                        with_seg_cx(c"sift dead refresh segment", index, s, |seg| unsafe {
                             host_status!(sift_rs_r3_seg_refresh_dead, seg, &raw const rf)
                         })?;
                     }
@@ -411,7 +411,7 @@ fn merge_stream_runs(
                 pg_try(|| {
                     sift_runs_write(
                         runs.as_mut_ptr(),
-                        runs.len() as c_int,
+                        runs.len() as i32,
                         wt,
                         sift_store_new_gen(index),
                         rf,
@@ -441,7 +441,7 @@ fn merge_alone(
             pg_try(|| unsafe {
                 sift_segs_write(
                     segs.as_mut_ptr(),
-                    segs.len() as c_int,
+                    segs.len() as i32,
                     budget as usize,
                     wt,
                     sift_store_new_gen(index),
@@ -465,7 +465,7 @@ pub(super) fn merge_admission(ins: &[SiftSegEntry]) -> Result<(i32, i32, bool), 
     let admitted = pg_try(|| unsafe {
         sift_seg_read_plan_admit(
             ins.as_ptr(),
-            ins.len() as c_int,
+            ins.len() as i32,
             nworkers,
             merge_budget_for_cb,
             &mut nworkers,
@@ -503,7 +503,7 @@ pub(crate) fn merge_ranges(
         return Ok(0);
     }
     let budget = seg_maint_budget();
-    let rknob = host::range_bytes() as c_int;
+    let rknob = host::range_bytes() as i32;
     let rbytes = merge_range_bytes(budget, rknob);
     let max_ranges = (MAX_RANGES as i32).min(RANGES_PER_PARTICIPANT * (nworkers + 1));
     let cut_res = maintenance::segment_cuts(
@@ -543,21 +543,21 @@ pub(crate) fn merge_ranges(
     let old = unsafe { pg_mcxt_switch(cxt) };
     let res = (|| -> Result<(), SiftError> {
         let avgdl = (sum_dl as f64 / ndocs as f64) as f32;
-        maintenance::run_ranges(
+        maintenance::run_ranges(maintenance::RunRangesArgs {
             index,
-            wt,
+            writer: wt,
             shared,
-            segs.as_ptr().cast_mut().cast(),
-            rf.cast_mut().cast(),
-            cxt,
-            neu.cast(),
-            seg_gen,
-            segs.len() as i64,
-            i64::from(ncuts),
-            i64::from(nworkers),
-            f64::from(avgdl),
-            needs_field_stats,
-        )?;
+            segments: segs.as_ptr().cast_mut().cast(),
+            score: rf.cast_mut().cast(),
+            output: cxt,
+            context: neu.cast(),
+            generation: seg_gen,
+            count: segs.len() as i64,
+            workers: i64::from(ncuts),
+            cuts: i64::from(nworkers),
+            avgdl: f64::from(avgdl),
+            fields: needs_field_stats,
+        })?;
         Ok(())
     })();
     unsafe { pg_mcxt_switch(old) };

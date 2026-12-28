@@ -38,19 +38,33 @@ pub fn arm_cost_within_fuzz(scan: f64, normal: f64) -> bool {
     scan < normal && scan * PG_COST_FUZZ >= normal
 }
 
+#[derive(Debug)]
+pub struct ArmRestoreClassifyArgs {
+    pub is_scope: bool,
+    pub is_single: bool,
+    pub trial_scan_inf: bool,
+    pub trial_why: u32,
+    pub trial_of_shape: bool,
+    pub has_cost_arm: bool,
+    pub propagate_mask: u32,
+    pub refuse_cost_code: u32,
+    pub refuse_none_code: u32,
+}
 /// Evaluates whether a trial arm should propagate during `sift_agg_arms_restore`.
 /// Returns `(is_cost_prop, is_shape_prop)`.
 #[inline]
 pub fn arm_restore_classify(
-    is_scope: bool,
-    is_single: bool,
-    trial_scan_inf: bool,
-    trial_why: u32,
-    trial_of_shape: bool,
-    has_cost_arm: bool,
-    propagate_mask: u32,
-    refuse_cost_code: u32,
-    refuse_none_code: u32,
+    ArmRestoreClassifyArgs {
+        is_scope,
+        is_single,
+        trial_scan_inf,
+        trial_why,
+        trial_of_shape,
+        has_cost_arm,
+        propagate_mask,
+        refuse_cost_code,
+        refuse_none_code,
+    }: ArmRestoreClassifyArgs,
 ) -> (bool, bool) {
     let cost = !trial_scan_inf
         && trial_why == refuse_cost_code
@@ -63,17 +77,30 @@ pub fn arm_restore_classify(
     (cost, shape)
 }
 
+#[derive(Debug)]
+pub struct ArmRestoreShouldReplaceArgs {
+    pub saved_used: bool,
+    pub saved_why: u32,
+    pub saved_of_shape: bool,
+    pub saved_scan_inf: bool,
+    pub cost: bool,
+    pub shape: bool,
+    pub propagate_mask: u32,
+    pub refuse_cost_code: u32,
+}
 /// Whether a trial arm should overwrite an existing saved arm during `sift_agg_arms_restore`.
 #[inline]
 pub fn arm_restore_should_replace(
-    saved_used: bool,
-    saved_why: u32,
-    saved_of_shape: bool,
-    saved_scan_inf: bool,
-    cost: bool,
-    shape: bool,
-    propagate_mask: u32,
-    refuse_cost_code: u32,
+    ArmRestoreShouldReplaceArgs {
+        saved_used,
+        saved_why,
+        saved_of_shape,
+        saved_scan_inf,
+        cost,
+        shape,
+        propagate_mask,
+        refuse_cost_code,
+    }: ArmRestoreShouldReplaceArgs,
 ) -> bool {
     if saved_used {
         return false;
@@ -198,21 +225,36 @@ pub fn agg_kind_takes(
     }
 }
 
+#[derive(Debug)]
+pub struct AggKindTakesColArgs {
+    pub kind: u32,
+    pub jleaf: i32,
+    pub cls: u32,
+    pub is_float4: bool,
+    pub is_numeric: bool,
+    pub is_text_oid: bool,
+    pub is_dkey_datum: bool,
+    pub is_arg_val: bool,
+    pub exact_float: bool,
+    pub check_path_avg: bool,
+    pub path_avg_needs_check: bool,
+}
 /// Checks `sift_agg_kind_takes_col` (`src/agg/plan/kind.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn agg_kind_takes_col(
-    kind: u32,
-    jleaf: i32,
-    cls: u32,
-    is_float4: bool,
-    is_numeric: bool,
-    is_text_oid: bool,
-    is_dkey_datum: bool,
-    is_arg_val: bool,
-    exact_float: bool,
-    check_path_avg: bool,
-    path_avg_needs_check: bool,
+    AggKindTakesColArgs {
+        kind,
+        jleaf,
+        cls,
+        is_float4,
+        is_numeric,
+        is_text_oid,
+        is_dkey_datum,
+        is_arg_val,
+        exact_float,
+        check_path_avg,
+        path_avg_needs_check,
+    }: AggKindTakesColArgs,
 ) -> bool {
     if jleaf > 0 && is_numeric {
         return (1..=5).contains(&kind);
@@ -317,17 +359,30 @@ pub(crate) fn step_floor_div(t: i64, us: i64) -> i64 {
     }
 }
 
+#[derive(Debug)]
+pub struct StepRunsGroupArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub n_raw: u16,
+    pub us: i64,
+    pub data: &'a0 [i64],
+    pub valid: Option<&'a1 [u64]>,
+    pub in_mask: &'a2 [u64],
+    pub offsets: Option<&'a3 [i64]>,
+    pub heads_mask: &'a4 mut [u64],
+    pub head_of: &'a5 mut [u16],
+}
 /// Groups active rows into consecutive calendar-step runs (`sift_agg_step_runs`).
 /// Returns `heads_active_count`.
 pub fn step_runs_group(
-    n_raw: u16,
-    us: i64,
-    data: &[i64],
-    valid: Option<&[u64]>,
-    in_mask: &[u64],
-    offsets: Option<&[i64]>,
-    heads_mask: &mut [u64],
-    head_of: &mut [u16],
+    StepRunsGroupArgs {
+        n_raw,
+        us,
+        data,
+        valid,
+        in_mask,
+        offsets,
+        heads_mask,
+        head_of,
+    }: StepRunsGroupArgs<'_, '_, '_, '_, '_, '_>,
 ) -> u16 {
     let words = (n_raw as usize).div_ceil(64);
     for w in heads_mask.iter_mut().take(words) {

@@ -224,7 +224,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 if d.is_null() {
                     continue;
                 }
-                if sift_cbatch_str_inline(b, c as c_int, self.0.rd[c], p.dict_cap) {
+                if sift_cbatch_str_inline(b, c as i32, self.0.rd[c], p.dict_cap) {
                     inl[c] = true;
                     continue;
                 }
@@ -368,7 +368,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                         let need = (len as usize) + SIFT_COL_PAD;
                         sift_pg_base::host_result!(sift_cpg_strinfo_enlarge(
                             (&raw mut p.scratch).cast(),
-                            need as c_int
+                            need as i32
                         ))?;
                         sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
                             self.0.file,
@@ -420,7 +420,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 (&raw mut len).cast(),
                 size_of::<u32>()
             ))?;
-            let need = len as c_int + SIFT_COL_PAD as c_int;
+            let need = len as i32 + SIFT_COL_PAD as i32;
             sift_pg_base::host_result!(sift_cpg_strinfo_enlarge(
                 (&raw mut p.scratch).cast(),
                 need
@@ -639,7 +639,7 @@ pub unsafe fn sift_rs_chunkplan_make(
                 #[cfg(feature = "testing")]
                 {
                     gucs::SIFT_TEST_COL_SPOOL_USED_ROWS
-                        .store((*plan_box).chunk_rows as c_int, Ordering::Relaxed);
+                        .store((*plan_box).chunk_rows as i32, Ordering::Relaxed);
                 }
                 let mut slot = ptr::null_mut();
                 let reg = sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(

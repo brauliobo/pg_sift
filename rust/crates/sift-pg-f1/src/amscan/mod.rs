@@ -57,6 +57,7 @@ pub struct SiftOrdBoundC {
     pub nin: u32,
     pub in_arr: *const i64,
 }
+sift_pg_base::from_zeros!(SiftOrdBoundC);
 /// C-ABI mirror of `SiftOrdPend` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -207,12 +208,14 @@ pub fn tid_to_key_d(tid: &CItemPointerData) -> u64 {
     (blk << 16) | (tid.ip_posid as u64)
 }
 pub(crate) use crate::amscan::pg::{
-    ambeginscan_pg_try, amendscan_finish_pg_try, amrescan_copy_keys, cgord_str_order_try,
-    fetch_end_pg, gbuf_register, gdead_stat_add, noskip_enabled, ord_check_open_pg_try,
-    ord_fill_pg, ord_heap_key_pg_try, ord_index_rel, ord_open_heap_first_pg_try,
-    ord_pair_key_pg_try, ord_snapshot, ord_sort_begin_pg_try, ord_sort_end_pg,
-    ord_sort_next_pg_try, ord_sort_perform_pg_try, ord_sort_put_pg_try, ord_spill_visit,
-    ord_tuples_pg_try, ord_want_itup, ord_work_mem_kb, ordm_register_release_try, scan_opaque,
+    OrdFillPgArgs, OrdHeapKeyPgTryArgs, OrdSortBeginPgTryArgs, OrdSortNextPgTryArgs,
+    OrdTuplesPgTryArgs, ambeginscan_pg_try, amendscan_finish_pg_try, amrescan_copy_keys,
+    cgord_str_order_try, fetch_end_pg, gbuf_register, gdead_stat_add, noskip_enabled,
+    ord_check_open_pg_try, ord_fill_pg, ord_heap_key_pg_try, ord_index_rel,
+    ord_open_heap_first_pg_try, ord_pair_key_pg_try, ord_snapshot, ord_sort_begin_pg_try,
+    ord_sort_end_pg, ord_sort_next_pg_try, ord_sort_perform_pg_try, ord_sort_put_pg_try,
+    ord_spill_visit, ord_tuples_pg_try, ord_want_itup, ord_work_mem_kb, ordm_register_release_try,
+    scan_opaque,
 };
 pub(crate) use pg_ord_hooks::scan_init_pg;
 pub(crate) use pg_scan_itup::{

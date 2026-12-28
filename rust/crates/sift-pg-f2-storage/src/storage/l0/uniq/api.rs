@@ -1,6 +1,6 @@
 use crate::f2::storage::l0::uniq::shm::sift_r3_uniq_shm_reserve;
 use crate::f2::storage::l0::uniq::unique::{
-    CUniqueOrdered, sift_r3_f2_unique_insert, sift_r3_f2_unique_lookup,
+    CUniqueOrdered, SiftR3F2UniqueInsertArgs, sift_r3_f2_unique_insert, sift_r3_f2_unique_lookup,
     sift_r3_f2_unique_order_begin, sift_r3_f2_unique_order_matches, sift_r3_f2_unique_order_visit,
 };
 use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqKey, CUniqLookup};
@@ -48,7 +48,16 @@ pub unsafe extern "C" fn sift_f2_unique_insert(
 ) -> bool {
     unsafe {
         pg_result_out(index, false, |ok| {
-            sift_r3_f2_unique_insert(index, heap, values, isnull, heap_tid, check, info, ok)
+            sift_r3_f2_unique_insert(SiftR3F2UniqueInsertArgs {
+                index,
+                heap,
+                values,
+                isnull,
+                heap_tid,
+                check,
+                info,
+                out: ok,
+            })
         })
     }
 }

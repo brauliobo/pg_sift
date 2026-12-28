@@ -10,16 +10,30 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+#[derive(Debug)]
+pub struct SiftRsScopeFillExpandArgs {
+    pub f: *mut SiftScopeFillHeadC,
+    pub scope: c_int,
+    pub fk: *const i64,
+    pub nulls: *const u64,
+    pub nrows: u32,
+    pub row_out: *mut *mut u32,
+    pub key_out: *mut *mut i64,
+    pub cap_io: *mut u32,
+    pub out_n: *mut u32,
+}
 pub unsafe fn sift_rs_scope_fill_expand(
-    f: *mut SiftScopeFillHeadC,
-    scope: c_int,
-    fk: *const i64,
-    nulls: *const u64,
-    nrows: u32,
-    row_out: *mut *mut u32,
-    key_out: *mut *mut i64,
-    cap_io: *mut u32,
-    out_n: *mut u32,
+    SiftRsScopeFillExpandArgs {
+        f,
+        scope,
+        fk,
+        nulls,
+        nrows,
+        row_out,
+        key_out,
+        cap_io,
+        out_n,
+    }: SiftRsScopeFillExpandArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st = &mut *(*f).state.cast::<ScopeFillState>();

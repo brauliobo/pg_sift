@@ -18,16 +18,29 @@ pub(crate) const SIFT_AGG_CARD_TRUST: f64 = 0.5;
 pub(crate) const SIFT_TWO_SHARED_SAVINGS_FRAC: f64 = 0.45;
 pub(crate) const SIFT_CORR_CLUSTERED: f64 = 0.7;
 
+#[derive(Debug)]
+pub struct GroupSpillCostExactArgs<'a0> {
+    pub nkeys: i32,
+    pub naggs: i32,
+    pub slot64_bytes: usize,
+    pub acc_bytes: usize,
+    pub eff_groups: f64,
+    pub rows: f64,
+    pub budget_bytes: f64,
+    pub params: &'a0 PgCostParams,
+}
 /// Exact hash-group spill cost matching `src/agg/cost/spill.c`.
 pub fn group_spill_cost_exact(
-    nkeys: i32,
-    naggs: i32,
-    slot64_bytes: usize,
-    acc_bytes: usize,
-    eff_groups: f64,
-    rows: f64,
-    budget_bytes: f64,
-    params: &PgCostParams,
+    GroupSpillCostExactArgs {
+        nkeys,
+        naggs,
+        slot64_bytes,
+        acc_bytes,
+        eff_groups,
+        rows,
+        budget_bytes,
+        params,
+    }: GroupSpillCostExactArgs<'_>,
 ) -> (f64, f64) {
     let per_group = (slot64_bytes as f64)
         + 1.0
@@ -51,21 +64,37 @@ pub fn group_spill_cost_exact(
     (cost, need_bytes)
 }
 
+#[derive(Debug)]
+pub struct AggScanCostExactArgs<'a0> {
+    pub open: f64,
+    pub qual_row: f64,
+    pub tuples: f64,
+    pub rows: f64,
+    pub pages: f64,
+    pub f_prune: f64,
+    pub row_frac: f64,
+    pub groups: f64,
+    pub f_join: f64,
+    pub ncols_read: i32,
+    pub natts: i32,
+    pub params: &'a0 PgCostParams,
+}
 /// Exact Sift aggregate scan cost matching `src/agg/cost/cost.c::sift_agg_scan_cost`.
-#[allow(clippy::too_many_arguments)]
 pub fn agg_scan_cost_exact(
-    open: f64,
-    qual_row: f64,
-    tuples: f64,
-    rows: f64,
-    pages: f64,
-    f_prune: f64,
-    row_frac: f64,
-    groups: f64,
-    f_join: f64,
-    ncols_read: i32,
-    natts: i32,
-    params: &PgCostParams,
+    AggScanCostExactArgs {
+        open,
+        qual_row,
+        tuples,
+        rows,
+        pages,
+        f_prune,
+        row_frac,
+        groups,
+        f_join,
+        ncols_read,
+        natts,
+        params,
+    }: AggScanCostExactArgs<'_>,
 ) -> CostPair {
     let g_rows = (params.granule_rows.max(1)) as f64;
     let rows_kept = tuples * row_frac;
@@ -274,17 +303,31 @@ pub fn preagg_scale_exact(answered: f64, g_cells: f64, g_rows: f64) -> f64 {
     1.0 - answered + answered * cell_share
 }
 
+#[derive(Debug)]
+pub struct ScanInputsExactArgs<'a0> {
+    pub table_rows: f64,
+    pub f_prune: f64,
+    pub surv: f64,
+    pub filter_row: f64,
+    pub measure_row: f64,
+    pub filter_io_row: f64,
+    pub measure_io_row: f64,
+    pub pages: f64,
+    pub params: &'a0 PgCostParams,
+}
 /// Builds `CostInputs` from extracted `ScanBytes` (`scan_inputs`).
 pub fn scan_inputs_exact(
-    table_rows: f64,
-    f_prune: f64,
-    surv: f64,
-    filter_row: f64,
-    measure_row: f64,
-    filter_io_row: f64,
-    measure_io_row: f64,
-    pages: f64,
-    params: &PgCostParams,
+    ScanInputsExactArgs {
+        table_rows,
+        f_prune,
+        surv,
+        filter_row,
+        measure_row,
+        filter_io_row,
+        measure_io_row,
+        pages,
+        params,
+    }: ScanInputsExactArgs<'_>,
 ) -> CostInputs {
     let g_rows = (params.granule_rows.max(1)) as f64;
     let decoded = table_rows.min((f_prune * table_rows).max(surv));
@@ -377,17 +420,30 @@ pub fn cached_probe_cost_exact(
     cpu + cold_share(pages, params) * raw_cost
 }
 
+#[derive(Debug)]
+pub struct NativeBtreeReadCostExactArgs<'a0> {
+    pub best: f64,
+    pub rows: f64,
+    pub rel_pages: f64,
+    pub pages_fetched: f64,
+    pub spc_random: f64,
+    pub extra_ops: f64,
+    pub per_row_qual: f64,
+    pub params: &'a0 PgCostParams,
+}
 /// Native B-tree read cost (`sift_agg_native_read_cost`).
 #[inline]
 pub fn native_btree_read_cost_exact(
-    best: f64,
-    rows: f64,
-    rel_pages: f64,
-    pages_fetched: f64,
-    spc_random: f64,
-    extra_ops: f64,
-    per_row_qual: f64,
-    params: &PgCostParams,
+    NativeBtreeReadCostExactArgs {
+        best,
+        rows,
+        rel_pages,
+        pages_fetched,
+        spc_random,
+        extra_ops,
+        per_row_qual,
+        params,
+    }: NativeBtreeReadCostExactArgs<'_>,
 ) -> f64 {
     let cpu = ((SIFT_INDEX_DESCENT_OPS + extra_ops)
         + rows.min(rel_pages.max(1.0)) * SIFT_HEAP_VISIT_OPS)
@@ -412,17 +468,30 @@ pub fn dim_size_exceeds_fact(
             && (rel_tuples > fact_tuples * 2.0 || (rel_tuples > fact_tuples && rel_scannable)))
 }
 
+#[derive(Debug)]
+pub struct DimSeqCostExactArgs<'a0> {
+    pub total_cost: f64,
+    pub startup_cost: f64,
+    pub tuples: f64,
+    pub per_tuple: f64,
+    pub pages: f64,
+    pub spc_seq: f64,
+    pub div: f64,
+    pub params: &'a0 PgCostParams,
+}
 /// Discounted sequential-scan dimension price (`dim_price` seqscan arm).
 #[inline]
 pub fn dim_seq_cost_exact(
-    total_cost: f64,
-    startup_cost: f64,
-    tuples: f64,
-    per_tuple: f64,
-    pages: f64,
-    spc_seq: f64,
-    div: f64,
-    params: &PgCostParams,
+    DimSeqCostExactArgs {
+        total_cost,
+        startup_cost,
+        tuples,
+        per_tuple,
+        pages,
+        spc_seq,
+        div,
+        params,
+    }: DimSeqCostExactArgs<'_>,
 ) -> f64 {
     let cpu = (params.cpu_tuple_cost + per_tuple) * tuples / div;
     let io = (total_cost - startup_cost - cpu).max(0.0);
@@ -430,17 +499,30 @@ pub fn dim_seq_cost_exact(
     (total_cost - disc).max(0.0)
 }
 
+#[derive(Debug)]
+pub struct PlanCachedProbeCostExactArgs<'a0> {
+    pub pages: f64,
+    pub fetch_rows: f64,
+    pub scan_total: f64,
+    pub per_row_qual: f64,
+    pub reltuples: f64,
+    pub spc_random: f64,
+    pub is_wrapped: bool,
+    pub params: &'a0 PgCostParams,
+}
 /// Finished-plan cached probe run cost (`plan_cached_probe_run_cost`).
 #[inline]
 pub fn plan_cached_probe_cost_exact(
-    pages: f64,
-    fetch_rows: f64,
-    scan_total: f64,
-    per_row_qual: f64,
-    reltuples: f64,
-    spc_random: f64,
-    is_wrapped: bool,
-    params: &PgCostParams,
+    PlanCachedProbeCostExactArgs {
+        pages,
+        fetch_rows,
+        scan_total,
+        per_row_qual,
+        reltuples,
+        spc_random,
+        is_wrapped,
+        params,
+    }: PlanCachedProbeCostExactArgs<'_>,
 ) -> f64 {
     let mut probe = cached_probe_cost_exact(
         pages,

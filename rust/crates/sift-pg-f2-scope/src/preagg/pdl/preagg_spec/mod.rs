@@ -1,5 +1,6 @@
 use crate::f2::preagg::api::abi::{CColSchema, CDerivedBase, CPreaggIndexSpec};
 use crate::f2::preagg::api::spec_build::{
+    SiftRsPreaggSpecApplyGroupingSetsArgs, SiftRsPreaggSpecFinalizeBodyArgs,
     sift_rs_preagg_spec_add_dim, sift_rs_preagg_spec_apply_grouping_sets,
     sift_rs_preagg_spec_finalize_body, sift_rs_preagg_spec_measure_kind,
     sift_rs_preagg_spec_prepare_finish,
@@ -21,6 +22,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub mod validate;
 pub(super) use crate::abi::consts::SIFT_KLL_K_DEFAULT;
 pub(super) use crate::f2::consts::{
@@ -112,7 +114,7 @@ pub(super) fn read_cut(node: *const c_void, cut: &mut f64) -> bool {
     if node.is_null() || sift_pdl_node_tag(node) != 16 {
         return false;
     }
-    let mut lit = unsafe { core::mem::zeroed::<SiftCondLiteralC>() };
+    let mut lit = <SiftCondLiteralC as FromZeros>::new_zeroed();
     sift_pdl_literal(node, (&raw mut lit).cast());
     if lit.kind == SIFT_LIT_INT {
         *cut = lit.i as f64;

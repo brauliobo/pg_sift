@@ -639,7 +639,7 @@ pub unsafe fn sift_rs_or_heap_build(
             sift_down(heap, idx);
         }
     }
-    n as c_int
+    n as i32
 }
 pub unsafe fn sift_rs_or_merge_at(c: *mut SiftCur, mg: u32, hlen: c_int) {
     unsafe {

@@ -89,19 +89,8 @@ pub type LhV3FindPartFn = unsafe fn(
     pdir_out: *mut CScopePartitionV3,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub type LhV3RemapFn = unsafe fn(
-    old: *const crate::cube::abi::SiftScopeMetaC,
-    diff: *const CSiftF2PartDiff,
-    log: *const CSiftLineageLog,
-    aff: *mut CSiftHandoffAffPart,
-    naff: u32,
-    naff_runs: u32,
-    runs: *mut CScopeGenerationRunV3,
-    read_bloom: u64,
-    ok_out: *mut bool,
-    out: *mut CSiftHandoffRemap,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+pub type LhV3RemapFn =
+    unsafe fn(crate::scope::store::handoff_exec_rt::LhV3RemapCbArgs) -> SiftStatus;
 pub type LhV3CrcFn = unsafe fn(buf: *const u8, len: u64) -> u32;
 unsafe fn build_event_inputs(
     log: &CSiftLineageLog,
@@ -326,18 +315,21 @@ impl V3HandoffHost for PgV3Host {
                 emit_runs: ptr::null_mut(),
                 emit_cnts: ptr::null_mut(),
             };
-            sift_pg_base::host_result!((self.remap_cb)(
-                self.old,
-                self.diff,
-                self.log,
-                c_aff.as_mut_ptr(),
-                c_aff.len() as u32,
-                c_runs.len() as u32,
-                c_runs.as_mut_ptr(),
-                self.read_bloom,
-                &mut ok,
-                &mut rm
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                (self.remap_cb)(crate::scope::store::handoff_exec_rt::LhV3RemapCbArgs {
+                    old_v: self.old,
+                    diff: self.diff,
+                    log: self.log,
+                    aff: c_aff.as_mut_ptr(),
+                    naff: c_aff.len() as u32,
+                    naff_runs: c_runs.len() as u32,
+                    runs: c_runs.as_mut_ptr(),
+                    read_bloom: self.read_bloom,
+                    ok_out: &mut ok,
+                    out: &mut rm,
+                    err: __err,
+                })
+            })?;
             if !ok {
                 return Ok(None);
             }
@@ -387,7 +379,18 @@ impl V3HandoffHost for PgV3Host {
         unsafe { (self.crc_cb)(buf.as_ptr(), buf.len() as u64) }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bLineagePlanV3ExecArgs<'a0, 'a1> {
+    pub(crate) diff: *const CSiftF2PartDiff,
+    pub(crate) log: &'a0 CSiftLineageLog,
+    pub(crate) absorbed: *const c_void,
+    pub(crate) read_bloom: u64,
+    pub(crate) allow_extra: bool,
+    pub(crate) map_holds_cb: LhMapHoldsFn,
+    pub(crate) find_part_cb: LhV3FindPartFn,
+    pub(crate) remap_cb: LhV3RemapFn,
+    pub(crate) crc_cb: LhV3CrcFn,
+    pub(crate) out: &'a1 mut CLineageHandoffOut,
+}
 pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
     old: *const crate::cube::abi::SiftScopeMetaC,
     part_dir: *const CSiftScopeSection,
@@ -395,16 +398,18 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
     old_nparts: u32,
     old_total_g: u64,
     old_max_gen: u64,
-    diff: *const CSiftF2PartDiff,
-    log: &CSiftLineageLog,
-    absorbed: *const c_void,
-    read_bloom: u64,
-    allow_extra: bool,
-    map_holds_cb: LhMapHoldsFn,
-    find_part_cb: LhV3FindPartFn,
-    remap_cb: LhV3RemapFn,
-    crc_cb: LhV3CrcFn,
-    out: &mut CLineageHandoffOut,
+    SiftRsF2bLineagePlanV3ExecArgs {
+        diff,
+        log,
+        absorbed,
+        read_bloom,
+        allow_extra,
+        map_holds_cb,
+        find_part_cb,
+        remap_cb,
+        crc_cb,
+        out,
+    }: SiftRsF2bLineagePlanV3ExecArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (r_in, d_in, l_in) = (&*root_v3, &*diff, &*log);
@@ -552,20 +557,35 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bLineagePlanMapExecArgs<'a0, 'a1> {
+    pub(crate) partmap: *const CSiftScopeSection,
+    pub(crate) part_owner: *const CSiftScopeSection,
+    pub(crate) old_nparts: u32,
+    pub(crate) old_total_g: u64,
+    pub(crate) old_max_gen: u64,
+    pub(crate) diff: *const CSiftF2PartDiff,
+    pub(crate) log: &'a0 CSiftLineageLog,
+    pub(crate) absorbed: *const c_void,
+    pub(crate) read_bloom: u64,
+    pub(crate) allow_extra: bool,
+    pub(crate) map_holds_cb: LhMapHoldsFn,
+    pub(crate) out: &'a1 mut CLineageHandoffOut,
+}
 pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
-    partmap: *const CSiftScopeSection,
-    part_owner: *const CSiftScopeSection,
-    old_nparts: u32,
-    old_total_g: u64,
-    old_max_gen: u64,
-    diff: *const CSiftF2PartDiff,
-    log: &CSiftLineageLog,
-    absorbed: *const c_void,
-    read_bloom: u64,
-    allow_extra: bool,
-    map_holds_cb: LhMapHoldsFn,
-    out: &mut CLineageHandoffOut,
+    SiftRsF2bLineagePlanMapExecArgs {
+        partmap,
+        part_owner,
+        old_nparts,
+        old_total_g,
+        old_max_gen,
+        diff,
+        log,
+        absorbed,
+        read_bloom,
+        allow_extra,
+        map_holds_cb,
+        out,
+    }: SiftRsF2bLineagePlanMapExecArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (pm_sec, ow_sec, d_in, l_in) = (&*partmap, &*part_owner, &*diff, &*log);
@@ -600,16 +620,18 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_map_exec(
         );
         let added_gens: Vec<u64> = added.iter().map(|a| a.part_gen).collect();
         let Some(plan) = execute_plan_handoff_map(
-            &pm_bytes,
-            ow_bytes.as_deref(),
-            old_nparts,
-            old_total_g,
-            old_max_gen,
-            retired,
-            &added_gens,
-            &events,
-            read_bloom,
-            allow_extra,
+            sift_f2_scope_store::lineage_handoff_exec::ExecutePlanHandoffMapArgs {
+                old_partmap_bytes: &pm_bytes,
+                old_owner_bytes: ow_bytes.as_deref(),
+                nparts: old_nparts,
+                orig_total_g: old_total_g,
+                orig_max_gen: old_max_gen,
+                retired: retired,
+                added_gens: &added_gens,
+                events: &events,
+                read_bloom: read_bloom,
+                allow_extra: allow_extra,
+            },
         ) else {
             out.ok = false;
             return Ok(());

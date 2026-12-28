@@ -157,7 +157,7 @@ unsafe fn walk_number_text(sh: *mut CSiftShred, num: *const c_void) -> Result<()
         let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_numeric_out(num, output, eb)
         })?;
-        let len = CStr::from_ptr(text).to_bytes().len() as c_int;
+        let len = CStr::from_ptr(text).to_bytes().len() as i32;
         let res = shred_number_impl(sh, text, len);
         sift_host_free(text);
         res
@@ -440,7 +440,7 @@ pub unsafe fn sift_rs_shred_array(
                                     ptr::null_mut(),
                                     |output, eb| sift_r3_int8_out(elem.ival, output, eb),
                                 )?;
-                                let len = CStr::from_ptr(text).to_bytes().len() as c_int;
+                                let len = CStr::from_ptr(text).to_bytes().len() as i32;
                                 let r = shred_number_impl(sh, text, len);
                                 sift_host_free(text);
                                 r?;

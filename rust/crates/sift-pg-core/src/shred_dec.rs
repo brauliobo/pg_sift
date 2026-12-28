@@ -15,7 +15,6 @@ pub struct SiftShredDec {
 #[inline]
 unsafe fn to_shred_dec(d: &SiftShredDec) -> ShredDec<'_> {
     unsafe {
-        #[allow(clippy::useless_conversion)]
         let exp = i64::from(d.ex);
         ShredDec {
             neg: d.neg,
@@ -55,23 +54,25 @@ pub unsafe extern "C" fn sift_shred_dec_parse(
         let base = bytes.as_ptr() as usize;
         let ip_off = parsed.int_digits.as_ptr() as usize - base;
         let fp_off = parsed.frac_digits.as_ptr() as usize - base;
-        #[allow(trivial_numeric_casts)]
         {
             *d = SiftShredDec {
                 neg: parsed.neg,
                 ip: s.add(ip_off),
-                nint: parsed.int_digits.len() as c_int,
+                nint: parsed.int_digits.len() as i32,
                 fp: s.add(fp_off),
-                nfrac: parsed.frac_digits.len() as c_int,
-                ex: parsed.exp as c_long,
+                nfrac: parsed.frac_digits.len() as i32,
+                ex: parsed.exp,
             };
         }
         true
     }
 }
-pub unsafe fn sift_shred_dec_integral(d: &SiftShredDec, mag: &mut u64) -> bool {
+pub unsafe fn sift_shred_dec_integral(d: *const SiftShredDec, mag: *mut u64) -> bool {
     unsafe {
-        let dec = to_shred_dec(d);
+        if d.is_null() || mag.is_null() {
+            return false;
+        }
+        let dec = to_shred_dec(&*d);
         match dec.to_integral_mag() {
             Some(m) => {
                 *mag = m;

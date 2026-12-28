@@ -463,20 +463,20 @@ pub fn keyed_shm_upsert(a: &mut CDkArgs) -> Result<(), SiftError> {
                     a.u64_c = new_gen;
                     a.stamp = k.t.stamp;
                     let mut slot: ScopeSlot = ways_c[way].into();
-                    apply_scope_install(
-                        &mut slot,
+                    apply_scope_install(sift_agg_vexpr::dim_cache_keyed::ApplyScopeInstallArgs {
+                        slot: &mut slot,
                         skey,
                         replace_key,
                         new_gen,
-                        a.u64_a,
-                        a.u64_b,
-                        sift_agg_vexpr::dim_cache_keyed::ConnStamp {
+                        cur_expr: a.u64_a,
+                        cur_type: a.u64_b,
+                        stamp: sift_agg_vexpr::dim_cache_keyed::ConnStamp {
                             lineage: k.t.stamp.lineage,
                             xmin: k.t.stamp.xmin,
                             reserved: k.t.stamp.reserved,
                         },
                         tick,
-                    );
+                    });
                     ways_c[way] = slot.into();
                 }
             }

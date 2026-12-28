@@ -327,15 +327,27 @@ pub(super) fn index_col_matches(
     let eq2 = sift_pdl_pg_equal(a.cast(), se.cast())?;
     Ok(eq2 != 0)
 }
+pub(super) struct MatchConstScankeyArgs<'a0, 'a1> {
+    pub(super) idx: *mut sift_abi::HostRel,
+    pub(super) col: usize,
+    pub(super) att: i16,
+    pub(super) expr: *mut c_void,
+    pub(super) qual: *mut c_void,
+    pub(super) sk: *mut u8,
+    pub(super) clen: &'a0 mut i16,
+    pub(super) cbyval: &'a1 mut bool,
+}
 pub(super) fn match_const_scankey(
-    idx: *mut sift_abi::HostRel,
-    col: usize,
-    att: i16,
-    expr: *mut c_void,
-    qual: *mut c_void,
-    sk: *mut u8,
-    clen: &mut i16,
-    cbyval: &mut bool,
+    MatchConstScankeyArgs {
+        idx,
+        col,
+        att,
+        expr,
+        qual,
+        sk,
+        clen,
+        cbyval,
+    }: MatchConstScankeyArgs<'_, '_>,
 ) -> Result<bool, SiftError> {
     let (opfamily, opcintype, coll) = unsafe {
         (

@@ -13,27 +13,55 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_open(
 ) -> *mut CStageSliceCursor {
     unsafe {
         pg_global::call_out(core::ptr::null_mut(), |out, eb| {
-            sift_r3_f2_stage_cursor_open(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out, eb)
+            sift_r3_f2_stage_cursor_open(SiftR3F2StageCursorOpenArgs {
+                merge_cx: p_0,
+                slice: p_1,
+                spec: p_2,
+                is_group_parent: p_3,
+                io_cap: p_4,
+                mem_base: p_5,
+                spill_file: p_6,
+                owns_file: p_7,
+                comp_scratch: p_8,
+                out,
+                err: eb,
+            })
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftR3F2StageCursorOpenArgs<'a0> {
+    pub merge_cx: *mut sift_abi::HostMemCtx,
+    pub slice: *const CStageSlice,
+    pub spec: *const CPartSpec,
+    pub is_group_parent: *const bool,
+    pub io_cap: u32,
+    pub mem_base: *const c_void,
+    pub spill_file: *mut sift_abi::HostBufFile,
+    pub owns_file: bool,
+    pub comp_scratch: *mut CStringInfoData,
+    pub out: *mut *mut CStageSliceCursor,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_f2_stage_cursor_open(
-    merge_cx: *mut sift_abi::HostMemCtx,
-    slice: *const CStageSlice,
-    spec: *const CPartSpec,
-    is_group_parent: *const bool,
-    io_cap: u32,
-    mem_base: *const c_void,
-    spill_file: *mut sift_abi::HostBufFile,
-    owns_file: bool,
-    comp_scratch: *mut CStringInfoData,
-    out: *mut *mut CStageSliceCursor,
-    err: &mut SiftErrBuf,
+    SiftR3F2StageCursorOpenArgs {
+        merge_cx,
+        slice,
+        spec,
+        is_group_parent,
+        io_cap,
+        mem_base,
+        spill_file,
+        owns_file,
+        comp_scratch,
+        out,
+        err,
+    }: SiftR3F2StageCursorOpenArgs<'_>,
 ) -> SiftStatus {
     run_status(err, || unsafe {
-        *out = stage_cursor_open_impl(
+        *out = stage_cursor_open_impl(StageCursorOpenImplArgs {
             merge_cx,
-            slice,
+            slice_ptr: slice,
             spec,
             is_group_parent,
             io_cap,
@@ -41,7 +69,7 @@ pub unsafe fn sift_r3_f2_stage_cursor_open(
             spill_file,
             owns_file,
             comp_scratch,
-        )?;
+        })?;
         Ok(())
     })
 }

@@ -25,6 +25,7 @@ use sift_abi::format::{
 };
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::scan::{RescanBound, rescan_rows_window};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry,
 };
@@ -429,7 +430,7 @@ pub(crate) unsafe fn rescan_part_ok_impl(
 ) -> bool {
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     unsafe {
-        let mut local_tv: CSiftPartTailView = core::mem::zeroed();
+        let mut local_tv: CSiftPartTailView = FromZeros::new_zeroed();
         let use_tv = if tv.is_null() {
             if !(sift_f2as_pg_part_tail_read_ver(
                 rel,
@@ -531,7 +532,7 @@ unsafe fn fill_granule(
             chunks.push(*sc.leaf.add(i) + 1);
         }
         if !err_failed(err) {
-            sift_f2as_pg_lazy_gran_load(rel, &mut lg, chunks.as_ptr(), chunks.len() as c_int, err);
+            sift_f2as_pg_lazy_gran_load(rel, &mut lg, chunks.as_ptr(), chunks.len() as i32, err);
         }
         let n = c_int::from(lg.gd.nrows);
         let nu = n.max(0) as usize;
@@ -626,19 +627,33 @@ unsafe fn fill_granule(
         gr_ptr
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct RescanGranuleImplArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) s: *mut sift_abi::HostF2Scan,
+    pub(crate) sc_ptr: *mut SiftRescanScan,
+    pub(crate) schema: *const SiftColSchema,
+    pub(crate) pin: *mut c_void,
+    pub(crate) tv: *const c_void,
+    pub(crate) snap_manifest_ver: u64,
+    pub(crate) g: u32,
+    pub(crate) px: *const sift_abi::HostPendingIndex,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn rescan_granule_impl(
-    rel: *mut HostRel,
-    s: *mut sift_abi::HostF2Scan,
-    sc_ptr: *mut SiftRescanScan,
-    schema: *const SiftColSchema,
-    pin: *mut c_void,
-    tv: *const c_void,
-    snap_manifest_ver: u64,
-    g: u32,
-    px: *const sift_abi::HostPendingIndex,
-    snap: *mut sift_abi::HostSnap,
-    err: &mut SiftErrBuf,
+    RescanGranuleImplArgs {
+        rel,
+        s,
+        sc_ptr,
+        schema,
+        pin,
+        tv,
+        snap_manifest_ver,
+        g,
+        px,
+        snap,
+        err,
+    }: RescanGranuleImplArgs<'_>,
 ) {
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     unsafe {
@@ -780,7 +795,7 @@ pub(crate) unsafe fn rescan_granule_impl(
             if !px.is_null() && sift_f2e_pg_pdel_idx_has(px, tid) {
                 continue;
             }
-            let v = sift_f2_row_verdict(schema, s, sc.views, decided.as_ptr(), r as c_int);
+            let v = sift_f2_row_verdict(schema, s, sc.views, decided.as_ptr(), r as i32);
             if v != V_NO {
                 if v == V_MAYBE && !sink_maybe {
                     {
@@ -812,7 +827,7 @@ pub(crate) unsafe fn rescan_granule_impl(
                 scores: ptr::null(),
                 maybe: maybe.as_ptr(),
                 part: (*state).part,
-                n: hi as c_int,
+                n: hi as i32,
                 _pad0: 0,
                 load_leaves: ptr::null(),
                 load_elems: ptr::null(),

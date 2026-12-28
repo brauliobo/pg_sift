@@ -91,26 +91,48 @@ pub unsafe fn sift_agg_preagg_date_span_to_dim(
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftAggPreaggPartialMonthsArgs {
+    pub o: *const CSiftF2GranOffer,
+    pub pcx: *mut HostMemCtx,
+    pub cd: *const CSiftPreaggCubeDesc,
+    pub preds: *const SiftColPred,
+    pub npred: c_int,
+    pub pred_dim: *const c_int,
+    pub rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    pub range_leaf: c_int,
+    pub distinct_pay: bool,
+    pub rpay: *const c_int,
+    pub nkeys: c_int,
+    pub pb: *mut c_void,
+    pub eb: *const c_void,
+    pub month_dim: c_int,
+    pub date_leaf: c_int,
+    pub match_rows: *mut *mut u32,
+    pub match_cap: *mut u32,
+    pub out: *mut CSiftPreaggMonthPlan,
+}
 pub unsafe fn sift_agg_preagg_partial_months(
-    o: *const CSiftF2GranOffer,
-    pcx: *mut HostMemCtx,
-    cd: *const CSiftPreaggCubeDesc,
-    preds: *const SiftColPred,
-    npred: c_int,
-    pred_dim: *const c_int,
-    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    range_leaf: c_int,
-    distinct_pay: bool,
-    rpay: *const c_int,
-    nkeys: c_int,
-    pb: *mut c_void,
-    eb: *const c_void,
-    month_dim: c_int,
-    date_leaf: c_int,
-    match_rows: *mut *mut u32,
-    match_cap: *mut u32,
-    out: *mut CSiftPreaggMonthPlan,
+    SiftAggPreaggPartialMonthsArgs {
+        o,
+        pcx,
+        cd,
+        preds,
+        npred,
+        pred_dim,
+        rdim,
+        range_leaf,
+        distinct_pay,
+        rpay,
+        nkeys,
+        pb,
+        eb,
+        month_dim,
+        date_leaf,
+        match_rows,
+        match_cap,
+        out,
+    }: SiftAggPreaggPartialMonthsArgs,
 ) -> bool {
     unsafe {
         *out = CSiftPreaggMonthPlan {

@@ -22,26 +22,30 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::emit::{scope_l2_base, sift_block_end};
 use crate::f2::cube::emit_stream::{
-    SiftEmitStreamState, sift_emit_stream_abort, sift_emit_stream_opt, sift_emit_stream_set_budget,
-    sift_emit_stream_share_room, sift_emit_stream_stitch_info, sift_rs_f2a_emit_stream_shard_begin,
+    SiftEmitStreamState, SiftRsF2aEmitStreamShardBeginArgs, sift_emit_stream_abort,
+    sift_emit_stream_opt, sift_emit_stream_set_budget, sift_emit_stream_share_room,
+    sift_emit_stream_stitch_info, sift_rs_f2a_emit_stream_shard_begin,
     sift_rs_f2a_emit_stream_shard_finish, sift_rs_f2a_emit_stream_stitch_l1_desc,
     sift_rs_f2a_emit_stream_stitch_root,
 };
 use crate::f2::cube::ent_month_read::{
-    sift_rs_f2a_em_merge_range_budget, sift_rs_f2a_em_out_finish, sift_rs_f2a_em_out_free,
-    sift_rs_f2a_em_out_init, sift_rs_f2a_em_split, sift_rs_f2a_em_stitch,
+    SiftRsF2aEmMergeRangeBudgetArgs, sift_rs_f2a_em_merge_range_budget, sift_rs_f2a_em_out_finish,
+    sift_rs_f2a_em_out_free, sift_rs_f2a_em_out_init, sift_rs_f2a_em_split, sift_rs_f2a_em_stitch,
 };
 use crate::f2::cube::merge::{
-    scope_root_at, sift_rs_f2a_scope_merge_key_range, sift_rs_f2a_scope_merge_with,
+    SiftRsF2aScopeMergeKeyRangeArgs, scope_root_at, sift_rs_f2a_scope_merge_key_range,
+    sift_rs_f2a_scope_merge_with,
 };
-use crate::f2::cube::opt_stream::{sift_rs_f2a_opt_rebind_cube, sift_rs_f2a_opt_rebind_months};
+use crate::f2::cube::opt_stream::{
+    SiftRsF2aOptRebindMonthsArgs, sift_rs_f2a_opt_rebind_cube, sift_rs_f2a_opt_rebind_months,
+};
 use crate::f2::cube::pairmap::spm_key_of_res;
 use crate::f2::cube::pool::sift_rs_f2a_scpool_append;
 use crate::f2::cube::topk::sift_rings_bytes;
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{CStr, c_char, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod finish;
@@ -372,16 +376,16 @@ unsafe fn merge_members(
         } else {
             ptr::from_ref(&plan.em_cuts[(range + 1) as usize])
         };
-        sift_rs_f2a_em_merge_range_budget(
-            secs.as_ptr(),
-            job.nsrc,
+        sift_rs_f2a_em_merge_range_budget(SiftRsF2aEmMergeRangeBudgetArgs {
+            secs: secs.as_ptr(),
+            nsecs: job.nsrc,
             lo,
             hi,
-            wr,
+            out: wr,
             pool_limit,
             budget,
             err,
-        )
+        })
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
@@ -467,31 +471,33 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                     item_st = merge_members(jr, pr, idx - pr.nitems, &mut wr, shard_lim, pb, err);
                 } else {
                     let it = pr.items[idx as usize];
-                    item_st = sift_rs_f2a_emit_stream_shard_begin(
-                        &mut wr,
-                        pr.wide,
-                        pr.nrings,
-                        has_time,
-                        has_excl,
-                        shard_lim,
-                        &mut st_ptr,
-                        err,
-                    );
+                    item_st =
+                        sift_rs_f2a_emit_stream_shard_begin(SiftRsF2aEmitStreamShardBeginArgs {
+                            l1_out: &mut wr,
+                            wide: pr.wide,
+                            nrings: pr.nrings,
+                            has_time,
+                            has_excl,
+                            pool_limit: shard_lim,
+                            st_out: &mut st_ptr,
+                            err,
+                        });
                     if item_st.is_ok() {
                         sift_emit_stream_set_budget(&mut *st_ptr, pb);
                         sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
-                        item_st = sift_rs_f2a_scope_merge_key_range(
-                            &*job,
-                            pr.slice_base.as_ptr(),
-                            pr.depth.as_ptr(),
-                            pr.nrings,
-                            pr.wide,
-                            it.key_lo,
-                            it.key_hi,
-                            st_ptr,
-                            wcx,
-                            err,
-                        );
+                        item_st =
+                            sift_rs_f2a_scope_merge_key_range(SiftRsF2aScopeMergeKeyRangeArgs {
+                                job: &*job,
+                                slice_base: pr.slice_base.as_ptr(),
+                                depth: pr.depth.as_ptr(),
+                                nrings: pr.nrings,
+                                wide: pr.wide,
+                                key_lo: it.key_lo,
+                                key_hi: it.key_hi,
+                                st: st_ptr,
+                                root_cx: wcx,
+                                err,
+                            });
                     }
                     if item_st.is_ok() {
                         let mut ft = SiftParShardFooterC::default();

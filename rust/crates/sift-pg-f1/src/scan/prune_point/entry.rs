@@ -1,16 +1,29 @@
 use super::*;
 use crate::common::host_out;
 use sift_pg_base::host_result;
+pub(crate) struct ScanPruneGroupTidsImplArgs<'a0> {
+    pub(crate) src: *mut crate::abi::src::SiftColSourceC,
+    pub(crate) c: &'a0 mut ColCursorC,
+    pub(crate) i: c_int,
+    pub(crate) col: c_int,
+    pub(crate) gcol: c_int,
+    pub(crate) group: i64,
+    pub(crate) lo: i64,
+    pub(crate) hi: i64,
+    pub(crate) keep: *mut u64,
+}
 pub(crate) unsafe fn scan_prune_group_tids_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
-    c: &mut ColCursorC,
-    i: c_int,
-    col: c_int,
-    gcol: c_int,
-    group: i64,
-    lo: i64,
-    hi: i64,
-    keep: *mut u64,
+    ScanPruneGroupTidsImplArgs {
+        src,
+        c,
+        i,
+        col,
+        gcol,
+        group,
+        lo,
+        hi,
+        keep,
+    }: ScanPruneGroupTidsImplArgs<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let Some(limit) = gorder_tids_ok(src, c, true) else {
@@ -18,9 +31,19 @@ pub(crate) unsafe fn scan_prune_group_tids_impl(
         };
         let (mut tids, mut n) = (ptr::null_mut(), 0u32);
         let ok = host_out(false, |output, err| {
-            cseg_gorder_tids_group_try(
-                c.seg, col, gcol, group, lo, hi, limit, &mut tids, &mut n, output, err,
-            )
+            cseg_gorder_tids_group_try(CsegGorderTidsGroupTryArgs {
+                seg: c.seg,
+                col,
+                gcol,
+                group,
+                lo,
+                hi,
+                limit,
+                tids: &mut tids,
+                n: &mut n,
+                out: output,
+                err,
+            })
         })?;
         if !ok {
             return Ok(false);
@@ -48,10 +71,30 @@ pub(crate) unsafe fn scan_prune_set_tids_impl(
             i,
             keep,
             |limit, tids, n, ok, eb| {
-                cseg_gorder_tids_keys_try(seg, col, set, nset, limit, tids, n, ok, eb)
+                cseg_gorder_tids_keys_try(CsegGorderTidsKeysTryArgs {
+                    seg,
+                    col,
+                    set,
+                    nset,
+                    limit,
+                    tids,
+                    n,
+                    out: ok,
+                    err: eb,
+                })
             },
             |limit, tids, n, ok, eb| {
-                cseg_gorder_tids_groups_try(seg, col, set, nset, limit, tids, n, ok, eb)
+                cseg_gorder_tids_groups_try(CsegGorderTidsGroupsTryArgs {
+                    seg,
+                    col,
+                    set,
+                    nset,
+                    limit,
+                    tids,
+                    n,
+                    out: ok,
+                    err: eb,
+                })
             },
         )
     }
@@ -71,16 +114,16 @@ unsafe fn prune_keys(
         }
         let (mut rows, mut nrows) = (ptr::null_mut(), 0u32);
         let found = host_out(false, |output, err| {
-            cseg_point_rows_try(
+            cseg_point_rows_try(CsegPointRowsTryArgs {
                 seg,
                 col,
-                keys.as_ptr(),
-                keys.len() as c_int,
-                &mut rows,
-                &mut nrows,
-                output,
+                keys: keys.as_ptr(),
+                nkeys: keys.len() as i32,
+                rows: &mut rows,
+                nrows: &mut nrows,
+                out: output,
                 err,
-            )
+            })
         })?;
         if !found {
             return Ok(false);
@@ -162,7 +205,16 @@ pub(crate) unsafe fn scan_prune_places_impl(
         let mut from = 0u32;
         let mut to = 0u32;
         let ok = host_out(false, |output, err| {
-            cseg_dict_places_try(seg, col, p.op, p.vals, &mut from, &mut to, output, err)
+            cseg_dict_places_try(CsegDictPlacesTryArgs {
+                seg,
+                col,
+                op: p.op,
+                val: p.vals,
+                from: &mut from,
+                to: &mut to,
+                out: output,
+                err,
+            })
         })?;
         if !ok {
             return Ok(false);
@@ -171,8 +223,8 @@ pub(crate) unsafe fn scan_prune_places_impl(
         let last_ref = &*sbdir.add((nsb - 1) as usize);
         let rows = last_ref.rank_base + u64::from(last_ref.nrows);
         if n == 0
-            || (n as c_int) > SIFT_CPOINT_MAX_KEYS
-            || ((n as c_int) > SIFT_CPOINT_MIN_KEYS && u64::from(n) > rows / 16)
+            || (n as i32) > SIFT_CPOINT_MAX_KEYS
+            || ((n as i32) > SIFT_CPOINT_MIN_KEYS && u64::from(n) > rows / 16)
         {
             return Ok(false);
         }
@@ -233,7 +285,7 @@ pub(crate) unsafe fn scan_prune_point_impl(
         let Some(keys) = scan_point_keys(t) else {
             return Ok(false);
         };
-        let nkeys = keys.len() as c_int;
+        let nkeys = keys.len() as i32;
         let last_ref = &*sbdir.add((nsb - 1) as usize);
         let total_rows = last_ref.rank_base + u64::from(last_ref.nrows);
         if nkeys > SIFT_CPOINT_MIN_KEYS && (nkeys as u64) > total_rows / 16 {
@@ -286,7 +338,16 @@ pub(crate) unsafe fn scan_point_count_impl(
         }
         let (mut list, mut n) = (ptr::null_mut(), 0u32);
         let found = host_out(false, |output, err| {
-            cseg_point_rows_try(seg, p.col, keys.as_ptr(), 1, &mut list, &mut n, output, err)
+            cseg_point_rows_try(CsegPointRowsTryArgs {
+                seg,
+                col: p.col,
+                keys: keys.as_ptr(),
+                nkeys: 1,
+                rows: &mut list,
+                nrows: &mut n,
+                out: output,
+                err,
+            })
         })?;
         if found {
             *rows = u64::from(n);

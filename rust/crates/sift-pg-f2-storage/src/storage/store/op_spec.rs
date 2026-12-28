@@ -6,10 +6,10 @@ use crate::host::CSiftAggCol;
 use crate::host::{CSiftAggBin, CSiftAggSpec};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct CAggScopeRoute {
     summary_oid: u32,
@@ -84,7 +84,7 @@ pub(crate) fn extract_spec_info(spec: *mut c_void, out: *mut c_void) {
     unsafe {
         let sp = &*spec.cast::<CSiftAggSpec>();
         let o = &mut *out.cast::<CSpecPreaggInfo>();
-        *o = zeroed();
+        *o = FromZeros::new_zeroed();
         o.relid = sp.relid;
         o.is_table = sp.is_table;
         o.has_ext = !sp.ext.is_null();
@@ -118,7 +118,7 @@ pub(crate) fn extract_spec_info(spec: *mut c_void, out: *mut c_void) {
         let nbins = (sp.nbins.max(0) as usize).min(sp.bin.len());
         let nk = (sp.nkeys.max(0) as usize).min(SIFT_PREAGG_MAX_DIMS);
         for i in 0..nk {
-            let bin = sp.bin[..nbins].iter().find(|b| b.key == i as c_int);
+            let bin = sp.bin[..nbins].iter().find(|b| b.key == i as i32);
             o.keys[i] = fill_spec_col(&*sp.key.add(i), bin, 0);
         }
         let nf = (o.nfcols.max(0) as usize).min(SIFT_PREAGG_MAX_DIMS);
@@ -204,7 +204,7 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
         let (n, qptr) = (quals.len(), quals.as_ptr());
         let compiled = pg_try(move || {
             for i in 0..n {
-                let mut q: crate::host::CSiftPreaggQual = zeroed();
+                let mut q: crate::host::CSiftPreaggQual = FromZeros::new_zeroed();
                 let mut nl: c_int = 0;
                 if !crate::host::sift_agg_preagg_compile_qual(*qptr.add(i), &mut q, &mut nl) {
                     return false;

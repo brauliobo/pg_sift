@@ -11,8 +11,8 @@ use crate::root::pg_callbacks::{
     snap_version,
 };
 use crate::root::relation_access::{
-    rc_create_entry_cx_rs, rc_fold_finish_leaf_rs, rc_fold_init_leaf_rs, rc_fold_pre_add_rs,
-    relops_pagg_hash_rs,
+    RcFoldPreAddRsArgs, rc_create_entry_cx_rs, rc_fold_finish_leaf_rs, rc_fold_init_leaf_rs,
+    rc_fold_pre_add_rs, relops_pagg_hash_rs,
 };
 use crate::seg::SIFT_COL_ZONE_SAMPLE;
 use crate::seg::SiftColLeafStatsC;
@@ -213,7 +213,7 @@ pub(super) unsafe fn rc_fold_begin_ctx(
             return Err(e);
         }
         let lim = if init_limit > 0 {
-            f1_limit_get(c"pre_census_units".as_ptr(), i64::from(init_limit)) as c_int
+            f1_limit_get(c"pre_census_units".as_ptr(), i64::from(init_limit)) as i32
         } else {
             0
         };
@@ -275,9 +275,17 @@ pub(super) fn fold_segments(
                                 (sift_rs_cseg_super_sets_count(seg, &mut sg, &mut su))?;
                             }
                             let nsb = (*seg).nsb;
-                            rc_fold_pre_add_rs(
-                                &*spec, &census, nsb, is_scope, rg, gu, sg, su, pre_out,
-                            );
+                            rc_fold_pre_add_rs(RcFoldPreAddRsArgs {
+                                spec_p: &*spec,
+                                census_p: &census,
+                                nsb,
+                                is_scope,
+                                rg,
+                                gu,
+                                sg,
+                                su,
+                                pre_p: pre_out,
+                            });
                         } else {
                             for c in 0..ncols {
                                 let dst = st_out.add(c as usize);

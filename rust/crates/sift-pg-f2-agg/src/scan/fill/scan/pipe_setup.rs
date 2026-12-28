@@ -1,9 +1,10 @@
 use crate::common::{err_failed, host_alloc_in};
-use crate::scan::fill::pg_scan::sift_pg_scan_setup_op;
+use crate::scan::fill::pg_scan::{SiftPgScanSetupOpArgs, sift_pg_scan_setup_op};
 use crate::scan::fill::scan::setup::{
-    NO_VEC, SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SIZEOF_SIFT_I256, SVD_NUM_EXPR,
-    SVD_PG_EXPR, col_for, col_slots, sift_agg_derive_vec_type, sift_agg_key_takes_nan,
-    sift_agg_spec_pg_inputs, sift_agg_xdim_key_col, slot_of, spec_nvec, vec_takes_nan,
+    ColForArgs, NO_VEC, SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SIZEOF_SIFT_I256,
+    SVD_NUM_EXPR, SVD_PG_EXPR, col_for, col_slots, sift_agg_derive_vec_type,
+    sift_agg_key_takes_nan, sift_agg_spec_pg_inputs, sift_agg_xdim_key_col, slot_of, spec_nvec,
+    vec_takes_nan,
 };
 use crate::scan::fill::{CAggDerived, CAggScan, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use core::ffi::{c_int, c_void};
@@ -59,8 +60,7 @@ pub(crate) unsafe fn setup_derived(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                0,
-                err,
+                SiftPgScanSetupOpArgs { n: 0, err },
             )
             .is_null();
             return_on_error!(err);
@@ -71,32 +71,32 @@ pub(crate) unsafe fn setup_derived(
                 } else {
                     AGG_DCAP_BLOCK
                 };
-                let col = col_for(
+                let col = col_for(ColForArgs {
                     s,
                     first,
-                    dr.src,
-                    false,
+                    c: dr.src,
+                    key: false,
                     dcap,
-                    dr.kind == SVD_PG_EXPR || carries_nan,
-                    0,
+                    takes_nan: dr.kind == SVD_PG_EXPR || carries_nan,
+                    gate: 0,
                     headerless,
                     err,
-                );
+                });
                 return_on_error!(err);
                 dv.src = ptr::addr_of!((*col).vec);
             }
             for i in 0..(dr.ncond.max(0) as usize) {
-                let col = col_for(
+                let col = col_for(ColForArgs {
                     s,
                     first,
-                    dr.cond[i],
-                    false,
-                    AGG_DCAP_BLOCK,
-                    carries_nan,
-                    0,
+                    c: dr.cond[i],
+                    key: false,
+                    dcap: AGG_DCAP_BLOCK,
+                    takes_nan: carries_nan,
+                    gate: 0,
                     headerless,
                     err,
-                );
+                });
                 return_on_error!(err);
                 dv.cond[i] = ptr::addr_of!((*col).vec);
             }
@@ -162,8 +162,7 @@ pub(crate) unsafe fn setup_pipe(
             (*s).group,
             (*s).rows,
             star,
-            nfact,
-            err,
+            SiftPgScanSetupOpArgs { n: nfact, err },
         );
         if err_failed(err) || pipe.is_null() {
             return;
@@ -179,7 +178,7 @@ pub(crate) unsafe fn setup_pipe(
             let xd = &x.dim[d];
             for k in 0..(xd.nkeys.max(0) as usize) {
                 if xd.kx[k] == 0 {
-                    let key = sift_agg_xdim_key_col(ptr::from_ref(xd).cast(), k as c_int);
+                    let key = sift_agg_xdim_key_col(ptr::from_ref(xd).cast(), k as i32);
                     pr.fslot[d][k] = slot_of(s, first, &key, false, headerless, &mut *err);
                     return_on_error!(err);
                 }
@@ -190,16 +189,16 @@ pub(crate) unsafe fn setup_pipe(
             return_on_error!(err);
         }
         for i in 0..(spec.nkeys.max(0) as usize) {
-            let takes = sift_agg_key_takes_nan(spec, i as c_int);
+            let takes = sift_agg_key_takes_nan(spec, i as i32);
             *pr.key_slot.add(i) =
                 slot_of(s, first, &*spec.key.add(i), takes, headerless, &mut *err);
             return_on_error!(err);
         }
         for b in 0..((*s).nbins.max(0) as usize) {
-            *pr.key_slot.add((*(*s).bins.add(b)).key as usize) = nbin + b as c_int;
+            *pr.key_slot.add((*(*s).bins.add(b)).key as usize) = nbin + b as i32;
         }
         for v in 0..spec_nvec(spec) {
-            let vc = sift_agg_vec_col(spec, v as c_int);
+            let vc = sift_agg_vec_col(spec, v as i32);
             *pr.arg_slot.add(v) = if vc.is_null() {
                 -1
             } else {
@@ -207,7 +206,7 @@ pub(crate) unsafe fn setup_pipe(
                     s,
                     first,
                     &*vc,
-                    vec_takes_nan(spec, v as c_int),
+                    vec_takes_nan(spec, v as i32),
                     headerless,
                     &mut *err,
                 )
@@ -254,7 +253,7 @@ pub(crate) unsafe fn planned_col_slots(
             n += col_slots(s, first, &*spec.key.add(i), err);
         }
         for v in 0..nvec {
-            let vc = sift_agg_vec_col(spec, v as c_int);
+            let vc = sift_agg_vec_col(spec, v as i32);
             if !vc.is_null() {
                 n += col_slots(s, first, &*vc, err);
             }
@@ -273,8 +272,7 @@ pub(crate) unsafe fn planned_col_slots(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                0,
-                err,
+                SiftPgScanSetupOpArgs { n: 0, err },
             )
             .is_null();
             if !is_sl {
@@ -284,14 +282,14 @@ pub(crate) unsafe fn planned_col_slots(
                 n += col_slots(s, first, &d.cond[i], err);
             }
         }
-        n += sift_agg_spec_pg_inputs(spec) * SIFT_COL_MAX_LANES as c_int;
+        n += sift_agg_spec_pg_inputs(spec) * SIFT_COL_MAX_LANES as i32;
         if !x.is_null() {
             let xr = &*x;
             for d in 0..(xr.ndims.max(0) as usize) {
                 let xd = &xr.dim[d];
                 for k in 0..(xd.nkeys.max(0) as usize) {
                     if xd.kx[k] == 0 && xd.fsrc[k] == SAGG_SRC_ATTR {
-                        let key = sift_agg_xdim_key_col(ptr::from_ref(xd).cast(), k as c_int);
+                        let key = sift_agg_xdim_key_col(ptr::from_ref(xd).cast(), k as i32);
                         n += col_slots(s, first, &key, err);
                     }
                 }
@@ -303,7 +301,7 @@ pub(crate) unsafe fn planned_col_slots(
             }
         }
         if !spec.vqual.is_null() {
-            n += (SIFT_AGG_MAX_COLS * SIFT_COL_MAX_LANES) as c_int;
+            n += (SIFT_AGG_MAX_COLS * SIFT_COL_MAX_LANES) as i32;
         }
         n.max(1)
     }

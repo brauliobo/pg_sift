@@ -7,7 +7,7 @@ use crate::f2::storage::abi::granule::{
     CChunkRef, CGranuleHeader, CZone, SIFT_CENC_STR_BLOCK, SIFT_DICT_KIND_STR, SIFT_ENC_MASK,
 };
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPart};
-use crate::f2::storage::codec::blob::sift_rs_cc_encode_strs;
+use crate::f2::storage::codec::blob::{SiftRsCcEncodeStrsArgs, sift_rs_cc_encode_strs};
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
@@ -19,11 +19,12 @@ use crate::f2::storage::test_sql::host::{
     err_msg, host_call, rel_info,
 };
 use core::ffi::c_int;
-use core::mem::{offset_of, size_of, zeroed};
+use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const F2T_PDIM_DICT32: u8 = 2;
 const F2T_PDIST_DICT_BM: u8 = 1;
 use crate::f2::storage::abi::consts::{
@@ -85,7 +86,7 @@ fn rewrite_dicts_unsorted(
         }
         off[i + 1] = bytes.len() as u32;
     }
-    let pol: SiftCcPolicy = unsafe { zeroed() };
+    let pol: SiftCcPolicy = FromZeros::new_zeroed();
     let mut blob_ptr = ptr::null_mut();
     let mut blob_len = 0usize;
     let mut blob_cap = 0usize;
@@ -94,18 +95,18 @@ fn rewrite_dicts_unsorted(
     check_st(
         unsafe {
             crate::guard::run_ffi(&mut eb, || {
-                sift_rs_cc_encode_strs(
-                    off.as_ptr(),
-                    bytes.as_ptr().cast(),
-                    dn as u32,
-                    &pol,
-                    ptr::null_mut(),
-                    ptr::null(),
-                    &mut used_dict,
-                    &mut blob_ptr,
-                    &mut blob_len,
-                    &mut blob_cap,
-                )
+                sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
+                    off: off.as_ptr(),
+                    bytes: bytes.as_ptr().cast(),
+                    n: dn as u32,
+                    pol: &pol,
+                    scan: ptr::null_mut(),
+                    cdict: ptr::null(),
+                    used_dict_out: &mut used_dict,
+                    out_ptr: &mut blob_ptr,
+                    out_len: &mut blob_len,
+                    out_cap: &mut blob_cap,
+                })
             })
         },
         &eb,
@@ -318,16 +319,16 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
         }
         let what = what.ok_or_else(|| err_msg(format!("the part has no section 0x{tag1:04x}")))?;
         let old_ext = part_blocks_rs(part)?;
-        let nd = write_rewritten_part(
+        let nd = write_rewritten_part(WriteRewrittenPartArgs {
             rel,
-            entry.part_id as u32,
-            fdesc.level,
-            &hdr,
-            fdesc.min_xid,
-            fdesc.max_xid,
-            &secdir,
-            &sec_bufs,
-        )?;
+            part_id: entry.part_id as u32,
+            level: fdesc.level,
+            hdr: &hdr,
+            min_xid: fdesc.min_xid,
+            max_xid: fdesc.max_xid,
+            secdir: &secdir,
+            sec_bufs: &sec_bufs,
+        })?;
         let mut d = fdesc;
         d.part_gen = nd.part_gen;
         d.header_blk = nd.header_blk;
@@ -344,18 +345,20 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
         };
         let drop_gen = fdesc.part_gen;
         let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
-            rel,
-            entry.part_id,
-            entry.key_lo.as_ptr(),
-            &drop_gen,
-            1,
-            &d,
-            1,
-            key_sig,
-            old_ext.as_ptr(),
-            old_ext.len() as i32,
-            ptr::null(),
-            0,
+            crate::f2::storage::test_sql::common::ManifestCommitRsArgs {
+                rel,
+                part_id: entry.part_id,
+                key_lo: entry.key_lo.as_ptr(),
+                drop_gens: &drop_gen,
+                ndrop: 1,
+                add_parts: &d,
+                nadd: 1,
+                key_sig,
+                release: old_ext.as_ptr(),
+                nrelease: old_ext.len() as i32,
+                update_scopes: ptr::null(),
+                nupdate_scopes: 0,
+            },
         )?;
         Ok(what)
     }

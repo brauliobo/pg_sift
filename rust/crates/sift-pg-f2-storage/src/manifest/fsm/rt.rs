@@ -356,14 +356,14 @@ pub(crate) unsafe fn fsm_h_op_rs(
                 let _ = reclaim_locked_inner(c, ptr::null_mut())?;
             }
             4 => o0 = u64::from(sift_fsm_recycle_empty_slabs(c, a0 as u32)),
-            5 => o0 = u64::from(coalesce_lists_inner(c, a0 as c_int)?),
+            5 => o0 = u64::from(coalesce_lists_inner(c, a0 as i32)?),
             6 => {
                 let mut e = SiftFsmExtent {
                     start: 0,
                     nblocks: 0,
                     fence: 0,
                 };
-                o0 = u64::from(pop_class_inner(c, a0 as c_int, &mut e)?);
+                o0 = u64::from(pop_class_inner(c, a0 as i32, &mut e)?);
                 o1 = u64::from(e.start);
             }
             7 => o0 = u64::from(push_free_run_step_inner(c, a0 as u32, a1 as u32)?),

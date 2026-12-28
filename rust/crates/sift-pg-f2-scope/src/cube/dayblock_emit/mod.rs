@@ -8,7 +8,8 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::cube::{scope_month_of, sift_smonth_sort};
 use crate::f2::cube::cubewire::scube_write_ex_vec;
 use crate::f2::cube::dayblock::{
-    dayblock_pack_month_vec, sift_scope_day_start, sift_sday_sort, sift_test_scope_force_dense,
+    DayblockPackMonthVecArgs, dayblock_pack_month_vec, sift_scope_day_start, sift_sday_sort,
+    sift_test_scope_force_dense,
 };
 use crate::f2::cube::dayblock_sparse::sift_rs_f2a_dayblock_pack_key;
 use crate::f2::cube::opt_stream::opt_rebind_cube_vec;
@@ -182,20 +183,35 @@ unsafe fn first_of_key(
     }
     Ok(lo)
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct CopyDayblockRunArgs {
+    pub(crate) s: *const crate::cube::abi::SiftScopeSectionC,
+    pub(crate) off: u64,
+    pub(crate) cnt: u32,
+    pub(crate) old_ord: u32,
+    pub(crate) new_ord: u32,
+    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
+    pub(crate) base: u64,
+    pub(crate) entries: *mut *mut SiftScopeDayBlockEntryC,
+    pub(crate) ne: *mut u32,
+    pub(crate) cap: *mut u32,
+    pub(crate) dir_mcxt: *mut HostMemCtx,
+    pub(crate) err: *mut SiftErrBuf,
+}
 unsafe fn copy_dayblock_run(
-    s: *const crate::cube::abi::SiftScopeSectionC,
-    off: u64,
-    cnt: u32,
-    old_ord: u32,
-    new_ord: u32,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    base: u64,
-    entries: *mut *mut SiftScopeDayBlockEntryC,
-    ne: *mut u32,
-    cap: *mut u32,
-    dir_mcxt: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    CopyDayblockRunArgs {
+        s,
+        off,
+        cnt,
+        old_ord,
+        new_ord,
+        out,
+        base,
+        entries,
+        ne,
+        cap,
+        dir_mcxt,
+        err,
+    }: CopyDayblockRunArgs,
 ) -> SiftStatus {
     unsafe {
         let e_sz = size_of::<SiftScopeDayBlockEntryC>() as u64;
@@ -224,8 +240,7 @@ unsafe fn copy_dayblock_run(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn copy_year_from_meta(
+struct CopyYearFromMetaArgs {
     m: *const crate::cube::abi::SiftScopeMetaC,
     old_ord: u32,
     new_ord: u32,
@@ -237,6 +252,21 @@ unsafe fn copy_year_from_meta(
     dir_mcxt: *mut HostMemCtx,
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
+}
+unsafe fn copy_year_from_meta(
+    CopyYearFromMetaArgs {
+        m,
+        old_ord,
+        new_ord,
+        out,
+        base,
+        cells,
+        nc,
+        cap,
+        dir_mcxt,
+        opt,
+        err,
+    }: CopyYearFromMetaArgs,
 ) -> SiftStatus {
     unsafe {
         let (mut l2_year, mut dayblocks, mut excl) = (ptr::null(), ptr::null(), ptr::null());
@@ -289,27 +319,41 @@ unsafe fn copy_year_from_meta(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF2aEmitYearsKeyArgs {
+    pub key_ord: u32,
+    pub r: *const SiftKeyRecC,
+    pub out: *mut crate::cube::abi::SiftScopeWriteC,
+    pub base: u64,
+    pub cells: *mut *mut SiftScopeYearCellC,
+    pub nc: *mut u32,
+    pub cap: *mut u32,
+    pub dir_mcxt: *mut HostMemCtx,
+    pub opt: *mut SiftOptWritersC,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_emit_years_key(
-    key_ord: u32,
-    r: *const SiftKeyRecC,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    base: u64,
-    cells: *mut *mut SiftScopeYearCellC,
-    nc: *mut u32,
-    cap: *mut u32,
-    dir_mcxt: *mut HostMemCtx,
-    opt: *mut SiftOptWritersC,
-    err: *mut SiftErrBuf,
+    SiftRsF2aEmitYearsKeyArgs {
+        key_ord,
+        r,
+        out,
+        base,
+        cells,
+        nc,
+        cap,
+        dir_mcxt,
+        opt,
+        err,
+    }: SiftRsF2aEmitYearsKeyArgs,
 ) -> SiftStatus {
     unsafe {
         let rr = &*r;
         if rr.l2_years.is_null() {
             if !rr.from.is_null() && rr.root.nmonths > 1 {
-                return copy_year_from_meta(
-                    rr.from,
-                    rr.from_ord,
-                    key_ord,
+                return copy_year_from_meta(CopyYearFromMetaArgs {
+                    m: rr.from,
+                    old_ord: rr.from_ord,
+                    new_ord: key_ord,
                     out,
                     base,
                     cells,
@@ -318,14 +362,24 @@ pub unsafe fn sift_rs_f2a_emit_years_key(
                     dir_mcxt,
                     opt,
                     err,
-                );
+                });
             }
             return SiftStatus::Ok;
         }
         let yt = &*rr.l2_years;
-        excl::emit_year_table_cells(
-            key_ord, yt, out, base, cells, nc, cap, 64, dir_mcxt, opt, err,
-        )
+        excl::emit_year_table_cells(excl::EmitYearTableCellsArgs {
+            key_ord,
+            yt,
+            out,
+            base,
+            cells,
+            nc,
+            cap,
+            init_cap: 64,
+            dir_mcxt,
+            opt,
+            err,
+        })
     }
 }
 unsafe fn write_dir_tail<T>(
@@ -390,23 +444,23 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_years(
 ) -> SiftStatus {
     unsafe {
         emit_dir_section::<SiftScopeYearCellC>(out, nrecs, err, |i, base, dir, n, cap, mcxt| {
-            sift_rs_f2a_emit_years_key(
-                i,
-                recs.add(i as usize),
+            sift_rs_f2a_emit_years_key(SiftRsF2aEmitYearsKeyArgs {
+                key_ord: i,
+                r: recs.add(i as usize),
                 out,
                 base,
-                dir,
-                n,
+                cells: dir,
+                nc: n,
                 cap,
-                mcxt,
-                ptr::null_mut(),
+                dir_mcxt: mcxt,
+                opt: ptr::null_mut(),
                 err,
-            )
+            })
         })
     }
 }
 pub(crate) mod days;
 pub(crate) mod excl;
-use days::pack_day_table;
 pub use days::*;
+use days::{PackDayTableArgs, pack_day_table};
 pub use excl::*;

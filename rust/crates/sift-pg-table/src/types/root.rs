@@ -2,6 +2,7 @@ use crate::types::{CChainStamp, CSiftPartitionEntry};
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::{CRelFileLocator, CSiftManifestScopeRef};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPlanCardPart {
@@ -87,6 +88,7 @@ pub struct CSiftPlanSnapshot {
     pub parts_fp: u64,
     pub visibility_fp: u64,
 }
+sift_pg_base::from_zeros!(CSiftPlanSnapshot);
 unsafe extern "C" {
     pub fn sift_f2_pg_horizon_vac_begin_try(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
 }
@@ -110,7 +112,7 @@ impl Default for crate::types::SlabEnv {
             l0_head: sift_abi::pg::INVALID_BLOCK_NUMBER,
             head: sift_abi::pg::INVALID_BLOCK_NUMBER,
             appends: 0,
-            stamp: unsafe { core::mem::zeroed() },
+            stamp: FromZeros::new_zeroed(),
             tid_min: 0,
             tid_max: 0,
             l0_known: false,

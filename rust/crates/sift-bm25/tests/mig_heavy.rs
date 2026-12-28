@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use std::collections::{BTreeSet, VecDeque};
 
 use sift_bm25::SIFT_OFFMASK_WORDS;

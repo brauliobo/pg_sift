@@ -31,6 +31,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn enter_mcxt(
     name: *const c_char,
     small: bool,
@@ -105,16 +106,29 @@ unsafe fn cow_span_part(
         Ok(*slot)
     }
 }
+pub(crate) struct SiftF2bHookCowOpenRawArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) root: *const sift_pg_col::host::types::CSiftPart,
+    pub(crate) data_sec: *const CSiftSecDirEntry,
+    pub(crate) root_gen_out: &'a0 mut u64,
+    pub(crate) root_blk_out: &'a1 mut u32,
+    pub(crate) data_len_out: &'a2 mut u64,
+    pub(crate) sec_len_out: &'a3 mut u64,
+    pub(crate) raw_out: &'a4 mut *mut u8,
+    pub(crate) err: &'a5 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
-    rel: *mut HostRel,
-    root: *const sift_pg_col::host::types::CSiftPart,
-    data_sec: *const CSiftSecDirEntry,
-    root_gen_out: &mut u64,
-    root_blk_out: &mut u32,
-    data_len_out: &mut u64,
-    sec_len_out: &mut u64,
-    raw_out: &mut *mut u8,
-    err: &mut SiftErrBuf,
+    SiftF2bHookCowOpenRawArgs {
+        rel,
+        root,
+        data_sec,
+        root_gen_out,
+        root_blk_out,
+        data_len_out,
+        sec_len_out,
+        raw_out,
+        err,
+    }: SiftF2bHookCowOpenRawArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *raw_out = ptr::null_mut();
@@ -367,19 +381,33 @@ unsafe extern "C" fn cow_read_batch_cb(arg: *mut c_void, off: u64, len: u64, dst
         pg_rs_call(rel, |eb| read_batch_into(b, off, len, dst.cast::<u8>(), eb));
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookCowFlushBatchArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) build: *mut sift_abi::HostBuildGuard,
+    pub(crate) packed: *const c_void,
+    pub(crate) src_dir: *const CScopeCowDir,
+    pub(crate) parts_cache: *mut *mut sift_pg_col::host::types::CSiftPart,
+    pub(crate) dir: *mut CScopeCowDir,
+    pub(crate) tag: u16,
+    pub(crate) idxs: *const u32,
+    pub(crate) nb: u32,
+    pub(crate) len: u64,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
-    rel: *mut HostRel,
-    build: *mut sift_abi::HostBuildGuard,
-    packed: *const c_void,
-    src_dir: *const CScopeCowDir,
-    parts_cache: *mut *mut sift_pg_col::host::types::CSiftPart,
-    dir: *mut CScopeCowDir,
-    tag: u16,
-    idxs: *const u32,
-    nb: u32,
-    len: u64,
-    err: &mut SiftErrBuf,
+    SiftF2bHookCowFlushBatchArgs {
+        rel,
+        build,
+        packed,
+        src_dir,
+        parts_cache,
+        dir,
+        tag,
+        idxs,
+        nb,
+        len,
+        err,
+    }: SiftF2bHookCowFlushBatchArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut part_gen = 0u64;
@@ -412,18 +440,20 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
         } else {
             (ptr::null(), Some(cow_read_batch_cb))
         };
-        let mut desc: CSiftPartDesc = core::mem::zeroed();
+        let mut desc: CSiftPartDesc = FromZeros::new_zeroed();
         crate::try_status!(sift_pg_part_write_one(
-            rel,
-            part_gen,
-            tag,
-            SIFT_SEC_FLAG_REQUIRED,
-            data_ptr,
-            len,
-            fill_fn,
-            (&raw mut input).cast(),
-            (&raw mut desc).cast(),
-            err,
+            crate::scope::store::pg::memory_context::SiftPgPartWriteOneArgs {
+                rel,
+                part_gen,
+                tag,
+                flags: SIFT_SEC_FLAG_REQUIRED,
+                data: data_ptr,
+                len,
+                fill: fill_fn,
+                fill_arg: (&raw mut input).cast(),
+                desc_out: (&raw mut desc).cast(),
+                err
+            }
         ));
         crate::try_status!(sift_pg_uncommitted_track_part(
             build,
@@ -564,17 +594,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                                 ];
                                 let nrows = (*old_part.cast::<PartHdrPrefix>()).nrows as u32;
                                 let mut sref = CSiftManifestScopeRef::default();
-                                status = sift_rs_f2b_write_sections(
-                                    rel,
-                                    0,
-                                    secs.as_ptr(),
-                                    2,
-                                    new_gen,
-                                    nrows,
-                                    root.cast(),
-                                    &mut sref,
-                                    err,
-                                );
+                                status = sift_rs_f2b_write_sections(crate::scope::store::storage_rt::SiftF2bHookWriteSectionsRunArgs { rel, ord: 0, sec: secs.as_ptr(), nsec: 2, gen_id: new_gen, nkeys: nrows, part: root.cast(), out: &mut sref, err });
                             }
                         }
                     }

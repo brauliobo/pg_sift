@@ -11,6 +11,7 @@ use crate::scan::vet::CSiftAggVet;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_r3_sp_arena_limit() -> u64 {
     unsafe { spill_arena_limit() }
 }
@@ -386,30 +387,47 @@ pub unsafe fn sift_r3_sp_datum_size(
     }
 }
 pub unsafe fn sift_r3_rw_gpu_mode() -> c_int {
-    unsafe { gpu_mode() as c_int }
+    unsafe { gpu_mode() as i32 }
 }
 pub unsafe fn sift_r3_rw_spec_nvec(spec: *const c_void) -> c_int {
-    unsafe { spec_nvec(spec) as c_int }
+    unsafe { spec_nvec(spec) as i32 }
 }
 pub unsafe fn sift_r3_rw_acc_op(call: *const c_void) -> c_int {
-    unsafe { group_acc_op(call) as c_int }
+    unsafe { group_acc_op(call) as i32 }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftR3RwAllocRowsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) g: *mut c_void,
+    pub(crate) size: usize,
+    pub(crate) nslots: i32,
+    pub(crate) nkeys: i32,
+    pub(crate) nvec: i32,
+    pub(crate) slot_sz: usize,
+    pub(crate) input_sz: usize,
+    pub(crate) _vec_bytes: usize,
+    pub(crate) out_rs: &'a0 mut *mut c_void,
+    pub(crate) out_cx: &'a1 mut *mut sift_abi::HostMemCtx,
+    pub(crate) out_slot: &'a2 mut *mut c_void,
+    pub(crate) out_input: &'a3 mut *mut c_void,
+    pub(crate) out_keyvec: &'a4 mut *mut c_void,
+    pub(crate) out_argvec: &'a5 mut *mut c_void,
+}
 pub(crate) unsafe fn sift_r3_rw_alloc_rows(
-    g: *mut c_void,
-    size: usize,
-    nslots: i32,
-    nkeys: i32,
-    nvec: i32,
-    slot_sz: usize,
-    input_sz: usize,
-    _vec_bytes: usize,
-    out_rs: &mut *mut c_void,
-    out_cx: &mut *mut sift_abi::HostMemCtx,
-    out_slot: &mut *mut c_void,
-    out_input: &mut *mut c_void,
-    out_keyvec: &mut *mut c_void,
-    out_argvec: &mut *mut c_void,
+    SiftR3RwAllocRowsArgs {
+        g,
+        size,
+        nslots,
+        nkeys,
+        nvec,
+        slot_sz,
+        input_sz,
+        _vec_bytes,
+        out_rs,
+        out_cx,
+        out_slot,
+        out_input,
+        out_keyvec,
+        out_argvec,
+    }: SiftR3RwAllocRowsArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_out(
@@ -549,7 +567,7 @@ pub unsafe fn sift_r3_rw_update_set(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut bs: CSiftBatchSel = core::mem::zeroed();
+        let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         for w in 0..(n as usize / 64) {
             bs.mask[w] = u64::MAX;
         }

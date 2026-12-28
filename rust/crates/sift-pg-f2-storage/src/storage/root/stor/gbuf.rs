@@ -406,15 +406,28 @@ pub unsafe fn sift_r3_gb_pin_cache_cx_try(
         st
     }
 }
+#[derive(Debug)]
+pub struct SiftR3GbPinBuildTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub rel: *mut HostRel,
+    pub store: *mut sift_pg_table::types::CSiftF2Store,
+    pub d: *const CPartDesc,
+    pub part_id: u32,
+    pub pin_out: &'a0 mut *mut c_void,
+    pub relid_out: &'a1 mut u32,
+    pub relhash_out: &'a2 mut u32,
+    pub err: &'a3 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_gb_pin_build_try(
-    rel: *mut HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    d: *const CPartDesc,
-    part_id: u32,
-    pin_out: &mut *mut c_void,
-    relid_out: &mut u32,
-    relhash_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftR3GbPinBuildTryArgs {
+        rel,
+        store,
+        d,
+        part_id,
+        pin_out,
+        relid_out,
+        relhash_out,
+        err,
+    }: SiftR3GbPinBuildTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(*mut c_void, u32, u32), SiftError> {
@@ -516,15 +529,28 @@ pub fn sift_r3_gb_stats_pin(hit: bool) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 11, SIFT_CACHE_CLS_PIN, i32::from(hit)]);
     st_fast(2, &mut r);
 }
+#[derive(Debug)]
+pub struct SiftR3GbSingleRowInitTryArgs<'a0, 'a1, 'a2> {
+    pub rel: *mut HostRel,
+    pub e: *const c_void,
+    pub l0_head: u32,
+    pub tid: u64,
+    pub ncols: u16,
+    pub gb_out: &'a0 mut *mut c_void,
+    pub old_cx_out: &'a1 mut *mut sift_abi::HostMemCtx,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_gb_single_row_init_try(
-    rel: *mut HostRel,
-    e: *const c_void,
-    l0_head: u32,
-    tid: u64,
-    ncols: u16,
-    gb_out: &mut *mut c_void,
-    old_cx_out: &mut *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
+    SiftR3GbSingleRowInitTryArgs {
+        rel,
+        e,
+        l0_head,
+        tid,
+        ncols,
+        gb_out,
+        old_cx_out,
+        err,
+    }: SiftR3GbSingleRowInitTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(*mut c_void, *mut c_void), SiftError> {
@@ -606,7 +632,7 @@ pub fn sift_r3_gb_lru_hold(hold: *mut c_void) {
     st_fast(2, &mut r);
 }
 /* ---- Direct C-ABI granule buffer loaders (replaces gbuf_make + sift_f2_gbuf_load*) ---- */
-unsafe fn gbuf_make_inner(
+struct GbufMakeInnerArgs {
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
     pin_ptr: *mut c_void,
@@ -615,6 +641,18 @@ unsafe fn gbuf_make_inner(
     lazy: bool,
     want: *const bool,
     load_chunks: bool,
+}
+unsafe fn gbuf_make_inner(
+    GbufMakeInnerArgs {
+        rel,
+        store,
+        pin_ptr,
+        g,
+        parent,
+        lazy,
+        want,
+        load_chunks,
+    }: GbufMakeInnerArgs,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let name = if lazy {
@@ -718,7 +756,16 @@ pub unsafe fn sift_f2_gbuf_load_cols(
         let top = stor_globals().p[0];
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
             let (v, st) = res_to_status(
-                gbuf_make_inner(rel, store, pin, g, top.cast(), false, want, true),
+                gbuf_make_inner(GbufMakeInnerArgs {
+                    rel,
+                    store,
+                    pin_ptr: pin,
+                    g,
+                    parent: top.cast(),
+                    lazy: false,
+                    want,
+                    load_chunks: true,
+                }),
                 eb,
             );
             if let Some(p) = v {
@@ -752,7 +799,16 @@ pub unsafe extern "C" fn sift_f2_gbuf_open_sliced(
         };
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
             let (v, st) = res_to_status(
-                gbuf_make_inner(rel, store, pin, g, p.cast(), false, ptr::null(), false),
+                gbuf_make_inner(GbufMakeInnerArgs {
+                    rel,
+                    store,
+                    pin_ptr: pin,
+                    g,
+                    parent: p.cast(),
+                    lazy: false,
+                    want: ptr::null(),
+                    load_chunks: false,
+                }),
                 eb,
             );
             if let Some(gb) = v {
@@ -772,7 +828,16 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_lazy(
     unsafe {
         let gb = pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
             let (v, st) = res_to_status(
-                gbuf_make_inner(rel, store, pin, g, parent, true, ptr::null(), false),
+                gbuf_make_inner(GbufMakeInnerArgs {
+                    rel,
+                    store,
+                    pin_ptr: pin,
+                    g,
+                    parent,
+                    lazy: true,
+                    want: ptr::null(),
+                    load_chunks: false,
+                }),
                 eb,
             );
             if let Some(p) = v {

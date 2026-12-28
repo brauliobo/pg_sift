@@ -48,6 +48,7 @@ pub struct CSiftUncommittedGuard {
     pub armed: bool,
     pub may_orphan: bool,
 }
+sift_pg_base::from_zeros!(CSiftUncommittedGuard);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFsmExtVec {
@@ -150,9 +151,9 @@ pub unsafe extern "C" fn sift_uncommitted_guard_init(
         guard.rel = rel;
         guard.cx = sift_r3_current_mcxt();
         guard.ext = guard.ext_inline.as_mut_ptr();
-        guard.cap_ext = SIFT_UNCOMMITTED_EXT_INLINE as c_int;
+        guard.cap_ext = SIFT_UNCOMMITTED_EXT_INLINE as i32;
         guard.parts = guard.part_inline.as_mut_ptr();
-        guard.cap_parts = SIFT_UNCOMMITTED_PART_INLINE as c_int;
+        guard.cap_parts = SIFT_UNCOMMITTED_PART_INLINE as i32;
         guard.armed = true;
     }
 }

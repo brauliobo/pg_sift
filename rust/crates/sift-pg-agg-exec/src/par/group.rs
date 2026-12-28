@@ -17,6 +17,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_ht::hash::hash1;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::{
     sift_err_fill, sift_par_topk_offer, sift_radix_mark, sift_radix_publish,
     sift_radix_reserve_flush, sift_radix_rewind,
@@ -79,6 +80,7 @@ pub struct CSiftParGroupBatch {
     pub str_vals: [*const CSiftStrRef; SIFT_PAR_GROUP_MAX_KEYS],
     pub arg: [*const u64; 64],
 }
+sift_pg_base::from_zeros!(CSiftParGroupBatch);
 /// C-ABI mirror of `SiftParGroupHooks` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -201,7 +203,7 @@ pub unsafe fn table_each(
     unsafe {
         let c = &*wk.from;
         let sp = &(*wk.g).sp;
-        let mut r: CSiftParGroupRow = core::mem::zeroed();
+        let mut r: CSiftParGroupRow = FromZeros::new_zeroed();
         for i in 0..(c.cap as usize) {
             let s = c.tab.add(i * (c.sw as usize));
             if cmp_count(c, s) == 0 {
@@ -366,7 +368,7 @@ fn fold_batch(g: &mut CSiftParGroup, t: usize, b: &CSiftParGroupBatch) -> bool {
         if w.radix && sp.strs == 0 {
             return scatter_words(g, w, b);
         }
-        let mut r: CSiftParGroupRow = core::mem::zeroed();
+        let mut r: CSiftParGroupRow = FromZeros::new_zeroed();
         r.count = 1;
         let (nk, nsum) = (sp.nk as usize, sp.nsum as usize);
         for i in 0..(b.n as usize) {
@@ -404,7 +406,7 @@ pub unsafe extern "C" fn group_phase1(
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
         *done = 0;
-        let mut b: CSiftParGroupBatch = core::mem::zeroed();
+        let mut b: CSiftParGroupBatch = FromZeros::new_zeroed();
         let Some(fill) = g.hooks.fill else {
             return false;
         };
@@ -629,7 +631,7 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
         for t in 0..(g.nw as usize) {
             groups = groups.max((*g.w.add(t)).local.count);
         }
-        let mut m: CSiftCompact = core::mem::zeroed();
+        let mut m: CSiftCompact = FromZeros::new_zeroed();
         let mut ok = tab_open(g, &mut m, work, groups);
         for t in 0..(g.nw as usize) {
             if !ok {

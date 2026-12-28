@@ -10,8 +10,8 @@ use crate::plan::star::push::sift_star_keep_exact;
 use core::ffi::c_void;
 use core::ptr;
 use sift_cost::star::dim_cost::{
-    STAR_DENSE_KEY_MAX, star_arena_grown_calc, star_dense_bytes_calc, star_dense_cap_slots,
-    star_dense_next_slot, star_dense_plan_reserve, star_payload_width,
+    STAR_DENSE_KEY_MAX, StarDensePlanReserveArgs, star_arena_grown_calc, star_dense_bytes_calc,
+    star_dense_cap_slots, star_dense_next_slot, star_dense_plan_reserve, star_payload_width,
 };
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 #[inline]
@@ -180,28 +180,28 @@ pub unsafe fn sift_star_dense_reserve(
             star_dense_cap_slots(npay, &shape.pcls, &shape.pwidth, shape.budget, grown_arena);
         let cap_lim =
             slots.min(sift_host_limit_get(c"lookup_dense_max".as_ptr(), slots as i64) as u64);
-        let Some(plan) = star_dense_plan_reserve(
-            shape.nkeys as usize,
+        let Some(plan) = star_dense_plan_reserve(StarDensePlanReserveArgs {
+            nkeys: shape.nkeys as usize,
             npay,
-            &shape.kcls,
-            &shape.pcls,
-            &d.shape.pwidth,
-            &shape.pwidth,
-            star_period(shape.mode),
-            shape.dense_span,
-            shape.est_rows,
-            shape.budget,
-            d.dcap,
-            d.dbase,
-            d.nrows,
-            d.hull_min,
-            d.hull_max,
-            d.arena_cap,
-            grown_arena,
+            kcls: &shape.kcls,
+            pcls: &shape.pcls,
+            old_pwidth: &d.shape.pwidth,
+            new_pwidth: &shape.pwidth,
+            is_period: star_period(shape.mode),
+            dense_span: shape.dense_span,
+            est_rows: shape.est_rows,
+            budget: shape.budget,
+            dcap: d.dcap,
+            dbase: d.dbase,
+            nrows: d.nrows,
+            hull_min: d.hull_min,
+            hull_max: d.hull_max,
+            arena_cap: d.arena_cap,
+            grown_arena_cap: grown_arena,
             strs,
             k,
             cap_lim,
-        ) else {
+        }) else {
             return false;
         };
         if plan.pay_grows {

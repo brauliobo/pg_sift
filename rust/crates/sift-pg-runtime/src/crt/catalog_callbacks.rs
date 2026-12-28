@@ -581,9 +581,9 @@ pub(crate) unsafe fn tz_local_offset(tz: *const c_void, local: i64) -> i64 {
     let days = local / USECS_PER_DAY - i64::from(local % USECS_PER_DAY < 0);
     let rem = local - days * USECS_PER_DAY;
     let mut tm = PgTm {
-        tm_sec: ((rem / USECS_PER_SEC) % 60) as c_int,
-        tm_min: ((rem / USECS_PER_MINUTE) % 60) as c_int,
-        tm_hour: (rem / USECS_PER_HOUR) as c_int,
+        tm_sec: ((rem / USECS_PER_SEC) % 60) as i32,
+        tm_min: ((rem / USECS_PER_MINUTE) % 60) as i32,
+        tm_hour: (rem / USECS_PER_HOUR) as i32,
         tm_mday: 0,
         tm_mon: 0,
         tm_year: 0,

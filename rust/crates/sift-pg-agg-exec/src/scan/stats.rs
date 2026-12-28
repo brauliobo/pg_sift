@@ -68,6 +68,7 @@ pub struct CSiftAggParWorkerStats {
     #[cfg(not(feature = "testing"))]
     pub pad: [u64; 9],
 }
+sift_pg_base::from_zeros!(CSiftAggParWorkerStats);
 /// C-ABI mirror of `SiftAggParSummary` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -114,6 +115,7 @@ pub struct CSiftAggParSummary {
     pub workers: u64,
     pub dirty_rows: u64,
 }
+sift_pg_base::from_zeros!(CSiftAggParSummary);
 pub unsafe fn sift_agg_explain_scan_stats(
     s: *const CSiftAggScanStats,
     ex: *mut CSiftAggExplainStats,
@@ -272,15 +274,28 @@ pub unsafe fn sift_agg_par_fold_stats(
         .dirty_rows
         .wrapping_add(c.dirty_rows.wrapping_sub(s.dirty_rows));
 }
+#[derive(Debug)]
+pub struct SiftRsParWorkerToSummaryArgs {
+    pub strategy: *const c_char,
+    pub ran: bool,
+    pub escalated: bool,
+    pub radix_parts: u64,
+    pub ring_recs: u64,
+    pub ring_bytes: u64,
+    pub t: *const CSiftAggParWorkerStats,
+    pub o: *mut CSiftAggParSummary,
+}
 pub unsafe fn sift_rs_par_worker_to_summary(
-    strategy: *const c_char,
-    ran: bool,
-    escalated: bool,
-    radix_parts: u64,
-    ring_recs: u64,
-    ring_bytes: u64,
-    t: *const CSiftAggParWorkerStats,
-    o: *mut CSiftAggParSummary,
+    SiftRsParWorkerToSummaryArgs {
+        strategy,
+        ran,
+        escalated,
+        radix_parts,
+        ring_recs,
+        ring_bytes,
+        t,
+        o,
+    }: SiftRsParWorkerToSummaryArgs,
 ) {
     if t.is_null() || o.is_null() {
         return;

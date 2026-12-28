@@ -31,8 +31,10 @@ use crate::par::kinds::{CParKind, CSiftAggParScan, PAR_KIND_DISTINCT, PAR_KIND_R
 use crate::par::pin::par_quals_of;
 use crate::par::rows::CSiftParOps;
 use crate::par::run::{CParShape, sift_rs_par_grp_shape_core};
-use crate::par::run_fill::sift_rs_par_grp_fill;
-use crate::par::threads::{sift_rs_par_add_leaf, sift_rs_par_unpack_grp_emit};
+use crate::par::run_fill::{SiftRsParGrpFillArgs, sift_rs_par_grp_fill};
+use crate::par::threads::{
+    SiftRsParUnpackGrpEmitArgs, sift_rs_par_add_leaf, sift_rs_par_unpack_grp_emit,
+};
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::SIFT_PAR_GROUP_MAX_SUM;
 use crate::shared::plan::par_compute::CParSizes;
@@ -45,6 +47,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 const fn cmp_slot_words(n: u32) -> u64 {
     (n as u64) + 1
@@ -122,9 +125,9 @@ unsafe fn fit_threads(
 }
 pub unsafe fn sift_agg_par_wanted(sp: *const CSiftAggSpec) -> bool {
     unsafe {
-        let mut base: CParShape = core::mem::zeroed();
+        let mut base: CParShape = FromZeros::new_zeroed();
         base.table = (*sp).is_table;
-        let mut sh: CParShape = core::mem::zeroed();
+        let mut sh: CParShape = FromZeros::new_zeroed();
         let mut sz = CParSizes::default();
         let mut st = 0usize;
         shape_of(
@@ -287,7 +290,6 @@ static RUN_OPS: CSiftParOps = CSiftParOps {
     finish: Some(op_fin),
     overflow_drain: Some(op_ovf),
 };
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_par_begin(
     spec: *const CSiftAggSpec,
     g: *mut CSiftAggGroup,
@@ -309,7 +311,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
             let natts = fast_natts(opaque(idx)) as i32;
             let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift agg par scan".as_ptr()))?;
             let p = mcxt_alloc0(cx.cast(), size_of::<CSiftAggParScan>())?.cast::<CSiftAggParScan>();
-            let mut base: CParShape = core::mem::zeroed();
+            let mut base: CParShape = FromZeros::new_zeroed();
             base.table = (*spec).is_table;
             base.leaf_cap = natts;
             base.leaf = mcxt_alloc(cx.cast(), (natts as usize) * size_of::<c_int>())?.cast();
@@ -428,7 +430,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     (*p).pending = palloc(size_of::<u32>() * (items as usize))?.cast();
                     (*p).job_of = palloc(size_of::<u32>() * (items as usize))?.cast();
                     let create_fn = kind.create.unwrap_or_else(|| unreachable!());
-                    let mut err: CSiftErr = core::mem::zeroed();
+                    let mut err: CSiftErr = FromZeros::new_zeroed();
                     (*p).op = c_try(|| {
                         create_fn(p, ar.cast(), sift_pin_win_rows((*p).win), &raw mut err)
                     })?;
@@ -660,16 +662,16 @@ unsafe extern "C" fn grp_fill(
 ) -> bool {
     unsafe {
         let p = &mut *arg.cast::<CSiftAggParScan>();
-        sift_rs_par_grp_fill(
-            p.spec,
-            &raw const p.sh,
-            p.win,
+        sift_rs_par_grp_fill(SiftRsParGrpFillArgs {
+            sp: p.spec,
+            sh: &raw const p.sh,
+            win: p.win,
             lo,
             sc,
             out,
-            p.worker_rows_mut(worker as usize),
+            rows_out: p.worker_rows_mut(worker as usize),
             err,
-        )
+        })
     }
 }
 unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParGroupRow) {
@@ -677,7 +679,7 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
         let p = &mut *arg.cast::<CSiftAggParScan>();
         let (sp, sh) = (&*p.spec, &p.sh);
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = core::mem::zeroed();
+        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = FromZeros::new_zeroed();
         let mut nl = 0u64;
         if sh.nk == 1 && sh.gs.strs == 1 && !sh.gs.has_knulls {
             let mut m = 0usize;
@@ -692,7 +694,7 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
             for j in 0..(sp.naggs as usize) {
                 let a = &*sp.agg.add(j);
                 let dst = &mut *p.acc.add(j);
-                *dst = core::mem::zeroed();
+                *dst = FromZeros::new_zeroed();
                 if a.kind == sift_abi::agg::SAGG_COUNT_STAR {
                     dst.n = (*row).count as i64;
                 } else if a.kind == sift_abi::agg::SAGG_COUNT {
@@ -730,23 +732,23 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
         for j in 0..(sp.naggs as usize) {
             kinds[j] = (*sp.agg.add(j)).kind;
         }
-        nl = sift_rs_par_unpack_grp_emit(
-            sh.nk,
-            sh.gs.strs,
-            sh.gs.has_knulls,
-            sp.naggs,
-            opt_slice(kinds.as_ptr(), sp.naggs.max(0) as usize),
-            sh.gs.float_sums,
-            sh.gs.wide_sums,
-            (*row).key.as_ptr(),
-            opt_slice((*row).str_vals.as_ptr(), sh.nk.max(0) as usize),
-            (*row).count,
-            opt_slice((*row).sum.as_ptr(), sh.nsum.max(0) as usize),
-            sh.nsum,
-            key.as_mut_ptr(),
-            opt_slice_mut(str_in.as_mut_ptr(), sh.nk.max(0) as usize),
-            opt_slice_mut(p.acc, sp.naggs.max(0) as usize),
-        );
+        nl = sift_rs_par_unpack_grp_emit(SiftRsParUnpackGrpEmitArgs {
+            nk: sh.nk,
+            strs_mask: sh.gs.strs,
+            has_knulls: sh.gs.has_knulls,
+            naggs: sp.naggs,
+            agg_kinds: opt_slice(kinds.as_ptr(), sp.naggs.max(0) as usize),
+            float_sums: sh.gs.float_sums,
+            wide_sums: sh.gs.wide_sums,
+            row_keys: (*row).key.as_ptr(),
+            row_strs: opt_slice((*row).str_vals.as_ptr(), sh.nk.max(0) as usize),
+            row_count: (*row).count,
+            row_sums: opt_slice((*row).sum.as_ptr(), sh.nsum.max(0) as usize),
+            nsum: sh.nsum,
+            key_out: key.as_mut_ptr(),
+            str_out: opt_slice_mut(str_in.as_mut_ptr(), sh.nk.max(0) as usize),
+            acc_out: opt_slice_mut(p.acc, sp.naggs.max(0) as usize),
+        });
         sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
     }
 }

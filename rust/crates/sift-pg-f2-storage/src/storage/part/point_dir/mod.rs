@@ -73,7 +73,7 @@ fn col_in_at(rows: &CSiftRows, col: usize) -> &CSiftColIn {
 }
 fn point_eligible(rows: &CSiftRows, col: usize) -> bool {
     unsafe {
-        let (nrows, col1) = (rows.nrows as usize, (col as c_int) + 1);
+        let (nrows, col1) = (rows.nrows as usize, (col as i32) + 1);
         if col1 == rows.time_col
             || col1 == rows.time_cols[0]
             || col1 == rows.time_cols[1]
@@ -186,8 +186,7 @@ fn append_bytes_strinfo(out: *mut c_void, data: &[u8]) -> Result<(), sift_host::
         return Ok(());
     }
     let mut eb = SiftErrBuf::default();
-    let st =
-        unsafe { sift_f2d_strinfo_append_try(out, data.as_ptr(), data.len() as c_int, &mut eb) };
+    let st = unsafe { sift_f2d_strinfo_append_try(out, data.as_ptr(), data.len() as i32, &mut eb) };
     sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
@@ -272,7 +271,7 @@ pub unsafe fn sift_rs_point_dir_build(
         *built_out = false;
         let rr = &*rows.cast::<CSiftRows>();
         let (nrows, ncols) = (rr.nrows, rr.ncols as usize);
-        if nrows < (SIFT_POINT_MIN_ROWS as c_int)
+        if nrows < (SIFT_POINT_MIN_ROWS as i32)
             || ng <= 0
             || (ng as u64) > (1u64 << (32 - SIFT_POINT_ROW_BITS))
         {
@@ -371,7 +370,7 @@ pub unsafe fn sift_rs_point_dir_build(
         append_bytes_strinfo(out, hdr_bytes)?;
         let cols_bytes = kept.len() * core::mem::size_of::<CPointCol>();
         let mut eb = SiftErrBuf::default();
-        let st = sift_f2d_strinfo_append_zeros_try(out, cols_bytes as c_int, &mut eb);
+        let st = sift_f2d_strinfo_append_zeros_try(out, cols_bytes as i32, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
         let gs = slice::from_raw_parts(gstart, (ng as usize) + 1);
         let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];

@@ -3,10 +3,11 @@ use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64, SIFT_SMETA_EM_DAY_MASKS,
     SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE,
     SIFT_SMETA_NATIVE_V3, SIFT_SMETA_OFF64, SIFT_SMETA_PART_ALIGNED, SIFT_SMETA_TOPK_WIDE,
-    SIFT_TOPK_COMPACT_GRANS, SiftEmitC, SiftJoinSrcC, SiftPartContribWriterC, SiftScopeExclFooterC,
-    SiftScopeExclKeyC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC,
-    SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePoolC, SiftScopeSectionC,
-    SiftScopeWriteC, StringInfoDataC, sift_f2a_allocset_exact_create, sift_f2a_bytes_read,
+    SIFT_TOPK_COMPACT_GRANS, SiftEmitC, SiftF2aMergeCallKeysFnArgs, SiftF2aMergeSpecInfoArgs,
+    SiftJoinSrcC, SiftPartContribWriterC, SiftScopeExclFooterC, SiftScopeExclKeyC,
+    SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC,
+    SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePoolC, SiftScopeSectionC, SiftScopeWriteC,
+    StringInfoDataC, sift_f2a_allocset_exact_create, sift_f2a_bytes_read,
     sift_f2a_mcxt_delete_release, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset,
     sift_f2a_mcxt_switch, sift_f2a_merge_call_keys_fn, sift_f2a_merge_call_months_fn,
     sift_f2a_merge_entries_cb, sift_f2a_merge_sec_win_cb, sift_f2a_merge_sliced_ref_cb,
@@ -22,7 +23,9 @@ use crate::f2::cube::emit_stream::{
     sift_rs_f2a_emit_stream_finish,
 };
 use crate::f2::cube::ent_month_read::{sift_rs_f2a_em_merge_sections, sift_rs_f2a_em_nentries};
-use crate::f2::cube::join::{sift_rs_f2a_join_key_stream, sift_rs_f2a_join_rec_copy_stream};
+use crate::f2::cube::join::{
+    SiftRsF2aJoinKeyStreamArgs, sift_rs_f2a_join_key_stream, sift_rs_f2a_join_rec_copy_stream,
+};
 use crate::f2::cube::join_coal::sift_rs_f2a_join_key_has_coalescible;
 use crate::f2::cube::mpost_read::sift_rs_f2a_mpost_merge_sources;
 use crate::f2::cube::pairmap::spm_key_of_res;
@@ -34,12 +37,13 @@ use crate::f2::cube::pool::{
 use crate::f2::cube::{palloc, pfree, set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod serial;
 pub(crate) use serial::{
-    sift_rs_f2a_merge_keys_serial, sift_rs_f2a_scope_merge_key_range, sift_rs_f2a_scope_merge_with,
+    SiftRsF2aScopeMergeKeyRangeArgs, sift_rs_f2a_merge_keys_serial,
+    sift_rs_f2a_scope_merge_key_range, sift_rs_f2a_scope_merge_with,
 };
 const LAYOUT_FLAGS: u32 = SIFT_SMETA_TOPK_WIDE
     | SIFT_SMETA_OFF64

@@ -179,25 +179,44 @@ fn lookup_attnum_in(slot: i16, slots: &[i16], attnums: &[i16]) -> i16 {
     0
 }
 
+#[derive(Debug)]
+pub struct BindDeadLookupAttnumsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    pub key_mask: u32,
+    pub nkeys: usize,
+    pub npay: usize,
+    pub dim_probed: bool,
+    pub scan_parameterized: bool,
+    pub scan_has_limit_one: bool,
+    pub dim_kcol: &'a0 [i16],
+    pub dim_pcol: &'a1 [i16],
+    pub scan_key_slot: &'a2 [i16],
+    pub scan_key_attnum: &'a3 [i16],
+    pub scan_out_slot: &'a4 [i16],
+    pub scan_out_attnum: &'a5 [i16],
+    pub unique_keys: &'a6 [i32],
+    pub bound_key_attnum: &'a7 mut [i16],
+    pub bound_out_attnum: &'a8 mut [i16],
+}
 /// Binds dead-lookup key and payload attribute numbers (`sift_two_bind_dead_lookup_plan`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn bind_dead_lookup_attnums(
-    key_mask: u32,
-    nkeys: usize,
-    npay: usize,
-    dim_probed: bool,
-    scan_parameterized: bool,
-    scan_has_limit_one: bool,
-    dim_kcol: &[i16],
-    dim_pcol: &[i16],
-    scan_key_slot: &[i16],
-    scan_key_attnum: &[i16],
-    scan_out_slot: &[i16],
-    scan_out_attnum: &[i16],
-    unique_keys: &[i32],
-    bound_key_attnum: &mut [i16],
-    bound_out_attnum: &mut [i16],
+    BindDeadLookupAttnumsArgs {
+        key_mask,
+        nkeys,
+        npay,
+        dim_probed,
+        scan_parameterized,
+        scan_has_limit_one,
+        dim_kcol,
+        dim_pcol,
+        scan_key_slot,
+        scan_key_attnum,
+        scan_out_slot,
+        scan_out_attnum,
+        unique_keys,
+        bound_key_attnum,
+        bound_out_attnum,
+    }: BindDeadLookupAttnumsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if nkeys > 31 || key_mask != ((1u32 << (nkeys as u32)) - 1) {
         return false;
@@ -304,19 +323,32 @@ pub fn numeric_f8_tiebreak(fv: f64, cmp: i32) -> f64 {
     }
 }
 
+#[derive(Debug)]
+pub struct TestDimOuterHeaderOkArgs {
+    pub md: i32,
+    pub nmain: i32,
+    pub dim_rels_len: i32,
+    pub mode: u32,
+    pub first_row: bool,
+    pub probed: bool,
+    pub has_on: bool,
+    pub nkeys: i32,
+}
 /// Checks whether an outer dimension `md` meets the header prerequisites for `test_dim_outer_ok`
 /// (`src/agg/unnest/test_dim.c`).
 #[inline]
 #[must_use]
 pub const fn test_dim_outer_header_ok(
-    md: i32,
-    nmain: i32,
-    dim_rels_len: i32,
-    mode: u32,
-    first_row: bool,
-    probed: bool,
-    has_on: bool,
-    nkeys: i32,
+    TestDimOuterHeaderOkArgs {
+        md,
+        nmain,
+        dim_rels_len,
+        mode,
+        first_row,
+        probed,
+        has_on,
+        nkeys,
+    }: TestDimOuterHeaderOkArgs,
 ) -> bool {
     md >= 0
         && md < nmain
@@ -328,19 +360,33 @@ pub const fn test_dim_outer_header_ok(
         && nkeys > 0
 }
 
+#[derive(Debug)]
+pub struct TestDimOuterKeyOkArgs {
+    pub kx: i32,
+    pub kres: i32,
+    pub fsrc: u32,
+    pub fatt: i32,
+    pub fatt_is_json: bool,
+    pub ftype: u32,
+    pub has_relid: bool,
+    pub kvarno: u32,
+    pub kvarno_in_drel: bool,
+}
 /// Checks one key of `mxd` in `test_dim_outer_ok`.
 #[inline]
 #[must_use]
 pub const fn test_dim_outer_key_ok(
-    kx: i32,
-    kres: i32,
-    fsrc: u32,
-    fatt: i32,
-    fatt_is_json: bool,
-    ftype: u32,
-    has_relid: bool,
-    kvarno: u32,
-    kvarno_in_drel: bool,
+    TestDimOuterKeyOkArgs {
+        kx,
+        kres,
+        fsrc,
+        fatt,
+        fatt_is_json,
+        ftype,
+        has_relid,
+        kvarno,
+        kvarno_in_drel,
+    }: TestDimOuterKeyOkArgs,
 ) -> bool {
     kx == 0
         && kres == 0

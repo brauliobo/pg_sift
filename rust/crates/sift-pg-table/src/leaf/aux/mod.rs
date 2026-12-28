@@ -1,5 +1,6 @@
 use crate::common::{CSiftF2ColMap, sift_tbl_f2_pg_log};
 use sift_pg_base::pg::externs::sift_r3_host_now_us;
+use sift_pg_base::zero::FromZeros;
 mod paths;
 use crate::am::ops_upgrade::{CR3MetaPeek, CR3RowState};
 use crate::cd::dir_cov_pg::CSiftExtent;
@@ -25,7 +26,8 @@ use crate::host::{
 };
 pub use crate::leaf::aux::paths::*;
 use crate::leaf::{
-    CSiftF2PgIo, c_op, cd_op, d_op, sift_f2_pg_def_pth_op_try, sift_f2_pg_upg_op_try, tbl_extra,
+    CSiftF2PgIo, SiftF2PgDefPthOpTryArgs, c_op, cd_op, d_op, sift_f2_pg_def_pth_op_try,
+    sift_f2_pg_upg_op_try, tbl_extra,
 };
 use crate::row::orch::read_row_state_inner;
 use crate::types::CSiftColRemap;
@@ -34,7 +36,7 @@ use crate::types::{
     CSiftPartTailView, CSiftPartitionEntry, sift_host_mcxt_register_cb,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::SIFT_COLK_GROUP;
@@ -173,7 +175,7 @@ pub unsafe fn upg_peek_try(
         sift_f2_pg_upg_op_try(2, 0, rel, ptr::null(), ptr::null_mut(), output, eb)
     })?;
     *out = CR3MetaPeek {
-        status: (packed >> 32) as c_int,
+        status: (packed >> 32) as i32,
         major: packed as u16,
     };
     Ok(())
@@ -309,21 +311,21 @@ unsafe fn aux_damage_other_try(msg: *const c_char) -> Result<(), sift_host::Sift
 /* ---- Defaults & Paths host hooks ---- */
 fn rel_natts(rel: *mut HostRel) -> Result<c_int, SiftError> {
     let n = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-        sift_f2_pg_def_pth_op_try(
-            1,
+        sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+            op: 1,
             rel,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            output,
-            ptr::null_mut(),
-            eb,
-        )
+            p0: ptr::null_mut(),
+            p1: ptr::null_mut(),
+            a: 0,
+            b: 0,
+            out0: ptr::null_mut(),
+            out1: ptr::null_mut(),
+            out_u64: output,
+            out_b: ptr::null_mut(),
+            err: eb,
+        })
     })?;
-    Ok(n as c_int)
+    Ok(n as i32)
 }
 pub fn def_natts(rel: *mut HostRel) -> c_int {
     rel_natts(rel).unwrap_or(0)
@@ -380,7 +382,7 @@ pub unsafe fn def_attach_scan_try(
                     ds = sift_defaults_add_dropped(d, a as i16);
                 } else if (f & 2) != 0 && (f & 4) != 0 {
                     let k = (f >> 8) as u32;
-                    let mut dv: CSiftDefaultVal = zeroed();
+                    let mut dv: CSiftDefaultVal = FromZeros::new_zeroed();
                     dv.attnum = a as i16;
                     dv.kind = if k == SIFT_CELL_INT {
                         SIFT_DEFAULT_INT
@@ -389,21 +391,21 @@ pub unsafe fn def_attach_scan_try(
                     } else {
                         SIFT_DEFAULT_STR
                     };
-                    let mut cell: CSiftCell = zeroed();
+                    let mut cell: CSiftCell = FromZeros::new_zeroed();
                     let isnull = sift_pg_base::guard::host_out(false, |output, eb| {
-                        sift_f2_pg_def_pth_op_try(
-                            3,
+                        sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+                            op: 3,
                             rel,
-                            store_p.cast(),
-                            tmp,
+                            p0: store_p.cast(),
+                            p1: tmp,
                             a,
-                            0,
-                            ptr::from_mut(&mut cell).cast(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            output,
-                            eb,
-                        )
+                            b: 0,
+                            out0: ptr::from_mut(&mut cell).cast(),
+                            out1: ptr::null_mut(),
+                            out_u64: ptr::null_mut(),
+                            out_b: output,
+                            err: eb,
+                        })
                     })?;
                     dv.isnull = isnull;
                     if !isnull {
@@ -506,7 +508,7 @@ pub unsafe fn def_build_col_remap_try(
                 {
                     continue;
                 }
-                let mut cell: CSiftCell = zeroed();
+                let mut cell: CSiftCell = FromZeros::new_zeroed();
                 let mut num_d = 0u64;
                 if e.kind == SIFT_DEFAULT_INT {
                     let sc = *m.old_scale.add(lf as usize);
@@ -567,7 +569,7 @@ pub unsafe fn def_build_col_remap_try(
                 }
                 sift_pg_base::guard::free_opt(num_ptr);
             }
-            let none: CSiftSchemaDefaults = zeroed();
+            let none: CSiftSchemaDefaults = FromZeros::new_zeroed();
             let cat = (*tbl_extra(&*store_p))
                 .defaults
                 .cast::<CSiftSchemaDefaults>();
@@ -616,7 +618,7 @@ pub unsafe fn def_build_col_remap_try(
         }
         let mut incomplete = false;
         for c in 0..store.ncols.max(0) as usize {
-            if *m.phys_col.add(c) < 0 && leaf_is_path(store, c as c_int) {
+            if *m.phys_col.add(c) < 0 && leaf_is_path(store, c as i32) {
                 incomplete = true;
                 break;
             }

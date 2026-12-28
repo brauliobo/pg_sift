@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::{
     BlockNo, BlockOwnerKind, BlockState, CommitProof, ExtentRange, Host, RelHandle,

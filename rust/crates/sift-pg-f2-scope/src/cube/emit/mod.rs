@@ -49,11 +49,11 @@ pub(crate) mod sections;
 pub(crate) mod tail;
 pub(crate) use object_out::sift_rs_f2a_emit_l2_root;
 pub(crate) use sections::{
-    sift_emit_end_section, sift_emit_parts, sift_emit_relocate_l1_node,
-    sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_block, sift_rs_f2a_emit_l0_section,
-    sift_rs_f2a_emit_l1_node, sift_rs_f2a_scope_stream_range,
+    SiftRsF2aEmitBlockArgs, SiftRsF2aEmitL1NodeArgs, sift_emit_end_section, sift_emit_parts,
+    sift_emit_relocate_l1_node, sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_block,
+    sift_rs_f2a_emit_l0_section, sift_rs_f2a_emit_l1_node, sift_rs_f2a_scope_stream_range,
 };
-pub(crate) use tail::sift_rs_f2a_emit_tail_sections;
+pub(crate) use tail::{SiftRsF2aEmitTailSectionsArgs, sift_rs_f2a_emit_tail_sections};
 const L0_EMIT_BATCH: usize = 64;
 const L0_UNTIMED_BYTES: usize = 16;
 #[inline]
@@ -275,15 +275,27 @@ pub unsafe fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) 
         in_months == rows
     }
 }
+pub(crate) struct SiftRsF2aScopeWriteMonthsExArgs {
+    pub(crate) blk: *mut StringInfoDataC,
+    pub(crate) months: *const SiftScopeMonthTableC,
+    pub(crate) all_off: u32,
+    pub(crate) all_len: u32,
+    pub(crate) opt: *mut SiftOptWritersC,
+    pub(crate) top2_min_rows: u32,
+    pub(crate) dir_out: *mut u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
-    blk: *mut StringInfoDataC,
-    months: *const SiftScopeMonthTableC,
-    all_off: u32,
-    all_len: u32,
-    opt: *mut SiftOptWritersC,
-    top2_min_rows: u32,
-    dir_out: *mut u32,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScopeWriteMonthsExArgs {
+        blk,
+        months,
+        all_off,
+        all_len,
+        opt,
+        top2_min_rows,
+        dir_out,
+        err,
+    }: SiftRsF2aScopeWriteMonthsExArgs,
 ) -> SiftStatus {
     unsafe {
         let (br, mt) = {
@@ -426,16 +438,16 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
                 );
                 return si_append(blk.cast::<c_void>(), bytes, err);
             }
-            return sift_rs_f2a_scope_write_months_ex(
+            return sift_rs_f2a_scope_write_months_ex(SiftRsF2aScopeWriteMonthsExArgs {
                 blk,
                 months,
-                rr.all_cube_off,
-                rr.all_cube_len,
+                all_off: rr.all_cube_off,
+                all_len: rr.all_cube_len,
                 opt,
                 top2_min_rows,
-                &mut rr.month_dir_off,
+                dir_out: &mut rr.month_dir_off,
                 err,
-            );
+            });
         }
         SiftStatus::Ok
     }

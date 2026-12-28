@@ -1,15 +1,15 @@
 //! Integration tests for `sift-table-f1` safe Rust engines:
 //! `vac_engine`, `gcache_engine`, `promote_gscan_engine`, `scan_engine`,
 //! and `core_gscan_engine`.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_table_f1::core_gscan_engine::{
-    ChainEndAction, F1LoadRegistry, F1XidFinalMemo, LOCK_WAIT_ERROR, SIFT_COL_FORMAT_VERS,
-    SIFT_SEG_VERS, SIFT_TBL_DEL_DELETED, SIFT_TBL_DEL_INPROGRESS, SIFT_TBL_DEL_NONE,
-    SIFT_TBL_DEL_UPDATED, TM_DELETED, TombClaimAction, apply_freeze_groups, build_gscan_src_map,
-    eval_chain_end_step, eval_tomb_claim, gscan_win_bounds, load_row_tid, reader_pick_min_sb_part,
+    ChainEndAction, EvalTombClaimArgs, F1LoadRegistry, F1XidFinalMemo, LOCK_WAIT_ERROR,
+    SIFT_COL_FORMAT_VERS, SIFT_SEG_VERS, SIFT_TBL_DEL_DELETED, SIFT_TBL_DEL_INPROGRESS,
+    SIFT_TBL_DEL_NONE, SIFT_TBL_DEL_UPDATED, TM_DELETED, TombClaimAction, apply_freeze_groups,
+    build_gscan_src_map, eval_chain_end_step, eval_tomb_claim, gscan_win_bounds, load_row_tid,
+    reader_pick_min_sb_part,
 };
 use sift_table_f1::gcache_engine::{
     F1BulkPlan, F1FateMemo, F1GroupCache, F1VerGroup, PromoteCheckOutcome, SIFT_TBL_REC_DEAD,

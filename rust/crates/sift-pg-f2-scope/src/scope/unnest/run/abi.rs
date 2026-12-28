@@ -363,6 +363,7 @@ pub struct CUnRun {
     pub cov_cache_entry: *const CSiftTwoGranCov,
     pub _pad_tail: [u8; 48],
 }
+sift_pg_base::from_zeros!(CUnRun);
 const _: () = {
     assert!(size_of::<CUnCol>() == 104);
     assert!(size_of::<CUnMap>() == 12);
@@ -412,6 +413,7 @@ pub struct CScanKeyData {
     pub sk_func: [u8; 48],
     pub sk_argument: usize,
 }
+sift_pg_base::from_zeros!(CScanKeyData);
 const _: () = {
     assert!(size_of::<CScanKeyData>() == 72);
     assert!(offset_of!(CScanKeyData, sk_argument) == 64);
@@ -534,7 +536,7 @@ pub fn ext_stream(x: &CSiftAggExt, s: usize) -> &CSiftAggXElem {
 pub fn elem_ord_slot(e: &CSiftAggXElem) -> c_int {
     for c in 0..(e.ncols.max(0) as usize) {
         if e.col_leaf[c] == UN_ORD_LEAF {
-            return c as c_int;
+            return c as i32;
         }
     }
     -1
@@ -573,7 +575,7 @@ pub const fn col_is_flag(c: &CSiftAggCol) -> bool {
     c.src == UN_SRC_ATTR
         && c.derive == 0
         && c.attno >= UN_VATT_XFLAG
-        && c.attno < UN_VATT_XFLAG + UN_XTESTS as c_int
+        && c.attno < UN_VATT_XFLAG + UN_XTESTS as i32
 }
 #[inline]
 pub fn xdim_key_is_col(xd: &crate::shared::CSiftAggXDim, k: usize) -> bool {

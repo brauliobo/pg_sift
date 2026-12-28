@@ -1,4 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::manifest::core_ext_vis::CSiftVisF2Guard;
 #[repr(C)]
 struct ProjectionVisibility {
@@ -31,7 +32,7 @@ use crate::scan::fetch_part::{sift_f2_scan_set_plan, sift_f2_scan_skip_parts};
 pub use crate::source::store_plan::*;
 use crate::stats::colstat::{sift_agg_vis_init, sift_agg_vis_trusted};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_SLAB};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -120,8 +121,8 @@ pub unsafe fn sift_r3_pg_host_base_build(
     unsafe {
         let h = &*h_p.cast::<CSiftAggProjHost>();
         let xmin = sift_vis_snap_xmin(h.snap);
-        let mut b = MaybeUninit::<CSiftAggBaseParts>::zeroed();
-        let bp = b.as_mut_ptr();
+        let mut b: CSiftAggBaseParts = FromZeros::new_zeroed();
+        let bp = &raw mut b;
         let mut keys = [0u8; 1816];
         let mut time = [0u8; 40];
         let mut vm = [0u64; 19]; // AggVisMap 152 bytes
@@ -315,7 +316,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
                         return;
                     }
                     *b_ref.part_id.add(bn) = (*e).part_id as u32;
-                    *b_ref.part_seg.add(bn) = i as c_int;
+                    *b_ref.part_seg.add(bn) = i as i32;
                     *b_ref.vis.add(bn) = pv;
                     if !h.live && (*tv).has_col_delta && ((*lp).ext_flags & SIFT_PART_EXT_SLAB) == 0
                     {
@@ -458,7 +459,7 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
         if n == 0 {
             return ptr::null_mut();
         }
-        let mut pbr = SiftF2AsPgReq::sub(1).i(1, n as c_int).p(0, dead);
+        let mut pbr = SiftF2AsPgReq::sub(1).i(1, n as i32).p(0, dead);
         if f2_op_err(5, &mut pbr, err) != SiftStatus::Ok {
             return ptr::null_mut();
         }
@@ -516,7 +517,7 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut c_void, b_p: *mut c_void) 
             }
             for i in 0..s.nleaves.max(0) as usize {
                 let lf = (*s.leaves.add(i)) as usize;
-                *s.row.add(lf) = sift_r3_rs_cell_of_view(&*b.views.add(lf), r as c_int);
+                *s.row.add(lf) = sift_r3_rs_cell_of_view(&*b.views.add(lf), r as i32);
             }
             let pass = sift_proj_preds_pass(h.preds.cast(), h.npreds, s.row)
                 || !sift_proj_preds_decidable(h.preds.cast(), h.npreds, s.row);
@@ -545,8 +546,7 @@ pub unsafe fn sift_r3_pg_host_assert_plan_hydrated(plan: *const c_void, err: &mu
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn f2as_excl_scan_rest(
+struct F2asExclScanRestArgs<'a0> {
     h_p: *const c_void,
     plan: *const c_void,
     skip: *const u64,
@@ -556,7 +556,21 @@ unsafe fn f2as_excl_scan_rest(
     fn_cb: *const c_void,
     arg: *mut c_void,
     is_col: bool,
-    err: &mut SiftErrBuf,
+    err: &'a0 mut SiftErrBuf,
+}
+unsafe fn f2as_excl_scan_rest(
+    F2asExclScanRestArgs {
+        h_p,
+        plan,
+        skip,
+        nskip,
+        leaves,
+        nleaves,
+        fn_cb,
+        arg,
+        is_col,
+        err,
+    }: F2asExclScanRestArgs<'_>,
 ) -> bool {
     unsafe {
         let h = &*h_p.cast::<CSiftAggProjHost>();
@@ -586,7 +600,7 @@ unsafe fn f2as_excl_scan_rest(
             vm_blk: INVALID_BLOCK_NUMBER,
             vm_visible: false,
             _pad1: [0; 3],
-            guard: core::mem::zeroed(),
+            guard: FromZeros::new_zeroed(),
         };
         let rest_cb = cbs_ext().p[1]; // f2as_rest_sink_cb
         if is_col {
@@ -629,7 +643,7 @@ unsafe fn f2as_excl_scan_rest(
             let mut ver = SiftF2AsPgReq::sub(1).p(0, s.vet.as_mut_ptr());
             let _ = f2_op_err(10, &mut ver, err);
         } else {
-            let mut q: crate::proj::host_store::CSiftStoreQuals = core::mem::zeroed();
+            let mut q: crate::proj::host_store::CSiftStoreQuals = FromZeros::new_zeroed();
             let cur_cx = f2_cur_mcxt();
             sift_r3_pg_store_key_preds(h.rel, h.store, h.keys, h.nkeys, cur_cx, &raw mut q, err);
             if crate::common::err_failed(err) {
@@ -638,7 +652,7 @@ unsafe fn f2as_excl_scan_rest(
             }
             let possible: bool = q.possible;
             if possible {
-                let mut o: sift_pg_table::types::CSiftStoreScanOpts = core::mem::zeroed();
+                let mut o: sift_pg_table::types::CSiftStoreScanOpts = FromZeros::new_zeroed();
                 o.rel = h.rel;
                 o.store = h.store;
                 o.snap = h.snap;
@@ -658,34 +672,84 @@ unsafe fn f2as_excl_scan_rest(
         !crate::common::err_failed(err)
     }
 }
-pub unsafe fn sift_r3_pg_host_scan_rest_col(
-    h: *const c_void,
-    plan: *const c_void,
-    skip: *const u64,
-    nskip: c_int,
-    leaves: *const c_int,
-    nleaves: c_int,
-    fn_cb: *const c_void,
-    arg: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> bool {
-    unsafe { f2as_excl_scan_rest(h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, true, err) }
+#[derive(Debug)]
+pub struct SiftR3PgHostScanRestColArgs<'a0> {
+    pub h: *const c_void,
+    pub plan: *const c_void,
+    pub skip: *const u64,
+    pub nskip: c_int,
+    pub leaves: *const c_int,
+    pub nleaves: c_int,
+    pub fn_cb: *const c_void,
+    pub arg: *mut c_void,
+    pub err: &'a0 mut SiftErrBuf,
 }
-pub unsafe fn sift_r3_pg_host_scan_rest_table(
-    h: *const c_void,
-    plan: *const c_void,
-    skip: *const u64,
-    nskip: c_int,
-    leaves: *const c_int,
-    nleaves: c_int,
-    fn_cb: *const c_void,
-    arg: *mut c_void,
-    err: &mut SiftErrBuf,
+pub unsafe fn sift_r3_pg_host_scan_rest_col(
+    SiftR3PgHostScanRestColArgs {
+        h,
+        plan,
+        skip,
+        nskip,
+        leaves,
+        nleaves,
+        fn_cb,
+        arg,
+        err,
+    }: SiftR3PgHostScanRestColArgs<'_>,
 ) -> bool {
     unsafe {
-        f2as_excl_scan_rest(
-            h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, false, err,
-        )
+        f2as_excl_scan_rest(F2asExclScanRestArgs {
+            h_p: h,
+            plan,
+            skip,
+            nskip,
+            leaves,
+            nleaves,
+            fn_cb,
+            arg,
+            is_col: true,
+            err,
+        })
+    }
+}
+#[derive(Debug)]
+pub struct SiftR3PgHostScanRestTableArgs<'a0> {
+    pub h: *const c_void,
+    pub plan: *const c_void,
+    pub skip: *const u64,
+    pub nskip: c_int,
+    pub leaves: *const c_int,
+    pub nleaves: c_int,
+    pub fn_cb: *const c_void,
+    pub arg: *mut c_void,
+    pub err: &'a0 mut SiftErrBuf,
+}
+pub unsafe fn sift_r3_pg_host_scan_rest_table(
+    SiftR3PgHostScanRestTableArgs {
+        h,
+        plan,
+        skip,
+        nskip,
+        leaves,
+        nleaves,
+        fn_cb,
+        arg,
+        err,
+    }: SiftR3PgHostScanRestTableArgs<'_>,
+) -> bool {
+    unsafe {
+        f2as_excl_scan_rest(F2asExclScanRestArgs {
+            h_p: h,
+            plan,
+            skip,
+            nskip,
+            leaves,
+            nleaves,
+            fn_cb,
+            arg,
+            is_col: false,
+            err,
+        })
     }
 }
 unsafe fn check_filter_pair(

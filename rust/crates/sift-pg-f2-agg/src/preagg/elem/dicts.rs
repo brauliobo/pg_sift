@@ -22,7 +22,7 @@ fn find_leaf_in(leaves: &[u16], count: u8, leaf: c_int) -> c_int {
     let n = usize::from(count).min(leaves.len());
     for (i, &l) in leaves[..n].iter().enumerate() {
         if c_int::from(l) == leaf {
-            return i as c_int;
+            return i as i32;
         }
     }
     -1
@@ -56,7 +56,7 @@ unsafe fn make_list_dict(derived: *const c_void, leaf: u16) -> CSiftKeyDict {
     unsafe {
         let pd = sift_derived_list_dict(derived, c_int::from(leaf - SIFT_DERIVED_LEAF_BASE));
         if pd.is_null() {
-            return CSiftKeyDict::zeroed();
+            return CSiftKeyDict::zero();
         }
         let pdr = &*pd;
         CSiftKeyDict {
@@ -120,7 +120,7 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
                 return false;
             }
             let kd = if pd.is_null() {
-                CSiftKeyDict::zeroed()
+                CSiftKeyDict::zero()
             } else {
                 make_key_dict(or, &*pd)
             };
@@ -191,15 +191,28 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftAggPreaggDistCellsOkArgs {
+    pub cd: *const CSiftPreaggCubeDesc,
+    pub gran: *const CSiftPreaggGranPrefix,
+    pub cells: *const u32,
+    pub ncells: u32,
+    pub naggs: c_int,
+    pub dist: *const c_int,
+    pub dist_str: *const bool,
+    pub bin_mask: *const u8,
+}
 pub unsafe fn sift_agg_preagg_dist_cells_ok(
-    cd: *const CSiftPreaggCubeDesc,
-    gran: *const CSiftPreaggGranPrefix,
-    cells: *const u32,
-    ncells: u32,
-    naggs: c_int,
-    dist: *const c_int,
-    dist_str: *const bool,
-    bin_mask: *const u8,
+    SiftAggPreaggDistCellsOkArgs {
+        cd,
+        gran,
+        cells,
+        ncells,
+        naggs,
+        dist,
+        dist_str,
+        bin_mask,
+    }: SiftAggPreaggDistCellsOkArgs,
 ) -> bool {
     unsafe {
         if cd.is_null() || gran.is_null() || naggs <= 0 {
@@ -336,7 +349,7 @@ pub unsafe fn sift_agg_preagg_bind_nullflag_preds(
             *pbr.pred_nf_dim.add(k) = -1;
             *pbr.pred_nf_want.add(k) = 2;
             if nf_dim >= 0 {
-                let imp = sift_f2e_pg_bms_is_member(k as c_int, pbr.implied);
+                let imp = sift_f2e_pg_bms_is_member(k as i32, pbr.implied);
                 let pk = &*preds.add(k);
                 if !imp && is_nullflag_pred(or, cdr, nf_dim as usize, pk) {
                     let want = u8::from(pk.op == SIFT_COL_CMP_NOTNULL);

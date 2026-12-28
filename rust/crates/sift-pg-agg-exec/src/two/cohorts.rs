@@ -303,16 +303,18 @@ unsafe fn cohort_star_shareable(lead: *mut c_void, cand: *mut c_void) -> Result<
         let (ar, ak, ad) = route((*a.spec).route.cast());
         let (br, bk, bd) = route((*b.spec).route.cast());
         Ok(sift_agg_two::cohort_exec::cohort_star_route_shareable(
-            !a.star.is_null(),
-            !b.star.is_null(),
-            (*x).ndims,
-            (*y).ndims,
-            ar,
-            ak,
-            ad,
-            br,
-            bk,
-            bd,
+            sift_agg_two::cohort_exec::CohortStarRouteShareableArgs {
+                lead_has_star: !a.star.is_null(),
+                cand_has_star: !b.star.is_null(),
+                lead_ndims: (*x).ndims,
+                cand_ndims: (*y).ndims,
+                lead_has_route: ar,
+                lead_route_has_keys: ak,
+                lead_route_dim: ad,
+                cand_has_route: br,
+                cand_route_has_keys: bk,
+                cand_route_dim: bd,
+            },
         ) && sift_rs_two_cohort_xdims_match(x, y))
     }
 }
@@ -326,9 +328,8 @@ use self::pg_bms_add as bms_add;
 fn list_free_ptr(list: *mut c_void) -> Result<(), SiftError> {
     pg_list_free(list.cast())
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn make_fin_req(
-    ctx: &CohortCtx,
+struct MakeFinReqArgs<'a0> {
+    ctx: &'a0 CohortCtx,
     sarms: *mut c_void,
     arm: c_int,
     idx: usize,
@@ -338,6 +339,20 @@ unsafe fn make_fin_req(
     handled: bool,
     has_l0: bool,
     used_fallback: bool,
+}
+unsafe fn make_fin_req(
+    MakeFinReqArgs {
+        ctx,
+        sarms,
+        arm,
+        idx,
+        afold,
+        icx,
+        grans0,
+        handled,
+        has_l0,
+        used_fallback,
+    }: MakeFinReqArgs<'_>,
 ) -> CohortFinReq {
     unsafe {
         CohortFinReq {
@@ -353,7 +368,7 @@ unsafe fn make_fin_req(
             cohort_ids: ptr::null_mut(),
             stream_arms: ptr::null_mut(),
             stream_ids: ptr::null_mut(),
-            idx: idx as c_int,
+            idx: idx as i32,
             grans0,
             handled,
             needs_stream: false,
@@ -390,17 +405,19 @@ unsafe fn run_cohorts_inner(
         let mut cohort_sz = vec![0i32; narms_u];
         let ncohorts = c_try(|| {
             crate::two::join_plan::sift_two_partition_cohorts(
-                order.as_ptr(),
-                order.len() as c_int,
-                narms,
-                eligible,
-                ctx.csss,
-                ctx.ists,
-                ctx.has_pair,
-                ctx.pair_a0,
-                ctx.pair_a1,
-                cohort_of.as_mut_ptr(),
-                cohort_sz.as_mut_ptr(),
+                crate::two::join_plan::SiftTwoPartitionCohortsArgs {
+                    order: order.as_ptr(),
+                    nord: order.len() as i32,
+                    narms,
+                    eligible,
+                    csss: ctx.csss,
+                    ists: ctx.ists,
+                    has_pair: ctx.has_pair,
+                    pair_a0: ctx.pair_a0,
+                    pair_a1: ctx.pair_a1,
+                    cohort_of: cohort_of.as_mut_ptr(),
+                    cohort_sz: cohort_sz.as_mut_ptr(),
+                },
             )
         })?
         .max(0) as usize;
@@ -413,7 +430,7 @@ unsafe fn run_cohorts_inner(
             for &oi_arm in order {
                 if oi_arm >= 0
                     && (oi_arm as usize) < narms_u
-                    && cohort_of[oi_arm as usize] == c as c_int
+                    && cohort_of[oi_arm as usize] == c as i32
                 {
                     cohort.push(oi_arm);
                 }
@@ -525,7 +542,7 @@ unsafe fn run_one_cohort(
                 }
                 can = c_try(|| sift_cohort_append(ctx.st, arm, &mut cohort_arms, &mut cohort_ids))?;
             }
-            if can && list_len(cohort_arms) == ncohort as c_int {
+            if can && list_len(cohort_arms) == ncohort as i32 {
                 cohort_stream_ok = true;
                 let tail = state_tail(ctx.st);
                 cov = mcxt_alloc0(tail.gcx, size_of::<CSiftTwoCoverage>())?;
@@ -562,7 +579,7 @@ unsafe fn run_one_cohort(
                 ist_a,
                 css_a,
                 arm,
-                idx: i as c_int,
+                idx: i as i32,
                 pair_a0: ctx.pair_a0,
                 pair_a1: ctx.pair_a1,
                 disj,
@@ -584,7 +601,7 @@ unsafe fn run_one_cohort(
                 arm_star_close_inner(*ctx.ists.add(arm as usize))?;
             }
         } else {
-            let run_res = run_multi(ist0, ctx.estate, sarms_void, ncohort as c_int);
+            let run_res = run_multi(ist0, ctx.estate, sarms_void, ncohort as i32);
             for &arm in cohort[..n_opened].iter().rev() {
                 let _ = arm_star_close_inner(*ctx.ists.add(arm as usize));
             }
@@ -624,18 +641,18 @@ unsafe fn run_one_cohort(
                 if handled_arr[i] && used_fb_arr[i] {
                     set_fallback_reason(ctx.st, c"cohort arm used fallback");
                 }
-                let mut f_req = make_fin_req(
+                let mut f_req = make_fin_req(MakeFinReqArgs {
                     ctx,
-                    sarms_void,
+                    sarms: sarms_void,
                     arm,
-                    i,
-                    afolds[i],
-                    icxs[i],
-                    grans0[i],
-                    handled_arr[i],
-                    has_l0_arr[i],
-                    used_fb_arr[i],
-                );
+                    idx: i,
+                    afold: afolds[i],
+                    icx: icxs[i],
+                    grans0: grans0[i],
+                    handled: handled_arr[i],
+                    has_l0: has_l0_arr[i],
+                    used_fallback: used_fb_arr[i],
+                });
                 f_req.cohort_arms = cohort_arms.cast();
                 f_req.cohort_ids = cohort_ids;
                 f_req.stream_arms = stream_arms;
@@ -654,8 +671,8 @@ unsafe fn run_one_cohort(
                 let _ = sift_rs_two_remap_cov_masks(
                     c.entries,
                     c.nentries,
-                    opt_slice(stream_pos.as_ptr(), (ncohort as c_int) as usize),
-                    ncohort as c_int,
+                    opt_slice(stream_pos.as_ptr(), (ncohort as i32) as usize),
+                    ncohort as i32,
                     nstream,
                     &mut c.all_arms_mask,
                     &mut c.partial_arms,
@@ -668,7 +685,7 @@ unsafe fn run_one_cohort(
                 *fold = sf;
                 let tail = state_tail(ctx.st);
                 tail.preagg_grans += added_grans;
-                tail.stored_preagg_arms += added_stored_arms as c_int;
+                tail.stored_preagg_arms += added_stored_arms as i32;
                 for (i, &arm) in cohort.iter().enumerate() {
                     if handled_arr[i] {
                         *shared_done = bms_add(*shared_done, arm)?;
@@ -709,18 +726,18 @@ unsafe fn run_one_cohort(
                     set_fallback_reason(ctx.st, c"cohort arm bailed in shared run");
                     *shared_bailed = bms_add(*shared_bailed, arm)?;
                 }
-                let mut f_req = make_fin_req(
+                let mut f_req = make_fin_req(MakeFinReqArgs {
                     ctx,
-                    sarms_void,
+                    sarms: sarms_void,
                     arm,
-                    i,
-                    afolds[i],
-                    icxs[i],
-                    grans0[i],
-                    arm_ok,
-                    has_l0_arr[i],
-                    used_fb_arr[i],
-                );
+                    idx: i,
+                    afold: afolds[i],
+                    icx: icxs[i],
+                    grans0: grans0[i],
+                    handled: arm_ok,
+                    has_l0: has_l0_arr[i],
+                    used_fallback: used_fb_arr[i],
+                });
                 f_req.disj = disj;
                 finish_arm(&mut f_req, false)?;
             }
@@ -792,25 +809,46 @@ pub struct CohortFinReq {
     pub used_fallback: bool,
     pub disj: bool,
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftTwoRunPreaggCohortsArgs {
+    pub st: *mut sift_abi::PgCustomScanState,
+    pub estate: *mut sift_abi::PgExecutorState,
+    pub order: *const c_int,
+    pub nord: c_int,
+    pub narms: c_int,
+    pub eligible: *const sift_abi::PgBitmapset,
+    pub subs: *mut *mut c_void,
+    pub csss: *mut *mut c_void,
+    pub ists: *mut *mut c_void,
+    pub plans: *mut c_void,
+    pub has_pair: bool,
+    pub pair_a0: c_int,
+    pub pair_a1: c_int,
+    pub hash: *mut c_void,
+    pub fold_io: *mut *mut c_void,
+    pub shared_done_io: *mut *mut sift_abi::PgBitmapset,
+    pub shared_bailed_io: *mut *mut sift_abi::PgBitmapset,
+}
 pub unsafe fn sift_two_run_preagg_cohorts(
-    st: *mut sift_abi::PgCustomScanState,
-    estate: *mut sift_abi::PgExecutorState,
-    order: *const c_int,
-    nord: c_int,
-    narms: c_int,
-    eligible: *const sift_abi::PgBitmapset,
-    subs: *mut *mut c_void,
-    csss: *mut *mut c_void,
-    ists: *mut *mut c_void,
-    plans: *mut c_void,
-    has_pair: bool,
-    pair_a0: c_int,
-    pair_a1: c_int,
-    hash: *mut c_void,
-    fold_io: *mut *mut c_void,
-    shared_done_io: *mut *mut sift_abi::PgBitmapset,
-    shared_bailed_io: *mut *mut sift_abi::PgBitmapset,
+    SiftTwoRunPreaggCohortsArgs {
+        st,
+        estate,
+        order,
+        nord,
+        narms,
+        eligible,
+        subs,
+        csss,
+        ists,
+        plans,
+        has_pair,
+        pair_a0,
+        pair_a1,
+        hash,
+        fold_io,
+        shared_done_io,
+        shared_bailed_io,
+    }: SiftTwoRunPreaggCohortsArgs,
 ) {
     pg_run_void(|| unsafe {
         let ord_slice = crate::guard::opt_slice(order, nord.max(0) as usize);

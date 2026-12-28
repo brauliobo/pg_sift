@@ -2,10 +2,10 @@ use crate::common::host_out;
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS};
 use crate::guard::opt_slice;
 use crate::store::relocate::{
-    RsShrinkLayout, SPACE_MIN_RUN_BLOCKS, ShiftPiece, ShrinkSeg, load_free_extents,
-    load_shift_pieces, pack_shift_pieces, relocation_leaves_spare, relocation_pick, shift_finish,
-    sift_f1s_dir_snap_chain_segs, sift_f1s_imm_extents_try, sift_f1s_test_shrink_gate_try,
-    sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try,
+    RsShrinkLayout, SPACE_MIN_RUN_BLOCKS, ShiftFinishArgs, ShiftPiece, ShrinkSeg,
+    load_free_extents, load_shift_pieces, pack_shift_pieces, relocation_leaves_spare,
+    relocation_pick, shift_finish, sift_f1s_dir_snap_chain_segs, sift_f1s_imm_extents_try,
+    sift_f1s_test_shrink_gate_try, sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try,
 };
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
 use core::ffi::c_void;
@@ -13,6 +13,11 @@ use core::{ptr, slice};
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
+pub(crate) struct SiftRsF1StoreShrinkArgs {
+    pub(crate) release_out: *mut *mut CSiftExtent,
+    pub(crate) nrelease_out: *mut i32,
+    pub(crate) written_out: *mut u64,
+}
 pub(crate) unsafe fn sift_rs_f1_store_shrink(
     rel: *mut HostRel,
     wt: *mut c_void,
@@ -20,9 +25,11 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
     keep: u32,
     budget: u64,
     entry_new_out: *mut CSiftSegEntry,
-    release_out: *mut *mut CSiftExtent,
-    nrelease_out: *mut i32,
-    written_out: *mut u64,
+    SiftRsF1StoreShrinkArgs {
+        release_out,
+        nrelease_out,
+        written_out,
+    }: SiftRsF1StoreShrinkArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let entry = entry_ptr;
@@ -57,18 +64,18 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
             *written_out = 0;
             return Ok(());
         }
-        let bytes = shift_finish(
+        let bytes = shift_finish(ShiftFinishArgs {
             rel,
             wt,
             entry,
-            &orig_ext,
-            &mut hdrcopy,
-            &mut parts,
+            orig_extents: &orig_ext,
+            hdrcopy: &mut hdrcopy,
+            parts: &mut parts,
             newhdr,
             entry_new_out,
             release_out,
             nrelease_out,
-        )?;
+        })?;
         *written_out = bytes;
         Ok(())
     }

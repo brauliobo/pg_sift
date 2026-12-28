@@ -16,9 +16,11 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_cost::star::dim_cost::{
-    star_dense_est_calc, star_hash_table_bytes, star_min_hash_bytes_calc, star_table_est_calc,
+    StarDenseEstCalcArgs, StarHashTableBytesArgs, star_dense_est_calc, star_hash_table_bytes,
+    star_min_hash_bytes_calc, star_table_est_calc,
 };
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
+use sift_pg_base::zero::FromZeros;
 #[inline]
 const fn ncols_of(sh: &CSiftStarShape) -> usize {
     (sh.nkeys + sh.npay) as usize
@@ -32,17 +34,17 @@ const fn cls_of(sh: &CSiftStarShape, c: usize) -> u32 {
     }
 }
 fn table_bytes(sh: &CSiftStarShape, cap: u32, nrows: u32, arena_cap: u64, ht_cap: u32) -> u64 {
-    star_hash_table_bytes(
-        sh.nkeys as usize,
-        sh.npay as usize,
-        &sh.kcls,
-        &sh.pcls,
-        star_period(sh.mode),
+    star_hash_table_bytes(StarHashTableBytesArgs {
+        nkeys: sh.nkeys as usize,
+        npay: sh.npay as usize,
+        kcls: &sh.kcls,
+        pcls: &sh.pcls,
+        is_period: star_period(sh.mode),
         cap,
         nrows,
         arena_cap,
         ht_cap,
-    )
+    })
 }
 pub unsafe extern "C" fn sift_star_dim_init(
     d_ptr: *mut CSiftStarDim,
@@ -94,17 +96,17 @@ pub unsafe fn sift_star_dense_est(
 ) -> f64 {
     let limit =
         unsafe { sift_host_limit_get(c"lookup_dense_max".as_ptr(), i64::from(u32::MAX / 2)) };
-    star_dense_est_calc(
-        star_dense_shape(sh),
-        sh.npay as usize,
-        &sh.pcls,
-        &sh.pwidth,
-        sh.budget,
-        limit,
+    star_dense_est_calc(StarDenseEstCalcArgs {
+        dense_shape: star_dense_shape(sh),
+        npay: sh.npay as usize,
+        pcls: &sh.pcls,
+        pwidth: &sh.pwidth,
+        budget: sh.budget,
+        dense_max_limit: limit,
         nrows,
         span,
         str_bytes,
-    )
+    })
 }
 fn grow_to(d: &mut CSiftStarDim, cap: u32) {
     unsafe {
@@ -283,9 +285,8 @@ fn leave_dense(d: &mut CSiftStarDim) -> bool {
             d.dense = false;
             return true;
         }
-        let mut h = core::mem::MaybeUninit::<CSiftStarDim>::zeroed();
-        sift_star_dim_init(h.as_mut_ptr(), &d.shape);
-        let mut h = h.assume_init();
+        let mut h: CSiftStarDim = FromZeros::new_zeroed();
+        sift_star_dim_init(&raw mut h, &d.shape);
         h.dense = false;
         let mut cap = 64u32;
         while cap < d.nrows && cap <= u32::MAX / 2 {

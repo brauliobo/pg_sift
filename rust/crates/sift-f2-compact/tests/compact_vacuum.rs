@@ -1,5 +1,6 @@
 use sift_f2_compact::compact_exec::{
-    AdoptDelRec, FilterRowOutcome, bits_dead, classify_filter_row, collect_set_bit_rows,
+    AdoptDelRec, FilterRowOutcome, PlanParCompactionArgs, PlanWriteOutputsArgs,
+    SinkFlushDueShouldFlushArgs, bits_dead, classify_filter_row, collect_set_bit_rows,
     compute_final_flush_levels, compute_granule_ends, group_par_join_buckets, keep_meanwhile_entry,
     keep_unsettled_entry, plan_par_compaction, plan_write_outputs, run_adopt_deletes,
     sink_flush_due_should_flush,
@@ -17,12 +18,12 @@ use sift_f2_compact::vac::orch::SIFT_SLAB_ABSENT;
 use sift_f2_compact::vac::orch::SIFT_SLAB_DUE;
 use sift_f2_compact::vac::orch::SIFT_SLAB_WAITING;
 use sift_f2_compact::vac::orch::VacPartInfo;
-use sift_f2_compact::vac::orch::clean_stamp_matches;
 use sift_f2_compact::vac::orch::eval_flush_note;
 use sift_f2_compact::vac::orch::maint_job_of;
 use sift_f2_compact::vac::orch::maint_later_of;
 use sift_f2_compact::vac::orch::resolve_compact_policy;
-use sift_f2_compact::vac::orch::vac_tail_reloc_decision;
+use sift_f2_compact::vac::orch::{CleanStampMatchesArgs, clean_stamp_matches};
+use sift_f2_compact::vac::orch::{VacTailRelocDecisionArgs, vac_tail_reloc_decision};
 use sift_f2_compact::vac::request::AskedKey;
 use sift_f2_compact::vac::request::INVALID_BLK;
 use sift_f2_compact::vac::request::MaintReqQueue;
@@ -35,11 +36,11 @@ use sift_f2_compact::vac::request::apply_settle_or_seal_parts;
 use sift_f2_compact::vac::request::find_hopeless_light_groups;
 use sift_f2_compact::vac::request::scan_unsealed_parts;
 use sift_f2_compact::vac::request::select_settled_l0_indices;
-use sift_f2_compact::vac::run_exec::eval_lookup_compact_owed;
 use sift_f2_compact::vac::run_exec::merge_vac_run_step;
 use sift_f2_compact::vac::run_exec::run_fold_high_cd;
 use sift_f2_compact::vac::run_exec::run_hand_off;
 use sift_f2_compact::vac::run_exec::scan_clean_maint_entries;
+use sift_f2_compact::vac::run_exec::{EvalLookupCompactOwedArgs, eval_lookup_compact_owed};
 use sift_host::SiftError;
 
 #[test]
@@ -137,16 +138,16 @@ fn compact_exec_bits_filter_plan_par_and_adopt() {
         }
     );
 
-    let wp = plan_write_outputs(
-        &[0, 1],
-        &[10_000, 200_000],
-        &[100, 500],
-        &[5, 0],
-        &[false, false],
-        &[false, false],
-        0,
-        false,
-    );
+    let wp = plan_write_outputs(PlanWriteOutputsArgs {
+        levels: &[0, 1],
+        nbytes: &[10_000, 200_000],
+        nrows: &[100, 500],
+        ndead: &[5, 0],
+        has_remap: &[false, false],
+        unsettled: &[false, false],
+        action: 0,
+        keep_level: false,
+    });
     assert_eq!(wp.out_level, 2);
     assert_eq!(wp.dominant, 1);
     assert!(wp.any_dead);
@@ -158,14 +159,39 @@ fn compact_exec_bits_filter_plan_par_and_adopt() {
 
     assert_eq!(compute_granule_ends(&[10, 25], 35), vec![10, 35]);
 
-    assert!(sink_flush_due_should_flush(
-        1024, 2048, 2048, 512, 0, 1, 100, 8192
-    ));
-    assert!(!sink_flush_due_should_flush(
-        100, 500, 4096, 512, 0, 1, 100, 8192
-    ));
+    assert!(sink_flush_due_should_flush(SinkFlushDueShouldFlushArgs {
+        held: 1024,
+        used: 2048,
+        budget: 2048,
+        least_held: 512,
+        incoming: 0,
+        nsort: 1,
+        largest_rb_n: 100,
+        granule_rows: 8192
+    }));
+    assert!(!sink_flush_due_should_flush(SinkFlushDueShouldFlushArgs {
+        held: 100,
+        used: 500,
+        budget: 4096,
+        least_held: 512,
+        incoming: 0,
+        nsort: 1,
+        largest_rb_n: 100,
+        granule_rows: 8192
+    }));
 
-    let par = plan_par_compaction(100, 4, 4, 8, false, false, true, 1 << 30, 128, 312);
+    let par = plan_par_compaction(PlanParCompactionArgs {
+        total_granules: 100,
+        workers_req: 4,
+        max_par_maint: 4,
+        max_par_workers: 8,
+        blocked: false,
+        cut_splits: false,
+        epoch_kind_is_none: true,
+        max_alloc_size: 1 << 30,
+        part_desc_size: 128,
+        slot_hdr_offset: 312,
+    });
     assert!(par.is_some());
     let buckets = group_par_join_buckets(
         &[100, 200, 300, 400],
@@ -324,23 +350,35 @@ fn vac_orch_and_run_exec_decisions() {
         reusable_blocks: 0,
         cut_at: 0,
     };
-    assert!(clean_stamp_matches(
-        &chk,
-        5,
-        10,
-        1,
-        2,
-        0,
-        1,
-        100,
-        0,
-        0,
-        0,
-        false,
-        INVALID_BLK
-    ));
+    assert!(clean_stamp_matches(CleanStampMatchesArgs {
+        live: &chk,
+        clean_manifest_version: 5,
+        clean_next_gen: 10,
+        clean_scope_dir_gen: 1,
+        clean_tier_dir_gen: 2,
+        clean_state_flags: 0,
+        clean_npartitions: 1,
+        clean_high_water: 100,
+        clean_meta_free: 0,
+        clean_reusable_blocks: 0,
+        clean_hot_cut: 0,
+        clean_has_hot_parts: false,
+        invalid_blk: INVALID_BLK
+    }));
 
-    let (reloc, _skip_cur) = vac_tail_reloc_decision(1, true, 0, 200, 1000, 0.0, 0, 0, 0, false, 0);
+    let (reloc, _skip_cur) = vac_tail_reloc_decision(VacTailRelocDecisionArgs {
+        mode: 1,
+        quarantine_released: true,
+        reclaimed_before: 0,
+        reusable: 200,
+        high_water: 1000,
+        tuples_removed: 0.0,
+        meta_before_dead: 0,
+        cd_written: 0,
+        written: 0,
+        has_l0_count_flag: false,
+        total_l0: 0,
+    });
     assert!(reloc);
 
     let dec = eval_flush_note(2, 4, 2);
@@ -364,9 +402,19 @@ fn vac_orch_and_run_exec_decisions() {
         merge_vac_run_step(SIFT_MSTEP_DONE, SIFT_MSTEP_DEFERRED),
         SIFT_MSTEP_DEFERRED
     );
-    assert!(eval_lookup_compact_owed(
-        true, true, true, false, false, false, 0, false, false, 0, 0
-    ));
+    assert!(eval_lookup_compact_owed(EvalLookupCompactOwedArgs {
+        has_preagg: true,
+        has_list_lookup: true,
+        snapshot_blocked: true,
+        is_autovac: false,
+        is_par_worker: false,
+        mode_is_cleanup: false,
+        vac_par_workers: 0,
+        in_par_mode: false,
+        uses_local_bufs: false,
+        max_par_workers: 0,
+        max_par_maint_workers: 0
+    }));
 
     let mut written = 0u64;
     let mut progress = false;

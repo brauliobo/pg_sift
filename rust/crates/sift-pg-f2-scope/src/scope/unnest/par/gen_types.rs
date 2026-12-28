@@ -6,6 +6,7 @@ use crate::shared::{
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SIFT_STR_NULL, SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_pg_base::zero::FromZeros;
 pub const GROUP_SIGN_BIT: u64 = 1u64 << 63;
 pub const GROUP_NULL_WORD: u64 = u64::MAX;
 pub const SIFT_UNNEST_NONE: u32 = u32::MAX;
@@ -113,7 +114,7 @@ impl UnParWorker {
             dkey_i: vec![vec![0i64; SIFT_VEC_LEN]; SIFT_STAR_MAX_KEYS],
             dkey_valid: [[0u64; SIFT_VEC_WORDS]; SIFT_STAR_MAX_KEYS],
             dkey_s: vec![vec![CSiftStrView::empty(); SIFT_VEC_LEN]; SIFT_STAR_MAX_KEYS],
-            dkey_v: [unsafe { core::mem::zeroed() }; SIFT_STAR_MAX_KEYS],
+            dkey_v: [FromZeros::new_zeroed(); SIFT_STAR_MAX_KEYS],
         }
     }
 }
@@ -142,7 +143,7 @@ pub(crate) fn par_gen_fold(
             p: ptr::null(),
             len: 0,
         }; SIFT_AGG_MAX_KEYS];
-        let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = core::mem::zeroed();
+        let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = FromZeros::new_zeroed();
         let mut nulls = 0u64;
         for i in 0..(sh.nk as usize) {
             let text = ((sh.gs.strs >> i) & 1) != 0;

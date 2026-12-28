@@ -70,18 +70,32 @@ pub unsafe extern "C" fn sift_rs_col_expand_ko_offsets(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsColEvalAttLeavesArgs {
+    pub is_json: bool,
+    pub k: c_int,
+    pub infer_paths: bool,
+    pub paths_unresolved: bool,
+    pub cur_n: c_int,
+    pub max_leaves: c_int,
+    pub has_droppable_present: bool,
+    pub final_k_out: *mut c_int,
+    pub paths_pending_out: *mut bool,
+    pub dropped_out: *mut bool,
+}
 pub unsafe fn sift_rs_col_eval_att_leaves(
-    is_json: bool,
-    k: c_int,
-    infer_paths: bool,
-    paths_unresolved: bool,
-    cur_n: c_int,
-    max_leaves: c_int,
-    has_droppable_present: bool,
-    final_k_out: *mut c_int,
-    paths_pending_out: *mut bool,
-    dropped_out: *mut bool,
+    SiftRsColEvalAttLeavesArgs {
+        is_json,
+        k,
+        infer_paths,
+        paths_unresolved,
+        cur_n,
+        max_leaves,
+        has_droppable_present,
+        final_k_out,
+        paths_pending_out,
+        dropped_out,
+    }: SiftRsColEvalAttLeavesArgs,
 ) -> c_int {
     unsafe {
         match evaluate_rel_att_leaves(
@@ -126,10 +140,10 @@ pub fn sift_rs_col_rekey_matches_any(h0: u32, h1: u32, h2: u32, stored: u32) -> 
 }
 pub unsafe fn sift_rs_col_bpchar_trimmed_len(s: *const c_char, len: c_int) -> c_int {
     let bytes = unsafe { opt_slice(s.cast::<u8>(), len.max(0) as usize) };
-    bpchar_trimmed_len(bytes) as c_int
+    bpchar_trimmed_len(bytes) as i32
 }
 pub fn sift_rs_col_bpchar_pad_spaces(typmod: i32, mb_len: c_int) -> c_int {
-    bpchar_pad_spaces(typmod, mb_len) as c_int
+    bpchar_pad_spaces(typmod, mb_len) as i32
 }
 pub unsafe fn sift_rs_col_conn_rk_auto_or_off(rk: *const c_char) -> bool {
     conn_rk_is_auto_or_off(unsafe { cstr_or_empty(rk) })

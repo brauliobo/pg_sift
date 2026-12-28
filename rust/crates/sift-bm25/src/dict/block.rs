@@ -33,16 +33,29 @@ fn get_v32(data: &[u8]) -> Result<(u32, usize), SiftError> {
         .map_err(|_| corrupt_dict(format!("Dictionary value {v} is past 32 bits.")))
 }
 
+#[derive(Debug)]
+pub struct ValidateDictGeometryArgs {
+    pub dict_off: u64,
+    pub dict_len: u64,
+    pub idx_off: u64,
+    pub idx_len: u64,
+    pub root_off: u64,
+    pub nroot: u32,
+    pub nterms: u64,
+    pub fmt64: bool,
+}
 /// Validates dictionary section geometry on open, returning `nblocks`.
 pub fn validate_dict_geometry(
-    dict_off: u64,
-    dict_len: u64,
-    idx_off: u64,
-    idx_len: u64,
-    root_off: u64,
-    nroot: u32,
-    nterms: u64,
-    fmt64: bool,
+    ValidateDictGeometryArgs {
+        dict_off,
+        dict_len,
+        idx_off,
+        idx_len,
+        root_off,
+        nroot,
+        nterms,
+        fmt64,
+    }: ValidateDictGeometryArgs,
 ) -> Result<u64, SiftError> {
     let ent_sz: u64 = if fmt64 { 24 } else { 16 };
     let nblocks = idx_len / ent_sz;

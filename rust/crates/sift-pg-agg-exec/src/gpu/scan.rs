@@ -129,7 +129,6 @@ pub struct CGpuDriveDiag {
     pub prog_err_sqlstate: u32,
     pub prog_err_msg: *const c_char,
 }
-type StreamEmitFn = unsafe fn(*mut c_void, u32, *const c_void, u32, u32, u64);
 #[derive(Debug)]
 pub struct CGpuScanHostVtbl {
     pub open_plan: unsafe fn(*mut c_void, *mut CGpuPlanView, *mut SiftErrBuf) -> SiftStatus,
@@ -142,21 +141,10 @@ pub struct CGpuScanHostVtbl {
         *mut SiftErrBuf,
     ) -> SiftStatus,
     pub units_rank: unsafe fn(*mut c_void) -> bool,
-    pub emit_unit: unsafe fn(
-        *mut c_void,
-        u32,
-        *mut bool,
-        *mut u32,
-        *mut u32,
-        *mut u32,
-        *mut u32,
-        *mut *const c_char,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
+    pub emit_unit: unsafe fn(super::scan_api::HEmitUnitArgs) -> SiftStatus,
     pub sync_job: unsafe fn(*mut c_void, u32, *const CGpuJobMeta, u32, u8),
     pub job_metrics: unsafe fn(*mut c_void, u32, u32, *mut u64, *mut bool, *mut u64),
-    pub cost_eval:
-        unsafe fn(*mut c_void, u32, bool, f64, f64, f64, f64, f64, u32, *mut f64, *mut f64),
+    pub cost_eval: unsafe fn(super::scan_api::HCostEvalArgs),
     pub open_conn: unsafe fn(
         *mut c_void,
         bool,
@@ -170,22 +158,7 @@ pub struct CGpuScanHostVtbl {
     pub conn_error: unsafe fn(*mut c_void) -> *const c_char,
     pub check_resident:
         unsafe fn(*mut c_void, u64, u32, u32, *mut *const u8, *mut SiftErrBuf) -> SiftStatus,
-    pub run_job_range: unsafe fn(
-        *mut c_void,
-        u32,
-        u32,
-        u32,
-        u64,
-        bool,
-        bool,
-        *mut u32,
-        *mut u32,
-        *mut CSiftVkResult,
-        *mut *const c_char,
-        *mut c_void,
-        StreamEmitFn,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
+    pub run_job_range: unsafe fn(super::scan_api::HRunJobRangeArgs) -> SiftStatus,
     pub fold_group: unsafe fn(
         *mut c_void,
         *const i64,
@@ -379,10 +352,17 @@ impl GpuScanHost<SiftStatus> for CHostAdapter<'_> {
         unsafe {
             let (mut skip, mut g0, mut g1, mut nops, mut npool, mut why) =
                 (false, 0u32, 0u32, 0u32, 0u32, core::ptr::null());
-            let st = (self.vtbl.emit_unit)(
-                self.ctx, unit_idx, &mut skip, &mut g0, &mut g1, &mut nops, &mut npool, &mut why,
-                self.err,
-            );
+            let st = (self.vtbl.emit_unit)(super::scan_api::HEmitUnitArgs {
+                a: self.ctx,
+                idx: unit_idx,
+                skip: &mut skip,
+                g0: &mut g0,
+                g1: &mut g1,
+                nops: &mut nops,
+                npool: &mut npool,
+                why: &mut why,
+                _err: self.err,
+            });
             st.into_result()?;
             Ok(Some((skip, g0, g1, nops, npool, cstr_to_string(why))))
         }
@@ -431,19 +411,19 @@ impl GpuScanHost<SiftStatus> for CHostAdapter<'_> {
     ) -> (f64, f64) {
         let (mut cpu, mut gpu) = (0.0f64, 0.0f64);
         unsafe {
-            (self.vtbl.cost_eval)(
-                self.ctx,
-                which,
+            (self.vtbl.cost_eval)(super::scan_api::HCostEvalArgs {
+                a: self.ctx,
+                w: which,
                 fast,
-                pcie_gbps,
-                cold_share,
+                pcie: pcie_gbps,
+                cold: cold_share,
                 groups,
-                table_words,
-                dist_pairs,
+                tw: table_words,
+                dp: dist_pairs,
                 njobs,
-                &mut cpu,
-                &mut gpu,
-            )
+                cpu: &mut cpu,
+                gpu: &mut gpu,
+            })
         };
         (cpu, gpu)
     }
@@ -509,22 +489,22 @@ impl GpuScanHost<SiftStatus> for CHostAdapter<'_> {
                 cb: on_chunk,
                 _marker: core::marker::PhantomData,
             };
-            let st = (self.vtbl.run_job_range)(
-                self.ctx,
-                which,
+            let st = (self.vtbl.run_job_range)(super::scan_api::HRunJobRangeArgs {
+                a: self.ctx,
+                w: which,
                 g0,
                 gmax,
                 limit,
                 elide,
                 has_take,
-                &mut status,
-                &mut g1,
-                &mut r,
-                &mut why,
-                core::ptr::from_mut(&mut bridge).cast(),
-                stream_emit_trampoline,
-                self.err,
-            );
+                st_out: &mut status,
+                g1_out: &mut g1,
+                r_out: &mut r,
+                why: &mut why,
+                rctx: core::ptr::from_mut(&mut bridge).cast(),
+                emit: stream_emit_trampoline,
+                err: self.err,
+            });
             st.into_result()?;
             let load_why = (!why.is_null()).then(|| cstr_to_string(why));
             Ok((
@@ -654,21 +634,38 @@ pub unsafe fn sift_rs_gpu_drive_agg(
         Err(st) => st,
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsGpuDriveTopnArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub cfg: &'a0 CGpuScanCfg,
+    pub k: u32,
+    pub desc: bool,
+    pub nulls_first: bool,
+    pub prunable: bool,
+    pub translated_why: *const c_char,
+    pub host_ctx: *mut c_void,
+    pub vtbl: &'a1 CGpuScanHostVtbl,
+    pub run_out: *mut CSiftGpuRun,
+    pub diag_out: &'a2 mut CGpuDriveDiag,
+    pub cand_out: &'a3 mut *mut CSiftGpuCand,
+    pub ncand_out: &'a4 mut u32,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_gpu_drive_topn(
-    cfg: &CGpuScanCfg,
-    k: u32,
-    desc: bool,
-    nulls_first: bool,
-    prunable: bool,
-    translated_why: *const c_char,
-    host_ctx: *mut c_void,
-    vtbl: &CGpuScanHostVtbl,
-    run_out: *mut CSiftGpuRun,
-    diag_out: &mut CGpuDriveDiag,
-    cand_out: &mut *mut CSiftGpuCand,
-    ncand_out: &mut u32,
-    err: *mut SiftErrBuf,
+    SiftRsGpuDriveTopnArgs {
+        cfg,
+        k,
+        desc,
+        nulls_first,
+        prunable,
+        translated_why,
+        host_ctx,
+        vtbl,
+        run_out,
+        diag_out,
+        cand_out,
+        ncand_out,
+        err,
+    }: SiftRsGpuDriveTopnArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (scfg, why_opt, vtbl_ref, run_ref, diag_ref) = {

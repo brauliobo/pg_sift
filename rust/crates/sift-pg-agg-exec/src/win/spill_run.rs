@@ -25,8 +25,9 @@ use crate::win::partsort::{
     CSiftWinPsSpec, CSiftWinSpillOut, SIFT_CELL_STATE_VALUE, sift_win_ps_elem_size,
 };
 use crate::win::spill::{
-    sift_rs_win_spill_codec_cmp, sift_rs_win_spill_codec_drop, sift_rs_win_spill_codec_new,
-    sift_rs_win_spill_key_kind, sift_rs_win_spill_value_op, sift_rs_win_spill_value_type,
+    SiftRsWinSpillCodecNewArgs, sift_rs_win_spill_codec_cmp, sift_rs_win_spill_codec_drop,
+    sift_rs_win_spill_codec_new, sift_rs_win_spill_key_kind, sift_rs_win_spill_value_op,
+    sift_rs_win_spill_value_type,
 };
 use crate::win::stream_abi::CWinI128;
 use core::ffi::{c_char, c_int, c_void};
@@ -39,6 +40,7 @@ use sift_agg_exec::win::spill_codec::{INLINE_STR_MAX, WinSpillCodec};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 const KEY_TEXT: u8 = 2;
 const KEY_NUMERIC: u8 = 3;
 const KEY_DATUM: u8 = 4;
@@ -133,7 +135,7 @@ unsafe fn key_datum(t: u32, scale: i16, cell: *const c_char) -> Result<u64, Sift
                 c_try(|| sift_agg_scaled_numeric(w, i32::from(scale)))
             }
             SVEC_STRVIEW => {
-                let mut sv: CSiftStrView = core::mem::zeroed();
+                let mut sv: CSiftStrView = FromZeros::new_zeroed();
                 ptr::copy_nonoverlapping(
                     cell.cast::<u8>(),
                     (&raw mut sv).cast(),
@@ -235,18 +237,18 @@ pub unsafe fn sift_win_spill_begin(
                         *(*sp).kgt.add(k) = tc[3] as u32;
                     }
                 }
-                (*sp).codec = sift_rs_win_spill_codec_new(
-                    (*spec).ncols,
-                    types.as_ptr(),
-                    (*sp).esz.as_ptr(),
-                    (*sp).typbyval.as_ptr(),
-                    (*spec).n_ord,
-                    opt_slice(oslots.as_ptr(), (*spec).n_ord.max(0) as usize),
-                    odesc.as_ptr(),
-                    onf.as_ptr(),
-                    true,
-                    &raw mut (*sp).raw_keys,
-                );
+                (*sp).codec = sift_rs_win_spill_codec_new(SiftRsWinSpillCodecNewArgs {
+                    ncols: (*spec).ncols,
+                    types: types.as_ptr(),
+                    esz: (*sp).esz.as_ptr(),
+                    typbyval: (*sp).typbyval.as_ptr(),
+                    n_ord: (*spec).n_ord,
+                    ord_slots: opt_slice(oslots.as_ptr(), (*spec).n_ord.max(0) as usize),
+                    ord_desc: odesc.as_ptr(),
+                    ord_nulls_first: onf.as_ptr(),
+                    can_raw_keys: true,
+                    raw_keys_out: &raw mut (*sp).raw_keys,
+                });
                 let cp = (*sp).codec;
                 (*sp).codec_own =
                     c_try(|| sift_rs_own(cx.cast(), cp.cast(), sift_rs_win_spill_codec_drop))?;

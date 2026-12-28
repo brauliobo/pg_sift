@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use core::convert::Infallible;
 
 use sift_f2_scope_store::dim_infer::{

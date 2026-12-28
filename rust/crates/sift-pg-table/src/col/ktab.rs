@@ -13,6 +13,7 @@ use sift_abi::col::{
 pub use sift_f1_store::f1_preagg::SIFT_PAGG_MAX_MEAS;
 pub use sift_pg_base::abi::consts::SIFT_COL_MAX_COLS;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 pub use sift_pg_col::host::types::{SIFT_KTAB_MEAS, SiftCHistDimC, SiftW128C};
 use sift_shred::hash::sift_fib64;
 const SIFT_KTAB_MAX_GROUPS: u32 = 16384;
@@ -149,7 +150,7 @@ fn ktab_measures(s: &SiftColSchema, c: usize, meas: &mut [i16; SIFT_KTAB_MEAS]) 
             }
         }
     }
-    n as c_int
+    n as i32
 }
 #[inline]
 fn slot_of(k: i64, mask: u32) -> u32 {
@@ -368,7 +369,7 @@ pub unsafe fn sift_ktab_begin(
                 continue;
             }
             let l = &mut *leaves.add(t.nleaf as usize);
-            l.leaf = c as c_int;
+            l.leaf = c as i32;
             l.nullg = KT_NONE;
             l.nm = ktab_measures(sr, c, &mut l.meas);
             grow_leaf(mcxt, l);
@@ -514,11 +515,11 @@ pub unsafe fn sift_ktab_decode(
         }
         ptr::write_bytes(out, 0, 1);
         let dim = &mut *out;
-        dim.leaf = h.leaf as c_int;
+        dim.leaf = h.leaf as i32;
         dim.ngroups = h.ng;
         dim.has_null = h.nullg != 0;
         dim.minmax = true;
-        dim.nmeas = nm as c_int;
+        dim.nmeas = nm as i32;
         let ng_us = h.ng as usize;
         dim.key = host_alloc(cx, ng_us * 8, 8, false).cast::<i64>();
         dim.count = host_alloc(cx, ng_us * 4, 4, false).cast::<u32>();
@@ -602,18 +603,12 @@ pub unsafe fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHistDimC) -> b
             return false;
         }
         let blob = encode_leaf_blob(l, dr.nmeas);
-        let mut e = core::mem::MaybeUninit::<SiftCHistDimC>::zeroed();
-        let used = sift_ktab_decode(
-            tr.s,
-            blob.as_ptr(),
-            blob.len() as u32,
-            tr.cx,
-            e.as_mut_ptr(),
-        );
+        let mut e: SiftCHistDimC = FromZeros::new_zeroed();
+        let used = sift_ktab_decode(tr.s, blob.as_ptr(), blob.len() as u32, tr.cx, &raw mut e);
         if used as usize != blob.len() {
             return false;
         }
-        let er = e.assume_init();
+        let er = e;
         if er.ngroups != dr.ngroups || er.has_null != dr.has_null {
             return false;
         }

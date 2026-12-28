@@ -16,6 +16,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) const fn col_f8_from_key(key: i64) -> f64 {
     let b = (key as u64) ^ (((key >> 63) as u64) >> 1);
@@ -66,7 +67,7 @@ unsafe fn cube_need(
 }
 unsafe fn hist_of(d: &SiftCHistDimC, leaf_of_col: *const c_int, h: &mut SiftSrcHistC) -> bool {
     unsafe {
-        *h = core::mem::zeroed();
+        *h = FromZeros::new_zeroed();
         h.ngroups = d.ngroups;
         h.has_null = d.has_null;
         h.key = d.key;
@@ -102,14 +103,14 @@ pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int,
     unsafe {
         let uref = &*unit;
         if uref.nsu > 0 {
-            return Ok(uref.nrows as c_int);
+            return Ok(uref.nrows as i32);
         }
         let (mut seg, mut u) = (ptr::null_mut(), 0u32);
         if !sift_col_unit_stored(unit, &mut seg, &mut u) {
             return Ok(-1);
         }
         if unit_exact(unit)? {
-            return Ok(uref.nrows as c_int);
+            return Ok(uref.nrows as i32);
         }
         Ok(unit_net_rows_try(unit)?)
     }
@@ -191,7 +192,7 @@ pub(crate) unsafe fn f1_unit_agg_impl(
         if !ok {
             return Ok(false);
         }
-        *agg = core::mem::zeroed();
+        *agg = FromZeros::new_zeroed();
         agg.nvals = i64::from(a.nvals);
         agg.nnull = i64::from(a.nnull);
         agg.has_nan = (a.zflags & u32::from(SIFT_COLZ_NAN)) != 0;
@@ -217,22 +218,35 @@ pub(crate) unsafe fn f1_unit_agg_impl(
         Ok(true)
     }
 }
+pub(crate) struct F1UnitHistImplArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) unit: *const SiftColUnitC,
+    pub(crate) col: c_int,
+    pub(crate) def: &'a0 SiftColDef,
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) col_of_leaf: *const c_int,
+    pub(crate) leaf_of_col: *const c_int,
+    pub(crate) need: &'a1 SiftSrcRollupNeedC,
+    pub(crate) hdict: &'a2 mut SiftSrcDictC,
+    pub(crate) h: &'a3 mut SiftSrcHistC,
+}
 pub(crate) unsafe fn f1_unit_hist_impl(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    def: &SiftColDef,
-    mcxt: *mut HostMemCtx,
-    col_of_leaf: *const c_int,
-    leaf_of_col: *const c_int,
-    need: &SiftSrcRollupNeedC,
-    hdict: &mut SiftSrcDictC,
-    h: &mut SiftSrcHistC,
+    F1UnitHistImplArgs {
+        unit,
+        col,
+        def,
+        mcxt,
+        col_of_leaf,
+        leaf_of_col,
+        need,
+        hdict,
+        h,
+    }: F1UnitHistImplArgs<'_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut cn = SiftCRollupNeedC::default();
         cube_need(need, col_of_leaf, false, &mut cn);
-        let mut d: SiftCHistDimC = core::mem::zeroed();
-        let mut dict: SiftColDictC = core::mem::zeroed();
+        let mut d: SiftCHistDimC = FromZeros::new_zeroed();
+        let mut dict: SiftColDictC = FromZeros::new_zeroed();
         let mut ok = false;
         sift_rs_col_unit_hist(unit, col, mcxt, &cn, &mut d, &mut dict, &mut ok)?;
         if !ok || !hist_of(&d, leaf_of_col, h) {
@@ -245,44 +259,69 @@ pub(crate) unsafe fn f1_unit_hist_impl(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF1UnitHistArgs {
+    pub(crate) unit: *const SiftColUnitC,
+    pub(crate) col: c_int,
+    pub(crate) def: *const SiftColDef,
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) col_of_leaf: *const c_int,
+    pub(crate) leaf_of_col: *const c_int,
+    pub(crate) need: *const SiftSrcRollupNeedC,
+    pub(crate) hdict: *mut SiftSrcDictC,
+    pub(crate) h: *mut SiftSrcHistC,
+    pub(crate) out: *mut bool,
+}
 pub(crate) unsafe fn sift_rs_f1_unit_hist(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    def: *const SiftColDef,
-    mcxt: *mut HostMemCtx,
-    col_of_leaf: *const c_int,
-    leaf_of_col: *const c_int,
-    need: *const SiftSrcRollupNeedC,
-    hdict: *mut SiftSrcDictC,
-    h: *mut SiftSrcHistC,
-    out: *mut bool,
+    SiftRsF1UnitHistArgs {
+        unit,
+        col,
+        def,
+        mcxt,
+        col_of_leaf,
+        leaf_of_col,
+        need,
+        hdict,
+        h,
+        out,
+    }: SiftRsF1UnitHistArgs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let r = f1_unit_hist_impl(
+        let r = f1_unit_hist_impl(F1UnitHistImplArgs {
             unit,
             col,
-            &*def,
+            def: &*def,
             mcxt,
             col_of_leaf,
             leaf_of_col,
-            &*need,
-            &mut *hdict,
-            &mut *h,
-        )?;
+            need: &*need,
+            hdict: &mut *hdict,
+            h: &mut *h,
+        })?;
         *out = r;
         Ok(())
     }
 }
+pub(crate) struct F1UnitRollupImplArgs<'a0> {
+    pub(crate) unit: *const SiftColUnitC,
+    pub(crate) list: c_int,
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) col_of_leaf: *const c_int,
+    pub(crate) leaf_of_col: *const c_int,
+    pub(crate) need: *const SiftSrcRollupNeedC,
+    pub(crate) rdict: *mut SiftSrcDictC,
+    pub(crate) r: &'a0 mut SiftSrcRollupC,
+}
 pub(crate) unsafe fn f1_unit_rollup_impl(
-    unit: *const SiftColUnitC,
-    list: c_int,
-    mcxt: *mut HostMemCtx,
-    col_of_leaf: *const c_int,
-    leaf_of_col: *const c_int,
-    need: *const SiftSrcRollupNeedC,
-    rdict: *mut SiftSrcDictC,
-    r: &mut SiftSrcRollupC,
+    F1UnitRollupImplArgs {
+        unit,
+        list,
+        mcxt,
+        col_of_leaf,
+        leaf_of_col,
+        need,
+        rdict,
+        r,
+    }: F1UnitRollupImplArgs<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut cn = SiftCRollupNeedC::default();
@@ -292,14 +331,14 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
             cube_need(&*need, col_of_leaf, true, &mut cn);
             &cn as *const SiftCRollupNeedC
         };
-        let mut c: SiftCRollupC = core::mem::zeroed();
-        let mut dict: [SiftColDictC; SIFT_SRC_MAX_RDIMS] = core::mem::zeroed();
+        let mut c: SiftCRollupC = FromZeros::new_zeroed();
+        let mut dict: [SiftColDictC; SIFT_SRC_MAX_RDIMS] = FromZeros::new_zeroed();
         let mut ok = false;
         sift_rs_col_unit_rollup(unit, list, mcxt, cn_ptr, &mut c, dict.as_mut_ptr(), &mut ok)?;
         if !ok {
             return Ok(false);
         }
-        *r = core::mem::zeroed();
+        *r = FromZeros::new_zeroed();
         r.ntuples = c.ntuples;
         r.ndims = c.ndims;
         r.count = c.count;
@@ -338,6 +377,11 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
         Ok(true)
     }
 }
+pub(crate) struct SiftRsF1UnitRollupArgs {
+    pub(crate) rdict: *mut SiftSrcDictC,
+    pub(crate) r: *mut SiftSrcRollupC,
+    pub(crate) out: *mut bool,
+}
 pub(crate) unsafe fn sift_rs_f1_unit_rollup(
     unit: *const SiftColUnitC,
     list: c_int,
@@ -345,12 +389,10 @@ pub(crate) unsafe fn sift_rs_f1_unit_rollup(
     col_of_leaf: *const c_int,
     leaf_of_col: *const c_int,
     need: *const SiftSrcRollupNeedC,
-    rdict: *mut SiftSrcDictC,
-    r: *mut SiftSrcRollupC,
-    out: *mut bool,
+    SiftRsF1UnitRollupArgs { rdict, r, out }: SiftRsF1UnitRollupArgs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ok = f1_unit_rollup_impl(
+        let ok = f1_unit_rollup_impl(F1UnitRollupImplArgs {
             unit,
             list,
             mcxt,
@@ -358,8 +400,8 @@ pub(crate) unsafe fn sift_rs_f1_unit_rollup(
             leaf_of_col,
             need,
             rdict,
-            &mut *r,
-        )?;
+            r: &mut *r,
+        })?;
         *out = ok;
         Ok(())
     }

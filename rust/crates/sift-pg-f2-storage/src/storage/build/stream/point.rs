@@ -1,5 +1,6 @@
 use crate::storage::build::stream::*;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 fn stream_skip_finish_impl(
     w: &CStreamWriterPtr,
     aux: *const c_void,
@@ -35,7 +36,7 @@ fn stream_skip_finish_impl(
             + (nstreams as u64) * (core::mem::size_of::<CSkipColDesc>() as u64);
         let meta = maxalign_u64(((ng as u64) + 1) * 4 + (ng as u64));
         let mut desc = vec![CSkipColDesc::default(); nstreams as usize];
-        let mut body = core::mem::zeroed::<CPartBuf>();
+        let mut body = <CPartBuf as FromZeros>::new_zeroed();
         let mut auto_used = 0u64;
         let mut kept = 0usize;
         let mut eb = SiftErrBuf::default();
@@ -117,7 +118,7 @@ fn stream_skip_finish_impl(
             &h,
             desc.as_ptr(),
             nstreams,
-            kept as c_int,
+            kept as i32,
             &mut body
         ))?;
         Ok(true)
@@ -140,7 +141,7 @@ fn point_stream_free_col(w: &CStreamWriterPtr, pc: &mut CPointStreamCol) {
 fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
     unsafe {
         let max_pt_cols =
-            sift_host_limit_get(c"point_cols".as_ptr(), SIFT_POINT_MAX_COLS as i64) as c_int;
+            sift_host_limit_get(c"point_cols".as_ptr(), SIFT_POINT_MAX_COLS as i64) as i32;
         *w.point_inited() = true;
         if !w.want_point() {
             return;
@@ -152,7 +153,7 @@ fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
                 break;
             }
             let col = &*gcols.add(c);
-            let ci = c as c_int;
+            let ci = c as i32;
             if ci + 1 == f.spec.time_col
                 || ci + 1 == f.spec.time_cols[0]
                 || ci + 1 == f.spec.time_cols[1]
@@ -202,7 +203,7 @@ fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
                 n: 0,
                 cap: 0,
             };
-            *w.npt_cols() = (idx + 1) as c_int;
+            *w.npt_cols() = (idx + 1) as i32;
         }
     }
 }
@@ -340,7 +341,7 @@ fn stream_point_finish_impl(
         let hsz = core::mem::size_of::<CPointHdr>();
         let csz = core::mem::size_of::<CPointCol>();
         sb_append_raw(out, (&raw const hdr).cast::<u8>(), hsz)?;
-        host_result!(sift_f2d_gran_sb_spaces(out, (nkeep * csz) as c_int))?;
+        host_result!(sift_f2d_gran_sb_spaces(out, (nkeep * csz) as i32))?;
         let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];
         for k in 0..nkeep {
             let pc = &mut *kept[k];

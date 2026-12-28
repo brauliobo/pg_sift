@@ -56,6 +56,7 @@ pub struct CAdaptivePipeline {
     pub reorders: u32,
     pub io_cold: bool,
 }
+sift_pg_base::from_zeros!(CAdaptivePipeline);
 #[inline]
 fn ewma(cur: f64, x: f64) -> f64 {
     cur + SIFT_APIPE_EWMA_ALPHA * (x - cur)

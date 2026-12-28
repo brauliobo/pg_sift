@@ -5,13 +5,14 @@ pub(crate) use crate::leaf::grp_compact::{
     sift_rs_group_compact_flush as group_compact_flush,
 };
 pub(crate) use crate::win::partsort_exec::sift_win_partsort_open;
-use core::ffi::c_int;
 use sift_host::SiftError;
 pub unsafe fn group_reset_state(g: *mut CSiftAggGroup, mode: u32) -> Result<(), SiftError> {
-    unsafe { crate::spill::group::native_group_reset_state(g, mode as c_int) }
+    unsafe { crate::spill::group::native_group_reset_state(g, mode as i32) }
 }
 pub(crate) use crate::group::dist::group_dist_dict_drain;
-pub(crate) use crate::group::dist_fused::group_dist_fused_merge_batch;
+pub(crate) use crate::group::dist_fused::{
+    GroupDistFusedMergeBatchArgs, group_dist_fused_merge_batch,
+};
 pub(crate) use crate::group::dist_ops::{
     group_dist_add, group_dist_add_dkey, group_dist_count, group_dist_gflat_flush,
 };

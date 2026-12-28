@@ -132,7 +132,7 @@ impl PostwHost for PwHost {
             .sw_write_spool
             .ok_or_else(|| SiftError::invariant("missing sw_write_spool"))?;
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, slot as c_int, false, &mut eb) };
+        let st = unsafe { cb(self.ctx, slot as i32, false, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
@@ -144,7 +144,7 @@ impl PostwHost for PwHost {
             .sw_write_spool
             .ok_or_else(|| SiftError::invariant("missing sw_write_spool"))?;
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, slot as c_int, true, &mut eb) };
+        let st = unsafe { cb(self.ctx, slot as i32, true, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
@@ -186,7 +186,7 @@ impl PostwHost for PwHost {
             .spool_open_slot
             .ok_or_else(|| SiftError::invariant("missing spool_open_slot"))?;
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, slot as c_int, &mut eb) };
+        let st = unsafe { cb(self.ctx, slot as i32, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
@@ -198,7 +198,7 @@ impl PostwHost for PwHost {
             .spool_write
             .ok_or_else(|| SiftError::invariant("missing spool_write"))?;
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, slot as c_int, data.as_ptr(), data.len(), &mut eb) };
+        let st = unsafe { cb(self.ctx, slot as i32, data.as_ptr(), data.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
@@ -206,7 +206,7 @@ impl PostwHost for PwHost {
     }
     fn spool_close(&mut self, slot: SpoolSlot) {
         if let Some(cb) = self.ops.spool_close {
-            unsafe { cb(self.ctx, slot as c_int) };
+            unsafe { cb(self.ctx, slot as i32) };
         }
     }
     fn spool_finish_cleanup(&mut self) {
@@ -376,16 +376,30 @@ pub fn sift_rs_pw_set_opt(w: &mut RsPostw, which: c_int, val: u64) {
         _ => {}
     }
 }
+#[derive(Debug)]
+pub struct SiftRsPwAddArgs<'a0, 'a1, 'a2, 'a3> {
+    pub w: *mut RsPostw,
+    pub ctx: *mut c_void,
+    pub ops: &'a0 SiftPostwHostOps,
+    pub keys: &'a1 [u64],
+    pub tf: &'a2 [u8],
+    pub dl: &'a3 [u16],
+    pub n: c_int,
+    pub pos: *const u8,
+    pub poslen: *const u32,
+}
 pub unsafe fn sift_rs_pw_add(
-    w: *mut RsPostw,
-    ctx: *mut c_void,
-    ops: &SiftPostwHostOps,
-    keys: &[u64],
-    tf: &[u8],
-    dl: &[u16],
-    n: c_int,
-    pos: *const u8,
-    poslen: *const u32,
+    SiftRsPwAddArgs {
+        w,
+        ctx,
+        ops,
+        keys,
+        tf,
+        dl,
+        n,
+        pos,
+        poslen,
+    }: SiftRsPwAddArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nu = n.max(0) as usize;

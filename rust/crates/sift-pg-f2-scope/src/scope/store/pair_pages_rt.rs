@@ -6,7 +6,7 @@ use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_invariant_fail, sift_pg_mcxt_create,
 };
 use super::spool::ScopeSpool;
-use super::v3_rt::sift_pg_v3_load_pairs;
+use super::v3_rt::{SiftPgV3LoadPairsArgs, sift_pg_v3_load_pairs};
 use crate::c::sift_host_alloc;
 use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_ordinal, sift_spm_first_multi};
@@ -23,6 +23,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 const F2B_FAN: usize = 128;
 const F2B_LVL: usize = 5;
 const F2B_PCC: usize = 8;
@@ -44,6 +45,7 @@ pub struct CPairRef {
     pub packed: bool,
     pub first_multi: i64,
 }
+sift_pg_base::from_zeros!(CPairRef);
 /// Exact C ABI mirror of `SiftScopePairProbe` (104 bytes; 120 under `testing`).
 #[repr(C)]
 pub(crate) struct CPairProbe {
@@ -145,7 +147,7 @@ pub(crate) unsafe fn sift_f2s_pair_share(
     pg: *mut c_void,
 ) -> CPairRef {
     unsafe {
-        let mut r: CPairRef = core::mem::zeroed();
+        let mut r: CPairRef = FromZeros::new_zeroed();
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_pair_share(pm.cast(), pg, (&raw mut r).cast(), eb)
         });
@@ -229,9 +231,14 @@ unsafe fn prcb(
         }
     }
 }
-unsafe fn read_cached_elem<T: Copy>(p: *mut PPages, col: *mut PCol, blk: u64, idx: usize) -> T {
+unsafe fn read_cached_elem<T: Copy + FromZeros>(
+    p: *mut PPages,
+    col: *mut PCol,
+    blk: u64,
+    idx: usize,
+) -> T {
     unsafe {
-        let mut val: T = core::mem::zeroed();
+        let mut val: T = FromZeros::new_zeroed();
         pg_global::call(|eb| match prcb(p, col, blk, eb) {
             Ok(b) => {
                 val = *(*b).raw.as_ptr().cast::<T>().add(idx);
@@ -542,7 +549,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_share_run(
             let ms = ks.add(pm.nkeys as usize);
             let of = ms.add(pm.nmembers as usize).cast::<u64>();
             let or = of.add(pm.nmembers as usize + 1).cast::<u32>();
-            let mut r: CPairRef = core::mem::zeroed();
+            let mut r: CPairRef = FromZeros::new_zeroed();
             r.nkeys = pm.nkeys;
             r.nmembers = pm.nmembers;
             r.npairs = pm.npairs;
@@ -780,16 +787,16 @@ pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
             err
         ));
         let mut pm = ptr::null_mut();
-        crate::try_status!(sift_pg_v3_load_pairs(
+        crate::try_status!(sift_pg_v3_load_pairs(SiftPgV3LoadPairsArgs {
             heap,
-            ix.cast(),
-            sc,
+            rel: ix.cast(),
+            cfg: sc,
             snap,
             km,
-            true,
-            &mut pm,
+            build_mode: true,
+            out: &mut pm,
             err
-        ));
+        }));
         {
             (*pm).from_btree = leads;
             #[cfg(feature = "testing")]

@@ -83,26 +83,42 @@ pub fn record_replay_fence(
     true
 }
 
+#[derive(Debug)]
+pub struct EvaluateStructHeadDrainArgs<'a0, 'a1> {
+    pub root: &'a0 FsmRootPage,
+    pub head_page: &'a1 FsmListPage,
+    pub head_blk: BlockNo,
+    pub limit: usize,
+    pub oldest_reader_epoch: u64,
+    pub replayed_lsn: u64,
+    pub root_lsn: u64,
+    pub drain_tail: bool,
+    pub f24_ext_write_allowed: bool,
+    pub format_version: u16,
+    pub meta_format_minor: u16,
+    pub meta_compat_flags: u64,
+}
 /// Evaluates the exact `reclaim_head` decision on a structural queue head page.
 ///
 /// Mirrors `struct_queue.c:reclaim_head()` including:
 /// - Standby replay fencing (`record_replay_fence`)
 /// - Bit-51 (`SIFT_F24_FSM_STRUCT_HEAD`) activation check even when freshly fenced
 /// - Partial head offset advance (`pad += n`) vs legacy in-place compaction (`memmove`)
-#[allow(clippy::too_many_arguments)]
 pub fn evaluate_struct_head_drain(
-    root: &FsmRootPage,
-    head_page: &FsmListPage,
-    head_blk: BlockNo,
-    limit: usize,
-    oldest_reader_epoch: u64,
-    replayed_lsn: u64,
-    root_lsn: u64,
-    drain_tail: bool,
-    f24_ext_write_allowed: bool,
-    format_version: u16,
-    meta_format_minor: u16,
-    meta_compat_flags: u64,
+    EvaluateStructHeadDrainArgs {
+        root,
+        head_page,
+        head_blk,
+        limit,
+        oldest_reader_epoch,
+        replayed_lsn,
+        root_lsn,
+        drain_tail,
+        f24_ext_write_allowed,
+        format_version,
+        meta_format_minor,
+        meta_compat_flags,
+    }: EvaluateStructHeadDrainArgs<'_, '_>,
 ) -> StructQueueDrainDecision {
     if !BlockNo::new(root.struct_queue.head).is_valid() {
         return StructQueueDrainDecision::Empty;

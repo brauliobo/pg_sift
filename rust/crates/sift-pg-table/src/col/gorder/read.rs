@@ -4,7 +4,7 @@ use crate::col::gorder::seek::{
     SiftCGOrdDirC, SiftCGOrdGrpC,
 };
 use crate::col::ktab::SIFT_COL_MAX_COLS;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::align::align8_u64;
 use sift_abi::varint::unzigzag;
@@ -310,7 +310,7 @@ pub unsafe fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftCGOrdHdrC) -
             crows: w[5],
             ngroups: if grouped { w[6] } else { 0 },
             gcol: if grouped {
-                (w[7] & 0xFFFF) as c_int - 1
+                (w[7] & 0xFFFF) as i32 - 1
             } else {
                 -1
             },
@@ -572,15 +572,28 @@ unsafe fn seek_open_keys(
         at <= klen
     }
 }
+#[derive(Debug)]
+pub struct SiftCgordSeekOpenArgs {
+    pub s: *mut SiftCGOrdSeekC,
+    pub kb: *const u8,
+    pub klen: u32,
+    pub ab: *const u8,
+    pub alen: u32,
+    pub pad: u32,
+    pub m: u32,
+    pub first: i64,
+}
 pub unsafe fn sift_cgord_seek_open(
-    s: *mut SiftCGOrdSeekC,
-    kb: *const u8,
-    klen: u32,
-    ab: *const u8,
-    alen: u32,
-    pad: u32,
-    m: u32,
-    first: i64,
+    SiftCgordSeekOpenArgs {
+        s,
+        kb,
+        klen,
+        ab,
+        alen,
+        pad,
+        m,
+        first,
+    }: SiftCgordSeekOpenArgs,
 ) -> bool {
     unsafe {
         if s.is_null() || ab.is_null() {

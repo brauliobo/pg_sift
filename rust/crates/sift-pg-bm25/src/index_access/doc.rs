@@ -62,7 +62,7 @@ pub(crate) fn keys_doc_impl(
             let mut total_len = nkey - 1;
             for k in 0..nkey {
                 if !nulls[k] {
-                    (doc_key_to_text_rs(keys, k as c_int, vals[k], &mut cols[k]))?;
+                    (doc_key_to_text_rs(keys, k as i32, vals[k], &mut cols[k]))?;
                     let (mut p, mut l) = (ptr::null(), 0);
                     bm25a_text_slice(cols[k], &mut p, &mut l);
                     total_len += l.max(0) as usize;
@@ -85,7 +85,7 @@ pub(crate) fn keys_doc_impl(
                 ));
             }
             let doc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                bm25a_cstring_to_text_try(ptr::null(), total_len as c_int, output, eb)
+                bm25a_cstring_to_text_try(ptr::null(), total_len as i32, output, eb)
             })?;
             let (mut dst_ptr, mut _dst_len) = (ptr::null(), 0);
             bm25a_text_slice(doc, &mut dst_ptr, &mut _dst_len);
@@ -137,21 +137,33 @@ pub(crate) fn keys_unique_impl(
                 h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1);
                 continue;
             }
-            let next_h = (bm25a_doc_hash_col_try(keys, k as c_int, vals[k], h))?;
+            let next_h = (bm25a_doc_hash_col_try(keys, k as i32, vals[k], h))?;
             h = next_h;
         }
         Ok(Some(h))
     }
 }
-fn analyze_and_emit(
+struct AnalyzeAndEmitArgs<'a0, 'a1, 'a2> {
     an: *mut c_void,
     tp: *const u8,
     tl: c_int,
     ukey: Option<u64>,
     terms_out: *mut *mut SiftTermFreq,
-    nterms_out: &mut c_int,
-    dl_out: &mut u32,
-    len_out: &mut c_int,
+    nterms_out: &'a0 mut c_int,
+    dl_out: &'a1 mut u32,
+    len_out: &'a2 mut c_int,
+}
+fn analyze_and_emit(
+    AnalyzeAndEmitArgs {
+        an,
+        tp,
+        tl,
+        ukey,
+        terms_out,
+        nterms_out,
+        dl_out,
+        len_out,
+    }: AnalyzeAndEmitArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut terms, mut dl, mut nterms) = (ptr::null_mut(), 0u32, 0);
@@ -166,15 +178,27 @@ fn analyze_and_emit(
         Ok(())
     }
 }
+pub(crate) struct RowTermsImplArgs<'a0, 'a1, 'a2> {
+    pub(crate) an: *mut c_void,
+    pub(crate) keys: *mut c_void,
+    pub(crate) values: *const u64,
+    pub(crate) isnull: *const bool,
+    pub(crate) terms_out: *mut *mut SiftTermFreq,
+    pub(crate) nterms_out: &'a0 mut c_int,
+    pub(crate) dl_out: &'a1 mut u32,
+    pub(crate) len_out: &'a2 mut c_int,
+}
 pub(crate) fn row_terms_impl(
-    an: *mut c_void,
-    keys: *mut c_void,
-    values: *const u64,
-    isnull: *const bool,
-    terms_out: *mut *mut SiftTermFreq,
-    nterms_out: &mut c_int,
-    dl_out: &mut u32,
-    len_out: &mut c_int,
+    RowTermsImplArgs {
+        an,
+        keys,
+        values,
+        isnull,
+        terms_out,
+        nterms_out,
+        dl_out,
+        len_out,
+    }: RowTermsImplArgs<'_, '_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let cur_cx = bm25a_mcxt_current();
@@ -185,16 +209,16 @@ pub(crate) fn row_terms_impl(
         let (mut tp, mut tl) = (ptr::null(), 0);
         bm25a_text_slice(t, &mut tp, &mut tl);
         let ukey = keys_unique_impl(keys, values, isnull)?;
-        analyze_and_emit(
+        analyze_and_emit(AnalyzeAndEmitArgs {
             an,
             tp,
             tl,
             ukey,
             terms_out,
-            &mut *(nterms_out),
-            &mut *(dl_out),
-            &mut *(len_out),
-        )?;
+            nterms_out: &mut *(nterms_out),
+            dl_out: &mut *(dl_out),
+            len_out: &mut *(len_out),
+        })?;
         Ok(true)
     }
 }
@@ -248,7 +272,7 @@ pub(crate) fn attr_array_set_impl(
         let dst = opt_slice_mut(raw.cast::<i64>(), u);
         dst.copy_from_slice(&vals[..u]);
         *out_set = raw.cast::<i64>();
-        Ok(u as c_int)
+        Ok(u as i32)
     }
 }
 pub(crate) fn build_attr_layout(
@@ -301,27 +325,29 @@ unsafe extern "C" fn attr_fetch_cb(
                 n,
                 h.ncols,
                 h.attnos.as_ptr(),
-                h.types.as_ptr(),
-                h.intlike.as_ptr(),
-                vals,
-                state,
-                &mut eb,
+                Bm25aAttrFetchHeapTryArgs {
+                    types: h.types.as_ptr(),
+                    intlike: h.intlike.as_ptr(),
+                    vals,
+                    state,
+                    err: &mut eb,
+                },
             )
         } else {
-            bm25a_attr_fetch_table_try(
-                h.heap,
-                h.slot,
+            bm25a_attr_fetch_table_try(Bm25aAttrFetchTableTryArgs {
+                heap: h.heap,
+                slot: h.slot,
                 blk,
                 offs,
                 n,
-                h.ncols,
-                h.attnos.as_ptr(),
-                h.types.as_ptr(),
-                h.intlike.as_ptr(),
+                ncols: h.ncols,
+                attnos: h.attnos.as_ptr(),
+                types: h.types.as_ptr(),
+                intlike: h.intlike.as_ptr(),
                 vals,
                 state,
-                &mut eb,
-            )
+                err: &mut eb,
+            })
         };
         if st != SiftStatus::Ok {
             crate::host::pg_raise_err(st, &eb);
@@ -539,16 +565,16 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
             check_interrupts()?;
             if bytes >= limit {
                 let _added = sift_pg_base::guard::host_out(0usize, |output, eb| {
-                    bm25a_doctext_window_store_try(
+                    bm25a_doctext_window_store_try(Bm25aDoctextWindowStoreTryArgs {
                         dt,
-                        doc_idx,
-                        true,
-                        ptr::null_mut(),
-                        0,
-                        false,
-                        output,
-                        eb,
-                    )
+                        idx: doc_idx,
+                        unread: true,
+                        text_ptr: ptr::null_mut(),
+                        ukey: 0,
+                        has_ukey: false,
+                        bytes_out: output,
+                        err: eb,
+                    })
                 })?;
                 continue;
             }
@@ -556,16 +582,16 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
             doctext_snapshot(dt, &mut st)?;
             if !doctext_fetch(dt, &mut st, blk, off)? {
                 let _added = sift_pg_base::guard::host_out(0usize, |output, eb| {
-                    bm25a_doctext_window_store_try(
+                    bm25a_doctext_window_store_try(Bm25aDoctextWindowStoreTryArgs {
                         dt,
-                        doc_idx,
-                        false,
-                        ptr::null_mut(),
-                        0,
-                        false,
-                        output,
-                        eb,
-                    )
+                        idx: doc_idx,
+                        unread: false,
+                        text_ptr: ptr::null_mut(),
+                        ukey: 0,
+                        has_ukey: false,
+                        bytes_out: output,
+                        err: eb,
+                    })
                 })?;
                 continue;
             }
@@ -585,16 +611,16 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
                 Ok((t, u))
             })?;
             let added = sift_pg_base::guard::host_out(0usize, |output, eb| {
-                bm25a_doctext_window_store_try(
+                bm25a_doctext_window_store_try(Bm25aDoctextWindowStoreTryArgs {
                     dt,
-                    doc_idx,
-                    false,
-                    t,
-                    ukey_opt.unwrap_or(0),
-                    ukey_opt.is_some(),
-                    output,
-                    eb,
-                )
+                    idx: doc_idx,
+                    unread: false,
+                    text_ptr: t,
+                    ukey: ukey_opt.unwrap_or(0),
+                    has_ukey: ukey_opt.is_some(),
+                    bytes_out: output,
+                    err: eb,
+                })
             })?;
             bytes += added;
         }
@@ -642,16 +668,16 @@ fn doctext_terms_impl(
                 }
                 let (mut tp, mut tl) = (ptr::null(), 0);
                 bm25a_text_slice(t, &mut tp, &mut tl);
-                analyze_and_emit(
+                analyze_and_emit(AnalyzeAndEmitArgs {
                     an,
                     tp,
                     tl,
-                    has_ukey.then_some(ukey),
+                    ukey: has_ukey.then_some(ukey),
                     terms_out,
-                    &mut *(nterms_out),
-                    &mut *(dl_out),
-                    &mut *(len_out),
-                )?;
+                    nterms_out: &mut *(nterms_out),
+                    dl_out: &mut *(dl_out),
+                    len_out: &mut *(len_out),
+                })?;
                 return Ok(true);
             }
         }
@@ -671,16 +697,16 @@ fn doctext_terms_impl(
             &mut an,
         ))?;
         with_mcxt(pt_cx, || {
-            row_terms_impl(
+            row_terms_impl(RowTermsImplArgs {
                 an,
                 keys,
-                values.as_ptr(),
-                isnull.as_ptr(),
+                values: values.as_ptr(),
+                isnull: isnull.as_ptr(),
                 terms_out,
                 nterms_out,
                 dl_out,
                 len_out,
-            )
+            })
         })
     }
 }

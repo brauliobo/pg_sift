@@ -8,7 +8,7 @@ use crate::seg::core::{
 };
 use crate::seg::zone_prune::zone_arrays_impl;
 use crate::seg::{SiftColSegmentC, seg_corrupt};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -22,7 +22,18 @@ pub unsafe fn sift_rs_cseg_decode_unit(
     freeze: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { decode_unit_impl(seg, u, dst, want, ptr::null(), 0, freeze, arg) }
+    unsafe {
+        decode_unit_impl(DecodeUnitImplArgs {
+            seg,
+            u,
+            dst,
+            want,
+            rows: ptr::null(),
+            m: 0,
+            freeze,
+            arg,
+        })
+    }
 }
 unsafe fn mark_dead_and_check(
     seg: *mut SiftColSegmentC,
@@ -35,7 +46,7 @@ unsafe fn mark_dead_and_check(
             seg,
             sbidx,
             dead.as_ptr(),
-            dead.len() as c_int
+            dead.len() as i32
         ))?;
         crate::pg::error::check_interrupts()
     }
@@ -60,16 +71,16 @@ unsafe fn walk_live_key_units(
         let nsb = (*seg).nsb;
         for u in 0..nsb {
             let mut v = SiftCUnitViewC::default();
-            let nl = unit_live_rows(
+            let nl = unit_live_rows(UnitLiveRowsArgs {
                 seg,
                 u,
-                kslice,
+                keys: kslice,
                 idx,
-                rows.as_mut_ptr(),
-                at.as_mut_ptr(),
-                live.as_mut_ptr(),
-                &mut v,
-            )?;
+                rows: rows.as_mut_ptr(),
+                at: at.as_mut_ptr(),
+                live: live.as_mut_ptr(),
+                v: &mut v,
+            })?;
             if nl == 0 {
                 continue;
             }
@@ -96,7 +107,7 @@ pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
                     if stale {
                         break;
                     }
-                    let z = &*zone_arrays_impl(seg, c as c_int)?;
+                    let z = &*zone_arrays_impl(seg, c as i32)?;
                     if !z.any_ovf
                         || (*z.flags.add(u as usize) & SIFT_COLZ_OVERFLOW) == 0
                         || !unit_dirty_impl(seg, u)?
@@ -104,16 +115,16 @@ pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
                         continue;
                     }
                     if !decoded {
-                        decode_unit_impl(
+                        decode_unit_impl(DecodeUnitImplArgs {
                             seg,
                             u,
-                            live,
-                            ptr::null(),
-                            ptr::null(),
-                            0,
-                            ptr::null(),
-                            ptr::null_mut(),
-                        )?;
+                            dst: live,
+                            want: ptr::null(),
+                            rows: ptr::null(),
+                            m: 0,
+                            freeze: ptr::null(),
+                            arg: ptr::null_mut(),
+                        })?;
                         decoded = true;
                     }
                     let col = &*(*live).col.add(c);
@@ -153,22 +164,22 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
                 let r = &*s.sbdir.add(u as usize);
                 let mut flagged = false;
                 for c in 0..ncols {
-                    let z = &*zone_arrays_impl(seg, c as c_int)?;
+                    let z = &*zone_arrays_impl(seg, c as i32)?;
                     flagged |= z.any_ovf && (*z.flags.add(u as usize) & SIFT_COLZ_OVERFLOW) != 0;
                 }
                 if !flagged {
                     continue;
                 }
-                decode_unit_impl(
+                decode_unit_impl(DecodeUnitImplArgs {
                     seg,
                     u,
-                    b,
-                    ptr::null(),
-                    ptr::null(),
-                    0,
-                    ptr::null(),
-                    ptr::null_mut(),
-                )?;
+                    dst: b,
+                    want: ptr::null(),
+                    rows: ptr::null(),
+                    m: 0,
+                    freeze: ptr::null(),
+                    arg: ptr::null_mut(),
+                })?;
                 crate::leaf::segment_callbacks::mem_assert_within(&mut mt)?;
                 cseg_live_impl(seg, u, live.as_mut_ptr())?;
                 let br = &*b;
@@ -278,7 +289,7 @@ pub(crate) unsafe fn sift_rs_cseg_clear_rows(
                 seg,
                 sbidx,
                 dead.as_ptr(),
-                dead.len() as c_int
+                dead.len() as i32
             ))?;
         }
         *out = dead.len() as i64;

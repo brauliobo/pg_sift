@@ -194,14 +194,14 @@ impl PlanHooks for PgPlanHooks<'_> {
                 self.rel,
                 self.part_id,
                 ptrs.as_ptr(),
-                ptrs.len() as c_int,
+                ptrs.len() as i32,
                 output,
                 eb,
             )
         })
     }
     fn l0_due(&self, count: u32, bytes: u64, settled: u64, crowded: bool, threshold: u32) -> bool {
-        sift_compact_l0_due(count as c_int, bytes, settled, crowded, threshold as c_int)
+        sift_compact_l0_due(count as i32, bytes, settled, crowded, threshold as i32)
     }
     fn l1_due(&self, count: u32) -> bool {
         sift_compact_l1_due(count)
@@ -244,7 +244,7 @@ fn export_groups_to_pg(
             let cg = CCompactGroup {
                 gens: gens_ptr,
                 output_bytes: g.output_bytes,
-                n: g.gens.len() as c_int,
+                n: g.gens.len() as i32,
                 join: g.join,
                 drain_l1: g.drain_l1,
                 keep_level: g.keep_level,
@@ -253,7 +253,7 @@ fn export_groups_to_pg(
             raw.add(idx).write(cg);
         }
         if !ngroups.is_null() {
-            ngroups.write(groups.len() as c_int);
+            ngroups.write(groups.len() as i32);
         }
         Ok(raw)
     }
@@ -271,23 +271,34 @@ pub(crate) unsafe fn sift_rs_compact_candidates(
         let cands = compact_candidates(&mparts, pct);
         let raw = pg_alloc_cur(cands.len().max(1) * size_of::<u64>(), false)?.cast::<u64>();
         sift_pg_base::guard::write_slice(raw, cands.as_ref());
-        n_out.write(cands.len() as c_int);
+        n_out.write(cands.len() as i32);
         out_ptr.write(raw);
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsCompactPlanGroupsArgs<'a0> {
+    pub(crate) parts: &'a0 [SiftPartDesc],
+    pub(crate) before: *const SiftPartDesc,
+    pub(crate) nbefore: c_int,
+    pub(crate) has_before: bool,
+    pub(crate) budget: u64,
+    pub(crate) cut: *const CCompactCut,
+    pub(crate) chain: *const CCompactChain,
+    pub(crate) ngroups: *mut c_int,
+    pub(crate) out_ptr: *mut *mut CCompactGroup,
+}
 pub(crate) unsafe fn sift_rs_compact_plan_groups(
-    parts: &[SiftPartDesc],
-
-    before: *const SiftPartDesc,
-    nbefore: c_int,
-    has_before: bool,
-    budget: u64,
-    cut: *const CCompactCut,
-    chain: *const CCompactChain,
-    ngroups: *mut c_int,
-    out_ptr: *mut *mut CCompactGroup,
+    SiftRsCompactPlanGroupsArgs {
+        parts,
+        before,
+        nbefore,
+        has_before,
+        budget,
+        cut,
+        chain,
+        ngroups,
+        out_ptr,
+    }: SiftRsCompactPlanGroupsArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let parts_s = parts;

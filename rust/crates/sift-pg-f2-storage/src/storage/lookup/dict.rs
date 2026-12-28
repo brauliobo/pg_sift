@@ -4,16 +4,30 @@ use sift_f2_part::lookup::dict::{
     BtreePrefixScore, btree_last_distinct_key, collect_granule_prefetch_fks, lookup_hdr_attrs_mask,
     score_lookup_btree,
 };
+#[derive(Debug)]
+pub struct SiftRsLookupCollectPrefetchFksArgs {
+    pub fks: *const i64,
+    pub fk_nulls: *const bool,
+    pub has_flag: bool,
+    pub flag_nulls: *const bool,
+    pub flag_tags: *const u8,
+    pub selected: *const bool,
+    pub nrows: c_int,
+    pub out_fks: *mut i64,
+    pub out_n: *mut c_int,
+}
 pub unsafe fn sift_rs_lookup_collect_prefetch_fks(
-    fks: *const i64,
-    fk_nulls: *const bool,
-    has_flag: bool,
-    flag_nulls: *const bool,
-    flag_tags: *const u8,
-    selected: *const bool,
-    nrows: c_int,
-    out_fks: *mut i64,
-    out_n: *mut c_int,
+    SiftRsLookupCollectPrefetchFksArgs {
+        fks,
+        fk_nulls,
+        has_flag,
+        flag_nulls,
+        flag_tags,
+        selected,
+        nrows,
+        out_fks,
+        out_n,
+    }: SiftRsLookupCollectPrefetchFksArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nr = usize::try_from(nrows).unwrap_or(0);
@@ -28,7 +42,7 @@ pub unsafe fn sift_rs_lookup_collect_prefetch_fks(
         let collected = collect_granule_prefetch_fks(fsl, fnl, has_flag, fl_nl, fl_tg, sel);
         let cnt = collected.len().min(dst.len());
         dst[..cnt].copy_from_slice(&collected[..cnt]);
-        out_n.write(cnt as c_int);
+        out_n.write(cnt as i32);
         Ok(())
     }
 }

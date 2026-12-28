@@ -18,16 +18,29 @@ use sift_f2_tier::cache_engine::{
 };
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::{SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2, TierRefTail};
+pub(crate) struct SiftRsTierCacheReadBatchArgs {
+    pub(crate) c: *mut CSiftTierCache,
+    pub(crate) be: *mut CTierBackend,
+    pub(crate) key: *const c_char,
+    pub(crate) ref_p: *const SiftTierPartRefC,
+    pub(crate) reqs: *const CTierReadReq,
+    pub(crate) nreqs: c_int,
+    pub(crate) stage: *mut CTierReadStage,
+    pub(crate) tier_err: *mut SiftTierErrC,
+    pub(crate) rc_out: *mut c_int,
+}
 pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
-    c: *mut CSiftTierCache,
-    be: *mut CTierBackend,
-    key: *const c_char,
-    ref_p: *const SiftTierPartRefC,
-    reqs: *const CTierReadReq,
-    nreqs: c_int,
-    stage: *mut CTierReadStage,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
+    SiftRsTierCacheReadBatchArgs {
+        c,
+        be,
+        key,
+        ref_p,
+        reqs,
+        nreqs,
+        stage,
+        tier_err,
+        rc_out,
+    }: SiftRsTierCacheReadBatchArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_tier_phase_visit(PHASE_READ_BATCH);

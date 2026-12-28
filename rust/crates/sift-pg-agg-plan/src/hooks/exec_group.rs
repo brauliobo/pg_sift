@@ -7,7 +7,9 @@ pub use sift_pg_agg_exec::compat::execution_kernels::group_dist_ops::group_dist_
 pub use sift_pg_agg_exec::compat::execution_kernels::group_dist_ops::sift_rs_group_dist_finish;
 pub use sift_pg_agg_exec::compat::execution_kernels::group_dist_ops::sift_rs_group_dist_group_rows;
 pub use sift_pg_agg_exec::compat::execution_kernels::group_dist_tiered::sift_ht_ext_ptr;
-pub use sift_pg_agg_exec::compat::execution_kernels::group_rows::sift_rs_group_rows_split;
+pub use sift_pg_agg_exec::compat::execution_kernels::group_rows::{
+    SiftRsGroupRowsSplitArgs, sift_rs_group_rows_split,
+};
 pub use sift_pg_agg_exec::compat::execution_kernels::group_rows_replay::sift_rs_group_rows_drain;
 pub use sift_pg_agg_exec::compat::execution_kernels::group_rows_replay::sift_rs_group_rows_free;
 pub use sift_pg_agg_exec::compat::execution_kernels::group_rows_replay::sift_rs_group_rows_held_next;

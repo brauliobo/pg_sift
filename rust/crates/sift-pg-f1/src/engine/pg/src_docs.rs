@@ -14,8 +14,9 @@ use crate::root::scan_sample_exports::{
     sift_rs_eng_filter_json_types, sift_rs_eng_scatter_json_tag,
 };
 use crate::store_run::member::{
-    sift_f1_datum_int, sift_f1_member_poison, sift_f1_num_match, sift_f1_num_match_payload,
-    sift_f1_put_f8_int, sift_rs_f1_member_doc, sift_rs_f1_member_raise,
+    SiftF1PutF8IntArgs, SiftRsF1MemberDocArgs, sift_f1_datum_int, sift_f1_member_poison,
+    sift_f1_num_match, sift_f1_num_match_payload, sift_f1_put_f8_int, sift_rs_f1_member_doc,
+    sift_rs_f1_member_raise,
 };
 use crate::store_run::{sift_f1_att_expr, sift_f1_att_heap_column};
 use core::ffi::{c_int, c_void};
@@ -362,7 +363,7 @@ fn exception_member(s: &mut SiftF1SrcC, i: usize, tag: u64) -> Result<*const c_v
 }
 #[inline]
 fn exception_type(s: &SiftF1SrcC, i: usize) -> u32 {
-    if s.r#in.col[i].r#type == SVEC_STRVIEW as c_int {
+    if s.r#in.col[i].r#type == SVEC_STRVIEW as i32 {
         TEXTOID
     } else {
         s.r#in.col[i].typid
@@ -383,7 +384,7 @@ unsafe fn put_exception(
         let typid = exception_type(s, i);
         let mlen = varlena_size(m);
         let col = &s.r#in.col[i];
-        if col.r#type == SVEC_I64 as c_int && !col.jint && !col.jsonb_cast && typid == INT8OID {
+        if col.r#type == SVEC_I64 as i32 && !col.jint && !col.jsonb_cast && typid == INT8OID {
             let mut out_v = 0i64;
             if crate::col::shred::exports::sift_rs_shred_held_int(m.cast(), mlen, &mut out_v) > 0 {
                 *s.data[i].cast::<i64>().add(r) = out_v;
@@ -398,16 +399,16 @@ unsafe fn put_exception(
         };
         let rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: typid, u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx, p3: ptr::from_mut(&mut v), b0: false, b1: col.jsonb_cast).try_run()?;
         let x = rr.i32s_3;
-        let raises = x == JSON_EXTRACT_RAISES as c_int;
+        let raises = x == JSON_EXTRACT_RAISES as i32;
         *s.raises[i].add(r >> 6) |= u64::from(raises) << (r & 63);
         s.has_raises |= raises;
         if x != JSON_EXTRACT_VALUE {
             return Ok(());
         }
         {
-            if col.r#type == SVEC_F64 as c_int {
+            if col.r#type == SVEC_F64 as i32 {
                 *s.data[i].cast::<f64>().add(r) = f64::from_bits(v.value as u64);
-            } else if col.r#type == SVEC_I64 as c_int {
+            } else if col.r#type == SVEC_I64 as i32 {
                 *s.data[i].cast::<i64>().add(r) = sift_f1_datum_int(typid, v.value);
             } else {
                 *s.data[i].cast::<SiftStrViewC>().add(r) =
@@ -450,17 +451,17 @@ pub unsafe extern "C" fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, 
         let (idx, nu) = (i as usize, n as usize);
         *s.data[idx].cast::<i64>().add(nu) = 0;
         if s.r#in.col[idx].jsonb_cast {
-            sift_f1_put_f8_int(
-                s.r#in.col[idx].typid,
+            sift_f1_put_f8_int(SiftF1PutF8IntArgs {
+                typid: s.r#in.col[idx].typid,
                 f,
-                n as u32,
-                s.data[idx].cast(),
-                s.valid[idx],
-                s.unheld[idx],
-                &mut s.has_unheld[idx],
-                s.raises[idx],
-                &mut s.has_raises,
-            );
+                n: n as u32,
+                data: s.data[idx].cast(),
+                valid: s.valid[idx],
+                unheld: s.unheld[idx],
+                has_unheld: &mut s.has_unheld[idx],
+                raises: s.raises[idx],
+                has_raises: &mut s.has_raises,
+            });
         } else {
             *s.unheld[idx].add(nu >> 6) |= 1u64 << (nu & 63);
             s.has_unheld[idx] = true;
@@ -543,7 +544,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                                 s.tag[r], s.r#in.indexoid
                             )));
                         }
-                        if s.r#in.col[i].r#type == SVEC_F64 as c_int {
+                        if s.r#in.col[i].r#type == SVEC_F64 as i32 {
                             let fv = if (*s.col_leaf[i]).typid == FLOAT4OID {
                                 f4_datum_wide(d as u64)
                             } else {
@@ -586,16 +587,16 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                 }
                 let mut ok_doc = false;
                 if !isnull {
-                    sift_rs_f1_member_doc(
-                        s.col_mem[i],
+                    sift_rs_f1_member_doc(SiftRsF1MemberDocArgs {
+                        m: s.col_mem[i],
                         doc,
-                        s.batch_cx,
-                        s.data[i],
-                        r as u32,
-                        s.raises[i],
-                        &mut s.has_raises,
-                        &mut ok_doc,
-                    )?;
+                        cx: s.batch_cx,
+                        data: s.data[i],
+                        n: r as u32,
+                        raises: s.raises[i],
+                        has_raises: &mut s.has_raises,
+                        out: &mut ok_doc,
+                    })?;
                 }
                 if ok_doc {
                     *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);

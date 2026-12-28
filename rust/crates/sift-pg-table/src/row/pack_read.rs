@@ -129,16 +129,30 @@ pub unsafe fn sift_rs_row_pack_validate_head(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsRowPackDecodeBlockArgs<'a0, 'a1, 'a2> {
+    pub ncols: c_int,
+    pub cols_bytes: *const u8,
+    pub entry: &'a0 SiftRowPackBlockEntryV2C,
+    pub v2: bool,
+    pub data_off: u64,
+    pub sec_len: u64,
+    pub payload: *const u8,
+    pub out_blk: &'a1 mut *mut SiftRowPackBlkC,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_row_pack_decode_block(
-    ncols: c_int,
-    cols_bytes: *const u8,
-    entry: &SiftRowPackBlockEntryV2C,
-    v2: bool,
-    data_off: u64,
-    sec_len: u64,
-    payload: *const u8,
-    out_blk: &mut *mut SiftRowPackBlkC,
-    err: &mut SiftErrBuf,
+    SiftRsRowPackDecodeBlockArgs {
+        ncols,
+        cols_bytes,
+        entry,
+        v2,
+        data_off,
+        sec_len,
+        payload,
+        out_blk,
+        err,
+    }: SiftRsRowPackDecodeBlockArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *out_blk = ptr::null_mut();

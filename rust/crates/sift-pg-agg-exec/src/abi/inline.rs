@@ -458,7 +458,7 @@ pub unsafe fn sift_agg_elem_ord_slot(el: *const c_void) -> c_int {
         let e = &*el.cast::<crate::abi::spec::CSiftAggXElem>();
         for c in 0..(e.ncols.max(0) as usize) {
             if e.col_leaf[c] == SIFT_AGG_ORD_LEAF {
-                return c as c_int;
+                return c as i32;
             }
         }
         -1

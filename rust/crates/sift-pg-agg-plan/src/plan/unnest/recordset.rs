@@ -1,9 +1,10 @@
 use crate::hooks::{
-    agg_class_of_oid, make_strview, sift_agg_elem_fn_oid, sift_agg_elem_late,
-    sift_col_numeric_key_exact, sift_gather_width,
+    SiftRsUnRecfnLayoutArgs, sift_rs_un_numeric_f8_needs_tiebreak, sift_rs_un_numeric_f8_tiebreak,
+    sift_rs_un_recfn_layout,
 };
 use crate::hooks::{
-    sift_rs_un_numeric_f8_needs_tiebreak, sift_rs_un_numeric_f8_tiebreak, sift_rs_un_recfn_layout,
+    agg_class_of_oid, make_strview, sift_agg_elem_fn_oid, sift_agg_elem_late,
+    sift_col_numeric_key_exact, sift_gather_width,
 };
 use crate::hooks::{sift_rs_un_recfn_cast_fn, sift_rs_un_recfn_col_type};
 use crate::plan::abi::unnest::{
@@ -120,16 +121,16 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
             let mut kind_slot: c_int = -1;
             let mut desc_natts: c_int = 0;
             let mut has_late = false;
-            sift_rs_un_recfn_layout(
-                e.r#fn,
-                e.ncols,
+            sift_rs_un_recfn_layout(SiftRsUnRecfnLayoutArgs {
+                fn_kind: e.r#fn,
+                ncols: e.ncols,
                 ord_slot,
-                e.col_type.as_ptr(),
-                e.col_kind.as_ptr(),
-                &mut kind_slot,
-                &mut desc_natts,
-                &mut has_late,
-            );
+                col_types: e.col_type.as_ptr(),
+                col_kinds: e.col_kind.as_ptr(),
+                kind_slot_out: &mut kind_slot,
+                desc_natts_out: &mut desc_natts,
+                has_late_out: &mut has_late,
+            });
             let mut ar = requests::RecordFunction::default();
             ar.i32s[0] = 0;
             ar.i32s[1] = desc_natts;
@@ -178,7 +179,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     dr.u64s[0] = (txt) as usize as u64;
                     let det = dr.execute()?;
                     *rv.mkey.add(c as usize) = det.arg0.cast();
-                    *rv.mkeylen.add(c as usize) = det.u32s[0] as c_int;
+                    *rv.mkeylen.add(c as usize) = det.u32s[0] as i32;
                 } else {
                     let typ = if e.col_kind[c as usize] {
                         JSONBOID
@@ -204,7 +205,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     *rv.typbyval.add(ci) = bv;
                 }
                 *rv.present.add(ci) = e.col_kind[ci];
-                if sift_agg_elem_late(e_ptr, ci as c_int) {
+                if sift_agg_elem_late(e_ptr, ci as i32) {
                     let mut ir = requests::RecordFunction::default();
                     ir.i32s[0] = 2;
                     ir.i32s[1] = ci as i32;
@@ -422,7 +423,7 @@ unsafe fn recfn_next_inner(
                     if nout.i32s[1] == JBV_BINARY && (nout.u32s[0] & 1) != 0 {
                         let cont = nout.arg1;
                         for c in 0..ncols {
-                            if c as c_int != ord_slot && *rv.r#type.add(c) == TEXTOID {
+                            if c as i32 != ord_slot && *rv.r#type.add(c) == TEXTOID {
                                 let mut kr = requests::JsonValue::default();
                                 kr.i32s[0] = 3;
                                 kr.i32s[1] = *rv.mkeylen.add(c);
@@ -539,7 +540,7 @@ unsafe fn recfn_next_inner(
                     }
                     let mut dc = 0usize;
                     for c in 0..ncols {
-                        if c as c_int == ord_slot {
+                        if c as i32 == ord_slot {
                             continue;
                         }
                         let is_pres = *rv.present.add(c);
@@ -625,15 +626,27 @@ fn json_cast_error(
     r.u64s[0] = value;
     Ok(r.execute()?.arg0)
 }
-unsafe fn put_cstr_cast(
+struct PutCstrCastArgs<'a0, 'a1> {
     f: *mut c_void,
-    rv: &RecFnView,
+    rv: &'a0 RecFnView,
     c: usize,
     k: u32,
     cx: *mut sift_abi::HostMemCtx,
     ev: *mut CSiftVec,
     cstr: *const c_char,
-    error: &mut *mut c_void,
+    error: &'a1 mut *mut c_void,
+}
+unsafe fn put_cstr_cast(
+    PutCstrCastArgs {
+        f,
+        rv,
+        c,
+        k,
+        cx,
+        ev,
+        cstr,
+        error,
+    }: PutCstrCastArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     let mut r = requests::RecordFunction::default();
     r.i32s[0] = 10;
@@ -686,7 +699,7 @@ unsafe fn member_casts(
             if (info.u32s[0] & 2) != 0 {
                 let (cont, ncols, ord_slot) = (info.arg0, *rv.ncols as usize, *rv.ord_slot);
                 for c in 0..ncols {
-                    if c as c_int == ord_slot || *rv.r#type.add(c) == TEXTOID {
+                    if c as i32 == ord_slot || *rv.r#type.add(c) == TEXTOID {
                         continue;
                     }
                     let mut kr = requests::JsonValue::default();
@@ -737,7 +750,16 @@ unsafe fn member_casts(
                         _ => ptr::null(),
                     };
                     if !cstr.is_null() {
-                        put_cstr_cast(f, rv, c, k, cx, ev, cstr, error)?;
+                        put_cstr_cast(PutCstrCastArgs {
+                            f,
+                            rv,
+                            c,
+                            k,
+                            cx,
+                            ev,
+                            cstr,
+                            error,
+                        })?;
                         if need_free {
                             mcxt_pfree(cstr.cast_mut().cast())?;
                         }
@@ -843,7 +865,16 @@ unsafe fn each_value(
                 d = eout.u64s[1];
             }
             let cstr = text_datum_to_cstr(d)?;
-            put_cstr_cast(f, rv, 1, k, cx, ev, cstr, error)?;
+            put_cstr_cast(PutCstrCastArgs {
+                f,
+                rv,
+                c: 1,
+                k,
+                cx,
+                ev,
+                cstr,
+                error,
+            })?;
         }
         Ok(())
     }

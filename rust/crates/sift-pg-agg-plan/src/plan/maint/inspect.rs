@@ -4,8 +4,9 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_maint::step_policy::{
-    RssTrimAction, capacity_blocker_message, decide_rss_trim, derived_trigger_name,
-    format_rebuild_reasons, maint_pool_name, pacer_mode_name, worker_blocker_message,
+    CapacityBlockerMessageArgs, RssTrimAction, capacity_blocker_message, decide_rss_trim,
+    derived_trigger_name, format_rebuild_reasons, maint_pool_name, pacer_mode_name,
+    worker_blocker_message,
 };
 use sift_maint::types::MaintMode;
 use sift_pg_agg_abi::sys::shm_maint::{SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED};
@@ -394,22 +395,40 @@ pub unsafe extern "C" fn sift_maint_worker_rss_check(
         trimmed
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftMaintHistoryNoteStepArgs {
+    pub db: u32,
+    pub rel: u32,
+    pub kind: u32,
+    pub tier: u32,
+    pub step: u32,
+    pub trigger: u32,
+    pub flags: u8,
+    pub started_at: i64,
+    pub bytes_written: i64,
+    pub wal_bytes: i64,
+    pub blocks_before: i64,
+    pub blocks_after: i64,
+    pub shrink_blocked: u16,
+    pub sqlstate: u32,
+}
 pub fn sift_maint_history_note_step(
-    db: u32,
-    rel: u32,
-    kind: u32,
-    tier: u32,
-    step: u32,
-    trigger: u32,
-    flags: u8,
-    started_at: i64,
-    bytes_written: i64,
-    wal_bytes: i64,
-    blocks_before: i64,
-    blocks_after: i64,
-    shrink_blocked: u16,
-    sqlstate: u32,
+    SiftMaintHistoryNoteStepArgs {
+        db,
+        rel,
+        kind,
+        tier,
+        step,
+        trigger,
+        flags,
+        started_at,
+        bytes_written,
+        wal_bytes,
+        blocks_before,
+        blocks_after,
+        shrink_blocked,
+        sqlstate,
+    }: SiftMaintHistoryNoteStepArgs,
 ) {
     unsafe {
         let m = sift_maint_table();
@@ -500,7 +519,7 @@ pub unsafe fn sift_rs_maint_history_collect(
             let slice = core::slice::from_raw_parts_mut(out_rows, n);
             sift_host::sort::sort_unstable_by_key(&mut slice[..], |b| core::cmp::Reverse(b.seq));
         }
-        n as c_int
+        n as i32
     }
 }
 pub unsafe fn sift_rs_maint_tally_summary(
@@ -580,7 +599,7 @@ fn write_opt_cstr(msg: Option<String>, buf: *mut c_char, buf_len: usize) -> usiz
     }
     copy_len
 }
-type BlockerFmtFn = fn(c_int, c_int, MaintMode, bool, bool, c_int, c_int, c_int) -> Option<String>;
+type BlockerFmtFn = fn(CapacityBlockerMessageArgs) -> Option<String>;
 fn format_diag_blocker(
     d: &CMaintDiag,
     in_recovery: bool,
@@ -589,16 +608,16 @@ fn format_diag_blocker(
     buf_len: usize,
     fmt: BlockerFmtFn,
 ) -> usize {
-    let msg = fmt(
-        d.configured_max,
-        d.effective_max,
-        mode_from_u32(d.mode),
-        d.async_on,
+    let msg = fmt(CapacityBlockerMessageArgs {
+        configured_max: d.configured_max,
+        effective_max: d.effective_max,
+        mode: mode_from_u32(d.mode),
+        async_on: d.async_on,
         in_recovery,
-        d.legacy_workers,
-        d.other_bgworkers,
+        legacy_workers: d.legacy_workers,
+        other_bgworkers: d.other_bgworkers,
         max_worker_processes,
-    );
+    });
     write_opt_cstr(msg, buf, buf_len)
 }
 pub fn sift_rs_maint_capacity_blocker(

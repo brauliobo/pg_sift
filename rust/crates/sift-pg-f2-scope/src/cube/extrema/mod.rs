@@ -76,8 +76,24 @@ pub(crate) fn ext_merge_fields<T: ExtFields>(
     let (dmin, dmax, dminc, dmaxc, dmin2, dmax2) = dst.ext_fields_mut();
     let (smin, smax, sminc, smaxc, smin2, smax2) = src.ext_fields();
     ext_merge2(
-        shape, m, has_dst, true, dmin, dmax, dminc, dmaxc, dmin2, dmax2, smin, smax, sminc, smaxc,
-        smin2, smax2,
+        shape,
+        m,
+        has_dst,
+        true,
+        dmin,
+        dmax,
+        ExtMerge2Args {
+            dmin_c: dminc,
+            dmax_c: dmaxc,
+            dmin2_p: dmin2,
+            dmax2_p: dmax2,
+            smin,
+            smax,
+            smin_c: sminc,
+            smax_c: smaxc,
+            smin2_p: smin2,
+            smax2_p: smax2,
+        },
     );
 }
 #[inline]

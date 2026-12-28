@@ -23,6 +23,7 @@ use sift_pg_agg_abi::core_sip::CSiftSipStats;
 use sift_pg_agg_abi::core_sip_pg::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_agg_abi::f1_abi_src::{SiftAggInColC, SiftAggInputC};
 use sift_pg_agg_abi::f1_abi_ws::SiftParPlanC;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSipParDsm {
@@ -137,19 +138,36 @@ unsafe extern "C" fn drop_sip_state_mem(p: *mut c_void) {
     }
 }
 /* ---- Shared public SIP helpers ---- */
+#[derive(Debug)]
+pub struct SipEmitRowImplArgs {
+    pub slot: *mut sift_abi::HostSlot,
+    pub src: *mut CSiftAggSource,
+    pub b: *const CSiftAggBatch,
+    pub pos: *mut u16,
+    pub attnos: *const i16,
+    pub nattrs: c_int,
+    pub fvals: *mut usize,
+    pub fnull: *mut bool,
+    pub slots: *const c_int,
+    pub cols: *const SiftAggInColC,
+    pub per_tuple_mcx: *mut sift_abi::HostMemCtx,
+    pub fetches: *mut u64,
+}
 pub fn sip_emit_row_impl(
-    slot: *mut sift_abi::HostSlot,
-    src: *mut CSiftAggSource,
-    b: *const CSiftAggBatch,
-    pos: *mut u16,
-    attnos: *const i16,
-    nattrs: c_int,
-    fvals: *mut usize,
-    fnull: *mut bool,
-    slots: *const c_int,
-    cols: *const SiftAggInColC,
-    per_tuple_mcx: *mut sift_abi::HostMemCtx,
-    fetches: *mut u64,
+    SipEmitRowImplArgs {
+        slot,
+        src,
+        b,
+        pos,
+        attnos,
+        nattrs,
+        fvals,
+        fnull,
+        slots,
+        cols,
+        per_tuple_mcx,
+        fetches,
+    }: SipEmitRowImplArgs,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let br = &*b;
@@ -218,7 +236,7 @@ pub unsafe extern "C" fn sift_agg_sip_emit_row(
     fetches: *mut u64,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
-        sip_emit_row_impl(
+        sip_emit_row_impl(SipEmitRowImplArgs {
             slot,
             src,
             b,
@@ -231,7 +249,7 @@ pub unsafe extern "C" fn sift_agg_sip_emit_row(
             cols,
             per_tuple_mcx,
             fetches,
-        )
+        })
     })
 }
 /* ---- SIP CustomScan executor callbacks ---- */
@@ -396,7 +414,7 @@ fn sip_run(
         let src_oid = list_nth_int(ints.cast(), 0)? as u32;
         let fact_rti = list_nth_int(ints.cast(), 1)? as u32;
         let covered_flag = list_nth_int(ints.cast(), 8)? != 0;
-        let mut inp: SiftAggInputC = mem::zeroed();
+        let mut inp: SiftAggInputC = FromZeros::new_zeroed();
         let slot = sip_key_input(st, css, estate, st.dsm.is_null(), &mut inp)?;
         let esw = native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?;
         st.cx = native::reset_ptr(0, esw[0], 0)?;
@@ -550,20 +568,20 @@ pub unsafe extern "C" fn sift_ile_sip_next(ss: *mut c_void) -> *mut c_void {
                 st.in_batch = true;
                 st.pos = 0;
             }
-            let res = sip_emit_row_impl(
-                scan_slot.cast(),
-                st.src,
-                &st.b,
-                &mut st.pos,
-                st.attnos,
-                st.nattrs,
-                st.fvals,
-                st.fnull,
-                st.slots,
-                st.cols,
-                per_tuple.cast(),
-                &mut st.fetches,
-            )?;
+            let res = sip_emit_row_impl(SipEmitRowImplArgs {
+                slot: scan_slot.cast(),
+                src: st.src,
+                b: &st.b,
+                pos: &mut st.pos,
+                attnos: st.attnos,
+                nattrs: st.nattrs,
+                fvals: st.fvals,
+                fnull: st.fnull,
+                slots: st.slots,
+                cols: st.cols,
+                per_tuple_mcx: per_tuple.cast(),
+                fetches: &mut st.fetches,
+            })?;
             if !res.is_null() {
                 return Ok(res);
             }
@@ -620,7 +638,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(node: *mut c_void, _pcxt: *mu
         st.par_cx = native::reset_ptr(0, qcx, 1)?.cast();
         let old = mcxt_switch(st.par_cx)?;
         let res = (|| -> Result<usize, SiftError> {
-            let mut inp: SiftAggInputC = unsafe { mem::zeroed() };
+            let mut inp: SiftAggInputC = FromZeros::new_zeroed();
             let slot = sip_key_input(st, node, estate.cast(), true, &mut inp)?;
             if slot < 0 {
                 return Err(SiftError::invariant(
@@ -647,17 +665,17 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(node: *mut c_void, _pcxt: *mu
             rel_par_plan_impl(estate.cast(), &inp, (&raw mut st.par_plan).cast())?;
             let n_blocks = native::explain_raw(5, st.par_sip, 0, 0, 0)?[0] as u32;
             Ok(unsafe {
-                sift_rs_sip_dsm_layout(
-                    mem::size_of::<CSipParDsm>(),
+                sift_rs_sip_dsm_layout(sift_pg_agg_exec::filter::sip_pg::SiftRsSipDsmLayoutArgs {
+                    dsm_hdr_sz: mem::size_of::<CSipParDsm>(),
                     n_blocks,
-                    st.par_plan.nrefs as u32,
-                    st.par_plan.ref_bytes as u32,
-                    st.par_plan.nstaged,
-                    &mut st.dsm_sip_off,
-                    &mut st.dsm_sip_sz,
-                    &mut st.dsm_refs_off,
-                    &mut st.dsm_staged_off,
-                )
+                    nrefs: st.par_plan.nrefs as u32,
+                    ref_bytes: st.par_plan.ref_bytes as u32,
+                    nstaged: st.par_plan.nstaged,
+                    sip_off_out: &mut st.dsm_sip_off,
+                    sip_sz_out: &mut st.dsm_sip_sz,
+                    refs_off_out: &mut st.dsm_refs_off,
+                    staged_off_out: &mut st.dsm_staged_off,
+                })
             })
         })();
         let _ = mcxt_switch(old);

@@ -266,7 +266,6 @@ pub(crate) unsafe fn spill_rewind(p: *mut c_void, part: u32) -> Result<(), sift_
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_spill_get(
     p: *mut c_void,
     part: u32,
@@ -280,22 +279,41 @@ pub unsafe extern "C" fn sift_rs_spill_get(
 ) -> SiftStatus {
     unsafe {
         crate::common::status(
-            spill_get(
-                p, part, tag_out, buf_io, cap_io, len_out, found_out, check_int,
-            ),
+            spill_get(SpillSetGetArgs {
+                p,
+                part,
+                tag_out,
+                buf_io,
+                cap_io,
+                len_out,
+                found_out,
+                check_int,
+            }),
             err,
         )
     }
 }
+pub(crate) struct SpillSetGetArgs {
+    pub(crate) p: *mut c_void,
+    pub(crate) part: u32,
+    pub(crate) tag_out: *mut u64,
+    pub(crate) buf_io: *mut *mut u8,
+    pub(crate) cap_io: *mut u32,
+    pub(crate) len_out: *mut u32,
+    pub(crate) found_out: *mut bool,
+    pub(crate) check_int: *mut bool,
+}
 pub(crate) unsafe fn spill_get(
-    p: *mut c_void,
-    part: u32,
-    tag_out: *mut u64,
-    buf_io: *mut *mut u8,
-    cap_io: *mut u32,
-    len_out: *mut u32,
-    found_out: *mut bool,
-    check_int: *mut bool,
+    SpillSetGetArgs {
+        p,
+        part,
+        tag_out,
+        buf_io,
+        cap_io,
+        len_out,
+        found_out,
+        check_int,
+    }: SpillSetGetArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &mut *p.cast::<RsSpillSet>();

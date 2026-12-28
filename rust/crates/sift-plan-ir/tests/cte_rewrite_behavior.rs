@@ -42,12 +42,13 @@ use sift_plan_ir::cte::read_eval::is_jsonb_srf_oid;
 use sift_plan_ir::cte::read_eval::is_passthrough_wrapper;
 use sift_plan_ir::cte::read_eval::lat_fence_needed;
 use sift_plan_ir::cte::read_eval::postagg_mat_dep_eligible;
-use sift_plan_ir::cte::read_eval::query_keeps_rows;
 use sift_plan_ir::cte::read_eval::quiet_own_raises_eligible;
+use sift_plan_ir::cte::read_eval::{QueryKeepsRowsArgs, query_keeps_rows};
 use sift_plan_ir::flat_rewrite::{
-    AggEmptyKind, KeyEqInput, LateralWrapKind, OID_INT4, OID_INT8, SubselectDecorKind,
-    check_key_equality, choose_lateral_wrap, classify_agg_empty, classify_subselect,
-    decor_from_eligible, decor_level_eligible, is_flat_level, is_one_table_query, is_topk_tie_type,
+    AggEmptyKind, ClassifySubselectArgs, KeyEqInput, LateralWrapKind, OID_INT4, OID_INT8,
+    SubselectDecorKind, check_key_equality, choose_lateral_wrap, classify_agg_empty,
+    classify_subselect, decor_from_eligible, decor_level_eligible, is_flat_level,
+    is_one_table_query, is_topk_tie_type,
 };
 use sift_plan_ir::gsets_prune::{
     GsetBoolOp, GsetCteIr, GsetExprIr, GsetJoinKind, GsetJoinNode, GsetPruneGraph, GsetQueryIr,
@@ -59,10 +60,10 @@ use sift_plan_ir::pg_ast::{
 };
 use sift_plan_ir::union_collapse::{
     BT_EQ, BT_GE, BT_GT, BT_LE, BT_LT, BranchQualInput, CollapseMode, CommonQualFlags,
-    MergeArmColFlags, MergeColStrategy, OID_DATE, OID_DATERANGE, OID_INT4RANGE, OID_INT8RANGE,
-    OID_TIMESTAMP, OID_TSRANGE, OID_TSTZRANGE, const_range_is_empty, eval_raising_filter_safe,
-    parse_arm_branch, partition_common_quals, plan_guarded_quals, plan_merge_column,
-    range_type_for_type, select_collapse_mode, union_scan_is_unsafe,
+    ConstRangeIsEmptyArgs, MergeArmColFlags, MergeColStrategy, OID_DATE, OID_DATERANGE,
+    OID_INT4RANGE, OID_INT8RANGE, OID_TIMESTAMP, OID_TSRANGE, OID_TSTZRANGE, const_range_is_empty,
+    eval_raising_filter_safe, parse_arm_branch, partition_common_quals, plan_guarded_quals,
+    plan_merge_column, range_type_for_type, select_collapse_mode, union_scan_is_unsafe,
 };
 
 #[test]
@@ -374,42 +375,56 @@ fn union_collapse_partition_branches_ranges_guarded_and_merge() {
     assert_eq!(range_type_for_type(25), 0);
 
     // Discrete range emptiness: (5, 6) in int4 is empty, [5, 6) is non-empty, (5, 6] is non-empty.
-    assert!(const_range_is_empty(
-        OID_INT4, true, false, 5, true, false, 6, 0
-    ));
-    assert!(!const_range_is_empty(
-        OID_INT4, true, true, 5, true, false, 6, 0
-    ));
-    assert!(const_range_is_empty(
-        OID_INT8,
-        true,
-        true,
-        i64::MAX,
-        true,
-        false,
-        i64::MAX,
-        0
-    ));
-    assert!(const_range_is_empty(
-        OID_TIMESTAMP,
-        true,
-        true,
-        0,
-        true,
-        false,
-        0,
-        0
-    ));
-    assert!(!const_range_is_empty(
-        OID_TIMESTAMP,
-        true,
-        true,
-        0,
-        true,
-        true,
-        0,
-        0
-    ));
+    assert!(const_range_is_empty(ConstRangeIsEmptyArgs {
+        key_type: OID_INT4,
+        has_lo: true,
+        lo_inc: false,
+        lo_val: 5,
+        has_hi: true,
+        hi_inc: false,
+        hi_val: 6,
+        cmp_result: 0
+    }));
+    assert!(!const_range_is_empty(ConstRangeIsEmptyArgs {
+        key_type: OID_INT4,
+        has_lo: true,
+        lo_inc: true,
+        lo_val: 5,
+        has_hi: true,
+        hi_inc: false,
+        hi_val: 6,
+        cmp_result: 0
+    }));
+    assert!(const_range_is_empty(ConstRangeIsEmptyArgs {
+        key_type: OID_INT8,
+        has_lo: true,
+        lo_inc: true,
+        lo_val: i64::MAX,
+        has_hi: true,
+        hi_inc: false,
+        hi_val: i64::MAX,
+        cmp_result: 0
+    }));
+    assert!(const_range_is_empty(ConstRangeIsEmptyArgs {
+        key_type: OID_TIMESTAMP,
+        has_lo: true,
+        lo_inc: true,
+        lo_val: 0,
+        has_hi: true,
+        hi_inc: false,
+        hi_val: 0,
+        cmp_result: 0
+    }));
+    assert!(!const_range_is_empty(ConstRangeIsEmptyArgs {
+        key_type: OID_TIMESTAMP,
+        has_lo: true,
+        lo_inc: true,
+        lo_val: 0,
+        has_hi: true,
+        hi_inc: true,
+        hi_val: 0,
+        cmp_result: 0
+    }));
 
     let (common, resids) = partition_common_quals(&[vec![1, 2, 3], vec![2, 4, 1]]);
     assert_eq!(common, vec![1, 2]);
@@ -569,9 +584,22 @@ fn flat_rewrite_and_cte_read_eval_decisions() {
     assert!(decor_level_eligible(PG_Q_SELECT | PG_Q_HAS_SUBLINKS, true));
     assert!(decor_from_eligible(PG_Q_SELECT, true));
     assert_eq!(
-        classify_subselect(
-            true, false, false, 1, false, true, false, true, 1, true, false, false, false, true
-        ),
+        classify_subselect(ClassifySubselectArgs {
+            is_expr_sublink: true,
+            is_exists_sublink: false,
+            topk_limit_1: false,
+            n_nonjunk_tlist: 1,
+            topk_ties_ok: false,
+            one_table: true,
+            has_group_clause: false,
+            has_aggs: true,
+            n_tlist: 1,
+            split_ties_ok: true,
+            unique_lookup_ok: false,
+            tlist_may_raise: false,
+            null_on_empty_tlist: false,
+            count_on_empty_tlist: true
+        }),
         SubselectDecorKind::CountZeroAgg
     );
     assert_eq!(choose_lateral_wrap(true, true), LateralWrapKind::Coalesce);
@@ -636,16 +664,16 @@ fn flat_rewrite_and_cte_read_eval_decisions() {
         true
     ));
     assert!(is_passthrough_wrapper(PG_Q_SELECT, true, false, true));
-    assert!(query_keeps_rows(
-        PG_Q_SELECT,
-        true,
-        true,
-        false,
-        1,
-        true,
-        true,
-        false
-    ));
+    assert!(query_keeps_rows(QueryKeepsRowsArgs {
+        q_flags: PG_Q_SELECT,
+        grouped_bounds_ok: true,
+        has_jointree: true,
+        jt_has_quals: false,
+        jt_from_len: 1,
+        jt_first_is_rtr: true,
+        having_folded_ok: true,
+        having_has_non_agg_clause: false
+    }));
     assert!(postagg_mat_dep_eligible(
         PG_Q_SELECT | PG_Q_HAS_AGGS,
         false,

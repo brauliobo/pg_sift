@@ -385,7 +385,7 @@ pub(crate) unsafe fn keyed_indexes_rs(
                 *n_out = 0;
                 return;
             }
-            let (relid, tbl_oid) = (a.i[0] as c_int, a.u[0] as u32);
+            let (relid, tbl_oid) = (a.i[0] as i32, a.u[0] as u32);
             let h = relation_open(tbl_oid, ACCESS_SHARE_LOCK);
             let mut idx_oids = [0u32; 128];
             let mut il = Bm25aCall::new((h, idx_oids.as_mut_ptr())).ints([idx_oids.len() as i64]);
@@ -421,7 +421,7 @@ pub(crate) unsafe fn keyed_indexes_rs(
                 index_close(idx, ACCESS_SHARE_LOCK);
             }
             relation_close(h, ACCESS_SHARE_LOCK);
-            *n_out = n as c_int;
+            *n_out = n as i32;
         })
     }
 }
@@ -530,18 +530,31 @@ pub(crate) unsafe fn call_quiet_check_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct BuildParEnterSetupRsArgs<'a0, 'a1, 'a2> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) info: *mut c_void,
+    pub(crate) nworkers: c_int,
+    pub(crate) scan_budget: usize,
+    pub(crate) f21: bool,
+    pub(crate) lay: *const SiftBuildParLayoutC,
+    pub(crate) out_ldr: &'a0 mut *mut sift_abi::HostParallelLeader,
+    pub(crate) out_shared: &'a1 mut *mut c_void,
+    pub(crate) out_pcxt: &'a2 mut *mut c_void,
+}
 pub(crate) unsafe fn build_par_enter_setup_rs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut c_void,
-    nworkers: c_int,
-    scan_budget: usize,
-    f21: bool,
-    lay: *const SiftBuildParLayoutC,
-    out_ldr: &mut *mut sift_abi::HostParallelLeader,
-    out_shared: &mut *mut c_void,
-    out_pcxt: &mut *mut c_void,
+    BuildParEnterSetupRsArgs {
+        heap,
+        index,
+        info,
+        nworkers,
+        scan_budget,
+        f21,
+        lay,
+        out_ldr,
+        out_shared,
+        out_pcxt,
+    }: BuildParEnterSetupRsArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {

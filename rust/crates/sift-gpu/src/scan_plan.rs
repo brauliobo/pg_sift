@@ -318,17 +318,30 @@ pub struct KernelChoice {
     pub dense_span: [u32; 2],
 }
 
+#[derive(Debug)]
+pub struct ChooseAggKernelArgs<'a0, 'a1, 'a2, 'a3> {
+    pub nkeys: u32,
+    pub key_slots: &'a0 [i32],
+    pub zrange: &'a1 [bool],
+    pub zmin: &'a2 [i64],
+    pub zmax: &'a3 [i64],
+    pub plan_rows: u64,
+    pub q_est_groups: f64,
+    pub max_dense_groups: u32,
+}
 /// Selects between `UNGROUPED`, `DENSE`, and `HASH` kernel modes for a GPU aggregate job.
 #[must_use]
 pub fn choose_agg_kernel(
-    nkeys: u32,
-    key_slots: &[i32],
-    zrange: &[bool],
-    zmin: &[i64],
-    zmax: &[i64],
-    plan_rows: u64,
-    q_est_groups: f64,
-    max_dense_groups: u32,
+    ChooseAggKernelArgs {
+        nkeys,
+        key_slots,
+        zrange,
+        zmin,
+        zmax,
+        plan_rows,
+        q_est_groups,
+        max_dense_groups,
+    }: ChooseAggKernelArgs<'_, '_, '_, '_>,
 ) -> KernelChoice {
     if let Some(d) = plan_dense_groups(nkeys, key_slots, zrange, zmin, zmax, max_dense_groups) {
         return KernelChoice {
@@ -429,7 +442,6 @@ pub(crate) const fn unpack_vk_cand_meta(key: i64, meta: i64) -> (i64, bool, u32,
 
 /// Iterates dense 1D/2D group slots `[gid0 .. gid0 + ngid)`, invoking `emit(gid, key, nulls, w_off, distinct)`
 /// for every occupied group (`fold_dense` in `src/agg/gpu/scan.c`).
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn fold_dense_groups<E, F>(
     nkeys: u32,
     naggs: u32,

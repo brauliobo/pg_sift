@@ -3,7 +3,7 @@ use crate::conn::SIFT_TOMB_KEPT;
 use crate::root::am::{batch_hook_impl, stmt_cid_impl};
 use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, rel_meta_info, test_flag, xid_op};
 use crate::root::tomblog::col_log_appender_impl;
-use crate::root::tombstone_vacuum::{sup_prep_rs, sup_probe_rs};
+use crate::root::tombstone_vacuum::{SupProbeRsArgs, sup_prep_rs, sup_probe_rs};
 use crate::track::{INVALID_OID, SIFT_TOMB_DELETE, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
 use core::cell::UnsafeCell;
 use core::ffi::c_int;
@@ -108,7 +108,7 @@ fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
             let meta = rel_meta_info(idx.cast())?;
             if meta.relnum == rn {
                 let _r_fl =
-                pg_leaf!(RootWriteBuffer; i32s_0: 5, p0: idx, p1: drained.as_ptr().cast_mut(), i32s_2: drained.len() as c_int).try_run()?
+                pg_leaf!(RootWriteBuffer; i32s_0: 5, p0: idx, p1: drained.as_ptr().cast_mut(), i32s_2: drained.len() as i32).try_run()?
             ;
             }
             Ok(())
@@ -250,18 +250,18 @@ pub(crate) unsafe fn supersede_impl(
                 return Ok(());
             }
         }
-        let (found, old_blk, old_off) = sup_probe_rs(
+        let (found, old_blk, old_off) = sup_probe_rs(SupProbeRsArgs {
             index,
             heap,
-            p.uoid,
-            p.is_heap_am,
-            p.attno,
-            p.hatt,
+            uoid: p.uoid,
+            is_heap_am: p.is_heap_am,
+            attno: p.attno,
+            hatt: p.hatt,
             values,
             new_blk,
             new_off,
             succ,
-        )?;
+        })?;
         if found {
             journal_hold(index, p.key_typid, values, p.attno)?;
         }

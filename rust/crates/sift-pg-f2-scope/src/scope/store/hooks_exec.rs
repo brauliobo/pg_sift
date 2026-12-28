@@ -19,10 +19,10 @@ use sift_f2_scope_store::ctree_flip_exec::{
 };
 use sift_f2_scope_store::dims_slot_ent_exec::DimColMeta;
 use sift_f2_scope_store::hooks_exec::{
-    L1NodeShift, MapKeyCount, MapMeasureEntry, SIFT_SCOPE_MAP_KEY_BYTES, SIFT_SCOPE_MEAS_CAP,
-    fast_flip_plan_fill, handoff_patch_l1_node, handoff_remap_l0_slices_bytes,
-    lineage_check_has_folded, lineage_eval_retired_lossless, lineage_prune_keep_mask,
-    map_key_try_append, rank_and_finalize_map_measures, validate_map_key,
+    L1NodeShift, LineageEvalRetiredLosslessArgs, MapKeyCount, MapMeasureEntry,
+    SIFT_SCOPE_MAP_KEY_BYTES, SIFT_SCOPE_MEAS_CAP, fast_flip_plan_fill, handoff_patch_l1_node,
+    handoff_remap_l0_slices_bytes, lineage_check_has_folded, lineage_eval_retired_lossless,
+    lineage_prune_keep_mask, map_key_try_append, rank_and_finalize_map_measures, validate_map_key,
 };
 use sift_host::SiftError;
 /// Exact C ABI mirror of `SiftP1ScopeCol` (`src/col/f2/l0/shard_dir.h`).
@@ -78,21 +78,31 @@ fn map_entry_to_c(m: MapMeasureEntry) -> CSiftScopeMapMeasure {
         bin_cut: m.bin_cut,
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bMmRankFinalizeArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) items_m: &'a0 [CSiftScopeMapMeasure],
+    pub(crate) items_cnt: &'a1 [u64],
+    pub(crate) pre_inexact: &'a2 [u16],
+    pub(crate) base_nmeas: u16,
+    pub(crate) allow_spare: bool,
+    pub(crate) leaf_has_cut: &'a3 [bool],
+    pub(crate) leaf_cuts: &'a4 [[f64; 2]],
+    pub(crate) out_entries: *mut CSiftScopeMapMeasure,
+    pub(crate) out_n: &'a5 mut u16,
+    pub(crate) out_built_n: &'a6 mut u16,
+}
 pub(crate) unsafe fn sift_rs_f2b_mm_rank_finalize(
-    items_m: &[CSiftScopeMapMeasure],
-    items_cnt: &[u64],
-
-    pre_inexact: &[u16],
-
-    base_nmeas: u16,
-    allow_spare: bool,
-    leaf_has_cut: &[bool],
-    leaf_cuts: &[[f64; 2]],
-
-    out_entries: *mut CSiftScopeMapMeasure,
-    out_n: &mut u16,
-    out_built_n: &mut u16,
+    SiftRsF2bMmRankFinalizeArgs {
+        items_m,
+        items_cnt,
+        pre_inexact,
+        base_nmeas,
+        allow_spare,
+        leaf_has_cut,
+        leaf_cuts,
+        out_entries,
+        out_n,
+        out_built_n,
+    }: SiftRsF2bMmRankFinalizeArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         let (ms, cnts, pre, hcut, cuts) =
@@ -303,19 +313,33 @@ fn empty_dim_cand(leaf: i16, kind: u8, card: u32) -> CSiftDimCand {
         dict: ptr::null_mut(),
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bDimsFromP1SelectArgs<'a0, 'a1> {
+    pub(crate) cols: *const DimColMetaFfi,
+    pub(crate) p1_cols: *const CSiftP1ScopeCol,
+    pub(crate) non_null: *const u64,
+    pub(crate) ncols: u32,
+    pub(crate) total_rows: u64,
+    pub(crate) member_leaf: i32,
+    pub(crate) time_leaf: i32,
+    pub(crate) excl_leaf: i32,
+    pub(crate) out_cands: *mut CSiftDimCand,
+    pub(crate) out_n: &'a0 mut u32,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
-    cols: *const DimColMetaFfi,
-    p1_cols: *const CSiftP1ScopeCol,
-    non_null: *const u64,
-    ncols: u32,
-    total_rows: u64,
-    member_leaf: i32,
-    time_leaf: i32,
-    excl_leaf: i32,
-    out_cands: *mut CSiftDimCand,
-    out_n: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftRsF2bDimsFromP1SelectArgs {
+        cols,
+        p1_cols,
+        non_null,
+        ncols,
+        total_rows,
+        member_leaf,
+        time_leaf,
+        excl_leaf,
+        out_cands,
+        out_n,
+        err,
+    }: SiftRsF2bDimsFromP1SelectArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -425,21 +449,29 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_folded(
         found
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bLineageEvalLosslessArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) retired: &'a0 [u64],
+    pub(crate) added: &'a1 [u64],
+    pub(crate) xform_flags: &'a2 [u32],
+    pub(crate) xform_src_offs: &'a3 [u32],
+    pub(crate) xform_src_lens: &'a4 [u32],
+    pub(crate) xform_srcs: &'a5 [u64],
+    pub(crate) xform_bad_mask: u32,
+    pub(crate) legacy_events: &'a6 [CSiftLineageEvent],
+    pub(crate) legacy_bad_mask: u32,
+}
 pub(crate) unsafe fn sift_rs_f2b_lineage_eval_lossless(
-    retired: &[u64],
-
-    added: &[u64],
-
-    xform_flags: &[u32],
-    xform_src_offs: &[u32],
-    xform_src_lens: &[u32],
-    xform_srcs: &[u64],
-
-    xform_bad_mask: u32,
-    legacy_events: &[CSiftLineageEvent],
-
-    legacy_bad_mask: u32,
+    SiftRsF2bLineageEvalLosslessArgs {
+        retired,
+        added,
+        xform_flags,
+        xform_src_offs,
+        xform_src_lens,
+        xform_srcs,
+        xform_bad_mask,
+        legacy_events,
+        legacy_bad_mask,
+    }: SiftRsF2bLineageEvalLosslessArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         let (ret_sl, add_sl, xf_fl, xf_off, xf_len, xf_sr, leg_sl) = (
@@ -469,29 +501,40 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_lossless(
         }
         let leg_old_r: Vec<&[u64]> = leg_old_v.iter().map(Vec::as_slice).collect();
         let leg_new_r: Vec<&[u64]> = leg_new_v.iter().map(Vec::as_slice).collect();
-        lineage_eval_retired_lossless(
-            ret_sl,
-            add_sl,
-            xf_fl,
-            &xf_slices,
+        lineage_eval_retired_lossless(LineageEvalRetiredLosslessArgs {
+            retired: ret_sl,
+            added: add_sl,
+            xform_flags: xf_fl,
+            xform_srcs: &xf_slices,
             xform_bad_mask,
-            &leg_fl,
-            &leg_old_r,
-            &leg_new_r,
+            legacy_flags: &leg_fl,
+            legacy_olds: &leg_old_r,
+            legacy_news: &leg_new_r,
             legacy_bad_mask,
-        )
+        })
     }
 }
+pub(crate) struct SiftRsF2bLineagePruneEncodeArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) named: &'a0 [u64],
+    pub(crate) hdr: &'a1 CSiftLineageLogHdr,
+    pub(crate) events: *const CSiftLineageEvent,
+    pub(crate) nev: u32,
+    pub(crate) buf_out: &'a2 mut *mut u8,
+    pub(crate) len_out: &'a3 mut u32,
+    pub(crate) kept_out: &'a4 mut u32,
+    pub(crate) err: &'a5 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
-    named: &[u64],
-
-    hdr: &CSiftLineageLogHdr,
-    events: *const CSiftLineageEvent,
-    nev: u32,
-    buf_out: &mut *mut u8,
-    len_out: &mut u32,
-    kept_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftRsF2bLineagePruneEncodeArgs {
+        named,
+        hdr,
+        events,
+        nev,
+        buf_out,
+        len_out,
+        kept_out,
+        err,
+    }: SiftRsF2bLineagePruneEncodeArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -555,19 +598,33 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bFastFlipFillPlanArgs<'a0, 'a1, 'a2> {
+    pub(crate) mlen: u64,
+    pub(crate) hlen: u64,
+    pub(crate) spans: *const CF2bFlipSpan,
+    pub(crate) nspans: u32,
+    pub(crate) cur_io: &'a0 mut i32,
+    pub(crate) off: u64,
+    pub(crate) len: u64,
+    pub(crate) ops_out: *mut FlipFillOpC,
+    pub(crate) max_ops: u32,
+    pub(crate) nops_out: &'a1 mut u32,
+    pub(crate) bad_off_out: &'a2 mut u64,
+}
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_fill_plan(
-    mlen: u64,
-    hlen: u64,
-    spans: *const CF2bFlipSpan,
-    nspans: u32,
-    cur_io: &mut i32,
-    off: u64,
-    len: u64,
-    ops_out: *mut FlipFillOpC,
-    max_ops: u32,
-    nops_out: &mut u32,
-    bad_off_out: &mut u64,
+    SiftRsF2bFastFlipFillPlanArgs {
+        mlen,
+        hlen,
+        spans,
+        nspans,
+        cur_io,
+        off,
+        len,
+        ops_out,
+        max_ops,
+        nops_out,
+        bad_off_out,
+    }: SiftRsF2bFastFlipFillPlanArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         let sp_sl = opt_slice(spans, nspans as usize);

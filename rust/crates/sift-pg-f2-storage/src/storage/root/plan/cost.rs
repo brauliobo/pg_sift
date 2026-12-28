@@ -4,7 +4,6 @@ use crate::f2::storage::root::tail::prims::{SIFT_PARTENTRY_TAIL_BACKED, partentr
 use crate::guard::{opt_slice, run_ffi};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -14,6 +13,7 @@ use sift_f2_wire::cost_est::{
     point_cost_finish, point_cost_plan, scattered_in_mark_bound,
 };
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 const SIFT_COST_GRANULE_ROWS: f64 = 8192.0;
 use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_L1_COUNT_BIT, SIFT_PARTENTRY_L1_SHIFT};
 sift_pg_base::pg_backend_local! {
@@ -64,6 +64,7 @@ pub(super) struct CScatteredInArg {
     pub(super) list_vals: [i64; 256],
     pub(super) list_offs: [c_int; 8],
 }
+sift_pg_base::from_zeros!(CScatteredInArg);
 use super::prims::{
     sift_f2s3_cost_count_parts_try, sift_f2s3_cost_def_fields, sift_f2s3_cost_finish_close,
     sift_f2s3_cost_native_order_cols_try, sift_f2s3_cost_pages_fetched, sift_f2s3_cost_visit,
@@ -133,7 +134,6 @@ unsafe fn cost_part_count(
         Ok(stats)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::default();
                 let mut inp = CAmCostPgInput::default();
-                let mut in_arg: CScatteredInArg = zeroed();
+                let mut in_arg: CScatteredInArg = FromZeros::new_zeroed();
                 let mut rel = ptr::null_mut();
                 let st = crate::f2::storage::root::plan::cost_host::cost_gather_rust(
                     root,
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut HostRel) -> bo
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
-                let mut cols: [NativeOrderCol; 3] = [zeroed(); 3];
+                let mut cols: [NativeOrderCol; 3] = [FromZeros::new_zeroed(); 3];
                 let mut nk: c_int = 0;
                 let mut elig = false;
                 let mut ceb = SiftErrBuf::default();

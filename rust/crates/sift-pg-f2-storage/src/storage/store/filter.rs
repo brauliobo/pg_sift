@@ -169,15 +169,27 @@ pub(super) fn point_dir(
         })
     }
 }
+pub(super) struct PointCandidatesArgs {
+    pub(super) rel: *mut sift_abi::HostRel,
+    pub(super) part: *mut sift_pg_col::host::types::CSiftPart,
+    pub(super) dir: *mut c_void,
+    pub(super) schema: *mut c_void,
+    pub(super) preds: *mut c_void,
+    pub(super) cx: *mut sift_abi::HostMemCtx,
+    pub(super) count: c_int,
+    pub(super) cands_out: *mut c_void,
+}
 pub(super) fn point_candidates(
-    rel: *mut sift_abi::HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    dir: *mut c_void,
-    schema: *mut c_void,
-    preds: *mut c_void,
-    cx: *mut sift_abi::HostMemCtx,
-    count: c_int,
-    cands_out: *mut c_void,
+    PointCandidatesArgs {
+        rel,
+        part,
+        dir,
+        schema,
+        preds,
+        cx,
+        count,
+        cands_out,
+    }: PointCandidatesArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
@@ -295,16 +307,29 @@ pub(super) fn subcol_zone(
 ) -> Result<*mut c_void, SiftError> {
     unsafe { pg_try(move || sift_dyn_subcol_zone(part.cast(), subcol, granule as u32).cast_mut()) }
 }
+pub(super) struct FilterZoneAdmitsArgs {
+    pub(super) rel: *mut sift_abi::HostRel,
+    pub(super) schema: *mut c_void,
+    pub(super) pin: *mut c_void,
+    pub(super) zone: *mut c_void,
+    pub(super) exc: *mut c_void,
+    pub(super) phys: *mut c_void,
+    pub(super) nexc: c_int,
+    pub(super) granule: u64,
+    pub(super) nrows: u64,
+}
 pub(super) fn zone_admits(
-    rel: *mut sift_abi::HostRel,
-    schema: *mut c_void,
-    pin: *mut c_void,
-    zone: *mut c_void,
-    exc: *mut c_void,
-    phys: *mut c_void,
-    nexc: c_int,
-    granule: u64,
-    nrows: u64,
+    FilterZoneAdmitsArgs {
+        rel,
+        schema,
+        pin,
+        zone,
+        exc,
+        phys,
+        nexc,
+        granule,
+        nrows,
+    }: FilterZoneAdmitsArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
@@ -322,29 +347,44 @@ pub(super) fn zone_admits(
         })
     }
 }
+pub(super) struct BlocksPredArgs {
+    pub(super) rel: *mut sift_abi::HostRel,
+    pub(super) pin: *mut c_void,
+    pub(super) part: *mut sift_pg_col::host::types::CSiftPart,
+    pub(super) def: *mut c_void,
+    pub(super) pred: *mut c_void,
+    pub(super) exc: *mut c_void,
+    pub(super) nexc: c_int,
+    pub(super) granule: u64,
+    pub(super) leaf: c_int,
+}
 pub(super) fn blocks_pred(
-    rel: *mut sift_abi::HostRel,
-    pin: *mut c_void,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    def: *mut c_void,
-    pred: *mut c_void,
-    exc: *mut c_void,
-    nexc: c_int,
-    granule: u64,
-    leaf: c_int,
+    BlocksPredArgs {
+        rel,
+        pin,
+        part,
+        def,
+        pred,
+        exc,
+        nexc,
+        granule,
+        leaf,
+    }: BlocksPredArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred(
-                rel,
-                pin,
-                part,
-                def.cast(),
-                pred.cast(),
-                exc.cast(),
-                nexc,
-                granule as u32,
-                leaf,
+                crate::f2::storage::part::pin_scan::SiftF2ExcBlocksPredArgs {
+                    rel,
+                    pin,
+                    part,
+                    def: def.cast(),
+                    pred: pred.cast(),
+                    ex: exc.cast(),
+                    nex: nexc,
+                    g: granule as u32,
+                    col: leaf,
+                },
             )
         })
     }
@@ -359,7 +399,7 @@ pub(super) fn pred_row(
     unsafe {
         pg_try(move || {
             crate::host::sift_f2_pred_row(def.cast(), pred.cast(), set.cast(), view.cast(), row)
-                as c_int
+                as i32
         })
     }
 }
@@ -435,7 +475,7 @@ pub(super) fn decode_view(
                     def.cast(),
                     view,
                     phys,
-                    nrows as c_int,
+                    nrows as i32,
                     want_codes,
                     rows.cast(),
                     nsparse,

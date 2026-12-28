@@ -1,8 +1,6 @@
 //! Unit tests for the safe Rust modules in `sift-ht`:
 //! `jsonb_qual`, `jsonb_rules`, `hybrid_plan`, and `lateral_plan`.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use std::collections::BTreeMap;
 
 use sift_host::SiftError;
@@ -24,19 +22,20 @@ use sift_ht::jsonb_rules::{
     JQ_JPRES_VATT, JQ_JTYPE_VATT, JQ_OID_BOOL, JQ_OID_FLOAT8, JQ_OID_INT4, JQ_OID_INT8,
     JQ_OID_JSONB, JQ_OID_TEXT, JQ_PRES_ACT_AND_NOT_DOC_IS_NOT_NULL, JQ_PRES_ACT_CONST_FALSE,
     JQ_PRES_ACT_DOC_IS_NULL, JQ_PRES_ACT_NONE, JQ_PRES_ACT_OR_DOC_IS_NULL, JQ_PRES_ACT_RETURN_PRES,
-    JqLeafMeta, JsonbColIr, jsonb_doc_att, jsonb_group_ok, jsonb_leaf_reads,
-    jsonb_member_leaf_check, jsonb_object_key, jsonb_presence_action, jsonb_text_unambiguous,
-    jsonb_type_bit, jsonb_type_clash, jsonb_vars_vatt_ok,
+    JqLeafMeta, JsonbColIr, JsonbMemberLeafCheckArgs, jsonb_doc_att, jsonb_group_ok,
+    jsonb_leaf_reads, jsonb_member_leaf_check, jsonb_object_key, jsonb_presence_action,
+    jsonb_text_unambiguous, jsonb_type_bit, jsonb_type_clash, jsonb_vars_vatt_ok,
 };
 use sift_ht::lateral_plan::{
     LAT_J_LEFT_EQUI, LAT_ORD_HEAP, LAT_ORD_INDEX, LAT_ORD_REJECT, LAT_PICK_PROBED, LAT_PICK_REJECT,
     LAT_PICK_UNKEYED, LAT_Q_GATE, LAT_Q_REJECT, LAT_Q_REST, LAT_Q_TIE_0, LAT_Q_TIE_1,
     LAT_ROLE_ELEM, LAT_ROLE_FACT, LAT_ROLE_NONE, LAT_SCAN_BITMAP_IDX, LAT_SCAN_INDEX, LAT_SCAN_SEQ,
     LAT_SF_BASIC_OK, LAT_SF_HAS_OFFSET, LAT_SF_HAS_SORT, LAT_SF_RTE_OK, LAT_STRAT_DISTINCT_HEAP,
-    LAT_STRAT_DISTINCT_IDX, LAT_STRAT_RANKED, LAT_STRAT_REJECT, LAT_STRAT_UNIQUE, LatQualIr,
-    LatShapeIn, LatSideIr, lat_check_shape, lat_choose_dim, lat_classify_qual, lat_dim_load,
-    lat_dim_strategy, lat_keyed_path_cost, lat_native_order, lat_pick_gate_key, lat_skip_keyed,
-    lat_ties_finalize, lat_unread_left, lat_validate_dim_keys,
+    LAT_STRAT_DISTINCT_IDX, LAT_STRAT_RANKED, LAT_STRAT_REJECT, LAT_STRAT_UNIQUE, LatChooseDimArgs,
+    LatNativeOrderArgs, LatQualIr, LatShapeIn, LatSideIr, LatUnreadLeftArgs, lat_check_shape,
+    lat_choose_dim, lat_classify_qual, lat_dim_load, lat_dim_strategy, lat_keyed_path_cost,
+    lat_native_order, lat_pick_gate_key, lat_skip_keyed, lat_ties_finalize, lat_unread_left,
+    lat_validate_dim_keys,
 };
 
 #[derive(Default)]
@@ -122,19 +121,19 @@ fn test_jsonb_rules_and_ast_eval() {
         true
     ));
 
-    let mchk = jsonb_member_leaf_check(
-        false,
-        true,
-        false,
-        true,
-        true,
-        -1,
-        JQ_COLS_F8,
-        0,
-        JQ_OID_FLOAT8,
-        false,
-        1,
-    );
+    let mchk = jsonb_member_leaf_check(JsonbMemberLeafCheckArgs {
+        is_table: false,
+        exact_values: true,
+        path_casts: false,
+        numeric_paths: true,
+        int_casts: true,
+        parent: -1,
+        store: JQ_COLS_F8,
+        col_type: 0,
+        typid: JQ_OID_FLOAT8,
+        jsonb_cast: false,
+        varattno: 1,
+    });
     assert!(mchk.ok && mchk.clear_path && !mchk.jint);
 
     assert_eq!(
@@ -523,51 +522,51 @@ fn test_lateral_plan_rules() {
     assert_eq!(lat_ties_finalize(0, 0), (false, false));
 
     assert_eq!(
-        lat_native_order(
-            LAT_SCAN_INDEX,
-            true,
-            1,
-            true,
-            2,
-            10.0,
-            1000.0,
-            &[1, 2],
-            &[false, false],
-            &[false, false],
-            &[1]
-        ),
+        lat_native_order(LatNativeOrderArgs {
+            scan_kind: LAT_SCAN_INDEX,
+            forward: true,
+            nkeys: 1,
+            idx_has_sortop: true,
+            idx_nkeycols: 2,
+            path_rows: 10.0,
+            tbm_max_entries: 1000.0,
+            idx_keys: &[1, 2],
+            rev_sort: &[false, false],
+            nulls_first: &[false, false],
+            tie_attnos: &[1]
+        }),
         LAT_ORD_INDEX
     );
     assert_eq!(
-        lat_native_order(
-            LAT_SCAN_SEQ,
-            false,
-            1,
-            false,
-            0,
-            0.0,
-            0.0,
-            &[],
-            &[],
-            &[],
-            &[1]
-        ),
+        lat_native_order(LatNativeOrderArgs {
+            scan_kind: LAT_SCAN_SEQ,
+            forward: false,
+            nkeys: 1,
+            idx_has_sortop: false,
+            idx_nkeycols: 0,
+            path_rows: 0.0,
+            tbm_max_entries: 0.0,
+            idx_keys: &[],
+            rev_sort: &[],
+            nulls_first: &[],
+            tie_attnos: &[1]
+        }),
         LAT_ORD_HEAP
     );
     assert_eq!(
-        lat_native_order(
-            LAT_SCAN_BITMAP_IDX,
-            true,
-            1,
-            true,
-            1,
-            5000.0,
-            1000.0,
-            &[1],
-            &[false],
-            &[false],
-            &[1]
-        ),
+        lat_native_order(LatNativeOrderArgs {
+            scan_kind: LAT_SCAN_BITMAP_IDX,
+            forward: true,
+            nkeys: 1,
+            idx_has_sortop: true,
+            idx_nkeycols: 1,
+            path_rows: 5000.0,
+            tbm_max_entries: 1000.0,
+            idx_keys: &[1],
+            rev_sort: &[false],
+            nulls_first: &[false],
+            tie_attnos: &[1]
+        }),
         LAT_ORD_REJECT
     );
 
@@ -591,29 +590,56 @@ fn test_lateral_plan_rules() {
         lat_dim_strategy(false, false, false, false, false, true, LAT_ORD_HEAP),
         LAT_STRAT_DISTINCT_HEAP
     );
-    assert!(lat_unread_left(
-        LAT_J_LEFT_EQUI,
-        true,
-        false,
-        true,
-        false,
-        false,
-        false,
-        false,
-        false
-    ));
+    assert!(lat_unread_left(LatUnreadLeftArgs {
+        mode: LAT_J_LEFT_EQUI,
+        is_subquery: true,
+        has_offset: false,
+        limit_is_one: true,
+        has_baserestrict: false,
+        needs_whole_row: false,
+        any_visible_needed: false,
+        joininfo_bad: false,
+        sub_bad: false
+    }));
     let dl = lat_dim_load(10.0, 4.0, 8.0, 100.0, 0.0025, false);
     assert!(lat_skip_keyed(false, true, 1.5));
     assert_eq!(
-        lat_choose_dim(true, 1.0, dl, true, true, true, true, false),
+        lat_choose_dim(LatChooseDimArgs {
+            has_keyed: true,
+            keyed_load: 1.0,
+            unkeyed_load: dl,
+            unkeyed_ok: true,
+            check_raise: true,
+            keyed_ok: true,
+            keyed_raises: true,
+            unkeyed_raises: false
+        }),
         LAT_PICK_UNKEYED
     );
     assert_eq!(
-        lat_choose_dim(true, 1.0, dl, false, true, true, true, false),
+        lat_choose_dim(LatChooseDimArgs {
+            has_keyed: true,
+            keyed_load: 1.0,
+            unkeyed_load: dl,
+            unkeyed_ok: false,
+            check_raise: true,
+            keyed_ok: true,
+            keyed_raises: true,
+            unkeyed_raises: false
+        }),
         LAT_PICK_REJECT
     );
     assert_eq!(
-        lat_choose_dim(true, 1.0, dl, true, false, true, false, false),
+        lat_choose_dim(LatChooseDimArgs {
+            has_keyed: true,
+            keyed_load: 1.0,
+            unkeyed_load: dl,
+            unkeyed_ok: true,
+            check_raise: false,
+            keyed_ok: true,
+            keyed_raises: false,
+            unkeyed_raises: false
+        }),
         LAT_PICK_PROBED
     );
     assert_eq!(

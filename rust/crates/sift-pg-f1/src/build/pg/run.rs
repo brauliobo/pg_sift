@@ -21,13 +21,13 @@ use crate::build::pg::spill::{
 };
 use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::build::run::sift_rs_colb_budget;
-use crate::build::spill_orch::sift_rs_colb_flush_page;
+use crate::build::spill_orch::{SiftRsColbFlushPageArgs, sift_rs_colb_flush_page};
 use crate::common::check_host_st;
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, sift_cbatch_create, sift_cbatch_reset, sift_cbatch_trim};
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::leaf::pg;
-use crate::order::sift_rs_colk_write;
+use crate::order::{SiftRsColkWriteArgs, sift_rs_colk_write};
 use crate::pagg::build::sift_cpagg_spec_keep;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, cur_mcxt, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset,
@@ -38,8 +38,8 @@ use crate::scope::fill::{
     sift_rs_scope_fill_begin, sift_rs_scope_fill_members, sift_scope_cut, sift_scope_fill_fk_leaf,
     sift_scope_fill_hook,
 };
-use crate::scope::fill_expand::sift_rs_scope_fill_expand;
-use crate::seg_write::begin::sift_rs_colw_begin;
+use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
+use crate::seg_write::begin::{SiftRsColwBeginArgs, sift_rs_colw_begin};
 use crate::seg_write::types::{sift_colw_full, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_preagg};
 use crate::store::eng::sift_colk_run_rows;
@@ -55,7 +55,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftError> {
     let arr: Vec<*mut SiftColBatchC> = core::mem::take(&mut b.held);
-    let n = arr.len() as c_int;
+    let n = arr.len() as i32;
     b.aim = if b.spill_aim > 0 {
         b.spill_aim
     } else {
@@ -68,18 +68,18 @@ pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftErr
     let ubase = if b.spill_final { b.unit_base } else { 0 };
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
-            sift_rs_colk_write(
-                b.w,
-                arr.as_ptr(),
-                n,
-                b.r.schema,
-                b.r.cut,
-                b.r.ncut,
-                sift_colk_unit_rows(b.aim),
-                b.wcxt,
-                ubase,
-                &mut written,
-            )
+            sift_rs_colk_write(SiftRsColkWriteArgs {
+                w: b.w,
+                in_batches: arr.as_ptr(),
+                nin: n,
+                schema: b.r.schema,
+                leaf: b.r.cut,
+                nleaf: b.r.ncut,
+                unit_rows: sift_colk_unit_rows(b.aim),
+                cx: b.wcxt,
+                unit_base: ubase,
+                out: &mut written,
+            })
         })
     };
     unsafe { mcxt_switch(old) };
@@ -103,25 +103,25 @@ pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftErr
 unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
         for s in 0..b.scopes.len() {
-            let fk_leaf = sift_scope_fill_fk_leaf(b.sfill, s as c_int) as usize;
+            let fk_leaf = sift_scope_fill_fk_leaf(b.sfill, s as i32) as usize;
             let mut members = ptr::null();
             let mut eb = SiftErrBuf::default();
-            let st1 = sift_rs_scope_fill_members(b.sfill, s as c_int, src, &mut members, &mut eb);
+            let st1 = sift_rs_scope_fill_members(b.sfill, s as i32, src, &mut members, &mut eb);
             check_host_st(st1, &eb)?;
             let (nulls, nrows) = ((*(*src).col.add(fk_leaf)).nulls, (*src).nrows);
             let mut n = 0u32;
             let st2 = crate::guard::run_ffi(&mut eb, || {
-                sift_rs_scope_fill_expand(
-                    b.sfill,
-                    s as c_int,
-                    members,
+                sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
+                    f: b.sfill,
+                    scope: s as i32,
+                    fk: members,
                     nulls,
                     nrows,
-                    &mut b.srow,
-                    &mut b.skey,
-                    &mut b.scap,
-                    &mut n,
-                )
+                    row_out: &mut b.srow,
+                    key_out: &mut b.skey,
+                    cap_io: &mut b.scap,
+                    out_n: &mut n,
+                })
             });
             check_host_st(st2, &eb)?;
             let sb = &mut *b.scopes[s];
@@ -187,16 +187,16 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
         let minor =
             crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
         unsafe {
-            sift_rs_colw_begin(
-                b.wt,
-                gen_id,
-                b.r.schema,
-                b.r.policy.cast(),
-                minor,
-                b.wcxt,
-                b.budget,
-                &mut b.w,
-            )
+            sift_rs_colw_begin(SiftRsColwBeginArgs {
+                wt: b.wt,
+                seg_gen: gen_id,
+                schema: b.r.schema,
+                pol: b.r.policy.cast(),
+                format: minor,
+                parent: b.wcxt,
+                budget: b.budget,
+                out: &mut b.w,
+            })
         }?;
         if !b.fill.is_null() {
             unsafe { sift_rs_colw_set_fill(b.w, b.fill.cast()) }?;
@@ -218,17 +218,17 @@ fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
     let env = b.writer_env();
     let b_ptr: *mut c_void = ptr::from_mut(b).cast();
     unsafe {
-        sift_rs_colb_flush_page(
-            b.rows,
-            b.nrows,
-            SIFT_SB_SHIFT,
-            ptr::addr_of_mut!(b.open).cast(),
-            &env,
-            &raw mut b.batch,
-            colb_flush_batch_cb,
-            b_ptr,
-            b.pagecxt,
-        )
+        sift_rs_colb_flush_page(SiftRsColbFlushPageArgs {
+            rows: b.rows,
+            nrows: b.nrows,
+            sb_shift: SIFT_SB_SHIFT,
+            open_io: ptr::addr_of_mut!(b.open).cast(),
+            open_env: &env,
+            batch_io: &raw mut b.batch,
+            flush_batch_cb: colb_flush_batch_cb,
+            flush_ctx: b_ptr,
+            pagecxt: b.pagecxt,
+        })
     }?;
     b.nrows = 0;
     Ok(())
@@ -285,7 +285,7 @@ unsafe fn heap_tuples_est(heap: *mut HostRel, pages: u32) -> Result<f64, SiftErr
         0.0
     })
 }
-unsafe fn colb_alloc(
+struct ColbAllocArgs {
     index: *mut HostRel,
     wt: *mut c_void,
     budget_in: usize,
@@ -295,6 +295,19 @@ unsafe fn colb_alloc(
     nslots: c_int,
     scope: c_int,
     nscope: c_int,
+}
+unsafe fn colb_alloc(
+    ColbAllocArgs {
+        index,
+        wt,
+        budget_in,
+        segs_in,
+        segcap_in,
+        shared,
+        nslots,
+        scope,
+        nscope,
+    }: ColbAllocArgs,
 ) -> Result<Box<ColBuild>, SiftError> {
     unsafe {
         let cxt = mcxt_create(cur_mcxt(), c"sift_col build", false)?;
@@ -336,7 +349,7 @@ unsafe fn colb_alloc(
         let old = mcxt_switch(cxt);
         let alloc_res = (|| -> Result<(*mut SiftColRowC, *mut SiftSegEntry, c_int), SiftError> {
             if r.key_cut {
-                maxruns = ((SIFT_COL_BUILD_RUNS as c_int) / parts).max(3);
+                maxruns = ((SIFT_COL_BUILD_RUNS as i32) / parts).max(3);
                 #[cfg(feature = "testing")]
                 {
                     let br = crate::build::SIFT_TEST_COL_BUILD_RUNS.load(Ordering::Relaxed);
@@ -450,15 +463,27 @@ unsafe fn colb_alloc(
         }))
     }
 }
+pub(crate) struct ColbBeginArgs {
+    pub(crate) index: *mut HostRel,
+    pub(crate) wt: *mut c_void,
+    pub(crate) budget: usize,
+    pub(crate) segs: *mut SiftSegEntry,
+    pub(crate) segcap: c_int,
+    pub(crate) shared: bool,
+    pub(crate) nslots: c_int,
+    pub(crate) scopes: bool,
+}
 pub(crate) unsafe fn colb_begin(
-    index: *mut HostRel,
-    wt: *mut c_void,
-    budget: usize,
-    segs: *mut SiftSegEntry,
-    segcap: c_int,
-    shared: bool,
-    nslots: c_int,
-    scopes: bool,
+    ColbBeginArgs {
+        index,
+        wt,
+        budget,
+        segs,
+        segcap,
+        shared,
+        nslots,
+        scopes,
+    }: ColbBeginArgs,
 ) -> Result<Box<ColBuild>, SiftError> {
     unsafe {
         let nscope = if scopes {
@@ -471,9 +496,17 @@ pub(crate) unsafe fn colb_begin(
         } else {
             budget
         };
-        let mut b = colb_alloc(
-            index, wt, eff_budget, segs, segcap, shared, nslots, -1, nscope,
-        )?;
+        let mut b = colb_alloc(ColbAllocArgs {
+            index,
+            wt,
+            budget_in: eff_budget,
+            segs_in: segs,
+            segcap_in: segcap,
+            shared,
+            nslots,
+            scope: -1,
+            nscope,
+        })?;
         let rf = pg::conn_fill_begin(index.cast(), b.cxt.cast(), b.share)?;
         b.fill = rf;
         if nscope > 0 {
@@ -486,17 +519,17 @@ pub(crate) unsafe fn colb_begin(
             check_host_st(st, &eb)?;
             b.fill = sift_scope_fill_hook(b.sfill, b.fill, b.r.nconn).cast();
             for s in 0..b.nscope {
-                let mut sb = colb_alloc(
-                    b.index,
-                    b.wt,
-                    b.budget,
-                    ptr::null_mut(),
-                    0,
-                    false,
-                    1,
-                    s,
-                    b.nscope,
-                )?;
+                let mut sb = colb_alloc(ColbAllocArgs {
+                    index: b.index,
+                    wt: b.wt,
+                    budget_in: b.budget,
+                    segs_in: ptr::null_mut(),
+                    segcap_in: 0,
+                    shared: false,
+                    nslots: 1,
+                    scope: s,
+                    nscope: b.nscope,
+                })?;
                 sb.fill = b.fill;
                 sb.share = b.total_rows * SCOPE_ROWS_FACTOR;
                 sb.entries = sb.share;
@@ -601,7 +634,7 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
                 opt_slice(b.scopes[s].segs, b.scopes[s].nsegs as usize),
                 true,
             );
-            sift_rs_scope_report(b.index, b.r.cr, s as c_int, rows, entries, before, added)?;
+            sift_rs_scope_report(b.index, b.r.cr, s as i32, rows, entries, before, added)?;
         }
         for s in 0..b.scopes.len() {
             let sn = b.scopes[s].nsegs;
@@ -647,16 +680,16 @@ pub(crate) unsafe fn serial_build(
                 SIFT_WRITE_BULK
             },
         )?;
-        let mut b = colb_begin(
+        let mut b = colb_begin(ColbBeginArgs {
             index,
             wt,
-            sift_rs_colb_budget(1),
-            ptr::null_mut(),
-            0,
-            false,
-            1,
-            !is_conc,
-        )?;
+            budget: sift_rs_colb_budget(1),
+            segs: ptr::null_mut(),
+            segcap: 0,
+            shared: false,
+            nslots: 1,
+            scopes: !is_conc,
+        })?;
         b.btree = if plan.is_null() { 0 } else { (*plan).btree };
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
         let acc = palloc_cur(rsz.u64s_4 as usize, true)?;

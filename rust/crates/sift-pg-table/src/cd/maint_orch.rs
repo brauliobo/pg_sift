@@ -4,7 +4,7 @@ use crate::cd::bridge::{
 };
 use crate::cd::delta_events::{sift_col_delta_watch_read, sift_col_delta_watch_set};
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
-use crate::cd::maint::sift_rs_mc_collect_page;
+use crate::cd::maint::{SiftRsMcCollectPageArgs, sift_rs_mc_collect_page};
 use crate::cd::mapcache::{
     CMapGenResult, CSiftColDeltaWatch, sift_col_delta_part_map_unref, sift_r3_mc_map_ref,
 };
@@ -45,8 +45,8 @@ struct McNews {
     cut_used: u32,
 }
 use crate::leaf::cd_maint::{
-    cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init, cd_mc_watch_read_try, cd_mem_trim,
-    cd_page_chain_pages, cd_pm_info, cd_vt_entries,
+    CdMcWatchReadTryArgs, cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init,
+    cd_mc_watch_read_try, cd_mem_trim, cd_page_chain_pages, cd_pm_info, cd_vt_entries,
 };
 unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut c_void {
     unsafe {
@@ -69,29 +69,29 @@ unsafe extern "C" fn mc_collect_cb(
         let n = &mut *arg.cast::<McNews>();
         let mut ok = false;
         crate::common::rs_void(ptr::null_mut(), |eb| {
-            sift_rs_mc_collect_page(
+            sift_rs_mc_collect_page(SiftRsMcCollectPageArgs {
                 blk,
                 pg,
                 from,
-                n.spg,
-                n.rpg,
-                n.rng,
-                n.g,
-                n.sg,
-                n.sk_fn as *const () as *const c_void,
-                n.sk_ctx,
-                n.c.cast(),
-                n.tail.cast(),
-                n.ops.as_ptr().cast(),
-                n.tail_ops.as_ptr().cast(),
-                mc_for_gen_cb as *const () as *const c_void,
-                arg,
-                &mut n.cut_pg,
-                &mut n.cut_blk,
-                &mut n.cut_used,
-                &mut ok,
-                eb,
-            )
+                spg: n.spg,
+                rpg: n.rpg,
+                rng: n.rng,
+                g: n.g,
+                sg: n.sg,
+                sk_fn: n.sk_fn as *const () as *const c_void,
+                sk_ctx: n.sk_ctx,
+                c: n.c.cast(),
+                tail: n.tail.cast(),
+                ops: n.ops.as_ptr().cast(),
+                tail_ops: n.tail_ops.as_ptr().cast(),
+                for_gen_fn: mc_for_gen_cb as *const () as *const c_void,
+                for_gen_ctx: arg,
+                cut_pg_io: &mut n.cut_pg,
+                cut_blk_io: &mut n.cut_blk,
+                cut_used_io: &mut n.cut_used,
+                ok_out: &mut ok,
+                err: eb,
+            })
         });
         ok
     }
@@ -109,36 +109,72 @@ unsafe fn collector_free_release(c: *mut c_void) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub struct McBuildSlotRsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
+    pub rel: *mut HostRel,
+    pub e: *const c_void,
+    pub vt: *const c_void,
+    pub ver: u64,
+    pub vis: *mut c_void,
+    pub a: *const CSiftColDeltaAnchor,
+    pub spg: u64,
+    pub rpg: u64,
+    pub ng: u32,
+    pub g: u32,
+    pub sg: u32,
+    pub bbloom: u64,
+    pub w: *mut CSiftColDeltaWatch,
+    pub bmap: *mut c_void,
+    pub bgens: *const CMapGenResult,
+    pub nbgens: c_int,
+    pub bst: u32,
+    pub sk_ctx: *mut c_void,
+    pub sk_fn: unsafe extern "C" fn(*mut c_void, u32) -> bool,
+    pub og: &'a0 mut *mut CMapGenResult,
+    pub ong: &'a1 mut c_int,
+    pub oskip: &'a2 mut u64,
+    pub ocut: &'a3 mut bool,
+    pub ost: &'a4 mut u32,
+    pub oown: &'a5 mut bool,
+    pub osm: &'a6 mut *mut c_void,
+    pub oadv: &'a7 mut bool,
+    pub err: &'a8 mut SiftErrBuf,
+}
+impl core::fmt::Debug for McBuildSlotRsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("McBuildSlotRsArgs").finish_non_exhaustive()
+    }
+}
 pub unsafe fn mc_build_slot_rs(
-    rel: *mut HostRel,
-    e: *const c_void,
-    vt: *const c_void,
-    ver: u64,
-    vis: *mut c_void,
-    a: *const CSiftColDeltaAnchor,
-    spg: u64,
-    rpg: u64,
-    ng: u32,
-    g: u32,
-    sg: u32,
-    bbloom: u64,
-    w: *mut CSiftColDeltaWatch,
-    bmap: *mut c_void,
-    bgens: *const CMapGenResult,
-    nbgens: c_int,
-    bst: u32,
-    sk_ctx: *mut c_void,
-    sk_fn: unsafe extern "C" fn(*mut c_void, u32) -> bool,
-    og: &mut *mut CMapGenResult,
-    ong: &mut c_int,
-    oskip: &mut u64,
-    ocut: &mut bool,
-    ost: &mut u32,
-    oown: &mut bool,
-    osm: &mut *mut c_void,
-    oadv: &mut bool,
-    err: &mut SiftErrBuf,
+    McBuildSlotRsArgs {
+        rel,
+        e,
+        vt,
+        ver,
+        vis,
+        a,
+        spg,
+        rpg,
+        ng,
+        g,
+        sg,
+        bbloom,
+        w,
+        bmap,
+        bgens,
+        nbgens,
+        bst,
+        sk_ctx,
+        sk_fn,
+        og,
+        ong,
+        oskip,
+        ocut,
+        ost,
+        oown,
+        osm,
+        oadv,
+        err,
+    }: McBuildSlotRsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _ = (sift_col_delta_watch_read, cd_vt_entries);
@@ -207,19 +243,19 @@ pub unsafe fn mc_build_slot_rs(
                 };
                 let mut r = CSiftColDeltaWatchRead::default();
                 let mut adv = false;
-                cd_mc_watch_read_try(
+                cd_mc_watch_read_try(CdMcWatchReadTryArgs {
                     rel,
                     e,
                     vt,
                     ver,
                     a,
                     w,
-                    &pr,
-                    mc_collect_cb,
-                    (&raw mut n).cast(),
-                    &mut r,
-                    &mut adv,
-                )?;
+                    pr: &pr,
+                    v: mc_collect_cb,
+                    arg: (&raw mut n).cast(),
+                    r: &mut r,
+                    out_adv: &mut adv,
+                })?;
                 *og = ptr::null_mut();
                 *ong = 0;
                 *osm = ptr::null_mut();
@@ -235,10 +271,10 @@ pub unsafe fn mc_build_slot_rs(
                     {
                         let _ = sift_rs_mc_gens_snapshot(
                             mc_gens,
-                            opt_slice_mut(g_pgs.as_mut_ptr(), (n_gens as c_int).max(0) as usize),
+                            opt_slice_mut(g_pgs.as_mut_ptr(), (n_gens as i32).max(0) as usize),
                             g_cols.as_mut_ptr(),
-                            opt_slice_mut(g_mgs.as_mut_ptr(), (n_gens as c_int).max(0) as usize),
-                            n_gens as c_int,
+                            opt_slice_mut(g_mgs.as_mut_ptr(), (n_gens as i32).max(0) as usize),
+                            n_gens as i32,
                         );
                     }
                 }
@@ -306,7 +342,7 @@ pub unsafe fn mc_build_slot_rs(
                         };
                         let bg_slice = opt_slice(bgens, nbgens.max(0) as usize);
                         *og = arr;
-                        *ong = n_gens as c_int;
+                        *ong = n_gens as i32;
                         for i in 0..n_gens {
                             let pg_i = g_pgs[i];
                             let mut ob = if pg_i == rpg { bmap } else { ptr::null_mut() };

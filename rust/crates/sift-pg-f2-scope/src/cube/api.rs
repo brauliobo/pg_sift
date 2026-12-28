@@ -15,8 +15,15 @@ pub unsafe extern "C" fn sift_dayblock_pack_month(
 ) {
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::dayblock::pack::sift_rs_f2a_dayblock_pack_month(
-                key_ord, month_id, dt, start, nentries, out, base, entry, eb,
+            use crate::f2::cube::dayblock::pack as dp;
+            dp::sift_rs_f2a_dayblock_pack_month(
+                key_ord,
+                month_id,
+                dt,
+                start,
+                nentries,
+                out,
+                dp::SiftRsF2aDayblockPackMonthArgs::new(base, entry, eb),
             )
         })
     };
@@ -188,8 +195,10 @@ pub unsafe extern "C" fn sift_mpost_finish_ver(
 ) {
     unsafe {
         rs_void(|eb| {
+            let __a =
+                crate::f2::cube::mpost::serialize::SiftRsF2aMpostFinishVerArgs::new(out_sec, eb);
             crate::f2::cube::mpost::serialize::sift_rs_f2a_mpost_finish_ver(
-                a, parts, part_ids, nparts, use_v2, out_pool, out_sec, eb,
+                a, parts, part_ids, nparts, use_v2, out_pool, __a,
             )
         })
     };
@@ -215,17 +224,19 @@ pub unsafe extern "C" fn sift_mpost_lookup_parts(
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::mpost_read::lookup::sift_rs_f2a_mpost_lookup_parts(
-                &*old,
-                parts,
-                part_ids,
-                nparts,
-                sorted_members,
-                nmembers,
-                covered,
-                cb,
-                cb_arg,
-                o,
-                eb,
+                crate::f2::cube::mpost_read::lookup::SiftRsF2aMpostLookupPartsArgs {
+                    old: &*old,
+                    parts,
+                    part_ids,
+                    nparts,
+                    sorted_members,
+                    nmembers,
+                    covered,
+                    cb,
+                    cb_arg,
+                    ok_out: o,
+                    err: eb,
+                },
             )
         })
     }

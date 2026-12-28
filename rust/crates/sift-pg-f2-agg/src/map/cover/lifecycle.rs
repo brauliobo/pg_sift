@@ -24,6 +24,7 @@ use sift_abi::agg::SAGG_COUNT_ROWS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 unsafe extern "C" {
@@ -59,7 +60,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     }
                     let nn_col = map_notnull_col_rs(&*spec);
                     let eev = if nn_col < 0 { ur.eev } else { ptr::null_mut() };
-                    let mut list_ext: CMapTwoExtPlan = core::mem::zeroed();
+                    let mut list_ext: CMapTwoExtPlan = FromZeros::new_zeroed();
                     let (mut is_list_lookup, mut dims) = (false, 0u64);
                     if !map_preagg_spec_ok_rs(spec, eev, &mut dims, err) {
                         return_on_error!(err, Ok(()));
@@ -133,13 +134,13 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     }
                     for d in 0..((*ur.x).ndims.max(0) as usize) {
                         if (*ur.x).dim[d].mode == SAGG_J_RANGE_SMALL {
-                            mr.range_dim = d as c_int;
+                            mr.range_dim = d as i32;
                             let fslot = pipe.fslot[d][0] as usize;
                             mr.range_leaf = (*ur.cols.add(fslot)).leaf;
                             break;
                         }
                     }
-                    let nkeys = sr.nkeys.clamp(0, SIFT_AGG_MAX_KEYS as c_int) as usize;
+                    let nkeys = sr.nkeys.clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize;
                     for (i, k) in sift_pg_base::guard::opt_slice(sr.key, nkeys)
                         .iter()
                         .enumerate()

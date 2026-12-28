@@ -6,13 +6,16 @@ use crate::f2::storage::abi::granule::{CChunk, CChunkRef};
 use crate::f2::storage::abi::structs::CSiftColIn;
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::codec::granule_promo::{
-    CSiftPromoPrefix, sift_rs_prefix_derive, sift_rs_prefix_get_head, sift_rs_promo_prefix_infer,
+    CSiftPromoPrefix, SiftRsPromoPrefixInferArgs, sift_rs_prefix_derive, sift_rs_prefix_get_head,
+    sift_rs_promo_prefix_infer,
 };
-use crate::f2::storage::codec::granule_tid::{sift_rs_chunk_put_tids, sift_rs_chunk_tids_head};
-use crate::f2::storage::codec::skip::sift_rs_skip_join;
+use crate::f2::storage::codec::granule_tid::{
+    SiftRsChunkPutTidsArgs, sift_rs_chunk_put_tids, sift_rs_chunk_tids_head,
+};
+use crate::f2::storage::codec::skip::{SiftRsSkipJoinArgs, sift_rs_skip_join};
 use crate::f2::storage::cube::list::{
-    CListCubeCell, CListCubeGroup, CListCubeHdr, sift_rs_slc_merge, sift_rs_slc_read_dict,
-    sift_rs_slc_read_header, sift_rs_slc_read_key,
+    CListCubeCell, CListCubeGroup, CListCubeHdr, SiftRsSlcMergeArgs, sift_rs_slc_merge,
+    sift_rs_slc_read_dict, sift_rs_slc_read_header, sift_rs_slc_read_key,
 };
 use crate::f2::storage::cube::meas::{
     CBaseBins, CListMeasures, CMapMeasures, sift_rs_scope_base_bins_read,
@@ -33,7 +36,7 @@ use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-unsafe fn finish_cc_buf(
+struct FinishCcBufArgs<'a0> {
     append: AppendFn,
     out: *mut c_void,
     st: SiftStatus,
@@ -41,8 +44,21 @@ unsafe fn finish_cc_buf(
     len: usize,
     cap: usize,
     wrote: bool,
-    eb: &SiftErrBuf,
+    eb: &'a0 SiftErrBuf,
     granule: bool,
+}
+unsafe fn finish_cc_buf(
+    FinishCcBufArgs {
+        append,
+        out,
+        st,
+        ptr,
+        len,
+        cap,
+        wrote,
+        eb,
+        granule,
+    }: FinishCcBufArgs<'_>,
 ) -> bool {
     unsafe {
         if st != SiftStatus::Ok {
@@ -68,20 +84,30 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
         let (mut ptr, mut len, mut cap) = (ptr::null_mut(), 0usize, 0usize);
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_chunk_put_tids(
-                opt_slice(tid, n as usize),
-                n,
-                (*opt).tier,
-                (*opt).alg,
-                (*opt).framed,
-                (*opt).framed_large,
+            sift_rs_chunk_put_tids(SiftRsChunkPutTidsArgs {
+                tid: opt_slice(tid, n as usize),
+                _n: n,
+                tier: (*opt).tier,
+                alg: (*opt).alg,
+                framed: (*opt).framed,
+                framed_large: (*opt).framed_large,
                 cref,
-                &mut ptr,
-                &mut len,
-                &mut cap,
-            )
+                out_ptr: &mut ptr,
+                out_len: &mut len,
+                out_cap: &mut cap,
+            })
         });
-        finish_cc_buf(append_chunk, s, st, ptr, len, cap, true, &eb, true);
+        finish_cc_buf(FinishCcBufArgs {
+            append: append_chunk,
+            out: s,
+            st,
+            ptr,
+            len,
+            cap,
+            wrote: true,
+            eb: &eb,
+            granule: true,
+        });
     }
 }
 pub unsafe extern "C" fn sift_chunk_tids_head(c: *const CChunk, n: c_int, w: c_int, out: *mut u64) {
@@ -144,23 +170,33 @@ pub unsafe extern "C" fn sift_skip_join(
                 &mut explicit_cap,
                 &mut off_max,
             );
-            sift_rs_skip_join(
-                secs.as_ptr(),
-                lens.as_ptr(),
-                ngs.as_ptr(),
+            sift_rs_skip_join(SiftRsSkipJoinArgs {
+                secs: secs.as_ptr(),
+                sec_lens: lens.as_ptr(),
+                ngranules: ngs.as_ptr(),
                 n,
                 ncols,
                 auto_cap,
-                explicit_cap,
+                exp_cap: explicit_cap,
                 off_max,
-                &mut wrote,
-                &mut ptr,
-                &mut len,
-                &mut cap,
-                &mut eb,
-            )
+                wrote_out: &mut wrote,
+                out_ptr: &mut ptr,
+                out_len: &mut len,
+                out_cap: &mut cap,
+                err: &mut eb,
+            })
         })();
-        finish_cc_buf(f2e_append_part, out, st, ptr, len, cap, wrote, &eb, false)
+        finish_cc_buf(FinishCcBufArgs {
+            append: f2e_append_part,
+            out,
+            st,
+            ptr,
+            len,
+            cap,
+            wrote,
+            eb: &eb,
+            granule: false,
+        })
     }
 }
 pub unsafe extern "C" fn sift_slc_merge(
@@ -196,16 +232,16 @@ pub unsafe extern "C" fn sift_slc_merge(
                 secs[i] = data_out.cast();
                 lens[i] = length_out;
             }
-            let s = sift_rs_slc_merge(
-                secs.as_ptr(),
-                lens.as_ptr(),
+            let s = sift_rs_slc_merge(SiftRsSlcMergeArgs {
+                secs: secs.as_ptr(),
+                lens: lens.as_ptr(),
                 nsrc,
-                &mut wrote,
-                &mut ptr,
-                &mut len,
-                &mut cap,
-                &mut eb,
-            );
+                wrote_out: &mut wrote,
+                out_ptr: &mut ptr,
+                out_len: &mut len,
+                out_cap: &mut cap,
+                err: &mut eb,
+            });
             for p in &secs {
                 if !p.is_null() {
                     pg_free(p.cast_mut());
@@ -213,7 +249,17 @@ pub unsafe extern "C" fn sift_slc_merge(
             }
             s
         })();
-        finish_cc_buf(f2e_append_string, out, st, ptr, len, cap, wrote, &eb, false)
+        finish_cc_buf(FinishCcBufArgs {
+            append: f2e_append_string,
+            out,
+            st,
+            ptr,
+            len,
+            cap,
+            wrote,
+            eb: &eb,
+            granule: false,
+        })
     }
 }
 pub unsafe extern "C" fn sift_slc_read_header(
@@ -358,16 +404,16 @@ pub unsafe extern "C" fn sift_promo_prefix_infer(
         } else {
             ((*dict).p, (*dict).len, (*dict).n)
         };
-        if !sift_rs_promo_prefix_infer(
-            (*col).s,
-            (*col).slen,
-            (*col).isnull,
-            (*col).tag,
+        if !sift_rs_promo_prefix_infer(SiftRsPromoPrefixInferArgs {
+            s: (*col).s,
+            slen: (*col).slen,
+            isnull: (*col).isnull,
+            tag: (*col).tag,
             n,
-            dp,
-            dlen,
-            dn,
-        ) {
+            dict_p: dp,
+            dict_len: dlen,
+            dict_n: dn,
+        }) {
             return false;
         }
         *out = CColPromo {

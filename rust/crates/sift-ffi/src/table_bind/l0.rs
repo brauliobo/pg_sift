@@ -65,14 +65,16 @@ pub(super) static TABLE: L0Host = L0Host {
     #[cfg(feature = "host-pg")]
     sift_r3_gbuf_cell: |rel, gb_p, phys, kind, row, cell, out_decoded, err| unsafe {
         crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_cell(
-            rel,
-            gb_p,
-            phys,
-            kind,
-            row,
-            cell.cast(),
-            out_decoded,
-            err,
+            crate::f2::storage::l0::gbuf::gbuf::SiftR3GbufCellArgs {
+                rel,
+                gb_p,
+                phys,
+                kind,
+                row,
+                cell: cell.cast(),
+                out_decoded,
+                err,
+            },
         )
     },
     #[cfg(feature = "host-pg")]
@@ -82,7 +84,35 @@ pub(super) static TABLE: L0Host = L0Host {
     #[cfg(feature = "host-pg")]
     sift_r3_l0_pace_pay_try: crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_pace_pay_try,
     #[cfg(feature = "host-pg")]
-    sift_r3_l0_slab_read_full: crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full,
+    sift_r3_l0_slab_read_full: |rel,
+                                part_id,
+                                head,
+                                rb,
+                                spec,
+                                snap,
+                                tid,
+                                want_cols,
+                                pages,
+                                npages,
+                                out,
+                                err| unsafe {
+        crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full(
+            rel,
+            part_id,
+            head,
+            rb,
+            spec,
+            snap,
+            crate::f2::storage::l0::ops::slab::append::SiftR3L0SlabReadFullArgs {
+                tid,
+                want_cols,
+                pages,
+                npages,
+                out,
+                err,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_r3_pdel_idx_build: |tids, n, out| unsafe {
         crate::f2::storage::l0::del::pend::stamp::sift_r3_pdel_idx_build(tids, n, out.cast())
@@ -109,13 +139,15 @@ pub(super) static TABLE: L0Host = L0Host {
                 settled,
                 n_out,
                 pages_out,
-                npages_out,
-                snap.cast(),
-                do_trim,
-                released,
-                nreleased,
-                out,
-                err,
+                crate::f2::storage::l0::del::pend::stamp::SiftR3PendDelReadChainArgs {
+                    npages_out,
+                    snap: snap.cast(),
+                    do_trim,
+                    released,
+                    nreleased,
+                    out,
+                    err,
+                },
             )
         }
     },
@@ -152,10 +184,36 @@ pub(super) static TABLE: L0Host = L0Host {
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_r3_stage_add: crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add,
+    sift_r3_stage_add: |rel, st, key, tid, by, cells, elem, err| unsafe {
+        crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
+            crate::f2::storage::l0::ops::stage::stage_exports::SiftR3StageAddArgs {
+                rel,
+                st,
+                key,
+                tid,
+                by,
+                cells,
+                elem,
+                err,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
-    sift_r3_stage_add_batch:
-        crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_add_batch,
+    sift_r3_stage_add_batch: |rel, st, n, keys, tids, by, cells, elem, err| unsafe {
+        crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_add_batch(
+            crate::f2::storage::l0::ops::stage::stage_exports::tail::SiftR3StageAddBatchArgs {
+                rel,
+                st,
+                n,
+                keys,
+                tids,
+                by,
+                cells,
+                elem,
+                err,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_r3_stage_cancel_tid:
         crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_cancel_tid,

@@ -21,6 +21,7 @@ pub struct SiftGrp {
     pub pages: [u64; 4],
     pub off: *const u8,
 }
+sift_pg_base::from_zeros!(SiftGrp);
 /// C-ABI mirror of `sift_kernels` in `src/bm25/bitmap/kern.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -155,8 +155,7 @@ pub unsafe fn sift_rs_shared_memory(
             name: [0u8; SIFT_DSM_NAME_LEN],
             reason: [0u8; NOTE_REASON_LEN],
         }; NOTES_MAX];
-        let ncopy =
-            (sift_r3_shm_notes_copy(copy.as_mut_ptr())).clamp(0, NOTES_MAX as c_int) as usize;
+        let ncopy = (sift_r3_shm_notes_copy(copy.as_mut_ptr())).clamp(0, NOTES_MAX as i32) as usize;
         let mut listed = [false; NOTES_MAX];
         let mut table = [0u8; SIFT_DSM_NAME_LEN];
         let mut size = 0u64;
@@ -213,16 +212,30 @@ pub unsafe fn sift_rs_col_projection_filter_served(
     *out = served;
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftRsColProjectionIndexSqlArgs<'a0, 'a1> {
+    pub index_name: *const c_char,
+    pub source_oid: u32,
+    pub leaves: *const *const c_char,
+    pub nleaves: c_int,
+    pub options: *const c_char,
+    pub filter: *const c_char,
+    pub concurrently: bool,
+    pub out_sql: &'a0 mut *mut c_char,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_col_projection_index_sql(
-    index_name: *const c_char,
-    source_oid: u32,
-    leaves: *const *const c_char,
-    nleaves: c_int,
-    options: *const c_char,
-    filter: *const c_char,
-    concurrently: bool,
-    out_sql: &mut *mut c_char,
-    err: &mut SiftErrBuf,
+    SiftRsColProjectionIndexSqlArgs {
+        index_name,
+        source_oid,
+        leaves,
+        nleaves,
+        options,
+        filter,
+        concurrently,
+        out_sql,
+        err,
+    }: SiftRsColProjectionIndexSqlArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

@@ -306,7 +306,7 @@ pub(crate) const ACCUM_SX: f64 = 2_000_000_000.014;
 pub(crate) const ACCUM_X: f64 = 1_000_000_000.001;
 
 #[inline]
-#[allow(clippy::disallowed_methods)] // probes/replicates PG server FMA contraction
+// probes/replicates PG server FMA contraction
 pub fn osa_prop(frac: f64, n: i64, first: i64, fused: bool) -> f64 {
     let nm1 = (n - 1) as f64;
     let f = first as f64;
@@ -318,7 +318,7 @@ pub fn osa_prop(frac: f64, n: i64, first: i64, fused: bool) -> f64 {
 }
 
 #[inline]
-#[allow(clippy::disallowed_methods)] // probes/replicates PG server FMA contraction
+// probes/replicates PG server FMA contraction
 pub fn osa_lerp(lo: f64, hi: f64, prop: f64, fused: bool) -> f64 {
     let d = hi - lo;
     if fused {
@@ -329,7 +329,7 @@ pub fn osa_lerp(lo: f64, hi: f64, prop: f64, fused: bool) -> f64 {
 }
 
 #[inline]
-#[allow(clippy::disallowed_methods)] // probes/replicates PG server FMA contraction
+// probes/replicates PG server FMA contraction
 pub(crate) fn osa_mom_tmp(x: f64, n: f64, sx: f64, fused: bool) -> f64 {
     if fused {
         x.mul_add(n, -sx)
@@ -426,22 +426,38 @@ pub fn group_order_column_spread_ok(stadistinct: f32, rows: f64) -> bool {
     !(stadistinct < -0.5f32 || (stadistinct > 0.0f32 && (stadistinct as f64) * 2.0 >= rows))
 }
 
+#[derive(Debug)]
+pub struct GroupOrderSweepEligibleArgs {
+    pub nord: i32,
+    pub nsources: i32,
+    pub has_index: bool,
+    pub has_ext: bool,
+    pub has_text_index: bool,
+    pub nsets: i32,
+    pub first_pos: i32,
+    pub nkeys: i32,
+    pub has_first_expr: bool,
+    pub groups_est: f64,
+    pub sweep_group_bytes: f64,
+    pub hash_mem_limit: f64,
+}
 /// Eligibility pre-check for `sift_agg_order_sweep`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn group_order_sweep_eligible(
-    nord: i32,
-    nsources: i32,
-    has_index: bool,
-    has_ext: bool,
-    has_text_index: bool,
-    nsets: i32,
-    first_pos: i32,
-    nkeys: i32,
-    has_first_expr: bool,
-    groups_est: f64,
-    sweep_group_bytes: f64,
-    hash_mem_limit: f64,
+    GroupOrderSweepEligibleArgs {
+        nord,
+        nsources,
+        has_index,
+        has_ext,
+        has_text_index,
+        nsets,
+        first_pos,
+        nkeys,
+        has_first_expr,
+        groups_est,
+        sweep_group_bytes,
+        hash_mem_limit,
+    }: GroupOrderSweepEligibleArgs,
 ) -> bool {
     nord > 0
         && nsources == 1

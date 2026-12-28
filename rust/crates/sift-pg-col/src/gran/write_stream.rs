@@ -4,16 +4,29 @@ use crate::{host::types::CColIn, host::types::CGranuleDesc, host::types::CPartBu
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::abi::CStringInfoData;
+#[derive(Debug)]
+pub struct SiftR3GpwMstatsFinishTryArgs<'a0, 'a1, 'a2> {
+    pub ms: *mut c_void,
+    pub dicts: *const *mut c_void,
+    pub nc: c_int,
+    pub ng: u32,
+    pub nrows: u64,
+    pub len_out: &'a0 mut u64,
+    pub out: &'a1 mut *mut c_void,
+    pub err: &'a2 mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn sift_r3_gpw_mstats_finish_try(
-    ms: *mut c_void,
-    dicts: *const *mut c_void,
-    nc: c_int,
-    ng: u32,
-    nrows: u64,
-    len_out: &mut u64,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftR3GpwMstatsFinishTryArgs {
+        ms,
+        dicts,
+        nc,
+        ng,
+        nrows,
+        len_out,
+        out,
+        err,
+    }: SiftR3GpwMstatsFinishTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         if !dicts.is_null() {
@@ -41,16 +54,29 @@ pub unsafe fn sift_r3_gpw_mstats_finish_try(
         st
     }
 }
+#[derive(Debug)]
+pub struct SiftR3GpwPreaggAddTryArgs<'a0, 'a1> {
+    pub pa: *mut c_void,
+    pub g: c_int,
+    pub gcols: *const CColIn,
+    pub cnt: c_int,
+    pub dicts: *const *const c_void,
+    pub gran_len: u64,
+    pub ok_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn sift_r3_gpw_preagg_add_try(
-    pa: *mut c_void,
-    g: c_int,
-    gcols: *const CColIn,
-    cnt: c_int,
-    dicts: *const *const c_void,
-    gran_len: u64,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3GpwPreaggAddTryArgs {
+        pa,
+        g,
+        gcols,
+        cnt,
+        dicts,
+        gran_len,
+        ok_out,
+        err,
+    }: SiftR3GpwPreaggAddTryArgs<'_, '_>,
 ) -> SiftStatus {
     let mut c_res: bool = false;
     let c_i0: i64;
@@ -109,16 +135,29 @@ pub unsafe fn sift_r3_gpw_allow_compact_vers_try(
     }
     st
 }
+#[derive(Debug)]
+pub struct SiftR3GpwPointDirBuildTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub rows: *const c_void,
+    pub gstart: *const c_int,
+    pub ng: c_int,
+    pub gdata_len: u64,
+    pub data_out: &'a0 mut *const c_void,
+    pub len_out: &'a1 mut u64,
+    pub ok: &'a2 mut bool,
+    pub err: &'a3 mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn sift_r3_gpw_point_dir_build_try(
-    rows: *const c_void,
-    gstart: *const c_int,
-    ng: c_int,
-    gdata_len: u64,
-    data_out: &mut *const c_void,
-    len_out: &mut u64,
-    ok: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3GpwPointDirBuildTryArgs {
+        rows,
+        gstart,
+        ng,
+        gdata_len,
+        data_out,
+        len_out,
+        ok,
+        err,
+    }: SiftR3GpwPointDirBuildTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut s = sift_pg_base::try_status!(value, crate::common::init_strinfo(err));

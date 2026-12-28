@@ -302,16 +302,29 @@ pub fn combine_derive_validity(
     (all_valid, has_nan)
 }
 
+#[derive(Debug)]
+pub struct AffineIsProperPrefixArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub a_ncond: i32,
+    pub a_attnos: &'a0 [i32],
+    pub a_cval: &'a1 [i64],
+    pub a_else: &'a2 [u8],
+    pub b_ncond: i32,
+    pub b_attnos: &'a3 [i32],
+    pub b_cval: &'a4 [i64],
+    pub b_else: &'a5 [u8],
+}
 /// Checks whether factor list `a` is a proper prefix of `b`.
 pub fn affine_is_proper_prefix(
-    a_ncond: i32,
-    a_attnos: &[i32],
-    a_cval: &[i64],
-    a_else: &[u8],
-    b_ncond: i32,
-    b_attnos: &[i32],
-    b_cval: &[i64],
-    b_else: &[u8],
+    AffineIsProperPrefixArgs {
+        a_ncond,
+        a_attnos,
+        a_cval,
+        a_else,
+        b_ncond,
+        b_attnos,
+        b_cval,
+        b_else,
+    }: AffineIsProperPrefixArgs<'_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if a_ncond <= 0 || a_ncond >= b_ncond {
         return false;

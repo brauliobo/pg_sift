@@ -20,6 +20,7 @@ use sift_f2_fsm::quarantine::{
 use sift_f2_fsm::slab_reclaim::pending_meta_reclaimable_blocks;
 use sift_f2_fsm::wire::INVALID_FULL_XID;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const SIFT_TAIL_SHRINK_FOREGROUND_TRIES: c_int = 50;
 const SIFT_TAIL_SHRINK_BACKGROUND_TRIES: c_int = 10;
 use crate::manifest::fm::{
@@ -72,7 +73,7 @@ unsafe fn try_lock_truncate_inner(
     unsafe {
         if standby_feedback_pinned(rel)? {
             return Ok(CSiftTailShrinkResult {
-                _pad: core::mem::zeroed(),
+                _pad: FromZeros::new_zeroed(),
                 pages_freed: 0,
                 lock_skipped: true,
                 standby_skipped: false,
@@ -258,7 +259,7 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
             }
             note_shrink_rel(rel, SHRINK_ON_STANDBY as u16, false)?;
             *out = CSiftTailShrinkResult {
-                _pad: { core::mem::zeroed() },
+                _pad: { FromZeros::new_zeroed() },
                 pages_freed: 0,
                 lock_skipped: false,
                 standby_skipped: true,

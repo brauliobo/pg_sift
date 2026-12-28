@@ -55,20 +55,34 @@ fn fan_for(keyed: bool, certified: bool, v3: bool, v4: bool) -> usize {
     }
 }
 
+#[derive(Debug)]
+pub struct CountDirTouchedPagesArgs<'a0, 'a1, 'a2, 'a3> {
+    pub nrecords: usize,
+    pub nleaves: usize,
+    pub leaf_ends: Option<&'a0 [i32]>,
+    pub blocks: &'a1 [u32],
+    pub lookup_certified: bool,
+    pub v3: bool,
+    pub v4: bool,
+    pub rec_derived_gens: Option<&'a2 [u64]>,
+    pub moved_gens: &'a3 [u64],
+    pub below: u32,
+}
 /// Counts leaf and branch pages that CoW below `below` will rewrite
 /// (`sift_derived_dir_touched_pages` in `ledger_dir.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn count_dir_touched_pages(
-    nrecords: usize,
-    nleaves: usize,
-    leaf_ends: Option<&[i32]>,
-    blocks: &[u32],
-    lookup_certified: bool,
-    v3: bool,
-    v4: bool,
-    rec_derived_gens: Option<&[u64]>,
-    moved_gens: &[u64],
-    below: u32,
+    CountDirTouchedPagesArgs {
+        nrecords,
+        nleaves,
+        leaf_ends,
+        blocks,
+        lookup_certified,
+        v3,
+        v4,
+        rec_derived_gens,
+        moved_gens,
+        below,
+    }: CountDirTouchedPagesArgs<'_, '_, '_, '_>,
 ) -> u32 {
     if blocks.len() <= 1 || nleaves == 0 {
         return blocks.len().max(1) as u32;
@@ -267,7 +281,6 @@ fn plan_v2_v3_layout<R: DerivedRecReader, P: DerivedRecReader>(
     Ok((Some(end), Some(prior), leaves, true))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_v2_v3_page(
     meta: &V4RootMeta<'_>,
     level: usize,
@@ -371,7 +384,6 @@ fn build_v2_v3_page(
 }
 
 /// Writes a V1/V2/V3 derived directory (`sift_derived_dir_write` in `ledger_dir.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn write_v2_v3_dir_io<
     H: DerivedPageHost,
     R: DerivedRecReader,

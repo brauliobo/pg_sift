@@ -1,5 +1,4 @@
 //! Unit tests for `sift_keystore::run_ops`.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_keystore::run_ops::{

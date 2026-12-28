@@ -20,10 +20,10 @@ use crate::f2::storage::tier::policy::{
     CSiftTierPolicy, CTierPgOp, PG_DEBUG1, PG_WARNING, pg_ereport, tier_op,
 };
 use crate::f2::storage::tier::prefetch::CRemoteRange;
-use crate::f2::storage::tier::remote_api::sift_tier_upload_opts;
+use crate::f2::storage::tier::remote_api::{SiftTierUploadOptsArgs, sift_tier_upload_opts};
 use crate::f2::storage::tier::sweep::sift_tier_part_eligible;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{
     SIFT_F2_FMT_2_4 as ABI_F2_FMT_2_4, SIFT_PART_EXT_EXPIRED, SIFT_PART_EXT_REMOTE,
@@ -32,10 +32,11 @@ use sift_f2_tier::fc_shm::{SecRangeSpec, build_object_ranges, strip_object_image
 use sift_f2_tier::step::{TierMove, TierPartitions, TtlPartitions, ttl_step};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use std::collections::HashMap;
 const SIFT_PART_DESC_F21_WIDE: u32 = 512;
 use crate::f2::storage::abi::consts::{SIFT_PART_F21_WIDE, SIFT_PARTHDR_VERSION_2_1};
-const FMT_2_4: c_int = ABI_F2_FMT_2_4 as c_int;
+const FMT_2_4: c_int = ABI_F2_FMT_2_4 as i32;
 pub use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1};
 #[repr(C)]
 struct CTierPartSrc {
@@ -264,7 +265,7 @@ fn ttl_commit(
                 upd.push(copy);
             }
         }
-        if plan.ndrop + (upd.len() as c_int) > 0 {
+        if plan.ndrop + (upd.len() as i32) > 0 {
             let mut rop = CTierPgOp {
                 rel: s.rel,
                 store: s.store,
@@ -296,7 +297,7 @@ fn ttl_commit(
                 p1: plan.drop_gens.cast(),
                 n0: plan.ndrop,
                 p2: upd.as_ptr().cast_mut().cast(),
-                n1: upd.len() as c_int,
+                n1: upd.len() as i32,
                 s0: rop.p2.cast(),
                 i0: i64::from(rop.n2),
                 b2: true,
@@ -363,7 +364,7 @@ pub(crate) fn ttl_cut(
                 store: s.store,
                 e: &e,
                 p0: gens.as_ptr().cast_mut().cast(),
-                n0: gens.len() as c_int,
+                n0: gens.len() as i32,
                 n1: slot,
                 i0: cutoff,
                 u0: s.horizon,
@@ -512,7 +513,7 @@ fn commit_tiered(
                 p0: parts_raw.cast(),
                 n0: np,
                 p1: gens.as_ptr().cast_mut().cast(),
-                n1: gens.len() as c_int,
+                n1: gens.len() as i32,
                 b0: false,
                 ..Default::default()
             };
@@ -522,10 +523,10 @@ fn commit_tiered(
                 u0: e.part_id,
                 p0: e.key_lo.as_ptr().cast_mut().cast(),
                 p2: remote.as_ptr().cast_mut().cast(),
-                n1: remote.len() as c_int,
+                n1: remote.len() as i32,
                 b0: true,
                 p3: kept_refs.as_ptr().cast_mut().cast(),
-                n2: kept_refs.len() as c_int,
+                n2: kept_refs.len() as i32,
                 s0: rop.p2.cast(),
                 i0: i64::from(rop.n2),
                 ..Default::default()
@@ -649,16 +650,16 @@ fn move_part(
             use_v2,
         );
         let mut err = SiftTierErrC::default();
-        let st = sift_tier_upload_opts(
-            t.be,
-            key.as_ptr(),
-            (&raw const src).cast(),
-            t.pol.policy_id,
-            current_ts(),
-            use_v2,
+        let st = sift_tier_upload_opts(SiftTierUploadOptsArgs {
+            be: t.be,
+            key: key.as_ptr(),
+            part: (&raw const src).cast(),
+            policy_id: t.pol.policy_id,
+            now: current_ts(),
+            v2: use_v2,
             rref,
-            &mut err,
-        );
+            err: &mut err,
+        });
         if st != SIFT_TIER_OK {
             warn_store("cannot move a part to object storage", &err);
             return Ok(TierMove::StoreFailed);
@@ -732,7 +733,7 @@ impl TierPartitions for TierOutRunner<'_> {
             cx,
             prev: ptr::null_mut(),
         };
-        let mut rref: SiftTierPartRefC = unsafe { zeroed() };
+        let mut rref: SiftTierPartRefC = FromZeros::new_zeroed();
         let mv = {
             let _mg = unsafe { McxtRestoreGuard::switch_to(cx) };
             move_part(&self.s, self.t, &self.e, &self.parts[part], &mut rref)?

@@ -17,13 +17,13 @@ use sift_scope_plan::dim::arr_flag_path_matches;
 use sift_scope_plan::dim::compile_dim_filter_pred;
 use sift_scope_plan::dim::compile_dim_qual_pred;
 use sift_scope_plan::dim::dim_rel_budget_ok;
-use sift_scope_plan::dim::finalize_dims;
 use sift_scope_plan::dim::find_layout_dim;
 use sift_scope_plan::dim::is_dim_col;
 use sift_scope_plan::dim::make_arr_fclause;
 use sift_scope_plan::dim::make_dim_fclause;
 use sift_scope_plan::dim::pack_dims;
 use sift_scope_plan::dim::unpack_dims;
+use sift_scope_plan::dim::{FinalizeDimsArgs, finalize_dims};
 use sift_scope_plan::join_graph::{
     JT_INNER, JT_LEFT, JT_SEMI, RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_pairs_sjs,
     classify_rel_left_join, facts_joininfo_ok, map_each_fact_joininfo_ok, rel_sjs_isolated,
@@ -35,27 +35,29 @@ use sift_scope_plan::lookup::LKEY_MEMBER;
 use sift_scope_plan::lookup::LookupKeyCompileIn;
 use sift_scope_plan::lookup::LookupKeyCompileOut;
 use sift_scope_plan::lookup::classify_new_lookup_key;
-use sift_scope_plan::lookup::compile_lookup_keys;
-use sift_scope_plan::lookup::finalize_lookups;
 use sift_scope_plan::lookup::lookup_group_rows_clamp;
 use sift_scope_plan::lookup::lookup_total_cost;
 use sift_scope_plan::lookup::op_matches_key_types;
+use sift_scope_plan::lookup::{CompileLookupKeysArgs, compile_lookup_keys};
+use sift_scope_plan::lookup::{FinalizeLookupsArgs, finalize_lookups};
 use sift_scope_plan::map_each::MapMeasCand;
 use sift_scope_plan::map_each::const_to_double_exact;
-use sift_scope_plan::map_each::finalize_map_each;
 use sift_scope_plan::map_each::map_bin_cmp_mask;
 use sift_scope_plan::map_each::map_leaf_cast_ok;
 use sift_scope_plan::map_each::map_val_type_ok;
 use sift_scope_plan::map_each::prepare_map_slots;
+use sift_scope_plan::map_each::{FinalizeMapEachArgs, finalize_map_each};
 use sift_scope_plan::match_core::{
-    WHY_ARMS_DIFF_KEYS, WHY_NOT_PLAIN_ARM, WHY_UNION_ALL_TWICE, check_scope_matches_shape,
-    check_union_arms_why, check_union_header_why, classify_arm_roles, classify_refuse_form,
-    decide_union_arms, key_equality_ok, key_operand_ok, plain_select_flags_ok,
+    CheckScopeMatchesShapeArgs, PlainSelectFlagsOkArgs, WHY_ARMS_DIFF_KEYS, WHY_NOT_PLAIN_ARM,
+    WHY_UNION_ALL_TWICE, check_scope_matches_shape, check_union_arms_why, check_union_header_why,
+    classify_arm_roles, classify_refuse_form, decide_union_arms, key_equality_ok, key_operand_ok,
+    plain_select_flags_ok,
 };
 use sift_scope_plan::plan_core::{
-    compile_agg_arg_ok, encode_dim_join_filter, measure_json_retry_cast, measure_json_store_ok,
-    order_like_target_perm, rows_counted_ok, summary_shape_ok, topk_refusal_why, topk_shape_ok,
-    validate_summary_target, validate_topk_tie,
+    SummaryShapeOkArgs, TopkShapeOkArgs, ValidateSummaryTargetArgs, compile_agg_arg_ok,
+    encode_dim_join_filter, measure_json_retry_cast, measure_json_store_ok, order_like_target_perm,
+    rows_counted_ok, summary_shape_ok, topk_refusal_why, topk_shape_ok, validate_summary_target,
+    validate_topk_tie,
 };
 use sift_scope_plan::scope_drivers::{
     MultiRelTryHost, ScopeCandidateHost, ScopeCompileMode, ScopePlanHost, drive_compile_relation,
@@ -163,22 +165,22 @@ fn dim_map_lookup_cores() {
         0x2000 | 1 | 8 | (5 << 16)
     );
 
-    let fin = finalize_dims(
-        0b11,
-        false,
-        false,
-        0,
-        false,
-        false,
-        0,
-        [0, 0],
-        &[DimAggCheck {
+    let fin = finalize_dims(FinalizeDimsArgs {
+        dim_mask: 0b11,
+        has_leaf: false,
+        by_month: false,
+        month_grain: 0,
+        map_each: false,
+        map_has_cuts: false,
+        map_agg_mask: 0,
+        bin_meas: [0, 0],
+        aggs: &[DimAggCheck {
             kind: 0,
             attno: 0,
             fclause: 0,
         }],
-        &[LayoutRollupDesc { dim_mask: 0b111 }],
-    );
+        rollups: &[LayoutRollupDesc { dim_mask: 0b111 }],
+    });
     assert_eq!(fin, Some((true, 0)));
     assert!(dim_rel_budget_ok(500.0, 10000.0, 10000.0));
     assert!(!dim_rel_budget_ok(5000.0, 2000.0, 3000.0));
@@ -264,15 +266,39 @@ fn dim_map_lookup_cores() {
     .unwrap();
     assert_eq!((prep.slots, prep.has_cuts), (vec![2, 3], true));
     assert_eq!(
-        finalize_map_each(
-            2, false, true, false, false, true, 2, 2, 2, true, true, false, true
-        ),
+        finalize_map_each(FinalizeMapEachArgs {
+            naggs: 2,
+            has_map_distinct_ent: false,
+            has_entity_month: true,
+            by_member: false,
+            has_dim_usage: false,
+            has_em_day_masks: true,
+            nmap_active: 2,
+            slot0: 2,
+            d1m: 2,
+            windows_whole_units: true,
+            has_map_distinct_id: true,
+            static_inj: false,
+            has_map_lookup: true
+        }),
         Some(true)
     );
     assert_eq!(
-        finalize_map_each(
-            2, false, true, false, false, true, 2, 2, 2, true, true, false, false
-        ),
+        finalize_map_each(FinalizeMapEachArgs {
+            naggs: 2,
+            has_map_distinct_ent: false,
+            has_entity_month: true,
+            by_member: false,
+            has_dim_usage: false,
+            has_em_day_masks: true,
+            nmap_active: 2,
+            slot0: 2,
+            d1m: 2,
+            windows_whole_units: true,
+            has_map_distinct_id: true,
+            static_inj: false,
+            has_map_lookup: false
+        }),
         None
     );
 
@@ -293,13 +319,13 @@ fn dim_map_lookup_cores() {
 
     let mut dmask = 0u32;
     let mut kout = [LookupKeyCompileOut::default(); 2];
-    assert!(compile_lookup_keys(
-        true,
-        1,
-        true,
-        true,
-        &dims,
-        &[
+    assert!(compile_lookup_keys(CompileLookupKeysArgs {
+        map_each: true,
+        member_col: 1,
+        has_entity_month: true,
+        has_dsets: true,
+        dims: &dims,
+        in_keys: &[
             LookupKeyCompileIn {
                 kind: LKEY_DIM_INT,
                 fact_idx_col: 1
@@ -309,49 +335,49 @@ fn dim_map_lookup_cores() {
                 fact_idx_col: 3
             },
         ],
-        &mut dmask,
-        &mut kout,
-    ));
+        dim_mask: &mut dmask,
+        out_keys: &mut kout
+    }));
     assert_eq!(
         (kout[0].kind, kout[1].kind, kout[1].dim, dmask),
         (LKEY_MEMBER, LKEY_DIM_INT, 0, 1)
     );
-    assert!(finalize_lookups(
-        1,
-        false,
-        true,
-        false,
-        true,
-        true,
-        true,
-        false,
-        false,
-        0,
-        true,
-        0,
-        true,
-        &[0],
-        &[0],
-        false
-    ));
-    assert!(!finalize_lookups(
-        1,
-        false,
-        true,
-        false,
-        true,
-        true,
-        true,
-        false,
-        false,
-        0,
-        true,
-        0,
-        true,
-        &[0],
-        &[0],
-        true
-    ));
+    assert!(finalize_lookups(FinalizeLookupsArgs {
+        nlookups: 1,
+        has_leaf: false,
+        has_member: true,
+        by_member: false,
+        has_entity_month: true,
+        has_dsets: true,
+        key_given: true,
+        key_array: false,
+        by_key: false,
+        nkey_rel_groups: 0,
+        by_month: true,
+        month_grain: 0,
+        windows_whole_units: true,
+        agg_kinds: &[0],
+        agg_fclauses: &[0],
+        has_keys_col: false
+    }));
+    assert!(!finalize_lookups(FinalizeLookupsArgs {
+        nlookups: 1,
+        has_leaf: false,
+        has_member: true,
+        by_member: false,
+        has_entity_month: true,
+        has_dsets: true,
+        key_given: true,
+        key_array: false,
+        by_key: false,
+        nkey_rel_groups: 0,
+        by_month: true,
+        month_grain: 0,
+        windows_whole_units: true,
+        agg_kinds: &[0],
+        agg_fclauses: &[0],
+        has_keys_col: true
+    }));
     assert!((lookup_total_cost(&[2.0], &[10.0], &[2], 5.0, 0.01) - 2.3).abs() < 1e-9);
     assert_eq!(lookup_group_rows_clamp(100.0, 100.0), 4096.0);
     let _ = LKEY_DIM_DICT;
@@ -373,42 +399,67 @@ fn plan_match_and_driver_state_machines() {
     assert_eq!((perm, cols), ([2, 0, 1], [30, 10, 20]));
 
     assert_eq!(
-        validate_summary_target(
-            false,
-            true,
-            false,
-            false,
-            0,
-            false,
-            0,
-            0,
-            0,
-            false,
-            true,
-            true,
-            false,
-            false,
-            false,
-            false,
-            0,
-            false,
-            false,
-            false,
-            0,
-            &[6],
-            &[0x0400],
-            &[2],
-        ),
+        validate_summary_target(ValidateSummaryTargetArgs {
+            grouped_const: false,
+            key_given: true,
+            key_array: false,
+            by_key: false,
+            nkey_rel_groups: 0,
+            by_month: false,
+            month_grain: 0,
+            nperiods: 0,
+            ndim_joins: 0,
+            by_member: false,
+            has_entity_month: true,
+            has_dsets: true,
+            has_dim_usage: false,
+            member_rollup: false,
+            has_distinct_agg: false,
+            map_each: false,
+            nlookups: 0,
+            has_leaf: false,
+            has_member_rel: false,
+            has_cover_probe: false,
+            dim_mask_in: 0,
+            agg_kinds: &[6],
+            agg_fclauses: &[0x0400],
+            agg_attnos: &[2]
+        }),
         Some(0b100)
     );
-    assert!(summary_shape_ok(
-        true, false, true, false, 0, false, false, 2
-    ));
+    assert!(summary_shape_ok(SummaryShapeOkArgs {
+        enable_agg: true,
+        without_sift: false,
+        has_aggs: true,
+        has_rls: false,
+        qual_sec_level: 0,
+        has_distinct_on: false,
+        has_srfs: false,
+        ngrouping_sets: 2
+    }));
     assert_eq!(
-        topk_shape_ok(
-            true, false, true, true, false, 0, true, 2, 1, true, 1, 10.0, false, true, 10, true,
-            false, false, false, 0
-        ),
+        topk_shape_ok(TopkShapeOkArgs {
+            enable_agg: true,
+            without_sift: false,
+            is_select: true,
+            plain_flags: true,
+            has_rls: false,
+            qual_sec_level: 0,
+            no_row_marks: true,
+            nrels: 2,
+            njoin_info: 1,
+            is_limit_count_opt: true,
+            nsort: 1,
+            limit_tuples: 10.0,
+            lim_is_param: false,
+            lim_is_const: true,
+            lim_val: 10,
+            off_is_null_node: true,
+            off_is_param: false,
+            off_is_const: false,
+            off_is_const_null: false,
+            off_val: 0
+        }),
         Some((10, 0))
     );
     assert_eq!(validate_topk_tie(2, true, 5, 20), Some(true));
@@ -420,10 +471,26 @@ fn plan_match_and_driver_state_machines() {
         (0, false, 0xA000 | 2)
     );
 
-    assert!(plain_select_flags_ok(
-        true, false, false, false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false
-    ));
+    assert!(plain_select_flags_ok(PlainSelectFlagsOkArgs {
+        is_select: true,
+        has_resjunk: false,
+        has_aggs: false,
+        has_win: false,
+        has_sublinks: false,
+        allow_sublinks: false,
+        has_srfs: false,
+        has_rls: false,
+        has_group: false,
+        has_sort: false,
+        has_limit: false,
+        has_offset: false,
+        has_cte: false,
+        has_row_marks: false,
+        has_having: false,
+        has_distinct: false,
+        allow_distinct: false,
+        has_setops: false
+    }));
     assert!(key_operand_ok(23, 20, true, false, false));
     assert!(key_equality_ok(true, true, true, true, 3));
     assert_eq!(
@@ -446,7 +513,16 @@ fn plan_match_and_driver_state_machines() {
     );
     assert_eq!(classify_refuse_form(false, 2, true, false, false), 1);
     assert_eq!(
-        check_scope_matches_shape(1, false, false, false, true, false, 0, false),
+        check_scope_matches_shape(CheckScopeMatchesShapeArgs {
+            nlegs: 1,
+            has_raw: false,
+            has_query: false,
+            has_member_rel: false,
+            leg0_eq_pairs: true,
+            outer: false,
+            raw_tlist_len: 0,
+            written_once: false
+        }),
         (true, false, false)
     );
 

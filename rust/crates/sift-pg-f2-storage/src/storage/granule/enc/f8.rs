@@ -237,15 +237,27 @@ unsafe fn put_bss_frame_cb(
         let _ = sift_rs_frame_f8_put(frame, bf.vals.add(first as usize), cnt, bf.alg, &mut eb);
     }
 }
-fn put_f8_pick(
-    s: &mut CStringInfoData,
+struct PutF8PickArgs<'a0, 'a1, 'a2, 'a3> {
+    s: &'a0 mut CStringInfoData,
     pick: F8Pick,
     vals: *const f64,
     nn: c_int,
-    plan: &F8Plan,
-    rf: &mut CChunkRef,
-    opt: &CChunkOpts,
+    plan: &'a1 F8Plan,
+    rf: &'a2 mut CChunkRef,
+    opt: &'a3 CChunkOpts,
     is_f4: bool,
+}
+fn put_f8_pick(
+    PutF8PickArgs {
+        s,
+        pick,
+        vals,
+        nn,
+        plan,
+        rf,
+        opt,
+        is_f4,
+    }: PutF8PickArgs<'_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         match pick {
@@ -317,8 +329,26 @@ pub(super) fn put_f8(
             }
         };
         let r = (|| {
-            if !put_f8_pick(s, plan.primary, vals, nn, &plan, rf, opt, is_f4)? {
-                let _ = put_f8_pick(s, plan.fallback, vals, nn, &plan, rf, opt, is_f4)?;
+            if !put_f8_pick(PutF8PickArgs {
+                s,
+                pick: plan.primary,
+                vals,
+                nn,
+                plan: &plan,
+                rf,
+                opt,
+                is_f4,
+            })? {
+                let _ = put_f8_pick(PutF8PickArgs {
+                    s,
+                    pick: plan.fallback,
+                    vals,
+                    nn,
+                    plan: &plan,
+                    rf,
+                    opt,
+                    is_f4,
+                })?;
             }
             Ok(())
         })();
@@ -492,7 +522,7 @@ pub(crate) fn chunk_put_unwrapped_impl(
     rf: &mut CChunkRef,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    if n < 0 || n > SIFT_GRANULE_ROWS as c_int {
+    if n < 0 || n > SIFT_GRANULE_ROWS as i32 {
         return Err(invalid_err(format!(
             "sift: a chunk holds {n} values, past the {SIFT_GRANULE_ROWS} of a granule"
         )));

@@ -1,10 +1,11 @@
 use super::absorb::{CSiftScopeAbsorbedCell, CSiftScopeRowHits, sift_rs_f2b_moved};
 use super::absorb_rt::{
-    absorbs_flags, part_at_wm, sift_f2b_hook_absorbable_rows, sift_f2b_hook_view_absorbed,
-    sift_pg_cd_gran_cells, sift_pg_cd_part_map_free, sift_pg_cd_settled_part_map,
-    sift_pg_deltas_unread_part, sift_pg_dv_granule, sift_pg_dv_read_for_part,
-    sift_pg_f2_store_open, sift_pg_f24_ext_write_allowed, sift_pg_gran_counted_check,
-    sift_pg_horizon_u64, sift_pg_manifest_find_part_descs, sift_pg_storage_cfg_build,
+    SiftPgCdSettledPartMapArgs, SiftPgDeltasUnreadPartArgs, absorbs_flags, part_at_wm,
+    sift_f2b_hook_absorbable_rows, sift_f2b_hook_view_absorbed, sift_pg_cd_gran_cells,
+    sift_pg_cd_part_map_free, sift_pg_cd_settled_part_map, sift_pg_deltas_unread_part,
+    sift_pg_dv_granule, sift_pg_dv_read_for_part, sift_pg_f2_store_open,
+    sift_pg_f24_ext_write_allowed, sift_pg_gran_counted_check, sift_pg_horizon_u64,
+    sift_pg_manifest_find_part_descs, sift_pg_storage_cfg_build,
 };
 use super::hooks_exec2::{
     sift_rs_f2b_diff_absorbed_cells, sift_rs_f2b_plain_meas_leaf,
@@ -42,6 +43,7 @@ use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
     index: *mut HostRel,
     base: *mut c_void,
@@ -63,7 +65,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
                 gens.push(g);
             }
         }
-        let mut descs = vec![core::mem::zeroed::<CSiftPartDesc>(); gens.len()];
+        let mut descs = vec![<CSiftPartDesc as FromZeros>::new_zeroed(); gens.len()];
         let mut pids = vec![0u32; gens.len()];
         let mut found = vec![false; gens.len()];
         crate::try_status!(sift_pg_manifest_find_part_descs(
@@ -288,16 +290,16 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                     0
                 };
                 if status == SiftStatus::Ok {
-                    status = sift_pg_cd_settled_part_map(
-                        p.rel,
+                    status = sift_pg_cd_settled_part_map(SiftPgCdSettledPartMapArgs {
+                        rel: p.rel,
                         pe,
-                        p.mr_version,
-                        s.part_gen,
+                        mr_ver: p.mr_version,
+                        part_gen: s.part_gen,
                         ng,
-                        horizon_u64,
-                        &mut map,
+                        hz_u64: horizon_u64,
+                        map_out: &mut map,
                         err,
-                    );
+                    });
                 }
                 if status == SiftStatus::Ok && !map.is_null() {
                     cnt = true;
@@ -431,16 +433,16 @@ pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
         d.absorbing = arr;
         for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
             let mut unread = false;
-            crate::try_status!(sift_pg_deltas_unread_part(
+            crate::try_status!(sift_pg_deltas_unread_part(SiftPgDeltasUnreadPartArgs {
                 rel,
                 e,
-                mr.version,
-                a.seen,
-                hz,
+                ver: mr.version,
+                seen_u64: a.seen,
+                hz_u64: hz,
                 bloom,
-                &mut unread,
+                unread_out: &mut unread,
                 err
-            ));
+            }));
             if unread {
                 d.delta_partitions += 1;
                 *d.absorbing.add(d.nabsorbing as usize) = e.part_id;
@@ -518,16 +520,16 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
             }
             let e = unsafe { &*plan.partitions.add(i) };
             crate::try_status!(unsafe {
-                sift_pg_deltas_unread_part(
-                    base.cast(),
+                sift_pg_deltas_unread_part(SiftPgDeltasUnreadPartArgs {
+                    rel: base.cast(),
                     e,
-                    plan.manifest_version,
-                    a.seen,
-                    hz,
+                    ver: plan.manifest_version,
+                    seen_u64: a.seen,
+                    hz_u64: hz,
                     bloom,
-                    &mut unread,
+                    unread_out: &mut unread,
                     err,
-                )
+                })
             });
         }
     }

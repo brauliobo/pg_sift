@@ -156,16 +156,29 @@ pub(crate) unsafe fn u_pg_heap_late_keep(
     }
     st
 }
+pub(crate) struct UPgEmitLateArgs {
+    pub(crate) u: *mut CUnRun,
+    pub(crate) fact: *const CSiftVec,
+    pub(crate) ev: *const CSiftVec,
+    pub(crate) row: u32,
+    pub(crate) read: *const *mut c_void,
+    pub(crate) ferr: *mut c_void,
+    pub(crate) kind: c_int,
+    pub(crate) estg: c_int,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_emit_late(
-    u: *mut CUnRun,
-    fact: *const CSiftVec,
-    ev: *const CSiftVec,
-    row: u32,
-    read: *const *mut c_void,
-    ferr: *mut c_void,
-    kind: c_int,
-    estg: c_int,
-    err: *mut SiftErrBuf,
+    UPgEmitLateArgs {
+        u,
+        fact,
+        ev,
+        row,
+        read,
+        ferr,
+        kind,
+        estg,
+        err,
+    }: UPgEmitLateArgs,
 ) -> SiftStatus {
     let mut a = leaf::custom_scan::UnEmitLateRow {
         index1: kind,
@@ -198,16 +211,29 @@ pub(crate) unsafe fn u_pg_pipe_gated(
     );
     unsafe { a.call(err) }
 }
+pub(crate) struct UPgHeapValArgs<'a0> {
+    pub(crate) es: *mut c_void,
+    pub(crate) ec: *mut c_void,
+    pub(crate) slot: *mut sift_abi::HostSlot,
+    pub(crate) att: i16,
+    pub(crate) t: u32,
+    pub(crate) valid_out: &'a0 mut bool,
+    pub(crate) iout: *mut i64,
+    pub(crate) fout: *mut f64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_heap_val(
-    es: *mut c_void,
-    ec: *mut c_void,
-    slot: *mut sift_abi::HostSlot,
-    att: i16,
-    t: u32,
-    valid_out: &mut bool,
-    iout: *mut i64,
-    fout: *mut f64,
-    err: *mut SiftErrBuf,
+    UPgHeapValArgs {
+        es,
+        ec,
+        slot,
+        att,
+        t,
+        valid_out,
+        iout,
+        fout,
+        err,
+    }: UPgHeapValArgs<'_>,
 ) -> SiftStatus {
     let (d, isnull) = if !es.is_null() {
         let mut ev = leaf::custom_scan::ExecEvalExprSwitchContext::new(es, ec);
@@ -247,20 +273,35 @@ pub(crate) unsafe fn u_pg_recfn_values(
     let mut a = leaf::custom_scan::AggRecfnValues::new(nel, rec, cx.cast(), ev.cast(), late.cast());
     unsafe { a.call(err) }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct UPgRowTestOneArgs {
+    pub(crate) tests: *mut c_void,
+    pub(crate) k: c_int,
+    pub(crate) ev: *const CSiftVec,
+    pub(crate) nel: u32,
+    pub(crate) outer: *const CSiftVec,
+    pub(crate) fv: *const CSiftVec,
+    pub(crate) row: u32,
+    pub(crate) late: *const *mut c_void,
+    pub(crate) catch_err: bool,
+    pub(crate) ferr: *mut *mut c_void,
+    pub(crate) yes_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_row_test_one(
-    tests: *mut c_void,
-    k: c_int,
-    ev: *const CSiftVec,
-    nel: u32,
-    outer: *const CSiftVec,
-    fv: *const CSiftVec,
-    row: u32,
-    late: *const *mut c_void,
-    catch_err: bool,
-    ferr: *mut *mut c_void,
-    yes_out: *mut bool,
-    err: *mut SiftErrBuf,
+    UPgRowTestOneArgs {
+        tests,
+        k,
+        ev,
+        nel,
+        outer,
+        fv,
+        row,
+        late,
+        catch_err,
+        ferr,
+        yes_out,
+        err,
+    }: UPgRowTestOneArgs,
 ) -> SiftStatus {
     let mut a = leaf::custom_scan::AggRowTestOne {
         index1: k,
@@ -335,15 +376,27 @@ pub(crate) unsafe fn u_pg_att_map(
     }
     0
 }
+pub(crate) struct UPgOpStrategyArgs<'a0> {
+    pub(crate) host: *mut c_void,
+    pub(crate) store: *const sift_pg_table::types::CSiftF2Store,
+    pub(crate) att: i16,
+    pub(crate) opno: u32,
+    pub(crate) text_def: bool,
+    pub(crate) comm_out: *mut u32,
+    pub(crate) strat_out: &'a0 mut c_int,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_op_strategy(
-    host: *mut c_void,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    att: i16,
-    opno: u32,
-    text_def: bool,
-    comm_out: *mut u32,
-    strat_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    UPgOpStrategyArgs {
+        host,
+        store,
+        att,
+        opno,
+        text_def,
+        comm_out,
+        strat_out,
+        err,
+    }: UPgOpStrategyArgs<'_>,
 ) -> SiftStatus {
     if !comm_out.is_null() {
         let mut cm = leaf::primitives::GetCommutator::new(8, opno);
@@ -390,20 +443,35 @@ pub(crate) unsafe fn u_pg_key_value_text(
     let mut a = leaf::custom_scan::KeyValue::new(rv as u64, val.cast());
     unsafe { a.call(err) }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct UPgWhereArrayOpsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) mode: c_int,
+    pub(crate) arr_in: usize,
+    pub(crate) elemtype: u32,
+    pub(crate) vals_in: *mut usize,
+    pub(crate) nvals_in: c_int,
+    pub(crate) et_out: &'a0 mut u32,
+    pub(crate) vals_out: &'a1 mut *mut usize,
+    pub(crate) nulls_out: &'a2 mut *mut bool,
+    pub(crate) n_out: &'a3 mut c_int,
+    pub(crate) arr_out: &'a4 mut usize,
+    pub(crate) at_out: &'a5 mut u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_where_array_ops(
-    mode: c_int,
-    arr_in: usize,
-    elemtype: u32,
-    vals_in: *mut usize,
-    nvals_in: c_int,
-    et_out: &mut u32,
-    vals_out: &mut *mut usize,
-    nulls_out: &mut *mut bool,
-    n_out: &mut c_int,
-    arr_out: &mut usize,
-    at_out: &mut u32,
-    err: *mut SiftErrBuf,
+    UPgWhereArrayOpsArgs {
+        mode,
+        arr_in,
+        elemtype,
+        vals_in,
+        nvals_in,
+        et_out,
+        vals_out,
+        nulls_out,
+        n_out,
+        arr_out,
+        at_out,
+        err,
+    }: UPgWhereArrayOpsArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::default();
     match mode {
@@ -540,23 +608,41 @@ pub(crate) unsafe fn u_pg_elem_leaf_pred(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct UPgParSetupArgs<'a0, 'a1, 'a2> {
+    pub(crate) cx: *mut sift_abi::HostMemCtx,
+    pub(crate) sh: *const c_void,
+    pub(crate) pipe: *const CSiftAggPipe,
+    pub(crate) plan_active: bool,
+    pub(crate) nthreads: i32,
+    pub(crate) ncols: i32,
+    pub(crate) nel: i32,
+    pub(crate) eused: u32,
+    pub(crate) left: bool,
+    pub(crate) state_bytes: usize,
+    pub(crate) sink_bytes: usize,
+    pub(crate) un_out: &'a0 mut *mut c_void,
+    pub(crate) sink_out: &'a1 mut *mut c_void,
+    pub(crate) ar_out: &'a2 mut *mut c_void,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_par_setup(
-    cx: *mut sift_abi::HostMemCtx,
-    sh: *const c_void,
-    pipe: *const CSiftAggPipe,
-    plan_active: bool,
-    nthreads: i32,
-    ncols: i32,
-    nel: i32,
-    eused: u32,
-    left: bool,
-    state_bytes: usize,
-    sink_bytes: usize,
-    un_out: &mut *mut c_void,
-    sink_out: &mut *mut c_void,
-    ar_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    UPgParSetupArgs {
+        cx,
+        sh,
+        pipe,
+        plan_active,
+        nthreads,
+        ncols,
+        nel,
+        eused,
+        left,
+        state_bytes,
+        sink_bytes,
+        un_out,
+        sink_out,
+        ar_out,
+        err,
+    }: UPgParSetupArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let old = pg_mcxt_switch(cx);
@@ -618,16 +704,29 @@ pub(crate) unsafe fn u_pg_err_rethrow(
     let mut a = leaf::primitives::ErrRethrow::new(rel.cast(), we.cast_mut());
     unsafe { a.call(err) }
 }
+pub(crate) struct UPgParPlanScanArgs<'a0> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) r: *const c_void,
+    pub(crate) bytes: usize,
+    pub(crate) emit: *const c_void,
+    pub(crate) arg: *mut c_void,
+    pub(crate) out: *mut CSiftParPlan,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_par_plan_scan(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    r: *const c_void,
-    bytes: usize,
-    emit: *const c_void,
-    arg: *mut c_void,
-    out: *mut CSiftParPlan,
-    err: &mut SiftErrBuf,
+    UPgParPlanScanArgs {
+        heap,
+        index,
+        snap,
+        r,
+        bytes,
+        emit,
+        arg,
+        out,
+        err,
+    }: UPgParPlanScanArgs<'_>,
 ) -> SiftStatus {
     let mut is = leaf::custom_scan::IndexBeginscan {
         arg0: heap.cast(),

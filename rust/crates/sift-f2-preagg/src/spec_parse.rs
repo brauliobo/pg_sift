@@ -254,18 +254,31 @@ pub fn build_grouping_set_cubes(
     Ok(cubes)
 }
 
+#[derive(Debug)]
+pub struct SynopsisMayCarryForwardArgs {
+    pub ledger_n: i32,
+    pub has_cur: bool,
+    pub cur_base_relnum: u32,
+    pub led_base_relnum: u32,
+    pub cur_spec_hash: u32,
+    pub led_spec_hash: u32,
+    pub prev_bytes: u64,
+    pub cur_bytes: u64,
+}
 /// Evaluates whether a recent large-ledger cost synopsis can be carried forward
 /// (`sift_preagg_cost_synopsis_build` in `src/col/f2/preagg/cost_synopsis.c`).
 #[inline]
 pub const fn synopsis_may_carry_forward(
-    ledger_n: i32,
-    has_cur: bool,
-    cur_base_relnum: u32,
-    led_base_relnum: u32,
-    cur_spec_hash: u32,
-    led_spec_hash: u32,
-    prev_bytes: u64,
-    cur_bytes: u64,
+    SynopsisMayCarryForwardArgs {
+        ledger_n,
+        has_cur,
+        cur_base_relnum,
+        led_base_relnum,
+        cur_spec_hash,
+        led_spec_hash,
+        prev_bytes,
+        cur_bytes,
+    }: SynopsisMayCarryForwardArgs,
 ) -> bool {
     if ledger_n <= 64
         || !has_cur

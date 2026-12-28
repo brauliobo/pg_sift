@@ -1,8 +1,8 @@
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::build_rt::{sift_f2s_decide, sift_f2s_spec_init, use_l1_meas_only};
 use super::fuse_refresh::{
-    sift_rs_f2b_fuse_flush_order, sift_rs_f2b_fuse_plan_dim_pack,
-    sift_rs_f2b_fuse_plan_header_layout,
+    SiftRsF2bFusePlanDimPackArgs, SiftRsF2bFusePlanHeaderLayoutArgs, sift_rs_f2b_fuse_flush_order,
+    sift_rs_f2b_fuse_plan_dim_pack, sift_rs_f2b_fuse_plan_header_layout,
 };
 use super::ops_api::sift_f2s_mem_open;
 use super::pair_pages_rt::{sift_f2s_pair_attach, sift_f2s_pair_share};
@@ -28,7 +28,9 @@ use crate::scope::store::cfg::structs::{
 use crate::scope::store::dims::p1::sift_f2s_dim_plan_pack;
 use crate::scope::store::dims::rt::sift_f2s_dims_seed;
 use crate::scope::store::lineage::api::{sift_f2s_dim_plan_unpack, sift_f2s_dims_from_p1};
-use crate::scope::store::list::lineage::sift_rs_f2b_fuse_clustering;
+use crate::scope::store::list::lineage::{
+    SiftRsF2bFuseClusteringArgs, sift_rs_f2b_fuse_clustering,
+};
 use crate::scope::store::list::meas_rt::{sift_f2s_bind_lists, sift_f2s_lists_from_p1};
 use crate::scope::store::rt::*;
 use core::ffi::c_void;
@@ -38,6 +40,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 mod fused_build_finish;
 pub use self::fused_build_finish::*;
 pub(super) use crate::abi::consts::SIFT_SCOPE_MAX;
@@ -110,15 +113,27 @@ pub(super) unsafe extern "C" fn codec_shape(arg: *mut c_void, leaf: i32, sh: *mu
         };
     }
 }
+pub(super) struct PrepareScopeArgs<'a0, 'a1, 'a2> {
+    pub(super) heap: *mut HostRel,
+    pub(super) index: *mut HostRel,
+    pub(super) store: *mut CF2Store,
+    pub(super) ord: i32,
+    pub(super) snap: *mut sift_abi::HostSnap,
+    pub(super) cfg: &'a0 mut CScopeCfgFull,
+    pub(super) spec: &'a1 mut CScopeBuildSpec,
+    pub(super) pm_out: &'a2 mut *mut SiftScopePairMapC,
+}
 pub(super) unsafe fn prepare_scope(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    store: *mut CF2Store,
-    ord: i32,
-    snap: *mut sift_abi::HostSnap,
-    cfg: &mut CScopeCfgFull,
-    spec: &mut CScopeBuildSpec,
-    pm_out: &mut *mut SiftScopePairMapC,
+    PrepareScopeArgs {
+        heap,
+        index,
+        store,
+        ord,
+        snap,
+        cfg,
+        spec,
+        pm_out,
+    }: PrepareScopeArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         sift_f2s_cfg(index, store.cast(), ord, core::ptr::from_mut(cfg).cast());
@@ -164,7 +179,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
         pg_rs_call(index, |eb| sift_pg_w6b_latest_snapshot(&mut snap, eb));
         let max_p = max_participants.max(1);
         let nscope = sift_f2s_nscopes(store);
-        let mut specs: Vec<CScopeBuildSpec> = vec![core::mem::zeroed(); nscope.max(1) as usize];
+        let mut specs: Vec<CScopeBuildSpec> = vec![FromZeros::new_zeroed(); nscope.max(1) as usize];
         let mut pms: Vec<*mut SiftScopePairMapC> = vec![ptr::null_mut(); nscope.max(1) as usize];
         let mut ords = vec![0i32; nscope.max(1) as usize];
         let mut n = 0usize;
@@ -173,16 +188,16 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
                 continue;
             }
             let mut cfg = CScopeCfgFull::default();
-            if prepare_scope(
+            if prepare_scope(PrepareScopeArgs {
                 heap,
                 index,
-                store.cast(),
-                s,
+                store: store.cast(),
+                ord: s,
                 snap,
-                &mut cfg,
-                &mut specs[n],
-                &mut pms[n],
-            ) {
+                cfg: &mut cfg,
+                spec: &mut specs[n],
+                pm_out: &mut pms[n],
+            }) {
                 ords[n] = s;
                 n += 1;
             } else {
@@ -202,17 +217,17 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
         for i in 0..n {
             pbytes[i] = sift_f2s_pair_bytes(pms[i].cast());
         }
-        if !sift_rs_f2b_fuse_plan_header_layout(
-            size_of::<CFuseHdr>(),
-            size_of::<CFuseScope>(),
+        if !sift_rs_f2b_fuse_plan_header_layout(SiftRsF2bFusePlanHeaderLayoutArgs {
+            hdr_base_off: size_of::<CFuseHdr>(),
+            scope_elem_size: size_of::<CFuseScope>(),
             n,
-            max_p as usize,
-            opt_slice(pbytes.as_ptr(), n),
-            MAX_ALLOC_HUGE,
-            poffs.as_mut_ptr(),
-            &mut lens_off,
-            &mut size,
-        ) {
+            max_p: max_p as usize,
+            pair_bytes: opt_slice(pbytes.as_ptr(), n),
+            max_alloc: MAX_ALLOC_HUGE,
+            pairs_offs_out: poffs.as_mut_ptr(),
+            lens_off_out: &mut lens_off,
+            total_out: &mut size,
+        }) {
             for &pm in &pms[..n] {
                 spm_free(pm);
             }
@@ -329,17 +344,18 @@ pub(super) unsafe fn decide_one(
         let pm = fuse_pm_view(fz.h, fs);
         let mut cl_flags = 0u32;
         crate::pg_result(fz.index, || {
-            sift_rs_f2b_fuse_clustering(
-                sift_spm_cluster_auto(&pm),
-                (*store).nkey > 0 && i32::from((*store).key_cols[0]) == cfg.member_leaf,
-                pm.nmembers,
-                pm.nkeys,
-                codecs.total_rows,
-                sift_pg_w6b_limit_granule_rows(),
-                fuse_first_key_cb,
-                (&raw const pm).cast(),
-                &mut cl_flags,
-            )
+            sift_rs_f2b_fuse_clustering(SiftRsF2bFuseClusteringArgs {
+                want_flags: sift_spm_cluster_auto(&pm),
+                member_leads_key: (*store).nkey > 0
+                    && i32::from((*store).key_cols[0]) == cfg.member_leaf,
+                nmembers: pm.nmembers,
+                nkeys: pm.nkeys,
+                total_rows: codecs.total_rows,
+                gran_rows: sift_pg_w6b_limit_granule_rows(),
+                first_key_cb: fuse_first_key_cb,
+                cb_arg: (&raw const pm).cast(),
+                flags_out: &mut cl_flags,
+            })
         });
         fs.excl_leaf = i32::from(sift_f2s_decide(
             shapes,
@@ -408,7 +424,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
             false,
         );
         let n0 = (*fz.h).nscopes.max(1) as usize;
-        let mut plans: Vec<CScopeDimPlan> = vec![core::mem::zeroed(); n0];
+        let mut plans: Vec<CScopeDimPlan> = vec![FromZeros::new_zeroed(); n0];
         let mut s = 0i32;
         while s < (*fz.h).nscopes {
             let fs = &mut *fuse_scope_ptr(fz.h, s);
@@ -449,16 +465,16 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
                     0
                 };
             }
-            if !sift_rs_f2b_fuse_plan_dim_pack(
-                fz.size,
-                n as u32,
-                opt_slice(ndicts.as_ptr(), (n as u32) as usize),
-                opt_slice(pbytes.as_ptr(), (n as u32) as usize),
-                MAX_ALLOC_HUGE,
-                loffs.as_mut_ptr(),
-                doffs.as_mut_ptr(),
-                &mut total,
-            ) {
+            if !sift_rs_f2b_fuse_plan_dim_pack(SiftRsF2bFusePlanDimPackArgs {
+                cur_size: fz.size,
+                n: n as u32,
+                ndicts: opt_slice(ndicts.as_ptr(), (n as u32) as usize),
+                plan_bytes: opt_slice(pbytes.as_ptr(), (n as u32) as usize),
+                max_alloc: MAX_ALLOC_HUGE,
+                lens_offs_out: loffs.as_mut_ptr(),
+                data_offs_out: doffs.as_mut_ptr(),
+                total_out: &mut total,
+            }) {
                 false
             } else {
                 if total != fz.size {

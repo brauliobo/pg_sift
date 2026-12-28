@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_f1lt_snap_info(
 ) {
     let mut a = pg_leaf!(InspectSnapshot; p0: snap.cast_mut());
     unsafe { a.read() };
-    *snap_type_out = a.i0 as c_int;
+    *snap_type_out = a.i0 as i32;
     *curcid_out = a.n0;
 }
 pub(crate) fn sift_f1lt_xid_in_mvcc_snap(xid: u32, snap: *const sift_abi::HostSnap) -> bool {

@@ -1,4 +1,4 @@
-use super::{UnDictMapState, copy_cell, resolve_todo_all, use_dict_inner};
+use super::{CopyCellArgs, UnDictMapState, copy_cell, resolve_todo_all, use_dict_inner};
 use crate::f2::scope::unnest::par::UnParSlotFull;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch};
@@ -54,7 +54,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
         for d in 0..ndims {
             sl.kexpr[d].active = false;
         }
-        sl.ndrv = nderive as c_int;
+        sl.ndrv = nderive as i32;
         let es = b.elem.cast::<CSiftF2ElemStream>();
         if u.dict_map.is_null()
             || es.is_null()
@@ -225,17 +225,17 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 ptr::copy_nonoverlapping(dr.valid, sl.drv_valid[k], words);
                 for c in 0..cap {
                     if ((*dr.valid.add(c >> 6) >> (c & 63)) & 1) != 0 {
-                        crate::try_status!(copy_cell(
-                            sl.base.strings.cast(),
-                            dr.vtype,
-                            dr.typlen,
-                            dr.typbyval,
-                            (sl.drv_data[k]).cast(),
-                            c,
-                            dr.data.cast(),
-                            c,
-                            err,
-                        ));
+                        crate::try_status!(copy_cell(CopyCellArgs {
+                            cx: sl.base.strings.cast(),
+                            t: dr.vtype,
+                            typlen: dr.typlen,
+                            typbyval: dr.typbyval,
+                            da: (sl.drv_data[k]).cast(),
+                            di: c,
+                            sa: dr.data.cast(),
+                            si: c,
+                            err
+                        }));
                     }
                 }
             }
@@ -255,17 +255,17 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 ptr::copy_nonoverlapping(dd.kexpr_valid, sl.kexpr[d].valid, words);
                 for c in 0..cap {
                     if ((*dd.kexpr_valid.add(c >> 6) >> (c & 63)) & 1) != 0 {
-                        crate::try_status!(copy_cell(
-                            sl.base.strings.cast(),
-                            dd.dim_ktype,
-                            dd.dim_ktyplen,
-                            dd.dim_ktypbyval,
-                            (sl.kexpr[d].data).cast(),
-                            c,
-                            dd.kexpr_data.cast(),
-                            c,
-                            err,
-                        ));
+                        crate::try_status!(copy_cell(CopyCellArgs {
+                            cx: sl.base.strings.cast(),
+                            t: dd.dim_ktype,
+                            typlen: dd.dim_ktyplen,
+                            typbyval: dd.dim_ktypbyval,
+                            da: (sl.kexpr[d].data).cast(),
+                            di: c,
+                            sa: dd.kexpr_data.cast(),
+                            si: c,
+                            err
+                        }));
                     }
                 }
             }

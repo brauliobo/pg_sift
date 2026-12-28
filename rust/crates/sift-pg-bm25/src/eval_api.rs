@@ -1,9 +1,11 @@
 use crate::consts::SIFT_BIND_CAPPED;
 use crate::count::{
+    SiftRsR3EvalCountGroupedArgs, SiftRsR3EvalCountRangesArgs, SiftRsR3EvalPagesArgs,
     sift_rs_r3_eval_count_grouped, sift_rs_r3_eval_count_ranges, sift_rs_r3_eval_pages,
 };
 use crate::eval::{
-    sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir, sift_rs_r3_state_query, sift_state_close,
+    SiftRsR3PlanBindArgs, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir, sift_rs_r3_state_query,
+    sift_state_close,
 };
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CSharedBind, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan,
@@ -30,7 +32,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::shm::bm25_eval_par::{
-    CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob,
+    CEstimate, SiftRsEvalLeafProbArgs, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob,
 };
 /// C-ABI mirror of `SiftQuerySrc` in `src/bm25/runs.h`.
 #[repr(C)]
@@ -83,28 +85,28 @@ pub unsafe extern "C" fn sift_eval_pages(
     let mut n = 0i64;
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_eval_pages(
+            sift_rs_r3_eval_pages(SiftRsR3EvalPagesArgs {
                 plan,
                 vis,
                 verify,
                 arg,
-                fn_cb,
-                None,
+                page_fn: fn_cb,
+                step_fn: None,
                 fnarg,
-                None,
-                ptr::null_mut(),
-                false,
-                &mut n,
-                eb,
-            )
+                next: None,
+                next_arg: ptr::null_mut(),
+                range_copy: false,
+                out_n: &mut n,
+                err: eb,
+            })
         })
     };
     n
 }
-pub unsafe fn sift_eval_pages_ranges(
-    plan: *mut CSiftPlan,
-    vis: *mut c_void,
-    verify: Option<
+pub struct SiftEvalPagesRangesArgs {
+    pub plan: *mut CSiftPlan,
+    pub vis: *mut c_void,
+    pub verify: Option<
         unsafe extern "C" fn(
             *mut c_void,
             *mut crate::seg_abi::CItemPointerData,
@@ -112,18 +114,47 @@ pub unsafe fn sift_eval_pages_ranges(
             *mut *mut c_void,
         ) -> bool,
     >,
-    arg: *mut c_void,
-    fn_cb: Option<unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool>,
-    fnarg: *mut c_void,
-    next: Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>,
-    next_arg: *mut c_void,
+    pub arg: *mut c_void,
+    pub fn_cb: Option<unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool>,
+    pub fnarg: *mut c_void,
+    pub next: Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>,
+    pub next_arg: *mut c_void,
+}
+impl core::fmt::Debug for SiftEvalPagesRangesArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftEvalPagesRangesArgs")
+            .finish_non_exhaustive()
+    }
+}
+pub unsafe fn sift_eval_pages_ranges(
+    SiftEvalPagesRangesArgs {
+        plan,
+        vis,
+        verify,
+        arg,
+        fn_cb,
+        fnarg,
+        next,
+        next_arg,
+    }: SiftEvalPagesRangesArgs,
 ) -> i64 {
     let mut n = 0i64;
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_eval_pages(
-                plan, vis, verify, arg, None, fn_cb, fnarg, next, next_arg, true, &mut n, eb,
-            )
+            sift_rs_r3_eval_pages(SiftRsR3EvalPagesArgs {
+                plan,
+                vis,
+                verify,
+                arg,
+                page_fn: None,
+                step_fn: fn_cb,
+                fnarg,
+                next,
+                next_arg,
+                range_copy: true,
+                out_n: &mut n,
+                err: eb,
+            })
         })
     };
     n
@@ -146,7 +177,16 @@ pub unsafe extern "C" fn sift_eval_count_ranges(
     let mut n = 0i64;
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_eval_count_ranges(plan, vis, verify, arg, next, next_arg, &mut n, eb)
+            sift_rs_r3_eval_count_ranges(SiftRsR3EvalCountRangesArgs {
+                plan,
+                vis,
+                verify,
+                arg,
+                next,
+                next_arg,
+                out_n: &mut n,
+                err: eb,
+            })
         })
     };
     n
@@ -185,17 +225,17 @@ pub unsafe fn sift_eval_count_grouped(
     let mut n = 0i64;
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_eval_count_grouped(
+            sift_rs_r3_eval_count_grouped(SiftRsR3EvalCountGroupedArgs {
                 plan,
                 vis,
-                opt_slice(gcols, ngcols.max(0) as usize),
+                gcols_ptr: opt_slice(gcols, ngcols.max(0) as usize),
                 ngcols,
                 verify,
                 arg,
-                gc.cast(),
-                &mut n,
-                eb,
-            )
+                gc: gc.cast(),
+                out_n: &mut n,
+                err: eb,
+            })
         })
     };
     n
@@ -248,16 +288,16 @@ pub unsafe extern "C" fn sift_plan_bind(
     let mut p = ptr::null_mut();
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_plan_bind(
-                st_in,
+            sift_rs_r3_plan_bind(SiftRsR3PlanBindArgs {
+                st: st_in,
                 queries,
                 nqueries,
                 flags,
-                ptr::null(),
-                ptr::null(),
-                &mut p,
-                eb,
-            )
+                shared: ptr::null(),
+                bridge: ptr::null(),
+                out: &mut p,
+                err: eb,
+            })
         })
     };
     p
@@ -272,16 +312,16 @@ pub unsafe extern "C" fn sift_plan_bind_bridge(
     let mut p = ptr::null_mut();
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_plan_bind(
-                st_in,
+            sift_rs_r3_plan_bind(SiftRsR3PlanBindArgs {
+                st: st_in,
                 queries,
                 nqueries,
                 flags,
-                ptr::null(),
+                shared: ptr::null(),
                 bridge,
-                &mut p,
-                eb,
-            )
+                out: &mut p,
+                err: eb,
+            })
         })
     };
     p
@@ -296,16 +336,16 @@ pub unsafe extern "C" fn sift_plan_bind_shared(
     let mut p = ptr::null_mut();
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_plan_bind(
-                st_in,
+            sift_rs_r3_plan_bind(SiftRsR3PlanBindArgs {
+                st: st_in,
                 queries,
                 nqueries,
                 flags,
                 shared,
-                ptr::null(),
-                &mut p,
-                eb,
-            )
+                bridge: ptr::null(),
+                out: &mut p,
+                err: eb,
+            })
         })
     };
     p
@@ -410,7 +450,7 @@ pub unsafe fn sift_leaf_ub_weight(
             if nf >= c_int::from((*l).field) {
                 let fi = usize::from((*l).field) - 1;
                 avg = f64::from((*p).bmf[fi].avgdl);
-                ref_v = f64::from(sift_seg_field_avgdl_ref(seg, fi as c_int));
+                ref_v = f64::from(sift_seg_field_avgdl_ref(seg, fi as i32));
             }
         }
         sift_kern_ub_weight(
@@ -453,16 +493,16 @@ unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimat
                 off += 1;
             }
         }
-        let res = sift_rs_eval_leaf_prob(
-            (*p).stats.ndocs,
-            opt_slice((*l).nterms, (*p).nsegs as usize),
-            (*p).nsegs,
+        let res = sift_rs_eval_leaf_prob(SiftRsEvalLeafProbArgs {
+            ndocs: (*p).stats.ndocs,
+            seg_nterms: opt_slice((*l).nterms, (*p).nsegs as usize),
+            _nsegs: (*p).nsegs,
             ldfs,
-            (*l).tail_none,
-            (*l).tail_postings,
-            (*l).tail_terms,
+            tail_none: (*l).tail_none,
+            tail_postings: (*l).tail_postings,
+            tail_terms: (*l).tail_terms,
             est,
-        );
+        });
         if !heap_raw.is_null() {
             pg_pfree(heap_raw);
         }

@@ -5,12 +5,12 @@ use crate::storage::compact::runner::f2cv_op::sift_f2c_rel_is_table;
 use crate::storage::compact::runner::vac::maint_api::CSiftMaintClaim;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-#[cfg(feature = "testing")]
-use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
+#[cfg(feature = "testing")]
+use sift_pg_base::zero::FromZeros;
 use std::sync::OnceLock;
 unsafe extern "C" {
     #[cfg(feature = "testing")]
@@ -452,7 +452,7 @@ pub(crate) unsafe fn sift_f2v_settle_log_after(
     fpi_before: i64,
 ) {
     unsafe {
-        let mut after: CSiftPartitionEntry = zeroed();
+        let mut after: CSiftPartitionEntry = FromZeros::new_zeroed();
         if crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(
             rel,
             (*e).part_id,

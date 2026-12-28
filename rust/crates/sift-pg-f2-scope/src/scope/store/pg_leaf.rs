@@ -6,6 +6,8 @@ use crate::scope::store::chunk::cow::{
 };
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use crate::scope::store::cow::root::sift_rs_f2b_scope_extent_read;
+pub(crate) use crate::scope::store::pg::part_manifest::SiftPgColMetaTailApplyArgs;
+pub(crate) use crate::scope::store::pg::phase_stats::SiftPgRelAndStoreMetaArgs;
 pub(crate) use crate::scope::store::pg::{
     count_cow_bytes, count_cow_spans_deduplicated, count_cow_spans_reused,
     count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused,

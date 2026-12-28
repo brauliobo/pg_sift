@@ -35,18 +35,23 @@ use crate::f2::cube::cubewire::sift_rs_f2a_scube_write_opt;
 use crate::f2::cube::dayblock::sift_sday_init;
 use crate::f2::cube::emit::scope_l0_entry_bytes;
 use crate::f2::cube::ent_month::{
-    sift_em_set_part, sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_fold_granule,
+    SiftRsF2aEmFoldGranuleArgs, sift_em_set_part, sift_rs_f2a_em_add_row_map,
+    sift_rs_f2a_em_fold_granule,
 };
 use crate::f2::cube::ent_month_part::{sift_em_live, sift_rs_f2a_em_fold_rows};
 use crate::f2::cube::evict::{
     CUBE_GRANULES, ST_CUBE_READS, ST_IMPURE, ST_PURE, ST_ROW_DECODES, ST_SKIPPED, ST_TAIL_READS,
-    bld_spec, bld_view, sbld_l1_shape, sift_rs_f2a_sbld_account, sift_rs_f2a_sbld_cut_excl_rows,
-    sift_rs_f2a_sbld_enforce_budget, sift_rs_f2a_sbld_fold_gran_cube,
-    sift_rs_f2a_sbld_fold_members, sift_rs_f2a_sbld_free_member_folds, strinfo_init,
+    SiftRsF2aSbldFoldMembersArgs, bld_spec, bld_view, sbld_l1_shape, sift_rs_f2a_sbld_account,
+    sift_rs_f2a_sbld_cut_excl_rows, sift_rs_f2a_sbld_enforce_budget,
+    sift_rs_f2a_sbld_fold_gran_cube, sift_rs_f2a_sbld_fold_members,
+    sift_rs_f2a_sbld_free_member_folds, strinfo_init,
 };
 use crate::f2::cube::evict_l1::sift_rs_f2a_sbld_l1_push_rows;
 use crate::f2::cube::heap::{sift_topk_offer_excl, sift_topk_wants};
-use crate::f2::cube::mpost::{sift_rs_f2a_mpost_note_granule, sift_rs_f2a_mpost_note_rows};
+use crate::f2::cube::mpost::{
+    SiftRsF2aMpostNoteGranuleArgs, SiftRsF2aMpostNoteRowsArgs, sift_rs_f2a_mpost_note_granule,
+    sift_rs_f2a_mpost_note_rows,
+};
 use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_range_hits, spm_key_ordinal_res, spm_next_res, spm_owners_res,
 };
@@ -58,10 +63,11 @@ use crate::f2::cube::route::{
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_get, sift_sdict_init, sift_sdict_intern};
 use crate::f2::cube::{palloc_in, pfree, repalloc_or_alloc, set_err, set_err_hint};
 use core::ffi::{CStr, c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 const L1_MEMBERS_CAP: u32 = 4096;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 #[inline]
@@ -114,10 +120,10 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
+        let mut sp: SiftBuildSpecSnapC = FromZeros::new_zeroed();
         let sp = {
-            sift_f2a_bld_spec_snap(spec, sp.as_mut_ptr());
-            sp.assume_init()
+            sift_f2a_bld_spec_snap(spec, &raw mut sp);
+            sp
         };
         if u32::from(sp.ntopk_rings) > SIFT_SCOPE_TOPK_RINGS_CAP as u32
             || (sp.ntopk_rings > 1 && sp.time_leaf < 0)
@@ -517,8 +523,8 @@ pub(super) unsafe fn sbld_prepare_key(
 pub(crate) mod cut;
 pub(crate) mod pass;
 pub(crate) mod whole;
-use cut::granule_cut;
+use cut::{GranuleCutArgs, granule_cut};
 use whole::{
-    close_ref, em_fold_granule, em_fold_rows, first_owner, granule_whole, key_ensure_l1_excl,
-    store_slice,
+    EmFoldGranuleArgs, GranuleWholeArgs, close_ref, em_fold_granule, em_fold_rows, first_owner,
+    granule_whole, key_ensure_l1_excl, store_slice,
 };

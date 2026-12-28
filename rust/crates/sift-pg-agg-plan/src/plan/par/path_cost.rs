@@ -23,16 +23,30 @@ pub fn sift_rs_par_participants(nworkers: c_int, leader_participation: bool) -> 
     };
     (nw + leader).max(1.0)
 }
+#[derive(Debug)]
+pub struct SiftRsParParallelMsArgs {
+    pub scan_ms: f64,
+    pub rows: f64,
+    pub groups_raw: f64,
+    pub pairs: f64,
+    pub nkeys: c_int,
+    pub values: bool,
+    pub nworkers: c_int,
+    pub par_setup_cost: f64,
+    pub par_tuple_cost: f64,
+}
 pub fn sift_rs_par_parallel_ms(
-    scan_ms: f64,
-    rows: f64,
-    groups_raw: f64,
-    pairs: f64,
-    nkeys: c_int,
-    values: bool,
-    nworkers: c_int,
-    par_setup_cost: f64,
-    par_tuple_cost: f64,
+    SiftRsParParallelMsArgs {
+        scan_ms,
+        rows,
+        groups_raw,
+        pairs,
+        nkeys,
+        values,
+        nworkers,
+        par_setup_cost,
+        par_tuple_cost,
+    }: SiftRsParParallelMsArgs,
 ) -> f64 {
     let p = f64::from(nworkers + 1);
     let groups = groups_raw.max(1.0);
@@ -56,33 +70,47 @@ pub fn sift_rs_par_parallel_ms(
         + hand_over
         + pairs * PAR_PAIR_NS / 1e6
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsParPickWorkersArgs {
+    pub serial_ms: f64,
+    pub scan_ms: f64,
+    pub rows: f64,
+    pub groups_raw: f64,
+    pub pairs: f64,
+    pub nkeys: c_int,
+    pub values: bool,
+    pub max_by_granules: c_int,
+    pub par_setup_cost: f64,
+    pub par_tuple_cost: f64,
+}
 pub fn sift_rs_par_pick_workers(
-    serial_ms: f64,
-    scan_ms: f64,
-    rows: f64,
-    groups_raw: f64,
-    pairs: f64,
-    nkeys: c_int,
-    values: bool,
-    max_by_granules: c_int,
-    par_setup_cost: f64,
-    par_tuple_cost: f64,
+    SiftRsParPickWorkersArgs {
+        serial_ms,
+        scan_ms,
+        rows,
+        groups_raw,
+        pairs,
+        nkeys,
+        values,
+        max_by_granules,
+        par_setup_cost,
+        par_tuple_cost,
+    }: SiftRsParPickWorkersArgs,
 ) -> c_int {
     let cap = max_by_granules.min(SIFT_RADIX_MAX_WORKERS - 1);
     let (mut best_ms, mut best_w) = (serial_ms * PAR_MIN_GAIN, 0);
     for w in 1..=cap {
-        let par = sift_rs_par_parallel_ms(
+        let par = sift_rs_par_parallel_ms(SiftRsParParallelMsArgs {
             scan_ms,
             rows,
             groups_raw,
             pairs,
             nkeys,
             values,
-            w,
+            nworkers: w,
             par_setup_cost,
             par_tuple_cost,
-        );
+        });
         if par < best_ms {
             best_ms = par;
             best_w = w;

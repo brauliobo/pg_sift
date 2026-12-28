@@ -295,6 +295,10 @@ pub(crate) unsafe fn sift_pg_pp_node_view(
     }
 }
 pub use sift_pg_f2_scope::shared::CSiftPreaggDictPred;
+pub(crate) struct SiftPgPpExprLeafArgs {
+    pub(crate) out1: *mut c_int,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_pp_expr_leaf(
     op: c_int,
     a0: u32,
@@ -302,8 +306,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
     val: u64,
     lim: u32,
     out0: *mut c_void,
-    out1: *mut c_int,
-    err: *mut SiftErrBuf,
+    SiftPgPpExprLeafArgs { out1, err }: SiftPgPpExprLeafArgs,
 ) -> bool {
     unsafe {
         let mut a = F2AggLeafArgs::default();
@@ -362,7 +365,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             5 => {
                 if lim > 0 {
                     let mut ni = leaf::primitives::ArrayGetNitems::new(val);
-                    if ni.call(err) != SiftStatus::Ok || ni.index0 > (lim as c_int) || ni.flag0 {
+                    if ni.call(err) != SiftStatus::Ok || ni.index0 > (lim as i32) || ni.flag0 {
                         return false;
                     }
                 }
@@ -386,7 +389,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                     pg_pfree(da.arg1);
                     return false;
                 }
-                let is_text = sift_agg_class(a0) == SAGG_C_TEXT as c_int;
+                let is_text = sift_agg_class(a0) == SAGG_C_TEXT as i32;
                 let mut nv = 0i32;
                 for i in 0..n as usize {
                     if !*nls.add(i) {

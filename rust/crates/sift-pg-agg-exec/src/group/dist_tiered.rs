@@ -34,7 +34,7 @@ pub unsafe fn sift_ht_ext_ptr(ht: *const CSiftSaltedHT, slot: *const CSiftAggSlo
 }
 pub use crate::group::dist_ops::sift_rs_group_dist_note_group as sift_r3_dt_note_group;
 pub use crate::leaf::{
-    group_row_takes_c, sift_fused_spill_free, sift_fused_spill_stats,
+    SiftR3DtTieredAddSlowArgs, group_row_takes_c, sift_fused_spill_free, sift_fused_spill_stats,
     sift_r3_dt_fused_emit_mask_to_dist, sift_r3_dt_row_to_dist, sift_r3_dt_tiered_add_nan,
     sift_r3_dt_tiered_add_slow, sift_r3_dt_tiered_drain_slot, sift_r3_dt_tiered_try_inline,
     sift_r3_fmasks_rows,
@@ -306,7 +306,19 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
         let slot = *(*g).dslot.add(j as usize) as u32;
         let (sel, slots) = ((*g).sel.as_ptr(), (*g).slots.as_ptr());
         if !group_dist_fast(set, slot) {
-            return fallback_rows_to_dist(g, set, j, a, v, argvec, sel, slots, 0, n as usize, err);
+            return fallback_rows_to_dist(FallbackRowsToDistArgs {
+                g,
+                set,
+                j,
+                a,
+                v,
+                argvec,
+                sel,
+                slots,
+                start_k: 0,
+                n: n as usize,
+                err,
+            });
         }
         let ds = &mut (*set).dstate;
         *ds.tier.add(slot as usize) = DIST_TIER_ACTIVE;
@@ -344,41 +356,65 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
                 continue;
             }
             let mut added = false;
-            crate::try_status!(sift_r3_dt_tiered_add_slow(
+            crate::try_status!(sift_r3_dt_tiered_add_slow(SiftR3DtTieredAddSlowArgs {
                 cx,
                 avail,
-                tiered_arr.add(slot as usize),
-                gflat_arr.add(slot as usize),
+                ts_io: tiered_arr.add(slot as usize),
+                gflat_io: gflat_arr.add(slot as usize),
                 acc,
-                (*s).ext_idx,
+                gid: (*s).ext_idx,
                 val,
-                &mut added,
-                err,
-            ));
+                ok_out: &mut added,
+                err
+            }));
             if !added {
                 crate::try_status!(sift_r3_dt_tiered_drain_slot(g, set, slot, err));
                 *(*set).dstate.tier.add(slot as usize) = DIST_TIER_MOVED;
-                return fallback_rows_to_dist(
-                    g, set, j, a, v, argvec, sel, slots, k, n as usize, err,
-                );
+                return fallback_rows_to_dist(FallbackRowsToDistArgs {
+                    g,
+                    set,
+                    j,
+                    a,
+                    v,
+                    argvec,
+                    sel,
+                    slots,
+                    start_k: k,
+                    n: n as usize,
+                    err,
+                });
             }
         }
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn fallback_rows_to_dist(
+struct FallbackRowsToDistArgs<'a0> {
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     j: i32,
     a: *const CSiftAggCall,
-    v: &CSiftVec,
+    v: &'a0 CSiftVec,
     argvec: *const *mut CSiftVec,
     sel: *const u16,
     slots: *const *mut CSiftAggSlot64,
     start_k: usize,
     n: usize,
     err: *mut SiftErrBuf,
+}
+unsafe fn fallback_rows_to_dist(
+    FallbackRowsToDistArgs {
+        g,
+        set,
+        j,
+        a,
+        v,
+        argvec,
+        sel,
+        slots,
+        start_k,
+        n,
+        err,
+    }: FallbackRowsToDistArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         for k in start_k..n {

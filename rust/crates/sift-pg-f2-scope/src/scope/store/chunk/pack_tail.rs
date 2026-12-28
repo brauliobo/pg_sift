@@ -1,7 +1,9 @@
 use crate::f2::consts::{SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP};
 use crate::f2::scope::common::SEC_SCOPE_COW_MM;
-use crate::scope::store::chunk::em::sift_rs_f2b_em_pack;
-use crate::scope::store::chunk::opt_pack::{sift_rs_f2b_pack_opt_dir, sift_rs_f2b_pack_route_subs};
+use crate::scope::store::chunk::em::{SiftRsF2bEmPackArgs, sift_rs_f2b_em_pack};
+use crate::scope::store::chunk::opt_pack::{
+    SiftRsF2bPackRouteSubsArgs, sift_rs_f2b_pack_opt_dir, sift_rs_f2b_pack_route_subs,
+};
 use crate::scope::store::chunk::pack::{
     SIFT_SCOPE_DERIVED_LEVEL, sift_f2b_hook_opt_stats_set, sift_f2b_hook_write_at_or_si,
     sift_f2b_hook_write_stopped, small_stream, stream_level,
@@ -24,12 +26,11 @@ use sift_abi::SiftErrBuf;
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_BULK_LEVEL, SIFT_SCOPE_CTREE_VER_OPT_SPLIT};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-#[allow(clippy::too_many_arguments)]
-fn pack_aux_subs(
+struct PackAuxSubsArgs<'a0, 'a1, 'a2, 'a3> {
     raw_obj: *const CSiftScopeSection,
     start: u64,
     raw_len: u64,
-    spans: &[CScopePlaneSpan],
+    spans: &'a0 [CScopePlaneSpan],
     out: *mut crate::cube::abi::SiftScopeWriteC,
     has_mark: bool,
     old_ctree: *mut CScopeChunkReader,
@@ -37,9 +38,27 @@ fn pack_aux_subs(
     old_len: u64,
     old_start: u64,
     old_raw_len: u64,
-    out_off: &mut u64,
-    out_len: &mut u64,
-    patches: &mut Vec<CScopeSubIndexPatch>,
+    out_off: &'a1 mut u64,
+    out_len: &'a2 mut u64,
+    patches: &'a3 mut Vec<CScopeSubIndexPatch>,
+}
+fn pack_aux_subs(
+    PackAuxSubsArgs {
+        raw_obj,
+        start,
+        raw_len,
+        spans,
+        out,
+        has_mark,
+        old_ctree,
+        old_off,
+        old_len,
+        old_start,
+        old_raw_len,
+        out_off,
+        out_len,
+        patches,
+    }: PackAuxSubsArgs<'_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     if raw_len == 0 {
         return Ok(true);
@@ -64,25 +83,27 @@ fn pack_aux_subs(
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             crate::scope::store::pack_par_opt::sift_rs_f2b_pack_or_reuse_subs(
-                raw_obj,
-                start,
-                raw_len,
-                if spans.is_empty() {
-                    ptr::null()
-                } else {
-                    spans.as_ptr()
+                crate::scope::store::pack_par_opt::SiftRsF2bPackOrReuseSubsArgs {
+                    raw_obj,
+                    start,
+                    raw_len,
+                    spans_ptr: if spans.is_empty() {
+                        ptr::null()
+                    } else {
+                        spans.as_ptr()
+                    },
+                    nspans: spans.len() as u32,
+                    level,
+                    out,
+                    old_ctree,
+                    old_blob_off: oo,
+                    old_blob_len: ol,
+                    old_raw_off: os,
+                    old_raw_len: orl,
+                    new_blob_off: out_off,
+                    patch: &mut patch,
+                    bytes_out: &mut plen,
                 },
-                spans.len() as u32,
-                level,
-                out,
-                old_ctree,
-                oo,
-                ol,
-                os,
-                orl,
-                out_off,
-                &mut patch,
-                &mut plen,
             )
         })
     };
@@ -172,18 +193,18 @@ pub(crate) fn pack_tail_and_patch(
             } else {
                 stream_level(route_raw_len)
             };
-            sift_rs_f2b_pack_route_subs(
+            sift_rs_f2b_pack_route_subs(SiftRsF2bPackRouteSubsArgs {
                 raw_obj,
-                dir.as_ptr(),
-                nsec as u32,
+                dir_ptr: dir.as_ptr(),
+                nsec: nsec as u32,
                 route_start,
                 route_raw_len,
-                r_lvl,
+                level: r_lvl,
                 out,
-                old_ctree.cast(),
-                &mut cth.reserved[0],
-                &mut cth.reserved[1],
-            )?;
+                old_ctree: old_ctree.cast(),
+                out_off: &mut cth.reserved[0],
+                bytes_out: &mut cth.reserved[1],
+            })?;
         } else {
             let (oo, ol, os, orl) = if !old_ctree.is_null() {
                 let oct = &*old_ctree;
@@ -205,22 +226,22 @@ pub(crate) fn pack_tail_and_patch(
             };
             let mut roff = cth.reserved[0];
             let mut rlen = cth.reserved[1];
-            if !pack_aux_subs(
+            if !pack_aux_subs(PackAuxSubsArgs {
                 raw_obj,
-                route_start,
-                route_raw_len,
-                spans_s,
+                start: route_start,
+                raw_len: route_raw_len,
+                spans: spans_s,
                 out,
                 has_mark,
                 old_ctree,
-                oo,
-                ol,
-                os,
-                orl,
-                &mut roff,
-                &mut rlen,
+                old_off: oo,
+                old_len: ol,
+                old_start: os,
+                old_raw_len: orl,
+                out_off: &mut roff,
+                out_len: &mut rlen,
                 patches,
-            )? {
+            })? {
                 free_patches(patches);
                 return Ok(false);
             }
@@ -244,21 +265,23 @@ pub(crate) fn pack_tail_and_patch(
                 .unwrap_or((0, 0, 0, 0));
             let mut patch = CScopeSubIndexPatch::default();
             crate::scope::store::pack_par_opt::sift_rs_f2b_pack_opt_subs(
-                raw_obj,
-                rng.raw_off,
-                rng.raw_len,
-                opt_dir_rng as *const CScopePackedRange,
-                magic,
-                lvl,
-                out,
-                old_ctree,
-                obo,
-                obl,
-                oro,
-                orl,
-                &mut rng.blob_off,
-                &mut patch,
-                &mut rng.blob_len,
+                crate::scope::store::pack_par_opt::SiftRsF2bPackOptSubsArgs {
+                    raw_obj,
+                    start: rng.raw_off,
+                    raw_len: rng.raw_len,
+                    opt_dir_ptr: opt_dir_rng as *const CScopePackedRange,
+                    expect_magic: magic,
+                    level: lvl,
+                    out,
+                    old_ctree,
+                    old_blob_off: obo,
+                    old_blob_len: obl,
+                    old_raw_off: oro,
+                    old_raw_len: orl,
+                    new_blob_off: &mut rng.blob_off,
+                    patch: &mut patch,
+                    bytes_out: &mut rng.blob_len,
+                },
             )?;
             if !patch.index.is_null() {
                 patches.push(patch);
@@ -286,22 +309,22 @@ pub(crate) fn pack_tail_and_patch(
                                    blob_off: &mut u64,
                                    blob_len: &mut u64|
          -> Result<bool, SiftError> {
-            let ok = pack_aux_subs(
+            let ok = pack_aux_subs(PackAuxSubsArgs {
                 raw_obj,
                 start,
                 raw_len,
-                &[],
+                spans: &[],
                 out,
                 has_mark,
                 old_ctree,
-                old_quad.0,
-                old_quad.1,
-                old_quad.2,
-                old_quad.3,
-                blob_off,
-                blob_len,
+                old_off: old_quad.0,
+                old_len: old_quad.1,
+                old_start: old_quad.2,
+                old_raw_len: old_quad.3,
+                out_off: blob_off,
+                out_len: blob_len,
                 patches,
-            )?;
+            })?;
             if !ok {
                 free_patches(patches);
             }
@@ -328,16 +351,16 @@ pub(crate) fn pack_tail_and_patch(
         };
         if em_raw_len > 0 && has_mark {
             em_off = out_len_of(out);
-            sift_rs_f2b_em_pack(
-                raw_obj,
-                em_start,
-                em_raw_len,
-                em_sec_len,
+            sift_rs_f2b_em_pack(SiftRsF2bEmPackArgs {
+                raw: raw_obj,
+                start: em_start,
+                len: em_raw_len,
+                section_len: em_sec_len,
                 pair_data,
-                old_ctree.cast(),
+                old_ctree: old_ctree.cast(),
                 out,
-                &mut em_len,
-            )?;
+                bytes_out: &mut em_len,
+            })?;
         } else if !pack_aux_region(em_start, em_raw_len, old_em_quad, &mut em_off, &mut em_len)? {
             return Ok(false);
         }
@@ -387,16 +410,18 @@ pub(crate) fn pack_tail_and_patch(
             if !reused_mm {
                 let mut patch = CScopeSubIndexPatch::default();
                 crate::scope::store::pack_par::sift_rs_f2b_pack_subs_to(
-                    raw_obj,
-                    monthmap.raw_off,
-                    monthmap.raw_len,
-                    ptr::null(),
-                    0,
-                    SIFT_SCOPE_BULK_LEVEL,
-                    out,
-                    ptr::null_mut(),
-                    &mut patch,
-                    &mut monthmap.blob_len,
+                    crate::scope::store::pack_par::SiftRsF2bPackSubsToArgs {
+                        raw_obj,
+                        start: monthmap.raw_off,
+                        raw_len: monthmap.raw_len,
+                        spans: ptr::null(),
+                        nspans: 0,
+                        level: SIFT_SCOPE_BULK_LEVEL,
+                        out,
+                        raw_crc_out: ptr::null_mut(),
+                        patch: &mut patch,
+                        plen_out: &mut monthmap.blob_len,
+                    },
                 )?;
                 if stopped() {
                     if !patch.index.is_null() {

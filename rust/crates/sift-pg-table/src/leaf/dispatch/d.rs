@@ -56,7 +56,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 } else {
                     io.i0 = i64::from(sift_pg_base::pg::externs::bms_next_member(
                         io.cp0.cast(),
-                        io.i0 as c_int,
+                        io.i0 as i32,
                     ));
                 }
                 Ok(())
@@ -98,7 +98,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 {
                     *p.add(pg_layout().scan_rel).cast::<*mut c_void>() = io.p0;
                     *p.add(pg_layout().scan_snapshot).cast::<*mut c_void>() = sn;
-                    *p.add(pg_layout().scan_nkeys).cast::<c_int>() = io.b as c_int;
+                    *p.add(pg_layout().scan_nkeys).cast::<c_int>() = io.b as i32;
                     *p.add(pg_layout().scan_key).cast::<*mut c_void>() = io.p2;
                     *p.add(pg_layout().scan_rs_flags).cast::<u32>() = io.a;
                     *p.add(pg_layout().scan_rs_parallel).cast::<*mut c_void>() = io.p3;
@@ -183,7 +183,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 }
                 let s = &*io.cp0.cast::<CSiftF2Store>();
                 let map = &*io.cp1.cast::<CColMapPrefix>();
-                let lim = (chk.b as c_int).min(s.natts);
+                let lim = (chk.b as i32).min(s.natts);
                 let row = io.a as u16;
                 for a in 1..=lim {
                     let lf = *s.att_first.add(a as usize);
@@ -240,7 +240,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             }
             23 if io.a == 1 => {
                 let view = &(*io.cp0.cast::<crate::types::CSiftF2GranuleBuf>()).view;
-                let _ = sift_granule_tags(ptr::from_ref(view), io.b as c_int, io.p1.cast());
+                let _ = sift_granule_tags(ptr::from_ref(view), io.b as i32, io.p1.cast());
                 Ok(())
             }
             23 if io.a == 4 => {
@@ -374,7 +374,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             }
             3 if io.b == 3 => {
                 let view = &(*io.cp0.cast::<crate::types::CSiftF2GranuleBuf>()).view;
-                let (pay, l) = exc_payload_one(view, io.a as c_int, io.c as c_int)?;
+                let (pay, l) = exc_payload_one(view, io.a as i32, io.c as i32)?;
                 io.cp1 = pay.cast();
                 io.u0 = u64::from(l);
                 if io.b0 {
@@ -473,7 +473,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 };
                 pg_call(210, &mut ts_io)?;
                 let ts = ts_io.p1;
-                let n = io.a as c_int;
+                let n = io.a as i32;
                 let idxs = io.p1.cast::<*mut c_void>();
                 let stats = io.p2.cast::<*mut c_void>();
                 {
@@ -494,7 +494,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                             ..Default::default()
                         };
                         pg_call(210, &mut sub)?;
-                        sift_f2_vacuum_progress_indexes(n, (i + 1) as c_int);
+                        sift_f2_vacuum_progress_indexes(n, (i + 1) as i32);
                     }
                     Ok(())
                 })();
@@ -521,7 +521,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 Ok(())
             }
             14 => {
-                let n = io.a as c_int;
+                let n = io.a as i32;
                 let idxs = io.p1.cast::<*mut c_void>();
                 let stats = io.p2.cast::<*mut c_void>();
                 {
@@ -538,7 +538,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                         ..Default::default()
                     };
                     pg_call(214, &mut sub)?;
-                    sift_f2_vacuum_progress_indexes(n, (i + 1) as c_int);
+                    sift_f2_vacuum_progress_indexes(n, (i + 1) as i32);
                 }
                 Ok(())
             }
@@ -563,11 +563,11 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     Ok(())
                 }
                 2 => {
-                    sift_f2_vacuum_progress_phase(io.b as c_int);
+                    sift_f2_vacuum_progress_phase(io.b as i32);
                     Ok(())
                 }
                 3 => {
-                    sift_f2_vacuum_progress_scanned(io.b as c_int, io.c as c_int);
+                    sift_f2_vacuum_progress_scanned(io.b as i32, io.c as i32);
                     Ok(())
                 }
                 4 => {

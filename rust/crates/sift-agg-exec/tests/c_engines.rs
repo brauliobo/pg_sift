@@ -28,13 +28,13 @@ use sift_agg_exec::par::radix_buf::{
     unpack_framed_chunk,
 };
 use sift_agg_exec::par::threads_pack::{
-    UnpackedAcc, decode_dist_keys, fsum_of_double, grp_agg_words, is_par_plain_col,
-    pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_nonnull_flags,
-    pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi, par_add_leaf_slot, par_distinct_why_code,
-    prep_ts_bin_slice, unpack_dist_accs, unpack_grp_accs, unpack_grp_keys, unpack_pin_fold_accs,
-    unpack_pin_word_keys,
+    PackFsumActiveArgs, UnpackedAcc, decode_dist_keys, fsum_of_double, grp_agg_words,
+    is_par_plain_col, pack_dist_i64_active, pack_fsum_active, pack_minmax_active,
+    pack_nonnull_flags, pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi, par_add_leaf_slot,
+    par_distinct_why_code, prep_ts_bin_slice, unpack_dist_accs, unpack_grp_accs, unpack_grp_keys,
+    unpack_pin_fold_accs, unpack_pin_word_keys,
 };
-use sift_agg_exec::par::win_slots::{ParWinSlotRing, par_win_wanted};
+use sift_agg_exec::par::win_slots::{ParWinSlotRing, ParWinWantedArgs, par_win_wanted};
 use sift_agg_exec::topn_scan::{
     TopnColData, TopnColView, datum_order_i64, f64_order_i64, lead_may_win, scan_table_batch,
 };
@@ -46,7 +46,7 @@ use sift_agg_exec::unnest::emit::UNNEST_GATHER_NONE;
 use sift_agg_exec::unnest::emit::UNNEST_VEC_STRVIEW;
 use sift_agg_exec::unnest::emit::UnnestPairBuf;
 use sift_agg_exec::unnest::emit::drive_unnest_chunk;
-use sift_agg_exec::unnest::emit::eval_arith_pairs;
+use sift_agg_exec::unnest::emit::{EvalArithPairsArgs, eval_arith_pairs};
 use sift_agg_exec::unnest::plan::COLD_ASTEXT;
 use sift_agg_exec::unnest::plan::COLD_LOSSY;
 use sift_agg_exec::unnest::plan::COLK_SCALAR;
@@ -64,13 +64,13 @@ use sift_agg_exec::unnest::plan::SAGG_J_LEFT_EQUI;
 use sift_agg_exec::unnest::plan::SAGG_J_RANGE_SMALL;
 use sift_agg_exec::unnest::plan::SAGG_SRC_ATTR;
 use sift_agg_exec::unnest::plan::SAGG_SRC_ELEM;
-use sift_agg_exec::unnest::plan::cells_agg_ok;
-use sift_agg_exec::unnest::plan::cells_attr_col_ok;
 use sift_agg_exec::unnest::plan::cells_filter_dims_f2_ok;
 use sift_agg_exec::unnest::plan::cells_filter_dims_ok;
 use sift_agg_exec::unnest::plan::leaf_holds_type;
 use sift_agg_exec::unnest::plan::leaf_stored_type;
 use sift_agg_exec::unnest::plan::two_fact_probe_ok;
+use sift_agg_exec::unnest::plan::{CellsAggOkArgs, cells_agg_ok};
+use sift_agg_exec::unnest::plan::{CellsAttrColOkArgs, cells_attr_col_ok};
 use sift_agg_exec::win::regroup::{
     CELL_NULL, CELL_VALUE, RegroupOrdKey, VEC_F64, VEC_I64, VEC_STRVIEW, WinRegroup, regroup_fits,
     regroup_type_ok, seal_cell_states,
@@ -260,16 +260,16 @@ fn par_threads_pack_fsum_and_emit() {
     assert_eq!(nn, [1, 0, 1]);
 
     let (mut w0, mut w1, mut w2, mut w3) = ([0u64; 3], [0u64; 3], [0u64; 3], [0u64; 3]);
-    pack_fsum_active(
-        4,
-        &active,
-        &isnull,
-        &[1.0, 2.0, 3.0, 4.0],
-        &mut w0,
-        &mut w1,
-        &mut w2,
-        &mut w3,
-    );
+    pack_fsum_active(PackFsumActiveArgs {
+        n: 4,
+        active: &active,
+        isnull: &isnull,
+        fvals: &[1.0, 2.0, 3.0, 4.0],
+        w0: &mut w0,
+        w1: &mut w1,
+        w2: &mut w2,
+        w3: &mut w3,
+    });
     assert_eq!(w0[1], 0);
     assert_ne!(w0[0], 0);
 

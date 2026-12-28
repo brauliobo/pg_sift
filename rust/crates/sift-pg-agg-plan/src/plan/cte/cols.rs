@@ -18,10 +18,10 @@ use crate::plan::host::scope::run;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::snapshot;
 use crate::plan::join::pg::u64_p;
-use core::ffi::c_int;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
+use sift_pg_base::zero::FromZeros;
 use sift_plan_ir::pg_ast::PgPtr;
 
 use sift_abi::pg::{INT4OID, JSONBOID, NUMERICOID};
@@ -53,13 +53,13 @@ use crate::plan::cte::tree::{WalkCtrl, make_var, mutate_expr, walk_expr};
 #[inline]
 pub fn zero_col() -> CSiftAggCol {
     // SAFETY: `CSiftAggCol` is a POD `#[repr(C)]` struct where all-zeroes is valid.
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }
 
 #[inline]
 fn zero_derive() -> CSiftAggDerive {
     // SAFETY: `CSiftAggDerive` is a POD `#[repr(C)]` struct where all-zeroes is valid.
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }
 
 #[inline]
@@ -345,7 +345,7 @@ fn commit_derive_col(
     collid: u32,
     co: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let max_d = snapshot::plan_limits().derived as c_int;
+    let max_d = snapshot::plan_limits().derived as i32;
     let spec_ptr = fd_addr(p, FD_AP_SPEC).cast::<CSiftAggSpec>();
     // SAFETY: `spec_ptr` is `AggPlan.spec`, `d` is initialized.
     let at = unsafe { add_derive_rs(spec_ptr, d, max_d) };

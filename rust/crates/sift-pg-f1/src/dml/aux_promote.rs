@@ -349,7 +349,7 @@ pub(crate) fn maint_op_impl(op: c_int, io: &mut CF1MaintOp) -> Result<(), SiftEr
                 let st_dir: *mut c_void = rd_at(st, rel_off::DIR);
                 let dir = crate::table::f2::pg::dir_copy(st_dir)?;
                 let metas = dir_seg_metas_vec(dir);
-                let nsegs = metas.len() as c_int;
+                let nsegs = metas.len() as i32;
                 let metas_box = Box::into_raw(metas.into_boxed_slice()).cast::<CF1DirSegMeta>();
                 let pctx = Box::into_raw(Box::new(PromoteHostCtxRs {
                     rel: rel.cast(),
@@ -487,7 +487,7 @@ fn bulk_end_seg_rs(b: &mut F1BulkWriter) -> Result<(), SiftError> {
 }
 fn bulk_flush_rs(b: &mut F1BulkWriter) -> Result<(), SiftError> {
     seal_flush_rs(&mut b.sw)?;
-    if !b.sw.w.is_null() && (b.segs.len() as c_int) < SIFT_DIR_POLICY_MAX - 8 {
+    if !b.sw.w.is_null() && (b.segs.len() as i32) < SIFT_DIR_POLICY_MAX - 8 {
         if unsafe { sift_colw_full(b.sw.w.cast()) } {
             bulk_end_seg_rs(b)?;
         }
@@ -560,10 +560,10 @@ pub(crate) fn bulk_copy_rs(
         }
         let mut idxs = vec![0i32; metas.len().max(1)];
         let n = sift_rs_f1_plan_imm_segs(
-            opt_slice(metas.as_ptr(), (metas.len() as c_int).max(0) as usize),
-            metas.len() as c_int,
+            opt_slice(metas.as_ptr(), (metas.len() as i32).max(0) as usize),
+            metas.len() as i32,
             true,
-            opt_slice_mut(idxs.as_mut_ptr(), (metas.len() as c_int).max(0) as usize),
+            opt_slice_mut(idxs.as_mut_ptr(), (metas.len() as i32).max(0) as usize),
         ) as usize;
         for &seg_i in &idxs[..n] {
             let cx = mcxt_create_default(ptr::null_mut())?;
@@ -686,7 +686,7 @@ pub(crate) fn bulk_finish_rs(mut b: Box<F1BulkWriter>) -> Result<(), SiftError> 
     if !b.segs.is_empty() {
         let mut pub_arg = CBulkPub {
             segs: b.segs.as_ptr(),
-            n: b.segs.len() as c_int,
+            n: b.segs.len() as i32,
             _pad: 0,
             next_vblock: final_vb,
         };

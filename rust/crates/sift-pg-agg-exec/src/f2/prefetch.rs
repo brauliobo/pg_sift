@@ -37,7 +37,7 @@ pub unsafe fn sift_pf_survivor_spans(
             *spans.add(ns) = [g, g + 1];
             ns += 1;
         }
-        ns as c_int
+        ns as i32
     }
 }
 pub fn sift_pf_window_wanted(window_index: u32, dense: bool) -> bool {

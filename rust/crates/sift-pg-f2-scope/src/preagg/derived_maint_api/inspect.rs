@@ -13,12 +13,13 @@ use crate::f2::preagg::derived::demand::sift_derived_same_base;
 use crate::f2::preagg::derived::epochs::sift_derived_epoch_pages;
 use crate::f2::preagg::derived::maintenance::sift_host_derived_inspect_meta_info;
 use crate::f2::preagg::derived::status::{
-    sift_derived_cached_diag_applies, sift_derived_dirty_quiet, sift_derived_lag_asks_pairs,
-    sift_derived_lag_asks_refresh, sift_derived_lag_text, sift_derived_maint_due,
-    sift_derived_payload_reps, sift_derived_plan_is_incremental, sift_derived_slack_bytes,
-    sift_derived_within_diag_budget,
+    SiftDerivedMaintDueArgs, sift_derived_cached_diag_applies, sift_derived_dirty_quiet,
+    sift_derived_lag_asks_pairs, sift_derived_lag_asks_refresh, sift_derived_lag_text,
+    sift_derived_maint_due, sift_derived_payload_reps, sift_derived_plan_is_incremental,
+    sift_derived_slack_bytes, sift_derived_within_diag_budget,
 };
 use crate::f2::preagg::derived_host_plan::{
+    SiftHostDerivedInspectCheckDirtyArgs, SiftHostDerivedInspectDirtyExactArgs,
     sift_host_derived_inspect_check_dirty, sift_host_derived_inspect_close_lplanner,
     sift_host_derived_inspect_dirty_exact, sift_host_derived_scope_pairs_changed,
 };
@@ -75,6 +76,7 @@ pub struct CDerivedStatusReadOut {
     pub slack_bytes: i64,
     pub derived_lag: *const c_char,
 }
+sift_pg_base::from_zeros!(CDerivedStatusReadOut);
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
@@ -231,17 +233,17 @@ unsafe fn derived_dirty_summary(
         dirty.resume_pending = lr.resume.src_gen != 0;
         let mut lplanner_buf = [0u64; 40];
         let mut spec = ptr::null();
-        let kind = sift_host_derived_inspect_check_dirty(
+        let kind = sift_host_derived_inspect_check_dirty(SiftHostDerivedInspectCheckDirtyArgs {
             heap,
             index,
-            binding,
+            base: binding,
             ledger,
             scope_root,
             state,
-            &mut dirty,
-            lplanner_buf.as_mut_ptr().cast(),
-            &mut spec,
-        );
+            dirty: &mut dirty,
+            lplanner_buf: lplanner_buf.as_mut_ptr().cast(),
+            spec_out: &mut spec,
+        });
         if state == SIFT_DERIVED_READY && sift_derived_dirty_quiet(&dirty) {
             dirty.col_delta_present = mi.has_base_col_delta;
             if !dirty.col_delta_present {
@@ -274,17 +276,17 @@ unsafe fn derived_dirty_summary(
         }
         let mut full = SiftDerivedLedger::default();
         sift_derived_ledger_read(index, meta, &mut full, false);
-        sift_host_derived_inspect_dirty_exact(
+        sift_host_derived_inspect_dirty_exact(SiftHostDerivedInspectDirtyExactArgs {
             heap,
             index,
             binding,
-            &full,
+            full: &full,
             state,
-            spec.cast(),
-            lplanner_buf.as_mut_ptr().cast(),
-            &mut dirty,
-            plan_is_inc_cb,
-        );
+            spec_in: spec.cast(),
+            lplanner_buf: lplanner_buf.as_mut_ptr().cast(),
+            dirty: &mut dirty,
+            is_inc_check: plan_is_inc_cb,
+        });
         if !full.records.is_null() {
             sift_host_free(full.records);
             sift_host_free(full.blocks);
@@ -405,16 +407,16 @@ unsafe extern "C" fn status_due_cb(
     dirty: *const SiftDerivedDirty,
 ) -> *const c_char {
     unsafe {
-        sift_derived_maint_due(
+        sift_derived_maint_due(SiftDerivedMaintDueArgs {
             state,
             lagging,
-            is_scope,
-            reusable_blocks as u64,
+            scope: is_scope,
+            reusable_blocks: reusable_blocks as u64,
             high_water,
             rel_blocks,
             tail_blocks,
-            &*dirty,
-        )
+            dirty: &*dirty,
+        })
     }
 }
 pub unsafe extern "C" fn sift_derived_status(

@@ -4,7 +4,9 @@ use crate::leaf::pg;
 use crate::leaf::reader_hooks::col_scan_note_try;
 use crate::maint::fold::{sift_rs_col_dv_fold, sift_rs_col_fold_due};
 use crate::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx;
-use crate::maint::merge::exec::{MergeSliceC, sift_rs_maint_merge_segments};
+use crate::maint::merge::exec::{
+    MergeSliceC, SiftRsMaintMergeSegmentsArgs, sift_rs_maint_merge_segments,
+};
 use crate::maint::ops::{
     sift_rs_col_f1_track_step, sift_rs_col_maint_sql, sift_rs_col_maint_worker,
     sift_rs_scope_stamp_concurrent,
@@ -214,7 +216,6 @@ pub unsafe extern "C" fn sift_col_promote_tick(index: *mut HostRel) -> bool {
 pub unsafe extern "C" fn sift_col_merge_writer_budget(np: c_int) -> usize {
     unsafe { sift_cpg_mem_budget(2, np, 1) * 2 / 5 }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_merge_segments(
     idx: *mut HostRel,
     sc: *const SiftColSchema,
@@ -229,26 +230,25 @@ pub unsafe extern "C" fn sift_col_merge_segments(
     unsafe {
         pg_rs_call(idx, |eb| {
             let q = pg::maintenance_settings(idx.cast(), 0, 0);
-            sift_rs_maint_merge_segments(
-                idx,
-                if q.8 { ptr::null() } else { sc },
-                pol,
+            sift_rs_maint_merge_segments(SiftRsMaintMergeSegmentsArgs {
+                index: idx,
+                schema: if q.8 { ptr::null() } else { sc },
+                policy: pol,
                 pagg,
                 in_segs,
                 n,
-                fmt,
-                fr,
-                fa,
-                0,
-                1,
-                ptr::null(),
-                ptr::null_mut(),
+                format: fmt,
+                freeze: fr,
+                freeze_arg: fa,
+                part_bytes: 0,
+                window_parts: 1,
+                slice: ptr::null(),
+                out_n: ptr::null_mut(),
                 eb,
-            )
+            })
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_merge_slice(
     idx: *mut HostRel,
     in_segs: *const SiftSegEntry,
@@ -282,22 +282,22 @@ unsafe fn merge_segments_slice(
 ) {
     unsafe {
         pg_rs_call(idx, |eb| {
-            sift_rs_maint_merge_segments(
-                idx,
-                ptr::null(),
-                ptr::null(),
-                ptr::null(),
+            sift_rs_maint_merge_segments(SiftRsMaintMergeSegmentsArgs {
+                index: idx,
+                schema: ptr::null(),
+                policy: ptr::null(),
+                pagg: ptr::null(),
                 in_segs,
                 n,
-                sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed),
-                ptr::null(),
-                ptr::null_mut(),
-                0,
-                1,
-                sl,
-                ptr::null_mut(),
+                format: sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed),
+                freeze: ptr::null(),
+                freeze_arg: ptr::null_mut(),
+                part_bytes: 0,
+                window_parts: 1,
+                slice: sl,
+                out_n: ptr::null_mut(),
                 eb,
-            )
+            })
         });
     }
 }
@@ -326,7 +326,6 @@ pub unsafe extern "C" fn sift_col_merge_from(
     unsafe { merge_segments_slice(idx, in_segs, n, &sl) };
     made
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_merge_switch(
     index: *mut HostRel,
     in_segs: *const SiftSegEntry,
@@ -342,7 +341,18 @@ pub unsafe extern "C" fn sift_col_merge_switch(
     unsafe {
         sift_pg_base::pg::frame::pg_result(index, || {
             crate::maint::merge::driver::merge_switch_impl(
-                index, in_segs, n, out, nout, start, pf, pn, lo0, known,
+                crate::maint::merge::driver::MergeSwitchImplArgs {
+                    index,
+                    in_segs,
+                    n,
+                    out_segs: out,
+                    nout,
+                    start,
+                    pf,
+                    pn,
+                    lo0,
+                    known,
+                },
             )
         });
     }

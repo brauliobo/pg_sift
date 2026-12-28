@@ -24,8 +24,7 @@ use crate::f2::storage::test_sql::host::{
     arg_i32, arg_i64, arg_opt_bool, arg_string, check_st, d_bool, d_i32, d_i64, datum_record,
     err_msg, host_call, pg_xact_ctx, rel_info, srf_begin, srf_put,
 };
-use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -33,6 +32,7 @@ use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::caps::SIFT_ROCOMPAT_META_INLINE;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const F2T_FSM_NCLASSES: usize = 11;
 const F2T_COL_CMP_EQ: i32 = 1;
 const F2T_COL_CMP_IN: i32 = 7;
@@ -137,11 +137,11 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 nblocks: 1,
             },
         ];
-        let mut guard: Box<CSiftUncommittedGuard> = Box::new(zeroed());
+        let mut guard: Box<CSiftUncommittedGuard> = Box::new(FromZeros::new_zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel.raw());
         let mut eb = SiftErrBuf::default();
         let track_st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_uncommitted_guard_track_extents(&mut *guard, ext.as_ptr(), ext.len() as c_int)
+            sift_rs_uncommitted_guard_track_extents(&mut *guard, ext.as_ptr(), ext.len() as i32)
         });
         if track_st != sift_abi::SiftStatus::Ok {
             sift_uncommitted_guard_disarm(&mut *guard);
@@ -175,7 +175,7 @@ pub fn sql_f2_release_uncommitted(
 ) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-        let mut guard: Box<CSiftUncommittedGuard> = Box::new(zeroed());
+        let mut guard: Box<CSiftUncommittedGuard> = Box::new(FromZeros::new_zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel.raw());
         let mut eb = SiftErrBuf::default();
         let mut blk = INVALID_BLOCK_NUMBER;
@@ -293,7 +293,7 @@ pub fn sql_f2_part_blocks(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
 }
 pub fn sql_f2_meta_inline(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let mut m: SiftColMetaPageData = unsafe { zeroed() };
+    let mut m: SiftColMetaPageData = FromZeros::new_zeroed();
     let mut c = F2tCall::default()
         .ptrs((rel.raw(), &raw mut m))
         .with_b([true]);
@@ -389,10 +389,10 @@ pub fn sql_f2_leaf_zones(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         let mut rc = F2tCall::default().p(0, rel.raw()).with_i([0]);
         host_call(110, &mut rc)?;
         let col_def = &*(*rc.p[2].cast::<CF2tColSchema>()).cols.add(leaf as usize);
-        let mut val: CColValue = zeroed();
+        let mut val: CColValue = FromZeros::new_zeroed();
         val.v_bits = lit.as_ptr() as usize as u64;
         val.len = lit.len() as u32;
-        let mut pred: CColPred = zeroed();
+        let mut pred: CColPred = FromZeros::new_zeroed();
         pred.col = leaf;
         pred.op = op;
         pred.nvals = 1;
@@ -457,10 +457,10 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             let mut kn = vec![false; nr];
             let mut mn = vec![false; nr];
             let mut dn = vec![false; nr];
-            let mut s: Vec<CStrCell> = vec![zeroed(); nr];
-            sift_rs_granule_tids_head(&v, nr as c_int, tids2.as_mut_ptr())?;
+            let mut s: Vec<CStrCell> = vec![FromZeros::new_zeroed(); nr];
+            sift_rs_granule_tids_head(&v, nr as i32, tids2.as_mut_ptr())?;
             sift_rs_granule_ints(&v, 0, k.as_mut_ptr(), kn.as_mut_ptr())?;
-            sift_rs_granule_strs_range(&v, 1, 0, nr as c_int, true, s.as_mut_ptr())?;
+            sift_rs_granule_strs_range(&v, 1, 0, nr as i32, true, s.as_mut_ptr())?;
             sift_rs_granule_ints(&v, 2, m.as_mut_ptr(), mn.as_mut_ptr())?;
             sift_rs_granule_ints(&v, 3, dm.as_mut_ptr(), dn.as_mut_ptr())?;
             let tids = slice::from_raw_parts(tids_ptr, nr);

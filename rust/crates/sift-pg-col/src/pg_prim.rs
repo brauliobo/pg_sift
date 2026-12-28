@@ -33,7 +33,7 @@ pub unsafe fn cstr_to_text_z(
         let len = if s.is_null() {
             0
         } else {
-            core::ffi::CStr::from_ptr(s).to_bytes().len() as c_int
+            core::ffi::CStr::from_ptr(s).to_bytes().len() as i32
         };
         sift_cpg_cstr_to_text(if s.is_null() { c"".as_ptr() } else { s }, len, out, err)
     }

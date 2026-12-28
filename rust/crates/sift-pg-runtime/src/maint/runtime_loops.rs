@@ -46,21 +46,22 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
 use sift_pg_agg_plan::plan::maint::inspect::{
-    sift_maint_history_note_step, sift_maint_rel_obs_note_run, sift_maint_worker_rss_check,
+    SiftMaintHistoryNoteStepArgs, sift_maint_history_note_step, sift_maint_rel_obs_note_run,
+    sift_maint_worker_rss_check,
 };
 use sift_pg_agg_plan::plan::maint::orch_ext::{
-    sift_maint_async_enabled, sift_rs_sched_cfg_set_launcher, sift_rs_sched_cfg_set_worker,
-    sift_rs_sched_launcher_action,
+    SiftRsSchedLauncherActionArgs, sift_maint_async_enabled, sift_rs_sched_cfg_set_launcher,
+    sift_rs_sched_cfg_set_worker, sift_rs_sched_launcher_action,
 };
 use sift_pg_agg_plan::plan::maint::step::{
-    sift_maint_step_cap_yielded, sift_maint_step_lock_reset, sift_maint_step_lock_yielded,
-    sift_rs_maint_acct_active, sift_rs_maint_acct_begin, sift_rs_maint_acct_budget_spent,
-    sift_rs_maint_acct_can_write, sift_rs_maint_acct_end, sift_rs_maint_acct_finalize_outcome,
-    sift_rs_maint_acct_note_aux_workers, sift_rs_maint_acct_note_cut,
-    sift_rs_maint_acct_note_objects, sift_rs_maint_acct_note_skip, sift_rs_maint_acct_note_written,
-    sift_rs_maint_acct_progressed, sift_rs_maint_acct_set_phase, sift_rs_maint_acct_set_stage,
-    sift_rs_maint_acct_skip_of, sift_rs_maint_acct_snapshot, sift_rs_maint_acct_start_paced,
-    sift_rs_maint_acct_step_bytes, sift_rs_maint_acct_stop_paced,
+    SiftRsMaintAcctSnapshotArgs, sift_maint_step_cap_yielded, sift_maint_step_lock_reset,
+    sift_maint_step_lock_yielded, sift_rs_maint_acct_active, sift_rs_maint_acct_begin,
+    sift_rs_maint_acct_budget_spent, sift_rs_maint_acct_can_write, sift_rs_maint_acct_end,
+    sift_rs_maint_acct_finalize_outcome, sift_rs_maint_acct_note_aux_workers,
+    sift_rs_maint_acct_note_cut, sift_rs_maint_acct_note_objects, sift_rs_maint_acct_note_skip,
+    sift_rs_maint_acct_note_written, sift_rs_maint_acct_progressed, sift_rs_maint_acct_set_phase,
+    sift_rs_maint_acct_set_stage, sift_rs_maint_acct_skip_of, sift_rs_maint_acct_snapshot,
+    sift_rs_maint_acct_start_paced, sift_rs_maint_acct_step_bytes, sift_rs_maint_acct_stop_paced,
     sift_rs_maint_classify_unconnected, sift_rs_maint_page_write_cost,
 };
 /* ---- Step accounting & progress ---- */
@@ -69,17 +70,17 @@ fn step_progress(phase: u32) {
         let (mut done, mut total, mut written, mut objects, mut wal_delta) =
             (0u64, 0u64, 0u64, 0u64, 0u64);
         let mut aux: c_int = 0;
-        let _ = sift_rs_maint_acct_snapshot(
-            wal_bytes_now(),
-            ptr::null_mut(),
-            &mut done,
-            &mut total,
-            &mut written,
-            &mut objects,
-            &mut wal_delta,
-            &mut aux,
-            ptr::null_mut(),
-        );
+        let _ = sift_rs_maint_acct_snapshot(SiftRsMaintAcctSnapshotArgs {
+            cur_wal: wal_bytes_now(),
+            phase_out: ptr::null_mut(),
+            done_out: &mut done,
+            total_out: &mut total,
+            written_out: &mut written,
+            objects_out: &mut objects,
+            wal_delta_out: &mut wal_delta,
+            aux_out: &mut aux,
+            horizon_out: ptr::null_mut(),
+        });
         let live = CMaintLive {
             wal_bytes: wal_delta,
             object_bytes: objects,
@@ -96,17 +97,17 @@ fn step_progress(phase: u32) {
 fn step_progress_current() {
     let mut phase = 0u32;
     let _ = unsafe {
-        sift_rs_maint_acct_snapshot(
-            wal_bytes_now(),
-            &mut phase,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )
+        sift_rs_maint_acct_snapshot(SiftRsMaintAcctSnapshotArgs {
+            cur_wal: wal_bytes_now(),
+            phase_out: &mut phase,
+            done_out: ptr::null_mut(),
+            total_out: ptr::null_mut(),
+            written_out: ptr::null_mut(),
+            objects_out: ptr::null_mut(),
+            wal_delta_out: ptr::null_mut(),
+            aux_out: ptr::null_mut(),
+            horizon_out: ptr::null_mut(),
+        })
     };
     step_progress(phase);
 }
@@ -237,17 +238,17 @@ pub unsafe fn sift_maint_page_write_cost(rel: *mut sift_abi::HostRel, pages: u64
 pub fn sift_maint_waiting_pace(waiting: bool) {
     let mut phase = 0u32;
     if unsafe {
-        sift_rs_maint_acct_snapshot(
-            wal_bytes_now(),
-            &mut phase,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )
+        sift_rs_maint_acct_snapshot(SiftRsMaintAcctSnapshotArgs {
+            cur_wal: wal_bytes_now(),
+            phase_out: &mut phase,
+            done_out: ptr::null_mut(),
+            total_out: ptr::null_mut(),
+            written_out: ptr::null_mut(),
+            objects_out: ptr::null_mut(),
+            wal_delta_out: ptr::null_mut(),
+            aux_out: ptr::null_mut(),
+            horizon_out: ptr::null_mut(),
+        })
     } {
         step_progress(if waiting {
             SIFT_PHASE_WAITING_PACE
@@ -258,17 +259,17 @@ pub fn sift_maint_waiting_pace(waiting: bool) {
 }
 pub unsafe fn sift_maint_set_cursor(claim: *const CMaintClaim, cursor: *const CMaintCursor) {
     unsafe {
-        if !sift_rs_maint_acct_snapshot(
-            wal_bytes_now(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ) {
+        if !sift_rs_maint_acct_snapshot(SiftRsMaintAcctSnapshotArgs {
+            cur_wal: wal_bytes_now(),
+            phase_out: ptr::null_mut(),
+            done_out: ptr::null_mut(),
+            total_out: ptr::null_mut(),
+            written_out: ptr::null_mut(),
+            objects_out: ptr::null_mut(),
+            wal_delta_out: ptr::null_mut(),
+            aux_out: ptr::null_mut(),
+            horizon_out: ptr::null_mut(),
+        }) {
             return;
         }
         let tbl = RT.with(|r| r.borrow().table);
@@ -354,7 +355,7 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
                 return Ok(());
             }
             let start = now_ts();
-            sift_worker_queue_tier(c.tier as c_int);
+            sift_worker_queue_tier(c.tier as i32);
             sift_pacer_queue_relation(c.rel);
             let _ = sift_maint_step_begin();
             let (worker_id, stepper) = RT.with(|rt| {
@@ -388,39 +389,39 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
                 sift_maint_step_cap_yielded(),
             );
             let (mut phase, mut written, mut wal_delta, mut horizon) = (0u32, 0u64, 0u64, 0u64);
-            let _ = sift_rs_maint_acct_snapshot(
-                wal_bytes_now(),
-                &mut phase,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut written,
-                ptr::null_mut(),
-                &mut wal_delta,
-                ptr::null_mut(),
-                &mut horizon,
-            );
+            let _ = sift_rs_maint_acct_snapshot(SiftRsMaintAcctSnapshotArgs {
+                cur_wal: wal_bytes_now(),
+                phase_out: &mut phase,
+                done_out: ptr::null_mut(),
+                total_out: ptr::null_mut(),
+                written_out: &mut written,
+                objects_out: ptr::null_mut(),
+                wal_delta_out: &mut wal_delta,
+                aux_out: ptr::null_mut(),
+                horizon_out: &mut horizon,
+            });
             step_progress(phase);
             if c.kind != SIFT_MK_DERIVED_REFRESH {
                 if written > 0 && (r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE) {
                     let dur = ((now_ts() - start) / 1000).max(0) as u64;
                     sift_maint_rel_obs_note_run(c.db, c.rel, written, dur, 0, 0, SIFT_DTRIG_NONE);
                 }
-                sift_maint_history_note_step(
-                    c.db,
-                    c.rel,
-                    c.kind,
-                    c.tier,
-                    r,
-                    SIFT_DTRIG_NONE,
-                    0,
-                    start,
-                    written as i64,
-                    wal_delta as i64,
-                    0,
-                    0,
-                    0,
-                    0,
-                );
+                sift_maint_history_note_step(SiftMaintHistoryNoteStepArgs {
+                    db: c.db,
+                    rel: c.rel,
+                    kind: c.kind,
+                    tier: c.tier,
+                    step: r,
+                    trigger: SIFT_DTRIG_NONE,
+                    flags: 0,
+                    started_at: start,
+                    bytes_written: written as i64,
+                    wal_bytes: wal_delta as i64,
+                    blocks_before: 0,
+                    blocks_after: 0,
+                    shrink_blocked: 0,
+                    sqlstate: 0,
+                });
             }
             sift_maint_step_end();
             let _ =
@@ -454,22 +455,22 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
         let _ = maintenance_reads::sqlerrcode(ed, ei.as_mut_ptr().cast());
         if was_stepping {
             let wd = wal_bytes_now().saturating_sub(wal_at);
-            sift_maint_history_note_step(
-                claim.db,
-                claim.rel,
-                claim.kind,
-                claim.tier,
-                SIFT_MSTEP_FAILED,
-                SIFT_DTRIG_NONE,
-                0,
+            sift_maint_history_note_step(SiftMaintHistoryNoteStepArgs {
+                db: claim.db,
+                rel: claim.rel,
+                kind: claim.kind,
+                tier: claim.tier,
+                step: SIFT_MSTEP_FAILED,
+                trigger: SIFT_DTRIG_NONE,
+                flags: 0,
                 started_at,
-                written as i64,
-                wd as i64,
-                0,
-                0,
-                0,
-                ei[0] as u32,
-            );
+                bytes_written: written as i64,
+                wal_bytes: wd as i64,
+                blocks_before: 0,
+                blocks_after: 0,
+                shrink_blocked: 0,
+                sqlstate: ei[0] as u32,
+            });
         }
         if sift_maint_handle_step_error(
             m,
@@ -560,7 +561,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
                     ..Default::default()
                 };
                 ra.execute()?;
-                ran = ra.number1 as c_int;
+                ran = ra.number1 as i32;
                 Ok(())
             });
             sift_pacer_queue_relation(0);
@@ -717,18 +718,18 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
             }
             let mut nap = 0i64;
             let cur_async = RT.with(|r| r.borrow().async_on);
-            let action = sift_rs_sched_launcher_action(
-                sift_maint_worker_starts_blocked(m),
-                cur_async,
+            let action = sift_rs_sched_launcher_action(SiftRsSchedLauncherActionArgs {
+                starts_blocked: sift_maint_worker_starts_blocked(m),
+                async_on: cur_async,
                 sgen,
                 cleared_gen,
-                idle,
-                tail_def,
-                sift_standby_horizon_streaming(),
-                sift_standby_horizon_watchable(),
-                nm,
-                &mut nap,
-            );
+                table_idle: idle,
+                tail_deferred: tail_def,
+                horizon_streaming: sift_standby_horizon_streaming(),
+                horizon_watchable: sift_standby_horizon_watchable(),
+                naptime_ms: nm,
+                nap_ms_out: &mut nap,
+            });
             if action == 0 {
                 let _ = nap_ms(-1);
                 continue;

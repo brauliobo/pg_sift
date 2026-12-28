@@ -10,7 +10,9 @@ use crate::scope::store::hot_cache_mvcc::{
     sift_rs_f2b_dv_delta_put, sift_rs_f2b_live_cube_get, sift_rs_f2b_live_cube_put,
     sift_rs_f2b_slab_cache_put,
 };
-use crate::scope::store::over::probe_cache::sift_rs_f2b_probe_cache_get;
+use crate::scope::store::over::probe_cache::{
+    SiftRsF2bProbeCacheGetArgs, sift_rs_f2b_probe_cache_get,
+};
 use crate::scope::store::pack_open::{
     CSiftManifestScopeRef, sift_rs_f2b_scope_open_part, sift_rs_f2b_scope_open_ref,
 };
@@ -291,21 +293,45 @@ pub(crate) unsafe fn sift_scope_live_cube_put(
         });
     }
 }
+pub(crate) struct SiftF2sProbeCacheGetArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) ix: *mut c_void,
+    pub(crate) a_att: i16,
+    pub(crate) b_att: i16,
+    pub(crate) key: i64,
+    pub(crate) snap: *const HostSnap,
+    pub(crate) vals: &'a0 mut *const i64,
+    pub(crate) n: &'a1 mut u32,
+    pub(crate) pin: *mut *mut c_void,
+}
 pub(crate) unsafe fn sift_f2s_probe_cache_get(
-    rel: *mut HostRel,
-    ix: *mut c_void,
-    a_att: i16,
-    b_att: i16,
-    key: i64,
-    snap: *const HostSnap,
-    vals: &mut *const i64,
-    n: &mut u32,
-    pin: *mut *mut c_void,
+    SiftF2sProbeCacheGetArgs {
+        rel,
+        ix,
+        a_att,
+        b_att,
+        key,
+        snap,
+        vals,
+        n,
+        pin,
+    }: SiftF2sProbeCacheGetArgs<'_, '_>,
 ) -> bool {
     let mut hit = false;
     unsafe {
         crate::pg_result(rel, || {
-            sift_rs_f2b_probe_cache_get(rel, ix, a_att, b_att, key, snap, vals, n, pin, &mut hit)
+            sift_rs_f2b_probe_cache_get(SiftRsF2bProbeCacheGetArgs {
+                rel,
+                ix,
+                a_att,
+                b_att,
+                key,
+                snap,
+                vals_out: vals,
+                n_out: n,
+                pin_out: pin,
+                hit_out: &mut hit,
+            })
         });
     }
     hit

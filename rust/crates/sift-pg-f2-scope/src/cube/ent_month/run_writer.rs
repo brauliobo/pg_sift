@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_em_merge_slot(
     a: *mut SiftEntityMonthAccC,
     dst_slot: *mut c_char,
@@ -8,7 +9,8 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
     unsafe {
         let ar = &mut *a;
         let mut cube = SiftScopeCubeAccC::default();
-        let mut leaf = [MaybeUninit::<SiftScopeLeafAggC>::zeroed(); SIFT_SCOPE_MEAS_CAP as usize];
+        let mut leaf = [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed());
+            SIFT_SCOPE_MEAS_CAP as usize];
         crate::try_status!(em_slot_to_cube(
             ar,
             src_slot,

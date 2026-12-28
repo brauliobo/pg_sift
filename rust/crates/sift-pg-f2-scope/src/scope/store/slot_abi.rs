@@ -7,6 +7,11 @@ use crate::f2::cube::abi::{
 use crate::scope::store::cfg::structs::{CGranuleView, CRowBuf, CScopeCfgFull};
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::over::core::CSiftMeasMask;
+pub(crate) use crate::scope::store::pg::bridge::SiftPgW5aReadMaskArgs;
+pub(crate) use crate::scope::store::pg::delta_keys::{
+    SiftPgW5aCdiSnapshotMapArgs, SiftPgW5aL0SlabReadArgs,
+};
+pub(crate) use crate::scope::store::pg::granule_reads::SiftPgW5aPartReadNonnullRowsArgs;
 pub(crate) use crate::scope::store::pg::{
     count_member_first_skip, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room,
     sift_pg_w5a_build_col_map, sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_gran_remaps,
@@ -198,8 +203,8 @@ pub(crate) struct CScopeGranCube {
 pub(crate) use crate::abi::sift_types::CTimeStride;
 /// Exact C ABI mirror of `SiftF2CachedSlabRef` (16 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CCachedSlabRef {
+#[derive(Copy, Clone, Default, Debug)]
+pub struct CCachedSlabRef {
     pub part_id: u64,
     pub slab_blk: u32,
     pub is_href: bool,
@@ -214,7 +219,8 @@ pub(crate) struct CBridgeUnnamed {
 }
 /// Exact C ABI mirror of `SiftF2ScopeRowSet` (4848 bytes) with full fields.
 #[repr(C)]
-pub(crate) struct CScopeRowSetFull {
+#[derive(Debug)]
+pub struct CScopeRowSetFull {
     pub n: u32,
     pub cap: u32,
     pub member: *mut i64,
@@ -541,3 +547,7 @@ pub(crate) unsafe fn slot_part_open(
     }
     s.part
 }
+
+sift_pg_base::from_zeros!(CScopeRowsFull);
+sift_pg_base::from_zeros!(CGranViewWrap);
+sift_pg_base::from_zeros!(CScopeSlotFull);

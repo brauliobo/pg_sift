@@ -19,11 +19,12 @@ use crate::seg_api::{
 };
 use crate::writer::{CSiftSegmentWriter, sift_segw_spool, sift_segw_track, sift_segw_use_arena};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::shm::bm25_runs::{
     sift_rs_merge_term_bytes, sift_rs_run_file_fmt, sift_rs_runs_note_term, sift_rs_seg_postings,
 };
@@ -52,6 +53,7 @@ pub struct CSiftRunPlan {
     #[cfg(feature = "testing")]
     pub live: c_int,
 }
+sift_pg_base::from_zeros!(CSiftRunPlan);
 use crate::dispatch::eval::runs_report_progress;
 use crate::dispatch::io::{
     pg_attr_src_try, pg_seg_postings_knob, pg_spool_limit_resident, pg_spool_open,
@@ -402,16 +404,30 @@ pub unsafe fn sift_shrink_runs(
     };
     target
 }
+#[derive(Debug)]
+pub struct RunsSegwBeginArgs {
+    pub wt: *mut HostWriteTarget,
+    pub seg_gen: u64,
+    pub ref_p: *const CSiftScoreRef,
+    pub mcxt: *mut HostMemCtx,
+    pub positions: bool,
+    pub nfields: c_int,
+    pub attr_layout: u16,
+    pub budget: usize,
+    pub arena: *mut c_void,
+}
 pub unsafe fn runs_segw_begin(
-    wt: *mut HostWriteTarget,
-    seg_gen: u64,
-    ref_p: *const CSiftScoreRef,
-    mcxt: *mut HostMemCtx,
-    positions: bool,
-    nfields: c_int,
-    attr_layout: u16,
-    budget: usize,
-    arena: *mut c_void,
+    RunsSegwBeginArgs {
+        wt,
+        seg_gen,
+        ref_p,
+        mcxt,
+        positions,
+        nfields,
+        attr_layout,
+        budget,
+        arena,
+    }: RunsSegwBeginArgs,
 ) -> *mut CSiftSegmentWriter {
     let mut eb = SiftErrBuf::default();
     unsafe {
@@ -432,18 +448,31 @@ pub unsafe fn runs_segw_begin(
         sw
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct RunsOpenAndBeginArgs<'a0> {
+    pub(super) runs: *mut *mut CSiftRun,
+    pub(super) nruns: c_int,
+    pub(super) budget: usize,
+    pub(super) wt: *mut HostWriteTarget,
+    pub(super) seg_gen: u64,
+    pub(super) ref_p: *const CSiftScoreRef,
+    pub(super) mcxt: *mut HostMemCtx,
+    pub(super) progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
+    pub(super) arg: *mut c_void,
+    pub(super) eb: &'a0 mut SiftErrBuf,
+}
 pub(super) unsafe fn runs_open_and_begin(
-    runs: *mut *mut CSiftRun,
-    nruns: c_int,
-    budget: usize,
-    wt: *mut HostWriteTarget,
-    seg_gen: u64,
-    ref_p: *const CSiftScoreRef,
-    mcxt: *mut HostMemCtx,
-    progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
-    arg: *mut c_void,
-    eb: &mut SiftErrBuf,
+    RunsOpenAndBeginArgs {
+        runs,
+        nruns,
+        budget,
+        wt,
+        seg_gen,
+        ref_p,
+        mcxt,
+        progress,
+        arg,
+        eb,
+    }: RunsOpenAndBeginArgs<'_>,
 ) -> (SiftStatus, *mut CRunReader, bool, CMergeOut) {
     unsafe {
         let (mut positions, mut ndocs, mut rd) = (false, 0u64, ptr::null_mut());
@@ -460,49 +489,68 @@ pub(super) unsafe fn runs_open_and_begin(
         if st != SiftStatus::Ok {
             return (st, ptr::null_mut(), false, mo);
         }
-        let sw = runs_segw_begin(
+        let sw = runs_segw_begin(RunsSegwBeginArgs {
             wt,
             seg_gen,
             ref_p,
             mcxt,
             positions,
-            (*rd).nf,
-            (*rd).attr_layout,
+            nfields: (*rd).nf,
+            attr_layout: (*rd).attr_layout,
             budget,
-            (**runs).arena,
-        );
+            arena: (**runs).arena,
+        });
         mo.budget = budget;
         mo.sw = sw.cast();
         sift_segw_track(&mut *sw, progress, arg);
         (SiftStatus::Ok, rd, positions, mo)
     }
 }
+pub struct SiftRunsWriteTrackedArgs {
+    pub runs: *mut *mut CSiftRun,
+    pub nruns: c_int,
+    pub budget: usize,
+    pub wt: *mut HostWriteTarget,
+    pub seg_gen: u64,
+    pub ref_p: *const CSiftScoreRef,
+    pub entry: *mut SiftSegEntry,
+    pub progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
+    pub arg: *mut c_void,
+}
+impl core::fmt::Debug for SiftRunsWriteTrackedArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRunsWriteTrackedArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_runs_write_tracked(
-    runs: *mut *mut CSiftRun,
-    nruns: c_int,
-    budget: usize,
-    wt: *mut HostWriteTarget,
-    seg_gen: u64,
-    ref_p: *const CSiftScoreRef,
-    entry: *mut SiftSegEntry,
-    progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
-    arg: *mut c_void,
+    SiftRunsWriteTrackedArgs {
+        runs,
+        nruns,
+        budget,
+        wt,
+        seg_gen,
+        ref_p,
+        entry,
+        progress,
+        arg,
+    }: SiftRunsWriteTrackedArgs,
 ) {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let st = host_in_temp_mcxt(c"sift run merge", true, |cxt, _e| {
-            let (st1, rd, positions, mut mo) = runs_open_and_begin(
+            let (st1, rd, positions, mut mo) = runs_open_and_begin(RunsOpenAndBeginArgs {
                 runs,
                 nruns,
                 budget,
                 wt,
                 seg_gen,
                 ref_p,
-                cxt.cast(),
+                mcxt: cxt.cast(),
                 progress,
                 arg,
-                &mut eb,
-            );
+                eb: &mut eb,
+            });
             sift_pg_base::try_status!(st1);
             sift_segw_spool(
                 &mut *mo.sw.cast::<CSiftSegmentWriter>(),
@@ -529,10 +577,10 @@ pub unsafe extern "C" fn sift_runs_write(
     entry: *mut SiftSegEntry,
 ) {
     unsafe {
-        let mut tmp = MaybeUninit::<CRunHome>::zeroed().assume_init();
+        let mut tmp = <CRunHome as FromZeros>::new_zeroed();
         let budget = seg_maint_budget();
         nruns = sift_shrink_runs(runs, nruns, sift_merge_fanin(budget), budget, &mut tmp);
-        sift_runs_write_tracked(
+        sift_runs_write_tracked(SiftRunsWriteTrackedArgs {
             runs,
             nruns,
             budget,
@@ -540,9 +588,9 @@ pub unsafe extern "C" fn sift_runs_write(
             seg_gen,
             ref_p,
             entry,
-            None,
-            ptr::null_mut(),
-        );
+            progress: None,
+            arg: ptr::null_mut(),
+        });
     }
 }
 pub unsafe fn sift_runs_close(runs: *mut *mut CSiftRun, nruns: c_int) {

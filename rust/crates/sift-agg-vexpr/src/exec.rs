@@ -23,20 +23,34 @@ pub const fn fusable_source_ok(
     (!has_ext || nparts == 0) && (!has_ext || has_star)
 }
 
+#[derive(Debug)]
+pub struct AggFusableOkArgs {
+    pub is_par_worker: bool,
+    pub nsources: i32,
+    pub part_finish: bool,
+    pub tid_range: bool,
+    pub has_scope_weights: bool,
+    pub fuse_arm_ok: bool,
+    pub fusable_src: bool,
+    pub has_text_index: bool,
+    pub rows: bool,
+    pub topk: u32,
+}
 /// Checks whether an aggregate executor node can join a fused cohort (`agg_fusable`).
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub const fn agg_fusable_ok(
-    is_par_worker: bool,
-    nsources: i32,
-    part_finish: bool,
-    tid_range: bool,
-    has_scope_weights: bool,
-    fuse_arm_ok: bool,
-    fusable_src: bool,
-    has_text_index: bool,
-    rows: bool,
-    topk: u32,
+    AggFusableOkArgs {
+        is_par_worker,
+        nsources,
+        part_finish,
+        tid_range,
+        has_scope_weights,
+        fuse_arm_ok,
+        fusable_src,
+        has_text_index,
+        rows,
+        topk,
+    }: AggFusableOkArgs,
 ) -> bool {
     !is_par_worker
         && nsources > 0

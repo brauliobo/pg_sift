@@ -176,7 +176,6 @@ fn find_single_dim(sc: &TdShapeCache, co: &RelSet) -> Option<usize> {
     sc.main_dim_rels.iter().position(|dr| dr == co)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn above_join_empty<H: JoinHost>(
     h: &H,
     root: u64,

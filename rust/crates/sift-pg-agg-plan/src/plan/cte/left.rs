@@ -233,18 +233,32 @@ pub fn run_quals_ec_safe_seen_rs(
     let mut host = LeftHost { cx: None };
     run_quals_ec_safe(&mut host, u64_p(quals), flags, u64_p(seen_in))
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct RunLateralFnAfterBodyOkRsArgs {
+    pub q: u64,
+    pub rte: u64,
+    pub uncond_reach_rtis: *mut c_void,
+    pub stack_list: *mut c_void,
+    pub parents_top_first: *mut c_void,
+    pub owner: *mut c_void,
+    pub body: *mut c_void,
+    pub name_ptr: *mut c_void,
+    pub safe_queries: *mut c_void,
+    pub where_raises: bool,
+}
 pub fn run_lateral_fn_after_body_ok_rs(
-    q: u64,
-    rte: u64,
-    uncond_reach_rtis: *mut c_void,
-    stack_list: *mut c_void,
-    parents_top_first: *mut c_void,
-    owner: *mut c_void,
-    body: *mut c_void,
-    name_ptr: *mut c_void,
-    safe_queries: *mut c_void,
-    where_raises: bool,
+    RunLateralFnAfterBodyOkRsArgs {
+        q,
+        rte,
+        uncond_reach_rtis,
+        stack_list,
+        parents_top_first,
+        owner,
+        body,
+        name_ptr,
+        safe_queries,
+        where_raises,
+    }: RunLateralFnAfterBodyOkRsArgs,
 ) -> Result<(bool, bool), SiftError> {
     if q == 0 || rte == 0 {
         return Ok((false, false));
@@ -267,19 +281,34 @@ pub fn run_lateral_fn_after_body_ok_rs(
     let is_j = *cx.is_jsonb_srf.borrow();
     Ok((ok, is_j))
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct RunLateralSubqAfterBodyOkRsArgs<'a0> {
+    pub q: u64,
+    pub lat_rti: u32,
+    pub uncond_reach_rtis: u64,
+    pub folded_cache: *mut c_void,
+    pub stack_list: u64,
+    pub parents_top_first: *mut c_void,
+    pub owner: *mut c_void,
+    pub body: *mut c_void,
+    pub name_str: &'a0 str,
+    pub safe_queries: *mut c_void,
+    pub where_raises: bool,
+}
 pub fn run_lateral_subq_after_body_ok_rs(
-    q: u64,
-    lat_rti: u32,
-    uncond_reach_rtis: u64,
-    folded_cache: *mut c_void,
-    stack_list: u64,
-    parents_top_first: *mut c_void,
-    owner: *mut c_void,
-    body: *mut c_void,
-    name_str: &str,
-    safe_queries: *mut c_void,
-    where_raises: bool,
+    RunLateralSubqAfterBodyOkRsArgs {
+        q,
+        lat_rti,
+        uncond_reach_rtis,
+        folded_cache,
+        stack_list,
+        parents_top_first,
+        owner,
+        body,
+        name_str,
+        safe_queries,
+        where_raises,
+    }: RunLateralSubqAfterBodyOkRsArgs<'_>,
 ) -> Result<(bool, bool), SiftError> {
     if q == 0 {
         return Ok((false, false));

@@ -11,9 +11,11 @@ use crate::scope::store::cfg::structs::{
 };
 use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::dims::ent_slot::{
-    sift_rs_f2b_decode_arr_flags_cells, sift_rs_f2b_decode_arr_flags_coded,
-    sift_rs_f2b_decode_dict_coded, sift_rs_f2b_decode_int_dim, sift_rs_f2b_decode_key_exists,
-    sift_rs_f2b_dim_slab_arr_exact, sift_rs_f2b_dim_slab_dict_exact, sift_rs_f2b_match_flag_bits,
+    SiftRsF2bDecodeArrFlagsCellsArgs, SiftRsF2bDecodeArrFlagsCodedArgs,
+    SiftRsF2bDecodeDictCodedArgs, sift_rs_f2b_decode_arr_flags_cells,
+    sift_rs_f2b_decode_arr_flags_coded, sift_rs_f2b_decode_dict_coded, sift_rs_f2b_decode_int_dim,
+    sift_rs_f2b_decode_key_exists, sift_rs_f2b_dim_slab_arr_exact, sift_rs_f2b_dim_slab_dict_exact,
+    sift_rs_f2b_match_flag_bits,
 };
 use crate::scope::store::dims::p1::CSiftScopeDimPlan;
 use crate::scope::store::dims::rt::{
@@ -31,6 +33,7 @@ use core::ptr;
 use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 unsafe fn for_each_selected_dim(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
@@ -284,8 +287,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                             cmap.as_ptr(),
                             gd.n,
                             at,
-                            nsel,
-                            out,
+                            SiftRsF2bDecodeDictCodedArgs { nsel, out },
                         );
                     } else {
                         let cells = match load_granule_str_cells(v, phys, nr.max(1) as usize, eb) {
@@ -422,33 +424,33 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                                     desc.nflag_codes,
                                 )
                             });
-                            sift_rs_f2b_decode_arr_flags_coded(
-                                eoff.as_ptr(),
+                            sift_rs_f2b_decode_arr_flags_coded(SiftRsF2bDecodeArrFlagsCodedArgs {
+                                eoff: eoff.as_ptr(),
                                 nr,
-                                codes.as_ptr(),
-                                cnl.as_ptr(),
+                                codes: codes.as_ptr(),
+                                cnull: cnl.as_ptr(),
                                 ne,
-                                fbit.as_ptr(),
-                                gd.n,
+                                fbit: fbit.as_ptr(),
+                                ndict: gd.n,
                                 at,
                                 nsel,
                                 out,
-                            );
+                            });
                         } else {
                             let cells = match load_granule_str_cells(v, phys, ne as usize, eb) {
                                 Ok(c) => c,
                                 Err(rs) => return rs,
                             };
-                            sift_rs_f2b_decode_arr_flags_cells(
-                                opt_slice(eoff.as_ptr(), (nr as usize) + 1),
-                                opt_slice(cells.as_ptr(), ne as usize),
-                                fstr.as_ptr(),
-                                flen.as_ptr(),
-                                desc.nflag_codes,
+                            sift_rs_f2b_decode_arr_flags_cells(SiftRsF2bDecodeArrFlagsCellsArgs {
+                                eoff: opt_slice(eoff.as_ptr(), (nr as usize) + 1),
+                                cells: opt_slice(cells.as_ptr(), ne as usize),
+                                fstr: fstr.as_ptr(),
+                                flen: flen.as_ptr(),
+                                nf: desc.nflag_codes,
                                 at,
                                 nsel,
                                 out,
-                            );
+                            });
                         }
                     }
                     r.dim[d] = out;
@@ -611,7 +613,7 @@ unsafe fn load_granule_str_codes(
     unsafe {
         let mut codes = vec![0u32; n];
         let mut nl = vec![false; n];
-        let mut gd: CSiftGranuleDict = core::mem::zeroed();
+        let mut gd: CSiftGranuleDict = FromZeros::new_zeroed();
         let mut coded = false;
         let rs = sift_pg_granule_str_codes(
             v,
@@ -649,7 +651,7 @@ unsafe fn load_granule_str_cells(
     eb: *mut sift_abi::SiftErrBuf,
 ) -> Result<Vec<CSiftStrCell>, SiftStatus> {
     unsafe {
-        let mut cells = vec![core::mem::zeroed::<CSiftStrCell>(); n];
+        let mut cells = vec![<CSiftStrCell as FromZeros>::new_zeroed(); n];
         let rs = sift_pg_granule_strs(v, phys, cells.as_mut_ptr(), &mut *eb);
         if rs != SiftStatus::Ok {
             Err(rs)

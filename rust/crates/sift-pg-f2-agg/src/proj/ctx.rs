@@ -13,13 +13,13 @@ use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::proj::ctx_key::CKeyScanMeta;
 use crate::proj::host::sift_r3_pg_host_base_build;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 use sift_abi::pg::{BLCKSZ, BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::{CSiftProjConst, CSiftProjPred};
 use sift_pg_agg_plan::plan::scope::scan_shell::UUID_LEN;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
@@ -199,7 +199,7 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
             return all;
         }
         let old = f2_mcxt_switch(cx);
-        let mut c_buf: crate::proj::ctx_key::CSiftAggProjCtx = core::mem::zeroed();
+        let mut c_buf: crate::proj::ctx_key::CSiftAggProjCtx = FromZeros::new_zeroed();
         let mut r = all;
         let (mut bytes, mut opened) = (0.0f64, false);
         let st = crate::proj::ctx_key::sift_r3_rs_proj_ctx_open(
@@ -324,7 +324,7 @@ fn f2as_excl_int_val(t: u32, d: u64) -> i64 {
 }
 unsafe fn f2as_excl_bytes_val(kc: u32, d: u64, err: &mut SiftErrBuf) -> CSiftProjConst {
     unsafe {
-        let mut out = core::mem::zeroed::<CSiftProjConst>();
+        let mut out = <CSiftProjConst as FromZeros>::new_zeroed();
         if kc == 6 {
             out.s = d as usize as *const c_char;
             out.len = UUID_LEN;
@@ -338,18 +338,32 @@ unsafe fn f2as_excl_bytes_val(kc: u32, d: u64, err: &mut SiftErrBuf) -> CSiftPro
         out
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3PgProjKeyFillValsArgs<'a0> {
+    pub sk: *const c_void,
+    pub kc: u32,
+    pub scale: c_int,
+    pub arg: u32,
+    pub st_num: u16,
+    pub is_array: bool,
+    pub out_pred: *mut CSiftProjPred,
+    pub vals: *mut CSiftProjConst,
+    pub cx: *mut HostMemCtx,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_pg_proj_key_fill_vals(
-    sk: *const c_void,
-    kc: u32,
-    scale: c_int,
-    arg: u32,
-    st_num: u16,
-    is_array: bool,
-    out_pred: *mut CSiftProjPred,
-    vals: *mut CSiftProjConst,
-    cx: *mut HostMemCtx,
-    err: &mut SiftErrBuf,
+    SiftR3PgProjKeyFillValsArgs {
+        sk,
+        kc,
+        scale,
+        arg,
+        st_num,
+        is_array,
+        out_pred,
+        vals,
+        cx,
+        err,
+    }: SiftR3PgProjKeyFillValsArgs<'_>,
 ) -> bool {
     unsafe {
         let old = f2_mcxt_switch(cx);
@@ -381,13 +395,13 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
                         if sift_f2as_numeric_bounds(&mut nr, err) != SiftStatus::Ok || !nr.b[0] {
                             good = false;
                         } else if nr.i64s[0] == nr.i64s[1] {
-                            let mut c = core::mem::zeroed::<CSiftProjConst>();
+                            let mut c = <CSiftProjConst as FromZeros>::new_zeroed();
                             c.i = nr.i64s[0];
                             *vals.add(n) = c;
                             n += 1;
                         }
                     } else if kc == 1 {
-                        let mut c = core::mem::zeroed::<CSiftProjConst>();
+                        let mut c = <CSiftProjConst as FromZeros>::new_zeroed();
                         c.i = f2as_excl_int_val(arg, ej);
                         *vals.add(n) = c;
                         n += 1;
@@ -400,7 +414,7 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
                         if v.is_nan() {
                             good = false;
                         } else {
-                            let mut c = core::mem::zeroed::<CSiftProjConst>();
+                            let mut c = <CSiftProjConst as FromZeros>::new_zeroed();
                             c.f = v;
                             *vals.add(n) = c;
                             n += 1;
@@ -415,7 +429,7 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
                         n += 1;
                     }
                 }
-                (*out_pred).nvals = n as c_int;
+                (*out_pred).nvals = n as i32;
                 ok = good && !crate::common::err_failed(err);
             }
         } else if kc == 3 {
@@ -437,12 +451,12 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
             } else {
                 f64::from_bits(sk_arg)
             };
-            let mut c = core::mem::zeroed::<CSiftProjConst>();
+            let mut c = <CSiftProjConst as FromZeros>::new_zeroed();
             c.f = v;
             *vals = c;
             ok = true;
         } else if kc == 1 {
-            let mut c = core::mem::zeroed::<CSiftProjConst>();
+            let mut c = <CSiftProjConst as FromZeros>::new_zeroed();
             c.i = f2as_excl_int_val(arg, sk_arg);
             *vals = c;
             ok = true;
@@ -490,24 +504,24 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
         let mut desc: *const CSiftPartDesc = ptr::null();
         let mut part_id = SIFT_PART_ID_ANY;
         if !plan.is_null() && !crate::common::err_failed(err) {
-            let mut host = MaybeUninit::<CSiftAggProjHost>::zeroed();
-            (*host.as_mut_ptr()).heap = if heap != base.cast() {
+            let mut host: CSiftAggProjHost = FromZeros::new_zeroed();
+            (*&raw mut host).heap = if heap != base.cast() {
                 heap
             } else {
                 ptr::null_mut()
             };
-            (*host.as_mut_ptr()).rel = base.cast();
-            (*host.as_mut_ptr()).snap = snap;
-            let mut parts = MaybeUninit::<crate::proj::ctx_key::CSiftAggBaseParts>::zeroed();
+            (*&raw mut host).rel = base.cast();
+            (*&raw mut host).snap = snap;
+            let mut parts: crate::proj::ctx_key::CSiftAggBaseParts = FromZeros::new_zeroed();
             crate::proj::host::sift_r3_pg_host_base_build(
-                host.as_ptr().cast(),
+                (&raw const host).cast(),
                 &mut plan,
                 false,
-                parts.as_mut_ptr().cast(),
+                (&raw mut parts).cast(),
                 err,
             );
             if !crate::common::err_failed(err) {
-                let pr = parts.assume_init();
+                let pr = parts;
                 for p in 0..pr.n.max(0) as usize {
                     let d = pr.part.add(p);
                     if (*d).ngranules > 0 {
@@ -549,7 +563,7 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
             let mut gdr = SiftF2AsPgReq::sub(9).ptrs((base, part));
             let _ = f2_op_err(5, &mut gdr, err);
             let dir = gdr.p[2].cast::<CGranuleDesc>();
-            let mut offer: crate::preagg::elem_month::CSiftF2GranOffer = core::mem::zeroed();
+            let mut offer: crate::preagg::elem_month::CSiftF2GranOffer = FromZeros::new_zeroed();
             {
                 offer.rel = base.cast();
                 offer.part = part.cast();

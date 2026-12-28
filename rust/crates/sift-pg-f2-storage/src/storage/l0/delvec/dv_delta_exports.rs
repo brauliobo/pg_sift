@@ -7,15 +7,28 @@ use crate::f2::storage::l0::delvec::v2_append::dv_v2_dirty_granules_impl;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
+#[derive(Debug)]
+pub struct SiftR3DvdDeserializeArgs {
+    pub bytes: *const c_char,
+    pub len: u32,
+    pub part_gen: u64,
+    pub dv_gen: u64,
+    pub granule_rows: *const u16,
+    pub ops: *const CDvOps,
+    pub why: *mut *const c_char,
+    pub out: *mut *mut CDv,
+}
 pub unsafe fn sift_r3_dvd_deserialize(
-    bytes: *const c_char,
-    len: u32,
-    part_gen: u64,
-    dv_gen: u64,
-    granule_rows: *const u16,
-    ops: *const CDvOps,
-    why: *mut *const c_char,
-    out: *mut *mut CDv,
+    SiftR3DvdDeserializeArgs {
+        bytes,
+        len,
+        part_gen,
+        dv_gen,
+        granule_rows,
+        ops,
+        why,
+        out,
+    }: SiftR3DvdDeserializeArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut w = ptr::null();
@@ -25,15 +38,28 @@ pub unsafe fn sift_r3_dvd_deserialize(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftR3DvdDeserializePackedArgs {
+    pub bytes: *const c_char,
+    pub len: u64,
+    pub nrows: u64,
+    pub grow: u32,
+    pub dir: *const CGranuleDesc,
+    pub ops: *const CDvOps,
+    pub why: *mut *const c_char,
+    pub out: *mut *mut CDv,
+}
 pub unsafe fn sift_r3_dvd_deserialize_packed(
-    bytes: *const c_char,
-    len: u64,
-    nrows: u64,
-    grow: u32,
-    dir: *const CGranuleDesc,
-    ops: *const CDvOps,
-    why: *mut *const c_char,
-    out: *mut *mut CDv,
+    SiftR3DvdDeserializePackedArgs {
+        bytes,
+        len,
+        nrows,
+        grow,
+        dir,
+        ops,
+        why,
+        out,
+    }: SiftR3DvdDeserializePackedArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *why = ERR_PACKED_ROWS.as_ptr();

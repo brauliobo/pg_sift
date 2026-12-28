@@ -45,15 +45,27 @@ pub(crate) unsafe fn sift_pg_map_pgexpr_of<S, I, P>(
     }
     a.arg0
 }
+pub(crate) struct SiftPgMapMonthExprJexprArgs {
+    pub(crate) spec: *const CSiftAggSpec,
+    pub(crate) jslot: c_int,
+    pub(crate) rdim: c_int,
+    pub(crate) u: *mut u32,
+    pub(crate) rc: *mut c_int,
+    pub(crate) ivp: *mut c_int,
+    pub(crate) civ: *mut u8,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_map_month_expr_jexpr(
-    spec: *const CSiftAggSpec,
-    jslot: c_int,
-    rdim: c_int,
-    u: *mut u32,
-    rc: *mut c_int,
-    ivp: *mut c_int,
-    civ: *mut u8,
-    err: *mut SiftErrBuf,
+    SiftPgMapMonthExprJexprArgs {
+        spec,
+        jslot,
+        rdim,
+        u,
+        rc,
+        ivp,
+        civ,
+        err,
+    }: SiftPgMapMonthExprJexprArgs,
 ) -> bool {
     let mut a = leaf::preaggregate::AggMonthExprJexpr::new(
         jslot,
@@ -207,15 +219,27 @@ pub(crate) unsafe fn sift_pg_map_cube_skipped_grans(
     }
     a.oid0
 }
+pub(crate) struct SiftPgMapInjectiveArgs {
+    pub(crate) spec: *const CSiftAggSpec,
+    pub(crate) em: *const c_void,
+    pub(crate) eev: *const c_void,
+    pub(crate) pipe: *const c_void,
+    pub(crate) dict: *const c_void,
+    pub(crate) bcx: *mut c_void,
+    pub(crate) keep: *mut u64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_map_injective(
-    spec: *const CSiftAggSpec,
-    em: *const c_void,
-    eev: *const c_void,
-    pipe: *const c_void,
-    dict: *const c_void,
-    bcx: *mut c_void,
-    keep: *mut u64,
-    err: *mut SiftErrBuf,
+    SiftPgMapInjectiveArgs {
+        spec,
+        em,
+        eev,
+        pipe,
+        dict,
+        bcx,
+        keep,
+        err,
+    }: SiftPgMapInjectiveArgs,
 ) -> bool {
     let mut a = leaf::preaggregate::AggPreaggMapInjective::new(
         spec.cast_mut().cast(),

@@ -165,6 +165,7 @@ pub struct CPartBind {
     pub _pad5: u32,
     pub cd: *const c_void,
 }
+sift_pg_base::from_zeros!(CPartBind);
 /// C-ABI mirror of `SiftAggPreagg` (`src/col/f2/agg/ffi.h`, 27152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -354,6 +355,7 @@ pub struct CSiftAggProjHost {
     pub npreds: c_int,
     pub _pad2: u32,
 }
+sift_pg_base::from_zeros!(CSiftAggProjHost);
 impl CSiftAggProjHost {
     pub fn for_base(
         heap: *mut sift_abi::HostRel,
@@ -399,6 +401,7 @@ pub struct CSiftColMetaPageData {
     pub total_bytes: u64,
     pub _pad4: [u8; 320],
 }
+sift_pg_base::from_zeros!(CSiftColMetaPageData);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2StoreView {
@@ -489,6 +492,7 @@ pub struct CPgNodeView {
     pub inner: *const c_void,
     pub constval: u64,
 }
+sift_pg_base::from_zeros!(CPgNodeView);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPgPlanRelInfo {

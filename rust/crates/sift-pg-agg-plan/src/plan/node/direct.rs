@@ -26,8 +26,7 @@ use crate::plan::order::bsort_cursor::{
 use crate::plan::pb::exports::join::sift_agg_marker_explain;
 use crate::plan::scope::route_plan;
 use crate::plan::star::host::key_filters;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem;
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc;
@@ -49,7 +48,7 @@ use sift_pg_agg_abi::vector;
 use sift_pg_agg_exec::group::fast::{
     sift_rs_wide_batch_build, sift_rs_wide_batch_upsert, sift_rs_wide_dict_upsert,
 };
-use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" {
     fn ExplainOpenGroup(
         objtype: *const c_char,
@@ -81,8 +80,7 @@ impl Request for MakeDatum {
         let a = self;
         unsafe {
             a.value0 = if a.flag0 {
-                (c_try(|| cstring_to_text_with_len(a.arg0.cast(), a.oid0 as c_int))?) as usize
-                    as u64
+                (c_try(|| cstring_to_text_with_len(a.arg0.cast(), a.oid0 as i32))?) as usize as u64
             } else {
                 let v = sift_abi::ffi::CSiftI128 {
                     lo: a.value0,
@@ -517,7 +515,7 @@ impl Request for GroupUpdate {
                     }
                     4 => {
                         let b = &mut *a.arg0.cast::<acc::CSiftAggBudget>();
-                        *b = mem::zeroed();
+                        *b = FromZeros::new_zeroed();
                         b.total = a.value0;
                     }
                     _ => {
@@ -595,19 +593,24 @@ impl Request for GroupUpdate {
                         sift_wide_batch_init((&raw mut (*g).wb), (*g).cx, a.oid1 as u16);
                     })?,
                     6 => {
-                        host_result!(sift_rs_wide_dict_upsert(
-                            (&raw mut (*g).wb),
-                            (*g).cx,
-                            (&raw mut (*set).ht),
-                            (*set).kidx.as_ptr(),
-                            (*set).nk,
-                            a.arg2.cast(),
-                            (*g).sel.as_ptr(),
-                            a.oid1 as u16,
-                            (*g).hash.as_mut_ptr(),
-                            (*g).slots.as_mut_ptr(),
-                            &mut a.flag0
-                        ))?;
+                        sift_pg_base::guard::call_host(|__err| {
+                            sift_rs_wide_dict_upsert(
+                                sift_pg_agg_exec::group::fast::SiftRsWideDictUpsertArgs {
+                                    wb: (&raw mut (*g).wb),
+                                    cx: (*g).cx,
+                                    ht: (&raw mut (*set).ht),
+                                    kidx: (*set).kidx.as_ptr(),
+                                    nk: (*set).nk,
+                                    keyvec: a.arg2.cast(),
+                                    sel: (*g).sel.as_ptr(),
+                                    n: a.oid1 as u16,
+                                    hash: (*g).hash.as_mut_ptr(),
+                                    slots: (*g).slots.as_mut_ptr(),
+                                    handled_out: &mut a.flag0,
+                                    err: __err,
+                                },
+                            )
+                        })?;
                     }
                     _ => call_host(|err| {
                         let st = sift_rs_wide_batch_build(

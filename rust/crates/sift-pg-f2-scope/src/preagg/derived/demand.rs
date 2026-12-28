@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_derived_deps_get(base: u32, generation: u64, out: *mut
     found.map_or(-1, |deps| {
         let out = unsafe { opt_slice_mut(out, DEPS_MAX) };
         out[..deps.n].copy_from_slice(&deps.oids[..deps.n]);
-        deps.n as c_int
+        deps.n as i32
     })
 }
 pub(crate) unsafe fn sift_derived_deps_put(base: u32, generation: u64, oids: *const u32, n: c_int) {
@@ -129,7 +129,7 @@ pub(crate) unsafe fn sift_derived_order_prefix(
                 && leaf.get(att as usize).map(|&l| i32::from(l)) == Some(i32::from(key_cols[*i]))
                 && u16::from(sort_flags[*i]) & 3 == indoption[*i] as u16 & 3
         };
-        (0..n).take_while(same).count() as c_int
+        (0..n).take_while(same).count() as i32
     }
 }
 pub unsafe extern "C" fn sift_derived_same_base(

@@ -15,6 +15,7 @@ pub struct CSiftBatchSel {
     pub all_active: bool,
     pub has_sel: bool,
 }
+sift_pg_base::from_zeros!(CSiftBatchSel);
 /// C-ABI mirror of `SiftVec` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -33,6 +34,7 @@ pub struct CSiftVec {
     pub typlen: i16,
     pub typbyval: bool,
 }
+sift_pg_base::from_zeros!(CSiftVec);
 impl CSiftVec {
     #[inline]
     pub const fn empty_typed(ty: u32) -> Self {
@@ -152,6 +154,7 @@ pub struct SiftRsScopeSpecView {
     pub max_multiplicity: f64,
     pub raw_text: *const c_char,
 }
+sift_pg_base::from_zeros!(SiftRsScopeSpecView);
 pub use sift_pg_base::abi::shared_types::SiftSegEntry;
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPfRun` (`src/col/f2/prefetch/prefetch.h`).

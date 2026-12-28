@@ -1,5 +1,6 @@
 use sift_f1_col::wide_num::{
-    encode_nan_numeric, encode_w128_numeric, wide_cmp, wide_join, wide_zone_keeps,
+    WideZoneKeepsArgs, encode_nan_numeric, encode_w128_numeric, wide_cmp, wide_join,
+    wide_zone_keeps,
 };
 
 #[test]
@@ -33,8 +34,56 @@ fn encode_w128_and_nan_numeric_formats() {
 fn wide_zone_keeps_prunes_disjoint_ranges() {
     const EQ: i32 = 1;
     const GE: i32 = 6;
-    assert!(wide_zone_keeps(0, 0, 10, 0, 0, -100, 100, 0, EQ, 0, 0));
-    assert!(!wide_zone_keeps(0, 0, 10, 0, 0, -100, -10, 0, EQ, 0, 5));
-    assert!(!wide_zone_keeps(0, 0, 10, 0, 0, -100, -10, 0, GE, 0, 5));
-    assert!(wide_zone_keeps(0, 0, 10, 0, 8, -100, -10, 0, EQ, 0, 5));
+    assert!(wide_zone_keeps(WideZoneKeepsArgs {
+        z0_min: 0,
+        z0_max: 0,
+        z0_nvals: 10,
+        z0_nnull: 0,
+        z0_flags: 0,
+        z1_min: -100,
+        z1_max: 100,
+        z1_flags: 0,
+        op: EQ,
+        val_hi: 0,
+        val_lo: 0
+    }));
+    assert!(!wide_zone_keeps(WideZoneKeepsArgs {
+        z0_min: 0,
+        z0_max: 0,
+        z0_nvals: 10,
+        z0_nnull: 0,
+        z0_flags: 0,
+        z1_min: -100,
+        z1_max: -10,
+        z1_flags: 0,
+        op: EQ,
+        val_hi: 0,
+        val_lo: 5
+    }));
+    assert!(!wide_zone_keeps(WideZoneKeepsArgs {
+        z0_min: 0,
+        z0_max: 0,
+        z0_nvals: 10,
+        z0_nnull: 0,
+        z0_flags: 0,
+        z1_min: -100,
+        z1_max: -10,
+        z1_flags: 0,
+        op: GE,
+        val_hi: 0,
+        val_lo: 5
+    }));
+    assert!(wide_zone_keeps(WideZoneKeepsArgs {
+        z0_min: 0,
+        z0_max: 0,
+        z0_nvals: 10,
+        z0_nnull: 0,
+        z0_flags: 8,
+        z1_min: -100,
+        z1_max: -10,
+        z1_flags: 0,
+        op: EQ,
+        val_hi: 0,
+        val_lo: 5
+    }));
 }

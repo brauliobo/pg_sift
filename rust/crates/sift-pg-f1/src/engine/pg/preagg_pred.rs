@@ -22,7 +22,7 @@ use crate::root::pg_callbacks::{list_len, list_nth_ptr, palloc_cur, rel_meta_inf
 use crate::root::scan_sample_exports::sift_rs_eng_pred_cmp_op_name;
 use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftI128;
 use sift_abi::pg::{
@@ -33,6 +33,7 @@ use sift_pg_agg_exec::cube_approx::{sift_agg_linear_fits, sift_agg_linear_sum};
 use sift_pg_agg_exec::group::rec::fsum_of_double;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn pred_int_like(t: u32) -> bool {
     t == INT2OID || t == INT4OID || t == INT8OID
@@ -57,7 +58,7 @@ pub(crate) unsafe fn heap_att_leaf_impl(
         let im = rel_meta_info(index)?;
         for i in 0..im.natts as usize {
             if i32::from(*im.indkey.add(i)) == att {
-                return Ok(sift_f1_att_leaf(lay, (i + 1) as c_int));
+                return Ok(sift_f1_att_leaf(lay, (i + 1) as i32));
             }
         }
         Ok(ptr::null())
@@ -125,7 +126,7 @@ unsafe fn leaf_pred_of(
     clause: *mut c_void,
     p: &mut SiftF1PredC,
 ) -> Result<bool, SiftError> {
-    *p = unsafe { MaybeUninit::zeroed().assume_init() };
+    *p = FromZeros::new_zeroed();
     let ni = unsafe { pg::inspect_node(clause) }.unwrap_or_default();
     let tag = ni.0;
     if tag == TAG_NULL_TEST {
@@ -206,7 +207,7 @@ unsafe fn leaf_pred_of(
                 }
             }
             p.str_arr = sp;
-            p.n = m as c_int;
+            p.n = m as i32;
             return Ok(true);
         }
         if !leaf_int(l) || !pred_comparable(vi.1, elem) {
@@ -226,7 +227,7 @@ unsafe fn leaf_pred_of(
             }
         }
         p.set = sp;
-        p.n = m as c_int;
+        p.n = m as i32;
         return Ok(true);
     }
     Ok(false)
@@ -279,7 +280,7 @@ unsafe fn cal_pred_of(
                 cells,
             };
         }
-        *p = MaybeUninit::zeroed().assume_init();
+        *p = FromZeros::new_zeroed();
         p.kind = F1P_CAL;
         p.leaf = (*l).id;
         p.cal = ct.cast();
@@ -332,7 +333,7 @@ pub(crate) unsafe fn sift_f1_line_acc(
 ) -> bool {
     unsafe {
         let o = &mut *out;
-        *o = MaybeUninit::zeroed().assume_init();
+        *o = FromZeros::new_zeroed();
         o.n = n;
         if n == 0 {
             return true;
@@ -463,7 +464,7 @@ unsafe fn compound_pred(
     unsafe {
         let n = list_len(args) as usize;
         let kids = (palloc_cur(n.max(1) * size_of::<SiftF1PredC>(), true)?).cast::<SiftF1PredC>();
-        *p = MaybeUninit::zeroed().assume_init();
+        *p = FromZeros::new_zeroed();
         p.kind = kind;
         p.kid = kids;
         for i in 0..n {

@@ -1,11 +1,11 @@
 //! Unit tests for `sift_shm::morsel_test_ops` and `sift_shm::ring_test_ops`.
 
 use sift_shm::morsel_test::check_lane_runs;
-use sift_shm::morsel_test::claim_ok;
 use sift_shm::morsel_test::fill_zipf_part_sizes;
 use sift_shm::morsel_test::flat_start;
 use sift_shm::morsel_test::lane_left;
 use sift_shm::morsel_test::lane_work_sum;
+use sift_shm::morsel_test::{ClaimOkArgs, claim_ok};
 use sift_shm::ring_test::RING_SITES_MAX;
 use sift_shm::ring_test::RingSiteTracker;
 use sift_shm::ring_test::ring_walk_params_valid;
@@ -19,8 +19,26 @@ fn morsel_test_ops_zipf_and_selftest() {
     assert_eq!(flat_start(&[10, 20, 30], 2), 30);
     assert!(lane_left(100, 4, 0) > 0);
     assert_eq!(lane_left(10, 0, 0), 0);
-    assert!(claim_ok(&[10, 20], 30, 2, true, 0, 2, 3, 2));
-    assert!(!claim_ok(&[10, 20], 30, 2, true, 0, 8, 5, 8));
+    assert!(claim_ok(ClaimOkArgs {
+        sizes: &[10, 20],
+        total: 30,
+        participants: 2,
+        weighted: true,
+        part: 0,
+        first: 2,
+        n: 3,
+        flat: 2
+    }));
+    assert!(!claim_ok(ClaimOkArgs {
+        sizes: &[10, 20],
+        total: 30,
+        participants: 2,
+        weighted: true,
+        part: 0,
+        first: 8,
+        n: 5,
+        flat: 8
+    }));
     assert_eq!(check_lane_runs(), Ok(()));
     assert_eq!(lane_work_sum(&[0, 10], &[10, 20], &[100, 200], 5, 15), 100);
 }

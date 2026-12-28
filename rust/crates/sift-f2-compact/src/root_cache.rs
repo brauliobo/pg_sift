@@ -26,10 +26,9 @@ pub struct RootPinId(pub u64);
 /// `active` and `retired` maps never moves the underlying byte buffer; any
 /// C-ABI pointers into `raw` remain valid until `pins` reaches 0 after retirement.
 #[derive(Debug)]
-#[allow(dead_code)]
 pub(crate) struct RootCacheEntry {
     pub id: u64,
-    pub locator: RelLocator,
+    pub _locator: RelLocator,
     pub scope_dir_gen: u64,
     pub scope_dir_blk: u32,
     pub scope_ref: ScopeRefKey,
@@ -60,6 +59,13 @@ pub struct RootCache {
     retired: HashMap<u64, RootCacheEntry>,
     pin_index: HashMap<u64, RelLocator>,
     total_bytes: usize,
+}
+
+#[derive(Debug, Copy, Clone)]
+pub struct RootCacheInstallArgs {
+    pub limit_bytes: usize,
+    pub tick: u64,
+    pub pin: bool,
 }
 
 impl RootCache {
@@ -203,7 +209,6 @@ impl RootCache {
 
     /// Validates `raw` and installs a new entry. If `bytes <= limit_bytes`, caches it;
     /// otherwise keeps it in `retired` only when `pin` is true.
-    #[allow(clippy::too_many_arguments)]
     pub fn install(
         &mut self,
         locator: RelLocator,
@@ -212,9 +217,11 @@ impl RootCache {
         scope_ref: ScopeRefKey,
         raw: &[u8],
         extents: &[CacheExtent],
-        limit_bytes: usize,
-        tick: u64,
-        pin: bool,
+        RootCacheInstallArgs {
+            limit_bytes,
+            tick,
+            pin,
+        }: RootCacheInstallArgs,
     ) -> Result<Option<PinnedRootRef<'_>>, crate::xform_wire::RootParseErr> {
         let layout = parse_root_bytes_layout(raw)?;
         let bytes = Self::estimate_entry_bytes(raw.len(), extents.len());
@@ -224,7 +231,7 @@ impl RootCache {
         let id = self.next_id;
         let entry = RootCacheEntry {
             id,
-            locator,
+            _locator: locator,
             scope_dir_gen,
             scope_dir_blk,
             scope_ref,

@@ -26,6 +26,7 @@ pub struct SiftPinCache {
     pub release: Option<unsafe extern "C" fn(*mut SiftCacheSlot)>,
     pub lru: SiftPinLru,
 }
+sift_pg_base::from_zeros!(SiftPinCache);
 pub use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
 #[repr(C)]
 #[derive(Debug)]

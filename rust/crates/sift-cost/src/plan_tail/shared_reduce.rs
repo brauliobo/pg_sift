@@ -33,13 +33,12 @@ pub(crate) struct SharedArm {
 }
 
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub(crate) struct SharedAggItem {
     pub orig: u64,
     pub kind: SharedAggKind,
     pub state_col: i32,
     pub state_col2: i32,
-    pub dist_fact_att: i32,
+    pub _dist_fact_att: i32,
 }
 
 #[derive(Clone, Debug)]
@@ -498,7 +497,7 @@ fn collect_aggs<H: PlanTailHost>(
             kind,
             state_col: 0,
             state_col2: 0,
-            dist_fact_att: datt,
+            _dist_fact_att: datt,
         });
         return Ok(());
     }

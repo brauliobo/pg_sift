@@ -50,15 +50,28 @@ use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
 use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
 
+#[derive(Debug)]
+pub struct MakePathImplArgs {
+    pub output_rel: *mut c_void,
+    pub methods: *mut c_void,
+    pub startup: f64,
+    pub total: f64,
+    pub rows: f64,
+    pub pathkeys: *mut c_void,
+    pub custom_private: *mut c_void,
+    pub custom_paths: *mut c_void,
+}
 pub fn make_path_impl(
-    output_rel: *mut c_void,
-    methods: *mut c_void,
-    startup: f64,
-    total: f64,
-    rows: f64,
-    pathkeys: *mut c_void,
-    custom_private: *mut c_void,
-    custom_paths: *mut c_void,
+    MakePathImplArgs {
+        output_rel,
+        methods,
+        startup,
+        total,
+        rows,
+        pathkeys,
+        custom_private,
+        custom_paths,
+    }: MakePathImplArgs,
 ) -> Result<*mut c_void, SiftError> {
     let cp = crate::plan::host::pg::make_or_copy(21, ptr::null_mut())?;
     let target = nodes::relation_target(output_rel)[0];
@@ -445,7 +458,6 @@ pub unsafe extern "C" fn sift_agg_explain_count(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_add_path(
     output_rel: *mut sift_abi::HostRelOptInfo,
     methods: *const c_void,
@@ -459,12 +471,10 @@ pub unsafe extern "C" fn sift_agg_add_path(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
-            let p = make_path_impl(
+            let p = make_path_c(
                 output_rel.cast(),
-                methods.cast_mut(),
-                startup,
-                total,
-                rows,
+                methods.cast(),
+                (startup, total, rows),
                 pathkeys.cast(),
                 custom_private.cast(),
                 custom_paths.cast(),
@@ -475,7 +485,6 @@ pub unsafe extern "C" fn sift_agg_add_path(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_make_path(
     output_rel: *mut sift_abi::HostRelOptInfo,
     methods: *const c_void,
@@ -489,12 +498,10 @@ pub unsafe extern "C" fn sift_agg_make_path(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut::<c_void>(), || {
-            make_path_impl(
+            make_path_c(
                 output_rel.cast(),
-                methods.cast_mut(),
-                startup,
-                total,
-                rows,
+                methods.cast(),
+                (startup, total, rows),
                 pathkeys.cast(),
                 custom_private.cast(),
                 custom_paths.cast(),
@@ -503,7 +510,6 @@ pub unsafe extern "C" fn sift_agg_make_path(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_make_parallel_path(
     output_rel: *mut sift_abi::HostRelOptInfo,
     methods: *const c_void,
@@ -518,12 +524,10 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut::<c_void>(), || {
-            let p = make_path_impl(
+            let p = make_path_c(
                 output_rel.cast(),
-                methods.cast_mut(),
-                startup,
-                total,
-                rows,
+                methods.cast(),
+                (startup, total, rows),
                 pathkeys.cast(),
                 custom_private.cast(),
                 custom_paths.cast(),
@@ -719,4 +723,25 @@ pub unsafe fn sift_agg_price_distinct_sorts(
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg((), || price_distinct_sorts_impl(root.cast(), out)) };
+}
+
+#[inline]
+fn make_path_c(
+    output_rel: *mut c_void,
+    methods: *const c_void,
+    costs: (f64, f64, f64),
+    pathkeys: *mut c_void,
+    custom_private: *mut c_void,
+    custom_paths: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    make_path_impl(MakePathImplArgs {
+        output_rel: output_rel.cast(),
+        methods: methods.cast_mut(),
+        startup: costs.0,
+        total: costs.1,
+        rows: costs.2,
+        pathkeys: pathkeys.cast(),
+        custom_private: custom_private.cast(),
+        custom_paths: custom_paths.cast(),
+    })
 }

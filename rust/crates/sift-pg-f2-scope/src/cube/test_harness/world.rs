@@ -6,9 +6,9 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::{empty_section, empty_write, palloc, pfree, stringinfo_new};
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 struct TestBuildReq {
     shape: SiftScopeShapeC,
     flags: u32,
@@ -31,10 +31,8 @@ struct TestBuildReq {
 fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let r = &*req;
-        let mut spec: crate::f2::cube::abi::SiftScopeBuildSpecC =
-            MaybeUninit::zeroed().assume_init();
-        let mut src: crate::f2::cube::abi::SiftScopeGranSourceC =
-            MaybeUninit::zeroed().assume_init();
+        let mut spec: crate::f2::cube::abi::SiftScopeBuildSpecC = FromZeros::new_zeroed();
+        let mut src: crate::f2::cube::abi::SiftScopeGranSourceC = FromZeros::new_zeroed();
         let mut stats = [0u64; 32];
         spec.shape = r.shape;
         spec.flags = r.flags;
@@ -216,7 +214,7 @@ unsafe extern "C" fn synth_rows(
     unsafe {
         let w = &*arg.cast::<SynthWorld>();
         let g = &w.grans[gidx as usize];
-        let mut r: SiftScopeRowsC = MaybeUninit::zeroed().assume_init();
+        let mut r: SiftScopeRowsC = FromZeros::new_zeroed();
         r.n = g.member.len() as u32;
         r.member = g.member.as_ptr();
         r.time = g.time.as_ptr();
@@ -270,7 +268,7 @@ fn build_and_verify(
             "world build failed",
         );
         if st == SiftStatus::Ok && out_buf.len > 0 {
-            let mut meta: SiftScopeMetaC = MaybeUninit::zeroed().assume_init();
+            let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
             let mut obj_sec = empty_section();
             obj_sec.p = out_buf.data.cast_const();
             obj_sec.len = out_buf.len as u64;

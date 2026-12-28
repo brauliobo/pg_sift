@@ -1,3 +1,4 @@
+pub(crate) mod args;
 use crate::f2::scope::common::{Datum, ScopeAggAccC};
 use crate::scope::exec::run::abi::{
     CSiftScopeDimExt, SCOPE_COL_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS,
@@ -6,7 +7,7 @@ use crate::scope::exec::run::core::{
     bucket_datum, bucket_ok, int_key_datum, scope_key_datum, switch_cx,
 };
 use crate::scope::exec::run::dim_fetch::{
-    dim_input_datum, scope_acc_datum, scope_agg_datum, scope_col_check,
+    ScopeColCheckArgs, dim_input_datum, scope_acc_datum, scope_agg_datum, scope_col_check,
 };
 use crate::scope::exec::run::pg::{
     list_const, list_nth, pg_mcxt_reset, pg_realloc, push_row_raw, scan_col_typid, scope_view,
@@ -16,6 +17,11 @@ pub use crate::scope::exec::run::summary_read::{list_cube_run, read_summary};
 use crate::shared::{
     CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC,
 };
+pub use args::{
+    BinBandEmitLeafArgs, EmitLookupBucketArgs, EmitMapDimBucketArgs, EmitMapEachGroupArgs,
+    EmitRowExtArgs,
+};
+use args::{EmitDimBucketRowArgs, FillCommonColArgs};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR};
@@ -92,23 +98,24 @@ pub unsafe fn emit_zero_row(
         dim_push_row(st_ptr, &mut v, &mut n, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn emit_dim_bucket_row(
-    st_ptr: *mut sift_abi::PgCustomScanState,
-    sp: &CScopeSpec,
-    sc: *const sift_abi::HostScope,
-    ext: Option<&CSiftScopeDimExt>,
-    shape: SiftScopeShapeC,
-    key: Datum,
-    bucket: i32,
-    grain: u32,
-    gkey: i64,
-    grp_rep: Option<i32>,
-    ov: &[Datum],
-    on: &[bool],
-    has_rows: bool,
-    aggs: &[ScopeAggAccC],
-    err: &mut SiftErrBuf,
+    EmitDimBucketRowArgs {
+        st_ptr,
+        sp,
+        sc,
+        ext,
+        shape,
+        key,
+        bucket,
+        grain,
+        gkey,
+        grp_rep,
+        ov,
+        on,
+        has_rows,
+        aggs,
+        err,
+    }: EmitDimBucketRowArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let ncols = sp.ncols.max(0) as usize;
@@ -173,7 +180,6 @@ unsafe fn emit_dim_bucket_row(
         dim_push_row(st_ptr, &mut v, &mut n, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn emit_row_ext(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
@@ -181,57 +187,73 @@ pub unsafe fn emit_row_ext(
     ext: Option<&CSiftScopeDimExt>,
     shape: SiftScopeShapeC,
     key: Datum,
-    bucket: i32,
-    grain: u32,
-    gkey: i64,
-    ov: &[Datum],
-    on: &[bool],
-    has_rows: bool,
-    aggs: &[ScopeAggAccC],
-    err: &mut SiftErrBuf,
+    EmitRowExtArgs {
+        bucket,
+        grain,
+        gkey,
+        ov,
+        on,
+        has_rows,
+        aggs,
+        err,
+    }: EmitRowExtArgs<'_, '_, '_, '_>,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        emit_dim_bucket_row(
-            st_ptr, sp, sc, ext, shape, key, bucket, grain, gkey, None, ov, on, has_rows, aggs, err,
-        )
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn emit_map_dim_bucket(
-    st_ptr: *mut sift_abi::PgCustomScanState,
-    sp: &CScopeSpec,
-    ext: Option<&CSiftScopeDimExt>,
-    shape: SiftScopeShapeC,
-    key: Datum,
-    bucket: i32,
-    grain: u32,
-    grp_rep: i32,
-    ov: &[Datum],
-    on: &[bool],
-    aggs: &[ScopeAggAccC],
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
-    unsafe {
-        emit_dim_bucket_row(
+        emit_dim_bucket_row(EmitDimBucketRowArgs {
             st_ptr,
             sp,
-            ptr::null(),
+            sc,
             ext,
             shape,
             key,
             bucket,
             grain,
-            0,
-            Some(grp_rep),
+            gkey,
+            grp_rep: None,
             ov,
             on,
-            true,
+            has_rows,
             aggs,
             err,
-        )
+        })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub unsafe fn emit_map_dim_bucket(
+    EmitMapDimBucketArgs {
+        st_ptr,
+        sp,
+        ext,
+        shape,
+        key,
+        bucket,
+        grain,
+        grp_rep,
+        ov,
+        on,
+        aggs,
+        err,
+    }: EmitMapDimBucketArgs<'_, '_, '_, '_, '_, '_>,
+) -> Result<(), SiftStatus> {
+    unsafe {
+        emit_dim_bucket_row(EmitDimBucketRowArgs {
+            st_ptr,
+            sp,
+            sc: ptr::null(),
+            ext,
+            shape,
+            key,
+            bucket,
+            grain,
+            gkey: 0,
+            grp_rep: Some(grp_rep),
+            ov,
+            on,
+            has_rows: true,
+            aggs,
+            err,
+        })
+    }
+}
 pub unsafe fn emit_lookup_bucket(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
@@ -239,15 +261,17 @@ pub unsafe fn emit_lookup_bucket(
     key: Datum,
     grain: u32,
     float_meas: SiftMeasMaskC,
-    grp_rep: i32,
-    bucket: i32,
-    member_id: i64,
-    dv: &[Datum],
-    dn: &[bool],
-    lv: &[Datum],
-    ln: &[bool],
-    aggs: &[ScopeAggAccC],
-    err: *mut SiftErrBuf,
+    EmitLookupBucketArgs {
+        grp_rep,
+        bucket,
+        member_id,
+        dv,
+        dn,
+        lv,
+        ln,
+        aggs,
+        err,
+    }: EmitLookupBucketArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let ncols = sp.ncols.max(0) as usize;
@@ -315,14 +339,16 @@ pub unsafe fn emit_lookup_bucket(
     }
 }
 unsafe fn fill_common_col(
-    sp: &CScopeSpec,
-    grain: u32,
-    key: Datum,
-    month: i32,
-    member_key_datum: Datum,
-    ci: i32,
-    v: &mut Datum,
-    err: &mut SiftErrBuf,
+    FillCommonColArgs {
+        sp,
+        grain,
+        key,
+        month,
+        member_key_datum,
+        ci,
+        v,
+        err,
+    }: FillCommonColArgs<'_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     if ci == SCOPE_COL_KEY {
         *v = if sp.by_member { member_key_datum } else { key };
@@ -335,19 +361,20 @@ unsafe fn fill_common_col(
     }
     Ok(true)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn bin_band_emit_leaf(
-    st_ptr: *mut sift_abi::PgCustomScanState,
-    sp: &CScopeSpec,
-    grain: u32,
-    key: Datum,
-    month: i32,
-    l: &SiftScopeLeafAggC,
-    map_slot_rep: i32,
-    kr_vals: *const Datum,
-    kr_nulls: *const bool,
-    member_key_datum: Datum,
-    err: &mut SiftErrBuf,
+    BinBandEmitLeafArgs {
+        st_ptr,
+        sp,
+        grain,
+        key,
+        month,
+        l,
+        map_slot_rep,
+        kr_vals,
+        kr_nulls,
+        member_key_datum,
+        err,
+    }: BinBandEmitLeafArgs<'_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut emitted = false;
@@ -385,16 +412,16 @@ pub unsafe fn bin_band_emit_leaf(
                         n[i] = *kr_nulls.add(kridx);
                         v[i] = *kr_vals.add(kridx);
                     }
-                } else if fill_common_col(
+                } else if fill_common_col(FillCommonColArgs {
                     sp,
                     grain,
                     key,
                     month,
                     member_key_datum,
                     ci,
-                    &mut v[i],
+                    v: &mut v[i],
                     err,
-                )? {
+                })? {
                 } else if ci >= 0 {
                     let a = &*sp.agg.add(ci as usize);
                     let em = bin_band_agg_mask(bm, a.fclause, map_slot_rep, a.kind == SAGG_COUNT);
@@ -407,29 +434,30 @@ pub unsafe fn bin_band_emit_leaf(
         Ok(emitted)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn emit_map_each_group(
-    st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: *mut sift_abi::HostScope,
-    sp: &CScopeSpec,
-    w: *const ScopeMonthWindowC,
-    grain: u32,
-    d1m: i32,
-    key: Datum,
-    month: i32,
-    c: &SiftScopeCubeAccC,
-    use_c: &SiftScopeCubeAccC,
-    ngroups: i32,
-    grp_rep_g: i32,
-    use_attno: i32,
-    nslots_in_g: i32,
-    grp_dist_g: u64,
-    kr_vals: *const Datum,
-    kr_nulls: *const bool,
-    merged_keys: i64,
-    member_key_datum: Datum,
-    inexact: &mut bool,
-    err: &mut SiftErrBuf,
+    EmitMapEachGroupArgs {
+        st_ptr,
+        sc,
+        sp,
+        w,
+        grain,
+        d1m,
+        key,
+        month,
+        c,
+        use_c,
+        ngroups,
+        grp_rep_g,
+        use_attno,
+        nslots_in_g,
+        grp_dist_g,
+        kr_vals,
+        kr_nulls,
+        merged_keys,
+        member_key_datum,
+        inexact,
+        err,
+    }: EmitMapEachGroupArgs<'_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if sp.nbin_bands > 0 {
@@ -443,19 +471,19 @@ pub unsafe fn emit_map_each_group(
                 *inexact = true;
                 return Ok(false);
             }
-            return bin_band_emit_leaf(
+            return bin_band_emit_leaf(BinBandEmitLeafArgs {
                 st_ptr,
                 sp,
                 grain,
                 key,
                 month,
                 l,
-                grp_rep_g,
+                map_slot_rep: grp_rep_g,
                 kr_vals,
                 kr_nulls,
                 member_key_datum,
                 err,
-            );
+            });
         }
         let ncols = sp.ncols.max(0) as usize;
         let mut v = vec![0usize; ncols.max(1)];
@@ -503,19 +531,19 @@ pub unsafe fn emit_map_each_group(
                     };
                 }
                 let (mut dval, mut is_dist) = (0u64, false);
-                if !scope_col_check(
+                if !scope_col_check(ScopeColCheckArgs {
                     sc,
                     sp,
                     w,
                     grain,
                     month,
-                    &call,
-                    agg_c,
-                    d1m,
-                    &mut dval,
-                    &mut is_dist,
+                    a: &call,
+                    c: agg_c,
+                    dset1_meas: d1m,
+                    dval_out: &mut dval,
+                    is_dist: &mut is_dist,
                     err,
-                )? {
+                })? {
                     *inexact = true;
                     return Ok(false);
                 }
@@ -526,8 +554,16 @@ pub unsafe fn emit_map_each_group(
                     v[i] = dv;
                     n[i] = dn;
                 }
-            } else if fill_common_col(sp, grain, key, month, member_key_datum, ci, &mut v[i], err)?
-            {
+            } else if fill_common_col(FillCommonColArgs {
+                sp,
+                grain,
+                key,
+                month,
+                member_key_datum,
+                ci,
+                v: &mut v[i],
+                err,
+            })? {
             } else if ci == SCOPE_COL_KEYS {
                 if (*c.leaf.add(use_attno as usize)).nnull > 0 || nslots_in_g > 1 {
                     *inexact = true;
@@ -572,22 +608,24 @@ pub unsafe fn emit_row(
         };
         if sp.map_each {
             let status = crate::f2::scope::exec::map_each::sift_rs_scope_map_each_emit(
-                st.sc,
-                st.spec.cast(),
-                st.w_cur,
-                st.time_grain,
-                d1m,
-                key,
-                month,
-                c,
-                st.cur_kr_vals,
-                st.cur_kr_nulls,
-                row_keys(st, sp, c),
-                st.member_key_datum,
-                ptr::null(),
-                st_ptr,
-                &mut st.inexact,
-                &mut *err,
+                crate::f2::scope::exec::map_each::SiftRsScopeMapEachEmitArgs {
+                    sc: st.sc,
+                    sp: st.spec.cast(),
+                    w: st.w_cur,
+                    grain: st.time_grain,
+                    d1m,
+                    key,
+                    month,
+                    cube: c,
+                    kr_vals: st.cur_kr_vals,
+                    kr_nulls: st.cur_kr_nulls,
+                    merged_keys: row_keys(st, sp, c),
+                    member_key_datum: st.member_key_datum,
+                    emit_fn: ptr::null(),
+                    arg: st_ptr,
+                    inexact: &mut st.inexact,
+                    err: &mut *err,
+                },
             );
             return if status != SiftStatus::Ok {
                 Err(status)
@@ -610,19 +648,19 @@ pub unsafe fn emit_row(
                 st.inexact = true;
                 return Ok(());
             }
-            let _ = bin_band_emit_leaf(
+            let _ = bin_band_emit_leaf(BinBandEmitLeafArgs {
                 st_ptr,
                 sp,
-                st.time_grain,
+                grain: st.time_grain,
                 key,
                 month,
                 l,
-                -1,
-                st.cur_kr_vals,
-                st.cur_kr_nulls,
-                st.member_key_datum,
-                &mut *err,
-            )?;
+                map_slot_rep: -1,
+                kr_vals: st.cur_kr_vals,
+                kr_nulls: st.cur_kr_nulls,
+                member_key_datum: st.member_key_datum,
+                err: &mut *err,
+            })?;
             return Ok(());
         }
         let old = switch_cx(st.row_cx);
@@ -638,19 +676,19 @@ pub unsafe fn emit_row(
             let (mut dval, mut is_dist) = (0u64, false);
             if ci >= 0 {
                 let call = &*sp.agg.add(ci as usize);
-                match scope_col_check(
-                    st.sc,
+                match scope_col_check(ScopeColCheckArgs {
+                    sc: st.sc,
                     sp,
-                    st.w_cur,
-                    st.time_grain,
+                    w: st.w_cur,
+                    grain: st.time_grain,
                     month,
-                    call,
+                    a: call,
                     c,
-                    d1m,
-                    &mut dval,
-                    &mut is_dist,
-                    &mut *err,
-                ) {
+                    dset1_meas: d1m,
+                    dval_out: &mut dval,
+                    is_dist: &mut is_dist,
+                    err: &mut *err,
+                }) {
                     Ok(true) => {}
                     Ok(false) => {
                         st.inexact = true;
@@ -795,18 +833,20 @@ pub unsafe fn add_row(
             if sp.nlookups > 0 {
                 crate::check_status(
                     crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_emit(
-                        st.spec.cast(),
-                        st.sc,
-                        (&raw const st.dx).cast(),
-                        (&raw const st.dim_ext),
-                        c,
-                        datum,
-                        month,
-                        st.time_grain,
-                        ptr::null(),
-                        st_ptr,
-                        &mut st.inexact,
-                        err,
+                        crate::f2::scope::exec::lookup_exec::SiftRsScopeLookupEmitArgs {
+                            sp: st.spec.cast(),
+                            sc: st.sc,
+                            dx: (&raw const st.dx).cast(),
+                            ext: (&raw const st.dim_ext),
+                            cube: c,
+                            key: datum,
+                            bucket: month,
+                            grain: st.time_grain,
+                            emit_fn: ptr::null(),
+                            arg: st_ptr,
+                            inexact: &mut st.inexact,
+                            err,
+                        },
                     ),
                 )?;
             } else if sp.has_dim_usage {
@@ -822,18 +862,20 @@ pub unsafe fn add_row(
                 };
                 crate::check_status(
                     crate::f2::scope::exec::dimension_filter::sift_rs_scope_dim_emit_common(
-                        st.spec.cast(),
-                        st.sc,
-                        (&raw const st.dx).cast(),
-                        ext_p,
-                        c,
-                        datum,
-                        month,
-                        g,
-                        ptr::null(),
-                        st_ptr,
-                        &mut st.inexact,
-                        err,
+                        crate::f2::scope::exec::dimension_filter::SiftRsScopeDimEmitCommonArgs {
+                            sp: st.spec.cast(),
+                            sc: st.sc,
+                            dx: (&raw const st.dx).cast(),
+                            ext: ext_p,
+                            cube: c,
+                            key: datum,
+                            bucket: month,
+                            grain: g,
+                            emit_fn: ptr::null(),
+                            arg: st_ptr,
+                            inexact: &mut st.inexact,
+                            err,
+                        },
                     ),
                 )?;
             } else if !st.merge.is_null() {

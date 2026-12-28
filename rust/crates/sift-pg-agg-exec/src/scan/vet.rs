@@ -71,18 +71,31 @@ unsafe fn row_visible(
     *vis_out = v.vm_visible;
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn collect_dirty(
-    v: &mut CSiftAggVet,
+struct CollectDirtyArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    v: &'a0 mut CSiftAggVet,
     tid: *const u64,
     off: usize,
     words: usize,
-    bs: &CSiftBatchSel,
+    bs: &'a1 CSiftBatchSel,
     vm: bool,
-    dirty: &mut [VetRow; VEC_LEN],
-    ndirty_out: &mut usize,
-    vm_used: &mut bool,
+    dirty: &'a2 mut [VetRow; VEC_LEN],
+    ndirty_out: &'a3 mut usize,
+    vm_used: &'a4 mut bool,
     err: *mut SiftErrBuf,
+}
+unsafe fn collect_dirty(
+    CollectDirtyArgs {
+        v,
+        tid,
+        off,
+        words,
+        bs,
+        vm,
+        dirty,
+        ndirty_out,
+        vm_used,
+        err,
+    }: CollectDirtyArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut ndirty = 0usize;
@@ -131,15 +144,28 @@ unsafe fn prefetch_to(
     }
     Ok(pf)
 }
+#[derive(Debug)]
+pub struct SiftRsAggVetMaskArgs {
+    pub v: *mut CSiftAggVet,
+    pub tid: *const u64,
+    pub off: i32,
+    pub why: u32,
+    pub n: i32,
+    pub bs: *mut CSiftBatchSel,
+    pub active_out: *mut u16,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_agg_vet_mask(
-    v: *mut CSiftAggVet,
-    tid: *const u64,
-    off: i32,
-    why: u32,
-    n: i32,
-    bs: *mut CSiftBatchSel,
-    active_out: *mut u16,
-    err: *mut SiftErrBuf,
+    SiftRsAggVetMaskArgs {
+        v,
+        tid,
+        off,
+        why,
+        n,
+        bs,
+        active_out,
+        err,
+    }: SiftRsAggVetMaskArgs,
 ) -> SiftStatus {
     unsafe {
         let (v_ref, bs_ref) = (&mut *v, &mut *bs);
@@ -158,18 +184,18 @@ pub unsafe fn sift_rs_agg_vet_mask(
         let (mut ndirty, mut vm_used, mut fenced) = (0usize, false, false);
         if why != SIFT_VET_NONE {
             let is_mvcc = sift_r3_vet_is_mvcc(v_ref.snap);
-            crate::try_status!(collect_dirty(
-                v_ref,
+            crate::try_status!(collect_dirty(CollectDirtyArgs {
+                v: v_ref,
                 tid,
-                off as usize,
+                off: off as usize,
                 words,
-                bs_ref,
-                is_mvcc,
-                &mut dirty,
-                &mut ndirty,
-                &mut vm_used,
-                err,
-            ));
+                bs: bs_ref,
+                vm: is_mvcc,
+                dirty: &mut dirty,
+                ndirty_out: &mut ndirty,
+                vm_used: &mut vm_used,
+                err
+            }));
         }
         if vm_used && let Some(trust_fn) = v_ref.vm_trusted {
             let mut trusted = false;
@@ -181,18 +207,18 @@ pub unsafe fn sift_rs_agg_vet_mask(
             ));
             if !trusted {
                 fenced = true;
-                crate::try_status!(collect_dirty(
-                    v_ref,
+                crate::try_status!(collect_dirty(CollectDirtyArgs {
+                    v: v_ref,
                     tid,
-                    off as usize,
+                    off: off as usize,
                     words,
-                    bs_ref,
-                    false,
-                    &mut dirty,
-                    &mut ndirty,
-                    &mut vm_used,
-                    err,
-                ));
+                    bs: bs_ref,
+                    vm: false,
+                    dirty: &mut dirty,
+                    ndirty_out: &mut ndirty,
+                    vm_used: &mut vm_used,
+                    err
+                }));
             }
         }
         let slice = &mut dirty[..ndirty];
@@ -248,16 +274,30 @@ pub unsafe fn sift_rs_agg_vet_mask(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsAggTidMaskArgs {
+    pub v: *mut CSiftAggVet,
+    pub lo: u64,
+    pub hi: u64,
+    pub tid: *const u64,
+    pub off: i32,
+    pub n: i32,
+    pub bs: *mut CSiftBatchSel,
+    pub active_out: *mut u16,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_agg_tid_mask(
-    v: *mut CSiftAggVet,
-    lo: u64,
-    hi: u64,
-    tid: *const u64,
-    off: i32,
-    n: i32,
-    bs: *mut CSiftBatchSel,
-    active_out: *mut u16,
-    err: *mut SiftErrBuf,
+    SiftRsAggTidMaskArgs {
+        v,
+        lo,
+        hi,
+        tid,
+        off,
+        n,
+        bs,
+        active_out,
+        err,
+    }: SiftRsAggTidMaskArgs,
 ) -> SiftStatus {
     unsafe {
         let (v_ref, bs_ref) = (&mut *v, &mut *bs);

@@ -24,7 +24,9 @@ use sift_abi::format::{
 };
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::map_preagg::kmap::enum_hash_collision_free;
-use sift_f2_agg::preagg::plan_live::{find_dict_str_code, match_companion_dims};
+use sift_f2_agg::preagg::plan_live::{
+    MatchCompanionDimsArgs, find_dict_str_code, match_companion_dims,
+};
 use sift_f2_agg::two_preagg::comp_exec::{TwoGranSet, lookup_common_distinct};
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
@@ -197,7 +199,7 @@ pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
         while m != 0 {
             let d = m.trailing_zeros() as usize;
             m &= m - 1;
-            let dim = sift_agg_star_dim_try(star, d as c_int);
+            let dim = sift_agg_star_dim_try(star, d as i32);
             if dim.is_null() {
                 return false;
             }
@@ -221,15 +223,27 @@ pub(crate) fn has_nn_enum(pb: &CTwoPartBind, cd: &CSiftPreaggCubeDesc) -> bool {
         && c_int::from(cd.bin_meas) == pb.nn_meas + 1
         && (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0
 }
-unsafe fn bind_attr_key(
+struct BindAttrKeyArgs<'a0, 'a1, 'a2, 'a3> {
     o: *const CSiftF2GranOffer,
-    cd: &CSiftPreaggCubeDesc,
+    cd: &'a0 CSiftPreaggCubeDesc,
     raw_leaf: c_int,
     typid: u32,
     require_const: bool,
-    dim_out: &mut c_int,
-    zleaf_out: &mut c_int,
-    score_io: Option<&mut c_int>,
+    dim_out: &'a1 mut c_int,
+    zleaf_out: &'a2 mut c_int,
+    score_io: Option<&'a3 mut c_int>,
+}
+unsafe fn bind_attr_key(
+    BindAttrKeyArgs {
+        o,
+        cd,
+        raw_leaf,
+        typid,
+        require_const,
+        dim_out,
+        zleaf_out,
+        score_io,
+    }: BindAttrKeyArgs<'_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         let offer = &*o;
@@ -285,18 +299,18 @@ fn match_companion_cube(
     unsafe {
         let cn = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let rn = usize::from(cand.ndims).min(SIFT_PREAGG_MAX_DIMS);
-        let Some(fdim) = match_companion_dims(
-            cd.flags,
-            &cd.dim_leaf[..cn],
-            &cd.dim_kind[..cn],
-            cand.flags,
-            &cand.dim_leaf[..rn],
-            &cand.dim_kind[..rn],
-            SIFT_PCUBE_KIND,
+        let Some(fdim) = match_companion_dims(MatchCompanionDimsArgs {
+            base_flags: cd.flags,
+            base_leaves: &cd.dim_leaf[..cn],
+            base_kinds: &cd.dim_kind[..cn],
+            cand_flags: cand.flags,
+            cand_leaves: &cand.dim_leaf[..rn],
+            cand_kinds: &cand.dim_kind[..rn],
+            pcube_kind_mask: SIFT_PCUBE_KIND,
             filter_phys,
             filter_kind,
-            &mut pb.comp_dim_map[..cn],
-        ) else {
+            dim_map_out: &mut pb.comp_dim_map[..cn],
+        }) else {
             pb.comp_filter_dim = -1;
             return false;
         };
@@ -371,33 +385,33 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         let nkeys = (*ctx.outer_spec).nkeys as usize;
         for i in 0..nkeys {
             if ext.keys[i].kind == TWO_KEY_ATTR
-                && !bind_attr_key(
+                && !bind_attr_key(BindAttrKeyArgs {
                     o,
-                    &*cd,
-                    ctx.sp.attr_raw_leaf[i],
-                    (*(*ctx.outer_spec).key.add(i)).typid,
-                    true,
-                    &mut pb.attr_dim[i],
-                    &mut pb.attr_zleaf[i],
-                    Some(score_io),
-                )
+                    cd: &*cd,
+                    raw_leaf: ctx.sp.attr_raw_leaf[i],
+                    typid: (*(*ctx.outer_spec).key.add(i)).typid,
+                    require_const: true,
+                    dim_out: &mut pb.attr_dim[i],
+                    zleaf_out: &mut pb.attr_zleaf[i],
+                    score_io: Some(score_io),
+                })
             {
                 return false;
             }
         }
         for s in 0..(ext.n_spine_keys.max(0) as usize) {
             if ext.spine_keys[s].kind == TWO_KEY_ATTR {
-                let typid = sift_f2pg_two_list_expr_type(ext.spine_cell_keys.cast(), s as c_int);
-                if !bind_attr_key(
+                let typid = sift_f2pg_two_list_expr_type(ext.spine_cell_keys.cast(), s as i32);
+                if !bind_attr_key(BindAttrKeyArgs {
                     o,
-                    &*cd,
-                    ctx.sp.spine_attr_raw_leaf[s],
+                    cd: &*cd,
+                    raw_leaf: ctx.sp.spine_attr_raw_leaf[s],
                     typid,
-                    true,
-                    &mut pb.spine_attr_dim[s],
-                    &mut pb.spine_attr_zleaf[s],
-                    Some(score_io),
-                ) {
+                    require_const: true,
+                    dim_out: &mut pb.spine_attr_dim[s],
+                    zleaf_out: &mut pb.spine_attr_zleaf[s],
+                    score_io: Some(score_io),
+                }) {
                     return false;
                 }
             }
@@ -409,32 +423,32 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             pb.lookup[d].dim = -1;
             pb.lookup[d].zleaf = -1;
             if ctx.sp.lookup_leaf[d] >= 0
-                && !bind_attr_key(
+                && !bind_attr_key(BindAttrKeyArgs {
                     o,
-                    &*cd,
-                    ctx.sp.lookup_leaf[d],
-                    (*(*ctx.u).x).dim[d].ftype[0],
-                    true,
-                    &mut pb.lookup[d].dim,
-                    &mut pb.lookup[d].zleaf,
-                    Some(score_io),
-                )
+                    cd: &*cd,
+                    raw_leaf: ctx.sp.lookup_leaf[d],
+                    typid: (*(*ctx.u).x).dim[d].ftype[0],
+                    require_const: true,
+                    dim_out: &mut pb.lookup[d].dim,
+                    zleaf_out: &mut pb.lookup[d].zleaf,
+                    score_io: Some(score_io),
+                })
             {
                 return false;
             }
         }
         if ext.mapping_entity_dim >= 0
             && ctx.sp.entity_raw_leaf >= 0
-            && !bind_attr_key(
+            && !bind_attr_key(BindAttrKeyArgs {
                 o,
-                &*cd,
-                ctx.sp.entity_raw_leaf,
-                (*(*ctx.u).x).dim[ext.mapping_entity_dim as usize].ftype[0],
-                ctx.sp.entity_star.is_null(),
-                &mut pb.entity_key.dim,
-                &mut pb.entity_key.zleaf,
-                Some(score_io),
-            )
+                cd: &*cd,
+                raw_leaf: ctx.sp.entity_raw_leaf,
+                typid: (*(*ctx.u).x).dim[ext.mapping_entity_dim as usize].ftype[0],
+                require_const: ctx.sp.entity_star.is_null(),
+                dim_out: &mut pb.entity_key.dim,
+                zleaf_out: &mut pb.entity_key.zleaf,
+                score_io: Some(score_io),
+            })
         {
             return false;
         }
@@ -460,7 +474,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                 for k in 0..(pp.hdr.ncubes as usize) {
                     let cand = &pp.cube[k] as *const _ as *const CSiftPreaggCubeDesc;
                     if match_companion_cube(ctx, offer, cdr, &*cand, f_phys, f_kind, pb) {
-                        pb.comp_cube = k as c_int;
+                        pb.comp_cube = k as i32;
                         break;
                     }
                 }

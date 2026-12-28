@@ -83,10 +83,16 @@ pub(crate) unsafe fn bm25a_attr_index_inc_types(
 ) {
     let a = Bm25aCall::new((index, types_out, attnos_out));
     let r = unsafe { a.invoke_infallible(bm25a_leaf_doc, 7) };
-    *nkey_out = r.i[0] as c_int;
-    *ncols_out = r.i[1] as c_int;
+    *nkey_out = r.i[0] as i32;
+    *ncols_out = r.i[1] as i32;
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct Bm25aAttrFetchHeapTryArgs<'a0> {
+    pub(crate) types: *const u32,
+    pub(crate) intlike: *const bool,
+    pub(crate) vals: *mut i64,
+    pub(crate) state: *mut u8,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn bm25a_attr_fetch_heap_try(
     heap: *mut HostRel,
     blk: u32,
@@ -94,11 +100,13 @@ pub(crate) unsafe fn bm25a_attr_fetch_heap_try(
     n: c_int,
     ncols: c_int,
     attnos: *const i16,
-    types: *const u32,
-    intlike: *const bool,
-    vals: *mut i64,
-    state: *mut u8,
-    err: &mut SiftErrBuf,
+    Bm25aAttrFetchHeapTryArgs {
+        types,
+        intlike,
+        vals,
+        state,
+        err,
+    }: Bm25aAttrFetchHeapTryArgs<'_>,
 ) -> SiftStatus {
     let mut a = Bm25aCall::new((
         heap,
@@ -114,20 +122,35 @@ pub(crate) unsafe fn bm25a_attr_fetch_heap_try(
     a.i[1] = i64::from(ncols);
     unsafe { bm25a_leaf_doc(9, &mut a, err) }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct Bm25aAttrFetchTableTryArgs<'a0> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) slot: *mut HostSlot,
+    pub(crate) blk: u32,
+    pub(crate) offs: *const u16,
+    pub(crate) n: c_int,
+    pub(crate) ncols: c_int,
+    pub(crate) attnos: *const i16,
+    pub(crate) types: *const u32,
+    pub(crate) intlike: *const bool,
+    pub(crate) vals: *mut i64,
+    pub(crate) state: *mut u8,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn bm25a_attr_fetch_table_try(
-    heap: *mut HostRel,
-    slot: *mut HostSlot,
-    blk: u32,
-    offs: *const u16,
-    n: c_int,
-    ncols: c_int,
-    attnos: *const i16,
-    types: *const u32,
-    intlike: *const bool,
-    vals: *mut i64,
-    state: *mut u8,
-    err: &mut SiftErrBuf,
+    Bm25aAttrFetchTableTryArgs {
+        heap,
+        slot,
+        blk,
+        offs,
+        n,
+        ncols,
+        attnos,
+        types,
+        intlike,
+        vals,
+        state,
+        err,
+    }: Bm25aAttrFetchTableTryArgs<'_>,
 ) -> SiftStatus {
     let mut a = Bm25aCall::new((
         heap,
@@ -296,15 +319,27 @@ pub(crate) unsafe fn bm25a_doctext_window_get_key(dt: *const c_void, idx: u32) -
         *r.p[3].cast::<u64>().add(idx as usize)
     }
 }
+pub(crate) struct Bm25aDoctextWindowStoreTryArgs<'a0, 'a1> {
+    pub(crate) dt: *mut c_void,
+    pub(crate) idx: u32,
+    pub(crate) unread: bool,
+    pub(crate) text_ptr: *mut c_void,
+    pub(crate) ukey: u64,
+    pub(crate) has_ukey: bool,
+    pub(crate) bytes_out: &'a0 mut usize,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn bm25a_doctext_window_store_try(
-    dt: *mut c_void,
-    idx: u32,
-    unread: bool,
-    text_ptr: *mut c_void,
-    ukey: u64,
-    has_ukey: bool,
-    bytes_out: &mut usize,
-    err: &mut SiftErrBuf,
+    Bm25aDoctextWindowStoreTryArgs {
+        dt,
+        idx,
+        unread,
+        text_ptr,
+        ukey,
+        has_ukey,
+        bytes_out,
+        err,
+    }: Bm25aDoctextWindowStoreTryArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         leaf_try(
@@ -348,16 +383,29 @@ pub(crate) unsafe fn bm25a_doctext_window_take(
     }
 }
 /* ---- Unique leaves ---- */
+pub(crate) struct Bm25aUniqueProberOpenTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) has_segcx: bool,
+    pub(crate) info_out: &'a0 mut *mut c_void,
+    pub(crate) estate_out: &'a1 mut *mut c_void,
+    pub(crate) slot_out: &'a2 mut *mut HostSlot,
+    pub(crate) fetch_out: &'a3 mut *mut c_void,
+    pub(crate) pred_out: &'a4 mut *mut c_void,
+    pub(crate) err: &'a5 mut SiftErrBuf,
+}
 pub(crate) unsafe fn bm25a_unique_prober_open_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    has_segcx: bool,
-    info_out: &mut *mut c_void,
-    estate_out: &mut *mut c_void,
-    slot_out: &mut *mut HostSlot,
-    fetch_out: &mut *mut c_void,
-    pred_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
+    Bm25aUniqueProberOpenTryArgs {
+        heap,
+        index,
+        has_segcx,
+        info_out,
+        estate_out,
+        slot_out,
+        fetch_out,
+        pred_out,
+        err,
+    }: Bm25aUniqueProberOpenTryArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         leaf_try(
@@ -389,20 +437,35 @@ pub(crate) unsafe fn bm25a_unique_fetch_end(slot: *mut HostSlot, fetch: *mut c_v
     let a = Bm25aCall::new((slot, fetch));
     unsafe { a.invoke_infallible(bm25a_leaf_uniq, 3) };
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct Bm25aUniqueProbeRowTryArgs<'a0, 'a1> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) info: *mut c_void,
+    pub(crate) estate: *mut PgExecutorState,
+    pub(crate) slot: *mut HostSlot,
+    pub(crate) fetch: *mut c_void,
+    pub(crate) pred: *mut c_void,
+    pub(crate) blk: u32,
+    pub(crate) off: u16,
+    pub(crate) values: *const u64,
+    pub(crate) isnull: *const bool,
+    pub(crate) out: &'a0 mut Bm25aProbeRowOut,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn bm25a_unique_probe_row_try(
-    index: *mut HostRel,
-    info: *mut c_void,
-    estate: *mut PgExecutorState,
-    slot: *mut HostSlot,
-    fetch: *mut c_void,
-    pred: *mut c_void,
-    blk: u32,
-    off: u16,
-    values: *const u64,
-    isnull: *const bool,
-    out: &mut Bm25aProbeRowOut,
-    err: &mut SiftErrBuf,
+    Bm25aUniqueProbeRowTryArgs {
+        index,
+        info,
+        estate,
+        slot,
+        fetch,
+        pred,
+        blk,
+        off,
+        values,
+        isnull,
+        out,
+        err,
+    }: Bm25aUniqueProbeRowTryArgs<'_, '_>,
 ) -> SiftStatus {
     let mut a = Bm25aCall::new((
         index,
@@ -418,7 +481,7 @@ pub(crate) unsafe fn bm25a_unique_probe_row_try(
     a.u[1] = u64::from(off);
     let st = unsafe { bm25a_leaf_uniq(4, &mut a, err) };
     if st == SiftStatus::Ok {
-        out.status = a.i[0] as c_int;
+        out.status = a.i[0] as i32;
         out.xwait = a.u[2] as u32;
         out.token = a.u[3] as u32;
     }
@@ -566,18 +629,31 @@ pub(crate) unsafe fn bm25a_unique_tsort_end(
         unsafe { crate::index_access::host::ranges::bm25a_extract_tsort_end(sort) };
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct Bm25aUniqueFetchRowValuesTryArgs<'a0, 'a1> {
+    pub(crate) info: *mut c_void,
+    pub(crate) estate: *mut PgExecutorState,
+    pub(crate) slot: *mut HostSlot,
+    pub(crate) fetch: *mut c_void,
+    pub(crate) blk: u32,
+    pub(crate) off: u16,
+    pub(crate) values: *mut u64,
+    pub(crate) isnull: *mut bool,
+    pub(crate) found_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn bm25a_unique_fetch_row_values_try(
-    info: *mut c_void,
-    estate: *mut PgExecutorState,
-    slot: *mut HostSlot,
-    fetch: *mut c_void,
-    blk: u32,
-    off: u16,
-    values: *mut u64,
-    isnull: *mut bool,
-    found_out: &mut bool,
-    err: &mut SiftErrBuf,
+    Bm25aUniqueFetchRowValuesTryArgs {
+        info,
+        estate,
+        slot,
+        fetch,
+        blk,
+        off,
+        values,
+        isnull,
+        found_out,
+        err,
+    }: Bm25aUniqueFetchRowValuesTryArgs<'_, '_>,
 ) -> SiftStatus {
     let mut a = Bm25aCall::new((info, estate, slot, fetch, values, isnull));
     a.u[0] = u64::from(blk);

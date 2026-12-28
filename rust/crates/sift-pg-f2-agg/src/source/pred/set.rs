@@ -379,7 +379,7 @@ pub unsafe fn sift_f2_icontains_utf8(
 }
 unsafe fn str_contains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char, len: u32) -> bool {
     unsafe {
-        let mut tmp = CSiftLikeNeedle::zeroed();
+        let mut tmp = CSiftLikeNeedle::zero();
         let nd = pred_needle(ps, p, false, &mut tmp);
         (*nd).len == 0 || sift_like_find(nd.cast(), s.cast::<u8>(), len as usize) >= 0
     }
@@ -391,7 +391,7 @@ unsafe fn str_icontains(
     len: u32,
 ) -> bool {
     unsafe {
-        let mut tmp = CSiftLikeNeedle::zeroed();
+        let mut tmp = CSiftLikeNeedle::zero();
         let nd = pred_needle(ps, p, true, &mut tmp);
         if p.collid == 0
             || sift_f2e_pg_ctype_is_c(p.collid, SiftErrBuf::uninit_header().as_mut_ptr())

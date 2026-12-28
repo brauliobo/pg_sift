@@ -7,8 +7,8 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::compact::core::{sift_compact_group_l0, sift_compact_pressure_target};
 use crate::f2::storage::compact::runner::{sift_compact_ranges_begin, sift_compact_ranges_end};
 use crate::f2::storage::compact::vac_req_seal::{
-    sift_rs_vac_drop_hopeless_light, sift_rs_vac_filter_settled_l0, sift_rs_vac_req_drain,
-    sift_rs_vac_req_push,
+    SiftRsVacFilterSettledL0Args, sift_rs_vac_drop_hopeless_light, sift_rs_vac_filter_settled_l0,
+    sift_rs_vac_req_drain, sift_rs_vac_req_push,
 };
 use crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc;
 use crate::f2::storage::tier::vac::sift_rs_vac_defer_l2_tiered;
@@ -30,7 +30,7 @@ use crate::storage::compact::runner::vac::run_api::{
 };
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -39,6 +39,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::zero::FromZeros;
 const BUILD_REQUEST_KIND: c_int = 14;
 use crate::abi::consts::SIFT_MAINT_TIER_DEFAULT;
 use crate::f2::consts::DERIVED_REFRESH_KIND;
@@ -84,6 +85,7 @@ pub struct CVacuumMaintRequest {
     pub horizon: u64,
     pub part_key: [u8; 40],
 }
+sift_pg_base::from_zeros!(CVacuumMaintRequest);
 const _: () = assert!(size_of::<CSiftRefreshPolicy>() == 32);
 const _: () = assert!(size_of::<CVacuumMaintRequest>() == 104);
 #[derive(Default)]
@@ -122,7 +124,7 @@ pub(crate) unsafe fn vac_maint_enq_one_try(
                 if is_prepare {
                     (*req).prepared_xid = sift_f2v_top_xid();
                 }
-                let res = sift_maint_enqueue_here(req.cast()) as c_int;
+                let res = sift_maint_enqueue_here(req.cast()) as i32;
                 if res == REQUEST_QUEUED || res == REQUEST_UPGRADED || res == REQUEST_EVICTED {
                     sift_f2v_stat_add(MAINT_REQUEST_STAT, 1);
                 }
@@ -209,7 +211,7 @@ unsafe fn init_maint_req(
     unsafe {
         let (mut db, mut relid) = (0u32, 0u32);
         sift_f2v_my_db_rel(rel, &mut db, &mut relid);
-        let mut req: CVacuumMaintRequest = zeroed();
+        let mut req: CVacuumMaintRequest = FromZeros::new_zeroed();
         req.db = db;
         req.rel = relid;
         req.kind = kind;
@@ -221,6 +223,10 @@ unsafe fn init_maint_req(
         req
     }
 }
+pub(crate) struct SiftF2VacRequestPartsArgs {
+    pub(crate) wake_backoff: bool,
+    pub(crate) horizon: u64,
+}
 pub(crate) unsafe fn sift_f2_vac_request_parts(
     rel: *mut HostRel,
     kind: c_int,
@@ -228,8 +234,10 @@ pub(crate) unsafe fn sift_f2_vac_request_parts(
     urgency: u32,
     part_id: u64,
     key_lo: *const u8,
-    wake_backoff: bool,
-    horizon: u64,
+    SiftF2VacRequestPartsArgs {
+        wake_backoff,
+        horizon,
+    }: SiftF2VacRequestPartsArgs,
 ) -> bool {
     unsafe {
         let mut req = init_maint_req(
@@ -256,7 +264,7 @@ unsafe fn queue_refresh_inner(
         policy.base = base;
         let (mut db, mut relid) = (0u32, 0u32);
         sift_f2v_my_db_rel(index, &mut db, &mut relid);
-        let mut req: CVacuumMaintRequest = zeroed();
+        let mut req: CVacuumMaintRequest = FromZeros::new_zeroed();
         req.db = db;
         req.rel = relid;
         req.kind = DERIVED_REFRESH_KIND;
@@ -309,7 +317,20 @@ pub unsafe fn sift_f2_maint_request_tier(
     part_id: u64,
     key_lo: *const u8,
 ) -> bool {
-    unsafe { sift_f2_vac_request_parts(rel, kind, tier, 0, part_id, key_lo, false, 0) }
+    unsafe {
+        sift_f2_vac_request_parts(
+            rel,
+            kind,
+            tier,
+            0,
+            part_id,
+            key_lo,
+            SiftF2VacRequestPartsArgs {
+                wake_backoff: false,
+                horizon: 0,
+            },
+        )
+    }
 }
 pub unsafe extern "C" fn sift_f2_maint_request(
     rel: *mut HostRel,
@@ -325,8 +346,10 @@ pub unsafe extern "C" fn sift_f2_maint_request(
             0,
             part_id,
             key_lo,
-            false,
-            0,
+            SiftF2VacRequestPartsArgs {
+                wake_backoff: false,
+                horizon: 0,
+            },
         )
     }
 }
@@ -344,8 +367,10 @@ pub unsafe extern "C" fn sift_f2_maint_wake(
             1000,
             part_id,
             key_lo,
-            true,
-            0,
+            SiftF2VacRequestPartsArgs {
+                wake_backoff: true,
+                horizon: 0,
+            },
         )
     }
 }
@@ -402,16 +427,29 @@ unsafe fn part_settled(rel: *mut HostRel, part: &CSiftPartDesc, horizon: u64) ->
             }
     }
 }
-unsafe fn plan_with_ranges(
+struct PlanWithRangesArgs<'a0, 'a1> {
     rel: *mut HostRel,
     part_id: u64,
     spec: *const CSiftPartSpec,
     parts: *const CSiftPartDesc,
     np: c_int,
     budget: u64,
-    cut: &CSiftCompactCut,
-    chain: &mut CSiftCompactChain,
+    cut: &'a0 CSiftCompactCut,
+    chain: &'a1 mut CSiftCompactChain,
     ngroups: *mut c_int,
+}
+unsafe fn plan_with_ranges(
+    PlanWithRangesArgs {
+        rel,
+        part_id,
+        spec,
+        parts,
+        np,
+        budget,
+        cut,
+        chain,
+        ngroups,
+    }: PlanWithRangesArgs<'_, '_>,
 ) -> *mut CSiftCompactGroup {
     unsafe {
         (*chain).rel = rel;
@@ -422,29 +460,47 @@ unsafe fn plan_with_ranges(
         groups
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2VacPlanPartitionArgs<'a0, 'a1> {
+    pub rel: *mut HostRel,
+    pub spec: *const CSiftPartSpec,
+    pub e: *const CSiftPartitionEntry,
+    pub parts: *const CSiftPartDesc,
+    pub np: c_int,
+    pub horizon: u64,
+    pub cut: CSiftCompactCut,
+    pub keep_dead: bool,
+    pub mode: c_int,
+    pub compact: u8,
+    pub budget: u64,
+    pub ngroups: &'a0 mut c_int,
+    pub settle_deltas: &'a1 mut bool,
+    pub selected: bool,
+}
 pub unsafe fn sift_f2_vac_plan_partition(
-    rel: *mut HostRel,
-    spec: *const CSiftPartSpec,
-    e: *const CSiftPartitionEntry,
-    parts: *const CSiftPartDesc,
-    np: c_int,
-    horizon: u64,
-    cut: CSiftCompactCut,
-    keep_dead: bool,
-    mode: c_int,
-    compact: u8,
-    budget: u64,
-    ngroups: &mut c_int,
-    settle_deltas: &mut bool,
-    selected: bool,
+    SiftF2VacPlanPartitionArgs {
+        rel,
+        spec,
+        e,
+        parts,
+        np,
+        horizon,
+        cut,
+        keep_dead,
+        mode,
+        compact,
+        budget,
+        ngroups,
+        settle_deltas,
+        selected,
+    }: SiftF2VacPlanPartitionArgs<'_, '_>,
 ) -> *mut CSiftCompactGroup {
     unsafe {
         let np_u = np.max(1) as usize;
         let folds = pg_alloc(ptr::null_mut(), np_u * size_of::<u64>(), false).cast::<u64>();
         let settled = pg_alloc(ptr::null_mut(), np_u, true).cast::<bool>();
         let fold = sift_f2v_index_delta_fold(mode);
-        let mut chain: CSiftCompactChain = zeroed();
+        let mut chain: CSiftCompactChain = FromZeros::new_zeroed();
         chain.policy = sift_f2_compact_policy(rel);
         chain.fold_gens = folds;
         chain.l0_crowded = pressure_target(rel, &*(e), selected);
@@ -485,14 +541,16 @@ pub unsafe fn sift_f2_vac_plan_partition(
             if !*settle_deltas {
                 chain.nfold =
                     crate::storage::compact::runner::vac::run_api::sift_col_delta_fold_gens(
-                        rel,
-                        e,
-                        parts,
-                        np,
-                        horizon,
-                        fold != 0 || (compact & SIFT_COMPACT_FOLD_DELTA) != 0,
-                        folds,
-                        0,
+                        crate::storage::compact::runner::vac::run_api::PgTryFoldGensArgs {
+                            rel,
+                            e,
+                            parts,
+                            np,
+                            horizon,
+                            all: fold != 0 || (compact & SIFT_COMPACT_FOLD_DELTA) != 0,
+                            out: folds,
+                            limit: 0,
+                        },
                     );
             }
             chain.dirty_time = aflags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
@@ -508,60 +566,60 @@ pub unsafe fn sift_f2_vac_plan_partition(
         let mut applied = false;
         let l0_max = sift_f2c_l0_max() as u32;
         pg_result(rel, || {
-            sift_rs_vac_filter_settled_l0(
+            sift_rs_vac_filter_settled_l0(SiftRsVacFilterSettledL0Args {
                 parts,
                 settled,
                 np,
                 l0_max,
-                &mut filtered,
-                &mut nfiltered,
-                &mut settled_crowded,
-                &mut applied,
-            )
+                filtered_out: &mut filtered,
+                nfiltered_out: &mut nfiltered,
+                crowded_out: &mut settled_crowded,
+                applied_out: &mut applied,
+            })
         });
         let groups = if applied {
             chain.l0_crowded |= settled_crowded;
-            let g1 = plan_with_ranges(
+            let g1 = plan_with_ranges(PlanWithRangesArgs {
                 rel,
-                (*e).part_id,
+                part_id: (*e).part_id,
                 spec,
-                filtered,
-                nfiltered,
+                parts: filtered,
+                np: nfiltered,
                 budget,
-                &cut,
-                &mut chain,
+                cut: &cut,
+                chain: &mut chain,
                 ngroups,
-            );
+            });
             pg_free(filtered);
             if *ngroups == 0 {
                 pg_free(g1);
                 chain.l0_crowded = orig_crowded;
-                plan_with_ranges(
+                plan_with_ranges(PlanWithRangesArgs {
                     rel,
-                    (*e).part_id,
+                    part_id: (*e).part_id,
                     spec,
                     parts,
                     np,
                     budget,
-                    &cut,
-                    &mut chain,
+                    cut: &cut,
+                    chain: &mut chain,
                     ngroups,
-                )
+                })
             } else {
                 g1
             }
         } else {
-            plan_with_ranges(
+            plan_with_ranges(PlanWithRangesArgs {
                 rel,
-                (*e).part_id,
+                part_id: (*e).part_id,
                 spec,
                 parts,
                 np,
                 budget,
-                &cut,
-                &mut chain,
+                cut: &cut,
+                chain: &mut chain,
                 ngroups,
-            )
+            })
         };
         if mode == SIFT_COMPACT_LIGHT && (compact & SIFT_COMPACT_REWRITE_DEAD) == 0 && *ngroups > 0
         {
@@ -599,25 +657,39 @@ pub(crate) unsafe fn sift_f2_vac_mode_runs_group(
             || sift_compact_group_l0(parts.cast(), np, group.cast(), false, 0.0)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2VacPlannedGroupsArgs {
+    pub rel: *mut HostRel,
+    pub spec: *const CSiftPartSpec,
+    pub e: *const CSiftPartitionEntry,
+    pub horizon: u64,
+    pub cut: CSiftCompactCut,
+    pub keep_dead: bool,
+    pub mode: c_int,
+    pub compact: u8,
+    pub settle: *mut bool,
+    pub l2_groups: *mut c_int,
+}
 pub unsafe fn sift_f2_vac_planned_groups(
-    rel: *mut HostRel,
-    spec: *const CSiftPartSpec,
-    e: *const CSiftPartitionEntry,
-    horizon: u64,
-    cut: CSiftCompactCut,
-    keep_dead: bool,
-    mode: c_int,
-    compact: u8,
-    settle: *mut bool,
-    l2_groups: *mut c_int,
+    SiftF2VacPlannedGroupsArgs {
+        rel,
+        spec,
+        e,
+        horizon,
+        cut,
+        keep_dead,
+        mode,
+        compact,
+        settle,
+        l2_groups,
+    }: SiftF2VacPlannedGroupsArgs,
 ) -> c_int {
     unsafe {
         let mut np: c_int = 0;
         let mut ngroups: c_int = 0;
         let mut settle_deltas = false;
         let parts = sift_manifest_read_parts(rel, e, &mut np);
-        let groups = sift_f2_vac_plan_partition(
+        let groups = sift_f2_vac_plan_partition(SiftF2VacPlanPartitionArgs {
             rel,
             spec,
             e,
@@ -628,11 +700,11 @@ pub unsafe fn sift_f2_vac_planned_groups(
             keep_dead,
             mode,
             compact,
-            sift_f2_vac_plan_budget(u64::MAX),
-            &mut ngroups,
-            &mut settle_deltas,
-            false,
-        );
+            budget: sift_f2_vac_plan_budget(u64::MAX),
+            ngroups: &mut ngroups,
+            settle_deltas: &mut settle_deltas,
+            selected: false,
+        });
         let mut runs: c_int = 0;
         for k in 0..ngroups.max(0) as usize {
             let g = groups.add(k);

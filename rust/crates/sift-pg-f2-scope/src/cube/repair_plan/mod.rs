@@ -12,11 +12,17 @@ use crate::f2::cube::dayblock::{sift_rs_f2a_sday_merge, sift_sday_sort};
 use crate::f2::cube::dirty::{
     sift_rs_f2a_scope_sub_state_init, sift_scope_sub_state_free, sub_loss_any,
 };
-use crate::f2::cube::dirty_sub::{sift_rs_f2a_scope_sub_gran_into, sift_rs_f2a_scope_subtract_key};
-use crate::f2::cube::native_v3_read::sift_rs_f2a_v3_contrib_entry_at;
+use crate::f2::cube::dirty_sub::{
+    SiftRsF2aScopeSubGranIntoArgs, SiftRsF2aScopeSubtractKeyArgs, sift_rs_f2a_scope_sub_gran_into,
+    sift_rs_f2a_scope_subtract_key,
+};
+use crate::f2::cube::native_v3_read::{
+    SiftRsF2aV3ContribEntryAtArgs, sift_rs_f2a_v3_contrib_entry_at,
+};
 use crate::f2::cube::object::sift_rs_f2a_scope_node_refs;
 use crate::f2::cube::part_contrib_codec::{
-    sift_rs_f2a_pcontrib_encode, sift_rs_f2a_pcontrib_fold_blob,
+    SiftRsF2aPcontribEncodeArgs, SiftRsF2aPcontribFoldBlobArgs, sift_rs_f2a_pcontrib_encode,
+    sift_rs_f2a_pcontrib_fold_blob,
 };
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_void;
@@ -144,8 +150,7 @@ unsafe fn estimate_part_local(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn plan_meas_only_repair(
+struct PlanMeasOnlyRepairArgs<'a0, 'a1> {
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
@@ -157,8 +162,25 @@ unsafe fn plan_meas_only_repair(
     sub_granules: *mut u64,
     exact_grans: u64,
     exact_live: u64,
-    after_part_grans: &mut u64,
-    err: &mut SiftErrBuf,
+    after_part_grans: &'a0 mut u64,
+    err: &'a1 mut SiftErrBuf,
+}
+unsafe fn plan_meas_only_repair(
+    PlanMeasOnlyRepairArgs {
+        old,
+        spec,
+        pm,
+        dirty,
+        src,
+        retired,
+        nretired,
+        p,
+        sub_granules,
+        exact_grans,
+        exact_live,
+        after_part_grans,
+        err,
+    }: PlanMeasOnlyRepairArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let pr = &mut *p;
@@ -190,7 +212,7 @@ unsafe fn plan_meas_only_repair(
                 Some(force) => {
                     sift_f2a_plan_drops_part_local(old, spec, &mut *p, force, &mut ok, err)
                 }
-                None => sift_rs_f2a_scope_subtract_key(
+                None => sift_rs_f2a_scope_subtract_key(SiftRsF2aScopeSubtractKeyArgs {
                     old,
                     spec,
                     pm,
@@ -200,9 +222,9 @@ unsafe fn plan_meas_only_repair(
                     nretired,
                     p,
                     sub_granules,
-                    &mut ok,
+                    exact_out: &mut ok,
                     err,
-                ),
+                }),
             })?;
             if !ok {
                 restore_dirty_masks(pr, &saved_node, saved_refs.as_deref());
@@ -243,20 +265,35 @@ unsafe fn plan_meas_only_repair(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aPlanKeyRepairArgs<'a0, 'a1, 'a2> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    pub(crate) pm: *const SiftScopePairMapC,
+    pub(crate) dirty: *const SiftScopeDirtyC,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) retired: *const SiftScopeGranRangeC,
+    pub(crate) nretired: u32,
+    pub(crate) p: *mut SiftCubeKeyPlanC,
+    pub(crate) sub_granules: *mut u64,
+    pub(crate) exact_grans_out: &'a0 mut u64,
+    pub(crate) after_part_grans_out: &'a1 mut u64,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
-    old: *const SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pm: *const SiftScopePairMapC,
-    dirty: *const SiftScopeDirtyC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    retired: *const SiftScopeGranRangeC,
-    nretired: u32,
-    p: *mut SiftCubeKeyPlanC,
-    sub_granules: *mut u64,
-    exact_grans_out: &mut u64,
-    after_part_grans_out: &mut u64,
-    err: &mut SiftErrBuf,
+    SiftRsF2aPlanKeyRepairArgs {
+        old,
+        spec,
+        pm,
+        dirty,
+        src,
+        retired,
+        nretired,
+        p,
+        sub_granules,
+        exact_grans_out,
+        after_part_grans_out,
+        err,
+    }: SiftRsF2aPlanKeyRepairArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (oldr, pr) = (&*old, &mut *p);
@@ -321,7 +358,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
         let mut after_part_grans = exact_grans;
         if (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 {
             if (ndirty_nodes > 0 || any_partial) && ndirty_nodes < l1_count {
-                crate::try_status!(plan_meas_only_repair(
+                crate::try_status!(plan_meas_only_repair(PlanMeasOnlyRepairArgs {
                     old,
                     spec,
                     pm,
@@ -333,9 +370,9 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
                     sub_granules,
                     exact_grans,
                     exact_live,
-                    &mut after_part_grans,
-                    err,
-                ));
+                    after_part_grans: &mut after_part_grans,
+                    err
+                }));
             } else if ndirty_nodes == l1_count && ndirty_nodes > 0 {
                 let mut dummy = false;
                 crate::try_status!(sift_f2a_plan_drops_part_local(

@@ -32,7 +32,7 @@ use crate::host::{
     sift_text_qual_holds, sift_text_qual_of,
 };
 use crate::par::derive::{CColView, CParLoad, CSiftStrRef};
-use crate::par::exec_bridges::sift_rs_par_apply_int_qual;
+use crate::par::exec_bridges::{SiftRsParApplyIntQualArgs, sift_rs_par_apply_int_qual};
 use crate::par::group::CSiftParGroupBatch as CParGroupBatch;
 use crate::par::group_key::CSiftParGroupRow;
 use crate::par::group_p2::{sift_par_group_create, sift_par_group_ops};
@@ -40,7 +40,9 @@ use crate::par::gsink::sift_agg_gsink_record_bytes;
 use crate::par::pin::*;
 use crate::par::rows::CSiftParOps;
 use crate::par::run::CParShape;
-use crate::par::threads::{sift_rs_par_pin_fold_accs, sift_rs_par_pin_fold_word_keys};
+use crate::par::threads::{
+    SiftRsParPinFoldAccsArgs, sift_rs_par_pin_fold_accs, sift_rs_par_pin_fold_word_keys,
+};
 use crate::par::threads_run::par_add_leaf;
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::{CSiftParWordShape, SIFT_PAR_GROUP_MAX_SUM};
@@ -52,6 +54,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 /* ---- 4. SiftAggPinRun ---- */
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -317,7 +320,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                             overflow: None,
                             arg: r.cast(),
                         };
-                        let mut err: CSiftErr = core::mem::zeroed();
+                        let mut err: CSiftErr = FromZeros::new_zeroed();
                         (*r).grp = sift_par_group_create(
                             ar,
                             &raw const (*r).d.gs,
@@ -427,7 +430,7 @@ pub unsafe fn sift_agg_pin_fold_row(
     unsafe {
         pwt_pg_entry(|| {
             let naggs = (*spec).naggs as usize;
-            let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = core::mem::zeroed();
+            let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = FromZeros::new_zeroed();
             let mut kinds = [0u32; SIFT_PAR_WORD_AGGS];
             for j in 0..naggs {
                 kinds[j] = (*(*spec).agg.add(j)).kind;
@@ -437,16 +440,16 @@ pub unsafe fn sift_agg_pin_fold_row(
             } else {
                 ((*sh).n_slot.as_ptr(), (*sh).v_slot.as_ptr(), (*sh).nsum)
             };
-            sift_rs_par_pin_fold_accs(
-                naggs as i32,
-                opt_slice(kinds.as_ptr(), (naggs as i32).max(0) as usize),
+            sift_rs_par_pin_fold_accs(SiftRsParPinFoldAccsArgs {
+                naggs: naggs as i32,
+                agg_kinds: opt_slice(kinds.as_ptr(), (naggs as i32).max(0) as usize),
                 n_slots,
                 v_slots,
-                (*row).count,
-                opt_slice((*row).sum.as_ptr(), nsum.max(0) as usize),
+                row_count: (*row).count,
+                row_sums: opt_slice((*row).sum.as_ptr(), nsum.max(0) as usize),
                 nsum,
-                opt_slice_mut(acc.as_mut_ptr(), (naggs as i32).max(0) as usize),
-            );
+                acc_out: opt_slice_mut(acc.as_mut_ptr(), (naggs as i32).max(0) as usize),
+            });
             c_try(|| sift_agg_group_fold_rec(g, key, str_in, kn, acc.as_ptr()))
         });
     }
@@ -459,7 +462,7 @@ pub unsafe fn sift_agg_pin_fold_words(
 ) {
     unsafe {
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = core::mem::zeroed();
+        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = FromZeros::new_zeroed();
         let nl = sift_rs_par_pin_fold_word_keys(
             (*sh).nk,
             (*sh).gs.strs,
@@ -471,7 +474,6 @@ pub unsafe fn sift_agg_pin_fold_words(
         sift_agg_pin_fold_row(g, spec, row, key.as_ptr(), str_in.as_ptr(), nl, sh);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_pin_begin(
     sp: *const CSiftAggSpec,
     g: *mut CSiftAggGroup,
@@ -490,9 +492,29 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
             return ptr::null_mut();
         }
         if !(*sp).ext.is_null() {
-            sift_agg_star_pin_begin(sp, g, st, idx, snap, ok, parg, pipe, cols, nc)
+            sift_agg_star_pin_begin(SiftAggStarPinBeginArgs {
+                spec: sp,
+                g,
+                stats: st,
+                idx,
+                snap,
+                ok,
+                parg,
+                pipe,
+                cols,
+                nc,
+            })
         } else {
-            sift_agg_tseries_begin(sp, g, st, first, idx, snap, ok, parg)
+            sift_agg_tseries_begin(SiftAggTseriesBeginArgs {
+                sp,
+                g,
+                st,
+                first,
+                idx,
+                snap,
+                ok,
+                parg,
+            })
         }
     }
 }
@@ -512,7 +534,7 @@ pub unsafe fn par_quals_of(
             if !(*sp).is_table || (*sp).vqual_prune_n != nq {
                 return Ok(false);
             }
-            let mut tmp: CParQual = core::mem::zeroed();
+            let mut tmp: CParQual = FromZeros::new_zeroed();
             for idx in 0..nq {
                 let cl = list_nth_ptr((*sp).vqual.cast(), idx);
                 let q = if !quals.is_null() {
@@ -669,16 +691,16 @@ pub unsafe fn par_quals_apply(
             let q = &*quals.add(k);
             let cv = &*(*ld).cv.add(q.at as usize);
             if q.kind == PQK_INT {
-                if !sift_rs_par_apply_int_qual(
-                    (*ld).n,
-                    (*ld).active,
-                    cv.isnull.cast(),
-                    cv.tag,
-                    cv.i,
-                    q.op as u32,
-                    q.ival,
-                    &raw mut (*ld).nact,
-                ) {
+                if !sift_rs_par_apply_int_qual(SiftRsParApplyIntQualArgs {
+                    n: (*ld).n,
+                    active: (*ld).active,
+                    isnull: cv.isnull.cast(),
+                    tag: cv.tag,
+                    ivals: cv.i,
+                    op: q.op as u32,
+                    ival: q.ival,
+                    nact_out: &raw mut (*ld).nact,
+                }) {
                     return par_serial(
                         err,
                         c"a value the leaf holds out of line in a qual".as_ptr(),

@@ -330,7 +330,7 @@ pub unsafe extern "C" fn scan_preds(
 ) -> bool {
     unsafe {
         let scan_keys = access::sift_cm_scan_keys(scan);
-        sift_col_key_preds(scan_keys.keys, scan_keys.count as c_int, k, preds)
+        sift_col_key_preds(scan_keys.keys, scan_keys.count as i32, k, preds)
     }
 }
 pub unsafe extern "C" fn sift_jrnl_on(idx: *mut HostRel) -> bool {

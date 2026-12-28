@@ -28,7 +28,7 @@ use crate::f2::storage::abi::granule_gp::{
     exc_block_len, exc_kind, host_colz_compress, sift_alp_npatch, sift_cc_policy_default,
     sift_r3_alp_put_try, sift_r3_bytes_to_bits, sift_r3_count_nonzero_u8, tier_is_cold,
 };
-use crate::f2::storage::codec::core::{sift_rs_cc_buf_free, sift_rs_cc_encode};
+use crate::f2::storage::codec::core::{SiftRsCcEncodeArgs, sift_rs_cc_buf_free, sift_rs_cc_encode};
 use crate::f2::storage::common::{
     MAX_ALLOC_SIZE, col_f8_key, err_from_buf, invalid_err, limit_err, maxalign, maxalign_u64,
     scope_alloc, scope_alloc_t, scope_free,
@@ -138,17 +138,17 @@ pub(crate) fn cc_encode_to_sb(
             None => ptr::null_mut(),
         };
         let st = sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_rs_cc_encode(
+            sift_rs_cc_encode(SiftRsCcEncodeArgs {
                 kind,
                 keys,
                 n,
-                ptr::null(),
+                nulls: ptr::null(),
                 pol,
-                info_ptr,
-                &mut ptr_out,
-                &mut len_out,
-                &mut cap_out,
-            )
+                info: info_ptr,
+                out_ptr: &mut ptr_out,
+                out_len: &mut len_out,
+                out_cap: &mut cap_out,
+            })
         });
         finish_cc_encode_buf(out, st, ptr_out, len_out, cap_out, &eb)
     }
@@ -299,7 +299,7 @@ fn put_validity(
     let nn = if isnull.is_null() {
         n
     } else {
-        n - unsafe { sift_r3_count_nonzero_u8(isnull.cast::<u8>(), n as u32) as c_int }
+        n - unsafe { sift_r3_count_nonzero_u8(isnull.cast::<u8>(), n as u32) as i32 }
     };
     rf.nnonnull = nn as u32;
     if nn == n {
@@ -555,7 +555,7 @@ pub(crate) fn chunk_put_int_impl(
             } else if min_v == max_v {
                 sb_append(s, &min_v.to_ne_bytes())?;
                 rf.enc |= SIFT_CENC_INT_CONST;
-            } else if (opt.framed || opt.framed_large) && nn >= (GRANULE_FRAME_ROWS * 2) as c_int {
+            } else if (opt.framed || opt.framed_large) && nn >= (GRANULE_FRAME_ROWS * 2) as i32 {
                 let mut plain = sb_zeroed();
                 sb_init(&mut plain)?;
                 let enc_r = put_cc_ints_impl(&mut plain, vals, nn, opt);

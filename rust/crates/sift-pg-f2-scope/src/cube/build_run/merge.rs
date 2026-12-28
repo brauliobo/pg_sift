@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 unsafe fn append_raw_rec(
     pool: *mut SiftScopePoolC,
     ord: u32,
@@ -259,37 +260,56 @@ unsafe fn cursor_take(
     }
     st
 }
-unsafe fn fold_raw_for_merge(
+struct FoldRawForMergeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
+    v: &'a0 SiftBuildViewC,
+    sp: &'a1 SiftBuildSpecSnapC,
     k: *mut KeyAccC,
-    r: &mut RawRd,
-    nodes: &mut Vec<NodeRecC>,
-    folded_out: &mut bool,
+    r: &'a2 mut RawRd,
+    nodes: &'a3 mut Vec<NodeRecC>,
+    folded_out: &'a4 mut bool,
     err: *mut SiftErrBuf,
+}
+unsafe fn fold_raw_for_merge(
+    FoldRawForMergeArgs {
+        b,
+        v,
+        sp,
+        k,
+        r,
+        nodes,
+        folded_out,
+        err,
+    }: FoldRawForMergeArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let mut rk = MaybeUninit::<RawKey>::zeroed();
+        let mut rk: RawKey = FromZeros::new_zeroed();
         crate::try_status!(rd_bytes(
             r,
-            rk.as_mut_ptr().cast::<u8>(),
+            (&raw mut rk).cast::<u8>(),
             size_of::<RawKey>(),
             err
         ));
-        let rk = rk.assume_init();
         if rk.spill_file >= 0 {
             *folded_out = false;
             return SiftStatus::Ok;
         }
         let mut run_nodes = crate::f2::cube::empty_section();
-        crate::try_status!(fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes, err));
+        crate::try_status!(fold_key_body(FoldKeyBodyArgs {
+            b,
+            v,
+            sp,
+            k,
+            r,
+            rk: &rk,
+            run_nodes_out: &mut run_nodes,
+            err
+        }));
         (*k).l2_from_l1 |= rk.l2_from_l1;
         let narr = (*k).narrivals;
         for j in 0..rk.nnodes {
-            let mut node = MaybeUninit::<NodeRecC>::zeroed();
-            crate::try_status!(sbld_node_at(&run_nodes, j, node.assume_init_mut(), err));
-            let mut node = node.assume_init();
+            let mut node: NodeRecC = FromZeros::new_zeroed();
+            crate::try_status!(sbld_node_at(&run_nodes, j, &mut node, err));
             node.first_arrival += narr;
             nodes.push(node);
         }
@@ -401,16 +421,16 @@ unsafe fn runs_merge_level(
                                     end: p.cast::<u8>().add(h.len as usize),
                                 };
                                 let mut folded = false;
-                                status = fold_raw_for_merge(
+                                status = fold_raw_for_merge(FoldRawForMergeArgs {
                                     b,
                                     v,
                                     sp,
                                     k,
-                                    &mut r,
-                                    &mut nodes,
-                                    &mut folded,
+                                    r: &mut r,
+                                    nodes: &mut nodes,
+                                    folded_out: &mut folded,
                                     err,
-                                );
+                                });
                                 if status.is_ok() && !folded {
                                     if (*k).narrivals > 0 || !nodes.is_empty() {
                                         status = emit_merged_key(v, next, k, &nodes, err);
@@ -557,7 +577,16 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
                     p: p.cast::<u8>(),
                     end: p.cast::<u8>().add(len as usize),
                 };
-                let st = fold_key(b, &v, &sp, k, &mut r, l1_sec, pool, err);
+                let st = fold_key(FoldKeyArgs {
+                    b,
+                    v: &v,
+                    sp: &sp,
+                    k,
+                    r: &mut r,
+                    l1_sec,
+                    nodes: pool,
+                    err,
+                });
                 let st2 = if st.is_ok() {
                     sift_rs_f2a_sbld_time_cut(b, k, false, err)
                 } else {

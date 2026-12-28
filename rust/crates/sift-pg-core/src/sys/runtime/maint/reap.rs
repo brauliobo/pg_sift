@@ -61,15 +61,28 @@ pub unsafe fn sift_rs_maint_worker_clear_starting(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsMaintWorkerStartedArgs {
+    pub workers: *mut CMaintWorkerSlot,
+    pub active_workers: *mut u32,
+    pub incompatible: bool,
+    pub maxw: i32,
+    pub t: CWorkerTicket,
+    pub db: u32,
+    pub pid: i32,
+    pub procno: i32,
+}
 pub unsafe fn sift_rs_maint_worker_started(
-    workers: *mut CMaintWorkerSlot,
-    active_workers: *mut u32,
-    incompatible: bool,
-    maxw: i32,
-    t: CWorkerTicket,
-    db: u32,
-    pid: i32,
-    procno: i32,
+    SiftRsMaintWorkerStartedArgs {
+        workers,
+        active_workers,
+        incompatible,
+        maxw,
+        t,
+        db,
+        pid,
+        procno,
+    }: SiftRsMaintWorkerStartedArgs,
 ) -> bool {
     if workers.is_null()
         || active_workers.is_null()
@@ -168,19 +181,34 @@ pub unsafe fn sift_rs_maint_worker_retire_excess(
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsMaintCollectOwnerPidsArgs<'a0> {
+    pub workers: *const CMaintWorkerSlot,
+    pub slots: *const CMaintSlot,
+    pub claimed: *const u16,
+    pub nclaimed: u32,
+    pub rel_holds: *const CMaintRelHold,
+    pub rel_holds_active: u32,
+    pub next_gen: u32,
+    pub now: i64,
+    pub owners_out: &'a0 mut CReapOwners,
+    pub pids_out: *mut i32,
+    pub pids_cap: usize,
+}
 pub unsafe fn sift_rs_maint_collect_owner_pids(
-    workers: *const CMaintWorkerSlot,
-    slots: *const CMaintSlot,
-    claimed: *const u16,
-    nclaimed: u32,
-    rel_holds: *const CMaintRelHold,
-    rel_holds_active: u32,
-    next_gen: u32,
-    now: i64,
-    owners_out: &mut CReapOwners,
-    pids_out: *mut i32,
-    pids_cap: usize,
+    SiftRsMaintCollectOwnerPidsArgs {
+        workers,
+        slots,
+        claimed,
+        nclaimed,
+        rel_holds,
+        rel_holds_active,
+        next_gen,
+        now,
+        owners_out,
+        pids_out,
+        pids_cap,
+    }: SiftRsMaintCollectOwnerPidsArgs<'_>,
 ) -> usize {
     if workers.is_null() || slots.is_null() || pids_out.is_null() {
         return 0;
@@ -229,23 +257,42 @@ pub unsafe fn sift_rs_maint_collect_owner_pids(
         out_n
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsMaintReapDeadArgs<'a0> {
+    pub workers: *mut CMaintWorkerSlot,
+    pub active_workers: *mut u32,
+    pub lease_lapsed_stat: *mut u64,
+    pub rel_holds: *mut CMaintRelHold,
+    pub rel_holds_active: *mut u32,
+    pub slots: *mut CMaintSlot,
+    pub claimed: *const u16,
+    pub nclaimed: u32,
+    pub naptime_ms: u32,
+    pub now: i64,
+    pub dead_pids: *const i32,
+    pub ndead: usize,
+    pub owners: &'a0 CReapOwners,
+    pub reap_claims_out: *mut CReapClaimOut,
+    pub reap_claims_cap: usize,
+}
 pub unsafe fn sift_rs_maint_reap_dead(
-    workers: *mut CMaintWorkerSlot,
-    active_workers: *mut u32,
-    lease_lapsed_stat: *mut u64,
-    rel_holds: *mut CMaintRelHold,
-    rel_holds_active: *mut u32,
-    slots: *mut CMaintSlot,
-    claimed: *const u16,
-    nclaimed: u32,
-    naptime_ms: u32,
-    now: i64,
-    dead_pids: *const i32,
-    ndead: usize,
-    owners: &CReapOwners,
-    reap_claims_out: *mut CReapClaimOut,
-    reap_claims_cap: usize,
+    SiftRsMaintReapDeadArgs {
+        workers,
+        active_workers,
+        lease_lapsed_stat,
+        rel_holds,
+        rel_holds_active,
+        slots,
+        claimed,
+        nclaimed,
+        naptime_ms,
+        now,
+        dead_pids,
+        ndead,
+        owners,
+        reap_claims_out,
+        reap_claims_cap,
+    }: SiftRsMaintReapDeadArgs<'_>,
 ) -> usize {
     if workers.is_null() || active_workers.is_null() || slots.is_null() {
         return 0;

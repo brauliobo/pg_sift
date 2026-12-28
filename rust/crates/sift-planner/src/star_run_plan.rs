@@ -51,18 +51,32 @@ pub fn star_budget(hash_mem_limit: u64, ndims: i32, max_alloc_size: u64) -> u64 
     (hash_mem_limit / 2 / div).max(4096).min(max_alloc_size)
 }
 
+#[derive(Debug)]
+pub struct StarDimBudgetArgs<'a0, 'a1, 'a2, 'a3> {
+    pub lim: u64,
+    pub ndims: usize,
+    pub d: usize,
+    pub have: &'a0 [bool],
+    pub has_found: &'a1 [bool],
+    pub dim_bytes: &'a2 [u64],
+    pub min_hash_bytes: &'a3 [u64],
+    pub target_is_dense: bool,
+    pub max_alloc_size: u64,
+}
 /// Remaining budget for dimension `d` after resident dims, 2x 1-row reserve per unbuilt dim,
 /// and dense fair-share clamp (`dim_budget`).
 pub fn star_dim_budget(
-    lim: u64,
-    ndims: usize,
-    d: usize,
-    have: &[bool],
-    has_found: &[bool],
-    dim_bytes: &[u64],
-    min_hash_bytes: &[u64],
-    target_is_dense: bool,
-    max_alloc_size: u64,
+    StarDimBudgetArgs {
+        lim,
+        ndims,
+        d,
+        have,
+        has_found,
+        dim_bytes,
+        min_hash_bytes,
+        target_is_dense,
+        max_alloc_size,
+    }: StarDimBudgetArgs<'_, '_, '_, '_>,
 ) -> u64 {
     let mut resident = 0u64;
     let mut used = 0u64;
@@ -237,21 +251,35 @@ pub fn star_scan_end_masks(dims: &[StarPassDim]) -> (bool, u32) {
     (last, held)
 }
 
+#[derive(Debug)]
+pub struct StarOrderBuildDimsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub ndims: usize,
+    pub deferred: i32,
+    pub any_raises: bool,
+    pub nmain: usize,
+    pub guard_dims: &'a0 [u32],
+    pub dirty: &'a1 [bool],
+    pub has_scope_summary: &'a2 [bool],
+    pub modes: &'a3 [u32],
+    pub plan_costs: &'a4 [f64],
+    pub order_out: &'a5 mut [i32],
+}
 /// Orders unguarded dirty dimensions for build in `star_open`:
 /// non-scope-summary before scope-summary, then strict fact-filtering dims cheapest-cost first
 /// when `!any_raises`. Returns number of dims placed in `order_out`.
-#[allow(clippy::too_many_arguments)]
 pub fn star_order_build_dims(
-    ndims: usize,
-    deferred: i32,
-    any_raises: bool,
-    nmain: usize,
-    guard_dims: &[u32],
-    dirty: &[bool],
-    has_scope_summary: &[bool],
-    modes: &[u32],
-    plan_costs: &[f64],
-    order_out: &mut [i32],
+    StarOrderBuildDimsArgs {
+        ndims,
+        deferred,
+        any_raises,
+        nmain,
+        guard_dims,
+        dirty,
+        has_scope_summary,
+        modes,
+        plan_costs,
+        order_out,
+    }: StarOrderBuildDimsArgs<'_, '_, '_, '_, '_, '_>,
 ) -> usize {
     let mut norder = 0usize;
     for d in 0..ndims {
@@ -326,22 +354,39 @@ pub fn star_dim_none_empty(
     false
 }
 
+#[derive(Debug)]
+pub struct StarJoinsNoneArgs<'a0> {
+    pub dims: &'a0 [StarDimRunInfo],
+    pub nmain: usize,
+    pub elem_semi: bool,
+    pub td_after: usize,
+    pub empty_reads: u32,
+    pub probe_empty: u32,
+    pub pair_empty: bool,
+    pub quals_first: bool,
+    pub key_raises: bool,
+    pub dim_empty_none: u32,
+    pub dim_null_skips_fact: u32,
+    pub td_empty_none: u32,
+    pub td_empty_any_row: u32,
+}
 /// Evaluates `sift_agg_star_joins_none`.
-#[allow(clippy::too_many_arguments)]
 pub fn star_joins_none(
-    dims: &[StarDimRunInfo],
-    nmain: usize,
-    elem_semi: bool,
-    td_after: usize,
-    empty_reads: u32,
-    probe_empty: u32,
-    pair_empty: bool,
-    quals_first: bool,
-    key_raises: bool,
-    dim_empty_none: u32,
-    dim_null_skips_fact: u32,
-    td_empty_none: u32,
-    td_empty_any_row: u32,
+    StarJoinsNoneArgs {
+        dims,
+        nmain,
+        elem_semi,
+        td_after,
+        empty_reads,
+        probe_empty,
+        pair_empty,
+        quals_first,
+        key_raises,
+        dim_empty_none,
+        dim_null_skips_fact,
+        td_empty_none,
+        td_empty_any_row,
+    }: StarJoinsNoneArgs<'_>,
 ) -> bool {
     let n = if elem_semi { nmain } else { td_after };
     if star_dim_none_empty(dims, nmain, probe_empty, dim_empty_none) {
@@ -392,19 +437,33 @@ pub fn star_joins_none(
     false
 }
 
+#[derive(Debug)]
+pub struct StarFiltersFactArgs<'a0> {
+    pub dims: &'a0 [StarDimRunInfo],
+    pub d: usize,
+    pub nmain: usize,
+    pub elem_semi: bool,
+    pub td_after: usize,
+    pub unnest: bool,
+    pub empty_reads: u32,
+    pub quals_first: bool,
+    pub key_raises: bool,
+    pub cut_equi_only: bool,
+}
 /// Evaluates whether dimension `d` can push key filters into the fact scan (`filters_fact`).
-#[allow(clippy::too_many_arguments)]
 pub fn star_filters_fact(
-    dims: &[StarDimRunInfo],
-    d: usize,
-    nmain: usize,
-    elem_semi: bool,
-    td_after: usize,
-    unnest: bool,
-    empty_reads: u32,
-    quals_first: bool,
-    key_raises: bool,
-    cut_equi_only: bool,
+    StarFiltersFactArgs {
+        dims,
+        d,
+        nmain,
+        elem_semi,
+        td_after,
+        unnest,
+        empty_reads,
+        quals_first,
+        key_raises,
+        cut_equi_only,
+    }: StarFiltersFactArgs<'_>,
 ) -> bool {
     let mode = dims[d].mode;
     let limit = if elem_semi { nmain } else { td_after };

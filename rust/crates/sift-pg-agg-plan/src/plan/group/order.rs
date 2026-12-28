@@ -5,16 +5,16 @@ use crate::hooks::{
 };
 use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
 use crate::plan::order::bsort::{
-    CSiftBlockSort, sift_bsort_end, sift_bsort_spilled, sift_bsort_stats,
-    sift_rs_bsort_begin_tuple, sift_rs_bsort_finish, sift_rs_bsort_put_slot,
+    CSiftBlockSort, SiftRsBsortBeginTupleArgs, sift_bsort_end, sift_bsort_spilled,
+    sift_bsort_stats, sift_rs_bsort_begin_tuple, sift_rs_bsort_finish, sift_rs_bsort_put_slot,
 };
 use crate::plan::order::bsort_cursor::sift_rs_bsort_get_slot;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgExplainState, PgExprContext, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{
-    group_order_column_spread_ok, group_order_explain_text, group_order_sort_attnos,
-    group_order_sweep_eligible,
+    GroupOrderSweepEligibleArgs, group_order_column_spread_ok, group_order_explain_text,
+    group_order_sort_attnos, group_order_sweep_eligible,
 };
 use sift_pg_agg_abi::acc_sweep::CSiftAggSweepLead;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_TOPK_ITEMS};
@@ -86,20 +86,20 @@ unsafe fn sort_begin(o: &mut SiftAggOrder, eb: &mut SiftErrBuf) -> SiftStatus {
         let lim = sift_host_limit_get(c"bsort_bytes".as_ptr(), (MAX_ALLOC_SIZE / 4) as i64);
         let wm = ord_work_mem_bytes() as u64;
         let budget = wm.min(lim.max(0) as u64);
-        sift_rs_bsort_begin_tuple(
-            o.cx.cast(),
-            o.desc,
-            nord as c_int,
-            att.as_ptr(),
-            op.as_ptr(),
-            coll.as_ptr(),
-            nf.as_ptr(),
+        sift_rs_bsort_begin_tuple(SiftRsBsortBeginTupleArgs {
+            parent: o.cx.cast(),
+            desc: o.desc,
+            nkeys: nord as i32,
+            attnos: att.as_ptr(),
+            sortops: op.as_ptr(),
+            collations: coll.as_ptr(),
+            nulls_first: nf.as_ptr(),
             budget,
-            -1,
-            false,
-            &mut o.sort,
-            eb,
-        )
+            bound: -1,
+            random_access: false,
+            out: &mut o.sort,
+            err: eb,
+        })
     }
 }
 unsafe fn sort_groups(
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_agg_order_run(
             order.in_slot = io.p[5];
             order.out_slot = io.u[0] as usize as *mut c_void;
             order.econtext = io.u[1] as usize as *mut PgExprContext;
-            order.natts = io.i[0] as c_int;
+            order.natts = io.i[0] as i32;
             if sweep.is_null() {
                 st_try!(sort_groups(&mut order, slot, next, arg, false, eb));
             }
@@ -310,20 +310,20 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             ));
             let has_index = meta.b[0];
             let hash_limit = meta.f[0];
-            if !group_order_sweep_eligible(
-                sp.nord,
+            if !group_order_sweep_eligible(GroupOrderSweepEligibleArgs {
+                nord: sp.nord,
                 nsources,
                 has_index,
-                !sp.ext.is_null(),
-                sp.text_indexoid != 0,
-                sp.nsets,
-                first.pos,
-                sp.nkeys,
-                !first_expr.is_null(),
-                f64::from(sp.groups_est),
-                SWEEP_GROUP_BYTES,
-                hash_limit,
-            ) {
+                has_ext: !sp.ext.is_null(),
+                has_text_index: sp.text_indexoid != 0,
+                nsets: sp.nsets,
+                first_pos: first.pos,
+                nkeys: sp.nkeys,
+                has_first_expr: !first_expr.is_null(),
+                groups_est: f64::from(sp.groups_est),
+                sweep_group_bytes: SWEEP_GROUP_BYTES,
+                hash_mem_limit: hash_limit,
+            }) {
                 return SiftStatus::Ok;
             }
             let mut lead = CSiftAggSweepLead::default();

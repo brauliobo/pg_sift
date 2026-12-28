@@ -10,7 +10,9 @@ use crate::two::abi::{
     pg_pull_vars, two_call,
 };
 use crate::two::disjoint::two_row_id;
-use crate::two::plan_exports::{sift_rs_two_build_set_mask, sift_rs_two_is_numeric_gen_agg};
+use crate::two::plan_exports::{
+    SiftRsTwoIsNumericGenAggArgs, sift_rs_two_build_set_mask, sift_rs_two_is_numeric_gen_agg,
+};
 use crate::two::spine::two_side;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -18,6 +20,7 @@ use core::ptr;
 use sift_abi::agg::{SAGG_GEN_PG, SAGG_MAX, SAGG_MIN};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::consts::{AGG_REFUSE_AGGREGATE, AGG_REFUSE_KEY, SIFT_AGG_SCALE_DATUM};
+use sift_pg_base::zero::FromZeros;
 pub const AGG_REFUSE_TWO_ARMS: u32 = 13;
 unsafe fn pg_strdup_msg(s: &str, eb: &mut SiftErrBuf) -> Result<*mut c_char, SiftStatus> {
     unsafe {
@@ -75,16 +78,18 @@ unsafe fn add_arm(
         let [shape_flags, ..] = io.u;
         let f = shape_flags;
         let shape = sift_agg_two::plan_cost::check_arm_query_shape(
-            (f & 1) != 0,
-            (f & 2) != 0,
-            (f & 4) != 0,
-            (f & 8) != 0,
-            (f & 16) != 0,
-            (f & 32) != 0,
-            (f & 64) != 0,
-            (f & 128) != 0,
-            (f & 256) != 0,
-            (f & 512) != 0,
+            sift_agg_two::plan_cost::CheckArmQueryShapeArgs {
+                has_group_clause: (f & 1) != 0,
+                has_aggs: (f & 2) != 0,
+                has_grouping_sets: (f & 4) != 0,
+                has_distinct: (f & 8) != 0,
+                has_window_funcs: (f & 16) != 0,
+                has_target_srfs: (f & 32) != 0,
+                has_set_ops: (f & 64) != 0,
+                has_limit_count: (f & 128) != 0,
+                has_offset_zero_fence: (f & 256) != 0,
+                has_sort_clause: (f & 512) != 0,
+            },
         );
         if shape == 1 {
             return refused(
@@ -183,7 +188,7 @@ unsafe fn collect_arms(
     eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        if pg_bms_is_member(parent_rti as c_int, *visited) {
+        if pg_bms_is_member(parent_rti as i32, *visited) {
             return refused(
                 t,
                 AGG_REFUSE_TWO_ARMS,
@@ -191,7 +196,7 @@ unsafe fn collect_arms(
                 eb,
             );
         }
-        *visited = pg_bms_add_member(*visited, parent_rti as c_int, eb)?;
+        *visited = pg_bms_add_member(*visited, parent_rti as i32, eb)?;
         let mut aio = CTgvIo::default().integers(&[22]).ptrs((t.root,));
         two_call(TwoHostOp::Plan as u32, &mut aio, eb)?;
         let [_, append_relations, ..] = aio.p;
@@ -242,7 +247,7 @@ pub unsafe fn arms_of(t: &mut CTwoPlan, eb: &mut SiftErrBuf) -> Result<bool, Sif
         .unsigned(&[u64::from(t.srti)]);
     unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
     let [_, column_count, ..] = io.i;
-    t.ncols = column_count as c_int;
+    t.ncols = column_count as i32;
     let [inherited, ..] = io.b;
     if !inherited {
         return Ok(unsafe {
@@ -382,8 +387,8 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: &mut SiftErrBuf) -> Result<bool
                 t.sorted &= sortop != 0;
                 let (_, _, _, coll) = pg_expr_type_info(e, eb)?;
                 let mut item = pg_lappend_int(ptr::null_mut(), (*t.spec).nkeys, eb)?;
-                item = pg_lappend_int(item, sortop as c_int, eb)?;
-                item = pg_lappend_int(item, coll as c_int, eb)?;
+                item = pg_lappend_int(item, sortop as i32, eb)?;
+                item = pg_lappend_int(item, coll as i32, eb)?;
                 item = pg_lappend_int(item, c_int::from(nf), eb)?;
                 t.sort = (pg_lappend(t.sort.cast(), item.cast(), eb)?).cast();
             }
@@ -397,7 +402,7 @@ unsafe fn key_index_of(t: &CTwoPlan, sref: u32, eb: &mut SiftErrBuf) -> Result<c
         super::ops::group_index(t.root.cast(), u64::from(sref))
             .map_err(|e| crate::guard::write_error(eb, &e))
     }?;
-    Ok(group_position as c_int)
+    Ok(group_position as i32)
 }
 pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
@@ -453,12 +458,12 @@ unsafe fn compile_agg(
     if !local_aggregate {
         return Ok(false);
     }
-    let mut g: CSiftAggCall = unsafe { core::mem::zeroed() };
+    let mut g: CSiftAggCall = FromZeros::new_zeroed();
     let [result_type, ..] = io.u;
     g.restype = result_type as u32;
     let is_known = known;
     let [_, argument_count, ..] = io.i;
-    let nargs = argument_count as c_int;
+    let nargs = argument_count as i32;
     let is_row = row_input;
     let mut is_gen = false;
     if is_known {
@@ -473,16 +478,16 @@ unsafe fn compile_agg(
         let ok_gen = unsafe {
             let [_, name_ptr, ..] = gio.p;
             let [numeric, strict, ordered, distinct, variadic, ..] = gio.b;
-            sift_rs_two_is_numeric_gen_agg(
-                numeric,
-                name_ptr.cast::<c_char>().cast_const(),
-                strict,
-                ordered,
-                distinct,
+            sift_rs_two_is_numeric_gen_agg(SiftRsTwoIsNumericGenAggArgs {
+                in_pg_catalog: numeric,
+                name: name_ptr.cast::<c_char>().cast_const(),
+                has_order: strict,
+                is_normal_kind: ordered,
+                is_variadic: distinct,
                 nargs,
-                is_row,
-                variadic,
-            )
+                arg_is_row: is_row,
+                has_distinct: variadic,
+            })
         };
         if !ok_gen {
             return Ok(false);

@@ -10,15 +10,28 @@ pub unsafe fn am_rewrite_rows_try(
     unsafe { *out = r.live + r.recently_dead };
     Ok(())
 }
+#[derive(Debug)]
+pub struct AmCopyForClusterTryArgs {
+    pub o: *mut c_void,
+    pub n: *mut c_void,
+    pub ox: u32,
+    pub xc: *mut u32,
+    pub mc: *mut u32,
+    pub nt: *mut f64,
+    pub tv: *mut f64,
+    pub td: *mut f64,
+}
 pub unsafe fn am_copy_for_cluster_try(
-    o: *mut c_void,
-    n: *mut c_void,
-    ox: u32,
-    xc: *mut u32,
-    mc: *mut u32,
-    nt: *mut f64,
-    tv: *mut f64,
-    td: *mut f64,
+    AmCopyForClusterTryArgs {
+        o,
+        n,
+        ox,
+        xc,
+        mc,
+        nt,
+        tv,
+        td,
+    }: AmCopyForClusterTryArgs,
 ) -> Result<(), sift_host::SiftError> {
     let mut info = CSiftF2PgIo {
         p0: o,
@@ -36,19 +49,34 @@ pub unsafe fn am_copy_for_cluster_try(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct AmIndexBuildTryArgs {
+    pub tr: *mut c_void,
+    pub ir: *mut c_void,
+    pub ii: *mut c_void,
+    pub allow_sync: bool,
+    pub progress: bool,
+    pub sb: u32,
+    pub nb: u32,
+    pub cb_p: *const c_void,
+    pub cs: *mut c_void,
+    pub sc: *mut sift_abi::HostScan,
+    pub out: *mut f64,
+}
 pub unsafe fn am_index_build_try(
-    tr: *mut c_void,
-    ir: *mut c_void,
-    ii: *mut c_void,
-    allow_sync: bool,
-    progress: bool,
-    sb: u32,
-    nb: u32,
-    cb_p: *const c_void,
-    cs: *mut c_void,
-    mut sc: *mut sift_abi::HostScan,
-    out: *mut f64,
+    AmIndexBuildTryArgs {
+        tr,
+        ir,
+        ii,
+        allow_sync,
+        progress,
+        sb,
+        nb,
+        cb_p,
+        cs,
+        mut sc,
+        out,
+    }: AmIndexBuildTryArgs,
 ) -> Result<(), sift_host::SiftError> {
     let mut setup = CSiftF2PgIo {
         p0: tr,
@@ -106,7 +134,7 @@ pub unsafe fn am_index_build_try(
                 ..Default::default()
             };
             c_op(45, &mut si)?;
-            if si.a as c_int == SNAPSHOT_ANY {
+            if si.a as i32 == SNAPSHOT_ANY {
                 let mut sc_io = CSiftF2PgIo {
                     p0: tr,
                     a: 2,
@@ -388,6 +416,7 @@ pub struct CSiftVacRuns {
     strays: bool,
     maintenance: bool,
 }
+sift_pg_base::from_zeros!(CSiftVacRuns);
 enum StrayTreeBuf {
     Mem(Vec<CStrayRange>),
     Disk(*mut c_void),

@@ -3,6 +3,7 @@ use crate::generic::eval::*;
 use core::ffi::c_void;
 use sift_pg_base::guard;
 use sift_pg_base::sys::pg_layout;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 pub fn spec_has_gen_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
@@ -15,13 +16,13 @@ pub fn vec_of_gen_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let index = r.i[0];
 
         let s = &*(r.a[0] as usize as *const CSiftAggSpec);
-        let (v, mut hit) = (index as c_int, false);
+        let (v, mut hit) = (index as i32, false);
         for (j, c) in guard::opt_slice(s.agg, s.naggs.max(0) as usize)
             .iter()
             .enumerate()
         {
             if is_gen_call(c) {
-                let ji = j as c_int;
+                let ji = j as i32;
                 let xv = agg_xvec(s, j);
                 if v == ji || v == s.naggs + ji || (v >= xv && v < xv + c.nxcols) {
                     hit = true;
@@ -85,7 +86,7 @@ pub fn gen_compile_entry(r: &mut S1Io) -> Result<(), SiftError> {
             }
         }
         let out = &mut *out_ptr;
-        *out = core::mem::zeroed();
+        *out = FromZeros::new_zeroed();
         out.kind = if aggkind == AGGKIND_NORMAL {
             SAGG_GEN_PG
         } else {
@@ -138,7 +139,7 @@ pub fn gen_compile_entry(r: &mut S1Io) -> Result<(), SiftError> {
                 return Ok(());
             }
         }
-        out.nxcols = (vars.len() as c_int - 2).max(0);
+        out.nxcols = (vars.len() as i32 - 2).max(0);
         let mut gen_vars = crate::host::s1_generated_variables(p)?;
         for i in 0..(nargs as i64) {
             let te = native_ast::nth(rargs.cast_const(), i);
@@ -330,7 +331,7 @@ pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
             r.a[1] as usize as *mut CAggAcc,
             r.a[2] as usize as *mut c_void,
         );
-        let (j, row) = (index as c_int, option as u16);
+        let (j, row) = (index as i32, option as u16);
         let (ag, ga) = {
             let ag = &*ag_u64.cast::<CAggGen>();
             (ag, &mut *(*ag.agg.add(j as usize)))
@@ -436,7 +437,7 @@ pub fn agg_gen_combine_entry(r: &mut S1Io) -> Result<(), SiftError> {
 
     gen_combine(
         r.a[0] as usize as *mut c_void,
-        index as c_int,
+        index as i32,
         r.a[1] as usize as *mut CAggAcc,
         r.a[2] as usize as *const CAggAcc,
     )?;
@@ -584,7 +585,7 @@ pub fn agg_gen_state_stream_entry(r: &mut S1Io) -> Result<(), SiftError> {
             r.a[2],
             r.a[3],
         );
-        let (j, first) = (index as c_int, option != 0);
+        let (j, first) = (index as i32, option != 0);
         let ga = *(*ag.cast::<CAggGen>()).agg.add(j as usize);
         if (*ga).sorted {
             let v1 = (*acc).v1;
@@ -607,7 +608,7 @@ pub fn agg_gen_state_put_entry(r: &mut S1Io) -> Result<(), SiftError> {
 
     gen_state_put(
         r.a[0] as usize as *mut c_void,
-        index as c_int,
+        index as i32,
         r.a[1] as usize as *const CAggAcc,
         r.a[2],
     )?;
@@ -618,7 +619,7 @@ pub fn agg_gen_state_take_entry(r: &mut S1Io) -> Result<(), SiftError> {
 
     r.out[0] = gen_state_take(
         r.a[0] as usize as *mut c_void,
-        index as c_int,
+        index as i32,
         r.a[1] as usize as *mut CAggAcc,
         r.a[2] as usize as *const CAggAcc,
         r.a[3],

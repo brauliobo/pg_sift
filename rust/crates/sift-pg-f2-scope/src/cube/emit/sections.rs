@@ -102,18 +102,31 @@ pub unsafe fn sift_rs_f2a_scope_stream_range(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aEmitBlockArgs {
+    pub(crate) out: *mut SiftScopeWriteC,
+    pub(crate) p: *const c_char,
+    pub(crate) section: *const SiftScopeSectionC,
+    pub(crate) lo: u64,
+    pub(crate) len: u32,
+    pub(crate) base_off: u32,
+    pub(crate) cells: u32,
+    pub(crate) nmonths: u32,
+    pub(crate) delta: i64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_emit_block(
-    out: *mut SiftScopeWriteC,
-    p: *const c_char,
-    section: *const SiftScopeSectionC,
-    lo: u64,
-    len: u32,
-    base_off: u32,
-    cells: u32,
-    nmonths: u32,
-    delta: i64,
-    err: *mut SiftErrBuf,
+    SiftRsF2aEmitBlockArgs {
+        out,
+        p,
+        section,
+        lo,
+        len,
+        base_off,
+        cells,
+        nmonths,
+        delta,
+        err,
+    }: SiftRsF2aEmitBlockArgs,
 ) -> SiftStatus {
     unsafe {
         if p.is_null() && (nmonths == 0 || delta == 0) {
@@ -174,18 +187,31 @@ pub(crate) unsafe fn sift_rs_f2a_emit_block(
         status
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct EmitAlignedBlockArgs {
+    pub(super) out: *mut SiftScopeWriteC,
+    pub(super) p: *const c_char,
+    pub(super) sec: *const SiftScopeSectionC,
+    pub(super) off: u64,
+    pub(super) len: u32,
+    pub(super) base: u32,
+    pub(super) cells: u32,
+    pub(super) nmonths: u32,
+    pub(super) delta: i64,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn emit_aligned_block(
-    out: *mut SiftScopeWriteC,
-    p: *const c_char,
-    sec: *const SiftScopeSectionC,
-    off: u64,
-    len: u32,
-    base: u32,
-    cells: u32,
-    nmonths: u32,
-    delta: i64,
-    err: *mut SiftErrBuf,
+    EmitAlignedBlockArgs {
+        out,
+        p,
+        sec,
+        off,
+        len,
+        base,
+        cells,
+        nmonths,
+        delta,
+        err,
+    }: EmitAlignedBlockArgs,
 ) -> SiftStatus {
     unsafe {
         let aligned = align8_u64(u64::from(len));
@@ -207,7 +233,18 @@ pub(super) unsafe fn emit_aligned_block(
                 }
             }
         }
-        sift_rs_f2a_emit_block(out, p, sec, off, len, base, cells, nmonths, delta, err)
+        sift_rs_f2a_emit_block(SiftRsF2aEmitBlockArgs {
+            out,
+            p,
+            section: sec,
+            lo: off,
+            len,
+            base_off: base,
+            cells,
+            nmonths,
+            delta,
+            err,
+        })
     }
 }
 pub fn sift_emit_relocate_l1_node(d: &mut SiftScopeL1NodeC, old_base: u32, at: u64) {
@@ -479,16 +516,29 @@ pub unsafe fn sift_emit_parts(
         }
     }
 }
+pub(crate) struct SiftRsF2aEmitL1NodeArgs {
+    pub(crate) out: *mut SiftScopeWriteC,
+    pub(crate) l1_start: u64,
+    pub(crate) node_id: u32,
+    pub(crate) key_ord: u32,
+    pub(crate) nr: *const SiftKeyNodeRecC,
+    pub(crate) out_desc: *mut SiftScopeL1NodeC,
+    pub(crate) out_hi: *mut u32,
+    pub(crate) l1_off64: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
-    out: *mut SiftScopeWriteC,
-    l1_start: u64,
-    node_id: u32,
-    key_ord: u32,
-    nr: *const SiftKeyNodeRecC,
-    out_desc: *mut SiftScopeL1NodeC,
-    out_hi: *mut u32,
-    l1_off64: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aEmitL1NodeArgs {
+        out,
+        l1_start,
+        node_id,
+        key_ord,
+        nr,
+        out_desc,
+        out_hi,
+        l1_off64,
+        err,
+    }: SiftRsF2aEmitL1NodeArgs,
 ) -> SiftStatus {
     unsafe {
         let nrr = &*nr;
@@ -513,18 +563,18 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
         };
         crate::try_status!(sift_f2a_scope_write_pad(out, err));
         let at = (*out).len - l1_start;
-        crate::try_status!(emit_aligned_block(
+        crate::try_status!(emit_aligned_block(EmitAlignedBlockArgs {
             out,
-            nrr.block,
+            p: nrr.block,
             sec,
-            nrr.block_off,
-            nrr.block_len,
-            old_base,
-            d.month_dir_off,
-            u32::from(d.nmonths),
-            cell_delta,
-            err,
-        ));
+            off: nrr.block_off,
+            len: nrr.block_len,
+            base: old_base,
+            cells: d.month_dir_off,
+            nmonths: u32::from(d.nmonths),
+            delta: cell_delta,
+            err
+        }));
         d.node_id = node_id;
         d.key_ordinal = key_ord;
         let (hi, off64) = relocate_l1_node_wide(&mut d, old_base, at, nrr.block_len);

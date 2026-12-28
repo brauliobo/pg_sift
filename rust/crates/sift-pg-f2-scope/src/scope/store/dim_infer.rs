@@ -6,7 +6,7 @@ use crate::scope::store::dims::p1::{
 };
 use crate::scope::store::dims::slot_ent::{DimColMetaFfi, to_dim_meta};
 use core::ffi::{c_char, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_f2_scope_store::dim_infer::{
     DimInferHost, DimInferInput, DimPart, DimStrRows, DimStrSink, IntStats, append_dim_dicts,
@@ -14,6 +14,7 @@ use sift_f2_scope_store::dim_infer::{
 };
 use sift_f2_scope_store::dims_slot_ent_exec::DimColMeta;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const DIM_PART_SKIP: u8 = 0;
 const DIM_PART_UNREADABLE: u8 = 1;
 const DIM_PART_DICTIONARY: u8 = 2;
@@ -45,8 +46,9 @@ pub struct CDimInfer {
 const _: () = assert!(size_of::<CDimPart>() == 24);
 const _: () = assert!(size_of::<CDimInfer>() == 56);
 use crate::scope::store::dims::rt::{
-    sift_f2b_dim_granule, sift_f2b_dim_nparts, sift_f2b_dim_part, sift_f2b_dim_sample,
-    sift_f2b_dim_seen_begin, sift_f2b_dim_seen_end, sift_f2b_dim_stats, sift_f2b_dim_stored_str,
+    SiftF2bDimSampleArgs, sift_f2b_dim_granule, sift_f2b_dim_nparts, sift_f2b_dim_part,
+    sift_f2b_dim_sample, sift_f2b_dim_seen_begin, sift_f2b_dim_seen_end, sift_f2b_dim_stats,
+    sift_f2b_dim_stored_str,
 };
 pub(super) struct HostStrVec {
     pub vec: CSiftDimStrVec,
@@ -54,7 +56,7 @@ pub(super) struct HostStrVec {
 }
 impl HostStrVec {
     pub(super) fn new(max_items: u32, max_bytes: usize) -> Self {
-        let mut vec: CSiftDimStrVec = unsafe { zeroed() };
+        let mut vec: CSiftDimStrVec = FromZeros::new_zeroed();
         sift_f2s_dim_vec_init(&mut vec, max_items, max_bytes);
         Self {
             vec,
@@ -165,7 +167,7 @@ struct HostInfer<'a> {
 }
 impl HostInfer<'_> {
     fn push_plain(&mut self, leaf: u32, kind: u8, card: u32, wide_dict: bool) {
-        let mut cand: CSiftDimCand = unsafe { zeroed() };
+        let mut cand: CSiftDimCand = FromZeros::new_zeroed();
         cand.desc = CSiftScopeDimDesc {
             leaf: leaf as i16,
             kind,
@@ -191,16 +193,16 @@ impl DimInferHost for HostInfer<'_> {
         unsafe {
             let (mut vals, mut nulls, mut n) = (ptr::null(), ptr::null(), 0);
             let readable = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_f2b_dim_sample(
-                    self.rows.reader.cast(),
+                sift_f2b_dim_sample(SiftF2bDimSampleArgs {
+                    r_ptr: self.rows.reader.cast(),
                     sample,
                     leaf,
-                    &mut vals,
-                    &mut nulls,
-                    &mut n,
-                    output,
-                    eb,
-                )
+                    vals: &mut vals,
+                    nulls: &mut nulls,
+                    n: &mut n,
+                    readable: output,
+                    err: eb,
+                })
             })?;
             let (vals, nulls) = (opt_slice(vals, n as usize), opt_slice(nulls, n as usize));
             out.extend(

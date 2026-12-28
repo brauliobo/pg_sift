@@ -17,7 +17,7 @@ use crate::f2::cube::cube::{
     scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge,
     sift_rs_f2a_smonth_merge_cube, sift_scube_free, sift_smonth_free, sift_smonth_init,
 };
-use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext;
+use crate::f2::cube::cubewire::{SiftRsF2aScubeReadExtArgs, sift_rs_f2a_scube_read_ext};
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_read, sift_rs_f2a_sday_merge,
     sift_rs_f2a_smonth_from_days, sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_init,
@@ -33,9 +33,11 @@ use crate::f2::cube::emit_stream::{
 };
 use crate::f2::cube::heap::{sift_topk_offer_excl, sift_topk_release};
 use crate::f2::cube::join_coal::{
-    sift_join_bloom_pair_candidate, sift_join_coalescible_pair, sift_join_coalescible_state,
-    sift_rs_f2a_join_bloom_nodes_fit, sift_rs_f2a_join_bloom_union_fits,
-    sift_rs_f2a_join_coal_fold_members, sift_rs_f2a_join_merge_l2_sources,
+    SiftRsF2aJoinBloomNodesFitArgs, SiftRsF2aJoinCoalFoldMembersArgs,
+    SiftRsF2aJoinMergeL2SourcesArgs, sift_join_bloom_pair_candidate, sift_join_coalescible_pair,
+    sift_join_coalescible_state, sift_rs_f2a_join_bloom_nodes_fit,
+    sift_rs_f2a_join_bloom_union_fits, sift_rs_f2a_join_coal_fold_members,
+    sift_rs_f2a_join_merge_l2_sources,
 };
 use crate::f2::cube::object::{
     sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_refs, sift_rs_f2a_scope_root_ordinal,
@@ -52,12 +54,13 @@ use crate::f2::cube::topk::{
 use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree, set_err};
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod monthmap;
 pub(crate) mod stream;
-pub(crate) use stream::sift_rs_f2a_join_key_stream;
+pub(crate) use stream::{SiftRsF2aJoinKeyStreamArgs, sift_rs_f2a_join_key_stream};
 const NO_ORD: u32 = u32::MAX;
 use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
 #[inline]
@@ -378,16 +381,16 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
             pfree(nr.block.cast_mut());
             crate::try_status!(res);
         }
-        let mut rec = MaybeUninit::<SiftKeyRecC>::zeroed();
+        let mut rec: SiftKeyRecC = FromZeros::new_zeroed();
         let rec = {
-            let p = rec.as_mut_ptr();
+            let p = &raw mut rec;
             (*p).root = *rr;
             (*p).from_ord = ord;
             (*p).from = m;
             (*p).topk_wide = (mr.hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
             (*p).l2block_len = (l2_end - u64::from(l2_base)) as u32;
             (*p).l2block_off = rr.all_cube_off;
-            rec.assume_init_mut()
+            &mut rec
         };
         sift_rs_f2a_emit_stream_key_finish(st, rec, err)
     }

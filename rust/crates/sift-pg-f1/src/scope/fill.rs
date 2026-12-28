@@ -1,4 +1,4 @@
-pub use super::fill_expand::sift_rs_scope_fill_expand;
+pub use super::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SiftConnStampC};
 use crate::common::check_host_st;
 use crate::common::host_out;
@@ -56,8 +56,9 @@ pub struct ScopeFillState {
 #[cfg(feature = "testing")]
 use crate::conn::pg::dispatch::sift_r3_scope_snap_xmin;
 use crate::conn::pg::dispatch::{
-    sift_r3_scope_carry_info, sift_r3_scope_close_rel, sift_r3_scope_cut_info,
-    sift_r3_scope_fill_init_hook, sift_r3_scope_fill_member_pg, sift_r3_scope_keymap_batch_codes,
+    SiftR3ScopeOpenAllArgs, SiftR3ScopeProbeKeyArgs, sift_r3_scope_carry_info,
+    sift_r3_scope_close_rel, sift_r3_scope_cut_info, sift_r3_scope_fill_init_hook,
+    sift_r3_scope_fill_member_pg, sift_r3_scope_keymap_batch_codes,
     sift_r3_scope_maint_work_mem_kb, sift_r3_scope_open_all, sift_r3_scope_parent_rows,
     sift_r3_scope_probe_begin, sift_r3_scope_probe_key, sift_r3_scope_register_drop,
     sift_r3_scope_scan_pairs, sift_r3_scope_snap_begin, sift_r3_scope_snap_end,
@@ -308,15 +309,18 @@ pub(super) unsafe fn run_answer(
     let start = p.pool.len();
     let mut keys: Vec<i64> = Vec::new();
     unsafe {
-        host_result!(sift_r3_scope_probe_key(
-            p.probe,
-            run,
-            p.out_att,
-            p.km,
-            val,
-            add_key_cb,
-            (&mut keys as *mut Vec<i64>).cast()
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            sift_r3_scope_probe_key(SiftR3ScopeProbeKeyArgs {
+                probe: p.probe,
+                run,
+                out_att: p.out_att,
+                km: p.km,
+                val,
+                cb: add_key_cb,
+                arg: (&mut keys as *mut Vec<i64>).cast(),
+                err: __err,
+            })
+        })
     }?;
     keys.sort_unstable();
     keys.dedup();
@@ -342,7 +346,7 @@ pub unsafe fn sift_scope_cut(r: *const c_void, scope: c_int, cut: *mut c_int) ->
             *cut.add(n) = t_leaf;
             n += 1;
         }
-        n as c_int
+        n as i32
     }
 }
 pub fn sift_scope_stamp_older(a: SiftConnStampC, b: SiftConnStampC) -> SiftConnStampC {
@@ -372,16 +376,19 @@ pub unsafe fn sift_rs_scope_fill_begin(
         let mut stamps = [SiftConnStampC::default(); SIFT_SCOPE_MAX * SIFT_SCOPE_JOURNALS];
         let mut fk_leaves = [0; SIFT_SCOPE_MAX];
         let res = (|| -> Result<*mut SiftScopeFillHeadC, SiftError> {
-            host_result!(sift_r3_scope_open_all(
-                index,
-                mcxt,
-                snap,
-                &mut n,
-                nsrc.as_mut_ptr(),
-                srcs.as_mut_ptr(),
-                stamps.as_mut_ptr(),
-                fk_leaves.as_mut_ptr()
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                sift_r3_scope_open_all(SiftR3ScopeOpenAllArgs {
+                    index,
+                    mcxt,
+                    snap,
+                    n_out: &mut n,
+                    nsrc_out: nsrc.as_mut_ptr(),
+                    srcs_out: srcs.as_mut_ptr(),
+                    stamps_out: stamps.as_mut_ptr(),
+                    fk_leaves_out: fk_leaves.as_mut_ptr(),
+                    err: __err,
+                })
+            })?;
             if n == 0 {
                 if !is_par && !snap.is_null() {
                     let _ = sift_r3_scope_snap_end(snap, &mut eb);
@@ -425,15 +432,29 @@ pub unsafe fn sift_rs_scope_fill_begin(
     }
 }
 #[cfg(feature = "testing")]
+#[derive(Debug)]
+pub struct SiftRsScopeFillBeginRelArgs {
+    pub mcxt: *mut HostMemCtx,
+    pub rel: *mut HostRel,
+    pub btree: u32,
+    pub member: i16,
+    pub key: i16,
+    pub rows: u64,
+    pub out: *mut *mut SiftScopeFillHeadC,
+    pub err: *mut SiftErrBuf,
+}
+#[cfg(feature = "testing")]
 pub unsafe fn sift_rs_scope_fill_begin_rel(
-    mcxt: *mut HostMemCtx,
-    rel: *mut HostRel,
-    btree: u32,
-    member: i16,
-    key: i16,
-    rows: u64,
-    out: *mut *mut SiftScopeFillHeadC,
-    err: *mut SiftErrBuf,
+    SiftRsScopeFillBeginRelArgs {
+        mcxt,
+        rel,
+        btree,
+        member,
+        key,
+        rows,
+        out,
+        err,
+    }: SiftRsScopeFillBeginRelArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -525,9 +546,9 @@ pub unsafe fn sift_rs_scope_fill_carry(
 }
 pub unsafe fn sift_scope_fill_stamps(f: *const SiftScopeFillHeadC, o: &mut SiftScopeStampsC) {
     let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
-    o.n = st.maps.len() as c_int;
+    o.n = st.maps.len() as i32;
     for (s, m) in st.maps.iter().enumerate() {
-        o.nj[s] = m.njournals as c_int;
+        o.nj[s] = m.njournals as i32;
         o.stamp[s][..m.njournals].copy_from_slice(&m.stamp[..m.njournals]);
     }
 }
@@ -553,7 +574,7 @@ pub unsafe extern "C" fn sift_rs_scope_hook_journals(
     scope: c_int,
 ) -> c_int {
     let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
-    st.maps[scope as usize].njournals as c_int
+    st.maps[scope as usize].njournals as i32
 }
 pub unsafe extern "C" fn sift_rs_scope_hook_stamp(
     f: *const SiftScopeFillHeadC,

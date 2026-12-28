@@ -37,12 +37,12 @@ use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::elements_quals::sift_agg_unnest_elem_qual;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_cost::plan_tail::{prednorm::escape_like_infix, run_plan_tail_entry};
 use sift_host::SiftError;
 use sift_pg_base::guard;
+use sift_pg_base::zero::FromZeros;
 use sift_planner::plan_tail::{freg_commit_slot, is_xflag_vatt, plan_presence_qual};
 fn add_mark_group_key(g: *mut c_void, rti: u32, inner: *mut c_void) -> Result<u64, SiftError> {
     let mut tl = read::query_target_list(g).cast::<c_void>();
@@ -64,7 +64,7 @@ fn add_mark_group_key(g: *mut c_void, rti: u32, inner: *mut c_void) -> Result<u6
     set::group_clause(g, gc);
     Ok(throwing::var_from_entry(u64::from(rti), key)?)
 }
-fn build_grouped_sub(
+struct BuildGroupedSubArgs {
     g: *mut c_void,
     rte: *mut c_void,
     rti: u32,
@@ -74,6 +74,19 @@ fn build_grouped_sub(
     extra_out: *mut c_void,
     extra_op: u32,
     extra_coll: u32,
+}
+fn build_grouped_sub(
+    BuildGroupedSubArgs {
+        g,
+        rte,
+        rti,
+        eqs,
+        rest,
+        extra_in,
+        extra_out,
+        extra_op,
+        extra_coll,
+    }: BuildGroupedSubArgs,
 ) -> Result<(u64, u64), SiftError> {
     let (mut names, mut on, mut mark_col) =
         (ptr::null_mut::<c_void>(), ptr::null_mut::<c_void>(), 0u64);
@@ -171,17 +184,17 @@ fn unnest_left_join_impl(
     };
     set::join_identity(j, 1, jrti as u64);
     set::join_args(j, larg as usize as u64, rref as usize as u64);
-    let (on, mark) = build_grouped_sub(
+    let (on, mark) = build_grouped_sub(BuildGroupedSubArgs {
         g,
         rte,
         rti,
-        in_u64[0] as usize as *mut c_void,
-        in_u64[1] as usize as *mut c_void,
-        in_u64[2] as usize as *mut c_void,
-        in_u64[3] as usize as *mut c_void,
-        in_u64[4] as u32,
-        in_u64[5] as u32,
-    )?;
+        eqs: in_u64[0] as usize as *mut c_void,
+        rest: in_u64[1] as usize as *mut c_void,
+        extra_in: in_u64[2] as usize as *mut c_void,
+        extra_out: in_u64[3] as usize as *mut c_void,
+        extra_op: in_u64[4] as u32,
+        extra_coll: in_u64[5] as u32,
+    })?;
     set::join_quals(j, make_ands_explicit(on as usize as *mut c_void)?);
     set::from_list(q, list_make1(j)?);
     if is_count {
@@ -277,9 +290,7 @@ fn derived_qual(p: *mut CAggPlan, e: *mut c_void) -> Result<*mut c_void, SiftErr
     Ok(bt)
 }
 fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut c_void, SiftError> {
-    let snap_cell = core::cell::RefCell::new(unsafe {
-        MaybeUninit::<CSiftAggCompileSnap>::zeroed().assume_init()
-    });
+    let snap_cell = core::cell::RefCell::new(<CSiftAggCompileSnap as FromZeros>::new_zeroed());
     let _ext = PtRestHost::bind(|_op, a, b, _c, d, _u, _i| {
         let mut out = [0u64; 4];
         match d {
@@ -360,7 +371,7 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
             return Ok(None);
         }
         filter = nf;
-        let mut snap: CSiftAggCompileSnap = MaybeUninit::zeroed().assume_init();
+        let mut snap: CSiftAggCompileSnap = FromZeros::new_zeroed();
         let _ = invoke::compile_snapshot(p.cast(), (&raw mut snap).cast())?;
         let orig = filter;
         filter = cols_api::plan_json_vars_or_test_rs(p.cast(), orig, false, true)?;
@@ -525,7 +536,7 @@ fn prednorm_ext(
                 let tx = catalog::packed_bytes(k0[3])?;
                 let mut run = vec![0u8; tx.1 as usize + 1];
                 let n = unsafe {
-                    sift_like_longest_run(u2p(tx.0), tx.1 as c_int, run.as_mut_ptr().cast())
+                    sift_like_longest_run(u2p(tx.0), tx.1 as i32, run.as_mut_ptr().cast())
                 };
                 if n >= SIFT_LIKE_INFIX_MIN {
                     let pat = escape_like_infix(&run[..n as usize]);
@@ -723,16 +734,16 @@ fn build_values_and_join_rs(
     set::column_types(rte_val, ct, ctm);
     set::eref(rte_val, make_alias(b"_sift_ub", val_names)?);
     let mut refs = ptr::null_mut::<c_void>();
-    let _ = collect_union_arms_impl(
-        q,
-        read::query_set_operations(q).cast(),
-        true,
-        true,
-        narms,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        &mut refs,
-    )?;
+    let _ = collect_union_arms_impl(crate::plan::bridge::ast_helpers::CollectUnionArmsImplArgs {
+        sq: q,
+        node: read::query_set_operations(q).cast(),
+        want_all: true,
+        rej_sb: true,
+        max_arms: narms,
+        arm_ok_fn: ptr::null_mut(),
+        arm_ok_arg: ptr::null_mut(),
+        refs: &mut refs,
+    })?;
     let mut vlists = ptr::null_mut::<c_void>();
     for (arm_i, rf) in list_to_vec(refs.cast())?.into_iter().enumerate() {
         let aq = nodes::rte_source(

@@ -10,8 +10,9 @@ use core::mem::{offset_of, size_of};
 use core::slice;
 use sift_abi::HostMemCtx;
 use sift_agg_exec::filter::{
-    ScalarCol, cmp_i64, eval_dict32_lut_mask, eval_null_pred_mask, eval_scalar_cmp_mask,
-    init_active_mask, intersect_mask_live, mark_all_valid_rows, op_holds,
+    EvalDict32LutMaskArgs, EvalScalarCmpMaskArgs, ScalarCol, cmp_i64, eval_dict32_lut_mask,
+    eval_null_pred_mask, eval_scalar_cmp_mask, init_active_mask, intersect_mask_live,
+    mark_all_valid_rows, op_holds,
 };
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 use sift_pg_core::shred::sift_like_shape_holds;
@@ -90,6 +91,7 @@ pub struct CSiftPred {
     pub set: CSiftInSet,
     pub empty_array: bool,
 }
+sift_pg_base::from_zeros!(CSiftPred);
 /// C-ABI mirror of `SiftClause` (`src/agg/filter/ffi.h`, size 2056).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -97,6 +99,7 @@ pub struct CSiftClause {
     pub npred: c_int,
     pub pred: [CSiftPred; SIFT_CLAUSE_MAX_PREDS],
 }
+sift_pg_base::from_zeros!(CSiftClause);
 use self::f8_cmp as cmp_f64_i32;
 use crate::abi::host_shims::{sift_host_numeric_cmp, sift_host_numeric_hash};
 #[inline]
@@ -359,16 +362,28 @@ pub fn sift_clause_reads(c: &CSiftClause, vec: c_int) -> bool {
     let n = (cl.npred as usize).min(SIFT_CLAUSE_MAX_PREDS);
     cl.pred[..n].iter().any(|p| p.vec == vec)
 }
-#[inline]
-fn eval_dict32_fast(
-    p: &CSiftPred,
-    v: &CSiftVec,
+struct EvalDict32FastArgs<'a0, 'a1, 'a2, 'a3> {
+    p: &'a0 CSiftPred,
+    v: &'a1 CSiftVec,
     n_rows: usize,
     words: usize,
-    out: &[u64; VEC_WORDS],
-    any: &mut [u64; VEC_WORDS],
+    out: &'a2 [u64; VEC_WORDS],
+    any: &'a3 mut [u64; VEC_WORDS],
     neg: bool,
     is_set: bool,
+}
+#[inline]
+fn eval_dict32_fast(
+    EvalDict32FastArgs {
+        p,
+        v,
+        n_rows,
+        words,
+        out,
+        any,
+        neg,
+        is_set,
+    }: EvalDict32FastArgs<'_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         if v.dict.is_null() {
@@ -432,7 +447,16 @@ fn eval_dict32_fast(
             }
             return true;
         }
-        eval_dict32_lut_mask(words, v.all_valid, valid, codes, &lut[..dn], neg, out, any);
+        eval_dict32_lut_mask(EvalDict32LutMaskArgs {
+            words,
+            all_valid: v.all_valid,
+            valid,
+            codes,
+            lut: &lut[..dn],
+            neg,
+            src_mask: out,
+            any,
+        });
         true
     }
 }
@@ -491,16 +515,16 @@ pub unsafe extern "C" fn sift_clause_eval(
                     && v.r#type == SVEC_DICT32
                     && matches!(p.op, FILTER_SPO_EQ | SPO_NE | SPO_IN | SPO_NOT_IN)
                     && !(matches!(p.op, SPO_IN | SPO_NOT_IN) && p.empty_array)
-                    && eval_dict32_fast(
+                    && eval_dict32_fast(EvalDict32FastArgs {
                         p,
                         v,
                         n_rows,
                         words,
-                        &res,
-                        &mut any,
-                        matches!(p.op, SPO_NE | SPO_NOT_IN),
-                        matches!(p.op, SPO_IN | SPO_NOT_IN),
-                    )
+                        out: &res,
+                        any: &mut any,
+                        neg: matches!(p.op, SPO_NE | SPO_NOT_IN),
+                        is_set: matches!(p.op, SPO_IN | SPO_NOT_IN),
+                    })
                 {
                 } else if nan.is_none()
                     && p.op <= FILTER_SPO_GE
@@ -522,17 +546,17 @@ pub unsafe extern "C" fn sift_clause_eval(
                             _ => ScalarCol::F64(slice::from_raw_parts(v.data.cast(), n_rows)),
                         }
                     };
-                    eval_scalar_cmp_mask(
+                    eval_scalar_cmp_mask(EvalScalarCmpMaskArgs {
                         words,
-                        v.all_valid,
+                        all_valid: v.all_valid,
                         valid,
                         col,
-                        p.op,
-                        p.i,
-                        p.f,
-                        &res,
-                        &mut any,
-                    );
+                        op: p.op,
+                        rhs_i: p.i,
+                        rhs_f: p.f,
+                        src_mask: &res,
+                        any: &mut any,
+                    });
                 } else {
                     for (w, (&rw, aw)) in res.iter().zip(any.iter_mut()).take(words).enumerate() {
                         let mut rows = rw & !*aw;
@@ -591,12 +615,12 @@ pub unsafe extern "C" fn sift_clause_pred_reach(
             slice::from_raw_parts_mut(out, VEC_WORDS).copy_from_slice(&tmp);
         } else {
             let mut prefix = *cl;
-            prefix.npred = group_start as c_int;
+            prefix.npred = group_start as i32;
             sift_clause_eval(&prefix, vecs, n_raw, active, out);
         }
         if group_start < idx_u {
             let (mut or_pre, cnt) = (*cl, idx_u - group_start);
-            or_pre.npred = cnt as c_int;
+            or_pre.npred = cnt as i32;
             if let (Some(dst_p), Some(src_p)) =
                 (or_pre.pred.get_mut(..cnt), cl.pred.get(group_start..idx_u))
             {

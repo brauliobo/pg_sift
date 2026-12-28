@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_host::MemHost;
 use sift_sketches::hll::{
     HLL_DENSE_BLOB_LEN, HLL_FORM_DENSE, HLL_FORM_LIST, HLL_HDR_LEN, HLL_SPARSE_LIMIT, Hll,

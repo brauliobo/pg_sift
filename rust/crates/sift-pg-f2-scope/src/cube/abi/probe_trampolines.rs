@@ -236,7 +236,7 @@ unsafe extern "C" fn route_pr_close(arg: *mut c_void) {
         crate::f2::cube::pfree(arg);
     }
 }
-fn indexed_probe_vt(
+struct IndexedProbeVtArgs {
     lower_bound: *const c_void,
     member_at: *const c_void,
     ordinal_at: *const c_void,
@@ -246,6 +246,19 @@ fn indexed_probe_vt(
     repeat: bool,
     has_multi: bool,
     first_multi: i64,
+}
+fn indexed_probe_vt(
+    IndexedProbeVtArgs {
+        lower_bound,
+        member_at,
+        ordinal_at,
+        key_at,
+        close,
+        nsingle,
+        repeat,
+        has_multi,
+        first_multi,
+    }: IndexedProbeVtArgs,
 ) -> F2aProbeVtableC {
     F2aProbeVtableC {
         lower_bound,
@@ -260,31 +273,44 @@ fn indexed_probe_vt(
         ..F2aProbeVtableC::default()
     }
 }
+pub(crate) struct SiftF2aPck2InitProbeArgs<'a0> {
+    pub(crate) state: *mut c_void,
+    pub(crate) nmembers: u32,
+    pub(crate) nkeys: u32,
+    pub(crate) npairs: u64,
+    pub(crate) nsingle: u32,
+    pub(crate) repeat: bool,
+    pub(crate) has_multi: bool,
+    pub(crate) first_multi: i64,
+    pub(crate) out: *mut *mut SiftScopePairMapC,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2a_pck2_init_probe(
-    state: *mut c_void,
-    nmembers: u32,
-    nkeys: u32,
-    npairs: u64,
-    nsingle: u32,
-    repeat: bool,
-    has_multi: bool,
-    first_multi: i64,
-    out: *mut *mut SiftScopePairMapC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let vt = indexed_probe_vt(
-        pck2_pr_lb as *const c_void,
-        pck2_pr_mem as *const c_void,
-        pck2_pr_ord as *const c_void,
-        pck2_pr_key as *const c_void,
-        pck2_pr_close as *const c_void,
+    SiftF2aPck2InitProbeArgs {
+        state,
+        nmembers,
+        nkeys,
+        npairs,
         nsingle,
         repeat,
         has_multi,
         first_multi,
-    );
+        out,
+        err,
+    }: SiftF2aPck2InitProbeArgs<'_>,
+) -> SiftStatus {
+    let vt = indexed_probe_vt(IndexedProbeVtArgs {
+        lower_bound: pck2_pr_lb as *const c_void,
+        member_at: pck2_pr_mem as *const c_void,
+        ordinal_at: pck2_pr_ord as *const c_void,
+        key_at: pck2_pr_key as *const c_void,
+        close: pck2_pr_close as *const c_void,
+        nsingle,
+        repeat,
+        has_multi,
+        first_multi,
+    });
     unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs, out, err) }
 }
 #[inline]
@@ -312,16 +338,28 @@ pub(crate) unsafe fn sift_f2a_cow_init_probe(
     };
     unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs, out, err) }
 }
+pub(crate) struct SiftF2aRouteInitProbeArgs<'a0, 'a1> {
+    pub(crate) v: &'a0 SiftRouteViewC,
+    pub(crate) npairs: u64,
+    pub(crate) nsingle: u32,
+    pub(crate) repeat: bool,
+    pub(crate) has_multi: bool,
+    pub(crate) first_multi: i64,
+    pub(crate) out: *mut *mut SiftScopePairMapC,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn sift_f2a_route_init_probe(
-    v: &SiftRouteViewC,
-    npairs: u64,
-    nsingle: u32,
-    repeat: bool,
-    has_multi: bool,
-    first_multi: i64,
-    out: *mut *mut SiftScopePairMapC,
-    err: &mut SiftErrBuf,
+    SiftF2aRouteInitProbeArgs {
+        v,
+        npairs,
+        nsingle,
+        repeat,
+        has_multi,
+        first_multi,
+        out,
+        err,
+    }: SiftF2aRouteInitProbeArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let view = crate::f2::cube::palloc(core::mem::size_of::<SiftRouteViewC>(), false);
@@ -332,17 +370,17 @@ pub(crate) unsafe fn sift_f2a_route_init_probe(
             ptr::copy_nonoverlapping(v, view.cast::<SiftRouteViewC>(), 1);
             ((*v).h.nentities, (*v).h.nhome_keys)
         };
-        let vt = indexed_probe_vt(
-            ptr::null(),
-            route_pr_mem as *const c_void,
-            route_pr_ord as *const c_void,
-            route_pr_key as *const c_void,
-            route_pr_close as *const c_void,
+        let vt = indexed_probe_vt(IndexedProbeVtArgs {
+            lower_bound: ptr::null(),
+            member_at: route_pr_mem as *const c_void,
+            ordinal_at: route_pr_ord as *const c_void,
+            key_at: route_pr_key as *const c_void,
+            close: route_pr_close as *const c_void,
             nsingle,
             repeat,
             has_multi,
             first_multi,
-        );
+        });
         sift_f2a_probe_box_new(&vt, view.cast(), nmembers, nkeys, npairs, out, err)
     }
 }

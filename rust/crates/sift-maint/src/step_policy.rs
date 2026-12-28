@@ -181,16 +181,29 @@ pub fn format_rebuild_reasons(mask: u16) -> Option<String> {
     if out.is_empty() { None } else { Some(out) }
 }
 
+#[derive(Debug)]
+pub struct CapacityBlockerMessageArgs {
+    pub configured_max: i32,
+    pub effective_max: i32,
+    pub mode: MaintMode,
+    pub async_on: bool,
+    pub in_recovery: bool,
+    pub legacy_workers: i32,
+    pub other_bgworkers: i32,
+    pub max_worker_processes: i32,
+}
 /// Formats the capacity blocker string (or `None`) matching `core/maint/inspect.c::capacity_blocker`.
 pub fn capacity_blocker_message(
-    configured_max: i32,
-    effective_max: i32,
-    mode: MaintMode,
-    async_on: bool,
-    in_recovery: bool,
-    legacy_workers: i32,
-    other_bgworkers: i32,
-    max_worker_processes: i32,
+    CapacityBlockerMessageArgs {
+        configured_max,
+        effective_max,
+        mode,
+        async_on,
+        in_recovery,
+        legacy_workers,
+        other_bgworkers,
+        max_worker_processes,
+    }: CapacityBlockerMessageArgs,
 ) -> Option<String> {
     if configured_max == 0 {
         return Some("sift.max_maint_workers is 0".to_owned());
@@ -213,22 +226,7 @@ pub fn capacity_blocker_message(
 
 /// Worker blocker message matching `sift_maint_worker_blocker`.
 pub fn worker_blocker_message(
-    configured_max: i32,
-    effective_max: i32,
-    mode: MaintMode,
-    async_on: bool,
-    in_recovery: bool,
-    legacy_workers: i32,
-    other_bgworkers: i32,
-    max_worker_processes: i32,
-) -> Option<String> {
-    if in_recovery {
-        return None;
-    }
-    if !async_on {
-        return Some("sift.async_maintenance is off".to_owned());
-    }
-    capacity_blocker_message(
+    CapacityBlockerMessageArgs {
         configured_max,
         effective_max,
         mode,
@@ -237,7 +235,24 @@ pub fn worker_blocker_message(
         legacy_workers,
         other_bgworkers,
         max_worker_processes,
-    )
+    }: CapacityBlockerMessageArgs,
+) -> Option<String> {
+    if in_recovery {
+        return None;
+    }
+    if !async_on {
+        return Some("sift.async_maintenance is off".to_owned());
+    }
+    capacity_blocker_message(CapacityBlockerMessageArgs {
+        configured_max,
+        effective_max,
+        mode,
+        async_on,
+        in_recovery,
+        legacy_workers,
+        other_bgworkers,
+        max_worker_processes,
+    })
 }
 
 /// Capacity of the per-backend vacuum relation-hold table (`REL_HELD_MAX`).

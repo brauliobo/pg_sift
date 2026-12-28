@@ -111,17 +111,31 @@ pub(crate) fn star_hash_slot_bytes(
     b + if is_period { 17 } else { 0 }
 }
 
+#[derive(Debug)]
+pub struct StarHashTableBytesArgs<'a0, 'a1> {
+    pub nkeys: usize,
+    pub npay: usize,
+    pub kcls: &'a0 [u32],
+    pub pcls: &'a1 [u32],
+    pub is_period: bool,
+    pub cap: u32,
+    pub nrows: u32,
+    pub arena_cap: u64,
+    pub ht_cap: u32,
+}
 /// Total hash-form bytes for `cap`, `nrows`, `arena_cap`, `ht_cap`.
 pub fn star_hash_table_bytes(
-    nkeys: usize,
-    npay: usize,
-    kcls: &[u32],
-    pcls: &[u32],
-    is_period: bool,
-    cap: u32,
-    nrows: u32,
-    arena_cap: u64,
-    ht_cap: u32,
+    StarHashTableBytesArgs {
+        nkeys,
+        npay,
+        kcls,
+        pcls,
+        is_period,
+        cap,
+        nrows,
+        arena_cap,
+        ht_cap,
+    }: StarHashTableBytesArgs<'_, '_>,
 ) -> u64 {
     u64::from(cap) * star_hash_slot_bytes(nkeys, npay, kcls, pcls, is_period)
         + arena_cap
@@ -144,17 +158,17 @@ pub fn star_min_hash_bytes_calc(
 ) -> u64 {
     let has_str = kcls.iter().take(nkeys).any(|&c| c == STAR_SSC_STR)
         || pcls.iter().take(npay).any(|&c| c == STAR_SSC_STR);
-    star_hash_table_bytes(
+    star_hash_table_bytes(StarHashTableBytesArgs {
         nkeys,
         npay,
         kcls,
         pcls,
         is_period,
-        64,
-        1,
-        if has_str { 1024 } else { 0 },
-        0,
-    )
+        cap: 64,
+        nrows: 1,
+        arena_cap: if has_str { 1024 } else { 0 },
+        ht_cap: 0,
+    })
 }
 
 /// Hash-form bytes for `nrows` rows and `arena_cap` arena bytes (`sift_star_hash_bytes`).
@@ -171,7 +185,17 @@ pub fn star_hash_bytes_calc(
     while cap < nrows && cap <= u32::MAX / 2 {
         cap *= 2;
     }
-    star_hash_table_bytes(nkeys, npay, kcls, pcls, is_period, cap, nrows, arena_cap, 0)
+    star_hash_table_bytes(StarHashTableBytesArgs {
+        nkeys,
+        npay,
+        kcls,
+        pcls,
+        is_period,
+        cap,
+        nrows,
+        arena_cap,
+        ht_cap: 0,
+    })
 }
 
 /// Planner estimate of hash-form bytes (`sift_star_table_est`).
@@ -198,17 +222,31 @@ pub fn star_table_est_calc(
     cap * (star_hash_slot_bytes(nkeys, npay, kcls, pcls, is_period) as f64) + arena + nrows * row_b
 }
 
+#[derive(Debug)]
+pub struct StarDenseEstCalcArgs<'a0, 'a1> {
+    pub dense_shape: bool,
+    pub npay: usize,
+    pub pcls: &'a0 [u32],
+    pub pwidth: &'a1 [u8],
+    pub budget: u64,
+    pub dense_max_limit: i64,
+    pub nrows: f64,
+    pub span: f64,
+    pub str_bytes: f64,
+}
 /// Planner estimate of dense-form bytes, or `-1.0` if ineligible (`sift_star_dense_est`).
 pub fn star_dense_est_calc(
-    dense_shape: bool,
-    npay: usize,
-    pcls: &[u32],
-    pwidth: &[u8],
-    budget: u64,
-    dense_max_limit: i64,
-    nrows: f64,
-    span: f64,
-    str_bytes: f64,
+    StarDenseEstCalcArgs {
+        dense_shape,
+        npay,
+        pcls,
+        pwidth,
+        budget,
+        dense_max_limit,
+        nrows,
+        span,
+        str_bytes,
+    }: StarDenseEstCalcArgs<'_, '_>,
 ) -> f64 {
     let cap = (span * 1.5).max(64.0);
     if !dense_shape
@@ -248,19 +286,32 @@ pub fn star_dense_cap_slots(
     }
 }
 
+pub(crate) struct StarDenseFitsHashArgs<'a0, 'a1, 'a2> {
+    pub(crate) nkeys: usize,
+    pub(crate) npay: usize,
+    pub(crate) kcls: &'a0 [u32],
+    pub(crate) pcls: &'a1 [u32],
+    pub(crate) pwidth: &'a2 [u8],
+    pub(crate) is_period: bool,
+    pub(crate) dense_span: u32,
+    pub(crate) est_rows: u32,
+    pub(crate) cap: u64,
+    pub(crate) nrows: u32,
+}
 /// Checks whether dense form with `cap` slots is compact relative to hash form.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn star_dense_fits_hash(
-    nkeys: usize,
-    npay: usize,
-    kcls: &[u32],
-    pcls: &[u32],
-    pwidth: &[u8],
-    is_period: bool,
-    dense_span: u32,
-    est_rows: u32,
-    cap: u64,
-    nrows: u32,
+    StarDenseFitsHashArgs {
+        nkeys,
+        npay,
+        kcls,
+        pcls,
+        pwidth,
+        is_period,
+        dense_span,
+        est_rows,
+        cap,
+        nrows,
+    }: StarDenseFitsHashArgs<'_, '_, '_>,
 ) -> bool {
     let dense = star_dense_bytes_calc(npay, pcls, pwidth, cap, 0);
     let est = nrows.max(est_rows);
@@ -280,29 +331,53 @@ pub struct DenseReservePlan {
     pub new_cap: u64,
 }
 
+#[derive(Debug)]
+pub struct StarDensePlanReserveArgs<'a0, 'a1, 'a2, 'a3> {
+    pub nkeys: usize,
+    pub npay: usize,
+    pub kcls: &'a0 [u32],
+    pub pcls: &'a1 [u32],
+    pub old_pwidth: &'a2 [u8],
+    pub new_pwidth: &'a3 [u8],
+    pub is_period: bool,
+    pub dense_span: u32,
+    pub est_rows: u32,
+    pub budget: u64,
+    pub dcap: u32,
+    pub dbase: i64,
+    pub nrows: u32,
+    pub hull_min: i64,
+    pub hull_max: i64,
+    pub arena_cap: u64,
+    pub grown_arena_cap: u64,
+    pub strs: u64,
+    pub k: i64,
+    pub cap_lim: u64,
+}
 /// Pure planning decision for `sift_star_dense_reserve`.
-#[allow(clippy::too_many_arguments)]
 pub fn star_dense_plan_reserve(
-    nkeys: usize,
-    npay: usize,
-    kcls: &[u32],
-    pcls: &[u32],
-    old_pwidth: &[u8],
-    new_pwidth: &[u8],
-    is_period: bool,
-    dense_span: u32,
-    est_rows: u32,
-    budget: u64,
-    dcap: u32,
-    dbase: i64,
-    nrows: u32,
-    hull_min: i64,
-    hull_max: i64,
-    arena_cap: u64,
-    grown_arena_cap: u64,
-    strs: u64,
-    k: i64,
-    cap_lim: u64,
+    StarDensePlanReserveArgs {
+        nkeys,
+        npay,
+        kcls,
+        pcls,
+        old_pwidth,
+        new_pwidth,
+        is_period,
+        dense_span,
+        est_rows,
+        budget,
+        dcap,
+        dbase,
+        nrows,
+        hull_min,
+        hull_max,
+        arena_cap,
+        grown_arena_cap,
+        strs,
+        k,
+        cap_lim,
+    }: StarDensePlanReserveArgs<'_, '_, '_, '_>,
 ) -> Option<DenseReservePlan> {
     let limit = budget.min(STAR_MAX_ALLOC_SIZE);
     let pay_grows = (0..npay).any(|c| new_pwidth[c] != old_pwidth[c]);
@@ -322,18 +397,18 @@ pub fn star_dense_plan_reserve(
         if cap < span || cap <= u64::from(dcap) {
             return None;
         }
-        if !star_dense_fits_hash(
+        if !star_dense_fits_hash(StarDenseFitsHashArgs {
             nkeys,
             npay,
             kcls,
             pcls,
-            new_pwidth,
+            pwidth: new_pwidth,
             is_period,
             dense_span,
             est_rows,
             cap,
-            nrows + 1,
-        ) {
+            nrows: nrows + 1,
+        }) {
             return None;
         }
         base = if dcap == 0 {
@@ -353,18 +428,18 @@ pub fn star_dense_plan_reserve(
     } else if pay_grows {
         let b = star_dense_bytes_calc(npay, pcls, new_pwidth, u64::from(dcap), grown_arena_cap);
         if b > limit
-            || !star_dense_fits_hash(
+            || !star_dense_fits_hash(StarDenseFitsHashArgs {
                 nkeys,
                 npay,
                 kcls,
                 pcls,
-                new_pwidth,
+                pwidth: new_pwidth,
                 is_period,
                 dense_span,
                 est_rows,
-                u64::from(dcap),
-                nrows + 1,
-            )
+                cap: u64::from(dcap),
+                nrows: nrows + 1,
+            })
         {
             return None;
         }

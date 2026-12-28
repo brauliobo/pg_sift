@@ -5,7 +5,8 @@ use crate::c::{
 use crate::f2::storage::common::{err_from_buf, scope_alloc};
 use crate::f2::storage::granule::part::write_abi::xid_is_normal;
 use crate::f2::storage::l0::ops::hot::{
-    lock_range_impl, sift_r3_l0_hot_refs, sift_r3_l0_lock_busy, sift_r3_l0_settle,
+    SiftR3L0HotRefsArgs, SiftR3L0SettleArgs, lock_range_impl, sift_r3_l0_hot_refs,
+    sift_r3_l0_lock_busy, sift_r3_l0_settle,
 };
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
 use crate::f2::storage::l0::ops::shard_dir::{
@@ -26,6 +27,7 @@ use crate::f2::storage::part::base::format_abi::{
 };
 pub(crate) use crate::storage::l0::ops::href::dir::href_chain_read_impl;
 pub use crate::storage::l0::ops::href::dir::{
+    SiftR3L0HrefAppendArgs, SiftR3L0HrefAppendDeletingArgs, SiftR3L0HrefSubmitArgs,
     sift_r3_l0_href_append, sift_r3_l0_href_append_deleting, sift_r3_l0_href_submit,
 };
 use core::ffi::{c_char, c_int, c_void};
@@ -50,6 +52,7 @@ pub const SIFT_L0_APPENDED: c_int = 0;
 pub const SIFT_L0_NO_ROOM: c_int = 1;
 pub const SIFT_L0_MOVED: c_int = 2;
 pub use crate::f2::storage::l0::ops::pg::slab::{
+    SiftR3L0hAppendChainTryArgs, SiftR3L0hAppendDeletingTryArgs, SiftR3L0hGcSubmitHrefTryArgs,
     sift_r3_l0h_append_chain_try, sift_r3_l0h_append_deleting_try, sift_r3_l0h_gc_submit_href_try,
     sift_r3_l0h_io_alloc_try, sift_r3_l0h_io_rdlock_try, sift_r3_l0h_io_rdunlock,
     sift_r3_l0h_io_rec_begin_try, sift_r3_l0h_io_rec_done_try, sift_r3_l0h_io_rec_page_try,

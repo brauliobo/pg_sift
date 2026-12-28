@@ -3,6 +3,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
+use sift_pg_base::zero::FromZeros;
 pub use sift_pg_table::types::{
     CEscModes, CFastBitmap, CFastIntent, CFastLayoutView, CFastProc, CPartEscEntry,
 };
@@ -41,10 +42,10 @@ unsafe fn store_loc_relaxed(p: *mut RelFileLocator, loc: RelFileLocator) {
     }
 }
 unsafe fn layout_view(s: *mut c_void) -> CFastLayoutView {
-    let mut v = core::mem::MaybeUninit::<CFastLayoutView>::zeroed();
+    let mut v: CFastLayoutView = FromZeros::new_zeroed();
     unsafe {
-        sift_fi_host_view(s, v.as_mut_ptr());
-        v.assume_init()
+        sift_fi_host_view(s, &raw mut v);
+        v
     }
 }
 #[inline]

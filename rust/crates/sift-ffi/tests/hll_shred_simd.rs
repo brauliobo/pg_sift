@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -111,7 +109,7 @@ pub extern "C" fn sift_host_hash_u32_ext(k: u32, seed: u64) -> u64 {
 
 fn init_cpu() {
     let cpu = sift_simd::detect_cpu();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: valid stack references.
     let st = unsafe { sift_rs_init(&cpu, &mut eb) };
     assert_eq!(st, SiftStatus::Ok);
@@ -127,8 +125,8 @@ fn hll_ffi_sparse_dense_merge_and_encode() {
     unsafe {
         sift_hll_init(a.as_mut_ptr(), ptr::null_mut());
         sift_hll_init(b.as_mut_ptr(), ptr::null_mut());
-        let a = a.assume_init_mut();
-        let b = b.assume_init_mut();
+        let a = &mut a;
+        let b = &mut b;
 
         assert_eq!(sift_hll_estimate(a), 0);
         for i in 0..5000i32 {

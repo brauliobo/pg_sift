@@ -375,7 +375,16 @@ pub fn compile_range_qual(
     } else {
         rr.2 as i64
     };
-    let ev = eval_range_bounds(is_date, empty, lo_inf, lo_inc, lv, hi_inf, hi_inc, hv);
+    let ev = eval_range_bounds(sift_scope_plan::window::EvalRangeBoundsArgs {
+        is_date,
+        empty,
+        lo_inf,
+        lo_inc,
+        lo_val: lv,
+        hi_inf,
+        hi_inc,
+        hi_val: hv,
+    });
     if !ev.ok {
         return Ok(false);
     }
@@ -529,17 +538,19 @@ pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError
             return Ok(false);
         }
         let vty = scope_pg::variable(arg, 1)?[0] as u32;
-        let Some((month_utc, month_zoned)) = classify_month_group(
-            nargs,
-            outer_is_date,
-            shifted,
-            fe.2 as u32,
-            vty,
-            cast_tz,
-            !iv_var.is_null(),
-            !pl.period_rel.is_null(),
-            grain,
-        ) else {
+        let Some((month_utc, month_zoned)) =
+            classify_month_group(sift_scope_plan::window::ClassifyMonthGroupArgs {
+                nargs,
+                outer_is_date,
+                shifted,
+                func_res_type: fe.2 as u32,
+                var_type: vty,
+                cast_tz,
+                has_iv_var: !iv_var.is_null(),
+                has_period_rel: !pl.period_rel.is_null(),
+                grain,
+            })
+        else {
             return Ok(false);
         };
         pl.month_expr = g;

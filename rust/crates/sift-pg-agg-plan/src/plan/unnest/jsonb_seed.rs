@@ -152,7 +152,7 @@ pub unsafe fn unnest_elem_seed_inner(
         } else {
             rte_column(p, rte, &mut key)? + 1
         };
-        let mut seed = CSiftAggXElem::zeroed();
+        let mut seed = CSiftAggXElem::zero();
         seed.r#fn = rte.r#fn;
         seed.attno = att;
         seed.r#type = if rte.r#fn == SAGG_E_UNNEST {
@@ -377,10 +377,10 @@ unsafe fn present_column(p: *mut c_void, out: &mut CSiftAggCol) -> Result<bool, 
             return Ok(false);
         }
         let mut at = 0usize;
-        while (at as c_int) < el.ncols && !el.col_kind[at] {
+        while (at as i32) < el.ncols && !el.col_kind[at] {
             at += 1;
         }
-        if at as c_int == el.ncols {
+        if at as i32 == el.ncols {
             if el.ncols as usize == SIFT_AGG_XELEM_COLS {
                 return Ok(false);
             }
@@ -395,7 +395,7 @@ unsafe fn present_column(p: *mut c_void, out: &mut CSiftAggCol) -> Result<bool, 
         col.attno = el.attno;
         col.typid = INT8OID;
         col.src = SAGG_SRC_ELEM;
-        col.slot = at as c_int;
+        col.slot = at as i32;
         *out = col;
         Ok(true)
     }

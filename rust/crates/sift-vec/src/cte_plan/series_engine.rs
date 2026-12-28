@@ -18,7 +18,7 @@ use crate::cte_plan::series::eval_series_numeric_p1;
 use crate::cte_plan::series::eval_series_ts_p1;
 use crate::cte_plan::series::series_distinct_vals_ok;
 use crate::cte_plan::series::simple_values_query_ok;
-use crate::cte_plan::series::values_inspect_finish;
+use crate::cte_plan::series::{ValuesInspectFinishArgs, values_inspect_finish};
 
 /// Module-local extension ops for `cte_read_series.c` (`op >= 300`).
 pub(crate) const SEXT_FIND_SRF: u32 = 300;
@@ -70,7 +70,6 @@ pub(crate) fn run_simple_values_query<H: PgAstHost>(
 /// Safe-Rust implementation of `eval_series_row`.
 ///
 /// Returns `(ok, nonempty, raises, multi, first, second)`.
-#[allow(clippy::type_complexity)]
 pub(crate) fn run_eval_series_row<H: PgAstHost>(
     h: &mut H,
     funcid: u32,
@@ -511,16 +510,16 @@ pub fn run_values_query_inspect<H: PgAstHost>(
         }
     }
     let counts: Vec<i32> = vals.iter().map(|v| v.len() as i32).collect();
-    Ok(values_inspect_finish(
-        series_fn != 0,
+    Ok(values_inspect_finish(ValuesInspectFinishArgs {
+        has_series: series_fn != 0,
         any_nonempty,
         all_quiet,
         multi_ok,
         allow_series,
         total_emitted,
-        &counts,
-        &is_srf,
-    ))
+        counts: &counts,
+        is_srf: &is_srf,
+    }))
 }
 
 fn fold_target_and_check_ref<H: PgAstHost>(

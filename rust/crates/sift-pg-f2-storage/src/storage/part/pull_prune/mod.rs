@@ -5,9 +5,9 @@ use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, CZone};
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::common::oom_err;
 use crate::f2::storage::part::prune::{
-    CF2TimeWin, sift_f2_entry_meets_time, sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted,
-    sift_f2_part_meets_time, sift_f2_part_overlaps, sift_f2_time_window, sift_f2_time_window_leaf,
-    sift_rs_f2_granule_spans, sift_rs_f2_key_set,
+    CF2TimeWin, SiftRsF2GranuleSpansArgs, sift_f2_entry_meets_time, sift_f2_entry_overlaps,
+    sift_f2_l0_bounds_wanted, sift_f2_part_meets_time, sift_f2_part_overlaps, sift_f2_time_window,
+    sift_f2_time_window_leaf, sift_rs_f2_granule_spans, sift_rs_f2_key_set,
 };
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use core::ffi::{c_int, c_void};
@@ -15,6 +15,7 @@ use core::{ptr, slice};
 use sift_abi::col::{SIFT_COL_CMP_IN, SIFT_COL_CMP_KEY_EXISTS};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 pub mod abi;
 use crate::f2::storage::abi::consts::{
     SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS,
@@ -35,14 +36,15 @@ use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_granule_filter_live_try, sift_f2d_skip_kind_is_bloom, sift_f2d_zone_verdict_try,
 };
 use crate::f2::storage::build::pruning_hooks::{
-    sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try, sift_f2d_pin_daymask_try,
-    sift_f2d_pin_exc_try, sift_f2d_pin_zones_try, sift_f2d_pred_sets_new, sift_f2d_prune_leaves,
-    sift_f2d_router_part_ngranules, sift_f2d_skip_open_try, sift_f2d_skip_probe_kind_try,
-    sift_f2d_skip_query_try,
+    SiftF2dSkipProbeKindTryArgs, sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try,
+    sift_f2d_pin_daymask_try, sift_f2d_pin_exc_try, sift_f2d_pin_zones_try, sift_f2d_pred_sets_new,
+    sift_f2d_prune_leaves, sift_f2d_router_part_ngranules, sift_f2d_skip_open_try,
+    sift_f2d_skip_probe_kind_try, sift_f2d_skip_query_try,
 };
 use crate::f2::storage::root::stor::{
-    sift_f2d_col_rel_schema, sift_f2d_f2_rel, sift_f2d_mask_and_gran,
-    sift_f2d_mf_read_col_delta_flags_try, sift_f2d_part_cfilt_try, sift_f2d_prune_exclude_part_try,
+    SiftF2dPartCfiltTryArgs, SiftF2dPruneExcludePartTryArgs, sift_f2d_col_rel_schema,
+    sift_f2d_f2_rel, sift_f2d_mask_and_gran, sift_f2d_mf_read_col_delta_flags_try,
+    sift_f2d_part_cfilt_try, sift_f2d_prune_exclude_part_try,
 };
 fn exc_names(exc: *const CVariantExcSummary, n: c_int, g: u32, leaf: c_int) -> bool {
     if exc.is_null() || n <= 0 {
@@ -168,7 +170,7 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
         }
         let index = prr.index;
         let tv: CSiftPartTailView = sift_pg_base::guard::host_out(
-            core::mem::zeroed::<CSiftPartTailView>(),
+            <CSiftPartTailView as FromZeros>::new_zeroed(),
             |output, eb| {
                 crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(
                     index,

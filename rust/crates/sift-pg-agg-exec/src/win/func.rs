@@ -21,6 +21,7 @@ use crate::win::stream_abi::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn f4_datum_wide(d: u64) -> f64 {
     f64::from(f32::from_bits(d as u32))
@@ -146,7 +147,7 @@ pub unsafe fn sift_agg_win_func_spec(
         pwt_pg_entry(|| {
             let fu = f as usize;
             let fs = (*s).win.funcs.add(fu);
-            *fs = core::mem::zeroed();
+            *fs = FromZeros::new_zeroed();
             *(*s).arg_slot.add(fu) = -1;
             *(*s).arg2_slot.add(fu) = -1;
             let wff = node_fields(9, wf)?;

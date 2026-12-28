@@ -167,20 +167,35 @@ pub const fn lat_ties_finalize(nkeys: usize, ngates: usize) -> (bool, bool) {
     }
 }
 
+#[derive(Debug)]
+pub struct LatNativeOrderArgs<'a0, 'a1, 'a2, 'a3> {
+    pub scan_kind: u8,
+    pub forward: bool,
+    pub nkeys: i32,
+    pub idx_has_sortop: bool,
+    pub idx_nkeycols: i32,
+    pub path_rows: f64,
+    pub tbm_max_entries: f64,
+    pub idx_keys: &'a0 [i32],
+    pub rev_sort: &'a1 [bool],
+    pub nulls_first: &'a2 [bool],
+    pub tie_attnos: &'a3 [i16],
+}
 /// Evaluates `entry_order` + `native_order` for an unordered `LIMIT 1` lateral sub-select.
-#[allow(clippy::too_many_arguments)]
 pub fn lat_native_order(
-    scan_kind: u8,
-    forward: bool,
-    nkeys: i32,
-    idx_has_sortop: bool,
-    idx_nkeycols: i32,
-    path_rows: f64,
-    tbm_max_entries: f64,
-    idx_keys: &[i32],
-    rev_sort: &[bool],
-    nulls_first: &[bool],
-    tie_attnos: &[i16],
+    LatNativeOrderArgs {
+        scan_kind,
+        forward,
+        nkeys,
+        idx_has_sortop,
+        idx_nkeycols,
+        path_rows,
+        tbm_max_entries,
+        idx_keys,
+        rev_sort,
+        nulls_first,
+        tie_attnos,
+    }: LatNativeOrderArgs<'_, '_, '_, '_>,
 ) -> u8 {
     let has_idx = match scan_kind {
         LAT_SCAN_INDEX => forward,
@@ -242,18 +257,32 @@ pub const fn lat_dim_strategy(
     LAT_STRAT_DISTINCT_HEAP
 }
 
+#[derive(Debug)]
+pub struct LatUnreadLeftArgs {
+    pub mode: i32,
+    pub is_subquery: bool,
+    pub has_offset: bool,
+    pub limit_is_one: bool,
+    pub has_baserestrict: bool,
+    pub needs_whole_row: bool,
+    pub any_visible_needed: bool,
+    pub joininfo_bad: bool,
+    pub sub_bad: bool,
+}
 /// Checks `unread_left` eligibility.
 #[inline]
 pub const fn lat_unread_left(
-    mode: i32,
-    is_subquery: bool,
-    has_offset: bool,
-    limit_is_one: bool,
-    has_baserestrict: bool,
-    needs_whole_row: bool,
-    any_visible_needed: bool,
-    joininfo_bad: bool,
-    sub_bad: bool,
+    LatUnreadLeftArgs {
+        mode,
+        is_subquery,
+        has_offset,
+        limit_is_one,
+        has_baserestrict,
+        needs_whole_row,
+        any_visible_needed,
+        joininfo_bad,
+        sub_bad,
+    }: LatUnreadLeftArgs,
 ) -> bool {
     mode == LAT_J_LEFT_EQUI
         && is_subquery
@@ -290,16 +319,29 @@ pub fn lat_skip_keyed(check_raise: bool, dim_rel_ok: bool, unkeyed_load: f64) ->
     !check_raise && dim_rel_ok && unkeyed_load <= 2.0
 }
 
+#[derive(Debug)]
+pub struct LatChooseDimArgs {
+    pub has_keyed: bool,
+    pub keyed_load: f64,
+    pub unkeyed_load: f64,
+    pub unkeyed_ok: bool,
+    pub check_raise: bool,
+    pub keyed_ok: bool,
+    pub keyed_raises: bool,
+    pub unkeyed_raises: bool,
+}
 /// Chooses between probed (`kld`) and unkeyed (`ld`) lateral dimension, applying raise fallbacks.
 pub fn lat_choose_dim(
-    has_keyed: bool,
-    keyed_load: f64,
-    unkeyed_load: f64,
-    unkeyed_ok: bool,
-    check_raise: bool,
-    keyed_ok: bool,
-    keyed_raises: bool,
-    unkeyed_raises: bool,
+    LatChooseDimArgs {
+        has_keyed,
+        keyed_load,
+        unkeyed_load,
+        unkeyed_ok,
+        check_raise,
+        keyed_ok,
+        keyed_raises,
+        unkeyed_raises,
+    }: LatChooseDimArgs,
 ) -> u8 {
     let mut probed = has_keyed && (keyed_load < unkeyed_load || !unkeyed_ok);
     if probed && check_raise && (!keyed_ok || keyed_raises) {

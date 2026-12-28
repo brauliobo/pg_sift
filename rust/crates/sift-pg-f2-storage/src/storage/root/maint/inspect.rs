@@ -13,7 +13,6 @@ use crate::f2::storage::root::tail::prims::{
 };
 use crate::guard::run_ffi;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -21,6 +20,7 @@ use sift_f2_wire::page::BLCKSZ;
 use sift_f2_wire::size_census::{Category, NAMES, chunk_category, page_category, section_category};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 const CAT_COUNT: usize = NAMES.len();
 use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_INLINE;
 const PAGE_PAYLOAD_BYTES: u64 = sift_f2_wire::page::SIFT_PAGE_PAYLOAD as u64;
@@ -50,6 +50,7 @@ pub(super) struct CInspRelInfo {
     pub(super) is_bm25: bool,
     pub(super) is_proj: bool,
 }
+sift_pg_base::from_zeros!(CInspRelInfo);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CInspSecInfo {
@@ -57,6 +58,7 @@ pub(super) struct CInspSecInfo {
     pub(super) flags: u16,
     pub(super) len: u64,
 }
+sift_pg_base::from_zeros!(CInspSecInfo);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CInspScopeLens {
@@ -70,6 +72,7 @@ pub(super) struct CInspScopeLens {
     pub(super) topk: u64,
     pub(super) monthmap: u64,
 }
+sift_pg_base::from_zeros!(CInspScopeLens);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CInspFastMeta {
@@ -78,6 +81,7 @@ pub(super) struct CInspFastMeta {
     pub(super) nblocks: u32,
     pub(super) free_blocks: u64,
 }
+sift_pg_base::from_zeros!(CInspFastMeta);
 use crate::f2::storage::abi::granule::CChunkRef;
 struct Census {
     bytes: [u64; CAT_COUNT],
@@ -114,10 +118,10 @@ use super::prims::{
     sift_f2s3_insp_part_sec, sift_f2s3_insp_scope_lens_try, sift_f2s3_insp_shrink_detail_try,
 };
 pub(crate) fn sift_f2s3_insp_chunk_cat_rs(enc: u16) -> c_int {
-    chunk_category(enc) as c_int
+    chunk_category(enc) as i32
 }
 pub(crate) fn sift_f2s3_insp_page_cat_rs(ptype: u16) -> c_int {
-    page_category(ptype) as c_int
+    page_category(ptype) as i32
 }
 pub(crate) fn sift_f2s3_insp_cat_name_rs(k: c_int) -> *const c_char {
     usize::try_from(k)
@@ -204,7 +208,7 @@ unsafe fn scope_bytes(
     c: &mut Census,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut sl: CInspScopeLens = zeroed();
+        let mut sl: CInspScopeLens = FromZeros::new_zeroed();
         (sift_f2s3_insp_scope_lens_try(rel, part, &mut sl))?;
         if !sl.has_cow {
             c.bytes[Category::ScopeEntityMonth as usize] += sl.em_len;
@@ -248,7 +252,7 @@ unsafe fn stream_bytes(
         let mut counted = 0u64;
         let mut eb = SiftErrBuf::default();
         for i in 0..nsec {
-            let mut s: CInspSecInfo = zeroed();
+            let mut s: CInspSecInfo = FromZeros::new_zeroed();
             sift_f2s3_insp_part_sec(part, i, &mut s);
             let mut got = s.len;
             if s.tag == SEC_GRANULES {
@@ -263,7 +267,7 @@ unsafe fn stream_bytes(
                         rel,
                         part,
                         leaf_ptr,
-                        c.leaf.len() as c_int,
+                        c.leaf.len() as i32,
                         c.bytes.as_mut_ptr(),
                         &mut cov,
                         &mut eb,
@@ -352,7 +356,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
             return Ok((0, 0));
         }
         let (rel, mut guarded) = (info.rel, false);
-        let mut fm: CInspFastMeta = zeroed();
+        let mut fm: CInspFastMeta = FromZeros::new_zeroed();
         let mut eb = SiftErrBuf::default();
         sift_f2s3_insp_begin_census_try(rel, info.is_derived, &mut guarded, &mut fm)?;
         let mut all_ents = ptr::null_mut();
@@ -378,7 +382,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                 }
                 dctx.pages
             } else {
-                let mut mr: CSiftManifestRead = zeroed();
+                let mut mr: CSiftManifestRead = FromZeros::new_zeroed();
                 check_eb(
                     sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb),
                     &eb,
@@ -499,7 +503,7 @@ fn with_insp_rel<T: Default>(
         pg_global::call_out(T::default(), |out, eb| {
             run_ffi(eb, || {
                 let mut handle = [0u8; 128];
-                let mut info: CInspRelInfo = zeroed();
+                let mut info: CInspRelInfo = FromZeros::new_zeroed();
                 let mut ceb = SiftErrBuf::default();
                 check_eb(
                     sift_f2s3_insp_open_try(
@@ -560,7 +564,7 @@ pub unsafe extern "C" fn sift_f2s3_inspect_sections_rs(
                     fcinfo,
                     info.rel,
                     leaf_ptr,
-                    nleaf as c_int,
+                    nleaf as i32,
                     c.bytes.as_ptr(),
                     ceb,
                 ),

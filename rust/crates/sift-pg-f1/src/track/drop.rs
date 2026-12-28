@@ -33,15 +33,15 @@ struct SyncDrop(UnsafeCell<DropState>);
 unsafe impl Sync for SyncDrop {}
 static DROP_ST: SyncDrop = SyncDrop(UnsafeCell::new(DropState::new()));
 use super::transaction_hooks::{
-    sift_r3_drop_ask_orphans, sift_r3_drop_cci, sift_r3_drop_clean_heap_orphans,
-    sift_r3_drop_cond_lock_delete, sift_r3_drop_convert_impl, sift_r3_drop_delete_trigger,
-    sift_r3_drop_finish_concurrent, sift_r3_drop_finish_keystore, sift_r3_drop_init_callbacks,
-    sift_r3_drop_list_orphans, sift_r3_drop_on_dropping, sift_r3_drop_rel_exists,
-    sift_r3_drop_stmt_start_ts, sift_r3_drop_test_gate_and_mutant, sift_r3_drop_top_xid,
-    sift_r3_drop_top_xid_if_any, sift_r3_drop_track_func, sift_r3_drop_worker_check_done,
-    sift_r3_drop_worker_drop_one, sift_r3_drop_worker_enter, sift_r3_drop_worker_leave,
-    sift_r3_drop_worker_list_orphans_tx, sift_r3_drop_worker_nap, sift_r3_drop_worker_take_work,
-    sift_r3_drop_worker_wait_xids, sift_r3_drop_xact_is_pre_end,
+    SiftR3DropWorkerTakeWorkArgs, sift_r3_drop_ask_orphans, sift_r3_drop_cci,
+    sift_r3_drop_clean_heap_orphans, sift_r3_drop_cond_lock_delete, sift_r3_drop_convert_impl,
+    sift_r3_drop_delete_trigger, sift_r3_drop_finish_concurrent, sift_r3_drop_finish_keystore,
+    sift_r3_drop_init_callbacks, sift_r3_drop_list_orphans, sift_r3_drop_on_dropping,
+    sift_r3_drop_rel_exists, sift_r3_drop_stmt_start_ts, sift_r3_drop_test_gate_and_mutant,
+    sift_r3_drop_top_xid, sift_r3_drop_top_xid_if_any, sift_r3_drop_track_func,
+    sift_r3_drop_worker_check_done, sift_r3_drop_worker_drop_one, sift_r3_drop_worker_enter,
+    sift_r3_drop_worker_leave, sift_r3_drop_worker_list_orphans_tx, sift_r3_drop_worker_nap,
+    sift_r3_drop_worker_take_work, sift_r3_drop_worker_wait_xids, sift_r3_drop_xact_is_pre_end,
 };
 use crate::pg::externs::sift_catalog_write_ok;
 pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
@@ -73,7 +73,7 @@ pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
                 heapoid,
                 funcoid,
                 oids.as_ptr(),
-                oids.len() as c_int,
+                oids.len() as i32,
                 output,
                 err,
             )
@@ -247,16 +247,16 @@ pub unsafe fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> 
                 if !slot.is_null() {
                     let mut take_n: c_int = 0;
                     let mut new_work = false;
-                    sift_r3_drop_worker_take_work(
-                        slot,
+                    sift_r3_drop_worker_take_work(SiftR3DropWorkerTakeWorkArgs {
+                        slot_p: slot,
                         first,
-                        &mut last_seq,
-                        &mut seen_seq,
-                        pending.as_mut_ptr().add(npending),
-                        (pending.len() - npending) as c_int,
-                        &mut take_n,
-                        &mut new_work,
-                    );
+                        last_seq: &mut last_seq,
+                        seen_seq: &mut seen_seq,
+                        out_xids: pending.as_mut_ptr().add(npending),
+                        max_xids: (pending.len() - npending) as i32,
+                        out_nxids: &mut take_n,
+                        out_new_work: &mut new_work,
+                    });
                     npending += take_n.max(0) as usize;
                     first = false;
                     if new_work {
@@ -267,7 +267,7 @@ pub unsafe fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> 
                 if npending > 0 {
                     sift_pg_base::host_result!(sift_r3_drop_worker_wait_xids(
                         pending.as_ptr(),
-                        npending as c_int
+                        npending as i32
                     ))?;
                     npending = 0;
                     nap_ms = ORPHAN_NAP_START_MS;

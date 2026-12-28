@@ -13,6 +13,7 @@ use core::ptr;
 use sift_abi::align::align8;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
 fn sbdocs_start(e: &CSBDocs, page: usize) -> u32 {
@@ -67,7 +68,7 @@ unsafe fn sbdocs_mark_dead(
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut legacy = core::mem::zeroed::<SiftGrp>();
+        let mut legacy = <SiftGrp as FromZeros>::new_zeroed();
         let g = seg_live_rows_rs(seg, sb, &raw mut legacy, err)?;
         let mut row = if g.is_null() { ptr::null() } else { (*g).off };
         let gw = if g.is_null() { 0 } else { (*g).w as usize };
@@ -125,7 +126,7 @@ unsafe fn sbdocs_build(
 ) -> Result<*mut CSBDocs, SiftStatus> {
     unsafe {
         let seg = &mut *dc.seg;
-        let mut ch = core::mem::zeroed::<CSiftDocChunk>();
+        let mut ch = <CSiftDocChunk as FromZeros>::new_zeroed();
         if !seg_docs_rs(seg, sb, &mut ch, err)? {
             return Err(seg_corrupt(
                 seg,
@@ -137,7 +138,7 @@ unsafe fn sbdocs_build(
         ch.dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
         let dm = &*indexed_rs(seg, &ch, err)?;
         let bits = dl_code_bits(dm.dlcode);
-        let mut slots = core::mem::zeroed::<CSBDocSlots>();
+        let mut slots = <CSBDocSlots as FromZeros>::new_zeroed();
         let total = sbdocs_layout(dm, bits, &mut slots);
         let dllen = ((total as usize) * bits) / 8;
         let deadlen = if ch.dirty {

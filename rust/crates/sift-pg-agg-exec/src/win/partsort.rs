@@ -45,6 +45,7 @@ pub struct CSiftWinPsSpec {
     pub max_bytes: u64,
     pub keep: u64,
 }
+sift_pg_base::from_zeros!(CSiftWinPsSpec);
 /// C-ABI mirror of `SiftWinSpillOut` (size 4120).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -66,6 +67,7 @@ pub struct CSiftAggBatch {
     pub tag: *const u64,
     pub raises: *const *const u64,
 }
+sift_pg_base::from_zeros!(CSiftAggBatch);
 pub trait BatchAbi {
     type Callback<F: Copy + core::fmt::Debug>: Copy + core::fmt::Debug;
     type Datum;

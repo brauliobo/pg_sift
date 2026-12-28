@@ -107,7 +107,7 @@ fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
                     rebuilt = ord.len() as u64;
                 }
                 if !ord.is_empty() {
-                    host_result!(ref_fetch_try(r, ord.as_ptr(), ord.len() as c_int))?;
+                    host_result!(ref_fetch_try(r, ord.as_ptr(), ord.len() as i32))?;
                 }
                 Ok(())
             })();

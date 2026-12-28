@@ -11,7 +11,7 @@ use crate::plan::consts::{
 use crate::plan::unnest::elements::{array_test_array_inner, array_test_call_inner};
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    MakeOpclauseArgs, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, func_args, get_commutator, get_opcode, jb_iter_init,
     jb_iter_next, lappend, list_nth, make_const, make_opclause, node_inspect, pg_copy,
     strip_relabel,
@@ -236,16 +236,16 @@ fn json_field(doc: *const c_void, key_text: *mut c_void) -> Result<*mut c_void, 
         false,
         false,
     )?;
-    make_opclause(
+    make_opclause(MakeOpclauseArgs {
         opno,
-        JSONBOID,
-        false,
-        pg_copy(doc)?,
-        kc,
-        0,
-        DEFAULT_COLLATION_OID,
-        true,
-    )
+        resulttype: JSONBOID,
+        retset: false,
+        left: pg_copy(doc)?,
+        right: kc,
+        opcollid: 0,
+        inputcollid: DEFAULT_COLLATION_OID,
+        set_funcid: true,
+    })
 }
 pub fn unnest_path_array_inner(e: *const c_void, table: bool) -> Result<*const c_void, SiftError> {
     if !unnest_path_call_inner(e, table)? {
@@ -335,7 +335,16 @@ fn member_contains(
     vr.arg0 = val_jbv;
     let jb_d = vr.execute()?.u64s[0];
     let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
-    make_opclause(opno, BOOLOID, false, json_field(doc, kt)?, rhs, 0, 0, true)
+    make_opclause(MakeOpclauseArgs {
+        opno,
+        resulttype: BOOLOID,
+        retset: false,
+        left: json_field(doc, kt)?,
+        right: rhs,
+        opcollid: 0,
+        inputcollid: 0,
+        set_funcid: true,
+    })
 }
 pub fn unnest_path_members_inner(
     clause: *const c_void,
@@ -413,7 +422,16 @@ pub fn unnest_path_members_inner(
             vr.arg0 = oe.arg0;
             let jb_d = vr.execute()?.u64s[0];
             let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
-            make_opclause(opno, BOOLOID, false, pg_copy(doc)?, rhs, 0, 0, true)?
+            make_opclause(MakeOpclauseArgs {
+                opno,
+                resulttype: BOOLOID,
+                retset: false,
+                left: pg_copy(doc)?,
+                right: rhs,
+                opcollid: 0,
+                inputcollid: 0,
+                set_funcid: true,
+            })?
         };
     }
     Ok(tests)

@@ -1,4 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 pub(crate) use crate::host::sift_r3_host_maint_ring;
 use crate::manifest::pg_io::CSiftXlog;
 use core::ffi::{c_char, c_int, c_void};
@@ -123,7 +122,6 @@ sift_pg_base::pg_leaf!(PeekAppendCount, sift_peek_pg_append_count, read() -> (),
 sift_pg_base::pg_leaf!(PeekLimit, sift_peek_pg_limit, read() -> (), out i1: i64, in i0: i64, in i2: i64);
 sift_pg_base::pg_leaf!(PeekReport, sift_peek_pg_report, read() -> (), in n0: u32, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut c_void);
 sift_pg_base::pg_leaf!(PeekPhaseLog, sift_peek_pg_phase_log, read() -> (), in b0: bool);
-#[allow(clashing_extern_declarations)]
 unsafe extern "C" {
     /* `core_f2_pg_rt.c` runtime leaves */
     pub fn sift_cf2_rt_swept_cache_register();

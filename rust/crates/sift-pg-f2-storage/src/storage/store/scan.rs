@@ -32,13 +32,14 @@ use crate::host::{
     sift_col_delta_scan_set_attnums, sift_col_delta_scan_set_tail, sift_col_delta_scan_set_view,
 };
 use crate::storage::store::pg::{
-    pg_errctx_pop, pg_errctx_push, pg_exc_blocks_pred, pg_invoke_sink, pg_list_ptrs,
-    pg_pin_ensure_read_page, pg_pin_exc, pg_pin_open_and_attach, pg_pin_zones,
+    PgExcBlocksPredArgs, pg_errctx_pop, pg_errctx_push, pg_exc_blocks_pred, pg_invoke_sink,
+    pg_list_ptrs, pg_pin_ensure_read_page, pg_pin_exc, pg_pin_open_and_attach, pg_pin_zones,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" fn scan_part_match_cb(e: *const CSiftPartitionEntry, arg: *mut c_void) -> bool {
     let s = arg.cast::<CSiftStoreScan>();
     unsafe { sift_f2_entry_overlaps(e.cast(), (*s).ks.as_ptr().cast()) }
@@ -193,7 +194,7 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
                 let is_nan = !oref.nan_leaves.is_null() && *oref.nan_leaves.add(leaf);
                 if *(*s).want.add(leaf) && !is_nan && cd.parent < 0 && cd.kind != SIFT_COLK_GROUP {
                     let idx = (*s).ncheck as usize;
-                    (*s).check_cols.add(idx).write(leaf as c_int);
+                    (*s).check_cols.add(idx).write(leaf as i32);
                     (*s).ncheck += 1;
                 }
             }
@@ -261,8 +262,8 @@ fn morsel_part(
             part_release_pin(m.part);
         }
         if !m.have_px || m.e.part_id != refp.part_id {
-            let mut tv = MaybeUninit::<CSiftPartTailView>::zeroed();
-            let mut pe = MaybeUninit::<CSiftPartitionEntry>::zeroed();
+            let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
+            let mut pe: CSiftPartitionEntry = FromZeros::new_zeroed();
             let (cd_buf, cd_off) = if refp.cd_view_off != 0 {
                 if !m.view.is_null() {
                     (m.view.cast_mut().cast(), refp.cd_view_off)
@@ -287,14 +288,14 @@ fn morsel_part(
             };
             super::op_dispatch_scan::parallel_entry(
                 core::ptr::from_ref(refp).cast_mut().cast(),
-                tv.as_mut_ptr().cast(),
+                (&raw mut tv).cast(),
                 cd_buf,
-                pe.as_mut_ptr().cast(),
+                (&raw mut pe).cast(),
                 u64::from(cd_off),
             )?;
             super::op_dispatch_scan::release_pending(m.px, (*s).staged_px.cast_mut())?;
-            m.e = pe.assume_init();
-            let tv_val = tv.assume_init();
+            m.e = pe;
+            let tv_val = tv;
             sift_col_delta_scan_set_tail(
                 (*s).delta.cast(),
                 (&raw const m.e).cast(),
@@ -403,7 +404,16 @@ pub unsafe fn sift_f2_store_zones_exclude(
                     continue;
                 }
                 let cdef = (*(*store).schema).cols.add(col as usize);
-                let exc_blk = pg_exc_blocks_pred(rel, pin, cdef.cast(), pr, exc, nexc, g, leaf)?;
+                let exc_blk = pg_exc_blocks_pred(PgExcBlocksPredArgs {
+                    rel,
+                    pin,
+                    cdef: cdef.cast(),
+                    pred: pr,
+                    exc,
+                    nexc,
+                    g,
+                    leaf,
+                })?;
                 let pset = if psets.is_null() {
                     ptr::null_mut()
                 } else {
@@ -575,7 +585,7 @@ pub unsafe extern "C" fn sift_f2_store_morsel_stream(
 pub unsafe extern "C" fn sift_f2_store_scan_morsel_begin(s: *mut CSiftStoreScan, view: *const u64) {
     unsafe {
         run_store(ptr::null_mut(), (), || {
-            let (cnt, tids) = (*view as c_int, view.add(1));
+            let (cnt, tids) = (*view as i32, view.add(1));
             let si_index = super::op_dispatch_scan::staged_index(tids.cast_mut().cast(), cnt)?;
             let m = pg_alloc0((*s).cx, size_of::<CMorselPart>())?.cast::<CMorselPart>();
             (*m).view = view;

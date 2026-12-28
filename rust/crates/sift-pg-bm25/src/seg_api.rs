@@ -9,7 +9,8 @@ use crate::segment::{
     sift_rs_r3_seg_sb_dirty,
 };
 use crate::writer::{
-    CSiftSegmentWriter, sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_adopt_fst,
+    CSiftSegmentWriter, SiftRsR3SegwAddDocsAttrsArgs, SiftRsR3SegwBeginArgs,
+    SiftRsR3SegwBeginRangeArgs, sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_adopt_fst,
     sift_rs_r3_segw_adopt_range, sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin,
     sift_rs_r3_segw_begin_range, sift_rs_r3_segw_begin_term, sift_rs_r3_segw_captured_attrs,
     sift_rs_r3_segw_end_term, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish,
@@ -31,7 +32,16 @@ pub unsafe extern "C" fn sift_segw_begin(
     let mut w = ptr::null_mut();
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_segw_begin(wt, seg_gen, ref_p, mcxt, positions, budget, &mut w, eb)
+            sift_rs_r3_segw_begin(SiftRsR3SegwBeginArgs {
+                wt,
+                seg_gen,
+                rf: ref_p,
+                mcxt,
+                positions,
+                budget,
+                out_w: &mut w,
+                err: eb,
+            })
         })
     };
     w
@@ -55,7 +65,18 @@ pub unsafe fn sift_segw_add_docs_attrs(
     n: c_int,
 ) {
     unsafe {
-        checked_call(|eb| sift_rs_r3_segw_add_docs_attrs(w, keys, dl, fdl, values, nulls, n, eb))
+        checked_call(|eb| {
+            sift_rs_r3_segw_add_docs_attrs(SiftRsR3SegwAddDocsAttrsArgs {
+                w,
+                keys,
+                dl,
+                fdl,
+                values,
+                nulls,
+                n,
+                err: eb,
+            })
+        })
     };
 }
 pub unsafe extern "C" fn sift_segw_add_docs(
@@ -94,17 +115,17 @@ pub unsafe fn sift_segw_begin_range(
     let mut w = ptr::null_mut();
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_segw_begin_range(
+            sift_rs_r3_segw_begin_range(SiftRsR3SegwBeginRangeArgs {
                 post,
                 ent,
-                None,
-                ptr::null_mut(),
-                ref_p,
+                emit: None,
+                emit_arg: ptr::null_mut(),
+                rf: ref_p,
                 mcxt,
                 f21,
-                &mut w,
-                eb,
-            )
+                out_w: &mut w,
+                err: eb,
+            })
         })
     };
     w
@@ -120,17 +141,17 @@ pub unsafe fn sift_segw_begin_emit(
     let mut w = ptr::null_mut();
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_segw_begin_range(
-                sw,
-                ptr::null_mut(),
+            sift_rs_r3_segw_begin_range(SiftRsR3SegwBeginRangeArgs {
+                post: sw,
+                ent: ptr::null_mut(),
                 emit,
-                arg,
-                ref_p,
+                emit_arg: arg,
+                rf: ref_p,
                 mcxt,
                 f21,
-                &mut w,
-                eb,
-            )
+                out_w: &mut w,
+                err: eb,
+            })
         })
     };
     w

@@ -6,17 +6,32 @@ use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CByteRange;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::GranuleDescC;
+use sift_pg_base::zero::FromZeros;
+pub(super) struct SiftF2s3MaintGranMetaTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub(super) rel: *mut HostRel,
+    pub(super) part: *const CSiftPart,
+    pub(super) ng_out: &'a0 mut u32,
+    pub(super) ncols_out: &'a1 mut u32,
+    pub(super) part_gen_out: &'a2 mut u64,
+    pub(super) has_sec_out: &'a3 mut bool,
+    pub(super) sec_off_out: &'a4 mut u64,
+    pub(super) sec_len_out: &'a5 mut u64,
+    pub(super) gdir_out: &'a6 mut *mut GranuleDescC,
+    pub(super) err: &'a7 mut SiftErrBuf,
+}
 pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    ng_out: &mut u32,
-    ncols_out: &mut u32,
-    part_gen_out: &mut u64,
-    has_sec_out: &mut bool,
-    sec_off_out: &mut u64,
-    sec_len_out: &mut u64,
-    gdir_out: &mut *mut GranuleDescC,
-    err: &mut SiftErrBuf,
+    SiftF2s3MaintGranMetaTryArgs {
+        rel,
+        part,
+        ng_out,
+        ncols_out,
+        part_gen_out,
+        has_sec_out,
+        sec_off_out,
+        sec_len_out,
+        gdir_out,
+        err,
+    }: SiftF2s3MaintGranMetaTryArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -180,7 +195,7 @@ pub(super) unsafe fn sift_f2s3_pack_item_len_try(
             *len_out = 0;
             return SiftStatus::Ok;
         }
-        let mut item: crate::f2::storage::abi::base::CPackItem = core::mem::zeroed();
+        let mut item: crate::f2::storage::abi::base::CPackItem = FromZeros::new_zeroed();
         let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::part::packed::sift_rs_pack_item(rel, d.cast(), part_id, &mut item)
         });

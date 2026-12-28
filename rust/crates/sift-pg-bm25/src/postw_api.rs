@@ -1,8 +1,8 @@
 use super::SiftTermInfo;
 use super::postw_driver::{
-    RsPostw, SiftPostwHostOps, sift_rs_pw_add, sift_rs_pw_add_source, sift_rs_pw_drop,
-    sift_rs_pw_end_term, sift_rs_pw_end_term_mem, sift_rs_pw_new, sift_rs_pw_set_field,
-    sift_rs_pw_set_opt,
+    RsPostw, SiftPostwHostOps, SiftRsPwAddArgs, sift_rs_pw_add, sift_rs_pw_add_source,
+    sift_rs_pw_drop, sift_rs_pw_end_term, sift_rs_pw_end_term_mem, sift_rs_pw_new,
+    sift_rs_pw_set_field, sift_rs_pw_set_opt,
 };
 use crate::dispatch::io::{
     pg_blob_max, seg_spool_pool, seg_sw_tell, seg_sw_write, seg_sw_write_spool,
@@ -92,7 +92,6 @@ unsafe extern "C" fn pw_sw_write_spool(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn pw_spool_init(
     c: *mut c_void,
     pool_budget: usize,
@@ -397,42 +396,67 @@ unsafe fn postw_mem_alloc_cb(arg: *mut c_void, len: usize) -> *mut u8 {
         blob
     }
 }
+pub(crate) struct PostwAddStatusArgs {
+    pub(crate) w: *mut CSiftPostingWriter,
+    pub(crate) keys: *const u64,
+    pub(crate) tf: *const u8,
+    pub(crate) dl: *const u16,
+    pub(crate) n: c_int,
+    pub(crate) pos: *const u8,
+    pub(crate) poslen: *const u32,
+    pub(crate) eb: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn postw_add_status(
-    w: *mut CSiftPostingWriter,
-    keys: *const u64,
-    tf: *const u8,
-    dl: *const u16,
-    n: c_int,
-    pos: *const u8,
-    poslen: *const u32,
-    eb: *mut SiftErrBuf,
+    PostwAddStatusArgs {
+        w,
+        keys,
+        tf,
+        dl,
+        n,
+        pos,
+        poslen,
+        eb,
+    }: PostwAddStatusArgs,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
-            sift_rs_pw_add(
-                (*w).rs,
-                w.cast::<c_void>(),
-                &POSTW_HOST_OPS,
-                opt_slice(keys, n.max(0) as usize),
-                opt_slice(tf, n.max(0) as usize),
-                opt_slice(dl, n.max(0) as usize),
+            sift_rs_pw_add(SiftRsPwAddArgs {
+                w: (*w).rs,
+                ctx: w.cast::<c_void>(),
+                ops: &POSTW_HOST_OPS,
+                keys: opt_slice(keys, n.max(0) as usize),
+                tf: opt_slice(tf, n.max(0) as usize),
+                dl: opt_slice(dl, n.max(0) as usize),
                 n,
                 pos,
                 poslen,
-            )
+            })
         })
     }
 }
+pub(crate) struct PostwAddSourceStatusArgs<'a0> {
+    pub(crate) w: *mut CSiftPostingWriter,
+    pub(crate) key: u64,
+    pub(crate) tf: u8,
+    pub(crate) dl: u16,
+    pub(crate) prefix: *const u8,
+    pub(crate) len: usize,
+    pub(crate) read: Option<unsafe extern "C" fn(*mut c_void, *mut u8, usize) -> usize>,
+    pub(crate) arg: *mut sift_pg_base::abi::engine::CStreamWriter,
+    pub(crate) eb: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn postw_add_source_status(
-    w: *mut CSiftPostingWriter,
-    key: u64,
-    tf: u8,
-    dl: u16,
-    prefix: *const u8,
-    len: usize,
-    read: Option<unsafe extern "C" fn(*mut c_void, *mut u8, usize) -> usize>,
-    arg: *mut sift_pg_base::abi::engine::CStreamWriter,
-    eb: &mut SiftErrBuf,
+    PostwAddSourceStatusArgs {
+        w,
+        key,
+        tf,
+        dl,
+        prefix,
+        len,
+        read,
+        arg,
+        eb,
+    }: PostwAddSourceStatusArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         (*w).pos_cb = read;
@@ -592,7 +616,18 @@ pub unsafe extern "C" fn sift_postw_add(
     poslen: *const u32,
 ) {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { postw_add_status(w, keys, tf, dl, n, pos, poslen, &mut eb) };
+    let st = unsafe {
+        postw_add_status(PostwAddStatusArgs {
+            w,
+            keys,
+            tf,
+            dl,
+            n,
+            pos,
+            poslen,
+            eb: &mut eb,
+        })
+    };
     pw_check(st, &eb);
 }
 pub unsafe extern "C" fn sift_postw_end_term_mem(

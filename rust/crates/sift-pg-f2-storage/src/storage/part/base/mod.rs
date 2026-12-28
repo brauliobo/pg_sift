@@ -240,16 +240,28 @@ pub(crate) unsafe fn sift_r3_part_blocked_dir_open_try(
         })
     }
 }
+pub(crate) struct SiftR3PartBlockedDecompAllTryArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part: *const sift_pg_col::host::types::CSiftPart,
+    pub(crate) sec: *const CSecDirEntry,
+    pub(crate) dir: *mut c_void,
+    pub(crate) cx: *mut c_void,
+    pub(crate) len_out: &'a0 mut u64,
+    pub(crate) out: *mut *const c_char,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    dir: *mut c_void,
-    cx: *mut c_void,
-    len_out: &mut u64,
-    out: *mut *const c_char,
-    err: &mut SiftErrBuf,
+    SiftR3PartBlockedDecompAllTryArgs {
+        rel,
+        part,
+        sec,
+        dir,
+        cx,
+        len_out,
+        out,
+        err,
+    }: SiftR3PartBlockedDecompAllTryArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -265,16 +277,28 @@ pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
         })
     }
 }
+pub(crate) struct SiftR3PartDecompSectionTryArgs<'a0, 'a1> {
+    pub(crate) _rel: *mut c_void,
+    pub(crate) _part: *const sift_pg_col::host::types::CSiftPart,
+    pub(crate) sec: *const CSecDirEntry,
+    pub(crate) stored: *const c_char,
+    pub(crate) cx: *mut c_void,
+    pub(crate) len_out: &'a0 mut u64,
+    pub(crate) out: *mut *const c_char,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn sift_r3_part_decomp_section_try(
-    _rel: *mut c_void,
-    _part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    stored: *const c_char,
-    cx: *mut c_void,
-    len_out: &mut u64,
-    out: *mut *const c_char,
-    err: &mut SiftErrBuf,
+    SiftR3PartDecompSectionTryArgs {
+        _rel,
+        _part,
+        sec,
+        stored,
+        cx,
+        len_out,
+        out,
+        err,
+    }: SiftR3PartDecompSectionTryArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -305,10 +329,10 @@ pub(crate) unsafe fn sift_r3_part_decomp_prefix_try(
     }
 }
 pub use crate::f2::storage::root::stor::{
-    sift_r3_part_ios_exec_slices_try, sift_r3_part_read_page_cached_try,
-    sift_r3_part_read_single_req_try, sift_r3_part_read_streamed_try,
-    sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream,
-    sift_r3_wide_read_block_try,
+    SiftR3PartIosExecSlicesTryArgs, SiftR3WideReadBlockTryArgs, sift_r3_part_ios_exec_slices_try,
+    sift_r3_part_read_page_cached_try, sift_r3_part_read_single_req_try,
+    sift_r3_part_read_streamed_try, sift_r3_wide_colz_require_try, sift_r3_wide_note_disk,
+    sift_r3_wide_note_stream, sift_r3_wide_read_block_try,
 };
 sift_pg_base::ptr_field_accessors! { val;
     pub(crate) fn part_secdir(p: *const sift_pg_col::host::types::CSiftPart) -> *const CSecDirEntry = @112;

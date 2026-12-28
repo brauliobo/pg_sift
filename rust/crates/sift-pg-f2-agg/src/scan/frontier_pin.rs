@@ -1,6 +1,8 @@
 use super::layout::ScanState;
 use crate::common::{err_failed, err_status};
-use crate::leaf::pg::{sift_f2as_pg_frontier_scan_span, sift_f2as_pg_pin_aux};
+use crate::leaf::pg::{
+    SiftF2asPgFrontierScanSpanArgs, sift_f2as_pg_frontier_scan_span, sift_f2as_pg_pin_aux,
+};
 use crate::scan::frontier::{frontier_bound, frontier_note_pruned, zone_ordered_range};
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -9,17 +11,31 @@ use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema as SiftColSchema,
 use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
+pub(crate) struct SiftR3RsScanPinnedFrontierArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) s: *mut sift_abi::HostF2Scan,
+    pub(crate) schema: *const SiftColSchema,
+    pub(crate) pin: *mut c_void,
+    pub(crate) pp: *const c_void,
+    pub(crate) spans: *const c_void,
+    pub(crate) nspans: c_int,
+    pub(crate) px: *const sift_abi::HostPendingIndex,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
-    rel: *mut HostRel,
-    s: *mut sift_abi::HostF2Scan,
-    schema: *const SiftColSchema,
-    pin: *mut c_void,
-    pp: *const c_void,
-    spans: *const c_void,
-    nspans: c_int,
-    px: *const sift_abi::HostPendingIndex,
-    snap: *mut sift_abi::HostSnap,
-    err: &mut SiftErrBuf,
+    SiftR3RsScanPinnedFrontierArgs {
+        rel,
+        s,
+        schema,
+        pin,
+        pp,
+        spans,
+        nspans,
+        px,
+        snap,
+        err,
+    }: SiftR3RsScanPinnedFrontierArgs<'_>,
 ) -> SiftStatus {
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     unsafe {
@@ -42,18 +58,18 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
                     continue;
                 }
                 {
-                    sift_f2as_pg_frontier_scan_span(
+                    sift_f2as_pg_frontier_scan_span(SiftF2asPgFrontierScanSpanArgs {
                         rel,
                         s,
-                        schema.cast(),
+                        schema: schema.cast(),
                         pin,
                         pp,
-                        sp[0],
-                        sp[1],
+                        lo: sp[0],
+                        hi: sp[1],
                         px,
                         snap,
                         err,
-                    );
+                    });
                 }
                 if err_failed(err) {
                     return err_status(err);
@@ -108,18 +124,18 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
                 continue;
             }
             {
-                sift_f2as_pg_frontier_scan_span(
+                sift_f2as_pg_frontier_scan_span(SiftF2asPgFrontierScanSpanArgs {
                     rel,
                     s,
-                    schema.cast(),
+                    schema: schema.cast(),
                     pin,
                     pp,
-                    fg.g,
-                    fg.g + 1,
+                    lo: fg.g,
+                    hi: fg.g + 1,
                     px,
                     snap,
                     err,
-                );
+                });
             }
             if err_failed(err) {
                 return err_status(err);

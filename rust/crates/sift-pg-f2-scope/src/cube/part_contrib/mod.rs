@@ -2,8 +2,9 @@ use crate::f2::cube::abi::{
     KeyAccC, SIFT_PART_CONTRIB_MAGIC, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_META_VER_V3,
     SIFT_SCOPE_SPILL_BLK, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NATIVE_V3,
     SIFT_SMETA_PART_ALIGNED, ScopeKeyPartEntryC, ScopeKeyPartRouteHdrC, ScopeRootV3C,
-    SiftCubeKeyPlanC, SiftKeyExclC, SiftPartContribWriterC, SiftPcontribCursorC, SiftScopeCubeAccC,
-    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC,
+    SiftCubeKeyPlanC, SiftF2aMergeJobPcontribInfoArgs, SiftF2aSbldPcontribInfoArgs, SiftKeyExclC,
+    SiftPartContribWriterC, SiftPcontribCursorC, SiftScopeCubeAccC, SiftScopeGranRefC,
+    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC,
     SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopePartMapEntryC,
     SiftScopePoolBudgetC, SiftScopeSectionC, SiftScopeShapeC, sift_f2a_allocset_exact_create,
     sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
@@ -26,24 +27,27 @@ use crate::f2::cube::dayblock::{sift_rs_f2a_sday_merge, sift_sday_free, sift_sda
 use crate::f2::cube::native_v3::{
     sift_rs_f2a_v3_granule_part_id, sift_rs_f2a_v3_part_owner_at, sift_rs_f2a_v3_route_read_hdr,
 };
-use crate::f2::cube::native_v3_read::sift_rs_f2a_v3_contrib_entry_at;
+use crate::f2::cube::native_v3_read::{
+    SiftRsF2aV3ContribEntryAtArgs, sift_rs_f2a_v3_contrib_entry_at,
+};
 use crate::f2::cube::object::sift_rs_f2a_scope_node_refs;
 use crate::f2::cube::part_contrib_codec::{
-    load_cold, sift_pcontrib_free_excl, sift_rs_f2a_pcontrib_encode,
-    sift_rs_f2a_pcontrib_encode_l2, sift_rs_f2a_pcontrib_encode_state,
+    SiftRsF2aPcontribEncodeArgs, SiftRsF2aPcontribFoldBlobArgs, load_cold, sift_pcontrib_free_excl,
+    sift_rs_f2a_pcontrib_encode, sift_rs_f2a_pcontrib_encode_l2, sift_rs_f2a_pcontrib_encode_state,
     sift_rs_f2a_pcontrib_fold_blob, sift_rs_f2a_pcontrib_key_range, sift_rs_f2a_pcontrib_read_hdr,
     sift_rs_f2a_pcontrib_single_part_id,
 };
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod flush;
 pub(crate) mod fold;
 pub(crate) use flush::{
-    sift_rs_f2a_pcw_copy_key_filtered, sift_rs_f2a_pcw_finish, sift_rs_f2a_sbld_pcontrib_flush_key,
+    SiftRsF2aPcwCopyKeyFilteredArgs, sift_rs_f2a_pcw_copy_key_filtered, sift_rs_f2a_pcw_finish,
+    sift_rs_f2a_sbld_pcontrib_flush_key,
 };
 pub use fold::{
     sift_refresh_all_parts_dirty, sift_rs_f2a_pcontrib_merge_sources, sift_rs_f2a_sbld_part_switch,
@@ -489,15 +493,27 @@ pub unsafe fn sift_rs_f2a_pcontrib_cursor_init(
         SiftStatus::Ok
     }
 }
+pub(crate) struct PcontribCursorSpanArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) cur: &'a0 mut SiftPcontribCursorC,
+    pub(crate) ord: u32,
+    pub(crate) blob_sec: &'a1 mut *const SiftScopeSectionC,
+    pub(crate) dir_off: &'a2 mut u64,
+    pub(crate) is_v3: &'a3 mut bool,
+    pub(crate) lo: &'a4 mut u32,
+    pub(crate) hi: &'a5 mut u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 unsafe fn pcontrib_cursor_span(
-    cur: &mut SiftPcontribCursorC,
-    ord: u32,
-    blob_sec: &mut *const SiftScopeSectionC,
-    dir_off: &mut u64,
-    is_v3: &mut bool,
-    lo: &mut u32,
-    hi: &mut u32,
-    err: *mut SiftErrBuf,
+    PcontribCursorSpanArgs {
+        cur,
+        ord,
+        blob_sec,
+        dir_off,
+        is_v3,
+        lo,
+        hi,
+        err,
+    }: PcontribCursorSpanArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *blob_sec = cur.blob_sec;

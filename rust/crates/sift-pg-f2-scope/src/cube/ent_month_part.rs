@@ -17,11 +17,12 @@ use crate::f2::cube::{palloc, pfree, regrow_in, set_err};
 use crate::f2::preagg::distinct::fmix64;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering as AtomicOrd};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) const fn em_hash64(k: &EmKeyC) -> u64 {
     fmix64(k.entity_id as u64)
@@ -639,10 +640,10 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
         if !has_rows {
             return sift_f2a_em_drop(a, err);
         }
-        let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
+        let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         let rows = {
-            (*rows.as_mut_ptr()).want_filter = want_filter;
-            rows.assume_init_mut()
+            (*&raw mut rows).want_filter = want_filter;
+            &mut rows
         };
         let mut map = ptr::null();
         crate::try_status!(sift_f2a_gran_source_rows_direct(

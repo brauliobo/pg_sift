@@ -1,10 +1,10 @@
 use super::abi::{F2aRemapRunC, SiftF2aPgArgs, SiftScopeMetaC, f2a_op};
 use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftManifestScopeRef;
+use sift_pg_base::zero::FromZeros;
 unsafe fn inspect_row(
     rsi: *mut c_void,
     rel: *mut HostRel,
@@ -14,13 +14,13 @@ unsafe fn inspect_row(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut m = MaybeUninit::<SiftScopeMetaC>::zeroed();
+        let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
         let mut a = SiftF2aPgArgs::new(
             &[3],
             &[
                 rel.cast(),
                 core::ptr::from_ref(sref).cast_mut().cast(),
-                m.as_mut_ptr().cast(),
+                (&raw mut m).cast(),
             ],
         );
         crate::try_status!(f2a_op(17, &mut a, err));
@@ -31,12 +31,12 @@ unsafe fn inspect_row(
         let mut topk_keys = 0i32;
         if !section_sizes {
             let st_k = super::delta::patch::sift_rs_f2a_inspect_roots_with_ring(
-                m.as_ptr(),
+                &raw const m,
                 &mut topk_keys,
                 err,
             );
             if st_k != SiftStatus::Ok {
-                super::route_api::object::sift_scope_meta_close(m.as_mut_ptr());
+                super::route_api::object::sift_scope_meta_close(&raw mut m);
                 return st_k;
             }
         }
@@ -47,7 +47,7 @@ unsafe fn inspect_row(
                 rel.cast(),
                 base,
                 core::ptr::from_ref(sref).cast_mut().cast(),
-                m.as_mut_ptr().cast(),
+                (&raw mut m).cast(),
             ],
         )
         .unsigned(&[bytes, mm_blob_len, em_len])

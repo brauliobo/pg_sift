@@ -17,13 +17,17 @@ use crate::two::hash::{
     sift_two_hash_unmatched,
 };
 use crate::two::join::{
-    sift_rs_two_fmt_io_mem, sift_rs_two_pair_elem_check, sift_rs_two_partition_arm_cohorts,
+    SiftRsTwoPairElemCheckArgs, SiftRsTwoPartitionArmCohortsArgs, sift_rs_two_fmt_io_mem,
+    sift_rs_two_pair_elem_check, sift_rs_two_partition_arm_cohorts,
 };
 use crate::two::plan_bridges::{
     sift_rs_two_accum_arm_stats, sift_rs_two_add_group_stats, sift_rs_two_explain_has_stats,
     sift_rs_two_star_dims_compat, sift_two_xdim_keys_match,
 };
-use crate::two::plan_exports::{sift_rs_two_pair_rollup_agg_ok, sift_rs_two_pair_rollup_meta_ok};
+use crate::two::plan_exports::{
+    SiftRsTwoPairRollupAggOkArgs, SiftRsTwoPairRollupMetaOkArgs, sift_rs_two_pair_rollup_agg_ok,
+    sift_rs_two_pair_rollup_meta_ok,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{
@@ -32,6 +36,7 @@ use sift_abi::{
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn two_fold_pair(
     st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
@@ -276,8 +281,8 @@ pub unsafe fn two_fold_arms(
             for (d, slot) in hashes.iter_mut().enumerate() {
                 let new_hash = super::abi::output(|out| {
                     super::hash::sift_rs_two_hash_new(
-                        list_nth_ptr(st.dims, d as c_int),
-                        list_nth_ptr(custom_ps.cast(), d as c_int),
+                        list_nth_ptr(st.dims, d as i32),
+                        list_nth_ptr(custom_ps.cast(), d as i32),
                         st.hash_cx,
                         st.gcx,
                         false,
@@ -458,7 +463,7 @@ pub unsafe fn two_explain_arms(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
-        let mut ex: CSiftAggExplainStats = core::mem::zeroed();
+        let mut ex: CSiftAggExplainStats = FromZeros::new_zeroed();
         let mut star_passes = 0u32;
         two_add_group_stats(st.group, &mut ex, true);
         for i in 0..st.n_arm_groups.max(0) as usize {
@@ -557,38 +562,40 @@ unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void, eb: *mut Sift
     let f = flags;
     let [_, sources_a, sources_b, keys_a, keys_b, ..] = io.i;
     if !sift_agg_two::exec_plan::arms_scan_meta_compat(
-        sources_a as c_int,
-        sources_b as c_int,
-        (f & 1) != 0,
-        (f & 2) != 0,
-        (f & 4) != 0,
-        (f & 8) != 0,
-        (f & 16) != 0,
-        (f & 32) != 0,
-        (f & 64) != 0,
-        (f & 128) != 0,
-        (f & 256) != 0,
-        (f & 512) != 0,
-        (f & 1024) != 0,
-        (summaries & 0xffff_ffff) as u32,
-        (summaries >> 32) as u32,
-        (ordinals & 0xffff_ffff) as u32,
-        (ordinals >> 32) as u32,
-        (f & 2048) != 0,
-        (f & 4096) != 0,
-        (f & 8192) != 0,
-        (f & 16384) != 0,
-        (f & 32768) != 0,
-        (f & 65536) != 0,
-        (f & 131072) != 0,
-        (relation_ids & 0xffff_ffff) as u32,
-        (relation_ids >> 32) as u32,
-        (index_ids & 0xffff_ffff) as u32,
-        (index_ids >> 32) as u32,
-        keys_a as c_int,
-        keys_b as c_int,
-        (dimensions & 0xffff_ffff) as u32,
-        (dimensions >> 32) as u32,
+        sift_agg_two::exec_plan::ArmsScanMetaCompatArgs {
+            a_nsources: sources_a as i32,
+            b_nsources: sources_b as i32,
+            a_has_star: (f & 1) != 0,
+            b_has_star: (f & 2) != 0,
+            a_has_marker: (f & 4) != 0,
+            b_has_marker: (f & 8) != 0,
+            a_has_route: (f & 16) != 0,
+            b_has_route: (f & 32) != 0,
+            a_route_keys_null: (f & 64) != 0,
+            b_route_keys_null: (f & 128) != 0,
+            routes_same: (f & 256) != 0,
+            a_route_has_next: (f & 512) != 0,
+            b_route_has_next: (f & 1024) != 0,
+            a_route_summary_oid: (summaries & 0xffff_ffff) as u32,
+            b_route_summary_oid: (summaries >> 32) as u32,
+            a_route_ord: (ordinals & 0xffff_ffff) as u32,
+            b_route_ord: (ordinals >> 32) as u32,
+            a_route_once: (f & 2048) != 0,
+            b_route_once: (f & 4096) != 0,
+            has_multi_fn: (f & 8192) != 0,
+            a_has_router: (f & 16384) != 0,
+            b_has_router: (f & 32768) != 0,
+            a_has_ext: (f & 65536) != 0,
+            b_has_ext: (f & 131072) != 0,
+            a_index_oid: (relation_ids & 0xffff_ffff) as u32,
+            b_index_oid: (relation_ids >> 32) as u32,
+            a_heap_oid: (index_ids & 0xffff_ffff) as u32,
+            b_heap_oid: (index_ids >> 32) as u32,
+            a_group_leaf: keys_a as i32,
+            b_group_leaf: keys_b as i32,
+            a_elem_fn: (dimensions & 0xffff_ffff) as u32,
+            b_elem_fn: (dimensions >> 32) as u32,
+        },
     ) {
         return false;
     }
@@ -630,19 +637,36 @@ unsafe fn arms_compat_cb(arg: *mut c_void, rep: c_int, arm: c_int) -> bool {
         arms_scan_compatible(*c.ists.add(rep as usize), *c.ists.add(arm as usize), c.eb)
     }
 }
+#[derive(Debug)]
+pub struct TwoPartitionCohortsInnerArgs<'a0> {
+    pub order: &'a0 [c_int],
+    pub nord: c_int,
+    pub narms: c_int,
+    pub eligible: *const PgBitmapset,
+    pub csss: *mut *mut c_void,
+    pub ists: *mut *mut c_void,
+    pub has_pair: bool,
+    pub pair_a0: c_int,
+    pub pair_a1: c_int,
+    pub cohort_of: *mut c_int,
+    pub cohort_sz: *mut c_int,
+    pub eb: *mut SiftErrBuf,
+}
 pub unsafe fn two_partition_cohorts_inner(
-    order: &[c_int],
-    nord: c_int,
-    narms: c_int,
-    eligible: *const PgBitmapset,
-    csss: *mut *mut c_void,
-    ists: *mut *mut c_void,
-    has_pair: bool,
-    pair_a0: c_int,
-    pair_a1: c_int,
-    cohort_of: *mut c_int,
-    cohort_sz: *mut c_int,
-    eb: *mut SiftErrBuf,
+    TwoPartitionCohortsInnerArgs {
+        order,
+        nord,
+        narms,
+        eligible,
+        csss,
+        ists,
+        has_pair,
+        pair_a0,
+        pair_a1,
+        cohort_of,
+        cohort_sz,
+        eb,
+    }: TwoPartitionCohortsInnerArgs<'_>,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         let mut elig = vec![false; narms.max(1) as usize];
@@ -664,39 +688,56 @@ pub unsafe fn two_partition_cohorts_inner(
             eb,
         };
         Ok(sift_rs_two_partition_arm_cohorts(
-            order,
-            nord,
-            narms,
-            opt_slice(elig.as_ptr(), narms.max(0) as usize),
-            has_pair,
-            pair_a0,
-            pair_a1,
-            opt_slice_mut(cohort_of, narms.max(0) as usize),
-            opt_slice_mut(cohort_sz, narms.max(0) as usize),
-            (&raw mut ctx).cast(),
-            arms_compat_cb,
+            SiftRsTwoPartitionArmCohortsArgs {
+                order,
+                nord,
+                narms,
+                eligible: opt_slice(elig.as_ptr(), narms.max(0) as usize),
+                has_pair,
+                pair_a0,
+                pair_a1,
+                cohort_of: opt_slice_mut(cohort_of, narms.max(0) as usize),
+                cohort_sz: opt_slice_mut(cohort_sz, narms.max(0) as usize),
+                cb_ctx: (&raw mut ctx).cast(),
+                compat_fn: arms_compat_cb,
+            },
         ))
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftTwoPartitionCohortsArgs {
+    pub order: *const c_int,
+    pub nord: c_int,
+    pub narms: c_int,
+    pub eligible: *const PgBitmapset,
+    pub csss: *mut *mut c_void,
+    pub ists: *mut *mut c_void,
+    pub has_pair: bool,
+    pub pair_a0: c_int,
+    pub pair_a1: c_int,
+    pub cohort_of: *mut c_int,
+    pub cohort_sz: *mut c_int,
+}
 pub unsafe fn sift_two_partition_cohorts(
-    order: *const c_int,
-    nord: c_int,
-    narms: c_int,
-    eligible: *const PgBitmapset,
-    csss: *mut *mut c_void,
-    ists: *mut *mut c_void,
-    has_pair: bool,
-    pair_a0: c_int,
-    pair_a1: c_int,
-    cohort_of: *mut c_int,
-    cohort_sz: *mut c_int,
+    SiftTwoPartitionCohortsArgs {
+        order,
+        nord,
+        narms,
+        eligible,
+        csss,
+        ists,
+        has_pair,
+        pair_a0,
+        pair_a1,
+        cohort_of,
+        cohort_sz,
+    }: SiftTwoPartitionCohortsArgs,
 ) -> c_int {
     let mut out = 0;
     unsafe {
         pg_global::call(|eb| {
-            match two_partition_cohorts_inner(
-                opt_slice(order, nord.max(0) as usize),
+            match two_partition_cohorts_inner(TwoPartitionCohortsInnerArgs {
+                order: opt_slice(order, nord.max(0) as usize),
                 nord,
                 narms,
                 eligible,
@@ -708,7 +749,7 @@ pub unsafe fn sift_two_partition_cohorts(
                 cohort_of,
                 cohort_sz,
                 eb,
-            ) {
+            }) {
                 Ok(n) => {
                     out = n;
                     SiftStatus::Ok
@@ -752,21 +793,21 @@ pub unsafe fn two_pair_rollup_ok(
         let leaves0 = left_leaves as usize as *const c_int;
         let leaves1 = right_leaves as usize as *const c_int;
         let [_, left_count, right_count, ..] = io.i;
-        let n0 = left_count as c_int;
-        let n1 = right_count as c_int;
+        let n0 = left_count as i32;
+        let n1 = right_count as i32;
         let mut map = [0; SIFT_AGG_XELEM_COLS];
         let mut identity = true;
-        if !sift_rs_two_pair_elem_check(
-            opt_slice(leaves0, n0.max(0) as usize),
+        if !sift_rs_two_pair_elem_check(SiftRsTwoPairElemCheckArgs {
+            leaves0: opt_slice(leaves0, n0.max(0) as usize),
             n0,
-            opt_slice(leaves1, n1.max(0) as usize),
+            leaves1: opt_slice(leaves1, n1.max(0) as usize),
             n1,
-            opt_slice_mut(map.as_mut_ptr(), n0.max(0) as usize),
-            &mut identity,
-            opt_slice(m0.as_ptr(), 5.max(0) as usize),
-            opt_slice(m1.as_ptr(), 5.max(0) as usize),
-            5,
-        ) {
+            map_out: opt_slice_mut(map.as_mut_ptr(), n0.max(0) as usize),
+            identity_out: &mut identity,
+            m0: opt_slice(m0.as_ptr(), 5.max(0) as usize),
+            m1: opt_slice(m1.as_ptr(), 5.max(0) as usize),
+            nmasks: 5,
+        }) {
             return Ok(false);
         }
         let mut pay0 = [0u32; 16];
@@ -816,39 +857,39 @@ pub unsafe fn two_pair_rollup_ok(
                 aggregate_counts,
                 ..,
             ] = mio.u;
-            sift_rs_two_pair_rollup_meta_ok(
+            sift_rs_two_pair_rollup_meta_ok(SiftRsTwoPairRollupMetaOkArgs {
                 sub_ecol,
-                p0_mrl,
-                p1_mrl,
-                p0_dld,
-                p1_dld,
-                p0_med,
-                p1_med,
-                (lookup_dims & 0xffff_ffff) as u32,
-                (lookup_dims >> 32) as u32,
-                &pay0[..n_lpay.max(0) as usize],
-                &pay1[..n_lpay.max(0) as usize],
-                filter_union,
-                p0_nsk,
-                p1_nsk,
-                (key_flags & 1) != 0,
-                (key_flags & 2) != 0,
-                (key_flags & 4) != 0,
-                (key_flags & 8) != 0,
-                (aggregate_counts & 0xffff_ffff) as u32,
-                (aggregate_counts >> 32) as u32,
-                p0_mdr,
-                p1_mdr,
-                p0_mip,
-                p1_mip,
-            )
+                p0_mapped_raw_leaf: p0_mrl,
+                p1_mapped_raw_leaf: p1_mrl,
+                p0_dead_left_dim: p0_dld,
+                p1_dead_left_dim: p1_dld,
+                p0_mapping_entity_dim: p0_med,
+                p1_mapping_entity_dim: p1_med,
+                p0_lookup_dims: (lookup_dims & 0xffff_ffff) as u32,
+                p1_lookup_dims: (lookup_dims >> 32) as u32,
+                g0: &pay0[..n_lpay.max(0) as usize],
+                g1: &pay1[..n_lpay.max(0) as usize],
+                p0_elem_filter_union: filter_union,
+                p0_n_spine_keys: p0_nsk,
+                p1_n_spine_keys: p1_nsk,
+                p0_has_month: (key_flags & 1) != 0,
+                p1_has_month: (key_flags & 2) != 0,
+                p0_month_shifted: (key_flags & 4) != 0,
+                p1_month_shifted: (key_flags & 8) != 0,
+                p0_month_unit: (aggregate_counts & 0xffff_ffff) as u32,
+                p1_month_unit: (aggregate_counts >> 32) as u32,
+                p0_month_date_rcol: p0_mdr,
+                p1_month_date_rcol: p1_mdr,
+                p0_month_iv_pay: p0_mip,
+                p1_month_iv_pay: p1_mip,
+            })
         };
         if !ok_meta {
             return Ok(false);
         }
         let mut m = rewrite_dist_id;
         while m != 0 {
-            let j = m.trailing_zeros() as c_int;
+            let j = m.trailing_zeros() as i32;
             m &= m - 1;
             let mut aio = CTgvIo::default()
                 .integers(&[6, i64::from(j)])
@@ -858,16 +899,16 @@ pub unsafe fn two_pair_rollup_ok(
                 let [_, _, left_index, right_index, ..] = aio.i;
                 let [left_distinct, right_distinct, same_bin, ..] = aio.b;
                 let [left_type, right_type, ..] = aio.u;
-                sift_rs_two_pair_rollup_agg_ok(
-                    left_type as u32,
-                    right_type as u32,
-                    left_distinct,
-                    right_distinct,
-                    left_index as c_int,
-                    right_index as c_int,
-                    same_bin,
-                    &map[..n0.max(0) as usize],
-                )
+                sift_rs_two_pair_rollup_agg_ok(SiftRsTwoPairRollupAggOkArgs {
+                    a0_src: left_type as u32,
+                    a1_src: right_type as u32,
+                    a0_has_bin: left_distinct,
+                    a1_has_bin: right_distinct,
+                    a0_ecol: left_index as i32,
+                    a1_ecol: right_index as i32,
+                    bin_eq: same_bin,
+                    elem_map: &map[..n0.max(0) as usize],
+                })
             } {
                 return Ok(false);
             }

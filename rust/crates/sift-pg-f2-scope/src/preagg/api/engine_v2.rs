@@ -18,7 +18,8 @@ pub(super) use crate::f2::preagg::part::{
 pub(crate) use crate::f2::preagg::pdl::preagg::sift_host_preagg_set_cancel_pending;
 pub(crate) use crate::host::sift_part_section_length;
 use crate::host::{
-    sift_part_section, sift_rs_preagg_cube_skipped_grans, sift_rs_preagg_dist_span_read,
+    SiftRsPreaggV2AddSelectedArgs, SiftRsPreaggV2CopyGranuleArgs, sift_part_section,
+    sift_rs_preagg_cube_skipped_grans, sift_rs_preagg_dist_span_read,
     sift_rs_preagg_gran_dist_batch_read, sift_rs_preagg_gran_exceeds_budget,
     sift_rs_preagg_gran_nulls_read, sift_rs_preagg_gran_read, sift_rs_preagg_gran_wire_len,
     sift_rs_preagg_part_open_embedded, sift_rs_preagg_v2_add_selected,
@@ -362,7 +363,7 @@ pub unsafe extern "C" fn sift_preagg_v2_add_selected(
     let mut all = false;
     unsafe {
         pg_global::result(|| {
-            sift_rs_preagg_v2_add_selected(
+            sift_rs_preagg_v2_add_selected(SiftRsPreaggV2AddSelectedArgs {
                 b,
                 g,
                 cols,
@@ -370,8 +371,8 @@ pub unsafe extern "C" fn sift_preagg_v2_add_selected(
                 dicts,
                 selected,
                 granule_bytes,
-                &mut all,
-            )
+                out_all: &mut all,
+            })
         });
     }
     all
@@ -399,32 +400,45 @@ pub(crate) unsafe fn sift_preagg_v2_remap_images(
     }
     fits
 }
+pub(crate) struct SiftPreaggV2CopyGranuleArgs {
+    pub(crate) b: *mut CPreaggBuild,
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) src: *const CPreaggPart,
+    pub(crate) sec: *const c_char,
+    pub(crate) from: u32,
+    pub(crate) to: u32,
+    pub(crate) gd: *const sift_abi::ffi::CSiftGranuleDesc,
+    pub(crate) map_key: Option<unsafe fn(*mut c_void, c_int, *mut i64) -> bool>,
+    pub(crate) arg: *mut c_void,
+}
 pub(crate) unsafe fn sift_preagg_v2_copy_granule(
-    b: *mut CPreaggBuild,
-    rel: *mut sift_abi::HostRel,
-    src: *const CPreaggPart,
-    sec: *const c_char,
-    from: u32,
-    to: u32,
-    gd: *const sift_abi::ffi::CSiftGranuleDesc,
-    map_key: Option<unsafe fn(*mut c_void, c_int, *mut i64) -> bool>,
-    arg: *mut c_void,
+    SiftPreaggV2CopyGranuleArgs {
+        b,
+        rel,
+        src,
+        sec,
+        from,
+        to,
+        gd,
+        map_key,
+        arg,
+    }: SiftPreaggV2CopyGranuleArgs,
 ) -> bool {
     let mut ok = false;
     unsafe {
         pg_result(rel, || {
-            sift_rs_preagg_v2_copy_granule(
+            sift_rs_preagg_v2_copy_granule(SiftRsPreaggV2CopyGranuleArgs {
                 b,
-                rel.cast(),
+                _rel: rel.cast(),
                 src,
                 sec,
                 from,
                 to,
-                gd.cast(),
+                gd: gd.cast(),
                 map_key,
                 arg,
-                &mut ok,
-            )
+                out_complete: &mut ok,
+            })
         });
     }
     ok

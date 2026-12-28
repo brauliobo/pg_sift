@@ -3,7 +3,20 @@ pub const SYS_SHM_AGG_EXPORTS: SysShmAggExportsHooks = SysShmAggExportsHooks {
     batch_path_rows: crate::sys::shm::agg_join::exports::batch_path_rows,
     child_resno: crate::sys::shm::agg_join::exports::child_resno,
     date_ts_pair: crate::sys::shm::agg_join::exports::date_ts_pair,
-    join_add_result: crate::sys::shm::agg_join::exports::join_add_result,
+    join_add_result: |p, topk, extra, group_exprs, children, startup, total, input_rows| {
+        crate::sys::shm::agg_join::exports::join_add_result(
+            crate::sys::shm::agg_join::exports::JoinAddResultArgs {
+                p,
+                topk,
+                extra,
+                group_exprs,
+                children,
+                startup,
+                total,
+                input_rows,
+            },
+        )
+    },
     join_charge_and_lift: crate::sys::shm::agg_join::exports::join_charge_and_lift,
     join_collect_lateral: crate::sys::shm::agg_join::exports::join_collect_lateral,
     join_cut_rels: crate::sys::shm::agg_join::exports::join_cut_rels,

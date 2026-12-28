@@ -1,4 +1,4 @@
-use crate::scan::chunk_filter::sift_f2_cfilt_apply_res;
+use crate::scan::chunk_filter::{SiftF2CfiltApplyResArgs, sift_f2_cfilt_apply_res};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
@@ -9,19 +9,34 @@ use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{
     A_REL_OPEN_CLOSE, F2AggLeafArgs, call_a, pg_list_len, pg_list_nth,
 };
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsMapMonthDayPairArgs {
+    pub root: *mut c_void,
+    pub rel: *mut HostRel,
+    pub heap: *mut HostRel,
+    pub base: *mut c_void,
+    pub spec: *const c_void,
+    pub indexes: *mut c_void,
+    pub rows: f64,
+    pub veto_io: *mut *mut c_void,
+    pub cover_share_out: *mut f64,
+    pub out: *mut u32,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_map_month_day_pair(
-    root: *mut c_void,
-    rel: *mut HostRel,
-    heap: *mut HostRel,
-    base: *mut c_void,
-    spec: *const c_void,
-    indexes: *mut c_void,
-    rows: f64,
-    veto_io: *mut *mut c_void,
-    cover_share_out: *mut f64,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
+    SiftRsMapMonthDayPairArgs {
+        root,
+        rel,
+        heap,
+        base,
+        spec,
+        indexes,
+        rows,
+        veto_io,
+        cover_share_out,
+        out,
+        err,
+    }: SiftRsMapMonthDayPairArgs,
 ) -> SiftStatus {
     unsafe { *out = 0 };
     if rows <= 0.0 || spec.is_null() {
@@ -218,7 +233,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
             rel,
             lg,
             want.as_ptr().cast_mut().cast(),
-            want.len() as c_int,
+            want.len() as i32,
         )
         .query()
     };
@@ -259,16 +274,16 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
             recheck.as_mut_ptr().cast(),
         )
         .query();
-        if !sift_f2_cfilt_apply_res(
-            ev.oid0,
-            mask.as_mut_ptr(),
-            recheck.as_ptr(),
-            ev.flag0,
+        if !sift_f2_cfilt_apply_res(SiftF2CfiltApplyResArgs {
+            res: ev.oid0,
+            mask: mask.as_mut_ptr(),
+            recheck: recheck.as_ptr(),
+            has_recheck: ev.flag0,
             nrows,
             active,
             nactive,
-            decided.add(slot as usize),
-        ) {
+            decided: decided.add(slot as usize),
+        }) {
             return false;
         }
         let _st = sift_pg_f2_storage::storage::leaf::qb(105, 1, 3, &[ctx]);

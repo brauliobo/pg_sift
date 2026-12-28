@@ -72,7 +72,7 @@ pub fn sift_rs_util_reindex_track(oid: u32, concurrent: bool) {
     });
 }
 pub fn sift_rs_util_reindex_count() -> c_int {
-    UTIL.with(|cell| cell.borrow().reindex_oids.len() as c_int)
+    UTIL.with(|cell| cell.borrow().reindex_oids.len() as i32)
 }
 pub unsafe fn sift_rs_util_reindex_snapshot(dst: *mut u32, cap: c_int) -> c_int {
     if dst.is_null() || cap <= 0 {
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_util_reindex_snapshot(dst: *mut u32, cap: c_int) -> c_int 
         let st = cell.borrow();
         let n = st.reindex_oids.len().min(cap as usize);
         unsafe { ptr::copy_nonoverlapping(st.reindex_oids.as_ptr(), dst, n) };
-        n as c_int
+        n as i32
     })
 }
 pub fn sift_rs_util_reindex_remove(oid: u32) {
@@ -101,7 +101,7 @@ pub fn sift_rs_util_defer_add(oid: u32) -> bool {
     UTIL.with(|cell| cell.borrow_mut().deferred.defer(HostRelId(oid)))
 }
 pub fn sift_rs_util_defer_count() -> c_int {
-    UTIL.with(|cell| cell.borrow().deferred.len() as c_int)
+    UTIL.with(|cell| cell.borrow().deferred.len() as i32)
 }
 pub unsafe fn sift_rs_util_defer_end(dst: *mut u32, cap: c_int) -> c_int {
     UTIL.with(|cell| {
@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_util_defer_end(dst: *mut u32, cap: c_int) -> c_int {
                 unsafe { *dst.add(i) = id.0 };
             }
         }
-        n as c_int
+        n as i32
     })
 }
 pub fn defer_derived_drain() -> Vec<u32> {

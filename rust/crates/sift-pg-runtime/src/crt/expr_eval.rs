@@ -72,7 +72,7 @@ unsafe fn eval_mask(
             result,
             mask.as_ptr(),
             first.into(),
-            mask.len() as c_int
+            mask.len() as i32
         ))
     }
 }
@@ -280,14 +280,16 @@ impl ExprEvalHost for CExprHost<'_> {
     fn derive_end(&mut self, all_valid: bool) -> Result<(), SiftError> {
         unsafe {
             sift_rs_pgexpr_derive_end(
-                self.x.res_native,
-                self.x.restype,
-                self.res_vec_type,
-                self.x.res_typlen,
-                self.x.res_typbyval,
-                self.bs,
-                all_valid,
-                self.out,
+                sift_pg_agg_plan::plan::expr::coalesce::SiftRsPgexprDeriveEndArgs {
+                    native: self.x.res_native,
+                    restype: self.x.restype,
+                    res_vec_type: self.res_vec_type,
+                    res_typlen: self.x.res_typlen,
+                    res_typbyval: self.x.res_typbyval,
+                    bs: self.bs,
+                    all_valid,
+                    out: self.out,
+                },
             );
         }
         Ok(())
@@ -422,14 +424,16 @@ impl ExprEvalHost for CExprHost<'_> {
                 extra += sz;
             }
             sift_rs_val_cache_finish_insert(
-                vc,
-                hash,
-                ikey,
-                kcopy,
-                slen,
-                val as usize,
-                isnull,
-                extra,
+                sift_pg_agg_plan::plan::expr::coalesce::SiftRsValCacheFinishInsertArgs {
+                    vc,
+                    hash,
+                    ikey,
+                    kcopy,
+                    slen,
+                    val: val as usize,
+                    isnull,
+                    extra,
+                },
             );
             self.set_eval_row(r, val, isnull);
             Ok(())

@@ -3,6 +3,7 @@ use crate::pg::externs::{get_hash_memory_limit, parallel_leader_participation};
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, offset_of, size_of};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const BLOCK_ALIGN: usize = 256;
 use crate::abi::par::SIFT_RADIX_CHUNK_SIZE;
 use sift_pg_base::abi::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD;
@@ -131,7 +132,7 @@ pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(sh_raw: *const c_void, h_raw
 }
 pub unsafe extern "C" fn sift_agg_par_dsm_size(sh_raw: *const c_void) -> usize {
     unsafe {
-        let mut hdr: CSiftAggParDsmHdr = core::mem::zeroed();
+        let mut hdr: CSiftAggParDsmHdr = FromZeros::new_zeroed();
         sift_rs_agg_par_dsm_layout(sh_raw, core::ptr::from_mut(&mut hdr).cast());
         hdr.total_bytes + BLOCK_ALIGN
     }
@@ -161,7 +162,7 @@ pub extern "C" fn sift_agg_par_fit_workers(workers: c_int, rows: bool, distinct:
         if slots <= leader {
             return 0;
         }
-        (workers as u64).min(slots - leader) as c_int
+        (workers as u64).min(slots - leader) as i32
     }
 }
 fn admit_bounds(

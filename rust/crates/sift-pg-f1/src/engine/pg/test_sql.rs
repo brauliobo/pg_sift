@@ -28,7 +28,7 @@ use crate::root::pg_callbacks::{
     table_close, table_open,
 };
 use core::ffi::{CStr, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SVEC_I32;
 use sift_abi::ffi::CItemPointerData;
@@ -39,6 +39,7 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 fn active_snap() -> Result<*mut c_void, SiftError> {
     let mut snap = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
@@ -143,16 +144,29 @@ pub(crate) fn sift_cpg_test_f1_ops_info(
     }
     Ok(())
 }
+pub(crate) struct SiftCpgTestF1TopnExecArgs {
+    pub(crate) fcinfo: *mut sift_abi::HostCallInfo,
+    pub(crate) relid: u32,
+    pub(crate) is_table: bool,
+    pub(crate) att: c_int,
+    pub(crate) desc: bool,
+    pub(crate) nulls_first: bool,
+    pub(crate) k: c_int,
+    pub(crate) has_gt: bool,
+    pub(crate) gt_val: i64,
+}
 pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    relid: u32,
-    is_table: bool,
-    att: c_int,
-    desc: bool,
-    nulls_first: bool,
-    k: c_int,
-    has_gt: bool,
-    gt_val: i64,
+    SiftCpgTestF1TopnExecArgs {
+        fcinfo,
+        relid,
+        is_table,
+        att,
+        desc,
+        nulls_first,
+        k,
+        has_gt,
+        gt_val,
+    }: SiftCpgTestF1TopnExecArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let ops = test_ops_of(relid, is_table)?;
@@ -206,7 +220,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             ;
                 quals_c = rcq.p2;
             }
-            let mut stats: CSiftAggScanStats = MaybeUninit::zeroed().assume_init();
+            let mut stats: CSiftAggScanStats = FromZeros::new_zeroed();
             let snap = active_snap()?;
             sift_rs_f1_ord_scan_rows(
                 spec.cast(),
@@ -360,7 +374,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                 }
                 for c in 0..nelem as usize {
                     (*key_cols.add(at)).src = SAGG_SRC_ELEM;
-                    (*key_cols.add(at)).slot = c as c_int;
+                    (*key_cols.add(at)).slot = c as i32;
                     (*key_cols.add(at)).typid = (*x).elem.col_type[c];
                     at += 1;
                 }
@@ -380,7 +394,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             let reb =
                 pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 7, p0: spec).try_run()?;
             let estate = reb.p1;
-            let mut stats: CSiftAggScanStats = MaybeUninit::zeroed().assume_init();
+            let mut stats: CSiftAggScanStats = FromZeros::new_zeroed();
             let snap = active_snap()?;
             sift_f1_unnest_run(
                 spec.cast(),
@@ -465,7 +479,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_extract_tids(
                 .try_run()?;
         *blks_out = blks;
         *offs_out = offs;
-        *nt_out = nt as c_int;
+        *nt_out = nt as i32;
         *filter_out = rf.p1;
         Ok(())
     }
@@ -490,18 +504,18 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
         let rel = open_relation(relid)?;
         let res = (|| -> Result<(), SiftError> {
             let heap_att = heap_attribute(rel.cast(), is_table, att)?;
-            let mut inp: SiftAggInputC = MaybeUninit::zeroed().assume_init();
+            let mut inp: SiftAggInputC = FromZeros::new_zeroed();
             let _rini =
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 5, p0: ptr::from_mut(&mut inp), p1: rel, b0: is_table, b1: !is_table).try_run()?
         ;
             inp.col[0] = SiftAggInColC {
                 attno: att as i16,
                 typid: INT4OID,
-                r#type: SVEC_I32 as c_int,
-                ..MaybeUninit::zeroed().assume_init()
+                r#type: SVEC_I32 as i32,
+                ..FromZeros::new_zeroed()
             };
             inp.ncols = 1;
-            let mut scan: SiftF1ScanC = MaybeUninit::zeroed().assume_init();
+            let mut scan: SiftF1ScanC = FromZeros::new_zeroed();
             scan.keep = f;
             let snap = active_snap()?;
             let rso =

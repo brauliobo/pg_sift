@@ -175,16 +175,30 @@ pub fn plan_scope_keys_inline(pp: PlannerParams, w: *mut c_void) -> Result<*mut 
     arms_restore_rs(saved, None, 0, stmt_total_cost(stmt), 0.0)?;
     cte_plan_query_rs(pp)
 }
+#[derive(Debug)]
+pub struct PlanWithFencesArgs<'a0, 'a1> {
+    pub pp: PlannerParams,
+    pub alt_orig: *mut c_void,
+    pub fences: *const c_void,
+    pub w: *mut c_void,
+    pub rewrites: &'a0 mut (bool, bool, bool, bool, bool),
+    pub trial: &'a1 mut CteTrial,
+    pub caller: *mut sift_abi::HostMemCtx,
+    pub plain_cost: f64,
+    pub save_arms: bool,
+}
 pub fn plan_with_fences(
-    pp: PlannerParams,
-    alt_orig: *mut c_void,
-    fences: *const c_void,
-    w: *mut c_void,
-    rewrites: &mut (bool, bool, bool, bool, bool),
-    trial: &mut CteTrial,
-    caller: *mut sift_abi::HostMemCtx,
-    plain_cost: f64,
-    save_arms: bool,
+    PlanWithFencesArgs {
+        pp,
+        alt_orig,
+        fences,
+        w,
+        rewrites,
+        trial,
+        caller,
+        plain_cost,
+        save_arms,
+    }: PlanWithFencesArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     let n = list_len(fences);
     if save_arms {

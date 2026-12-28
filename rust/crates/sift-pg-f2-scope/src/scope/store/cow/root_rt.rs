@@ -1,14 +1,16 @@
 use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap;
 use crate::f2::cube::pool::{sift_scpool_close, sift_scpool_close_unwind, sift_scpool_section};
 use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode};
-use crate::scope::store::chunk::cow_plan::{sift_rs_f2b_cow_plan, sift_rs_f2b_cow_write};
+use crate::scope::store::chunk::cow_plan::{
+    SiftRsF2bCowPlanArgs, sift_rs_f2b_cow_plan, sift_rs_f2b_cow_write,
+};
 use crate::scope::store::chunk::pack_main::sift_rs_f2b_ctree_pack_impl;
 #[cfg(feature = "testing")]
 use crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats;
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
 use crate::scope::store::cow::packed_rt::{
-    PackedOut, enable_meas_only, file_read_fill_cb, fits_inl, pappend_cb, part_cost, pmark_cb,
-    pmark_reused_cb, pread_cb, pwrite_at_cb, spent_cb, write_root_object,
+    PackedOut, WriteRootObjectArgs, enable_meas_only, file_read_fill_cb, fits_inl, pappend_cb,
+    part_cost, pmark_cb, pmark_reused_cb, pread_cb, pwrite_at_cb, spent_cb, write_root_object,
 };
 use crate::scope::store::dj_rt::sift_pg_col_meta_upgrade_minor;
 use crate::scope::store::pack_open::CSiftManifestScopeRef;
@@ -35,6 +37,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_CHUNK_MAX_RAW;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 const SIFT_SCOPE_COMPACT_BYTES: u64 = 2 * (SIFT_SCOPE_CHUNK_BYTES as u64);
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_HDR, SIFT_SMETA_L1_MEAS_ONLY};
 use crate::f2::scope::common::{
@@ -46,21 +49,37 @@ use crate::f2::consts::SIFT_F24_REVERSE_DEP_POSTINGS;
 use crate::f2::scope::common::{
     SIFT_F23_PAIR_JOURNAL, SIFT_F23_SCOPE_NATIVE, SIFT_F24_SMP2, SIFT_F25_SCOPE_OPT_SPLIT,
 };
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookCowWriteObjectRunArgs<'a0> {
+    pub(crate) st_ptr: *const c_void,
+    pub(crate) ord: i32,
+    pub(crate) obj_ptr: *mut CScopeObjectOutput,
+    pub(crate) gen_id: u64,
+    pub(crate) nk: u32,
+    pub(crate) fl: u32,
+    pub(crate) old_ptr: *mut CScopeChunkReader,
+    pub(crate) cd: *const bool,
+    pub(crate) preb: bool,
+    pub(crate) pt: *mut c_void,
+    pub(crate) started: u64,
+    pub(crate) ref_out: *mut CSiftManifestScopeRef,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
-    st_ptr: *const c_void,
-    ord: i32,
-    obj_ptr: *mut CScopeObjectOutput,
-    mut gen_id: u64,
-    nk: u32,
-    fl: u32,
-    old_ptr: *mut CScopeChunkReader,
-    cd: *const bool,
-    preb: bool,
-    pt: *mut c_void,
-    started: u64,
-    ref_out: *mut CSiftManifestScopeRef,
-    err: &mut SiftErrBuf,
+    SiftF2bHookCowWriteObjectRunArgs {
+        st_ptr,
+        ord,
+        obj_ptr,
+        mut gen_id,
+        nk,
+        fl,
+        old_ptr,
+        cd,
+        preb,
+        pt,
+        started,
+        ref_out,
+        err,
+    }: SiftF2bHookCowWriteObjectRunArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *ref_out = CSiftManifestScopeRef::default();
@@ -179,16 +198,16 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                     let mut cost = 0u64;
                     let mut dir = ptr::null_mut();
                     op_st = crate::guard::run_ffi(err, || {
-                        sift_rs_f2b_cow_plan(
-                            rel.cast(),
-                            (&raw const pw).cast(),
-                            old_ptr.cast(),
-                            opt_slice(pk.spans, (pk.nspans as i32).max(0) as usize),
-                            pk.nspans as i32,
-                            (&raw mut lw).cast(),
-                            &mut cost,
-                            &mut dir,
-                        )
+                        sift_rs_f2b_cow_plan(SiftRsF2bCowPlanArgs {
+                            rel: rel.cast(),
+                            packed: (&raw const pw).cast(),
+                            old: old_ptr.cast(),
+                            spans_ptr: opt_slice(pk.spans, (pk.nspans as i32).max(0) as usize),
+                            nspans: pk.nspans as i32,
+                            local: (&raw mut lw).cast(),
+                            cost_out: &mut cost,
+                            dir_out: &mut dir,
+                        })
                     });
                     if op_st == SiftStatus::Ok {
                         let dir_n = (*dir).n;
@@ -279,18 +298,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                                 );
                                 if op_st == SiftStatus::Ok {
                                     secs[1].data = enc_ptr;
-                                    let mut rd: CSiftPartDesc = core::mem::zeroed();
-                                    op_st = sift_rs_f2b_write_sections(
-                                        rel.cast(),
-                                        ord,
-                                        secs.as_ptr(),
-                                        2,
-                                        gen_id,
-                                        nk,
-                                        &raw mut rd,
-                                        ref_out,
-                                        err,
-                                    );
+                                    let mut rd: CSiftPartDesc = FromZeros::new_zeroed();
+                                    op_st = sift_rs_f2b_write_sections(crate::scope::store::storage_rt::SiftF2bHookWriteSectionsRunArgs { rel: rel.cast(), ord, sec: secs.as_ptr(), nsec: 2, gen_id, nkeys: nk, part: &raw mut rd, out: ref_out, err });
                                     if op_st == SiftStatus::Ok && !pt.is_null() {
                                         ptr::write(pt.cast::<CSiftPartDesc>(), rd);
                                     }
@@ -321,20 +330,20 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                 };
                 let old_has_ext = !old.is_null() && (*old).nextents != 0;
                 if cow && (pw.len >= SIFT_SCOPE_COMPACT_BYTES.max(rmb) || old_has_ext) {
-                    op_st = write_root_object(
-                        rel.cast(),
+                    op_st = write_root_object(WriteRootObjectArgs {
+                        rel: rel.cast(),
                         ord,
-                        &pw,
+                        pk: &pw,
                         old,
                         gen_id,
                         nk,
                         fl,
                         pt,
-                        started,
-                        tr,
+                        st_t: started,
+                        tree: tr,
                         ref_out,
                         err,
-                    );
+                    });
                 } else if sift_pg_maint_can_write_since(
                     part_cost(rel.cast(), pw.len, pk.file.is_null() && fits_inl(pw.len))
                         + storage.publication_cost,
@@ -364,15 +373,17 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                     if op_st == SiftStatus::Ok {
                         let sec = hdr_sec_input(pk.file, pk.bytes.as_ptr(), pw.len);
                         op_st = sift_rs_f2b_write_sections(
-                            rel.cast(),
-                            ord,
-                            &raw const sec,
-                            1,
-                            gen_id,
-                            nk,
-                            pt.cast(),
-                            ref_out,
-                            err,
+                            crate::scope::store::storage_rt::SiftF2bHookWriteSectionsRunArgs {
+                                rel: rel.cast(),
+                                ord,
+                                sec: &raw const sec,
+                                nsec: 1,
+                                gen_id,
+                                nkeys: nk,
+                                part: pt.cast(),
+                                out: ref_out,
+                                err,
+                            },
                         );
                     }
                 }

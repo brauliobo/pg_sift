@@ -362,7 +362,6 @@ pub struct FoldedListRow {
 ///
 /// `enum_matches(enum_idx, elem_idx)` returns whether element `elem_idx` matches
 /// enum `enum_idx`.
-#[allow(clippy::too_many_arguments)]
 pub fn fold_list_row_range(
     e0: usize,
     e1: usize,

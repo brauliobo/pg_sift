@@ -460,31 +460,48 @@ impl LateralMemoHost for IleMemoBridge {
         Ok(false)
     }
 }
+#[derive(Debug)]
+pub struct LateralMemoFindDimImplArgs<'a0> {
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub dq: *const c_void,
+    pub ix_oid: u32,
+    pub attrs: *const c_void,
+    pub unread: bool,
+    pub ranked: bool,
+    pub build_sup: *const c_void,
+    pub sup_arg: *mut c_void,
+    pub out: *mut CLatDimPlan,
+    pub ok_out: &'a0 mut bool,
+}
 pub fn lateral_memo_find_dim_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    dq: *const c_void,
-    ix_oid: u32,
-    attrs: *const c_void,
-    unread: bool,
-    ranked: bool,
-    build_sup: *const c_void,
-    sup_arg: *mut c_void,
-    out: *mut CLatDimPlan,
-    ok_out: &mut bool,
+    LateralMemoFindDimImplArgs {
+        root,
+        dq,
+        ix_oid,
+        attrs,
+        unread,
+        ranked,
+        build_sup,
+        sup_arg,
+        out,
+        ok_out,
+    }: LateralMemoFindDimImplArgs<'_>,
 ) -> Result<bool, SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
     let res = lat_memo_with_reg(|reg| {
         memo_find_dim(
-            reg,
+            sift_agg_vexpr::lateral_memo::MemoFindDimArgs {
+                reg,
+                root: u64_p(root),
+                dq: u64_p(dq.cast_mut()),
+                ix_oid,
+                attrs: u64_p(attrs.cast_mut()),
+                unread,
+                ranked,
+                build_sup: u64_p(build_sup.cast_mut()),
+                sup_arg: u64_p(sup_arg),
+            },
             &mut h,
-            u64_p(root),
-            u64_p(dq.cast_mut()),
-            ix_oid,
-            u64_p(attrs.cast_mut()),
-            unread,
-            ranked,
-            u64_p(build_sup.cast_mut()),
-            u64_p(sup_arg),
         )
     })?;
     match res {
@@ -503,15 +520,28 @@ pub fn lateral_memo_find_dim_impl(
         None => Ok(false),
     }
 }
+#[derive(Debug)]
+pub struct LateralMemoPutDimImplArgs<'a0> {
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub dq: *const c_void,
+    pub ix_oid: u32,
+    pub attrs: *const c_void,
+    pub unread: bool,
+    pub ranked: bool,
+    pub ok: bool,
+    pub plan: &'a0 CLatDimPlan,
+}
 pub fn lateral_memo_put_dim_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    dq: *const c_void,
-    ix_oid: u32,
-    attrs: *const c_void,
-    unread: bool,
-    ranked: bool,
-    ok: bool,
-    plan: &CLatDimPlan,
+    LateralMemoPutDimImplArgs {
+        root,
+        dq,
+        ix_oid,
+        attrs,
+        unread,
+        ranked,
+        ok,
+        plan,
+    }: LateralMemoPutDimImplArgs<'_>,
 ) -> Result<(), SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
     let snap = {
@@ -523,41 +553,58 @@ pub fn lateral_memo_put_dim_impl(
     };
     lat_memo_with_reg(|reg| {
         memo_put_dim(
-            reg,
+            sift_agg_vexpr::lateral_memo::MemoPutDimArgs {
+                reg,
+                root: u64_p(root),
+                dq: u64_p(dq.cast_mut()),
+                ix_oid,
+                attrs: u64_p(attrs.cast_mut()),
+                unread,
+                ranked,
+                ok,
+                plan: snap,
+            },
             &mut h,
-            u64_p(root),
-            u64_p(dq.cast_mut()),
-            ix_oid,
-            u64_p(attrs.cast_mut()),
-            unread,
-            ranked,
-            ok,
-            snap,
         )
     })
 }
+#[derive(Debug)]
+pub struct LateralMemoPlanKeyedImplArgs {
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub kq: *mut c_void,
+    pub keys: *const c_void,
+    pub attrs: *const c_void,
+    pub aliasname: *const c_char,
+    pub build_sup: *const c_void,
+    pub sup_arg: *mut c_void,
+    pub out: *mut CLatKeyedPlan,
+}
 pub fn lateral_memo_plan_keyed_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    kq: *mut c_void,
-    keys: *const c_void,
-    attrs: *const c_void,
-    aliasname: *const c_char,
-    build_sup: *const c_void,
-    sup_arg: *mut c_void,
-    out: *mut CLatKeyedPlan,
+    LateralMemoPlanKeyedImplArgs {
+        root,
+        kq,
+        keys,
+        attrs,
+        aliasname,
+        build_sup,
+        sup_arg,
+        out,
+    }: LateralMemoPlanKeyedImplArgs,
 ) -> Result<bool, SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
     let res = lat_memo_with_reg(|reg| {
         memo_plan_keyed(
-            reg,
+            sift_agg_vexpr::lateral_memo::MemoPlanKeyedArgs {
+                reg,
+                root: u64_p(root),
+                kq: u64_p(kq),
+                keys: u64_p(keys.cast_mut()),
+                attrs: u64_p(attrs.cast_mut()),
+                aliasname: u64_p(aliasname.cast_mut().cast::<c_void>()),
+                build_sup: u64_p(build_sup.cast_mut()),
+                sup_arg: u64_p(sup_arg),
+            },
             &mut h,
-            u64_p(root),
-            u64_p(kq),
-            u64_p(keys.cast_mut()),
-            u64_p(attrs.cast_mut()),
-            u64_p(aliasname.cast_mut().cast::<c_void>()),
-            u64_p(build_sup.cast_mut()),
-            u64_p(sup_arg),
         )
     })?;
     let (ok, p) = res;

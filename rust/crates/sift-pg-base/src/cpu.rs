@@ -37,7 +37,7 @@ pub unsafe extern "C" fn sift_cpu_register(fn_cb: unsafe extern "C" fn(*const CS
     let idx = NREBINDS.load(Ordering::Acquire).max(0) as usize;
     if idx < SIFT_MAX_REBINDS {
         REBINDS[idx].store(fn_cb as *const () as *mut c_void, Ordering::Release);
-        NREBINDS.store((idx + 1) as c_int, Ordering::Release);
+        NREBINDS.store((idx + 1) as i32, Ordering::Release);
     }
     unsafe { fn_cb(cpu_ptr()) };
 }

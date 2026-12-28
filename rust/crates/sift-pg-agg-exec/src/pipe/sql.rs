@@ -160,7 +160,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                         let mut action = ptr::null();
                         let mut limit = false;
                         let ok = sift_agg_refusal_row(
-                            i as c_int,
+                            i as i32,
                             &mut slug,
                             &mut text,
                             &mut action,
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
                 };
                 materialize_rows(&mut init)?;
                 let mut order = [0i32; STATS_MISSES];
-                let n = sift_rs_stats_misses_sorted_order(order.as_mut_ptr(), STATS_MISSES as c_int)
+                let n = sift_rs_stats_misses_sorted_order(order.as_mut_ptr(), STATS_MISSES as i32)
                     .max(0) as usize;
                 let mut slug: [c_char; 256] = [0; 256];
                 for &idx in order.iter().take(n) {
@@ -376,7 +376,7 @@ unsafe fn approx_hash_datum_rs(kind: c_int, ah: *mut c_void, d: u64) -> Result<u
                 ..SiftCoreBArgs::default()
             };
             approx_text_bytes(&mut a)?;
-            Ok(unsafe { sift_hll_hash_bytes(a.p0, a.u0 as c_int) })
+            Ok(unsafe { sift_hll_hash_bytes(a.p0, a.u0 as i32) })
         }
         5 => {
             let mut a = SiftCoreBArgs {
@@ -471,7 +471,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
                         }
                         (k, finish.p1)
                     } else {
-                        (setup.i0 as c_int, setup.p1)
+                        (setup.i0 as i32, setup.p1)
                     };
                     let hv = approx_hash_datum_rs(kind, ah, v1)?;
                     sift_hll_add(h, hv);
@@ -615,20 +615,20 @@ pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggC
             };
             sketch_reference(&mut ra)?;
             let f = ra.u0;
-            ok = approx_sketch_eligible(
-                call.kind,
-                call.fclause,
-                call.nxcols,
-                call.arg.src,
-                call.arg.jleaf,
-                call.arg.derive,
-                ra.i0 as c_int,
-                (f & 1) != 0,
-                (f & 2) != 0,
-                (f & 4) != 0,
-                (f & 8) != 0,
-                (f & 16) != 0,
-            );
+            ok = approx_sketch_eligible(sift_agg_vexpr::approx::ApproxSketchEligibleArgs {
+                kind: call.kind,
+                fclause: call.fclause,
+                nxcols: call.nxcols,
+                arg_src: call.arg.src,
+                arg_jleaf: call.arg.jleaf,
+                arg_derive: call.arg.derive,
+                nargs: ra.i0 as i32,
+                has_distinct: (f & 1) != 0,
+                has_order: (f & 2) != 0,
+                arg0_is_var: (f & 4) != 0,
+                coll_det_or_invalid: (f & 8) != 0,
+                is_approx_fn: (f & 16) != 0,
+            });
             Ok(())
         });
         ok
@@ -659,7 +659,7 @@ pub unsafe extern "C" fn sift_approx_vec_ok(ga: *const c_void) -> bool {
         ok = approx_vec_eligible(
             (f & 1) != 0,
             (f & 2) != 0,
-            info.i0 as c_int,
+            info.i0 as i32,
             (f & 4) != 0,
             (f & 8) != 0,
             info.u0 as u32,

@@ -41,6 +41,7 @@ pub struct CSiftF2PullSpec {
     pub skip_slabs: bool,
     pub _pad161: [u8; 7],
 }
+sift_pg_base::from_zeros!(CSiftF2PullSpec);
 const _: () = assert!(core::mem::size_of::<CSiftF2PullSpec>() == 168);
 /// C-ABI mirror of `SiftF2PullStats` (`src/col/f2/part/ffi.h`, 224 bytes).
 #[repr(C)]
@@ -126,6 +127,7 @@ pub struct CSiftColPrune {
     pub safe_lo: i64,
     pub safe_hi: i64,
 }
+sift_pg_base::from_zeros!(CSiftColPrune);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLazyGranule {
@@ -137,6 +139,7 @@ pub struct CSiftLazyGranule {
     pub prefix_len: u32,
     pub nchunks: u32,
 }
+sift_pg_base::from_zeros!(CSiftLazyGranule);
 /// C-ABI mirror of `SiftF2PullPrune` (`src/col/f2/ffi.h`, 3616 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

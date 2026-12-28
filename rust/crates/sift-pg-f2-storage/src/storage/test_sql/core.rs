@@ -7,7 +7,9 @@ use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::l0::rowbuf::CCell;
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
-use crate::f2::storage::l0::rowbuf::buf_granule::{sift_r3_rowbuf_add, sift_rowbuf_rows};
+use crate::f2::storage::l0::rowbuf::buf_granule::{
+    SiftR3RowbufAddArgs, sift_r3_rowbuf_add, sift_rowbuf_rows,
+};
 use crate::f2::storage::test_sql::common::{
     CPlanSnap, F2_NCOLS, arg_bound_rs, col_meta_read, encode_key, find_gen_rs, find_parts_rs,
     gen_row, make_test_spec, make_tid, manifest_new_gen, open_idx_share_nolock, part_open_rs,
@@ -18,14 +20,16 @@ use crate::f2::storage::test_sql::host::{
     RelGuard, SqlRet, TEST_ACCESS_EXCLUSIVE_LOCK, arg_bool, arg_i32, arg_i64, arg_oid, d_i32,
     d_i64, datum_i64_array, datum_record, host_call, pg_xact_ctx, srf_begin, srf_put,
 };
-use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
+use crate::f2::storage::tier::build_anchor::{
+    SiftRsTierReleaseExtentsArgs, sift_rs_tier_release_extents,
+};
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const SEC_LEAF_STATS: u16 = SiftSectionTag::SecLeafStats as u16;
 const F2T_AM_COL: i64 = 2;
 const F2T_META_FLAG_UNKEYED: u64 = 1 << 0;
@@ -50,6 +54,7 @@ struct CF2ScanStats {
     prefetched: i64,
     strides_pruned: i64,
 }
+sift_pg_base::from_zeros!(CF2ScanStats);
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CPlanCacheStats {
@@ -61,6 +66,7 @@ struct CPlanCacheStats {
     shm_loads: i64,
     shm_publishes: i64,
 }
+sift_pg_base::from_zeros!(CPlanCacheStats);
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CScopeRef {
@@ -82,7 +88,7 @@ pub fn sql_scan_counters(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     let st = unsafe {
         let st = sift_f2_scan_stats;
         if reset {
-            sift_f2_scan_stats = zeroed();
+            sift_f2_scan_stats = FromZeros::new_zeroed();
         }
         st
     };
@@ -108,7 +114,7 @@ pub fn sql_prune_counters(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
     let vals = unsafe {
         let st = sift_f2_scan_stats;
         if reset {
-            sift_f2_scan_stats = zeroed();
+            sift_f2_scan_stats = FromZeros::new_zeroed();
         }
         [
             st.parts_read,
@@ -123,7 +129,7 @@ pub fn sql_plan_cache(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let vals = unsafe {
         let c = sift_plan_cache_stats;
         if reset {
-            sift_plan_cache_stats = zeroed();
+            sift_plan_cache_stats = FromZeros::new_zeroed();
         }
         [
             c.hits,
@@ -253,18 +259,20 @@ pub fn sql_f2_scopes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         })
         .collect();
     let ver = crate::f2::storage::test_sql::common::manifest_commit_rs(
-        rel.raw(),
-        1,
-        lo.as_ptr(),
-        ptr::null(),
-        0,
-        ptr::null(),
-        0,
-        0,
-        ptr::null(),
-        0,
-        refs.as_ptr().cast(),
-        n,
+        crate::f2::storage::test_sql::common::ManifestCommitRsArgs {
+            rel: rel.raw(),
+            part_id: 1,
+            key_lo: lo.as_ptr(),
+            drop_gens: ptr::null(),
+            ndrop: 0,
+            add_parts: ptr::null(),
+            nadd: 0,
+            key_sig: 0,
+            release: ptr::null(),
+            nrelease: 0,
+            update_scopes: refs.as_ptr().cast(),
+            nupdate_scopes: n,
+        },
     )?;
     Ok(SqlRet::i64(ver as i64))
 }
@@ -325,12 +333,12 @@ pub fn sql_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
             secs.push(mk_in(0x0FFF, SIFT_SEC_FLAG_REQUIRED, &odd, false));
         }
         let pgen = manifest_new_gen(rel.raw(), 1)?;
-        let mut pin: CPartIn = zeroed();
+        let mut pin: CPartIn = FromZeros::new_zeroed();
         pin.part_id = 1;
         pin.part_gen = pgen;
         pin.level = 1;
         pin.sections = secs.as_ptr();
-        pin.nsections = secs.len() as c_int;
+        pin.nsections = secs.len() as i32;
         pin.inline_extent_cap = inline_cap;
         pin.max_extent_blocks = max_extent;
         let d = part_write_rs(rel.raw(), &pin)?;
@@ -375,8 +383,7 @@ pub fn sql_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         ))
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn write_rows(
+struct WriteRowsArgs {
     rel: *mut HostRel,
     part_id: u32,
     n: i32,
@@ -387,6 +394,20 @@ fn write_rows(
     mode: i32,
     preagg: bool,
     reverse: bool,
+}
+fn write_rows(
+    WriteRowsArgs {
+        rel,
+        part_id,
+        n,
+        base,
+        tid_base,
+        xmin,
+        level,
+        mode,
+        preagg,
+        reverse,
+    }: WriteRowsArgs,
 ) -> Result<CSiftPartDesc, SiftError> {
     unsafe {
         let spec = make_test_spec(preagg);
@@ -395,7 +416,7 @@ fn write_rows(
             let i = if reverse { n - 1 - j } else { j };
             let k = base + i64::from(i);
             let (mv, mn, dv, _dn, sv, sn) = gen_row(mode, k);
-            let mut cells: [CCell; F2_NCOLS] = zeroed();
+            let mut cells: [CCell; F2_NCOLS] = FromZeros::new_zeroed();
             cells[0].i = k;
             cells[1].isnull = sn;
             cells[1].s = sv.as_ptr().cast();
@@ -404,22 +425,22 @@ fn write_rows(
             cells[2].i = mv;
             cells[3].i = dv;
             let key = encode_key(k);
-            sift_r3_rowbuf_add(
+            sift_r3_rowbuf_add(SiftR3RowbufAddArgs {
                 rb,
-                make_tid(tid_base, i),
+                tid: make_tid(tid_base, i),
                 xmin,
-                0,
-                0,
-                key.as_ptr(),
-                cells.as_ptr(),
-                ptr::null(),
-            )?;
+                cmin: 0,
+                subxid: 0,
+                key: key.as_ptr(),
+                cells: cells.as_ptr(),
+                elem: ptr::null(),
+            })?;
         }
         let _ = crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(
             rb.cast(),
             (&raw const spec).cast(),
         );
-        let mut cols: [CColIn; F2_NCOLS] = zeroed();
+        let mut cols: [CColIn; F2_NCOLS] = FromZeros::new_zeroed();
         let rows = sift_rowbuf_rows(rb, cols.as_mut_ptr(), (&raw const spec).cast());
         let pgen = manifest_new_gen(rel, 1)?;
         let tier = if level == 0 {
@@ -441,31 +462,33 @@ pub fn sql_f2_add_part(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
     let lo = arg_bound_rs(fcinfo, 2)?;
-    let d = write_rows(
-        rel.raw(),
-        part_id as u32,
-        arg_i32(fcinfo, 3)?,
-        arg_i64(fcinfo, 4)?,
-        arg_i64(fcinfo, 5)?,
-        xmin_of_rs(arg_i64(fcinfo, 6)?)?,
-        arg_i32(fcinfo, 7)?,
-        arg_i32(fcinfo, 8)?,
-        arg_bool(fcinfo, 9)?,
-        arg_bool(fcinfo, 10)?,
-    )?;
+    let d = write_rows(WriteRowsArgs {
+        rel: rel.raw(),
+        part_id: part_id as u32,
+        n: arg_i32(fcinfo, 3)?,
+        base: arg_i64(fcinfo, 4)?,
+        tid_base: arg_i64(fcinfo, 5)?,
+        xmin: xmin_of_rs(arg_i64(fcinfo, 6)?)?,
+        level: arg_i32(fcinfo, 7)?,
+        mode: arg_i32(fcinfo, 8)?,
+        preagg: arg_bool(fcinfo, 9)?,
+        reverse: arg_bool(fcinfo, 10)?,
+    })?;
     let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
-        rel.raw(),
-        part_id,
-        lo.as_ptr(),
-        ptr::null(),
-        0,
-        &d,
-        1,
-        0,
-        ptr::null(),
-        0,
-        ptr::null(),
-        0,
+        crate::f2::storage::test_sql::common::ManifestCommitRsArgs {
+            rel: rel.raw(),
+            part_id,
+            key_lo: lo.as_ptr(),
+            drop_gens: ptr::null(),
+            ndrop: 0,
+            add_parts: &d,
+            nadd: 1,
+            key_sig: 0,
+            release: ptr::null(),
+            nrelease: 0,
+            update_scopes: ptr::null(),
+            nupdate_scopes: 0,
+        },
     )?;
     Ok(SqlRet::i64(d.part_gen as i64))
 }
@@ -476,31 +499,33 @@ pub fn sql_f2_drop_part(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let (pgen, mut ext) = (d.part_gen, ptr::null_mut());
     let mut nrel: c_int = 0;
     unsafe {
-        sift_rs_tier_release_extents(
-            rel.raw(),
-            entry.part_id,
-            parts.as_ptr().cast::<c_void>(),
-            parts.len() as c_int,
-            &pgen,
-            1,
-            true,
-            &mut ext,
-            &mut nrel,
-        )
+        sift_rs_tier_release_extents(SiftRsTierReleaseExtentsArgs {
+            rel: rel.raw(),
+            part_id: entry.part_id,
+            parts: parts.as_ptr().cast::<c_void>(),
+            nparts: parts.len() as i32,
+            gens: &pgen,
+            ngens: 1,
+            dropped: true,
+            out_ptr: &mut ext,
+            n_out: &mut nrel,
+        })
     }?;
     let ver = crate::f2::storage::test_sql::common::manifest_commit_rs(
-        rel.raw(),
-        entry.part_id,
-        entry.key_lo.as_ptr(),
-        &pgen,
-        1,
-        ptr::null(),
-        0,
-        0,
-        ext,
-        nrel,
-        ptr::null(),
-        0,
+        crate::f2::storage::test_sql::common::ManifestCommitRsArgs {
+            rel: rel.raw(),
+            part_id: entry.part_id,
+            key_lo: entry.key_lo.as_ptr(),
+            drop_gens: &pgen,
+            ndrop: 1,
+            add_parts: ptr::null(),
+            nadd: 0,
+            key_sig: 0,
+            release: ext,
+            nrelease: nrel,
+            update_scopes: ptr::null(),
+            nupdate_scopes: 0,
+        },
     )?;
     Ok(SqlRet::i64(ver as i64))
 }

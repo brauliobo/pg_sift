@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sparse_merge_day_inner(
     c: &mut WireCurC,
     sh: &SiftScopeShapeC,
@@ -8,12 +9,11 @@ pub(crate) unsafe fn sparse_merge_day_inner(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut cube = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let ok = sparse_read_day_inner(c, sh, vf, day_id, true, cube.as_mut_ptr(), err)?;
+        let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
+        let ok = sparse_read_day_inner(c, sh, vf, day_id, true, &raw mut cube, err)?;
         if !ok {
             return Ok(false);
         }
-        let mut cube = cube.assume_init();
         let dr = &*dst;
         let compat = dr.cap == 0 || sift_scope_shape_compatible(&dr.shape, &cube.shape);
         if !compat {
@@ -170,16 +170,29 @@ fn sparse_key_open(
     *cur_mid = i64::from(entry.month_id);
     true
 }
+pub(crate) struct SparseKeyWalkInnerArgs<'a0> {
+    pub(crate) bytes: *const c_char,
+    pub(crate) entry: &'a0 SiftScopeDayBlockEntryC,
+    pub(crate) lo_day: i32,
+    pub(crate) hi_day: i32,
+    pub(crate) out: *mut SiftScopeCubeAccC,
+    pub(crate) any: *mut bool,
+    pub(crate) per_day: bool,
+    pub(crate) dst: *mut SiftScopeDayTableC,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sparse_key_walk_inner(
-    bytes: *const c_char,
-    entry: &SiftScopeDayBlockEntryC,
-    lo_day: i32,
-    hi_day: i32,
-    out: *mut SiftScopeCubeAccC,
-    any: *mut bool,
-    per_day: bool,
-    dst: *mut SiftScopeDayTableC,
-    err: *mut SiftErrBuf,
+    SparseKeyWalkInnerArgs {
+        bytes,
+        entry,
+        lo_day,
+        hi_day,
+        out,
+        any,
+        per_day,
+        dst,
+        err,
+    }: SparseKeyWalkInnerArgs<'_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if (entry.flags & !SIFT_DAYBLOCK_KNOWN) != 0 || (entry.flags & SIFT_DAYBLOCK_KEY_PACK) == 0
@@ -223,14 +236,16 @@ pub(crate) unsafe fn sparse_key_walk_inner(
                             0
                         };
                         if !crate::f2::cube::dayblock::unpack::sparse_read_and_put_day(
-                            &mut c,
-                            &sh,
-                            vf,
-                            day_id,
-                            want,
-                            out.add(at),
-                            any.add(at),
-                            err,
+                            crate::f2::cube::dayblock::unpack::SparseReadAndPutDayArgs {
+                                c: &mut c,
+                                sh: &sh,
+                                vf,
+                                day_id,
+                                want,
+                                out_slot: out.add(at),
+                                any_slot: any.add(at),
+                                err,
+                            },
                         )? {
                             break;
                         }
@@ -241,21 +256,45 @@ pub(crate) unsafe fn sparse_key_walk_inner(
         Ok(!c.bad && c.p == c.end)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF2aDayblockSparseKeyWalkArgs<'a0, 'a1> {
+    pub bytes: *const c_char,
+    pub entry: &'a0 SiftScopeDayBlockEntryC,
+    pub lo_day: i32,
+    pub hi_day: i32,
+    pub out: *mut SiftScopeCubeAccC,
+    pub any: *mut bool,
+    pub per_day: bool,
+    pub dst: *mut SiftScopeDayTableC,
+    pub ok_out: *mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_dayblock_sparse_key_walk(
-    bytes: *const c_char,
-    entry: &SiftScopeDayBlockEntryC,
-    lo_day: i32,
-    hi_day: i32,
-    out: *mut SiftScopeCubeAccC,
-    any: *mut bool,
-    per_day: bool,
-    dst: *mut SiftScopeDayTableC,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aDayblockSparseKeyWalkArgs {
+        bytes,
+        entry,
+        lo_day,
+        hi_day,
+        out,
+        any,
+        per_day,
+        dst,
+        ok_out,
+        err,
+    }: SiftRsF2aDayblockSparseKeyWalkArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
-        match sparse_key_walk_inner(bytes, &*entry, lo_day, hi_day, out, any, per_day, dst, err) {
+        match sparse_key_walk_inner(SparseKeyWalkInnerArgs {
+            bytes,
+            entry: &*entry,
+            lo_day,
+            hi_day,
+            out,
+            any,
+            per_day,
+            dst,
+            err,
+        }) {
             Ok(ok) => {
                 *ok_out = ok;
                 SiftStatus::Ok

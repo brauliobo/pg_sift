@@ -72,7 +72,7 @@ fn find_entry(r: &CSkipReader, col: i32, kind: SkipKind) -> c_int {
     let descs = unsafe { slice::from_raw_parts(r.desc, r.h.nentries as usize) };
     for (i, d) in descs.iter().enumerate() {
         if i32::from(d.col) == col && d.kind == (kind as u8) {
-            return i as c_int;
+            return i as i32;
         }
     }
     -1

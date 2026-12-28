@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_agg_array_elems(
         unsafe {
             *elems = u64_ptr(w[0]);
             *nulls = u64_ptr(w[1]);
-            *n = w[2] as c_int;
+            *n = w[2] as i32;
         }
         Ok(())
     })
@@ -66,15 +66,28 @@ fn array_datum_of(
         _ => Ok((0, 0)),
     }
 }
+#[derive(Debug)]
+pub struct ArrayIntsImplArgs {
+    pub keep: *mut sift_abi::HostMemCtx,
+    pub arr: *const c_void,
+    pub vartype: u32,
+    pub params: *mut c_void,
+    pub estate: *mut sift_abi::PgExecutorState,
+    pub allow_unbound: bool,
+    pub vals: *mut *const i64,
+    pub n_out: *mut c_int,
+}
 pub fn array_ints_impl(
-    keep: *mut sift_abi::HostMemCtx,
-    arr: *const c_void,
-    vartype: u32,
-    params: *mut c_void,
-    estate: *mut sift_abi::PgExecutorState,
-    allow_unbound: bool,
-    vals: *mut *const i64,
-    n_out: *mut c_int,
+    ArrayIntsImplArgs {
+        keep,
+        arr,
+        vartype,
+        params,
+        estate,
+        allow_unbound,
+        vals,
+        n_out,
+    }: ArrayIntsImplArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         let et = expr_type(arr)?;
@@ -115,7 +128,7 @@ pub fn array_ints_impl(
             pg_free(a_ptr)?;
         }
         *vals = v;
-        *n_out = sift_rs_agg_inset_sort_dedup(v, out as c_int);
+        *n_out = sift_rs_agg_inset_sort_dedup(v, out as i32);
         Ok(true)
     }
 }
@@ -130,7 +143,16 @@ pub unsafe extern "C" fn sift_agg_array_ints(
     n: *mut c_int,
 ) -> bool {
     ile_pg_entry!(false, {
-        array_ints_impl(keep, arr, vartype, params, estate, allow_unbound, vals, n)
+        array_ints_impl(ArrayIntsImplArgs {
+            keep,
+            arr,
+            vartype,
+            params,
+            estate,
+            allow_unbound,
+            vals,
+            n_out: n,
+        })
     })
 }
 pub unsafe extern "C" fn sift_agg_inset_of(
@@ -176,19 +198,19 @@ pub unsafe extern "C" fn sift_agg_inset_of(
             }
             let (estate, mut vals) = ((*inp).estate, ptr::null());
             let mut n: c_int = 0;
-            if !array_ints_impl(
+            if !array_ints_impl(ArrayIntsImplArgs {
                 keep,
-                list_nth(args, 1)?,
-                vtype,
+                arr: list_nth(args, 1)?,
+                vartype: vtype,
                 params,
                 estate,
-                true,
-                &mut vals,
-                &mut n,
-            )? {
+                allow_unbound: true,
+                vals: &mut vals,
+                n_out: &mut n,
+            })? {
                 return Ok(false);
             }
-            let slot = leaf::add_var(inp.cast(), var)? as i64 as c_int;
+            let slot = leaf::add_var(inp.cast(), var)? as i64 as i32;
             if slot < 0 {
                 return Ok(false);
             }

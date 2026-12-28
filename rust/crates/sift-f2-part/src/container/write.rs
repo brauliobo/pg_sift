@@ -98,7 +98,6 @@ pub(crate) fn inline_small_sections(secs: &mut [SecInput], extent_reserve_bytes:
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_header_page(
     opts: &PartWriteOpts,
     hdr_ver: u16,

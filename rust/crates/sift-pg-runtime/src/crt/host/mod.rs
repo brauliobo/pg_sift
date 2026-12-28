@@ -200,7 +200,7 @@ impl LeafResult for u32 {
 }
 impl LeafResult for c_int {
     fn from_word(word: u64) -> Self {
-        word as c_int
+        word as i32
     }
 }
 impl LeafResult for u64 {

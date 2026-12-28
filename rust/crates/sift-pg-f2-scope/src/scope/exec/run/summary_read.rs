@@ -47,7 +47,18 @@ unsafe fn lc_float_to_datum(
             FLOAT4OID | NUMERICOID => {
                 let op = if restype == FLOAT4OID { 1 } else { 2 };
                 let mut out = 0usize;
-                let st = f2s_pg_datum_op(op, val, 0, 0, 0, 0, 0, ptr::null(), &mut out, err);
+                let st = f2s_pg_datum_op(crate::scope::leaf::custom_scan::F2sPgDatumOpArgs {
+                    op,
+                    fval: val,
+                    lo: 0,
+                    hi: 0,
+                    i0: 0,
+                    i1: 0,
+                    k0: 0,
+                    s: ptr::null(),
+                    out: &mut out,
+                    err,
+                });
                 if st.is_ok() { Ok(out) } else { Err(st) }
             }
             _ => Ok(val.to_bits() as Datum),
@@ -174,17 +185,19 @@ pub unsafe fn list_cube_run(
         let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
         let mut hdr_ok = false;
         crate::check_status(f2s_pg_entity_op(
-            sc,
-            EntityOp::ListCubeHeader,
-            0,
-            0,
-            ScopeSpanC::ALL,
-            (&raw mut hdr).cast(),
-            groups.as_mut_ptr().cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut hdr_ok,
-            err,
+            crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+                sc,
+                op: EntityOp::ListCubeHeader,
+                a0: 0,
+                a1: 0,
+                span: ScopeSpanC::ALL,
+                p0: (&raw mut hdr).cast(),
+                p1: groups.as_mut_ptr().cast(),
+                p2: ptr::null_mut(),
+                u_out: ptr::null_mut(),
+                b_out: &mut hdr_ok,
+                err,
+            },
         ))?;
         if !hdr_ok
             || u16::from(sp.lc_group_idx) >= hdr.ngroups
@@ -200,17 +213,19 @@ pub unsafe fn list_cube_run(
             let mut dict_offs_p: *mut u32 = ptr::null_mut();
             let mut dict_data_p: *mut u8 = ptr::null_mut();
             crate::check_status(f2s_pg_entity_op(
-                sc,
-                EntityOp::ListCubeStrings,
-                0,
-                0,
-                ScopeSpanC::ALL,
-                (&raw mut hdr).cast(),
-                (&raw mut dict_offs_p).cast(),
-                (&raw mut dict_data_p).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                err,
+                crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+                    sc,
+                    op: EntityOp::ListCubeStrings,
+                    a0: 0,
+                    a1: 0,
+                    span: ScopeSpanC::ALL,
+                    p0: (&raw mut hdr).cast(),
+                    p1: (&raw mut dict_offs_p).cast(),
+                    p2: (&raw mut dict_data_p).cast(),
+                    u_out: ptr::null_mut(),
+                    b_out: ptr::null_mut(),
+                    err,
+                },
             ))?;
             let dict_offs = if !dict_offs_p.is_null() && hdr.nstrings > 0 {
                 slice::from_raw_parts(dict_offs_p, hdr.nstrings as usize + 1)
@@ -269,17 +284,19 @@ pub unsafe fn list_cube_run(
                         let off = hdr.key_dir_off
                             + (ki as u64) * (size_of::<CSiftScopeListCubeKeyEntry>() as u64);
                         crate::check_status(f2s_pg_entity_op(
-                            sc,
-                            EntityOp::ListCubeKey,
-                            off as i64,
-                            size_of::<CSiftScopeListCubeKeyEntry>() as u32,
-                            ScopeSpanC::ALL,
-                            (&raw mut ke).cast(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            err,
+                            crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+                                sc,
+                                op: EntityOp::ListCubeKey,
+                                a0: off as i64,
+                                a1: size_of::<CSiftScopeListCubeKeyEntry>() as u32,
+                                span: ScopeSpanC::ALL,
+                                p0: (&raw mut ke).cast(),
+                                p1: ptr::null_mut(),
+                                p2: ptr::null_mut(),
+                                u_out: ptr::null_mut(),
+                                b_out: ptr::null_mut(),
+                                err,
+                            },
                         ))?;
                         ke.scope_key
                     };
@@ -288,17 +305,19 @@ pub unsafe fn list_cube_run(
                     let mut ncells = 0u32;
                     let mut read_ok = false;
                     crate::check_status(f2s_pg_entity_op(
-                        sc,
-                        EntityOp::ListCubeCells,
-                        sk,
-                        0,
-                        ScopeSpanC::ALL,
-                        (&raw mut hdr).cast(),
-                        (&raw mut cells_p).cast(),
-                        ptr::null_mut(),
-                        &mut ncells,
-                        &mut read_ok,
-                        err,
+                        crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+                            sc,
+                            op: EntityOp::ListCubeCells,
+                            a0: sk,
+                            a1: 0,
+                            span: ScopeSpanC::ALL,
+                            p0: (&raw mut hdr).cast(),
+                            p1: (&raw mut cells_p).cast(),
+                            p2: ptr::null_mut(),
+                            u_out: &mut ncells,
+                            b_out: &mut read_ok,
+                            err,
+                        },
                     ))?;
                     if !read_ok {
                         st.inexact = true;
@@ -306,20 +325,20 @@ pub unsafe fn list_cube_run(
                     }
                     if !cells_p.is_null() && ncells > 0 {
                         let cs = slice::from_raw_parts(cells_p, ncells as usize);
-                        tab.fold_cells(
-                            sk,
-                            cs,
-                            sp.lc_group_idx,
-                            w.ranged,
-                            w.first,
-                            w.last,
-                            sp.by_key,
-                            sp.by_month,
-                            st.time_grain,
-                            &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)],
-                            &flts,
-                            &aggs,
-                        );
+                        tab.fold_cells(sift_f2_agg::scope::exec::FoldCellsArgs {
+                            scope_key: sk,
+                            cells: cs,
+                            lc_group_idx: sp.lc_group_idx,
+                            ranged: w.ranged,
+                            first_month: w.first,
+                            last_month: w.last,
+                            by_key: sp.by_key,
+                            by_month: sp.by_month,
+                            grain: st.time_grain,
+                            group_strs: &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)],
+                            filters: &flts,
+                            agg_descs: &aggs,
+                        });
                     }
                     pg_pfree(cells_p);
                 }
@@ -373,7 +392,16 @@ unsafe fn read_key(
         let st = state_tail(st_ptr);
         st.keys_read += 1;
         let mut cube = SiftScopeCubeAccC::default();
-        if read_cube(sc, root, key, *q, w, &mut cube, &mut st.inexact, err)? {
+        if read_cube(crate::scope::exec::run::dim_fetch::args::ReadCubeArgs {
+            sc,
+            root,
+            key,
+            q: *q,
+            w,
+            out: &mut cube,
+            inexact: &mut st.inexact,
+            err,
+        })? {
             let res = add_row(st_ptr, &cube, key, 0, err);
             scube_free(&mut cube);
             res
@@ -404,38 +432,42 @@ unsafe fn read_scope_op(
         let status = match op {
             ScopeReadOp::Months(root, key) => {
                 crate::f2::scope::exec::read::sift_rs_scope_read_months(
-                    sc,
-                    sp_p,
-                    st.time_grain,
-                    !st.merge.is_null(),
-                    root.cast(),
-                    key,
-                    q_p,
-                    w,
-                    ptr::null(),
-                    st_ptr,
-                    &mut st.keys_read,
-                    &mut inexact,
-                    &mut fallback,
-                    &mut ok,
-                    err,
+                    crate::scope::exec::read::SiftRsScopeReadMonthsArgs {
+                        sc,
+                        sp: sp_p,
+                        grain: st.time_grain,
+                        merging: !st.merge.is_null(),
+                        root: root.cast(),
+                        key,
+                        q: q_p,
+                        w,
+                        add_row: ptr::null(),
+                        add_arg: st_ptr,
+                        keys_read: &mut st.keys_read,
+                        inexact: &mut inexact,
+                        fallback: &mut fallback,
+                        ok_out: &mut ok,
+                        err,
+                    },
                 )
             }
             ScopeReadOp::Merged(keys_ptr, nkeys) => {
                 crate::f2::scope::exec::read::sift_rs_scope_read_merged(
-                    sc,
-                    sp_p,
-                    keys_ptr,
-                    nkeys,
-                    q_p,
-                    w,
-                    ptr::null(),
-                    st_ptr,
-                    &mut st.keys_read,
-                    &mut st.merged_keys,
-                    &mut inexact,
-                    &mut ok,
-                    err,
+                    crate::scope::exec::read::SiftRsScopeReadMergedArgs {
+                        sc,
+                        sp: sp_p,
+                        keys: keys_ptr,
+                        nkeys,
+                        q: q_p,
+                        w,
+                        add_row: ptr::null(),
+                        add_arg: st_ptr,
+                        keys_read: &mut st.keys_read,
+                        merged_keys: &mut st.merged_keys,
+                        inexact: &mut inexact,
+                        ok_out: &mut ok,
+                        err,
+                    },
                 )
             }
         };
@@ -523,22 +555,24 @@ pub unsafe fn read_summary(
                 };
                 let mut ok = false;
                 let status = crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_read_member(
-                    sc,
-                    st.spec.cast(),
-                    (&raw const st.dx).cast(),
-                    (&raw const st.dim_ext),
-                    st.time_grain,
-                    w,
-                    if keys.is_empty() { 0 } else { keys[0] },
-                    kd,
-                    keys.len() as u32,
-                    ptr::null(),
-                    st_ptr,
-                    &mut st.keys_read,
-                    &mut st.inexact,
-                    &mut st.fallback,
-                    &mut ok,
-                    err,
+                    crate::scope::exec::lookup_exec::SiftRsScopeLookupReadMemberArgs {
+                        sc,
+                        sp: st.spec.cast(),
+                        dx: (&raw const st.dx).cast(),
+                        ext: (&raw const st.dim_ext),
+                        grain: st.time_grain,
+                        w,
+                        key: if keys.is_empty() { 0 } else { keys[0] },
+                        kdatum: kd,
+                        nkeys: keys.len() as u32,
+                        emit_fn: ptr::null(),
+                        emit_arg: st_ptr,
+                        keys_read: &mut st.keys_read,
+                        inexact: &mut st.inexact,
+                        fallback: &mut st.fallback,
+                        ok_out: &mut ok,
+                        err,
+                    },
                 );
                 return if status != SiftStatus::Ok {
                     Err(status)

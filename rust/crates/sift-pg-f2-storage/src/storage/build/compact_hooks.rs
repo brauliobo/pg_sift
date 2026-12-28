@@ -20,12 +20,12 @@ use crate::f2::storage::meta::key_marks::{
 use crate::f2::storage::part::marks::{CKeySpec, sift_f2_part_key_spec};
 use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_KEY_MARKS;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 const ROWBUF_MAX_ROWS: i64 = 26_843_545;
 #[repr(C)]
 struct CMemTrackerPrefix {
@@ -80,15 +80,28 @@ unsafe fn w4b_without_row(mut bits: *mut u64, all: *const u64, rows: u16, row: u
         bits
     }
 }
+#[derive(Debug)]
+pub struct SiftF2dCompactDvWalkBitsTryArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub d: *const c_void,
+    pub _ngranules: u32,
+    pub grows: *const u16,
+    pub hc: *mut c_void,
+    pub sealed: bool,
+    pub dead: *mut CCompactDead,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
-    rel: *mut HostRel,
-    d: *const c_void,
-    _ngranules: u32,
-    grows: *const u16,
-    hc: *mut c_void,
-    sealed: bool,
-    dead: *mut CCompactDead,
-    err: &mut SiftErrBuf,
+    SiftF2dCompactDvWalkBitsTryArgs {
+        rel,
+        d,
+        _ngranules,
+        grows,
+        hc,
+        sealed,
+        dead,
+        err,
+    }: SiftF2dCompactDvWalkBitsTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let caller_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
@@ -96,14 +109,14 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
             Ok(w) => w,
             Err(st) => return st,
         };
-        let mut w: CDvWalk = zeroed();
+        let mut w: CDvWalk = FromZeros::new_zeroed();
         let st = crate::guard::run_ffi(err, || sift_r3_dv_walk_begin(&mut w, rel, d.cast(), grows));
         sift_pg_base::try_status!(st);
         let dr = &mut *dead;
         dr.stream_len = w.len;
         let hc_next = sift_f2d_xid_horizon_next(hc);
         loop {
-            let mut g: CDvGran = zeroed();
+            let mut g: CDvGran = FromZeros::new_zeroed();
             let mut more = false;
             let st = crate::guard::run_ffi(err, || sift_r3_dv_walk_next(&mut w, &mut g, &mut more));
             if st != SiftStatus::Ok {
@@ -200,7 +213,7 @@ pub unsafe fn sift_f2d_compact_ranges_begin_try(
         let mut range = Vec::with_capacity(n as usize);
         for _ in 0..n as usize {
             range.push(PartRangeEntry {
-                marks: zeroed(),
+                marks: FromZeros::new_zeroed(),
                 loaded: false,
             });
         }
@@ -267,7 +280,7 @@ unsafe fn range_part_marks<'a>(
                     &mut r.range[idx].marks,
                 );
                 if !e1.is_null() || !sift_key_marks_check(&r.range[idx].marks).is_null() {
-                    r.range[idx].marks = zeroed();
+                    r.range[idx].marks = FromZeros::new_zeroed();
                 }
             }
             crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
@@ -359,9 +372,9 @@ pub unsafe fn sift_f2d_compact_output_row_cap(mem: *const c_void) -> c_int {
     } else {
         crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1)
     };
-    let by_batch = (budget / 64).max(1024).min(c_int::MAX as usize) as c_int;
+    let by_batch = (budget / 64).max(1024).min(c_int::MAX as usize) as i32;
     let row_cap =
-        unsafe { crate::c::sift_host_limit_get(c"rowbuf_rows".as_ptr(), ROWBUF_MAX_ROWS) as c_int };
+        unsafe { crate::c::sift_host_limit_get(c"rowbuf_rows".as_ptr(), ROWBUF_MAX_ROWS) as i32 };
     row_cap.min(by_batch)
 }
 pub(crate) unsafe fn open_maint_part(

@@ -35,6 +35,7 @@ use sift_abi::pg::{
     DATEOID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 const SIFT_WINX_MAX_OFFSET: i64 = 4096;
 const SSV_OK: u32 = 0;
@@ -254,7 +255,7 @@ unsafe fn func_of(
 ) -> Result<bool, SiftError> {
     unsafe {
         let fs = (*w).spec.func.add(f) as *mut CSiftWinxFunc;
-        *fs = core::mem::zeroed();
+        *fs = FromZeros::new_zeroed();
         (*fs).filter = -1;
         *(*w).arg_slot.add(f) = -1;
         *(*w).arg_typid.add(f) = 0;
@@ -332,7 +333,7 @@ pub unsafe fn sift_agg_winx_spec(
                 topk: false,
                 _pad1: [0; 5],
             };
-            *out = core::mem::zeroed();
+            *out = FromZeros::new_zeroed();
             (*out).spec.func = palloc0(nf.max(1) * size_of::<CSiftWinxFunc>())?.cast();
             (*out).arg_slot = palloc(nf.max(1) * size_of::<c_int>())?.cast();
             (*out).arg_typid = palloc(nf.max(1) * size_of::<u32>())?.cast();
@@ -545,15 +546,33 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
         })
     }
 }
+pub struct SiftAggWinxOpenArgs {
+    pub cx: *mut HostMemCtx,
+    pub w: *const CSiftAggWinx,
+    pub part_slot: *const c_int,
+    pub ord_slot: *const c_int,
+    pub src: *mut CSiftAggSource,
+    pub filters: *const c_void,
+    pub emit: unsafe extern "C" fn(*mut c_void, u64, *const CSiftWinxVal),
+    pub emit_arg: *mut c_void,
+}
+impl core::fmt::Debug for SiftAggWinxOpenArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftAggWinxOpenArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_agg_winx_open(
-    cx: *mut HostMemCtx,
-    w: *const CSiftAggWinx,
-    part_slot: *const c_int,
-    ord_slot: *const c_int,
-    src: *mut CSiftAggSource,
-    filters: *const c_void,
-    emit: unsafe extern "C" fn(*mut c_void, u64, *const CSiftWinxVal),
-    emit_arg: *mut c_void,
+    SiftAggWinxOpenArgs {
+        cx,
+        w,
+        part_slot,
+        ord_slot,
+        src,
+        filters,
+        emit,
+        emit_arg,
+    }: SiftAggWinxOpenArgs,
 ) -> *mut CSiftAggWinxRun {
     unsafe {
         pwt_pg_entry(|| {

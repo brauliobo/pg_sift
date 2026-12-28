@@ -22,6 +22,7 @@ pub struct SiftAnalyzerConfig {
     pub keyword: bool,
     pub hash: u32,
 }
+sift_pg_base::from_zeros!(SiftAnalyzerConfig);
 impl Default for SiftAnalyzerConfig {
     #[inline]
     fn default() -> Self {
@@ -140,6 +141,7 @@ pub struct SiftPosBlk {
     pub cnt: [u32; SIFT_POS_EVERY],
     pub gofs: [u64; SIFT_POS_EVERY + 1],
 }
+sift_pg_base::from_zeros!(SiftPosBlk);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPosBytes {

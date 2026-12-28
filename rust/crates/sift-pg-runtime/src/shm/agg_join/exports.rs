@@ -118,15 +118,28 @@ pub fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<
     }
     Ok(())
 }
+#[derive(Debug)]
+pub struct JoinAddResultArgs {
+    pub p: u64,
+    pub topk: u32,
+    pub extra: u64,
+    pub group_exprs: u64,
+    pub children: u64,
+    pub startup: f64,
+    pub total: f64,
+    pub input_rows: f64,
+}
 pub fn join_add_result(
-    p: u64,
-    topk: u32,
-    extra: u64,
-    group_exprs: u64,
-    children: u64,
-    startup: f64,
-    total: f64,
-    input_rows: f64,
+    JoinAddResultArgs {
+        p,
+        topk,
+        extra,
+        group_exprs,
+        children,
+        startup,
+        total,
+        input_rows,
+    }: JoinAddResultArgs,
 ) -> Result<(), SiftError> {
     if topk > 0 {
         join_host::ext::tail::plan_rows_scan_price(
@@ -283,7 +296,7 @@ fn par_paths(o: *mut c_void) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-fn empty_reads_call(
+struct EmptyReadsCallArgs {
     root: *mut c_void,
     paths: u64,
     partial: u64,
@@ -292,6 +305,18 @@ fn empty_reads_call(
     for_probe: bool,
     key_raises: bool,
     want_none: bool,
+}
+fn empty_reads_call(
+    EmptyReadsCallArgs {
+        root,
+        paths,
+        partial,
+        fact,
+        elem_rels,
+        for_probe,
+        key_raises,
+        want_none,
+    }: EmptyReadsCallArgs,
 ) -> Result<(u32, u64), SiftError> {
     let fl = u64::from(for_probe) | (u64::from(key_raises) << 1) | (u64::from(want_none) << 2);
     let ov = {
@@ -319,7 +344,16 @@ pub(crate) fn join_empty_reads_dims(
 ) -> Result<(u32, u64), SiftError> {
     let own = empty_reads::own_paths(&HOST, u64_pm(root), o)?;
     let par = par_paths(o as usize as *mut c_void)?;
-    empty_reads_call(root, own, par, fact, elem_rels, false, false, true)
+    empty_reads_call(EmptyReadsCallArgs {
+        root,
+        paths: own,
+        partial: par,
+        fact,
+        elem_rels,
+        for_probe: false,
+        key_raises: false,
+        want_none: true,
+    })
 }
 pub(crate) fn join_empty_reads_paths_dims(
     root: *mut c_void,
@@ -333,7 +367,16 @@ pub(crate) fn join_empty_reads_paths_dims(
     } else {
         ptr::null_mut::<c_void>()
     };
-    empty_reads_call(root, ps, u64_pm(par_l), fact, elem_rels, false, false, true)
+    empty_reads_call(EmptyReadsCallArgs {
+        root,
+        paths: ps,
+        partial: u64_pm(par_l),
+        fact,
+        elem_rels,
+        for_probe: false,
+        key_raises: false,
+        want_none: true,
+    })
 }
 pub(crate) fn join_probe_empty_reads(
     root: *mut c_void,
@@ -344,7 +387,17 @@ pub(crate) fn join_probe_empty_reads(
 ) -> Result<u32, SiftError> {
     let own = empty_reads::own_paths(&HOST, u64_pm(root), o)?;
     let par = par_paths(o as usize as *mut c_void)?;
-    Ok(empty_reads_call(root, own, par, fact, elem_rels, true, key_raises, false)?.0)
+    Ok(empty_reads_call(EmptyReadsCallArgs {
+        root,
+        paths: own,
+        partial: par,
+        fact,
+        elem_rels,
+        for_probe: true,
+        key_raises,
+        want_none: false,
+    })?
+    .0)
 }
 pub(crate) fn join_first_quals(root: *mut c_void, fact: *mut c_void) -> Result<u64, SiftError> {
     let bri = join_host::structs::relation(fact)?[2] as usize as *mut c_void;
@@ -433,7 +486,6 @@ pub unsafe extern "C" fn sift_agg_dim_rel_readable_lim(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_dim_dense_bytes(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
@@ -497,7 +549,6 @@ pub extern "C" fn sift_agg_join_charge_and_lift(
         )
     })
 }
-#[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_agg_join_add_result(
     p: *mut c_void,
     topk: u32,
@@ -509,16 +560,16 @@ pub extern "C" fn sift_agg_join_add_result(
     input_rows: f64,
 ) {
     pg_call(|| {
-        join_add_result(
-            u64_pm(p),
+        join_add_result(JoinAddResultArgs {
+            p: u64_pm(p),
             topk,
-            u64_pm(extra),
-            u64_pm(group_exprs),
-            u64_pm(children),
+            extra: u64_pm(extra),
+            group_exprs: u64_pm(group_exprs),
+            children: u64_pm(children),
             startup,
             total,
             input_rows,
-        )
+        })
     });
 }
 pub fn join_rels_have_index(root: *mut c_void, relids: *mut c_void) -> Result<bool, SiftError> {
@@ -621,7 +672,7 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
         }
         let jt = join_host::integer_value(
             list_nth(info[2] as usize as *mut sift_abi::PgList, 5)?.cast(),
-        )? as i64 as c_int;
+        )? as i64 as i32;
         let rl = list_nth(info[2] as usize as *mut sift_abi::PgList, 6)?.cast::<c_void>();
         unsafe {
             *jointype = jt;
@@ -712,7 +763,6 @@ pub extern "C" fn sift_agg_spec_ext(p: *mut c_void) -> *mut c_void {
         Ok(p_u64(seed::spec_ext(&HOST, u64_pm(p), root)?))
     })
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_join_dim_guards(
     root: *mut sift_abi::HostPlannerInfo,
     out_rel: *mut c_void,

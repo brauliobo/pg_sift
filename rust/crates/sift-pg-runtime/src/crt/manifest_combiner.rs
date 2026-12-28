@@ -5,6 +5,7 @@ use crate::shm::combiner::sift_comb_pool_init;
 pub use crate::shm::combiner::{CCombArena, CCombHdr};
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 pub const SIFT_MC_QUEUES: usize = 512;
 use crate::abi::consts::SIFT_MC_ENTRY_BYTES;
 pub use crate::abi::consts::SIFT_MC_MAX_BATCH;
@@ -40,6 +41,7 @@ pub struct CMcSlot {
     pub h: CMcSlotHdr,
     pub delta: CManifestEntryDelta,
 }
+sift_pg_base::from_zeros!(CMcSlot);
 pub type CMcPublishFn =
     unsafe extern "C" fn(*mut c_void, *const *const CManifestEntryDelta, u32) -> u64;
 #[repr(C)]
@@ -102,21 +104,35 @@ pub(crate) unsafe fn sift_rs_r3_mc_init(
         }
     }
 }
+pub(crate) struct SiftRsR3McCommitArgs<'a0> {
+    pub(crate) mc: *mut c_void,
+    pub(crate) queues_offset: usize,
+    pub(crate) queue_stride: usize,
+    pub(crate) slots_offset: usize,
+    pub(crate) rel: *const CRelFileLocator,
+    pub(crate) delta: *const CManifestEntryDelta,
+    pub(crate) publish: CMcPublishFn,
+    pub(crate) ctx: *mut c_void,
+    pub(crate) out_version: *mut u64,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_r3_mc_commit(
-    mc: *mut c_void,
-    queues_offset: usize,
-    queue_stride: usize,
-    slots_offset: usize,
-    rel: *const CRelFileLocator,
-    delta: *const CManifestEntryDelta,
-    publish: CMcPublishFn,
-    ctx: *mut c_void,
-    out_version: *mut u64,
-    err: &mut SiftErrBuf,
+    SiftRsR3McCommitArgs {
+        mc,
+        queues_offset,
+        queue_stride,
+        slots_offset,
+        rel,
+        delta,
+        publish,
+        ctx,
+        out_version,
+        err,
+    }: SiftRsR3McCommitArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let queue_idx = mc_queue_index(&*rel);
-        let mut local: CMcSlot = core::mem::zeroed();
+        let mut local: CMcSlot = FromZeros::new_zeroed();
         local.h.locator = *rel;
         local.delta = *delta;
         let mut adapter = CMcAdapter { publish, ctx };

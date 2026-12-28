@@ -166,11 +166,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
                 ..Default::default()
             };
             da.execute()?;
-            let (snap, nsegs, segs) = (
-                da.arg1,
-                da.number1 as c_int,
-                da.arg2.cast::<CSiftSegEntry>(),
-            );
+            let (snap, nsegs, segs) = (da.arg1, da.number1 as i32, da.arg2.cast::<CSiftSegEntry>());
             let mut order: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
             let n = sift_dir_clear_order(snap, order.as_mut_ptr());
             let mut out = false;
@@ -385,11 +381,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                 ..Default::default()
             };
             da.execute()?;
-            let (snap, nsegs, segs) = (
-                da.arg1,
-                da.number1 as c_int,
-                da.arg2.cast::<CSiftSegEntry>(),
-            );
+            let (snap, nsegs, segs) = (da.arg1, da.number1 as i32, da.arg2.cast::<CSiftSegEntry>());
             let mut ba = pg::RelationGetNumberOfBlocks {
                 arg0: (index).cast(),
                 ..Default::default()

@@ -17,6 +17,7 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 pub use sift_pg_table::types::CSiftXlog;
 /// C-ABI mirror of `SiftHrefIo` (632 bytes).
 #[repr(C)]
@@ -37,9 +38,10 @@ pub struct CHrefIo {
     pub nbare: c_int,
     pub io: CL0PageIO,
 }
+sift_pg_base::from_zeros!(CHrefIo);
 impl CHrefIo {
-    pub fn zeroed() -> Self {
-        unsafe { core::mem::zeroed() }
+    pub fn zero() -> Self {
+        FromZeros::new_zeroed()
     }
 }
 const _: () = assert!(size_of::<CHrefIo>() == 632);
@@ -256,7 +258,7 @@ unsafe extern "C" fn rs_href_rdunlock(ctx: *mut c_void, _blk: u32) {
 }
 pub unsafe fn sift_r3_l0h_href_io_init(h_raw: *mut c_void, rel: *mut HostRel, part_id: u32) {
     let h = unsafe { &mut *h_raw.cast::<CHrefIo>() };
-    *h = CHrefIo::zeroed();
+    *h = CHrefIo::zero();
     h.rel = rel;
     h.part_id = part_id;
     h.rd = 0;
@@ -438,18 +440,32 @@ pub unsafe fn sift_r3_l0h_io_rdunlock(io: *const CL0PageIO, blk: u32) {
         .with_u32s([blk]);
     unsafe { bl_fast(2, &mut r) };
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0hGcSubmitHrefTryArgs<'a0, 'a1> {
+    pub gc: *mut c_void,
+    pub ctx: *const c_void,
+    pub loc: *const CRelFileLocator,
+    pub part_id: u64,
+    pub shard_id: u16,
+    pub anchor: u32,
+    pub refs: *const CL0HeapRef,
+    pub bytes: u32,
+    pub out: &'a0 mut u32,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_l0h_gc_submit_href_try(
-    gc: *mut c_void,
-    ctx: *const c_void,
-    loc: *const CRelFileLocator,
-    part_id: u64,
-    shard_id: u16,
-    anchor: u32,
-    refs: *const CL0HeapRef,
-    bytes: u32,
-    out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftR3L0hGcSubmitHrefTryArgs {
+        gc,
+        ctx,
+        loc,
+        part_id,
+        shard_id,
+        anchor,
+        refs,
+        bytes,
+        out,
+        err,
+    }: SiftR3L0hGcSubmitHrefTryArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _ = err;

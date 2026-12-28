@@ -1,9 +1,10 @@
 //! Unit tests for `sift-maint::tomb_ops` and `sift-maint::orch`.
 
 use sift_maint::orch::{
-    LauncherAction, MaintServerCfg, MakeRoomAction, SIFT_STEP_DONE, SIFT_STEP_IDLE, VacMergeAction,
-    count_sealed_kinds, eval_launcher_round, eval_make_room_step, eval_vacuum_merge_step,
-    f1_step_should_defer, room_segments_threshold, self_promote_threshold, should_self_promote,
+    EvalLauncherRoundArgs, LauncherAction, MaintServerCfg, MakeRoomAction, SIFT_STEP_DONE,
+    SIFT_STEP_IDLE, VacMergeAction, count_sealed_kinds, eval_launcher_round, eval_make_room_step,
+    eval_vacuum_merge_step, f1_step_should_defer, room_segments_threshold, self_promote_threshold,
+    should_self_promote,
 };
 use sift_maint::tomb::PjdirError;
 use sift_maint::tomb::SIFT_PJ_SUM_UNTAGGED;

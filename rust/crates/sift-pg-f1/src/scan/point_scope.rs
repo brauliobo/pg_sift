@@ -7,13 +7,13 @@ use crate::core::ctest::SiftColPredC;
 use crate::core::unit_read::sift_cunit_find_rows;
 use crate::scan::source::sift_col_sel_count;
 use crate::scan::{
-    ColUnitC, SIFT_COLO_NOWBUF, SIFT_CUNIT_UNKNOWN, SIFT_CWBUF_LOOKUP_MAX, bit_set, bit_test,
-    scope_columns_try, scope_groups_try, scope_key_pairs_try, scope_members_try,
-    sift_cpg_rel_nblocks,
+    ColUnitC, SIFT_COLO_NOWBUF, SIFT_CUNIT_UNKNOWN, SIFT_CWBUF_LOOKUP_MAX, ScopeGroupsTryArgs,
+    ScopeKeyPairsTryArgs, ScopeMembersTryArgs, bit_set, bit_test, scope_columns_try,
+    scope_groups_try, scope_key_pairs_try, scope_members_try, sift_cpg_rel_nblocks,
 };
 use crate::seg::SiftColSegmentC;
 use crate::table::col::api::SiftColDef;
-use crate::wbuf::lookup::sift_rs_cwbuf_lookup;
+use crate::wbuf::lookup::{SiftRsCwbufLookupArgs, sift_rs_cwbuf_lookup};
 use crate::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, block_sb, def_has_kinds, key_block};
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -108,7 +108,16 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
                 continue;
             }
             let (mut m, mut r, mut t) = (0u32, 0u64, ptr::null_mut());
-            sift_rs_cwbuf_lookup(index, &*seg, schema, &*p, src_mcxt, &mut m, &mut r, &mut t)?;
+            sift_rs_cwbuf_lookup(SiftRsCwbufLookupArgs {
+                index,
+                entry: &*seg,
+                schema,
+                pred: &*p,
+                mcxt: src_mcxt,
+                n: &mut m,
+                rows: &mut r,
+                out: &mut t,
+            })?;
             rows += r;
             if m > 0 {
                 let sl = core::slice::from_raw_parts(t, m as usize);
@@ -336,57 +345,132 @@ pub unsafe fn sift_rs_scope_columns(
     unsafe { host_result!(scope_columns_try(index, key_name, kept, all)) }?;
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftRsScopeGroupsArgs {
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub ord: c_int,
+    pub km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub snap: *mut sift_abi::HostSnap,
+    pub keys: *const i64,
+    pub nkeys: u32,
+    pub n: *mut u32,
+    pub out: *mut *mut i64,
+}
 pub unsafe fn sift_rs_scope_groups(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    ord: c_int,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    snap: *mut sift_abi::HostSnap,
-    keys: *const i64,
-    nkeys: u32,
-    n: *mut u32,
-    out: *mut *mut i64,
+    SiftRsScopeGroupsArgs {
+        heap,
+        index,
+        ord,
+        km,
+        snap,
+        keys,
+        nkeys,
+        n,
+        out,
+    }: SiftRsScopeGroupsArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::host_result!(scope_groups_try(
-            heap, index, ord, km, snap, keys, nkeys, n, out
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            scope_groups_try(ScopeGroupsTryArgs {
+                heap,
+                index,
+                ord,
+                km,
+                snap,
+                keys,
+                nkeys,
+                n,
+                out,
+                err: __err,
+            })
+        })
     }?;
     Ok(())
+}
+#[derive(Debug)]
+pub struct SiftRsScopeMembersArgs {
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub key_name: *const c_char,
+    pub km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub snap: *mut sift_abi::HostSnap,
+    pub keys: *const i64,
+    pub nkeys: c_int,
+    pub n: *mut u32,
+    pub out: *mut *mut i64,
 }
 pub unsafe fn sift_rs_scope_members(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    key_name: *const c_char,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    snap: *mut sift_abi::HostSnap,
-    keys: *const i64,
-    nkeys: c_int,
-    n: *mut u32,
-    out: *mut *mut i64,
+    SiftRsScopeMembersArgs {
+        heap,
+        index,
+        key_name,
+        km,
+        snap,
+        keys,
+        nkeys,
+        n,
+        out,
+    }: SiftRsScopeMembersArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::host_result!(scope_members_try(
-            heap, index, key_name, km, snap, keys, nkeys, n, out
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            scope_members_try(ScopeMembersTryArgs {
+                heap,
+                index,
+                key_name,
+                km,
+                snap,
+                keys,
+                nkeys,
+                n,
+                out,
+                err: __err,
+            })
+        })
     }?;
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftRsScopeKeyPairsArgs<'a0> {
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub key_name: *const c_char,
+    pub km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub snap: *mut sift_abi::HostSnap,
+    pub keys: *const i64,
+    pub nkeys: c_int,
+    pub n: &'a0 mut u32,
+    pub out: *mut *mut CSiftScopePair,
+}
 pub unsafe fn sift_rs_scope_key_pairs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    key_name: *const c_char,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    snap: *mut sift_abi::HostSnap,
-    keys: *const i64,
-    nkeys: c_int,
-    n: &mut u32,
-    out: *mut *mut CSiftScopePair,
+    SiftRsScopeKeyPairsArgs {
+        heap,
+        index,
+        key_name,
+        km,
+        snap,
+        keys,
+        nkeys,
+        n,
+        out,
+    }: SiftRsScopeKeyPairsArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::host_result!(scope_key_pairs_try(
-            heap, index, key_name, km, snap, keys, nkeys, n, out
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            scope_key_pairs_try(ScopeKeyPairsTryArgs {
+                heap,
+                index,
+                key_name,
+                km,
+                snap,
+                keys,
+                nkeys,
+                n,
+                out,
+                err: __err,
+            })
+        })
     }?;
     Ok(())
 }

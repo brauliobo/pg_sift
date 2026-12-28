@@ -11,8 +11,8 @@ use sift_agg_vexpr::agg_root::{
 };
 use sift_agg_vexpr::cal::{TS_NEG_INF, TS_POS_INF, USECS_PER_DAY};
 use sift_agg_vexpr::datebin::{
-    DATEBIN_INTERVAL_RANGE, DATEBIN_MONTH, DATEBIN_TS_RANGE, datebin_batch_calendar,
-    datebin_batch_fixed, datebin_fixed_row, fast_mod64, recip_of,
+    DATEBIN_INTERVAL_RANGE, DATEBIN_MONTH, DATEBIN_TS_RANGE, DatebinBatchFixedArgs,
+    datebin_batch_calendar, datebin_batch_fixed, datebin_fixed_row, fast_mod64, recip_of,
 };
 use sift_agg_vexpr::ext::CMP_EQ;
 use sift_agg_vexpr::ext::CMP_GT;
@@ -42,9 +42,9 @@ use sift_agg_vexpr::ext::substr_ascii_slice;
 use sift_agg_vexpr::ext::val_cache_must_freeze;
 use sift_agg_vexpr::ext::val_cache_should_disable;
 use sift_agg_vexpr::num_affine::{
-    AffineCol, DeriveVecBits, affine_is_proper_prefix, combine_derive_validity, decode_i256_mag,
-    encode_i256, eval_affine_64, eval_affine_128, eval_affine_256, i128_to_mag, limbs_to_i128,
-    parse_scaled_numeric, pow10_i64_exact,
+    AffineCol, AffineIsProperPrefixArgs, DeriveVecBits, affine_is_proper_prefix,
+    combine_derive_validity, decode_i256_mag, encode_i256, eval_affine_64, eval_affine_128,
+    eval_affine_256, i128_to_mag, limbs_to_i128, parse_scaled_numeric, pow10_i64_exact,
 };
 use sift_vec::VEC_WORDS;
 
@@ -167,16 +167,16 @@ fn num_affine_parse_and_eval_widths() {
     assert_eq!(ov[0], 0b1010);
     assert_eq!(on[0], 0b0100);
 
-    assert!(affine_is_proper_prefix(
-        1,
-        &[3, 0, 0],
-        &[10, 0, 0],
-        &[1, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0],
-        2,
-        &[3, 5, 0],
-        &[10, 20, 0],
-        &[1, 2, 0, 4, 0, 1, 0, 2, 0, 0, 0, 0],
-    ));
+    assert!(affine_is_proper_prefix(AffineIsProperPrefixArgs {
+        a_ncond: 1,
+        a_attnos: &[3, 0, 0],
+        a_cval: &[10, 0, 0],
+        a_else: &[1, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0],
+        b_ncond: 2,
+        b_attnos: &[3, 5, 0],
+        b_cval: &[10, 20, 0],
+        b_else: &[1, 2, 0, 4, 0, 1, 0, 2, 0, 0, 0, 0]
+    }));
 }
 
 #[test]
@@ -200,19 +200,19 @@ fn datebin_fast_mod_and_batches() {
     let mut dst = [0i64; 4];
     let mask = [0u64; VEC_WORDS];
     assert_eq!(
-        datebin_batch_fixed(
+        datebin_batch_fixed(DatebinBatchFixedArgs {
             stride,
-            0,
-            4,
-            4,
-            false,
-            true,
-            &[],
-            &mask,
-            &xs,
-            None,
-            &mut dst
-        ),
+            origin: 0,
+            n_raw: 4,
+            n_active: 4,
+            has_sel: false,
+            all_active: true,
+            sel: &[],
+            mask: &mask,
+            xs: &xs,
+            valid: None,
+            dst: &mut dst
+        }),
         Ok(())
     );
     assert_eq!(dst, [0, 0, stride, TS_POS_INF]);

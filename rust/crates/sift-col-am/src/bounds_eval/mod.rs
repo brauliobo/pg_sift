@@ -74,7 +74,6 @@ pub trait BoundsHost {
     fn int_op_range(&self, op: i32, a: IRange, b: IRange, same_nv: bool) -> Option<IRange>;
     fn int_type_range(&self, oid: u32) -> Option<IRange>;
     fn int_narrow_by(&self, op: i32, right: bool, b: IRange, r: &mut IRange);
-    #[allow(clippy::too_many_arguments)]
     fn date_apply_strat(
         &self,
         strat: i32,

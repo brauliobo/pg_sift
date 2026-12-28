@@ -11,7 +11,6 @@ use crate::vexpr::compile::sift_vexpr_compile;
 use crate::vexpr::eval::{CSiftVexprIn, CSiftVexprMaskIn, CSiftVexprOut};
 use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_ARGS};
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
@@ -19,6 +18,7 @@ use sift_abi::agg::{
     SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
 };
 use sift_abi::pg::{DATEOID, INT4OID, INT8OID, TIMESTAMPOID};
+use sift_pg_base::zero::FromZeros;
 const ERRCODE_SYNTAX_ERROR: i32 = 0x0100_0212;
 use crate::consts::{
     SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL,
@@ -52,8 +52,7 @@ impl<'a> VxParser<'a> {
                 err,
             ));
         }
-        let mut node: Box<CSiftVexprNode> =
-            Box::new(unsafe { MaybeUninit::zeroed().assume_init() });
+        let mut node: Box<CSiftVexprNode> = Box::new(FromZeros::new_zeroed());
         node.kind = kind;
         node.r#type = ty;
         let ptr: *mut CSiftVexprNode = &mut *node;
@@ -377,7 +376,7 @@ pub fn run_vexpr_compiles(
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
     let text = fc_string(fcinfo, 0, err)?;
-    let mut prog: CSiftVexprProg = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut prog: CSiftVexprProg = FromZeros::new_zeroed();
     let (ok, _) = compile_vx_text(&text, &mut prog, err)?;
     Ok((u64::from(ok), false))
 }
@@ -405,7 +404,7 @@ pub fn run_vexpr(
     unsafe {
         let rsi = init_srf(fcinfo, err)?;
         let text = fc_string(fcinfo, 0, err)?;
-        let mut prog: CSiftVexprProg = MaybeUninit::zeroed().assume_init();
+        let mut prog: CSiftVexprProg = FromZeros::new_zeroed();
         let (ok, ts_kind) = compile_vx_text(&text, &mut prog, err)?;
         if !ok {
             return Err(pg_raise(
@@ -456,7 +455,7 @@ pub fn run_vexpr(
         let c8 = opt_read(12, |fc, i, e| read_raw_arr(fc, i, DATEOID, e))?;
         let mut valid = [[0u64; SIFT_VEC_WORDS]; 9];
         let mut nan = [[0u64; SIFT_VEC_WORDS]; 9];
-        let mut vecs: [CSiftVec; 9] = MaybeUninit::zeroed().assume_init();
+        let mut vecs: [CSiftVec; 9] = FromZeros::new_zeroed();
         let types = [
             (SVEC_I64, 0i16),
             (SVEC_I64, 0),

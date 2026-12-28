@@ -4,7 +4,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: &SiftDerivedRecord, carried: bool) {
     unsafe {
         if (*out).nnodes == (*out).cap {
-            let max_nodes = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as c_int;
+            let max_nodes = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as i32;
             let ncap = ((*out).cap * 2).max(16).min(max_nodes);
             (*out).cap = ncap;
             (*out).nodes = sift_host_preagg_repalloc(
@@ -38,18 +38,18 @@ unsafe fn prev_node_matches_bucket(
         }
         let mut matched = false;
         pg_global::result(|| {
-            sift_rs_preagg_contrib_prev_matches(
-                contrib_node_nchildren(&*prev),
-                (*prev).lookup_stamp[0].lineage,
-                (*prev).lookup_stamp[1].lineage,
-                (*prev).link.src_dv_gen,
-                opt_slice(src_gens.as_ptr(), n.max(0) as usize),
-                opt_slice(derived_gens.as_ptr(), n.max(0) as usize),
+            sift_rs_preagg_contrib_prev_matches(SiftRsPreaggContribPrevMatchesArgs {
+                prev_nchildren: contrib_node_nchildren(&*prev),
+                prev_lo: (*prev).lookup_stamp[0].lineage,
+                prev_hi: (*prev).lookup_stamp[1].lineage,
+                prev_chash: (*prev).link.src_dv_gen,
+                src_gens: opt_slice(src_gens.as_ptr(), n.max(0) as usize),
+                derived_gens: opt_slice(derived_gens.as_ptr(), n.max(0) as usize),
                 n,
-                (*children).src_gen_lo,
-                (*children.add(nu - 1)).src_gen_hi,
-                &mut matched,
-            )
+                cur_lo: (*children).src_gen_lo,
+                cur_hi: (*children.add(nu - 1)).src_gen_hi,
+                out_match: &mut matched,
+            })
         });
         matched
     }
@@ -117,8 +117,8 @@ unsafe fn contrib_tree_try_body(arg: *mut c_void) {
         }
         let mut ncur = c.nleaves;
         'levels: for lvl in 1..=CONTRIB_TREE_LEVELS {
-            let max_buckets = (ncur + (SIFT_CONTRIB_FANOUT as c_int) - 1)
-                / (SIFT_CONTRIB_FANOUT as c_int)
+            let max_buckets = (ncur + (SIFT_CONTRIB_FANOUT as i32) - 1)
+                / (SIFT_CONTRIB_FANOUT as i32)
                 + prev_cnt[lvl]
                 + 1;
             let cur_lo = host_alloc_bytes((ncur as usize) * size_of::<u64>(), false).cast::<u64>();
@@ -144,17 +144,18 @@ unsafe fn contrib_tree_try_body(arg: *mut c_void) {
             }
             let mut nbuckets: c_int = 0;
             pg_global::result(|| {
-                sift_rs_preagg_contrib_plan_buckets(
-                    opt_slice(cur_lo, ncur.max(0) as usize),
-                    opt_slice(cur_hi, ncur.max(0) as usize),
+                sift_rs_preagg_contrib_plan_buckets(SiftRsPreaggContribPlanBucketsArgs {
+                    cur_lo: opt_slice(cur_lo, ncur.max(0) as usize),
+                    cur_hi: opt_slice(cur_hi, ncur.max(0) as usize),
                     ncur,
-                    opt_slice(prev_hi, prev_cnt[lvl].max(0) as usize),
-                    prev_cnt[lvl],
-                    has_prev_root && contrib_node_level(&prev_root) == lvl as u32,
-                    buckets,
-                    max_buckets,
-                    &mut nbuckets,
-                )
+                    prev_hi: opt_slice(prev_hi, prev_cnt[lvl].max(0) as usize),
+                    nprev: prev_cnt[lvl],
+                    has_prev_root_at_lvl: has_prev_root
+                        && contrib_node_level(&prev_root) == lvl as u32,
+                    out_buckets: buckets,
+                    cap: max_buckets,
+                    out_nbuckets: &mut nbuckets,
+                })
             });
             let next = host_alloc_bytes(
                 (nbuckets.max(1) as usize) * size_of::<ContribNodeRef>(),
@@ -190,20 +191,20 @@ unsafe fn contrib_tree_try_body(arg: *mut c_void) {
                     tree_out_push(c.out, &kept, true);
                     MemoryContextSwitchTo(cx.cast());
                 } else {
-                    if !build_contrib_node(
-                        c.index,
-                        &c.si,
-                        c.previous,
-                        c.build,
-                        c.tree_guard.as_mut_ptr().cast(),
-                        lvl as u32,
-                        b as u32,
+                    if !build_contrib_node(crate::preagg::api::contrib_tree::BuildContribNodeArgs {
+                        index: c.index,
+                        si: &c.si,
+                        previous: c.previous,
+                        build: c.build,
+                        guard: c.tree_guard.as_mut_ptr().cast(),
+                        level: lvl as u32,
+                        ordinal: b as u32,
                         is_root,
                         children,
-                        nch,
-                        pm,
-                        next.add(b as usize),
-                    ) {
+                        nchildren: nch,
+                        prev_match: pm,
+                        out_node: next.add(b as usize),
+                    }) {
                         break 'levels;
                     }
                     MemoryContextSwitchTo(c.outer);

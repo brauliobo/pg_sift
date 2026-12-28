@@ -68,18 +68,31 @@ pub(crate) unsafe fn sift_f2b_hook_dv_info(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct CopyDimsMeasRowArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) dst_dim: &'a0 [*mut i64],
+    pub(crate) dst_meas: &'a1 [*mut i64],
+    pub(crate) dst_meas_null: &'a2 [*mut u8],
+    pub(crate) k: usize,
+    pub(crate) src_dim: &'a3 [*const i64],
+    pub(crate) src_meas: &'a4 [*const i64],
+    pub(crate) src_meas_null: &'a5 [*const u8],
+    pub(crate) i: usize,
+    pub(crate) nd: usize,
+    pub(crate) nm: usize,
+}
 pub(crate) unsafe fn copy_dims_meas_row(
-    dst_dim: &[*mut i64],
-    dst_meas: &[*mut i64],
-    dst_meas_null: &[*mut u8],
-    k: usize,
-    src_dim: &[*const i64],
-    src_meas: &[*const i64],
-    src_meas_null: &[*const u8],
-    i: usize,
-    nd: usize,
-    nm: usize,
+    CopyDimsMeasRowArgs {
+        dst_dim,
+        dst_meas,
+        dst_meas_null,
+        k,
+        src_dim,
+        src_meas,
+        src_meas_null,
+        i,
+        nd,
+        nm,
+    }: CopyDimsMeasRowArgs<'_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         for d in 0..nd {
@@ -104,34 +117,49 @@ fn copy_dv_row(out: &mut CScopeDvDeltaEntry, rows: &SiftScopeRowsFullC, i: usize
             *out.time.add(n) = *rows.time.add(i);
             *out.time_null.add(n) = *rows.time_null.add(i);
         }
-        copy_dims_meas_row(
-            &out.dim,
-            &out.meas,
-            &out.meas_null,
-            n,
-            &rows.dim,
-            &rows.meas,
-            &rows.meas_null,
+        copy_dims_meas_row(CopyDimsMeasRowArgs {
+            dst_dim: &out.dim,
+            dst_meas: &out.meas,
+            dst_meas_null: &out.meas_null,
+            k: n,
+            src_dim: &rows.dim,
+            src_meas: &rows.meas,
+            src_meas_null: &rows.meas_null,
             i,
-            usize::from(out.ndims),
-            usize::from(out.nmeas),
-        );
+            nd: usize::from(out.ndims),
+            nm: usize::from(out.nmeas),
+        });
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookDvApplyGranuleArgs<'a0> {
+    pub(crate) p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    pub(crate) s_ptr: *mut c_void,
+    pub(crate) g: u32,
+    pub(crate) need: CSiftScopeNeedMask,
+    pub(crate) prefix: *const c_void,
+    pub(crate) rows: *const u16,
+    pub(crate) ng: u32,
+    pub(crate) matches: *const i32,
+    pub(crate) missing: *const u16,
+    pub(crate) nmissing: u32,
+    pub(crate) out_ptr: *mut CScopeDvDeltaEntry,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut c_void,
-    g: u32,
-    need: CSiftScopeNeedMask,
-    prefix: *const c_void,
-    rows: *const u16,
-    ng: u32,
-    matches: *const i32,
-    missing: *const u16,
-    nmissing: u32,
-    out_ptr: *mut CScopeDvDeltaEntry,
-    err: &mut SiftErrBuf,
+    SiftF2bHookDvApplyGranuleArgs {
+        p_ptr,
+        s_ptr,
+        g,
+        need,
+        prefix,
+        rows,
+        ng,
+        matches,
+        missing,
+        nmissing,
+        out_ptr,
+        err,
+    }: SiftF2bHookDvApplyGranuleArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut prior = SiftScopeRowsFullC::default();
@@ -206,15 +234,27 @@ pub(crate) unsafe fn sift_f2b_hook_slot_dirty_run(
         sift_pg_over_slot_excl(p_ptr, s_ptr, dirty_out, err)
     }
 }
+pub(crate) struct SiftF2bHookGoneStateArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub(crate) p: &'a0 CScopeParts,
+    pub(crate) ad: &'a1 mut bool,
+    pub(crate) gr: &'a2 mut bool,
+    pub(crate) gm: &'a3 mut bool,
+    pub(crate) hg: &'a4 mut bool,
+    pub(crate) nse: &'a5 mut bool,
+    pub(crate) gl: &'a6 mut CSiftScopeSpan,
+    pub(crate) gs: &'a7 mut CSiftScopeSpan,
+}
 pub(crate) fn sift_f2b_hook_gone_state(
-    p: &CScopeParts,
-    ad: &mut bool,
-    gr: &mut bool,
-    gm: &mut bool,
-    hg: &mut bool,
-    nse: &mut bool,
-    gl: &mut CSiftScopeSpan,
-    gs: &mut CSiftScopeSpan,
+    SiftF2bHookGoneStateArgs {
+        p,
+        ad,
+        gr,
+        gm,
+        hg,
+        nse,
+        gl,
+        gs,
+    }: SiftF2bHookGoneStateArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     *ad = p.any_dirty;
     *gr = p.gone_read;
@@ -417,15 +457,27 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftF2bHookGoneMaterializeGranArgs<'a0> {
+    pub(crate) p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    pub(crate) rowset: *mut c_void,
+    pub(crate) page: *mut c_void,
+    pub(crate) slot_idx: i32,
+    pub(crate) g: u32,
+    pub(crate) rows: *const u16,
+    pub(crate) n: u32,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    rowset: *mut c_void,
-    page: *mut c_void,
-    slot_idx: i32,
-    g: u32,
-    rows: *const u16,
-    n: u32,
-    err: &mut SiftErrBuf,
+    SiftF2bHookGoneMaterializeGranArgs {
+        p_ptr,
+        rowset,
+        page,
+        slot_idx,
+        g,
+        rows,
+        n,
+        err,
+    }: SiftF2bHookGoneMaterializeGranArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let p = &*p_ptr;

@@ -28,3 +28,4 @@ pub struct CSiftAggInput {
     pub sip_stats: *mut c_void,
     pub par: *const c_void,
 }
+sift_pg_base::from_zeros!(CSiftAggInput);

@@ -164,7 +164,6 @@ impl WireField for sift_f2_wire::caps::SiftMetaCommon {
 /// whose fields are stored sequentially in little-endian order.
 macro_rules! impl_wire_codec {
     ($ty:ident, $size:expr, { $($field:ident),* $(,)? }) => {
-        #[allow(dead_code)]
         impl $ty {
             pub fn decode(bytes: &[u8]) -> Result<Self, sift_host::SiftError> {
                 let mut r = crate::le::WireReader::new(bytes, $size, stringify!($ty))?;

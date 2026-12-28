@@ -629,7 +629,7 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
                 }
             }
         }
-        bad + (cells as c_int - ng as c_int).abs()
+        bad + (cells as i32 - ng as i32).abs()
     }
 }
 pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
@@ -682,7 +682,7 @@ fn dim_cube(pp: *const CPreaggPart, dim: c_int) -> c_int {
         for k in 0..usize::from((*pp).hdr.ncubes) {
             let c = &(*pp).cube[k];
             if c.ndims == 1 && c_int::from(c.dim_leaf[0]) == dim {
-                return k as c_int;
+                return k as i32;
             }
         }
     }
@@ -789,7 +789,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             let rows = dead_rows(dv.as_ref(), g);
             let k = dim_cube(pp, a.dim);
             let nr = c_int::from(gd.nrows);
-            let nd = rows.len() as c_int;
+            let nd = rows.len() as i32;
             let all =
                 host_alloc_bytes((nr.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
             let un = host_alloc_bytes(((nr + 1) as usize) * size_of::<u16>(), false).cast::<u16>();

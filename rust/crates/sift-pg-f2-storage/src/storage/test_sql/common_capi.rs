@@ -97,7 +97,7 @@ pub unsafe extern "C" fn f2t_arg_gens(
                 if n > 0 {
                     ptr::copy_nonoverlapping(vals.as_ptr(), mem, n);
                 }
-                *ng = n as c_int;
+                *ng = n as i32;
                 *out = mem;
                 Ok(())
             })
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn f2t_find_parts(
                 let (e, parts) = find_parts_rs(rel, fcinfo, idarg, loarg)?;
                 *entry = e;
                 let cnt = parts.len();
-                *n = cnt as c_int;
+                *n = cnt as i32;
                 if cnt == 0 {
                     *out = ptr::null_mut();
                 } else {

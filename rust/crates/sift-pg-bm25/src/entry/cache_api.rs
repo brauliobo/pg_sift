@@ -19,10 +19,11 @@ use sift_pg_core::sys::shm::bm25_cache::{
     CSemiSlot, sift_rs_hitspill_decode, sift_rs_hitspill_encode, sift_rs_segcache_abort_new,
 };
 use sift_pg_core::sys::shm::bm25_cache::{
-    sift_rs_segcache_drop_file, sift_rs_segcache_evict_one, sift_rs_segcache_has,
-    sift_rs_segcache_insert_pin, sift_rs_segcache_lookup_pin, sift_rs_segcache_oldest,
-    sift_rs_segcache_ready, sift_rs_segcache_unpin, sift_rs_semi_clear_slot,
-    sift_rs_semi_evict_one, sift_rs_semi_find, sift_rs_semi_insert, sift_rs_semi_oldest,
+    SiftRsSegcacheLookupPinArgs, SiftRsSemiFindArgs, sift_rs_segcache_drop_file,
+    sift_rs_segcache_evict_one, sift_rs_segcache_has, sift_rs_segcache_insert_pin,
+    sift_rs_segcache_lookup_pin, sift_rs_segcache_oldest, sift_rs_segcache_ready,
+    sift_rs_segcache_unpin, sift_rs_semi_clear_slot, sift_rs_semi_evict_one, sift_rs_semi_find,
+    sift_rs_semi_insert, sift_rs_semi_oldest,
 };
 const HIT_BYTES: usize = 20;
 const SIFT_SEGCACHE_DOCDIR: c_int = 0;
@@ -335,17 +336,17 @@ pub unsafe fn sift_semi_cache_get(
     let mut n: c_int = 0;
     unsafe {
         if !pg_semi_snapshot_ok(snapshot, &mut xmax)
-            || !sift_rs_semi_find(
+            || !sift_rs_semi_find(SiftRsSemiFindArgs {
                 dim,
                 attno,
                 quals,
                 xmax,
-                snapshot,
-                pg_semi_vis_eq,
-                pg_cache_tick(),
-                &mut src,
-                &mut n,
-            )
+                snap: snapshot,
+                vis_eq: pg_semi_vis_eq,
+                tick: pg_cache_tick(),
+                out_set: &mut src,
+                out_nset: &mut n,
+            })
         {
             return false;
         }
@@ -391,17 +392,17 @@ pub unsafe fn sift_semi_cache_put(
             SEMI_REG.store(true, Ordering::Relaxed);
         }
         if !crate::bm25::sift_cache_room(need + 1024)
-            || sift_rs_semi_find(
+            || sift_rs_semi_find(SiftRsSemiFindArgs {
                 dim,
                 attno,
                 quals,
                 xmax,
-                snapshot,
-                pg_semi_vis_eq,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
+                snap: snapshot,
+                vis_eq: pg_semi_vis_eq,
+                tick: 0,
+                out_set: ptr::null_mut(),
+                out_nset: ptr::null_mut(),
+            })
         {
             return;
         }
@@ -508,16 +509,16 @@ pub unsafe extern "C" fn sift_segcache_get(
             let loc = pg_rel_locator((*sr).index).cast();
             let mut ready = false;
             let mut o = ptr::null_mut();
-            let mut h = sift_rs_segcache_lookup_pin(
+            let mut h = sift_rs_segcache_lookup_pin(SiftRsSegcacheLookupPinArgs {
                 loc,
-                (*sr).seg_gen,
+                generation: (*sr).seg_gen,
                 id,
                 size,
                 kind,
-                pg_cache_tick(),
-                &mut o,
-                &mut ready,
-            );
+                tick: pg_cache_tick(),
+                out_obj: &mut o,
+                out_ready: &mut ready,
+            });
             if h == 0 && crate::bm25::sift_cache_room(size) {
                 o = pg_cache_alloc_aligned_no_oom(scx, size, SIFT_SIMD_ALIGN);
                 if !o.is_null() {
@@ -597,7 +598,7 @@ pub unsafe extern "C" fn sift_docdir_get(
     let mut eb = SiftErrBuf::default();
     unsafe {
         *handle = ptr::null_mut();
-        if (*seg).uncached || (nsb as c_int) < sift_docdir_min_sb {
+        if (*seg).uncached || (nsb as i32) < sift_docdir_min_sb {
             let (mut d_raw, mut r_raw) = (ptr::null_mut(), ptr::null_mut());
             check_r3(
                 pg_alloc(

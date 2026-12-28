@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::compact::hybrid::splice::sift_derived_list_decode;
 #[inline]
 unsafe fn sift_lookup_raw_decode(
@@ -22,7 +23,7 @@ use crate::source::check_sections::{
     sift_f2rs_aux_check_builtin, sift_f2rs_aux_schema,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_f2_agg::f2_root::check_sections::{
     SEC_DICTS, SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES, SEC_TID_INDEX, SEC_TID_OFFSETS,
@@ -78,6 +79,7 @@ struct CSiftLookupRawHdr {
     preagg_off: u32,
     preagg_len: u32,
 }
+sift_pg_base::from_zeros!(CSiftLookupRawHdr);
 const _: () = assert!(size_of::<CSiftLookupRawHdr>() == 40);
 #[inline]
 fn aux_part_c(p: &CSiftAuxPart) -> F2RsAuxPartC {
@@ -326,19 +328,18 @@ pub unsafe extern "C" fn sift_aux_check(
             }
             SEC_DERIVED_LIST => {
                 let mut h = [0u8; 168];
-                let mut dict = MaybeUninit::<[CPartDict; 2]>::zeroed();
+                let mut dict: [CPartDict; 2] = FromZeros::new_zeroed();
                 {
                     let err = sift_derived_list_decode(
                         sec,
                         len,
                         c_int::from(part.ncols),
                         &mut h,
-                        dict.as_mut_ptr().cast::<CPartDict>(),
+                        (&raw mut dict).cast::<CPartDict>(),
                     );
                     if !err.is_null() {
                         return err;
                     }
-                    let dict = dict.assume_init();
                     let n_out = u16::from_ne_bytes([h[106], h[107]]);
                     let preagg_off = u32::from_ne_bytes([h[156], h[157], h[158], h[159]]);
                     let preagg_len = u32::from_ne_bytes([h[160], h[161], h[162], h[163]]);
@@ -354,21 +355,19 @@ pub unsafe extern "C" fn sift_aux_check(
             }
             SEC_LOOKUP_DEPS => sift_deps_sec_validate(sec, len, part.ngranules),
             SEC_LOOKUP_RAW_CUBE => {
-                let mut h = MaybeUninit::<CSiftLookupRawHdr>::zeroed();
-                let mut dict = MaybeUninit::<[CPartDict; 2]>::zeroed();
+                let mut h: CSiftLookupRawHdr = FromZeros::new_zeroed();
+                let mut dict: [CPartDict; 2] = FromZeros::new_zeroed();
                 {
                     let err = sift_lookup_raw_decode(
                         sec,
                         len,
                         c_int::from(part.ncols),
-                        h.as_mut_ptr(),
-                        dict.as_mut_ptr().cast::<CPartDict>(),
+                        &raw mut h,
+                        (&raw mut dict).cast::<CPartDict>(),
                     );
                     if !err.is_null() {
                         return err;
                     }
-                    let h = h.assume_init();
-                    let dict = dict.assume_init();
                     check_derived_preagg(
                         part,
                         bytes,

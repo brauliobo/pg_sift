@@ -26,6 +26,7 @@ pub struct CScopeKeyRangeChunk {
     pub cold_raw_len: u32,
     pub cold_crc: u32,
 }
+sift_pg_base::from_zeros!(CScopeKeyRangeChunk);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeDirty {
@@ -77,12 +78,13 @@ pub struct CSiftF2MemberRead {
     pub _pad177: [u8; 7],
     pub key: i64,
 }
+sift_pg_base::from_zeros!(CSiftF2MemberRead);
 const _: () = assert!(core::mem::size_of::<CSiftF2MemberRead>() == 192);
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 static MEMBER_PROBES: AtomicU64 = AtomicU64::new(0);
 use super::dj_rt::{
-    sift_f2b_hook_impact_plan_run, sift_f2b_hook_ocr_key_chunks,
-    sift_pg_key_members_run as sift_f2b_hook_key_members_exec,
+    SiftF2bHookImpactPlanRunArgs, SiftPgKeyMembersRunArgs, sift_f2b_hook_impact_plan_run,
+    sift_f2b_hook_ocr_key_chunks, sift_pg_key_members_run as sift_f2b_hook_key_members_exec,
     sift_pg_mem_would_exceed as sift_f2b_hook_mem_would_exceed,
     sift_pg_scope_key_datum as sift_f2b_hook_scope_key_datum,
     sift_pg_spool_read_row as sift_f2b_hook_spool_read_row,
@@ -230,7 +232,16 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_f2b_hook_impact_plan_run(heap, base, index, ledger, plan, out, output, eb)
+        sift_f2b_hook_impact_plan_run(SiftF2bHookImpactPlanRunArgs {
+            _heap: heap,
+            base,
+            index,
+            ledger_ptr: ledger,
+            plan,
+            out,
+            ok_out: output,
+            err: eb,
+        })
     })?;
     *ok_out = ok;
     Ok(())
@@ -379,22 +390,38 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
         Ok(())
     }
 }
+pub(crate) struct SiftRsF2bKeyMembersArgs<'a0> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) summary: *mut c_void,
+    pub(crate) ord: i32,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) keys: *const i64,
+    pub(crate) nkeys: u32,
+    pub(crate) member_type: u32,
+    pub(crate) by_key: bool,
+    pub(crate) out: *mut CScopeMemberArrays,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2b_key_members(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    summary: *mut c_void,
-    ord: i32,
-    snap: *mut sift_abi::HostSnap,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    keys: *const i64,
-    nkeys: u32,
-    member_type: u32,
-    by_key: bool,
-    out: *mut CScopeMemberArrays,
-    err: &mut SiftErrBuf,
+    SiftRsF2bKeyMembersArgs {
+        heap,
+        index,
+        summary,
+        ord,
+        snap,
+        km,
+        keys,
+        nkeys,
+        member_type,
+        by_key,
+        out,
+        err,
+    }: SiftRsF2bKeyMembersArgs<'_>,
 ) -> SiftStatus {
     super::run_eb(err, |eb| unsafe {
-        sift_f2b_hook_key_members_exec(
+        sift_f2b_hook_key_members_exec(SiftPgKeyMembersRunArgs {
             heap,
             index,
             summary,
@@ -406,7 +433,7 @@ pub(crate) unsafe fn sift_rs_f2b_key_members(
             member_type,
             by_key,
             out,
-            eb,
-        )
+            err: eb,
+        })
     })
 }

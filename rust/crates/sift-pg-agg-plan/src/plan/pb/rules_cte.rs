@@ -29,7 +29,8 @@ use core::slice;
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_planner::{
-    const_key_all_sets_have, const_key_same_set_presence, rewrite_apply_role, rewrite_pass_at,
+    RewriteApplyRoleArgs, const_key_all_sets_have, const_key_same_set_presence, rewrite_apply_role,
+    rewrite_pass_at,
 };
 #[derive(Copy, Clone, Default)]
 struct QueryFeatState {
@@ -191,16 +192,16 @@ pub fn cte_rewrite_rs(
             }
             dirty = true;
             round_changed = true;
-            rewrite_apply_role(
+            rewrite_apply_role(RewriteApplyRoleArgs {
                 pass_id,
                 role,
                 scope_keys,
-                &mut rows,
-                &mut priced,
-                &mut keyed,
-                &mut scoped,
-                &mut left_partials,
-            );
+                rows: &mut rows,
+                priced: &mut priced,
+                keyed: &mut keyed,
+                scoped: &mut scoped,
+                left_partials: &mut left_partials,
+            });
         }
         if !round_changed {
             break;

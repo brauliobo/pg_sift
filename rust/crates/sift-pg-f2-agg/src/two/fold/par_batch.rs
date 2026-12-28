@@ -15,19 +15,22 @@ use crate::two::core::pg::{
     sift_f2pg_two_rstat_inc, sift_f2pg_two_work_mem_budget,
 };
 use crate::two::shared::cache::{
-    TwoSharedComp, TwoSharedSel, two_preagg_init_dist, two_preagg_read_dist,
-    two_preagg_shared_attach_dims, two_preagg_shared_dist_get, two_shared_comp_ref,
-    two_shared_comp_unref, two_shared_dim_ref, two_shared_dim_unref, two_shared_dist_ref,
-    two_shared_dist_unref, two_shared_sel_ref, two_shared_sel_unref,
+    TwoPreaggSharedDistGetArgs, TwoSharedComp, TwoSharedSel, two_preagg_init_dist,
+    two_preagg_read_dist, two_preagg_shared_attach_dims, two_preagg_shared_dist_get,
+    two_shared_comp_ref, two_shared_comp_unref, two_shared_dim_ref, two_shared_dim_unref,
+    two_shared_dist_ref, two_shared_dist_unref, two_shared_sel_ref, two_shared_sel_unref,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::{align_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::two_preagg::par_reduce::{can_worker_reduce_keys, two_preagg_gran_bytes};
+use sift_f2_agg::two_preagg::par_reduce::{
+    TwoPreaggGranBytesArgs, can_worker_reduce_keys, two_preagg_gran_bytes,
+};
 use sift_f2_agg::two_preagg::worker_pool::TwoParWorkerState;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
@@ -88,7 +91,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
             let cr = &mut *ctx;
             let exact_float = sift_f2pg_two_exact_float();
             let mut threads = (crate::host().sift_par_pool_threads)();
-            let naggs = (*cr.outer_spec).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
+            let naggs = (*cr.outer_spec).naggs.clamp(0, TWO_MAX_AGGS as i32) as usize;
             let mut agg_op = [0u8; TWO_MAX_AGGS];
             let mut agg_nan = [0u8; TWO_MAX_AGGS];
             for j in 0..naggs {
@@ -109,7 +112,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
             let can_reduce = threads >= 2 && can_worker_reduce(cr, key_mask);
             let mut key_type = [0u8; TWO_MAX_KEYS];
             if can_reduce {
-                let nk = (*cr.outer_spec).nkeys.clamp(0, TWO_MAX_KEYS as c_int) as usize;
+                let nk = (*cr.outer_spec).nkeys.clamp(0, TWO_MAX_KEYS as i32) as usize;
                 for i in 0..nk {
                     key_type[i] = (*cr.keyvec[i]).r#type as u8;
                 }
@@ -381,23 +384,36 @@ pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(
 unsafe fn batch_alloc<T>(n: usize, err: &mut SiftErrBuf) -> *mut T {
     unsafe { crate::two::core::abi::alloc_typed_mcxt(ptr::null_mut(), n, 0, false, err) }
 }
+pub(crate) struct TwoPreaggBatchAddArgs<'a0, 'a1, 'a2> {
+    pub(crate) ctx: &'a0 mut CTwoPreaggCtx,
+    pub(crate) offer: &'a1 CSiftF2GranOffer,
+    pub(crate) gran: &'a2 CPreaggGran,
+    pub(crate) nmatch: u32,
+    pub(crate) pass: *mut bool,
+    pub(crate) sel: *mut u32,
+    pub(crate) nsel: u32,
+    pub(crate) shared_sel: *mut TwoSharedSel,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn two_preagg_batch_add(
-    ctx: &mut CTwoPreaggCtx,
-    offer: &CSiftF2GranOffer,
-    gran: &CPreaggGran,
-    nmatch: u32,
-    pass: *mut bool,
-    sel: *mut u32,
-    nsel: u32,
-    shared_sel: *mut TwoSharedSel,
-    err: *mut SiftErrBuf,
+    TwoPreaggBatchAddArgs {
+        ctx,
+        offer,
+        gran,
+        nmatch,
+        pass,
+        sel,
+        nsel,
+        shared_sel,
+        err,
+    }: TwoPreaggBatchAddArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         let batch_ptr = ctx.batch.cast::<TwoPreaggBatchBox>();
         let sync_only = (*batch_ptr).threads < 2;
         let (budget, key_mask) = ((*batch_ptr).budget, (*batch_ptr).key_mask);
         let gd = if offer.gd.is_null() {
-            core::mem::zeroed()
+            FromZeros::new_zeroed()
         } else {
             *offer.gd.cast::<CSiftGranuleDesc>()
         };
@@ -475,20 +491,20 @@ pub(crate) unsafe fn two_preagg_batch_add(
         two_preagg_init_dist(&mut f, &*cd, ctx);
         if !ctx.shared.is_null() && !shared_sel.is_null() {
             for k in 0..(f.nsets as usize) {
-                f.shared_dist[k] = two_preagg_shared_dist_get(
+                f.shared_dist[k] = two_preagg_shared_dist_get(TwoPreaggSharedDistGetArgs {
                     ctx,
-                    &*cd,
+                    cd: &*cd,
                     gran,
-                    read_rel.cast(),
+                    read_rel: read_rel.cast(),
                     read_gen,
                     read_slot,
-                    f.input[k].dim,
-                    f.input[k].bin,
-                    f.input[k].cap,
-                    shared_sel,
+                    dim: f.input[k].dim,
+                    bin: f.input[k].bin,
+                    cap: f.input[k].cap,
+                    ssel: shared_sel,
                     budget,
                     err,
-                );
+                });
                 return_on_error!(err, false);
             }
         }
@@ -516,25 +532,25 @@ pub(crate) unsafe fn two_preagg_batch_add(
         } else {
             0
         };
-        let bytes = two_preagg_gran_bytes(
+        let bytes = two_preagg_gran_bytes(TwoPreaggGranBytesArgs {
             span,
-            u64::from(gran.ncells),
+            ncells: u64::from(gran.ncells),
             nacc,
             nsets,
             nvalues,
-            lookup,
-            size_of::<[u32; TWO_STAR_MAX_DIMS]>() as u64,
+            has_lookup: lookup,
+            lookup_entry_sz: size_of::<[u32; TWO_STAR_MAX_DIMS]>() as u64,
             nmonth,
             nkeys,
-            !f.comp.gran.is_null() && f.shared_comp.is_null(),
-            f.comp.mask,
-            u64::from(f.nmatch),
-            size_of::<CAggAcc>() as u64,
-            size_of::<TwoDistSet>() as u64,
-            size_of::<TwoFoldGran>() as u64,
-            size_of::<CTwoKeyValue>() as u64,
-            TWO_MEM_INIT_BLOCK,
-        );
+            has_unshared_comp: !f.comp.gran.is_null() && f.shared_comp.is_null(),
+            comp_mask: f.comp.mask,
+            nmatch: u64::from(f.nmatch),
+            acc_sz: size_of::<CAggAcc>() as u64,
+            dist_set_sz: size_of::<TwoDistSet>() as u64,
+            fold_gran_sz: size_of::<TwoFoldGran>() as u64,
+            key_val_sz: size_of::<CTwoKeyValue>() as u64,
+            init_block_sz: TWO_MEM_INIT_BLOCK,
+        });
         if ((*batch_ptr).n as usize) == TWO_FOLD_GRANULES || bytes + (*batch_ptr).bytes > budget {
             two_preagg_batch_flush_rs(ctx, err);
             return_on_error!(err, false);

@@ -10,13 +10,14 @@ use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::refresh::rt::sift_f2b_hook_part_shape_run;
 use crate::scope::store::types::{
-    CGenMap, CManifestRead, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_limit_exceeded_err,
-    sift_pg_meta_map, sift_pg_scan_parts_add, sift_pg_scan_parts_new,
+    CGenMap, CManifestRead, SiftPgScanPartsNewArgs, sift_pg_gen_map_init, sift_pg_gen_map_put,
+    sift_pg_limit_exceeded_err, sift_pg_meta_map, sift_pg_scan_parts_add, sift_pg_scan_parts_new,
 };
 use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
     p_ptr: *mut CScopeParts,
     old: *const crate::cube::abi::SiftScopeMetaC,
@@ -60,19 +61,33 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookRefreshPartsRunArgs<'a0, 'a1> {
+    pub(crate) h: *mut c_void,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) st: *mut sift_pg_table::types::CSiftF2Store,
+    pub(crate) cfg: *const c_void,
+    pub(crate) sn: *mut HostSnap,
+    pub(crate) pm: *mut c_void,
+    pub(crate) mr_ptr: *const c_void,
+    pub(crate) old_ptr: *const crate::cube::abi::SiftScopeMetaC,
+    pub(crate) diff_ptr: *const CSiftF2PartDiff,
+    pub(crate) out_ptr: &'a0 mut *mut crate::scope::store::structs::CScopeParts,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
-    h: *mut c_void,
-    rel: *mut HostRel,
-    st: *mut sift_pg_table::types::CSiftF2Store,
-    cfg: *const c_void,
-    sn: *mut HostSnap,
-    pm: *mut c_void,
-    mr_ptr: *const c_void,
-    old_ptr: *const crate::cube::abi::SiftScopeMetaC,
-    diff_ptr: *const CSiftF2PartDiff,
-    out_ptr: &mut *mut crate::scope::store::structs::CScopeParts,
-    err: &mut SiftErrBuf,
+    SiftF2bHookRefreshPartsRunArgs {
+        h,
+        rel,
+        st,
+        cfg,
+        sn,
+        pm,
+        mr_ptr,
+        old_ptr,
+        diff_ptr,
+        out_ptr,
+        err,
+    }: SiftF2bHookRefreshPartsRunArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let cx = match crate::f2::scope::store::common::mcxt_create_child(
@@ -84,24 +99,48 @@ pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
             Err(st) => return st,
         };
         let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        refresh_parts_in_cx(
-            h, rel, st, cfg, sn, pm, mr_ptr, old_ptr, diff_ptr, out_ptr, err,
-        )
+        refresh_parts_in_cx(RefreshPartsInCxArgs {
+            h,
+            rel,
+            st,
+            cfg,
+            sn,
+            pm,
+            mr_ptr,
+            old_ptr,
+            diff_ptr,
+            out_ptr,
+            err,
+        })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct RefreshPartsInCxArgs<'a0, 'a1> {
+    pub(super) h: *mut c_void,
+    pub(super) rel: *mut HostRel,
+    pub(super) st: *mut sift_pg_table::types::CSiftF2Store,
+    pub(super) cfg: *const c_void,
+    pub(super) sn: *mut HostSnap,
+    pub(super) pm: *mut c_void,
+    pub(super) mr_ptr: *const c_void,
+    pub(super) old_ptr: *const crate::cube::abi::SiftScopeMetaC,
+    pub(super) diff_ptr: *const CSiftF2PartDiff,
+    pub(super) out_ptr: &'a0 mut *mut crate::scope::store::structs::CScopeParts,
+    pub(super) err: &'a1 mut SiftErrBuf,
+}
 pub(super) unsafe fn refresh_parts_in_cx(
-    h: *mut c_void,
-    rel: *mut HostRel,
-    st: *mut sift_pg_table::types::CSiftF2Store,
-    cfg: *const c_void,
-    sn: *mut HostSnap,
-    pm: *mut c_void,
-    mr_ptr: *const c_void,
-    old_ptr: *const crate::cube::abi::SiftScopeMetaC,
-    diff_ptr: *const CSiftF2PartDiff,
-    out_ptr: &mut *mut crate::scope::store::structs::CScopeParts,
-    err: &mut SiftErrBuf,
+    RefreshPartsInCxArgs {
+        h,
+        rel,
+        st,
+        cfg,
+        sn,
+        pm,
+        mr_ptr,
+        old_ptr,
+        diff_ptr,
+        out_ptr,
+        err,
+    }: RefreshPartsInCxArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mr = &*mr_ptr.cast::<CManifestRead>();
@@ -116,17 +155,17 @@ pub(super) unsafe fn refresh_parts_in_cx(
         };
         let scap = (mr_parts + old.hdr.nparts + nadded) as i32;
         let mut p_ptr = ptr::null_mut();
-        crate::try_status!(sift_pg_scan_parts_new(
+        crate::try_status!(sift_pg_scan_parts_new(SiftPgScanPartsNewArgs {
             rel,
-            st,
-            h.cast(),
+            store: st,
+            heap: h.cast(),
             cfg,
-            sn,
+            snap: sn,
             pm,
-            scap,
-            &mut p_ptr,
+            cap: scap,
+            out: &mut p_ptr,
             err
-        ));
+        }));
         let iv3 = is_native_v3(old);
         let mut named = CGenMap {
             gen_arr: ptr::null_mut(),
@@ -134,7 +173,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             mask: 0,
             _pad: 0,
         };
-        let mut v3i: CV3RunIndex = core::mem::zeroed();
+        let mut v3i: CV3RunIndex = FromZeros::new_zeroed();
         let mut md = ptr::null_mut();
         let (mut lr, mut lp, mut zp) = (0u64, mr.n as u32, 0u32);
         if iv3 {
@@ -152,21 +191,23 @@ pub(super) unsafe fn refresh_parts_in_cx(
             }
             let allow_lazy = diff_ptr.is_null() || !(*diff_ptr).partial && !(*diff_ptr).no_v3_skip;
             crate::try_status!(sift_f2b_hook_v3_runs_build_run(
-                old_ptr,
-                mr_ptr.cast(),
-                if fp.is_empty() {
-                    ptr::null()
-                } else {
-                    fp.as_ptr()
-                },
-                fp.len() as u32,
-                allow_lazy,
-                &raw mut v3i,
-                &mut md,
-                &mut lr,
-                &mut lp,
-                &mut zp,
-                err,
+                SiftF2bHookV3RunsBuildRunArgs {
+                    old_ptr,
+                    mr_ptr: mr_ptr.cast(),
+                    fp: if fp.is_empty() {
+                        ptr::null()
+                    } else {
+                        fp.as_ptr()
+                    },
+                    nfp: fp.len() as u32,
+                    al: allow_lazy,
+                    idx_ptr: &raw mut v3i,
+                    mdo: &mut md,
+                    lro: &mut lr,
+                    lpo: &mut lp,
+                    zpo: &mut zp,
+                    err
+                }
             ));
         } else {
             crate::try_status!(sift_pg_meta_map(old_ptr, &mut named, err));

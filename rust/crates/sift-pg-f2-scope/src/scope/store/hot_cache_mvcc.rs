@@ -14,6 +14,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn dv_key_base_eq(a: &CSiftDvDeltaKey, b: &CSiftDvDeltaKey) -> bool {
     a.locator == b.locator
@@ -172,7 +173,7 @@ impl MvccPutSlot for DvSlot {
         mv: super::hot_cache::HotVis,
         f: impl FnOnce(*const c_void) -> R,
     ) -> R {
-        let mut claim: DvSlot = unsafe { core::mem::zeroed() };
+        let mut claim: DvSlot = FromZeros::new_zeroed();
         claim.key = *key;
         claim.mv = mv;
         f((&raw const claim).cast())
@@ -506,7 +507,7 @@ pub(crate) fn sift_scope_exact_cache_put(locator: &CRelFileLocator, part_gen: u6
         let loc = *locator;
         ensure_hot_registered();
         let claimed = with_hot(|st| {
-            let mut k: ExactSlot = core::mem::zeroed();
+            let mut k: ExactSlot = FromZeros::new_zeroed();
             k.h.locator = loc;
             k.part_gen = part_gen;
             let pool = &raw mut *st.exact_cache;

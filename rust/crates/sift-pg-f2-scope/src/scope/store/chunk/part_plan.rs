@@ -263,6 +263,18 @@ fn key_off_in_sec(kl: &CScopeKeyLayout, sp: &SecPlan, key_ord: u32) -> Result<u6
         _ => Ok(sp.payload_len),
     }
 }
+pub(crate) struct EmitByteSplitArgs {
+    pub(crate) k0: u32,
+    pub(crate) k1: u32,
+    pub(crate) has_keys: bool,
+}
+impl EmitByteSplitArgs {
+    #[inline(always)]
+    pub(crate) fn new(k0: u32, k1: u32, has_keys: bool) -> Self {
+        Self { k0, k1, has_keys }
+    }
+}
+
 pub(crate) fn emit_byte_split(
     segs: &mut [CScopeStreamSeg],
     mut nsegs: u16,
@@ -270,9 +282,7 @@ pub(crate) fn emit_byte_split(
     len: u64,
     mut n: u32,
     eff_max: u64,
-    k0: u32,
-    k1: u32,
-    has_keys: bool,
+    EmitByteSplitArgs { k0, k1, has_keys }: EmitByteSplitArgs,
 ) -> u16 {
     if len == 0 {
         return nsegs;
@@ -333,12 +343,36 @@ pub(crate) fn emit_footer_split(
         return nsegs;
     }
     if n <= 1 || rec_size == 0 || sp.nrec <= 1 || sp.recs_off < foff {
-        return emit_byte_split(segs, nsegs, foff, flen, n, eff_max, 0, 0, false);
+        return emit_byte_split(
+            segs,
+            nsegs,
+            foff,
+            flen,
+            n,
+            eff_max,
+            EmitByteSplitArgs {
+                k0: 0,
+                k1: 0,
+                has_keys: false,
+            },
+        );
     }
     let recs_rel = sp.recs_off - foff;
     let recs_end = recs_rel + u64::from(sp.nrec) * u64::from(rec_size);
     if recs_end > flen {
-        return emit_byte_split(segs, nsegs, foff, flen, n, eff_max, 0, 0, false);
+        return emit_byte_split(
+            segs,
+            nsegs,
+            foff,
+            flen,
+            n,
+            eff_max,
+            EmitByteSplitArgs {
+                k0: 0,
+                k1: 0,
+                has_keys: false,
+            },
+        );
     }
     if n > sp.nrec {
         n = sp.nrec;
@@ -357,7 +391,19 @@ pub(crate) fn emit_footer_split(
             (recs_rel + r1 * u64::from(rec_size)).min(flen)
         };
         if b_end > pos && b_end - pos > eff_max {
-            return emit_byte_split(segs, nsegs, foff, flen, n, eff_max, 0, 0, false);
+            return emit_byte_split(
+                segs,
+                nsegs,
+                foff,
+                flen,
+                n,
+                eff_max,
+                EmitByteSplitArgs {
+                    k0: 0,
+                    k1: 0,
+                    has_keys: false,
+                },
+            );
         }
         pos = b_end;
     }

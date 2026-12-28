@@ -88,15 +88,27 @@ pub(crate) unsafe fn sift_derived_lag_text(
         true
     }
 }
+pub(crate) struct SiftDerivedMaintDueArgs<'a0> {
+    pub(crate) state: u8,
+    pub(crate) lagging: bool,
+    pub(crate) scope: bool,
+    pub(crate) reusable_blocks: u64,
+    pub(crate) high_water: i64,
+    pub(crate) rel_blocks: i64,
+    pub(crate) tail_blocks: i64,
+    pub(crate) dirty: &'a0 SiftDerivedDirty,
+}
 pub(crate) fn sift_derived_maint_due(
-    state: u8,
-    lagging: bool,
-    scope: bool,
-    reusable_blocks: u64,
-    high_water: i64,
-    rel_blocks: i64,
-    tail_blocks: i64,
-    dirty: &SiftDerivedDirty,
+    SiftDerivedMaintDueArgs {
+        state,
+        lagging,
+        scope,
+        reusable_blocks,
+        high_water,
+        rel_blocks,
+        tail_blocks,
+        dirty,
+    }: SiftDerivedMaintDueArgs<'_>,
 ) -> *const c_char {
     let input = DueInput {
         state,
@@ -132,9 +144,9 @@ pub(crate) unsafe fn sift_derived_payload_reps(
     for (i, r) in records.iter().enumerate() {
         let data = r.link.derived_gen != 0 && (routes || !is_lookup_route_gen(r.link.src_gen));
         if data && seen.insert(r.link.derived_gen) {
-            out[found] = i as c_int;
+            out[found] = i as i32;
             found += 1;
         }
     }
-    found as c_int
+    found as i32
 }

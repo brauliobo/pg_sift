@@ -102,16 +102,29 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
+#[derive(Debug)]
+pub struct SiftApcBsortPutSlotExtractArgs<'a0> {
+    pub tuple_ctx: *mut c_void,
+    pub cx: *mut c_void,
+    pub slot: *mut HostSlot,
+    pub k0_out: *mut u64,
+    pub flags_out: *mut u32,
+    pub mt_out: *mut *mut u8,
+    pub len_out: *mut u32,
+    pub err: &'a0 mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn sift_apc_bsort_put_slot_extract(
-    tuple_ctx: *mut c_void,
-    cx: *mut c_void,
-    slot: *mut HostSlot,
-    k0_out: *mut u64,
-    flags_out: *mut u32,
-    mt_out: *mut *mut u8,
-    len_out: *mut u32,
-    err: &mut SiftErrBuf,
+    SiftApcBsortPutSlotExtractArgs {
+        tuple_ctx,
+        cx,
+        slot,
+        k0_out,
+        flags_out,
+        mt_out,
+        len_out,
+        err,
+    }: SiftApcBsortPutSlotExtractArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         sift_tgv_bsort_put_slot_extract(

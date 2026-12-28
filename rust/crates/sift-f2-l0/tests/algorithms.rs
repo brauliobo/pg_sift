@@ -10,8 +10,9 @@ use sift_f2_l0::delvec_algo::{
     dv_gran_merge_union,
 };
 use sift_f2_l0::gbuf_algo::{
-    DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older, dv_part_takes_delta,
-    tid_ht_build, tid_ht_cap, tid_row_next_hashed, tid_row_next_sorted, tids_are_sorted,
+    DvCovMatchesArgs, DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older,
+    dv_part_takes_delta, tid_ht_build, tid_ht_cap, tid_row_next_hashed, tid_row_next_sorted,
+    tids_are_sorted,
 };
 use sift_f2_l0::l0_stage_algo::{
     STAGE_TID_EMPTY, STAGE_TID_TOMB, del_htab_cap, del_htab_find, del_htab_rebuild,
@@ -20,8 +21,8 @@ use sift_f2_l0::l0_stage_algo::{
     stage_tid_htab_last_row,
 };
 use sift_f2_l0::p1_observe::{
-    dict_hash_lookup, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col,
-    scan_key_presence, tags_have_exc, xorshift64,
+    ObserveF8ReservoirArgs, dict_hash_lookup, fast_str_slot, hll_add, hll_estimate,
+    observe_f8_reservoir, observe_int_col, scan_key_presence, tags_have_exc, xorshift64,
 };
 use sift_f2_l0::proj_algo::{
     next_window_bounds, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode,
@@ -39,7 +40,8 @@ use sift_f2_l0::scan_algo::{
     scan_bitmap_answers, subtract_dead_mask, time_stride_prune, zone_ordered_range,
 };
 use sift_f2_l0::stage_slice::{
-    STAGE_ENC_CONST, STAGE_ENC_U8, STAGE_ENC_U16, all_rows_frozen, is_group_empty,
+    STAGE_ENC_CONST, STAGE_ENC_U8, STAGE_ENC_U16, ScanChildColStatsArgs, WriteChildIntsArgs,
+    WriteChildStrLensArgs, WriteTopColMetaArgs, all_rows_frozen, is_group_empty,
     scan_child_col_stats, scan_top_col_flags, stage_del_hash_fill, stage_del_hash_probe,
     stage_del_hash_size, stage_find_split_perm, write_child_ints, write_child_str_lens,
     write_compact_ints, write_compact_u32s, write_group_counts, write_stage_dels,
@@ -204,59 +206,69 @@ fn stage_slice_and_gbuf_algo_roundtrip() {
         scan_top_col_flags(&[false, true], &[0, 2], Some(&[0, 4]), None, 0, 2, false);
     assert!(!an && !av && ht && hx && fl != 0);
     out.clear();
-    write_top_col_meta(&[false, true], &[0, 2], None, 0, 2, an, av, ht, &mut out);
+    write_top_col_meta(WriteTopColMetaArgs {
+        isnull: &[false, true],
+        tag: &[0, 2],
+        perm: None,
+        lo: 0,
+        hi: 2,
+        all_null: an,
+        all_valid: av,
+        has_tag: ht,
+        out: &mut out,
+    });
     assert_eq!(out, vec![0, 1, 0, 2]);
 
     let estart = [0u32, 2, 2, 4];
     let perm = [2i32, 0, 1];
-    let st = scan_child_col_stats(
-        &estart,
-        &perm,
-        0,
-        3,
-        &[false; 4],
-        &[0; 4],
-        None,
-        Some(&[10, 20, 30, 40]),
-        None,
-    );
+    let st = scan_child_col_stats(ScanChildColStatsArgs {
+        estart: &estart,
+        perm: &perm,
+        lo: 0,
+        hi: 3,
+        isnull: &[false; 4],
+        tag: &[0; 4],
+        xplen: None,
+        ints: Some(&[10, 20, 30, 40]),
+        slens: None,
+    });
     assert_eq!(st.nvals, 4);
     assert_eq!((st.min_i, st.max_i), (10, 40));
     out.clear();
-    write_child_ints(
-        &estart,
-        &perm,
-        0,
-        3,
-        &[false; 4],
-        &[10, 20, 30, 40],
-        &st,
-        &mut out,
-    );
+    write_child_ints(WriteChildIntsArgs {
+        estart: &estart,
+        perm: &perm,
+        lo: 0,
+        hi: 3,
+        isnull: &[false; 4],
+        ints: &[10, 20, 30, 40],
+        st: &st,
+        out: &mut out,
+    });
     assert!(!out.is_empty());
 
-    let st_l = scan_child_col_stats(
-        &estart,
-        &perm,
-        0,
-        3,
-        &[false; 4],
-        &[0; 4],
-        None,
-        None,
-        Some(&[3, 5, 3, 9]),
-    );
+    let st_l = scan_child_col_stats(ScanChildColStatsArgs {
+        estart: &estart,
+        perm: &perm,
+        lo: 0,
+        hi: 3,
+        isnull: &[false; 4],
+        tag: &[0; 4],
+        xplen: None,
+        ints: None,
+        slens: Some(&[3, 5, 3, 9]),
+    });
     out.clear();
-    write_child_str_lens(
-        &estart,
-        &perm,
-        0,
-        3,
-        &[false; 4],
-        &[3, 5, 3, 9],
-        &st_l,
-        &mut out,
-    );
+    write_child_str_lens(WriteChildStrLensArgs {
+        estart: &estart,
+        perm: &perm,
+        lo: 0,
+        hi: 3,
+        isnull: &[false; 4],
+        slens: &[3, 5, 3, 9],
+        st: &st_l,
+        out: &mut out,
+    });
     assert!(!out.is_empty());
 
     assert!(all_rows_frozen(&[2, 2], &[0, 0], None, 0, 2, 2));
@@ -331,8 +343,26 @@ fn stage_slice_and_gbuf_algo_roundtrip() {
     assert!(dv_desc_is_older(&no_dv, &d2));
     assert!(dv_cov_granule_clean(&[0b1010u64], 0));
     assert!(!dv_cov_granule_clean(&[0b1010u64], 1));
-    assert!(dv_cov_matches(true, 7, 3, 9, 7, 3, 9, true));
-    assert!(!dv_cov_matches(true, 7, 3, 8, 7, 3, 9, true));
+    assert!(dv_cov_matches(DvCovMatchesArgs {
+        valid: true,
+        cov_gen: 7,
+        cov_blk: 3,
+        cov_len: 9,
+        d_gen: 7,
+        d_blk: 3,
+        cur_len: 9,
+        check_len: true
+    }));
+    assert!(!dv_cov_matches(DvCovMatchesArgs {
+        valid: true,
+        cov_gen: 7,
+        cov_blk: 3,
+        cov_len: 8,
+        d_gen: 7,
+        d_blk: 3,
+        cur_len: 9,
+        check_len: true
+    }));
 }
 
 #[test]
@@ -505,17 +535,17 @@ fn l0_stage_delvec_p1_and_rowbuf_algorithms() {
     let mut nn_f = 0;
     let mut prng = 0u64;
     let _ = xorshift64(&mut prng);
-    observe_f8_reservoir(
-        &[1.0, 2.0, 3.0, 4.0],
-        None,
-        4,
-        &mut samp,
-        &mut ns,
-        2,
-        &mut seen_f,
-        &mut nn_f,
-        &mut prng,
-    );
+    observe_f8_reservoir(ObserveF8ReservoirArgs {
+        vals: &[1.0, 2.0, 3.0, 4.0],
+        isnull: None,
+        nv: 4,
+        samp: &mut samp,
+        nsamples: &mut ns,
+        sample_cap: 2,
+        seen: &mut seen_f,
+        non_null_count: &mut nn_f,
+        prng: &mut prng,
+    });
     assert_eq!((ns, seen_f, nn_f), (2, 4, 4));
     assert_eq!(
         dict_hash_lookup(&[-1, 2, 0, -1], 3, 1, |id| id == 0),

@@ -1,4 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_f1_store::enc::{

@@ -1,5 +1,6 @@
 use crate::f2::preagg::pdl::test_sql::{
-    sift_host_rel_is_derived, sift_host_test_list_emit_cell, sift_host_test_list_emit_cube,
+    SiftHostTestListEmitCellArgs, sift_host_rel_is_derived, sift_host_test_list_emit_cell,
+    sift_host_test_list_emit_cube,
 };
 use crate::host::{sift_part_read_section, sift_part_read_section_bytes};
 use sift_pg_base::guard::opt_slice;
@@ -546,7 +547,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
             if gh.row_count > 0 && gh.dim_null_mask == 0 {
                 cells += 1;
             }
-            live += gh.row_count as c_int;
+            live += gh.row_count as i32;
         }
         o.ok = sift_rs_test_preagg_cube_diff(rel, pp, k, &gran, &v, dead) == 0;
         o.cells = cells;
@@ -565,8 +566,7 @@ pub unsafe fn sift_rs_test_f2_tstride_verify(
         let mut good: c_int = 0;
         let mut strides: c_int = 0;
         for g in 0..(*part).hdr.ngranules {
-            let cnt =
-                (n - (g as c_int) * (SIFT_GRANULE_ROWS as c_int)).min(SIFT_GRANULE_ROWS as c_int);
+            let cnt = (n - (g as i32) * (SIFT_GRANULE_ROWS as i32)).min(SIFT_GRANULE_ROWS as i32);
             let mut m: c_int = 0;
             let st = sift_part_read_tstride(rel, part, g, &mut m);
             let mut ok = m == (cnt + SIFT_TSTRIDE_ROWS - 1) / SIFT_TSTRIDE_ROWS;

@@ -282,17 +282,32 @@ pub fn sift_r3_wide_read_bytes(
 ) -> Result<(), sift_host::SiftError> {
     wide_read_bytes_impl(rel, part, off, len, dst)
 }
+#[derive(Debug)]
+pub struct SiftR3WidePrefetchPagesArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub spans: *const [u32; 2],
+    pub nspans: c_int,
+    pub want: *const bool,
+    pub want_tids: bool,
+    pub pages_out: *mut u64,
+    pub max_pages: u32,
+    pub out: *mut u32,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_wide_prefetch_pages(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    spans: *const [u32; 2],
-    nspans: c_int,
-    want: *const bool,
-    want_tids: bool,
-    pages_out: *mut u64,
-    max_pages: u32,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
+    SiftR3WidePrefetchPagesArgs {
+        rel,
+        part,
+        spans,
+        nspans,
+        want,
+        want_tids,
+        pages_out,
+        max_pages,
+        out,
+        err,
+    }: SiftR3WidePrefetchPagesArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

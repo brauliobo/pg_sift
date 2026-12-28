@@ -396,31 +396,48 @@ pub unsafe fn sift_f2d_mf_read_col_delta_flags_try(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2dPartCfiltTryArgs<'a0, 'a1> {
+    pub index: *mut HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub schema: *const c_void,
+    pub exc: *const CVariantExcSummary,
+    pub nexc: c_int,
+    pub preds: *const CColPred,
+    pub npreds: c_int,
+    pub cf_ok: *const bool,
+    pub part_cf: *mut c_void,
+    pub ok_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2d_part_cfilt_try(
-    index: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    schema: *const c_void,
-    exc: *const CVariantExcSummary,
-    nexc: c_int,
-    preds: *const CColPred,
-    npreds: c_int,
-    cf_ok: *const bool,
-    part_cf: *mut c_void,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2dPartCfiltTryArgs {
+        index,
+        part,
+        schema,
+        exc,
+        nexc,
+        preds,
+        npreds,
+        cf_ok,
+        part_cf,
+        ok_out,
+        err,
+    }: SiftF2dPartCfiltTryArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let res = crate::f2::storage::build::scan::part_cfilt_impl(
-            index,
-            part,
-            schema.cast(),
-            exc,
-            nexc,
-            preds,
-            npreds,
-            cf_ok,
-            part_cf.cast(),
+            crate::f2::storage::build::scan::PartCfiltImplArgs {
+                rel: index,
+                part,
+                schema: schema.cast(),
+                exc,
+                nexc,
+                preds,
+                npreds,
+                cf_ok,
+                cf: part_cf.cast(),
+            },
         );
         let (v, st) = res_to_status(res, err);
         if let Some(ok) = v {
@@ -429,21 +446,38 @@ pub unsafe fn sift_f2d_part_cfilt_try(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2dPruneExcludePartTryArgs<'a0> {
+    pub index: *mut HostRel,
+    pub tests: *const c_void,
+    pub ntests: c_int,
+    pub schema: *const CSiftColSchema,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub zs: *const CSecDirEntry,
+    pub zbl: *const *const CZone,
+    pub g: u32,
+    pub nrows: u32,
+    pub exc: *const CVariantExcSummary,
+    pub nexc: c_int,
+    pub out_excl: &'a0 mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_f2d_prune_exclude_part_try(
-    index: *mut HostRel,
-    tests: *const c_void,
-    ntests: c_int,
-    schema: *const CSiftColSchema,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    zs: *const CSecDirEntry,
-    zbl: *const *const CZone,
-    g: u32,
-    nrows: u32,
-    exc: *const CVariantExcSummary,
-    nexc: c_int,
-    out_excl: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftF2dPruneExcludePartTryArgs {
+        index,
+        tests,
+        ntests,
+        schema,
+        part,
+        zs,
+        zbl,
+        g,
+        nrows,
+        exc,
+        nexc,
+        out_excl,
+        err,
+    }: SiftF2dPruneExcludePartTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let _ = err;
@@ -516,7 +550,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
                     (
                     host_result!(crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_partition(st_p.cast(),
                         bs_p,
-                        p as c_int,
+                        p as i32,
                         unique.cast()))
                 )?;
                     reset_mcxt(cx);

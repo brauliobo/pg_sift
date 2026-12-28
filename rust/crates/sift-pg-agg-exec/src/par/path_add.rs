@@ -481,7 +481,6 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_par_add_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,

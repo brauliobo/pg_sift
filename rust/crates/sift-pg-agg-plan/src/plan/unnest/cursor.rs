@@ -5,8 +5,9 @@ pub use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
 use sift_planner::agg2::unnest_float_to_int;
 pub use sift_planner::unnest_exec::CSiftUnnestCursor;
 use sift_planner::unnest_exec::{
-    unnest_any, unnest_count_bits, unnest_count_codes, unnest_elem_mask, unnest_expand,
-    unnest_int_cells, unnest_semi, unnest_weights,
+    UnnestCountCodesArgs, UnnestExpandArgs, UnnestSemiArgs, UnnestWeightsArgs, unnest_any,
+    unnest_count_bits, unnest_count_codes, unnest_elem_mask, unnest_expand, unnest_int_cells,
+    unnest_semi, unnest_weights,
 };
 #[derive(Copy, Clone)]
 struct UnnestSlices<'a> {
@@ -65,11 +66,13 @@ pub unsafe fn sift_unnest_expand(
         u.emask,
         u.poison,
         u.dvalid,
-        u.left,
-        c,
-        pidx,
-        eidx,
-        fb,
+        UnnestExpandArgs {
+            left: u.left,
+            cur: c,
+            parent_idx: pidx,
+            elem_idx: eidx,
+            fallback: fb,
+        },
     )
 }
 pub unsafe fn sift_unnest_any(
@@ -124,9 +127,11 @@ pub unsafe fn sift_unnest_weights(
         u.emask,
         u.poison,
         u.dvalid,
-        u.left,
-        wt,
-        fb,
+        UnnestWeightsArgs {
+            left: u.left,
+            weight: wt,
+            fallback: fb,
+        },
     )
 }
 pub unsafe fn sift_unnest_elem_mask(
@@ -156,16 +161,30 @@ pub unsafe fn sift_unnest_elem_mask(
         cnt
     }
 }
+#[derive(Debug)]
+pub struct SiftUnnestCountCodesArgs {
+    pub code0: *const u32,
+    pub valid0: *const u64,
+    pub code1: *const u32,
+    pub valid1: *const u64,
+    pub ncodes1: u32,
+    pub sel: *const u64,
+    pub lo: u32,
+    pub hi: u32,
+    pub cells: *mut u64,
+}
 pub unsafe fn sift_unnest_count_codes(
-    code0: *const u32,
-    valid0: *const u64,
-    code1: *const u32,
-    valid1: *const u64,
-    ncodes1: u32,
-    sel: *const u64,
-    lo: u32,
-    hi: u32,
-    cells: *mut u64,
+    SiftUnnestCountCodesArgs {
+        code0,
+        valid0,
+        code1,
+        valid1,
+        ncodes1,
+        sel,
+        lo,
+        hi,
+        cells,
+    }: SiftUnnestCountCodesArgs,
 ) {
     unsafe {
         if lo >= hi || code0.is_null() || cells.is_null() {
@@ -188,7 +207,17 @@ pub unsafe fn sift_unnest_count_codes(
         let max_c0 = c0[lo as usize..len].iter().copied().max().unwrap_or(0) as usize;
         let cell_len = (max_c0 + 2).saturating_mul(stride);
         let cells_s = c_slice_mut(cells, cell_len);
-        unnest_count_codes(c0, v0, c1, v1, ncodes1, sel_s, lo, hi, cells_s);
+        unnest_count_codes(UnnestCountCodesArgs {
+            code0: c0,
+            valid0: v0,
+            code1: c1,
+            valid1: v1,
+            ncodes1,
+            sel: sel_s,
+            lo,
+            hi,
+            cells: cells_s,
+        });
     }
 }
 pub unsafe fn sift_unnest_semi(
@@ -211,8 +240,10 @@ pub unsafe fn sift_unnest_semi(
         u.emask,
         u.poison,
         u.dvalid,
-        hout,
-        fb,
+        UnnestSemiArgs {
+            hit_out: hout,
+            fallback: fb,
+        },
     )
 }
 pub unsafe fn sift_unnest_float_int(bits: c_int, f: f64, out: *mut i64) -> bool {

@@ -16,12 +16,12 @@ use sift_agg_vexpr::approx::OID_INT8;
 use sift_agg_vexpr::approx::OID_TEXT;
 use sift_agg_vexpr::approx::OID_UUID;
 use sift_agg_vexpr::approx::approx_i64_uses_i32_hash;
-use sift_agg_vexpr::approx::approx_sketch_eligible;
 use sift_agg_vexpr::approx::approx_vec_eligible;
 use sift_agg_vexpr::approx::classify_approx_hash_kind;
+use sift_agg_vexpr::approx::{ApproxSketchEligibleArgs, approx_sketch_eligible};
 use sift_agg_vexpr::col_scan::col_scan_fetch_cost;
-use sift_agg_vexpr::col_scan::col_scan_path_costs;
-use sift_agg_vexpr::col_scan::col_scan_rel_eligible;
+use sift_agg_vexpr::col_scan::{ColScanPathCostsArgs, col_scan_path_costs};
+use sift_agg_vexpr::col_scan::{ColScanRelEligibleArgs, col_scan_rel_eligible};
 use sift_agg_vexpr::datum::agg_result_vec_type;
 use sift_agg_vexpr::datum::agg_type_is_generic;
 use sift_agg_vexpr::datum::agg_type_is_native;
@@ -45,13 +45,13 @@ use sift_agg_vexpr::gpu::build_device_topk;
 use sift_agg_vexpr::gpu::cmp_op_from_strategy;
 use sift_agg_vexpr::gpu::compare_vec_type;
 use sift_agg_vexpr::gpu::dedup_covered_gens;
-use sift_agg_vexpr::gpu::device_shape_ok;
 use sift_agg_vexpr::gpu::domain_of;
 use sift_agg_vexpr::gpu::in_list_domain_ok;
 use sift_agg_vexpr::gpu::lookup_cpu_granule;
 use sift_agg_vexpr::gpu::partition_covered_rows;
 use sift_agg_vexpr::gpu::slot_of_leaf;
 use sift_agg_vexpr::gpu::topn_forced;
+use sift_agg_vexpr::gpu::{DeviceShapeOkArgs, device_shape_ok};
 use sift_agg_vexpr::jsonb_check::is_numeric_cast_type;
 use sift_agg_vexpr::jsonb_check::jsonb_srf_want_type;
 use sift_agg_vexpr::jsonb_exact::ConstSnap;
@@ -102,9 +102,9 @@ use sift_agg_vexpr::stream::classify_stream_agg;
 use sift_agg_vexpr::stream::compute_stream_costs;
 use sift_agg_vexpr::stream::date_trunc_fixed_bin;
 use sift_agg_vexpr::stream::fill_stream_batch_sel;
-use sift_agg_vexpr::stream::plan_stream_datum;
 use sift_agg_vexpr::stream::stream_is_parallel_safe;
 use sift_agg_vexpr::stream::stream_result_type;
+use sift_agg_vexpr::stream::{PlanStreamDatumArgs, plan_stream_datum};
 
 #[test]
 fn stream_spec_datum_and_costs() {
@@ -145,83 +145,83 @@ fn stream_spec_datum_and_costs() {
     assert_eq!(st.aggs.len(), 3);
 
     assert_eq!(
-        plan_stream_datum(
-            SAGG_SUM as i32,
-            OID_FLOAT8,
-            true,
-            true,
-            10,
-            5,
-            0,
-            0,
-            0,
-            0,
-            0,
-            12.5,
-            false,
-            1.0,
-            5.0
-        ),
+        plan_stream_datum(PlanStreamDatumArgs {
+            kind: SAGG_SUM as i32,
+            restype: OID_FLOAT8,
+            is_f64: true,
+            has_val: true,
+            group_rows: 10,
+            v_n: 5,
+            v_n_nan: 0,
+            v_sum_lo: 0,
+            v_sum_hi: 0,
+            v_min: 0,
+            v_max: 0,
+            v_fsum: 12.5,
+            v_fsum_overflow: false,
+            v_fmin: 1.0,
+            v_fmax: 5.0
+        }),
         StreamDatumPlan::Float8(12.5)
     );
     assert_eq!(
-        plan_stream_datum(
-            SAGG_SUM as i32,
-            OID_FLOAT8,
-            true,
-            true,
-            10,
-            5,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0.0,
-            true,
-            1.0,
-            5.0
-        ),
+        plan_stream_datum(PlanStreamDatumArgs {
+            kind: SAGG_SUM as i32,
+            restype: OID_FLOAT8,
+            is_f64: true,
+            has_val: true,
+            group_rows: 10,
+            v_n: 5,
+            v_n_nan: 0,
+            v_sum_lo: 0,
+            v_sum_hi: 0,
+            v_min: 0,
+            v_max: 0,
+            v_fsum: 0.0,
+            v_fsum_overflow: true,
+            v_fmin: 1.0,
+            v_fmax: 5.0
+        }),
         StreamDatumPlan::OverflowFloat8
     );
     assert_eq!(
-        plan_stream_datum(
-            SAGG_SUM as i32,
-            OID_INT8,
-            false,
-            true,
-            10,
-            5,
-            0,
-            5,
-            1,
-            0,
-            0,
-            0.0,
-            false,
-            0.0,
-            0.0
-        ),
+        plan_stream_datum(PlanStreamDatumArgs {
+            kind: SAGG_SUM as i32,
+            restype: OID_INT8,
+            is_f64: false,
+            has_val: true,
+            group_rows: 10,
+            v_n: 5,
+            v_n_nan: 0,
+            v_sum_lo: 5,
+            v_sum_hi: 1,
+            v_min: 0,
+            v_max: 0,
+            v_fsum: 0.0,
+            v_fsum_overflow: false,
+            v_fmin: 0.0,
+            v_fmax: 0.0
+        }),
         StreamDatumPlan::OverflowBigint
     );
     assert_eq!(
-        plan_stream_datum(
-            SAGG_MIN as i32,
-            OID_NUMERIC,
-            false,
-            true,
-            10,
-            3,
-            2,
-            0,
-            0,
-            10,
-            20,
-            0.0,
-            false,
-            0.0,
-            0.0
-        ),
+        plan_stream_datum(PlanStreamDatumArgs {
+            kind: SAGG_MIN as i32,
+            restype: OID_NUMERIC,
+            is_f64: false,
+            has_val: true,
+            group_rows: 10,
+            v_n: 3,
+            v_n_nan: 2,
+            v_sum_lo: 0,
+            v_sum_hi: 0,
+            v_min: 10,
+            v_max: 20,
+            v_fsum: 0.0,
+            v_fsum_overflow: false,
+            v_fmin: 0.0,
+            v_fmax: 0.0
+        }),
         StreamDatumPlan::NumericMinMax(10)
     );
 
@@ -254,28 +254,28 @@ fn gpu_dim_cache_and_lateral_memo_registries() {
     assert_eq!(compare_vec_type(OID_INT4, OID_INT8, 2), Some(SVEC_I64));
     assert!(in_list_domain_ok(OID_INT4, OID_INT8, 0));
     assert!(!in_list_domain_ok(OID_FLOAT8, OID_FLOAT8, 0));
-    assert!(device_shape_ok(
-        GPU_MODE_ON,
-        0,
-        false,
-        0,
-        0,
-        1,
-        false,
-        true,
-        true
-    ));
-    assert!(!device_shape_ok(
-        GPU_MODE_OFF,
-        0,
-        false,
-        0,
-        0,
-        1,
-        false,
-        true,
-        true
-    ));
+    assert!(device_shape_ok(DeviceShapeOkArgs {
+        gpu_mode: GPU_MODE_ON,
+        nderive: 0,
+        has_vqual: false,
+        nsets: 0,
+        nfuncs: 0,
+        naggs: 1,
+        has_jsonqual: false,
+        all_keys_plain: true,
+        all_aggs_plain: true
+    }));
+    assert!(!device_shape_ok(DeviceShapeOkArgs {
+        gpu_mode: GPU_MODE_OFF,
+        nderive: 0,
+        has_vqual: false,
+        nsets: 0,
+        nfuncs: 0,
+        naggs: 1,
+        has_jsonqual: false,
+        all_keys_plain: true,
+        all_aggs_plain: true
+    }));
     assert!(topn_forced(GPU_MODE_ON, 1, false, OID_INT8));
     assert!(bin_shift_base(false, 60_000_000, 0).is_some());
     assert!(bin_shift_base(true, 60_000_000, 0).is_none());

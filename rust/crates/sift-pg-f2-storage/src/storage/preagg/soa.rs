@@ -28,7 +28,7 @@ pub unsafe fn sift_preagg_cube_find_dim(
     let nd = usize::from(cd_ref.ndims).min(cd_ref.dim_leaf.len());
     for i in 0..nd {
         if cd_ref.dim_leaf[i] == leaf && cd_ref.dim_kind[i] == kind {
-            return i as c_int;
+            return i as i32;
         }
     }
     -1
@@ -44,15 +44,27 @@ pub unsafe fn sift_preagg_cube_dims_subset(
         cube_dims_subset(sub_r, sup_r)
     }
 }
+pub(crate) struct SiftPreaggSoaTrySkipArgs<'a0, 'a1, 'a2> {
+    pub(crate) cd: *const SiftPreaggCubeDesc,
+    pub(crate) hdr_buf: *const u8,
+    pub(crate) hdr_len: usize,
+    pub(crate) wlen: u64,
+    pub(crate) spec: *const SiftPreaggReadSpec,
+    pub(crate) need_bytes_out: &'a0 mut u32,
+    pub(crate) pruned_all_out: &'a1 mut bool,
+    pub(crate) budget_exceeded_out: &'a2 mut bool,
+}
 pub(crate) unsafe fn sift_preagg_soa_try_skip(
-    cd: *const SiftPreaggCubeDesc,
-    hdr_buf: *const u8,
-    hdr_len: usize,
-    wlen: u64,
-    spec: *const SiftPreaggReadSpec,
-    need_bytes_out: &mut u32,
-    pruned_all_out: &mut bool,
-    budget_exceeded_out: &mut bool,
+    SiftPreaggSoaTrySkipArgs {
+        cd,
+        hdr_buf,
+        hdr_len,
+        wlen,
+        spec,
+        need_bytes_out,
+        pruned_all_out,
+        budget_exceeded_out,
+    }: SiftPreaggSoaTrySkipArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         *need_bytes_out = 0;

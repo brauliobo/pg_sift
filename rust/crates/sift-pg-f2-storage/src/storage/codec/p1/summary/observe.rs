@@ -82,17 +82,17 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
                         raw_slice(*rb.f.add(c), nv as usize),
                         raw_slice_mut(cs.f8_samp, cs.sample_cap as usize),
                     );
-                    observe_f8_reservoir(
-                        fv,
-                        isnull_opt,
-                        nv as usize,
+                    observe_f8_reservoir(ObserveF8ReservoirArgs {
+                        vals: fv,
+                        isnull: isnull_opt,
+                        nv: nv as usize,
                         samp,
-                        &mut cs.nsamples,
-                        cs.sample_cap,
-                        &mut cs.seen,
-                        &mut cs.non_null_count,
-                        &mut sum.prng_state,
-                    );
+                        nsamples: &mut cs.nsamples,
+                        sample_cap: cs.sample_cap,
+                        seen: &mut cs.seen,
+                        non_null_count: &mut cs.non_null_count,
+                        prng: &mut sum.prng_state,
+                    });
                 } else {
                     let (sv, slen) = (
                         raw_slice(*rb.s.add(c), nv as usize),

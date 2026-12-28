@@ -71,19 +71,33 @@ pub const fn compute_maintain_result(
     (dead_rows, promoted, merged)
 }
 
+#[derive(Debug)]
+pub struct ComputeStatusBytesArgs {
+    pub compat_flags: u64,
+    pub relation_blocks: i64,
+    pub high_water: i64,
+    pub free_blocks: i64,
+    pub reusable_blocks: i64,
+    pub tail_blocks: i64,
+    pub data_bytes: i64,
+    pub scope_bytes: i64,
+    pub skip_bytes: i64,
+    pub slack_bytes: i64,
+}
 /// Computes `fill_f2` tail-shrink-due flag and metadata bytes (`inspect.c:fill_f2`).
-#[allow(clippy::too_many_arguments)]
 pub const fn compute_status_bytes(
-    compat_flags: u64,
-    relation_blocks: i64,
-    high_water: i64,
-    free_blocks: i64,
-    reusable_blocks: i64,
-    tail_blocks: i64,
-    data_bytes: i64,
-    scope_bytes: i64,
-    skip_bytes: i64,
-    slack_bytes: i64,
+    ComputeStatusBytesArgs {
+        compat_flags,
+        relation_blocks,
+        high_water,
+        free_blocks,
+        reusable_blocks,
+        tail_blocks,
+        data_bytes,
+        scope_bytes,
+        skip_bytes,
+        slack_bytes,
+    }: ComputeStatusBytesArgs,
 ) -> (bool, i64, i64, i64) {
     let size = relation_blocks * (BLCKSZ as i64);
     let free_bytes = free_blocks * (BLCKSZ as i64);
@@ -299,16 +313,29 @@ pub fn extract_quarantine_info(
     Some((maint_errcode as i32, maint_errmsg[..len].to_vec()))
 }
 
+#[derive(Debug)]
+pub struct ComputeSpaceF2BlocksArgs {
+    pub reusable_blocks: u64,
+    pub reusable_extents: u64,
+    pub quarantine_blocks: u64,
+    pub quarantine_extents: u64,
+    pub struct_pending_blocks: u64,
+    pub eff_hw: u32,
+    pub relation_blocks: u32,
+    pub cow_dead_bytes: u64,
+}
 /// Computes `space_f2` block accounting (`inspect.c:space_f2`).
 pub const fn compute_space_f2_blocks(
-    reusable_blocks: u64,
-    reusable_extents: u64,
-    quarantine_blocks: u64,
-    quarantine_extents: u64,
-    struct_pending_blocks: u64,
-    eff_hw: u32,
-    relation_blocks: u32,
-    cow_dead_bytes: u64,
+    ComputeSpaceF2BlocksArgs {
+        reusable_blocks,
+        reusable_extents,
+        quarantine_blocks,
+        quarantine_extents,
+        struct_pending_blocks,
+        eff_hw,
+        relation_blocks,
+        cow_dead_bytes,
+    }: ComputeSpaceF2BlocksArgs,
 ) -> (i64, i64, i64, i64) {
     let free_extents = (reusable_extents + quarantine_extents + struct_pending_blocks) as i64;
     let pending_blocks = (quarantine_blocks + struct_pending_blocks) as i64;

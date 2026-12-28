@@ -16,6 +16,8 @@ pub struct CLazyGranule {
     pub nchunks: u32,
 }
 #[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CLazyGranule);
+#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartDict` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -29,6 +31,8 @@ pub struct CPartDict {
     pub fsst: *mut c_void,
     pub zstd_ddict: *mut c_void,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CPartDict);
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartDicts` (24 bytes).
 #[repr(C)]

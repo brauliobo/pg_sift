@@ -78,22 +78,22 @@ fn extract_list_node_expr(
     let mut args = [0u32; 8];
     let n = (list_len(al.cast()) as usize).min(max_args.min(8));
     for (i, slot) in args.iter_mut().enumerate().take(n) {
-        *slot = extract_expr_ir(ir, list_nth(al.cast(), i as c_int), next_pg_id, depth + 1)?;
+        *slot = extract_expr_ir(ir, list_nth(al.cast(), i as i32), next_pg_id, depth + 1)?;
     }
     Ok(unsafe {
-        sift_rs_query_ir_add_node_expr(
+        sift_rs_query_ir_add_node_expr(crate::plan::ir::builder::SiftRsQueryIrAddNodeExprArgs {
             ir,
-            nid,
+            pg_node: nid,
             typid,
-            0,
-            0.0,
-            kind,
-            sub,
-            opno,
-            args.as_ptr(),
-            n as u32,
-            0,
-        )
+            props: 0,
+            eval_cost: 0.0,
+            node_tag: kind,
+            code: sub,
+            aux_oid: opno,
+            args: args.as_ptr(),
+            nargs: n as u32,
+            var_relids_mask: 0,
+        })
     })
 }
 pub fn extract_expr_ir(
@@ -107,14 +107,16 @@ pub fn extract_expr_ir(
         *next_pg_id += 1;
         if node.is_null() || depth > 16 {
             return Ok(sift_rs_query_ir_add_const_expr(
-                ir,
-                nid,
-                0,
-                0,
-                0,
-                0.0,
-                ptr::null(),
-                0,
+                crate::plan::ir::builder::SiftRsQueryIrAddConstExprArgs {
+                    ir,
+                    pg_node: nid,
+                    typid: 0,
+                    kind: 0,
+                    i64_val: 0,
+                    f64_val: 0.0,
+                    text_ptr: ptr::null(),
+                    text_len: 0,
+                },
             ));
         }
         let node = strip_relabel_node(node);
@@ -123,15 +125,17 @@ pub fn extract_expr_ir(
                 let mut vi = [0u64; 6];
                 let _ = var_fields(node, vi.as_mut_ptr().cast());
                 Ok(sift_rs_query_ir_add_var_expr(
-                    ir,
-                    nid,
-                    vi[3] as u32,
-                    vi[4] as i64 as i32,
-                    vi[5] as u32,
-                    0,
-                    vi[0] as u32,
-                    vi[1] as i64 as i16,
-                    vi[2] as u16,
+                    crate::plan::ir::builder::SiftRsQueryIrAddVarExprArgs {
+                        ir,
+                        pg_node: nid,
+                        typid: vi[3] as u32,
+                        typmod: vi[4] as i64 as i32,
+                        collation: vi[5] as u32,
+                        props: 0,
+                        rti: vi[0] as u32,
+                        attno: vi[1] as i64 as i16,
+                        levelsup: vi[2] as u16,
+                    },
                 ))
             }
             2 => {
@@ -139,54 +143,29 @@ pub fn extract_expr_ir(
                 let _ = const_fields(node, c.as_mut_ptr().cast());
                 let typ = c[1] as u32;
                 if c[0] != 0 {
-                    return Ok(sift_rs_query_ir_add_const_expr(
-                        ir,
-                        nid,
-                        typ,
-                        0,
-                        0,
-                        0.0,
-                        ptr::null(),
-                        0,
-                    ));
+                    return Ok(add_const_int(ir, nid, typ, 0, 0));
                 }
                 if typ == BOOLOID {
-                    return Ok(sift_rs_query_ir_add_const_expr(
-                        ir,
-                        nid,
-                        typ,
-                        1,
-                        i64::from(c[3] != 0),
-                        0.0,
-                        ptr::null(),
-                        0,
-                    ));
+                    return Ok(add_const_int(ir, nid, typ, 1, i64::from(c[3] != 0)));
                 }
                 if matches!(
                     typ,
                     INT2OID | INT4OID | DATEOID | INT8OID | TIMESTAMPOID | TIMESTAMPTZOID
                 ) {
-                    return Ok(sift_rs_query_ir_add_const_expr(
-                        ir,
-                        nid,
-                        typ,
-                        2,
-                        c[3] as i64,
-                        0.0,
-                        ptr::null(),
-                        0,
-                    ));
+                    return Ok(add_const_int(ir, nid, typ, 2, c[3] as i64));
                 }
                 if typ == FLOAT8OID {
                     return Ok(sift_rs_query_ir_add_const_expr(
-                        ir,
-                        nid,
-                        typ,
-                        3,
-                        0,
-                        f64::from_bits(c[3]),
-                        ptr::null(),
-                        0,
+                        crate::plan::ir::builder::SiftRsQueryIrAddConstExprArgs {
+                            ir,
+                            pg_node: nid,
+                            typid: typ,
+                            kind: 3,
+                            i64_val: 0,
+                            f64_val: f64::from_bits(c[3]),
+                            text_ptr: ptr::null(),
+                            text_len: 0,
+                        },
                     ));
                 }
                 if typ == TEXTOID {
@@ -195,36 +174,40 @@ pub fn extract_expr_ir(
                     a.execute()?;
                     let sp = a.value0 as usize as *mut c_char;
                     let len = CStr::from_ptr(sp).to_bytes().len();
-                    let id = sift_rs_query_ir_add_const_expr(ir, nid, typ, 4, 0, 0.0, sp, len);
+                    let id = sift_rs_query_ir_add_const_expr(
+                        crate::plan::ir::builder::SiftRsQueryIrAddConstExprArgs {
+                            ir,
+                            pg_node: nid,
+                            typid: typ,
+                            kind: 4,
+                            i64_val: 0,
+                            f64_val: 0.0,
+                            text_ptr: sp,
+                            text_len: len,
+                        },
+                    );
                     sift_host_free(sp);
                     return Ok(id);
                 }
-                Ok(sift_rs_query_ir_add_const_expr(
-                    ir,
-                    nid,
-                    typ,
-                    0,
-                    0,
-                    0.0,
-                    ptr::null(),
-                    0,
-                ))
+                Ok(add_const_int(ir, nid, typ, 0, 0))
             }
             6 => {
                 let mut pa = [0u64; 3];
                 let _ = param_fields(node, pa.as_mut_ptr().cast());
                 Ok(sift_rs_query_ir_add_node_expr(
-                    ir,
-                    nid,
-                    pa[0] as u32,
-                    0,
-                    0.0,
-                    5,
-                    pa[1] as u8,
-                    pa[2] as u32,
-                    ptr::null(),
-                    0,
-                    0,
+                    crate::plan::ir::builder::SiftRsQueryIrAddNodeExprArgs {
+                        ir,
+                        pg_node: nid,
+                        typid: pa[0] as u32,
+                        props: 0,
+                        eval_cost: 0.0,
+                        node_tag: 5,
+                        code: pa[1] as u8,
+                        aux_oid: pa[2] as u32,
+                        args: ptr::null(),
+                        nargs: 0,
+                        var_relids_mask: 0,
+                    },
                 ))
             }
             7 => {
@@ -232,17 +215,19 @@ pub fn extract_expr_ir(
                 let _ = null_test_fields(node, nt.as_mut_ptr().cast());
                 let arg = extract_expr_ir(ir, nt[0], next_pg_id, depth + 1)?;
                 Ok(sift_rs_query_ir_add_node_expr(
-                    ir,
-                    nid,
-                    BOOLOID,
-                    0,
-                    0.0,
-                    4,
-                    u8::from(!nt[1].is_null()),
-                    0,
-                    &arg,
-                    1,
-                    0,
+                    crate::plan::ir::builder::SiftRsQueryIrAddNodeExprArgs {
+                        ir,
+                        pg_node: nid,
+                        typid: BOOLOID,
+                        props: 0,
+                        eval_cost: 0.0,
+                        node_tag: 4,
+                        code: u8::from(!nt[1].is_null()),
+                        aux_oid: 0,
+                        args: &arg,
+                        nargs: 1,
+                        var_relids_mask: 0,
+                    },
                 ))
             }
             8 => {
@@ -276,17 +261,19 @@ pub fn extract_expr_ir(
                     }
                 }
                 Ok(sift_rs_query_ir_add_node_expr(
-                    ir,
-                    nid,
-                    ar[2] as u32,
-                    0,
-                    0.0,
-                    6,
-                    if ar[3] != 0 { 0 } else { 13 },
-                    ar[4] as u32,
-                    args.as_ptr(),
-                    n as u32,
-                    0,
+                    crate::plan::ir::builder::SiftRsQueryIrAddNodeExprArgs {
+                        ir,
+                        pg_node: nid,
+                        typid: ar[2] as u32,
+                        props: 0,
+                        eval_cost: 0.0,
+                        node_tag: 6,
+                        code: if ar[3] != 0 { 0 } else { 13 },
+                        aux_oid: ar[4] as u32,
+                        args: args.as_ptr(),
+                        nargs: n as u32,
+                        var_relids_mask: 0,
+                    },
                 ))
             }
             4 => {
@@ -315,25 +302,23 @@ pub fn extract_expr_ir(
                 let mut args = [0u32; 4];
                 let n = (list_len(al.cast()) as usize).min(args.len());
                 for (i, slot) in args.iter_mut().enumerate().take(n) {
-                    *slot = extract_expr_ir(
-                        ir,
-                        list_nth(al.cast(), i as c_int),
-                        next_pg_id,
-                        depth + 1,
-                    )?;
+                    *slot =
+                        extract_expr_ir(ir, list_nth(al.cast(), i as i32), next_pg_id, depth + 1)?;
                 }
                 Ok(sift_rs_query_ir_add_node_expr(
-                    ir,
-                    nid,
-                    fi[1] as u32,
-                    0,
-                    0.0,
-                    0,
-                    builtin,
-                    fid,
-                    args.as_ptr(),
-                    n as u32,
-                    0,
+                    crate::plan::ir::builder::SiftRsQueryIrAddNodeExprArgs {
+                        ir,
+                        pg_node: nid,
+                        typid: fi[1] as u32,
+                        props: 0,
+                        eval_cost: 0.0,
+                        node_tag: 0,
+                        code: builtin,
+                        aux_oid: fid,
+                        args: args.as_ptr(),
+                        nargs: n as u32,
+                        var_relids_mask: 0,
+                    },
                 ))
             }
             _ => {
@@ -341,17 +326,19 @@ pub fn extract_expr_ir(
                 et.arg0 = node.cast_mut();
                 et.execute()?;
                 Ok(sift_rs_query_ir_add_node_expr(
-                    ir,
-                    nid,
-                    et.value0 as u32,
-                    0,
-                    0.0,
-                    7,
-                    0,
-                    0,
-                    ptr::null(),
-                    0,
-                    0,
+                    crate::plan::ir::builder::SiftRsQueryIrAddNodeExprArgs {
+                        ir,
+                        pg_node: nid,
+                        typid: et.value0 as u32,
+                        props: 0,
+                        eval_cost: 0.0,
+                        node_tag: 7,
+                        code: 0,
+                        aux_oid: 0,
+                        args: ptr::null(),
+                        nargs: 0,
+                        var_relids_mask: 0,
+                    },
                 ))
             }
         }
@@ -481,22 +468,24 @@ pub fn extract_query_ir_impl(
                         && sift_agg_rel_scannable(desc.rel_oid)
                     {
                         let idx_id = sift_rs_catalog_add_store(
-                            cat,
-                            desc.rel_oid,
-                            desc.rel_oid,
-                            false,
-                            true,
-                            agg_scope,
-                            agg_scope,
-                            if desc.pg_tuples > 0.0 {
-                                desc.pg_tuples
-                            } else {
-                                1.0
+                            crate::plan::ir::builder::SiftRsCatalogAddStoreArgs {
+                                cat,
+                                index_oid: desc.rel_oid,
+                                rel_oid: desc.rel_oid,
+                                is_table: false,
+                                jsonb_raise_after_quals: true,
+                                supports_scope_summary: agg_scope,
+                                supports_scope_router: agg_scope,
+                                live_rows: if desc.pg_tuples > 0.0 {
+                                    desc.pg_tuples
+                                } else {
+                                    1.0
+                                },
+                                total_granules: 1,
+                                attnos: ptr::null(),
+                                typids: ptr::null(),
+                                natts: 0,
                             },
-                            1,
-                            ptr::null(),
-                            ptr::null(),
-                            0,
                         );
                         desc.has_sift_source = true;
                         desc.sift_source_oid = desc.rel_oid;
@@ -537,20 +526,20 @@ pub fn extract_query_ir_impl(
                         }
                     }
                     let cname = ci[0] as usize as *const c_char;
-                    sift_rs_query_ir_add_cte(
+                    sift_rs_query_ir_add_cte(crate::plan::ir::builder::SiftRsQueryIrAddCteArgs {
                         ir,
-                        cname,
-                        cstr_len(cname),
-                        ci[1] != 0,
-                        ci[2] as u8,
-                        ci[3] as u32,
-                        dim_like,
-                        false,
-                        has_scan,
-                        false,
-                        false,
-                        100.0,
-                    );
+                        name_ptr: cname,
+                        name_len: cstr_len(cname),
+                        recursive: ci[1] != 0,
+                        materialize: ci[2] as u8,
+                        ref_count: ci[3] as u32,
+                        is_dimension_like: dim_like,
+                        is_scope_pairs: false,
+                        has_sift_scan: has_scan,
+                        has_raising_expr: false,
+                        has_lateral_ref: false,
+                        est_rows: 100.0,
+                    });
                 }
                 let tlist = qi[3].cast_const();
                 for i in 0..list_len(tlist.cast()) {
@@ -574,16 +563,18 @@ pub fn extract_query_ir_impl(
                     let mut sg = [0u64; 5];
                     let _ = sort_group_fields(list_nth(gcl.cast(), i), sg.as_mut_ptr().cast());
                     sift_rs_query_ir_add_sort_group(
-                        ir,
-                        0,
-                        sg[0] as u32,
-                        false,
-                        0,
-                        sg[1] as u32,
-                        sg[2] as u32,
-                        false,
-                        sg[3] != 0,
-                        sg[4] != 0,
+                        crate::plan::ir::builder::SiftRsQueryIrAddSortGroupArgs {
+                            ir,
+                            clause_kind: 0,
+                            tle_ref: sg[0] as u32,
+                            has_expr: false,
+                            expr_id: 0,
+                            eqop: sg[1] as u32,
+                            sortop: sg[2] as u32,
+                            desc: false,
+                            nulls_first: sg[3] != 0,
+                            hashable: sg[4] != 0,
+                        },
                     );
                 }
             }
@@ -659,3 +650,25 @@ pub fn sift_pg_extract_query_ir(
     out
 }
 pub use crate::plan::ir::extract_grain::*;
+
+#[inline]
+unsafe fn add_const_int(
+    ir: *mut SiftRsQueryIr,
+    pg_node: u32,
+    typid: u32,
+    kind: u8,
+    i64_val: i64,
+) -> u32 {
+    unsafe {
+        sift_rs_query_ir_add_const_expr(crate::plan::ir::builder::SiftRsQueryIrAddConstExprArgs {
+            ir,
+            pg_node,
+            typid,
+            kind,
+            i64_val,
+            f64_val: 0.0,
+            text_ptr: ptr::null(),
+            text_len: 0,
+        })
+    }
+}

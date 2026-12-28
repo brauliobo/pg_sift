@@ -3,7 +3,9 @@ use crate::f2::dml::sift_rs_tbl_f2_tid_next;
 use crate::f2::gcache_fb::sift_rs_f2_locate_cached_read;
 use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
 use crate::host::{sift_r3_del_manifest_find_entry_try, sift_rs_dsm_find_build, sift_rs_dsm_try};
-use crate::leaf::{CSiftF2PgIo, cd_op, d_op, sift_f2_pg_rel_info, sift_f2_pg_vm_op_try};
+use crate::leaf::{
+    CSiftF2PgIo, SiftF2PgVmOpTryArgs, cd_op, d_op, sift_f2_pg_rel_info, sift_f2_pg_vm_op_try,
+};
 use crate::types::{CSiftF2Loc, CSiftPartitionEntry, sift_host_mcxt_register_cb};
 use core::ffi::{CStr, c_void};
 use core::ptr;
@@ -11,6 +13,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::c::sift_host_alloc;
+use sift_pg_base::zero::FromZeros;
 use sift_shm::RelFileLocator;
 #[repr(C)]
 #[derive(Default, Debug)]
@@ -111,13 +114,15 @@ pub fn vm_oldest_xid(rel: *mut HostRel) -> Result<u64, SiftError> {
             0,
             0,
             0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null(),
-            ptr::null(),
-            output,
-            ptr::null_mut(),
-            eb,
+            SiftF2PgVmOpTryArgs {
+                p0: ptr::null_mut(),
+                p1: ptr::null_mut(),
+                cp0: ptr::null(),
+                cp1: ptr::null(),
+                out_u64: output,
+                out_b: ptr::null_mut(),
+                err: eb,
+            },
         )
     })
 }
@@ -252,7 +257,7 @@ pub fn find_manifest_entry_res(
     key_lo: *const u8,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
     unsafe {
-        let mut e: CSiftPartitionEntry = core::mem::zeroed();
+        let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
         let mut found = false;
         (sift_r3_del_manifest_find_entry_try(rel, pid, key_lo, (&raw mut e).cast(), &mut found))?;
         Ok(if found { Some(e) } else { None })

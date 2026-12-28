@@ -73,9 +73,9 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
     st_exp
 }
 pub use crate::f2::storage::l0::ops::pg::slab::{
-    sift_r3_l0h_heap_fetch_try, sift_r3_l0h_heap_hit_try, sift_r3_l0h_href_io_init,
-    sift_r3_l0h_href_rows_try, sift_r3_l0h_href_stage_values_try, sift_r3_l0h_rel_has_index,
-    sift_r3_l0h_vis_pend_del_try, sift_r3_l0h_vis_xid_status_try,
+    SiftR3L0hHrefRowsTryArgs, sift_r3_l0h_heap_fetch_try, sift_r3_l0h_heap_hit_try,
+    sift_r3_l0h_href_io_init, sift_r3_l0h_href_rows_try, sift_r3_l0h_href_stage_values_try,
+    sift_r3_l0h_rel_has_index, sift_r3_l0h_vis_pend_del_try, sift_r3_l0h_vis_xid_status_try,
 };
 #[inline]
 fn ref_addr(r: &CL0HeapRef) -> u64 {
@@ -213,9 +213,18 @@ pub unsafe fn sift_r3_href_rows(
     want_cols: *const bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::host_result!(sift_r3_l0h_href_rows_try(
-            index, snap, px, refs, n, rb, want_cols
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            sift_r3_l0h_href_rows_try(SiftR3L0hHrefRowsTryArgs {
+                index,
+                snap,
+                px,
+                refs,
+                n_in: n,
+                rb,
+                want_cols,
+                err: __err,
+            })
+        })
     }
 }
 fn read_chain_impl(
@@ -289,15 +298,28 @@ pub unsafe fn sift_r3_l0_href_chain_rows(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftR3L0HrefReadArgs {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub tail: u32,
+    pub rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    pub snap: *mut HostSnap,
+    pub want_cols: *const bool,
+    pub pages: *mut *mut u32,
+    pub npages: *mut c_int,
+}
 pub unsafe fn sift_r3_l0_href_read(
-    rel: *mut HostRel,
-    part_id: u64,
-    tail: u32,
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    snap: *mut HostSnap,
-    want_cols: *const bool,
-    pages: *mut *mut u32,
-    npages: *mut c_int,
+    SiftR3L0HrefReadArgs {
+        rel,
+        part_id,
+        tail,
+        rb,
+        snap,
+        want_cols,
+        pages,
+        npages,
+    }: SiftR3L0HrefReadArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         if !sift_r3_l0h_rel_has_index(rel) {
@@ -308,9 +330,18 @@ pub unsafe fn sift_r3_l0_href_read(
         }
         let (mut n, mut np) = (0u32, 0u32);
         let refs = read_chain_impl(rel, part_id, tail, &mut n, pages, &mut np)?;
-        sift_pg_base::guard::write_opt(npages, np as c_int);
+        sift_pg_base::guard::write_opt(npages, np as i32);
         let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_l0h_href_rows_try(rel, snap, ptr::null(), refs, n, rb, want_cols, &mut eb);
+        let rc = sift_r3_l0h_href_rows_try(SiftR3L0hHrefRowsTryArgs {
+            index: rel,
+            snap,
+            px: ptr::null(),
+            refs,
+            n_in: n,
+            rb,
+            want_cols,
+            err: &mut eb,
+        });
         scope_free(refs);
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         Ok(())

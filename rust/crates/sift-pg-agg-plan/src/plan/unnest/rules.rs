@@ -13,22 +13,40 @@ pub unsafe fn sift_rs_two_i64_exact_f64(val: i64, out: *mut f64) -> bool {
     unsafe { *out = v };
     true
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsCellsMonthKeyOkArgs {
+    pub derive: c_int,
+    pub src: u32,
+    pub attno: c_int,
+    pub scale: c_int,
+    pub jleaf: c_int,
+    pub jtype: bool,
+    pub jsonb_cast: bool,
+    pub jmember: bool,
+    pub jint: bool,
+    pub typid: u32,
+    pub has_bin: bool,
+    pub bin_status_ok: bool,
+    pub bin_origin: i64,
+    pub stride_ok: bool,
+}
 pub fn sift_rs_cells_month_key_ok(
-    derive: c_int,
-    src: u32,
-    attno: c_int,
-    scale: c_int,
-    jleaf: c_int,
-    jtype: bool,
-    jsonb_cast: bool,
-    jmember: bool,
-    jint: bool,
-    typid: u32,
-    has_bin: bool,
-    bin_status_ok: bool,
-    bin_origin: i64,
-    stride_ok: bool,
+    SiftRsCellsMonthKeyOkArgs {
+        derive,
+        src,
+        attno,
+        scale,
+        jleaf,
+        jtype,
+        jsonb_cast,
+        jmember,
+        jint,
+        typid,
+        has_bin,
+        bin_status_ok,
+        bin_origin,
+        stride_ok,
+    }: SiftRsCellsMonthKeyOkArgs,
 ) -> bool {
     derive == 0
         && src == 0

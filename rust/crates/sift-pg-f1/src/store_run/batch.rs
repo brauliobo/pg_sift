@@ -3,18 +3,20 @@ use crate::abi::ws::{
     PG_ENUM_TYPE_KIND, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SIFT_F1_JSON_NUM_MATCH,
     SIFT_F1_JSON_PRESENT, SIFT_F1_JSON_TYPE, SIFT_F1_JSON_VALUE, SIFT_SRC_DICT_ENTRY, SVEC_BOOL,
     SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW, SiftAggBatchC,
-    SiftAggGranCountsC, SiftSrcDictC, SiftSrcVecC, SiftStrViewC, agg_in_vec_fill,
-    cstring_to_text_datum_try, cube_offer_try, delta_changes_try, delta_next_try, f4_datum,
-    f8_datum, get_attname_try, get_base_type_try, get_typtype_try, numeric_datum_try, rd_read_try,
-    rd_split_try, rd_tids_try, rd_vet_needed_try, sift_r3_mcxt_reset, src_bridge_unit_try,
-    src_fetch_row_try, src_fill_docs_try, src_filter_key_try, src_filter_types_try,
-    src_put_f8_int_try, src_put_num_match_try, src_read_presence_try, src_read_types_try,
-    src_text_pass_try, src_tid_narrow_try, srcdict_get_try, vexpr_filter_try,
+    SiftAggGranCountsC, SiftSrcDictC, SiftSrcVecC, SiftStrViewC, SrcFetchRowTryArgs,
+    agg_in_vec_fill, cstring_to_text_datum_try, cube_offer_try, delta_changes_try, delta_next_try,
+    f4_datum, f8_datum, get_attname_try, get_base_type_try, get_typtype_try, numeric_datum_try,
+    rd_read_try, rd_split_try, rd_tids_try, rd_vet_needed_try, sift_r3_mcxt_reset,
+    src_bridge_unit_try, src_fetch_row_try, src_fill_docs_try, src_filter_key_try,
+    src_filter_types_try, src_put_f8_int_try, src_put_num_match_try, src_read_presence_try,
+    src_read_types_try, src_text_pass_try, src_tid_narrow_try, srcdict_get_try, vexpr_filter_try,
 };
 use crate::common::{pg_alloc_aligned as pg_alloc, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
 use crate::store_run::elem::{SiftF1ElemsC, f1_elems_unit_impl, f1_src_fill_elems_impl};
-use crate::store_run::member::{f1_member_put_impl, f1_member_unit_impl, sift_f1_member_batch};
+use crate::store_run::member::{
+    F1MemberPutImplArgs, f1_member_put_impl, f1_member_unit_impl, sift_f1_member_batch,
+};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
@@ -126,9 +128,9 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
             for i in 0..ncols {
                 let jk = (*sp).jkind[i];
                 if jk == SIFT_F1_JSON_TYPE {
-                    src_read_types_try(s, i as c_int)?;
+                    src_read_types_try(s, i as i32)?;
                 } else if jk == SIFT_F1_JSON_PRESENT {
-                    src_read_presence_try(s, i as c_int)?;
+                    src_read_presence_try(s, i as i32)?;
                 }
             }
             (*sp).units_read += 1;
@@ -182,7 +184,7 @@ fn unit_take(sp: &mut SiftF1SrcC, cap: usize) -> usize {
     } else {
         nrow
     };
-    sp.pos = next_pos as c_int;
+    sp.pos = next_pos as i32;
     k
 }
 pub(crate) fn srcdict_lookup(
@@ -206,14 +208,16 @@ unsafe fn src_vet_batch(base: *mut c_void, out: &mut SiftAggBatchC) -> Result<bo
         let sp = base.cast::<SiftF1SrcC>();
         let mut ok = false;
         (crate::engine::misc_driver::sift_rs_f1_src_vet(
-            base,
-            c_int::from(out.n),
-            (*sp).unit.nrow,
-            (*sp).vet_from,
-            (*sp).ords.as_ptr(),
-            out.mask,
-            (*sp).mask.as_mut_ptr(),
-            &mut ok,
+            crate::engine::misc_driver::SiftRsF1SrcVetArgs {
+                s: base,
+                n: c_int::from(out.n),
+                unit_nrow: (*sp).unit.nrow,
+                vet_from: (*sp).vet_from,
+                ords: (*sp).ords.as_ptr(),
+                b_mask: out.mask,
+                s_mask: (*sp).mask.as_mut_ptr(),
+                out_any: &mut ok,
+            },
         ))?;
         out.mask = (*sp).mask.as_ptr();
         Ok(ok)
@@ -317,7 +321,7 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
             (*sp).r#in.indexoid,
         );
         if jkind == SIFT_F1_JSON_NUM_MATCH {
-            src_put_num_match_try(s, i as c_int, r, n as c_int)?;
+            src_put_num_match_try(s, i as i32, r, n as i32)?;
             return Ok(());
         }
         let v = &*ptr::addr_of!((*sp).read_vec[read_slot]);
@@ -344,7 +348,7 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
             && (col_type as u32) == SVEC_I64
         {
             let fv = *(v.data as *const f64).add(r as usize);
-            host_result!(src_put_f8_int_try(s, i as c_int, n as c_int, fv))?;
+            host_result!(src_put_f8_int_try(s, i as i32, n as i32, fv))?;
             return Ok(());
         }
         let w = n >> 6;
@@ -497,23 +501,23 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
             }
             let cap = SIFT_VEC_LEN - n;
             let k = unit_take(&mut *(sp), cap);
-            rd_tids_try(rd, src, unit_ptr, ords, k as c_int, tids)?;
+            rd_tids_try(rd, src, unit_ptr, ords, k as i32, tids)?;
             for j in 0..k {
                 let ord = (*sp).ords[j];
                 let dst_n = n + j;
                 for i in 0..ncols {
                     let (mp, jk, lp) = ((*sp).col_mem[i], (*sp).jkind[i], (*sp).col_leaf[i]);
                     if !mp.is_null() {
-                        f1_member_put_impl(
-                            &mut *mp,
-                            batch_cx,
-                            ord,
-                            dst_n as u32,
-                            (*sp).data[i],
-                            (*sp).valid[i],
-                            (*sp).raises[i],
+                        f1_member_put_impl(F1MemberPutImplArgs {
+                            m: &mut *mp,
+                            cx: batch_cx,
+                            o: ord,
+                            n: dst_n as u32,
+                            data: (*sp).data[i],
+                            valid: (*sp).valid[i],
+                            raises: (*sp).raises[i],
                             has_raises,
-                        )?;
+                        })?;
                     } else if jk == SIFT_F1_JSON_TYPE {
                         const JT_NAMES: [Option<&[u8]>; 7] = [
                             Some(b"string"),
@@ -538,7 +542,7 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
                         *(*sp).valid[i].add(dst_n >> 6) |= 1u64 << (dst_n & 63);
                         *(*sp).data[i].cast::<i64>().add(dst_n) =
                             i64::from(*(*sp).jtag[i].add(ord as usize));
-                    } else if (i as c_int) != score_col && !lp.is_null() {
+                    } else if (i as i32) != score_col && !lp.is_null() {
                         put_col(sp, i, ord, dst_n)?;
                     }
                 }
@@ -568,7 +572,7 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
                 (*sp).vet_unit
             };
             if k > 0 && vet_unit {
-                (*sp).vet_from = (n - k) as c_int;
+                (*sp).vet_from = (n - k) as i32;
                 break;
             }
             if n > 0 && nelem > 0 {
@@ -576,7 +580,7 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
             }
         }
         for i in 0..ncols {
-            agg_in_vec_fill(s, i as c_int, n as u16);
+            agg_in_vec_fill(s, i as i32, n as u16);
         }
         Ok(n)
     }
@@ -628,15 +632,17 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                                 (ptr::null_mut(), ptr::null_mut())
                             };
                             crate::engine::misc_driver::sift_rs_f1_src_bridge_narrow(
-                                base,
-                                c_int::from((*out).n),
-                                (*out).tag,
-                                sc,
-                                (*sp).score.as_ptr(),
-                                sdst,
-                                sval,
-                                output,
-                                eb,
+                                crate::engine::misc_driver::SiftRsF1SrcBridgeNarrowArgs {
+                                    s: base,
+                                    n: c_int::from((*out).n),
+                                    tag: (*out).tag,
+                                    score_col: sc,
+                                    score_src: (*sp).score.as_ptr(),
+                                    score_dst: sdst,
+                                    score_valid: sval,
+                                    out_kept: output,
+                                    eb,
+                                },
                             )
                         })?;
                         if kept <= 0 {
@@ -690,7 +696,20 @@ pub(crate) unsafe fn sift_rs_f1_src_fetch(
     isnull: *mut bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(src_fetch_row_try(base, tag, attnos, n, values, isnull, out)) }
+    unsafe {
+        sift_pg_base::guard::call_host(|__err| {
+            src_fetch_row_try(SrcFetchRowTryArgs {
+                s: base,
+                tag,
+                attnos,
+                n,
+                values,
+                isnull,
+                ok: out,
+                err: __err,
+            })
+        })
+    }
 }
 pub(crate) unsafe fn sift_rs_f1_granules(
     base: *mut c_void,

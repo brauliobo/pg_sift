@@ -1,10 +1,11 @@
 use crate::preagg::pdl::lookup::*;
+use sift_pg_base::zero::FromZeros;
 pub(crate) fn derived_cache_prepare_view_rs(
     r: &CPdlListLookupResolved,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<CDerivedListBuildView, SiftError> {
     unsafe {
-        let mut view = core::mem::zeroed::<CDerivedListBuildView>();
+        let mut view = <CDerivedListBuildView as FromZeros>::new_zeroed();
         view.status = PDL_LOOKUP_SNAPSHOT;
         for i in 0..2 {
             let rls = sift_pdl_pg_agg_relid_has_rls(u64::from(rel_oid(r.heap[i])))?;
@@ -90,7 +91,7 @@ pub(crate) fn derived_cache_open_rs(
     validation: *mut c_void,
 ) -> Result<*mut CDerivedListCache, SiftError> {
     unsafe {
-        let mut local = core::mem::zeroed::<CDerivedListBuildView>();
+        let mut local = <CDerivedListBuildView as FromZeros>::new_zeroed();
         let cx = mcxt_create(parent_cx, c"sift derived list cache", false)?;
         let old = mcxt_switch(cx)?;
         let cache_sz = sift_pdl_cache_size();
@@ -232,11 +233,11 @@ pub(crate) fn derived_cache_open_rs(
         match res {
             Ok(true) => Ok(c),
             Ok(false) => {
-                sift_derived_cache_close(c.cast(), PDL_ACCESS_SHARE_LOCK as c_int);
+                sift_derived_cache_close(c.cast(), PDL_ACCESS_SHARE_LOCK as i32);
                 Ok(ptr::null_mut())
             }
             Err(e) => {
-                sift_derived_cache_close(c.cast(), PDL_ACCESS_SHARE_LOCK as c_int);
+                sift_derived_cache_close(c.cast(), PDL_ACCESS_SHARE_LOCK as i32);
                 Err(e)
             }
         }
@@ -449,36 +450,36 @@ pub(crate) unsafe fn sift_host_lookup_mvcc_lock(
         f2c_phase_visit(160);
         let h = unsafe { &*(&raw const (*dlp).hdr).cast::<CPdlDerivedListHdr>() };
         let ent_attrs = journal_attr(h.entity_pk_attnum) | journal_attr(h.entity_attr_attnum);
-        if !unchanged_rel(
-            h.entity_relid,
-            h.entity_jrnl_oid,
-            h.entity_rel_loc,
-            h.entity_jrnl_loc,
-            if dependent {
+        if !unchanged_rel(UnchangedRelArgs {
+            heap_oid: h.entity_relid,
+            jrnl_oid: h.entity_jrnl_oid,
+            heap_loc: h.entity_rel_loc,
+            jrnl_loc: h.entity_jrnl_loc,
+            stamp: if dependent {
                 &h.entity_stamp
             } else {
                 ptr::null()
             },
             snap,
-            ent_attrs,
-            ptr::null(),
-        )? {
+            attrs: ent_attrs,
+            lookup_dlp: ptr::null(),
+        })? {
             return Ok(false);
         }
-        if unchanged_rel(
-            h.lookup_relid,
-            h.lookup_jrnl_oid,
-            h.lookup_rel_loc,
-            h.lookup_jrnl_loc,
-            if dependent {
+        if unchanged_rel(UnchangedRelArgs {
+            heap_oid: h.lookup_relid,
+            jrnl_oid: h.lookup_jrnl_oid,
+            heap_loc: h.lookup_rel_loc,
+            jrnl_loc: h.lookup_jrnl_loc,
+            stamp: if dependent {
                 &h.lookup_stamp
             } else {
                 ptr::null()
             },
             snap,
-            0,
-            dlp,
-        )? {
+            attrs: 0,
+            lookup_dlp: dlp,
+        })? {
             return Ok(true);
         }
         sift_pdl_pg_unlock_relation_oid(u64::from(h.entity_jrnl_oid), PDL_ACCESS_SHARE_LOCK)?;

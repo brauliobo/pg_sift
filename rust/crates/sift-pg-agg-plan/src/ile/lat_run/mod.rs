@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 mod side;
 use super::bounds::sift_agg_keyed_dim_may_raise;
 use super::keys_src::{CSiftAggKey, unique_index_on};
@@ -30,7 +31,6 @@ use crate::plan::host::client;
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
-use core::mem;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
@@ -65,6 +65,27 @@ struct IleLatHost {
     ld: *mut CSiftAggLateralDim,
     kld: *mut CSiftAggLateralDim,
     fl_low: i32,
+}
+impl IleLatHost {
+    fn build_dim_rel(
+        &self,
+        sub: *mut c_void,
+        out: &mut CSiftAggLateralDim,
+    ) -> Result<*mut c_void, SiftError> {
+        dimension_rel(
+            self.root,
+            self.lateral,
+            self.relid,
+            sub,
+            &self.t,
+            self.attrs,
+            crate::ile::lat_plan::DimensionRelArgs {
+                map: self.map,
+                out,
+                fl_low: self.fl_low,
+            },
+        )
+    }
 }
 impl LatPlanHost for IleLatHost {
     fn precheck_and_shape(&mut self) -> Result<Option<LatShapeIn>, SiftError> {
@@ -367,7 +388,7 @@ impl LatPlanHost for IleLatHost {
             super::keys_src::sift_agg_unique_key_under(
                 src_oid,
                 1,
-                ks.len() as c_int,
+                ks.len() as i32,
                 ks.as_ptr(),
                 self.t.rest,
             )
@@ -522,18 +543,18 @@ impl LatPlanHost for IleLatHost {
                 unique: strat == 2,
                 fl_low: self.fl_low,
             };
-            if !lateral_memo_find_dim_impl(
-                self.root,
+            if !lateral_memo_find_dim_impl(crate::ile::lat_memo::LateralMemoFindDimImplArgs {
+                root: self.root,
                 dq,
                 ix_oid,
-                self.attrs,
+                attrs: self.attrs,
                 unread,
-                strat == 1,
-                dim_sup_cb as *const () as *const c_void,
-                (&raw mut sup).cast(),
-                &mut plan,
-                &mut ok,
-            )? {
+                ranked: strat == 1,
+                build_sup: dim_sup_cb as *const () as *const c_void,
+                sup_arg: (&raw mut sup).cast(),
+                out: &mut plan,
+                ok_out: &mut ok,
+            })? {
                 let dqk = copy_object(dq)?;
                 #[cfg(feature = "testing")]
                 crate::plan::dim::lateral_memo::sift_agg_lateral_memo_note_dim_plan();
@@ -596,33 +617,23 @@ impl LatPlanHost for IleLatHost {
                     }
                 }
                 ok = !plan.subpath.is_null();
-                lateral_memo_put_dim_impl(
-                    self.root,
-                    dqk,
+                lateral_memo_put_dim_impl(crate::ile::lat_memo::LateralMemoPutDimImplArgs {
+                    root: self.root,
+                    dq: dqk,
                     ix_oid,
-                    self.attrs,
+                    attrs: self.attrs,
                     unread,
-                    strat == 1,
+                    ranked: strat == 1,
                     ok,
-                    &plan,
-                )?;
+                    plan: &plan,
+                })?;
             }
         }
         if ok {
             let ld = unsafe { &mut *self.ld };
             ld.ranked = strat == 1;
             ld.gates = self.t.gates;
-            ld.rel = dimension_rel(
-                self.root,
-                self.lateral,
-                self.relid,
-                plan.sub,
-                &self.t,
-                self.attrs,
-                self.map,
-                ld,
-                self.fl_low,
-            )?;
+            ld.rel = self.build_dim_rel(plan.sub, ld)?;
             ok = !ld.rel.is_null();
             if ok {
                 attach_dim_path(ld.rel, plan.subpath)?;
@@ -678,7 +689,7 @@ impl LatPlanHost for IleLatHost {
         if !outer_cols_match_impl(cols.cast(), self.t.probes)? {
             return Ok(None);
         }
-        let rels = key_rels_impl(self.root, self.sh.cast(), self.at as c_int, cols.cast())?;
+        let rels = key_rels_impl(self.root, self.sh.cast(), self.at as i32, cols.cast())?;
         if rels.is_null() {
             return Ok(None);
         }
@@ -718,30 +729,20 @@ impl LatPlanHost for IleLatHost {
         };
         let mut kp = CLatKeyedPlan::default();
         let alias = native::rte_alias(u64_p(self.lrte.cast_mut()))?.cast();
-        if !lateral_memo_plan_keyed_impl(
-            self.root,
+        if !lateral_memo_plan_keyed_impl(crate::ile::lat_memo::LateralMemoPlanKeyedImplArgs {
+            root: self.root,
             kq,
             keys,
-            self.attrs,
-            alias,
-            keyed_sup_cb as *const () as *const c_void,
-            (&raw mut sup).cast(),
-            &mut kp,
-        )? {
+            attrs: self.attrs,
+            aliasname: alias,
+            build_sup: keyed_sup_cb as *const () as *const c_void,
+            sup_arg: (&raw mut sup).cast(),
+            out: &mut kp,
+        })? {
             return Ok(None);
         }
         let kld = unsafe { &mut *self.kld };
-        kld.rel = dimension_rel(
-            self.root,
-            self.lateral,
-            self.relid,
-            kp.planned,
-            &self.t,
-            self.attrs,
-            self.map,
-            kld,
-            self.fl_low,
-        )?;
+        kld.rel = self.build_dim_rel(kp.planned, kld)?;
         if kld.rel.is_null() {
             return Ok(None);
         }
@@ -768,7 +769,7 @@ impl LatPlanHost for IleLatHost {
         Ok(sift_agg_keyed_dim_may_raise(
             self.root,
             self.sh.cast(),
-            self.at as c_int,
+            self.at as i32,
             self.krels,
             subroot,
             self.sp,
@@ -845,22 +846,38 @@ impl LatPlanHost for IleLatHost {
         Ok(true)
     }
 }
+#[derive(Debug)]
+pub struct LateralJoinDimImplArgs {
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub home: *mut c_void,
+    pub map: *const u32,
+    pub lateral: *mut c_void,
+    pub relid: u32,
+    pub sh: *mut CSiftAggJoinShape,
+    pub at: c_int,
+    pub check_raise: bool,
+    pub sp: *const c_void,
+    pub outer_resid_len: c_int,
+    pub ndims: c_int,
+}
 pub fn lateral_join_dim_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    home: *mut c_void,
-    map: *const u32,
-    lateral: *mut c_void,
-    relid: u32,
-    sh: *mut CSiftAggJoinShape,
-    at: c_int,
-    check_raise: bool,
-    sp: *const c_void,
-    outer_resid_len: c_int,
-    ndims: c_int,
+    LateralJoinDimImplArgs {
+        root,
+        home,
+        map,
+        lateral,
+        relid,
+        sh,
+        at,
+        check_raise,
+        sp,
+        outer_resid_len,
+        ndims,
+    }: LateralJoinDimImplArgs,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let mut ld: CSiftAggLateralDim = mem::zeroed();
-        let mut kld: CSiftAggLateralDim = mem::zeroed();
+    {
+        let mut ld: CSiftAggLateralDim = FromZeros::new_zeroed();
+        let mut kld: CSiftAggLateralDim = FromZeros::new_zeroed();
         let l_id = native::rel_info_raw(lateral as *mut _)?[0];
         let lrte = native::rte_ptr(home as *mut _, l_id)?;
         let fl_low = native::constants_raw()?[0] as i64 as i32;

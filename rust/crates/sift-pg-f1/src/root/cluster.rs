@@ -152,12 +152,12 @@ unsafe fn col_f1_clustering_impl(
                 && def.lane == 0
                 && units > 0;
             let lc = if scored {
-                leaf_clustering_impl(&open_segs, c as c_int, units, width)?
+                leaf_clustering_impl(&open_segs, c as i32, units, width)?
             } else {
                 SiftLeafClustC::default()
             };
             let _r_em = unsafe {
-                pg_leaf!(RootArgument; i32s_0: 2, p0: rsi, p1: index, p2: core::ptr::from_ref(def).cast_mut(), p3: (&raw const lc).cast_mut(), i32s_2: c as c_int, i64s_0: units, b0: scored).try_run()?
+                pg_leaf!(RootArgument; i32s_0: 2, p0: rsi, p1: index, p2: core::ptr::from_ref(def).cast_mut(), p3: (&raw const lc).cast_mut(), i32s_2: c as i32, i64s_0: units, b0: scored).try_run()?
             };
         }
         Ok(())
@@ -242,7 +242,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
                 {
                     continue;
                 }
-                let lc = leaf_clustering_impl(&open_segs, c as c_int, units, 0.01)?;
+                let lc = leaf_clustering_impl(&open_segs, c as i32, units, 0.01)?;
                 if lc.has_range && verdict_is_scattered(lc.verdict) && lc.point > best_point {
                     let rpv = leaf_rows_per_value_impl(index, def.attno, rows)?;
                     if rpv == 0.0 || rpv >= 2.0 {
@@ -261,7 +261,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
                     if def.store != SIFT_COLS_INT || def.kind != SIFT_COLK_SCALAR || def.lane != 0 {
                         continue;
                     }
-                    let lc = leaf_clustering_impl(&open_segs, c as c_int, units, 0.01)?;
+                    let lc = leaf_clustering_impl(&open_segs, c as i32, units, 0.01)?;
                     if lc.has_range && !verdict_is_scattered(lc.verdict) {
                         competing = true;
                         break;

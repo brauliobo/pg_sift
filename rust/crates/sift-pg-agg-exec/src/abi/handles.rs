@@ -36,6 +36,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_ARENA_ALIGN, SIFT_PAR_MAX_THREADS};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::arena::sift_arena_create;
 use sift_pg_core::sys::runtime::shm_par::{sift_radix_init, sift_radix_scan};
 unsafe extern "C" {
@@ -545,7 +546,7 @@ pub unsafe fn sift_win_carry_open(
                 let f = node_fields(0, v.cast())?;
                 let vtype = f[3] as u32;
                 let vtypmod = f[4] as i32;
-                let mut col: CSiftAggInCol = core::mem::zeroed();
+                let mut col: CSiftAggInCol = FromZeros::new_zeroed();
                 let ok = c_try(|| sift_agg_vec_type(vtype, vtypmod, &raw mut col))?;
                 if !ok || !sift_rs_win_carry_type_ok(vtype, col.r#type) {
                     return Ok(ptr::null_mut());

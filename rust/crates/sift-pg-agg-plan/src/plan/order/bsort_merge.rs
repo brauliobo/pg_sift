@@ -2,9 +2,9 @@ use super::bsort::{
     BSORT_PHASE_FINISH_RUN, BSORT_PHASE_HEAP_INIT_RUNS, BSORT_PHASE_MATERIALIZE_RANDOM,
     BSORT_PHASE_MERGE_GROUP, BSORT_PHASE_MERGE_RUNS, BSORT_PHASE_ROW_BUFFER,
     BSORT_PHASE_SPILL_CURRENT_RUN, BSORT_PHASE_WRITE_RUN_RECORD, BsMergeRun, BsRandHdr, BsRandPos,
-    BsRun, BsTape, CSiftBlockSort, bsort_alloc_in_cx, bsort_compare_rows, bsort_fits, bsort_memory,
-    sift_apc_bsort_buffile_create, sift_apc_bsort_buffile_tell, sift_apc_bsort_pfree,
-    sift_apc_bsort_phase_visit,
+    BsRun, BsTape, BsortCompareRowsArgs, CSiftBlockSort, bsort_alloc_in_cx, bsort_compare_rows,
+    bsort_fits, bsort_memory, sift_apc_bsort_buffile_create, sift_apc_bsort_buffile_tell,
+    sift_apc_bsort_pfree, sift_apc_bsort_phase_visit,
 };
 use super::bsort_sort::bsort_sort_in_memory;
 use crate::c::{
@@ -394,7 +394,16 @@ unsafe fn mrun_cmp(
                 b.cur_k0,
             )
         };
-        let c = bsort_compare_rows(s, ar, alf, ak0, br, blf, bk0, err)?;
+        let c = bsort_compare_rows(BsortCompareRowsArgs {
+            s,
+            a: ar,
+            alen_flags: alf,
+            ak0,
+            b: br,
+            blen_flags: blf,
+            bk0,
+            err,
+        })?;
         s.stats.merge_comparisons += 1;
         if c != 0 {
             return Ok(c);

@@ -69,7 +69,6 @@ pub static sift_cc_kernels_scalar: SiftCcKernels = SiftCcKernels {
     count_nonzero_u8: cc_count_nonzero_u8_sc,
     alprd_decode_f8: cc_alprd_decode_f8_sc,
 };
-#[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static sift_cck: AtomicPtr<SiftCcKernels> =
     AtomicPtr::new((&raw const sift_cc_kernels_scalar).cast_mut());

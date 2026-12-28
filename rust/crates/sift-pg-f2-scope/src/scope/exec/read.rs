@@ -8,22 +8,42 @@ use sift_abi::pg::DATEOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::{GRAIN_DAY, GRAIN_MONTH};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
+#[derive(Debug)]
+pub struct SiftRsScopeReadMonthsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub sc: *mut sift_abi::HostScope,
+    pub sp: *const c_void,
+    pub grain: u32,
+    pub merging: bool,
+    pub root: *const c_void,
+    pub key: i64,
+    pub q: *const c_void,
+    pub w: *const ScopeMonthWindowC,
+    pub add_row: *const c_void,
+    pub add_arg: *mut sift_abi::PgCustomScanState,
+    pub keys_read: &'a0 mut u64,
+    pub inexact: &'a1 mut bool,
+    pub fallback: &'a2 mut *const core::ffi::c_char,
+    pub ok_out: &'a3 mut bool,
+    pub err: &'a4 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_scope_read_months(
-    sc: *mut sift_abi::HostScope,
-    sp: *const c_void,
-    grain: u32,
-    merging: bool,
-    root: *const c_void,
-    key: i64,
-    q: *const c_void,
-    w: *const ScopeMonthWindowC,
-    add_row: *const c_void,
-    add_arg: *mut sift_abi::PgCustomScanState,
-    keys_read: &mut u64,
-    inexact: &mut bool,
-    fallback: &mut *const core::ffi::c_char,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsScopeReadMonthsArgs {
+        sc,
+        sp,
+        grain,
+        merging,
+        root,
+        key,
+        q,
+        w,
+        add_row,
+        add_arg,
+        keys_read,
+        inexact,
+        fallback,
+        ok_out,
+        err,
+    }: SiftRsScopeReadMonthsArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let win = &*w;
@@ -39,34 +59,34 @@ pub unsafe fn sift_rs_scope_read_months(
                 *ok_out = false;
                 return SiftStatus::Ok;
             }
-            return pg_scope_read_non_month_grain(
+            return pg_scope_read_non_month_grain(PgScopeReadNonMonthGrainArgs {
                 sc,
-                sp.cast(),
+                sp_p: sp.cast(),
                 grain,
                 root,
                 key,
-                q.cast(),
-                &*w,
-                add_row,
+                q: q.cast(),
+                w: &*w,
+                _add_row_fn: add_row,
                 add_arg,
                 inexact,
                 ok_out,
                 err,
-            );
+            });
         }
         let mut months_ptr = ptr::null_mut();
         let mut nm: u32 = 0;
-        crate::try_status!(pg_scope_key_months(
+        crate::try_status!(pg_scope_key_months(PgScopeKeyMonthsArgs {
             sc,
             root,
             key,
-            q.cast(),
+            q: q.cast(),
             w,
-            &mut months_ptr,
-            &mut nm,
+            m_out: &mut months_ptr,
+            nm_out: &mut nm,
             inexact,
-            err,
-        ));
+            err
+        }));
         if *inexact {
             if !months_ptr.is_null() {
                 crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
@@ -107,17 +127,17 @@ pub unsafe fn sift_rs_scope_read_months(
             }
             let mut cube = SiftScopeCubeAccC::default();
             let mut got = false;
-            let st = pg_scope_window_month_cube(
+            let st = pg_scope_window_month_cube(PgScopeWindowMonthCubeArgs {
                 sc,
                 key,
-                q.cast(),
-                &*w,
+                q: q.cast(),
+                w: &*w,
                 mo,
-                &mut cube,
+                out: &mut cube,
                 inexact,
-                &mut got,
+                got: &mut got,
                 err,
-            );
+            });
             if st != SiftStatus::Ok {
                 if !months_ptr.is_null() {
                     crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
@@ -164,20 +184,38 @@ pub unsafe fn sift_rs_scope_read_months(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsScopeReadMergedArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub sc: *mut sift_abi::HostScope,
+    pub sp: *const c_void,
+    pub keys: *const i64,
+    pub nkeys: u32,
+    pub q: *const c_void,
+    pub w: &'a0 ScopeMonthWindowC,
+    pub add_row: *const c_void,
+    pub add_arg: *mut sift_abi::PgCustomScanState,
+    pub keys_read: &'a1 mut u64,
+    pub merged_keys: &'a2 mut i64,
+    pub inexact: &'a3 mut bool,
+    pub ok_out: &'a4 mut bool,
+    pub err: &'a5 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_scope_read_merged(
-    sc: *mut sift_abi::HostScope,
-    sp: *const c_void,
-    keys: *const i64,
-    nkeys: u32,
-    q: *const c_void,
-    w: &ScopeMonthWindowC,
-    add_row: *const c_void,
-    add_arg: *mut sift_abi::PgCustomScanState,
-    keys_read: &mut u64,
-    merged_keys: &mut i64,
-    inexact: &mut bool,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsScopeReadMergedArgs {
+        sc,
+        sp,
+        keys,
+        nkeys,
+        q,
+        w,
+        add_row,
+        add_arg,
+        keys_read,
+        merged_keys,
+        inexact,
+        ok_out,
+        err,
+    }: SiftRsScopeReadMergedArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut ak_ptr = ptr::null_mut();
@@ -207,32 +245,32 @@ pub unsafe fn sift_rs_scope_read_merged(
             let mut r_found = false;
             if keys.is_null() {
                 if i < nkeys {
-                    crate::try_status!(lookup_root_checked(
+                    crate::try_status!(lookup_root_checked(LookupRootCheckedArgs {
                         sc,
-                        true,
-                        i64::from(i),
-                        scratch.as_mut_ptr(),
-                        &mut r_key,
-                        &mut r_found,
+                        by_ord: true,
+                        arg: i64::from(i),
+                        scratch: scratch.as_mut_ptr(),
+                        r_key: &mut r_key,
+                        r_found: &mut r_found,
                         any,
-                        &mut all,
+                        all: &mut all,
                         ak_ptr,
-                        err,
-                    ));
+                        err
+                    }));
                 }
             } else {
-                crate::try_status!(lookup_root_checked(
+                crate::try_status!(lookup_root_checked(LookupRootCheckedArgs {
                     sc,
-                    false,
-                    key_sl[i as usize],
-                    scratch.as_mut_ptr(),
-                    &mut r_key,
-                    &mut r_found,
+                    by_ord: false,
+                    arg: key_sl[i as usize],
+                    scratch: scratch.as_mut_ptr(),
+                    r_key: &mut r_key,
+                    r_found: &mut r_found,
                     any,
-                    &mut all,
-                    ptr::null_mut(),
-                    err,
-                ));
+                    all: &mut all,
+                    ak_ptr: ptr::null_mut(),
+                    err
+                }));
             }
             let (key, has_root) = if !keys.is_null() {
                 let k = key_sl[i as usize];
@@ -257,17 +295,17 @@ pub unsafe fn sift_rs_scope_read_merged(
             } else {
                 ptr::null()
             };
-            let st = pg_scope_read_cube_cb(
+            let st = pg_scope_read_cube_cb(PgScopeReadCubeCbArgs {
                 sc,
-                root_ptr,
+                root: root_ptr,
                 key,
-                q.cast(),
+                q: q.cast(),
                 w,
-                &mut c,
+                out: &mut c,
                 inexact,
-                &mut got,
+                got: &mut got,
                 err,
-            );
+            });
             if st != SiftStatus::Ok {
                 if any {
                     crate::f2::scope::exec::run::pg::scube_free(&mut all);
@@ -325,18 +363,31 @@ pub unsafe fn sift_rs_scope_read_merged(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn lookup_root_checked(
+struct LookupRootCheckedArgs<'a0, 'a1, 'a2, 'a3> {
     sc: *mut sift_abi::HostScope,
     by_ord: bool,
     arg: i64,
     scratch: *mut u8,
-    r_key: &mut i64,
-    r_found: &mut bool,
+    r_key: &'a0 mut i64,
+    r_found: &'a1 mut bool,
     any: bool,
-    all: &mut SiftScopeCubeAccC,
+    all: &'a2 mut SiftScopeCubeAccC,
     ak_ptr: *mut i64,
-    err: &mut SiftErrBuf,
+    err: &'a3 mut SiftErrBuf,
+}
+fn lookup_root_checked(
+    LookupRootCheckedArgs {
+        sc,
+        by_ord,
+        arg,
+        scratch,
+        r_key,
+        r_found,
+        any,
+        all,
+        ak_ptr,
+        err,
+    }: LookupRootCheckedArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let st = pg_scope_root_at_or_find(sc, by_ord, arg, scratch, r_key, r_found, err);

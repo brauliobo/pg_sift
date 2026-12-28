@@ -15,10 +15,10 @@ use crate::host::{
     sift_unnest_elem_mask, sift_unnest_expand, sift_unnest_semi, sift_unnest_weights,
 };
 use core::ffi::c_int;
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::zero::FromZeros;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
 const TP_MAX: usize = 8;
 use sift_abi::agg::SIFT_VEC_LEN as VEC_LEN;
@@ -155,16 +155,26 @@ fn vec_type_of(d: &CColDef) -> u32 {
         SVEC_F64
     }
 }
+struct SetupArgs<'a0, 'a1, 'a2, 'a3> {
+    schema: &'a0 CF2tColSchema,
+    first: *const c_int,
+    nleaves: *const c_int,
+    preds: &'a1 [String],
+    group_att: i32,
+    children: &'a2 [i32],
+    epreds: &'a3 [String],
+    hint: bool,
+}
 impl PullTest {
     fn new() -> Self {
-        unsafe {
+        {
             Self {
-                spec: zeroed(),
-                col_buf: zeroed(),
-                grp_buf: zeroed(),
-                rpred: zeroed(),
-                epred: zeroed(),
-                vals: zeroed(),
+                spec: FromZeros::new_zeroed(),
+                col_buf: FromZeros::new_zeroed(),
+                grp_buf: FromZeros::new_zeroed(),
+                rpred: FromZeros::new_zeroed(),
+                epred: FromZeros::new_zeroed(),
+                vals: FromZeros::new_zeroed(),
                 rt: [TestPred::default(); TP_MAX],
                 et: [TestPred::default(); TP_MAX],
                 nrt: 0,
@@ -199,14 +209,16 @@ impl PullTest {
     }
     fn setup(
         &mut self,
-        schema: &CF2tColSchema,
-        first: *const c_int,
-        nleaves: *const c_int,
-        preds: &[String],
-        group_att: i32,
-        children: &[i32],
-        epreds: &[String],
-        hint: bool,
+        SetupArgs {
+            schema,
+            first,
+            nleaves,
+            preds,
+            group_att,
+            children,
+            epreds,
+            hint,
+        }: SetupArgs<'_, '_, '_, '_>,
     ) -> Result<(), SiftError> {
         unsafe {
             let cols = slice::from_raw_parts(schema.cols, schema.ncols as usize);
@@ -233,7 +245,7 @@ impl PullTest {
                         err_msg(format!("attribute {group_att} of the index is no array"))
                     })?;
                 self.spec.ngroups = 1;
-                self.grp_buf[0].leaf = group as c_int;
+                self.grp_buf[0].leaf = group as i32;
                 for (c, &ord) in children.iter().enumerate() {
                     let mut k = 0i32;
                     let mut found = None;
@@ -256,7 +268,7 @@ impl PullTest {
                     })?;
                     let vt = vec_type_of(&cols[leaf]);
                     let ci = self.grp_buf[0].nchild as usize;
-                    self.grp_buf[0].child[ci].leaf = leaf as c_int;
+                    self.grp_buf[0].child[ci].leaf = leaf as i32;
                     self.grp_buf[0].child[ci].vec_type = vt;
                     self.grp_buf[0].nchild += 1;
                     if self.first_int_child.is_none() && vt == SVEC_I64 {
@@ -286,9 +298,9 @@ impl PullTest {
             self.spec.col = self.col_buf.as_mut_ptr();
             self.spec.group = self.grp_buf.as_mut_ptr();
             if hint {
-                self.spec.npred = self.nrt as c_int;
+                self.spec.npred = self.nrt as i32;
                 self.spec.pred = self.rpred.as_ptr();
-                self.spec.nelem_pred = self.net as c_int;
+                self.spec.nelem_pred = self.net as i32;
                 self.spec.elem_pred = self.epred.as_ptr();
             }
             Ok(())
@@ -663,9 +675,16 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let first = rc.p[3].cast::<c_int>();
         let nleaves = rc.p[4].cast::<c_int>();
         let mut t = Box::new(PullTest::new());
-        t.setup(
-            schema, first, nleaves, &preds, group_att, &children, &epreds, hint,
-        )?;
+        t.setup(SetupArgs {
+            schema,
+            first,
+            nleaves,
+            preds: &preds,
+            group_att,
+            children: &children,
+            epreds: &epreds,
+            hint,
+        })?;
         if mode.starts_with("weights") && t.grp_buf[0].nchild > 0 {
             return Err(err_msg("weights read no element column"));
         }

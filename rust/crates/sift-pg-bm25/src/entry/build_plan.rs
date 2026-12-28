@@ -36,7 +36,7 @@ pub unsafe fn sift_rs_bm25_count_fields(explicit: *const c_char) -> c_int {
         return 0;
     }
     let bytes = unsafe { CStr::from_ptr(explicit).to_bytes() };
-    count_explicit_fields(bytes) as c_int
+    count_explicit_fields(bytes) as i32
 }
 pub unsafe fn sift_rs_bm25_derive_key_fields(
     attnames: &[*const c_char],
@@ -63,6 +63,6 @@ pub unsafe fn sift_rs_bm25_derive_key_fields(
         let dst = opt_slice_mut(out.cast::<u8>(), cap);
         dst[..write_len].copy_from_slice(&derived[..write_len]);
         dst[write_len] = 0;
-        write_len as c_int
+        write_len as i32
     }
 }

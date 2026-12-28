@@ -528,7 +528,7 @@ pub unsafe extern "C" fn sift_par_rows_create(
         r.sp = *sp;
         r.hooks = *hooks;
         r.ar = ar;
-        r.nw = nw as c_int;
+        r.nw = nw as i32;
         r.tk = tk_ptr;
         r.merge = CSiftArena {
             base: merge_ptr,

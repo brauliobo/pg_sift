@@ -24,6 +24,7 @@ use sift_f2_cube::shape::{
     SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP, scope_day_end, scope_day_of, scope_day_start,
     scope_month_end, scope_month_first,
 };
+use sift_pg_base::zero::FromZeros;
 const SIFT_SCOPE_DAY_GROUP_MAX: i64 = 4096;
 use crate::f2::scope::common::{
     SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
@@ -42,7 +43,6 @@ impl Drop for SinkGuard {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_days_or_weeks<F>(
     sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
@@ -180,7 +180,7 @@ where
         let (mut gone, mut added, mut ok) =
             collect().map_err(|e| crate::guard::write_error(err, &e))?;
         let group_emit = grain == GRAIN_WEEK || sp.month_shifted;
-        let mut day: Vec<SiftScopeCubeAccC> = vec![core::mem::zeroed(); 62];
+        let mut day: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); 62];
         let mut has = [false; 62];
         let mut pend_acc = SiftScopeCubeAccC::default();
         let mut has_pend = false;
@@ -201,14 +201,16 @@ where
             if lo <= hi && key_ord != u32::MAX {
                 let mut k_ok = false;
                 let st = crate::f2::cube::object::sift_rs_f2a_scope_key_days_cubes_stored(
-                    sv.meta,
-                    key_ord,
-                    lo,
-                    hi,
-                    day.as_mut_ptr(),
-                    has.as_mut_ptr(),
-                    &mut k_ok,
-                    err,
+                    crate::cube::object::query::SiftRsF2aScopeKeyDaysCubesStoredArgs {
+                        m: sv.meta,
+                        key_ord,
+                        lo_day: lo,
+                        hi_day: hi,
+                        day: day.as_mut_ptr(),
+                        has: has.as_mut_ptr(),
+                        ok_out: &mut k_ok,
+                        err,
+                    },
                 );
                 if st != SiftStatus::Ok {
                     ret_st = st;
@@ -218,14 +220,16 @@ where
                 if ok && q.unfiltered_excl && m.excl.len > 0 {
                     let mut e_ok = false;
                     let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_days_cubes_stored(
-                        sv.meta,
-                        key_ord,
-                        lo,
-                        hi,
-                        day[31..].as_mut_ptr(),
-                        has[31..].as_mut_ptr(),
-                        &mut e_ok,
-                        err,
+                        crate::cube::object_excl::SiftRsF2aScopeExclDaysCubesStoredArgs {
+                            m: sv.meta,
+                            key_ord,
+                            lo_day: lo,
+                            hi_day: hi,
+                            day: day[31..].as_mut_ptr(),
+                            has: has[31..].as_mut_ptr(),
+                            ok_out: &mut e_ok,
+                            err,
+                        },
                     );
                     if st != SiftStatus::Ok {
                         ret_st = st;
@@ -422,18 +426,32 @@ where
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct DistCheckArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub sc: *mut sift_abi::HostScope,
+    pub sp: &'a0 CScopeSpec,
+    pub w: *const ScopeMonthWindowC,
+    pub grain: u32,
+    pub month: i32,
+    pub a: &'a1 CSiftAggCall,
+    pub c: &'a2 SiftScopeCubeAccC,
+    pub dset1_meas: i32,
+    pub val_out: &'a3 mut u64,
+    pub err: &'a4 mut SiftErrBuf,
+}
 pub unsafe fn dist_check(
-    sc: *mut sift_abi::HostScope,
-    sp: &CScopeSpec,
-    w: *const ScopeMonthWindowC,
-    grain: u32,
-    month: i32,
-    a: &CSiftAggCall,
-    c: &SiftScopeCubeAccC,
-    dset1_meas: i32,
-    val_out: &mut u64,
-    err: &mut SiftErrBuf,
+    DistCheckArgs {
+        sc,
+        sp,
+        w,
+        grain,
+        month,
+        a,
+        c,
+        dset1_meas,
+        val_out,
+        err,
+    }: DistCheckArgs<'_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let m = a.arg.attno;
@@ -547,15 +565,17 @@ pub unsafe fn dist_check(
             if dp.has_whole {
                 let mut ec = SiftScopeCubeAccC::default();
                 if scope_entity_month_cube(
-                    sv.meta,
-                    eid,
-                    dp.whole_lo,
-                    dp.whole_hi,
-                    true,
-                    sp.excl_col == 0,
-                    c.shape,
-                    &mut ec,
-                    err,
+                    crate::scope::exec::run::cube::ScopeEntityMonthCubeArgs {
+                        meta: sv.meta,
+                        eid,
+                        mo_lo: dp.whole_lo,
+                        mo_hi: dp.whole_hi,
+                        include_live: true,
+                        include_excl: sp.excl_col == 0,
+                        shape: c.shape,
+                        out: &mut ec,
+                        err,
+                    },
                 )? {
                     let lf = &*ec.leaf.add(m as usize);
                     if (lf.zflags & SIFT_SLA_SKIP) != 0 {
@@ -575,7 +595,7 @@ pub unsafe fn dist_check(
         }
         if dp.nedges > 0 && !rem.is_empty() {
             let mut cubes: Vec<SiftScopeCubeAccC> =
-                vec![core::mem::zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
+                vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
             let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
             for e in 0..(dp.nedges as usize) {
                 if rem.is_empty() {
@@ -587,17 +607,19 @@ pub unsafe fn dist_check(
                     check_interrupts(err)?;
                     has[..nb].fill(false);
                     crate::check_status(f2s_pg_entity_op(
-                        sc,
-                        EntityOp::KeyCubes,
-                        0,
-                        nb as u32,
-                        dp.edges[e],
-                        rem[from..].as_ptr().cast_mut().cast(),
-                        cubes.as_mut_ptr().cast(),
-                        has.as_mut_ptr().cast(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        err,
+                        crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+                            sc,
+                            op: EntityOp::KeyCubes,
+                            a0: 0,
+                            a1: nb as u32,
+                            span: dp.edges[e],
+                            p0: rem[from..].as_ptr().cast_mut().cast(),
+                            p1: cubes.as_mut_ptr().cast(),
+                            p2: has.as_mut_ptr().cast(),
+                            u_out: ptr::null_mut(),
+                            b_out: ptr::null_mut(),
+                            err,
+                        },
                     ))?;
                     let mut ok = true;
                     for k in 0..nb {

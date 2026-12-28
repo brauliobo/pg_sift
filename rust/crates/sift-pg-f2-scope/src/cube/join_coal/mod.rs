@@ -1,13 +1,14 @@
 use crate::f2::cube::abi::{
     SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_MONTHS, SIFT_L1_MONTHS_FROM_DAYS,
     SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_SCOPE_L1_CAP,
-    SIFT_SCOPE_NO_MONTH, SIFT_SMETA_DUAL_EXCL, SiftJoinSrcC, SiftKeyExclC, SiftScopeCubeAccC,
-    SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeExclFooterC, SiftScopeExclKeyC,
-    SiftScopeExclMonthCellC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
-    SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopeSectionC, SiftScopeShapeC, StringInfoDataC,
-    sift_f2a_bytes_read, sift_f2a_l2_month_dir_off, sift_f2a_phase_visit_join_coal,
-    sift_f2a_put_refs, sift_f2a_scope_key_cube, sift_f2a_scope_node_at,
-    sift_f2a_scope_write_months_ex, sift_f2a_spec_join_info,
+    SIFT_SCOPE_NO_MONTH, SIFT_SMETA_DUAL_EXCL, SiftF2aScopeWriteMonthsExArgs, SiftJoinSrcC,
+    SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayTableC,
+    SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeGranRefC,
+    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthCellC, SiftScopeMonthTableC,
+    SiftScopeSectionC, SiftScopeShapeC, StringInfoDataC, sift_f2a_bytes_read,
+    sift_f2a_l2_month_dir_off, sift_f2a_phase_visit_join_coal, sift_f2a_put_refs,
+    sift_f2a_scope_key_cube, sift_f2a_scope_node_at, sift_f2a_scope_write_months_ex,
+    sift_f2a_spec_join_info,
 };
 use crate::f2::cube::cube::{
     scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
@@ -32,7 +33,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 pub(crate) mod merge_l2;
 use crate::f2::consts::SIFT_SCOPE_L1_MIN;
-pub(crate) use merge_l2::sift_rs_f2a_join_merge_l2_sources;
+pub(crate) use merge_l2::{SiftRsF2aJoinMergeL2SourcesArgs, sift_rs_f2a_join_merge_l2_sources};
 const SIFT_SCOPE_EXACT_MEMBERS: u32 = 32;
 const L1_JOIN_MEMBERS_CAP: u32 = 4096;
 use crate::f2::cube::build_end::ext_top2_key_min;
@@ -85,24 +86,43 @@ fn bloom_est_members(set_bits: u64, bloom_len: u32) -> u64 {
     }
     (-((total as f64) / 8.0) * (1.0 - (set_bits as f64) / (total as f64)).ln() + 0.5) as u64
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aL1EncodeFullExArgs {
+    pub(crate) blk: *mut StringInfoDataC,
+    pub(crate) d: *mut SiftScopeL1NodeC,
+    pub(crate) refs: *const SiftScopeGranRefC,
+    pub(crate) nrefs: u32,
+    pub(crate) members: *const i64,
+    pub(crate) nmembers: u32,
+    pub(crate) raw_bloom: *const c_char,
+    pub(crate) raw_bloom_len: u32,
+    pub(crate) all: *const SiftScopeCubeAccC,
+    pub(crate) months: *const SiftScopeMonthTableC,
+    pub(crate) days: *const SiftScopeDayTableC,
+    pub(crate) excl_all: *const SiftScopeCubeAccC,
+    pub(crate) excl_months: *const SiftScopeMonthTableC,
+    pub(crate) excl_days: *const SiftScopeDayTableC,
+    pub(crate) top2_min_rows: u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
-    blk: *mut StringInfoDataC,
-    d: *mut SiftScopeL1NodeC,
-    refs: *const SiftScopeGranRefC,
-    nrefs: u32,
-    members: *const i64,
-    nmembers: u32,
-    raw_bloom: *const c_char,
-    raw_bloom_len: u32,
-    all: *const SiftScopeCubeAccC,
-    months: *const SiftScopeMonthTableC,
-    days: *const SiftScopeDayTableC,
-    excl_all: *const SiftScopeCubeAccC,
-    excl_months: *const SiftScopeMonthTableC,
-    excl_days: *const SiftScopeDayTableC,
-    top2_min_rows: u32,
-    err: *mut SiftErrBuf,
+    SiftRsF2aL1EncodeFullExArgs {
+        blk,
+        d,
+        refs,
+        nrefs,
+        members,
+        nmembers,
+        raw_bloom,
+        raw_bloom_len,
+        all,
+        months,
+        days,
+        excl_all,
+        excl_months,
+        excl_days,
+        top2_min_rows,
+        err,
+    }: SiftRsF2aL1EncodeFullExArgs,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_join_coal(1);
@@ -205,14 +225,16 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 dr.flags |= SIFT_L1_HAS_MONTHS;
                 let mut mdoff = 0u32;
                 crate::try_status!(sift_f2a_scope_write_months_ex(
-                    blk,
-                    months,
-                    dr.all_cube_off,
-                    dr.all_cube_len,
-                    ptr::null_mut(),
-                    top2_min_rows,
-                    &mut mdoff,
-                    err,
+                    SiftF2aScopeWriteMonthsExArgs {
+                        blk,
+                        months,
+                        all_off: dr.all_cube_off,
+                        all_len: dr.all_cube_len,
+                        opt: ptr::null_mut(),
+                        top2_min_rows,
+                        off_out: &mut mdoff,
+                        err
+                    }
                 ));
                 dr.month_dir_off = mdoff;
             }
@@ -238,27 +260,45 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aL1EncodeFullArgs {
+    pub(crate) blk: *mut StringInfoDataC,
+    pub(crate) d: *mut SiftScopeL1NodeC,
+    pub(crate) refs: *const SiftScopeGranRefC,
+    pub(crate) nrefs: u32,
+    pub(crate) members: *const i64,
+    pub(crate) nmembers: u32,
+    pub(crate) raw_bloom: *const c_char,
+    pub(crate) raw_bloom_len: u32,
+    pub(crate) all: *const SiftScopeCubeAccC,
+    pub(crate) months: *const SiftScopeMonthTableC,
+    pub(crate) days: *const SiftScopeDayTableC,
+    pub(crate) excl_all: *const SiftScopeCubeAccC,
+    pub(crate) excl_months: *const SiftScopeMonthTableC,
+    pub(crate) excl_days: *const SiftScopeDayTableC,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
-    blk: *mut StringInfoDataC,
-    d: *mut SiftScopeL1NodeC,
-    refs: *const SiftScopeGranRefC,
-    nrefs: u32,
-    members: *const i64,
-    nmembers: u32,
-    raw_bloom: *const c_char,
-    raw_bloom_len: u32,
-    all: *const SiftScopeCubeAccC,
-    months: *const SiftScopeMonthTableC,
-    days: *const SiftScopeDayTableC,
-    excl_all: *const SiftScopeCubeAccC,
-    excl_months: *const SiftScopeMonthTableC,
-    excl_days: *const SiftScopeDayTableC,
-    err: *mut SiftErrBuf,
+    SiftRsF2aL1EncodeFullArgs {
+        blk,
+        d,
+        refs,
+        nrefs,
+        members,
+        nmembers,
+        raw_bloom,
+        raw_bloom_len,
+        all,
+        months,
+        days,
+        excl_all,
+        excl_months,
+        excl_days,
+        err,
+    }: SiftRsF2aL1EncodeFullArgs,
 ) -> SiftStatus {
     unsafe {
         let rc = (*all).row_count;
-        sift_rs_f2a_l1_encode_full_ex(
+        sift_rs_f2a_l1_encode_full_ex(SiftRsF2aL1EncodeFullExArgs {
             blk,
             d,
             refs,
@@ -273,9 +313,9 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
             excl_all,
             excl_months,
             excl_days,
-            ext_top2_key_min(rc),
+            top2_min_rows: ext_top2_key_min(rc),
             err,
-        )
+        })
     }
 }
 pub fn sift_join_coalescible_state(
@@ -389,15 +429,28 @@ pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aJoinBloomNodesFitArgs<'a0, 'a1, 'a2> {
+    pub ar: &'a0 SiftScopeL1NodeC,
+    pub ablk: *const c_char,
+    pub ablk_len: u32,
+    pub b: &'a1 SiftScopeL1NodeC,
+    pub bblk: *const c_char,
+    pub bblk_len: u32,
+    pub ok_out: &'a2 mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
-    ar: &SiftScopeL1NodeC,
-    ablk: *const c_char,
-    ablk_len: u32,
-    b: &SiftScopeL1NodeC,
-    bblk: *const c_char,
-    bblk_len: u32,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aJoinBloomNodesFitArgs {
+        ar,
+        ablk,
+        ablk_len,
+        b,
+        bblk,
+        bblk_len,
+        ok_out,
+        err,
+    }: SiftRsF2aJoinBloomNodesFitArgs<'_, '_, '_>,
 ) -> SiftStatus {
     let abase = if (ar.flags & SIFT_L1_REL_OFF) != 0 {
         0
@@ -462,7 +515,35 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aJoinCoalFoldMembersArgs<'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) ncmembers: &'a2 mut u32,
+    pub(crate) cmembers_cap: &'a3 mut u32,
+    pub(crate) cbloom: &'a4 mut *mut c_char,
+    pub(crate) cbloom_len: &'a5 mut u32,
+    pub(crate) cbloom_members: &'a6 mut u64,
+    pub(crate) err: *mut SiftErrBuf,
+}
+impl<'a2, 'a3, 'a4, 'a5, 'a6> SiftRsF2aJoinCoalFoldMembersArgs<'a2, 'a3, 'a4, 'a5, 'a6> {
+    #[inline(always)]
+    pub(crate) fn new(
+        ncmembers: &'a2 mut u32,
+        cmembers_cap: &'a3 mut u32,
+        cbloom: &'a4 mut *mut c_char,
+        cbloom_len: &'a5 mut u32,
+        cbloom_members: &'a6 mut u64,
+        err: *mut SiftErrBuf,
+    ) -> Self {
+        Self {
+            ncmembers,
+            cmembers_cap,
+            cbloom,
+            cbloom_len,
+            cbloom_members,
+            err,
+        }
+    }
+}
+
 pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
     nd: *const SiftScopeL1NodeC,
     blk: *const c_char,
@@ -470,12 +551,14 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
     first: bool,
     mode: &mut u32,
     cmembers: &mut *mut i64,
-    ncmembers: &mut u32,
-    cmembers_cap: &mut u32,
-    cbloom: &mut *mut c_char,
-    cbloom_len: &mut u32,
-    cbloom_members: &mut u64,
-    err: *mut SiftErrBuf,
+    SiftRsF2aJoinCoalFoldMembersArgs {
+        ncmembers,
+        cmembers_cap,
+        cbloom,
+        cbloom_len,
+        cbloom_members,
+        err,
+    }: SiftRsF2aJoinCoalFoldMembersArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (ndr, mr) = (&*nd, &mut *mode);

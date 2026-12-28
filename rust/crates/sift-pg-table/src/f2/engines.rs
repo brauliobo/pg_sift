@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_rs_f2_vac_batch_drain(
         let runs = batch.drain_block_runs(max_per_block.max(1) as usize);
         if let Some(cb) = emit_blk {
             for (blk, offs) in runs {
-                cb(ctx, blk, offs.as_ptr(), offs.len() as c_int);
+                cb(ctx, blk, offs.as_ptr(), offs.len() as i32);
             }
         }
     }
@@ -193,32 +193,53 @@ pub unsafe fn sift_rs_f2_vac_plan_chunks(
         let groups = plan_compact_chunks(&inputs, ws, out_budget, mem_budget);
         if let Some(cb) = run_grp {
             for g in groups {
-                if !cb(ctx, g.gens.as_ptr(), g.gens.len() as c_int, g.out_bytes) {
+                if !cb(ctx, g.gens.as_ptr(), g.gens.len() as i32, g.out_bytes) {
                     break;
                 }
             }
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF2SnapKeyCheckArgs {
+    pub fetch_ptr: *const c_void,
+    pub has_vis: bool,
+    pub snap_type: c_int,
+    pub snap_any: c_int,
+    pub snap_mvcc: c_int,
+    pub xmin: u32,
+    pub xmax: u32,
+    pub curcid: u32,
+    pub xcnt: u32,
+    pub subxcnt: i32,
+    pub nsub: c_int,
+    pub suboverflowed: bool,
+    pub own_xid: bool,
+    pub serializable: bool,
+    pub subid: u32,
+    pub xip: *const u32,
+    pub subxip: *const u32,
+}
 pub unsafe fn sift_rs_f2_snap_key_check(
-    fetch_ptr: *const c_void,
-    has_vis: bool,
-    snap_type: c_int,
-    snap_any: c_int,
-    snap_mvcc: c_int,
-    xmin: u32,
-    xmax: u32,
-    curcid: u32,
-    xcnt: u32,
-    subxcnt: i32,
-    nsub: c_int,
-    suboverflowed: bool,
-    own_xid: bool,
-    serializable: bool,
-    subid: u32,
-    xip: *const u32,
-    subxip: *const u32,
+    SiftRsF2SnapKeyCheckArgs {
+        fetch_ptr,
+        has_vis,
+        snap_type,
+        snap_any,
+        snap_mvcc,
+        xmin,
+        xmax,
+        curcid,
+        xcnt,
+        subxcnt,
+        nsub,
+        suboverflowed,
+        own_xid,
+        serializable,
+        subid,
+        xip,
+        subxip,
+    }: SiftRsF2SnapKeyCheckArgs,
 ) -> bool {
     let mvcc = snap_type == snap_mvcc;
     let mut xids = Vec::new();
@@ -288,15 +309,28 @@ pub fn sift_rs_f2_analyze_blk_range(
     *hi_out = hi;
     lo < hi
 }
+#[derive(Debug)]
+pub struct SiftRsF2PageFilterRowsArgs {
+    pub tids: *const u64,
+    pub nrows: u16,
+    pub tids_sorted: bool,
+    pub vb: u32,
+    pub offs: *const u16,
+    pub no: c_int,
+    pub rows_out: *mut u16,
+    pub offs_out: *mut u16,
+}
 pub unsafe fn sift_rs_f2_page_filter_rows(
-    tids: *const u64,
-    nrows: u16,
-    tids_sorted: bool,
-    vb: u32,
-    offs: *const u16,
-    no: c_int,
-    rows_out: *mut u16,
-    offs_out: *mut u16,
+    SiftRsF2PageFilterRowsArgs {
+        tids,
+        nrows,
+        tids_sorted,
+        vb,
+        offs,
+        no,
+        rows_out,
+        offs_out,
+    }: SiftRsF2PageFilterRowsArgs,
 ) -> c_int {
     let (ts, want, r_out, o_out) = unsafe {
         (
@@ -315,7 +349,7 @@ pub unsafe fn sift_rs_f2_page_filter_rows(
         r_out[i] = r;
         o_out[i] = o;
     }
-    hits.len() as c_int
+    hits.len() as i32
 }
 pub fn sift_rs_f2_blob_slice_extents(
     ext: &[CExtent],
@@ -328,12 +362,12 @@ pub fn sift_rs_f2_blob_slice_extents(
     let pairs: Vec<(u32, u32)> = es.iter().map(|e| (e.start, e.nblocks)).collect();
     let mut ei_u = (*ei_r).max(0) as usize;
     let sliced = slice_blob_extents(&pairs, &mut ei_u, off_r, need);
-    *ei_r = ei_u as c_int;
+    *ei_r = ei_u as i32;
     let n = sliced.len().min(out.len());
     for (d, &(start, nblocks)) in out.iter_mut().zip(&sliced[..n]) {
         *d = CExtent { start, nblocks };
     }
-    n as c_int
+    n as i32
 }
 pub fn sift_rs_f2_dml_coalesce_tids(
     tids: &[u64],
@@ -348,5 +382,5 @@ pub fn sift_rs_f2_dml_coalesce_tids(
         lo[i] = l;
         hi[i] = h;
     }
-    runs.len() as c_int
+    runs.len() as i32
 }

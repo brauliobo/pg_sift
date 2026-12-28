@@ -31,9 +31,7 @@ const SIFT_PAG_EXPLICIT_SLACK: u64 = 16 << 20;
 use self::mcxt_reset_raw as sift_r3_f2pc_memctx_reset;
 use crate::f2::consts::SIFT_PAG_AGG_CAP;
 use crate::host::{host_try_unit, sift_preagg_v2_finish_ng};
-#[allow(clippy::too_many_arguments)]
-#[inline]
-unsafe fn sift_r3_preagg_v2_cube_granule_try(
+struct SiftR3PreaggV2CubeGranuleTryArgs<'a0> {
     cd: *const SiftPreaggCubeDesc,
     sketches: *const SiftPreaggSketchSpec,
     cols: *const SiftColIn,
@@ -48,7 +46,27 @@ unsafe fn sift_r3_preagg_v2_cube_granule_try(
     ncells_out: *mut u32,
     cflags_out: *mut u8,
     ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    err: &'a0 mut SiftErrBuf,
+}
+#[inline]
+unsafe fn sift_r3_preagg_v2_cube_granule_try(
+    SiftR3PreaggV2CubeGranuleTryArgs {
+        cd,
+        sketches,
+        cols,
+        ncols,
+        nrows,
+        dicts,
+        selected,
+        plan,
+        budget,
+        cells,
+        dist,
+        ncells_out,
+        cflags_out,
+        ok_out,
+        err,
+    }: SiftR3PreaggV2CubeGranuleTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -185,15 +203,28 @@ pub unsafe fn sift_rs_preagg_v2_skip_granule(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsPreaggV2AddSelectedArgs {
+    pub b: *mut CPreaggBuild,
+    pub g: u32,
+    pub cols: *const SiftColIn,
+    pub nrows: c_int,
+    pub dicts: *const *const SiftDictEnc,
+    pub selected: *const bool,
+    pub granule_bytes: u64,
+    pub out_all: *mut bool,
+}
 pub unsafe fn sift_rs_preagg_v2_add_selected(
-    b: *mut CPreaggBuild,
-    g: u32,
-    cols: *const SiftColIn,
-    nrows: c_int,
-    dicts: *const *const SiftDictEnc,
-    selected: *const bool,
-    granule_bytes: u64,
-    out_all: *mut bool,
+    SiftRsPreaggV2AddSelectedArgs {
+        b,
+        g,
+        cols,
+        nrows,
+        dicts,
+        selected,
+        granule_bytes,
+        out_all,
+    }: SiftRsPreaggV2AddSelectedArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let bld = &mut *b;
@@ -247,23 +278,23 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                 };
                 if ok {
                     let gran_ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                        sift_r3_preagg_v2_cube_granule_try(
-                            &bld.plan.cube[k],
-                            bld.plan.sketches[k].as_ptr(),
+                        sift_r3_preagg_v2_cube_granule_try(SiftR3PreaggV2CubeGranuleTryArgs {
+                            cd: &bld.plan.cube[k],
+                            sketches: bld.plan.sketches[k].as_ptr(),
                             cols,
-                            bld.plan.ncols,
+                            ncols: bld.plan.ncols,
                             nrows,
                             dicts,
                             selected,
-                            (&raw const bld.plan).cast(),
-                            bld.budget,
-                            &mut cells,
-                            &mut dist,
-                            &mut ncells,
-                            &mut cflags,
-                            output,
-                            eb,
-                        )
+                            plan: (&raw const bld.plan).cast(),
+                            budget: bld.budget,
+                            cells: &mut cells,
+                            dist: &mut dist,
+                            ncells_out: &mut ncells,
+                            cflags_out: &mut cflags,
+                            ok_out: output,
+                            err: eb,
+                        })
                     })?;
                     let b_ref2 = &*bld.budget;
                     ok = gran_ok

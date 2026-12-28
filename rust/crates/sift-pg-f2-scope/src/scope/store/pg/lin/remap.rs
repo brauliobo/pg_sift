@@ -23,18 +23,33 @@ use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard;
+pub(crate) struct SiftPgW4V3RemapRunArgs<'a0> {
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) diff: *const CSiftF2PartDiff,
+    pub(crate) log: *const CSiftLineageLog,
+    pub(crate) aff: *mut CSiftHandoffAffPart,
+    pub(crate) naff: u32,
+    pub(crate) naff_runs: u32,
+    pub(crate) runs: *mut CScopeGenerationRunV3,
+    pub(crate) read_bloom: u64,
+    pub(crate) ok_out: *mut bool,
+    pub(crate) out: *mut CSiftHandoffRemap,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
-    old: *const SiftScopeMetaC,
-    diff: *const CSiftF2PartDiff,
-    log: *const CSiftLineageLog,
-    aff: *mut CSiftHandoffAffPart,
-    naff: u32,
-    naff_runs: u32,
-    runs: *mut CScopeGenerationRunV3,
-    read_bloom: u64,
-    ok_out: *mut bool,
-    out: *mut CSiftHandoffRemap,
-    err: &mut SiftErrBuf,
+    SiftPgW4V3RemapRunArgs {
+        old,
+        diff,
+        log,
+        aff,
+        naff,
+        naff_runs,
+        runs,
+        read_bloom,
+        ok_out,
+        out,
+        err,
+    }: SiftPgW4V3RemapRunArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut part_to_aff = CGenMap::default();
@@ -83,18 +98,20 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         }
         let st3 = host_try_copy(err, || {
             *ok_out = api::sift_f2s_lineage_plan_remap(
-                old.cast(),
-                diff,
-                log.cast(),
-                aff.cast(),
-                naff,
-                naff_runs,
-                runs,
-                (&raw const part_to_aff).cast(),
-                retired_set.as_ptr().cast(),
-                added_set.as_ptr().cast(),
-                read_bloom,
-                out,
+                crate::scope::store::lineage::api::SiftF2sLineagePlanRemapArgs {
+                    old: old.cast(),
+                    diff,
+                    log: log.cast(),
+                    aff: aff.cast(),
+                    naff,
+                    _naff_runs: naff_runs,
+                    runs,
+                    part_to_aff: (&raw const part_to_aff).cast(),
+                    retired_set: retired_set.as_ptr().cast(),
+                    added_set: added_set.as_ptr().cast(),
+                    read_bloom,
+                    out,
+                },
             )
         });
         if !part_to_aff.gen_arr.is_null() {

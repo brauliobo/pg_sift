@@ -22,6 +22,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 mod cases;
 mod dispatch;
@@ -157,7 +158,7 @@ pub(super) fn read_derived_state(
     let index = sift_pdl_pg_index_open(u64::from(relid), PDL_ACCESS_SHARE_LOCK, u64::from(true))?;
     let hg = sift_pdl_pg_horizon_read_guard(index)?;
     let guarded = hg != 0;
-    let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
+    let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
     sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
     *levels_out = 0;
     *nleaves_out = 0;

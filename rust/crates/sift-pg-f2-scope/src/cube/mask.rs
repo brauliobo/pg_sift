@@ -214,16 +214,30 @@ unsafe fn prepare_rmask(
         (or, words, meta_nkeys, nparts)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aScopeRmaskBuildArgs<'a0, 'a1> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub keys: *const i64,
+    pub nkeys: u32,
+    pub changed: *const i64,
+    pub nchanged: u32,
+    pub src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub span: &'a0 SiftScopeSpanC,
+    pub out: *mut SiftScopeReadMaskC,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_rmask_build(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    changed: *const i64,
-    nchanged: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    span: &SiftScopeSpanC,
-    out: *mut SiftScopeReadMaskC,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeRmaskBuildArgs {
+        m,
+        keys,
+        nkeys,
+        changed,
+        nchanged,
+        src,
+        span,
+        out,
+        err,
+    }: SiftRsF2aScopeRmaskBuildArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let ((or, words, meta_nkeys, nparts), sp, ksl, csl) = (
@@ -248,15 +262,28 @@ pub unsafe fn sift_rs_f2a_scope_rmask_build(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aScopeRmaskMembersArgs<'a0> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub keys: *const i64,
+    pub nkeys: u32,
+    pub members: *const i64,
+    pub nmembers: u32,
+    pub src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub out: *mut SiftScopeReadMaskC,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_rmask_members(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    members: *const i64,
-    nmembers: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut SiftScopeReadMaskC,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeRmaskMembersArgs {
+        m,
+        keys,
+        nkeys,
+        members,
+        nmembers,
+        src,
+        out,
+        err,
+    }: SiftRsF2aScopeRmaskMembersArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let all = ScopeTimeSpan {

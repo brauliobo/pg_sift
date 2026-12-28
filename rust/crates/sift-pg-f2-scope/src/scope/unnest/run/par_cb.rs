@@ -9,14 +9,15 @@ use crate::f2::scope::unnest::run::rows::{
     restrict_pre_vet, restrict_where, star_filter, vet_rows,
 };
 use crate::f2::scope::unnest::run::{
-    elem_vecs, expand_unnest_loop, fold_heap_fallback, unnest_materialize_dict_inner,
+    FoldHeapFallbackArgs, UnnestMaterializeDictInnerArgs, elem_vecs, expand_unnest_loop,
+    fold_heap_fallback, unnest_materialize_dict_inner,
 };
 use crate::host::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end, sift_r3_rs_pull_next};
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnestIn, CSiftVec};
-use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::SVEC_DICT32;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 pub(crate) unsafe fn par_next_batch(
     u: &mut CUnRun,
@@ -75,16 +76,16 @@ pub(crate) unsafe fn par_next_batch(
                     presence_column(u, i, b);
                 } else if c.month {
                     let mut mv = CSiftVec::default();
-                    crate::check_status(u_pg_un_month_col(
-                        &mut u.em,
-                        i as c_int,
-                        b.col.add(i),
-                        b.n,
-                        mask.as_ptr(),
-                        u.bcx,
-                        &mut mv,
+                    crate::check_status(u_pg_un_month_col(UPgUnMonthColArgs {
+                        em: &mut u.em,
+                        i: i as i32,
+                        src: b.col.add(i),
+                        n: b.n,
+                        mask: mask.as_ptr(),
+                        cx: u.bcx,
+                        out: &mut mv,
                         err,
-                    ))?;
+                    }))?;
                     *u.fv.add(i) = mv;
                 } else {
                     *u.fv.add(i) = *b.col.add(i);
@@ -98,7 +99,19 @@ pub(crate) unsafe fn par_next_batch(
                 mask[w] &= !hm[w];
             }
             if u.pulled > u.seen {
-                crate::check_status(fold_heap_fallback(u, b, u.fv, &hm, words, true, false, err))?;
+                crate::check_status({
+                    let u_fv = u.fv;
+                    fold_heap_fallback(FoldHeapFallbackArgs {
+                        u,
+                        b,
+                        cols: u_fv,
+                        heap_mask: &hm,
+                        words,
+                        check_pulled: true,
+                        allow_tests: false,
+                        err,
+                    })
+                })?;
                 crate::check_status(heap_flush_inner(u, u.fv, err))?;
             }
             if mask.iter().any(|&w| w != 0) {
@@ -117,7 +130,7 @@ pub(crate) unsafe fn par_elem_keep(
             return Ok(ptr::null());
         }
         let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
-        let mut ev: [CSiftVec; UN_XELEM_COLS] = core::mem::zeroed();
+        let mut ev: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
         crate::check_status(elem_vecs(u, 0, es0, &mut ev, err))?;
         if ev[0].r#type == SVEC_DICT32 {
             let mut dk = ptr::null();
@@ -129,14 +142,16 @@ pub(crate) unsafe fn par_elem_keep(
         for c in 0..(u.nel.max(0) as usize) {
             if ev[c].r#type == SVEC_DICT32 {
                 crate::check_status(unnest_materialize_dict_inner(
-                    u,
-                    0,
-                    c as c_int,
-                    es0,
-                    es0.elem_lo,
-                    es0.elem_hi,
-                    &mut ev[c],
-                    err,
+                    UnnestMaterializeDictInnerArgs {
+                        u,
+                        s: 0,
+                        c: c as i32,
+                        es: es0,
+                        lo: es0.elem_lo,
+                        hi: es0.elem_hi,
+                        v: &mut ev[c],
+                        err,
+                    },
                 ))?;
             }
         }

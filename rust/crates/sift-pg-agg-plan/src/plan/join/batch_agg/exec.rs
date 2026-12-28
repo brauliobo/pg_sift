@@ -25,6 +25,7 @@ use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
 use sift_pg_agg_abi::vector::CSiftVec;
+use sift_pg_base::zero::FromZeros;
 use sift_planner::join::batch_agg::{
     BAGG_EVAL_DONE_VEC, BAGG_EVAL_USE_SRC, bagg_compile_col, bagg_extract_active_rows,
     bagg_fill_count_filt, bagg_mask_direct_valid,
@@ -70,9 +71,8 @@ struct BaggState {
     rows_in: u64,
     groups_out: u64,
 }
-#[allow(clippy::too_many_arguments)]
-fn setup_col(
-    st: &mut BaggState,
+struct SetupColArgs<'a0> {
+    st: &'a0 mut BaggState,
     is_agg: bool,
     idx: usize,
     cx: *mut c_void,
@@ -82,6 +82,20 @@ fn setup_col(
     expr: *mut c_void,
     filt: *mut c_void,
     is_gen: bool,
+}
+fn setup_col(
+    SetupColArgs {
+        st,
+        is_agg,
+        idx,
+        cx,
+        kind,
+        typid,
+        dres,
+        expr,
+        filt,
+        is_gen,
+    }: SetupColArgs<'_>,
 ) -> Result<(i16, i16), SiftError> {
     let nat = typid != 0 && join_host::ext::aggregate_class(u64::from(typid), 0)?[2] != 0;
     let nvt = if nat {
@@ -89,22 +103,22 @@ fn setup_col(
     } else {
         0
     };
-    let pl = bagg_compile_col(
+    let pl = bagg_compile_col(sift_planner::join::batch_agg::BaggCompileColArgs {
         is_agg,
-        idx as i32,
+        idx: idx as i32,
         kind,
         typid,
-        nat,
-        nvt,
-        dres,
-        !expr.is_null(),
-        !filt.is_null(),
+        type_native: nat,
+        native_vtype: nvt,
+        direct_resno: dres,
+        has_arg: !expr.is_null(),
+        has_filt: !filt.is_null(),
         is_gen,
-    );
+    });
     if is_agg && kind == SAGG_COUNT_STAR {
         return Ok((pl.scale, pl.attno));
     }
-    let mut ce: BaggColEval = unsafe { core::mem::zeroed() };
+    let mut ce: BaggColEval = FromZeros::new_zeroed();
     ce.direct_resno = dres;
     ce.typid = typid;
     ce.vtype = pl.vtype;
@@ -146,7 +160,7 @@ fn setup_col(
             typid: if ce.vtype == SVEC_DATUM { typid } else { 0 },
             typlen: ce.typlen,
             typbyval: ce.typbyval,
-            ..unsafe { core::mem::zeroed() }
+            ..FromZeros::new_zeroed()
         };
     }
     if is_agg {
@@ -248,16 +262,16 @@ fn eval_batch_col(
                 if !isnull {
                     let ri = usize::from(r);
                     *ce.valid.add(ri >> 6) |= 1u64 << (ri & 63);
-                    batch_put_value(
-                        ce.vtype,
-                        ce.data,
+                    batch_put_value(crate::plan::join::batch_pipe::BatchPutValueArgs {
+                        vtype: ce.vtype,
+                        data: ce.data,
                         r,
-                        val,
-                        ce.typid,
-                        ce.typbyval,
-                        ce.typlen,
-                        st.eval_cx,
-                    )?;
+                        d: val,
+                        typid: ce.typid,
+                        typbyval: ce.typbyval,
+                        typlen: ce.typlen,
+                        cx: st.eval_cx,
+                    })?;
                 }
             }
         }
@@ -399,7 +413,8 @@ pub fn bagg_cscan_exec(
                 join_host::structs::tail::executor(a, 0)?[0] as usize as *mut sift_abi::HostMemCtx;
             let nkeys = list_len(keys_in.cast())?;
             let naggs = list_len(aggs_in.cast())?;
-            let (raw, own_slot) = unsafe { pg_own_box(qcx, core::mem::zeroed::<BaggState>()) }?;
+            let (raw, own_slot) =
+                unsafe { pg_own_box(qcx, <BaggState as FromZeros>::new_zeroed()) }?;
             let st = unsafe { &mut *raw };
             st.own_slot = own_slot;
             st.node = node;
@@ -409,8 +424,8 @@ pub fn bagg_cscan_exec(
             st.naggs = naggs;
             pipe_batch_init(&mut st.in_batch, qcx.cast(), rdesc)?;
             batch_puller_init(&mut st.puller, a.cast(), child, qcx.cast())?;
-            st.spec.nkeys = nkeys as c_int;
-            st.spec.naggs = naggs as c_int;
+            st.spec.nkeys = nkeys as i32;
+            st.spec.naggs = naggs as i32;
             st.spec.groups_est = groups_est;
             st.spec.key = join_host::context_zero(
                 ptr::null_mut(),
@@ -429,25 +444,25 @@ pub fn bagg_cscan_exec(
                 let dres =
                     join_host::integer_value(list_nth(item.cast(), 0)?.cast())? as i64 as i32;
                 let coll = join_host::integer_value(list_nth(item.cast(), 1)?.cast())? as u32;
-                let (scale, attno) = setup_col(
+                let (scale, attno) = setup_col(SetupColArgs {
                     st,
-                    false,
-                    k,
-                    qcx.cast(),
-                    0,
+                    is_agg: false,
+                    idx: k,
+                    cx: qcx.cast(),
+                    kind: 0,
                     typid,
                     dres,
                     expr,
-                    ptr::null_mut(),
-                    false,
-                )?;
+                    filt: ptr::null_mut(),
+                    is_gen: false,
+                })?;
                 unsafe {
                     *st.spec.key.add(k) = CSiftAggCol {
                         attno: i32::from(attno),
                         typid,
                         scale: i32::from(scale),
                         collid: coll,
-                        ..core::mem::zeroed()
+                        ..FromZeros::new_zeroed()
                     };
                 }
             }
@@ -462,8 +477,18 @@ pub fn bagg_cscan_exec(
                     join_host::integer_value(list_nth(item.cast(), 1)?.cast())? as i64 as i32;
                 let arg = list_nth(item.cast(), 2)?.cast::<c_void>();
                 let filt = list_nth(item.cast(), 3)?.cast::<c_void>();
-                let (scale, attno) =
-                    setup_col(st, true, j, qcx.cast(), kind, atyp, dres, arg, filt, is_gen)?;
+                let (scale, attno) = setup_col(SetupColArgs {
+                    st,
+                    is_agg: true,
+                    idx: j,
+                    cx: qcx.cast(),
+                    kind,
+                    typid: atyp,
+                    dres,
+                    expr: arg,
+                    filt,
+                    is_gen,
+                })?;
                 unsafe {
                     *st.spec.agg.add(j) = CSiftAggCall {
                         kind,
@@ -471,10 +496,10 @@ pub fn bagg_cscan_exec(
                             attno: i32::from(attno),
                             typid: atyp,
                             scale: i32::from(scale),
-                            ..core::mem::zeroed()
+                            ..FromZeros::new_zeroed()
                         },
                         restype: rtyp,
-                        ..core::mem::zeroed()
+                        ..FromZeros::new_zeroed()
                     };
                 }
                 if is_gen {
@@ -538,3 +563,6 @@ pub fn bagg_cscan_exec(
         _ => Ok(ptr::null_mut()),
     }
 }
+
+sift_pg_base::from_zeros!(BaggState);
+sift_pg_base::from_zeros!(BaggColEval);

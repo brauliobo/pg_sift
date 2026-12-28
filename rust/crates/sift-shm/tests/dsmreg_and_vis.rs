@@ -1,11 +1,11 @@
 //! Integration tests for `sift_shm::dsmreg` and `sift_shm::vis`.
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use sift_shm::dsmreg::{
     DSM_DIR_ENTRIES, DSM_DIR_MAGIC, DSM_DIR_WARM_DSA, DSM_DIR_WARM_LEDGER, DSM_DYN_MAX,
-    DSM_HANDLE_INVALID, DSM_NAME_LEN, DsmDir, DsmDynBytes, cbuf_bytes, cbuf_copy, dyn_bytes_lookup,
-    test_dsm_fail_matches,
+    DSM_HANDLE_INVALID, DSM_NAME_LEN, DsmDir, DsmDirEnt, DsmDynBytes, cbuf_bytes, cbuf_copy,
+    dyn_bytes_lookup, test_dsm_fail_matches,
 };
 use sift_shm::vis::{
     VM_VISIBLE_BITS, VisPageCache, VmPass, mask_past_heap, set_bit_range, vm_bytes_to_pagemask,
@@ -13,9 +13,17 @@ use sift_shm::vis::{
 };
 
 fn zero_dir() -> Box<DsmDir> {
-    // SAFETY: `DsmDir` is `#[repr(C)]` of plain integers, byte arrays, and `AtomicU32`
-    // where all-zero bits is a valid representation.
-    let mut dir: Box<DsmDir> = Box::new(unsafe { core::mem::zeroed() });
+    let mut dir = Box::new(DsmDir {
+        magic: 0,
+        pad: 0,
+        ent: std::array::from_fn(|_| DsmDirEnt {
+            name: [0; _],
+            build: [0; _],
+            size: 0,
+            handle: 0,
+            users: AtomicU32::new(0),
+        }),
+    });
     dir.init();
     dir
 }

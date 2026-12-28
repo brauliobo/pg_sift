@@ -71,7 +71,13 @@ pub(crate) unsafe fn sift_sday_add_rows(
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::dayblock::sift_rs_f2a_sday_add_rows(
-                t, shape, &*r, sel, nsel, _map, bin_cut, eb,
+                t,
+                shape,
+                &*r,
+                sel,
+                nsel,
+                _map,
+                crate::f2::cube::dayblock::SiftRsF2aSdayAddRowsArgs { bin_cut, err: eb },
             )
         })
     };
@@ -102,8 +108,10 @@ pub(crate) unsafe fn sift_smonth_add_rows(
 ) {
     unsafe {
         rs_void(|eb| {
+            let __a =
+                crate::f2::cube::cube::sub_month::SiftRsF2aSmonthAddRowsArgs::new(bin_cut, eb);
             crate::f2::cube::cube::sub_month::sift_rs_f2a_smonth_add_rows(
-                t, shape, r, sel, nsel, map, bin_cut, eb,
+                t, shape, r, sel, nsel, map, __a,
             )
         })
     };
@@ -288,16 +296,18 @@ pub(crate) unsafe fn sift_scope_dirty_fast(
     unsafe {
         rs_out(0u32, |o, eb| {
             crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(
-                old,
-                pm,
-                members,
-                nm,
-                ptr::null(),
-                0,
-                false,
-                out,
-                o,
-                eb,
+                crate::f2::cube::dirty::SiftRsF2aScopeDirtyRowsArgs {
+                    old,
+                    pm,
+                    members,
+                    nm,
+                    held: ptr::null(),
+                    nh: 0,
+                    whole: false,
+                    out,
+                    n_out: o,
+                    err: eb,
+                },
             )
         })
     }

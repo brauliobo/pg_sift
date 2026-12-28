@@ -70,6 +70,7 @@ pub struct CSiftScopeLayout {
     pub nlist_cubes: u8,
     pub list_cubes: [CSiftScopeLayoutListCube; SCOPE_LAYOUT_LIST_CUBES],
 }
+sift_pg_base::from_zeros!(CSiftScopeLayout);
 /// C-ABI mirror of `SiftScopeLeg` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -85,6 +86,7 @@ pub struct CSiftScopeLeg {
     pub via_btree: u32,
     pub via_pred: *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftScopeLeg);
 /// C-ABI mirror of `ScopeListCubeFilter` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -152,6 +154,7 @@ pub struct CScopeLookupJoin {
     pub nout: c_int,
     pub out_exprs: *mut c_void,
 }
+sift_pg_base::from_zeros!(CScopeLookupJoin);
 /// C-ABI mirror of `ScopeLookupGroup` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -298,6 +301,7 @@ pub struct CScopeSpec {
     pub lc_filters: [CScopeListCubeFilter; SCOPE_MAX_LC_FILTERS_C],
     pub lc_filter_vals: *mut c_void,
 }
+sift_pg_base::from_zeros!(CScopeSpec);
 /// C-ABI mirror of `ScopePlan` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -380,6 +384,7 @@ pub struct CScopePlan {
     pub lc_col_str: [i8; SCOPE_MAX_LC_COLS_C],
     pub lc_col_val: [i8; SCOPE_MAX_LC_COLS_C],
 }
+sift_pg_base::from_zeros!(CScopePlan);
 pub use sift_pg_agg_exec::abi::win_topn::CSiftScopeMemberWeight;
 pub type CSiftScopeWeights = sift_pg_agg_exec::abi::win_topn::CSiftScopeWeights<CSiftAggCol>;
 /// C-ABI mirror of `SiftScopeUnionProbe` (`src/agg/star/ffi.h`).

@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 mod world;
 use super::abi::{
     SIFT_MMAP_LIST16, SIFT_SMETA_OFF64, SIFT_SUB_DSETS, SiftEmitC, SiftKeyRecC, SiftMeasMaskC,
@@ -8,7 +9,6 @@ use super::abi::{
 use super::{empty_section, empty_write, palloc, pfree, set_err, stringinfo_new};
 use core::ffi::{CStr, c_char, c_void};
 use core::fmt::Write as _;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn sift_f2a_test_probed_pairmap(
@@ -24,7 +24,7 @@ unsafe fn sift_f2a_test_probed_pairmap(
             &mut cx,
             &mut eb,
         );
-        let mut mem: sift_pg_base::abi::engine::CMemTracker = MaybeUninit::zeroed().assume_init();
+        let mut mem: sift_pg_base::abi::engine::CMemTracker = FromZeros::new_zeroed();
         crate::host::sift_mem_init_sub(
             &raw mut mem,
             c"scope probe test".as_ptr(),
@@ -206,7 +206,7 @@ fn scenario_ceilings(t: &mut TCheck) {
             st_ws == SiftStatus::Ok && !wide,
             "small dict streams as 32-bit",
         );
-        let mut m64: SiftScopeMetaC = MaybeUninit::zeroed().assume_init();
+        let mut m64: SiftScopeMetaC = FromZeros::new_zeroed();
         m64.dict = empty_section();
         m64.dict.p = sec_bytes.as_ptr().cast();
         m64.dict.len = sec_bytes.len() as u64;
@@ -255,7 +255,7 @@ fn scenario_ceilings(t: &mut TCheck) {
             mm.push(0);
         }
         let mut marker: [u8; 8] = *b"MMJUMP01";
-        let mut recs: [SiftKeyRecC; 2] = MaybeUninit::zeroed().assume_init();
+        let mut recs: [SiftKeyRecC; 2] = FromZeros::new_zeroed();
         recs[0].root.scope_key = 1;
         recs[0].root.flags = super::abi::SIFT_L2_HAS_MONTHMAP;
         recs[0].monthmap = marker.as_mut_ptr().cast();
@@ -295,7 +295,7 @@ fn scenario_ceilings(t: &mut TCheck) {
             tail: mm.as_ptr(),
             tail_len: mm.len() as u64,
         };
-        let mut m: SiftScopeMetaC = MaybeUninit::zeroed().assume_init();
+        let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
         m.hdr.flags = SIFT_SMETA_OFF64;
         m.monthmap = empty_section();
         m.monthmap.len = sp.tail_off + mm.len() as u64;
@@ -309,7 +309,7 @@ fn scenario_ceilings(t: &mut TCheck) {
             &mut eb,
         );
         t.chk(nm == 1, "64-bit monthmap nmonths");
-        let mut got_bk: [SiftScopeMonthBucketC; 1] = MaybeUninit::zeroed().assume_init();
+        let mut got_bk: [SiftScopeMonthBucketC; 1] = FromZeros::new_zeroed();
         let mut nbk = 0u32;
         let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(
             (&raw const m),
@@ -597,7 +597,7 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
                 Vec<i64>,
             ),
                         n: usize| {
-                let mut r: SiftScopeRowsC = MaybeUninit::zeroed().assume_init();
+                let mut r: SiftScopeRowsC = FromZeros::new_zeroed();
                 r.n = n as u32;
                 r.time = b.0.as_mut_ptr();
                 r.time_null = b.1.as_mut_ptr();
@@ -618,7 +618,12 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
                 SiftScopeCubeAccC,
                 SiftScopeCubeAccC,
                 SiftScopeCubeAccC,
-            ) = MaybeUninit::zeroed().assume_init();
+            ) = (
+                FromZeros::new_zeroed(),
+                FromZeros::new_zeroed(),
+                FromZeros::new_zeroed(),
+                FromZeros::new_zeroed(),
+            );
             let add_all =
                 |dst: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, n: usize, eb: &mut SiftErrBuf| {
                     let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(
@@ -675,8 +680,8 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
                 "cube wire roundtrip",
             );
             let mut sub_mask = 0u32;
-            let mut loss: super::abi::SiftScopeSubLossC = MaybeUninit::zeroed().assume_init();
-            let mut need: super::abi::SiftScopeNeedMaskC = MaybeUninit::zeroed().assume_init();
+            let mut loss: super::abi::SiftScopeSubLossC = FromZeros::new_zeroed();
+            let mut need: super::abi::SiftScopeNeedMaskC = FromZeros::new_zeroed();
             need.meas_mask = SiftMeasMaskC { w: [3, 0] };
             need.dim_mask = 3;
             need.dset_mask = if rich { 1 } else { 0 };

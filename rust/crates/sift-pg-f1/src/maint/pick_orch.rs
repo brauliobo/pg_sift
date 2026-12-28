@@ -94,6 +94,7 @@ pub struct RollStepC {
     pub parts: c_int,
     pub bounded: *mut bool,
 }
+sift_pg_base::from_zeros!(RollStepC);
 fn edge_leaf(b: &SiftBound) -> i64 {
     let mut v = i64::MAX;
     let _ = unsafe { sift_bound_comp(b, 0, &mut v) };
@@ -369,7 +370,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
         };
         for (i, imm) in opt_slice(vr.imm, n).iter().enumerate() {
             let pi = *vr.part.add(i);
-            let own = pi == at as c_int;
+            let own = pi == at as i32;
             let ov = pi < 0;
             let (klo, khi) = (*vr.klo.add(i), *vr.khi.add(i));
             let inw = if klo > khi {
@@ -408,7 +409,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
             }
         }
         let pbytes = (MAINT_PART_KB.load(Ordering::Relaxed).max(1) as u64) * 1024;
-        rsr.parts = ((rsr.bytes + pbytes - 1) / pbytes) as c_int;
+        rsr.parts = ((rsr.bytes + pbytes - 1) / pbytes) as i32;
         if rsr.win.has_hi {
             let ahead = np - 1 - at;
             let groups = ahead.min(ROLL_PIECES);
@@ -505,22 +506,39 @@ pub(crate) unsafe fn sift_rs_maint_all_part(
         found == nu
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsMaintPickRewriteViewArgs<'a0, 'a1, 'a2> {
+    pub(crate) index_oid: u32,
+    pub(crate) work_mem_kb: c_int,
+    pub(crate) max_wal_size_mb: c_int,
+    pub(crate) keyed: bool,
+    pub(crate) cut_leaf: c_int,
+    pub(crate) dir_units: u64,
+    pub(crate) pass_limit: u64,
+    pub(crate) par_bytes: u64,
+    pub(crate) v: *const RewriteViewC,
+    pub(crate) sel: *mut SiftSegEntry,
+    pub(crate) cut_out: &'a0 mut bool,
+    pub(crate) paced_out: &'a1 mut bool,
+    pub(crate) rs: *mut RollStepC,
+    pub(crate) nsel_out: &'a2 mut c_int,
+}
 pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
-    index_oid: u32,
-    work_mem_kb: c_int,
-    max_wal_size_mb: c_int,
-    keyed: bool,
-    cut_leaf: c_int,
-    dir_units: u64,
-    pass_limit: u64,
-    par_bytes: u64,
-    v: *const RewriteViewC,
-    sel: *mut SiftSegEntry,
-    cut_out: &mut bool,
-    paced_out: &mut bool,
-    rs: *mut RollStepC,
-    nsel_out: &mut c_int,
+    SiftRsMaintPickRewriteViewArgs {
+        index_oid,
+        work_mem_kb,
+        max_wal_size_mb,
+        keyed,
+        cut_leaf,
+        dir_units,
+        pass_limit,
+        par_bytes,
+        v,
+        sel,
+        cut_out,
+        paced_out,
+        rs,
+        nsel_out,
+    }: SiftRsMaintPickRewriteViewArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let vr = &*v;
@@ -598,7 +616,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 take.fill(true);
             } else if part_kb > 0 && !after_build {
                 let mut ord: Vec<usize> = (0..n)
-                    .filter(|&i| sift_rs_maint_key_meets(&*v, i as c_int))
+                    .filter(|&i| sift_rs_maint_key_meets(&*v, i as i32))
                     .collect();
                 sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| {
                     let (ka, kb) = (*vr.klo.add(a), *vr.klo.add(b));
@@ -653,7 +671,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
             && nsel > 1
             && !dirty_over
             && !refresh
-            && sift_rs_maint_merge_settled(index_oid, work_mem_kb, sel, nsel as c_int)
+            && sift_rs_maint_merge_settled(index_oid, work_mem_kb, sel, nsel as i32)
         {
             nsel = 0;
         }
@@ -662,7 +680,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
             for i in 0..nsel {
                 b += (*sel.add(i)).bytes;
             }
-            let mut ap = sift_rs_maint_merge_settled(index_oid, work_mem_kb, sel, nsel as c_int)
+            let mut ap = sift_rs_maint_merge_settled(index_oid, work_mem_kb, sel, nsel as i32)
                 || b >= par_bytes;
             for i in 0..n {
                 if !ap {
@@ -683,7 +701,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
         };
         *cut_out = cut;
         *paced_out = paced;
-        *nsel_out = final_n as c_int;
+        *nsel_out = final_n as i32;
         Ok(())
     }
 }

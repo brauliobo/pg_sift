@@ -32,6 +32,7 @@ pub struct CSiftWbufHeaderData {
     pub generation: u64,
     pub lanes: [CSiftLaneData; SIFT_LANES],
 }
+sift_pg_base::from_zeros!(CSiftWbufHeaderData);
 const _: () = assert!(size_of::<CSiftWbufHeaderData>() == 104);
 pub unsafe extern "C" fn sift_lane_init_page(page: *mut u8, hdrsize: usize) {
     unsafe {
@@ -87,7 +88,6 @@ pub unsafe fn sift_lane_swap_active(dir: *mut u8, sealed: u64, fresh: *const CSi
         *nsegs_p = (nsegs + 1) as u16;
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_edit_regions(
     page: *const u8,
     before: *const u8,
@@ -352,23 +352,37 @@ pub(crate) unsafe fn sift_rs_f1_lane_flag_chains(
         crate::guard::run_host_try(err, |eb| sift_f1lt_flag_chains_try(index, entry, whole, eb))
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF1LaneSealOpenArgs<'a0> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) rotate: bool,
+    pub(crate) force: bool,
+    pub(crate) hdrsize: usize,
+    pub(crate) format: u16,
+    pub(crate) flags: u16,
+    pub(crate) limit: u32,
+    pub(crate) has_records: *const c_void,
+    pub(crate) sealed_out: *mut CSiftSegEntry,
+    pub(crate) gen_out: *mut u64,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f1_lane_seal_open(
-    index: *mut HostRel,
-    rotate: bool,
-    force: bool,
-    hdrsize: usize,
-    format: u16,
-    flags: u16,
-    limit: u32,
-    has_records: *const c_void,
-    sealed_out: *mut CSiftSegEntry,
-    gen_out: *mut u64,
-    err: &mut SiftErrBuf,
+    SiftRsF1LaneSealOpenArgs {
+        index,
+        rotate,
+        force,
+        hdrsize,
+        format,
+        flags,
+        limit,
+        has_records,
+        sealed_out,
+        gen_out,
+        err,
+    }: SiftRsF1LaneSealOpenArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
-            sift_f1lt_seal_open_try(
+            sift_f1lt_seal_open_try(crate::lane::write::F1ltSealOpenRsArgs {
                 index,
                 rotate,
                 force,
@@ -379,29 +393,44 @@ pub(crate) unsafe fn sift_rs_f1_lane_seal_open(
                 has_records,
                 sealed_out,
                 gen_out,
-                eb,
-            )
+                err: eb,
+            })
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF1LaneRefreshArgs<'a0> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) hash: u32,
+    pub(crate) what: *const c_char,
+    pub(crate) hdrsize: usize,
+    pub(crate) format: u16,
+    pub(crate) flags: u16,
+    pub(crate) make_room: *const c_void,
+    pub(crate) gen_out: *mut u64,
+    pub(crate) hdr_blk_out: *mut u32,
+    pub(crate) seg_format_out: *mut u16,
+    pub(crate) tail_out: *mut u32,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f1_lane_refresh(
-    index: *mut HostRel,
-    hash: u32,
-    what: *const c_char,
-    hdrsize: usize,
-    format: u16,
-    flags: u16,
-    make_room: *const c_void,
-    gen_out: *mut u64,
-    hdr_blk_out: *mut u32,
-    seg_format_out: *mut u16,
-    tail_out: *mut u32,
-    err: &mut SiftErrBuf,
+    SiftRsF1LaneRefreshArgs {
+        index,
+        hash,
+        what,
+        hdrsize,
+        format,
+        flags,
+        make_room,
+        gen_out,
+        hdr_blk_out,
+        seg_format_out,
+        tail_out,
+        err,
+    }: SiftRsF1LaneRefreshArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
-            sift_f1lt_lane_refresh_try(
+            sift_f1lt_lane_refresh_try(crate::lane::write::F1ltLaneRefreshRsArgs {
                 index,
                 hash,
                 what,
@@ -413,8 +442,8 @@ pub(crate) unsafe fn sift_rs_f1_lane_refresh(
                 hdr_blk_out,
                 seg_format_out,
                 tail_out,
-                eb,
-            )
+                err: eb,
+            })
         })
     }
 }

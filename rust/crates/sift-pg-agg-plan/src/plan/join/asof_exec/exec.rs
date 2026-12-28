@@ -10,7 +10,6 @@ use crate::plan::join::pg::{
     mcxt_delete, mcxt_reset, opt_cstr, pg_cfi, pg_own_box,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem;
 use core::ptr;
 use sift_abi::agg::SVEC_DATUM;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_I32};
@@ -18,6 +17,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc_win_carry::CSiftAggBatch;
 use sift_pg_agg_abi::input::{CSiftAggInCol, CSiftAggInput};
 use sift_pg_agg_abi::vector::CSiftVec;
+use sift_pg_base::zero::FromZeros;
 use sift_planner::join::asof_exec::{
     AsofExecDriver, IntColSlice, asof_decode_plan_cols, asof_pack_dim_batch, asof_scatter_row,
 };
@@ -99,20 +99,20 @@ pub fn cb_dim_next(ctx: *mut c_void, out_ptr: *mut c_void) -> Result<u64, SiftEr
             } else {
                 Some(opt_slice(f.b.mask, iw))
             };
-            let n = asof_pack_dim_batch(
-                u32::from(n_raw),
-                mask_opt,
-                kcol,
-                kval,
-                tcol,
-                tval,
-                f.generation,
-                &mut f.key,
-                &mut f.ts,
-                &mut f.tag,
-                &mut f.kvalid,
-                &mut f.tvalid,
-            );
+            let n = asof_pack_dim_batch(sift_planner::join::asof_exec::AsofPackDimBatchArgs {
+                n_raw: u32::from(n_raw),
+                mask: mask_opt,
+                kv: kcol,
+                k_valid: kval,
+                tv: tcol,
+                t_valid: tval,
+                generation: f.generation,
+                out_key: &mut f.key,
+                out_ts: &mut f.ts,
+                out_tag: &mut f.tag,
+                out_kvalid: &mut f.kvalid,
+                out_tvalid: &mut f.tvalid,
+            });
             if n > 0 {
                 *out_ptr.cast::<CSiftAsofBatch>() = CSiftAsofBatch {
                     n,
@@ -192,8 +192,8 @@ fn extract_kt(st: &AggAsofState, slot: *mut c_void) -> Result<(i64, bool, i64, b
     Ok((k, kn, ts, tn))
 }
 fn merge_open(st: &mut AggAsofState, estate: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        let mut inp: CSiftAggInput = mem::zeroed();
+    {
+        let mut inp: CSiftAggInput = FromZeros::new_zeroed();
         let ioid = st.hdr[3] as u32;
         let ist = st.hdr[5] != 0;
         let rel = join_host::open_table_or_index(u64::from(ioid), u64::from(!ist))?;
@@ -214,7 +214,7 @@ fn merge_open(st: &mut AggAsofState, estate: *mut c_void) -> Result<(), SiftErro
                 "the asof join of relation {ioid} does not read its keys"
             )));
         }
-        let mut feed: Box<DimFeed> = Box::new(mem::zeroed());
+        let mut feed: Box<DimFeed> = Box::new(FromZeros::new_zeroed());
         feed.kslot = kslot as usize;
         feed.tslot = tslot as usize;
         feed.nvalues = st.nfetch;
@@ -320,18 +320,18 @@ fn merge_row(
         (&st.dvals[..st.nfetch], &st.dnulls[..st.nfetch])
     };
     unsafe {
-        asof_scatter_row(
-            &st.dim[..nout],
-            &st.col[..nout],
-            &st.fetch_at[..nout],
-            found,
-            opt_slice(fsl.0.cast::<u64>(), nfact),
-            opt_slice(fsl.1.cast::<bool>(), nfact),
-            dvals,
-            dnulls,
-            opt_slice_mut(osl.0.cast::<u64>(), nout),
-            opt_slice_mut(osl.1.cast::<bool>(), nout),
-        );
+        asof_scatter_row(sift_planner::join::asof_exec::AsofScatterRowArgs {
+            is_dim: &st.dim[..nout],
+            col: &st.col[..nout],
+            fetch_at: &st.fetch_at[..nout],
+            hit_found: found,
+            fact_vals: opt_slice(fsl.0.cast::<u64>(), nfact),
+            fact_nulls: opt_slice(fsl.1.cast::<bool>(), nfact),
+            dim_vals: dvals,
+            dim_nulls: dnulls,
+            out_vals: opt_slice_mut(osl.0.cast::<u64>(), nout),
+            out_nulls: opt_slice_mut(osl.1.cast::<bool>(), nout),
+        });
     }
     Ok(!join_host::store_virtual(scan_slot)?[0].is_null())
 }
@@ -572,3 +572,5 @@ pub fn asof_cscan_exec(
         }
     }
 }
+
+sift_pg_base::from_zeros!(DimFeed);

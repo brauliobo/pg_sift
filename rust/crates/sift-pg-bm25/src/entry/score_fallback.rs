@@ -100,7 +100,7 @@ impl FbDocHost for DocAdapter<'_> {
             sift_rs_doc_term_tf(
                 self.doc,
                 term.as_ptr().cast::<c_char>(),
-                term.len() as c_int,
+                term.len() as i32,
                 self.max_term_bytes,
             )
         }

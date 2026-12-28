@@ -185,6 +185,7 @@ pub struct CSpecPreaggInfo {
     pub fcols: [CSpecColInfo; SIFT_PREAGG_MAX_DIMS],
     pub aggs: [CSpecColInfo; SIFT_PREAGG_MAX_MEAS],
 }
+sift_pg_base::from_zeros!(CSpecPreaggInfo);
 /// Mirror of `SiftCell` (56 bytes).
 pub use crate::abi::sift_types::CSiftCell;
 const _: () = assert!(size_of::<CSiftCell>() == 56);
@@ -228,6 +229,7 @@ pub struct CSiftScopePlanSynopsis {
     pub median_key_rows: u64,
     pub _rest: [u8; 1904],
 }
+sift_pg_base::from_zeros!(CSiftScopePlanSynopsis);
 const _: () = assert!(size_of::<CSiftScopePlanSynopsis>() == 2032);
 const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, flags) == 8);
 const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, derived_state) == 48);
@@ -242,6 +244,7 @@ pub struct CSiftScopeL2Root {
     pub row_count: u64,
     pub _rest: [u8; 88],
 }
+sift_pg_base::from_zeros!(CSiftScopeL2Root);
 const _: () = assert!(size_of::<CSiftScopeL2Root>() == 104);
 /// Mirror of `SiftScopeRouter` (40 bytes: `SiftScopeReadMask` at 0..24 + tail).
 #[repr(C)]

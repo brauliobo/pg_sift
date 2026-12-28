@@ -17,7 +17,9 @@ use sift_pg_agg_plan::plan::join::pg::{
     OID_DATE, OID_TEXT, list_append, list_free, list_len, list_make_ptrs, list_nth, p_u64, pc_u64,
     pg_copy_object, pg_equal, pg_expr_type, pg_node_tag,
 };
-use sift_planner::join::order_plan::{td_classify_above_join, td_schedule_dims};
+use sift_planner::join::order_plan::{
+    TdClassifyAboveJoinArgs, td_classify_above_join, td_schedule_dims,
+};
 use sift_planner::join::pair_period::plan_bounds_range;
 const BT_EQ: i64 = 3;
 pub(crate) fn handle_rels_ext(
@@ -584,19 +586,19 @@ pub(crate) fn handle_td_ext(
                             dim_guard_tree::shape_strict_clauses_cover(&HOST, a, jd, mp[0], false)?;
                     }
                 }
-                let (mode, any_row) = td_classify_above_join(
-                    jk,
-                    keeps_td,
-                    keeps_other,
+                let (mode, any_row) = td_classify_above_join(TdClassifyAboveJoinArgs {
+                    join_kind: jk,
+                    keeps_td_side: keeps_td,
+                    keeps_other_side: keeps_other,
                     td_outer,
-                    pne,
-                    hof,
-                    jd != 0,
-                    scov,
-                    odne,
-                    mso,
-                    mhi,
-                );
+                    provably_non_empty: pne,
+                    hash_outer_first: hof,
+                    has_single_dim: jd != 0,
+                    strict_clauses_cover: scov,
+                    other_dim_non_empty: odne,
+                    merge_sorts_outer: mso,
+                    merge_has_innersort_and_clauses: mhi,
+                });
                 out[0] = u64::from(mode as u8);
                 out[1] = u64::from(any_row);
             }

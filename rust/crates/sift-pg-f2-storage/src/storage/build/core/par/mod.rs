@@ -13,10 +13,10 @@ use crate::f2::storage::build::core::build::{
     sift_r3_f2_build_share, sift_r3_f2_build_tiny,
 };
 use crate::f2::storage::build::core::commit::{
-    sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop,
-    sift_r3_f2_build_fuse_attach, sift_r3_f2_build_fuse_begin, sift_r3_f2_build_fuse_decide,
-    sift_r3_f2_build_fuse_end, sift_r3_f2_build_rel, sift_r3_f2_build_stage_begin,
-    sift_r3_f2_build_stage_merge, sift_r3_f2_build_stage_p1_summary,
+    SiftR3F2BuildStageBeginArgs, sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged,
+    sift_r3_f2_build_drop, sift_r3_f2_build_fuse_attach, sift_r3_f2_build_fuse_begin,
+    sift_r3_f2_build_fuse_decide, sift_r3_f2_build_fuse_end, sift_r3_f2_build_rel,
+    sift_r3_f2_build_stage_begin, sift_r3_f2_build_stage_merge, sift_r3_f2_build_stage_p1_summary,
     sift_r3_f2_build_stage_plan_claims, sift_r3_f2_build_stage_set_shared_codecs,
     sift_r3_f2_build_use_range_out, sift_r3_f2_build_use_ranges,
 };
@@ -68,6 +68,7 @@ pub struct CParWorker {
     pub restored: bool,
     pub _pad: [u8; 7],
 }
+sift_pg_base::from_zeros!(CParWorker);
 pub use sift_pg_base::abi::engine::CParMember;
 #[repr(C)]
 #[derive(Debug)]
@@ -118,7 +119,7 @@ const _: () = assert!(core::mem::size_of::<CSortCoordinateData>() == 16);
 const _: () = assert!(core::mem::size_of::<CParLeader>() == 56);
 const _: () = assert!(core::mem::size_of::<CParWorker>() == 72);
 const _: () = assert!(core::mem::size_of::<CParMember>() == 32);
-struct ParLayout {
+pub(crate) struct ParLayout {
     scan_end: usize,
     sort_bytes: usize,
     range_offset: usize,
@@ -391,15 +392,27 @@ unsafe fn compute_layout(
         })
     }
 }
+pub(crate) struct InitSharedArgs<'a0, 'a1, 'a2> {
+    pub(crate) ldr: &'a0 CParLeader,
+    pub(crate) lay: &'a1 ParLayout,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) concurrent: bool,
+    pub(crate) leader: *mut HostF2Build,
+    pub(crate) nworkers: c_int,
+    pub(crate) sort: &'a2 mut CSortCoordinateData,
+}
 unsafe fn init_shared(
-    ldr: &CParLeader,
-    lay: &ParLayout,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    concurrent: bool,
-    leader: *mut HostF2Build,
-    nworkers: c_int,
-    sort: &mut CSortCoordinateData,
+    InitSharedArgs {
+        ldr,
+        lay,
+        heap,
+        index,
+        concurrent,
+        leader,
+        nworkers,
+        sort,
+    }: InitSharedArgs<'_, '_, '_>,
 ) -> Result<*mut CF2BuildShared, SiftError> {
     unsafe {
         let b = CBuildPtr(leader.cast());
@@ -489,7 +502,7 @@ unsafe fn init_shared(
                 &eb,
             )?;
         } else {
-            let ngen = (SIFT_F2_BUILD_GENS_PER_PARTICIPANT as c_int) * sh.nparticipants;
+            let ngen = (SIFT_F2_BUILD_GENS_PER_PARTICIPANT as i32) * sh.nparticipants;
             let mut first_gen = 0u64;
             check_host(
                 sift_r3_bld_manifest_new_gen_try(index, ngen, &mut first_gen, &mut eb),

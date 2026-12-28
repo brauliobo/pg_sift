@@ -299,7 +299,6 @@ pub(super) unsafe extern "C" fn vs_refuse_6i(
 pub(super) unsafe extern "C" fn vs_refuse_1(r: *mut c_void) {
     unsafe { vs_refuse_rel(r.cast()) };
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe extern "C" fn vs_refuse_ibld(
     t: *mut c_void,
     _i: *mut c_void,
@@ -382,20 +381,36 @@ pub unsafe fn sift_ks_dir_free(snap: *mut c_void) {
         unsafe { sift_cpg_dir_free(snap) };
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftKsWriteRunTryArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub dict: *mut c_void,
+    pub pol: *const c_void,
+    pub vhead_bytes: *const u8,
+    pub bulk: bool,
+    pub lo: u32,
+    pub n: u32,
+    pub old: *const CSiftSegEntry,
+    pub nold: i32,
+    pub format_minor: u8,
+    pub meta_flag: u32,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_ks_write_run_try(
-    rel: *mut HostRel,
-    dict: *mut c_void,
-    pol: *const c_void,
-    vhead_bytes: *const u8,
-    bulk: bool,
-    lo: u32,
-    n: u32,
-    old: *const CSiftSegEntry,
-    nold: i32,
-    format_minor: u8,
-    meta_flag: u32,
-    err: &mut SiftErrBuf,
+    SiftKsWriteRunTryArgs {
+        rel,
+        dict,
+        pol,
+        vhead_bytes,
+        bulk,
+        lo,
+        n,
+        old,
+        nold,
+        format_minor,
+        meta_flag,
+        err,
+    }: SiftKsWriteRunTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut out = sift_pg_base::try_status!(value, crate::common::init_strinfo(err));

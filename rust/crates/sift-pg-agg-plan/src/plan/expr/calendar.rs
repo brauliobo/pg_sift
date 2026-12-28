@@ -82,18 +82,31 @@ pub unsafe fn sift_rs_vcal_date_to_ts(
         );
         let mask = load_mask(chk, count as u16);
         let zone = build_zone(zone_from, zone_off, zone_n);
-        vcal_date_to_ts(src, count as u16, zone.as_ref(), &mask, dst).map_or(-1, |r| r as c_int)
+        vcal_date_to_ts(src, count as u16, zone.as_ref(), &mask, dst).map_or(-1, |r| r as i32)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsVcalDateTruncArgs {
+    pub d: *mut i64,
+    pub a: *const i64,
+    pub n: u16,
+    pub unit: c_int,
+    pub zone_from: *const i64,
+    pub zone_off: *const i64,
+    pub zone_n: c_int,
+    pub chk: *const u64,
+}
 pub unsafe fn sift_rs_vcal_date_trunc(
-    d: *mut i64,
-    a: *const i64,
-    n: u16,
-    unit: c_int,
-    zone_from: *const i64,
-    zone_off: *const i64,
-    zone_n: c_int,
-    chk: *const u64,
+    SiftRsVcalDateTruncArgs {
+        d,
+        a,
+        n,
+        unit,
+        zone_from,
+        zone_off,
+        zone_n,
+        chk,
+    }: SiftRsVcalDateTruncArgs,
 ) -> c_int {
     unsafe {
         let count = usize::from(n).min(VEC_LEN);
@@ -113,21 +126,35 @@ pub unsafe fn sift_rs_vcal_date_trunc(
             &mask,
             dst,
         )
-        .map_or(-1, |r| r as c_int)
+        .map_or(-1, |r| r as i32)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsVcalExtractArgs {
+    pub out: *mut c_void,
+    pub a: *const c_void,
+    pub is_date: bool,
+    pub n: u16,
+    pub field: c_int,
+    pub zone_from: *const i64,
+    pub zone_off: *const i64,
+    pub zone_n: c_int,
+    pub chk: *const u64,
+    pub special: *mut u64,
+}
 pub unsafe fn sift_rs_vcal_extract(
-    out: *mut c_void,
-    a: *const c_void,
-    is_date: bool,
-    n: u16,
-    field: c_int,
-    zone_from: *const i64,
-    zone_off: *const i64,
-    zone_n: c_int,
-    chk: *const u64,
-    special: *mut u64,
+    SiftRsVcalExtractArgs {
+        out,
+        a,
+        is_date,
+        n,
+        field,
+        zone_from,
+        zone_off,
+        zone_n,
+        chk,
+        special,
+    }: SiftRsVcalExtractArgs,
 ) {
     unsafe {
         let count = usize::from(n).min(VEC_LEN);

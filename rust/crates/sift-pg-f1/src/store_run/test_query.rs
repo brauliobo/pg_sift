@@ -9,8 +9,8 @@ use crate::pagg::unit::sift_rs_col_unit_hist;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::scan::SiftColGroupPredC;
 use crate::scan::filter::{
-    sift_rs_col_filter_group, sift_rs_col_filter_points, sift_rs_col_filter_types,
-    sift_rs_col_ovf_bits, sift_rs_col_vet,
+    SiftRsColFilterTypesArgs, sift_rs_col_filter_group, sift_rs_col_filter_points,
+    sift_rs_col_filter_types, sift_rs_col_ovf_bits, sift_rs_col_vet,
 };
 use crate::scan::point_scope::{sift_col_point_tids, sift_rs_col_point_next};
 use crate::scan::read::ops::sift_rs_col_tids;
@@ -21,12 +21,13 @@ use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
 use crate::table::host_helpers::host_alloc;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_UUID};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const TEST_NOVET: c_int = 2;
 const TEST_POINT_LAZY: c_int = 32;
 use crate::common::put_row;
@@ -134,7 +135,7 @@ fn parse_pred_rs(
             let bytes = vals_vec.len() * size_of::<SiftColValueC>();
             let dst = host_alloc(mcxt, bytes, 8, false).cast::<SiftColValueC>();
             sift_pg_base::guard::write_slice(dst, vals_vec.as_ref());
-            (dst.cast_const(), vals_vec.len() as c_int)
+            (dst.cast_const(), vals_vec.len() as i32)
         };
         Ok(SiftColPredC {
             col,
@@ -146,16 +147,30 @@ fn parse_pred_rs(
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTestParseQueryArgs {
+    pub sc: *const SiftColSchema,
+    pub text: *const c_char,
+    pub mcxt: *mut HostMemCtx,
+    pub cbs: *const QueryTestCbs,
+    pub out_top: *mut *mut SiftColPredC,
+    pub out_ntop: *mut c_int,
+    pub out_grp: *mut *mut SiftColGroupPredC,
+    pub out_ngrp: *mut c_int,
+    pub out_gpreds: *mut *mut SiftColPredC,
+}
 pub unsafe fn sift_rs_test_parse_query(
-    sc: *const SiftColSchema,
-    text: *const c_char,
-    mcxt: *mut HostMemCtx,
-    cbs: *const QueryTestCbs,
-    out_top: *mut *mut SiftColPredC,
-    out_ntop: *mut c_int,
-    out_grp: *mut *mut SiftColGroupPredC,
-    out_ngrp: *mut c_int,
-    out_gpreds: *mut *mut SiftColPredC,
+    SiftRsTestParseQueryArgs {
+        sc,
+        text,
+        mcxt,
+        cbs,
+        out_top,
+        out_ntop,
+        out_grp,
+        out_ngrp,
+        out_gpreds,
+    }: SiftRsTestParseQueryArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let cb = &*cbs;
@@ -217,16 +232,16 @@ pub unsafe fn sift_rs_test_parse_query(
             }
             *grp_dst.add(ngrp) = SiftColGroupPredC {
                 group: grpof[i],
-                npreds: (ng - start) as c_int,
+                npreds: (ng - start) as i32,
                 preds: gp_dst.add(start),
                 negate: neg[i],
             };
             ngrp += 1;
         }
         *out_top = top_dst;
-        *out_ntop = ntop as c_int;
+        *out_ntop = ntop as i32;
         *out_grp = grp_dst;
-        *out_ngrp = ngrp as c_int;
+        *out_ngrp = ngrp as i32;
         *out_gpreds = gp_dst;
         Ok(())
     }
@@ -277,16 +292,30 @@ fn select_unit(
         host_out(false, |output, err| sift_rs_col_vet(unit, sel, output, err))
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTestColTidsArgs {
+    pub rsi: *mut c_void,
+    pub src: *mut sift_abi::HostColSource,
+    pub top: *const SiftColPredC,
+    pub ntop: c_int,
+    pub grp: *const SiftColGroupPredC,
+    pub ngrp: c_int,
+    pub flags: c_int,
+    pub sb_shift: u32,
+    pub cbs: *const QueryTestCbs,
+}
 pub unsafe fn sift_rs_test_col_tids(
-    rsi: *mut c_void,
-    src: *mut sift_abi::HostColSource,
-    top: *const SiftColPredC,
-    ntop: c_int,
-    grp: *const SiftColGroupPredC,
-    ngrp: c_int,
-    flags: c_int,
-    sb_shift: u32,
-    cbs: *const QueryTestCbs,
+    SiftRsTestColTidsArgs {
+        rsi,
+        src,
+        top,
+        ntop,
+        grp,
+        ngrp,
+        flags,
+        sb_shift,
+        cbs,
+    }: SiftRsTestColTidsArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cb = &*cbs;
@@ -355,10 +384,9 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
             let cb = &*cbs;
             let mut unit = SiftColUnitC::default();
             while next_unit(src.cast(), &mut unit, cb)? {
-                let z: SiftColZoneC =
-                    host_out(MaybeUninit::zeroed().assume_init(), |output, eb| {
-                        sift_rs_col_zone(&unit, leaf, output, eb)
-                    })?;
+                let z: SiftColZoneC = host_out(FromZeros::new_zeroed(), |output, eb| {
+                    sift_rs_col_zone(&unit, leaf, output, eb)
+                })?;
                 let exact = host_out(false, |output, err| {
                     sift_rs_col_unit_allvisible(&unit, output, &mut *err)
                 })?;
@@ -383,15 +411,28 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
         crate::guard::run_ffi(err, _f)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTestColTypesArgs {
+    pub rsi: *mut c_void,
+    pub src: *mut sift_abi::HostColSource,
+    pub ncols: c_int,
+    pub leaf: c_int,
+    pub tagmask: u32,
+    pub deftag: c_int,
+    pub mixed: bool,
+    pub cbs: *const QueryTestCbs,
+}
 pub unsafe fn sift_rs_test_col_types(
-    rsi: *mut c_void,
-    src: *mut sift_abi::HostColSource,
-    ncols: c_int,
-    leaf: c_int,
-    tagmask: u32,
-    deftag: c_int,
-    mixed: bool,
-    cbs: *const QueryTestCbs,
+    SiftRsTestColTypesArgs {
+        rsi,
+        src,
+        ncols,
+        leaf,
+        tagmask,
+        deftag,
+        mixed,
+        cbs,
+    }: SiftRsTestColTypesArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         if leaf < 0 || leaf >= ncols || !(0..32).contains(&deftag) {
@@ -407,16 +448,19 @@ pub unsafe fn sift_rs_test_col_types(
             let mut ovf = vec![0u64; nwords.max(1)];
             let (mut known, mut dummy) = (false, false);
             (sift_pg_base::host_result!(sift_rs_col_sel_all(&unit, &mut sel)))?;
-            (sift_pg_base::host_result!(sift_rs_col_filter_types(
-                &unit,
-                leaf,
-                tagmask,
-                deftag as u8,
-                mixed,
-                &mut sel,
-                &mut known,
-                &mut dummy
-            )))?;
+            (sift_pg_base::guard::call_host(|__err| {
+                sift_rs_col_filter_types(SiftRsColFilterTypesArgs {
+                    unit: &unit,
+                    col: leaf,
+                    tagmask,
+                    deftag: deftag as u8,
+                    mixed,
+                    sel: &mut sel,
+                    known: &mut known,
+                    out: &mut dummy,
+                    err: __err,
+                })
+            }))?;
             (sift_pg_base::host_result!(sift_rs_col_ovf_bits(
                 &unit,
                 leaf,
@@ -444,19 +488,34 @@ pub unsafe fn sift_rs_test_col_types(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsTestColPaggFoldArgs {
+    pub src: *mut sift_abi::HostColSource,
+    pub sc: *const SiftColSchema,
+    pub dim: c_int,
+    pub meas: c_int,
+    pub unitcx: *mut HostMemCtx,
+    pub units_out: *mut i64,
+    pub answered_out: *mut i64,
+    pub ng_out: *mut i32,
+    pub rows_out: *mut i64,
+    pub total_out: *mut i64,
+    pub cbs: *const QueryTestCbs,
+}
 pub unsafe fn sift_rs_test_col_pagg_fold(
-    src: *mut sift_abi::HostColSource,
-    sc: *const SiftColSchema,
-    dim: c_int,
-    meas: c_int,
-    unitcx: *mut HostMemCtx,
-    units_out: *mut i64,
-    answered_out: *mut i64,
-    ng_out: *mut i32,
-    rows_out: *mut i64,
-    total_out: *mut i64,
-    cbs: *const QueryTestCbs,
+    SiftRsTestColPaggFoldArgs {
+        src,
+        sc,
+        dim,
+        meas,
+        unitcx,
+        units_out,
+        answered_out,
+        ng_out,
+        rows_out,
+        total_out,
+        cbs,
+    }: SiftRsTestColPaggFoldArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let cb = &*cbs;
@@ -468,8 +527,8 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
         while next_unit(src.cast(), &mut unit, cb)? {
             units += 1;
             host_mcxt_reset(unitcx)?;
-            let mut d: SiftCHistDimC = MaybeUninit::zeroed().assume_init();
-            let mut dict: SiftColDictC = MaybeUninit::zeroed().assume_init();
+            let mut d: SiftCHistDimC = FromZeros::new_zeroed();
+            let mut dict: SiftColDictC = FromZeros::new_zeroed();
             let mut ok = false;
             (sift_rs_col_unit_hist(&unit, dim, unitcx, ptr::null(), &mut d, &mut dict, &mut ok))?;
             if !ok {

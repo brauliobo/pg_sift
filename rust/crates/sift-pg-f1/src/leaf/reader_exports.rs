@@ -6,10 +6,13 @@ use crate::reader::meta::sift_rs_f1_idx_scope_stats;
 use crate::scan::ColUnitC;
 use crate::scan::filter::sift_rs_col_filter;
 use crate::scan::point_scope::{
-    sift_rs_scope_columns, sift_rs_scope_groups, sift_rs_scope_members,
+    SiftRsScopeGroupsArgs, SiftRsScopeMembersArgs, sift_rs_scope_columns, sift_rs_scope_groups,
+    sift_rs_scope_members,
 };
 use crate::scan::read::ops::sift_rs_col_read;
-use crate::scan::source::ops::{sift_rs_col_begin_zones, sift_rs_col_rescan};
+use crate::scan::source::ops::{
+    SiftRsColBeginZonesArgs, sift_rs_col_begin_zones, sift_rs_col_rescan,
+};
 use crate::scan::unit::seg::sift_rs_unit_pages_allvisible;
 use crate::store_run::batch::sift_rs_f1_src_fetch;
 use crate::store_run::open::sift_rs_f1_open_reader;
@@ -53,7 +56,6 @@ pub unsafe extern "C" fn sift_scope_columns(
 ) {
     unsafe { pg_global::result(|| sift_rs_scope_columns(i.cast(), kn, k, a)) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_scope_groups(
     h: *mut c_void,
     i: *mut c_void,
@@ -66,11 +68,20 @@ pub unsafe extern "C" fn sift_scope_groups(
 ) -> *mut i64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |o| {
-            sift_rs_scope_groups(h.cast(), i.cast(), ord, km, sn, k, nk, n, o)
+            sift_rs_scope_groups(SiftRsScopeGroupsArgs {
+                heap: h.cast(),
+                index: i.cast(),
+                ord,
+                km,
+                snap: sn,
+                keys: k,
+                nkeys: nk,
+                n,
+                out: o,
+            })
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_scope_members(
     h: *mut c_void,
     i: *mut c_void,
@@ -83,7 +94,17 @@ pub unsafe extern "C" fn sift_scope_members(
 ) -> *mut i64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |o| {
-            sift_rs_scope_members(h.cast(), i.cast(), kn, km, sn, k, nk, n, o)
+            sift_rs_scope_members(SiftRsScopeMembersArgs {
+                heap: h.cast(),
+                index: i.cast(),
+                key_name: kn,
+                km,
+                snap: sn,
+                keys: k,
+                nkeys: nk,
+                n,
+                out: o,
+            })
         })
     }
 }
@@ -118,7 +139,20 @@ pub unsafe fn sift_col_begin_zones(
     lo: u32,
     hi: u32,
 ) {
-    unsafe { pg_global::call(|eb| sift_rs_col_begin_zones(s.cast(), p, np, z, nz, lo, hi, eb)) };
+    unsafe {
+        pg_global::call(|eb| {
+            sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
+                src: s.cast(),
+                preds: p,
+                npreds: np,
+                zones: z,
+                nzones: nz,
+                sb_lo: lo,
+                sb_hi: hi,
+                err: eb,
+            })
+        })
+    };
 }
 pub unsafe extern "C" fn sift_col_begin(
     s: *mut crate::abi::src::SiftColSourceC,

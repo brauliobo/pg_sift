@@ -15,7 +15,10 @@ use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{
     sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
 };
-use crate::maint::dv_net_orch::{sift_rs_dv_settle_rec_keys, sift_rs_dv_settle_rec_live};
+use crate::maint::dv_net_orch::{
+    SiftRsDvSettleRecKeysArgs, SiftRsDvSettleRecLiveArgs, sift_rs_dv_settle_rec_keys,
+    sift_rs_dv_settle_rec_live,
+};
 use crate::maint::maintenance_hooks::{
     DvSettleC, dv_settle_begin_rs, dv_settle_end_rs, sift_cpg_mnt_dv_or_bits_cb,
     sift_cpg_mnt_dv_rows_cb,
@@ -526,15 +529,27 @@ pub(crate) unsafe fn sift_r3_fold_end(
         sift_cpg_maint_unlock(index, eb)
     }
 }
+pub(crate) struct SiftR3FoldDueProbeArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) log_out: &'a0 mut *mut sift_abi::HostF1Log,
+    pub(crate) state: &'a1 mut c_int,
+    pub(crate) foldable: &'a2 mut u64,
+    pub(crate) foldable_dv: &'a3 mut u64,
+    pub(crate) rows: &'a4 mut u64,
+    pub(crate) paid: &'a5 mut u64,
+    pub(crate) eb: &'a6 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_fold_due_probe(
-    index: *mut HostRel,
-    log_out: &mut *mut sift_abi::HostF1Log,
-    state: &mut c_int,
-    foldable: &mut u64,
-    foldable_dv: &mut u64,
-    rows: &mut u64,
-    paid: &mut u64,
-    eb: &mut SiftErrBuf,
+    SiftR3FoldDueProbeArgs {
+        index,
+        log_out,
+        state,
+        foldable,
+        foldable_dv,
+        rows,
+        paid,
+        eb,
+    }: SiftR3FoldDueProbeArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let lc = crate::pg_value!(pg::raw::col_log_header(false, index.cast(), eb));
@@ -640,17 +655,17 @@ pub unsafe extern "C" fn sift_col_dv_settled(
         }
         let mut live = false;
         pg_result(idx, || {
-            sift_rs_dv_settle_rec_live(
-                rs,
-                gen_v,
+            sift_rs_dv_settle_rec_live(SiftRsDvSettleRecLiveArgs {
+                st_p: rs,
+                seg_gen: gen_v,
                 part,
-                rlo,
+                row_lo: rlo,
                 span,
-                sift_cpg_mnt_dv_or_bits_cb,
-                rec.cast(),
-                ptr::null_mut(),
-                &mut live,
-            )
+                or_bits_cb: sift_cpg_mnt_dv_or_bits_cb,
+                rec: rec.cast(),
+                seg_out: ptr::null_mut(),
+                live_out: &mut live,
+            })
         });
         !live
     }
@@ -684,19 +699,19 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
             ));
             *keys = raw.cast();
             crate::guard::run_ffi(eb, || {
-                sift_rs_dv_settle_rec_keys(
-                    rs,
-                    gen_v,
+                sift_rs_dv_settle_rec_keys(SiftRsDvSettleRecKeysArgs {
+                    st_p: rs,
+                    seg_gen: gen_v,
                     part,
-                    rlo,
+                    row_lo: rlo,
                     span,
-                    cnt,
-                    false,
-                    sift_cpg_mnt_dv_rows_cb,
-                    rec.cast(),
-                    raw.cast(),
-                    &mut nk,
-                )
+                    count: cnt,
+                    only_live: false,
+                    rows_cb: sift_cpg_mnt_dv_rows_cb,
+                    rec: rec.cast(),
+                    keys_out: raw.cast(),
+                    nkeys_out: &mut nk,
+                })
             })
         });
         nk

@@ -14,9 +14,9 @@ use crate::lock::mxid::{
     sift_rs_mx_held_mode, sift_rs_mx_live,
 };
 use crate::lock::spill::{
-    sift_rowlock_spill_can_write, sift_rs_rowlock_spill_consume_batches,
-    sift_rs_rowlock_spill_merge_batches, sift_rs_rowlock_spill_reset,
-    sift_rs_rowlock_spill_write_run,
+    SiftRsRowlockSpillMergeBatchesArgs, sift_rowlock_spill_can_write,
+    sift_rs_rowlock_spill_consume_batches, sift_rs_rowlock_spill_merge_batches,
+    sift_rs_rowlock_spill_reset, sift_rs_rowlock_spill_write_run,
 };
 use crate::lock::tier1_settle::{GetCurrentTransactionId, sift_pg_mxid_precedes};
 use crate::lock::touched::sift_rs_touched_add_by;
@@ -69,16 +69,16 @@ pub unsafe fn sift_rowlock_spill_merge_batches(
 ) -> bool {
     unsafe {
         crate::common::tbl_pg_out(ptr::null_mut(), true, |ok| {
-            sift_rs_rowlock_spill_merge_batches(
+            sift_rs_rowlock_spill_merge_batches(SiftRsRowlockSpillMergeBatchesArgs {
                 loc,
                 part_id,
                 subxid,
                 aborting,
                 fn_ptr,
                 arg,
-                spill_host_ops(),
-                ok,
-            )
+                ops: spill_host_ops(),
+                ok_out: ok,
+            })
         })
     }
 }
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
                 crate::host::sift_r3_stage_rows_among(
                     rel,
                     tids.as_ptr(),
-                    n as c_int,
+                    n as i32,
                     held.as_mut_ptr(),
                 )
             }?;
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
                 if list.is_empty() {
                     continue;
                 }
-                sift_rowlock_stripe_acquire(table, si as c_int, LW_EXCLUSIVE);
+                sift_rowlock_stripe_acquire(table, si as i32, LW_EXCLUSIVE);
                 for &tid in list {
                     let k = RowLockKey {
                         locator: loc,
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
                         tid,
                     };
                     let mut tag = ptr::null_mut();
-                    let e = sift_rowlock_find_tagged(table, si as c_int, &k, &mut tag);
+                    let e = sift_rowlock_find_tagged(table, si as i32, &k, &mut tag);
                     if !e.is_null()
                         && ((*e).flags & (SIFT_ROWLOCK_STAGED_INSERT | SIFT_ROWLOCK_SPECULATIVE))
                             == SIFT_ROWLOCK_STAGED_INSERT
@@ -304,10 +304,10 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
                     {
                         let inserter = (*e).updater_fxid as u32;
                         sift_spec_flushed(e);
-                        sift_tbl_rowlock_drop_idle(si as c_int, e, tag, inserter);
+                        sift_tbl_rowlock_drop_idle(si as i32, e, tag, inserter);
                     }
                 }
-                sift_tbl_rowlock_unlock(si as c_int);
+                sift_tbl_rowlock_unlock(si as i32);
             }
             sift_touched_trim();
             Ok(())
@@ -414,7 +414,7 @@ pub unsafe fn sift_tbl_rowlock_vacuum_mxid(rel: *mut HostRel, oldest_mxact: u32)
                 loc: sift_r3_t1_rel_loc(rel),
                 refs: Vec::new(),
             };
-            for si in 0..SIFT_ROWLOCK_PARTITIONS as c_int {
+            for si in 0..SIFT_ROWLOCK_PARTITIONS as i32 {
                 sift_pg_base::pg::check_interrupts()?;
                 col.refs.clear();
                 if sift_r3_t1_stripe_empty(rows, si) {

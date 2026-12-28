@@ -1,9 +1,10 @@
 use crate::f2::cube::abi::{
     EmSlotHdrC, SIFT_EM_DM_WIDE_LEN, SIFT_EM_DM_WIRE_BYTES, SIFT_SCOPE_MEAS_CAP,
-    SIFT_SCOPE_NO_MONTH, SiftEmDayMaskHdrC, SiftEmDayMasksC, SiftMeasMaskC, SiftScopeCubeAccC,
-    SiftScopeEntityMonthEntryC, SiftScopeEntityMonthHeaderC, SiftScopeShapeC, sift_f2a_bytes_read,
-    sift_f2a_em_find_entity, sift_f2a_em_open_sec_hdr, sift_f2a_em_presence_done,
-    sift_f2a_em_read_cube_presence, sift_f2a_meta_em_sec, sift_f2a_section_len,
+    SIFT_SCOPE_NO_MONTH, SiftEmDayMaskHdrC, SiftEmDayMasksC, SiftF2aEmReadCubePresenceArgs,
+    SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeEntityMonthEntryC, SiftScopeEntityMonthHeaderC,
+    SiftScopeShapeC, sift_f2a_bytes_read, sift_f2a_em_find_entity, sift_f2a_em_open_sec_hdr,
+    sift_f2a_em_presence_done, sift_f2a_em_read_cube_presence, sift_f2a_meta_em_sec,
+    sift_f2a_section_len,
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dayblock::{
@@ -17,6 +18,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::meas_mask::SIFT_SCOPE_MEAS_WORDS;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn mm_next(m: &mut SiftMeasMaskC) -> Option<u32> {
     let mut w = m.to_wire();
@@ -337,23 +339,42 @@ pub unsafe fn sift_em_dm_from_slot(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF2aScopeEntityMonthDayPresenceArgs<'a0, 'a1> {
+    pub m: *const c_void,
+    pub entity_id: i64,
+    pub day_lo: i32,
+    pub day_hi: i32,
+    pub include_live: bool,
+    pub include_excl: bool,
+    pub meas_mask: SiftMeasMaskC,
+    pub grp_masks: *const SiftMeasMaskC,
+    pub ngrps: i32,
+    pub any_row_out: &'a0 mut bool,
+    pub present_mask_out: *mut SiftMeasMaskC,
+    pub skip_mask_out: *mut SiftMeasMaskC,
+    pub unknown_out: *mut bool,
+    pub ret_out: *mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
-    m: *const c_void,
-    entity_id: i64,
-    day_lo: i32,
-    day_hi: i32,
-    include_live: bool,
-    include_excl: bool,
-    meas_mask: SiftMeasMaskC,
-    grp_masks: *const SiftMeasMaskC,
-    ngrps: i32,
-    any_row_out: &mut bool,
-    present_mask_out: *mut SiftMeasMaskC,
-    skip_mask_out: *mut SiftMeasMaskC,
-    unknown_out: *mut bool,
-    ret_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeEntityMonthDayPresenceArgs {
+        m,
+        entity_id,
+        day_lo,
+        day_hi,
+        include_live,
+        include_excl,
+        meas_mask,
+        grp_masks,
+        ngrps,
+        any_row_out,
+        present_mask_out,
+        skip_mask_out,
+        unknown_out,
+        ret_out,
+        err,
+    }: SiftRsF2aScopeEntityMonthDayPresenceArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *any_row_out = false;
@@ -431,17 +452,16 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                     dmbuf.as_mut_ptr().cast::<c_void>(),
                     err,
                 ));
-                let mut dm = core::mem::MaybeUninit::<SiftEmDayMasksC>::zeroed();
+                let mut dm: SiftEmDayMasksC = FromZeros::new_zeroed();
                 if !sift_em_dm_decode(
                     dmbuf.as_ptr().cast::<c_char>(),
                     dm_bytes,
                     e.day_mask_len == SIFT_EM_DM_WIDE_LEN,
-                    dm.as_mut_ptr(),
+                    &raw mut dm,
                 ) {
                     *unknown_out = true;
                     return SiftStatus::Ok;
                 }
-                let dm = dm.assume_init();
                 if (dm.day_mask & want_bits) != 0 {
                     let mut rem = mm_andnot(meas_mask, present);
                     any_row = true;
@@ -454,15 +474,17 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                 }
             } else if w0 == mo_d0 && w1 == mo_d1 {
                 crate::try_status!(sift_f2a_em_read_cube_presence(
-                    m,
-                    &hdr,
-                    &e,
-                    meas_mask,
-                    true,
-                    &mut any_row,
-                    &mut present,
-                    &mut skip,
-                    err,
+                    SiftF2aEmReadCubePresenceArgs {
+                        meta: m,
+                        hdr: &hdr,
+                        e: &e,
+                        meas_mask,
+                        whole_month: true,
+                        any_row: &mut any_row,
+                        present: &mut present,
+                        skip: &mut skip,
+                        err
+                    }
                 ));
             } else {
                 *unknown_out = true;

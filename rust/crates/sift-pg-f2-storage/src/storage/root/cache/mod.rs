@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 mod load;
 mod prims;
 pub mod views;
@@ -21,9 +22,10 @@ use crate::f2::storage::root::tail::prims::{
 };
 use crate::f2::storage::source_root::{
     F2RsCardKeepMetaC, F2RsPartFpEntryC, F2RsPartKeyC, F2RsPlanPartStatInC, F2RsPlanPartStatsOutC,
-    sift_f2rs_admit_directory_bytes, sift_f2rs_aggregate_plan_part_stats,
-    sift_f2rs_fingerprint_plan_parts, sift_f2rs_part_id_table_len, sift_f2rs_plan_snap_memo_get,
-    sift_f2rs_plan_snap_memo_put, sift_f2rs_should_keep_card_view,
+    SiftF2rsAdmitDirectoryBytesArgs, sift_f2rs_admit_directory_bytes,
+    sift_f2rs_aggregate_plan_part_stats, sift_f2rs_fingerprint_plan_parts,
+    sift_f2rs_part_id_table_len, sift_f2rs_plan_snap_memo_get, sift_f2rs_plan_snap_memo_put,
+    sift_f2rs_should_keep_card_view,
 };
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::sift_host_mcxt_register_cb;
@@ -32,7 +34,7 @@ use crate::host::{
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -67,6 +69,7 @@ pub(crate) struct F2CacheEnv {
     pub(crate) memo_cx: *mut sift_abi::HostMemCtx,
     pub(crate) plan_id: u64,
 }
+sift_pg_base::from_zeros!(F2CacheEnv);
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
 pub(crate) struct LocKey(u32, u32, u32);
 impl LocKey {
@@ -118,10 +121,11 @@ sift_pg_base::pg_backend_local! {
     pub(crate) static CACHE: RefCell<RootCacheState> = RefCell::new(RootCacheState::new());
 }
 use self::prims::{
-    sift_f2s3_cache_counted_note, sift_f2s3_cache_env, sift_f2s3_cache_init_cx_try,
-    sift_f2s3_cache_meta_shm_try, sift_f2s3_cache_preagg_free, sift_f2s3_cache_preagg_get,
-    sift_f2s3_cache_preagg_put_try, sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_read_dir_try,
-    sift_f2s3_cache_scope_map_key, sift_f2s3_cache_scope_map_read,
+    SiftF2s3CachePreaggGetArgs, SiftF2s3CachePreaggPutTryArgs, SiftF2s3CacheScopeMapReadArgs,
+    SiftF2s3CacheScopeMapWriteArgs, sift_f2s3_cache_counted_note, sift_f2s3_cache_env,
+    sift_f2s3_cache_init_cx_try, sift_f2s3_cache_meta_shm_try, sift_f2s3_cache_preagg_free,
+    sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try, sift_f2s3_cache_preagg_set_cov,
+    sift_f2s3_cache_read_dir_try, sift_f2s3_cache_scope_map_key, sift_f2s3_cache_scope_map_read,
     sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write, sift_f2s3_cache_struct_end,
 };
 #[inline]
@@ -135,7 +139,7 @@ pub(crate) unsafe fn ensure_lifecycle(s: *mut CSiftPlanSnapshot) -> u64 {
 }
 #[inline]
 fn sync_lifecycle(sr: &mut CSiftPlanSnapshot, st: &CPlanViewState) {
-    sr.pins = st.pins as c_int;
+    sr.pins = st.pins as i32;
     sr.retired = st.retired;
     sr.card_cx = st.card_cx;
     sr.card_old = st.first_retired_card;
@@ -412,7 +416,7 @@ pub unsafe fn sift_f2_manifest_meta_plan(rel: *mut HostRel) -> CShmIndexMeta {
     unsafe {
         pg_rs_call_out(rel, CShmIndexMeta::default(), |out, eb| {
             run_ffi(eb, || {
-                let mut env: F2CacheEnv = zeroed();
+                let mut env: F2CacheEnv = FromZeros::new_zeroed();
                 sift_f2s3_cache_env(rel, &mut env);
                 if env.memo_cx.is_null() {
                     sift_f2s3_cache_meta_shm_try(rel, out)?;
@@ -453,9 +457,9 @@ pub unsafe fn sift_f2_manifest_meta_plan(rel: *mut HostRel) -> CShmIndexMeta {
 }
 pub unsafe fn sift_plan_cache_directory(rel: *mut HostRel) -> CSiftManifestRead {
     unsafe {
-        pg_rs_call_out(rel, zeroed(), |out, eb| {
+        pg_rs_call_out(rel, FromZeros::new_zeroed(), |out, eb| {
             run_ffi(eb, || {
-                let mut env: F2CacheEnv = zeroed();
+                let mut env: F2CacheEnv = FromZeros::new_zeroed();
                 sift_f2s3_cache_env(rel, &mut env);
                 let mut meta = CShmIndexMeta::default();
                 sift_f2s3_cache_meta_shm_try(rel, &mut meta)?;
@@ -519,7 +523,7 @@ pub unsafe extern "C" fn sift_plan_cache_matches(
     rel: *mut HostRel,
     meta: *const CShmIndexMeta,
 ) -> bool {
-    let mut env: F2CacheEnv = unsafe { zeroed() };
+    let mut env: F2CacheEnv = FromZeros::new_zeroed();
     unsafe { sift_f2s3_cache_env(rel, &mut env) };
     let key = LocKey::of(env.locator);
     let m = unsafe { &*meta };
@@ -535,7 +539,7 @@ pub unsafe extern "C" fn sift_plan_cache_peek_route(
     key_bytes: *const u8,
     route: *mut CManifestRoute,
 ) -> bool {
-    let mut env: F2CacheEnv = unsafe { zeroed() };
+    let mut env: F2CacheEnv = FromZeros::new_zeroed();
     unsafe { sift_f2s3_cache_env(rel, &mut env) };
     let key = LocKey::of(env.locator);
     let Some(s) = CACHE.with(|c| c.borrow().by_loc.get(&key).copied()) else {
@@ -561,7 +565,7 @@ pub unsafe fn sift_plan_cache_nparts(
     version: u64,
     out: &mut CPlanPartStats,
 ) -> bool {
-    let mut env: F2CacheEnv = unsafe { zeroed() };
+    let mut env: F2CacheEnv = FromZeros::new_zeroed();
     unsafe { sift_f2s3_cache_env(rel, &mut env) };
     let key = LocKey::of(env.locator);
     let Some(s) = CACHE.with(|c| c.borrow().by_loc.get(&key).copied()) else {
@@ -615,7 +619,7 @@ pub unsafe extern "C" fn sift_plan_cache_get_meta(
         pg_rs_call_out(rel, ptr::null(), |out, eb| {
             run_ffi(eb, || {
                 let _ = ensure_cache_init()?;
-                let mut env: F2CacheEnv = zeroed();
+                let mut env: F2CacheEnv = FromZeros::new_zeroed();
                 sift_f2s3_cache_env(rel, &mut env);
                 let key = LocKey::of(env.locator);
                 let m = &*meta;
@@ -651,7 +655,7 @@ pub unsafe extern "C" fn sift_plan_cache_get(
     unsafe { sift_plan_cache_get_meta(rel, &meta, mcxt) }
 }
 pub unsafe extern "C" fn sift_plan_cache_get_plan(rel: *mut HostRel) -> *const CSiftPlanSnapshot {
-    let mut env: F2CacheEnv = unsafe { zeroed() };
+    let mut env: F2CacheEnv = FromZeros::new_zeroed();
     unsafe { sift_f2s3_cache_env(rel, &mut env) };
     if env.memo_cx.is_null() {
         let cur = unsafe { sift_f2s3_tail_mcxt_current() };

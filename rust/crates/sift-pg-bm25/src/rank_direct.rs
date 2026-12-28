@@ -1,8 +1,9 @@
 use crate::SiftCur;
 use crate::bitmap_api::{sift_cur_peek_gid, sift_cur_peek_pages, sift_seek_eq};
 use crate::caches_api::{
-    deadkeys_live_block_status, deadkeys_tighten_bound_status, sift_deadkeys_apply_bounds,
-    sift_deadkeys_clear, sift_deadkeys_has_bounds,
+    DeadkeysLiveBlockStatusArgs, DeadkeysTightenBoundStatusArgs, deadkeys_live_block_status,
+    deadkeys_tighten_bound_status, sift_deadkeys_apply_bounds, sift_deadkeys_clear,
+    sift_deadkeys_has_bounds,
 };
 use crate::consts::SIFT_KERN_PAD;
 use crate::dispatch::io::pg_block_tf_check_on;
@@ -196,37 +197,55 @@ pub(crate) unsafe fn rank_deadkeys_clear(
 ) -> bool {
     unsafe { sift_deadkeys_clear(seg, sb, b, (*res).as_mut_ptr()) }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct RankDeadkeysTightenArgs<'a0> {
+    pub(crate) seg: *mut CSiftSegment,
+    pub(crate) dc: *const CSiftDocChunk,
+    pub(crate) b: c_int,
+    pub(crate) post_off: u64,
+    pub(crate) k1: f32,
+    pub(crate) bf: f32,
+    pub(crate) field: c_int,
+    pub(crate) cur_bound: u8,
+    pub(crate) tm: &'a0 BlockMask,
+    pub(crate) tmc: *mut BlockMask,
+    pub(crate) tf: *const u8,
+    pub(crate) zero: *const u16,
+    pub(crate) need_tf: *mut bool,
+    pub(crate) out_bound: *mut u8,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn rank_deadkeys_tighten(
-    seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
-    b: c_int,
-    post_off: u64,
-    k1: f32,
-    bf: f32,
-    field: c_int,
-    cur_bound: u8,
-    tm: &BlockMask,
-    tmc: *mut BlockMask,
-    tf: *const u8,
-    zero: *const u16,
-    need_tf: *mut bool,
-    out_bound: *mut u8,
-    err: *mut SiftErrBuf,
+    RankDeadkeysTightenArgs {
+        seg,
+        dc,
+        b,
+        post_off,
+        k1,
+        bf,
+        field,
+        cur_bound,
+        tm,
+        tmc,
+        tf,
+        zero,
+        need_tf,
+        out_bound,
+        err,
+    }: RankDeadkeysTightenArgs<'_>,
 ) -> SiftStatus {
     let (mut live_pages, mut changed) = (0u32, false);
     unsafe {
         sift_pg_base::guard::write_opt(need_tf, false);
-        let st1 = deadkeys_live_block_status(
+        let st1 = deadkeys_live_block_status(DeadkeysLiveBlockStatusArgs {
             seg,
             dc,
             b,
-            (*tm).as_ptr(),
-            (*tmc).as_mut_ptr(),
-            &mut live_pages,
-            &mut changed,
-            err,
-        );
+            tm: (*tm).as_ptr(),
+            tmc: (*tmc).as_mut_ptr(),
+            live_pages: &mut live_pages,
+            changed_out: &mut changed,
+            eb: err,
+        });
         if st1 != SiftStatus::Ok || !changed {
             return st1;
         }
@@ -235,41 +254,41 @@ pub(crate) unsafe fn rank_deadkeys_tighten(
                 *need_tf = true;
                 return SiftStatus::Ok;
             }
-            return deadkeys_tighten_bound_status(
+            return deadkeys_tighten_bound_status(DeadkeysTightenBoundStatusArgs {
                 seg,
                 dc,
                 b,
-                post_off,
+                term_off: post_off,
                 k1,
-                bf,
-                field as u8,
+                bm_b: bf,
+                field: field as u8,
                 cur_bound,
-                (*tm).as_ptr(),
-                (*tmc).as_mut_ptr(),
-                0,
-                ptr::null(),
+                tm: (*tm).as_ptr(),
+                tmc: (*tmc).as_mut_ptr(),
+                live_pages: 0,
+                tf: ptr::null(),
                 zero,
                 out_bound,
-                err,
-            );
+                eb: err,
+            });
         }
-        deadkeys_tighten_bound_status(
+        deadkeys_tighten_bound_status(DeadkeysTightenBoundStatusArgs {
             seg,
             dc,
             b,
-            post_off,
+            term_off: post_off,
             k1,
-            bf,
-            field as u8,
+            bm_b: bf,
+            field: field as u8,
             cur_bound,
-            (*tm).as_ptr(),
-            (*tmc).as_mut_ptr(),
+            tm: (*tm).as_ptr(),
+            tmc: (*tmc).as_mut_ptr(),
             live_pages,
-            if live_pages != 0 { tf } else { ptr::null() },
+            tf: if live_pages != 0 { tf } else { ptr::null() },
             zero,
             out_bound,
-            err,
-        )
+            eb: err,
+        })
     }
 }
 #[inline]

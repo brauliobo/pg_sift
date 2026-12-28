@@ -419,7 +419,7 @@ pub fn sift_cgord_rows() -> u32 {
     #[cfg(feature = "testing")]
     {
         if sift_test_col_gorder_rows.load(core::sync::atomic::Ordering::Relaxed)
-            == SIFT_CGORD_ROWS as c_int
+            == SIFT_CGORD_ROWS as i32
         {
             return SIFT_CGORD_ROWS;
         }

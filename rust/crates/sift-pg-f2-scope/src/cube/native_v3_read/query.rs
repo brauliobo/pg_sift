@@ -1,26 +1,40 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
+#[derive(Debug)]
+pub struct SiftRsF2aV3DayrangeCubeArgs<'a0> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub key_ord: u32,
+    pub excl_mode: bool,
+    pub lo_day: i32,
+    pub hi_day: i32,
+    pub out: *mut SiftScopeCubeAccC,
+    pub ok_out: *mut bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    key_ord: u32,
-    excl_mode: bool,
-    lo_day: i32,
-    hi_day: i32,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aV3DayrangeCubeArgs {
+        m,
+        key_ord,
+        excl_mode,
+        lo_day,
+        hi_day,
+        out,
+        ok_out,
+        err,
+    }: SiftRsF2aV3DayrangeCubeArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        match v3_days_scan(
+        match v3_days_scan(crate::cube::native_v3_read::V3DaysScanArgs {
             m,
             key_ord,
             excl_mode,
             lo_day,
             hi_day,
-            out,
-            ptr::null_mut(),
-            ptr::null_mut(),
+            single_out: out,
+            day_arr: ptr::null_mut(),
+            has_arr: ptr::null_mut(),
             err,
-        ) {
+        }) {
             Ok(ok) => {
                 *ok_out = ok;
                 SiftStatus::Ok
@@ -29,29 +43,43 @@ pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aV3DaysCubesArgs<'a0, 'a1> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub key_ord: u32,
+    pub excl_mode: bool,
+    pub lo_day: i32,
+    pub hi_day: i32,
+    pub day: *mut SiftScopeCubeAccC,
+    pub has: *mut bool,
+    pub ok_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_v3_days_cubes(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    key_ord: u32,
-    excl_mode: bool,
-    lo_day: i32,
-    hi_day: i32,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aV3DaysCubesArgs {
+        m,
+        key_ord,
+        excl_mode,
+        lo_day,
+        hi_day,
+        day,
+        has,
+        ok_out,
+        err,
+    }: SiftRsF2aV3DaysCubesArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
-        match v3_days_scan(
+        match v3_days_scan(crate::cube::native_v3_read::V3DaysScanArgs {
             m,
             key_ord,
             excl_mode,
             lo_day,
             hi_day,
-            ptr::null_mut(),
-            day,
-            has,
+            single_out: ptr::null_mut(),
+            day_arr: day,
+            has_arr: has,
             err,
-        ) {
+        }) {
             Ok(ok) => {
                 *ok_out = ok;
                 SiftStatus::Ok
@@ -125,9 +153,9 @@ unsafe fn with_v3_excl_months(
     body: impl FnOnce(&mut SiftScopeMonthTableC) -> SiftStatus,
 ) -> Result<SiftStatus, SiftStatus> {
     unsafe {
-        let mut months = core::mem::MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-        sift_smonth_init(months.as_mut_ptr());
-        let months = months.assume_init_mut();
+        let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
+        sift_smonth_init(&raw mut months);
+        let months = &mut months;
         let ok = match v3_fold_excl_blobs(
             m,
             key_ord,
@@ -278,15 +306,28 @@ pub unsafe fn sift_rs_f2a_v3_excl_months(
         .unwrap_or_else(|st| st)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aV3ContribSpanArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub ord: u32,
+    pub blob_sec: &'a0 mut *const crate::cube::abi::SiftScopeSectionC,
+    pub dir_off: &'a1 mut u64,
+    pub is_v3: &'a2 mut bool,
+    pub lo: &'a3 mut u32,
+    pub hi: &'a4 mut u32,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_v3_contrib_span(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    ord: u32,
-    blob_sec: &mut *const crate::cube::abi::SiftScopeSectionC,
-    dir_off: &mut u64,
-    is_v3: &mut bool,
-    lo: &mut u32,
-    hi: &mut u32,
-    err: *mut SiftErrBuf,
+    SiftRsF2aV3ContribSpanArgs {
+        m,
+        ord,
+        blob_sec,
+        dir_off,
+        is_v3,
+        lo,
+        hi,
+        err,
+    }: SiftRsF2aV3ContribSpanArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *lo = 0;
@@ -324,15 +365,28 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
     }
 }
 pub(crate) use self::sift_rs_f2a_v3_contrib_span as v3_contrib_span_inner;
+#[derive(Debug)]
+pub struct SiftRsF2aV3ContribEntryAtArgs<'a0, 'a1, 'a2> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub is_v3: bool,
+    pub dir_off: u64,
+    pub idx: u32,
+    pub part_id: &'a0 mut u64,
+    pub cube_off: &'a1 mut u64,
+    pub cube_len: &'a2 mut u32,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    is_v3: bool,
-    dir_off: u64,
-    idx: u32,
-    part_id: &mut u64,
-    cube_off: &mut u64,
-    cube_len: &mut u32,
-    err: *mut SiftErrBuf,
+    SiftRsF2aV3ContribEntryAtArgs {
+        m,
+        is_v3,
+        dir_off,
+        idx,
+        part_id,
+        cube_off,
+        cube_len,
+        err,
+    }: SiftRsF2aV3ContribEntryAtArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let info = query_v3_info(m);

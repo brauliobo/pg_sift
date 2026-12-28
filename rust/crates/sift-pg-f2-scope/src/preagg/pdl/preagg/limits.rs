@@ -1,4 +1,5 @@
 use crate::preagg::pdl::preagg::*;
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_host_with_stage_guard(
     index: *mut sift_abi::HostRel,
     target: *mut sift_abi::HostBuildGuard,
@@ -117,7 +118,7 @@ pub(crate) unsafe fn sift_preagg_host_unseen_rows(
 ) -> c_int {
     pg_call_val(|| {
         let a = sift_pdl_pg_vis_inserted(o.cast_mut(), unseen.cast(), u64::from(cap))?;
-        Ok(a as c_int)
+        Ok(a as i32)
     })
 }
 pub(crate) fn sift_preagg_host_pending_mask_visit() {
@@ -227,7 +228,7 @@ pub(crate) unsafe fn sift_host_preagg_stamp_part(
     out: *mut SiftDerivedListPart,
 ) {
     unsafe {
-        let mut dlp = core::mem::zeroed::<SiftDerivedListPart>();
+        let mut dlp = <SiftDerivedListPart as FromZeros>::new_zeroed();
         dlp.source = index.cast();
         dlp.hdr = *hdr;
         dlp.where_str = where_str.cast_mut();

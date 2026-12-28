@@ -22,6 +22,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
     node: *mut c_void,
     _estate: *mut c_void,
@@ -57,9 +58,9 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
                 attnos,
                 quals: quals.cast(),
                 cx: ptr::null_mut(),
-                src: core::mem::zeroed(),
+                src: FromZeros::new_zeroed(),
                 tourn: ptr::null_mut(),
-                win_batch: core::mem::zeroed(),
+                win_batch: FromZeros::new_zeroed(),
                 resources: ptr::null_mut(),
                 sort_src: ptr::null_mut(),
                 sort_in: ptr::null_mut(),

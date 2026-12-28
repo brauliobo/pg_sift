@@ -3,10 +3,11 @@ use super::{map_add_req_leaf_rs, map_select_in_pred_rs};
 use crate::common::{err_failed, host_alloc_in};
 use crate::consts::{SAGG_J_SEMI_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM};
 pub(crate) use crate::leaf::ops::{
-    sift_pg_map_base_type, sift_pg_map_close_owned_pgexpr, sift_pg_map_host_schema,
-    sift_pg_map_list_nth, sift_pg_map_month_expr_derive, sift_pg_map_month_expr_jexpr,
-    sift_pg_map_month_invariant_derive, sift_pg_map_notnull_elem_var, sift_pg_map_on_const_true,
-    sift_pg_map_pgexpr_of, sift_pg_map_pgexpr_vars, sift_pg_map_var_attno,
+    SiftPgMapMonthExprJexprArgs, sift_pg_map_base_type, sift_pg_map_close_owned_pgexpr,
+    sift_pg_map_host_schema, sift_pg_map_list_nth, sift_pg_map_month_expr_derive,
+    sift_pg_map_month_expr_jexpr, sift_pg_map_month_invariant_derive, sift_pg_map_notnull_elem_var,
+    sift_pg_map_on_const_true, sift_pg_map_pgexpr_of, sift_pg_map_pgexpr_vars,
+    sift_pg_map_var_attno,
 };
 use crate::map::abi::{CMapDimCtx, CMapPreagg, CMapUnRun, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_PAY};
 use crate::map::kmap::{
@@ -14,7 +15,7 @@ use crate::map::kmap::{
     sift_agg_map_ldim_distinct_ok,
 };
 use crate::map_helpers::map_key_bin;
-use crate::preagg::dist::verify::sift_agg_preagg_dim_filter_ok;
+use crate::preagg::dist::verify::{SiftAggPreaggDimFilterOkArgs, sift_agg_preagg_dim_filter_ok};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{
@@ -145,7 +146,7 @@ fn dim_kdim_ok(u: &CMapUnRun, d: usize, kdim_out: &mut c_int) -> bool {
         } else if !kdim_key_ok(u, xd, dim, d, 1, &mut e1) || e0 == e1 {
             return false;
         }
-        *kdim_out = d as c_int;
+        *kdim_out = d as i32;
         true
     }
 }
@@ -177,7 +178,7 @@ unsafe fn dim_ok(
             return false;
         }
         if !(*m).list_ext.is_null()
-            && d as c_int == (*(*m).list_ext).mapping_entity_dim
+            && d as i32 == (*(*m).list_ext).mapping_entity_dim
             && xd.mode == SAGG_J_INNER_EQUI
             && dim.shape.nkeys == 0
             && dim.nrows == 1
@@ -208,27 +209,27 @@ unsafe fn dim_ok(
             if *ldim_out >= 0 {
                 return false;
             }
-            *ldim_out = d as c_int;
+            *ldim_out = d as i32;
             return true;
         }
         if xd.npay != 0 || !(dim.unique_keys || dim.shape.mode == SAGG_J_SEMI_EQUI) {
             return false;
         }
-        if !sift_agg_preagg_dim_filter_ok(
-            dim_p,
-            p.fslot[d].as_ptr(),
+        if !sift_agg_preagg_dim_filter_ok(SiftAggPreaggDimFilterOkArgs {
+            dim: dim_p,
+            fslots: p.fslot[d].as_ptr(),
             slot,
-            uc.leaf,
-            u.ps.pred,
-            u.ps.npred,
-            false,
-            (*m).fdims.as_mut_ptr().cast(),
-            &mut (*m).nfdims,
-        ) {
+            raw_leaf: uc.leaf,
+            preds: u.ps.pred,
+            npred: u.ps.npred,
+            allow_eq: false,
+            fdims: (*m).fdims.as_mut_ptr().cast(),
+            nfdims: &mut (*m).nfdims,
+        }) {
             return false;
         }
         if *mdim_out < 0 {
-            *mdim_out = d as c_int;
+            *mdim_out = d as i32;
         }
         true
     }
@@ -259,7 +260,7 @@ unsafe fn init_dim_vecs(
         let x = &*u.x;
         let npay = x.dim[dim_idx as usize]
             .npay
-            .clamp(0, SIFT_STAR_MAX_PAY as c_int) as usize;
+            .clamp(0, SIFT_STAR_MAX_PAY as i32) as usize;
         for p in 0..npay {
             if ((pay_used >> p) & 1) == 0 {
                 continue;
@@ -267,7 +268,7 @@ unsafe fn init_dim_vecs(
             let ps = sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_pipe_dim_slot(
                 u.pipe.cast(),
                 dim_idx,
-                p as c_int,
+                p as i32,
             ) as usize;
             let vt = *(*u.pipe).r#type.add(ps);
             let width = sift_pg_agg_exec::gather::sift_gather_width(vt);
@@ -348,7 +349,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
         mr.dim_ctx.month_iv_pay = -1;
         let ndims = (*u.x).ndims.max(0) as usize;
         for d in 0..ndims {
-            if !mr.list_ext.is_null() && d as c_int == (*mr.list_ext).dead_left_dim {
+            if !mr.list_ext.is_null() && d as i32 == (*mr.list_ext).dead_left_dim {
                 continue;
             }
             let (mut ldim, mut kdim) = (mr.dim_ctx.ldim, mr.dim_ctx.kdim);
@@ -368,9 +369,9 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             }
             for k in 0..(xd.nkeys.max(0) as usize) {
                 if xd.fsrc[k] == SAGG_SRC_ELEM {
-                    mr.dim_ctx.kdim_elem_key = k as c_int;
+                    mr.dim_ctx.kdim_elem_key = k as i32;
                 } else {
-                    mr.dim_ctx.kdim_attr_key = k as c_int;
+                    mr.dim_ctx.kdim_attr_key = k as i32;
                 }
             }
             if mr.dim_ctx.kdim_attr_key >= 0 {
@@ -385,15 +386,15 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                 mr.dim_ctx.kdim_req = req;
             }
         }
-        let nkeys = spec.nkeys.clamp(0, SIFT_AGG_MAX_KEYS as c_int) as usize;
+        let nkeys = spec.nkeys.clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize;
         for (i, k) in sift_pg_base::guard::opt_slice(spec.key, nkeys)
             .iter()
             .enumerate()
         {
-            let bin = map_key_bin(&*mr.spec, i as c_int);
+            let bin = map_key_bin(&*mr.spec, i as i32);
             if !bin.is_null() {
                 let ks = *(*u.pipe).key_slot.add(i) as usize;
-                mr.month_key_idx = i as c_int;
+                mr.month_key_idx = i as i32;
                 mr.month_leaf = (*u.cols.add(ks)).leaf;
                 mr.cal_stride = (*bin).stride_us;
                 mr.cal_typid = k.typid;
@@ -421,7 +422,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                     }
                     set_map_shifted_month(
                         mr,
-                        i as c_int,
+                        i as i32,
                         (*u.cols.add(dslot as usize)).leaf,
                         iv_pay,
                         const_iv,
@@ -443,16 +444,16 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             }
             if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == SIFT_AGG_JOINED_DIM {
                 let mut date_rcol: c_int = -1;
-                let matched = sift_pg_map_month_expr_jexpr(
-                    mr.spec,
-                    k.slot,
-                    mr.range_dim,
-                    &mut mr.dim_ctx.month_unit,
-                    &mut date_rcol,
-                    &mut iv_pay,
-                    const_iv.as_mut_ptr(),
+                let matched = sift_pg_map_month_expr_jexpr(SiftPgMapMonthExprJexprArgs {
+                    spec: mr.spec,
+                    jslot: k.slot,
+                    rdim: mr.range_dim,
+                    u: &mut mr.dim_ctx.month_unit,
+                    rc: &mut date_rcol,
+                    ivp: &mut iv_pay,
+                    civ: const_iv.as_mut_ptr(),
                     err,
-                );
+                });
                 return_on_error!(err, false);
                 if matched {
                     let dslot = (*u.pipe).rslot[date_rcol as usize];
@@ -461,7 +462,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                     }
                     set_map_shifted_month(
                         mr,
-                        i as c_int,
+                        i as i32,
                         (*u.cols.add(dslot as usize)).leaf,
                         iv_pay,
                         const_iv,
@@ -508,7 +509,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
         {
             if k.derive == 0
                 && k.src == SAGG_SRC_ATTR
-                && !sift_pg_map_cells_month_key_ok(mr.spec, i as c_int)
+                && !sift_pg_map_cells_month_key_ok(mr.spec, i as i32)
                 && !add_attr_slot_ex(&mut *m, *(*u.pipe).key_slot.add(i), k.typid, false)
             {
                 return false;
@@ -596,7 +597,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             let npay = (*u.x).dim[mr.dim_ctx.kdim as usize].npay;
             for k in sift_pg_base::guard::opt_slice(spec.key, nkeys) {
                 if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == mr.dim_ctx.kdim {
-                    if k.slot < 0 || k.slot >= SIFT_STAR_MAX_PAY as c_int || k.slot >= npay {
+                    if k.slot < 0 || k.slot >= SIFT_STAR_MAX_PAY as i32 || k.slot >= npay {
                         return false;
                     }
                     mr.dim_ctx.kdim_pay_used |= 1u32 << (k.slot as u32);
@@ -619,13 +620,13 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
 pub(crate) unsafe fn map_dim_close_rs(m: *mut CMapPreagg) {
     unsafe {
         let dc = &mut (*m).dim_ctx;
-        for j in 0..(dc.njexpr.clamp(0, SIFT_AGG_MAX_KEYS as c_int) as usize) {
+        for j in 0..(dc.njexpr.clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize) {
             if dc.jexpr[j].owned && !dc.jexpr[j].pg.is_null() {
                 sift_pg_map_close_owned_pgexpr(dc.jexpr[j].pg);
                 dc.jexpr[j].pg = ptr::null_mut();
             }
         }
-        for j in 0..(dc.nresid.clamp(0, SIFT_AGG_MAX_KEYS as c_int) as usize) {
+        for j in 0..(dc.nresid.clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize) {
             if dc.resid[j].owned && !dc.resid[j].pg.is_null() {
                 sift_pg_map_close_owned_pgexpr(dc.resid[j].pg);
                 dc.resid[j].pg = ptr::null_mut();

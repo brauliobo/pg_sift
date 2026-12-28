@@ -549,21 +549,37 @@ pub fn eval_widen_l0_bounds(
     Some((next, in_place))
 }
 
+#[derive(Debug)]
+pub struct CanCommitHeadsInPlaceArgs<'a0> {
+    pub tail_backed: bool,
+    pub tail_blk: u32,
+    pub tail_ver: u16,
+    pub entry_flags: u32,
+    pub format_minor: u16,
+    pub compat_flags: u64,
+    pub set_l0_bounds: bool,
+    pub has_other_edits: bool,
+    pub eff_l0: u32,
+    pub eff_pd: u32,
+    pub set_cd: bool,
+    pub eff_cd: &'a0 SiftColDeltaAnchor,
+}
 /// Evaluates whether `sift_part_tail_commit_heads` can take the in-place `PartTail` fast path.
-#[allow(clippy::too_many_arguments)]
 pub fn can_commit_heads_in_place(
-    tail_backed: bool,
-    tail_blk: u32,
-    tail_ver: u16,
-    entry_flags: u32,
-    format_minor: u16,
-    compat_flags: u64,
-    set_l0_bounds: bool,
-    has_other_edits: bool,
-    eff_l0: u32,
-    eff_pd: u32,
-    set_cd: bool,
-    eff_cd: &SiftColDeltaAnchor,
+    CanCommitHeadsInPlaceArgs {
+        tail_backed,
+        tail_blk,
+        tail_ver,
+        entry_flags,
+        format_minor,
+        compat_flags,
+        set_l0_bounds,
+        has_other_edits,
+        eff_l0,
+        eff_pd,
+        set_cd,
+        eff_cd,
+    }: CanCommitHeadsInPlaceArgs<'_>,
 ) -> bool {
     if !tail_backed || tail_blk == INVALID_BLK || has_other_edits {
         return false;
@@ -614,25 +630,46 @@ pub struct TailEditPlan {
     pub set_ptal_v2: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct PlanTailEditArgs<'a0> {
+    pub ent: &'a0 SiftPartitionEntry,
+    pub view: PartTailView,
+    pub meta_format_minor: u16,
+    pub meta_compat_flags: u64,
+    pub set_l0_slab: bool,
+    pub new_l0_blk: u32,
+    pub new_l0_pages: u32,
+    pub new_l0_rows: u64,
+    pub set_l0_bounds: bool,
+    pub new_l0_bounds: SiftL0Bounds,
+    pub set_pend_del: bool,
+    pub new_pd_blk: u32,
+    pub new_pd_pages: u32,
+    pub new_pd_recs: u64,
+    pub set_col_delta: bool,
+    pub new_col_delta: SiftColDeltaAnchor,
+    pub tail_gen: u64,
+}
 pub fn plan_tail_edit(
-    ent: &SiftPartitionEntry,
-    mut view: PartTailView,
-    meta_format_minor: u16,
-    meta_compat_flags: u64,
-    set_l0_slab: bool,
-    new_l0_blk: u32,
-    new_l0_pages: u32,
-    new_l0_rows: u64,
-    set_l0_bounds: bool,
-    new_l0_bounds: SiftL0Bounds,
-    set_pend_del: bool,
-    new_pd_blk: u32,
-    new_pd_pages: u32,
-    new_pd_recs: u64,
-    set_col_delta: bool,
-    new_col_delta: SiftColDeltaAnchor,
-    tail_gen: u64,
+    PlanTailEditArgs {
+        ent,
+        mut view,
+        meta_format_minor,
+        meta_compat_flags,
+        set_l0_slab,
+        new_l0_blk,
+        new_l0_pages,
+        new_l0_rows,
+        set_l0_bounds,
+        new_l0_bounds,
+        set_pend_del,
+        new_pd_blk,
+        new_pd_pages,
+        new_pd_recs,
+        set_col_delta,
+        new_col_delta,
+        tail_gen,
+    }: PlanTailEditArgs<'_>,
 ) -> Result<TailEditPlan, SiftError> {
     let mut new_min_xid = 0u64;
     let mut set_cd_dir = false;
@@ -722,18 +759,32 @@ pub fn plan_tail_edit(
     })
 }
 
+#[derive(Debug)]
+pub struct EvalFastAddPathArgs<'a0, 'a1> {
+    pub f21: bool,
+    pub ent: &'a0 SiftPartitionEntry,
+    pub relist: bool,
+    pub ndrop: usize,
+    pub nupdate: usize,
+    pub add_parts: &'a1 [SiftPartDesc],
+    pub key_order_change_gen: u64,
+    pub has_new_anchor: bool,
+    pub prev_depth: u16,
+}
 /// Evaluates whether an ADD-only edit qualifies for the Format 2.1 O(1) delta fast path
 /// (`edit_parts` in `part_edit.c`), validating all added parts.
 pub fn eval_fast_add_path(
-    f21: bool,
-    ent: &SiftPartitionEntry,
-    relist: bool,
-    ndrop: usize,
-    nupdate: usize,
-    add_parts: &[SiftPartDesc],
-    key_order_change_gen: u64,
-    has_new_anchor: bool,
-    prev_depth: u16,
+    EvalFastAddPathArgs {
+        f21,
+        ent,
+        relist,
+        ndrop,
+        nupdate,
+        add_parts,
+        key_order_change_gen,
+        has_new_anchor,
+        prev_depth,
+    }: EvalFastAddPathArgs<'_, '_>,
 ) -> Result<Option<u64>, SiftError> {
     for p in add_parts {
         if (p.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {

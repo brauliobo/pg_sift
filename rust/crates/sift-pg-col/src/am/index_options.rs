@@ -36,6 +36,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLT_OTHER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::codec_policy::sift_cc_policy_validate_list;
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
@@ -150,8 +151,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
         1 => e = unsafe { sift_cc_policy_validate_list(v) },
         2 => e = unsafe { sift_cset_keys_syntax(v) },
         3 => {
-            let mut decl =
-                unsafe { core::mem::MaybeUninit::<SiftPreaggDecl>::zeroed().assume_init() };
+            let mut decl = <SiftPreaggDecl as FromZeros>::new_zeroed();
             let mut off = false;
             if !unsafe { sift_preagg_decl_parse(v, ptr::null(), false, &mut decl, &mut off) }
                 .is_null()
@@ -186,8 +186,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
         }
         14 => {
             let mut cols =
-                [unsafe { core::mem::MaybeUninit::<CSiftKllSpecCol>::zeroed().assume_init() };
-                    2 * SIFT_KLL_COLUMNS_PER_PART];
+                [<CSiftKllSpecCol as FromZeros>::new_zeroed(); 2 * SIFT_KLL_COLUMNS_PER_PART];
             let mut n = 0u32;
             let pe = unsafe {
                 sift_kll_spec_parse(
@@ -238,8 +237,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
         }
         16 => e = unsafe { sift_epoch_parse(v, ptr::null_mut(), ptr::null_mut()) },
         17 => {
-            let mut decl =
-                unsafe { core::mem::MaybeUninit::<SiftPreaggDecl>::zeroed().assume_init() };
+            let mut decl = <SiftPreaggDecl as FromZeros>::new_zeroed();
             e = unsafe { sift_preagg_buckets_parse(v, ptr::null(), false, &mut decl) };
         }
         18 | 19 => e = unsafe { sift_cpoint_syntax(v) },
@@ -352,9 +350,9 @@ pub unsafe fn sift_r3_opt_read_fields(
     track_str: &mut *mut c_char,
 ) {
     let option_fields = unsafe { access::sift_cm_option_fields(o) };
-    *compact_l0 = option_fields.threshold as c_int;
+    *compact_l0 = option_fields.threshold as i32;
     *dead_sf = option_fields.scale;
-    *superunit = option_fields.superunit as c_int;
+    *superunit = option_fields.superunit as i32;
     *key_order_str = option_fields.order.cast();
     *track_str = option_fields.changes.cast();
 }
@@ -369,7 +367,7 @@ pub unsafe fn sift_r3_opt_untransform_try(
     let st = unsafe { access::sift_cm_option_pairs(datum as u64, &mut c_p0, &mut c_i1, err) };
     if st == SiftStatus::Ok {
         *out_pairs = c_p0.cast();
-        *out_n = c_i1 as c_int;
+        *out_n = c_i1 as i32;
     }
     st
 }

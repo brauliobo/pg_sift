@@ -1,5 +1,6 @@
 use super::consts::SIFT_PAGEMASK_WORDS;
 use super::consts_shared::SIFT_SR_PINS;
+use crate::zero::FromZeros;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -43,6 +44,7 @@ pub struct CErrCtx {
     pub what: *const c_char,
     pub name: [c_char; SIFT_ERRCTX_NAME_LEN],
 }
+crate::from_zeros!(CErrCtx);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CExplainLine {
@@ -51,6 +53,7 @@ pub struct CExplainLine {
     pub buf: CStringInfoData,
     pub open: bool,
 }
+crate::from_zeros!(CExplainLine);
 /// Per-superblock page and lossy bitmasks (`src/core/filter.h` `SiftFilterSB`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -135,6 +138,7 @@ pub struct CSiftMaintInputs {
     pub _pad: c_int,
     pub bytes: u64,
 }
+crate::from_zeros!(CSiftMaintInputs);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMemTracker {
@@ -155,6 +159,7 @@ pub struct CMemTracker {
     pub parent: *mut CMemTracker,
     pub base: usize,
 }
+crate::from_zeros!(CMemTracker);
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CMetaPeek {
@@ -282,6 +287,7 @@ pub struct CFreeStats {
     pub reusable: i64,
     pub largest: i64,
 }
+crate::from_zeros!(CFreeStats);
 const _: () = assert!(core::mem::size_of::<CFreeStats>() == 40);
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -536,6 +542,7 @@ pub struct CApiSpace {
     pub maint_failures: u32,
     pub last_maint_at: i64,
 }
+crate::from_zeros!(CApiSpace);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeyMap {
@@ -562,6 +569,6 @@ pub struct CSiftCDictHead {
 }
 impl Default for CApiSpace {
     fn default() -> Self {
-        unsafe { core::mem::zeroed() }
+        FromZeros::new_zeroed()
     }
 }

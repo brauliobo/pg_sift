@@ -237,7 +237,7 @@ pub(crate) fn dead_share_get_impl(
         && ds.sub == sub
     {
         *out_keys = ds.keys.as_ptr();
-        *out_n = ds.keys.len() as c_int;
+        *out_n = ds.keys.len() as i32;
         return true;
     }
     false

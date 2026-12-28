@@ -16,11 +16,11 @@ use crate::f2::cube::extrema::{
     shape_bin_ord,
 };
 use crate::f2::cube::opt_stream::{
-    opt_stream_append_inner, opt_stream_read_frame_inner, put_dim_sparse_vec, put_dset_frame_vec,
-    put_group_frame_vec, put_one_dset_vec, sift_opt_dset_present_mask, sift_opt_get_dim_head,
-    sift_opt_get_dim_meas_tail, sift_opt_get_dim_sparse, sift_opt_get_dset_frame,
-    sift_opt_get_extrema, sift_opt_get_group_frame, sift_opt_get_one_dset,
-    sift_opt_group_present_mask,
+    OptStreamReadFrameInnerArgs, opt_stream_append_inner, opt_stream_read_frame_inner,
+    put_dim_sparse_vec, put_dset_frame_vec, put_group_frame_vec, put_one_dset_vec,
+    sift_opt_dset_present_mask, sift_opt_get_dim_head, sift_opt_get_dim_meas_tail,
+    sift_opt_get_dim_sparse, sift_opt_get_dset_frame, sift_opt_get_extrema,
+    sift_opt_get_group_frame, sift_opt_get_one_dset, sift_opt_group_present_mask,
 };
 use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2, SIFT_EXT_WIRE_TOP2_FULL,
@@ -232,16 +232,16 @@ fn put_payload(
             continue;
         }
         let l = leaf_at(a, m);
-        sift_f2_cube::wire::encode_leaf_body(
+        sift_f2_cube::wire::encode_leaf_body(sift_f2_cube::wire::EncodeLeafBodyArgs {
             out,
-            l.zflags,
-            l.nnull,
-            l.min,
-            l.max,
-            i128_from_a8(l.sum),
-            l.sum_f,
-            &l.bin_n,
-        );
+            zflags: l.zflags,
+            nnull: l.nnull,
+            min: l.min,
+            max: l.max,
+            sum: i128_from_a8(l.sum),
+            sum_f: l.sum_f,
+            bin_n: &l.bin_n,
+        });
     }
     if (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0 {
         put_leaf_ext_counts(out, a);

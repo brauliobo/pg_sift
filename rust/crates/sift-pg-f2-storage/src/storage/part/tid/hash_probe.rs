@@ -103,19 +103,32 @@ pub unsafe fn sift_rs_tid_hash_find(
         TID_HASH_LOOKUPS.fetch_add(1, Ordering::Relaxed);
         TID_HASH_GRANULES.fetch_add(k as u64, Ordering::Relaxed);
         *hits_out = hits;
-        *n_out = k as c_int;
+        *n_out = k as i32;
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTidHashProbeArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub dir: *const CGranuleDesc,
+    pub nrows: u64,
+    pub tid: u64,
+    pub probe: *mut CTidHashProbe,
+    pub match_fn: CTidHashMatchFn,
+    pub arg: *mut c_void,
+}
 pub unsafe fn sift_rs_tid_hash_probe(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
-    nrows: u64,
-    tid: u64,
-    probe: *mut CTidHashProbe,
-    match_fn: CTidHashMatchFn,
-    arg: *mut c_void,
+    SiftRsTidHashProbeArgs {
+        rel,
+        part,
+        dir,
+        nrows,
+        tid,
+        probe,
+        match_fn,
+        arg,
+    }: SiftRsTidHashProbeArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut hits = ptr::null_mut();
@@ -262,7 +275,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
         for k in 0..cnt {
             *out.add(k) = (entries[lo + k] & GRANULE_MASK) as u32;
         }
-        *n_out = cnt as c_int;
+        *n_out = cnt as i32;
         *gids_out = out;
         *found_out = true;
         Ok(())

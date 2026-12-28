@@ -28,6 +28,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 const KG_ROWS_MIN: u32 = 1024;
 #[inline]
 pub(crate) const fn super_x(merged: usize, extra: usize, rollup: bool, sets: u32) -> u64 {
@@ -345,7 +346,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
         );
         let mut mask = 0u32;
         if days.len > 0 {
-            let mut h: SiftCHistC = core::mem::zeroed();
+            let mut h: SiftCHistC = FromZeros::new_zeroed();
             let decoded = sift_cpagg_decode(
                 w.schema,
                 opt_slice(days.data.cast(), (days.len as u32) as usize),
@@ -412,7 +413,7 @@ fn kg_extra(
     rollup: &mut StringInfoDataC,
 ) {
     unsafe {
-        let mut h: SiftCHistC = core::mem::zeroed();
+        let mut h: SiftCHistC = FromZeros::new_zeroed();
         let cur = sift_r3_mcxt_current();
         if merged.len > 0 {
             let ok = sift_cpagg_decode(
@@ -454,15 +455,27 @@ fn kg_extra(
         );
     }
 }
-fn kg_push(
-    g: &mut KeyGroups,
+struct KgPushArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    g: &'a0 mut KeyGroups,
     first: u32,
     n: u32,
-    merged: &StringInfoDataC,
-    extra: &StringInfoDataC,
-    sets: &StringInfoDataC,
+    merged: &'a1 StringInfoDataC,
+    extra: &'a2 StringInfoDataC,
+    sets: &'a3 StringInfoDataC,
     setmask: u32,
-    rollup: &StringInfoDataC,
+    rollup: &'a4 StringInfoDataC,
+}
+fn kg_push(
+    KgPushArgs {
+        g,
+        first,
+        n,
+        merged,
+        extra,
+        sets,
+        setmask,
+        rollup,
+    }: KgPushArgs<'_, '_, '_, '_, '_>,
 ) {
     unsafe {
         if g.ng == g.cap {
@@ -526,15 +539,31 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     kg_extra(w, &g, &merged, &mut extra, &mut rollup);
                     let setmask = kg_sets(w, &g, &mut sets)?;
                     let (g_first, g_nunits) = (g.first, g.nunits);
-                    kg_push(
-                        &mut g, g_first, g_nunits, &merged, &extra, &sets, setmask, &rollup,
-                    );
+                    kg_push(KgPushArgs {
+                        g: &mut g,
+                        first: g_first,
+                        n: g_nunits,
+                        merged: &merged,
+                        extra: &extra,
+                        sets: &sets,
+                        setmask,
+                        rollup: &rollup,
+                    });
                     let (fan, mut at) = (u32::from(w.pagg.super_fan), 0u32);
                     while g_nunits > fan && at + SIFT_SUPER_MIN_FAN <= g_nunits {
                         let n = fan.min(g_nunits - at);
                         si_reset((&raw mut merged).cast());
                         kg_merged(w, g_first + at, n, &mut merged);
-                        kg_push(&mut g, g_first + at, n, &merged, &none, &none, 0, &none);
+                        kg_push(KgPushArgs {
+                            g: &mut g,
+                            first: g_first + at,
+                            n,
+                            merged: &merged,
+                            extra: &none,
+                            sets: &none,
+                            setmask: 0,
+                            rollup: &none,
+                        });
                         at += fan;
                     }
                     Ok(())

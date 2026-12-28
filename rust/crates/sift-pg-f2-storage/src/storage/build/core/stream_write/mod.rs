@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 mod exports;
 pub use self::exports::{
     sift_r3_part_stream_begin, sift_r3_part_stream_free, sift_r3_part_stream_push_cursor_row,
@@ -34,9 +35,10 @@ use crate::f2::storage::build::core::{
     SIFT_AUX_KLL_FULL_ROWS, SIFT_AUX_KLL_MIN_ROWS, SIFT_AUX_KLL_SMALL_K, SIFT_AUX_SKIP_MIN_ROWS,
     SIFT_F2_FMT_2_4, SIFT_KLL_COLS_SIZE, SIFT_MAX_PART_LEVEL, SIFT_PARTHDR_VERSION_2_3,
     SIFT_POINT_MIN_ROWS, SIFT_PREAGG_PLAN_SIZE, SIFT_SKIP_DECL_TRIGRAM, SIFT_SKIP_NKINDS,
-    SIFT_TIER_COLD_L2, SIFT_TRIGRAM_SATURATE, SKIP_TAB_N, STREAM_KEEP_BUF_BYTES, col_in_set_promo,
-    f2rel_spec, f2rel_time_unit0, shared_codecs_cdict, shared_codecs_fsst, shared_dict_count,
-    shared_dicts, shared_has_preagg_plan, shared_int_card, shared_preagg_plan, shared_promos,
+    SIFT_TIER_COLD_L2, SIFT_TRIGRAM_SATURATE, SKIP_TAB_N, STREAM_KEEP_BUF_BYTES,
+    SiftR3BsGranuleSummarizeTryArgs, SiftR3BsPreaggAddGranuleTryArgs, col_in_set_promo, f2rel_spec,
+    f2rel_time_unit0, shared_codecs_cdict, shared_codecs_fsst, shared_dict_count, shared_dicts,
+    shared_has_preagg_plan, shared_int_card, shared_preagg_plan, shared_promos,
     sift_r3_bs_agg_totals_begin_try, sift_r3_bs_allocset_create_try, sift_r3_bs_bulk_end_try,
     sift_r3_bs_bulk_run_abort, sift_r3_bs_col_stats_begin_try, sift_r3_bs_cursor_emit_try,
     sift_r3_bs_daymask_add_try, sift_r3_bs_daymask_begin_try, sift_r3_bs_derived_abort,
@@ -84,7 +86,7 @@ fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
                 let g = parent as usize;
                 let e0 = *(*cur.cols.add(g)).estart.add(r) as usize;
                 let e1 = *(*cur.cols.add(g)).estart.add(r + 1) as usize;
-                if *spec.kinds.add(c) == SIFT_CELL_STR as c_int && !cv.all_null {
+                if *spec.kinds.add(c) == SIFT_CELL_STR as i32 && !cv.all_null {
                     for j in e0..e1 {
                         if cv.isnull.is_null() || !*cv.isnull.add(j) {
                             bytes += *cv.slen.add(j) as u64;
@@ -97,7 +99,7 @@ fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
                     }
                 }
             } else {
-                if *spec.kinds.add(c) == SIFT_CELL_STR as c_int
+                if *spec.kinds.add(c) == SIFT_CELL_STR as i32
                     && !cv.all_null
                     && (cv.isnull.is_null() || !*cv.isnull.add(r))
                 {
@@ -239,7 +241,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 ))?;
             }
             ensure_gran_arrays_impl(w, g)?;
-            let mut rows0: CRows = core::mem::zeroed();
+            let mut rows0: CRows = FromZeros::new_zeroed();
             sift_r3_bs_rowbuf_rows_try(rb, *w.gcols(), spec, &mut rows0)?;
             let sh = *w.shared();
             for c in 0..nc as usize {
@@ -360,7 +362,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                             (*w.chunk_bodies()).add(c),
                             (*w.chunk_refs()).add(c),
                             &gi,
-                            c as c_int
+                            c as i32
                         ))?;
                     }
                     sift_f2d_gran_part_buf_reset(w.granule_enc());
@@ -399,16 +401,16 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                     *w.pa_cap() = new_cap;
                 }
                 let added = sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_r3_bs_preagg_add_granule_try(
-                        *w.pa(),
+                    sift_r3_bs_preagg_add_granule_try(SiftR3BsPreaggAddGranuleTryArgs {
+                        pa: *w.pa(),
                         g,
-                        *w.gcols(),
+                        gcols: *w.gcols(),
                         cnt,
-                        gi.dicts.cast(),
-                        enc.len,
-                        output,
-                        eb,
-                    )
+                        dicts: gi.dicts.cast(),
+                        enc_len: enc.len,
+                        ok_out: output,
+                        err: eb,
+                    })
                 })?;
                 (*gdesc).flags |=
                     SIFT_GDESC_HAS_PREAGG | if added { 0 } else { SIFT_GDESC_PREAGG_SKIP };
@@ -424,26 +426,26 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             } else {
                 (*w.tid_max()).max((*gdesc).tid_max)
             };
-            sift_r3_bs_granule_summarize_try(
+            sift_r3_bs_granule_summarize_try(SiftR3BsGranuleSummarizeTryArgs {
                 g,
                 cnt,
                 nc,
-                &gi,
-                *w.gcols(),
-                enc.data,
+                gi: &gi,
+                gcols: *w.gcols(),
+                enc_data: enc.data,
                 gdesc,
-                (*w.tix()).add(g as usize),
-                (*w.tid_end()).add(g as usize),
-                (*w.zones()).add((g as usize) * (nc as usize)),
-                1,
-                *w.range_types(),
-                (*spec).time_col,
-                (*w.tstride_off()).add(g as usize),
-                (*rb).xmin,
-                (*rb).cmin,
-                gi.dicts.cast(),
-                &mut sum,
-            )?;
+                tix: (*w.tix()).add(g as usize),
+                tid_end: (*w.tid_end()).add(g as usize),
+                zones: (*w.zones()).add((g as usize) * (nc as usize)),
+                zstride: 1,
+                range_types: *w.range_types(),
+                time_col: (*spec).time_col,
+                tstride_off: (*w.tstride_off()).add(g as usize),
+                xmin: (*rb).xmin,
+                cmin: (*rb).cmin,
+                dicts: gi.dicts.cast(),
+                sum: &mut sum,
+            })?;
             *w.pmin() = sum.pmin;
             *w.pmax() = sum.pmax;
             *w.unfrozen() = sum.unfrozen;

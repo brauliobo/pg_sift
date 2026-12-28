@@ -132,13 +132,13 @@ sql_entry!(sift_check_raise_entry, |fc, _d, _n, err| unsafe {
 sql_entry!(sift_check_one_entry, |fc, _d, _n, err| unsafe {
     let relid = pg::sift_crt_pg_arg(fc, 0) as u32;
     let heapall = pg::sift_crt_pg_arg(fc, 1) != 0;
-    let max_p = pg::sift_crt_pg_arg(fc, 2) as c_int;
+    let max_p = pg::sift_crt_pg_arg(fc, 2) as i32;
     memory_transactions::sift_crt_check_one(fc.cast(), relid, heapall, max_p, err)
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_progress_frames_entry, |fc, d, _n, err| unsafe {
     let relid = pg::sift_crt_pg_arg(fc, 0) as u32;
-    let count = pg::sift_crt_pg_arg(fc, 1) as c_int;
+    let count = pg::sift_crt_pg_arg(fc, 1) as i32;
     let mut rej = false;
     let st = prog_sql_emit::sift_crt_test_progress_frames(relid, count, &mut rej, err);
     *d = usize::from(rej);

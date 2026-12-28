@@ -484,7 +484,7 @@ pub fn apply_delete(
                 item.knowndeletable,
             );
         }
-        wr_at::<c_int>(ds, pg_layout().del_count, count as c_int);
+        wr_at::<c_int>(ds, pg_layout().del_count, count as i32);
         Ok(())
     }
 }

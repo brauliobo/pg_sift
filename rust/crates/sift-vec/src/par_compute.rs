@@ -122,20 +122,35 @@ pub fn par_arenas_state_size(each: u64, sz: ParArenaSizes) -> Option<usize> {
     Some(sz.state_want.min(avail).min(SIFT_PAR_GROUP_ARENA_MAX))
 }
 
+#[derive(Debug)]
+pub struct ParGroupSizesArgs {
+    pub each: u64,
+    pub nk: u32,
+    pub nsum: u32,
+    pub strs_mask: u64,
+    pub nleaves: i32,
+    pub topk: u32,
+    pub word_rec_size: u64,
+    pub slot_words: u64,
+    pub groups_est: u32,
+    pub rows: u64,
+    pub nthreads: i32,
+}
 /// Computes per-thread arena sizes for parallel grouped aggregation.
-#[allow(clippy::too_many_arguments)]
 pub fn par_group_sizes(
-    each: u64,
-    nk: u32,
-    nsum: u32,
-    strs_mask: u64,
-    nleaves: i32,
-    topk: u32,
-    word_rec_size: u64,
-    slot_words: u64,
-    groups_est: u32,
-    rows: u64,
-    nthreads: i32,
+    ParGroupSizesArgs {
+        each,
+        nk,
+        nsum,
+        strs_mask,
+        nleaves,
+        topk,
+        word_rec_size,
+        slot_words,
+        groups_est,
+        rows,
+        nthreads,
+    }: ParGroupSizesArgs,
 ) -> ParArenaSizes {
     const STATE_MIN: usize = 1 << 20;
     const SIFT_PAR_GROUP_LOW: u64 = 4096;
@@ -179,17 +194,31 @@ pub fn par_group_sizes(
     }
 }
 
+#[derive(Debug)]
+pub struct ParDistinctSizesArgs {
+    pub each: u64,
+    pub kw_raw: u32,
+    pub kstr: bool,
+    pub vstr: bool,
+    pub nsum: u32,
+    pub nmm: u32,
+    pub groups_est: u32,
+    pub rows: u64,
+    pub nthreads: i32,
+}
 /// Computes per-thread arena sizes for parallel distinct aggregation.
 pub fn par_distinct_sizes(
-    each: u64,
-    kw_raw: u32,
-    kstr: bool,
-    vstr: bool,
-    nsum: u32,
-    nmm: u32,
-    groups_est: u32,
-    rows: u64,
-    nthreads: i32,
+    ParDistinctSizesArgs {
+        each,
+        kw_raw,
+        kstr,
+        vstr,
+        nsum,
+        nmm,
+        groups_est,
+        rows,
+        nthreads,
+    }: ParDistinctSizesArgs,
 ) -> ParArenaSizes {
     const STATE_MIN: u64 = 1 << 20;
     const DIRECT_MAX: u64 = 1 << 16;

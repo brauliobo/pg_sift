@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};

@@ -2,10 +2,11 @@ use crate::f2::scope::common::Datum;
 use crate::host::{call_a, call_c, pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_pfree};
 use crate::shared::{A_REL_OPEN_CLOSE, A_STORE_META, A_TYPE_OP, F2AggLeafArgs};
 use core::ffi::c_void;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 #[repr(i32)]
@@ -31,18 +32,33 @@ pub(crate) enum EntityOp {
     Open = 17,
     OpenStorage = 18,
 }
+pub(crate) struct F2sPgEntityOpArgs {
+    pub(crate) sc: *mut sift_abi::HostScope,
+    pub(crate) op: EntityOp,
+    pub(crate) a0: i64,
+    pub(crate) a1: u32,
+    pub(crate) span: ScopeSpanC,
+    pub(crate) p0: *mut c_void,
+    pub(crate) p1: *mut c_void,
+    pub(crate) p2: *mut c_void,
+    pub(crate) u_out: *mut u32,
+    pub(crate) b_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn f2s_pg_entity_op(
-    sc: *mut sift_abi::HostScope,
-    op: EntityOp,
-    a0: i64,
-    a1: u32,
-    span: ScopeSpanC,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    p2: *mut c_void,
-    u_out: *mut u32,
-    b_out: *mut bool,
-    err: *mut SiftErrBuf,
+    F2sPgEntityOpArgs {
+        sc,
+        op,
+        a0,
+        a1,
+        span,
+        p0,
+        p1,
+        p2,
+        u_out,
+        b_out,
+        err,
+    }: F2sPgEntityOpArgs,
 ) -> SiftStatus {
     unsafe {
         let mut a = F2AggLeafArgs::default()
@@ -89,15 +105,27 @@ struct F2sBtreeCtx {
     null_slot: *mut c_void,
     scan: *mut c_void,
 }
+pub(crate) struct BtreeCursorOpenArgs {
+    pub(crate) ctx_io: *mut *mut c_void,
+    pub(crate) uix_oid: u32,
+    pub(crate) f0: bool,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) p0: *mut c_void,
+    pub(crate) oid_out: *mut u32,
+    pub(crate) b_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn btree_cursor_open(
-    ctx_io: *mut *mut c_void,
-    uix_oid: u32,
-    f0: bool,
-    snap: *mut sift_abi::HostSnap,
-    p0: *mut c_void,
-    oid_out: *mut u32,
-    b_out: *mut bool,
-    err: *mut SiftErrBuf,
+    BtreeCursorOpenArgs {
+        ctx_io,
+        uix_oid,
+        f0,
+        snap,
+        p0,
+        oid_out,
+        b_out,
+        err,
+    }: BtreeCursorOpenArgs,
 ) -> SiftStatus {
     let (st, io) = unsafe { leaf::primitives::IndexOpen::new(uix_oid, 1).with_status(err) };
     sift_pg_base::try_status!(st);
@@ -306,15 +334,27 @@ unsafe fn two_level_step(
     }
     st
 }
+pub(crate) struct ScopeReadinessArgs {
+    pub(crate) a0: *mut c_void,
+    pub(crate) b0: *mut c_void,
+    pub(crate) c0: *mut c_void,
+    pub(crate) d0: *mut c_void,
+    pub(crate) i0: i32,
+    pub(crate) i1: i32,
+    pub(crate) i_out: *mut i64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn scope_readiness(
-    a0: *mut c_void,
-    b0: *mut c_void,
-    c0: *mut c_void,
-    d0: *mut c_void,
-    i0: i32,
-    i1: i32,
-    i_out: *mut i64,
-    err: *mut SiftErrBuf,
+    ScopeReadinessArgs {
+        a0,
+        b0,
+        c0,
+        d0,
+        i0,
+        i1,
+        i_out,
+        err,
+    }: ScopeReadinessArgs,
 ) -> SiftStatus {
     unsafe {
         two_level_step(0, [i0, i1], 0, [a0, b0, c0, d0], err, |a| {
@@ -392,15 +432,27 @@ pub(crate) unsafe fn clause_text_equality(
     }
     SiftStatus::Ok
 }
+pub(crate) struct BindIndexQualsArgs {
+    pub(crate) a0: *mut c_void,
+    pub(crate) b0: *mut c_void,
+    pub(crate) d0: *mut c_void,
+    pub(crate) i0: i32,
+    pub(crate) p_out: *mut *mut c_void,
+    pub(crate) i_out: *mut i64,
+    pub(crate) b_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn bind_index_quals(
-    a0: *mut c_void,
-    b0: *mut c_void,
-    d0: *mut c_void,
-    i0: i32,
-    p_out: *mut *mut c_void,
-    i_out: *mut i64,
-    b_out: *mut bool,
-    err: *mut SiftErrBuf,
+    BindIndexQualsArgs {
+        a0,
+        b0,
+        d0,
+        i0,
+        p_out,
+        i_out,
+        b_out,
+        err,
+    }: BindIndexQualsArgs,
 ) -> SiftStatus {
     let set_i = |v: i64| {
         unsafe { sift_pg_base::guard::write_opt(i_out, v) };
@@ -441,21 +493,23 @@ pub(crate) unsafe fn bind_index_quals(
     let mut npo = 0i32;
     crate::try_status!(unsafe {
         crate::f2::scope::unnest::where_eval::sift_rs_unnest_parse_quals(
-            a0,
-            &r,
-            where_l.cast(),
-            *p_out.add(3),
-            i0,
-            p_out.cast(),
-            &mut npo,
-            &mut qstate,
-            err,
+            crate::scope::unnest::where_eval::SiftRsUnnestParseQualsArgs {
+                host: a0,
+                r: &r,
+                where_list: where_l.cast(),
+                star: *p_out.add(3),
+                nstar: i0,
+                preds_out: p_out.cast(),
+                npred_out: &mut npo,
+                state_out: &mut qstate,
+                err,
+            },
         )
     });
     set_i(i64::from(npo));
     let mut ok = qstate == crate::f2::scope::unnest::run::abi::UN_QUALS_EXACT;
     let vq = if ok && !ispec.vqual.is_null() {
-        let mut offer: crate::shared::CSiftF2GranOffer = unsafe { zeroed() };
+        let mut offer: crate::shared::CSiftF2GranOffer = FromZeros::new_zeroed();
         offer.rel = a0.cast();
         offer.schema = sm.arg1.cast();
         unsafe { crate::host::vqual_compile_inner(d0.cast(), &raw const offer, err) }
@@ -628,15 +682,27 @@ pub(crate) unsafe fn spine_key_value(
     };
     unsafe { a.call(err) }
 }
+pub(crate) struct LoadScopeConfigArgs {
+    pub(crate) a0: *mut c_void,
+    pub(crate) b0: *mut c_void,
+    pub(crate) c0: *mut c_void,
+    pub(crate) d0: *mut c_void,
+    pub(crate) i0: i32,
+    pub(crate) i1: i32,
+    pub(crate) b_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn load_scope_config(
-    a0: *mut c_void,
-    b0: *mut c_void,
-    c0: *mut c_void,
-    d0: *mut c_void,
-    i0: i32,
-    i1: i32,
-    b_out: *mut bool,
-    err: *mut SiftErrBuf,
+    LoadScopeConfigArgs {
+        a0,
+        b0,
+        c0,
+        d0,
+        i0,
+        i1,
+        b_out,
+        err,
+    }: LoadScopeConfigArgs,
 ) -> SiftStatus {
     unsafe {
         two_level_step(1, [i0, i1], 0, [a0, b0, c0, d0], err, |a| {
@@ -644,15 +710,27 @@ pub(crate) unsafe fn load_scope_config(
         })
     }
 }
+pub(crate) struct PairLayoutSupportedArgs {
+    pub(crate) a0: *mut c_void,
+    pub(crate) b0: *mut c_void,
+    pub(crate) c0: *mut c_void,
+    pub(crate) d0: *mut c_void,
+    pub(crate) i0: i32,
+    pub(crate) i1: i32,
+    pub(crate) b_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn pair_layout_supported(
-    a0: *mut c_void,
-    b0: *mut c_void,
-    c0: *mut c_void,
-    d0: *mut c_void,
-    i0: i32,
-    i1: i32,
-    b_out: *mut bool,
-    err: *mut SiftErrBuf,
+    PairLayoutSupportedArgs {
+        a0,
+        b0,
+        c0,
+        d0,
+        i0,
+        i1,
+        b_out,
+        err,
+    }: PairLayoutSupportedArgs,
 ) -> SiftStatus {
     unsafe {
         two_level_step(2, [i0, i1], 0, [a0, b0, c0, d0], err, |a| {
@@ -660,15 +738,27 @@ pub(crate) unsafe fn pair_layout_supported(
         })
     }
 }
+pub(crate) struct ElementLeafSupportedArgs {
+    pub(crate) a0: *mut c_void,
+    pub(crate) b0: *mut c_void,
+    pub(crate) c0: *mut c_void,
+    pub(crate) d0: *mut c_void,
+    pub(crate) i0: i32,
+    pub(crate) i1: i32,
+    pub(crate) b_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn element_leaf_supported(
-    a0: *mut c_void,
-    b0: *mut c_void,
-    c0: *mut c_void,
-    d0: *mut c_void,
-    i0: i32,
-    i1: i32,
-    b_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ElementLeafSupportedArgs {
+        a0,
+        b0,
+        c0,
+        d0,
+        i0,
+        i1,
+        b_out,
+        err,
+    }: ElementLeafSupportedArgs,
 ) -> SiftStatus {
     unsafe {
         two_level_step(3, [i0, i1], 0, [a0, b0, c0, d0], err, |a| {
@@ -676,15 +766,27 @@ pub(crate) unsafe fn element_leaf_supported(
         })
     }
 }
+pub(crate) struct ExcludedColumnSupportedArgs {
+    pub(crate) a0: *mut c_void,
+    pub(crate) b0: *mut c_void,
+    pub(crate) c0: *mut c_void,
+    pub(crate) d0: *mut c_void,
+    pub(crate) i0: i32,
+    pub(crate) i1: i32,
+    pub(crate) b_out: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn excluded_column_supported(
-    a0: *mut c_void,
-    b0: *mut c_void,
-    c0: *mut c_void,
-    d0: *mut c_void,
-    i0: i32,
-    i1: i32,
-    b_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ExcludedColumnSupportedArgs {
+        a0,
+        b0,
+        c0,
+        d0,
+        i0,
+        i1,
+        b_out,
+        err,
+    }: ExcludedColumnSupportedArgs,
 ) -> SiftStatus {
     unsafe {
         two_level_step(4, [i0, i1], 0, [a0, b0, c0, d0], err, |a| {

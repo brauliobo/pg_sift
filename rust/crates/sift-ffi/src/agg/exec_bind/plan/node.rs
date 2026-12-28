@@ -59,9 +59,44 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_gpu_dedup_gens: crate::agg::plan::node::gpu::sift_rs_gpu_dedup_gens,
     #[cfg(feature = "host-pg")]
-    sift_rs_gpu_device_shape: crate::agg::plan::node::gpu::sift_rs_gpu_device_shape,
+    sift_rs_gpu_device_shape: |gpu_mode,
+                               nderive,
+                               has_vqual,
+                               nsets,
+                               nfuncs,
+                               naggs,
+                               has_jsonqual,
+                               all_keys_plain,
+                               all_aggs_plain| {
+        crate::agg::plan::node::gpu::sift_rs_gpu_device_shape(
+            crate::agg::plan::node::gpu::SiftRsGpuDeviceShapeArgs {
+                gpu_mode,
+                nderive,
+                has_vqual,
+                nsets,
+                nfuncs,
+                naggs,
+                has_jsonqual,
+                all_keys_plain,
+                all_aggs_plain,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
-    sift_rs_gpu_device_topk: crate::agg::plan::node::gpu::sift_rs_gpu_device_topk,
+    sift_rs_gpu_device_topk: |having, topk, ntopk, nkeys, naggs, items, nitems, out| unsafe {
+        crate::agg::plan::node::gpu::sift_rs_gpu_device_topk(
+            crate::agg::plan::node::gpu::SiftRsGpuDeviceTopkArgs {
+                having,
+                topk,
+                ntopk,
+                nkeys,
+                naggs,
+                items,
+                nitems,
+                out,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_gpu_drop_cpu_rows: crate::agg::plan::node::gpu::sift_rs_gpu_drop_cpu_rows,
     #[cfg(feature = "host-pg")]

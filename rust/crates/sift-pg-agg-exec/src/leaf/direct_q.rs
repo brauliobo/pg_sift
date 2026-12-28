@@ -72,7 +72,7 @@ pub(crate) unsafe fn th_plan_rows(p0: *const c_void) -> u64 {
     unsafe { sift_leaf_rows(p0).to_bits() }
 }
 pub(crate) unsafe fn genkeys_is(p0: *const c_void, i0: i64) -> u64 {
-    unsafe { u64::from(crate::host::two_plan_sift_agg_genkeys_is(p0, i0 as c_int)) }
+    unsafe { u64::from(crate::host::two_plan_sift_agg_genkeys_is(p0, i0 as i32)) }
 }
 pub(crate) unsafe fn topk_tmp_release(p0: *const c_void, p1: *const c_void) -> u64 {
     unsafe {
@@ -288,13 +288,13 @@ pub(crate) unsafe fn vet_prefetch_dist(p0: *const c_void, i0: i64) -> u64 {
 }
 pub(crate) unsafe fn gpu_pid_alive(i0: i64) -> u64 {
     unsafe {
-        let rc = kill(i0 as c_int, 0);
+        let rc = kill(i0 as i32, 0);
         u64::from(rc == 0 || last_errno() != ESRCH)
     }
 }
 pub(crate) unsafe fn gpu_pid_gone(i0: i64) -> u64 {
     unsafe {
-        let rc = kill(i0 as c_int, 0);
+        let rc = kill(i0 as i32, 0);
         u64::from(rc != 0 && last_errno() == ESRCH)
     }
 }

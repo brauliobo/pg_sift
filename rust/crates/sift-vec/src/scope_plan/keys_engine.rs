@@ -118,21 +118,37 @@ pub const fn bin_filter_op_mask(cut_idx: i32, strat_in: i32, swapped: bool) -> O
     Some(mask)
 }
 
+#[derive(Debug)]
+pub struct KeyCountOkPureArgs<'a0, 'a1, 'a2, 'a3> {
+    pub cols: &'a0 [i32],
+    pub agg_kinds: &'a1 [i32],
+    pub agg_fclauses: &'a2 [i32],
+    pub agg_is_keymap: &'a3 [bool],
+    pub has_dim_usage: bool,
+    pub map_each: bool,
+    pub has_entity_month: bool,
+    pub map_agg_mask: u32,
+    pub by_key: bool,
+    pub keys_bound: bool,
+    pub keys_listed: bool,
+    pub nparts: i32,
+}
 /// Pure eligibility check matching `sift_agg_scope_key_count_ok`.
-#[allow(clippy::too_many_arguments)]
 pub fn key_count_ok_pure(
-    cols: &[i32],
-    agg_kinds: &[i32],
-    agg_fclauses: &[i32],
-    agg_is_keymap: &[bool],
-    has_dim_usage: bool,
-    map_each: bool,
-    has_entity_month: bool,
-    map_agg_mask: u32,
-    by_key: bool,
-    keys_bound: bool,
-    keys_listed: bool,
-    nparts: i32,
+    KeyCountOkPureArgs {
+        cols,
+        agg_kinds,
+        agg_fclauses,
+        agg_is_keymap,
+        has_dim_usage,
+        map_each,
+        has_entity_month,
+        map_agg_mask,
+        by_key,
+        keys_bound,
+        keys_listed,
+        nparts,
+    }: KeyCountOkPureArgs<'_, '_, '_, '_>,
 ) -> bool {
     let counts = cols.contains(&COL_KEYS);
     for (j, &kind) in agg_kinds.iter().enumerate() {

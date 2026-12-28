@@ -194,7 +194,6 @@ pub(crate) fn order_epoch_items<P: CompactPartView>(
 
 /// One level-grouped bucket slice inside an epoch-ordered item list.
 #[derive(Copy, Clone, Debug)]
-#[allow(dead_code)]
 pub(crate) struct EpochBucketSlice {
     pub first: usize,
     pub last: usize,
@@ -202,7 +201,7 @@ pub(crate) struct EpochBucketSlice {
     pub l2_end: usize,
     pub level: u8,
     pub cold: bool,
-    pub pure: bool,
+    pub _pure: bool,
     pub closed: bool,
 }
 
@@ -235,7 +234,7 @@ pub(crate) fn build_epoch_buckets(
                     l2_end: end,
                     level: items[first].level,
                     cold: items[first].cold,
-                    pure: items[first].pure,
+                    _pure: items[first].pure,
                     closed,
                 });
             }
@@ -468,7 +467,6 @@ fn bucket_part_is_dead(
             || l2_dead_bytes_due(part))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn plan_bucket(
     out: &mut Vec<CompactGroup>,
     parts: &[SiftPartDesc],

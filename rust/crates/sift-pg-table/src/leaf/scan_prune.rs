@@ -21,7 +21,7 @@ use crate::types::{
     CSiftPlanSnapshot, CSiftPredSet, CSiftZone, sift_host_mcxt_register_cb,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::SIFT_PART_EXT_SLAB;
@@ -33,6 +33,7 @@ use sift_pg_base::abi::consts_shared::SIFT_F2_GATE_SCAN_VIEW;
 use sift_pg_base::abi::consts_shared::SIFT_KEY_PLAN_RANGES;
 use sift_pg_base::abi::consts_shared::SIFT_SKIP_PRUNE;
 use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftGranuleDict as CSiftGranuleDict};
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTblF2Parallel {
@@ -75,15 +76,28 @@ unsafe extern "C" fn prune_drop_cb(arg: *mut c_void) {
         unsafe { drop(Box::from_raw(arg.cast::<PruneStateRs>())) };
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2PruneNewArgs {
+    pub preds: *const c_void,
+    pub psets: *mut c_void,
+    pub npreds: c_int,
+    pub att_bloom: u64,
+    pub f: *const c_void,
+    pub keys: *const c_void,
+    pub tw: *const c_void,
+    pub plan: *const CSiftKeyPlan,
+}
 pub unsafe fn sift_rs_f2_prune_new(
-    preds: *const c_void,
-    psets: *mut c_void,
-    npreds: c_int,
-    att_bloom: u64,
-    f: *const c_void,
-    keys: *const c_void,
-    tw: *const c_void,
-    plan: *const CSiftKeyPlan,
+    SiftRsF2PruneNewArgs {
+        preds,
+        psets,
+        npreds,
+        att_bloom,
+        f,
+        keys,
+        tw,
+        plan,
+    }: SiftRsF2PruneNewArgs,
 ) -> *mut c_void {
     unsafe {
         let mut st = Box::new(PruneStateRs {
@@ -122,7 +136,7 @@ fn pr_kp(p: &PruneStateRs, hc: bool, d: &CSiftPartDesc) -> bool {
 fn cmap_direct(map: *const CSiftF2ColMapPrefix, lf: usize) -> c_int {
     unsafe {
         if map.is_null() {
-            return lf as c_int;
+            return lf as i32;
         }
         let m = &*map;
         if *m.mode.add(lf) == 0 {
@@ -154,15 +168,28 @@ pub unsafe fn pr_slab(p_raw: *const c_void, tv: *const c_void) -> bool {
         !(sift_f2_l0_bounds_wanted(tv, ks, ptr::from_ref(&p.tw), sig))
     }
 }
+#[derive(Debug)]
+pub struct PrSpansTryArgs<'a0> {
+    pub p_raw: *const c_void,
+    pub rel: *mut HostRel,
+    pub st: *mut crate::types::CSiftF2Store,
+    pub e_raw: *const c_void,
+    pub hc: bool,
+    pub d_raw: *const c_void,
+    pub sp_raw: *mut c_void,
+    pub o: &'a0 mut c_int,
+}
 pub unsafe fn pr_spans_try(
-    p_raw: *const c_void,
-    rel: *mut HostRel,
-    st: *mut crate::types::CSiftF2Store,
-    e_raw: *const c_void,
-    hc: bool,
-    d_raw: *const c_void,
-    sp_raw: *mut c_void,
-    o: &mut c_int,
+    PrSpansTryArgs {
+        p_raw,
+        rel,
+        st,
+        e_raw,
+        hc,
+        d_raw,
+        sp_raw,
+        o,
+    }: PrSpansTryArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let d = &*d_raw.cast::<CSiftPartDesc>();
@@ -368,7 +395,7 @@ pub unsafe fn pr_rows_try(
                 ..Default::default()
             };
             d_op(23, &mut nlio)?;
-            if *st.att_first.add(at) != lf as c_int
+            if *st.att_first.add(at) != lf as i32
                 || ph < 0
                 || (kd != SIFT_CELL_INT && kd != SIFT_CELL_F8 && kd != SIFT_CELL_STR)
                 || (!map.is_null() && u32::from(*(*map).phys_kind.add(lf)) != kd)
@@ -385,7 +412,7 @@ pub unsafe fn pr_rows_try(
                     let mut cd = vec![0u32; nrows];
                     let mut nl = vec![false; nrows];
                     let mut tg = vec![0u8; nrows];
-                    let mut dt: CSiftGranuleDict = zeroed();
+                    let mut dt: CSiftGranuleDict = FromZeros::new_zeroed();
                     let mut cio = CSiftF2PgIo {
                         cp0: gb_raw,
                         p1: cd.as_mut_ptr().cast(),
@@ -439,7 +466,7 @@ pub unsafe fn pr_rows_try(
                 }
                 if !done {
                     if !(*gb.col_decoded.add(phu)) {
-                        (sift_r3_gbuf_decode(gb_raw, ph, SIFT_CELL_STR as c_int))?;
+                        (sift_r3_gbuf_decode(gb_raw, ph, SIFT_CELL_STR as i32))?;
                     }
                     let tg = *gb.col_tag.add(phu);
                     if !sift_rs_f2_tags_has_wide(tg, gb.nrows) {
@@ -476,7 +503,7 @@ pub unsafe fn pr_rows_try(
                 }
             } else {
                 if !(*gb.col_decoded.add(phu)) {
-                    (sift_r3_gbuf_decode(gb_raw, ph, kd as c_int))?;
+                    (sift_r3_gbuf_decode(gb_raw, ph, kd as i32))?;
                 }
                 let v = CColView {
                     kind: kd,
@@ -600,7 +627,7 @@ pub unsafe fn sp_read_root_try(
 pub unsafe fn sp_reinit(p_raw: *mut c_void) {
     unsafe {
         let par = &mut *p_raw.cast::<CSiftTblF2Parallel>();
-        par.cursor = zeroed();
+        par.cursor = FromZeros::new_zeroed();
         par.has_image = false;
         par.window.n = 0;
         par.next = 0;

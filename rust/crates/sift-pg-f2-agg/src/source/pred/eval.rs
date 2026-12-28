@@ -478,7 +478,7 @@ pub unsafe fn sift_f2_pred_refuse(
             while bits != 0 {
                 let bit = bits.trailing_zeros() as usize;
                 bits &= bits - 1;
-                let r = ((w << 6) + bit) as c_int;
+                let r = ((w << 6) + bit) as i32;
                 if sift_f2_pred_row(d, p, ps, cv, r) == V_NO {
                     *sel.add(w) &= !(1u64 << bit);
                 }
@@ -519,7 +519,7 @@ pub unsafe extern "C" fn sift_f2_net_lane_preds(
             let add = npred[0].max(0) as usize;
             if add > 0 && !alt[0].is_null() {
                 ptr::copy_nonoverlapping(alt[0], preds.add(out as usize), add);
-                out += add as c_int;
+                out += add as i32;
             }
         }
         out

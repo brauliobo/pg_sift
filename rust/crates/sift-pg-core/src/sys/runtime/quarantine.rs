@@ -193,6 +193,7 @@ pub struct CQuarShmView {
     pub entry: *mut CQuarEntry,
     pub max_entries: i32,
 }
+sift_pg_base::from_zeros!(CQuarShmView);
 impl CQuarShmView {
     #[inline]
     fn spill_keys(&self, n: usize) -> Vec<RsQuarKey> {

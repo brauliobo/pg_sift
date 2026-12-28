@@ -95,7 +95,7 @@ pub(crate) unsafe fn conn_slot_word_rs(
         conn_int_code(typid, datum, &mut *(w_out), ok_out, err)
     }
 }
-unsafe fn emit_slot_pair(
+struct EmitSlotPairArgs<'a0> {
     slot: *mut sift_abi::HostSlot,
     key: i16,
     km1: *mut sift_pg_base::abi::engine::CSiftKeyMap,
@@ -103,7 +103,19 @@ unsafe fn emit_slot_pair(
     km2: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     f: SiftConnKeyFn,
     arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    err: &'a0 mut SiftErrBuf,
+}
+unsafe fn emit_slot_pair(
+    EmitSlotPairArgs {
+        slot,
+        key,
+        km1,
+        key2,
+        km2,
+        f,
+        arg,
+        err,
+    }: EmitSlotPairArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let (mut k1, mut ok1) = (0i64, false);
@@ -121,18 +133,31 @@ unsafe fn emit_slot_pair(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct ConnScanPairsRsArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) pred_index: u32,
+    pub(crate) key: i16,
+    pub(crate) km1: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) key2: i16,
+    pub(crate) km2: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) f: SiftConnKeyFn,
+    pub(crate) arg: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn conn_scan_pairs_rs(
-    rel: *mut HostRel,
-    pred_index: u32,
-    key: i16,
-    km1: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    key2: i16,
-    km2: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    snap: *mut sift_abi::HostSnap,
-    f: SiftConnKeyFn,
-    arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    ConnScanPairsRsArgs {
+        rel,
+        pred_index,
+        key,
+        km1,
+        key2,
+        km2,
+        snap,
+        f,
+        arg,
+        err,
+    }: ConnScanPairsRsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         for km in [km1, km2] {
@@ -178,7 +203,16 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                             if sl.is_null() {
                                 break;
                             }
-                            let st = emit_slot_pair(sl.cast(), key, km1, key2, km2, f, arg, err);
+                            let st = emit_slot_pair(EmitSlotPairArgs {
+                                slot: sl.cast(),
+                                key,
+                                km1,
+                                key2,
+                                km2,
+                                f,
+                                arg,
+                                err,
+                            });
                             if st != SiftStatus::Ok {
                                 out_st = st;
                                 break;
@@ -213,7 +247,16 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                         if nc == 0 {
                             break;
                         }
-                        let st = emit_slot_pair(slot.cast(), key, km1, key2, km2, f, arg, err);
+                        let st = emit_slot_pair(EmitSlotPairArgs {
+                            slot: slot.cast(),
+                            key,
+                            km1,
+                            key2,
+                            km2,
+                            f,
+                            arg,
+                            err,
+                        });
                         if st != SiftStatus::Ok {
                             out_st = st;
                             break;
@@ -349,15 +392,27 @@ unsafe fn probe_key_datum(
     }
     Ok(Some((k as u64, 467)))
 }
-unsafe fn scan_probe_keys(
-    pr: &SiftConnProbeC,
+struct ScanProbeKeysArgs<'a0, 'a1, 'a2> {
+    pr: &'a0 SiftConnProbeC,
     scan: *mut SiftConnProbeScanC,
     eq: u32,
     each: SiftConnProbeFn,
     arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    err: &'a1 mut SiftErrBuf,
     key: u64,
-    values: &mut [usize],
+    values: &'a2 mut [usize],
+}
+unsafe fn scan_probe_keys(
+    ScanProbeKeysArgs {
+        pr,
+        scan,
+        eq,
+        each,
+        arg,
+        err,
+        key,
+        values,
+    }: ScanProbeKeysArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let ix = (&raw mut (*scan).ix).cast();
@@ -400,7 +455,16 @@ pub(crate) unsafe fn conn_probe_key_rs(
         }) else {
             return SiftStatus::Ok;
         };
-        scan_probe_keys(pr, s, eq, each, arg, err, d, &mut [])
+        scan_probe_keys(ScanProbeKeysArgs {
+            pr,
+            scan: s,
+            eq,
+            each,
+            arg,
+            err,
+            key: d,
+            values: &mut [],
+        })
     }
 }
 pub(crate) unsafe fn conn_probe_keys_rs(
@@ -429,7 +493,16 @@ pub(crate) unsafe fn conn_probe_keys_rs(
         if vals.is_empty() {
             return SiftStatus::Ok;
         }
-        scan_probe_keys(pr, s, eq, each, arg, err, 0, &mut vals)
+        scan_probe_keys(ScanProbeKeysArgs {
+            pr,
+            scan: s,
+            eq,
+            each,
+            arg,
+            err,
+            key: 0,
+            values: &mut vals,
+        })
     }
 }
 pub(crate) unsafe fn conn_probe_close_rs(

@@ -1,4 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use crate::cube::abi::*;
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::{sift_mem_delete_release, sift_mem_reset_release, sift_progress_build_count};
@@ -287,21 +286,40 @@ pub unsafe fn sift_f2a_scope_merge_granules(job: *const SiftScopeMergeJobC) -> u
         last.base_granule_idx + last.ngranules
     }
 }
+#[derive(Debug)]
+pub struct SiftF2aMergeSpecInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9, 'a10, 'a11> {
+    pub job: *const SiftScopeMergeJobC,
+    pub total_out: &'a0 mut u32,
+    pub part_budget_out: &'a1 mut usize,
+    pub pool_limit_out: &'a2 mut u64,
+    pub pool_budget_out: &'a3 mut *mut SiftScopePoolBudgetC,
+    pub output_out: &'a4 mut *mut SiftScopeWriteC,
+    pub source_out: &'a5 mut *const c_void,
+    pub schema_hash_out: &'a6 mut u64,
+    pub meta_epoch_out: &'a7 mut u64,
+    pub stamps_out: *mut u64,
+    pub absorbed_out: &'a8 mut *const SiftScopeAbsorbedC,
+    pub nrows_out: &'a9 mut u64,
+    pub legacy_f2_out: &'a10 mut bool,
+    pub opt_v2_out: &'a11 mut bool,
+}
 pub unsafe fn sift_f2a_merge_spec_info(
-    job: *const SiftScopeMergeJobC,
-    total_out: &mut u32,
-    part_budget_out: &mut usize,
-    pool_limit_out: &mut u64,
-    pool_budget_out: &mut *mut SiftScopePoolBudgetC,
-    output_out: &mut *mut SiftScopeWriteC,
-    source_out: &mut *const c_void,
-    schema_hash_out: &mut u64,
-    meta_epoch_out: &mut u64,
-    stamps_out: *mut u64,
-    absorbed_out: &mut *const SiftScopeAbsorbedC,
-    nrows_out: &mut u64,
-    legacy_f2_out: &mut bool,
-    opt_v2_out: &mut bool,
+    SiftF2aMergeSpecInfoArgs {
+        job,
+        total_out,
+        part_budget_out,
+        pool_limit_out,
+        pool_budget_out,
+        output_out,
+        source_out,
+        schema_hash_out,
+        meta_epoch_out,
+        stamps_out,
+        absorbed_out,
+        nrows_out,
+        legacy_f2_out,
+        opt_v2_out,
+    }: SiftF2aMergeSpecInfoArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         let sp = &*(*job).spec;
@@ -326,16 +344,29 @@ pub unsafe fn sift_f2a_merge_spec_info(
         *opt_v2_out = sp.opt_stream_v2;
     }
 }
+#[derive(Debug)]
+pub struct SiftF2aMergeCallKeysFnArgs<'a0> {
+    pub keys_fn: *const c_void,
+    pub job: *const SiftScopeMergeJobC,
+    pub slice_base: *const u32,
+    pub wide: bool,
+    pub st: *mut c_void,
+    pub root_cx: *mut HostMemCtx,
+    pub arg: *mut c_void,
+    pub err: &'a0 mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn sift_f2a_merge_call_keys_fn(
-    keys_fn: *const c_void,
-    job: *const SiftScopeMergeJobC,
-    slice_base: *const u32,
-    wide: bool,
-    st: *mut c_void,
-    root_cx: *mut HostMemCtx,
-    arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftF2aMergeCallKeysFnArgs {
+        keys_fn,
+        job,
+        slice_base,
+        wide,
+        st,
+        root_cx,
+        arg,
+        err,
+    }: SiftF2aMergeCallKeysFnArgs<'_>,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(
         &[8],

@@ -313,6 +313,7 @@ pub struct CSiftF2ScopeCfg {
     pub report_progress: bool,
     pub run: *const c_void,
 }
+sift_pg_base::from_zeros!(CSiftF2ScopeCfg);
 pub unsafe fn read_spec_info(
     sp_p: *const c_void,
     sc_p: *const sift_abi::HostScope,

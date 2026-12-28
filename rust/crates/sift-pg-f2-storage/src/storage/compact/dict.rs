@@ -8,6 +8,7 @@ use core::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
 const PART_DICT_SIZE: usize = 40;
 use crate::f2::storage::abi::consts::COL_IN_SIZE;
@@ -167,22 +168,56 @@ fn merge_column(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftDictMergePlanFromArgs {
+    pub p_0: *mut HostRel,
+    pub p_1: u32,
+    pub p_2: *const *const c_void,
+    pub p_3: *const *mut sift_pg_col::host::types::CSiftPart,
+    pub p_4: c_int,
+    pub p_5: *const c_void,
+    pub p_6: *const bool,
+    pub p_7: *const *const c_void,
+    pub p_8: usize,
+}
 pub unsafe fn sift_dict_merge_plan_from(
-    p_0: *mut HostRel,
-    p_1: u32,
-    p_2: *const *const c_void,
-    p_3: *const *mut sift_pg_col::host::types::CSiftPart,
-    p_4: c_int,
-    p_5: *const c_void,
-    p_6: *const bool,
-    p_7: *const *const c_void,
-    p_8: usize,
+    SiftDictMergePlanFromArgs {
+        p_0,
+        p_1,
+        p_2,
+        p_3,
+        p_4,
+        p_5,
+        p_6,
+        p_7,
+        p_8,
+    }: SiftDictMergePlanFromArgs,
 ) -> *mut CDictMerge {
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_dict_merge_plan_from(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out)
+            sift_rs_dict_merge_plan_from(
+                p_0,
+                p_1,
+                p_2,
+                p_3,
+                p_4,
+                p_5,
+                SiftRsDictMergePlanFromArgs {
+                    keep_strings: p_6,
+                    remaps: p_7,
+                    max_bytes: p_8,
+                    out_ptr: out,
+                },
+            )
         })
     }
+}
+#[derive(Debug)]
+pub struct SiftRsDictMergePlanFromArgs {
+    pub keep_strings: *const bool,
+    pub remaps: *const *const c_void,
+    pub max_bytes: usize,
+    pub out_ptr: *mut *mut CDictMerge,
 }
 pub unsafe fn sift_rs_dict_merge_plan_from(
     rel: *mut HostRel,
@@ -191,10 +226,12 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
     opened: *const *mut sift_pg_col::host::types::CSiftPart,
     nparts: c_int,
     spec: *const c_void,
-    keep_strings: *const bool,
-    remaps: *const *const c_void,
-    max_bytes: usize,
-    out_ptr: *mut *mut CDictMerge,
+    SiftRsDictMergePlanFromArgs {
+        keep_strings,
+        remaps,
+        max_bytes,
+        out_ptr,
+    }: SiftRsDictMergePlanFromArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sp = &*spec.cast::<CSiftPartSpec>();
@@ -220,7 +257,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
             ptr::copy_nonoverlapping(spec_kinds, kinds, ncols);
         }
         let mr = &mut *m;
-        mr.ncols = ncols as c_int;
+        mr.ncols = ncols as i32;
         mr.nparts = nparts;
         mr.kinds = kinds;
         mr.dict = dict;
@@ -271,13 +308,13 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                     let phys_col = if !remaps.is_null() {
                         let rk = *remaps.add(k);
                         if rk.is_null() {
-                            c as c_int
+                            c as i32
                         } else {
                             let phys = (*rk.cast::<CSiftColRemap>()).phys;
                             c_int::from(*phys.add(c))
                         }
                     } else {
-                        c as c_int
+                        c as i32
                     };
                     let mut dptr = ptr::null();
                     if phys_col >= 0 {
@@ -345,7 +382,7 @@ pub unsafe fn sift_dict_merge_spec(
     spec: *const CSiftPartSpec,
 ) -> CSiftPartSpec {
     unsafe {
-        let mut out: CSiftPartSpec = core::mem::zeroed();
+        let mut out: CSiftPartSpec = FromZeros::new_zeroed();
         sift_rs_dict_merge_spec(m, spec.cast(), (&raw mut out).cast());
         out
     }
@@ -375,7 +412,7 @@ pub unsafe fn sift_dict_merge_finish(
                 continue;
             }
             let dn = d.n as usize;
-            let nvals = sift_f2d_rowbuf_values(rb, c as c_int) as usize;
+            let nvals = sift_f2d_rowbuf_values(rb, c as i32) as usize;
             let (code, isnull) = (*rb_i.add(c), *rb_null.add(c));
             let mut used = vec![false; dn];
             let mut nn = 0u32;

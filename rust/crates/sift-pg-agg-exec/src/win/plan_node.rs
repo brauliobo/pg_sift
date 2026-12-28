@@ -23,6 +23,7 @@ use crate::win::winx_glue::{sift_agg_winx_spec, sift_agg_winx_wanted};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const WIN_PRIV_INTS: i32 = 0;
 pub const PRIV_PART: i32 = 2;
 pub const PRIV_ORD: i32 = 3;
@@ -185,7 +186,7 @@ pub unsafe fn build_window_spec(
         let fbits = list_nth_i32(ints.cast(), 7);
         let ps = mode != WIN_EXACT;
         let rg = mode == WIN_REGROUP;
-        *out = core::mem::zeroed();
+        *out = FromZeros::new_zeroed();
         (*out).indexoid = list_nth_i32(ints.cast(), 0) as u32;
         (*out).rti = list_nth_i32(ints.cast(), 1) as u32;
         (*out).partsort = ps;

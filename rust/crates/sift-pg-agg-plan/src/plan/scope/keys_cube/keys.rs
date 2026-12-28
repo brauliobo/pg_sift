@@ -4,6 +4,7 @@ use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf;
 use core::ffi::c_void;
+use sift_pg_base::zero::FromZeros;
 /* ---- Keys engine (`agg_plan_scope_b.c`) ---- */
 pub fn refuse_plan(p: *mut CScopePlan, why: *const c_char) {
     unsafe {
@@ -326,7 +327,7 @@ pub fn distinct_count(
         return Ok(false);
     };
     unsafe {
-        let mut call: CSiftAggCall = MaybeUninit::zeroed().assume_init();
+        let mut call: CSiftAggCall = FromZeros::new_zeroed();
         call.kind = 6;
         call.arg = plain_agg_col(slot, vt, 0);
         call.restype = at;
@@ -351,18 +352,20 @@ pub fn key_count_ok(p: *const CScopePlan, nparts: i32) -> Result<bool, SiftError
         let keys_bound = pl.spec.key_given || pl.spec.key_rel;
         let keys_listed = pl.spec.key_given && pl.spec.key_array;
         Ok(key_count_ok_pure(
-            cols,
-            &ak,
-            &af,
-            &am,
-            pl.spec.has_dim_usage,
-            pl.spec.map_each,
-            pl.layout.has_entity_month,
-            pl.spec.map_agg_mask,
-            pl.spec.by_key,
-            keys_bound,
-            keys_listed,
-            nparts,
+            sift_vec::scope_plan::keys_engine::KeyCountOkPureArgs {
+                cols,
+                agg_kinds: &ak,
+                agg_fclauses: &af,
+                agg_is_keymap: &am,
+                has_dim_usage: pl.spec.has_dim_usage,
+                map_each: pl.spec.map_each,
+                has_entity_month: pl.layout.has_entity_month,
+                map_agg_mask: pl.spec.map_agg_mask,
+                by_key: pl.spec.by_key,
+                keys_bound,
+                keys_listed,
+                nparts,
+            },
         ))
     }
 }
@@ -617,7 +620,7 @@ pub fn route_match_query(
     pairs_att: i16,
     keys_out: *mut *mut c_void,
 ) -> Result<bool, SiftError> {
-    let mut legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
     let legs_ptr = legs.as_mut_ptr();
     let _ext = PgScopeHost::bind(|op, a, b, c, iu, ii, ib| {
         rm_ext(legs_ptr, op, a as usize as *mut c_void, b, c, iu, ii, ib)
@@ -667,7 +670,7 @@ pub fn route_member_matches(
             {
                 continue;
             }
-            let mut legs: [CSiftScopeLeg; 2] = MaybeUninit::zeroed().assume_init();
+            let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
             let nlegs = crate::plan::host::scope::summary::scope_legs(
                 owner,
                 o as u64,
@@ -741,16 +744,30 @@ pub fn route_find(
         Ok(false)
     }
 }
+#[derive(Debug)]
+pub struct RouteMembersArgs {
+    pub scope: *const c_void,
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub fact: *mut c_void,
+    pub dim: *mut c_void,
+    pub ix: *mut c_void,
+    pub fact_att: i16,
+    pub ords: *mut c_int,
+    pub summaries: *mut u32,
+    pub cap: i32,
+}
 pub fn route_members(
-    scope: *const c_void,
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut c_void,
-    dim: *mut c_void,
-    ix: *mut c_void,
-    fact_att: i16,
-    ords: *mut c_int,
-    summaries: *mut u32,
-    cap: i32,
+    RouteMembersArgs {
+        scope,
+        root,
+        fact,
+        dim,
+        ix,
+        fact_att,
+        ords,
+        summaries,
+        cap,
+    }: RouteMembersArgs,
 ) -> Result<i32, SiftError> {
     unsafe {
         let guc = pg_leaf::guc_snapshot()?.0;
@@ -773,7 +790,7 @@ pub fn route_members(
             }
         }
         let (mut n, cap_u) = (0usize, cap as usize);
-        let mut p: CScopePlan = MaybeUninit::zeroed().assume_init();
+        let mut p: CScopePlan = FromZeros::new_zeroed();
         p.scope = scope;
         p.root = root;
         p.fact = fact;
@@ -805,7 +822,7 @@ pub fn route_members(
             } else {
                 0
             };
-            let mut cp: CScopePlan = MaybeUninit::zeroed().assume_init();
+            let mut cp: CScopePlan = FromZeros::new_zeroed();
             cp.scope = scope;
             cp.root = root;
             cp.fact = fact;
@@ -832,19 +849,42 @@ pub fn route_members(
         Ok(n as i32)
     }
 }
+#[derive(Debug)]
+pub struct SiftAggScopeRouteMemberArgs {
+    pub scope: *const c_void,
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub fact: *mut c_void,
+    pub dim: *mut c_void,
+    pub ix: *mut c_void,
+    pub fact_att: i16,
+    pub ord: *mut c_int,
+    pub summary: *mut u32,
+}
 pub unsafe fn sift_agg_scope_route_member(
-    scope: *const c_void,
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut c_void,
-    dim: *mut c_void,
-    ix: *mut c_void,
-    fact_att: i16,
-    ord: *mut c_int,
-    summary: *mut u32,
+    SiftAggScopeRouteMemberArgs {
+        scope,
+        root,
+        fact,
+        dim,
+        ix,
+        fact_att,
+        ord,
+        summary,
+    }: SiftAggScopeRouteMemberArgs,
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            Ok(route_members(scope, root, fact, dim, ix, fact_att, ord, summary, 1)? > 0)
+            Ok(route_members(RouteMembersArgs {
+                scope,
+                root,
+                fact,
+                dim,
+                ix,
+                fact_att,
+                ords: ord,
+                summaries: summary,
+                cap: 1,
+            })? > 0)
         })
     }
 }

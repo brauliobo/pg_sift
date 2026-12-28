@@ -2,7 +2,7 @@ pub use crate::abi::externs::*;
 pub use crate::abi::inline::*;
 pub use crate::abi::pg_sys::*;
 use crate::pg::externs::{CurrentMemoryContext, MyProcPid, ParallelWorkerNumber};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -48,20 +48,18 @@ pub fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
         }
         let p = |i: usize| a[i] as *mut c_void;
         match (op, a[0]) {
-            (0, _) => c_try(|| sift_pwt_log(a[0] as c_int, p(1).cast()))?,
-            (1, _) => {
-                c_try(|| sift_pwt_error(a[0] as c_int, p(1).cast(), p(2).cast(), p(3).cast()))?
-            }
+            (0, _) => c_try(|| sift_pwt_log(a[0] as i32, p(1).cast()))?,
+            (1, _) => c_try(|| sift_pwt_error(a[0] as i32, p(1).cast(), p(2).cast(), p(3).cast()))?,
             (2, _) => c_try(|| sift_pwt_invariant(p(0).cast()))?,
             (3, 0) => c_try(|| sift_pwt_chunk(p(1), a[2] as usize))?,
-            (3, 1) => c_try(|| sift_pwt_keys(p(1), a[2] as c_int))?,
+            (3, 1) => c_try(|| sift_pwt_keys(p(1), a[2] as i32))?,
             (3, 2) => r[0] = sift_pwt_usage_size() as u64,
             (3, 3) => sift_pwt_end(p(1)),
             (3, 4) => sift_pwt_accum(p(1), a[2] as usize),
             (4, _) => c_try(|| {
                 sift_pwt_type(
                     a[0] as u32,
-                    a[1] as c_int,
+                    a[1] as i32,
                     p(2),
                     p(3),
                     a[4] != 0,
@@ -72,7 +70,7 @@ pub fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
             (5, 1) => c_try(|| sift_pwt_unpack(a[1], r.as_mut_ptr()))?,
             (6, 0) => c_try(|| sift_pwt_copy(p(1), p(2)))?,
             (6, 1) => r[0] = c_try(|| sift_pwt_minimal(p(1)))? as u64,
-            (6, 2) => c_try(|| sift_pwt_attribute(p(1), a[2] as c_int, r.as_mut_ptr()))?,
+            (6, 2) => c_try(|| sift_pwt_attribute(p(1), a[2] as i32, r.as_mut_ptr()))?,
             (6, 3) => c_try(|| sift_pwt_deform(p(1)))?,
             (7, _) if a[6] == 0 => {
                 r[0] = c_try(|| sift_pwt_fetch(p(0), p(1).cast(), a[2], p(3).cast()))? as u64
@@ -86,14 +84,12 @@ pub fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
                     sift_pwt_buffer_fetch(p(0), p(1).cast(), a[2], p(3).cast(), p(4), p(5))
                 })? as u64
             }
-            (8, 0) => c_try(|| sift_pwt_statistic(a[1] as u32, a[2] as c_int, r.as_mut_ptr()))?,
-            (8, 1) => r[0] = c_try(|| sift_pwt_index_att(a[1] as u32, a[2] as c_int))? as u64,
+            (8, 0) => c_try(|| sift_pwt_statistic(a[1] as u32, a[2] as i32, r.as_mut_ptr()))?,
+            (8, 1) => r[0] = c_try(|| sift_pwt_index_att(a[1] as u32, a[2] as i32))? as u64,
             (8, 2) => r[0] = c_try(|| sift_pwt_combinable(p(1)))? as u64,
-            (9, _) => sift_pwt_search(p(0), a[1] as c_int, p(2)),
-            (10, _) if a[2] == 0 => {
-                c_try(|| sift_pwt_key_read(p(0), a[1] as c_int, r.as_mut_ptr()))?
-            }
-            (10, _) => sift_pwt_key_set(p(0), a[1] as c_int, a[3], a[4] != 0),
+            (9, _) => sift_pwt_search(p(0), a[1] as i32, p(2)),
+            (10, _) if a[2] == 0 => c_try(|| sift_pwt_key_read(p(0), a[1] as i32, r.as_mut_ptr()))?,
+            (10, _) => sift_pwt_key_set(p(0), a[1] as i32, a[3], a[4] != 0),
             (11, _) => c_try(|| sift_pwt_rescan(p(0)))?,
             (12, _) => c_try(|| sift_pwt_progress(p(0), a[1]))?,
             (13, 0) => c_try(|| sift_pwt_finalize(p(1)))?,
@@ -116,13 +112,13 @@ pub fn plan_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
     unsafe {
         match (op, a[0]) {
             (0, kind) => return node_fields(kind as u32, p(1)),
-            (1, _) => c_try(|| sift_plan_param(p(0), a[1] as c_int, r.as_mut_ptr()))?,
+            (1, _) => c_try(|| sift_plan_param(p(0), a[1] as i32, r.as_mut_ptr()))?,
             (2, _) => c_try(|| {
                 sift_plan_rte(
                     p(0).cast(),
                     p(1).cast(),
                     a[2] as u32,
-                    a[3] as c_int,
+                    a[3] as i32,
                     r.as_mut_ptr(),
                 )
             })?,
@@ -130,7 +126,7 @@ pub fn plan_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
             (4, _) => r[0] = c_try(|| sift_plan_qual_cost(p(0), p(1).cast()))?.to_bits(),
             (5, 0) => sift_plan_price(p(1), d(2), d(3)),
             (5, 1) => r[0] = p_u64(c_try(|| sift_plan_copy(p(1)))?),
-            (5, 2) => sift_plan_parallel(p(1), a[2] as c_int, d(3), d(4), p(5), p(6)),
+            (5, 2) => sift_plan_parallel(p(1), a[2] as i32, d(3), d(4), p(5), p(6)),
             (5, 3) => sift_plan_keys(p(1), p(2)),
             (5, 4) => c_try(|| sift_plan_limit(p(1), p(2), p(3), p(4)))?,
             (6, _) => {
@@ -158,8 +154,8 @@ pub fn plan_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
                     p(1).cast(),
                     d(2),
                     d(3),
-                    a[4] as c_int,
-                    a[5] as c_int,
+                    a[4] as i32,
+                    a[5] as i32,
                     d(6),
                     r.as_mut_ptr(),
                 )

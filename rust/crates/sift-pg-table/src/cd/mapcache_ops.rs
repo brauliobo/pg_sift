@@ -1,4 +1,4 @@
-use crate::cd::maint_orch::mc_build_slot_rs;
+use crate::cd::maint_orch::{McBuildSlotRsArgs, mc_build_slot_rs};
 use crate::cd::mapcache::{
     ALL_ATTRS, BLCKSZ, CMapCacheReqInfo, CMapGenResult, CSiftColDeltaWatch, MC, MapKey, MapSlot,
     PG_UINT32_MAX, SettledCtx, advance_max, settled_keep_cb, sift_cache_room,
@@ -19,7 +19,13 @@ fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
             && from.head.generation == s.head.generation
             && from.head.used > s.head.used)
 }
-#[allow(clippy::too_many_arguments)]
+struct AdvanceSlotArgs<'a1> {
+    anchor: &'a1 CSiftColDeltaAnchor,
+    key: MapKey,
+    req_part_gen: u64,
+    ngranules: u32,
+    granule: u32,
+}
 fn advance_slot(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
@@ -27,11 +33,13 @@ fn advance_slot(
     ver: u64,
     vis: *mut c_void,
     info: &CMapCacheReqInfo,
-    anchor: &CSiftColDeltaAnchor,
-    key: MapKey,
-    req_part_gen: u64,
-    ngranules: u32,
-    granule: u32,
+    AdvanceSlotArgs {
+        anchor,
+        key,
+        req_part_gen,
+        ngranules,
+        granule,
+    }: AdvanceSlotArgs<'_>,
 ) -> Result<(bool, *mut c_void), sift_host::SiftError> {
     unsafe {
         let (mut watch, built_bloom, base_map, base_gens, base_st, base_recent, has_bytes) = MC
@@ -101,40 +109,40 @@ fn advance_slot(
         let mut own = false;
         let mut stmt_map = ptr::null_mut();
         let advanced = sift_pg_base::guard::host_out(false, |output, eb| {
-            mc_build_slot_rs(
+            mc_build_slot_rs(McBuildSlotRsArgs {
                 rel,
-                entry,
-                view_tail,
+                e: entry,
+                vt: view_tail,
                 ver,
                 vis,
-                anchor,
-                key.part_gen,
-                req_part_gen,
-                ngranules,
-                granule,
-                key.granule,
-                built_bloom,
-                &mut watch,
-                base_map,
-                if base_gens.is_empty() {
+                a: anchor,
+                spg: key.part_gen,
+                rpg: req_part_gen,
+                ng: ngranules,
+                g: granule,
+                sg: key.granule,
+                bbloom: built_bloom,
+                w: &mut watch,
+                bmap: base_map,
+                bgens: if base_gens.is_empty() {
                     ptr::null()
                 } else {
                     base_gens.as_ptr()
                 },
-                base_gens.len() as c_int,
-                base_st,
-                (&raw mut sctx).cast(),
-                settled_keep_cb,
-                &mut out_gens,
-                &mut out_ngens,
-                &mut skipped_bloom,
-                &mut cut,
-                &mut settled_through,
-                &mut own,
-                &mut stmt_map,
-                output,
-                eb,
-            )
+                nbgens: base_gens.len() as i32,
+                bst: base_st,
+                sk_ctx: (&raw mut sctx).cast(),
+                sk_fn: settled_keep_cb,
+                og: &mut out_gens,
+                ong: &mut out_ngens,
+                oskip: &mut skipped_bloom,
+                ocut: &mut cut,
+                ost: &mut settled_through,
+                oown: &mut own,
+                osm: &mut stmt_map,
+                oadv: output,
+                err: eb,
+            })
         })?;
         let gens_vec = if !out_gens.is_null() && out_ngens > 0 {
             let v = core::slice::from_raw_parts(out_gens, out_ngens as usize).to_vec();
@@ -202,21 +210,38 @@ fn new_empty_slot(key: MapKey, relhash: u32, built_bloom: u64) -> MapSlot {
         tick: 0,
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsColDeltaMapcacheGetArgs<'a0, 'a1> {
+    pub rel: *mut sift_abi::HostRel,
+    pub entry: *const c_void,
+    pub view_tail: *const c_void,
+    pub ver: u64,
+    pub part_gen: u64,
+    pub ngranules: u32,
+    pub granule: u32,
+    pub scope: u32,
+    pub vis: *mut c_void,
+    pub attnum_bloom: u64,
+    pub map_out: &'a0 mut *mut c_void,
+    pub settled_out: &'a1 mut bool,
+    pub hit_out: *mut bool,
+}
 pub unsafe fn sift_rs_col_delta_mapcache_get(
-    rel: *mut sift_abi::HostRel,
-    entry: *const c_void,
-    view_tail: *const c_void,
-    ver: u64,
-    part_gen: u64,
-    ngranules: u32,
-    granule: u32,
-    scope: u32,
-    vis: *mut c_void,
-    attnum_bloom: u64,
-    map_out: &mut *mut c_void,
-    settled_out: &mut bool,
-    hit_out: *mut bool,
+    SiftRsColDeltaMapcacheGetArgs {
+        rel,
+        entry,
+        view_tail,
+        ver,
+        part_gen,
+        ngranules,
+        granule,
+        scope,
+        vis,
+        attnum_bloom,
+        map_out,
+        settled_out,
+        hit_out,
+    }: SiftRsColDeltaMapcacheGetArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut info = CMapCacheReqInfo {
@@ -434,11 +459,13 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
                 ver,
                 vis,
                 &info,
-                &tail_info.anchor,
-                key,
-                part_gen,
-                ngranules,
-                granule,
+                AdvanceSlotArgs {
+                    anchor: &tail_info.anchor,
+                    key,
+                    req_part_gen: part_gen,
+                    ngranules,
+                    granule,
+                },
             )?;
             advanced = ok1;
             result_map = m1;
@@ -467,11 +494,13 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
                     ver,
                     vis,
                     &info,
-                    &tail_info.anchor,
-                    key,
-                    part_gen,
-                    ngranules,
-                    granule,
+                    AdvanceSlotArgs {
+                        anchor: &tail_info.anchor,
+                        key,
+                        req_part_gen: part_gen,
+                        ngranules,
+                        granule,
+                    },
                 )?;
                 advanced = ok2;
                 result_map = m2;

@@ -7,8 +7,8 @@ use crate::col::dict::SiftCDictC;
 use crate::col::dict_order::sift_cdict_str;
 use crate::col::dict_ser::{pack_u32_bits, perm_bits};
 use crate::col::gorder::chunks::{
-    OrdEnt, SIFT_CGORD_POS_MAX_GAP, compact_smaller, cpoint_tid_code, encode_plain_chunk, pad8,
-    pos_smaller, seek_upgrade,
+    CompactSmallerArgs, OrdEnt, SIFT_CGORD_POS_MAX_GAP, compact_smaller, cpoint_tid_code,
+    encode_plain_chunk, pad8, pos_smaller, seek_upgrade,
 };
 use crate::col::gorder::meta::{
     SIFT_CGORD_L_COMPACT, SIFT_CGORD_L_WHOLE, sift_cgord_ends, sift_cgord_rows,
@@ -49,6 +49,7 @@ pub struct SiftBlobC {
     pub flen: u64,
     pub tail: StringInfoDataC,
 }
+sift_pg_base::from_zeros!(SiftBlobC);
 /// C-ABI mirror of `SiftCGOrdPlain` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -118,9 +119,8 @@ fn entry_positions(plain: &SiftCGOrdPlainC, ent: &[OrdEnt]) -> Vec<i64> {
         pv
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn build_block(
-    mut ent: Option<Vec<OrdEnt>>,
+struct BuildBlockArgs<'a0> {
+    ent: Option<Vec<OrdEnt>>,
     src: *mut c_void,
     read_fn: Option<SiftEntSrcReadFn>,
     nvals: u32,
@@ -130,12 +130,32 @@ unsafe fn build_block(
     dense: bool,
     out: *mut SiftBlobC,
     collid: u32,
-    strs: Option<&[u8]>,
+    strs: Option<&'a0 [u8]>,
     strver: u32,
     head: u32,
     vtotal: u32,
     layout: c_int,
     plain: *const SiftCGOrdPlainC,
+}
+unsafe fn build_block(
+    BuildBlockArgs {
+        mut ent,
+        src,
+        read_fn,
+        nvals,
+        nnull,
+        gcol,
+        grouped,
+        dense,
+        out,
+        collid,
+        strs,
+        strver,
+        head,
+        vtotal,
+        layout,
+        plain,
+    }: BuildBlockArgs<'_>,
 ) {
     unsafe {
         if out.is_null() {
@@ -259,16 +279,16 @@ unsafe fn build_block(
             let mut cmp = false;
             if want_compact {
                 let eslice = ent.as_ref().map(|v| &v[at as usize..at as usize + m]);
-                cmp = compact_smaller(
-                    &mut cb,
-                    &mut dir[c as usize],
-                    eslice,
-                    &kv[..m],
-                    &av[..m],
+                cmp = compact_smaller(CompactSmallerArgs {
+                    body: &mut cb,
+                    d: &mut dir[c as usize],
+                    e: eslice,
+                    kv: &kv[..m],
+                    av: &av[..m],
                     dense,
-                    layout == SIFT_CGORD_L_COMPACT,
+                    force: layout == SIFT_CGORD_L_COMPACT,
                     pol,
-                );
+                });
             } else {
                 encode_plain_chunk(
                     &mut cb,
@@ -444,15 +464,28 @@ unsafe fn ends_collect(
         ent
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCgordBuildArgs {
+    pub src: *mut c_void,
+    pub read_fn: SiftEntSrcReadFn,
+    pub nvals: u32,
+    pub nnull: u32,
+    pub dense: bool,
+    pub ends: bool,
+    pub layout: c_int,
+    pub out: *mut SiftBlobC,
+}
 pub unsafe fn sift_rs_cgord_build(
-    src: *mut c_void,
-    read_fn: SiftEntSrcReadFn,
-    mut nvals: u32,
-    mut nnull: u32,
-    dense: bool,
-    ends: bool,
-    layout: c_int,
-    out: *mut SiftBlobC,
+    SiftRsCgordBuildArgs {
+        src,
+        read_fn,
+        mut nvals,
+        mut nnull,
+        dense,
+        ends,
+        layout,
+        out,
+    }: SiftRsCgordBuildArgs,
 ) {
     unsafe {
         let (mut head, mut vtotal) = (0u32, 0u32);
@@ -477,44 +510,64 @@ pub unsafe fn sift_rs_cgord_build(
         } else {
             SIFT_CGORD_L_WHOLE
         };
-        build_block(
+        build_block(BuildBlockArgs {
             ent,
             src,
-            Some(read_fn),
+            read_fn: Some(read_fn),
             nvals,
             nnull,
-            0,
-            false,
+            gcol: 0,
+            grouped: false,
             dense,
             out,
-            0,
-            None,
-            0,
+            collid: 0,
+            strs: None,
+            strver: 0,
             head,
             vtotal,
-            eff_layout,
-            ptr::null(),
-        );
+            layout: eff_layout,
+            plain: ptr::null(),
+        });
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftCgordBuildGroupedArgs {
+    pub key: *const i64,
+    pub tid: *const u64,
+    pub group: *const i64,
+    pub ok: *const u8,
+    pub n: u32,
+    pub nvals: u32,
+    pub ntid: *const u64,
+    pub ngroup: *const i64,
+    pub nok: *const u8,
+    pub nn: u32,
+    pub nnull: u32,
+    pub gcol: c_int,
+    pub dense: bool,
+    pub layout: c_int,
+    pub plain: *const SiftCGOrdPlainC,
+    pub out: *mut SiftBlobC,
+}
 pub unsafe fn sift_cgord_build_grouped(
-    key: *const i64,
-    tid: *const u64,
-    group: *const i64,
-    ok: *const u8,
-    n: u32,
-    nvals: u32,
-    ntid: *const u64,
-    ngroup: *const i64,
-    nok: *const u8,
-    nn: u32,
-    nnull: u32,
-    gcol: c_int,
-    dense: bool,
-    layout: c_int,
-    plain: *const SiftCGOrdPlainC,
-    out: *mut SiftBlobC,
+    SiftCgordBuildGroupedArgs {
+        key,
+        tid,
+        group,
+        ok,
+        n,
+        nvals,
+        ntid,
+        ngroup,
+        nok,
+        nn,
+        nnull,
+        gcol,
+        dense,
+        layout,
+        plain,
+        out,
+    }: SiftCgordBuildGroupedArgs,
 ) {
     unsafe {
         let mut ent = Vec::with_capacity((nvals + nnull) as usize);
@@ -544,38 +597,52 @@ pub unsafe fn sift_cgord_build_grouped(
         } else {
             SIFT_CGORD_L_WHOLE
         };
-        build_block(
-            Some(ent),
-            ptr::null_mut(),
-            None,
+        build_block(BuildBlockArgs {
+            ent: Some(ent),
+            src: ptr::null_mut(),
+            read_fn: None,
             nvals,
             nnull,
             gcol,
-            true,
+            grouped: true,
             dense,
             out,
-            0,
-            None,
-            0,
-            0,
-            0,
-            eff_layout,
-            if dense { plain } else { ptr::null() },
-        );
+            collid: 0,
+            strs: None,
+            strver: 0,
+            head: 0,
+            vtotal: 0,
+            layout: eff_layout,
+            plain: if dense { plain } else { ptr::null() },
+        });
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsCgordBuildTextArgs {
+    pub src: *mut c_void,
+    pub read_fn: SiftEntSrcReadFn,
+    pub nvals: u32,
+    pub nnull: u32,
+    pub d: *const SiftCDictC,
+    pub collid: u32,
+    pub order: *const u32,
+    pub dense: bool,
+    pub perm: bool,
+    pub out: *mut SiftBlobC,
+}
 pub unsafe fn sift_rs_cgord_build_text(
-    src: *mut c_void,
-    read_fn: SiftEntSrcReadFn,
-    nvals: u32,
-    nnull: u32,
-    d: *const SiftCDictC,
-    collid: u32,
-    order: *const u32,
-    dense: bool,
-    perm: bool,
-    out: *mut SiftBlobC,
+    SiftRsCgordBuildTextArgs {
+        src,
+        read_fn,
+        nvals,
+        nnull,
+        d,
+        collid,
+        order,
+        dense,
+        perm,
+        out,
+    }: SiftRsCgordBuildTextArgs,
 ) {
     unsafe {
         if d.is_null() || order.is_null() || out.is_null() {
@@ -627,27 +694,27 @@ pub unsafe fn sift_rs_cgord_build_text(
             strs.extend_from_slice(&body);
         }
         pad8(&mut strs);
-        build_block(
-            None,
+        build_block(BuildBlockArgs {
+            ent: None,
             src,
-            Some(read_fn),
+            read_fn: Some(read_fn),
             nvals,
             nnull,
-            0,
-            false,
+            gcol: 0,
+            grouped: false,
             dense,
             out,
             collid,
-            Some(&strs),
-            if perm {
+            strs: Some(&strs),
+            strver: if perm {
                 SIFT_CGORD_VERSION_TEXTPERM
             } else {
                 SIFT_CGORD_VERSION_TEXT
             },
-            0,
-            0,
-            SIFT_CGORD_L_WHOLE,
-            ptr::null(),
-        );
+            head: 0,
+            vtotal: 0,
+            layout: SIFT_CGORD_L_WHOLE,
+            plain: ptr::null(),
+        });
     }
 }

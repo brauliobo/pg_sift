@@ -81,18 +81,32 @@ pub unsafe fn sift_rs_calendar_grain_unit(
     *stays_out = stays;
     true
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsCalendarGrainStepArgs<'a0, 'a1, 'a2> {
+    pub in_clock: u8,
+    pub own_clock: u8,
+    pub own_keep: i32,
+    pub own_stays: i32,
+    pub arg_clock: u8,
+    pub arg_keep: i32,
+    pub arg_stays: i32,
+    pub out_clock: &'a0 mut u8,
+    pub out_keep: &'a1 mut i32,
+    pub out_stays: &'a2 mut i32,
+}
 pub fn sift_rs_calendar_grain_step(
-    in_clock: u8,
-    own_clock: u8,
-    own_keep: i32,
-    own_stays: i32,
-    arg_clock: u8,
-    arg_keep: i32,
-    arg_stays: i32,
-    out_clock: &mut u8,
-    out_keep: &mut i32,
-    out_stays: &mut i32,
+    SiftRsCalendarGrainStepArgs {
+        in_clock,
+        own_clock,
+        own_keep,
+        own_stays,
+        arg_clock,
+        arg_keep,
+        arg_stays,
+        out_clock,
+        out_keep,
+        out_stays,
+    }: SiftRsCalendarGrainStepArgs<'_, '_, '_>,
 ) -> bool {
     if arg_clock != in_clock {
         return false;

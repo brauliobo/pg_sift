@@ -185,7 +185,7 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(
 ) -> SiftStatus {
     unsafe {
         let (_, q) = index_attribute(index, 0);
-        let (hatt0, indnatts) = (q.1 as i16, q.6 as c_int);
+        let (hatt0, indnatts) = (q.1 as i16, q.6 as i32);
         let (st, c) = pg::raw::catalog_write_ok(heap.cast(), index.cast(), i64::from(hatt0), err);
         if st != SiftStatus::Ok || c.0 == 0 {
             return st;
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_r3_kc_opt_flags(
     *key_cut_auto = c.2;
     *dict_lookup_auto = c.3;
     *row_key_on = c.4;
-    *arrlen_mode = c.5 as c_int;
+    *arrlen_mode = c.5 as i32;
     *has_scope = sc != 0;
 }
 #[inline]
@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
 ) -> SiftStatus {
     unsafe {
         let (_, q0) = index_attribute(index, 0);
-        let indnkeyatts = q0.7 as c_int;
+        let indnkeyatts = q0.7 as i32;
         let mut spec = Vec::<u8>::new();
         let (mut ncols, mut ngroups) = (0, 0);
         for i in 0..indnkeyatts {
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_r3_kc_arrlen_has_array(
 ) -> SiftStatus {
     unsafe {
         let (_, q0) = index_attribute(index, 0);
-        let (indnkeyatts, mut has) = (q0.7 as c_int, false);
+        let (indnkeyatts, mut has) = (q0.7 as i32, false);
         for i in 0..indnkeyatts {
             let (ty, q) = index_attribute(index, i64::from(i));
             let c = crate::pg_value!(pg::raw::col_is_array_type(u64::from(ty), q.4, err));

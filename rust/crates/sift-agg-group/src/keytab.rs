@@ -119,16 +119,29 @@ pub fn compact_str_tag(bytes: &[u8]) -> u32 {
     compact_str_h32(hash1(hash_lenpfx(bytes)))
 }
 
+#[derive(Debug)]
+pub struct HashDict32CompactBatchArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub sel: &'a0 [u16],
+    pub all_valid: bool,
+    pub valid: Option<&'a1 [u64]>,
+    pub codes: &'a2 [u32],
+    pub dict_off: &'a3 [u32],
+    pub dict_bytes: &'a4 [u8],
+    pub code_ent: &'a5 mut [u64],
+    pub hashes: &'a6 mut [u64],
+}
 /// Hashes a `DICT32` batch into `hashes`, caching computed `h32` tags in `code_ent`.
 pub fn hash_dict32_compact_batch(
-    sel: &[u16],
-    all_valid: bool,
-    valid: Option<&[u64]>,
-    codes: &[u32],
-    dict_off: &[u32],
-    dict_bytes: &[u8],
-    code_ent: &mut [u64],
-    hashes: &mut [u64],
+    HashDict32CompactBatchArgs {
+        sel,
+        all_valid,
+        valid,
+        codes,
+        dict_off,
+        dict_bytes,
+        code_ent,
+        hashes,
+    }: HashDict32CompactBatchArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) {
     for (k, &r16) in sel.iter().enumerate() {
         let r = usize::from(r16);

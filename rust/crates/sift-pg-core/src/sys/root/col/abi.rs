@@ -47,10 +47,11 @@ pub struct SiftColValue {
     pub xplen: u32,
     pub tag: u8,
 }
+sift_pg_base::from_zeros!(SiftColValue);
 const _: () = assert!(size_of::<SiftColValue>() == 48);
 impl SiftColValue {
     #[inline]
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self {
             v: SiftColValUnion { i: 0 },
             len: 0,
@@ -66,7 +67,7 @@ impl SiftColValue {
     pub const fn from_i64(val: i64) -> Self {
         Self {
             v: SiftColValUnion { i: val },
-            ..Self::zeroed()
+            ..Self::zero()
         }
     }
 }
@@ -174,3 +175,6 @@ pub fn def_arrlen_head(d: &SiftColDef) -> bool {
 pub fn def_arrlen_lane(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA && d.lane > 0 && (d.flags & SIFT_COLD_SHAPE) == 0
 }
+
+// SAFETY: all fields accept all-zero bytes.
+unsafe impl<T: sift_pg_base::zero::FromZeros> sift_pg_base::zero::FromZeros for SiftColPred<T> {}

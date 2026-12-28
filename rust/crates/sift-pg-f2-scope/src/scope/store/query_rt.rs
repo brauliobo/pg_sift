@@ -1,7 +1,8 @@
 use super::INVALID_BLOCK_NUMBER;
 use super::caches::{CSiftScopeSpan, sift_rs_f2b_tid_granules};
 use super::map_cells::{
-    CMapDispatch, CSiftScopeMapMeasure, CSiftStrCell, sift_rs_f2b_granule_cells,
+    CMapDispatch, CSiftScopeMapMeasure, CSiftStrCell, SiftRsF2bGranuleCellsArgs,
+    sift_rs_f2b_granule_cells,
 };
 use super::pg_leaf::{
     sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create, sift_pg_mcxt_switch,
@@ -31,6 +32,7 @@ use crate::scope::store::over::core::{
     CSiftF2ScopeCell, CSiftPendDelIndex, CSiftScopeNewest, CSiftScopeOwners, CSiftScopeShape,
 };
 pub(crate) use crate::scope::store::pg::{
+    SiftPgGranuleDecodeColArgs, SiftPgGranuleOpenColsArgs, SiftPgPreaggGranStepArgs,
     sift_pg_granule_decode_col, sift_pg_granule_open_cols, sift_pg_leaf_store_kind,
     sift_pg_over_cx_ensure, sift_pg_over_decode_rows, sift_pg_over_dv_delta_sink,
     sift_pg_over_dv_meta_excludes, sift_pg_over_gcx_reset, sift_pg_over_granule_gone,
@@ -556,21 +558,42 @@ pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftF2bHookGranuleOpenForCellsArgs<'a0> {
+    pub(crate) p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    pub(crate) s_ptr: *mut c_void,
+    pub(crate) g: u32,
+    pub(crate) leaves: *const i32,
+    pub(crate) nleaves: i32,
+    pub(crate) nrows_out: *mut i32,
+    pub(crate) v_buf: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_granule_open_for_cells(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut c_void,
-    g: u32,
-    leaves: *const i32,
-    nleaves: i32,
-    nrows_out: *mut i32,
-    v_buf: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftF2bHookGranuleOpenForCellsArgs {
+        p_ptr,
+        s_ptr,
+        g,
+        leaves,
+        nleaves,
+        nrows_out,
+        v_buf,
+        err,
+    }: SiftF2bHookGranuleOpenForCellsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut part = ptr::null_mut();
         crate::try_status!(sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err));
         let rel = (*p_ptr).rel;
-        sift_pg_granule_open_cols(rel, part, g, leaves, nleaves, nrows_out, v_buf, err)
+        sift_pg_granule_open_cols(SiftPgGranuleOpenColsArgs {
+            rel,
+            part,
+            g,
+            leaves,
+            nleaves,
+            nrows_out,
+            v_buf,
+            err,
+        })
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_leaf_store_kind(
@@ -584,18 +607,42 @@ pub(crate) unsafe fn sift_f2b_hook_leaf_store_kind(
         sift_pg_leaf_store_kind(rel, leaf, kind, err)
     }
 }
+pub(crate) struct SiftF2bHookGranuleDecodeColArgs<'a0> {
+    pub(crate) v_buf: *const c_void,
+    pub(crate) leaf: i32,
+    pub(crate) _kind: i32,
+    pub(crate) iv: *mut i64,
+    pub(crate) fv: *mut f64,
+    pub(crate) sv: *mut CSiftStrCell,
+    pub(crate) nl: *mut bool,
+    pub(crate) tag: *mut u8,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_granule_decode_col(
-    v_buf: *const c_void,
-    leaf: i32,
-    _kind: i32,
-    iv: *mut i64,
-    fv: *mut f64,
-    sv: *mut CSiftStrCell,
-    nl: *mut bool,
-    tag: *mut u8,
-    err: &mut SiftErrBuf,
+    SiftF2bHookGranuleDecodeColArgs {
+        v_buf,
+        leaf,
+        _kind,
+        iv,
+        fv,
+        sv,
+        nl,
+        tag,
+        err,
+    }: SiftF2bHookGranuleDecodeColArgs<'_>,
 ) -> SiftStatus {
-    unsafe { sift_pg_granule_decode_col(v_buf, leaf, iv, fv, sv, nl, tag, err) }
+    unsafe {
+        sift_pg_granule_decode_col(SiftPgGranuleDecodeColArgs {
+            v_buf,
+            leaf,
+            iv,
+            fv,
+            sv,
+            nl,
+            tag,
+            err,
+        })
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_copy_cstr_in(
     out_cx: *mut HostMemCtx,
@@ -623,18 +670,31 @@ pub(crate) unsafe fn sift_f2b_hook_copy_cstr_in(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2bHookScopeCellsRunGroupArgs<'a0> {
+    pub(crate) sc_ptr: *mut CScopeHandle,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) out_cx: *mut HostMemCtx,
+    pub(crate) ord: *const *const CSiftScopeNewest,
+    pub(crate) cnt: i32,
+    pub(crate) rows: *const CSiftScopeNewest,
+    pub(crate) leaves: *const i32,
+    pub(crate) nl: i32,
+    pub(crate) cells: *mut CSiftF2ScopeCell,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
-    sc_ptr: *mut CScopeHandle,
-    cx: *mut HostMemCtx,
-    out_cx: *mut HostMemCtx,
-    ord: *const *const CSiftScopeNewest,
-    cnt: i32,
-    rows: *const CSiftScopeNewest,
-    leaves: *const i32,
-    nl: i32,
-    cells: *mut CSiftF2ScopeCell,
-    err: &mut SiftErrBuf,
+    SiftF2bHookScopeCellsRunGroupArgs {
+        sc_ptr,
+        cx,
+        out_cx,
+        ord,
+        cnt,
+        rows,
+        leaves,
+        nl,
+        cells,
+        err,
+    }: SiftF2bHookScopeCellsRunGroupArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let p_ptr = (*sc_ptr).entity.arg;
@@ -649,7 +709,18 @@ pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
         crate::try_status!(sift_host_pg_mcxt_reset(cx, err));
         let old = sift_pg_mcxt_switch(cx);
         let st = crate::guard::run_ffi(err, || {
-            sift_rs_f2b_granule_cells(p_ptr, slot, g, ord, cnt, rows, leaves, nl, cells, out_cx)
+            sift_rs_f2b_granule_cells(SiftRsF2bGranuleCellsArgs {
+                p: p_ptr,
+                s: slot,
+                g,
+                rows: ord,
+                nrows: cnt,
+                base: rows,
+                leaves,
+                nleaves: nl,
+                cells,
+                out_cx,
+            })
         });
         let _ = sift_pg_mcxt_switch(old);
         st

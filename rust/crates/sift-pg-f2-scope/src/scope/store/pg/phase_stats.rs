@@ -445,6 +445,11 @@ pub(crate) unsafe fn sift_pg_w6b_unreg_snap_owner(
 pub(crate) unsafe fn sift_pg_w5a_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
     unsafe { reads::sift_f2s_pg_w5a_snap_is_mvcc(snap) != 0 }
 }
+pub(crate) struct SiftPgW5bSnapFieldsArgs<'a5, 'a6, 'a7> {
+    pub(crate) subovf: &'a5 mut bool,
+    pub(crate) xip: &'a6 mut *const u32,
+    pub(crate) subxip: &'a7 mut *const u32,
+}
 pub(crate) unsafe fn sift_pg_w5b_snap_fields(
     snap: *mut sift_abi::HostSnap,
     xmin: &mut u32,
@@ -452,9 +457,11 @@ pub(crate) unsafe fn sift_pg_w5b_snap_fields(
     curcid: &mut u32,
     xcnt: &mut u32,
     subxcnt: &mut i32,
-    subovf: &mut bool,
-    xip: &mut *const u32,
-    subxip: &mut *const u32,
+    SiftPgW5bSnapFieldsArgs {
+        subovf,
+        xip,
+        subxip,
+    }: SiftPgW5bSnapFieldsArgs<'_, '_, '_>,
 ) {
     unsafe {
         reads::sift_f2s_pg_w5b_snap_fields(
@@ -575,15 +582,27 @@ pub(crate) unsafe fn sift_pg_col_meta_compat_flags(rel: *mut HostRel) -> u64 {
 pub(crate) unsafe fn sift_pg_col_meta_high_water(rel: *mut HostRel) -> u32 {
     unsafe { reads::sift_f2s_pg_col_meta_read_col_meta_high_water(rel.cast()) as u32 }
 }
+pub(crate) struct SiftPgRelAndStoreMetaArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) store: *const c_void,
+    pub(crate) loc_out: *mut CRelFileLocator,
+    pub(crate) schema_hash_out: &'a0 mut u64,
+    pub(crate) tbl_schema_hash_out: &'a1 mut u32,
+    pub(crate) is_table_out: &'a2 mut bool,
+    pub(crate) ncols_out: &'a3 mut i32,
+    pub(crate) cols_out: &'a4 mut *const CSiftColDef,
+}
 pub(crate) unsafe fn sift_pg_rel_and_store_meta(
-    rel: *mut HostRel,
-    store: *const c_void,
-    loc_out: *mut CRelFileLocator,
-    schema_hash_out: &mut u64,
-    tbl_schema_hash_out: &mut u32,
-    is_table_out: &mut bool,
-    ncols_out: &mut i32,
-    cols_out: &mut *const CSiftColDef,
+    SiftPgRelAndStoreMetaArgs {
+        rel,
+        store,
+        loc_out,
+        schema_hash_out,
+        tbl_schema_hash_out,
+        is_table_out,
+        ncols_out,
+        cols_out,
+    }: SiftPgRelAndStoreMetaArgs<'_, '_, '_, '_, '_>,
 ) {
     let mut a_i0: i64 = 0;
     let mut a_p3 = core::ptr::null_mut();

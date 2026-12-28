@@ -112,6 +112,7 @@ pub struct CSiftAttrBlock {
     pub row: [*const u8; SIFT_BLK_PAGES],
     pub nslots: [c_int; SIFT_BLK_PAGES],
 }
+sift_pg_base::from_zeros!(CSiftAttrBlock);
 pub use sift_pg_base::abi::shared_types::CSiftStreamReader;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -138,6 +139,7 @@ pub struct CSiftDocChunk {
     pub rank_base: u64,
     pub dirty: bool,
 }
+sift_pg_base::from_zeros!(CSiftDocChunk);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDocIndex {
@@ -263,6 +265,7 @@ pub struct CSBDocSlots {
     pub base: [u32; SIFT_PAGEMASK_WORDS + 1],
     pub start: [u16; SIFT_SB_PAGES + 1],
 }
+sift_pg_base::from_zeros!(CSBDocSlots);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSBDocs {
@@ -293,6 +296,7 @@ pub struct CDocCache {
     pub set: *mut CDocSet,
     pub spare: *mut CSBDocs,
 }
+sift_pg_base::from_zeros!(CDocCache);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSegSink {
@@ -311,3 +315,4 @@ pub struct CSiftSegSink {
     >,
     pub field_posting_dl: bool,
 }
+sift_pg_base::from_zeros!(CSiftSegSink);

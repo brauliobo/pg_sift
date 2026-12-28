@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
                 }
                 let mut k = 0usize;
                 for i in 0..(cr.nrows as usize) {
-                    let valid = chunk_row_valid(cr, i as c_int);
+                    let valid = chunk_row_valid(cr, i as i32);
                     *isnull.add(i) = !valid;
                     if valid {
                         *out.add(i) = i64::from(*map.add(codes[k] as usize));
@@ -319,16 +319,30 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsGranuleVisitWideArgs {
+    pub v: *const CGranuleView,
+    pub c0_in: c_int,
+    pub c1_in: c_int,
+    pub cols: *const bool,
+    pub r0_in: c_int,
+    pub r1_in: c_int,
+    pub visit: CGranuleWideVisitFn,
+    pub arg: *mut c_void,
+    pub stopped_out: *mut bool,
+}
 pub unsafe fn sift_rs_granule_visit_wide(
-    v: *const CGranuleView,
-    c0_in: c_int,
-    c1_in: c_int,
-    cols: *const bool,
-    r0_in: c_int,
-    r1_in: c_int,
-    visit: CGranuleWideVisitFn,
-    arg: *mut c_void,
-    stopped_out: *mut bool,
+    SiftRsGranuleVisitWideArgs {
+        v,
+        c0_in,
+        c1_in,
+        cols,
+        r0_in,
+        r1_in,
+        visit,
+        arg,
+        stopped_out,
+    }: SiftRsGranuleVisitWideArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *stopped_out = false;

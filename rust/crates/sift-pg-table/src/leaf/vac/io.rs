@@ -1,4 +1,5 @@
 use crate::leaf::vac::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn vac_io_try(
     ctx: *mut c_void,
     op: c_int,
@@ -15,7 +16,7 @@ pub unsafe fn vac_io_try(
                         budget: (112 * 1024).min((vc_max_b() / 8) as usize),
                         used: 0,
                     };
-                    vs.runs = unsafe { zeroed() };
+                    vs.runs = FromZeros::new_zeroed();
                     vs.runs.pool = ptr::from_mut(&mut vs.pool).cast();
                     vs.ds = unsafe { sift_f2_compact_policy(vs.rel) }.dead_scale;
                     vs.old_cx = unsafe { sift_r3_mcxt_current() };
@@ -120,7 +121,7 @@ pub unsafe fn vac_io_try(
                     }
                 }
                 4 => {
-                    let mut b: Box<CSiftCompactBatch> = Box::new(unsafe { zeroed() });
+                    let mut b: Box<CSiftCompactBatch> = Box::new(FromZeros::new_zeroed());
                     let cut = unsafe { sift_f2_store_cut(vs.st.cast()) };
                     b.rel = vs.rel;
                     b.entry = &vs.entry;
@@ -129,7 +130,7 @@ pub unsafe fn vac_io_try(
                     b.horizon = vs.oldest;
                     let bp: *mut CSiftCompactBatch = &mut *b;
                     unsafe { sift_compact_batch_begin(bp, vs.ver) };
-                    let mut hc: CXidHorizonCache = unsafe { zeroed() };
+                    let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
                     unsafe {
                         sift_xid_horizon_init(&mut hc, CFullTransactionId { value: vs.raw_o });
                         sift_spool_rewind(vs.keep);
@@ -138,7 +139,7 @@ pub unsafe fn vac_io_try(
                     let mut at = 0u64;
                     while at < klen {
                         crate::leaf::check_interrupts()?;
-                        let mut d: CSiftPartDesc = unsafe { zeroed() };
+                        let mut d: CSiftPartDesc = FromZeros::new_zeroed();
                         unsafe {
                             sift_spool_read(
                                 vs.keep,
@@ -246,7 +247,7 @@ pub unsafe fn vac_io_try(
                         io.b = io.b.saturating_sub(w);
                     } else {
                         for _ in 0..io.i0 {
-                            let mut d: CSiftPartDesc = unsafe { zeroed() };
+                            let mut d: CSiftPartDesc = FromZeros::new_zeroed();
                             unsafe {
                                 sift_spool_read(
                                     vs.grp,
@@ -329,17 +330,17 @@ pub unsafe fn vac_io_try(
                 }
                 12 => {
                     io.i0 = c_int::from(unsafe {
-                        sift_vac_stage(
-                            sc.rel.cast(),
-                            sc.st.cast(),
-                            &sc.cand,
-                            CFullTransactionId { value: sc.old },
-                            CFullTransactionId { value: sc.raw },
-                            CFullTransactionId { value: sc.tgt },
-                            &mut io.a,
-                            &mut io.b0,
-                            &mut io.b1,
-                        )
+                        sift_vac_stage(SiftVacStageArgs {
+                            r: sc.rel.cast(),
+                            s: sc.st.cast(),
+                            c: &sc.cand,
+                            o: CFullTransactionId { value: sc.old },
+                            ro: CFullTransactionId { value: sc.raw },
+                            t: CFullTransactionId { value: sc.tgt },
+                            l: &mut io.a,
+                            pl: &mut io.b0,
+                            df: &mut io.b1,
+                        })
                     });
                 }
                 13 => {
@@ -361,16 +362,16 @@ pub unsafe fn vac_io_try(
                         PG_EXCLUSIVE_LOCK,
                     )
                 },
-                15 => vc_cmp_planned(
-                    sc.rel.cast(),
-                    sc.st,
-                    &sc.cand,
-                    ptr::null(),
-                    0,
-                    false,
-                    sc.old,
-                    &mut io.a,
-                )?,
+                15 => vc_cmp_planned(VcCmpPlannedArgs {
+                    r: sc.rel.cast(),
+                    s: sc.st,
+                    c: &sc.cand,
+                    bf: ptr::null(),
+                    nb: 0,
+                    kd: false,
+                    ox: sc.old,
+                    rl: &mut io.a,
+                })?,
                 16 => {
                     let mut found = false;
                     unsafe {
@@ -460,45 +461,45 @@ pub unsafe fn vac_io_try(
                             crate::leaf::cd_fold::cd_phase_visit(2)
                         };
                         unsafe {
-                            sift_rs_col_delta_fold_gens(
-                                sc.rel,
-                                ptr::from_ref(&sc.entry).cast(),
-                                sc.pts.as_ptr().cast(),
-                                sc.pts.len() as c_int,
-                                sc.old,
-                                sc.ag || !is_av,
-                                gs.as_mut_ptr(),
-                                ng,
-                                &mut ng,
-                            )
+                            sift_rs_col_delta_fold_gens(SiftRsColDeltaFoldGensArgs {
+                                rel: sc.rel,
+                                entry: ptr::from_ref(&sc.entry).cast(),
+                                parts: sc.pts.as_ptr().cast(),
+                                nparts: sc.pts.len() as i32,
+                                horizon: sc.old,
+                                fold_short: sc.ag || !is_av,
+                                gens: gs.as_mut_ptr(),
+                                ngens: ng,
+                                out_ngens: &mut ng,
+                            })
                         }?;
                     }
                     if ng > 0 {
                         unsafe {
-                            vac_compact_chunks_try(
-                                sc.rel.cast(),
-                                sc.st.cast(),
-                                ptr::from_ref(&sc.entry).cast(),
-                                sc.pts.as_ptr().cast(),
-                                sc.pts.len() as c_int,
-                                gs.as_ptr(),
+                            vac_compact_chunks_try(VacCompactChunksTryArgs {
+                                r: sc.rel.cast(),
+                                s: sc.st.cast(),
+                                e: ptr::from_ref(&sc.entry).cast(),
+                                pts: sc.pts.as_ptr().cast(),
+                                np: sc.pts.len() as i32,
+                                gens: gs.as_ptr(),
                                 ng,
-                                sc.kd,
-                                sc.old,
-                                &mut io.a,
-                            )
+                                kd: sc.kd,
+                                ox_u: sc.old,
+                                rl: &mut io.a,
+                            })
                         }?;
                     }
-                    vc_cmp_planned(
-                        sc.rel.cast(),
-                        sc.st,
-                        &sc.entry,
-                        sc.pts.as_ptr(),
-                        sc.pts.len() as c_int,
-                        sc.kd,
-                        sc.old,
-                        &mut io.a,
-                    )?;
+                    vc_cmp_planned(VcCmpPlannedArgs {
+                        r: sc.rel.cast(),
+                        s: sc.st,
+                        c: &sc.entry,
+                        bf: sc.pts.as_ptr(),
+                        nb: sc.pts.len() as i32,
+                        kd: sc.kd,
+                        ox: sc.old,
+                        rl: &mut io.a,
+                    })?;
                     if io.a < bf {
                         unsafe {
                             sift_f2_vac_settle_or_seal_parts(
@@ -516,7 +517,7 @@ pub unsafe fn vac_io_try(
                         }
                     }
                     if io.b0 {
-                        let mut gc: CSiftColDeltaGc = unsafe { zeroed() };
+                        let mut gc: CSiftColDeltaGc = FromZeros::new_zeroed();
                         unsafe {
                             sift_rs_col_delta_gc(
                                 sc.rel,

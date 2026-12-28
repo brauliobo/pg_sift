@@ -7,8 +7,8 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::compact::vac_orch::CSiftMaintCursor;
 use crate::f2::storage::compact::vac_run::{
-    CSiftMaintCleanStamp, sift_rs_vac_clean_and_reloc, sift_rs_vac_fold_high_cd,
-    sift_rs_vac_hand_off,
+    CSiftMaintCleanStamp, SiftRsVacCleanAndRelocArgs, sift_rs_vac_clean_and_reloc,
+    sift_rs_vac_fold_high_cd, sift_rs_vac_hand_off,
 };
 use crate::f2::storage::l0::del::route_slab::sift_pend_del_foldable;
 use crate::f2::storage::l0::delvec::api::sift_dv_consolidate;
@@ -24,13 +24,14 @@ use crate::storage::compact::runner::pg_try::{
 use crate::storage::compact::runner::vac::maint_api::sift_f2_fold_pages;
 use crate::storage::compact::runner::vac::run_api::*;
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn settle_due(
     rel: *mut HostRel,
     spec: *const CSiftPartSpec,
@@ -88,7 +89,7 @@ pub(crate) unsafe fn delta_work_remains(
     partition: *const CSiftPartitionEntry,
 ) -> bool {
     unsafe {
-        let mut entry: CSiftPartitionEntry = zeroed();
+        let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
         if !sift_manifest_find_entry(
             rel,
             (*partition).part_id,
@@ -131,19 +132,19 @@ pub(crate) unsafe extern "C" fn owed_lookup_compact(
             sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift owed compaction".as_ptr());
         let (mut written, mut folded) = (0u64, 0u64);
         for i in 0..hdr.n.max(0) as usize {
-            if sift_compact_foreground(
+            if sift_compact_foreground(SiftCompactForegroundArgs {
                 rel,
-                &(*f).spec,
-                entries.add(i),
+                spec: &(*f).spec,
+                initial: entries.add(i),
                 horizon,
                 cut,
                 cx,
-                sift_vacuum_rewrite_budget(false),
-                &mut written,
-                false,
-                false,
-                &mut folded,
-            ) == SIFT_MSTEP_MORE
+                budget: sift_vacuum_rewrite_budget(false),
+                written: &mut written,
+                all: false,
+                l0_only: false,
+                cd_written: &mut folded,
+            }) == SIFT_MSTEP_MORE
             {
                 break;
             }
@@ -170,16 +171,16 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
             defer_scopes(rel, scoped);
         }
         let _ = sift_fsm_tail_shrink(rel, false);
-        let _ = sift_f2_tail_relocate_ex(
+        let _ = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
             rel,
-            sift_f2_store_open(rel),
-            sift_standby_safe_horizon(rel, false),
-            sift_f2_hot_cut(sift_f2_rel(rel).cast()),
+            store: sift_f2_store_open(rel),
+            horizon: sift_standby_safe_horizon(rel, false),
+            _hot_cut: sift_f2_hot_cut(sift_f2_rel(rel).cast()),
             skip_scope,
-            false,
-            0,
-            ptr::null_mut(),
-        );
+            keep_dead: false,
+            skip_gen_from: 0,
+            lock_skipped: ptr::null_mut(),
+        });
         let _ = sift_fsm_tail_shrink(rel, false);
     }
 }
@@ -219,7 +220,7 @@ pub(crate) unsafe fn clean_maint_fast_path(
         ) {
             return false;
         }
-        let mut meta: CSiftColMeta = zeroed();
+        let mut meta: CSiftColMeta = FromZeros::new_zeroed();
         sift_f2v_meta_read(rel, &mut meta);
         if sift_fsm_sweep_due(rel) || sift_f2v_has_tier_or_ttl(rel) {
             return false;
@@ -244,24 +245,24 @@ pub(crate) unsafe fn clean_maint_fast_path(
         ];
         let i0 = cut.at;
         let matched = pg_result_out(rel, false, |m_out| {
-            sift_rs_vac_clean_and_reloc(
-                &clean,
-                ptr::null(),
-                0,
-                0,
-                0,
-                u.as_ptr(),
-                &i0,
-                m_out,
-                ptr::null_mut(),
-            )
+            sift_rs_vac_clean_and_reloc(SiftRsVacCleanAndRelocArgs {
+                clean: &clean,
+                entries: ptr::null(),
+                nentries: 0,
+                hot_mask: 0,
+                op: 0,
+                u_args: u.as_ptr(),
+                i_args: &i0,
+                out_b0: m_out,
+                out_b1: ptr::null_mut(),
+            })
         });
         if !matched {
             return false;
         }
         if sift_col_track_on(rel) {
             let _ = sift_f2_track_seal_step(rel, false, !sift_f2v_is_autovac(), 0);
-            let mut after: CSiftColMeta = zeroed();
+            let mut after: CSiftColMeta = FromZeros::new_zeroed();
             sift_f2v_meta_read(rel, &mut after);
             let b1 = core::slice::from_raw_parts(
                 (&raw const meta).cast::<u8>(),
@@ -303,17 +304,17 @@ pub(crate) unsafe fn clean_maint_record(
         }
         let (mut all_clean, mut has_hot) = (false, false);
         pg_result(rel, || {
-            sift_rs_vac_clean_and_reloc(
-                ptr::null(),
-                r.entries,
-                r.n,
-                SIFT_PARTENTRY_HOT_ACTIVE | SIFT_PARTENTRY_HAS_HOT_PART,
-                1,
-                ptr::null(),
-                ptr::null(),
-                &mut all_clean,
-                &mut has_hot,
-            )
+            sift_rs_vac_clean_and_reloc(SiftRsVacCleanAndRelocArgs {
+                clean: ptr::null(),
+                entries: r.entries,
+                nentries: r.n,
+                hot_mask: SIFT_PARTENTRY_HOT_ACTIVE | SIFT_PARTENTRY_HAS_HOT_PART,
+                op: 1,
+                u_args: ptr::null(),
+                i_args: ptr::null(),
+                out_b0: &mut all_clean,
+                out_b1: &mut has_hot,
+            })
         });
         if !all_clean {
             return;
@@ -386,16 +387,30 @@ pub(crate) unsafe fn hand_off_entries(
         ok
     }
 }
+#[derive(Debug)]
+pub struct SiftF2VacFoldHighCdArgs {
+    pub rel: *mut HostRel,
+    pub spec: *const CSiftPartSpec,
+    pub e: *const CSiftPartitionEntry,
+    pub horizon: u64,
+    pub cut: CSiftCompactCut,
+    pub cx: *mut HostMemCtx,
+    pub written: *mut u64,
+    pub keep_dead: bool,
+    pub progress: *mut bool,
+}
 pub unsafe fn sift_f2_vac_fold_high_cd(
-    rel: *mut HostRel,
-    spec: *const CSiftPartSpec,
-    e: *const CSiftPartitionEntry,
-    horizon: u64,
-    cut: CSiftCompactCut,
-    cx: *mut HostMemCtx,
-    written: *mut u64,
-    keep_dead: bool,
-    progress: *mut bool,
+    SiftF2VacFoldHighCdArgs {
+        rel,
+        spec,
+        e,
+        horizon,
+        cut,
+        cx,
+        written,
+        keep_dead,
+        progress,
+    }: SiftF2VacFoldHighCdArgs,
 ) -> c_int {
     unsafe {
         let (mut _mp, mut budget, mut _l0) = (0u32, 0u64, 0u32);
@@ -408,7 +423,16 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
             false,
         )
         .cast::<u64>();
-        let n = sift_col_delta_fold_gens(rel, e, parts, np, horizon, false, gens, 0);
+        let n = sift_col_delta_fold_gens(PgTryFoldGensArgs {
+            rel,
+            e,
+            parts,
+            np,
+            horizon,
+            all: false,
+            out: gens,
+            limit: 0,
+        });
         let mut hctx = RunHostCtx::base(rel, spec, horizon, cut);
         hctx.e = e;
         hctx.cx = cx;
@@ -432,19 +456,34 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
         step
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftCompactForegroundArgs {
+    pub rel: *mut HostRel,
+    pub spec: *const CSiftPartSpec,
+    pub initial: *const CSiftPartitionEntry,
+    pub horizon: u64,
+    pub cut: CSiftCompactCut,
+    pub cx: *mut HostMemCtx,
+    pub budget: u64,
+    pub written: *mut u64,
+    pub all: bool,
+    pub l0_only: bool,
+    pub cd_written: *mut u64,
+}
 pub unsafe fn sift_compact_foreground(
-    rel: *mut HostRel,
-    spec: *const CSiftPartSpec,
-    initial: *const CSiftPartitionEntry,
-    horizon: u64,
-    cut: CSiftCompactCut,
-    cx: *mut HostMemCtx,
-    budget: u64,
-    written: *mut u64,
-    all: bool,
-    l0_only: bool,
-    cd_written: *mut u64,
+    SiftCompactForegroundArgs {
+        rel,
+        spec,
+        initial,
+        horizon,
+        cut,
+        cx,
+        budget,
+        written,
+        all,
+        l0_only,
+        cd_written,
+    }: SiftCompactForegroundArgs,
 ) -> c_int {
     unsafe {
         run_pg_call_out(rel, SIFT_MSTEP_DONE, || {
@@ -474,13 +513,21 @@ pub unsafe fn sift_compact_foreground(
                 let step_p = &raw mut step_out;
                 let prog_p = &raw mut prog_out;
                 pg_try_void(move || {
-                    let mut e: CSiftPartitionEntry = zeroed();
+                    let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
                     if sift_manifest_find_entry(rel, part_id, key_lo, &mut e)
                         && sift_f2_fold_pages(rel, &e) >= SIFT_COL_DELTA_FOLD_MAX_PAGES
                     {
-                        *step_p = sift_f2_vac_fold_high_cd(
-                            rel, spec, &e, horizon, cut, cx, cd_written, false, prog_p,
-                        );
+                        *step_p = sift_f2_vac_fold_high_cd(SiftF2VacFoldHighCdArgs {
+                            rel,
+                            spec,
+                            e: &e,
+                            horizon,
+                            cut,
+                            cx,
+                            written: cd_written,
+                            keep_dead: false,
+                            progress: prog_p,
+                        });
                     }
                 })?;
                 step = step_out;
@@ -492,24 +539,24 @@ pub unsafe fn sift_compact_foreground(
                 let pr_p = &raw mut prog;
                 pg_try_void(move || {
                     let old = sift_f2d_mcxt_switch(plan_cx);
-                    let mut e: CSiftPartitionEntry = zeroed();
+                    let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
                     if sift_manifest_find_entry(rel, part_id, key_lo, &mut e) {
-                        *ns_p = sift_f2_vac_compact_partition(
+                        *ns_p = sift_f2_vac_compact_partition(SiftF2VacCompactPartitionArgs {
                             rel,
                             spec,
-                            &e,
+                            e: &e,
                             horizon,
                             cut,
                             cx,
                             budget,
                             written,
-                            ptr::null(),
+                            paced: ptr::null(),
                             all,
                             l0_only,
-                            false,
-                            0,
-                            pr_p,
-                        );
+                            keep_dead: false,
+                            compact: 0,
+                            progress: pr_p,
+                        });
                     }
                     sift_f2d_mcxt_switch(old);
                     sift_f2d_mcxt_reset(plan_cx);
@@ -537,16 +584,16 @@ pub(crate) unsafe fn sift_f2_vac_shrink_tail(
         }
         sift_maint_stage(SIFT_PHASE_RELOCATE as u32, 0, 0);
         let mut reloc_busy = false;
-        (*cursor).active = sift_f2_tail_relocate_ex(
+        (*cursor).active = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
             rel,
-            sift_f2_store_open(rel),
+            store: sift_f2_store_open(rel),
             horizon,
-            hot_cut,
-            false,
-            false,
-            0,
-            &mut reloc_busy,
-        );
+            _hot_cut: hot_cut,
+            skip_scope: false,
+            keep_dead: false,
+            skip_gen_from: 0,
+            lock_skipped: &mut reloc_busy,
+        });
         sift_maint_stage(TRUNCATE_PHASE as u32, 1, 2);
         let mut end = sift_fsm_tail_shrink(rel, false);
         if end.standby_skipped {

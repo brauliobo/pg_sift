@@ -263,17 +263,17 @@ pub(crate) unsafe fn sift_derived_schedule(
                 let walk_ver = *(walk_buf.as_ptr().add(32).cast::<u64>());
                 let meta_ok = sift_pdl_pg_buffer_is_valid(walk_rel)?;
                 let mut rp = SiftScheduleRunPlanC::default();
-                sift_derived_schedule_plan_run(
-                    (*s).vst.nparts,
-                    (*s).vst.split,
+                sift_derived_schedule_plan_run(SiftDerivedSchedulePlanRunArgs {
+                    nparts: (*s).vst.nparts,
+                    split: (*s).vst.split,
                     planned,
                     more,
-                    meta_ok != 0,
-                    sift_pdl_parallel_mode() != 0,
-                    (*s).vst.unordered,
-                    !(*s).whole.is_null(),
-                    &mut rp,
-                );
+                    locked: meta_ok != 0,
+                    in_parallel: sift_pdl_parallel_mode() != 0,
+                    unordered: (*s).vst.unordered,
+                    has_whole: !(*s).whole.is_null(),
+                    out: &mut rp,
+                });
                 scheduled = rp.scheduled;
                 if scheduled {
                     (*build).ledger.header.derived_state = rp.derived_state;

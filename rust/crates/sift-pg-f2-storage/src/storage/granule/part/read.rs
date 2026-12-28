@@ -33,6 +33,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 pub(super) const GRANULE_BATCH_BYTES: usize = 64 << 20;
 pub(super) use sift_abi::bytes::range_within;
 pub(super) fn alloc_in(
@@ -291,7 +292,7 @@ pub(crate) fn part_dicts_impl(
             (*d.add(i)).col = e.col;
             (*d.add(i)).kind = kind as u8;
         }
-        (*out).n = hdr[0] as c_int;
+        (*out).n = hdr[0] as i32;
         (*out).dir = dir;
         (*out).d = d;
         *slot = out;
@@ -401,7 +402,7 @@ pub(super) fn read_granule_ranges(
                 rel,
                 part,
                 ranges.as_ptr(),
-                nr as c_int,
+                nr as i32,
                 rec.cast(),
                 SIFT_IOS_SELECTIVE
             ))
@@ -460,7 +461,7 @@ pub(super) fn part_read_gdesc_impl(
                 "The granule directory of the part does not hold granule {g}."
             )));
         }
-        let mut d = core::mem::zeroed::<CGranuleDesc>();
+        let mut d = <CGranuleDesc as FromZeros>::new_zeroed();
         crate::f2::storage::part::base::read::part_read_section_bytes_impl(
             rel,
             part,

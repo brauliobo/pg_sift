@@ -1,5 +1,6 @@
 use super::run_writer::EmRunWriter;
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub(crate) fn sort_slots_by_key(a: &mut SiftEntityMonthAccC) {
     unsafe {
         let n = a.n as usize;
@@ -26,7 +27,8 @@ unsafe fn em_fill_slots(
     unsafe {
         a.last_valid = false;
         sort_slots_by_key(a);
-        let mut leaf = [MaybeUninit::<SiftScopeLeafAggC>::zeroed(); SIFT_SCOPE_MEAS_CAP as usize];
+        let mut leaf = [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed());
+            SIFT_SCOPE_MEAS_CAP as usize];
         for i in 0..a.n {
             if (i & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
                 crate::try_status!(sift_host_check_interrupts(err));
@@ -40,16 +42,16 @@ unsafe fn em_fill_slots(
                 leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>(),
                 err,
             ));
-            let mut dm = MaybeUninit::<SiftEmDayMasksC>::zeroed();
+            let mut dm: SiftEmDayMasksC = FromZeros::new_zeroed();
             let (key, dm_ref) = {
                 let hdr = &*slot.cast::<EmSlotHdrC>();
                 sift_em_dm_from_slot(
                     &*hdr,
                     em_slot_dmasks(a, slot),
                     u32::from(a.shape.nmeas),
-                    dm.as_mut_ptr(),
+                    &raw mut dm,
                 );
-                (hdr.k, dm.assume_init_ref())
+                (hdr.k, &dm)
             };
             crate::try_status!(w.put(&key, &cube, dm_ref, err));
         }
@@ -76,7 +78,7 @@ impl EmCursor {
             mem_pos: 0,
             rem: 0,
             k: EmKeyC::default(),
-            cube: MaybeUninit::zeroed(),
+            cube: core::mem::MaybeUninit::new(FromZeros::new_zeroed()),
             dm: SiftEmDayMasksC {
                 valid: false,
                 day_mask: 0,
@@ -287,7 +289,8 @@ pub(super) unsafe fn em_merge(
         let mut cur: Vec<EmCursor> = (0..nc).map(|_| EmCursor::new(a)).collect();
         let mut heap: Vec<usize> = Vec::with_capacity(nc);
         let mut mem_leaf =
-            [MaybeUninit::<SiftScopeLeafAggC>::zeroed(); SIFT_SCOPE_MEAS_CAP as usize];
+            [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed());
+                SIFT_SCOPE_MEAS_CAP as usize];
         if has_mem {
             ar.last_valid = false;
             sort_slots_by_key(ar);

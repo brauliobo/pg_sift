@@ -16,6 +16,7 @@ use core::slice;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::pg::USECS_PER_SEC;
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, PacerTier};
+use sift_pg_base::zero::FromZeros;
 use sift_shm::{fmix64, fold64};
 const SKIP_NAMES: [&CStr; SIFT_SKIP_N as usize] = [
     c"none",
@@ -227,11 +228,11 @@ unsafe fn copy_rows(
         if nq > MAINT_SLOTS || nc > MAINT_SLOTS || nc > MAX_WORKERS {
             return -1;
         }
-        let mut a = core::mem::MaybeUninit::<CMaintAdmission>::zeroed();
+        let mut a: CMaintAdmission = FromZeros::new_zeroed();
         if !rows.is_null() {
-            sift_maint_admission(m, now, a.as_mut_ptr());
+            sift_maint_admission(m, now, &raw mut a);
         }
-        let adm = a.assume_init();
+        let adm = a;
         let mut n = 0usize;
         for at in 0..nq {
             let si = usize::from(*v.queued.add(at));

@@ -1,6 +1,5 @@
 use crate::shm::agg_join::HOST;
 use core::ffi::c_void;
-use core::mem;
 use core::ptr;
 use sift_col_api::agg_join::join_path::{JoinPathCostIn, compute_join_path_costs};
 use sift_col_api::agg_join::pairs;
@@ -22,6 +21,7 @@ use sift_pg_agg_plan::plan::join::pg::{
     list_append, list_len, list_make_ints, list_make_ptrs, list_nth, p_u64, pc_u64, pg_copy_object,
     pg_cost_gucs, pg_equal, pg_expr_type_mod_coll, pg_node_tag, pg_pull_varnos, pg_var_info,
 };
+use sift_pg_base::zero::FromZeros;
 use sift_planner::join::pair_period::{
     pair_flag_attno_valid, pair_need_block, pair_resid_slot_plan,
 };
@@ -47,7 +47,7 @@ fn pair_source(p: *mut c_void, n: *mut c_void, out: &mut CSiftAggCol) -> Result<
             *out = CSiftAggCol {
                 attno: i32::from(varattno),
                 typid: OID_BOOL,
-                ..unsafe { mem::zeroed() }
+                ..FromZeros::new_zeroed()
             };
             let ntests = unsafe { (&*pc_u64::<CSiftAggExt>(p0[3])).ntests };
             return Ok(pair_flag_attno_valid(i32::from(varattno), ntests));
@@ -469,8 +469,7 @@ pub(crate) fn handle_pairs_ext(
         Ok(out)
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn make_join_path(
+struct MakeJoinPathArgs {
     joinrel: *mut c_void,
     op: *mut c_void,
     ip: u64,
@@ -487,6 +486,26 @@ fn make_join_path(
     rows: f64,
     parallel_aware: bool,
     parallel_workers: i32,
+}
+fn make_join_path(
+    MakeJoinPathArgs {
+        joinrel,
+        op,
+        ip,
+        jtype,
+        jointype,
+        restrictlist,
+        nequi,
+        vec_child,
+        okeys,
+        ikeys,
+        resid,
+        post,
+        build_bytes,
+        rows,
+        parallel_aware,
+        parallel_workers,
+    }: MakeJoinPathArgs,
 ) -> Result<*mut c_void, SiftError> {
     let gucs = pg_cost_gucs()?;
     let hmem = join_host::ext::budgets(0)?[0];
@@ -709,24 +728,24 @@ pub(crate) fn handle_jp_ext(
                 }
             };
             let jt_raw = c & 0xff;
-            let cp = make_join_path(
-                b as usize as *mut c_void,
-                op_p,
-                ip_p,
-                in_u64[2] as u32,
-                jt_raw,
-                in_u64[3],
-                in_u64[9] as i32,
-                (c & (1 << 8)) != 0,
-                dup(in_u64[4])?,
-                dup(in_u64[5])?,
-                dup(in_u64[6])?,
-                dup(in_u64[7])?,
-                bb,
+            let cp = make_join_path(MakeJoinPathArgs {
+                joinrel: b as usize as *mut c_void,
+                op: op_p,
+                ip: ip_p,
+                jtype: in_u64[2] as u32,
+                jointype: jt_raw,
+                restrictlist: in_u64[3],
+                nequi: in_u64[9] as i32,
+                vec_child: (c & (1 << 8)) != 0,
+                okeys: dup(in_u64[4])?,
+                ikeys: dup(in_u64[5])?,
+                resid: dup(in_u64[6])?,
+                post: dup(in_u64[7])?,
+                build_bytes: bb,
                 rows,
-                is_par,
-                in_i32[0],
-            )?;
+                parallel_aware: is_par,
+                parallel_workers: in_i32[0],
+            })?;
             join_host::prepare_expression(
                 b as usize as *mut c_void,
                 cp,

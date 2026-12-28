@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 #[derive(Copy, Clone)]
 enum ZoneProbe {
     HoldsNulls,
@@ -30,15 +31,27 @@ fn eval_zone_probe(probe: ZoneProbe, z: &CZone, k: &CF2KeyRange, flags: u32) -> 
         }
     }
 }
-unsafe fn first_true(
+struct FirstTrueArgs<'a0> {
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     zs: *const CSecDirEntry,
     ng: u32,
     col: c_int,
-    k: &CF2KeyRange,
+    k: &'a0 CF2KeyRange,
     flags: u32,
     probe: ZoneProbe,
+}
+unsafe fn first_true(
+    FirstTrueArgs {
+        rel,
+        part,
+        zs,
+        ng,
+        col,
+        k,
+        flags,
+        probe,
+    }: FirstTrueArgs<'_>,
 ) -> Result<u32, sift_host::SiftError> {
     let (mut lo, mut hi) = (0u32, ng);
     let zsz = core::mem::size_of::<CZone>() as u64;
@@ -67,7 +80,6 @@ unsafe fn first_true(
     }
     Ok(lo)
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_granule_spans(
     p_0: *mut sift_abi::HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
@@ -79,20 +91,44 @@ pub unsafe extern "C" fn sift_f2_granule_spans(
 ) -> c_int {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
-            sift_rs_f2_granule_spans(p_0, p_1, p_2, p_3, p_4, p_5, p_6, out, eb)
+            sift_rs_f2_granule_spans(SiftRsF2GranuleSpansArgs {
+                rel: p_0,
+                part: p_1,
+                f: p_2,
+                ks: p_3,
+                plan: p_4,
+                out: p_5,
+                cx: p_6,
+                n_out: out,
+                err: eb,
+            })
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2GranuleSpansArgs<'a0> {
+    pub rel: *mut sift_abi::HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub f: *const c_void,
+    pub ks: *const CF2KeySet,
+    pub plan: *const c_void,
+    pub out: *mut CF2Spans,
+    pub cx: *mut HostMemCtx,
+    pub n_out: *mut c_int,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2_granule_spans(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    f: *const c_void,
-    ks: *const CF2KeySet,
-    plan: *const c_void,
-    out: *mut CF2Spans,
-    cx: *mut HostMemCtx,
-    n_out: *mut c_int,
-    err: &mut SiftErrBuf,
+    SiftRsF2GranuleSpansArgs {
+        rel,
+        part,
+        f,
+        ks,
+        plan,
+        out,
+        cx,
+        n_out,
+        err,
+    }: SiftRsF2GranuleSpansArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -192,7 +228,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
                     }
                     (*spans.add(n - 1))[1] = g + 1;
                 }
-                *n_out = n as c_int;
+                *n_out = n as i32;
                 return Ok(());
             }
             let mut n = 0usize;
@@ -200,51 +236,51 @@ pub unsafe fn sift_rs_f2_granule_spans(
                 let kr = key_range_at(ksr, i);
                 let (mut g0, mut g1) = (0u32, ng);
                 if kr.null_only && (lead_flags & SIFT_KEY_NULLS_FIRST) != 0 {
-                    g1 = first_true(
+                    g1 = first_true(FirstTrueArgs {
                         rel,
                         part,
                         zs,
                         ng,
-                        lead_col,
-                        kr,
-                        lead_flags,
-                        ZoneProbe::HoldsNoNulls,
-                    )?;
+                        col: lead_col,
+                        k: kr,
+                        flags: lead_flags,
+                        probe: ZoneProbe::HoldsNoNulls,
+                    })?;
                 } else if kr.null_only {
-                    g0 = first_true(
+                    g0 = first_true(FirstTrueArgs {
                         rel,
                         part,
                         zs,
                         ng,
-                        lead_col,
-                        kr,
-                        lead_flags,
-                        ZoneProbe::HoldsNulls,
-                    )?;
+                        col: lead_col,
+                        k: kr,
+                        flags: lead_flags,
+                        probe: ZoneProbe::HoldsNulls,
+                    })?;
                 } else if kr.has_lo || kr.has_hi {
                     if kr.has_lo {
-                        g0 = first_true(
+                        g0 = first_true(FirstTrueArgs {
                             rel,
                             part,
                             zs,
                             ng,
-                            lead_col,
-                            kr,
-                            lead_flags,
-                            ZoneProbe::ReachesRange,
-                        )?;
+                            col: lead_col,
+                            k: kr,
+                            flags: lead_flags,
+                            probe: ZoneProbe::ReachesRange,
+                        })?;
                     }
                     if kr.has_hi {
-                        g1 = first_true(
+                        g1 = first_true(FirstTrueArgs {
                             rel,
                             part,
                             zs,
                             ng,
-                            lead_col,
-                            kr,
-                            lead_flags,
-                            ZoneProbe::PassesRange,
-                        )?;
+                            col: lead_col,
+                            k: kr,
+                            flags: lead_flags,
+                            probe: ZoneProbe::PassesRange,
+                        })?;
                     }
                 }
                 if g0 >= g1 {
@@ -257,7 +293,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
                     n += 1;
                 }
             }
-            *n_out = n as c_int;
+            *n_out = n as i32;
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -400,7 +436,7 @@ pub unsafe extern "C" fn sift_f2_l0_bounds_wanted(
             if b.key_sig == key_sig
                 && (ksr.n_in_vals > 0 || ksr.n > 1 || ksr.hull.has_lo || ksr.hull.has_hi)
             {
-                let mut bd: CSiftPartDesc = core::mem::zeroed();
+                let mut bd: CSiftPartDesc = FromZeros::new_zeroed();
                 bd.part_gen = u64::MAX;
                 bd.key_lo = b.key_lo;
                 bd.key_hi = b.key_hi;

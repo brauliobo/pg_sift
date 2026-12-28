@@ -26,16 +26,30 @@ fn leaf_price(l: &SiftRsPartLeafPrice) -> PartitionLeafPrice {
         tuples: l.tuples,
     }
 }
+#[derive(Debug)]
+pub struct SiftRsPricePartitionedScanArgs<'a0, 'a1> {
+    pub leaves: &'a0 [SiftRsPartLeafPrice],
+    pub nleaves: u32,
+    pub all_alike: bool,
+    pub has_start_prune: bool,
+    pub start_prune_share: f64,
+    pub cpu_operator_cost: f64,
+    pub startup_out: *mut f64,
+    pub total_out: *mut f64,
+    pub rows_out: &'a1 mut f64,
+}
 pub unsafe fn sift_rs_price_partitioned_scan(
-    leaves: &[SiftRsPartLeafPrice],
-    nleaves: u32,
-    all_alike: bool,
-    has_start_prune: bool,
-    start_prune_share: f64,
-    cpu_operator_cost: f64,
-    startup_out: *mut f64,
-    total_out: *mut f64,
-    rows_out: &mut f64,
+    SiftRsPricePartitionedScanArgs {
+        leaves,
+        nleaves,
+        all_alike,
+        has_start_prune,
+        start_prune_share,
+        cpu_operator_cost,
+        startup_out,
+        total_out,
+        rows_out,
+    }: SiftRsPricePartitionedScanArgs<'_, '_>,
 ) -> bool {
     unsafe {
         if leaves.is_empty() || nleaves == 0 || startup_out.is_null() || total_out.is_null() {
@@ -174,15 +188,28 @@ fn slug_to_c_enum(slug: RefusalSlug) -> u32 {
         .position(|&s| s == slug)
         .map_or(0, |i| (i + 1) as u32)
 }
+#[derive(Debug)]
+pub struct SiftRsRefusalArmWhyArgs {
+    pub used: bool,
+    pub scan: f64,
+    pub normal: f64,
+    pub spill: f64,
+    pub placed: bool,
+    pub why_rows: f64,
+    pub scan_rows: f64,
+    pub raw_why: u32,
+}
 pub fn sift_rs_refusal_arm_why(
-    used: bool,
-    scan: f64,
-    normal: f64,
-    spill: f64,
-    placed: bool,
-    why_rows: f64,
-    scan_rows: f64,
-    raw_why: u32,
+    SiftRsRefusalArmWhyArgs {
+        used,
+        scan,
+        normal,
+        spill,
+        placed,
+        why_rows,
+        scan_rows,
+        raw_why,
+    }: SiftRsRefusalArmWhyArgs,
 ) -> u32 {
     if used {
         return 0;

@@ -263,7 +263,7 @@ impl SiftVk {
             tq: VK_NULL,
             cf: 0,
             tf: 0,
-            props: VkPhysicalDevicePropertiesRaw::zeroed(),
+            props: VkPhysicalDevicePropertiesRaw::zero(),
             mp: VkPhysicalDeviceMemoryProperties {
                 memory_type_count: 0,
                 memory_types: [VkMemoryType::default(); VK_MAX_MEMORY_TYPES],
@@ -350,8 +350,9 @@ impl SiftVk {
 pub struct SigSet {
     pub raw: [u64; 16],
 }
+sift_pg_base::from_zeros!(SigSet);
 impl SigSet {
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self { raw: [0; 16] }
     }
 }

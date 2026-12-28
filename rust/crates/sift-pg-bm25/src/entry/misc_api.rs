@@ -15,13 +15,14 @@ use crate::query_api::checked_call;
 use crate::query_api::{check_r3, copy_c_field, sift_query_analyze, sift_query_parse};
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::SIFT_FIELDS_BYTES;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 const ESTIMATE_MEMO_MAX_KEY: usize = 8192;
 use sift_pg_base::abi::consts::SQ_AND;
 use sift_pg_base::abi::consts::SQ_FUZZY;
@@ -78,7 +79,7 @@ unsafe fn pg_index_key_info(
     *opts_out = a.p[2];
     *explicit_fields_out = a.p[3].cast();
     *relname_out = a.p[4].cast();
-    a.i[2] as c_int
+    a.i[2] as i32
 }
 /* =========================================================================
  * 1. Estimate LRU Cache (`bm25/estimate.c`)
@@ -266,7 +267,7 @@ pub unsafe extern "C" fn sift_analyzer_config_from_index(
             &mut explicit_fields,
             &mut relname,
             attnames.as_mut_ptr(),
-            attnames.len() as c_int,
+            attnames.len() as i32,
         );
         if nkey <= 1 {
             sift_analyzer_config_with_fields(opts, explicit_fields, cfg);
@@ -337,7 +338,7 @@ pub(crate) unsafe fn sift_am_column_query(
     len: c_int,
 ) -> *mut SiftQuery {
     unsafe {
-        let mut cfg = MaybeUninit::<SiftAnalyzerConfig>::zeroed().assume_init();
+        let mut cfg = <SiftAnalyzerConfig as FromZeros>::new_zeroed();
         sift_analyzer_config_from_index((*st).index, &mut cfg);
         sift_analyzer_config_set_synthetic(&mut cfg, c_int::from(cfg.prefix_len), c"".as_ptr());
         let parsed = sift_query_parse(q, len);

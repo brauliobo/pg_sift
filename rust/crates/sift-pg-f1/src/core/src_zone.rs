@@ -26,6 +26,7 @@ pub struct SiftSrcPruneC {
     pub nulltest: c_int,
     pub strs: *mut SiftColValueC,
 }
+sift_pg_base::from_zeros!(SiftSrcPruneC);
 /// C-ABI mirror of `SiftSrcConst` in `src/col/f1/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -64,7 +65,7 @@ fn zone_npreds(z: &SiftSrcPruneC) -> usize {
 fn make_pred(col: c_int, op: u32, nvals: c_int, vals: *const SiftColValueC) -> SiftColPredC {
     SiftColPredC {
         col,
-        op: op as c_int,
+        op: op as i32,
         nvals,
         vals,
         collid: 0,
@@ -200,7 +201,7 @@ fn zone_tree(
             let vals =
                 host_alloc(cxt, 2 * size_of::<SiftColValueC>(), 8, true).cast::<SiftColValueC>();
             let pslice = slice::from_raw_parts_mut(preds, 2);
-            out.npreds = zone_preds(cxt, z, leaf, vals, pslice) as c_int;
+            out.npreds = zone_preds(cxt, z, leaf, vals, pslice) as i32;
             out.preds = preds;
             return ZoneTree::Test;
         }
@@ -316,7 +317,7 @@ pub unsafe extern "C" fn sift_srczone_preds(
             }
             n += len;
         }
-        zr.nzpred = n as c_int;
+        zr.nzpred = n as i32;
         if n > 0 {
             ptr::copy_nonoverlapping(zr.zpred, out, n);
         }

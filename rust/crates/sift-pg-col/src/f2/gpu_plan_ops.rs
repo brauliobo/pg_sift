@@ -12,6 +12,7 @@ use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_rs_gpu_f2_drop_priv(priv_ptr: *mut c_void) {
     if priv_ptr.is_null() {
         return;
@@ -143,19 +144,41 @@ pub unsafe fn sift_gpu_f2_load(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |ok| {
-            sift_rs_gpu_f2_load(p, g0, gmax, max_bytes, resident, g1, why, ok)
+            sift_rs_gpu_f2_load(SiftRsGpuF2LoadArgs {
+                p,
+                g0,
+                gmax,
+                max_bytes,
+                resident,
+                g1,
+                why,
+                ok_out: ok,
+            })
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftRsGpuF2LoadArgs {
+    pub p: *mut CSiftGpuPlan,
+    pub g0: u32,
+    pub gmax: u32,
+    pub max_bytes: u64,
+    pub resident: *const u8,
+    pub g1: *mut u32,
+    pub why: *mut *const c_char,
+    pub ok_out: *mut bool,
+}
 pub unsafe fn sift_rs_gpu_f2_load(
-    p: *mut CSiftGpuPlan,
-    g0: u32,
-    gmax: u32,
-    max_bytes: u64,
-    resident: *const u8,
-    g1: *mut u32,
-    why: *mut *const c_char,
-    ok_out: *mut bool,
+    SiftRsGpuF2LoadArgs {
+        p,
+        g0,
+        gmax,
+        max_bytes,
+        resident,
+        g1,
+        why,
+        ok_out,
+    }: SiftRsGpuF2LoadArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let plan = &mut *p;
@@ -186,7 +209,7 @@ pub unsafe fn sift_rs_gpu_f2_load(
                     }
                     let is_res = !resident.is_null() && *resident.add(idx) != 0;
                     if !is_res {
-                        chunks[n] = (pp.phys[c] as c_int) + 1;
+                        chunks[n] = (pp.phys[c] as i32) + 1;
                         col[n] = c;
                         n += 1;
                     }
@@ -194,7 +217,7 @@ pub unsafe fn sift_rs_gpu_f2_load(
                 let mut data = 0u64;
                 if n > 0 {
                     let expected_nrows = (*plan.gran.add(g as usize)).nrows;
-                    let mut view = core::mem::MaybeUninit::<CGranuleView>::zeroed();
+                    let mut view: CGranuleView = FromZeros::new_zeroed();
                     let mut nrows_ok = false;
                     sift_r3_gpu_load_granule_view(
                         pv.rel,
@@ -202,9 +225,9 @@ pub unsafe fn sift_rs_gpu_f2_load(
                         gl,
                         expected_nrows,
                         chunks.as_ptr(),
-                        n as c_int,
+                        n as i32,
                         pv.load_cx,
-                        view.as_mut_ptr(),
+                        &raw mut view,
                         &mut nrows_ok,
                     )?;
                     if !nrows_ok {
@@ -214,13 +237,13 @@ pub unsafe fn sift_rs_gpu_f2_load(
                         ok = false;
                         break;
                     }
-                    let v = view.assume_init();
+                    let v = view;
                     for &c in col.iter().take(n) {
                         let idx = (g as usize) * ncols + c;
                         let filled = {
                             let ch = plan.chunk.add(idx);
                             let z = pp.zone[c].add(gl as usize);
-                            sift_gpu_chunk_fill(&v, pp.phys[c] as c_int, pv.kinds[c], z, ch, why)
+                            sift_gpu_chunk_fill(&v, pp.phys[c] as i32, pv.kinds[c], z, ch, why)
                         };
                         if !filled {
                             ok = false;

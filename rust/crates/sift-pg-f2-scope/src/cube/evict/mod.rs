@@ -18,14 +18,15 @@ use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::build_run::{sift_rs_f2a_sbld_cut_if_full, sift_rs_f2a_sbld_runs_allowed};
 use crate::f2::cube::build_time::sift_rs_f2a_sbld_time_cut;
 use crate::f2::cube::cube::{
-    scube_add_row_inner, scube_init_group_inner, scube_init_inner, sift_rs_f2a_scube_add_rows,
-    sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_add_rows, sift_rs_f2a_smonth_get,
-    sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube, sift_scope_month_of, sift_scube_bytes,
-    sift_scube_free, sift_smonth_bytes, sift_smonth_free, sift_smonth_init, sift_smonth_sort,
+    SiftRsF2aSmonthAddRowsArgs, scube_add_row_inner, scube_init_group_inner, scube_init_inner,
+    sift_rs_f2a_scube_add_rows, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_add_rows,
+    sift_rs_f2a_smonth_get, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
+    sift_scope_month_of, sift_scube_bytes, sift_scube_free, sift_smonth_bytes, sift_smonth_free,
+    sift_smonth_init, sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_write};
 use crate::f2::cube::dayblock::{
-    sift_day_time_ok, sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold,
+    SiftRsF2aSdayAddRowsArgs, sift_day_time_ok, sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold,
     sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows, sift_rs_f2a_sday_merge,
     sift_scope_day_start, sift_scope_month_start, sift_sday_bytes, sift_sday_free, sift_sday_init,
 };
@@ -39,14 +40,15 @@ use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc, set_err};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod fold;
 pub(crate) mod unspill;
 pub use fold::{
-    sift_rs_f2a_sbld_cut_excl_rows, sift_rs_f2a_sbld_fold_gran_cube, sift_rs_f2a_sbld_fold_members,
-    sift_rs_f2a_sbld_free_member_folds,
+    SiftRsF2aSbldFoldMembersArgs, sift_rs_f2a_sbld_cut_excl_rows, sift_rs_f2a_sbld_fold_gran_cube,
+    sift_rs_f2a_sbld_fold_members, sift_rs_f2a_sbld_free_member_folds,
 };
 pub use unspill::{
     sift_rs_f2a_sbld_drop_l2_run, sift_rs_f2a_sbld_enforce_budget, sift_rs_f2a_sbld_ensure_excl,
@@ -111,10 +113,10 @@ pub(crate) const ST_SPLIT_GRANULES: usize = 15;
 pub(crate) use crate::f2::cube::abi::direct_orch::get_bld_view as bld_view;
 #[inline]
 pub(crate) fn bld_spec(v: &SiftBuildViewC) -> SiftBuildSpecSnapC {
-    let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
+    let mut sp: SiftBuildSpecSnapC = FromZeros::new_zeroed();
     unsafe {
-        sift_f2a_bld_spec_snap(v.spec_ptr.cast(), sp.as_mut_ptr());
-        sp.assume_init()
+        sift_f2a_bld_spec_snap(v.spec_ptr.cast(), &raw mut sp);
+        sp
     }
 }
 #[inline]

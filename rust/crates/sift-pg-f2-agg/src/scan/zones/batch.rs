@@ -63,19 +63,34 @@ pub unsafe fn sift_f2_prune_preload_zones(
         zone_by_leaf
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2PruneExcludePartArgs {
+    pub rel: *mut HostRel,
+    pub zones: *const CSiftColPrune,
+    pub nzones: c_int,
+    pub schema: *const SiftColSchema,
+    pub part: *const c_void,
+    pub zs: *const c_void,
+    pub zone_by_leaf: *const *const SiftZone,
+    pub g: u32,
+    pub nrows: u32,
+    pub exc: *const c_void,
+    pub nexc: c_int,
+}
 pub unsafe fn sift_f2_prune_exclude_part(
-    rel: *mut HostRel,
-    zones: *const CSiftColPrune,
-    nzones: c_int,
-    schema: *const SiftColSchema,
-    part: *const c_void,
-    zs: *const c_void,
-    zone_by_leaf: *const *const SiftZone,
-    g: u32,
-    nrows: u32,
-    exc: *const c_void,
-    nexc: c_int,
+    SiftF2PruneExcludePartArgs {
+        rel,
+        zones,
+        nzones,
+        schema,
+        part,
+        zs,
+        zone_by_leaf,
+        g,
+        nrows,
+        exc,
+        nexc,
+    }: SiftF2PruneExcludePartArgs,
 ) -> bool {
     let src = ZoneSrc {
         rel,
@@ -84,20 +99,45 @@ pub unsafe fn sift_f2_prune_exclude_part(
         zs,
         zone_by_leaf,
     };
-    unsafe { any_zone_excludes(&src, schema, zones, nzones, g, nrows, exc, nexc) }
+    unsafe {
+        any_zone_excludes(crate::scan::zones::AnyZoneExcludesArgs {
+            src: &src,
+            schema,
+            zones,
+            nzones,
+            g,
+            nrows,
+            exc,
+            nexc,
+        })
+    }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2ZonesExcludePartArgs {
+    pub rel: *mut HostRel,
+    pub s: *const HostF2Scan,
+    pub schema: *const SiftColSchema,
+    pub part: *const c_void,
+    pub zs: *const c_void,
+    pub zone_by_leaf: *const *const SiftZone,
+    pub g: u32,
+    pub nrows: u32,
+    pub exc: *const c_void,
+    pub nexc: c_int,
+}
 pub unsafe fn sift_f2_zones_exclude_part(
-    rel: *mut HostRel,
-    s: *const HostF2Scan,
-    schema: *const SiftColSchema,
-    part: *const c_void,
-    zs: *const c_void,
-    zone_by_leaf: *const *const SiftZone,
-    g: u32,
-    nrows: u32,
-    exc: *const c_void,
-    nexc: c_int,
+    SiftF2ZonesExcludePartArgs {
+        rel,
+        s,
+        schema,
+        part,
+        zs,
+        zone_by_leaf,
+        g,
+        nrows,
+        exc,
+        nexc,
+    }: SiftF2ZonesExcludePartArgs,
 ) -> bool {
     unsafe {
         if s.is_null() {
@@ -105,7 +145,7 @@ pub unsafe fn sift_f2_zones_exclude_part(
         }
         let (mut zones, mut nzones) = (ptr::null(), 0i32);
         sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones);
-        sift_f2_prune_exclude_part(
+        sift_f2_prune_exclude_part(SiftF2PruneExcludePartArgs {
             rel,
             zones,
             nzones,
@@ -117,7 +157,7 @@ pub unsafe fn sift_f2_zones_exclude_part(
             nrows,
             exc,
             nexc,
-        )
+        })
     }
 }
 fn zone_pred_int_bounds(p: &SiftColPred) -> Option<(i64, i64, bool)> {
@@ -153,19 +193,34 @@ fn zone_pred_int_bounds(p: &SiftColPred) -> Option<(i64, i64, bool)> {
         _ => None,
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2ZonesFilterBatchArgs {
+    pub rel: *mut HostRel,
+    pub s: *const HostF2Scan,
+    pub schema: *const SiftColSchema,
+    pub part: *const c_void,
+    pub zs: *const c_void,
+    pub zone_by_leaf: *const *const SiftZone,
+    pub gids: *const u32,
+    pub gds: *const c_void,
+    pub ng: u32,
+    pub exc: *const c_void,
+    pub nexc: c_int,
+}
 pub unsafe fn sift_f2_zones_filter_batch(
-    rel: *mut HostRel,
-    s: *const HostF2Scan,
-    schema: *const SiftColSchema,
-    part: *const c_void,
-    zs: *const c_void,
-    zone_by_leaf: *const *const SiftZone,
-    gids: *const u32,
-    gds: *const c_void,
-    ng: u32,
-    exc: *const c_void,
-    nexc: c_int,
+    SiftF2ZonesFilterBatchArgs {
+        rel,
+        s,
+        schema,
+        part,
+        zs,
+        zone_by_leaf,
+        gids,
+        gds,
+        ng,
+        exc,
+        nexc,
+    }: SiftF2ZonesFilterBatchArgs,
 ) -> *mut bool {
     unsafe {
         if s.is_null() || ng < 8 || zone_by_leaf.is_null() || gids.is_null() || gds.is_null() {
@@ -239,17 +294,17 @@ pub unsafe fn sift_f2_zones_filter_batch(
                             let g = *gids.add((base + j) as usize);
                             let zv = &*zl.add(g as usize);
                             let nrows = crate::abi_readers::gds_nrows(gds, base + j);
-                            if sift_f2_exc_blocks_pred(
+                            if sift_f2_exc_blocks_pred(ZonesExcBlocksPredArgs {
                                 rel,
-                                ptr::null_mut(),
+                                pin: ptr::null_mut(),
                                 part,
                                 def,
-                                p as *const _ as *const SiftColPred,
+                                p: p as *const _ as *const SiftColPred,
                                 exc,
                                 nexc,
                                 g,
                                 leaf,
-                            ) {
+                            }) {
                                 next_alive |= 1u64 << j;
                                 continue;
                             }
@@ -285,16 +340,16 @@ pub unsafe fn sift_f2_zones_filter_batch(
                 let g = *gids.add((base + j) as usize);
                 let nrows = crate::abi_readers::gds_nrows(gds, base + j);
                 for zi in 0..nzones as usize {
-                    if !zone_admits(
-                        &src,
+                    if !zone_admits(crate::scan::zones::ZoneAdmitsArgs {
+                        src: &src,
                         schema,
-                        &*zones.add(zi),
+                        z: &*zones.add(zi),
                         g,
                         nrows,
                         exc,
                         nexc,
-                        ptr::null(),
-                    ) {
+                        phys: ptr::null(),
+                    }) {
                         *excluded.add((base + j) as usize) = true;
                         break;
                     }
@@ -305,18 +360,32 @@ pub unsafe fn sift_f2_zones_filter_batch(
         excluded
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2SparsePreloadZonesArgs {
+    pub rel: *mut HostRel,
+    pub part: *const c_void,
+    pub zs: *const c_void,
+    pub schema: *const SiftColSchema,
+    pub preds: *const SiftColPred,
+    pub npreds: c_int,
+    pub gids: *const u32,
+    pub ng: u32,
+    pub pred_z: *mut SiftZone,
+    pub has_pred_z: *mut bool,
+}
 pub unsafe fn sift_f2_sparse_preload_zones(
-    rel: *mut HostRel,
-    part: *const c_void,
-    zs: *const c_void,
-    schema: *const SiftColSchema,
-    preds: *const SiftColPred,
-    npreds: c_int,
-    gids: *const u32,
-    ng: u32,
-    pred_z: *mut SiftZone,
-    has_pred_z: *mut bool,
+    SiftF2SparsePreloadZonesArgs {
+        rel,
+        part,
+        zs,
+        schema,
+        preds,
+        npreds,
+        gids,
+        ng,
+        pred_z,
+        has_pred_z,
+    }: SiftF2SparsePreloadZonesArgs,
 ) {
     unsafe {
         if zs.is_null() || npreds <= 0 || schema.is_null() || preds.is_null() || gids.is_null() {

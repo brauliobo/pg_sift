@@ -4,16 +4,16 @@ pub(crate) use crate::host::sift_vacuum_rewrite_cap;
 use crate::store::relocate::RsShrinkLayout;
 pub(crate) use crate::store::shims::sift_store_space_exclusive;
 pub(crate) use crate::store::shims::{
-    sift_cut_say_relocated, sift_cut_say_truncated, sift_f1s_check_interrupts_try,
-    sift_f1s_cut_lock_try, sift_f1s_dir_free, sift_f1s_dir_read_try, sift_f1s_free_below_try,
-    sift_f1s_free_profile_try, sift_f1s_free_stats_try, sift_f1s_imm_extents_try,
-    sift_f1s_lane_extents_try, sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try,
-    sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try, sift_f1s_recycle_try,
-    sift_f1s_rel_file_is_new, sift_f1s_rel_is_index, sift_f1s_run_chain_step_try,
-    sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try,
-    sift_f1s_say_skipped, sift_f1s_skip_level, sift_f1s_space_test_point, sift_f1s_standby_streams,
-    sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try, sift_f1s_test_space_error_try,
-    sift_f1s_unlock_rel,
+    SiftF1sDirReadTryArgs, sift_cut_say_relocated, sift_cut_say_truncated,
+    sift_f1s_check_interrupts_try, sift_f1s_cut_lock_try, sift_f1s_dir_free, sift_f1s_dir_read_try,
+    sift_f1s_free_below_try, sift_f1s_free_profile_try, sift_f1s_free_stats_try,
+    sift_f1s_imm_extents_try, sift_f1s_lane_extents_try, sift_f1s_lock_for_cut_try,
+    sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try,
+    sift_f1s_recycle_try, sift_f1s_rel_file_is_new, sift_f1s_rel_is_index,
+    sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try,
+    sift_f1s_run_shrink_step_try, sift_f1s_say_skipped, sift_f1s_skip_level,
+    sift_f1s_space_test_point, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try,
+    sift_f1s_store_truncate_try, sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
 };
 use crate::store::shrink_layout::{
     sift_rs_f1_shrink_layout, sift_store_shrink_fits, sift_store_shrink_layout_free,
@@ -362,17 +362,17 @@ pub(crate) fn dir_read_snap(rel: *mut HostRel) -> Result<DirSnapGuard, SiftError
         let (mut snap, mut hwm, mut backoff) = (ptr::null_mut(), 0u32, false);
         let (mut sp, mut ns, mut cp) = (ptr::null(), 0i32, ptr::null());
         let nc = host_out(0i32, |output, err| {
-            sift_f1s_dir_read_try(
+            sift_f1s_dir_read_try(SiftF1sDirReadTryArgs {
                 rel,
-                &mut snap,
-                &mut hwm,
-                &mut backoff,
-                &mut sp,
-                &mut ns,
-                &mut cp,
-                output,
+                snap_out: &mut snap,
+                hwm_out: &mut hwm,
+                in_backoff_out: &mut backoff,
+                segs_out: &mut sp,
+                nsegs_out: &mut ns,
+                chain_out: &mut cp,
+                nchain_out: output,
                 err,
-            )
+            })
         })?;
         let segs = crate::guard::opt_slice(sp, ns.max(0) as usize).to_vec();
         let chain = crate::guard::opt_slice(cp, nc.max(0) as usize).to_vec();
@@ -460,19 +460,20 @@ fn space_relocate(
                 let (_ext_v, raw_ext, nrel) = seg_extents(rel, &e)?;
                 let (mut done, mut written, mut new_hdr) = (false, 0u64, 0u32);
                 let mut eb3 = SiftErrBuf::default();
-                let st3 = sift_f1s_run_move_step_try(
-                    rel,
-                    &e,
-                    raw_ext,
-                    nrel,
-                    limit,
-                    budget,
-                    relocate_page,
-                    &mut done,
-                    &mut written,
-                    &mut new_hdr,
-                    &mut eb3,
-                );
+                let st3 =
+                    sift_f1s_run_move_step_try(crate::store::space_steps::F1sRunMoveStepRsArgs {
+                        rel,
+                        entry: &e,
+                        release: raw_ext,
+                        nrelease: nrel,
+                        limit,
+                        budget,
+                        relocate_page,
+                        done_out: &mut done,
+                        written_out: &mut written,
+                        header_out: &mut new_hdr,
+                        err: &mut eb3,
+                    });
                 crate::common::pg_free(raw_ext);
                 sift_pg_base::pg::error::check_status(st3, &eb3)?;
                 if !done || written == 0 {

@@ -406,7 +406,7 @@ fn find_key_leaf(schema: &CSiftColSchema, attno: i16) -> c_int {
             && d.kind == SIFT_COLK_SCALAR
             && (d.flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED)) == 0
         {
-            return c as c_int;
+            return c as i32;
         }
     }
     -1

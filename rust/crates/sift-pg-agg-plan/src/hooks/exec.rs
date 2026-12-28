@@ -68,7 +68,8 @@ pub use sift_pg_agg_exec::compat::execution_kernels::pipe_payload::{
     sift_rs_agg_pipe_level_of,
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::star_lazy_index_ffi::{
-    sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at,
+    SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok,
+    sift_rs_star_lazy_match_index_keys_at,
 };
 pub unsafe fn sift_agg_rows_end(a0: *mut core::ffi::c_void) {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_end(a0.cast()) }
@@ -92,10 +93,10 @@ pub use sift_pg_agg_exec::compat::execution_kernels::two_direct::{
     sift_agg_pct_cont_of, sift_agg_pct_disc_of,
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::two_plan_ffi::{
-    sift_rs_two_bin_op_of, sift_rs_two_covers_all, sift_rs_two_elem_cols_ok,
-    sift_rs_two_inner_header_ok, sift_rs_two_is_mapped_pres_rcol, sift_rs_two_map_inner_elem_agg,
-    sift_rs_two_mapping_entity_dim, sift_rs_two_plan_header_ok,
+    SiftRsTwoCoversAllArgs, sift_rs_two_bin_op_of, sift_rs_two_covers_all,
+    sift_rs_two_elem_cols_ok, sift_rs_two_inner_header_ok, sift_rs_two_is_mapped_pres_rcol,
+    sift_rs_two_map_inner_elem_agg, sift_rs_two_mapping_entity_dim, sift_rs_two_plan_header_ok,
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::{
-    sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok,
+    SiftRsWinParseFrameArgs, sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok,
 };

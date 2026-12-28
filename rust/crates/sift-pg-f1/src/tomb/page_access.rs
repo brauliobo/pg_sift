@@ -5,7 +5,9 @@ use crate::tomb::ops::{
     CSiftTombAppend, SIFT_TBL_SEG_TOMB, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_MAGIC,
     SIFT_TOMB_PAGE_INIT, tomb_corrupt_rs, tomb_ents_ptr, tomb_hdr_ptr, tomb_page_ptr,
 };
-use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
+use crate::tomb::rewrite::{
+    TombAppendSegRsArgs, TombPrepRsArgs, tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs,
+};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub unsafe extern "C" fn sift_tomb_init(
@@ -354,7 +356,16 @@ pub unsafe extern "C" fn sift_tomb_prepare_update(
             } else {
                 INVALID_BLOCK_NUMBER
             };
-            let st = tomb_prep_rs(rel, t, &seg, hint, ent, 1, &mut ap, eb);
+            let st = tomb_prep_rs(TombPrepRsArgs {
+                rel,
+                log: t,
+                e: &seg,
+                tail: hint,
+                ents: ent,
+                n: 1,
+                ap_out: &mut ap,
+                err: eb,
+            });
             if !st.is_ok() {
                 unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
                 return st;
@@ -394,7 +405,16 @@ pub unsafe extern "C" fn sift_tomb_append_many(
                 INVALID_BLOCK_NUMBER
             };
             let mut new_tail = INVALID_BLOCK_NUMBER;
-            let st = tomb_append_seg_rs(rel, t, &seg, hint, ents, n, &mut new_tail, eb);
+            let st = tomb_append_seg_rs(TombAppendSegRsArgs {
+                rel,
+                log: t,
+                e: &seg,
+                tail: hint,
+                ents,
+                n,
+                tail_out: &mut new_tail,
+                err: eb,
+            });
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             if st.is_ok() {
                 tl.append_tail = new_tail;

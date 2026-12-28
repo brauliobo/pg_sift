@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::{AcquireExternalFD, LOCK_EX, ReleaseExternalFD, flock};
 use crate::f2::storage::tier::cache::{
-    CSiftTierCache, c_dir_str, host_mut, lock_cache_dir_ex, next_non_tmp_entry,
-    sift_fc_shm_insert_loc,
+    CSiftTierCache, SiftFcShmInsertLocArgs, c_dir_str, host_mut, lock_cache_dir_ex,
+    next_non_tmp_entry, sift_fc_shm_insert_loc,
 };
 use crate::f2::storage::tier::core::SiftTierErrC;
 use crate::f2::storage::tier::fc_api::{
@@ -340,16 +340,16 @@ pub(crate) fn nvme_recover_incremental_rs(
                 payload_crc: e.payload_crc32c,
             };
             unsafe {
-                let _ = sift_fc_shm_insert_loc(
-                    dir_hash,
-                    e.hash_hi,
-                    e.hash_lo,
-                    e.idx,
-                    &loc,
-                    budget,
-                    ptr::null_mut(),
-                    0,
-                );
+                let _ = sift_fc_shm_insert_loc(SiftFcShmInsertLocArgs {
+                    dh: dir_hash,
+                    hi: e.hash_hi,
+                    lo: e.hash_lo,
+                    idx: e.idx,
+                    loc: &loc,
+                    budget_bytes: budget,
+                    evicted: ptr::null_mut(),
+                    max_evicted: 0,
+                });
             }
         }
         sift_fc_recover_advance(dir_hash, sid, max_seg.wrapping_add(1));

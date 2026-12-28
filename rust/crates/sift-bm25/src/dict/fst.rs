@@ -619,7 +619,6 @@ impl<'a> FstView<'a> {
         true
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn dfs_lev(
         &self,
         off: u64,

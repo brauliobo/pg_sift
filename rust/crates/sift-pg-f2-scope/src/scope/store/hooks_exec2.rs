@@ -135,18 +135,27 @@ fn ext_slice_to_refs(sl: &[CScopeChunkExtent]) -> Vec<CowExtentRef> {
         })
         .collect()
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bCowUnretainedExtentsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) extents: &'a0 [CScopeChunkExtent],
+    pub(crate) keep: &'a1 [CScopeChunkExtent],
+    pub(crate) owned_only: bool,
+    pub(crate) owner_gen: u64,
+    pub(crate) part_gen: u64,
+    pub(crate) first_gen: u64,
+    pub(crate) idx_out: &'a2 mut *mut u32,
+    pub(crate) nidx_out: &'a3 mut u32,
+}
 pub(crate) fn sift_rs_f2b_cow_unretained_extents(
-    extents: &[CScopeChunkExtent],
-
-    keep: &[CScopeChunkExtent],
-
-    owned_only: bool,
-    owner_gen: u64,
-    part_gen: u64,
-    first_gen: u64,
-    idx_out: &mut *mut u32,
-    nidx_out: &mut u32,
+    SiftRsF2bCowUnretainedExtentsArgs {
+        extents,
+        keep,
+        owned_only,
+        owner_gen,
+        part_gen,
+        first_gen,
+        idx_out,
+        nidx_out,
+    }: SiftRsF2bCowUnretainedExtentsArgs<'_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let (ex, kp) = (extents, keep);
     let ev = ext_slice_to_refs(ex);
@@ -161,25 +170,45 @@ pub(crate) fn sift_rs_f2b_cow_unretained_extents(
     *nidx_out = drop.len() as u32;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bV3ScanPlanArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub(crate) pdirs: *const CScopePartitionV3,
+    pub(crate) npd: u32,
+    pub(crate) mr: *const V3ManifestItemC,
+    pub(crate) nmr: u32,
+    pub(crate) force_pids: *const u64,
+    pub(crate) nfp: u32,
+    pub(crate) l2_only: bool,
+    pub(crate) max_part_gen: u64,
+    pub(crate) mr_dirty_out: *mut bool,
+    pub(crate) batches_out: &'a0 mut *mut V3ReadBatchC,
+    pub(crate) nbatches_out: &'a1 mut u32,
+    pub(crate) total_runs_out: &'a2 mut u32,
+    pub(crate) dirty_parts_out: &'a3 mut u32,
+    pub(crate) skipped_parts_out: &'a4 mut u32,
+    pub(crate) dirty_nman_out: &'a5 mut u32,
+    pub(crate) skipped_rows_out: &'a6 mut u64,
+    pub(crate) skipped_nparts_out: &'a7 mut u64,
+}
 pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
-    pdirs: *const CScopePartitionV3,
-    npd: u32,
-    mr: *const V3ManifestItemC,
-    nmr: u32,
-    force_pids: *const u64,
-    nfp: u32,
-    l2_only: bool,
-    max_part_gen: u64,
-    mr_dirty_out: *mut bool,
-    batches_out: &mut *mut V3ReadBatchC,
-    nbatches_out: &mut u32,
-    total_runs_out: &mut u32,
-    dirty_parts_out: &mut u32,
-    skipped_parts_out: &mut u32,
-    dirty_nman_out: &mut u32,
-    skipped_rows_out: &mut u64,
-    skipped_nparts_out: &mut u64,
+    SiftRsF2bV3ScanPlanArgs {
+        pdirs,
+        npd,
+        mr,
+        nmr,
+        force_pids,
+        nfp,
+        l2_only,
+        max_part_gen,
+        mr_dirty_out,
+        batches_out,
+        nbatches_out,
+        total_runs_out,
+        dirty_parts_out,
+        skipped_parts_out,
+        dirty_nman_out,
+        skipped_rows_out,
+        skipped_nparts_out,
+    }: SiftRsF2bV3ScanPlanArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (pds, mrs, fp_sl) = (
@@ -228,7 +257,6 @@ pub(crate) fn sift_rs_f2b_sort_dedup_mkeys(pairs: &mut [CSiftScopeMemberKey], n:
     }
     u as u32
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_obj_from_meta_flat(
     live_members: &[i64],
 
@@ -290,19 +318,29 @@ pub(crate) fn sift_rs_f2b_pair_share_stats(
     *nsingle_out = ns;
     *repeat_out = rep;
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bMatchMemberBatchArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) members_query: &'a0 [i64],
+    pub(crate) r_member: &'a1 [i64],
+    pub(crate) r_member_null: &'a2 [u8],
+    pub(crate) r_excluded: *const u8,
+    pub(crate) nrows: u32,
+    pub(crate) gone_sorted: &'a3 [u16],
+    pub(crate) sm_out: *mut i64,
+    pub(crate) rw_out: *mut u16,
+    pub(crate) ow_out: *mut u16,
+}
 pub(crate) unsafe fn sift_rs_f2b_match_member_batch(
-    members_query: &[i64],
-
-    r_member: &[i64],
-    r_member_null: &[u8],
-    r_excluded: *const u8,
-    nrows: u32,
-    gone_sorted: &[u16],
-
-    sm_out: *mut i64,
-    rw_out: *mut u16,
-    ow_out: *mut u16,
+    SiftRsF2bMatchMemberBatchArgs {
+        members_query,
+        r_member,
+        r_member_null,
+        r_excluded,
+        nrows,
+        gone_sorted,
+        sm_out,
+        rw_out,
+        ow_out,
+    }: SiftRsF2bMatchMemberBatchArgs<'_, '_, '_, '_>,
 ) -> u32 {
     unsafe {
         let nr = nrows as usize;

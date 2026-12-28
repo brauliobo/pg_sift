@@ -303,15 +303,28 @@ fn read_crash_count(dir: &Path, db: u32, rel: u32, kind: u8) -> Result<u32, (i32
             )
         })
 }
+#[derive(Debug)]
+pub struct SiftRsCrashBeginArgs {
+    pub data_dir: *const c_char,
+    pub worker: i32,
+    pub db: u32,
+    pub rel: u32,
+    pub kind: u8,
+    pub pid: i32,
+    pub err_buf: *mut c_char,
+    pub err_cap: usize,
+}
 pub fn sift_rs_crash_begin(
-    data_dir: *const c_char,
-    worker: i32,
-    db: u32,
-    rel: u32,
-    kind: u8,
-    pid: i32,
-    err_buf: *mut c_char,
-    err_cap: usize,
+    SiftRsCrashBeginArgs {
+        data_dir,
+        worker,
+        db,
+        rel,
+        kind,
+        pid,
+        err_buf,
+        err_cap,
+    }: SiftRsCrashBeginArgs,
 ) -> i32 {
     let Some(base) = cstr_path(data_dir) else {
         return 1;
@@ -389,15 +402,28 @@ fn open_crash_dir(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCrashReapLeftoversArgs<'a0> {
+    pub data_dir: *const c_char,
+    pub pid: i32,
+    pub naptime_ms: u32,
+    pub events_out: *mut CCrashReapEvent,
+    pub max_events: u32,
+    pub count_out: &'a0 mut u32,
+    pub err_buf: *mut c_char,
+    pub err_cap: usize,
+}
 pub unsafe fn sift_rs_crash_reap_leftovers(
-    data_dir: *const c_char,
-    pid: i32,
-    naptime_ms: u32,
-    events_out: *mut CCrashReapEvent,
-    max_events: u32,
-    count_out: &mut u32,
-    err_buf: *mut c_char,
-    err_cap: usize,
+    SiftRsCrashReapLeftoversArgs {
+        data_dir,
+        pid,
+        naptime_ms,
+        events_out,
+        max_events,
+        count_out,
+        err_buf,
+        err_cap,
+    }: SiftRsCrashReapLeftoversArgs<'_>,
 ) -> i32 {
     *count_out = 0;
     let (dir, entries) = match open_crash_dir(data_dir, err_buf, err_cap) {
@@ -489,15 +515,28 @@ pub unsafe fn sift_rs_crash_reap_leftovers(
     *count_out = emitted;
     0
 }
+#[derive(Debug)]
+pub struct SiftRsCrashWalkRelArgs {
+    pub data_dir: *const c_char,
+    pub db: u32,
+    pub rel: u32,
+    pub clear: bool,
+    pub reason_buf: *mut c_char,
+    pub reason_cap: usize,
+    pub err_buf: *mut c_char,
+    pub err_cap: usize,
+}
 pub fn sift_rs_crash_walk_rel(
-    data_dir: *const c_char,
-    db: u32,
-    rel: u32,
-    clear: bool,
-    reason_buf: *mut c_char,
-    reason_cap: usize,
-    err_buf: *mut c_char,
-    err_cap: usize,
+    SiftRsCrashWalkRelArgs {
+        data_dir,
+        db,
+        rel,
+        clear,
+        reason_buf,
+        reason_cap,
+        err_buf,
+        err_cap,
+    }: SiftRsCrashWalkRelArgs,
 ) -> i32 {
     let (dir, entries) = match open_crash_dir(data_dir, err_buf, err_cap) {
         Ok(Some(pair)) => pair,

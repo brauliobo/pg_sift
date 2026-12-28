@@ -3,7 +3,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::SiftMeasMaskC;
 use core::cell::RefCell;
 use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_f2_scope_store::cur_twohop_exec::{
     BridgeLookupRec, CONN_STAMP_BYTES, LocatorKey, RangeResumeState, SCOPE_JOURNALS,
     ScopeRootRingCache, WatermarkState, apply_layout_base_bins, filter_unkept_edits,
@@ -152,16 +152,29 @@ pub(crate) unsafe fn sift_rs_f2b_cur_filter_edits(
     };
     filter_unkept_edits(ks, kopt, nkeys_filter) as u32
 }
+pub(crate) struct SiftRsF2bAmRootCacheGetArgs<'a0> {
+    pub(crate) loc: CRelFileLocator,
+    pub(crate) link_blk: u32,
+    pub(crate) nlinks: u32,
+    pub(crate) link_gen: u64,
+    pub(crate) header_out: *mut u8,
+    pub(crate) hdr_len: usize,
+    pub(crate) root_out: *mut u8,
+    pub(crate) root_len: usize,
+    pub(crate) found_out: &'a0 mut bool,
+}
 pub(crate) unsafe fn sift_rs_f2b_am_root_cache_get(
-    loc: CRelFileLocator,
-    link_blk: u32,
-    nlinks: u32,
-    link_gen: u64,
-    header_out: *mut u8,
-    hdr_len: usize,
-    root_out: *mut u8,
-    root_len: usize,
-    found_out: &mut bool,
+    SiftRsF2bAmRootCacheGetArgs {
+        loc,
+        link_blk,
+        nlinks,
+        link_gen,
+        header_out,
+        hdr_len,
+        root_out,
+        root_len,
+        found_out,
+    }: SiftRsF2bAmRootCacheGetArgs<'_>,
 ) -> bool {
     SCOPE_ROOT_CACHE.with(|c| {
         let cache = c.borrow();
@@ -181,16 +194,27 @@ pub(crate) unsafe fn sift_rs_f2b_am_root_cache_get(
         true
     })
 }
+pub(crate) struct SiftRsF2bAmRootCachePutArgs<'a0> {
+    pub(crate) loc: CRelFileLocator,
+    pub(crate) link_blk: u32,
+    pub(crate) nlinks: u32,
+    pub(crate) link_gen: u64,
+    pub(crate) found: bool,
+    pub(crate) header: &'a0 [u8],
+    pub(crate) root: *const u8,
+    pub(crate) root_len: usize,
+}
 pub(crate) unsafe fn sift_rs_f2b_am_root_cache_put(
-    loc: CRelFileLocator,
-    link_blk: u32,
-    nlinks: u32,
-    link_gen: u64,
-    found: bool,
-    header: &[u8],
-
-    root: *const u8,
-    root_len: usize,
+    SiftRsF2bAmRootCachePutArgs {
+        loc,
+        link_blk,
+        nlinks,
+        link_gen,
+        found,
+        header,
+        root,
+        root_len,
+    }: SiftRsF2bAmRootCachePutArgs<'_>,
 ) {
     let (h, r) = unsafe {
         (
@@ -225,31 +249,33 @@ pub(crate) unsafe fn sift_rs_f2b_layout_apply_base_bins(
     }
 }
 pub type BridgeCovLookupFn = unsafe fn(
-    ctx: *mut c_void,
-    gen_id: u64,
-    found_out: *mut bool,
-    old_gens_out: *mut u64,
-    old_rows_out: *mut u64,
-    nold_out: *mut u32,
-    new_gens_out: *mut u64,
-    nnew_out: *mut u32,
-    err: *mut SiftErrBuf,
+    crate::scope::store::bridge_rt::bridge_lifecycle::BridgeCovLookupCbArgs,
 ) -> SiftStatus;
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bBridgeCoverageWalkArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) retired: &'a0 [u64],
+    pub(crate) live_gens: &'a1 [u64],
+    pub(crate) named_gens: &'a2 [u64],
+    pub(crate) max_hops: u32,
+    pub(crate) ctx: *mut c_void,
+    pub(crate) lookup_cb: BridgeCovLookupFn,
+    pub(crate) covered_out: &'a3 mut *mut u64,
+    pub(crate) ncovered_out: &'a4 mut u32,
+    pub(crate) unnamed_rows_out: &'a5 mut u64,
+    pub(crate) ok_out: &'a6 mut bool,
+}
 pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
-    retired: &[u64],
-
-    live_gens: &[u64],
-
-    named_gens: &[u64],
-
-    max_hops: u32,
-    ctx: *mut c_void,
-    lookup_cb: BridgeCovLookupFn,
-    covered_out: &mut *mut u64,
-    ncovered_out: &mut u32,
-    unnamed_rows_out: &mut u64,
-    ok_out: &mut bool,
+    SiftRsF2bBridgeCoverageWalkArgs {
+        retired,
+        live_gens,
+        named_gens,
+        max_hops,
+        ctx,
+        lookup_cb,
+        covered_out,
+        ncovered_out,
+        unnamed_rows_out,
+        ok_out,
+    }: SiftRsF2bBridgeCoverageWalkArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (ret, live_sl, named_sl) = (retired, live_gens, named_gens);
@@ -262,15 +288,17 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
             let mut new_gens = [0u64; 16];
             let (nold, nnew) = sift_pg_base::guard::host_out((0u32, 0u32), |(nold, nnew), eb| {
                 lookup_cb(
-                    ctx,
-                    gen_id,
-                    &mut found,
-                    old_gens.as_mut_ptr(),
-                    old_rows.as_mut_ptr(),
-                    nold,
-                    new_gens.as_mut_ptr(),
-                    nnew,
-                    eb,
+                    crate::scope::store::bridge_rt::bridge_lifecycle::BridgeCovLookupCbArgs {
+                        ctx,
+                        gen_val: gen_id,
+                        found_out: &mut found,
+                        old_gens: old_gens.as_mut_ptr(),
+                        old_rows: old_rows.as_mut_ptr(),
+                        nold_out: nold,
+                        new_gens: new_gens.as_mut_ptr(),
+                        nnew_out: nnew,
+                        _err: eb,
+                    },
                 )
             })?;
             if !found {

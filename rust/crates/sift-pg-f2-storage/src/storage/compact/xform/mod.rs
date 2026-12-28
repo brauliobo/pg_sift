@@ -59,6 +59,7 @@ pub struct CSiftTransformRootView {
     pub backing: *mut c_void,
     pub cache_pin: *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftTransformRootView);
 const _: () = assert!(size_of::<CSiftTransformRootView>() == 96);
 /// C-ABI mirror of `SiftTransformDraft` (`src/col/f2/journal.h`).
 pub use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
@@ -125,15 +126,27 @@ pub struct CParShareSlice {
     pub lo: u32,
     pub hi: u32,
 }
+pub(crate) struct SiftRsCompactParShareArgs<'a0> {
+    pub(crate) granule_counts: *const u32,
+    pub(crate) nin: c_int,
+    pub(crate) total: u64,
+    pub(crate) s: u32,
+    pub(crate) nshares: u32,
+    pub(crate) out_slices: *mut CParShareSlice,
+    pub(crate) n_out: *mut c_int,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_compact_par_share(
-    granule_counts: *const u32,
-    nin: c_int,
-    total: u64,
-    s: u32,
-    nshares: u32,
-    out_slices: *mut CParShareSlice,
-    n_out: *mut c_int,
-    err: &mut SiftErrBuf,
+    SiftRsCompactParShareArgs {
+        granule_counts,
+        nin,
+        total,
+        s,
+        nshares,
+        out_slices,
+        n_out,
+        err,
+    }: SiftRsCompactParShareArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -150,7 +163,7 @@ pub(crate) unsafe fn sift_rs_compact_par_share(
                     hi: sl.hi,
                 };
             }
-            n_out.write(slices.len() as c_int);
+            n_out.write(slices.len() as i32);
             Ok(())
         };
         crate::guard::run_ffi(err, _f)

@@ -181,7 +181,7 @@ fn table_compare(
             ltype,
             info.scale,
             r,
-            strat == BT_EQUAL_STRATEGY as c_int,
+            strat == BT_EQUAL_STRATEGY as i32,
             &mut exact,
             err,
         );
@@ -219,7 +219,7 @@ fn table_in_list(
         }
         let mut info = CTableColInfo::default();
         sift_qual_host_col_info(schema, att, &mut info);
-        if sift_qual_host_op_strategy(opno, info.opfamily) != BT_EQUAL_STRATEGY as c_int {
+        if sift_qual_host_op_strategy(opno, info.opfamily) != BT_EQUAL_STRATEGY as i32 {
             return SiftStatus::Ok;
         }
         let (mut el, mut nl) = (ptr::null_mut(), ptr::null_mut());

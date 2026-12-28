@@ -39,7 +39,21 @@ pub(super) static TABLE: StorageHost = StorageHost {
     #[cfg(feature = "host-pg")]
     sift_defaults_status_text: crate::f2::storage::meta::defaults::sift_defaults_status_text,
     #[cfg(feature = "host-pg")]
-    sift_f2_exc_blocks_pred: crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred,
+    sift_f2_exc_blocks_pred: |rel, pin, part, def, p, exc, nexc, g, leaf| unsafe {
+        crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred(
+            crate::f2::storage::part::pin_scan::SiftF2ExcBlocksPredArgs {
+                rel,
+                pin,
+                part,
+                def,
+                pred: p,
+                ex: exc,
+                nex: nexc,
+                g,
+                col: leaf,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_f2_forget_file: crate::f2::storage::build::core::build::exports::sift_f2_forget_file,
     #[cfg(feature = "host-pg")]
@@ -73,7 +87,31 @@ pub(super) static TABLE: StorageHost = StorageHost {
         crate::f2::storage::store::scan::sift_f2_store_morsel_stream(s.cast(), lookup, arg)
     },
     #[cfg(feature = "host-pg")]
-    sift_f2_store_pack_row: crate::f2::storage::store::sift_f2_store_pack_row,
+    sift_f2_store_pack_row: |rel,
+                             store,
+                             row_cx,
+                             tid,
+                             values,
+                             isnull,
+                             spill_wide_blobs,
+                             cells,
+                             elem,
+                             key| unsafe {
+        crate::f2::storage::store::sift_f2_store_pack_row(
+            crate::f2::storage::store::SiftF2StorePackRowArgs {
+                rel,
+                store,
+                row_cx,
+                tid,
+                values,
+                isnull,
+                spill_wide_blobs,
+                cells,
+                elem,
+                key,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_f2_store_rel: crate::f2::storage::part::marks::sift_f2_store_rel,
     #[cfg(feature = "host-pg")]
@@ -123,14 +161,16 @@ pub(super) static TABLE: StorageHost = StorageHost {
     #[cfg(feature = "host-pg")]
     sift_r3_f2_validate_concurrent: |heap, index, info, snapshot, state, build, out_blocks, err| unsafe {
         crate::f2::storage::build::core::validate::sift_r3_f2_validate_concurrent(
-            heap,
-            index,
-            info,
-            snapshot,
-            state.cast(),
-            build.cast(),
-            out_blocks,
-            err,
+            crate::f2::storage::build::core::validate::SiftR3F2ValidateConcurrentArgs {
+                heap,
+                index,
+                info,
+                snapshot,
+                state: state.cast(),
+                build: build.cast(),
+                out_blocks,
+                err,
+            },
         )
     },
     #[cfg(feature = "host-pg")]
@@ -189,15 +229,17 @@ pub(super) static TABLE: StorageHost = StorageHost {
                               wanted_arg| {
         unsafe {
             crate::f2::storage::tier::remote_api::sift_tier_pf_table_step(
-                rel,
-                pin,
-                g,
-                owner_cx,
-                pf_slot.cast(),
-                next_g,
-                cb_armed,
-                wanted,
-                wanted_arg,
+                crate::f2::storage::tier::remote_api::SiftTierPfTableStepArgs {
+                    rel,
+                    pin,
+                    g,
+                    owner_cx,
+                    pf_slot: pf_slot.cast(),
+                    next_g,
+                    cb_armed,
+                    wanted,
+                    wanted_arg,
+                },
             )
         }
     },

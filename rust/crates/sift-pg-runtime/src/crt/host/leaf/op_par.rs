@@ -46,15 +46,27 @@ struct CR3ParLeader {
 unsafe extern "C" fn plain_rel_inval(_arg: usize, _cacheid: i32, _hashvalue: u32) {
     crate::crt::dispatch::sift_dispatch_invalidate();
 }
+pub(crate) struct WrkRegBgwArgs<'a0, 'a1> {
+    pub(crate) a_p0: *mut c_void,
+    pub(crate) a_p1: *mut c_void,
+    pub(crate) a_u0: u64,
+    pub(crate) a_u1: u64,
+    pub(crate) a_i0: i64,
+    pub(crate) a_i1: i64,
+    pub(crate) out_ret: &'a0 mut u64,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn wrk_reg_bgw(
-    a_p0: *mut c_void,
-    a_p1: *mut c_void,
-    a_u0: u64,
-    a_u1: u64,
-    a_i0: i64,
-    a_i1: i64,
-    out_ret: &mut u64,
-    err: &mut SiftErrBuf,
+    WrkRegBgwArgs {
+        a_p0,
+        a_p1,
+        a_u0,
+        a_u1,
+        a_i0,
+        a_i1,
+        out_ret,
+        err,
+    }: WrkRegBgwArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         #[repr(C)]
@@ -66,8 +78,8 @@ pub(crate) unsafe fn wrk_reg_bgw(
         }
         let ex = CExtra {
             db: crate::crt::host::pg_syms::MyDatabaseId,
-            kind: a_i0 as c_int,
-            slot: a_i1 as c_int,
+            kind: a_i0 as i32,
+            slot: a_i1 as i32,
             claim: a_u1,
         };
         let mut wa_ret: u64 = 0;
@@ -125,15 +137,27 @@ pub(crate) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: &mut SiftErrBu
         SiftStatus::Ok
     }
 }
+pub(crate) struct ParSetupArgs<'a0> {
+    pub(crate) a_p0: *mut HostParallelLeader,
+    pub(crate) a_p1: *mut c_void,
+    pub(crate) a_p2: *mut c_void,
+    pub(crate) a_u0: u64,
+    pub(crate) a_u1: u64,
+    pub(crate) a_i0: i64,
+    pub(crate) out_ret: &'a0 mut u64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn par_setup(
-    a_p0: *mut HostParallelLeader,
-    a_p1: *mut c_void,
-    a_p2: *mut c_void,
-    a_u0: u64,
-    a_u1: u64,
-    a_i0: i64,
-    out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    ParSetupArgs {
+        a_p0,
+        a_p1,
+        a_p2,
+        a_u0,
+        a_u1,
+        a_i0,
+        out_ret,
+        err,
+    }: ParSetupArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let ldr = &mut *a_p0.cast::<CSiftParLeader>();
@@ -141,7 +165,7 @@ pub(crate) unsafe fn par_setup(
         let snapshot = a_p2;
         let shared_sz = a_u0 as usize;
         let parts_sz = a_u1 as usize;
-        let nworkers = a_i0 as c_int;
+        let nworkers = a_i0 as i32;
         let mut ca_u0: u64 = 0;
         let mut ca_u1: u64 = 0;
         let mut ca_ret: u64 = 0;
@@ -260,7 +284,7 @@ pub(crate) unsafe fn par_launch_wrk(
             crate::crt::host::pg_syms::sift_f2_pace_capture(common.pace.as_mut_ptr().cast());
         let mut la_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_parallel_launch(ldr.pcxt, &mut la_ret, err));
-        let n = la_ret as c_int;
+        let n = la_ret as i32;
         progress_ops::sift_progress_launched(n);
         #[cfg(feature = "testing")]
         {
@@ -616,7 +640,7 @@ pub(crate) fn init_workers() {
                     &raw mut sift_max_maint_workers_val,
                     2,
                     0,
-                    SIFT_MAINT_MAX_WORKERS as c_int,
+                    SIFT_MAINT_MAX_WORKERS as i32,
                     PGC_SIGHUP,
                     0,
                     ptr::null_mut(),

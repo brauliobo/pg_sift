@@ -1,10 +1,36 @@
 use sift_pg_table::host::RootHost;
 pub(super) static TABLE: RootHost = RootHost {
     #[cfg(feature = "host-pg")]
-    locate_checked_packed_res: crate::f2::storage::root::scan::locate::locate_checked_packed_res,
+    locate_checked_packed_res: |rel, store, tid, check, arg, packed, loc, version| unsafe {
+        crate::f2::storage::root::scan::locate::locate_checked_packed_res(
+            crate::f2::storage::root::scan::locate::LocateCheckedPackedResArgs {
+                rel,
+                store,
+                tid,
+                check,
+                arg,
+                packed,
+                loc,
+                version,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
-    sift_f2_locate_published_if:
-        crate::f2::storage::root::scan::locate::sift_f2_locate_published_if,
+    sift_f2_locate_published_if: |rel, store, tid, live_only, range, accept, remap, arg, loc| unsafe {
+        crate::f2::storage::root::scan::locate::sift_f2_locate_published_if(
+            crate::f2::storage::root::scan::locate::SiftF2LocatePublishedIfArgs {
+                rel,
+                store,
+                tid,
+                live_only,
+                range,
+                accept,
+                remap,
+                arg,
+                loc,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     partentry_disk_tail_blk: crate::f2::storage::root::tail::prims::partentry_disk_tail_blk,
     #[cfg(feature = "host-pg")]
@@ -61,7 +87,27 @@ pub(super) static TABLE: RootHost = RootHost {
     #[cfg(feature = "host-pg")]
     sift_f2_spec_key_sig: crate::f2::storage::root::entry::sift_f2_spec_key_sig,
     #[cfg(feature = "host-pg")]
-    sift_f2_tail_relocate_ex: crate::f2::storage::root::tail::sift_f2_tail_relocate_ex,
+    sift_f2_tail_relocate_ex: |rel,
+                               store,
+                               horizon,
+                               _hot_cut,
+                               skip_scope,
+                               keep_dead,
+                               skip_gen_from,
+                               lock_skipped| unsafe {
+        crate::f2::storage::root::tail::sift_f2_tail_relocate_ex(
+            crate::f2::storage::root::tail::SiftF2TailRelocateExArgs {
+                rel,
+                store,
+                horizon,
+                _hot_cut,
+                skip_scope,
+                keep_dead,
+                skip_gen_from,
+                lock_skipped,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_f2_tid_scan_view: crate::f2::storage::root::scan::locate_ops::sift_f2_tid_scan_view,
     #[cfg(feature = "host-pg")]
@@ -97,14 +143,16 @@ pub(super) static TABLE: RootHost = RootHost {
     #[cfg(feature = "host-pg")]
     sift_tid_hash_probe: |rel, part, dir, nrows, tid, probe, match_fn, arg| unsafe {
         crate::f2::storage::root::trampolines::sift_tid_hash_probe(
-            rel,
-            part,
-            dir,
-            nrows,
-            tid,
-            probe.cast(),
-            match_fn,
-            arg,
+            crate::f2::storage::root::trampolines::SiftTidHashProbeArgs {
+                rel,
+                part,
+                dir,
+                nrows,
+                tid,
+                probe: probe.cast(),
+                match_fn,
+                arg,
+            },
         )
     },
     #[cfg(feature = "host-pg")]

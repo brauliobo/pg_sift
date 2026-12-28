@@ -59,8 +59,7 @@ pub unsafe fn sift_rs_agg_cold_share(pages: f64, params: *const SiftRsPbCostPara
         .unwrap_or_default();
     cold_share(pages, &p)
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn eval_cost_or_workers(
+struct EvalCostOrWorkersArgs {
     inputs: *const SiftCostInputs,
     params: *const SiftRsPbCostParams,
     selectivity: f64,
@@ -71,6 +70,20 @@ unsafe fn eval_cost_or_workers(
     choose: bool,
     startup_out: *mut f64,
     total_out: *mut f64,
+}
+unsafe fn eval_cost_or_workers(
+    EvalCostOrWorkersArgs {
+        inputs,
+        params,
+        selectivity,
+        is_preagg,
+        is_streaming,
+        fixed_cost,
+        workers_arg,
+        choose,
+        startup_out,
+        total_out,
+    }: EvalCostOrWorkersArgs,
 ) -> c_int {
     unsafe {
         let (Some(inp), Some(prm)) = (inputs.as_ref(), params.as_ref()) else {
@@ -105,56 +118,84 @@ unsafe fn eval_cost_or_workers(
         w
     }
 }
+#[derive(Debug)]
+pub struct SiftRsAggEstimateCostArgs<'a0> {
+    pub inputs: *const SiftCostInputs,
+    pub params: &'a0 SiftRsPbCostParams,
+    pub selectivity: f64,
+    pub is_preagg: bool,
+    pub is_streaming: bool,
+    pub fixed_cost: f64,
+    pub n_workers: c_int,
+    pub startup_out: *mut f64,
+    pub total_out: *mut f64,
+}
 pub unsafe fn sift_rs_agg_estimate_cost(
-    inputs: *const SiftCostInputs,
-    params: &SiftRsPbCostParams,
-    selectivity: f64,
-    is_preagg: bool,
-    is_streaming: bool,
-    fixed_cost: f64,
-    n_workers: c_int,
-    startup_out: *mut f64,
-    total_out: *mut f64,
+    SiftRsAggEstimateCostArgs {
+        inputs,
+        params,
+        selectivity,
+        is_preagg,
+        is_streaming,
+        fixed_cost,
+        n_workers,
+        startup_out,
+        total_out,
+    }: SiftRsAggEstimateCostArgs<'_>,
 ) {
     let _ = unsafe {
-        eval_cost_or_workers(
+        eval_cost_or_workers(EvalCostOrWorkersArgs {
             inputs,
             params,
             selectivity,
             is_preagg,
             is_streaming,
             fixed_cost,
-            n_workers,
-            false,
+            workers_arg: n_workers,
+            choose: false,
             startup_out,
             total_out,
-        )
+        })
     };
 }
+#[derive(Debug)]
+pub struct SiftRsAggChooseWorkersArgs<'a0> {
+    pub inputs: *const SiftCostInputs,
+    pub params: &'a0 SiftRsPbCostParams,
+    pub selectivity: f64,
+    pub is_preagg: bool,
+    pub is_streaming: bool,
+    pub fixed_cost: f64,
+    pub max_workers: c_int,
+    pub startup_out: *mut f64,
+    pub total_out: *mut f64,
+}
 pub unsafe fn sift_rs_agg_choose_workers(
-    inputs: *const SiftCostInputs,
-    params: &SiftRsPbCostParams,
-    selectivity: f64,
-    is_preagg: bool,
-    is_streaming: bool,
-    fixed_cost: f64,
-    max_workers: c_int,
-    startup_out: *mut f64,
-    total_out: *mut f64,
+    SiftRsAggChooseWorkersArgs {
+        inputs,
+        params,
+        selectivity,
+        is_preagg,
+        is_streaming,
+        fixed_cost,
+        max_workers,
+        startup_out,
+        total_out,
+    }: SiftRsAggChooseWorkersArgs<'_>,
 ) -> c_int {
     unsafe {
-        eval_cost_or_workers(
+        eval_cost_or_workers(EvalCostOrWorkersArgs {
             inputs,
             params,
             selectivity,
             is_preagg,
             is_streaming,
             fixed_cost,
-            max_workers,
-            true,
+            workers_arg: max_workers,
+            choose: true,
             startup_out,
             total_out,
-        )
+        })
     }
 }
 pub use sift_pg_col::host::types::card::SiftCardMcv;

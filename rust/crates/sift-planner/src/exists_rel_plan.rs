@@ -14,6 +14,22 @@ pub const EXISTS_REL_ACT_SKIP_LATER_DIM: u8 = 5;
 /// `ROLE_NONE` sentinel matching `src/agg/ffi.h`.
 pub const ROLE_NONE: i32 = -3;
 
+#[derive(Debug)]
+pub struct ClassifyExistsRelClauseArgs {
+    pub is_singleton_rel: bool,
+    pub may_raise: bool,
+    pub is_volatile: bool,
+    pub is_op_expr: bool,
+    pub nargs: i32,
+    pub opno: u32,
+    pub opretset: bool,
+    pub coll_det: bool,
+    pub hashjoinable: bool,
+    pub a_key_ok: bool,
+    pub b_key_ok: bool,
+    pub is_left: bool,
+    pub has_later_dim: bool,
+}
 /// Classifies an ON clause for `add_rel_equi_keys` (`src/agg/exists_rel.c`).
 ///
 /// Mirrors the exact fallback order:
@@ -22,23 +38,24 @@ pub const ROLE_NONE: i32 = -3;
 ///    try equi-key on side A or side B (`EQUI_A` / `EQUI_B`).
 /// 3. Otherwise -> `match_or_resid`: reject if raising/volatile; skip if `!is_left && has_later_dim`;
 ///    else append to `jd->on` (`ADD_ON`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 #[must_use]
 pub const fn classify_exists_rel_clause(
-    is_singleton_rel: bool,
-    may_raise: bool,
-    is_volatile: bool,
-    is_op_expr: bool,
-    nargs: i32,
-    opno: u32,
-    opretset: bool,
-    coll_det: bool,
-    hashjoinable: bool,
-    a_key_ok: bool,
-    b_key_ok: bool,
-    is_left: bool,
-    has_later_dim: bool,
+    ClassifyExistsRelClauseArgs {
+        is_singleton_rel,
+        may_raise,
+        is_volatile,
+        is_op_expr,
+        nargs,
+        opno,
+        opretset,
+        coll_det,
+        hashjoinable,
+        a_key_ok,
+        b_key_ok,
+        is_left,
+        has_later_dim,
+    }: ClassifyExistsRelClauseArgs,
 ) -> u8 {
     if is_singleton_rel && !may_raise && !is_volatile {
         return EXISTS_REL_ACT_PUSH_BASE;

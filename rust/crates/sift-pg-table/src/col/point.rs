@@ -274,9 +274,8 @@ fn delta_list(lists: &mut Vec<u8>, slice: &[(i64, u64)], tid: bool) -> u64 {
         SIFT_CPOINT_LIST | word
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn point_build(
-    key: &[i64],
+struct PointBuildArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    key: &'a0 [i64],
     row: *const u32,
     tid: *const u64,
     n: u32,
@@ -285,10 +284,27 @@ unsafe fn point_build(
     packed: bool,
     par: *mut SiftCPackParC,
     out: *mut c_void,
-    nslots_out: &mut u32,
-    nkeys_out: &mut u32,
-    words_out: &mut u32,
-    nrows_out: &mut u32,
+    nslots_out: &'a1 mut u32,
+    nkeys_out: &'a2 mut u32,
+    words_out: &'a3 mut u32,
+    nrows_out: &'a4 mut u32,
+}
+unsafe fn point_build(
+    PointBuildArgs {
+        key,
+        row,
+        tid,
+        n,
+        dense,
+        exact,
+        packed,
+        par,
+        out,
+        nslots_out,
+        nkeys_out,
+        words_out,
+        nrows_out,
+    }: PointBuildArgs<'_, '_, '_, '_, '_>,
 ) {
     unsafe {
         let is_tid = !tid.is_null();
@@ -400,68 +416,98 @@ unsafe fn point_build(
         *nrows_out = nr;
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftCpointBuildArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub key: *const i64,
+    pub row: *const u32,
+    pub n: u32,
+    pub dense: u32,
+    pub exact: bool,
+    pub packed: bool,
+    pub par: &'a0 mut SiftCPackParC,
+    pub out: *mut c_void,
+    pub nslots: &'a1 mut u32,
+    pub nkeys: &'a2 mut u32,
+    pub words: &'a3 mut u32,
+    pub nrows: &'a4 mut u32,
+}
 pub unsafe fn sift_cpoint_build(
-    key: *const i64,
-    row: *const u32,
-    n: u32,
-    dense: u32,
-    exact: bool,
-    packed: bool,
-    par: &mut SiftCPackParC,
-    out: *mut c_void,
-    nslots: &mut u32,
-    nkeys: &mut u32,
-    words: &mut u32,
-    nrows: &mut u32,
+    SiftCpointBuildArgs {
+        key,
+        row,
+        n,
+        dense,
+        exact,
+        packed,
+        par,
+        out,
+        nslots,
+        nkeys,
+        words,
+        nrows,
+    }: SiftCpointBuildArgs<'_, '_, '_, '_, '_>,
 ) {
     unsafe {
-        point_build(
-            opt_slice(key, n as usize),
+        point_build(PointBuildArgs {
+            key: opt_slice(key, n as usize),
             row,
-            ptr::null(),
+            tid: ptr::null(),
             n,
             dense,
             exact,
             packed,
             par,
             out,
-            &mut *(nslots),
-            &mut *(nkeys),
-            &mut *(words),
-            nrows,
-        );
+            nslots_out: &mut *(nslots),
+            nkeys_out: &mut *(nkeys),
+            words_out: &mut *(words),
+            nrows_out: nrows,
+        });
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftCpointBuildTidsArgs {
+    pub key: *const i64,
+    pub tid: *const u64,
+    pub n: u32,
+    pub exact: bool,
+    pub packed: bool,
+    pub par: *mut SiftCPackParC,
+    pub out: *mut c_void,
+    pub nslots: *mut u32,
+    pub nkeys: *mut u32,
+    pub words: *mut u32,
+}
 pub unsafe fn sift_cpoint_build_tids(
-    key: *const i64,
-    tid: *const u64,
-    n: u32,
-    exact: bool,
-    packed: bool,
-    par: *mut SiftCPackParC,
-    out: *mut c_void,
-    nslots: *mut u32,
-    nkeys: *mut u32,
-    words: *mut u32,
+    SiftCpointBuildTidsArgs {
+        key,
+        tid,
+        n,
+        exact,
+        packed,
+        par,
+        out,
+        nslots,
+        nkeys,
+        words,
+    }: SiftCpointBuildTidsArgs,
 ) {
     let mut nrows = 0u32;
     unsafe {
-        point_build(
-            opt_slice(key, n as usize),
-            ptr::null(),
+        point_build(PointBuildArgs {
+            key: opt_slice(key, n as usize),
+            row: ptr::null(),
             tid,
             n,
-            0,
+            dense: 0,
             exact,
             packed,
             par,
             out,
-            &mut *(nslots),
-            &mut *(nkeys),
-            &mut *(words),
-            &mut nrows,
-        );
+            nslots_out: &mut *(nslots),
+            nkeys_out: &mut *(nkeys),
+            words_out: &mut *(words),
+            nrows_out: &mut nrows,
+        });
     }
 }

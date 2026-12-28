@@ -187,14 +187,16 @@ pub(super) static TABLE: SysHost = SysHost {
     #[cfg(feature = "host-pg")]
     sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| unsafe {
         crate::sys::crt::memtrack::sift_rs_r3_mem_init(
-            t.cast(),
-            name,
-            parent_cx,
-            create_child,
-            cls,
-            nparticipants,
-            noperators,
-            err,
+            crate::sys::crt::memtrack::SiftRsR3MemInitArgs {
+                t: t.cast(),
+                name,
+                parent_cx,
+                create_child,
+                cls,
+                nparticipants,
+                noperators,
+                err,
+            },
         )
     },
 };

@@ -1,3 +1,4 @@
+use sift_f2_agg::two_scope::exec::AddRecordArgs;
 pub mod exec_bind;
 pub mod exec_collect;
 pub mod exec_emit;
@@ -12,9 +13,9 @@ use core::mem::size_of;
 use core::slice;
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_f2_agg::two_scope::{
-    AggAccC, DaySpan, DimGroupRecord, DimSetSpec, SIFT_SCOPE_LIST_ENUM_MAX, ScopeMonthWindowC,
-    TwoScopeAccPlanC, TwoScopeDimCollector, TwoScopeDimFilter, build_one_group_acc,
-    intersect_day_spans, merge_day_spans, window_from_days,
+    AggAccC, BuildOneGroupAccArgs, DaySpan, DimGroupRecord, DimSetSpec, SIFT_SCOPE_LIST_ENUM_MAX,
+    ScopeMonthWindowC, TwoScopeAccPlanC, TwoScopeDimCollector, TwoScopeDimFilter,
+    build_one_group_acc, intersect_day_spans, merge_day_spans, window_from_days,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 #[inline]
@@ -46,6 +47,7 @@ pub struct TwoEmitGroupC {
     pub min_bits: i64,
     pub max_bits: i64,
 }
+sift_pg_base::from_zeros!(TwoEmitGroupC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct TwoScopeDimFilterC {
@@ -194,17 +196,32 @@ pub unsafe fn sift_rs_two_scope_window_from_days(
     }
     unsafe { *out = window_from_days(*s, unit) };
 }
+#[derive(Debug)]
+pub struct SiftRsTwoScopeCollectDimGroupsArgs<'a0, 'a1> {
+    pub cube: *const SiftScopeCubeAccC,
+    pub sd: *const SiftScopeDimC,
+    pub nk: u32,
+    pub dim_slot: *const i32,
+    pub d: &'a0 TwoScopeCollectDescC,
+    pub filters: *const TwoScopeDimFilterC,
+    pub nfilters: i32,
+    pub out_groups: *mut TwoEmitGroupC,
+    pub ngroups_out: &'a1 mut u32,
+    pub handle_out: *mut *mut c_void,
+}
 pub unsafe fn sift_rs_two_scope_collect_dim_groups(
-    cube: *const SiftScopeCubeAccC,
-    sd: *const SiftScopeDimC,
-    nk: u32,
-    dim_slot: *const i32,
-    d: &TwoScopeCollectDescC,
-    filters: *const TwoScopeDimFilterC,
-    nfilters: i32,
-    out_groups: *mut TwoEmitGroupC,
-    ngroups_out: &mut u32,
-    handle_out: *mut *mut c_void,
+    SiftRsTwoScopeCollectDimGroupsArgs {
+        cube,
+        sd,
+        nk,
+        dim_slot,
+        d,
+        filters,
+        nfilters,
+        out_groups,
+        ngroups_out,
+        handle_out,
+    }: SiftRsTwoScopeCollectDimGroupsArgs<'_, '_>,
 ) -> bool {
     unsafe {
         if cube.is_null() || sd.is_null() || dim_slot.is_null() || out_groups.is_null() {
@@ -284,16 +301,16 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
                 minmax,
             };
             if collector
-                .add_record(
-                    &rec,
-                    &dslot,
-                    d.str_out_dim_mask,
-                    &flts,
-                    d.period_row,
-                    d.month_bucket,
+                .add_record(AddRecordArgs {
+                    rec: &rec,
+                    dim_slot: &dslot,
+                    str_out_dim_mask: d.str_out_dim_mask,
+                    filters: &flts,
+                    period_row: d.period_row,
+                    month_bucket: d.month_bucket,
                     need_cnt,
-                    d.used_enum_mask,
-                )
+                    used_enum_mask: d.used_enum_mask,
+                })
                 .is_err()
             {
                 return false;
@@ -335,18 +352,34 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
         true
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTwoScopeEntMonthMatchArgs<'a0, 'a1> {
+    pub handle: *mut TwoScopeCollectorHandle,
+    pub c: &'a0 SiftScopeCubeAccC,
+    pub esd: *const SiftScopeDimC,
+    pub enk: u32,
+    pub edim_slot: *const i32,
+    pub avg_slot: i32,
+    pub filters: *const TwoScopeDimFilterC,
+    pub nfilters: i32,
+    pub ei_plus_1: u32,
+    pub out_matched_idx: *mut u32,
+    pub nmatched_out: &'a1 mut u32,
+}
 pub unsafe fn sift_rs_two_scope_ent_month_match(
-    handle: *mut TwoScopeCollectorHandle,
-    c: &SiftScopeCubeAccC,
-    esd: *const SiftScopeDimC,
-    enk: u32,
-    edim_slot: *const i32,
-    avg_slot: i32,
-    filters: *const TwoScopeDimFilterC,
-    nfilters: i32,
-    ei_plus_1: u32,
-    out_matched_idx: *mut u32,
-    nmatched_out: &mut u32,
+    SiftRsTwoScopeEntMonthMatchArgs {
+        handle,
+        c,
+        esd,
+        enk,
+        edim_slot,
+        avg_slot,
+        filters,
+        nfilters,
+        ei_plus_1,
+        out_matched_idx,
+        nmatched_out,
+    }: SiftRsTwoScopeEntMonthMatchArgs<'_, '_>,
 ) -> bool {
     unsafe {
         if handle.is_null() || esd.is_null() || edim_slot.is_null() || out_matched_idx.is_null() {
@@ -415,8 +448,7 @@ pub fn sift_rs_two_scope_build_group_acc(
             ci128_to_i128(grp.cnt_leaf.sum),
             &enum_sums,
             &grp.avg_bins.bin_n,
-            grp.min_bits,
-            grp.max_bits,
+            BuildOneGroupAccArgs::new(grp.min_bits, grp.max_bits),
         );
     }
 }

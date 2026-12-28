@@ -430,7 +430,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     if !s.cx.is_null()
                         && s.gen_id == g
                         && s.index == a.u[2] as u32
-                        && s.scope == a.i[0] as c_int
+                        && s.scope == a.i[0] as i32
                     {
                         s.used = invoke::u64(sift_cache_tick as *mut c_void)?;
                         ptr::copy_nonoverlapping(s.legs.as_ptr(), a.p[0].cast::<SiftScopeLeg>(), 2);
@@ -484,9 +484,9 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let _ = pg::switch(old);
                 if memo_publish(core::ptr::from_mut(s).cast(), cx)? {
                     s.index = a.u[2] as u32;
-                    s.scope = a.i[0] as c_int;
+                    s.scope = a.i[0] as i32;
                     s.gen_id = a.u[3];
-                    s.n = a.i[1] as c_int;
+                    s.n = a.i[1] as i32;
                     s.legs = cp;
                 } else {
                     ptr::write_bytes(s.legs.as_mut_ptr(), 0, 2);

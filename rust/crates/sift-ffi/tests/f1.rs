@@ -1,5 +1,6 @@
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 
 use sift_abi::SiftErrBuf;
 use sift_pg_f1::core::ctest_run::sift_rs_ccodes_below;
@@ -147,7 +148,7 @@ fn calendar_super_leaf_and_codes_below_work() {
     assert_eq!(sl.sumsq_lo, 4200);
 
     let codes = [0u32, 3, 7];
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: `codes` has 3 elements and `eb` is valid for writes.
     assert!(unsafe { sift_rs_ccodes_below(codes.as_ptr(), 3, 8, &mut eb) }.is_ok());
     // SAFETY: `codes` has 3 elements and `eb` is valid for writes.
@@ -283,7 +284,7 @@ fn mirror_and_misc_state_work() {
     }
     let cut = [0i32];
     // SAFETY: all-zero `SiftKeyRangeC` is valid.
-    let mut kr: SiftKeyRangeC = unsafe { core::mem::zeroed() };
+    let mut kr: SiftKeyRangeC = FromZeros::new_zeroed();
     // SAFETY: `cut` has 1 entry and `kr` is writable.
     assert!(unsafe {
         sift_rs_f1_key_range_build(cut.as_ptr(), 1, Some(stub_leaf_keys), ptr::null(), &mut kr)

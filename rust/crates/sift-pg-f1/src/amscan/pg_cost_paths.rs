@@ -187,14 +187,14 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
                             arr: arr_copy,
                             arr_sz,
                             keys: vals,
-                            nkeys: m as c_int,
+                            nkeys: m as i32,
                         };
                         st.used += 1;
                     }
                 });
             }
         }
-        Ok((vals, m as c_int))
+        Ok((vals, m as i32))
     }
 }
 unsafe fn clause_range(
@@ -517,7 +517,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                     q.is_nulltest = tag == TAG_NULL_TEST;
                     q.use_or = q.is_sao && ci.4;
                     q.strategy = if opno != 0 {
-                        pg::get_op_opfamily_strategy(opno, opf)? as c_int
+                        pg::get_op_opfamily_strategy(opno, opf)? as i32
                     } else {
                         0
                     };
@@ -564,7 +564,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                 }
             }
             o.quals = qs;
-            o.nquals = qi as c_int;
+            o.nquals = qi as i32;
             Ok(())
         })();
         if let Err(e) = inner {

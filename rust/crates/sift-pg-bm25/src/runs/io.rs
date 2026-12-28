@@ -41,7 +41,7 @@ pub fn sift_merge_fanin(budget: usize) -> c_int {
     let mut reader = size_of::<CRunReader>() + BLCKSZ;
     {
         if pg_lz4_supported() {
-            let bound = pg_lz4_bound(IO_BUF as c_int).max(0) as usize;
+            let bound = pg_lz4_bound(IO_BUF as i32).max(0) as usize;
             available -= available.min(bound);
             reader += IO_BUF;
         } else {
@@ -50,7 +50,7 @@ pub fn sift_merge_fanin(budget: usize) -> c_int {
         let normal = MAX_MERGE_FANIN.min(available / reader);
         let knob = runs_test_fanin();
         let chosen = if knob > 0 { knob as usize } else { normal };
-        chosen.max(2) as c_int
+        chosen.max(2) as i32
     }
 }
 pub fn sift_runs_reader_mem(nruns: c_int) -> usize {
@@ -60,7 +60,7 @@ pub(super) fn reader_buf(budget: usize, nruns: c_int) -> c_int {
     let n = nruns.max(1) as usize;
     let share = ((budget / 2) / n).min(i32::MAX as usize) as i64;
     let net = share - (BLCKSZ as i64) - (size_of::<CRunReader>() as i64);
-    net.clamp(BLCKSZ as i64, IO_BUF as i64) as c_int
+    net.clamp(BLCKSZ as i64, IO_BUF as i64) as i32
 }
 pub(super) unsafe fn io_write_rs(
     io: &mut CRunIO,
@@ -154,7 +154,7 @@ pub(crate) unsafe fn io_put_rs(
             }
             let take = n.min((io.cap - io.len) as usize);
             ptr::copy_nonoverlapping(src, io.buf.add(io.len as usize), take);
-            io.len += take as c_int;
+            io.len += take as i32;
             src = src.add(take);
             n -= take;
         }
@@ -171,7 +171,7 @@ pub(crate) unsafe fn io_varint_rs(
             io_flush_rs(io, err)?;
         }
         let end = put_varint(io.buf.add(io.len as usize), v);
-        io.len = end.offset_from(io.buf) as c_int;
+        io.len = end.offset_from(io.buf) as i32;
     }
     Ok(())
 }
@@ -228,8 +228,8 @@ pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Resu
                     ));
                 }
                 io_read_exact_rs(io, io.cbuf, hdr[1] as usize, err)?;
-                let dec = pg_lz4_decompress(io.cbuf, io.buf, hdr[1] as c_int, hdr[0] as c_int);
-                if dec != hdr[0] as c_int {
+                let dec = pg_lz4_decompress(io.cbuf, io.buf, hdr[1] as i32, hdr[0] as i32);
+                if dec != hdr[0] as i32 {
                     return Err(set_err(
                         err,
                         SiftStatus::ErrInvariant,
@@ -237,16 +237,16 @@ pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Resu
                     ));
                 }
             }
-            io.len = hdr[0] as c_int;
+            io.len = hdr[0] as i32;
             io.pos = 1;
             return Ok(*io.buf);
         }
         if io.slice_end != 0 {
             status_ok(pg_spool_seek(io.spool, io.phys_off, err))?;
             let want = (io.cap as u64).min(io.slice_end.saturating_sub(io.phys_off)) as usize;
-            io.len = io_read_rs(io, io.buf, want, err)? as c_int;
+            io.len = io_read_rs(io, io.buf, want, err)? as i32;
         } else {
-            io.len = io_read_rs(io, io.buf, io.cap as usize, err)? as c_int;
+            io.len = io_read_rs(io, io.buf, io.cap as usize, err)? as i32;
         }
         io.pos = 0;
         if io.len == 0 {
@@ -308,7 +308,7 @@ pub unsafe fn sift_rs_r3_io_init_write(
         ));
         io_ref.spool = sp;
         let cap = IO_BUF.min(BLCKSZ.max(budget / 16));
-        io_ref.cap = cap as c_int;
+        io_ref.cap = cap as i32;
         let mut buf = ptr::null_mut();
         crate::try_status!(pg_alloc(
             ptr::null_mut(),

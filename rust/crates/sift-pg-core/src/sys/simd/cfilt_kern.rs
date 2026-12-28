@@ -24,7 +24,7 @@ unsafe fn range_w8_sc(p: *const u8, n: u32, a: u8, span: u8, out: *mut u64) {
         }
     }
 }
-unsafe fn vblock_scan_sc(
+struct VblockScanScArgs {
     src: *const u8,
     w: u32,
     rows: u32,
@@ -33,6 +33,18 @@ unsafe fn vblock_scan_sc(
     bm: *const u64,
     lim: u64,
     out: *mut u64,
+}
+unsafe fn vblock_scan_sc(
+    VblockScanScArgs {
+        src,
+        w,
+        rows,
+        vals,
+        nset,
+        bm,
+        lim,
+        out,
+    }: VblockScanScArgs,
 ) {
     unsafe {
         let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
@@ -731,7 +743,18 @@ mod x86_fallback {
         nset: u32,
         out: *mut u64,
     ) {
-        unsafe { vblock_scan_sc(src, w, rows, vals, nset, ptr::null(), 0, out) };
+        unsafe {
+            vblock_scan_sc(VblockScanScArgs {
+                src,
+                w,
+                rows,
+                vals,
+                nset,
+                bm: ptr::null(),
+                lim: 0,
+                out,
+            })
+        };
     }
     pub unsafe extern "C" fn sift_cf_vblock_set_avx512(
         src: *const u8,
@@ -741,7 +764,18 @@ mod x86_fallback {
         nset: u32,
         out: *mut u64,
     ) {
-        unsafe { vblock_scan_sc(src, w, rows, vals, nset, ptr::null(), 0, out) };
+        unsafe {
+            vblock_scan_sc(VblockScanScArgs {
+                src,
+                w,
+                rows,
+                vals,
+                nset,
+                bm: ptr::null(),
+                lim: 0,
+                out,
+            })
+        };
     }
     pub unsafe extern "C" fn sift_cf_vblock_bitmap_avx2(
         src: *const u8,
@@ -751,7 +785,18 @@ mod x86_fallback {
         lim: u64,
         out: *mut u64,
     ) {
-        unsafe { vblock_scan_sc(src, w, rows, ptr::null(), 0, bm, lim, out) };
+        unsafe {
+            vblock_scan_sc(VblockScanScArgs {
+                src,
+                w,
+                rows,
+                vals: ptr::null(),
+                nset: 0,
+                bm,
+                lim,
+                out,
+            })
+        };
     }
     pub unsafe extern "C" fn sift_cf_vblock_bitmap_avx512(
         src: *const u8,
@@ -761,7 +806,18 @@ mod x86_fallback {
         lim: u64,
         out: *mut u64,
     ) {
-        unsafe { vblock_scan_sc(src, w, rows, ptr::null(), 0, bm, lim, out) };
+        unsafe {
+            vblock_scan_sc(VblockScanScArgs {
+                src,
+                w,
+                rows,
+                vals: ptr::null(),
+                nset: 0,
+                bm,
+                lim,
+                out,
+            })
+        };
     }
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -823,7 +879,18 @@ pub unsafe extern "C" fn sift_cf_vblock_set_neon(
     nset: u32,
     out: *mut u64,
 ) {
-    unsafe { vblock_scan_sc(src, w, rows, vals, nset, ptr::null(), 0, out) };
+    unsafe {
+        vblock_scan_sc(VblockScanScArgs {
+            src,
+            w,
+            rows,
+            vals,
+            nset,
+            bm: ptr::null(),
+            lim: 0,
+            out,
+        })
+    };
 }
 pub unsafe extern "C" fn sift_cf_vblock_bitmap_neon(
     src: *const u8,
@@ -833,5 +900,16 @@ pub unsafe extern "C" fn sift_cf_vblock_bitmap_neon(
     lim: u64,
     out: *mut u64,
 ) {
-    unsafe { vblock_scan_sc(src, w, rows, ptr::null(), 0, bm, lim, out) };
+    unsafe {
+        vblock_scan_sc(VblockScanScArgs {
+            src,
+            w,
+            rows,
+            vals: ptr::null(),
+            nset: 0,
+            bm,
+            lim,
+            out,
+        })
+    };
 }

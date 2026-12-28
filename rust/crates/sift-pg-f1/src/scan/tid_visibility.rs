@@ -28,12 +28,13 @@ use crate::scan::{
     sift_col_marks_note,
 };
 use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::filter::{
     SiftFilter, SiftFilterSB, sift_filter_block, sift_filter_sb,
 };
@@ -163,9 +164,9 @@ pub(crate) unsafe fn filter_tids_pg_try(
             Ok(())
         };
         if cur.v.keyed {
-            let mut w = MaybeUninit::<SiftCKeyedWalkC>::zeroed();
-            unsafe { host_result!(sift_rs_cunit_keyed_walk_begin(&cur.v, w.as_mut_ptr())) }?;
-            let mut w = unsafe { w.assume_init() };
+            let mut w: SiftCKeyedWalkC = FromZeros::new_zeroed();
+            unsafe { host_result!(sift_rs_cunit_keyed_walk_begin(&cur.v, &raw mut w)) }?;
+            let mut w = w;
             let mut blks = [0u32; SIFT_CKEYED_BATCH as usize];
             let mut rows = [0u32; SIFT_CKEYED_BATCH as usize];
             let mut cnts = [0u32; SIFT_CKEYED_BATCH as usize];

@@ -1,5 +1,6 @@
 use crate::hooks::sift_rs_un_test_dim_rcol_attr_ok;
 use crate::hooks::{
+    SiftRsUnTestDimOuterHdrOkArgs, SiftRsUnTestDimOuterKeyOkArgs,
     sift_rs_un_test_dim_direct_key_status, sift_rs_un_test_dim_outer_hdr_ok,
     sift_rs_un_test_dim_outer_key_ok,
 };
@@ -11,7 +12,7 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 use crate::plan::pb::cost::cte_root_rs;
-use crate::plan::unnest::exists::plan::unnest_test_info_inner;
+use crate::plan::unnest::exists::plan::{UnnestTestInfoInnerArgs, unnest_test_info_inner};
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_FROMEXPR as TAG_FROMEXPR,
@@ -129,16 +130,16 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
             return Ok(false);
         }
         let mxd = &x.dim[md as usize];
-        if !sift_rs_un_test_dim_outer_hdr_ok(
+        if !sift_rs_un_test_dim_outer_hdr_ok(SiftRsUnTestDimOuterHdrOkArgs {
             md,
-            x.nmain,
-            dlen,
-            mxd.mode,
-            mxd.first_row,
-            mxd.probed,
-            !x.on[md as usize].is_null(),
-            mxd.nkeys,
-        ) {
+            nmain: x.nmain,
+            dim_rels_len: dlen,
+            mode: mxd.mode,
+            first_row: mxd.first_row,
+            probed: mxd.probed,
+            has_on: !x.on[md as usize].is_null(),
+            nkeys: mxd.nkeys,
+        }) {
             return Ok(false);
         }
         let drel = list_nth(*pv.dim_rels, md)?;
@@ -209,17 +210,17 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
         let mut nk = 0usize;
         for k in 0..mxd.nkeys as usize {
             let in_drel = drel_relid == 0 && bms_is_member(mxd.kvarno[k] as i32, di.arg0)?;
-            if !sift_rs_un_test_dim_outer_key_ok(
-                mxd.kx[k],
-                mxd.kres[k],
-                mxd.fsrc[k],
-                mxd.fatt[k],
-                vatt_is_json(mxd.fatt[k]),
-                mxd.ftype[k],
-                drel_relid != 0,
-                mxd.kvarno[k],
-                in_drel,
-            ) {
+            if !sift_rs_un_test_dim_outer_key_ok(SiftRsUnTestDimOuterKeyOkArgs {
+                kx: mxd.kx[k],
+                kres: mxd.kres[k],
+                fsrc: mxd.fsrc[k],
+                fatt: mxd.fatt[k],
+                fatt_is_json: vatt_is_json(mxd.fatt[k]),
+                ftype: mxd.ftype[k],
+                has_relid: drel_relid != 0,
+                kvarno: mxd.kvarno[k],
+                kvarno_in_drel: in_drel,
+            }) {
                 return Ok(false);
             }
             if drel_relid == 0 && mxd.kvarno[k] != krelid {
@@ -266,7 +267,7 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
 unsafe fn res_col(c: &mut TestResCtx, n: *mut c_void) -> Result<c_int, SiftError> {
     for i in 0..c.ncols {
         if pg_equal(c.src[i], n)? {
-            return Ok(i as c_int);
+            return Ok(i as i32);
         }
     }
     if c.ncols == SIFT_AGG_MAX_COLS {
@@ -279,7 +280,7 @@ unsafe fn res_col(c: &mut TestResCtx, n: *mut c_void) -> Result<c_int, SiftError
             c.src[idx] = n;
             c.cols[idx] = col;
             c.ncols += 1;
-            return Ok(idx as c_int);
+            return Ok(idx as i32);
         }
         let ni = node_inspect(n)?;
         if ni.tag != TAG_VAR || ni.i32s[2] != 0 {
@@ -347,7 +348,7 @@ unsafe fn res_col(c: &mut TestResCtx, n: *mut c_void) -> Result<c_int, SiftError
         c.src[idx] = n;
         c.cols[idx] = col;
         c.ncols += 1;
-        Ok(idx as c_int)
+        Ok(idx as i32)
     }
 }
 unsafe extern "C" fn res_mutator_cb(
@@ -445,16 +446,16 @@ pub unsafe extern "C" fn sift_agg_unnest_test_elem_col(
         unsafe {
             let (own, own_map, own_stream) = (*pv.elem_rel, *pv.elem_map, *pv.elem_stream);
             let res = (|| -> Result<bool, SiftError> {
-                if unnest_test_info_inner(
+                if unnest_test_info_inner(UnnestTestInfoInnerArgs {
                     p,
-                    dim,
-                    true,
-                    pv.elem_rel,
-                    pv.elem_map,
-                    pv.elem_stream,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )? {
+                    at: dim,
+                    by_dim: true,
+                    elem_rel: pv.elem_rel,
+                    elem_map: pv.elem_map,
+                    stream: pv.elem_stream,
+                    td: ptr::null_mut(),
+                    tq: ptr::null_mut(),
+                })? {
                     unnest_column_inner(mp, v, out)
                 } else {
                     Ok(false)
@@ -581,16 +582,16 @@ pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut c_void, sh: *con
                     }
                     let mut td_ptr = ptr::null();
                     let mut tqp: *mut *mut c_void = ptr::null_mut();
-                    if !unnest_test_info_inner(
+                    if !unnest_test_info_inner(UnnestTestInfoInnerArgs {
                         p,
-                        k,
-                        false,
-                        pv.elem_rel,
-                        pv.elem_map,
-                        pv.elem_stream,
-                        &mut td_ptr,
-                        &mut tqp,
-                    )? {
+                        at: k,
+                        by_dim: false,
+                        elem_rel: pv.elem_rel,
+                        elem_map: pv.elem_map,
+                        stream: pv.elem_stream,
+                        td: &mut td_ptr,
+                        tq: &mut tqp,
+                    })? {
                         return Ok(false);
                     }
                     if td_ptr.is_null() {

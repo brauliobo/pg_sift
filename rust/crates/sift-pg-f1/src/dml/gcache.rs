@@ -250,7 +250,7 @@ pub unsafe fn sift_rs_f1_fcache_drain_all(
         for (d, s) in out.iter_mut().zip(&scans[..n]) {
             *d = *s as *mut c_void;
         }
-        n as c_int
+        n as i32
     })
 }
 pub unsafe fn sift_rs_f1_fcache_slots(st: *const sift_abi::HostTableState, dst: *mut *mut c_void) {
@@ -277,8 +277,8 @@ pub unsafe fn sift_rs_f1_fcache_pick(
     arr.copy_from_slice(unsafe { opt_slice(bytes, SIFT_TBL_FETCH_SCANS) });
     with_gcache(st as usize, |gc| {
         match gc.fetch_pick_slot(&arr, budget, begin) {
-            Ok(idx) => idx as c_int,
-            Err(victim) => -(victim as c_int) - 1,
+            Ok(idx) => idx as i32,
+            Err(victim) => -(victim as i32) - 1,
         }
     })
 }

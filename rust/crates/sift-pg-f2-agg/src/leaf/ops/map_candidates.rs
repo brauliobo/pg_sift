@@ -12,6 +12,7 @@ use sift_abi::pg::BOOLOID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::pg::pg_special_vars;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
@@ -32,7 +33,6 @@ pub(crate) unsafe fn sift_pg_map_veto_has_cost_exceeds(veto_list: *const c_void)
     }
     false
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_live_subtract<G>(
     st: *const c_void,
     rec: *const c_void,
@@ -489,7 +489,6 @@ pub(crate) unsafe fn sift_pg_map_spec_probe_meta(
     *inval = env.value0;
     *cid = env.oid0;
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
     heap_v: *mut c_void,
     base_v: *mut c_void,
@@ -555,7 +554,7 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
                     }
                     if ri.flag0 && !schema.is_null() && npred > 0 {
                         let mut tmp: crate::preagg::core::abi::CSiftPreaggStored =
-                            unsafe { core::mem::zeroed() };
+                            FromZeros::new_zeroed();
                         tmp.index = derived.cast();
                         let imp_bms = unsafe {
                             super::map_context::sift_pg_map_stored_implied_preds(

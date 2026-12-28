@@ -3,7 +3,6 @@ pub use crate::abi::consts::TIDOID;
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
 pub use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use sift_abi::agg::{
     SAGG_AVG_DISTINCT, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE,
     SAGG_C_TEXT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING,
@@ -19,6 +18,7 @@ use sift_pg_agg_abi::agg::{
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::abi::sift_types::SiftColDef;
+use sift_pg_base::zero::FromZeros;
 pub const ANYOID: u32 = 2276;
 pub const BOOLEAN_EQUAL_OP: u32 = 91;
 pub const INT4_EQUAL_OP: u32 = 96;
@@ -225,9 +225,10 @@ pub struct CAggPlan {
     pub dead_dim_total: f64,
     pub scan: *const c_void,
 }
+sift_pg_base::from_zeros!(CAggPlan);
 impl CAggPlan {
-    pub fn zeroed() -> Self {
-        unsafe { MaybeUninit::zeroed().assume_init() }
+    pub fn zero() -> Self {
+        FromZeros::new_zeroed()
     }
 }
 /// C-ABI mirror of `SiftAggRel` (`src/agg/engine.h`).
@@ -286,6 +287,7 @@ pub struct CSiftAggCompileSnap {
     pub jexpr_unordered: bool,
     pub heap_rows: bool,
 }
+sift_pg_base::from_zeros!(CSiftAggCompileSnap);
 /// C-ABI mirror of `SiftAggResolver` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -402,9 +404,9 @@ pub fn agg_refused_at(p: &mut CAggPlan, why: u32, at: *mut c_void) -> bool {
 }
 #[inline]
 pub fn zero_col() -> CSiftAggCol {
-    unsafe { MaybeUninit::zeroed().assume_init() }
+    FromZeros::new_zeroed()
 }
 #[inline]
 pub fn zero_spec() -> CSiftAggSpec {
-    unsafe { MaybeUninit::zeroed().assume_init() }
+    FromZeros::new_zeroed()
 }

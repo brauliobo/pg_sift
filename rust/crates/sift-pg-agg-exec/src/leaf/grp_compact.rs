@@ -8,14 +8,14 @@ use crate::consts::AGG_KEYS_ALL;
 use crate::consts::{SAGG_AVG, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cmp::CSiftCompact;
-use crate::group::compact::sift_rs_group_compact_batch;
+use crate::group::compact::{SiftRsGroupCompactBatchArgs, sift_rs_group_compact_batch};
 use crate::group::compact_emit::{
     compact_upsert, group_compact_acc, group_compact_free, sift_rs_compact_next_slot,
     sift_rs_compact_slot_key, sift_rs_compact_slot_text,
 };
-use crate::group::dist_dict::sift_rs_group_dist_dict_filter;
+use crate::group::dist_dict::{SiftRsGroupDistDictFilterArgs, sift_rs_group_dist_dict_filter};
 use crate::group::dist_tiered::sift_ht_ext_ptr;
-use crate::group::gid_compact::sift_rs_group_compact_gid_fold;
+use crate::group::gid_compact::{SiftRsGroupCompactGidFoldArgs, sift_rs_group_compact_gid_fold};
 use crate::group::gid_fold::{
     CCompactFoldFallback, CSliceFoldFallback, sift_rs_group_gid_fold_slice,
 };
@@ -52,15 +52,17 @@ pub unsafe fn group_dist_dict_rows_rs(
         let mut miss_slots = [ptr::null_mut::<CSiftAggSlot64>(); VEC_LEN];
         let mut n_miss = 0u16;
         crate::try_status!(sift_rs_group_dist_dict_filter(
-            g.cast(),
-            set.cast(),
-            j,
-            argvec,
-            n,
-            miss_rows.as_mut_ptr(),
-            miss_slots.as_mut_ptr(),
-            &mut n_miss,
-            err,
+            SiftRsGroupDistDictFilterArgs {
+                g_raw: g.cast(),
+                set_raw: set.cast(),
+                j,
+                argvec,
+                n,
+                miss_rows: miss_rows.as_mut_ptr(),
+                miss_slots: miss_slots.as_mut_ptr(),
+                n_miss_out: &mut n_miss,
+                err
+            }
         ));
         for i in 0..n_miss as usize {
             crate::try_status!(sift_r3_dist_row_to_dist_pg(
@@ -386,17 +388,17 @@ unsafe fn compact_gid_fold_rs(
             };
             naggs
         ];
-        let n_fb = sift_rs_group_compact_gid_fold(
-            &*c,
-            g.cast(),
+        let n_fb = sift_rs_group_compact_gid_fold(SiftRsGroupCompactGidFoldArgs {
+            c_raw: &*c,
+            g_raw: g.cast(),
             cslots,
             n,
             argvec,
-            gid_by_row.as_mut_ptr(),
-            uniq.as_mut_ptr(),
-            fb.as_mut_ptr(),
-            naggs,
-        );
+            gid_out: gid_by_row.as_mut_ptr(),
+            uniq_out: uniq.as_mut_ptr(),
+            fb_out: fb.as_mut_ptr(),
+            fb_cap: naggs,
+        });
         for item in fb.iter().take(n_fb) {
             let j = item.agg_idx as usize;
             let a = (*(*g).spec).agg.add(j);
@@ -475,16 +477,16 @@ pub unsafe fn sift_rs_group_compact_batch_run(
     unsafe {
         let mut cslots = [ptr::null_mut::<u64>(); VEC_LEN];
         let (mut n, mut action) = (0u16, 0u8);
-        crate::try_status!(sift_rs_group_compact_batch(
-            g.cast(),
-            set.cast(),
+        crate::try_status!(sift_rs_group_compact_batch(SiftRsGroupCompactBatchArgs {
+            g_raw: g.cast(),
+            set_raw: set.cast(),
             bs,
             keyvec,
-            cslots.as_mut_ptr(),
-            &mut n,
-            &mut action,
-            err,
-        ));
+            cslots_out: cslots.as_mut_ptr(),
+            n_out: &mut n,
+            action_out: &mut action,
+            err
+        }));
         match action {
             0 => {
                 *handled_out = false;

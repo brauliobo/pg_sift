@@ -28,6 +28,7 @@ pub struct SiftPreaggCondTerm {
     pub val_i64: i64,
     pub str_val: [u8; SIFT_PREAGG_COND_STR_MAX],
 }
+sift_pg_base::from_zeros!(SiftPreaggCondTerm);
 const _: () = assert!(size_of::<SiftPreaggCondTerm>() == 80);
 /// C-ABI mirror of `SiftPreaggCondPred` (336 bytes).
 #[repr(C)]
@@ -38,6 +39,7 @@ pub struct SiftPreaggCondPred {
     pub pad: [u8; 7],
     pub terms: [SiftPreaggCondTerm; SIFT_PREAGG_COND_MAX_TERMS],
 }
+sift_pg_base::from_zeros!(SiftPreaggCondPred);
 const _: () = assert!(size_of::<SiftPreaggCondPred>() == 336);
 fn op_from_u8(op: u8) -> CondOp {
     match op {

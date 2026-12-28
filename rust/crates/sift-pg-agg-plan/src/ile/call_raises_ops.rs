@@ -264,16 +264,30 @@ fn constant_pattern_match(
 pub(crate) fn type_user_range_impl(typid: u32) -> Result<bool, SiftError> {
     user_range(typid)
 }
+#[derive(Debug)]
+pub struct BuiltinCallRaisesQueriesImplArgs<'a0, 'a1> {
+    pub name: &'a0 str,
+    pub src: &'a1 str,
+    pub args: *mut c_void,
+    pub result: u32,
+    pub inputcollid: u32,
+    pub quals: *mut c_void,
+    pub rtable: *mut PgList,
+    pub queries: *mut PgList,
+    pub ignore_bc_trunc: bool,
+}
 pub fn builtin_call_raises_queries_impl(
-    name: &str,
-    src: &str,
-    args: *mut c_void,
-    result: u32,
-    inputcollid: u32,
-    quals: *mut c_void,
-    rtable: *mut PgList,
-    queries: *mut PgList,
-    ignore_bc_trunc: bool,
+    BuiltinCallRaisesQueriesImplArgs {
+        name,
+        src,
+        args,
+        result,
+        inputcollid,
+        quals,
+        rtable,
+        queries,
+        ignore_bc_trunc,
+    }: BuiltinCallRaisesQueriesImplArgs<'_, '_>,
 ) -> Result<bool, SiftError> {
     let mut raises = !constant_pattern_match(src, args, inputcollid)?
         && (user_range(result)?
@@ -298,9 +312,9 @@ pub unsafe extern "C" fn agg_builtin_call_raises_queries(
 ) -> bool {
     ile_pg_entry!(true, {
         let (nm, sr) = unsafe { (cstr_or_empty(name), cstr_or_empty(src)) };
-        builtin_call_raises_queries_impl(
-            nm,
-            sr,
+        builtin_call_raises_queries_impl(BuiltinCallRaisesQueriesImplArgs {
+            name: nm,
+            src: sr,
             args,
             result,
             inputcollid,
@@ -308,19 +322,33 @@ pub unsafe extern "C" fn agg_builtin_call_raises_queries(
             rtable,
             queries,
             ignore_bc_trunc,
-        )
+        })
     })
 }
+#[derive(Debug)]
+pub struct ExtCallRaisesImplArgs {
+    pub fid: u32,
+    pub args: *mut c_void,
+    pub result: u32,
+    pub inputcollid: u32,
+    pub fixed_args: bool,
+    pub quals: *mut c_void,
+    pub rtable: *mut PgList,
+    pub queries: *mut PgList,
+    pub ignore_bc_trunc: bool,
+}
 pub fn ext_call_raises_impl(
-    fid: u32,
-    args: *mut c_void,
-    result: u32,
-    inputcollid: u32,
-    fixed_args: bool,
-    quals: *mut c_void,
-    rtable: *mut PgList,
-    queries: *mut PgList,
-    ignore_bc_trunc: bool,
+    ExtCallRaisesImplArgs {
+        fid,
+        args,
+        result,
+        inputcollid,
+        fixed_args,
+        quals,
+        rtable,
+        queries,
+        ignore_bc_trunc,
+    }: ExtCallRaisesImplArgs,
 ) -> Result<c_int, SiftError> {
     let cat_jbo = native::catalog_raw()?[2] as u32;
     if cat_jbo == 0 || fid != cat_jbo {
@@ -330,15 +358,17 @@ pub fn ext_call_raises_impl(
         return Ok(1);
     }
     Ok(c_int::from(builtin_call_raises_queries_impl(
-        "json_build_object",
-        "json_build_object",
-        args,
-        result,
-        inputcollid,
-        quals,
-        rtable,
-        queries,
-        ignore_bc_trunc,
+        BuiltinCallRaisesQueriesImplArgs {
+            name: "json_build_object",
+            src: "json_build_object",
+            args,
+            result,
+            inputcollid,
+            quals,
+            rtable,
+            queries,
+            ignore_bc_trunc,
+        },
     )?))
 }
 pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {

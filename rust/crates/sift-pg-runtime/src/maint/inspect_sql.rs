@@ -23,7 +23,6 @@ use crate::shm::maint::snapshot::{
 use crate::shm::maint::types::{CMaintRow, CMaintStatus};
 use crate::table::am::wal::sift_tbl_rmgr_active;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, OIDOID, TEXTOID, TIMESTAMPTZOID};
@@ -35,6 +34,7 @@ use sift_pg_agg_plan::plan::maint::inspect::{
     sift_rs_maint_rebuild_reasons, sift_rs_maint_tally_summary, sift_rs_maint_worker_blocker_fmt,
 };
 use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_launcher_preloaded;
+use sift_pg_base::zero::FromZeros;
 const SIFT_MHIST_MANUAL: u8 = 1;
 const SIFT_MHIST_HAS_BLOCKS: u8 = 2;
 const HISTORY_TYPES: [u32; 19] = [
@@ -246,7 +246,7 @@ fn queue_copy(rows: *mut CMaintRow, status: &mut CMaintStatus) -> c_int {
 /* ---- Exported C helpers ---- */
 pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_char {
     let mut buf: [c_char; 256] = [0; 256];
-    let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
+    let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
     if unsafe {
         sift_rs_maint_worker_blocker_fmt(
             &*diag,
@@ -295,7 +295,7 @@ pub unsafe extern "C" fn sift_maint_collect_blockers(
             if maintenance_reads::relation_persistence(rel.cast()) as u8 == RELPERSISTENCE_TEMP {
                 push(c"temporary table".as_ptr())?;
             }
-            let mwp = maintenance_reads::max_worker_processes() as i64 as c_int;
+            let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
             if sift_rs_maint_capacity_blocker(
                 &diag,
                 recovery_in_progress(),
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_maint_collect_blockers(
             }
             Ok(())
         });
-        n as c_int
+        n as i32
     }
 }
 /* ---- Unified SQL Entrypoint Dispatcher (`sift_rs_maint_sql`) ---- */
@@ -351,7 +351,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
             number2: 28,
         };
         ia.execute()?;
-        let mut rows: Vec<CMaintRow> = vec![mem::zeroed(); SIFT_MAINT_SLOTS];
+        let mut rows: Vec<CMaintRow> = vec![FromZeros::new_zeroed(); SIFT_MAINT_SLOTS];
         let mut status = CMaintStatus::default();
         let n = queue_copy(rows.as_mut_ptr(), &mut status);
         let my_db = my_db_id();

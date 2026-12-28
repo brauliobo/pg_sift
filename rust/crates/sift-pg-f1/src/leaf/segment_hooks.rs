@@ -29,15 +29,27 @@ use sift_pg_base::guard::opt_slice;
 pub(crate) unsafe fn sift_r3_sr_point(seg: *mut SiftColSegmentC) {
     unsafe { sift_sr_point((&raw mut (*seg).sr).cast()) };
 }
+pub(crate) struct SiftR3F1bmColzDecompressArgs<'a0> {
+    pub(crate) alg: u8,
+    pub(crate) what: *const c_char,
+    pub(crate) src: *const u8,
+    pub(crate) slen: usize,
+    pub(crate) dst: *mut u8,
+    pub(crate) dlen: usize,
+    pub(crate) ok_out: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_f1bm_colz_decompress(
-    alg: u8,
-    what: *const c_char,
-    src: *const u8,
-    slen: usize,
-    dst: *mut u8,
-    dlen: usize,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3F1bmColzDecompressArgs {
+        alg,
+        what,
+        src,
+        slen,
+        dst,
+        dlen,
+        ok_out,
+        err,
+    }: SiftR3F1bmColzDecompressArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         if !sift_colz_available(c_int::from(alg)) {
@@ -273,16 +285,29 @@ pub(crate) unsafe fn sift_r3_probe_open_rel(
     }
 }
 pub(crate) use pg::relation_close as sift_r3_probe_close_rel;
+pub(crate) struct SiftR3ProbeReadKeyArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) blk: u32,
+    pub(crate) off: u16,
+    pub(crate) att: i16,
+    pub(crate) wide: bool,
+    pub(crate) two: bool,
+    pub(crate) key_out: *mut i64,
+    pub(crate) ok_out: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_probe_read_key(
-    rel: *mut HostRel,
-    blk: u32,
-    off: u16,
-    att: i16,
-    wide: bool,
-    two: bool,
-    key_out: *mut i64,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3ProbeReadKeyArgs {
+        rel,
+        blk,
+        off,
+        att,
+        wide,
+        two,
+        key_out,
+        ok_out,
+        err,
+    }: SiftR3ProbeReadKeyArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::read_buffer(
@@ -340,7 +365,7 @@ pub(crate) unsafe fn sift_r3_sr_init(
             (&raw mut s.sr).cast(),
             s.index,
             exts.cast(),
-            (*hdr).nextents as c_int,
+            (*hdr).nextents as i32,
             s.entry.seg_gen,
             err,
         )

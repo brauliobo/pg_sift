@@ -344,17 +344,17 @@ pub fn rows_index_price_impl(
         0.0
     };
     let cpu_op = snapshot::planner_settings().operator_cost;
-    let (fed, nscan, nwalks) = rows_index_walk_cost(
+    let (fed, nscan, nwalks) = rows_index_walk_cost(sift_cost::plan_cost::RowsIndexWalkCostArgs {
         walked,
         tuples,
-        rows,
-        *open,
-        *scan,
-        hf,
+        rel_rows: rows,
+        open_cost: *open,
+        base_scan_cost: *scan,
+        heap_fetch_cost: hf,
         can_walk,
-        SIFT_OPEN_PART_OPS,
-        cpu_op,
-    );
+        open_part_ops: SIFT_OPEN_PART_OPS,
+        cpu_op_cost: cpu_op,
+    });
     *scan = nscan;
     *walks = nwalks;
     Ok(fed)
@@ -443,7 +443,7 @@ fn rows_rel_path(
     }
     let mut scan = 0.0f64;
     if crate::ile::util::rel_owned_impl(relid, true)? {
-        let mut p = CAggPlan::zeroed();
+        let mut p = CAggPlan::zero();
         p.root = root;
         p.rel = rel;
         p.out = out_rel;
@@ -452,7 +452,16 @@ fn rows_rel_path(
         p.batch_ok = true;
         p.rows_from_store = from_store;
         return if rows_table_scan(&raw mut p, relid, k, &mut scan)? {
-            rows_path(&raw mut p, k, rows, scan, rows, ptr::null_mut(), 0.0, 0.0)
+            rows_path(crate::plan::tail::topn_cost::RowsPathArgs {
+                p: &raw mut p,
+                k,
+                offered: rows,
+                scan,
+                fed: rows,
+                dims: ptr::null_mut(),
+                dims_startup: 0.0,
+                dims_total: 0.0,
+            })
         } else {
             Ok(ptr::null_mut())
         };
@@ -463,7 +472,7 @@ fn rows_rel_path(
             continue;
         }
         let ix_oid = nodes::index(ix as *const _)[0] as u32;
-        let mut p = CAggPlan::zeroed();
+        let mut p = CAggPlan::zero();
         p.root = root;
         p.rel = rel;
         p.out = out_rel;
@@ -489,7 +498,16 @@ fn rows_rel_path(
             &mut scan,
             &mut walks,
         )?;
-        let path = rows_path(&raw mut p, k, rows, scan, fed, ptr::null_mut(), 0.0, 0.0)?;
+        let path = rows_path(crate::plan::tail::topn_cost::RowsPathArgs {
+            p: &raw mut p,
+            k,
+            offered: rows,
+            scan,
+            fed,
+            dims: ptr::null_mut(),
+            dims_startup: 0.0,
+            dims_total: 0.0,
+        })?;
         if best.is_null()
             || f64::from_bits(read::path_total(path)) < f64::from_bits(read::path_total(best))
         {
@@ -654,7 +672,6 @@ pub unsafe extern "C" fn sift_agg_rows_explain(
 pub unsafe extern "C" fn sift_agg_rows_compile(p: *mut CAggPlan, k: u32) -> bool {
     unsafe { run_pg(false, || rows_compile_impl(p, k)) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_rows_add(
     p: *mut CAggPlan,
     k: u32,
@@ -667,7 +684,16 @@ pub unsafe extern "C" fn sift_agg_rows_add(
 ) {
     unsafe {
         run_pg((), || {
-            rows_add_impl(p, k, offered, fed, scan, dims, dims_startup, dims_total)
+            rows_add_impl(crate::plan::tail::topn_cost::RowsAddImplArgs {
+                p,
+                k,
+                offered,
+                fed,
+                scan,
+                dims,
+                dims_startup,
+                dims_total,
+            })
         });
     }
 }

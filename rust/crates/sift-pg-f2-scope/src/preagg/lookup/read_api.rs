@@ -1,5 +1,6 @@
 use crate::f2::preagg::pdl::lookup::sift_host_lookup_seg_corrupt;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn sift_f2c_current_mem_ctx() -> *mut sift_abi::HostMemCtx {
     crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx()
@@ -66,7 +67,7 @@ use crate::shared::{
 };
 pub(crate) use crate::shared::{CDerivedLookupEntry, CDerivedLookupKey, DerivedStrHdr};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_f2_derived::lookup::{
@@ -130,16 +131,15 @@ unsafe fn read_dl_hdr_checked(
                 ptr::null(),
             );
         }
-        let mut hdr = MaybeUninit::<CDerivedListHdr>::zeroed();
+        let mut hdr: CDerivedListHdr = FromZeros::new_zeroed();
         sift_part_read_section_bytes(
             rel,
             part,
             sec,
             0,
             size_of::<CDerivedListHdr>() as u64,
-            hdr.as_mut_ptr().cast(),
+            (&raw mut hdr).cast(),
         );
-        let hdr = hdr.assume_init();
         if (hdr.preagg_off as usize) < size_of::<CDerivedListHdr>()
             || u64::from(hdr.preagg_off) > len
             || (hdr.preagg_off as usize) > PG_MAX_ALLOC_SIZE
@@ -696,7 +696,7 @@ pub unsafe fn sift_derived_list_refs_match(
                         if !p.is_null() {
                             sift_pg_base::guard::write_slice(p, v.as_ref());
                         }
-                        (p, v.len() as c_int, false)
+                        (p, v.len() as i32, false)
                     }
                     Some(_) => (ptr::null_mut(), 0, false),
                     None => (ptr::null_mut(), 0, true),

@@ -1,4 +1,3 @@
-#![allow(unsafe_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
 
 //! Shared-memory concurrency primitives with compile-time lock ordering.

@@ -7,7 +7,9 @@ use super::{CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK};
 use crate::c::{sift_host_colz_bound, sift_host_zstd_compress};
 use crate::f2::consts::L1_NODE_SIZE;
 use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
-use crate::scope::store::chunk::part_pack::{sift_f2b_hook_write_mark, sift_scope_l1_exact_delta};
+use crate::scope::store::chunk::part_pack::{
+    SiftScopeL1ExactDeltaArgs, sift_f2b_hook_write_mark, sift_scope_l1_exact_delta,
+};
 use crate::scope::store::chunk::planes_io::{
     sift_rs_f2b_align_chunk_out, sift_rs_f2b_copy_reused_chunk,
 };
@@ -108,18 +110,33 @@ unsafe extern "C" fn small_pack_loop_cb(thread: i32, arg: *mut c_void) {
         }
     }
 }
+pub(crate) struct SiftRsF2bPackSmallRunArgs {
+    pub(crate) raw_obj: *const CSiftScopeSection,
+    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
+    pub(crate) plan_ptr: *mut CScopeStreamChunkPlan,
+    pub(crate) nplan: u16,
+    pub(crate) cold_end: u64,
+    pub(crate) spans_ptr: *const CScopePlaneSpan,
+    pub(crate) nspans: u32,
+    pub(crate) level: i32,
+    pub(crate) is_hot: bool,
+    pub(crate) old_ctree: *mut CScopeChunkReader,
+    pub(crate) chunks_ptr: *mut CScopeKeyRangeChunk,
+}
 pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
-    raw_obj: *const CSiftScopeSection,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    plan_ptr: *mut CScopeStreamChunkPlan,
-    nplan: u16,
-    cold_end: u64,
-    spans_ptr: *const CScopePlaneSpan,
-    nspans: u32,
-    level: i32,
-    is_hot: bool,
-    old_ctree: *mut CScopeChunkReader,
-    chunks_ptr: *mut CScopeKeyRangeChunk,
+    SiftRsF2bPackSmallRunArgs {
+        raw_obj,
+        out,
+        plan_ptr,
+        nplan,
+        cold_end,
+        spans_ptr,
+        nspans,
+        level,
+        is_hot,
+        old_ctree,
+        chunks_ptr,
+    }: SiftRsF2bPackSmallRunArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (plan, chunks) = (
@@ -216,16 +233,16 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                 };
                 let l1_ptr = if delta {
                     let lp = slab.as_mut_ptr().add(off_b);
-                    if sift_scope_l1_exact_delta(
-                        lp,
-                        raw_ptr,
-                        p.off,
-                        rlen,
+                    if sift_scope_l1_exact_delta(SiftScopeL1ExactDeltaArgs {
+                        to: lp,
+                        from: raw_ptr,
+                        off: p.off,
+                        len: rlen,
                         cold_end,
-                        opt_slice(spans_ptr, nspans as usize),
+                        spans_ptr: opt_slice(spans_ptr, nspans as usize),
                         nspans,
-                        true,
-                    ) {
+                        put: true,
+                    }) {
                         lp
                     } else {
                         ptr::null_mut()

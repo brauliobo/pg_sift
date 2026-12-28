@@ -72,6 +72,18 @@ pub unsafe fn scube_take_out(
         Ok(tok)
     }
 }
+#[derive(Debug)]
+pub struct SmonthAddRowArgs {
+    pub cut: *const [f64; 2],
+    pub err: *mut SiftErrBuf,
+}
+impl SmonthAddRowArgs {
+    #[inline(always)]
+    pub fn new(cut: *const [f64; 2], err: *mut SiftErrBuf) -> Self {
+        Self { cut, err }
+    }
+}
+
 pub unsafe fn smonth_add_row(
     mt: *mut SiftScopeMonthTableC,
     mo: i32,
@@ -79,8 +91,7 @@ pub unsafe fn smonth_add_row(
     rows: *const SiftScopeRowsC,
     idx: u32,
     dmap: *const SiftScopeDictMapC,
-    cut: *const [f64; 2],
-    err: *mut SiftErrBuf,
+    SmonthAddRowArgs { cut, err }: SmonthAddRowArgs,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let mut mc_ptr = ptr::null_mut();
@@ -144,15 +155,17 @@ pub unsafe fn scope_overlay_classify_checked(
     unsafe {
         let mut ed = SiftScopeEditC::default();
         let st = crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
-            meta,
-            root,
-            key,
-            entity,
-            changed,
-            ptr::null(),
-            nchanged,
-            &mut ed,
-            err,
+            crate::f2::cube::overlay::SiftRsF2aScopeOverlayClassifyArgs {
+                m: meta,
+                r: root,
+                key,
+                e: entity,
+                changed,
+                kept: ptr::null(),
+                n: nchanged,
+                out: &mut ed,
+                err,
+            },
         );
         if st != SiftStatus::Ok {
             Err(st)
@@ -327,30 +340,46 @@ pub unsafe fn scope_window_cube(
         Ok(got)
     }
 }
+#[derive(Debug)]
+pub struct ScopeEntityMonthCubeArgs {
+    pub meta: *const SiftScopeMetaC,
+    pub eid: i64,
+    pub mo_lo: i32,
+    pub mo_hi: i32,
+    pub include_live: bool,
+    pub include_excl: bool,
+    pub shape: SiftScopeShapeC,
+    pub out: *mut SiftScopeCubeAccC,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn scope_entity_month_cube(
-    meta: *const SiftScopeMetaC,
-    eid: i64,
-    mo_lo: i32,
-    mo_hi: i32,
-    include_live: bool,
-    include_excl: bool,
-    shape: SiftScopeShapeC,
-    out: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    ScopeEntityMonthCubeArgs {
+        meta,
+        eid,
+        mo_lo,
+        mo_hi,
+        include_live,
+        include_excl,
+        shape,
+        out,
+        err,
+    }: ScopeEntityMonthCubeArgs,
 ) -> Result<bool, SiftStatus> {
     let mut got = false;
     let st = unsafe {
         crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_cube(
-            meta,
-            eid,
-            mo_lo,
-            mo_hi,
-            include_live,
-            include_excl,
-            *&raw const shape,
-            out,
-            &mut got,
-            err,
+            crate::f2::cube::ent_month_read::SiftRsF2aScopeEntityMonthCubeArgs {
+                m: meta,
+                entity_id: eid,
+                month_lo: mo_lo,
+                month_hi: mo_hi,
+                include_live,
+                include_excl,
+                _shape: *&raw const shape,
+                out,
+                ok_out: &mut got,
+                err,
+            },
         )
     };
     if st != SiftStatus::Ok {
@@ -376,8 +405,10 @@ pub unsafe fn scope_entity_months_vec(
                 incl_excl,
                 mbuf.as_mut_ptr(),
                 mbuf.len() as u32,
-                &mut ngot,
-                err,
+                crate::f2::cube::ent_month_read::SiftRsF2aScopeEntityMonthsArgs {
+                    n_out: &mut ngot,
+                    err,
+                },
             ),
         )?;
         if (ngot as usize) <= mbuf.len() {
@@ -393,8 +424,10 @@ pub unsafe fn scope_entity_months_vec(
                 incl_excl,
                 big.as_mut_ptr(),
                 ngot,
-                &mut g2,
-                err,
+                crate::f2::cube::ent_month_read::SiftRsF2aScopeEntityMonthsArgs {
+                    n_out: &mut g2,
+                    err,
+                },
             ),
         )?;
         big.truncate(g2 as usize);

@@ -108,7 +108,7 @@ unsafe extern "C" {
 }
 #[inline]
 pub fn sift_hold_mode(e: &RowLockEntry, idx: c_int) -> c_int {
-    (((e.holder_modes) >> (2 * (idx as u32))) & 3) as c_int
+    (((e.holder_modes) >> (2 * (idx as u32))) & 3) as i32
 }
 #[inline]
 pub fn sift_hold_set_mode(e: &mut RowLockEntry, idx: c_int, m: c_int) {
@@ -122,7 +122,7 @@ pub unsafe fn sift_hold_drop(e: *mut RowLockEntry, idx: c_int) {
         (*e).nholders -= 1;
         let last = usize::from((*e).nholders);
         (*e).holders[idx as usize] = (*e).holders[last];
-        let m = sift_hold_mode(&*e, last as c_int);
+        let m = sift_hold_mode(&*e, last as i32);
         sift_hold_set_mode(&mut *e, idx, m);
     }
 }

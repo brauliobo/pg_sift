@@ -3,26 +3,28 @@ use crate::plan::common::write_opt;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_agg_vexpr::gpu::{
-    CpuGranule, TopkItemInput, bin_shift_base, build_device_topk, cmp_op_from_strategy,
-    compare_vec_type, dedup_covered_gens, device_shape_ok, domain_of, in_list_domain_ok,
-    is_text_oid, lookup_cpu_granule, partition_covered_rows, slot_of_leaf, topn_forced,
-    topn_shape_ok, vec_type_of, zone_domain,
+    CpuGranule, DeviceShapeOkArgs, TopkItemInput, bin_shift_base, build_device_topk,
+    cmp_op_from_strategy, compare_vec_type, dedup_covered_gens, device_shape_ok, domain_of,
+    in_list_domain_ok, is_text_oid, lookup_cpu_granule, partition_covered_rows, slot_of_leaf,
+    topn_forced, topn_shape_ok, vec_type_of, zone_domain,
 };
 use sift_gpu::vk_types::SIFT_VK_RETRY_WORDS;
 pub use sift_pg_agg_exec::shared::plan::node_gpu::{CGpuRawGranule, CGpuTopkItem, CGpuVkTopk};
 static EMPTY_RETRY_MASK: [u64; SIFT_VK_RETRY_WORDS] = [0u64; SIFT_VK_RETRY_WORDS];
+#[derive(Debug)]
+pub struct SiftRsGpuDeviceShapeArgs {
+    pub gpu_mode: c_int,
+    pub nderive: c_int,
+    pub has_vqual: bool,
+    pub nsets: c_int,
+    pub nfuncs: c_int,
+    pub naggs: c_int,
+    pub has_jsonqual: bool,
+    pub all_keys_plain: bool,
+    pub all_aggs_plain: bool,
+}
 pub fn sift_rs_gpu_device_shape(
-    gpu_mode: c_int,
-    nderive: c_int,
-    has_vqual: bool,
-    nsets: c_int,
-    nfuncs: c_int,
-    naggs: c_int,
-    has_jsonqual: bool,
-    all_keys_plain: bool,
-    all_aggs_plain: bool,
-) -> bool {
-    device_shape_ok(
+    SiftRsGpuDeviceShapeArgs {
         gpu_mode,
         nderive,
         has_vqual,
@@ -32,7 +34,19 @@ pub fn sift_rs_gpu_device_shape(
         has_jsonqual,
         all_keys_plain,
         all_aggs_plain,
-    )
+    }: SiftRsGpuDeviceShapeArgs,
+) -> bool {
+    device_shape_ok(DeviceShapeOkArgs {
+        gpu_mode,
+        nderive,
+        has_vqual,
+        nsets,
+        nfuncs,
+        naggs,
+        has_jsonqual,
+        all_keys_plain,
+        all_aggs_plain,
+    })
 }
 pub fn sift_rs_gpu_topn_shape(nkeys: c_int, with_ties: bool, key0_typid: u32) -> bool {
     topn_shape_ok(nkeys, with_ties, key0_typid)
@@ -100,19 +114,32 @@ pub unsafe fn sift_rs_gpu_slot_of_leaf(
         let Some(slot) = slot_of_leaf(buf, &mut n, leaf) else {
             return -1;
         };
-        *nc_ref = n as c_int;
-        slot as c_int
+        *nc_ref = n as i32;
+        slot as i32
     }
 }
+#[derive(Debug)]
+pub struct SiftRsGpuDeviceTopkArgs {
+    pub having: bool,
+    pub topk: u32,
+    pub ntopk: c_int,
+    pub nkeys: c_int,
+    pub naggs: c_int,
+    pub items: *const CGpuTopkItem,
+    pub nitems: c_int,
+    pub out: *mut CGpuVkTopk,
+}
 pub unsafe fn sift_rs_gpu_device_topk(
-    having: bool,
-    topk: u32,
-    ntopk: c_int,
-    nkeys: c_int,
-    naggs: c_int,
-    items: *const CGpuTopkItem,
-    nitems: c_int,
-    out: *mut CGpuVkTopk,
+    SiftRsGpuDeviceTopkArgs {
+        having,
+        topk,
+        ntopk,
+        nkeys,
+        naggs,
+        items,
+        nitems,
+        out,
+    }: SiftRsGpuDeviceTopkArgs,
 ) {
     unsafe {
         let n = nitems.max(0) as usize;
@@ -136,7 +163,7 @@ pub unsafe fn sift_rs_gpu_dedup_gens(gens: *mut u64, ngran: u32) -> c_int {
     let mut v = buf.to_vec();
     dedup_covered_gens(&mut v);
     buf[..v.len()].copy_from_slice(&v);
-    v.len() as c_int
+    v.len() as i32
 }
 pub unsafe fn sift_rs_gpu_build_cpu_rows(
     raw: *const CGpuRawGranule,
@@ -158,7 +185,7 @@ pub unsafe fn sift_rs_gpu_build_cpu_rows(
         let (skip, partial) = partition_covered_rows(grans);
         let copy_n = skip.len().min(dst.len());
         dst[..copy_n].copy_from_slice(&skip[..copy_n]);
-        write_opt(nskip_out, copy_n as c_int);
+        write_opt(nskip_out, copy_n as i32);
         Box::into_raw(Box::new(partial)).cast::<c_void>()
     }
 }

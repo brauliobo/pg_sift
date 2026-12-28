@@ -1,7 +1,8 @@
-use crate::hooks::{agg_col_same, sift_agg_unnest_group_of};
 use crate::hooks::{
-    sift_rs_un_key_leaf, sift_rs_un_native_map_cost, sift_rs_un_pairs_cost, sift_rs_un_reread_cost,
+    SiftRsUnPairsCostArgs, SiftRsUnRereadCostArgs, sift_rs_un_key_leaf, sift_rs_un_native_map_cost,
+    sift_rs_un_pairs_cost, sift_rs_un_reread_cost,
 };
+use crate::hooks::{agg_col_same, sift_agg_unnest_group_of};
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::unnest::{
     AGG_REFUSE_COST, JOIN_INNER, RELOPT_BASEREL, RTE_FUNCTION, SAGG_SRC_ATTR, SIFT_CSTAT_HAS_NDV,
@@ -282,35 +283,35 @@ pub unsafe fn unnest_pairs_cost_inner(
         fcr.i32s[1] = i32::from(*pv.is_table);
         let fetch_c = fcr.execute()?.f64s[0];
         let reread = if has_elem {
-            sift_rs_un_reread_cost(
-                gl,
-                uh,
-                *pv.heap_rows,
-                rel_i.f64s[1],
-                rel_i.f64s[0],
-                fetch_c,
-                fn_total,
+            sift_rs_un_reread_cost(SiftRsUnRereadCostArgs {
+                group_leaf: gl,
+                unheld_rows: uh,
+                heap_rows: *pv.heap_rows,
+                rel_tuples: rel_i.f64s[1],
+                rel_rows: rel_i.f64s[0],
+                fetch_cost: fetch_c,
+                fn_total_cost: fn_total,
                 elem_rows,
-                cpu_tup,
-            )
+                cpu_tuple_cost: cpu_tup,
+            })
         } else {
             0.0
         };
-        Ok(sift_rs_un_pairs_cost(
-            has_elem,
+        Ok(sift_rs_un_pairs_cost(SiftRsUnPairsCostArgs {
+            has_elem_rel: has_elem,
             elem_tuples,
-            in_rows,
-            !(*pv.xseed).is_null() && (*(*pv.xseed)).ndims > 0,
-            rel_i.f64s[0],
-            rel_i.f64s[1],
+            input_rows: in_rows,
+            has_dims: !(*pv.xseed).is_null() && (*(*pv.xseed)).ndims > 0,
+            rel_rows: rel_i.f64s[0],
+            rel_tuples: rel_i.f64s[1],
             guess,
             unnest_rows,
-            read,
+            read_share: read,
             res_qual,
-            heavy + fused_cols,
-            cpu_op,
-            reread,
-        ))
+            heavy: heavy + fused_cols,
+            cpu_operator_cost: cpu_op,
+            reread_cost_val: reread,
+        }))
     }
 }
 pub unsafe extern "C" fn sift_agg_unnest_pairs_cost(

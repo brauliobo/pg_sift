@@ -1,18 +1,18 @@
 use super::super::derived_ledger_api::dir::{sift_derived_ledger_read, sift_derived_previous};
 use super::super::derived_plan_api::derived_epochs_sufficient;
 use super::refresh::{
-    LAST_REFRESH_PAYLOAD_UNCHANGED, SIFT_AM_PREAGG, SIFT_AM_SCOPE, SIFT_DERIVED_READY,
-    SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE, checked_epochs_cb,
-    l1_parts_current_cb, sift_derived_ops, sift_fsm_reclaim_maintenance,
+    L1PartsCurrentCbArgs, LAST_REFRESH_PAYLOAD_UNCHANGED, SIFT_AM_PREAGG, SIFT_AM_SCOPE,
+    SIFT_DERIVED_READY, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE,
+    checked_epochs_cb, l1_parts_current_cb, sift_derived_ops, sift_fsm_reclaim_maintenance,
     sift_host_derived_check_interrupts, sift_host_derived_ops_kind,
     sift_host_derived_step_budget_spent, sift_maint_step_active, sift_spool_close,
 };
 use super::step::{
     CManifestMaintainResult, CRefreshMetaSnap, CStepOpen, MAINT_STEP_GONE, SIFT_DTRIG_MANUAL,
-    sift_derived_async_build, sift_derived_base_quarantined, sift_derived_refresh,
-    sift_derived_refresh_mode, sift_derived_track_col_delta, sift_fsm_meta_pool_drain,
-    sift_horizon_read_guard, sift_host_derived_bind_cleanup, sift_host_derived_bind_open,
-    sift_host_derived_identity, sift_host_derived_index_quarantined,
+    SiftHostDerivedStepCloseArgs, sift_derived_async_build, sift_derived_base_quarantined,
+    sift_derived_refresh, sift_derived_refresh_mode, sift_derived_track_col_delta,
+    sift_fsm_meta_pool_drain, sift_horizon_read_guard, sift_host_derived_bind_cleanup,
+    sift_host_derived_bind_open, sift_host_derived_identity, sift_host_derived_index_quarantined,
     sift_host_derived_maintain_close, sift_host_derived_maintain_open,
     sift_host_derived_meta_note_ok, sift_host_derived_new_gen, sift_host_derived_now_and_io,
     sift_host_derived_ops_has_build, sift_host_derived_ops_refresh_needed,
@@ -35,8 +35,8 @@ use crate::host::sift_horizon_read_unguard;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader};
 use crate::preagg::derived::demand::sift_derived_same_base;
 use crate::preagg::derived::refresh::{
-    sift_derived_needs_by_state, sift_derived_reclaim_floor, sift_derived_reclaim_owed,
-    sift_derived_step_post_refresh,
+    SiftDerivedStepPostRefreshArgs, sift_derived_needs_by_state, sift_derived_reclaim_floor,
+    sift_derived_reclaim_owed, sift_derived_step_post_refresh,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -123,16 +123,16 @@ unsafe fn derived_needs_refresh_impl(
             }
             if !same && (epochs_ok || meta_snap.derived_links == 0) {
                 sift_derived_previous(index, meta_buf.as_ptr().cast(), &mut ledger);
-                same = l1_parts_current_cb(
+                same = l1_parts_current_cb(L1PartsCurrentCbArgs {
                     heap,
                     index,
-                    base_buf.as_ptr().cast(),
+                    base: base_buf.as_ptr().cast(),
                     ops,
-                    &ledger,
+                    ledger: &ledger,
                     plan,
-                    false,
-                    ptr::null(),
-                );
+                    sync_stamps: false,
+                    unchanged: ptr::null(),
+                });
             }
             if !ledger.input.is_null() {
                 sift_spool_close(ledger.input);
@@ -236,17 +236,17 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
             let spent = sift_host_derived_step_budget_spent();
             let (mut carry_tail, mut check_fresh) = (false, false);
             let unch = LAST_REFRESH_PAYLOAD_UNCHANGED.load(Ordering::Relaxed);
-            sift_derived_step_post_refresh(
-                !res.is_null(),
+            sift_derived_step_post_refresh(SiftDerivedStepPostRefreshArgs {
+                has_res: !res.is_null(),
                 is_preagg,
                 changed,
-                unch,
-                step == SIFT_MSTEP_DONE,
-                (&raw const pre).cast(),
-                sift_host_derived_rel_nblocks(open.index) <= blocks_before,
-                &mut carry_tail,
-                &mut check_fresh,
-            );
+                payload_unchanged: unch,
+                step_done: step == SIFT_MSTEP_DONE,
+                pre: (&raw const pre).cast(),
+                blocks_not_grown: sift_host_derived_rel_nblocks(open.index) <= blocks_before,
+                carry_tail_out: &mut carry_tail,
+                check_fresh_out: &mut check_fresh,
+            });
             fresh_tail = carry_tail
                 || (check_fresh
                     && derived_fresh_tail(
@@ -320,17 +320,17 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
             }
         }
         let mut blocks_after = 0u32;
-        sift_host_derived_step_close(
-            &open,
-            base_buf.as_mut_ptr().cast(),
+        sift_host_derived_step_close(SiftHostDerivedStepCloseArgs {
+            open: &open,
+            base_buf: base_buf.as_mut_ptr().cast(),
             step,
-            start,
+            start_ts: start,
             wal_before,
             fresh_tail,
             have_meta_after,
-            meta_after.as_ptr().cast(),
-            &mut blocks_after,
-        );
+            meta_after_buf: meta_after.as_ptr().cast(),
+            blocks_after_out: &mut blocks_after,
+        });
         if !res.is_null() {
             (*res).blocks_after = i64::from(blocks_after);
         }

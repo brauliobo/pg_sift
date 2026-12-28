@@ -1,4 +1,3 @@
-#![allow(private_interfaces)]
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::caches::CSiftScopeSpan;
 use super::scan_storage::CSiftScopeStorage;
@@ -23,9 +22,9 @@ use crate::scope::store::list::meas_exec::CSiftScopeListMeasures;
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::pg::sift_pg_w4_pair_types;
 use crate::scope::store::pg::{
-    sift_pg_w4_readiness, sift_pg_w4_scope_am_options, sift_pg_w4_scope_open_raw,
-    sift_pg_w4_scope_ready_check, sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact,
-    sift_pg_w4_xs_fallback,
+    SiftPgW4ScopeOpenRawArgs, sift_pg_w4_readiness, sift_pg_w4_scope_am_options,
+    sift_pg_w4_scope_open_raw, sift_pg_w4_scope_ready_check, sift_pg_w4_table_close_nolock,
+    sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback,
 };
 use crate::scope::store::rt::scope_root_at as sift_scope_root_at;
 use crate::scope::store::types::sift_pg_rel_locator_copy;
@@ -36,6 +35,7 @@ use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLT_BOOL, SIFT_COL
 use sift_abi::pg::USECS_PER_DAY;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 pub mod scope_handle;
 pub use self::scope_handle::*;
 pub(super) use crate::f2::consts::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
@@ -67,16 +67,28 @@ use crate::scope::store::types::{
 pub(super) unsafe fn sift_pg_w4_store_attr_leaves(store: *const CF2Store, col: i32) -> i32 {
     unsafe { crate::host::sift_f2_store_attr_leaves(store.cast(), col) }
 }
+pub(crate) struct SiftPlanScopeMapGetArgs {
+    pub(crate) plan: *const c_void,
+    pub(crate) ord: i32,
+    pub(crate) meta_gen: u64,
+    pub(crate) hash_out: *mut u32,
+    pub(crate) maps_out: *mut CScopeMapMeasures,
+    pub(crate) lay_out: *mut CScopeLayoutFull,
+    pub(crate) has_bb_out: *mut bool,
+    pub(crate) bb_out: *mut SiftScopeBaseBinsC,
+}
 #[inline]
 unsafe fn sift_plan_scope_map_get(
-    plan: *const c_void,
-    ord: i32,
-    meta_gen: u64,
-    hash_out: *mut u32,
-    maps_out: *mut CScopeMapMeasures,
-    lay_out: *mut CScopeLayoutFull,
-    has_bb_out: *mut bool,
-    bb_out: *mut SiftScopeBaseBinsC,
+    SiftPlanScopeMapGetArgs {
+        plan,
+        ord,
+        meta_gen,
+        hash_out,
+        maps_out,
+        lay_out,
+        has_bb_out,
+        bb_out,
+    }: SiftPlanScopeMapGetArgs,
 ) -> bool {
     unsafe {
         crate::host::sift_plan_scope_map_get(
@@ -176,7 +188,7 @@ pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: 
                 return true;
             }
             let mut sc = CScopeCfgFull::default();
-            let mut l: CScopeLayoutFull = core::mem::zeroed();
+            let mut l: CScopeLayoutFull = FromZeros::new_zeroed();
             sift_f2s_cfg(rel, store.cast(), ord, (&raw mut sc).cast());
             let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null()
                 && sift_f2_scope_layout(rel, ord, &mut l)
@@ -383,30 +395,29 @@ pub(crate) unsafe fn sift_f2_scope_open(
     let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(rel, |eb| {
-            sift_pg_w4_scope_open_raw(
-                &st,
+            sift_pg_w4_scope_open_raw(SiftPgW4ScopeOpenRawArgs {
+                storage: &st,
                 ord,
                 snap,
                 excl_col,
-                false,
-                ptr::null(),
-                0,
-                ptr::null_mut(),
-                CSiftMeasMask::default(),
-                u32::MAX,
-                ptr::null(),
+                overlay: false,
+                keys: ptr::null(),
+                nkeys: 0,
+                km: ptr::null_mut(),
+                measures: CSiftMeasMask::default(),
+                dim_mask: u32::MAX,
+                maps: ptr::null(),
                 span,
-                false,
-                false,
-                true,
-                &mut out,
-                eb,
-            )
+                distinct: false,
+                complete_maps: false,
+                dim_bins: true,
+                out: &mut out,
+                err: eb,
+            })
         });
     }
     out
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scope_open_storage(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
@@ -452,12 +463,12 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
                     sift_pg_w4_horizon_end(rel.cast());
                     return s2;
                 }
-                let s3 = sift_pg_w4_scope_open_raw(
-                    storage_ptr,
+                let s3 = sift_pg_w4_scope_open_raw(SiftPgW4ScopeOpenRawArgs {
+                    storage: storage_ptr,
                     ord,
                     snap,
                     excl_col,
-                    true,
+                    overlay: true,
                     keys,
                     nkeys,
                     km,
@@ -468,9 +479,9 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
                     distinct,
                     complete_maps,
                     dim_bins,
-                    &mut sc,
-                    eb,
-                );
+                    out: &mut sc,
+                    err: eb,
+                });
                 if s3 != SiftStatus::Ok {
                     sift_pg_w4_horizon_end(summary.cast());
                     sift_pg_w4_horizon_end(rel.cast());
@@ -487,12 +498,12 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
             return sc;
         }
         pg_rs_call(rel.cast(), |eb| {
-            sift_pg_w4_scope_open_raw(
-                storage_ptr,
+            sift_pg_w4_scope_open_raw(SiftPgW4ScopeOpenRawArgs {
+                storage: storage_ptr,
                 ord,
                 snap,
                 excl_col,
-                true,
+                overlay: true,
                 keys,
                 nkeys,
                 km,
@@ -503,9 +514,9 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
                 distinct,
                 complete_maps,
                 dim_bins,
-                &mut sc,
-                eb,
-            )
+                out: &mut sc,
+                err: eb,
+            })
         });
         sc
     }

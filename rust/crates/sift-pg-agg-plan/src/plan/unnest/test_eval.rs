@@ -1,8 +1,9 @@
-use crate::hooks::{sift_clause_eval, sift_gather_width};
 use crate::hooks::{
+    SiftRsUnElemEvalChunksArgs, SiftRsUnRowTestOneArgs, SiftRsUnRowTestsEvalMaskArgs,
     sift_rs_un_elem_eval_chunks, sift_rs_un_row_test_one, sift_rs_un_row_tests_buf_drop,
     sift_rs_un_row_tests_buf_new, sift_rs_un_row_tests_eval_mask,
 };
+use crate::hooks::{sift_clause_eval, sift_gather_width};
 use crate::plan::abi::unnest::{
     BOOLEAN_EQUAL_OPERATOR, CSiftAggPgIn, OR_EXPR, SIFT_AGG_ELEM_VATT, SIFT_AGG_MAX_COLS,
     SIFT_AGG_XFLAG_VATT, SIFT_AGG_XPARTS, SPK_STR, batch_sel_zero, sift_vec_zero,
@@ -10,7 +11,9 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SPO_EQ;
 use crate::plan::unnest::cursor::{CSiftUnnestIn, sift_unnest_elem_mask};
-use crate::plan::unnest::elements_quals::unnest_elem_clause_exec_inner;
+use crate::plan::unnest::elements_quals::{
+    UnnestElemClauseExecInnerArgs, unnest_elem_clause_exec_inner,
+};
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
@@ -19,7 +22,8 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pgexpr_open, throw_errdata};
 use crate::plan::unnest::test_dim_exec::{
-    DimTestRes, dim_test_bind_inner, dim_test_eval_inner, dim_test_open_inner,
+    DimTestBindInnerArgs, DimTestEvalInnerArgs, DimTestRes, dim_test_bind_inner,
+    dim_test_eval_inner, dim_test_open_inner,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -36,7 +40,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred};
 use sift_pg_agg_abi::exec_unnest_test::CSiftAggStreamIn;
 use sift_pg_agg_abi::vector::CSiftVec;
-use sift_pg_base::host_result;
+use sift_pg_agg_exec::unnest::test::{EvalDimCbArgs, EvalOrArmCbArgs, EvalPartCbArgs};
 use sift_vec::VEC_LEN;
 #[repr(C)]
 struct ElemStep {
@@ -111,16 +115,16 @@ unsafe fn elem_eval_open_exec(
                 }
                 st.pg = pgexpr_open(cx, ptr::null_mut(), list_nth(q, 0)?, nin, pin.as_ptr())?;
             } else {
-                let bound = unnest_elem_clause_exec_inner(
+                let bound = unnest_elem_clause_exec_inner(UnnestElemClauseExecInnerArgs {
                     cx,
-                    list_make1(q)?,
+                    quals: list_make1(q)?,
                     params,
                     estate,
-                    false,
-                    &mut st.clause,
-                    st.ecol.as_mut_ptr(),
-                    &mut st.nvec,
-                )?;
+                    allow_unbound: false,
+                    out: &mut st.clause,
+                    col: st.ecol.as_mut_ptr(),
+                    nvec: &mut st.nvec,
+                })?;
                 if !bound {
                     return Err(SiftError::invariant(
                         "the clause of the element of the aggregate scan of an unnest compiled when it was planned",
@@ -373,16 +377,19 @@ pub unsafe fn elem_eval_inner(
             let _ = sift_unnest_elem_mask(&input, ee.active, &mut first, &mut last);
             active = ee.active;
         }
-        host_result!(sift_rs_un_elem_eval_chunks(
-            ee.nsteps,
-            ev,
-            lo,
-            hi,
-            active,
-            keep,
-            ee_ptr.cast(),
-            eval_step_cb
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            sift_rs_un_elem_eval_chunks(SiftRsUnElemEvalChunksArgs {
+                nsteps: ee.nsteps,
+                ev,
+                lo,
+                hi,
+                active,
+                keep,
+                cb_ctx: ee_ptr.cast(),
+                step_cb: eval_step_cb,
+                err: __err,
+            })
+        })
     }
 }
 pub unsafe extern "C" fn sift_agg_elem_eval(
@@ -477,30 +484,32 @@ pub unsafe extern "C" fn sift_agg_row_tests_bind_dims(
         let x = &*t.x;
         for k in 0..x.ntests as usize {
             if !t.dim_res[k].is_null() && x.test[k].dim >= 0 {
-                dim_test_bind_inner(
-                    t.cx,
-                    t.x,
-                    t.dim_res[k],
-                    x.test[k].dim,
+                dim_test_bind_inner(DimTestBindInnerArgs {
+                    cx: t.cx,
+                    x_ptr: t.x,
+                    dr_ptr: t.dim_res[k],
+                    xt_dim: x.test[k].dim,
                     slot,
                     arg,
-                    t.rcol_slot.as_mut_ptr(),
-                    &mut t.main_key_slot,
-                )?;
+                    rcol_slot: t.rcol_slot.as_mut_ptr(),
+                    main_key_slot: &mut t.main_key_slot,
+                })?;
             }
         }
         Ok(())
     });
 }
 unsafe fn eval_part_cb(
-    arg: *mut c_void,
-    k: c_int,
-    i: c_int,
-    ev: *const CSiftVec,
-    lo: u32,
-    hi: u32,
-    keep: *mut u64,
-    err: *mut SiftErrBuf,
+    EvalPartCbArgs {
+        arg,
+        k,
+        i,
+        ev,
+        lo,
+        hi,
+        keep,
+        err,
+    }: EvalPartCbArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -519,14 +528,16 @@ unsafe fn eval_part_cb(
     }
 }
 unsafe fn eval_or_arm_cb(
-    arg: *mut c_void,
-    k: c_int,
-    g_idx: c_int,
-    ev: *const CSiftVec,
-    lo: u32,
-    hi: u32,
-    any: *mut u64,
-    err: *mut SiftErrBuf,
+    EvalOrArmCbArgs {
+        arg,
+        k,
+        g_idx,
+        ev,
+        lo,
+        hi,
+        any,
+        err,
+    }: EvalOrArmCbArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -541,29 +552,31 @@ unsafe fn eval_or_arm_cb(
     }
 }
 unsafe fn eval_dim_cb(
-    arg: *mut c_void,
-    k: c_int,
-    ev: *const CSiftVec,
-    col: *const CSiftVec,
-    par: *const u32,
-    row: u32,
-    lo: u32,
-    hi: u32,
-    keep: *mut u64,
-    err: *mut SiftErrBuf,
+    EvalDimCbArgs {
+        arg,
+        k,
+        ev,
+        col,
+        par,
+        row,
+        lo,
+        hi,
+        keep,
+        err,
+    }: EvalDimCbArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
             let t = &mut *arg.cast::<SiftAggRowTests>();
             let dr = t.dim_res[k as usize];
             if !dr.is_null() {
-                dim_test_eval_inner(
-                    t.x,
-                    t.star,
-                    dr,
-                    t.rcol_slot.as_ptr(),
-                    &t.main_key_slot,
-                    t.row_idx.as_mut_ptr(),
+                dim_test_eval_inner(DimTestEvalInnerArgs {
+                    x_ptr: t.x,
+                    star: t.star,
+                    dr_ptr: dr,
+                    rcol_slot: t.rcol_slot.as_ptr(),
+                    main_key_slot: &t.main_key_slot,
+                    row_idx: t.row_idx.as_mut_ptr(),
                     keep,
                     ev,
                     col,
@@ -571,7 +584,7 @@ unsafe fn eval_dim_cb(
                     row,
                     lo,
                     hi,
-                )?;
+                })?;
             }
             Ok(())
         };
@@ -590,23 +603,26 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
 ) {
     pg_call(|| unsafe {
         let t = &mut *t_ptr.cast::<SiftAggRowTests>();
-        host_result!(sift_rs_un_row_tests_eval_mask(
-            t.rs_buf,
-            t.x,
-            t.nparts.as_ptr(),
-            t.n_ors.as_ptr(),
-            input,
-            col,
-            outer,
-            rows,
-            test_mask,
-            yes,
-            known,
-            t_ptr,
-            eval_part_cb,
-            eval_or_arm_cb,
-            eval_dim_cb
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            sift_rs_un_row_tests_eval_mask(SiftRsUnRowTestsEvalMaskArgs {
+                buf_ptr: t.rs_buf,
+                x_ptr: t.x,
+                nparts: t.nparts.as_ptr(),
+                n_ors: t.n_ors.as_ptr(),
+                streams_in: input,
+                col,
+                outer,
+                rows,
+                test_mask,
+                yes,
+                known,
+                cb_ctx: t_ptr,
+                part_cb: eval_part_cb,
+                or_cb: eval_or_arm_cb,
+                dim_cb: eval_dim_cb,
+                err: __err,
+            })
+        })
     });
 }
 pub unsafe extern "C" fn sift_agg_row_tests_eval(
@@ -635,26 +651,26 @@ pub unsafe extern "C" fn sift_agg_row_test_one(
         let t = &mut *t_ptr.cast::<SiftAggRowTests>();
         let mut passed = false;
         let late_idx: c_int = sift_pg_base::guard::host_out(-1, |output, eb| {
-            sift_rs_un_row_test_one(
-                t.rs_buf,
-                t.x,
+            sift_rs_un_row_test_one(SiftRsUnRowTestOneArgs {
+                buf_ptr: t.rs_buf,
+                x_ptr: t.x,
                 k,
-                t.nparts[k as usize],
-                t.n_ors[k as usize],
+                nparts_k: t.nparts[k as usize],
+                n_ors_k: t.n_ors[k as usize],
                 ev,
                 nel,
                 outer,
                 col,
                 row,
-                late.cast(),
-                t_ptr,
-                eval_part_cb,
-                eval_or_arm_cb,
-                eval_dim_cb,
-                &mut passed,
-                output,
-                eb,
-            )
+                late_ptrs: late.cast(),
+                cb_ctx: t_ptr,
+                part_cb: eval_part_cb,
+                or_cb: eval_or_arm_cb,
+                dim_cb: eval_dim_cb,
+                passed_out: &mut passed,
+                late_err_idx_out: output,
+                err: eb,
+            })
         })?;
         if late_idx >= 0 {
             let ed = *late.add(late_idx as usize);

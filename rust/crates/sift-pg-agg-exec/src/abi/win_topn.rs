@@ -380,6 +380,7 @@ pub struct CSiftAggTopNSpec {
     pub desc: *mut c_void,
     pub serial_because: *const c_char,
 }
+sift_pg_base::from_zeros!(CSiftAggTopNSpec);
 /// C-ABI mirror of `SiftAggTopNSource` (`src/agg/two/ffi.h`, size 96).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -406,6 +407,7 @@ pub struct CSiftAggTopNSource {
     pub global_order: bool,
     pub _pad: [u8; 6],
 }
+sift_pg_base::from_zeros!(CSiftAggTopNSource);
 /// C-ABI mirror of `SiftTopNWinBatch` (`src/agg/two/ffi.h`, size 2080).
 #[repr(C)]
 #[derive(Debug)]
@@ -418,6 +420,7 @@ pub struct CSiftTopNWinBatch {
     pub eof: bool,
     _pad: [u8; 7],
 }
+sift_pg_base::from_zeros!(CSiftTopNWinBatch);
 pub use crate::gpu::scan_api::CSiftAggGpu;
 /// C-ABI mirror of `SiftAggSplitQuals` (`src/agg/ffi.h`, size 41632).
 #[repr(C)]
@@ -428,6 +431,7 @@ pub struct CSiftAggSplitQuals {
     _pad: [u8; 7],
     pub text: *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftAggSplitQuals);
 /// C-ABI mirror of `SiftAggPinCol` (`src/agg/par/ffi.h`, size 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -472,6 +476,7 @@ pub struct CParQual {
     pub ival: i64,
     pub text: [u8; 56],
 }
+sift_pg_base::from_zeros!(CParQual);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinFrameSpec {
@@ -534,3 +539,9 @@ pub struct CSiftParCfg {
     pub ring_slots: u32,
 }
 pub use crate::abi::vec::CSiftRecBuf;
+
+// SAFETY: all fields accept all-zero bytes.
+unsafe impl<Col: sift_pg_base::zero::FromZeros> sift_pg_base::zero::FromZeros
+    for CSiftScopeWeights<Col>
+{
+}

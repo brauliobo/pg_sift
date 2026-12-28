@@ -157,6 +157,6 @@ pub(crate) unsafe fn sift_rs_part_tail_desc(
         let n = bytes.len().min(cap - 1);
         ptr::copy_nonoverlapping(bytes.as_ptr(), dst.cast::<u8>(), n);
         *dst.add(n) = 0;
-        n as c_int
+        n as i32
     }
 }

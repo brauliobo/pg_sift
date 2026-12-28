@@ -66,7 +66,7 @@ pub fn lazy_shared_bind(
             ) {
                 c.pay_attnum[cur..(cur + m.nadd)].copy_from_slice(&m.add_att[..m.nadd]);
                 c.pay_cls[cur..(cur + m.nadd)].copy_from_slice(&m.add_cls[..m.nadd]);
-                c.npay = m.new_npay as c_int;
+                c.npay = m.new_npay as i32;
                 pay_map[..npay].copy_from_slice(&m.pay_map[..npay]);
                 pay_mask = m.pay_mask;
                 hit = true;
@@ -84,7 +84,7 @@ pub fn lazy_shared_bind(
             sh.spec = *lz_spec;
             sh.spec.qual_nodes =
                 native_ast::copy(sh.spec.qual_nodes as *const _)? as usize as *mut c_void;
-            sh.npay = npay as c_int;
+            sh.npay = npay as i32;
             sh.pay_attnum[..npay].copy_from_slice(&lz_att[..npay]);
             sh.pay_cls[..npay].copy_from_slice(&lz_cls[..npay]);
             sh.cap = 64;
@@ -152,15 +152,28 @@ pub fn lazy_trace_var_att(
         Ok(Some((v, vatt)))
     }
 }
+#[derive(Debug)]
+pub struct StarLazyTryArgs {
+    pub ps: *mut c_void,
+    pub x_u64: *mut c_void,
+    pub d: i32,
+    pub budget: u64,
+    pub unfiltered_fact_rows: f64,
+    pub fact: *mut c_void,
+    pub cx: *mut c_void,
+    pub dim_u64: *mut c_void,
+}
 pub fn star_lazy_try(
-    ps: *mut c_void,
-    x_u64: *mut c_void,
-    d: i32,
-    budget: u64,
-    unfiltered_fact_rows: f64,
-    fact: *mut c_void,
-    cx: *mut c_void,
-    dim_u64: *mut c_void,
+    StarLazyTryArgs {
+        ps,
+        x_u64,
+        d,
+        budget,
+        unfiltered_fact_rows,
+        fact,
+        cx,
+        dim_u64,
+    }: StarLazyTryArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         if ps.is_null() {
@@ -186,18 +199,18 @@ pub fn star_lazy_try(
         }
         let sh = &*m1.2.cast::<CSiftStarShape>();
         let skip_unsafe = star_lazy::lookup_skip_unsafe(ps, u64::from(xd.probed), fact)? != 0;
-        if !lazy_try_eligible(
-            xd.mode as u8,
-            xd.null_safe,
-            xd.nkeys,
-            !x.on[d as usize].is_null(),
-            xd.guard_dims,
-            sh.date_to_ts_mask,
-            sh.dim_date_to_ts_mask,
-            &kcls[..nk],
-            &knat[..nk],
+        if !lazy_try_eligible(sift_cost::star::lazy::LazyTryEligibleArgs {
+            mode: xd.mode as u8,
+            null_safe: xd.null_safe,
+            nkeys: xd.nkeys,
+            has_on: !x.on[d as usize].is_null(),
+            guard_dims: xd.guard_dims,
+            date_to_ts_mask: sh.date_to_ts_mask,
+            dim_date_to_ts_mask: sh.dim_date_to_ts_mask,
+            key_cls: &kcls[..nk],
+            key_native: &knat[..nk],
             skip_unsafe,
-        ) {
+        }) {
             let _ = crate::plan::host::pg::switch(old);
             let _ = crate::plan::host::pg::delete_context(lzcx)?;
             return Ok(false);
@@ -364,19 +377,19 @@ pub fn star_lazy_try(
                     }
                     if ok {
                         let scix = star_leaves::relation_info(pix)? as u32;
-                        ok = pick_ix(
+                        ok = pick_ix(crate::plan::star::lazy::PickIxArgs {
                             lz,
                             spec,
                             heap,
                             limit_ps,
-                            inner,
+                            iss_ps: inner,
                             srel,
                             scix,
                             pix,
-                            true,
-                            !sort_ps.is_null(),
-                            quals.cast(),
-                        )?;
+                            fb: true,
+                            wtb: !sort_ps.is_null(),
+                            quals: quals.cast(),
+                        })?;
                     }
                 }
             }
@@ -475,34 +488,35 @@ pub fn star_lazy_try(
                             ok = false;
                         } else {
                             spec.dir = sc3.3 as u32 as i32;
-                            ok = pick_ix(
+                            ok = pick_ix(crate::plan::star::lazy::PickIxArgs {
                                 lz,
                                 spec,
                                 heap,
-                                ptr::null_mut(),
-                                ptr::null_mut(),
+                                limit_ps: ptr::null_mut(),
+                                iss_ps: ptr::null_mut(),
                                 srel,
                                 scix,
-                                sc3.0 as usize as *mut c_void,
-                                false,
-                                false,
-                                quals.cast(),
-                            )?;
+                                pix: sc3.0 as usize as *mut c_void,
+                                fb: false,
+                                wtb: false,
+                                quals: quals.cast(),
+                            })?;
                         }
                     } else {
-                        ok = pick_ix(
+                        let spec_wtb = spec.ntb > 0;
+                        ok = pick_ix(crate::plan::star::lazy::PickIxArgs {
                             lz,
                             spec,
                             heap,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
+                            limit_ps: ptr::null_mut(),
+                            iss_ps: ptr::null_mut(),
                             srel,
                             scix,
-                            ptr::null_mut(),
-                            true,
-                            spec.ntb > 0,
-                            quals.cast(),
-                        )?;
+                            pix: ptr::null_mut(),
+                            fb: true,
+                            wtb: spec_wtb,
+                            quals: quals.cast(),
+                        })?;
                     }
                 }
             }

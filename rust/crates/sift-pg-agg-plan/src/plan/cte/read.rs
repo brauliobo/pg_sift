@@ -3,6 +3,9 @@
 
 #![cfg(feature = "host-pg")]
 
+pub use super::read_args::RunCteReadersRaiseAlikeRsArgs;
+use super::read_args::RunTryOneArgs;
+
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::host::client;
@@ -455,17 +458,19 @@ impl PgAstHost for ReadHost {
             215 => {
                 let stk = p_ptrs_to_list(in_u64)?;
                 let (ok, ij) = run_lateral_subq_after_body_ok_rs(
-                    a,
-                    c as u32,
-                    b,
-                    self.folded_cache.cast(),
-                    stk,
-                    self.parents_top_first.cast(),
-                    self.owner.cast(),
-                    self.body.cast(),
-                    &self.name_str,
-                    self.safe_queries.cast(),
-                    self.where_raises,
+                    crate::plan::cte::left::RunLateralSubqAfterBodyOkRsArgs {
+                        q: a,
+                        lat_rti: c as u32,
+                        uncond_reach_rtis: b,
+                        folded_cache: self.folded_cache.cast(),
+                        stack_list: stk,
+                        parents_top_first: self.parents_top_first.cast(),
+                        owner: self.owner.cast(),
+                        body: self.body.cast(),
+                        name_str: &self.name_str,
+                        safe_queries: self.safe_queries.cast(),
+                        where_raises: self.where_raises,
+                    },
                 )?;
                 p_list_free(stk as usize as *mut c_void);
                 out[0] = u64::from(ok);
@@ -784,26 +789,27 @@ fn keep_or_free(list: *mut c_void, keep: bool) -> *mut c_void {
     ptr::null_mut()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn run_try_one(
-    top: *mut c_void,
-    cte: *mut c_void,
-    owner: *mut c_void,
-    body: *mut c_void,
-    raising: *mut c_void,
-    folded: *mut c_void,
-    rest: bool,
-    where_r: bool,
-    folded_cache: *mut c_void,
-    safe_queries: *mut c_void,
-    parents_tf: *mut c_void,
-    indim: bool,
-    max_copies: i32,
-    sflags: u32,
-    has_fj_out: bool,
-    want_mb: bool,
-    want_fr: bool,
-    want_dr: bool,
+    RunTryOneArgs {
+        top,
+        cte,
+        owner,
+        body,
+        raising,
+        folded,
+        rest,
+        where_r,
+        folded_cache,
+        safe_queries,
+        parents_tf,
+        indim,
+        max_copies,
+        sflags,
+        has_fj_out,
+        want_mb,
+        want_fr,
+        want_dr,
+    }: RunTryOneArgs,
 ) -> Result<ReadersRaiseOut, SiftError> {
     let rc: Vec<i32> = p_bms_members(raising.cast())
         .into_iter()
@@ -873,20 +879,21 @@ fn run_try_one(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn run_cte_readers_raise_alike_rs(
-    top: *mut PgNode,
-    owner: *mut PgNode,
-    cte: *mut PgNode,
-    folded_cache: *mut c_void,
-    proof: u32,
-    max_copies: i32,
-    safe_queries: *mut PgNode,
-    force_where_raises: bool,
-    has_fj_out: bool,
-    want_mb: bool,
-    want_fr: bool,
-    want_dr: bool,
+    RunCteReadersRaiseAlikeRsArgs {
+        top,
+        owner,
+        cte,
+        folded_cache,
+        proof,
+        max_copies,
+        safe_queries,
+        force_where_raises,
+        has_fj_out,
+        want_mb,
+        want_fr,
+        want_dr,
+    }: RunCteReadersRaiseAlikeRsArgs,
 ) -> Result<ReadersRaiseOut, SiftError> {
     let body = fd_ptr(cte, FD_CTE_QUERY).cast::<PgNode>();
     let mut h = PgCteHost;
@@ -932,26 +939,26 @@ pub fn run_cte_readers_raise_alike_rs(
             | (u32::from(qb) << 6)
             | (u32::from(cb.rest) << 7);
         let attempt = |flags: u32| {
-            run_try_one(
-                top.cast::<c_void>(),
-                cte.cast::<c_void>(),
-                owner.cast::<c_void>(),
-                body.cast::<c_void>(),
+            run_try_one(RunTryOneArgs {
+                top: top.cast::<c_void>(),
+                cte: cte.cast::<c_void>(),
+                owner: owner.cast::<c_void>(),
+                body: body.cast::<c_void>(),
                 raising,
                 folded,
-                cb.rest,
-                cb.where_raises,
+                rest: cb.rest,
+                where_r: cb.where_raises,
                 folded_cache,
-                safe_queries.cast::<c_void>(),
-                parents_tf.cast::<c_void>(),
+                safe_queries: safe_queries.cast::<c_void>(),
+                parents_tf: parents_tf.cast::<c_void>(),
                 indim,
                 max_copies,
-                flags,
+                sflags: flags,
                 has_fj_out,
                 want_mb,
                 want_fr,
                 want_dr,
-            )
+            })
         };
         if qb || (!indim && !run_drops_rows(&mut h, PgPtr::new(owner), PgPtr::new(body))?) {
             res = attempt(sf)?;

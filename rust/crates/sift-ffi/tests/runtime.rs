@@ -1,13 +1,14 @@
 use sift_maint::step_policy::{
-    BackendRelHold, BackendRelHoldTable, DrainHoldStack, RssTrimAction, StepLockWatch,
-    capacity_blocker_message, classify_pg_step_error, decide_rss_trim, derived_trigger_name,
-    format_rebuild_reasons, kind_backoff_ms, maint_pool_name, pacer_mode_name, pg_sqlstate,
-    step_uses_row_exclusive_lock, worker_blocker_message,
+    BackendRelHold, BackendRelHoldTable, CapacityBlockerMessageArgs, DrainHoldStack, RssTrimAction,
+    StepLockWatch, WorkerBlockerMessageArgs, capacity_blocker_message, classify_pg_step_error,
+    decide_rss_trim, derived_trigger_name, format_rebuild_reasons, kind_backoff_ms,
+    maint_pool_name, pacer_mode_name, pg_sqlstate, step_uses_row_exclusive_lock,
+    worker_blocker_message,
 };
 use sift_maint::types::{MaintMode, SkipReason, StepOutcome};
 use sift_planner::runtime_layout::{
-    found_shape_eligible, is_int_key_oid, lazy_grow_exceeds_budget, lazy_range_can_extend,
-    lazy_should_reset_budget, unnest_month_hash_slot,
+    FoundShapeEligibleArgs, found_shape_eligible, is_int_key_oid, lazy_grow_exceeds_budget,
+    lazy_range_can_extend, lazy_should_reset_budget, unnest_month_hash_slot,
 };
 use sift_quarantine::inspection::{rel_file_matches, summarize_active};
 use sift_scope_plan::scan_routing::{
@@ -124,11 +125,30 @@ fn test_maint_hold_tables_and_formatting() {
     assert_eq!(maint_pool_name(0, 1, 0), "fast");
     assert_eq!(maint_pool_name(123, 1, 0), "heavy");
     assert!(
-        capacity_blocker_message(0, 0, MaintMode::Dynamic, true, false, 0, 0, 8)
-            .is_some_and(|m| m.contains("max_maint_workers is 0"))
+        capacity_blocker_message(CapacityBlockerMessageArgs {
+            configured_max: 0,
+            effective_max: 0,
+            mode: MaintMode::Dynamic,
+            async_on: true,
+            in_recovery: false,
+            legacy_workers: 0,
+            other_bgworkers: 0,
+            max_worker_processes: 8
+        })
+        .is_some_and(|m| m.contains("max_maint_workers is 0"))
     );
     assert_eq!(
-        worker_blocker_message(4, 4, MaintMode::Dynamic, false, false, 0, 0, 8).as_deref(),
+        worker_blocker_message(WorkerBlockerMessageArgs {
+            configured_max: 4,
+            effective_max: 4,
+            mode: MaintMode::Dynamic,
+            async_on: false,
+            in_recovery: false,
+            legacy_workers: 0,
+            other_bgworkers: 0,
+            max_worker_processes: 8
+        })
+        .as_deref(),
         Some("sift.async_maintenance is off")
     );
 }
@@ -155,8 +175,30 @@ fn test_planner_and_scope_runtime_helpers() {
     assert!(!lazy_grow_exceeds_budget(1000, 64, 144, 1024, 1_000_000));
     assert!(is_int_key_oid(23));
     assert!(!is_int_key_oid(25));
-    assert!(found_shape_eligible(1, 1, 0, 0, 0, 0, 0, false, 23, 20));
-    assert!(!found_shape_eligible(2, 1, 0, 0, 0, 0, 0, false, 23, 20));
+    assert!(found_shape_eligible(FoundShapeEligibleArgs {
+        mode: 1,
+        nkeys: 1,
+        null_safe: 0,
+        fsrc0: 0,
+        kx0: 0,
+        kres0: 0,
+        kvarno0: 0,
+        has_on_quals: false,
+        ftype0: 23,
+        ktype0: 20
+    }));
+    assert!(!found_shape_eligible(FoundShapeEligibleArgs {
+        mode: 2,
+        nkeys: 1,
+        null_safe: 0,
+        fsrc0: 0,
+        kx0: 0,
+        kres0: 0,
+        kvarno0: 0,
+        has_on_quals: false,
+        ftype0: 23,
+        ktype0: 20
+    }));
     assert!(unnest_month_hash_slot(19_000) < 4096);
 
     let mut keys = [5, 1, 5, 3, 1, 2];

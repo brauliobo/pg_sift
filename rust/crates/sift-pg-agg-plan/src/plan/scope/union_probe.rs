@@ -5,8 +5,9 @@ use crate::plan::scope::pg_leaf::{
     table_open,
 };
 use crate::plan::scope::union::{
-    union_collect_scope_ix, union_find_rev_idx, union_init_qual, union_match_precheck,
-    union_open_scope_ix, union_probe_pair, union_probe_twohop, union_try_match_ix,
+    UnionProbePairArgs, union_collect_scope_ix, union_find_rev_idx, union_init_qual,
+    union_match_precheck, union_open_scope_ix, union_probe_pair, union_probe_twohop,
+    union_try_match_ix,
 };
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -217,17 +218,17 @@ pub unsafe fn sift_agg_scope_union_probe_has_via_key(
                 return Ok(false);
             };
             if p.leg1_ok {
-                return union_probe_pair(
-                    p.leg1_rel.cast(),
-                    p.leg1_idx,
-                    p.legs[1].member,
-                    via_key,
-                    p.l1_vtype,
-                    p.legs[1].key,
-                    p.target_key,
-                    p.l1_ktype,
+                return union_probe_pair(UnionProbePairArgs {
+                    heap: p.leg1_rel.cast(),
+                    idx: p.leg1_idx,
+                    a1: p.legs[1].member,
+                    v1: via_key,
+                    t1: p.l1_vtype,
+                    a2: p.legs[1].key,
+                    v2: p.target_key,
+                    t2: p.l1_ktype,
                     snap,
-                );
+                });
             }
             Ok(false)
         })
@@ -245,17 +246,17 @@ pub unsafe fn sift_agg_scope_union_probe_has_member(
                 return Ok(false);
             };
             if p.leg0_ok
-                && union_probe_pair(
-                    p.leg0_rel.cast(),
-                    p.leg0_idx,
-                    p.legs[0].member,
-                    member,
-                    p.l0_mtype,
-                    p.legs[0].key,
-                    p.target_key,
-                    p.l0_ktype,
+                && union_probe_pair(UnionProbePairArgs {
+                    heap: p.leg0_rel.cast(),
+                    idx: p.leg0_idx,
+                    a1: p.legs[0].member,
+                    v1: member,
+                    t1: p.l0_mtype,
+                    a2: p.legs[0].key,
+                    v2: p.target_key,
+                    t2: p.l0_ktype,
                     snap,
-                )?
+                })?
             {
                 return Ok(true);
             }

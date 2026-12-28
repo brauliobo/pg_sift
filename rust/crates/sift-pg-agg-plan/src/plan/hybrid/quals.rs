@@ -208,7 +208,7 @@ fn ext_init(
         rhs_state: (rhs_state) as usize as u64,
         rhs_typid,
         preds: Vec::new(),
-        vals: Box::new([[SiftColValue::zeroed(); 2]; 2]),
+        vals: Box::new([[SiftColValue::zero(); 2]; 2]),
         iin_vals: Vec::new(),
     }))
 }
@@ -240,14 +240,16 @@ fn ext_eval(
                 let mut col_op = 0u32;
                 let mut nvals = 0i32;
                 let rc = hybrid_eval_string_core(
-                    ext.kind == SHQ_IEQ,
-                    ext.fold,
-                    src,
-                    len,
-                    lit,
-                    &mut litlen,
-                    &mut col_op,
-                    &mut nvals,
+                    crate::plan::hybrid::bitmask::HybridEvalStringCoreArgs {
+                        is_ieq: ext.kind == SHQ_IEQ,
+                        fold: ext.fold,
+                        src,
+                        len,
+                        dst: lit,
+                        litlen_out: &mut litlen,
+                        col_op_out: &mut col_op,
+                        nvals_out: &mut nvals,
+                    },
                 );
                 if rc == 1 {
                     return Ok((false, true));
@@ -261,12 +263,12 @@ fn ext_eval(
                         s: lit.cast_const(),
                     },
                     len: litlen,
-                    ..SiftColValue::zeroed()
+                    ..SiftColValue::zero()
                 };
                 ext.vals[0][1] = SiftColValue::from_i64(non_c as i64);
                 ext.preds.push(SiftColPred {
                     col: ext.leaf,
-                    op: col_op as c_int,
+                    op: col_op as i32,
                     nvals,
                     vals: ext.vals[0].as_ptr(),
                     collid: ext.collid,
@@ -299,7 +301,7 @@ fn ext_eval(
                             s: cp.cast::<c_char>(),
                         },
                         len,
-                        ..SiftColValue::zeroed()
+                        ..SiftColValue::zero()
                     });
                 }
                 if ext.iin_vals.is_empty() {
@@ -307,8 +309,8 @@ fn ext_eval(
                 }
                 ext.preds.push(SiftColPred {
                     col: ext.leaf,
-                    op: SIFT_COL_CMP_IIN as c_int,
-                    nvals: ext.iin_vals.len() as c_int,
+                    op: SIFT_COL_CMP_IIN as i32,
+                    nvals: ext.iin_vals.len() as i32,
                     vals: ext.iin_vals.as_ptr(),
                     collid: ext.collid,
                     exc_pass: false,
@@ -345,7 +347,7 @@ fn ext_eval(
                     }
                     ext.preds.push(SiftColPred {
                         col: ext.leaf,
-                        op: SIFT_COL_CMP_NOTNULL as c_int,
+                        op: SIFT_COL_CMP_NOTNULL as i32,
                         nvals: 0,
                         vals: ptr::null(),
                         collid: 0,
@@ -356,7 +358,7 @@ fn ext_eval(
                 ext.vals[0][0] = SiftColValue {
                     v: SiftColValUnion { s: aq.cast() },
                     len: sizeof_aq,
-                    ..SiftColValue::zeroed()
+                    ..SiftColValue::zero()
                 };
                 ext.preds.push(SiftColPred {
                     col: ext.leaf,
@@ -364,7 +366,7 @@ fn ext_eval(
                         SIFT_COL_CMP_ARR_CONTAINS
                     } else {
                         SIFT_COL_CMP_ARR_OVERLAP
-                    } as c_int,
+                    } as i32,
                     nvals: 1,
                     vals: ext.vals[0].as_ptr(),
                     collid: ext.collid,
@@ -374,7 +376,7 @@ fn ext_eval(
                     ext.vals[1][0] = SiftColValue::from_i64(if contains { aq_n as i64 } else { 1 });
                     ext.preds.push(SiftColPred {
                         col: ext.leaf + 1,
-                        op: SIFT_COL_CMP_GE as c_int,
+                        op: SIFT_COL_CMP_GE as i32,
                         nvals: 1,
                         vals: ext.vals[1].as_ptr(),
                         collid: 0,
@@ -384,7 +386,7 @@ fn ext_eval(
                 Ok((false, false))
             }
             SHQ_NE => {
-                ext.vals[0][0] = SiftColValue::zeroed();
+                ext.vals[0][0] = SiftColValue::zero();
                 let _ = exec::add_array_query(
                     sh,
                     u64::from(ext.rhs_typid),
@@ -394,7 +396,7 @@ fn ext_eval(
                 )?;
                 ext.preds.push(SiftColPred {
                     col: ext.leaf,
-                    op: SIFT_COL_CMP_NE as c_int,
+                    op: SIFT_COL_CMP_NE as i32,
                     nvals: 1,
                     vals: ext.vals[0].as_ptr(),
                     collid: ext.collid,
@@ -411,7 +413,7 @@ fn ext_eval(
                 if n == 0 {
                     return Ok((false, false));
                 }
-                ext.iin_vals.resize(n, SiftColValue::zeroed());
+                ext.iin_vals.resize(n, SiftColValue::zero());
                 for (i, &ev_d) in els.iter().enumerate() {
                     let _ = exec::add_array_query(
                         sh,
@@ -423,8 +425,8 @@ fn ext_eval(
                 }
                 ext.preds.push(SiftColPred {
                     col: ext.leaf,
-                    op: SIFT_COL_CMP_NOTIN as c_int,
-                    nvals: n as c_int,
+                    op: SIFT_COL_CMP_NOTIN as i32,
+                    nvals: n as i32,
                     vals: ext.iin_vals.as_ptr(),
                     collid: ext.collid,
                     exc_pass: false,

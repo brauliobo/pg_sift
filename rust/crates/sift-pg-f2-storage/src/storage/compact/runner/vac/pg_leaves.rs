@@ -3,9 +3,9 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-#[cfg(feature = "testing")]
-use core::mem::zeroed;
 use core::ptr;
+#[cfg(feature = "testing")]
+use sift_pg_base::zero::FromZeros;
 
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftColMetaPageData;
@@ -114,16 +114,29 @@ pub(crate) unsafe fn sift_f2v_drop_read_anchor(
     }
 }
 
+pub(crate) struct SiftF2vDropCommitManifestArgs {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u64,
+    pub(crate) key_lo: *const u8,
+    pub(crate) drop_gens: *const u64,
+    pub(crate) ndrop: c_int,
+    pub(crate) upd: *const CSiftPartDesc,
+    pub(crate) nupd: c_int,
+    pub(crate) rel_ext: *const CExtent,
+    pub(crate) nrel: c_int,
+}
 pub(crate) unsafe fn sift_f2v_drop_commit_manifest(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    drop_gens: *const u64,
-    ndrop: c_int,
-    upd: *const CSiftPartDesc,
-    nupd: c_int,
-    rel_ext: *const CExtent,
-    nrel: c_int,
+    SiftF2vDropCommitManifestArgs {
+        rel,
+        part_id,
+        key_lo,
+        drop_gens,
+        ndrop,
+        upd,
+        nupd,
+        rel_ext,
+        nrel,
+    }: SiftF2vDropCommitManifestArgs,
 ) {
     let ed = CSiftManifestEdit {
         part_id,
@@ -413,7 +426,7 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
         if relid != 0 {
             let rel = crate::f2::storage::store::pg::pg_open_rel(relid)?;
             let mut rv: crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView =
-                unsafe { zeroed() };
+                FromZeros::new_zeroed();
             let rvp = &raw mut rv;
             let ok = unsafe {
                 pg_try(move || {
@@ -489,7 +502,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
         static sift_test_manifest_full_reads: u64;
     }
     run_pg_out(rel, (), || {
-        let mut claim: CSiftMaintClaim = unsafe { zeroed() };
+        let mut claim: CSiftMaintClaim = FromZeros::new_zeroed();
         claim.db = db;
         claim.rel = relid;
         claim.kind = kind;
@@ -526,7 +539,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
 ) -> *const c_char {
     const STEP_NAMES: [&CStr; 6] = [c"done", c"more", c"busy", c"deferred", c"failed", c"gone"];
     run_pg_out(rel, c"failed".as_ptr(), || {
-        let mut claim: CSiftMaintClaim = unsafe { zeroed() };
+        let mut claim: CSiftMaintClaim = FromZeros::new_zeroed();
         claim.db = db;
         claim.rel = relid;
         claim.tier = tier;
@@ -576,7 +589,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
                 )?;
                 return Ok(ptr::null());
             }
-            let mut e: CSiftPartitionEntry = zeroed();
+            let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
             let ep = &raw mut e;
             let found = pg_try(move || {
                 crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(
@@ -608,7 +621,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
                 )?;
                 return Ok(ptr::null());
             }
-            let mut req: crate::host::CMaintReq = zeroed();
+            let mut req: crate::host::CMaintReq = FromZeros::new_zeroed();
             req.db = db;
             req.rel = relid;
             req.kind = kind as u32;

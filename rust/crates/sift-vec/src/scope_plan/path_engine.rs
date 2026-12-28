@@ -171,20 +171,35 @@ pub fn limit_cost(startup: f64, total: f64, rows: f64, limit: f64) -> f64 {
     }
 }
 
+#[derive(Debug)]
+pub struct OutPriceDeltaArgs {
+    pub rows: f64,
+    pub cpu_tuple_cost: f64,
+    pub dim_cost_sum: f64,
+    pub lookup_cost: f64,
+    pub key_path_cost: f64,
+    pub member_cover_cost: f64,
+    pub has_cover_probe: bool,
+    pub probe_members: f64,
+    pub seq_page_cost: f64,
+    pub cpu_index_tuple_cost: f64,
+    pub cpu_operator_cost: f64,
+}
 /// Computes `sift_agg_scope_out_price` cost delta `(d_startup, d_total)`.
-#[allow(clippy::too_many_arguments)]
 pub fn out_price_delta(
-    rows: f64,
-    cpu_tuple_cost: f64,
-    dim_cost_sum: f64,
-    lookup_cost: f64,
-    key_path_cost: f64,
-    member_cover_cost: f64,
-    has_cover_probe: bool,
-    probe_members: f64,
-    seq_page_cost: f64,
-    cpu_index_tuple_cost: f64,
-    cpu_operator_cost: f64,
+    OutPriceDeltaArgs {
+        rows,
+        cpu_tuple_cost,
+        dim_cost_sum,
+        lookup_cost,
+        key_path_cost,
+        member_cover_cost,
+        has_cover_probe,
+        probe_members,
+        seq_page_cost,
+        cpu_index_tuple_cost,
+        cpu_operator_cost,
+    }: OutPriceDeltaArgs,
 ) -> (f64, f64) {
     let mut extra = dim_cost_sum + lookup_cost + key_path_cost + member_cover_cost;
     if has_cover_probe {

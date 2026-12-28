@@ -3,13 +3,16 @@ use super::super::derived_ledger_api::{
     sift_derived_lower, sift_derived_next_record, sift_derived_record,
 };
 use super::super::merge::{
-    SiftCompactLineageSrcC, SiftPlannedGranRunC, sift_rs_preagg_build_gran_runs,
+    SiftCompactLineageSrcC, SiftPlannedGranRunC, SiftRsPreaggBuildGranRunsArgs,
+    sift_rs_preagg_build_gran_runs,
 };
 use super::super::ops::{SiftCompactLineageGranC, sift_rs_preagg_validate_col_lineage_grans};
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::super::spec::sift_rs_preagg_build_concat_gmap;
-use super::cd_stamp::{sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned};
+use super::cd_stamp::{
+    SiftPreaggCdFoldedMatchesArgs, sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned,
+};
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
 use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
@@ -42,12 +45,13 @@ use crate::shared::{
     SiftPartDesc,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 /// C-ABI mirror of `SiftMergeLookupPlan` (`src/col/f2/preagg/merge_lookup.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -65,6 +69,7 @@ pub struct CMergeLookupPlan {
     pub stamps_current: bool,
     pub _pad0: [u8; 5],
 }
+sift_pg_base::from_zeros!(CMergeLookupPlan);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMergeGranRun {
@@ -125,34 +130,49 @@ pub unsafe fn sift_merge_gran_dv_clean(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftMergeGranCleanArgs {
+    pub index: *mut sift_abi::HostRel,
+    pub r: *const SiftDerivedRecord,
+    pub src: *const SiftCompactLineageSrcC,
+    pub gmap: *const CSiftCompactLineageGran,
+    pub out_gran: u32,
+    pub src_base: u32,
+    pub src_gran: u32,
+    pub folded_gs: *const c_void,
+    pub att_bloom: u64,
+    pub relevant_fold: bool,
+    pub dv_miss: bool,
+}
 pub unsafe fn sift_merge_gran_clean(
-    index: *mut sift_abi::HostRel,
-    r: *const SiftDerivedRecord,
-    src: *const SiftCompactLineageSrcC,
-    gmap: *const CSiftCompactLineageGran,
-    out_gran: u32,
-    src_base: u32,
-    src_gran: u32,
-    folded_gs: *const c_void,
-    att_bloom: u64,
-    relevant_fold: bool,
-    dv_miss: bool,
+    SiftMergeGranCleanArgs {
+        index,
+        r,
+        src,
+        gmap,
+        out_gran,
+        src_base,
+        src_gran,
+        folded_gs,
+        att_bloom,
+        relevant_fold,
+        dv_miss,
+    }: SiftMergeGranCleanArgs,
 ) -> bool {
     unsafe {
         (!dv_miss || sift_merge_gran_dv_clean(r, gmap, out_gran, folded_gs, src_base + src_gran))
-            && sift_preagg_cd_folded_matches(
+            && sift_preagg_cd_folded_matches(SiftPreaggCdFoldedMatchesArgs {
                 index,
                 r,
-                src,
-                src_base,
-                src_gran,
-                1,
+                s: src,
+                src_gran_base: src_base,
+                start_g: src_gran,
+                span: 1,
                 folded_gs,
                 att_bloom,
                 relevant_fold,
-                true,
-            )
+                dv_aligned: true,
+            })
     }
 }
 pub unsafe fn sift_merge_sources_sliced(
@@ -174,21 +194,38 @@ pub unsafe fn sift_merge_sources_sliced(
         false
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftMergeBuildGranRunsArgs<'a0, 'a1> {
+    pub index: *mut sift_abi::HostRel,
+    pub spec: *const c_void,
+    pub lin: *const CSiftCompactLineageView,
+    pub gmap: *const CSiftCompactLineageGran,
+    pub ng: u32,
+    pub ns: u32,
+    pub folded_gs: *const c_void,
+    pub relevant_fold: bool,
+    pub corrs: *const c_void,
+    pub previous: *const SiftDerivedLedger,
+    pub lplan: &'a0 mut CMergeLookupPlan,
+    pub runs: *mut CMergeGranRun,
+    pub any_rewrite_out: &'a1 mut bool,
+}
 pub unsafe fn sift_merge_build_gran_runs(
-    index: *mut sift_abi::HostRel,
-    spec: *const c_void,
-    lin: *const CSiftCompactLineageView,
-    gmap: *const CSiftCompactLineageGran,
-    ng: u32,
-    ns: u32,
-    folded_gs: *const c_void,
-    relevant_fold: bool,
-    corrs: *const c_void,
-    previous: *const SiftDerivedLedger,
-    lplan: &mut CMergeLookupPlan,
-    runs: *mut CMergeGranRun,
-    any_rewrite_out: &mut bool,
+    SiftMergeBuildGranRunsArgs {
+        index,
+        spec,
+        lin,
+        gmap,
+        ng,
+        ns,
+        folded_gs,
+        relevant_fold,
+        corrs,
+        previous,
+        lplan,
+        runs,
+        any_rewrite_out,
+    }: SiftMergeBuildGranRunsArgs<'_, '_>,
 ) -> c_int {
     unsafe {
         let cspec = spec.cast::<super::abi::CPreaggIndexSpec>();
@@ -225,29 +262,29 @@ pub unsafe fn sift_merge_build_gran_runs(
         let corrs_complete =
             !corrs.is_null() && (*corrs.cast::<super::abi::CTransformPreaggCorrs>()).complete;
         crate::pg_result(index, || {
-            sift_rs_preagg_build_gran_runs(
-                opt_slice((*lin).sources.cast(), ns as usize),
-                opt_slice(gmap.cast(), ng as usize),
+            sift_rs_preagg_build_gran_runs(SiftRsPreaggBuildGranRunsArgs {
+                sources: opt_slice((*lin).sources.cast(), ns as usize),
+                gmap: opt_slice(gmap.cast(), ng as usize),
                 ng,
-                (*lin).gran_att_bloom,
+                gran_att_bloom: (*lin).gran_att_bloom,
                 folded_flags,
                 nfolded,
                 has_lookup,
-                corrs_complete,
+                has_corrs_complete: corrs_complete,
                 relevant_fold,
-                att_bloom,
-                sift_format_write_ceiling,
-                super::merge_relink::run_find_rec_try,
-                super::merge_relink::run_dv_align_try,
-                super::merge_relink::run_lookup_slot_try,
-                super::merge_relink::run_cd_folded_try,
-                super::merge_relink::run_dict_remap_try,
-                (&raw mut cb).cast(),
-                planned,
-                ng,
-                &mut nruns,
-                &mut any_rw,
-            )
+                spec_att_bloom: att_bloom,
+                write_ceiling: sift_format_write_ceiling,
+                find_rec: super::merge_relink::run_find_rec_try,
+                dv_align: super::merge_relink::run_dv_align_try,
+                lookup_slot: super::merge_relink::run_lookup_slot_try,
+                cd_folded: super::merge_relink::run_cd_folded_try,
+                dict_remap: super::merge_relink::run_dict_remap_try,
+                cb_ctx: (&raw mut cb).cast(),
+                runs_out: planned,
+                runs_cap: ng,
+                nruns_out: &mut nruns,
+                any_rewrite_out: &mut any_rw,
+            })
         });
         for i in 0..(nruns.max(0) as usize) {
             let pl = &*planned.add(i);
@@ -369,7 +406,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
         let mut ncarried: c_int = 0;
         let mut cap: c_int = 0;
         let (mut covered, mut total_rows) = (0u32, 0u64);
-        let max_cap = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as c_int;
+        let max_cap = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as i32;
         while sift_derived_next_record(previous, src_gen, &mut pos, &mut r) {
             if r.link.derived_gen == 0
                 || (r.link.flags & bad_flags) != 0
@@ -647,9 +684,9 @@ pub(crate) unsafe fn sift_preagg_read_run(
         pin.nrows = header[0];
         pin.ngranules = 1;
         pin.sections = sec.as_ptr();
-        pin.nsections = nsec as c_int;
+        pin.nsections = nsec as i32;
         pin.inline_extent_cap = -1;
-        let mut desc = MaybeUninit::<SiftPartDesc>::zeroed().assume_init();
+        let mut desc = <SiftPartDesc as FromZeros>::new_zeroed();
         sift_part_in_memory(index, &pin, &mut desc)
     }
 }

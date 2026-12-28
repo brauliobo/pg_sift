@@ -362,7 +362,7 @@ pub(crate) unsafe fn bm25a_text_slice(
     let a = Bm25aCall::new((t,));
     let r = unsafe { a.invoke_infallible(bm25a_leaf_sys, 33) };
     *ptr_out = r.p[1].cast();
-    *len_out = r.i[0] as c_int;
+    *len_out = r.i[0] as i32;
 }
 pub(crate) unsafe fn bm25a_datum_detoast_text_try(
     d: u64,
@@ -484,7 +484,7 @@ pub(crate) unsafe fn bm25a_am_scan_meta(
     *index_out = r.p[1].cast();
     *heap_out = r.p[2].cast();
     *keys_out = r.p[3];
-    *nkeys_out = r.i[0] as c_int;
+    *nkeys_out = r.i[0] as i32;
 }
 pub(crate) unsafe fn bm25a_am_scan_get_key(
     keys: *const c_void,
@@ -578,7 +578,7 @@ pub(crate) fn bm25a_ts_config_lenmap_try(cfg: u32) -> Result<c_int, SiftError> {
             .uints([u64::from(cfg)])
             .invoke(bm25a_leaf_sys, 65)
     }?;
-    Ok(a.i[0] as c_int)
+    Ok(a.i[0] as i32)
 }
 pub(crate) fn bm25a_ts_dict_count_try(cfg: u32, tok_type: c_int) -> Result<c_int, SiftError> {
     let a = unsafe {
@@ -587,17 +587,29 @@ pub(crate) fn bm25a_ts_dict_count_try(cfg: u32, tok_type: c_int) -> Result<c_int
             .ints([i64::from(tok_type)])
             .invoke(bm25a_leaf_sys, 66)
     }?;
-    Ok(a.i[1] as c_int)
+    Ok(a.i[1] as i32)
+}
+pub(crate) struct Bm25aTsDictLexizeTryArgs {
+    pub(crate) cfg: u32,
+    pub(crate) tok_type: c_int,
+    pub(crate) dict_idx: c_int,
+    pub(crate) w: *const u8,
+    pub(crate) len: c_int,
+    pub(crate) out_buf: *mut u8,
+    pub(crate) out_cap: c_int,
+    pub(crate) res_out: *mut Bm25aLexRes,
 }
 pub(crate) unsafe fn bm25a_ts_dict_lexize_try(
-    cfg: u32,
-    tok_type: c_int,
-    dict_idx: c_int,
-    w: *const u8,
-    len: c_int,
-    out_buf: *mut u8,
-    out_cap: c_int,
-    res_out: *mut Bm25aLexRes,
+    Bm25aTsDictLexizeTryArgs {
+        cfg,
+        tok_type,
+        dict_idx,
+        w,
+        len,
+        out_buf,
+        out_cap,
+        res_out,
+    }: Bm25aTsDictLexizeTryArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         Bm25aCall::new((w.cast_mut(), out_buf, res_out))

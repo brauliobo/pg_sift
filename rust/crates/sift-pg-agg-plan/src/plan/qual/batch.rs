@@ -24,7 +24,6 @@ use crate::plan::s1::ast;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::{S1Io, handle};
 use core::ffi::{c_int, c_void};
-use core::mem;
 use core::{ptr, slice};
 use sift_abi::PgList;
 use sift_abi::PgNode;
@@ -44,6 +43,7 @@ use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
 use sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const SIFT_BQ_VX: i32 = 1;
 struct RustQualSource {
@@ -104,12 +104,12 @@ fn add_input_col(inp: &mut CSiftAggInput, att: i16, typid: u32, vec_ty: u32, sca
         ..CSiftAggInCol::default()
     };
     inp.ncols += 1;
-    idx as c_int
+    idx as i32
 }
 fn find_input_col(inp: &CSiftAggInput, att: i16) -> Option<c_int> {
     (0..(inp.ncols as usize))
         .find(|&k| inp.col[k].attno == att)
-        .map(|k| k as c_int)
+        .map(|k| k as i32)
 }
 fn pgqual_add_col(in_ptr: *mut c_void, var: *mut PgNode) -> Result<c_int, SiftError> {
     let vp = pg_fields::var_info(var.cast_const());
@@ -362,7 +362,7 @@ pub fn bq_text_slot(
 ) -> Result<c_int, SiftError> {
     Ok(
         crate::plan::s1::qual::text_qual_of(in_ptr, clause as usize as *mut c_void, tq_out)? as i64
-            as c_int,
+            as i32,
     )
 }
 pub fn bq_step(clause: u64) -> Result<i64, SiftError> {
@@ -536,7 +536,7 @@ pub fn bq_runs_pg_entry(r: &mut S1Io) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn bq_pg_clauses_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    unsafe {
+    {
         let (ix, vqual) = (
             r.a[0] as usize as *mut c_void,
             r.a[1] as usize as *mut PgList,
@@ -545,7 +545,7 @@ pub fn bq_pg_clauses_entry(r: &mut S1Io) -> Result<(), SiftError> {
             r.out[0] = 0;
             return Ok(());
         }
-        let mut inp: CSiftAggInput = mem::zeroed();
+        let mut inp: CSiftAggInput = FromZeros::new_zeroed();
         let in_ptr = (&raw mut inp).cast::<c_void>();
         let _ = crate::plan::s1::qual::input_init_info(ix, in_ptr)?;
         let n = pg_fields::length(vqual.cast_const()) as i64;
@@ -624,8 +624,8 @@ pub fn bq_filter_entry(r: &mut S1Io) -> Result<(), SiftError> {
 pub fn bq_limit_text_pruning_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let bq = &mut *(r.a[0] as usize as *mut RustBq);
-        bq.first_unsafe = r.i[0] as c_int;
-        bq.end_unsafe = r.i[1] as c_int;
+        bq.first_unsafe = r.i[0] as i32;
+        bq.end_unsafe = r.i[1] as i32;
     }
     Ok(())
 }
@@ -910,8 +910,8 @@ pub fn source_over_quals_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let rs_raw = Box::into_raw(Box::new(RustQualSource {
             bq: ptr::null_mut(),
             inp: *in_ptr.cast::<CSiftAggInput>(),
-            held: mem::zeroed(),
-            sel: mem::zeroed(),
+            held: FromZeros::new_zeroed(),
+            sel: FromZeros::new_zeroed(),
             mask: [0u64; SIFT_VEC_WORDS],
         }));
         let _ = crate::plan::host::pg::own(

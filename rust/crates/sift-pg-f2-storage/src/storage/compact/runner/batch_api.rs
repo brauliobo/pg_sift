@@ -31,20 +31,22 @@ use crate::storage::compact::runner::rust_deps::{
     sift_manifest_batch_retire, sift_manifest_batch_set_scope_ref,
 };
 use crate::storage::compact::runner::xform_lineage_api::{
-    sift_transform_collect_inline_inputs, sift_transform_draft_add_folds,
-    sift_transform_draft_capture_generic, sift_transform_draft_clone,
+    SiftTransformDraftCaptureGenericArgs, sift_transform_collect_inline_inputs,
+    sift_transform_draft_add_folds, sift_transform_draft_capture_generic,
+    sift_transform_draft_clone,
 };
 use crate::storage::compact::runner::xform_log_api::{
     sift_transform_abort, sift_transform_commit, sift_transform_dep_hint_begin,
     sift_transform_prepare_batch,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::abi::engine::CMemTracker;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub unsafe fn sift_derived_list_view_end(view: *mut c_void) {
     unsafe { crate::host::sift_derived_list_view_end(view.cast()) };
@@ -122,19 +124,34 @@ unsafe fn batch_push_xform(br: &mut CSiftCompactBatch, dr: CSiftTransformDraft) 
         br.nxforms += 1;
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftCompactBatchRecordXformArgs {
+    pub b: *mut CSiftCompactBatch,
+    pub draft: *mut CSiftTransformDraft,
+    pub inputs: *const c_char,
+    pub stride: usize,
+    pub nold: c_int,
+    pub outputs: *const CSiftPartDesc,
+    pub nnew: c_int,
+    pub pure_granule_order: bool,
+    pub dead_dropped: u64,
+    pub aborted_dropped: u64,
+    pub fold_buf: *const CSiftLineageFoldBuf,
+}
 pub unsafe fn sift_compact_batch_record_xform(
-    b: *mut CSiftCompactBatch,
-    draft: *mut CSiftTransformDraft,
-    inputs: *const c_char,
-    stride: usize,
-    nold: c_int,
-    outputs: *const CSiftPartDesc,
-    nnew: c_int,
-    pure_granule_order: bool,
-    dead_dropped: u64,
-    aborted_dropped: u64,
-    fold_buf: *const CSiftLineageFoldBuf,
+    SiftCompactBatchRecordXformArgs {
+        b,
+        draft,
+        inputs,
+        stride,
+        nold,
+        outputs,
+        nnew,
+        pure_granule_order,
+        dead_dropped,
+        aborted_dropped,
+        fold_buf,
+    }: SiftCompactBatchRecordXformArgs,
 ) {
     unsafe {
         sift_f2c_compact_visit(31);
@@ -153,9 +170,9 @@ pub unsafe fn sift_compact_batch_record_xform(
             (*draft).part_id = part_id;
             sift_transform_draft_add_folds(draft, fold_buf);
         } else {
-            sift_transform_draft_capture_generic(
-                draft,
-                br.rel,
+            sift_transform_draft_capture_generic(SiftTransformDraftCaptureGenericArgs {
+                d: draft,
+                rel: br.rel,
                 part_id,
                 inputs,
                 stride,
@@ -165,9 +182,9 @@ pub unsafe fn sift_compact_batch_record_xform(
                 pure_granule_order,
                 dead_dropped,
                 aborted_dropped,
-                false,
+                folded_deltas: false,
                 fold_buf,
-            );
+            });
         }
         if !(*draft).populated {
             return;
@@ -247,8 +264,8 @@ pub unsafe fn sift_compact_batch_stage_try(
         sift_f2c_compact_visit(33);
         let id = (*(*b).entry).part_id;
         let old = sift_f2d_current_mcxt();
-        let mut mem: CMemTracker = zeroed();
-        let mut res: CSiftCompactResult = zeroed();
+        let mut mem: CMemTracker = FromZeros::new_zeroed();
+        let mut res: CSiftCompactResult = FromZeros::new_zeroed();
         let mem_ptr = &raw mut mem;
         let (run_cx, run) = pg_try(move || {
             let cx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
@@ -401,7 +418,7 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
                     let step = size_of::<CSiftPartDesc>() as u64;
                     let mut at = 0u64;
                     while at < total {
-                        let mut d: CSiftPartDesc = zeroed();
+                        let mut d: CSiftPartDesc = FromZeros::new_zeroed();
                         sift_spool_read(outputs, (&raw mut d).cast(), size_of::<CSiftPartDesc>());
                         if d.header_blk == INVALID_BLOCK_NUMBER {
                             sift_compact_release_outputs_dv(rel, (&raw const d).cast());

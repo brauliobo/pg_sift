@@ -43,6 +43,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_morsel::{sift_morsel_claim, sift_morsel_drain};
 pub unsafe fn sift_agg_par_node_initialize(
     pn: *mut CSiftAggParNode,
@@ -67,7 +68,7 @@ pub unsafe fn sift_agg_par_node_initialize(
                 set_alone(pn, pcxt, h, true)?;
             }
             (*pn).have_total = false;
-            (*pn).total = core::mem::zeroed();
+            (*pn).total = FromZeros::new_zeroed();
             if test_phase_gate() != 0 {
                 elog_str(
                     PG_LOG,
@@ -95,7 +96,7 @@ pub unsafe fn sift_agg_par_node_reinitialize(
         pwt_pg_entry(|| {
             par_node_end_inner(pn)?;
             (*pn).have_total = false;
-            (*pn).total = core::mem::zeroed();
+            (*pn).total = FromZeros::new_zeroed();
             (*pn).owner.launch = pcxt;
             let h = sift_agg_par_dsm_block(chunk).cast::<CSiftAggParDsmHdr>();
             (*pn).hdr = h;
@@ -327,7 +328,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                     }
                 }
                 if is_parallel_worker() {
-                    let z: CSiftAggScanStats = core::mem::zeroed();
+                    let z: CSiftAggScanStats = FromZeros::new_zeroed();
                     sift_agg_par_fold_stats(wk, st, &raw const z);
                     (*wk).workers = 1;
                 }
@@ -454,7 +455,7 @@ pub unsafe fn sift_agg_par_node_explain(
     ex: *mut CSiftAggExplainStats,
 ) {
     unsafe {
-        let mut ps: CSiftAggParSummary = core::mem::zeroed();
+        let mut ps: CSiftAggParSummary = FromZeros::new_zeroed();
         sift_agg_par_node_summary(par, &raw mut ps);
         sift_rs_par_summary_to_explain(&raw const ps, ex);
     }

@@ -129,16 +129,29 @@ pub(crate) unsafe fn pg_cd_iter_init(
         })
     }
 }
+pub(crate) struct PgOpenKeymapRelArgs<'a0> {
+    pub(crate) sub: u64,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) ix: *mut c_void,
+    pub(crate) spec: *const c_void,
+    pub(crate) second_att: bool,
+    pub(crate) write: bool,
+    pub(crate) out: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) oid_out: *mut u32,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn pg_open_keymap_rel(
-    sub: u64,
-    heap: *mut HostRel,
-    ix: *mut c_void,
-    spec: *const c_void,
-    second_att: bool,
-    write: bool,
-    out: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    oid_out: *mut u32,
-    err: &mut SiftErrBuf,
+    PgOpenKeymapRelArgs {
+        sub,
+        heap,
+        ix,
+        spec,
+        second_att,
+        write,
+        out,
+        oid_out,
+        err,
+    }: PgOpenKeymapRelArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();

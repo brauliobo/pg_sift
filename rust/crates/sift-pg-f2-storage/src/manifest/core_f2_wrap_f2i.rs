@@ -1,4 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use super::CSiftPartTailView;
 use crate::manifest::core_f2::Cf2Alloc;
 use crate::manifest::core_f2::*;
@@ -34,16 +33,28 @@ pub(crate) unsafe fn sift_f2i_pg_horizon_guard_try(
 pub(crate) unsafe fn sift_f2i_pg_horizon_unguard(rel: *mut HostRel, guarded: bool) {
     unsafe { crate::host::sift_horizon_read_unguard(rel, guarded) };
 }
+pub(crate) struct SiftF2iPgVisitCbTryArgs<'a0> {
+    pub(crate) visit: SiftF2PartitionFn,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) e: *const SiftPartitionEntry,
+    pub(crate) tail: *const CSiftPartTailView,
+    pub(crate) parts: *const SiftPartDesc,
+    pub(crate) nparts: c_int,
+    pub(crate) arg: *mut c_void,
+    pub(crate) out_more: &'a0 mut bool,
+}
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_visit_cb_try(
-    visit: SiftF2PartitionFn,
-    rel: *mut HostRel,
-    e: *const SiftPartitionEntry,
-    tail: *const CSiftPartTailView,
-    parts: *const SiftPartDesc,
-    nparts: c_int,
-    arg: *mut c_void,
-    out_more: &mut bool,
+    SiftF2iPgVisitCbTryArgs {
+        visit,
+        rel,
+        e,
+        tail,
+        parts,
+        nparts,
+        arg,
+        out_more,
+    }: SiftF2iPgVisitCbTryArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2Partition; p5: arg, p4: parts.cast_mut(), p3: tail.cast_mut(), p2: e.cast_mut(), p1: rel, p0: (visit as usize) as *mut c_void, i0: i64::from(nparts));
     let st = unsafe { a.try_call() };
@@ -163,7 +174,7 @@ pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
         }
         pfree(recs.cast());
         *out_tids = raw;
-        *out_n = n as c_int;
+        *out_n = n as i32;
         SiftStatus::Ok
     }
 }
@@ -191,7 +202,7 @@ pub(crate) unsafe fn sift_f2i_pg_pend_del_pages_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2PendingPages; p0: rel, u0: part_id, n0: pd_head);
     let st = unsafe { a.try_call() };
-    *out_pages = if st.is_ok() { a.i0 as c_int } else { 0 };
+    *out_pages = if st.is_ok() { a.i0 as i32 } else { 0 };
     st
 }
 #[inline]
@@ -206,17 +217,30 @@ pub(crate) unsafe fn sift_f2i_pg_fold_due_try(
     *out = st.is_ok() && a.b0;
     st
 }
+pub(crate) struct SiftF2iPgCompactDueTryArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u64,
+    pub(crate) pd: *const SiftPartDesc,
+    pub(crate) np: c_int,
+    pub(crate) l0_crowded: bool,
+    pub(crate) want_chain: bool,
+    pub(crate) want_dead: bool,
+    pub(crate) out_chain_due: &'a0 mut bool,
+    pub(crate) out_dead_due: &'a1 mut bool,
+}
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_compact_due_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    pd: *const SiftPartDesc,
-    np: c_int,
-    l0_crowded: bool,
-    want_chain: bool,
-    want_dead: bool,
-    out_chain_due: &mut bool,
-    out_dead_due: &mut bool,
+    SiftF2iPgCompactDueTryArgs {
+        rel,
+        part_id,
+        pd,
+        np,
+        l0_crowded,
+        want_chain,
+        want_dead,
+        out_chain_due,
+        out_dead_due,
+    }: SiftF2iPgCompactDueTryArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2CompactCut; b3: false, b2: want_dead, b1: want_chain, b0: l0_crowded, i0: i64::from(np), u0: part_id);
     (a.p0, a.p1) = (rel.cast(), pd.cast_mut().cast());
@@ -308,17 +332,31 @@ unsafe fn part_dirty_granules_rs(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftF2iPgPartOpenInspectTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u32,
+    pub(crate) d: *const SiftPartDesc,
+    pub(crate) pend_px: *const c_void,
+    pub(crate) out_secs: &'a0 mut *const CSecDirEntry,
+    pub(crate) out_nsec: &'a1 mut i32,
+    pub(crate) out_stream_bytes: &'a2 mut u64,
+    pub(crate) out_ngranules: &'a3 mut u32,
+    pub(crate) out_dirty_granules: &'a4 mut u32,
+    pub(crate) err: &'a5 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2i_pg_part_open_inspect_try(
-    rel: *mut HostRel,
-    part_id: u32,
-    d: *const SiftPartDesc,
-    pend_px: *const c_void,
-    out_secs: &mut *const CSecDirEntry,
-    out_nsec: &mut i32,
-    out_stream_bytes: &mut u64,
-    out_ngranules: &mut u32,
-    out_dirty_granules: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftF2iPgPartOpenInspectTryArgs {
+        rel,
+        part_id,
+        d,
+        pend_px,
+        out_secs,
+        out_nsec,
+        out_stream_bytes,
+        out_ngranules,
+        out_dirty_granules,
+        err,
+    }: SiftF2iPgPartOpenInspectTryArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2OpenDesc; p1: d.cast_mut(), p0: rel, n0: part_id);
     unsafe {

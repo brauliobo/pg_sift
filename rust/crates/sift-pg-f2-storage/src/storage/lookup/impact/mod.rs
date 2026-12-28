@@ -1,4 +1,5 @@
 use crate::host::sift_host_derived_corrupt as sift_host_lookup_corrupt;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub unsafe fn sift_derived_list_stamps_current(
     verdict: *mut c_void,
@@ -36,7 +37,7 @@ use crate::host::{
     sift_host_lookup_spec_dirty_view,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_f2_derived::lookup::{SIFT_LOOKUP_IMPACT_FULL, SIFT_LOOKUP_IMPACT_UNUSED};
@@ -206,7 +207,7 @@ unsafe fn make_stamp_part(
     ls: &SiftConnStamp,
 ) -> SiftDerivedListPart {
     unsafe {
-        let mut dlp: SiftDerivedListPart = MaybeUninit::zeroed().assume_init();
+        let mut dlp: SiftDerivedListPart = FromZeros::new_zeroed();
         dlp.source = source;
         let mut h = *hdr;
         if !where_str.is_null() {
@@ -275,15 +276,28 @@ unsafe fn verify_first_payload_identity(
     }
     false
 }
+#[derive(Debug)]
+pub struct SiftLookupPlanCtxInitArgs<'a0, 'a1> {
+    pub lctx: &'a0 mut CLookupPlanCtx,
+    pub index: *mut sift_abi::HostRel,
+    pub spec: *const c_void,
+    pub ledger: *const SiftDerivedLedger,
+    pub view: *mut CDerivedListBuildView,
+    pub verdict: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub budget: &'a1 mut SiftPlanBudget,
+}
 pub unsafe fn sift_lookup_plan_ctx_init(
-    lctx: &mut CLookupPlanCtx,
-    index: *mut sift_abi::HostRel,
-    spec: *const c_void,
-    ledger: *const SiftDerivedLedger,
-    view: *mut CDerivedListBuildView,
-    verdict: *mut c_void,
-    cx: *mut sift_abi::HostMemCtx,
-    budget: &mut SiftPlanBudget,
+    SiftLookupPlanCtxInitArgs {
+        lctx,
+        index,
+        spec,
+        ledger,
+        view,
+        verdict,
+        cx,
+        budget,
+    }: SiftLookupPlanCtxInitArgs<'_, '_>,
 ) {
     unsafe {
         ptr::write_bytes(lctx, 0, 1);
@@ -339,15 +353,27 @@ pub unsafe fn sift_lookup_plan_ctx_end(lctx: *mut CLookupPlanCtx) {
         ptr::write_bytes(lctx, 0, 1);
     }
 }
-unsafe fn base_part_pruned(
+struct BasePartPrunedArgs<'a0, 'a1> {
     base: *const c_void,
     spec: *const c_void,
     source: *const SiftDerivedSourcePart,
-    ledger: &SiftDerivedLedger,
+    ledger: &'a0 SiftDerivedLedger,
     view: *const CDerivedListBuildView,
     lctx: *const CLookupPlanCtx,
     budget: *mut SiftPlanBudget,
-    any_journal_moved: &mut bool,
+    any_journal_moved: &'a1 mut bool,
+}
+unsafe fn base_part_pruned(
+    BasePartPrunedArgs {
+        base,
+        spec,
+        source,
+        ledger,
+        view,
+        lctx,
+        budget,
+        any_journal_moved,
+    }: BasePartPrunedArgs<'_, '_>,
 ) -> bool {
     *any_journal_moved = false;
     unsafe {
@@ -402,17 +428,30 @@ unsafe fn base_part_pruned(
     }
 }
 mod range;
-use range::plan_payload_range;
-unsafe fn route_range_pruned(
+use range::{PlanPayloadRangeArgs, plan_payload_range};
+struct RouteRangePrunedArgs<'a0, 'a1, 'a2> {
     index: *mut sift_abi::HostRel,
     lctx: *mut CLookupPlanCtx,
-    ledger: &SiftDerivedLedger,
+    ledger: &'a0 SiftDerivedLedger,
     rec: *const SiftDerivedRecord,
-    range: &CDerivedPayloadRange,
+    range: &'a1 CDerivedPayloadRange,
     spec: *const c_void,
     view: *const CDerivedListBuildView,
     verdict: *mut c_void,
-    stamps_matched: &mut bool,
+    stamps_matched: &'a2 mut bool,
+}
+unsafe fn route_range_pruned(
+    RouteRangePrunedArgs {
+        index,
+        lctx,
+        ledger,
+        rec,
+        range,
+        spec,
+        view,
+        verdict,
+        stamps_matched,
+    }: RouteRangePrunedArgs<'_, '_, '_>,
 ) -> bool {
     *stamps_matched = false;
     unsafe {
@@ -472,20 +511,36 @@ unsafe extern "C" fn pcache_reset_cb(arg: *mut c_void) {
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftLookupPlanPartArgs {
+    pub index: *mut sift_abi::HostRel,
+    pub base: *const c_void,
+    pub spec: *const c_void,
+    pub source: *const SiftDerivedSourcePart,
+    pub ledger: *const SiftDerivedLedger,
+    pub view: *mut CDerivedListBuildView,
+    pub verdict: *mut c_void,
+    pub lctx: *mut CLookupPlanCtx,
+    pub stop_on_first_dirty: bool,
+    pub note_stats: bool,
+    pub dirty_bits: *mut u64,
+    pub impact: *mut CLookupPartImpact,
+}
 pub unsafe fn sift_lookup_plan_part(
-    index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    spec: *const c_void,
-    source: *const SiftDerivedSourcePart,
-    ledger: *const SiftDerivedLedger,
-    view: *mut CDerivedListBuildView,
-    verdict: *mut c_void,
-    lctx: *mut CLookupPlanCtx,
-    stop_on_first_dirty: bool,
-    note_stats: bool,
-    dirty_bits: *mut u64,
-    impact: *mut CLookupPartImpact,
+    SiftLookupPlanPartArgs {
+        index,
+        base,
+        spec,
+        source,
+        ledger,
+        view,
+        verdict,
+        lctx,
+        stop_on_first_dirty,
+        note_stats,
+        dirty_bits,
+        impact,
+    }: SiftLookupPlanPartArgs,
 ) -> bool {
     crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_LOOKUP_PLAN_PART);
     unsafe {
@@ -528,16 +583,16 @@ pub unsafe fn sift_lookup_plan_part(
                 any_moved = (*lctx).cert_any_moved;
             }
             if lctx.is_null() || !(*lctx).cert_dirty_ready || !(*lctx).cert_route_exact {
-                pruned = base_part_pruned(
+                pruned = base_part_pruned(BasePartPrunedArgs {
                     base,
                     spec,
                     source,
-                    &*(ledger),
+                    ledger: &*(ledger),
                     view,
                     lctx,
                     budget,
-                    &mut any_moved,
-                );
+                    any_journal_moved: &mut any_moved,
+                });
             }
         }
         let mut covered = 0u32;
@@ -574,17 +629,17 @@ pub unsafe fn sift_lookup_plan_part(
                 continue;
             }
             let mut stamps_matched = false;
-            if route_range_pruned(
+            if route_range_pruned(RouteRangePrunedArgs {
                 index,
                 lctx,
-                &*(ledger),
-                rec_ref,
-                &range,
+                ledger: &*(ledger),
+                rec: rec_ref,
+                range: &range,
                 spec,
                 view,
                 verdict,
-                &mut stamps_matched,
-            ) {
+                stamps_matched: &mut stamps_matched,
+            }) {
                 if !stamps_matched {
                     all_stamps_current = false;
                     #[cfg(feature = "testing")]
@@ -599,16 +654,16 @@ pub unsafe fn sift_lookup_plan_part(
                 return false;
             }
             if !lctx.is_null() && (*lctx).cert_dirty_ready && (*lctx).cert_route_exact && !pruned {
-                pruned = base_part_pruned(
+                pruned = base_part_pruned(BasePartPrunedArgs {
                     base,
                     spec,
                     source,
-                    &*(ledger),
+                    ledger: &*(ledger),
                     view,
                     lctx,
                     budget,
-                    &mut any_moved,
-                );
+                    any_journal_moved: &mut any_moved,
+                });
                 if pruned {
                     #[cfg(feature = "testing")]
                     if note_stats {
@@ -745,20 +800,20 @@ pub unsafe fn sift_lookup_plan_part(
                     mark_range(dirty_bits, covered, span);
                     bail = stop_on_first_dirty;
                 } else {
-                    bail = plan_payload_range(
-                        &mut *pcache,
-                        range.payload_id,
+                    bail = plan_payload_range(PlanPayloadRangeArgs {
+                        pcache: &mut *pcache,
+                        payload_id: range.payload_id,
                         phys_ng,
                         dlp,
-                        &range,
+                        range: &range,
                         span,
                         cache,
                         budget,
                         stop_on_first_dirty,
                         note_stats,
                         dirty_bits,
-                        &mut *impact,
-                    );
+                        impact: &mut *impact,
+                    });
                 }
             }
             MemoryContextSwitchTo(saved);

@@ -1,10 +1,10 @@
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
 use crate::leaf::pg::{
-    CSiftPlanPartList, CSiftTidIndexEntry, SIFT_PAR_PART_L0_SLAB, cd_patch_iter_empty,
-    cd_patch_next, key_row_present, pdel_may_hit, sift_f2as_pg_cache_stats_pop,
-    sift_f2as_pg_cache_stats_push, sift_f2as_pg_call_gran_sink, sift_f2as_pg_cdi_changes,
-    sift_f2as_pg_cdi_snapshot_map, sift_f2as_pg_col_rel, sift_f2as_pg_dv_granule,
-    sift_f2as_pg_err_raise, sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read,
+    CSiftPlanPartList, CSiftTidIndexEntry, SIFT_PAR_PART_L0_SLAB, SiftF2asPgPrefetchColsArgs,
+    cd_patch_iter_empty, cd_patch_next, key_row_present, pdel_may_hit,
+    sift_f2as_pg_cache_stats_pop, sift_f2as_pg_cache_stats_push, sift_f2as_pg_call_gran_sink,
+    sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_snapshot_map, sift_f2as_pg_col_rel,
+    sift_f2as_pg_dv_granule, sift_f2as_pg_err_raise, sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read,
     sift_f2as_pg_par_ref_unpack, sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux,
     sift_f2as_pg_pin_open, sift_f2as_pg_pin_unhold, sift_f2as_pg_prefetch_cols,
     sift_f2as_pg_stage_plan_init, sift_f2as_pg_vec_cursor_close, sift_r3_pg_mcxt_switch,
@@ -331,7 +331,7 @@ pub(crate) unsafe fn pull_begin_entry(p: *mut c_void, err: *mut SiftErrBuf) {
         return_on_error!(err);
         {
             *pull_field_mut::<*const sift_abi::HostPendingIndex>(p, OFF_PX) = px;
-            *pull_field_mut::<c_int>(p, OFF_ENT) = (ent + 1) as c_int;
+            *pull_field_mut::<c_int>(p, OFF_ENT) = (ent + 1) as i32;
         }
     }
 }
@@ -524,7 +524,7 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
                 let mut all = true;
                 for &g in sift_pg_base::guard::opt_slice(ahead, ahead_n) {
                     let mut ok = false;
-                    let _ = sift_rs_f2_pull_prune_pred_all(prune_ptr, g, k as c_int, &mut ok, err);
+                    let _ = sift_rs_f2_pull_prune_pred_all(prune_ptr, g, k as i32, &mut ok, err);
                     return_on_error!(err, 0);
                     if !ok {
                         all = false;
@@ -565,7 +565,16 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
             }
         }
         let dir = { pull_field::<*const CGranuleDesc>(p, OFF_DIR) };
-        sift_f2as_pg_prefetch_cols(index.cast(), part, dir, spans, ns, want.as_ptr(), true, err)
+        sift_f2as_pg_prefetch_cols(SiftF2asPgPrefetchColsArgs {
+            rel: index.cast(),
+            part,
+            dir,
+            spans,
+            ns,
+            want: want.as_ptr(),
+            want_tids: true,
+            err,
+        })
     }
 }
 /* ---- Pure-Rust col-delta patch application for sink_ext_slice & sink_ext_granule ---- */

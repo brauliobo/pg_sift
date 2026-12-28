@@ -664,17 +664,31 @@ pub(super) fn source_group_path_rs(
     let _ = group::close_source(rel, source);
     res
 }
+pub(crate) struct CompileAggregateRsArgs {
+    pub(crate) root: *mut sift_abi::HostPlannerInfo,
+    pub(crate) input: *mut c_void,
+    pub(crate) output: *mut c_void,
+    pub(crate) index: *mut c_void,
+    pub(crate) input_rel: *mut sift_abi::HostRelOptInfo,
+    pub(crate) table: *mut c_void,
+    pub(crate) extra: *mut c_void,
+    pub(crate) spec: *mut c_void,
+    pub(crate) target_list: *mut c_void,
+    pub(crate) expressions: *mut c_void,
+}
 pub(super) fn compile_aggregate_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    input: *mut c_void,
-    output: *mut c_void,
-    index: *mut c_void,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    table: *mut c_void,
-    extra: *mut c_void,
-    spec: *mut c_void,
-    target_list: *mut c_void,
-    expressions: *mut c_void,
+    CompileAggregateRsArgs {
+        root,
+        input,
+        output,
+        index,
+        input_rel,
+        table,
+        extra,
+        spec,
+        target_list,
+        expressions,
+    }: CompileAggregateRsArgs,
 ) -> Result<bool, SiftError> {
     let group_exprs = group_exprs_of_rs(root)?;
     unsafe { *expressions.cast::<*mut sift_abi::PgList>() = group_exprs.cast() };

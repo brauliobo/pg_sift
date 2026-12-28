@@ -3,6 +3,7 @@ use crate::host::{sift_f2_gbuf_unhold, sift_shm_register_before_exit};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 mod ops;
 use crate::am::vm_clear_orphan::{
     sift_tbl_vm_clear, sift_tbl_vm_clear_ranges, sift_tbl_vm_orphan_note,
@@ -41,7 +42,8 @@ use crate::lock::api::{
     sift_tbl_rowlock_spec_done, sift_tbl_rowlock_staged_flushed, sift_tbl_rowlock_staged_written,
 };
 use crate::lock::row::{
-    sift_tbl_f2_lock_for_modify, sift_tbl_f2_record_delete, sift_tbl_f2_record_update,
+    SiftTblF2LockForModifyArgs, sift_tbl_f2_lock_for_modify, sift_tbl_f2_record_delete,
+    sift_tbl_f2_record_update,
 };
 use crate::lock::tier1::{
     sift_tbl_rowlock_is_escalated, sift_tbl_rowlock_mark_col_delta, sift_tbl_rowlock_set_staged,
@@ -49,7 +51,7 @@ use crate::lock::tier1::{
 };
 use crate::types::{CSiftF2Loc, CSiftF2Store, CStageBy, SIFT_TBL_VM_IDLE_LEASES};
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::agg::SIFT_CELL_STR;
@@ -124,7 +126,7 @@ pub unsafe fn dml_register_tid_cbs() {
     }
 }
 pub unsafe fn sift_tbl_f2_tid_reset(s: *mut c_void) {
-    unsafe { (*tbl_extra(&*s.cast::<CSiftF2Store>())).pool = zeroed() };
+    unsafe { (*tbl_extra(&*s.cast::<CSiftF2Store>())).pool = FromZeros::new_zeroed() };
 }
 fn bi_rbytes(s: &CSiftF2Store) -> u64 {
     let mut ns = 0i32;
@@ -282,7 +284,7 @@ pub unsafe fn bi_bulk_insert_try(
                 host_result!(sift_r3_stage_add_batch(
                     rel,
                     ts,
-                    cnt as c_int,
+                    cnt as i32,
                     b.keys,
                     b.tids,
                     by,
@@ -497,7 +499,7 @@ fn dml_stage_ver(
 ) -> Result<u64, SiftError> {
     let s = unsafe { &*store_p };
     let ncols = s.ncols.max(1) as usize;
-    let mut cells = vec![unsafe { zeroed::<CSiftCell>() }; ncols];
+    let mut cells = vec![<CSiftCell as FromZeros>::new_zeroed(); ncols];
     let mut elems = if s.has_groups {
         vec![ptr::null_mut::<CSiftCell>(); ncols]
     } else {
@@ -553,7 +555,7 @@ fn dml_key_slot(
 ) -> Result<(), SiftError> {
     let s = unsafe { &*store_p };
     let nk = (s.spec.nsort.max(0) as usize).min(SIFT_BOUND_COMPS);
-    let mut cells = vec![unsafe { zeroed::<CSiftCell>() }; s.ncols.max(1) as usize];
+    let mut cells = vec![<CSiftCell as FromZeros>::new_zeroed(); s.ncols.max(1) as usize];
     for k in 0..nk {
         let lf = usize::from(unsafe { *s.spec.sort_cols.add(k) });
         let a = c_int::from(unsafe { *s.leaf_attno.add(lf) });

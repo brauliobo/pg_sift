@@ -677,15 +677,27 @@ pub(crate) unsafe fn upsert_inline(
         ht_upsert_inline_slow(&mut *ht, hash, key, found, out)
     }
 }
+pub(crate) struct UpsertWideArgs<'a0> {
+    pub(crate) ht: *mut CSiftSaltedHT,
+    pub(crate) hash: u64,
+    pub(crate) key: *const u8,
+    pub(crate) len: u32,
+    pub(crate) nulls: u64,
+    pub(crate) lazy: bool,
+    pub(crate) found: *mut bool,
+    pub(crate) out: &'a0 mut *mut CSiftAggSlot64,
+}
 pub(crate) unsafe fn upsert_wide(
-    ht: *mut CSiftSaltedHT,
-    hash: u64,
-    key: *const u8,
-    len: u32,
-    nulls: u64,
-    lazy: bool,
-    found: *mut bool,
-    out: &mut *mut CSiftAggSlot64,
+    UpsertWideArgs {
+        ht,
+        hash,
+        key,
+        len,
+        nulls,
+        lazy,
+        found,
+        out,
+    }: UpsertWideArgs<'_>,
 ) -> Result<(), SiftError> {
     let k = InsertKey::Wide(key, len, ptr::null(), 0, nulls);
     unsafe { ht_probe_insert(&mut *ht, hash, k, lazy, found, out) }

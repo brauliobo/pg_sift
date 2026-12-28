@@ -262,15 +262,27 @@ unsafe fn merge_excl_into(
         sift_rs_f2a_sday_merge(&mut d.days, shape, &src.days, ptr::null(), err)
     }
 }
+pub(crate) struct SiftRsF2aJoinMergeL2SourcesArgs<'a0> {
+    pub(crate) spec: &'a0 crate::cube::abi::SiftScopeBuildSpecC,
+    pub(crate) src: *const SiftJoinSrcC,
+    pub(crate) nsrc: u32,
+    pub(crate) all: *mut SiftScopeCubeAccC,
+    pub(crate) months: *mut SiftScopeMonthTableC,
+    pub(crate) days: *mut SiftScopeDayTableC,
+    pub(crate) excl: *mut *mut SiftKeyExclC,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
-    src: *const SiftJoinSrcC,
-    nsrc: u32,
-    all: *mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
-    excl: *mut *mut SiftKeyExclC,
-    err: *mut SiftErrBuf,
+    SiftRsF2aJoinMergeL2SourcesArgs {
+        spec,
+        src,
+        nsrc,
+        all,
+        months,
+        days,
+        excl,
+        err,
+    }: SiftRsF2aJoinMergeL2SourcesArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_join_coal(4);

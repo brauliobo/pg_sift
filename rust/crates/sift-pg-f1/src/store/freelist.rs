@@ -47,12 +47,10 @@ pub(crate) fn is_space_exclusive() -> bool {
 pub(crate) fn get_space_limit() -> u32 {
     SPACE_LIMIT.load(core::sync::atomic::Ordering::Relaxed)
 }
-#[allow(dead_code)]
 #[inline]
 pub(crate) fn set_space_limit(lim: u32) {
     SPACE_LIMIT.store(lim, core::sync::atomic::Ordering::Relaxed);
 }
-#[allow(dead_code)]
 #[inline]
 pub(crate) fn add_space_written(delta: u64) {
     SPACE_WRITTEN.fetch_add(delta, core::sync::atomic::Ordering::Relaxed);
@@ -105,7 +103,16 @@ pub(crate) fn extend_rel(
     }
     let mut first = INVALID_BLOCK_NUMBER;
     let buf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb| unsafe {
-        sift_f1c_extend_try(index, metabuf, n, ptype, generation, &mut first, output, eb)
+        sift_f1c_extend_try(crate::store::fl::F1cExtendRsArgs {
+            index,
+            metabuf,
+            n,
+            ptype,
+            generation,
+            first_out: &mut first,
+            buf_out: output,
+            err: eb,
+        })
     })?;
     Ok((first, buf))
 }

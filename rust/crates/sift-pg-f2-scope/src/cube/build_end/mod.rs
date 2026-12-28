@@ -55,9 +55,12 @@ use crate::f2::cube::evict::{
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_low_bits};
 use crate::f2::cube::heap::{sift_mheap_free, sift_topk_release};
 use crate::f2::cube::join_coal::{
+    SiftRsF2aJoinCoalFoldMembersArgs, SiftRsF2aL1EncodeFullExArgs,
     sift_rs_f2a_join_coal_fold_members, sift_rs_f2a_l1_encode_full_ex,
 };
-use crate::f2::cube::mpost::{sift_rs_f2a_mpost_close, sift_rs_f2a_mpost_finish_source};
+use crate::f2::cube::mpost::{
+    SiftRsF2aMpostFinishSourceArgs, sift_rs_f2a_mpost_close, sift_rs_f2a_mpost_finish_source,
+};
 use crate::f2::cube::part_contrib::{
     sift_rs_f2a_pcw_close, sift_rs_f2a_pcw_finish, sift_rs_f2a_sbld_pcontrib_fold_key,
     sift_rs_f2a_sbld_pcontrib_prepare,
@@ -75,9 +78,10 @@ use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) const fn ext_top2_key_min(row_count: u64) -> u32 {
     if row_count >= 4096 { 128 } else { 0 }
@@ -99,7 +103,7 @@ fn node_ord(x: &NodeRecC, y: &NodeRecC) -> Ordering {
         .then_with(|| x.first_arrival.cmp(&y.first_arrival))
 }
 #[derive(Copy, Clone)]
-struct EndNode {
+pub(crate) struct EndNode {
     block: SiftScopeSectionC,
     refs: [SiftScopeGranRefC; SIFT_SCOPE_L1_CAP],
     nrefs: u32,
@@ -132,6 +136,7 @@ struct CoalescedRec {
     src: CoalSrcKind,
     pad0: u32,
 }
+sift_pg_base::from_zeros!(CoalescedRec);
 pub unsafe extern "C" fn sift_rs_f2a_sbld_coalesced_cmp(a: *const c_void, b: *const c_void) -> i32 {
     let (x, y) = unsafe { (&*a.cast::<CoalescedRec>(), &*b.cast::<CoalescedRec>()) };
     match x
@@ -199,27 +204,31 @@ unsafe fn raw_node_at(
         sbld_node_at(ev_nodes, idx, out, err)
     }
 }
+pub(crate) struct LoadEndNodeAtArgs<'a0, 'a1> {
+    pub(crate) end: &'a0 mut EndNode,
+    pub(crate) l1_sec: &'a1 SiftScopeSectionC,
+    pub(crate) ev_nodes: *const SiftScopeSectionC,
+    pub(crate) ev_n: u32,
+    pub(crate) final_node: *const NodeRecC,
+    pub(crate) final_blk: *const StringInfoDataC,
+    pub(crate) idx: u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 unsafe fn load_end_node_at(
-    end: &mut EndNode,
-    l1_sec: &SiftScopeSectionC,
-    ev_nodes: *const SiftScopeSectionC,
-    ev_n: u32,
-    final_node: *const NodeRecC,
-    final_blk: *const StringInfoDataC,
-    idx: u32,
-    err: *mut SiftErrBuf,
+    LoadEndNodeAtArgs {
+        end,
+        l1_sec,
+        ev_nodes,
+        ev_n,
+        final_node,
+        final_blk,
+        idx,
+        err,
+    }: LoadEndNodeAtArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let mut node = MaybeUninit::<NodeRecC>::zeroed();
-        crate::try_status!(raw_node_at(
-            ev_nodes,
-            ev_n,
-            final_node,
-            idx,
-            node.assume_init_mut(),
-            err
-        ));
-        let node = node.assume_init();
+        let mut node: NodeRecC = FromZeros::new_zeroed();
+        crate::try_status!(raw_node_at(ev_nodes, ev_n, final_node, idx, &mut node, err));
         if idx == ev_n {
             let fb = &*final_blk;
             end.block = SiftScopeSectionC {
@@ -304,15 +313,27 @@ unsafe fn decode_merge_block_cube(
         st
     }
 }
+pub(crate) struct DecodeEndBlockArgs<'a0, 'a1, 'a2> {
+    pub(crate) sp: &'a0 SiftBuildSpecSnapC,
+    pub(crate) nd: &'a1 SiftScopeL1NodeC,
+    pub(crate) block: &'a2 SiftScopeSectionC,
+    pub(crate) c_all: *mut SiftScopeCubeAccC,
+    pub(crate) c_months: *mut SiftScopeMonthTableC,
+    pub(crate) c_days: *mut SiftScopeDayTableC,
+    pub(crate) c_excl: *mut *mut KeyExclAccC,
+    pub(crate) err: *mut SiftErrBuf,
+}
 unsafe fn decode_end_block(
-    sp: &SiftBuildSpecSnapC,
-    nd: &SiftScopeL1NodeC,
-    block: &SiftScopeSectionC,
-    c_all: *mut SiftScopeCubeAccC,
-    c_months: *mut SiftScopeMonthTableC,
-    c_days: *mut SiftScopeDayTableC,
-    c_excl: *mut *mut KeyExclAccC,
-    err: *mut SiftErrBuf,
+    DecodeEndBlockArgs {
+        sp,
+        nd,
+        block,
+        c_all,
+        c_months,
+        c_days,
+        c_excl,
+        err,
+    }: DecodeEndBlockArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let l1_sh = sbld_l1_shape(sp);
@@ -458,22 +479,21 @@ pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
             (bld_spec(&v), l1_sec)
         };
         for j in 0..n {
-            let mut node = MaybeUninit::<NodeRecC>::zeroed();
-            crate::try_status!(sbld_node_at(nodes, j, node.assume_init_mut(), err));
-            let node = node.assume_init();
+            let mut node: NodeRecC = FromZeros::new_zeroed();
+            crate::try_status!(sbld_node_at(nodes, j, &mut node, err));
             let mut block = crate::f2::cube::empty_section();
             crate::try_status!(end_node_section(l1r, &node, &mut block, err));
             crate::try_status!(sift_host_check_interrupts(err));
-            crate::try_status!(decode_end_block(
-                &sp,
-                &node.d,
-                &block,
-                ptr::null_mut(),
-                &mut (*k).l2_months,
-                &mut (*k).l2_days,
-                &mut (*k).excl,
-                err,
-            ));
+            crate::try_status!(decode_end_block(DecodeEndBlockArgs {
+                sp: &sp,
+                nd: &node.d,
+                block: &block,
+                c_all: ptr::null_mut(),
+                c_months: &mut (*k).l2_months,
+                c_days: &mut (*k).l2_days,
+                c_excl: &mut (*k).excl,
+                err
+            }));
             crate::try_status!(sift_rs_f2a_sbld_time_cut(b, k, false, err));
         }
         (*k).l2_from_l1 = false;

@@ -91,17 +91,30 @@ pub fn spill_rec_hash(rec: &[u8]) -> u64 {
     ])
 }
 
+#[derive(Debug)]
+pub struct SpillHtPeakBytesArgs {
+    pub slot_size: u64,
+    pub capacity: u32,
+    pub count: u32,
+    pub grow_at: u32,
+    pub ext_cap: u32,
+    pub ext_stride: u32,
+    pub arena_cap: u64,
+    pub inline_ext: bool,
+}
 /// Estimates peak memory bytes of a salted hash table including imminent growth.
 #[inline]
 pub fn spill_ht_peak_bytes(
-    slot_size: u64,
-    capacity: u32,
-    count: u32,
-    grow_at: u32,
-    ext_cap: u32,
-    ext_stride: u32,
-    arena_cap: u64,
-    inline_ext: bool,
+    SpillHtPeakBytesArgs {
+        slot_size,
+        capacity,
+        count,
+        grow_at,
+        ext_cap,
+        ext_stride,
+        arena_cap,
+        inline_ext,
+    }: SpillHtPeakBytesArgs,
 ) -> u64 {
     let slot_unit = slot_size + 1;
     let mut bytes =
@@ -115,17 +128,30 @@ pub fn spill_ht_peak_bytes(
     bytes
 }
 
+#[derive(Debug)]
+pub struct SpillOrderKeyCmpArgs<'a0, 'a1, 'a2, 'a3> {
+    pub a_nulls: u64,
+    pub a_key: &'a0 [u8],
+    pub a_kind: u32,
+    pub a_val: &'a1 [u8],
+    pub b_nulls: u64,
+    pub b_key: &'a2 [u8],
+    pub b_kind: u32,
+    pub b_val: &'a3 [u8],
+}
 /// Compares two distinct-spill order keys `(nulls, key, kind, value)`.
 #[inline]
 pub fn spill_order_key_cmp(
-    a_nulls: u64,
-    a_key: &[u8],
-    a_kind: u32,
-    a_val: &[u8],
-    b_nulls: u64,
-    b_key: &[u8],
-    b_kind: u32,
-    b_val: &[u8],
+    SpillOrderKeyCmpArgs {
+        a_nulls,
+        a_key,
+        a_kind,
+        a_val,
+        b_nulls,
+        b_key,
+        b_kind,
+        b_val,
+    }: SpillOrderKeyCmpArgs<'_, '_, '_, '_>,
 ) -> i32 {
     let ord = a_nulls
         .cmp(&b_nulls)

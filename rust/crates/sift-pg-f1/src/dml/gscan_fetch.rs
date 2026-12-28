@@ -122,7 +122,7 @@ fn fetch_scan_rs(
         let valid = sift_rs_f1_fcache_valid(st, dir_ver, tx_xmin, Some(fetch_live_dir_ver), rel);
         if !valid {
             let mut old = [ptr::null_mut::<c_void>(); SIFT_TBL_FETCH_SCANS];
-            let n = sift_rs_f1_fcache_drain_all(st, old.as_mut_ptr(), SIFT_TBL_FETCH_SCANS as c_int)
+            let n = sift_rs_f1_fcache_drain_all(st, old.as_mut_ptr(), SIFT_TBL_FETCH_SCANS as i32)
                 as usize;
             for &g in &old[..n] {
                 fetch_drop_scan_rs(st, g.cast())?;

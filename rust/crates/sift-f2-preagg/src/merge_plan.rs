@@ -61,27 +61,47 @@ pub struct MergeRunRewritePlan {
     pub needs_rewrite: bool,
 }
 
+#[derive(Debug)]
+pub struct EvalMergeRunRewriteArgs {
+    pub rec_flags: u32,
+    pub rec_src_dv_gen: u64,
+    pub rec_src_ndead: u32,
+    pub rec_part_ngranules: u32,
+    pub rec_is_slice: bool,
+    pub payload_id: u64,
+    pub rel_off: u32,
+    pub phys_off: u32,
+    pub span: u32,
+    pub range_len: u32,
+    pub out_gran: u32,
+    pub total_ng: u32,
+    pub write_ceiling: i32,
+    pub needs_remap: bool,
+    pub needs_corr: bool,
+    pub route_changed: bool,
+}
 /// Evaluates whether a contiguous exact run can be carried as a slice or requires
 /// rewrite, returning `None` if an unrewritable `SIFT_DERIVED_GRANULE_PAYLOAD`
 /// record would need rewriting (`sift_merge_build_gran_runs` in `merge_runs.c`).
-#[allow(clippy::too_many_arguments)]
 pub const fn eval_merge_run_rewrite(
-    rec_flags: u32,
-    rec_src_dv_gen: u64,
-    rec_src_ndead: u32,
-    rec_part_ngranules: u32,
-    rec_is_slice: bool,
-    payload_id: u64,
-    rel_off: u32,
-    phys_off: u32,
-    span: u32,
-    range_len: u32,
-    out_gran: u32,
-    total_ng: u32,
-    write_ceiling: i32,
-    needs_remap: bool,
-    needs_corr: bool,
-    route_changed: bool,
+    EvalMergeRunRewriteArgs {
+        rec_flags,
+        rec_src_dv_gen,
+        rec_src_ndead,
+        rec_part_ngranules,
+        rec_is_slice,
+        payload_id,
+        rel_off,
+        phys_off,
+        span,
+        range_len,
+        out_gran,
+        total_ng,
+        write_ceiling,
+        needs_remap,
+        needs_corr,
+        route_changed,
+    }: EvalMergeRunRewriteArgs,
 ) -> Option<MergeRunRewritePlan> {
     let is_subrange = rel_off != 0 || span != range_len;
     let needs_dv_strip =
@@ -324,24 +344,43 @@ pub struct WriteCubePlan {
     pub need_dv_sec: bool,
 }
 
+#[derive(Debug)]
+pub struct ComputeWriteCubePlanArgs {
+    pub granularity: u8,
+    pub link_mode: u8,
+    pub sec_tag: u16,
+    pub has_sec_data: bool,
+    pub partials_tag: u16,
+    pub has_partials_data: bool,
+    pub has_dict_leaves: bool,
+    pub has_local_dicts: bool,
+    pub has_remap: bool,
+    pub has_dv: bool,
+    pub has_lookup: bool,
+    pub record_granule: u32,
+    pub record_flags: u32,
+    pub ng: u32,
+    pub desc_ngranules: u32,
+}
 /// Computes the section & flag plan for `write_cube` (`src/col/f2/preagg/build_index.c`).
-#[allow(clippy::too_many_arguments)]
 pub const fn compute_write_cube_plan(
-    granularity: u8,
-    link_mode: u8,
-    sec_tag: u16,
-    has_sec_data: bool,
-    partials_tag: u16,
-    has_partials_data: bool,
-    has_dict_leaves: bool,
-    has_local_dicts: bool,
-    has_remap: bool,
-    has_dv: bool,
-    has_lookup: bool,
-    record_granule: u32,
-    record_flags: u32,
-    ng: u32,
-    desc_ngranules: u32,
+    ComputeWriteCubePlanArgs {
+        granularity,
+        link_mode,
+        sec_tag,
+        has_sec_data,
+        partials_tag,
+        has_partials_data,
+        has_dict_leaves,
+        has_local_dicts,
+        has_remap,
+        has_dv,
+        has_lookup,
+        record_granule,
+        record_flags,
+        ng,
+        desc_ngranules,
+    }: ComputeWriteCubePlanArgs,
 ) -> WriteCubePlan {
     let by_granule = granularity == SIFT_PREAGG_GRANULE;
     let granule_links = link_mode == SIFT_DERIVED_GRANULE_LINKS;

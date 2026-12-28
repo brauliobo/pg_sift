@@ -110,12 +110,12 @@ pub(crate) unsafe fn colw_alts_try(
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::colw_alts(t.cast_mut().cast(), alt.cast(), npred.cast(), err);
-        cpg_out(call, out, |c| c as i64 as c_int)
+        cpg_out(call, out, |c| c as i64 as i32)
     }
 }
 pub(crate) fn num_class_try(d: usize) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::datum_get_numeric(d as u64) }?;
-    Ok(c as i64 as c_int)
+    Ok(c as i64 as i32)
 }
 pub(crate) fn numeric_wide_key_try(
     scale: c_int,
@@ -132,7 +132,7 @@ pub(crate) fn numeric_wide_key_try(
             (&raw mut lo).cast(),
         )
     }?;
-    Ok((c as i64 as c_int, hi, lo))
+    Ok((c as i64 as i32, hi, lo))
 }
 pub(crate) unsafe fn datum_values_try(
     def: *const SiftColDef,
@@ -248,7 +248,7 @@ pub(crate) unsafe fn unit_net_rows_try(
     unit: *mut SiftColUnitC,
 ) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::col_unit_net_rows(unit.cast()) }?;
-    Ok(c as i64 as c_int)
+    Ok(c as i64 as i32)
 }
 #[inline]
 pub(crate) unsafe fn crun_head_info(r: *const SiftCRunC, nlo: &mut u32, nhi: &mut u32) -> bool {
@@ -300,8 +300,8 @@ pub(crate) unsafe fn index_meta_copy_try(
         let (st, c) = pg::raw::col_index_defs(index.cast(), err);
         if st == SiftStatus::Ok {
             *heapoid = c.0 as u32;
-            *natts = c.1 as c_int;
-            *ncols = c.2 as c_int;
+            *natts = c.1 as i32;
+            *ncols = c.2 as i32;
             *cols = c.3.cast();
             *tupdesc = c.4.cast();
         }
@@ -330,7 +330,7 @@ pub(crate) unsafe fn col_index_meta_try(
     let (st, c) =
         unsafe { pg::raw::col_index_meta(index.cast(), memo.cast(), stats_out.cast(), err) };
     if st == SiftStatus::Ok {
-        *ncols_out = c.0 as c_int;
+        *ncols_out = c.0 as i32;
         *cols_out = c.1.cast();
     }
     st
@@ -376,7 +376,7 @@ pub(crate) unsafe fn srczone_preds_try(
             preds.cast(),
         )
     }?;
-    Ok(c as i64 as c_int)
+    Ok(c as i64 as i32)
 }
 pub(crate) unsafe fn col_unit_split_try(
     cs: *mut crate::abi::src::SiftColSourceC,
@@ -403,7 +403,7 @@ pub(crate) unsafe fn srcfold_bounds_try(
     bound: *mut SiftSrcBoundC,
 ) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::srcfold_range(false, quals.cast_mut(), 0, 0, bound.cast()) }?;
-    Ok(c as i64 as c_int)
+    Ok(c as i64 as i32)
 }
 pub(crate) unsafe fn srcfold_range_try(
     quals: *const c_void,
@@ -420,7 +420,7 @@ pub(crate) unsafe fn srcfold_range_try(
             bd.cast(),
         )
     }?;
-    Ok(c as i64 as c_int)
+    Ok(c as i64 as i32)
 }
 pub(crate) unsafe fn rd_nsb_try(
     rd: *const c_void,

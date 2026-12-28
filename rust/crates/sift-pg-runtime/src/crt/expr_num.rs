@@ -97,8 +97,16 @@ impl CNumHost {
         inner: *mut sift_abi::PgNode,
     ) -> Result<u64, SiftError> {
         let z = pg_make_i64_const(0)?;
-        let none =
-            pg_make_op(0, BOOLOID, nc, z, 0, Some(c"="), INT8OID, INT8OID)? as usize as *mut c_void;
+        let none = pg_make_op(sift_pg_agg_plan::plan::s1::host::PgMakeOpArgs {
+            opno: 0,
+            restype: BOOLOID,
+            l: nc,
+            r: z,
+            collid: 0,
+            name: Some(c"="),
+            lt: INT8OID,
+            rt: INT8OID,
+        })? as usize as *mut c_void;
         let w = case_when(none, wn as usize as *mut c_void)?;
         let wl = executor::list1(w)?;
         let itype = native_ast::expr_type(inner.cast_const())?;
@@ -344,7 +352,16 @@ impl ExprNumHost for CNumHost {
             },
         )?;
         let ca = Self::count_arg_of(a, v, native_ast::copy(rest as *const _)?)?;
-        pg_make_op(0, INT8OID, ac, ca, 0, Some(c"-"), INT8OID, INT8OID)
+        pg_make_op(sift_pg_agg_plan::plan::s1::host::PgMakeOpArgs {
+            opno: 0,
+            restype: INT8OID,
+            l: ac,
+            r: ca,
+            collid: 0,
+            name: Some(c"-"),
+            lt: INT8OID,
+            rt: INT8OID,
+        })
     }
     fn build_sum_coalesce0(&self, a: u64, sum_fn: u32, cv: u64) -> Result<u64, SiftError> {
         let aggtype = (native_ast::agg_info(a as *const _) >> 32) as u32;

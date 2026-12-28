@@ -41,7 +41,7 @@ pub unsafe fn sift_agg_spec_fold_set(spec_raw: *const c_void) -> c_int {
     if nsets < 2 || topk > 0 || !aggs.iter().all(fold_agg_ok) {
         return -1;
     }
-    find_covering_fold_set(masks).map_or(-1, |s| s as c_int)
+    find_covering_fold_set(masks).map_or(-1, |s| s as i32)
 }
 pub unsafe fn sift_rs_group_sets_plan(g_raw: *const c_void, limit_out: &mut u64) -> bool {
     unsafe {
@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_group_sets_parent(
             .collect();
         find_smallest_parent_set(t_mask, &mv, &gv, done_s)
     };
-    best.map_or(-1, |idx| idx as c_int)
+    best.map_or(-1, |idx| idx as i32)
 }
 pub unsafe fn sift_rs_group_sets_pos(
     from_raw: *const c_void,

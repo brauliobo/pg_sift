@@ -129,18 +129,32 @@ pub unsafe fn sift_rs_xtest_item_begin(ptr: *mut XTestEngine, k: i32, stream: i3
         .map(|_| XTestPart { conj: Vec::new() })
         .collect();
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsXtestAddConjArgs {
+    pub ptr: *mut XTestEngine,
+    pub k: i32,
+    pub part_idx: i32,
+    pub vcol: i32,
+    pub kcol: i32,
+    pub op: u32,
+    pub is_text: bool,
+    pub str_val: *const u8,
+    pub str_len: u32,
+    pub i64_val: i64,
+}
 pub unsafe fn sift_rs_xtest_add_conj(
-    ptr: *mut XTestEngine,
-    k: i32,
-    part_idx: i32,
-    vcol: i32,
-    kcol: i32,
-    op: u32,
-    is_text: bool,
-    str_val: *const u8,
-    str_len: u32,
-    i64_val: i64,
+    SiftRsXtestAddConjArgs {
+        ptr,
+        k,
+        part_idx,
+        vcol,
+        kcol,
+        op,
+        is_text,
+        str_val,
+        str_len,
+        i64_val,
+    }: SiftRsXtestAddConjArgs,
 ) {
     unsafe {
         if ptr.is_null() || k < 0 || part_idx < 0 || vcol < 0 {
@@ -254,19 +268,34 @@ fn eval_conj_chunk_ffi(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsXtestEvalItemArgs {
+    pub ptr: *mut XTestEngine,
+    pub k: i32,
+    pub ev: *const CSiftVec,
+    pub nev: i32,
+    pub offsets_in: *const u32,
+    pub n_parents: u32,
+    pub held: *const u64,
+    pub doc_valid: *const u64,
+    pub yes_out: *mut u64,
+    pub known_out: *mut u64,
+    pub elems_tested_out: *mut u64,
+}
 pub unsafe fn sift_rs_xtest_eval_item(
-    ptr: *mut XTestEngine,
-    k: i32,
-    ev: *const CSiftVec,
-    nev: i32,
-    offsets_in: *const u32,
-    n_parents: u32,
-    held: *const u64,
-    doc_valid: *const u64,
-    yes_out: *mut u64,
-    known_out: *mut u64,
-    elems_tested_out: *mut u64,
+    SiftRsXtestEvalItemArgs {
+        ptr,
+        k,
+        ev,
+        nev,
+        offsets_in,
+        n_parents,
+        held,
+        doc_valid,
+        yes_out,
+        known_out,
+        elems_tested_out,
+    }: SiftRsXtestEvalItemArgs,
 ) -> bool {
     unsafe {
         if ptr.is_null()

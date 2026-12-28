@@ -4,7 +4,8 @@ use crate::consts::{FLOAT8OID, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM};
 use crate::group::cmp::CSiftArena;
 use crate::host::{par_rows_array, par_serial, sift_rs_par_affine_holds};
 use crate::par::derive::{
-    CColView, CParLoad, CSiftStrRef, par_fill_int_src, par_fill_str_src, par_str_at,
+    CColView, CParLoad, CSiftStrRef, ParFillIntSrcArgs, par_fill_int_src, par_fill_str_src,
+    par_str_at,
 };
 use crate::par::distinct::CSiftParDistinctBatch;
 use crate::par::group_dict::{DICT_FAST_MAX_N, DictBatchHint, set_dict_batch_hint};
@@ -12,26 +13,38 @@ use crate::par::rows::CSiftParRowsBatch;
 use crate::par::rows::SIFT_PAR_ROWS_MAX_KEYS;
 use crate::par::run::{CParShape, par_fill_count_arg, par_fill_sum_pair, par_load};
 use crate::par::tseries::{CSiftErr, CSiftParGroupBatch};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_agg_exec::par::threads_pack::{
-    pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_rows_i64_key, pack_rows_tids,
-    pack_wide_sum_hi,
+    PackFsumActiveArgs, pack_dist_i64_active, pack_fsum_active, pack_minmax_active,
+    pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi,
 };
 const PAR_SIGN_FLIP: u64 = 1u64 << 63;
 use crate::host::{sift_pin_slot_job, sift_pin_win_slot};
-#[inline]
-unsafe fn load_granule_knulls(
+struct LoadGranuleKnullsArgs<'a0, 'a1> {
     sh: *const CParShape,
     win: *const c_void,
     lo: u32,
     sc: *mut CSiftArena,
     err: *mut CSiftErr,
     want_knulls: bool,
-    ld: &mut CParLoad,
-    kn_out: &mut *mut u64,
+    ld: &'a0 mut CParLoad,
+    kn_out: &'a1 mut *mut u64,
+}
+#[inline]
+unsafe fn load_granule_knulls(
+    LoadGranuleKnullsArgs {
+        sh,
+        win,
+        lo,
+        sc,
+        err,
+        want_knulls,
+        ld,
+        kn_out,
+    }: LoadGranuleKnullsArgs<'_, '_>,
 ) -> Option<u32> {
     unsafe {
         if !par_load(sh, sift_pin_win_slot(win, lo), sc, err, ld) {
@@ -88,24 +101,44 @@ unsafe fn fill_sum_pair_checked(
     let ok = unsafe { par_fill_sum_pair(&shape.sum_src[m], ld, sc, &mut sm, &mut ct, why, err) };
     ok.then_some((sm, ct))
 }
+#[derive(Debug)]
+pub struct SiftRsParGrpFillArgs {
+    pub sp: *const CSiftAggSpec,
+    pub sh: *const CParShape,
+    pub win: *const c_void,
+    pub lo: u32,
+    pub sc: *mut CSiftArena,
+    pub out: *mut CSiftParGroupBatch,
+    pub rows_out: *mut u64,
+    pub err: *mut CSiftErr,
+}
 pub unsafe fn sift_rs_par_grp_fill(
-    sp: *const CSiftAggSpec,
-    sh: *const CParShape,
-    win: *const c_void,
-    lo: u32,
-    sc: *mut CSiftArena,
-    out: *mut CSiftParGroupBatch,
-    rows_out: *mut u64,
-    err: *mut CSiftErr,
+    SiftRsParGrpFillArgs {
+        sp,
+        sh,
+        win,
+        lo,
+        sc,
+        out,
+        rows_out,
+        err,
+    }: SiftRsParGrpFillArgs,
 ) -> bool {
     unsafe {
         let (spec, shape) = (&*sp, &*sh);
         let o = &mut *out;
         let mut ld = CParLoad::default();
         let mut kn = ptr::null_mut();
-        let Some(nact) =
-            load_granule_knulls(sh, win, lo, sc, err, shape.gs.has_knulls, &mut ld, &mut kn)
-        else {
+        let Some(nact) = load_granule_knulls(LoadGranuleKnullsArgs {
+            sh,
+            win,
+            lo,
+            sc,
+            err,
+            want_knulls: shape.gs.has_knulls,
+            ld: &mut ld,
+            kn_out: &mut kn,
+        }) else {
             return false;
         };
         if nact == 0 {
@@ -172,16 +205,16 @@ pub unsafe fn sift_rs_par_grp_fill(
                 if k.is_null() {
                     return false;
                 }
-                if !par_fill_int_src(
-                    ptr::addr_of!(shape.key_src[j]).cast(),
-                    ptr::addr_of!(ld).cast(),
-                    PAR_SIGN_FLIP,
-                    k,
-                    kn,
-                    j as c_int,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                ) {
+                if !par_fill_int_src(ParFillIntSrcArgs {
+                    s_raw: ptr::addr_of!(shape.key_src[j]).cast(),
+                    ld_raw: ptr::addr_of!(ld).cast(),
+                    xor_mask: PAR_SIGN_FLIP,
+                    out: k,
+                    knulls: kn,
+                    kbit: j as i32,
+                    nonnull_cnt: ptr::null_mut(),
+                    saw_null: ptr::null_mut(),
+                }) {
                     return par_serial(err, c"a key with no value".as_ptr());
                 }
                 o.key[j] = k;
@@ -221,16 +254,16 @@ pub unsafe fn sift_rs_par_grp_fill(
                     }
                     o.arg[m + k] = *wslot;
                 }
-                pack_fsum_active(
-                    ld.n,
-                    act_s,
-                    slice::from_raw_parts(cv.isnull.cast::<bool>(), ld.n as usize),
-                    slice::from_raw_parts(cv.f, ld.n as usize),
-                    slice::from_raw_parts_mut(ws[0], nact as usize),
-                    slice::from_raw_parts_mut(ws[1], nact as usize),
-                    slice::from_raw_parts_mut(ws[2], nact as usize),
-                    slice::from_raw_parts_mut(ws[3], nact as usize),
-                );
+                pack_fsum_active(PackFsumActiveArgs {
+                    n: ld.n,
+                    active: act_s,
+                    isnull: slice::from_raw_parts(cv.isnull.cast::<bool>(), ld.n as usize),
+                    fvals: slice::from_raw_parts(cv.f, ld.n as usize),
+                    w0: slice::from_raw_parts_mut(ws[0], nact as usize),
+                    w1: slice::from_raw_parts_mut(ws[1], nact as usize),
+                    w2: slice::from_raw_parts_mut(ws[2], nact as usize),
+                    w3: slice::from_raw_parts_mut(ws[3], nact as usize),
+                });
                 m += 4;
             } else if a.kind == SAGG_SUM || a.kind == SAGG_AVG {
                 let Some((sm, ct)) = fill_sum_pair_checked(
@@ -287,24 +320,44 @@ pub unsafe fn sift_rs_par_grp_fill(
         true
     }
 }
+#[derive(Debug)]
+pub struct SiftRsParDistFillArgs {
+    pub sp: *const CSiftAggSpec,
+    pub sh: *const CParShape,
+    pub win: *const c_void,
+    pub lo: u32,
+    pub sc: *mut CSiftArena,
+    pub b: *mut CSiftParDistinctBatch,
+    pub rows_out: *mut u64,
+    pub err: *mut CSiftErr,
+}
 pub unsafe fn sift_rs_par_dist_fill(
-    sp: *const CSiftAggSpec,
-    sh: *const CParShape,
-    win: *const c_void,
-    lo: u32,
-    sc: *mut CSiftArena,
-    b: *mut CSiftParDistinctBatch,
-    rows_out: *mut u64,
-    err: *mut CSiftErr,
+    SiftRsParDistFillArgs {
+        sp,
+        sh,
+        win,
+        lo,
+        sc,
+        b,
+        rows_out,
+        err,
+    }: SiftRsParDistFillArgs,
 ) -> bool {
     unsafe {
         let (spec, shape) = (&*sp, &*sh);
         let out = &mut *b;
         let mut ld = CParLoad::default();
         let mut kn = ptr::null_mut();
-        let Some(nact) =
-            load_granule_knulls(sh, win, lo, sc, err, shape.dist_knulls, &mut ld, &mut kn)
-        else {
+        let Some(nact) = load_granule_knulls(LoadGranuleKnullsArgs {
+            sh,
+            win,
+            lo,
+            sc,
+            err,
+            want_knulls: shape.dist_knulls,
+            ld: &mut ld,
+            kn_out: &mut kn,
+        }) else {
             return false;
         };
         if nact == 0 {
@@ -330,16 +383,16 @@ pub unsafe fn sift_rs_par_dist_fill(
                 out.kstr = buf.cast();
             } else {
                 let mut sn = false;
-                if !par_fill_int_src(
-                    ptr::addr_of!(shape.key_src[i]).cast(),
-                    ptr::addr_of!(ld).cast(),
-                    0,
-                    buf.cast(),
-                    kn,
-                    i as c_int,
-                    ptr::null_mut(),
-                    &mut sn,
-                ) {
+                if !par_fill_int_src(ParFillIntSrcArgs {
+                    s_raw: ptr::addr_of!(shape.key_src[i]).cast(),
+                    ld_raw: ptr::addr_of!(ld).cast(),
+                    xor_mask: 0,
+                    out: buf.cast(),
+                    knulls: kn,
+                    kbit: i as i32,
+                    nonnull_cnt: ptr::null_mut(),
+                    saw_null: &mut sn,
+                }) {
                     return par_serial(err, c"a timestamp with no field to extract".as_ptr());
                 }
                 if sn && kn.is_null() {

@@ -14,8 +14,8 @@ use crate::plan::join::asof::{
 use crate::plan::join::grace::GraceJoinHandle;
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_rs_star_dim_free_buffers};
 use crate::plan::star::intersect::{
-    CSiftStarIntersectOut, CSiftStarXDimMeta, sift_rs_star_intersect_empty,
-    sift_rs_star_intersect_pushes,
+    CSiftStarIntersectOut, CSiftStarXDimMeta, SiftRsStarIntersectPushesArgs,
+    sift_rs_star_intersect_empty, sift_rs_star_intersect_pushes,
 };
 use crate::plan::star::probe_batch::sift_rs_star_probe;
 use core::ffi::{c_char, c_int, c_void};
@@ -27,6 +27,7 @@ use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 pub const F_ARRAY_LENGTH: u32 = 2176;
 pub const F_CARDINALITY: u32 = 3179;
 pub use crate::abi::consts::INDEX_MAX_KEYS;
@@ -90,15 +91,28 @@ pub unsafe fn spill_rewind(s: *mut c_void, part: u32, err: &mut SiftErrBuf) -> S
     a.value0 = u64::from(part);
     unsafe { a.call(err) }
 }
+#[derive(Debug)]
+pub struct SpillGetArgs<'a0> {
+    pub s: *mut c_void,
+    pub part: u32,
+    pub tag: *mut u64,
+    pub buf: *mut *mut u8,
+    pub cap: *mut u32,
+    pub len: *mut u32,
+    pub got: &'a0 mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn spill_get(
-    s: *mut c_void,
-    part: u32,
-    tag: *mut u64,
-    buf: *mut *mut u8,
-    cap: *mut u32,
-    len: *mut u32,
-    got: &mut bool,
-    err: *mut SiftErrBuf,
+    SpillGetArgs {
+        s,
+        part,
+        tag,
+        buf,
+        cap,
+        len,
+        got,
+        err,
+    }: SpillGetArgs<'_>,
 ) -> SiftStatus {
     let mut a = planner::SpillGet {
         arg0: s,
@@ -400,7 +414,7 @@ pub unsafe fn extract_xdim_meta(
                 meta[d].ktype[k] = xd.ktype[k];
             }
         }
-        ndims as c_int
+        ndims as i32
     }
 }
 pub unsafe fn collect_xdim_meta(
@@ -440,7 +454,6 @@ pub unsafe extern "C" fn sift_star_intersect_empty(in_p: *const CSiftStarInterse
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_star_intersect_pushes(
     in_p: *const CSiftStarIntersectIn,
     src: u32,
@@ -456,20 +469,20 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
         crate::plan::bridge::support::pg_call(|| {
             let (ndims, meta, has_found) = collect_xdim_meta(in_p);
             let mut raw: [CSiftStarIntersectOut; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS] =
-                core::mem::zeroed();
+                FromZeros::new_zeroed();
             let inp = &*in_p;
-            let nraw = sift_rs_star_intersect_pushes(
+            let nraw = sift_rs_star_intersect_pushes(SiftRsStarIntersectPushesArgs {
                 ndims,
-                meta.as_ptr(),
-                inp.dim,
-                inp.have,
-                inp.pushes,
-                has_found.as_ptr(),
-                inp.budget,
+                xdim_ptr: meta.as_ptr(),
+                dim_ptr: inp.dim,
+                have_ptr: inp.have,
+                pushes_ptr: inp.pushes,
+                has_found_ptr: has_found.as_ptr(),
+                budget: inp.budget,
                 src,
                 fit,
-                raw.as_mut_ptr(),
-            );
+                out: raw.as_mut_ptr(),
+            });
             let mut n = 0usize;
             for item in raw.iter().take(nraw.max(0) as usize) {
                 let di = item.dim_idx as usize;
@@ -509,7 +522,7 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                 *push.add(n) = out_p;
                 n += 1;
             }
-            count = n as c_int;
+            count = n as i32;
             Ok(())
         });
         count

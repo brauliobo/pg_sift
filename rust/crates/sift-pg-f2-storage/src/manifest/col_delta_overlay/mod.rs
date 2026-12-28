@@ -320,16 +320,29 @@ pub unsafe fn sift_rs_col_delta_page_cut(
         Ok(())
     }
 }
+pub(super) struct CollectPageInnerArgs<'a0, 'a1, 'a2> {
+    pub(super) c: &'a0 mut CSiftColDeltaCollector,
+    pub(super) buf: &'a1 [u8; BLCKSZ],
+    pub(super) from_used: u32,
+    pub(super) to_used: u32,
+    pub(super) part_gen: u64,
+    pub(super) ngranules: u32,
+    pub(super) granule: u32,
+    pub(super) ops: *const c_void,
+    pub(super) why: &'a2 mut *const c_char,
+}
 pub(super) unsafe fn collect_page_inner(
-    c: &mut CSiftColDeltaCollector,
-    buf: &[u8; BLCKSZ],
-    from_used: u32,
-    to_used: u32,
-    part_gen: u64,
-    ngranules: u32,
-    granule: u32,
-    ops: *const c_void,
-    why: &mut *const c_char,
+    CollectPageInnerArgs {
+        c,
+        buf,
+        from_used,
+        to_used,
+        part_gen,
+        ngranules,
+        granule,
+        ops,
+        why,
+    }: CollectPageInnerArgs<'_, '_, '_>,
 ) -> Result<bool, SiftError> {
     if (page_part_gen_bloom(buf) & cd_part_bit(part_gen)) == 0 {
         return Ok(true);
@@ -360,25 +373,47 @@ pub(super) unsafe fn collect_page_inner(
     }
     Ok(ok)
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsColDeltaCollectPageArgs {
+    pub c: *mut CSiftColDeltaCollector,
+    pub page: *const u8,
+    pub from_used: u32,
+    pub to_used: u32,
+    pub part_gen: u64,
+    pub ngranules: u32,
+    pub granule: u32,
+    pub ops: *const c_void,
+    pub why: *mut *const c_char,
+    pub out_ok: *mut bool,
+}
 pub unsafe fn sift_rs_col_delta_collect_page(
-    c: *mut CSiftColDeltaCollector,
-    page: *const u8,
-    from_used: u32,
-    to_used: u32,
-    part_gen: u64,
-    ngranules: u32,
-    granule: u32,
-    ops: *const c_void,
-    why: *mut *const c_char,
-    out_ok: *mut bool,
+    SiftRsColDeltaCollectPageArgs {
+        c,
+        page,
+        from_used,
+        to_used,
+        part_gen,
+        ngranules,
+        granule,
+        ops,
+        why,
+        out_ok,
+    }: SiftRsColDeltaCollectPageArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let buf = &*page.cast::<[u8; BLCKSZ]>();
         let mut w = ptr::null();
-        let ok = collect_page_inner(
-            &mut *c, buf, from_used, to_used, part_gen, ngranules, granule, ops, &mut w,
-        )?;
+        let ok = collect_page_inner(CollectPageInnerArgs {
+            c: &mut *c,
+            buf,
+            from_used,
+            to_used,
+            part_gen,
+            ngranules,
+            granule,
+            ops,
+            why: &mut w,
+        })?;
         if !ok && !why.is_null() {
             *why = w;
         }

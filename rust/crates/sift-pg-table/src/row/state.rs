@@ -24,18 +24,34 @@ pub const PG_TM_BEING_MODIFIED: c_int = 5;
 const fn xid_is_valid(xid: u32) -> bool {
     xid != 0
 }
+#[derive(Debug)]
+pub struct SiftRsRowStateJudgeArgs<'a0, 'a1, 'a2, 'a3> {
+    pub rs: &'a0 SiftRowStateC,
+    pub cid: u32,
+    pub tid: u64,
+    pub xmin_is_cur: bool,
+    pub xmin_in_prog: bool,
+    pub xmin_committed: bool,
+    pub xmax_is_cur: bool,
+    pub xmax_in_prog: bool,
+    pub out_xmax: &'a1 mut u32,
+    pub out_cmax: &'a2 mut u32,
+    pub out_ctid: &'a3 mut u64,
+}
 pub fn sift_rs_row_state_judge(
-    rs: &SiftRowStateC,
-    cid: u32,
-    tid: u64,
-    xmin_is_cur: bool,
-    xmin_in_prog: bool,
-    xmin_committed: bool,
-    xmax_is_cur: bool,
-    xmax_in_prog: bool,
-    out_xmax: &mut u32,
-    out_cmax: &mut u32,
-    out_ctid: &mut u64,
+    SiftRsRowStateJudgeArgs {
+        rs,
+        cid,
+        tid,
+        xmin_is_cur,
+        xmin_in_prog,
+        xmin_committed,
+        xmax_is_cur,
+        xmax_in_prog,
+        out_xmax,
+        out_cmax,
+        out_ctid,
+    }: SiftRsRowStateJudgeArgs<'_, '_, '_, '_>,
 ) -> c_int {
     let s = *rs;
     if !s.found {
@@ -73,15 +89,28 @@ pub fn sift_rs_row_state_judge(
     *out_ctid = tid;
     PG_TM_DELETED
 }
+#[derive(Debug)]
+pub struct SiftRsRowSysattrFinalizeArgs<'a0> {
+    pub s: &'a0 mut SiftRowStateC,
+    pub held_locker: u32,
+    pub seen_found: bool,
+    pub seen_xid: u32,
+    pub seen_cid: u32,
+    pub newest_found: bool,
+    pub newest_xid: u32,
+    pub newest_cid: u32,
+}
 pub fn sift_rs_row_sysattr_finalize(
-    s: &mut SiftRowStateC,
-    held_locker: u32,
-    seen_found: bool,
-    seen_xid: u32,
-    seen_cid: u32,
-    newest_found: bool,
-    newest_xid: u32,
-    newest_cid: u32,
+    SiftRsRowSysattrFinalizeArgs {
+        s,
+        held_locker,
+        seen_found,
+        seen_xid,
+        seen_cid,
+        newest_found,
+        newest_xid,
+        newest_cid,
+    }: SiftRsRowSysattrFinalizeArgs<'_>,
 ) {
     if seen_found {
         s.xmin = seen_xid;

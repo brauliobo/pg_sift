@@ -1,11 +1,11 @@
 #![cfg(feature = "host-pg")]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE, SIFT_COLS_INT, SIFT_COLT_DATE};
 use sift_f2_agg::pred_ext::iprefix_test;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_table::col::api::SiftColSchema;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
@@ -26,7 +26,9 @@ use sift_pg_f2_agg::preagg::elem_month::{
     sift_agg_preagg_cube_is_month_for_leaf, sift_agg_preagg_date_bounds_month_viable,
     sift_agg_preagg_find_date_span,
 };
-use sift_pg_f2_agg::scan::chunk_filter::{sift_f2_cfilt_apply_res, sift_f2_colview_decoded_bytes};
+use sift_pg_f2_agg::scan::chunk_filter::{
+    SiftF2CfiltApplyResArgs, sift_f2_cfilt_apply_res, sift_f2_colview_decoded_bytes,
+};
 use sift_pg_f2_agg::scan::verdict::{sift_f2_scan_few_rows, sift_f2_scan_rows_to};
 use sift_pg_f2_agg::source::pred::sift_f2_str_cmp;
 use sift_pg_f2_agg::source::pred_ext::{SIFT_LIKE_NO, SIFT_LIKE_YES};
@@ -133,16 +135,16 @@ fn str_cmp_and_bitmap_helpers() {
     let mut decided = false;
     // SAFETY: valid buffers.
     unsafe {
-        assert!(sift_f2_cfilt_apply_res(
-            2,
-            mask.as_mut_ptr(),
-            ptr::null(),
-            false,
-            4,
-            active.as_mut_ptr(),
-            &mut nactive,
-            &mut decided,
-        ));
+        assert!(sift_f2_cfilt_apply_res(SiftF2CfiltApplyResArgs {
+            res: 2,
+            mask: mask.as_mut_ptr(),
+            recheck: ptr::null(),
+            has_recheck: false,
+            nrows: 4,
+            active: active.as_mut_ptr(),
+            nactive: &mut nactive,
+            decided: &mut decided
+        }));
     }
     assert_eq!(nactive, 3);
     assert!(decided);
@@ -226,7 +228,7 @@ fn preagg_cube_calendar_and_zone_bounds() {
     assert_eq!(score, 30);
 
     // SAFETY: the schema and column contain only integers, booleans and nullable pointers.
-    let (mut schema, mut col): (SiftColSchema, SiftColDef) = unsafe { core::mem::zeroed() };
+    let (mut schema, mut col): (SiftColSchema, SiftColDef) = FromZeros::new_zeroed();
     col.parent = -1;
     col.col_type = SIFT_COLT_DATE;
     col.store = SIFT_COLS_INT;

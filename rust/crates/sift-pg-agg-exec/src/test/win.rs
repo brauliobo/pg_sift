@@ -12,9 +12,10 @@ use crate::win::stream_abi::{
     CSiftWinBatch, CSiftWinFuncSpec, CSiftWinStats, CSiftWinVal, CSiftWindowSpec,
 };
 use crate::win::stream_step::{
-    sift_rs_window_create, sift_rs_window_step, sift_window_free, sift_window_stats,
+    SiftRsWindowCreateArgs, sift_rs_window_create, sift_rs_window_step, sift_window_free,
+    sift_window_stats,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_F64, SVEC_I32, SVEC_I64};
@@ -454,7 +455,7 @@ pub fn run_window(
         };
         spec.n_part = 1;
         spec.n_ord = 1;
-        spec.n_funcs = funcs.len() as c_int;
+        spec.n_funcs = funcs.len() as i32;
         spec.funcs = funcs.as_mut_ptr();
         if topk_k > 0 {
             spec.topk.active = true;
@@ -472,18 +473,18 @@ pub fn run_window(
         let cx = pg_cur_mcxt(err)?;
         let max_bytes = (pg_work_mem_kb(err)?.max(64) as u64) * 1024;
         let mut w_ptr = ptr::null_mut();
-        let st = sift_rs_window_create(
-            cx,
-            &spec,
+        let st = sift_rs_window_create(SiftRsWindowCreateArgs {
+            cxt: cx,
+            spec: &spec,
             max_bytes,
-            Some(wsrc_next_cb),
-            Some(wsrc_skip_cb),
-            (&mut *src as *mut WinSrcState).cast(),
-            Some(win_sink_cb),
-            (&mut *emit_ctx as *mut WinEmitCtx).cast(),
-            &mut w_ptr,
+            next: Some(wsrc_next_cb),
+            skip: Some(wsrc_skip_cb),
+            src: (&mut *src as *mut WinSrcState).cast(),
+            emit: Some(win_sink_cb),
+            emit_arg: (&mut *emit_ctx as *mut WinEmitCtx).cast(),
+            out: &mut w_ptr,
             err,
-        );
+        });
         st.into_result()?;
         loop {
             let mut more = false;

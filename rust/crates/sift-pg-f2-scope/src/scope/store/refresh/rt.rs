@@ -34,10 +34,11 @@ use crate::scope::store::scan_rt::sift_f2b_hook_capture_run;
 use crate::scope::store::spill_handoff::CSiftScopePoolBudget;
 use crate::scope::store::types::{
     CGenMap, CManifestRead, CScopeCursor, CScopeInput, CScopeInputPart, CScopeObjectOutput,
-    sift_pg_bridge_coverage, sift_pg_buffile_close, sift_pg_buffile_read_exact,
-    sift_pg_buffile_write, sift_pg_fileset_create_parts, sift_pg_fileset_export_close,
-    sift_pg_fileset_open_parts_rd, sift_pg_gen_map_init, sift_pg_gen_map_put,
-    sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_mem_budget_maint, sift_pg_meta_map,
+    SiftPgBridgeCoverageArgs, sift_pg_bridge_coverage, sift_pg_buffile_close,
+    sift_pg_buffile_read_exact, sift_pg_buffile_write, sift_pg_fileset_create_parts,
+    sift_pg_fileset_export_close, sift_pg_fileset_open_parts_rd, sift_pg_gen_map_init,
+    sift_pg_gen_map_put, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end,
+    sift_pg_mem_budget_maint, sift_pg_meta_map,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -46,6 +47,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 /// Exact C ABI mirror of `SiftScopeBuildSpec` budget fields (offsets 2192..2216).
 #[repr(C)]
 pub(crate) struct BuildSpecBudgetPrefix {
@@ -130,7 +132,7 @@ unsafe fn read_input_part(
                 err,
             ))?;
         }
-        let mut part: CScopeInputPart = core::mem::zeroed();
+        let mut part: CScopeInputPart = FromZeros::new_zeroed();
         crate::check_status(sift_pg_buffile_read_exact(
             *file,
             (&raw mut part).cast(),
@@ -140,15 +142,27 @@ unsafe fn read_input_part(
         Ok(part)
     }
 }
+pub(crate) struct SiftF2bHookInputSliceBudgetRunArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) full: *const c_void,
+    pub(crate) mr: *const c_void,
+    pub(crate) cap: u64,
+    pub(crate) partial_out: &'a0 mut bool,
+    pub(crate) total_out: &'a1 mut u32,
+    pub(crate) out_ptr: &'a2 mut *mut c_void,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
-    rel: *mut HostRel,
-    full: *const c_void,
-    mr: *const c_void,
-    cap: u64,
-    partial_out: &mut bool,
-    total_out: &mut u32,
-    out_ptr: &mut *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftF2bHookInputSliceBudgetRunArgs {
+        rel,
+        full,
+        mr,
+        cap,
+        partial_out,
+        total_out,
+        out_ptr,
+        err,
+    }: SiftF2bHookInputSliceBudgetRunArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut src = full.cast::<CScopeInput>();
@@ -157,7 +171,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
                 Ok(v) => v,
                 Err(st) => return st,
             };
-            let mut tmp: CScopeCursor = core::mem::zeroed();
+            let mut tmp: CScopeCursor = FromZeros::new_zeroed();
             tmp.rel = rel;
             tmp.cx = cx;
             let rs = sift_f2b_hook_capture_run(&raw mut tmp, mr.cast(), 0, err);
@@ -311,7 +325,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
             return rs;
         }
         let mut due = SIFT_SCOPE_FRESH;
-        let mut mr: CManifestRead = core::mem::zeroed();
+        let mut mr: CManifestRead = FromZeros::new_zeroed();
         let mut status = sift_pg_manifest_read_range(rel, &mut mr, err);
         if status == SiftStatus::Ok {
             for s in 0..nscope {
@@ -321,7 +335,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
                 if !sift_f2b_hook_cfg_supported(rel.cast(), store, s) {
                     continue;
                 }
-                let mut m: SiftScopeMetaC = core::mem::zeroed();
+                let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
                 let mut opened = false;
                 status = sift_pg_scope_object_open(
                     rel,
@@ -431,7 +445,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
 ) -> SiftStatus {
     unsafe {
         let (old, mr, d) = (&*old_ptr, &*mr_ptr.cast::<CManifestRead>(), &mut *d_ptr);
-        let mut v3p: CV3DiffPlan = core::mem::zeroed();
+        let mut v3p: CV3DiffPlan = FromZeros::new_zeroed();
         let mut v3f = false;
         crate::try_status!(sift_rs_f2b_v3_plan_diff(
             &*old_ptr,
@@ -605,17 +619,17 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         d.nabsorbing = sort_dedup_u64_in_place(d.absorbing, d.nabsorbing);
         if d.nretired > 0 {
             let mut cov_ok = false;
-            crate::try_status!(sift_pg_bridge_coverage(
-                rel.cast(),
-                d.retired,
-                d.nretired,
-                &live,
-                np_map,
-                &mut covered,
-                &mut bu_rows,
-                &mut cov_ok,
-                err,
-            ));
+            crate::try_status!(sift_pg_bridge_coverage(SiftPgBridgeCoverageArgs {
+                base: rel.cast(),
+                ret: d.retired,
+                nret: d.nretired,
+                live: &live,
+                nm: np_map,
+                cov: &mut covered,
+                ur: &mut bu_rows,
+                ok_out: &mut cov_ok,
+                err
+            }));
             if cov_ok {
                 d.nbridged = d.nretired;
                 for i in 0..(d.nadded as usize) {

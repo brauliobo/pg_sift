@@ -3,7 +3,8 @@ use sift_bm25::bitmap::{
     chunk_decode_array_into, chunk_encode_with_scan, decode_keylist_cstr, encode_blob, sift_tid,
 };
 use sift_bm25::dict::block::{
-    dict_prefix_successor_into, dict_root_range, dict_wildcard_prefix_into, validate_dict_geometry,
+    ValidateDictGeometryArgs, dict_prefix_successor_into, dict_root_range,
+    dict_wildcard_prefix_into, validate_dict_geometry,
 };
 use sift_bm25::estimate_cache::{EstimateCache, EstimateVal};
 use sift_bm25::planner_math::{
@@ -62,10 +63,32 @@ fn bitmap_ffi_wrap_and_keylist_roundtrip() {
 #[test]
 fn dict_block_helpers_geometry_root_successor_wildcard() {
     assert_eq!(
-        validate_dict_geometry(100, 500, 600, 16 * 3, 648, 1, 80, false).unwrap(),
+        validate_dict_geometry(ValidateDictGeometryArgs {
+            dict_off: 100,
+            dict_len: 500,
+            idx_off: 600,
+            idx_len: 16 * 3,
+            root_off: 648,
+            nroot: 1,
+            nterms: 80,
+            fmt64: false
+        })
+        .unwrap(),
         3
     );
-    assert!(validate_dict_geometry(100, 500, 601, 16 * 3, 649, 1, 80, false).is_err());
+    assert!(
+        validate_dict_geometry(ValidateDictGeometryArgs {
+            dict_off: 100,
+            dict_len: 500,
+            idx_off: 601,
+            idx_len: 16 * 3,
+            root_off: 649,
+            nroot: 1,
+            nterms: 80,
+            fmt64: false
+        })
+        .is_err()
+    );
 
     let roots = [10u64, 20, 20, 20, 50];
     assert_eq!(dict_root_range(&roots, 20), (0, 4));

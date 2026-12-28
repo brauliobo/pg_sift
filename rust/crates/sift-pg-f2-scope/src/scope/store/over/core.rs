@@ -40,6 +40,7 @@ pub struct CSiftF2ScopeCell {
     pub tag: u8,
     pub pad: [u8; 2],
 }
+sift_pg_base::from_zeros!(CSiftF2ScopeCell);
 pub use crate::shared::CSiftPendDelIndex;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

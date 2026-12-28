@@ -231,18 +231,32 @@ unsafe extern "C" fn key_route_match_cb(p: *mut CScopePlan, arg: *mut c_void) ->
         ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftAggScopeRouteKeyArgs {
+    pub scope: *const c_void,
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub fact: *mut c_void,
+    pub pairs: *mut c_void,
+    pub ix: *mut c_void,
+    pub fact_att: i16,
+    pub pairs_att: i16,
+    pub ord: *mut c_int,
+    pub keys: *mut *mut c_void,
+    pub summary: *mut u32,
+}
 pub unsafe fn sift_agg_scope_route_key(
-    scope: *const c_void,
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut c_void,
-    pairs: *mut c_void,
-    ix: *mut c_void,
-    fact_att: i16,
-    pairs_att: i16,
-    ord: *mut c_int,
-    keys: *mut *mut c_void,
-    summary: *mut u32,
+    SiftAggScopeRouteKeyArgs {
+        scope,
+        root,
+        fact,
+        pairs,
+        ix,
+        fact_att,
+        pairs_att,
+        ord,
+        keys,
+        summary,
+    }: SiftAggScopeRouteKeyArgs,
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {

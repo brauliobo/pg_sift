@@ -14,11 +14,12 @@ use crate::host::{
     sift_new_relation_format_major, sift_tbl_pop_new_format, sift_tbl_push_new_format,
 };
 use sift_pg_col::am::index_maintenance::{
-    sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try,
-    sift_r3_col_amcanreturn_run_try, sift_r3_col_amcostestimate_run_try,
-    sift_r3_col_aminsert_run_try, sift_r3_col_amvacuumcleanup_run_try,
-    sift_r3_col_default_opclass_present_try, sift_r3_col_ops_buildphasename_try,
-    sift_r3_col_ops_first_build_phase, sift_r3_col_vacuum_stats_try,
+    SiftR3ColAmcostestimateRunTryArgs, sift_r3_col_ambeginscan_run_try,
+    sift_r3_col_ambulkdelete_run_try, sift_r3_col_amcanreturn_run_try,
+    sift_r3_col_amcostestimate_run_try, sift_r3_col_aminsert_run_try,
+    sift_r3_col_amvacuumcleanup_run_try, sift_r3_col_default_opclass_present_try,
+    sift_r3_col_ops_buildphasename_try, sift_r3_col_ops_first_build_phase,
+    sift_r3_col_vacuum_stats_try,
 };
 use sift_pg_col::am::relation_access::{
     sift_r3_col_ambuild_run_try, sift_r3_col_ambuildempty_run_try, sift_r3_col_format1_only_try,
@@ -128,16 +129,30 @@ pub unsafe fn sift_rs_col_route_ambuildempty(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsColRouteAminsertArgs {
+    pub index: *mut HostRel,
+    pub values: *mut c_void,
+    pub isnull: *mut bool,
+    pub heap_tid: *mut c_void,
+    pub heap: *mut HostRel,
+    pub check_unique: c_int,
+    pub index_unchanged: bool,
+    pub index_info: *mut c_void,
+    pub out_inserted: *mut bool,
+}
 pub unsafe fn sift_rs_col_route_aminsert(
-    index: *mut HostRel,
-    values: *mut c_void,
-    isnull: *mut bool,
-    heap_tid: *mut c_void,
-    heap: *mut HostRel,
-    check_unique: c_int,
-    index_unchanged: bool,
-    index_info: *mut c_void,
-    out_inserted: *mut bool,
+    SiftRsColRouteAminsertArgs {
+        index,
+        values,
+        isnull,
+        heap_tid,
+        heap,
+        check_unique,
+        index_unchanged,
+        index_info,
+        out_inserted,
+    }: SiftRsColRouteAminsertArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut skip = false;
@@ -205,20 +220,34 @@ pub unsafe fn sift_rs_col_route_amvacuumcleanup(
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftRsColRouteAmcostestimateArgs {
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub path: *mut c_void,
+    pub loop_count: f64,
+    pub startup: *mut f64,
+    pub total: *mut f64,
+    pub selectivity: *mut f64,
+    pub correlation: *mut f64,
+    pub pages: *mut f64,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_col_route_amcostestimate(
-    root: *mut sift_abi::HostPlannerInfo,
-    path: *mut c_void,
-    loop_count: f64,
-    startup: *mut f64,
-    total: *mut f64,
-    selectivity: *mut f64,
-    correlation: *mut f64,
-    pages: *mut f64,
-    err: *mut SiftErrBuf,
+    SiftRsColRouteAmcostestimateArgs {
+        root,
+        path,
+        loop_count,
+        startup,
+        total,
+        selectivity,
+        correlation,
+        pages,
+        err,
+    }: SiftRsColRouteAmcostestimateArgs,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
-            sift_r3_col_amcostestimate_run_try(
+            sift_r3_col_amcostestimate_run_try(SiftR3ColAmcostestimateRunTryArgs {
                 root,
                 path,
                 loop_count,
@@ -227,8 +256,8 @@ pub unsafe fn sift_rs_col_route_amcostestimate(
                 selectivity,
                 correlation,
                 pages,
-                eb,
-            )
+                err: eb,
+            })
         })
     }
 }
@@ -285,7 +314,7 @@ pub unsafe fn sift_rs_col_route_amcanreturn(
     }
 }
 pub extern "C" fn sift_rs_col_translatestrategy(strategy: u16) -> c_int {
-    translate_strategy(strategy) as c_int
+    translate_strategy(strategy) as i32
 }
 pub extern "C" fn sift_rs_col_translatecmptype(cmptype: c_int) -> u16 {
     let ct = match cmptype {

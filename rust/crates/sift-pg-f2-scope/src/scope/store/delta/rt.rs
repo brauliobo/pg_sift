@@ -10,11 +10,13 @@ pub(crate) use crate::pg::externs::sift_host_pg_mcxt_reset;
 use crate::scope::store::caches::CGonePartsKey;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_cache_create_cx, sift_pg_call_added_cube, sift_pg_f2_key_set_bounds,
-    sift_pg_f2_key_set_in, sift_pg_f2_rel_key_info, sift_pg_mcxt_of,
-    sift_pg_over_cached_slab_cells, sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store,
-    sift_pg_over_pairs_get, sift_pg_over_slot_part, sift_pg_probe_env,
-    sift_pg_probe_register_syscache, sift_pg_rowbuf_copy_cells, sift_pg_tid_hash_find_batch,
+    SiftPgF2KeySetBoundsArgs, SiftPgF2KeySetInArgs, SiftPgOverCachedSlabCellsArgs,
+    SiftPgOverLiveCubeLookupArgs, SiftPgTidHashFindBatchArgs, sift_pg_cache_create_cx,
+    sift_pg_call_added_cube, sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in,
+    sift_pg_f2_rel_key_info, sift_pg_mcxt_of, sift_pg_over_cached_slab_cells,
+    sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store, sift_pg_over_pairs_get,
+    sift_pg_over_slot_part, sift_pg_probe_env, sift_pg_probe_register_syscache,
+    sift_pg_rowbuf_copy_cells, sift_pg_tid_hash_find_batch,
 };
 use crate::scope::store::pg_leaf::{
     sift_pg_mcxt_switch, sift_pg_part_section, sift_pg_rel_locator_hash,
@@ -368,16 +370,29 @@ pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
         *ng_out = s.ng;
     }
 }
+pub(crate) struct SiftF2bHookTidResolveArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    pub(crate) s_ptr: *mut c_void,
+    pub(crate) miss: *const u64,
+    pub(crate) nmiss: u32,
+    pub(crate) hits_tid_out: &'a0 mut *mut u64,
+    pub(crate) hits_gran_out: &'a1 mut *mut u32,
+    pub(crate) nhits_out: &'a2 mut u32,
+    pub(crate) ok_out: &'a3 mut bool,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut c_void,
-    miss: *const u64,
-    nmiss: u32,
-    hits_tid_out: &mut *mut u64,
-    hits_gran_out: &mut *mut u32,
-    nhits_out: &mut u32,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2bHookTidResolveArgs {
+        p_ptr,
+        s_ptr,
+        miss,
+        nmiss,
+        hits_tid_out,
+        hits_gran_out,
+        nhits_out,
+        ok_out,
+        err,
+    }: SiftF2bHookTidResolveArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -392,17 +407,17 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
         {
             return SiftStatus::Ok;
         }
-        let st = sift_pg_tid_hash_find_batch(
-            p.rel,
+        let st = sift_pg_tid_hash_find_batch(SiftPgTidHashFindBatchArgs {
+            rel: p.rel,
             part,
-            s.d.nrows,
+            nrows: s.d.nrows,
             miss,
             nmiss,
-            hits_tid_out,
-            hits_gran_out,
-            nhits_out,
+            ht_out: hits_tid_out,
+            hg_out: hits_gran_out,
+            n_out: nhits_out,
             err,
-        );
+        });
         if st == SiftStatus::Ok {
             *ok_out = true;
         }

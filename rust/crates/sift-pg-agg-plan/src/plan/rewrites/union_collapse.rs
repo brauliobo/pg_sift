@@ -125,16 +125,16 @@ impl UnionCollapseHost for PlIrHost {
         let qu = q.raw.cast::<c_void>();
         let setops = read::query_set_operations(qu).cast::<c_void>();
         let mut refs = ptr::null_mut::<c_void>();
-        if !collect_union_arms_impl(
-            qu,
-            setops,
-            true,
-            true,
-            nrtes,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut refs,
-        )? {
+        if !collect_union_arms_impl(crate::plan::bridge::ast_helpers::CollectUnionArmsImplArgs {
+            sq: qu,
+            node: setops,
+            want_all: true,
+            rej_sb: true,
+            max_arms: nrtes,
+            arm_ok_fn: ptr::null_mut(),
+            arm_ok_arg: ptr::null_mut(),
+            refs: &mut refs,
+        })? {
             return Ok(Vec::new());
         }
         let rtable = read::query_rtable(qu).cast::<c_void>();
@@ -546,7 +546,6 @@ impl UnionCollapseHost for PlIrHost {
         list_free(plist.raw.cast())?;
         Ok((raw, arm0_raises, day_shift))
     }
-    #[allow(clippy::too_many_arguments)]
     fn emit_collapsed_body(
         &mut self,
         q: PgPtr,
@@ -566,21 +565,23 @@ impl UnionCollapseHost for PlIrHost {
         has_sublinks: bool,
     ) -> Result<PgPtr, SiftError> {
         emit_collapsed_body_impl(
-            q,
-            setop,
-            arms,
-            arm_quals,
-            arm_rhs,
-            branches,
-            mode,
-            key,
-            common_quals,
-            quiet_indices,
-            guard_indices,
-            has_raising,
-            raising_idx,
-            col_strategies,
-            has_sublinks,
+            crate::plan::rewrites::union_emit::EmitCollapsedBodyImplArgs {
+                q,
+                setop,
+                arms,
+                arm_quals,
+                arm_rhs,
+                branches,
+                mode,
+                key,
+                common_quals,
+                quiet_indices,
+                guard_indices,
+                has_raising,
+                raising_idx,
+                col_strategies,
+                has_sublinks,
+            },
         )
     }
     fn set_cte_query(&mut self, cte: PgPtr, body: PgPtr) {

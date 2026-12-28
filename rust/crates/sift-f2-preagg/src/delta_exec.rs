@@ -320,20 +320,35 @@ fn flush_sub_facts(
     true
 }
 
-#[allow(clippy::too_many_arguments)]
-fn subtract_entry(
-    cd: &PreaggCubeDesc,
-    cell: &mut PreaggCell,
+struct SubtractEntryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    cd: &'a0 PreaggCubeDesc,
+    cell: &'a1 mut PreaggCell,
     cidx: usize,
-    rv: &DeltaRowVals<'_>,
-    reads: &SubtractReads,
-    emeas: &[bool; SIFT_PREAGG_MAX_MEAS],
+    rv: &'a2 DeltaRowVals<'a3>,
+    reads: &'a4 SubtractReads,
+    emeas: &'a5 [bool; SIFT_PREAGG_MAX_MEAS],
     edist: [bool; SIFT_PREAGG_MAX_DIST],
     eenum: bool,
-    dw: &mut HashMap<(usize, usize), Vec<i64>>,
-    sf: Option<&mut SubFactAcc>,
+    dw: &'a6 mut HashMap<(usize, usize), Vec<i64>>,
+    sf: Option<&'a7 mut SubFactAcc>,
     r_i: usize,
     e_i: usize,
+}
+fn subtract_entry(
+    SubtractEntryArgs {
+        cd,
+        cell,
+        cidx,
+        rv,
+        reads,
+        emeas,
+        edist,
+        eenum,
+        dw,
+        sf,
+        r_i,
+        e_i,
+    }: SubtractEntryArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if cell.hdr.row_count == 0 {
         return false;
@@ -473,7 +488,6 @@ fn subtract_entry(
 
 /// Executes full in-memory row subtraction on decoded `PreaggCell`s
 /// (`sift_preagg_v2_subtract` in `src/col/f2/preagg/delta.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn subtract_granule_cells<F>(
     cd: &PreaggCubeDesc,
     cells: &mut [PreaggCell],
@@ -509,20 +523,20 @@ where
             let di = [i; SIFT_PREAGG_MAX_DIMS];
             let k = row_key(cd, rv, &di, 0)?;
             let &cidx = index.get(&k)?;
-            if !subtract_entry(
+            if !subtract_entry(SubtractEntryArgs {
                 cd,
-                &mut cells[cidx],
+                cell: &mut cells[cidx],
                 cidx,
                 rv,
                 reads,
                 emeas,
                 edist,
                 eenum,
-                &mut dw,
-                None,
-                i,
-                i,
-            ) {
+                dw: &mut dw,
+                sf: None,
+                r_i: i,
+                e_i: i,
+            }) {
                 return None;
             }
             continue;
@@ -568,20 +582,20 @@ where
                 } else {
                     None
                 };
-                if !subtract_entry(
+                if !subtract_entry(SubtractEntryArgs {
                     cd,
-                    &mut cells[cidx],
+                    cell: &mut cells[cidx],
                     cidx,
                     rv,
                     reads,
                     emeas,
                     edist,
                     eenum,
-                    &mut dw,
+                    dw: &mut dw,
                     sf,
-                    i,
+                    r_i: i,
                     e_i,
-                ) {
+                }) {
                     return None;
                 }
                 e_i += 1;

@@ -7,11 +7,12 @@ use crate::amscan::{
     tid_to_key_d,
 };
 use crate::scan::gorder::{
-    sift_col_gorder_compact, sift_col_gorder_cuts, sift_col_gorder_groups,
-    sift_rs_col_gorder_clean, sift_rs_col_gorder_exact, sift_rs_col_gorder_head,
-    sift_rs_col_gorder_info, sift_rs_col_gorder_open, sift_rs_col_gorder_range,
-    sift_rs_col_gorder_seek, sift_rs_col_gorder_str, sift_rs_col_gorder_strrank,
-    sift_rs_col_gorder_values,
+    SiftRsColGorderOpenArgs, SiftRsColGorderRangeArgs, SiftRsColGorderSeekArgs,
+    SiftRsColGorderStrrankArgs, SiftRsColGorderValuesArgs, sift_col_gorder_compact,
+    sift_col_gorder_cuts, sift_col_gorder_groups, sift_rs_col_gorder_clean,
+    sift_rs_col_gorder_exact, sift_rs_col_gorder_head, sift_rs_col_gorder_info,
+    sift_rs_col_gorder_open, sift_rs_col_gorder_range, sift_rs_col_gorder_seek,
+    sift_rs_col_gorder_str, sift_rs_col_gorder_strrank, sift_rs_col_gorder_values,
 };
 use crate::scan::{
     SIFT_CGORD_ROWS, SiftCGOrdWantC, alloc_in_try, check_status, chunk_mcxt, palloc_try, pfree_try,
@@ -22,6 +23,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 const GORD_HEAD_MIN: u32 = 32;
 const GBUF_KEEP: usize = 64;
 static GBUF_CX: AtomicPtr<HostMemCtx> = AtomicPtr::new(ptr::null_mut());
@@ -372,18 +374,18 @@ unsafe fn cur_window(
         (*c).vs = if has_lo && !((*c).lazy && (*g).desc) {
             let mut out = 0u32;
             let keep = if (*g).desc { ptr::null_mut() } else { (*c).buf };
-            check_status(sift_rs_col_gorder_seek(
-                (*g).src,
-                (*c).src,
-                (*g).leaf,
-                (*c).rvs,
-                (*c).rve,
-                (*b).lo,
-                false,
+            check_status(sift_rs_col_gorder_seek(SiftRsColGorderSeekArgs {
+                src: (*g).src,
+                i: (*c).src,
+                col: (*g).leaf,
+                vs: (*c).rvs,
+                ve: (*c).rve,
+                key: (*b).lo,
+                after: false,
                 keep,
-                &mut out,
+                out: &mut out,
                 err,
-            ))?;
+            }))?;
             out
         } else {
             (*c).rvs
@@ -391,18 +393,18 @@ unsafe fn cur_window(
         (*c).ve = if has_hi && !((*c).lazy && !(*g).desc) {
             let mut out = 0u32;
             let keep = if (*g).desc { (*c).buf } else { ptr::null_mut() };
-            check_status(sift_rs_col_gorder_seek(
-                (*g).src,
-                (*c).src,
-                (*g).leaf,
-                (*c).rvs,
-                (*c).rve,
-                (*b).hi,
-                true,
+            check_status(sift_rs_col_gorder_seek(SiftRsColGorderSeekArgs {
+                src: (*g).src,
+                i: (*c).src,
+                col: (*g).leaf,
+                vs: (*c).rvs,
+                ve: (*c).rve,
+                key: (*b).hi,
+                after: true,
                 keep,
-                &mut out,
+                out: &mut out,
                 err,
-            ))?;
+            }))?;
             out
         } else {
             (*c).rve
@@ -418,7 +420,7 @@ unsafe fn gord_in_window(
     unsafe {
         let idx = if (*g).desc { (*g).nin - 1 - j } else { j } as usize;
         let v = *(*g).in_arr.add(idx);
-        let mut b = core::mem::zeroed::<SiftOrdBoundC>();
+        let mut b = <SiftOrdBoundC as FromZeros>::new_zeroed();
         b.has_lo = true;
         b.has_hi = true;
         b.lo = v;
@@ -445,18 +447,31 @@ unsafe fn gord_in_advance(g: *mut SiftOrdMergeC, err: &mut SiftErrBuf) -> Result
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct OrdmOpenFromImplArgs {
+    pub(crate) prev: *mut SiftOrdMergeC,
+    pub(crate) src: *mut crate::abi::src::SiftColSourceC,
+    pub(crate) leaf: c_int,
+    pub(crate) rows: c_int,
+    pub(crate) desc: bool,
+    pub(crate) nulls_first: bool,
+    pub(crate) collid: u32,
+    pub(crate) b: *const SiftOrdBoundC,
+    pub(crate) cxt: *mut HostMemCtx,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn ordm_open_from_impl(
-    prev: *mut SiftOrdMergeC,
-    src: *mut crate::abi::src::SiftColSourceC,
-    leaf: c_int,
-    rows: c_int,
-    desc: bool,
-    nulls_first: bool,
-    collid: u32,
-    b: *const SiftOrdBoundC,
-    cxt: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    OrdmOpenFromImplArgs {
+        prev,
+        src,
+        leaf,
+        rows,
+        desc,
+        nulls_first,
+        collid,
+        b,
+        cxt,
+        err,
+    }: OrdmOpenFromImplArgs,
 ) -> Result<*mut SiftOrdMergeC, SiftStatus> {
     unsafe {
         let want = SiftCGOrdWantC {
@@ -471,27 +486,27 @@ pub(crate) unsafe fn ordm_open_from_impl(
             pad_25: [0; 7],
         };
         let (mut grouped, mut n) = (-1, -1);
-        check_status(sift_rs_col_gorder_open(
+        check_status(sift_rs_col_gorder_open(SiftRsColGorderOpenArgs {
             src,
-            leaf,
+            col: leaf,
             rows,
-            if !b.is_null() { (*b).npin } else { 0 },
-            if !b.is_null() {
+            npin: if !b.is_null() { (*b).npin } else { 0 },
+            pinleaf: if !b.is_null() {
                 (*b).pinleaf.as_ptr()
             } else {
                 ptr::null()
             },
-            if !b.is_null() {
+            pinval: if !b.is_null() {
                 (*b).pinval.as_ptr()
             } else {
                 ptr::null()
             },
-            &mut grouped,
+            grouped: &mut grouped,
             collid,
-            &want,
-            &mut n,
-            &mut *err,
-        ))?;
+            want: &want,
+            out: &mut n,
+            err: &mut *err,
+        }))?;
         if n < 0 {
             return Ok(ptr::null_mut());
         }
@@ -550,16 +565,16 @@ pub(crate) unsafe fn ordm_open_from_impl(
             }
             (*c).ends = sift_col_gorder_cuts(src, i, leaf, &mut (*c).cuts);
             (*g).ends |= (*c).ends;
-            check_status(sift_rs_col_gorder_range(
+            check_status(sift_rs_col_gorder_range(SiftRsColGorderRangeArgs {
                 src,
                 i,
-                leaf,
-                &mut (*c).rvs,
-                &mut (*c).rve,
-                &mut (*c).ns,
-                &mut (*c).ne,
-                &mut *err,
-            ))?;
+                col: leaf,
+                vs: &mut (*c).rvs,
+                ve: &mut (*c).rve,
+                ns: &mut (*c).ns,
+                ne: &mut (*c).ne,
+                err: &mut *err,
+            }))?;
             if (*g).bounded && collid != 0 {
                 let (rvs, rve, cbuf) = ((*c).rvs, (*c).rve, (*c).buf);
                 let seek_rank = |has: bool,
@@ -573,13 +588,29 @@ pub(crate) unsafe fn ordm_open_from_impl(
                         return Ok(default_pos);
                     }
                     let mut r = 0u32;
-                    check_status(sift_rs_col_gorder_strrank(
-                        src, i, leaf, s_ptr, s_len, excl, &mut r, &mut *err,
-                    ))?;
+                    check_status(sift_rs_col_gorder_strrank(SiftRsColGorderStrrankArgs {
+                        src,
+                        i,
+                        col: leaf,
+                        s: s_ptr,
+                        len: s_len,
+                        after: excl,
+                        out: &mut r,
+                        err: &mut *err,
+                    }))?;
                     let mut out = 0u32;
-                    check_status(sift_rs_col_gorder_seek(
-                        src, i, leaf, rvs, rve, r as i64, false, buf_use, &mut out, &mut *err,
-                    ))?;
+                    check_status(sift_rs_col_gorder_seek(SiftRsColGorderSeekArgs {
+                        src,
+                        i,
+                        col: leaf,
+                        vs: rvs,
+                        ve: rve,
+                        key: r as i64,
+                        after: false,
+                        keep: buf_use,
+                        out: &mut out,
+                        err: &mut *err,
+                    }))?;
                     Ok(out)
                 };
                 (*c).vs = seek_rank(

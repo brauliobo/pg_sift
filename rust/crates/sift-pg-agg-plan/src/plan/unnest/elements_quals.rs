@@ -31,6 +31,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
 use sift_pg_agg_abi::core_filter_eval::CSiftClause;
+use sift_pg_base::zero::FromZeros;
 fn text_compares_bytes(n: *const c_void, coll: u32) -> Result<bool, SiftError> {
     if agg_class_of_oid(expr_type(n)?) != SAGG_C_TEXT {
         Ok(true)
@@ -329,18 +330,31 @@ unsafe fn elem_pg_step(p: *mut c_void, clause: *mut c_void) -> Result<*mut c_voi
         }
     }
 }
+#[derive(Debug)]
+pub struct UnnestElemClauseExecInnerArgs<'a0> {
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub quals: *const c_void,
+    pub params: *mut c_void,
+    pub estate: *mut sift_abi::PgExecutorState,
+    pub allow_unbound: bool,
+    pub out: *mut CSiftClause,
+    pub col: *mut c_int,
+    pub nvec: &'a0 mut c_int,
+}
 pub unsafe fn unnest_elem_clause_exec_inner(
-    cx: *mut sift_abi::HostMemCtx,
-    quals: *const c_void,
-    params: *mut c_void,
-    estate: *mut sift_abi::PgExecutorState,
-    allow_unbound: bool,
-    out: *mut CSiftClause,
-    col: *mut c_int,
-    nvec: &mut c_int,
+    UnnestElemClauseExecInnerArgs {
+        cx,
+        quals,
+        params,
+        estate,
+        allow_unbound,
+        out,
+        col,
+        nvec,
+    }: UnnestElemClauseExecInnerArgs<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut tmp = core::mem::MaybeUninit::<CSiftAggSpec>::zeroed().assume_init();
+        let mut tmp = <CSiftAggSpec as FromZeros>::new_zeroed();
         let mut r = requests::TupleExec::default();
         r.i32s[0] = 1;
         r.i32s[1] = i32::from(allow_unbound);
@@ -370,20 +384,20 @@ unsafe fn elem_native_step(
         if q.is_null() {
             return Ok(ptr::null_mut());
         }
-        let mut compiled = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
+        let mut compiled = <CSiftClause as FromZeros>::new_zeroed();
         let mut col = [0; SIFT_AGG_MAX_FCOLS];
         let mut nvec = 0;
         let cx = mcxt_current()?;
-        if !unnest_elem_clause_exec_inner(
+        if !unnest_elem_clause_exec_inner(UnnestElemClauseExecInnerArgs {
             cx,
-            list_make1(q)?,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            false,
-            &mut compiled,
-            col.as_mut_ptr(),
-            &mut nvec,
-        )? {
+            quals: list_make1(q)?,
+            params: ptr::null_mut(),
+            estate: ptr::null_mut(),
+            allow_unbound: false,
+            out: &mut compiled,
+            col: col.as_mut_ptr(),
+            nvec: &mut nvec,
+        })? {
             return Ok(ptr::null_mut());
         }
         for i in 0..nvec as usize {

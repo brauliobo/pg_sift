@@ -51,20 +51,34 @@ pub const fn is_int_key_oid(typid: u32) -> bool {
     matches!(typid, 20 | 21 | 23)
 }
 
+#[derive(Debug)]
+pub struct FoundShapeEligibleArgs {
+    pub mode: u32,
+    pub nkeys: i32,
+    pub null_safe: u32,
+    pub fsrc0: u32,
+    pub kx0: i32,
+    pub kres0: i32,
+    pub kvarno0: u32,
+    pub has_on_quals: bool,
+    pub ftype0: u32,
+    pub ktype0: u32,
+}
 /// Checks whether a star-join dimension shape qualifies for connected-index found-flag proofs.
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub const fn found_shape_eligible(
-    mode: u32,
-    nkeys: i32,
-    null_safe: u32,
-    fsrc0: u32,
-    kx0: i32,
-    kres0: i32,
-    kvarno0: u32,
-    has_on_quals: bool,
-    ftype0: u32,
-    ktype0: u32,
+    FoundShapeEligibleArgs {
+        mode,
+        nkeys,
+        null_safe,
+        fsrc0,
+        kx0,
+        kres0,
+        kvarno0,
+        has_on_quals,
+        ftype0,
+        ktype0,
+    }: FoundShapeEligibleArgs,
 ) -> bool {
     // SAGG_J_INNER_EQUI=1, SAGG_J_SEMI_EQUI=3, SAGG_J_ANTI_EQUI=4; SAGG_SRC_ATTR=0
     let mode_ok = matches!(mode, 1 | 3 | 4);

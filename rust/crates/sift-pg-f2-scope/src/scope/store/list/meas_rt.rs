@@ -18,7 +18,7 @@ use crate::scope::store::list::meas_exec::{
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::sift_pg_w4_cursor_part;
-use crate::scope::store::pg::sift_pg_w4_granule_elems;
+use crate::scope::store::pg::{SiftPgW4GranuleElemsArgs, sift_pg_w4_granule_elems};
 pub(crate) use crate::scope::store::pg::{
     sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact, sift_pg_w4_slot_exc,
 };
@@ -416,17 +416,17 @@ unsafe extern "C" fn list_scan_part_cb(
                 for off in 0..ng {
                     let old_cx = sift_pg_mcxt_switch(cx);
                     let (mut cells, mut n) = (ptr::null_mut::<CSiftStrCell>(), 0u32);
-                    let rs = sift_pg_w4_granule_elems(
-                        p.rel,
+                    let rs = sift_pg_w4_granule_elems(SiftPgW4GranuleElemsArgs {
+                        rel: p.rel,
                         part,
-                        pf + off,
-                        want.as_ptr(),
-                        pphys,
-                        ephys,
-                        &mut cells,
-                        &mut n,
-                        &mut *err,
-                    );
+                        g: pf + off,
+                        want: want.as_ptr(),
+                        parent: pphys,
+                        child: ephys,
+                        out: &mut cells,
+                        n_out: &mut n,
+                        err: &mut *err,
+                    });
                     if rs == SiftStatus::Ok {
                         for cell in opt_slice(cells, n as usize) {
                             if !cell.isnull {

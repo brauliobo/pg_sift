@@ -689,20 +689,35 @@ pub fn sort_terms(inv_terms: &[InvTerm], tbytes: &[u8], out: &mut [SortTerm]) {
     });
 }
 
+#[derive(Debug)]
+pub struct ReadTermChunkArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
+    pub blocks: &'a0 [&'a1 [u8]],
+    pub docs: &'a2 [u64],
+    pub fdl: &'a3 [u16],
+    pub nf: usize,
+    pub first_byte: u8,
+    pub cursor: &'a4 mut InvTermCursor,
+    pub keys_out: &'a5 mut [u64],
+    pub tf_out: &'a6 mut [u8],
+    pub dl_out: &'a7 mut [u16],
+    pub pos_out: &'a8 mut Vec<u8>,
+    pub plen_out: &'a9 mut [u32],
+}
 /// Decodes up to `INV_CHUNK` postings of a term for `sift_inv_write_tracked`.
-#[allow(clippy::too_many_arguments)]
 pub fn read_term_chunk(
-    blocks: &[&[u8]],
-    docs: &[u64],
-    fdl: &[u16],
-    nf: usize,
-    first_byte: u8,
-    cursor: &mut InvTermCursor,
-    keys_out: &mut [u64],
-    tf_out: &mut [u8],
-    dl_out: &mut [u16],
-    pos_out: &mut Vec<u8>,
-    plen_out: &mut [u32],
+    ReadTermChunkArgs {
+        blocks,
+        docs,
+        fdl,
+        nf,
+        first_byte,
+        cursor,
+        keys_out,
+        tf_out,
+        dl_out,
+        pos_out,
+        plen_out,
+    }: ReadTermChunkArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> usize {
     let n = (cursor.left as usize)
         .min(INV_CHUNK)
@@ -725,22 +740,38 @@ pub fn read_term_chunk(
     n
 }
 
+#[derive(Debug)]
+pub struct EncodeSpillDocsChunkArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub docs: &'a0 [u64],
+    pub start_doc: usize,
+    pub max_docs: usize,
+    pub prev_key: &'a1 mut u64,
+    pub positions: bool,
+    pub nf: usize,
+    pub attr_layout: u16,
+    pub fdl: &'a2 [u16],
+    pub attrs: &'a3 [i64],
+    pub nulls: &'a4 [u8],
+    pub sum_fdl: &'a5 mut [u64],
+    pub out: &'a6 mut Vec<u8>,
+}
 /// Encodes up to `max_docs` documents starting at `start_doc` into `out`.
 /// When `start_doc == 0`, writes the 4-varint run header first.
-#[allow(clippy::too_many_arguments)]
 pub fn encode_spill_docs_chunk(
-    docs: &[u64],
-    start_doc: usize,
-    max_docs: usize,
-    prev_key: &mut u64,
-    positions: bool,
-    nf: usize,
-    attr_layout: u16,
-    fdl: &[u16],
-    attrs: &[i64],
-    nulls: &[u8],
-    sum_fdl: &mut [u64],
-    out: &mut Vec<u8>,
+    EncodeSpillDocsChunkArgs {
+        docs,
+        start_doc,
+        max_docs,
+        prev_key,
+        positions,
+        nf,
+        attr_layout,
+        fdl,
+        attrs,
+        nulls,
+        sum_fdl,
+        out,
+    }: EncodeSpillDocsChunkArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> usize {
     out.clear();
     let ndocs = docs.len();
@@ -787,18 +818,32 @@ pub(crate) fn encode_spill_term_header(term: &[u8], df: u32, haspos: bool, out: 
     put_varint(out, u64::from(haspos));
 }
 
+#[derive(Debug)]
+pub struct EncodeSpillTermChunkArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub blocks: &'a0 [&'a1 [u8]],
+    pub docs: &'a2 [u64],
+    pub fdl: &'a3 [u16],
+    pub nf: usize,
+    pub first_byte: u8,
+    pub cursor: &'a4 mut InvTermCursor,
+    pub prev_key: &'a5 mut u64,
+    pub max_postings: usize,
+    pub out: &'a6 mut Vec<u8>,
+}
 /// Encodes up to `max_postings` postings of a term into `out` for run spilling,
 /// updating `prev_key` and returning `(encoded_count, pos_bytes_written)`.
 pub fn encode_spill_term_chunk(
-    blocks: &[&[u8]],
-    docs: &[u64],
-    fdl: &[u16],
-    nf: usize,
-    first_byte: u8,
-    cursor: &mut InvTermCursor,
-    prev_key: &mut u64,
-    max_postings: usize,
-    out: &mut Vec<u8>,
+    EncodeSpillTermChunkArgs {
+        blocks,
+        docs,
+        fdl,
+        nf,
+        first_byte,
+        cursor,
+        prev_key,
+        max_postings,
+        out,
+    }: EncodeSpillTermChunkArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> (usize, u64) {
     out.clear();
     let n = (cursor.left as usize).min(max_postings);
@@ -894,26 +939,45 @@ pub(crate) const fn doc_bytes(nf: i32, attr_layout: u16) -> usize {
     8 + (nf as usize) * 2 + if attr_layout != 0 { 1 + nattrs * 8 } else { 0 }
 }
 
+pub(crate) struct IsFullArgs {
+    pub(crate) build_limit: usize,
+    pub(crate) fill: usize,
+    pub(crate) ndocs: u32,
+    pub(crate) maxdocs: u32,
+    pub(crate) dbytes: usize,
+    pub(crate) nterms: u32,
+    pub(crate) maxterms: u32,
+    pub(crate) mask: u32,
+    pub(crate) tlen: usize,
+    pub(crate) tcap: usize,
+    pub(crate) nblocks: u64,
+    pub(crate) pool_room: u32,
+    pub(crate) pool_max: u32,
+    pub(crate) run_docs_limit: u32,
+    pub(crate) term_full: bool,
+    pub(crate) dict_max: u64,
+}
 /// Evaluates `inv_full` condition.
 #[must_use]
-#[allow(clippy::too_many_arguments)]
 pub(crate) const fn is_full(
-    build_limit: usize,
-    fill: usize,
-    ndocs: u32,
-    maxdocs: u32,
-    dbytes: usize,
-    nterms: u32,
-    maxterms: u32,
-    mask: u32,
-    tlen: usize,
-    tcap: usize,
-    nblocks: u64,
-    pool_room: u32,
-    pool_max: u32,
-    run_docs_limit: u32,
-    term_full: bool,
-    dict_max: u64,
+    IsFullArgs {
+        build_limit,
+        fill,
+        ndocs,
+        maxdocs,
+        dbytes,
+        nterms,
+        maxterms,
+        mask,
+        tlen,
+        tcap,
+        nblocks,
+        pool_room,
+        pool_max,
+        run_docs_limit,
+        term_full,
+        dict_max,
+    }: IsFullArgs,
 ) -> bool {
     let mem = (maxdocs as usize) * dbytes
         + (maxterms as usize) * core::mem::size_of::<InvTerm>()

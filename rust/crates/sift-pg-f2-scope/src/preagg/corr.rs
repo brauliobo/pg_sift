@@ -10,8 +10,8 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_preagg::corr_apply::{
-    ContribPatchPart, CorrFilter, CorrRecord, apply_corrections_section, patch_contrib_sections,
-    synopsis_cube_wire_size,
+    ApplyCorrectionsSectionArgs, ContribPatchPart, CorrFilter, CorrRecord,
+    apply_corrections_section, patch_contrib_sections, synopsis_cube_wire_size,
 };
 use sift_f2_preagg::delta::subtract_cell;
 use sift_f2_preagg::merge::merge_cell;
@@ -99,6 +99,7 @@ pub struct SiftPreaggCostSynopsisHdrC {
     pub fm_ncond_preds: u16,
     pub fm_flags: u32,
 }
+sift_pg_base::from_zeros!(SiftPreaggCostSynopsisHdrC);
 const _: () = assert!(size_of::<SiftPreaggCostSynopsisHdrC>() == 104);
 use crate::f2::consts::{SIFT_PSYN_HAS_FAMILY_META, SIFT_PSYN_IS_GLOBAL};
 /// C-ABI mirror of `SiftPreaggCostSynopsisCube` in `src/col/f2/journal.h` (64 bytes).
@@ -126,6 +127,7 @@ pub struct SiftPreaggCostSynopsisC {
     pub hdr: SiftPreaggCostSynopsisHdrC,
     pub cube: [SiftPreaggCostSynopsisCubeC; SIFT_PREAGG_MAX_CUBES],
 }
+sift_pg_base::from_zeros!(SiftPreaggCostSynopsisC);
 unsafe fn extract_dict_enc_tables<'a>(
     dicts: *const *const SiftDictEnc,
     ncols: usize,
@@ -203,21 +205,37 @@ fn copy_vec_to_host(bytes: &[u8]) -> *mut c_void {
         p.cast::<c_void>()
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftPreaggApplyCorrectionsArgs<'a0, 'a1> {
+    pub(crate) _index: *mut c_void,
+    pub(crate) spec: *const c_void,
+    pub(crate) pa_data: *const c_void,
+    pub(crate) pa_len: u64,
+    pub(crate) dicts: *const *const SiftDictEnc,
+    pub(crate) ncols: c_int,
+    pub(crate) ngranules: u32,
+    pub(crate) by_granule: bool,
+    pub(crate) corrs: *const CSiftTransformPreaggCorrs,
+    pub(crate) filters: *const SiftPreaggCorrFilterC,
+    pub(crate) nfilters: c_int,
+    pub(crate) out_data: &'a0 mut *mut c_void,
+    pub(crate) out_len: &'a1 mut u64,
+}
 pub(crate) unsafe fn sift_preagg_apply_corrections(
-    _index: *mut c_void,
-    spec: *const c_void,
-    pa_data: *const c_void,
-    pa_len: u64,
-    dicts: *const *const SiftDictEnc,
-    ncols: c_int,
-    ngranules: u32,
-    by_granule: bool,
-    corrs: *const CSiftTransformPreaggCorrs,
-    filters: *const SiftPreaggCorrFilterC,
-    nfilters: c_int,
-    out_data: &mut *mut c_void,
-    out_len: &mut u64,
+    SiftPreaggApplyCorrectionsArgs {
+        _index,
+        spec,
+        pa_data,
+        pa_len,
+        dicts,
+        ncols,
+        ngranules,
+        by_granule,
+        corrs,
+        filters,
+        nfilters,
+        out_data,
+        out_len,
+    }: SiftPreaggApplyCorrectionsArgs<'_, '_>,
 ) -> bool {
     unsafe {
         let group_leaf: c_int = {
@@ -236,45 +254,56 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
         }
         let mut ok = false;
         pg_global::result(|| {
-            sift_rs_preagg_apply_corrections(
-                opt_slice(pa_data.cast::<u8>(), pa_len as usize),
+            sift_rs_preagg_apply_corrections(SiftRsPreaggApplyCorrectionsArgs {
+                pa_data: opt_slice(pa_data.cast::<u8>(), pa_len as usize),
                 group_leaf,
                 dicts,
                 ncols,
                 ngranules,
                 by_granule,
-                opt_slice(
+                corrs: opt_slice(
                     cr.corrs.cast::<SiftTransformCorrectionC>(),
                     cr.ncorrs as usize,
                 ),
-                opt_slice(cr.payload, cr.payload_bytes as usize),
-                opt_slice(filters, nfilters.max(0) as usize),
+                payload: opt_slice(cr.payload, cr.payload_bytes as usize),
+                filters: opt_slice(filters, nfilters.max(0) as usize),
                 out_data,
                 out_len,
-                &mut ok,
-            )
+                out_ok: &mut ok,
+            })
         });
         ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsPreaggApplyCorrectionsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) pa_data: &'a0 [u8],
+    pub(crate) group_leaf: c_int,
+    pub(crate) dicts: *const *const SiftDictEnc,
+    pub(crate) ncols: c_int,
+    pub(crate) ngranules: u32,
+    pub(crate) by_granule: bool,
+    pub(crate) corrs: &'a1 [SiftTransformCorrectionC],
+    pub(crate) payload: &'a2 [u8],
+    pub(crate) filters: &'a3 [SiftPreaggCorrFilterC],
+    pub(crate) out_data: &'a4 mut *mut c_void,
+    pub(crate) out_len: &'a5 mut u64,
+    pub(crate) out_ok: &'a6 mut bool,
+}
 pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
-    pa_data: &[u8],
-
-    group_leaf: c_int,
-    dicts: *const *const SiftDictEnc,
-    ncols: c_int,
-    ngranules: u32,
-    by_granule: bool,
-    corrs: &[SiftTransformCorrectionC],
-
-    payload: &[u8],
-
-    filters: &[SiftPreaggCorrFilterC],
-
-    out_data: &mut *mut c_void,
-    out_len: &mut u64,
-    out_ok: &mut bool,
+    SiftRsPreaggApplyCorrectionsArgs {
+        pa_data,
+        group_leaf,
+        dicts,
+        ncols,
+        ngranules,
+        by_granule,
+        corrs,
+        payload,
+        filters,
+        out_data,
+        out_len,
+        out_ok,
+    }: SiftRsPreaggApplyCorrectionsArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (pa_sl, corr_sl, pay_sl, flt_sl, od, ol, ok_p) = (
@@ -292,17 +321,17 @@ pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
         let safe_dicts = extract_dict_enc_tables(dicts, ncols.max(0) as usize);
         let safe_corrs: Vec<CorrRecord> = corr_sl.iter().map(CorrRecord::from).collect();
         let safe_filters: Vec<CorrFilter> = flt_sl.iter().map(CorrFilter::from).collect();
-        if let Some(sec) = apply_corrections_section(
-            pa_sl,
+        if let Some(sec) = apply_corrections_section(ApplyCorrectionsSectionArgs {
+            pa_data: pa_sl,
             group_leaf,
-            &safe_dicts,
+            dicts: &safe_dicts,
             ngranules,
             by_granule,
-            &safe_corrs,
-            pay_sl,
-            &safe_filters,
-            format_24_ext_write_allowed(),
-        ) {
+            corrs: &safe_corrs,
+            payload: pay_sl,
+            filters: &safe_filters,
+            allow_seek: format_24_ext_write_allowed(),
+        }) {
             let p = copy_vec_to_host(&sec);
             if !p.is_null() {
                 *od = p;

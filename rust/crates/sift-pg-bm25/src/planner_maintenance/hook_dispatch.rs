@@ -104,7 +104,7 @@ fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources
             }
             let cheap = ri.cheapest;
             if check_ops && !cheap.is_null() && sift_agg_path_has_sift_op(rt, cheap) {
-                op_rels = bms_add_member(op_rels, i as c_int);
+                op_rels = bms_add_member(op_rels, i as i32);
             }
         }
         let _ = pg_mcxt_switch(old);
@@ -153,7 +153,7 @@ pub(super) fn release_block(buffer: i64) -> Result<u64, SiftError> {
 
 pub(super) fn sort_put(sort: *mut c_void, data: *mut c_void, size: u64) -> Result<(), SiftError> {
     let (sort, raw, len) = (sort, data.cast::<u8>(), size as usize);
-    host_status!(bm25a_extract_tsort_bytea_put_try, sort, raw, len)
+    unsafe { host_status!(bm25a_extract_tsort_bytea_put_try, sort, raw, len) }
 }
 
 pub(super) fn report_exhaustion(
@@ -168,7 +168,7 @@ pub(super) fn report_exhaustion(
         let lim = host::queue_limits(index, queue);
         if i64::from(nsegs) > lim.entries {
             let irred = if !queue.is_null() {
-                lim.irreducible as c_int
+                lim.irreducible as i32
             } else {
                 crate::caches_api::sift_merge_irreducible(snapshot, bytes)
             };
@@ -190,7 +190,7 @@ pub(super) fn index_correlation(
         let mut corr = 0.0f64;
         if ii_info.am == 403 && inf.key != 0 {
             let tup = SearchSysCache3(
-                host::correlation(core::ptr::null_mut()).cache as c_int,
+                host::correlation(core::ptr::null_mut()).cache as i32,
                 inf.oid as usize,
                 (inf.key as i16) as u16 as usize,
                 0,
@@ -392,7 +392,7 @@ pub(super) fn launch_ranges(
 ) -> Result<LaunchRanges, SiftError> {
     let mut result: LaunchRanges = Default::default();
     pg_try(|| unsafe {
-        let (nlive, ncuts, nw) = (live as c_int, count as c_int, workers as c_int);
+        let (nlive, ncuts, nw) = (live as i32, count as i32, workers as i32);
         let _ = GetCurrentTransactionId();
         PushActiveSnapshot(GetTransactionSnapshot());
         let ldr = sift_par_enter(false);

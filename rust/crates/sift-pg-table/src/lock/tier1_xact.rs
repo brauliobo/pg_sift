@@ -44,7 +44,7 @@ pub unsafe fn sweep_all(
     if rows.is_null() {
         return;
     }
-    for si in 0..(SIFT_ROWLOCK_PARTITIONS as c_int) {
+    for si in 0..(SIFT_ROWLOCK_PARTITIONS as i32) {
         unsafe {
             if sift_r3_t1_stripe_empty(rows, si) {
                 continue;
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
                 let touched = sift_touched_count() > 0 || sift_rowlock_spill_has_runs();
                 let xmin = sift_r3_t1_xact_xmin();
                 if sift_rowlock_area_mapped() {
-                    for si in 0..(SIFT_ROWLOCK_PARTITIONS as c_int) {
+                    for si in 0..(SIFT_ROWLOCK_PARTITIONS as i32) {
                         let kept = sift_rowlock_kept_at_end(rows, si, touched, xmin);
                         if kept == 0 {
                             continue;

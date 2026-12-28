@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod keys;
 use crate::guard;
@@ -31,7 +32,6 @@ use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, measure_of};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
@@ -375,17 +375,17 @@ fn lc_prepare_schema(p: *mut CScopePlan) -> Result<Option<i32>, SiftError> {
             return Ok(None);
         }
         let (mut col, mut path, mut rtf) = (0i32, 0u64, ptr::null_mut::<c_void>());
-        if !fn_rel_path(
-            pl.root,
-            pl.lc_rel,
+        if !fn_rel_path(crate::plan::scope::lookup_map::map_each::FnRelPathArgs {
+            root: pl.root,
+            rel: pl.lc_rel,
             p,
-            false,
-            true,
-            Some(&mut col),
-            None,
-            Some(&mut path),
-            Some(&mut rtf),
-        )? {
+            allow_join: false,
+            want_recordset: true,
+            col_out: Some(&mut col),
+            is_text_out: None,
+            path_out: Some(&mut path),
+            rtf_out: Some(&mut rtf),
+        })? {
             return Ok(None);
         }
         let Some(wp) = expected_path(p, col, path, "[]")? else {
@@ -458,17 +458,17 @@ fn lc_ext(
         match op {
             100 => {
                 out[0] = u64::from(if c == 0 {
-                    fn_rel_path(
-                        a.cast(),
-                        u2p(b),
-                        ptr::null(),
-                        false,
-                        true,
-                        None,
-                        None,
-                        None,
-                        None,
-                    )?
+                    fn_rel_path(crate::plan::scope::lookup_map::map_each::FnRelPathArgs {
+                        root: a.cast(),
+                        rel: u2p(b),
+                        p: ptr::null(),
+                        allow_join: false,
+                        want_recordset: true,
+                        col_out: None,
+                        is_text_out: None,
+                        path_out: None,
+                        rtf_out: None,
+                    })?
                 } else {
                     let rels = (*tc.unwrap().semi).rels;
                     fn_rel_isolated(a.cast(), u2p(b), (rels) as usize as u64)?
@@ -659,7 +659,7 @@ pub fn list_cube_agg(
     };
     let restype = nodes::aggref_args_fields(written)?.2 as u32;
     unsafe {
-        let mut call: CSiftAggCall = MaybeUninit::zeroed().assume_init();
+        let mut call: CSiftAggCall = FromZeros::new_zeroed();
         call.kind = kind as u32;
         call.arg = plain_agg_col(att, typ, 0);
         call.restype = restype;
@@ -676,16 +676,18 @@ pub fn list_cube_finalize(p: *mut CScopePlan) -> Result<bool, SiftError> {
         }
         let whole = sift_agg_scope_windows_whole_units(p);
         Ok(lc_finalize_flags_ok(
-            pl.spec.has_dim_usage,
-            pl.spec.by_member,
-            pl.has_distinct_agg,
-            pl.spec.nlookups,
-            pl.spec.nbin_bands,
-            pl.spec.nperiods,
-            pl.spec.nkey_rel_groups,
-            pl.spec.month_shifted,
-            pl.spec.map_each,
-            whole,
+            sift_vec::scope_plan::cube_dim_engine::LcFinalizeFlagsOkArgs {
+                has_dim_usage: pl.spec.has_dim_usage,
+                by_member: pl.spec.by_member,
+                has_distinct_agg: pl.has_distinct_agg,
+                nlookups: pl.spec.nlookups,
+                nbin_bands: pl.spec.nbin_bands,
+                nperiods: pl.spec.nperiods,
+                nkey_rel_groups: pl.spec.nkey_rel_groups,
+                month_shifted: pl.spec.month_shifted,
+                map_each: pl.spec.map_each,
+                windows_whole: whole,
+            },
         ))
     }
 }

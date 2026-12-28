@@ -85,7 +85,7 @@ fn err_buf_uninit_header_initializes_header_and_sentinels() {
 
 #[test]
 fn err_buf_utf8_truncation_is_clean() {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let repeated = "é".repeat(300); // 600 bytes, 2 bytes per char
     eb.set(SiftStatus::ErrLimit, &repeated, "detail", "hint");
     assert_eq!(eb.status, SiftStatus::ErrLimit as u32);

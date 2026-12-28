@@ -16,6 +16,7 @@ pub struct CSiftHybridBatch {
     pub cols: *const c_void,
     pub sel: *const CSiftGranuleSel,
 }
+sift_pg_base::from_zeros!(CSiftHybridBatch);
 pub type SiftHybridSink = unsafe extern "C" fn(*mut c_void, *const CSiftHybridBatch);
 pub type SiftHybridHeapCheck = unsafe extern "C" fn(*mut c_void, u64, bool) -> bool;
 pub type SiftHybridBatchCheck =

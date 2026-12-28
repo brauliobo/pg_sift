@@ -1,5 +1,6 @@
 use crate::am::opts::sift_tbl_f2_load_options;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 pub mod am;
 pub mod aux;
 pub mod cache;
@@ -46,6 +47,7 @@ pub struct CSiftTblTidPool {
     pub next_off: u16,
     pub _pad: u16,
 }
+sift_pg_base::from_zeros!(CSiftTblTidPool);
 const _: () = assert!(core::mem::size_of::<CSiftTblTidPool>() == 40);
 /// Prefix mirror of `SiftTblF2Extra` (`src/col/ffi.h`).
 #[repr(C)]
@@ -126,9 +128,10 @@ pub struct CSiftF2PgIo {
     pub b1: bool,
     pub b2: bool,
 }
+sift_pg_base::from_zeros!(CSiftF2PgIo);
 impl Default for CSiftF2PgIo {
     fn default() -> Self {
-        unsafe { core::mem::zeroed() }
+        FromZeros::new_zeroed()
     }
 }
 pub(crate) fn check_interrupts() -> Result<(), SiftError> {
@@ -160,23 +163,36 @@ pub fn def_att_info(rel: *mut HostRel, att: c_int) -> Result<(u64, *const c_char
     let mut flags = 0u64;
     let nm: *const c_char =
         sift_pg_base::guard::host_out(core::ptr::null::<c_char>(), |output, eb| unsafe {
-            sift_f2_pg_def_pth_op_try(
-                2,
+            sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+                op: 2,
                 rel,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                att,
-                0,
-                core::ptr::from_mut(output).cast(),
-                core::ptr::null_mut(),
-                &mut flags,
-                core::ptr::null_mut(),
-                eb,
-            )
+                p0: core::ptr::null_mut(),
+                p1: core::ptr::null_mut(),
+                a: att,
+                b: 0,
+                out0: core::ptr::from_mut(output).cast(),
+                out1: core::ptr::null_mut(),
+                out_u64: &mut flags,
+                out_b: core::ptr::null_mut(),
+                err: eb,
+            })
         })?;
     Ok((flags, nm))
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct VmCallU64BArgs {
+    pub p0: *mut c_void,
+    pub p1: *mut c_void,
+    pub cp0: *const c_void,
+    pub cp1: *const c_void,
+}
+impl VmCallU64BArgs {
+    #[inline(always)]
+    pub fn new(p0: *mut c_void, p1: *mut c_void, cp0: *const c_void, cp1: *const c_void) -> Self {
+        Self { p0, p1, cp0, cp1 }
+    }
+}
+
 pub fn vm_call_u64_b(
     rel: *mut HostRel,
     op: c_int,
@@ -184,10 +200,7 @@ pub fn vm_call_u64_b(
     b: u64,
     u0: u32,
     u1: u32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    cp0: *const c_void,
-    cp1: *const c_void,
+    VmCallU64BArgs { p0, p1, cp0, cp1 }: VmCallU64BArgs,
 ) -> Result<(u64, bool), SiftError> {
     let mut out_u64 = 0u64;
     let out_b = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
@@ -198,13 +211,15 @@ pub fn vm_call_u64_b(
             b,
             u0,
             u1,
-            p0,
-            p1,
-            cp0,
-            cp1,
-            &mut out_u64,
-            output,
-            eb,
+            SiftF2PgVmOpTryArgs {
+                p0,
+                p1,
+                cp0,
+                cp1,
+                out_u64: &mut out_u64,
+                out_b: output,
+                err: eb,
+            },
         )
     })?;
     Ok((out_u64, out_b))
@@ -256,15 +271,28 @@ pub unsafe fn col_delta_part_map_ref(map: *mut c_void) -> *mut c_void {
     }
     map
 }
+#[derive(Debug)]
+pub struct CdCbBoolTryArgs<'a0> {
+    pub a: u32,
+    pub fn_ptr: *mut c_void,
+    pub ctx: *mut c_void,
+    pub cp0: *const c_void,
+    pub b: u32,
+    pub c: u32,
+    pub out: *mut bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn cd_cb_bool_try(
-    a: u32,
-    fn_ptr: *mut c_void,
-    ctx: *mut c_void,
-    cp0: *const c_void,
-    b: u32,
-    c: u32,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
+    CdCbBoolTryArgs {
+        a,
+        fn_ptr,
+        ctx,
+        cp0,
+        b,
+        c,
+        out,
+        err,
+    }: CdCbBoolTryArgs<'_>,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
         a,
@@ -536,7 +564,51 @@ pub unsafe fn sift_f2_pg_pd_lock_page_try(
     }
     st
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2PgVmOpTryArgs<'a0> {
+    pub p0: *mut c_void,
+    pub p1: *mut c_void,
+    pub cp0: *const c_void,
+    pub cp1: *const c_void,
+    pub out_u64: *mut u64,
+    pub out_b: *mut bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
+impl<'a0> SiftF2PgVmOpTryArgs<'a0> {
+    #[inline(always)]
+    pub fn for_out_b(out_b: *mut bool, err: &'a0 mut SiftErrBuf) -> Self {
+        Self {
+            p0: core::ptr::null_mut(),
+            p1: core::ptr::null_mut(),
+            cp0: core::ptr::null(),
+            cp1: core::ptr::null(),
+            out_u64: core::ptr::null_mut(),
+            out_b,
+            err,
+        }
+    }
+    #[inline(always)]
+    pub fn new(
+        p0: *mut c_void,
+        p1: *mut c_void,
+        cp0: *const c_void,
+        cp1: *const c_void,
+        out_u64: *mut u64,
+        out_b: *mut bool,
+        err: &'a0 mut SiftErrBuf,
+    ) -> Self {
+        Self {
+            p0,
+            p1,
+            cp0,
+            cp1,
+            out_u64,
+            out_b,
+            err,
+        }
+    }
+}
+
 pub unsafe fn sift_f2_pg_vm_op_try(
     rel: *mut HostRel,
     op: c_int,
@@ -544,13 +616,15 @@ pub unsafe fn sift_f2_pg_vm_op_try(
     b: u64,
     u0: u32,
     u1: u32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    cp0: *const c_void,
-    cp1: *const c_void,
-    out_u64: *mut u64,
-    out_b: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2PgVmOpTryArgs {
+        p0,
+        p1,
+        cp0,
+        cp1,
+        out_u64,
+        out_b,
+        err,
+    }: SiftF2PgVmOpTryArgs<'_>,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
         p0: rel.cast(),
@@ -605,19 +679,34 @@ pub unsafe fn sift_f2_pg_upg_op_try(
         st
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2PgDefPthOpTryArgs<'a0> {
+    pub op: c_int,
+    pub rel: *mut HostRel,
+    pub p0: *mut c_void,
+    pub p1: *mut c_void,
+    pub a: c_int,
+    pub b: c_int,
+    pub out0: *mut c_void,
+    pub out1: *mut c_void,
+    pub out_u64: *mut u64,
+    pub out_b: *mut bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2_pg_def_pth_op_try(
-    op: c_int,
-    rel: *mut HostRel,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    a: c_int,
-    b: c_int,
-    out0: *mut c_void,
-    out1: *mut c_void,
-    out_u64: *mut u64,
-    out_b: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2PgDefPthOpTryArgs {
+        op,
+        rel,
+        p0,
+        p1,
+        a,
+        b,
+        out0,
+        out1,
+        out_u64,
+        out_b,
+        err,
+    }: SiftF2PgDefPthOpTryArgs<'_>,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
         p0: rel.cast(),

@@ -32,16 +32,16 @@ pub use sift_pg_agg_exec::inset::{
 };
 pub use sift_pg_agg_exec::kern::sift_aggk_hash_bytes;
 pub use sift_pg_agg_exec::keys_src::{
-    sift_rs_dim_key_path_cost, sift_rs_dim_sample_cutoff, sift_rs_dim_sample_params,
-    sift_rs_table_spec_prune_adjust,
+    SiftRsTableSpecPruneAdjustArgs, sift_rs_dim_key_path_cost, sift_rs_dim_sample_cutoff,
+    sift_rs_dim_sample_params, sift_rs_table_spec_prune_adjust,
 };
 pub use sift_pg_agg_exec::misc::{
     sift_agg_forced, sift_agg_unforced, sift_rs_hash_combine64, sift_rs_live_outer_flags,
     sift_rs_store_attno,
 };
 pub use sift_pg_agg_exec::periodic::{
-    sift_rs_periodic_field_window, sift_rs_periodic_span_ok, sift_rs_periodic_to_char_window,
-    sift_rs_periodic_windows_ranges,
+    SiftRsPeriodicWindowsRangesArgs, sift_rs_periodic_field_window, sift_rs_periodic_span_ok,
+    sift_rs_periodic_to_char_window, sift_rs_periodic_windows_ranges,
 };
 pub use sift_pg_agg_exec::safety::{
     agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe,

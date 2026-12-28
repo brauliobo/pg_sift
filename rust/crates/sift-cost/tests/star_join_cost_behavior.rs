@@ -15,29 +15,32 @@ use sift_abi::pg::NUMERICOID;
 use sift_abi::pg::TEXTOID;
 use sift_abi::pg::TIMESTAMPOID;
 use sift_cost::dim_guard::{
-    BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, GF_BLOCK_IF_FALSE, GF_BLOCK_IF_TRUE,
-    GF_GUARD_NON_EMPTY, GF_HASH_OUTER_FIRST, GF_KEEPS_INNER, GF_KEEPS_OUTER, GF_KIND_HASH,
-    GF_KIND_MERGE, GF_KIND_NEST, GF_KIND_SCAN, GF_MERGE_HAS_CLAUSES, GF_MERGE_INNERSORT_NIL,
-    GF_MERGE_SORTS_OUTER, GF_SCAN_SUBQ_BLOCK, GF_SCAN_TARGET, GF_STRICT_COVERED, GuardPathNode,
-    MODE_ANTI_EQUI, MODE_FULL_EQUI, MODE_INNER_EQUI, MODE_LEFT_EQUI, MODE_RANGE_SMALL,
-    MODE_RIGHT_EQUI, PG_DATERANGEOID, PG_F_DATE_TIMESTAMP, PG_F_JSONB_BUILD_ARRAY_ANY,
-    PG_FIRST_NORMAL_OID, PG_INT4RANGEOID, PG_TSRANGEOID, bounds_row_non_empty,
-    classify_bound_strat, const_range_non_empty, dim_expr_func_non_null_kind, eq_builtin_oids_ok,
-    eval_dim_guards, guard_effective_fraction, guard_keep_sorted, is_date_ts_cast_func,
-    nest_bounds_non_empty, range_ctor_of, strict_clauses_cover, values_query_header_ok,
+    BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, ConstRangeNonEmptyArgs,
+    GF_BLOCK_IF_FALSE, GF_BLOCK_IF_TRUE, GF_GUARD_NON_EMPTY, GF_HASH_OUTER_FIRST, GF_KEEPS_INNER,
+    GF_KEEPS_OUTER, GF_KIND_HASH, GF_KIND_MERGE, GF_KIND_NEST, GF_KIND_SCAN, GF_MERGE_HAS_CLAUSES,
+    GF_MERGE_INNERSORT_NIL, GF_MERGE_SORTS_OUTER, GF_SCAN_SUBQ_BLOCK, GF_SCAN_TARGET,
+    GF_STRICT_COVERED, GuardPathNode, MODE_ANTI_EQUI, MODE_FULL_EQUI, MODE_INNER_EQUI,
+    MODE_LEFT_EQUI, MODE_RANGE_SMALL, MODE_RIGHT_EQUI, PG_DATERANGEOID, PG_F_DATE_TIMESTAMP,
+    PG_F_JSONB_BUILD_ARRAY_ANY, PG_FIRST_NORMAL_OID, PG_INT4RANGEOID, PG_TSRANGEOID,
+    bounds_row_non_empty, classify_bound_strat, const_range_non_empty, dim_expr_func_non_null_kind,
+    eq_builtin_oids_ok, eval_dim_guards, guard_effective_fraction, guard_keep_sorted,
+    is_date_ts_cast_func, nest_bounds_non_empty, range_ctor_of, strict_clauses_cover,
+    values_query_header_ok,
 };
 use sift_cost::join_plan::{
     EcMemberIr, JDF_CLOSING, JDF_HAS_ON, JDF_IS_BASEREL, JDF_KEY_NEEDS_LOOKUP, JDF_REL_OK,
-    JSF_ELEM_NEST_OK, JSF_HAS_AGGS, JSF_HAS_RESID, JSF_OUTER_COVERED_OK, JSF_SEMI, JoinDimIr,
-    JoinShapeIr, ROLE_ELEM, ROLE_FACT, ROLE_NONE, RelMask, classify_other_clause,
-    eval_equivalence_class, join_add_total_cost, join_can_place_key, join_int_key,
-    join_key_prune_eligible, join_subqual_cost_ok, jsonb_array_key_types_ok, validate_join_shape,
+    JSF_ELEM_NEST_OK, JSF_HAS_AGGS, JSF_HAS_RESID, JSF_OUTER_COVERED_OK, JSF_SEMI,
+    JoinCanPlaceKeyArgs, JoinDimIr, JoinShapeIr, ROLE_ELEM, ROLE_FACT, ROLE_NONE, RelMask,
+    classify_other_clause, eval_equivalence_class, join_add_total_cost, join_can_place_key,
+    join_int_key, join_key_prune_eligible, join_subqual_cost_ok, jsonb_array_key_types_ok,
+    validate_join_shape,
 };
 use sift_cost::join_push::{
     PG_END_TIMESTAMP, PG_F_INTERVAL_PL_TIMESTAMPTZ, PG_F_NOW, PG_F_TIMESTAMPTZ_MI_INTERVAL,
-    PG_F_TIMESTAMPTZ_PL_INTERVAL, PG_MIN_TIMESTAMP, PUSH_SORTED_MIN_VALS, PushKeyCollector,
-    PushProbeStep, push_charge_probe_cost, push_classify_join_vars, push_key_type_ok,
-    push_now_fn_ok, push_now_ts_bounds_ok, push_now_ts_op_kind, push_path_costs, push_probe_step,
+    PG_F_TIMESTAMPTZ_PL_INTERVAL, PG_MIN_TIMESTAMP, PUSH_SORTED_MIN_VALS, PushChargeProbeCostArgs,
+    PushKeyCollector, PushPathCostsArgs, PushProbeStep, PushQueryEligibleArgs,
+    push_charge_probe_cost, push_classify_join_vars, push_key_type_ok, push_now_fn_ok,
+    push_now_ts_bounds_ok, push_now_ts_op_kind, push_path_costs, push_probe_step,
     push_query_eligible, push_rows_max, push_scan_chunk_plan, push_skew_charge,
     push_sort_unique_i64,
 };
@@ -67,7 +70,6 @@ use sift_cost::star::lazy::SCAN_DIR_NONE;
 use sift_cost::star::lazy::classify_probed_chain;
 use sift_cost::star::lazy::classify_unprobed_chain;
 use sift_cost::star::lazy::cols_match_keys;
-use sift_cost::star::lazy::index_matches_tiebreak;
 use sift_cost::star::lazy::lazy_col_to_key_and_range_ok;
 use sift_cost::star::lazy::lazy_fact_ratio_ok;
 use sift_cost::star::lazy::lazy_heap_size_ok;
@@ -77,7 +79,8 @@ use sift_cost::star::lazy::lazy_same_pay;
 use sift_cost::star::lazy::lazy_shared_init_meta;
 use sift_cost::star::lazy::lazy_shared_merge_pay;
 use sift_cost::star::lazy::lazy_spec_equal;
-use sift_cost::star::lazy::lazy_try_eligible;
+use sift_cost::star::lazy::{IndexMatchesTiebreakArgs, index_matches_tiebreak};
+use sift_cost::star::lazy::{LazyTryEligibleArgs, lazy_try_eligible};
 use sift_cost::star::leaves::leaves_bit_set;
 use sift_cost::star::leaves::leaves_ios_target_var_ok;
 use sift_cost::star::leaves::leaves_ios_var_action;
@@ -88,10 +91,8 @@ use sift_cost::star::leaves::leaves_scan_atts_ok;
 use sift_cost::star::leaves::leaves_table_col_ok;
 use sift_cost::star::plan::SAGG_SRC_ATTR;
 use sift_cost::star::plan::SIFT_AGG_SCALE_DATUM;
-use sift_cost::star::plan::star_add_costs;
 use sift_cost::star::plan::star_add_key_slot;
 use sift_cost::star::plan::star_allow_row_tests;
-use sift_cost::star::plan::star_classify_clause_key;
 use sift_cost::star::plan::star_dim_fits;
 use sift_cost::star::plan::star_dim_of;
 use sift_cost::star::plan::star_empty_none_mask_bits;
@@ -99,56 +100,58 @@ use sift_cost::star::plan::star_hoist_dim_ok;
 use sift_cost::star::plan::star_hoist_param_ok;
 use sift_cost::star::plan::star_hoist_pick_dim;
 use sift_cost::star::plan::star_join_step;
-use sift_cost::star::plan::star_joined_col_plan;
 use sift_cost::star::plan::star_path_dominates;
-use sift_cost::star::plan::star_resolve_column;
 use sift_cost::star::plan::star_sort_facts;
+use sift_cost::star::plan::{StarAddCostsArgs, star_add_costs};
+use sift_cost::star::plan::{StarClassifyClauseKeyArgs, star_classify_clause_key};
+use sift_cost::star::plan::{StarJoinedColPlanArgs, star_joined_col_plan};
+use sift_cost::star::plan::{StarResolveColumnArgs, star_resolve_column};
 
 #[test]
 fn dim_guard_ranges_bounds_and_clauses() {
     assert_ne!(range_ctor_of(DATEOID).0, 0);
     assert_eq!(range_ctor_of(FLOAT8OID), (0, 0));
 
-    assert!(const_range_non_empty(
-        PG_INT4RANGEOID,
-        false,
-        false,
-        true,
-        5,
-        false,
-        true,
-        5
-    ));
-    assert!(!const_range_non_empty(
-        PG_INT4RANGEOID,
-        false,
-        false,
-        false,
-        5,
-        false,
-        false,
-        6
-    ));
-    assert!(!const_range_non_empty(
-        PG_TSRANGEOID,
-        false,
-        false,
-        false,
-        i64::MAX,
-        true,
-        false,
-        0
-    ));
-    assert!(!const_range_non_empty(
-        PG_DATERANGEOID,
-        true,
-        false,
-        true,
-        1,
-        false,
-        true,
-        10
-    ));
+    assert!(const_range_non_empty(ConstRangeNonEmptyArgs {
+        range_oid: PG_INT4RANGEOID,
+        is_empty: false,
+        lo_inf: false,
+        lo_inc: true,
+        lo_val: 5,
+        hi_inf: false,
+        hi_inc: true,
+        hi_val: 5
+    }));
+    assert!(!const_range_non_empty(ConstRangeNonEmptyArgs {
+        range_oid: PG_INT4RANGEOID,
+        is_empty: false,
+        lo_inf: false,
+        lo_inc: false,
+        lo_val: 5,
+        hi_inf: false,
+        hi_inc: false,
+        hi_val: 6
+    }));
+    assert!(!const_range_non_empty(ConstRangeNonEmptyArgs {
+        range_oid: PG_TSRANGEOID,
+        is_empty: false,
+        lo_inf: false,
+        lo_inc: false,
+        lo_val: i64::MAX,
+        hi_inf: true,
+        hi_inc: false,
+        hi_val: 0
+    }));
+    assert!(!const_range_non_empty(ConstRangeNonEmptyArgs {
+        range_oid: PG_DATERANGEOID,
+        is_empty: true,
+        lo_inf: false,
+        lo_inc: true,
+        lo_val: 1,
+        hi_inf: false,
+        hi_inc: true,
+        hi_val: 10
+    }));
 
     assert!(bounds_row_non_empty(INT4OID, 10, true, 10, true));
     assert!(!bounds_row_non_empty(INT4OID, 10, false, 11, false));
@@ -235,30 +238,30 @@ fn star_lazy_chains_tiebreak_and_shared_merge() {
     assert!(lazy_key_type_ok(TEXTOID));
     assert!(!lazy_key_type_ok(FLOAT8OID));
 
-    assert!(lazy_try_eligible(
-        MODE_LEFT_EQUI,
-        0,
-        2,
-        false,
-        0,
-        0,
-        0,
-        &[STAR_SSC_INT, STAR_SSC_STR],
-        &[true, true],
-        false,
-    ));
-    assert!(!lazy_try_eligible(
-        MODE_INNER_EQUI,
-        0,
-        1,
-        false,
-        0,
-        0,
-        0,
-        &[STAR_SSC_INT],
-        &[true],
-        false,
-    ));
+    assert!(lazy_try_eligible(LazyTryEligibleArgs {
+        mode: MODE_LEFT_EQUI,
+        null_safe: 0,
+        nkeys: 2,
+        has_on: false,
+        guard_dims: 0,
+        date_to_ts_mask: 0,
+        dim_date_to_ts_mask: 0,
+        key_cls: &[STAR_SSC_INT, STAR_SSC_STR],
+        key_native: &[true, true],
+        skip_unsafe: false
+    }));
+    assert!(!lazy_try_eligible(LazyTryEligibleArgs {
+        mode: MODE_INNER_EQUI,
+        null_safe: 0,
+        nkeys: 1,
+        has_on: false,
+        guard_dims: 0,
+        date_to_ts_mask: 0,
+        dim_date_to_ts_mask: 0,
+        key_cls: &[STAR_SSC_INT],
+        key_native: &[true],
+        skip_unsafe: false
+    }));
 
     assert!(lazy_heap_size_ok(1500.0, 4));
     assert!(!lazy_heap_size_ok(100.0, 4));
@@ -333,35 +336,35 @@ fn star_lazy_chains_tiebreak_and_shared_merge() {
     );
 
     assert_eq!(
-        index_matches_tiebreak(
-            3,
-            0,
-            1,
-            2,
-            &[4, 5],
-            &[PG_INDOPTION_DESC | PG_INDOPTION_NULLS_FIRST, 0],
-            &[0, 0],
-            &[BT_GREATER, BT_LESS],
-            &[4, 5],
-            &[0, 0],
-            &[true, false],
-        ),
+        index_matches_tiebreak(IndexMatchesTiebreakArgs {
+            indnkeyatts: 3,
+            nconst: 0,
+            nkeys: 1,
+            ntb: 2,
+            indkeys: &[4, 5],
+            indopts: &[PG_INDOPTION_DESC | PG_INDOPTION_NULLS_FIRST, 0],
+            indcolls: &[0, 0],
+            strats: &[BT_GREATER, BT_LESS],
+            tb_attnums: &[4, 5],
+            tb_colls: &[0, 0],
+            tb_nulls_first: &[true, false]
+        }),
         SCAN_DIR_FORWARD
     );
     assert_eq!(
-        index_matches_tiebreak(
-            2,
-            0,
-            1,
-            1,
-            &[4],
-            &[0],
-            &[0],
-            &[BT_GREATER],
-            &[4],
-            &[0],
-            &[true],
-        ),
+        index_matches_tiebreak(IndexMatchesTiebreakArgs {
+            indnkeyatts: 2,
+            nconst: 0,
+            nkeys: 1,
+            ntb: 1,
+            indkeys: &[4],
+            indopts: &[0],
+            indcolls: &[0],
+            strats: &[BT_GREATER],
+            tb_attnums: &[4],
+            tb_colls: &[0],
+            tb_nulls_first: &[true]
+        }),
         SCAN_DIR_BACKWARD
     );
 

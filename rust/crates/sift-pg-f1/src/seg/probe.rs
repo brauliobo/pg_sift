@@ -31,8 +31,8 @@ unsafe extern "C" {
     static mut sift_col_probe_dead: i64;
 }
 use crate::leaf::segment_callbacks::{
-    sift_r3_probe_check_heap, sift_r3_probe_close_rel, sift_r3_probe_open_rel,
-    sift_r3_probe_read_key,
+    SiftR3ProbeReadKeyArgs, sift_r3_probe_check_heap, sift_r3_probe_close_rel,
+    sift_r3_probe_open_rel, sift_r3_probe_read_key,
 };
 #[inline]
 fn seg_keyed(seg: &SiftColSegmentC) -> bool {
@@ -174,7 +174,17 @@ pub(crate) unsafe fn probe_key_impl(
         }
         let off = (addr & 0xFFFF) as u16;
         host_out(false, |output, err| {
-            sift_r3_probe_read_key(pr.rel, blk, off, pr.att, pr.wide, pr.two, key, output, err)
+            sift_r3_probe_read_key(SiftR3ProbeReadKeyArgs {
+                rel: pr.rel,
+                blk,
+                off,
+                att: pr.att,
+                wide: pr.wide,
+                two: pr.two,
+                key_out: key,
+                ok_out: output,
+                err,
+            })
         })
     }
 }

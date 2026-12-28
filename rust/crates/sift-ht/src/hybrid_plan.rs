@@ -297,7 +297,6 @@ pub trait HybPlanHost {
         has_quals: bool,
         residual: bool,
     ) -> Result<(bool, bool, i64, bool), SiftError>;
-    #[allow(clippy::too_many_arguments)]
     fn build_est_input(
         &mut self,
         is_table: bool,
@@ -335,7 +334,6 @@ pub trait HybPlanHost {
         quals: &[HybPtr],
         clauses: &[HybPtr],
     ) -> Result<(bool, f64), SiftError>;
-    #[allow(clippy::too_many_arguments)]
     fn emit_scan_path(
         &mut self,
         ch: &HybScanChoiceOut,
@@ -363,7 +361,6 @@ pub trait HybPlanHost {
         nkeys: i32,
     ) -> Result<(bool, f64, f64, f64, i32), SiftError>;
     fn refuse_search(&mut self) -> Result<(), SiftError>;
-    #[allow(clippy::too_many_arguments)]
     fn emit_agg_path(
         &mut self,
         ch: &HybAggChoiceOut,

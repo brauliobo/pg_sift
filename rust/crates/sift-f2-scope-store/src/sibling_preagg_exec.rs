@@ -65,20 +65,34 @@ pub struct MapGranAssemblyPlan {
     pub elem_fills: Vec<(usize, usize, u16)>, // (sentinel_out_idx, elem_cell_idx, mslot)
 }
 
+#[derive(Debug)]
+pub struct PlanMapGranAssemblyArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub groups: &'a0 [PreaggGroupInput],
+    pub member_dim: usize,
+    pub key_dim: usize,
+    pub has_time: bool,
+    pub time_dim: usize,
+    pub time_unit: i64,
+    pub dim_map: &'a1 [usize],
+    pub dim_kinds: &'a2 [u8],
+    pub dim_dict_lens: &'a3 [u32],
+    pub key_to_slot: &'a4 [i16],
+}
 /// Plans sentinel + element joining for one map-preagg granule (`assemble_map_gran` in
 /// `sibling_preagg.c`) completely in `#![forbid(unsafe_code)]` Rust.
-#[allow(clippy::too_many_arguments)]
 pub fn plan_map_gran_assembly(
-    groups: &[PreaggGroupInput],
-    member_dim: usize,
-    key_dim: usize,
-    has_time: bool,
-    time_dim: usize,
-    time_unit: i64,
-    dim_map: &[usize],
-    dim_kinds: &[u8],
-    dim_dict_lens: &[u32],
-    key_to_slot: &[i16],
+    PlanMapGranAssemblyArgs {
+        groups,
+        member_dim,
+        key_dim,
+        has_time,
+        time_dim,
+        time_unit,
+        dim_map,
+        dim_kinds,
+        dim_dict_lens,
+        key_to_slot,
+    }: PlanMapGranAssemblyArgs<'_, '_, '_, '_, '_>,
 ) -> Option<MapGranAssemblyPlan> {
     let row_mask = ((1u32 << key_dim) - 1) as u16;
     let mut sentinel_cells: Vec<usize> = Vec::new();
@@ -507,18 +521,18 @@ pub fn decode_preagg_gran_cells(
         return Some(out);
     }
 
-    let plan = plan_map_gran_assembly(
-        &groups,
-        cfg.member_dim,
-        cfg.key_dim,
-        cfg.has_time,
-        cfg.time_dim,
-        cfg.time_unit,
-        &dmap_usize,
-        &cfg.dim_kinds[..cfg.scope_ndims],
-        &dlens,
+    let plan = plan_map_gran_assembly(PlanMapGranAssemblyArgs {
+        groups: &groups,
+        member_dim: cfg.member_dim,
+        key_dim: cfg.key_dim,
+        has_time: cfg.has_time,
+        time_dim: cfg.time_dim,
+        time_unit: cfg.time_unit,
+        dim_map: &dmap_usize,
+        dim_kinds: &cfg.dim_kinds[..cfg.scope_ndims],
+        dim_dict_lens: &dlens,
         key_to_slot,
-    )?;
+    })?;
     let mut out = Vec::with_capacity(plan.sentinel_cells.len());
     for &c in &plan.sentinel_cells {
         let cell = &raw_cells[c * cfg.cell_size..(c + 1) * cfg.cell_size];
@@ -557,22 +571,39 @@ pub fn decode_preagg_gran_cells(
     Some(out)
 }
 
+#[derive(Debug)]
+pub struct SiblingScopeEligibleArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub excl_leaf: i32,
+    pub has_mem: bool,
+    pub ndsets: u8,
+    pub nlist_meas: u16,
+    pub path_meas: SiftMeasMask,
+    pub bin_meas: SiftMeasMask,
+    pub scope_nmeas: u16,
+    pub dim_kinds: &'a0 [u8],
+    pub ncols: i32,
+    pub col_parents: &'a1 [i32],
+    pub map_val_leaves: &'a2 [u16],
+    pub map_key_leaves: &'a3 [u16],
+    pub map_slots: &'a4 [u16],
+}
 /// Validates sibling-preagg scope eligibility (`sift_f2s_sibling_preagg_open` header checks).
-#[allow(clippy::too_many_arguments)]
 pub fn sibling_scope_eligible(
-    excl_leaf: i32,
-    has_mem: bool,
-    ndsets: u8,
-    nlist_meas: u16,
-    path_meas: SiftMeasMask,
-    bin_meas: SiftMeasMask,
-    scope_nmeas: u16,
-    dim_kinds: &[u8],
-    ncols: i32,
-    col_parents: &[i32],
-    map_val_leaves: &[u16],
-    map_key_leaves: &[u16],
-    map_slots: &[u16],
+    SiblingScopeEligibleArgs {
+        excl_leaf,
+        has_mem,
+        ndsets,
+        nlist_meas,
+        path_meas,
+        bin_meas,
+        scope_nmeas,
+        dim_kinds,
+        ncols,
+        col_parents,
+        map_val_leaves,
+        map_key_leaves,
+        map_slots,
+    }: SiblingScopeEligibleArgs<'_, '_, '_, '_, '_>,
 ) -> Option<(bool, i32, i32, i32, SiftMeasMask)> {
     if excl_leaf >= 0 || has_mem || ndsets > 2 || nlist_meas > 0 || path_meas.any() {
         return None;

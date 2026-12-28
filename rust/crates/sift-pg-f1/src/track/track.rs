@@ -153,7 +153,7 @@ fn track_state(
             ([false; 2], [0; 2])
         };
         if sift_r3_trk_catmemo_valid(ring, memo_gen) {
-            let slot = sift_r3_trk_catmemo_slot(ring, TRACKED_RELATION_SLOTS as c_int) as usize;
+            let slot = sift_r3_trk_catmemo_slot(ring, TRACKED_RELATION_SLOTS as i32) as usize;
             g.memo[slot % TRACKED_RELATION_SLOTS] = RelationTrackMemo {
                 heap: heap_oid,
                 index: idx_oid,

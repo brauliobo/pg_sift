@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_rs_wide_acc_decimal(
                 *out_buf.add(len) = ch as c_char;
                 len += 1;
             }
-            if (i as c_int) == scale && scale > 0 {
+            if (i as i32) == scale && scale > 0 {
                 *out_buf.add(len) = b'.' as c_char;
                 len += 1;
             }
@@ -175,12 +175,8 @@ pub unsafe fn sift_rs_group_decode_keys(
                     continue;
                 }
                 let mut x = 0i64;
-                let valid = sift_pack_get(
-                    &set.pack,
-                    ptr::from_ref(&slot.key).cast(),
-                    i as c_int,
-                    &mut x,
-                );
+                let valid =
+                    sift_pack_get(&set.pack, ptr::from_ref(&slot.key).cast(), i as i32, &mut x);
                 let typid = (*keys.add(k as usize)).typid;
                 *cols_out.add(out_n) = CGroupKeyCol {
                     kidx: k,

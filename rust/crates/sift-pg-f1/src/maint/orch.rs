@@ -20,7 +20,7 @@ use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::host_alloc;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
@@ -29,6 +29,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::range::{SiftBound, SiftRange, sift_range_apart};
 #[derive(Debug)]
 pub struct MergeWindowRs {
@@ -63,7 +64,7 @@ impl MergeWindowRs {
             sift_cbatch_reset(done, sb);
             sift_cbatch_reserve(done, rows);
         }
-        let n = self.used.len() as c_int;
+        let n = self.used.len() as i32;
         unsafe { host_result!(sift_rs_cbatch_merge(done, self.used.as_ptr(), n)) }?;
         let now = self.bytes() + unsafe { sift_cbatch_bytes(done) };
         if now > self.peak {
@@ -185,16 +186,29 @@ pub(crate) unsafe fn sift_rs_maint_keycut_spans(
         };
     }
 }
+pub(crate) struct SiftRsMaintScopeChainedArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) scx: *mut HostMemCtx,
+    pub(crate) sel: &'a0 [SiftSegEntry],
+    pub(crate) n: c_int,
+    pub(crate) leaf: c_int,
+    pub(crate) bytes_out: &'a1 mut u64,
+    pub(crate) rows_out: &'a2 mut u64,
+    pub(crate) runs_out: &'a3 mut bool,
+    pub(crate) ok_out: &'a4 mut bool,
+}
 pub(crate) unsafe fn sift_rs_maint_scope_chained(
-    index: *mut HostRel,
-    scx: *mut HostMemCtx,
-    sel: &[SiftSegEntry],
-    n: c_int,
-    leaf: c_int,
-    bytes_out: &mut u64,
-    rows_out: &mut u64,
-    runs_out: &mut bool,
-    ok_out: &mut bool,
+    SiftRsMaintScopeChainedArgs {
+        index,
+        scx,
+        sel,
+        n,
+        leaf,
+        bytes_out,
+        rows_out,
+        runs_out,
+        ok_out,
+    }: SiftRsMaintScopeChainedArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let nu = n.max(0) as usize;
@@ -306,21 +320,33 @@ pub(crate) unsafe fn sift_rs_maint_clean_apart(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_maint_adopt_scan(
-    index: *mut HostRel,
-    scx: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
-    bound_cb: unsafe fn(
+pub(crate) struct SiftRsMaintAdoptScanArgs<'a0> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) scx: *mut HostMemCtx,
+    pub(crate) segs: *const SiftSegEntry,
+    pub(crate) nsegs: c_int,
+    pub(crate) bound_cb: unsafe fn(
         seg: *mut SiftColSegmentC,
         hi: bool,
         b: *mut SiftBound,
         ok: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    idx_out: *mut c_int,
-    lo_out: *mut SiftBound,
-    np_out: &mut c_int,
+    pub(crate) idx_out: *mut c_int,
+    pub(crate) lo_out: *mut SiftBound,
+    pub(crate) np_out: &'a0 mut c_int,
+}
+pub(crate) unsafe fn sift_rs_maint_adopt_scan(
+    SiftRsMaintAdoptScanArgs {
+        index,
+        scx,
+        segs,
+        nsegs,
+        bound_cb,
+        idx_out,
+        lo_out,
+        np_out,
+    }: SiftRsMaintAdoptScanArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let nu = nsegs.max(0) as usize;
@@ -337,7 +363,7 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
                 continue;
             }
             let seg = cseg_open_impl(index, e, scx)?;
-            let mut rg: SiftRange = MaybeUninit::zeroed().assume_init();
+            let mut rg: SiftRange = FromZeros::new_zeroed();
             let (mut ok1, mut ok2) = (false, false);
             let step = (|| -> Result<bool, SiftError> {
                 host_result!(bound_cb(seg, false, &mut rg.lo, &mut ok1))?;
@@ -354,7 +380,7 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
             if ok {
                 ranges.push(rg);
                 bytes.push(e.bytes);
-                idx.push(i as c_int);
+                idx.push(i as i32);
             }
         }
         let nc = ranges.len();
@@ -374,7 +400,7 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
             *idx_out.add(k) = idx[p];
             *lo_out.add(k) = ranges[p].lo;
         }
-        *np_out = np as c_int;
+        *np_out = np as i32;
         Ok(())
     }
 }
@@ -419,7 +445,7 @@ pub(crate) unsafe fn sift_rs_maint_keep_overlays(segs: *mut SiftSegEntry, nsegs_
         let entries = opt_slice_mut(segs, n);
         *nsegs_io = sift_pg_base::guard::retain_prefix(entries, |e| {
             e.kind != 1 || !sift_rs_maint_is_partition(e)
-        }) as c_int;
+        }) as i32;
     }
 }
 pub(crate) unsafe fn sift_rs_maint_merge_filter_snap(
@@ -435,23 +461,35 @@ pub(crate) unsafe fn sift_rs_maint_merge_filter_snap(
             let live = e.flags & 0x0008 == 0;
             nimm += i32::from(live && e.kind == 1);
             live && (force || e.flags & SIFT_SEG_UNIT == 0)
-        }) as c_int;
+        }) as i32;
         nimm
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsMaintMergeParPlanArgs<'a0, 'a1, 'a2> {
+    pub(crate) sel: &'a0 [SiftSegEntry],
+    pub(crate) cut: bool,
+    pub(crate) wk_in: c_int,
+    pub(crate) after_build: bool,
+    pub(crate) part_kb: u64,
+    pub(crate) par_bytes: u64,
+    pub(crate) dir_wide_max: u64,
+    pub(crate) cpoint_build_rows: u64,
+    pub(crate) wk_out: &'a1 mut c_int,
+    pub(crate) ns_out: &'a2 mut c_int,
+}
 pub(crate) fn sift_rs_maint_merge_par_plan(
-    sel: &[SiftSegEntry],
-
-    cut: bool,
-    wk_in: c_int,
-    after_build: bool,
-    part_kb: u64,
-    par_bytes: u64,
-    dir_wide_max: u64,
-    cpoint_build_rows: u64,
-    wk_out: &mut c_int,
-    ns_out: &mut c_int,
+    SiftRsMaintMergeParPlanArgs {
+        sel,
+        cut,
+        wk_in,
+        after_build,
+        part_kb,
+        par_bytes,
+        dir_wide_max,
+        cpoint_build_rows,
+        wk_out,
+        ns_out,
+    }: SiftRsMaintMergeParPlanArgs<'_, '_, '_>,
 ) -> bool {
     let (mut b, mut rw) = (0u64, 0u64);
     for e in sel {
@@ -460,7 +498,7 @@ pub(crate) fn sift_rs_maint_merge_par_plan(
     }
     let sh = (part_kb * 1024 / 4 * 3).max(1);
     let mut ns = if cut {
-        ((b + sh - 1) / sh).clamp(1, dir_wide_max) as c_int
+        ((b + sh - 1) / sh).clamp(1, dir_wide_max) as i32
     } else {
         wk_in.min(2) + 1
     };
@@ -479,21 +517,33 @@ pub(crate) fn sift_rs_maint_merge_par_plan(
     } else {
         wk_in
     };
-    let row_ns = ((rw + cpoint_build_rows - 1) / cpoint_build_rows).min(dir_wide_max) as c_int;
+    let row_ns = ((rw + cpoint_build_rows - 1) / cpoint_build_rows).min(dir_wide_max) as i32;
     ns = ns.max(row_ns);
     *wk_out = wk;
     *ns_out = ns;
     true
 }
+pub(crate) struct SiftRsMaintRewriteDueTallyArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) vr: &'a0 RewriteViewC,
+    pub(crate) part: bool,
+    pub(crate) key_cut: bool,
+    pub(crate) rows_out: &'a1 mut u64,
+    pub(crate) listed_out: &'a2 mut u64,
+    pub(crate) dirty_out: &'a3 mut u64,
+    pub(crate) over_listed_out: &'a4 mut u64,
+    pub(crate) stale_out: &'a5 mut bool,
+}
 pub(crate) unsafe fn sift_rs_maint_rewrite_due_tally(
-    vr: &RewriteViewC,
-    part: bool,
-    key_cut: bool,
-    rows_out: &mut u64,
-    listed_out: &mut u64,
-    dirty_out: &mut u64,
-    over_listed_out: &mut u64,
-    stale_out: &mut bool,
+    SiftRsMaintRewriteDueTallyArgs {
+        vr,
+        part,
+        key_cut,
+        rows_out,
+        listed_out,
+        dirty_out,
+        over_listed_out,
+        stale_out,
+    }: SiftRsMaintRewriteDueTallyArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut rows, mut listed, mut dirty, mut over_listed) = (0u64, 0u64, 0u64, 0u64);

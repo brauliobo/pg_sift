@@ -91,6 +91,7 @@ pub struct CPreaggGran {
     pub read_key: u64,
     pub soa: *mut c_void,
 }
+sift_pg_base::from_zeros!(CPreaggGran);
 const _: () = assert!(size_of::<CPreaggGran>() == 96);
 /// C-ABI mirror of legacy `SiftPreaggCubeDescV2` (88 bytes).
 #[repr(C)]

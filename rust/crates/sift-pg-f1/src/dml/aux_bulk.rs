@@ -712,7 +712,7 @@ pub(crate) fn path_stats_rs(
             .iter()
             .map(|m| u8::from(m.kind == SIFT_SEG_IMMUTABLE))
             .collect();
-        let key = sift_rs_f1_tbl_path_zones_key(gs.as_ptr(), im.as_ptr(), metas.len() as c_int);
+        let key = sift_rs_f1_tbl_path_zones_key(gs.as_ptr(), im.as_ptr(), metas.len() as i32);
         let total_bytes = nc * col_off::LEAF_STATS_SIZE;
         let cached = PLS_CACHE.with(|m| {
             let map = m.borrow();
@@ -814,7 +814,7 @@ pub(crate) fn path_stats_rs(
                         continue;
                     }
                     let nr: u16 = rd_at(copy.as_ptr(), SIFT_PAGE_DATA_OFFSET + 4);
-                    if !sift_rs_f1_pwb_needs_page(st, seg.gen_id, p, nr, nc as c_int) {
+                    if !sift_rs_f1_pwb_needs_page(st, seg.gen_id, p, nr, nc as i32) {
                         continue;
                     }
                     povf.fill(false);
@@ -871,17 +871,17 @@ pub(crate) fn path_stats_rs(
                         seg.gen_id,
                         p,
                         nr,
-                        opt_slice(povf.as_ptr(), (nc as c_int).max(0) as usize),
-                        opt_slice(pjnull.as_ptr(), (nc as c_int).max(0) as usize),
-                        nc as c_int,
+                        opt_slice(povf.as_ptr(), (nc as i32).max(0) as usize),
+                        opt_slice(pjnull.as_ptr(), (nc as i32).max(0) as usize),
+                        nc as i32,
                     );
                 }
                 sift_rs_f1_pwb_merge(
                     st,
                     seg.gen_id,
-                    opt_slice_mut(wovf, (nc as c_int).max(0) as usize),
-                    opt_slice_mut(wjnull, (nc as c_int).max(0) as usize),
-                    nc as c_int,
+                    opt_slice_mut(wovf, (nc as i32).max(0) as usize),
+                    opt_slice_mut(wjnull, (nc as i32).max(0) as usize),
+                    nc as i32,
                 );
             }
             sift_rs_f1_pwb_retain(
@@ -892,7 +892,7 @@ pub(crate) fn path_stats_rs(
                     } else {
                         live.as_ptr()
                     },
-                    (live.len() as c_int).max(0) as usize,
+                    (live.len() as i32).max(0) as usize,
                 ),
             );
             Ok(())

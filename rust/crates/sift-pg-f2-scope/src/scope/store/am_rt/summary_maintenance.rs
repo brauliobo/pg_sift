@@ -1,6 +1,7 @@
 use super::*;
 use core::cell::Cell;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static STEP_NOTED_FULL_BUILD: Cell<bool> = const { Cell::new(false) };
 }
@@ -42,7 +43,7 @@ pub(super) unsafe fn link_covered_rows(
         return;
     }
     let r = summary_ref(root);
-    let mut meta: SiftScopeMetaC = unsafe { core::mem::zeroed() };
+    let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
     let mut plan = ptr::null();
     unsafe {
         crate::scope::store::cow::api::sift_f2_scope_open_ref(
@@ -80,7 +81,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             build: build_ptr,
             publication_cost: build.publication_cost,
         };
-        let mut parts: CManifestRead = core::mem::zeroed();
+        let mut parts: CManifestRead = FromZeros::new_zeroed();
         parts.entries = if !plan.is_null() {
             (*plan).partitions
         } else {
@@ -126,14 +127,14 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         let mut record: CDerivedRecord = if !old.is_null() {
             *old
         } else {
-            let mut r: CDerivedRecord = core::mem::zeroed();
+            let mut r: CDerivedRecord = FromZeros::new_zeroed();
             r.link.src_gen = 1;
             r
         };
         let mut staging: CDerivedRecord = if !prev_staging.is_null() {
             *prev_staging
         } else {
-            let mut r: CDerivedRecord = core::mem::zeroed();
+            let mut r: CDerivedRecord = FromZeros::new_zeroed();
             r.link.src_gen = SIFT_SCOPE_STAGING_SRC_GEN;
             r
         };
@@ -168,18 +169,18 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         let entry_bytes = sift_pg_w6a_maint_step_bytes();
         let (mut has_staging, mut result) = (false, SIFT_SCOPE_REFRESH_REBUILD);
         if !prev_staging.is_null() {
-            result = sift_scope_storage_refresh(
-                &storage,
+            result = sift_scope_storage_refresh(SiftScopeStorageRefreshArgs {
+                storage: &storage,
                 heap,
-                base.store,
-                &cfg,
-                &parts,
+                store: base.store,
+                cfg: &cfg,
+                mr: &parts,
                 snap,
-                &mut staging.part,
-                step_cap,
-                true,
-                staging.link.src_dv_gen,
-            );
+                summary: &mut staging.part,
+                cap: step_cap,
+                building: true,
+                frontier: staging.link.src_dv_gen,
+            });
             if result == SIFT_SCOPE_REFRESH_MORE {
                 has_staging = true;
             } else if result == SIFT_SCOPE_REFRESH_READY || result == SIFT_SCOPE_REFRESH_FRONTIER {
@@ -192,18 +193,18 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             }
         } else if !old.is_null() && !(building && run.workers > 0) {
             let started = sift_pg_w6a_maint_step_bytes();
-            result = sift_scope_storage_refresh(
-                &storage,
+            result = sift_scope_storage_refresh(SiftScopeStorageRefreshArgs {
+                storage: &storage,
                 heap,
-                base.store,
-                &cfg,
-                &parts,
+                store: base.store,
+                cfg: &cfg,
+                mr: &parts,
                 snap,
-                &mut record.part,
-                step_cap,
+                summary: &mut record.part,
+                cap: step_cap,
                 building,
-                record.link.src_dv_gen,
-            );
+                frontier: record.link.src_dv_gen,
+            });
             if result != SIFT_SCOPE_REFRESH_MORE {
                 record.link.src_dv_gen = 0;
             }
@@ -281,8 +282,10 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 &cfg,
                 &parts,
                 ptr::null_mut(),
-                snap,
-                &mut target.part,
+                SiftScopeStorageBuildArgs {
+                    snap,
+                    summary: &mut target.part,
+                },
             );
             build.am_state = saved_state;
             if !slice_cx.is_null() {
@@ -408,7 +411,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         pg_rs_call(base.rel, |eb| {
             sift_pg_w6a_plan_ensure_hydrated(base.rel, &mut plan, eb)
         });
-        let mut parts: CManifestRead = core::mem::zeroed();
+        let mut parts: CManifestRead = FromZeros::new_zeroed();
         parts.entries = (*plan).partitions;
         parts.n = (*plan).npartitions;
         parts.version = (*plan).manifest_version;
@@ -425,18 +428,18 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         }
         let mut cfg = CScopeCfgFull::default();
         sift_f2s_storage_cfg((&raw const storage).cast(), base.store, 0, &mut cfg);
-        let mut res = sift_scope_storage_refresh(
-            &storage,
+        let mut res = sift_scope_storage_refresh(SiftScopeStorageRefreshArgs {
+            storage: &storage,
             heap,
-            base.store,
-            &cfg,
-            &parts,
+            store: base.store,
+            cfg: &cfg,
+            mr: &parts,
             snap,
-            &mut root.part,
-            0,
-            false,
-            0,
-        );
+            summary: &mut root.part,
+            cap: 0,
+            building: false,
+            frontier: 0,
+        });
         if res == SIFT_SCOPE_REFRESH_REBUILD {
             let run = CF2ScopeRun {
                 workers: sift_f2s_par_bg_workers((&raw const storage).cast(), heap),
@@ -459,8 +462,10 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
                 &cfg,
                 &parts,
                 ptr::null_mut(),
-                snap,
-                &mut root.part,
+                SiftScopeStorageBuildArgs {
+                    snap,
+                    summary: &mut root.part,
+                },
             );
             build.am_state = saved_state;
             if (built_ref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {

@@ -94,10 +94,10 @@ pub struct CPullSpecHeader {
     pub ngroups: c_int,
 }
 use crate::leaf::scan_api::{
-    sift_f2as_pg_cpu_operator_cost, sift_f2as_pg_dlp_mvcc_ok, sift_f2as_pg_dlp_unlock,
-    sift_f2as_pg_phase, sift_f2as_pg_price_preagg_setup, sift_f2as_pg_two_fanout_arm,
-    sift_r3_pg_list_append_in, sift_r3_pg_list_len, sift_r3_pg_list_nth,
-    sift_r3_pg_preagg_probe_first_granule, sift_r3_pg_unlock_rel_oid,
+    SiftF2asPgPricePreaggSetupArgs, sift_f2as_pg_cpu_operator_cost, sift_f2as_pg_dlp_mvcc_ok,
+    sift_f2as_pg_dlp_unlock, sift_f2as_pg_phase, sift_f2as_pg_price_preagg_setup,
+    sift_f2as_pg_two_fanout_arm, sift_r3_pg_list_append_in, sift_r3_pg_list_len,
+    sift_r3_pg_list_nth, sift_r3_pg_preagg_probe_first_granule, sift_r3_pg_unlock_rel_oid,
 };
 #[inline]
 unsafe fn read_two_ctx_pull_spec(ctxs: *const c_void, idx: c_int) -> CPullSpecHeader {
@@ -137,39 +137,54 @@ pub unsafe fn sift_agg_preagg_open_cost(rel: *const c_void, open_cost: f64) -> f
         PART_OPEN_COST * cpu_op + extra
     }
 }
+pub(crate) struct SiftR3RsAggPricePreaggArgs<'a0, 'a1> {
+    pub(crate) root: *mut sift_abi::HostPlannerInfo,
+    pub(crate) rel: *mut sift_abi::HostRelOptInfo,
+    pub(crate) base: u32,
+    pub(crate) spec: *mut c_void,
+    pub(crate) scan: *const c_void,
+    pub(crate) groups: f64,
+    pub(crate) input_rows: f64,
+    pub(crate) path: *mut c_void,
+    pub(crate) scale_out: *mut f64,
+    pub(crate) out: &'a0 mut f64,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_agg_price_preagg(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    base: u32,
-    spec: *mut c_void,
-    scan: *const c_void,
-    groups: f64,
-    input_rows: f64,
-    path: *mut c_void,
-    scale_out: *mut f64,
-    out: &mut f64,
-    err: &mut SiftErrBuf,
+    SiftR3RsAggPricePreaggArgs {
+        root,
+        rel,
+        base,
+        spec,
+        scan,
+        groups,
+        input_rows,
+        path,
+        scale_out,
+        out,
+        err,
+    }: SiftR3RsAggPricePreaggArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::write_opt(scale_out, 1.0);
         let (mut rows, mut scan_rows, mut has_derived) = (0.0f64, 1.0f64, false);
         let (mut open_cost, mut startup, mut emit) = (0.0f64, 0.0f64, 0.0f64);
-        sift_f2as_pg_price_preagg_setup(
-            root.cast(),
-            rel.cast(),
+        sift_f2as_pg_price_preagg_setup(SiftF2asPgPricePreaggSetupArgs {
+            root: root.cast(),
+            rel: rel.cast(),
             base,
             spec,
             scan,
             groups,
             path,
-            &mut rows,
-            &mut scan_rows,
-            &mut has_derived,
-            &mut open_cost,
-            &mut startup,
-            &mut emit,
+            rows_out: &mut rows,
+            scan_rows_out: &mut scan_rows,
+            has_derived_out: &mut has_derived,
+            open_cost_out: &mut open_cost,
+            startup_out: &mut startup,
+            emit_out: &mut emit,
             err,
-        );
+        });
         if err_failed(err) || !has_derived {
             return finish_out(out, err, input_rows);
         }
@@ -194,15 +209,27 @@ unsafe fn slab_arm_buffers<T>(cx: *mut HostMemCtx, n: usize) -> (*mut c_int, *mu
         )
     }
 }
+pub(crate) struct TwoPreaggPrepareSlabFanoutArgs {
+    pub(crate) ctxs: *const c_void,
+    pub(crate) active: *const bool,
+    pub(crate) narms: c_int,
+    pub(crate) lead_idx: c_int,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) lead_ps: *mut CPullSpecHeader,
+    pub(crate) smap: *mut CTwoSlabArmMap,
+    pub(crate) slab_shared: *mut bool,
+}
 pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
-    ctxs: *const c_void,
-    active: *const bool,
-    narms: c_int,
-    lead_idx: c_int,
-    cx: *mut HostMemCtx,
-    lead_ps: *mut CPullSpecHeader,
-    smap: *mut CTwoSlabArmMap,
-    slab_shared: *mut bool,
+    TwoPreaggPrepareSlabFanoutArgs {
+        ctxs,
+        active,
+        narms,
+        lead_idx,
+        cx,
+        lead_ps,
+        smap,
+        slab_shared,
+    }: TwoPreaggPrepareSlabFanoutArgs,
 ) {
     unsafe {
         if ctxs.is_null()
@@ -274,7 +301,7 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
                         col_keys.push(col.key());
                         pos
                     };
-                    *am.col_idx.add(j) = idx as c_int;
+                    *am.col_idx.add(j) = idx as i32;
                 }
             }
             if hdr.nmasks > 0 {
@@ -293,7 +320,7 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
                         mask_leaves.push(m.leaf);
                         pos
                     };
-                    *am.mask_idx.add(k) = idx as c_int;
+                    *am.mask_idx.add(k) = idx as i32;
                 }
             }
             *slab_shared.add(i as usize) = true;
@@ -336,15 +363,27 @@ unsafe fn widen_pull_array<T: Copy, K>(
         true
     }
 }
+pub(crate) struct SiftR3RsTwoFanoutSlabBatchArgs<'a0, 'a1> {
+    pub(crate) ctxs: *mut c_void,
+    pub(crate) narms: c_int,
+    pub(crate) lead_idx: c_int,
+    pub(crate) arms: *mut c_void,
+    pub(crate) smap: *const CTwoSlabArmMap,
+    pub(crate) slab_shared: *const bool,
+    pub(crate) b: &'a0 CSiftF2ExtBatch,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_two_fanout_slab_batch(
-    ctxs: *mut c_void,
-    narms: c_int,
-    lead_idx: c_int,
-    arms: *mut c_void,
-    smap: *const CTwoSlabArmMap,
-    slab_shared: *const bool,
-    b: &CSiftF2ExtBatch,
-    err: &mut SiftErrBuf,
+    SiftR3RsTwoFanoutSlabBatchArgs {
+        ctxs,
+        narms,
+        lead_idx,
+        arms,
+        smap,
+        slab_shared,
+        b,
+        err,
+    }: SiftR3RsTwoFanoutSlabBatchArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         if ctxs.is_null() || smap.is_null() || slab_shared.is_null() {
@@ -450,7 +489,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
         let len = sift_r3_pg_list_len(list.cast()).max(0) as usize;
         let mut existing_ok: *mut CTwoMvccCacheEntry = ptr::null_mut();
         for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
-            let e_ptr = sift_r3_pg_list_nth(list.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
+            let e_ptr = sift_r3_pg_list_nth(list.cast(), i as i32).cast::<CTwoMvccCacheEntry>();
             if e_ptr.is_null() {
                 continue;
             }
@@ -547,7 +586,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_close_mvcc_cache(
         let len = sift_r3_pg_list_len(mvcc_cache.cast()).max(0) as usize;
         for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
             let e_ptr =
-                sift_r3_pg_list_nth(mvcc_cache.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
+                sift_r3_pg_list_nth(mvcc_cache.cast(), i as i32).cast::<CTwoMvccCacheEntry>();
             if e_ptr.is_null() {
                 continue;
             }

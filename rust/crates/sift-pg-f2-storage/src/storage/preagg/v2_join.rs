@@ -8,7 +8,7 @@ use crate::f2::storage::abi::{
 use crate::f2::storage::common::part_read_section;
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
-use crate::f2::storage::preagg::rollup::sift_preagg_sec_gran_cells;
+use crate::f2::storage::preagg::rollup::{SiftPreaggSecGranCellsArgs, sift_preagg_sec_gran_cells};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::f2::storage::preagg::v2_add::{
     budget_add_granule, budget_exempt_fits, budget_fits, budget_use, dist_ref_ptr,
@@ -33,6 +33,7 @@ use sift_f2_preagg::wire::{
     SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_NULL_GROUPS, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES,
 };
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub type CopyKeyFn = unsafe fn(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool;
 use self::part_read_section as sift_part_read_section;
 use crate::host::host_try_unit;
@@ -85,16 +86,16 @@ fn copy_cells_impl(
         let nd = cd.cell_ndist();
         let before = cells.len + dist.len;
         let (cbase, mut ncells) = (cells.len, 0u32);
-        if !sift_preagg_sec_gran_cells(
-            sec.as_ptr(),
-            sec.len() as u64,
+        if !sift_preagg_sec_gran_cells(SiftPreaggSecGranCellsArgs {
+            sec: sec.as_ptr(),
+            slen: sec.len() as u64,
             layout,
-            cubes.as_ptr(),
-            k as c_int,
+            cubes: cubes.as_ptr(),
+            k: k as i32,
             g,
             cells,
-            &mut ncells,
-        ) {
+            ncells_ref: &mut ncells,
+        }) {
             return Err(corrupt("the cells of a granule"));
         }
         for i in 0..(ncells as usize) {
@@ -125,18 +126,32 @@ fn copy_cells_impl(
         Ok(cells.len + dist.len - before)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsPreaggV2CopyGranuleArgs {
+    pub b: *mut CPreaggBuild,
+    pub _rel: *mut c_void,
+    pub src: *const CPreaggPart,
+    pub sec: *const c_char,
+    pub from: u32,
+    pub to: u32,
+    pub gd: *const CGranuleDesc,
+    pub map_key: Option<CopyKeyFn>,
+    pub arg: *mut c_void,
+    pub out_complete: *mut bool,
+}
 pub unsafe fn sift_rs_preagg_v2_copy_granule(
-    b: *mut CPreaggBuild,
-    _rel: *mut c_void,
-    src: *const CPreaggPart,
-    sec: *const c_char,
-    from: u32,
-    to: u32,
-    gd: *const CGranuleDesc,
-    map_key: Option<CopyKeyFn>,
-    arg: *mut c_void,
-    out_complete: *mut bool,
+    SiftRsPreaggV2CopyGranuleArgs {
+        b,
+        _rel,
+        src,
+        sec,
+        from,
+        to,
+        gd,
+        map_key,
+        arg,
+        out_complete,
+    }: SiftRsPreaggV2CopyGranuleArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let (bld, sp, gdesc) = (&mut *b, &*src, &*gd);
@@ -175,7 +190,7 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
                     &*bld,
                     bld.ng,
                     &bld.dist,
-                    k as c_int,
+                    k as i32,
                     bld.cells[k].len - at,
                     ncells,
                 ) && if exempt {
@@ -233,15 +248,27 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
         Ok(())
     }
 }
+pub(crate) struct SiftRsPreaggV2PutGranuleCellsArgs {
+    pub(crate) b: *mut CPreaggBuild,
+    pub(crate) cube: c_int,
+    pub(crate) to: u32,
+    pub(crate) cells: *const c_void,
+    pub(crate) ncells: u32,
+    pub(crate) extra_flags: u8,
+    pub(crate) gd: *const CGranuleDesc,
+    pub(crate) out_fits: *mut bool,
+}
 pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
-    b: *mut CPreaggBuild,
-    cube: c_int,
-    to: u32,
-    cells: *const c_void,
-    ncells: u32,
-    extra_flags: u8,
-    gd: *const CGranuleDesc,
-    out_fits: *mut bool,
+    SiftRsPreaggV2PutGranuleCellsArgs {
+        b,
+        cube,
+        to,
+        cells,
+        ncells,
+        extra_flags,
+        gd,
+        out_fits,
+    }: SiftRsPreaggV2PutGranuleCellsArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let bld = &mut *b;
@@ -322,7 +349,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
             ng = ng.saturating_add(png);
         }
         let mut h0 = SiftPreaggSecHdr::default();
-        let zero_cd: SiftPreaggCubeDesc = core::mem::zeroed();
+        let zero_cd: SiftPreaggCubeDesc = FromZeros::new_zeroed();
         let mut cube = [zero_cd; SIFT_PREAGG_MAX_CUBES];
         let mut sketches =
             [[SiftPreaggSketchSpec::default(); SIFT_PREAGG_MAX_SKETCHES]; SIFT_PREAGG_MAX_CUBES];

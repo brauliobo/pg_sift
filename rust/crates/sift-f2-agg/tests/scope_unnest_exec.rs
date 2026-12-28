@@ -1,5 +1,4 @@
 //! Unit tests for safe Rust engines in `sift-f2-agg`.
-#![allow(clippy::expect_used)]
 
 use sift_f2_agg::scope::exec::{
     BOUND_EMPTY, BOUND_FALLBACK, BOUND_OK, BT_GREATER, BT_LESS, BT_LESS_EQUAL, GRAIN_MONTH,
@@ -10,18 +9,19 @@ use sift_f2_agg::scope::exec::{
     topk_month_rows_above, topk_reach_max_req, topn_merge_kway, topn_sort_rows, week_day,
 };
 use sift_f2_agg::scope::window_membership::{
-    ScopeSpanC, bucket_months_range, check_int_fk_range, dist_window_split, map_dim_dist_days,
-    map_dim_dist_months, merge_minmax, select_dim_level, sort_dedup_i32, union_window_spans,
-    whole_month_range, window_to_span,
+    ScopeSpanC, SelectDimLevelArgs, bucket_months_range, check_int_fk_range, dist_window_split,
+    map_dim_dist_days, map_dim_dist_months, merge_minmax, select_dim_level, sort_dedup_i32,
+    union_window_spans, whole_month_range, window_to_span,
 };
 use sift_f2_agg::two_scope::{
-    COL_CMP_EQ, COL_CMP_GE, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan, DimFilterMatch,
-    DimGroupRecord, DimSetSpec, SAGG_AVG, SAGG_MIN, SAGG_SUM, SIFT_SCOPE_DIM_DICT_NULL,
-    SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, STWO_AGG_BIN_COUNT, STWO_AGG_ELEM_CNT_STAR,
-    STWO_AGG_FACT_AVG, STWO_AGG_FACT_COUNT, STWO_PRED_GE, STWO_PRED_IS_NULL, STWO_PRED_LT,
-    ScopeMonthWindowC, TwoScopeAccPlanC, TwoScopeDimCollector, TwoScopeDimFilter, USECS_PER_DAY,
-    build_one_group_acc, compute_bin_mask, dim_set_match, fsum_of_double, intersect_day_spans,
-    merge_day_spans, month_bounds_for_ent_month, parse_date_pred_spans, window_from_days,
+    BuildOneGroupAccArgs, COL_CMP_EQ, COL_CMP_GE, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan,
+    DimFilterMatch, DimGroupRecord, DimSetSpec, SAGG_AVG, SAGG_MIN, SAGG_SUM,
+    SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, STWO_AGG_BIN_COUNT,
+    STWO_AGG_ELEM_CNT_STAR, STWO_AGG_FACT_AVG, STWO_AGG_FACT_COUNT, STWO_PRED_GE,
+    STWO_PRED_IS_NULL, STWO_PRED_LT, ScopeMonthWindowC, TwoScopeAccPlanC, TwoScopeDimCollector,
+    TwoScopeDimFilter, USECS_PER_DAY, build_one_group_acc, compute_bin_mask, dim_set_match,
+    fsum_of_double, intersect_day_spans, merge_day_spans, month_bounds_for_ent_month,
+    parse_date_pred_spans, window_from_days,
 };
 use sift_f2_agg::unnest::exec::{
     SCMP_EQ, SCMP_GT, SCMP_NE, SIFT_ELEM_KIND_JNULL, XTestConj, active_elem_range,
@@ -30,9 +30,9 @@ use sift_f2_agg::unnest::exec::{
     two_stream_trunc_unit_supported, unnest_any_parents,
 };
 use sift_f2_agg::unnest::two_stream_exec::{
-    BOOLOID, DATEOID, INT4OID, INT8OID, build_rollup_dag, dict_resolve_todo, dict_scatter_keep,
-    fill_dense_mask, gather_dict_fixed, is_outer_fixed_type, is_outer_int_type, par_arm_cap,
-    spine_ht_insert, spine_ht_probe,
+    BOOLOID, DATEOID, DictResolveTodoArgs, INT4OID, INT8OID, build_rollup_dag, dict_resolve_todo,
+    dict_scatter_keep, fill_dense_mask, gather_dict_fixed, is_outer_fixed_type, is_outer_int_type,
+    par_arm_cap, spine_ht_insert, spine_ht_probe,
 };
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_RDIMS_CAP};
 use sift_vec::VEC_WORDS;
@@ -176,20 +176,20 @@ fn scope_core_and_ext_engines() {
             fclause: 2,
         },
     ];
-    lc.fold_cells(
-        42,
-        &cells,
-        0,
-        false,
-        0,
-        0,
-        true,
-        true,
-        GRAIN_QUARTER,
-        &[0],
-        &flts,
-        &aggs,
-    );
+    lc.fold_cells(FoldCellsArgs {
+        scope_key: 42,
+        cells: &cells,
+        lc_group_idx: 0,
+        ranged: false,
+        first_month: 0,
+        last_month: 0,
+        by_key: true,
+        by_month: true,
+        grain: GRAIN_QUARTER,
+        group_strs: &[0],
+        filters: &flts,
+        agg_descs: &aggs,
+    });
     assert_eq!(lc.keys.len(), 1);
     assert_eq!(lc.aggs[0].cnt, 6);
     assert_eq!(lc.aggs[1].sum + lc.aggs[1].comp, 18.0);
@@ -267,16 +267,16 @@ fn scope_core_and_ext_engines() {
     assert!(check_int_fk_range(32000, 2));
     assert!(!check_int_fk_range(40000, 2));
 
-    let sel = select_dim_level(
-        -1,
-        0b101,
-        3,
-        1,
-        &[2],
-        &[[0, 2, 0, 0, 0, 0]; 1],
-        &[false],
-        &[false; SIFT_SCOPE_DIMS_CAP],
-    )
+    let sel = select_dim_level(SelectDimLevelArgs {
+        use_rollup: -1,
+        dim_mask: 0b101,
+        ndims: 3,
+        nrollups: 1,
+        rollup_nds: &[2],
+        rollup_dims: &[[0, 2, 0, 0, 0, 0]; 1],
+        rollup_overflow: &[false],
+        dim_overflow: &[false; SIFT_SCOPE_DIMS_CAP],
+    })
     .expect("rollup");
     assert!(sel.is_rollup && sel.idx == 0 && sel.nk == 2);
     assert_eq!(sel.dim_slot[0], 0);
@@ -396,16 +396,16 @@ fn unnest_xtest_bitmasks_and_two_stream() {
     let mut e0v = [0u64; VEC_WORDS];
     let mut seen = [0u8; 4];
     let mut todo = [0u32; 4];
-    let (ntodo, all_ok) = dict_resolve_todo(
-        &[0, 1, u32::MAX],
-        &[2, 2],
-        None,
-        3,
-        &mut codes_out,
-        Some(&mut e0v),
-        &mut seen,
-        &mut todo,
-    );
+    let (ntodo, all_ok) = dict_resolve_todo(DictResolveTodoArgs {
+        eidx: &[0, 1, u32::MAX],
+        codes: &[2, 2],
+        valid0: None,
+        dict_n: 3,
+        codes_out: &mut codes_out,
+        e0_valid: Some(&mut e0v),
+        seen: &mut seen,
+        todo: &mut todo,
+    });
     assert_eq!((ntodo, all_ok), (2, false));
     assert_eq!(&todo[..2], &[2, 3]);
 

@@ -29,6 +29,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_gpu::shm::{SIFT_GPU_SLOTS, SIFT_GPU_STAGE_BYTES, slot_word_state};
 use sift_gpu::vk_types::SiftVkKey;
+use sift_pg_base::zero::FromZeros;
 pub const SIFT_GPU_LOCAL_BATCH_BYTES: u64 = 128 * 1024 * 1024;
 pub const SIFT_GPU_AUTO: c_int = 1;
 pub use crate::consts::SIFT_GPU_ON;
@@ -53,8 +54,9 @@ struct WorkerState {
     cur: *const CSiftGpuSlot,
     gen_id: u32,
 }
+sift_pg_base::from_zeros!(WorkerState);
 impl WorkerState {
-    const fn zeroed() -> Self {
+    const fn zero() -> Self {
         Self {
             shm: ptr::null_mut(),
             seat: SiftVkSeat {
@@ -280,7 +282,7 @@ unsafe fn serve_run(
         if grans_raw.is_null() {
             return SiftStatus::ErrOom;
         }
-        let mut job: CSiftVkJob = core::mem::zeroed();
+        let mut job: CSiftVkJob = FromZeros::new_zeroed();
         sift_rs_gpu_wire_unpack(
             buf,
             &sr.job,
@@ -476,13 +478,13 @@ fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
             heartbeat(shm);
             for i in 0..SIFT_GPU_SLOTS {
                 let mut gen_id = 0u32;
-                let act = sift_rs_gpu_worker_poll_slot(shm, i as c_int, &mut gen_id);
+                let act = sift_rs_gpu_worker_poll_slot(shm, i as i32, &mut gen_id);
                 if act == 0 {
                     continue;
                 }
                 did = true;
                 if act == 2 {
-                    serve(w, &mut (*shm).slot[i], gen_id, stage_ptr(shm, i as c_int));
+                    serve(w, &mut (*shm).slot[i], gen_id, stage_ptr(shm, i as i32));
                 }
             }
             let mut eb = SiftErrBuf::default();
@@ -515,7 +517,7 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
             let _ = crate::shared::externs::sift_gpu_pg_exit(io.i[0]);
             return;
         }
-        let mut w = WorkerState::zeroed();
+        let mut w = WorkerState::zero();
         let mut extra = WorkerExtra {
             cache_mb: 0,
             software: false,
@@ -534,7 +536,7 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
             ptr::null_mut(),
         );
         let my_pid = init.u[0] as u32;
-        let my_procno = init.i[1] as c_int;
+        let my_procno = init.i[1] as i32;
         w.basecx = init.p[1].cast::<HostMemCtx>();
         let mut eb = SiftErrBuf::default();
         let Ok(shm) = attach_shm(&mut eb) else {

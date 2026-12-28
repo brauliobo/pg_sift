@@ -306,7 +306,7 @@ pub unsafe fn pg_bms_num_members(a: *const PgBitmapset) -> c_int {
             ptr::null_mut(),
         )
     }
-    .unwrap_or(0) as c_int
+    .unwrap_or(0) as i32
 }
 pub unsafe fn pg_bms_next_member(a: *const PgBitmapset, prev: c_int) -> c_int {
     if a.is_null() {
@@ -321,7 +321,7 @@ pub unsafe fn pg_bms_next_member(a: *const PgBitmapset, prev: c_int) -> c_int {
             ptr::null_mut(),
         )
     }
-    .unwrap_or((-2i64) as u64) as i64 as c_int
+    .unwrap_or((-2i64) as u64) as i64 as i32
 }
 pub unsafe fn pg_bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> bool {
     unsafe {

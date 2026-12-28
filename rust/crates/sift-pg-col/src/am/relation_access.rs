@@ -4,8 +4,9 @@ pub use crate::abi::consts::{
 };
 use crate::admin::{CR3CacheRow, CR3ShmNote, CSiftIxScan};
 pub use crate::am::connection_journal::{
-    cm_col_ops, cm_in_service_major, sift_r3_conn_collect_serving_cands_try,
-    sift_r3_conn_format_major_try, sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try,
+    SiftR3ConnJrnlChangedTryArgs, cm_col_ops, cm_in_service_major,
+    sift_r3_conn_collect_serving_cands_try, sift_r3_conn_format_major_try,
+    sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try,
     sift_r3_conn_jrnl_covers_info_try, sift_r3_conn_jrnl_inserted_rows_try,
     sift_r3_conn_jrnl_on_try, sift_r3_conn_jrnl_take_try, sift_r3_conn_jrnl_unchanged_try,
     sift_r3_conn_jrnl_vouches_try, sift_r3_conn_major_of_try, sift_r3_conn_rel_is_f1_index_try,
@@ -14,19 +15,19 @@ pub use crate::am::connection_journal::{
     sift_r3_conn_table_close_nolock_try,
 };
 pub use crate::am::index_maintenance::{
-    cm_peek_format, sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try,
-    sift_r3_col_amcanreturn_run_try, sift_r3_col_amcostestimate_run_try,
-    sift_r3_col_aminsert_run_try, sift_r3_col_amvacuumcleanup_run_try,
-    sift_r3_col_default_opclass_present_try, sift_r3_col_ops_buildphasename_try,
-    sift_r3_col_ops_first_build_phase, sift_r3_col_vacuum_stats_try,
-    sift_r3_lock_build_ops_info_try, sift_r3_lock_build_option_try, sift_r3_lock_child_relid_try,
-    sift_r3_lock_collect_auto_parents_try, sift_r3_lock_collect_named_parents_try,
-    sift_r3_lock_conditional_oid_try, sift_r3_lock_db_has_extension_try,
-    sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try, sift_r3_lock_held_by_me,
-    sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try,
-    sift_r3_lock_log_waiting_try, sift_r3_lock_ordinary_col_index, sift_r3_lock_prelock_parent_try,
-    sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try,
-    sift_r3_lock_wait_for_lockers_try,
+    SiftR3ColAmcostestimateRunTryArgs, cm_peek_format, sift_r3_col_ambeginscan_run_try,
+    sift_r3_col_ambulkdelete_run_try, sift_r3_col_amcanreturn_run_try,
+    sift_r3_col_amcostestimate_run_try, sift_r3_col_aminsert_run_try,
+    sift_r3_col_amvacuumcleanup_run_try, sift_r3_col_default_opclass_present_try,
+    sift_r3_col_ops_buildphasename_try, sift_r3_col_ops_first_build_phase,
+    sift_r3_col_vacuum_stats_try, sift_r3_lock_build_ops_info_try, sift_r3_lock_build_option_try,
+    sift_r3_lock_child_relid_try, sift_r3_lock_collect_auto_parents_try,
+    sift_r3_lock_collect_named_parents_try, sift_r3_lock_conditional_oid_try,
+    sift_r3_lock_db_has_extension_try, sift_r3_lock_evtrig_parsetree,
+    sift_r3_lock_get_conflicts_try, sift_r3_lock_held_by_me, sift_r3_lock_is_plain_heap_am_try,
+    sift_r3_lock_is_plain_heap_try, sift_r3_lock_log_waiting_try, sift_r3_lock_ordinary_col_index,
+    sift_r3_lock_prelock_parent_try, sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname,
+    sift_r3_lock_unlock_oid_try, sift_r3_lock_wait_for_lockers_try,
 };
 pub use crate::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 use crate::leaves::access;
@@ -326,7 +327,7 @@ pub unsafe fn sift_r3_ix_att_pos_pg(
                     err
                 ));
                 if c_res {
-                    *out = (i + 1) as c_int;
+                    *out = (i + 1) as i32;
                 }
                 return SiftStatus::Ok;
             }

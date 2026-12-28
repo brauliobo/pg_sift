@@ -1,14 +1,14 @@
 use super::hooks_exec2::{sift_rs_f2b_obj_from_meta_flat, sift_rs_f2b_sort_dedup_mkeys};
 use super::hot_cache::{
-    SiftCacheCounts, register_pin_cache_kind, sift_cache_adopt, sift_cache_commit,
-    sift_cache_delete_context,
+    RegisterPinCacheKindArgs, SiftCacheCounts, register_pin_cache_kind, sift_cache_adopt,
+    sift_cache_commit, sift_cache_delete_context,
 };
 use super::mem_replace::sift_f2s_mem_transient;
 use super::pg_leaf::sift_pg_mcxt_switch;
 use super::query_rt::sift_pg_over_pairs_array;
 use super::route_reader::sift_rs_f2b_i64_in_sorted;
 use super::structs::CScopeParts;
-use super::v3_rt::{sift_pg_pairs_multiset, sift_pg_v3_load_pairs};
+use super::v3_rt::{SiftPgV3LoadPairsArgs, sift_pg_pairs_multiset, sift_pg_v3_load_pairs};
 use crate::c::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};
 use crate::f2::cube::abi::{
     SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeOwnersC, SiftScopePairMapC,
@@ -30,8 +30,8 @@ use crate::scope::store::delta::rt::{
     sift_pg_cache_create_cx, sift_pg_cache_room, sift_pg_mcxt_of,
 };
 use crate::scope::store::pg::{
-    sift_pg_ed_one_hop_scan, sift_pg_pck2_overlay_pm, sift_pg_rel_oid, sift_pg_v3_all_pair_edits,
-    sift_pg_v3_probe_edited, sift_pg_v3_probe_pairs,
+    SiftPgV3ProbePairsArgs, sift_pg_ed_one_hop_scan, sift_pg_pck2_overlay_pm, sift_pg_rel_oid,
+    sift_pg_v3_all_pair_edits, sift_pg_v3_probe_edited, sift_pg_v3_probe_pairs,
 };
 use crate::shared::{SiftCacheSlot, SiftPinCache};
 use core::ffi::c_void;
@@ -40,6 +40,7 @@ use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 const SIFT_PAIR_RUN_ROWS: u64 = 2048;
 #[repr(C)]
 struct PairsCacheEntry {
@@ -55,6 +56,7 @@ struct PairsCacheEntry {
     nunknown: u32,
     _pad1: u32,
 }
+sift_pg_base::from_zeros!(PairsCacheEntry);
 struct PairsCacheState {
     slots: Box<[PairsCacheEntry; 16]>,
     pool: Box<SiftPinCache>,
@@ -88,12 +90,12 @@ unsafe extern "C" fn pairs_bytes_cb(ctx: *mut c_void) -> usize {
     unsafe { sift_pin_cache_bytes(ctx) }
 }
 fn with_pairs_cache<R>(f: impl FnOnce(&mut PairsCacheState) -> R) -> R {
-    unsafe {
+    {
         PAIRS_CACHE.with(|cell| {
             let mut opt = cell.borrow_mut();
             let st = opt.get_or_insert_with(|| {
-                let mut slots: Box<[PairsCacheEntry; 16]> = Box::new(core::mem::zeroed());
-                let mut pool: Box<SiftPinCache> = Box::new(core::mem::zeroed());
+                let mut slots: Box<[PairsCacheEntry; 16]> = Box::new(FromZeros::new_zeroed());
+                let mut pool: Box<SiftPinCache> = Box::new(FromZeros::new_zeroed());
                 pool.slots = slots.as_mut_ptr().cast();
                 pool.stride = size_of::<PairsCacheEntry>();
                 pool.n = 16;
@@ -114,8 +116,10 @@ fn with_pairs_cache<R>(f: impl FnOnce(&mut PairsCacheState) -> R) -> R {
                     Some(pairs_evict_all_cb),
                     Some(pairs_bytes_cb),
                     (&raw mut *st.counts).cast(),
-                    (&raw mut *st.pool).cast(),
-                    None,
+                    RegisterPinCacheKindArgs {
+                        ctx: (&raw mut *st.pool).cast(),
+                        invalidator: None,
+                    },
                 );
             }
             f(st)
@@ -239,22 +243,31 @@ unsafe fn read_pairs(
             sc.owner.cast()
         };
         let mut pm = ptr::null_mut();
-        crate::check_status(sift_pg_v3_probe_pairs(
-            p.heap,
-            ow,
-            p.sc.cast(),
-            p.snap,
-            p.km,
-            p.fkeys,
-            p.nfkeys,
-            &mut pm,
+        crate::check_status(sift_pg_v3_probe_pairs(SiftPgV3ProbePairsArgs {
+            heap: p.heap,
+            rel: ow,
+            cfg: p.sc.cast(),
+            snap: p.snap,
+            km: p.km,
+            fkeys: p.fkeys,
+            nfkeys: p.nfkeys,
+            out: &mut pm,
             err,
-        ))?;
+        }))?;
         *pr = !pm.is_null();
         if !pm.is_null() {
             return Ok(pm);
         }
-        let rs = sift_pg_v3_load_pairs(p.heap, ow, p.sc.cast(), p.snap, p.km, false, &mut pm, err);
+        let rs = sift_pg_v3_load_pairs(SiftPgV3LoadPairsArgs {
+            heap: p.heap,
+            rel: ow,
+            cfg: p.sc.cast(),
+            snap: p.snap,
+            km: p.km,
+            build_mode: false,
+            out: &mut pm,
+            err,
+        });
         if rs != SiftStatus::Ok {
             Err(rs)
         } else {

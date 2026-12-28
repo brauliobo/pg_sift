@@ -5,6 +5,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 const FIRST_PARTS: usize = 16;
 const FIRST_MAX_LEVEL: i32 = 4;
 const FIRST_MIN_CAP: u32 = 64;
@@ -31,9 +32,10 @@ pub struct CSiftAggFirstKeys {
     pub sort_coll: [u32; SIFT_AGG_FIRST_MAX_COLS],
     pub sort_nulls_first: [bool; SIFT_AGG_FIRST_MAX_COLS],
 }
+sift_pg_base::from_zeros!(CSiftAggFirstKeys);
 impl Default for CSiftAggFirstKeys {
     fn default() -> Self {
-        unsafe { core::mem::zeroed() }
+        FromZeros::new_zeroed()
     }
 }
 /// C-ABI mirror of `SiftAggFirstStats` (size 32).
@@ -87,12 +89,12 @@ pub struct CSiftAggFirst {
     st: CSiftAggFirstStats,
 }
 use crate::leaf::{
-    sift_r3_first_copy_min_tup, sift_r3_first_free_pg, sift_r3_first_init_pg,
-    sift_r3_first_over_budget, sift_r3_first_pass_free_pg, sift_r3_first_pass_new_pg,
-    sift_r3_first_row_cx_reset, sift_r3_first_row_hash, sift_r3_first_same_group_held,
-    sift_r3_first_sort_next, sift_r3_first_sort_offer, sift_r3_first_sorts_before_held,
-    sift_r3_first_spill_put, sift_r3_first_store_tup, sift_r3_first_tstore_end,
-    sift_r3_first_tstore_get,
+    SiftR3FirstPassNewPgArgs, SiftR3FirstSortNextArgs, sift_r3_first_copy_min_tup,
+    sift_r3_first_free_pg, sift_r3_first_init_pg, sift_r3_first_over_budget,
+    sift_r3_first_pass_free_pg, sift_r3_first_pass_new_pg, sift_r3_first_row_cx_reset,
+    sift_r3_first_row_hash, sift_r3_first_same_group_held, sift_r3_first_sort_next,
+    sift_r3_first_sort_offer, sift_r3_first_sorts_before_held, sift_r3_first_spill_put,
+    sift_r3_first_store_tup, sift_r3_first_tstore_end, sift_r3_first_tstore_get,
 };
 unsafe fn pass_new(
     f: &mut CSiftAggFirst,
@@ -107,16 +109,16 @@ unsafe fn pass_new(
         }
         let p = &mut *p_ptr;
         p.level = level;
-        let st = sift_r3_first_pass_new_pg(
-            f.cx,
-            f.pg_state,
-            &f.k,
-            f.budget,
-            level == FIRST_MAX_LEVEL,
-            &mut p.cx,
-            &mut p.sort,
+        let st = sift_r3_first_pass_new_pg(SiftR3FirstPassNewPgArgs {
+            parent_cx: f.cx,
+            pg_state: f.pg_state,
+            keys: &f.k,
+            budget: f.budget,
+            make_sort: level == FIRST_MAX_LEVEL,
+            cx_out: &mut p.cx,
+            sort_out: &mut p.sort,
             err,
-        );
+        });
         if !st.is_ok() {
             sift_host_free(p_ptr);
             return st;
@@ -363,17 +365,17 @@ pub unsafe fn sift_rs_agg_first_next(
                 let first_call = p.emit_at == 0;
                 p.emit_at = p.emit_at.wrapping_add(1);
                 let mut got = false;
-                let st = sift_r3_first_sort_next(
-                    f.pg_state,
-                    &f.k,
-                    p.cx,
-                    p.sort,
+                let st = sift_r3_first_sort_next(SiftR3FirstSortNextArgs {
+                    pg_state: f.pg_state,
+                    keys: &f.k,
+                    pass_cx: p.cx,
+                    sort: p.sort,
                     first_call,
-                    &mut p.last,
+                    last_io: &mut p.last,
                     slot,
-                    &mut got,
+                    got_out: &mut got,
                     err,
-                );
+                });
                 sift_pg_base::try_status!(st);
                 if got {
                     f.st.groups += 1;

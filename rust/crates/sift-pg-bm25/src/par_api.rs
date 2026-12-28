@@ -340,7 +340,7 @@ pub(crate) unsafe fn par_stream_finish_status(
                 break;
             }
             let mut n: c_int = 0;
-            let nst = par_call_next_try(next, arg, buf, SIFT_PAR_STREAM_CHUNK as c_int, &mut n, eb);
+            let nst = par_call_next_try(next, arg, buf, SIFT_PAR_STREAM_CHUNK as i32, &mut n, eb);
             if nst != SiftStatus::Ok {
                 par_stream_mark_eof(sh, slot);
                 return nst;
@@ -395,7 +395,7 @@ unsafe fn par_src_refill(
                 self_next,
                 self_arg,
                 self_buf,
-                SIFT_PAR_STREAM_CHUNK as c_int,
+                SIFT_PAR_STREAM_CHUNK as i32,
                 &mut n,
                 eb,
             );
@@ -482,11 +482,11 @@ pub(crate) unsafe fn par_merge_stream_status(
         for i in 0..natt {
             let mut nh = 0i64;
             let (mut strm, mut addr) = (false, ptr::null());
-            par_slot_info(par, i as c_int, &mut nh, &mut strm, &mut addr);
-            let mut src = if (i as c_int) == (*par).slot && self_next.is_some() {
+            par_slot_info(par, i as i32, &mut nh, &mut strm, &mut addr);
+            let mut src = if (i as i32) == (*par).slot && self_next.is_some() {
                 ParMergeSrc {
                     kind: 0,
-                    slot: i as c_int,
+                    slot: i as i32,
                     buf: ptr::null(),
                     pos: 0,
                     n: 0,
@@ -494,7 +494,7 @@ pub(crate) unsafe fn par_merge_stream_status(
             } else if strm {
                 ParMergeSrc {
                     kind: 1,
-                    slot: i as c_int,
+                    slot: i as i32,
                     buf: ptr::null(),
                     pos: 0,
                     n: 0,
@@ -502,7 +502,7 @@ pub(crate) unsafe fn par_merge_stream_status(
             } else {
                 ParMergeSrc {
                     kind: 2,
-                    slot: i as c_int,
+                    slot: i as i32,
                     buf: if nh > 0 { addr } else { ptr::null() },
                     pos: 0,
                     n: nh,

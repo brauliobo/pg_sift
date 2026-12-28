@@ -8,12 +8,12 @@ use super::{
     list_nth_oid, node_tag, pg_equal, walk_query_tree,
 };
 use crate::hooks::sift_rs_win_validate_rolling_frame;
+use crate::hooks::{SiftRsWinParseFrameArgs, sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok};
 use crate::hooks::{
     sift_rs_scope_spec_pack_extra, sift_rs_scope_spec_pack_prim,
     sift_rs_scope_spec_unpack_extra_body, sift_rs_scope_spec_unpack_extra_counts,
     sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
 };
-use crate::hooks::{sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok};
 use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE,
     RTE_RELATION_WORD as RTE_RELATION,
@@ -64,15 +64,27 @@ fn invoke_period_cb(cb: *mut c_void, ctx: *mut c_void, lo: f64, hi: f64) -> Resu
     ca.execute()?;
     Ok(ca.left)
 }
+pub(crate) struct RangeJoinPeriodsRsArgs {
+    pub(crate) root: *mut sift_abi::HostPlannerInfo,
+    pub(crate) rel: *mut sift_abi::HostRelOptInfo,
+    pub(crate) spec: *mut c_void,
+    pub(crate) att_out: *mut c_void,
+    pub(crate) cb: *mut c_void,
+    pub(crate) ctx: *mut c_void,
+    pub(crate) wd_out: *mut c_void,
+    pub(crate) cs_out: *mut c_void,
+}
 pub(super) fn range_join_periods_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    spec: *mut c_void,
-    att_out: *mut c_void,
-    cb: *mut c_void,
-    ctx: *mut c_void,
-    wd_out: *mut c_void,
-    cs_out: *mut c_void,
+    RangeJoinPeriodsRsArgs {
+        root,
+        rel,
+        spec,
+        att_out,
+        cb,
+        ctx,
+        wd_out,
+        cs_out,
+    }: RangeJoinPeriodsRsArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         if root.is_null() || rel.is_null() || spec.is_null() {
@@ -223,22 +235,22 @@ pub(super) fn win_frame_rs(
     fr_out: *mut c_void,
 ) -> bool {
     let wi = query::node_fields::window(wc.cast_mut());
-    let (opts, start_off, end_off) = (wi.options as c_int, wi.start, wi.end);
+    let (opts, start_off, end_off) = (wi.options as i32, wi.start, wi.end);
     let s = win_frame_off_const(start_off);
     let e = win_frame_off_const(end_off);
     unsafe {
-        sift_rs_win_parse_frame(
+        sift_rs_win_parse_frame(SiftRsWinParseFrameArgs {
             opts,
-            !start_off.is_null(),
-            s.is_some(),
-            s.unwrap_or(0),
-            !end_off.is_null(),
-            e.is_some(),
-            e.unwrap_or(0),
+            has_start_node: !start_off.is_null(),
+            start_const_ok: s.is_some(),
+            start_const_val: s.unwrap_or(0),
+            has_end_node: !end_off.is_null(),
+            end_const_ok: e.is_some(),
+            end_const_val: e.unwrap_or(0),
             range_out,
             has_frame_out,
-            fr_out.cast(),
-        )
+            fr_out: fr_out.cast(),
+        })
     }
 }
 pub(super) fn win_rolling_frame_rs(wc: *const c_void, out: *mut c_void) -> Result<bool, SiftError> {
@@ -366,13 +378,13 @@ pub(super) fn scope_spec_pack_rs(s: *const c_void) -> Result<*mut c_void, SiftEr
         let np = sift_rs_scope_spec_pack_prim(s, ptr::null_mut(), 0) as usize;
         let mut pv = vec![0i32; np];
         if np > 0 {
-            sift_rs_scope_spec_pack_prim(s, pv.as_mut_ptr(), np as c_int);
+            sift_rs_scope_spec_pack_prim(s, pv.as_mut_ptr(), np as i32);
         }
         let ints = scope_i32_to_list(&pv)?;
         let ne = sift_rs_scope_spec_pack_extra(s, ptr::null_mut(), 0) as usize;
         let eints = if ne > 0 {
             let mut ev = vec![0i32; ne];
-            sift_rs_scope_spec_pack_extra(s, ev.as_mut_ptr(), ne as c_int);
+            sift_rs_scope_spec_pack_extra(s, ev.as_mut_ptr(), ne as i32);
             scope_i32_to_list(&ev)?
         } else {
             ptr::null_mut()
@@ -397,7 +409,7 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
         let s = pa.keys;
         let err = sift_rs_scope_spec_unpack_prim_hdr(
             v.as_ptr(),
-            v.len() as c_int,
+            v.len() as i32,
             s.cast(),
             counts.as_mut_ptr(),
         );
@@ -422,9 +434,9 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
             let qlen = list_len(quals);
             let eerr = sift_rs_scope_spec_unpack_extra_counts(
                 ev.as_ptr(),
-                ev.len() as c_int,
+                ev.len() as i32,
                 qlen,
-                nper.count as c_int,
+                nper.count as i32,
                 ec.as_mut_ptr(),
             );
             if !eerr.is_null() {
@@ -438,7 +450,7 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
                 bridge::allocate_groups(s.cast(), ec.as_ptr().cast_mut().cast())?;
             sift_rs_scope_spec_unpack_extra_body(
                 ev.as_ptr(),
-                ev.len() as c_int,
+                ev.len() as i32,
                 qlen,
                 s.cast(),
                 keys,
@@ -459,7 +471,7 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
             bridge::allocate_columns(s.cast(), counts.as_ptr().cast_mut().cast())?;
         sift_rs_scope_spec_unpack_prim_body(
             v.as_ptr(),
-            v.len() as c_int,
+            v.len() as i32,
             columns.cast(),
             strategies.cast(),
             calls.cast(),

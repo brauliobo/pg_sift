@@ -21,11 +21,7 @@ pub unsafe fn invoke_ext(
     out: &mut [u64; 4],
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let (n_u64, n_i32, n_u8) = (
-        in_u64.len() as c_int,
-        in_i32.len() as c_int,
-        io_u8.len() as c_int,
-    );
+    let (n_u64, n_i32, n_u8) = (in_u64.len() as i32, in_i32.len() as i32, io_u8.len() as i32);
     let (in_u64, in_i32, io_u8, out) = (
         in_u64.as_ptr(),
         in_i32.as_ptr(),

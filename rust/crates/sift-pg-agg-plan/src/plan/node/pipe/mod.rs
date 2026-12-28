@@ -381,7 +381,7 @@ impl PipeHost for PipeBridge {
         unsafe {
             let batch = b as *mut CSiftAggPipeBatch;
             let n = u32::from((*(*batch).bs).n_raw);
-            sift_agg_pipe_null_payload(p, d as c_int, (*p).dim[d], batch, n);
+            sift_agg_pipe_null_payload(p, d as i32, (*p).dim[d], batch, n);
         }
     }
     fn probe_prepare(&mut self, d: usize, b: usize) -> Result<(usize, u16), Self::Err> {
@@ -475,7 +475,7 @@ impl PipeHost for PipeBridge {
             }
             sift_agg_pipe_gather_payload(
                 pipe_ptr,
-                d as c_int,
+                d as i32,
                 dim,
                 batch,
                 match_ptr,
@@ -532,7 +532,7 @@ impl PipeHost for PipeBridge {
                 }
                 let nb = sift_agg_pipe_pairs_batch(
                     pipe_ptr,
-                    d as c_int,
+                    d as i32,
                     b as *const CSiftAggPipeBatch,
                     out_idx.as_ptr(),
                     p.dim_row,
@@ -601,7 +601,7 @@ impl PipeHost for PipeBridge {
             let none = vec![0u32; idx.len()];
             let nb = sift_agg_pipe_pairs_batch(
                 self.pipe,
-                d as c_int,
+                d as i32,
                 b as *const CSiftAggPipeBatch,
                 idx.as_ptr(),
                 none.as_ptr(),
@@ -619,7 +619,7 @@ impl PipeHost for PipeBridge {
             if m == 0 {
                 return 0;
             }
-            let nb = pipe_level_of_direct(pipe_ptr, (d + 1) as c_int);
+            let nb = pipe_level_of_direct(pipe_ptr, (d + 1) as i32);
             let pay_d = p.pay_slot[d].max(0) as usize;
             let types = opt_slice(p.r#type, pay_d);
             for (s, &ty) in types.iter().enumerate() {
@@ -644,7 +644,7 @@ impl PipeHost for PipeBridge {
                     typbyval: false,
                 };
             }
-            sift_agg_pipe_gather_payload(pipe_ptr, d as c_int, dim, nb, p.dim_row, m);
+            sift_agg_pipe_gather_payload(pipe_ptr, d as i32, dim, nb, p.dim_row, m);
             fill_active_mask(&mut (*nb).own.mask, m);
             (*nb).own.n_raw = m as u16;
             (*nb).own.n_active = m as u16;

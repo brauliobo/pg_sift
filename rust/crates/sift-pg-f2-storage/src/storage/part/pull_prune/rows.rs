@@ -76,7 +76,7 @@ unsafe fn prune_rows_zone(
                         index,
                         lg_void,
                         chunks.as_ptr(),
-                        nc as c_int
+                        nc as i32
                     ))?;
                     nc = 0;
                 }
@@ -89,7 +89,7 @@ unsafe fn prune_rows_zone(
                 index,
                 lg_void,
                 chunks.as_ptr(),
-                nc as c_int
+                nc as i32
             ))?;
         }
         let nw = (nrows as usize).div_ceil(64);
@@ -174,7 +174,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             let exc = pr_has_exc(prr, g, pk.col, pk.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
             let mut pred_all = false;
             let mut peb = SiftErrBuf::default();
-            let pst = sift_rs_f2_pull_prune_pred_all(pr, g, k as c_int, &mut pred_all, &mut peb);
+            let pst = sift_rs_f2_pull_prune_pred_all(pr, g, k as i32, &mut pred_all, &mut peb);
             sift_pg_base::pg::error::check_status(pst, &peb)?;
             if !*cf_ok.add(k) || exc || (ch as u32) >= lg_nchunks || pred_all {
                 continue;
@@ -258,7 +258,7 @@ pub unsafe fn sift_f2_pull_elem_runs(
             }
         }
         *runs = out;
-        *nruns = k as c_int;
+        *nruns = k as i32;
         k == 1 && (*out)[0] == 0 && (*out)[1] == n_elems
     }
 }

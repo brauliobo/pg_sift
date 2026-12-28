@@ -1,9 +1,9 @@
 use crate::c::{sift_host_lz4_decompress, sift_host_zstd_decompress};
 use crate::scope::store::chunk::part_pack::CScopeOptSubEntry;
 use crate::scope::store::chunk::tree_read::{
-    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, cx_alloc, hot_put, packed_read, part_gen_of, read_em_ranges,
-    reader_cached, reader_compact_read, reader_hot_hdr_read, reader_sub_read, scope_sub_is_reused,
-    seg_corrupt, sift_f2b_hook_colz_require,
+    ReaderSubReadArgs, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, cx_alloc, hot_put, packed_read,
+    part_gen_of, read_em_ranges, reader_cached, reader_compact_read, reader_hot_hdr_read,
+    reader_sub_read, scope_sub_is_reused, seg_corrupt, sift_f2b_hook_colz_require,
 };
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeOptCache, CScopeOptSubSlot, CScopePackedRange,
@@ -121,22 +121,39 @@ fn opt_index_read(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn opt_lru_read_sub(
-    r: &mut CScopeChunkReader,
+struct OptLruReadSubArgs<'a0, 'a1> {
+    r: &'a0 mut CScopeChunkReader,
     slot: usize,
     b: CScopePackedRange,
     sid: u32,
     idx: u32,
     e: CScopeOptSubEntry,
     alg: i32,
-    what: &CStr,
+    what: &'a1 CStr,
     can_hot: bool,
     check_crc: bool,
     count_stats: bool,
     in_off: u32,
     n: u32,
     out: *mut u8,
+}
+fn opt_lru_read_sub(
+    OptLruReadSubArgs {
+        r,
+        slot,
+        b,
+        sid,
+        idx,
+        e,
+        alg,
+        what,
+        can_hot,
+        check_crc,
+        count_stats,
+        in_off,
+        n,
+        out,
+    }: OptLruReadSubArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut victim_idx = 0usize;
@@ -288,18 +305,10 @@ fn opt_blob_read(
     if !r.opt_cache[slot].is_var {
         let use_planes = sid == SIFT_SCOPE_STREAM_ROUTE;
         let pbase = if use_planes { r.route_start } else { 0 };
-        reader_sub_read(
-            r,
-            sid,
-            b.blob_off,
-            b.blob_len,
-            b.raw_len,
-            pbase,
-            use_planes,
-            off - b.raw_off,
-            take,
-            dst,
-        )?;
+        {
+            let __a = ReaderSubReadArgs::new(use_planes, off - b.raw_off, take, dst);
+            reader_sub_read(r, sid, b.blob_off, b.blob_len, b.raw_len, pbase, __a)
+        }?;
         return Ok(take);
     }
     let mut pos = off - b.raw_off;
@@ -328,22 +337,22 @@ fn opt_blob_read(
         }
         let in_off = (pos - e.raw_off) as u32;
         let n = rem.min(u64::from(e.raw_len - in_off)) as u32;
-        opt_lru_read_sub(
+        opt_lru_read_sub(OptLruReadSubArgs {
             r,
             slot,
             b,
             sid,
-            fidx,
+            idx: fidx,
             e,
-            i32::from(SIFT_CC_ALG_ZSTD),
-            c"scope opt sub-chunk",
-            (e.raw_len as usize) <= SIFT_SCOPE_CHUNK_BYTES,
-            false,
-            true,
+            alg: i32::from(SIFT_CC_ALG_ZSTD),
+            what: c"scope opt sub-chunk",
+            can_hot: (e.raw_len as usize) <= SIFT_SCOPE_CHUNK_BYTES,
+            check_crc: false,
+            count_stats: true,
             in_off,
             n,
             out,
-        )?;
+        })?;
         pos += u64::from(n);
         out = unsafe { out.add(n as usize) };
         rem -= u64::from(n);
@@ -382,22 +391,22 @@ fn opt_dir_read(
             return seg_corrupt(r, c"Invalid scope opt_dir block entry.").map(|()| 0);
         }
         let n = rem.min(u64::from(e.raw_len - in_off)) as u32;
-        opt_lru_read_sub(
+        opt_lru_read_sub(OptLruReadSubArgs {
             r,
             slot,
             b,
-            SIFT_SCOPE_STREAM_OPT_DIR,
+            sid: SIFT_SCOPE_STREAM_OPT_DIR,
             idx,
             e,
-            i32::from(SIFT_CC_ALG_LZ4),
-            c"scope opt_dir block",
-            true,
-            true,
-            false,
+            alg: i32::from(SIFT_CC_ALG_LZ4),
+            what: c"scope opt_dir block",
+            can_hot: true,
+            check_crc: true,
+            count_stats: false,
             in_off,
             n,
             out,
-        )?;
+        })?;
         pos += u64::from(n);
         out = unsafe { out.add(n as usize) };
         rem -= u64::from(n);
@@ -451,6 +460,17 @@ fn em_span_ok(s: CScopeEmSpan, cubes: u64, packed: u64) -> bool {
         s.raw_len == s.encoded_len
     }
 }
+struct ReadPlainAuxArgs {
+    take: u64,
+    dst: *mut u8,
+}
+impl ReadPlainAuxArgs {
+    #[inline(always)]
+    fn new(take: u64, dst: *mut u8) -> Self {
+        Self { take, dst }
+    }
+}
+
 fn read_plain_aux(
     r: &mut CScopeChunkReader,
     stream_id: u32,
@@ -458,12 +478,12 @@ fn read_plain_aux(
     blob_len: u64,
     raw_len: u64,
     loc: u64,
-    take: u64,
-    dst: *mut u8,
+    ReadPlainAuxArgs { take, dst }: ReadPlainAuxArgs,
 ) -> Result<(), SiftError> {
-    reader_sub_read(
-        r, stream_id, blob_off, blob_len, raw_len, 0, false, loc, take, dst,
-    )
+    {
+        let __a = ReaderSubReadArgs::new(false, loc, take, dst);
+        reader_sub_read(r, stream_id, blob_off, blob_len, raw_len, 0, __a)
+    }
 }
 pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
     r_ptr: *mut CScopeChunkReader,
@@ -575,27 +595,25 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read(
                 if r.nem_spans > 0 {
                     read_em_ranges(r, off - r.em_start, take, dst)?;
                 } else {
-                    read_plain_aux(
+                    let (bo, bl, st, en) = (r.em_off, r.em_len, r.em_start, r.route_start);
+                    read_plain_aux_range(
                         r,
                         SIFT_SCOPE_STREAM_EM,
-                        r.em_off,
-                        r.em_len,
-                        r.route_start - r.em_start,
-                        off - r.em_start,
-                        take,
+                        (bo, bl),
+                        (st, en),
+                        (off, take),
                         dst,
                     )?;
                 }
             } else if off >= r.dict_start {
                 take = len.min(r.em_start - off);
-                read_plain_aux(
+                let (bo, bl, st, en) = (r.dict_off, r.dict_len, r.dict_start, r.em_start);
+                read_plain_aux_range(
                     r,
                     SIFT_SCOPE_STREAM_DICT,
-                    r.dict_off,
-                    r.dict_len,
-                    r.em_start - r.dict_start,
-                    off - r.dict_start,
-                    take,
+                    (bo, bl),
+                    (st, en),
+                    (off, take),
                     dst,
                 )?;
             } else if off >= r.hot_hdr_start {
@@ -622,15 +640,11 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read(
                 let ch = *r.chunks.add(c);
                 take = len.min(s1 - rel_off);
                 let pbase = r.cold_end + s0;
-                reader_sub_read(
+                read_chunk_plane(
                     r,
                     SIFT_SCOPE_STREAM_HOT_BASE + (c as u32),
-                    ch.hot_off,
-                    u64::from(ch.hot_len),
-                    u64::from(ch.hot_raw_len),
-                    pbase,
-                    true,
-                    rel_off - s0,
+                    (ch.hot_off, ch.hot_len, ch.hot_raw_len),
+                    (pbase, rel_off - s0),
                     take,
                     dst,
                 )?;
@@ -646,15 +660,11 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read(
                     t = t.min(r.monthmap.raw_off - off);
                 }
                 take = t;
-                reader_sub_read(
+                read_chunk_plane(
                     r,
                     SIFT_SCOPE_STREAM_COLD_BASE + (c as u32),
-                    ch.cold_off,
-                    u64::from(ch.cold_len),
-                    u64::from(ch.cold_raw_len),
-                    c0,
-                    true,
-                    off - c0,
+                    (ch.cold_off, ch.cold_len, ch.cold_raw_len),
+                    (c0, off - c0),
                     take,
                     dst,
                 )?;
@@ -665,4 +675,44 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read(
         }
         Ok(())
     }
+}
+
+#[inline]
+unsafe fn read_plain_aux_range(
+    r: &mut CScopeChunkReader,
+    stream_id: u32,
+    bo_bl: (u64, u64),
+    start_end: (u64, u64),
+    off_take: (u64, u64),
+    dst: *mut u8,
+) -> Result<(), SiftError> {
+    read_plain_aux(
+        r,
+        stream_id,
+        bo_bl.0,
+        bo_bl.1,
+        start_end.1 - start_end.0,
+        off_take.0 - start_end.0,
+        ReadPlainAuxArgs::new(off_take.1, dst),
+    )
+}
+
+#[inline]
+unsafe fn read_chunk_plane(
+    r: &mut CScopeChunkReader,
+    stream_id: u32,
+    off_len_raw: (u64, u32, u32),
+    pbase_local: (u64, u64),
+    take: u64,
+    dst: *mut u8,
+) -> Result<(), SiftError> {
+    reader_sub_read(
+        r,
+        stream_id,
+        off_len_raw.0,
+        u64::from(off_len_raw.1),
+        u64::from(off_len_raw.2),
+        pbase_local.0,
+        ReaderSubReadArgs::new(true, pbase_local.1, take, dst),
+    )
 }

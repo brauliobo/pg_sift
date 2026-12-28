@@ -30,7 +30,9 @@ const ENOSPC: i32 = 28;
 const EDQUOT: i32 = 122;
 static CHK_TMP_SERIAL: AtomicU32 = AtomicU32::new(0);
 pub(crate) use crate::f2::storage::tier::policy::op_dispatch::sift_r3_be_has_get_batch;
-use crate::f2::storage::tier::policy::op_dispatch::{sift_r3_be_get_batch_try, sift_r3_be_get_try};
+use crate::f2::storage::tier::policy::op_dispatch::{
+    SiftR3BeGetTryArgs, sift_r3_be_get_batch_try, sift_r3_be_get_try,
+};
 unsafe extern "C" {
     fn futimens(fd: c_int, times: *const c_void) -> c_int;
 }
@@ -357,16 +359,16 @@ pub(crate) fn be_get(
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| unsafe {
-        sift_r3_be_get_try(
+        sift_r3_be_get_try(SiftR3BeGetTryArgs {
             be,
             key,
             off,
-            dst.len() as u64,
-            dst.as_mut_ptr().cast::<c_void>(),
+            len: dst.len() as u64,
+            dst: dst.as_mut_ptr().cast::<c_void>(),
             tier_err,
-            output,
-            eb,
-        )
+            rc_out: output,
+            err: eb,
+        })
     })
 }
 pub(crate) fn be_get_batch(
@@ -375,7 +377,7 @@ pub(crate) fn be_get_batch(
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| unsafe {
-        sift_r3_be_get_batch_try(be, gets.as_ptr(), gets.len() as c_int, tier_err, output, eb)
+        sift_r3_be_get_batch_try(be, gets.as_ptr(), gets.len() as i32, tier_err, output, eb)
     })
 }
 pub(crate) unsafe fn sift_rs_tier_cache_forget(
@@ -488,18 +490,31 @@ pub(crate) unsafe fn sift_rs_tier_cache_has_range(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsTierCacheReadArgs {
+    pub(crate) c: *mut CSiftTierCache,
+    pub(crate) be: *mut CTierBackend,
+    pub(crate) key: *const c_char,
+    pub(crate) ref_p: *const SiftTierPartRefC,
+    pub(crate) off: u64,
+    pub(crate) len: u64,
+    pub(crate) dst: *mut c_void,
+    pub(crate) stage: *mut CTierReadStage,
+    pub(crate) tier_err: *mut SiftTierErrC,
+    pub(crate) rc_out: *mut c_int,
+}
 pub(crate) unsafe fn sift_rs_tier_cache_read(
-    c: *mut CSiftTierCache,
-    be: *mut CTierBackend,
-    key: *const c_char,
-    ref_p: *const SiftTierPartRefC,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    stage: *mut CTierReadStage,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
+    SiftRsTierCacheReadArgs {
+        c,
+        be,
+        key,
+        ref_p,
+        off,
+        len,
+        dst,
+        stage,
+        tier_err,
+        rc_out,
+    }: SiftRsTierCacheReadArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         rc_out.write(SIFT_TIER_OK);

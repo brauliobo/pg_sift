@@ -1,3 +1,4 @@
+use super::grace::PutRecArgs;
 use crate::c::sift_host_free;
 use crate::hooks::sift_host_alloc_huge;
 use crate::plan::bridge::shells::{
@@ -20,6 +21,18 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+#[derive(Debug)]
+pub struct CursorStartArgs<'a0> {
+    pub tab: *mut GjTab,
+    pub hash: u64,
+    pub key: *const u8,
+    pub klen: u32,
+    pub probe: *const u8,
+    pub plen: u32,
+    pub bits: *mut c_void,
+    pub ord: u64,
+    pub err: &'a0 mut SiftErrBuf,
+}
 impl GraceJoin {
     pub unsafe fn evict(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
         unsafe {
@@ -94,7 +107,15 @@ impl GraceJoin {
                     self.tab
                         .insert(self.cx, r.hash, r.data, r.klen, pay, r.plen, err)
                 } else {
-                    self.put_rec(self.bset, part, r.hash, r.data, r.klen, pay, r.plen, err)
+                    self.put_rec(
+                        self.bset,
+                        part,
+                        r.hash,
+                        r.data,
+                        r.klen,
+                        pay,
+                        PutRecArgs { plen: r.plen, err },
+                    )
                 };
                 if st != SiftStatus::Ok {
                     old.free_all();
@@ -106,18 +127,19 @@ impl GraceJoin {
             SiftStatus::Ok
         }
     }
-    #[allow(clippy::too_many_arguments)]
     pub unsafe fn cursor_start(
         &mut self,
-        tab: *mut GjTab,
-        hash: u64,
-        key: *const u8,
-        klen: u32,
-        probe: *const u8,
-        plen: u32,
-        bits: *mut c_void,
-        ord: u64,
-        err: &mut SiftErrBuf,
+        CursorStartArgs {
+            tab,
+            hash,
+            key,
+            klen,
+            probe,
+            plen,
+            bits,
+            ord,
+            err,
+        }: CursorStartArgs<'_>,
     ) -> SiftStatus {
         unsafe {
             let mut next = 0u32;
@@ -224,8 +246,7 @@ impl GraceJoin {
                             key,
                             h.klen,
                             pay,
-                            h.plen,
-                            err,
+                            PutRecArgs { plen: h.plen, err }
                         ));
                     }
                     Ok(None) => break,
@@ -489,9 +510,17 @@ pub unsafe fn sift_rs_gjoin_next_step(
                     match rec {
                         Ok(Some((hash, hdr, key, pay, bits, ord))) => {
                             let tab_ptr = ptr::addr_of_mut!(j.frames[f_idx].t);
-                            if j.cursor_start(
-                                tab_ptr, hash, key, hdr.klen, pay, hdr.plen, bits, ord, err,
-                            ) != SiftStatus::Ok
+                            if j.cursor_start(CursorStartArgs {
+                                tab: tab_ptr,
+                                hash,
+                                key,
+                                klen: hdr.klen,
+                                probe: pay,
+                                plen: hdr.plen,
+                                bits,
+                                ord,
+                                err,
+                            }) != SiftStatus::Ok
                             {
                                 return GJ_ACT_ERR;
                             }
@@ -556,17 +585,17 @@ pub unsafe fn sift_rs_gjoin_next_step(
                             return GJ_ACT_ERR;
                         }
                         if !was_matched {
-                            if j.cursor_start(
-                                ptr::null_mut(),
-                                0,
-                                ptr::null(),
-                                0,
-                                pay,
-                                hdr.plen,
-                                ptr::null_mut(),
-                                0,
+                            if j.cursor_start(CursorStartArgs {
+                                tab: ptr::null_mut(),
+                                hash: 0,
+                                key: ptr::null(),
+                                klen: 0,
+                                probe: pay,
+                                plen: hdr.plen,
+                                bits: ptr::null_mut(),
+                                ord: 0,
                                 err,
-                            ) != SiftStatus::Ok
+                            }) != SiftStatus::Ok
                             {
                                 return GJ_ACT_ERR;
                             }
@@ -642,7 +671,6 @@ fn emit_build_only(pair_out: &mut CSiftJoinPair, pay: *const u8, blen: u32) -> c
     }
     GJ_ACT_EMIT
 }
-#[allow(clippy::type_complexity)]
 unsafe fn next_frame_probe(
     frame: &mut GjFrame,
     err: &mut SiftErrBuf,

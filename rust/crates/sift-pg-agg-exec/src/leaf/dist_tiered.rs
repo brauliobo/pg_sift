@@ -58,16 +58,30 @@ pub fn sift_r3_dt_tiered_try_inline(acc: &mut CAggAcc, val: u64) -> bool {
     }
     false
 }
+#[derive(Debug)]
+pub struct SiftR3DtTieredAddSlowArgs<'a0> {
+    pub cx: *mut HostMemCtx,
+    pub avail: u64,
+    pub ts_io: *mut *mut c_void,
+    pub gflat_io: *mut *mut c_void,
+    pub acc: *mut CAggAcc,
+    pub gid: u32,
+    pub val: u64,
+    pub ok_out: &'a0 mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_dt_tiered_add_slow(
-    cx: *mut HostMemCtx,
-    avail: u64,
-    ts_io: *mut *mut c_void,
-    gflat_io: *mut *mut c_void,
-    acc: *mut CAggAcc,
-    gid: u32,
-    val: u64,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftR3DtTieredAddSlowArgs {
+        cx,
+        avail,
+        ts_io,
+        gflat_io,
+        acc,
+        gid,
+        val,
+        ok_out,
+        err,
+    }: SiftR3DtTieredAddSlowArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         super::direct::pg_out(
@@ -356,11 +370,11 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
         Ok(())
     }
 }
-unsafe fn try_run_emit_with_by_gid(
+struct TryRunEmitWithByGidArgs<'a0> {
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     need_by_gid: bool,
-    by_gid_io: &mut *mut *const CSiftAggSlot64,
+    by_gid_io: &'a0 mut *mut *const CSiftAggSlot64,
     op: u32,
     sub_op: u64,
     target: *mut c_void,
@@ -368,6 +382,21 @@ unsafe fn try_run_emit_with_by_gid(
     avail: u64,
     fg: *const crate::group::abi::CAggFusedGroup,
     off: u32,
+}
+unsafe fn try_run_emit_with_by_gid(
+    TryRunEmitWithByGidArgs {
+        g,
+        set,
+        need_by_gid,
+        by_gid_io,
+        op,
+        sub_op,
+        target,
+        cb,
+        avail,
+        fg,
+        off,
+    }: TryRunEmitWithByGidArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if need_by_gid && (*by_gid_io).is_null() {
@@ -407,19 +436,19 @@ pub(crate) unsafe fn dt_gflat_emit(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let agg_i = *(*g).dagg.add(k as usize) as usize;
-        try_run_emit_with_by_gid(
+        try_run_emit_with_by_gid(TryRunEmitWithByGidArgs {
             g,
             set,
-            (*set).ht.inline_ext,
+            need_by_gid: (*set).ht.inline_ext,
             by_gid_io,
-            LeafOp::Du64gOp as u32,
-            3,
-            *(*set).dstate.gflat.add(k as usize),
-            tier3_emit_cb as *const () as *mut c_void,
+            op: LeafOp::Du64gOp as u32,
+            sub_op: 3,
+            target: *(*set).dstate.gflat.add(k as usize),
+            cb: tier3_emit_cb as *const () as *mut c_void,
             avail,
-            ptr::null(),
-            *(*g).off.add(agg_i),
-        )
+            fg: ptr::null(),
+            off: *(*g).off.add(agg_i),
+        })
     }
 }
 pub(crate) unsafe fn dt_fused_finish_one(
@@ -430,19 +459,19 @@ pub(crate) unsafe fn dt_fused_finish_one(
     avail: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        try_run_emit_with_by_gid(
+        try_run_emit_with_by_gid(TryRunEmitWithByGidArgs {
             g,
             set,
-            (*set).nk > 0 && (*set).ht.inline_ext,
+            need_by_gid: (*set).nk > 0 && (*set).ht.inline_ext,
             by_gid_io,
-            LeafOp::FusedOp as u32,
-            2,
-            *(*set).dstate.fused.add(f as usize),
-            fused_finish_cb as *const () as *mut c_void,
+            op: LeafOp::FusedOp as u32,
+            sub_op: 2,
+            target: *(*set).dstate.fused.add(f as usize),
+            cb: fused_finish_cb as *const () as *mut c_void,
             avail,
-            (*g).fused_plan.add(f as usize),
-            0,
-        )
+            fg: (*g).fused_plan.add(f as usize),
+            off: 0,
+        })
     }
 }
 pub(crate) unsafe fn dt_fused_spill_finish(

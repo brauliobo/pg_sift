@@ -87,8 +87,20 @@ pub(super) static TABLE: ManifestBHost = ManifestBHost {
     #[cfg(feature = "host-pg")]
     sift_manifest_walk_partitions: crate::f2::manifest::mf::rt_read::sift_manifest_walk_partitions,
     #[cfg(feature = "host-pg")]
-    sift_mf_pg_page_expect_snap_try:
-        crate::f2::manifest::core_f2_wrap_mf::sift_mf_pg_page_expect_snap_try,
+    sift_mf_pg_page_expect_snap_try: |rel, page, blk, ptype, generation, part_id, snap_ver, err| unsafe {
+        crate::f2::manifest::core_f2_wrap_mf::sift_mf_pg_page_expect_snap_try(
+            crate::f2::manifest::core_f2_wrap_mf::SiftMfPgPageExpectSnapTryArgs {
+                rel,
+                page,
+                blk,
+                ptype,
+                generation,
+                part_id,
+                snap_ver,
+                err,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_page_init_part: crate::f2::manifest::rt::io_meta::sift_page_init_part,
     #[cfg(feature = "host-pg")]
@@ -112,8 +124,31 @@ pub(super) static TABLE: ManifestBHost = ManifestBHost {
     #[cfg(feature = "host-pg")]
     sift_rs_col_delta_batch_add: crate::f2::manifest::col_delta::chain::sift_rs_col_delta_batch_add,
     #[cfg(feature = "host-pg")]
-    sift_rs_col_delta_collect_page:
-        crate::f2::manifest::col_delta_overlay::sift_rs_col_delta_collect_page,
+    sift_rs_col_delta_collect_page: |c,
+                                     page,
+                                     from_used,
+                                     to_used,
+                                     part_gen,
+                                     ngranules,
+                                     granule,
+                                     ops,
+                                     why,
+                                     out_ok| unsafe {
+        crate::f2::manifest::col_delta_overlay::sift_rs_col_delta_collect_page(
+            crate::f2::manifest::col_delta_overlay::SiftRsColDeltaCollectPageArgs {
+                c,
+                page,
+                from_used,
+                to_used,
+                part_gen,
+                ngranules,
+                granule,
+                ops,
+                why,
+                out_ok,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_col_delta_collect_page_by_gen:
         crate::f2::manifest::col_delta_overlay::sift_rs_col_delta_collect_page_by_gen,

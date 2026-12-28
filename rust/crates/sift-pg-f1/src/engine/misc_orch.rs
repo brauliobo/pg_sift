@@ -24,16 +24,29 @@ pub(crate) unsafe fn sift_rs_eng_tid_narrow_loop(
         left != 0
     }
 }
+pub(crate) struct SiftRsEngFilterKeyLoopArgs {
+    pub(crate) nrow: u32,
+    pub(crate) given: *const u64,
+    pub(crate) bits: *mut u64,
+    pub(crate) ovf: *const u64,
+    pub(crate) known: bool,
+    pub(crate) rootless: bool,
+    pub(crate) vec_len: usize,
+    pub(crate) flush_cb: unsafe fn(ctx: *mut c_void, rows: *const u32, n: c_int),
+    pub(crate) ctx: *mut c_void,
+}
 pub(crate) unsafe fn sift_rs_eng_filter_key_loop(
-    nrow: u32,
-    given: *const u64,
-    bits: *mut u64,
-    ovf: *const u64,
-    known: bool,
-    rootless: bool,
-    vec_len: usize,
-    flush_cb: unsafe fn(ctx: *mut c_void, rows: *const u32, n: c_int),
-    ctx: *mut c_void,
+    SiftRsEngFilterKeyLoopArgs {
+        nrow,
+        given,
+        bits,
+        ovf,
+        known,
+        rootless,
+        vec_len,
+        flush_cb,
+        ctx,
+    }: SiftRsEngFilterKeyLoopArgs,
 ) -> bool {
     unsafe {
         let mut rows = Vec::with_capacity(vec_len);
@@ -47,13 +60,13 @@ pub(crate) unsafe fn sift_rs_eng_filter_key_loop(
                 continue;
             }
             if rows.len() == vec_len {
-                flush_cb(ctx, rows.as_ptr(), rows.len() as c_int);
+                flush_cb(ctx, rows.as_ptr(), rows.len() as i32);
                 rows.clear();
             }
             rows.push(r);
         }
         if !rows.is_empty() {
-            flush_cb(ctx, rows.as_ptr(), rows.len() as c_int);
+            flush_cb(ctx, rows.as_ptr(), rows.len() as i32);
         }
         let words = ((nrow + 63) / 64) as usize;
         for w in 0..words {
@@ -138,15 +151,27 @@ pub(crate) unsafe fn sift_rs_eng_hyb_unpack_vec(
         }
     }
 }
+pub(crate) struct SiftRsEngHybFoldMaskArgs {
+    pub(crate) off: c_int,
+    pub(crate) n: c_int,
+    pub(crate) live: *const u64,
+    pub(crate) maybe: *const u64,
+    pub(crate) tid: *const u64,
+    pub(crate) recheck_cb: Option<unsafe extern "C" fn(arg: *mut c_void, tag: u64) -> bool>,
+    pub(crate) recheck_arg: *mut c_void,
+    pub(crate) mask_out: *mut u64,
+}
 pub(crate) unsafe fn sift_rs_eng_hyb_fold_mask(
-    off: c_int,
-    n: c_int,
-    live: *const u64,
-    maybe: *const u64,
-    tid: *const u64,
-    recheck_cb: Option<unsafe extern "C" fn(arg: *mut c_void, tag: u64) -> bool>,
-    recheck_arg: *mut c_void,
-    mask_out: *mut u64,
+    SiftRsEngHybFoldMaskArgs {
+        off,
+        n,
+        live,
+        maybe,
+        tid,
+        recheck_cb,
+        recheck_arg,
+        mask_out,
+    }: SiftRsEngHybFoldMaskArgs,
 ) {
     unsafe {
         let nu = n.max(0) as usize;

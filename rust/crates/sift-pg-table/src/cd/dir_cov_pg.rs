@@ -54,6 +54,7 @@ pub struct CSiftColDeltaDirEntry {
     pub granule_hi: u32,
     pub attnum_bloom: u64,
 }
+sift_pg_base::from_zeros!(CSiftColDeltaDirEntry);
 const _: () = assert!(size_of::<CSiftColDeltaDirEntry>() == 32);
 /// C-ABI mirror of `SiftColDeltaPrune`.
 #[repr(C)]
@@ -65,6 +66,7 @@ pub struct CSiftColDeltaPrune {
     pub granule_hi: u32,
     pub attnum_bloom: u64,
 }
+sift_pg_base::from_zeros!(CSiftColDeltaPrune);
 /// C-ABI mirror of `SiftCdCovHdr` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -419,18 +421,18 @@ pub unsafe extern "C" fn sift_cddir_page_span(
         }
         let dp = cdd_page_data_ptr(page);
         let h = &*dp.cast::<CSiftColDeltaDirHdr>();
-        let l = (h.total_delta_pages as c_int) - (h.nentries as c_int);
+        let l = (h.total_delta_pages as i32) - (h.nentries as i32);
         let r = if newest {
             npages
         } else {
-            h.total_delta_pages as c_int
+            h.total_delta_pages as i32
         };
         *lo = l;
         *hi = r;
         let bad_total = if newest {
-            (h.total_delta_pages as c_int) < npages
+            (h.total_delta_pages as i32) < npages
         } else {
-            (h.total_delta_pages as c_int) != r
+            (h.total_delta_pages as i32) != r
         };
         if bad_total || l >= r || l < 0 {
             return ERR_SPAN.as_ptr();
@@ -518,16 +520,30 @@ pub unsafe fn sift_rs_cddir_read_entries(
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCddirReadEntriesCovArgs<'a0> {
+    pub ent: *const CSiftColDeltaDirEntry,
+    pub n: c_int,
+    pub cov: *const CSiftCdCoverage,
+    pub ncov: u32,
+    pub reader: *const CSiftColDeltaPageReader,
+    pub prune: *const CSiftColDeltaPrune,
+    pub out: *mut CSiftColDeltaChain,
+    pub why_out: *mut *const c_char,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_cddir_read_entries_cov(
-    ent: *const CSiftColDeltaDirEntry,
-    n: c_int,
-    cov: *const CSiftCdCoverage,
-    ncov: u32,
-    reader: *const CSiftColDeltaPageReader,
-    prune: *const CSiftColDeltaPrune,
-    out: *mut CSiftColDeltaChain,
-    why_out: *mut *const c_char,
-    err: &mut SiftErrBuf,
+    SiftRsCddirReadEntriesCovArgs {
+        ent,
+        n,
+        cov,
+        ncov,
+        reader,
+        prune,
+        out,
+        why_out,
+        err,
+    }: SiftRsCddirReadEntriesCovArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         if prune.is_null() || (*prune).part_gen == 0 {
@@ -600,7 +616,7 @@ pub unsafe fn sift_rs_col_delta_chain_extents(
                 nblocks: 1,
             };
         }
-        *n_out = total as c_int;
+        *n_out = total as i32;
         *ext_out = x;
         Ok(())
     }

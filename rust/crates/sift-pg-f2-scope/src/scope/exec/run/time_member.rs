@@ -1,5 +1,7 @@
 use super::abi::{SIFT_SCOPE_MEMBERS_BATCH, flat_need};
+pub(crate) use super::member_read::ReadEntCubeArgs;
 pub use super::member_read::{read_ent_cube, read_member};
+pub(crate) use super::time_days::DistCheckArgs;
 pub use super::time_days::dist_check;
 use super::time_days::read_days_or_weeks;
 use super::topk::known_timed;
@@ -23,6 +25,7 @@ use sift_f2_cube::shape::{
     SIFT_SCOPE_NO_MONTH, scope_month_end, scope_month_first, scope_month_of, scope_year_end,
     scope_year_of,
 };
+use sift_pg_base::zero::FromZeros;
 #[inline]
 const fn scope_ends_by(end: i64, limit: i64) -> bool {
     end < i64::MAX && end <= limit
@@ -66,7 +69,7 @@ struct AccGuard {
 impl AccGuard {
     fn new() -> Self {
         Self {
-            acc: unsafe { core::mem::zeroed() },
+            acc: FromZeros::new_zeroed(),
             have: false,
         }
     }
@@ -128,8 +131,10 @@ pub unsafe fn key_months(
                         q.unfiltered_excl,
                         mbuf.as_mut_ptr(),
                         mbuf.len() as u32,
-                        &mut got,
-                        err,
+                        crate::cube::ent_month_read::cursor::SiftRsF2aScopeEntityMonthsArgs {
+                            n_out: &mut got,
+                            err,
+                        },
                     );
                     if st != SiftStatus::Ok {
                         crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
@@ -148,7 +153,7 @@ pub unsafe fn key_months(
         if !need.is_empty() && (sv.has_members_cubes() || sv.has_member_cube()) {
             {
                 let mut cubes: Vec<SiftScopeCubeAccC> =
-                    vec![core::mem::zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
+                    vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
                 let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
                 let mut from = 0usize;
                 while from < need.len() && ok {
@@ -157,32 +162,36 @@ pub unsafe fn key_months(
                     has[..nb].fill(false);
                     if sv.has_members_cubes() {
                         crate::check_status(f2s_pg_entity_op(
-                            sc,
-                            EntityOp::KeyCubes,
-                            0,
-                            nb as u32,
-                            ScopeSpanC::ALL,
-                            need[from..].as_ptr().cast_mut().cast(),
-                            cubes.as_mut_ptr().cast(),
-                            has.as_mut_ptr().cast(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            err,
+                            crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+                                sc,
+                                op: EntityOp::KeyCubes,
+                                a0: 0,
+                                a1: nb as u32,
+                                span: ScopeSpanC::ALL,
+                                p0: need[from..].as_ptr().cast_mut().cast(),
+                                p1: cubes.as_mut_ptr().cast(),
+                                p2: has.as_mut_ptr().cast(),
+                                u_out: ptr::null_mut(),
+                                b_out: ptr::null_mut(),
+                                err,
+                            },
                         ))?;
                     } else {
                         for i in 0..nb {
                             let st = f2s_pg_entity_op(
-                                sc,
-                                EntityOp::KeyCube,
-                                need[from + i],
-                                0,
-                                ScopeSpanC::ALL,
-                                (&raw mut cubes[i]).cast(),
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                &mut has[i],
-                                err,
+                                crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+                                    sc,
+                                    op: EntityOp::KeyCube,
+                                    a0: need[from + i],
+                                    a1: 0,
+                                    span: ScopeSpanC::ALL,
+                                    p0: (&raw mut cubes[i]).cast(),
+                                    p1: ptr::null_mut(),
+                                    p2: ptr::null_mut(),
+                                    u_out: ptr::null_mut(),
+                                    b_out: &mut has[i],
+                                    err,
+                                },
                             );
                             if st != SiftStatus::Ok {
                                 for c in &mut cubes[..i] {
@@ -233,7 +242,6 @@ pub unsafe fn key_months(
         Ok(all)
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn read_non_month_grain<F>(
     sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
@@ -257,15 +265,27 @@ where
         }
     }
 }
-unsafe fn read_year_stored_into(
+struct ReadYearStoredIntoArgs<'a0, 'a1> {
     meta: *const crate::f2::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     bk: i32,
     need_m: SiftScopeNeedMaskC,
     is_excl: bool,
     flatten: bool,
-    acc: &mut AccGuard,
-    err: &mut SiftErrBuf,
+    acc: &'a0 mut AccGuard,
+    err: &'a1 mut SiftErrBuf,
+}
+unsafe fn read_year_stored_into(
+    ReadYearStoredIntoArgs {
+        meta,
+        key_ord,
+        bk,
+        need_m,
+        is_excl,
+        flatten,
+        acc,
+        err,
+    }: ReadYearStoredIntoArgs<'_, '_>,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let (mut c, mut got) = (SiftScopeCubeAccC::default(), false);
@@ -284,7 +304,6 @@ unsafe fn read_year_stored_into(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn read_month_rollup<F>(
     sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
@@ -367,43 +386,45 @@ where
                     distinct: q.distinct,
                     dim_bins: q.dim_bins,
                 };
-                read_year_stored_into(
-                    sv.meta,
+                read_year_stored_into(ReadYearStoredIntoArgs {
+                    meta: sv.meta,
                     key_ord,
                     bk,
                     need_m,
-                    false,
-                    !q.distinct,
-                    &mut acc,
+                    is_excl: false,
+                    flatten: !q.distinct,
+                    acc: &mut acc,
                     err,
-                )?;
+                })?;
                 if q.unfiltered_excl && m.excl.len > 0 {
-                    read_year_stored_into(
-                        sv.meta,
+                    read_year_stored_into(ReadYearStoredIntoArgs {
+                        meta: sv.meta,
                         key_ord,
                         bk,
                         need_m,
-                        true,
-                        !q.distinct,
-                        &mut acc,
+                        is_excl: true,
+                        flatten: !q.distinct,
+                        acc: &mut acc,
                         err,
-                    )?;
+                    })?;
                 }
                 if sv.has_added_cube() {
                     let (mut ac, mut agot) = (SiftScopeCubeAccC::default(), false);
                     let span = scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11);
                     crate::check_status(f2s_pg_entity_op(
-                        sc,
-                        EntityOp::EntityMonths,
-                        key,
-                        0,
-                        span,
-                        (&raw mut ac).cast(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        &mut agot,
-                        err,
+                        crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+                            sc,
+                            op: EntityOp::EntityMonths,
+                            a0: key,
+                            a1: 0,
+                            span,
+                            p0: (&raw mut ac).cast(),
+                            p1: ptr::null_mut(),
+                            p2: ptr::null_mut(),
+                            u_out: ptr::null_mut(),
+                            b_out: &mut agot,
+                            err,
+                        },
                     ))?;
                     if agot {
                         acc.take(&mut ac, !q.distinct, err)?;

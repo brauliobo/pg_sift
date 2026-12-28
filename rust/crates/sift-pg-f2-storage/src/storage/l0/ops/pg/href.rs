@@ -11,7 +11,7 @@ use crate::f2::storage::l0::ops::href_fetch::{
     CHrefHeap, CHrefTuple, CHrefVis, sift_href_prefilter, sift_href_sort_dedup,
     sift_href_unique_blocks, sift_r3_href_resolve,
 };
-use crate::f2::storage::l0::rowbuf::{CCell, CRowBuf, sift_r3_rowbuf_add};
+use crate::f2::storage::l0::rowbuf::{CCell, CRowBuf, SiftR3RowbufAddArgs, sift_r3_rowbuf_add};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{SiftF2StorReq, st_op_res, stor_rel_info};
@@ -21,6 +21,7 @@ use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 /* ---- `l0_ffi/href_fetch.rs` hooks ---- */
 struct RsCurState {
@@ -45,7 +46,7 @@ unsafe fn rs_cur_project(
     let mut fr = SiftF2BlReq::default().with_i32s([0, 3]).p(0, st.cur);
     unsafe { bl_op_res(5, &mut fr)? };
     for c in &mut st.cells {
-        *c = unsafe { core::mem::zeroed() };
+        *c = FromZeros::new_zeroed();
     }
     st.elem.fill(ptr::null_mut());
     let mut key = [0u8; 40];
@@ -68,20 +69,20 @@ unsafe fn rs_cur_project(
     let old = unsafe { sift_r3_mcxt_current() };
     unsafe { sift_r3_mcxt_switch((*st.rb).cx.cast()) };
     let ar = unsafe {
-        sift_r3_rowbuf_add(
-            st.rb,
-            tid64,
+        sift_r3_rowbuf_add(SiftR3RowbufAddArgs {
+            rb: st.rb,
+            tid: tid64,
             xmin,
             cmin,
-            sub,
-            if staged_key.is_null() {
+            subxid: sub,
+            key: if staged_key.is_null() {
                 key.as_ptr()
             } else {
                 staged_key
             },
-            st.cells.as_ptr(),
-            st.elem.as_ptr().cast(),
-        )
+            cells: st.cells.as_ptr(),
+            elem: st.elem.as_ptr().cast(),
+        })
     };
     unsafe {
         sift_r3_mcxt_switch(old);
@@ -143,7 +144,7 @@ unsafe fn open_cur_state(
         isnull: or.p[6].cast(),
         f,
         rowcxt: rowcxt.cast(),
-        cells: vec![unsafe { core::mem::zeroed() }; ncols.max(1)],
+        cells: vec![FromZeros::new_zeroed(); ncols.max(1)],
         elem: vec![ptr::null_mut(); ncols.max(1)],
         rb: rb.cast(),
     })
@@ -296,15 +297,28 @@ unsafe extern "C" fn rs_cur_hit_cb(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftR3L0hHrefRowsTryArgs<'a0> {
+    pub index: *mut HostRel,
+    pub snap: *mut HostSnap,
+    pub px: *const c_void,
+    pub refs: *mut CL0HeapRef,
+    pub n_in: u32,
+    pub rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    pub want_cols: *const bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_l0h_href_rows_try(
-    index: *mut HostRel,
-    snap: *mut HostSnap,
-    px: *const c_void,
-    refs: *mut CL0HeapRef,
-    n_in: u32,
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    want_cols: *const bool,
-    err: &mut SiftErrBuf,
+    SiftR3L0hHrefRowsTryArgs {
+        index,
+        snap,
+        px,
+        refs,
+        n_in,
+        rb,
+        want_cols,
+        err,
+    }: SiftR3L0hHrefRowsTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -316,8 +330,8 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                 sr.i32s[1] == SNAPSHOT_MVCC
             };
             let mut vc = RsVisCtx {
-                xc: core::mem::zeroed(),
-                hc: core::mem::zeroed(),
+                xc: FromZeros::new_zeroed(),
+                hc: FromZeros::new_zeroed(),
                 snapshot: mvcc,
                 px,
             };

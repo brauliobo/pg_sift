@@ -8,8 +8,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::proj_algo::{
-    ProjRunMergeHeap, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode,
-    proj_merge_lineage_ok, proj_part_reusable,
+    ProjMergeLineageOkArgs, ProjRunMergeHeap, proj_carried_sort_unique, proj_cell_hdr,
+    proj_cell_hdr_decode, proj_merge_lineage_ok, proj_part_reusable,
 };
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
@@ -75,14 +75,16 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
-            rb.cast(),
-            tid,
-            xmin,
-            0,
-            0,
-            key,
-            cells,
-            ptr::null(),
+            crate::f2::storage::l0::rowbuf::SiftR3RowbufAddArgs {
+                rb: rb.cast(),
+                tid,
+                xmin,
+                cmin: 0,
+                subxid: 0,
+                key,
+                cells,
+                elem: ptr::null(),
+            },
         )
     }
 }
@@ -90,10 +92,12 @@ fn sift_r3_pa_mem_release(bytes: u64) {
     crate::host::sift_mem_release_os(bytes as usize);
 }
 use crate::f2::storage::root::stor::{
-    sift_r3_pa_eval_row_try, sift_r3_pa_flush_rows_try, sift_r3_pa_merge_emit_try,
-    sift_r3_pa_merge_setup_try, sift_r3_pa_spool_close, sift_r3_pa_spool_new_try,
-    sift_r3_pa_spool_read_try, sift_r3_pa_spool_rewind_try, sift_r3_pa_spool_write_try,
-    sift_r3_pa_write_finish_try, sift_r3_pa_write_setup_try,
+    SiftR3PaEvalRowTryArgs, SiftR3PaFlushRowsTryArgs, SiftR3PaMergeSetupTryArgs,
+    SiftR3PaWriteFinishTryArgs, SiftR3PaWriteSetupTryArgs, sift_r3_pa_eval_row_try,
+    sift_r3_pa_flush_rows_try, sift_r3_pa_merge_emit_try, sift_r3_pa_merge_setup_try,
+    sift_r3_pa_spool_close, sift_r3_pa_spool_new_try, sift_r3_pa_spool_read_try,
+    sift_r3_pa_spool_rewind_try, sift_r3_pa_spool_write_try, sift_r3_pa_write_finish_try,
+    sift_r3_pa_write_setup_try,
 };
 struct SpilledRun {
     spool: *mut c_void,
@@ -145,11 +149,11 @@ fn spool_write_cell(sp: *mut c_void, kind: c_int, cell: &CCell) -> Result<(), Si
         if cell.isnull {
             return Ok(());
         }
-        if kind == SIFT_CELL_INT as c_int {
+        if kind == SIFT_CELL_INT as i32 {
             spool_write(sp, &cell.i.to_ne_bytes())?;
-        } else if kind == SIFT_CELL_F8 as c_int {
+        } else if kind == SIFT_CELL_F8 as i32 {
             spool_write(sp, &cell.f.to_ne_bytes())?;
-        } else if kind == SIFT_CELL_STR as c_int {
+        } else if kind == SIFT_CELL_STR as i32 {
             spool_write(sp, &cell.slen.to_ne_bytes())?;
             if cell.slen > 0 && !cell.s.is_null() {
                 spool_write(sp, raw_slice(cell.s.cast::<u8>(), cell.slen as usize))?;
@@ -193,15 +197,15 @@ fn run_read_row(run: &mut SpilledRun, kinds: &[c_int]) -> Result<bool, SiftError
             cell.xp = xp;
             cell.xplen = xplen;
         } else if !isnull {
-            if kind == SIFT_CELL_INT as c_int {
+            if kind == SIFT_CELL_INT as i32 {
                 let mut ib = [0u8; 8];
                 spool_read(run.spool, &mut ib)?;
                 cell.i = i64::from_ne_bytes(ib);
-            } else if kind == SIFT_CELL_F8 as c_int {
+            } else if kind == SIFT_CELL_F8 as i32 {
                 let mut fb = [0u8; 8];
                 spool_read(run.spool, &mut fb)?;
                 cell.f = f64::from_ne_bytes(fb);
-            } else if kind == SIFT_CELL_STR as c_int {
+            } else if kind == SIFT_CELL_STR as i32 {
                 let (s, slen) = spool_read_bytes(run.spool, &mut run.str_bufs[c], c"".as_ptr())?;
                 cell.s = s;
                 cell.slen = slen;
@@ -223,16 +227,16 @@ fn flush_rows_buf(
 ) -> Result<(), SiftError> {
     let mut next_rows = ptr::null_mut();
     unsafe {
-        sift_r3_pa_flush_rows_try(
+        sift_r3_pa_flush_rows_try(SiftR3PaFlushRowsTryArgs {
             index,
-            layout,
-            source,
-            *rows,
-            part_writer,
-            part_gen,
+            layout_ptr: layout,
+            source_ptr: source,
+            rows: *rows,
+            writer_slot: part_writer,
+            part_gen_slot: part_gen,
             budget,
-            &mut next_rows,
-        )
+            new_rows_out: &mut next_rows,
+        })
     }?;
     *rows = next_rows;
     Ok(())
@@ -258,7 +262,7 @@ fn spill_run_impl(
             sift_r3_pa_rowbuf_row(
                 *rows,
                 r,
-                ncols as c_int,
+                ncols as i32,
                 &mut tid,
                 key.as_mut_ptr(),
                 cells.as_mut_ptr(),
@@ -285,15 +289,27 @@ fn spill_run_impl(
         Ok(())
     }
 }
+pub(crate) struct SiftRsProjWritePartArgs {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) base: *const c_void,
+    pub(crate) spec: *const c_void,
+    pub(crate) layout: *const c_void,
+    pub(crate) part: *const sift_pg_col::host::types::CSiftPart,
+    pub(crate) part_id: u32,
+    pub(crate) build: *mut c_void,
+}
 pub(crate) unsafe fn sift_rs_proj_write_part(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    base: *const c_void,
-    spec: *const c_void,
-    layout: *const c_void,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    part_id: u32,
-    build: *mut c_void,
+    SiftRsProjWritePartArgs {
+        heap,
+        index,
+        base,
+        spec,
+        layout,
+        part,
+        part_id,
+        build,
+    }: SiftRsProjWritePartArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut cursor = ptr::null_mut();
@@ -303,22 +319,22 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
         let mut ncols: c_int = 0;
         let mut kinds_ptr = ptr::null();
         let mut budget = 0u64;
-        sift_r3_pa_write_setup_try(
+        sift_r3_pa_write_setup_try(SiftR3PaWriteSetupTryArgs {
             heap,
             index,
-            base,
-            layout,
-            part,
+            base_ptr: base,
+            layout_ptr: layout,
+            part_ptr: part,
             part_id,
-            build,
-            &mut cursor,
-            &mut pred,
-            &mut source,
-            &mut want,
-            &mut ncols,
-            &mut kinds_ptr,
-            &mut budget,
-        )?;
+            build_ptr: build,
+            cursor_out: &mut cursor,
+            pred_out: &mut pred,
+            source_out: &mut source,
+            want_out: &mut want,
+            ncols_out: &mut ncols,
+            kinds_out: &mut kinds_ptr,
+            budget_out: &mut budget,
+        })?;
         let kinds: Vec<c_int> = raw_slice(kinds_ptr, ncols.max(0) as usize).to_vec();
         let mut rows = sift_pg_base::guard::host_out(ptr::null_mut(), |rows, eb| {
             sift_r3_pa_rowbuf_new_try(layout, rows, eb)
@@ -346,20 +362,20 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 let mut pass = false;
                 let mut row_exc = false;
                 let mut tid = 0u64;
-                sift_r3_pa_eval_row_try(
+                sift_r3_pa_eval_row_try(SiftR3PaEvalRowTryArgs {
                     pred,
                     base,
-                    spec,
-                    layout,
-                    build,
-                    src_rb,
-                    r,
-                    &mut pass,
-                    &mut row_exc,
-                    &mut tid,
-                    key.as_mut_ptr(),
-                    cells.as_mut_ptr(),
-                )?;
+                    spec_ptr: spec,
+                    layout_ptr: layout,
+                    build_ptr: build,
+                    rb_ptr: src_rb,
+                    row: r,
+                    pass_out: &mut pass,
+                    where_exc_out: &mut row_exc,
+                    tid_out: &mut tid,
+                    key_out: key.as_mut_ptr(),
+                    cells_out: cells.as_mut_ptr(),
+                })?;
                 where_exc |= row_exc;
                 if !pass {
                     continue;
@@ -450,17 +466,17 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     budget,
                 )?;
             }
-            sift_r3_pa_write_finish_try(
-                build,
-                part,
-                source,
+            sift_r3_pa_write_finish_try(SiftR3PaWriteFinishTryArgs {
+                build_ptr: build,
+                part_ptr: part,
+                source_ptr: source,
                 part_writer,
                 part_gen,
-                PROJ_PART_ID,
+                part_id: PROJ_PART_ID,
                 where_exc,
                 pred,
                 want,
-            )
+            })
         })();
         if !cursor.is_null() {
             sift_proj_cursor_close(cursor.cast::<ProjCursor>());
@@ -483,17 +499,17 @@ pub(crate) unsafe fn sift_rs_proj_merge_part(
         let (mut ok, mut gens_ptr, mut recs_ptr) = (false, ptr::null_mut(), ptr::null_mut());
         let mut ncarried: c_int = 0;
         let mut nrows = 0u64;
-        sift_r3_pa_merge_setup_try(
-            base,
+        sift_r3_pa_merge_setup_try(SiftR3PaMergeSetupTryArgs {
+            base_ptr: base,
             opaque,
-            src,
-            previous,
-            &mut ok,
-            &mut gens_ptr,
-            &mut recs_ptr,
-            &mut ncarried,
-            &mut nrows,
-        )?;
+            src_ptr: src,
+            prev_ptr: previous,
+            ok_out: &mut ok,
+            gens_out: &mut gens_ptr,
+            recs_out: &mut recs_ptr,
+            ncarried_out: &mut ncarried,
+            nrows_out: &mut nrows,
+        })?;
         let mut merged = false;
         if ok {
             let nc = ncarried.max(0) as usize;
@@ -505,7 +521,7 @@ pub(crate) unsafe fn sift_rs_proj_merge_part(
                 .map(|(i, g)| (g, i))
                 .collect();
             if proj_carried_sort_unique(&mut pairs) {
-                let order: Vec<c_int> = pairs.iter().map(|&(_, orig)| orig as c_int).collect();
+                let order: Vec<c_int> = pairs.iter().map(|&(_, orig)| orig as i32).collect();
                 sift_r3_pa_merge_emit_try(build, src, recs_ptr, order.as_ptr(), ncarried, nrows)?;
                 merged = true;
             }
@@ -535,24 +551,24 @@ pub(crate) fn sift_rs_proj_part_reusable(
     };
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsProjMergeLineageOkArgs<'a0> {
+    pub(crate) has_prev: bool,
+    pub(crate) prev_n: c_int,
+    pub(crate) patched: bool,
+    pub(crate) has_dv: bool,
+    pub(crate) ndead: u64,
+    pub(crate) cd_nblocks: u32,
+    pub(crate) whole_parts: bool,
+    pub(crate) nsources: u32,
+    pub(crate) out_nrows: u64,
+    pub(crate) desc_nrows: u64,
+    pub(crate) delta_folded: bool,
+    pub(crate) proj_bloom: u64,
+    pub(crate) folded_att_bloom: u64,
+    pub(crate) out: &'a0 mut bool,
+}
 pub(crate) fn sift_rs_proj_merge_lineage_ok(
-    has_prev: bool,
-    prev_n: c_int,
-    patched: bool,
-    has_dv: bool,
-    ndead: u64,
-    cd_nblocks: u32,
-    whole_parts: bool,
-    nsources: u32,
-    out_nrows: u64,
-    desc_nrows: u64,
-    delta_folded: bool,
-    proj_bloom: u64,
-    folded_att_bloom: u64,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let ok = proj_merge_lineage_ok(
+    SiftRsProjMergeLineageOkArgs {
         has_prev,
         prev_n,
         patched,
@@ -566,7 +582,24 @@ pub(crate) fn sift_rs_proj_merge_lineage_ok(
         delta_folded,
         proj_bloom,
         folded_att_bloom,
-    );
+        out,
+    }: SiftRsProjMergeLineageOkArgs<'_>,
+) -> Result<(), sift_host::SiftError> {
+    let ok = proj_merge_lineage_ok(ProjMergeLineageOkArgs {
+        has_prev,
+        prev_n,
+        patched,
+        has_dv,
+        ndead,
+        cd_nblocks,
+        whole_parts,
+        nsources,
+        out_nrows,
+        desc_nrows,
+        delta_folded,
+        proj_bloom,
+        folded_att_bloom,
+    });
     unsafe { write_opt(out, ok) };
     Ok(())
 }

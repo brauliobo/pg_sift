@@ -56,7 +56,7 @@ struct SyncSaid(UnsafeCell<RollupSkipSaid>);
 unsafe impl Sync for SyncSaid {}
 static ROLLUP_SAID: SyncSaid = SyncSaid(UnsafeCell::new(RollupSkipSaid { relid: 0, xid: 0 }));
 pub unsafe extern "C" fn sift_f1_max_leaves() -> c_int {
-    unsafe { crate::c::sift_host_limit_get(c"col_leaves".as_ptr(), 128) as c_int }
+    unsafe { crate::c::sift_host_limit_get(c"col_leaves".as_ptr(), 128) as i32 }
 }
 pub unsafe extern "C" fn sift_f1_derived_leaves(
     index: *mut HostRel,
@@ -259,7 +259,7 @@ unsafe fn f1_init_rel_impl(
             view.ncols,
             view.cut,
             view.ncut,
-            SIFT_COL_CUT_MAX as c_int,
+            SIFT_COL_CUT_MAX as i32,
         )
     }
 }

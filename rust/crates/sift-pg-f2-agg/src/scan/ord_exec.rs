@@ -2,7 +2,8 @@ use super::layout::{OrderedCursor, OrderedScan, ScanState};
 use crate::common::{err_failed, host_alloc_in, host_realloc_ptr, sift_host_pg_mcxt_reset};
 use crate::consts::OFF_ORDROW_RET;
 use crate::leaf::pg::{
-    CF2Batch, CSiftPlanPartList, sift_f2agg_mcxt_create, sift_f2as_pg_col_rel, sift_f2as_pg_f2_rel,
+    CF2Batch, CSiftPlanPartList, SiftF2asPgFrontierScanSpanArgs, SiftF2asPgOrdScanSlabArgs,
+    sift_f2agg_mcxt_create, sift_f2as_pg_col_rel, sift_f2as_pg_f2_rel,
     sift_f2as_pg_frontier_scan_span, sift_f2as_pg_ord_part_open, sift_f2as_pg_ord_qsort_rows,
     sift_f2as_pg_ord_scan_slab, sift_f2as_pg_ord_sink_fn, sift_f2as_pg_ord_slab_seek,
     sift_f2as_pg_ord_sort_slot_put, sift_f2as_pg_pending_head, sift_f2as_pg_phase,
@@ -13,7 +14,9 @@ use crate::leaf::pg::{
 };
 use crate::scan::layout::IndexScanPrefix;
 use crate::scan::ord_cursor::{COrdRow, ord_cur_granule, ord_cur_init};
-use crate::scan::rescan::{rescan_begin_impl, rescan_granule_impl, rescan_part_ok_impl};
+use crate::scan::rescan::{
+    RescanGranuleImplArgs, rescan_begin_impl, rescan_granule_impl, rescan_part_ok_impl,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -33,7 +36,7 @@ use sift_pg_f2_storage::storage::part::pull_prune::sift_f2_time_window_clean_fla
 fn leaf_add_arr(leaves: &mut [c_int], nleaves: &mut c_int, leaf: c_int) {
     let mut n = *nleaves as usize;
     push_unique_leaf(leaves, &mut n, leaf);
-    *nleaves = n as c_int;
+    *nleaves = n as i32;
 }
 pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err: *mut SiftErrBuf) {
     unsafe {
@@ -56,7 +59,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
             cur_nrows
                 + masks
                     .clone()
-                    .map(|(&a, &b)| (a | b).count_ones() as c_int)
+                    .map(|(&a, &b)| (a | b).count_ones() as i32)
                     .sum::<c_int>()
         };
         let cap = (*cursor).cap;
@@ -153,7 +156,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                         false,
                         o_ptr.cast(),
                         b_ptr,
-                        r as c_int,
+                        r as i32,
                         &mut *err,
                     );
                     (*cursor).nrows = 0i32;
@@ -167,7 +170,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                         true,
                         o_ptr.cast(),
                         b_ptr,
-                        r as c_int,
+                        r as i32,
                         &mut *err,
                     );
                     let sn = (*cursor).slab_nrows;
@@ -185,7 +188,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                         let ok = sift_f2as_pg_view_datum_idx(
                             schema.cols.add(lf).cast(),
                             b.views.add(lf),
-                            r as c_int,
+                            r as i32,
                             ret_arr.add(slot as usize),
                             itupdesc.cast(),
                             att - 1,
@@ -201,15 +204,27 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
         }
     }
 }
+pub(crate) struct OrdCurLoadImplArgs<'a0> {
+    pub(crate) os: *mut c_void,
+    pub(crate) c: *mut c_void,
+    pub(crate) gi: u32,
+    pub(crate) lo: u16,
+    pub(crate) hi: u16,
+    pub(crate) keep: c_int,
+    pub(crate) fwd: bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn ord_cur_load_impl(
-    os: *mut c_void,
-    c: *mut c_void,
-    gi: u32,
-    lo: u16,
-    hi: u16,
-    keep: c_int,
-    fwd: bool,
-    err: &mut SiftErrBuf,
+    OrdCurLoadImplArgs {
+        os,
+        c,
+        gi,
+        lo,
+        hi,
+        keep,
+        fwd,
+        err,
+    }: OrdCurLoadImplArgs<'_>,
 ) {
     let cursor = c.cast::<OrderedCursor>();
     let ordered = os.cast::<OrderedScan>();
@@ -247,7 +262,17 @@ pub(crate) unsafe fn ord_cur_load_impl(
                     (*state).sink_leaves = (&raw mut (*ordered).all_leaves).cast::<c_int>();
                     (*state).nsink_leaves = (*ordered).nall_leaves;
                 }
-                sift_f2as_pg_ord_scan_slab(rel.cast(), s, f, schema, e, l0_head, px, snap, err);
+                sift_f2as_pg_ord_scan_slab(SiftF2asPgOrdScanSlabArgs {
+                    rel: rel.cast(),
+                    s,
+                    f,
+                    schema,
+                    e,
+                    l0_head,
+                    px,
+                    snap,
+                    err,
+                });
                 (*state).sink_leaves = (&raw mut (*ordered).leaves).cast::<c_int>();
                 (*state).nsink_leaves = (*ordered).nleaves;
                 (*cursor).slab_sorting = false;
@@ -258,7 +283,17 @@ pub(crate) unsafe fn ord_cur_load_impl(
                     }
                 }
             } else {
-                sift_f2as_pg_ord_scan_slab(rel.cast(), s, f, schema, e, l0_head, px, snap, err);
+                sift_f2as_pg_ord_scan_slab(SiftF2asPgOrdScanSlabArgs {
+                    rel: rel.cast(),
+                    s,
+                    f,
+                    schema,
+                    e,
+                    l0_head,
+                    px,
+                    snap,
+                    err,
+                });
                 if !err_failed(err) && sort_ptr.is_null() {
                     let nr = (*cursor).nrows;
                     if nr > 1 {
@@ -275,19 +310,19 @@ pub(crate) unsafe fn ord_cur_load_impl(
                 (*cursor).manifest_ver,
             );
             let g = ord_cur_granule(&*cursor, gi);
-            rescan_granule_impl(
-                rel.cast(),
+            rescan_granule_impl(RescanGranuleImplArgs {
+                rel: rel.cast(),
                 s,
-                rc,
-                schema.cast(),
+                sc_ptr: rc,
+                schema: schema.cast(),
                 pin,
                 tv,
-                mver,
+                snap_manifest_ver: mver,
                 g,
                 px,
                 snap,
                 err,
-            );
+            });
         } else {
             let g = ord_cur_granule(&*cursor, gi);
             let pp = (&raw mut (*cursor).pcx_pp).cast::<c_void>();
@@ -297,18 +332,18 @@ pub(crate) unsafe fn ord_cur_load_impl(
             (*state).rowwin_keep = keep as u16;
             (*state).rowwin_fwd = fwd;
             (*state).rowwin_end = if fwd { hi } else { lo };
-            sift_f2as_pg_frontier_scan_span(
-                rel.cast(),
+            sift_f2as_pg_frontier_scan_span(SiftF2asPgFrontierScanSpanArgs {
+                rel: rel.cast(),
                 s,
-                schema.cast(),
+                schema: schema.cast(),
                 pin,
                 pp,
-                g,
-                g + 1,
+                lo: g,
+                hi: g + 1,
                 px,
                 snap,
                 err,
-            );
+            });
             if !err_failed(err) {
                 let end = (*state).rowwin_end;
                 let mut win = (*cursor).win;

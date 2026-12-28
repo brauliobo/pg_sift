@@ -47,7 +47,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
         da.arg0 = p;
         da.arg1 = l.cast_mut();
         da.execute()?;
-        let (mut d, mut kind) = (da.number1 as c_int, da.value0 as u32);
+        let (mut d, mut kind) = (da.number1 as i32, da.value0 as u32);
         let (mut funcid, mut collid) = (0u32, 0u32);
         if d < 0 {
             if node_kind(l) != 3 {
@@ -67,7 +67,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
             }
             da.arg1 = strip_relabel_node(list_nth(fargs.cast(), 0)).cast_mut();
             da.execute()?;
-            d = da.number1 as c_int;
+            d = da.number1 as i32;
             kind = da.value0 as u32;
             if d < 0 || kind != SIFT_SLDIM_DICT {
                 return Ok(());
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
         let _ = scope_show_fields(s, si.as_mut_ptr().cast());
         let summary_oid = si[0] as u32;
         let rel = si[1] as usize as *mut c_void;
-        let ord = si[2] as c_int;
+        let ord = si[2] as i32;
         let key_rel = si[3] != 0;
         let key = si[4] as usize as *const c_void;
         let nkeys = si[5] as i64;
@@ -378,7 +378,7 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         if da.value0 == 0 {
             return Ok(());
         }
-        let att = da.number1 as c_int;
+        let att = da.number1 as i32;
         let leaf = unsafe { sift_agg_unnest_group_of((&raw const leaves), att, da.arg2.cast()) };
         if leaf < 0 {
             return Ok(());

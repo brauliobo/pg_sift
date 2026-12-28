@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 //! The drivers of a compaction over an in-memory host: a row is its epoch, a part is its row count.
 
 use std::collections::VecDeque;

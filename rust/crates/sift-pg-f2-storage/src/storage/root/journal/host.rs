@@ -324,7 +324,7 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
         }
         *atts_out = atts;
         *oids_out = coids;
-        *n_out = nc as c_int;
+        *n_out = nc as i32;
         SiftStatus::Ok
     }
 }
@@ -454,17 +454,32 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftF2s3JrnlDiscoverSpecsTryArgs<'a0, 'a1, 'a2> {
+    pub heap: *mut HostRel,
+    pub index_oid: u32,
+    pub lk_out: *mut i16,
+    pub k0_out: *mut i16,
+    pub k1_out: *mut i16,
+    pub sig_out: *mut u32,
+    pub max_out: c_int,
+    pub n_out: &'a0 mut c_int,
+    pub ovf_out: &'a1 mut bool,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
-    heap: *mut HostRel,
-    index_oid: u32,
-    lk_out: *mut i16,
-    k0_out: *mut i16,
-    k1_out: *mut i16,
-    sig_out: *mut u32,
-    max_out: c_int,
-    n_out: &mut c_int,
-    ovf_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2s3JrnlDiscoverSpecsTryArgs {
+        heap,
+        index_oid,
+        lk_out,
+        k0_out,
+        k1_out,
+        sig_out,
+        max_out,
+        n_out,
+        ovf_out,
+        err,
+    }: SiftF2s3JrnlDiscoverSpecsTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *n_out = 0;
@@ -506,16 +521,29 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
         SiftStatus::Ok
     }
 }
-unsafe fn tuple_map_hash_one(
+struct TupleMapHashOneArgs<'a0, 'a1, 'a2> {
     heap: *mut HostRel,
     index: *mut HostRel,
     tup: *mut c_void,
     values: *const c_void,
     isnull: *const bool,
-    spec: &JournalMapSpec,
+    spec: &'a0 JournalMapSpec,
     covered_out: *mut bool,
-    hash_out: &mut i64,
-    err: &mut SiftErrBuf,
+    hash_out: &'a1 mut i64,
+    err: &'a2 mut SiftErrBuf,
+}
+unsafe fn tuple_map_hash_one(
+    TupleMapHashOneArgs {
+        heap,
+        index,
+        tup,
+        values,
+        isnull,
+        spec,
+        covered_out,
+        hash_out,
+        err,
+    }: TupleMapHashOneArgs<'_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let atts = [spec.lk_attr, spec.key[0], spec.key[1]];
@@ -568,21 +596,36 @@ unsafe fn tuple_map_hash_one(
         Ok(ok)
     }
 }
+#[derive(Debug)]
+pub struct SiftF2s3JrnlTupleMapHashTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub tup: *mut c_void,
+    pub values: *const c_void,
+    pub isnull: *const bool,
+    pub spec: &'a0 JournalMapSpec,
+    pub covered_out: *mut bool,
+    pub hash_out: &'a1 mut i64,
+    pub ok_out: &'a2 mut bool,
+    pub err: &'a3 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    tup: *mut c_void,
-    values: *const c_void,
-    isnull: *const bool,
-    spec: &JournalMapSpec,
-    covered_out: *mut bool,
-    hash_out: &mut i64,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2s3JrnlTupleMapHashTryArgs {
+        heap,
+        index,
+        tup,
+        values,
+        isnull,
+        spec,
+        covered_out,
+        hash_out,
+        ok_out,
+        err,
+    }: SiftF2s3JrnlTupleMapHashTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
-        match tuple_map_hash_one(
+        match tuple_map_hash_one(TupleMapHashOneArgs {
             heap,
             index,
             tup,
@@ -590,9 +633,9 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
             isnull,
             spec,
             covered_out,
-            &mut *(hash_out),
+            hash_out: &mut *(hash_out),
             err,
-        ) {
+        }) {
             Ok(ok) => {
                 *ok_out = ok;
                 SiftStatus::Ok
@@ -601,16 +644,30 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftF2s3JrnlHeapFetchMapTryArgs<'a0, 'a1> {
+    pub heap: *mut HostRel,
+    pub heap_tid: *const c_void,
+    pub specs: *const JournalMapSpec,
+    pub nspecs: c_int,
+    pub start_i: c_int,
+    pub has_map_out: *mut bool,
+    pub hashes_out: *mut i64,
+    pub fetch_ok_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
-    heap: *mut HostRel,
-    heap_tid: *const c_void,
-    specs: *const JournalMapSpec,
-    nspecs: c_int,
-    start_i: c_int,
-    has_map_out: *mut bool,
-    hashes_out: *mut i64,
-    fetch_ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2s3JrnlHeapFetchMapTryArgs {
+        heap,
+        heap_tid,
+        specs,
+        nspecs,
+        start_i,
+        has_map_out,
+        hashes_out,
+        fetch_ok_out,
+        err,
+    }: SiftF2s3JrnlHeapFetchMapTryArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *fetch_ok_out = false;
@@ -629,17 +686,17 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
         if *fetch_ok_out {
             for i in start_i..nspecs {
                 let mut h = 0i64;
-                match tuple_map_hash_one(
+                match tuple_map_hash_one(TupleMapHashOneArgs {
                     heap,
-                    ptr::null_mut(),
-                    tup_buf.as_mut_ptr().cast(),
-                    ptr::null(),
-                    ptr::null(),
-                    &*specs.add(i as usize),
-                    ptr::null_mut(),
-                    &mut h,
+                    index: ptr::null_mut(),
+                    tup: tup_buf.as_mut_ptr().cast(),
+                    values: ptr::null(),
+                    isnull: ptr::null(),
+                    spec: &*specs.add(i as usize),
+                    covered_out: ptr::null_mut(),
+                    hash_out: &mut h,
                     err,
-                ) {
+                }) {
                     Ok(ok) => {
                         *has_map_out.add(i as usize) = ok;
                         *hashes_out.add(i as usize) = h;

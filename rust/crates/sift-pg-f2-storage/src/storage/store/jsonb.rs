@@ -15,7 +15,7 @@ use crate::storage::store::pg::{
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_f2_part::prune::SiftVariantExcSummary;
 use sift_f2_part::store::cover::{PathCoverage, PathKey, paths_covered};
@@ -26,6 +26,7 @@ use sift_f2_part::store::scan::{
 use sift_f2_part::store::state::JpathLocalCache;
 use sift_f2_scope_store::list_meas::path_tag_exact;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static JPATH_LOCAL: RefCell<JpathLocalCache> = RefCell::new(JpathLocalCache::new());
 }
@@ -34,8 +35,8 @@ pub(crate) fn cstr_str<'a>(p: *const c_char) -> &'a str {
     unsafe { crate::f2::storage::common::opt_cstr_str(p) }
 }
 use super::jsonb_key::{
-    extract_bms, jpath_key_bytes, jpath_make_key, jpath_shm_lookup, jpath_shm_store,
-    plan_unhydrated_tail_hash,
+    JpathMakeKeyArgs, extract_bms, jpath_key_bytes, jpath_make_key, jpath_shm_lookup,
+    jpath_shm_store, plan_unhydrated_tail_hash,
 };
 fn resolve_jsonb_leaf(
     st: *const CSiftF2Store,
@@ -60,7 +61,7 @@ fn resolve_jsonb_leaf(
             super::types::sift_store_strings(
                 path.cast_mut(),
                 kptrs.as_mut_ptr().cast(),
-                nkeys as c_int,
+                nkeys as i32,
             );
         }
         let ncols = sch.ncols.max(0) as usize;
@@ -82,17 +83,17 @@ fn resolve_jsonb_leaf(
         let first_opt = (first >= 0).then_some(first as usize);
         let res = match mode {
             0 => find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "", true)
-                .map_or(-1, |i| i as c_int),
+                .map_or(-1, |i| i as i32),
             1 => {
                 if let Some(l) = find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "", true) {
                     if is_value_leaf(metas[l].store, metas[l].col_type) {
-                        l as c_int
+                        l as i32
                     } else {
                         -1
                     }
                 } else {
                     find_jsonb_map_value_leaf(&metas, first_opt, att, &kstrs)
-                        .map_or(-1, |i| i as c_int)
+                        .map_or(-1, |i| i as i32)
                 }
             }
             _ => {
@@ -128,22 +129,21 @@ fn path_granule_exact_impl(
         }
         let data_len = (*gd).data_len as usize;
         let rec = pg_alloc_huge(ptr::null_mut(), data_len)?;
-        let mut reader = MaybeUninit::<CExcReader>::zeroed();
-        let st = super::op_dispatch::open_reader(
+        let mut reader: CExcReader = FromZeros::new_zeroed();
+        let st = super::op_dispatch::open_reader(super::op_dispatch::OpenReaderArgs {
             rel,
-            part.cast_mut(),
-            want.as_ptr().cast_mut().cast(),
-            gd.cast_mut().cast(),
+            part: part.cast_mut(),
+            want: want.as_ptr().cast_mut().cast(),
+            desc: gd.cast_mut().cast(),
             rec,
-            reader.as_mut_ptr().cast(),
-            u64::from(exc.granule),
-            u64::from(exc.col),
-        );
+            reader: (&raw mut reader).cast(),
+            granule: u64::from(exc.granule),
+            col: u64::from(exc.col),
+        });
         if let Err(e) = st {
             pg_free(rec);
             return Err(e);
         }
-        let mut reader = reader.assume_init();
         let entries = crate::guard::opt_slice(reader.entries, reader.n_entries as usize);
         let exact = entries.iter().all(|e| path_tag_exact(e.reserved));
         let _ = super::op_dispatch::close_reader((&raw mut reader).cast());
@@ -543,16 +543,16 @@ fn sealed_paths(
         let plan = pl_op_plan.cast::<CPlanSnapshot>();
         let pl_ref = &*plan;
         let (leaves, overflow) = extract_bms(paths)?;
-        let key_opt = jpath_make_key(
+        let key_opt = jpath_make_key(JpathMakeKeyArgs {
             rel,
             is_table,
             store,
-            pl_ref,
-            &leaves,
+            plan: pl_ref,
+            leaves: &leaves,
             overflow,
             limit,
             strict_leaf,
-        )?;
+        })?;
         let path_key = match &key_opt {
             None => PathKey::None,
             Some(k) if k.has_l0 => PathKey::Local,
@@ -675,7 +675,7 @@ pub unsafe extern "C" fn sift_rs_dict_has_dict32(relid: u32, is_table: bool, att
             u64::from(relid),
             is_table,
             att,
-            super::types::SAGG_C_TEXT as c_int,
+            super::types::SAGG_C_TEXT as i32,
         )?;
         Ok(op_holds)
     })

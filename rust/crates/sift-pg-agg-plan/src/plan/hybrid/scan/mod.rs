@@ -208,7 +208,7 @@ fn decode_view_cell(
     }
     Ok(Some((io_out.2 as usize, false)))
 }
-fn keep_row(
+struct KeepRowArgs {
     sh: *mut c_void,
     ptr: *mut RustHybState,
     views: *const CColView,
@@ -218,6 +218,19 @@ fn keep_row(
     fetch_heap: bool,
     budget: usize,
     r: usize,
+}
+fn keep_row(
+    KeepRowArgs {
+        sh,
+        ptr,
+        views,
+        tids,
+        scores,
+        maybe,
+        fetch_heap,
+        budget,
+        r,
+    }: KeepRowArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let key = *tids.add(r);
@@ -288,17 +301,17 @@ fn row_sink(sh: *mut c_void, b_ptr: *mut c_void) -> Result<(), SiftError> {
             let (nsel, offs_p) = ((*b.sel).nselected as usize, (*b.sel).offsets.as_ptr());
             let offs = slice::from_raw_parts(offs_p, nsel);
             for &off in offs {
-                keep_row(
+                keep_row(KeepRowArgs {
                     sh,
                     ptr,
                     views,
-                    b.tid,
-                    b.score,
-                    b.maybe,
+                    tids: b.tid,
+                    scores: b.score,
+                    maybe: b.maybe,
                     fetch_heap,
                     budget,
-                    usize::from(off),
-                )?;
+                    r: usize::from(off),
+                })?;
             }
             return Ok(());
         }
@@ -309,9 +322,17 @@ fn row_sink(sh: *mut c_void, b_ptr: *mut c_void) -> Result<(), SiftError> {
                 (*ptr).chunk_buf.sync_mem(used, budget);
             }
             if (((*b.live.add(r >> 6)) >> (r & 63)) & 1) != 0 {
-                keep_row(
-                    sh, ptr, views, b.tid, b.score, b.maybe, fetch_heap, budget, r,
-                )?;
+                keep_row(KeepRowArgs {
+                    sh,
+                    ptr,
+                    views,
+                    tids: b.tid,
+                    scores: b.score,
+                    maybe: b.maybe,
+                    fetch_heap,
+                    budget,
+                    r,
+                })?;
             }
         }
         Ok(())

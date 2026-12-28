@@ -4,13 +4,14 @@ use crate::plan::fuse::cohort::cohort_owner;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_agg_vexpr::exec::{
-    FoldStatsInput, agg_fusable_ok, arm_budget_share, compute_stat_deltas, exec_source_count,
-    fusable_source_ok, partition_fused_arms, rank_star_arms, rows_skip_for_spec,
+    AggFusableOkArgs, FoldStatsInput, agg_fusable_ok, arm_budget_share, compute_stat_deltas,
+    exec_source_count, fusable_source_ok, partition_fused_arms, rank_star_arms, rows_skip_for_spec,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 pub use sift_pg_agg_exec::scan::stats::CSiftAggParSummary;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CExecArgs {
@@ -98,18 +99,18 @@ pub unsafe fn exec_fusable_spec(
             has_unnest_arms,
             has_star,
         );
-        agg_fusable_ok(
+        agg_fusable_ok(AggFusableOkArgs {
             is_par_worker,
             nsources,
-            sp.part_finish,
-            sp.tid_range,
-            !sp.scope_weights.is_null(),
+            part_finish: sp.part_finish,
+            tid_range: sp.tid_range,
+            has_scope_weights: !sp.scope_weights.is_null(),
             fuse_arm_ok,
-            src_ok,
-            sp.text_indexoid != 0,
-            sp.rows,
-            sp.topk,
-        )
+            fusable_src: src_ok,
+            has_text_index: sp.text_indexoid != 0,
+            rows: sp.rows,
+            topk: sp.topk,
+        })
     }
 }
 pub unsafe fn exec_project_row_out(
@@ -235,7 +236,7 @@ fn run_fused_inner(
         let mut q = CExecArgs {
             st,
             ptr_a: cohort,
-            i32_a: i as c_int,
+            i32_a: i as i32,
             flag_a: true,
             ..CExecArgs::default()
         };
@@ -255,7 +256,7 @@ fn run_fused_inner(
             ptr_a: cohort,
             ptr_b: estate.cast(),
             ptr_c: lead_kept,
-            i32_a: i as c_int,
+            i32_a: i as i32,
             ..CExecArgs::default()
         };
         exec_fused_try_arm(&mut ta)?;
@@ -269,13 +270,13 @@ fn run_fused_inner(
     let (final_kept, alone, _multi) = partition_fused_arms(&kept_raw, &detached);
     let alone = alone
         .into_iter()
-        .map(|i| cohort_owner(st, cohort, i as c_int))
+        .map(|i| cohort_owner(st, cohort, i as i32))
         .collect::<Result<Vec<_>, _>>()?;
     let mut ka = CExecArgs {
         st,
         ptr_a: cohort,
         ptr_b: final_kept.as_ptr().cast_mut().cast(),
-        i32_a: narms as c_int,
+        i32_a: narms as i32,
         ..CExecArgs::default()
     };
     exec_fused_apply_keep(&mut ka)?;
@@ -406,7 +407,7 @@ pub unsafe fn exec_end_run(
     stats: *const CSiftAggScanStats,
     ran: bool,
 ) -> Result<(), SiftError> {
-    let mut ps: CSiftAggParSummary = unsafe { core::mem::zeroed() };
+    let mut ps: CSiftAggParSummary = FromZeros::new_zeroed();
     let mut cs = CExecArgs {
         st,
         ptr_a: (&raw mut ps).cast(),

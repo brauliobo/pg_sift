@@ -22,7 +22,6 @@ use crate::plan::join::pg::{
     u64_p,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::join_exec_driver::{
@@ -32,6 +31,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::vector::CSiftBytes;
 use sift_pg_agg_exec::vexpr::dkey::{sift_distinct_row_key_res, sift_dkey_null_res};
 use sift_pg_base::guard::err_from_buf;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct JoinRemap {
     hdr: ExprCbHeader,
@@ -452,7 +452,7 @@ fn key_of_batch_row(
         unsafe {
             sift_distinct_row_key_res(
                 &mut st.kb,
-                st.nkeys as c_int,
+                st.nkeys as i32,
                 st.ktyp[side].as_ptr(),
                 st.key_values.as_ptr(),
                 st.key_nulls.as_ptr(),
@@ -805,12 +805,12 @@ pub fn join_cscan_exec(
                         resno: out_res,
                         ops,
                         ips,
-                        opuller: mem::zeroed(),
-                        ipuller: mem::zeroed(),
-                        obatch: mem::zeroed(),
-                        ibatch: mem::zeroed(),
+                        opuller: FromZeros::new_zeroed(),
+                        ipuller: FromZeros::new_zeroed(),
+                        obatch: FromZeros::new_zeroed(),
+                        ibatch: FromZeros::new_zeroed(),
                         drv: JoinExecDriver::new(),
-                        emitter: mem::zeroed(),
+                        emitter: FromZeros::new_zeroed(),
                         oslot: join_host::single_slot(odesc, 1)?,
                         islot: join_host::single_slot(idesc, 1)?,
                         vslot: [
@@ -829,7 +829,7 @@ pub fn join_cscan_exec(
                         bbuf: ptr::null_mut(),
                         pcap: 0,
                         bcap: 0,
-                        kb: mem::zeroed(),
+                        kb: FromZeros::new_zeroed(),
                         gj: ptr::null_mut(),
                         stats: CSiftGraceStats::default(),
                         par_dsm: ptr::null_mut(),

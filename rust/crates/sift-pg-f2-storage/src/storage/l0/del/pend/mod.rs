@@ -15,7 +15,8 @@ use crate::f2::storage::l0::del::{
 use crate::f2::storage::l0::delvec::{CChainStamp, fxid_follows, fxid_is_valid, xid_is_normal};
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 pub use crate::storage::l0::del::pend::stamp::{
-    sift_pdel_idx_free, sift_pdel_idx_release, sift_r3_pdel_idx_build, sift_r3_pdel_idx_chain,
+    SiftR3PendDelReadChainArgs, SiftR3PendDelTailSuffixArgs, sift_pdel_idx_free,
+    sift_pdel_idx_release, sift_r3_pdel_idx_build, sift_r3_pdel_idx_chain,
     sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable, sift_r3_pend_del_stamp,
     sift_r3_pend_del_tail_suffix, sift_r3_pend_del_trim_settled, sift_r3_pend_del_unpair,
 };
@@ -177,16 +178,29 @@ pub(crate) fn pdel_idx_build_impl(
         Ok(px)
     }
 }
+pub(crate) struct ReadChainImplArgs {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u64,
+    pub(crate) head: u32,
+    pub(crate) settled: *mut u32,
+    pub(crate) n_out: *mut c_int,
+    pub(crate) pages_out: *mut *mut u32,
+    pub(crate) npages_out: *mut c_int,
+    pub(crate) snap: *mut CPendDelSnap,
+    pub(crate) single_page: bool,
+}
 pub(crate) fn read_chain_impl(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-    settled: *mut u32,
-    n_out: *mut c_int,
-    pages_out: *mut *mut u32,
-    npages_out: *mut c_int,
-    snap: *mut CPendDelSnap,
-    single_page: bool,
+    ReadChainImplArgs {
+        rel,
+        part_id,
+        head,
+        settled,
+        n_out,
+        pages_out,
+        npages_out,
+        snap,
+        single_page,
+    }: ReadChainImplArgs,
 ) -> Result<*mut CPendDelRec, SiftError> {
     unsafe {
         sift_r3_pend_count_read();
@@ -268,7 +282,7 @@ pub(crate) fn read_chain_impl(
                 pos += ch.len();
             }
         }
-        *n_out = pos as c_int;
+        *n_out = pos as i32;
         if rev {
             blks.reverse();
         }
@@ -277,7 +291,7 @@ pub(crate) fn read_chain_impl(
             sift_pg_base::guard::write_slice(pbuf, blks.as_ref());
             *pages_out = pbuf;
         }
-        sift_pg_base::guard::write_opt(npages_out, np as c_int);
+        sift_pg_base::guard::write_opt(npages_out, np as i32);
         Ok(out)
     }
 }
@@ -335,7 +349,7 @@ pub(crate) fn trim_settled_impl(
         let rel_buf = scope_alloc(nrel.max(1) * 4, false)?.cast::<u32>();
         ptr::copy_nonoverlapping(blocks.as_ptr().add(keep), rel_buf, nrel);
         *released = rel_buf;
-        *nreleased = nrel as c_int;
+        *nreleased = nrel as i32;
         sift_r3_pend_wal_conflict_try(rel, removed)?;
         if keep == 0 {
             return Ok(INVALID_BLOCK_NUMBER);

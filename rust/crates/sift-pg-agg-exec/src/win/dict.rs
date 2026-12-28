@@ -86,15 +86,28 @@ pub unsafe fn sift_win_dict_extra_bytes(d: &CSiftWinDict, p: *const u8, len: u32
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsWinDictInternPrepArgs<'a0, 'a1, 'a2, 'a3> {
+    pub d_ptr: &'a0 mut CSiftWinDict,
+    pub cx: *mut HostMemCtx,
+    pub p: *const u8,
+    pub len: u32,
+    pub code_out: &'a1 mut u32,
+    pub added_out: &'a2 mut u64,
+    pub found_out: &'a3 mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_win_dict_intern_prep(
-    d_ptr: &mut CSiftWinDict,
-    cx: *mut HostMemCtx,
-    p: *const u8,
-    len: u32,
-    code_out: &mut u32,
-    added_out: &mut u64,
-    found_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsWinDictInternPrepArgs {
+        d_ptr,
+        cx,
+        p,
+        len,
+        code_out,
+        added_out,
+        found_out,
+        err,
+    }: SiftRsWinDictInternPrepArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (d, bytes) = {

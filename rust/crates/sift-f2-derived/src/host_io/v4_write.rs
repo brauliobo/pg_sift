@@ -144,7 +144,6 @@ fn build_v4_leaf_page(
     seal_derived_page(generation, &payload)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_v4_branch_page(
     meta: &V4RootMeta<'_>,
     level: usize,
@@ -182,7 +181,6 @@ fn build_v4_branch_page(
 
 type OldBranchShape<'a> = (&'a [i32], &'a [i32], usize, &'a [u32]);
 
-#[allow(clippy::too_many_arguments)]
 fn write_v4_branches<H: DerivedPageHost>(
     host: &mut H,
     meta: &V4RootMeta<'_>,

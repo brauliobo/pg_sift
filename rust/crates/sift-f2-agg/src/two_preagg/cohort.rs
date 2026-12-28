@@ -129,23 +129,40 @@ fn stored_read_work(pages: f64, decode_work: f64) -> f64 {
     pages * PREAGG_PAGE_READ_WORK + decode_work
 }
 
+#[derive(Debug)]
+pub struct EvalStoredArmCubesArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub total_derived_bytes: f64,
+    pub sample_part_bytes: f64,
+    pub total_blocks: f64,
+    pub meta_slab_end: f64,
+    pub blcksz: f64,
+    pub star_sel: f64,
+    pub cov_share: f64,
+    pub cube_cells: &'a0 [f64],
+    pub soa_blocks: &'a1 [u32],
+    pub lead_keys: &'a2 [u32],
+    pub arm_best: &'a3 mut f64,
+    pub arm_work: &'a4 mut f64,
+    pub arm_pages: &'a5 mut f64,
+}
 /// Evaluates all cubes in a stored candidate and updates `(arm_best, arm_work, arm_pages)`
 /// (`two_preagg_cohort.c:arm_best_stored_candidate`).
-#[allow(clippy::too_many_arguments)]
 pub fn eval_stored_arm_cubes(
-    total_derived_bytes: f64,
-    sample_part_bytes: f64,
-    total_blocks: f64,
-    meta_slab_end: f64,
-    blcksz: f64,
-    star_sel: f64,
-    cov_share: f64,
-    cube_cells: &[f64],
-    soa_blocks: &[u32],
-    lead_keys: &[u32],
-    arm_best: &mut f64,
-    arm_work: &mut f64,
-    arm_pages: &mut f64,
+    EvalStoredArmCubesArgs {
+        total_derived_bytes,
+        sample_part_bytes,
+        total_blocks,
+        meta_slab_end,
+        blcksz,
+        star_sel,
+        cov_share,
+        cube_cells,
+        soa_blocks,
+        lead_keys,
+        arm_best,
+        arm_work,
+        arm_pages,
+    }: EvalStoredArmCubesArgs<'_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if sample_part_bytes <= 0.0 || cov_share <= 0.0 {
         return false;
@@ -178,20 +195,35 @@ pub fn eval_stored_arm_cubes(
     improved
 }
 
+#[derive(Debug)]
+pub struct CohortWorthStoredDecisionArgs {
+    pub base_rows: f64,
+    pub stream_blocks: f64,
+    pub star_sel: f64,
+    pub range_share: f64,
+    pub dead_probe_cost: f64,
+    pub pages: f64,
+    pub decode_work: f64,
+    pub window_days: f64,
+    pub full_days: f64,
+    pub n_unserved: i32,
+    pub n_month_only: i32,
+}
 /// Plan-time stored-vs-stream decision (`two_preagg_cohort.c:sift_f2_preagg_cohort_worth_stored`).
-#[allow(clippy::too_many_arguments)]
 pub fn cohort_worth_stored_decision(
-    base_rows: f64,
-    stream_blocks: f64,
-    star_sel: f64,
-    range_share: f64,
-    dead_probe_cost: f64,
-    pages: f64,
-    decode_work: f64,
-    window_days: f64,
-    full_days: f64,
-    n_unserved: i32,
-    n_month_only: i32,
+    CohortWorthStoredDecisionArgs {
+        base_rows,
+        stream_blocks,
+        star_sel,
+        range_share,
+        dead_probe_cost,
+        pages,
+        decode_work,
+        window_days,
+        full_days,
+        n_unserved,
+        n_month_only,
+    }: CohortWorthStoredDecisionArgs,
 ) -> bool {
     let mut streamed: f64 = if n_unserved > 0 { 1.0 } else { 0.0 };
     if window_days > 0.0 && full_days < window_days && n_month_only > 0 {
@@ -204,8 +236,18 @@ pub fn cohort_worth_stored_decision(
     stored_cost <= stream_cost
 }
 
+#[derive(Debug)]
+pub struct MatchPairRollupDimsArgs<'a2, 'a3, 'a4, 'a5> {
+    pub rcd_bin_meas: u8,
+    pub rcd_bin_cut: [u64; 2],
+    pub rcd_leaves: &'a2 [u16],
+    pub rcd_kinds: &'a3 [u8],
+    pub kind_mask: u8,
+    pub sub_dim: usize,
+    pub dim_map_out: &'a4 mut [i32],
+    pub parent_dim_out: &'a5 mut [i32],
+}
 /// Matches a rollup cube (`rcd`) against `cd` with `sub_dim` dropped (`two_preagg_cohort.c:find_pair_rollup_cube`).
-#[allow(clippy::too_many_arguments)]
 pub fn match_pair_rollup_dims(
     cd_flags: u8,
     cd_bin_meas: u8,
@@ -213,14 +255,16 @@ pub fn match_pair_rollup_dims(
     cd_leaves: &[u16],
     cd_kinds: &[u8],
     rcd_flags: u8,
-    rcd_bin_meas: u8,
-    rcd_bin_cut: [u64; 2],
-    rcd_leaves: &[u16],
-    rcd_kinds: &[u8],
-    kind_mask: u8,
-    sub_dim: usize,
-    dim_map_out: &mut [i32],
-    parent_dim_out: &mut [i32],
+    MatchPairRollupDimsArgs {
+        rcd_bin_meas,
+        rcd_bin_cut,
+        rcd_leaves,
+        rcd_kinds,
+        kind_mask,
+        sub_dim,
+        dim_map_out,
+        parent_dim_out,
+    }: MatchPairRollupDimsArgs<'_, '_, '_, '_>,
 ) -> bool {
     if cd_leaves.is_empty()
         || rcd_leaves.len() != cd_leaves.len() - 1

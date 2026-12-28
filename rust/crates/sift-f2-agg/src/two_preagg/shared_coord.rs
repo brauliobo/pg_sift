@@ -502,26 +502,47 @@ pub fn decide_granule_step(
     }
 }
 
+#[derive(Debug)]
+pub struct DecideWholePartStepArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub deferred_stream: bool,
+    pub has_cov: bool,
+    pub cov_any_covered: bool,
+    pub allow_bail_all: bool,
+    pub all_ok_in: bool,
+    pub same_cov: bool,
+    pub _any_partial: bool,
+    pub any_data_rej: bool,
+    pub first_ok_in: i32,
+    pub ok_mask_in: u64,
+    pub lead_idx_in: i32,
+    pub active: &'a0 mut [bool],
+    pub arm_bailed: &'a1 mut [bool],
+    pub data_rejected: &'a2 [bool],
+    pub arm_whole_done: &'a3 [bool],
+    pub pair_ok: &'a4 [usize],
+    pub pair_check: &'a5 [usize],
+}
 /// Evaluates post-loop bail/coverage transitions for `shared_try_whole_part`.
-#[allow(clippy::too_many_arguments)]
 pub fn decide_whole_part_step(
-    deferred_stream: bool,
-    has_cov: bool,
-    cov_any_covered: bool,
-    allow_bail_all: bool,
-    all_ok_in: bool,
-    same_cov: bool,
-    _any_partial: bool,
-    any_data_rej: bool,
-    first_ok_in: i32,
-    ok_mask_in: u64,
-    lead_idx_in: i32,
-    active: &mut [bool],
-    arm_bailed: &mut [bool],
-    data_rejected: &[bool],
-    arm_whole_done: &[bool],
-    pair_ok: &[usize],
-    pair_check: &[usize],
+    DecideWholePartStepArgs {
+        deferred_stream,
+        has_cov,
+        cov_any_covered,
+        allow_bail_all,
+        all_ok_in,
+        same_cov,
+        _any_partial,
+        any_data_rej,
+        first_ok_in,
+        ok_mask_in,
+        lead_idx_in,
+        active,
+        arm_bailed,
+        data_rejected,
+        arm_whole_done,
+        pair_ok,
+        pair_check,
+    }: DecideWholePartStepArgs<'_, '_, '_, '_, '_, '_>,
 ) -> GranuleStepOutput {
     let mut all_ok = all_ok_in;
     let mut first_ok = first_ok_in;

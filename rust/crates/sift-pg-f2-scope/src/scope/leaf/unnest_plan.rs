@@ -40,7 +40,7 @@ pub(crate) unsafe fn u_pg_node_unpack(n: *const c_void, strip_relabel: bool, o: 
                 a.operator_id,
                 a.function_id,
                 a.count,
-                a.collation as c_int,
+                a.collation as i32,
                 false,
                 a.args,
                 a.second,
@@ -78,6 +78,10 @@ pub(crate) unsafe fn u_pg_node_unpack(n: *const c_void, strip_relabel: bool, o: 
         ov.p2 = p2;
     }
 }
+pub(crate) struct UPgConstExtractArgs<'a4, 'a5> {
+    pub(crate) it: &'a4 mut i64,
+    pub(crate) fin: &'a5 mut bool,
+}
 pub(crate) unsafe fn u_pg_const_extract(
     c: *const c_void,
     kind: c_int,
@@ -85,8 +89,7 @@ pub(crate) unsafe fn u_pg_const_extract(
     slen: &mut u32,
     im: &mut i32,
     id: &mut i32,
-    it: &mut i64,
-    fin: &mut bool,
+    UPgConstExtractArgs { it, fin }: UPgConstExtractArgs<'_, '_>,
 ) {
     unsafe {
         let nu = node_view(c.cast_mut(), false);
@@ -259,15 +262,27 @@ pub(crate) unsafe fn u_pg_map_begin(
 pub(crate) unsafe fn u_pg_map_end(map: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::host::sift_rs_map_preagg_end(map.cast(), err) }
 }
+pub(crate) struct UPgStarScanKeysArgs<'a0, 'a1> {
+    pub(crate) star: *mut c_void,
+    pub(crate) index: *mut HostRel,
+    pub(crate) base: *mut c_void,
+    pub(crate) nbase: c_int,
+    pub(crate) max_vals: c_int,
+    pub(crate) out: &'a0 mut *mut c_void,
+    pub(crate) n_out: &'a1 mut c_int,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_star_scan_keys(
-    star: *mut c_void,
-    index: *mut HostRel,
-    base: *mut c_void,
-    nbase: c_int,
-    max_vals: c_int,
-    out: &mut *mut c_void,
-    n_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    UPgStarScanKeysArgs {
+        star,
+        index,
+        base,
+        nbase,
+        max_vals,
+        out,
+        n_out,
+        err,
+    }: UPgStarScanKeysArgs<'_, '_>,
 ) -> SiftStatus {
     let (st, a) = unsafe {
         leaf::custom_scan::AggStarScanKeys::new(nbase, max_vals, star, index.cast(), base)
@@ -368,16 +383,29 @@ pub(crate) unsafe fn u_pg_elem_eval(
     );
     unsafe { a.call(err) }
 }
+pub(crate) struct UPgElemColVecArgs {
+    pub(crate) el: *const CSiftAggXElem,
+    pub(crate) c: c_int,
+    pub(crate) et: u32,
+    pub(crate) data: *const c_void,
+    pub(crate) valid: *const u64,
+    pub(crate) n: u32,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) out: *mut CSiftVec,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_elem_col_vec(
-    el: *const CSiftAggXElem,
-    c: c_int,
-    et: u32,
-    data: *const c_void,
-    valid: *const u64,
-    n: u32,
-    cx: *mut HostMemCtx,
-    out: *mut CSiftVec,
-    err: *mut SiftErrBuf,
+    UPgElemColVecArgs {
+        el,
+        c,
+        et,
+        data,
+        valid,
+        n,
+        cx,
+        out,
+        err,
+    }: UPgElemColVecArgs,
 ) -> SiftStatus {
     let mut a = leaf::custom_scan::AggElemColVec {
         index1: c,
@@ -470,20 +498,35 @@ pub(crate) unsafe fn u_pg_un_emit_op(
         call_b(104, &mut a, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct UPgPairBufOpArgs<'a0> {
+    pub(crate) buf: *mut c_void,
+    pub(crate) em: *const CSiftUnEmit,
+    pub(crate) fact: *const CSiftVec,
+    pub(crate) ev: *const CSiftVec,
+    pub(crate) keep: *const u64,
+    pub(crate) nel: u32,
+    pub(crate) row: u32,
+    pub(crate) k: u32,
+    pub(crate) late: *const *mut c_void,
+    pub(crate) op: c_int,
+    pub(crate) cnt_out: &'a0 mut u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_pair_buf_op(
-    buf: *mut c_void,
-    em: *const CSiftUnEmit,
-    fact: *const CSiftVec,
-    ev: *const CSiftVec,
-    keep: *const u64,
-    nel: u32,
-    row: u32,
-    k: u32,
-    late: *const *mut c_void,
-    op: c_int,
-    cnt_out: &mut u32,
-    err: *mut SiftErrBuf,
+    UPgPairBufOpArgs {
+        buf,
+        em,
+        fact,
+        ev,
+        keep,
+        nel,
+        row,
+        k,
+        late,
+        op,
+        cnt_out,
+        err,
+    }: UPgPairBufOpArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut a = F2AggLeafArgs::default();
@@ -512,15 +555,27 @@ pub(crate) unsafe fn u_pg_pair_buf_op(
         st
     }
 }
+pub(crate) struct UPgUnMonthColArgs {
+    pub(crate) em: *mut CSiftUnEmit,
+    pub(crate) i: c_int,
+    pub(crate) src: *const CSiftVec,
+    pub(crate) n: u16,
+    pub(crate) mask: *const u64,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) out: *mut CSiftVec,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_un_month_col(
-    em: *mut CSiftUnEmit,
-    i: c_int,
-    src: *const CSiftVec,
-    n: u16,
-    mask: *const u64,
-    cx: *mut HostMemCtx,
-    out: *mut CSiftVec,
-    err: *mut SiftErrBuf,
+    UPgUnMonthColArgs {
+        em,
+        i,
+        src,
+        n,
+        mask,
+        cx,
+        out,
+        err,
+    }: UPgUnMonthColArgs,
 ) -> SiftStatus {
     let mut a = leaf::custom_scan::UnMonthColumn::new(
         i,

@@ -26,6 +26,7 @@ use sift_host::SiftError;
 use sift_maint::tomb::{PairJournalSummary, SIFT_TOMB_CAP, build_journal_summary, tomb_chan_same};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 /// C-ABI `PairJournalPageSummaryV1` matching `src/core/f1/tomb/tomb.h` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -156,7 +157,7 @@ fn rewrite_dv_inner(
             dnp: 0,
         };
         unsafe { host_result!(sift_f1tw_rewrite_alloc_hdr_try(rel, generation, &mut st)) }?;
-        let mut wk = unsafe { core::mem::zeroed::<CSiftTombWalk>() };
+        let mut wk = <CSiftTombWalk as FromZeros>::new_zeroed();
         unsafe { sift_rs_f1_tomb_walk_begin(&mut wk, t) }?;
         struct WalkEnd(*mut CSiftTombWalk);
         impl Drop for WalkEnd {
@@ -199,20 +200,34 @@ fn rewrite_dv_inner(
                 }?;
             }
             unsafe {
-                host_result!(sift_f1tw_rewrite_flush_page_try(
-                    rel,
-                    generation,
-                    has_lineage,
-                    dv2,
-                    page_ents.as_ptr(),
-                    page_ents.len() as u32,
-                    &mut st
-                ))
+                sift_pg_base::guard::call_host(|__err| {
+                    sift_f1tw_rewrite_flush_page_try(
+                        crate::tomb::rewrite::F1twRewriteFlushPageRsArgs {
+                            rel,
+                            generation,
+                            has_lineage,
+                            dv2,
+                            ents: page_ents.as_ptr(),
+                            nent: page_ents.len() as u32,
+                            s_ptr: &mut st,
+                            err: __err,
+                        },
+                    )
+                })
             }?;
         }
         drop(_we);
         let fresh = host_out(CSiftSegEntry::default(), |output, err| unsafe {
-            sift_f1tw_rewrite_finish_hdr_try(rel, t, &old, generation, kept, &mut st, output, err)
+            sift_f1tw_rewrite_finish_hdr_try(crate::tomb::rewrite::F1twRewriteFinishHdrRsArgs {
+                rel,
+                t,
+                old: &old,
+                generation,
+                kept,
+                s_ptr: &mut st,
+                fresh_out: output,
+                err,
+            })
         })?;
         let mut nb2: c_int = 0;
         let bl: *mut u32 = host_out(ptr::null_mut(), |output, err| unsafe {
@@ -224,7 +239,7 @@ fn rewrite_dv_inner(
         } else if !bl.is_null() && nb2 > 0 {
             let bsl = unsafe { opt_slice(bl, nb2 as usize) };
             if let Some(pos) = bsl.iter().position(|&b| b == last_seen) {
-                nb2 = (pos + 1) as c_int;
+                nb2 = (pos + 1) as i32;
             }
         }
         let mut nbuilt: c_int = 0;
@@ -260,7 +275,17 @@ fn rewrite_dv_inner(
         }
         let total_kept = host_out(kept, |output, eb| unsafe {
             sift_f1tw_rewrite_drain_and_publish_try(
-                rel, t, &old2, &fresh, built, nbuilt, kept, output, eb,
+                crate::tomb::rewrite::F1twRewriteDrainAndPublishRsArgs {
+                    rel,
+                    t,
+                    old: &old2,
+                    fresh: &fresh,
+                    built,
+                    nbuilt,
+                    kept_before: kept,
+                    kept_out: output,
+                    err: eb,
+                },
             )
         })?;
         return Ok(total_kept);

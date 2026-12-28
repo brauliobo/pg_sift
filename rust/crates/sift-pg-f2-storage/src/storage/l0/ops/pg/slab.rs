@@ -39,6 +39,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 /* ---- `l0_ffi/slab/{mod,hooks}.rs` hooks ---- */
 pub unsafe fn sift_r3_l0c_slab_dropped_refs_conflict_try(
     rel: *mut HostRel,
@@ -47,23 +48,37 @@ pub unsafe fn sift_r3_l0c_slab_dropped_refs_conflict_try(
     let mut r = SiftF2BlReq::default().with_i32s([1, 0]).p(0, rel);
     unsafe { bl_op(5, &mut r, err) }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0cManifestPublishTryArgs<'a0, 'a1, 'a2> {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub d: *const CPartDesc,
+    pub key_sig: u32,
+    pub release: *const CExtent,
+    pub nrelease: c_int,
+    pub committed_out: &'a0 mut bool,
+    pub is_table_out: &'a1 mut bool,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_l0c_manifest_publish_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    d: *const CPartDesc,
-    key_sig: u32,
-    release: *const CExtent,
-    nrelease: c_int,
-    committed_out: &mut bool,
-    is_table_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3L0cManifestPublishTryArgs {
+        rel,
+        part_id,
+        key_lo,
+        d,
+        key_sig,
+        release,
+        nrelease,
+        committed_out,
+        is_table_out,
+        err,
+    }: SiftR3L0cManifestPublishTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *committed_out = false;
         *is_table_out = stor_rel_info(rel, ptr::null_mut()).i32s[2] != RELKIND_INDEX;
-        let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+        let mut edit = <CSiftManifestEdit as FromZeros>::new_zeroed();
         edit.part_id = part_id;
         edit.key_lo = key_lo;
         edit.set_l0_slab = true;
@@ -167,17 +182,19 @@ unsafe fn slab_add_page(
         if c.reverse && sift_vm_rmgr_active() {
             let (buf, _) = crate::f2::storage::build::bl::bl_blk_open(rel, blk, 0, false, 0, 0)?;
             let xr = crate::f2::storage::l0::ops::xlog::sift_r3_l0_xlog_append(
-                rel,
-                buf,
-                pgen,
-                pid as u32,
-                c.tail,
-                (c.pages + 1) as u16,
-                nr,
-                SIFT_L0_SLAB_REV,
-                true,
-                seal,
-                rec,
+                crate::f2::storage::l0::ops::xlog::SiftR3L0XlogAppendArgs {
+                    rel,
+                    buf,
+                    part_gen: pgen,
+                    part_id: pid as u32,
+                    prev_blk: c.tail,
+                    chain_pages: (c.pages + 1) as u16,
+                    chain_rows: nr,
+                    page_flags: SIFT_L0_SLAB_REV,
+                    is_new: true,
+                    seal,
+                    batch: rec,
+                },
             );
             bl_unlock_rel_buf(buf);
             xr?;
@@ -228,15 +245,27 @@ unsafe fn slab_add_page(
         Ok(())
     }
 }
-unsafe fn slab_place_or_add(
+struct SlabPlaceOrAddArgs<'a0, 'a1> {
     x: *mut u8,
     guard: *mut u8,
     rel: *mut HostRel,
     pid: u64,
-    c: &mut SlabChain,
+    c: &'a0 mut SlabChain,
     rec: *const c_char,
     anchor: u32,
-    committed: &mut bool,
+    committed: &'a1 mut bool,
+}
+unsafe fn slab_place_or_add(
+    SlabPlaceOrAddArgs {
+        x,
+        guard,
+        rel,
+        pid,
+        c,
+        rec,
+        anchor,
+        committed,
+    }: SlabPlaceOrAddArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let b_nrows = u32::from(l0_batch_rows(rec));
@@ -260,17 +289,19 @@ unsafe fn slab_place_or_add(
             if sift_vm_rmgr_active() {
                 crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 5, 0, false)?;
                 let xr = crate::f2::storage::l0::ops::xlog::sift_r3_l0_xlog_append(
-                    rel,
-                    buf,
-                    0,
-                    pid as u32,
-                    INVALID_BLOCK_NUMBER,
-                    c.pages as u16,
-                    nr,
-                    0,
-                    false,
-                    seal,
-                    rec,
+                    crate::f2::storage::l0::ops::xlog::SiftR3L0XlogAppendArgs {
+                        rel,
+                        buf,
+                        part_gen: 0,
+                        part_id: pid as u32,
+                        prev_blk: INVALID_BLOCK_NUMBER,
+                        chain_pages: c.pages as u16,
+                        chain_rows: nr,
+                        page_flags: 0,
+                        is_new: false,
+                        seal,
+                        batch: rec,
+                    },
                 );
                 bl_unlock_rel_buf(buf);
                 xr?;
@@ -293,24 +324,44 @@ unsafe fn slab_place_or_add(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0cSlabCommitBatchesTryArgs<'a0, 'a1> {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub entry_raw: *const c_void,
+    pub tv_raw: *mut c_void,
+    pub recs: *const *const c_char,
+    pub lens: *const u32,
+    pub nrecs: c_int,
+    pub bounds: *const CL0Bounds,
+    pub tail_io: *mut u32,
+    pub pages_io: *mut c_int,
+    pub rows_io: *mut u32,
+    pub sealed_io: *mut bool,
+    pub reverse: bool,
+    pub committed: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    entry_raw: *const c_void,
-    tv_raw: *mut c_void,
-    recs: *const *const c_char,
-    lens: *const u32,
-    nrecs: c_int,
-    bounds: *const CL0Bounds,
-    tail_io: *mut u32,
-    pages_io: *mut c_int,
-    rows_io: *mut u32,
-    sealed_io: *mut bool,
-    reverse: bool,
-    committed: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3L0cSlabCommitBatchesTryArgs {
+        rel,
+        part_id,
+        key_lo,
+        entry_raw,
+        tv_raw,
+        recs,
+        lens,
+        nrecs,
+        bounds,
+        tail_io,
+        pages_io,
+        rows_io,
+        sealed_io,
+        reverse,
+        committed,
+        err,
+    }: SiftR3L0cSlabCommitBatchesTryArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -334,16 +385,16 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
             let run = (|| -> Result<(), SiftError> {
                 let mut ab: u64 = 0;
                 for i in 0..nrecs as usize {
-                    slab_place_or_add(
+                    slab_place_or_add(SlabPlaceOrAddArgs {
                         x,
                         guard,
                         rel,
-                        part_id,
-                        &mut c,
-                        *recs.add(i),
+                        pid: part_id,
+                        c: &mut c,
+                        rec: *recs.add(i),
                         anchor,
                         committed,
-                    )?;
+                    })?;
                     ab += u64::from(*lens.add(i));
                 }
                 if ab > 0 {
@@ -355,7 +406,7 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
                 if c.reverse && c.tail != anchor {
                     let entry = &*entry_raw.cast::<sift_f2_manifest::SiftPartitionEntry>();
                     let tv = &*tv_raw.cast::<CSiftPartTailView>();
-                    let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+                    let mut edit = <CSiftManifestEdit as FromZeros>::new_zeroed();
                     edit.part_id = part_id;
                     edit.key_lo = key_lo;
                     edit.set_l0_slab = true;
@@ -449,18 +500,32 @@ unsafe fn slab_chain_to_append(
     }
     Ok(c)
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0cSlabAppendDelTryArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub key_hi: *const u8,
+    pub rows: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    pub bounds: *const CL0Bounds,
+    pub dels: *const c_void,
+    pub ndel: c_int,
+    pub committed: &'a0 mut bool,
+    pub out: *mut c_int,
+}
 pub unsafe fn sift_r3_l0c_slab_append_del_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    rows: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    bounds: *const CL0Bounds,
-    dels: *const c_void,
-    ndel: c_int,
-    committed: &mut bool,
-    out: *mut c_int,
+    SiftR3L0cSlabAppendDelTryArgs {
+        rel,
+        part_id,
+        key_lo,
+        key_hi,
+        rows,
+        bounds,
+        dels,
+        ndel,
+        committed,
+        out,
+    }: SiftR3L0cSlabAppendDelTryArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
@@ -471,13 +536,13 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
             let ok = sift_l0_encode_batches(rows, recs.as_mut_ptr().cast(), &mut nrecs);
             let mut res_code = SIFT_L0_NO_ROOM;
             let run = (|| -> Result<(), SiftError> {
-                if ok && nrecs == 1 && (*recs[0]).len <= SIFT_L0_SLAB_ROOM as c_int {
+                if ok && nrecs == 1 && (*recs[0]).len <= SIFT_L0_SLAB_ROOM as i32 {
                     let rec0 = (*recs[0]).data;
                     let mut e = sift_f2_manifest::SiftPartitionEntry::default();
                     if !lock_range_impl(rel, part_id, key_lo, key_hi, (&raw mut e).cast())? {
                         res_code = SIFT_L0_MOVED;
                     } else {
-                        let mut tv = core::mem::zeroed::<CSiftPartTailView>();
+                        let mut tv = <CSiftPartTailView as FromZeros>::new_zeroed();
                         part_tail_read_inner(rel, &e, &mut tv)?;
                         let c = slab_chain_to_append(rel, part_id, tv.l0_head)?;
                         let mut mp: u32 = 0;

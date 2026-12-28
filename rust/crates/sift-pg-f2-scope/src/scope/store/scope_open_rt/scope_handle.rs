@@ -1,7 +1,8 @@
-#![allow(private_interfaces)]
 use super::super::caches::CSiftScopeSpan;
 use super::super::cur_twohop::sift_rs_f2b_layout_apply_base_bins;
-use super::super::io_api::sift_scope_plan_synopsis_fill_layout;
+use super::super::io_api::{
+    SiftScopePlanSynopsisFillLayoutArgs, sift_scope_plan_synopsis_fill_layout,
+};
 use super::super::ops_api::sift_f2s_list_cube_layout;
 use super::super::pg_leaf::sift_host_pg_mcxt_delete;
 use super::super::scan_storage::CSiftScopeStorage;
@@ -22,8 +23,9 @@ use crate::scope::store::lineage::api::sift_f2s_dims_layout;
 use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use crate::scope::store::pg::sift_pg_w4_close_reader;
 use crate::scope::store::pg::{
-    sift_pg_w4_index_close_nolock, sift_pg_w4_plan_map_put, sift_pg_w4_rel_close_nolock,
-    sift_pg_w4_table_close_nolock, sift_pg_w4_try_index_open, sift_pg_w4_xs_fallback,
+    SiftPgW4PlanMapPutArgs, sift_pg_w4_index_close_nolock, sift_pg_w4_plan_map_put,
+    sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w4_try_index_open,
+    sift_pg_w4_xs_fallback,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -33,6 +35,7 @@ use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_f2_scope_need(sc: *const CScopeHandle) -> SiftScopeNeedMaskC {
     unsafe { (*(*sc).entity.arg).need }
 }
@@ -107,24 +110,24 @@ pub unsafe fn sift_f2_scope_layout_storage(
         let mut sc = CScopeCfgFull::default();
         sift_f2s_storage_cfg(storage_ptr, store_ptr, ord, &mut sc);
         let base_nmeas = sc.shape.nmeas;
-        let mut cached_maps: CScopeMapMeasures = core::mem::zeroed();
-        let mut dims_layout: CScopeLayoutFull = core::mem::zeroed();
-        let mut base_bins: SiftScopeBaseBinsC = core::mem::zeroed();
+        let mut cached_maps: CScopeMapMeasures = FromZeros::new_zeroed();
+        let mut dims_layout: CScopeLayoutFull = FromZeros::new_zeroed();
+        let mut base_bins: SiftScopeBaseBinsC = FromZeros::new_zeroed();
         let (mut has_base_bins, mut summary_gen, mut topk, mut rings) =
             (false, 0u64, 0i32, ptr::null_mut::<c_void>());
         let mut have_meta = if owner != rel {
-            sift_scope_plan_synopsis_fill_layout(
-                rel.cast(),
+            sift_scope_plan_synopsis_fill_layout(SiftScopePlanSynopsisFillLayoutArgs {
+                rel: rel.cast(),
                 owner,
-                store_ptr.cast(),
-                sc.time_leaf,
-                (&raw mut dims_layout).cast(),
-                &mut has_base_bins,
-                (&raw mut base_bins).cast(),
-                &mut summary_gen,
-                &mut topk,
-                &mut rings,
-            )
+                store: store_ptr.cast(),
+                time_leaf: sc.time_leaf,
+                dims_layout: (&raw mut dims_layout).cast(),
+                has_base_bins: &mut has_base_bins,
+                base_bins: (&raw mut base_bins).cast(),
+                summary_gen: &mut summary_gen,
+                topk: &mut topk,
+                rings: &mut rings,
+            })
         } else {
             false
         };
@@ -144,14 +147,16 @@ pub unsafe fn sift_f2_scope_layout_storage(
             if !sref.is_null() {
                 let (mut schema_hash, meta_gen) = (0u32, (*sref).meta_gen);
                 if sift_plan_scope_map_get(
-                    owner_plan,
-                    ord,
-                    meta_gen,
-                    &mut schema_hash,
-                    &mut cached_maps,
-                    &mut dims_layout,
-                    &mut has_base_bins,
-                    &mut base_bins,
+                    crate::scope::store::scope_open_rt::SiftPlanScopeMapGetArgs {
+                        plan: owner_plan,
+                        ord,
+                        meta_gen,
+                        hash_out: &mut schema_hash,
+                        maps_out: &mut cached_maps,
+                        lay_out: &mut dims_layout,
+                        has_bb_out: &mut has_base_bins,
+                        bb_out: &mut base_bins,
+                    },
                 ) {
                     have_meta = true;
                     if !sift_pg_store_is_table(store_ptr.cast())
@@ -177,7 +182,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                         dims_layout.nrollups = 0;
                         dims_layout.nlist_cubes = 0;
                         has_base_bins = false;
-                        base_bins = core::mem::zeroed();
+                        base_bins = FromZeros::new_zeroed();
                     }
                 } else {
                     pg_rs_call(owner.cast(), |eb| {
@@ -201,7 +206,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                                 return SiftStatus::Ok;
                             }
                             have_meta = true;
-                            let mut meta: SiftScopeMetaC = core::mem::zeroed();
+                            let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
                             sift_f2_scope_open_ref(
                                 owner.cast(),
                                 sref2,
@@ -273,17 +278,17 @@ pub unsafe fn sift_f2_scope_layout_storage(
                                     dims_layout.ring_cols = rings;
                                 }
                             }
-                            let sp = sift_pg_w4_plan_map_put(
-                                owner_plan,
+                            let sp = sift_pg_w4_plan_map_put(SiftPgW4PlanMapPutArgs {
+                                plan: owner_plan,
                                 ord,
-                                (*sref2).meta_gen,
-                                meta.hdr.schema_hash as u32,
-                                (&raw const meta.map_meas).cast(),
-                                &dims_layout,
-                                has_base_bins,
-                                &base_bins,
-                                eb,
-                            );
+                                meta_gen: (*sref2).meta_gen,
+                                hash: meta.hdr.schema_hash as u32,
+                                maps: (&raw const meta.map_meas).cast(),
+                                lay: &dims_layout,
+                                has_bb: has_base_bins,
+                                bb: &base_bins,
+                                err: eb,
+                            });
                             sift_scope_meta_close(&mut meta);
                             sp
                         })();
@@ -408,7 +413,6 @@ pub unsafe extern "C" fn sift_f2_scope_plan_keymap(
         km
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scope_open_plan(
     rel: *mut HostRel,
     summary_oid: u32,

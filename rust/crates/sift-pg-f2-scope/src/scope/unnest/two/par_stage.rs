@@ -1,8 +1,9 @@
 use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::two::outer::STREAM_MAX_AGGS;
 use crate::f2::scope::unnest::two::par_fold::{
-    ContKind, SIFT_VEC_WORDS, STREAM_PAR_OVERFLOW, SlotState, StreamParState, fold_batch,
-    pg_two_par_call_serial, pg_two_par_emit_result, pg_two_par_pool_start, vec_valid_at,
+    ContKind, PgTwoParCallSerialArgs, PgTwoParEmitResultArgs, SIFT_VEC_WORDS, STREAM_PAR_OVERFLOW,
+    SlotState, StreamParState, fold_batch, pg_two_par_call_serial, pg_two_par_emit_result,
+    pg_two_par_pool_start, vec_valid_at,
 };
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
@@ -40,6 +41,29 @@ pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
         }
     }
 }
+pub(crate) struct BulkLoadStageArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) nraw: u16,
+    pub(crate) keys: *const *mut CSiftVec,
+    pub(crate) args: *const *mut CSiftVec,
+    pub(crate) in_keep: &'a0 [[u64; SIFT_VEC_WORDS]; STREAM_MAX_AGGS],
+    pub(crate) rows: &'a1 [u16],
+    pub(crate) fstart: &'a2 [u16],
+    pub(crate) fid: &'a3 [i64],
+    pub(crate) fvalid: &'a4 [bool],
+    pub(crate) f0: usize,
+    pub(crate) nf: usize,
+}
+pub(crate) struct AppendRunArgs<'a0, 'a1> {
+    pub(crate) rows: &'a0 [u16],
+    pub(crate) r0: usize,
+    pub(crate) r1: usize,
+    pub(crate) keys: *const *mut CSiftVec,
+    pub(crate) args: *const *mut CSiftVec,
+    pub(crate) in_keep: &'a1 [[u64; SIFT_VEC_WORDS]; STREAM_MAX_AGGS],
+    pub(crate) fid: i64,
+    pub(crate) fvalid: bool,
+    pub(crate) new_fact: bool,
+}
 impl StreamParState {
     fn emit_batch(&mut self, slot_idx: usize, err: *mut SiftErrBuf) -> SiftStatus {
         unsafe {
@@ -65,22 +89,22 @@ impl StreamParState {
                     }
                 }
                 for r in &b.cont_result {
-                    crate::try_status!(pg_two_par_emit_result(
-                        self.emit_cb,
-                        self.emit_words_cb,
-                        self.arg,
-                        self.info.naggs,
-                        self.info.averages,
-                        true,
-                        i32::from(r.arm),
-                        0,
-                        ptr::null(),
-                        r.key.as_ptr(),
-                        r.key_valid,
-                        r.agg.as_ptr(),
-                        r.agg_valid,
-                        err,
-                    ));
+                    crate::try_status!(pg_two_par_emit_result(PgTwoParEmitResultArgs {
+                        emit_cb: self.emit_cb,
+                        emit_words_cb: self.emit_words_cb,
+                        arg: self.arg,
+                        naggs: self.info.naggs,
+                        averages: self.info.averages,
+                        is_words: true,
+                        arm: i32::from(r.arm),
+                        row: 0,
+                        keys_vecs: ptr::null(),
+                        words: r.key.as_ptr(),
+                        key_valid: r.key_valid,
+                        agg_vals: r.agg.as_ptr(),
+                        agg_valid: r.agg_valid,
+                        _err: err
+                    }));
                 }
                 return SiftStatus::Ok;
             }
@@ -101,21 +125,21 @@ impl StreamParState {
                 let narms = self.info.narms as usize;
                 for f in 0..usize::from(b.nfacts) {
                     if b.nresult[f] == STREAM_PAR_OVERFLOW {
-                        crate::try_status!(pg_two_par_call_serial(
-                            self.serial_cb,
-                            self.finish_fact_cb,
-                            self.arg,
-                            b.nraw,
-                            b.rows.as_ptr(),
-                            b.fact[f],
-                            b.fact[f + 1],
-                            b.keys.as_ptr(),
-                            b.args.as_ptr(),
-                            b.keep.as_ptr().cast::<u64>(),
-                            true,
-                            self.rejected_ptr,
-                            err,
-                        ));
+                        crate::try_status!(pg_two_par_call_serial(PgTwoParCallSerialArgs {
+                            serial_cb: self.serial_cb,
+                            finish_fact_cb: self.finish_fact_cb,
+                            arg: self.arg,
+                            nraw: b.nraw,
+                            rows: b.rows.as_ptr(),
+                            first: b.fact[f],
+                            end: b.fact[f + 1],
+                            keys: b.keys.as_ptr(),
+                            args: b.args.as_ptr(),
+                            keep: b.keep.as_ptr().cast::<u64>(),
+                            do_finish: true,
+                            rejected: self.rejected_ptr,
+                            _err: err
+                        }));
                         if *self.rejected_ptr {
                             return SiftStatus::Ok;
                         }
@@ -123,22 +147,22 @@ impl StreamParState {
                         let base = usize::from(b.fact[f]) * narms;
                         for i in 0..(b.nresult[f] as usize) {
                             let r = &b.result[base + i];
-                            crate::try_status!(pg_two_par_emit_result(
-                                self.emit_cb,
-                                self.emit_words_cb,
-                                self.arg,
-                                self.info.naggs,
-                                self.info.averages,
-                                false,
-                                i32::from(r.arm),
-                                r.row,
-                                b.keys.as_ptr(),
-                                ptr::null(),
-                                r.key_valid,
-                                r.agg.as_ptr(),
-                                r.agg_valid,
-                                err,
-                            ));
+                            crate::try_status!(pg_two_par_emit_result(PgTwoParEmitResultArgs {
+                                emit_cb: self.emit_cb,
+                                emit_words_cb: self.emit_words_cb,
+                                arg: self.arg,
+                                naggs: self.info.naggs,
+                                averages: self.info.averages,
+                                is_words: false,
+                                arm: i32::from(r.arm),
+                                row: r.row,
+                                keys_vecs: b.keys.as_ptr(),
+                                words: ptr::null(),
+                                key_valid: r.key_valid,
+                                agg_vals: r.agg.as_ptr(),
+                                agg_valid: r.agg_valid,
+                                _err: err
+                            }));
                         }
                     }
                 }
@@ -414,19 +438,20 @@ impl StreamParState {
         }
         self.enqueue_batch(cur, next, err)
     }
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn bulk_load_stage(
         &mut self,
-        nraw: u16,
-        keys: *const *mut CSiftVec,
-        args: *const *mut CSiftVec,
-        in_keep: &[[u64; SIFT_VEC_WORDS]; STREAM_MAX_AGGS],
-        rows: &[u16],
-        fstart: &[u16],
-        fid: &[i64],
-        fvalid: &[bool],
-        f0: usize,
-        nf: usize,
+        BulkLoadStageArgs {
+            nraw,
+            keys,
+            args,
+            in_keep,
+            rows,
+            fstart,
+            fid,
+            fvalid,
+            f0,
+            nf,
+        }: BulkLoadStageArgs<'_, '_, '_, '_, '_>,
     ) {
         unsafe {
             let r0 = usize::from(fstart[f0]);
@@ -482,18 +507,19 @@ impl StreamParState {
             }
         }
     }
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn append_run(
         &mut self,
-        rows: &[u16],
-        r0: usize,
-        r1: usize,
-        keys: *const *mut CSiftVec,
-        args: *const *mut CSiftVec,
-        in_keep: &[[u64; SIFT_VEC_WORDS]; STREAM_MAX_AGGS],
-        fid: i64,
-        fvalid: bool,
-        new_fact: bool,
+        AppendRunArgs {
+            rows,
+            r0,
+            r1,
+            keys,
+            args,
+            in_keep,
+            fid,
+            fvalid,
+            new_fact,
+        }: AppendRunArgs<'_, '_>,
     ) {
         unsafe {
             let b = &mut self.pool[self.stage_idx];

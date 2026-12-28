@@ -19,23 +19,39 @@ pub(crate) const ELEM_FN_EACH_TEXT: u32 = 8;
 pub const VREAD_CAST: u32 = 3;
 pub(crate) const VREAD_NUMERIC: u32 = 5;
 
+#[derive(Debug)]
+pub struct ExistsSubplanFlagsOkArgs {
+    pub has_sub_rel: bool,
+    pub has_aggs: bool,
+    pub has_window_funcs: bool,
+    pub has_target_srfs: bool,
+    pub has_group_clause: bool,
+    pub has_having_qual: bool,
+    pub has_limit_count: bool,
+    pub has_limit_offset: bool,
+    pub has_distinct_clause: bool,
+    pub has_row_marks: bool,
+    pub has_set_ops: bool,
+    pub has_cte_list: bool,
+}
 /// Checks the 12 subquery-level flags for `exists_subplan` (`src/agg/unnest/exists.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 #[must_use]
 pub const fn exists_subplan_flags_ok(
-    has_sub_rel: bool,
-    has_aggs: bool,
-    has_window_funcs: bool,
-    has_target_srfs: bool,
-    has_group_clause: bool,
-    has_having_qual: bool,
-    has_limit_count: bool,
-    has_limit_offset: bool,
-    has_distinct_clause: bool,
-    has_row_marks: bool,
-    has_set_ops: bool,
-    has_cte_list: bool,
+    ExistsSubplanFlagsOkArgs {
+        has_sub_rel,
+        has_aggs,
+        has_window_funcs,
+        has_target_srfs,
+        has_group_clause,
+        has_having_qual,
+        has_limit_count,
+        has_limit_offset,
+        has_distinct_clause,
+        has_row_marks,
+        has_set_ops,
+        has_cte_list,
+    }: ExistsSubplanFlagsOkArgs,
 ) -> bool {
     has_sub_rel
         && !has_aggs
@@ -87,21 +103,35 @@ pub fn find_subplan_param(par_params: &[i32], param_id: i32) -> Option<usize> {
     par_params.iter().position(|&id| id == param_id)
 }
 
+#[derive(Debug)]
+pub struct ReuseFixedStreamCheckArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub nfixed: i32,
+    pub own_fn: u32,
+    pub fn_kind: u32,
+    pub same_array: bool,
+    pub own_names: &'a0 [&'a1 [u8]],
+    pub own_types: &'a2 [u32],
+    pub one_names: &'a3 [&'a4 [u8]],
+    pub one_types: &'a5 [u32],
+    pub map_out: &'a6 mut [i32],
+}
 /// Verifies whether an EXISTS test can reuse fixed stream 0 (`reuse_fixed_stream` in `exists.c`).
 ///
 /// On success, fills `map_out[..one_names.len()]` with the matching column indices in `own`
 /// (empty for non-recordset functions) and returns `true`.
 #[must_use]
 pub fn reuse_fixed_stream_check(
-    nfixed: i32,
-    own_fn: u32,
-    fn_kind: u32,
-    same_array: bool,
-    own_names: &[&[u8]],
-    own_types: &[u32],
-    one_names: &[&[u8]],
-    one_types: &[u32],
-    map_out: &mut [i32],
+    ReuseFixedStreamCheckArgs {
+        nfixed,
+        own_fn,
+        fn_kind,
+        same_array,
+        own_names,
+        own_types,
+        one_names,
+        one_types,
+        map_out,
+    }: ReuseFixedStreamCheckArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if nfixed != 1 || own_fn != fn_kind || !same_array {
         return false;
@@ -223,18 +253,31 @@ pub const fn select_elems_leaf_type(
     }
 }
 
+#[derive(Debug)]
+pub struct ResolveArrayLengthLeafArgs<'a0, 'a1, 'a2> {
+    pub is_table: bool,
+    pub varattno: i16,
+    pub elem_attno: i32,
+    pub elem_group_leaf: i32,
+    pub lane: i32,
+    pub index_keys: &'a0 [i32],
+    pub first_leaves: &'a1 [i32],
+    pub is_arrlen_head: &'a2 [bool],
+}
 /// Resolves the virtual length leaf for `cardinality(a)` / `array_length(a, 1)`
 /// (`length_leaf` in `src/agg/unnest/array_elem.c`).
 #[must_use]
 pub fn resolve_array_length_leaf(
-    is_table: bool,
-    varattno: i16,
-    elem_attno: i32,
-    elem_group_leaf: i32,
-    lane: i32,
-    index_keys: &[i32],
-    first_leaves: &[i32],
-    is_arrlen_head: &[bool],
+    ResolveArrayLengthLeafArgs {
+        is_table,
+        varattno,
+        elem_attno,
+        elem_group_leaf,
+        lane,
+        index_keys,
+        first_leaves,
+        is_arrlen_head,
+    }: ResolveArrayLengthLeafArgs<'_, '_, '_>,
 ) -> i32 {
     if varattno <= 0 || lane <= 0 {
         return -1;

@@ -114,20 +114,35 @@ where
     queue_rewrites()
 }
 
+#[derive(Debug)]
+pub struct EvalLookupCompactOwedArgs {
+    pub has_preagg: bool,
+    pub has_list_lookup: bool,
+    pub snapshot_blocked: bool,
+    pub is_autovac: bool,
+    pub is_par_worker: bool,
+    pub mode_is_cleanup: bool,
+    pub vac_par_workers: i32,
+    pub in_par_mode: bool,
+    pub uses_local_bufs: bool,
+    pub max_par_workers: i32,
+    pub max_par_maint_workers: i32,
+}
 /// Evaluates `lookup_compact_owed` (`run.c`).
-#[allow(clippy::too_many_arguments)]
 pub const fn eval_lookup_compact_owed(
-    has_preagg: bool,
-    has_list_lookup: bool,
-    snapshot_blocked: bool,
-    is_autovac: bool,
-    is_par_worker: bool,
-    mode_is_cleanup: bool,
-    vac_par_workers: i32,
-    in_par_mode: bool,
-    uses_local_bufs: bool,
-    max_par_workers: i32,
-    max_par_maint_workers: i32,
+    EvalLookupCompactOwedArgs {
+        has_preagg,
+        has_list_lookup,
+        snapshot_blocked,
+        is_autovac,
+        is_par_worker,
+        mode_is_cleanup,
+        vac_par_workers,
+        in_par_mode,
+        uses_local_bufs,
+        max_par_workers,
+        max_par_maint_workers,
+    }: EvalLookupCompactOwedArgs,
 ) -> bool {
     if has_preagg && has_list_lookup && snapshot_blocked {
         return true;

@@ -353,16 +353,29 @@ pub struct DimSelection {
     pub dim_slot: [i32; SIFT_SCOPE_DIMS_CAP],
 }
 
+#[derive(Debug)]
+pub struct SelectDimLevelArgs<'a0, 'a1, 'a2, 'a3> {
+    pub use_rollup: i32,
+    pub dim_mask: u32,
+    pub ndims: u16,
+    pub nrollups: u8,
+    pub rollup_nds: &'a0 [u8],
+    pub rollup_dims: &'a1 [[u8; SIFT_SCOPE_RDIMS_CAP]],
+    pub rollup_overflow: &'a2 [bool],
+    pub dim_overflow: &'a3 [bool],
+}
 /// Selects the narrowest non-overflowing dim or rollup covering `dim_mask` (`sift_f2_scope_select_dim`).
 pub fn select_dim_level(
-    use_rollup: i32,
-    dim_mask: u32,
-    ndims: u16,
-    nrollups: u8,
-    rollup_nds: &[u8],
-    rollup_dims: &[[u8; SIFT_SCOPE_RDIMS_CAP]],
-    rollup_overflow: &[bool],
-    dim_overflow: &[bool],
+    SelectDimLevelArgs {
+        use_rollup,
+        dim_mask,
+        ndims,
+        nrollups,
+        rollup_nds,
+        rollup_dims,
+        rollup_overflow,
+        dim_overflow,
+    }: SelectDimLevelArgs<'_, '_, '_, '_>,
 ) -> Option<DimSelection> {
     let mut rdims = [0u8; SIFT_SCOPE_RDIMS_CAP];
     let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];

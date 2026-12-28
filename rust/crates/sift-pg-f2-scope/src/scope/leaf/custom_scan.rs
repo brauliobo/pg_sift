@@ -158,6 +158,11 @@ pub(crate) unsafe fn start_memory_tracking(
     SiftStatus::Ok
 }
 
+pub(crate) struct F2sPgMergeOpArgs {
+    pub(crate) p_out: *mut *mut c_void,
+    pub(crate) sz_out: *mut usize,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn f2s_pg_merge_op(
     ptr_io: &mut *mut c_void,
     op: i32,
@@ -165,9 +170,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
     key_type: u32,
     key_len: *mut i16,
     key_byval: *mut bool,
-    p_out: *mut *mut c_void,
-    sz_out: *mut usize,
-    err: *mut SiftErrBuf,
+    F2sPgMergeOpArgs { p_out, sz_out, err }: F2sPgMergeOpArgs,
 ) -> SiftStatus {
     let mc: *mut F2sMergePgCtx = { (*ptr_io).cast() };
     if op == 0 {
@@ -313,16 +316,29 @@ pub(crate) unsafe fn f2s_pg_merge_op(
     let mut pf = leaf::custom_scan::TuplesortPerformsort::new(r.sort);
     unsafe { pf.call(err) }
 }
+pub(crate) struct F2sPgMergeSortIoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) ptr_in: *mut F2sMergePgCtx,
+    pub(crate) is_put: bool,
+    pub(crate) has_key: bool,
+    pub(crate) key_io: &'a0 mut Datum,
+    pub(crate) mo_io: &'a1 mut i32,
+    pub(crate) pay_io: &'a2 mut *const u8,
+    pub(crate) pay_len_io: &'a3 mut usize,
+    pub(crate) got_out: &'a4 mut bool,
+    pub(crate) err: &'a5 mut SiftErrBuf,
+}
 pub(crate) unsafe fn f2s_pg_merge_sort_io(
-    ptr_in: *mut F2sMergePgCtx,
-    is_put: bool,
-    has_key: bool,
-    key_io: &mut Datum,
-    mo_io: &mut i32,
-    pay_io: &mut *const u8,
-    pay_len_io: &mut usize,
-    got_out: &mut bool,
-    err: &mut SiftErrBuf,
+    F2sPgMergeSortIoArgs {
+        ptr_in,
+        is_put,
+        has_key,
+        key_io,
+        mo_io,
+        pay_io,
+        pay_len_io,
+        got_out,
+        err,
+    }: F2sPgMergeSortIoArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let mc = unsafe { &*ptr_in };
     if is_put {
@@ -394,18 +410,31 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct F2sPgDatumOpArgs<'a0> {
+    pub(crate) op: i32,
+    pub(crate) fval: f64,
+    pub(crate) lo: u64,
+    pub(crate) hi: i64,
+    pub(crate) i0: i32,
+    pub(crate) i1: i32,
+    pub(crate) k0: i64,
+    pub(crate) s: *const c_char,
+    pub(crate) out: &'a0 mut Datum,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn f2s_pg_datum_op(
-    op: i32,
-    fval: f64,
-    lo: u64,
-    hi: i64,
-    i0: i32,
-    i1: i32,
-    k0: i64,
-    s: *const c_char,
-    out: &mut Datum,
-    err: *mut SiftErrBuf,
+    F2sPgDatumOpArgs {
+        op,
+        fval,
+        lo,
+        hi,
+        i0,
+        i1,
+        k0,
+        s,
+        out,
+        err,
+    }: F2sPgDatumOpArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut a = F2AggLeafArgs::default();
@@ -438,16 +467,29 @@ pub(crate) unsafe fn f2s_pg_datum_op(
         st
     }
 }
+pub(crate) struct F2sPgTzOpArgs<'a0> {
+    pub(crate) op: i32,
+    pub(crate) a_in: i64,
+    pub(crate) b_in: i32,
+    pub(crate) c_in: i32,
+    pub(crate) o0: *mut i64,
+    pub(crate) o1: *mut i64,
+    pub(crate) o2: *mut i64,
+    pub(crate) oi: &'a0 mut i32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn f2s_pg_tz_op(
-    op: i32,
-    a_in: i64,
-    b_in: i32,
-    c_in: i32,
-    o0: *mut i64,
-    o1: *mut i64,
-    o2: *mut i64,
-    oi: &mut i32,
-    err: *mut SiftErrBuf,
+    F2sPgTzOpArgs {
+        op,
+        a_in,
+        b_in,
+        c_in,
+        o0,
+        o1,
+        o2,
+        oi,
+        err,
+    }: F2sPgTzOpArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut a = F2AggLeafArgs::default();

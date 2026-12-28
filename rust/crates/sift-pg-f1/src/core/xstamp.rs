@@ -18,6 +18,7 @@ pub struct SiftXWaitC {
     pub n: c_int,
     pub xid: [u32; SIFT_XSTAMP_OPEN_MAX],
 }
+sift_pg_base::from_zeros!(SiftXWaitC);
 pub unsafe fn sift_xwait_note(w: *mut SiftXWaitC, x: u32) -> bool {
     if w.is_null() {
         return false;
@@ -25,7 +26,7 @@ pub unsafe fn sift_xwait_note(w: *mut SiftXWaitC, x: u32) -> bool {
     let wr = unsafe { &mut *w };
     let mut n = wr.n.max(0) as usize;
     let ok = xwait_note(&mut wr.xid, &mut n, x);
-    wr.n = n as c_int;
+    wr.n = n as i32;
     ok
 }
 pub unsafe extern "C" fn sift_xstamp_pack(top: u32, xid: *const u32, n: c_int) -> SiftXStampC {

@@ -368,7 +368,6 @@ pub fn slab_href_any_wanted(
 
 /// Scans one L0 slab batch page for any batch overlapping the query key bounds
 /// (`slab_batch_chain_wanted`). Returns `true` if any batch overlaps or is compact/corrupt.
-#[allow(clippy::too_many_arguments)]
 pub fn slab_batch_page_has_overlap(
     page_data: &[u8],
     used: usize,
@@ -620,18 +619,31 @@ pub fn build_keyp_from_rowbuf(isnull: &[bool], tags: Option<&[u8]>, out: &mut [b
     }
 }
 
+#[derive(Debug)]
+pub struct PriceFilterPriorArgs {
+    pub has_dict: bool,
+    pub dict_matches: u32,
+    pub dict_maybe: u32,
+    pub dict_n: u32,
+    pub is_int_eq: bool,
+    pub cur_pass: f64,
+    pub cur_cpu: f64,
+    pub eq_sel: f64,
+}
 /// Computes initial adaptive-filter prior `(pass_prior, cpu_ns_row)` for one predicate
 /// (`price_filter`).
 #[inline]
 pub fn price_filter_prior(
-    has_dict: bool,
-    dict_matches: u32,
-    dict_maybe: u32,
-    dict_n: u32,
-    is_int_eq: bool,
-    cur_pass: f64,
-    cur_cpu: f64,
-    eq_sel: f64,
+    PriceFilterPriorArgs {
+        has_dict,
+        dict_matches,
+        dict_maybe,
+        dict_n,
+        is_int_eq,
+        cur_pass,
+        cur_cpu,
+        eq_sel,
+    }: PriceFilterPriorArgs,
 ) -> (f64, f64) {
     if has_dict {
         let denom = dict_n.max(1) as f64;

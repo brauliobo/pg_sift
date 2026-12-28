@@ -28,6 +28,7 @@ pub struct SiftCPaggColC {
     pub lo: i64,
     pub hi: i64,
 }
+sift_pg_base::from_zeros!(SiftCPaggColC);
 /// C-ABI mirror of `SiftCRun` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -39,6 +40,7 @@ pub struct SiftCRunC {
     pub nnull: u32,
     pub heads: u8,
 }
+sift_pg_base::from_zeros!(SiftCRunC);
 pub fn strip_auto_list(opt: &str) -> (&str, bool) {
     let p = opt.trim_start_matches(' ');
     if let Some(after) = p.strip_prefix("auto")

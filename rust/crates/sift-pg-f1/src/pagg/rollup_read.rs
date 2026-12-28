@@ -1,5 +1,5 @@
 use crate::core::wide::SiftW128C;
-use crate::pagg::build::{build_cube_vecs, build_excepts_vecs};
+use crate::pagg::build::{BuildExceptsVecsArgs, build_cube_vecs, build_excepts_vecs};
 use crate::pagg::read::{decode_cube_owned, need_meas_idx, read_dir};
 use crate::pagg::types::{
     PAGG_MAX_TUPLES, PAGG_MEASLEN, Rd, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS,
@@ -19,6 +19,7 @@ use sift_f1_store::enc::{
     SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_MEASLEN, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS,
 };
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 struct OwnedRollupHead {
     list: i32,
     nt: u32,
@@ -231,8 +232,8 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         let nt = nt_u32 as usize;
         rr.list = list;
         rr.ntuples = nt_u32;
-        rr.ndims = dims.len() as c_int;
-        rr.nmeas = meas.len() as c_int;
+        rr.ndims = dims.len() as i32;
+        rr.nmeas = meas.len() as i32;
         rr.measlen = measlen;
         for (j, &d) in dims.iter().enumerate() {
             rr.dim[j] = d;
@@ -609,7 +610,7 @@ fn spec_of_blobs(
     eblob: &[u8],
     format: i32,
 ) -> Option<SiftCPaggSpecC> {
-    let mut spec: SiftCPaggSpecC = unsafe { core::mem::zeroed() };
+    let mut spec: SiftCPaggSpecC = FromZeros::new_zeroed();
     spec.fixed = true;
     spec.rfixed = true;
     spec.max_groups = SIFT_PAGG_CUBE_GROUPS;
@@ -731,17 +732,32 @@ unsafe fn open_check_ctx<'a>(
         Some((sr, cslice, cb, eb, spec))
     }
 }
+#[derive(Debug)]
+pub struct SiftCpaggCubeLikeArgs {
+    pub s: *const SiftColSchema,
+    pub cols: *const SiftCPaggColC,
+    pub nrows: u32,
+    pub blob: *const u8,
+    pub len: u32,
+    pub eblob: *const u8,
+    pub elen: u32,
+    pub format: c_int,
+    pub out: *mut c_void,
+    pub eout: *mut c_void,
+}
 pub unsafe fn sift_cpagg_cube_like(
-    s: *const SiftColSchema,
-    cols: *const SiftCPaggColC,
-    nrows: u32,
-    blob: *const u8,
-    len: u32,
-    eblob: *const u8,
-    elen: u32,
-    format: c_int,
-    out: *mut c_void,
-    eout: *mut c_void,
+    SiftCpaggCubeLikeArgs {
+        s,
+        cols,
+        nrows,
+        blob,
+        len,
+        eblob,
+        elen,
+        format,
+        out,
+        eout,
+    }: SiftCpaggCubeLikeArgs,
 ) -> bool {
     unsafe {
         if s.is_null() || cols.is_null() || out.is_null() {
@@ -764,15 +780,28 @@ pub unsafe fn sift_cpagg_cube_like(
         true
     }
 }
+#[derive(Debug)]
+pub struct SiftCpaggCheckArgs {
+    pub s: *const SiftColSchema,
+    pub cols: *const SiftCPaggColC,
+    pub nrows: u32,
+    pub blob: *const u8,
+    pub len: u32,
+    pub eblob: *const u8,
+    pub elen: u32,
+    pub format: c_int,
+}
 pub unsafe fn sift_cpagg_check(
-    s: *const SiftColSchema,
-    cols: *const SiftCPaggColC,
-    nrows: u32,
-    blob: *const u8,
-    len: u32,
-    eblob: *const u8,
-    elen: u32,
-    format: c_int,
+    SiftCpaggCheckArgs {
+        s,
+        cols,
+        nrows,
+        blob,
+        len,
+        eblob,
+        elen,
+        format,
+    }: SiftCpaggCheckArgs,
 ) -> bool {
     let Some((sr, cslice, cb, eb, spec)) =
         (unsafe { open_check_ctx(s, cols, blob, len, eblob, elen, format) })
@@ -782,20 +811,38 @@ pub unsafe fn sift_cpagg_check(
     let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0);
     again.as_slice() == cb && eagain.as_slice() == eb
 }
+#[derive(Debug)]
+pub struct SiftCpaggCheckExceptsArgs {
+    pub s: *const SiftColSchema,
+    pub cols: *const SiftCPaggColC,
+    pub eoff: *const *const u32,
+    pub nrows: u32,
+    pub blob: *const u8,
+    pub len: u32,
+    pub eblob: *const u8,
+    pub elen: u32,
+    pub format: c_int,
+    pub xblob: *const u8,
+    pub xlen: u32,
+    pub xeblob: *const u8,
+    pub xelen: u32,
+}
 pub unsafe fn sift_cpagg_check_excepts(
-    s: *const SiftColSchema,
-    cols: *const SiftCPaggColC,
-    eoff: *const *const u32,
-    nrows: u32,
-    blob: *const u8,
-    len: u32,
-    eblob: *const u8,
-    elen: u32,
-    format: c_int,
-    xblob: *const u8,
-    xlen: u32,
-    xeblob: *const u8,
-    xelen: u32,
+    SiftCpaggCheckExceptsArgs {
+        s,
+        cols,
+        eoff,
+        nrows,
+        blob,
+        len,
+        eblob,
+        elen,
+        format,
+        xblob,
+        xlen,
+        xeblob,
+        xelen,
+    }: SiftCpaggCheckExceptsArgs,
 ) -> bool {
     unsafe {
         if xlen == 0 {
@@ -818,7 +865,16 @@ pub unsafe fn sift_cpagg_check_excepts(
         if rd.bad || leaf >= (sr.ncols as u64) {
             return false;
         }
-        match build_excepts_vecs(sr, &spec, cslice, eoff, nrows, leaf as i32, cb, eb) {
+        match build_excepts_vecs(BuildExceptsVecsArgs {
+            s: sr,
+            spec: &spec,
+            cols: cslice,
+            eoff,
+            nrows,
+            leaf: leaf as i32,
+            cube: cb,
+            ecube: eb,
+        }) {
             Some((xa, xea)) => xa.as_slice() == xb && xea.as_slice() == xeb,
             None => false,
         }

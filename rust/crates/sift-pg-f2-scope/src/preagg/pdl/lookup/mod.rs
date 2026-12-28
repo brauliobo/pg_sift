@@ -31,6 +31,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 pub(super) struct PkMeta {
     pub(super) ty: u32,
@@ -332,7 +333,7 @@ pub(super) fn derived_header(
     view: &CDerivedListBuildView,
 ) -> CPdlDerivedListHdr {
     unsafe {
-        let mut h = core::mem::zeroed::<CPdlDerivedListHdr>();
+        let mut h = <CPdlDerivedListHdr as FromZeros>::new_zeroed();
         let hp = &raw mut h;
         (*hp).magic = SIFT_DERIVED_MAGIC;
         (*hp).version = SIFT_DERIVED_VERSION as u16;
@@ -450,15 +451,27 @@ pub(super) fn rel_loc_eq(loc: [u32; 3], rel: *const c_void) -> bool {
         && loc[1] == sift_pdl_database(rel)
         && loc[2] == sift_pdl_rel_number(rel)
 }
+pub(super) struct UnchangedRelArgs {
+    pub(super) heap_oid: u32,
+    pub(super) jrnl_oid: u32,
+    pub(super) heap_loc: [u32; 3],
+    pub(super) jrnl_loc: [u32; 3],
+    pub(super) stamp: *const SiftConnStamp,
+    pub(super) snap: *mut sift_abi::HostSnap,
+    pub(super) attrs: u64,
+    pub(super) lookup_dlp: *const SiftDerivedListPart,
+}
 pub(super) fn unchanged_rel(
-    heap_oid: u32,
-    jrnl_oid: u32,
-    heap_loc: [u32; 3],
-    jrnl_loc: [u32; 3],
-    stamp: *const SiftConnStamp,
-    snap: *mut sift_abi::HostSnap,
-    attrs: u64,
-    lookup_dlp: *const SiftDerivedListPart,
+    UnchangedRelArgs {
+        heap_oid,
+        jrnl_oid,
+        heap_loc,
+        jrnl_loc,
+        stamp,
+        snap,
+        attrs,
+        lookup_dlp,
+    }: UnchangedRelArgs,
 ) -> Result<bool, SiftError> {
     unsafe {
         let l1 =

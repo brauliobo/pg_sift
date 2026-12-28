@@ -194,6 +194,7 @@ pub struct SiftCGOrdBufC {
     pub kmin: [i64; SIFT_CGORD_CAP],
     pub exact: [u64; SIFT_CGORD_ROWS as usize / 64],
 }
+sift_pg_base::from_zeros!(SiftCGOrdBufC);
 /// C-ABI mirror of `TidAcc` (96 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

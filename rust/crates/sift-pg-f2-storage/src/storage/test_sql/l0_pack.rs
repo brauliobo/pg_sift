@@ -22,13 +22,15 @@ use crate::f2::storage::test_sql::host::{
     TEST_ACCESS_EXCLUSIVE_LOCK, arg_bool, arg_i32, arg_i64, check_st, datum_record_i64s, err_msg,
     host_call, pg_usage,
 };
-use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
+use crate::f2::storage::tier::build_anchor::{
+    SiftRsTierReleaseExtentsArgs, sift_rs_tier_release_extents,
+};
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use std::sync::Mutex;
 const F2T_FIRST_SLAB_BLKNO: u32 = 2;
 const F2T_OWNER_HEIGHT: i32 = 4;
@@ -47,6 +49,7 @@ struct CRouteStats {
     stages: u64,
     deletes: u64,
 }
+sift_pg_base::from_zeros!(CRouteStats);
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct COwnerStats {
@@ -89,7 +92,7 @@ pub fn sql_stage_routes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     };
     let s = unsafe {
         let copy = sift_route_stats;
-        sift_route_stats = zeroed();
+        sift_route_stats = FromZeros::new_zeroed();
         copy
     };
     let vals = [
@@ -237,7 +240,7 @@ pub fn sql_l0_hot_holders(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
 pub fn sql_l0_hot_promote(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_ROW_EXCL)?;
-        let mut first: CSiftPartitionEntry = zeroed();
+        let mut first: CSiftPartitionEntry = FromZeros::new_zeroed();
         let mut fc = F2tCall::default().p(0, rel.raw());
         fc.p[2] = (&raw mut first).cast();
         host_call(50, &mut fc)?;
@@ -331,7 +334,7 @@ fn drain_parts(
         let mut sr = F2tCall::default().p(0, rel).with_b([true]);
         host_call(61, &mut sr)?;
         let sr_ptr = sr.p[1];
-        let mut keep: CSiftPartDesc = zeroed();
+        let mut keep: CSiftPartDesc = FromZeros::new_zeroed();
         let res = (|| -> Result<(), SiftError> {
             let mut rc = F2tCall::default().p(0, sr_ptr);
             host_call(63, &mut rc)?;
@@ -341,7 +344,7 @@ fn drain_parts(
             let mut sc = F2tCall::default().p(0, (&raw const *e).cast_mut());
             host_call(64, &mut sc)?;
             let cur = sc.p[1];
-            let mut page: CF2tSourcePage = zeroed();
+            let mut page: CF2tSourcePage = FromZeros::new_zeroed();
             loop {
                 let mut nc =
                     F2tCall::default().ptrs((rel, (&raw const *e).cast_mut(), cur, &raw mut page));
@@ -370,17 +373,17 @@ fn drain_parts(
                 }
                 let mut ext = ptr::null_mut();
                 let mut next: c_int = 0;
-                sift_rs_tier_release_extents(
+                sift_rs_tier_release_extents(SiftRsTierReleaseExtentsArgs {
                     rel,
-                    1,
-                    page.parts.as_ptr().cast::<c_void>(),
-                    page.n as c_int,
-                    gens.as_ptr(),
-                    ng as c_int,
-                    true,
-                    &mut ext,
-                    &mut next,
-                )?;
+                    part_id: 1,
+                    parts: page.parts.as_ptr().cast::<c_void>(),
+                    nparts: page.n as i32,
+                    gens: gens.as_ptr(),
+                    ngens: ng as i32,
+                    dropped: true,
+                    out_ptr: &mut ext,
+                    n_out: &mut next,
+                })?;
                 if next > 0 {
                     let mut rc2 = F2tCall::default()
                         .ptrs((batch, ext))
@@ -404,7 +407,7 @@ fn drain_parts(
 }
 pub fn sql_pack_drain(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut e: CSiftPartitionEntry = unsafe { zeroed() };
+    let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
     let mut fc = F2tCall::default().p(0, rel.raw()).with_u([1]);
     fc.p[2] = (&raw mut e).cast();
     host_call(51, &mut fc)?;

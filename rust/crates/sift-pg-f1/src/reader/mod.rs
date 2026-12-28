@@ -1,16 +1,18 @@
 use crate::abi::ws::{
     SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, SIFT_SRC_CAL, SIFT_SRC_PAD,
     SIFT_SRCZONE_MAX, SiftAggGranCountsC, SiftCHeadEntC, SiftColVecC, SiftColZoneC, SiftF1IdxC,
-    SiftSrcBufC, SiftSrcDictC, SiftSrcHistC, SiftSrcLeafBufC, SiftSrcPresenceC, SiftSrcRollupC,
-    SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC, SiftSrcVecC, SiftSrcWideC, SiftSrcZoneC,
-    allocset_create, col_maint_tick_try, col_scan_note_try, col_unit_bridge_may_try,
-    col_unit_split_try, col_view_export_try, def_value_lanes, sift_col_heap_sbs, sift_col_super,
-    sift_col_unit_lazy_dict, sift_col_unit_stored, sift_col_view_size, sift_r3_mcxt_reset,
-    sift_r3_mcxt_switch, sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_lane_n,
-    sift_rs_col_next, sift_rs_col_open, sift_rs_col_row_tids, sift_rs_col_unit_dict_match,
-    sift_rs_col_unit_except, sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_hll,
-    sift_rs_col_unit_keeps_except, sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems,
-    sift_rs_col_unit_seg_range, sift_rs_col_zone, srczone_preds_try,
+    SiftRsColBeginZonesArgs, SiftRsColOpenArgs, SiftRsColUnitFilterInlineTextArgs,
+    SiftRsColUnitSegRangeArgs, SiftSrcBufC, SiftSrcDictC, SiftSrcHistC, SiftSrcLeafBufC,
+    SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC,
+    SiftSrcVecC, SiftSrcWideC, SiftSrcZoneC, allocset_create, col_maint_tick_try,
+    col_scan_note_try, col_unit_bridge_may_try, col_unit_split_try, col_view_export_try,
+    def_value_lanes, sift_col_heap_sbs, sift_col_super, sift_col_unit_lazy_dict,
+    sift_col_unit_stored, sift_col_view_size, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
+    sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_lane_n, sift_rs_col_next,
+    sift_rs_col_open, sift_rs_col_row_tids, sift_rs_col_unit_dict_match, sift_rs_col_unit_except,
+    sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_hll, sift_rs_col_unit_keeps_except,
+    sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems, sift_rs_col_unit_seg_range,
+    sift_rs_col_zone, srczone_preds_try,
 };
 use crate::common::host_out;
 use crate::common::{pg_alloc_aligned as pg_alloc, pg_realloc};
@@ -20,13 +22,14 @@ use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::reader::meta::f1_idx_layout_impl;
 use crate::reader::unit::{
-    f1_seg_hist_impl, f1_unit_agg_impl, f1_unit_head_impl, f1_unit_hist_impl,
-    f1_unit_presence_impl, f1_unit_rollup_impl, f1_unit_rows_impl,
+    F1UnitHistImplArgs, F1UnitRollupImplArgs, f1_seg_hist_impl, f1_unit_agg_impl,
+    f1_unit_head_impl, f1_unit_hist_impl, f1_unit_presence_impl, f1_unit_rollup_impl,
+    f1_unit_rows_impl,
 };
 use crate::store_run::sel::{
-    sift_srcsel_init, sift_srcsel_rows_left, srcsel_fill_impl, srcsel_filter_types_impl,
-    srcsel_leaf_buf_impl, srcsel_live_impl, srcsel_read_impl, srcsel_read_lane_impl,
-    srcsel_unit_impl, srcsel_vet_impl, srcsel_vet_needed_impl,
+    SrcselFilterTypesImplArgs, sift_srcsel_init, sift_srcsel_rows_left, srcsel_fill_impl,
+    srcsel_filter_types_impl, srcsel_leaf_buf_impl, srcsel_live_impl, srcsel_read_impl,
+    srcsel_read_lane_impl, srcsel_unit_impl, srcsel_vet_impl, srcsel_vet_needed_impl,
 };
 use crate::store_run::wide::srcwide_build_impl;
 use crate::table::col::dict::SiftColValueC;
@@ -37,6 +40,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_col_api::format::SIFT_COL_MAX_LANES;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn idx_is_wide(r: &SiftF1IdxC, leaf: c_int) -> bool {
     let idx = leaf as usize;
@@ -125,16 +129,19 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
             rref.index = index;
             rref.snapshot = snapshot;
             let flags = SIFT_COLO_NOACL | SIFT_COLO_POINTS | SIFT_COLO_POINT_ROWS;
-            host_result!(sift_rs_col_open(
-                heap,
-                index,
-                snapshot,
-                mcxt,
-                flags,
-                view,
-                keys,
-                (&raw mut rref.cs).cast()
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                sift_rs_col_open(SiftRsColOpenArgs {
+                    heap,
+                    index,
+                    snapshot,
+                    mcxt,
+                    flags,
+                    view,
+                    keys,
+                    out: (&raw mut rref.cs).cast(),
+                    err: __err,
+                })
+            })?;
             host_result!(col_scan_note_try(index, rref.cs))?;
             let lay = f1_idx_layout_impl(index)?;
             rref.lay = lay;
@@ -202,18 +209,21 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *(impl_ptr as *mut SiftF1IdxC);
-        let mut preds: [SiftColPredC; SIFT_SRCZONE_MAX] = core::mem::zeroed();
+        let mut preds: [SiftColPredC; SIFT_SRCZONE_MAX] = FromZeros::new_zeroed();
         let n = srczone_preds_try(&mut r.zones, r.cxt, prune, nprune, preds.as_mut_ptr())?;
         if r.elems.is_null() {
-            host_result!(sift_rs_col_begin_zones(
-                r.cs.cast(),
-                preds.as_ptr(),
-                n,
-                r.zones.zone,
-                r.zones.nzone,
-                sb_lo,
-                sb_hi
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
+                    src: r.cs.cast(),
+                    preds: preds.as_ptr(),
+                    npreds: n,
+                    zones: r.zones.zone,
+                    nzones: r.zones.nzone,
+                    sb_lo,
+                    sb_hi,
+                    err: __err,
+                })
+            })?;
             return Ok(());
         }
         let need = r.zones.nzone + 1;
@@ -231,15 +241,18 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
             ptr::copy_nonoverlapping(r.zones.zone, r.zbuf, nz);
         }
         *r.zbuf.add(nz) = *r.elems;
-        host_result!(sift_rs_col_begin_zones(
-            r.cs.cast(),
-            preds.as_ptr(),
-            n,
-            r.zbuf,
-            r.zones.nzone + 1,
-            sb_lo,
-            sb_hi
-        ))?;
+        sift_pg_base::guard::call_host(|__err| {
+            sift_rs_col_begin_zones(SiftRsColBeginZonesArgs {
+                src: r.cs.cast(),
+                preds: preds.as_ptr(),
+                npreds: n,
+                zones: r.zbuf,
+                nzones: r.zones.nzone + 1,
+                sb_lo,
+                sb_hi,
+                err: __err,
+            })
+        })?;
         Ok(())
     }
 }
@@ -269,7 +282,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_next(
             }
         };
         (*unit).sb = r.unit.sb;
-        (*unit).nrow = nrow as c_int;
+        (*unit).nrow = nrow as i32;
         (*unit).nsu = r.unit.nsu;
         (*unit).priv_ptr = impl_ptr;
         *out = true;
@@ -343,9 +356,9 @@ fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWideC, Sif
         if *r.wgen.add(idx) != r.ugen {
             let def = crate::scan::source::ops::sift_col_def(r.cs.cast(), leaf);
             let nlanes = def_value_lanes(&*def) as usize;
-            let mut v: [SiftColVecC; SIFT_COL_MAX_LANES as usize] = core::mem::zeroed();
+            let mut v: [SiftColVecC; SIFT_COL_MAX_LANES as usize] = FromZeros::new_zeroed();
             for (k, vk) in v.iter_mut().take(nlanes).enumerate() {
-                srcsel_read_impl(&r.sel, &r.unit, leaf + (k as c_int), vk)?;
+                srcsel_read_impl(&r.sel, &r.unit, leaf + (k as i32), vk)?;
             }
             w.cxt = r.cxt;
             srcwide_build_impl(w, &*def, v.as_ptr(), v[0].n)?;

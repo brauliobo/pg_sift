@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_f2_wire::caps::*;
 use sift_f2_wire::epoch_wire::*;
 use sift_f2_wire::synopses::*;

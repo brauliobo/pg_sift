@@ -13,7 +13,7 @@ use crate::amscan::pg::status_from_res;
 use crate::amscan::pg_ord_hooks::{adjust_indexes_impl, set_rel_pathlist_impl};
 use crate::bm25::SiftSegEntry;
 use crate::build::choices::{sift_rs_scope_refuse, sift_rs_scope_report};
-use crate::build::choices_orch::sift_rs_colb_scan_report_fmt;
+use crate::build::choices_orch::{SiftRsColbScanReportFmtArgs, sift_rs_colb_scan_report_fmt};
 use crate::build::open_orch::BuildWriterEnvC;
 use crate::build::pg::btree::{btree_feed_next_cb, btree_old_pgclass_cb, btree_probe_next_cb};
 use crate::build::pg::choices_par::sift_colb_peak_note;
@@ -115,8 +115,8 @@ pub(crate) unsafe fn col_rel_info(
         scope_cols: r.p10.cast(),
         nscope: r.i32s_3,
         ncols: r.i32s_5,
-        ncut: r.u32s_0 as c_int,
-        nconn: r.u32s_1 as c_int,
+        ncut: r.u32s_0 as i32,
+        nconn: r.u32s_1 as i32,
         track: r.b2,
         key_cut: r.b5,
     })
@@ -367,7 +367,7 @@ pub(crate) unsafe fn sift_r3_bld_segs_bound(index: *mut HostRel, nsbs: u32) -> c
         u64::from(nsbs)
     };
     let tot = base.saturating_add((cr.nscope as u64).saturating_mul(SIFT_COL_BUILD_RUNS));
-    tot.min(SIFT_DIR_WIDE_MAX_I32 as u64) as c_int
+    tot.min(SIFT_DIR_WIDE_MAX_I32 as u64) as i32
 }
 pub(crate) unsafe fn colb_scan_watch(acc: *mut c_void) {
     unsafe {
@@ -418,19 +418,19 @@ pub(crate) unsafe fn colb_scan_report(
         let mut nlz4 = 0;
         let mut nkept = 0;
         let mut detail = ptr::null_mut();
-        let ok = sift_rs_colb_scan_report_fmt(
-            cur_mcxt(),
-            natts,
-            SIFT_SCAN_KINDS,
-            SIFT_COL_SCAN_LEAVES,
-            sum_ptr,
-            rs_scan_leaf_name,
-            rs_scan_terms,
-            index.cast(),
-            &mut nlz4,
-            &mut nkept,
-            &mut detail,
-        );
+        let ok = sift_rs_colb_scan_report_fmt(SiftRsColbScanReportFmtArgs {
+            mcxt: cur_mcxt(),
+            nleaves: natts,
+            nkinds: SIFT_SCAN_KINDS,
+            max_leaves: SIFT_COL_SCAN_LEAVES,
+            sums: sum_ptr,
+            leaf_name_cb: rs_scan_leaf_name,
+            terms_cb: rs_scan_terms,
+            ctx: index.cast(),
+            nlz4_out: &mut nlz4,
+            nkept_out: &mut nkept,
+            detail_out: &mut detail,
+        });
         if !ok {
             return Ok(());
         }
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
                 5 => sample_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
                 7 => Ok(u64::from(btree_feed_next_cb(a, b)?)),
                 9 => {
-                    colb_segs_room(&mut *a.cast::<ColBuild>(), u as c_int)?;
+                    colb_segs_room(&mut *a.cast::<ColBuild>(), u as i32)?;
                     Ok(0)
                 }
                 10 => Ok(u64::from(colb_spill_fits_cb(

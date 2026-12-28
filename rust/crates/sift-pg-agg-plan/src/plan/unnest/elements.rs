@@ -12,7 +12,8 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{F_COUNT_ANY, F_JSONB_OBJECT_FIELD_TEXT};
 pub use crate::plan::unnest::elements_quals::{
-    elem_qual_inner, unnest_elem_clause_exec_inner, unnest_elem_quals_inner,
+    UnnestElemClauseExecInnerArgs, elem_qual_inner, unnest_elem_clause_exec_inner,
+    unnest_elem_quals_inner,
 };
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
@@ -343,7 +344,7 @@ pub unsafe fn members_column_inner(
             }
             at += 1;
         }
-        if at as c_int == el.ncols {
+        if at as i32 == el.ncols {
             let leaf = if el.group_leaf >= 0 {
                 sift_agg_unnest_member_leaf(pv.leaves, el.attno, el.group_leaf, name)
             } else {
@@ -386,7 +387,7 @@ pub unsafe fn members_column_inner(
         col.attno = el.attno;
         col.typid = typ;
         col.src = SAGG_SRC_ELEM;
-        col.slot = at as c_int;
+        col.slot = at as i32;
         *out = col;
         Ok(true)
     }

@@ -1,17 +1,31 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct MergeLookupPartBuildExecArgs<'a0> {
+    pub(crate) heap: *mut sift_abi::HostRel,
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) base: *const CDerivedBase,
+    pub(crate) spec: *const CPreaggIndexSpec,
+    pub(crate) src: *const SiftDerivedSourcePart,
+    pub(crate) base_part: *const CPart,
+    pub(crate) lin: *const CSiftCompactLineageView,
+    pub(crate) srcs: &'a0 CMergeLookupSources,
+    pub(crate) gstate: *const c_int,
+    pub(crate) all_base_ref: bool,
+    pub(crate) build: *mut SiftDerivedBuildPrefix,
+}
 pub(crate) unsafe fn merge_lookup_part_build_exec(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const CDerivedBase,
-    spec: *const CPreaggIndexSpec,
-    src: *const SiftDerivedSourcePart,
-    base_part: *const CPart,
-    lin: *const CSiftCompactLineageView,
-    srcs: &CMergeLookupSources,
-    gstate: *const c_int,
-    all_base_ref: bool,
-    build: *mut SiftDerivedBuildPrefix,
+    MergeLookupPartBuildExecArgs {
+        heap,
+        index,
+        base,
+        spec,
+        src,
+        base_part,
+        lin,
+        srcs,
+        gstate,
+        all_base_ref,
+        build,
+    }: MergeLookupPartBuildExecArgs<'_>,
 ) -> bool {
     unsafe {
         let desc = &(*src).part;
@@ -162,21 +176,21 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                 let sncols = (*(*base).store).spec.ncols as usize;
                 let cols =
                     host_alloc_bytes(sncols.max(1) * size_of::<crate::shared::CColIn>(), false);
-                if sift_preagg_read_granule(
-                    (&raw const input).cast(),
-                    spec.cast(),
+                if sift_preagg_read_granule(SiftPreaggReadGranuleArgs {
+                    input: (&raw const input).cast(),
+                    spec: spec.cast(),
                     g,
                     gd,
                     want,
                     phys_want,
                     pred_want,
                     pred_phys,
-                    base_dicts,
-                    ptr::null_mut(),
-                    cols.cast(),
-                    &mut selected,
-                    &mut nrows,
-                ) {
+                    dicts: base_dicts,
+                    images: ptr::null_mut(),
+                    cols: cols.cast(),
+                    selection: &mut selected,
+                    nrows_out: &mut nrows,
+                }) {
                     complete &= sift_derived_list_add(
                         lookup,
                         g,

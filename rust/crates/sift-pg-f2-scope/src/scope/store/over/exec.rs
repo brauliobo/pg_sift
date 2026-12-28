@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::over_exec::{
-    collect_added_months, compute_live_dv_sig, count_cached_slab_matches,
+    SlabBoundsMeetsSpanArgs, collect_added_months, compute_live_dv_sig, count_cached_slab_matches,
     filter_added_granule_members, find_member_run, live_granule_rows, select_key_runs,
     slab_bounds_meets_span, slab_meas_null_code, slab_path_tags_exact, slab_row_in_span,
     span_meets_scaled,
@@ -23,24 +23,37 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_run_of(
     let (ms, rf) = unsafe { (opt_slice(members, nrows as usize), run_first) };
     find_member_run(ms, rf, member).unwrap_or(u32::MAX)
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bKeyRunsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) key_val: &'a0 [i64],
+    pub(crate) key_off: *const u32,
+    pub(crate) nkeys: u32,
+    pub(crate) key_run: &'a1 [u32],
+    pub(crate) members: &'a2 [i64],
+    pub(crate) run_first: *const u32,
+    pub(crate) nruns: u32,
+    pub(crate) pair_changed: &'a3 [i64],
+    pub(crate) key: i64,
+    pub(crate) owns_cb: unsafe fn(*mut c_void, i64, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus,
+    pub(crate) owns_arg: *mut c_void,
+    pub(crate) runs_out: &'a4 mut *mut u32,
+    pub(crate) n_out: *mut u32,
+}
 pub(crate) unsafe fn sift_rs_f2b_key_runs(
-    key_val: &[i64],
-    key_off: *const u32,
-    nkeys: u32,
-    key_run: &[u32],
-
-    members: &[i64],
-
-    run_first: *const u32,
-    nruns: u32,
-    pair_changed: &[i64],
-
-    key: i64,
-    owns_cb: unsafe fn(*mut c_void, i64, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus,
-    owns_arg: *mut c_void,
-    runs_out: &mut *mut u32,
-    n_out: *mut u32,
+    SiftRsF2bKeyRunsArgs {
+        key_val,
+        key_off,
+        nkeys,
+        key_run,
+        members,
+        run_first,
+        nruns,
+        pair_changed,
+        key,
+        owns_cb,
+        owns_arg,
+        runs_out,
+        n_out,
+    }: SiftRsF2bKeyRunsArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let runs = unsafe {
         let kv = key_val;
@@ -72,16 +85,29 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
     }
     Ok(())
 }
+pub(crate) struct SiftRsF2bAddedMonthsArgs<'a0, 'a1> {
+    pub(crate) runs: *const u32,
+    pub(crate) nruns_sel: u32,
+    pub(crate) run_first: *const u32,
+    pub(crate) nruns_total: u32,
+    pub(crate) time: *const i64,
+    pub(crate) time_null: *const u8,
+    pub(crate) nrows: u32,
+    pub(crate) months_out: &'a0 mut *mut i32,
+    pub(crate) n_out: &'a1 mut u32,
+}
 pub(crate) unsafe fn sift_rs_f2b_added_months(
-    runs: *const u32,
-    nruns_sel: u32,
-    run_first: *const u32,
-    nruns_total: u32,
-    time: *const i64,
-    time_null: *const u8,
-    nrows: u32,
-    months_out: &mut *mut i32,
-    n_out: &mut u32,
+    SiftRsF2bAddedMonthsArgs {
+        runs,
+        nruns_sel,
+        run_first,
+        nruns_total,
+        time,
+        time_null,
+        nrows,
+        months_out,
+        n_out,
+    }: SiftRsF2bAddedMonthsArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let months = if time.is_null() || time_null.is_null() || nruns_sel == 0 {
         Vec::new()
@@ -187,31 +213,46 @@ pub(crate) fn sift_rs_f2b_live_dv_sig(stamps: &[DvSigStampFfi]) -> u64 {
         .collect();
     compute_live_dv_sig(&tuples)
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bSlabBoundsMeetsSpanArgs {
+    pub(crate) span: CSiftScopeSpan,
+    pub(crate) time_leaf: i32,
+    pub(crate) time_unit: i64,
+    pub(crate) time_col0: i16,
+    pub(crate) time_col1: i16,
+    pub(crate) l0_flags: u32,
+    pub(crate) has_time0_flag: u32,
+    pub(crate) has_time1_flag: u32,
+    pub(crate) time_min0: i64,
+    pub(crate) time_max0: i64,
+    pub(crate) time_min1: i64,
+    pub(crate) time_max1: i64,
+}
 pub(crate) fn sift_rs_f2b_slab_bounds_meets_span(
-    span: CSiftScopeSpan,
-    time_leaf: i32,
-    time_unit: i64,
-    time_col0: i16,
-    time_col1: i16,
-    l0_flags: u32,
-    has_time0_flag: u32,
-    has_time1_flag: u32,
-    time_min0: i64,
-    time_max0: i64,
-    time_min1: i64,
-    time_max1: i64,
-) -> bool {
-    slab_bounds_meets_span(
-        to_span(span),
+    SiftRsF2bSlabBoundsMeetsSpanArgs {
+        span,
         time_leaf,
         time_unit,
-        [time_col0, time_col1],
+        time_col0,
+        time_col1,
         l0_flags,
-        [has_time0_flag, has_time1_flag],
-        [time_min0, time_min1],
-        [time_max0, time_max1],
-    )
+        has_time0_flag,
+        has_time1_flag,
+        time_min0,
+        time_max0,
+        time_min1,
+        time_max1,
+    }: SiftRsF2bSlabBoundsMeetsSpanArgs,
+) -> bool {
+    slab_bounds_meets_span(SlabBoundsMeetsSpanArgs {
+        span: to_span(span),
+        time_leaf,
+        time_unit,
+        time_cols: [time_col0, time_col1],
+        l0_flags,
+        has_time_flags: [has_time0_flag, has_time1_flag],
+        time_min: [time_min0, time_min1],
+        time_max: [time_max0, time_max1],
+    })
 }
 pub(crate) fn sift_rs_f2b_slab_row_in_span(
     span: CSiftScopeSpan,
@@ -228,19 +269,34 @@ pub(crate) fn sift_rs_f2b_slab_row_in_span(
         time_unit,
     )
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bFilterAddedGranuleArgs<'a0, 'a1, 'a2> {
+    pub(crate) members: &'a0 [i64],
+    pub(crate) member_null: &'a1 [u8],
+    pub(crate) excluded: *const u8,
+    pub(crate) live: *const u16,
+    pub(crate) nrows: u32,
+    pub(crate) filter_keys: bool,
+    pub(crate) owns_cb:
+        Option<unsafe fn(*mut c_void, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus>,
+    pub(crate) owns_arg: *mut c_void,
+    pub(crate) members_out: *mut i64,
+    pub(crate) rows_out: *mut u16,
+    pub(crate) n_out: &'a2 mut u32,
+}
 pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
-    members: &[i64],
-    member_null: &[u8],
-    excluded: *const u8,
-    live: *const u16,
-    nrows: u32,
-    filter_keys: bool,
-    owns_cb: Option<unsafe fn(*mut c_void, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus>,
-    owns_arg: *mut c_void,
-    members_out: *mut i64,
-    rows_out: *mut u16,
-    n_out: &mut u32,
+    SiftRsF2bFilterAddedGranuleArgs {
+        members,
+        member_null,
+        excluded,
+        live,
+        nrows,
+        filter_keys,
+        owns_cb,
+        owns_arg,
+        members_out,
+        rows_out,
+        n_out,
+    }: SiftRsF2bFilterAddedGranuleArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nr = nrows as usize;

@@ -284,25 +284,44 @@ pub(crate) const fn cells_col_is_flag(src: u32, derive: i32, jleaf: i32, attno: 
         && attno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS
 }
 
+#[derive(Debug)]
+pub struct CellsAggOkArgs {
+    pub kind: u32,
+    pub nxcols: i32,
+    pub arg_src: u32,
+    pub arg_derive: i32,
+    pub arg_scale: i32,
+    pub arg_jleaf: i32,
+    pub arg_jtype: bool,
+    pub arg_jsonb_cast: bool,
+    pub arg_jmember: i32,
+    pub arg_jint: bool,
+    pub cls: u32,
+    pub has_ext: bool,
+    pub elem_fn: u32,
+    pub allow_f2: bool,
+    pub exact_float: bool,
+}
 /// Checks whether an aggregate call is supported by element-cube cells (`sift_agg_cells_agg_ok`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub const fn cells_agg_ok(
-    kind: u32,
-    nxcols: i32,
-    arg_src: u32,
-    arg_derive: i32,
-    arg_scale: i32,
-    arg_jleaf: i32,
-    arg_jtype: bool,
-    arg_jsonb_cast: bool,
-    arg_jmember: i32,
-    arg_jint: bool,
-    cls: u32,
-    has_ext: bool,
-    elem_fn: u32,
-    allow_f2: bool,
-    exact_float: bool,
+    CellsAggOkArgs {
+        kind,
+        nxcols,
+        arg_src,
+        arg_derive,
+        arg_scale,
+        arg_jleaf,
+        arg_jtype,
+        arg_jsonb_cast,
+        arg_jmember,
+        arg_jint,
+        cls,
+        has_ext,
+        elem_fn,
+        allow_f2,
+        exact_float,
+    }: CellsAggOkArgs,
 ) -> bool {
     if nxcols != 0 || arg_derive > 0 {
         return false;
@@ -343,24 +362,41 @@ pub const fn cells_agg_ok(
         && matches!(cls, SAGG_C_I32 | SAGG_C_I64 | SAGG_C_F64)
 }
 
+#[derive(Debug)]
+pub struct CellsAttrColOkArgs {
+    pub src: u32,
+    pub derive: i32,
+    pub attno: i32,
+    pub scale: i32,
+    pub jleaf: i32,
+    pub jtype: bool,
+    pub jsonb_cast: bool,
+    pub jmember: i32,
+    pub jint: bool,
+    pub typid: u32,
+    pub cls: u32,
+    pub is_native: bool,
+    pub allow_bool: bool,
+}
 /// Checks `attr_key_ok` / `sift_agg_cells_attr_input_ok` in `src/agg/unnest/cells.c`.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 #[must_use]
 pub const fn cells_attr_col_ok(
-    src: u32,
-    derive: i32,
-    attno: i32,
-    scale: i32,
-    jleaf: i32,
-    jtype: bool,
-    jsonb_cast: bool,
-    jmember: i32,
-    jint: bool,
-    typid: u32,
-    cls: u32,
-    is_native: bool,
-    allow_bool: bool,
+    CellsAttrColOkArgs {
+        src,
+        derive,
+        attno,
+        scale,
+        jleaf,
+        jtype,
+        jsonb_cast,
+        jmember,
+        jint,
+        typid,
+        cls,
+        is_native,
+        allow_bool,
+    }: CellsAttrColOkArgs,
 ) -> bool {
     if derive != 0
         || src != SAGG_SRC_ATTR

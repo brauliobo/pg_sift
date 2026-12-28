@@ -1,7 +1,5 @@
 //! Unit tests for `sip`, `distinct::fused_ops`, `distinct::genkey`, and `spill_plan` in `sift-ht`.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_ht::distinct::fused::FUSED_BUCKETS;
 use sift_ht::distinct::fused::FusedSlot;
 use sift_ht::distinct::fused::du_pack_h32;
@@ -16,13 +14,15 @@ use sift_ht::distinct::genkey::GenKeyTable;
 use sift_ht::hash::{du64_pair_hash, hash1};
 use sift_ht::sip::{
     SIP_FLAG_EMPTY, SIP_FLAG_HAS_BLOOM, SIP_FLAG_HAS_EXACT, SIP_FLAG_HAS_RANGE, SIP_FLAG_READY,
-    exact_keys_insert, sbbf_insert_words, sbbf_measure_fpr, sbbf_probe_words,
-    sip_adapt_finish_granule, sip_adapt_update_batch, sip_blocks_for, sip_budget_for_kb,
-    sip_finalize_flags, sip_probe_granule_eval, sip_probe_ints_mask,
+    SipAdaptFinishGranuleArgs, SipAdaptUpdateBatchArgs, SipProbeGranuleEvalArgs, exact_keys_insert,
+    sbbf_insert_words, sbbf_measure_fpr, sbbf_probe_words, sip_adapt_finish_granule,
+    sip_adapt_update_batch, sip_blocks_for, sip_budget_for_kb, sip_finalize_flags,
+    sip_probe_granule_eval, sip_probe_ints_mask,
 };
 use sift_ht::spill_plan::{
-    prev_power2_u32, spill_ht_peak_bytes, spill_order_key_cmp, spill_part_of, spill_rec_hash,
-    spill_rec_len, spill_root_partitions, spill_split_partitions, spill_stage_cap_bytes,
+    SpillHtPeakBytesArgs, SpillOrderKeyCmpArgs, prev_power2_u32, spill_ht_peak_bytes,
+    spill_order_key_cmp, spill_part_of, spill_rec_hash, spill_rec_len, spill_root_partitions,
+    spill_split_partitions, spill_stage_cap_bytes,
 };
 
 #[test]
@@ -59,8 +59,41 @@ fn genkey_and_spill_plan_behaviors() {
     assert_eq!(spill_rec_len(&rec), 48);
     assert_eq!(spill_rec_hash(&rec), 0xCAFE_BABE);
 
-    let peak = spill_ht_peak_bytes(64, 1024, 1000, 900, 1024, 32, 4096, false);
+    let peak = spill_ht_peak_bytes(SpillHtPeakBytesArgs {
+        slot_size: 64,
+        capacity: 1024,
+        count: 1000,
+        grow_at: 900,
+        ext_cap: 1024,
+        ext_stride: 32,
+        arena_cap: 4096,
+        inline_ext: false,
+    });
     assert!(peak > 1024 * 65);
-    assert_eq!(spill_order_key_cmp(0, b"a", 1, b"x", 0, b"b", 1, b"x"), -1);
-    assert_eq!(spill_order_key_cmp(0, b"a", 1, b"x", 0, b"a", 1, b"x"), 0);
+    assert_eq!(
+        spill_order_key_cmp(SpillOrderKeyCmpArgs {
+            a_nulls: 0,
+            a_key: b"a",
+            a_kind: 1,
+            a_val: b"x",
+            b_nulls: 0,
+            b_key: b"b",
+            b_kind: 1,
+            b_val: b"x"
+        }),
+        -1
+    );
+    assert_eq!(
+        spill_order_key_cmp(SpillOrderKeyCmpArgs {
+            a_nulls: 0,
+            a_key: b"a",
+            a_kind: 1,
+            a_val: b"x",
+            b_nulls: 0,
+            b_key: b"a",
+            b_kind: 1,
+            b_val: b"x"
+        }),
+        0
+    );
 }

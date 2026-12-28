@@ -106,29 +106,45 @@ pub unsafe fn sift_f2d_skip_query_try(
         st
     }
 }
+#[derive(Debug)]
+pub struct SiftF2dSkipProbeKindTryArgs<'a0, 'a1, 'a2> {
+    pub index: *mut HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub skip: *mut c_void,
+    pub sq: *mut c_void,
+    pub g: u32,
+    pub no_nulls: bool,
+    pub kind_out: &'a0 mut c_int,
+    pub out_res: &'a1 mut c_int,
+    pub err: &'a2 mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn sift_f2d_skip_probe_kind_try(
-    index: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    skip: *mut c_void,
-    sq: *mut c_void,
-    g: u32,
-    no_nulls: bool,
-    kind_out: &mut c_int,
-    out_res: &mut c_int,
-    err: &mut SiftErrBuf,
+    SiftF2dSkipProbeKindTryArgs {
+        index,
+        part,
+        skip,
+        sq,
+        g,
+        no_nulls,
+        kind_out,
+        out_res,
+        err,
+    }: SiftF2dSkipProbeKindTryArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(
-                index,
-                part,
-                skip.cast(),
-                sq.cast(),
-                g,
-                no_nulls,
-                kind_out,
-                out_res,
+                crate::f2::storage::part::skip_probe::SiftRsSkipProbeKindArgs {
+                    rel: index,
+                    part,
+                    r: skip.cast(),
+                    q: sq.cast(),
+                    g,
+                    no_nulls,
+                    kind_out,
+                    verdict_out: out_res,
+                },
             )
         })
     }
@@ -382,12 +398,14 @@ pub unsafe fn sift_f2d_check_l0_try(
                 rb.cast(),
                 spec,
                 ptr::null_mut(),
-                0,
-                ptr::null(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut ok_ign,
-                err,
+                crate::f2::storage::l0::ops::slab::SiftR3L0SlabReadFullArgs {
+                    tid: 0,
+                    want_cols: ptr::null(),
+                    pages: ptr::null_mut(),
+                    npages: ptr::null_mut(),
+                    out: &mut ok_ign,
+                    err,
+                },
             );
             sift_pg_base::try_status!(st);
         }
@@ -401,13 +419,15 @@ pub unsafe fn sift_f2d_check_l0_try(
                 ptr::null_mut(),
                 &mut n,
                 ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                false,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut recs,
-                err,
+                crate::f2::storage::l0::del::pend::SiftR3PendDelReadChainArgs {
+                    npages_out: ptr::null_mut(),
+                    snap: ptr::null_mut(),
+                    do_trim: false,
+                    released: ptr::null_mut(),
+                    nreleased: ptr::null_mut(),
+                    out: &mut recs,
+                    err,
+                },
             );
             sift_pg_base::try_status!(st);
         }

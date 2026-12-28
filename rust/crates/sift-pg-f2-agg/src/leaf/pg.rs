@@ -30,6 +30,7 @@ pub struct CF2AggGranState {
     pub gm: *const CSiftColDeltaGranMap,
     pub gran: CF2AggGran,
 }
+sift_pg_base::from_zeros!(CF2AggGranState);
 pub use sift_abi::ffi::CSiftTidIndexEntry;
 /// Prefix of `SiftPendDelIndex` (`col/f2/del/pend.h`).
 #[repr(C)]

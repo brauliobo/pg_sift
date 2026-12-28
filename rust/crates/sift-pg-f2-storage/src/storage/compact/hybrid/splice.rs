@@ -1,4 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub unsafe fn sift_derived_list_decode(
     section: *const c_void,
@@ -22,7 +23,7 @@ use crate::f2::storage::compact::hybrid::dict::CSiftHybridDictPlan;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::granule::enc_str::sift_dict_find;
-use crate::f2::storage::preagg::rollup::sift_preagg_sec_gran_cells;
+use crate::f2::storage::preagg::rollup::{SiftPreaggSecGranCellsArgs, sift_preagg_sec_gran_cells};
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::guard::{opt_slice, opt_slice_mut};
 pub use crate::host::SiftPreaggSketchSpec as CSiftPreaggSketchSpec;
@@ -35,8 +36,8 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::hybrid_ops::{merge_derived_dicts, serialize_derived_dict};
 use sift_f2_compact::hybrid_splice::{
-    PreaggBudgetState, SpliceCellErr, SpliceCubeInfo, SpliceRemapCtx, assemble_derived_list_wire,
-    splice_cells_in_place,
+    PreaggBudgetState, SpliceCellErr, SpliceCellsInPlaceArgs, SpliceCubeInfo, SpliceRemapCtx,
+    assemble_derived_list_wire, splice_cells_in_place,
 };
 use sift_f2_preagg::wire::cube::detect_wire_layout;
 use sift_f2_preagg::wire::{
@@ -121,18 +122,31 @@ fn wire_layout_code(sec: &[u8]) -> u32 {
         Err(_) => 0,
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn splice_one_gran_cells(
+struct SpliceOneGranCellsArgs<'a0, 'a1, 'a2, 'a3> {
     sec: *const u8,
     slen: u64,
     cubes: *const SiftPreaggCubeDesc,
     k: usize,
     granule: u32,
-    cells: &mut SiftPartBuf,
-    dist: &mut SiftPartBuf,
+    cells: &'a0 mut SiftPartBuf,
+    dist: &'a1 mut SiftPartBuf,
     has_remap: bool,
-    dp: Option<(&CSiftHybridDictPlan, usize, usize)>,
-    der_codes: [Option<&[u32]>; 2],
+    dp: Option<(&'a2 CSiftHybridDictPlan, usize, usize)>,
+    der_codes: [Option<&'a3 [u32]>; 2],
+}
+fn splice_one_gran_cells(
+    SpliceOneGranCellsArgs {
+        sec,
+        slen,
+        cubes,
+        k,
+        granule,
+        cells,
+        dist,
+        has_remap,
+        dp,
+        der_codes,
+    }: SpliceOneGranCellsArgs<'_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let sec_sl = opt_slice(sec, slen as usize);
@@ -143,16 +157,16 @@ fn splice_one_gran_cells(
         let cd = &*cubes.add(k);
         let csize = cd.cell_size();
         let (cbase, mut ncells) = (cells.len as usize, 0u32);
-        let ok = sift_preagg_sec_gran_cells(
+        let ok = sift_preagg_sec_gran_cells(SiftPreaggSecGranCellsArgs {
             sec,
             slen,
             layout,
             cubes,
-            k as c_int,
-            granule,
+            k: k as i32,
+            g: granule,
             cells,
-            &mut ncells,
-        );
+            ncells_ref: &mut ncells,
+        });
         if !ok {
             return Err(corrupt_err("the cells of a granule"));
         }
@@ -207,16 +221,16 @@ fn splice_one_gran_cells(
         });
         let cells_sl = opt_slice_mut(cells.data.add(cbase), nc * csize);
         let mut dist_append = Vec::new();
-        splice_cells_in_place(
-            cells_sl,
-            nc,
-            &cube_info,
-            sec_sl,
-            dist_off as usize,
-            dist.len as usize,
-            &mut dist_append,
-            rctx.as_ref(),
-        )
+        splice_cells_in_place(SpliceCellsInPlaceArgs {
+            cells_slice: cells_sl,
+            ncells: nc,
+            cube: &cube_info,
+            src_sec: sec_sl,
+            src_dist_off: dist_off as usize,
+            dist_base_len: dist.len as usize,
+            dist_append: &mut dist_append,
+            remap: rctx.as_ref(),
+        })
         .map_err(|e| match e {
             SpliceCellErr::MissingDerivedCode => {
                 corrupt_err("A derived list cell names a missing dictionary entry.")
@@ -282,7 +296,7 @@ unsafe fn assemble_preagg_bufs(
     let mut plen = 0u64;
     let out = unsafe {
         sift_preagg_v2_assemble(
-            cubes.len() as c_int,
+            cubes.len() as i32,
             cubes.as_ptr(),
             sketches,
             ng,
@@ -365,18 +379,18 @@ pub unsafe fn sift_hybrid_splice_preagg(
                                 let pp = hin.pp.cast::<CPreaggPart>();
                                 let in_cubes = (*pp).cube.as_ptr();
                                 cubes[k].flags |= (*in_cubes.add(k)).flags;
-                                splice_one_gran_cells(
-                                    hin.pa_blob.cast::<u8>(),
-                                    hin.pa_len,
-                                    in_cubes,
+                                splice_one_gran_cells(SpliceOneGranCellsArgs {
+                                    sec: hin.pa_blob.cast::<u8>(),
+                                    slen: hin.pa_len,
+                                    cubes: in_cubes,
                                     k,
-                                    og.src_g,
-                                    &mut cells[k],
-                                    &mut dist,
-                                    true,
-                                    Some((dplan, sp, ncols)),
-                                    [None, None],
-                                )?;
+                                    granule: og.src_g,
+                                    cells: &mut cells[k],
+                                    dist: &mut dist,
+                                    has_remap: true,
+                                    dp: Some((dplan, sp, ncols)),
+                                    der_codes: [None, None],
+                                })?;
                             } else if !og.rew_pa_sec.is_null() {
                                 let rh = &*og.rew_pa_sec.cast::<SiftPreaggSecHdr>();
                                 let rcd = og
@@ -384,25 +398,25 @@ pub unsafe fn sift_hybrid_splice_preagg(
                                     .byte_add(rh.cubes_off as usize)
                                     .cast::<SiftPreaggCubeDesc>();
                                 cubes[k].flags |= (*rcd.add(k)).flags;
-                                splice_one_gran_cells(
-                                    og.rew_pa_sec.cast::<u8>(),
-                                    og.rew_pa_len,
-                                    rcd,
+                                splice_one_gran_cells(SpliceOneGranCellsArgs {
+                                    sec: og.rew_pa_sec.cast::<u8>(),
+                                    slen: og.rew_pa_len,
+                                    cubes: rcd,
                                     k,
-                                    0,
-                                    &mut cells[k],
-                                    &mut dist,
-                                    false,
-                                    None,
-                                    [None, None],
-                                )?;
+                                    granule: 0,
+                                    cells: &mut cells[k],
+                                    dist: &mut dist,
+                                    has_remap: false,
+                                    dp: None,
+                                    der_codes: [None, None],
+                                })?;
                             }
                             let bytes = (cells[k].len - at) + (dist.len - dat);
                             if bytes == 0 {
                                 continue;
                             }
                             let cfit = sift_preagg_v2_cells_fit(
-                                nc as c_int,
+                                nc as i32,
                                 cubes.as_ptr(),
                                 ng,
                                 cells.as_ptr(),
@@ -446,23 +460,41 @@ pub unsafe fn sift_hybrid_splice_preagg(
         crate::storage::common::pg_rs_call_out(h.rel, ptr::null_mut(), splice)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsHybLookupSpliceFullArgs<'a0, 'a1> {
+    pub(crate) in_parts: *const CSiftHybridIn,
+    pub(crate) ngens: c_int,
+    pub(crate) dp: *const CSiftHybridDictPlan,
+    pub(crate) derived_hdr: *const [u8; 168],
+    pub(crate) n_out: u16,
+    pub(crate) where_str: *const c_char,
+    pub(crate) derived_cubes: *const c_void,
+    pub(crate) derived_sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
+    pub(crate) ncubes: c_int,
+    pub(crate) grans: *const CSiftHybridOutGran,
+    pub(crate) ng: u32,
+    pub(crate) dict_budget: u64,
+    pub(crate) out_ptr: *mut *mut c_void,
+    pub(crate) len_out: &'a0 mut u64,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
-    in_parts: *const CSiftHybridIn,
-    ngens: c_int,
-    dp: *const CSiftHybridDictPlan,
-    derived_hdr: *const [u8; 168],
-    n_out: u16,
-    where_str: *const c_char,
-    derived_cubes: *const c_void,
-    derived_sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
-    ncubes: c_int,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
-    dict_budget: u64,
-    out_ptr: *mut *mut c_void,
-    len_out: &mut u64,
-    err: &mut SiftErrBuf,
+    SiftRsHybLookupSpliceFullArgs {
+        in_parts,
+        ngens,
+        dp,
+        derived_hdr,
+        n_out,
+        where_str,
+        derived_cubes,
+        derived_sketches,
+        ncubes,
+        grans,
+        ng,
+        dict_budget,
+        out_ptr,
+        len_out,
+        err,
+    }: SiftRsHybLookupSpliceFullArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -492,7 +524,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                     len: 0,
                     part: -1,
                     cube: ptr::null(),
-                    dicts: core::mem::zeroed(),
+                    dicts: FromZeros::new_zeroed(),
                     maps: [None, None],
                 })
                 .collect();
@@ -519,11 +551,11 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                     }
                 } else if !og.is_pass && !og.derived_sec.is_null() {
                     let mut dhdr = [0u8; 168];
-                    let mut dds: [CPartDict; 2] = core::mem::zeroed();
+                    let mut dds: [CPartDict; 2] = FromZeros::new_zeroed();
                     let why = sift_derived_list_decode(
                         og.derived_sec,
                         og.derived_len,
-                        ncols as c_int,
+                        ncols as i32,
                         &mut dhdr,
                         dds.as_mut_ptr(),
                     );
@@ -593,20 +625,20 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                         let gran = if og.is_pass { og.src_g } else { 0 };
                         let dp_arg = (s.part >= 0).then_some((dplan, s.part as usize, ncols));
                         let der_c = [s.maps[0].as_deref(), s.maps[1].as_deref()];
-                        splice_one_gran_cells(
-                            s.sec,
-                            s.len,
-                            s.cube,
+                        splice_one_gran_cells(SpliceOneGranCellsArgs {
+                            sec: s.sec,
+                            slen: s.len,
+                            cubes: s.cube,
                             k,
-                            gran,
-                            &mut cells[k],
-                            &mut dist,
-                            true,
-                            dp_arg,
-                            der_c,
-                        )?;
+                            granule: gran,
+                            cells: &mut cells[k],
+                            dist: &mut dist,
+                            has_remap: true,
+                            dp: dp_arg,
+                            der_codes: der_c,
+                        })?;
                         if !sift_preagg_v2_cells_fit(
-                            nc as c_int,
+                            nc as i32,
                             cubes.as_ptr(),
                             ng,
                             cells.as_ptr(),
@@ -655,15 +687,28 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
         crate::guard::run_ffi(err, _f)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsHybDerivedListAssembleArgs<'a0> {
+    pub hdr: *const [u8; 168],
+    pub n_out: u16,
+    pub where_str: *const c_char,
+    pub derived_dicts: *const *const CDictEnc,
+    pub pa: *const c_void,
+    pub pa_len: u64,
+    pub sec_out: *mut CCrcSecInput,
+    pub ok_out: &'a0 mut bool,
+}
 pub unsafe fn sift_rs_hyb_derived_list_assemble(
-    hdr: *const [u8; 168],
-    n_out: u16,
-    where_str: *const c_char,
-    derived_dicts: *const *const CDictEnc,
-    pa: *const c_void,
-    pa_len: u64,
-    sec_out: *mut CCrcSecInput,
-    ok_out: &mut bool,
+    SiftRsHybDerivedListAssembleArgs {
+        hdr,
+        n_out,
+        where_str,
+        derived_dicts,
+        pa,
+        pa_len,
+        sec_out,
+        ok_out,
+    }: SiftRsHybDerivedListAssembleArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if hdr.is_null() || sec_out.is_null() {
@@ -718,16 +763,16 @@ pub unsafe fn sift_derived_list_assemble(
     let n_out = u16::from_le_bytes([hdr._mid[102], hdr._mid[103]]);
     unsafe {
         pg_global::result(|| {
-            sift_rs_hyb_derived_list_assemble(
-                (&raw const hdr).cast::<[u8; 168]>(),
+            sift_rs_hyb_derived_list_assemble(SiftRsHybDerivedListAssembleArgs {
+                hdr: (&raw const hdr).cast::<[u8; 168]>(),
                 n_out,
                 where_str,
                 derived_dicts,
                 pa,
                 pa_len,
                 sec_out,
-                &mut ok,
-            )
+                ok_out: &mut ok,
+            })
         });
     }
     ok

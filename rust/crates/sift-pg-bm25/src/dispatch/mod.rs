@@ -223,7 +223,7 @@ pub(crate) unsafe fn pos_text_slice(
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Text; p0: doc.cast_mut()).run() };
     unsafe {
         *ptr_out = c.p1.cast();
-        *len_out = c.i0 as c_int;
+        *len_out = c.i0 as i32;
     }
 }
 #[inline]
@@ -345,15 +345,27 @@ pub(crate) unsafe fn sift_bm25_host_regex_exec(
     *out_match = c.i2 == 0;
     SiftStatus::Ok
 }
+pub(crate) struct SiftBm25HostMatcherRawPfxArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) kind: u32,
+    pub(crate) text: *const c_char,
+    pub(crate) textlen: c_int,
+    pub(crate) re: *mut c_void,
+    pub(crate) out_ptr: &'a0 mut *const c_char,
+    pub(crate) out_owned: &'a1 mut *mut c_char,
+    pub(crate) out_len: &'a2 mut c_int,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
-    kind: u32,
-    text: *const c_char,
-    textlen: c_int,
-    re: *mut c_void,
-    out_ptr: &mut *const c_char,
-    out_owned: &mut *mut c_char,
-    out_len: &mut c_int,
-    err: &mut SiftErrBuf,
+    SiftBm25HostMatcherRawPfxArgs {
+        kind,
+        text,
+        textlen,
+        re,
+        out_ptr,
+        out_owned,
+        out_len,
+        err,
+    }: SiftBm25HostMatcherRawPfxArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     use sift_pg_base::abi::consts_shared::{SQ_FUZZY, SQ_REGEX};
 
@@ -364,7 +376,7 @@ pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
     if kind == SQ_FUZZY {
         let n = if textlen > 0 {
             unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 5, p0: text.cast_mut()).run() }.i1
-                as c_int
+                as i32
         } else {
             0
         };
@@ -381,7 +393,7 @@ pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
         if c.b0 {
             *out_owned = c.p1.cast();
             *out_ptr = c.p1.cast();
-            *out_len = c.i3 as c_int;
+            *out_len = c.i3 as i32;
         }
     }
     SiftStatus::Ok
@@ -429,23 +441,35 @@ pub(crate) fn sift_bm25_host_check_encoding(
     }
     st
 }
+pub(crate) struct SiftBm25HostOptionsReadArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) opts: *const c_void,
+    pub(crate) case_fold: &'a0 mut bool,
+    pub(crate) accent_fold: &'a1 mut bool,
+    pub(crate) accent_fold_set: &'a2 mut bool,
+    pub(crate) prefix_index: &'a3 mut c_int,
+    pub(crate) analyzer: &'a4 mut c_int,
+    pub(crate) stemmer: &'a5 mut *const c_char,
+    pub(crate) fields: &'a6 mut *const c_char,
+}
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_options_read(
-    opts: *const c_void,
-    case_fold: &mut bool,
-    accent_fold: &mut bool,
-    accent_fold_set: &mut bool,
-    prefix_index: &mut c_int,
-    analyzer: &mut c_int,
-    stemmer: &mut *const c_char,
-    fields: &mut *const c_char,
+    SiftBm25HostOptionsReadArgs {
+        opts,
+        case_fold,
+        accent_fold,
+        accent_fold_set,
+        prefix_index,
+        analyzer,
+        stemmer,
+        fields,
+    }: SiftBm25HostOptionsReadArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) {
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 5, p0: opts.cast_mut()).run() };
     *case_fold = c.b0;
     *accent_fold = c.b1;
     *accent_fold_set = c.b2;
-    *prefix_index = c.i1 as c_int;
-    *analyzer = c.i2 as c_int;
+    *prefix_index = c.i1 as i32;
+    *analyzer = c.i2 as i32;
     *stemmer = c.p1.cast();
     *fields = c.p2.cast();
 }
@@ -504,9 +528,8 @@ pub(crate) unsafe fn sift_bm25_host_fst_block_cb_try(
     };
     unsafe { host_try_out(out, err, || f(arg, blk)) }
 }
-#[inline]
-pub(crate) unsafe fn sift_bm25_host_dict_skip_try(
-    cb: Option<
+pub(crate) struct SiftBm25HostDictSkipTryArgs<'a0> {
+    pub(crate) cb: Option<
         unsafe extern "C" fn(
             *mut c_void,
             *const c_char,
@@ -515,13 +538,26 @@ pub(crate) unsafe fn sift_bm25_host_dict_skip_try(
             *mut c_int,
         ) -> bool,
     >,
-    arg: *mut c_void,
-    term: *const c_char,
-    len: c_int,
-    next: *mut *const c_char,
-    nextlen: *mut c_int,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
+    pub(crate) arg: *mut c_void,
+    pub(crate) term: *const c_char,
+    pub(crate) len: c_int,
+    pub(crate) next: *mut *const c_char,
+    pub(crate) nextlen: *mut c_int,
+    pub(crate) out: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
+#[inline]
+pub(crate) unsafe fn sift_bm25_host_dict_skip_try(
+    SiftBm25HostDictSkipTryArgs {
+        cb,
+        arg,
+        term,
+        len,
+        next,
+        nextlen,
+        out,
+        err,
+    }: SiftBm25HostDictSkipTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let Some(f) = cb else {

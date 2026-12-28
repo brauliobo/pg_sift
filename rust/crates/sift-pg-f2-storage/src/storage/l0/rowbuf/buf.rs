@@ -10,13 +10,14 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64,
     sift_bound_push_key_null, sift_bound_push_tid,
 };
 #[inline]
 fn value_slot_bytes(kind: c_int) -> u32 {
-    if kind == SIFT_CELL_INT as c_int || kind == SIFT_CELL_F8 as c_int {
+    if kind == SIFT_CELL_INT as i32 || kind == SIFT_CELL_F8 as i32 {
         10
     } else {
         14
@@ -203,12 +204,12 @@ fn grow_column(rb: &mut CRowBuf, c: usize, oldn: usize, newn: usize) -> Result<(
         grow_huge_ptr(cx.cast(), &mut *rb.isnull.add(c), oldn, newn)?;
         grow_huge_ptr(cx.cast(), &mut *rb.tag.add(c), oldn, newn)?;
         let k = *rb.kinds.add(c);
-        if k == SIFT_CELL_INT as c_int {
+        if k == SIFT_CELL_INT as i32 {
             grow_huge_ptr(cx.cast(), &mut *rb.i.add(c), oldn, newn)?;
-        } else if k == SIFT_CELL_F8 as c_int {
+        } else if k == SIFT_CELL_F8 as i32 {
             grow_huge_ptr(cx.cast(), &mut *rb.f.add(c), oldn, newn)?;
         }
-        let is_str = k != SIFT_CELL_INT as c_int && k != SIFT_CELL_F8 as c_int;
+        let is_str = k != SIFT_CELL_INT as i32 && k != SIFT_CELL_F8 as i32;
         if is_str || !(*rb.s.add(c)).is_null() {
             grow_huge_ptr(cx.cast(), &mut *rb.s.add(c), oldn, newn)?;
         }
@@ -269,7 +270,7 @@ pub(super) fn reserve(rb: &mut CRowBuf, extra: c_int) -> Result<(), SiftError> {
             }
         }
         rb.mem_bytes += ((grown - oldmax) as u64) * (rb.row_slot_bytes as u64);
-        rb.max = grown as c_int;
+        rb.max = grown as i32;
         Ok(())
     }
 }
@@ -338,9 +339,9 @@ pub(super) fn set_cell(
         *(*rb.isnull.add(c)).add(idx) = cell.isnull;
         *(*rb.tag.add(c)).add(idx) = cell.tag;
         let kind = *rb.kinds.add(c);
-        if kind == SIFT_CELL_INT as c_int {
+        if kind == SIFT_CELL_INT as i32 {
             *(*rb.i.add(c)).add(idx) = if cell.isnull { 0 } else { cell.i };
-        } else if kind == SIFT_CELL_F8 as c_int {
+        } else if kind == SIFT_CELL_F8 as i32 {
             *(*rb.f.add(c)).add(idx) = if cell.isnull { 0.0 } else { cell.f };
         } else if cell.isnull {
             *(*rb.s.add(c)).add(idx) = ptr::null();
@@ -366,9 +367,9 @@ pub(crate) fn rowbuf_cell_impl(rb: &CRowBuf, c: usize, idx: usize) -> CCell {
             ..CCell::default()
         };
         let kind = *rb.kinds.add(c);
-        if kind == SIFT_CELL_INT as c_int {
+        if kind == SIFT_CELL_INT as i32 {
             cell.i = *(*rb.i.add(c)).add(idx);
-        } else if kind == SIFT_CELL_F8 as c_int {
+        } else if kind == SIFT_CELL_F8 as i32 {
             cell.f = *(*rb.f.add(c)).add(idx);
         } else {
             cell.s = *(*rb.s.add(c)).add(idx);
@@ -438,7 +439,7 @@ pub(crate) fn pack_row_key(
             ptr::write_bytes(key, 0, SIFT_BOUND_BYTES);
             return Ok(());
         }
-        let mut b: SiftBound = core::mem::zeroed();
+        let mut b: SiftBound = FromZeros::new_zeroed();
         sift_bound_clear(&mut b);
         let ncomp = (spec_int_keys(spec) as usize).min(SIFT_BOUND_COMPS);
         let mut pushed = true;

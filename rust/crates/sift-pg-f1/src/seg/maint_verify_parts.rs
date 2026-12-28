@@ -3,7 +3,9 @@ pub(super) use crate::consts::{SIFT_COLC_KINDS, SIFT_COLC_TAGS};
 use crate::core::{SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SiftCZoneC};
 use crate::seg::dict::cseg_dict_impl;
 use crate::seg::points::{sift_rs_cseg_point_has, sift_rs_cseg_point_is_tid};
-use crate::seg::points_stream::{sift_rs_cseg_point_check_tids, sift_rs_cseg_point_count};
+use crate::seg::points_stream::{
+    SiftRsCsegPointCheckTidsArgs, sift_rs_cseg_point_check_tids, sift_rs_cseg_point_count,
+};
 use crate::seg::sets::{cseg_run_impl, cseg_set_impl};
 use crate::seg::sets_exports::{sift_rs_cseg_hll, sift_rs_cseg_run_blob};
 use crate::seg::{SiftColSegmentC, seg_corrupt};
@@ -198,9 +200,16 @@ pub(super) unsafe fn verify_point(
         })?;
         if is_tid {
             let mut ok = false;
-            sift_rs_cseg_point_check_tids(
-                seg, c, col.key, col.nulls, keys, col.n, listed, &mut ok,
-            )?;
+            sift_rs_cseg_point_check_tids(SiftRsCsegPointCheckTidsArgs {
+                seg,
+                col: c,
+                key: col.key,
+                nulls: col.nulls,
+                tid: keys,
+                n: col.n,
+                listed,
+                out: &mut ok,
+            })?;
             if !ok {
                 return Err(seg_corrupt(format!(
                     "The point directory of leaf {c} does not list the address of a row of unit {u} under its key."

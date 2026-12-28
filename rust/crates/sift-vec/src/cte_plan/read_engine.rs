@@ -1,6 +1,7 @@
 //! Full safe-Rust engine for `src/agg/plan/cte_read.c` built on [`PgAstHost`]
 //! and [`CteReadSession`] (`#![forbid(unsafe_code)]`).
 
+use super::read_walk::{BeginLevelArgs, NoteCteChildArgs, NoteRtableChildArgs};
 use std::collections::BTreeSet;
 
 use crate::cte_plan::JOIN_KIND_FULL;
@@ -138,7 +139,6 @@ impl ReadEngine {
     }
 
     /// Safe-Rust implementation of `walk_level`.
-    #[allow(clippy::type_complexity)]
     fn walk_level<H: PgAstHost>(
         &mut self,
         h: &mut H,
@@ -147,16 +147,16 @@ impl ReadEngine {
         whole: bool,
         uncond: bool,
     ) -> Result<(bool, u8, bool, bool, bool, bool, Vec<u64>), H::Error> {
-        let (st, cached) = self.sess.begin_level(
-            q,
-            &self.stack,
-            outputs.guaranteed.all,
-            &outputs.guaranteed.cols,
-            outputs.possible.all,
-            &outputs.possible.cols,
+        let (st, cached) = self.sess.begin_level(BeginLevelArgs {
+            q_id: q,
+            stack: &self.stack,
+            guaranteed_all: outputs.guaranteed.all,
+            guaranteed_cols: &outputs.guaranteed.cols,
+            possible_all: outputs.possible.all,
+            possible_cols: &outputs.possible.cols,
             whole,
             uncond,
-        );
+        });
         if st == BEGIN_CACHED {
             return Ok((
                 cached.uncovered,
@@ -439,37 +439,37 @@ impl ReadEngine {
                     st2.extend_from_slice(&self.stack);
                     h.ext(REXT_INDEP_AGG, f, rte, rti, &st2, &[rtf as i32], &mut [])?[0] != 0
                 };
-                self.sess.note_rtable_child(
+                self.sess.note_rtable_child(NoteRtableChildArgs {
                     rti,
-                    rkind == RK_SUBQUERY,
-                    (ri[0] & RF_LATERAL) != 0,
-                    rtf,
-                    cunc,
-                    cr,
-                    crd,
-                    cb,
-                    cqb,
-                    cur,
-                    &cdeps,
-                    0,
+                    is_subquery: rkind == RK_SUBQUERY,
+                    is_lateral: (ri[0] & RF_LATERAL) != 0,
+                    rt_flag: rtf,
+                    child_uncovered: cunc,
+                    child_raises: cr,
+                    child_reads: crd,
+                    child_bar: cb,
+                    child_qbar: cqb,
+                    child_uncond_reach: cur,
+                    child_mat_deps: &cdeps,
+                    mat_cte_id: 0,
                     can_indep,
-                );
+                });
             } else if mcte != 0 && (mcte_info[0] & 1) != 0 {
-                self.sess.note_rtable_child(
+                self.sess.note_rtable_child(NoteRtableChildArgs {
                     rti,
-                    false,
-                    false,
-                    rtf,
-                    false,
-                    READER_QUIET,
-                    false,
-                    false,
-                    false,
-                    false,
-                    &[],
-                    mcte,
-                    false,
-                );
+                    is_subquery: false,
+                    is_lateral: false,
+                    rt_flag: rtf,
+                    child_uncovered: false,
+                    child_raises: READER_QUIET,
+                    child_reads: false,
+                    child_bar: false,
+                    child_qbar: false,
+                    child_uncond_reach: false,
+                    child_mat_deps: &[],
+                    mat_cte_id: mcte,
+                    can_indep: false,
+                });
             }
         }
 
@@ -514,8 +514,16 @@ impl ReadEngine {
                     ref_in =
                         h.ext(REXT_REF_IN_READING, q, cte, 0, &rctes, &rrtis, &mut [])?[0] != 0;
                 }
-                self.sess
-                    .note_cte_child(cte, cte_u, cunc, cr, crd, cb, cqb, ref_in);
+                self.sess.note_cte_child(NoteCteChildArgs {
+                    cte_id: cte,
+                    cte_uncond: cte_u,
+                    child_uncovered: cunc,
+                    child_raises: cr,
+                    child_reads: crd,
+                    child_bar: cb,
+                    child_qbar: cqb,
+                    ref_in_reading: ref_in,
+                });
                 if cur {
                     let _ = h.ext(REXT_RW_MUT, cte, 0, 1, &[], &[], &mut [])?;
                 }
@@ -788,7 +796,6 @@ impl ReadEngine {
     }
 
     /// Runs `try_readers` from `top` and returns `(ok, copies, serial_append, fj_order, keep_mat, fold_inputs)`.
-    #[allow(clippy::type_complexity)]
     pub fn run_try_readers<H: PgAstHost>(
         &mut self,
         h: &mut H,

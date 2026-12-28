@@ -1,7 +1,7 @@
 use crate::common::{err_failed, err_status};
 use crate::consts::SIFT_PF_WINDOW_GRANULES;
 use crate::leaf::pg::{
-    sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered,
+    SiftF2asPgPrefetchColsArgs, sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered,
     sift_f2as_pg_store_pf_granule_wanted, sift_f2as_pg_store_pf_remote_emit,
     sift_f2as_pg_store_pf_remote_op, sift_f2as_pg_store_pf_sel_info,
     sift_f2as_pg_zone_bind_quals_tramp, sift_f2as_pg_zone_compile_quals_tramp,
@@ -106,7 +106,6 @@ use sift_pg_f2_storage::storage::root::scan::par::sift_f2_plan_window;
 unsafe extern "C" fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut c_void {
     unsafe { sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_plan(q, mcxt).cast() }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn sift_gpu_f2_load(
     p: *mut c_void,
     g0: u32,
@@ -268,7 +267,7 @@ unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]], err: &mut Sift
             let grans = (*o).grans;
             if !remote.is_null() {
                 let enq =
-                    sift_f2as_pg_store_pf_remote_emit(p, spans.as_ptr(), spans.len() as c_int, err);
+                    sift_f2as_pg_store_pf_remote_emit(p, spans.as_ptr(), spans.len() as i32, err);
                 if !err_failed(err) && enq && !grans.is_null() {
                     (*grans).aio_batches += 1;
                 }
@@ -288,16 +287,16 @@ unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]], err: &mut Sift
                     };
                     let tids_unneeded: bool = (*o).tids_unneeded;
                     let rel: *mut HostRel = (*o).rel;
-                    let pf = sift_f2as_pg_prefetch_cols(
+                    let pf = sift_f2as_pg_prefetch_cols(SiftF2asPgPrefetchColsArgs {
                         rel,
                         part,
                         dir,
-                        spans.as_ptr(),
-                        spans.len() as c_int,
+                        spans: spans.as_ptr(),
+                        ns: spans.len() as i32,
                         want,
-                        !sel && !tids_unneeded,
+                        want_tids: !sel && !tids_unneeded,
                         err,
-                    );
+                    });
                     if !err_failed(err) && pf > 0 && !grans.is_null() {
                         (*grans).aio_batches += 1;
                         (*grans).aio_blocks += pf;

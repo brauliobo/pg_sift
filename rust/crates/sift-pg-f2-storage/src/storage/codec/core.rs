@@ -63,16 +63,30 @@ pub unsafe fn sift_rs_cc_buf_free(ptr: *mut u8, len: usize, cap: usize) {
         drop(unsafe { Vec::from_raw_parts(ptr, len, cap) });
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCcEncodeArgs {
+    pub kind: i32,
+    pub keys: *const i64,
+    pub n: u32,
+    pub nulls: *const u64,
+    pub pol: *const SiftCcPolicy,
+    pub info: *mut CSiftCcInfo,
+    pub out_ptr: *mut *mut u8,
+    pub out_len: *mut usize,
+    pub out_cap: *mut usize,
+}
 pub unsafe fn sift_rs_cc_encode(
-    kind: i32,
-    keys: *const i64,
-    n: u32,
-    nulls: *const u64,
-    pol: *const SiftCcPolicy,
-    info: *mut CSiftCcInfo,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
+    SiftRsCcEncodeArgs {
+        kind,
+        keys,
+        n,
+        nulls,
+        pol,
+        info,
+        out_ptr,
+        out_len,
+        out_cap,
+    }: SiftRsCcEncodeArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cc_kind = kind_from_c(kind)?;

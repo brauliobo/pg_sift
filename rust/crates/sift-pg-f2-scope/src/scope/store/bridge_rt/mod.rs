@@ -32,7 +32,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
-mod bridge_lifecycle;
+pub mod bridge_lifecycle;
 pub use self::bridge_lifecycle::*;
 pub(super) const SIFT_BRIDGE_MAX_EXTENTS: usize = 1024;
 pub(super) const SIFT_BRIDGE_MAX_OLD: usize = 32;

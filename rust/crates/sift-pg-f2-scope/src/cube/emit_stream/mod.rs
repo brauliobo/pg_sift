@@ -21,12 +21,14 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::dayblock::{sift_sday_free, sift_syear_free};
 use crate::f2::cube::dayblock_emit::{
+    SiftRsF2aEmitDayblocksKeyArgs, SiftRsF2aEmitExclKeyArgs, SiftRsF2aEmitYearsKeyArgs,
     sift_rs_f2a_emit_dayblocks_key, sift_rs_f2a_emit_excl_key, sift_rs_f2a_emit_years_key,
 };
 use crate::f2::cube::emit::{
-    scope_monthmap_offset, sift_emit_end_section, sift_rs_f2a_emit_begin_section,
-    sift_rs_f2a_emit_l0_section, sift_rs_f2a_emit_l1_node, sift_rs_f2a_emit_l2_root,
-    sift_rs_f2a_emit_tail_sections, sift_rs_f2a_scope_stream_range,
+    SiftRsF2aEmitL1NodeArgs, SiftRsF2aEmitTailSectionsArgs, scope_monthmap_offset,
+    sift_emit_end_section, sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_l0_section,
+    sift_rs_f2a_emit_l1_node, sift_rs_f2a_emit_l2_root, sift_rs_f2a_emit_tail_sections,
+    sift_rs_f2a_scope_stream_range,
 };
 use crate::f2::cube::heap::sift_rs_f2a_topk_write;
 use crate::f2::cube::opt_stream::{
@@ -44,7 +46,7 @@ use crate::f2::cube::wire::{scope_inner_lz4, si_append};
 use crate::f2::cube::{align8_u64, palloc_in, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod finish;
@@ -58,7 +60,10 @@ pub use finish::{
     sift_rs_f2a_emit_stream_finish, sift_rs_f2a_emit_stream_shard_finish,
     sift_rs_f2a_emit_stream_stitch_root,
 };
-pub(crate) use init::{sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_shard_begin};
+pub(crate) use init::{
+    SiftRsF2aEmitStreamShardBeginArgs, sift_rs_f2a_emit_stream_begin,
+    sift_rs_f2a_emit_stream_shard_begin,
+};
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 pub use topk::{
     sift_rs_f2a_emit_stream_key_begin, sift_rs_f2a_emit_stream_key_finish,
@@ -412,3 +417,5 @@ unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
         sift_f2a_mcxt_delete(b.mcxt);
     }
 }
+
+sift_pg_base::from_zeros!(SiftEmitStreamState);

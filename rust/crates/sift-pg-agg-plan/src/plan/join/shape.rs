@@ -11,10 +11,10 @@ use crate::plan::join::pg::{
     pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info,
 };
 use crate::plan::join::push;
-use core::ffi::{c_int, c_void};
-use core::mem;
+use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_planner::join::shape_cost::{
     chain_pair_eligible_packed, dim_load_cost, dim_lookup_cost, elem_keys_late_demote_mask,
     outer_covered_ok, pick_cheaper_join_path, resolve_fact_probe_atts_flat, rows_shape_ok,
@@ -65,7 +65,7 @@ pub fn join_add_dim(
         }
     }
     let idx = sh.nd as usize;
-    let mut dim: CSiftAggJoinDim = unsafe { mem::zeroed() };
+    let mut dim: CSiftAggJoinDim = FromZeros::new_zeroed();
     dim.rels = rels;
     dim.mode = mode;
     sh.dim[idx] = dim;
@@ -180,11 +180,11 @@ pub fn join_make_dims(
         }
         join_host::complex::tail::left_join_paths(root, outer, inner, sj, jids)?;
     }
-    sh.nd = res.dims.len() as c_int;
+    sh.nd = res.dims.len() as i32;
     sh.elem_left = res.elem_left;
     sh.elem_nest = bms_from_relset(&res.elem_nest)?.cast();
     for (i, d) in res.dims.iter().enumerate() {
-        let mut jd: CSiftAggJoinDim = unsafe { mem::zeroed() };
+        let mut jd: CSiftAggJoinDim = FromZeros::new_zeroed();
         jd.rels = bms_from_relset(&d.rels)?;
         jd.mode = d.mode;
         jd.closing = d.closing;
@@ -259,17 +259,19 @@ fn fill_probe_atts(
         }
     }
     resolve_fact_probe_atts_flat(
-        frelid,
-        &modes[..nd],
-        &nkeys[..nd],
-        &fl[..nd],
-        &kv[..nd],
-        &ka[..nd],
-        &pv[..nd],
-        &pa[..nd],
-        &pr[..nd],
-        allow_range,
-        &mut atts[..nd],
+        sift_planner::join::shape_cost::ResolveFactProbeAttsFlatArgs {
+            fact_relid: frelid,
+            modes: &modes[..nd],
+            nkeys: &nkeys[..nd],
+            flags: &fl[..nd],
+            key0_varno: &kv[..nd],
+            key0_attno: &ka[..nd],
+            probe0_varno: &pv[..nd],
+            probe0_attno: &pa[..nd],
+            probe0_role: &pr[..nd],
+            allow_range,
+            atts_out: &mut atts[..nd],
+        },
     );
     Ok(())
 }
@@ -401,26 +403,26 @@ pub fn join_dim_lookup_cost(
         on_pt = f64::from_bits(join_host::complex::tail::qual_cost(root, jd.on.cast(), 0)?.1);
         resid_pt = f64::from_bits(join_host::complex::tail::qual_cost(root, sh.resid.cast(), 0)?.1);
     }
-    let total = dim_lookup_cost(
-        jd.mode,
-        jd.nkeys,
-        !jd.on.is_null(),
-        !sh.resid.is_null() || !sh.splits.is_null(),
-        star_only_marks(jd.mode),
-        !sh.elem.is_null(),
-        sh.semi,
+    let total = dim_lookup_cost(sift_planner::join::shape_cost::DimLookupCostArgs {
+        mode: jd.mode,
+        nkeys: jd.nkeys,
+        has_on: !jd.on.is_null(),
+        has_resid_or_splits: !sh.resid.is_null() || !sh.splits.is_null(),
+        only_marks: star_only_marks(jd.mode),
+        has_elem: !sh.elem.is_null(),
+        semi: sh.semi,
         elem_tuples,
-        in_rows,
+        input_rows: in_rows,
         fact_rows,
         path_rows,
-        most,
-        sel,
-        startup,
-        on_pt,
-        resid_pt,
-        gucs.cpu_tuple_cost,
-        gucs.cpu_operator_cost,
-    );
+        most_pairs: most,
+        cond_selectivity: sel,
+        dim_read_cost: startup,
+        on_per_tuple: on_pt,
+        resid_per_tuple: resid_pt,
+        cpu_tuple_cost: gucs.cpu_tuple_cost,
+        cpu_operator_cost: gucs.cpu_operator_cost,
+    });
     Ok((total, startup))
 }
 pub fn join_lookup_cost(
@@ -508,14 +510,16 @@ pub fn join_chain_dims(
                 }
                 let (de, dd) = (&sh.dim[e], &sh.dim[d]);
                 if !chain_pair_eligible_packed(
-                    de.mode,
-                    de.nkeys,
-                    fl[e],
-                    dd.mode,
-                    dd.nkeys,
-                    fl[d],
-                    has_raising,
-                    sh.split_semi,
+                    sift_planner::join::shape_cost::ChainPairEligiblePackedArgs {
+                        e_mode: de.mode,
+                        e_nkeys: de.nkeys,
+                        e_flags: fl[e],
+                        d_mode: dd.mode,
+                        d_nkeys: dd.nkeys,
+                        d_flags: fl[d],
+                        has_raising,
+                        split_semi: sh.split_semi,
+                    },
                 ) {
                     continue;
                 }
@@ -611,7 +615,7 @@ pub fn join_chain_dims(
             n += 1;
         }
     }
-    sh.nd = n as c_int;
+    sh.nd = n as i32;
     Ok(())
 }
 pub fn join_elem_keys_late(root: *mut c_void, sh: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
@@ -696,7 +700,7 @@ pub fn join_elem_keys_late(root: *mut c_void, sh: &mut CSiftAggJoinShape) -> Res
             d.key[n] = d.key[k];
             n += 1;
         }
-        sh.dim[i].nkeys = n as c_int;
+        sh.dim[i].nkeys = n as i32;
     }
     Ok(())
 }

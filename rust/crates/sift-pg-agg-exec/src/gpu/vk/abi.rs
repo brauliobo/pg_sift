@@ -352,6 +352,7 @@ pub struct SiftVkDevInfo {
     pub usable: bool,
     pub why: [c_char; 96],
 }
+sift_pg_base::from_zeros!(SiftVkDevInfo);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVkCaps {

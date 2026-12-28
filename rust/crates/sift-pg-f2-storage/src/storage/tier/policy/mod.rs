@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub mod op_dispatch;
 pub mod sql;
 pub(crate) use crate::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
@@ -14,7 +15,7 @@ use crate::f2::storage::tier::core::{
 };
 use crate::f2::storage::tier::io::{CTierBackend, CTierOpen};
 use crate::f2::storage::tier::misc::{
-    refs_cache_find, refs_cache_forget, refs_cache_get, refs_cache_put,
+    RefsCacheFindArgs, refs_cache_find, refs_cache_forget, refs_cache_get, refs_cache_put,
 };
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::remote_api::sift_tier_close;
@@ -22,7 +23,7 @@ use crate::host::sift_cache_delete_context;
 use crate::host::{sift_cache_tick, sift_cache_used_in_xact};
 use core::cell::{Cell, RefCell};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 pub(crate) use sift_abi::pg::DEBUG1 as PG_DEBUG1;
@@ -32,10 +33,10 @@ use sift_f2_tier::policy::compute_cutoff;
 use sift_host::SiftError;
 use std::ffi::CString;
 pub(crate) const fn pg_errcode(s: &[u8; 5]) -> c_int {
-    crate::abi::consts::pg_sqlstate(s) as c_int
+    crate::abi::consts::pg_sqlstate(s) as i32
 }
 pub(crate) const POLICY_UNSUPPORTED: c_int =
-    sift_pg_base::abi::consts::ERRCODE_FEATURE_NOT_SUPPORTED as c_int;
+    sift_pg_base::abi::consts::ERRCODE_FEATURE_NOT_SUPPORTED as i32;
 pub(crate) const ERRCODE_INVALID_AUTH: c_int = pg_errcode(b"28000");
 pub(crate) const POLICY_INVALID_PARAMETER: c_int = pg_errcode(b"22023");
 pub(crate) const ERRCODE_DATA_CORRUPTED: c_int = pg_errcode(b"XX001");
@@ -63,9 +64,10 @@ pub struct CSiftTierPolicy {
     pub db_oid: u32,
     pub _pad2: u32,
 }
+sift_pg_base::from_zeros!(CSiftTierPolicy);
 impl Default for CSiftTierPolicy {
     fn default() -> Self {
-        unsafe { zeroed() }
+        FromZeros::new_zeroed()
     }
 }
 pub use sift_pg_table::types::CSiftTtlPolicy;
@@ -106,9 +108,10 @@ pub struct CTierPgOp {
     pub b2: bool,
     pub _pad0: u8,
 }
+sift_pg_base::from_zeros!(CTierPgOp);
 impl Default for CTierPgOp {
     fn default() -> Self {
-        unsafe { zeroed() }
+        FromZeros::new_zeroed()
     }
 }
 pub(crate) use crate::f2::storage::abi::sift_tier_phase_visit;
@@ -586,7 +589,7 @@ pub(crate) unsafe fn tier_refs_impl(
 ) -> Result<*const SiftTierPartRefC, SiftError> {
     unsafe {
         let (spc, db, rnum, n, ver) = rel_refs_header(rel)?;
-        *n_out = n as c_int;
+        *n_out = n as i32;
         if n == 0 {
             return Ok(ptr::null());
         }
@@ -627,9 +630,19 @@ pub unsafe extern "C" fn sift_tier_ref_find(
             if n == 0 {
                 return Ok(false);
             }
-            let mut r_arr: [SiftTierPartRefC; 1] = [zeroed()];
+            let mut r_arr: [SiftTierPartRefC; 1] = [FromZeros::new_zeroed()];
             let mut f_arr = [false];
-            if refs_cache_find(spc, db, rnum, ver, n, &[part_gen], &mut r_arr, &mut f_arr).is_some()
+            if refs_cache_find(RefsCacheFindArgs {
+                spc,
+                db,
+                rel: rnum,
+                dir_gen: ver,
+                n,
+                part_gens: &[part_gen],
+                refs_out: &mut r_arr,
+                found_out: &mut f_arr,
+            })
+            .is_some()
             {
                 if f_arr[0] {
                     *out = r_arr[0];
@@ -672,8 +685,17 @@ pub(crate) unsafe fn sift_tier_ref_find_batch(
                 crate::guard::opt_slice_mut(out, nu),
                 crate::guard::opt_slice_mut(found, nu),
             );
-            if let Some(nf) = refs_cache_find(spc, db, rnum, ver, cnt, gens_sl, out_sl, f_sl) {
-                return Ok(nf as c_int);
+            if let Some(nf) = refs_cache_find(RefsCacheFindArgs {
+                spc,
+                db,
+                rel: rnum,
+                dir_gen: ver,
+                n: cnt,
+                part_gens: gens_sl,
+                refs_out: out_sl,
+                found_out: f_sl,
+            }) {
+                return Ok(nf as i32);
             }
             let mut fo = CTierPgOp {
                 rel,
@@ -715,7 +737,7 @@ pub(crate) unsafe fn sift_tier_time_slot(
                 };
                 sift_tier_pg_info(2, &mut op);
                 if !op.s0.is_null() && CStr::from_ptr(op.s0).to_bytes() == want {
-                    return s as c_int;
+                    return s as i32;
                 }
             }
         }

@@ -6,29 +6,29 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_table_f1::core_gscan_engine::{
-    ChainEndAction, F1LoadRegistry, F1XidFinalMemo, TombClaimAction, apply_freeze_groups,
-    build_gscan_src_map, eval_chain_end_step, eval_tomb_claim, gscan_win_bounds, load_row_tid,
-    reader_pick_min_sb_part,
+    ChainEndAction, EvalTombClaimArgs, F1LoadRegistry, F1XidFinalMemo, TombClaimAction,
+    apply_freeze_groups, build_gscan_src_map, eval_chain_end_step, eval_tomb_claim,
+    gscan_win_bounds, load_row_tid, reader_pick_min_sb_part,
 };
 sift_pg_base::pg_backend_local! {
     static F1_LOADS: RefCell<F1LoadRegistry> = RefCell::new(F1LoadRegistry::default());
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF1TombClaimEvalArgs<'a0, 'a1, 'a2> {
+    pub(crate) del_state: c_int,
+    pub(crate) del_xid: u32,
+    pub(crate) del_cid: u32,
+    pub(crate) del_succ: u64,
+    pub(crate) lockxid: u32,
+    pub(crate) cid: u32,
+    pub(crate) wait: bool,
+    pub(crate) wait_policy: c_int,
+    pub(crate) locking: bool,
+    pub(crate) tm_out: &'a0 mut c_int,
+    pub(crate) succ_out: &'a1 mut u64,
+    pub(crate) wx_out: &'a2 mut u32,
+}
 pub(crate) fn sift_rs_f1_tomb_claim_eval(
-    del_state: c_int,
-    del_xid: u32,
-    del_cid: u32,
-    del_succ: u64,
-    lockxid: u32,
-    cid: u32,
-    wait: bool,
-    wait_policy: c_int,
-    locking: bool,
-    tm_out: &mut c_int,
-    succ_out: &mut u64,
-    wx_out: &mut u32,
-) -> c_int {
-    match eval_tomb_claim(
+    SiftRsF1TombClaimEvalArgs {
         del_state,
         del_xid,
         del_cid,
@@ -38,7 +38,22 @@ pub(crate) fn sift_rs_f1_tomb_claim_eval(
         wait,
         wait_policy,
         locking,
-    ) {
+        tm_out,
+        succ_out,
+        wx_out,
+    }: SiftRsF1TombClaimEvalArgs<'_, '_, '_>,
+) -> c_int {
+    match eval_tomb_claim(EvalTombClaimArgs {
+        del_state,
+        del_xid,
+        del_cid,
+        del_succ,
+        lockxid,
+        cid,
+        wait,
+        wait_policy,
+        locking,
+    }) {
         TombClaimAction::Acquired => 0,
         TombClaimAction::ReturnTm(tm) => {
             *tm_out = tm;
@@ -56,15 +71,27 @@ pub(crate) fn sift_rs_f1_tomb_claim_eval(
         TombClaimAction::InvariantSelfDeleted => 5,
     }
 }
+pub(crate) struct SiftRsF1ChainEndStepArgs<'a0> {
+    pub(crate) del_state: c_int,
+    pub(crate) del_hot: bool,
+    pub(crate) del_xid: u32,
+    pub(crate) del_cid: u32,
+    pub(crate) del_succ: u64,
+    pub(crate) next_key_out: &'a0 mut u64,
+    pub(crate) xmax_out: *mut u32,
+    pub(crate) cmax_out: *mut u32,
+}
 pub(crate) unsafe fn sift_rs_f1_chain_end_step(
-    del_state: c_int,
-    del_hot: bool,
-    del_xid: u32,
-    del_cid: u32,
-    del_succ: u64,
-    next_key_out: &mut u64,
-    xmax_out: *mut u32,
-    cmax_out: *mut u32,
+    SiftRsF1ChainEndStepArgs {
+        del_state,
+        del_hot,
+        del_xid,
+        del_cid,
+        del_succ,
+        next_key_out,
+        xmax_out,
+        cmax_out,
+    }: SiftRsF1ChainEndStepArgs<'_>,
 ) -> bool {
     unsafe {
         match eval_chain_end_step(del_state, del_hot, del_xid, del_cid, del_succ) {
@@ -114,7 +141,7 @@ pub(crate) fn sift_rs_f1_gscan_src_map(
 pub(crate) fn sift_rs_f1_reader_pick_part(have: &[bool], sbs: &[u32], nparts: c_int) -> c_int {
     let _n = nparts.max(0) as usize;
     let (hs, ss) = (have, sbs);
-    reader_pick_min_sb_part(hs, ss).map_or(-1, |k| k as c_int)
+    reader_pick_min_sb_part(hs, ss).map_or(-1, |k| k as i32)
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -200,7 +227,7 @@ pub(crate) unsafe fn sift_rs_f1_load_reg_snap(
     for (d, p) in out.iter_mut().zip(&list[..n]) {
         *d = *p as *mut c_void;
     }
-    n as c_int
+    n as i32
 }
 pub(crate) fn sift_rs_f1_load_row_tid(
     first_vb: u64,

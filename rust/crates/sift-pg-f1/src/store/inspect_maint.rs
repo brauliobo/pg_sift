@@ -229,7 +229,7 @@ pub(crate) unsafe fn insp_maint_tbl_rs(
         if la.b1 {
             let mut ma = pg_leaf!(StoreCatalog; n0: 11, p0: rel, p1: ptr::from_mut(&mut t), b0: false, b1: true);
             let st = ma.call(err);
-            UnlockRelationOid(relid, PG_SHARE_UPDATE_EXCLUSIVE_LOCK as c_int);
+            UnlockRelationOid(relid, PG_SHARE_UPDATE_EXCLUSIVE_LOCK as i32);
             sift_pg_base::try_status!(st);
         } else {
             t.busy = true;

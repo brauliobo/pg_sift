@@ -406,7 +406,7 @@ pub unsafe fn sift_rs_col_delta_stage_by_part(
             );
             ia.cmp(&ib).then_with(|| a.cmp(&b))
         });
-        *nlive = live as c_int;
+        *nlive = live as i32;
         *out_ord = ord;
         Ok(())
     }

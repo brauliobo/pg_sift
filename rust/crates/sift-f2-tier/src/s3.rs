@@ -68,16 +68,9 @@ impl S3Config {
 
 /// Pure-Rust S3/R2 SigV4 request builder (`s3_prepare` in `s3.c`).
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
-pub struct S3RequestBuilder {
-    cfg: S3Config,
-}
+pub struct S3RequestBuilder;
 
 impl S3RequestBuilder {
-    pub fn new(cfg: S3Config) -> Self {
-        Self { cfg }
-    }
-
     /// Formats a UNIX timestamp (seconds) as `YYYYMMDDTHHMMSSZ` (pure integer UTC).
     pub(crate) fn format_amz_date(unix_secs: u64) -> String {
         let days = (unix_secs / 86_400) as i64;
@@ -116,20 +109,29 @@ pub const fn retryable_http_status(status: u16) -> bool {
     matches!(status, 408 | 429 | 500 | 502 | 503 | 504)
 }
 
+#[derive(Debug, Default)]
+pub struct ValidateRangeFieldsArgs<'a> {
+    pub status: i64,
+    pub has_content_range: bool,
+    pub bad_content_range: bool,
+    pub cr_start: u64,
+    pub cr_end: u64,
+    pub content_length: u64,
+    pub received: u64,
+    pub key: &'a str,
+    pub off: u64,
+    pub len: u64,
+}
+
 /// Validates parsed S3 Range GET HTTP response fields (`validate_range_response` in `s3.c`).
-#[allow(clippy::too_many_arguments)]
-pub fn validate_range_fields(
-    status: i64,
-    has_content_range: bool,
-    bad_content_range: bool,
-    cr_start: u64,
-    cr_end: u64,
-    content_length: u64,
-    received: u64,
-    key: &str,
-    off: u64,
-    len: u64,
-) -> TierResult<()> {
+pub fn validate_range_fields(args: ValidateRangeFieldsArgs<'_>) -> TierResult<()> {
+    let status = args.status;
+    let cr_start = args.cr_start;
+    let cr_end = args.cr_end;
+    let content_length = args.content_length;
+    let key = args.key;
+    let off = args.off;
+    let len = args.len;
     if status == 416 {
         return Err(TierError::corrupt(format!(
             "object {key} ends before byte {off}"
@@ -146,7 +148,7 @@ pub fn validate_range_fields(
             format!("the GET of object {key}: the store answered HTTP {status}"),
         ));
     }
-    if bad_content_range || !has_content_range {
+    if args.bad_content_range || !args.has_content_range {
         return Err(TierError::corrupt(format!(
             "the GET of object {key}: missing or invalid Content-Range header"
         )));
@@ -162,10 +164,10 @@ pub fn validate_range_fields(
             "the GET of object {key}: Content-Length {content_length} does not match requested {len}"
         )));
     }
-    if received != len {
+    if args.received != len {
         return Err(TierError::corrupt(format!(
             "object {key} ends before byte {}",
-            off + received
+            off + args.received
         )));
     }
     Ok(())

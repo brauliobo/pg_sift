@@ -1,5 +1,3 @@
-#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
-
 use core::sync::atomic::{AtomicUsize, Ordering};
 use sift_abi::hash::fmix64;
 

@@ -555,15 +555,28 @@ pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
         flag
     }
 }
+#[derive(Debug)]
+pub struct SiftRsSkipBuildArgs {
+    pub rows: *const c_void,
+    pub gstart: *const c_int,
+    pub ng_in: c_int,
+    pub dicts: *const *const CDictEnc,
+    pub promos: *const CColPromo,
+    pub aux: *const c_void,
+    pub out: *mut CPartBuf,
+    pub built_out: *mut bool,
+}
 pub unsafe fn sift_rs_skip_build(
-    rows: *const c_void,
-    gstart: *const c_int,
-    ng_in: c_int,
-    dicts: *const *const CDictEnc,
-    promos: *const CColPromo,
-    aux: *const c_void,
-    out: *mut CPartBuf,
-    built_out: *mut bool,
+    SiftRsSkipBuildArgs {
+        rows,
+        gstart,
+        ng_in,
+        dicts,
+        promos,
+        aux,
+        out,
+        built_out,
+    }: SiftRsSkipBuildArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *built_out = false;

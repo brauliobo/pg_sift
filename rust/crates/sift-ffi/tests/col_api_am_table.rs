@@ -2,6 +2,7 @@
 
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
@@ -33,7 +34,8 @@ use sift_pg_table::row::cost_opts::{
 };
 use sift_pg_table::row::state::{
     PG_TM_DELETED, PG_TM_OK, PG_TM_SELF_MODIFIED, PG_TM_UPDATED, SiftRowStateC,
-    sift_rs_row_state_judge, sift_rs_row_sysattr_finalize,
+    SiftRsRowStateJudgeArgs, SiftRsRowSysattrFinalizeArgs, sift_rs_row_state_judge,
+    sift_rs_row_sysattr_finalize,
 };
 
 #[unsafe(no_mangle)]
@@ -177,7 +179,7 @@ pub unsafe extern "C" fn sift_host_stringinfo_append(
 fn ident_schema_and_arr_img_roundtrip() {
     let input = c"  \"Order Date\" , price ";
     let mut p = input.as_ptr();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: valid C strings and writable `eb`.
     let tok = unsafe { sift_rs_ident_take(&mut p, c",".as_ptr(), &mut eb) };
     assert!(!tok.is_null());
@@ -236,9 +238,9 @@ fn ident_schema_and_arr_img_roundtrip() {
     img.extend_from_slice(&10i32.to_le_bytes());
     img.extend_from_slice(&20i32.to_le_bytes());
 
-    let mut arr = core::mem::MaybeUninit::<SiftArrImg>::zeroed();
+    let mut arr: SiftArrImg = FromZeros::new_zeroed();
     // SAFETY: `img` is valid int4[] image.
-    assert!(unsafe { sift_arr_img_open(arr.as_mut_ptr(), 2, img.as_ptr(), img.len() as u32) });
+    assert!(unsafe { sift_arr_img_open(&raw mut arr, 2, img.as_ptr(), img.len() as u32) });
     // SAFETY: initialized above.
     let mut arr = unsafe { arr.assume_init() };
     let mut v = 0i64;
@@ -291,9 +293,19 @@ fn table_cost_options_and_row_state_verdicts() {
     // SAFETY: valid stack pointers.
     {
         assert_eq!(
-            sift_rs_row_state_judge(
-                &rs, 1, 100, false, false, true, false, false, &mut ox, &mut oc, &mut ot
-            ),
+            sift_rs_row_state_judge(SiftRsRowStateJudgeArgs {
+                rs: &rs,
+                cid: 1,
+                tid: 100,
+                xmin_is_cur: false,
+                xmin_in_prog: false,
+                xmin_committed: true,
+                xmax_is_cur: false,
+                xmax_in_prog: false,
+                out_xmax: &mut ox,
+                out_cmax: &mut oc,
+                out_ctid: &mut ot
+            }),
             PG_TM_OK
         );
         rs.xmax = 12;
@@ -301,23 +313,53 @@ fn table_cost_options_and_row_state_verdicts() {
         rs.has_succ = true;
         rs.succ = 200;
         assert_eq!(
-            sift_rs_row_state_judge(
-                &rs, 1, 100, false, false, true, false, false, &mut ox, &mut oc, &mut ot
-            ),
+            sift_rs_row_state_judge(SiftRsRowStateJudgeArgs {
+                rs: &rs,
+                cid: 1,
+                tid: 100,
+                xmin_is_cur: false,
+                xmin_in_prog: false,
+                xmin_committed: true,
+                xmax_is_cur: false,
+                xmax_in_prog: false,
+                out_xmax: &mut ox,
+                out_cmax: &mut oc,
+                out_ctid: &mut ot
+            }),
             PG_TM_UPDATED
         );
         assert_eq!(ot, 200);
         assert_eq!(
-            sift_rs_row_state_judge(
-                &rs, 2, 100, false, false, true, true, false, &mut ox, &mut oc, &mut ot
-            ),
+            sift_rs_row_state_judge(SiftRsRowStateJudgeArgs {
+                rs: &rs,
+                cid: 2,
+                tid: 100,
+                xmin_is_cur: false,
+                xmin_in_prog: false,
+                xmin_committed: true,
+                xmax_is_cur: true,
+                xmax_in_prog: false,
+                out_xmax: &mut ox,
+                out_cmax: &mut oc,
+                out_ctid: &mut ot
+            }),
             PG_TM_SELF_MODIFIED
         );
         rs.found = false;
         assert_eq!(
-            sift_rs_row_state_judge(
-                &rs, 1, 100, false, false, false, false, false, &mut ox, &mut oc, &mut ot
-            ),
+            sift_rs_row_state_judge(SiftRsRowStateJudgeArgs {
+                rs: &rs,
+                cid: 1,
+                tid: 100,
+                xmin_is_cur: false,
+                xmin_in_prog: false,
+                xmin_committed: false,
+                xmax_is_cur: false,
+                xmax_in_prog: false,
+                out_xmax: &mut ox,
+                out_cmax: &mut oc,
+                out_ctid: &mut ot
+            }),
             PG_TM_DELETED
         );
         let mut sys = SiftRowStateC {
@@ -330,7 +372,16 @@ fn table_cost_options_and_row_state_verdicts() {
             succ: 0,
             part_id: 1,
         };
-        sift_rs_row_sysattr_finalize(&mut sys, 0, true, 15, 2, true, 16, 1);
+        sift_rs_row_sysattr_finalize(SiftRsRowSysattrFinalizeArgs {
+            s: &mut sys,
+            held_locker: 0,
+            seen_found: true,
+            seen_xid: 15,
+            seen_cid: 2,
+            newest_found: true,
+            newest_xid: 16,
+            newest_cid: 1,
+        });
         assert_eq!(sys.xmin, 15);
         assert_eq!(sys.xmax, 16);
     }
@@ -425,9 +476,9 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     let mut set_blob: Vec<u8> = Vec::new();
     // SAFETY: valid keys and Vec-as-StringInfo.
     assert!(unsafe { sift_cset_build(skeys.as_ptr(), 4, 32, (&raw mut set_blob).cast()) });
-    let mut cset = core::mem::MaybeUninit::<SiftCSetC>::zeroed();
+    let mut cset: SiftCSetC = FromZeros::new_zeroed();
     // SAFETY: valid blob.
-    assert!(unsafe { sift_cset_open(set_blob.as_ptr(), set_blob.len() as u32, cset.as_mut_ptr()) });
+    assert!(unsafe { sift_cset_open(set_blob.as_ptr(), set_blob.len() as u32, &raw mut cset) });
     // SAFETY: initialized above.
     let cset = unsafe { cset.assume_init() };
     // SAFETY: opened `cset`.
@@ -445,7 +496,7 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     unsafe {
         let d = sift_cdict_create(ptr::null_mut());
         assert!(!d.is_null());
-        let mut eb = SiftErrBuf::zeroed();
+        let mut eb = SiftErrBuf::default();
         let c0 = sift_rs_cdict_intern(d, c"alpha".as_ptr(), 5, &mut eb);
         let c1 = sift_rs_cdict_intern(d, c"beta".as_ptr(), 4, &mut eb);
         let c0b = sift_rs_cdict_intern(d, c"alpha".as_ptr(), 5, &mut eb);
@@ -503,7 +554,7 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
         },
     ];
     let mut order = [0i32; 2];
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: valid slices and outputs.
     unsafe {
         assert_eq!(

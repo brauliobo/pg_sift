@@ -1,9 +1,10 @@
-use crate::hooks::{sift_gather_width, sift_vec_gather};
 use crate::hooks::{
-    sift_rs_un_emit_arith_pairs, sift_rs_un_emit_chunk, sift_rs_un_emit_chunk_batched,
-    sift_rs_un_pair_buf_drop, sift_rs_un_pair_buf_flush, sift_rs_un_pair_buf_new,
-    sift_rs_un_pair_buf_push, sift_rs_un_prep_cells_sel,
+    SiftRsUnEmitArithPairsArgs, SiftRsUnEmitChunkArgs, SiftRsUnEmitChunkBatchedArgs,
+    SiftRsUnPairBufPushArgs, sift_rs_un_emit_arith_pairs, sift_rs_un_emit_chunk,
+    sift_rs_un_emit_chunk_batched, sift_rs_un_pair_buf_drop, sift_rs_un_pair_buf_flush,
+    sift_rs_un_pair_buf_new, sift_rs_un_pair_buf_push, sift_rs_un_prep_cells_sel,
 };
+use crate::hooks::{sift_gather_width, sift_vec_gather};
 use crate::hooks::{
     sift_rs_un_gather_pair_tail, sift_rs_un_gather_pair_vecs, sift_rs_un_late_pair_derive_on,
 };
@@ -35,7 +36,6 @@ use sift_pg_agg_abi::exec_unnest_plan::CSiftUnEmit;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Result<(), SiftError> {
     unsafe {
         let d = &(*em.spec).derive[k as usize];
@@ -46,17 +46,20 @@ pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Resu
         for c in 0..ar.nin as usize {
             in_vecs[c] = (*em.out.add(ar.r#in[c] as usize)).cast_const();
         }
-        host_result!(sift_rs_un_emit_arith_pairs(
-            m,
-            (*em.obs).mask.as_ptr(),
-            opt_slice(d.cval.as_ptr(), 4),
-            kconst,
-            ar.nin,
-            opt_slice(in_vecs.as_ptr(), ar.nin.max(0) as usize),
-            opt_slice(ar.f64.as_ptr(), ar.nin.max(0) as usize),
-            (*em.out_data.add(slot)).cast(),
-            *em.out_valid.add(slot)
-        ))?;
+        sift_pg_base::guard::call_host(|__err| {
+            sift_rs_un_emit_arith_pairs(SiftRsUnEmitArithPairsArgs {
+                m,
+                obs_mask: (*em.obs).mask.as_ptr(),
+                cval: opt_slice(d.cval.as_ptr(), 4),
+                kconst,
+                nin: ar.nin,
+                in_vecs: opt_slice(in_vecs.as_ptr(), ar.nin.max(0) as usize),
+                in_f64: opt_slice(ar.f64.as_ptr(), ar.nin.max(0) as usize),
+                out_data: (*em.out_data.add(slot)).cast(),
+                out_valid: *em.out_valid.add(slot),
+                err: __err,
+            })
+        })?;
         *em.outv.add(slot) = sift_vec_dense(
             *em.out_data.add(slot),
             *em.out_valid.add(slot),
@@ -349,7 +352,7 @@ unsafe fn emit_late_pair_inner(
         let mut read = [ptr::null_mut::<c_void>(); SIFT_AGG_MAX_COLS + 1];
         let mut on = [false; SIFT_AGG_MAX_DERIVE];
         let mut off = vec![false; pipe.njoined.max(1) as usize];
-        let mut g = CSiftAggPipeGate::zeroed();
+        let mut g = CSiftAggPipeGate::zero();
         g.joined_off = off.as_ptr();
         g.derive_on = on.as_ptr();
         sift_rs_un_late_pair_derive_on(
@@ -449,20 +452,20 @@ pub unsafe extern "C" fn sift_un_emit_chunk(
             late,
         };
         sift_pg_base::guard::host_out(0u32, |output, eb| {
-            sift_rs_un_emit_chunk(
+            sift_rs_un_emit_chunk(SiftRsUnEmitChunkArgs {
                 nel,
                 row,
-                SIFT_UN_BATCH as u32,
+                batch_cap: SIFT_UN_BATCH as u32,
                 keep,
-                late.cast(),
-                (*em).pidx,
-                (*em).eidx,
-                (&raw mut ctx).cast(),
-                un_chunk_flush_cb,
-                un_chunk_late_cb,
-                output,
-                eb,
-            )
+                late: late.cast(),
+                pidx: (*em).pidx,
+                eidx: (*em).eidx,
+                ctx: (&raw mut ctx).cast(),
+                flush_fn: un_chunk_flush_cb,
+                late_fn: un_chunk_late_cb,
+                count_out: output,
+                err: eb,
+            })
         })
     })
 }
@@ -644,15 +647,18 @@ pub unsafe extern "C" fn sift_un_pair_buf_push(
             row,
             late: ptr::null(),
         };
-        host_result!(sift_rs_un_pair_buf_push(
-            (*buf).rs,
-            ev,
-            row,
-            k,
-            (&raw mut ctx).cast(),
-            pair_buf_flush_cb,
-            pair_buf_copy_cb
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            sift_rs_un_pair_buf_push(SiftRsUnPairBufPushArgs {
+                p: (*buf).rs,
+                ev,
+                row,
+                k,
+                cb_ctx: (&raw mut ctx).cast(),
+                flush_fn: pair_buf_flush_cb,
+                copy_fn: pair_buf_copy_cb,
+                err: __err,
+            })
+        })
     });
 }
 pub unsafe extern "C" fn sift_un_emit_chunk_batched(
@@ -676,20 +682,20 @@ pub unsafe extern "C" fn sift_un_emit_chunk_batched(
             late,
         };
         sift_pg_base::guard::host_out(0u32, |output, eb| {
-            sift_rs_un_emit_chunk_batched(
-                (*buf).rs,
+            sift_rs_un_emit_chunk_batched(SiftRsUnEmitChunkBatchedArgs {
+                p: (*buf).rs,
                 ev,
                 keep,
                 nel,
                 row,
-                late.cast(),
-                (&raw mut ctx).cast(),
-                pair_buf_flush_cb,
-                pair_buf_copy_cb,
-                pair_buf_late_cb,
-                output,
-                eb,
-            )
+                late: late.cast(),
+                cb_ctx: (&raw mut ctx).cast(),
+                flush_fn: pair_buf_flush_cb,
+                copy_fn: pair_buf_copy_cb,
+                late_fn: pair_buf_late_cb,
+                count_out: output,
+                err: eb,
+            })
         })
     })
 }

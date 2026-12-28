@@ -1,8 +1,8 @@
 use crate::f2::preagg::derived_host_plan::shims::sift_bsort_put_raw;
 use crate::f2::preagg::derived_plan_api::sched_exec::sift_bsort_next_raw;
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::spool::sift_spool_write;
 pub use sift_pg_f2_storage::host::{host_try_unit, try_thunk};
 pub(crate) unsafe extern "C" fn sift_derived_rec_get_try(
@@ -13,8 +13,10 @@ pub(crate) unsafe extern "C" fn sift_derived_rec_get_try(
 ) -> SiftStatus {
     unsafe {
         host_try_unit(&mut *err, || {
-            let mut tmp = MaybeUninit::<crate::preagg::derived::abi::SiftDerivedRecord>::zeroed()
-                .assume_init();
+            let mut tmp = core::mem::MaybeUninit::new(
+                <crate::preagg::derived::abi::SiftDerivedRecord as FromZeros>::new_zeroed(),
+            )
+            .assume_init();
             super::derived_ledger_api::sift_derived_get(arg.cast(), idx, &mut tmp);
             core::ptr::copy_nonoverlapping(
                 (&raw const tmp).cast::<u8>(),

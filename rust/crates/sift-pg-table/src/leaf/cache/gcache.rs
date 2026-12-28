@@ -1,5 +1,6 @@
 use crate::host::{sift_f2_gbuf_track_xact, sift_f2_gbuf_untrack_xact};
 use crate::leaf::cache::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn cc_cd_create_try(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
@@ -17,7 +18,7 @@ pub unsafe fn cc_cd_create_try(
         let t = &*tv.cast::<CSiftPartTailView>();
         let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&t.col_delta).cast());
         let raw = Box::into_raw(Box::new(ColDeltaLogRs {
-            watch: zeroed(),
+            watch: FromZeros::new_zeroed(),
             n: 0,
             ix_rs: ptr::null_mut(),
             headers: Vec::new(),
@@ -31,24 +32,24 @@ pub unsafe fn cc_cd_create_try(
         };
         let reader = sift_col_delta_disk_reader(&mut dr);
         let old = sift_r3_mcxt_switch(cx);
-        let mut r: CSiftColDeltaWatchRead = zeroed();
+        let mut r: CSiftColDeltaWatchRead = FromZeros::new_zeroed();
         let mut ok = false;
-        let run_res = sift_rs_watch_read_run(
-            e.manifest_blk,
-            e.manifest_gen,
-            partentry_disk_tail_blk(e),
-            ptr::from_ref(&a),
-            t.cd_entries.cast(),
-            &(*raw).watch,
-            ptr::null(),
-            ptr::from_ref(&reader),
-            sift_pg_cd_watch_read_page_try,
-            sift_pg_cd_watch_visit_try,
-            cc_cd_idx_pg_cb as *mut c_void,
-            raw.cast(),
-            &mut r,
-            &mut ok,
-        );
+        let run_res = sift_rs_watch_read_run(SiftRsWatchReadRunArgs {
+            manifest_blk: e.manifest_blk,
+            manifest_gen: e.manifest_gen,
+            tail_blk: partentry_disk_tail_blk(e),
+            anchor: ptr::from_ref(&a),
+            entries: t.cd_entries.cast(),
+            w: &(*raw).watch,
+            prune: ptr::null(),
+            reader: ptr::from_ref(&reader),
+            read_page_try: sift_pg_cd_watch_read_page_try,
+            visit_try: sift_pg_cd_watch_visit_try,
+            visit_fn: cc_cd_idx_pg_cb as *mut c_void,
+            visit_arg: raw.cast(),
+            r: &mut r,
+            ok_out: &mut ok,
+        });
         sift_r3_mcxt_switch(old);
         if let Some(err_cb) = (*raw).err.take() {
             drop(Box::from_raw(raw));
@@ -459,16 +460,30 @@ pub unsafe fn gc_f_key(
         true
     }
 }
+#[derive(Debug)]
+pub struct GcFInflateTryArgs<'a0, 'a1, 'a2> {
+    pub gb: *const c_void,
+    pub kind: c_int,
+    pub col: u32,
+    pub fr: u32,
+    pub oo: *mut *mut u32,
+    pub bo: *mut *mut c_char,
+    pub ns: &'a0 mut u32,
+    pub fo: &'a1 mut *mut f64,
+    pub eb_out: &'a2 mut usize,
+}
 pub unsafe fn gc_f_inflate_try(
-    gb: *const c_void,
-    kind: c_int,
-    col: u32,
-    fr: u32,
-    oo: *mut *mut u32,
-    bo: *mut *mut c_char,
-    ns: &mut u32,
-    fo: &mut *mut f64,
-    eb_out: &mut usize,
+    GcFInflateTryArgs {
+        gb,
+        kind,
+        col,
+        fr,
+        oo,
+        bo,
+        ns,
+        fo,
+        eb_out,
+    }: GcFInflateTryArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let fcx = CACHE_CX.get().gc_f_cx;
@@ -478,7 +493,7 @@ pub unsafe fn gc_f_inflate_try(
         *ns = 0;
         *fo = ptr::null_mut();
         let res = (|| -> Result<(), SiftError> {
-            if kind == SIFT_CELL_F8 as c_int {
+            if kind == SIFT_CELL_F8 as i32 {
                 let mut eb = SiftErrBuf::default();
                 let ptr_f =
                     sift_host_alloc(fcx, ptr::null_mut(), SIFT_FRAME_ROWS * 8, 8, false, &mut eb);
@@ -487,12 +502,12 @@ pub unsafe fn gc_f_inflate_try(
                 }
                 *fo = ptr_f.cast();
                 let view = gb.byte_add(112).cast();
-                (sift_rs_granule_frame_f8(view, col as c_int, fr, ptr_f.cast()))?;
+                (sift_rs_granule_frame_f8(view, col as i32, fr, ptr_f.cast()))?;
                 *eb_out = 96 + SIFT_FRAME_ROWS * 8;
             } else {
                 let mut nstr = 0i32;
                 let view = gb.byte_add(112).cast();
-                (sift_rs_granule_frame_str(view, col as c_int, fr, oo, bo, &mut nstr))?;
+                (sift_rs_granule_frame_str(view, col as i32, fr, oo, bo, &mut nstr))?;
                 let n = nstr as u32;
                 let total_bytes = (*(*oo).add(n as usize)) as usize;
                 *ns = n;
@@ -576,15 +591,28 @@ pub unsafe fn gc_f_install_unkept_try(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct GcFCopyKeepTryArgs {
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub so: *const u32,
+    pub sb: *const c_char,
+    pub ns: u32,
+    pub sf: *const f64,
+    pub do_: *mut *mut u32,
+    pub db: *mut *mut c_char,
+    pub df: *mut *mut f64,
+}
 pub unsafe fn gc_f_copy_keep_try(
-    cx: *mut sift_abi::HostMemCtx,
-    so: *const u32,
-    sb: *const c_char,
-    ns: u32,
-    sf: *const f64,
-    do_: *mut *mut u32,
-    db: *mut *mut c_char,
-    df: *mut *mut f64,
+    GcFCopyKeepTryArgs {
+        cx,
+        so,
+        sb,
+        ns,
+        sf,
+        do_,
+        db,
+        df,
+    }: GcFCopyKeepTryArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !sf.is_null() {

@@ -307,7 +307,7 @@ pub(crate) fn tests_split(node: *mut c_void, other: *mut c_void) -> Result<*mut 
 pub(crate) fn outer_refs(node: PgPtr, other: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety_pred::outer_refs_node_impl(
         node.raw.cast(),
-        other as c_int,
+        other as i32,
     )?))
 }
 

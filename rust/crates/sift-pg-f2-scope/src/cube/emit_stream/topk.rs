@@ -155,17 +155,17 @@ pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
             );
         }
         let (mut d, mut hi) = (SiftScopeL1NodeC::default(), 0u32);
-        crate::try_status!(sift_rs_f2a_emit_l1_node(
-            s.out,
-            s.l1_start,
-            s.nnodes,
-            s.nkeys,
+        crate::try_status!(sift_rs_f2a_emit_l1_node(SiftRsF2aEmitL1NodeArgs {
+            out: s.out,
+            l1_start: s.l1_start,
+            node_id: s.nnodes,
+            key_ord: s.nkeys,
             nr,
-            &mut d,
-            &mut hi,
-            &mut s.l1_off64,
-            err,
-        ));
+            out_desc: &mut d,
+            out_hi: &mut hi,
+            l1_off64: &mut s.l1_off64,
+            err
+        }));
         crate::try_status!(sift_rs_f2a_emit_stream_stitch_l1_desc(
             st, &d, hi, s.l1_off64, err
         ));
@@ -270,18 +270,18 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
         };
         if s.has_time {
             let mut ny = 0u32;
-            let mut res = sift_rs_f2a_emit_years_key(
+            let mut res = sift_rs_f2a_emit_years_key(SiftRsF2aEmitYearsKeyArgs {
                 key_ord,
-                rec,
-                ptr::from_mut(&mut s.year_wr),
-                0,
-                &mut s.tmp_years,
-                &mut ny,
-                &mut s.cap_tmp_years,
-                s.mcxt,
-                s.opt,
+                r: rec,
+                out: ptr::from_mut(&mut s.year_wr),
+                base: 0,
+                cells: &mut s.tmp_years,
+                nc: &mut ny,
+                cap: &mut s.cap_tmp_years,
+                dir_mcxt: s.mcxt,
+                opt: s.opt,
                 err,
-            );
+            });
             if res.is_ok() {
                 res = append_desc(
                     &mut s.year_desc_pool,
@@ -300,9 +300,11 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
                     0,
                     &mut s.tmp_days,
                     &mut nd,
-                    &mut s.cap_tmp_days,
-                    s.mcxt,
-                    err,
+                    SiftRsF2aEmitDayblocksKeyArgs {
+                        cap: &mut s.cap_tmp_days,
+                        dir_mcxt: s.mcxt,
+                        err,
+                    },
                 );
             }
             if res.is_ok() {
@@ -318,27 +320,27 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
         }
         if s.has_excl {
             let (mut nk, mut ny, mut nm, mut ndb) = (0u32, 0u32, 0u32, 0u32);
-            crate::try_status!(sift_rs_f2a_emit_excl_key(
+            crate::try_status!(sift_rs_f2a_emit_excl_key(SiftRsF2aEmitExclKeyArgs {
                 key_ord,
-                rec,
-                ptr::from_mut(&mut s.excl_wr),
-                0,
-                &mut s.tmp_ekeys,
-                &mut nk,
-                &mut s.cap_tmp_ekeys,
-                &mut s.tmp_eyears,
-                &mut ny,
-                &mut s.cap_tmp_eyears,
-                &mut s.tmp_emonths,
-                &mut nm,
-                &mut s.cap_tmp_emonths,
-                &mut s.tmp_edbs,
-                &mut ndb,
-                &mut s.cap_tmp_edbs,
-                s.mcxt,
-                s.opt,
-                err,
-            ));
+                r: rec,
+                out: ptr::from_mut(&mut s.excl_wr),
+                base: 0,
+                keys: &mut s.tmp_ekeys,
+                nk: &mut nk,
+                ck: &mut s.cap_tmp_ekeys,
+                years: &mut s.tmp_eyears,
+                ny: &mut ny,
+                cy: &mut s.cap_tmp_eyears,
+                months: &mut s.tmp_emonths,
+                nm: &mut nm,
+                cm: &mut s.cap_tmp_emonths,
+                dbs: &mut s.tmp_edbs,
+                ndb: &mut ndb,
+                cdb: &mut s.cap_tmp_edbs,
+                dir_mcxt: s.mcxt,
+                opt: s.opt,
+                err
+            }));
             for i in 0..nk {
                 (*s.tmp_ekeys.add(i as usize)).year_dir_off += s.nexcl_years;
                 (*s.tmp_ekeys.add(i as usize)).month_dir_off += s.nexcl_months;

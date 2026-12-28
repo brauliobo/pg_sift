@@ -7,7 +7,10 @@ use crate::first::exec::{
     sift_rs_agg_first_offer,
 };
 use crate::group::abi::{CAggSet, CSiftAggGroup};
-use crate::group::cells::{sift_rs_cells_dist_update, sift_rs_cells_update};
+use crate::group::cells::{
+    SiftRsCellsDistUpdateArgs, SiftRsCellsUpdateArgs, sift_rs_cells_dist_update,
+    sift_rs_cells_update,
+};
 use crate::group::dist::sift_rs_group_dist_init;
 use crate::group::fast::{CSiftWideBatch, str_batch_upsert, wide_batch_init};
 use crate::group::rec::{CSiftAggAccIn, CSiftAggStrIn};
@@ -20,15 +23,19 @@ use crate::leaf::grp_compact::{
     sift_rs_group_compact_next, sift_rs_group_gid_fold_slice_run,
 };
 use crate::leaf::grp_rec_out::{
-    sift_rs_group_agg_datum, sift_rs_group_bulk_any, sift_rs_group_bulk_next,
-    sift_rs_group_bulk_settle, sift_rs_group_fold_rec, sift_rs_group_ht_any,
-    sift_rs_group_key_datums, sift_rs_group_raise_overflow, sift_rs_group_tlht_next,
+    SiftRsGroupKeyDatumsArgs, sift_rs_group_agg_datum, sift_rs_group_bulk_any,
+    sift_rs_group_bulk_next, sift_rs_group_bulk_settle, sift_rs_group_fold_rec,
+    sift_rs_group_ht_any, sift_rs_group_key_datums, sift_rs_group_raise_overflow,
+    sift_rs_group_tlht_next,
 };
 use crate::pipe::stream_step::{
-    CSiftStreamBatch, CSiftStreamExec, CSiftStreamGroup, CSiftStreamRow, sift_rs_stream_add_source,
-    sift_rs_stream_init, sift_rs_stream_step,
+    CSiftStreamBatch, CSiftStreamExec, CSiftStreamGroup, CSiftStreamRow, SiftRsStreamInitArgs,
+    sift_rs_stream_add_source, sift_rs_stream_init, sift_rs_stream_step,
 };
-use crate::scan::vet::{CSiftAggVet, sift_rs_agg_tid_mask, sift_rs_agg_vet_mask};
+use crate::scan::vet::{
+    CSiftAggVet, SiftRsAggTidMaskArgs, SiftRsAggVetMaskArgs, sift_rs_agg_tid_mask,
+    sift_rs_agg_vet_mask,
+};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::topn::rows::{
     CSiftAggRows, sift_rs_agg_rows_finish, sift_rs_agg_rows_new, sift_rs_agg_rows_next,
@@ -41,7 +48,7 @@ use crate::topn::topk_run::{
 use crate::two::fold::{TwoFold, sift_rs_two_fold_finish, sift_rs_two_fold_outer_spec};
 use crate::two::hash::{CTwoHash, sift_rs_two_hash_next, sift_rs_two_hash_probe};
 use crate::win::stream_abi::{CSiftWindowExec, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
-use crate::win::stream_step::{sift_rs_window_create, sift_rs_window_step};
+use crate::win::stream_step::{SiftRsWindowCreateArgs, sift_rs_window_create, sift_rs_window_step};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -79,18 +86,18 @@ pub unsafe extern "C" fn sift_agg_group_merge_cells(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_cells_update(
+            sift_rs_cells_update(SiftRsCellsUpdateArgs {
                 g,
-                ptr::null(),
-                n,
-                true,
-                kv,
-                ptr::null(),
+                bs_in: ptr::null(),
+                all_n: n,
+                use_all_rows: true,
+                keyvec: kv,
+                argvec: ptr::null(),
                 acc,
-                0,
-                ptr::null(),
-                eb,
-            )
+                eval_fclause_mask: 0,
+                agg_mode: ptr::null(),
+                err: eb,
+            })
         });
     }
 }
@@ -105,7 +112,18 @@ pub unsafe extern "C" fn sift_agg_group_update_cells(
     let fm = if av.is_null() { 0 } else { u64::MAX };
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_cells_update(g, bs, 0, false, kv, av, acc, fm, ptr::null(), eb)
+            sift_rs_cells_update(SiftRsCellsUpdateArgs {
+                g,
+                bs_in: bs,
+                all_n: 0,
+                use_all_rows: false,
+                keyvec: kv,
+                argvec: av,
+                acc,
+                eval_fclause_mask: fm,
+                agg_mode: ptr::null(),
+                err: eb,
+            })
         });
     }
 }
@@ -119,7 +137,20 @@ pub unsafe extern "C" fn sift_agg_group_update_cells_prov(
     am: *const u8,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_rs_cells_update(g, bs, 0, false, kv, av, acc, fm, am, eb));
+        pg_global::call(|eb| {
+            sift_rs_cells_update(SiftRsCellsUpdateArgs {
+                g,
+                bs_in: bs,
+                all_n: 0,
+                use_all_rows: false,
+                keyvec: kv,
+                argvec: av,
+                acc,
+                eval_fclause_mask: fm,
+                agg_mode: am,
+                err: eb,
+            })
+        });
     }
 }
 pub unsafe extern "C" fn sift_agg_group_merge_dist(
@@ -131,19 +162,19 @@ pub unsafe extern "C" fn sift_agg_group_merge_dist(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_cells_dist_update(
+            sift_rs_cells_dist_update(SiftRsCellsDistUpdateArgs {
                 g,
-                &raw const agg,
-                1,
-                ptr::null(),
-                n,
-                true,
-                kv,
-                ptr::null(),
-                arg,
-                0,
-                eb,
-            )
+                aggs_ptr: &raw const agg,
+                naggs: 1,
+                bs_in: ptr::null(),
+                all_n: n,
+                use_all_rows: true,
+                keyvec: kv,
+                argvec_in: ptr::null(),
+                single_dist_arg: arg,
+                eval_fclause_mask: 0,
+                err: eb,
+            })
         });
     }
 }
@@ -156,23 +187,7 @@ pub unsafe extern "C" fn sift_agg_group_update_dist_cells(
     flt: bool,
 ) {
     let fm = if flt { u64::MAX } else { 0 };
-    unsafe {
-        pg_global::call(|eb| {
-            sift_rs_cells_dist_update(
-                g,
-                &raw const agg,
-                1,
-                bs,
-                0,
-                false,
-                kv,
-                av,
-                ptr::null_mut(),
-                fm,
-                eb,
-            )
-        });
-    }
+    unsafe { sift_agg_group_update_dist_cells_prov(g, agg, bs, kv, av, fm) }
 }
 pub unsafe extern "C" fn sift_agg_group_update_dist_cells_prov(
     g: *mut CSiftAggGroup,
@@ -184,19 +199,19 @@ pub unsafe extern "C" fn sift_agg_group_update_dist_cells_prov(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_cells_dist_update(
+            sift_rs_cells_dist_update(SiftRsCellsDistUpdateArgs {
                 g,
-                &raw const agg,
-                1,
-                bs,
-                0,
-                false,
-                kv,
-                av,
-                ptr::null_mut(),
-                fm,
-                eb,
-            )
+                aggs_ptr: &raw const agg,
+                naggs: 1,
+                bs_in: bs,
+                all_n: 0,
+                use_all_rows: false,
+                keyvec: kv,
+                argvec_in: av,
+                single_dist_arg: ptr::null_mut(),
+                eval_fclause_mask: fm,
+                err: eb,
+            })
         });
     }
 }
@@ -212,7 +227,19 @@ pub unsafe extern "C" fn sift_agg_group_update_dist_batch(
     let fm = if flt { u64::MAX } else { 0 };
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_cells_dist_update(g, aggs, na, bs, 0, false, kv, av, ptr::null_mut(), fm, eb)
+            sift_rs_cells_dist_update(SiftRsCellsDistUpdateArgs {
+                g,
+                aggs_ptr: aggs,
+                naggs: na,
+                bs_in: bs,
+                all_n: 0,
+                use_all_rows: false,
+                keyvec: kv,
+                argvec_in: av,
+                single_dist_arg: ptr::null_mut(),
+                eval_fclause_mask: fm,
+                err: eb,
+            })
         });
     }
 }
@@ -229,8 +256,8 @@ pub unsafe extern "C" fn sift_window_create(
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_window_create(
-                cx,
+            sift_rs_window_create(SiftRsWindowCreateArgs {
+                cxt: cx,
                 spec,
                 max_bytes,
                 next,
@@ -238,9 +265,9 @@ pub unsafe extern "C" fn sift_window_create(
                 src,
                 emit,
                 emit_arg,
-                &raw mut out,
-                eb,
-            )
+                out: &raw mut out,
+                err: eb,
+            })
         });
     }
     out
@@ -430,9 +457,19 @@ pub unsafe extern "C" fn sift_stream_init(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_stream_init(
-                se, nk, nv, descending, rows_mode, offset, limit, eg, er, arg, eb,
-            )
+            sift_rs_stream_init(SiftRsStreamInitArgs {
+                se,
+                nkeys: nk,
+                nvals: nv,
+                descending,
+                rows_mode,
+                offset,
+                limit,
+                emit_group: eg,
+                emit_row: er,
+                arg,
+                err: eb,
+            })
         });
     }
 }
@@ -462,7 +499,18 @@ pub unsafe extern "C" fn sift_agg_vet_mask(
 ) -> u16 {
     let mut active = 0u16;
     unsafe {
-        pg_global::call(|eb| sift_rs_agg_vet_mask(v, tid, off, why, n, bs, &raw mut active, eb));
+        pg_global::call(|eb| {
+            sift_rs_agg_vet_mask(SiftRsAggVetMaskArgs {
+                v,
+                tid,
+                off,
+                why,
+                n,
+                bs,
+                active_out: &raw mut active,
+                err: eb,
+            })
+        });
     }
     active
 }
@@ -477,7 +525,19 @@ pub unsafe extern "C" fn sift_agg_tid_mask(
 ) -> u16 {
     let mut active = 0u16;
     unsafe {
-        pg_global::call(|eb| sift_rs_agg_tid_mask(v, lo, hi, tid, off, n, bs, &raw mut active, eb));
+        pg_global::call(|eb| {
+            sift_rs_agg_tid_mask(SiftRsAggTidMaskArgs {
+                v,
+                lo,
+                hi,
+                tid,
+                off,
+                n,
+                bs,
+                active_out: &raw mut active,
+                err: eb,
+            })
+        });
     }
     active
 }
@@ -596,7 +656,18 @@ pub unsafe fn group_key_datums(
     want: u32,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_rs_group_key_datums(g, s, ht, &*sl, v, n, want, eb));
+        pg_global::call(|eb| {
+            sift_rs_group_key_datums(SiftRsGroupKeyDatumsArgs {
+                g,
+                set: s,
+                ht,
+                s: &*sl,
+                values: v,
+                isnull: n,
+                want,
+                err: eb,
+            })
+        });
     }
 }
 pub unsafe extern "C" fn group_ht_any(

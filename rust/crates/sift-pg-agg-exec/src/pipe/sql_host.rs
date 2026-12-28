@@ -619,7 +619,7 @@ pub fn stream_put_row(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 pub fn stream_wide_sum_datum(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         let v = sift_abi::ffi::CSiftI128 { lo: a.u1, hi: a.i0 };
-        let sc = a.i1 as c_int;
+        let sc = a.i1 as i32;
         a.u0 = c_try(|| crate::host::sift_agg_numeric_from_i128(v, sc))? as u64;
         Ok(())
     }
@@ -641,7 +641,7 @@ pub fn stream_scaled_sum_datum(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 lo: a.i0 as u64,
                 hi: if a.i0 < 0 { -1 } else { 0 },
             };
-            let sc = a.i1 as c_int;
+            let sc = a.i1 as i32;
             a.u0 = c_try(|| crate::host::sift_agg_numeric_from_i128(v, sc))? as u64;
             Ok(())
         }

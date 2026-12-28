@@ -28,6 +28,7 @@ pub struct CSegReadPlan {
     pub depth: i32,
     pub inputs: usize,
 }
+sift_pg_base::from_zeros!(CSegReadPlan);
 const _: () = assert!(core::mem::offset_of!(CSegReadPlan, nedges) == 2 * MAX_MERGE_FANIN * 8);
 const _: () = assert!(core::mem::offset_of!(CSegReadPlan, depth) == 2 * MAX_MERGE_FANIN * 8 + 4);
 const _: () = assert!(core::mem::offset_of!(CSegReadPlan, inputs) == 2 * MAX_MERGE_FANIN * 8 + 8);
@@ -153,18 +154,37 @@ pub fn sift_rs_seg_read_plan_docs(
         .saturating_add(seg_sb_bytes);
     (reader / 2).min(reader - term_bytes.min(room))
 }
-#[allow(clippy::too_many_arguments)]
+pub struct SiftRsSegReadPlanAdmitArgs<'a0, 'a1, 'a2, 'a3> {
+    pub sb_los: &'a0 [u32],
+    pub sb_his: &'a1 [u32],
+    pub n: i32,
+    pub max_workers: i32,
+    pub seg_input_bytes: usize,
+    pub seg_term_bytes: usize,
+    pub seg_sb_bytes: usize,
+    pub budget_for: unsafe fn(i32) -> usize,
+    pub out_workers: &'a2 mut i32,
+    pub out_stream: &'a3 mut bool,
+}
+impl core::fmt::Debug for SiftRsSegReadPlanAdmitArgs<'_, '_, '_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsSegReadPlanAdmitArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_rs_seg_read_plan_admit(
-    sb_los: &[u32],
-    sb_his: &[u32],
-    n: i32,
-    max_workers: i32,
-    seg_input_bytes: usize,
-    seg_term_bytes: usize,
-    seg_sb_bytes: usize,
-    budget_for: unsafe fn(i32) -> usize,
-    out_workers: &mut i32,
-    out_stream: &mut bool,
+    SiftRsSegReadPlanAdmitArgs {
+        sb_los,
+        sb_his,
+        n,
+        max_workers,
+        seg_input_bytes,
+        seg_term_bytes,
+        seg_sb_bytes,
+        budget_for,
+        out_workers,
+        out_stream,
+    }: SiftRsSegReadPlanAdmitArgs<'_, '_, '_, '_>,
 ) -> i32 {
     unsafe {
         if n <= 0 {

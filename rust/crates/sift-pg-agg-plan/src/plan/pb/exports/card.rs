@@ -48,7 +48,7 @@ pub unsafe extern "C" fn sift_agg_card_leaf(
     ix: *mut sift_abi::HostIndexOptInfo,
     c: c_int,
 ) -> c_int {
-    (planner_entry(|| crate::plan::pb::cost_share::export_card_leaf(ix, c))) as c_int
+    (planner_entry(|| crate::plan::pb::cost_share::export_card_leaf(ix, c))) as i32
 }
 pub unsafe extern "C" fn sift_agg_card_group_estimate(
     r: *mut c_void,
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_agg_card_group_estimate(
     planner_entry(|| crate::plan::pb::cost_share::export_card_group_est(r, l, ix, g, rw))
 }
 pub unsafe extern "C" fn sift_agg_spec_ncols_read(s: *mut c_void) -> c_int {
-    (planner_entry(|| crate::plan::pb::cost_scan::spec_ncols_read_rs(s).map(i64::from))) as c_int
+    (planner_entry(|| crate::plan::pb::cost_scan::spec_ncols_read_rs(s).map(i64::from))) as i32
 }
 pub unsafe extern "C" fn sift_agg_quals_sel(
     r: *mut sift_abi::HostPlannerInfo,
@@ -302,16 +302,18 @@ pub unsafe extern "C" fn sift_agg_compile_aggregate(
 ) -> bool {
     planner_entry(|| {
         crate::plan::pb::gsets::compile_aggregate_rs(
-            r.cast(),
-            l,
-            o,
-            ix,
-            ir.cast(),
-            tb,
-            ex_,
-            sp,
-            stl,
-            ge,
+            crate::plan::pb::gsets::CompileAggregateRsArgs {
+                root: r.cast(),
+                input: l,
+                output: o,
+                index: ix,
+                input_rel: ir.cast(),
+                table: tb,
+                extra: ex_,
+                spec: sp,
+                target_list: stl,
+                expressions: ge,
+            },
         )
     })
 }

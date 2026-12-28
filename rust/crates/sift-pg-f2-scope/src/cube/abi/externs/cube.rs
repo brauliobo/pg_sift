@@ -1,4 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use crate::cube::abi::*;
 use core::ptr;
 #[inline]
@@ -49,8 +48,7 @@ pub unsafe fn sift_f2a_ent_ring_zone(
     }
     st
 }
-#[inline]
-unsafe fn ent_scan_common(
+struct EntScanCommonArgs<'a0, 'a1> {
     sub: u32,
     e: *const sift_abi::HostScopeEntity,
     gidx: u32,
@@ -60,8 +58,24 @@ unsafe fn ent_scan_common(
     lo: i64,
     hi: i64,
     out: *mut SiftScopeNewestC,
-    n_out: &mut u32,
-    err: &mut SiftErrBuf,
+    n_out: &'a0 mut u32,
+    err: &'a1 mut SiftErrBuf,
+}
+#[inline]
+unsafe fn ent_scan_common(
+    EntScanCommonArgs {
+        sub,
+        e,
+        gidx,
+        slot,
+        impure,
+        key,
+        lo,
+        hi,
+        out,
+        n_out,
+        err,
+    }: EntScanCommonArgs<'_, '_>,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs {
         n: [sub, gidx, slot, 0, 0, 0],
@@ -72,43 +86,112 @@ unsafe fn ent_scan_common(
     (a.p[0], a.p[1]) = (e.cast_mut().cast(), out.cast());
     unsafe { f2a_op_u32(13, a, 3, n_out, err) }
 }
+#[derive(Debug)]
+pub struct SiftF2aEntScanRingArgs<'a0, 'a1> {
+    pub e: *const sift_abi::HostScopeEntity,
+    pub gidx: u32,
+    pub ring: u32,
+    pub impure: bool,
+    pub key: i64,
+    pub lo: i64,
+    pub hi: i64,
+    pub out: *mut SiftScopeNewestC,
+    pub n_out: &'a0 mut u32,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2a_ent_scan_ring(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    ring: u32,
-    impure: bool,
-    key: i64,
-    lo: i64,
-    hi: i64,
-    out: *mut SiftScopeNewestC,
-    n_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftF2aEntScanRingArgs {
+        e,
+        gidx,
+        ring,
+        impure,
+        key,
+        lo,
+        hi,
+        out,
+        n_out,
+        err,
+    }: SiftF2aEntScanRingArgs<'_, '_>,
 ) -> SiftStatus {
-    unsafe { ent_scan_common(10, e, gidx, ring, impure, key, lo, hi, out, n_out, err) }
+    unsafe {
+        ent_scan_common(EntScanCommonArgs {
+            sub: 10,
+            e,
+            gidx,
+            slot: ring,
+            impure,
+            key,
+            lo,
+            hi,
+            out,
+            n_out,
+            err,
+        })
+    }
+}
+#[derive(Debug)]
+pub struct SiftF2aEntScanStrideArgs<'a0, 'a1> {
+    pub e: *const sift_abi::HostScopeEntity,
+    pub gidx: u32,
+    pub stride: u32,
+    pub impure: bool,
+    pub key: i64,
+    pub out: *mut SiftScopeNewestC,
+    pub n_out: &'a0 mut u32,
+    pub err: &'a1 mut SiftErrBuf,
 }
 #[inline]
 pub unsafe fn sift_f2a_ent_scan_stride(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    stride: u32,
-    impure: bool,
-    key: i64,
-    out: *mut SiftScopeNewestC,
-    n_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftF2aEntScanStrideArgs {
+        e,
+        gidx,
+        stride,
+        impure,
+        key,
+        out,
+        n_out,
+        err,
+    }: SiftF2aEntScanStrideArgs<'_, '_>,
 ) -> SiftStatus {
-    unsafe { ent_scan_common(11, e, gidx, stride, impure, key, 0, 0, out, n_out, err) }
+    unsafe {
+        ent_scan_common(EntScanCommonArgs {
+            sub: 11,
+            e,
+            gidx,
+            slot: stride,
+            impure,
+            key,
+            lo: 0,
+            hi: 0,
+            out,
+            n_out,
+            err,
+        })
+    }
+}
+#[derive(Debug)]
+pub struct SiftF2aMetaTopkFullArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub meta: *const SiftScopeMetaC,
+    pub hdr_flags: &'a0 mut u32,
+    pub ntopk_rings: &'a1 mut u32,
+    pub topk_packed: &'a2 mut bool,
+    pub reserved0: &'a3 mut u64,
+    pub topk_sec: &'a4 mut *const SiftScopeSectionC,
+    pub monthmap_sec: &'a5 mut *const SiftScopeSectionC,
+    pub l2_sec: &'a6 mut *const SiftScopeSectionC,
 }
 #[inline]
 pub unsafe fn sift_f2a_meta_topk_full(
-    meta: *const SiftScopeMetaC,
-    hdr_flags: &mut u32,
-    ntopk_rings: &mut u32,
-    topk_packed: &mut bool,
-    reserved0: &mut u64,
-    topk_sec: &mut *const SiftScopeSectionC,
-    monthmap_sec: &mut *const SiftScopeSectionC,
-    l2_sec: &mut *const SiftScopeSectionC,
+    SiftF2aMetaTopkFullArgs {
+        meta,
+        hdr_flags,
+        ntopk_rings,
+        topk_packed,
+        reserved0,
+        topk_sec,
+        monthmap_sec,
+        l2_sec,
+    }: SiftF2aMetaTopkFullArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         let m = &*meta;
@@ -251,20 +334,42 @@ pub unsafe fn sift_f2a_scope_key_cube_mask(
         f2a_fit_cube_if_ok(meta, out, ok_out, st, err)
     }
 }
+#[derive(Debug)]
+pub struct SiftF2aScopeNodeCubeNeedsArgs<'a0> {
+    pub meta: *const SiftScopeMetaC,
+    pub n: *const SiftScopeL1NodeC,
+    pub month: i32,
+    pub distinct: bool,
+    pub dim_bins: bool,
+    pub out: *mut SiftScopeCubeAccC,
+    pub ok_out: *mut bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn sift_f2a_scope_node_cube_needs(
-    meta: *const SiftScopeMetaC,
-    n: *const SiftScopeL1NodeC,
-    month: i32,
-    distinct: bool,
-    dim_bins: bool,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2aScopeNodeCubeNeedsArgs {
+        meta,
+        n,
+        month,
+        distinct,
+        dim_bins,
+        out,
+        ok_out,
+        err,
+    }: SiftF2aScopeNodeCubeNeedsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let st = crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_cube_needs_stored(
-            meta, n, month, distinct, dim_bins, out, ok_out, err,
+            crate::f2::cube::object::gidx::SiftRsF2aScopeNodeCubeNeedsStoredArgs {
+                m: meta,
+                n,
+                month,
+                distinct,
+                dim_bins,
+                out,
+                ok_out,
+                err,
+            },
         );
         f2a_fit_cube_if_ok(meta, out, ok_out, st, err)
     }
@@ -351,18 +456,42 @@ pub unsafe fn sift_f2a_ent_granule_cube(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut has_cb = false;
-    unsafe { sift_f2a_ent_granule_cube_opt(e, gidx, month, out, map_out, &mut has_cb, ok_out, err) }
+    unsafe {
+        sift_f2a_ent_granule_cube_opt(SiftF2aEntGranuleCubeOptArgs {
+            e,
+            gidx,
+            month,
+            out,
+            map_out,
+            has_cb_out: &mut has_cb,
+            ok_out,
+            err,
+        })
+    }
+}
+#[derive(Debug)]
+pub struct SiftF2aEntGranuleCubeOptArgs<'a0, 'a1> {
+    pub e: *const sift_abi::HostScopeEntity,
+    pub gidx: u32,
+    pub month: i32,
+    pub out: *mut SiftScopeCubeAccC,
+    pub map_out: *mut *const SiftScopeDictMapC,
+    pub has_cb_out: &'a0 mut bool,
+    pub ok_out: *mut bool,
+    pub err: &'a1 mut SiftErrBuf,
 }
 #[inline]
 pub unsafe fn sift_f2a_ent_granule_cube_opt(
-    e: *const sift_abi::HostScopeEntity,
-    gidx: u32,
-    month: i32,
-    out: *mut SiftScopeCubeAccC,
-    map_out: *mut *const SiftScopeDictMapC,
-    has_cb_out: &mut bool,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2aEntGranuleCubeOptArgs {
+        e,
+        gidx,
+        month,
+        out,
+        map_out,
+        has_cb_out,
+        ok_out,
+        err,
+    }: SiftF2aEntGranuleCubeOptArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut a = SiftF2aPgArgs::new(

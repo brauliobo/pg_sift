@@ -158,18 +158,31 @@ unsafe fn granule_epoch_of(h: &CSiftHybridCtx, p: c_int, g: u32, ok: *mut bool) 
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct HybClassHelperTryArgs {
+    pub(crate) hx_p: *const c_void,
+    pub(crate) op: c_int,
+    pub(crate) p: c_int,
+    pub(crate) g: u32,
+    pub(crate) c: c_int,
+    pub(crate) key_lo_out: *mut u8,
+    pub(crate) key_hi_out: *mut u8,
+    pub(crate) i64_out: *mut i64,
+    pub(crate) bool_out: *mut bool,
+    pub(crate) u8_out: *mut u8,
+}
 pub(crate) unsafe fn hyb_class_helper_try(
-    hx_p: *const c_void,
-    op: c_int,
-    p: c_int,
-    g: u32,
-    c: c_int,
-    key_lo_out: *mut u8,
-    key_hi_out: *mut u8,
-    i64_out: *mut i64,
-    bool_out: *mut bool,
-    u8_out: *mut u8,
+    HybClassHelperTryArgs {
+        hx_p,
+        op,
+        p,
+        g,
+        c,
+        key_lo_out,
+        key_hi_out,
+        i64_out,
+        bool_out,
+        u8_out,
+    }: HybClassHelperTryArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
@@ -333,7 +346,7 @@ pub(crate) unsafe fn init_inputs(
             kinds.as_ptr(),
             hints.as_ptr(),
             sp.sort_flags.as_ptr(),
-            nsort_k as c_int,
+            nsort_k as i32,
             (&raw mut h.km_spec_ncols).cast(),
         ) {
             return Ok(false);
@@ -450,7 +463,7 @@ pub(crate) unsafe fn init_inputs(
             }
             (*inp).excs = excs.cast();
             (*inp).nexcs = if !excs.is_null() {
-                (ex_len as usize / size_of::<CVariantExcSummary>()) as c_int
+                (ex_len as usize / size_of::<CVariantExcSummary>()) as i32
             } else {
                 0
             };
@@ -476,11 +489,11 @@ pub(crate) unsafe fn init_inputs(
             {
                 if (*ati).level >= SIFT_MAX_PART_LEVEL as u8 && (*ati).nrows > best_l2 {
                     best_l2 = (*ati).nrows;
-                    dom = i as c_int;
+                    dom = i as i32;
                 }
                 if (*ati).nrows > best_any && best_l2 == 0 {
                     best_any = (*ati).nrows;
-                    dom = i as c_int;
+                    dom = i as i32;
                 }
             }
         }
@@ -491,7 +504,7 @@ pub(crate) unsafe fn init_inputs(
         if !h.derived.is_null() {
             h.derived_cubes = sift_f2c_hyb_derived_preagg((*h.in_parts.add(dom_u)).derived);
         }
-        h.dp.dominant = dom_u as c_int;
+        h.dp.dominant = dom_u as i32;
         h.dp.nparts = h.ngens;
         h.dp.ncols = nc;
         if (*h.in_parts.add(dom_u)).force_rewrite {

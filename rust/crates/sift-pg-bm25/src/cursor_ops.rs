@@ -290,7 +290,7 @@ impl CurHost for FfiCurHost {
         unsafe { (*Self::cur_ptr(id)).u.op.hlen.max(0) as usize }
     }
     fn set_or_hlen(&mut self, id: usize, n: usize) {
-        unsafe { (*Self::cur_ptr(id)).u.op.hlen = n as c_int };
+        unsafe { (*Self::cur_ptr(id)).u.op.hlen = n as i32 };
     }
     fn or_heap_build(&mut self, id: usize) -> usize {
         let c = Self::cur_ptr(id);
@@ -300,7 +300,7 @@ impl CurHost for FfiCurHost {
         unsafe { (*(*Self::cur_ptr(id)).u.op.hp) as usize }
     }
     fn or_heap_sift_down(&mut self, id: usize, hlen: usize, i: usize) {
-        unsafe { sift_rs_or_sift_down((*Self::cur_ptr(id)).u.op.hp, hlen as c_int, i as c_int) };
+        unsafe { sift_rs_or_sift_down((*Self::cur_ptr(id)).u.op.hp, hlen as i32, i as i32) };
     }
     fn or_heap_park_top(&mut self, id: usize, new_hlen: usize) {
         unsafe {
@@ -311,7 +311,7 @@ impl CurHost for FfiCurHost {
         }
     }
     fn or_merge_at(&mut self, id: usize, mg: u32, hlen: usize) {
-        unsafe { sift_rs_or_merge_at(Self::cur_ptr(id), mg, hlen as c_int) };
+        unsafe { sift_rs_or_merge_at(Self::cur_ptr(id), mg, hlen as i32) };
     }
     fn and2_into(&mut self, dst: usize, a: usize, b: usize, mask: [u64; 4]) {
         let dc = Self::cur_ptr(dst);
@@ -418,15 +418,33 @@ fn init_op_common(
         (*c).u.op.est = 0;
     }
 }
+pub struct SiftRsCurInitWindowArgs {
+    pub c: *mut SiftCur,
+    pub ng: u32,
+    pub total: u32,
+    pub plen: u64,
+    pub buf: *mut u8,
+    pub locate: Option<unsafe extern "C" fn(*mut SiftCur, u32, u32) -> u32>,
+    pub read: Option<unsafe extern "C" fn(*mut SiftCur, u64, u32) -> *const u8>,
+    pub gr_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+}
+impl core::fmt::Debug for SiftRsCurInitWindowArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsCurInitWindowArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_rs_cur_init_window(
-    c: *mut SiftCur,
-    ng: u32,
-    total: u32,
-    plen: u64,
-    buf: *mut u8,
-    locate: Option<unsafe extern "C" fn(*mut SiftCur, u32, u32) -> u32>,
-    read: Option<unsafe extern "C" fn(*mut SiftCur, u64, u32) -> *const u8>,
-    gr_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+    SiftRsCurInitWindowArgs {
+        c,
+        ng,
+        total,
+        plen,
+        buf,
+        locate,
+        read,
+        gr_seek_fn,
+    }: SiftRsCurInitWindowArgs,
 ) {
     unsafe {
         ptr::write_bytes(c.cast::<u8>(), 0, core::mem::offset_of!(SiftCur, u));

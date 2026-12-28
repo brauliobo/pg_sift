@@ -6,16 +6,17 @@ use crate::bm25::SiftSegEntry;
 use crate::build::pg::ops::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::common::check_host_st;
 use crate::conn::driver::{
-    sift_rs_conn_auto, sift_rs_conn_enable, sift_rs_conn_fill_srf, sift_rs_conn_find,
-    sift_rs_conn_horizon, sift_rs_conn_inserted_rows, sift_rs_conn_leaves, sift_rs_conn_lifecycle,
+    SiftRsConnFindArgs, sift_rs_conn_auto, sift_rs_conn_enable, sift_rs_conn_fill_srf,
+    sift_rs_conn_find, sift_rs_conn_horizon, sift_rs_conn_inserted_rows, sift_rs_conn_leaves,
+    sift_rs_conn_lifecycle,
 };
 use crate::conn::fill_found::sift_rs_conn_found_proof;
 use crate::conn::pg::io::conn_rel_info;
 use crate::conn::pg::io::{SIFT_TOMB_KEYS_KEY, SIFT_TOMB_KEYS_TAGATT_SHIFT};
 use crate::conn::{
     ConnTombRecC, SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK, SiftConnGenC, SiftConnKeysC, SiftConnStampC,
-    SiftConnTagsC, sift_rs_conn_changed, sift_rs_conn_gen, sift_rs_conn_tags, sift_rs_conn_take,
-    sift_rs_conn_vouches,
+    SiftConnTagsC, SiftRsConnChangedArgs, sift_rs_conn_changed, sift_rs_conn_gen,
+    sift_rs_conn_tags, sift_rs_conn_take, sift_rs_conn_vouches,
 };
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::execution_kernels::sift_host_mcxt_register_cb;
@@ -41,6 +42,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 struct ConnWalkHandle {
     cx: *mut HostMemCtx,
     relid: u32,
@@ -49,22 +51,35 @@ struct ConnWalkHandle {
     mt: SiftMemTrackerC,
     i: u64,
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftR3ConnJournalInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) why_out: &'a0 mut c_int,
+    pub(crate) lineage_out: &'a1 mut u64,
+    pub(crate) trim_out: &'a2 mut u32,
+    pub(crate) tagatt_out: &'a3 mut i16,
+    pub(crate) snap_xmin_out: &'a4 mut u32,
+    pub(crate) next_xid_out: &'a5 mut u32,
+    pub(crate) log_out: &'a6 mut *mut c_void,
+}
 pub(crate) unsafe fn sift_r3_conn_journal_info(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    why_out: &mut c_int,
-    lineage_out: &mut u64,
-    trim_out: &mut u32,
-    tagatt_out: &mut i16,
-    snap_xmin_out: &mut u32,
-    next_xid_out: &mut u32,
-    log_out: &mut *mut c_void,
+    SiftR3ConnJournalInfoArgs {
+        heap,
+        index,
+        snap,
+        why_out,
+        lineage_out,
+        trim_out,
+        tagatt_out,
+        snap_xmin_out,
+        next_xid_out,
+        log_out,
+    }: SiftR3ConnJournalInfoArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let im = rel_meta_info(index)?;
-        let mut ctx: CErrCtx = core::mem::zeroed();
+        let mut ctx: CErrCtx = FromZeros::new_zeroed();
         sift_errctx_push(&mut ctx, im.oid);
         let inner = (|| -> Result<(), SiftError> {
             let rsi =
@@ -79,7 +94,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
             *next_xid_out = next_xid;
             *log_out = ptr::null_mut();
             if !is_mvcc || is_ser || snap_xmin < 3 {
-                *why_out = ConnWhy::Snapshot as c_int;
+                *why_out = ConnWhy::Snapshot as i32;
                 return Ok(());
             }
             let log_p = if sift_col_track_on(index) {
@@ -99,7 +114,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
             let mut ok_log = false;
             (sift_rs_col_track_ok_log(index, heap, snap, log_p.cast(), &mut ok_log))?;
             if !ok_log {
-                *why_out = ConnWhy::NotComplete as c_int;
+                *why_out = ConnWhy::NotComplete as i32;
             } else {
                 *lineage_out = log.keys.lineage;
                 *trim_out = log.keys.trim;
@@ -118,7 +133,7 @@ pub(crate) unsafe fn sift_r3_conn_gen_of(
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
     let im = unsafe { rel_meta_info(index)? };
-    let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
+    let mut ctx: CErrCtx = FromZeros::new_zeroed();
     unsafe { sift_errctx_push(&mut ctx, im.oid) };
     let inner = (|| -> Result<(), SiftError> {
         tombs_flush_impl()?;
@@ -152,12 +167,12 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
         let mut h = Box::new(ConnWalkHandle {
             cx: walkcx,
             relid: im.oid,
-            walk: core::mem::zeroed(),
+            walk: FromZeros::new_zeroed(),
             pages: ptr::null_mut(),
             mt: SiftMemTrackerC::default(),
             i: 0,
         });
-        let mut ctx: CErrCtx = core::mem::zeroed();
+        let mut ctx: CErrCtx = FromZeros::new_zeroed();
         sift_errctx_push(&mut ctx, im.oid);
         let inner = (|| -> Result<(), SiftError> {
             pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walkcx, 32 * 1024)?;
@@ -211,7 +226,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_next(
     has_out: &mut bool,
 ) -> Result<(), SiftError> {
     let h = unsafe { &mut *walk.cast::<ConnWalkHandle>() };
-    let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
+    let mut ctx: CErrCtx = FromZeros::new_zeroed();
     unsafe { sift_errctx_push(&mut ctx, h.relid) };
     let mut rec_p = ptr::null();
     let mut eb2 = SiftErrBuf::default();
@@ -378,16 +393,16 @@ pub unsafe fn sift_conn_find(
 ) -> c_int {
     unsafe {
         pg_result_out(index, -1, |out| {
-            sift_rs_conn_find(
+            sift_rs_conn_find(SiftRsConnFindArgs {
                 heap,
                 index,
                 fk,
                 parent_relid,
                 parent_key,
-                found,
-                parent_index,
-                out,
-            )
+                found_out: found,
+                pidx_out: parent_index,
+                out_c: out,
+            })
         })
     }
 }
@@ -455,7 +470,6 @@ pub unsafe extern "C" fn sift_conn_vouches(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_conn_changed_by(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -468,7 +482,18 @@ pub unsafe extern "C" fn sift_conn_changed_by(
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0, |res| {
-            sift_rs_conn_changed(heap, index, stamp, snap, cap, adds, 0, tags, out, res)
+            sift_rs_conn_changed(SiftRsConnChangedArgs {
+                heap,
+                index,
+                stamp,
+                snap,
+                cap,
+                adds,
+                mode: 0,
+                tags,
+                keys_out: out,
+                out: res,
+            })
         })
     }
 }
@@ -483,18 +508,18 @@ pub unsafe extern "C" fn sift_conn_changed(
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0, |res| {
-            sift_rs_conn_changed(
+            sift_rs_conn_changed(SiftRsConnChangedArgs {
                 heap,
                 index,
                 stamp,
                 snap,
                 cap,
-                false,
-                i32::from(heap_rows),
-                ptr::null_mut(),
-                out,
-                res,
-            )
+                adds: false,
+                mode: i32::from(heap_rows),
+                tags: ptr::null_mut(),
+                keys_out: out,
+                out: res,
+            })
         })
     }
 }

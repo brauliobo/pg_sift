@@ -27,6 +27,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use std::collections::BTreeMap;
 const SLOT_BITS: usize = 17;
 const SLOT_OFFS: u32 = 512;
@@ -338,7 +339,7 @@ unsafe extern "C" fn union_term_cb(
 }
 fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftStatus> {
     unsafe {
-        let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         if !seg_docs_rs(&mut *u.seg, gid, &mut dc, u.err)? {
             return Err(seg_corrupt(
                 &*u.seg,
@@ -473,7 +474,7 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
             u.keys.as_ptr(),
             u.mtf.as_ptr(),
             u.dl.as_ptr(),
-            n as c_int,
+            n as i32,
             u.err,
         ))?;
         u.any = true;
@@ -624,21 +625,38 @@ fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), S
         res
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsR3PrefixUnionBuildArgs<'a0, 'a1> {
+    pub seg: *mut CSiftSegment,
+    pub m: *mut c_void,
+    pub rf: *const CSiftScoreRef,
+    pub scoring: bool,
+    pub min_bound: c_int,
+    pub sb_lo: u32,
+    pub sb_hi: u32,
+    pub mcxt: *mut sift_abi::HostMemCtx,
+    pub info: *mut SiftTermInfo,
+    pub left_out: *mut u8,
+    pub nterms_out: &'a0 mut u64,
+    pub out_blob: &'a1 mut *const u8,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_r3_prefix_union_build(
-    seg: *mut CSiftSegment,
-    m: *mut c_void,
-    rf: *const CSiftScoreRef,
-    scoring: bool,
-    min_bound: c_int,
-    sb_lo: u32,
-    sb_hi: u32,
-    mcxt: *mut sift_abi::HostMemCtx,
-    info: *mut SiftTermInfo,
-    left_out: *mut u8,
-    nterms_out: &mut u64,
-    out_blob: &mut *const u8,
-    err: *mut SiftErrBuf,
+    SiftRsR3PrefixUnionBuildArgs {
+        seg,
+        m,
+        rf,
+        scoring,
+        min_bound,
+        sb_lo,
+        sb_hi,
+        mcxt,
+        info,
+        left_out,
+        nterms_out,
+        out_blob,
+        err,
+    }: SiftRsR3PrefixUnionBuildArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut cx = ptr::null_mut();

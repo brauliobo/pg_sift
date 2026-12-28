@@ -37,18 +37,31 @@ pub(crate) fn parse_bins_elide_codec(sp: &mut Span<'_>, codec: u8) -> Option<Opt
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct DecodeU64StreamOrZeroArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) entries: &'a0 [DecodedStreamEntry],
+    pub(crate) id_to_idx: &'a1 [u8; 256],
+    pub(crate) payload: &'a2 [u8],
+    pub(crate) sid: u8,
+    pub(crate) n: usize,
+    pub(crate) verified: &'a3 mut [bool],
+    pub(crate) stats: &'a4 mut SoaDecodeStats,
+    pub(crate) out: &'a5 mut [u64],
+    pub(crate) zero_if_absent: bool,
+    pub(crate) err_msg: &'static str,
+}
 pub(crate) fn decode_u64_stream_or_zero(
-    entries: &[DecodedStreamEntry],
-    id_to_idx: &[u8; 256],
-    payload: &[u8],
-    sid: u8,
-    n: usize,
-    verified: &mut [bool],
-    stats: &mut SoaDecodeStats,
-    out: &mut [u64],
-    zero_if_absent: bool,
-    err_msg: &'static str,
+    DecodeU64StreamOrZeroArgs {
+        entries,
+        id_to_idx,
+        payload,
+        sid,
+        n,
+        verified,
+        stats,
+        out,
+        zero_if_absent,
+        err_msg,
+    }: DecodeU64StreamOrZeroArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     match resolve_stream_fast(entries, id_to_idx, payload, sid, verified, stats)? {
         Some(se) => {

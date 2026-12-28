@@ -445,7 +445,7 @@ pub(crate) unsafe fn sift_rs_cseg_dict_tsig(
         let mut p = 0u32;
         let _ = look_contains(
             &mut *l,
-            SIFT_COL_CMP_CONTAINS as c_int,
+            SIFT_COL_CMP_CONTAINS as i32,
             &c,
             1,
             lut.as_mut_ptr(),

@@ -331,16 +331,16 @@ impl DynPart {
 
         let mut subcols = Vec::with_capacity(nsubcols as usize);
         for _ in 0..nsubcols {
-            let sc = deserialize_subcol(
-                &mut r,
+            let sc = deserialize_subcol(DeserializeSubcolArgs {
+                r: &mut r,
                 flags,
                 zones_only,
                 nrows,
                 ngranules,
-                key_names.len(),
-                str_arena.len(),
-                blob_arena.len(),
-            )?;
+                key_names_len: key_names.len(),
+                str_arena_len: str_arena.len(),
+                blob_arena_len: blob_arena.len(),
+            })?;
             subcols.push(sc);
         }
 
@@ -483,8 +483,8 @@ fn serialize_subcol(raw: &mut Vec<u8>, sc: &DynSubcol, nrows: usize) {
     }
 }
 
-fn deserialize_subcol(
-    r: &mut Reader<'_>,
+struct DeserializeSubcolArgs<'a0, 'a1> {
+    r: &'a0 mut Reader<'a1>,
     flags: u16,
     zones_only: bool,
     nrows: u32,
@@ -492,6 +492,18 @@ fn deserialize_subcol(
     key_names_len: usize,
     str_arena_len: usize,
     blob_arena_len: usize,
+}
+fn deserialize_subcol(
+    DeserializeSubcolArgs {
+        r,
+        flags,
+        zones_only,
+        nrows,
+        ngranules,
+        key_names_len,
+        str_arena_len,
+        blob_arena_len,
+    }: DeserializeSubcolArgs<'_, '_>,
 ) -> Result<DynSubcol, SiftError> {
     let nr = nrows as usize;
     let ng = ngranules as usize;

@@ -58,16 +58,29 @@ pub(super) unsafe fn check_readable_notice(
     }
     SiftStatus::Ok
 }
+pub(super) struct PairBtreeCandsArgs<'a0, 'a1, 'a2> {
+    pub(super) arg_rel: *mut c_void,
+    pub(super) arg_spec: *mut c_void,
+    pub(super) arg_hop: i64,
+    pub(super) arg_member: i64,
+    pub(super) arg_key: i64,
+    pub(super) out_candidates: &'a0 mut *mut c_void,
+    pub(super) out_count: &'a1 mut u64,
+    pub(super) out_named: &'a2 mut bool,
+    pub(super) eb: *mut SiftErrBuf,
+}
 pub(super) unsafe fn pair_btree_cands(
-    arg_rel: *mut c_void,
-    arg_spec: *mut c_void,
-    arg_hop: i64,
-    arg_member: i64,
-    arg_key: i64,
-    out_candidates: &mut *mut c_void,
-    out_count: &mut u64,
-    out_named: &mut bool,
-    eb: *mut SiftErrBuf,
+    PairBtreeCandsArgs {
+        arg_rel,
+        arg_spec,
+        arg_hop,
+        arg_member,
+        arg_key,
+        out_candidates,
+        out_count,
+        out_named,
+        eb,
+    }: PairBtreeCandsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let rel = arg_rel;

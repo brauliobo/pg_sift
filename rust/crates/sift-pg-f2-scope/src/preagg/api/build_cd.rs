@@ -1,6 +1,7 @@
 use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
 use crate::host::{sift_granule_state_ensure_compat, sift_part_read_section};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) unsafe fn sift_dv_read(
     rel: *mut sift_abi::HostRel,
@@ -18,13 +19,14 @@ use super::super::ops::sift_rs_preagg_filter_selected_rows;
 use super::super::sift_preagg_refresh_stats;
 use super::build_idx::{sift_preagg_serialize_dv, sift_preagg_write_payload};
 use super::build_read::{
-    read_granule_pred_sel, sift_preagg_dv_granule_newly_dead, sift_preagg_physical_columns,
+    ReadGranulePredSelArgs, read_granule_pred_sel, sift_preagg_dv_granule_newly_dead,
+    sift_preagg_physical_columns,
 };
 use super::cd_stamp::{
-    sift_preagg_cd_begin, sift_preagg_cd_granule_digest, sift_preagg_cd_load_part,
-    sift_preagg_cd_part_dv, sift_preagg_cd_serialize,
+    SiftPreaggCdSerializeArgs, sift_preagg_cd_begin, sift_preagg_cd_granule_digest,
+    sift_preagg_cd_load_part, sift_preagg_cd_part_dv, sift_preagg_cd_serialize,
 };
-use super::delta_merge::sift_preagg_dv_subtract_section;
+use super::delta_merge::{SiftPreaggDvSubtractSectionArgs, sift_preagg_dv_subtract_section};
 use super::{CPreaggDvGran, CPreaggDvPart, try_append_copied_sec};
 use crate::f2::consts::SIFT_PREAGG_DEAD_MAX;
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_GLOBAL};
@@ -44,7 +46,7 @@ use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedRecord};
 use crate::preagg::derived::budget::sift_derived_progress_carried;
 use crate::shared::{CPartIn, CSecInput, SiftPartDesc};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
@@ -185,24 +187,26 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 sift_preagg_cd_granule_digest,
             );
             let cd_digests = sift_preagg_cd_begin(cd_map, ng);
-            let mut corr_buf = MaybeUninit::<super::abi::CCorrRowBuf>::zeroed().assume_init();
+            let mut corr_buf = <super::abi::CCorrRowBuf as FromZeros>::new_zeroed();
             let (mut fold_rows, mut scanned_bytes) = (0u64, 0u64);
             if !super::exec_read::cd_fold_collect_corrs_exec(
-                cbase,
-                bpart,
-                dir,
-                part,
-                cd_map,
-                dv.cast(),
-                want,
-                (*cspec).att_bloom,
-                (*cspec).input_leaves,
-                cd_digests,
-                work_cx.cast(),
-                gran_cx.cast(),
-                &mut corr_buf,
-                &mut fold_rows,
-                &mut scanned_bytes,
+                super::exec_read::CdFoldCollectCorrsExecArgs {
+                    base: cbase,
+                    bpart,
+                    dir,
+                    part,
+                    cd_map,
+                    dv: dv.cast(),
+                    want,
+                    att_bloom: (*cspec).att_bloom,
+                    input_leaves: (*cspec).input_leaves,
+                    cd_digests,
+                    work_cx: work_cx.cast(),
+                    gran_cx: gran_cx.cast(),
+                    corr: &mut corr_buf,
+                    fold_rows_out: &mut fold_rows,
+                    scanned_bytes_out: &mut scanned_bytes,
+                },
             ) {
                 return false;
             }
@@ -221,19 +225,19 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 return false;
             }
             let (mut out_data, mut out_len) = (ptr::null_mut(), 0u64);
-            if !super::exec_read::patch_cd_section_exec(
+            if !super::exec_read::patch_cd_section_exec(super::exec_read::PatchCdSectionExecArgs {
                 index,
-                cspec,
-                pa_data,
-                pa_len,
-                1,
-                false,
-                (*part).part_gen,
-                ng,
-                &corr_buf,
-                &mut out_data,
-                &mut out_len,
-            ) {
+                spec: cspec,
+                in_data: pa_data,
+                in_len: pa_len,
+                ngranules: 1,
+                by_granule: false,
+                src_gen: (*part).part_gen,
+                gran_hi: ng,
+                corr: &corr_buf,
+                out_data: &mut out_data,
+                out_len: &mut out_len,
+            }) {
                 return false;
             }
             let mut sections = [CSecInput::default(); 4];
@@ -254,17 +258,19 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                     return false;
                 }
                 if !super::exec_read::patch_cd_section_exec(
-                    index,
-                    cspec,
-                    rdata,
-                    rlen,
-                    ng,
-                    true,
-                    (*part).part_gen,
-                    ng,
-                    &corr_buf,
-                    &mut rollup_out,
-                    &mut rollup_out_len,
+                    super::exec_read::PatchCdSectionExecArgs {
+                        index,
+                        spec: cspec,
+                        in_data: rdata,
+                        in_len: rlen,
+                        ngranules: ng,
+                        by_granule: true,
+                        src_gen: (*part).part_gen,
+                        gran_hi: ng,
+                        corr: &corr_buf,
+                        out_data: &mut rollup_out,
+                        out_len: &mut rollup_out_len,
+                    },
                 ) {
                     return false;
                 }
@@ -297,16 +303,16 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 0
             }) | (if gran_links { SIFT_DERIVED_BATCH_DV } else { 0 });
             let (mut cd_len, mut has_cd) = (0u64, false);
-            let cd_data = sift_preagg_cd_serialize(
-                cd_digests,
+            let cd_data = sift_preagg_cd_serialize(SiftPreaggCdSerializeArgs {
+                digests: cd_digests,
                 dv,
-                cur_dv_gen,
-                ((*part).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
-                0,
+                dv_gen: cur_dv_gen,
+                dv_settled: ((*part).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
+                start: 0,
                 ng,
-                &mut has_cd,
-                &mut cd_len,
-            );
+                has_delta: &mut has_cd,
+                len: &mut cd_len,
+            });
             if !cd_data.is_null() {
                 sift_granule_state_ensure_compat(index);
                 sections[nsections as usize] = CSecInput {
@@ -426,21 +432,21 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
         )
         .cast::<CPreaggDvGran>();
         let mut ngrans: c_int = 0;
-        let mut pred_buf = MaybeUninit::<super::abi::CDerivedPredicate>::zeroed().assume_init();
-        let mut input_buf = MaybeUninit::<super::abi::CPreaggPartInput>::zeroed().assume_init();
+        let mut pred_buf = <super::abi::CDerivedPredicate as FromZeros>::new_zeroed();
+        let mut input_buf = <super::abi::CPreaggPartInput as FromZeros>::new_zeroed();
         let (mut pred_want, mut pred_phys) = (ptr::null_mut(), ptr::null_mut());
         let mut gran_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         if has_predicate {
-            super::exec_read::dv_pred_begin_exec(
+            super::exec_read::dv_pred_begin_exec(super::exec_read::DvPredBeginExecArgs {
                 heap,
-                cbase,
+                base: cbase,
                 bpart,
-                cspec,
-                &mut pred_buf,
-                &mut pred_want,
-                &mut pred_phys,
-                &mut input_buf,
-            );
+                spec: cspec,
+                pred_buf: &mut pred_buf,
+                pred_want_out: &mut pred_want,
+                pred_phys_out: &mut pred_phys,
+                input_buf: &mut input_buf,
+            });
             gran_cx = sift_mem_allocset_create(
                 sift_f2c_current_mem_ctx(),
                 c"sift preagg dv predicate".as_ptr(),
@@ -484,16 +490,16 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                     rows =
                         host_alloc_bytes((ndiff as usize) * size_of::<u16>(), false).cast::<u16>();
                     let mut selected = ptr::null();
-                    let read_ok = read_granule_pred_sel(
+                    let read_ok = read_granule_pred_sel(ReadGranulePredSelArgs {
                         gran_cx,
-                        (&raw const input_buf).cast(),
+                        input: (&raw const input_buf).cast(),
                         store_ncols,
                         g,
-                        gdesc,
+                        gd: gdesc,
                         pred_want,
                         pred_phys,
-                        &mut selected,
-                    );
+                        selected_out: &mut selected,
+                    });
                     if read_ok {
                         pg_global::result(|| {
                             sift_rs_preagg_filter_selected_rows(
@@ -539,21 +545,21 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                     ngrans,
                     grans,
                 };
-                let max_deltas = (PG_MAX_ALLOC_SIZE / size_of::<CPreaggDvPart>()) as c_int;
+                let max_deltas = (PG_MAX_ALLOC_SIZE / size_of::<CPreaggDvPart>()) as i32;
                 let st = (*build).am_state.cast::<super::abi::CPreaggDvState>();
                 if !st.is_null() && (*st).ndeltas >= max_deltas {
                     return false;
                 }
-                if !sift_preagg_dv_subtract_section(
+                if !sift_preagg_dv_subtract_section(SiftPreaggDvSubtractSectionArgs {
                     index,
                     base_rel,
                     spec,
-                    old,
-                    &delta,
-                    1,
-                    sections.as_mut_ptr(),
-                    &mut nsections,
-                ) {
+                    target: old,
+                    deltas: &delta,
+                    ndeltas: 1,
+                    sec: sections.as_mut_ptr(),
+                    nsections: &mut nsections,
+                }) {
                     return false;
                 }
                 let mut dvlen = 0u32;

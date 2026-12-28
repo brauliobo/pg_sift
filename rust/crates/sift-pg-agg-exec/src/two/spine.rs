@@ -42,7 +42,7 @@ pub unsafe fn vars_side(
                     };
                     for d in 0..lim {
                         let rels = (*t.dim.add(d as usize)).rels;
-                        if pg_bms_is_member(varno as c_int, rels) {
+                        if pg_bms_is_member(varno as i32, rels) {
                             s = if split_dim < 0 {
                                 d + 1
                             } else if d == split_dim {
@@ -266,7 +266,7 @@ unsafe fn try_join_path(
             return Ok(false);
         }
         steps.reverse();
-        t.ndims = steps.len() as c_int;
+        t.ndims = steps.len() as i32;
         let raw = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
@@ -296,8 +296,8 @@ unsafe fn try_join_path(
                 return Ok(false);
             }
             drows.push(dimension_rows);
-            dwidths.push(dimension_width as c_int);
-            dnattrs.push(columns as c_int);
+            dwidths.push(dimension_width as i32);
+            dnattrs.push(columns as i32);
         }
         let budget = crate::host::sift_hash_budget() as f64;
         if !sift_rs_two_join_dims_within_budget(
@@ -309,7 +309,7 @@ unsafe fn try_join_path(
             return Ok(false);
         }
         for (d, step) in steps.iter().enumerate() {
-            if !dim_join(t, d as c_int, step.restrictlist, eb)? {
+            if !dim_join(t, d as i32, step.restrictlist, eb)? {
                 return Ok(false);
             }
         }

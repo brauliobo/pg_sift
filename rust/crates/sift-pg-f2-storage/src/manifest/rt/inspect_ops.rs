@@ -11,8 +11,8 @@ use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_col_am::am_orch::make_sqlstate;
 use sift_f2_manifest::inspect::{
-    compute_maintain_result, compute_status_bytes, due_name, extract_live_pend_tids,
-    part_section_sizes, stamp_quarantine_meta_page, tally_part_levels,
+    ComputeStatusBytesArgs, compute_maintain_result, compute_status_bytes, due_name,
+    extract_live_pend_tids, part_section_sizes, stamp_quarantine_meta_page, tally_part_levels,
 };
 use sift_f2_manifest::wire::{SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry};
 use sift_f2_wire::page::BLCKSZ;
@@ -93,7 +93,7 @@ fn tally_one_partition(
             let tids = extract_live_pend_tids(raw_slice);
             dirty_del = tids.len() as i64;
             if !tids.is_empty() {
-                (sift_f2i_pg_pdel_idx_build_try(tids.as_ptr(), tids.len() as c_int, &mut pend_px))?;
+                (sift_f2i_pg_pdel_idx_build_try(tids.as_ptr(), tids.len() as i32, &mut pend_px))?;
             }
         }
         struct PdelGuard(*mut c_void);
@@ -121,18 +121,18 @@ fn tally_one_partition(
                 let (mut secs, mut nsec, mut stream_bytes) = (ptr::null(), 0i32, 0u64);
                 let mut ngranules = 0u32;
                 let dirty = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                    sift_f2i_pg_part_open_inspect_try(
+                    sift_f2i_pg_part_open_inspect_try(SiftF2iPgPartOpenInspectTryArgs {
                         rel,
-                        e.part_id as u32,
-                        p,
+                        part_id: e.part_id as u32,
+                        d: p,
                         pend_px,
-                        &mut secs,
-                        &mut nsec,
-                        &mut stream_bytes,
-                        &mut ngranules,
-                        output,
-                        eb,
-                    )
+                        out_secs: &mut secs,
+                        out_nsec: &mut nsec,
+                        out_stream_bytes: &mut stream_bytes,
+                        out_ngranules: &mut ngranules,
+                        out_dirty_granules: output,
+                        err: eb,
+                    })
                 })?;
                 let sec_slice = opt_slice(secs, nsec.max(0) as usize);
                 let (d, s, sl) = part_section_sizes(sec_slice, stream_bytes);
@@ -177,17 +177,17 @@ fn tally_one_partition(
             let want_dead = !t.due_ranked(DUE_DEAD_REWRITE);
             if want_chain || want_dead {
                 let (mut chain_due, mut dead_due) = (false, false);
-                (sift_f2i_pg_compact_due_try(
+                (sift_f2i_pg_compact_due_try(SiftF2iPgCompactDueTryArgs {
                     rel,
-                    e.part_id,
-                    parts.as_ptr(),
-                    parts.len() as c_int,
-                    t.l0_crowded,
+                    part_id: e.part_id,
+                    pd: parts.as_ptr(),
+                    np: parts.len() as i32,
+                    l0_crowded: t.l0_crowded,
                     want_chain,
                     want_dead,
-                    &mut chain_due,
-                    &mut dead_due,
-                ))?;
+                    out_chain_due: &mut chain_due,
+                    out_dead_due: &mut dead_due,
+                }))?;
                 if chain_due {
                     t.due_note(chain_due_code);
                 }
@@ -249,18 +249,19 @@ pub unsafe extern "C" fn sift_rs_f2_fill(
                     t.due_note(DUE_SCOPE_REFRESH);
                 }
             }
-            let (tail_due, meta_bytes, used_bytes, size) = compute_status_bytes(
-                meta.common.compat_flags,
-                space.relation_blocks,
-                space.high_water,
-                space.free_blocks,
-                space.reusable_blocks,
-                space.tail_blocks,
-                t.data_bytes,
-                t.scope_bytes,
-                t.skip_bytes,
-                t.slack_bytes,
-            );
+            let (tail_due, meta_bytes, used_bytes, size) =
+                compute_status_bytes(ComputeStatusBytesArgs {
+                    compat_flags: meta.common.compat_flags,
+                    relation_blocks: space.relation_blocks,
+                    high_water: space.high_water,
+                    free_blocks: space.free_blocks,
+                    reusable_blocks: space.reusable_blocks,
+                    tail_blocks: space.tail_blocks,
+                    data_bytes: t.data_bytes,
+                    scope_bytes: t.scope_bytes,
+                    skip_bytes: t.skip_bytes,
+                    slack_bytes: t.slack_bytes,
+                });
             if tail_due {
                 t.due_note(DUE_TAIL_SHRINK);
             }

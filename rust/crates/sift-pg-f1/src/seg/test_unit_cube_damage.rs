@@ -8,7 +8,7 @@ use crate::core::chunk_dec::sift_rs_cchunk_decode;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::leaf::helpers::create_context;
-use crate::pagg::read::{sift_cpagg_census, sift_cpagg_decode};
+use crate::pagg::read::{SiftCpaggCensusArgs, sift_cpagg_census, sift_cpagg_decode};
 use crate::pagg::rollup_read::sift_cpagg_rollup_decode;
 use crate::pagg::types::{
     SiftCHistC, SiftCPaggCensusC, SiftCPaggSpecC, SiftCRollupC, sift_cpagg_cal_key_ok,
@@ -21,13 +21,13 @@ use crate::seg::pagg::{sift_rs_cseg_ecube, sift_rs_cseg_rollup};
 use crate::table::col::api::{SiftColSchema, sift_cschema_parse, sift_cschema_serialize};
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{CStr, c_int};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_JNULL;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 const DAMAGE_POSITIONS: u32 = 600;
 use crate::seg::test_set_damage::TEST_VALS;
 pub use sift_pg_col::host::types::SiftTestDamageC;
@@ -73,7 +73,16 @@ fn census_odd_units(
 ) -> i64 {
     let mut c = SiftCPaggCensusC::default();
     unsafe {
-        sift_cpagg_census(sc, spec, (*spec).minmax, blob, len, eblob, elen, &raw mut c);
+        sift_cpagg_census(SiftCpaggCensusArgs {
+            s: sc,
+            spec,
+            minmax: (*spec).minmax,
+            blob,
+            len,
+            eblob,
+            elen,
+            c: &raw mut c,
+        });
         i64::from(c.odd)
     }
 }
@@ -91,12 +100,12 @@ pub unsafe extern "C" fn sift_test_cube_damage(
         let len_u = len as usize;
         let (orig, r) = (core::slice::from_raw_parts(blob, len_u), &mut *r);
         let mut copy = vec![0u8; len_u];
-        let mut h = MaybeUninit::<SiftCHistC>::zeroed();
+        let mut h: SiftCHistC = FromZeros::new_zeroed();
         let mut eb = SiftErrBuf::uninit_header();
         r.blobs += 1;
         let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
-        if sift_cpagg_decode(sc, opt_slice(blob, len as usize), len, cx, h.as_mut_ptr()) {
-            let hv = h.assume_init();
+        if sift_cpagg_decode(sc, opt_slice(blob, len as usize), len, cx, &raw mut h) {
+            let hv = h;
             r.intact += 1;
             r.minmax += i64::from(hv.dim[0].minmax);
             for d in 0..(hv.ndims as usize) {
@@ -111,13 +120,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
             let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
             copy[..l as usize].copy_from_slice(&orig[..l as usize]);
             r.cut += 1;
-            if sift_cpagg_decode(
-                sc,
-                opt_slice(copy.as_ptr(), l as usize),
-                l,
-                cx,
-                h.as_mut_ptr(),
-            ) {
+            if sift_cpagg_decode(sc, opt_slice(copy.as_ptr(), l as usize), l, cx, &raw mut h) {
                 r.cut_accepted += 1;
             }
             if !spec.is_null() {
@@ -141,9 +144,9 @@ pub unsafe extern "C" fn sift_test_cube_damage(
                     opt_slice(copy.as_ptr(), len as usize),
                     len,
                     cx,
-                    h.as_mut_ptr(),
+                    &raw mut h,
                 ) {
-                    let hv = h.assume_init();
+                    let hv = h;
                     r.accepted += 1;
                     if !cube_sound(&*(sc), &hv) {
                         r.unsound += 1;
@@ -176,19 +179,19 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
             let len_u = len as usize;
             let orig = core::slice::from_raw_parts(blob, len_u).to_vec();
             let mut copy = vec![0u8; len_u];
-            let mut ro = MaybeUninit::<SiftCRollupC>::zeroed();
+            let mut ro: SiftCRollupC = FromZeros::new_zeroed();
             let mut eb = SiftErrBuf::uninit_header();
             let r = &mut *r;
             r.blobs += 1;
             let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
-            if sift_cpagg_rollup_decode(sc, orig.as_ptr(), len, cx, ro.as_mut_ptr()) {
+            if sift_cpagg_rollup_decode(sc, orig.as_ptr(), len, cx, &raw mut ro) {
                 r.intact += 1;
             }
             for l in 0..len {
                 let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
                 copy[..l as usize].copy_from_slice(&orig[..l as usize]);
                 r.cut += 1;
-                if sift_cpagg_rollup_decode(sc, copy.as_ptr(), l, cx, ro.as_mut_ptr()) {
+                if sift_cpagg_rollup_decode(sc, copy.as_ptr(), l, cx, &raw mut ro) {
                     r.cut_accepted += 1;
                 }
             }
@@ -201,7 +204,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
                     copy[i] = vbyte;
                     let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
                     r.damaged += 1;
-                    if sift_cpagg_rollup_decode(sc, copy.as_ptr(), len, cx, ro.as_mut_ptr()) {
+                    if sift_cpagg_rollup_decode(sc, copy.as_ptr(), len, cx, &raw mut ro) {
                         r.accepted += 1;
                     }
                 }
@@ -314,7 +317,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                         let mut has = false;
                         let st = sift_rs_cunit_chunk(
                             &vv,
-                            col as c_int,
+                            col as i32,
                             &raw mut c,
                             &mut has,
                             eb.as_mut_ptr(),
@@ -343,7 +346,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                     d.needed = p.len() as u32;
                     let (on, sn) = (orig.ncols, (*s).ncols);
                     for i in 0..(sn as usize) {
-                        if (i as c_int) >= on {
+                        if (i as i32) >= on {
                             d.sound = false;
                             break;
                         }

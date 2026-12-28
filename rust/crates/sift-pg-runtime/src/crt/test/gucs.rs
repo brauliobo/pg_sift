@@ -82,15 +82,27 @@ fn reg_bool(var_id: u32, name: &str, desc: &'static CStr, boot: bool) {
     let a = pg_leaf!(TestMemory; b0: boot);
     reg_guc(0, var_id, name, desc, a);
 }
-fn reg_int(
+struct RegIntArgs<'a0> {
     var_id: u32,
-    name: &str,
+    name: &'a0 str,
     desc: &'static CStr,
     boot: i32,
     lo: i32,
     hi: i32,
     flags: u32,
     assign: u64,
+}
+fn reg_int(
+    RegIntArgs {
+        var_id,
+        name,
+        desc,
+        boot,
+        lo,
+        hi,
+        flags,
+        assign,
+    }: RegIntArgs<'_>,
 ) {
     let a = pg_leaf!(TestMemory; n3: flags, n2: 0, n1: 0, n0: 0, u0: assign, i2: i64::from(hi), i1: i64::from(lo), i0: i64::from(boot));
     reg_guc(1, var_id, name, desc, a);
@@ -242,20 +254,29 @@ pub fn sift_store_test_init() {
         ),
     ];
     for &(id, n, d, b, lo, hi, asg) in ints {
-        reg_int(id, n, d, b, lo, hi, 0, asg);
+        reg_int(RegIntArgs {
+            var_id: id,
+            name: n,
+            desc: d,
+            boot: b,
+            lo,
+            hi,
+            flags: 0,
+            assign: asg,
+        });
     }
 }
 pub fn sift_handler_test_gucs() {
-    reg_int(
-        51,
-        "sift.grouped_min_df",
-        c"Testing: df from which a term's postings are GROUPED rather than LIST.",
-        SIFT_GROUPED_MIN_DF,
-        SIFT_INLINE_MAX + 1,
-        i32::MAX,
-        0,
-        0,
-    );
+    reg_int(RegIntArgs {
+        var_id: 51,
+        name: "sift.grouped_min_df",
+        desc: c"Testing: df from which a term's postings are GROUPED rather than LIST.",
+        boot: SIFT_GROUPED_MIN_DF,
+        lo: SIFT_INLINE_MAX + 1,
+        hi: i32::MAX,
+        flags: 0,
+        assign: 0,
+    });
     sift_store_test_init();
     sift_crash_point_gucs();
     let hbools_a: &[(u32, &str)] = &[
@@ -301,16 +322,16 @@ pub fn sift_handler_test_gucs() {
     let hints_unbounded = "56:run_docs,58:par_workers,59:range_pieces,60:build_worker_postings,61:range_bytes,63:load_publish,64:load_unit_bytes,65:load_segment_kb,66:vacuum_batch_bytes,68:segment_postings,69:vis_pause,70:clog_horizon,72:tail_wait_gate,73:bulkdelete_gate,75:blob_max,76:dict_max,78:page_text,79:fail_merge,82:worker_lease_ms,84:phase_gate,85:dead_windows,87:esc_buckets,89:preagg_cancel_runs,90:fail_relink_rewrite";
     for item in hints_unbounded.split(',') {
         let (id_s, suf) = item.split_once(':').unwrap();
-        reg_int(
-            id_s.parse().unwrap(),
-            &format!("sift.test_{suf}"),
-            c"Testing GUC.",
-            0,
-            0,
-            i32::MAX,
-            0,
-            0,
-        );
+        reg_int(RegIntArgs {
+            var_id: id_s.parse().unwrap(),
+            name: &format!("sift.test_{suf}"),
+            desc: c"Testing GUC.",
+            boot: 0,
+            lo: 0,
+            hi: i32::MAX,
+            flags: 0,
+            assign: 0,
+        });
     }
     let hints_bounded: &[(u32, &str, i32, i32, i32, u32)] = &[
         (52, "sift.test_segfmt", 0, 0, SIFT_SEGFMT_FMT11_INT, 0),
@@ -351,7 +372,16 @@ pub fn sift_handler_test_gucs() {
         ),
     ];
     for &(id, n, b, lo, hi, fl) in hints_bounded {
-        reg_int(id, n, c"Testing GUC.", b, lo, hi, fl, 0);
+        reg_int(RegIntArgs {
+            var_id: id,
+            name: n,
+            desc: c"Testing GUC.",
+            boot: b,
+            lo,
+            hi,
+            flags: fl,
+            assign: 0,
+        });
     }
 }
 pub fn sift_memtrack_define_test_gucs() {
@@ -400,7 +430,16 @@ pub extern "C" fn sift_col_btree_test_gucs() {
         (115, "sift.test_col_pick_walk_bytes", 0, 0),
     ];
     for &(id, n, b, lo) in ints {
-        reg_int(id, n, c"Testing GUC.", b, lo, i32::MAX, 0, 0);
+        reg_int(RegIntArgs {
+            var_id: id,
+            name: n,
+            desc: c"Testing GUC.",
+            boot: b,
+            lo,
+            hi: i32::MAX,
+            flags: 0,
+            assign: 0,
+        });
     }
     reg_bool(
         46,

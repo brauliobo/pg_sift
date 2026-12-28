@@ -4,7 +4,10 @@ use super::{
     bms_membership, bms_next_member, list_len, list_nth, node_tag, pg_copy_object, pg_equal,
     pg_expr_mut,
 };
-use crate::hooks::{sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at};
+use crate::hooks::{
+    SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok,
+    sift_rs_star_lazy_match_index_keys_at,
+};
 use crate::plan::abi::star::{
     CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST,
 };
@@ -124,7 +127,7 @@ pub(super) fn star_fit_push_rs(
                         hi: rhis[i],
                     };
                 }
-                push.nranges = nr as c_int;
+                push.nranges = nr as i32;
                 push.empty |= nr == 0;
                 if nr == 1 {
                     push.kind = SSP_RANGE;
@@ -485,7 +488,7 @@ pub(super) fn star_lazy_match_const_col_rs(
                 pg::operator_info(oi.op_or_result_type)?.commutator as u32 // get_commutator
             };
             let strat = if opno != 0 {
-                pg::operator_strategy(opno as u64, opfamily as u64)? as c_int
+                pg::operator_strategy(opno as u64, opfamily as u64)? as i32
             } else {
                 0
             };
@@ -598,15 +601,27 @@ pub(super) fn export_star_lazy_resolve_ios(
     ra.execute()?;
     Ok(ra.state)
 }
+pub(crate) struct ExportStarLazyMatchKeysArgs {
+    pub(crate) ix: *mut c_void,
+    pub(crate) ka: *mut c_void,
+    pub(crate) kt: *mut c_void,
+    pub(crate) kc: *mut c_void,
+    pub(crate) ic: *mut c_void,
+    pub(crate) ep: *mut c_void,
+    pub(crate) of: c_int,
+    pub(crate) nk: c_int,
+}
 pub(super) fn export_star_lazy_match_keys(
-    ix: *mut c_void,
-    ka: *mut c_void,
-    kt: *mut c_void,
-    kc: *mut c_void,
-    ic: *mut c_void,
-    ep: *mut c_void,
-    of: c_int,
-    nk: c_int,
+    ExportStarLazyMatchKeysArgs {
+        ix,
+        ka,
+        kt,
+        kc,
+        ic,
+        ep,
+        of,
+        nk,
+    }: ExportStarLazyMatchKeysArgs,
 ) -> Result<u64, SiftError> {
     let mut ma = backend::jstar_fuse::join_inputs::IndexMetadata {
         index: ix,
@@ -614,20 +629,20 @@ pub(super) fn export_star_lazy_match_keys(
     };
     ma.execute()?;
     let ok = unsafe {
-        sift_rs_star_lazy_match_index_keys_at(
-            ma.count as c_int,
-            of,
-            nk,
-            ma.index.cast(),
-            ma.types.cast(),
-            ka.cast(),
-            kt.cast(),
-            kc.cast(),
-            ic.cast(),
-            ep.cast(),
-            Some(pb_lazy_resolve_eq_cb),
-            ix,
-        )
+        sift_rs_star_lazy_match_index_keys_at(SiftRsStarLazyMatchIndexKeysAtArgs {
+            indnkeyatts: ma.count as i32,
+            offset: of,
+            nkeys: nk,
+            indkey: ma.index.cast(),
+            indcollation: ma.types.cast(),
+            key_attnum: ka.cast(),
+            key_typid: kt.cast(),
+            key_coll: kc.cast(),
+            idx_col_out: ic.cast(),
+            eq_proc_out: ep.cast(),
+            resolve_eq_cb: Some(pb_lazy_resolve_eq_cb),
+            cb_ctx: ix,
+        })
     };
     Ok(u64::from(ok))
 }

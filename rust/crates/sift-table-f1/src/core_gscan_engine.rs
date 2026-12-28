@@ -42,18 +42,32 @@ pub enum TombClaimAction {
     InvariantSelfDeleted,
 }
 
+#[derive(Debug)]
+pub struct EvalTombClaimArgs {
+    pub del_state: i32,
+    pub del_xid: u32,
+    pub del_cid: u32,
+    pub del_succ: u64,
+    pub lockxid: u32,
+    pub cid: u32,
+    pub wait: bool,
+    pub wait_policy: i32,
+    pub locking: bool,
+}
 /// Evaluates `tomb_claim` state after `sift_tbl_del_state` (`tbl_core_pg_ext.c`).
 #[must_use]
 pub const fn eval_tomb_claim(
-    del_state: i32,
-    del_xid: u32,
-    del_cid: u32,
-    del_succ: u64,
-    lockxid: u32,
-    cid: u32,
-    wait: bool,
-    wait_policy: i32,
-    locking: bool,
+    EvalTombClaimArgs {
+        del_state,
+        del_xid,
+        del_cid,
+        del_succ,
+        lockxid,
+        cid,
+        wait,
+        wait_policy,
+        locking,
+    }: EvalTombClaimArgs,
 ) -> TombClaimAction {
     if del_state == SIFT_TBL_DEL_NONE && lockxid == 0 {
         return TombClaimAction::Acquired;

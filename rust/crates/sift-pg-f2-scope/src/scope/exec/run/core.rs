@@ -85,15 +85,27 @@ pub unsafe fn scope_key_datum(
         Ok(out)
     }
 }
-unsafe fn prepare_set(
+struct PrepareSetArgs<'a0, 'a1> {
     ps: *mut c_void,
     expr: *mut c_void,
     ec: *mut c_void,
     sc: *const sift_abi::HostScope,
     funcid: Oid,
     collid: Oid,
-    set: &mut SiftScopeDimSetC,
-    err: &mut SiftErrBuf,
+    set: &'a0 mut SiftScopeDimSetC,
+    err: &'a1 mut SiftErrBuf,
+}
+unsafe fn prepare_set(
+    PrepareSetArgs {
+        ps,
+        expr,
+        ec,
+        sc,
+        funcid,
+        collid,
+        set,
+        err,
+    }: PrepareSetArgs<'_, '_>,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let (arr, isnull, _) = init_and_eval_expr(ps, expr, ec, err)?;
@@ -204,16 +216,16 @@ pub unsafe fn dim_sets_prepare(
             let expr = unsafe { list_nth(cm.expr_list.cast(), layout.expr_dim_sets.0 + idx) };
             let fe = unsafe { &mut *dx.filters.add(f) };
             unsafe {
-                prepare_set(
-                    cm.ps,
+                prepare_set(PrepareSetArgs {
+                    ps: cm.ps,
                     expr,
-                    cm.ec,
+                    ec: cm.ec,
                     sc,
-                    flt.funcid,
-                    flt.collid,
-                    &mut fe.set,
+                    funcid: flt.funcid,
+                    collid: flt.collid,
+                    set: &mut fe.set,
                     err,
-                )?;
+                })?;
             }
         }
     }
@@ -402,19 +414,19 @@ unsafe fn members_covered_impl(
             let owner = if !summary.is_null() { summary } else { base };
             let is_tbl = rel_info(base).0;
             let (mut live, mut nlive, mut got_live) = (ptr::null_mut(), 0i32, false);
-            ret_st = f2s_pg_live_key_members(
-                base.cast(),
-                owner.cast(),
-                is_tbl,
+            ret_st = f2s_pg_live_key_members(crate::scope::leaf::plan::F2sPgLiveKeyMembersArgs {
+                base: base.cast(),
+                owner: owner.cast(),
+                is_table: is_tbl,
                 ord,
-                ptr::null_mut(),
-                ptr::null_mut(),
+                snap: ptr::null_mut(),
+                km: ptr::null_mut(),
                 key,
-                &mut live,
-                &mut nlive,
-                &mut got_live,
+                out: &mut live,
+                nout: &mut nlive,
+                ok_out: &mut got_live,
                 err,
-            );
+            });
             if ret_st == SiftStatus::Ok && got_live {
                 let lsl = crate::guard::opt_slice(live, nlive as usize);
                 let vsl = crate::guard::opt_slice(vals, nvals as usize);
@@ -453,19 +465,34 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
     }
     ok
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct VerifyMemberCoverArgs<'a0, 'a1, 'a2, 'a3> {
+    pub css: *mut sift_abi::PgCustomScanState,
+    pub sp: &'a0 CScopeSpec,
+    pub base: *mut c_void,
+    pub sc: *const sift_abi::HostScope,
+    pub km: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
+    pub member_cover: *mut c_void,
+    pub member_cover_type: Oid,
+    pub keys: &'a1 [i64],
+    pub fallback: &'a2 mut *const c_char,
+    pub err: &'a3 mut SiftErrBuf,
+}
 pub unsafe fn verify_member_cover(
-    css: *mut sift_abi::PgCustomScanState,
-    sp: &CScopeSpec,
-    base: *mut c_void,
-    sc: *const sift_abi::HostScope,
-    km: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    member_cover: *mut c_void,
-    member_cover_type: Oid,
-    keys: &[i64],
-    fallback: &mut *const c_char,
-    err: &mut SiftErrBuf,
+    VerifyMemberCoverArgs {
+        css,
+        sp,
+        base,
+        sc,
+        km,
+        snap,
+        member_cover,
+        member_cover_type,
+        keys,
+        fallback,
+        err,
+    }: VerifyMemberCoverArgs<'_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if !sp.has_member_cover && !sp.has_member_rel && !sp.has_cover_probe {
@@ -495,19 +522,19 @@ pub unsafe fn verify_member_cover(
                 return Ok(false);
             }
             let mut leg_match = false;
-            let st = f2s_pg_entity_op(
-                ptr::null_mut(),
-                EntityOp::CoverLegs,
-                i64::from(sp.ord),
-                0,
-                sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
-                owner,
-                (&raw mut pr).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut leg_match,
+            let st = f2s_pg_entity_op(crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+                sc: ptr::null_mut(),
+                op: EntityOp::CoverLegs,
+                a0: i64::from(sp.ord),
+                a1: 0,
+                span: sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
+                p0: owner,
+                p1: (&raw mut pr).cast(),
+                p2: ptr::null_mut(),
+                u_out: ptr::null_mut(),
+                b_out: &mut leg_match,
                 err,
-            );
+            });
             if st != SiftStatus::Ok {
                 crate::host::sift_agg_scope_union_probe_close(&mut pr);
                 return Err(st);
@@ -582,19 +609,20 @@ pub unsafe fn verify_member_cover(
                         let mut stack = [0i64; 64];
                         let mut vals: *mut i64 = ptr::null_mut();
                         let mut nvals_u = 0u32;
-                        let st = f2s_pg_entity_op(
-                            ptr::null_mut(),
-                            EntityOp::CoverValues,
-                            d as i64,
-                            member_cover_type,
-                            sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
-                            stack.as_mut_ptr().cast(),
-                            64usize as *mut c_void,
-                            (&raw mut vals).cast(),
-                            &mut nvals_u,
-                            ptr::null_mut(),
-                            err,
-                        );
+                        let st =
+                            f2s_pg_entity_op(crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+                                sc: ptr::null_mut(),
+                                op: EntityOp::CoverValues,
+                                a0: d as i64,
+                                a1: member_cover_type,
+                                span: sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
+                                p0: stack.as_mut_ptr().cast(),
+                                p1: 64usize as *mut c_void,
+                                p2: (&raw mut vals).cast(),
+                                u_out: &mut nvals_u,
+                                b_out: ptr::null_mut(),
+                                err,
+                            });
                         if st != SiftStatus::Ok {
                             if !vals.is_null() && vals != stack.as_mut_ptr() {
                                 pg_pfree(vals);
@@ -714,19 +742,19 @@ unsafe fn fetch_live_key_members(
 ) -> Result<(*mut i64, i32, bool), SiftStatus> {
     unsafe {
         let (mut live, mut nlive, mut got) = (ptr::null_mut::<i64>(), 0i32, false);
-        let st = f2s_pg_live_key_members(
+        let st = f2s_pg_live_key_members(crate::scope::leaf::plan::F2sPgLiveKeyMembersArgs {
             base,
             owner,
-            sp.is_table,
-            sp.ord,
+            is_table: sp.is_table,
+            ord: sp.ord,
             snap,
             km,
             key,
-            &mut live,
-            &mut nlive,
-            &mut got,
+            out: &mut live,
+            nout: &mut nlive,
+            ok_out: &mut got,
             err,
-        );
+        });
         if st != SiftStatus::Ok {
             pg_pfree(live);
             return Err(st);

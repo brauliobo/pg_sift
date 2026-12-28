@@ -14,15 +14,28 @@ pub(crate) use crate::wire_cur::{put_var128, zig128};
 // Cube encode & decode (`cubewire.c`)
 // ---------------------------------------------------------------------------
 
+#[derive(Debug)]
+pub struct EncodeLeafBodyArgs<'a0, 'a1> {
+    pub out: &'a0 mut Vec<u8>,
+    pub zflags: u16,
+    pub nnull: u64,
+    pub min: i64,
+    pub max: i64,
+    pub sum: i128,
+    pub sum_f: f64,
+    pub bin_n: &'a1 [u64; 5],
+}
 pub fn encode_leaf_body(
-    out: &mut Vec<u8>,
-    zflags: u16,
-    nnull: u64,
-    min: i64,
-    max: i64,
-    sum: i128,
-    sum_f: f64,
-    bin_n: &[u64; 5],
+    EncodeLeafBodyArgs {
+        out,
+        zflags,
+        nnull,
+        min,
+        max,
+        sum,
+        sum_f,
+        bin_n,
+    }: EncodeLeafBodyArgs<'_, '_>,
 ) {
     out.push(zflags as u8);
     put_varint_vec(out, nnull);

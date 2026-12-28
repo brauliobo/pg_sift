@@ -21,11 +21,13 @@ use crate::test::misc::{
     sift_test_cut_sort_disk_kb, sift_test_cut_sort_rows, sift_test_seg_flip_at,
     sift_test_seg_flip_mask, text_datum_cstr,
 };
-use crate::test::shred::{sift_rs_test_dyn_jsonb_roundtrip, sift_rs_test_shred_count_vals};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use crate::test::shred::{
+    SiftRsTestDynJsonbRoundtripArgs, sift_rs_test_dyn_jsonb_roundtrip,
+    sift_rs_test_shred_count_vals,
+};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_core::sys::runtime::cpu_api::{sift_cpu, sift_simd_level_name};
 pub(super) fn run_store_alloc_cache(
     sub: i64,
@@ -247,7 +249,7 @@ pub(super) fn run_store_alloc_cache(
                         &mut c_p2
                     )
                 }?;
-                let (nl, stp) = (c_i1 as c_int, c_p2);
+                let (nl, stp) = (c_i1 as i32, c_p2);
                 for col in 0..nl {
                     let mut vals_f = [0.0f64; 5];
                     unsafe { testing::sift_cm_test_stats_column(stp, col, vals_f.as_mut_ptr()) };
@@ -288,7 +290,7 @@ pub(super) fn run_part_op(
                         pc_b0
                     )
                 }?;
-                let np = pc_i1 as c_int;
+                let np = pc_i1 as i32;
                 if k < 0 || k + 1 >= np {
                     return Err(SiftError::invalid(format!(
                         "sift test: partition {k} has no partition after it ({np})"
@@ -331,7 +333,7 @@ pub(super) fn run_part_op(
                         true
                     )
                 }?;
-                let np = pc_i1 as c_int;
+                let np = pc_i1 as i32;
                 let parts = pc_p3.cast::<SiftDirPartC>();
                 let segs = pc_p2.cast::<SiftSegEntry>();
                 let (same, high) = (how == "equal", how == "high");
@@ -645,40 +647,58 @@ pub(super) fn next_stored_unit(scan: *mut c_void) -> Result<Option<(*mut c_void,
         }
     }
 }
+pub(super) struct JsonRoundtripArgs {
+    pub(super) p0: *mut c_void,
+    pub(super) ac: *mut c_void,
+    pub(super) p5: *mut c_void,
+    pub(super) pk: *const c_char,
+    pub(super) pk_len: u32,
+    pub(super) ps: *const c_char,
+    pub(super) ps_len: u32,
+    pub(super) p1: *mut c_void,
+    pub(super) p2: *mut c_void,
+    pub(super) p3: *mut c_void,
+    pub(super) i1: i64,
+}
 pub(super) fn json_roundtrip(
-    p0: *mut c_void,
-    ac: *mut c_void,
-    p5: *mut c_void,
-    pk: *const c_char,
-    pk_len: u32,
-    ps: *const c_char,
-    ps_len: u32,
-    p1: *mut c_void,
-    p2: *mut c_void,
-    p3: *mut c_void,
-    i1: i64,
+    JsonRoundtripArgs {
+        p0,
+        ac,
+        p5,
+        pk,
+        pk_len,
+        ps,
+        ps_len,
+        p1,
+        p2,
+        p3,
+        i1,
+    }: JsonRoundtripArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let fcinfo = p0;
         let eq_cb: unsafe extern "C" fn(*const u8, *const u8, usize) -> bool =
             *(&raw const ac).cast();
-        host_result!(sift_rs_test_dyn_jsonb_roundtrip(
-            p5,
-            sift_cpg_arg_i32(fcinfo.cast(), 1),
-            sift_cpg_arg_i32(fcinfo.cast(), 2),
-            pk,
-            pk_len,
-            sift_cpg_arg_i64(fcinfo.cast(), 4),
-            sift_cpg_arg_i64(fcinfo.cast(), 5),
-            sift_cpg_arg_i64(fcinfo.cast(), 6),
-            ps,
-            ps_len,
-            p1.cast(),
-            p2.cast(),
-            p3.cast(),
-            i1 as c_int,
-            eq_cb
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            sift_rs_test_dyn_jsonb_roundtrip(SiftRsTestDynJsonbRoundtripArgs {
+                rsi: p5,
+                max_subcols: sift_cpg_arg_i32(fcinfo.cast(), 1),
+                gran_rows: sift_cpg_arg_i32(fcinfo.cast(), 2),
+                probe_key: pk,
+                probe_key_len: pk_len,
+                probe_lo: sift_cpg_arg_i64(fcinfo.cast(), 4),
+                probe_hi: sift_cpg_arg_i64(fcinfo.cast(), 5),
+                probe_val: sift_cpg_arg_i64(fcinfo.cast(), 6),
+                probe_str: ps,
+                probe_str_len: ps_len,
+                jbs: p1.cast(),
+                jblens: p2.cast(),
+                nulls: p3.cast(),
+                nelems: i1 as i32,
+                jsonb_eq_cb: eq_cb,
+                err: __err,
+            })
+        })
     }
 }
 pub(super) fn shred_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, SiftError> {

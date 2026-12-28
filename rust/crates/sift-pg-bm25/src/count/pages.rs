@@ -20,6 +20,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 pub(super) type VerifyFn = Option<
     unsafe extern "C" fn(*mut c_void, *mut CItemPointerData, bool, *mut *mut c_void) -> bool,
@@ -49,7 +50,7 @@ fn offmask_popcount(m: &[u64; SIFT_OFFMASK_WORDS]) -> c_int {
     for &w in m {
         n += pc64(w);
     }
-    n as c_int
+    n as i32
 }
 unsafe fn allvisible(
     cc: &mut CountCtx,
@@ -168,8 +169,7 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
         Ok(ok)
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn eval_pages_rs(
+struct EvalPagesRsArgs<'a0> {
     plan: *mut CSiftPlan,
     vis: *mut c_void,
     verify: VerifyFn,
@@ -179,7 +179,21 @@ unsafe fn eval_pages_rs(
     fnarg: *mut c_void,
     next: NextRangeFn,
     next_arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    err: &'a0 mut SiftErrBuf,
+}
+unsafe fn eval_pages_rs(
+    EvalPagesRsArgs {
+        plan,
+        vis,
+        verify,
+        arg,
+        page_fn,
+        step_fn,
+        fnarg,
+        next,
+        next_arg,
+        err,
+    }: EvalPagesRsArgs<'_>,
 ) -> Result<i64, SiftStatus> {
     unsafe {
         let tmpcx = crate::host::host_mcxt_create(pg_mcxt_current(), c"sift count", false, err)?;
@@ -203,7 +217,7 @@ unsafe fn eval_pages_rs(
             sift_iter_ranges(it, next, next_arg);
         }
         let mut n = 0i64;
-        let mut pm = core::mem::zeroed::<CSiftPageMatch>();
+        let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
         let res = (|| -> Result<(), SiftStatus> {
             while iter_next_rs(&mut *it, &mut pm, err)? {
                 check_interrupts(err)?;
@@ -297,7 +311,7 @@ unsafe fn count_group_rs(
                             || filter_page_mask(
                                 (*cc.plan).filter,
                                 &*fs,
-                                page as c_int,
+                                page as i32,
                                 mask.as_mut_ptr(),
                             );
                         if keep {
@@ -306,7 +320,7 @@ unsafe fn count_group_rs(
                                 status_ok(sift_rs_r3_seg_live_mask(
                                     &mut *seg,
                                     g.gid,
-                                    page as c_int,
+                                    page as i32,
                                     mask.as_mut_ptr(),
                                     &raw mut live_left,
                                     err,
@@ -437,27 +451,43 @@ unsafe fn count_visible_rs(
     }
 }
 /* ---- C-ABI entrypoints ---- */
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsR3EvalPagesArgs<'a0, 'a1> {
+    pub plan: *mut CSiftPlan,
+    pub vis: *mut c_void,
+    pub verify: VerifyFn,
+    pub arg: *mut c_void,
+    pub page_fn: PageFn,
+    pub step_fn: PageStepFn,
+    pub fnarg: *mut c_void,
+    pub next: NextRangeFn,
+    pub next_arg: *mut c_void,
+    pub range_copy: bool,
+    pub out_n: &'a0 mut i64,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_r3_eval_pages(
-    plan: *mut CSiftPlan,
-    vis: *mut c_void,
-    verify: VerifyFn,
-    arg: *mut c_void,
-    page_fn: PageFn,
-    step_fn: PageStepFn,
-    fnarg: *mut c_void,
-    next: NextRangeFn,
-    next_arg: *mut c_void,
-    range_copy: bool,
-    out_n: &mut i64,
-    err: &mut SiftErrBuf,
+    SiftRsR3EvalPagesArgs {
+        plan,
+        vis,
+        verify,
+        arg,
+        page_fn,
+        step_fn,
+        fnarg,
+        next,
+        next_arg,
+        range_copy,
+        out_n,
+        err,
+    }: SiftRsR3EvalPagesArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         if range_copy {
             let mut range = *plan;
             range.mcxt = pg_mcxt_current();
-            match eval_pages_rs(
-                &raw mut range,
+            match eval_pages_rs(EvalPagesRsArgs {
+                plan: &raw mut range,
                 vis,
                 verify,
                 arg,
@@ -467,7 +497,7 @@ pub unsafe fn sift_rs_r3_eval_pages(
                 next,
                 next_arg,
                 err,
-            ) {
+            }) {
                 Ok(n) => {
                     (*plan).stats = range.stats;
                     *out_n = n;
@@ -476,9 +506,18 @@ pub unsafe fn sift_rs_r3_eval_pages(
                 Err(st) => st,
             }
         } else {
-            match eval_pages_rs(
-                plan, vis, verify, arg, page_fn, step_fn, fnarg, next, next_arg, err,
-            ) {
+            match eval_pages_rs(EvalPagesRsArgs {
+                plan,
+                vis,
+                verify,
+                arg,
+                page_fn,
+                step_fn,
+                fnarg,
+                next,
+                next_arg,
+                err,
+            }) {
                 Ok(n) => {
                     *out_n = n;
                     SiftStatus::Ok
@@ -488,33 +527,46 @@ pub unsafe fn sift_rs_r3_eval_pages(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsR3EvalCountRangesArgs<'a0, 'a1> {
+    pub plan: *mut CSiftPlan,
+    pub vis: *mut c_void,
+    pub verify: VerifyFn,
+    pub arg: *mut c_void,
+    pub next: NextRangeFn,
+    pub next_arg: *mut c_void,
+    pub out_n: &'a0 mut i64,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_r3_eval_count_ranges(
-    plan: *mut CSiftPlan,
-    vis: *mut c_void,
-    verify: VerifyFn,
-    arg: *mut c_void,
-    next: NextRangeFn,
-    next_arg: *mut c_void,
-    out_n: &mut i64,
-    err: &mut SiftErrBuf,
+    SiftRsR3EvalCountRangesArgs {
+        plan,
+        vis,
+        verify,
+        arg,
+        next,
+        next_arg,
+        out_n,
+        err,
+    }: SiftRsR3EvalCountRangesArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let p = &*plan;
         let r = if !p.heap && p.bridge.is_null() && p.npleaf == 0 && p.nmhit == 0 && p.nattrs == 0 {
             count_visible_rs(plan, vis, next, next_arg, err)
         } else {
-            eval_pages_rs(
+            eval_pages_rs(EvalPagesRsArgs {
                 plan,
                 vis,
                 verify,
                 arg,
-                None,
-                None,
-                ptr::null_mut(),
+                page_fn: None,
+                step_fn: None,
+                fnarg: ptr::null_mut(),
                 next,
                 next_arg,
                 err,
-            )
+            })
         };
         match r {
             Ok(n) => {

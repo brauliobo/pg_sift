@@ -15,7 +15,7 @@ pub(crate) mod prelude {
         sift_rs_f1_recycle, sift_rs_f1_store_tail_blocks, sift_rs_f1_store_truncate,
     };
     pub(crate) use crate::store::host::{
-        GetTopTransactionIdIfAny, PG_BUF_SHARE, ReleaseBuffer, SIFT_DIRECTORY_BLKNO,
+        GetTopTransactionIdIfAny, PG_BUF_SHARE, ReadBufOpArgs, ReleaseBuffer, SIFT_DIRECTORY_BLKNO,
         SIFT_TOMB_LOCK_BLKNO, TransactionIdIsCurrentTransactionId, UnlockRelation,
         UnlockReleaseBuffer, check_interrupts, hash_destroy, lock_page, page_init_img,
         page_set_used, read_buf_op, rel_info, rel_locator, rel_name_into, rel_nblocks,
@@ -213,17 +213,17 @@ pub(crate) fn sift_f1c_read_locked_try(
 ) -> SiftStatus {
     let mut b = INVALID_BUFFER;
     let (mut _p, mut cond) = (ptr::null_mut(), false);
-    let st = read_buf_op(
-        index,
+    let st = read_buf_op(ReadBufOpArgs {
+        rel: index,
         blk,
-        1,
-        INVALID_BUFFER,
-        mode as u32,
-        &mut b,
-        &mut _p,
-        &mut cond,
+        read_kind: 1,
+        old_buf: INVALID_BUFFER,
+        lock_mode: mode as u32,
+        buf_out: &mut b,
+        page_out: &mut _p,
+        cond_ok: &mut cond,
         err,
-    );
+    });
     if st.is_ok() {
         *buf_out = b;
     }
@@ -283,17 +283,17 @@ pub(crate) unsafe fn sift_f1c_dir_version_pin_peek_try(
 ) -> SiftStatus {
     let mut b = INVALID_BUFFER;
     let (mut _p, mut cond) = (ptr::null_mut(), false);
-    let st = read_buf_op(
-        index,
-        SIFT_DIRECTORY_BLKNO,
-        3,
-        INVALID_BUFFER,
-        0,
-        &mut b,
-        &mut _p,
-        &mut cond,
+    let st = read_buf_op(ReadBufOpArgs {
+        rel: index,
+        blk: SIFT_DIRECTORY_BLKNO,
+        read_kind: 3,
+        old_buf: INVALID_BUFFER,
+        lock_mode: 0,
+        buf_out: &mut b,
+        page_out: &mut _p,
+        cond_ok: &mut cond,
         err,
-    );
+    });
     if st.is_ok() {
         unsafe {
             *ver_out = sift_dir_version_peek(b);
@@ -302,15 +302,27 @@ pub(crate) unsafe fn sift_f1c_dir_version_pin_peek_try(
     }
     st
 }
+pub(crate) struct SiftF1cDirReadRawTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) with_meta: bool,
+    pub(crate) keys: *const c_void,
+    pub(crate) snap_out: &'a0 mut *mut c_void,
+    pub(crate) bytes_out: &'a1 mut usize,
+    pub(crate) ver_out: &'a2 mut u32,
+    pub(crate) cacheable_out: *mut bool,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f1c_dir_read_raw_try(
-    index: *mut sift_abi::HostRel,
-    with_meta: bool,
-    keys: *const c_void,
-    snap_out: &mut *mut c_void,
-    bytes_out: &mut usize,
-    ver_out: &mut u32,
-    cacheable_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftF1cDirReadRawTryArgs {
+        index,
+        with_meta,
+        keys,
+        snap_out,
+        bytes_out,
+        ver_out,
+        cacheable_out,
+        err,
+    }: SiftF1cDirReadRawTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut s = ptr::null_mut();
     let st = dir_read_rs(index, with_meta, keys, &mut s, err);
@@ -470,16 +482,29 @@ pub(crate) unsafe fn sift_f1s_dir_snap_chain_segs(
         *nchain_out = s.nchain;
     }
 }
+pub(crate) struct SiftF1sDirReadTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) snap_out: &'a0 mut *mut c_void,
+    pub(crate) hwm_out: &'a1 mut u32,
+    pub(crate) in_backoff_out: &'a2 mut bool,
+    pub(crate) segs_out: &'a3 mut *const CSiftSegEntry,
+    pub(crate) nsegs_out: &'a4 mut i32,
+    pub(crate) chain_out: &'a5 mut *const u32,
+    pub(crate) nchain_out: *mut i32,
+    pub(crate) err: &'a6 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f1s_dir_read_try(
-    rel: *mut sift_abi::HostRel,
-    snap_out: &mut *mut c_void,
-    hwm_out: &mut u32,
-    in_backoff_out: &mut bool,
-    segs_out: &mut *const CSiftSegEntry,
-    nsegs_out: &mut i32,
-    chain_out: &mut *const u32,
-    nchain_out: *mut i32,
-    err: &mut SiftErrBuf,
+    SiftF1sDirReadTryArgs {
+        rel,
+        snap_out,
+        hwm_out,
+        in_backoff_out,
+        segs_out,
+        nsegs_out,
+        chain_out,
+        nchain_out,
+        err,
+    }: SiftF1sDirReadTryArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut s = ptr::null_mut();

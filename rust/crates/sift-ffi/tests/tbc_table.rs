@@ -13,14 +13,16 @@ use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_drop_file;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_evict_one;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_has;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_insert_pin;
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_lookup_pin;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_oldest;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_ready;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_unpin;
+use sift_pg_core::sys::shm::bm25_cache::{
+    SiftRsSegcacheLookupPinArgs, sift_rs_segcache_lookup_pin,
+};
 use sift_pg_core::sys::shm::bm25_eval_par::{
-    CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob, sift_rs_par_estimate,
-    sift_rs_par_morsel_size, sift_rs_par_next_range, sift_rs_par_next_task, sift_rs_par_next_units,
-    sift_rs_par_units_claimed,
+    CEstimate, SiftRsEvalLeafProbArgs, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob,
+    sift_rs_par_estimate, sift_rs_par_morsel_size, sift_rs_par_next_range, sift_rs_par_next_task,
+    sift_rs_par_next_units, sift_rs_par_units_claimed,
 };
 use sift_pg_core::sys::shm::bm25_runs::{
     CRunSample, CSegReadPlan, CTermCut, runs_choose_cuts, sift_rs_merge_term_bytes,
@@ -256,16 +258,16 @@ fn bm25_eval_par_and_pg_caches() {
     let ldfs = [10u32, 20u32];
     // SAFETY: valid slices.
     let p = unsafe {
-        sift_rs_eval_leaf_prob(
-            100.0,
-            opt_slice(nterms.as_ptr(), 1),
-            1,
-            ldfs.as_ptr(),
-            1.0,
-            0.0,
-            0.0,
-            &mut est,
-        )
+        sift_rs_eval_leaf_prob(SiftRsEvalLeafProbArgs {
+            ndocs: 100.0,
+            seg_nterms: opt_slice(nterms.as_ptr(), 1),
+            _nsegs: 1,
+            ldfs: ldfs.as_ptr(),
+            tail_none: 1.0,
+            tail_postings: 0.0,
+            tail_terms: 0.0,
+            est: &mut est,
+        })
     };
     assert!((p - (1.0 - 0.9 * 0.8)).abs() < 1e-9);
     assert_eq!(est.postings, 30.0);
@@ -312,7 +314,16 @@ fn bm25_eval_par_and_pg_caches() {
         let mut out_o = core::ptr::null_mut();
         let mut out_r = false;
         assert_eq!(
-            sift_rs_segcache_lookup_pin(&loc, 7, 1, 128, 1, 101, &mut out_o, &mut out_r),
+            sift_rs_segcache_lookup_pin(SiftRsSegcacheLookupPinArgs {
+                loc: &loc,
+                generation: 7,
+                id: 1,
+                size: 128,
+                kind: 1,
+                tick: 101,
+                out_obj: &mut out_o,
+                out_ready: &mut out_r
+            }),
             h
         );
         assert!(out_r);

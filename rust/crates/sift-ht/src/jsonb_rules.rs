@@ -247,19 +247,34 @@ pub const fn jsonb_group_ok(
         && (flags & JQ_COLD_ASTEXT) == 0
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct JsonbMemberLeafCheckArgs {
+    pub is_table: bool,
+    pub exact_values: bool,
+    pub path_casts: bool,
+    pub numeric_paths: bool,
+    pub int_casts: bool,
+    pub parent: i16,
+    pub store: u8,
+    pub col_type: u8,
+    pub typid: u32,
+    pub jsonb_cast: bool,
+    pub varattno: i32,
+}
 pub const fn jsonb_member_leaf_check(
-    is_table: bool,
-    exact_values: bool,
-    path_casts: bool,
-    numeric_paths: bool,
-    int_casts: bool,
-    parent: i16,
-    store: u8,
-    col_type: u8,
-    typid: u32,
-    jsonb_cast: bool,
-    varattno: i32,
+    JsonbMemberLeafCheckArgs {
+        is_table,
+        exact_values,
+        path_casts,
+        numeric_paths,
+        int_casts,
+        parent,
+        store,
+        col_type,
+        typid,
+        jsonb_cast,
+        varattno,
+    }: JsonbMemberLeafCheckArgs,
 ) -> JsonbLeafCheckOut {
     let f8 = typid == JQ_OID_FLOAT8 || (jq_oid_is_int(typid) && store == JQ_COLS_F8);
     let cast = !jsonb_cast

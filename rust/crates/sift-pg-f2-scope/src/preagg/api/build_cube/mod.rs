@@ -26,18 +26,21 @@ use super::abi::{
 };
 use super::build_idx::{emit_carried_slice, range_clean_in_plan, write_cube};
 use super::build_read::{
-    sift_preagg_add_granule, sift_preagg_dv_diff_excluded, sift_preagg_index_dictionary,
-    sift_preagg_part_dicts, sift_preagg_physical_columns,
+    SiftPreaggAddGranuleArgs, SiftPreaggDvDiffExcludedArgs, sift_preagg_add_granule,
+    sift_preagg_dv_diff_excluded, sift_preagg_index_dictionary, sift_preagg_part_dicts,
+    sift_preagg_physical_columns,
 };
 use super::cd_stamp::{
-    cd_equal, sift_preagg_cd_begin, sift_preagg_cd_granule_digest, sift_preagg_cd_load_part,
+    SiftPreaggImageDeletesPreservedArgs, SiftPreaggRollupPartialsArgs, cd_equal,
+    sift_preagg_cd_begin, sift_preagg_cd_granule_digest, sift_preagg_cd_load_part,
     sift_preagg_cd_part_dv, sift_preagg_cd_read, sift_preagg_cd_slot, sift_preagg_dicts_match,
     sift_preagg_image_deletes_preserved, sift_preagg_rollup_partials,
 };
 use super::delta_merge::sift_preagg_plan_keeps_fact_lists;
 use super::engine_v2::{
-    sift_preagg_part_open, sift_preagg_part_open_section, sift_preagg_v2_copy_granule,
-    sift_preagg_v2_finish_ng, sift_preagg_v2_grow, sift_preagg_v2_remap_images,
+    SiftPreaggV2CopyGranuleArgs, sift_preagg_part_open, sift_preagg_part_open_section,
+    sift_preagg_v2_copy_granule, sift_preagg_v2_finish_ng, sift_preagg_v2_grow,
+    sift_preagg_v2_remap_images,
 };
 use super::stream_img::{
     sift_preagg_images_begin, sift_preagg_images_finish, sift_preagg_remap_prior_image_key,
@@ -95,7 +98,7 @@ use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::externs::sift_format_write_ceiling;
 #[derive(Copy, Clone)]
-struct PackedPreaggSource {
+pub(crate) struct PackedPreaggSource {
     preagg: *const CPreaggPart,
     lookup: *const SiftDerivedListPart,
     section: *const c_char,
@@ -108,8 +111,9 @@ struct PackedPreaggSource {
     lookup_current: bool,
     lookup_stale: *const u8,
 }
+sift_pg_base::from_zeros!(PackedPreaggSource);
 impl PackedPreaggSource {
-    const fn zeroed() -> Self {
+    const fn zero() -> Self {
         Self {
             preagg: ptr::null(),
             lookup: ptr::null(),
@@ -125,25 +129,38 @@ impl PackedPreaggSource {
         }
     }
 }
-struct PriorSourceCache {
+pub(crate) struct PriorSourceCache {
     cx: *mut sift_abi::HostMemCtx,
     rec: SiftDerivedRecord,
     src: PackedPreaggSource,
     valid: bool,
 }
-unsafe fn open_packed_source(
+struct OpenPackedSourceArgs<'a0> {
     index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
     spec: *const CPreaggIndexSpec,
-    build: &mut SiftDerivedBuildPrefix,
+    build: &'a0 mut SiftDerivedBuildPrefix,
     local: *const c_void,
     dicts: *const *const SiftDictEnc,
     remap_local: bool,
     dir: *const CSiftGranuleDesc,
     prior_dv: *const CDv,
+}
+unsafe fn open_packed_source(
+    OpenPackedSourceArgs {
+        index,
+        old,
+        spec,
+        build,
+        local,
+        dicts,
+        remap_local,
+        dir,
+        prior_dv,
+    }: OpenPackedSourceArgs<'_>,
 ) -> PackedPreaggSource {
     unsafe {
-        let mut source = PackedPreaggSource::zeroed();
+        let mut source = PackedPreaggSource::zero();
         if old.is_null()
             || (*old).link.derived_gen == 0
             || ((*old).link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0
@@ -173,7 +190,7 @@ unsafe fn open_packed_source(
                 let d = sift_preagg_index_dictionary(index, part.cast(), c);
                 *pd.add(c as usize) = d;
                 if d.is_null() {
-                    return PackedPreaggSource::zeroed();
+                    return PackedPreaggSource::zero();
                 }
             }
         }
@@ -208,7 +225,7 @@ unsafe fn open_packed_source(
                     (*spec).plan.ncols,
                 )
             {
-                return PackedPreaggSource::zeroed();
+                return PackedPreaggSource::zero();
             }
             let hdr_mut = (&raw mut (*dlp).hdr).cast::<crate::shared::CDerivedListHdr>();
             let mut s0 = crate::preagg::derived::abi::SiftConnStamp {
@@ -256,7 +273,7 @@ unsafe fn open_packed_source(
             source.preagg = sift_preagg_part_open(index, part.cast());
         }
         if source.preagg.is_null() {
-            return PackedPreaggSource::zeroed();
+            return PackedPreaggSource::zero();
         }
         source.cd = sift_preagg_cd_read(index, old, part.cast());
         let sec = sift_part_section(part.cast(), (*source.preagg).sec_tag);
@@ -266,23 +283,36 @@ unsafe fn open_packed_source(
         source
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct EnsurePriorSourceArgs<'a0, 'a1> {
+    pub(crate) cache: &'a0 mut PriorSourceCache,
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) r: *const SiftDerivedRecord,
+    pub(crate) spec: *const CPreaggIndexSpec,
+    pub(crate) build: &'a1 mut SiftDerivedBuildPrefix,
+    pub(crate) local: *const c_void,
+    pub(crate) dicts: *const *const SiftDictEnc,
+    pub(crate) remap_local: bool,
+    pub(crate) dir: *const CSiftGranuleDesc,
+    pub(crate) prior_dv: *const CDv,
+}
 unsafe fn ensure_prior_source(
-    cache: &mut PriorSourceCache,
-    index: *mut sift_abi::HostRel,
-    r: *const SiftDerivedRecord,
-    spec: *const CPreaggIndexSpec,
-    build: &mut SiftDerivedBuildPrefix,
-    local: *const c_void,
-    dicts: *const *const SiftDictEnc,
-    remap_local: bool,
-    dir: *const CSiftGranuleDesc,
-    prior_dv: *const CDv,
+    EnsurePriorSourceArgs {
+        cache,
+        index,
+        r,
+        spec,
+        build,
+        local,
+        dicts,
+        remap_local,
+        dir,
+        prior_dv,
+    }: EnsurePriorSourceArgs<'_, '_>,
 ) {
     unsafe {
         if r.is_null() {
             cache.valid = false;
-            cache.src = PackedPreaggSource::zeroed();
+            cache.src = PackedPreaggSource::zero();
             return;
         }
         if cache.valid
@@ -297,17 +327,17 @@ unsafe fn ensure_prior_source(
         }
         MemoryContextReset(cache.cx);
         let old_cx = MemoryContextSwitchTo(cache.cx);
-        cache.src = open_packed_source(
+        cache.src = open_packed_source(OpenPackedSourceArgs {
             index,
-            r,
+            old: r,
             spec,
-            &mut *(build),
+            build: &mut *(build),
             local,
             dicts,
             remap_local,
             dir,
             prior_dv,
-        );
+        });
         MemoryContextSwitchTo(old_cx);
         cache.rec = *r;
         cache.valid = true;
@@ -323,6 +353,26 @@ fn lookup_stale_at(prior: &PackedPreaggSource, rec: &SiftDerivedRecord, g: u32) 
     }
     unsafe { ((*prior.lookup_stale.add((pslot >> 3) as usize)) & (1u8 << (pslot & 7))) != 0 }
 }
+pub(crate) struct GranuleCleanInPriorArgs {
+    pub(crate) pred_want: *const bool,
+    pub(crate) pred_phys: *const bool,
+    pub(crate) gran_cx: *mut sift_abi::HostMemCtx,
+}
+impl GranuleCleanInPriorArgs {
+    #[inline(always)]
+    pub(crate) fn new(
+        pred_want: *const bool,
+        pred_phys: *const bool,
+        gran_cx: *mut sift_abi::HostMemCtx,
+    ) -> Self {
+        Self {
+            pred_want,
+            pred_phys,
+            gran_cx,
+        }
+    }
+}
+
 unsafe fn granule_clean_in_prior(
     prior: &PackedPreaggSource,
     rec: &SiftDerivedRecord,
@@ -330,9 +380,11 @@ unsafe fn granule_clean_in_prior(
     spec: *const CPreaggIndexSpec,
     gd: *const CSiftGranuleDesc,
     g: u32,
-    pred_want: *const bool,
-    pred_phys: *const bool,
-    gran_cx: *mut sift_abi::HostMemCtx,
+    GranuleCleanInPriorArgs {
+        pred_want,
+        pred_phys,
+        gran_cx,
+    }: GranuleCleanInPriorArgs,
 ) -> bool {
     unsafe {
         let range = record_payload_range(rec);
@@ -363,17 +415,17 @@ unsafe fn granule_clean_in_prior(
         if sift_dv_granule_equal(prior.dv, prior_slot, (*input).dv, g) {
             return true;
         }
-        sift_preagg_dv_diff_excluded(
-            input.cast(),
+        sift_preagg_dv_diff_excluded(SiftPreaggDvDiffExcludedArgs {
+            input: input.cast(),
             gd,
             g,
-            prior.dv.cast(),
+            prior_dv: prior.dv.cast(),
             prior_slot,
-            (*input).dv.cast(),
+            cur_dv: (*input).dv.cast(),
             pred_want,
             pred_phys,
             gran_cx,
-        )
+        })
     }
 }
 unsafe fn repack_rebuild_stop(

@@ -10,7 +10,7 @@ use crate::order::sift_colk_row_cmp;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::maint::decode_unit_impl;
+use crate::seg::maint::{DecodeUnitImplArgs, decode_unit_impl};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -92,16 +92,16 @@ unsafe fn probe_tid_order(
                 break;
             }
             sift_cbatch_reset(b, 0);
-            decode_unit_impl(
+            decode_unit_impl(DecodeUnitImplArgs {
                 seg,
                 u,
-                b,
-                want.as_ptr(),
-                ptr::null(),
-                0,
-                ptr::null(),
-                ptr::null_mut(),
-            )?;
+                dst: b,
+                want: want.as_ptr(),
+                rows: ptr::null(),
+                m: 0,
+                freeze: ptr::null(),
+                arg: ptr::null_mut(),
+            })?;
             let nr = (*b).nrows;
             for r in 0..nr {
                 let blk = ((*(*b).keys.add(r as usize)) >> 16) as u32;
@@ -138,16 +138,16 @@ unsafe fn probe_key_order(
                 break;
             }
             sift_cbatch_reset(b[cur], 0);
-            decode_unit_impl(
+            decode_unit_impl(DecodeUnitImplArgs {
                 seg,
                 u,
-                b[cur],
-                want.as_ptr(),
-                ptr::null(),
-                0,
-                ptr::null(),
-                ptr::null_mut(),
-            )?;
+                dst: b[cur],
+                want: want.as_ptr(),
+                rows: ptr::null(),
+                m: 0,
+                freeze: ptr::null(),
+                arg: ptr::null_mut(),
+            })?;
             let c = b[cur];
             let nr = (*c).nrows;
             if nr == 0 {
@@ -155,12 +155,10 @@ unsafe fn probe_key_order(
             }
             let (mut lo, mut hi) = (0u32, 0u32);
             for r in 1..nr {
-                if sift_colk_row_cmp(s.schema, leaf.as_ptr(), leaf.len() as c_int, c, r, c, lo) < 0
-                {
+                if sift_colk_row_cmp(s.schema, leaf.as_ptr(), leaf.len() as i32, c, r, c, lo) < 0 {
                     lo = r;
                 }
-                if sift_colk_row_cmp(s.schema, leaf.as_ptr(), leaf.len() as c_int, c, r, c, hi) > 0
-                {
+                if sift_colk_row_cmp(s.schema, leaf.as_ptr(), leaf.len() as i32, c, r, c, hi) > 0 {
                     hi = r;
                 }
             }
@@ -168,7 +166,7 @@ unsafe fn probe_key_order(
                 && sift_colk_row_cmp(
                     s.schema,
                     leaf.as_ptr(),
-                    leaf.len() as c_int,
+                    leaf.len() as i32,
                     maxb,
                     maxr,
                     c,

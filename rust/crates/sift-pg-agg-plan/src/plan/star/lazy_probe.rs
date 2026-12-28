@@ -87,6 +87,7 @@ pub struct CLazyProbeView {
     pub sh_arena_cap: *mut u64,
     pub sh_budget: u64,
 }
+sift_pg_base::from_zeros!(CLazyProbeView);
 #[inline]
 unsafe fn arena_put_bytes(
     cx: *mut HostMemCtx,
@@ -187,7 +188,6 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: *mut CSiftStarDim) {
     }
 }
 use crate::plan::unnest::pairs_api::strview_from_ptr as strview_make;
-#[allow(clippy::too_many_arguments)]
 unsafe fn probe_open_slot<E>(
     ht: *mut E,
     cap: u32,
@@ -243,16 +243,28 @@ unsafe fn lazy_key_eq(
         true
     }
 }
-#[inline]
-unsafe fn fill_memo_key(
-    v: &CLazyProbeView,
+struct FillMemoKeyArgs<'a0, 'a1, 'a2, 'a3> {
+    v: &'a0 CLazyProbeView,
     cx: *mut HostMemCtx,
     arena: *mut *mut c_char,
     used: *mut u64,
     cap: *mut u64,
-    mk: &mut CLazyMemoKey,
-    ivals: &[i64; SIFT_STAR_MAX_KEYS],
-    svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
+    mk: &'a1 mut CLazyMemoKey,
+    ivals: &'a2 [i64; SIFT_STAR_MAX_KEYS],
+    svals: &'a3 [CSiftStrView; SIFT_STAR_MAX_KEYS],
+}
+#[inline]
+unsafe fn fill_memo_key(
+    FillMemoKeyArgs {
+        v,
+        cx,
+        arena,
+        used,
+        cap,
+        mk,
+        ivals,
+        svals,
+    }: FillMemoKeyArgs<'_, '_, '_, '_>,
 ) {
     unsafe {
         for k in 0..v.nkeys as usize {
@@ -336,19 +348,34 @@ pub unsafe fn sift_rs_lazy_maybe_reset(view: &CLazyProbeView, d: *mut CSiftStarD
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsLazyProbeChunkArgs<'a0, 'a1, 'a2, 'a3> {
+    pub view: &'a0 CLazyProbeView,
+    pub d: *mut CSiftStarDim,
+    pub p: &'a1 CSiftStarProbe,
+    pub base: u32,
+    pub chunk: u32,
+    pub match_out: *mut u32,
+    pub pending_row: *mut u32,
+    pub pending_slot: *mut u32,
+    pub npending_out: &'a2 mut u32,
+    pub unique_slots: *mut u32,
+    pub nunique_out: &'a3 mut u32,
+}
 pub unsafe fn sift_rs_lazy_probe_chunk(
-    view: &CLazyProbeView,
-    d: *mut CSiftStarDim,
-    p: &CSiftStarProbe,
-    base: u32,
-    chunk: u32,
-    match_out: *mut u32,
-    pending_row: *mut u32,
-    pending_slot: *mut u32,
-    npending_out: &mut u32,
-    unique_slots: *mut u32,
-    nunique_out: &mut u32,
+    SiftRsLazyProbeChunkArgs {
+        view,
+        d,
+        p,
+        base,
+        chunk,
+        match_out,
+        pending_row,
+        pending_slot,
+        npending_out,
+        unique_slots,
+        nunique_out,
+    }: SiftRsLazyProbeChunkArgs<'_, '_, '_, '_>,
 ) -> u32 {
     unsafe {
         let (probe, nkeys) = (p, view.nkeys as usize);
@@ -434,16 +461,16 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
                 ent.used = true;
                 ent.hash = hash;
                 ent.row = u32::MAX;
-                fill_memo_key(
-                    view,
-                    view.cx,
-                    view.memo_arena,
-                    view.memo_arena_used,
-                    view.memo_arena_cap,
-                    &mut ent.key,
-                    &ivals,
-                    &svals,
-                );
+                fill_memo_key(FillMemoKeyArgs {
+                    v: view,
+                    cx: view.cx,
+                    arena: view.memo_arena,
+                    used: view.memo_arena_used,
+                    cap: view.memo_arena_cap,
+                    mk: &mut ent.key,
+                    ivals: &ivals,
+                    svals: &svals,
+                });
                 *view.memo_used += 1;
                 *unique_slots.add(nunique) = at;
                 nunique += 1;
@@ -687,16 +714,16 @@ pub unsafe fn sift_rs_lazy_shared_store(
             ent.found = found;
             ent.pay_valid = 0;
             ent.tid = CItemPointerData::INVALID;
-            fill_memo_key(
-                view,
-                view.sh_cx,
-                view.sh_arena,
-                view.sh_arena_used,
-                view.sh_arena_cap,
-                &mut ent.key,
-                iv,
-                sv,
-            );
+            fill_memo_key(FillMemoKeyArgs {
+                v: view,
+                cx: view.sh_cx,
+                arena: view.sh_arena,
+                used: view.sh_arena_used,
+                cap: view.sh_arena_cap,
+                mk: &mut ent.key,
+                ivals: iv,
+                svals: sv,
+            });
             *view.sh_used += 1;
         }
         if found {
@@ -706,7 +733,7 @@ pub unsafe fn sift_rs_lazy_shared_store(
             for p in 0..view.npay as usize {
                 let sp = view.shared_pay_map[p] as usize;
                 if ((ent.pay_valid >> sp) & 1) == 0 {
-                    sift_rs_lazy_shared_put_pay(&*v, &mut *ent, p as c_int, row);
+                    sift_rs_lazy_shared_put_pay(&*v, &mut *ent, p as i32, row);
                 }
             }
         }

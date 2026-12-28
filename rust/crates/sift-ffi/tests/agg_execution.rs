@@ -2,6 +2,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 
 #[unsafe(no_mangle)]
 static CurrentMemoryContext: usize = 0;
@@ -199,7 +200,7 @@ fn arena_compact_and_keytab() {
 
     // Test `SiftCompact` in arena mode.
     // SAFETY: zero-initialized `CSiftCompact` with valid arena.
-    let mut cmp: CSiftCompact = unsafe { core::mem::zeroed() };
+    let mut cmp: CSiftCompact = FromZeros::new_zeroed();
     cmp.arena = &mut arena;
     cmp.kw = 1;
     cmp.strk = -1;
@@ -224,7 +225,7 @@ fn arena_compact_and_keytab() {
         npay: 2,
     };
     // SAFETY: zeroed `CSiftKeyTab`.
-    let mut kt: CSiftKeyTab = unsafe { core::mem::zeroed() };
+    let mut kt: CSiftKeyTab = FromZeros::new_zeroed();
     // SAFETY: initializes `kt` in `arena`.
     assert!(unsafe { sift_keytab_init(&mut kt, &mut arena, sh, false) });
     let w = [42u64];
@@ -317,7 +318,7 @@ fn pgk_put_to_writes_all_64_radix_partitions_without_corrupting_fill() {
         used: 0,
         high_water: 0,
     };
-    let mut rout = core::mem::MaybeUninit::<CRadixOut>::zeroed();
+    let mut rout: CRadixOut = FromZeros::new_zeroed();
     let spec = CSiftParGroupSpec {
         nk: 1,
         strs: 0,
@@ -338,8 +339,8 @@ fn pgk_put_to_writes_all_64_radix_partitions_without_corrupting_fill() {
     };
     // SAFETY: `arena` and `rout` are valid writable structs backed by `slab`.
     unsafe {
-        sift_radix_init(rout.as_mut_ptr(), &mut arena);
-        let o = rout.as_mut_ptr();
+        sift_radix_init(&raw mut rout, &mut arena);
+        let o = &raw mut rout;
         for p in 0..64u32 {
             let mut row = CSiftParGroupRow {
                 key: [0; 33],

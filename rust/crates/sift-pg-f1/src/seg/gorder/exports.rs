@@ -21,6 +21,7 @@ use crate::table::col::gorder::seek::SiftCGOrdDirC;
 use crate::table::host_helpers::host_alloc;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 /* ---------- FFI entrypoints ---------- */
 pub unsafe fn sift_rs_cseg_gorder_collation(
     seg: *mut SiftColSegmentC,
@@ -107,17 +108,32 @@ pub unsafe fn sift_rs_cseg_gorder_grouped_by(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCsegGorderTidsGroupArgs<'a0, 'a1> {
+    pub seg: *mut SiftColSegmentC,
+    pub col: c_int,
+    pub gcol: c_int,
+    pub group: i64,
+    pub lo: i64,
+    pub hi: i64,
+    pub limit: u32,
+    pub tids: &'a0 mut *mut u64,
+    pub ntids: &'a1 mut u32,
+    pub out: *mut bool,
+}
 pub unsafe fn sift_rs_cseg_gorder_tids_group(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    gcol: c_int,
-    group: i64,
-    lo: i64,
-    hi: i64,
-    limit: u32,
-    tids: &mut *mut u64,
-    ntids: &mut u32,
-    out: *mut bool,
+    SiftRsCsegGorderTidsGroupArgs {
+        seg,
+        col,
+        gcol,
+        group,
+        lo,
+        hi,
+        limit,
+        tids,
+        ntids,
+        out,
+    }: SiftRsCsegGorderTidsGroupArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let slot = gorder_group_view(seg, col, gcol)?;
@@ -125,14 +141,32 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group(
             *out = false;
             return Ok(());
         }
-        let mut memo = Box::new(core::mem::zeroed::<SiftCGOrdBufC>());
+        let mut memo = Box::new(<SiftCGOrdBufC as FromZeros>::new_zeroed());
         memo.at = u32::MAX;
         let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
         sift_r3_cseg_gorder_range(seg, slot, group, &mut vs, &mut ve, &mut ns, &mut ne)?;
         let (mut a, mut b) = (0u32, 0u32);
         if lo <= hi && vs < ve {
-            sift_r3_seg_gord_seek(seg, slot, vs, ve, lo, false, &mut *memo, &mut a)?;
-            sift_r3_seg_gord_seek(seg, slot, a, ve, hi, true, &mut *memo, &mut b)?;
+            sift_r3_seg_gord_seek(crate::seg::gorder::scan::SiftRsSegGordSeekArgs {
+                seg: seg,
+                col: slot,
+                vs: vs,
+                ve: ve,
+                key: lo,
+                after: false,
+                memo: &mut *memo,
+                out: &mut a,
+            })?;
+            sift_r3_seg_gord_seek(crate::seg::gorder::scan::SiftRsSegGordSeekArgs {
+                seg: seg,
+                col: slot,
+                vs: a,
+                ve: ve,
+                key: hi,
+                after: true,
+                memo: &mut *memo,
+                out: &mut b,
+            })?;
         }
         if b - a > limit {
             *out = false;
@@ -178,6 +212,11 @@ unsafe fn emit_sorted_tids(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCsegGorderTidsGroupsArgs {
+    pub ntids: *mut u32,
+    pub out: *mut bool,
+}
 pub unsafe fn sift_rs_cseg_gorder_tids_groups(
     seg: *mut SiftColSegmentC,
     gcol: c_int,
@@ -185,8 +224,7 @@ pub unsafe fn sift_rs_cseg_gorder_tids_groups(
     nset: u32,
     limit: u32,
     tids: *mut *mut u64,
-    ntids: *mut u32,
-    out: *mut bool,
+    SiftRsCsegGorderTidsGroupsArgs { ntids, out }: SiftRsCsegGorderTidsGroupsArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let slot = find_group_slot(seg, gcol)?;
@@ -205,7 +243,7 @@ pub unsafe fn sift_rs_cseg_gorder_tids_groups(
                 return Ok(());
             }
         }
-        let mut memo = Box::new(core::mem::zeroed::<SiftCGOrdBufC>());
+        let mut memo = Box::new(<SiftCGOrdBufC as FromZeros>::new_zeroed());
         memo.at = u32::MAX;
         emit_sorted_tids(total as usize, tids, ntids, out, |t, n| {
             for k in 0..(nset as usize) {
@@ -219,15 +257,28 @@ pub unsafe fn sift_rs_cseg_gorder_tids_groups(
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftRsCsegGorderTidsGroupRangeArgs {
+    pub seg: *mut SiftColSegmentC,
+    pub gcol: c_int,
+    pub lo: i64,
+    pub hi: i64,
+    pub limit: u32,
+    pub tids: *mut *mut u64,
+    pub ntids: *mut u32,
+    pub out: *mut bool,
+}
 pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
-    seg: *mut SiftColSegmentC,
-    gcol: c_int,
-    lo: i64,
-    hi: i64,
-    limit: u32,
-    tids: *mut *mut u64,
-    ntids: *mut u32,
-    out: *mut bool,
+    SiftRsCsegGorderTidsGroupRangeArgs {
+        seg,
+        gcol,
+        lo,
+        hi,
+        limit,
+        tids,
+        ntids,
+        out,
+    }: SiftRsCsegGorderTidsGroupRangeArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let slot = find_group_slot(seg, gcol)?;
@@ -241,8 +292,7 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
         let (mut a, mut b) = (0u32, end);
         while a < b {
             let mid = a + (b - a) / 2;
-            let (mut gv, mut x1, mut x2, mut x3, mut x4) = (0i64, 0u32, 0u32, 0u32, 0u32);
-            cseg_gorder_group_at_impl(seg, slot, mid, &mut gv, &mut x1, &mut x2, &mut x3, &mut x4)?;
+            let (gv, _, _, _, _) = group_at_tuple(seg, slot, mid)?;
             if gv < lo {
                 a = mid + 1;
             } else {
@@ -253,8 +303,7 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
         b = a;
         while b < hi_b {
             let mid = b + (hi_b - b) / 2;
-            let (mut gv, mut x1, mut x2, mut x3, mut x4) = (0i64, 0u32, 0u32, 0u32, 0u32);
-            cseg_gorder_group_at_impl(seg, slot, mid, &mut gv, &mut x1, &mut x2, &mut x3, &mut x4)?;
+            let (gv, _, _, _, _) = group_at_tuple(seg, slot, mid)?;
             if gv <= hi {
                 b = mid + 1;
             } else {
@@ -263,16 +312,15 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
         }
         let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
         if a < b {
-            let (mut g, mut x, mut y) = (0i64, 0u32, 0u32);
-            cseg_gorder_group_at_impl(seg, slot, a, &mut g, &mut vs, &mut x, &mut ns, &mut y)?;
-            cseg_gorder_group_at_impl(seg, slot, b - 1, &mut g, &mut x, &mut ve, &mut y, &mut ne)?;
+            (_, vs, _, ns, _) = group_at_tuple(seg, slot, a)?;
+            (_, _, ve, _, ne) = group_at_tuple(seg, slot, b - 1)?;
         }
         let total = (ve - vs) + (ne - ns);
         if total > limit {
             *out = false;
             return Ok(());
         }
-        let mut memo = Box::new(core::mem::zeroed::<SiftCGOrdBufC>());
+        let mut memo = Box::new(<SiftCGOrdBufC as FromZeros>::new_zeroed());
         memo.at = u32::MAX;
         emit_sorted_tids(total as usize, tids, ntids, out, |t, n| {
             sift_r3_seg_gord_addrs(seg, slot, vs, ve, &mut *memo, t, n)?;
@@ -280,15 +328,28 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftRsSegGordSeekFillArgs<'a0> {
+    pub seg: *mut SiftColSegmentC,
+    pub g: *mut GOrdLeafC,
+    pub col: c_int,
+    pub c: u32,
+    pub dr: &'a0 SiftCGOrdDirC,
+    pub p: u32,
+    pub w: u32,
+    pub buf: *mut SiftCGOrdBufC,
+}
 pub unsafe fn sift_rs_seg_gord_seek_fill(
-    seg: *mut SiftColSegmentC,
-    g: *mut GOrdLeafC,
-    col: c_int,
-    c: u32,
-    dr: &SiftCGOrdDirC,
-    p: u32,
-    w: u32,
-    buf: *mut SiftCGOrdBufC,
+    SiftRsSegGordSeekFillArgs {
+        seg,
+        g,
+        col,
+        c,
+        dr,
+        p,
+        w,
+        buf,
+    }: SiftRsSegGordSeekFillArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (gr, br) = (&*g, &mut *buf);
@@ -300,7 +361,7 @@ pub unsafe fn sift_rs_seg_gord_seek_fill(
         {
             return Ok(());
         }
-        let mut s: SiftCGOrdSeekC = core::mem::zeroed();
+        let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
         let _raw = seek_load(seg, gr, col, c, dr, &mut s, false)?;
         if s.ab.is_null() {
             let more = br.at == c * gr.hdr.crows && !br.compact;
@@ -344,24 +405,39 @@ pub unsafe fn sift_rs_seg_gord_seek_fill(
         seek_window(gr, col, c, &s, b0, b1, br)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsSegGordSeekSeekArgs<'a0, 'a1> {
+    pub seg: *mut SiftColSegmentC,
+    pub g: *mut GOrdLeafC,
+    pub col: c_int,
+    pub c: u32,
+    pub dr: &'a0 SiftCGOrdDirC,
+    pub from: u32,
+    pub to: u32,
+    pub key: i64,
+    pub after: bool,
+    pub memo: *mut SiftCGOrdBufC,
+    pub out: &'a1 mut u32,
+}
 pub unsafe fn sift_rs_seg_gord_seek_seek(
-    seg: *mut SiftColSegmentC,
-    g: *mut GOrdLeafC,
-    col: c_int,
-    c: u32,
-    dr: &SiftCGOrdDirC,
-    from: u32,
-    to: u32,
-    key: i64,
-    after: bool,
-    memo: *mut SiftCGOrdBufC,
-    out: &mut u32,
+    SiftRsSegGordSeekSeekArgs {
+        seg,
+        g,
+        col,
+        c,
+        dr,
+        from,
+        to,
+        key,
+        after,
+        memo,
+        out,
+    }: SiftRsSegGordSeekSeekArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (gr, mr) = (&*g, &mut *memo);
         let base = c * gr.hdr.crows;
-        let mut s: SiftCGOrdSeekC = core::mem::zeroed();
+        let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
         let _raw = seek_load(seg, gr, col, c, dr, &mut s, true)?;
         let b = seek_fence(
             seg,
@@ -406,21 +482,35 @@ pub unsafe fn sift_rs_seg_gord_seek_seek(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsSegGordSeekBeforeArgs<'a0> {
+    pub seg: *mut SiftColSegmentC,
+    pub g: *mut GOrdLeafC,
+    pub col: c_int,
+    pub c: u32,
+    pub mv: u32,
+    pub v: i64,
+    pub desc: bool,
+    pub memo: *mut SiftCGOrdBufC,
+    pub out: &'a0 mut u32,
+}
 pub unsafe fn sift_rs_seg_gord_seek_before(
-    seg: *mut SiftColSegmentC,
-    g: *mut GOrdLeafC,
-    col: c_int,
-    c: u32,
-    mv: u32,
-    v: i64,
-    desc: bool,
-    memo: *mut SiftCGOrdBufC,
-    out: &mut u32,
+    SiftRsSegGordSeekBeforeArgs {
+        seg,
+        g,
+        col,
+        c,
+        mv,
+        v,
+        desc,
+        memo,
+        out,
+    }: SiftRsSegGordSeekBeforeArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let d = seg_gord_dirent_impl(seg, g, col, c)?;
         let (gr, mr) = (&*g, &mut *memo);
-        let mut s: SiftCGOrdSeekC = core::mem::zeroed();
+        let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
         let _raw = seek_load(seg, gr, col, c, &d, &mut s, true)?;
         let b = sift_cgord_seek_fence(&s, 1, mv.div_ceil(SIFT_CGORD_SUB as u32), v, desc) - 1;
         let end = mv.min((b + 1) * SIFT_CGORD_SUB as u32);
@@ -437,19 +527,33 @@ pub unsafe fn sift_rs_seg_gord_seek_before(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsSegGordPosHeadArgs<'a0, 'a1, 'a2> {
+    pub seg: *mut SiftColSegmentC,
+    pub g: &'a0 GOrdLeafC,
+    pub col: c_int,
+    pub c: u32,
+    pub d: &'a1 SiftCGOrdDirC,
+    pub w: u32,
+    pub key: *mut i64,
+    pub addr: *mut u64,
+    pub out: &'a2 mut u32,
+}
 pub unsafe fn sift_rs_seg_gord_pos_head(
-    seg: *mut SiftColSegmentC,
-    g: &GOrdLeafC,
-    col: c_int,
-    c: u32,
-    d: &SiftCGOrdDirC,
-    w: u32,
-    key: *mut i64,
-    addr: *mut u64,
-    out: &mut u32,
+    SiftRsSegGordPosHeadArgs {
+        seg,
+        g,
+        col,
+        c,
+        d,
+        w,
+        key,
+        addr,
+        out,
+    }: SiftRsSegGordPosHeadArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut s: SiftCGOrdSeekC = core::mem::zeroed();
+        let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
         let _raw = seek_load(seg, g, col, c, &*d, &mut s, false)?;
         let take = w.min(s.m);
         pos_resolve(seg, col, &s, 0, take, key, addr)?;
@@ -457,16 +561,30 @@ pub unsafe fn sift_rs_seg_gord_pos_head(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsSegGordPlainAddrsArgs<'a0, 'a1> {
+    pub seg: *mut SiftColSegmentC,
+    pub g: *mut GOrdLeafC,
+    pub col: c_int,
+    pub c: u32,
+    pub dr: &'a0 SiftCGOrdDirC,
+    pub buf: *mut SiftCGOrdBufC,
+    pub from: u32,
+    pub to: u32,
+    pub out: &'a1 mut bool,
+}
 pub unsafe fn sift_rs_seg_gord_plain_addrs(
-    seg: *mut SiftColSegmentC,
-    g: *mut GOrdLeafC,
-    col: c_int,
-    c: u32,
-    dr: &SiftCGOrdDirC,
-    buf: *mut SiftCGOrdBufC,
-    from: u32,
-    to: u32,
-    out: &mut bool,
+    SiftRsSegGordPlainAddrsArgs {
+        seg,
+        g,
+        col,
+        c,
+        dr,
+        buf,
+        from,
+        to,
+        out,
+    }: SiftRsSegGordPlainAddrsArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (gr, br) = (&*g, &mut *buf);
@@ -491,17 +609,17 @@ pub unsafe fn sift_rs_seg_gord_plain_addrs(
             raw.as_mut_ptr(),
         )?;
         let mut a0 = from;
-        if !sift_cgord_decode_addrs(
-            (*seg).mcxt,
-            raw.as_ptr(),
-            dr.alen,
-            dr.pad,
-            m,
-            br.key.as_ptr(),
-            &mut a0,
-            to,
-            br.addr.as_mut_ptr(),
-        ) {
+        if !sift_cgord_decode_addrs(sift_pg_table::col::gorder::dec::SiftCgordDecodeAddrsArgs {
+            _mcxt: (*seg).mcxt,
+            ab: raw.as_ptr(),
+            alen: dr.alen,
+            pad: dr.pad,
+            m: m,
+            key: br.key.as_ptr(),
+            a0: &mut a0,
+            a1: to,
+            addr: br.addr.as_mut_ptr(),
+        }) {
             return Err(seg_corrupt(format!(
                 "The global order of leaf {col} has a malformed chunk {c}."
             )));
@@ -511,4 +629,26 @@ pub unsafe fn sift_rs_seg_gord_plain_addrs(
         *out = true;
         Ok(())
     }
+}
+
+#[inline]
+unsafe fn group_at_tuple(
+    seg: *mut SiftColSegmentC,
+    col: i32,
+    gi: u32,
+) -> Result<(i64, u32, u32, u32, u32), sift_host::SiftError> {
+    let (mut gv, mut vs, mut ve, mut ns, mut ne) = (0i64, 0u32, 0u32, 0u32, 0u32);
+    unsafe {
+        cseg_gorder_group_at_impl(crate::seg::gorder::core::CsegGorderGroupAtImplArgs {
+            seg,
+            col,
+            gi,
+            group: &mut gv,
+            vs: &mut vs,
+            ve: &mut ve,
+            ns: &mut ns,
+            ne: &mut ne,
+        })?;
+    }
+    Ok((gv, vs, ve, ns, ne))
 }

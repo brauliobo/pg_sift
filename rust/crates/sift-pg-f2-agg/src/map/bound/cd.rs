@@ -100,15 +100,27 @@ fn mark_cube(used: &mut [u64], store: &CMapF2Store, cd: &CSiftPreaggCubeDesc, ba
         mark_leaf(used, store, c_int::from(cd.enum_leaf));
     }
 }
+pub(crate) struct MapCdFilterRsArgs<'a0, 'a1> {
+    pub(crate) m: *const CMapPreagg,
+    pub(crate) o: *const CSiftF2GranOffer,
+    pub(crate) stored: *const CMapPreaggStored,
+    pub(crate) cd: *const CSiftPreaggCubeDesc,
+    pub(crate) pb: *const CMapBind,
+    pub(crate) att_bloom_out: &'a0 mut u64,
+    pub(crate) inputs_out: &'a1 mut *const sift_abi::PgBitmapset,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn map_cd_filter_rs(
-    m: *const CMapPreagg,
-    o: *const CSiftF2GranOffer,
-    stored: *const CMapPreaggStored,
-    cd: *const CSiftPreaggCubeDesc,
-    pb: *const CMapBind,
-    att_bloom_out: &mut u64,
-    inputs_out: &mut *const sift_abi::PgBitmapset,
-    err: *mut SiftErrBuf,
+    MapCdFilterRsArgs {
+        m,
+        o,
+        stored,
+        cd,
+        pb,
+        att_bloom_out,
+        inputs_out,
+        err,
+    }: MapCdFilterRsArgs<'_, '_>,
 ) {
     unsafe {
         *att_bloom_out = if !stored.is_null() {
@@ -178,7 +190,7 @@ pub(crate) unsafe fn map_cd_filter_rs(
             st.index,
             (*mr.spec).fact_quals,
             attnos.as_mut_ptr(),
-            attnos.len() as c_int,
+            attnos.len() as i32,
             err,
         );
         if err_failed(err) || natt < 0 {
@@ -232,7 +244,7 @@ pub(crate) unsafe fn map_cd_filter_rs(
             st.inputs,
             store,
             used.as_ptr(),
-            nwords as c_int,
+            nwords as i32,
             &mut new_bloom,
             err,
         );

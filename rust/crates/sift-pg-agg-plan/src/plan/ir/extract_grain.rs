@@ -12,7 +12,8 @@ use crate::plan::ir::extract::*;
 use crate::plan::join::pg::u64_p;
 use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::normalize::{
-    sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit, sift_rs_date_trunc_unit,
+    SiftRsCalendarGrainStepArgs, sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit,
+    sift_rs_date_trunc_unit,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -157,18 +158,18 @@ fn grain_chain_of(n: *const c_void, relid: u32) -> Result<Option<GrainChain>, Si
             keep: 0,
             stays: 0,
         };
-        let ok = sift_rs_calendar_grain_step(
+        let ok = sift_rs_calendar_grain_step(SiftRsCalendarGrainStepArgs {
             in_clock,
-            own.clock,
-            own.keep,
-            own.stays,
-            inner.clock,
-            inner.keep,
-            inner.stays,
-            &mut out.clock,
-            &mut out.keep,
-            &mut out.stays,
-        );
+            own_clock: own.clock,
+            own_keep: own.keep,
+            own_stays: own.stays,
+            arg_clock: inner.clock,
+            arg_keep: inner.keep,
+            arg_stays: inner.stays,
+            out_clock: &mut out.clock,
+            out_keep: &mut out.keep,
+            out_stays: &mut out.stays,
+        });
         return Ok(ok.then_some(out));
     }
     if k != 1 {
@@ -371,7 +372,6 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(
     });
     ok
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_compile_fact(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,

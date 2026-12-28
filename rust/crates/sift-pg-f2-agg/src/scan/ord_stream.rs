@@ -105,7 +105,7 @@ unsafe fn heap_prime(os: *mut c_void, err: *mut SiftErrBuf) {
                 nheap += 1;
             }
         }
-        (*ordered).nheap = nheap as c_int;
+        (*ordered).nheap = nheap as i32;
         if nheap >= 2 {
             let slice = slice::from_raw_parts_mut(heap_ptr, nheap);
             ord_heap_heapify(slice, |a, b| heap_before(os, a, b));
@@ -214,7 +214,7 @@ unsafe fn order_inputs(os: *mut c_void, err: *mut SiftErrBuf) {
         let inputs = ord_max_inputs(os).max(1) as usize;
         let metadata = size_of::<OrderedCursor>() + size_of::<c_int>();
         if let Some(win) = ord_fan_in_window(work_mem_kb, metadata, stride, inputs) {
-            (*ordered).window_rows = win as c_int;
+            (*ordered).window_rows = win as i32;
             return;
         }
         let fwd: bool = (*ordered).fwd;

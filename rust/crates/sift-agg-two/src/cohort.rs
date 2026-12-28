@@ -189,25 +189,43 @@ pub fn partition_cohorts(
     cohorts
 }
 
+#[derive(Debug)]
+pub struct XdimKeysMatchArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub x_mode: u32,
+    pub y_mode: u32,
+    pub x_null_safe: u32,
+    pub y_null_safe: u32,
+    pub keeps_fact: bool,
+    pub require_plain_attr: bool,
+    pub x_kx: &'a0 [i32],
+    pub y_kx: &'a1 [i32],
+    pub x_fsrc: &'a2 [u32],
+    pub y_fsrc: &'a3 [u32],
+    pub x_fatt: &'a4 [i32],
+    pub y_fatt: &'a5 [i32],
+    pub x_ftype: &'a6 [u32],
+    pub y_ftype: &'a7 [u32],
+}
 /// Checks whether two star-join dimension key descriptors match for shared cohort execution
 /// (`sift_two_xdim_keys_match` in `src/agg/two/exec_cohort.c`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn xdim_keys_match(
-    x_mode: u32,
-    y_mode: u32,
-    x_null_safe: u32,
-    y_null_safe: u32,
-    keeps_fact: bool,
-    require_plain_attr: bool,
-    x_kx: &[i32],
-    y_kx: &[i32],
-    x_fsrc: &[u32],
-    y_fsrc: &[u32],
-    x_fatt: &[i32],
-    y_fatt: &[i32],
-    x_ftype: &[u32],
-    y_ftype: &[u32],
+    XdimKeysMatchArgs {
+        x_mode,
+        y_mode,
+        x_null_safe,
+        y_null_safe,
+        keeps_fact,
+        require_plain_attr,
+        x_kx,
+        y_kx,
+        x_fsrc,
+        y_fsrc,
+        x_fatt,
+        y_fatt,
+        x_ftype,
+        y_ftype,
+    }: XdimKeysMatchArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     const SRC_ATTR: u32 = 0;
     if x_mode != y_mode

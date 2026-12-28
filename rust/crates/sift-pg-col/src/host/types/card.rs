@@ -244,3 +244,5 @@ impl ColCardStatsSource for SiftColCardStats {
         }
     }
 }
+
+sift_pg_base::from_zeros!(SiftCardEst, SiftCardPred, SiftCardQuery);

@@ -22,6 +22,7 @@ use crate::preagg::pdl::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 mod alter;
 mod options;
@@ -231,7 +232,7 @@ pub(crate) fn subxact_is_building(arg: *mut BuildingSubCtx) {
         let ctx = unsafe { &mut *arg };
         let g = sift_pdl_pg_horizon_read_guard(ctx.index.cast())?;
         let guarded = g != 0;
-        let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
+        let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
         sift_pdl_pg_col_meta_read(ctx.index.cast(), (&raw mut meta).cast())?;
         let mut header = SiftDerivedLinkHeader::default();
         let hp = &raw mut header;
@@ -383,7 +384,7 @@ pub(crate) fn subxact_meta_rows(arg: *mut MetaRowsCtx) {
     unsafe {
         pg_call(|| {
             let ctx = &mut *arg;
-            let mut meta = core::mem::zeroed::<CColMetaPageData>();
+            let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
             sift_pdl_pg_col_meta_read(ctx.index.cast(), (&raw mut meta).cast())?;
             ctx.total_rows = meta.total_rows;
             Ok(())
@@ -525,7 +526,7 @@ pub(super) fn request_derived_index(
             };
             if wake && derived_refresh_mode_rs(index) == PDL_DERIVED_ASYNC {
                 if compressed && !*have_live {
-                    let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
+                    let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
                     sift_pdl_pg_col_meta_read(base, (&raw mut meta).cast())?;
                     *live = meta
                         .total_rows

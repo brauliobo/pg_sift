@@ -123,19 +123,33 @@ pub struct DvCheckExtent {
     pub base_ng: u32,
 }
 
+#[derive(Debug)]
+pub struct PlanDvCheckExtentArgs {
+    pub batch_dv: bool,
+    pub has_delvec_sec: bool,
+    pub dv_base_matches: bool,
+    pub part_ngranules: u32,
+    pub part_nrows: u64,
+    pub rec_span: u32,
+    pub rest_granules: u32,
+    pub rest_rows: u64,
+    pub full_source_granules: u32,
+}
 /// Computes `(ngranules, nrows, base_ng)` for a packed or batch-DV preagg part
 /// (`check_storage` in `src/col/f2/derived/check.c`).
 #[must_use]
 pub const fn plan_dv_check_extent(
-    batch_dv: bool,
-    has_delvec_sec: bool,
-    dv_base_matches: bool,
-    part_ngranules: u32,
-    part_nrows: u64,
-    rec_span: u32,
-    rest_granules: u32,
-    rest_rows: u64,
-    full_source_granules: u32,
+    PlanDvCheckExtentArgs {
+        batch_dv,
+        has_delvec_sec,
+        dv_base_matches,
+        part_ngranules,
+        part_nrows,
+        rec_span,
+        rest_granules,
+        rest_rows,
+        full_source_granules,
+    }: PlanDvCheckExtentArgs,
 ) -> DvCheckExtent {
     if !batch_dv {
         let ng = rec_span.saturating_add(rest_granules);

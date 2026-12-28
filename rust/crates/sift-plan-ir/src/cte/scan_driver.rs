@@ -68,7 +68,6 @@ pub trait CteScanHost: PgAstRead {
     ) -> Result<(), Self::Error>;
     fn add_body_copies(&mut self, body_read: PgPtr, src_read: PgPtr) -> Result<(), Self::Error>;
     fn cte_hoist_quals(&mut self, owner: PgPtr, cte: PgPtr) -> Result<Vec<PgPtr>, Self::Error>;
-    #[allow(clippy::too_many_arguments)]
     fn cte_finish_and_mark(
         &mut self,
         walk: PgPtr,

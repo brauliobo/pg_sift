@@ -11,11 +11,12 @@ use crate::f2::storage::compact::xform::root_cache::{
 };
 use crate::storage::compact::runner::pg_try::{CCompactFoldCallbacks, pg_try_into_err};
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct HybCdictCb {
     cdict: *mut c_void,
@@ -164,18 +165,31 @@ pub(crate) unsafe fn sift_f2c_fold_prepare(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2cFoldCommitArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) fold: *mut c_void,
+    pub(crate) e: &'a0 CSiftPartitionEntry,
+    pub(crate) parts: *const CSiftPartDesc,
+    pub(crate) nparts: c_int,
+    pub(crate) out: *const CSiftPartDesc,
+    pub(crate) nout: c_int,
+    pub(crate) edit: *mut c_void,
+    pub(crate) rel_ext: &'a1 mut *mut CExtent,
+    pub(crate) nrel: &'a2 mut c_int,
+    pub(crate) stripped: &'a3 mut u64,
+}
 pub(crate) unsafe fn sift_f2c_fold_commit(
-    fold: *mut c_void,
-    e: &CSiftPartitionEntry,
-    parts: *const CSiftPartDesc,
-    nparts: c_int,
-    out: *const CSiftPartDesc,
-    nout: c_int,
-    edit: *mut c_void,
-    rel_ext: &mut *mut CExtent,
-    nrel: &mut c_int,
-    stripped: &mut u64,
+    SiftF2cFoldCommitArgs {
+        fold,
+        e,
+        parts,
+        nparts,
+        out,
+        nout,
+        edit,
+        rel_ext,
+        nrel,
+        stripped,
+    }: SiftF2cFoldCommitArgs<'_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         match (*sift_compact_fold).commit {
@@ -276,7 +290,6 @@ pub(crate) unsafe fn sift_f2c_manifest_commit_scope(
     }
     applied
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
     rel: *mut HostRel,
     ncols: c_int,
@@ -290,7 +303,7 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
     len_out: &mut u64,
 ) -> *mut c_void {
     unsafe {
-        let mut rows: CSiftRows = zeroed();
+        let mut rows: CSiftRows = FromZeros::new_zeroed();
         rows.ncols = ncols;
         rows.nrows = c_int::from(nrows);
         rows.cols = cols.cast::<CSiftColIn>();
@@ -383,7 +396,7 @@ pub(crate) unsafe fn sift_xform_pg_meta_compat_has_lineage(
     unsafe {
         let meta = sift_col_meta_read(rel);
         *compat_out = meta.common.compat_flags;
-        let mut r: CSiftManifestScopeRef = zeroed();
+        let mut r: CSiftManifestScopeRef = FromZeros::new_zeroed();
         sift_transform_find_lineage_ref(rel, &meta, &mut r)
     }
 }

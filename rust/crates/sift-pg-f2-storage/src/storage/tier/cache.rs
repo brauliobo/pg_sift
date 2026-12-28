@@ -10,8 +10,8 @@ pub(crate) use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SiftTierErrC, write_tier_err,
 };
 pub(crate) use crate::f2::storage::tier::fc_api::{
-    sift_fc_directory_ready, sift_fc_shm_insert_loc, sift_fc_shm_pin_loc, sift_fc_shm_register_dir,
-    sift_fc_shm_remove, sift_fc_shm_unpin, sift_fc_sweep_dead_tmp_files,
+    SiftFcShmInsertLocArgs, sift_fc_directory_ready, sift_fc_shm_insert_loc, sift_fc_shm_pin_loc,
+    sift_fc_shm_register_dir, sift_fc_shm_remove, sift_fc_shm_unpin, sift_fc_sweep_dead_tmp_files,
 };
 use crate::f2::storage::tier::nvmeseg::{CFcLoc, nvme_recover_incremental_rs};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -195,16 +195,16 @@ pub(crate) fn publish_entry(c: &mut CSiftTierCache, host: &mut TierCacheHost, e:
         payload_crc: e.payload_crc,
     };
     let nv = unsafe {
-        let n = sift_fc_shm_insert_loc(
-            c.dir_hash,
-            e.key.0,
-            e.key.1,
-            e.key.2,
-            &loc,
-            c.budget,
-            victims.as_mut_ptr(),
-            victims.len() as c_int,
-        );
+        let n = sift_fc_shm_insert_loc(SiftFcShmInsertLocArgs {
+            dh: c.dir_hash,
+            hi: e.key.0,
+            lo: e.key.1,
+            idx: e.key.2,
+            loc: &loc,
+            budget_bytes: c.budget,
+            evicted: victims.as_mut_ptr(),
+            max_evicted: victims.len() as i32,
+        });
         sift_tier_phase_visit(PHASE_CACHE_PUBLISH);
         n
     };
@@ -258,7 +258,7 @@ pub(crate) fn evict_down_to(
 pub(crate) fn tmp_file_is_dead(name: &str) -> bool {
     match parse_tmp_pid(name) {
         Some(pid) if pid > 0 => {
-            let rc = unsafe { kill(pid as c_int, 0) };
+            let rc = unsafe { kill(pid as i32, 0) };
             rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(ESRCH)
         }
         _ => true,

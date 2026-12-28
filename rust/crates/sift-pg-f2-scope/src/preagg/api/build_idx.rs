@@ -57,8 +57,8 @@ use super::abi::{
     derived_build_guard_ptr,
 };
 use super::build_cd::{sift_preagg_try_fold_cd_delta, sift_preagg_try_fold_dv_delta};
-use super::build_cube::sift_preagg_build_cube_exec;
-use super::cd_stamp::sift_preagg_cd_serialize;
+use super::build_cube::{SiftPreaggBuildCubeExecArgs, sift_preagg_build_cube_exec};
+use super::cd_stamp::{SiftPreaggCdSerializeArgs, sift_preagg_cd_serialize};
 use crate::c::sift_host_free;
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_GLOBAL};
 use crate::f2::preagg::common::sift_manifest_new_gen;
@@ -73,7 +73,8 @@ use crate::f2::preagg::common::{
 use crate::f2::preagg::lookup::orch::sift_lookup_deps_note_written;
 use crate::host::sift_deps_writer_has_rdep;
 use crate::preagg::api::am::{
-    sift_preagg_dv_slice, sift_preagg_f24_append_sections, sift_preagg_index_source_current,
+    SiftPreaggF24AppendSectionsArgs, sift_preagg_dv_slice, sift_preagg_f24_append_sections,
+    sift_preagg_index_source_current,
 };
 use crate::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart,
@@ -85,7 +86,9 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_f2_preagg::merge_plan::{compute_carried_slice_flags, compute_write_cube_plan};
+use sift_f2_preagg::merge_plan::{
+    ComputeWriteCubePlanArgs, compute_carried_slice_flags, compute_write_cube_plan,
+};
 #[inline]
 pub unsafe fn sift_uncommitted_guard_track_part(
     guard: *mut sift_abi::HostBuildGuard,
@@ -170,24 +173,43 @@ pub(super) unsafe fn emit_carried_slice(
         (*build).reused_batches += 1;
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct WriteCubeArgs {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) spec: *const CPreaggIndexSpec,
+    pub(crate) input: *const CPreaggPartInput,
+    pub(crate) dicts: *const *const SiftDictEnc,
+    pub(crate) dir: *const CSiftGranuleDesc,
+    pub(crate) sec: CSecInput,
+    pub(crate) partials: CSecInput,
+    pub(crate) raw_sec: CSecInput,
+    pub(crate) cd_digests: *const SiftPreaggCdDigestC,
+    pub(crate) desc: *const SiftPartDesc,
+    pub(crate) record: SiftDerivedRecord,
+    pub(crate) ng: u32,
+    pub(crate) rows: u64,
+    pub(crate) cube_elems: *const u64,
+    pub(crate) member_rows: u64,
+    pub(crate) build: *mut SiftDerivedBuildPrefix,
+}
 pub(super) unsafe fn write_cube(
-    index: *mut sift_abi::HostRel,
-    spec: *const CPreaggIndexSpec,
-    input: *const CPreaggPartInput,
-    dicts: *const *const SiftDictEnc,
-    dir: *const CSiftGranuleDesc,
-    sec: CSecInput,
-    partials: CSecInput,
-    raw_sec: CSecInput,
-    cd_digests: *const SiftPreaggCdDigestC,
-    desc: *const SiftPartDesc,
-    mut record: SiftDerivedRecord,
-    ng: u32,
-    rows: u64,
-    cube_elems: *const u64,
-    member_rows: u64,
-    build: *mut SiftDerivedBuildPrefix,
+    WriteCubeArgs {
+        index,
+        spec,
+        input,
+        dicts,
+        dir,
+        sec,
+        partials,
+        raw_sec,
+        cd_digests,
+        desc,
+        mut record,
+        ng,
+        rows,
+        cube_elems,
+        member_rows,
+        build,
+    }: WriteCubeArgs,
 ) {
     unsafe {
         let granularity = (*spec).granularity;
@@ -200,23 +222,23 @@ pub(super) unsafe fn write_cube(
         let granule_rows = (*(*input).part).hdr.granule_rows;
         let compress_alg = (*(*(*input).base).store).spec.compress_alg;
         let has_partials = !partials.data.is_null() || partials.fill.is_some();
-        let cp = compute_write_cube_plan(
-            granularity as u8,
-            (*build).ledger.header.link_mode,
-            sec.tag,
-            !sec.data.is_null(),
-            partials.tag,
-            has_partials,
-            has_dicts,
-            has_local,
+        let cp = compute_write_cube_plan(ComputeWriteCubePlanArgs {
+            granularity: granularity as u8,
+            link_mode: (*build).ledger.header.link_mode,
+            sec_tag: sec.tag,
+            has_sec_data: !sec.data.is_null(),
+            partials_tag: partials.tag,
+            has_partials_data: has_partials,
+            has_dict_leaves: has_dicts,
+            has_local_dicts: has_local,
             has_remap,
-            !input_dv.is_null(),
+            has_dv: !input_dv.is_null(),
             has_lookup,
-            record.granule,
-            record.link.flags,
+            record_granule: record.granule,
+            record_flags: record.link.flags,
             ng,
-            (*desc).ngranules,
-        );
+            desc_ngranules: (*desc).ngranules,
+        });
         let mut sections = [CSecInput::default(); 9];
         sections[0] = sec;
         let mut pin = CPartIn::default();
@@ -243,16 +265,16 @@ pub(super) unsafe fn write_cube(
             }
             if !cd_digests.is_null() || !input_dv.is_null() {
                 let (mut cd_len, mut has_cd) = (0u64, false);
-                let cd_data = sift_preagg_cd_serialize(
-                    cd_digests,
-                    input_dv,
-                    (*desc).dv_gen,
-                    ((*desc).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
-                    record.granule,
+                let cd_data = sift_preagg_cd_serialize(SiftPreaggCdSerializeArgs {
+                    digests: cd_digests,
+                    dv: input_dv,
+                    dv_gen: (*desc).dv_gen,
+                    dv_settled: ((*desc).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
+                    start: record.granule,
                     ng,
-                    &mut has_cd,
-                    &mut cd_len,
-                );
+                    has_delta: &mut has_cd,
+                    len: &mut cd_len,
+                });
                 if !cd_data.is_null() {
                     sift_granule_state_ensure_compat(index);
                     sections[pin.nsections as usize] = CSecInput {
@@ -320,22 +342,22 @@ pub(super) unsafe fn write_cube(
                 } else {
                     sift_deps_writer_has_rdep(partials.fill_arg.cast())
                 };
-            sift_preagg_f24_append_sections(
+            sift_preagg_f24_append_sections(SiftPreaggF24AppendSectionsArgs {
                 index,
-                spec.cast(),
-                input.cast(),
+                spec: spec.cast(),
+                input: input.cast(),
                 dicts,
                 dir,
-                &sec,
-                record.link.flags,
-                record.granule,
+                pag_sec: &sec,
+                link_flags: record.link.flags,
+                first_gran: record.granule,
                 ng,
                 cube_elems,
                 member_rows,
-                sections.as_mut_ptr(),
-                &mut pin.nsections,
-                9,
-            );
+                sections: sections.as_mut_ptr(),
+                nsections: &mut pin.nsections,
+                max_sections: 9,
+            });
             sift_preagg_write_payload(index, &mut pin, &mut record, build);
             if (record.link.flags & SIFT_DERIVED_BATCH_DV) != 0
                 && (record.link.flags & SIFT_DERIVED_UNSETTLED_DV) == 0
@@ -445,19 +467,19 @@ pub unsafe extern "C" fn sift_preagg_index_part(
             }
         }
         let _ = (sift_derived_granule_record, SIFT_DERIVED_HAS_WHERE_EXC);
-        sift_preagg_build_cube_exec(
+        sift_preagg_build_cube_exec(SiftPreaggBuildCubeExecArgs {
             heap,
             index,
-            cbase,
-            part,
-            (*source).part_id,
+            base: cbase,
+            desc: part,
+            part_id: (*source).part_id,
             spec,
             record,
             first,
-            part.ngranules,
+            end: part.ngranules,
             build,
-            ptr::null(),
-        );
+            sink: ptr::null(),
+        });
     }
 }
 fn init_source_record(part: &SiftPartDesc, has_dv: bool, unsettled: bool) -> SiftDerivedRecord {
@@ -476,34 +498,47 @@ fn init_source_record(part: &SiftPartDesc, has_dv: bool, unsettled: bool) -> Sif
     };
     record
 }
+pub(crate) struct SiftPreaggBuildRangeArgs {
+    pub(crate) heap: *mut sift_abi::HostRel,
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) base: *const c_void,
+    pub(crate) source: *const SiftDerivedSourcePart,
+    pub(crate) spec: *const c_void,
+    pub(crate) first: u32,
+    pub(crate) end: u32,
+    pub(crate) build: *mut SiftDerivedBuildPrefix,
+    pub(crate) sink: *const c_void,
+}
 pub(crate) unsafe fn sift_preagg_build_range(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const c_void,
-    source: *const SiftDerivedSourcePart,
-    spec: *const c_void,
-    first: u32,
-    end: u32,
-    build: *mut SiftDerivedBuildPrefix,
-    sink: *const c_void,
+    SiftPreaggBuildRangeArgs {
+        heap,
+        index,
+        base,
+        source,
+        spec,
+        first,
+        end,
+        build,
+        sink,
+    }: SiftPreaggBuildRangeArgs,
 ) {
     unsafe {
         let part = &(*source).part;
         let has_dv = part.dv_blk != INVALID_BLOCK_NUMBER;
         let unsettled = has_dv && (part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
         let record = init_source_record(part, has_dv, unsettled);
-        sift_preagg_build_cube_exec(
+        sift_preagg_build_cube_exec(SiftPreaggBuildCubeExecArgs {
             heap,
             index,
-            base.cast::<CDerivedBase>(),
-            part,
-            (*source).part_id,
-            spec.cast::<CPreaggIndexSpec>(),
+            base: base.cast::<CDerivedBase>(),
+            desc: part,
+            part_id: (*source).part_id,
+            spec: spec.cast::<CPreaggIndexSpec>(),
             record,
             first,
             end,
             build,
-            sink.cast::<CPreaggRangeSink>(),
-        );
+            sink: sink.cast::<CPreaggRangeSink>(),
+        });
     }
 }

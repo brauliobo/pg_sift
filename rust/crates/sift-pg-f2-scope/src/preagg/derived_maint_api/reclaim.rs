@@ -12,9 +12,12 @@ use super::tail::{
 use crate::c::sift_host_free;
 use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use crate::f2::preagg::derived::io_read::{
-    sift_rs_derived_is_fresh_tail, sift_rs_derived_reclaim_pre_coarse,
+    SiftRsDerivedReclaimPreCoarseArgs, sift_rs_derived_is_fresh_tail,
+    sift_rs_derived_reclaim_pre_coarse,
 };
-use crate::f2::preagg::derived::sched_tail::sift_derived_precheck_tail_pinned;
+use crate::f2::preagg::derived::sched_tail::{
+    SiftDerivedPrecheckTailPinnedArgs, sift_derived_precheck_tail_pinned,
+};
 use crate::f2::preagg::derived_ledger_api::dir::sift_derived_previous;
 use crate::f2::preagg::derived_ledger_api::sift_derived_get;
 use crate::host::host_alloc_bytes;
@@ -45,20 +48,20 @@ pub(crate) unsafe fn derived_reclaim_pre(
         );
         let (mut clean, mut need_bloat, mut q_bloat) = (false, false, false);
         pg_global::result(|| {
-            sift_rs_derived_reclaim_pre_coarse(
+            sift_rs_derived_reclaim_pre_coarse(SiftRsDerivedReclaimPreCoarseArgs {
                 blocks,
                 is_preagg,
-                c.reusable,
-                c.quarantine,
-                c.struct_pending,
-                c.total,
-                SIFT_TAIL_SHRINK_MIN_BLOCKS,
-                SIFT_DERIVED_PRE_BLOAT_PCT,
-                SIFT_TAIL_SHRINK_FREE_PCT,
-                &mut clean,
-                &mut need_bloat,
-                &mut q_bloat,
-            )
+                reusable: c.reusable,
+                quarantine: c.quarantine,
+                struct_pending: c.struct_pending,
+                total: c.total,
+                min_blocks: SIFT_TAIL_SHRINK_MIN_BLOCKS,
+                pre_bloat_pct: SIFT_DERIVED_PRE_BLOAT_PCT,
+                free_pct: SIFT_TAIL_SHRINK_FREE_PCT,
+                clean_out: &mut clean,
+                need_bloat_out: &mut need_bloat,
+                q_bloat_out: &mut q_bloat,
+            })
         });
         CDerivedPreReclaim {
             clean,
@@ -127,16 +130,16 @@ unsafe fn derived_tail_pinned(
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
         };
         let mut ncheck: c_int = 0;
-        let mut pinned = sift_derived_precheck_tail_pinned(
-            previous.header.derived_state,
-            opt_slice(previous.blocks, previous.nblocks.max(0) as usize),
-            opt_slice(rgens, pn.max(0) as usize),
-            opt_slice(rhdrs, pn.max(0) as usize),
-            pn,
+        let mut pinned = sift_derived_precheck_tail_pinned(SiftDerivedPrecheckTailPinnedArgs {
+            derived_state: previous.header.derived_state,
+            dir_blocks: opt_slice(previous.blocks, previous.nblocks.max(0) as usize),
+            rec_gens: opt_slice(rgens, pn.max(0) as usize),
+            rec_hdrs: opt_slice(rhdrs, pn.max(0) as usize),
+            nrecs: pn,
             cut,
-            cidx,
-            &mut ncheck,
-        );
+            check_idx_out: cidx,
+            ncheck_out: &mut ncheck,
+        });
         let mut r = SiftDerivedRecord::default();
         for k in 0..ncheck {
             if pinned {

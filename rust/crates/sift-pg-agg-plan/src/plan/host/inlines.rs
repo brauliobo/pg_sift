@@ -649,7 +649,7 @@ pub fn sift_scope_pack_sjs(
         let mrh = fd_ptr(sj, FD_SPECIALJOININFO_MIN_RIGHTHAND);
         let srh = fd_ptr(sj, FD_SPECIALJOININFO_SYN_RIGHTHAND);
         let entry = SiftRsSpecialJoin {
-            jointype: jt as c_int,
+            jointype: jt as i32,
             ojrelid: oj as u32,
             min_lh: rti_pool_add(pp, mlh.cast())?,
             syn_lh: rti_pool_add(pp, slh.cast())?,
@@ -658,7 +658,7 @@ pub fn sift_scope_pack_sjs(
         };
         unsafe { *sjs.add(i as usize) = entry };
     }
-    *nsjs_out = n as c_int;
+    *nsjs_out = n as i32;
     Ok(sjs.cast())
 }
 pub fn sift_star_dense_shape(sh: *const c_void) -> bool {

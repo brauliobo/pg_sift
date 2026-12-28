@@ -1,6 +1,6 @@
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_soa_build_read_spec_masks, sift_f2e_pg_soa_finish_batch,
-    sift_f2e_pg_soa_fold_prepare,
+    SiftF2ePgSoaBuildReadSpecMasksArgs, sift_f2e_pg_soa_build_read_spec_masks,
+    sift_f2e_pg_soa_finish_batch, sift_f2e_pg_soa_fold_prepare,
 };
 pub(crate) mod fold;
 use crate::consts::{PQ_AND, PQ_PRED};
@@ -103,15 +103,28 @@ fn tighten_bound(
         b.has_hi = true;
     }
 }
+#[derive(Debug)]
+pub struct SiftAggPreaggTightenBoundArgs {
+    pub spec: *mut CSiftPreaggReadSpec,
+    pub d: c_int,
+    pub uns: bool,
+    pub require_nonnull: bool,
+    pub set_lo: bool,
+    pub lo: i64,
+    pub set_hi: bool,
+    pub hi: i64,
+}
 pub unsafe fn sift_agg_preagg_tighten_bound(
-    spec: *mut CSiftPreaggReadSpec,
-    d: c_int,
-    uns: bool,
-    require_nonnull: bool,
-    set_lo: bool,
-    lo: i64,
-    set_hi: bool,
-    hi: i64,
+    SiftAggPreaggTightenBoundArgs {
+        spec,
+        d,
+        uns,
+        require_nonnull,
+        set_lo,
+        lo,
+        set_hi,
+        hi,
+    }: SiftAggPreaggTightenBoundArgs,
 ) {
     if spec.is_null() || d < 0 || (d as usize) >= SIFT_PREAGG_MAX_DIMS {
         return;
@@ -412,19 +425,19 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
         let mut quals = ptr::null();
         let mut nquals = 0i32;
         let mut qual_dim = ptr::null();
-        sift_f2e_pg_soa_build_read_spec_masks(
+        sift_f2e_pg_soa_build_read_spec_masks(SiftF2ePgSoaBuildReadSpecMasksArgs {
             pa,
             pb,
-            &*o,
+            _o: &*o,
             allow_soa_only,
             spec,
-            &mut cd,
-            &mut dict,
-            &mut pred_dim,
-            &mut quals,
-            &mut nquals,
-            &mut qual_dim,
-        );
+            cd_out: &mut cd,
+            dict_out: &mut dict,
+            pred_dim_out: &mut pred_dim,
+            quals_out: &mut quals,
+            nquals_out: &mut nquals,
+            qual_dim_out: &mut qual_dim,
+        });
         let or = &*o;
         for (k, &d) in sift_pg_base::guard::opt_slice(pred_dim, or.npreds.max(0) as usize)
             .iter()

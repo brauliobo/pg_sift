@@ -262,7 +262,7 @@ pub(super) unsafe fn insp_emit_breakdown_rs(
                     0.0
                 };
                 let fs = [
-                    F2eField::cstr(sift_f2s3_insp_cat_name_rs(k as c_int)),
+                    F2eField::cstr(sift_f2s3_insp_cat_name_rs(k as i32)),
                     F2eField::i64(b as i64),
                     F2eField::f8_num(pct),
                     F2eField::f8_num(bpr),
@@ -297,7 +297,7 @@ pub(super) unsafe fn insp_emit_sections_rs(
             }
             for k in 0..28usize {
                 let fs = [
-                    F2eField::cstr(sift_f2s3_insp_cat_name_rs(k as c_int)),
+                    F2eField::cstr(sift_f2s3_insp_cat_name_rs(k as i32)),
                     F2eField::null(),
                     F2eField::i64(*bytes.add(k) as i64),
                 ];

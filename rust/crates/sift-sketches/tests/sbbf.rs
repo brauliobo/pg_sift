@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_sketches::sbbf::{
     SBBF_BPK, SBBF_BPK_LEAN, SBBF_SALT, Sbbf, SbbfView, blocks_for, fpr, hash_bytes, hash_i64,
     nblocks,

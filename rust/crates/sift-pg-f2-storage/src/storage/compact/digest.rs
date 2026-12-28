@@ -106,7 +106,7 @@ unsafe fn digest_one_col(
         if nv > 0 {
             let isnull = col.isnull;
             if !isnull.is_null() {
-                digest_mix(&mut h0, &mut h1, isnull.cast::<u8>(), nv as c_int);
+                digest_mix(&mut h0, &mut h1, isnull.cast::<u8>(), nv as i32);
             }
             let digest_fixed8 =
                 |h0: &mut u64, h1: &mut u64, ptr_v: *const u8, nv: usize| -> Option<()> {
@@ -114,7 +114,7 @@ unsafe fn digest_one_col(
                         return None;
                     }
                     if isnull.is_null() {
-                        digest_mix(h0, h1, ptr_v, (nv * 8) as c_int);
+                        digest_mix(h0, h1, ptr_v, (nv * 8) as i32);
                     } else {
                         let zero = [0u8; 8];
                         for r in 0..nv {
@@ -146,7 +146,7 @@ unsafe fn digest_one_col(
                     digest_mix(&mut h0, &mut h1, ptr::from_ref(&len).cast::<u8>(), 4);
                     let sp = *sv.add(r);
                     if len > 0 && !sp.is_null() {
-                        digest_mix(&mut h0, &mut h1, sp, len as c_int);
+                        digest_mix(&mut h0, &mut h1, sp, len as i32);
                     }
                 }
             } else {
@@ -220,7 +220,7 @@ pub unsafe fn sift_rs_col_digest_cols(
         let nc = ncols as usize;
         let mut tmp = Vec::with_capacity(nc);
         for c in 0..nc {
-            let att = sift_f2d_store_delta_attnum(store, c as c_int);
+            let att = sift_f2d_store_delta_attnum(store, c as i32);
             let Some(d) = digest_one_col(cols, c, nrows, att) else {
                 return Ok(());
             };

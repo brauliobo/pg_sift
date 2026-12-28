@@ -9,7 +9,29 @@ pub const PLAN_ORDER: PlanOrderHooks = PlanOrderHooks {
     #[cfg(feature = "host-pg")]
     sift_bsort_spilled_bytes: crate::agg::plan::order::bsort::sift_bsort_spilled_bytes,
     #[cfg(feature = "host-pg")]
-    sift_rs_bsort_begin_raw: crate::agg::plan::order::bsort::sift_rs_bsort_begin_raw,
+    sift_rs_bsort_begin_raw: |parent,
+                              budget,
+                              bound,
+                              random_access,
+                              parallel_safe,
+                              cmp,
+                              cmp_arg,
+                              out,
+                              err| unsafe {
+        crate::agg::plan::order::bsort::sift_rs_bsort_begin_raw(
+            crate::agg::plan::order::bsort::SiftRsBsortBeginRawArgs {
+                parent,
+                budget,
+                bound,
+                random_access,
+                parallel_safe,
+                cmp,
+                cmp_arg,
+                out,
+                err,
+            },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_bsort_finish: crate::agg::plan::order::bsort::sift_rs_bsort_finish,
     #[cfg(feature = "host-pg")]
@@ -48,7 +70,31 @@ pub const PLAN_ORDER: PlanOrderHooks = PlanOrderHooks {
         crate::agg::plan::order::tournament_abi::sift_rs_tourn_page_frontier,
     sift_rs_tourn_pop_step: crate::agg::plan::order::tournament_abi::sift_rs_tourn_pop_step,
     sift_rs_tourn_progress: crate::agg::plan::order::tournament_abi::sift_rs_tourn_progress,
-    sift_rs_tourn_push: crate::agg::plan::order::tournament_abi::sift_rs_tourn_push,
+    sift_rs_tourn_push: |t,
+                         kind,
+                         part_slot,
+                         local_g,
+                         part_idx,
+                         k0,
+                         k1,
+                         shared_theta,
+                         accepted_out,
+                         tokens_out| unsafe {
+        crate::agg::plan::order::tournament_abi::sift_rs_tourn_push(
+            crate::agg::plan::order::tournament_abi::SiftRsTournPushArgs {
+                t,
+                kind,
+                part_slot,
+                local_g,
+                part_idx,
+                k0,
+                k1,
+                shared_theta,
+                accepted_out,
+                tokens_out,
+            },
+        )
+    },
     sift_rs_tourn_rewind: crate::agg::plan::order::tournament_abi::sift_rs_tourn_rewind,
     sift_rs_tourn_stats: crate::agg::plan::order::tournament_abi::sift_rs_tourn_stats,
     sift_rs_tourn_theta: crate::agg::plan::order::tournament_abi::sift_rs_tourn_theta,

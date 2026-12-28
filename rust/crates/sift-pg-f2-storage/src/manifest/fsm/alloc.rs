@@ -8,12 +8,12 @@ use crate::manifest::{CSiftExtent, opt_page_mut, page_mut, req_mut, require_rel}
 use core::ffi::c_void;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::alloc::{
-    BestClassInfo, FsmAllocHost, MetaGrowHost, alloc_below_flow, alloc_locked_flow,
-    alloc_meta_page_flow, alloc_reused_locked_flow, alloc_stream_flow, check_release_owner_via,
-    check_stream_capacity, grow_meta_flow, pick_free_slab_owner, plan_spill_root_slab_on_pages,
-    push_free_run_loop, read_find_below_via, read_lowest_class_via, read_meta_flags_via,
-    read_queue_release_room_via, read_reuse_class_via, read_struct_release_room_via,
-    slab_flip_and_update_dir_bits,
+    BestClassInfo, FsmAllocHost, MetaGrowHost, SlabFlipAndUpdateDirBitsArgs, alloc_below_flow,
+    alloc_locked_flow, alloc_meta_page_flow, alloc_reused_locked_flow, alloc_stream_flow,
+    check_release_owner_via, check_stream_capacity, grow_meta_flow, pick_free_slab_owner,
+    plan_spill_root_slab_on_pages, push_free_run_loop, read_find_below_via, read_lowest_class_via,
+    read_meta_flags_via, read_queue_release_room_via, read_reuse_class_via,
+    read_struct_release_room_via, slab_flip_and_update_dir_bits,
 };
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, Host, RelHandle, SiftError};
@@ -446,18 +446,32 @@ pub unsafe fn sift_rs_fsm_spill_root_slab(
     }
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsFsmSlabFlipAndUpdateArgs {
+    pub slab: *mut sift_f2_fsm::wire::SiftFsmSlab,
+    pub blk: u32,
+    pub free: bool,
+    pub chain_host: bool,
+    pub k: i32,
+    pub has_free_bits: *mut u64,
+    pub has_partial_bits: *mut u64,
+    pub words: u32,
+    pub lowest_free: *mut i32,
+    pub lowest_partial: *mut i32,
+}
 pub unsafe fn sift_rs_fsm_slab_flip_and_update(
-    slab: *mut sift_f2_fsm::wire::SiftFsmSlab,
-    blk: u32,
-    free: bool,
-    chain_host: bool,
-    k: i32,
-    has_free_bits: *mut u64,
-    has_partial_bits: *mut u64,
-    words: u32,
-    lowest_free: *mut i32,
-    lowest_partial: *mut i32,
+    SiftRsFsmSlabFlipAndUpdateArgs {
+        slab,
+        blk,
+        free,
+        chain_host,
+        k,
+        has_free_bits,
+        has_partial_bits,
+        words,
+        lowest_free,
+        lowest_partial,
+    }: SiftRsFsmSlabFlipAndUpdateArgs,
 ) -> Result<(), sift_host::SiftError> {
     let (s, lf, lp, hf, hp) = unsafe {
         let (Some(s), Some(lf), Some(lp)) =
@@ -475,28 +489,47 @@ pub unsafe fn sift_rs_fsm_slab_flip_and_update(
             opt_slice_mut(has_partial_bits, words as usize),
         )
     };
-    slab_flip_and_update_dir_bits(
-        s,
-        BlockNo::new(blk),
+    slab_flip_and_update_dir_bits(SlabFlipAndUpdateDirBitsArgs {
+        slab: s,
+        blk: BlockNo::new(blk),
         free,
         chain_host,
-        k.max(0) as usize,
-        hf,
-        hp,
-        lf,
-        lp,
-    )
+        k: k.max(0) as usize,
+        has_free_bits: hf,
+        has_partial_bits: hp,
+        lowest_free: lf,
+        lowest_partial: lp,
+    })
+}
+pub struct SiftRsFsmSlabPickArgs<'a0, 'a1, 'a2, 'a3> {
+    pub root_page: *const u8,
+    pub prefer_partial: bool,
+    pub skip_hint: u32,
+    pub read_chain_cb: Option<unsafe fn(*mut c_void, u32, *mut u8, *mut SiftErrBuf) -> SiftStatus>,
+    pub read_ctx: *mut c_void,
+    pub out_found: &'a0 mut bool,
+    pub out_owner_blk: &'a1 mut u32,
+    pub out_slab_idx: &'a2 mut i32,
+    pub out_new_hint: &'a3 mut u32,
+}
+impl core::fmt::Debug for SiftRsFsmSlabPickArgs<'_, '_, '_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsFsmSlabPickArgs")
+            .finish_non_exhaustive()
+    }
 }
 pub unsafe fn sift_rs_fsm_slab_pick(
-    root_page: *const u8,
-    prefer_partial: bool,
-    skip_hint: u32,
-    read_chain_cb: Option<unsafe fn(*mut c_void, u32, *mut u8, *mut SiftErrBuf) -> SiftStatus>,
-    read_ctx: *mut c_void,
-    out_found: &mut bool,
-    out_owner_blk: &mut u32,
-    out_slab_idx: &mut i32,
-    out_new_hint: &mut u32,
+    SiftRsFsmSlabPickArgs {
+        root_page,
+        prefer_partial,
+        skip_hint,
+        read_chain_cb,
+        read_ctx,
+        out_found,
+        out_owner_blk,
+        out_slab_idx,
+        out_new_hint,
+    }: SiftRsFsmSlabPickArgs<'_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (rbuf, f_dst, o_dst, i_dst, h_dst) = (

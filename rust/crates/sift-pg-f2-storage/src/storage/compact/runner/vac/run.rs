@@ -18,14 +18,15 @@ use crate::storage::compact::runner::vac::maint_api::{
 };
 use crate::storage::compact::runner::vac::par_api::{CSiftMaintWindow, sift_maint_index_window};
 use crate::storage::compact::runner::vac::req_plan_api::{
-    sift_f2_maint_request, sift_f2_vac_planned_groups,
+    SiftF2VacPlannedGroupsArgs, sift_f2_maint_request, sift_f2_vac_planned_groups,
 };
 use crate::storage::compact::runner::vac::run_api::*;
 use crate::storage::compact::runner::vac::run_clean::*;
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
     unsafe {
         let vr = &mut *v;
@@ -49,22 +50,22 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 );
                 let _ = crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try(&mut eb);
                 let g = &*vr.groups.add(mr.i0 as usize);
-                mr.b0 = sift_f2_vac_compact_group(
-                    vr.rel,
-                    vr.spec,
-                    vr.e,
-                    g.gens,
-                    g.n,
-                    mr.i1,
-                    mr.b0,
-                    vr.keep_dead,
-                    vr.scoped,
-                    vr.horizon,
-                    vr.cut,
-                    vr.cx,
-                    &mut res,
-                    &mut mr.b1,
-                );
+                mr.b0 = sift_f2_vac_compact_group(SiftF2VacCompactGroupArgs {
+                    rel: vr.rel,
+                    spec: vr.spec,
+                    e: vr.e,
+                    gens: g.gens,
+                    ngens: g.n,
+                    action: mr.i1,
+                    keep_level: mr.b0,
+                    keep_dead: vr.keep_dead,
+                    scoped: vr.scoped,
+                    horizon: vr.horizon,
+                    cut: vr.cut,
+                    cx: vr.cx,
+                    res: &mut res,
+                    progress: &mut mr.b1,
+                });
                 mr.u0 = res.bytes_out;
                 mr.i0 = res.fail_reason;
             }
@@ -75,7 +76,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 sift_f2_pace_pay();
             }
             8 => {
-                let mut fresh: CSiftPartitionEntry = zeroed();
+                let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
                 let prog = mr.b0;
                 mr.b0 = false;
                 mr.b1 = false;
@@ -86,34 +87,34 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                     &mut fresh,
                 ) {
                     if (prog || (vr.compact != 0 && mr.u0 > 0))
-                        && sift_f2_vac_planned_groups(
-                            vr.rel,
-                            vr.spec,
-                            &fresh,
-                            vr.horizon,
-                            vr.cut,
-                            vr.keep_dead,
-                            vr.cmode,
-                            vr.compact,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                        ) > 0
+                        && sift_f2_vac_planned_groups(SiftF2VacPlannedGroupsArgs {
+                            rel: vr.rel,
+                            spec: vr.spec,
+                            e: &fresh,
+                            horizon: vr.horizon,
+                            cut: vr.cut,
+                            keep_dead: vr.keep_dead,
+                            mode: vr.cmode,
+                            compact: vr.compact,
+                            settle: ptr::null_mut(),
+                            l2_groups: ptr::null_mut(),
+                        }) > 0
                     {
                         mr.b0 = true;
                     } else if vr.cmode == SIFT_COMPACT_LIGHT
                         && !vr.l0_only
-                        && sift_f2_vac_planned_groups(
-                            vr.rel,
-                            vr.spec,
-                            &fresh,
-                            vr.horizon,
-                            vr.cut,
-                            vr.keep_dead,
-                            SIFT_COMPACT_BACKGROUND,
-                            vr.compact,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                        ) > 0
+                        && sift_f2_vac_planned_groups(SiftF2VacPlannedGroupsArgs {
+                            rel: vr.rel,
+                            spec: vr.spec,
+                            e: &fresh,
+                            horizon: vr.horizon,
+                            cut: vr.cut,
+                            keep_dead: vr.keep_dead,
+                            mode: SIFT_COMPACT_BACKGROUND,
+                            compact: vr.compact,
+                            settle: ptr::null_mut(),
+                            l2_groups: ptr::null_mut(),
+                        }) > 0
                     {
                         mr.b1 = true;
                     }
@@ -133,22 +134,22 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                     sift_abi::SiftErrBuf::default(),
                 );
                 let _ = crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try(&mut eb);
-                mr.b0 = sift_f2_vac_compact_group(
-                    vr.rel,
-                    vr.spec,
-                    vr.e,
-                    vr.fold_gens.add(mr.i0 as usize),
-                    1,
-                    SIFT_COMPACT_TRY_JOIN,
-                    true,
-                    vr.keep_dead,
-                    vr.scoped,
-                    vr.horizon,
-                    vr.cut,
-                    vr.cx,
-                    &mut res,
-                    &mut mr.b1,
-                );
+                mr.b0 = sift_f2_vac_compact_group(SiftF2VacCompactGroupArgs {
+                    rel: vr.rel,
+                    spec: vr.spec,
+                    e: vr.e,
+                    gens: vr.fold_gens.add(mr.i0 as usize),
+                    ngens: 1,
+                    action: SIFT_COMPACT_TRY_JOIN,
+                    keep_level: true,
+                    keep_dead: vr.keep_dead,
+                    scoped: vr.scoped,
+                    horizon: vr.horizon,
+                    cut: vr.cut,
+                    cx: vr.cx,
+                    res: &mut res,
+                    progress: &mut mr.b1,
+                });
                 mr.u0 = res.bytes_out;
                 if mr.b0 {
                     sift_f2_trace_step(1, res.bytes_out);
@@ -166,7 +167,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 }
             }
             12 => {
-                let mut fresh: CSiftPartitionEntry = zeroed();
+                let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
                 mr.b0 = sift_manifest_find_entry(
                     vr.rel,
                     (*vr.e).part_id,
@@ -177,22 +178,22 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             20 => {
                 let mut sd = false;
                 let e = vr.mr.entries.add(mr.i0 as usize);
-                mr.i0 = sift_f2_vac_planned_groups(
-                    vr.rel,
-                    vr.spec,
+                mr.i0 = sift_f2_vac_planned_groups(SiftF2VacPlannedGroupsArgs {
+                    rel: vr.rel,
+                    spec: vr.spec,
                     e,
-                    vr.horizon,
-                    vr.cut,
-                    false,
-                    if mr.b0 {
+                    horizon: vr.horizon,
+                    cut: vr.cut,
+                    keep_dead: false,
+                    mode: if mr.b0 {
                         SIFT_COMPACT_BACKGROUND
                     } else {
                         SIFT_COMPACT_AUTOVACUUM
                     },
-                    0,
-                    if mr.b0 { ptr::null_mut() } else { &mut sd },
-                    ptr::null_mut(),
-                );
+                    compact: 0,
+                    settle: if mr.b0 { ptr::null_mut() } else { &mut sd },
+                    l2_groups: ptr::null_mut(),
+                });
                 mr.b0 = sd;
             }
             21 => {
@@ -216,7 +217,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             }
             26 => mr.b0 = sift_f2_maint_queue_rewrites(vr.rel, &vr.mr, vr.backpressure),
             30 => {
-                let mut meta: CSiftColMeta = zeroed();
+                let mut meta: CSiftColMeta = FromZeros::new_zeroed();
                 sift_horizon_vacuum_read_begin(vr.rel);
                 *vr.vac_read = true;
                 sift_stage_flush(vr.rel);
@@ -305,18 +306,18 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 }
             }
             42 => {
-                mr.i0 = sift_f2_vac_planned_groups(
-                    vr.rel,
-                    vr.spec,
-                    vr.mr.entries.add(mr.i0 as usize),
-                    vr.horizon,
-                    vr.cut,
-                    mr.b0,
-                    mr.i1,
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
+                mr.i0 = sift_f2_vac_planned_groups(SiftF2VacPlannedGroupsArgs {
+                    rel: vr.rel,
+                    spec: vr.spec,
+                    e: vr.mr.entries.add(mr.i0 as usize),
+                    horizon: vr.horizon,
+                    cut: vr.cut,
+                    keep_dead: mr.b0,
+                    mode: mr.i1,
+                    compact: 0,
+                    settle: ptr::null_mut(),
+                    l2_groups: ptr::null_mut(),
+                });
             }
             43 => sift_f2_trace_phase_total(vr.tr, c"compact".as_ptr(), mr.u0),
             44 => {
@@ -348,19 +349,19 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 } else {
                     ptr::null_mut()
                 };
-                mr.i0 = sift_compact_foreground(
-                    vr.rel,
-                    vr.spec,
-                    vr.mr.entries.add(idx),
-                    vr.horizon,
-                    vr.cut,
-                    vr.cx,
-                    vr.budget,
-                    &mut mr.u0,
-                    vr.vmode == SIFT_F2_VACUUM_MERGE_ALL,
-                    mr.b0,
-                    cd_ptr,
-                );
+                mr.i0 = sift_compact_foreground(SiftCompactForegroundArgs {
+                    rel: vr.rel,
+                    spec: vr.spec,
+                    initial: vr.mr.entries.add(idx),
+                    horizon: vr.horizon,
+                    cut: vr.cut,
+                    cx: vr.cx,
+                    budget: vr.budget,
+                    written: &mut mr.u0,
+                    all: vr.vmode == SIFT_F2_VACUUM_MERGE_ALL,
+                    l0_only: mr.b0,
+                    cd_written: cd_ptr,
+                });
             }
             47 => mr.b0 = delta_work_remains(vr.rel, vr.spec, vr.mr.entries.add(mr.i0 as usize)),
             48 => {
@@ -402,7 +403,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             55 => defer_scopes(vr.rel, mr.b0),
             56 => mr.i0 = sift_compact_pack_tails(vr.rel),
             60 => {
-                let mut meta: CSiftColMeta = zeroed();
+                let mut meta: CSiftColMeta = FromZeros::new_zeroed();
                 sift_f2v_meta_read(vr.rel, &mut meta);
                 *mr.p0.cast::<CSiftVacRelocInputs>() = CSiftVacRelocInputs {
                     reusable: sift_fsm_reusable_blocks(vr.rel),
@@ -415,16 +416,16 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             }
             61 => {
                 let mut lock_skipped = false;
-                let _ = sift_f2_tail_relocate_ex(
-                    vr.rel,
-                    sift_f2_store_open(vr.rel),
-                    vr.horizon,
-                    vr.cut.at,
-                    mr.b0,
-                    false,
-                    if mr.b1 { vr.pass_gen_floor } else { 0 },
-                    &mut lock_skipped,
-                );
+                let _ = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
+                    rel: vr.rel,
+                    store: sift_f2_store_open(vr.rel),
+                    horizon: vr.horizon,
+                    _hot_cut: vr.cut.at,
+                    skip_scope: mr.b0,
+                    keep_dead: false,
+                    skip_gen_from: if mr.b1 { vr.pass_gen_floor } else { 0 },
+                    lock_skipped: &mut lock_skipped,
+                });
                 mr.b0 = lock_skipped;
             }
             62 => {

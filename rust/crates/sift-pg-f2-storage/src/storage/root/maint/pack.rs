@@ -27,6 +27,7 @@ use sift_f2_agg::f2_root::pack_plan::{
 };
 use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 #[derive(Copy, Clone, Debug)]
 pub struct PackCand {
     pub(super) part_id: u64,
@@ -52,15 +53,27 @@ pub(super) struct PackGroupC {
     pub(super) slots: [c_int; SIFT_PACKED_MAX_SLOTS],
     pub(super) n: c_int,
 }
+pub(crate) struct SiftF2s3PackMatchSwapRsArgs {
+    pub(crate) c: *const PackCand,
+    pub(crate) slots: *const c_int,
+    pub(crate) n: c_int,
+    pub(crate) parts: *const CSiftPartDesc,
+    pub(crate) np: c_int,
+    pub(crate) out_slot_idx: *mut c_int,
+    pub(crate) out_live_idx: *mut c_int,
+    pub(crate) out_rel_blk: *mut u32,
+}
 pub(crate) unsafe fn sift_f2s3_pack_match_swap_rs(
-    c: *const PackCand,
-    slots: *const c_int,
-    n: c_int,
-    parts: *const CSiftPartDesc,
-    np: c_int,
-    out_slot_idx: *mut c_int,
-    out_live_idx: *mut c_int,
-    out_rel_blk: *mut u32,
+    SiftF2s3PackMatchSwapRsArgs {
+        c,
+        slots,
+        n,
+        parts,
+        np,
+        out_slot_idx,
+        out_live_idx,
+        out_rel_blk,
+    }: SiftF2s3PackMatchSwapRsArgs,
 ) -> c_int {
     unsafe {
         let nu = usize::try_from(n).unwrap_or(0).min(SIFT_PACKED_MAX_SLOTS);
@@ -94,7 +107,7 @@ pub(crate) unsafe fn sift_f2s3_pack_match_swap_rs(
             *out_live_idx.add(m) = item.live_part_idx;
             *out_rel_blk.add(m) = item.release_blk;
         }
-        nm as c_int
+        nm as i32
     }
 }
 unsafe fn survey_part(
@@ -200,16 +213,16 @@ unsafe fn pack_bins(rel: *mut HostRel, c: &[PackCand]) -> Result<c_int, SiftErro
         for g in 0..ng {
             groups[g].part_id = raw[g].part_id;
             groups[g].slots = raw[g].slots;
-            groups[g].n = raw[g].n as c_int;
+            groups[g].n = raw[g].n as i32;
         }
         let mut swapped: c_int = 0;
         let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_pack_commit_batch_try(
             rel,
             c.as_ptr(),
-            n as c_int,
+            n as i32,
             groups.as_ptr(),
-            ng as c_int,
+            ng as i32,
             &mut swapped,
             &mut eb,
         );
@@ -245,8 +258,8 @@ unsafe fn pack_batch(
                 b += bins_used;
                 if n > 0 {
                     let st = sift_f2s3_pack_stage_pace_try(
-                        first as c_int,
-                        bins.len() as c_int,
+                        first as i32,
+                        bins.len() as i32,
                         false,
                         &mut eb,
                     );
@@ -260,8 +273,8 @@ unsafe fn pack_batch(
                     let st = sift_f2_pg_vac_delay_point_try(&mut eb);
                     sift_pg_base::pg::error::check_status(st, &eb)?;
                     let st = sift_f2s3_pack_stage_pace_try(
-                        first as c_int,
-                        bins.len() as c_int,
+                        first as i32,
+                        bins.len() as i32,
                         true,
                         &mut eb,
                     );
@@ -410,7 +423,7 @@ pub(crate) unsafe fn rehome_packed_try(
                     sift_pg_base::pg::error::check_status(st, &ceb)?;
                     if meta_used != 0 {
                         let e = &(*tr.lists.add(nl - 1)).entry;
-                        let mut mr = core::mem::zeroed();
+                        let mut mr = FromZeros::new_zeroed();
                         let mut path_hi = 0u32;
                         sift_f2s3_tail_mf_leaf_from_try(
                             rel,

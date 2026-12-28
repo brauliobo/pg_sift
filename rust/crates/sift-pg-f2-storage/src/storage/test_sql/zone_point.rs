@@ -19,12 +19,13 @@ use crate::f2::storage::test_sql::host::{
     err_msg, err_param, host_call, pg_xact_ctx,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{offset_of, size_of, zeroed};
+use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::point_dir::{PointCol, PointHdr};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const F2T_POINT_MIN_ROWS: i32 = 16384;
 use crate::f2::storage::abi::consts::F2T_POINT_ROW_BITS;
 const F2T_POINT_MAX_COMP: usize = 4;
@@ -71,6 +72,7 @@ struct CF2tRows {
     ncol_ids: c_int,
     _pad3: u32,
 }
+sift_pg_base::from_zeros!(CF2tRows);
 /* ---- zone ---- */
 fn verdict_name(v: ZoneVerdict) -> &'static str {
     match v {
@@ -128,7 +130,7 @@ fn eval_zone_verdict(
     is_float: bool,
 ) -> Result<SqlRet, SiftError> {
     unsafe {
-        let mut vals: [CColValue; 16] = zeroed();
+        let mut vals: [CColValue; 16] = FromZeros::new_zeroed();
         let nvals = if is_float {
             let (consts, _) = arg_array_copy::<f64>(fcinfo, 1)?;
             let n = consts.len().min(16);
@@ -144,9 +146,9 @@ fn eval_zone_verdict(
             }
             n
         };
-        let mut pred: CColPred = zeroed();
+        let mut pred: CColPred = FromZeros::new_zeroed();
         pred.op = arg_i32(fcinfo, 0)?;
-        pred.nvals = nvals as c_int;
+        pred.nvals = nvals as i32;
         pred.vals = vals.as_ptr();
         let mut z = CZone::default();
         if is_float {
@@ -158,7 +160,7 @@ fn eval_zone_verdict(
         }
         z.nnull = arg_i32(fcinfo, 4)? as u32;
         z.flags = arg_i32(fcinfo, 6)? as u32;
-        let mut d: CColDef = zeroed();
+        let mut d: CColDef = FromZeros::new_zeroed();
         d.parent = -1;
         d.kind = F2T_COLK_SCALAR;
         d.store = if is_float { F2T_COLS_F8 } else { F2T_COLS_INT };
@@ -248,13 +250,13 @@ pub fn sql_zone_census(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         let op = arg_i32(fcinfo, 2)?;
         let (consts, _) = arg_array_copy::<f64>(fcinfo, 3)?;
         let nvals = consts.len().min(16);
-        let mut vals: [CColValue; 16] = zeroed();
+        let mut vals: [CColValue; 16] = FromZeros::new_zeroed();
         for (j, &fv) in consts.iter().take(nvals).enumerate() {
             vals[j].v_bits = fv.to_bits();
         }
-        let mut pred: CColPred = zeroed();
+        let mut pred: CColPred = FromZeros::new_zeroed();
         pred.op = op;
-        pred.nvals = nvals as c_int;
+        pred.nvals = nvals as i32;
         pred.vals = vals.as_ptr();
         let mut counts = [0i32; 3];
         each_zone(rel.raw(), &label, |d, z, _g| {
@@ -438,7 +440,7 @@ fn call_point_dir_build(
             sift_rs_point_dir_build(
                 (&raw const *rows).cast(),
                 gstart.as_ptr(),
-                (gstart.len() - 1) as c_int,
+                (gstart.len() - 1) as i32,
                 part_bytes,
                 (&raw mut *out).cast(),
                 &mut built,
@@ -501,7 +503,7 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         }
         let textp: Vec<*const c_char> = text_buf.iter().map(|b| b.as_ptr().cast()).collect();
         let uuidp: Vec<*const c_char> = uuid_buf.iter().map(|b| b.as_ptr().cast()).collect();
-        let mut cols: [CSiftColIn; ZONE_TEST_COLUMNS] = zeroed();
+        let mut cols: [CSiftColIn; ZONE_TEST_COLUMNS] = FromZeros::new_zeroed();
         for c in 0..ZONE_TEST_COLUMNS {
             cols[c].kind = SIFT_CELL_INT as i32;
             cols[c].i = vals[c].as_ptr();
@@ -533,11 +535,11 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         }
         gstart.push(n);
         let sort_cols = [UNIQUE as u16];
-        let mut rows: CF2tRows = zeroed();
+        let mut rows: CF2tRows = FromZeros::new_zeroed();
         rows.nrows = n;
-        rows.ncols = ZONE_TEST_COLUMNS as c_int;
+        rows.ncols = ZONE_TEST_COLUMNS as i32;
         rows.cols = cols.as_ptr();
-        rows.time_col = (1 + TIMELIKE) as c_int;
+        rows.time_col = (1 + TIMELIKE) as i32;
         rows.sort_cols = sort_cols.as_ptr();
         rows.nsort = 1;
         let mut out = CStringInfoData {

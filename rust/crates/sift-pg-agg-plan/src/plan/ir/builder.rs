@@ -135,16 +135,30 @@ pub unsafe fn sift_rs_query_ir_add_rel(
         ir_ref.inner.push_rel(rel).0
     }
 }
+#[derive(Debug)]
+pub struct SiftRsQueryIrAddVarExprArgs {
+    pub ir: *mut SiftRsQueryIr,
+    pub pg_node: u32,
+    pub typid: u32,
+    pub typmod: i32,
+    pub collation: u32,
+    pub props: u32,
+    pub rti: u32,
+    pub attno: i16,
+    pub levelsup: u16,
+}
 pub unsafe fn sift_rs_query_ir_add_var_expr(
-    ir: *mut SiftRsQueryIr,
-    pg_node: u32,
-    typid: u32,
-    typmod: i32,
-    collation: u32,
-    props: u32,
-    rti: u32,
-    attno: i16,
-    levelsup: u16,
+    SiftRsQueryIrAddVarExprArgs {
+        ir,
+        pg_node,
+        typid,
+        typmod,
+        collation,
+        props,
+        rti,
+        attno,
+        levelsup,
+    }: SiftRsQueryIrAddVarExprArgs,
 ) -> u32 {
     let Some(ir_ref) = (unsafe { ir.as_mut() }) else {
         return u32::MAX;
@@ -164,15 +178,28 @@ pub unsafe fn sift_rs_query_ir_add_var_expr(
     e.props = ExprProps::from_bits(props);
     ir_ref.inner.push_expr(e).0
 }
+#[derive(Debug)]
+pub struct SiftRsQueryIrAddConstExprArgs {
+    pub ir: *mut SiftRsQueryIr,
+    pub pg_node: u32,
+    pub typid: u32,
+    pub kind: u8,
+    pub i64_val: i64,
+    pub f64_val: f64,
+    pub text_ptr: *const c_char,
+    pub text_len: usize,
+}
 pub unsafe fn sift_rs_query_ir_add_const_expr(
-    ir: *mut SiftRsQueryIr,
-    pg_node: u32,
-    typid: u32,
-    kind: u8,
-    i64_val: i64,
-    f64_val: f64,
-    text_ptr: *const c_char,
-    text_len: usize,
+    SiftRsQueryIrAddConstExprArgs {
+        ir,
+        pg_node,
+        typid,
+        kind,
+        i64_val,
+        f64_val,
+        text_ptr,
+        text_len,
+    }: SiftRsQueryIrAddConstExprArgs,
 ) -> u32 {
     unsafe {
         let Some(ir_ref) = ir.as_mut() else {
@@ -192,19 +219,34 @@ pub unsafe fn sift_rs_query_ir_add_const_expr(
         ir_ref.inner.push_expr(e).0
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsQueryIrAddNodeExprArgs {
+    pub ir: *mut SiftRsQueryIr,
+    pub pg_node: u32,
+    pub typid: u32,
+    pub props: u32,
+    pub eval_cost: f64,
+    pub node_tag: u8,
+    pub code: u8,
+    pub aux_oid: u32,
+    pub args: *const u32,
+    pub nargs: u32,
+    pub var_relids_mask: u64,
+}
 pub unsafe fn sift_rs_query_ir_add_node_expr(
-    ir: *mut SiftRsQueryIr,
-    pg_node: u32,
-    typid: u32,
-    props: u32,
-    eval_cost: f64,
-    node_tag: u8,
-    code: u8,
-    aux_oid: u32,
-    args: *const u32,
-    nargs: u32,
-    var_relids_mask: u64,
+    SiftRsQueryIrAddNodeExprArgs {
+        ir,
+        pg_node,
+        typid,
+        props,
+        eval_cost,
+        node_tag,
+        code,
+        aux_oid,
+        args,
+        nargs,
+        var_relids_mask,
+    }: SiftRsQueryIrAddNodeExprArgs,
 ) -> u32 {
     unsafe {
         let Some(ir_ref) = ir.as_mut() else {
@@ -402,17 +444,32 @@ pub unsafe fn sift_rs_query_ir_add_target(
         });
     }
 }
+#[derive(Debug)]
+pub struct SiftRsQueryIrAddSortGroupArgs {
+    pub ir: *mut SiftRsQueryIr,
+    pub clause_kind: u8,
+    pub tle_ref: u32,
+    pub has_expr: bool,
+    pub expr_id: u32,
+    pub eqop: u32,
+    pub sortop: u32,
+    pub desc: bool,
+    pub nulls_first: bool,
+    pub hashable: bool,
+}
 pub unsafe fn sift_rs_query_ir_add_sort_group(
-    ir: *mut SiftRsQueryIr,
-    clause_kind: u8,
-    tle_ref: u32,
-    has_expr: bool,
-    expr_id: u32,
-    eqop: u32,
-    sortop: u32,
-    desc: bool,
-    nulls_first: bool,
-    hashable: bool,
+    SiftRsQueryIrAddSortGroupArgs {
+        ir,
+        clause_kind,
+        tle_ref,
+        has_expr,
+        expr_id,
+        eqop,
+        sortop,
+        desc,
+        nulls_first,
+        hashable,
+    }: SiftRsQueryIrAddSortGroupArgs,
 ) {
     let Some(ir_ref) = (unsafe { ir.as_mut() }) else {
         return;
@@ -432,20 +489,36 @@ pub unsafe fn sift_rs_query_ir_add_sort_group(
         _ => ir_ref.inner.distinct_clause.push(sg),
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsQueryIrAddCteArgs {
+    pub ir: *mut SiftRsQueryIr,
+    pub name_ptr: *const c_char,
+    pub name_len: usize,
+    pub recursive: bool,
+    pub materialize: u8,
+    pub ref_count: u32,
+    pub is_dimension_like: bool,
+    pub is_scope_pairs: bool,
+    pub has_sift_scan: bool,
+    pub has_raising_expr: bool,
+    pub has_lateral_ref: bool,
+    pub est_rows: f64,
+}
 pub unsafe fn sift_rs_query_ir_add_cte(
-    ir: *mut SiftRsQueryIr,
-    name_ptr: *const c_char,
-    name_len: usize,
-    recursive: bool,
-    materialize: u8,
-    ref_count: u32,
-    is_dimension_like: bool,
-    is_scope_pairs: bool,
-    has_sift_scan: bool,
-    has_raising_expr: bool,
-    has_lateral_ref: bool,
-    est_rows: f64,
+    SiftRsQueryIrAddCteArgs {
+        ir,
+        name_ptr,
+        name_len,
+        recursive,
+        materialize,
+        ref_count,
+        is_dimension_like,
+        is_scope_pairs,
+        has_sift_scan,
+        has_raising_expr,
+        has_lateral_ref,
+        est_rows,
+    }: SiftRsQueryIrAddCteArgs,
 ) {
     unsafe {
         let Some(ir_ref) = ir.as_mut() else {
@@ -501,20 +574,36 @@ pub fn sift_rs_catalog_new() -> *mut SiftRsCatalog {
 pub unsafe fn sift_rs_catalog_drop(cat: *mut SiftRsCatalog) {
     unsafe { drop_boxed(cat) };
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsCatalogAddStoreArgs {
+    pub cat: *mut SiftRsCatalog,
+    pub index_oid: u32,
+    pub rel_oid: u32,
+    pub is_table: bool,
+    pub jsonb_raise_after_quals: bool,
+    pub supports_scope_summary: bool,
+    pub supports_scope_router: bool,
+    pub live_rows: f64,
+    pub total_granules: u64,
+    pub attnos: *const i16,
+    pub typids: *const u32,
+    pub natts: u32,
+}
 pub unsafe fn sift_rs_catalog_add_store(
-    cat: *mut SiftRsCatalog,
-    index_oid: u32,
-    rel_oid: u32,
-    is_table: bool,
-    jsonb_raise_after_quals: bool,
-    supports_scope_summary: bool,
-    supports_scope_router: bool,
-    live_rows: f64,
-    total_granules: u64,
-    attnos: *const i16,
-    typids: *const u32,
-    natts: u32,
+    SiftRsCatalogAddStoreArgs {
+        cat,
+        index_oid,
+        rel_oid,
+        is_table,
+        jsonb_raise_after_quals,
+        supports_scope_summary,
+        supports_scope_router,
+        live_rows,
+        total_granules,
+        attnos,
+        typids,
+        natts,
+    }: SiftRsCatalogAddStoreArgs,
 ) -> u32 {
     unsafe {
         let Some(cat_ref) = cat.as_mut() else {

@@ -406,16 +406,16 @@ pub(crate) fn look_load_impl(l: &mut DictLookC, b: u32) -> Result<(), SiftError>
             )));
         } else {
             let ok = host_out(false, |output, err| {
-                sift_colz_decompress(
+                sift_colz_decompress(crate::leaf::segment_hooks::SiftR3F1bmColzDecompressArgs {
                     alg,
-                    c"dictionary block".as_ptr(),
-                    l.blkz.as_ptr().add(DICT_BLOCK_HEAD),
-                    blen - DICT_BLOCK_HEAD,
-                    l.blkraw.as_mut_ptr(),
-                    rawlen as usize,
-                    output,
+                    what: c"dictionary block".as_ptr(),
+                    src: l.blkz.as_ptr().add(DICT_BLOCK_HEAD),
+                    slen: blen - DICT_BLOCK_HEAD,
+                    dst: l.blkraw.as_mut_ptr(),
+                    dlen: rawlen as usize,
+                    ok_out: output,
                     err,
-                )
+                })
             })?;
             if !ok {
                 return Err(seg_corrupt(format!(

@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub mod collect;
 mod collect_scopes;
 pub mod move_ops;
@@ -27,7 +28,6 @@ use crate::host::{
     sift_mem_release_os,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -61,7 +61,7 @@ impl RelocateHost {
             pass: ptr::null_mut(),
             run_outer: ptr::null_mut(),
             move_cx: ptr::null_mut(),
-            tail: unsafe { zeroed() },
+            tail: FromZeros::new_zeroed(),
         }
     }
     fn snap(&self) -> Result<CTailRelSnap, SiftError> {
@@ -274,20 +274,33 @@ impl<'t> Host<'t> for RelocateHost {
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftF2TailRelocateExArgs {
+    pub rel: *mut HostRel,
+    pub store: *const sift_pg_table::types::CSiftF2Store,
+    pub horizon: u64,
+    pub _hot_cut: i64,
+    pub skip_scope: bool,
+    pub keep_dead: bool,
+    pub skip_gen_from: u64,
+    pub lock_skipped: *mut bool,
+}
 pub unsafe fn sift_f2_tail_relocate_ex(
-    rel: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    horizon: u64,
-    _hot_cut: i64,
-    skip_scope: bool,
-    keep_dead: bool,
-    skip_gen_from: u64,
-    lock_skipped: *mut bool,
+    SiftF2TailRelocateExArgs {
+        rel,
+        store,
+        horizon,
+        _hot_cut,
+        skip_scope,
+        keep_dead,
+        skip_gen_from,
+        lock_skipped,
+    }: SiftF2TailRelocateExArgs,
 ) -> bool {
     unsafe {
         sift_pg_base::guard::write_opt(lock_skipped, false);
         {
-            let mut idle: Stats = zeroed();
+            let mut idle = Stats::default();
             idle.reason = c"idle".as_ptr();
             *sift_f2s3_tail_stats_ptr() = idle;
         }
@@ -325,16 +338,16 @@ pub unsafe extern "C" fn sift_f2_tail_relocate(
     hot_cut: i64,
 ) {
     unsafe {
-        let _ = sift_f2_tail_relocate_ex(
+        let _ = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
             rel,
             store,
             horizon,
-            hot_cut,
-            false,
-            false,
-            0,
-            ptr::null_mut(),
-        );
+            _hot_cut: hot_cut,
+            skip_scope: false,
+            keep_dead: false,
+            skip_gen_from: 0,
+            lock_skipped: ptr::null_mut(),
+        });
     }
 }
 pub unsafe fn sift_tail_write_below_cut(
@@ -350,7 +363,7 @@ pub unsafe fn sift_tail_write_below_cut(
             run_ffi(eb, || {
                 let max = want_blocks.min(SIFT_TAIL_MAX_PIECES) as usize;
                 let mut ext: Vec<CExtent> = if max > 0 {
-                    vec![zeroed(); max]
+                    vec![FromZeros::new_zeroed(); max]
                 } else {
                     Vec::new()
                 };
@@ -363,7 +376,7 @@ pub unsafe fn sift_tail_write_below_cut(
                         cut,
                         false,
                         ext.as_mut_ptr(),
-                        max as c_int,
+                        max as i32,
                         &mut n,
                     )?;
                 }
@@ -396,7 +409,7 @@ pub unsafe extern "C" fn sift_tail_collect(
     resume: *mut CTailResume,
 ) -> CTail {
     unsafe {
-        pg_rs_call_out(rel, zeroed(), |out, eb| {
+        pg_rs_call_out(rel, FromZeros::new_zeroed(), |out, eb| {
             run_ffi(eb, || {
                 let mut k = [0u8; SIFT_BOUND_BYTES];
                 ptr::copy_nonoverlapping(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);

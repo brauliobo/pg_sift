@@ -309,7 +309,7 @@ pub unsafe fn sift_cpagg_cal_missing(
                 .any(|dm| i32::from(dm.leaf) == (c as i32) && dm.cal);
             if !have {
                 if n < max && !out.is_null() {
-                    *out.add(n as usize) = c as c_int;
+                    *out.add(n as usize) = c as i32;
                 }
                 n += 1;
             }

@@ -31,8 +31,9 @@ pub use crate::leaf::dispatch::d::*;
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan_prune::CSiftTblF2Parallel;
 use crate::leaf::{
-    CSiftF2HostOps, CSiftF2PgIo, CSiftTblF2ExtraPrefix, lock_op, sift_f2_pg_c_op_try,
-    sift_f2_pg_def_pth_op_try, sift_f2_pg_rel_info, sift_f2_pg_snap_info, sift_tbl_host_ops,
+    CSiftF2HostOps, CSiftF2PgIo, CSiftTblF2ExtraPrefix, SiftF2PgDefPthOpTryArgs, lock_op,
+    sift_f2_pg_c_op_try, sift_f2_pg_def_pth_op_try, sift_f2_pg_rel_info, sift_f2_pg_snap_info,
+    sift_tbl_host_ops,
 };
 use crate::types::{
     CSiftF2Store, CSiftManifestPublish, CSiftNewPageLog, CSiftXlog, sift_manifest_publish_unlock,
@@ -200,16 +201,36 @@ where
         r
     }
 }
+pub struct VmStoreMetaInnerArgs {
+    pub rel: *mut HostRel,
+    pub en: bool,
+    pub cnt: bool,
+    pub av: u32,
+    pub af: u32,
+    pub tot: u64,
+    pub sf: u32,
+    pub cf: u32,
+    pub chk:
+        extern "C" fn(u64, u64, u32, u32, u32, u64, bool, bool, u32, u32, u64, u32, u32) -> bool,
+}
+impl core::fmt::Debug for VmStoreMetaInnerArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("VmStoreMetaInnerArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub fn vm_store_meta_inner(
-    rel: *mut HostRel,
-    en: bool,
-    cnt: bool,
-    av: u32,
-    af: u32,
-    tot: u64,
-    sf: u32,
-    cf: u32,
-    chk: extern "C" fn(u64, u64, u32, u32, u32, u64, bool, bool, u32, u32, u64, u32, u32) -> bool,
+    VmStoreMetaInnerArgs {
+        rel,
+        en,
+        cnt,
+        av,
+        af,
+        tot,
+        sf,
+        cf,
+        chk,
+    }: VmStoreMetaInnerArgs,
 ) -> Result<(), SiftError> {
     col_meta_update_raw(rel, |m| {
         if chk(
@@ -471,18 +492,21 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 let old = sift_r3_mcxt_switch(io.p1.cast());
                 let mut raw = 0u64;
                 let mut isn = true;
-                let res = host_result!(sift_f2_pg_def_pth_op_try(
-                    3,
-                    io.p0.cast(),
-                    io.cp0.cast_mut(),
-                    io.p1,
-                    io.a as c_int,
-                    1,
-                    io.p2,
-                    ptr::null_mut(),
-                    &mut raw,
-                    &mut isn
-                ));
+                let res = sift_pg_base::guard::call_host(|__err| {
+                    sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+                        op: 3,
+                        rel: io.p0.cast(),
+                        p0: io.cp0.cast_mut(),
+                        p1: io.p1,
+                        a: io.a as i32,
+                        b: 1,
+                        out0: io.p2,
+                        out1: ptr::null_mut(),
+                        out_u64: &mut raw,
+                        out_b: &mut isn,
+                        err: __err,
+                    })
+                });
                 sift_r3_mcxt_switch(old);
                 res?;
                 io.u0 = raw;
@@ -519,10 +543,10 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     sift_granule_visit_wide(
                         io.cp0.cast(),
                         0,
-                        io.b as c_int,
+                        io.b as i32,
                         ptr::null(),
                         0,
-                        io.c as c_int,
+                        io.c as i32,
                         cb,
                         io.p2,
                     );

@@ -1,14 +1,28 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
+pub(super) struct RefreshArgs<'a0, 'a1> {
+    pub(super) f: &'a0 mut PartsFilter,
+    pub(super) index: *mut sift_abi::HostRel,
+    pub(super) heap: *mut sift_abi::HostRel,
+    pub(super) plan: *const c_void,
+    pub(super) probe: &'a1 ProbeRange,
+    pub(super) pfp: u64,
+    pub(super) allow_cover: bool,
+    pub(super) key_fp: CUniqSlabKeyFn,
+    pub(super) arg: *mut c_void,
+}
 pub(super) fn refresh(
-    f: &mut PartsFilter,
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
-    plan: *const c_void,
-    probe: &ProbeRange,
-    pfp: u64,
-    allow_cover: bool,
-    key_fp: CUniqSlabKeyFn,
-    arg: *mut c_void,
+    RefreshArgs {
+        f,
+        index,
+        heap,
+        plan,
+        probe,
+        pfp,
+        allow_cover,
+        key_fp,
+        arg,
+    }: RefreshArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         f.torn = true;
@@ -30,8 +44,8 @@ pub(super) fn refresh(
                     let id = desc_part_id(d);
                     if let Some(&known) = covered_find(f, &id) {
                         let mut c = known;
-                        c.partition = i as c_int;
-                        c.part_idx = p as c_int;
+                        c.partition = i as i32;
+                        c.part_idx = p as i32;
                         c.desc = *d;
                         now.push(c);
                     }
@@ -58,10 +72,19 @@ pub(super) fn refresh(
                         && sift_r3_uniq_part_overlaps(d, &probe.keys)
                         && covered_find(f, &id).is_none()
                     {
-                        let mut c: Covered = core::mem::zeroed();
-                        if cover(
-                            f, index, heap, part_id, i, p as c_int, d, key_fp, arg, &mut c,
-                        )? {
+                        let mut c: Covered = FromZeros::new_zeroed();
+                        if cover(crate::storage::l0::uniq::parts::CoverArgs {
+                            f,
+                            index,
+                            heap,
+                            partition_id: part_id,
+                            partition: i,
+                            part_idx: p as i32,
+                            d,
+                            key_fp,
+                            arg,
+                            out: &mut c,
+                        })? {
                             now.push(c);
                         }
                     }
@@ -99,7 +122,7 @@ pub(super) fn refresh(
         }
         sift_pg_base::guard::write_slice(cbuf, now.as_ref());
         f.covered = cbuf;
-        f.ncovered = now.len() as c_int;
+        f.ncovered = now.len() as i32;
         f.has_direct = now.iter().any(|c| c.tags.is_null());
         build_rest_partlists(f, plan)?;
         f.parts_fp = pfp;
@@ -252,18 +275,32 @@ pub(super) fn candidate_parts(
 pub(crate) unsafe fn sift_uniq_parts_forget(locator: *const CRelFileLocator) {
     unsafe { sift_r3_uniq_parts_lru_forget(locator) };
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3UniqPartsPruneArgs<'a0, 'a1> {
+    pub index: *mut sift_abi::HostRel,
+    pub heap: *mut sift_abi::HostRel,
+    pub plan: *const c_void,
+    pub r: &'a0 CF2KeyRange,
+    pub fp64: u64,
+    pub key_fp: CUniqSlabKeyFn,
+    pub arg: *mut c_void,
+    pub allow_cover: bool,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub out: &'a1 mut *const c_void,
+}
 pub unsafe fn sift_r3_uniq_parts_prune(
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
-    plan: *const c_void,
-    r: &CF2KeyRange,
-    fp64: u64,
-    key_fp: CUniqSlabKeyFn,
-    arg: *mut c_void,
-    allow_cover: bool,
-    cx: *mut sift_abi::HostMemCtx,
-    out: &mut *const c_void,
+    SiftR3UniqPartsPruneArgs {
+        index,
+        heap,
+        plan,
+        r,
+        fp64,
+        key_fp,
+        arg,
+        allow_cover,
+        cx,
+        out,
+    }: SiftR3UniqPartsPruneArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let first =
@@ -273,7 +310,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
             first,
             if r.has_hi { r.hi.as_ptr() } else { ptr::null() },
         );
-        let mut keys: CF2KeySet = core::mem::zeroed();
+        let mut keys: CF2KeySet = FromZeros::new_zeroed();
         keys.n = 1;
         keys.range[0] = *(r as *const _ as *const crate::f2::storage::part::prune::CF2KeyRange);
         let probe = ProbeRange {
@@ -334,7 +371,17 @@ pub unsafe fn sift_r3_uniq_parts_prune(
             } else {
                 let mut committed = true;
                 if !f.parts_fp_valid || f.parts_fp != pfp {
-                    refresh(f, index, heap, plan, &probe, pfp, allow_cover, key_fp, arg)?;
+                    refresh(RefreshArgs {
+                        f,
+                        index,
+                        heap,
+                        plan,
+                        probe: &probe,
+                        pfp,
+                        allow_cover,
+                        key_fp,
+                        arg,
+                    })?;
                     if allow_cover && !sift_r3_uniq_cache_commit() {
                         let old_cx = f.cx;
                         let tomb = filter_make()?;

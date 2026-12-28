@@ -7,15 +7,28 @@ use sift_pg_agg_exec::common::make_strview;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::expr::vector::{sift_rs_vx_concat_valid, sift_rs_vx_vword};
 use sift_pg_base::host_result;
+#[derive(Debug)]
+pub struct SiftRsVxExtStrConcatArgs {
+    pub bcx: *mut HostMemCtx,
+    pub d: *mut CSiftVec,
+    pub a: *const CSiftVec,
+    pub b: *const CSiftVec,
+    pub strict: bool,
+    pub act: *const u64,
+    pub n: u16,
+    pub fail_at: *mut c_int,
+}
 pub unsafe fn sift_rs_vx_ext_str_concat(
-    bcx: *mut HostMemCtx,
-    d: *mut CSiftVec,
-    a: *const CSiftVec,
-    b: *const CSiftVec,
-    strict: bool,
-    act: *const u64,
-    n: u16,
-    fail_at: *mut c_int,
+    SiftRsVxExtStrConcatArgs {
+        bcx,
+        d,
+        a,
+        b,
+        strict,
+        act,
+        n,
+        fail_at,
+    }: SiftRsVxExtStrConcatArgs,
 ) {
     unsafe {
         let (a, b, d) = (&*a, &*b, &mut *d);
@@ -28,15 +41,15 @@ pub unsafe fn sift_rs_vx_ext_str_concat(
             opt_slice_mut(d.data.cast::<CSiftStrView>(), usize::from(n)),
         );
         for (w, &aw) in act_sl.iter().enumerate() {
-            let va = sift_rs_vx_vword(a, w as c_int, n);
-            let vb = sift_rs_vx_vword(b, w as c_int, n);
+            let va = sift_rs_vx_vword(a, w as i32, n);
+            let vb = sift_rs_vx_vword(b, w as i32, n);
             let mut rows = if strict { aw & va & vb } else { aw };
             while rows != 0 {
                 let bit = rows.trailing_zeros();
                 rows &= rows - 1;
                 let row = (w * 64) + bit as usize;
                 if let Some(fp) = fail_at.as_mut() {
-                    *fp = row as c_int;
+                    *fp = row as i32;
                 }
                 let ha = strict || ((va >> bit) & 1) != 0;
                 let hb = strict || ((vb >> bit) & 1) != 0;
@@ -69,19 +82,18 @@ pub unsafe fn sift_rs_vx_ext_str_concat(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_vx_ext_str_unary(
-    bcx: *mut HostMemCtx,
-    d: *mut CSiftVec,
-    a: *const CSiftVec,
-    upper: bool,
-    c_ctype: bool,
-    ascii_ok: bool,
-    act: *const u64,
-    n: u16,
-    fail_at: *mut c_int,
-    slow_ctx: *mut c_void,
-    slow_cb: unsafe extern "C" fn(
+pub struct SiftRsVxExtStrUnaryArgs {
+    pub bcx: *mut HostMemCtx,
+    pub d: *mut CSiftVec,
+    pub a: *const CSiftVec,
+    pub upper: bool,
+    pub c_ctype: bool,
+    pub ascii_ok: bool,
+    pub act: *const u64,
+    pub n: u16,
+    pub fail_at: *mut c_int,
+    pub slow_ctx: *mut c_void,
+    pub slow_cb: unsafe extern "C" fn(
         *mut c_void,
         *const u8,
         u32,
@@ -90,7 +102,29 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
         *mut u32,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    err: *mut SiftErrBuf,
+    pub err: *mut SiftErrBuf,
+}
+impl core::fmt::Debug for SiftRsVxExtStrUnaryArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsVxExtStrUnaryArgs")
+            .finish_non_exhaustive()
+    }
+}
+pub unsafe fn sift_rs_vx_ext_str_unary(
+    SiftRsVxExtStrUnaryArgs {
+        bcx,
+        d,
+        a,
+        upper,
+        c_ctype,
+        ascii_ok,
+        act,
+        n,
+        fail_at,
+        slow_ctx,
+        slow_cb,
+        err,
+    }: SiftRsVxExtStrUnaryArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -107,7 +141,7 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
             );
             let mut chk = [0u64; 32];
             for w in 0..nw {
-                let vw = sift_rs_vx_vword(a_ref, w as c_int, n);
+                let vw = sift_rs_vx_vword(a_ref, w as i32, n);
                 if !a_ref.all_valid && !d_ref.valid.is_null() {
                     *d_ref.valid.add(w) = vw;
                 }
@@ -120,7 +154,7 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
                     m &= m - 1;
                     let row = (w * 64) + bit as usize;
                     if let Some(fp) = fail_at.as_mut() {
-                        *fp = row as c_int;
+                        *fp = row as i32;
                     }
                     let s = av[row].as_bytes();
                     let len = s.len();
@@ -165,15 +199,28 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
         crate::guard::run_ffi(err, _f)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsVxExtSubstrMasksArgs {
+    pub d: *mut CSiftVec,
+    pub a: *const CSiftVec,
+    pub st: *const CSiftVec,
+    pub ln: *const CSiftVec,
+    pub has_cnt: bool,
+    pub act: *const u64,
+    pub n: u16,
+    pub chk_out: *mut u64,
+}
 pub unsafe fn sift_rs_vx_ext_substr_masks(
-    d: *mut CSiftVec,
-    a: *const CSiftVec,
-    st: *const CSiftVec,
-    ln: *const CSiftVec,
-    has_cnt: bool,
-    act: *const u64,
-    n: u16,
-    chk_out: *mut u64,
+    SiftRsVxExtSubstrMasksArgs {
+        d,
+        a,
+        st,
+        ln,
+        has_cnt,
+        act,
+        n,
+        chk_out,
+    }: SiftRsVxExtSubstrMasksArgs,
 ) {
     unsafe {
         let nw = usize::from(n).div_ceil(64);
@@ -186,9 +233,9 @@ pub unsafe fn sift_rs_vx_ext_substr_masks(
         let (act_sl, chk_sl) = (opt_slice(act, nw), opt_slice_mut(chk_out, nw));
         for w in 0..nw {
             let mut vw =
-                sift_rs_vx_vword(a_ref, w as c_int, n) & sift_rs_vx_vword(st_ref, w as c_int, n);
+                sift_rs_vx_vword(a_ref, w as i32, n) & sift_rs_vx_vword(st_ref, w as i32, n);
             if let Some(ln) = count {
-                vw &= sift_rs_vx_vword(ln, w as c_int, n);
+                vw &= sift_rs_vx_vword(ln, w as i32, n);
             }
             if !d_ref.all_valid && !d_ref.valid.is_null() {
                 *d_ref.valid.add(w) = vw;

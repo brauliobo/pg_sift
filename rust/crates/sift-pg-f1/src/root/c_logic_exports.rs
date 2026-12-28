@@ -6,8 +6,9 @@ use crate::pagg::types::{SiftCHistDimC, SiftCRollupC};
 use core::ffi::c_int;
 use core::{ptr, slice};
 use sift_f1_col::f1_c_logic::{
-    MeasColsMut, MeasColsRef, RollupDimRef, hist_subtract_groups, merge_slice_room,
-    par_participants, rollup_find_finish, rollup_find_pop, rollup_is_done, rollup_subtract_tuples,
+    HistSubtractGroupsArgs, MeasColsMut, MeasColsRef, RollupDimRef, RollupSubtractTuplesArgs,
+    hist_subtract_groups, merge_slice_room, par_participants, rollup_find_finish, rollup_find_pop,
+    rollup_is_done, rollup_subtract_tuples,
 };
 pub extern "C" fn sift_rs_col_par_participants(
     rows: f64,
@@ -129,7 +130,7 @@ fn write_back_and_drop(mut t: MeasTargets<'_>, bad: &[bool], owned: &[OwnedMerge
             }
             to += 1;
         }
-        *t.nmeas = to as c_int;
+        *t.nmeas = to as i32;
     }
 }
 pub(crate) unsafe fn sift_rs_col_hist_subtract(
@@ -154,18 +155,18 @@ pub(crate) unsafe fn sift_rs_col_hist_subtract(
         );
         let mut h_views = meas_views_mut(&mut h_owned);
         let x_views = meas_views_ref(&x_owned);
-        let Some(bad) = hist_subtract_groups(
+        let Some(bad) = hist_subtract_groups(HistSubtractGroupsArgs {
             h_keys,
-            hr.has_null,
+            h_has_null: hr.has_null,
             h_count,
-            &hr.meas[..h_nm],
-            &mut h_views,
+            h_meas_ids: &hr.meas[..h_nm],
+            h_meas: &mut h_views,
             x_keys,
-            xr.has_null,
+            x_has_null: xr.has_null,
             x_count,
-            &xr.meas[..x_nm],
-            &x_views,
-        ) else {
+            x_meas_ids: &xr.meas[..x_nm],
+            x_meas: &x_views,
+        }) else {
             return false;
         };
         hr.minmax = false;
@@ -229,18 +230,18 @@ pub(crate) unsafe fn sift_rs_col_rollup_subtract(
         );
         let mut r_views = meas_views_mut(&mut r_owned);
         let x_views = meas_views_ref(&x_owned);
-        let Some(bad) = rollup_subtract_tuples(
-            &rr.dim[..r_nd],
-            &r_dims,
+        let Some(bad) = rollup_subtract_tuples(RollupSubtractTuplesArgs {
+            r_dim_ids: &rr.dim[..r_nd],
+            r_dims: &r_dims,
             r_count,
-            &rr.meas[..r_nm],
-            &mut r_views,
-            &xr.dim[..x_nd],
-            &x_dims,
+            r_meas_ids: &rr.meas[..r_nm],
+            r_meas: &mut r_views,
+            x_dim_ids: &xr.dim[..x_nd],
+            x_dims: &x_dims,
             x_count,
-            &xr.meas[..x_nm],
-            &x_views,
-        ) else {
+            x_meas_ids: &xr.meas[..x_nm],
+            x_meas: &x_views,
+        }) else {
             return false;
         };
         let targets = MeasTargets {
@@ -298,7 +299,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_find_pop(
 ) -> c_int {
     let s = unsafe { opt_slice(reqs, nreq.max(0) as usize) };
     let tuples: Vec<(u32, u32, bool)> = s.iter().map(|r| (r.db, r.index, r.busy)).collect();
-    rollup_find_pop(&tuples, db, index).map_or(-1, |i| i as c_int)
+    rollup_find_pop(&tuples, db, index).map_or(-1, |i| i as i32)
 }
 pub(crate) unsafe fn sift_rs_col_rollup_find_finish(
     reqs: *const RollupReqC,
@@ -309,5 +310,5 @@ pub(crate) unsafe fn sift_rs_col_rollup_find_finish(
 ) -> c_int {
     let s = unsafe { opt_slice(reqs, nreq.max(0) as usize) };
     let tuples: Vec<(u32, u32, u64)> = s.iter().map(|r| (r.db, r.index, r.seg_gen)).collect();
-    rollup_find_finish(&tuples, db, index, seg_gen).map_or(-1, |i| i as c_int)
+    rollup_find_finish(&tuples, db, index, seg_gen).map_or(-1, |i| i as i32)
 }

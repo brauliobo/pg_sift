@@ -30,22 +30,40 @@ pub(crate) unsafe fn buffile_read_maybe_eof(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3RowsInitPgArgs<'a0, 'a1> {
+    pub cx: *mut HostMemCtx,
+    pub spec: *const CSiftAggSpec,
+    pub base_typid_out: *mut u32,
+    pub text_items_out: *mut u32,
+    pub simd_key0_out: *mut bool,
+    pub desc_out: *mut bool,
+    pub bounded: bool,
+    pub by_code: bool,
+    pub desc_tup_out: &'a0 mut *mut c_void,
+    pub sort_out: *mut *mut c_void,
+    pub in_out: *mut *mut c_void,
+    pub out_slot_out: *mut *mut c_void,
+    pub tmp_out: *mut *mut HostMemCtx,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_rows_init_pg(
-    cx: *mut HostMemCtx,
-    spec: *const CSiftAggSpec,
-    base_typid_out: *mut u32,
-    text_items_out: *mut u32,
-    simd_key0_out: *mut bool,
-    desc_out: *mut bool,
-    bounded: bool,
-    by_code: bool,
-    desc_tup_out: &mut *mut c_void,
-    sort_out: *mut *mut c_void,
-    in_out: *mut *mut c_void,
-    out_slot_out: *mut *mut c_void,
-    tmp_out: *mut *mut HostMemCtx,
-    err: &mut SiftErrBuf,
+    SiftR3RowsInitPgArgs {
+        cx,
+        spec,
+        base_typid_out,
+        text_items_out,
+        simd_key0_out,
+        desc_out,
+        bounded,
+        by_code,
+        desc_tup_out,
+        sort_out,
+        in_out,
+        out_slot_out,
+        tmp_out,
+        err,
+    }: SiftR3RowsInitPgArgs<'_, '_>,
 ) -> SiftStatus {
     match unsafe {
         crate::leaf::leaf_call(
@@ -93,16 +111,16 @@ pub unsafe fn sift_r3_rows_sort_put(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::leaf::leaf_sort_put(
-            LeafOp::RowsBsort as u32,
-            0,
+        crate::leaf::leaf_sort_put(crate::leaf::LeafSortPutArgs {
+            op: LeafOp::RowsBsort as u32,
+            sub_op: 0,
             sort,
             in_slot,
             n,
             values,
             isnull,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_r3_rows_sort_finish(sort: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
@@ -171,16 +189,30 @@ pub unsafe fn sift_r3_rows_text_datum(
     }
     st
 }
+#[derive(Debug)]
+pub struct SiftR3RowsKeyDatumArgs<'a0, 'a1, 'a2> {
+    pub spec: *const CSiftAggSpec,
+    pub base_typid: u32,
+    pub k: i32,
+    pub v: *const CSiftVec,
+    pub row: u16,
+    pub sbuf: *mut u8,
+    pub val_out: &'a0 mut u64,
+    pub isnull_out: &'a1 mut bool,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_rows_key_datum(
-    spec: *const CSiftAggSpec,
-    base_typid: u32,
-    k: i32,
-    v: *const CSiftVec,
-    row: u16,
-    sbuf: *mut u8,
-    val_out: &mut u64,
-    isnull_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3RowsKeyDatumArgs {
+        spec,
+        base_typid,
+        k,
+        v,
+        row,
+        sbuf,
+        val_out,
+        isnull_out,
+        err,
+    }: SiftR3RowsKeyDatumArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::leaf::leaf_call(
@@ -249,15 +281,28 @@ pub unsafe fn sift_r3_th_exec_proc_node(
 pub unsafe fn sift_r3_th_plan_rows(ps: *const c_void) -> f64 {
     f64::from_bits(unsafe { th_plan_rows(ps) })
 }
+#[derive(Debug)]
+pub struct SiftR3ThEvalSpineRowArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub h: *mut CTwoHash,
+    pub slot: *mut HostSlot,
+    pub hash_out: &'a0 mut u64,
+    pub tup_out: &'a1 mut *mut c_void,
+    pub tlen_out: &'a2 mut u32,
+    pub bytes_out: &'a3 mut usize,
+    pub keep_out: &'a4 mut bool,
+    pub err: &'a5 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_th_eval_spine_row(
-    h: *mut CTwoHash,
-    slot: *mut HostSlot,
-    hash_out: &mut u64,
-    tup_out: &mut *mut c_void,
-    tlen_out: &mut u32,
-    bytes_out: &mut usize,
-    keep_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3ThEvalSpineRowArgs {
+        h,
+        slot,
+        hash_out,
+        tup_out,
+        tlen_out,
+        bytes_out,
+        keep_out,
+        err,
+    }: SiftR3ThEvalSpineRowArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(&[h.cast(), slot.cast()], &[], &[]);
     let st = unsafe { leaf_op(LeafOp::ThEvalSpine as u32, &mut a, err) };
@@ -407,15 +452,28 @@ pub unsafe fn sift_r3_th_spill_rewind(sp: *mut c_void, p: u32, err: &mut SiftErr
         )
     }
 }
+#[derive(Debug)]
+pub struct SiftR3ThSpillGetArgs<'a0, 'a1, 'a2, 'a3> {
+    pub sp: *mut c_void,
+    pub p: u32,
+    pub hash_out: &'a0 mut u64,
+    pub buf_io: *mut *mut u8,
+    pub cap_io: *mut u32,
+    pub len_out: &'a1 mut u32,
+    pub got_out: &'a2 mut bool,
+    pub err: &'a3 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_th_spill_get(
-    sp: *mut c_void,
-    p: u32,
-    hash_out: &mut u64,
-    buf_io: *mut *mut u8,
-    cap_io: *mut u32,
-    len_out: &mut u32,
-    got_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3ThSpillGetArgs {
+        sp,
+        p,
+        hash_out,
+        buf_io,
+        cap_io,
+        len_out,
+        got_out,
+        err,
+    }: SiftR3ThSpillGetArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         super::direct::pg_out(

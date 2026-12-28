@@ -61,8 +61,7 @@ pub unsafe extern "C" fn sift_scope_specs(ix: *mut c_void) -> *mut c_void {
     planner_entry(|| crate::plan::pb::core::scope_specs_rs(ix.cast()))
 }
 pub unsafe extern "C" fn sift_scope_legs(ix: *mut c_void, sc: c_int, l: *mut c_void) -> c_int {
-    (planner_entry(|| crate::plan::pb::core::scope_legs_rs(ix.cast(), sc, l).map(i64::from)))
-        as c_int
+    (planner_entry(|| crate::plan::pb::core::scope_legs_rs(ix.cast(), sc, l).map(i64::from))) as i32
 }
 pub unsafe extern "C" fn agg_explain_begin() {
     planner_entry(|| refuse::export_explain_begin())
@@ -183,7 +182,21 @@ pub unsafe extern "C" fn sift_hybrid_par_can_parallel(
     ql: *mut c_void,
     cl: *mut c_void,
 ) -> bool {
-    (planner_entry(|| misc_plan::export_hybrid_par_can_par(r, l, ks, qs, ql, cl, dj, rk, k))) != 0
+    (planner_entry(|| {
+        misc_plan::export_hybrid_par_can_par(
+            crate::plan::pb::misc_plan::ExportHybridParCanParArgs {
+                r,
+                l,
+                ks,
+                qs,
+                ql,
+                cl,
+                dj,
+                rk,
+                k,
+            },
+        )
+    })) != 0
 }
 pub unsafe extern "C" fn sift_hybrid_par_add_partial(
     r: *mut c_void,

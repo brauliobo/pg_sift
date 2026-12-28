@@ -20,7 +20,6 @@ use crate::plan::star::exec::{sift_star_dense_est, sift_star_table_est};
 use crate::plan::star::row::sift_star_int_width;
 use crate::plan::star::run_exports::sift_agg_star_budget;
 use core::ffi::{c_int, c_void};
-use core::mem;
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
@@ -28,6 +27,7 @@ use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 /* ---- 2. Partitioned Scan Pricing ---- */
 fn leaves_alike(p: *const c_void, part_leaves: *const PgList, n: c_int) -> Result<bool, SiftError> {
     let lead = list_nth(part_leaves.cast(), 0);
@@ -178,17 +178,17 @@ fn sum_leaves_rs(
     let cpu_op = f64::from_bits(relation_tuples_or_operator_cost(ptr::null()));
     let mut rows = 0.0f64;
     let _ = unsafe {
-        sift_rs_price_partitioned_scan(
-            opt_slice(leaves.as_ptr(), (n as u32) as usize),
-            n as u32,
-            alike,
-            start_prune,
-            prune_share,
-            cpu_op,
-            startup,
-            total,
-            &mut rows,
-        )
+        sift_rs_price_partitioned_scan(crate::plan::cost::scope::SiftRsPricePartitionedScanArgs {
+            leaves: opt_slice(leaves.as_ptr(), (n as u32) as usize),
+            nleaves: n as u32,
+            all_alike: alike,
+            has_start_prune: start_prune,
+            start_prune_share: prune_share,
+            cpu_operator_cost: cpu_op,
+            startup_out: startup,
+            total_out: total,
+            rows_out: &mut rows,
+        })
     };
     Ok(rows)
 }
@@ -335,7 +335,6 @@ fn star_str_bytes(sh: &CSiftStarShape, width: f64) -> f64 {
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_star_dim_bytes(
     mode: u32,
     ktype: u32,
@@ -347,7 +346,7 @@ pub unsafe extern "C" fn sift_agg_star_dim_bytes(
     budget: u64,
 ) -> f64 {
     unsafe {
-        let mut sh: CSiftStarShape = mem::zeroed();
+        let mut sh: CSiftStarShape = FromZeros::new_zeroed();
         sh.mode = mode;
         sh.nkeys = 1;
         sh.npay = npay;
@@ -375,7 +374,7 @@ fn star_dim_bytes_and_reads(
         let mut la = planner::Limit::default();
         la.execute()?;
         let maxparts = la.value0 as f64;
-        let mut sh: CSiftStarShape = mem::zeroed();
+        let mut sh: CSiftStarShape = FromZeros::new_zeroed();
         sift_star_shape_of(x, d, budget, &mut sh);
         let strs = star_str_bytes(&sh, width);
         let mut bytes = if span > 0.0 {
@@ -439,12 +438,12 @@ pub unsafe extern "C" fn sift_agg_star_pass_cost(
             reread_cost: 0.0,
         }; SIFT_STAR_MAX_DIMS];
         for (d, slot) in dims.iter_mut().enumerate().take(n) {
-            let child = list_nth(children.cast(), d as c_int);
+            let child = list_nth(children.cast(), d as i32);
             let mut pi = [0u64; 6];
             let _ = path_fields(child, pi.as_mut_ptr().cast());
             let (reads, parts, bytes) = star_dim_bytes_and_reads(
                 x,
-                d as c_int,
+                d as i32,
                 f64::from_bits(pi[0]),
                 (pi[1] as i64) as f64,
             )?;
@@ -478,7 +477,7 @@ fn rank_sort_ok(
     parallel: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let num_cols = pi[6] as i64 as c_int;
+        let num_cols = pi[6] as i64 as i32;
         let col_idx = pi[7] as usize as *const i16;
         let sort_ops = pi[8] as usize as *const u32;
         let colls = pi[9] as usize as *const u32;
@@ -511,14 +510,16 @@ fn rank_sort_ok(
             false
         };
         Ok(sift_rs_rank_sort_eligible(
-            bound,
-            parallel,
-            f64::from_bits(pi[3]),
-            SIFT_RANK_MIN_ROWS,
-            num_cols,
-            RANK_MAX_KEYS,
-            keys_ok,
-            single_int_cmp,
+            crate::plan::cte::trial::SiftRsRankSortEligibleArgs {
+                bound,
+                parallel,
+                plan_rows: f64::from_bits(pi[3]),
+                min_rows: SIFT_RANK_MIN_ROWS,
+                num_cols,
+                max_keys: RANK_MAX_KEYS,
+                all_keys_ok: keys_ok,
+                single_int_cmp,
+            },
         ))
     }
 }

@@ -85,7 +85,7 @@ fn hash_one_value(
     let iv = v.v as i64;
     let fv = f64::from_bits(v.v as u64);
     let sp = v.v as *const u8;
-    let slen = v.len as c_int;
+    let slen = v.len as i32;
     let x: u64 = if ovf {
         2
     } else if isnull {
@@ -133,12 +133,12 @@ pub(crate) unsafe fn vfy_row_hash_impl(
                 continue;
             }
             if def.parent < 0 {
-                hash_one_value(&mut rh, def, row, c as c_int, -1);
+                hash_one_value(&mut rh, def, row, c as i32, -1);
             } else {
                 let pv = &*(*(row.cast::<SiftColRowC>())).val.add(def.parent as usize);
                 let n = if pv.isnull { 0 } else { pv.v as i64 };
                 for i in 0..n {
-                    hash_one_value(&mut rh, def, row, c as c_int, i);
+                    hash_one_value(&mut rh, def, row, c as i32, i);
                 }
             }
         }
@@ -184,7 +184,7 @@ pub(crate) unsafe fn vfy_scope_leaf_of_impl(
                 if leaf >= 0 {
                     return -2;
                 }
-                leaf = c as c_int;
+                leaf = c as i32;
             }
         }
         leaf

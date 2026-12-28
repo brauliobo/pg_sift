@@ -1,5 +1,5 @@
 use super::caches::CSiftScopeSpan;
-use super::cur_rt::{sift_f2s_pair_edits, sift_f2s_schema_matches};
+use super::cur_rt::{SiftF2sPairEditsArgs, sift_f2s_pair_edits, sift_f2s_schema_matches};
 use super::ent_rt::sift_f2s_parts_new;
 use super::named_parts::sift_f2s_named_parts;
 use super::open::{COpenDsets, COpenMaskInputs, COpenNeed};
@@ -38,6 +38,7 @@ use crate::shared::{SiftMeasMaskC, SiftPartDesc};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 mod part_open_callbacks;
 pub(crate) use self::part_open_callbacks::*;
 pub(super) use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
@@ -158,16 +159,28 @@ unsafe fn sift_scope_dirty_fast(
         )
     }
 }
+pub(crate) struct SiftScopeRmaskBuildArgs {
+    pub(crate) m: *const SiftScopeMetaC,
+    pub(crate) keys: *const i64,
+    pub(crate) nkeys: u32,
+    pub(crate) changed: *const i64,
+    pub(crate) nchanged: u32,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) span: *const CSiftScopeSpan,
+    pub(crate) mask: *mut SiftScopeReadMaskC,
+}
 #[inline]
 unsafe fn sift_scope_rmask_build(
-    m: *const SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    changed: *const i64,
-    nchanged: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    span: *const CSiftScopeSpan,
-    mask: *mut SiftScopeReadMaskC,
+    SiftScopeRmaskBuildArgs {
+        m,
+        keys,
+        nkeys,
+        changed,
+        nchanged,
+        src,
+        span,
+        mask,
+    }: SiftScopeRmaskBuildArgs,
 ) {
     unsafe {
         crate::f2::cube::api_build::sift_scope_rmask_build(
@@ -448,7 +461,7 @@ pub(crate) unsafe fn sift_f2b_open_parts(
             dset_mask: nd.dset_mask,
             distinct: nd.distinct,
             dim_bins: nd.dim_bins,
-            ..core::mem::zeroed()
+            ..FromZeros::new_zeroed()
         };
         p.added_span = o.span;
         p.excl_leaf = if o.excl_col > 0 {
@@ -528,17 +541,17 @@ pub(crate) unsafe fn sift_f2b_open_pair_edits(
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *told = sift_f2s_pair_edits(
-            o.owner.cast(),
-            o.ord,
-            &(*o.sc).meta,
-            o.snap,
-            o.keys,
-            o.nkeys,
-            o.km,
-            &mut (*o.sc).changed,
-            &mut (*o.sc).nchanged,
-        );
+        *told = sift_f2s_pair_edits(SiftF2sPairEditsArgs {
+            rel: o.owner.cast(),
+            ord: o.ord,
+            m: &(*o.sc).meta,
+            snap: o.snap,
+            keys: o.keys,
+            nkeys: o.nkeys,
+            km: o.km,
+            out: &mut (*o.sc).changed,
+            nout: &mut (*o.sc).nchanged,
+        });
         *n = (*o.sc).nchanged;
         SiftStatus::Ok
     }

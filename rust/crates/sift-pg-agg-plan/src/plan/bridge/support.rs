@@ -11,10 +11,10 @@ pub use crate::plan::pb::exports::card::cte_runs_agg_scan;
 pub use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::granule_bounds;
 use core::ffi::c_void;
-use core::mem;
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub unsafe fn opt_slice<'a, T>(p: *const T, len: usize) -> Option<&'a [T]> {
     if p.is_null() {
@@ -112,7 +112,7 @@ pub struct CCardStatsView {
 /* ---- Pure Rust equivalents of C `static inline` helpers ---- */
 #[inline]
 pub fn sift_agg_class(typid: u32) -> c_int {
-    agg_class_for_oid(typid) as c_int
+    agg_class_for_oid(typid) as i32
 }
 pub use crate::hooks::sift_r3_dist_hash_budget as sift_hash_budget;
 #[inline]
@@ -135,7 +135,7 @@ pub unsafe fn sift_bytes_free(b: *mut c_void) {
         if !(*bp).buf.is_null() {
             sift_host_free((*bp).buf);
         }
-        *bp = mem::zeroed();
+        *bp = FromZeros::new_zeroed();
     }
 }
 #[inline]
@@ -216,7 +216,7 @@ pub fn strip_relabel_node(mut n: *const c_void) -> *const c_void {
 }
 #[inline]
 pub fn list_len(l: *const c_void) -> c_int {
-    leaf::p_list_len(l.cast_mut()) as c_int
+    leaf::p_list_len(l.cast_mut()) as i32
 }
 #[inline]
 pub fn list_nth(l: *const c_void, idx: c_int) -> *mut c_void {

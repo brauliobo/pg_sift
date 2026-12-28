@@ -13,7 +13,7 @@ use crate::build::pg::ops::{
     pg_mem_assert_within, pg_mem_budget, pg_mem_init_sub, pg_progress_update, pg_rel_nblocks,
     pg_test_phase_wait, pg_wt_begin, pg_wt_finish,
 };
-use crate::build::pg::run::{colb_begin, colb_end, colb_free, colb_scan_sb};
+use crate::build::pg::run::{ColbBeginArgs, colb_begin, colb_end, colb_free, colb_scan_sb};
 use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::build::run::{sift_rs_colb_budget, sift_rs_colb_segs_bound};
 use crate::common::check_host_st;
@@ -149,16 +149,16 @@ unsafe fn participate(
         let (next_p, scan_p, gate_p) = (rs.p1, rs.p2, rs.p3);
         let (part_nsegs, part_segs) = colp_part(parts, segcap, slot);
         let wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
-        let mut b = colb_begin(
+        let mut b = colb_begin(ColbBeginArgs {
             index,
             wt,
             budget,
-            part_segs,
+            segs: part_segs,
             segcap,
-            true,
-            nlaunched + 1,
-            !is_conc,
-        )?;
+            shared: true,
+            nslots: nlaunched + 1,
+            scopes: !is_conc,
+        })?;
         let run_res = (|| -> Result<f64, SiftError> {
             colb_scan_watch(scan_p);
             let (mut reltuples, mut sb) = (0.0f64, slot as u32);
@@ -194,7 +194,7 @@ unsafe fn merge_slices(
 ) -> Result<(), SiftError> {
     unsafe {
         let rs = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 1, p0: sh).try_run()?;
-        let (n, nslices, npart, nmax) = (rs.i32s_3, rs.i32s_4, rs.i32s_5, rs.u64s_0 as c_int);
+        let (n, nslices, npart, nmax) = (rs.i32s_3, rs.i32s_4, rs.i32s_5, rs.u64s_0 as i32);
         let (next_p, in_p) = (rs.p1, rs.p2);
         loop {
             let rf =
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
     info: *mut PgIndexInfo,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let max_w = f1_limit_get(c"par_build_workers".as_ptr(), PAR_MAX_WORKERS) as c_int;
+        let max_w = f1_limit_get(c"par_build_workers".as_ptr(), PAR_MAX_WORKERS) as i32;
         let rii = pg::ii_broken_hot_chain(info, false, false);
         let is_conc = rii.0;
         let mut nworkers = rii.2.min(max_w);
@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
             let env = build_env_info();
             if limit != PAR_BUILD_ROWS || env.min_parallel_table_scan_size < 1024 {
                 let scale = (f64::from(env.min_parallel_table_scan_size) / 1024.0).min(1.0);
-                let cap = (tuples / (limit as f64 * scale)).min(f64::from(max_w)) as c_int - 1;
+                let cap = (tuples / (limit as f64 * scale)).min(f64::from(max_w)) as i32 - 1;
                 nworkers = nworkers.min(cap);
             } else {
                 let im = rel_meta_info(index)?;
@@ -497,7 +497,16 @@ pub(crate) unsafe fn bt_participate(
         let (next_p, scan_p, gate_p) = (rs.p1, rs.p2, rs.p3);
         let (part_nsegs, part_segs) = colp_part(parts, segcap, slot);
         let wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
-        let mut b = colb_begin(index, wt, budget, part_segs, segcap, true, nslots, false)?;
+        let mut b = colb_begin(ColbBeginArgs {
+            index,
+            wt,
+            budget,
+            segs: part_segs,
+            segcap,
+            shared: true,
+            nslots,
+            scopes: false,
+        })?;
         let mut mt = SiftMemTrackerC::default();
         pg_mem_init_sub(&mut mt, c"col_build", b.cxt, pg_mem_budget(nslots))?;
         let run_res = (|| -> Result<f64, SiftError> {

@@ -19,7 +19,7 @@ use crate::leaf::aux::{def_natts, upg_peek_try};
 use crate::leaf::{CSiftF2PgIo, CSiftTblF2ExtraPrefix, c_op, tbl_extra};
 use crate::types::{CSiftF2Store, CSiftPartTailView, CSiftTtlPolicy};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::ffi::CSiftColDef;
@@ -32,6 +32,7 @@ use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
+use sift_pg_base::zero::FromZeros;
 const SIFT_COMPAT_NATIVE_STRINGS: u64 = 64;
 use sift_pg_base::abi::consts_shared::SIFT_CHINT_F4;
 use sift_pg_base::abi::consts_shared::SIFT_CHINT_NUM64;
@@ -152,7 +153,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
             let nu = n as usize;
             *st.att_first.add(a as usize) = n;
             *st.leaf_attno.add(nu) = a as i16;
-            *st.kinds.add(nu) = io.b as c_int;
+            *st.kinds.add(nu) = io.b as i32;
             if (io.u0 & 2) != 0 {
                 *st.scales.add(nu) = io.u1 as u8;
                 *st.hints.add(nu) = SIFT_CHINT_NUM64;
@@ -192,7 +193,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
                 }
             }
         }
-        st.spec = zeroed();
+        st.spec = FromZeros::new_zeroed();
         st.spec.ncols = n;
         st.spec.kinds = st.kinds;
         st.spec.sort_cols = st.key_cols.as_mut_ptr();
@@ -274,7 +275,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
             if leaf_is_path(st, c) {
                 sift_rs_tbl_f2_path_identity(
                     st_p.cast(),
-                    c as c_int,
+                    c as i32,
                     &mut cid.flags,
                     &mut cid.path_hash16,
                 );
@@ -439,7 +440,7 @@ pub unsafe fn ddl_build_col_map_try(
             if ip {
                 sift_rs_tbl_f2_path_identity(
                     s_p.cast(),
-                    c as c_int,
+                    c as i32,
                     &mut cs[c].path_flags,
                     &mut cs[c].path_hash16,
                 );
@@ -513,7 +514,7 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host
     };
     let mut store: *mut CSiftF2Store = ptr::null_mut();
     for e in &mr {
-        let mut tv: CSiftPartTailView = unsafe { zeroed() };
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         part_tail_read_inner(rel, e, unsafe { &mut *ptr::from_mut(&mut tv) })?;
         if tv.l0_head != INVALID_BLOCK_NUMBER {
             if store.is_null() {
@@ -525,15 +526,28 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host
     }
     Ok(())
 }
+#[derive(Debug)]
+pub struct DdlBeforeTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub rel: *mut HostRel,
+    pub stmt: *mut c_void,
+    pub ek: &'a0 mut c_int,
+    pub co: &'a1 mut *const c_char,
+    pub ow: &'a2 mut *const c_char,
+    pub to_t: &'a3 mut *const c_char,
+    pub qc: &'a4 mut *const c_char,
+    pub is_s: &'a5 mut bool,
+}
 pub unsafe fn ddl_before_try(
-    rel: *mut HostRel,
-    stmt: *mut c_void,
-    ek: &mut c_int,
-    co: &mut *const c_char,
-    ow: &mut *const c_char,
-    to_t: &mut *const c_char,
-    qc: &mut *const c_char,
-    is_s: &mut bool,
+    DdlBeforeTryArgs {
+        rel,
+        stmt,
+        ek,
+        co,
+        ow,
+        to_t,
+        qc,
+        is_s,
+    }: DdlBeforeTryArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &*store_open_impl(rel)?;
@@ -565,7 +579,7 @@ pub unsafe fn ddl_before_try(
             idx += 1;
             let sub = cio.b;
             let cname = cio.cp0.cast::<c_char>();
-            let mut ttl: CSiftTtlPolicy = zeroed();
+            let mut ttl: CSiftTtlPolicy = FromZeros::new_zeroed();
             if sub == DDL_AT_REMOVE_NOT_NULL {
                 if sift_ttl_policy_of(rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
                     *ek = 2;

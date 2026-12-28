@@ -11,8 +11,8 @@ use crate::posting::postw_driver::{
     EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot, TermSpoolState,
 };
 use crate::posting::postw_logic::{
-    CGroupScore, CTfCkpt, CWinDirEnt, group_score, plan_spool_end, stage_list_tf_restarts,
-    tf_above_one,
+    CGroupScore, CTfCkpt, CWinDirEnt, GroupScoreArgs, group_score, plan_spool_end,
+    stage_list_tf_restarts, tf_above_one,
 };
 use crate::posting::{
     SIFT_BMW128_SIZE, SIFT_GROUPED_MIN_DF, SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW,
@@ -157,20 +157,20 @@ impl PostwDriver {
             let mut ckpt = CTfCkpt::default();
             let mut has_ckpt = false;
             let mut row = [0u8; SIFT_BLKS_PER_SB];
-            let (j, has_row) = group_score(
-                &self.keys[..upto],
-                &self.tf[..upto],
-                &self.bound[..upto],
+            let (j, has_row) = group_score(GroupScoreArgs {
+                keys: &self.keys[..upto],
+                tf: &self.tf[..upto],
+                bound: &self.bound[..upto],
                 i,
-                self.fmt11,
-                sp.ng,
-                &mut sp.nnib,
-                &mut sp.nesc,
-                &mut gs,
-                &mut row,
-                &mut ckpt,
-                &mut has_ckpt,
-            );
+                fmt11: self.fmt11,
+                gidx: sp.ng,
+                nib_io: &mut sp.nnib,
+                esc_io: &mut sp.nesc,
+                gs_out: &mut gs,
+                row_out: &mut row,
+                ckpt_out: &mut ckpt,
+                has_ckpt_out: &mut has_ckpt,
+            });
             if has_row {
                 host.spool_write(SpoolSlot::Rows, &row)?;
                 sp.nrows += 1;

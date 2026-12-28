@@ -9,7 +9,7 @@ use crate::tomb::runtime::{
 };
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::tomb::as_tomb_slice;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -216,7 +216,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_begin(
             host_result!(sift_f1lt_srun_cur_init_try(
                 cur.add(r as usize),
                 &log.spilled,
-                r as c_int,
+                r as i32,
                 size_of::<CSiftTomb>() as u32,
                 ptr::null_mut()
             ))?;

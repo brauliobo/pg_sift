@@ -2,7 +2,6 @@ use std::sync::OnceLock;
 macro_rules! host_group {
     ($group:ident: $Host:ident { $($(#[$meta:meta])* $kind:ident $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?;)* }) => {
         #[derive(Debug)]
-        #[allow(clippy::type_complexity)]
         pub struct $Host {
             $($(#[$meta])* pub $name: host_group!(@ptr $kind ($($ty),*) $(-> $ret)?),)*
         }
@@ -30,7 +29,6 @@ macro_rules! host_group {
     (@safe [$($head:tt)*] $group:ident $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?) => {
         $($head)*
         #[inline]
-        #[allow(clippy::too_many_arguments)]
         pub fn $name($($arg: $ty),*) $(-> $ret)? {
             (crate::host::get().$group.$name)($($arg),*)
         }
@@ -38,7 +36,6 @@ macro_rules! host_group {
     (@raw [$($head:tt)*] $group:ident $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?) => {
         $($head)*
         #[inline]
-        #[allow(clippy::too_many_arguments)]
         pub unsafe fn $name($($arg: $ty),*) $(-> $ret)? {
             unsafe { (crate::host::get().$group.$name)($($arg),*) }
         }

@@ -31,19 +31,33 @@ unsafe fn emit_stream_sec(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aEmitTailSectionsArgs<'a0> {
+    pub(crate) out: *mut SiftScopeWriteC,
+    pub(crate) dir: *mut SiftScopeSecEntryC,
+    pub(crate) nsec: &'a0 mut u32,
+    pub(crate) em: *const SiftEmitC,
+    pub(crate) hdr: *mut SiftScopeMetaHeaderC,
+    pub(crate) nkeys: u32,
+    pub(crate) nnodes: u32,
+    pub(crate) keydir: *const i64,
+    pub(crate) nkeydir: u32,
+    pub(crate) opt: *mut SiftOptWritersC,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
-    out: *mut SiftScopeWriteC,
-    dir: *mut SiftScopeSecEntryC,
-    nsec: &mut u32,
-    em: *const SiftEmitC,
-    hdr: *mut SiftScopeMetaHeaderC,
-    nkeys: u32,
-    nnodes: u32,
-    keydir: *const i64,
-    nkeydir: u32,
-    opt: *mut SiftOptWritersC,
-    err: *mut SiftErrBuf,
+    SiftRsF2aEmitTailSectionsArgs {
+        out,
+        dir,
+        nsec,
+        em,
+        hdr,
+        nkeys,
+        nnodes,
+        keydir,
+        nkeydir,
+        opt,
+        err,
+    }: SiftRsF2aEmitTailSectionsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let (emr, hr) = (&*em, &mut *hdr);

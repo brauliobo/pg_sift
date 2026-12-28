@@ -283,18 +283,32 @@ pub fn lookup_advance_cartesian(
     None
 }
 
+#[derive(Debug)]
+pub struct TwoNeedNnElemsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub agg_src: &'a0 [u8],
+    pub agg_has_bin: &'a1 [bool],
+    pub agg_fclause: &'a2 [i32],
+    pub pb_meas: &'a3 [i32],
+    pub pb_dist_mode: &'a4 [u8],
+    pub nn_meas: i32,
+    pub bin_meas: u8,
+    pub enum_used: bool,
+    pub has_nn_enum: bool,
+}
 /// Evaluates whether any aggregate in a two-level plan requires every element in a cell
 /// to have non-null `nn_meas` (`two_preagg_verify_ext_gran`).
 pub fn two_need_nn_elems(
-    agg_src: &[u8],
-    agg_has_bin: &[bool],
-    agg_fclause: &[i32],
-    pb_meas: &[i32],
-    pb_dist_mode: &[u8],
-    nn_meas: i32,
-    bin_meas: u8,
-    enum_used: bool,
-    has_nn_enum: bool,
+    TwoNeedNnElemsArgs {
+        agg_src,
+        agg_has_bin,
+        agg_fclause,
+        pb_meas,
+        pb_dist_mode,
+        nn_meas,
+        bin_meas,
+        enum_used,
+        has_nn_enum,
+    }: TwoNeedNnElemsArgs<'_, '_, '_, '_, '_>,
 ) -> bool {
     if nn_meas < 0 {
         return false;
@@ -352,20 +366,35 @@ pub fn two_bin_count_sum(bins: &[u32; 5], mask: u8, fcnt: u64) -> u64 {
     sum
 }
 
+#[derive(Debug)]
+pub struct TwoInitDistSlotsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub naggs: usize,
+    pub nbins: usize,
+    pub has_bin_meas: bool,
+    pub dist_mode: &'a0 [u8],
+    pub dist_idx: &'a1 [i32],
+    pub bin_mask: &'a2 [u8],
+    pub dist_cap: &'a3 [u32],
+    pub set_slot: &'a4 mut [i8],
+    pub out_dim: &'a5 mut [u8],
+    pub out_bin: &'a6 mut [u8],
+    pub out_cap: &'a7 mut [u32],
+}
 /// Assigns unique `(dim, bin)` distinct-input slots for a two-level fold granule (`two_preagg_init_dist`).
-#[allow(clippy::too_many_arguments)]
 pub fn two_init_dist_slots(
-    naggs: usize,
-    nbins: usize,
-    has_bin_meas: bool,
-    dist_mode: &[u8],
-    dist_idx: &[i32],
-    bin_mask: &[u8],
-    dist_cap: &[u32],
-    set_slot: &mut [i8],
-    out_dim: &mut [u8],
-    out_bin: &mut [u8],
-    out_cap: &mut [u32],
+    TwoInitDistSlotsArgs {
+        naggs,
+        nbins,
+        has_bin_meas,
+        dist_mode,
+        dist_idx,
+        bin_mask,
+        dist_cap,
+        set_slot,
+        out_dim,
+        out_bin,
+        out_cap,
+    }: TwoInitDistSlotsArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> usize {
     set_slot.fill(-1);
     let mut nsets = 0usize;

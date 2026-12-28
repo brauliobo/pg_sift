@@ -68,6 +68,7 @@ pub struct CSiftAggBaseParts {
     pub dirty_pad: [u64; 4],
     pub nseg: c_int,
 }
+sift_pg_base::from_zeros!(CSiftAggBaseParts);
 /// C-ABI mirror of `SiftAggProjCtx` (`src/col/f2/agg/proj/ffi.h`, 152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -79,6 +80,7 @@ pub struct CSiftAggProjCtx {
     pub src: *mut CSiftAggProjSource,
     pub nsrc: c_int,
 }
+sift_pg_base::from_zeros!(CSiftAggProjCtx);
 const _: () = {
     assert!(size_of::<CSiftProjServeIn>() == 48);
     assert!(size_of::<CSiftAggProjSource>() == 408);
@@ -99,9 +101,9 @@ pub(crate) struct CKeyScanMeta {
     pub(crate) array_nitems: c_int,
 }
 use crate::proj::host::{
-    sift_r3_pg_proj_ctx_choose_env, sift_r3_pg_proj_ctx_open_parts, sift_r3_pg_proj_key_fill_vals,
-    sift_r3_pg_proj_key_meta, sift_r3_pg_proj_part_missing_err, sift_r3_pg_proj_plan_rest_rows,
-    sift_r3_pg_proj_rest_stage_and_slabs,
+    SiftR3PgProjKeyFillValsArgs, sift_r3_pg_proj_ctx_choose_env, sift_r3_pg_proj_ctx_open_parts,
+    sift_r3_pg_proj_key_fill_vals, sift_r3_pg_proj_key_meta, sift_r3_pg_proj_part_missing_err,
+    sift_r3_pg_proj_plan_rest_rows, sift_r3_pg_proj_rest_stage_and_slabs,
 };
 pub(crate) use sift_pg_base::pg::externs::sift_f2e_pg_collation_deterministic;
 fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) {
@@ -301,7 +303,7 @@ pub unsafe extern "C" fn sift_agg_proj_served_gens(
             }
             slice::from_raw_parts_mut(gens, n).sort_unstable();
         }
-        sift_pg_base::guard::write_opt(n_out, n as c_int);
+        sift_pg_base::guard::write_opt(n_out, n as i32);
         gens
     }
 }
@@ -440,31 +442,44 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
         finish_out(
             ret_out,
             err,
-            sift_r3_pg_proj_key_fill_vals(
+            sift_r3_pg_proj_key_fill_vals(SiftR3PgProjKeyFillValsArgs {
                 sk,
-                kc_u32,
-                meta.leaf_scale,
-                meta.arg,
-                st,
+                kc: kc_u32,
+                scale: meta.leaf_scale,
+                arg: meta.arg,
+                st_num: st,
                 is_array,
-                out,
+                out_pred: out,
                 vals,
                 cx,
-                &mut *err,
-            ),
+                err: &mut *err,
+            }),
         )
     }
 }
+pub(crate) struct SiftR3RsProjPredsOfKeysArgs<'a0, 'a1, 'a2> {
+    pub(crate) store: *const sift_pg_table::types::CSiftF2Store,
+    pub(crate) td: *mut c_void,
+    pub(crate) keys: *const c_void,
+    pub(crate) nkeys: c_int,
+    pub(crate) sk_stride: usize,
+    pub(crate) out: &'a0 mut *mut CSiftProjPred,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) ret_out: &'a1 mut bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_proj_preds_of_keys(
-    store: *const sift_pg_table::types::CSiftF2Store,
-    td: *mut c_void,
-    keys: *const c_void,
-    nkeys: c_int,
-    sk_stride: usize,
-    out: &mut *mut CSiftProjPred,
-    cx: *mut HostMemCtx,
-    ret_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3RsProjPredsOfKeysArgs {
+        store,
+        td,
+        keys,
+        nkeys,
+        sk_stride,
+        out,
+        cx,
+        ret_out,
+        err,
+    }: SiftR3RsProjPredsOfKeysArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let n = nkeys.max(0) as usize;

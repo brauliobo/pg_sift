@@ -32,7 +32,7 @@ pub unsafe fn sift_r3_th_direct_parents(
     let st =
         unsafe { access::sift_cm_th_direct_parents(u64::from(relid), &mut c_p0, &mut c_i0, err) };
     if st == SiftStatus::Ok {
-        (*out_oids, *out_n) = (c_p0.cast(), c_i0 as c_int);
+        (*out_oids, *out_n) = (c_p0.cast(), c_i0 as i32);
     }
     st
 }
@@ -48,7 +48,7 @@ unsafe fn th_list_to_ptr_array(
         let (mut c_i0, mut c_p1) = (0i64, ptr::null_mut());
         let st = access::sift_cm_th_list_to_ptr_array(list.cast_mut(), &mut c_p1, &mut c_i0, err);
         if st == SiftStatus::Ok {
-            (*out_ptrs, *out_n) = (c_p1.cast(), c_i0 as c_int);
+            (*out_ptrs, *out_n) = (c_p1.cast(), c_i0 as i32);
         }
         st
     }

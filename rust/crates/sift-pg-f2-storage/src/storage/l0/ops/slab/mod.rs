@@ -5,22 +5,23 @@ use crate::c::{
 };
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_alloc, scope_free, write_opt};
-use crate::f2::storage::granule::part::write::sift_r3_part_write_rows;
+use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::granule::part::write_abi::CPartAdmission;
 use crate::f2::storage::l0::batch_codec::{
     sift_rs_l0_batch_tid_bounds, sift_rs_l0_decode_batch_cols,
 };
 use crate::f2::storage::l0::delvec::CChainStamp;
 use crate::f2::storage::l0::ops::hot::{
-    sift_r3_l0_dir_rows, sift_r3_l0_dir_stamp, sift_r3_l0_hot_batches, sift_r3_l0_lock_busy,
-    sift_r3_l0_lock_range, sift_r3_l0_settle, sift_r3_l0_slab_is_dir,
+    SiftR3L0HotBatchesArgs, SiftR3L0SettleArgs, sift_r3_l0_dir_rows, sift_r3_l0_dir_stamp,
+    sift_r3_l0_hot_batches, sift_r3_l0_lock_busy, sift_r3_l0_lock_range, sift_r3_l0_settle,
+    sift_r3_l0_slab_is_dir,
 };
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_APPENDED, SIFT_L0_GC_MAX_BYTES, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_L0_SLAB_FLUSH_ROWS,
 };
 use crate::f2::storage::l0::ops::href_fetch::{
-    sift_r3_l0_href_chain_rows, sift_r3_l0_href_read, sift_r3_l0_slab_is_href,
-    sift_r3_l0_slab_request_flush_ex, sift_r3_l0h_href_io_init,
+    SiftR3L0HrefReadArgs, sift_r3_l0_href_chain_rows, sift_r3_l0_href_read,
+    sift_r3_l0_slab_is_href, sift_r3_l0_slab_request_flush_ex, sift_r3_l0h_href_io_init,
 };
 use crate::f2::storage::l0::ops::shard_dir::{
     CL0PageIO, CL0ScanVisitor, l0_scan_impl, sift_l0_page_is_dir,
@@ -34,7 +35,9 @@ use crate::f2::storage::l0::ops::{
 };
 use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
-use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
+use crate::f2::storage::l0::rowbuf::cluster_run::{
+    SiftR3RowbufClusterExArgs, sift_r3_rowbuf_cluster_ex,
+};
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_manifest_new_gen_try;
@@ -45,9 +48,9 @@ use core::ptr;
 use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::{
     SIFT_L0_SLAB_FLUSH_ROWS as WIRE_FLUSH_ROWS, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF,
-    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, inspect_href_page_tids,
-    inspect_slab_page, slab_chain_has_room, slab_page_lsn, slab_stamp_accumulate,
-    slab_watchdog_due,
+    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, SlabStampAccumulateArgs,
+    inspect_href_page_tids, inspect_slab_page, slab_chain_has_room, slab_page_lsn,
+    slab_stamp_accumulate, slab_watchdog_due,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result_out;
@@ -64,12 +67,13 @@ fn page_is_href(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
 }
 pub mod hooks;
 pub use crate::f2::storage::l0::ops::pg::slab::{
+    SiftR3L0cSlabAppendDelTryArgs, SiftR3L0cSlabCommitBatchesTryArgs,
     sift_r3_l0c_slab_append_del_try, sift_r3_l0c_slab_commit_batches_try,
     sift_r3_l0c_slab_dropped_refs_conflict_try,
 };
 pub use hooks::{
-    sift_r3_l0c_encode_batches_try, sift_r3_l0c_free_batches, sift_r3_l0c_note_direct_l1,
-    sift_r3_l0c_slab_publish_try,
+    SiftR3L0cSlabPublishTryArgs, sift_r3_l0c_encode_batches_try, sift_r3_l0c_free_batches,
+    sift_r3_l0c_note_direct_l1, sift_r3_l0c_slab_publish_try,
 };
 pub(crate) struct BufGuard(pub(crate) HostBuf);
 impl BufGuard {
@@ -116,12 +120,14 @@ pub(crate) fn read_slab_rows_into(
             rb.cast(),
             spec,
             snap,
-            0,
-            ptr::null(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            output,
-            eb,
+            SiftR3L0SlabReadFullArgs {
+                tid: 0,
+                want_cols: ptr::null(),
+                pages: ptr::null_mut(),
+                npages: ptr::null_mut(),
+                out: output,
+                err: eb,
+            },
         )
     })
 }
@@ -389,16 +395,16 @@ pub unsafe fn sift_r3_l0_slab_stamp(
         let mut cs = CChainStamp::default();
         walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
             let info = inspect_slab_page(bg.page(), blk, part_id as u32, false)?;
-            slab_stamp_accumulate(
-                &mut cs.lsn,
-                &mut cs.pages,
-                &mut cs.count,
-                &mut cs.max_xid,
-                info.lsn,
-                true,
-                info.hdr.page_rows,
-                info.hdr.max_xid,
-            );
+            slab_stamp_accumulate(SlabStampAccumulateArgs {
+                lsn: &mut cs.lsn,
+                pages: &mut cs.pages,
+                count: &mut cs.count,
+                max_xid: &mut cs.max_xid,
+                page_lsn: info.lsn,
+                is_slab_non_dir: true,
+                page_rows: info.hdr.page_rows,
+                page_max_xid: info.hdr.max_xid,
+            });
             Ok(info.hdr.link_blk)
         })?;
         write_opt(out, cs);
@@ -431,16 +437,16 @@ unsafe extern "C" fn tb_page_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char) 
         } else {
             (0, 0)
         };
-        slab_stamp_accumulate(
-            &mut st.stamp.lsn,
-            &mut st.stamp.pages,
-            &mut st.stamp.count,
-            &mut st.stamp.max_xid,
+        slab_stamp_accumulate(SlabStampAccumulateArgs {
+            lsn: &mut st.stamp.lsn,
+            pages: &mut st.stamp.pages,
+            count: &mut st.stamp.count,
+            max_xid: &mut st.stamp.max_xid,
             page_lsn,
-            is_non_dir,
-            prows,
-            mxid,
-        );
+            is_slab_non_dir: is_non_dir,
+            page_rows: prows,
+            page_max_xid: mxid,
+        });
     }
 }
 unsafe extern "C" fn tb_batch_cb(ctx: *mut c_void, b: *const c_void) {
@@ -517,16 +523,16 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
             walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
                 let (lsn, prows, mxid, next_blk, tmin, tmax) =
                     inspect_href_page_tids(bg.page(), blk, part_id as u32)?;
-                slab_stamp_accumulate(
-                    &mut tb.stamp.lsn,
-                    &mut tb.stamp.pages,
-                    &mut tb.stamp.count,
-                    &mut tb.stamp.max_xid,
-                    lsn,
-                    true,
-                    prows,
-                    mxid,
-                );
+                slab_stamp_accumulate(SlabStampAccumulateArgs {
+                    lsn: &mut tb.stamp.lsn,
+                    pages: &mut tb.stamp.pages,
+                    count: &mut tb.stamp.count,
+                    max_xid: &mut tb.stamp.max_xid,
+                    page_lsn: lsn,
+                    is_slab_non_dir: true,
+                    page_rows: prows,
+                    page_max_xid: mxid,
+                });
                 tb.tmin = tb.tmin.min(tmin);
                 tb.tmax = tb.tmax.max(tmax);
                 Ok(next_blk)
@@ -534,16 +540,16 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
         } else {
             walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
                 let info = inspect_slab_page(bg.page(), blk, part_id as u32, true)?;
-                slab_stamp_accumulate(
-                    &mut tb.stamp.lsn,
-                    &mut tb.stamp.pages,
-                    &mut tb.stamp.count,
-                    &mut tb.stamp.max_xid,
-                    info.lsn,
-                    true,
-                    info.hdr.page_rows,
-                    info.hdr.max_xid,
-                );
+                slab_stamp_accumulate(SlabStampAccumulateArgs {
+                    lsn: &mut tb.stamp.lsn,
+                    pages: &mut tb.stamp.pages,
+                    count: &mut tb.stamp.count,
+                    max_xid: &mut tb.stamp.max_xid,
+                    page_lsn: info.lsn,
+                    is_slab_non_dir: true,
+                    page_rows: info.hdr.page_rows,
+                    page_max_xid: info.hdr.max_xid,
+                });
                 visit_page_batches(rel, blk, bg, info.used, info.hdr.nbatches, |bptr| {
                     sift_rs_l0_batch_tid_bounds(rel, bptr, spec, &mut tb.tmin, &mut tb.tmax)?;
                     Ok(false)

@@ -313,7 +313,7 @@ pub(crate) fn relid_relam(relid: u32) -> u32 {
 }
 #[inline]
 unsafe extern "C" fn shm_exit_trampoline(code: c_int, arg: usize) {
-    shm_budget::sift_crt_shm_before_exit_dispatch(code, arg as c_int);
+    shm_budget::sift_crt_shm_before_exit_dispatch(code, arg as i32);
 }
 unsafe extern "C" fn dhash_exit_cb(_code: c_int, arg: usize) {
     unsafe { crate::shm::dhash::sift_shm_dhash_detach(arg as *mut _) };
@@ -479,7 +479,7 @@ pub(crate) unsafe fn shm_dhash_ctrl_init(p0: *const c_void, p1: *const c_void, i
         let packed = *p1.cast::<u64>();
         init_dhash_ctrl(
             p0.cast_mut(),
-            i0 as c_int,
+            i0 as i32,
             (packed >> 32) as u32,
             (packed & 0xFFFF_FFFF) as u32,
         );
@@ -542,7 +542,7 @@ pub(crate) unsafe fn shm_comb_qinit(p0: *const c_void, i0: i64) -> u64 {
         ptr::write_bytes(p0.cast_mut().cast::<u8>(), 0, 128);
         let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_queue_fields(p0, o.as_mut_ptr().cast());
-        LWLockInitialize(o[0], i0 as c_int);
+        LWLockInitialize(o[0], i0 as i32);
         *o[1].cast::<u32>() = u32::MAX;
         0
     }

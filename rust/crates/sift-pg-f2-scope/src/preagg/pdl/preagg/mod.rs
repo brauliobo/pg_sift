@@ -18,6 +18,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 mod limits;
 pub use crate::preagg::pdl::preagg::limits::*;
@@ -35,6 +36,7 @@ pub(super) struct JournalKey {
     cid: u32,
     stamps: [u8; STAMPS_PREFIX_LEN],
 }
+sift_pg_base::from_zeros!(JournalKey);
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct JournalEntry {
@@ -228,14 +230,14 @@ pub(super) fn parse_cond_binop(
         if cnode.is_null() || sift_pdl_node_tag(cnode) != expected_tag {
             return Ok(false);
         }
-        let mut lit = core::mem::zeroed::<SiftCondLiteralC>();
+        let mut lit = <SiftCondLiteralC as FromZeros>::new_zeroed();
         if ctx.is_raw {
             sift_pdl_literal(cnode, (&raw mut lit).cast());
         } else {
             sift_pdl_pg_const_literal(cnode.cast_mut(), (&raw mut lit).cast())?;
         }
         let col = &*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize);
-        let mut t = core::mem::zeroed::<SiftPreaggCondTermC>();
+        let mut t = <SiftPreaggCondTermC as FromZeros>::new_zeroed();
         t.leaf = leaf as u16;
         t.op = sift_preagg_cond_op(opname, swapped);
         if !sift_preagg_cond_value(&mut t, col.store, col.col_type, &lit) {
@@ -281,7 +283,7 @@ pub(super) fn parse_cond_node(
                 return Ok(false);
             }
             let idx = out.nterms as usize;
-            let mut tm = core::mem::zeroed::<SiftPreaggCondTermC>();
+            let mut tm = <SiftPreaggCondTermC as FromZeros>::new_zeroed();
             tm.leaf = leaf as u16;
             tm.op = SIFT_PCOND_EQ;
             tm.val_kind = SIFT_PCOND_VAL_I64;
@@ -298,7 +300,7 @@ pub(super) fn parse_cond_node(
                 return Ok(false);
             }
             let idx = out.nterms as usize;
-            let mut tm = core::mem::zeroed::<SiftPreaggCondTermC>();
+            let mut tm = <SiftPreaggCondTermC as FromZeros>::new_zeroed();
             tm.leaf = l as u16;
             tm.op = if no[2] == 0 {
                 SIFT_PCOND_ISNULL
@@ -323,7 +325,7 @@ pub(super) fn parse_cond_node(
                 return Ok(false);
             }
             let idx = out.nterms as usize;
-            let mut tm = core::mem::zeroed::<SiftPreaggCondTermC>();
+            let mut tm = <SiftPreaggCondTermC as FromZeros>::new_zeroed();
             tm.leaf = l as u16;
             tm.op = SIFT_PCOND_EQ;
             tm.val_kind = SIFT_PCOND_VAL_I64;
@@ -346,7 +348,7 @@ pub(crate) fn preagg_cond_parse_raw_rs(
     out: &mut SiftPreaggCondPredC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        *out = core::mem::zeroed::<SiftPreaggCondPredC>();
+        *out = <SiftPreaggCondPredC as FromZeros>::new_zeroed();
         let ctx = CondParseCtx {
             is_raw: true,
             heap,
@@ -504,7 +506,7 @@ pub unsafe fn sift_derived_list_stamps_current(
         pg_call_val(|| {
             let mut so = [0u64; 4];
             sift_pdl_snapshot(snap, so.as_mut_ptr().cast());
-            let mut key = core::mem::zeroed::<JournalKey>();
+            let mut key = <JournalKey as FromZeros>::new_zeroed();
             key.snapshot = snap;
             key.completions = so[1];
             key.cid = so[2] as u32;
@@ -539,7 +541,7 @@ pub unsafe extern "C" fn sift_preagg_cond_parse_expr(
     unsafe {
         pg_call_val(|| {
             let ov = &mut *out;
-            *ov = core::mem::zeroed::<SiftPreaggCondPredC>();
+            *ov = <SiftPreaggCondPredC as FromZeros>::new_zeroed();
             if quals.is_null() {
                 return Ok(false);
             }

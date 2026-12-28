@@ -329,7 +329,7 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
                     rel,
                     part,
                     prefixes.as_ptr(),
-                    prefixes.len() as c_int,
+                    prefixes.len() as i32,
                     records.cast(),
                     SIFT_IOS_SELECTIVE
                 ))?;
@@ -359,15 +359,28 @@ pub unsafe fn sift_r3_lazy_granule_load(
     unsafe { *out = lazy_load_impl(rel, &mut *lg, chunks, n)? };
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftR3LazyGranuleLoadFramedArgs {
+    pub rel: *mut HostRel,
+    pub lg: *mut CLazyGranule,
+    pub chunks: *const c_int,
+    pub n: c_int,
+    pub rows: *const u16,
+    pub nrows: c_int,
+    pub sparse_decodes: *mut u64,
+    pub out: *mut u64,
+}
 pub unsafe fn sift_r3_lazy_granule_load_framed(
-    rel: *mut HostRel,
-    lg: *mut CLazyGranule,
-    chunks: *const c_int,
-    n: c_int,
-    rows: *const u16,
-    nrows: c_int,
-    sparse_decodes: *mut u64,
-    out: *mut u64,
+    SiftR3LazyGranuleLoadFramedArgs {
+        rel,
+        lg,
+        chunks,
+        n,
+        rows,
+        nrows,
+        sparse_decodes,
+        out,
+    }: SiftR3LazyGranuleLoadFramedArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let lg = &mut *lg;

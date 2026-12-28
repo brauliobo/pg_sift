@@ -10,7 +10,8 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 /// Exact C ABI mirror of `SiftScopeEntity` (168 bytes).
 #[repr(C)]
-pub(crate) struct CScopeEntity {
+#[derive(Debug)]
+pub struct CScopeEntity {
     pub arg: *mut crate::scope::store::structs::CScopeParts,
     pub _pad0: [u8; 96],
     pub added_cube: *const c_void,
@@ -18,7 +19,8 @@ pub(crate) struct CScopeEntity {
 }
 /// Exact C ABI mirror of `SiftF2Scope` (23016 bytes).
 #[repr(C)]
-pub(crate) struct CScopeHandle {
+#[derive(Debug)]
+pub struct CScopeHandle {
     pub patched_leaves: *const bool,
     pub summary: *mut c_void,
     pub rel: *mut sift_abi::HostRel,
@@ -218,6 +220,7 @@ pub struct CScopeParts {
     pub(crate) slot_order: *mut i32,
     pub(crate) lazy_extra_rows: u64,
 }
+sift_pg_base::from_zeros!(CScopeParts);
 pub use sift_pg_f2_storage::host::CScopeKeyDecl;
 /// Exact C ABI mirror of `struct SiftF2ScopeRowSet` (4848 bytes).
 #[repr(C)]
@@ -267,6 +270,7 @@ pub(crate) struct CScopeDvDeltaEntry {
     pub meas: [*mut i64; 128],
     pub meas_null: [*mut u8; 128],
 }
+sift_pg_base::from_zeros!(CScopeDvDeltaEntry);
 /// Exact C ABI mirror of `SiftSlabCacheEntry` (2296 bytes).
 #[repr(C)]
 pub(crate) struct CScopeSlabCacheEntry {
@@ -283,6 +287,7 @@ pub(crate) struct CScopeSlabCacheEntry {
     pub ring: [*mut i64; 3],
     pub ring_null: [*mut u8; 3],
 }
+sift_pg_base::from_zeros!(CScopeSlabCacheEntry);
 /// Exact C ABI mirror of `SiftDvGran` (40 bytes, align 8).
 #[repr(C)]
 pub(crate) struct CScopeDvGran {

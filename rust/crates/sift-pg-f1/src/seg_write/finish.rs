@@ -15,9 +15,10 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_TWOHOP, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_MAX, SIFT_SEC_DICT, SIFT_SEC_DICTIDX,
     SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_CUTREC,
     SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED, SIFT_SEG_LSTATS, SIFT_SEG_VERS, SiftColSBRefC,
-    SiftConnStampC, SiftSectionRefC, SiftSegHeaderDataC, sift_r3_fill_scope_journals,
-    sift_r3_fill_scope_stamp, sift_r3_fill_stamp, sift_r3_live_write, sift_r3_mcxt_current,
-    sift_r3_si_init, sift_r3_sw_finish, sift_r3_sw_write, sift_r3_wt_write_seghdr, sift_sw_tell,
+    SiftConnStampC, SiftR3WtWriteSeghdrArgs, SiftSectionRefC, SiftSegHeaderDataC,
+    sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp, sift_r3_live_write,
+    sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_finish, sift_r3_sw_write,
+    sift_r3_wt_write_seghdr, sift_sw_tell,
 };
 use crate::bm25::SiftSegEntry;
 use crate::common::host_out;
@@ -37,6 +38,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 const LST_SHARE_DIV: i64 = 33;
 const SEG_MIRROR_BYTES: i64 = 6144;
 #[cfg(feature = "testing")]
@@ -560,9 +562,18 @@ pub unsafe fn sift_rs_colw_finish(
             None => (ptr::null(), 0u32),
         };
         let header_blk = host_out(0u32, |output, err| {
-            sift_r3_wt_write_seghdr(w.wt, &h, ext, nextents as u32, m_ptr, m_len, output, err)
+            sift_r3_wt_write_seghdr(SiftR3WtWriteSeghdrArgs {
+                wt: w.wt,
+                hdr: &h,
+                ext,
+                n: nextents as u32,
+                extra: m_ptr,
+                extralen: m_len,
+                blk_out: output,
+                err,
+            })
         })?;
-        *entry = core::mem::zeroed();
+        *entry = FromZeros::new_zeroed();
         entry.seg_gen = w.seg_gen;
         entry.kind = SIFT_SEG_IMMUTABLE;
         entry.format = w.format;

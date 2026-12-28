@@ -30,6 +30,7 @@ use sift_pg_agg_plan::plan::{
 };
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
@@ -332,7 +333,7 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(
             }
             let mut ir = SiftF2AsPgReq::default().p(0, in_buf).p(1, rel);
             let _ = sift_f2as_init_input(&mut ir, eb);
-            let mut tests: [CSiftColPrune; SIFT_AGG_MAX_SETS] = core::mem::zeroed();
+            let mut tests: [CSiftColPrune; SIFT_AGG_MAX_SETS] = FromZeros::new_zeroed();
             let mut n = 0;
             let nq = sift_r3_pg_list_len(quals);
             for i in 0..nq {
@@ -376,15 +377,28 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(
     }
     share
 }
+#[derive(Debug)]
+pub struct SiftR3PgAggTimeBoundZonesArgs<'a0> {
+    pub spec: *const c_void,
+    pub in_p: *const c_void,
+    pub schema: *const c_void,
+    pub first: *const c_int,
+    pub params: *mut c_void,
+    pub zones: *mut c_void,
+    pub n_io: *mut c_int,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_pg_agg_time_bound_zones(
-    spec: *const c_void,
-    in_p: *const c_void,
-    schema: *const c_void,
-    first: *const c_int,
-    params: *mut c_void,
-    zones: *mut c_void,
-    n_io: *mut c_int,
-    err: &mut SiftErrBuf,
+    SiftR3PgAggTimeBoundZonesArgs {
+        spec,
+        in_p,
+        schema,
+        first,
+        params,
+        zones,
+        n_io,
+        err,
+    }: SiftR3PgAggTimeBoundZonesArgs<'_>,
 ) {
     let agg_input = in_p.cast::<CSiftAggInput>();
     let col_schema = schema.cast::<CSiftColSchema>();
@@ -405,7 +419,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
             if *n_io >= SIFT_AGG_MAX_SETS as i32 {
                 break;
             }
-            let mut tb: CSiftTimeBound = core::mem::zeroed();
+            let mut tb: CSiftTimeBound = FromZeros::new_zeroed();
             let mut tr = SiftF2AsPgReq::default()
                 .p(0, sift_r3_pg_list_nth(vqual.cast(), i))
                 .p(1, params)
@@ -452,7 +466,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
                 } else {
                     for k in 0..nkeys.max(0) as usize {
                         if (*agg_input).keys[k] == tb_att {
-                            att = (k + 1) as c_int;
+                            att = (k + 1) as i32;
                             break;
                         }
                     }
@@ -476,7 +490,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
             if leaf < 0 {
                 continue;
             }
-            let mut zone: CSiftColPrune = core::mem::zeroed();
+            let mut zone: CSiftColPrune = FromZeros::new_zeroed();
             if tb.empty {
                 let p = f2_palloc_in(ptr::null_mut(), size_of::<CColPred>(), true, err)
                     .cast::<CColPred>();
@@ -499,7 +513,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
                 let bounds = &bounds[usize::from(!tb.has_lo)..=usize::from(tb.has_hi)];
                 fill_bounds(preds, vals, leaf, bounds);
                 zone.preds = preds;
-                zone.npreds = bounds.len() as c_int;
+                zone.npreds = bounds.len() as i32;
             } else {
                 continue;
             }

@@ -264,7 +264,6 @@ pub fn walk_bridge_coverage<E>(
     let mut seen_inputs: HashSet<u64> = HashSet::new();
     let mut inputs: Vec<(u64, u64)> = Vec::new();
 
-    #[allow(clippy::too_many_arguments)]
     fn visit<E>(
         gen_id: u64,
         hop: u32,

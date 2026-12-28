@@ -49,11 +49,11 @@ pub(super) unsafe fn key_expr_new(
         (*ke).nin = nin;
         let mut pin = [CSiftAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
         for j in 0..(nin as usize) {
-            let v = list_nth_ptr(vars, j as c_int);
+            let v = list_nth_ptr(vars, j as i32);
             let attno = node_fields(0, v)?[1] as i64;
             let col_idx = (attno - 1) as usize;
             let c = &x.rcol[col_idx];
-            (*ke).col[j] = col_idx as c_int;
+            (*ke).col[j] = col_idx as i32;
             pin[j] = CSiftAggPgIn {
                 typid: c.typid,
                 scale: c.scale,

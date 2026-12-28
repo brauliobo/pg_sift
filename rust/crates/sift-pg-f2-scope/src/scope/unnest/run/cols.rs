@@ -11,6 +11,7 @@ use core::ptr;
 use sift_abi::agg::{SVEC_F64, SVEC_I64};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) fn nan_col(c: &CUnCol) -> bool {
     c.typid == UN_OID_NUMERIC && !c.json && !c.member && c.mask == 0 && !c.month
@@ -97,7 +98,7 @@ pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
         }
         {
             let fv = &mut *u.fv.add(i);
-            *fv = core::mem::zeroed();
+            *fv = FromZeros::new_zeroed();
             fv.data = dst.cast();
             fv.len = b.n;
             fv.all_valid = true;
@@ -163,7 +164,7 @@ pub(crate) unsafe fn col_index(
         if vatt_is_presence(c.attno) || (c.jtype && c.typid == UN_OID_BOOL) {
             for (i, uc) in opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
                 if uc.mask > 0 && uc.leaf == leaf {
-                    *out_idx = i as c_int;
+                    *out_idx = i as i32;
                     return SiftStatus::Ok;
                 }
             }
@@ -199,7 +200,7 @@ pub(crate) unsafe fn col_index(
                 && uc.jint == jint
                 && uc.jtype == jtype
             {
-                *out_idx = i as c_int;
+                *out_idx = i as i32;
                 return SiftStatus::Ok;
             }
         }
@@ -292,18 +293,18 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErr
             .enumerate()
         {
             if k.src == UN_SRC_ATTR && k.derive == 0 {
-                let mo = spec_key_bin(spec, i as c_int).is_some();
-                let tn = sift_agg_key_takes_nan(u.spec, i as c_int);
+                let mo = spec_key_bin(spec, i as i32).is_some();
+                let tn = sift_agg_key_takes_nan(u.spec, i as i32);
                 crate::try_status!(add_col(u, r, k, mo, tn, err));
             }
         }
         let nv = spec_nvec(spec);
         for v in 0..nv {
-            let vc = sift_agg_vec_col(u.spec, v as c_int);
+            let vc = sift_agg_vec_col(u.spec, v as i32);
             if !vc.is_null() {
                 let c = &*vc;
                 if c.src == UN_SRC_ATTR && c.derive == 0 && !col_is_flag(c) {
-                    let tn = vec_takes_nan(spec, v as c_int);
+                    let tn = vec_takes_nan(spec, v as i32);
                     crate::try_status!(add_col(u, r, c, false, tn, err));
                 }
             }
@@ -333,7 +334,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErr
                     }
                 }
             } else {
-                let mut it: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
+                let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
                 sift_agg_pgexpr_item(u.spec, d, &mut *it);
                 for c in 0..(it.nin.max(0) as usize) {
                     let ic = &it.col[c];

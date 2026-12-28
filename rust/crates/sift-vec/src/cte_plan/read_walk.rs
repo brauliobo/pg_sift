@@ -18,7 +18,7 @@ use crate::cte_plan::QF_OFFSET;
 use crate::cte_plan::QF_ROWMARKS;
 use crate::cte_plan::QF_SETOP;
 use crate::cte_plan::QF_WINDOW;
-use crate::cte_plan::read_walk_from::compute_q_flags;
+use crate::cte_plan::read_walk_from::{ComputeQFlagsArgs, compute_q_flags};
 
 /// `rt_flags` bits matching `cte_read_int.h`.
 pub const RT_WHOLE: u8 = 1;
@@ -222,6 +222,42 @@ pub struct CteReadSession {
     frames: Vec<LevelFrame>,
 }
 
+#[derive(Debug)]
+pub struct BeginLevelArgs<'a0, 'a1, 'a2> {
+    pub q_id: u64,
+    pub stack: &'a0 [u64],
+    pub guaranteed_all: bool,
+    pub guaranteed_cols: &'a1 [i32],
+    pub possible_all: bool,
+    pub possible_cols: &'a2 [i32],
+    pub whole: bool,
+    pub uncond: bool,
+}
+pub(crate) struct NoteRtableChildArgs<'a0> {
+    pub(crate) rti: i32,
+    pub(crate) is_subquery: bool,
+    pub(crate) is_lateral: bool,
+    pub(crate) rt_flag: u8,
+    pub(crate) child_uncovered: bool,
+    pub(crate) child_raises: u8,
+    pub(crate) child_reads: bool,
+    pub(crate) child_bar: bool,
+    pub(crate) child_qbar: bool,
+    pub(crate) child_uncond_reach: bool,
+    pub(crate) child_mat_deps: &'a0 [u64],
+    pub(crate) mat_cte_id: u64,
+    pub(crate) can_indep: bool,
+}
+pub(crate) struct NoteCteChildArgs {
+    pub(crate) cte_id: u64,
+    pub(crate) cte_uncond: bool,
+    pub(crate) child_uncovered: bool,
+    pub(crate) child_raises: u8,
+    pub(crate) child_reads: bool,
+    pub(crate) child_bar: bool,
+    pub(crate) child_qbar: bool,
+    pub(crate) ref_in_reading: bool,
+}
 impl CteReadSession {
     /// Creates a new walk session initialized for one `try_readers` pass.
     pub fn new(
@@ -274,14 +310,16 @@ impl CteReadSession {
     /// Memo lookup + step-cap check + pushes a new [`LevelFrame`] when running.
     pub fn begin_level(
         &mut self,
-        q_id: u64,
-        stack: &[u64],
-        guaranteed_all: bool,
-        guaranteed_cols: &[i32],
-        possible_all: bool,
-        possible_cols: &[i32],
-        whole: bool,
-        uncond: bool,
+        BeginLevelArgs {
+            q_id,
+            stack,
+            guaranteed_all,
+            guaranteed_cols,
+            possible_all,
+            possible_cols,
+            whole,
+            uncond,
+        }: BeginLevelArgs<'_, '_, '_>,
     ) -> (u8, VisitedState) {
         if self.aborted {
             return (BEGIN_ABORTED, VisitedState::default());
@@ -348,16 +386,16 @@ impl CteReadSession {
         fr.no_where_conds = no_where_conds;
         fr.grouped_bounds = grouped_bounds;
         fr.is_union_all = is_union_all;
-        let qrt = compute_q_flags(
-            fr.whole,
-            fr.uncond,
+        let qrt = compute_q_flags(ComputeQFlagsArgs {
+            whole: fr.whole,
+            uncond: fr.uncond,
             no_where_conds,
-            (q_flags & (QF_LIMIT | QF_OFFSET)) != 0,
+            has_limit_offset: (q_flags & (QF_LIMIT | QF_OFFSET)) != 0,
             grouped_bounds,
-            (q_flags & QF_ROWMARKS) != 0,
-            (q_flags & QF_SETOP) != 0,
+            has_rowmarks: (q_flags & QF_ROWMARKS) != 0,
+            has_setop: (q_flags & QF_SETOP) != 0,
             tlist_replaces,
-        );
+        });
         fr.q_flags_rt = qrt;
         qrt
     }
@@ -426,22 +464,23 @@ impl CteReadSession {
     }
 
     /// Records the outcome of walking an `rtable` child (subquery, inlined CTE, or mat CTE ref).
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn note_rtable_child(
         &mut self,
-        rti: i32,
-        is_subquery: bool,
-        is_lateral: bool,
-        rt_flag: u8,
-        child_uncovered: bool,
-        child_raises: u8,
-        child_reads: bool,
-        child_bar: bool,
-        child_qbar: bool,
-        child_uncond_reach: bool,
-        child_mat_deps: &[u64],
-        mat_cte_id: u64,
-        can_indep: bool,
+        NoteRtableChildArgs {
+            rti,
+            is_subquery,
+            is_lateral,
+            rt_flag,
+            child_uncovered,
+            child_raises,
+            child_reads,
+            child_bar,
+            child_qbar,
+            child_uncond_reach,
+            child_mat_deps,
+            mat_cte_id,
+            can_indep,
+        }: NoteRtableChildArgs<'_>,
     ) {
         if mat_cte_id != 0 && (rt_flag & RT_UNCOND) != 0 {
             self.uncond_ctes.insert(mat_cte_id);
@@ -507,14 +546,16 @@ impl CteReadSession {
     /// Records the outcome of walking a materialized CTE in `q->cteList`.
     pub(crate) fn note_cte_child(
         &mut self,
-        cte_id: u64,
-        cte_uncond: bool,
-        child_uncovered: bool,
-        child_raises: u8,
-        child_reads: bool,
-        child_bar: bool,
-        child_qbar: bool,
-        ref_in_reading: bool,
+        NoteCteChildArgs {
+            cte_id,
+            cte_uncond,
+            child_uncovered,
+            child_raises,
+            child_reads,
+            child_bar,
+            child_qbar,
+            ref_in_reading,
+        }: NoteCteChildArgs,
     ) {
         if self.where_raises && child_reads && cte_uncond {
             self.materialized_readers.insert(cte_id);

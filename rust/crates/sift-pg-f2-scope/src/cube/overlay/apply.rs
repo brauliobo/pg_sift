@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 unsafe fn parts_clean(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -29,18 +30,32 @@ unsafe fn parts_clean(
         Ok(true)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF2aScopeOverlayKeyCubeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub r: *const SiftScopeL2RootC,
+    pub shape: SiftScopeShapeC,
+    pub q: &'a0 SiftScopeQueryNeedsC,
+    pub e: *const sift_abi::HostScopeEntity,
+    pub ed: &'a1 SiftScopeEditC,
+    pub out: *mut SiftScopeCubeAccC,
+    pub exact: &'a2 mut bool,
+    pub have_out: &'a3 mut bool,
+    pub err: &'a4 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    shape: SiftScopeShapeC,
-    q: &SiftScopeQueryNeedsC,
-    e: *const sift_abi::HostScopeEntity,
-    ed: &SiftScopeEditC,
-    out: *mut SiftScopeCubeAccC,
-    exact: &mut bool,
-    have_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeOverlayKeyCubeArgs {
+        m,
+        r,
+        shape,
+        q,
+        e,
+        ed,
+        out,
+        exact,
+        have_out,
+        err,
+    }: SiftRsF2aScopeOverlayKeyCubeArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (qr, edr) = (q, &*ed);
@@ -48,7 +63,18 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         if edr.nchanged == 0 {
             if !r.is_null() {
                 let (mut stats, mut has) = (SiftScopeDeltaStatsC::default(), false);
-                let st = sift_f2a_scope_cube_live(m, r, qr, e, out, &mut stats, &mut has, err);
+                let st = sift_f2a_scope_cube_live(
+                    crate::cube::delta::patch::SiftRsF2aScopeCubeLiveArgs {
+                        m,
+                        r,
+                        q: qr,
+                        e,
+                        out,
+                        st_in: &mut stats,
+                        has_out: &mut has,
+                        err,
+                    },
+                );
                 if st.is_ok() {
                     *exact = !stats.aborted;
                     *have_out = has;
@@ -82,17 +108,18 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
                 crate::try_status!(scube_init_inner(out, shape, err));
             }
             let mut patch_res = 0u32;
-            let st = sift_f2a_scope_cube_patch(
-                out,
-                qr,
-                e,
-                edr.added,
-                edr.nadded,
-                edr.removed,
-                edr.nremoved,
-                &mut patch_res,
-                err,
-            );
+            let st =
+                sift_f2a_scope_cube_patch(crate::cube::delta::patch::SiftRsF2aScopeCubePatchArgs {
+                    acc: out,
+                    q: qr,
+                    e,
+                    added: edr.added,
+                    nadded: edr.nadded,
+                    removed: edr.removed,
+                    nremoved: edr.nremoved,
+                    rc_out: &mut patch_res,
+                    err,
+                });
             if !st.is_ok() {
                 sift_scube_free(out);
                 return st;
@@ -112,7 +139,18 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         sift_f2a_meta_overlay_info(m, &mut meta_flags, &mut slot_cut);
         let ex = sift_pg_base::try_status!(
             value,
-            nodes_cube(m, meta_flags, slot_cut, r, shape, qr, e, edr, out, err)
+            nodes_cube(crate::cube::overlay::NodesCubeArgs {
+                m,
+                meta_flags,
+                slot_cut,
+                r,
+                shape,
+                q: qr,
+                e,
+                ed: edr,
+                out,
+                err
+            })
         );
         let has = (*out).row_count > 0;
         if !has {
@@ -176,18 +214,31 @@ unsafe fn span_granules(
         Ok(want)
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn key_granules_slice(
+struct KeyGranulesSliceArgs<'a0, 'a1, 'a2, 'a3> {
     m: *const crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
     slot_cut: *const [f64; 2],
-    r: &SiftScopeL2RootC,
+    r: &'a0 SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
     e: *const sift_abi::HostScopeEntity,
-    span: &SiftScopeSpanC,
-    skip: &[i64],
+    span: &'a1 SiftScopeSpanC,
+    skip: &'a2 [i64],
     acc: *mut SiftScopeCubeAccC,
-    err: &mut SiftErrBuf,
+    err: &'a3 mut SiftErrBuf,
+}
+unsafe fn key_granules_slice(
+    KeyGranulesSliceArgs {
+        m,
+        meta_flags,
+        slot_cut,
+        r,
+        q,
+        e,
+        span,
+        skip,
+        acc,
+        err,
+    }: KeyGranulesSliceArgs<'_, '_, '_, '_>,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let mut nrefs = 0u32;
@@ -224,16 +275,16 @@ unsafe fn key_granules_slice(
             if !strides_overlap(e, gidx, span, err)? {
                 continue;
             }
-            let mut rows = core::mem::MaybeUninit::<SiftScopeRowsFullC>::zeroed();
+            let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
             let rows = {
-                let p = rows.as_mut_ptr();
+                let p = &raw mut rows;
                 (*p).want_filter = want_filter;
                 if !q.is_null() && (*q).has_need {
                     (*p).has_need = true;
                     (*p).need = (*q).need;
                 }
                 (*p).span = ptr::from_ref(span).cast::<c_void>();
-                rows.assume_init_mut()
+                &mut rows
             };
             let (mut dead, mut map) = (ptr::null(), ptr::null());
             crate::check_status(sift_f2a_ent_granule_rows(
@@ -267,19 +318,34 @@ unsafe fn key_granules_slice(
         Ok(read)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF2aScopeOverlaySliceArgs<'a0, 'a1> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub r: *const SiftScopeL2RootC,
+    pub key: i64,
+    pub q: *const SiftScopeQueryNeedsC,
+    pub e: *const sift_abi::HostScopeEntity,
+    pub changed: *const i64,
+    pub nchanged: u32,
+    pub span: SiftScopeSpanC,
+    pub acc: *mut SiftScopeCubeAccC,
+    pub read_out: &'a0 mut u32,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_overlay_slice(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    key: i64,
-    q: *const SiftScopeQueryNeedsC,
-    e: *const sift_abi::HostScopeEntity,
-    changed: *const i64,
-    nchanged: u32,
-    span: SiftScopeSpanC,
-    acc: *mut SiftScopeCubeAccC,
-    read_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeOverlaySliceArgs {
+        m,
+        r,
+        key,
+        q,
+        e,
+        changed,
+        nchanged,
+        span,
+        acc,
+        read_out,
+        err,
+    }: SiftRsF2aScopeOverlaySliceArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         if span.all {
@@ -306,12 +372,21 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
         sift_f2a_meta_overlay_info(m, &mut meta_flags, &mut slot_cut);
         let mut read = 0u32;
         if !r.is_null() {
-            read =
-                match key_granules_slice(m, meta_flags, slot_cut, &*r, q, e, &span, &own, acc, err)
-                {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+            read = match key_granules_slice(KeyGranulesSliceArgs {
+                m,
+                meta_flags,
+                slot_cut,
+                r: &*r,
+                q,
+                e,
+                span: &span,
+                skip: &own,
+                acc,
+                err,
+            }) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
         }
         if !own.is_empty() {
             let (cubes, has) =
@@ -321,18 +396,17 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
                 };
             crate::try_status!(merge_and_free_cubes(acc, cubes, &has[..own.len()], err));
         }
-        let mut added = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut added: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut has_added = false;
         crate::try_status!(sift_f2a_ent_added_cube(
             e,
             key,
             span,
-            added.as_mut_ptr(),
+            &raw mut added,
             &mut has_added,
             err
         ));
         if has_added {
-            let mut added = added.assume_init();
             let mst = scube_merge_inner(acc, &added, ptr::null(), err);
             sift_scube_free(&mut added);
             crate::try_status!(mst);

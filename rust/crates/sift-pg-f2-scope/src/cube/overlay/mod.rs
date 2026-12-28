@@ -22,6 +22,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn merge_and_free_cubes(
     dst: *mut SiftScopeCubeAccC,
     cubes: *mut SiftScopeCubeAccC,
@@ -44,7 +45,10 @@ pub(super) unsafe fn merge_and_free_cubes(
     }
 }
 pub(crate) mod apply;
-pub use apply::{sift_rs_f2a_scope_overlay_key_cube, sift_rs_f2a_scope_overlay_slice};
+pub use apply::{
+    SiftRsF2aScopeOverlayKeyCubeArgs, SiftRsF2aScopeOverlaySliceArgs,
+    sift_rs_f2a_scope_overlay_key_cube, sift_rs_f2a_scope_overlay_slice,
+};
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum OldMember {
     No,
@@ -129,16 +133,30 @@ unsafe fn old_member(
         Ok(OldMember::No)
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aScopeOverlayClassifyArgs {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub r: *const SiftScopeL2RootC,
+    pub key: i64,
+    pub e: *const HostScopeEntity,
+    pub changed: *const i64,
+    pub kept: *const bool,
+    pub n: u32,
+    pub out: *mut SiftScopeEditC,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_overlay_classify(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    key: i64,
-    e: *const HostScopeEntity,
-    changed: *const i64,
-    kept: *const bool,
-    n: u32,
-    out: *mut SiftScopeEditC,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScopeOverlayClassifyArgs {
+        m,
+        r,
+        key,
+        e,
+        changed,
+        kept,
+        n,
+        out,
+        err,
+    }: SiftRsF2aScopeOverlayClassifyArgs,
 ) -> SiftStatus {
     unsafe {
         let alloc_bytes = (n.max(1) as usize) * size_of::<i64>();
@@ -302,18 +320,31 @@ unsafe fn row_wanted(rows: &SiftScopeRowsC, i: usize, dead: *const u8, month: i3
         scope_month_of(*rows.time.add(i)) == month
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn scan_node(
+struct ScanNodeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     m: *const crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
     slot_cut: *const [f64; 2],
-    r: &SiftScopeL2RootC,
-    nd: &SiftScopeL1NodeC,
-    q: &SiftScopeQueryNeedsC,
+    r: &'a0 SiftScopeL2RootC,
+    nd: &'a1 SiftScopeL1NodeC,
+    q: &'a2 SiftScopeQueryNeedsC,
     e: *const HostScopeEntity,
-    ed: &SiftScopeEditC,
+    ed: &'a3 SiftScopeEditC,
     sum: *mut SiftScopeCubeAccC,
-    err: &mut SiftErrBuf,
+    err: &'a4 mut SiftErrBuf,
+}
+unsafe fn scan_node(
+    ScanNodeArgs {
+        m,
+        meta_flags,
+        slot_cut,
+        r,
+        nd,
+        q,
+        e,
+        ed,
+        sum,
+        err,
+    }: ScanNodeArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
@@ -328,13 +359,13 @@ unsafe fn scan_node(
         let want_filter = (meta_flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0
             && !q.unfiltered_excl;
         for gr in &refs[..n as usize] {
-            let mut rows = core::mem::MaybeUninit::<SiftScopeRowsFullC>::zeroed();
+            let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
             let rows = {
-                let p = rows.as_mut_ptr();
+                let p = &raw mut rows;
                 (*p).want_filter = want_filter;
                 (*p).has_need = q.has_need;
                 (*p).need = q.need;
-                rows.assume_init_mut()
+                &mut rows
             };
             let (mut dead, mut map) = (ptr::null(), ptr::null());
             crate::try_status!(sift_f2a_ent_granule_rows(
@@ -362,18 +393,31 @@ unsafe fn scan_node(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct NodesCubeArgs<'a0, 'a1, 'a2> {
+    pub(crate) m: *const crate::cube::abi::SiftScopeMetaC,
+    pub(crate) meta_flags: u32,
+    pub(crate) slot_cut: *const [f64; 2],
+    pub(crate) r: *const SiftScopeL2RootC,
+    pub(crate) shape: SiftScopeShapeC,
+    pub(crate) q: &'a0 SiftScopeQueryNeedsC,
+    pub(crate) e: *const HostScopeEntity,
+    pub(crate) ed: &'a1 SiftScopeEditC,
+    pub(crate) out: *mut SiftScopeCubeAccC,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 unsafe fn nodes_cube(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    meta_flags: u32,
-    slot_cut: *const [f64; 2],
-    r: *const SiftScopeL2RootC,
-    shape: SiftScopeShapeC,
-    q: &SiftScopeQueryNeedsC,
-    e: *const HostScopeEntity,
-    ed: &SiftScopeEditC,
-    out: *mut SiftScopeCubeAccC,
-    err: &mut SiftErrBuf,
+    NodesCubeArgs {
+        m,
+        meta_flags,
+        slot_cut,
+        r,
+        shape,
+        q,
+        e,
+        ed,
+        out,
+        err,
+    }: NodesCubeArgs<'_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let l1_meas = (meta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
@@ -405,22 +449,25 @@ unsafe fn nodes_cube(
                 };
                 let cov = sift_f2a_derived_classify_leaf(l1_ok, false, has_dv, has_rel);
                 if cov != SIFT_COV_DIRECT {
-                    crate::check_status(scan_node(
-                        m, meta_flags, slot_cut, rr, &nd, q, e, ed, out, err,
-                    ))?;
+                    crate::check_status(scan_node(ScanNodeArgs {
+                        m,
+                        meta_flags,
+                        slot_cut,
+                        r: rr,
+                        nd: &nd,
+                        q,
+                        e,
+                        ed,
+                        sum: out,
+                        err,
+                    }))?;
                 } else {
-                    let mut c = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+                    let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
                     let mut got = false;
                     crate::check_status(sift_f2a_scope_node_gross_cube(
-                        m,
-                        &nd,
-                        q,
-                        c.as_mut_ptr(),
-                        &mut got,
-                        err,
+                        m, &nd, q, &raw mut c, &mut got, err,
                     ))?;
                     if got {
-                        let mut c = c.assume_init();
                         let mst = if l1_meas {
                             sift_rs_f2a_scube_merge_leaves(out, &c, err)
                         } else {

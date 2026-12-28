@@ -3,6 +3,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::CSiftAggCall;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 use sift_vec::scope_plan::spec_codec::{
     ScopeSpecExtra, ScopeSpecHeader, SpecAggWire, SpecCodecError, SpecIntervalWire,
     SpecKeyGroupWire, SpecLcFilterWire, SpecLookupGroupWire, SpecLookupJoinWire, SpecLookupKeyWire,
@@ -233,7 +234,7 @@ unsafe fn write_i32_vec(v: &[i32], dst: *mut i32, cap: c_int) -> c_int {
         let n = v.len().min(out.len());
         out[..n].copy_from_slice(&v[..n]);
     }
-    v.len() as c_int
+    v.len() as i32
 }
 pub unsafe extern "C" fn sift_rs_scope_spec_pack_prim(
     s: *const CScopeSpec,
@@ -334,7 +335,7 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_body(
         if !agg_buf.is_null() {
             for (j, a) in aggs.iter().enumerate() {
                 let dst = &mut *agg_buf.add(j);
-                *dst = core::mem::zeroed();
+                *dst = FromZeros::new_zeroed();
                 dst.kind = a.kind as u32;
                 dst.arg.attno = a.attno;
                 dst.arg.typid = a.typid;
@@ -359,11 +360,11 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_counts(
             Err(e) => return codec_err_cstr(e),
         };
         if !counts_out.is_null() {
-            *counts_out = ex.key_rel_groups.len() as c_int;
-            *counts_out.add(1) = ex.topk_dims.len() as c_int;
-            *counts_out.add(2) = ex.period_shifts.len() as c_int;
-            *counts_out.add(3) = ex.lookups.len() as c_int;
-            *counts_out.add(4) = ex.lookup_groups.len() as c_int;
+            *counts_out = ex.key_rel_groups.len() as i32;
+            *counts_out.add(1) = ex.topk_dims.len() as i32;
+            *counts_out.add(2) = ex.period_shifts.len() as i32;
+            *counts_out.add(3) = ex.lookups.len() as i32;
+            *counts_out.add(4) = ex.lookup_groups.len() as i32;
         }
         ptr::null()
     }
@@ -385,9 +386,9 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
         let Ok(ex) = unpack_spec_extra(sl, quals_len.max(0) as usize, sp.nperiods) else {
             return;
         };
-        sp.nkey_rel_groups = ex.key_rel_groups.len() as c_int;
+        sp.nkey_rel_groups = ex.key_rel_groups.len() as i32;
         sp.nkey_rel_key_groups = ex.nkey_rel_key_groups;
-        sp.ntopk_dims = ex.topk_dims.len() as c_int;
+        sp.ntopk_dims = ex.topk_dims.len() as i32;
         for (i, g) in ex.key_rel_groups.iter().enumerate() {
             *kr_buf.add(i) = CScopeKeyGroup {
                 r#type: g.typid,
@@ -431,14 +432,14 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
         sp.has_member_subset = ex.has_member_subset;
         sp.fallback_final = ex.fallback_final;
         sp.has_cover_probe = ex.has_cover_probe;
-        sp.nlookups = ex.lookups.len() as c_int;
-        sp.nlookup_groups = ex.lookup_groups.len() as c_int;
+        sp.nlookups = ex.lookups.len() as i32;
+        sp.nlookup_groups = ex.lookup_groups.len() as i32;
         sp.nlookup_key_groups = ex.nlookup_key_groups;
         for (k, j) in ex.lookups.iter().enumerate() {
             let dst = &mut *lk_buf.add(k);
-            *dst = core::mem::zeroed();
+            *dst = FromZeros::new_zeroed();
             dst.left = j.left;
-            dst.nkeys = j.keys.len() as c_int;
+            dst.nkeys = j.keys.len() as i32;
             dst.nout = j.nout;
             for (ki, key) in j.keys.iter().enumerate().take(SCOPE_LOOKUP_MAX_KEYS) {
                 dst.keys[ki].kind = key.kind;

@@ -39,6 +39,7 @@ use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_mem_would_exceed;
 use crate::host::{
+    SiftRsLookupCollectPrefetchFksArgs, SiftRsLookupLruFindArgs, SiftRsLookupLruInsertArgs,
     host_alloc_bytes, sift_rs_entity_cache_erase, sift_rs_entity_cache_find,
     sift_rs_entity_cache_put, sift_rs_lookup_cache_free, sift_rs_lookup_collect_prefetch_fks,
     sift_rs_lookup_lru_evict, sift_rs_lookup_lru_find, sift_rs_lookup_lru_insert,
@@ -216,17 +217,17 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
             ptr::null()
         };
         pg_global::result(|| {
-            sift_rs_lookup_collect_prefetch_fks(
-                fk_i,
-                fk_null,
-                !flag.is_null(),
-                flag_null,
-                flag_tag,
+            sift_rs_lookup_collect_prefetch_fks(SiftRsLookupCollectPrefetchFksArgs {
+                fks: fk_i,
+                fk_nulls: fk_null,
+                has_flag: !flag.is_null(),
+                flag_nulls: flag_null,
+                flag_tags: flag_tag,
                 selected,
                 nrows,
-                miss,
-                &mut nmiss,
-            )
+                out_fks: miss,
+                out_n: &mut nmiss,
+            })
         });
         sift_derived_cache_prefetch_fks(c, miss, nmiss, granule_cx);
         let _ = MemoryContextSwitchTo(old);
@@ -339,10 +340,17 @@ pub unsafe fn sift_rs_lookup_find_entry(
         let has_btree = !read_ptr(c, OFF_BTREE).is_null();
         let mut entry = ptr::null_mut();
         pg_global::result(|| {
-            sift_rs_lookup_lru_find(
-                rs_cache, k.p[0], k.len[0], k.p[1], k.len[1], k.p[2], k.len[2], has_btree,
-                &mut entry,
-            )
+            sift_rs_lookup_lru_find(SiftRsLookupLruFindArgs {
+                h: rs_cache,
+                p0: k.p[0],
+                l0: k.len[0],
+                p1: k.p[1],
+                l1: k.len[1],
+                p2: k.p[2],
+                l2: k.len[2],
+                touch_lru: has_btree,
+                entry_out: &mut entry,
+            })
         });
         entry.cast()
     }
@@ -432,18 +440,18 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
             data = data.add(len + 1);
         }
         pg_global::result(|| {
-            sift_rs_lookup_lru_insert(
-                rs_cache,
-                (*e).key.p[0],
-                (*e).key.len[0],
-                (*e).key.p[1],
-                (*e).key.len[1],
-                (*e).key.p[2],
-                (*e).key.len[2],
-                e.cast(),
-                (*e).charge,
-                has_btree,
-            )
+            sift_rs_lookup_lru_insert(SiftRsLookupLruInsertArgs {
+                h: rs_cache,
+                p0: (*e).key.p[0],
+                l0: (*e).key.len[0],
+                p1: (*e).key.p[1],
+                l1: (*e).key.len[1],
+                p2: (*e).key.p[2],
+                l2: (*e).key.len[2],
+                entry: e.cast(),
+                charge: (*e).charge,
+                track_lru: has_btree,
+            })
         });
         e
     }

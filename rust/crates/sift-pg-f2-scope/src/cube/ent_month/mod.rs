@@ -23,8 +23,8 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_write};
 use crate::f2::cube::dim::{
-    sift_rs_f2a_scube_dim_add_row, sift_rs_f2a_scube_dim_merge_dims, sift_scube_dim_init_arr,
-    sift_sdim_release, sift_sdim_sort,
+    SiftRsF2aScubeDimAddRowArgs, sift_rs_f2a_scube_dim_add_row, sift_rs_f2a_scube_dim_merge_dims,
+    sift_scube_dim_init_arr, sift_sdim_release, sift_sdim_sort,
 };
 use crate::f2::cube::ent_month_day::{
     sift_em_dm_add_cube, sift_em_dm_add_row, sift_em_dm_decode, sift_em_dm_from_slot,
@@ -40,7 +40,8 @@ use crate::f2::cube::ent_month_read::{
     sift_rs_f2a_em_out_init,
 };
 use crate::f2::cube::extrema::{
-    ext_add_one2, ext_merge2, f8_add_kept, mm_any, mm_set, mm_test, shape_bin_add, time_merge,
+    ExtAddOne2Args, ExtMerge2Args, TimeMergeArgs, ext_add_one2, ext_merge2, f8_add_kept, mm_any,
+    mm_set, mm_test, shape_bin_add, time_merge,
 };
 use crate::f2::cube::wire::{WireCurC, put_var, si_append, wire_unzig, wire_zig};
 use crate::f2::cube::{
@@ -53,11 +54,13 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering as AtomicOrd};
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod finish;
 pub(crate) mod run_writer;
 pub(crate) mod spill;
 pub(crate) use finish::{
-    sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_finish, sift_rs_f2a_em_fold_granule,
+    SiftRsF2aEmFoldGranuleArgs, sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_finish,
+    sift_rs_f2a_em_fold_granule,
 };
 pub(crate) use run_writer::{
     sift_em_drop, sift_em_set_part, sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin,
@@ -216,12 +219,7 @@ fn em_time_add(h: &mut EmSlotHdrC, lo: i64, hi: i64, nn: u64, lo_c: u64, hi_c: u
         &mut tnn,
         &mut tlo,
         &mut thi,
-        true,
-        lo,
-        hi,
-        nn,
-        lo_c,
-        hi_c,
+        TimeMergeArgs::new(true, lo, hi, nn, lo_c, hi_c),
     );
     set_slot_has_time(h, ht);
     h.time_nn = em_u32_cnt(tnn);
@@ -361,21 +359,21 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
             }
             let mut dmin2 = 0u32;
             let mut dmax2 = 0u32;
-            ext_add_one2(
-                &sh,
+            ext_add_one2(ExtAddOne2Args {
+                s: &sh,
                 m,
                 first,
                 v,
-                &mut elm.min,
-                &mut elm.max,
-                &mut elm.min_cnt,
-                &mut elm.max_cnt,
-                &mut dmin2,
-                &mut dmax2,
-            );
+                minp: &mut elm.min,
+                maxp: &mut elm.max,
+                min_c: &mut elm.min_cnt,
+                max_c: &mut elm.max_cnt,
+                min2_p: &mut dmin2,
+                max2_p: &mut dmax2,
+            });
             if ar.bin_slot[mi] >= 0 && ar.has_cut {
-                let mut tmp = MaybeUninit::<SiftScopeLeafAggC>::zeroed();
-                let tmp = tmp.assume_init_mut();
+                let mut tmp: SiftScopeLeafAggC = FromZeros::new_zeroed();
+                let tmp = &mut tmp;
                 shape_bin_add(&sh, ar.bin_cut.as_ptr(), tmp, m, v);
                 if (tmp.zflags & SIFT_SLA_BINS) != 0 {
                     add_slot_bins(ar, slot, h, m, ar.bin_slot[mi], &tmp.bin_n);
@@ -384,21 +382,21 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
         }
         if !ar.slot_dims.is_null() {
             let old = sift_f2a_mcxt_switch(ar.mcxt);
-            let st = sift_rs_f2a_scube_dim_add_row(
-                &ar.shape,
-                em_slot_dims(ar, slot_dim_slot(h)),
+            let st = sift_rs_f2a_scube_dim_add_row(SiftRsF2aScubeDimAddRowArgs {
+                s: &ar.shape,
+                dims: em_slot_dims(ar, slot_dim_slot(h)),
                 r,
                 row,
-                valid.as_ptr(),
+                valid: valid.as_ptr(),
                 map,
-                if ar.has_cut {
+                bin_cut: if ar.has_cut {
                     ar.bin_cut.as_ptr()
                 } else {
                     ptr::null()
                 },
-                &mut ar.dim_bytes,
+                bytes_io: &mut ar.dim_bytes,
                 err,
-            );
+            });
             sift_f2a_mcxt_switch(old);
             crate::try_status!(st);
         }
@@ -461,16 +459,18 @@ unsafe fn em_slot_add_cube(
                 src_has,
                 &mut elm.min,
                 &mut elm.max,
-                &mut elm.min_cnt,
-                &mut elm.max_cnt,
-                &mut dmin2,
-                &mut dmax2,
-                o.min,
-                o.max,
-                o.min_cnt,
-                o.max_cnt,
-                0,
-                0,
+                ExtMerge2Args {
+                    dmin_c: &mut elm.min_cnt,
+                    dmax_c: &mut elm.max_cnt,
+                    dmin2_p: &mut dmin2,
+                    dmax2_p: &mut dmax2,
+                    smin: o.min,
+                    smax: o.max,
+                    smin_c: o.min_cnt,
+                    smax_c: o.max_cnt,
+                    smin2_p: 0,
+                    smax2_p: 0,
+                },
             );
             elm.nnull += o.nnull;
             if mm_test(sh.float_meas, m) {

@@ -12,19 +12,31 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 type TwoPairFn = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
 use crate::leaf::{
-    sift_r3_th_call_emit, sift_r3_th_restore_spilled_row, sift_r3_th_spill_drop,
-    sift_r3_th_spill_get, sift_r3_th_spill_level_part, sift_r3_th_spill_put_raw,
-    sift_r3_th_spill_rewind, sift_r3_th_store_min_tup,
+    SiftR3ThSpillGetArgs, sift_r3_th_call_emit, sift_r3_th_restore_spilled_row,
+    sift_r3_th_spill_drop, sift_r3_th_spill_get, sift_r3_th_spill_level_part,
+    sift_r3_th_spill_put_raw, sift_r3_th_spill_rewind, sift_r3_th_store_min_tup,
 };
-unsafe fn load_spilled_chunk(
-    h: &mut CTwoHash,
+struct LoadSpilledChunkArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    h: &'a0 mut CTwoHash,
     sp: *mut c_void,
     part: u32,
-    pending: &mut bool,
-    pending_hash: &mut u64,
-    pending_len: &mut u32,
-    loaded_out: &mut bool,
-    err: &mut SiftErrBuf,
+    pending: &'a1 mut bool,
+    pending_hash: &'a2 mut u64,
+    pending_len: &'a3 mut u32,
+    loaded_out: &'a4 mut bool,
+    err: &'a5 mut SiftErrBuf,
+}
+unsafe fn load_spilled_chunk(
+    LoadSpilledChunkArgs {
+        h,
+        sp,
+        part,
+        pending,
+        pending_hash,
+        pending_len,
+        loaded_out,
+        err,
+    }: LoadSpilledChunkArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut cap = 64i64;
     unsafe {
@@ -96,20 +108,44 @@ unsafe fn spill_next_rec(
     err: &mut SiftErrBuf,
 ) -> Result<Option<(u64, u32)>, SiftStatus> {
     let (mut hash, mut len, mut got) = (0u64, 0u32, false);
-    let st = unsafe { sift_r3_th_spill_get(sp, p, &mut hash, buf, cap, &mut len, &mut got, err) };
+    let st = unsafe {
+        sift_r3_th_spill_get(SiftR3ThSpillGetArgs {
+            sp,
+            p,
+            hash_out: &mut hash,
+            buf_io: buf,
+            cap_io: cap,
+            len_out: &mut len,
+            got_out: &mut got,
+            err,
+        })
+    };
     st.into_result()?;
     Ok(got.then_some((hash, len)))
 }
-unsafe fn repartition_stream(
+struct RepartitionStreamArgs<'a0, 'a1, 'a2> {
     src_sp: *mut c_void,
     dst_sp: *mut c_void,
     p: u32,
     level: u32,
     nsub: u32,
-    buf: &mut *mut u8,
-    cap: &mut u32,
+    buf: &'a0 mut *mut u8,
+    cap: &'a1 mut u32,
     filter_sp: *const c_void,
-    err: &mut SiftErrBuf,
+    err: &'a2 mut SiftErrBuf,
+}
+unsafe fn repartition_stream(
+    RepartitionStreamArgs {
+        src_sp,
+        dst_sp,
+        p,
+        level,
+        nsub,
+        buf,
+        cap,
+        filter_sp,
+        err,
+    }: RepartitionStreamArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let st = sift_r3_th_spill_rewind(src_sp, p, err);
@@ -165,8 +201,8 @@ unsafe fn emit_unmatched_spilled(
         }
     }
 }
-unsafe fn join_spilled_part_chunks(
-    h: &mut CTwoHash,
+struct JoinSpilledPartChunksArgs<'a0, 'a1> {
+    h: &'a0 mut CTwoHash,
     sp: *mut c_void,
     cell_sp: *mut c_void,
     p: u32,
@@ -174,23 +210,36 @@ unsafe fn join_spilled_part_chunks(
     none_slot: *mut c_void,
     emit: TwoPairFn,
     arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    err: &'a1 mut SiftErrBuf,
+}
+unsafe fn join_spilled_part_chunks(
+    JoinSpilledPartChunksArgs {
+        h,
+        sp,
+        cell_sp,
+        p,
+        cell_slot,
+        none_slot,
+        emit,
+        arg,
+        err,
+    }: JoinSpilledPartChunksArgs<'_, '_>,
 ) -> SiftStatus {
     let (mut pending, mut pending_hash, mut pending_len) = (false, 0u64, 0u32);
     unsafe {
         crate::try_status!(sift_r3_th_spill_rewind(sp, p, err));
         loop {
             let mut loaded = false;
-            crate::try_status!(load_spilled_chunk(
+            crate::try_status!(load_spilled_chunk(LoadSpilledChunkArgs {
                 h,
                 sp,
-                p,
-                &mut pending,
-                &mut pending_hash,
-                &mut pending_len,
-                &mut loaded,
-                err,
-            ));
+                part: p,
+                pending: &mut pending,
+                pending_hash: &mut pending_hash,
+                pending_len: &mut pending_len,
+                loaded_out: &mut loaded,
+                err
+            }));
             if !loaded {
                 break;
             }
@@ -234,9 +283,8 @@ unsafe fn join_spilled_part_chunks(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn repartition_spilled_part(
-    h: &mut CTwoHash,
+struct RepartitionSpilledPartArgs<'a0, 'a1> {
+    h: &'a0 mut CTwoHash,
     sp: *mut c_void,
     cell_sp: *mut c_void,
     p: u32,
@@ -246,7 +294,22 @@ unsafe fn repartition_spilled_part(
     none_slot: *mut c_void,
     emit: TwoPairFn,
     arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    err: &'a1 mut SiftErrBuf,
+}
+unsafe fn repartition_spilled_part(
+    RepartitionSpilledPartArgs {
+        h,
+        sp,
+        cell_sp,
+        p,
+        level,
+        est,
+        cell_slot,
+        none_slot,
+        emit,
+        arg,
+        err,
+    }: RepartitionSpilledPartArgs<'_, '_>,
 ) -> SiftStatus {
     let nsub = two_spill_nparts(est, h.budget);
     let (mut sp_sub, mut cell_sub) = (ptr::null_mut(), ptr::null_mut());
@@ -259,17 +322,17 @@ unsafe fn repartition_spilled_part(
         }
         let mut fail = SiftStatus::Ok;
         'work: {
-            let st = repartition_stream(
-                sp,
-                sp_sub,
+            let st = repartition_stream(RepartitionStreamArgs {
+                src_sp: sp,
+                dst_sp: sp_sub,
                 p,
                 level,
                 nsub,
-                &mut h.buf,
-                &mut h.buf_cap,
-                ptr::null(),
+                buf: &mut h.buf,
+                cap: &mut h.buf_cap,
+                filter_sp: ptr::null(),
                 err,
-            );
+            });
             if !st.is_ok() {
                 fail = st;
                 break 'work;
@@ -281,17 +344,17 @@ unsafe fn repartition_spilled_part(
                     only_q = q;
                 }
             }
-            let st = repartition_stream(
-                cell_sp,
-                cell_sub,
+            let st = repartition_stream(RepartitionStreamArgs {
+                src_sp: cell_sp,
+                dst_sp: cell_sub,
                 p,
                 level,
                 nsub,
-                &mut h.cell_buf,
-                &mut h.cell_cap,
-                sp_sub,
+                buf: &mut h.cell_buf,
+                cap: &mut h.cell_cap,
+                filter_sp: sp_sub,
                 err,
-            );
+            });
             if !st.is_ok() {
                 fail = st;
                 break 'work;
@@ -307,9 +370,17 @@ unsafe fn repartition_spilled_part(
                         }
                         sift_r3_th_spill_drop(sp_sub, only_q);
                     } else {
-                        let st = join_spilled_part_chunks(
-                            h, sp_sub, cell_sub, only_q, cell_slot, none_slot, emit, arg, err,
-                        );
+                        let st = join_spilled_part_chunks(JoinSpilledPartChunksArgs {
+                            h,
+                            sp: sp_sub,
+                            cell_sp: cell_sub,
+                            p: only_q,
+                            cell_slot,
+                            none_slot,
+                            emit,
+                            arg,
+                            err,
+                        });
                         if !st.is_ok() {
                             fail = st;
                             break 'work;
@@ -317,17 +388,17 @@ unsafe fn repartition_spilled_part(
                     }
                 }
             } else {
-                fail = join_spilled_set(
+                fail = join_spilled_set(JoinSpilledSetArgs {
                     h,
-                    sp_sub,
-                    cell_sub,
-                    level + 1,
+                    sp: sp_sub,
+                    cell_sp: cell_sub,
+                    level: level + 1,
                     cell_slot,
                     none_slot,
                     emit,
                     arg,
                     err,
-                );
+                });
             }
         }
         sift_spill_free(sp_sub);
@@ -335,8 +406,8 @@ unsafe fn repartition_spilled_part(
         fail
     }
 }
-unsafe fn join_spilled_set(
-    h: &mut CTwoHash,
+struct JoinSpilledSetArgs<'a0, 'a1> {
+    h: &'a0 mut CTwoHash,
     sp: *mut c_void,
     cell_sp: *mut c_void,
     level: u32,
@@ -344,7 +415,20 @@ unsafe fn join_spilled_set(
     none_slot: *mut c_void,
     emit: TwoPairFn,
     arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    err: &'a1 mut SiftErrBuf,
+}
+unsafe fn join_spilled_set(
+    JoinSpilledSetArgs {
+        h,
+        sp,
+        cell_sp,
+        level,
+        cell_slot,
+        none_slot,
+        emit,
+        arg,
+        err,
+    }: JoinSpilledSetArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let nparts = sift_spill_nparts_of(sp);
@@ -374,15 +458,33 @@ unsafe fn join_spilled_set(
             if level < TWO_HASH_MAX_LEVEL && nsp > 1 {
                 let est = part_est_bytes(h, sp, p);
                 if est > h.budget {
-                    crate::try_status!(repartition_spilled_part(
-                        h, sp, cell_sp, p, level, est, cell_slot, none_slot, emit, arg, err,
-                    ));
+                    crate::try_status!(repartition_spilled_part(RepartitionSpilledPartArgs {
+                        h,
+                        sp,
+                        cell_sp,
+                        p,
+                        level,
+                        est,
+                        cell_slot,
+                        none_slot,
+                        emit,
+                        arg,
+                        err
+                    }));
                     continue;
                 }
             }
-            crate::try_status!(join_spilled_part_chunks(
-                h, sp, cell_sp, p, cell_slot, none_slot, emit, arg, err
-            ));
+            crate::try_status!(join_spilled_part_chunks(JoinSpilledPartChunksArgs {
+                h,
+                sp,
+                cell_sp,
+                p,
+                cell_slot,
+                none_slot,
+                emit,
+                arg,
+                err
+            }));
         }
     }
     SiftStatus::Ok
@@ -398,6 +500,16 @@ pub unsafe extern "C" fn sift_rs_two_hash_join_spilled(
     unsafe {
         let h = &mut *h_ptr;
         let (sp, csp) = (h.spill, h.cell_spill);
-        join_spilled_set(h, sp, csp, 0, cell_slot, none_slot, emit, arg, &mut *err)
+        join_spilled_set(JoinSpilledSetArgs {
+            h,
+            sp,
+            cell_sp: csp,
+            level: 0,
+            cell_slot,
+            none_slot,
+            emit,
+            arg,
+            err: &mut *err,
+        })
     }
 }

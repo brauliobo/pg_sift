@@ -165,18 +165,31 @@ pub(crate) unsafe fn cgord_str_order_try(
     unsafe { *out = sift_cgord_str_order(a, alen, b, blen, collid) };
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct OrdTuplesPgTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub(crate) scan: *mut sift_abi::HostIndexScan,
+    pub(crate) pair: bool,
+    pub(crate) out_type: &'a0 mut u32,
+    pub(crate) out_gtype: &'a1 mut u32,
+    pub(crate) out_ktup: &'a2 mut *mut c_void,
+    pub(crate) out_ntup: &'a3 mut *mut c_void,
+    pub(crate) out_koff: &'a4 mut usize,
+    pub(crate) out_goff: &'a5 mut usize,
+    pub(crate) out_goffn: &'a6 mut usize,
+    pub(crate) err: &'a7 mut SiftErrBuf,
+}
 pub(crate) unsafe fn ord_tuples_pg_try(
-    scan: *mut sift_abi::HostIndexScan,
-    pair: bool,
-    out_type: &mut u32,
-    out_gtype: &mut u32,
-    out_ktup: &mut *mut c_void,
-    out_ntup: &mut *mut c_void,
-    out_koff: &mut usize,
-    out_goff: &mut usize,
-    out_goffn: &mut usize,
-    err: &mut SiftErrBuf,
+    OrdTuplesPgTryArgs {
+        scan,
+        pair,
+        out_type,
+        out_gtype,
+        out_ktup,
+        out_ntup,
+        out_koff,
+        out_goff,
+        out_goffn,
+        err,
+    }: OrdTuplesPgTryArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -282,19 +295,33 @@ pub(super) unsafe fn fetch_heap_tuple(
         Ok(req.b0)
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct OrdHeapKeyPgTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) scan: *mut sift_abi::HostIndexScan,
+    pub(crate) so: *mut ColScanOpaqueC,
+    pub(crate) pair: bool,
+    pub(crate) otype: u32,
+    pub(crate) gtype: u32,
+    pub(crate) gcur: i64,
+    pub(crate) t: &'a0 CItemPointerData,
+    pub(crate) key: &'a1 mut i64,
+    pub(crate) isnull: &'a2 mut bool,
+    pub(crate) out: &'a3 mut bool,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 pub(crate) unsafe fn ord_heap_key_pg_try(
-    scan: *mut sift_abi::HostIndexScan,
-    so: *mut ColScanOpaqueC,
-    pair: bool,
-    otype: u32,
-    gtype: u32,
-    gcur: i64,
-    t: &CItemPointerData,
-    key: &mut i64,
-    isnull: &mut bool,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
+    OrdHeapKeyPgTryArgs {
+        scan,
+        so,
+        pair,
+        otype,
+        gtype,
+        gcur,
+        t,
+        key,
+        isnull,
+        out,
+        err,
+    }: OrdHeapKeyPgTryArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -341,15 +368,27 @@ pub(crate) fn ord_spill_visit() {
         }
     };
 }
+pub(crate) struct OrdSortBeginPgTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) cxt: *mut HostMemCtx,
+    pub(crate) desc: bool,
+    pub(crate) pair: bool,
+    pub(crate) mem_kb: usize,
+    pub(crate) sort_out: &'a0 mut *mut c_void,
+    pub(crate) sput_out: &'a1 mut *mut c_void,
+    pub(crate) sget_out: &'a2 mut *mut c_void,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn ord_sort_begin_pg_try(
-    cxt: *mut HostMemCtx,
-    desc: bool,
-    pair: bool,
-    mem_kb: usize,
-    sort_out: &mut *mut c_void,
-    sput_out: &mut *mut c_void,
-    sget_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
+    OrdSortBeginPgTryArgs {
+        cxt,
+        desc,
+        pair,
+        mem_kb,
+        sort_out,
+        sput_out,
+        sget_out,
+        err,
+    }: OrdSortBeginPgTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut r: (*mut c_void, *mut c_void, *mut c_void) = Default::default();
     let res = {
@@ -384,15 +423,27 @@ pub(crate) unsafe fn ord_sort_perform_pg_try(
 ) -> SiftStatus {
     status_from_res(unsafe { pg::ord_sort_perform(sort) }, err)
 }
+pub(crate) struct OrdSortNextPgTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) sort: *mut c_void,
+    pub(crate) sget: *mut c_void,
+    pub(crate) g: &'a0 mut i64,
+    pub(crate) k: &'a1 mut i64,
+    pub(crate) knull: &'a2 mut bool,
+    pub(crate) tid: &'a3 mut CItemPointerData,
+    pub(crate) out: &'a4 mut bool,
+    pub(crate) err: &'a5 mut SiftErrBuf,
+}
 pub(crate) unsafe fn ord_sort_next_pg_try(
-    sort: *mut c_void,
-    sget: *mut c_void,
-    g: &mut i64,
-    k: &mut i64,
-    knull: &mut bool,
-    tid: &mut CItemPointerData,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
+    OrdSortNextPgTryArgs {
+        sort,
+        sget,
+        g,
+        k,
+        knull,
+        tid,
+        out,
+        err,
+    }: OrdSortNextPgTryArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut r: (bool, i64, bool, i64, u64) = Default::default();
     let res = {
@@ -482,21 +533,37 @@ pub(crate) unsafe fn ord_check_open_pg_try(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct OrdFillPgArgs {
+    pub(crate) scan: *mut sift_abi::HostIndexScan,
+    pub(crate) ktup: *mut c_void,
+    pub(crate) ntup: *mut c_void,
+    pub(crate) otype: u32,
+    pub(crate) gtype: u32,
+    pub(crate) koff: usize,
+    pub(crate) goff: usize,
+    pub(crate) goffn: usize,
+    pub(crate) pair: bool,
+    pub(crate) g: i64,
+    pub(crate) key: i64,
+    pub(crate) isnull: bool,
+    pub(crate) tid: *const CItemPointerData,
+}
 pub(crate) unsafe fn ord_fill_pg(
-    scan: *mut sift_abi::HostIndexScan,
-    ktup: *mut c_void,
-    ntup: *mut c_void,
-    otype: u32,
-    gtype: u32,
-    koff: usize,
-    goff: usize,
-    goffn: usize,
-    pair: bool,
-    g: i64,
-    key: i64,
-    isnull: bool,
-    tid: *const CItemPointerData,
+    OrdFillPgArgs {
+        scan,
+        ktup,
+        ntup,
+        otype,
+        gtype,
+        koff,
+        goff,
+        goffn,
+        pair,
+        g,
+        key,
+        isnull,
+        tid,
+    }: OrdFillPgArgs,
 ) {
     let t = if isnull { ntup } else { ktup };
     unsafe {

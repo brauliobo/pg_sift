@@ -14,9 +14,10 @@ use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 const KEPT_TIME: u8 = 1;
 const KEPT_EXCL: u8 = 2;
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
@@ -102,12 +103,10 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         } else {
             0
         });
-        let mut no_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-        let mut no_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-        sift_smonth_init(no_months.as_mut_ptr());
-        sift_sday_init(no_days.as_mut_ptr());
-        let no_months = no_months.assume_init();
-        let no_days = no_days.assume_init();
+        let mut no_months: SiftScopeMonthTableC = FromZeros::new_zeroed();
+        let mut no_days: SiftScopeDayTableC = FromZeros::new_zeroed();
+        sift_smonth_init(&raw mut no_months);
+        sift_sday_init(&raw mut no_days);
         let mut buf = crate::f2::cube::stringinfo_new(1024);
         let st = si_append(ptr::from_mut(&mut buf).cast::<c_void>(), &[flags], err);
         if !st.is_ok() {
@@ -211,7 +210,16 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         let end = buf.add(klen);
         let mut at = ptr::null();
         let st =
-            sift_f2a_key_tables_fold(buf.add(1), end, shape, pr.kept_cube, mp, dp, &mut at, err);
+            sift_f2a_key_tables_fold(crate::cube::build_run::codec::SiftRsF2aKeyTablesFoldArgs {
+                p: buf.add(1),
+                end,
+                shape,
+                all: pr.kept_cube,
+                months: mp,
+                days: dp,
+                next_out: &mut at,
+                err,
+            });
         if !st.is_ok() {
             pfree(buf);
             return st;
@@ -235,14 +243,16 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             let st = {
                 let ex = &mut *pr.kept_excl;
                 sift_f2a_key_tables_fold(
-                    at,
-                    end,
-                    shape,
-                    &mut ex.all,
-                    &mut ex.months,
-                    &mut ex.days,
-                    &mut at2,
-                    err,
+                    crate::cube::build_run::codec::SiftRsF2aKeyTablesFoldArgs {
+                        p: at,
+                        end,
+                        shape,
+                        all: &mut ex.all,
+                        months: &mut ex.months,
+                        days: &mut ex.days,
+                        next_out: &mut at2,
+                        err,
+                    },
                 )
             };
             if !st.is_ok() {

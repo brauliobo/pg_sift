@@ -279,18 +279,32 @@ pub unsafe fn sift_rs_ks_find_code(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsKsWordCodesArgs {
+    pub ks_ptr: *mut c_void,
+    pub words: *const i64,
+    pub nwords: u32,
+    pub out_ptr: *mut *mut i64,
+    pub nout_ptr: *mut u32,
+    pub cap_ptr: *mut u32,
+    pub all_matched_out: *mut bool,
+    pub limit: u32,
+    pub room_out: *mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_ks_word_codes(
-    ks_ptr: *mut c_void,
-    words: *const i64,
-    nwords: u32,
-    out_ptr: *mut *mut i64,
-    nout_ptr: *mut u32,
-    cap_ptr: *mut u32,
-    all_matched_out: *mut bool,
-    limit: u32,
-    room_out: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsKsWordCodesArgs {
+        ks_ptr,
+        words,
+        nwords,
+        out_ptr,
+        nout_ptr,
+        cap_ptr,
+        all_matched_out,
+        limit,
+        room_out,
+        err,
+    }: SiftRsKsWordCodesArgs,
 ) -> SiftStatus {
     unsafe {
         {

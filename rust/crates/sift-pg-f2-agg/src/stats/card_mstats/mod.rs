@@ -1,4 +1,6 @@
-pub(crate) use crate::leaf::ops::sift_f2e_pg_granule_cell_inputs;
+pub(crate) use crate::leaf::ops::{
+    SiftF2ePgGranuleCellInputsArgs, sift_f2e_pg_granule_cell_inputs,
+};
 pub(crate) mod card;
 mod card_abi;
 mod card_leaf;
@@ -176,8 +178,8 @@ fn fold_mstats_col(
                 has_ndv = true;
             }
             let pm_ptr = pm_buf[nh].as_mut_ptr();
-            let nm = sift_mstats_col_mcvs(&s.ms, col, pm_ptr, SIFT_MSTATS_MCV_MAX as c_int);
-            let nm_usize = nm.clamp(0, SIFT_MSTATS_MCV_MAX as c_int) as usize;
+            let nm = sift_mstats_col_mcvs(&s.ms, col, pm_ptr, SIFT_MSTATS_MCV_MAX as i32);
+            let nm_usize = nm.clamp(0, SIFT_MSTATS_MCV_MAX as i32) as usize;
             for item in &pm_buf[nh][..nm_usize] {
                 let (wcnt, mut found) = ((item.count as f64) * s.weight, false);
                 for acc in &mut mvs[..n_mv] {
@@ -259,8 +261,8 @@ fn fold_mstats_col(
         let mut rest = false;
         if nh > 0 {
             let ok = sift_mstats_merge_hists(
-                opt_slice(hs.as_ptr(), (nh as c_int) as usize),
-                nh as c_int,
+                opt_slice(hs.as_ptr(), (nh as i32) as usize),
+                nh as i32,
                 kept.as_ptr(),
                 c_int::from(cs.n_mcv),
                 cs.hist_bounds.as_mut_ptr(),
@@ -436,19 +438,19 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
         let mut leaves = [0u16; SIFT_CARD_MAX_PREDS];
         let mut ndvs = [0.0f64; SIFT_CARD_MAX_PREDS];
         let (mut nk, mut joints, mut njoints) = (0i32, core::ptr::null(), 0u32);
-        sift_f2e_pg_granule_cell_inputs(
-            view,
-            ix,
-            spec,
-            &mut total_live,
-            &mut spec_nkeys,
-            leaves.as_mut_ptr(),
-            ndvs.as_mut_ptr(),
-            &mut nk,
-            &mut joints,
-            &mut njoints,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        sift_f2e_pg_granule_cell_inputs(SiftF2ePgGranuleCellInputsArgs {
+            view_p: view,
+            ix_p: ix,
+            spec_p: spec,
+            total_live_out: &mut total_live,
+            nkeys_out: &mut spec_nkeys,
+            leaves_out: leaves.as_mut_ptr(),
+            ndvs_out: ndvs.as_mut_ptr(),
+            n_out: &mut nk,
+            joints_out: &mut joints,
+            njoints_out: &mut njoints,
+            err: SiftErrBuf::uninit_header().as_mut_ptr(),
+        });
         if spec.is_null() || spec_nkeys == 0 {
             return 1.0;
         }
@@ -472,8 +474,8 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
             }
         }
         let multi = sift_card_ndv_multi(
-            opt_slice(d.as_ptr(), (nk_usize as c_int) as usize),
-            nk_usize as c_int,
+            opt_slice(d.as_ptr(), (nk_usize as i32) as usize),
+            nk_usize as i32,
             g_rows,
             0.0,
         );

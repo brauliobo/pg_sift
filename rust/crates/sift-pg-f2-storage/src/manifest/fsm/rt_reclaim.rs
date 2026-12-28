@@ -10,8 +10,9 @@ use crate::f2::manifest::fsm::rehome_coalesce::{
     sift_fsm_meta_move_active, sift_rs_fsm_coalesce_window,
 };
 use crate::f2::manifest::fsm::repack::{
-    CRsRepackEnv, sift_rs_fsm_coalesce_lists_should_repack, sift_rs_fsm_eval_quarantine_head,
-    sift_rs_fsm_queue_head_has_room, sift_rs_fsm_repack_lists, sift_rs_fsm_root_is_maint_idle,
+    CRsRepackEnv, SiftRsFsmEvalQuarantineHeadArgs, sift_rs_fsm_coalesce_lists_should_repack,
+    sift_rs_fsm_eval_quarantine_head, sift_rs_fsm_queue_head_has_room, sift_rs_fsm_repack_lists,
+    sift_rs_fsm_root_is_maint_idle,
 };
 use crate::f2::manifest::fsm::rt::{
     ctx_exclusive_inner, ctx_lock_inner, fsm_meta_mut, fsm_v2_mut, list_page_mut,
@@ -50,6 +51,7 @@ use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 const RECLAIM_BATCH_EXTENTS: usize = 512;
 use crate::f2::consts::SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES;
 #[inline]
@@ -88,28 +90,42 @@ pub(crate) unsafe fn repack_op_rs(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct RepackCommitRsArgs {
+    pub(crate) ctx: *mut c_void,
+    pub(crate) take_chain: *const u32,
+    pub(crate) ntake_chain: u32,
+    pub(crate) new_blks: *const u32,
+    pub(crate) new_imgs: *const u8,
+    pub(crate) nnew: u32,
+    pub(crate) new_root: *const u8,
+    pub(crate) set_hw: bool,
+    pub(crate) cut: u32,
+    pub(crate) put_chain: *const u32,
+    pub(crate) nput_chain: u32,
+}
 pub(crate) unsafe fn repack_commit_rs(
-    ctx: *mut c_void,
-    take_chain: *const u32,
-    ntake_chain: u32,
-    new_blks: *const u32,
-    new_imgs: *const u8,
-    nnew: u32,
-    new_root: *const u8,
-    set_hw: bool,
-    cut: u32,
-    put_chain: *const u32,
-    nput_chain: u32,
+    RepackCommitRsArgs {
+        ctx,
+        take_chain,
+        ntake_chain,
+        new_blks,
+        new_imgs,
+        nnew,
+        new_root,
+        set_hw,
+        cut,
+        put_chain,
+        nput_chain,
+    }: RepackCommitRsArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let c = &mut *ctx.cast::<CFsmCtx>();
         let rel = c.rel;
         if ntake_chain > 0 {
-            slab_mark_inner(rel, take_chain, ntake_chain as c_int, false)?;
+            slab_mark_inner(rel, take_chain, ntake_chain as i32, false)?;
         }
         if nnew > 0 {
-            (sift_f2_pg_newlog_write_try(rel, new_blks, new_imgs, nnew as c_int))?;
+            (sift_f2_pg_newlog_write_try(rel, new_blks, new_imgs, nnew as i32))?;
         }
         let mut x = PgXlog::start(rel, c.buf0)?;
         if set_hw {
@@ -123,7 +139,7 @@ pub(crate) unsafe fn repack_commit_rs(
         }
         x.finish()?;
         if nput_chain > 0 {
-            slab_mark_inner(rel, put_chain, nput_chain as c_int, true)?;
+            slab_mark_inner(rel, put_chain, nput_chain as i32, true)?;
         }
         Ok(())
     }
@@ -243,7 +259,7 @@ fn release_class(
 ) -> Result<c_int, SiftError> {
     Ok(
         if unsafe { slab_contains_in_inner(rel, root, x, e.start)? } {
-            SIFT_FSM_NCLASSES as c_int
+            SIFT_FSM_NCLASSES as i32
         } else {
             sift_fsm_class_floor(u64::from(e.nblocks))
         },
@@ -278,7 +294,7 @@ fn promote_entries(
                 continue;
             }
             piece.fence = 0;
-            if cls == SIFT_FSM_NCLASSES as c_int {
+            if cls == SIFT_FSM_NCLASSES as i32 {
                 let mut k = 0u32;
                 while k < piece.nblocks && slab_can_put_inner(c.rel, root, x, piece.start + k)? {
                     slab_put_inner(c.rel, x, root, piece.start + k)?;
@@ -295,8 +311,8 @@ fn promote_entries(
             pieces[n] = piece;
             n += 1;
         }
-        if cls != SIFT_FSM_NCLASSES as c_int {
-            n = (push_class_in_inner(c, x, root, cls, pieces.as_ptr(), n as c_int)?) as usize;
+        if cls != SIFT_FSM_NCLASSES as i32 {
+            n = (push_class_in_inner(c, x, root, cls, pieces.as_ptr(), n as i32)?) as usize;
         }
         sift_rs_fsm_apply_promoted(
             fsm_meta_mut(root),
@@ -327,18 +343,18 @@ fn reclaim_head_inner(
         }
         let mut eligible = [false; SIFT_FSM_QUEUE_CAP];
         let mut conflict = 0u64;
-        (sift_rs_fsm_eval_quarantine_head(
-            c.rel,
-            copy.as_ptr(),
-            c.exclusive,
-            c.standby_horizon,
-            c.horizon,
+        (sift_rs_fsm_eval_quarantine_head(SiftRsFsmEvalQuarantineHeadArgs {
+            rel: c.rel,
+            page: copy.as_ptr(),
+            exclusive: c.exclusive,
+            standby_horizon: c.standby_horizon,
+            horizon: c.horizon,
             lag,
-            c.vacuum_reading,
-            eligible.as_mut_ptr(),
-            eligible.len(),
-            &mut conflict,
-        ))?;
+            vacuum_reading: c.vacuum_reading,
+            eligible_out: eligible.as_mut_ptr(),
+            eligible_cap: eligible.len(),
+            out_conflict: &mut conflict,
+        }))?;
         loop {
             pg_check_interrupts()?;
             let mut x = PgXlog::start(c.rel, c.buf0)?;
@@ -547,7 +563,7 @@ fn queue_head_record_inner(c: &mut CFsmCtx) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let m = fsm_meta_mut(root);
-        let mut forest = core::mem::zeroed::<CFsmQueueForest>();
+        let mut forest = <CFsmQueueForest as FromZeros>::new_zeroed();
         (sift_rs_fsm_queue_load(c.rel, m.quarantine_head, &mut forest))?;
         let nbuf = PgBuf::new_blk(c.rel, blk)?;
         let page = x.register_owned(nbuf, GENERIC_XLOG_FULL_IMAGE)?;

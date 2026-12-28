@@ -22,6 +22,9 @@ pub(crate) use crate::f2::scope::leaf::plan::{
 use crate::scope::exec::run::abi::{CScopeStateTail, ScopeView};
 pub use crate::scope::exec::run::cube::*;
 pub use crate::scope::exec::run::pg_ops::*;
+pub(crate) use crate::scope::leaf::custom_scan::{
+    F2sPgDatumOpArgs, F2sPgMergeOpArgs, F2sPgMergeSortIoArgs, F2sPgTzOpArgs,
+};
 use crate::shared::SiftScopeShapeC;
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -434,7 +437,20 @@ pub unsafe fn cstring_to_text(
     err: *mut SiftErrBuf,
 ) -> Result<Datum, SiftStatus> {
     let mut out = 0usize;
-    let st = unsafe { f2s_pg_datum_op(7, 0.0, 0, 0, len, 0, 0, s, &mut out, err) };
+    let st = unsafe {
+        f2s_pg_datum_op(crate::scope::leaf::custom_scan::F2sPgDatumOpArgs {
+            op: 7,
+            fval: 0.0,
+            lo: 0,
+            hi: 0,
+            i0: len,
+            i1: 0,
+            k0: 0,
+            s,
+            out: &mut out,
+            err,
+        })
+    };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -446,17 +462,17 @@ pub unsafe fn tz_is_utc() -> bool {
     let mut oi = 0i32;
     let mut eb = SiftErrBuf::uninit_header();
     unsafe {
-        let _ = f2s_pg_tz_op(
-            -1,
-            0,
-            0,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut oi,
-            eb.as_mut_ptr(),
-        );
+        let _ = f2s_pg_tz_op(crate::scope::leaf::custom_scan::F2sPgTzOpArgs {
+            op: -1,
+            a_in: 0,
+            b_in: 0,
+            c_in: 0,
+            o0: ptr::null_mut(),
+            o1: ptr::null_mut(),
+            o2: ptr::null_mut(),
+            oi: &mut oi,
+            err: eb.as_mut_ptr(),
+        });
     }
     oi != 0
 }

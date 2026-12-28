@@ -68,17 +68,31 @@ pub fn found_filter_present(
     out_n as u32
 }
 
+#[derive(Debug)]
+pub struct AccumLookupReadsArgs<'a0, 'a1, 'a2> {
+    pub is_table_or_index_scan: bool,
+    pub is_index_scan: bool,
+    pub ntuples: f64,
+    pub nfiltered1: f64,
+    pub nfiltered2: f64,
+    pub nloops: f64,
+    pub read: &'a0 mut f64,
+    pub loaded: &'a1 mut f64,
+    pub index_scans: &'a2 mut f64,
+}
 /// Accumulates `SiftLookupReads` counters from one `PlanState` node's instrumentation.
 pub fn accum_lookup_reads(
-    is_table_or_index_scan: bool,
-    is_index_scan: bool,
-    ntuples: f64,
-    nfiltered1: f64,
-    nfiltered2: f64,
-    nloops: f64,
-    read: &mut f64,
-    loaded: &mut f64,
-    index_scans: &mut f64,
+    AccumLookupReadsArgs {
+        is_table_or_index_scan,
+        is_index_scan,
+        ntuples,
+        nfiltered1,
+        nfiltered2,
+        nloops,
+        read,
+        loaded,
+        index_scans,
+    }: AccumLookupReadsArgs<'_, '_, '_>,
 ) {
     if is_table_or_index_scan {
         *read += ntuples + nfiltered1 + nfiltered2;

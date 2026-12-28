@@ -161,6 +161,10 @@ struct CSnapInfoOut {
     hwm: u32,
     next_gen: u64,
 }
+pub(crate) struct SiftR3HostVerifySnapInfoArgs<'a5, 'a6> {
+    pub(crate) out_next_gen: &'a5 mut u64,
+    pub(crate) out_hwm: &'a6 mut u32,
+}
 pub(crate) unsafe fn sift_r3_host_verify_snap_info(
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     out_segs: &mut *const CSegEntry,
@@ -168,8 +172,10 @@ pub(crate) unsafe fn sift_r3_host_verify_snap_info(
     out_chain: &mut *const u32,
     out_nchain: &mut i32,
     out_version: &mut u32,
-    out_next_gen: &mut u64,
-    out_hwm: &mut u32,
+    SiftR3HostVerifySnapInfoArgs {
+        out_next_gen,
+        out_hwm,
+    }: SiftR3HostVerifySnapInfoArgs<'_, '_>,
 ) {
     let mut info = CSnapInfoOut {
         segs: ptr::null(),
@@ -240,15 +246,27 @@ pub(crate) unsafe fn sift_r3_host_verify_rel_nblocks(
 pub(crate) unsafe fn sift_r3_host_verify_gate19(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::sift_crt_pg_gate_verify(err) }
 }
+pub(crate) struct SiftR3HostVerifyCallVisitArgs {
+    pub(crate) visit: CExtentVisitFn,
+    pub(crate) arg: *mut c_void,
+    pub(crate) what: *const c_char,
+    pub(crate) gen_id: u64,
+    pub(crate) start: u32,
+    pub(crate) n: u64,
+    pub(crate) pending: bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_host_verify_call_visit(
-    visit: CExtentVisitFn,
-    arg: *mut c_void,
-    what: *const c_char,
-    gen_id: u64,
-    start: u32,
-    n: u64,
-    pending: bool,
-    err: *mut SiftErrBuf,
+    SiftR3HostVerifyCallVisitArgs {
+        visit,
+        arg,
+        what,
+        gen_id,
+        start,
+        n,
+        pending,
+        err,
+    }: SiftR3HostVerifyCallVisitArgs,
 ) -> SiftStatus {
     unsafe {
         pg::sift_crt_pg_visit_extent(
@@ -280,7 +298,7 @@ pub(crate) unsafe fn sift_r3_host_bms_next(bms: *const c_void, prev: i32) -> i32
     unsafe {
         (i64::from(super::pg_syms::bms_next_member(
             bms.cast(),
-            (i64::from(prev)) as c_int,
+            (i64::from(prev)) as i32,
         )) as u64) as i32
     }
 }

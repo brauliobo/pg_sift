@@ -1,6 +1,8 @@
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{count_grans, sift_f2_unnest_close};
-use crate::f2::scope::unnest::run::{unnest_batch_inner, unnest_open_run_inner};
+use crate::f2::scope::unnest::run::{
+    UnnestOpenRunInnerArgs, unnest_batch_inner, unnest_open_run_inner,
+};
 use crate::host::{
     sift_f2_pull_stats, sift_f2_staged_index, sift_r3_rs_pull_begin_units, sift_r3_rs_pull_end,
     sift_r3_rs_pull_next, sift_r3_rs_pull_unit,
@@ -87,11 +89,11 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
         p.heap = heap;
         p.index = index;
         p.err = ptr::null_mut();
-        let st = unnest_open_run_inner(
-            &mut p.u,
-            spec,
-            ptr::null_mut(),
-            ptr::null_mut(),
+        let st = unnest_open_run_inner(UnnestOpenRunInnerArgs {
+            u: &mut p.u,
+            spec_p: spec,
+            g: ptr::null_mut(),
+            rows: ptr::null_mut(),
             heap,
             index,
             keys,
@@ -100,7 +102,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
             stats,
             star,
             err,
-        );
+        });
         u_pg_mcxt_ctx(old, 2);
         if st != SiftStatus::Ok {
             MemoryContextDelete(cx);
@@ -139,9 +141,17 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
             }
             return SiftStatus::Ok;
         }
-        u_pg_par_plan_scan(
-            p.heap, p.index, p.u.snap, router, bytes, emit, arg, out, &mut *err,
-        )
+        u_pg_par_plan_scan(UPgParPlanScanArgs {
+            heap: p.heap,
+            index: p.index,
+            snap: p.u.snap,
+            r: router,
+            bytes,
+            emit,
+            arg,
+            out,
+            err: &mut *err,
+        })
     }
 }
 pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
@@ -171,7 +181,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
             ));
             out
         } else {
-            sift_f2_staged_index(staged, nstaged as c_int).cast()
+            sift_f2_staged_index(staged, nstaged as i32).cast()
         };
         let old = u_pg_mcxt_ctx(p.cx, 2);
         let st = sift_r3_rs_pull_begin_units(p.index, p.u.snap, &p.u.ps, lk, &mut p.u.pull, err);

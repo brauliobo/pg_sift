@@ -116,19 +116,33 @@ pub fn solve_disjoint_arms(
     }
 }
 
+#[derive(Debug)]
+pub struct FindPerGranPairArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub x0: i32,
+    pub x1: i32,
+    pub common_mask: u32,
+    pub k0_kinds: &'a0 [u8],
+    pub k0_idx: &'a1 [i32],
+    pub k0_null: &'a2 [bool],
+    pub k1_kinds: &'a3 [u8],
+    pub k1_idx: &'a4 [i32],
+    pub k1_null: &'a5 [bool],
+}
 /// Finds a per-granule `(detail_arm, rollup_arm, sub_ecol)` pair among two non-disjoint arms
 /// (`sift_two_find_per_gran_pair` in `src/agg/two/disjoint.c`).
 #[must_use]
 pub fn find_per_gran_pair(
-    x0: i32,
-    x1: i32,
-    common_mask: u32,
-    k0_kinds: &[u8],
-    k0_idx: &[i32],
-    k0_null: &[bool],
-    k1_kinds: &[u8],
-    k1_idx: &[i32],
-    k1_null: &[bool],
+    FindPerGranPairArgs {
+        x0,
+        x1,
+        common_mask,
+        k0_kinds,
+        k0_idx,
+        k0_null,
+        k1_kinds,
+        k1_idx,
+        k1_null,
+    }: FindPerGranPairArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Option<(i32, i32, i32)> {
     let n = k0_kinds
         .len()
@@ -205,23 +219,39 @@ pub const fn stream_fallback_eligible(ndims: i32, dim0_kind: i32, has_post: bool
     ndims <= 1 && !has_post && (ndims == 0 || dim0_kind != DIM_KIND_LEFT)
 }
 
+#[derive(Debug)]
+pub struct PreaggArmStateOkArgs {
+    pub id_attno: i32,
+    pub ran: bool,
+    pub arm_started: bool,
+    pub has_fallback: bool,
+    pub has_spec: bool,
+    pub has_ext: bool,
+    pub ext_unnest: bool,
+    pub par_strategy: i32,
+    pub has_text_index: bool,
+    pub spec_rows: bool,
+    pub spec_topk: i64,
+    pub nsources: i32,
+}
 /// Checks the executor-state eligibility gates for one arm (`preagg_arm_plan` in `exec.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 #[must_use]
 pub const fn preagg_arm_state_ok(
-    id_attno: i32,
-    ran: bool,
-    arm_started: bool,
-    has_fallback: bool,
-    has_spec: bool,
-    has_ext: bool,
-    ext_unnest: bool,
-    par_strategy: i32,
-    has_text_index: bool,
-    spec_rows: bool,
-    spec_topk: i64,
-    nsources: i32,
+    PreaggArmStateOkArgs {
+        id_attno,
+        ran,
+        arm_started,
+        has_fallback,
+        has_spec,
+        has_ext,
+        ext_unnest,
+        par_strategy,
+        has_text_index,
+        spec_rows,
+        spec_topk,
+        nsources,
+    }: PreaggArmStateOkArgs,
 ) -> bool {
     id_attno >= 0
         && !ran
@@ -272,18 +302,32 @@ pub struct PreaggArmDecision {
     pub bail_no_cube: bool,
 }
 
+#[derive(Debug)]
+pub struct SelectPreaggArmModeArgs {
+    pub multi: bool,
+    pub is_disjoint: bool,
+    pub has_pair: bool,
+    pub pair_a0: i32,
+    pub pair_a1: i32,
+    pub arm_idx: i32,
+    pub has_fold: bool,
+    pub has_hash: bool,
+    pub run_preagg: bool,
+}
 /// Computes the execution mode & bail flags for arm `a` in `two_run_preagg`.
 #[must_use]
 pub const fn select_preagg_arm_mode(
-    multi: bool,
-    is_disjoint: bool,
-    has_pair: bool,
-    pair_a0: i32,
-    pair_a1: i32,
-    arm_idx: i32,
-    has_fold: bool,
-    has_hash: bool,
-    run_preagg: bool,
+    SelectPreaggArmModeArgs {
+        multi,
+        is_disjoint,
+        has_pair,
+        pair_a0,
+        pair_a1,
+        arm_idx,
+        has_fold,
+        has_hash,
+        run_preagg,
+    }: SelectPreaggArmModeArgs,
 ) -> PreaggArmDecision {
     let is_pair = has_pair && (arm_idx == pair_a0 || arm_idx == pair_a1);
     let is_overlap = multi && !is_disjoint && !is_pair;
@@ -331,34 +375,62 @@ pub fn key_in_all_sets(k: i32, set_masks: &[u32]) -> bool {
     set_masks.iter().all(|&m| (m & bit) != 0)
 }
 
+#[derive(Debug)]
+pub struct PairRollupMetaOkArgs<'a0, 'a1> {
+    pub sub_ecol: i32,
+    pub p0_mapped_raw_leaf: i32,
+    pub p1_mapped_raw_leaf: i32,
+    pub p0_dead_left_dim: i32,
+    pub p1_dead_left_dim: i32,
+    pub p0_mapping_entity_dim: i32,
+    pub p1_mapping_entity_dim: i32,
+    pub p0_lookup_dims: u32,
+    pub p1_lookup_dims: u32,
+    pub p0_lookup_group_pay: &'a0 [u32],
+    pub p1_lookup_group_pay: &'a1 [u32],
+    pub p0_elem_filter_union: u64,
+    pub p0_n_spine_keys: i32,
+    pub p1_n_spine_keys: i32,
+    pub p0_has_month: bool,
+    pub p1_has_month: bool,
+    pub p0_month_shifted: bool,
+    pub p1_month_shifted: bool,
+    pub p0_month_unit: u32,
+    pub p1_month_unit: u32,
+    pub p0_month_date_rcol: i32,
+    pub p1_month_date_rcol: i32,
+    pub p0_month_iv_pay: i32,
+    pub p1_month_iv_pay: i32,
+}
 /// Checks scalar/mask metadata invariants of `sift_two_pair_rollup_ok` (`src/agg/two/exec_join.c`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn pair_rollup_meta_ok(
-    sub_ecol: i32,
-    p0_mapped_raw_leaf: i32,
-    p1_mapped_raw_leaf: i32,
-    p0_dead_left_dim: i32,
-    p1_dead_left_dim: i32,
-    p0_mapping_entity_dim: i32,
-    p1_mapping_entity_dim: i32,
-    p0_lookup_dims: u32,
-    p1_lookup_dims: u32,
-    p0_lookup_group_pay: &[u32],
-    p1_lookup_group_pay: &[u32],
-    p0_elem_filter_union: u64,
-    p0_n_spine_keys: i32,
-    p1_n_spine_keys: i32,
-    p0_has_month: bool,
-    p1_has_month: bool,
-    p0_month_shifted: bool,
-    p1_month_shifted: bool,
-    p0_month_unit: u32,
-    p1_month_unit: u32,
-    p0_month_date_rcol: i32,
-    p1_month_date_rcol: i32,
-    p0_month_iv_pay: i32,
-    p1_month_iv_pay: i32,
+    PairRollupMetaOkArgs {
+        sub_ecol,
+        p0_mapped_raw_leaf,
+        p1_mapped_raw_leaf,
+        p0_dead_left_dim,
+        p1_dead_left_dim,
+        p0_mapping_entity_dim,
+        p1_mapping_entity_dim,
+        p0_lookup_dims,
+        p1_lookup_dims,
+        p0_lookup_group_pay,
+        p1_lookup_group_pay,
+        p0_elem_filter_union,
+        p0_n_spine_keys,
+        p1_n_spine_keys,
+        p0_has_month,
+        p1_has_month,
+        p0_month_shifted,
+        p1_month_shifted,
+        p0_month_unit,
+        p1_month_unit,
+        p0_month_date_rcol,
+        p1_month_date_rcol,
+        p0_month_iv_pay,
+        p1_month_iv_pay,
+    }: PairRollupMetaOkArgs<'_, '_>,
 ) -> bool {
     if !(0..64).contains(&sub_ecol) {
         return false;
@@ -382,18 +454,31 @@ pub fn pair_rollup_meta_ok(
         && p0_month_iv_pay == p1_month_iv_pay
 }
 
+#[derive(Debug)]
+pub struct PairRollupAggOkArgs<'a0> {
+    pub a0_src: u32,
+    pub a1_src: u32,
+    pub a0_has_bin: bool,
+    pub a1_has_bin: bool,
+    pub a0_ecol: i32,
+    pub a1_ecol: i32,
+    pub bin_eq: bool,
+    pub elem_map: &'a0 [i32],
+}
 /// Checks one `rewrite_dist_id` aggregate pair in `sift_two_pair_rollup_ok`.
 #[inline]
 #[must_use]
 pub fn pair_rollup_agg_ok(
-    a0_src: u32,
-    a1_src: u32,
-    a0_has_bin: bool,
-    a1_has_bin: bool,
-    a0_ecol: i32,
-    a1_ecol: i32,
-    bin_eq: bool,
-    elem_map: &[i32],
+    PairRollupAggOkArgs {
+        a0_src,
+        a1_src,
+        a0_has_bin,
+        a1_has_bin,
+        a0_ecol,
+        a1_ecol,
+        bin_eq,
+        elem_map,
+    }: PairRollupAggOkArgs<'_>,
 ) -> bool {
     if a0_src != a1_src {
         return false;
@@ -408,42 +493,78 @@ pub fn pair_rollup_agg_ok(
     }
 }
 
+#[derive(Debug)]
+pub struct ArmsScanMetaCompatArgs {
+    pub a_nsources: i32,
+    pub b_nsources: i32,
+    pub a_has_star: bool,
+    pub b_has_star: bool,
+    pub a_has_marker: bool,
+    pub b_has_marker: bool,
+    pub a_has_route: bool,
+    pub b_has_route: bool,
+    pub a_route_keys_null: bool,
+    pub b_route_keys_null: bool,
+    pub routes_same: bool,
+    pub a_route_has_next: bool,
+    pub b_route_has_next: bool,
+    pub a_route_summary_oid: u32,
+    pub b_route_summary_oid: u32,
+    pub a_route_ord: u32,
+    pub b_route_ord: u32,
+    pub a_route_once: bool,
+    pub b_route_once: bool,
+    pub has_multi_fn: bool,
+    pub a_has_router: bool,
+    pub b_has_router: bool,
+    pub a_has_ext: bool,
+    pub b_has_ext: bool,
+    pub a_index_oid: u32,
+    pub b_index_oid: u32,
+    pub a_heap_oid: u32,
+    pub b_heap_oid: u32,
+    pub a_group_leaf: i32,
+    pub b_group_leaf: i32,
+    pub a_elem_fn: u32,
+    pub b_elem_fn: u32,
+}
 /// Checks the non-PG route/source/elem metadata compatibility in `arms_scan_compatible`.
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub const fn arms_scan_meta_compat(
-    a_nsources: i32,
-    b_nsources: i32,
-    a_has_star: bool,
-    b_has_star: bool,
-    a_has_marker: bool,
-    b_has_marker: bool,
-    a_has_route: bool,
-    b_has_route: bool,
-    a_route_keys_null: bool,
-    b_route_keys_null: bool,
-    routes_same: bool,
-    a_route_has_next: bool,
-    b_route_has_next: bool,
-    a_route_summary_oid: u32,
-    b_route_summary_oid: u32,
-    a_route_ord: u32,
-    b_route_ord: u32,
-    a_route_once: bool,
-    b_route_once: bool,
-    has_multi_fn: bool,
-    a_has_router: bool,
-    b_has_router: bool,
-    a_has_ext: bool,
-    b_has_ext: bool,
-    a_index_oid: u32,
-    b_index_oid: u32,
-    a_heap_oid: u32,
-    b_heap_oid: u32,
-    a_group_leaf: i32,
-    b_group_leaf: i32,
-    a_elem_fn: u32,
-    b_elem_fn: u32,
+    ArmsScanMetaCompatArgs {
+        a_nsources,
+        b_nsources,
+        a_has_star,
+        b_has_star,
+        a_has_marker,
+        b_has_marker,
+        a_has_route,
+        b_has_route,
+        a_route_keys_null,
+        b_route_keys_null,
+        routes_same,
+        a_route_has_next,
+        b_route_has_next,
+        a_route_summary_oid,
+        b_route_summary_oid,
+        a_route_ord,
+        b_route_ord,
+        a_route_once,
+        b_route_once,
+        has_multi_fn,
+        a_has_router,
+        b_has_router,
+        a_has_ext,
+        b_has_ext,
+        a_index_oid,
+        b_index_oid,
+        a_heap_oid,
+        b_heap_oid,
+        a_group_leaf,
+        b_group_leaf,
+        a_elem_fn,
+        b_elem_fn,
+    }: ArmsScanMetaCompatArgs,
 ) -> bool {
     if a_nsources != 1
         || b_nsources != 1

@@ -81,18 +81,32 @@ pub unsafe fn sift_rs_tourn_page_frontier(
         (capacity as usize) * size_of::<SiftTopNSchedTok>() + size_of::<SiftRsTournament>();
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsTournPushArgs {
+    pub t: *mut SiftRsTournament,
+    pub kind: u8,
+    pub part_slot: u32,
+    pub local_g: u32,
+    pub part_idx: u32,
+    pub k0: *const SiftTournBound,
+    pub k1: *const SiftTournBound,
+    pub shared_theta: u64,
+    pub accepted_out: *mut bool,
+    pub tokens_out: *mut u32,
+}
 pub unsafe fn sift_rs_tourn_push(
-    t: *mut SiftRsTournament,
-    kind: u8,
-    part_slot: u32,
-    local_g: u32,
-    part_idx: u32,
-    k0: *const SiftTournBound,
-    k1: *const SiftTournBound,
-    shared_theta: u64,
-    accepted_out: *mut bool,
-    tokens_out: *mut u32,
+    SiftRsTournPushArgs {
+        t,
+        kind,
+        part_slot,
+        local_g,
+        part_idx,
+        k0,
+        k1,
+        shared_theta,
+        accepted_out,
+        tokens_out,
+    }: SiftRsTournPushArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let tr = t

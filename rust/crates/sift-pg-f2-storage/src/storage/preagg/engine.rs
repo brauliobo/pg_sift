@@ -1,4 +1,4 @@
-use crate::f2::storage::preagg::soa::sift_preagg_soa_try_skip;
+use crate::f2::storage::preagg::soa::{SiftPreaggSoaTrySkipArgs, sift_preagg_soa_try_skip};
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::f2::storage::preagg::v2_read::ensure_granule_dir_impl;
 use crate::f2::storage::preagg::v2_wire::{
@@ -92,16 +92,16 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
                 (peek.as_ptr(), n)
             };
             let (mut need, mut pruned, mut exceeded) = (0u32, false, false);
-            let ok = sift_preagg_soa_try_skip(
+            let ok = sift_preagg_soa_try_skip(SiftPreaggSoaTrySkipArgs {
                 cd,
-                hdr_ptr,
+                hdr_buf: hdr_ptr,
                 hdr_len,
                 wlen,
-                spec.cast(),
-                &mut need,
-                &mut pruned,
-                &mut exceeded,
-            );
+                spec: spec.cast(),
+                need_bytes_out: &mut need,
+                pruned_all_out: &mut pruned,
+                budget_exceeded_out: &mut exceeded,
+            });
             if !ok {
                 return Err(SiftError::corrupt_index(
                     "The pre-aggregate section of a part is damaged: the cells of a granule."

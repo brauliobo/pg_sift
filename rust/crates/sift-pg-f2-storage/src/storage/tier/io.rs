@@ -44,6 +44,7 @@ pub struct CTierListing {
     pub n: c_int,
     pub keys: [[c_char; KEY_SLOT_LEN]; LISTING_CAP],
 }
+sift_pg_base::from_zeros!(CTierListing);
 const _: () = assert!(size_of::<CTierListing>() == 20496);
 /// C-ABI mirror of `SiftTierBackendOps` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]

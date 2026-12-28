@@ -18,6 +18,7 @@ pub struct CSiftMatchKeys {
     pub pm: CSiftPageMatch,
     pub word: c_int,
 }
+sift_pg_base::from_zeros!(CSiftMatchKeys);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CHybridRow {
@@ -227,15 +228,28 @@ pub fn hybrid_par_hdr_init_core(hdr: &CHybridParHdr) {
     h.heap_vet_rows.store(0, Ordering::Relaxed);
     h.workers_ran.store(0, Ordering::Relaxed);
 }
+#[derive(Debug)]
+pub struct HybridParHdrPublishCoreArgs<'a0> {
+    pub hdr: &'a0 CHybridParHdr,
+    pub chunks: u64,
+    pub bridge_tids: u64,
+    pub grans_seen: u64,
+    pub grans_skipped: u64,
+    pub rows_agg: u64,
+    pub heap_vet_rows: u64,
+    pub is_worker: bool,
+}
 pub fn hybrid_par_hdr_publish_core(
-    hdr: &CHybridParHdr,
-    chunks: u64,
-    bridge_tids: u64,
-    grans_seen: u64,
-    grans_skipped: u64,
-    rows_agg: u64,
-    heap_vet_rows: u64,
-    is_worker: bool,
+    HybridParHdrPublishCoreArgs {
+        hdr,
+        chunks,
+        bridge_tids,
+        grans_seen,
+        grans_skipped,
+        rows_agg,
+        heap_vet_rows,
+        is_worker,
+    }: HybridParHdrPublishCoreArgs<'_>,
 ) {
     let h = hdr;
     h.chunks.fetch_add(chunks, Ordering::Relaxed);
@@ -260,15 +274,28 @@ pub fn hybrid_par_hdr_totals_core(h: &CHybridParHdr, out: &mut CHybridParTotals)
     };
     *out = totals;
 }
+#[derive(Debug)]
+pub struct HybridEvalStringCoreArgs<'a0, 'a1, 'a2> {
+    pub is_ieq: bool,
+    pub fold: bool,
+    pub src: *const c_char,
+    pub len: u32,
+    pub dst: *mut c_char,
+    pub litlen_out: &'a0 mut u32,
+    pub col_op_out: &'a1 mut u32,
+    pub nvals_out: &'a2 mut c_int,
+}
 pub unsafe fn hybrid_eval_string_core(
-    is_ieq: bool,
-    fold: bool,
-    src: *const c_char,
-    len: u32,
-    dst: *mut c_char,
-    litlen_out: &mut u32,
-    col_op_out: &mut u32,
-    nvals_out: &mut c_int,
+    HybridEvalStringCoreArgs {
+        is_ieq,
+        fold,
+        src,
+        len,
+        dst,
+        litlen_out,
+        col_op_out,
+        nvals_out,
+    }: HybridEvalStringCoreArgs<'_, '_, '_>,
 ) -> c_int {
     unsafe {
         let n = len as usize;

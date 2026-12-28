@@ -19,6 +19,7 @@ use sift_ht::{
     CTRL_EMPTY, DistinctSet, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig,
     InlineKey16, SaltedHt, UpsertOutcome, du64_pair_hash, hash_bytes, hash1,
 };
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::misc::CAdaptivePipeline;
 use sift_pg_core::sys::crt::misc::{
     sift_apipe_add, sift_apipe_granule_done, sift_apipe_init, sift_apipe_order, sift_apipe_record,
@@ -458,7 +459,7 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestR
 }
 pub fn run_apipe(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     unsafe {
-        let mut p: CAdaptivePipeline = core::mem::zeroed();
+        let mut p: CAdaptivePipeline = FromZeros::new_zeroed();
         sift_apipe_init(&mut p);
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, 0);
@@ -497,7 +498,7 @@ pub fn run_apipe_filter(
         let (bd, _) = read_i64_arr(fcinfo, 1, err)?;
         let barrier = fc_bool(fcinfo, 2, err)?;
         let na = ad.len();
-        let mut p: CAdaptivePipeline = core::mem::zeroed();
+        let mut p: CAdaptivePipeline = FromZeros::new_zeroed();
         sift_apipe_init(&mut p);
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, u8::from(barrier));
@@ -709,13 +710,13 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         let batch = (fc_i32(fcinfo, 2, err)? as usize).min(SIFT_VEC_LEN).max(1);
         let fused = fc_bool(fcinfo, 3, err)?;
         let keyed = !k_isnull;
-        let mut spec: CSiftAggSpec = core::mem::zeroed();
+        let mut spec: CSiftAggSpec = FromZeros::new_zeroed();
         let mut key_col =
-            [core::mem::zeroed::<crate::shared::exec_vexpr_expr_str::CSiftAggCol>(); 1];
+            [<crate::shared::exec_vexpr_expr_str::CSiftAggCol as FromZeros>::new_zeroed(); 1];
         key_col[0].attno = 1;
         key_col[0].typid = INT4OID;
         let naggs = if fused { 2 } else { 1 };
-        let mut aggs: [CSiftAggCall; 2] = core::mem::zeroed();
+        let mut aggs: [CSiftAggCall; 2] = FromZeros::new_zeroed();
         for a in aggs.iter_mut().take(naggs) {
             a.kind = SAGG_COUNT_DISTINCT;
             a.arg.attno = 2;
@@ -773,7 +774,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         let mut at = 0usize;
         while at < vals.len() {
             let m = (vals.len() - at).min(batch);
-            let mut bs: CSiftBatchSel = core::mem::zeroed();
+            let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
             bs.n_raw = m as u16;
             bs.n_active = m as u16;
             bs.all_active = true;
@@ -794,7 +795,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
             for j in 0..naggs {
                 sift_agg_group_update_dist_cells(
                     g,
-                    j as c_int,
+                    j as i32,
                     &bs,
                     keyvec.as_ptr(),
                     argvec.as_ptr(),

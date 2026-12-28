@@ -11,7 +11,7 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
-use crate::f2::storage::compact::hybrid::ops::sift_rs_hyb_fill_plan;
+use crate::f2::storage::compact::hybrid::ops::{SiftRsHybFillPlanArgs, sift_rs_hyb_fill_plan};
 use crate::f2::storage::compact::sink::CSiftGranuleView;
 use crate::f2::storage::granule::core::sift_xid_to_fxid;
 use crate::f2::storage::l0::rowbuf::api::{
@@ -22,12 +22,13 @@ use crate::host::{CSiftF2KllBuild, sift_f2_kll_free};
 use crate::storage::compact::runner::hybrid::dict_api::sift_hybrid_remap_pass_granule;
 use crate::storage::compact::runner::hybrid::encode_api::sift_hybrid_row_key_bytes;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::zero::FromZeros;
 /// C-ABI mirror of `SiftGranuleKeyRange` (`src/col/f2/preagg/v2.h`, 160 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -37,6 +38,7 @@ struct CSiftGranuleKeyRange {
     plo: [u8; SIFT_BOUND_BYTES],
     phi: [u8; SIFT_BOUND_BYTES],
 }
+sift_pg_base::from_zeros!(CSiftGranuleKeyRange);
 /// C-ABI mirror of `SiftPartIn` (`src/col/f2/meta.h`, 112 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -172,16 +174,16 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
         let mut steps = ptr::null_mut();
         let mut nsteps = 0u32;
         pg_result(hx.rel, || {
-            sift_rs_hyb_fill_plan(
-                fr.dir,
-                fr.ng,
-                &mut fr.at,
+            sift_rs_hyb_fill_plan(SiftRsHybFillPlanArgs {
+                dir: fr.dir,
+                ng: fr.ng,
+                cur_at_inout: &mut fr.at,
                 off,
                 n,
-                &mut reset,
-                &mut steps,
-                &mut nsteps,
-            )
+                reset_out: &mut reset,
+                steps_out: &mut steps,
+                nsteps_out: &mut nsteps,
+            })
         });
         if reset {
             hyb_fill_drop_rec(&mut *f);
@@ -196,7 +198,7 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                         fr.rec = og.rec;
                         fr.own_rec = false;
                     } else if og.remapped {
-                        let mut gd: CGranuleDesc = zeroed();
+                        let mut gd: CGranuleDesc = FromZeros::new_zeroed();
                         let _ = sift_hybrid_remap_pass_granule(
                             fr.hx,
                             c_int::from(og.src_part),
@@ -208,7 +210,7 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                         );
                         fr.own_rec = true;
                     } else {
-                        let mut gd: CGranuleDesc = zeroed();
+                        let mut gd: CGranuleDesc = FromZeros::new_zeroed();
                         fr.rec = sift_part_read_granule(
                             hx.rel,
                             (*hx.in_parts.add(usize::from(og.src_part))).part,
@@ -314,7 +316,7 @@ pub(crate) unsafe fn part_key_bounds(
         if spec_int_keys((*hx).spec) == 0 || ng == 0 {
             return;
         }
-        let mut first: CSiftGranuleKeyRange = zeroed();
+        let mut first: CSiftGranuleKeyRange = FromZeros::new_zeroed();
         granule_range(hx, grans, &mut first);
         ptr::copy_nonoverlapping(first.lo.as_ptr(), lo, SIFT_BOUND_BYTES);
         let mut kr = first;
@@ -327,7 +329,7 @@ pub(crate) unsafe fn part_key_bounds(
             }
             g += 1;
         }
-        let mut last: CSiftGranuleKeyRange = zeroed();
+        let mut last: CSiftGranuleKeyRange = FromZeros::new_zeroed();
         granule_range(hx, grans.add((ng - 1) as usize), &mut last);
         ptr::copy_nonoverlapping(last.hi.as_ptr(), hi, SIFT_BOUND_BYTES);
         kr = last;

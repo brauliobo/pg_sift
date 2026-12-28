@@ -23,11 +23,11 @@ use crate::f2::storage::test_sql::host::{
 };
 use crate::host::{sift_colz_available, sift_colz_bound, sift_colz_compress};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::agg::SVEC_I64;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const F2T_CHINT_KEY_PRESENT: u8 = 8;
 const F2T_CHUNK_ALL_NULL: u16 = 1 << 1;
 const F2T_ENC_NULL_SPARSE: u16 = 0x0100;
@@ -80,7 +80,7 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
             isnull[idx] = false;
             vals[idx] = 1_000_000 + idx as i64;
         }
-        let mut col: CColIn = zeroed();
+        let mut col: CColIn = FromZeros::new_zeroed();
         col.kind = SIFT_CELL_INT as i32;
         col.i = vals.as_ptr();
         col.isnull = isnull.as_ptr();
@@ -112,8 +112,8 @@ pub fn sql_f2_sparse(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         }
         let mut dbuf = vec![0i64; F2T_VEC_LEN + F2T_VEC_PAD];
         let mut vbuf = vec![0u64; F2T_VEC_WORDS + 8];
-        let mut dst: CSiftVec = zeroed();
-        dst.vtype = SVEC_I64 as c_int;
+        let mut dst: CSiftVec = FromZeros::new_zeroed();
+        dst.vtype = SVEC_I64 as i32;
         dst.data = dbuf.as_mut_ptr().cast();
         dst.valid = vbuf.as_mut_ptr();
         let (mut vec_ok, mut from) = (true, 0usize);
@@ -209,7 +209,7 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                 vals[r] = 0;
             }
         }
-        let mut col: CColIn = zeroed();
+        let mut col: CColIn = FromZeros::new_zeroed();
         col.kind = SIFT_CELL_INT as i32;
         col.i = vals.as_ptr();
         col.isnull = isnull.as_ptr();
@@ -225,7 +225,7 @@ pub fn sql_f2_key(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
             SIFT_CHINT_AUTO
         };
         let (_raw, _desc, v) = encode_and_open_one(&col, nu, -1, F2T_TIER_WARM_L1)?;
-        let mut ck: CChunk = zeroed();
+        let mut ck: CChunk = FromZeros::new_zeroed();
         sift_r3_chunk_open(&v, 1, &mut ck)?;
         let cref = *ck.ref_;
         let keyp = ck._f56.cast_const();
@@ -300,8 +300,8 @@ pub fn sql_f2_fsst(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         }
         let ptrs: Vec<*const c_char> = strs.iter().map(|b| b.as_ptr().cast()).collect();
         let lens: Vec<u32> = strs.iter().map(|b| b.len() as u32).collect();
-        let mut t: Box<SiftFsst> = Box::new(zeroed());
-        let mut t2: Box<SiftFsst> = Box::new(zeroed());
+        let mut t: Box<SiftFsst> = Box::new(FromZeros::new_zeroed());
+        let mut t2: Box<SiftFsst> = Box::new(FromZeros::new_zeroed());
         let mut permille = 0u32;
         sift_fsst_train(
             &mut *t,

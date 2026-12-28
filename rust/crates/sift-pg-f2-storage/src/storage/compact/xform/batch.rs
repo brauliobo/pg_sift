@@ -37,6 +37,7 @@ use sift_f2_compact::xform_wire::{
     CorrParseErr, EventParseErr, XformEvCache, parse_corr_bytes_layout, parse_event_bytes_layout,
 };
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static XFORM_EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };
 }
@@ -183,7 +184,7 @@ unsafe fn init_ev_outputs(
         return Err(invalid_err(msg));
     }
     unsafe {
-        *out = core::mem::zeroed();
+        *out = FromZeros::new_zeroed();
         *ok_out = false;
     }
     Ok(())
@@ -260,7 +261,7 @@ pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
             if out.is_null() || ok_out.is_null() {
                 return Err(invalid_err("null read_cached_part_ev arg"));
             }
-            *out = core::mem::zeroed();
+            *out = FromZeros::new_zeroed();
             *ok_out = false;
             if header_blk == INVALID_BLOCK_NUMBER {
                 return Ok(());
@@ -330,7 +331,7 @@ pub unsafe fn sift_transform_draft_free(d: *mut CSiftTransformDraft) {
                 pg_free(p);
             }
         }
-        *dr = core::mem::zeroed();
+        *dr = FromZeros::new_zeroed();
     }
 }
 pub unsafe fn sift_transform_event_free(v: *mut CSiftTransformEventView) {
@@ -345,7 +346,7 @@ pub unsafe fn sift_transform_event_free(v: *mut CSiftTransformEventView) {
         if !vr.corr_backing.is_null() {
             pg_free(vr.corr_backing);
         }
-        *vr = core::mem::zeroed();
+        *vr = FromZeros::new_zeroed();
     }
 }
 pub(crate) unsafe fn sift_rs_lineage_read_part_sections(

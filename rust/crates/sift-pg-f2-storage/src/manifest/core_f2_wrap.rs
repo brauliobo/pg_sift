@@ -1,4 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use crate::guard::write_err_buf;
 use crate::manifest::core_f2::Cf2Allocset;
 use crate::manifest::core_f2::*;
@@ -241,7 +240,7 @@ pub(crate) fn sift_f2_pg_f24_write_allowed() -> bool {
 }
 #[inline]
 pub(crate) fn sift_f2_pg_format_version() -> c_int {
-    cf2_env_flags().i0 as c_int
+    cf2_env_flags().i0 as i32
 }
 pub(crate) use crate::host::sift_standby_replay_floor as sift_f2_pg_standby_replay_floor;
 #[inline]
@@ -507,17 +506,31 @@ pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_leave(
         }
     }
 }
+pub(crate) struct SiftF2PgSweepWalkTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) emit: SiftF2BlockEmitFn,
+    pub(crate) ctx: *mut c_void,
+    pub(crate) out_meta_bytes: *mut u8,
+    pub(crate) meta_cap: usize,
+    pub(crate) out_root: *mut u8,
+    pub(crate) out_slabs: &'a0 mut CSiftFsmSlabDir,
+    pub(crate) out_why: &'a1 mut *const c_char,
+    pub(crate) out_ok: &'a2 mut bool,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
-    rel: *mut HostRel,
-    emit: SiftF2BlockEmitFn,
-    ctx: *mut c_void,
-    out_meta_bytes: *mut u8,
-    meta_cap: usize,
-    out_root: *mut u8,
-    out_slabs: &mut CSiftFsmSlabDir,
-    out_why: &mut *const c_char,
-    out_ok: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2PgSweepWalkTryArgs {
+        rel,
+        emit,
+        ctx,
+        out_meta_bytes,
+        meta_cap,
+        out_root,
+        out_slabs,
+        out_why,
+        out_ok,
+        err,
+    }: SiftF2PgSweepWalkTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *out_ok = false;
@@ -542,7 +555,7 @@ pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
             keep_slabs: true,
             why: ptr::null(),
             root: [0u8; SIFT_RS_BLCKSZ],
-            slabs: CSiftFsmSlabDir::default(),
+            slabs: core::default::Default::default(),
             pool_lo: 0,
             pool_mask: 0,
             pool_seen: 0,

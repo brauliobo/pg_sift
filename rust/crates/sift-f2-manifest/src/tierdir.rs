@@ -376,7 +376,6 @@ pub fn read_tier_dir<H: Host>(
     Ok(out)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn walk_tier_rec<H: Host>(
     host: &H,
     rel: RelHandle,
@@ -661,7 +660,6 @@ pub fn apply_tier_compat_flags(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn decode_tierdir_entries<T>(
     blk: BlockNo,
     kind: &str,

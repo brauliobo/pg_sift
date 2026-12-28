@@ -8,11 +8,11 @@ use sift_f2_tier::curl_state::{
 };
 use sift_f2_tier::fc_shm::{
     CurlHeaderAction, FC_DIR_COUNT, FC_STATE_EVICTING, FC_STATE_LIVE, FC_STATE_TOMB, FcDirState,
-    FcLoc, FcSlotState, SecRangeSpec, build_object_ranges, curl_backoff_ms, curl_parse_header_line,
-    curl_timeout_secs, estimate_tier_backlog, fc_dir_ready_op, fc_dir_recover_advance_op,
-    fc_dir_recover_begin_op, fc_dir_recover_end_op, fc_dir_register, fc_dir_seg_op, fc_route,
-    fc_shard_insert_loc, fc_shard_pin_loc, fc_shard_remove, fc_shard_remove_seg, fc_shard_unpin,
-    strip_object_image_extents,
+    FcLoc, FcShardInsertLocArgs, FcShardRemoveArgs, FcSlotState, SecRangeSpec, build_object_ranges,
+    curl_backoff_ms, curl_parse_header_line, curl_timeout_secs, estimate_tier_backlog,
+    fc_dir_ready_op, fc_dir_recover_advance_op, fc_dir_recover_begin_op, fc_dir_recover_end_op,
+    fc_dir_register, fc_dir_seg_op, fc_route, fc_shard_insert_loc, fc_shard_pin_loc,
+    fc_shard_remove, fc_shard_remove_seg, fc_shard_unpin, strip_object_image_extents,
 };
 
 #[test]

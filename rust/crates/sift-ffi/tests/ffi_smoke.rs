@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use core::hint::black_box;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -27,7 +25,7 @@ fn abi_version_and_init_work() {
         detected: SIFT_SIMD_AVX2,
         active: SIFT_SIMD_AVX2,
     };
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: stack references to `cpu` and `eb` are valid for the call.
     let st = unsafe { sift_rs_init(&cpu, &mut eb) };
     assert_eq!(st, SiftStatus::Ok);
@@ -37,7 +35,7 @@ fn abi_version_and_init_work() {
 #[test]
 fn ffi_guard_catches_panic() {
     guard::install_panic_hook();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = ffi_guard!(&mut eb, {
         panic!("unit test panic");
     });
@@ -47,7 +45,7 @@ fn ffi_guard_catches_panic() {
 
 #[test]
 fn ffi_guard_maps_sift_error() {
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     let st = ffi_guard!(&mut eb, {
         Err(SiftError::limit("cap exceeded", "Raise work_mem."))
     });

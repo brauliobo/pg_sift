@@ -23,7 +23,7 @@ use crate::f2::storage::root::pg_prims::{
 use crate::guard::opt_slice;
 use crate::host::sift_part_lock_release;
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -32,6 +32,7 @@ use sift_f2_manifest::{SIFT_PARTLIST_CAP, SIFT_SCOPEDIR_CAP};
 use sift_f2_part::SIFT_EXTLIST_CAP;
 use sift_f2_wire::tail_plan::{Pick, Span};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 struct MetaMoveGuard(*mut c_void);
 impl Drop for MetaMoveGuard {
     fn drop(&mut self) {
@@ -66,7 +67,7 @@ impl Default for TailDvMove {
         Self {
             from: Vec::new(),
             to: Vec::new(),
-            stamp: unsafe { zeroed() },
+            stamp: FromZeros::new_zeroed(),
         }
     }
 }
@@ -115,7 +116,7 @@ fn alloc_pieces(
     out: &mut [CExtent],
 ) -> Result<usize, SiftError> {
     let mut n: c_int = 0;
-    let max = out.len() as c_int;
+    let max = out.len() as i32;
     let first_cut = whole.map_or(cut, |w| w.below_part);
     let exact = whole.is_none();
     sift_f2s3_tail_fsm_alloc_below_try(rel, want, first_cut, exact, out.as_mut_ptr(), max, &mut n)?;
@@ -145,8 +146,8 @@ unsafe fn release_extents(rel: *mut HostRel, exts: &[CExtent]) -> Result<(), Sif
         unsafe {
             sift_f2s3_tail_fsm_release_try(
                 rel,
-                opt_slice(exts.as_ptr(), (exts.len() as c_int) as usize),
-                exts.len() as c_int,
+                opt_slice(exts.as_ptr(), (exts.len() as i32) as usize),
+                exts.len() as i32,
                 &mut eb,
             )
         },
@@ -184,7 +185,7 @@ unsafe fn alloc_below_extents(
                 below,
                 false,
                 ext.as_mut_ptr(),
-                ext.len() as c_int,
+                ext.len() as i32,
                 &mut n,
             )
         })
@@ -215,7 +216,7 @@ unsafe fn move_dv(
         let stamp = dv_stamp_try(rel, planned.dv_blk)?;
         let mut to = Vec::with_capacity(nf);
         for ex in &from {
-            let mut dst: CExtent = zeroed();
+            let mut dst: CExtent = FromZeros::new_zeroed();
             let mut got: c_int = 0;
             let st = crate::guard::run_ffi(&mut eb, || {
                 sift_f2s3_tail_fsm_alloc_below_try(
@@ -242,7 +243,7 @@ unsafe fn move_dv(
             rel,
             from.as_ptr(),
             to.as_ptr(),
-            nf as c_int,
+            nf as i32,
             planned.dv_gen,
             &mut eb,
         );
@@ -291,7 +292,7 @@ unsafe fn publish_move(
                         (&raw const cur).cast::<CPartDesc>(),
                         1,
                         freed.as_ptr(),
-                        freed.len() as c_int,
+                        freed.len() as i32,
                         &mut eb,
                     );
                     sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -351,7 +352,7 @@ unsafe fn move_pieces_locked(
         let mut to = Vec::new();
         if want > 0 {
             let max = want.min(SIFT_TAIL_MAX_PIECES) as usize;
-            to.resize(max, zeroed());
+            to.resize(max, FromZeros::new_zeroed());
             let nto = alloc_pieces(rel, want, cut, whole, &mut to)?;
             if nto == 0 {
                 return Ok(PIECES_NO_ROOM);
@@ -399,13 +400,13 @@ unsafe fn move_pieces_locked(
         if want == 0 && dv.to.is_empty() && cut != HEADER_ONLY {
             return Ok(PIECES_SKIPPED);
         }
-        let mut mv: CPartMove = zeroed();
+        let mut mv: CPartMove = FromZeros::new_zeroed();
         let st = sift_f2s3_tail_part_move_try(
             rel,
             part,
             cut,
             to.as_ptr(),
-            to.len() as c_int,
+            to.len() as i32,
             &mut mv,
             &mut eb,
         );
@@ -429,7 +430,7 @@ unsafe fn move_scope(
         let mut to = Vec::new();
         if want > 0 {
             let max = want.min(SIFT_TAIL_MAX_PIECES) as usize;
-            to.resize(max, zeroed());
+            to.resize(max, FromZeros::new_zeroed());
             let nto = alloc_pieces(rel, want, cut, whole, &mut to)?;
             to.truncate(nto);
         }
@@ -463,7 +464,7 @@ unsafe fn move_scope(
                 it.scope_header,
                 cut,
                 to.as_ptr(),
-                to.len() as c_int,
+                to.len() as i32,
                 &mut ok,
                 &mut eb,
             )
@@ -471,7 +472,7 @@ unsafe fn move_scope(
             let (rblocks, mut root_to) = (it.scope_root_blocks, Vec::new());
             if rblocks > 0 {
                 let rmax = rblocks.min(SIFT_TAIL_MAX_PIECES) as usize;
-                root_to.resize(rmax, zeroed());
+                root_to.resize(rmax, FromZeros::new_zeroed());
                 let nr = alloc_pieces(rel, rblocks, cut, whole, &mut root_to)?;
                 if nr == 0 {
                     release_extents(rel, &to)?;
@@ -487,13 +488,13 @@ unsafe fn move_scope(
                 it.scope_header,
                 cut,
                 to.as_ptr(),
-                to.len() as c_int,
+                to.len() as i32,
                 if root_to.is_empty() {
                     ptr::null()
                 } else {
                     root_to.as_ptr()
                 },
-                root_to.len() as c_int,
+                root_to.len() as i32,
                 &mut ok,
                 &mut eb,
             )
@@ -505,7 +506,7 @@ unsafe fn move_scope(
                 it.scope_header,
                 cut,
                 to.as_ptr(),
-                to.len() as c_int,
+                to.len() as i32,
                 &mut ok,
                 &mut eb,
             )
@@ -562,7 +563,7 @@ pub(super) unsafe fn tail_move_below(
 ) -> Result<(bool, bool), SiftError> {
     unsafe {
         let max = (span.blocks / SIFT_FSM_MAX_EXTENT + SIFT_FSM_NCLASSES as u64 + 1) as usize;
-        let mut ext: Vec<CExtent> = vec![zeroed(); max];
+        let mut ext: Vec<CExtent> = vec![FromZeros::new_zeroed(); max];
         let _n: c_int = 0;
         let mut n = alloc_below_extents(rel, span.blocks, pick.below_part, &mut ext)?;
         if n == 0 {

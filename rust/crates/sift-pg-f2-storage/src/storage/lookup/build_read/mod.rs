@@ -1,5 +1,6 @@
 use crate::host::{sift_derived_str_hash, sift_host_lookup_seg_corrupt};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "testing")]
 #[inline]
 pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut CPreaggBuild, ng: u32) {
@@ -90,7 +91,7 @@ pub(super) use crate::host::{
     sift_host_lookup_schema_date_col,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_f2_derived::lookup::make_lookup_spec;
 use sift_f2_part::lookup::SIFT_DERIVED_LEAF_BASE;
@@ -129,6 +130,7 @@ pub struct CLookupCacheMeta {
     pub next_part_id: *mut u32,
     pub published: *mut bool,
 }
+sift_pg_base::from_zeros!(CLookupCacheMeta);
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftDerivedListBuild {
@@ -170,6 +172,7 @@ pub(super) struct LookupRefs {
     deps: SiftGranDepsBuf,
     complete: bool,
 }
+sift_pg_base::from_zeros!(LookupRefs);
 pub(super) use crate::host::sift_preagg_v2_begin;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
@@ -218,9 +221,8 @@ unsafe fn init_build_struct(
     ncols: c_int,
 ) -> *mut SiftDerivedListBuild {
     unsafe {
-        let mut meta = MaybeUninit::<CLookupCacheMeta>::zeroed();
-        sift_host_lookup_cache_meta(cache, meta.as_mut_ptr());
-        let meta = meta.assume_init();
+        let mut meta: CLookupCacheMeta = FromZeros::new_zeroed();
+        sift_host_lookup_cache_meta(cache, &raw mut meta);
         let b = host_alloc_bytes(size_of::<SiftDerivedListBuild>(), true)
             .cast::<SiftDerivedListBuild>();
         (*b).cx = cx;
@@ -373,7 +375,7 @@ pub unsafe fn sift_derived_list_use_cubes(b: *mut SiftDerivedListBuild, pp: *con
         return;
     }
     unsafe {
-        let mut plan = MaybeUninit::<SiftPreaggPlan>::zeroed().assume_init();
+        let mut plan = <SiftPreaggPlan as FromZeros>::new_zeroed();
         plan.ncubes = c_int::from((*pp).hdr.ncubes);
         plan.ncols = (*b).ncols + c_int::from((*b).h.n_out);
         plan.exempt = (1u64 << plan.ncubes) - 1;
@@ -492,14 +494,16 @@ pub unsafe fn sift_derived_list_copy_granule_remap(
         }
         if !(*b).deps_writer.is_null() {
             sift_deps_writer_copy_slot(
-                (*b).deps_writer,
-                slot,
-                src,
-                g,
-                (*b).cache,
-                (*b).spec_sig,
-                &raw mut (*b).rdep,
-                recompute_routes,
+                crate::storage::lookup::deps_writer::SiftDepsWriterCopySlotArgs {
+                    w: (*b).deps_writer,
+                    dst_g: slot,
+                    src,
+                    src_g: g,
+                    cache: (*b).cache,
+                    spec_sig: (*b).spec_sig,
+                    rdep: &raw mut (*b).rdep,
+                    recompute_routes,
+                },
             );
             if recompute_routes {
                 sift_host_lookup_cache_reset_scratch((*b).cache);
@@ -532,16 +536,18 @@ pub unsafe fn sift_derived_list_copy_granule_remap(
         let pp = (*src).preagg.cast::<CPreaggPart>();
         pg_global::result(|| {
             sift_rs_preagg_v2_copy_granule(
-                pa,
-                rel,
-                pp,
-                section,
-                g,
-                slot,
-                gd,
-                Some(copy_key),
-                (&raw mut copy).cast(),
-                &mut ok,
+                crate::storage::preagg::v2_join::SiftRsPreaggV2CopyGranuleArgs {
+                    b: pa,
+                    _rel: rel,
+                    src: pp,
+                    sec: section,
+                    from: g,
+                    to: slot,
+                    gd,
+                    map_key: Some(copy_key),
+                    arg: (&raw mut copy).cast(),
+                    out_complete: &mut ok,
+                },
             )
         });
         ok
@@ -602,7 +608,6 @@ unsafe fn remap_intern_cb(
     }
     ok
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn remap_note_ref_cb(
     arg: *mut c_void,
     slot: u32,
@@ -678,29 +683,31 @@ pub unsafe fn sift_derived_list_remap_granule(
             );
         }
         let old = MemoryContextSwitchTo((*b).granule);
-        let mut refs = MaybeUninit::<LookupRefs>::zeroed().assume_init();
+        let mut refs = <LookupRefs as FromZeros>::new_zeroed();
         if !(*b).deps_writer.is_null() {
             refs_init(&mut refs, (*b).granule);
         }
         let mut rctx = RemapRefCtx { b, refs: &mut refs };
         let mut dependent = false;
         let ok = sift_lookup_raw_remap_granule(
-            (*b).pa,
-            (*b).raw_cube.cast(),
-            src.cast(),
-            g,
-            slot,
-            gd,
-            (*b).cache,
-            remap_intern_cb,
-            b.cast(),
-            if !refs.deduper.is_null() {
-                Some(remap_note_ref_cb)
-            } else {
-                None
+            crate::storage::lookup::raw_remap::SiftLookupRawRemapGranuleArgs {
+                out_pa: (*b).pa,
+                dst_raw: (*b).raw_cube.cast(),
+                src: src.cast(),
+                g,
+                slot,
+                gd,
+                cache: (*b).cache,
+                intern_fn: remap_intern_cb,
+                intern_arg: b.cast(),
+                note_ref: if !refs.deduper.is_null() {
+                    Some(remap_note_ref_cb)
+                } else {
+                    None
+                },
+                ref_arg: (&raw mut rctx).cast(),
+                dependent_out: &mut dependent,
             },
-            (&raw mut rctx).cast(),
-            &mut dependent,
         );
         if ok {
             commit_granule_refs(b, slot, &mut refs, &mut dependent);

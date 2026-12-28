@@ -15,9 +15,9 @@ pub struct SiftTblPagePdelRs {
     cache: PagePdelLru<*mut c_void>,
 }
 use crate::leaf::mvcc::{
-    delta_visible, filter_page_visit_try, gbuf_tid_at, locate_visible_try, pdel_build_in_try,
-    predicate_scan_try, vis_begin_init, vis_deletes_try, vis_dirty_point_try, vis_inserts_try,
-    vis_row_try,
+    LocateVisibleTryArgs, delta_visible, filter_page_visit_try, gbuf_tid_at, locate_visible_try,
+    pdel_build_in_try, predicate_scan_try, vis_begin_init, vis_deletes_try, vis_dirty_point_try,
+    vis_inserts_try, vis_row_try,
 };
 pub unsafe fn sift_rs_tbl_f2_vis_begin(
     v: *mut c_void,
@@ -62,18 +62,32 @@ pub unsafe fn sift_rs_tbl_f2_vis_granule(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsTblF2VisScanDirtyRowArgs<'a0, 'a1, 'a2> {
+    pub v: *mut c_void,
+    pub rel: *mut HostRel,
+    pub store: &'a0 mut *mut c_void,
+    pub gb: *mut c_void,
+    pub row: u16,
+    pub entry: *const c_void,
+    pub manifest_ver: u64,
+    pub relocated: *mut c_void,
+    pub use_relocated: &'a1 mut bool,
+    pub out: &'a2 mut bool,
+}
 pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
-    v: *mut c_void,
-    rel: *mut HostRel,
-    store: &mut *mut c_void,
-    gb: *mut c_void,
-    row: u16,
-    entry: *const c_void,
-    manifest_ver: u64,
-    relocated: *mut c_void,
-    use_relocated: &mut bool,
-    out: &mut bool,
+    SiftRsTblF2VisScanDirtyRowArgs {
+        v,
+        rel,
+        store,
+        gb,
+        row,
+        entry,
+        manifest_ver,
+        relocated,
+        use_relocated,
+        out,
+    }: SiftRsTblF2VisScanDirtyRowArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *use_relocated = false;
@@ -91,18 +105,18 @@ pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
         }
         let tid = gbuf_tid_at(gb, row);
         let (mut waiting, mut found) = (false, false);
-        (locate_visible_try(
+        (locate_visible_try(LocateVisibleTryArgs {
             rel,
             store,
             tid,
-            v,
-            false,
-            relocated,
-            ptr::null_mut(),
-            &mut waiting,
-            ptr::null_mut(),
-            &mut found,
-        ))?;
+            vis: v,
+            hold_gb: false,
+            loc: relocated,
+            mver: ptr::null_mut(),
+            waiting: &mut waiting,
+            packed: ptr::null_mut(),
+            ok_out: &mut found,
+        }))?;
         if found && !waiting {
             *use_relocated = true;
             *out = true;

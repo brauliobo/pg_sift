@@ -9,6 +9,7 @@ use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{TidHashHitC, TidIndexEntryC};
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn sift_f2s3_slab_rel_loc(rel: *mut HostRel, loc_out: &mut CRelFileLocator) {
     unsafe {
         let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(rel);
@@ -59,15 +60,27 @@ pub(super) unsafe fn sift_f2s3_loc_pin_gidx(
     }
     pin.gidx
 }
+pub(super) struct SiftF2s3LocPinMetaArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(super) pin: *const CSiftF2PartPin,
+    pub(super) ng_out: &'a0 mut u32,
+    pub(super) gdir_out: &'a1 mut *const CGranuleDesc,
+    pub(super) tid_min_out: &'a2 mut u64,
+    pub(super) tid_max_out: &'a3 mut u64,
+    pub(super) nrows_out: &'a4 mut u64,
+    pub(super) ext_flags_out: &'a5 mut u8,
+    pub(super) part_out: &'a6 mut *const sift_pg_col::host::types::CSiftPart,
+}
 pub(super) unsafe fn sift_f2s3_loc_pin_meta(
-    pin: *const CSiftF2PartPin,
-    ng_out: &mut u32,
-    gdir_out: &mut *const CGranuleDesc,
-    tid_min_out: &mut u64,
-    tid_max_out: &mut u64,
-    nrows_out: &mut u64,
-    ext_flags_out: &mut u8,
-    part_out: &mut *const sift_pg_col::host::types::CSiftPart,
+    SiftF2s3LocPinMetaArgs {
+        pin,
+        ng_out,
+        gdir_out,
+        tid_min_out,
+        tid_max_out,
+        nrows_out,
+        ext_flags_out,
+        part_out,
+    }: SiftF2s3LocPinMetaArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         *ng_out = (*(*pin).part).hdr.ngranules;
@@ -79,15 +92,27 @@ pub(super) unsafe fn sift_f2s3_loc_pin_meta(
         *part_out = (*pin).part;
     }
 }
+pub(super) struct SiftF2s3LocTidDirGransTryArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(super) rel: *mut HostRel,
+    pub(super) pin: *mut CSiftF2PartPin,
+    pub(super) tid: u64,
+    pub(super) build: bool,
+    pub(super) gids_out: &'a0 mut *mut u32,
+    pub(super) n_out: &'a1 mut c_int,
+    pub(super) ok_out: &'a2 mut bool,
+    pub(super) err: &'a3 mut SiftErrBuf,
+}
 pub(super) unsafe fn sift_f2s3_loc_tid_dir_grans_try(
-    rel: *mut HostRel,
-    pin: *mut CSiftF2PartPin,
-    tid: u64,
-    build: bool,
-    gids_out: &mut *mut u32,
-    n_out: &mut c_int,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2s3LocTidDirGransTryArgs {
+        rel,
+        pin,
+        tid,
+        build,
+        gids_out,
+        n_out,
+        ok_out,
+        err,
+    }: SiftF2s3LocTidDirGransTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -124,7 +149,7 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
             return Ok(());
         }
         let km = &*km_raw.cast::<crate::f2::storage::compact::hybrid::emit::CSiftKeyMarks>();
-        let mut plan: crate::f2::storage::abi::structs::CSiftKeyPlan = core::mem::zeroed();
+        let mut plan: crate::f2::storage::abi::structs::CSiftKeyPlan = FromZeros::new_zeroed();
         if !crate::f2::storage::part::prune::sift_f2_key_range_plan(
             f,
             range.cast(),
@@ -156,7 +181,7 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
                 kept += 1;
             }
         }
-        *n_inout = kept as c_int;
+        *n_inout = kept as i32;
         Ok(())
     }
 }
@@ -238,19 +263,35 @@ pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
     }
     SiftStatus::Ok
 }
+pub(super) struct SiftF2s3LocVisitGranTryArgs<'a0, 'a1> {
+    pub(super) rel: *mut HostRel,
+    pub(super) store: *mut sift_pg_table::types::CSiftF2Store,
+    pub(super) pin: *mut CSiftF2PartPin,
+    pub(super) entry: *const CSiftPartitionEntry,
+    pub(super) tail: *const c_void,
+    pub(super) g: u32,
+    pub(super) lo: u64,
+    pub(super) hi: u64,
+    pub(super) one_block: bool,
+    pub(super) load_fn: *const c_void,
+    pub(super) visitor: GranuleVisitor<'a0>,
+    pub(super) stop_out: &'a1 mut bool,
+}
 pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
-    rel: *mut HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    pin: *mut CSiftF2PartPin,
-    entry: *const CSiftPartitionEntry,
-    tail: *const c_void,
-    g: u32,
-    lo: u64,
-    hi: u64,
-    one_block: bool,
-    load_fn: *const c_void,
-    visitor: GranuleVisitor<'_>,
-    stop_out: &mut bool,
+    SiftF2s3LocVisitGranTryArgs {
+        rel,
+        store,
+        pin,
+        entry,
+        tail,
+        g,
+        lo,
+        hi,
+        one_block,
+        load_fn,
+        visitor,
+        stop_out,
+    }: SiftF2s3LocVisitGranTryArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *stop_out = false;
@@ -298,15 +339,27 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
         Ok(())
     }
 }
+pub(super) struct SiftF2s3LocOrdinalTryArgs {
+    pub(super) rel: *mut HostRel,
+    pub(super) store: *mut sift_pg_table::types::CSiftF2Store,
+    pub(super) entry: *const CSiftPartitionEntry,
+    pub(super) desc: *const CSiftPartDesc,
+    pub(super) granule: u32,
+    pub(super) row: u16,
+    pub(super) loc: *mut CSiftF2Loc,
+    pub(super) found_out: *mut bool,
+}
 pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
-    rel: *mut HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    entry: *const CSiftPartitionEntry,
-    desc: *const CSiftPartDesc,
-    granule: u32,
-    row: u16,
-    loc: *mut CSiftF2Loc,
-    found_out: *mut bool,
+    SiftF2s3LocOrdinalTryArgs {
+        rel,
+        store,
+        entry,
+        desc,
+        granule,
+        row,
+        loc,
+        found_out,
+    }: SiftF2s3LocOrdinalTryArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pin_raw = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
@@ -364,42 +417,64 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
         Ok(())
     }
 }
+pub(super) struct SiftF2s3LocSlabEnvTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
+    pub(super) rel: *mut HostRel,
+    pub(super) store: *const sift_pg_table::types::CSiftF2Store,
+    pub(super) snap_ver: u64,
+    pub(super) entry: *const CSiftPartitionEntry,
+    pub(super) l0_head_inout: &'a0 mut u32,
+    pub(super) appends_inout: &'a1 mut u64,
+    pub(super) l0_known_inout: &'a2 mut bool,
+    pub(super) head_inout: &'a3 mut u32,
+    pub(super) stamp_inout: &'a4 mut CChainStamp,
+    pub(super) tid_min_inout: &'a5 mut u64,
+    pub(super) tid_max_inout: &'a6 mut u64,
+    pub(super) known_inout: &'a7 mut bool,
+    pub(super) tid: u64,
+    pub(super) refresh: bool,
+    pub(super) in_range_out: &'a8 mut bool,
+    pub(super) err: &'a9 mut SiftErrBuf,
+}
 pub(super) unsafe fn sift_f2s3_loc_slab_env_try(
-    rel: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    snap_ver: u64,
-    entry: *const CSiftPartitionEntry,
-    l0_head_inout: &mut u32,
-    appends_inout: &mut u64,
-    l0_known_inout: &mut bool,
-    head_inout: &mut u32,
-    stamp_inout: &mut CChainStamp,
-    tid_min_inout: &mut u64,
-    tid_max_inout: &mut u64,
-    known_inout: &mut bool,
-    tid: u64,
-    refresh: bool,
-    in_range_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2s3LocSlabEnvTryArgs {
+        rel,
+        store,
+        snap_ver,
+        entry,
+        l0_head_inout,
+        appends_inout,
+        l0_known_inout,
+        head_inout,
+        stamp_inout,
+        tid_min_inout,
+        tid_max_inout,
+        known_inout,
+        tid,
+        refresh,
+        in_range_out,
+        err,
+    }: SiftF2s3LocSlabEnvTryArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     let st = unsafe {
         crate::storage::root::scan::loc::loc_slab_check_rs(
-            rel,
-            store,
-            snap_ver,
-            entry,
-            l0_head_inout,
-            appends_inout,
-            l0_known_inout,
-            head_inout,
-            stamp_inout,
-            tid_min_inout,
-            tid_max_inout,
-            known_inout,
-            tid,
-            refresh,
-            in_range_out,
-            err,
+            crate::storage::root::scan::loc::LocSlabCheckRsArgs {
+                rel,
+                store,
+                snap_ver,
+                entry,
+                l0_head_inout,
+                appends_inout,
+                l0_known_inout,
+                head_inout,
+                stamp_inout,
+                tid_min_inout,
+                tid_max_inout,
+                known_inout,
+                tid,
+                refresh,
+                in_range_out,
+                err,
+            },
         )
     };
     st

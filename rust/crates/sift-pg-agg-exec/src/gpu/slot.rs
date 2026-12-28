@@ -278,16 +278,30 @@ unsafe fn stream_part_feed(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsGpuSlotStreamArgs<'a0, 'a1> {
+    pub shm: *mut CSiftGpuShm,
+    pub s: *mut CSiftGpuSlot,
+    pub gen_id: u32,
+    pub stage: *const u8,
+    pub res: *mut CSiftVkResult,
+    pub sink: Option<GpuResSink>,
+    pub arg: *mut c_void,
+    pub ok_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_gpu_slot_stream(
-    shm: *mut CSiftGpuShm,
-    s: *mut CSiftGpuSlot,
-    gen_id: u32,
-    stage: *const u8,
-    res: *mut CSiftVkResult,
-    sink: Option<GpuResSink>,
-    arg: *mut c_void,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsGpuSlotStreamArgs {
+        shm,
+        s,
+        gen_id,
+        stage,
+        res,
+        sink,
+        arg,
+        ok_out,
+        err,
+    }: SiftRsGpuSlotStreamArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (acc_bytes, cand_bytes, retry_words, mode, naggs, rec_words) = {
@@ -421,15 +435,28 @@ pub unsafe fn sift_rs_gpu_result_feed(
     }
     SiftStatus::Ok
 }
+#[derive(Debug)]
+pub struct SiftRsGpuSlotResultArgs<'a0, 'a1> {
+    pub shm: *mut CSiftGpuShm,
+    pub s: *mut CSiftGpuSlot,
+    pub gen_id: u32,
+    pub stage: *const u8,
+    pub cx: *mut HostMemCtx,
+    pub res: *mut CSiftVkResult,
+    pub ok_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_gpu_slot_result(
-    shm: *mut CSiftGpuShm,
-    s: *mut CSiftGpuSlot,
-    gen_id: u32,
-    stage: *const u8,
-    cx: *mut HostMemCtx,
-    res: *mut CSiftVkResult,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsGpuSlotResultArgs {
+        shm,
+        s,
+        gen_id,
+        stage,
+        cx,
+        res,
+        ok_out,
+        err,
+    }: SiftRsGpuSlotResultArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (acc, cand, retry_words) = ((*s).acc_bytes, (*s).cand_bytes, (*s).res.retry_words);

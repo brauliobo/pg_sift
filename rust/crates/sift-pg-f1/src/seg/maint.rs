@@ -19,7 +19,7 @@ pub use crate::seg::vers_live::SiftColVerSumC;
 use crate::seg::vers_live::{sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit, vers_units_impl};
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::col::dict::SiftCDictC;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
@@ -34,15 +34,27 @@ pub(crate) fn seg_has_vers(seg: &SiftColSegmentC) -> bool {
 pub(super) unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
     !bits.is_null() && unsafe { (*bits.add((i / 64) as usize) >> (i % 64)) & 1 } != 0
 }
+pub(crate) struct DecodeUnitImplArgs {
+    pub(crate) seg: *mut SiftColSegmentC,
+    pub(crate) u: u32,
+    pub(crate) dst: *mut SiftColBatchC,
+    pub(crate) want: *const bool,
+    pub(crate) rows: *const u32,
+    pub(crate) m: u32,
+    pub(crate) freeze: *const c_void,
+    pub(crate) arg: *mut c_void,
+}
 pub(crate) unsafe fn decode_unit_impl(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    dst: *mut SiftColBatchC,
-    want: *const bool,
-    rows: *const u32,
-    m: u32,
-    freeze: *const c_void,
-    arg: *mut c_void,
+    DecodeUnitImplArgs {
+        seg,
+        u,
+        dst,
+        want,
+        rows,
+        m,
+        freeze,
+        arg,
+    }: DecodeUnitImplArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
@@ -75,11 +87,11 @@ pub(crate) unsafe fn decode_unit_impl(
                         let coff = *v.chunk_off.add(c);
                         cseg_unit_fill_impl(seg, u, coff, clen)?;
                     }
-                    *slot = cseg_dict_impl(seg, c as c_int)?;
+                    *slot = cseg_dict_impl(seg, c as i32)?;
                 }
             } else {
                 let mut d = ptr::null_mut();
-                sift_rs_cseg_dict_stream(seg, c as c_int, &mut d)?;
+                sift_rs_cseg_dict_stream(seg, c as i32, &mut d)?;
                 *slot = d;
             }
         }
@@ -185,15 +197,27 @@ pub(super) fn keys_from_block(keys: &[u64], blk: u64) -> usize {
     let target = blk << 16;
     keys.partition_point(|&k| k < target)
 }
+pub(super) struct UnitLiveRowsArgs<'a0> {
+    pub(super) seg: *mut SiftColSegmentC,
+    pub(super) u: u32,
+    pub(super) keys: &'a0 [u64],
+    pub(super) idx: *const c_void,
+    pub(super) rows: *mut u32,
+    pub(super) at: *mut u64,
+    pub(super) live: *mut u64,
+    pub(super) v: *mut SiftCUnitViewC,
+}
 pub(super) unsafe fn unit_live_rows(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    keys: &[u64],
-    idx: *const c_void,
-    rows: *mut u32,
-    at: *mut u64,
-    live: *mut u64,
-    v: *mut SiftCUnitViewC,
+    UnitLiveRowsArgs {
+        seg,
+        u,
+        keys,
+        idx,
+        rows,
+        at,
+        live,
+        v,
+    }: UnitLiveRowsArgs<'_>,
 ) -> Result<u32, SiftError> {
     unsafe {
         let s = &*seg;

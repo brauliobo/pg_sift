@@ -369,7 +369,7 @@ pub(crate) unsafe fn colstat_begin_impl(
             kinds_out.copy_from_slice(&kinds);
             let leaf_sl = slice_from_raw_mut_opt(leaf, naggs);
             let at_sl = slice_from_raw_mut_opt(at, naggs);
-            cs_ref.nleaf = dedup_agg_leaves(&raw_leaves, leaf_sl, at_sl) as c_int;
+            cs_ref.nleaf = dedup_agg_leaves(&raw_leaves, leaf_sl, at_sl) as i32;
             cs
         }
     }
@@ -396,7 +396,7 @@ unsafe fn fold_totals(cs: &AggColStat, nrows: u64, tot: *const ColTotals) {
             });
             let (n, v0, v1) = ColTotalsAcc::to_acc_fields(t_opt, kinds[j], nrows);
             let acc = CAggAcc { n, v0, v1, aux: 0 };
-            sift_f2e_pg_colstat_combine_acc(cs.spec, cs.group, j as c_int, &acc);
+            sift_f2e_pg_colstat_combine_acc(cs.spec, cs.group, j as i32, &acc);
         }
     }
 }

@@ -1,6 +1,6 @@
 use super::backend;
 use super::backend::query;
-use super::refuse::{arm_candidate_refused_rs, arms_noted};
+use super::refuse::{ArmCandidateRefusedRsArgs, arm_candidate_refused_rs, arms_noted};
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, list_len, list_nth, node_tag, pg_copy_object, pg_expr_walk,
     pg_lappend, pg_list_make1,
@@ -19,7 +19,9 @@ use crate::plan::pb::leaf::{pb_slice_mut, pb_slice_ro};
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
-use sift_scope_plan::{bin_band_arm_eff, bin_band_finalize, bin_band_remainder};
+use sift_scope_plan::{
+    BinBandFinalizeArgs, bin_band_arm_eff, bin_band_finalize, bin_band_remainder,
+};
 pub fn scope_compile_bin_qual_rs(p: *mut c_void, clause: *const c_void) -> Result<bool, SiftError> {
     let mut sa = backend::win_scope::ScopeClause {
         plan: p,
@@ -148,22 +150,22 @@ pub fn scope_finalize_bin_bands_rs(p: *mut c_void) -> Result<bool, SiftError> {
         let fclauses = pb_slice_ro::<i32>(sa.values.cast(), na);
         let attnos = pb_slice_ro::<i32>(sa.group, na);
         let band_masks = pb_slice_mut::<u8>(sa.filters, nbin_bands);
-        Ok(bin_band_finalize(
+        Ok(bin_band_finalize(BinBandFinalizeArgs {
             nbin_bands,
             bin_qual_meas,
             bin_band_meas,
             bin_qual_mask,
-            (flags & 1) != 0,
-            (flags & 2) != 0,
+            map_each: (flags & 1) != 0,
+            has_dim_usage: (flags & 2) != 0,
             nlookups,
-            (flags & 4) != 0,
-            (flags & 8) != 0,
+            has_distinct_agg: (flags & 4) != 0,
+            has_keys_col: (flags & 8) != 0,
             map_agg_mask,
-            kinds,
-            fclauses,
-            attnos,
+            agg_kinds: kinds,
+            agg_fclauses: fclauses,
+            agg_attnos: attnos,
             band_masks,
-        ))
+        }))
     }
 }
 pub(super) use super::rollup_markers::scope_compile_member_rollup_rs;
@@ -197,17 +199,17 @@ fn refuse_scope_index(ix_oid: u32, ix_relam: u32, why: u32) -> Result<bool, Sift
     if arms_noted() {
         let rname = pg::relation_name(ix_oid as u64)?.cast::<core::ffi::c_char>();
         let det = unsafe { super::cstr_opt(rname) };
-        arm_candidate_refused_rs(
-            "sift_scope",
-            ix_oid,
-            ix_relam,
-            -1,
-            -1.0,
-            -1.0,
+        arm_candidate_refused_rs(ArmCandidateRefusedRsArgs {
+            arm: "sift_scope",
+            cand_oid: ix_oid,
+            amoid: ix_relam,
+            cube_ordinal: -1,
+            coverage: -1.0,
+            linked_ratio: -1.0,
             why,
-            det,
-            false,
-        )?;
+            detail: det,
+            of_shape: false,
+        })?;
     }
     Ok(false)
 }

@@ -330,6 +330,7 @@ pub struct CScopePartitionV3 {
     pub key_directory_off: u64,
     pub key_count: u64,
 }
+sift_pg_base::from_zeros!(CScopePartitionV3);
 pub use crate::shared::CSiftByteRange;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]

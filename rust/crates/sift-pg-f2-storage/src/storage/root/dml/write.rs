@@ -9,7 +9,6 @@ use crate::guard::{opt_slice, run_ffi};
 use crate::host::sift_horizon_vacuum_read_end;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -20,6 +19,7 @@ use sift_f2_part::probe_write::{
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[derive(Copy, Clone, Default, Debug)]
 struct VacStatsAccum {
     parts_clean_skipped: u64,
@@ -117,17 +117,29 @@ pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
         unsafe { *runs_out.add(i) = *r };
     }
     *skipped_out = skipped;
-    cnt as c_int
+    cnt as i32
+}
+pub(crate) struct SiftF2s3WriteApplyProbeHitsRsArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) spec: *const sift_pg_base::abi::CSiftPartSpec,
+    pub(crate) stats: *mut c_void,
+    pub(crate) slots: *const CSiftPartitionEntry,
+    pub(crate) nslots: c_int,
+    pub(crate) hits_in: *const ProbeDeadHitC,
+    pub(crate) nhits: c_int,
+    pub(crate) err: &'a0 mut SiftErrBuf,
 }
 pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
-    rel: *mut HostRel,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    stats: *mut c_void,
-    slots: *const CSiftPartitionEntry,
-    nslots: c_int,
-    hits_in: *const ProbeDeadHitC,
-    nhits: c_int,
-    err: &mut SiftErrBuf,
+    SiftF2s3WriteApplyProbeHitsRsArgs {
+        rel,
+        spec,
+        stats,
+        slots,
+        nslots,
+        hits_in,
+        nhits,
+        err,
+    }: SiftF2s3WriteApplyProbeHitsRsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -162,7 +174,7 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
                     stats,
                     e,
                     recs.as_ptr().add(start),
-                    run.count as c_int,
+                    run.count as i32,
                     &mut ceb,
                 );
                 sift_pg_base::pg::error::check_status(st, &ceb)?;
@@ -182,11 +194,11 @@ pub(crate) fn sift_f2s3_write_set_cic_scope_rs(validating: bool, deferred_out: *
     });
 }
 use crate::storage::root::dml::prims::{
-    sift_f2s3_wr_ambulkdelete_try, sift_f2s3_wr_aminsert_try, sift_f2s3_wr_amvacuumcleanup_try,
-    sift_f2s3_wr_apply_del_bulk_try, sift_f2s3_wr_overlay_rows, sift_f2s3_wr_part_heads_try,
-    sift_f2s3_wr_probe_index_parts_try, sift_f2s3_wr_settle_entry_try, sift_f2s3_wr_step_spent,
+    SiftF2s3WrProbeIndexPartsTryArgs, sift_f2s3_wr_ambulkdelete_try, sift_f2s3_wr_aminsert_try,
+    sift_f2s3_wr_amvacuumcleanup_try, sift_f2s3_wr_apply_del_bulk_try, sift_f2s3_wr_overlay_rows,
+    sift_f2s3_wr_part_heads_try, sift_f2s3_wr_probe_index_parts_try, sift_f2s3_wr_settle_entry_try,
+    sift_f2s3_wr_step_spent,
 };
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_aminsert(
     index: *mut HostRel,
     values: *mut c_void,
@@ -220,7 +232,7 @@ unsafe fn try_settled_manifest_impl(
     budget: u64,
     out: &mut CSiftManifestRead,
 ) -> Result<bool, SiftError> {
-    let mut mr: CSiftManifestRead = unsafe { zeroed() };
+    let mut mr: CSiftManifestRead = FromZeros::new_zeroed();
     let mut eb = SiftErrBuf::default();
     let st =
         unsafe { sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb) };
@@ -333,7 +345,7 @@ pub unsafe fn sift_f2_settled_manifest(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> CSiftManifestRead {
-    let mut mr: CSiftManifestRead = unsafe { zeroed() };
+    let mut mr: CSiftManifestRead = FromZeros::new_zeroed();
     unsafe {
         let _ = sift_f2_try_settled_manifest(rel, spec, u64::MAX, &mut mr);
     }
@@ -350,16 +362,16 @@ pub(crate) unsafe fn track_probe_heap_try(
             let st = sift_f2_pg_horizon_vac_begin_try(rel, &mut ceb);
             sift_pg_base::pg::error::check_status(st, &ceb)?;
             let mut stats = [0u8; 128];
-            let st = sift_f2s3_wr_probe_index_parts_try(
+            let st = sift_f2s3_wr_probe_index_parts_try(SiftF2s3WrProbeIndexPartsTryArgs {
                 rel,
                 heap,
-                stats.as_mut_ptr().cast(),
-                ptr::null(),
-                ptr::null_mut(),
-                false,
-                true,
-                &mut ceb,
-            );
+                stats: stats.as_mut_ptr().cast(),
+                callback: ptr::null(),
+                callback_state: ptr::null_mut(),
+                validate: false,
+                probe_all: true,
+                err: &mut ceb,
+            });
             sift_horizon_vacuum_read_end(rel);
             sift_pg_base::pg::error::check_status(st, &ceb)?;
             Ok(())

@@ -1,11 +1,11 @@
 use crate::plan::abi::ir::SiftRsPgCostParams;
 use core::slice;
 use sift_cost::{
-    agg_scan_cost_exact, block_share_exact, card_modulo_groups, card_mstats_pg_fresh,
-    card_real_pred_bound, card_rel_should_apply, card_shape_prune_factor, clause_share_exact,
-    dim_size_exceeds_fact, group_spill_cost_exact, in_test_ops_exact, key_pg_ndv, key_skew,
-    key_top_excess, lookup_keys_guess, lookups_guess, parts_open_cost_exact, preagg_scale_exact,
-    tid_share_exact, two_shared_savings,
+    AggScanCostExactArgs, GroupSpillCostExactArgs, agg_scan_cost_exact, block_share_exact,
+    card_modulo_groups, card_mstats_pg_fresh, card_real_pred_bound, card_rel_should_apply,
+    card_shape_prune_factor, clause_share_exact, dim_size_exceeds_fact, group_spill_cost_exact,
+    in_test_ops_exact, key_pg_ndv, key_skew, key_top_excess, lookup_keys_guess, lookups_guess,
+    parts_open_cost_exact, preagg_scale_exact, tid_share_exact, two_shared_savings,
 };
 use sift_plan_ir::{PgColStatIr, PgCostParams};
 #[inline]
@@ -15,20 +15,34 @@ unsafe fn read_params(p: *const SiftRsPgCostParams) -> PgCostParams {
         .map(PgCostParams::from)
         .unwrap_or_default()
 }
+#[derive(Debug)]
+pub struct SiftRsF6GroupSpillCostArgs {
+    pub nkeys: i32,
+    pub naggs: i32,
+    pub slot64_bytes: usize,
+    pub acc_bytes: usize,
+    pub eff_groups: f64,
+    pub rows: f64,
+    pub budget_bytes: f64,
+    pub params: *const SiftRsPgCostParams,
+    pub need_bytes_out: *mut f64,
+}
 pub unsafe fn sift_rs_f6_group_spill_cost(
-    nkeys: i32,
-    naggs: i32,
-    slot64_bytes: usize,
-    acc_bytes: usize,
-    eff_groups: f64,
-    rows: f64,
-    budget_bytes: f64,
-    params: *const SiftRsPgCostParams,
-    need_bytes_out: *mut f64,
+    SiftRsF6GroupSpillCostArgs {
+        nkeys,
+        naggs,
+        slot64_bytes,
+        acc_bytes,
+        eff_groups,
+        rows,
+        budget_bytes,
+        params,
+        need_bytes_out,
+    }: SiftRsF6GroupSpillCostArgs,
 ) -> f64 {
     unsafe {
         let p = read_params(params);
-        let (cost, need) = group_spill_cost_exact(
+        let (cost, need) = group_spill_cost_exact(GroupSpillCostExactArgs {
             nkeys,
             naggs,
             slot64_bytes,
@@ -36,36 +50,65 @@ pub unsafe fn sift_rs_f6_group_spill_cost(
             eff_groups,
             rows,
             budget_bytes,
-            &p,
-        );
+            params: &p,
+        });
         if let Some(out) = need_bytes_out.as_mut() {
             *out = need;
         }
         cost
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF6AggScanCostArgs {
+    pub open: f64,
+    pub qual_row: f64,
+    pub tuples: f64,
+    pub rows: f64,
+    pub pages: f64,
+    pub f_prune: f64,
+    pub row_frac: f64,
+    pub groups: f64,
+    pub f_join: f64,
+    pub ncols_read: i32,
+    pub natts: i32,
+    pub params: *const SiftRsPgCostParams,
+    pub startup_out: *mut f64,
+    pub total_out: *mut f64,
+}
 pub unsafe fn sift_rs_f6_agg_scan_cost(
-    open: f64,
-    qual_row: f64,
-    tuples: f64,
-    rows: f64,
-    pages: f64,
-    f_prune: f64,
-    row_frac: f64,
-    groups: f64,
-    f_join: f64,
-    ncols_read: i32,
-    natts: i32,
-    params: *const SiftRsPgCostParams,
-    startup_out: *mut f64,
-    total_out: *mut f64,
+    SiftRsF6AggScanCostArgs {
+        open,
+        qual_row,
+        tuples,
+        rows,
+        pages,
+        f_prune,
+        row_frac,
+        groups,
+        f_join,
+        ncols_read,
+        natts,
+        params,
+        startup_out,
+        total_out,
+    }: SiftRsF6AggScanCostArgs,
 ) {
     unsafe {
         let p = read_params(params);
-        let pair = agg_scan_cost_exact(
-            open, qual_row, tuples, rows, pages, f_prune, row_frac, groups, f_join, ncols_read,
-            natts, &p,
-        );
+        let pair = agg_scan_cost_exact(AggScanCostExactArgs {
+            open,
+            qual_row,
+            tuples,
+            rows,
+            pages,
+            f_prune,
+            row_frac,
+            groups,
+            f_join,
+            ncols_read,
+            natts,
+            params: &p,
+        });
         if let Some(s) = startup_out.as_mut() {
             *s = pair.startup;
         }

@@ -168,11 +168,11 @@ pub(crate) fn visit_bgw_types(mut f: impl FnMut(&CBackendActivity, &[u8])) {
     if maintenance_reads::my_beentry() == 0 {
         return;
     }
-    let max_be = maintenance_reads::max_backends() as i64 as c_int;
+    let max_be = maintenance_reads::max_backends() as i64 as i32;
     for i in 0..max_be {
         let mut act = CBackendActivity::default();
         if unsafe { maintenance_reads::pgstat_begin_read_activity(i, (&raw mut act).cast()) } == 0
-            || act.btype != B_BG_WORKER as c_int
+            || act.btype != B_BG_WORKER as i32
         {
             continue;
         }

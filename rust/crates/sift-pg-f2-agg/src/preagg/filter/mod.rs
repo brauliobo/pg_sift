@@ -1,10 +1,13 @@
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_bind_cond_stream, sift_f2e_pg_clause_npred, sift_f2e_pg_clause_pred_at,
-    sift_f2e_pg_col_def_flags, sift_f2e_pg_fcols_alloc_init, sift_f2e_pg_filter_agg_info,
-    sift_f2e_pg_group_dist_cells_prov, sift_f2e_pg_group_update_cells_prov,
-    sift_f2e_pg_pb_fcols_info, sift_f2e_pg_pb_set_agg_filter_state, sift_f2e_pg_pred_info,
-    sift_f2e_pg_pred_set_val, sift_f2e_pg_residual_part_zone_check,
-    sift_f2e_pg_residual_sample_frac, sift_f2e_pg_schema_defs,
+    SiftF2ePgBindCondStreamArgs, SiftF2ePgGroupDistCellsProvArgs,
+    SiftF2ePgGroupUpdateCellsProvArgs, SiftF2ePgPbSetAggFilterStateArgs,
+    SiftF2ePgResidualSampleFracArgs, sift_f2e_pg_bind_cond_stream, sift_f2e_pg_clause_npred,
+    sift_f2e_pg_clause_pred_at, sift_f2e_pg_col_def_flags, sift_f2e_pg_fcols_alloc_init,
+    sift_f2e_pg_filter_agg_info, sift_f2e_pg_group_dist_cells_prov,
+    sift_f2e_pg_group_update_cells_prov, sift_f2e_pg_pb_fcols_info,
+    sift_f2e_pg_pb_set_agg_filter_state, sift_f2e_pg_pred_info, sift_f2e_pg_pred_set_val,
+    sift_f2e_pg_residual_part_zone_check, sift_f2e_pg_residual_sample_frac,
+    sift_f2e_pg_schema_defs,
 };
 pub(crate) mod stream;
 pub(crate) mod zone;
@@ -213,7 +216,7 @@ unsafe fn bind_one_fcol(
                 && (cd.dim_kind[k] == kind
                     || (d.col_type == SIFT_COLT_DATE && cd.dim_kind[k] == SIFT_PDIM_DATE_DAY))
             {
-                return Some(k as c_int);
+                return Some(k as i32);
             }
         }
         None
@@ -310,16 +313,16 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
         if !is_count_star && (leaf < 0 || info.arg_jleaf > 0 || info.arg_derive != 0) {
             return false;
         }
-        sift_f2e_pg_bind_cond_stream(
+        sift_f2e_pg_bind_cond_stream(SiftF2ePgBindCondStreamArgs {
             pa,
             o,
             pb,
-            info.fclause,
+            fclause: info.fclause,
             leaf,
             is_count_star,
-            out,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
+            out_agg_bind: out,
+            err: SiftErrBuf::uninit_header().as_mut_ptr(),
+        })
     }
 }
 pub unsafe fn sift_agg_preagg_bind_agg_filter(
@@ -335,29 +338,29 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
         let mut info = CFilterAggBindInfo::default();
         sift_f2e_pg_filter_agg_info(pa, pb, j, &mut info);
         if bound && info.pb_src == ASRC_COND_STREAM {
-            sift_f2e_pg_pb_set_agg_filter_state(
+            sift_f2e_pg_pb_set_agg_filter_state(SiftF2ePgPbSetAggFilterStateArgs {
                 pb,
                 j,
-                true,
-                false,
-                0,
-                false,
-                false,
-                SIFT_CELL_AGG_DIRECT,
-            );
+                set_has_cond: true,
+                set_res_bind: false,
+                bit: 0,
+                is_eval: false,
+                is_res: false,
+                mode: SIFT_CELL_AGG_DIRECT,
+            });
             return true;
         }
         if info.fclause == 0 {
-            sift_f2e_pg_pb_set_agg_filter_state(
+            sift_f2e_pg_pb_set_agg_filter_state(SiftF2ePgPbSetAggFilterStateArgs {
                 pb,
                 j,
-                false,
-                false,
-                0,
-                false,
-                false,
-                SIFT_CELL_AGG_DIRECT,
-            );
+                set_has_cond: false,
+                set_res_bind: false,
+                bit: 0,
+                is_eval: false,
+                is_res: false,
+                mode: SIFT_CELL_AGG_DIRECT,
+            });
             return bound;
         }
         let bit = 1u64 << ((info.fclause - 1) as u32);
@@ -372,7 +375,16 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
                 info.fcol_dim,
             );
         if bound_fcols {
-            sift_f2e_pg_pb_set_agg_filter_state(pb, j, false, false, bit, true, false, CELL_FILTER);
+            sift_f2e_pg_pb_set_agg_filter_state(SiftF2ePgPbSetAggFilterStateArgs {
+                pb,
+                j,
+                set_has_cond: false,
+                set_res_bind: false,
+                bit,
+                is_eval: true,
+                is_res: false,
+                mode: CELL_FILTER,
+            });
             return true;
         }
         let schema = (*o).schema.cast::<c_void>();
@@ -380,7 +392,16 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
             && !info.fc.is_null()
             && sift_agg_preagg_clause_zone_provable(info.fc, info.first, schema, info.fclause);
         if zone_ok {
-            sift_f2e_pg_pb_set_agg_filter_state(pb, j, false, true, bit, false, true, CELL_SKIP);
+            sift_f2e_pg_pb_set_agg_filter_state(SiftF2ePgPbSetAggFilterStateArgs {
+                pb,
+                j,
+                set_has_cond: false,
+                set_res_bind: true,
+                bit,
+                is_eval: false,
+                is_res: true,
+                mode: CELL_SKIP,
+            });
             return true;
         }
         false

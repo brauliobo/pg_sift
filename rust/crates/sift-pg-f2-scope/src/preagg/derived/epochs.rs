@@ -10,7 +10,7 @@ const _: () = assert!(size_of::<SiftDerivedEpoch>() == 32);
 pub use sift_pg_f2_storage::host::SiftDerivedWatermark;
 const _: () = assert!(size_of::<SiftDerivedWatermark>() == 16);
 pub(crate) fn sift_derived_epoch_pages(n: u32) -> c_int {
-    n.div_ceil(EPOCH_CAP) as c_int
+    n.div_ceil(EPOCH_CAP) as i32
 }
 pub(crate) unsafe fn sift_derived_epoch_digest(epochs: *const SiftDerivedEpoch, count: u32) -> u64 {
     unsafe {

@@ -145,7 +145,7 @@ pub(crate) unsafe fn cmap_direct_col(map: *const CSiftF2ColMap, leaf: c_int) -> 
 #[inline]
 pub(crate) unsafe fn pred_nleaves(defs: *const c_void, p: *const CColPred) -> c_int {
     unsafe {
-        if (*p).op == SIFT_COL_CMP_SHAPE as c_int {
+        if (*p).op == SIFT_COL_CMP_SHAPE as i32 {
             c_int::from((*defs.cast::<CColDef>().add((*p).col as usize)).lanes)
         } else {
             1
@@ -231,7 +231,7 @@ pub(super) fn agg_class(typid: u32) -> c_int {
         PG_TEXTOID | PG_VARCHAROID => SAGG_C_TEXT,
         _ => SAGG_C_NONE,
     };
-    c as c_int
+    c as i32
 }
 unsafe extern "C" fn store_xact_end_cb_rs(event: c_int, _arg: *mut c_void) {
     if matches!(event, 0..=4) {
@@ -447,22 +447,34 @@ pub(super) fn granule_dir(
 ) -> Result<*mut c_void, SiftError> {
     unsafe { pg_try(move || sift_part_granule_dir(rel, part).cast()) }
 }
+pub(super) struct OpenReaderArgs {
+    pub(super) rel: *mut sift_abi::HostRel,
+    pub(super) part: *mut sift_pg_col::host::types::CSiftPart,
+    pub(super) want: *mut c_void,
+    pub(super) desc: *mut c_void,
+    pub(super) rec: *mut c_void,
+    pub(super) reader: *mut c_void,
+    pub(super) granule: u64,
+    pub(super) col: u64,
+}
 pub(super) fn open_reader(
-    rel: *mut sift_abi::HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    want: *mut c_void,
-    desc: *mut c_void,
-    rec: *mut c_void,
-    reader: *mut c_void,
-    granule: u64,
-    col: u64,
+    OpenReaderArgs {
+        rel,
+        part,
+        want,
+        desc,
+        rec,
+        reader,
+        granule,
+        col,
+    }: OpenReaderArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
             let gd = desc.cast::<CGranuleDesc>();
             sift_part_read_granule_into(rel, part, granule as u32, want.cast(), gd, rec.cast());
             let v = sift_granule_open_part(rel, part, rec.cast(), (*gd).data_len, gd);
-            sift_exc_reader_open(&v, col as c_int, reader);
+            sift_exc_reader_open(&v, col as i32, reader);
         })
     }
 }

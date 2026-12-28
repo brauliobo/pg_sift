@@ -14,6 +14,7 @@ pub mod guard;
 mod host_table;
 mod leaf_calls;
 pub mod pg;
+pub mod zero;
 #[repr(transparent)]
 #[derive(Debug)]
 pub struct FnTable<const N: usize>(pub [*const core::ffi::c_void; N]);

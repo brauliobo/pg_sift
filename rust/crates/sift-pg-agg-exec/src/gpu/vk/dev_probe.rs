@@ -131,9 +131,7 @@ fn close_loader(vk: &mut SiftVk) {
 }
 macro_rules! load_inst_fn {
     ($gipa:expr, $inst:expr, $name:literal, $ty:ty) => {{
-        #[allow(unused_unsafe)]
-        let __r =
-            unsafe { $gipa($inst, $name.as_ptr().cast::<c_char>()).map(|p| cast_vk_fn::<$ty>(p)) };
+        let __r = $gipa($inst, $name.as_ptr().cast::<c_char>()).map(|p| cast_vk_fn::<$ty>(p));
         __r
     }};
 }
@@ -314,11 +312,11 @@ fn probe_device(vk: &SiftVk, pd: VkHandle, p: &mut Probe) {
         let mut p2 = VkPhysicalDeviceProperties2Raw {
             s_type: VK_STYPE_PHYSICAL_DEVICE_PROPERTIES_2,
             p_next: (&raw mut sg).cast::<c_void>(),
-            properties: VkPhysicalDevicePropertiesRaw::zeroed(),
+            properties: VkPhysicalDevicePropertiesRaw::zero(),
         };
-        let mut f11 = VkPhysicalDeviceVulkan11FeaturesRaw::zeroed(ptr::null_mut());
-        let mut f12 = VkPhysicalDeviceVulkan12FeaturesRaw::zeroed((&raw mut f11).cast::<c_void>());
-        let mut f2 = VkPhysicalDeviceFeatures2Raw::zeroed((&raw mut f12).cast::<c_void>());
+        let mut f11 = VkPhysicalDeviceVulkan11FeaturesRaw::zero(ptr::null_mut());
+        let mut f12 = VkPhysicalDeviceVulkan12FeaturesRaw::zero((&raw mut f11).cast::<c_void>());
+        let mut f2 = VkPhysicalDeviceFeatures2Raw::zero((&raw mut f12).cast::<c_void>());
         if let Some(f) = vk.fns.get_phys_props2 {
             f(pd, &mut p2);
         }

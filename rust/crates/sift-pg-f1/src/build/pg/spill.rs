@@ -7,7 +7,8 @@ use crate::build::open_orch::{
     sift_rs_colb_open_finish, sift_rs_colb_open_take_held, sift_rs_colb_spill_leaf_of,
 };
 use crate::build::orch::{
-    sift_rs_colb_spill_batch, sift_rs_colb_spill_finish_drain, sift_rs_colb_spill_row_bytes,
+    SiftRsColbSpillFinishDrainArgs, sift_rs_colb_spill_batch, sift_rs_colb_spill_finish_drain,
+    sift_rs_colb_spill_row_bytes,
 };
 use crate::build::pg::choices_par::{col_final_name_impl, sift_colb_peak_note};
 use crate::build::pg::ops::{
@@ -19,7 +20,8 @@ use crate::build::pg::ops::{
 use crate::build::pg::run::colb_write_run;
 use crate::build::run::sift_rs_colb_budget;
 use crate::build::spill_orch::{
-    sift_rs_colb_scope_report_msg, sift_rs_colb_scope_say_rollup, sift_rs_colb_spill_start_run,
+    SiftRsColbSpillStartRunArgs, sift_rs_colb_scope_report_msg, sift_rs_colb_scope_say_rollup,
+    sift_rs_colb_spill_start_run,
 };
 use crate::common::check_host_st;
 use crate::core::SiftColBatchC;
@@ -34,8 +36,8 @@ use crate::root::pg_callbacks::{
 };
 use crate::root::pg_callbacks::{pg_error, repalloc};
 use crate::scope::fill::sift_rs_scope_fill_member;
-use crate::scope::fill_expand::sift_rs_scope_fill_expand;
-use crate::seg_write::begin::sift_rs_colw_begin;
+use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
+use crate::seg_write::begin::{SiftRsColwBeginArgs, sift_rs_colw_begin};
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::{ColSegWriter, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
@@ -212,7 +214,7 @@ pub(crate) unsafe fn colb_spill_price(
         let alloc_bytes = unsafe { mcxt_allocated(cx, true).max(1) } as f64;
         let rc = spill_run_cap(share) as f64;
         let nr = (((4.0 * total_rows as f64) / ((rc * f64::from(n) / alloc_bytes).max(1.0))).ceil())
-            .clamp(3.0, 512.0) as c_int;
+            .clamp(3.0, 512.0) as i32;
         let mut plan = ptr::null_mut();
         if n > 0 {
             unsafe { sift_rs_chunkplan_make(cr.schema, refs.as_ptr(), n, nr, share, &mut plan) }?;
@@ -241,7 +243,7 @@ pub(crate) unsafe fn colb_spill_price(
                     sift_rs_colb_spill_row_bytes(
                         cr.schema,
                         const_arr.as_ptr(),
-                        const_arr.len() as c_int,
+                        const_arr.len() as i32,
                         u64::from(n),
                         blk_sz,
                         ptr::from_mut(&mut scr),
@@ -270,7 +272,7 @@ fn colb_open_take_held(b: &mut ColBuild) -> Result<(), SiftError> {
             &env,
             b.open.cast(),
             arr.as_ptr(),
-            arr.len() as c_int,
+            arr.len() as i32,
             b.heldcxt,
         )
     }?;
@@ -333,37 +335,37 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
         unsafe { sift_colk_run_rows(index, in_b.cast(), n) }
     }
     unsafe {
-        sift_rs_colb_spill_start_run(
-            b.index,
-            fname,
-            b.cxt,
-            b.heldcxt,
-            b.r.schema,
+        sift_rs_colb_spill_start_run(SiftRsColbSpillStartRunArgs {
+            index: b.index,
+            final_name: fname,
+            cxt: b.cxt,
+            heldcxt: b.heldcxt,
+            sc: b.r.schema,
             leaf,
-            b.scope_leaf,
-            b.budget,
-            rcap,
-            b.entries,
-            b.ksample,
-            b.nksample,
-            b.held.as_ptr(),
-            b.held.len() as c_int,
-            b.held_rows,
+            scope_leaf: b.scope_leaf,
+            budget: b.budget,
+            run_cap: rcap,
+            entries: b.entries,
+            ksample: b.ksample,
+            nksample: b.nksample,
+            held: b.held.as_ptr(),
+            nheld: b.held.len() as i32,
+            held_rows: b.held_rows,
             open_ok,
-            colb_spill_fits_cb,
-            rs_colk_run_rows,
-            &mut s.g,
-            ptr::addr_of_mut!(op).cast(),
-            &mut s.cx,
-            &mut s.plan,
-            &mut s.chunk,
-            &mut s.file,
-            &mut s.rows,
-            ptr::addr_of_mut!(s.scratch),
-            &mut b.spill_aim,
-            &mut b.spill_run_rows,
-            &mut started,
-        )
+            fits_cb: colb_spill_fits_cb,
+            run_rows_cb: rs_colk_run_rows,
+            g_out: &mut s.g,
+            open_out: ptr::addr_of_mut!(op).cast(),
+            scx_out: &mut s.cx,
+            plan_out: &mut s.plan,
+            chunks_out: &mut s.chunk,
+            files_out: &mut s.file,
+            rows_out: &mut s.rows,
+            scratch_out: ptr::addr_of_mut!(s.scratch),
+            spill_aim_io: &mut b.spill_aim,
+            spill_run_rows_out: &mut b.spill_run_rows,
+            started_out: &mut started,
+        })
     }?;
     if !started {
         return Ok(false);
@@ -433,20 +435,20 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
     let b_ptr: *mut c_void = ptr::from_mut(b).cast();
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
-            sift_rs_colb_spill_finish_drain(
-                s.g.n,
-                !s.plan.is_null(),
-                s.chunk,
-                s.file,
-                s.rows,
-                b.spill_run_rows,
+            sift_rs_colb_spill_finish_drain(SiftRsColbSpillFinishDrainArgs {
+                ng: s.g.n,
+                has_plan: !s.plan.is_null(),
+                chunks: s.chunk,
+                files: s.file,
+                rows_cnt: s.rows,
+                target: b.spill_run_rows,
                 rcx,
-                &mut row,
-                &raw mut b.batch,
-                colb_spill_run_cb,
-                colb_switch_mcxt_cb,
-                b_ptr,
-            )
+                row: &mut row,
+                batch_io: &raw mut b.batch,
+                flush_run_cb: colb_spill_run_cb,
+                switch_rcx_cb: colb_switch_mcxt_cb,
+                ctx: b_ptr,
+            })
         })
     };
     if s.plan.is_null() && !s.scratch.data.is_null() {
@@ -535,17 +537,17 @@ pub(crate) unsafe fn sample_cb_impl(
                 });
                 let st2 = if st1 == SiftStatus::Ok {
                     crate::guard::run_ffi(&mut eb, || {
-                        sift_rs_scope_fill_expand(
-                            b.sfill,
-                            k.scope,
-                            &m,
-                            ptr::null(),
-                            1,
-                            &mut sm.row,
-                            &mut sm.key,
-                            &mut sm.rowcap,
-                            &mut n,
-                        )
+                        sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
+                            f: b.sfill,
+                            scope: k.scope,
+                            fk: &m,
+                            nulls: ptr::null(),
+                            nrows: 1,
+                            row_out: &mut sm.row,
+                            key_out: &mut sm.key,
+                            cap_io: &mut sm.rowcap,
+                            out_n: &mut n,
+                        })
                     })
                 } else {
                     st1
@@ -649,7 +651,7 @@ pub(crate) unsafe fn colb_spill_sample(
                     sbr.budget,
                 ) >= 0
             {
-                sample_add(&mut sm, sb, s as c_int)?;
+                sample_add(&mut sm, sb, s as i32)?;
             }
         }
         if sm.of.is_empty() {
@@ -792,16 +794,16 @@ pub(crate) fn colb_writer_begin(
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
     let mut w = ptr::null_mut();
     unsafe {
-        sift_rs_colw_begin(
-            b.wt,
-            gen_id,
-            b.r.schema,
-            b.r.policy.cast(),
-            minor,
-            b.wcxt,
+        sift_rs_colw_begin(SiftRsColwBeginArgs {
+            wt: b.wt,
+            seg_gen: gen_id,
+            schema: b.r.schema,
+            pol: b.r.policy.cast(),
+            format: minor,
+            parent: b.wcxt,
             budget,
-            &mut w,
-        )
+            out: &mut w,
+        })
     }?;
     if !b.fill.is_null() {
         unsafe { sift_rs_colw_set_fill(w, b.fill.cast()) }?;

@@ -32,6 +32,7 @@ use sift_agg_vexpr::stream::{
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_base::sys::pg_layout;
+use sift_pg_base::zero::FromZeros;
 #[derive(Debug)]
 pub struct StreamPlanCxRs {
     pub root: *mut sift_abi::HostPlannerInfo,
@@ -70,7 +71,7 @@ unsafe fn stream_bin_of_rs(
     stream_bin_fields(&mut a)?;
     match a.i0 {
         1 => {
-            let slot = a.i1 as c_int;
+            let slot = a.i1 as i32;
             let shape = SiftDateBinShape {
                 stride_const: true,
                 origin_const: true,
@@ -91,7 +92,7 @@ unsafe fn stream_bin_of_rs(
             Ok(Some((slot, bin.stride_us, bin.origin)))
         }
         2 => {
-            let slot = a.i1 as c_int;
+            let slot = a.i1 as i32;
             let unit_s = unsafe { cstr_or_empty(a.p2.cast::<c_char>()) };
             Ok(date_trunc_fixed_bin(unit_s).map(|(st, orig)| (slot, st, orig)))
         }
@@ -172,7 +173,7 @@ pub unsafe fn stream_plan_source_count(a: &mut CStreamArgs) -> Result<(), SiftEr
             };
             stream_relation_sources(&mut args)?;
             cx.srcs = args.p0.cast::<CSiftAggRelSource>();
-            cx.nsrc = args.i0 as c_int;
+            cx.nsrc = args.i0 as i32;
             a.i32_a = cx.nsrc;
             Ok(())
         }
@@ -204,7 +205,7 @@ pub unsafe fn stream_spec_counts(a: &mut CStreamArgs) -> Result<(), SiftError> {
             let ints = ast.list_nth(priv_p, PRIV_INTS)?;
             let indexoid = ast.list_nth_int(ints, 0)? as u32;
             let rti = ast.list_nth_int(ints, 1)? as u32;
-            *cx.spec = core::mem::zeroed();
+            *cx.spec = FromZeros::new_zeroed();
             (*cx.spec).indexoid = indexoid;
             (*cx.spec).rti = rti;
             let keys_l = ast.list_nth(priv_p, PRIV_KEYS)?;
@@ -254,7 +255,7 @@ pub unsafe fn stream_spec_read_key(a: &mut CStreamArgs) -> Result<(), SiftError>
             };
             stream_variable(&mut va)?;
             let is_var = va.b0;
-            let mut slot = va.i0 as c_int;
+            let mut slot = va.i0 as i32;
             let mut is_bin = false;
             if !is_var
                 && let Some((bslot, stride, origin)) = stream_bin_of_rs(cx.in_data, k_ptr.cast())?
@@ -305,7 +306,7 @@ pub unsafe fn stream_spec_read_aggregate(a: &mut CStreamArgs) -> Result<(), Sift
             a.ptr_a = ai.p1;
             a.i32_d = -1;
             if (kind as u32) != SAGG_COUNT_STAR {
-                let slot = ai.i1 as c_int;
+                let slot = ai.i1 as i32;
                 if slot >= 0 {
                     let col = (*cx.in_data).col[slot as usize];
                     a.i32_d = slot;
@@ -395,7 +396,7 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     }
     if all_vars
         && !unsafe {
-            sift_agg_rel_sorted_by(src.reloid, src.is_table, var_atts.as_ptr(), nvar as c_int)
+            sift_agg_rel_sorted_by(src.reloid, src.is_table, var_atts.as_ptr(), nvar as i32)
         }
     {
         return Ok(());
@@ -547,12 +548,7 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
                             break;
                         }
                         if av
-                            && !sift_agg_rel_sorted_by(
-                                rte_info.relid,
-                                true,
-                                va.as_ptr(),
-                                nv as c_int,
-                            )
+                            && !sift_agg_rel_sorted_by(rte_info.relid, true, va.as_ptr(), nv as i32)
                         {
                             return Ok(());
                         }

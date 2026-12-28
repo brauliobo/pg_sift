@@ -74,18 +74,14 @@ pub(super) fn kids_skip(
     ub: &[f32],
     have_ug: bool,
 ) {
-    let margin = sum_margin(n as c_int, theta);
+    let margin = sum_margin(n as i32, theta);
     let mut m = n;
     for (k, &ord_k) in ord.iter().enumerate().take(n) {
         let lf = ord_k as usize;
         if !rs.leaf_kid[lf] {
             theta = f32::NEG_INFINITY;
         }
-        rs.ordpos[lf] = if have_ug {
-            -((k as c_int) + 2)
-        } else {
-            k as c_int
-        };
+        rs.ordpos[lf] = if have_ug { -((k as i32) + 2) } else { k as i32 };
     }
     if have_ug {
         for i in 0..rs.ug.len() {
@@ -381,15 +377,27 @@ fn add_rows(
 fn mask_any(m: &BlockMask) -> bool {
     m.iter().any(|r| r.iter().any(|&w| w != 0))
 }
+pub(super) struct LeafAccumArgs<'a0, 'a1, 'a2> {
+    pub(super) p: &'a0 CSiftPlan,
+    pub(super) rs: &'a1 mut RankSeg,
+    pub(super) leaf: usize,
+    pub(super) b: usize,
+    pub(super) cand_in: *const BlockMask,
+    pub(super) dst: *mut f32,
+    pub(super) wk: &'a2 mut RankWork,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn leaf_accum(
-    p: &CSiftPlan,
-    rs: &mut RankSeg,
-    leaf: usize,
-    b: usize,
-    cand_in: *const BlockMask,
-    dst: *mut f32,
-    wk: &mut RankWork,
-    err: *mut SiftErrBuf,
+    LeafAccumArgs {
+        p,
+        rs,
+        leaf,
+        b,
+        cand_in,
+        dst,
+        wk,
+        err,
+    }: LeafAccumArgs<'_, '_, '_>,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let l = &*p.leaves.add(leaf);
@@ -409,7 +417,7 @@ pub(super) unsafe fn leaf_accum(
                 wk.flt[0].as_mut_ptr(),
                 wk.flt[0].as_ptr(),
                 (*cand_in)[0].as_ptr(),
-                SIFT_BLK_PAGES as c_int,
+                SIFT_BLK_PAGES as i32,
             );
             &raw const wk.flt
         } else {
@@ -435,13 +443,13 @@ pub(super) unsafe fn leaf_accum(
                         wk.tmc[0].as_mut_ptr(),
                         wk.tm[0].as_ptr(),
                         (*cand_ptr)[0].as_ptr(),
-                        SIFT_BLK_PAGES as c_int,
+                        SIFT_BLK_PAGES as i32,
                     );
                     rank_offmask_or(
                         wk.lu[0].as_mut_ptr(),
                         wk.lu[0].as_ptr(),
                         wk.tmc[0].as_ptr(),
-                        SIFT_BLK_PAGES as c_int,
+                        SIFT_BLK_PAGES as i32,
                     );
                 }
             }
@@ -465,7 +473,7 @@ pub(super) unsafe fn leaf_accum(
                 wk.tmc[0].as_mut_ptr(),
                 wk.tm[0].as_ptr(),
                 (*cand_ptr)[0].as_ptr(),
-                SIFT_BLK_PAGES as c_int,
+                SIFT_BLK_PAGES as i32,
             );
             if !mask_any(&wk.tmc) {
                 continue;
@@ -483,7 +491,7 @@ pub(super) unsafe fn leaf_accum(
                 out_ptr,
                 wk.tm[0].as_ptr(),
                 (*cand_ptr)[0].as_ptr(),
-                SIFT_BLK_PAGES as c_int,
+                SIFT_BLK_PAGES as i32,
                 tf_ptr,
                 knorm,
                 t.w,
@@ -493,7 +501,7 @@ pub(super) unsafe fn leaf_accum(
                     wk.leafbuf.as_mut_ptr(),
                     wk.tmp.as_ptr(),
                     wk.tmc[0].as_ptr(),
-                    SIFT_BLK_PAGES as c_int,
+                    SIFT_BLK_PAGES as i32,
                 );
             }
             is_first = false;

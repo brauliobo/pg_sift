@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_proj_layout(
                 n += 1;
             }
         }
-        n as c_int
+        n as i32
     }
 }
 pub unsafe extern "C" fn sift_proj_part_spec(

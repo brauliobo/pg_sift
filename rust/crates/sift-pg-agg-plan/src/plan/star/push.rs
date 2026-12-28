@@ -30,7 +30,7 @@ pub unsafe fn sift_star_coalesce_ranges(
         for (i, &(lo, hi)) in pairs.iter().take(out_n).enumerate() {
             *ranges.add(i) = CSiftStarRange { lo, hi };
         }
-        out_n as c_int
+        out_n as i32
     }
 }
 pub unsafe fn sift_star_keep_exact(d_ptr: *mut CSiftStarDim) {
@@ -317,7 +317,7 @@ fn period_push(d: &CSiftStarDim) -> CSiftStarPush {
             kind: SSP_RANGE_LIST,
             lo: ranges[0].0,
             hi: ranges[nr - 1].1,
-            nranges: nr as c_int,
+            nranges: nr as i32,
             ranges: out,
             ..CSiftStarPush::default()
         }

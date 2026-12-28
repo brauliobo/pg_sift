@@ -20,7 +20,8 @@ use core::{ptr, slice};
 use sift_abi::pg::SEEK_CUR;
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 use sift_ht::spill_plan::{
-    SPILL_FILE_BYTES, spill_ht_peak_bytes, spill_order_key_cmp, spill_split_partitions,
+    SPILL_FILE_BYTES, SpillHtPeakBytesArgs, SpillOrderKeyCmpArgs, spill_ht_peak_bytes,
+    spill_order_key_cmp, spill_split_partitions,
 };
 use sift_pg_agg_abi::vector::{
     CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT, SIFT_HT_NO_EXT,
@@ -88,9 +89,16 @@ unsafe extern "C" fn sort_run_cmp(
                 opt_slice(kb.value, kb.vlen as usize),
             )
         };
-        spill_order_key_cmp(
-            ka.nulls, a_key, ka.kind, a_val, kb.nulls, b_key, kb.kind, b_val,
-        )
+        spill_order_key_cmp(SpillOrderKeyCmpArgs {
+            a_nulls: ka.nulls,
+            a_key,
+            a_kind: ka.kind,
+            a_val,
+            b_nulls: kb.nulls,
+            b_key,
+            b_kind: kb.kind,
+            b_val,
+        })
     }
 }
 fn write_index_page(
@@ -138,16 +146,28 @@ fn read_index_page(
     }
 }
 fn ht_peak_bytes(ht: &CSiftSaltedHT) -> u64 {
-    spill_ht_peak_bytes(
-        size_of::<CSiftAggSlot64>() as u64,
-        ht.capacity,
-        ht.count,
-        ht.grow_at,
-        ht.ext_cap,
-        ht.ext_stride,
-        ht.arena_cap,
-        ht.inline_ext,
-    )
+    spill_ht_peak_bytes(SpillHtPeakBytesArgs {
+        slot_size: size_of::<CSiftAggSlot64>() as u64,
+        capacity: ht.capacity,
+        count: ht.count,
+        grow_at: ht.grow_at,
+        ext_cap: ht.ext_cap,
+        ext_stride: ht.ext_stride,
+        arena_cap: ht.arena_cap,
+        inline_ext: ht.inline_ext,
+    })
+}
+struct FoldRecArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    m: &'a0 mut CSiftRecMerge,
+    depth: u32,
+    records: u64,
+    skew: bool,
+    sub: &'a1 mut *mut SpillSet,
+    bytes: &'a2 mut u64,
+    n: &'a3 mut u32,
+    rec_bytes: &'a4 mut u64,
+    rec: &'a5 [u8],
+    err: &'a6 mut SiftErrBuf,
 }
 impl RsGroupSpillIter {
     #[inline]
@@ -482,19 +502,20 @@ impl RsGroupSpillIter {
             self.sort_begin(err)
         }
     }
-    #[allow(clippy::too_many_arguments)]
     fn fold_rec(
         &mut self,
-        m: &mut CSiftRecMerge,
-        depth: u32,
-        records: u64,
-        skew: bool,
-        sub: &mut *mut SpillSet,
-        bytes: &mut u64,
-        n: &mut u32,
-        rec_bytes: &mut u64,
-        rec: &[u8],
-        err: &mut SiftErrBuf,
+        FoldRecArgs {
+            m,
+            depth,
+            records,
+            skew,
+            sub,
+            bytes,
+            n,
+            rec_bytes,
+            rec,
+            err,
+        }: FoldRecArgs<'_, '_, '_, '_, '_, '_, '_>,
     ) -> SiftStatus {
         unsafe {
             *n += 1;
@@ -599,18 +620,18 @@ impl RsGroupSpillIter {
                             }
                         }
                         let rec_buf = core::mem::take(&mut self.rec);
-                        let st = self.fold_rec(
-                            &mut m,
+                        let st = self.fold_rec(FoldRecArgs {
+                            m: &mut m,
                             depth,
                             records,
                             skew,
-                            &mut sub,
-                            &mut bytes,
-                            &mut n,
-                            &mut rec_bytes,
-                            &rec_buf,
+                            sub: &mut sub,
+                            bytes: &mut bytes,
+                            n: &mut n,
+                            rec_bytes: &mut rec_bytes,
+                            rec: &rec_buf,
                             err,
-                        );
+                        });
                         self.rec = rec_buf;
                         if st != SiftStatus::Ok {
                             res_err = Some(st);
@@ -696,18 +717,18 @@ impl RsGroupSpillIter {
                                     rec_len(opt_slice(chunk_buf.as_ptr().add(pos), 4)) as usize;
                                 let rec = &chunk_buf[pos..pos + rlen];
                                 pos += rlen;
-                                let st = self.fold_rec(
-                                    &mut m,
+                                let st = self.fold_rec(FoldRecArgs {
+                                    m: &mut m,
                                     depth,
                                     records,
                                     skew,
-                                    &mut sub,
-                                    &mut bytes,
-                                    &mut n,
-                                    &mut rec_bytes,
+                                    sub: &mut sub,
+                                    bytes: &mut bytes,
+                                    n: &mut n,
+                                    rec_bytes: &mut rec_bytes,
                                     rec,
                                     err,
-                                );
+                                });
                                 if st != SiftStatus::Ok {
                                     res_err = Some(st);
                                     break;

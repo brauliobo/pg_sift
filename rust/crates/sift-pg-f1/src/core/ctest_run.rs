@@ -182,7 +182,7 @@ fn chunk_strs_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<
             SIFT_COL_CMP_NOTIN => SIFT_COL_CMP_IN,
             SIFT_COL_CMP_NOTCONTAINS => SIFT_COL_CMP_CONTAINS,
             other => other,
-        }) as c_int;
+        }) as i32;
         let cand = if c.enc == SIFT_COLENC_ISTR {
             istr_candidates(c, op, p)?
         } else {

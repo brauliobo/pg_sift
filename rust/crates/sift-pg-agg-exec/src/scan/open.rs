@@ -13,6 +13,7 @@ use sift_agg_exec::open_scan::{
     open_scan_wide_vec_type,
 };
 use sift_pg_base::abi::consts::{SAGG_SRC_DIM, SIFT_AGG_MAX_COLS, SVD_PG_EXPR};
+use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sift_agg_pgexpr_sourceless(s: *const CSiftAggSpec, d: *const CSiftAggDerive) -> bool {
     unsafe { crate::host::sift_agg_pgexpr_sourceless(s.cast(), d.cast()) }
@@ -52,7 +53,7 @@ fn push_derive_cols(bc: &mut BatchColSet, s: &CSiftAggSpec, d: &CSiftAggDerive) 
             }
             return;
         }
-        let mut it: CSiftAggPgItem = core::mem::zeroed();
+        let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
         sift_agg_pgexpr_item(s, d, &mut it);
         for i in 0..(it.nin.max(0) as usize).min(SIFT_AGG_MAX_COLS) {
             push_batch_col(bc, s, it.col[i]);
@@ -83,7 +84,7 @@ pub unsafe fn sift_agg_spec_batch_fits(s: *const CSiftAggSpec, cap: c_int) -> bo
                 let xd = &x.dim[d];
                 for k in 0..(xd.nkeys.max(0) as usize) {
                     if xd.kx[k] == 0 && xd.fsrc[k] == SAGG_SRC_ATTR {
-                        let col = crate::host::sift_agg_xdim_key_col(xd, k as c_int);
+                        let col = crate::host::sift_agg_xdim_key_col(xd, k as i32);
                         push_batch_col(&mut bc, spec, col);
                     }
                 }
@@ -149,7 +150,7 @@ pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
                 return false;
             }
         }
-        sift_agg_spec_batch_fits(s, SIFT_AGG_MAX_COLS as c_int)
+        sift_agg_spec_batch_fits(s, SIFT_AGG_MAX_COLS as i32)
     }
 }
 pub unsafe fn sift_rs_open_scan_slot_of(
@@ -165,7 +166,7 @@ pub unsafe fn sift_rs_open_scan_slot_of(
         let want = *c;
         for k in 0..n {
             if (*cols.add(k)).attno == want.attno {
-                return k as c_int;
+                return k as i32;
             }
         }
         if n >= SIFT_AGG_MAX_COLS {
@@ -174,8 +175,8 @@ pub unsafe fn sift_rs_open_scan_slot_of(
         let mut wide = want;
         wide.r#type = open_scan_wide_vec_type(want.typid);
         *cols.add(n) = wide;
-        *ncols = (n + 1) as c_int;
-        n as c_int
+        *ncols = (n + 1) as i32;
+        n as i32
     }
 }
 #[inline]

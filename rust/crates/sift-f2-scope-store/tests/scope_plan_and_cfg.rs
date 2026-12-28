@@ -7,10 +7,10 @@ use sift_f2_scope_store::cfg_plan::{
     SIFT_COLD_CODED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR,
     SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT4,
     SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLTAG_WIDE_BLOB,
-    SIFT_RING_KIND_DATE, SIFT_RING_KIND_ORDINAL, SIFT_RING_KIND_TIMESTAMP, apply_null_filter_rows,
-    classify_ring_kind, eval_null_filter_chunk_fast, eval_null_match, is_measure_leaf,
-    is_member_ok, is_path_leaf, is_plain_leaf, parse_measure_token, select_auto_cfg_cols,
-    validate_measures_option,
+    SIFT_RING_KIND_DATE, SIFT_RING_KIND_ORDINAL, SIFT_RING_KIND_TIMESTAMP, SelectAutoCfgColsArgs,
+    apply_null_filter_rows, classify_ring_kind, eval_null_filter_chunk_fast, eval_null_match,
+    is_measure_leaf, is_member_ok, is_path_leaf, is_plain_leaf, parse_measure_token,
+    select_auto_cfg_cols, validate_measures_option,
 };
 use sift_f2_scope_store::delta_plan::SpanBounds;
 use sift_f2_scope_store::dims_slot_ent_exec::{
@@ -18,25 +18,26 @@ use sift_f2_scope_store::dims_slot_ent_exec::{
     invert_nulls_to_excluded, plan_decode_sel,
 };
 use sift_f2_scope_store::fuse_plan::{
-    FuseSpecHoldCheck, compute_flush_order, fuse_builder_budget, fuse_can_use_phase3_shards,
-    fuse_header_layout, fuse_part_align, fuse_spec_holds, plan_dim_pack_layout,
-    verify_fuse_parts_covered,
+    FuseCanUsePhase3ShardsArgs, FuseSpecHoldCheck, compute_flush_order, fuse_builder_budget,
+    fuse_can_use_phase3_shards, fuse_header_layout, fuse_part_align, fuse_spec_holds,
+    plan_dim_pack_layout, verify_fuse_parts_covered,
 };
 use sift_f2_scope_store::hooks_exec2::{
-    ScopeRefId, build_group_estart, cow_dir_any_moved, cow_dir_patch_headers,
-    filter_live_replaced_rows, merge_unique_i64, pair_cache_entry_bytes, pair_pages_bsearch_span,
-    replacement_row_limit, scope_refs_cas_match, scope_refs_superseded_pairs,
-    select_delta_patch_rows,
+    ScopeRefId, SelectDeltaPatchRowsArgs, build_group_estart, cow_dir_any_moved,
+    cow_dir_patch_headers, filter_live_replaced_rows, merge_unique_i64, pair_cache_entry_bytes,
+    pair_pages_bsearch_span, replacement_row_limit, scope_refs_cas_match,
+    scope_refs_superseded_pairs, select_delta_patch_rows,
 };
 use sift_f2_scope_store::over_exec::{
-    filter_added_granule_members, slab_bounds_meets_span, slab_row_in_span,
+    SlabBoundsMeetsSpanArgs, filter_added_granule_members, slab_bounds_meets_span, slab_row_in_span,
 };
 use sift_f2_scope_store::refresh_exec::{
-    RefreshObjMode, SIFT_SCOPE_FRESH, SIFT_SCOPE_REFRESH_DEFERRED, SIFT_SCOPE_REFRESH_FRONTIER,
-    SIFT_SCOPE_REFRESH_MORE, SIFT_SCOPE_REFRESH_READY, SIFT_SCOPE_REFRESH_REBUILD,
-    classify_storage_refresh_result, compute_rebuild_steps, plan_refresh_object,
-    refresh_can_defer_rebuild, refresh_delta_journal_ok, refresh_overlay_skippable,
-    refresh_preserve_flags, refresh_schema_compatible, stamps_differ,
+    RefreshDeltaJournalOkArgs, RefreshObjMode, RefreshSchemaCompatibleArgs, SIFT_SCOPE_FRESH,
+    SIFT_SCOPE_REFRESH_DEFERRED, SIFT_SCOPE_REFRESH_FRONTIER, SIFT_SCOPE_REFRESH_MORE,
+    SIFT_SCOPE_REFRESH_READY, SIFT_SCOPE_REFRESH_REBUILD, classify_storage_refresh_result,
+    compute_rebuild_steps, plan_refresh_object, refresh_can_defer_rebuild,
+    refresh_delta_journal_ok, refresh_overlay_skippable, refresh_preserve_flags,
+    refresh_schema_compatible, stamps_differ,
 };
 use sift_f2_scope_store::scope_journal::{
     PendingJournalState, is_managed_journal_comment, journal_worker_range_start,
@@ -109,32 +110,32 @@ fn fuse_layout_budget_flush_order_and_coverage() {
     bad.parts_rows = 999;
     assert!(!fuse_spec_holds(&bad));
 
-    assert!(fuse_can_use_phase3_shards(
-        true,
-        true,
-        true,
-        true,
-        true,
-        2,
-        2,
-        3,
-        3,
-        &[1, 2, 3],
-        &[1, 2, 3]
-    ));
-    assert!(!fuse_can_use_phase3_shards(
-        true,
-        true,
-        true,
-        true,
-        true,
-        2,
-        2,
-        3,
-        3,
-        &[1, 2, 3],
-        &[1, 2, 4]
-    ));
+    assert!(fuse_can_use_phase3_shards(FuseCanUsePhase3ShardsArgs {
+        has_sfs: true,
+        has_dsa: true,
+        phase3_ready: true,
+        merge_active: true,
+        merge_parts_valid: true,
+        merge_nparts: 2,
+        nparts: 2,
+        nsrc: 3,
+        plan_nsrc: 3,
+        parts_bytes: &[1, 2, 3],
+        merge_parts_bytes: &[1, 2, 3]
+    }));
+    assert!(!fuse_can_use_phase3_shards(FuseCanUsePhase3ShardsArgs {
+        has_sfs: true,
+        has_dsa: true,
+        phase3_ready: true,
+        merge_active: true,
+        merge_parts_valid: true,
+        merge_nparts: 2,
+        nparts: 2,
+        nsrc: 3,
+        plan_nsrc: 3,
+        parts_bytes: &[1, 2, 3],
+        merge_parts_bytes: &[1, 2, 4]
+    }));
 }
 
 #[test]
@@ -154,21 +155,57 @@ fn refresh_policies_and_classification() {
     assert_eq!(refresh_preserve_flags(u32::MAX) & (1 << 5), 0);
     assert_ne!(refresh_preserve_flags(1 << 24), 0);
 
-    assert!(refresh_delta_journal_ok(
-        true, true, false, false, 0, 0, 0, 10
-    ));
-    assert!(!refresh_delta_journal_ok(
-        true, true, false, false, 1, 0, 0, 10
-    ));
+    assert!(refresh_delta_journal_ok(RefreshDeltaJournalOkArgs {
+        has_build: true,
+        opt_stream_v2: true,
+        ranged: false,
+        partial: false,
+        nchanged: 0,
+        nretired: 0,
+        excl_len: 0,
+        nkeys: 10
+    }));
+    assert!(!refresh_delta_journal_ok(RefreshDeltaJournalOkArgs {
+        has_build: true,
+        opt_stream_v2: true,
+        ranged: false,
+        partial: false,
+        nchanged: 1,
+        nretired: 0,
+        excl_len: 0,
+        nkeys: 10
+    }));
     assert!(refresh_can_defer_rebuild(false, false, true, false));
     assert!(!refresh_can_defer_rebuild(true, false, true, true));
 
-    assert!(refresh_schema_compatible(
-        true, true, true, true, 4, 4, true, true, true, 2, 1, 1
-    ));
-    assert!(!refresh_schema_compatible(
-        true, true, true, true, 4, 4, true, true, true, 1, 1, 1
-    ));
+    assert!(refresh_schema_compatible(RefreshSchemaCompatibleArgs {
+        schema_hash_eq: true,
+        base_bins_ok: true,
+        maps_ok: true,
+        lists_ok: true,
+        stored_measures: 4,
+        cfg_nmeas: 4,
+        map_cuts_ok: true,
+        lists_buckets_ok: true,
+        old_has_dsets: true,
+        cfg_ndsets: 2,
+        old_dset_filter: 1,
+        cfg_dset_filter: 1
+    }));
+    assert!(!refresh_schema_compatible(RefreshSchemaCompatibleArgs {
+        schema_hash_eq: true,
+        base_bins_ok: true,
+        maps_ok: true,
+        lists_ok: true,
+        stored_measures: 4,
+        cfg_nmeas: 4,
+        map_cuts_ok: true,
+        lists_buckets_ok: true,
+        old_has_dsets: true,
+        cfg_ndsets: 1,
+        old_dset_filter: 1,
+        cfg_dset_filter: 1
+    }));
     assert_eq!(compute_rebuild_steps(&[100, 150], 100), 3);
     assert_eq!(compute_rebuild_steps(&[], 100), 1);
     assert_eq!(compute_rebuild_steps(&[500], 0), 1);
@@ -297,17 +334,17 @@ fn cfg_plan_and_scope_journal_planners() {
     assert!(is_path_leaf(&f4_path));
     assert!(!is_path_leaf(&lossy_path));
 
-    let sel = select_auto_cfg_cols(
-        &[int_col, f4_path, f8_path, bool_col, int_col],
-        0,
-        -1,
-        true,
-        true,
-        0,
-        0,
-        10,
-        8,
-    );
+    let sel = select_auto_cfg_cols(SelectAutoCfgColsArgs {
+        cols: &[int_col, f4_path, f8_path, bool_col, int_col],
+        member_leaf: 0,
+        time_leaf: -1,
+        auto_dims: true,
+        auto_meas: true,
+        cur_nmeas: 0,
+        cur_ndims: 0,
+        meas_cap: 10,
+        dims_cap: 8,
+    });
     // Plain measures first (4), then non-f4 path (2), then f4 path (1).
     assert_eq!(sel.meas_leaves, vec![4, 2, 1]);
     assert_eq!(sel.bool_dim_leaves, vec![3]);

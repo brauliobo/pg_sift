@@ -1,9 +1,10 @@
 use crate::common::{err_failed, host_alloc_in};
 use crate::consts::SIFT_PF_WINDOW_GRANULES;
 use crate::leaf::pg::{
-    CSiftLazyGranule, sift_f2as_pg_call_void_cb, sift_f2as_pg_gran_read,
-    sift_f2as_pg_gran_str_codes, sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load,
-    sift_f2as_pg_vec_cursor_decode, sift_f2as_pg_vec_cursor_open,
+    CSiftLazyGranule, SiftF2asPgGranStrCodesArgs, SiftF2asPgL0SlabReadArgs,
+    sift_f2as_pg_call_void_cb, sift_f2as_pg_gran_read, sift_f2as_pg_gran_str_codes,
+    sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_vec_cursor_decode,
+    sift_f2as_pg_vec_cursor_open,
 };
 use crate::sink::patch::{child_can_dict, pull_granule_answered, pull_read_ahead_prefetch};
 use crate::sink::slice::{
@@ -110,16 +111,16 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
         }
         let gv = p.byte_add(OFF_GV);
         if !gr.every_elem && run_elems.saturating_mul(2) < n {
-            let ok = sift_f2as_pg_gran_str_codes(
+            let ok = sift_f2as_pg_gran_str_codes(SiftF2asPgGranStrCodesArgs {
                 gv,
                 leaf,
-                gr.runs,
-                gr.nruns,
+                runs: gr.runs,
+                nruns: gr.nruns,
                 codes,
-                valid.cast(),
+                valid_or_null: valid.cast(),
                 dict,
                 err,
-            );
+            });
             if err_failed(err) || !ok {
                 return false;
             }
@@ -135,8 +136,16 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
         if isnull.is_null() {
             return false;
         }
-        let ok =
-            sift_f2as_pg_gran_str_codes(gv, leaf, ptr::null(), 0, codes, isnull.cast(), dict, err);
+        let ok = sift_f2as_pg_gran_str_codes(SiftF2asPgGranStrCodesArgs {
+            gv,
+            leaf,
+            runs: ptr::null(),
+            nruns: 0,
+            codes,
+            valid_or_null: isnull.cast(),
+            dict,
+            err,
+        });
         if err_failed(err) || !ok {
             return false;
         }
@@ -429,18 +438,18 @@ pub(crate) unsafe fn pull_read_slab_impl(
             pull_field::<*mut c_void>(p, OFF_SNAP),
         );
         let rb_ptr = pull_field_mut::<*mut CSiftRowBuf>(p, OFF_RB);
-        sift_f2as_pg_l0_slab_read(
-            index.cast(),
-            (*e).part_id,
-            ptr::null(),
+        sift_f2as_pg_l0_slab_read(SiftF2asPgL0SlabReadArgs {
+            rel: index.cast(),
+            pid: (*e).part_id,
+            e: ptr::null(),
             l0_head,
-            rb_ptr,
-            &(*f).spec,
-            snap.cast(),
-            want.as_ptr(),
-            false,
+            rb_io: rb_ptr,
+            spec: &(*f).spec,
+            snap: snap.cast(),
+            want: want.as_ptr(),
+            sort_rb: false,
             err,
-        )
+        })
     }
 }
 /* ---- ext_ahead.c ---- */
@@ -464,7 +473,7 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
             *ahead_at_ptr = 0;
             *ahead_n_ptr = 0;
             let mut g = 0u32;
-            while *ahead_n_ptr < (SIFT_PF_WINDOW_GRANULES as c_int) {
+            while *ahead_n_ptr < (SIFT_PF_WINDOW_GRANULES as i32) {
                 let mut has_next = false;
                 let _ = crate::guard::run_ffi(err, || {
                     sift_rs_f2_pull_prune_next(prune, &mut g, stats, &mut has_next)
@@ -478,7 +487,7 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
                     {
                         let idx = *ahead_n_ptr as usize;
                         *ahead_arr.add(idx) = g;
-                        *ahead_n_ptr = (idx + 1) as c_int;
+                        *ahead_n_ptr = (idx + 1) as i32;
                     }
                 }
                 if !spec.gran_bail.is_null() && *spec.gran_bail {
@@ -501,7 +510,7 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
             for i in 0..an as usize {
                 spans.push(*ahead_arr.add(i));
             }
-            let pf = pull_read_ahead_prefetch(p, spans.spans.as_ptr(), spans.len as c_int, err);
+            let pf = pull_read_ahead_prefetch(p, spans.spans.as_ptr(), spans.len as i32, err);
             return_on_error!(err, false);
             if pf > 0 {
                 pull_stat_add(p, STAT_AIO_BATCHES, 1);
@@ -510,7 +519,7 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
         }
         {
             let idx = *ahead_at_ptr as usize;
-            *ahead_at_ptr = (idx + 1) as c_int;
+            *ahead_at_ptr = (idx + 1) as i32;
             *pull_field_mut::<u32>(p, OFF_G) = *ahead_arr.add(idx);
         }
         true

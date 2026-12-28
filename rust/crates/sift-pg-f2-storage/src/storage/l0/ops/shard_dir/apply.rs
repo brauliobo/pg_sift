@@ -9,7 +9,7 @@ use crate::f2::storage::l0::ops::href::{
 };
 use crate::f2::storage::l0::ops::{SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_L0_GC_STALE};
 use crate::guard::opt_slice;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf};
 use sift_f2_l0::l0_wire::{
@@ -286,7 +286,7 @@ pub(crate) unsafe fn shard_apply_impl(
             let rc = sift_r3_l0s_io_alloc_pooled_try(
                 c.io,
                 succ.as_mut_ptr(),
-                nsucc as c_int,
+                nsucc as i32,
                 &mut got,
                 &mut eb,
             );

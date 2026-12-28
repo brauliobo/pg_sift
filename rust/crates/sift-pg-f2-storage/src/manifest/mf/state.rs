@@ -8,7 +8,7 @@ use crate::manifest::mf::io::*;
 use crate::manifest::pg_io::{
     BUFFER_LOCK_SHARE, CSiftRetire, PgBuf, sift_f2_pg_page_expect_try, sift_f2_pg_rel_name,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -117,7 +117,7 @@ impl MfCreated {
             let max_bytes = blocks.len() * size_of::<u32>();
             while left > 0 {
                 let bytes = (left as usize).min(max_bytes);
-                let mut n = (bytes / size_of::<u32>()) as c_int;
+                let mut n = (bytes / size_of::<u32>()) as i32;
                 let st2 = unsafe {
                     sift_mf_pg_spool_op_try(
                         3,
@@ -139,7 +139,7 @@ impl MfCreated {
     }
     pub fn free_created(&mut self, rel: *mut HostRel, quiet: bool) {
         if !self.blks.is_empty() {
-            let mut n = self.blks.len() as c_int;
+            let mut n = self.blks.len() as i32;
             if quiet {
                 unsafe {
                     sift_fsm_release_unpublished_blocks_quiet(rel, self.blks.as_ptr(), &mut n)
@@ -378,7 +378,7 @@ pub fn write_pages_inner(rel: *mut HostRel, blks: &[u32], imgs: &[u8]) -> Result
             rel,
             blks.as_ptr(),
             imgs.as_ptr(),
-            blks.len() as c_int
+            blks.len() as i32
         ))
     }
 }

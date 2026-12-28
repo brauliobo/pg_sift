@@ -239,21 +239,35 @@ pub const fn should_certify_lookup(
     has_lookup_view && (!more || prev_certified)
 }
 
+#[derive(Debug)]
+pub struct DerivedNeedsRefreshStepArgs {
+    pub has_output: bool,
+    pub scope_snapshot: bool,
+    pub same_base: bool,
+    pub same_mode: bool,
+    pub has_plan: bool,
+    pub has_ops_build: bool,
+    pub state_changed: bool,
+    pub synced_changed: bool,
+    pub scope_delta_only: bool,
+    pub ops_refresh_needed: bool,
+}
 /// Evaluates whether `sift_derived_refresh` needs to execute a refresh/publish step
 /// (`sift_derived_refresh` in `refresh.c`).
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub const fn derived_needs_refresh_step(
-    has_output: bool,
-    scope_snapshot: bool,
-    same_base: bool,
-    same_mode: bool,
-    has_plan: bool,
-    has_ops_build: bool,
-    state_changed: bool,
-    synced_changed: bool,
-    scope_delta_only: bool,
-    ops_refresh_needed: bool,
+    DerivedNeedsRefreshStepArgs {
+        has_output,
+        scope_snapshot,
+        same_base,
+        same_mode,
+        has_plan,
+        has_ops_build,
+        state_changed,
+        synced_changed,
+        scope_delta_only,
+        ops_refresh_needed,
+    }: DerivedNeedsRefreshStepArgs,
 ) -> bool {
     has_output
         || scope_snapshot

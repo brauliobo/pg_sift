@@ -87,8 +87,8 @@ unsafe fn compute_passthrough_leaves(
         pass
     }
 }
-unsafe fn decode_rowbuf_cols(
-    input: &CPreaggPartInput,
+struct DecodeRowbufColsArgs<'a0> {
+    input: &'a0 CPreaggPartInput,
     view: *const CGranuleView,
     gm: *const CColDeltaGranMap,
     layout: *const CPartSpec,
@@ -96,6 +96,18 @@ unsafe fn decode_rowbuf_cols(
     nrows: u16,
     rb_out: *mut *mut CRowBuf,
     cols_out: *mut CColIn,
+}
+unsafe fn decode_rowbuf_cols(
+    DecodeRowbufColsArgs {
+        input,
+        view,
+        gm,
+        layout,
+        col_want,
+        nrows,
+        rb_out,
+        cols_out,
+    }: DecodeRowbufColsArgs<'_>,
 ) -> bool {
     unsafe {
         let rb = sift_rowbuf_new(layout);
@@ -120,7 +132,32 @@ unsafe fn decode_rowbuf_cols(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+struct EvalGranuleSelectionArgs<'a1, 'a2> {
+    dg: *const CDvGran,
+    nrows: u16,
+    cols: *mut CColIn,
+    sel_out: &'a1 mut *mut bool,
+    kept_out: &'a2 mut c_int,
+}
+impl<'a1, 'a2> EvalGranuleSelectionArgs<'a1, 'a2> {
+    #[inline(always)]
+    fn new(
+        dg: *const CDvGran,
+        nrows: u16,
+        cols: *mut CColIn,
+        sel_out: &'a1 mut *mut bool,
+        kept_out: &'a2 mut c_int,
+    ) -> Self {
+        Self {
+            dg,
+            nrows,
+            cols,
+            sel_out,
+            kept_out,
+        }
+    }
+}
+
 unsafe fn eval_granule_selection(
     input: *const CPreaggPartInput,
     base: *const CDerivedBase,
@@ -128,15 +165,26 @@ unsafe fn eval_granule_selection(
     gm: *const CColDeltaGranMap,
     layout: *const CPartSpec,
     want_mask: *const bool,
-    dg: *const CDvGran,
-    nrows: u16,
-    cols: *mut CColIn,
-    sel_out: &mut *mut bool,
-    kept_out: &mut c_int,
+    EvalGranuleSelectionArgs {
+        dg,
+        nrows,
+        cols,
+        sel_out,
+        kept_out,
+    }: EvalGranuleSelectionArgs<'_, '_>,
 ) -> bool {
     unsafe {
         let mut rb = ptr::null_mut();
-        if !decode_rowbuf_cols(&*(input), view, gm, layout, want_mask, nrows, &mut rb, cols) {
+        if !decode_rowbuf_cols(DecodeRowbufColsArgs {
+            input: &*(input),
+            view,
+            gm,
+            layout,
+            col_want: want_mask,
+            nrows,
+            rb_out: &mut rb,
+            cols_out: cols,
+        }) {
             return false;
         }
         let mut unknown = false;
@@ -152,35 +200,45 @@ unsafe fn eval_granule_selection(
             opt_slice(sel, nrows as usize)
                 .iter()
                 .filter(|&&keep| keep)
-                .count() as c_int
+                .count() as i32
         };
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct ReadGranuleExecArgs<'a0> {
+    pub(crate) input: *const CPreaggPartInput,
+    pub(crate) spec: *const CPreaggIndexSpec,
+    pub(crate) g: u32,
+    pub(crate) gd: *const CSiftGranuleDesc,
+    pub(crate) want: *const bool,
+    pub(crate) phys_want: *const bool,
+    pub(crate) pred_want: *const bool,
+    pub(crate) pred_phys: *const bool,
+    pub(crate) dicts: *const *const SiftDictEnc,
+    pub(crate) images: *mut c_void,
+    pub(crate) cols: *mut CColIn,
+    pub(crate) selection: &'a0 mut *const bool,
+    pub(crate) nrows_out: *mut c_int,
+    pub(crate) rem_want_cb:
+        unsafe fn(*const bool, *const bool, *const bool, *const i16, c_int, *mut bool, *mut bool),
+}
 pub(crate) unsafe fn read_granule_exec(
-    input: *const CPreaggPartInput,
-    spec: *const CPreaggIndexSpec,
-    g: u32,
-    gd: *const CSiftGranuleDesc,
-    want: *const bool,
-    phys_want: *const bool,
-    pred_want: *const bool,
-    pred_phys: *const bool,
-    dicts: *const *const SiftDictEnc,
-    images: *mut c_void,
-    cols: *mut CColIn,
-    selection: &mut *const bool,
-    nrows_out: *mut c_int,
-    rem_want_cb: unsafe fn(
-        *const bool,
-        *const bool,
-        *const bool,
-        *const i16,
-        c_int,
-        *mut bool,
-        *mut bool,
-    ),
+    ReadGranuleExecArgs {
+        input,
+        spec,
+        g,
+        gd,
+        want,
+        phys_want,
+        pred_want,
+        pred_phys,
+        dicts,
+        images,
+        cols,
+        selection,
+        nrows_out,
+        rem_want_cb,
+    }: ReadGranuleExecArgs<'_>,
 ) -> bool {
     unsafe {
         let (base, part) = ((*input).base, (*input).part);
@@ -217,11 +275,7 @@ pub(crate) unsafe fn read_granule_exec(
                 gm,
                 layout,
                 pred_want,
-                dg,
-                (*gd).nrows,
-                cols,
-                &mut selected,
-                &mut kept,
+                EvalGranuleSelectionArgs::new(dg, (*gd).nrows, cols, &mut selected, &mut kept),
             ) {
                 return false;
             }
@@ -255,16 +309,16 @@ pub(crate) unsafe fn read_granule_exec(
             if any_rem {
                 let rem_cols =
                     host_alloc_bytes(ncols.max(1) * size_of::<CColIn>(), false).cast::<CColIn>();
-                if !decode_rowbuf_cols(
-                    &*(input),
-                    &view,
+                if !decode_rowbuf_cols(DecodeRowbufColsArgs {
+                    input: &*(input),
+                    view: &view,
                     gm,
                     layout,
-                    rem_want,
-                    (*gd).nrows,
-                    ptr::null_mut(),
-                    rem_cols,
-                ) {
+                    col_want: rem_want,
+                    nrows: (*gd).nrows,
+                    rb_out: ptr::null_mut(),
+                    cols_out: rem_cols,
+                }) {
                     return false;
                 }
                 for c in 0..ncols {
@@ -302,11 +356,7 @@ pub(crate) unsafe fn read_granule_exec(
                 gm,
                 layout,
                 decode_want,
-                dg,
-                (*gd).nrows,
-                cols,
-                &mut selected,
-                &mut kept,
+                EvalGranuleSelectionArgs::new(dg, (*gd).nrows, cols, &mut selected, &mut kept),
             ) {
                 return false;
             }
@@ -320,17 +370,17 @@ pub(crate) unsafe fn read_granule_exec(
         }
         if !spec.is_null()
             && kept > 0
-            && !encode_dictionaries(
+            && !encode_dictionaries(crate::preagg::api::exec_read::EncodeDictionariesArgs {
                 input,
                 spec,
-                &view,
+                view: &view,
                 dicts,
                 images,
-                pass,
+                passthrough: pass,
                 cols,
-                c_int::from((*gd).nrows),
+                nrows: c_int::from((*gd).nrows),
                 selected,
-            )
+            })
         {
             return false;
         }
@@ -386,20 +436,35 @@ pub(crate) unsafe fn image_cd_watch_exec(
         watch
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct DeltaElemLayoutExecArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) cd: *const crate::shared::SiftPreaggCubeDesc,
+    pub(crate) v: *const CGranuleView,
+    pub(crate) rows: *const u16,
+    pub(crate) nrows: u16,
+    pub(crate) edim: *mut bool,
+    pub(crate) emeas: *mut bool,
+    pub(crate) edist: *mut bool,
+    pub(crate) eenum: &'a0 mut bool,
+    pub(crate) erows_out: &'a1 mut *mut u32,
+    pub(crate) nerows_out: &'a2 mut u32,
+    pub(crate) offsets_out: &'a3 mut *const u32,
+    pub(crate) offsets_len_out: &'a4 mut u32,
+}
 pub(crate) unsafe fn delta_elem_layout_exec(
-    cd: *const crate::shared::SiftPreaggCubeDesc,
-    v: *const CGranuleView,
-    rows: *const u16,
-    nrows: u16,
-    edim: *mut bool,
-    emeas: *mut bool,
-    edist: *mut bool,
-    eenum: &mut bool,
-    erows_out: &mut *mut u32,
-    nerows_out: &mut u32,
-    offsets_out: &mut *const u32,
-    offsets_len_out: &mut u32,
+    DeltaElemLayoutExecArgs {
+        cd,
+        v,
+        rows,
+        nrows,
+        edim,
+        emeas,
+        edist,
+        eenum,
+        erows_out,
+        nerows_out,
+        offsets_out,
+        offsets_len_out,
+    }: DeltaElemLayoutExecArgs<'_, '_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         let hdr = (*v).hdr;
@@ -470,19 +535,33 @@ pub(crate) unsafe fn delta_elem_layout_exec(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct GranOpenAndSubtractExecArgs {
+    pub(crate) base_rel: *mut c_void,
+    pub(crate) bpart: *const CPart,
+    pub(crate) gd: *const CSiftGranuleDesc,
+    pub(crate) g: u32,
+    pub(crate) want: *const bool,
+    pub(crate) cd: *const crate::shared::SiftPreaggCubeDesc,
+    pub(crate) grans: *mut CPreaggGran,
+    pub(crate) reads: *const c_void,
+    pub(crate) ncubes: c_int,
+    pub(crate) rows: *const u16,
+    pub(crate) nrows: u16,
+}
 pub(crate) unsafe fn gran_open_and_subtract_exec(
-    base_rel: *mut c_void,
-    bpart: *const CPart,
-    gd: *const CSiftGranuleDesc,
-    g: u32,
-    want: *const bool,
-    cd: *const crate::shared::SiftPreaggCubeDesc,
-    grans: *mut CPreaggGran,
-    reads: *const c_void,
-    ncubes: c_int,
-    rows: *const u16,
-    nrows: u16,
+    GranOpenAndSubtractExecArgs {
+        base_rel,
+        bpart,
+        gd,
+        g,
+        want,
+        cd,
+        grans,
+        reads,
+        ncubes,
+        rows,
+        nrows,
+    }: GranOpenAndSubtractExecArgs,
 ) -> bool {
     unsafe {
         let bytes = MemoryContextAllocHuge(sift_f2c_current_mem_ctx(), (*gd).data_len as usize)
@@ -510,23 +589,41 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
         ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct CdFoldCollectCorrsExecArgs<'a0, 'a1> {
+    pub(crate) base: *const CDerivedBase,
+    pub(crate) bpart: *const CPart,
+    pub(crate) dir: *const CSiftGranuleDesc,
+    pub(crate) part: *const SiftPartDesc,
+    pub(crate) cd_map: *const c_void,
+    pub(crate) dv: *const CDv,
+    pub(crate) want: *const bool,
+    pub(crate) att_bloom: u64,
+    pub(crate) input_leaves: *const sift_abi::PgBitmapset,
+    pub(crate) cd_digests: *mut SiftPreaggCdDigestC,
+    pub(crate) work_cx: *mut sift_abi::HostMemCtx,
+    pub(crate) gran_cx: *mut sift_abi::HostMemCtx,
+    pub(crate) corr: *mut CCorrRowBuf,
+    pub(crate) fold_rows_out: &'a0 mut u64,
+    pub(crate) scanned_bytes_out: &'a1 mut u64,
+}
 pub(crate) unsafe fn cd_fold_collect_corrs_exec(
-    base: *const CDerivedBase,
-    bpart: *const CPart,
-    dir: *const CSiftGranuleDesc,
-    part: *const SiftPartDesc,
-    cd_map: *const c_void,
-    dv: *const CDv,
-    want: *const bool,
-    att_bloom: u64,
-    input_leaves: *const sift_abi::PgBitmapset,
-    cd_digests: *mut SiftPreaggCdDigestC,
-    work_cx: *mut sift_abi::HostMemCtx,
-    gran_cx: *mut sift_abi::HostMemCtx,
-    corr: *mut CCorrRowBuf,
-    fold_rows_out: &mut u64,
-    scanned_bytes_out: &mut u64,
+    CdFoldCollectCorrsExecArgs {
+        base,
+        bpart,
+        dir,
+        part,
+        cd_map,
+        dv,
+        want,
+        att_bloom,
+        input_leaves,
+        cd_digests,
+        work_cx,
+        gran_cx,
+        corr,
+        fold_rows_out,
+        scanned_bytes_out,
+    }: CdFoldCollectCorrsExecArgs<'_, '_>,
 ) -> bool {
     unsafe {
         let layout = &(*(*base).store).spec;
@@ -624,19 +721,33 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct PatchCdSectionExecArgs<'a0, 'a1, 'a2> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) spec: *const CPreaggIndexSpec,
+    pub(crate) in_data: *const c_void,
+    pub(crate) in_len: u64,
+    pub(crate) ngranules: u32,
+    pub(crate) by_granule: bool,
+    pub(crate) src_gen: u64,
+    pub(crate) gran_hi: u32,
+    pub(crate) corr: &'a0 CCorrRowBuf,
+    pub(crate) out_data: &'a1 mut *mut c_void,
+    pub(crate) out_len: &'a2 mut u64,
+}
 pub(crate) unsafe fn patch_cd_section_exec(
-    index: *mut sift_abi::HostRel,
-    spec: *const CPreaggIndexSpec,
-    in_data: *const c_void,
-    in_len: u64,
-    ngranules: u32,
-    by_granule: bool,
-    src_gen: u64,
-    gran_hi: u32,
-    corr: &CCorrRowBuf,
-    out_data: &mut *mut c_void,
-    out_len: &mut u64,
+    PatchCdSectionExecArgs {
+        index,
+        spec,
+        in_data,
+        in_len,
+        ngranules,
+        by_granule,
+        src_gen,
+        gran_hi,
+        corr,
+        out_data,
+        out_len,
+    }: PatchCdSectionExecArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         if corr.ncorrs > 0 {
@@ -661,36 +772,48 @@ pub(crate) unsafe fn patch_cd_section_exec(
                 reject_dv: false,
                 _pad0: 0,
             };
-            return sift_preagg_apply_corrections(
-                index.cast(),
-                spec.cast(),
-                in_data,
-                in_len,
-                ptr::null(),
-                (*spec).plan.ncols,
+            return sift_preagg_apply_corrections(SiftPreaggApplyCorrectionsArgs {
+                _index: index.cast(),
+                spec: spec.cast(),
+                pa_data: in_data,
+                pa_len: in_len,
+                dicts: ptr::null(),
+                ncols: (*spec).plan.ncols,
                 ngranules,
                 by_granule,
-                (&raw const corrs).cast(),
-                &flt,
-                1,
+                corrs: (&raw const corrs).cast(),
+                filters: &flt,
+                nfilters: 1,
                 out_data,
                 out_len,
-            );
+            });
         }
         *out_data = in_data.cast_mut();
         *out_len = in_len;
         true
     }
 }
+pub(crate) struct DvPredBeginExecArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) heap: *mut sift_abi::HostRel,
+    pub(crate) base: *const CDerivedBase,
+    pub(crate) bpart: *const CPart,
+    pub(crate) spec: *const CPreaggIndexSpec,
+    pub(crate) pred_buf: &'a0 mut CDerivedPredicate,
+    pub(crate) pred_want_out: &'a1 mut *mut bool,
+    pub(crate) pred_phys_out: &'a2 mut *mut bool,
+    pub(crate) input_buf: &'a3 mut CPreaggPartInput,
+}
 pub(crate) unsafe fn dv_pred_begin_exec(
-    heap: *mut sift_abi::HostRel,
-    base: *const CDerivedBase,
-    bpart: *const CPart,
-    spec: *const CPreaggIndexSpec,
-    pred_buf: &mut CDerivedPredicate,
-    pred_want_out: &mut *mut bool,
-    pred_phys_out: &mut *mut bool,
-    input_buf: &mut CPreaggPartInput,
+    DvPredBeginExecArgs {
+        heap,
+        base,
+        bpart,
+        spec,
+        pred_buf,
+        pred_want_out,
+        pred_phys_out,
+        input_buf,
+    }: DvPredBeginExecArgs<'_, '_, '_, '_>,
 ) {
     unsafe {
         *pred_buf = sift_derived_predicate_begin(heap, (*spec).predicate);
@@ -723,7 +846,7 @@ pub(crate) unsafe fn dv_state_append_exec(
 ) {
     unsafe {
         let mut st = (*build).am_state.cast::<CPreaggDvState>();
-        let max_deltas = (PG_MAX_ALLOC_SIZE / size_of::<CPreaggDvPart>()) as c_int;
+        let max_deltas = (PG_MAX_ALLOC_SIZE / size_of::<CPreaggDvPart>()) as i32;
         if st.is_null() {
             st = host_alloc_bytes(size_of::<CPreaggDvState>(), true).cast();
             (*build).am_state = st.cast();

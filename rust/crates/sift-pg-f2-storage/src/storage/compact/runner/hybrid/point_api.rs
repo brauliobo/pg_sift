@@ -6,7 +6,9 @@ use crate::f2::storage::abi::consts::{
     SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_POINT_MAX_COMP, SIFT_POINT_ROW_BITS,
 };
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPart};
-use crate::f2::storage::compact::hybrid::dict::sift_rs_hyb_rebuild_point_dir_full;
+use crate::f2::storage::compact::hybrid::dict::{
+    SiftRsHybRebuildPointDirFullArgs, sift_rs_hyb_rebuild_point_dir_full,
+};
 use crate::f2::storage::compact::hybrid::ops::sift_rs_hyb_pack_str_dict_flat;
 use crate::f2::storage::compact::sink::CSiftGranuleView;
 use crate::f2::storage::granule::dec::exports::{sift_chunk_close, sift_str_own_free};
@@ -19,13 +21,14 @@ use crate::storage::compact::runner::hybrid::dict_api::{
 };
 use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::ffi::CStringInfoData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sift_part_dict_load(
     rel: *mut HostRel,
@@ -180,7 +183,7 @@ unsafe fn build_point_rew_dicts(
                 let s = sift_part_dict_load(
                     h.rel,
                     (*h.in_parts.add(dom)).part,
-                    c as c_int,
+                    c as i32,
                     c_int::from(kind),
                 );
                 if !s.is_null() {
@@ -195,18 +198,31 @@ unsafe fn build_point_rew_dicts(
         if (*ds).n > 0 { ds } else { ptr::null_mut() }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct HybPointColCollectTryArgs<'a0> {
+    pub(crate) hx_p: *const c_void,
+    pub(crate) grans: *const CSiftHybridOutGran,
+    pub(crate) ng: u32,
+    pub(crate) rew_dicts_p: *mut c_void,
+    pub(crate) pcx_p: *mut c_void,
+    pub(crate) src: *const CPointCol,
+    pub(crate) want: *mut bool,
+    pub(crate) raw_h: *mut u64,
+    pub(crate) raw_r: *mut u32,
+    pub(crate) nseen_out: &'a0 mut u32,
+}
 pub(crate) unsafe fn hyb_point_col_collect_try(
-    hx_p: *const c_void,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
-    rew_dicts_p: *mut c_void,
-    pcx_p: *mut c_void,
-    src: *const CPointCol,
-    want: *mut bool,
-    raw_h: *mut u64,
-    raw_r: *mut u32,
-    nseen_out: &mut u32,
+    HybPointColCollectTryArgs {
+        hx_p,
+        grans,
+        ng,
+        rew_dicts_p,
+        pcx_p,
+        src,
+        want,
+        raw_h,
+        raw_r,
+        nseen_out,
+    }: HybPointColCollectTryArgs<'_>,
 ) -> Result<(), SiftError> {
     let nseen = unsafe {
         pg_try(move || {
@@ -223,7 +239,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                     gv.dicts = rew_dicts_p.cast();
                     gv
                 } else {
-                    let mut gd: CGranuleDesc = zeroed();
+                    let mut gd: CGranuleDesc = FromZeros::new_zeroed();
                     let part = (*hx.in_parts.add(usize::from(og.src_part)))
                         .part
                         .cast::<CSiftPart>();
@@ -239,7 +255,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                     [ptr::null_mut(); SIFT_POINT_MAX_COMP];
                 let mut nulls: [*mut bool; SIFT_POINT_MAX_COMP] =
                     [ptr::null_mut(); SIFT_POINT_MAX_COMP];
-                let mut chs: [CSiftChunk; SIFT_POINT_MAX_COMP] = zeroed();
+                let mut chs: [CSiftChunk; SIFT_POINT_MAX_COMP] = FromZeros::new_zeroed();
                 let mut own: [[u8; 24]; SIFT_POINT_MAX_COMP] = [[0; 24]; SIFT_POINT_MAX_COMP];
                 let mut ch_open = [false; SIFT_POINT_MAX_COMP];
                 let mut nn_pos = [0usize; SIFT_POINT_MAX_COMP];
@@ -253,9 +269,9 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                             false,
                         )
                         .cast();
-                        sift_granule_ints(&v, leaf as c_int, ints[i], nulls[i]);
+                        sift_granule_ints(&v, leaf as i32, ints[i], nulls[i]);
                     } else {
-                        sift_chunk_open(&v, (leaf + 1) as c_int, &mut chs[i]);
+                        sift_chunk_open(&v, (leaf + 1) as i32, &mut chs[i]);
                         ch_open[i] = true;
                         let flags = (*chs[i].r#ref).flags;
                         if (flags & SIFT_CHUNK_ALL_NULL) != 0 {
@@ -280,7 +296,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                                 sift_chunk_strs_own(
                                     &chs[i],
                                     0,
-                                    nn as c_int,
+                                    nn as i32,
                                     sp_arr[i],
                                     slen[i],
                                     &mut own[i],
@@ -330,16 +346,29 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
     *nseen_out = nseen;
     Ok(())
 }
+pub(crate) struct HybPointColPutTryArgs {
+    pub(crate) raw_h: *const u64,
+    pub(crate) raw_r: *const u32,
+    pub(crate) nseen: u32,
+    pub(crate) part_bytes: u64,
+    pub(crate) spent_inout: *mut u64,
+    pub(crate) body_p: *mut c_void,
+    pub(crate) src: *const CPointCol,
+    pub(crate) col_out: *mut CPointCol,
+    pub(crate) kept_out: *mut bool,
+}
 pub(crate) unsafe fn hyb_point_col_put_try(
-    raw_h: *const u64,
-    raw_r: *const u32,
-    nseen: u32,
-    part_bytes: u64,
-    spent_inout: *mut u64,
-    body_p: *mut c_void,
-    src: *const CPointCol,
-    col_out: *mut CPointCol,
-    kept_out: *mut bool,
+    HybPointColPutTryArgs {
+        raw_h,
+        raw_r,
+        nseen,
+        part_bytes,
+        spent_inout,
+        body_p,
+        src,
+        col_out,
+        kept_out,
+    }: HybPointColPutTryArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_void(move || {
@@ -373,27 +402,27 @@ pub unsafe fn sift_hybrid_rebuild_point_dir(
         let dcx = sift_mem_allocset_create(cur, c"sift hybrid point dicts".as_ptr());
         let pcx = sift_mem_allocset_create(cur, c"sift hybrid point gran".as_ptr());
         let rew_dicts = build_point_rew_dicts(&*hx, pd, dcx);
-        let mut body: CStringInfoData = zeroed();
+        let mut body: CStringInfoData = FromZeros::new_zeroed();
         sift_f2c_stringinfo_init(&mut body);
         let ok = pg_result_out(h.rel, false, |ok_out| {
-            sift_rs_hyb_rebuild_point_dir_full(
-                hx.cast(),
-                h.in_parts,
-                h.ngens,
-                h.spec,
+            sift_rs_hyb_rebuild_point_dir_full(SiftRsHybRebuildPointDirFullArgs {
+                hx_opaque: hx.cast(),
+                in_parts: h.in_parts,
+                ngens: h.ngens,
+                spec: h.spec,
                 pd,
                 grans,
                 ng,
                 nrows,
                 part_bytes,
-                rew_dicts.cast(),
-                pcx.cast(),
-                (&raw mut body).cast(),
-                (&raw const body.data).cast(),
-                &body.len,
-                out,
+                rew_dicts: rew_dicts.cast(),
+                pcx: pcx.cast(),
+                body: (&raw mut body).cast(),
+                body_data: (&raw const body.data).cast(),
+                body_len: &body.len,
+                out_buf: out,
                 ok_out,
-            )
+            })
         });
         pg_free(body.data);
         sift_f2d_mcxt_delete(pcx);

@@ -13,7 +13,9 @@ use crate::abi::win_topn::{CTwoArm, CTwoPlan};
 use crate::consts::INT8OID;
 use crate::host::sift_agg_doc_chain;
 use crate::pg::externs::{bms_is_member, get_func_name};
-use crate::two::plan_exports::{sift_rs_two_format_agg_label, sift_rs_two_reduce_cell_read};
+use crate::two::plan_exports::{
+    SiftRsTwoFormatAggLabelArgs, sift_rs_two_format_agg_label, sift_rs_two_reduce_cell_read,
+};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -299,16 +301,16 @@ unsafe fn agg_label(t: *const CTwoPlan, n: *mut c_void) -> Result<*mut c_char, S
             ptr::null_mut()
         };
         let mut buf: [c_char; 160] = [0; 160];
-        sift_rs_two_format_agg_label(
-            is_agg,
+        sift_rs_two_format_agg_label(SiftRsTwoFormatAggLabelArgs {
+            is_aggref: is_agg,
             aggstar,
-            has_dist,
-            cr,
-            is_i8,
-            fname,
-            buf.as_mut_ptr(),
-            buf.len(),
-        );
+            has_distinct: has_dist,
+            cell_read: cr,
+            is_int8: is_i8,
+            fn_name: fname,
+            buf: buf.as_mut_ptr(),
+            buf_len: buf.len(),
+        });
         let s = CStr::from_ptr(buf.as_ptr()).to_str().unwrap_or("");
         alloc_null_safe_cstr(s)
     }

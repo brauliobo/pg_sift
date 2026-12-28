@@ -39,6 +39,8 @@ pub struct CColIn {
     pub astext: bool,
     pub _tail: [u8; 15],
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CColIn);
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColPred` (32 bytes).
@@ -54,6 +56,8 @@ pub struct CColPred {
     pub exc_pass: bool,
     pub _pad1: [u8; 3],
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CColPred);
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColPromo` (8 bytes).
@@ -85,6 +89,8 @@ pub struct CGranuleDesc {
     pub tid_max: u64,
     pub row_base: u64,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CGranuleDesc);
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartBuf` (24 bytes).
@@ -95,6 +101,8 @@ pub struct CPartBuf {
     pub len: u64,
     pub cap: u64,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CPartBuf);
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartDesc` (312 bytes; opaque tail beyond known fields).
@@ -114,6 +122,8 @@ pub struct CPartDesc {
     pub nrows: u64,
     pub _rest: [u8; 312 - 64],
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CPartDesc);
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftRangeZone` (48 bytes).
@@ -169,6 +179,8 @@ pub struct CChunk {
     pub nnonnull: c_int,
     pub _pad1: u32,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CChunk);
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftChunkOpts` (40 bytes).
@@ -199,6 +211,8 @@ pub struct CExcReader {
     pub open: bool,
     pub _pad: [u8; 7],
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CExcReader);
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftFrameRef` (8 bytes).
@@ -228,6 +242,8 @@ pub struct CFsstChunk {
     pub all_offsets: bool,
     pub _pad: [u8; 7],
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CFsstChunk);
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftGranuleHeader` (16 bytes before flexible `chunks[]`).
@@ -264,6 +280,8 @@ pub struct CGranuleIn {
     pub framed_large: bool,
     pub _pad2: [u8; 6],
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CGranuleIn);
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartDict` (40 bytes).
@@ -295,6 +313,8 @@ pub struct CGranuleView {
     pub dict_part: *const c_void,
     pub load_dict: CLoadDictFn,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CGranuleView);
 
 #[cfg(feature = "host-pg")]
 pub use super::part::CPartDicts;
@@ -476,6 +496,8 @@ pub struct CColValue {
     pub _pad: u32,
     pub _rest: [u8; 32],
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CColValue);
 
 #[cfg(feature = "host-pg")]
 impl CColValue {

@@ -4,8 +4,8 @@ use super::op_dispatch::{
     zone_ordered_range as sift_f2_zone_ordered_range,
 };
 use super::scan_filter::{
-    StoreGranFilter, dyn_prune_granule_impl, store_granule_prune_impl, store_partition_dirty_impl,
-    store_partition_in_window_impl,
+    DynPruneGranuleImplArgs, StoreGranFilter, dyn_prune_granule_impl, store_granule_prune_impl,
+    store_partition_dirty_impl, store_partition_in_window_impl,
 };
 use super::scan_part::is_table_scan;
 use super::scan_views::{
@@ -69,7 +69,7 @@ impl PointRows for StoreRowHost {
             unsafe { (&raw mut (*(*self.p).r).cands).cast() },
             self.point.as_mut_ptr().cast(),
             u64::from(unsafe { (*(*(*self.p).r).gb).granule_id }),
-            SIFT_POINT_ROWS_MAX as c_int,
+            SIFT_POINT_ROWS_MAX as i32,
         )?;
         if op_count < 0 {
             return Ok(None);
@@ -85,7 +85,7 @@ impl PointRows for StoreRowHost {
             (&raw mut r.cands).cast(),
             unsafe { (&raw const (*r.gb).view).cast_mut().cast() },
             self.point.as_mut_ptr().cast(),
-            self.npoint as c_int,
+            self.npoint as i32,
         )?;
         self.npoint = vf_verified.max(0) as usize;
         unsafe { r.decided.add(r.cands.pred_idx as usize).write(true) };
@@ -157,7 +157,7 @@ impl RowEval for StoreRowHost {
                 pr.cast_mut().cast(),
                 pset,
                 view,
-                (word * 64 + bit as usize) as c_int,
+                (word * 64 + bit as usize) as i32,
             )?;
             if op_verdict == 0 {
                 no |= 1u64 << bit;
@@ -268,7 +268,7 @@ pub(crate) fn store_eval_undecided(
     {
         preds.push(RowPred {
             decided: unsafe { *r.decided.add(k) },
-            relaxed: o.ext_recheck && (pr.op == SIFT_COL_CMP_IIN as c_int || pr.exc_pass),
+            relaxed: o.ext_recheck && (pr.op == SIFT_COL_CMP_IIN as i32 || pr.exc_pass),
         });
     }
     let mvcc_mvcc = unsafe { super::types::sift_store_mvcc(o.snap) };
@@ -310,18 +310,30 @@ pub unsafe fn sift_store_partition_in_window(
         store_partition_in_window_impl(s, &*tv, &*e, &d)
     }
 }
+pub(crate) struct SiftF2DynPruneGranuleArgs {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) schema: *const CSiftColSchema,
+    pub(crate) pin: *mut CSiftF2PartPin,
+    pub(crate) dyn_preds: *const CSiftDynPred,
+    pub(crate) ndyn_preds: c_int,
+    pub(crate) g: u32,
+    pub(crate) patches: *const CSiftColDeltaGranMap,
+    pub(crate) all_patched: bool,
+}
 pub(crate) fn sift_f2_dyn_prune_granule(
-    rel: *mut sift_abi::HostRel,
-    schema: *const CSiftColSchema,
-    pin: *mut CSiftF2PartPin,
-    dyn_preds: *const CSiftDynPred,
-    ndyn_preds: c_int,
-    g: u32,
-    patches: *const CSiftColDeltaGranMap,
-    all_patched: bool,
+    SiftF2DynPruneGranuleArgs {
+        rel,
+        schema,
+        pin,
+        dyn_preds,
+        ndyn_preds,
+        g,
+        patches,
+        all_patched,
+    }: SiftF2DynPruneGranuleArgs,
 ) -> c_int {
     run_store(rel, 0, || {
-        Ok(dyn_prune_granule_impl(
+        Ok(dyn_prune_granule_impl(DynPruneGranuleImplArgs {
             rel,
             schema,
             pin,
@@ -330,7 +342,7 @@ pub(crate) fn sift_f2_dyn_prune_granule(
             g,
             patches,
             all_patched,
-        )? as c_int)
+        })? as i32)
     })
 }
 pub unsafe extern "C" fn sift_store_granule_prune(
@@ -379,7 +391,7 @@ fn write_batch(
             scores: bscores.cast_const(),
             maybe: r.maybe.as_ptr(),
             part: (*p).d,
-            n: n as c_int,
+            n: n as i32,
             _pad0: 0,
             _tail: tail,
         });
@@ -396,7 +408,7 @@ pub(crate) fn granule_batch(
         r.live.fill(0);
         r.maybe.fill(0);
         let mut candidates = [0u64; SIFT_DV_MASK_WORDS];
-        if !store_init_point_cands(p, n as c_int, &mut candidates)? {
+        if !store_init_point_cands(p, n as i32, &mut candidates)? {
             return Ok(false);
         }
         scan_mask_intersect(r.row_mask, &mut candidates, n);
@@ -485,11 +497,11 @@ pub(crate) fn granule_batch(
         };
         r.live[..nw].copy_from_slice(&candidates[..nw]);
         if !pdel_checked {
-            store_filter_deferred_pdel(p, n as c_int, table)?;
+            store_filter_deferred_pdel(p, n as i32, table)?;
         }
         if any_undecided {
             let live_copy = r.live;
-            store_eval_undecided(p, n as c_int, live, &live_copy)?;
+            store_eval_undecided(p, n as i32, live, &live_copy)?;
         }
         let mut keep = [0u64; SIFT_DV_MASK_WORDS];
         let mut any = 0u32;

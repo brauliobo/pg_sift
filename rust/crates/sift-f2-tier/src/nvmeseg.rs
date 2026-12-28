@@ -280,11 +280,10 @@ struct SegMeta {
 
 /// Crash-safe persistent multi-64 KiB NVMe segment cache with LRU segment eviction.
 #[derive(Debug)]
-#[allow(dead_code)]
 pub struct NvmeSegCache {
     dir: PathBuf,
     budget_bytes: u64,
-    target_seg_bytes: u32,
+
     active_seg: u32,
     next_seg: u32,
     clock: u64,
@@ -296,16 +295,6 @@ pub struct NvmeSegCache {
 impl NvmeSegCache {
     /// Opens or recovers a persistent NVMe segment cache in `dir`.
     pub fn open(dir: impl AsRef<Path>, budget_bytes: u64) -> TierResult<Self> {
-        Self::open_with_target(dir, budget_bytes, Self::default_target_bytes(budget_bytes))
-    }
-
-    /// Opens with an explicit target segment size (aligned down to 64 KiB,
-    /// useful for deterministic eviction testing).
-    pub fn open_with_target(
-        dir: impl AsRef<Path>,
-        budget_bytes: u64,
-        target_seg_bytes: u32,
-    ) -> TierResult<Self> {
         if budget_bytes < u64::from(NVME_SEG_UNIT) {
             return Err(TierError::arg(
                 "NVMe segment cache budget must be at least 64 KiB",
@@ -313,11 +302,10 @@ impl NvmeSegCache {
         }
         let dir_path = dir.as_ref().to_path_buf();
         fs::create_dir_all(&dir_path)?;
-        let aligned_target = (target_seg_bytes.max(NVME_SEG_UNIT) / NVME_SEG_UNIT) * NVME_SEG_UNIT;
         let mut cache = Self {
             dir: dir_path,
             budget_bytes,
-            target_seg_bytes: aligned_target,
+
             active_seg: 0,
             next_seg: 1,
             clock: 0,

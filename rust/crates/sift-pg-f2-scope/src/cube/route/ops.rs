@@ -284,15 +284,15 @@ pub unsafe fn sift_rs_f2a_scope_member_pairmap(
                 }
             }
         }
-        sift_f2a_route_init_probe(
-            &v,
+        sift_f2a_route_init_probe(SiftF2aRouteInitProbeArgs {
+            v: &v,
             npairs,
             nsingle,
-            (v.h.flags & SIFT_ENT_ROUTE_MULT) != 0,
+            repeat: (v.h.flags & SIFT_ENT_ROUTE_MULT) != 0,
             has_multi,
             first_multi,
             out,
             err,
-        )
+        })
     }
 }

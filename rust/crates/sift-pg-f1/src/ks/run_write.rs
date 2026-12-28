@@ -26,10 +26,10 @@ struct CDirEditArg {
     nold: i32,
 }
 use crate::col::ks::{
-    sift_ks_cdict_create_try, sift_ks_cdict_intern_try, sift_ks_finish_layout_try,
-    sift_ks_limit_codes, sift_ks_limit_dict_entry, sift_ks_lock_extend_try,
-    sift_ks_seg_extents_try, sift_ks_test_intern_gate_try, sift_ks_try_merge_lock_try,
-    sift_ks_unlock_merge_lock, sift_ks_write_run_try,
+    SiftKsWriteRunTryArgs, sift_ks_cdict_create_try, sift_ks_cdict_intern_try,
+    sift_ks_finish_layout_try, sift_ks_limit_codes, sift_ks_limit_dict_entry,
+    sift_ks_lock_extend_try, sift_ks_seg_extents_try, sift_ks_test_intern_gate_try,
+    sift_ks_try_merge_lock_try, sift_ks_unlock_merge_lock, sift_ks_write_run_try,
 };
 use crate::host::sift_extension_unlock;
 #[inline]
@@ -71,23 +71,26 @@ fn write_one_run(
             let head = VRunHead::new(0, u64::from(lo), n);
             let mut head_bytes = Vec::with_capacity(VRUN_HEAD_SIZE);
             head.encode(&mut head_bytes);
-            host_result!(sift_ks_write_run_try(
-                ks.rel,
-                t,
-                pol,
-                head_bytes.as_ptr(),
-                bulk,
-                lo,
-                n,
-                if old.is_empty() {
-                    ptr::null()
-                } else {
-                    old.as_ptr()
-                },
-                old.len() as i32,
-                SIFT_KEYSTORE_FORMAT_MINOR,
-                SIFT_KEYSTORE_META_FLAG
-            ))
+            sift_pg_base::guard::call_host(|__err| {
+                sift_ks_write_run_try(SiftKsWriteRunTryArgs {
+                    rel: ks.rel,
+                    dict: t,
+                    pol,
+                    vhead_bytes: head_bytes.as_ptr(),
+                    bulk,
+                    lo,
+                    n,
+                    old: if old.is_empty() {
+                        ptr::null()
+                    } else {
+                        old.as_ptr()
+                    },
+                    nold: old.len() as i32,
+                    format_minor: SIFT_KEYSTORE_FORMAT_MINOR,
+                    meta_flag: SIFT_KEYSTORE_META_FLAG,
+                    err: __err,
+                })
+            })
         })();
         sift_ks_mcxt_delete(cx);
         res

@@ -18,8 +18,9 @@ use crate::index_access::build::ranges::{ranges_check_unique, ranges_close_impl}
 use crate::index_access::build::runs::{build_scan_left, end_segment, flush_page, spill};
 use crate::index_access::doc::{build_attr_layout, keys_doc_impl, keys_unique_impl};
 use crate::index_access::host::build::{
-    Bm25aSharedInfo, bm25a_build_analyzer_setup_try, bm25a_build_check_heap_try,
-    bm25a_build_doc_sizes_try, bm25a_build_heap_reltuples, bm25a_build_index_info_concurrent,
+    Bm25aBuildDocSizesTryArgs, Bm25aBuildInvCreateTryArgs, Bm25aSharedInfo,
+    bm25a_build_analyzer_setup_try, bm25a_build_check_heap_try, bm25a_build_doc_sizes_try,
+    bm25a_build_heap_reltuples, bm25a_build_index_info_concurrent,
     bm25a_build_index_info_par_workers, bm25a_build_inv_create_try, bm25a_build_key_space,
     bm25a_build_par_add_counts, bm25a_build_par_divisor, bm25a_build_publish_dir_try,
     bm25a_build_result_alloc_try, bm25a_build_shared_info, bm25a_build_table_scan_try,
@@ -32,11 +33,14 @@ use crate::index_access::host::system::{
     bm25a_rel_name, bm25a_rel_nblocks_try, bm25a_testing_knob, bm25a_text_slice, bm25a_varhdrsz,
     bm25a_vis_nblocks_try,
 };
-use crate::index_access::index_support::{build_par_enter_setup_rs, build_par_scan_end_rs};
+use crate::index_access::index_support::{
+    BuildParEnterSetupRsArgs, build_par_enter_setup_rs, build_par_scan_end_rs,
+};
 pub(crate) use crate::index_access::parallel_build::build_unique_partition;
 use crate::index_access::parallel_build::{build_worker_impl, export_keys};
 use crate::index_access::ranges_exec::{
-    build_forget_file_rs, build_par_adopt_runs_rs, build_unique_spool_write_rs,
+    BuildUniqueSpoolWriteRsArgs, build_forget_file_rs, build_par_adopt_runs_rs,
+    build_unique_spool_write_rs,
 };
 use crate::index_access::unique::UniqueBuilder;
 use crate::index_access::{pg_call, pg_ereport, status_from_err, with_mcxt};
@@ -179,7 +183,7 @@ pub(crate) fn build_begin(
             )?;
             let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
             let attr_layout = build_attr_layout(index, &mut attr_types);
-            let inv = bm25a_build_inv_create_try(
+            let inv = bm25a_build_inv_create_try(Bm25aBuildInvCreateTryArgs {
                 budget,
                 scan_budget,
                 fill,
@@ -187,8 +191,8 @@ pub(crate) fn build_begin(
                 positions,
                 f21,
                 attr_layout,
-                c_int::from(cfg.nfields),
-            )?;
+                nfields: c_int::from(cfg.nfields),
+            })?;
             let blcksz = bm25a_blcksz();
             let pt_knob = bm25a_testing_knob(KNOB_PAGE_TEXT);
             let page_text = if pt_knob > 0 {
@@ -266,16 +270,16 @@ fn build_key(bs: &mut BuildCtx, blk: u32, off: u16, key: u64) -> Result<(), Sift
     if !bs.shared.is_null() {
         let p = (key as usize) % bs.unique_partitions;
         unsafe {
-            build_unique_spool_write_rs(
-                bs.shared,
-                bs.cxt,
-                bs.worker,
-                p as c_int,
-                &mut bs.unique_keys[p],
+            build_unique_spool_write_rs(BuildUniqueSpoolWriteRsArgs {
+                shared: bs.shared,
+                cxt: bs.cxt,
+                worker: bs.worker,
+                part: p as i32,
+                spool_slot: &mut bs.unique_keys[p],
                 key,
                 blk,
                 off,
-            )
+            })
         }
     } else if let Some(ub) = bs.uniq.as_mut() {
         ub.add(blk, off, key)
@@ -343,17 +347,17 @@ fn build_cb_impl(
     let mut nvalid = 0;
     let mut convert = false;
     unsafe {
-        bm25a_build_doc_sizes_try(
-            bs.index,
-            bs.keys_buf,
+        bm25a_build_doc_sizes_try(Bm25aBuildDocSizesTryArgs {
+            index: bs.index,
+            keys: bs.keys_buf,
             values,
             isnull,
-            raw_sizes.as_mut_ptr(),
-            toast_sizes.as_mut_ptr(),
-            ext_comp.as_mut_ptr(),
-            &mut nvalid,
-            &mut convert,
-        )
+            raw_sizes: raw_sizes.as_mut_ptr(),
+            toast_sizes: toast_sizes.as_mut_ptr(),
+            ext_comp: ext_comp.as_mut_ptr(),
+            nvalid_out: &mut nvalid,
+            convert_out: &mut convert,
+        })
     }?;
     let bytes = if convert {
         0
@@ -568,18 +572,18 @@ fn ambuild_impl(
                         |b| sift_pg_core::sys::runtime::spool::sift_spool_arena_size(b),
                     );
                     let lay = SiftBuildParLayoutC::from(lay_rs);
-                    build_par_enter_setup_rs(
+                    build_par_enter_setup_rs(BuildParEnterSetupRsArgs {
                         heap,
                         index,
                         info,
                         nworkers,
-                        scan_b,
+                        scan_budget: scan_b,
                         f21,
-                        &lay,
-                        &mut ldr,
-                        &mut shared,
-                        &mut pcxt,
-                    )?;
+                        lay: &lay,
+                        out_ldr: &mut ldr,
+                        out_shared: &mut shared,
+                        out_pcxt: &mut pcxt,
+                    })?;
                 }
             }
         }
@@ -716,10 +720,10 @@ fn ambuild_impl(
             build_mem_tracker_rs(2, ptr::null_mut(), ptr::null(), 0, 0, &mut _dummy)?;
             bm25a_build_wt_finish_try(bs.wt)?;
             if !bs.segs.is_empty() {
-                bm25a_build_publish_dir_try(index, bs.segs.as_ptr(), bs.segs.len() as c_int)?;
+                bm25a_build_publish_dir_try(index, bs.segs.as_ptr(), bs.segs.len() as i32)?;
             }
             let elapsed = bm25a_now_us() - began;
-            build_progress_end_rs(index, index_tuples, bs.segs.len() as c_int, elapsed);
+            build_progress_end_rs(index, index_tuples, bs.segs.len() as i32, elapsed);
             Ok((heap_tuples, index_tuples))
         });
         bm25a_mcxt_delete(build_cxt);

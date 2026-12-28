@@ -30,11 +30,11 @@ pub(crate) fn sift_par_host_usable() -> bool {
 }
 #[inline]
 pub(crate) fn sift_par_host_max_parallel_workers() -> c_int {
-    unsafe { (i64::from(pg_syms::max_parallel_workers) as u64) as c_int }
+    unsafe { (i64::from(pg_syms::max_parallel_workers) as u64) as i32 }
 }
 #[inline]
 pub(crate) fn sift_par_host_max_per_gather() -> c_int {
-    unsafe { (i64::from(pg_syms::max_parallel_workers_per_gather) as u64) as c_int }
+    unsafe { (i64::from(pg_syms::max_parallel_workers_per_gather) as u64) as i32 }
 }
 #[inline]
 pub(crate) fn sift_par_host_parallel_scan_on() -> bool {
@@ -42,7 +42,7 @@ pub(crate) fn sift_par_host_parallel_scan_on() -> bool {
 }
 #[inline]
 pub(crate) fn sift_par_host_my_procno() -> c_int {
-    unsafe { (i64::from(pg_syms::MyProcNumber) as u64) as c_int }
+    unsafe { (i64::from(pg_syms::MyProcNumber) as u64) as i32 }
 }
 #[inline]
 pub(crate) fn sift_par_host_lease_get() -> *mut CParLease {
@@ -52,7 +52,7 @@ pub(crate) use crate::crt::host::leaf::q_sql::par_lease_clear as sift_par_host_l
 pub(crate) use crate::crt::host::leaf::q_sql::par_pool_reg_exit as sift_par_host_register_exit;
 #[inline]
 pub(crate) fn sift_par_host_aux_workers(delta: c_int) {
-    pg_syms::sift_maint_aux_workers((i64::from(delta)) as c_int);
+    pg_syms::sift_maint_aux_workers((i64::from(delta)) as i32);
 }
 pub(crate) use crate::crt::host::leaf::q_sql::par_colz_fini as sift_par_host_colz_fini;
 pub(crate) use crate::crt::host::leaf::q_sql::par_colz_init as sift_par_host_colz_init;
@@ -277,16 +277,16 @@ pub unsafe extern "C" fn sift_par_run(
     };
     unsafe {
         pg_rs_call(rel, |eb| {
-            sift_rs_par_run(
+            sift_rs_par_run(crate::csys::par_morsel::SiftRsParRunArgs {
                 cfg,
                 ops,
                 ctx,
                 arenas,
-                &mut ok,
-                &mut rethrow_worker,
-                &mut werr,
-                eb,
-            )
+                out_ok: &mut ok,
+                out_rethrow_worker: &mut rethrow_worker,
+                out_worker_err: &mut werr,
+                err: eb,
+            })
         });
         if rethrow_worker {
             pg_rs_call(rel, |eb| {

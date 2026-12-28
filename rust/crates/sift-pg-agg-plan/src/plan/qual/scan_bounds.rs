@@ -14,8 +14,8 @@ use crate::plan::qual::time_bounds::{
     CSiftTimeBound, sift_rs_tb_init_op, sift_rs_tb_peel_shift_date, sift_rs_tb_peel_shift_ts,
 };
 use crate::plan::unnest::rules::{
-    sift_agg_table_elem_type, sift_rs_cells_month_key_ok, sift_rs_table_elems_seed_kind,
-    sift_rs_two_i64_exact_f64,
+    SiftRsCellsMonthKeyOkArgs, sift_agg_table_elem_type, sift_rs_cells_month_key_ok,
+    sift_rs_table_elems_seed_kind, sift_rs_two_i64_exact_f64,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -208,7 +208,7 @@ fn time_bound_of_impl(
     st_a.value0 = u64::from(opno);
     st_a.value1 = u64::from(opf);
     st_a.execute()?;
-    let mut strat = st_a.value0 as c_int;
+    let mut strat = st_a.value0 as i32;
     if !(BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat) {
         return Ok(None);
     }
@@ -246,7 +246,7 @@ fn time_bound_of_impl(
         xa.value2 = rhs_val as u64;
         xa.execute()?;
         let rc = xa.number2;
-        strat = xa.number1 as c_int;
+        strat = xa.number1 as i32;
         let k = xa.number3;
         if rc == 3 {
             ti = TimeInterval {
@@ -395,22 +395,22 @@ pub unsafe extern "C" fn sift_agg_cells_month_key_ok(
             None => (false, false, 0, false),
             Some((st, origin, stride_ok)) => (true, st == SDB_OK as i32, origin, stride_ok),
         };
-        sift_rs_cells_month_key_ok(
-            k.derive,
-            k.src,
-            k.attno,
-            k.scale,
-            k.jleaf,
-            k.jtype,
-            k.jsonb_cast,
-            k.jmember != 0,
-            k.jint,
-            k.typid,
+        sift_rs_cells_month_key_ok(SiftRsCellsMonthKeyOkArgs {
+            derive: k.derive,
+            src: k.src,
+            attno: k.attno,
+            scale: k.scale,
+            jleaf: k.jleaf,
+            jtype: k.jtype,
+            jsonb_cast: k.jsonb_cast,
+            jmember: k.jmember != 0,
+            jint: k.jint,
+            typid: k.typid,
             has_bin,
-            status_ok,
-            origin,
+            bin_status_ok: status_ok,
+            bin_origin: origin,
             stride_ok,
-        )
+        })
     }
 }
 pub unsafe extern "C" fn sift_agg_table_elems_seed(

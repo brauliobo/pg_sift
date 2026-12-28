@@ -1,10 +1,10 @@
 use crate::common::{err_failed, finish_out, host_alloc_in, sift_f2e_pg_pdel_idx_has};
 use crate::leaf::pg::{
-    CSiftLazyGranule, CSiftPlanPartList, CSiftTidIndexEntry, cdi_gran_remaps, pdel_may_hit,
-    sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_remap_tids,
-    sift_f2as_pg_dv_granule, sift_f2as_pg_dv_mask64, sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read,
-    sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
-    sift_r3_pg_mcxt_switch,
+    CSiftLazyGranule, CSiftPlanPartList, CSiftTidIndexEntry, SiftF2asPgL0SlabReadArgs,
+    cdi_gran_remaps, pdel_may_hit, sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes,
+    sift_f2as_pg_cdi_remap_tids, sift_f2as_pg_dv_granule, sift_f2as_pg_dv_mask64,
+    sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read, sift_f2as_pg_l0_slab_read,
+    sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open, sift_r3_pg_mcxt_switch,
 };
 use crate::sink::child::{pull_decode_groups_impl, pull_next_granule_impl, pull_read_slab_impl};
 use crate::sink::core::{pull_no_layout_impl, pull_reset_granule_impl, zero_layout};
@@ -217,7 +217,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
             *pull_field_mut::<*const CSiftColDeltaGranMap>(p, OFF_GM) = gm
         };
         if !gm.is_null() {
-            sift_f2as_pg_cdi_remap_tids(gm, tids, nrows as c_int, err);
+            sift_f2as_pg_cdi_remap_tids(gm, tids, nrows as i32, err);
             if err_failed(err) {
                 sift_r3_pg_mcxt_switch(old);
                 return false;
@@ -416,18 +416,18 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
         }
         let rb_ptr = pull_field_mut::<*mut CSiftRowBuf>(p, OFF_RB);
         *rb_ptr = ptr::null_mut();
-        let _ = sift_f2as_pg_l0_slab_read(
-            index.cast(),
-            0,
-            ptr::null(),
-            u32::MAX,
-            rb_ptr,
-            &(*f_ptr).spec,
-            ptr::null_mut(),
-            ptr::null(),
-            false,
+        let _ = sift_f2as_pg_l0_slab_read(SiftF2asPgL0SlabReadArgs {
+            rel: index.cast(),
+            pid: 0,
+            e: ptr::null(),
+            l0_head: u32::MAX,
+            rb_io: rb_ptr,
+            spec: &(*f_ptr).spec,
+            snap: ptr::null_mut(),
+            want: ptr::null(),
+            sort_rb: false,
             err,
-        );
+        });
         if err_failed(err) {
             sift_r3_pg_mcxt_switch(old);
             return;

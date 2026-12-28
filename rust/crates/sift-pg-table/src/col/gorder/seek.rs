@@ -26,6 +26,7 @@ pub struct SiftCGOrdGrpC {
     pub nstart: u32,
     pub ncount: u32,
 }
+sift_pg_base::from_zeros!(SiftCGOrdGrpC);
 #[inline]
 fn bits_put(buf: &mut [u8], bit: u64, v: u64, w: u32) {
     if w == 0 {

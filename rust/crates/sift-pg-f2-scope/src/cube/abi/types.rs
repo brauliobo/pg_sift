@@ -31,6 +31,7 @@ pub struct SiftScopeBaseBinsC {
     pub bin_meas: SiftMeasMaskC,
     pub bin_cut: [[f64; 2]; SIFT_SCOPE_MEAS_CAP as usize],
 }
+sift_pg_base::from_zeros!(SiftScopeBaseBinsC);
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftBuildViewC {
     pub mcxt: *mut HostMemCtx,
@@ -162,6 +163,7 @@ pub struct SiftBuildSpecSnapC {
     pub source_multi_part_ids: bool,
     pub pad1: [u8; 2],
 }
+sift_pg_base::from_zeros!(SiftBuildSpecSnapC);
 pub use sift_pg_f2_storage::host::ScopeRootV3C;
 /// C-ABI mirror of `ScopePartitionV3`.
 #[repr(C)]
@@ -262,6 +264,7 @@ pub struct SiftScopeGranRefC {
     pub global_granule_idx: u32,
     pub slice_id: u32,
 }
+sift_pg_base::from_zeros!(SiftScopeGranRefC);
 /// C-ABI mirror of `SiftScopeMonthBucket`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -271,6 +274,7 @@ pub struct SiftScopeMonthBucketC {
     pub count: u16,
     pub data_off: u32,
 }
+sift_pg_base::from_zeros!(SiftScopeMonthBucketC);
 /// C-ABI mirror of `SiftScopeZone`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -301,6 +305,7 @@ pub struct SiftScopeGranHeadC {
     pub nabsorbed: u32,
     pub pad4: u32,
 }
+sift_pg_base::from_zeros!(SiftScopeGranHeadC);
 /// C-ABI mirror of full `SiftScopeRows` (`src/col/f2/del/pend.h`, 2392 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -331,6 +336,7 @@ pub struct SiftScopeRowsFullC {
     pub first_owners_pos: u64,
     pub first_owners_end: u64,
 }
+sift_pg_base::from_zeros!(SiftScopeRowsFullC);
 impl Default for SiftScopeRowsFullC {
     fn default() -> Self {
         Self {
@@ -493,6 +499,7 @@ pub struct SiftScopeDeltaStatsC {
     pub clean: bool,
     pub pad: [u8; 6],
 }
+sift_pg_base::from_zeros!(SiftScopeDeltaStatsC);
 /// C-ABI mirror of `SiftTimeStride`.
 pub use crate::abi::sift_types::CTimeStride as SiftTimeStrideC;
 /// C-ABI mirror of `SiftMonthMapEntry`.
@@ -519,6 +526,7 @@ pub struct SiftMonthMapAccC {
     pub pad2: u32,
     pub e: *mut SiftMonthMapEntryC,
 }
+sift_pg_base::from_zeros!(SiftMonthMapAccC);
 /// C-ABI mirror of `SiftArrivalRange`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

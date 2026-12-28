@@ -46,6 +46,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 crate::col::build_request!(ReadSpecs {
     arg0: *mut c_void, arg1: *mut c_void
 } |c| {
@@ -480,7 +481,7 @@ crate::col::build_request!(CreateJournal {
     } else {
         0
     };
-    let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
+    let mut ctx: CErrCtx = FromZeros::new_zeroed();
     unsafe { sift_errctx_push(&mut ctx, im.oid) };
     let mk_res = unsafe { journal_make(index.cast(), trim, c.number0 as i16) };
     unsafe { sift_errctx_pop(&mut ctx) };
@@ -492,7 +493,7 @@ crate::col::build_request!(DirectorySnapshot {
 } |c| {
     let index = c.arg0;
     let im = unsafe { rel_meta_info(index.cast())? };
-    let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
+    let mut ctx: CErrCtx = FromZeros::new_zeroed();
     unsafe { sift_errctx_push(&mut ctx, im.oid) };
     let r = (|| -> Result<(*mut c_void, *const SiftSegEntry, c_int, u64), SiftError> {
         flush_held_impl()?;

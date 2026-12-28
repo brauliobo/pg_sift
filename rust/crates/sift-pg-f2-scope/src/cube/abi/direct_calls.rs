@@ -28,29 +28,44 @@ pub(crate) use crate::f2::cube::ent_month::finish::sift_rs_f2a_em_get as sift_f2
 pub(crate) use crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_merge_slot as sift_f2a_em_merge_slot;
 pub(crate) use crate::f2::cube::ent_month_read::cursor::sift_em_presence_done as sift_f2a_em_presence_done;
 pub(crate) use crate::f2::cube::ent_month_read::sift_rs_f2a_em_open_sec_hdr as sift_f2a_em_open_sec_hdr;
+pub(crate) struct SiftF2aEmReadCubePresenceArgs<'a0, 'a1> {
+    pub(crate) meta: *const c_void,
+    pub(crate) hdr: *const SiftScopeEntityMonthHeaderC,
+    pub(crate) e: *const SiftScopeEntityMonthEntryC,
+    pub(crate) meas_mask: SiftMeasMaskC,
+    pub(crate) whole_month: bool,
+    pub(crate) any_row: &'a0 mut bool,
+    pub(crate) present: *mut SiftMeasMaskC,
+    pub(crate) skip: *mut SiftMeasMaskC,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_read_cube_presence(
-    meta: *const c_void,
-    hdr: *const SiftScopeEntityMonthHeaderC,
-    e: *const SiftScopeEntityMonthEntryC,
-    meas_mask: SiftMeasMaskC,
-    whole_month: bool,
-    any_row: &mut bool,
-    present: *mut SiftMeasMaskC,
-    skip: *mut SiftMeasMaskC,
-    err: &mut SiftErrBuf,
+    SiftF2aEmReadCubePresenceArgs {
+        meta,
+        hdr,
+        e,
+        meas_mask,
+        whole_month,
+        any_row,
+        present,
+        skip,
+        err,
+    }: SiftF2aEmReadCubePresenceArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::ent_month_read::cursor::sift_rs_f2a_em_read_cube_presence(
-            meta.cast(),
-            hdr,
-            e,
-            meas_mask,
-            whole_month,
-            any_row,
-            present,
-            skip,
-            err,
+            crate::f2::cube::ent_month_read::cursor::SiftRsF2aEmReadCubePresenceArgs {
+                m: meta.cast(),
+                hdr,
+                e,
+                meas_mask,
+                require_rows: whole_month,
+                any_io: any_row,
+                present_io: present,
+                skip_io: skip,
+                err,
+            },
         )
     }
 }

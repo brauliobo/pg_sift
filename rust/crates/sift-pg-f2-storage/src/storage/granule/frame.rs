@@ -76,8 +76,7 @@ fn frame_at(c: &CChunk, f: u32) -> Result<(*const u8, u32, c_int), sift_host::Si
                 "sift: a frame of a framed chunk is past its end",
             ));
         }
-        let cnt =
-            (GRANULE_FRAME_ROWS as c_int).min(c.nnonnull - ((f * GRANULE_FRAME_ROWS) as c_int));
+        let cnt = (GRANULE_FRAME_ROWS as i32).min(c.nnonnull - ((f * GRANULE_FRAME_ROWS) as i32));
         Ok((body.add((table + lo) as usize), hi - lo, cnt))
     }
 }
@@ -117,8 +116,8 @@ pub(crate) unsafe fn sift_rs_frames_put(
         host_result!(sift_f2d_gran_sb_init(&mut frames))?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             for f in 0..nframes {
-                let start = (f * GRANULE_FRAME_ROWS) as c_int;
-                let cnt = (GRANULE_FRAME_ROWS as c_int).min(nn - start);
+                let start = (f * GRANULE_FRAME_ROWS) as i32;
+                let cnt = (GRANULE_FRAME_ROWS as i32).min(nn - start);
                 put_fn(&mut frames, start, cnt, arg);
                 let mut peb = SiftErrBuf::default();
                 let pst = sift_f2d_gran_sb_pad8(&mut frames, &mut peb);
@@ -134,7 +133,7 @@ pub(crate) unsafe fn sift_rs_frames_put(
             let st2 = sift_f2d_gran_sb_append(s, off.as_ptr().cast::<u8>(), raw_tbl, &mut aeb);
             sift_pg_base::pg::error::check_status(st2, &aeb)?;
             if table > raw_tbl {
-                let st3 = sift_f2d_gran_sb_spaces(s, (table - raw_tbl) as c_int, &mut aeb);
+                let st3 = sift_f2d_gran_sb_spaces(s, (table - raw_tbl) as i32, &mut aeb);
                 sift_pg_base::pg::error::check_status(st3, &aeb)?;
             }
             let st4 =
@@ -199,7 +198,7 @@ pub(crate) unsafe fn sift_rs_frames_strs(
         let mut at = 0u64;
         let mut off = [0u32; (GRANULE_FRAME_ROWS as usize) + 1];
         for f in f0..=f1 {
-            let base = (f * GRANULE_FRAME_ROWS) as c_int;
+            let base = (f * GRANULE_FRAME_ROWS) as i32;
             let (blob, blen, cnt) = frame_str_blob(cr, f)?;
             let mut deb = SiftErrBuf::default();
             let dst = sift_f2d_gran_cc_decode_strs_into_try(
@@ -292,7 +291,7 @@ pub(crate) unsafe fn sift_rs_frames_block_strs(
             sift_rs_frames_strs(
                 &*c,
                 0,
-                nn as c_int,
+                nn as i32,
                 p_arr.as_mut_ptr(),
                 l_arr.as_mut_ptr(),
                 &mut all,
@@ -370,7 +369,7 @@ fn for_each_frame_slice(
     let f1 = ((k1 - 1) as u32) / GRANULE_FRAME_ROWS;
     for fr in f0..=f1 {
         let (p, len, cnt) = frame_at(cr, fr)?;
-        let base = (fr * GRANULE_FRAME_ROWS) as c_int;
+        let base = (fr * GRANULE_FRAME_ROWS) as i32;
         let lo = (k0 - base).max(0);
         let hi = (k1 - base).min(cnt);
         f(p, len, cnt, base, lo, hi)?;
@@ -412,14 +411,14 @@ pub(crate) unsafe fn sift_rs_frames_f8(
                         "sift: a frame of doubles has unknown compression algorithm {alg}"
                     )));
                 }
-                if !sift_f2d_colz_available(alg as c_int) {
+                if !sift_f2d_colz_available(alg as i32) {
                     return Err(unsupported_err(
                         format!("sift: double frame uses unavailable compression algorithm {alg}"),
                         "Build pg_sift with support for the compression library that wrote the section.",
                     ));
                 }
                 if !sift_f2d_colz_decompress(
-                    alg as c_int,
+                    alg as i32,
                     p.add(12),
                     comp_len as usize,
                     planes.as_mut_ptr(),
@@ -459,8 +458,8 @@ pub(crate) unsafe fn sift_rs_frames_f8_sel(
         let mut i = 0usize;
         while i < cnt_m {
             let frame = islice[i] / GRANULE_FRAME_ROWS;
-            let base = (frame * GRANULE_FRAME_ROWS) as c_int;
-            let cnt = (GRANULE_FRAME_ROWS as c_int).min(nn - base);
+            let base = (frame * GRANULE_FRAME_ROWS) as i32;
+            let cnt = (GRANULE_FRAME_ROWS as i32).min(nn - base);
             sift_rs_frames_f8(&*c, base, base + cnt, fbuf.as_mut_ptr())?;
             while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
                 let k = islice[i] - (base as u32);

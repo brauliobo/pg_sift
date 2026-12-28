@@ -23,6 +23,7 @@ pub use sift_abi::col::{
 pub use sift_abi::format::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS,
 };
+use sift_pg_base::zero::FromZeros;
 pub use sift_pg_col::host::types::{
     CArena, CArenaErr, CArenaScope, CArrayLayout, CCTest, CCfiltPred, CFsstHashSlot, CFsstNeedle,
     CFsstPredCache, CGranVecCursor, CR3ColDef, CR3DictEnc, CR3DictPredCache, CSiftVec, CStrMemo,
@@ -53,19 +54,19 @@ pub(crate) fn view_hdr_chunks(v: &CGranuleView) -> *const CChunkRef {
 }
 #[inline]
 pub(crate) fn chunk_zeroed() -> CChunk {
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }
 #[inline]
 pub(crate) fn fsst_chunk_zeroed() -> CFsstChunk {
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }
 #[inline]
 pub(crate) fn granule_dict_zeroed() -> CGranuleDict {
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }
 #[inline]
 pub(crate) fn like_needle_zeroed() -> SiftLikeNeedle {
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }
 #[inline]
 pub(crate) fn chunk_raw(c: &CChunk) -> *const c_char {

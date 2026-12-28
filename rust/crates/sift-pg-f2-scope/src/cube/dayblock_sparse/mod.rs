@@ -420,5 +420,6 @@ pub(crate) unsafe fn sparse_read_day_inner(
 pub(crate) mod key_lz4;
 pub use key_lz4::*;
 pub(crate) use key_lz4::{
-    lz4_wrap_read_ex_inner, lz4_wrap_write_alg_vec, sparse_key_walk_inner, sparse_merge_day_inner,
+    SparseKeyWalkInnerArgs, lz4_wrap_read_ex_inner, lz4_wrap_write_alg_vec, sparse_key_walk_inner,
+    sparse_merge_day_inner,
 };

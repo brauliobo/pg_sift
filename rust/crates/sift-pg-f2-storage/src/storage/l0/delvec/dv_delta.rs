@@ -12,7 +12,7 @@ use crate::f2::storage::l0::delvec::{
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::delvec_algo::{
@@ -20,6 +20,7 @@ use sift_f2_l0::delvec_algo::{
     dv_decode_granule_xmax, dv_gran_merge_union,
 };
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use std::collections::HashMap;
 const ERR_BAD_FLAGS: &CStr =
     c"a granule of the deletion vector has flags that no form of the vector has";
@@ -105,7 +106,7 @@ pub(crate) fn dvd_gran_union_impl(g: &mut CDvGran, t: &CDvGran) -> Result<(), Si
         scope_free(g.xmax);
         g.rows = nr;
         g.xmax = nx;
-        g.ndead = k as c_int;
+        g.ndead = k as i32;
         if fxid_is_valid(t.xid_max)
             && (!fxid_is_valid(g.xid_max) || fxid_follows(t.xid_max, g.xid_max))
         {
@@ -128,7 +129,7 @@ fn gran_new(b: &DeltaBucket) -> Result<CDvGran, SiftError> {
         granule_id: b.gid,
         granule_rows: b.grows,
         _pad0: 0,
-        ndead: n as c_int,
+        ndead: n as i32,
         _pad1: 0,
         rows,
         xmax,
@@ -207,7 +208,7 @@ pub(crate) fn dvd_read_granule_impl(
     granule_rows: *const u16,
 ) -> Result<*const c_char, SiftError> {
     unsafe {
-        *g = core::mem::zeroed();
+        *g = FromZeros::new_zeroed();
         let why = decode_granule(g, e, prev, h, bytes, end, granule_rows)?;
         if !why.is_null() && !g.rows.is_null() {
             scope_free(g.rows);
@@ -366,7 +367,7 @@ pub(crate) fn dvd_read_tail_impl(
             }
             scope_free(dv.gran);
             dv.gran = out;
-            dv.ndirty = k as c_int;
+            dv.ndirty = k as i32;
         }
         Ok(why)
     }

@@ -42,7 +42,6 @@ pub(super) unsafe extern "C" fn route_ambuild(
 pub(super) unsafe extern "C" fn route_ambuildempty(index: *mut sift_abi::HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_route_ambuildempty(index)) };
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe extern "C" fn route_aminsert(
     index: *mut sift_abi::HostRel,
     v: *mut c_void,
@@ -83,7 +82,6 @@ pub(super) unsafe extern "C" fn route_amvacuumcleanup(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe extern "C" fn route_amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
@@ -281,7 +279,7 @@ pub unsafe extern "C" fn sift_col_options_key_cut_auto(index: *mut sift_abi::Hos
     unsafe {
         let (kc_p, kc_off) = cm_opt_str_raw(index, 22);
         let (_, kk_off) = cm_opt_str_raw(index, 26);
-        sift_rs_col_key_cut_auto(kc_off as c_int, kk_off as c_int, kc_p)
+        sift_rs_col_key_cut_auto(kc_off as i32, kk_off as i32, kc_p)
     }
 }
 pub unsafe fn sift_col_paths_unresolved(index: *mut sift_abi::HostRel) -> bool {

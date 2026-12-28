@@ -465,7 +465,16 @@ pub unsafe extern "C" fn sift_comb_submit(
         let mut force_lead = false;
         loop {
             let mut err_ptr = ptr::null_mut();
-            let rc = sift_rs_comb_submit(a, q, &*ops, ctx, req, used, force_lead, &mut err_ptr);
+            let rc = sift_rs_comb_submit(crate::shm::combiner::SiftRsCombSubmitArgs {
+                a,
+                q,
+                ops: &*ops,
+                ctx,
+                req,
+                used,
+                force_lead,
+                saved_err: &mut err_ptr,
+            });
             if rc == 0 {
                 return;
             }
@@ -552,37 +561,22 @@ pub unsafe extern "C" fn sift_lease_take(
             let mut g = 0u64;
             let mut seq = 0u64;
             let mut slot = ptr::null_mut();
-            let rc =
-                sift_rs_lease_take_step(kind, loc, n, min, &mut first, &mut g, &mut slot, &mut seq);
+            let rc = sift_rs_lease_take_step(crate::shm::lease::SiftRsLeaseTakeStepArgs {
+                kind,
+                loc,
+                n,
+                min,
+                out_first: &mut first,
+                out_got: &mut g,
+                out_slot: &mut slot,
+                out_seq: &mut seq,
+            });
             if rc == 0 {
                 *got = g;
                 return first;
             }
             if rc == 1 {
-                let mut out_first = 0u64;
-                pg_global::call(|eb| {
-                    match crate::crt::host::outputs(|(result_ret, result_u1)| {
-                        actions::shm_lease_grow_try(
-                            grow as *mut c_void,
-                            arg,
-                            ptr::null_mut(),
-                            n,
-                            0,
-                            result_ret,
-                            result_u1,
-                            eb,
-                        )
-                    }) {
-                        Ok((result_ret, result_u1)) => {
-                            out_first = result_ret;
-                            g = result_u1;
-                            SiftStatus::Ok
-                        }
-                        Err(st) => st,
-                    }
-                });
-                *got = g;
-                return out_first;
+                return run_lease_grow(grow as *mut c_void, arg, ptr::null_mut(), n, 0, got);
             }
             if rc == 3 {
                 let mut out_first = 0u64;
@@ -590,14 +584,16 @@ pub unsafe extern "C" fn sift_lease_take(
                 pg_global::call(|eb| {
                     match crate::crt::host::outputs(|(result_ret, result_u1)| {
                         actions::shm_lease_grow_try(
-                            grow as *mut c_void,
-                            arg,
-                            slot,
-                            want,
-                            1,
-                            result_ret,
-                            result_u1,
-                            eb,
+                            crate::crt::host::leaf::actions::ShmLeaseGrowTryArgs {
+                                a_p0: grow as *mut c_void,
+                                a_p1: arg,
+                                a_p2: slot,
+                                a_u0: want,
+                                a_i0: 1,
+                                out_ret: result_ret,
+                                out_u1: result_u1,
+                                err: eb,
+                            },
                         )
                     }) {
                         Ok((result_ret, result_u1)) => {
@@ -641,4 +637,41 @@ pub(crate) unsafe fn sift_shm_host_tid_dyn_shard_view(sh: u32, out: *mut CTidDyn
 #[inline]
 pub(crate) unsafe fn sift_shm_host_tid_dyn_note_bytes(a: *mut c_void) {
     unsafe { queries::shm_tid_dyn_note(a) };
+}
+
+#[inline]
+unsafe fn run_lease_grow(
+    grow: *mut c_void,
+    arg: *mut c_void,
+    a_p2: *mut c_void,
+    n: u64,
+    a_i0: i64,
+    got: *mut u64,
+) -> u64 {
+    let (mut out_first, mut g) = (0u64, 0u64);
+    unsafe {
+        pg_global::call(|eb| {
+            match crate::crt::host::outputs(|(result_ret, result_u1)| {
+                actions::shm_lease_grow_try(crate::crt::host::leaf::actions::ShmLeaseGrowTryArgs {
+                    a_p0: grow,
+                    a_p1: arg,
+                    a_p2,
+                    a_u0: n,
+                    a_i0,
+                    out_ret: result_ret,
+                    out_u1: result_u1,
+                    err: eb,
+                })
+            }) {
+                Ok((result_ret, result_u1)) => {
+                    out_first = result_ret;
+                    g = result_u1;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            }
+        });
+        *got = g;
+    }
+    out_first
 }

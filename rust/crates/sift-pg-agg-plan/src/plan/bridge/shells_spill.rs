@@ -1,7 +1,9 @@
 use crate::c::sift_host_free;
+use crate::hooks::{
+    SiftRsUnResolveLengthLeafArgs, sift_rs_un_resolve_length_leaf, sift_rs_un_select_elems_type,
+};
 use crate::hooks::{pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::hooks::{sift_agg_elems_leaf, sift_agg_leaf_holds, sift_agg_unnest_group_of};
-use crate::hooks::{sift_rs_un_resolve_length_leaf, sift_rs_un_select_elems_type};
 use crate::plan::abi::star::CSiftStarRow;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
@@ -20,8 +22,9 @@ use crate::plan::join::grace_spill::{
 };
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_star_dim_add, sift_star_dim_init};
 use crate::plan::star::radix::{
-    CSiftStarRadix, sift_rs_star_radix_fit, sift_rs_star_radix_get, sift_rs_star_radix_load,
-    sift_rs_star_radix_put, sift_rs_star_radix_spill_dim,
+    CSiftStarRadix, SiftRsStarRadixFitArgs, SiftRsStarRadixLoadArgs, sift_rs_star_radix_fit,
+    sift_rs_star_radix_get, sift_rs_star_radix_load, sift_rs_star_radix_put,
+    sift_rs_star_radix_spill_dim,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -32,6 +35,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 /* ---- Grace Hash Join shells ---- */
 pub unsafe extern "C" fn sift_gjoin_create(
     cx: *mut c_void,
@@ -231,7 +235,6 @@ pub unsafe extern "C" fn sift_star_radix_spill_dim(
 ) {
     unsafe { pg_global::call(|eb| sift_rs_star_radix_spill_dim(&mut *rx, &*dim, nparts, eb)) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_star_radix_load(
     rx: *mut CSiftStarRadix,
     part: u32,
@@ -245,14 +248,22 @@ pub unsafe extern "C" fn sift_star_radix_load(
     let mut fits = false;
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_star_radix_load(
-                rx, part, sh, dim, chunked, rewind, in_keys, chunk_more, &mut fits, eb,
-            )
+            sift_rs_star_radix_load(SiftRsStarRadixLoadArgs {
+                rx_ptr: rx,
+                part,
+                sh_ptr: sh,
+                dim_ptr: dim,
+                chunked,
+                rewind,
+                in_keys,
+                chunk_more,
+                fits_out: &mut fits,
+                err: eb,
+            })
         });
     }
     fits
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_star_radix_fit(
     rx: *mut CSiftStarRadix,
     part: u32,
@@ -266,10 +277,18 @@ pub unsafe extern "C" fn sift_star_radix_fit(
     let mut fits = false;
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_star_radix_fit(
-                rx, part, &*sh, &mut *dim, max_parts, can_repart, nparts_io, chunk_more, &mut fits,
-                eb,
-            )
+            sift_rs_star_radix_fit(SiftRsStarRadixFitArgs {
+                rx_ptr: rx,
+                part,
+                sh_ptr: &*sh,
+                dim_ptr: &mut *dim,
+                max_parts,
+                can_repart,
+                nparts_io,
+                chunk_more,
+                fits_out: &mut fits,
+                err: eb,
+            })
         });
     }
     fits
@@ -298,8 +317,8 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
             let nulls = (*rx).nulls;
             let res = (|| -> Result<(), SiftError> {
                 host_result!(spill_rewind(nulls, 0))?;
-                let mut batch: CSiftStarDim = core::mem::zeroed();
-                let mut row: CSiftStarRow = core::mem::zeroed();
+                let mut batch: CSiftStarDim = FromZeros::new_zeroed();
+                let mut row: CSiftStarRow = FromZeros::new_zeroed();
                 sift_star_dim_init(&mut batch, sh);
                 loop {
                     let more = sift_pg_base::guard::host_out(false, |output, e2| {
@@ -462,17 +481,18 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
                                     column_has_array_length(schema_p, f as usize as *const c_void)
                                         != 0;
                             }
-                            let leaf = sift_rs_un_resolve_length_leaf(
-                                ikeys.is_null(),
-                                varattno,
-                                pi[3] as c_int,
-                                pi[2] as c_int,
-                                lane,
-                                ikeys,
-                                first.as_ptr(),
-                                arrlen.as_ptr(),
-                                nc as c_int,
-                            );
+                            let leaf =
+                                sift_rs_un_resolve_length_leaf(SiftRsUnResolveLengthLeafArgs {
+                                    is_table: ikeys.is_null(),
+                                    varattno,
+                                    elem_attno: pi[3] as i32,
+                                    elem_group_leaf: pi[2] as i32,
+                                    lane,
+                                    index_keys: ikeys,
+                                    first_leaves: first.as_ptr(),
+                                    is_arrlen_head: arrlen.as_ptr(),
+                                    ncols: nc as i32,
+                                });
                             if (0..SIFT_AGG_JVIRT_SPAN).contains(&leaf) {
                                 let mut a = planner::MakeVar::default();
                                 a.value0 = u64::from(relid);

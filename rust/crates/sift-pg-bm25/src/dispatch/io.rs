@@ -124,7 +124,7 @@ pub(crate) fn pg_lz4_supported() -> bool {
 }
 #[inline]
 pub(crate) fn pg_lz4_bound(n: c_int) -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Lz4; i0: 1, i1: i64::from(n)).run() }.i1 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Lz4; i0: 1, i1: i64::from(n)).run() }.i1 as i32
 }
 #[inline]
 pub(crate) unsafe fn pg_lz4_compress(
@@ -137,7 +137,7 @@ pub(crate) unsafe fn pg_lz4_compress(
         pg_leaf!(crate::dispatch::Bm25Lz4; i0: 2, p0: src.cast_mut(), p1: dst, i1: i64::from(src_len), i2: i64::from(dst_cap))
         .run()
     }
-    .i3 as c_int
+    .i3 as i32
 }
 #[inline]
 pub(crate) unsafe fn pg_lz4_decompress(
@@ -150,7 +150,7 @@ pub(crate) unsafe fn pg_lz4_decompress(
         pg_leaf!(crate::dispatch::Bm25Lz4; i0: 3, p0: src.cast_mut(), p1: dst, i1: i64::from(comp_len), i2: i64::from(raw_len))
         .run()
     }
-    .i3 as c_int
+    .i3 as i32
 }
 /* ---- Cursor, pos, walk callbacks (direct under pg_try) ---- */
 #[inline]
@@ -212,10 +212,8 @@ pub(crate) unsafe extern "C" fn cur_group_peek_try(
         })
     }
 }
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn pg_walk_visit_try(
-    cb: Option<
+pub(crate) struct PgWalkVisitTryArgs<'a0> {
+    pub(crate) cb: Option<
         unsafe extern "C" fn(
             *mut c_void,
             *const c_char,
@@ -227,15 +225,30 @@ pub(crate) unsafe fn pg_walk_visit_try(
             c_int,
         ),
     >,
-    arg: *mut c_void,
-    term: *const c_char,
-    len: c_int,
-    info: *const SiftTermInfo,
-    keys: *const u64,
-    tf: *const u8,
-    dl: *const u16,
-    n: c_int,
-    err: &mut SiftErrBuf,
+    pub(crate) arg: *mut c_void,
+    pub(crate) term: *const c_char,
+    pub(crate) len: c_int,
+    pub(crate) info: *const SiftTermInfo,
+    pub(crate) keys: *const u64,
+    pub(crate) tf: *const u8,
+    pub(crate) dl: *const u16,
+    pub(crate) n: c_int,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
+#[inline]
+pub(crate) unsafe fn pg_walk_visit_try(
+    PgWalkVisitTryArgs {
+        cb,
+        arg,
+        term,
+        len,
+        info,
+        keys,
+        tf,
+        dl,
+        n,
+        err,
+    }: PgWalkVisitTryArgs<'_>,
 ) -> SiftStatus {
     let Some(f) = cb else {
         return SiftStatus::Ok;
@@ -285,11 +298,11 @@ pub(crate) fn pg_inv_pool_max() -> u32 {
 }
 #[inline]
 pub(crate) fn pg_seg_postings_knob() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i2 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i2 as i32
 }
 #[inline]
 pub(crate) fn seg_test_segfmt() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i3 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i3 as i32
 }
 #[inline]
 pub(crate) fn pg_block_tf_check_on() -> bool {

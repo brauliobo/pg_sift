@@ -12,9 +12,9 @@ use crate::plan::host::invoke;
 use crate::plan::host::rewrite::catalog;
 use crate::plan::host::rewrite::throwing;
 use core::ffi::c_void;
-use core::ffi::{CStr, c_char, c_int};
-use core::mem::MaybeUninit;
+use core::ffi::{CStr, c_char};
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 
 use sift_abi::agg::{
     SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_C_DATUM, SAGG_C_NONE, SAGG_COUNT,
@@ -211,7 +211,7 @@ fn compile_distinct_row(
         }
         n += 1;
     }
-    g.nxcols = (n - 1) as c_int;
+    g.nxcols = (n - 1) as i32;
     Ok(true)
 }
 
@@ -237,20 +237,20 @@ fn var_is_map_key(p: *const CAggPlan, kv: *mut c_void) -> Result<bool, SiftError
         let dm = xd.mode == SAGG_J_INNER_EQUI
             && bms_is_member(varno as i32, read::relopt_relids(drel).cast())?;
         for k in 0..xd.nkeys as usize {
-            if xdim_key_is_map_key(
-                dm,
-                xd.fsrc[k] == SAGG_SRC_ELEM,
-                xd.fslot[k],
-                xd.kx[k],
-                xd.kres[k],
-                (xd.null_safe >> k) & 1,
-                xd.ftype[k],
-                xd.ktype[k],
-                i32::from(xd.kcol[k]),
+            if xdim_key_is_map_key(sift_vec::cte_plan::plan::XdimKeyIsMapKeyArgs {
+                dim_matches: dm,
+                is_src_elem: xd.fsrc[k] == SAGG_SRC_ELEM,
+                fslot: xd.fslot[k],
+                kx: xd.kx[k],
+                kres: xd.kres[k],
+                null_safe_bit: (xd.null_safe >> k) & 1,
+                ftype: xd.ftype[k],
+                ktype: xd.ktype[k],
+                kcol: i32::from(xd.kcol[k]),
                 varattno,
-                xd.kvarno[k],
+                kvarno: xd.kvarno[k],
                 varno,
-            ) {
+            }) {
                 return Ok(true);
             }
         }
@@ -407,12 +407,12 @@ fn distinct_case_as_filter(a: *mut c_void) -> Result<*mut c_void, SiftError> {
 }
 
 pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut c_void) -> Result<bool, SiftError> {
-    let mut snap: CSiftAggCompileSnap = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut snap: CSiftAggCompileSnap = FromZeros::new_zeroed();
     let _ = invoke::compile_snapshot(p.cast(), (&raw mut snap).cast())?;
     let fc = invoke::ptr_ptr_ptr(sift_agg_unnest_filter_as_case as *mut c_void, p.cast(), agg)?;
     let a = distinct_case_as_filter(fc)?;
     let a0 = nodes::aggregate(a);
-    let mut g: CSiftAggCall = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut g: CSiftAggCall = FromZeros::new_zeroed();
     g.restype = (a0[0] >> 32) as u32;
     let unfiltered = copy_object(a)? as usize as *mut c_void;
     set::agg_filter(unfiltered, 0);
@@ -551,18 +551,19 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut c_void) -> Result<boo
         let d_num = arg_ok
             && g.arg.derive > 0
             && ap.spec.derive[(g.arg.derive - 1) as usize].kind == SVD_NUM_EXPR;
-        let (ok, set_datum_scale) = native_agg_post_check(
-            arg_ok,
-            arg_ok && agg_class(g.arg.typid) == SAGG_C_NONE,
-            d_pg,
-            d_num,
-            (SAGG_STDDEV_POP..=SAGG_VAR_SAMP).contains(&g.kind),
-            matches!(g.kind, SAGG_SUM | SAGG_AVG | SAGG_COUNT),
-            two,
-            arg2_ok,
-            string_agg,
-            coll_ok,
-        );
+        let (ok, set_datum_scale) =
+            native_agg_post_check(sift_vec::cte_plan::plan::NativeAggPostCheckArgs {
+                arg_ok,
+                class_is_none: arg_ok && agg_class(g.arg.typid) == SAGG_C_NONE,
+                derive_is_pg_expr: d_pg,
+                derive_is_num_expr: d_num,
+                is_moment_kind: (SAGG_STDDEV_POP..=SAGG_VAR_SAMP).contains(&g.kind),
+                is_sum_avg_count: matches!(g.kind, SAGG_SUM | SAGG_AVG | SAGG_COUNT),
+                two,
+                arg2_ok,
+                string_agg,
+                coll_order_ok: coll_ok,
+            });
         if !ok {
             crate::plan::star::plan::star_compile_restore(
                 p.cast(),
@@ -585,7 +586,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut c_void) -> Result<boo
 }
 
 fn compile_agg_gen(p: *mut CAggPlan, a: *mut c_void) -> Result<bool, SiftError> {
-    let mut g: CSiftAggCall = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut g: CSiftAggCall = FromZeros::new_zeroed();
     let unfiltered = copy_object(a)? as usize as *mut c_void;
     set::agg_filter(unfiltered, 0);
     // SAFETY: `p` is valid.
@@ -663,7 +664,7 @@ fn compile_grouping(p: *mut CAggPlan, gf: *mut c_void) -> Result<bool, SiftError
         return Ok(false);
     }
     let mut f = CSiftAggFunc {
-        nargs: refs.len() as c_int,
+        nargs: refs.len() as i32,
         key: [0; SIFT_AGG_MAX_KEYS],
     };
     for (i, &r) in refs.iter().enumerate() {
@@ -681,7 +682,7 @@ fn compile_grouping(p: *mut CAggPlan, gf: *mut c_void) -> Result<bool, SiftError
         let fi = ap.spec.nfuncs;
         *ap.spec.func.cast::<CSiftAggFunc>().add(fi as usize) = f;
         ap.spec.nfuncs += 1;
-        let mut call: CSiftAggCall = MaybeUninit::zeroed().assume_init();
+        let mut call: CSiftAggCall = FromZeros::new_zeroed();
         call.kind = SAGG_GROUPING;
         call.arg.attno = fi;
         call.restype = INT4OID;
@@ -862,21 +863,21 @@ pub fn affine_key(p: *mut CAggPlan, e: u64) -> Result<bool, SiftError> {
     } else {
         (0, 0, 0)
     };
-    let (ok, lo, hi) = affine_key_prepare(
-        !v.is_null(),
-        ap.spec.nkeys,
-        !gsets.is_null(),
+    let (ok, lo, hi) = affine_key_prepare(sift_vec::cte_plan::plan::AffineKeyPrepareArgs {
+        has_var: !v.is_null(),
+        nkeys: ap.spec.nkeys,
+        has_sets: !gsets.is_null(),
         base_ok,
-        base.attno,
-        k0_att,
-        k0_der,
-        k0_typ,
+        base_attno: base.attno,
+        key0_attno: k0_att,
+        key0_derive: k0_der,
+        key0_typid: k0_typ,
         typid,
-        typid == INT4OID,
-        ap.spec.affine,
-        ap.spec.aff_lo,
-        ap.spec.aff_hi,
-    );
+        is_int4: typid == INT4OID,
+        already_affine: ap.spec.affine,
+        aff_lo: ap.spec.aff_lo,
+        aff_hi: ap.spec.aff_hi,
+    });
     if !ok {
         return Ok(false);
     }

@@ -83,15 +83,28 @@ pub unsafe fn sift_rs_par_units_claimed(next: *const AtomicU64, nplanned: i32, n
     let m = unsafe { (*next).load(Ordering::Relaxed) } as i64;
     m.saturating_mul(size).min(nunit)
 }
+#[derive(Debug)]
+pub struct SiftRsEvalLeafProbArgs<'a0> {
+    pub ndocs: f64,
+    pub seg_nterms: &'a0 [i32],
+    pub _nsegs: i32,
+    pub ldfs: *const u32,
+    pub tail_none: f64,
+    pub tail_postings: f64,
+    pub tail_terms: f64,
+    pub est: *mut CEstimate,
+}
 pub unsafe fn sift_rs_eval_leaf_prob(
-    ndocs: f64,
-    seg_nterms: &[i32],
-    _nsegs: i32,
-    ldfs: *const u32,
-    tail_none: f64,
-    tail_postings: f64,
-    tail_terms: f64,
-    est: *mut CEstimate,
+    SiftRsEvalLeafProbArgs {
+        ndocs,
+        seg_nterms,
+        _nsegs,
+        ldfs,
+        tail_none,
+        tail_postings,
+        tail_terms,
+        est,
+    }: SiftRsEvalLeafProbArgs<'_>,
 ) -> f64 {
     let d = ndocs.max(1.0);
     let mut none = 1.0f64;

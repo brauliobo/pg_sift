@@ -173,18 +173,32 @@ pub fn tf_check_bounds(l1: &[u8], nib: &[u8], nnib: u32, elen: u64, pos: CTfPos,
     0
 }
 
+#[derive(Debug)]
+pub struct GroupedBlockTfSeekArgs<'a0, 'a1, 'a2, 'a3> {
+    pub base: u32,
+    pub n: u32,
+    pub blk_rank: u32,
+    pub gs: &'a0 CGroupScore,
+    pub gidx: u32,
+    pub ckpts: &'a1 [CTfCkpt],
+    pub l1: &'a2 [u8],
+    pub nib: &'a3 [u8],
+    pub nnib: u32,
+}
 /// Seeks inside a resident GROUPED TF stream to `(base + blk_rank)` using optional Format 11
 /// dense TF checkpoints (`sift_post_block_tf`).
 pub fn grouped_block_tf_seek(
-    base: u32,
-    n: u32,
-    blk_rank: u32,
-    gs: &CGroupScore,
-    gidx: u32,
-    ckpts: &[CTfCkpt],
-    l1: &[u8],
-    nib: &[u8],
-    nnib: u32,
+    GroupedBlockTfSeekArgs {
+        base,
+        n,
+        blk_rank,
+        gs,
+        gidx,
+        ckpts,
+        l1,
+        nib,
+        nnib,
+    }: GroupedBlockTfSeekArgs<'_, '_, '_, '_>,
 ) -> Result<CTfPos, i32> {
     let mut start_r = 0u32;
     let mut pos = CTfPos {
@@ -274,28 +288,48 @@ pub fn expand_bounds(keys: &[u32], score: &[CGroupScore], rows: &[u8], out: &mut
     }
 }
 
+#[derive(Debug)]
+pub struct PostCheckMemArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub df: u32,
+    pub flags: u8,
+    pub nnib: u32,
+    pub codec_len: u64,
+    pub inline_keys: &'a0 [u64],
+    pub inline_tf: &'a1 [u8],
+    pub blob: Option<&'a2 [u8]>,
+    pub ng: u32,
+    pub gs: Option<&'a3 [CGroupScore]>,
+    pub blkrows: &'a4 [u8],
+    pub tf_ckpts: &'a5 [CTfCkpt],
+    pub windir: &'a6 [CWinDirEnt],
+    pub list_restarts: &'a7 [CListRestart],
+    pub l1_off: Option<usize>,
+    pub nib_off: Option<usize>,
+    pub esc_off: Option<usize>,
+}
 /// Exhaustively validates an in-memory posting cursor's sidecars, TF streams,
 /// Format 11 window directory, dense TF checkpoints, and LIST restart records
 /// (`tf.h:sift_post_check`).
 #[must_use]
-#[allow(clippy::too_many_arguments)]
 pub fn post_check_mem(
-    df: u32,
-    flags: u8,
-    nnib: u32,
-    codec_len: u64,
-    inline_keys: &[u64],
-    inline_tf: &[u8],
-    blob: Option<&[u8]>,
-    ng: u32,
-    gs: Option<&[CGroupScore]>,
-    blkrows: &[u8],
-    tf_ckpts: &[CTfCkpt],
-    windir: &[CWinDirEnt],
-    list_restarts: &[CListRestart],
-    l1_off: Option<usize>,
-    nib_off: Option<usize>,
-    esc_off: Option<usize>,
+    PostCheckMemArgs {
+        df,
+        flags,
+        nnib,
+        codec_len,
+        inline_keys,
+        inline_tf,
+        blob,
+        ng,
+        gs,
+        blkrows,
+        tf_ckpts,
+        windir,
+        list_restarts,
+        l1_off,
+        nib_off,
+        esc_off,
+    }: PostCheckMemArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     let all_tf1 = (flags & SIFT_TERM_ALL_TF1) != 0;
     let fmt11 = (flags & SIFT_TERM_FMT11) != 0;
@@ -529,19 +563,32 @@ pub fn stream_finish_layout(
     Some((bmw, nbmw, l1, nib, esc, out_poslen, nck))
 }
 
+pub(crate) struct StreamTfAfterL1Args<'a0> {
+    pub(crate) l1: &'a0 [u8],
+    pub(crate) l1_bit_off: u32,
+    pub(crate) skip_r: u32,
+    pub(crate) blk_cnt: u32,
+    pub(crate) start_nib: u32,
+    pub(crate) ne: u32,
+    pub(crate) start_esc: u32,
+    pub(crate) ee: u64,
+    pub(crate) exact_group: bool,
+}
 /// Evaluates `post_stream_tf_range` nibble slice after reading L1 (`tf.h`).
 /// Returns `Some((skip_nib, blk_nn, nbytes, nib_read_off))` or `None` if corrupt.
 #[must_use]
 pub(crate) fn stream_tf_after_l1(
-    l1: &[u8],
-    l1_bit_off: u32,
-    skip_r: u32,
-    blk_cnt: u32,
-    start_nib: u32,
-    ne: u32,
-    start_esc: u32,
-    ee: u64,
-    exact_group: bool,
+    StreamTfAfterL1Args {
+        l1,
+        l1_bit_off,
+        skip_r,
+        blk_cnt,
+        start_nib,
+        ne,
+        start_esc,
+        ee,
+        exact_group,
+    }: StreamTfAfterL1Args<'_>,
 ) -> Option<(u32, u32, usize, u64)> {
     let skip_nib = if skip_r > 0 {
         l1_count(l1, l1_bit_off, skip_r)

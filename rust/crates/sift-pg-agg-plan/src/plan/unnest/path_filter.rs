@@ -1,6 +1,6 @@
 use crate::hooks::{
-    sift_rs_un_path_commute_op, sift_rs_un_path_compile_cnf, sift_rs_un_path_expand_atom,
-    sift_rs_un_path_recheck_rows, sift_rs_un_path_validate_ints,
+    SiftRsUnPathCompileCnfArgs, sift_rs_un_path_commute_op, sift_rs_un_path_compile_cnf,
+    sift_rs_un_path_expand_atom, sift_rs_un_path_recheck_rows, sift_rs_un_path_validate_ints,
 };
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::unnest::{
@@ -16,11 +16,11 @@ use crate::plan::consts::{
 use crate::plan::unnest::elements::{array_test_call_inner, array_test_parts_inner};
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_VAR as TAG_VAR,
-    check_stack_and_interrupts, deconstruct_array_datum, func_args, get_negator,
-    get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit, lappend, list_len, list_make1,
-    list_member, list_nth, make_bool_expr, make_const, make_opclause, make_var, mcxt_alloc,
-    node_children, node_inspect, strip_relabel,
+    MakeOpclauseArgs, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_VAR as TAG_VAR, check_stack_and_interrupts, deconstruct_array_datum, func_args,
+    get_negator, get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit, lappend, list_len,
+    list_make1, list_member, list_nth, make_bool_expr, make_const, make_opclause, make_var,
+    mcxt_alloc, node_children, node_inspect, strip_relabel,
 };
 use crate::plan::unnest::jsonb::unnest_rte_col_inner;
 use crate::plan::unnest::jsonb_seed::unnest_member_type_inner;
@@ -115,7 +115,16 @@ pub fn unnest_cmp_pred_inner(
         0,
     )?;
     let rhs = make_const(typid, -1, coll, i32::from(len), value, false, byval)?;
-    make_opclause(opno, BOOLOID, false, lhs, rhs, 0, coll, true)
+    make_opclause(MakeOpclauseArgs {
+        opno,
+        resulttype: BOOLOID,
+        retset: false,
+        left: lhs,
+        right: rhs,
+        opcollid: 0,
+        inputcollid: coll,
+        set_funcid: true,
+    })
 }
 struct PathCtx<'a> {
     p: *mut c_void,
@@ -444,17 +453,17 @@ unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_v
         let mut nclauses = 0i32;
         if !c.ok
             || root < 0
-            || !sift_rs_un_path_compile_cnf(
-                &nodes,
-                &atoms,
-                root,
-                c.strict,
-                offs.as_mut_ptr(),
-                PATH_CNF_CLAUSES as i32,
-                terms.as_mut_ptr(),
-                terms.len() as i32,
-                &mut nclauses,
-            )
+            || !sift_rs_un_path_compile_cnf(SiftRsUnPathCompileCnfArgs {
+                nodes: &nodes,
+                atoms: &atoms,
+                root_idx: root,
+                strict: c.strict,
+                clause_offs_out: offs.as_mut_ptr(),
+                max_clauses: PATH_CNF_CLAUSES as i32,
+                terms_out: terms.as_mut_ptr(),
+                max_terms: terms.len() as i32,
+                nclauses_out: &mut nclauses,
+            })
         {
             c.ok = false;
             return Ok(ptr::null_mut());

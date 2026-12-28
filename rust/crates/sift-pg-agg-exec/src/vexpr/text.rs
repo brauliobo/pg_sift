@@ -44,7 +44,7 @@ pub unsafe fn sift_rs_text_recheck_page(
                 crate::try_status!(recheck_fn(
                     recheck_ctx,
                     blk,
-                    (w * 64 + bit + 1) as c_int,
+                    (w * 64 + bit + 1) as i32,
                     &mut matched,
                     err,
                 ));
@@ -94,6 +94,6 @@ pub unsafe fn sift_rs_text_union_pick(
         return false;
     };
     dst.blk = min_blk;
-    *n_out = nm as c_int;
+    *n_out = nm as i32;
     true
 }

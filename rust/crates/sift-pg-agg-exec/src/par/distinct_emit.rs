@@ -9,6 +9,7 @@ use crate::par::group::SIFT_RADIX_PARTS;
 use crate::par::keytab::CSiftTabKey;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::sift_radix_scan;
 unsafe fn row_add(
     d: &CSiftParDistinct,
@@ -61,7 +62,7 @@ pub unsafe extern "C" fn sift_par_distinct_each(
     unsafe {
         let d = &*d_raw.cast::<CSiftParDistinct>();
         if !d.grouped {
-            let mut row: CSiftParDistinctRow = core::mem::zeroed();
+            let mut row: CSiftParDistinctRow = FromZeros::new_zeroed();
             let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
             for t in 0..(d.nw as usize) {
                 {
@@ -80,7 +81,7 @@ pub unsafe extern "C" fn sift_par_distinct_each(
         }
         if d.direct {
             for id in 0..d.sp.direct_n {
-                let mut row: CSiftParDistinctRow = core::mem::zeroed();
+                let mut row: CSiftParDistinctRow = FromZeros::new_zeroed();
                 row.key[0] = (d.sp.direct_lo as u64).wrapping_add(u64::from(id));
                 let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
                 for t in 0..(d.nw as usize) {
@@ -109,7 +110,7 @@ pub unsafe extern "C" fn sift_par_distinct_each(
                     for i in 0..on {
                         let e = base.add(i * ew);
                         let k = keytab_key(e);
-                        let mut row: CSiftParDistinctRow = core::mem::zeroed();
+                        let mut row: CSiftParDistinctRow = FromZeros::new_zeroed();
                         row.str_p = k.p;
                         row.len = k.len;
                         ptr::copy_nonoverlapping(k.w, row.key.as_mut_ptr(), usize::from(d.sp.kw));
@@ -209,7 +210,7 @@ pub unsafe fn sift_par_distinct_each_input(
                 let mut direct = 0u64;
                 let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
                 let k = input_key(d, w, id, &mut direct);
-                let mut r: CSiftParDistinctRow = core::mem::zeroed();
+                let mut r: CSiftParDistinctRow = FromZeros::new_zeroed();
                 r.str_p = k.p;
                 r.len = k.len;
                 ptr::copy_nonoverlapping(k.w, r.key.as_mut_ptr(), usize::from(d.sp.kw));

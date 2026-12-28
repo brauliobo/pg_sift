@@ -1,7 +1,6 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
@@ -278,7 +277,7 @@ fn derived_proj_overlay_and_lookup_deps_refs_ffi_roundtrip() {
         parts: ptr::null_mut(),
         nparts: 0,
         links: links.as_mut_ptr(),
-        nlinks: links.len() as c_int,
+        nlinks: links.len() as i32,
     };
     let mut base = zero_part();
     base.part_gen = 10;
@@ -567,7 +566,7 @@ fn compact_drop_epoch_tiered_merge_and_hybrid_class_ffi() {
         assert!(sift_compact_group_l0(&p, 1, &grp, true, 0.25));
         assert!(sift_compact_drains_l0(&p, 1, &grp, 1, false, 0.25));
 
-        let mut sink = core::mem::zeroed::<SiftEpochSink>();
+        let mut sink = <SiftEpochSink as FromZeros>::new_zeroed();
         sift_epoch_sink_init(&mut sink, ptr::null_mut(), 65536);
         let s0 = sift_epoch_sink_ensure(&mut sink, 10);
         let s1 = sift_epoch_sink_ensure(&mut sink, 10);
@@ -575,7 +574,7 @@ fn compact_drop_epoch_tiered_merge_and_hybrid_class_ffi() {
         sift_host_free(sink.items.cast());
         sift_host_free(sink.ht.cast());
 
-        let mut he = core::mem::zeroed::<SiftHybEpochs>();
+        let mut he = <SiftHybEpochs as FromZeros>::new_zeroed();
         sift_hyb_epochs_init(&mut he);
         let h0 = sift_hyb_epochs_ensure(&mut he, 77);
         assert_eq!(sift_hyb_epochs_find(&he, 77), h0);

@@ -162,8 +162,8 @@ fn head_stamps(
         }
         end -= (total as usize) * stamp_sz;
         let start = end;
-        hd.nconn = nconn as c_int;
-        hd.nscope = nscope as c_int;
+        hd.nconn = nconn as i32;
+        hd.nscope = nscope as i32;
         if nconn > 0 {
             ptr::copy_nonoverlapping(
                 schema.as_ptr().add(end),
@@ -179,7 +179,7 @@ fn head_stamps(
                 hd.scope[s].as_mut_ptr().cast::<u8>(),
                 c * stamp_sz,
             );
-            hd.scope_journals[s] = c as c_int;
+            hd.scope_journals[s] = c as i32;
             end += c * stamp_sz;
         }
         Ok(start)
@@ -201,7 +201,7 @@ fn head_cut(hd: &mut SegHeadC, schema: &[u8], mut end: usize) -> Result<(), Sift
         ));
     }
     end -= (tail0 as usize) * 2;
-    hd.ncut = tail0 as c_int;
+    hd.ncut = tail0 as i32;
     let ncols = unsafe { (*hd.schema).ncols };
     for i in 0..(tail0 as usize) {
         let o = end + i * 2;

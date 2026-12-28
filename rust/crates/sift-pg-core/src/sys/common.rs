@@ -14,9 +14,10 @@ use sift_abi::{
 #[repr(C, align(4096))]
 #[derive(Debug)]
 pub struct AlignedPage(pub [u8; BLCKSZ]);
+sift_pg_base::from_zeros!(AlignedPage);
 impl AlignedPage {
     #[inline]
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self([0u8; BLCKSZ])
     }
 }

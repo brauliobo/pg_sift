@@ -81,7 +81,6 @@ pub trait PgAstHost {
     type Error;
     fn ast(&self) -> &impl CteRead<Error = Self::Error>;
     /// Calls the module-local extension callback (`op >= 100`).
-    #[allow(clippy::too_many_arguments)]
     fn ext(
         &self,
         op: u32,

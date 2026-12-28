@@ -292,19 +292,32 @@ unsafe fn is_native_v3(m: *const SiftScopeMetaC) -> bool {
         && (mr.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0
         && mr.part_dir.len >= core::mem::size_of::<ScopeRootV3C>() as u64
 }
+pub(crate) struct SiftF2aMetaV3InfoArgs {
+    pub(crate) meta: *const SiftScopeMetaC,
+    pub(crate) is_v3: *mut bool,
+    pub(crate) nparts: *mut u32,
+    pub(crate) root_v3: *mut ScopeRootV3C,
+    pub(crate) part_dir: *mut *const crate::cube::abi::SiftScopeSectionC,
+    pub(crate) key_part_route: *mut *const crate::cube::abi::SiftScopeSectionC,
+    pub(crate) part_cubes: *mut *const crate::cube::abi::SiftScopeSectionC,
+    pub(crate) partmap: *mut *const crate::cube::abi::SiftScopeSectionC,
+    pub(crate) part_owner: *mut *const crate::cube::abi::SiftScopeSectionC,
+    pub(crate) part_contrib: *mut *const crate::cube::abi::SiftScopeSectionC,
+}
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2a_meta_v3_info(
-    meta: *const SiftScopeMetaC,
-    is_v3: *mut bool,
-    nparts: *mut u32,
-    root_v3: *mut ScopeRootV3C,
-    part_dir: *mut *const crate::cube::abi::SiftScopeSectionC,
-    key_part_route: *mut *const crate::cube::abi::SiftScopeSectionC,
-    part_cubes: *mut *const crate::cube::abi::SiftScopeSectionC,
-    partmap: *mut *const crate::cube::abi::SiftScopeSectionC,
-    part_owner: *mut *const crate::cube::abi::SiftScopeSectionC,
-    part_contrib: *mut *const crate::cube::abi::SiftScopeSectionC,
+    SiftF2aMetaV3InfoArgs {
+        meta,
+        is_v3,
+        nparts,
+        root_v3,
+        part_dir,
+        key_part_route,
+        part_cubes,
+        partmap,
+        part_owner,
+        part_contrib,
+    }: SiftF2aMetaV3InfoArgs,
 ) {
     let m = meta;
     unsafe {

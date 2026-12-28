@@ -1,6 +1,6 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
-use sift_agg_exec::par::win_slots::{ParWinSlotRing, par_win_wanted};
+use sift_agg_exec::par::win_slots::{ParWinSlotRing, ParWinWantedArgs, par_win_wanted};
 use sift_host::SiftError;
 /// C-ABI mirror of `SiftParWinItem` (`src/agg/par/ffi.h`).
 #[repr(C)]
@@ -21,20 +21,21 @@ pub struct CParWinItem {
     pub res: *mut c_void,
     pub res_nulls: *mut bool,
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsParWinWantedArgs<'a0, 'a1, 'a2, 'a3> {
+    pub has_winx: bool,
+    pub partsort: bool,
+    pub mode: u32,
+    pub topk_active: bool,
+    pub needs_frame_buf: bool,
+    pub pool_threads: c_int,
+    pub part_types: &'a0 [u32],
+    pub ord_types: &'a1 [u32],
+    pub func_ok: &'a2 [bool],
+    pub func_range_frame: &'a3 [bool],
+}
 pub fn sift_rs_par_win_wanted(
-    has_winx: bool,
-    partsort: bool,
-    mode: u32,
-    topk_active: bool,
-    needs_frame_buf: bool,
-    pool_threads: c_int,
-    part_types: &[u32],
-    ord_types: &[u32],
-    func_ok: &[bool],
-    func_range_frame: &[bool],
-) -> bool {
-    par_win_wanted(
+    SiftRsParWinWantedArgs {
         has_winx,
         partsort,
         mode,
@@ -45,7 +46,20 @@ pub fn sift_rs_par_win_wanted(
         ord_types,
         func_ok,
         func_range_frame,
-    )
+    }: SiftRsParWinWantedArgs<'_, '_, '_, '_>,
+) -> bool {
+    par_win_wanted(ParWinWantedArgs {
+        has_winx,
+        partsort,
+        mode,
+        topk_active,
+        needs_frame_buf,
+        pool_threads,
+        part_types,
+        ord_types,
+        func_ok,
+        func_range_frame,
+    })
 }
 #[derive(Debug)]
 struct RsParWinRing {
@@ -127,16 +141,30 @@ pub unsafe fn sift_rs_par_win_start_part(
     st.ring.slots[slot_idx as usize].start_partition();
     st.ring.set_partition_key(pv, pn);
 }
+#[derive(Debug)]
+pub struct SiftRsParWinPushRowArgs {
+    pub p: *mut c_void,
+    pub slot_idx: u32,
+    pub tag: u64,
+    pub ord_vals: *const i64,
+    pub ord_nulls: *const u8,
+    pub arg_vals: *const i64,
+    pub arg_nulls: *const u8,
+    pub row_bytes_step: u64,
+    pub max_part_bytes: u64,
+}
 pub unsafe fn sift_rs_par_win_push_row(
-    p: *mut c_void,
-    slot_idx: u32,
-    tag: u64,
-    ord_vals: *const i64,
-    ord_nulls: *const u8,
-    arg_vals: *const i64,
-    arg_nulls: *const u8,
-    row_bytes_step: u64,
-    max_part_bytes: u64,
+    SiftRsParWinPushRowArgs {
+        p,
+        slot_idx,
+        tag,
+        ord_vals,
+        ord_nulls,
+        arg_vals,
+        arg_nulls,
+        row_bytes_step,
+        max_part_bytes,
+    }: SiftRsParWinPushRowArgs,
 ) -> bool {
     let (st, ov, on, av, an) = unsafe {
         let st = &mut *p.cast::<RsParWinRing>();

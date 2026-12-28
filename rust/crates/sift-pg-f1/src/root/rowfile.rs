@@ -312,8 +312,8 @@ pub(crate) unsafe fn order_rowfile_seal(
             #[cfg(feature = "testing")]
             {
                 gucs::SIFT_TEST_COL_SPILL_BYTES
-                    .fetch_add(sift_rs_rowfile_bytes(rf) as c_int, Ordering::Relaxed);
-                gucs::SIFT_TEST_COL_SPILL_ROWS.fetch_add(rows as c_int, Ordering::Relaxed);
+                    .fetch_add(sift_rs_rowfile_bytes(rf) as i32, Ordering::Relaxed);
+                gucs::SIFT_TEST_COL_SPILL_ROWS.fetch_add(rows as i32, Ordering::Relaxed);
             }
             #[cfg(not(feature = "testing"))]
             let _ = rows;

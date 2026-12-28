@@ -155,15 +155,39 @@ pub unsafe fn sift_rs_seg_gord_grp_read(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { seg_gord_grp_read_impl(seg, g, col, i, n, out) }
 }
+#[derive(Debug)]
+pub struct SiftRsCsegGorderGroupAtArgs {
+    pub seg: *mut SiftColSegmentC,
+    pub col: c_int,
+    pub gi: u32,
+    pub group: *mut i64,
+    pub vs: *mut u32,
+    pub ve: *mut u32,
+    pub ns: *mut u32,
+    pub ne: *mut u32,
+}
 pub unsafe fn sift_rs_cseg_gorder_group_at(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    gi: u32,
-    group: *mut i64,
-    vs: *mut u32,
-    ve: *mut u32,
-    ns: *mut u32,
-    ne: *mut u32,
+    SiftRsCsegGorderGroupAtArgs {
+        seg,
+        col,
+        gi,
+        group,
+        vs,
+        ve,
+        ns,
+        ne,
+    }: SiftRsCsegGorderGroupAtArgs,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { cseg_gorder_group_at_impl(seg, col, gi, group, vs, ve, ns, ne) }
+    unsafe {
+        cseg_gorder_group_at_impl(CsegGorderGroupAtImplArgs {
+            seg,
+            col,
+            gi,
+            group,
+            vs,
+            ve,
+            ns,
+            ne,
+        })
+    }
 }

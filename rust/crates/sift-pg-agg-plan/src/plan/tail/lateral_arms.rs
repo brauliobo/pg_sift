@@ -201,14 +201,16 @@ fn lu_ext_dispatch(
             let want_all = ((s0[0] >> 8) & 1) != 0;
             let mut refs = ptr::null_mut::<c_void>();
             let mut ok = collect_union_arms_impl(
-                a,
-                read::query_set_operations(a).cast(),
-                want_all,
-                true,
-                c,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut refs,
+                crate::plan::bridge::ast_helpers::CollectUnionArmsImplArgs {
+                    sq: a,
+                    node: read::query_set_operations(a).cast(),
+                    want_all,
+                    rej_sb: true,
+                    max_arms: c,
+                    arm_ok_fn: ptr::null_mut(),
+                    arm_ok_arg: ptr::null_mut(),
+                    refs: &mut refs,
+                },
             )?;
             if ok {
                 let rt = read::query_rtable(a).cast::<c_void>();

@@ -46,6 +46,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
 pub mod pair_currency;
 pub use self::pair_currency::*;
 pub(super) use crate::abi::consts::SIFT_CONN_OVERFLOW;
@@ -62,6 +63,7 @@ pub(crate) struct CCkptDiffWire {
     pub raw: [u8; 64],
     pub cx: *mut sift_abi::HostMemCtx,
 }
+sift_pg_base::from_zeros!(CCkptDiffWire);
 const _: () = assert!(size_of::<CCkptDiffWire>() == 72);
 use crate::host::{sift_conn_keys_free, sift_mem_budget_bytes};
 use crate::scope::store::rt::{
@@ -321,7 +323,7 @@ pub(crate) unsafe fn sift_f2s_deltas_clear(
     unsafe {
         let mut plan = ptr::null();
         pg_rs_call(rel, |eb| sift_pg_w4_plan_cache_get(rel, &mut plan, eb));
-        let mut l: CScopeLayoutFull = core::mem::zeroed();
+        let mut l: CScopeLayoutFull = FromZeros::new_zeroed();
         let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null()
             && sift_f2_scope_layout(rel, ord, &mut l)
         {
@@ -440,16 +442,29 @@ pub(super) unsafe fn journal_stamps(
         );
     }
 }
+pub(super) struct PairChangesArgs {
+    pub(super) rel: *mut HostRel,
+    pub(super) ord: i32,
+    pub(super) m: *const SiftScopeMetaC,
+    pub(super) snap: *mut sift_abi::HostSnap,
+    pub(super) cap: u32,
+    pub(super) keys: *const i64,
+    pub(super) nkeys: u32,
+    pub(super) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(super) changed: *mut CConnKeysFull,
+}
 pub(super) unsafe fn pair_changes(
-    rel: *mut HostRel,
-    ord: i32,
-    m: *const SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
-    cap: u32,
-    keys: *const i64,
-    nkeys: u32,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    changed: *mut CConnKeysFull,
+    PairChangesArgs {
+        rel,
+        ord,
+        m,
+        snap,
+        cap,
+        keys,
+        nkeys,
+        km,
+        changed,
+    }: PairChangesArgs,
 ) -> i32 {
     unsafe {
         let mut stamp = [0u8; 48];
@@ -488,17 +503,17 @@ pub(crate) unsafe fn sift_f2s_all_pair_edits(
             p.rel.cast()
         };
         let mut ch = CConnKeysFull::default();
-        if pair_changes(
-            rel.cast(),
-            sc.ord,
-            p.meta,
-            p.snap,
-            SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
-            ptr::null(),
-            0,
-            ptr::null_mut(),
-            &mut ch,
-        ) != SIFT_CONN_OK
+        if pair_changes(PairChangesArgs {
+            rel: rel.cast(),
+            ord: sc.ord,
+            m: p.meta,
+            snap: p.snap,
+            cap: SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
+            keys: ptr::null(),
+            nkeys: 0,
+            km: ptr::null_mut(),
+            changed: &mut ch,
+        }) != SIFT_CONN_OK
         {
             return false;
         }
@@ -507,32 +522,46 @@ pub(crate) unsafe fn sift_f2s_all_pair_edits(
         sift_f2s_mem_translate(p.sc.cast(), out, nout, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS)
     }
 }
+#[derive(Debug)]
+pub struct SiftF2sPairEditsArgs {
+    pub rel: *mut HostRel,
+    pub ord: i32,
+    pub m: *const SiftScopeMetaC,
+    pub snap: *mut sift_abi::HostSnap,
+    pub keys: *const i64,
+    pub nkeys: u32,
+    pub km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub out: *mut *mut i64,
+    pub nout: *mut u32,
+}
 pub unsafe fn sift_f2s_pair_edits(
-    rel: *mut HostRel,
-    ord: i32,
-    m: *const SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
-    keys: *const i64,
-    nkeys: u32,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    out: *mut *mut i64,
-    nout: *mut u32,
+    SiftF2sPairEditsArgs {
+        rel,
+        ord,
+        m,
+        snap,
+        keys,
+        nkeys,
+        km,
+        out,
+        nout,
+    }: SiftF2sPairEditsArgs,
 ) -> bool {
     unsafe {
         *out = ptr::null_mut();
         *nout = 0;
         let mut ch = CConnKeysFull::default();
-        let why = pair_changes(
+        let why = pair_changes(PairChangesArgs {
             rel,
             ord,
             m,
             snap,
-            SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
+            cap: SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
             keys,
             nkeys,
             km,
-            &mut ch,
-        );
+            changed: &mut ch,
+        });
         if why != SIFT_CONN_OK {
             sift_pg_w4_xs_fallback(if why == SIFT_CONN_OVERFLOW {
                 c"pair edit limit exceeded".as_ptr()
@@ -569,17 +598,17 @@ pub unsafe fn sift_f2s_pairs_unchanged(
 ) -> bool {
     let (mut none, mut n) = (ptr::null_mut::<i64>(), 0u32);
     unsafe {
-        sift_f2s_pair_edits(
+        sift_f2s_pair_edits(SiftF2sPairEditsArgs {
             rel,
             ord,
             m,
             snap,
-            ptr::null(),
-            0,
-            ptr::null_mut(),
-            &mut none,
-            &mut n,
-        ) && n == 0
+            keys: ptr::null(),
+            nkeys: 0,
+            km: ptr::null_mut(),
+            out: &mut none,
+            nout: &mut n,
+        }) && n == 0
     }
 }
 pub unsafe fn sift_f2s_pairs_unchanged_stamps(
@@ -636,15 +665,27 @@ pub(super) unsafe fn set_fb(
     ));
     ptr::null_mut()
 }
+pub(crate) struct SiftF2sChangedPairsOpenArgs {
+    pub(crate) owner: *mut c_void,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) ord: i32,
+    pub(crate) old_ptr: *const SiftScopeMetaC,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) ch_ptr: *mut CConnKeysFull,
+    pub(crate) allow_write: bool,
+    pub(crate) fb: *mut *const c_char,
+}
 pub(crate) unsafe fn sift_f2s_changed_pairs_open(
-    owner: *mut c_void,
-    heap: *mut HostRel,
-    ord: i32,
-    old_ptr: *const SiftScopeMetaC,
-    snap: *mut sift_abi::HostSnap,
-    ch_ptr: *mut CConnKeysFull,
-    allow_write: bool,
-    fb: *mut *const c_char,
+    SiftF2sChangedPairsOpenArgs {
+        owner,
+        heap,
+        ord,
+        old_ptr,
+        snap,
+        ch_ptr,
+        allow_write,
+        fb,
+    }: SiftF2sChangedPairsOpenArgs,
 ) -> *mut SiftScopePairMapC {
     unsafe {
         sift_pg_base::guard::write_opt(fb, ptr::null());
@@ -663,7 +704,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
         let mut cfg = CScopeCfgFull::default();
         cfg.owner = owner;
         cfg.spec = spec;
-        let mut p: CScopeParts = core::mem::zeroed();
+        let mut p: CScopeParts = FromZeros::new_zeroed();
         p.sc = (&raw const cfg).cast();
         p.snap = snap;
         p.heap = heap;
@@ -744,8 +785,16 @@ pub(crate) unsafe fn sift_f2s_changed_pairs(
         pg_rs_call(owner.cast(), |eb| {
             sift_pg_w4_table_open_fact(owner.cast(), &mut heap, eb)
         });
-        let edits =
-            sift_f2s_changed_pairs_open(owner, heap, ord, old, snap, changed, allow_write, fb);
+        let edits = sift_f2s_changed_pairs_open(SiftF2sChangedPairsOpenArgs {
+            owner,
+            heap,
+            ord,
+            old_ptr: old,
+            snap,
+            ch_ptr: changed,
+            allow_write,
+            fb,
+        });
         sift_pg_w4_table_close_nolock(heap);
         edits
     }

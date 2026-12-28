@@ -31,6 +31,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sift_l0_href_room(pg: *const c_char) -> u32 {
     let page_rows = u32::from(unsafe { *pg.byte_add(24 + 16).cast::<u16>() });
@@ -272,18 +273,32 @@ pub unsafe fn sift_r3_l0h_note_cold_href_flush() {
     let mut r = SiftF2BlReq::default().with_i32s([1, 4]);
     unsafe { bl_fast(2, &mut r) };
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0hAppendChainTryArgs<'a0, 'a1> {
+    pub rel: *mut HostRel,
+    pub entry_raw: *const c_void,
+    pub tv_raw: *mut c_void,
+    pub key_lo: *const u8,
+    pub head: u32,
+    pub refs: *const CL0HeapRef,
+    pub n: u32,
+    pub bounds: *const CL0Bounds,
+    pub tail_out: &'a0 mut u32,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_l0h_append_chain_try(
-    rel: *mut HostRel,
-    entry_raw: *const c_void,
-    tv_raw: *mut c_void,
-    key_lo: *const u8,
-    head: u32,
-    refs: *const CL0HeapRef,
-    n: u32,
-    bounds: *const CL0Bounds,
-    tail_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftR3L0hAppendChainTryArgs {
+        rel,
+        entry_raw,
+        tv_raw,
+        key_lo,
+        head,
+        refs,
+        n,
+        bounds,
+        tail_out,
+        err,
+    }: SiftR3L0hAppendChainTryArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -294,7 +309,7 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                     rel, entry_raw, tv_raw, bounds,
                 )?;
             }
-            let mut h = CHrefIo::zeroed();
+            let mut h = CHrefIo::zero();
             sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, entry.part_id as u32);
             let mut loc = CRelFileLocator::default();
             stor_rel_info(rel, (&raw mut loc).cast());
@@ -327,12 +342,12 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                     let mut cs_pages: u32 = 0;
                     let mut cs_count: u64 = 0;
                     if tail != INVALID_BLOCK_NUMBER {
-                        let mut stamp = core::mem::zeroed::<CChainStamp>();
+                        let mut stamp = <CChainStamp as FromZeros>::new_zeroed();
                         sift_r3_l0_slab_stamp(rel, entry.part_id, tail, (&raw mut stamp))?;
                         cs_pages = stamp.pages;
                         cs_count = stamp.count;
                     }
-                    let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+                    let mut edit = <CSiftManifestEdit as FromZeros>::new_zeroed();
                     edit.part_id = entry.part_id;
                     edit.key_lo = key_lo;
                     edit.set_l0_slab = true;
@@ -429,7 +444,7 @@ pub(crate) unsafe fn init_slab_edit(
     key_lo: *const u8,
     published: &mut bool,
 ) -> CSiftManifestEdit {
-    let mut edit = unsafe { core::mem::zeroed::<CSiftManifestEdit>() };
+    let mut edit = <CSiftManifestEdit as FromZeros>::new_zeroed();
     edit.part_id = part_id;
     edit.key_lo = key_lo;
     edit.committed = published;
@@ -583,18 +598,32 @@ pub(crate) unsafe fn part_change_unlock_l0(rel: *mut HostRel, part_id: u64) {
     r.i32s[2] = 0;
     unsafe { bl_fast(2, &mut r) };
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0hAppendDeletingTryArgs {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub key_hi: *const u8,
+    pub refs: *const CL0HeapRef,
+    pub n: u32,
+    pub bounds: *const CL0Bounds,
+    pub dels: *const c_void,
+    pub ndel: c_int,
+    pub out: *mut c_int,
+}
 pub unsafe fn sift_r3_l0h_append_deleting_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    refs: *const CL0HeapRef,
-    n: u32,
-    bounds: *const CL0Bounds,
-    dels: *const c_void,
-    ndel: c_int,
-    out: *mut c_int,
+    SiftR3L0hAppendDeletingTryArgs {
+        rel,
+        part_id,
+        key_lo,
+        key_hi,
+        refs,
+        n,
+        bounds,
+        dels,
+        ndel,
+        out,
+    }: SiftR3L0hAppendDeletingTryArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
@@ -603,7 +632,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 *out = SIFT_L0_MOVED;
                 return Ok(());
             }
-            let mut tv = core::mem::zeroed::<CSiftPartTailView>();
+            let mut tv = <CSiftPartTailView as FromZeros>::new_zeroed();
             part_tail_read_inner(rel, &e, &mut tv)?;
             let ho = stor_globals().u32s[2];
             let mut tbr = SiftF2BlReq::default()

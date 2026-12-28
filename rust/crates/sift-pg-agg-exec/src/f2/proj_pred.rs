@@ -54,7 +54,7 @@ pub unsafe fn sift_agg_in_seek_values(
                 n += 1;
             }
         }
-        n as c_int
+        n as i32
     }
 }
 pub unsafe fn sift_agg_in_seek_preds(
@@ -102,7 +102,7 @@ pub unsafe fn sift_agg_in_seek_pred_index(
         );
         for (i, p) in ps.iter().enumerate() {
             if p.op == SPO_IN && p.leaf == leaf {
-                return i as c_int;
+                return i as i32;
             }
         }
         -1
@@ -118,8 +118,8 @@ pub fn sift_agg_in_seek_order(q: &CSiftAggProjQuery) -> CSiftProjSpec {
     };
 
     let qr = q;
-    let n = qr.norder.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
-    s.nkeys = n as c_int;
+    let n = qr.norder.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
+    s.nkeys = n as i32;
     s.key[..n].copy_from_slice(&qr.order[..n]);
     s
 }
@@ -331,7 +331,7 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
             key_bytes: SIFT_KEY_BYTES_MAX,
             cols: [CSiftKeyCol::default(); SIFT_KEY_COLS_MAX],
         };
-        let nkeys = spec_ref.nkeys.clamp(0, SIFT_KEY_COLS_MAX as c_int) as usize;
+        let nkeys = spec_ref.nkeys.clamp(0, SIFT_KEY_COLS_MAX as i32) as usize;
         for k in 0..nkeys {
             ks.cols[k] = CSiftKeyCol {
                 kind: seek_key_kind(pps_ref.kinds[k], pps_ref.hints[k]),
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
             nkp += 1;
         }
         *kp_out = kp;
-        nkp as c_int
+        nkp as i32
     }
 }
 pub unsafe fn sift_f2_agg_lead_range(

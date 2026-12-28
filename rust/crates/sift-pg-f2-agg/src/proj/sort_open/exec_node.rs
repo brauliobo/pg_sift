@@ -4,13 +4,14 @@ use crate::common::sift_host_pg_mcxt_delete;
 pub(crate) use crate::leaf::ops::{sift_pg_ps_body, sift_pg_ps_exec_op};
 use crate::preagg::core::abi::{ACCESS_SHARE_LOCK, CSiftAggProjHost};
 use crate::preagg::core::host::{
-    has_err, pg_mcxt_switch, run_pg_ret, sift_pg_pp_call_c, sift_pg_pp_rel_op,
+    SiftPgPpCallCArgs, has_err, pg_mcxt_switch, run_pg_ret, sift_pg_pp_call_c, sift_pg_pp_rel_op,
 };
-use crate::proj::ctx_key::sift_r3_rs_proj_preds_of_keys;
+use crate::proj::ctx_key::{SiftR3RsProjPredsOfKeysArgs, sift_r3_rs_proj_preds_of_keys};
 use crate::proj::sort_exec::{
-    CSiftAggSortStats, SiftAggSortScan, sift_agg_proj_sort_cells_current, sift_agg_proj_sort_guard,
-    sift_agg_proj_sort_name, sift_agg_proj_sort_next, sift_agg_proj_sort_stats,
-    sift_r3_rs_proj_sort_begin, sift_r3_rs_proj_sort_end,
+    CSiftAggSortStats, SiftAggSortScan, SiftR3RsProjSortBeginArgs,
+    sift_agg_proj_sort_cells_current, sift_agg_proj_sort_guard, sift_agg_proj_sort_name,
+    sift_agg_proj_sort_next, sift_agg_proj_sort_stats, sift_r3_rs_proj_sort_begin,
+    sift_r3_rs_proj_sort_end,
 };
 use crate::proj::sort_ios::{
     CSiftProjVetCache, sift_r3_rs_sort_exec_limit, sift_r3_rs_sort_ios_answers,
@@ -21,6 +22,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
+use sift_pg_base::zero::FromZeros;
 /// C-ABI mirror of `ProjSortBody` (`src/host_pg/f2_agg_pg_preagg_proj_sort.c`, 232 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -129,17 +131,17 @@ unsafe fn sort_begin_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Si
         let owner_td = rel_descr(owner, &mut *err);
         let (mut preds, mut pok) = (ptr::null_mut(), false);
         if !has_err(err) {
-            sift_r3_rs_proj_preds_of_keys(
-                br.store,
-                owner_td.cast_mut(),
-                s.key,
-                s.nkeys,
-                72,
-                &mut preds,
-                br.cx,
-                &mut pok,
-                &mut *err,
-            );
+            sift_r3_rs_proj_preds_of_keys(SiftR3RsProjPredsOfKeysArgs {
+                store: br.store,
+                td: owner_td.cast_mut(),
+                keys: s.key,
+                nkeys: s.nkeys,
+                sk_stride: 72,
+                out: &mut preds,
+                cx: br.cx,
+                ret_out: &mut pok,
+                err: &mut *err,
+            });
         }
         if !has_err(err) && pok {
             br.host.preds = preds.cast();
@@ -148,16 +150,16 @@ unsafe fn sort_begin_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Si
             let vet_fn: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, u64, bool) -> bool> =
                 Some(sift_rs_projsort_vet_row);
             let _ = vet_cb;
-            sift_r3_rs_proj_sort_begin(
-                ptr::addr_of!(br.host).cast(),
-                &q,
-                vet_fn,
-                node,
-                s.residual,
-                br.cx,
-                &mut sc,
-                &mut *err,
-            );
+            sift_r3_rs_proj_sort_begin(SiftR3RsProjSortBeginArgs {
+                h: ptr::addr_of!(br.host).cast(),
+                rq: &q,
+                vet: vet_fn,
+                vet_arg: node,
+                vet_all: s.residual,
+                cx: br.cx,
+                out: &mut sc,
+                err: &mut *err,
+            });
             br.scan = sc;
         }
         if !has_err(err) && br.scan.is_null() {
@@ -384,8 +386,7 @@ pub unsafe extern "C" fn sift_rs_projsort_begin(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 0,
-                0,
-                err,
+                SiftPgPpCallCArgs { u1: 0, err },
             );
         });
     }
@@ -447,7 +448,7 @@ pub unsafe extern "C" fn sift_rs_projsort_explain(
             let st = if !br.scan.is_null() {
                 sift_agg_proj_sort_stats(br.scan)
             } else {
-                core::mem::zeroed::<CSiftAggSortStats>()
+                <CSiftAggSortStats as FromZeros>::new_zeroed()
             };
             let pname = if !br.scan.is_null() {
                 sift_agg_proj_sort_name(br.scan)

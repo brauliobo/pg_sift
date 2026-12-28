@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
         }
         sift_host::sort::sort_unstable_by_key(&mut ranges[..], |r| r.off);
         let reads = host_out(0u64, |output, err| {
-            sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as c_int, output, err)
+            sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as i32, output, err)
         })?;
         *out = reads;
         Ok(())
@@ -199,7 +199,7 @@ pub unsafe fn sift_col_dir_family(snap: *mut c_void, scope: bool) {
                 out += 1;
             }
         }
-        sift_r3_dir_set_nsegs(snap, out as c_int);
+        sift_r3_dir_set_nsegs(snap, out as i32);
     }
 }
 pub unsafe fn sift_rs_col_dir_read(

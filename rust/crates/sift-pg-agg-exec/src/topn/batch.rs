@@ -39,6 +39,7 @@ use sift_agg_exec::topn_scan::datum_order_i64;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 const BT_LESS_STRAT: i32 = 1;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER as BT_EQUAL_STRAT;
 const BT_GREATER_STRAT: i32 = 5;
@@ -202,7 +203,7 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
             for k in 0..(spec.nkeys as usize) {
                 ktyps[k] = spec.key[k].typid;
             }
-            let mut b: CSiftAggBatch = core::mem::zeroed();
+            let mut b: CSiftAggBatch = FromZeros::new_zeroed();
             let src = (*s).src;
             let next_fn = (*src).next.unwrap_or_else(|| unreachable!());
             while c_try(|| next_fn(src, &raw mut b))? {
@@ -211,18 +212,18 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
                 for k in 0..(spec.nkeys as usize) {
                     kvecs[k] = b.col.add((*s).key_slot[k] as usize);
                 }
-                super::scan::scan_batch(
-                    u32::from(b.n),
-                    b.mask,
-                    opt_slice(b.tag, u32::from(b.n) as usize),
-                    spec.nkeys,
-                    opt_slice(kvecs.as_ptr(), spec.nkeys.max(0) as usize),
-                    opt_slice(ktyps.as_ptr(), spec.nkeys.max(0) as usize),
-                    spec.order[0].desc,
-                    spec.order[0].nulls_first,
+                super::scan::scan_batch(super::scan::ScanBatchArgs {
+                    n: u32::from(b.n),
+                    mask: b.mask,
+                    tags: opt_slice(b.tag, u32::from(b.n) as usize),
+                    nkeys: spec.nkeys,
+                    key_vecs: opt_slice(kvecs.as_ptr(), spec.nkeys.max(0) as usize),
+                    key_typids: opt_slice(ktyps.as_ptr(), spec.nkeys.max(0) as usize),
+                    desc0: spec.order[0].desc,
+                    nulls_first0: spec.order[0].nulls_first,
                     allow_tie,
-                    t,
-                )?;
+                    tournament: t,
+                })?;
             }
             Ok(())
         });
@@ -254,8 +255,8 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                     vqual = c_try(|| lappend(vqual.cast(), q.cast()))?.cast();
                 }
             }
-            let mut keys: [CSiftAggCol; SIFT_TOURN_MAX_KEYS] = core::mem::zeroed();
-            let mut agg_spec: CSiftAggSpec = core::mem::zeroed();
+            let mut keys: [CSiftAggCol; SIFT_TOURN_MAX_KEYS] = FromZeros::new_zeroed();
+            let mut agg_spec: CSiftAggSpec = FromZeros::new_zeroed();
             for k in 0..(spec.nkeys as usize) {
                 keys[k] = spec.key[k];
                 agg_spec.topk_item[k] = CSiftAggTopKItem {
@@ -292,7 +293,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                 FreeExprContext(ec, false);
             })?;
             let rows = c_try(|| sift_agg_rows_new(scx.cast(), &raw const agg_spec))?;
-            let mut stats: CSiftAggScanStats = core::mem::zeroed();
+            let mut stats: CSiftAggScanStats = FromZeros::new_zeroed();
             let scan_fn = (*(*(*s).ops).order)
                 .scan_rows
                 .unwrap_or_else(|| unreachable!());
@@ -416,7 +417,7 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
             let mut kin = *inp;
             let mut slots = [0i32; SIFT_TOURN_MAX_KEYS];
             for k in 0..((*spec).nkeys as usize) {
-                let mut col: CSiftAggInCol = core::mem::zeroed();
+                let mut col: CSiftAggInCol = FromZeros::new_zeroed();
                 if !sift_agg_vec_type((*spec).key[k].typid, -1, &raw mut col) {
                     return Ok(false);
                 }

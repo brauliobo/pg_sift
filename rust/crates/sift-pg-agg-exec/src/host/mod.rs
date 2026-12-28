@@ -32,7 +32,6 @@ macro_rules! agg_exec_hook {
     (unsafe [$($qual:tt)*] $group:ident $(#[$meta:meta])* $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?) => {
         $(#[$meta])*
         #[inline]
-        #[allow(clippy::too_many_arguments)]
         pub $($qual)* fn $name($($arg: $ty),*) $(-> $ret)? {
             unsafe { ($crate::host::host().$group.$name)($($arg),*) }
         }
@@ -40,7 +39,6 @@ macro_rules! agg_exec_hook {
     (safe [$($qual:tt)*] $group:ident $(#[$meta:meta])* $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?) => {
         $(#[$meta])*
         #[inline]
-        #[allow(clippy::too_many_arguments)]
         pub $($qual)* fn $name($($arg: $ty),*) $(-> $ret)? {
             ($crate::host::host().$group.$name)($($arg),*)
         }

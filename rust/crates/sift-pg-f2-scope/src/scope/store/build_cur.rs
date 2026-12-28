@@ -6,13 +6,13 @@ use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::SiftMeasMask as MeasMask;
 use sift_f2_scope_store::build_scope_alg::{
-    DualExclCand, PartRunSlot, base_bins_match, count_distinct_i64, select_dual_excl_leaf,
-    solve_par_build_budget, sum_part_runs_rows,
+    DualExclCand, PartRunSlot, SolveParBuildBudgetArgs, base_bins_match, count_distinct_i64,
+    select_dual_excl_leaf, solve_par_build_budget, sum_part_runs_rows,
 };
 use sift_f2_scope_store::cur_bridge_alg::{
-    BridgeHoldStack, PairBtreeCand, PairBtreeChoice, RingMemo, diff_superseded_cow_spans,
-    extents_overlap_range, find_duplicate_hop, propagate_bridge_named, select_pair_btree,
-    snapshot_fields_equal,
+    BridgeHoldStack, PairBtreeCand, PairBtreeChoice, RingMemo, SnapshotFieldsEqualArgs,
+    diff_superseded_cow_spans, extents_overlap_range, find_duplicate_hop, propagate_bridge_named,
+    select_pair_btree, snapshot_fields_equal,
 };
 #[inline]
 const fn to_mm(c: CSiftMeasMask) -> MeasMask {
@@ -113,23 +113,23 @@ pub struct CParBudgetOut {
     pub share: usize,
     pub merge_share: usize,
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bSolveParBudgetArgs<'a0> {
+    pub(crate) max_np: u32,
+    pub(crate) budget: usize,
+    pub(crate) held: usize,
+    pub(crate) slice_min: usize,
+    pub(crate) sort_bytes: usize,
+    pub(crate) obj_limit: u64,
+    pub(crate) nkeys: u32,
+    pub(crate) key_bytes_per_key: u64,
+    pub(crate) spill_blk: u64,
+    pub(crate) base_layout_bytes: usize,
+    pub(crate) handoff_len_size: usize,
+    pub(crate) builder_part: u64,
+    pub(crate) out: &'a0 mut CParBudgetOut,
+}
 pub(crate) fn sift_rs_f2b_solve_par_budget(
-    max_np: u32,
-    budget: usize,
-    held: usize,
-    slice_min: usize,
-    sort_bytes: usize,
-    obj_limit: u64,
-    nkeys: u32,
-    key_bytes_per_key: u64,
-    spill_blk: u64,
-    base_layout_bytes: usize,
-    handoff_len_size: usize,
-    builder_part: u64,
-    out: &mut CParBudgetOut,
-) {
-    let sol = solve_par_build_budget(
+    SiftRsF2bSolveParBudgetArgs {
         max_np,
         budget,
         held,
@@ -142,7 +142,23 @@ pub(crate) fn sift_rs_f2b_solve_par_budget(
         base_layout_bytes,
         handoff_len_size,
         builder_part,
-    );
+        out,
+    }: SiftRsF2bSolveParBudgetArgs<'_>,
+) {
+    let sol = solve_par_build_budget(SolveParBuildBudgetArgs {
+        max_np,
+        budget,
+        held,
+        slice_min,
+        sort_bytes,
+        obj_limit,
+        nkeys,
+        key_bytes_per_key,
+        spill_blk,
+        base_layout_bytes,
+        handoff_len_size,
+        builder_part,
+    });
     *out = match sol {
         Some(s) => CParBudgetOut {
             found: true,
@@ -290,15 +306,28 @@ pub fn sift_rs_f2b_btree_memo_get(index_oid: u32, rel_oid: u32, member: i16, key
             .map_or(0, |(_, _, btree)| btree)
     })
 }
+#[derive(Debug)]
+pub struct SiftRsF2bBtreeMemoPutArgs {
+    pub slot: u32,
+    pub index_oid: u32,
+    pub index_hash: u32,
+    pub btree_hash: u32,
+    pub rel_oid: u32,
+    pub member: i16,
+    pub key: i16,
+    pub btree_oid: u32,
+}
 pub fn sift_rs_f2b_btree_memo_put(
-    slot: u32,
-    index_oid: u32,
-    index_hash: u32,
-    btree_hash: u32,
-    rel_oid: u32,
-    member: i16,
-    key: i16,
-    btree_oid: u32,
+    SiftRsF2bBtreeMemoPutArgs {
+        slot,
+        index_oid,
+        index_hash,
+        btree_hash,
+        rel_oid,
+        member,
+        key,
+        btree_oid,
+    }: SiftRsF2bBtreeMemoPutArgs,
 ) {
     BTREE_MEMO.with(|m| {
         m.borrow_mut().replace(
@@ -345,57 +374,89 @@ pub unsafe fn sift_rs_f2b_select_pair_btree(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF2bFindDupHopArgs {
+    pub r0: u32,
+    pub a0: i16,
+    pub b0: i16,
+    pub r1: u32,
+    pub a1: i16,
+    pub b1: i16,
+    pub r2: u32,
+    pub a2: i16,
+    pub b2: i16,
+}
 pub fn sift_rs_f2b_find_dup_hop(
-    r0: u32,
-    a0: i16,
-    b0: i16,
-    r1: u32,
-    a1: i16,
-    b1: i16,
-    r2: u32,
-    a2: i16,
-    b2: i16,
+    SiftRsF2bFindDupHopArgs {
+        r0,
+        a0,
+        b0,
+        r1,
+        a1,
+        b1,
+        r2,
+        a2,
+        b2,
+    }: SiftRsF2bFindDupHopArgs,
 ) -> i32 {
     find_duplicate_hop([(r0, a0, b0), (r1, a1, b1), (r2, a2, b2)]).map_or(-1, |i| i as i32)
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2bSnapshotSameArgs {
+    pub(crate) a_xmin: u32,
+    pub(crate) a_xmax: u32,
+    pub(crate) a_curcid: u32,
+    pub(crate) a_suboverflowed: bool,
+    pub(crate) a_xip: *const u32,
+    pub(crate) a_xcnt: u32,
+    pub(crate) a_subxip: *const u32,
+    pub(crate) a_subxcnt: i32,
+    pub(crate) b_xmin: u32,
+    pub(crate) b_xmax: u32,
+    pub(crate) b_curcid: u32,
+    pub(crate) b_suboverflowed: bool,
+    pub(crate) b_xip: *const u32,
+    pub(crate) b_xcnt: u32,
+    pub(crate) b_subxip: *const u32,
+    pub(crate) b_subxcnt: i32,
+}
 pub(crate) unsafe fn sift_rs_f2b_snapshot_same(
-    a_xmin: u32,
-    a_xmax: u32,
-    a_curcid: u32,
-    a_suboverflowed: bool,
-    a_xip: *const u32,
-    a_xcnt: u32,
-    a_subxip: *const u32,
-    a_subxcnt: i32,
-    b_xmin: u32,
-    b_xmax: u32,
-    b_curcid: u32,
-    b_suboverflowed: bool,
-    b_xip: *const u32,
-    b_xcnt: u32,
-    b_subxip: *const u32,
-    b_subxcnt: i32,
+    SiftRsF2bSnapshotSameArgs {
+        a_xmin,
+        a_xmax,
+        a_curcid,
+        a_suboverflowed,
+        a_xip,
+        a_xcnt,
+        a_subxip,
+        a_subxcnt,
+        b_xmin,
+        b_xmax,
+        b_curcid,
+        b_suboverflowed,
+        b_xip,
+        b_xcnt,
+        b_subxip,
+        b_subxcnt,
+    }: SiftRsF2bSnapshotSameArgs,
 ) -> bool {
     if a_subxcnt != b_subxcnt || a_xcnt != b_xcnt {
         return false;
     }
     let sx = a_subxcnt.max(0) as usize;
     unsafe {
-        snapshot_fields_equal(
+        snapshot_fields_equal(SnapshotFieldsEqualArgs {
             a_xmin,
             a_xmax,
             a_curcid,
             a_suboverflowed,
-            opt_slice(a_xip, a_xcnt as usize),
-            opt_slice(a_subxip, sx),
+            a_xip: opt_slice(a_xip, a_xcnt as usize),
+            a_subxip: opt_slice(a_subxip, sx),
             b_xmin,
             b_xmax,
             b_curcid,
             b_suboverflowed,
-            opt_slice(b_xip, b_xcnt as usize),
-            opt_slice(b_subxip, sx),
-        )
+            b_xip: opt_slice(b_xip, b_xcnt as usize),
+            b_subxip: opt_slice(b_subxip, sx),
+        })
     }
 }

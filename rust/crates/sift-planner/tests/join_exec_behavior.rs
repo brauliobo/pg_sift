@@ -38,11 +38,11 @@ use sift_planner::join::asof_exec::SAC_GT;
 use sift_planner::join::asof_exec::SAC_LE;
 use sift_planner::join::asof_exec::asof_classify_strategies;
 use sift_planner::join::asof_exec::asof_decode_plan_cols;
-use sift_planner::join::asof_exec::asof_pack_dim_batch;
 use sift_planner::join::asof_exec::asof_plan_costs;
-use sift_planner::join::asof_exec::asof_scatter_row;
 use sift_planner::join::asof_exec::asof_type_ok;
-use sift_planner::join::asof_exec::fact_cmp;
+use sift_planner::join::asof_exec::{AsofPackDimBatchArgs, asof_pack_dim_batch};
+use sift_planner::join::asof_exec::{AsofScatterRowArgs, asof_scatter_row};
+use sift_planner::join::asof_exec::{FactCmpArgs, fact_cmp};
 use sift_planner::join::batch_agg::OID_BOOL;
 use sift_planner::join::batch_agg::OID_NUMERIC;
 use sift_planner::join::batch_agg::SAGG_AVG;
@@ -51,12 +51,12 @@ use sift_planner::join::batch_agg::SAGG_SUM;
 use sift_planner::join::batch_agg::SIFT_AGG_SCALE_DATUM;
 use sift_planner::join::batch_agg::SVEC_I64;
 use sift_planner::join::batch_agg::bagg_classify_agg_packed;
-use sift_planner::join::batch_agg::bagg_compile_col;
 use sift_planner::join::batch_agg::bagg_extract_active_rows;
 use sift_planner::join::batch_agg::bagg_fill_count_filt;
 use sift_planner::join::batch_agg::bagg_mask_direct_valid;
-use sift_planner::join::batch_agg::bagg_plan_costs;
 use sift_planner::join::batch_agg::bagg_plan_gate_ok;
+use sift_planner::join::batch_agg::{BaggCompileColArgs, bagg_compile_col};
+use sift_planner::join::batch_agg::{BaggPlanCostsArgs, bagg_plan_costs};
 use sift_planner::join::empty_reads::PKF_ACCEPT;
 use sift_planner::join::empty_reads::PKF_RECURSE_INNER;
 use sift_planner::join::empty_reads::PKF_RECURSE_OUTER;
@@ -69,10 +69,12 @@ use sift_planner::join::empty_reads::SAGG_EMPTY_UNKNOWN;
 use sift_planner::join::empty_reads::STEP_GATHER;
 use sift_planner::join::empty_reads::STEP_JOIN;
 use sift_planner::join::empty_reads::STEP_SCAN;
-use sift_planner::join::empty_reads::classify_probe_key_first_join;
 use sift_planner::join::empty_reads::decode_empty_step;
 use sift_planner::join::empty_reads::eval_empty_reads_all;
 use sift_planner::join::empty_reads::lateral_arm_precheck;
+use sift_planner::join::empty_reads::{
+    ClassifyProbeKeyFirstJoinArgs, classify_probe_key_first_join,
+};
 use sift_planner::join::exec::CSiftAsofStats;
 use sift_planner::join::order_plan::JOIN_KIND_HASH;
 use sift_planner::join::order_plan::JOIN_KIND_MERGE;
@@ -81,14 +83,14 @@ use sift_planner::join::order_plan::PG_JOIN_ANTI;
 use sift_planner::join::order_plan::PG_JOIN_FULL;
 use sift_planner::join::order_plan::PG_JOIN_LEFT;
 use sift_planner::join::order_plan::PG_JOIN_SEMI;
-use sift_planner::join::shape_cost::chain_pair_eligible_packed;
 use sift_planner::join::shape_cost::dim_load_cost;
-use sift_planner::join::shape_cost::dim_lookup_cost;
 use sift_planner::join::shape_cost::elem_keys_late_demote_mask;
 use sift_planner::join::shape_cost::outer_covered_ok;
 use sift_planner::join::shape_cost::pick_cheaper_join_path;
-use sift_planner::join::shape_cost::resolve_fact_probe_atts_flat;
 use sift_planner::join::shape_cost::rows_shape_ok;
+use sift_planner::join::shape_cost::{ChainPairEligiblePackedArgs, chain_pair_eligible_packed};
+use sift_planner::join::shape_cost::{DimLookupCostArgs, dim_lookup_cost};
+use sift_planner::join::shape_cost::{ResolveFactProbeAttsFlatArgs, resolve_fact_probe_atts_flat};
 use sift_planner::join::shape_plan::BaseRelDesc;
 use sift_planner::join::shape_plan::MakeDimsInput;
 use sift_planner::join::shape_plan::RelSet;
@@ -105,11 +107,11 @@ use sift_planner::join::shared_dim::SharedDimCache;
 use sift_planner::join::shared_dim::SharedDimOpenResult;
 use sift_planner::join::shared_dim::SharedDimShape;
 use sift_planner::join::shared_dim::canon_agg_eligible_packed;
-use sift_planner::join::shared_dim::nestloop_header_ok;
-use sift_planner::join::shared_dim::nestloop_limit_one_ok;
 use sift_planner::join::shared_dim::normalize_node_str;
 use sift_planner::join::shared_dim::rewrite_param_rule;
-use sift_planner::join::shared_dim::rewrite_var_rule;
+use sift_planner::join::shared_dim::{NestloopHeaderOkArgs, nestloop_header_ok};
+use sift_planner::join::shared_dim::{NestloopLimitOneOkArgs, nestloop_limit_one_ok};
+use sift_planner::join::shared_dim::{RewriteVarRuleArgs, rewrite_var_rule};
 
 #[test]
 fn shape_relset_and_make_dims_snowflake_and_closing_right() {
@@ -245,35 +247,35 @@ fn shape_make_dims_lateral_func_fold_and_semi_anti() {
 fn shape_cost_probe_atts_chaining_and_predicates() {
     // 2-hop snowflake: dim0(rel=2) probes fact(1).att=5, dim1(rel=3) probes dim0(2).att=1 -> resolves to 5!
     let mut atts = [0i16; 3];
-    resolve_fact_probe_atts_flat(
-        1,
-        &[SAGG_J_INNER_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL],
-        &[1, 1, 1],
-        &[2, 2, 2],
-        &[2, 3, 4],
-        &[1, 1, 1],
-        &[1, 2, 1],
-        &[5, 1, 9],
-        &[-2, 0, -2],
-        true,
-        &mut atts,
-    );
+    resolve_fact_probe_atts_flat(ResolveFactProbeAttsFlatArgs {
+        fact_relid: 1,
+        modes: &[SAGG_J_INNER_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL],
+        nkeys: &[1, 1, 1],
+        flags: &[2, 2, 2],
+        key0_varno: &[2, 3, 4],
+        key0_attno: &[1, 1, 1],
+        probe0_varno: &[1, 2, 1],
+        probe0_attno: &[5, 1, 9],
+        probe0_role: &[-2, 0, -2],
+        allow_range: true,
+        atts_out: &mut atts,
+    });
     assert_eq!(atts, [5, 5, 9]);
 
     let mut atts_no_range = [0i16; 3];
-    resolve_fact_probe_atts_flat(
-        1,
-        &[SAGG_J_INNER_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL],
-        &[1, 1, 1],
-        &[2, 2, 2],
-        &[2, 3, 4],
-        &[1, 1, 1],
-        &[1, 2, 1],
-        &[5, 1, 9],
-        &[-2, 0, -2],
-        false,
-        &mut atts_no_range,
-    );
+    resolve_fact_probe_atts_flat(ResolveFactProbeAttsFlatArgs {
+        fact_relid: 1,
+        modes: &[SAGG_J_INNER_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL],
+        nkeys: &[1, 1, 1],
+        flags: &[2, 2, 2],
+        key0_varno: &[2, 3, 4],
+        key0_attno: &[1, 1, 1],
+        probe0_varno: &[1, 2, 1],
+        probe0_attno: &[5, 1, 9],
+        probe0_role: &[-2, 0, -2],
+        allow_range: false,
+        atts_out: &mut atts_no_range,
+    });
     assert_eq!(atts_no_range, [5, 5, 0]);
 
     // Cost checks
@@ -281,49 +283,49 @@ fn shape_cost_probe_atts_chaining_and_predicates() {
     assert!((exist_cost - 10.005).abs() < 1e-9);
     let cross_cost = dim_load_cost(SAGG_J_INNER_EQUI, 0, false, 100.0, 10.0, 5.0, 0.01);
     assert!(cross_cost > 20.0);
-    let lk = dim_lookup_cost(
-        SAGG_J_INNER_EQUI,
-        1,
-        false,
-        true,
-        false,
-        false,
-        false,
-        1.0,
-        500.0,
-        1000.0,
-        20.0,
-        20_000.0,
-        0.5,
-        12.0,
-        0.01,
-        0.02,
-        0.01,
-        0.0025,
-    );
+    let lk = dim_lookup_cost(DimLookupCostArgs {
+        mode: SAGG_J_INNER_EQUI,
+        nkeys: 1,
+        has_on: false,
+        has_resid_or_splits: true,
+        only_marks: false,
+        has_elem: false,
+        semi: false,
+        elem_tuples: 1.0,
+        input_rows: 500.0,
+        fact_rows: 1000.0,
+        path_rows: 20.0,
+        most_pairs: 20_000.0,
+        cond_selectivity: 0.5,
+        dim_read_cost: 12.0,
+        on_per_tuple: 0.01,
+        resid_per_tuple: 0.02,
+        cpu_tuple_cost: 0.01,
+        cpu_operator_cost: 0.0025,
+    });
     assert!(lk > 40.0);
 
     // Chaining eligibility & cheaper path picking
-    assert!(chain_pair_eligible_packed(
-        SAGG_J_INNER_EQUI,
-        1,
-        0,
-        SAGG_J_INNER_EQUI,
-        1,
-        0,
-        false,
-        false
-    ));
-    assert!(!chain_pair_eligible_packed(
-        SAGG_J_SEMI_EQUI,
-        1,
-        0,
-        SAGG_J_INNER_EQUI,
-        1,
-        0,
-        true,
-        false
-    ));
+    assert!(chain_pair_eligible_packed(ChainPairEligiblePackedArgs {
+        e_mode: SAGG_J_INNER_EQUI,
+        e_nkeys: 1,
+        e_flags: 0,
+        d_mode: SAGG_J_INNER_EQUI,
+        d_nkeys: 1,
+        d_flags: 0,
+        has_raising: false,
+        split_semi: false
+    }));
+    assert!(!chain_pair_eligible_packed(ChainPairEligiblePackedArgs {
+        e_mode: SAGG_J_SEMI_EQUI,
+        e_nkeys: 1,
+        e_flags: 0,
+        d_mode: SAGG_J_INNER_EQUI,
+        d_nkeys: 1,
+        d_flags: 0,
+        has_raising: true,
+        split_semi: false
+    }));
     // External NestPath pricier than pg_best is skipped.
     assert_eq!(
         pick_cheaper_join_path(&[100.0], &[120.0, 90.0], &[true, false], 150.0, true),
@@ -400,20 +402,20 @@ fn asof_planner_packing_and_driver_state_machine() {
     let kv = [0b1101u64]; // row 1 null
     let (mut ok, mut ot, mut otag) = ([0i64; 4], [0i64; 4], [0u64; 4]);
     let (mut okv, mut otv) = ([0u64; 1], [0u64; 1]);
-    let packed = asof_pack_dim_batch(
-        4,
-        Some(&mask),
-        IntColSlice::I32(&kvals),
-        Some(&kv),
-        IntColSlice::I64(&tvals),
-        None,
-        7,
-        &mut ok,
-        &mut ot,
-        &mut otag,
-        &mut okv,
-        &mut otv,
-    );
+    let packed = asof_pack_dim_batch(AsofPackDimBatchArgs {
+        n_raw: 4,
+        mask: Some(&mask),
+        kv: IntColSlice::I32(&kvals),
+        k_valid: Some(&kv),
+        tv: IntColSlice::I64(&tvals),
+        t_valid: None,
+        generation: 7,
+        out_key: &mut ok,
+        out_ts: &mut ot,
+        out_tag: &mut otag,
+        out_kvalid: &mut okv,
+        out_tvalid: &mut otv,
+    });
     assert_eq!(packed, 3);
     assert_eq!(&ok[..3], &[10, 20, 40]);
     assert_eq!(&otag[..3], &[(7 << 32), (7 << 32) | 1, (7 << 32) | 3]);
@@ -422,39 +424,57 @@ fn asof_planner_packing_and_driver_state_machine() {
 
     // fact_cmp NULLs last + scatter_row
     let (mut ov, mut onl) = ([0u64; 3], [false; 3]);
-    asof_scatter_row(
-        &[false, true, true],
-        &[1, 4, 4],
-        &[-1, 0, 0],
-        true,
-        &[77],
-        &[false],
-        &[99],
-        &[false],
-        &mut ov,
-        &mut onl,
-    );
+    asof_scatter_row(AsofScatterRowArgs {
+        is_dim: &[false, true, true],
+        col: &[1, 4, 4],
+        fetch_at: &[-1, 0, 0],
+        hit_found: true,
+        fact_vals: &[77],
+        fact_nulls: &[false],
+        dim_vals: &[99],
+        dim_nulls: &[false],
+        out_vals: &mut ov,
+        out_nulls: &mut onl,
+    });
     assert_eq!(ov, [77, 99, 99]);
     assert_eq!(onl, [false, false, false]);
-    asof_scatter_row(
-        &[false, true, true],
-        &[1, 4, 4],
-        &[-1, 0, 0],
-        false,
-        &[77],
-        &[false],
-        &[99],
-        &[false],
-        &mut ov,
-        &mut onl,
-    );
+    asof_scatter_row(AsofScatterRowArgs {
+        is_dim: &[false, true, true],
+        col: &[1, 4, 4],
+        fetch_at: &[-1, 0, 0],
+        hit_found: false,
+        fact_vals: &[77],
+        fact_nulls: &[false],
+        dim_vals: &[99],
+        dim_nulls: &[false],
+        out_vals: &mut ov,
+        out_nulls: &mut onl,
+    });
     assert_eq!(onl, [false, true, true]);
     assert_eq!(
-        fact_cmp(1, false, 5, false, 1, true, 0, false),
+        fact_cmp(FactCmpArgs {
+            ak: 1,
+            ak_null: false,
+            ats: 5,
+            ats_null: false,
+            bk: 1,
+            bk_null: true,
+            bts: 0,
+            bts_null: false
+        }),
         Ordering::Less
     );
     assert_eq!(
-        fact_cmp(1, false, 0, true, 1, false, 5, false),
+        fact_cmp(FactCmpArgs {
+            ak: 1,
+            ak_null: false,
+            ats: 0,
+            ats_null: true,
+            bk: 1,
+            bk_null: false,
+            bts: 5,
+            bts_null: false
+        }),
         Ordering::Greater
     );
 
@@ -547,25 +567,44 @@ fn batch_agg_classify_compile_and_vector_eval() {
 
     assert!(bagg_plan_gate_ok(0, 10, 64, 2, 16));
     assert!(!bagg_plan_gate_ok(1, 10, 64, 2, 16));
-    let (s, t) = bagg_plan_costs(100.0, 0.0025, 0.01, 2, 3, 5, 1000.0, 800.0, 50.0);
+    let (s, t) = bagg_plan_costs(BaggPlanCostsArgs {
+        in_total_cost: 100.0,
+        cpu_operator_cost: 0.0025,
+        cpu_tuple_cost: 0.01,
+        nkeys: 2,
+        naggs: 3,
+        in_ncols: 5,
+        in_rows: 1000.0,
+        direct_rows: 800.0,
+        groups: 50.0,
+    });
     assert!(s > 100.0 && t > s);
 
-    let col = bagg_compile_col(
-        true, 2, SAGG_COUNT, OID_INT8, true, SVEC_I64, 0, false, true, false,
-    );
+    let col = bagg_compile_col(BaggCompileColArgs {
+        is_agg: true,
+        idx: 2,
+        kind: SAGG_COUNT,
+        typid: OID_INT8,
+        type_native: true,
+        native_vtype: SVEC_I64,
+        direct_resno: 0,
+        has_arg: false,
+        has_filt: true,
+        is_gen: false,
+    });
     assert!(col.is_count_filt && col.need_buf && col.vtype == SVEC_I64 && col.attno == 3);
-    let col_gen = bagg_compile_col(
-        true,
-        0,
-        SAGG_GEN_PG,
-        OID_NUMERIC,
-        false,
-        0,
-        1,
-        true,
-        false,
-        true,
-    );
+    let col_gen = bagg_compile_col(BaggCompileColArgs {
+        is_agg: true,
+        idx: 0,
+        kind: SAGG_GEN_PG,
+        typid: OID_NUMERIC,
+        type_native: false,
+        native_vtype: 0,
+        direct_resno: 1,
+        has_arg: true,
+        has_filt: false,
+        is_gen: true,
+    });
     assert_eq!(col_gen.vtype, SVEC_DATUM);
     assert_eq!(col_gen.scale, SIFT_AGG_SCALE_DATUM);
 
@@ -678,18 +717,52 @@ fn shared_dim_cache_normalize_and_eligibility() {
 
     assert!(canon_agg_eligible_packed(0, 0, 0, 0, 0, 2, 2));
     assert!(!canon_agg_eligible_packed(1, 0, 0, 0, 0, 2, 2));
-    assert!(nestloop_header_ok(
-        true, false, false, false, false, true, false, true
-    ));
-    assert!(nestloop_limit_one_ok(
-        true, true, false, true, false, true, 1, false, false, false
-    ));
+    assert!(nestloop_header_ok(NestloopHeaderOkArgs {
+        is_inner_join: true,
+        has_qual: false,
+        has_joinqual: false,
+        has_initplan: false,
+        has_subplan: false,
+        has_leaf: true,
+        parallel_aware: false,
+        plain_proj: true
+    }));
+    assert!(nestloop_limit_one_ok(NestloopLimitOneOkArgs {
+        leaf_eq_inner: true,
+        is_limit_count: true,
+        has_offset: false,
+        count_is_const: true,
+        count_is_null: false,
+        count_is_int8: true,
+        count_val: 1,
+        has_qual: false,
+        has_initplan: false,
+        has_subplan: false
+    }));
     assert_eq!(
-        rewrite_var_rule(0, 5, 5, 0, 1, 65001, 65000, 65002),
+        rewrite_var_rule(RewriteVarRuleArgs {
+            mode: 0,
+            varno: 5,
+            rti: 5,
+            varlevelsup: 0,
+            varattno: 1,
+            outer_var: 65001,
+            inner_var: 65000,
+            index_var: 65002
+        }),
         (1, true)
     );
     assert_eq!(
-        rewrite_var_rule(2, 65001, 5, 0, 0, 65001, 65000, 65002),
+        rewrite_var_rule(RewriteVarRuleArgs {
+            mode: 2,
+            varno: 65001,
+            rti: 5,
+            varlevelsup: 0,
+            varattno: 0,
+            outer_var: 65001,
+            inner_var: 65000,
+            index_var: 65002
+        }),
         (65001, false)
     );
     assert_eq!(rewrite_param_rule(1, false, true, 7, &[3, 7, 9]), Some(1));

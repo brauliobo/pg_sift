@@ -77,9 +77,9 @@ unsafe fn cube_cands(
             if hatt == 0 || name.is_empty() || name.contains([',', ':', ';', ')']) {
                 return None;
             }
-            let rank = out.len() as c_int;
+            let rank = out.len() as i32;
             out.push(CubeCandC {
-                leaf: c as c_int,
+                leaf: c as i32,
                 hatt,
                 rank,
                 fit: 0,
@@ -186,9 +186,9 @@ pub unsafe fn sift_rs_col_auto_cube(
         let Some(mut cands) = cube_cands(index, rel.schema) else {
             return Ok(());
         };
-        let max_dims = crate::c::sift_host_limit_get(c"cube_dims".as_ptr(), 16) as c_int;
+        let max_dims = crate::c::sift_host_limit_get(c"cube_dims".as_ptr(), 16) as i32;
         let slots = max_dims - sift_cpagg_cal_count(rel.schema);
-        if (cands.len() as c_int) <= slots || slots <= 0 {
+        if (cands.len() as i32) <= slots || slots <= 0 {
             return Ok(());
         }
         if sample_cube_cands(heap, &mut cands)? == 0 {
@@ -211,7 +211,7 @@ unsafe fn sample_cube_cands(
     cands: &mut [CubeCandC],
 ) -> Result<c_int, SiftError> {
     host_out(0, |output, err| unsafe {
-        sift_r3_kc_cube_sample(heap, cands.as_mut_ptr(), cands.len() as c_int, output, err)
+        sift_r3_kc_cube_sample(heap, cands.as_mut_ptr(), cands.len() as i32, output, err)
     })
 }
 pub unsafe fn sift_rs_col_auto_arrlen(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
@@ -268,7 +268,7 @@ pub unsafe fn sift_rs_col_auto_rows(
         sift_pg_base::host_result!(sift_r3_kc_rows_sample(
             heap,
             top.as_ptr(),
-            m as c_int,
+            m as i32,
             nst,
             pr.as_mut_ptr()
         ))?;

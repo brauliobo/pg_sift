@@ -1,5 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-
 use core::ptr;
 
 use crate::cube::abi::*;
@@ -109,28 +107,54 @@ pub unsafe fn sift_f2a_rjob_flush_stats(
     }
 }
 
+#[derive(Debug)]
+pub struct SiftF2aRjobInitFieldsArgs<'a0, 'a1> {
+    pub job: &'a0 mut RustRefreshJob,
+    pub old: *const SiftScopeMetaC,
+    pub spec: &'a1 crate::cube::abi::SiftScopeBuildSpecC,
+    pub sub: *mut SiftScopePairMapC,
+    pub pairs: *const SiftScopePairMapC,
+    pub plans: *mut SiftCubeKeyPlanC,
+    pub nplans: u32,
+    pub parts: *mut SiftScopePartMapEntryC,
+    pub part_ids: *mut u64,
+    pub part_phys_first: *mut u32,
+    pub dirty_part_ids: *mut u64,
+    pub ndirty_part_ids: u32,
+    pub nparts: u32,
+    pub total_granules: u32,
+    pub max_part_gen: u64,
+    pub all_lo: u32,
+    pub all_hi: u32,
+    pub pass: *const u32,
+    pub npass: u32,
+    pub retired_gens: *const u64,
+    pub nretired_gens: u32,
+}
 pub unsafe fn sift_f2a_rjob_init_fields(
-    job: &mut RustRefreshJob,
-    old: *const SiftScopeMetaC,
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
-    sub: *mut SiftScopePairMapC,
-    pairs: *const SiftScopePairMapC,
-    plans: *mut SiftCubeKeyPlanC,
-    nplans: u32,
-    parts: *mut SiftScopePartMapEntryC,
-    part_ids: *mut u64,
-    part_phys_first: *mut u32,
-    dirty_part_ids: *mut u64,
-    ndirty_part_ids: u32,
-    nparts: u32,
-    total_granules: u32,
-    max_part_gen: u64,
-    all_lo: u32,
-    all_hi: u32,
-    pass: *const u32,
-    npass: u32,
-    retired_gens: *const u64,
-    nretired_gens: u32,
+    SiftF2aRjobInitFieldsArgs {
+        job,
+        old,
+        spec,
+        sub,
+        pairs,
+        plans,
+        nplans,
+        parts,
+        part_ids,
+        part_phys_first,
+        dirty_part_ids,
+        ndirty_part_ids,
+        nparts,
+        total_granules,
+        max_part_gen,
+        all_lo,
+        all_hi,
+        pass,
+        npass,
+        retired_gens,
+        nretired_gens,
+    }: SiftF2aRjobInitFieldsArgs<'_, '_>,
 ) {
     let j = &mut *job;
     j.old = old;
@@ -203,16 +227,29 @@ pub unsafe fn sift_f2a_refresh_walk_touched(
     unsafe { f2a_op(16, &mut a, err) }
 }
 
+#[derive(Debug)]
+pub struct SiftF2aGranSourceMemberMaskArgs<'a0, 'a1> {
+    pub src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub members: *const i64,
+    pub nmembers: u32,
+    pub base: u32,
+    pub ng: u32,
+    pub keep: *mut bool,
+    pub has_cb_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn sift_f2a_gran_source_member_mask(
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    members: *const i64,
-    nmembers: u32,
-    base: u32,
-    ng: u32,
-    keep: *mut bool,
-    has_cb_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2aGranSourceMemberMaskArgs {
+        src,
+        members,
+        nmembers,
+        base,
+        ng,
+        keep,
+        has_cb_out,
+        err,
+    }: SiftF2aGranSourceMemberMaskArgs<'_, '_>,
 ) -> SiftStatus {
     let a = SiftF2aPgArgs::new(
         &[5, nmembers, base, ng],

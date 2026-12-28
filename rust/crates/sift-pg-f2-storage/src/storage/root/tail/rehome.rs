@@ -1,6 +1,6 @@
 use core::ffi::{CStr, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::zero::FromZeros;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_wire::tail_pass::rehome::{self, Collected, Counters, Host, Lock, Meta, Space, Stats};
@@ -47,16 +47,16 @@ struct RehomeHost {
 impl RehomeHost {
     unsafe fn new(rel: *mut HostRel, pass: *mut HostMemCtx) -> Self {
         // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-        unsafe {
+        {
             Self {
                 rel,
-                locator: zeroed(),
+                locator: FromZeros::new_zeroed(),
                 pass,
                 window: ptr::null_mut(),
                 high_water: 0,
                 nscopes: 0,
-                tail: zeroed(),
-                resume: zeroed(),
+                tail: FromZeros::new_zeroed(),
+                resume: FromZeros::new_zeroed(),
                 io: CTailIoSnap::default(),
             }
         }
@@ -111,7 +111,7 @@ impl Host for RehomeHost {
         unsafe {
             let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1).min(2 << 20);
             self.resume.budget = budget;
-            self.resume.limit = SIFT_TAIL_MOVE_HOLDERS.min(budget / (64 * 1024)) as c_int;
+            self.resume.limit = SIFT_TAIL_MOVE_HOLDERS.min(budget / (64 * 1024)) as i32;
             let mut eb = SiftErrBuf::default();
             let old = sift_f2s3_chk_mcxt_switch(self.pass);
             let st = sift_f2s3_chk_mcxt_create_try(

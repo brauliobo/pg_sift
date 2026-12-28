@@ -36,6 +36,7 @@ pub struct SiftKeyMarksC {
     pub sub_off: *const u32,
     pub sub_base: *const u8,
 }
+sift_pg_base::from_zeros!(SiftKeyMarksC);
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftKeyMarksBuilder {

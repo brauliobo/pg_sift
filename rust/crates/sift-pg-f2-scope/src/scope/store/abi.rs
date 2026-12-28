@@ -128,6 +128,7 @@ pub struct CDerivedRecord {
     pub granule: u32,
     pub _tail: [u8; 36],
 }
+sift_pg_base::from_zeros!(CDerivedRecord);
 /// C ABI mirror of `SiftDerivedLedger` (296 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -143,6 +144,7 @@ pub struct CDerivedLedger {
     pub n: i32,
     pub _tail: [u8; 28],
 }
+sift_pg_base::from_zeros!(CDerivedLedger);
 /// C ABI mirror of `SiftDerivedBuild` (1920 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -221,6 +223,7 @@ pub struct CScopeRefreshBudget {
     pub _head: [u8; 40],
     pub pool_budget: SiftScopePoolBudgetC,
 }
+sift_pg_base::from_zeros!(CScopeRefreshBudget);
 /// C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
 pub use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
 /// C ABI mirror of `SiftScopeBuildSpec` (2688 bytes).
@@ -293,6 +296,7 @@ pub struct CScopeBuildSpec {
     pub held: *const SiftScopeRowHitsC,
     pub source: *const c_void,
 }
+sift_pg_base::from_zeros!(CScopeBuildSpec);
 /// C ABI mirror of `SiftF2PartDiff` (112 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -339,6 +343,7 @@ pub struct CLz4Reader {
     pub raw_len: u64,
     pub _tail: [u8; 1336],
 }
+sift_pg_base::from_zeros!(CLz4Reader);
 /// C ABI mirror of `SiftHandoffWriter` (1456 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -359,6 +364,7 @@ pub struct CHandoffReader {
     #[cfg(feature = "testing")]
     pub _tail: [u8; 64],
 }
+sift_pg_base::from_zeros!(CHandoffReader);
 /// C ABI mirror of `SiftMemTracker` (112 bytes).
 pub use sift_pg_base::abi::engine::CMemTracker;
 /// C ABI mirror of `FuseScope` (35168 bytes).

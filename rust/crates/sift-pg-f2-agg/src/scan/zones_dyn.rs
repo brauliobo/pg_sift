@@ -103,7 +103,7 @@ unsafe fn f2as_dyn_host_att(
         let indkeys = host_rf.p[5].cast::<i16>();
         for i in 0..natts.max(0) as usize {
             if i32::from(unsafe { *indkeys.add(i) }) == vr.i32s[2] {
-                let (_, ar) = unsafe { f2_attr_info(td, i as c_int, err) };
+                let (_, ar) = unsafe { f2_attr_info(td, i as i32, err) };
                 return if !ar.b[1] && ar.u32s[0] == JSONBOID {
                     (i + 1) as i16
                 } else {
@@ -123,15 +123,27 @@ unsafe fn f2as_dyn_host_att(
         0
     }
 }
-unsafe fn f2as_dyn_member_var(
+struct F2asDynMemberVarArgs<'a0, 'a1, 'a2> {
     spec: *const c_void,
     td: *mut c_void,
     n: *const c_void,
     want_str: bool,
-    aout: &mut i16,
-    kout: &mut *const c_char,
+    aout: &'a0 mut i16,
+    kout: &'a1 mut *const c_char,
     lout: *mut u32,
-    err: &mut SiftErrBuf,
+    err: &'a2 mut SiftErrBuf,
+}
+unsafe fn f2as_dyn_member_var(
+    F2asDynMemberVarArgs {
+        spec,
+        td,
+        n,
+        want_str,
+        aout,
+        kout,
+        lout,
+        err,
+    }: F2asDynMemberVarArgs<'_, '_, '_>,
 ) -> bool {
     let e = unsafe { sift_f2_agg_strip_relabel_node(n) };
     if e.is_null() {
@@ -180,15 +192,27 @@ unsafe fn f2as_dyn_member_var(
     }
     true
 }
-unsafe fn f2as_dyn_extract_int(
+struct F2asDynExtractIntArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
     spec: *const c_void,
-    host_rf: &SiftF2AsPgReq,
+    host_rf: &'a0 SiftF2AsPgReq,
     n: *const c_void,
-    aout: &mut i16,
-    kout: &mut *const c_char,
-    lout: &mut u32,
-    cg: &mut bool,
-    err: &mut SiftErrBuf,
+    aout: &'a1 mut i16,
+    kout: &'a2 mut *const c_char,
+    lout: &'a3 mut u32,
+    cg: &'a4 mut bool,
+    err: &'a5 mut SiftErrBuf,
+}
+unsafe fn f2as_dyn_extract_int(
+    F2asDynExtractIntArgs {
+        spec,
+        host_rf,
+        n,
+        aout,
+        kout,
+        lout,
+        cg,
+        err,
+    }: F2asDynExtractIntArgs<'_, '_, '_, '_, '_, '_>,
 ) -> bool {
     let mut e = unsafe { sift_f2_agg_strip_relabel_node(n) };
     let mut gk = ptr::null();
@@ -217,7 +241,18 @@ unsafe fn f2as_dyn_extract_int(
     if e.is_null() {
         return false;
     }
-    if unsafe { f2as_dyn_member_var(spec, host_rf.p[1], e, false, &mut *(aout), kout, lout, err) } {
+    if unsafe {
+        f2as_dyn_member_var(F2asDynMemberVarArgs {
+            spec,
+            td: host_rf.p[1],
+            n: e,
+            want_str: false,
+            aout: &mut *(aout),
+            kout,
+            lout,
+            err,
+        })
+    } {
         return gk.is_null()
             || unsafe { CStr::from_ptr(gk).to_bytes() == CStr::from_ptr(*kout).to_bytes() };
     }
@@ -278,16 +313,16 @@ unsafe fn dyn_member_side(
     err: &mut SiftErrBuf,
 ) -> bool {
     if unsafe {
-        f2as_dyn_member_var(
+        f2as_dyn_member_var(F2asDynMemberVarArgs {
             spec,
             td,
-            node,
-            true,
-            &mut *(attno),
-            key,
-            ptr::null_mut(),
+            n: node,
+            want_str: true,
+            aout: &mut *(attno),
+            kout: key,
+            lout: ptr::null_mut(),
             err,
-        )
+        })
     } {
         return true;
     }
@@ -417,17 +452,31 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                     }
                 }
             }
-            if !f2as_dyn_extract_int(
-                spec, &hrf, lhs, &mut attno, &mut key, &mut ltype, &mut cg, err,
-            ) {
+            if !f2as_dyn_extract_int(F2asDynExtractIntArgs {
+                spec,
+                host_rf: &hrf,
+                n: lhs,
+                aout: &mut attno,
+                kout: &mut key,
+                lout: &mut ltype,
+                cg: &mut cg,
+                err,
+            }) {
                 let cm_oid = f2_type_oid(2, opno, ptr::null_mut(), err);
                 let mut cm = SiftF2AsPgReq::default();
                 cm.u32s[1] = cm_oid;
                 opno = cm.u32s[1];
                 if opno == 0
-                    || !f2as_dyn_extract_int(
-                        spec, &hrf, rhs, &mut attno, &mut key, &mut ltype, &mut cg, err,
-                    )
+                    || !f2as_dyn_extract_int(F2asDynExtractIntArgs {
+                        spec,
+                        host_rf: &hrf,
+                        n: rhs,
+                        aout: &mut attno,
+                        kout: &mut key,
+                        lout: &mut ltype,
+                        cg: &mut cg,
+                        err,
+                    })
                 {
                     continue;
                 }

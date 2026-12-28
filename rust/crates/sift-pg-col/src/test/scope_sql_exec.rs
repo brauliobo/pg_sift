@@ -24,7 +24,8 @@ use crate::pg_prim::{
 };
 use crate::scope::decl::{SiftScopeLegC, sift_rs_scope_legs_find};
 use crate::scope::journal::{
-    SiftConnKeysC, SiftConnStampC, sift_rs_scope_changed, sift_rs_scope_take, sift_rs_scope_vouch,
+    SiftConnKeysC, SiftConnStampC, SiftRsScopeChangedArgs, sift_rs_scope_changed,
+    sift_rs_scope_take, sift_rs_scope_vouch,
 };
 use crate::scope::stale::{
     sift_rs_scope_refresh_balance, sift_rs_scope_stale_begin, sift_rs_scope_stale_end,
@@ -60,7 +61,7 @@ fn cstr_ptr_datum(s: *const c_char) -> Result<usize, SiftError> {
     unsafe {
         let bytes = CStr::from_ptr(s).to_bytes();
         sift_pg_base::guard::host_out(0usize, |output, eb| {
-            sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as c_int, output, eb)
+            sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as i32, output, eb)
         })
     }
 }
@@ -72,7 +73,7 @@ fn read_stamps_arg(
         let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
         let xmin = sift_cpg_arg_xid(fcinfo, 3);
         for (j, slot) in st.iter_mut().enumerate() {
-            let arg = if j == 0 { 2 } else { more + (j as c_int) - 1 };
+            let arg = if j == 0 { 2 } else { more + (j as i32) - 1 };
             slot.lineage = sift_cpg_arg_i64(fcinfo, arg) as u64;
             slot.xmin = xmin;
         }
@@ -273,18 +274,18 @@ pub(super) fn dispatch_scope_test(
                         crate::pg_prim::sift_cpg_active_snap(output, eb)
                     })?;
                     let mut why = 0;
-                    sift_rs_scope_changed(
-                        idx.cast(),
-                        sift_cpg_arg_i32(fcinfo, 1),
-                        st.as_ptr(),
-                        snap.cast(),
-                        sift_cpg_arg_i32(fcinfo, 4) as u32,
-                        ptr::null(),
-                        0,
-                        ptr::null_mut(),
-                        (&raw mut keys),
-                        &mut why,
-                    )?;
+                    sift_rs_scope_changed(SiftRsScopeChangedArgs {
+                        index: idx.cast(),
+                        scope: sift_cpg_arg_i32(fcinfo, 1),
+                        stamp: st.as_ptr(),
+                        snap: snap.cast(),
+                        cap: sift_cpg_arg_i32(fcinfo, 4) as u32,
+                        keys: ptr::null(),
+                        nkeys: 0,
+                        km: ptr::null_mut(),
+                        out: (&raw mut keys),
+                        why_out: &mut why,
+                    })?;
                     sift_rs_test_changed_emit(rsi, why, keys.keys, keys.n)
                 })();
                 sift_conn_keys_free(&mut keys);

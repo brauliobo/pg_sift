@@ -75,7 +75,7 @@ const fn kind_reads_column(kind: u32) -> bool {
 }
 #[inline]
 fn key_has_bin(spec: &CSiftAggSpec, key_idx: c_int) -> bool {
-    let nb = spec.nbins.clamp(0, spec.bin.len() as c_int) as usize;
+    let nb = spec.nbins.clamp(0, spec.bin.len() as i32) as usize;
     spec.bin[..nb].iter().any(|b| b.key == key_idx)
 }
 fn spec_reads_score(spec: &CSiftAggSpec) -> bool {
@@ -161,7 +161,7 @@ pub unsafe fn sift_agg_spec_path_avgs(spec: *const CSiftAggSpec) -> c_int {
             .filter(|a| {
                 a.arg.jleaf > 0 && a.arg.typid == FLOAT8OID && agg_kind_base(a.kind) == SAGG_AVG
             })
-            .count() as c_int
+            .count() as i32
     }
 }
 unsafe fn agg_cubeable(

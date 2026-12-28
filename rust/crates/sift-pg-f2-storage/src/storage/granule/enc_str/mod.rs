@@ -15,7 +15,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_TIER_COLD_L2, col_in_xplen, sift_fsst_encode, sift_fsst_train, sift_r3_alloc_aligned,
     sift_r3_fsst_put_table_try, sift_r3_sb_char, tier_is_cold,
 };
-use crate::f2::storage::codec::blob::sift_rs_cc_encode_strs;
+use crate::f2::storage::codec::blob::{SiftRsCcEncodeStrsArgs, sift_rs_cc_encode_strs};
 use crate::f2::storage::common::{
     MAX_ALLOC_SIZE, err_from_buf, invalid_err, limit_err, scope_alloc, scope_alloc_huge,
     scope_alloc_t, scope_free,
@@ -72,18 +72,18 @@ fn cc_encode_strs_to_sb(
         let (mut len_out, mut cap_out) = (0usize, 0usize);
         let mut eb = SiftErrBuf::default();
         let st = sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_rs_cc_encode_strs(
+            sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
                 off,
                 bytes,
                 n,
                 pol,
-                ptr::null_mut(),
+                scan: ptr::null_mut(),
                 cdict,
-                &mut used_dict,
-                &mut ptr_out,
-                &mut len_out,
-                &mut cap_out,
-            )
+                used_dict_out: &mut used_dict,
+                out_ptr: &mut ptr_out,
+                out_len: &mut len_out,
+                out_cap: &mut cap_out,
+            })
         });
         crate::f2::storage::granule::enc::finish_cc_encode_buf(
             out, st, ptr_out, len_out, cap_out, &eb,
@@ -91,15 +91,27 @@ fn cc_encode_strs_to_sb(
         Ok(used_dict)
     }
 }
+pub(crate) struct DictCodesArgs<'a0, 'a1, 'a2> {
+    pub(crate) p: *const *const c_char,
+    pub(crate) len: *const u32,
+    pub(crate) isnull: *const bool,
+    pub(crate) n: c_int,
+    pub(crate) code: &'a0 mut [u32],
+    pub(crate) first: &'a1 mut [c_int],
+    pub(crate) slot: &'a2 mut [c_int],
+    pub(crate) maxnd: c_int,
+}
 pub(crate) fn dict_codes(
-    p: *const *const c_char,
-    len: *const u32,
-    isnull: *const bool,
-    n: c_int,
-    code: &mut [u32],
-    first: &mut [c_int],
-    slot: &mut [c_int],
-    maxnd: c_int,
+    DictCodesArgs {
+        p,
+        len,
+        isnull,
+        n,
+        code,
+        first,
+        slot,
+        maxnd,
+    }: DictCodesArgs<'_, '_, '_>,
 ) -> c_int {
     unsafe {
         let cap = slot.len();
@@ -126,7 +138,7 @@ pub(crate) fn dict_codes(
                 if nd >= maxnd {
                     return -1;
                 }
-                first[nd as usize] = i as c_int;
+                first[nd as usize] = i as i32;
                 slot[at] = nd;
                 nd += 1;
             }
@@ -136,15 +148,27 @@ pub(crate) fn dict_codes(
         nd
     }
 }
+pub(crate) struct PutDictArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) s: &'a0 mut CStringInfoData,
+    pub(crate) p: *const *const c_char,
+    pub(crate) len: *const u32,
+    pub(crate) code: &'a1 [u32],
+    pub(crate) first: &'a2 [c_int],
+    pub(crate) nd: c_int,
+    pub(crate) nn: c_int,
+    pub(crate) opt: &'a3 CChunkOpts,
+}
 pub(crate) fn put_dict(
-    s: &mut CStringInfoData,
-    p: *const *const c_char,
-    len: *const u32,
-    code: &[u32],
-    first: &[c_int],
-    nd: c_int,
-    nn: c_int,
-    opt: &CChunkOpts,
+    PutDictArgs {
+        s,
+        p,
+        len,
+        code,
+        first,
+        nd,
+        nn,
+        opt,
+    }: PutDictArgs<'_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let ndu = nd as usize;
@@ -387,7 +411,7 @@ pub(crate) fn put_block(
                         }
                     }
                 }
-                if opt.framed_large && nn >= (GRANULE_FRAME_ROWS * 2) as c_int && total >= 16384 {
+                if opt.framed_large && nn >= (GRANULE_FRAME_ROWS * 2) as i32 && total >= 16384 {
                     let mut framed = CStringInfoData {
                         data: ptr::null_mut(),
                         len: 0,

@@ -23,21 +23,36 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
+pub(crate) struct SiftPgReplacePatchRbArgs<'a0, 'a1, 'a2> {
+    pub(crate) p: *mut CScopeParts,
+    pub(crate) s: *mut CScopeSlot,
+    pub(crate) gm: *const c_void,
+    pub(crate) want: *const bool,
+    pub(crate) rows: *const u16,
+    pub(crate) n: u32,
+    pub(crate) rec: *const c_char,
+    pub(crate) gd: &'a0 CSiftGranuleDesc,
+    pub(crate) rb_out: &'a1 mut *mut CRowBuf,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_replace_patch_rb(
-    p: *mut CScopeParts,
-    s: *mut CScopeSlot,
-    gm: *const c_void,
-    want: *const bool,
-    rows: *const u16,
-    n: u32,
-    rec: *const c_char,
-    gd: &CSiftGranuleDesc,
-    rb_out: &mut *mut CRowBuf,
-    err: &mut SiftErrBuf,
+    SiftPgReplacePatchRbArgs {
+        p,
+        s,
+        gm,
+        want,
+        rows,
+        n,
+        rec,
+        gd,
+        rb_out,
+        err,
+    }: SiftPgReplacePatchRbArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *rb_out = ptr::null_mut();
-        let mut v: CGranuleView = core::mem::zeroed();
+        let mut v: CGranuleView = FromZeros::new_zeroed();
         let st =
             sift_pg_w4_granule_open_part((*p).rel, (*s).part, rec, (*gd).data_len, gd, &mut v, err);
         sift_pg_base::try_status!(st);
@@ -151,16 +166,29 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
     }
 }
 /* ---- TID Hash / RowBuf Copy / Preagg Granule / Granule Open & Tags / Keyset & Skip ---- */
+pub(crate) struct SiftPgTidHashFindBatchArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part: *mut sift_pg_col::host::types::CSiftPart,
+    pub(crate) nrows: u64,
+    pub(crate) miss: *const u64,
+    pub(crate) nmiss: u32,
+    pub(crate) ht_out: &'a0 mut *mut u64,
+    pub(crate) hg_out: &'a1 mut *mut u32,
+    pub(crate) n_out: &'a2 mut u32,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
-    rel: *mut HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    nrows: u64,
-    miss: *const u64,
-    nmiss: u32,
-    ht_out: &mut *mut u64,
-    hg_out: &mut *mut u32,
-    n_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftPgTidHashFindBatchArgs {
+        rel,
+        part,
+        nrows,
+        miss,
+        nmiss,
+        ht_out,
+        hg_out,
+        n_out,
+        err,
+    }: SiftPgTidHashFindBatchArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ht_out = ptr::null_mut();
@@ -231,19 +259,32 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_copy_cells(
         st
     }
 }
+pub(crate) struct SiftPgPreaggGranStepArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) pp: *const c_void,
+    pub(crate) cube: i32,
+    pub(crate) g: u32,
+    pub(crate) dict_n: u32,
+    pub(crate) counts: *mut u64,
+    pub(crate) inexact: &'a0 mut bool,
+    pub(crate) has_cells: *mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_preagg_gran_step(
-    rel: *mut HostRel,
-    pp: *const c_void,
-    cube: i32,
-    g: u32,
-    dict_n: u32,
-    counts: *mut u64,
-    inexact: &mut bool,
-    has_cells: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgPreaggGranStepArgs {
+        rel,
+        pp,
+        cube,
+        g,
+        dict_n,
+        counts,
+        inexact,
+        has_cells,
+        err,
+    }: SiftPgPreaggGranStepArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let mut gran: crate::shared::CPreaggGran = core::mem::zeroed();
+        let mut gran: crate::shared::CPreaggGran = FromZeros::new_zeroed();
         crate::try_status!(sift_pg_w4_preagg_gran_read(
             rel, pp, cube, g, &mut gran, err
         ));
@@ -281,7 +322,7 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
-        let mut pg: crate::shared::CPreaggGran = core::mem::zeroed();
+        let mut pg: crate::shared::CPreaggGran = FromZeros::new_zeroed();
         crate::try_status!(sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut pg, err));
         if pg.ncells == 1 {
             let (_, grp, rc, _) = sift_pg_base::try_status!(
@@ -362,15 +403,27 @@ pub(crate) unsafe fn sift_pg_granule_read_open(
     let data_len = unsafe { (*gd_out).data_len };
     unsafe { sift_pg_w4_granule_open_part(rel, part, rec, data_len, gd_out, gv_out, err) }
 }
+pub(crate) struct SiftPgGranuleOpenColsArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part: *mut sift_pg_col::host::types::CSiftPart,
+    pub(crate) g: u32,
+    pub(crate) leaves: *const i32,
+    pub(crate) nleaves: i32,
+    pub(crate) nrows_out: *mut i32,
+    pub(crate) v_buf: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_granule_open_cols(
-    rel: *mut HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    g: u32,
-    leaves: *const i32,
-    nleaves: i32,
-    nrows_out: *mut i32,
-    v_buf: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftPgGranuleOpenColsArgs {
+        rel,
+        part,
+        g,
+        leaves,
+        nleaves,
+        nrows_out,
+        v_buf,
+        err,
+    }: SiftPgGranuleOpenColsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let ncols = ((*(part)).hdr.ncols) as usize;
@@ -389,15 +442,27 @@ pub(crate) unsafe fn sift_pg_granule_open_cols(
         st
     }
 }
+pub(crate) struct SiftPgGranuleDecodeColArgs<'a0> {
+    pub(crate) v_buf: *const c_void,
+    pub(crate) leaf: i32,
+    pub(crate) iv: *mut i64,
+    pub(crate) fv: *mut f64,
+    pub(crate) sv: *mut CSiftStrCell,
+    pub(crate) nl: *mut bool,
+    pub(crate) tag: *mut u8,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_granule_decode_col(
-    v_buf: *const c_void,
-    leaf: i32,
-    iv: *mut i64,
-    fv: *mut f64,
-    sv: *mut CSiftStrCell,
-    nl: *mut bool,
-    tag: *mut u8,
-    err: &mut SiftErrBuf,
+    SiftPgGranuleDecodeColArgs {
+        v_buf,
+        leaf,
+        iv,
+        fv,
+        sv,
+        nl,
+        tag,
+        err,
+    }: SiftPgGranuleDecodeColArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let st = if !iv.is_null() {
@@ -479,21 +544,35 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
         st
     }
 }
+pub(crate) struct SiftPgF2KeySetBoundsArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) f: *const c_void,
+    pub(crate) col: i32,
+    pub(crate) hlo: bool,
+    pub(crate) lo: i64,
+    pub(crate) hhi: bool,
+    pub(crate) hi: i64,
+    pub(crate) ks: *mut c_void,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
-    rel: *mut HostRel,
-    f: *const c_void,
-    col: i32,
-    hlo: bool,
-    lo: i64,
-    hhi: bool,
-    hi: i64,
-    ks: *mut c_void,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgF2KeySetBoundsArgs {
+        rel,
+        f,
+        col,
+        hlo,
+        lo,
+        hhi,
+        hi,
+        ks,
+        ok_out,
+        err,
+    }: SiftPgF2KeySetBoundsArgs<'_, '_>,
 ) -> SiftStatus {
     *ok_out = false;
-    let mut vl = [unsafe { core::mem::zeroed::<CColVal>() }; 2];
-    let mut pr = [unsafe { core::mem::zeroed::<CColPred>() }; 2];
+    let mut vl = [<CColVal as FromZeros>::new_zeroed(); 2];
+    let mut pr = [<CColPred as FromZeros>::new_zeroed(); 2];
     let mut np = 0usize;
     if hlo {
         vl[np].v = lo as u64;
@@ -526,15 +605,27 @@ unsafe fn key_set_in_pred(col: i32, vals: *const CColVal, nvals: u32) -> CColPre
     pr.vals = vals.cast();
     pr
 }
+pub(crate) struct SiftPgF2KeySetInArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) f: *const c_void,
+    pub(crate) col: i32,
+    pub(crate) vals: *const CColVal,
+    pub(crate) nvals: u32,
+    pub(crate) ks: *mut c_void,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_f2_key_set_in(
-    rel: *mut HostRel,
-    f: *const c_void,
-    col: i32,
-    vals: *const CColVal,
-    nvals: u32,
-    ks: *mut c_void,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgF2KeySetInArgs {
+        rel,
+        f,
+        col,
+        vals,
+        nvals,
+        ks,
+        ok_out,
+        err,
+    }: SiftPgF2KeySetInArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -544,23 +635,48 @@ pub(crate) unsafe fn sift_pg_f2_key_set_in(
         })
     }
 }
+pub(crate) struct SiftPgMcKeyPlanArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) store: *const CF2Store,
+    pub(crate) col: i32,
+    pub(crate) vals: *const CColVal,
+    pub(crate) n: u32,
+    pub(crate) f_out: *mut c_void,
+    pub(crate) keys_out: *mut c_void,
+    pub(crate) plan_out: *mut c_void,
+    pub(crate) ok_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_mc_key_plan(
-    rel: *mut HostRel,
-    store: *const CF2Store,
-    col: i32,
-    vals: *const CColVal,
-    n: u32,
-    f_out: *mut c_void,
-    keys_out: *mut c_void,
-    plan_out: *mut c_void,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgMcKeyPlanArgs {
+        rel,
+        store,
+        col,
+        vals,
+        n,
+        f_out,
+        keys_out,
+        plan_out,
+        ok_out,
+        err,
+    }: SiftPgMcKeyPlanArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
         crate::scope::store::pg::phase_stats::sift_pg_w5a_store_f2_rel(store, f_out);
     }
-    let st = unsafe { sift_pg_f2_key_set_in(rel, f_out, col, vals, n, keys_out, ok_out, err) };
+    let st = unsafe {
+        sift_pg_f2_key_set_in(SiftPgF2KeySetInArgs {
+            rel,
+            f: f_out,
+            col,
+            vals,
+            nvals: n,
+            ks: keys_out,
+            ok_out,
+            err,
+        })
+    };
     if st != SiftStatus::Ok || !(*ok_out) {
         return st;
     }

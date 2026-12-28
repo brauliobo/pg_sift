@@ -29,10 +29,10 @@ use sift_f2_fsm::wire::{
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
-const SIFT_FSM_CLASS_QUEUE: c_int = sift_f2_fsm::wire::SIFT_FSM_CLASS_QUEUE as c_int;
+const SIFT_FSM_CLASS_QUEUE: c_int = sift_f2_fsm::wire::SIFT_FSM_CLASS_QUEUE as i32;
 use crate::f2::manifest::common::SIFT_FSM_PAGE_HDR_SIZE;
 pub(crate) const SHRINK_STILL_OPEN: c_int =
-    sift_pg_base::abi::consts_shared::SIFT_SHRINK_OPEN as c_int;
+    sift_pg_base::abi::consts_shared::SIFT_SHRINK_OPEN as i32;
 pub(crate) use crate::f2::consts::{SHRINK_LOCK_BUSY, SHRINK_ON_STANDBY};
 pub use crate::f2::manifest::common::CSiftFsmPageHdr;
 const _: () = assert!(size_of::<CSiftFsmPageHdr>() == SIFT_FSM_PAGE_HDR_SIZE);
@@ -75,6 +75,7 @@ pub struct CFsmQueueForest {
     pub trees: [CFsmQueueTree; 32],
     pub n: c_int,
 }
+sift_pg_base::from_zeros!(CFsmQueueForest);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftFsmQuarantinePeek {
@@ -266,7 +267,7 @@ pub unsafe fn sift_rs_fsm_queue_push(
         );
         sift_fsm_queue_summarize(p);
         f.trees[n] = queue_tree(blk, p);
-        f.n = (n + 1) as c_int;
+        f.n = (n + 1) as i32;
         Ok(())
     }
 }

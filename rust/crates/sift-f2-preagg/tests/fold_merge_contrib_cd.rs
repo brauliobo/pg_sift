@@ -2,9 +2,9 @@
 
 use sift_f2_preagg::contrib_tree::{
     ContribChild, ContribKeyBound, ContribNodeStrategy, SIFT_PSTREAM_MERGE_ONLY,
-    contrib_children_hash, contrib_node_within_budget, decode_contrib_children,
-    plan_contrib_level_buckets, plan_contrib_node_diff, prev_node_matches_bucket, record_mergeable,
-    serialize_contrib_sec,
+    SerializeContribSecArgs, contrib_children_hash, contrib_node_within_budget,
+    decode_contrib_children, plan_contrib_level_buckets, plan_contrib_node_diff,
+    prev_node_matches_bucket, record_mergeable, serialize_contrib_sec,
 };
 use sift_f2_preagg::image::{PreaggImageSet, dict_find_sorted, strip_pg_varlena};
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_MEAS;
@@ -48,21 +48,21 @@ fn contrib_tree_codec_diff_and_buckets() {
             key_hi: ContribKeyBound::default(),
         },
     ];
-    let raw = serialize_contrib_sec(
-        1,
-        999,
-        500,
-        u32::MAX,
-        0,
-        1,
-        1,
-        1,
-        1,
-        &[0u32; SIFT_PREAGG_MAX_MEAS],
-        &ContribKeyBound::default(),
-        &ContribKeyBound::default(),
-        &ch,
-    );
+    let raw = serialize_contrib_sec(SerializeContribSecArgs {
+        level: 1,
+        logical_id: 999,
+        derived_gen: 500,
+        block_ref: u32::MAX,
+        nbytes: 0,
+        ncubes: 1,
+        nmeasures: 1,
+        cube_mask: 1,
+        stream_caps: 1,
+        meas_caps: &[0u32; SIFT_PREAGG_MAX_MEAS],
+        key_lo: &ContribKeyBound::default(),
+        key_hi: &ContribKeyBound::default(),
+        children: &ch,
+    });
     let dec = decode_contrib_children(&raw).expect("decode");
     assert_eq!(dec, ch);
     let h = contrib_children_hash(&[(10, 100), (20, 200)]);

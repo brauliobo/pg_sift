@@ -167,7 +167,6 @@ fn find_gsp_in_out<H: PlanTailHost>(
 }
 
 /// Builds a fresh PostgreSQL `GroupingSetsPath` fallback (`path_build.c:postgres_groupingsets_path`).
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn run_postgres_groupingsets_path<H: PlanTailHost>(
     h: &H,
     root: u64,

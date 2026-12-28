@@ -1,4 +1,4 @@
-use crate::eval::expand_bounded_rs;
+use crate::eval::{ExpandBoundedRsArgs, expand_bounded_rs};
 use crate::eval_abi::{
     CEvalLeaf, CLeafTerm, CSiftPlan, CSiftQNode, EN_AND, EN_LEAF, SIFT_PREFIX_KEY_MAX,
     SIFT_PREFIX_SEP, SQ_PREFIX, WIDE_MAX_MAX, eval_dir_k1_b, eval_leaf_ub_weight,
@@ -41,7 +41,7 @@ pub(crate) fn tail_wide_key_rs(n: &CSiftQNode, key: &mut [u8; SIFT_PREFIX_KEY_MA
         return 0;
     }
     unsafe { ptr::copy_nonoverlapping(n.text.cast::<u8>(), key.as_mut_ptr().add(len), tlen) };
-    (len + tlen) as c_int
+    (len + tlen) as i32
 }
 pub(super) unsafe fn tail_wide_names_rs(
     p: &CSiftPlan,
@@ -63,7 +63,7 @@ pub(super) unsafe fn tail_wide_names_rs(
         let kslice = slice::from_raw_parts_mut(raw_k.cast::<u8>(), tlen + 4);
         let len = wide_key_prefix(n, kslice);
         ptr::copy_nonoverlapping(n.text.cast::<u8>(), raw_k.cast::<u8>().add(len), tlen);
-        l.wide_keylen = (len + tlen) as c_int;
+        l.wide_keylen = (len + tlen) as i32;
         if n.kind == SQ_PREFIX as i32 {
             l.wide = raw_k.cast();
             l.widelen = l.wide_keylen;
@@ -230,21 +230,23 @@ unsafe fn union_seg(
         }
         let t = crate::host::host_alloc_typed::<CLeafTerm>(p.mcxt, 1, true, false, err)?;
         status_ok(crate::wmemo_prefix_api::prefix_union_status(
-            seg,
-            l.m.cast(),
-            l.wide_key,
-            l.wide_keylen,
-            &raw const rf,
-            p.scoring && l.scoring,
-            min_bound,
-            sb_lo,
-            sb_hi,
-            p.mcxt,
-            &raw mut (*t).info,
-            left_out,
-            &raw mut (*t).blob_pinned,
-            &raw mut (*t).blob,
-            err,
+            crate::wmemo_prefix_api::PrefixUnionStatusArgs {
+                seg,
+                m: l.m.cast(),
+                key: l.wide_key,
+                keylen: l.wide_keylen,
+                ref_p: &raw const rf,
+                scoring: p.scoring && l.scoring,
+                min_bound,
+                sb_lo,
+                sb_hi,
+                mcxt: p.mcxt,
+                info: &raw mut (*t).info,
+                left_out,
+                pinned: &raw mut (*t).blob_pinned,
+                out_blob: &raw mut (*t).blob,
+                eb: err,
+            },
         ))?;
         (*t).term = l.wide;
         (*t).len = l.widelen;
@@ -311,7 +313,7 @@ unsafe fn leaf_ub_max(
             (*(*l.terms.add(s))).w
         };
         let mut ubw = 0.0f32;
-        status_ok(eval_leaf_ub_weight(p, l, s as c_int, w, &raw mut ubw, err))?;
+        status_ok(eval_leaf_ub_weight(p, l, s as i32, w, &raw mut ubw, err))?;
         Ok(ubw * f32::from(mb))
     }
 }
@@ -357,7 +359,7 @@ pub(super) unsafe fn seg_settled(
         status_ok(eval_leaf_ub_weight(
             p,
             lf,
-            s as c_int,
+            s as i32,
             lf.wide_w,
             &raw mut ubw,
             err,
@@ -388,7 +390,7 @@ pub(super) unsafe fn widen_seg(
         status_ok(eval_leaf_ub_weight(
             p,
             lf,
-            s as c_int,
+            s as i32,
             lf.wide_w,
             &raw mut ubw_f,
             err,
@@ -405,7 +407,7 @@ pub(super) unsafe fn widen_seg(
             } else if est >= 255.0 {
                 255
             } else {
-                est as c_int
+                est as i32
             };
             while mb > 0 && (ubw * f64::from(mb - 1) + others) * slack > f64::from(theta) {
                 mb -= 1;
@@ -420,16 +422,16 @@ pub(super) unsafe fn widen_seg(
         let dirty = ((*(*p.seg.add(s))).entry.flags & SIFT_SEG_DIRTY) != 0;
         let did_direct = direct
             && theta > f32::NEG_INFINITY
-            && !expand_bounded_rs(
+            && !expand_bounded_rs(ExpandBoundedRsArgs {
                 p,
-                lf,
+                l: lf,
                 s,
-                dirty,
-                WIDE_MAX_MAX,
-                bound,
-                Some(&mut left_out),
+                live_only: dirty,
+                limit: WIDE_MAX_MAX,
+                min_bound: bound,
+                left_out: Some(&mut left_out),
                 err,
-            )?;
+            })?;
         if did_direct {
             eval_tail_stat(TAIL_STAT_DIRECT);
         } else {

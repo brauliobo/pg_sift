@@ -1,14 +1,17 @@
 use super::super::distinct::SiftDictEnc;
 use super::super::fold::{
-    sift_rs_preagg_image_codes, sift_rs_preagg_image_finish_leaf, sift_rs_preagg_image_intern,
-    sift_rs_preagg_images_free, sift_rs_preagg_images_new, sift_rs_preagg_stream_begin_granule,
-    sift_rs_preagg_stream_emit_run, sift_rs_preagg_stream_end_granule,
-    sift_rs_preagg_stream_fold_rows, sift_rs_preagg_stream_free, sift_rs_preagg_stream_new,
-    sift_rs_preagg_v2_cube_granule,
+    SiftRsPreaggImageCodesArgs, SiftRsPreaggStreamBeginGranuleArgs, SiftRsPreaggStreamEmitRunArgs,
+    SiftRsPreaggStreamFoldRowsArgs, SiftRsPreaggV2CubeGranuleArgs, sift_rs_preagg_image_codes,
+    sift_rs_preagg_image_finish_leaf, sift_rs_preagg_image_intern, sift_rs_preagg_images_free,
+    sift_rs_preagg_images_new, sift_rs_preagg_stream_begin_granule, sift_rs_preagg_stream_emit_run,
+    sift_rs_preagg_stream_end_granule, sift_rs_preagg_stream_fold_rows, sift_rs_preagg_stream_free,
+    sift_rs_preagg_stream_new, sift_rs_preagg_v2_cube_granule,
 };
 use super::super::plan::{SiftColIn, SiftPreaggPlan};
 use super::super::soa_pack::SiftPreaggSketchSpec;
-use super::delta_merge::{sift_preagg_merge_inputs, sift_preagg_section_open};
+use super::delta_merge::{
+    SiftPreaggMergeInputsArgs, sift_preagg_merge_inputs, sift_preagg_section_open,
+};
 use super::engine_v2::{
     CPreaggImage, CPreaggStream, MemoryContextReset, MemoryContextSwitchTo, PgMcxtCallback,
     StreamRunHdr, bms_is_member, bms_next_member, compute_plan_flags, register_reset_callback,
@@ -68,26 +71,43 @@ pub unsafe extern "C" fn sift_preagg_v2_begin(
         b
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftPreaggV2CubeGranuleArgs {
+    pub cd: *const SiftPreaggCubeDesc,
+    pub sketches: *const SiftPreaggSketchSpec,
+    pub cols: *const SiftColIn,
+    pub ncols: c_int,
+    pub nrows: c_int,
+    pub dicts: *const *const SiftDictEnc,
+    pub selected: *const bool,
+    pub plan: *const SiftPreaggPlan,
+    pub budget: *mut CPreaggBudget,
+    pub cells: *mut SiftPartBuf,
+    pub dist: *mut SiftPartBuf,
+    pub ncells: *mut u32,
+    pub cflags: *mut u8,
+}
 pub unsafe fn sift_preagg_v2_cube_granule(
-    cd: *const SiftPreaggCubeDesc,
-    sketches: *const SiftPreaggSketchSpec,
-    cols: *const SiftColIn,
-    ncols: c_int,
-    nrows: c_int,
-    dicts: *const *const SiftDictEnc,
-    selected: *const bool,
-    plan: *const SiftPreaggPlan,
-    budget: *mut CPreaggBudget,
-    cells: *mut SiftPartBuf,
-    dist: *mut SiftPartBuf,
-    ncells: *mut u32,
-    cflags: *mut u8,
+    SiftPreaggV2CubeGranuleArgs {
+        cd,
+        sketches,
+        cols,
+        ncols,
+        nrows,
+        dicts,
+        selected,
+        plan,
+        budget,
+        cells,
+        dist,
+        ncells,
+        cflags,
+    }: SiftPreaggV2CubeGranuleArgs,
 ) -> bool {
     let (mut probes, mut ok) = (0u64, false);
     unsafe {
         pg_global::result(|| {
-            sift_rs_preagg_v2_cube_granule(
+            sift_rs_preagg_v2_cube_granule(SiftRsPreaggV2CubeGranuleArgs {
                 cd,
                 sketches,
                 cols,
@@ -95,16 +115,16 @@ pub unsafe fn sift_preagg_v2_cube_granule(
                 nrows,
                 dicts,
                 selected,
-                &*plan,
+                plan: &*plan,
                 budget,
-                sift_nan_next.as_ptr(),
+                nan_next: sift_nan_next.as_ptr(),
                 cells,
                 dist,
-                ncells,
-                cflags,
-                &mut probes,
-                &mut ok,
-            )
+                ncells_out: ncells,
+                cflags_out: cflags,
+                probes_out: &mut probes,
+                ok_out: &mut ok,
+            })
         });
         #[cfg(feature = "testing")]
         {
@@ -196,17 +216,17 @@ unsafe fn stream_section(
         let mut max_groups = 0u64;
         (*b).member_rows = sr.member_rows;
         pg_global::result(|| {
-            sift_rs_preagg_stream_emit_run(
-                sr.rs.cast(),
-                sr.plan.ncubes,
-                sr.budget,
-                (*b).cells.as_mut_ptr(),
-                &raw mut (*b).dist,
-                ncells.as_mut_ptr(),
-                (*b).cube_flags.as_mut_ptr(),
-                sr.cube_elems.as_mut_ptr(),
+            sift_rs_preagg_stream_emit_run(SiftRsPreaggStreamEmitRunArgs {
+                handle: sr.rs.cast(),
+                ncubes: sr.plan.ncubes,
+                budget: sr.budget,
+                cells_bufs: (*b).cells.as_mut_ptr(),
+                dist_buf: &raw mut (*b).dist,
+                first_ncells_out: ncells.as_mut_ptr(),
+                cube_flags_out: (*b).cube_flags.as_mut_ptr(),
+                cube_elems_out: sr.cube_elems.as_mut_ptr(),
                 reset_after,
-            )
+            })
         });
         let nc = sr.plan.ncubes.max(0) as usize;
         for k in 0..nc {
@@ -277,36 +297,36 @@ pub(crate) unsafe fn sift_preagg_stream_add(
         sift_preagg_budget_add_granule(sr.budget.cast(), bytes, nrows, ncols);
         sr.dicts = dicts;
         pg_global::result(|| {
-            sift_rs_preagg_stream_begin_granule(
-                sr.rs.cast(),
+            sift_rs_preagg_stream_begin_granule(SiftRsPreaggStreamBeginGranuleArgs {
+                handle: sr.rs.cast(),
                 cols,
                 ncols,
                 nrows,
                 dicts,
                 selected,
-                &raw mut sr.member_rows,
-                &mut ok,
-            )
+                member_rows_out: &raw mut sr.member_rows,
+                ok_out: &mut ok,
+            })
         });
         while ok && row < nrows {
             let mut next_row = nrows;
             let (mut status, mut probes) = (0, 0u64);
             pg_global::result(|| {
-                sift_rs_preagg_stream_fold_rows(
-                    sr.rs.cast(),
+                sift_rs_preagg_stream_fold_rows(SiftRsPreaggStreamFoldRowsArgs {
+                    handle: sr.rs.cast(),
                     cols,
                     ncols,
-                    row,
+                    start_row: row,
                     nrows,
                     dicts,
                     selected,
                     cap,
-                    !sr.opener.is_null(),
-                    &raw mut sr.rows,
-                    &mut next_row,
-                    &mut status,
-                    &mut probes,
-                )
+                    can_spill: !sr.opener.is_null(),
+                    rows_out: &raw mut sr.rows,
+                    next_row_out: &mut next_row,
+                    status_out: &mut status,
+                    probes_out: &mut probes,
+                })
             });
             #[cfg(feature = "testing")]
             {
@@ -368,16 +388,16 @@ pub(crate) unsafe fn sift_preagg_stream_finish(
             ncols: sr.plan.ncols,
             nderived: 0,
         };
-        let merged = sift_preagg_merge_inputs(
-            stream_read_run,
-            s.cast(),
-            sr.nruns,
-            1,
-            sr.flags,
-            SIFT_PREAGG_PART as i32,
-            &dicts,
+        let merged = sift_preagg_merge_inputs(SiftPreaggMergeInputsArgs {
+            read: stream_read_run,
+            arg: s.cast(),
+            n: sr.nruns,
+            ng: 1,
+            flags: sr.flags,
+            granularity: SIFT_PREAGG_PART as i32,
+            dicts: &dicts,
             len,
-        );
+        });
         sift_spool_close(sr.runs);
         merged
     }
@@ -532,18 +552,18 @@ pub(crate) unsafe fn sift_preagg_image_codes(
             ptr::null_mut()
         };
         pg_global::result(|| {
-            sift_rs_preagg_image_codes(
-                rs.cast(),
+            sift_rs_preagg_image_codes(SiftRsPreaggImageCodesArgs {
+                handle: rs.cast(),
                 leaf,
-                &*col,
+                c: &*col,
                 nrows,
                 selected,
                 strip_header,
                 dict,
-                opt_slice_mut(codes, nrows.max(0) as usize),
-                prov,
-                &mut ok,
-            )
+                codes_out: opt_slice_mut(codes, nrows.max(0) as usize),
+                prov_out: prov,
+                ok_out: &mut ok,
+            })
         });
         if !images.is_null() {
             MemoryContextSwitchTo(old.cast());

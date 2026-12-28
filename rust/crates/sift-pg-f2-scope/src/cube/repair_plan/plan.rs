@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 unsafe fn sub_months_dsets_exact(
     months: &mut crate::f2::cube::abi::SiftScopeMonthTableC,
     gone: *const SiftDsetGoneC,
@@ -146,7 +147,7 @@ unsafe fn psub_find_or_load(
         if let Some(pos) = ctx.parts.iter().position(|e| e.part_id == pid) {
             return Ok(Some(&mut ctx.parts[pos]));
         }
-        let zero_st = core::mem::zeroed::<SiftKeySubStateC>();
+        let zero_st = <SiftKeySubStateC as FromZeros>::new_zeroed();
         let mut entry = PartSubEntry {
             part_id: pid,
             loaded: false,
@@ -167,16 +168,16 @@ unsafe fn psub_find_or_load(
         }
         for i in ctx.lo..ctx.hi {
             let (mut ep, mut cube_off, mut cube_len) = (0u64, 0u64, 0u32);
-            let st = sift_rs_f2a_v3_contrib_entry_at(
-                ctx.old,
-                ctx.is_v3,
-                ctx.dir_off,
-                i,
-                &mut ep,
-                &mut cube_off,
-                &mut cube_len,
+            let st = sift_rs_f2a_v3_contrib_entry_at(SiftRsF2aV3ContribEntryAtArgs {
+                m: ctx.old,
+                is_v3: ctx.is_v3,
+                dir_off: ctx.dir_off,
+                idx: i,
+                part_id: &mut ep,
+                cube_off: &mut cube_off,
+                cube_len: &mut cube_len,
                 err,
-            );
+            });
             st.into_result()?;
             if ep != pid {
                 continue;
@@ -216,19 +217,19 @@ unsafe fn psub_find_or_load(
                 entry.has_days = bhdr.days_len > 0;
             }
             let mut ok = false;
-            let st = sift_rs_f2a_pcontrib_fold_blob(
+            let st = sift_rs_f2a_pcontrib_fold_blob(SiftRsF2aPcontribFoldBlobArgs {
                 bytes,
-                cube_len,
-                ctx.shape,
-                ctx.has_time,
-                ctx.dual_excl,
-                &mut entry.st.all,
-                &mut entry.st.months,
-                &mut entry.st.days,
-                &mut entry.st.excl,
-                &mut ok,
+                len: cube_len,
+                shape: ctx.shape,
+                has_time: ctx.has_time,
+                dual_excl: ctx.dual_excl,
+                all: &mut entry.st.all,
+                months: &mut entry.st.months,
+                days: &mut entry.st.days,
+                excl: &mut entry.st.excl,
+                ok_out: &mut ok,
                 err,
-            );
+            });
             pfree(owned);
             if !st.is_ok() || !ok {
                 sift_scope_sub_state_free(&mut entry.st);
@@ -289,19 +290,21 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
             for i in 0..(ng as usize) {
                 let mut sok = false;
                 crate::check_status(sift_rs_f2a_scope_sub_gran_into(
-                    &mut e.st,
-                    &*grans.add(i),
-                    &mut e.loss_all,
-                    &mut e.time_all,
-                    &mut e.loss_mo,
-                    &mut e.time_mo,
-                    &mut e.loss_day,
-                    &mut e.time_day,
-                    &mut e.loss_ex,
-                    &mut e.time_ex,
-                    e.has_days,
-                    &mut sok,
-                    &mut *err,
+                    SiftRsF2aScopeSubGranIntoArgs {
+                        l2: &mut e.st,
+                        g: &*grans.add(i),
+                        loss_all: &mut e.loss_all,
+                        time_all: &mut e.time_all,
+                        loss_mo: &mut e.loss_mo,
+                        time_mo: &mut e.time_mo,
+                        loss_day: &mut e.loss_day,
+                        time_day: &mut e.time_day,
+                        loss_ex: &mut e.loss_ex,
+                        time_ex: &mut e.time_ex,
+                        sub_days: e.has_days,
+                        ok_out: &mut sok,
+                        err: &mut *err,
+                    },
                 ))?;
                 if !sok {
                     return Ok(false);
@@ -462,20 +465,20 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
             } else {
                 (ptr::null(), ptr::null(), ptr::null())
             };
-            let st = sift_rs_f2a_pcontrib_encode(
-                &st_ref.all,
-                if ctx.has_time {
+            let st = sift_rs_f2a_pcontrib_encode(SiftRsF2aPcontribEncodeArgs {
+                all: &st_ref.all,
+                months: if ctx.has_time {
                     &st_ref.months
                 } else {
                     ptr::null()
                 },
-                if has_days { &st_ref.days } else { ptr::null() },
-                ex_all,
-                ex_mo,
-                ex_day,
-                ptr::from_mut(&mut buf).cast::<c_void>(),
+                days: if has_days { &st_ref.days } else { ptr::null() },
+                excl_all: ex_all,
+                excl_months: ex_mo,
+                excl_days: ex_day,
+                out: ptr::from_mut(&mut buf).cast::<c_void>(),
                 err,
-            );
+            });
             if !st.is_ok() {
                 pfree(buf.data);
                 for pc in &patched_vec {

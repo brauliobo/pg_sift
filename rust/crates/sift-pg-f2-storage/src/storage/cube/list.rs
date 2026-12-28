@@ -144,16 +144,30 @@ pub unsafe fn sift_rs_slc_builder_invalidate(b: *mut c_void, group_idx: u8) {
         bld.invalidate(group_idx);
     }
 }
+#[derive(Debug)]
+pub struct SiftRsSlcBuilderAddArgs {
+    pub b: *mut c_void,
+    pub group_idx: u8,
+    pub scope_key: i64,
+    pub month: i32,
+    pub strs: *const *const c_char,
+    pub str_lens: *const u32,
+    pub str_nulls: *const bool,
+    pub vals: *const f64,
+    pub val_nulls: *const bool,
+}
 pub unsafe fn sift_rs_slc_builder_add(
-    b: *mut c_void,
-    group_idx: u8,
-    scope_key: i64,
-    month: i32,
-    strs: *const *const c_char,
-    str_lens: *const u32,
-    str_nulls: *const bool,
-    vals: *const f64,
-    val_nulls: *const bool,
+    SiftRsSlcBuilderAddArgs {
+        b,
+        group_idx,
+        scope_key,
+        month,
+        strs,
+        str_lens,
+        str_nulls,
+        vals,
+        val_nulls,
+    }: SiftRsSlcBuilderAddArgs,
 ) {
     unsafe {
         if b.is_null() {
@@ -230,15 +244,27 @@ unsafe fn export_opt_cube(
         export_vec_buf(buf, out_ptr, out_len, out_cap);
     }
 }
+pub(crate) struct SiftRsSlcMergeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) secs: *const *const u8,
+    pub(crate) lens: *const u64,
+    pub(crate) nsrc: u32,
+    pub(crate) wrote_out: &'a0 mut bool,
+    pub(crate) out_ptr: &'a1 mut *mut u8,
+    pub(crate) out_len: &'a2 mut usize,
+    pub(crate) out_cap: &'a3 mut usize,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_slc_merge(
-    secs: *const *const u8,
-    lens: *const u64,
-    nsrc: u32,
-    wrote_out: &mut bool,
-    out_ptr: &mut *mut u8,
-    out_len: &mut usize,
-    out_cap: &mut usize,
-    err: &mut SiftErrBuf,
+    SiftRsSlcMergeArgs {
+        secs,
+        lens,
+        nsrc,
+        wrote_out,
+        out_ptr,
+        out_len,
+        out_cap,
+        err,
+    }: SiftRsSlcMergeArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

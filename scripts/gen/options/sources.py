@@ -42,6 +42,7 @@ ARGS = {'Bool': ['name', 'short', 'long', 'var', 'default', 'ctx', 'flags'],
         'Real': ['name', 'short', 'long', 'var', 'default', 'lo', 'hi', 'ctx', 'flags'],
         'String': ['name', 'short', 'long', 'var', 'default', 'ctx', 'flags'],
         'Enum': ['name', 'short', 'long', 'var', 'default', 'members', 'ctx', 'flags']}
+RUST_FIELDS = {'default': 'boot', 'lo': 'min', 'hi': 'max'}
 RUST_GUC_ARGS = {
     'bool': ['name', 'short', 'long', 'var', 'default', 'ctx', 'check', 'assign'],
     'int': ['name', 'short', 'long', 'var', 'default', 'lo', 'hi', 'ctx', 'flags', 'check', 'assign'],
@@ -93,6 +94,15 @@ def rust_testing_lines(text):
         else:
             i += 1
     return out
+
+
+def named_args(args, order):
+    """The values of a call that packs its arguments in one struct literal, in the order a positional call lists them."""
+    m = re.fullmatch(r'\w+\s*\{(.*)\}', args[0].strip(), re.S) if len(args) == 1 else None
+    if not m:
+        return args
+    fields = dict(re.fullmatch(r'(\w+)\s*:\s*(.*)', a.strip(), re.S).groups() for a in split_args(m.group(1)) if a.strip())
+    return [fields[RUST_FIELDS.get(k, k)] for k in order if RUST_FIELDS.get(k, k) in fields]
 
 
 def collect(srcs):
@@ -204,6 +214,8 @@ def collect(srcs):
             line = text.count('\n', 0, start) + 1
             where = '%s:%d' % (path, line)
             a = split_args(text[op + 1:call_end(text, op)])
+            if what == 'rs_guc':
+                a = named_args(a, RUST_GUC_ARGS[t])
             is_rel = what in ('rel', 'rs_rel')
             if not is_rel and (not a or not a[0].startswith(('"', 'c"'))):
                 continue

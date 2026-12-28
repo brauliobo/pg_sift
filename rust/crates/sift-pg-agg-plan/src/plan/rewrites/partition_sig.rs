@@ -9,11 +9,11 @@ use crate::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABL
 use crate::plan::host::invoke;
 use crate::plan::host::rewrite as nodes;
 use core::ffi::{CStr, c_char, c_void};
-use core::mem::MaybeUninit;
 use core::slice;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 fn push_cstr(s: &mut Vec<u8>, p: *const c_char) {
     if p.is_null() {
         s.extend_from_slice(&(-1i32).to_le_bytes());
@@ -142,7 +142,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut c_void) -> Result<Vec<u8>, Si
             let ns = invoke::int_ptr(nscopes_fn, rel)? as i64 as i32;
             s.extend_from_slice(&ns.to_le_bytes());
             for ord in 0..ns {
-                let mut l: CSiftScopeLayout = MaybeUninit::zeroed().assume_init();
+                let mut l: CSiftScopeLayout = FromZeros::new_zeroed();
                 let hl = invoke::scope_layout(sc, rel, ord as u64, (&raw mut l).cast())? as u8;
                 s.push(hl);
                 if hl == 0 {

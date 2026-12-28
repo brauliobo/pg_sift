@@ -3,18 +3,21 @@ use super::bridge::{
     eval_entry_meets_keys, eval_part_meets_keys, eval_slab_wanted, granule_skipped, load_run_zones,
     morsel_next_impl, par_part_entry,
 };
-use super::{source_cmp_rows_rust, source_cover_rust, source_fill_col_rust, source_fill_mask_rust};
+use super::{
+    SourceFillColRustArgs, source_cmp_rows_rust, source_cover_rust, source_fill_col_rust,
+    source_fill_mask_rust,
+};
 use crate::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, mcxt_switch, set_inv_err, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset, sift_pg_scan_rel_meta, sift_pg_src_store_op,
+    CF2ScanRelMeta, SiftPgSrcStoreOpArgs, mcxt_switch, set_inv_err, sift_f2agg_mcxt_create,
+    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_scan_rel_meta, sift_pg_src_store_op,
 };
-use crate::source::datum_sink::sift_r3_rs_f2_index_datum;
+use crate::source::datum_sink::{SiftR3RsF2IndexDatumArgs, sift_r3_rs_f2_index_datum};
 use crate::source::table_arms::{
-    f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,
-    sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule, sift_r3_rs_f2agg_part_close,
-    sift_r3_rs_f2agg_part_meets_time, sift_r3_rs_f2agg_part_open, sift_r3_rs_f2agg_pending,
-    sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
+    SiftR3RsF2aggFetchArgs, SiftR3RsF2aggSlabArgs, f2agg_part_why, sift_r3_rs_f2agg_end,
+    sift_r3_rs_f2agg_entry_meets_time, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule,
+    sift_r3_rs_f2agg_part_close, sift_r3_rs_f2agg_part_meets_time, sift_r3_rs_f2agg_part_open,
+    sift_r3_rs_f2agg_pending, sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
 };
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
@@ -25,7 +28,10 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::compat::execution_kernels::win_partsort::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_f2_storage::storage::part::prune::sift_rs_f2_granule_spans;
+use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::part::prune::{
+    SiftRsF2GranuleSpansArgs, sift_rs_f2_granule_spans,
+};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 unsafe fn read_run_granule(
     s: &mut CF2Src,
@@ -63,17 +69,17 @@ unsafe fn run_next_granule(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) 
                 (*r).live = false;
                 return false;
             }
-            let _ = sift_r3_rs_f2agg_slab(
-                (*s).c.cast(),
-                (*r).e,
-                (*r).l0_head,
-                ptr::null(),
-                (*s).sorted,
-                (*s).leaves.as_ptr(),
-                (*s).nleaves,
-                ptr::addr_of_mut!((*r).cur),
-                &mut *err,
-            );
+            let _ = sift_r3_rs_f2agg_slab(SiftR3RsF2aggSlabArgs {
+                c: (*s).c.cast(),
+                e: (*r).e,
+                l0_head: (*r).l0_head,
+                px: ptr::null(),
+                sorted: (*s).sorted,
+                leaves: (*s).leaves.as_ptr(),
+                nleaves: (*s).nleaves,
+                out: ptr::addr_of_mut!((*r).cur),
+                err: &mut *err,
+            });
             mcxt_switch(old);
             (*r).live = !err_failed(err) && (*r).cur.n > 0;
             return (*r).live;
@@ -155,17 +161,17 @@ unsafe fn run_open(
             }
             if !err_failed(err) {
                 let mut nsp: c_int = 0;
-                let _ = sift_rs_f2_granule_spans(
-                    (*(*s).c).index,
-                    (*(*r).part).part.cast(),
-                    (*(*s).c).f.cast(),
-                    (*s).keys.as_ptr().cast(),
-                    (*s).keyplan.as_ptr().cast(),
-                    ptr::addr_of_mut!((*r).spans).cast(),
-                    owner,
-                    &mut nsp,
+                let _ = sift_rs_f2_granule_spans(SiftRsF2GranuleSpansArgs {
+                    rel: (*(*s).c).index,
+                    part: (*(*r).part).part.cast(),
+                    f: (*(*s).c).f.cast(),
+                    ks: (*s).keys.as_ptr().cast(),
+                    plan: (*s).keyplan.as_ptr().cast(),
+                    out: ptr::addr_of_mut!((*r).spans).cast(),
+                    cx: owner,
+                    n_out: &mut nsp,
                     err,
-                );
+                });
                 (*r).nspans = nsp;
             }
         }
@@ -229,7 +235,7 @@ unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
             }
             if slab_ok {
                 let r0 = &mut *(*s).runs.add((*s).nruns as usize);
-                *r0 = core::mem::zeroed();
+                *r0 = FromZeros::new_zeroed();
                 r0.e = e;
                 r0.px = px;
                 r0.l0_head = (*tv).l0_head;
@@ -252,7 +258,7 @@ unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 }
                 if pm && eval_part_meets_keys(s, dj.cast_const()) {
                     let rj = &mut *(*s).runs.add((*s).nruns as usize);
-                    *rj = core::mem::zeroed();
+                    *rj = FromZeros::new_zeroed();
                     rj.e = e;
                     rj.d = dj.cast_const();
                     rj.px = px;
@@ -313,18 +319,18 @@ pub(super) unsafe fn fill_rows(
                 for j in 0..(n as usize) {
                     let mut d = 0usize;
                     let mut ok = false;
-                    let _ = sift_r3_rs_f2_index_datum(
-                        defs.add((*s).leaf[i] as usize),
-                        ic.typid,
-                        (*s).typlen[i],
-                        (*s).typbyval[i],
-                        v,
-                        r0 + j as c_int,
-                        (*s).batch_cx,
-                        &mut d,
-                        &mut ok,
-                        &mut *err,
-                    );
+                    let _ = sift_r3_rs_f2_index_datum(SiftR3RsF2IndexDatumArgs {
+                        def: defs.add((*s).leaf[i] as usize),
+                        typid: ic.typid,
+                        typlen: (*s).typlen[i],
+                        typbyval: (*s).typbyval[i],
+                        head: v,
+                        r: r0 + j as i32,
+                        cx: (*s).batch_cx,
+                        d_out: &mut d,
+                        out: &mut ok,
+                        err: &mut *err,
+                    });
                     return_on_error!(err);
                     let idx = (k0 as usize) + j;
                     if ok {
@@ -334,18 +340,18 @@ pub(super) unsafe fn fill_rows(
                 }
                 continue;
             }
-            let scaled = source_fill_col_rust(
+            let scaled = source_fill_col_rust(SourceFillColRustArgs {
                 v,
                 r0,
                 n,
                 k0,
-                ic.r#type,
-                ic.typid == NUMERICOID,
-                (*s).data[i],
-                (*s).valid[i],
-                (*s).nan[i],
-                ptr::addr_of_mut!((*s).has_nan[i]),
-            );
+                ty: ic.r#type,
+                numeric: ic.typid == NUMERICOID,
+                data: (*s).data[i],
+                valid: (*s).valid[i],
+                nan: (*s).nan[i],
+                has_nan: ptr::addr_of_mut!((*s).has_nan[i]),
+            });
             if !scaled {
                 set_inv_err(
                     err,
@@ -458,9 +464,11 @@ pub(super) unsafe fn batch_finish(
             },
             0,
             0,
-            out.cast(),
-            (*s).mask.as_mut_ptr().cast(),
-            &mut *err,
+            SiftPgSrcStoreOpArgs {
+                sink: out.cast(),
+                sink_arg: (*s).mask.as_mut_ptr().cast(),
+                err: &mut *err,
+            },
         ) as usize as u16;
         return_on_error!(err, false);
         if left > 0 && (*s).batch_vet {
@@ -481,7 +489,7 @@ pub(super) unsafe fn batch_finish(
 }
 unsafe fn slice_granule(s: *mut CF2Src, r: &mut F2Run, err: *mut SiftErrBuf) -> c_int {
     unsafe {
-        let n = (VEC_LEN as c_int).min(r.cur.n - r.pos);
+        let n = (VEC_LEN as i32).min(r.cur.n - r.pos);
         batch_reset(s, err);
         return_on_error!(err, 0);
         (*s).batch_why = f2agg_part_why((*s).c.cast(), r.part.cast());
@@ -600,17 +608,17 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 let _ = sift_host_pg_mcxt_reset((*s).gran_cx, err);
                 let old = mcxt_switch((*s).gran_cx);
                 (*s).par_e = e;
-                let _ = sift_r3_rs_f2agg_slab(
-                    (*s).c.cast(),
-                    ptr::addr_of!((*s).par_e),
-                    pr.l0_head,
-                    (*s).par_px,
-                    false,
-                    (*s).leaves.as_ptr(),
-                    (*s).nleaves,
-                    ptr::addr_of_mut!((*r).cur),
-                    &mut *err,
-                );
+                let _ = sift_r3_rs_f2agg_slab(SiftR3RsF2aggSlabArgs {
+                    c: (*s).c.cast(),
+                    e: ptr::addr_of!((*s).par_e),
+                    l0_head: pr.l0_head,
+                    px: (*s).par_px,
+                    sorted: false,
+                    leaves: (*s).leaves.as_ptr(),
+                    nleaves: (*s).nleaves,
+                    out: ptr::addr_of_mut!((*r).cur),
+                    err: &mut *err,
+                });
                 mcxt_switch(old);
                 return_on_error!(err, false);
                 (*r).pos = 0;
@@ -733,7 +741,7 @@ unsafe fn merge_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
             for i in 0..((*s).nruns as usize) {
                 if run_live_row(s, (*s).runs.add(i), &mut *err) {
                     let nh = (*s).nheap as usize;
-                    *(*s).heap.add(nh) = i as c_int;
+                    *(*s).heap.add(nh) = i as i32;
                     (*s).nheap += 1;
                 } else {
                     return_on_error!(err, 0);
@@ -846,8 +854,16 @@ pub(super) unsafe extern "C" fn bridge_fetch_cb(
     unsafe {
         let s = base.cast::<CF2Src>();
         pg_global::call(|eb| {
-            let _ =
-                sift_r3_rs_f2agg_fetch((*s).c.cast(), tag, attnos, n, values, isnull, &mut ok, eb);
+            let _ = sift_r3_rs_f2agg_fetch(SiftR3RsF2aggFetchArgs {
+                c: (*s).c.cast(),
+                addr: tag,
+                attnos,
+                n,
+                values,
+                isnull,
+                out: &mut ok,
+                err: eb,
+            });
             err_status(eb)
         });
     }

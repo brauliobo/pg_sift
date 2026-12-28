@@ -1,6 +1,6 @@
 use core::slice;
 use sift_f2_agg::unnest::two_stream_exec::{
-    dict_resolve_todo, dict_scatter_keep, gather_dict_fixed, par_arm_cap,
+    DictResolveTodoArgs, dict_resolve_todo, dict_scatter_keep, gather_dict_fixed, par_arm_cap,
 };
 use sift_vec::VEC_WORDS;
 pub unsafe fn sift_rs_unnest_dict_scatter_keep(
@@ -28,15 +28,27 @@ pub unsafe fn sift_rs_unnest_dict_scatter_keep(
         dict_scatter_keep(cs, v0, dict_n, dk, elem_lo as usize, hi, bk);
     }
 }
+pub(crate) struct ResolveCodesArgs<'a0, 'a1> {
+    pub(crate) eidx: *const u32,
+    pub(crate) codes: *const u32,
+    pub(crate) valid0: *const u64,
+    pub(crate) codes_out: &'a0 mut [u32],
+    pub(crate) e0_valid: *mut u64,
+    pub(crate) seen: *mut u8,
+    pub(crate) todo: &'a1 mut [u32],
+    pub(crate) dict_n: u32,
+}
 pub(crate) unsafe fn resolve_codes(
-    eidx: *const u32,
-    codes: *const u32,
-    valid0: *const u64,
-    codes_out: &mut [u32],
-    e0_valid: *mut u64,
-    seen: *mut u8,
-    todo: &mut [u32],
-    dict_n: u32,
+    ResolveCodesArgs {
+        eidx,
+        codes,
+        valid0,
+        codes_out,
+        e0_valid,
+        seen,
+        todo,
+        dict_n,
+    }: ResolveCodesArgs<'_, '_>,
 ) -> (u32, bool) {
     unsafe {
         if eidx.is_null() || codes.is_null() || seen.is_null() {
@@ -57,16 +69,16 @@ pub(crate) unsafe fn resolve_codes(
             (!valid0.is_null()).then(|| slice::from_raw_parts(valid0, len.div_ceil(64))),
             slice::from_raw_parts_mut(seen, dict_n as usize + 1),
         );
-        let (count, all_valid) = dict_resolve_todo(
-            indices,
+        let (count, all_valid) = dict_resolve_todo(DictResolveTodoArgs {
+            eidx: indices,
             codes,
-            valid,
+            valid0: valid,
             dict_n,
             codes_out,
-            valid_out.map(|v| v.as_mut_slice()),
+            e0_valid: valid_out.map(|v| v.as_mut_slice()),
             seen,
             todo,
-        );
+        });
         (count as u32, all_valid)
     }
 }

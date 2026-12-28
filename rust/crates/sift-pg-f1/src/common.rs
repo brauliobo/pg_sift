@@ -46,7 +46,6 @@ pub fn corrupt_other_err(msg: impl Into<String>) -> SiftError {
 }
 
 #[cfg(feature = "host-pg")]
-#[allow(dead_code)]
 #[inline]
 pub fn corrupt_index_err(msg: impl Into<String>, detail: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg).with_detail(detail.into())
@@ -63,7 +62,6 @@ pub fn limit_err(
 }
 
 #[cfg(feature = "host-pg")]
-#[allow(dead_code)]
 #[inline]
 pub fn invalid_err(msg: impl Into<String>) -> SiftError {
     SiftError::invalid(msg)

@@ -1,15 +1,15 @@
 use crate::dict_api::{
     CSiftDict, CSiftDictIter, CSiftTermMatcher, DR_OPS, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY,
-    SQ_REGEX, SiftDictSampleFn, SiftDictSkipFn, SiftDictVisitFn, di_drop_void, dr_drop_void,
-    pg_dict_stat, rs_drop_handle_now, rs_register_drop_handle, sift_bm25_host_dict_sample_try,
-    sift_bm25_host_dict_skip_try, sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx,
-    tm_drop_void,
+    SQ_REGEX, SiftBm25HostDictSkipTryArgs, SiftBm25HostMatcherRawPfxArgs, SiftDictSampleFn,
+    SiftDictSkipFn, SiftDictVisitFn, di_drop_void, dr_drop_void, pg_dict_stat, rs_drop_handle_now,
+    rs_register_drop_handle, sift_bm25_host_dict_sample_try, sift_bm25_host_dict_skip_try,
+    sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx, tm_drop_void,
 };
 use crate::dict_driver::{
-    sift_rs_di_next, sift_rs_di_open, sift_rs_dr_fst_meta, sift_rs_dr_lookup, sift_rs_dr_open,
-    sift_rs_dr_samples, sift_rs_dr_set_fmt11, sift_rs_dr_track_slots, sift_rs_dr_visit_block,
-    sift_rs_tm_bounds, sift_rs_tm_field, sift_rs_tm_finish_skip, sift_rs_tm_new, sift_rs_tm_skips,
-    sift_rs_tm_strip,
+    SiftRsDiNextArgs, SiftRsDrOpenArgs, SiftRsDrVisitBlockArgs, sift_rs_di_next, sift_rs_di_open,
+    sift_rs_dr_fst_meta, sift_rs_dr_lookup, sift_rs_dr_open, sift_rs_dr_samples,
+    sift_rs_dr_set_fmt11, sift_rs_dr_track_slots, sift_rs_dr_visit_block, sift_rs_tm_bounds,
+    sift_rs_tm_field, sift_rs_tm_finish_skip, sift_rs_tm_new, sift_rs_tm_skips, sift_rs_tm_strip,
 };
 use crate::fst_api::{CSiftFstHeader, sift_fst_open_stream, sift_fst_scan_blocks};
 use crate::host::{host_alloc_typed, pg_mcxt_current, pg_pfree, rs_register_drop};
@@ -41,18 +41,20 @@ pub(crate) unsafe fn dict_open_status(
             let idx = &(*hdr).sections[SIFT_SEC_DICTIDX];
             let stream_end = u64::from((*sr).npages) * (SIFT_PAGE_PAYLOAD as u64);
             crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_dr_open(
-                sr.cast(),
-                &DR_OPS,
-                dict.off,
-                dict.len,
-                idx.off,
-                idx.len,
-                (*hdr).dictroot_off,
-                (*hdr).dictroot_n,
-                (*hdr).nterms,
-                fmt64,
-                stream_end,
-                &mut (*d).rs
+                SiftRsDrOpenArgs {
+                    ctx: sr.cast(),
+                    ops: &DR_OPS,
+                    dict_off: dict.off,
+                    dict_len: dict.len,
+                    idx_off: idx.off,
+                    idx_len: idx.len,
+                    root_off: (*hdr).dictroot_off,
+                    nroot: (*hdr).dictroot_n,
+                    nterms: (*hdr).nterms,
+                    fmt64,
+                    stream_end,
+                    out: &mut (*d).rs
+                }
             )));
             rs_register_drop(mcxt, (*d).rs.cast(), dr_drop_void);
             *out = d;
@@ -138,30 +140,43 @@ unsafe extern "C" fn di_skip_wrap_cb(
 ) -> SiftStatus {
     let sw = ctx.cast::<SkipWrap>();
     unsafe {
-        sift_bm25_host_dict_skip_try(
-            (*sw).cb,
-            (*sw).arg,
+        sift_bm25_host_dict_skip_try(SiftBm25HostDictSkipTryArgs {
+            cb: (*sw).cb,
+            arg: (*sw).arg,
             term,
             len,
             next,
             nextlen,
-            did_skip,
-            &mut *eb,
-        )
+            out: did_skip,
+            err: &mut *eb,
+        })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct DictIterNextSkippingStatusArgs<'a0> {
+    pub(crate) it: *mut CSiftDictIter,
+    pub(crate) hi: *const c_char,
+    pub(crate) hilen: c_int,
+    pub(crate) skip: SiftDictSkipFn,
+    pub(crate) arg: *mut c_void,
+    pub(crate) term: *mut *const c_char,
+    pub(crate) len: *mut c_int,
+    pub(crate) info: *mut SiftTermInfo,
+    pub(crate) has_out: *mut bool,
+    pub(crate) eb: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn dict_iter_next_skipping_status(
-    it: *mut CSiftDictIter,
-    hi: *const c_char,
-    hilen: c_int,
-    skip: SiftDictSkipFn,
-    arg: *mut c_void,
-    term: *mut *const c_char,
-    len: *mut c_int,
-    info: *mut SiftTermInfo,
-    has_out: *mut bool,
-    eb: &mut SiftErrBuf,
+    DictIterNextSkippingStatusArgs {
+        it,
+        hi,
+        hilen,
+        skip,
+        arg,
+        term,
+        len,
+        info,
+        has_out,
+        eb,
+    }: DictIterNextSkippingStatusArgs<'_>,
 ) -> SiftStatus {
     let mut sw = SkipWrap { cb: skip, arg };
     let skip_fn: Option<
@@ -177,37 +192,60 @@ pub(crate) unsafe fn dict_iter_next_skipping_status(
     > = skip.map(|_| di_skip_wrap_cb as _);
     unsafe {
         crate::guard::run_ffi(eb, || {
-            sift_rs_di_next(
-                (*it).rs,
-                (*(*it).d).rs,
-                (*(*it).d).sr.cast(),
-                &DR_OPS,
+            sift_rs_di_next(SiftRsDiNextArgs {
+                it: (*it).rs,
+                d: (*(*it).d).rs,
+                ctx: (*(*it).d).sr.cast(),
+                ops: &DR_OPS,
                 hi,
                 hilen,
-                skip_fn,
-                (&raw mut sw).cast(),
-                term,
-                len,
-                info,
+                skip_try: skip_fn,
+                skip_arg: (&raw mut sw).cast(),
+                term_out: term,
+                len_out: len,
+                info_out: info,
                 has_out,
-            )
+            })
         })
     }
 }
+pub(crate) struct SiftDictIterNextSkippingArgs {
+    pub(crate) it: *mut CSiftDictIter,
+    pub(crate) hi: *const c_char,
+    pub(crate) hilen: c_int,
+    pub(crate) skip: SiftDictSkipFn,
+    pub(crate) arg: *mut c_void,
+    pub(crate) term: *mut *const c_char,
+    pub(crate) len: *mut c_int,
+    pub(crate) info: *mut SiftTermInfo,
+}
 pub(crate) unsafe fn sift_dict_iter_next_skipping(
-    it: *mut CSiftDictIter,
-    hi: *const c_char,
-    hilen: c_int,
-    skip: SiftDictSkipFn,
-    arg: *mut c_void,
-    term: *mut *const c_char,
-    len: *mut c_int,
-    info: *mut SiftTermInfo,
+    SiftDictIterNextSkippingArgs {
+        it,
+        hi,
+        hilen,
+        skip,
+        arg,
+        term,
+        len,
+        info,
+    }: SiftDictIterNextSkippingArgs,
 ) -> bool {
     let mut has = false;
     unsafe {
         checked_call(|eb| {
-            dict_iter_next_skipping_status(it, hi, hilen, skip, arg, term, len, info, &mut has, eb)
+            dict_iter_next_skipping_status(DictIterNextSkippingStatusArgs {
+                it,
+                hi,
+                hilen,
+                skip,
+                arg,
+                term,
+                len,
+                info,
+                has_out: &mut has,
+                eb,
+            })
         })
     };
     has
@@ -219,18 +257,39 @@ pub unsafe fn sift_dict_iter_next(
     info: *mut SiftTermInfo,
 ) -> bool {
     unsafe {
-        sift_dict_iter_next_skipping(it, ptr::null(), 0, None, ptr::null_mut(), term, len, info)
+        sift_dict_iter_next_skipping(SiftDictIterNextSkippingArgs {
+            it,
+            hi: ptr::null(),
+            hilen: 0,
+            skip: None,
+            arg: ptr::null_mut(),
+            term,
+            len,
+            info,
+        })
     }
 }
+pub(crate) struct SiftDictScanSkippingArgs {
+    pub(crate) d: *mut CSiftDict,
+    pub(crate) lo: *const c_char,
+    pub(crate) lolen: c_int,
+    pub(crate) hi: *const c_char,
+    pub(crate) hilen: c_int,
+    pub(crate) skip: SiftDictSkipFn,
+    pub(crate) visit: SiftDictVisitFn,
+    pub(crate) arg: *mut c_void,
+}
 pub(crate) unsafe fn sift_dict_scan_skipping(
-    d: *mut CSiftDict,
-    lo: *const c_char,
-    lolen: c_int,
-    hi: *const c_char,
-    hilen: c_int,
-    skip: SiftDictSkipFn,
-    visit: SiftDictVisitFn,
-    arg: *mut c_void,
+    SiftDictScanSkippingArgs {
+        d,
+        lo,
+        lolen,
+        hi,
+        hilen,
+        skip,
+        visit,
+        arg,
+    }: SiftDictScanSkippingArgs,
 ) {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -243,18 +302,18 @@ pub(crate) unsafe fn sift_dict_scan_skipping(
         let mut loop_st;
         loop {
             let mut has = false;
-            loop_st = dict_iter_next_skipping_status(
+            loop_st = dict_iter_next_skipping_status(DictIterNextSkippingStatusArgs {
                 it,
                 hi,
                 hilen,
                 skip,
                 arg,
-                &mut term,
-                &mut len,
-                &raw mut info,
-                &mut has,
-                &mut eb,
-            );
+                term: &mut term,
+                len: &mut len,
+                info: &raw mut info,
+                has_out: &mut has,
+                eb: &mut eb,
+            });
             if loop_st != SiftStatus::Ok || !has {
                 break;
             }
@@ -286,7 +345,18 @@ pub unsafe extern "C" fn sift_dict_scan(
     visit: SiftDictVisitFn,
     arg: *mut c_void,
 ) {
-    unsafe { sift_dict_scan_skipping(d, lo, lolen, hi, hilen, None, visit, arg) };
+    unsafe {
+        sift_dict_scan_skipping(SiftDictScanSkippingArgs {
+            d,
+            lo,
+            lolen,
+            hi,
+            hilen,
+            skip: None,
+            visit,
+            arg,
+        })
+    };
 }
 struct SampleWrap {
     cb: SiftDictSampleFn,
@@ -340,19 +410,21 @@ pub(crate) unsafe fn matcher_create_status(
         let kind = (*leaf).kind;
         if kind == SQ_FUZZY || kind == SQ_REGEX {
             crate::try_status!(sift_bm25_host_matcher_raw_pfx(
-                kind,
-                (*leaf).text,
-                (*leaf).textlen,
-                (*leaf).re,
-                &mut raw_pfx,
-                &mut owned_pfx,
-                &mut raw_len,
-                eb,
+                SiftBm25HostMatcherRawPfxArgs {
+                    kind,
+                    text: (*leaf).text,
+                    textlen: (*leaf).textlen,
+                    re: (*leaf).re,
+                    out_ptr: &mut raw_pfx,
+                    out_owned: &mut owned_pfx,
+                    out_len: &mut raw_len,
+                    err: eb
+                }
             ));
         }
         let st2 = crate::guard::run_ffi(eb, || {
             sift_rs_tm_new(
-                kind as c_int,
+                kind as i32,
                 (*leaf).text,
                 (*leaf).textlen,
                 (*leaf).field,
@@ -470,17 +542,17 @@ unsafe extern "C" fn fst_visit_block_cb(arg: *mut c_void, block_id: u64) -> bool
     let ctx = arg.cast::<FstScanCtx>();
     let mut cont = true;
     unsafe {
-        let st = sift_rs_dr_visit_block(
-            (*(*ctx).d).rs,
-            (*(*ctx).d).sr.cast(),
-            &DR_OPS,
+        let st = sift_rs_dr_visit_block(SiftRsDrVisitBlockArgs {
+            d: (*(*ctx).d).rs,
+            ctx: (*(*ctx).d).sr.cast(),
+            ops: &DR_OPS,
             block_id,
-            Some(fst_match_cb),
-            Some(fst_visit_cb),
-            arg,
-            &mut cont,
-            &mut (*ctx).eb,
-        );
+            match_try: Some(fst_match_cb),
+            visit_try: Some(fst_visit_cb),
+            cb_arg: arg,
+            cont_out: &mut cont,
+            err: &mut (*ctx).eb,
+        });
         if st != SiftStatus::Ok {
             (*ctx).err_st = st;
             return false;
@@ -563,15 +635,15 @@ pub(crate) unsafe fn sift_dict_scan_matcher(
         } else {
             None
         };
-        sift_dict_scan_skipping(
+        sift_dict_scan_skipping(SiftDictScanSkippingArgs {
             d,
             lo,
             lolen,
             hi,
             hilen,
             skip,
-            Some(fallback_visit_cb),
-            (&raw mut fc).cast(),
-        );
+            visit: Some(fallback_visit_cb),
+            arg: (&raw mut fc).cast(),
+        });
     }
 }

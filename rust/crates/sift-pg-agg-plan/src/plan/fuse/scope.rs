@@ -11,8 +11,8 @@ pub use crate::plan::consts::{AGG_CMP_NE_LONG as AGG_CMP_NE, SIFT_SLDIM_DICT, SI
 pub use crate::plan::consts::{F_JSONB_ARRAY_LENGTH, INTEGER_BTREE_FAM_OID};
 use crate::plan::fuse::api::sift_agg_fuse_cursor_exec;
 use crate::plan::fuse::planner::{
-    SiftRsFuseArmDesc, sift_rs_fuse_arm_excluded, sift_rs_fuse_arms_may_fuse,
-    sift_rs_fuse_union_keys, sift_rs_fuse_union_time,
+    SiftRsFuseArmDesc, SiftRsFuseUnionKeysArgs, SiftRsFuseUnionTimeArgs, sift_rs_fuse_arm_excluded,
+    sift_rs_fuse_arms_may_fuse, sift_rs_fuse_union_keys, sift_rs_fuse_union_time,
 };
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_int, c_void};
@@ -72,23 +72,23 @@ pub fn fuse_union_keys_rs(a: &CSiftScanSpans, b: &CSiftScanSpans) -> Option<CSif
     }
     let mut on = 0u32;
     if !unsafe {
-        sift_rs_fuse_union_keys(
-            alo.as_ptr(),
-            ahi.as_ptr(),
-            an as u32,
-            blo.as_ptr(),
-            bhi.as_ptr(),
-            bn as u32,
-            SIFT_FUSE_MAX_SPANS as u32,
-            olo.as_mut_ptr(),
-            ohi.as_mut_ptr(),
-            &mut on,
-        )
+        sift_rs_fuse_union_keys(SiftRsFuseUnionKeysArgs {
+            a_lo: alo.as_ptr(),
+            a_hi: ahi.as_ptr(),
+            na: an as u32,
+            b_lo: blo.as_ptr(),
+            b_hi: bhi.as_ptr(),
+            nb: bn as u32,
+            max_spans: SIFT_FUSE_MAX_SPANS as u32,
+            out_lo: olo.as_mut_ptr(),
+            out_hi: ohi.as_mut_ptr(),
+            out_n: &mut on,
+        })
     } {
         return None;
     }
     let mut out = CSiftScanSpans {
-        n: on as c_int,
+        n: on as i32,
         _pad: 0,
         span: [sift_pg_agg_abi::fuse_scope::CSiftScanSpan::default(); SIFT_FUSE_MAX_SPANS],
     };
@@ -103,18 +103,18 @@ pub fn fuse_union_keys_rs(a: &CSiftScanSpans, b: &CSiftScanSpans) -> Option<CSif
 pub fn fuse_union_time_rs(a: &CSiftF2TimeWin, b: &CSiftF2TimeWin) -> Option<CSiftF2TimeWin> {
     let mut out = sift_pg_agg_abi::fuse_scope::CSiftF2TimeWin::default();
     if unsafe {
-        sift_rs_fuse_union_time(
-            a.use_col.as_ptr(),
-            a.lo.as_ptr(),
-            a.hi.as_ptr(),
-            b.use_col.as_ptr(),
-            b.lo.as_ptr(),
-            b.hi.as_ptr(),
-            SIFT_SCAN_TIME_COLS as u32,
-            out.use_col.as_mut_ptr(),
-            out.lo.as_mut_ptr(),
-            out.hi.as_mut_ptr(),
-        )
+        sift_rs_fuse_union_time(SiftRsFuseUnionTimeArgs {
+            a_use: a.use_col.as_ptr(),
+            a_lo: a.lo.as_ptr(),
+            a_hi: a.hi.as_ptr(),
+            b_use: b.use_col.as_ptr(),
+            b_lo: b.lo.as_ptr(),
+            b_hi: b.hi.as_ptr(),
+            ncols: SIFT_SCAN_TIME_COLS as u32,
+            out_use: out.use_col.as_mut_ptr(),
+            out_lo: out.lo.as_mut_ptr(),
+            out_hi: out.hi.as_mut_ptr(),
+        })
     } {
         Some(out)
     } else {
@@ -394,7 +394,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
             }
             let lead_has_marker = arm_has_marker(arm.cast()) != 0;
             for i in 0..nlist {
-                let b_ptr = list_nth(arms_list.cast(), i as c_int).cast::<CSiftAggFuseArm>();
+                let b_ptr = list_nth(arms_list.cast(), i as i32).cast::<CSiftAggFuseArm>();
                 if b_ptr == arm {
                     continue;
                 }
@@ -531,7 +531,7 @@ pub unsafe extern "C" fn sift_agg_fuse_keep(
             sift_host_free(c);
             false
         } else {
-            (*c).narms = n as c_int;
+            (*c).narms = n as i32;
             true
         }
     }

@@ -1,4 +1,4 @@
-use super::cells::{borrow_cell_span, span_unref, unpack_cells_into};
+use super::cells::{UnpackCellsIntoArgs, borrow_cell_span, span_unref, unpack_cells_into};
 use super::{
     PREAGG_SPAN_BYTES, SIFT_SEC_BLOCK_SIZE, empty_preagg_gran, ensure_granule_dir_impl,
     sift_f2c_current_mem_ctx, sift_r3_chunk_ctx,
@@ -10,7 +10,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::rollup::sift_preagg_rollup_fill;
-use crate::f2::storage::preagg::soa::sift_preagg_soa_try_skip;
+use crate::f2::storage::preagg::soa::{SiftPreaggSoaTrySkipArgs, sift_preagg_soa_try_skip};
 use crate::f2::storage::preagg::types::SiftPreaggReadSpec;
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggSpan, SIFT_PAG_WIRE_SOA, corrupt, gran_wire_range,
@@ -79,32 +79,32 @@ pub(super) fn gran_read_stored(
                 let plen = (wlen as usize).min(peek.len());
                 preagg_read_bytes(rel, pp, from, plen as u64, peek.as_mut_ptr())?;
                 let (mut need, mut pruned, mut exceeded) = (0u32, false, false);
-                let ok = sift_preagg_soa_try_skip(
+                let ok = sift_preagg_soa_try_skip(SiftPreaggSoaTrySkipArgs {
                     cd,
-                    peek.as_ptr(),
-                    plen,
+                    hdr_buf: peek.as_ptr(),
+                    hdr_len: plen,
                     wlen,
-                    spec.cast(),
-                    &mut need,
-                    &mut pruned,
-                    &mut exceeded,
-                );
+                    spec: spec.cast(),
+                    need_bytes_out: &mut need,
+                    pruned_all_out: &mut pruned,
+                    budget_exceeded_out: &mut exceeded,
+                });
                 if !ok {
                     return Err(corrupt("the cells of a granule"));
                 }
                 if need > 0 {
                     let mut dbuf = vec![0u8; need as usize];
                     preagg_read_bytes(rel, pp, from, u64::from(need), dbuf.as_mut_ptr())?;
-                    let ok2 = sift_preagg_soa_try_skip(
+                    let ok2 = sift_preagg_soa_try_skip(SiftPreaggSoaTrySkipArgs {
                         cd,
-                        dbuf.as_ptr(),
-                        dbuf.len(),
+                        hdr_buf: dbuf.as_ptr(),
+                        hdr_len: dbuf.len(),
                         wlen,
-                        spec.cast(),
-                        &mut need,
-                        &mut pruned,
-                        &mut exceeded,
-                    );
+                        spec: spec.cast(),
+                        need_bytes_out: &mut need,
+                        pruned_all_out: &mut pruned,
+                        budget_exceeded_out: &mut exceeded,
+                    });
                     if !ok2 {
                         return Err(corrupt("the cells of a granule"));
                     }
@@ -118,18 +118,18 @@ pub(super) fn gran_read_stored(
                     return Ok(());
                 }
                 if plen as u64 == wlen {
-                    if !unpack_cells_into(
+                    if !unpack_cells_into(UnpackCellsIntoArgs {
                         pp,
                         cd,
                         r,
                         layout,
                         byte_dir,
                         borrow,
-                        &peek[..plen],
-                        mlen as usize,
+                        raw: &peek[..plen],
+                        mlen: mlen as usize,
                         spec,
                         out,
-                    )? {
+                    })? {
                         return Err(corrupt("the cells of a granule"));
                     }
                     return Ok(());
@@ -139,18 +139,18 @@ pub(super) fn gran_read_stored(
         if wlen > PREAGG_SPAN_BYTES {
             let mut raw = vec![0u8; wlen as usize];
             preagg_read_bytes(rel, pp, from, wlen, raw.as_mut_ptr())?;
-            if !unpack_cells_into(
+            if !unpack_cells_into(UnpackCellsIntoArgs {
                 pp,
                 cd,
                 r,
                 layout,
                 byte_dir,
                 borrow,
-                &raw,
-                mlen as usize,
+                raw: &raw,
+                mlen: mlen as usize,
                 spec,
                 out,
-            )? {
+            })? {
                 return Err(corrupt("the cells of a granule"));
             }
             return Ok(());
@@ -210,18 +210,18 @@ pub(super) fn gran_read_stored(
                 .add(size_of::<CPreaggSpan>() + (from - r.from) as usize),
             wlen as usize,
         );
-        if !unpack_cells_into(
+        if !unpack_cells_into(UnpackCellsIntoArgs {
             pp,
             cd,
             r,
             layout,
             byte_dir,
             borrow,
-            raw_slice,
-            mlen as usize,
+            raw: raw_slice,
+            mlen: mlen as usize,
             spec,
             out,
-        )? {
+        })? {
             return Err(corrupt("the cells of a granule"));
         }
         Ok(())

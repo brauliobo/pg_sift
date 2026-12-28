@@ -1,15 +1,15 @@
 use super::F2ColCardStats;
 use super::card::{
-    CF2CardPart, CF2CardView, CSiftPlanSnapshot, CardPart, CardSample, SIFT_AGG_CARD_PARTS,
-    card_open_part, choose_parts,
+    CF2CardPart, CF2CardView, CSiftPlanSnapshot, CardPart, CardSample, ChoosePartsArgs,
+    SIFT_AGG_CARD_PARTS, card_open_part, choose_parts,
 };
 use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::consts::CARD_HIST_BUCKETS;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, ScanRelation, mcxt_cur, mcxt_switch, sift_f2e_pg_part_read_sec,
-    sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_pg_card_op,
-    sift_pg_scan_rel_meta,
+    CF2ScanRelMeta, ScanRelation, SiftPgCardOpArgs, mcxt_cur, mcxt_switch,
+    sift_f2e_pg_part_read_sec, sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete,
+    sift_pg_card_op, sift_pg_scan_rel_meta,
 };
 use crate::stats::card_shm::card_shm_update_col_impl;
 use crate::stats::colstat::CRelFileLocator;
@@ -36,12 +36,12 @@ use sift_pg_f2_storage::consts::SEC_ZONES;
 fn col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int {
     for leaf in 0..ncols {
         let pc = if p.phys.is_null() {
-            leaf as c_int
+            leaf as i32
         } else {
             c_int::from(unsafe { *p.phys.add(leaf) })
         };
         if pc == c_int::from(col) {
-            return leaf as c_int;
+            return leaf as i32;
         }
     }
     -1
@@ -81,9 +81,11 @@ pub(super) unsafe fn sample_unheld(
                 p.dir.add(s.g as usize).cast(),
                 s.g,
                 matched_cols.as_mut_ptr().cast(),
-                over.as_mut_ptr().cast(),
-                matched_cols.len() as c_int,
-                &mut *err,
+                SiftPgCardOpArgs {
+                    d0: over.as_mut_ptr().cast(),
+                    n: matched_cols.len() as i32,
+                    err: &mut *err,
+                },
             );
             return_on_error!(err);
             let scale = (p.rows as f64) / ((*p.d).nrows.max(1) as f64);
@@ -250,15 +252,27 @@ impl LeafFold {
         }
     }
 }
-unsafe fn fold_leaf(
+struct FoldLeafArgs<'a0, 'a1, 'a2> {
     index: *mut HostRel,
     locator: CRelFileLocator,
-    parts: &[CF2CardPart],
+    parts: &'a0 [CF2CardPart],
     leaf: usize,
     max_granules: usize,
-    lf: &mut LeafFold,
-    zf: &mut ZoneFold,
+    lf: &'a1 mut LeafFold,
+    zf: &'a2 mut ZoneFold,
     err: *mut SiftErrBuf,
+}
+unsafe fn fold_leaf(
+    FoldLeafArgs {
+        index,
+        locator,
+        parts,
+        leaf,
+        max_granules,
+        lf,
+        zf,
+        err,
+    }: FoldLeafArgs<'_, '_, '_>,
 ) {
     unsafe {
         let zsz = size_of::<SiftZone>() as u64;
@@ -266,7 +280,7 @@ unsafe fn fold_leaf(
             let part = card_open_part(index, locator, &pk.d, pk.part_id as u32, err);
             return_on_error!(err);
             let col = if pk.phys.is_null() {
-                leaf as c_int
+                leaf as i32
             } else {
                 c_int::from(*pk.phys.add(leaf))
             };
@@ -413,17 +427,17 @@ pub(super) unsafe fn count_and_choose_parts(
             total_parts += (*plan.partlists.add(i)).nparts as u32;
         }
         let mut read_rows = 0u64;
-        let nchosen = choose_parts(
-            rel,
+        let nchosen = choose_parts(ChoosePartsArgs {
+            index: rel,
             locator,
             store,
             plan,
-            chosen,
-            total_parts,
-            &mut read_rows,
-            need_stats,
+            out: chosen,
+            total: total_parts,
+            read_rows: &mut read_rows,
+            read_stats: need_stats,
             err,
-        );
+        });
         (total_parts, nchosen, read_rows)
     }
 }
@@ -441,9 +455,11 @@ unsafe fn hydrate_chosen(
             ptr::null_mut(),
             0,
             ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            &mut *err,
+            SiftPgCardOpArgs {
+                d0: ptr::null_mut(),
+                n: 0,
+                err: &mut *err,
+            },
         )
         .cast::<CSiftPlanSnapshot>();
         if err_failed(err) || plan_p.is_null() {
@@ -539,16 +555,16 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                     let _ = sift_pg_scan_rel_meta(rel.cast(), (*fv).is_table, &mut meta, eb);
                     if !err_failed(eb) {
                         let nch = (*fv).nchosen as usize;
-                        fold_leaf(
-                            rel.cast(),
-                            meta.locator,
-                            core::slice::from_raw_parts((*fv).chosen.as_ptr(), nch),
-                            col as usize,
-                            (*fv).granules as usize,
-                            &mut lf,
-                            &mut zf,
-                            eb,
-                        );
+                        fold_leaf(FoldLeafArgs {
+                            index: rel.cast(),
+                            locator: meta.locator,
+                            parts: core::slice::from_raw_parts((*fv).chosen.as_ptr(), nch),
+                            leaf: col as usize,
+                            max_granules: (*fv).granules as usize,
+                            lf: &mut lf,
+                            zf: &mut zf,
+                            err: eb,
+                        });
                     }
                     if !err_failed(eb) {
                         fill_leaf(cs, &lf, &zf, (*fv).all_parts, (*fv).live);

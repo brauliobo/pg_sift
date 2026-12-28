@@ -26,11 +26,11 @@ use crate::f2::storage::test_sql::host::{
     srf_begin, srf_put,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 const F2T_COLT_NUMERIC: u8 = 7;
 use crate::f2::storage::abi::consts::F2T_DV_MASK_WORDS;
 pub use crate::f2::storage::test_sql::core::CScopeRef;
@@ -138,23 +138,36 @@ fn fmt_f64_17g(v: f64) -> String {
     }
     format!("{v}")
 }
-fn leaves_of_granule(
+struct LeavesOfGranuleArgs<'a0, 'a1, 'a2> {
     rsi: *mut c_void,
     rel: *mut HostRel,
-    f: &CSiftF2Rel,
-    schema: &CF2tColSchema,
+    f: &'a0 CSiftF2Rel,
+    schema: &'a1 CF2tColSchema,
     p: *const crate::f2::storage::abi::structs::CSiftPart,
     g: u32,
     dv: *const CDv,
-    pend: &[u64],
+    pend: &'a2 [u64],
     snap: *mut sift_abi::HostSnap,
+}
+fn leaves_of_granule(
+    LeavesOfGranuleArgs {
+        rsi,
+        rel,
+        f,
+        schema,
+        p,
+        g,
+        dv,
+        pend,
+        snap,
+    }: LeavesOfGranuleArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let (_rec, gd, v) = open_part_granule_rs(rel, p, g)?;
         let mut eb = SiftErrBuf::default();
         let nr = gd.nrows as usize;
         let mut tid = vec![0u64; nr];
-        sift_rs_granule_tids_head(&v, nr as c_int, tid.as_mut_ptr())?;
+        sift_rs_granule_tids_head(&v, nr as i32, tid.as_mut_ptr())?;
         let mut mask = [0u64; F2T_DV_MASK_WORDS];
         let mut any_dv = false;
         if !dv.is_null() {
@@ -191,37 +204,30 @@ fn leaves_of_granule(
         let run = (|| -> Result<(), SiftError> {
             for c in 0..ncols {
                 let mut clen: c_int = 0;
-                sift_rs_granule_chunk_len(&v, c as c_int, &mut clen)?;
+                sift_rs_granule_chunk_len(&v, c as i32, &mut clen)?;
                 let cn = clen.max(0) as usize;
                 let mut iv = vec![0i64; cn.max(1)];
                 let mut fv = vec![0.0f64; cn.max(1)];
-                let mut sv: Vec<CStrCell> = vec![zeroed(); cn.max(1)];
+                let mut sv: Vec<CStrCell> = vec![FromZeros::new_zeroed(); cn.max(1)];
                 let mut isnull = vec![false; cn.max(1)];
                 let mut tags = vec![0u8; cn.max(1)];
                 let mut ntags = 0;
                 if kinds[c] == SIFT_CELL_INT as i32 {
-                    sift_rs_granule_ints(&v, c as c_int, iv.as_mut_ptr(), isnull.as_mut_ptr())?;
+                    sift_rs_granule_ints(&v, c as i32, iv.as_mut_ptr(), isnull.as_mut_ptr())?;
                 } else if kinds[c] == SIFT_CELL_F8 as i32 {
-                    sift_rs_granule_f8(&v, c as c_int, fv.as_mut_ptr(), isnull.as_mut_ptr())?;
+                    sift_rs_granule_f8(&v, c as i32, fv.as_mut_ptr(), isnull.as_mut_ptr())?;
                 } else {
-                    sift_rs_granule_strs_range(
-                        &v,
-                        c as c_int,
-                        0,
-                        cn as c_int,
-                        true,
-                        sv.as_mut_ptr(),
-                    )?;
+                    sift_rs_granule_strs_range(&v, c as i32, 0, cn as i32, true, sv.as_mut_ptr())?;
                     for k in 0..cn {
                         isnull[k] = sv[k].isnull;
                     }
                 }
-                sift_rs_granule_tags(&v, c as c_int, tags.as_mut_ptr(), &mut ntags)?;
+                sift_rs_granule_tags(&v, c as i32, tags.as_mut_ptr(), &mut ntags)?;
                 let def = &defs[c];
                 let label = col_def_label(def);
                 let has_path = col_def_has_path(def);
                 let is_num = def.r#type == F2T_COLT_NUMERIC;
-                let mut er: CExcReader = zeroed();
+                let mut er: CExcReader = FromZeros::new_zeroed();
                 let col_res = (|| -> Result<(), SiftError> {
                     let mut emit = |row: usize, elem: i32, k: usize| -> Result<(), SiftError> {
                         if dead[row] {
@@ -231,8 +237,8 @@ fn leaves_of_granule(
                         if tags[k] != 0 {
                             sift_rs_granule_exc_payload_in(
                                 &v,
-                                c as c_int,
-                                k as c_int,
+                                c as i32,
+                                k as i32,
                                 &mut er,
                                 &mut plen,
                                 &mut pay_ptr,
@@ -352,7 +358,17 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                     }
                     let ng = (*p).hdr.ngranules;
                     for g in 0..ng {
-                        leaves_of_granule(rsi, rel.raw(), f2rel, schema, p, g, dv, &pend, snap)?;
+                        leaves_of_granule(LeavesOfGranuleArgs {
+                            rsi,
+                            rel: rel.raw(),
+                            f: f2rel,
+                            schema,
+                            p,
+                            g,
+                            dv,
+                            pend: &pend,
+                            snap,
+                        })?;
                     }
                 }
             }
@@ -390,7 +406,7 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
                 for c in 0..ncols {
                     if parents[c] >= 0 && (c == 0 || parents[c - 1] != parents[c]) {
                         let col = i32::from(parents[c]);
-                        let mut lay: CArrayLayout = zeroed();
+                        let mut lay: CArrayLayout = FromZeros::new_zeroed();
                         let mut ok = false;
                         let mut clen: c_int = 0;
                         sift_r3_granule_array_layout_valid(
@@ -400,7 +416,7 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
                             ptr::null_mut(),
                             &mut ok,
                         )?;
-                        sift_rs_granule_chunk_len(&v, c as c_int, &mut clen)?;
+                        sift_rs_granule_chunk_len(&v, c as i32, &mut clen)?;
                         let v_nrows = u32::from((*v.hdr).nrows);
                         if !ok || lay.n_parents != v_nrows || lay.n_elems != clen as u32 {
                             return Err(crate::f2::storage::common::corrupt_err(format!(

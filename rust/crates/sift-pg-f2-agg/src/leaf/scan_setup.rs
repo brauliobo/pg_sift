@@ -19,6 +19,7 @@ use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::group_filter_derive::sift_agg_group_set_filter_all_true;
 use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
 use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred};
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftColSchema, CSiftF2Rel, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartTailView,
@@ -162,7 +163,7 @@ pub unsafe fn sift_f2as_pg_rowbuf_view(
     err: &mut SiftErrBuf,
 ) -> CColView {
     unsafe {
-        let mut out = core::mem::zeroed::<CColView>();
+        let mut out = <CColView as FromZeros>::new_zeroed();
         let mut r = SiftF2AsPgReq::sub(2)
             .i(1, lf)
             .ptrs((rb.cast_mut(), &raw mut out));
@@ -265,20 +266,36 @@ pub unsafe fn sift_f2as_pg_agg_scope_router(
 pub unsafe fn sift_f2as_pg_agg_star_joins_none(star: *const c_void) -> bool {
     unsafe { sift_agg_star_joins_none(star) }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2asPgAggPreaggSetupArgs<'a0, 'a1> {
+    pub s: *mut c_void,
+    pub rel: *mut HostRel,
+    pub snap: *mut HostSnap,
+    pub first: *const c_int,
+    pub star: *mut c_void,
+    pub cover: bool,
+    pub preds: *const CColPred,
+    pub npreds: c_int,
+    pub skip_io: *mut *const u64,
+    pub nskip_io: &'a0 mut c_int,
+    pub plan_out: *mut *const c_void,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_agg_preagg_setup(
-    s: *mut c_void,
-    rel: *mut HostRel,
-    snap: *mut HostSnap,
-    first: *const c_int,
-    star: *mut c_void,
-    cover: bool,
-    preds: *const CColPred,
-    npreds: c_int,
-    skip_io: *mut *const u64,
-    nskip_io: &mut c_int,
-    plan_out: *mut *const c_void,
-    err: &mut SiftErrBuf,
+    SiftF2asPgAggPreaggSetupArgs {
+        s,
+        rel,
+        snap,
+        first,
+        star,
+        cover,
+        preds,
+        npreds,
+        skip_io,
+        nskip_io,
+        plan_out,
+        err,
+    }: SiftF2asPgAggPreaggSetupArgs<'_, '_>,
 ) -> *mut c_void {
     unsafe {
         let scan = &*s.cast::<CAggScan>();
@@ -398,15 +415,28 @@ pub unsafe fn sift_f2as_pg_agg_fold_batch_begin(
         let _ = f2_op_err(11, &mut r, err);
     }
 }
+#[derive(Debug)]
+pub struct SiftF2asPgAggVetSliceArgs<'a0> {
+    pub s: *mut c_void,
+    pub part: *const CSiftPartDesc,
+    pub live: *const u64,
+    pub tid: *const u64,
+    pub why: c_int,
+    pub off: c_int,
+    pub n: c_int,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_agg_vet_slice(
-    s: *mut c_void,
-    part: *const CSiftPartDesc,
-    live: *const u64,
-    tid: *const u64,
-    why: c_int,
-    off: c_int,
-    n: c_int,
-    err: &mut SiftErrBuf,
+    SiftF2asPgAggVetSliceArgs {
+        s,
+        part,
+        live,
+        tid,
+        why,
+        off,
+        n,
+        err,
+    }: SiftF2asPgAggVetSliceArgs<'_>,
 ) -> u16 {
     let mut r = SiftF2AsPgReq::sub(7).i(1, why).i(2, off).i(3, n).ptrs((
         s,
@@ -435,15 +465,28 @@ pub unsafe fn sift_f2as_pg_agg_recheck_row(
         .u64v(0, tid);
     unsafe { sift_f2as_recheck(&mut r, err) == SiftStatus::Ok && r.b[0] }
 }
+#[derive(Debug)]
+pub struct SiftF2asPgAggFoldSliceArgs<'a0> {
+    pub s: *mut c_void,
+    pub views: *const c_void,
+    pub score: *const f32,
+    pub tid: *const u64,
+    pub pgen: u64,
+    pub off: c_int,
+    pub n: c_int,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_agg_fold_slice(
-    s: *mut c_void,
-    views: *const c_void,
-    score: *const f32,
-    tid: *const u64,
-    pgen: u64,
-    off: c_int,
-    n: c_int,
-    err: &mut SiftErrBuf,
+    SiftF2asPgAggFoldSliceArgs {
+        s,
+        views,
+        score,
+        tid,
+        pgen,
+        off,
+        n,
+        err,
+    }: SiftF2asPgAggFoldSliceArgs<'_>,
 ) {
     let mut r = SiftF2AsPgReq::sub(8)
         .i(1, off)
@@ -489,19 +532,34 @@ pub unsafe fn sift_f2as_pg_agg_arms_batch_ctrl(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2asPgAggArmsFillColArgs<'a0> {
+    pub s: *mut c_void,
+    pub i: c_int,
+    pub views: *const CColView,
+    pub tid: *const u64,
+    pub pgen: u64,
+    pub off: c_int,
+    pub n: c_int,
+    pub live: *const u64,
+    pub n_live: u16,
+    pub raises_io: *mut *mut *mut u64,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_agg_arms_fill_col(
-    s: *mut c_void,
-    i: c_int,
-    views: *const CColView,
-    tid: *const u64,
-    pgen: u64,
-    off: c_int,
-    n: c_int,
-    live: *const u64,
-    n_live: u16,
-    raises_io: *mut *mut *mut u64,
-    err: &mut SiftErrBuf,
+    SiftF2asPgAggArmsFillColArgs {
+        s,
+        i,
+        views,
+        tid,
+        pgen,
+        off,
+        n,
+        live,
+        n_live,
+        raises_io,
+        err,
+    }: SiftF2asPgAggArmsFillColArgs<'_>,
 ) {
     let mut r = SiftF2AsPgReq::sub(9)
         .ptrs((
@@ -559,22 +617,40 @@ pub unsafe fn sift_f2as_pg_agg_fuse_dispatch(
         .ptrs((cohort, arg, live.cast_mut()));
     let _ = unsafe { f2_op_err(12, &mut r, err) };
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2asPgAggArmsScanRunArgs<'a0> {
+    pub lead: *mut c_void,
+    pub cohort: *mut c_void,
+    pub heap: *mut HostRel,
+    pub index: *mut HostRel,
+    pub keys: *mut c_void,
+    pub nkeys: c_int,
+    pub snap: *mut HostSnap,
+    pub zones: *const CSiftColPrune,
+    pub nzones: c_int,
+    pub dict_leaves: *const bool,
+    pub leaves: *const c_int,
+    pub nleaves: c_int,
+    pub arms_ctx: *mut c_void,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
-    lead: *mut c_void,
-    cohort: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *mut c_void,
-    nkeys: c_int,
-    snap: *mut HostSnap,
-    zones: *const CSiftColPrune,
-    nzones: c_int,
-    dict_leaves: *const bool,
-    leaves: *const c_int,
-    nleaves: c_int,
-    arms_ctx: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftF2asPgAggArmsScanRunArgs {
+        lead,
+        cohort,
+        heap,
+        index,
+        keys,
+        nkeys,
+        snap,
+        zones,
+        nzones,
+        dict_leaves,
+        leaves,
+        nleaves,
+        arms_ctx,
+        err,
+    }: SiftF2asPgAggArmsScanRunArgs<'_>,
 ) {
     let agg_scan = lead.cast::<CAggScan>();
     let agg_fuse_cohort = cohort.cast::<CSiftAggFuseCohort>();
@@ -712,15 +788,28 @@ pub unsafe fn sift_f2as_pg_part_key_marks(
     let _ = unsafe { f2_op_err(5, &mut r, err) };
     r.p[3]
 }
+#[derive(Debug)]
+pub struct SiftF2asPgPointDirCandsArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub part: *const CSiftPart,
+    pub pd: *const c_void,
+    pub schema: *const CSiftColSchema,
+    pub preds: *const c_void,
+    pub npreds: c_int,
+    pub cands: *mut c_void,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_point_dir_cands(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    pd: *const c_void,
-    schema: *const CSiftColSchema,
-    preds: *const c_void,
-    npreds: c_int,
-    cands: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftF2asPgPointDirCandsArgs {
+        rel,
+        part,
+        pd,
+        schema,
+        preds,
+        npreds,
+        cands,
+        err,
+    }: SiftF2asPgPointDirCandsArgs<'_>,
 ) -> bool {
     let mut r = SiftF2AsPgReq::sub(5).i(1, npreds).ptrs((
         rel,

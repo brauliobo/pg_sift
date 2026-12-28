@@ -7,6 +7,7 @@ use crate::f2::preagg::pdl::preagg::{
 use crate::host::sift_part_read_section;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sift_part_write(
     rel: *mut sift_abi::HostRel,
@@ -22,6 +23,8 @@ use crate::f2::preagg::api::build_idx::sift_dicts_section;
 mod build;
 use super::super::contrib_cd::{
     SiftContribBucketC, SiftContribDiffPlanC, SiftPreaggContribChildC, SiftPreaggKeyBoundC,
+    SiftRsPreaggContribDiffChildrenArgs, SiftRsPreaggContribPlanBucketsArgs,
+    SiftRsPreaggContribPrevMatchesArgs, SiftRsPreaggContribSerializeArgs,
     sift_rs_preagg_contrib_budget_ok, sift_rs_preagg_contrib_children_hash,
     sift_rs_preagg_contrib_decode_children, sift_rs_preagg_contrib_diff_children,
     sift_rs_preagg_contrib_plan_buckets, sift_rs_preagg_contrib_prev_matches,
@@ -51,7 +54,7 @@ use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, Sif
 use crate::shared::{CPartIn, CPreaggGran, CPreaggPart, CSecInput};
 pub(crate) use build::*;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
 use sift_f2_derived::record::{
@@ -70,7 +73,7 @@ unsafe extern "C" {
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct ContribNodeRef {
+pub(crate) struct ContribNodeRef {
     rec: SiftDerivedRecord,
     src_gen_lo: u64,
     src_gen_hi: u64,
@@ -87,9 +90,10 @@ struct ContribDictInput {
     part: *const sift_pg_col::host::types::CSiftPart,
     codes: *mut *const u32,
 }
+sift_pg_base::from_zeros!(ContribDictInput);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-struct CContribSpecInfo {
+pub(crate) struct CContribSpecInfo {
     ncols: c_int,
     ncubes: c_int,
     cube0_nmeasures: c_int,
@@ -193,10 +197,8 @@ unsafe fn merge_contrib_parts(
 ) -> bool {
     unsafe {
         let ncols = si.ncols;
-        let mut inputs =
-            MaybeUninit::<[ContribDictInput; SIFT_CONTRIB_FANOUT + 1]>::zeroed().assume_init();
-        let mut parts =
-            MaybeUninit::<[CPreaggMergePart; SIFT_CONTRIB_FANOUT + 1]>::zeroed().assume_init();
+        let mut inputs = <[ContribDictInput; SIFT_CONTRIB_FANOUT + 1] as FromZeros>::new_zeroed();
+        let mut parts = <[CPreaggMergePart; SIFT_CONTRIB_FANOUT + 1] as FromZeros>::new_zeroed();
         let dicts = host_alloc_bytes(
             (ncols.max(1) as usize) * size_of::<*mut SiftDictEnc>(),
             true,
@@ -286,20 +288,35 @@ unsafe fn merge_contrib_parts(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct BuildContribNodeArgs<'a0> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) si: &'a0 CContribSpecInfo,
+    pub(crate) previous: *const SiftDerivedLedger,
+    pub(crate) build: *mut SiftDerivedBuildPrefix,
+    pub(crate) guard: *mut sift_abi::HostBuildGuard,
+    pub(crate) level: u32,
+    pub(crate) ordinal: u32,
+    pub(crate) is_root: bool,
+    pub(crate) children: *const ContribNodeRef,
+    pub(crate) nchildren: c_int,
+    pub(crate) prev_match: *const SiftDerivedRecord,
+    pub(crate) out_node: *mut ContribNodeRef,
+}
 unsafe fn build_contrib_node(
-    index: *mut sift_abi::HostRel,
-    si: &CContribSpecInfo,
-    previous: *const SiftDerivedLedger,
-    build: *mut SiftDerivedBuildPrefix,
-    guard: *mut sift_abi::HostBuildGuard,
-    level: u32,
-    ordinal: u32,
-    is_root: bool,
-    children: *const ContribNodeRef,
-    nchildren: c_int,
-    prev_match: *const SiftDerivedRecord,
-    out_node: *mut ContribNodeRef,
+    BuildContribNodeArgs {
+        index,
+        si,
+        previous,
+        build,
+        guard,
+        level,
+        ordinal,
+        is_root,
+        children,
+        nchildren,
+        prev_match,
+        out_node,
+    }: BuildContribNodeArgs<'_>,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MERGE_OPENED_PARTS);
     unsafe {
@@ -363,9 +380,10 @@ unsafe fn build_contrib_node(
             } else {
                 ptr::null_mut()
             };
-            let mut pchildren =
-                MaybeUninit::<[SiftPreaggContribChildC; SIFT_CONTRIB_FANOUT]>::zeroed()
-                    .assume_init();
+            let mut pchildren = core::mem::MaybeUninit::new(<[SiftPreaggContribChildC;
+                SIFT_CONTRIB_FANOUT] as FromZeros>::new_zeroed(
+            ))
+            .assume_init();
             let mut pn: c_int = 0;
             let mut dec_ok = false;
             if !raw.is_null() {
@@ -388,16 +406,16 @@ unsafe fn build_contrib_node(
                 }
                 let mut dp = SiftContribDiffPlanC::default();
                 pg_global::result(|| {
-                    sift_rs_preagg_contrib_diff_children(
-                        opt_slice(pids.as_ptr(), pn.max(0) as usize),
-                        opt_slice(pgens.as_ptr(), pn.max(0) as usize),
-                        pn,
-                        opt_slice(cur_ids.as_ptr(), nchildren.max(0) as usize),
-                        opt_slice(cur_gens.as_ptr(), nchildren.max(0) as usize),
-                        nchildren,
+                    sift_rs_preagg_contrib_diff_children(SiftRsPreaggContribDiffChildrenArgs {
+                        prior_ids: opt_slice(pids.as_ptr(), pn.max(0) as usize),
+                        prior_gens: opt_slice(pgens.as_ptr(), pn.max(0) as usize),
+                        nprior: pn,
+                        cur_ids: opt_slice(cur_ids.as_ptr(), nchildren.max(0) as usize),
+                        cur_gens: opt_slice(cur_gens.as_ptr(), nchildren.max(0) as usize),
+                        ncur: nchildren,
                         stream_caps,
-                        &mut dp,
-                    )
+                        out_plan: &mut dp,
+                    })
                 });
                 if dp.mode == 1 {
                     let mut mparts = [ptr::null::<c_void>(); SIFT_CONTRIB_FANOUT + 1];
@@ -531,8 +549,10 @@ unsafe fn build_contrib_node(
             }
         }
         if ok {
-            let mut cdesc = MaybeUninit::<[SiftPreaggContribChildC; SIFT_CONTRIB_FANOUT]>::zeroed()
-                .assume_init();
+            let mut cdesc = core::mem::MaybeUninit::new(<[SiftPreaggContribChildC;
+                SIFT_CONTRIB_FANOUT] as FromZeros>::new_zeroed(
+            ))
+            .assume_init();
             for (i, ch) in opt_slice(children, nch).iter().enumerate() {
                 cdesc[i] = SiftPreaggContribChildC {
                     logical_id: ch.rec.link.src_gen,
@@ -552,24 +572,24 @@ unsafe fn build_contrib_node(
             let mut key_hi = SiftPreaggKeyBoundC::default();
             let (mut contrib_data, mut contrib_len) = (ptr::null_mut(), 0u64);
             pg_global::result(|| {
-                sift_rs_preagg_contrib_serialize(
+                sift_rs_preagg_contrib_serialize(SiftRsPreaggContribSerializeArgs {
                     level,
                     logical_id,
-                    pgen,
-                    INVALID_BLOCK_NUMBER,
-                    0,
-                    si.ncubes as u32,
-                    si.cube0_nmeasures as u32,
+                    derived_gen: pgen,
+                    block_ref: INVALID_BLOCK_NUMBER,
+                    nbytes: 0,
+                    ncubes: si.ncubes as u32,
+                    nmeasures: si.cube0_nmeasures as u32,
                     cube_mask,
                     stream_caps,
-                    si.meas_flags,
-                    &key_lo,
-                    &key_hi,
-                    opt_slice(cdesc.as_ptr(), nchildren.max(0) as usize),
+                    meas_caps: si.meas_flags,
+                    key_lo: &key_lo,
+                    key_hi: &key_hi,
+                    children: opt_slice(cdesc.as_ptr(), nchildren.max(0) as usize),
                     nchildren,
-                    &mut contrib_data,
-                    &mut contrib_len,
-                )
+                    out_data: &mut contrib_data,
+                    out_len: &mut contrib_len,
+                })
             });
             sec[nsections as usize] = CSecInput {
                 tag: sift_f2_wire::tags::SiftSectionTag::SecPreaggContrib as u16,

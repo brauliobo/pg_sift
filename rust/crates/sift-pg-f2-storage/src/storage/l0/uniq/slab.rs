@@ -3,9 +3,10 @@ use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::l0::uniq::{
     CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData, CRelFileLocator, CUniqSlabKeyFn,
     INVALID_BLOCK_NUMBER, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIZEOF_PART_TAIL_VIEW,
-    SIZEOF_PARTITION_ENTRY, SIZEOF_PLAN_SNAPSHOT, pe_key_hi, pe_key_lo, pe_l0_slab_blk_mut,
-    pe_part_id, plan_npartitions, plan_partitions, plan_partitions_mut, plan_tails, plan_tails_mut,
-    sift_fmix64, sift_r3_uniq_cache_room, sift_r3_uniq_chain_stamp_try,
+    SIZEOF_PARTITION_ENTRY, SIZEOF_PLAN_SNAPSHOT, SiftR3UniqChainStampTryArgs,
+    SiftR3UniqFoldTidsTryArgs, SiftR3UniqRefreshBatchesTryArgs, pe_key_hi, pe_key_lo,
+    pe_l0_slab_blk_mut, pe_part_id, plan_npartitions, plan_partitions, plan_partitions_mut,
+    plan_tails, plan_tails_mut, sift_fmix64, sift_r3_uniq_cache_room, sift_r3_uniq_chain_stamp_try,
     sift_r3_uniq_first_reaching, sift_r3_uniq_fold_tids_try, sift_r3_uniq_manifest_overlaps,
     sift_r3_uniq_phase_visit, sift_r3_uniq_plan_hydrated_get_try, sift_r3_uniq_read_href_page_try,
     sift_r3_uniq_refresh_batches_try, sift_r3_uniq_rel_locator, sift_r3_uniq_slab_lru_enter_try,
@@ -282,23 +283,23 @@ fn filter_fold(
         }
         let mut dummy = false;
         let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_uniq_fold_tids_try(
+        let rc = sift_r3_uniq_fold_tids_try(SiftR3UniqFoldTidsTryArgs {
             heap,
             tids,
             n,
             key_fp,
             arg,
-            tab_put_fn,
-            f.cast(),
-            &mut dummy,
-            &mut eb,
-        );
+            put: tab_put_fn,
+            put_arg: f.cast(),
+            out: &mut dummy,
+            err: &mut eb,
+        });
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         Ok(())
     }
 }
-fn refresh_refs(
-    f: &mut SlabFilter,
+struct RefreshRefsArgs<'a0> {
+    f: &'a0 mut SlabFilter,
     s_idx: (bool, usize),
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -307,6 +308,19 @@ fn refresh_refs(
     reset_on_miss: bool,
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
+}
+fn refresh_refs(
+    RefreshRefsArgs {
+        f,
+        s_idx,
+        index,
+        heap,
+        tail,
+        stamp,
+        reset_on_miss,
+        key_fp,
+        arg,
+    }: RefreshRefsArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_r3_uniq_phase_visit(0);
@@ -378,7 +392,17 @@ fn refresh_refs(
         }
         if !matched && reset_on_miss && s_snap.stamped {
             filter_restart(f)?;
-            return refresh_refs(f, s_idx, index, heap, tail, stamp, false, key_fp, arg);
+            return refresh_refs(RefreshRefsArgs {
+                f,
+                s_idx,
+                index,
+                heap,
+                tail,
+                stamp,
+                reset_on_miss: false,
+                key_fp,
+                arg,
+            });
         }
         let s = shard_tail_mut(f, s_idx);
         s.blk = tail;
@@ -408,21 +432,21 @@ fn read_dir_chain_stamp(
     stamp: &mut CChainStamp,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_r3_uniq_chain_stamp_try(
+        sift_r3_uniq_chain_stamp_try(SiftR3UniqChainStampTryArgs {
             index,
             part_id,
-            blk,
+            tail: blk,
             href,
-            ptr::null_mut(),
+            rev: ptr::null_mut(),
             dir,
-            true,
-            sealed,
-            stamp,
-        )
+            want_dir: true,
+            dir_sealed: sealed,
+            out: stamp,
+        })
     }
 }
-fn refresh_shard(
-    f: &mut SlabFilter,
+struct RefreshShardArgs<'a0> {
+    f: &'a0 mut SlabFilter,
     s_idx: (bool, usize),
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -430,22 +454,34 @@ fn refresh_shard(
     reset_on_miss: bool,
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
+}
+fn refresh_shard(
+    RefreshShardArgs {
+        f,
+        s_idx,
+        index,
+        heap,
+        tail,
+        reset_on_miss,
+        key_fp,
+        arg,
+    }: RefreshShardArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut href = false;
         let mut rev = false;
         let mut stamp = CChainStamp::default();
-        sift_r3_uniq_chain_stamp_try(
+        sift_r3_uniq_chain_stamp_try(SiftR3UniqChainStampTryArgs {
             index,
-            f.part_id,
+            part_id: f.part_id,
             tail,
-            &mut href,
-            &mut rev,
-            ptr::null_mut(),
-            false,
-            ptr::null_mut(),
-            &mut stamp,
-        )?;
+            href: &mut href,
+            rev: &mut rev,
+            dir: ptr::null_mut(),
+            want_dir: false,
+            dir_sealed: ptr::null_mut(),
+            out: &mut stamp,
+        })?;
         let s_snap = if s_idx.0 {
             f.draining_shard[s_idx.1]
         } else {
@@ -458,7 +494,7 @@ fn refresh_shard(
             return Ok(());
         }
         if href {
-            refresh_refs(
+            refresh_refs(RefreshRefsArgs {
                 f,
                 s_idx,
                 index,
@@ -468,7 +504,7 @@ fn refresh_shard(
                 reset_on_miss,
                 key_fp,
                 arg,
-            )
+            })
         } else {
             let mut out_blk = s_snap.blk;
             let mut out_pgen = s_snap.page_gen;
@@ -479,28 +515,28 @@ fn refresh_shard(
             let mut skip = false;
             let mut tids = ptr::null_mut();
             let mut ntids = 0u32;
-            sift_r3_uniq_refresh_batches_try(
+            sift_r3_uniq_refresh_batches_try(SiftR3UniqRefreshBatchesTryArgs {
                 index,
-                heap,
-                f.part_id,
+                _heap: heap,
+                part_id: f.part_id,
                 tail,
                 rev,
-                s_snap.stamped,
-                s_snap.blk,
-                s_snap.page_gen,
-                s_snap.nrefs,
-                s_snap.page_used,
-                s_snap.stamp,
-                &mut out_blk,
-                &mut out_pgen,
-                &mut out_nrefs,
-                &mut out_pused,
-                &mut out_stamp,
-                &mut matched,
-                &mut skip,
-                &mut tids,
-                &mut ntids,
-            )?;
+                s_stamped: s_snap.stamped,
+                s_blk: s_snap.blk,
+                s_pgen: s_snap.page_gen,
+                s_nrefs: s_snap.nrefs,
+                s_pused: s_snap.page_used,
+                s_stamp: s_snap.stamp,
+                out_blk: &mut out_blk,
+                out_pgen: &mut out_pgen,
+                out_nrefs: &mut out_nrefs,
+                out_pused: &mut out_pused,
+                out_stamp: &mut out_stamp,
+                matched_out: &mut matched,
+                skip_out: &mut skip,
+                tids_out: &mut tids,
+                ntids_out: &mut ntids,
+            })?;
             if skip {
                 return Ok(());
             }
@@ -553,22 +589,31 @@ fn refresh_draining(
         &mut stamp,
     )?;
     if ddir.nshards == 0 {
-        refresh_shard(f, (true, 0), index, heap, draining_blk, false, key_fp, arg)?;
+        refresh_shard(RefreshShardArgs {
+            f,
+            s_idx: (true, 0),
+            index,
+            heap,
+            tail: draining_blk,
+            reset_on_miss: false,
+            key_fp,
+            arg,
+        })?;
     } else {
         for i in 0..ddir.nshards as usize {
             if f.full {
                 break;
             }
-            refresh_shard(
+            refresh_shard(RefreshShardArgs {
                 f,
-                (true, i),
+                s_idx: (true, i),
                 index,
                 heap,
-                ddir.slab_tail[i],
-                false,
+                tail: ddir.slab_tail[i],
+                reset_on_miss: false,
                 key_fp,
                 arg,
-            )?;
+            })?;
         }
     }
     if sealed {
@@ -603,7 +648,16 @@ fn filter_refresh(
         f.tail = tail;
         f.is_dir = false;
         f.stamped = true;
-        return refresh_shard(f, (false, 0), index, heap, tail, true, key_fp, arg);
+        return refresh_shard(RefreshShardArgs {
+            f,
+            s_idx: (false, 0),
+            index,
+            heap,
+            tail,
+            reset_on_miss: true,
+            key_fp,
+            arg,
+        });
     }
     let mut check_promoted_miss = false;
     if !f.stamped {
@@ -651,34 +705,48 @@ fn filter_refresh(
         if f.full {
             break;
         }
-        refresh_shard(
+        refresh_shard(RefreshShardArgs {
             f,
-            (false, i),
+            s_idx: (false, i),
             index,
             heap,
-            dir.slab_tail[i],
-            i == 0 && check_promoted_miss,
+            tail: dir.slab_tail[i],
+            reset_on_miss: i == 0 && check_promoted_miss,
             key_fp,
             arg,
-        )?;
+        })?;
     }
     Ok(())
 }
 pub(crate) unsafe fn sift_uniq_slab_forget(locator: *const CRelFileLocator) {
     unsafe { sift_r3_uniq_slab_lru_forget(locator) };
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3UniqSlabPruneArgs<'a0> {
+    pub index: *mut HostRel,
+    pub heap: *mut HostRel,
+    pub plan: *const c_void,
+    pub lo: *const u8,
+    pub hi: *const u8,
+    pub fp64: u64,
+    pub key_fp: CUniqSlabKeyFn,
+    pub arg: *mut c_void,
+    pub cx: *mut HostMemCtx,
+    pub out: &'a0 mut *const c_void,
+}
 pub unsafe fn sift_r3_uniq_slab_prune(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    mut plan: *const c_void,
-    lo: *const u8,
-    hi: *const u8,
-    fp64: u64,
-    key_fp: CUniqSlabKeyFn,
-    arg: *mut c_void,
-    cx: *mut HostMemCtx,
-    out: &mut *const c_void,
+    SiftR3UniqSlabPruneArgs {
+        index,
+        heap,
+        mut plan,
+        lo,
+        hi,
+        fp64,
+        key_fp,
+        arg,
+        cx,
+        out,
+    }: SiftR3UniqSlabPruneArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();

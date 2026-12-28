@@ -16,8 +16,8 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_agg_vexpr::explain::{
-    ExplainOp, build_lookup_reads_ops, explain_join_tag, format_grouping_sets_text,
-    format_rows_counted,
+    BuildLookupReadsOpsArgs, ExplainOp, build_lookup_reads_ops, explain_join_tag,
+    format_grouping_sets_text, format_rows_counted,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
@@ -468,16 +468,16 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
                     probes += wa.result;
                 }
             }
-            let ops = build_lookup_reads_ops(
+            let ops = build_lookup_reads_ops(BuildLookupReadsOpsArgs {
                 is_text,
                 verbose,
-                read as i64,
-                loaded as i64,
-                index_scans as i64,
-                rows_shared as i64,
+                read: read as i64,
+                loaded: loaded as i64,
+                index_scans: index_scans as i64,
+                rows_shared: rows_shared as i64,
                 first_rows,
-                probes as i64,
-            );
+                probes: probes as i64,
+            });
             emit_explain_ops(es, &ops)?;
         }
         Ok(())

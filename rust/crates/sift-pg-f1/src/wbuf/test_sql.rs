@@ -6,7 +6,8 @@ use crate::core::{SIFT_COL_DICT_MAX_ENTRY, SiftColBatchC};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::batches::{
-    sift_rs_cwbuf_batches, sift_rs_cwbuf_batches_keys, sift_rs_cwbuf_batches_shared,
+    SiftRsCwbufBatchesKeysArgs, SiftRsCwbufBatchesSharedArgs, sift_rs_cwbuf_batches,
+    sift_rs_cwbuf_batches_keys, sift_rs_cwbuf_batches_shared,
 };
 use crate::wbuf::core_wbuf::sift_rs_cwbuf_append;
 use crate::wbuf::lookup::{
@@ -19,7 +20,6 @@ use crate::wbuf::{
     SiftSegEntryC, block_sb, key_block,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
@@ -29,6 +29,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 const TEST_ROW_COLUMNS: usize = 10;
 const ID_BITS: u32 = 24;
 const ID_MASK: u64 = (1u64 << ID_BITS) - 1;
@@ -118,7 +119,7 @@ impl OwnedTestRow {
         }
         SiftColRowC {
             tid: self.tid,
-            ncols: TEST_ROW_COLUMNS as c_int,
+            ncols: TEST_ROW_COLUMNS as i32,
             val: self.val.as_mut_ptr(),
             elem: self.elem_ptrs.as_mut_ptr(),
         }
@@ -177,7 +178,7 @@ fn gen_int(st: &mut Prng) -> i64 {
 }
 fn gen_value(st: &mut Prng, def: &SiftColDef, strings: &mut Vec<Vec<u8>>, v: &mut SiftColValueC) {
     let r = st.range(0, 99);
-    *v = unsafe { MaybeUninit::zeroed().assume_init() };
+    *v = FromZeros::new_zeroed();
     if r < 10 {
         v.isnull = true;
         v.overflow = r < 2;
@@ -200,7 +201,7 @@ fn gen_value(st: &mut Prng, def: &SiftColDef, strings: &mut Vec<Vec<u8>>, v: &mu
 fn gen_row(sc: &SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
     unsafe {
         let mut st = Prng::seed(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(id));
-        let mut val: [SiftColValueC; TEST_ROW_COLUMNS] = MaybeUninit::zeroed().assume_init();
+        let mut val: [SiftColValueC; TEST_ROW_COLUMNS] = FromZeros::new_zeroed();
         let mut elems: [Vec<SiftColValueC>; TEST_ROW_COLUMNS] =
             core::array::from_fn(|_| Vec::new());
         let mut strings = Vec::new();
@@ -229,7 +230,7 @@ fn gen_row(sc: &SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
         };
         if !val[5].isnull {
             for c in 6..TEST_ROW_COLUMNS {
-                elems[c].resize(nitems, MaybeUninit::zeroed().assume_init());
+                elems[c].resize(nitems, FromZeros::new_zeroed());
                 for j in 0..nitems {
                     gen_value(&mut st, &cols[c], &mut strings, &mut elems[c][j]);
                 }
@@ -302,7 +303,7 @@ fn check_row(
         let tid_eq = got.tid.bi_hi == want.tid.bi_hi
             && got.tid.bi_lo == want.tid.bi_lo
             && got.tid.ip_posid == want.tid.ip_posid;
-        if got.ncols != TEST_ROW_COLUMNS as c_int || !tid_eq {
+        if got.ncols != TEST_ROW_COLUMNS as i32 || !tid_eq {
             return Err(differs("tid", id, 0, 0));
         }
         let cols = core::slice::from_raw_parts((*sc).cols, TEST_ROW_COLUMNS);
@@ -334,19 +335,32 @@ fn batch_dead(b: &SiftColBatchC, r: u32) -> bool {
 pub fn sift_rs_test_wbuf_set_small(small: bool) {
     SMALL_ROWS.store(small, Ordering::Relaxed);
 }
+#[derive(Debug)]
+pub struct SiftRsTestWbufAppendArgs {
+    pub index: *mut HostRel,
+    pub sc: *const SiftColSchema,
+    pub seed: u64,
+    pub first: i64,
+    pub n: i64,
+    pub busy: bool,
+    pub cbs: *const WbufTestCbs,
+    pub crossed_out: *mut i64,
+}
 pub unsafe fn sift_rs_test_wbuf_append(
-    index: *mut HostRel,
-    sc: *const SiftColSchema,
-    seed: u64,
-    first: i64,
-    n: i64,
-    busy: bool,
-    cbs: *const WbufTestCbs,
-    crossed_out: *mut i64,
+    SiftRsTestWbufAppendArgs {
+        index,
+        sc,
+        seed,
+        first,
+        n,
+        busy,
+        cbs,
+        crossed_out,
+    }: SiftRsTestWbufAppendArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let cb = &*cbs;
-        let mut hint: SiftCWbufHintC = MaybeUninit::zeroed().assume_init();
+        let mut hint: SiftCWbufHintC = FromZeros::new_zeroed();
         let mut crossed = 0i64;
         for id in first..(first + n) {
             let mut bufs: [c_int; 7] = [0; 7];
@@ -384,12 +398,12 @@ pub unsafe fn sift_rs_test_wbuf_special(
 ) -> Result<(), SiftError> {
     unsafe {
         let cb = &*cbs;
-        let mut hint: SiftCWbufHintC = MaybeUninit::zeroed().assume_init();
+        let mut hint: SiftCWbufHintC = FromZeros::new_zeroed();
         let mut full = false;
         if is_long {
             let mut owned = gen_row(&*(sc), 1, 1);
             let big = vec![0u8; 300_000];
-            owned.val[2] = MaybeUninit::zeroed().assume_init();
+            owned.val[2] = FromZeros::new_zeroed();
             owned.val[2].v = big.as_ptr() as usize;
             owned.val[2].len = 300_000;
             let row = owned.as_row();
@@ -410,15 +424,28 @@ pub unsafe fn sift_rs_test_wbuf_special(
         res
     }
 }
+#[derive(Debug)]
+pub struct SiftRsTestWbufRowsArgs {
+    pub rsinfo: *mut c_void,
+    pub index: *mut HostRel,
+    pub sc: *const SiftColSchema,
+    pub mcxt: *mut HostMemCtx,
+    pub segs: *const SiftSegEntryC,
+    pub nsegs: c_int,
+    pub seed: u64,
+    pub cbs: *const WbufTestCbs,
+}
 pub unsafe fn sift_rs_test_wbuf_rows(
-    rsinfo: *mut c_void,
-    index: *mut HostRel,
-    sc: *const SiftColSchema,
-    mcxt: *mut HostMemCtx,
-    segs: *const SiftSegEntryC,
-    nsegs: c_int,
-    seed: u64,
-    cbs: *const WbufTestCbs,
+    SiftRsTestWbufRowsArgs {
+        rsinfo,
+        index,
+        sc,
+        mcxt,
+        segs,
+        nsegs,
+        seed,
+        cbs,
+    }: SiftRsTestWbufRowsArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = cbs;
@@ -451,19 +478,34 @@ pub unsafe fn sift_rs_test_wbuf_rows(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsTestWbufBatchesArgs {
+    pub rsinfo: *mut c_void,
+    pub index: *mut HostRel,
+    pub sc: *const SiftColSchema,
+    pub mcxt: *mut HostMemCtx,
+    pub segs: *const SiftSegEntryC,
+    pub nsegs: c_int,
+    pub snap_ver: u32,
+    pub seed: u64,
+    pub shared: bool,
+    pub dirver: i64,
+    pub cbs: *const WbufTestCbs,
+}
 pub unsafe fn sift_rs_test_wbuf_batches(
-    rsinfo: *mut c_void,
-    index: *mut HostRel,
-    sc: *const SiftColSchema,
-    mcxt: *mut HostMemCtx,
-    segs: *const SiftSegEntryC,
-    nsegs: c_int,
-    snap_ver: u32,
-    seed: u64,
-    shared: bool,
-    dirver: i64,
-    cbs: *const WbufTestCbs,
+    SiftRsTestWbufBatchesArgs {
+        rsinfo,
+        index,
+        sc,
+        mcxt,
+        segs,
+        nsegs,
+        snap_ver,
+        seed,
+        shared,
+        dirver,
+        cbs,
+    }: SiftRsTestWbufBatchesArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = cbs;
@@ -475,17 +517,17 @@ pub unsafe fn sift_rs_test_wbuf_batches(
             let mut nb: c_int = 0;
             let mut bs = ptr::null_mut();
             if shared {
-                sift_rs_cwbuf_batches_shared(
+                sift_rs_cwbuf_batches_shared(SiftRsCwbufBatchesSharedArgs {
                     index,
-                    &*e,
-                    sc,
-                    ver,
+                    entry: &*e,
+                    schema: sc,
+                    dirver: ver,
                     mcxt,
-                    &mut nb,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut bs,
-                )?;
+                    n: &mut nb,
+                    tok: ptr::null_mut(),
+                    stamp: ptr::null_mut(),
+                    out: &mut bs,
+                })?;
             } else {
                 sift_rs_cwbuf_batches(index, e, sc, mcxt, &mut nb, ptr::null_mut(), &mut bs)?;
             }
@@ -534,21 +576,38 @@ pub unsafe fn sift_rs_test_wbuf_batches(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsTestWbufKeyedArgs {
+    pub rsinfo: *mut c_void,
+    pub index: *mut HostRel,
+    pub sc: *const SiftColSchema,
+    pub mcxt: *mut HostMemCtx,
+    pub segs: *const SiftSegEntryC,
+    pub nsegs: c_int,
+    pub snap_ver: u32,
+    pub seed: u64,
+    pub key_leaf: c_int,
+    pub any_range: bool,
+    pub lo: i64,
+    pub hi: i64,
+    pub cbs: *const WbufTestCbs,
+}
 pub unsafe fn sift_rs_test_wbuf_keyed(
-    rsinfo: *mut c_void,
-    index: *mut HostRel,
-    sc: *const SiftColSchema,
-    mcxt: *mut HostMemCtx,
-    segs: *const SiftSegEntryC,
-    nsegs: c_int,
-    snap_ver: u32,
-    seed: u64,
-    key_leaf: c_int,
-    any_range: bool,
-    lo: i64,
-    hi: i64,
-    cbs: *const WbufTestCbs,
+    SiftRsTestWbufKeyedArgs {
+        rsinfo,
+        index,
+        sc,
+        mcxt,
+        segs,
+        nsegs,
+        snap_ver,
+        seed,
+        key_leaf,
+        any_range,
+        lo,
+        hi,
+        cbs,
+    }: SiftRsTestWbufKeyedArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = cbs;
@@ -563,19 +622,19 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
             }
             let mut nb: c_int = 0;
             let (mut partial, mut bs) = (false, ptr::null_mut());
-            (sift_rs_cwbuf_batches_keys(
+            (sift_rs_cwbuf_batches_keys(SiftRsCwbufBatchesKeysArgs {
                 index,
-                &*e,
-                sc,
-                snap_ver,
-                if any_range { &keys } else { ptr::null() },
+                eref: &*e,
+                schema: sc,
+                dirver: snap_ver,
+                keys: if any_range { &keys } else { ptr::null() },
                 mcxt,
-                &mut nb,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut partial,
-                &mut bs,
-            ))?;
+                n: &mut nb,
+                tok: ptr::null_mut(),
+                stamp: ptr::null_mut(),
+                partial: &mut partial,
+                out: &mut bs,
+            }))?;
             let mut row = SiftColRowC::default();
             for &b in sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) {
                 let nrows = (*b).nrows;
@@ -604,16 +663,28 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsTestWbufInspectArgs {
+    pub rsinfo: *mut c_void,
+    pub index: *mut HostRel,
+    pub sc: *const SiftColSchema,
+    pub segs: *const SiftSegEntryC,
+    pub nsegs: c_int,
+    pub want_pages: bool,
+    pub cbs: *const WbufTestCbs,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_test_wbuf_inspect(
-    rsinfo: *mut c_void,
-    index: *mut HostRel,
-    sc: *const SiftColSchema,
-    segs: *const SiftSegEntryC,
-    nsegs: c_int,
-    want_pages: bool,
-    cbs: *const WbufTestCbs,
-    err: *mut SiftErrBuf,
+    SiftRsTestWbufInspectArgs {
+        rsinfo,
+        index,
+        sc,
+        segs,
+        nsegs,
+        want_pages,
+        cbs,
+        err,
+    }: SiftRsTestWbufInspectArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -678,7 +749,7 @@ pub unsafe fn sift_rs_test_wbuf_inspect(
                     let kd = host_out(0usize, |output, err| {
                         sift_cpg_cstr_to_text(
                             kname.as_ptr().cast::<c_char>(),
-                            kname.len() as c_int,
+                            kname.len() as i32,
                             output,
                             err,
                         )

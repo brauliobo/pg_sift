@@ -1,6 +1,6 @@
 use crate::leaf::aux::*;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 struct PthCollectCtx {
     allowed: Vec<String>,
     out: Vec<String>,
@@ -35,18 +35,21 @@ pub unsafe fn pth_table_paths_try(
         }
     }
     unsafe {
-        host_result!(sift_f2_pg_def_pth_op_try(
-            5,
-            rel,
-            pth_row_cb as *mut c_void,
-            ptr::from_mut(&mut ctx).cast(),
-            0,
-            prid as c_int,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut()
-        ))
+        sift_pg_base::guard::call_host(|__err| {
+            sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+                op: 5,
+                rel,
+                p0: pth_row_cb as *mut c_void,
+                p1: ptr::from_mut(&mut ctx).cast(),
+                a: 0,
+                b: prid as i32,
+                out0: ptr::null_mut(),
+                out1: ptr::null_mut(),
+                out_u64: ptr::null_mut(),
+                out_b: ptr::null_mut(),
+                err: __err,
+            })
+        })
     }?;
     if attno > 0 && !spec_of.is_null() && unsafe { *spec_of } != 0 {
         ctx.out.push(unsafe { cstr_str(spec_of) }.to_owned());
@@ -76,19 +79,19 @@ pub unsafe fn pth_option_val_try(
 ) -> Result<(), sift_host::SiftError> {
     let v: *const c_char =
         sift_pg_base::guard::host_out(ptr::null::<c_char>(), |output, eb| unsafe {
-            sift_f2_pg_def_pth_op_try(
-                6,
-                ptr::null_mut(),
-                (take_paths_opt_cb as *const c_void).cast_mut(),
-                ptr::from_mut(output).cast(),
-                prid as c_int,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                eb,
-            )
+            sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+                op: 6,
+                rel: ptr::null_mut(),
+                p0: (take_paths_opt_cb as *const c_void).cast_mut(),
+                p1: ptr::from_mut(output).cast(),
+                a: prid as i32,
+                b: 0,
+                out0: ptr::null_mut(),
+                out1: ptr::null_mut(),
+                out_u64: ptr::null_mut(),
+                out_b: ptr::null_mut(),
+                err: eb,
+            })
         })?;
     *ov = v;
     Ok(())
@@ -102,19 +105,19 @@ pub unsafe fn pth_leaf_count_try(
     let store = unsafe { &mut *store_p };
     let sh: *mut c_void =
         sift_pg_base::guard::host_out(ptr::null_mut::<c_void>(), |output, eb| unsafe {
-            sift_f2_pg_def_pth_op_try(
-                7,
+            sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+                op: 7,
                 rel,
-                store.cx.cast(),
-                paths.cast_mut().cast(),
-                1,
-                0,
-                ptr::from_mut(output).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                eb,
-            )
+                p0: store.cx.cast(),
+                p1: paths.cast_mut().cast(),
+                a: 1,
+                b: 0,
+                out0: ptr::from_mut(output).cast(),
+                out1: ptr::null_mut(),
+                out_u64: ptr::null_mut(),
+                out_b: ptr::null_mut(),
+                err: eb,
+            })
         })?;
     store.paths = sh;
     let mut n = 0;
@@ -139,18 +142,21 @@ pub unsafe fn pth_validate_spec_try(
         let mut sh: *mut c_void = ptr::null_mut();
         if !paths.is_null() {
             unsafe {
-                host_result!(sift_f2_pg_def_pth_op_try(
-                    7,
-                    rel,
-                    cx,
-                    paths.cast_mut().cast(),
-                    0,
-                    0,
-                    ptr::from_mut(&mut sh).cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut()
-                ))
+                sift_pg_base::guard::call_host(|__err| {
+                    sift_f2_pg_def_pth_op_try(SiftF2PgDefPthOpTryArgs {
+                        op: 7,
+                        rel,
+                        p0: cx,
+                        p1: paths.cast_mut().cast(),
+                        a: 0,
+                        b: 0,
+                        out0: ptr::from_mut(&mut sh).cast(),
+                        out1: ptr::null_mut(),
+                        out_u64: ptr::null_mut(),
+                        out_b: ptr::null_mut(),
+                        err: __err,
+                    })
+                })
             }?;
         }
         let natts = rel_natts(rel)?;
@@ -168,7 +174,7 @@ pub unsafe fn pth_validate_spec_try(
             if k > 0 {
                 let mut metas = Vec::with_capacity(k as usize);
                 for i in 0..k {
-                    let mut d: sift_abi::ffi::CSiftColDef = unsafe { zeroed() };
+                    let mut d: sift_abi::ffi::CSiftColDef = FromZeros::new_zeroed();
                     unsafe { sift_col_shred_leaf(sh, a, i, ptr::from_mut(&mut d).cast()) };
                     metas.push(CR3PathDefMeta {
                         path: d.path,
@@ -315,7 +321,7 @@ pub unsafe fn pth_ready_try(
                     if !map_raw.is_null() {
                         let m = &*map_raw.cast::<CSiftF2ColMap>();
                         for c in 0..store.ncols.max(0) as usize {
-                            if *m.phys_col.add(c) < 0 && leaf_is_path(store, c as c_int) {
+                            if *m.phys_col.add(c) < 0 && leaf_is_path(store, c as i32) {
                                 ready = false;
                                 break;
                             }

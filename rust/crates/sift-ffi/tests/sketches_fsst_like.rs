@@ -1,9 +1,8 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{
@@ -103,7 +102,7 @@ pub unsafe extern "C" fn sift_host_free(ptr_arg: *mut c_void) {
 
 fn init_cpu_auto() -> SiftRsCpu {
     let cpu = sift_simd::detect_cpu();
-    let mut eb = SiftErrBuf::zeroed();
+    let mut eb = SiftErrBuf::default();
     // SAFETY: valid stack `cpu` and `eb`.
     let st = unsafe { sift_rs_init(&cpu, &mut eb) };
     assert_eq!(st, SiftStatus::Ok);
@@ -388,30 +387,30 @@ fn fsst_ffi_train_encode_table_and_decode_roundtrip() {
     let ptrs: Vec<*const c_char> = raw.iter().map(|s| s.as_ptr().cast()).collect();
     let lens: Vec<u32> = raw.iter().map(|s| s.len() as u32).collect();
 
-    let mut tbl = MaybeUninit::<SiftFsst>::zeroed();
-    let mut tbl2 = MaybeUninit::<SiftFsst>::zeroed();
+    let mut tbl: SiftFsst = FromZeros::new_zeroed();
+    let mut tbl2: SiftFsst = FromZeros::new_zeroed();
     let mut permille = 0u32;
     // SAFETY: valid pointers and sizes for FSST train/encode/table/decode.
     unsafe {
         sift_fsst_train(
-            tbl.as_mut_ptr(),
+            &raw mut tbl,
             ptrs.as_ptr(),
             lens.as_ptr(),
             raw.len() as u32,
             &mut permille,
         );
         assert!(permille < 1000);
-        let t = tbl.assume_init_ref();
+        let t = &tbl;
         assert!(t.nsym > 0);
 
         let mut tbuf = [0u8; 2304];
         let tlen = sift_fsst_encode_table(t, tbuf.as_mut_ptr(), tbuf.len() as u32);
         assert!(tlen > 0 && tlen.is_multiple_of(8));
         assert_eq!(
-            sift_fsst_read_table(tbl2.as_mut_ptr(), tbuf.as_ptr(), tlen),
+            sift_fsst_read_table(&raw mut tbl2, tbuf.as_ptr(), tlen),
             tlen
         );
-        let t2 = tbl2.assume_init_ref();
+        let t2 = &tbl2;
         assert_eq!(t2.nsym, t.nsym);
 
         let mut enc = Vec::new();
@@ -569,8 +568,8 @@ fn check_bm25_kernel_table(k: &SiftKernels) {
         assert_eq!((k.and_count)(&ga, &gb), 8);
 
         let mut out_buf = [0u8; 256 * 64];
-        let mut go = MaybeUninit::<SiftGrp>::zeroed();
-        (k.and2)(&ga, &gb, ptr::null(), go.as_mut_ptr(), out_buf.as_mut_ptr());
+        let mut go: SiftGrp = FromZeros::new_zeroed();
+        (k.and2)(&ga, &gb, ptr::null(), &raw mut go, out_buf.as_mut_ptr());
         let go = go.assume_init();
         assert_eq!(go.pages[0], 0b10101);
         assert_eq!((k.count_mask)(&go, ptr::null()), 8);

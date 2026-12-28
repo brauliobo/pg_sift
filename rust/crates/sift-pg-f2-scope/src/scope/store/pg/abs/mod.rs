@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub mod rowbuf;
 pub mod skip;
 pub(crate) use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
@@ -77,7 +78,7 @@ pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            let mut hc: CXidHorizonCache = core::mem::zeroed();
+            let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
             crate::host::sift_xid_horizon_init(
                 &mut hc,
                 sift_pg_core::sys::common::CFullTransactionId { value: hz_u64 },
@@ -213,20 +214,32 @@ pub(crate) unsafe fn sift_pg_gran_counted_check(
     *ok_out = ok && k == nc;
     SiftStatus::Ok
 }
+pub(crate) struct SiftPgDeltasUnreadPartArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) e: *const CSiftPartitionEntry,
+    pub(crate) ver: u64,
+    pub(crate) seen_u64: u64,
+    pub(crate) hz_u64: u64,
+    pub(crate) bloom: u64,
+    pub(crate) unread_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_deltas_unread_part(
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    ver: u64,
-    seen_u64: u64,
-    hz_u64: u64,
-    bloom: u64,
-    unread_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgDeltasUnreadPartArgs {
+        rel,
+        e,
+        ver,
+        seen_u64,
+        hz_u64,
+        bloom,
+        unread_out,
+        err,
+    }: SiftPgDeltasUnreadPartArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *unread_out = false;
         sift_f2s_phase_visit(117);
-        let mut tv: CSiftPartTailView = core::mem::zeroed();
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         let st = host_try_copy(err, || {
             crate::host::sift_part_tail_read(rel, e.cast(), &raw mut tv);
         });
@@ -286,25 +299,37 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftPgCdSettledPartMapArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) pe: *const CSiftPartitionEntry,
+    pub(crate) mr_ver: u64,
+    pub(crate) part_gen: u64,
+    pub(crate) ng: u32,
+    pub(crate) hz_u64: u64,
+    pub(crate) map_out: &'a0 mut *mut c_void,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_cd_settled_part_map(
-    rel: *mut HostRel,
-    pe: *const CSiftPartitionEntry,
-    mr_ver: u64,
-    part_gen: u64,
-    ng: u32,
-    hz_u64: u64,
-    map_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftPgCdSettledPartMapArgs {
+        rel,
+        pe,
+        mr_ver,
+        part_gen,
+        ng,
+        hz_u64,
+        map_out,
+        err,
+    }: SiftPgCdSettledPartMapArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         *map_out = ptr::null_mut();
-        let mut tv: CSiftPartTailView = core::mem::zeroed();
-        let mut chain: crate::shared::CSiftColDeltaChain = core::mem::zeroed();
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
+        let mut chain: crate::shared::CSiftColDeltaChain = FromZeros::new_zeroed();
         let mut read_ok = false;
         let st = host_try_copy(err, || {
             crate::host::sift_part_tail_read(rel, pe.cast(), &raw mut tv);
             if tv.has_col_delta {
-                let mut prune: crate::shared::CSiftColDeltaPrune = core::mem::zeroed();
+                let mut prune: crate::shared::CSiftColDeltaPrune = FromZeros::new_zeroed();
                 prune.part_gen = part_gen;
                 read_ok = crate::host::sift_col_delta_read_captured_chain(
                     rel.cast(),
@@ -424,7 +449,7 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
         if st != SiftStatus::Ok || va_i1 != 0 {
             return st;
         }
-        let mut ch: crate::scope::store::twohop_rt::CConnKeysFull = core::mem::zeroed();
+        let mut ch: crate::scope::store::twohop_rt::CConnKeysFull = FromZeros::new_zeroed();
         let mut ca_i1: i64 = 0; // SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS
         let st2 = crate::scope::store::pg::storage::sift_f2s_pg_scope_changed(
             i64::from(ord),

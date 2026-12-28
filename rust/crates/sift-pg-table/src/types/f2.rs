@@ -55,6 +55,8 @@ pub struct CSiftPredSet {
     pub iin: *mut crate::types::SiftIinSet,
     pub needle: crate::types::CSiftLikeNeedle,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftPredSet);
 
 #[cfg(feature = "host-pg")]
 /// Opaque C struct `SiftIinSet` (`src/col/f2/pred/ffi.h`).

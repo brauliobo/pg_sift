@@ -95,6 +95,7 @@ pub struct CRusage {
     pub ru_maxrss: c_long,
     pub _rest: [c_long; 13],
 }
+crate::from_zeros!(CRusage);
 /// C-ABI mirror of glibc `struct mallinfo2`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

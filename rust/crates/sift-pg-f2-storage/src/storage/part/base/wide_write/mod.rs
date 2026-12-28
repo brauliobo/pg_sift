@@ -1,5 +1,5 @@
 mod emit;
-pub(crate) use self::emit::wide_write_impl;
+pub(crate) use self::emit::{WideWriteImplArgs, wide_write_impl};
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -382,7 +382,7 @@ fn insert_wide_sec(
             };
         }
         *inline_bytes += maxalign_u64(msz as u64) as u32;
-        *nsec = (n + 1) as c_int;
+        *nsec = (n + 1) as i32;
     }
 }
 pub unsafe fn sift_wide_should_write(
@@ -402,9 +402,9 @@ pub unsafe fn sift_wide_should_write(
         return false;
     }
     let min_cols =
-        unsafe { crate::c::sift_host_limit_get(c"wide_part_min_cols".as_ptr(), 32) } as c_int;
+        unsafe { crate::c::sift_host_limit_get(c"wide_part_min_cols".as_ptr(), 32) } as i32;
     if (pin.fmt21_flags & SIFT_PART_F21_WIDE) == 0
-        && (pin.level < 1 || (pin.ncols as c_int) < min_cols)
+        && (pin.level < 1 || (pin.ncols as i32) < min_cols)
     {
         return false;
     }

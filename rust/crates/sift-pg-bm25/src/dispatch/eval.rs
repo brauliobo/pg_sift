@@ -34,7 +34,7 @@ pub(crate) unsafe fn eval_mtab_count(mtab: *mut c_void) -> c_int {
     if mtab.is_null() {
         return 0;
     }
-    unsafe { (*mtab.cast::<RsWbufMtab>()).map.len() as c_int }
+    unsafe { (*mtab.cast::<RsWbufMtab>()).map.len() as i32 }
 }
 pub(crate) unsafe fn eval_mtab_inc(
     mtab_slot: *mut *mut c_void,
@@ -90,7 +90,7 @@ pub(crate) unsafe fn eval_mtab_dump(
             *out.add(n) = **ent;
             n += 1;
         }
-        n as c_int
+        n as i32
     }
 }
 /* ---- Eval knobs, dir, state open, prefetch, list, vis, callbacks ---- */
@@ -100,15 +100,15 @@ pub(crate) fn eval_prefix_budget() -> u64 {
 }
 #[inline]
 pub(crate) fn eval_max_expansions() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i1 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i1 as i32
 }
 #[inline]
 pub(crate) fn eval_limit_query_leaves() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i2 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i2 as i32
 }
 #[inline]
 pub(crate) fn eval_limit_plan_expansions() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i3 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i3 as i32
 }
 #[inline]
 pub(crate) unsafe fn eval_count_gate(err: &mut SiftErrBuf) -> SiftStatus {
@@ -116,7 +116,7 @@ pub(crate) unsafe fn eval_count_gate(err: &mut SiftErrBuf) -> SiftStatus {
 }
 #[inline]
 pub(crate) unsafe fn eval_dir_nsegs(dir: *const c_void) -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.i1 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.i1 as i32
 }
 #[inline]
 pub(crate) unsafe fn eval_dir_seg(dir: *const c_void, i: c_int) -> *const SiftSegEntry {
@@ -276,7 +276,7 @@ pub(crate) unsafe fn eval_sr_prefetch_multi(
         }
         let mut off = 0usize;
         while off < n {
-            let take = (n - off).min(i32::MAX as usize) as c_int;
+            let take = (n - off).min(i32::MAX as usize) as i32;
             let ptr = ranges.as_ptr().add(off);
             crate::try_status!(host_try_void(err, || {
                 #[cfg(feature = "host-pg")]
@@ -366,9 +366,8 @@ pub(crate) unsafe fn eval_call_verify(
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(arg, tid, need_doc, doc)) }
 }
-#[inline]
-pub(crate) unsafe fn eval_call_group_verify(
-    cb: unsafe extern "C" fn(
+pub(crate) struct EvalCallGroupVerifyArgs<'a0> {
+    pub(crate) cb: unsafe extern "C" fn(
         *mut c_void,
         *mut CItemPointerData,
         bool,
@@ -376,14 +375,28 @@ pub(crate) unsafe fn eval_call_group_verify(
         *mut i64,
         *mut u8,
     ) -> bool,
-    arg: *mut c_void,
-    tid: *mut CItemPointerData,
-    need_doc: bool,
-    doc: *mut *mut c_void,
-    keys: *mut i64,
-    nullmask: *mut u8,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
+    pub(crate) arg: *mut c_void,
+    pub(crate) tid: *mut CItemPointerData,
+    pub(crate) need_doc: bool,
+    pub(crate) doc: *mut *mut c_void,
+    pub(crate) keys: *mut i64,
+    pub(crate) nullmask: *mut u8,
+    pub(crate) out: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
+#[inline]
+pub(crate) unsafe fn eval_call_group_verify(
+    EvalCallGroupVerifyArgs {
+        cb,
+        arg,
+        tid,
+        need_doc,
+        doc,
+        keys,
+        nullmask,
+        out,
+        err,
+    }: EvalCallGroupVerifyArgs<'_>,
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(arg, tid, need_doc, doc, keys, nullmask)) }
 }
@@ -484,16 +497,28 @@ pub(crate) unsafe fn eval_wbuf_next(
         }
     }
 }
+pub(crate) struct EvalWbufFinishArgs {
+    pub(crate) r: *mut c_void,
+    pub(crate) note_walked: bool,
+    pub(crate) fields: bool,
+    pub(crate) fdocs: *mut u64,
+    pub(crate) fsum: *mut u64,
+    pub(crate) ndocs: *mut u64,
+    pub(crate) sum_dl: *mut u64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn eval_wbuf_finish(
-    r: *mut c_void,
-    note_walked: bool,
-    fields: bool,
-    fdocs: *mut u64,
-    fsum: *mut u64,
-    ndocs: *mut u64,
-    sum_dl: *mut u64,
-    err: *mut SiftErrBuf,
+    EvalWbufFinishArgs {
+        r,
+        note_walked,
+        fields,
+        fdocs,
+        fsum,
+        ndocs,
+        sum_dl,
+        err,
+    }: EvalWbufFinishArgs,
 ) -> SiftStatus {
     unsafe {
         #[cfg(feature = "host-pg")]
@@ -522,19 +547,19 @@ pub(crate) unsafe fn eval_wbuf_finish(
 /* ---- Rank & Runs wrappers ---- */
 #[inline]
 pub(crate) fn rank_test_mode() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i4 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i4 as i32
 }
 #[inline]
 pub(crate) fn rank_work_mem_kb() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i4 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i4 as i32
 }
 #[inline]
 pub(crate) fn rank_limit_batch_leaves() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i5 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i5 as i32
 }
 #[inline]
 pub(crate) fn rank_limit_batch_units() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i6 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i6 as i32
 }
 #[inline]
 pub(crate) fn rank_visit_phase(kind: c_int) {
@@ -670,7 +695,7 @@ pub(crate) unsafe fn rank_hitspill_end(s: *mut c_void) {
 }
 #[inline]
 pub(crate) fn runs_test_fanin() -> c_int {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i5 as c_int
+    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i5 as i32
 }
 #[inline]
 pub(crate) fn runs_test_sample_bytes() -> u64 {

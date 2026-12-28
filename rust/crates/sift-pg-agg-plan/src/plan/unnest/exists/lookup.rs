@@ -427,7 +427,7 @@ fn remap_lk_node(
     c.execute()?;
     run_strip_nulling(node, sn)
 }
-fn build_array_saop(
+struct BuildArraySaopArgs {
     e_var: *const c_void,
     eq_opno: u32,
     inputcollid: u32,
@@ -437,6 +437,19 @@ fn build_array_saop(
     lk_rti: u32,
     join_rti: u32,
     lk_quals: *mut c_void,
+}
+fn build_array_saop(
+    BuildArraySaopArgs {
+        e_var,
+        eq_opno,
+        inputcollid,
+        lk_expr,
+        lk_rte,
+        sub_rteperminfos,
+        lk_rti,
+        join_rti,
+        lk_quals,
+    }: BuildArraySaopArgs,
 ) -> Result<*mut c_void, SiftError> {
     let lk_copy = pg_copy(lk_rte)?;
     let mut sn = StripNullingCtx { join_rti, depth: 0 };
@@ -689,9 +702,17 @@ pub fn try_rewrite_join(sub: *mut c_void) -> Result<bool, SiftError> {
     rtr_req.u32s[0] = fn_rti;
     let fn_rtr = rtr_req.execute(35)?.arg0;
     let mut sn = StripNullingCtx { join_rti, depth: 0 };
-    let saop = build_array_saop(
-        e_var, eq_opno, collid, lk_expr, lk_rte, qn.ptrs[5], lk_rti, join_rti, lk_quals,
-    )?;
+    let saop = build_array_saop(BuildArraySaopArgs {
+        e_var,
+        eq_opno,
+        inputcollid: collid,
+        lk_expr,
+        lk_rte,
+        sub_rteperminfos: qn.ptrs[5],
+        lk_rti,
+        join_rti,
+        lk_quals,
+    })?;
     elem_quals = run_strip_nulling(elem_quals, &mut sn)?;
     let mut fe_req = requests::FromExpression::default();
     fe_req.arg0 = list_make1(fn_rtr)?;

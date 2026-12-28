@@ -13,9 +13,9 @@ use crate::seg_abi::{CSiftDocChunk, CSiftLive2HeaderData, CSiftSegSink, CSiftSeg
 use crate::seg_api::sift_seg_docs_next;
 use crate::{SiftCur, SiftTermInfo, swar_pc64};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 #[repr(C)]
 struct LiveCur {
@@ -32,7 +32,7 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
             return &raw const (*c).g;
         }
         let mut legacy = SiftGrp::default();
-        let mut dc = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
+        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         let mut sb = target.max((*(*seg).hdr).sb_lo);
         while sift_seg_docs_next(seg, sb, &mut dc) {
             let g = sift_seg_live_rows(&mut *seg, dc.sb, &mut legacy);

@@ -22,6 +22,7 @@ pub struct CSiftStarShape {
     pub est_rows: u32,
     pub budget: u64,
 }
+sift_pg_base::from_zeros!(CSiftStarShape);
 /// C-ABI mirror of `SiftStarDim` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -69,3 +70,4 @@ pub struct CSiftStarDim {
     pub dlen: [*mut u32; SIFT_STAR_MAX_PAY],
     pub lazy: *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftStarDim);

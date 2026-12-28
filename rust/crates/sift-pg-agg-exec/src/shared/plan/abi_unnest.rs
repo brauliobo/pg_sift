@@ -14,6 +14,7 @@ pub struct CSiftAggInCol {
     pub jsonb_cast: bool,
     pub jint: bool,
 }
+sift_pg_base::from_zeros!(CSiftAggInCol);
 impl Default for CSiftAggInCol {
     fn default() -> Self {
         Self {

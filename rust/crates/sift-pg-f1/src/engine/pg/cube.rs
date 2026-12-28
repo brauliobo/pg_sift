@@ -33,7 +33,7 @@ use crate::root::scan_sample_exports::sift_rs_eng_dc_cmp_op;
 use crate::shred::sift_like_parse;
 use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::pg::{NUMERICOID, TEXTOID};
@@ -44,8 +44,10 @@ use sift_pg_agg_exec::host::sift_agg_agg_linear;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 const F1_TEXTLIKE_OID: u32 = 850;
 pub(crate) use crate::engine::pg::cube_rd::{
+    SiftCpgF1rdSegCountArgs, SiftCpgF1rdUnitHistArgs, SiftCpgF1rdUnitRollupArgs,
     sift_cpg_f1_agg_merge_cells, sift_cpg_f1_agg_merge_dist, sift_cpg_f1_agg_sketch_acc,
     sift_cpg_f1_agg_takes_cells, sift_cpg_f1_leaf_typid_text, sift_cpg_f1_pre_stats_ratio,
     sift_cpg_f1_preagg_rollups, sift_cpg_f1_sink_offer, sift_cpg_f1_stats_add,
@@ -116,7 +118,7 @@ unsafe fn cube_extract_body(
             pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
         rlay.try_call()?;
         let lay = rlay.p3.cast::<SiftSrcLayoutC>();
-        let mut pa: SiftSrcPreaggC = MaybeUninit::zeroed().assume_init();
+        let mut pa: SiftSrcPreaggC = FromZeros::new_zeroed();
         let rcaps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut())
             .try_run()?;
         if rcaps.b4 {
@@ -142,7 +144,7 @@ unsafe fn cube_extract_body(
                 let l = sift_f1_att_leaf(lay, k.attno);
                 let cls = sift_agg_class(k.typid) as u32;
                 out.key_text[i] = cls == SAGG_C_TEXT;
-                if !(sift_agg_key_cubeable(a.spec.cast(), i as c_int))
+                if !(sift_agg_key_cubeable(a.spec.cast(), i as i32))
                     || !leaf_plain(l)
                     || cls == SAGG_C_BOOL
                 {
@@ -175,7 +177,7 @@ unsafe fn cube_extract_body(
                 let cls = sift_agg_class(ac.arg.typid) as u32;
                 let (lin_p, dst) = (lins.add(j * 64).cast::<c_void>(), &mut *aggs.add(j));
                 *dst = CubeAggFlatC {
-                    kind: ac.kind as c_int,
+                    kind: ac.kind as i32,
                     slot: -1,
                     leaf: if !l.is_null() { (*l).id } else { -1 },
                     is_float: cls == SAGG_C_F64,
@@ -242,7 +244,7 @@ unsafe fn cube_extract_body(
                     out.one_dist = out.dist_leaf < 0 || (out.one_dist && out.dist_leaf == lref.id);
                     if out.dist_leaf < 0 {
                         out.dist_leaf = lref.id;
-                        out.dist_agg = j as c_int;
+                        out.dist_agg = j as i32;
                     }
                     continue;
                 }
@@ -268,7 +270,7 @@ unsafe fn cube_extract_body(
             let n2 = list_len(spec.vqual.cast()) as usize;
             let preds = (palloc_cur((n1 + n2).max(1) * size_of::<SiftF1PredC>(), true)?)
                 .cast::<SiftF1PredC>();
-            out.nprune = n1 as c_int + spec.vqual_prune_n;
+            out.nprune = n1 as i32 + spec.vqual_prune_n;
             for idx in 0..(n1 + n2) {
                 let q = if idx < n1 {
                     list_nth_ptr(a.quals, idx as i32)
@@ -362,9 +364,9 @@ unsafe fn dc_bind_one(
     let lit = unsafe { palloc_cur(len as usize + 1, false)? };
     let sh = unsafe { sift_like_parse(rt.0.cast(), len, lit, &mut len) };
     *op_out = match sh as u32 {
-        F1_LIKE_PREFIX => SIFT_COL_CMP_PREFIX as c_int,
-        SIFT_LIKE_EQUAL => SIFT_COL_CMP_EQ as c_int,
-        SIFT_LIKE_CONTAINS => SIFT_COL_CMP_CONTAINS as c_int,
+        F1_LIKE_PREFIX => SIFT_COL_CMP_PREFIX as i32,
+        SIFT_LIKE_EQUAL => SIFT_COL_CMP_EQ as i32,
+        SIFT_LIKE_CONTAINS => SIFT_COL_CMP_CONTAINS as i32,
         _ => 0,
     };
     if *op_out == 0 {
@@ -553,7 +555,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
     unsafe {
         pg_global::result(|| {
             let res = with_f1_rel(relid, is_table, |rel| -> Result<f64, SiftError> {
-                let mut stats: CSiftAggScanStats = MaybeUninit::zeroed().assume_init();
+                let mut stats: CSiftAggScanStats = FromZeros::new_zeroed();
                 let a = SiftSrcFoldArgsC {
                     spec,
                     group: ptr::null_mut(),
@@ -580,7 +582,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                     let pa = preagg_info(rel.rel, is_table)?;
                     sift_rs_f1_rollup_coverage(sink, ptr::from_ref(&pa).cast(), rel.rel, &mut cov)?;
                 }
-                let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+                let mut st: SiftSrcStatsC = FromZeros::new_zeroed();
                 if cov > 0.0 {
                     let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.rel, p3: ptr::from_mut(&mut st), b0: is_table).try_run()?;
                 }
@@ -602,7 +604,7 @@ pub(crate) unsafe fn preagg_info(
     rel: *mut sift_abi::HostRel,
     is_table: bool,
 ) -> Result<SiftSrcPreaggC, SiftError> {
-    let mut pa: SiftSrcPreaggC = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut pa: SiftSrcPreaggC = FromZeros::new_zeroed();
     let _rpa = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: rel, p3: ptr::from_mut(&mut pa), b0: is_table).try_run()?
     };

@@ -1,5 +1,6 @@
 use crate::consts::SIFT_AGG_CARD_PARTS;
 pub(crate) use crate::leaf::ops::{
+    SiftF2ePgCardShmAllocViewArgs, SiftF2ePgCardShmMakeKeyInputsArgs,
     sift_f2e_pg_card_shm_alloc_view, sift_f2e_pg_card_shm_alloc_zones, sift_f2e_pg_card_shm_attach,
     sift_f2e_pg_card_shm_export_view, sift_f2e_pg_card_shm_make_key_inputs,
 };
@@ -221,7 +222,7 @@ fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_in
         let s1 = sl.seq.load(Ordering::Acquire);
         if s1 == 0 {
             if empty < 0 {
-                empty = i as c_int;
+                empty = i as i32;
             }
             continue;
         }
@@ -231,7 +232,7 @@ fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_in
         let k = unsafe { ptr::read_volatile(&raw const sl.key) };
         fence(Ordering::Acquire);
         if sl.seq.load(Ordering::Relaxed) == s1 && card_shm_key_eq(&k, key) {
-            return i as c_int;
+            return i as i32;
         }
     }
     if !for_store {
@@ -240,7 +241,7 @@ fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_in
     if empty >= 0 {
         empty
     } else {
-        (shm.next_victim.fetch_add(1, Ordering::Relaxed) as usize % CARD_SHM_SLOTS) as c_int
+        (shm.next_victim.fetch_add(1, Ordering::Relaxed) as usize % CARD_SHM_SLOTS) as i32
     }
 }
 pub(crate) unsafe fn card_shm_make_key_impl(
@@ -260,24 +261,24 @@ pub(crate) unsafe fn card_shm_make_key_impl(
         let (mut manifest_version, mut total_rows, mut total_dead) = (0u64, 0u64, 0u64);
         let (mut total_bytes, mut first_gen, mut first_blk) = (0u64, 0u64, 0u32);
         let mut total_parts = 0u32;
-        sift_f2e_pg_card_shm_make_key_inputs(
+        sift_f2e_pg_card_shm_make_key_inputs(SiftF2ePgCardShmMakeKeyInputsArgs {
             rel,
             cr,
             plan,
-            &mut slabs_in_mem,
-            &mut ncols,
-            &mut timed,
-            &mut schema_hash,
-            &mut npartitions,
-            &mut locator,
-            &mut manifest_version,
-            &mut total_rows,
-            &mut total_dead,
-            &mut total_bytes,
-            &mut first_gen,
-            &mut first_blk,
-            &mut total_parts,
-        );
+            slabs: &mut slabs_in_mem,
+            ncols: &mut ncols,
+            timed: &mut timed,
+            shash: &mut schema_hash,
+            nparts: &mut npartitions,
+            loc: &mut locator,
+            mver: &mut manifest_version,
+            trows: &mut total_rows,
+            tdead: &mut total_dead,
+            tbytes: &mut total_bytes,
+            fgen: &mut first_gen,
+            fblk: &mut first_blk,
+            tparts: &mut total_parts,
+        });
         if slabs_in_mem
             || ncols <= 0
             || (ncols as usize) > CARD_SHM_MAX_COLS
@@ -348,26 +349,26 @@ pub(crate) unsafe fn card_shm_load_impl(
         }
         let n_joints = copy.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
         let mut imp = CCardShmViewImport::default();
-        sift_f2e_pg_card_shm_alloc_view(
+        sift_f2e_pg_card_shm_alloc_view(SiftF2ePgCardShmAllocViewArgs {
             rel,
             card_cx,
-            key_ref,
-            copy.total_live_rows,
-            copy.total_granules,
-            copy.total_bytes,
-            copy.represented_rows,
-            copy.ncols,
-            copy.nparts,
-            copy.nfiles,
-            copy.n_sample,
-            copy.nchosen,
-            copy.granules,
-            copy.stride,
-            copy.all_parts,
+            key: key_ref,
+            tlr: copy.total_live_rows,
+            tg: copy.total_granules,
+            tb: copy.total_bytes,
+            rrows: copy.represented_rows,
+            ncols: copy.ncols,
+            nparts: copy.nparts,
+            nfiles: copy.nfiles,
+            n_sample: copy.n_sample,
+            nchosen: copy.nchosen,
+            granules: copy.granules,
+            stride: copy.stride,
+            all_parts: copy.all_parts,
             n_joints,
-            &mut imp,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+            out: &mut imp,
+            err: SiftErrBuf::uninit_header().as_mut_ptr(),
+        });
         if imp.view.is_null() {
             return ptr::null_mut();
         }
@@ -400,7 +401,7 @@ pub(crate) unsafe fn card_shm_load_impl(
                 }
             }
         }
-        let ns = copy.nsampled.clamp(0, SIFT_AGG_CARD_PARTS as c_int);
+        let ns = copy.nsampled.clamp(0, SIFT_AGG_CARD_PARTS as i32);
         *nsampled = ns;
         if ns > 0 {
             ptr::copy_nonoverlapping(copy.sampled.as_ptr(), sampled, ns as usize);
@@ -453,7 +454,7 @@ pub(crate) unsafe fn card_shm_store_impl(
         sl.data.nchosen = exp.nchosen;
         sl.data.granules = exp.granules;
         sl.data.stride = exp.stride;
-        sl.data.nsampled = nsampled.clamp(0, SIFT_AGG_CARD_PARTS as c_int);
+        sl.data.nsampled = nsampled.clamp(0, SIFT_AGG_CARD_PARTS as i32);
         sl.data.all_parts = exp.all_parts;
         sl.data.n_zcols = 0;
         sl.data.n_joints = exp.n_joints.min(SIFT_CARD_JOINT_MAX as u32);

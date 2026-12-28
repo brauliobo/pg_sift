@@ -7,12 +7,13 @@ use crate::scan::unit_zones::{
     CSiftUnitZone, sift_rs_unit_zone_apply_patch, sift_rs_unit_zone_from_granule,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::{
     SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
 };
@@ -25,15 +26,27 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{F2AggLeafArgs, call_b, pg_mcxt_current, pg_mcxt_switch};
 use sift_pg_table::col::api::SiftColSchema;
+pub(crate) struct SiftF2ePgCostHdrLoadMissArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) meta: *const c_void,
+    pub(crate) syn: *const c_void,
+    pub(crate) hdr_out: &'a0 mut [u8],
+    pub(crate) stats_out: &'a1 mut CPreaggCubeStatsCache,
+    pub(crate) syn_flags_out: &'a2 mut u32,
+    pub(crate) fm_out: &'a3 mut [u8],
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
-    index: *mut HostRel,
-    meta: *const c_void,
-    syn: *const c_void,
-    hdr_out: &mut [u8],
-    stats_out: &mut CPreaggCubeStatsCache,
-    syn_flags_out: &mut u32,
-    fm_out: &mut [u8],
-    err: *mut SiftErrBuf,
+    SiftF2ePgCostHdrLoadMissArgs {
+        index,
+        meta,
+        syn,
+        hdr_out,
+        stats_out,
+        syn_flags_out,
+        fm_out,
+        err,
+    }: SiftF2ePgCostHdrLoadMissArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     let hdr_out = hdr_out.as_mut_ptr();
     let fm_out = fm_out.as_mut_ptr();
@@ -50,7 +63,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
             && ncubes <= SIFT_PREAGG_MAX_CUBES
         {
             let so = stats_out;
-            so.ncubes = ncubes as c_int;
+            so.ncubes = ncubes as i32;
             for k in 0..ncubes {
                 let mut ca = leaf::preaggregate::Cube::new(1, k as u32, syn.cast_mut());
                 unsafe { ca.call(err) };
@@ -73,7 +86,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
         }
         return SiftStatus::Ok;
     }
-    let mut ledger: SiftDerivedLedger = unsafe { zeroed() };
+    let mut ledger: SiftDerivedLedger = FromZeros::new_zeroed();
     let mut la = leaf::preaggregate::DerivedLedgerRead {
         flag0: true,
         arg0: index.cast(),
@@ -109,8 +122,8 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
     };
     sift_pg_base::try_status!(st);
     unsafe { pg_mcxt_switch(scratch) };
-    let mut l2: SiftDerivedLedger = unsafe { zeroed() };
-    let mut sample: SiftDerivedRecord = unsafe { zeroed() };
+    let mut l2: SiftDerivedLedger = FromZeros::new_zeroed();
+    let mut sample: SiftDerivedRecord = FromZeros::new_zeroed();
     let mut have_sample = false;
     let mut hd =
         F2AggLeafArgs::ws(2, 1).ptrs((ptr::null_mut::<core::ffi::c_void>(), meta.cast_mut()));
@@ -146,7 +159,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 .p(2, &raw mut l2);
             let record = read_sample(global).or_else(|| {
                 (0..l2.n).find_map(|i| {
-                    let mut item: SiftDerivedRecord = unsafe { zeroed() };
+                    let mut item: SiftDerivedRecord = FromZeros::new_zeroed();
                     let args = F2AggLeafArgs::default()
                         .ws_arr([2])
                         .ss_arr([4, i])
@@ -179,18 +192,18 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 let ncubes = usize::from(ppr.hdr.ncubes);
                 if ncubes > 0 && ncubes <= SIFT_PREAGG_MAX_CUBES {
                     let out = stats_out;
-                    out.ncubes = ncubes as c_int;
+                    out.ncubes = ncubes as i32;
                     for k in 0..ncubes {
                         let mut cst = crate::two::core::abi::CSiftPreaggCubeStats::default();
                         let mut cs = leaf::preaggregate::PreaggPartCubeStats::new(
-                            k as c_int,
+                            k as i32,
                             pp,
                             (&raw mut cst).cast(),
                         );
                         unsafe { cs.call(err) };
                         let mut sm = leaf::preaggregate::PreaggSampleSoaCube::new(
                             3,
-                            k as c_int,
+                            k as i32,
                             cst.est_cells,
                             index.cast(),
                             pp,
@@ -299,7 +312,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
         F2AggLeafArgs::ws(2, 1).ptrs((ptr::null_mut::<core::ffi::c_void>(), meta.cast_mut()));
     let mut st = unsafe { call_b(103, &mut hd, err) };
     if st == SiftStatus::Ok && hd.b[0] {
-        let mut ledger: SiftDerivedLedger = unsafe { zeroed() };
+        let mut ledger: SiftDerivedLedger = FromZeros::new_zeroed();
         if is_global {
             let mut cf = leaf::preaggregate::DerivedCursorFind::new(
                 SIFT_DERIVED_GLOBAL_GEN,
@@ -315,7 +328,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                 }
             }
         } else {
-            let mut sample: SiftDerivedRecord = unsafe { zeroed() };
+            let mut sample: SiftDerivedRecord = FromZeros::new_zeroed();
             let mut dr = leaf::preaggregate::DerivedDirRead::new(
                 true,
                 index.cast(),
@@ -339,7 +352,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
             }
         }
     } else if st == SiftStatus::Ok {
-        let mut fl: SiftDerivedLedger = unsafe { zeroed() };
+        let mut fl: SiftDerivedLedger = FromZeros::new_zeroed();
         let mut lr = leaf::preaggregate::DerivedLedgerRead::new(
             index.cast(),
             meta.cast_mut(),
@@ -363,7 +376,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
             } else {
                 let (mut total_parts, mut probed, mut sampled) = (0u32, 0u32, 0u32);
                 for i in 0..fl.n {
-                    let mut item: SiftDerivedRecord = unsafe { zeroed() };
+                    let mut item: SiftDerivedRecord = FromZeros::new_zeroed();
                     let mut gr = F2AggLeafArgs::default().ws_arr([2]).ss_arr([4, i]).ptrs((
                         ptr::null_mut::<core::ffi::c_void>(),
                         ptr::null_mut::<core::ffi::c_void>(),

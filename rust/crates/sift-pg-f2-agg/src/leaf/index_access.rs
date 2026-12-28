@@ -383,16 +383,30 @@ pub unsafe fn sift_f2as_pg_view_datum_idx(
         )
     }
 }
+#[derive(Debug)]
+pub struct SiftF2asPgOrdScanSlabArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub s: *mut HostF2Scan,
+    pub f: *const CSiftF2Rel,
+    pub schema: *const CSiftColSchema,
+    pub e: *const CSiftPartitionEntry,
+    pub l0_head: u32,
+    pub px: *const sift_abi::HostPendingIndex,
+    pub snap: *mut HostSnap,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_ord_scan_slab(
-    rel: *mut HostRel,
-    s: *mut HostF2Scan,
-    f: *const CSiftF2Rel,
-    schema: *const CSiftColSchema,
-    e: *const CSiftPartitionEntry,
-    l0_head: u32,
-    px: *const sift_abi::HostPendingIndex,
-    snap: *mut HostSnap,
-    err: &mut SiftErrBuf,
+    SiftF2asPgOrdScanSlabArgs {
+        rel,
+        s,
+        f,
+        schema,
+        e,
+        l0_head,
+        px,
+        snap,
+        err,
+    }: SiftF2asPgOrdScanSlabArgs<'_>,
 ) {
     let mut r = SiftF2AsPgReq::default()
         .ptrs((
@@ -617,7 +631,7 @@ pub unsafe fn sift_r3_pg_live_elem_is_group_replace(p: *const c_void) -> bool {
 }
 pub unsafe fn sift_r3_pg_live_elem_part_ncols(o: &CSiftF2GranOffer) -> c_int {
     let part = o.part;
-    unsafe { (*part).hdr.ncols as c_int }
+    unsafe { (*part).hdr.ncols as i32 }
 }
 pub fn sift_r3_pg_live_elem_pag_cell_size(cd: &CSiftPreaggCubeDesc) -> u32 {
     cd.cell_size() as u32
@@ -707,7 +721,7 @@ pub unsafe fn sift_r3_pg_live_elem_enum_add(
         if *hash == h || *hash == 0 {
             *hash = h;
             *count += 1;
-            *eslot_out = s as c_int;
+            *eslot_out = s as i32;
             return true;
         }
     }
@@ -808,15 +822,28 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_f8(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftR3PgLiveElemMeasAddI64Args<'a0> {
+    pub cd: *const CSiftPreaggCubeDesc,
+    pub grp: *mut CSiftPreaggGroupHdr,
+    pub m: c_int,
+    pub iv: i64,
+    pub is_num64: bool,
+    pub scale: i16,
+    pub eslot: c_int,
+    pub facts: Option<&'a0 mut LiveFacts>,
+}
 pub unsafe fn sift_r3_pg_live_elem_meas_add_i64(
-    cd: *const CSiftPreaggCubeDesc,
-    grp: *mut CSiftPreaggGroupHdr,
-    m: c_int,
-    iv: i64,
-    is_num64: bool,
-    scale: i16,
-    eslot: c_int,
-    facts: Option<&mut LiveFacts>,
+    SiftR3PgLiveElemMeasAddI64Args {
+        cd,
+        grp,
+        m,
+        iv,
+        is_num64,
+        scale,
+        eslot,
+        facts,
+    }: SiftR3PgLiveElemMeasAddI64Args<'_>,
 ) {
     unsafe {
         let pm = &mut *pag_measure(grp, m).cast_mut().cast::<PreaggMeasure>();
@@ -871,7 +898,7 @@ pub unsafe fn sift_r3_pg_live_elem_finish_facts(
             } else {
                 facts.integer[m] as f64 / f64::from(cnt)
             };
-            let fpm = &mut *pag_fact_meas(cdr, grp, m as c_int)
+            let fpm = &mut *pag_fact_meas(cdr, grp, m as i32)
                 .cast_mut()
                 .cast::<PreaggMeasure>();
             measure_add_f8_exact(fpm, favg, mk == 3, nan_next_table());

@@ -1,4 +1,6 @@
-use super::relax::{Place, complement_branch, en_make, expand_bounded_rs, relax, state_segment};
+use super::relax::{
+    ExpandBoundedRsArgs, Place, complement_branch, en_make, expand_bounded_rs, relax, state_segment,
+};
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CSharedBind, CSiftIndexState, CSiftPlan, CSiftPlanStats,
     CSiftQuery, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOTHING, EN_OR, SIFT_BIND_CAPPED,
@@ -150,14 +152,16 @@ unsafe fn resolve_leaf(
                         let (sb_lo, sb_hi) = tail_conj_sb_span_rs(p, &*l_ptr, s, err)?;
                         if sb_lo <= sb_hi
                             && !crate::wmemo_prefix_api::sift_prefix_cache_has(
-                                *p.seg.add(s),
-                                key.as_ptr().cast(),
-                                keylen,
-                                p.scoring && (*l_ptr).scoring,
-                                0,
-                                sb_lo,
-                                sb_hi,
-                                lim,
+                                crate::wmemo_prefix_api::SiftPrefixCacheHasArgs {
+                                    seg: *p.seg.add(s),
+                                    key: key.as_ptr().cast(),
+                                    keylen,
+                                    scoring: p.scoring && (*l_ptr).scoring,
+                                    min_bound: 0,
+                                    sb_lo,
+                                    sb_hi,
+                                    lim,
+                                },
                             )
                         {
                             all_cached = false;
@@ -176,10 +180,29 @@ unsafe fn resolve_leaf(
                 break;
             }
             check_interrupts(err)?;
-            let first_over = expand_bounded_rs(p, &mut *l_ptr, s, false, lim, 0, None, err)?;
+            let first_over = expand_bounded_rs(ExpandBoundedRsArgs {
+                p,
+                l: &mut *l_ptr,
+                s,
+                live_only: false,
+                limit: lim,
+                min_bound: 0,
+                left_out: None,
+                err,
+            })?;
             if first_over && !(*l_ptr).m.is_null() && !p.capped {
                 let dirty = ((*(*p.seg.add(s))).entry.flags & SIFT_SEG_DIRTY) != 0;
-                over = !dirty || expand_bounded_rs(p, &mut *l_ptr, s, true, lim, 0, None, err)?;
+                over = !dirty
+                    || expand_bounded_rs(ExpandBoundedRsArgs {
+                        p,
+                        l: &mut *l_ptr,
+                        s,
+                        live_only: true,
+                        limit: lim,
+                        min_bound: 0,
+                        left_out: None,
+                        err,
+                    })?;
             }
         }
         if !(*l_ptr).m.is_null()
@@ -190,7 +213,16 @@ unsafe fn resolve_leaf(
             let mut any_dirty = false;
             for s in 0..ns {
                 if ((*(*p.seg.add(s))).entry.flags & SIFT_SEG_DIRTY) != 0 {
-                    expand_bounded_rs(p, &mut *l_ptr, s, true, lim, 0, None, err)?;
+                    expand_bounded_rs(ExpandBoundedRsArgs {
+                        p,
+                        l: &mut *l_ptr,
+                        s,
+                        live_only: true,
+                        limit: lim,
+                        min_bound: 0,
+                        left_out: None,
+                        err,
+                    })?;
                     any_dirty = true;
                 }
             }
@@ -208,7 +240,7 @@ unsafe fn resolve_leaf(
                 over = true;
                 hit_plan = true;
             } else {
-                p.exp_used += added.min(i64::from(rem)) as c_int;
+                p.exp_used += added.min(i64::from(rem)) as i32;
             }
         }
         if over
@@ -247,7 +279,7 @@ unsafe fn phrase_prepare(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<(), 
                     }
                 }
                 if !seen[lf] && ph.required {
-                    *p.pleaf.add(p.npleaf as usize) = lf as c_int;
+                    *p.pleaf.add(p.npleaf as usize) = lf as i32;
                     p.npleaf += 1;
                 }
                 seen[lf] |= ph.required;
@@ -346,16 +378,28 @@ pub unsafe fn sift_rs_r3_state_query(
 ) -> SiftStatus {
     unsafe { eval_state_query(st, q, len, out, &mut *err) }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsR3PlanBindArgs {
+    pub st: *mut CSiftIndexState,
+    pub queries: *mut *mut CSiftQuery,
+    pub nqueries: c_int,
+    pub flags: c_int,
+    pub shared: *const c_void,
+    pub bridge: *const CSiftTidBridge,
+    pub out: *mut *mut CSiftPlan,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_r3_plan_bind(
-    st: *mut CSiftIndexState,
-    queries: *mut *mut CSiftQuery,
-    nqueries: c_int,
-    flags: c_int,
-    shared: *const c_void,
-    bridge: *const CSiftTidBridge,
-    out: *mut *mut CSiftPlan,
-    err: *mut SiftErrBuf,
+    SiftRsR3PlanBindArgs {
+        st,
+        queries,
+        nqueries,
+        flags,
+        shared,
+        bridge,
+        out,
+        err,
+    }: SiftRsR3PlanBindArgs,
 ) -> SiftStatus {
     unsafe {
         let max_leaves = eval_limit_query_leaves();
@@ -571,13 +615,13 @@ pub unsafe fn sift_rs_r3_plan_bind(
                         value,
                         en_make(p, EN_LEAF, 0, ptr::null_mut(), &mut *err)
                     );
-                    (*node).leaf = i as c_int;
+                    (*node).leaf = i as i32;
                     *pos.add(n) = node;
                     n += 1;
                 }
             }
             if n > 0 {
-                p.score_root = match en_make(p, EN_OR, n as c_int, pos, &mut *err) {
+                p.score_root = match en_make(p, EN_OR, n as i32, pos, &mut *err) {
                     Ok(r) => r,
                     Err(status) => return status,
                 };

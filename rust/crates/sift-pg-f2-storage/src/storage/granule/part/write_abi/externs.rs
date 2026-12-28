@@ -15,7 +15,7 @@ use crate::f2::storage::part::base::format_exports::{
     sift_r3_part_in_memory, sift_r3_part_write, sift_r3_part_write_version,
 };
 use crate::f2::storage::part::marks::sift_rs_f2_marks_join;
-use crate::f2::storage::part::skip_build::sift_rs_skip_build;
+use crate::f2::storage::part::skip_build::{SiftRsSkipBuildArgs, sift_rs_skip_build};
 use crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_join;
 pub use crate::host::sift_maint_stage;
 pub use crate::host::{sift_preagg_decl_dim, sift_preagg_decl_distinct};
@@ -118,30 +118,43 @@ pub(crate) unsafe fn sift_r3_gpw_write_version_try(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || sift_r3_part_write_version(rel, 0, out)) }
 }
+pub(crate) struct SiftR3GpwSkipBuildTryArgs<'a0, 'a1> {
+    pub(crate) rows: *const c_void,
+    pub(crate) gstart: *const c_int,
+    pub(crate) ng: c_int,
+    pub(crate) dicts: *const *const c_void,
+    pub(crate) promos: *const CColPromo,
+    pub(crate) aux: *mut CAuxBudget,
+    pub(crate) out_buf: *mut CPartBuf,
+    pub(crate) ok: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_skip_build_try(
-    rows: *const c_void,
-    gstart: *const c_int,
-    ng: c_int,
-    dicts: *const *const c_void,
-    promos: *const CColPromo,
-    aux: *mut CAuxBudget,
-    out_buf: *mut CPartBuf,
-    ok: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftR3GpwSkipBuildTryArgs {
+        rows,
+        gstart,
+        ng,
+        dicts,
+        promos,
+        aux,
+        out_buf,
+        ok,
+        err,
+    }: SiftR3GpwSkipBuildTryArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            sift_rs_skip_build(
+            sift_rs_skip_build(SiftRsSkipBuildArgs {
                 rows,
                 gstart,
-                ng,
-                dicts.cast(),
+                ng_in: ng,
+                dicts: dicts.cast(),
                 promos,
-                aux.cast(),
-                out_buf,
-                ok,
-            )
+                aux: aux.cast(),
+                out: out_buf,
+                built_out: ok,
+            })
         })
     }
 }

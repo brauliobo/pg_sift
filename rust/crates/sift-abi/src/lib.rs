@@ -312,7 +312,7 @@ impl SiftErrBuf {
         SiftErrBufUninit::new()
     }
 
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self {
             status: SiftStatus::Ok as u32,
             arg0: 0,
@@ -368,7 +368,7 @@ impl SiftErrBuf {
 
 impl Default for SiftErrBuf {
     fn default() -> Self {
-        Self::zeroed()
+        Self::zero()
     }
 }
 

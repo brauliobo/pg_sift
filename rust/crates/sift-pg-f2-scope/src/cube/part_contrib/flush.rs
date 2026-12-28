@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn pcw_pools_fields(
     p: *mut c_void,
 ) -> (*mut c_void, *mut c_void, *mut c_void, *mut c_void) {
@@ -7,18 +8,31 @@ pub(super) unsafe fn pcw_pools_fields(
     unsafe { sift_f2a_pcw_pools_fields(p.cast(), &mut blob, &mut dir, &mut sort, &mut budget) };
     (blob, dir, sort, budget)
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsF2aPcwCopyKeyFilteredArgs {
+    pub(crate) w: *mut SiftPartContribWriterC,
+    pub(crate) dst_ord: u32,
+    pub(crate) src: *const SiftScopeMetaC,
+    pub(crate) src_root: *const SiftScopeL2RootC,
+    pub(crate) src_ord: u32,
+    pub(crate) skip_parts: *const u64,
+    pub(crate) nskip: u32,
+    pub(crate) cur: *mut SiftPcontribCursorC,
+    pub(crate) skip_single_part: bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
-    w: *mut SiftPartContribWriterC,
-    dst_ord: u32,
-    src: *const SiftScopeMetaC,
-    src_root: *const SiftScopeL2RootC,
-    src_ord: u32,
-    skip_parts: *const u64,
-    nskip: u32,
-    cur: *mut SiftPcontribCursorC,
-    skip_single_part: bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aPcwCopyKeyFilteredArgs {
+        w,
+        dst_ord,
+        src,
+        src_root,
+        src_ord,
+        skip_parts,
+        nskip,
+        cur,
+        skip_single_part,
+        err,
+    }: SiftRsF2aPcwCopyKeyFilteredArgs,
 ) -> SiftStatus {
     unsafe {
         if !is_part_aligned(src) || src_root.is_null() {
@@ -29,14 +43,16 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
         let mut hi = 0u32;
         if !cur.is_null() {
             crate::try_status!(pcontrib_cursor_span(
-                &mut *cur,
-                src_ord,
-                &mut blob_sec,
-                &mut dir_off,
-                &mut is_v3,
-                &mut lo,
-                &mut hi,
-                err,
+                crate::cube::part_contrib::PcontribCursorSpanArgs {
+                    cur: &mut *cur,
+                    ord: src_ord,
+                    blob_sec: &mut blob_sec,
+                    dir_off: &mut dir_off,
+                    is_v3: &mut is_v3,
+                    lo: &mut lo,
+                    hi: &mut hi,
+                    err
+                }
             ));
         } else {
             let (bs_v, doff, v3, l, h) =
@@ -81,14 +97,16 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
         for i in lo..hi {
             let (mut pid, mut cube_off, mut cube_len) = (0u64, 0u64, 0u32);
             crate::try_status!(sift_rs_f2a_v3_contrib_entry_at(
-                src,
-                is_v3,
-                dir_off,
-                i,
-                &mut pid,
-                &mut cube_off,
-                &mut cube_len,
-                err,
+                SiftRsF2aV3ContribEntryAtArgs {
+                    m: src,
+                    is_v3,
+                    dir_off,
+                    idx: i,
+                    part_id: &mut pid,
+                    cube_off: &mut cube_off,
+                    cube_len: &mut cube_len,
+                    err
+                }
             ));
             if !sift_u64_in_sorted(skip_parts, nskip, pid) {
                 crate::try_status!(sift_rs_f2a_pcw_copy_section(
@@ -141,19 +159,33 @@ unsafe fn pcw_key_span(
         Ok(i)
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn pcw_merge_group(
+struct PcwMergeGroupArgs<'a0, 'a1, 'a2> {
     dst: *mut crate::cube::abi::SiftScopePoolC,
-    src_sec: &SiftScopeSectionC,
-    sorted: &SiftScopeSectionC,
+    src_sec: &'a0 SiftScopeSectionC,
+    sorted: &'a1 SiftScopeSectionC,
     g_lo: u32,
     g_hi: u32,
     shape: SiftScopeShapeC,
     has_time: bool,
     dual_excl: bool,
     merge_cx: *mut HostMemCtx,
-    out_entry: &mut SiftScopePartContribEntryC,
+    out_entry: &'a2 mut SiftScopePartContribEntryC,
     err: *mut SiftErrBuf,
+}
+unsafe fn pcw_merge_group(
+    PcwMergeGroupArgs {
+        dst,
+        src_sec,
+        sorted,
+        g_lo,
+        g_hi,
+        shape,
+        has_time,
+        dual_excl,
+        merge_cx,
+        out_entry,
+        err,
+    }: PcwMergeGroupArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let old_cx = sift_f2a_mcxt_switch(merge_cx);
@@ -165,18 +197,18 @@ unsafe fn pcw_merge_group(
             }
         };
         let off = sift_f2a_scpool_len(dst);
-        let mut all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let mut months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
+        let mut all: SiftScopeCubeAccC = FromZeros::new_zeroed();
+        let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
         let mut excl: *mut SiftKeyExclC = ptr::null_mut();
-        let st = scube_init_inner(all.as_mut_ptr(), shape, err);
+        let st = scube_init_inner(&raw mut all, shape, err);
         if !st.is_ok() {
             sift_f2a_mcxt_switch(old_cx);
             sift_f2a_mcxt_reset(merge_cx);
             return st;
         }
         sift_f2a_phase_visit_pcontrib(7);
-        sift_smonth_init(months.as_mut_ptr());
-        let (all, months) = (all.assume_init_mut(), months.assume_init_mut());
+        sift_smonth_init(&raw mut months);
+        let (all, months) = (&mut all, &mut months);
         for i in g_lo..g_hi {
             let e = match pcw_sorted_at(sorted, i, err) {
                 Ok(v) => v,
@@ -201,19 +233,19 @@ unsafe fn pcw_merge_group(
                 return st;
             }
             let mut ok = false;
-            let st = sift_rs_f2a_pcontrib_fold_blob(
+            let st = sift_rs_f2a_pcontrib_fold_blob(SiftRsF2aPcontribFoldBlobArgs {
                 bytes,
-                e.cube_len,
+                len: e.cube_len,
                 shape,
                 has_time,
                 dual_excl,
                 all,
                 months,
-                ptr::null_mut(),
-                &mut excl,
-                &mut ok,
+                days: ptr::null_mut(),
+                excl: &mut excl,
+                ok_out: &mut ok,
                 err,
-            );
+            });
             pfree(owned);
             if !st.is_ok() || !ok {
                 sift_f2a_mcxt_switch(old_cx);
@@ -328,19 +360,19 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
                     ));
                     e.cube_off = off;
                 } else {
-                    crate::try_status!(pcw_merge_group(
-                        dst_blob.cast(),
-                        &pool_sec,
-                        &sorted,
-                        i,
-                        next,
+                    crate::try_status!(pcw_merge_group(PcwMergeGroupArgs {
+                        dst: dst_blob.cast(),
+                        src_sec: &pool_sec,
+                        sorted: &sorted,
+                        g_lo: i,
+                        g_hi: next,
                         shape,
                         has_time,
                         dual_excl,
                         merge_cx,
-                        &mut e,
-                        err,
-                    ));
+                        out_entry: &mut e,
+                        err
+                    }));
                 }
                 crate::try_status!(sift_f2a_scpool_append(
                     old_dir.cast(),
@@ -447,16 +479,16 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
         } else {
             (ptr::null(), ptr::null())
         };
-        let st = sift_rs_f2a_pcontrib_encode(
-            &kr.l2_all,
-            &kr.l2_months,
-            ptr::null(),
-            ex_all,
-            ex_mo,
-            ptr::null(),
-            ptr::from_mut(&mut buf).cast::<c_void>(),
+        let st = sift_rs_f2a_pcontrib_encode(SiftRsF2aPcontribEncodeArgs {
+            all: &kr.l2_all,
+            months: &kr.l2_months,
+            days: ptr::null(),
+            excl_all: ex_all,
+            excl_months: ex_mo,
+            excl_days: ptr::null(),
+            out: ptr::from_mut(&mut buf).cast::<c_void>(),
             err,
-        );
+        });
         if !st.is_ok() {
             pfree(buf.data);
             return st;

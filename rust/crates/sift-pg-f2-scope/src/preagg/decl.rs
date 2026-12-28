@@ -135,7 +135,7 @@ pub(crate) unsafe fn c_schema_to_safe(s: *const SiftColSchema) -> Option<ColSche
 fn copy_slice_to_arr(src: &[i32], dst: &mut [c_int], count_out: &mut c_int) {
     let n = src.len().min(dst.len());
     dst[..n].copy_from_slice(&src[..n]);
-    *count_out = n as c_int;
+    *count_out = n as i32;
 }
 pub unsafe extern "C" fn sift_preagg_decl_disabled(opt: *const c_char) -> bool {
     if opt.is_null() {
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_preagg_buckets_parse(
             let n = bleaf.len().min(SIFT_PREAGG_MAX_RLEAVES);
             decl_ref.bleaf[..n].copy_from_slice(&bleaf[..n]);
             decl_ref.bcut[..n].copy_from_slice(&bcut[..n]);
-            decl_ref.nbuckets = n as c_int;
+            decl_ref.nbuckets = n as i32;
             ptr::null()
         }
         Err(msg) => host_alloc_cstr(&msg),

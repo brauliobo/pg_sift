@@ -1,6 +1,7 @@
 use crate::guard::opt_slice;
 use core::ffi::c_void;
 use core::{ptr, slice};
+use sift_f2_agg::scope::exec::FoldCellsArgs;
 use sift_f2_agg::scope::exec::{
     LcAggAccC, LcAggDescC, LcCellC, LcFilterDescC, LcGroupKeyC, ListCubeExecTable, TopRowC,
     bin_band_rows, intersect_sorted_keys, lc_dict_find, quarter_end, quarter_of_month,
@@ -125,24 +126,44 @@ pub unsafe fn sift_rs_scope_lc_table_drop(ptr: *mut c_void) {
         drop(unsafe { Box::from_raw(ptr.cast::<ListCubeExecTable>()) });
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsScopeLcTableFoldArgs<'a0, 'a1> {
+    pub ptr: *mut c_void,
+    pub scope_key: i64,
+    pub cells: &'a0 [LcCellC],
+    pub ncells: u32,
+    pub lc_group_idx: u8,
+    pub ranged: bool,
+    pub first_month: i32,
+    pub last_month: i32,
+    pub by_key: bool,
+    pub by_month: bool,
+    pub grain: u32,
+    pub group_strs: *const u8,
+    pub ngroup_strs: u8,
+    pub filters: *const LcFilterDescC,
+    pub nfilters: u8,
+    pub agg_descs: &'a1 [LcAggDescC],
+}
 pub unsafe fn sift_rs_scope_lc_table_fold(
-    ptr: *mut c_void,
-    scope_key: i64,
-    cells: &[LcCellC],
-    ncells: u32,
-    lc_group_idx: u8,
-    ranged: bool,
-    first_month: i32,
-    last_month: i32,
-    by_key: bool,
-    by_month: bool,
-    grain: u32,
-    group_strs: *const u8,
-    ngroup_strs: u8,
-    filters: *const LcFilterDescC,
-    nfilters: u8,
-    agg_descs: &[LcAggDescC],
+    SiftRsScopeLcTableFoldArgs {
+        ptr,
+        scope_key,
+        cells,
+        ncells,
+        lc_group_idx,
+        ranged,
+        first_month,
+        last_month,
+        by_key,
+        by_month,
+        grain,
+        group_strs,
+        ngroup_strs,
+        filters,
+        nfilters,
+        agg_descs,
+    }: SiftRsScopeLcTableFoldArgs<'_, '_>,
 ) {
     unsafe {
         if ptr.is_null() || cells.is_empty() || ncells == 0 {
@@ -160,9 +181,9 @@ pub unsafe fn sift_rs_scope_lc_table_fold(
             &[]
         };
         let aggs = agg_descs;
-        tab.fold_cells(
+        tab.fold_cells(FoldCellsArgs {
             scope_key,
-            cs,
+            cells: cs,
             lc_group_idx,
             ranged,
             first_month,
@@ -170,10 +191,10 @@ pub unsafe fn sift_rs_scope_lc_table_fold(
             by_key,
             by_month,
             grain,
-            gs,
-            flts,
-            aggs,
-        );
+            group_strs: gs,
+            filters: flts,
+            agg_descs: aggs,
+        });
     }
 }
 pub unsafe fn sift_rs_scope_lc_table_view(

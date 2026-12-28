@@ -389,7 +389,7 @@ pub extern "C" fn sift_colz_bound(alg: c_int, n: usize) -> usize {
         if alg == c_int::from(SIFT_CC_ALG_LZ4) {
             if n <= LZ4_MAX_INPUT_SIZE {
                 // SAFETY: `n <= LZ4_MAX_INPUT_SIZE <= i32::MAX`.
-                let b = unsafe { LZ4_compressBound(n as c_int) };
+                let b = unsafe { LZ4_compressBound(n as i32) };
                 return if b > 0 { b as usize } else { 0 };
             }
             return 0;
@@ -483,13 +483,13 @@ pub unsafe extern "C" fn sift_colz_compress(
             if n > LZ4_MAX_INPUT_SIZE {
                 return 0;
             }
-            let cap_i = cap.min(c_int::MAX as usize) as c_int;
+            let cap_i = cap.min(c_int::MAX as usize) as i32;
             // SAFETY: caller guarantees valid non-overlapping `src[..n]` and `dst[..cap]`.
             let r = unsafe {
                 if level >= 3 {
-                    LZ4_compress_HC(src, dst, n as c_int, cap_i, level)
+                    LZ4_compress_HC(src, dst, n as i32, cap_i, level)
                 } else {
-                    LZ4_compress_default(src, dst, n as c_int, cap_i)
+                    LZ4_compress_default(src, dst, n as i32, cap_i)
                 }
             };
             return if r > 0 { r as usize } else { 0 };
@@ -566,8 +566,8 @@ pub unsafe extern "C" fn sift_colz_decompress(
                 return false;
             }
             // SAFETY: caller guarantees `src[..clen]` and `dst[..rawlen]` are valid.
-            return unsafe { LZ4_decompress_safe(src, dst, clen as c_int, rawlen as c_int) }
-                == rawlen as c_int;
+            return unsafe { LZ4_decompress_safe(src, dst, clen as i32, rawlen as i32) }
+                == rawlen as i32;
         }
         if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
             // SAFETY: retrieves thread-local DCtx and decompresses into caller's `dst[..rawlen]`.
@@ -610,8 +610,8 @@ pub unsafe fn sift_colz_decompress_prefix(
             }
             // SAFETY: caller guarantees `src[..clen]` and `dst[..len]` are valid.
             return unsafe {
-                LZ4_decompress_safe_partial(src, dst, clen as c_int, len as c_int, len as c_int)
-            } == len as c_int;
+                LZ4_decompress_safe_partial(src, dst, clen as i32, len as i32, len as i32)
+            } == len as i32;
         }
         if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
             // SAFETY: creates temporary streaming DCtx, decodes up to `len` bytes, and frees it.

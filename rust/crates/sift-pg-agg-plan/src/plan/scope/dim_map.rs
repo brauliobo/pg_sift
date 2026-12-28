@@ -21,9 +21,10 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_scope_plan::dim::{
-    DimAggCheck, DimFilterPack, DimGroupPack, DimJoinPack, DimPackHdr, DimPredKind, LayoutDimDesc,
-    LayoutRollupDesc, compile_dim_filter_pred, compile_dim_qual_pred, finalize_dims,
-    find_layout_dim, is_dim_col, make_dim_fclause, pack_dims, unpack_dims,
+    DimAggCheck, DimFilterPack, DimGroupPack, DimJoinPack, DimPackHdr, DimPredKind,
+    FinalizeDimsArgs, LayoutDimDesc, LayoutRollupDesc, compile_dim_filter_pred,
+    compile_dim_qual_pred, finalize_dims, find_layout_dim, is_dim_col, make_dim_fclause, pack_dims,
+    unpack_dims,
 };
 pub fn layout_dims_vec(layout: &CSiftScopeLayout) -> Vec<LayoutDimDesc> {
     let n = (layout.ndims.max(0) as usize).min(layout.dims.len());
@@ -132,7 +133,7 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(p: *mut CScopePlan) -> bool {
             let n = plan.ndim_rels.max(0) as usize;
             let dims = layout_dims_vec(&plan.layout);
             for k in 0..n {
-                let col = dim_fk_col(p, k as c_int)?;
+                let col = dim_fk_col(p, k as i32)?;
                 let d = if col > 0 {
                     find_layout_dim(&dims, col, 0, 0)
                 } else {
@@ -203,18 +204,18 @@ pub unsafe fn sift_agg_scope_finalize_dims(p: *mut CScopePlan) -> bool {
                     LayoutRollupDesc { dim_mask: m }
                 })
                 .collect();
-            let Some((used, use_rollup)) = finalize_dims(
-                plan.spec.dim_mask,
-                !plan.leaf.is_null(),
-                plan.spec.by_month,
-                grain,
-                plan.spec.map_each,
-                plan.map_has_cuts,
-                plan.spec.map_agg_mask,
-                plan.layout.bin_meas.w,
-                &aggs,
-                &rollups,
-            ) else {
+            let Some((used, use_rollup)) = finalize_dims(FinalizeDimsArgs {
+                dim_mask: plan.spec.dim_mask,
+                has_leaf: !plan.leaf.is_null(),
+                by_month: plan.spec.by_month,
+                month_grain: grain,
+                map_each: plan.spec.map_each,
+                map_has_cuts: plan.map_has_cuts,
+                map_agg_mask: plan.spec.map_agg_mask,
+                bin_meas: plan.layout.bin_meas.w,
+                aggs: &aggs,
+                rollups: &rollups,
+            }) else {
                 return Ok(());
             };
             plan.spec.has_dim_usage = used;
@@ -335,7 +336,7 @@ pub unsafe extern "C" fn sift_agg_scope_dim_unpack(packed: *const c_void, s: *mu
             let n = list_len(ints_list)?.max(0) as usize;
             let mut buf = Vec::with_capacity(n);
             for i in 0..n {
-                buf.push(list_nth_int(ints_list, i as c_int)?);
+                buf.push(list_nth_int(ints_list, i as i32)?);
             }
             let Some((hdr, fs, gs, js)) = unpack_dims(&buf) else {
                 return Err(SiftError::invariant("corrupt packed scope dimensions"));

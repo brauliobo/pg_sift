@@ -314,15 +314,27 @@ impl V4LeafPack {
     }
 }
 
-fn decode_v4_slice(
+struct DecodeV4SliceArgs<'a0, 'a1, 'a2, 'a3> {
     blkno: u32,
-    s: &SiftDerivedSliceRecord,
-    compact_base: &[u8],
+    s: &'a0 SiftDerivedSliceRecord,
+    compact_base: &'a1 [u8],
     ncompact: u16,
-    full_base: &[u8],
+    full_base: &'a2 [u8],
     nfull: u16,
-    stamps_base: &[u8],
+    stamps_base: &'a3 [u8],
     nstamps: u16,
+}
+fn decode_v4_slice(
+    DecodeV4SliceArgs {
+        blkno,
+        s,
+        compact_base,
+        ncompact,
+        full_base,
+        nfull,
+        stamps_base,
+        nstamps,
+    }: DecodeV4SliceArgs<'_, '_, '_, '_>,
 ) -> Result<DerivedRecord, SiftError> {
     let mut out = DerivedRecord::default();
     out.link.src_gen = s.src_gen;
@@ -459,16 +471,16 @@ pub(crate) fn decode_v4_leaf_one<C: Lz4Codec + ?Sized>(
     let s = SiftDerivedSliceRecord::decode(
         &raw[slice_off..slice_off + SiftDerivedSliceRecord::WIRE_SIZE],
     )?;
-    decode_v4_slice(
+    decode_v4_slice(DecodeV4SliceArgs {
         blkno,
-        &s,
-        &raw[slices_end..compact_end],
-        hdr.ncompact,
-        &raw[compact_end..full_end],
-        hdr.nfull,
-        &raw[full_end..],
-        hdr.nstamps,
-    )
+        s: &s,
+        compact_base: &raw[slices_end..compact_end],
+        ncompact: hdr.ncompact,
+        full_base: &raw[compact_end..full_end],
+        nfull: hdr.nfull,
+        stamps_base: &raw[full_end..],
+        nstamps: hdr.nstamps,
+    })
 }
 
 /// Decodes or verifies a Format 2.5 V4 leaf payload using the exhaustive
@@ -498,16 +510,16 @@ pub(crate) fn decode_v4_leaf<C: Lz4Codec + ?Sized>(
                 });
             }
             let s0 = SiftDerivedSliceRecord::decode(&raw[..SiftDerivedSliceRecord::WIRE_SIZE])?;
-            let rec0 = decode_v4_slice(
+            let rec0 = decode_v4_slice(DecodeV4SliceArgs {
                 blkno,
-                &s0,
+                s: &s0,
                 compact_base,
-                hdr.ncompact,
+                ncompact: hdr.ncompact,
                 full_base,
-                hdr.nfull,
+                nfull: hdr.nfull,
                 stamps_base,
-                hdr.nstamps,
-            )?;
+                nstamps: hdr.nstamps,
+            })?;
             Ok(V4LeafDecodeResult {
                 used_bytes,
                 first_src_gen: Some(rec0.link.src_gen),
@@ -521,16 +533,16 @@ pub(crate) fn decode_v4_leaf<C: Lz4Codec + ?Sized>(
                 let s = SiftDerivedSliceRecord::decode(
                     &raw[off..off + SiftDerivedSliceRecord::WIRE_SIZE],
                 )?;
-                let rec = decode_v4_slice(
+                let rec = decode_v4_slice(DecodeV4SliceArgs {
                     blkno,
-                    &s,
+                    s: &s,
                     compact_base,
-                    hdr.ncompact,
+                    ncompact: hdr.ncompact,
                     full_base,
-                    hdr.nfull,
+                    nfull: hdr.nfull,
                     stamps_base,
-                    hdr.nstamps,
-                )?;
+                    nstamps: hdr.nstamps,
+                })?;
                 if i == 0 {
                     first_src_gen = Some(rec.link.src_gen);
                 }

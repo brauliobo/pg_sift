@@ -416,7 +416,7 @@ pub fn scan_keys(
         let mut ks: *mut c_void = ptr::null_mut();
         if reuse != 0 {
             if !ix.is_null() {
-                *nk_p = nk_cur as c_int;
+                *nk_p = nk_cur as i32;
                 ks = ks_cur;
             } else {
                 let zn = field_pointer(ops, FD_SIFTSTOREOPS_ZONE);

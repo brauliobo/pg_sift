@@ -74,7 +74,7 @@ fn leaf_values(cq: &CardQueryBuf, cs: &SiftColCardStats, leaf: i32) -> f64 {
     }
     nd
 }
-fn span_groups(
+struct SpanGroupsArgs {
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     v_type: u32,
@@ -83,6 +83,18 @@ fn span_groups(
     lo: i64,
     hi: i64,
     ndv: f64,
+}
+fn span_groups(
+    SpanGroupsArgs {
+        root,
+        rel,
+        v_type,
+        v_attno,
+        e,
+        lo,
+        hi,
+        ndv,
+    }: SpanGroupsArgs,
 ) -> Result<f64, SiftError> {
     let inf = if v_type == DATEOID {
         lo == i32::MIN as i64
@@ -209,32 +221,32 @@ fn calendar_groups(
         None
     };
     let g = match cs_opt {
-        Some(cs) if (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0 => span_groups(
+        Some(cs) if (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0 => span_groups(SpanGroupsArgs {
             root,
             rel,
-            vtype,
-            vattno,
-            cal_e,
-            cs.min_i64,
-            cs.max_i64,
-            if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 {
+            v_type: vtype,
+            v_attno: vattno,
+            e: cal_e,
+            lo: cs.min_i64,
+            hi: cs.max_i64,
+            ndv: if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 {
                 cs.ndv_est
             } else {
                 -1.0
             },
-        )?,
+        })?,
         _ => {
             if let Some((lo, hi, ndv, isdef)) = stat_int_span_rs(root, v, false)? {
-                span_groups(
+                span_groups(SpanGroupsArgs {
                     root,
                     rel,
-                    vtype,
-                    vattno,
-                    cal_e,
+                    v_type: vtype,
+                    v_attno: vattno,
+                    e: cal_e,
                     lo,
                     hi,
-                    if isdef { -1.0 } else { ndv },
-                )?
+                    ndv: if isdef { -1.0 } else { ndv },
+                })?
             } else {
                 -1.0
             }
@@ -289,15 +301,27 @@ fn modulo_groups(
         m,
     ))
 }
-fn key_groups(
+struct KeyGroupsArgs<'a0> {
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
     view: *const SiftCardStatsView,
-    cq: &CardQueryBuf,
+    cq: &'a0 CardQueryBuf,
     e: *const c_void,
     rows: f64,
     dim_key_rels: *const sift_abi::PgBitmapset,
+}
+fn key_groups(
+    KeyGroupsArgs {
+        root,
+        rel,
+        ix,
+        view,
+        cq,
+        e,
+        rows,
+        dim_key_rels,
+    }: KeyGroupsArgs<'_>,
 ) -> Result<f64, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
@@ -416,7 +440,16 @@ pub fn card_groups_rs(
     let res = (|| -> Result<(), SiftError> {
         for i in 0..nge {
             let stripped = strip_relabel(list_nth(group_exprs.cast(), i as i32))?;
-            d[i] = key_groups(root, rel, ix, view, &cq, stripped, rows, dim_key_rels)?;
+            d[i] = key_groups(KeyGroupsArgs {
+                root,
+                rel,
+                ix,
+                view,
+                cq: &cq,
+                e: stripped,
+                rows,
+                dim_key_rels,
+            })?;
             if d[i] >= 0.0 {
                 known += 1;
             }

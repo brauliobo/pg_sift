@@ -382,18 +382,39 @@ unsafe fn cursor_consume(
         }
     }
 }
+pub struct SiftRsStreamInitArgs {
+    pub se: *mut CSiftStreamExec,
+    pub nkeys: i32,
+    pub nvals: i32,
+    pub descending: bool,
+    pub rows_mode: bool,
+    pub offset: u64,
+    pub limit: u64,
+    pub emit_group: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamGroup)>,
+    pub emit_row: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamRow)>,
+    pub arg: *mut c_void,
+    pub err: *mut SiftErrBuf,
+}
+impl core::fmt::Debug for SiftRsStreamInitArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsStreamInitArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_rs_stream_init(
-    se: *mut CSiftStreamExec,
-    nkeys: i32,
-    nvals: i32,
-    descending: bool,
-    rows_mode: bool,
-    offset: u64,
-    limit: u64,
-    emit_group: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamGroup)>,
-    emit_row: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamRow)>,
-    arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    SiftRsStreamInitArgs {
+        se,
+        nkeys,
+        nvals,
+        descending,
+        rows_mode,
+        offset,
+        limit,
+        emit_group,
+        emit_row,
+        arg,
+        err,
+    }: SiftRsStreamInitArgs,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(se, 0, 1);

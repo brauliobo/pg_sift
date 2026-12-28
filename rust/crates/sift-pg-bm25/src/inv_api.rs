@@ -7,9 +7,9 @@ use crate::host::{
 #[cfg(not(feature = "host-embed"))]
 use crate::inv_driver::sift_rs_ib_admit;
 use crate::inv_driver::{
-    RsInvBuf, SiftInvHostOps, SiftSpillMetaC, sift_rs_ib_add, sift_rs_ib_drop, sift_rs_ib_f21,
-    sift_rs_ib_fields, sift_rs_ib_fits, sift_rs_ib_full, sift_rs_ib_new, sift_rs_ib_spill,
-    sift_rs_ib_stat, sift_rs_ib_write,
+    RsInvBuf, SiftInvHostOps, SiftRsIbAddArgs, SiftSpillMetaC, sift_rs_ib_add, sift_rs_ib_drop,
+    sift_rs_ib_f21, sift_rs_ib_fields, sift_rs_ib_fits, sift_rs_ib_full, sift_rs_ib_new,
+    sift_rs_ib_spill, sift_rs_ib_stat, sift_rs_ib_write,
 };
 #[cfg(feature = "host-pg")]
 use crate::inv_driver::{
@@ -26,9 +26,10 @@ use crate::runs::{
 };
 use crate::seg_abi::{CItemPointerData, CSiftScoreRef};
 use crate::writer::{
-    CSiftSegmentWriter, sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_attrs,
-    sift_rs_r3_segw_begin, sift_rs_r3_segw_begin_term, sift_rs_r3_segw_captured_attrs,
-    sift_rs_r3_segw_end_term, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish, sift_segw_track,
+    CSiftSegmentWriter, SiftRsR3SegwAddDocsAttrsArgs, SiftRsR3SegwBeginArgs,
+    sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin,
+    sift_rs_r3_segw_begin_term, sift_rs_r3_segw_captured_attrs, sift_rs_r3_segw_end_term,
+    sift_rs_r3_segw_fields, sift_rs_r3_segw_finish, sift_segw_track,
 };
 use crate::{SiftSegEntry, SiftTermFreq};
 use core::ffi::{c_char, c_int, c_void};
@@ -112,7 +113,18 @@ unsafe fn inv_segw_add_docs_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
-    unsafe { sift_rs_r3_segw_add_docs_attrs((*b).sw, keys, dl, fdl, attrs, nulls, n, &mut *eb) }
+    unsafe {
+        sift_rs_r3_segw_add_docs_attrs(SiftRsR3SegwAddDocsAttrsArgs {
+            w: (*b).sw,
+            keys,
+            dl,
+            fdl,
+            values: attrs,
+            nulls,
+            n,
+            err: &mut *eb,
+        })
+    }
 }
 unsafe extern "C" fn inv_segw_begin_term_cb(
     ctx: *mut c_void,
@@ -336,7 +348,7 @@ pub(crate) unsafe fn sift_inv_admit(
         )
     }
 }
-unsafe fn inv_add_common(
+struct InvAddCommonArgs {
     b: *mut CSiftInvBuf,
     tid: *const CItemPointerData,
     terms: *mut SiftTermFreq,
@@ -345,28 +357,40 @@ unsafe fn inv_add_common(
     attrs: *const i64,
     nulls: u8,
     resolve_first: bool,
+}
+unsafe fn inv_add_common(
+    InvAddCommonArgs {
+        b,
+        tid,
+        terms,
+        nterms,
+        dl,
+        attrs,
+        nulls,
+        resolve_first,
+    }: InvAddCommonArgs,
 ) -> bool {
     let mut full = false;
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
         let f21 = sift_rs_ib_stat(&*(*b).rs, 6) != 0;
         crate::guard::run_ffi(&mut eb, || {
-            sift_rs_ib_add(
-                (*b).rs,
-                b.cast(),
-                &INV_HOST_OPS,
-                tid_to_key(tid),
-                opt_slice_mut(terms, nterms.max(0) as usize),
+            sift_rs_ib_add(SiftRsIbAddArgs {
+                b: (*b).rs,
+                ctx: b.cast(),
+                ops: &INV_HOST_OPS,
+                key: tid_to_key(tid),
+                terms: opt_slice_mut(terms, nterms.max(0) as usize),
                 nterms,
                 dl,
                 attrs,
                 nulls,
                 resolve_first,
-                pool_max(),
-                pg_inv_run_docs_limit(),
-                pg_dict_max(f21),
-                &mut full,
-            )
+                pool_max: pool_max(),
+                run_docs_limit: pg_inv_run_docs_limit(),
+                dict_max: pg_dict_max(f21),
+                full_out: &mut full,
+            })
         })
     };
     check_r3(st, &eb);
@@ -382,7 +406,18 @@ pub(crate) unsafe fn sift_inv_add_attrs(
     attrs: *const i64,
     nulls: u8,
 ) -> bool {
-    unsafe { inv_add_common(b, tid, terms, nterms, dl, attrs, nulls, false) }
+    unsafe {
+        inv_add_common(InvAddCommonArgs {
+            b,
+            tid,
+            terms,
+            nterms,
+            dl,
+            attrs,
+            nulls,
+            resolve_first: false,
+        })
+    }
 }
 pub unsafe extern "C" fn sift_inv_add(
     b: *mut CSiftInvBuf,
@@ -391,9 +426,20 @@ pub unsafe extern "C" fn sift_inv_add(
     nterms: c_int,
     dl: u32,
 ) -> bool {
-    unsafe { inv_add_common(b, tid, terms, nterms, dl, ptr::null(), 0, true) }
+    unsafe {
+        inv_add_common(InvAddCommonArgs {
+            b,
+            tid,
+            terms,
+            nterms,
+            dl,
+            attrs: ptr::null(),
+            nulls: 0,
+            resolve_first: true,
+        })
+    }
 }
-unsafe fn inv_write_tracked_inner(
+struct InvWriteTrackedInnerArgs<'a0> {
     b: *mut CSiftInvBuf,
     wt: *mut HostWriteTarget,
     seg_gen: u64,
@@ -401,7 +447,19 @@ unsafe fn inv_write_tracked_inner(
     entry: *mut SiftSegEntry,
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
-    eb: &mut SiftErrBuf,
+    eb: &'a0 mut SiftErrBuf,
+}
+unsafe fn inv_write_tracked_inner(
+    InvWriteTrackedInnerArgs {
+        b,
+        wt,
+        seg_gen,
+        ref_p,
+        entry,
+        progress,
+        arg,
+        eb,
+    }: InvWriteTrackedInnerArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut cxt = ptr::null_mut();
@@ -415,12 +473,20 @@ unsafe fn inv_write_tracked_inner(
         let old = pg_mcxt_switch(cxt);
         let res = {
             let budget = sift_rs_ib_stat(&*(*b).rs, 2);
-            let nf = sift_rs_ib_stat(&*(*b).rs, 3) as c_int;
+            let nf = sift_rs_ib_stat(&*(*b).rs, 3) as i32;
             let layout = sift_rs_ib_stat(&*(*b).rs, 4) as u16;
             let positions = sift_rs_ib_stat(&*(*b).rs, 5) != 0;
             let mut sw = ptr::null_mut();
-            let st1 =
-                sift_rs_r3_segw_begin(wt, seg_gen, ref_p, cxt, positions, budget, &mut sw, eb);
+            let st1 = sift_rs_r3_segw_begin(SiftRsR3SegwBeginArgs {
+                wt,
+                seg_gen,
+                rf: ref_p,
+                mcxt: cxt,
+                positions,
+                budget,
+                out_w: &mut sw,
+                err: eb,
+            });
             if st1 != SiftStatus::Ok {
                 st1
             } else {
@@ -490,7 +556,16 @@ pub(crate) unsafe fn sift_inv_write_tracked(
 ) {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let st = inv_write_tracked_inner(b, wt, seg_gen, ref_p, entry, progress, arg, &mut eb);
+        let st = inv_write_tracked_inner(InvWriteTrackedInnerArgs {
+            b,
+            wt,
+            seg_gen,
+            ref_p,
+            entry,
+            progress,
+            arg,
+            eb: &mut eb,
+        });
         check_r3(st, &eb);
     }
 }
@@ -557,7 +632,7 @@ unsafe fn spill_to_inner(
 pub unsafe extern "C" fn sift_inv_spill(b: *mut CSiftInvBuf) -> *mut CSiftRun {
     unsafe {
         let run = {
-            let nf = sift_rs_ib_stat(&*(*b).rs, 3) as c_int;
+            let nf = sift_rs_ib_stat(&*(*b).rs, 3) as i32;
             run_new((*b).parent, ptr::null_mut(), ptr::null_mut(), 0, 0, nf)
         };
         checked_call(|eb| spill_to_inner(b, run, eb));
@@ -571,7 +646,7 @@ pub(crate) unsafe fn sift_inv_spill_fileset(
 ) -> *mut CSiftRun {
     unsafe {
         let run = {
-            let nf = sift_rs_ib_stat(&*(*b).rs, 3) as c_int;
+            let nf = sift_rs_ib_stat(&*(*b).rs, 3) as i32;
             run_new_home((*b).parent, home.cast(), nf)
         };
         checked_call(|eb| spill_to_inner(b, run, eb));

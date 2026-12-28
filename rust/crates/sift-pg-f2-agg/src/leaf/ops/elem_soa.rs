@@ -11,7 +11,6 @@ use crate::source::totals::CAggAcc;
 use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
 use crate::two::star_read::CSiftPreaggReadSpec;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::agg::SIFT_VEC_LEN;
@@ -19,11 +18,12 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
 pub(super) fn all_rows_sel(n: u16) -> CSiftBatchSel {
-    let mut bs: CSiftBatchSel = unsafe { zeroed() };
+    let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
     bs.n_raw = n;
     bs.n_active = n;
     bs.all_active = true;
@@ -121,16 +121,29 @@ pub(crate) unsafe fn sift_f2e_pg_decode_keyp(
     }
     a.arg0.cast()
 }
+pub(crate) struct SiftF2ePgDecodeViewArgs {
+    pub(crate) def: *const SiftColDef,
+    pub(crate) v: *const c_void,
+    pub(crate) col: c_int,
+    pub(crate) n: c_int,
+    pub(crate) as_dict: bool,
+    pub(crate) rows: *const u16,
+    pub(crate) nrows: c_int,
+    pub(crate) out: *mut CColView,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2e_pg_decode_view(
-    def: *const SiftColDef,
-    v: *const c_void,
-    col: c_int,
-    n: c_int,
-    as_dict: bool,
-    rows: *const u16,
-    nrows: c_int,
-    out: *mut CColView,
-    err: *mut SiftErrBuf,
+    SiftF2ePgDecodeViewArgs {
+        def,
+        v,
+        col,
+        n,
+        as_dict,
+        rows,
+        nrows,
+        out,
+        err,
+    }: SiftF2ePgDecodeViewArgs,
 ) {
     let mut a = leaf::preaggregate::F2DecodeView {
         index1: col,
@@ -153,16 +166,29 @@ pub(crate) unsafe fn sift_f2e_pg_decode_payloads(
     let mut a = leaf::preaggregate::F2DecodePayloads::new(leaf, v.cast_mut(), cv.cast());
     unsafe { a.call(err) };
 }
+pub(crate) struct SiftF2ePgPinRangeZoneArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) pin: *mut c_void,
+    pub(crate) g: u32,
+    pub(crate) leaf: c_int,
+    pub(crate) range_type: u32,
+    pub(crate) nvalues_out: &'a0 mut u32,
+    pub(crate) min_out: *mut i64,
+    pub(crate) max_out: *mut i64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
-    rel: *mut HostRel,
-    pin: *mut c_void,
-    g: u32,
-    leaf: c_int,
-    range_type: u32,
-    nvalues_out: &mut u32,
-    min_out: *mut i64,
-    max_out: *mut i64,
-    err: *mut SiftErrBuf,
+    SiftF2ePgPinRangeZoneArgs {
+        rel,
+        pin,
+        g,
+        leaf,
+        range_type,
+        nvalues_out,
+        min_out,
+        max_out,
+        err,
+    }: SiftF2ePgPinRangeZoneArgs<'_>,
 ) -> bool {
     let mut a = leaf::preaggregate::F2PinRangeZone::new(7, g, range_type, leaf, rel.cast(), pin);
     if unsafe { a.call(err) } != SiftStatus::Ok || !a.flag0 {
@@ -241,19 +267,33 @@ struct CSiftCardStatsViewPrefix {
     joints: *const CSiftCardJoint,
     n_joints: u32,
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2ePgGranuleCellInputsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) view_p: *const c_void,
+    pub(crate) ix_p: *const c_void,
+    pub(crate) spec_p: *const c_void,
+    pub(crate) total_live_out: &'a0 mut u64,
+    pub(crate) nkeys_out: &'a1 mut c_int,
+    pub(crate) leaves_out: *mut u16,
+    pub(crate) ndvs_out: *mut f64,
+    pub(crate) n_out: &'a2 mut c_int,
+    pub(crate) joints_out: &'a3 mut *const CSiftCardJoint,
+    pub(crate) njoints_out: &'a4 mut u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
-    view_p: *const c_void,
-    ix_p: *const c_void,
-    spec_p: *const c_void,
-    total_live_out: &mut u64,
-    nkeys_out: &mut c_int,
-    leaves_out: *mut u16,
-    ndvs_out: *mut f64,
-    n_out: &mut c_int,
-    joints_out: &mut *const CSiftCardJoint,
-    njoints_out: &mut u32,
-    err: *mut SiftErrBuf,
+    SiftF2ePgGranuleCellInputsArgs {
+        view_p,
+        ix_p,
+        spec_p,
+        total_live_out,
+        nkeys_out,
+        leaves_out,
+        ndvs_out,
+        n_out,
+        joints_out,
+        njoints_out,
+        err,
+    }: SiftF2ePgGranuleCellInputsArgs<'_, '_, '_, '_, '_>,
 ) {
     let view = if view_p.is_null() {
         None
@@ -342,19 +382,33 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
 }
 static SOA_HAS_BIN: [AtomicBool; SIFT_AGG_MAX_KEYS] =
     [const { AtomicBool::new(false) }; SIFT_AGG_MAX_KEYS];
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2ePgSoaBuildReadSpecMasksArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) pa: *const c_void,
+    pub(crate) pb: *const c_void,
+    pub(crate) _o: &'a0 CSiftF2GranOffer,
+    pub(crate) allow_soa_only: bool,
+    pub(crate) spec: *mut CSiftPreaggReadSpec,
+    pub(crate) cd_out: &'a1 mut *const CSiftPreaggCubeDesc,
+    pub(crate) dict_out: &'a2 mut *const CSiftKeyDict,
+    pub(crate) pred_dim_out: &'a3 mut *const c_int,
+    pub(crate) quals_out: &'a4 mut *const CSiftPreaggQual,
+    pub(crate) nquals_out: &'a5 mut c_int,
+    pub(crate) qual_dim_out: &'a6 mut *const c_int,
+}
 pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
-    pa: *const c_void,
-    pb: *const c_void,
-    _o: &CSiftF2GranOffer,
-    allow_soa_only: bool,
-    spec: *mut CSiftPreaggReadSpec,
-    cd_out: &mut *const CSiftPreaggCubeDesc,
-    dict_out: &mut *const CSiftKeyDict,
-    pred_dim_out: &mut *const c_int,
-    quals_out: &mut *const CSiftPreaggQual,
-    nquals_out: &mut c_int,
-    qual_dim_out: &mut *const c_int,
+    SiftF2ePgSoaBuildReadSpecMasksArgs {
+        pa,
+        pb,
+        _o,
+        allow_soa_only,
+        spec,
+        cd_out,
+        dict_out,
+        pred_dim_out,
+        quals_out,
+        nquals_out,
+        qual_dim_out,
+    }: SiftF2ePgSoaBuildReadSpecMasksArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         let a0 = leaf::preaggregate::Spec::new(pa.cast_mut(), pb.cast_mut()).query();
@@ -403,7 +457,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
                 }
             }
         }
-        let scope_dim = a1.oid2 as c_int;
+        let scope_dim = a1.oid2 as i32;
         if scope_dim >= 0 {
             sp.dim_mask |= 1u16 << scope_dim;
         }
@@ -533,7 +587,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
     for i in 0..nkeys as usize {
         if unsafe { *key_dim.add(i) >= 0 && !(*bin_out.add(i)).is_null() } {
             let mut ba = leaf::preaggregate::AggKeyBin::new(
-                i as c_int,
+                i as i32,
                 pa,
                 pb.cast_mut().cast(),
                 (unsafe { kb_vec.add(i) }).cast(),

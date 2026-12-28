@@ -375,7 +375,7 @@ pub unsafe extern "C" fn sift_agg_star_attr_pushes(
                 dim.cast::<c_void>(),
                 key.cast::<c_void>(),
                 push as usize as i64,
-            )? as c_int)
+            )? as i32)
         })
     }
 }
@@ -396,7 +396,7 @@ pub unsafe extern "C" fn sift_agg_star_elem_pushes(
                 dim.cast(),
                 key.cast(),
                 push,
-            )? as c_int)
+            )? as i32)
         })
     }
 }

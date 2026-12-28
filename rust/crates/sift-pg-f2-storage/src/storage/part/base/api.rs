@@ -12,6 +12,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_part_read_bytes(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -130,7 +131,7 @@ pub unsafe extern "C" fn sift_part_write(
     input: *const crate::f2::storage::granule::part::write_abi::CPartIn,
 ) -> crate::f2::storage::abi::base::CPartDesc {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, core::mem::zeroed(), |d| {
+        sift_pg_base::pg::frame::pg_result_out(rel, FromZeros::new_zeroed(), |d| {
             super::format_exports::sift_r3_part_write(rel, input, d)
         })
     }
@@ -166,7 +167,7 @@ pub unsafe fn sift_part_move_tail_guarded(
     guard: *mut sift_abi::HostBuildGuard,
 ) -> super::format_abi::CPartMove {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, core::mem::zeroed(), |mv| {
+        sift_pg_base::pg::frame::pg_result_out(rel, FromZeros::new_zeroed(), |mv| {
             super::sift_r3_part_move_tail_guarded(rel, part, cut, to, nto, guard, mv)
         })
     }

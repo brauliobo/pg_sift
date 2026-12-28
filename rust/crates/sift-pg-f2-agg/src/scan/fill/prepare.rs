@@ -1,6 +1,6 @@
 use super::scan::derive_columns_impl;
 use super::{
-    CAggRaises, CAggScan, SIFT_AGG_SCORE_ATTNO, SIFT_EL_FILTER_GATED_SKIPS,
+    CAggRaises, CAggScan, FillOneColImplArgs, SIFT_AGG_SCORE_ATTNO, SIFT_EL_FILTER_GATED_SKIPS,
     SIFT_EL_REJECTED_GRANULES_SKIPPED, ensure_col_buf, ensure_col_leaves_impl, fill_one_col_impl,
     fill_scan_tidvec, raise_at_impl, spec_fvec,
 };
@@ -8,7 +8,9 @@ use crate::common::{err_failed, err_status};
 use crate::scan::fill::pg_scan::{
     sift_host_pg_mcxt_reset, sift_pg_sf_batch_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
 };
-use crate::scan::fill::scan::filter::{cut_equi_filter_impl, pipe_raise_row_impl};
+use crate::scan::fill::scan::filter::{
+    PipeRaiseRowImplArgs, cut_equi_filter_impl, pipe_raise_row_impl,
+};
 use crate::source::pred::CColView;
 use core::ffi::c_int;
 use core::ptr;
@@ -36,8 +38,7 @@ unsafe fn bq_filter_batch(bq: *mut core::ffi::c_void, s: *mut CAggScan, err: *mu
         );
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn fill_stage_cols(
+struct FillStageColsArgs {
     s: *mut CAggScan,
     stage: u8,
     views: *const CColView,
@@ -50,6 +51,22 @@ unsafe fn fill_stage_cols(
     active: c_int,
     raises: *mut *mut *mut u64,
     err: *mut SiftErrBuf,
+}
+unsafe fn fill_stage_cols(
+    FillStageColsArgs {
+        s,
+        stage,
+        views,
+        tid,
+        score,
+        part_gen,
+        off,
+        n,
+        mask,
+        active,
+        raises,
+        err,
+    }: FillStageColsArgs,
 ) {
     unsafe {
         let sr = &*s;
@@ -63,7 +80,7 @@ unsafe fn fill_stage_cols(
                     && c.stage == stage
                     && !col_is_elided(c.non_filter_use, c.fclause_reads, sr.batch_filter_all_true)
                 {
-                    ensure_col_leaves_impl(s, i as c_int, mask, stage == SAGG_STAGE_ARG, &mut *err);
+                    ensure_col_leaves_impl(s, i as i32, mask, stage == SAGG_STAGE_ARG, &mut *err);
                     return_on_error!(err);
                 }
             }
@@ -76,9 +93,20 @@ unsafe fn fill_stage_cols(
                 && c.stage == stage
                 && !col_is_elided(c.non_filter_use, c.fclause_reads, sr.batch_filter_all_true)
             {
-                fill_one_col_impl(
-                    s, i as c_int, views, tid, score, part_gen, off, n, mask, active, raises, err,
-                );
+                fill_one_col_impl(FillOneColImplArgs {
+                    s,
+                    i: i as i32,
+                    views,
+                    tid,
+                    score,
+                    part_gen,
+                    off,
+                    n,
+                    mask,
+                    active,
+                    raises,
+                    err,
+                });
                 return_on_error!(err);
             }
         }
@@ -137,7 +165,7 @@ unsafe fn gate_raises_impl(s: *mut CAggScan, raises: *const *mut u64, err: &mut 
                         }
                         sift_clause_pred_reach(
                             cl,
-                            p as c_int,
+                            p as i32,
                             fvecs,
                             u32::from(sr.bs.n_raw),
                             sr.bs.mask.as_ptr(),
@@ -178,8 +206,17 @@ pub(crate) unsafe fn pipe_raises_impl(
             while bits != 0 {
                 let b = bits.trailing_zeros() as usize;
                 bits &= bits - 1;
-                let i = (w * 64 + b) as c_int;
-                let drop_row = pipe_raise_row_impl(s, views, tid, r, off, n, i, err);
+                let i = (w * 64 + b) as i32;
+                let drop_row = pipe_raise_row_impl(PipeRaiseRowImplArgs {
+                    s,
+                    views,
+                    tid,
+                    r,
+                    off,
+                    n,
+                    i,
+                    err,
+                });
                 if err_failed(err) {
                     (*s).bs = all;
                     return;
@@ -195,15 +232,27 @@ pub(crate) unsafe fn pipe_raises_impl(
         (*s).bs.all_active = left == n as u32;
     }
 }
+pub(crate) struct FoldPrepareImplArgs {
+    pub(crate) s: *mut CAggScan,
+    pub(crate) views: *const CColView,
+    pub(crate) score: *const f32,
+    pub(crate) tid: *const u64,
+    pub(crate) part_gen: u64,
+    pub(crate) off: c_int,
+    pub(crate) n: c_int,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn fold_prepare_impl(
-    s: *mut CAggScan,
-    views: *const CColView,
-    score: *const f32,
-    tid: *const u64,
-    part_gen: u64,
-    off: c_int,
-    n: c_int,
-    err: *mut SiftErrBuf,
+    FoldPrepareImplArgs {
+        s,
+        views,
+        score,
+        tid,
+        part_gen,
+        off,
+        n,
+        err,
+    }: FoldPrepareImplArgs,
 ) -> bool {
     if s.is_null() || n < 0 {
         return false;
@@ -228,9 +277,20 @@ pub(crate) unsafe fn fold_prepare_impl(
         let run_stage = |stage: u8, raises_ptr: &mut *mut *mut u64| -> bool {
             let mptr = (*s).bs.mask.as_ptr();
             let act = c_int::from((*s).bs.n_active);
-            fill_stage_cols(
-                s, stage, views, tid, score, part_gen, off, n, mptr, act, raises_ptr, err,
-            );
+            fill_stage_cols(FillStageColsArgs {
+                s,
+                stage,
+                views,
+                tid,
+                score,
+                part_gen,
+                off,
+                n,
+                mask: mptr,
+                active: act,
+                raises: raises_ptr,
+                err,
+            });
             !err_failed(err)
         };
         if !(*s).bq_uncast.is_null() {
@@ -303,7 +363,7 @@ pub(crate) unsafe fn fold_prepare_impl(
                         },
                     );
                     if let Some(row_i) = first_set_row(&rr.rows, nu) {
-                        raise_at_impl(s, views, tid, &rr, off, row_i as c_int, &mut *err);
+                        raise_at_impl(s, views, tid, &rr, off, row_i as i32, &mut *err);
                         return_on_error!(err, false);
                     }
                 }
@@ -367,42 +427,42 @@ pub(crate) unsafe fn fold_prepare_impl(
                         cr.vec.sel = ptr::null_mut();
                         continue;
                     }
-                    ensure_col_leaves_impl(s, i as c_int, gated.as_ptr(), true, &mut *err);
+                    ensure_col_leaves_impl(s, i as i32, gated.as_ptr(), true, &mut *err);
                     if !err_failed(err) {
-                        fill_one_col_impl(
+                        fill_one_col_impl(FillOneColImplArgs {
                             s,
-                            i as c_int,
+                            i: i as i32,
                             views,
                             tid,
                             score,
                             part_gen,
                             off,
                             n,
-                            gated.as_ptr(),
-                            gcnt as c_int,
-                            &mut raises,
+                            mask: gated.as_ptr(),
+                            active: gcnt as i32,
+                            raises: &mut raises,
                             err,
-                        );
+                        });
                     }
                 } else {
                     let bm = (*s).bs.mask.as_ptr();
                     let ba = c_int::from((*s).bs.n_active);
-                    ensure_col_leaves_impl(s, i as c_int, bm, true, &mut *err);
+                    ensure_col_leaves_impl(s, i as i32, bm, true, &mut *err);
                     if !err_failed(err) {
-                        fill_one_col_impl(
+                        fill_one_col_impl(FillOneColImplArgs {
                             s,
-                            i as c_int,
+                            i: i as i32,
                             views,
                             tid,
                             score,
                             part_gen,
                             off,
                             n,
-                            bm,
-                            ba,
-                            &mut raises,
+                            mask: bm,
+                            active: ba,
+                            raises: &mut raises,
                             err,
-                        );
+                        });
                     }
                 }
                 return_on_error!(err, false);
@@ -454,7 +514,7 @@ pub(crate) unsafe fn fold_prepare_impl(
                 }
                 pipe_raises_impl(s, views, tid, &rr, off, n, &mut *err);
             } else if let Some(row_i) = first_set_row(&rr.rows, nu) {
-                raise_at_impl(s, views, tid, &rr, off, row_i as c_int, &mut *err);
+                raise_at_impl(s, views, tid, &rr, off, row_i as i32, &mut *err);
             }
             return_on_error!(err, false);
         }
@@ -462,7 +522,6 @@ pub(crate) unsafe fn fold_prepare_impl(
         (*s).bs.n_active > 0
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_agg_fold_prepare(
     s: *mut CAggScan,
     views: *const CColView,
@@ -475,7 +534,16 @@ pub unsafe extern "C" fn sift_f2_agg_fold_prepare(
     let mut keep = false;
     unsafe {
         pg_global::call(|eb| {
-            keep = fold_prepare_impl(s, views, score, tid, part_gen, off, n, eb);
+            keep = fold_prepare_impl(FoldPrepareImplArgs {
+                s,
+                views,
+                score,
+                tid,
+                part_gen,
+                off,
+                n,
+                err: eb,
+            });
             err_status(eb)
         });
     }

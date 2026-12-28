@@ -32,20 +32,22 @@ unsafe fn rows_of(
         let (mut input_p, mut keyvec_p, mut argvec_p) =
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         crate::leaf::spill_stream::sift_r3_rw_alloc_rows(
-            g.cast(),
-            core::mem::size_of::<AggRows>(),
-            nslots,
-            nkeys,
-            nvec,
-            core::mem::size_of::<RowSlot>(),
-            core::mem::size_of::<RowInput>(),
-            VEC_BYTES,
-            &mut rs_void,
-            &mut cx,
-            &mut slot_p,
-            &mut input_p,
-            &mut keyvec_p,
-            &mut argvec_p,
+            crate::leaf::spill_stream::SiftR3RwAllocRowsArgs {
+                g: g.cast(),
+                size: core::mem::size_of::<AggRows>(),
+                nslots,
+                nkeys,
+                nvec,
+                slot_sz: core::mem::size_of::<RowSlot>(),
+                input_sz: core::mem::size_of::<RowInput>(),
+                _vec_bytes: VEC_BYTES,
+                out_rs: &mut rs_void,
+                out_cx: &mut cx,
+                out_slot: &mut slot_p,
+                out_input: &mut input_p,
+                out_keyvec: &mut keyvec_p,
+                out_argvec: &mut argvec_p,
+            },
         )?;
         let rs = rs_void.cast::<AggRows>();
         (*g).rows = rs.cast();
@@ -212,8 +214,8 @@ unsafe fn row_write(
         SiftStatus::Ok
     }
 }
-unsafe fn put_row(
-    g: &mut CSiftAggGroup,
+struct PutRowArgs<'a0> {
+    g: &'a0 mut CSiftAggGroup,
     rs: *mut AggRows,
     set: *mut CAggSet,
     keyvec: *const *const c_void,
@@ -221,6 +223,18 @@ unsafe fn put_row(
     hash: u64,
     r: u16,
     err: *mut SiftErrBuf,
+}
+unsafe fn put_row(
+    PutRowArgs {
+        g,
+        rs,
+        set,
+        keyvec,
+        argvec,
+        hash,
+        r,
+        err,
+    }: PutRowArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let set_base = g.set;
@@ -310,15 +324,28 @@ unsafe fn rows_key_hash(
         hash
     }
 }
+#[derive(Debug)]
+pub struct SiftRsGroupRowsSplitArgs<'a0> {
+    pub g: *mut c_void,
+    pub set: *mut c_void,
+    pub keyvec: *const *const c_void,
+    pub argvec: *const *const c_void,
+    pub hash: *const u64,
+    pub n: u16,
+    pub out_kept: *mut u16,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_group_rows_split(
-    g: *mut c_void,
-    set: *mut c_void,
-    keyvec: *const *const c_void,
-    argvec: *const *const c_void,
-    hash: *const u64,
-    n: u16,
-    out_kept: *mut u16,
-    err: &mut SiftErrBuf,
+    SiftRsGroupRowsSplitArgs {
+        g,
+        set,
+        keyvec,
+        argvec,
+        hash,
+        n,
+        out_kept,
+        err,
+    }: SiftRsGroupRowsSplitArgs<'_>,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
@@ -339,16 +366,16 @@ pub unsafe fn sift_rs_group_rows_split(
                 } else {
                     *hash.add(k)
                 };
-                crate::try_status!(put_row(
-                    &mut *(g),
+                crate::try_status!(put_row(PutRowArgs {
+                    g: &mut *(g),
                     rs,
-                    set.cast(),
+                    set: set.cast(),
                     keyvec,
                     argvec,
-                    h,
-                    row_idx,
+                    hash: h,
+                    r: row_idx,
                     err
-                ));
+                }));
             } else {
                 *sel.add(kept as usize) = *sel.add(k);
                 *slots.add(kept as usize) = *slots.add(k);

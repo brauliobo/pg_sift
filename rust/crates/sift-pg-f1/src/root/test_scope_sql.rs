@@ -41,7 +41,6 @@ pub unsafe fn sift_rs_test_scope_expand_emit(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_test_scope_entries(
     rsi: *mut c_void,
     index: *mut HostRel,
@@ -354,16 +353,30 @@ pub unsafe fn sift_rs_test_i64_contains(members: *const i64, n: u32, fk: i64) ->
     let slice = unsafe { core::slice::from_raw_parts(members, n as usize) };
     slice.binary_search(&fk).is_ok()
 }
+#[derive(Debug)]
+pub struct SiftRsTestTakeOrGenTupleArgs {
+    pub fcinfo: *mut sift_abi::HostCallInfo,
+    pub mode: c_int,
+    pub a_i64: i64,
+    pub b_u64: u64,
+    pub c_u32: u32,
+    pub b_f64: f64,
+    pub flag: bool,
+    pub why: c_int,
+    pub out: *mut usize,
+}
 pub unsafe fn sift_rs_test_take_or_gen_tuple(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    mode: c_int,
-    a_i64: i64,
-    b_u64: u64,
-    c_u32: u32,
-    b_f64: f64,
-    flag: bool,
-    why: c_int,
-    out: *mut usize,
+    SiftRsTestTakeOrGenTupleArgs {
+        fcinfo,
+        mode,
+        a_i64,
+        b_u64,
+        c_u32,
+        b_f64,
+        flag,
+        why,
+        out,
+    }: SiftRsTestTakeOrGenTupleArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut vals = [0usize; 3];

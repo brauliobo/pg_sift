@@ -18,6 +18,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};
 use sift_pg_base::guard;
+use sift_pg_base::zero::FromZeros;
 pub const SIFT_PIPE_MAX_COLS: usize = 64;
 /// C-ABI mirror of `SiftBatchProducer` (`src/agg/expr/pg.h`).
 #[repr(C)]
@@ -74,7 +75,6 @@ pub struct CSiftBatchEmitter {
 }
 struct EstateReg {
     estate: usize,
-    #[allow(clippy::vec_box)]
     prods: Vec<Box<CSiftBatchProducer>>,
 }
 sift_pg_base::pg_backend_local! {
@@ -230,7 +230,7 @@ pub fn pipe_batch_init(
         0
     };
     b.desc = desc;
-    b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as c_int;
+    b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as i32;
     b.sel = join_host::aligned(cx, size_of::<CSiftBatchSel>() as u64)?.cast();
     b.batch_cx = join_host::create_context(cx, c"sift pipe batch".as_ptr().cast_mut().cast())?;
     if b.ncols == 0 {
@@ -268,20 +268,33 @@ pub fn pipe_batch_init(
             typid: if vt == SVEC_DATUM { typid } else { 0 },
             typlen: attlen,
             typbyval: attbyval,
-            ..unsafe { core::mem::zeroed() }
+            ..FromZeros::new_zeroed()
         };
     }
     Ok(())
 }
+#[derive(Debug)]
+pub struct BatchPutValueArgs {
+    pub vtype: u32,
+    pub data: *mut c_void,
+    pub r: u16,
+    pub d: u64,
+    pub typid: u32,
+    pub typbyval: bool,
+    pub typlen: i16,
+    pub cx: *mut c_void,
+}
 pub fn batch_put_value(
-    vtype: u32,
-    data: *mut c_void,
-    r: u16,
-    d: u64,
-    typid: u32,
-    typbyval: bool,
-    typlen: i16,
-    cx: *mut c_void,
+    BatchPutValueArgs {
+        vtype,
+        data,
+        r,
+        d,
+        typid,
+        typbyval,
+        typlen,
+        cx,
+    }: BatchPutValueArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let idx = usize::from(r);
@@ -344,16 +357,16 @@ pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: *mut c_void) -> Resu
             let (is_null, val) = (*nulls.add(c), *vals.add(c) as u64);
             if !is_null {
                 *b.col[c].valid.add(ri >> 6) |= 1u64 << (ri & 63);
-                batch_put_value(
-                    b.col[c].r#type,
-                    b.col[c].data,
+                batch_put_value(BatchPutValueArgs {
+                    vtype: b.col[c].r#type,
+                    data: b.col[c].data,
                     r,
-                    val,
-                    b.typid[c],
-                    b.typbyval[c],
-                    b.typlen[c],
-                    b.batch_cx.cast(),
-                )?;
+                    d: val,
+                    typid: b.typid[c],
+                    typbyval: b.typbyval[c],
+                    typlen: b.typlen[c],
+                    cx: b.batch_cx.cast(),
+                })?;
             }
         }
         (*b.sel).mask[ri >> 6] |= 1u64 << (ri & 63);
@@ -506,7 +519,7 @@ pub fn batch_puller_init(
             let qual = join_host::structs::tail::state_exprs(unwrapped, 0)?[1];
             let nplans = a[0] as usize;
             if nplans > 0 && a[1] == 0 && a[2] == 0 && qual.is_null() {
-                p.narms = nplans as c_int;
+                p.narms = nplans as i32;
                 p.union_arms = p_u64(a[3]);
                 p.arm_pullers = join_host::context_zero(
                     cx,
@@ -693,3 +706,7 @@ pub unsafe fn batch_emitter_free(e: *mut CSiftBatchEmitter) -> Result<(), SiftEr
         Ok(())
     }
 }
+
+sift_pg_base::from_zeros!(CSiftBatchPuller);
+sift_pg_base::from_zeros!(CSiftPipeBatch);
+sift_pg_base::from_zeros!(CSiftBatchEmitter);

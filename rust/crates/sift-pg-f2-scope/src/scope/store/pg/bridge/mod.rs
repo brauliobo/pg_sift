@@ -71,15 +71,27 @@ pub(crate) unsafe fn sift_pg_over_decode_rows<R>(
         })
     }
 }
+pub(crate) struct SiftPgDecodeColsArgs<'a0> {
+    pub(crate) p: *mut c_void,
+    pub(crate) s: *mut c_void,
+    pub(crate) g: u32,
+    pub(crate) at: *const u16,
+    pub(crate) n: u32,
+    pub(crate) need: u32,
+    pub(crate) r: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_decode_cols(
-    p: *mut c_void,
-    s: *mut c_void,
-    g: u32,
-    at: *const u16,
-    n: u32,
-    need: u32,
-    r: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftPgDecodeColsArgs {
+        p,
+        s,
+        g,
+        at,
+        n,
+        need,
+        r,
+        err,
+    }: SiftPgDecodeColsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -177,28 +189,42 @@ pub(crate) unsafe fn sift_pg_slot_leaf_exact(
         })
     }
 }
+pub(crate) struct SiftPgViewOpenProjectArgs<'a0> {
+    pub(crate) gv: *mut CF2sGranView,
+    pub(crate) p: *mut crate::scope::store::structs::CScopeParts,
+    pub(crate) s: *mut c_void,
+    pub(crate) gi: u32,
+    pub(crate) want: *mut bool,
+    pub(crate) mp: i32,
+    pub(crate) ep: i32,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_view_open_project(
-    gv: *mut CF2sGranView,
-    p: *mut crate::scope::store::structs::CScopeParts,
-    s: *mut c_void,
-    gi: u32,
-    want: *mut bool,
-    mp: i32,
-    ep: i32,
-    err: &mut SiftErrBuf,
+    SiftPgViewOpenProjectArgs {
+        gv,
+        p,
+        s,
+        gi,
+        want,
+        mp,
+        ep,
+        err,
+    }: SiftPgViewOpenProjectArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
             crate::scope::store::slot_rt::sift_f2s_view_open(
-                gv.cast(),
-                p,
-                s.cast(),
-                gi,
-                want,
-                false,
-                false,
-                mp,
-                ep,
+                crate::scope::store::slot_rt::SiftF2sViewOpenArgs {
+                    gv_ptr: gv.cast(),
+                    p_ptr: p,
+                    s_ptr: s.cast(),
+                    g: gi,
+                    want,
+                    batch: false,
+                    member_first: false,
+                    member_phys: mp,
+                    excl_phys: ep,
+                },
             );
             crate::scope::store::slot_rt::sift_f2s_view_project_all(gv.cast());
         })
@@ -301,34 +327,56 @@ pub(crate) unsafe fn sift_pg_over_read_mask(
 ) -> SiftStatus {
     unsafe {
         let pp = &*p;
-        sift_pg_w5a_read_mask(
+        sift_pg_w5a_read_mask(SiftPgW5aReadMaskArgs {
             p,
-            pp.meta,
-            pp.fkeys,
-            pp.nfkeys,
-            pp.changed,
-            pp.nchanged,
-            sp,
-            mask_out,
+            m: pp.meta,
+            keys: pp.fkeys,
+            nkeys: pp.nfkeys,
+            changed: pp.changed,
+            nchanged: pp.nchanged,
+            span: sp,
+            mask: mask_out,
             err,
-        )
+        })
     }
 }
+pub(crate) struct SiftPgW5aReadMaskArgs<'a0> {
+    pub(crate) p: *mut CScopeParts,
+    pub(crate) m: *const SiftScopeMetaC,
+    pub(crate) keys: *const i64,
+    pub(crate) nkeys: u32,
+    pub(crate) changed: *const i64,
+    pub(crate) nchanged: u32,
+    pub(crate) span: *const CSiftScopeSpan,
+    pub(crate) mask: *mut SiftScopeReadMaskC,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w5a_read_mask(
-    p: *mut CScopeParts,
-    m: *const SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    changed: *const i64,
-    nchanged: u32,
-    span: *const CSiftScopeSpan,
-    mask: *mut SiftScopeReadMaskC,
-    err: &mut SiftErrBuf,
+    SiftPgW5aReadMaskArgs {
+        p,
+        m,
+        keys,
+        nkeys,
+        changed,
+        nchanged,
+        span,
+        mask,
+        err,
+    }: SiftPgW5aReadMaskArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
             crate::scope::store::route_rt::sift_f2s_read_mask(
-                p, m, keys, nkeys, changed, nchanged, span, mask,
+                crate::scope::store::route_rt::SiftF2sReadMaskArgs {
+                    p,
+                    m,
+                    keys,
+                    nkeys,
+                    changed,
+                    nchanged,
+                    span,
+                    mask,
+                },
             );
         })
     }
@@ -505,16 +553,29 @@ pub(crate) unsafe fn sift_pg_over_dv_delta_sink(
         })
     }
 }
+pub(crate) struct SiftPgOverLiveCubeLookupArgs<'a0, 'a1, 'a2> {
+    pub(crate) p: *mut crate::scope::store::structs::CScopeParts,
+    pub(crate) key: i64,
+    pub(crate) month: i32,
+    pub(crate) ue: bool,
+    pub(crate) dist: bool,
+    pub(crate) out: *mut c_void,
+    pub(crate) have: &'a0 mut bool,
+    pub(crate) hit: &'a1 mut bool,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_over_live_cube_lookup(
-    p: *mut crate::scope::store::structs::CScopeParts,
-    key: i64,
-    month: i32,
-    ue: bool,
-    dist: bool,
-    out: *mut c_void,
-    have: &mut bool,
-    hit: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgOverLiveCubeLookupArgs {
+        p,
+        key,
+        month,
+        ue,
+        dist,
+        out,
+        have,
+        hit,
+        err,
+    }: SiftPgOverLiveCubeLookupArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {

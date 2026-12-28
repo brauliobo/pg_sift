@@ -29,6 +29,7 @@ pub struct SiftColRowC {
     pub val: *mut SiftColValueC,
     pub elem: *mut *mut SiftColValueC,
 }
+sift_pg_base::from_zeros!(SiftColRowC);
 const _: () = assert!(size_of::<SiftColRowC>() == 32);
 const _: () = assert!(offset_of!(SiftColRowC, ncols) == 8);
 const _: () = assert!(offset_of!(SiftColRowC, val) == 16);
@@ -368,15 +369,27 @@ pub(crate) fn vals_put_inner(
         v.n += 1;
     }
 }
+pub(crate) struct ValsPutVarInnerArgs<'a0> {
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) v: &'a0 mut SiftCValsC,
+    pub(crate) leaf: *const SiftColDef,
+    pub(crate) s: *const u8,
+    pub(crate) len: u32,
+    pub(crate) isnull: bool,
+    pub(crate) ovf: bool,
+    pub(crate) tag: u8,
+}
 pub(crate) fn vals_put_var_inner(
-    mcxt: *mut HostMemCtx,
-    v: &mut SiftCValsC,
-    leaf: *const SiftColDef,
-    s: *const u8,
-    mut len: u32,
-    isnull: bool,
-    ovf: bool,
-    tag: u8,
+    ValsPutVarInnerArgs {
+        mcxt,
+        v,
+        leaf,
+        s,
+        mut len,
+        isnull,
+        ovf,
+        tag,
+    }: ValsPutVarInnerArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let start = if v.n == 0 {
@@ -598,7 +611,7 @@ pub(crate) fn leaf_fits_inner(b: &mut SiftColBatchC, id: usize, s: *const u8, le
         if !vm.noted {
             vm.noted = true;
             let def = &*(*b.schema).cols.add(id);
-            f1_log_string_overflow(id as c_int, c_int::from(def.attno), def.path, budget);
+            f1_log_string_overflow(id as i32, c_int::from(def.attno), def.path, budget);
         }
         false
     }
@@ -651,16 +664,16 @@ pub(crate) fn put_value_inner(
         let mcxt = b.mcxt;
         if store == SIFT_COLS_VAR {
             let cv = &mut *b.col.add(id);
-            return vals_put_var_inner(
+            return vals_put_var_inner(ValsPutVarInnerArgs {
                 mcxt,
-                cv,
-                def_ptr,
-                v.as_str_ptr(),
-                v.len,
+                v: cv,
+                leaf: def_ptr,
+                s: v.as_str_ptr(),
+                len: v.len,
                 isnull,
-                v.overflow,
-                v.tag,
-            );
+                ovf: v.overflow,
+                tag: v.tag,
+            });
         }
         let key = if isnull {
             0i64

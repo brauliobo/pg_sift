@@ -9,8 +9,8 @@ use core::{ptr, slice};
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_agg_exec::par::derive::{
-    extract_active_ts, fill_active_int_extract, fill_active_int_plain, for_each_active_bit,
-    gather_active_i64,
+    FillActiveIntExtractArgs, FillActiveIntPlainArgs, extract_active_ts, fill_active_int_extract,
+    fill_active_int_plain, for_each_active_bit, gather_active_i64,
 };
 use sift_agg_exec::win::carry::pg_varlena_header;
 use sift_pg_base::guard::opt_slice;
@@ -38,6 +38,7 @@ pub struct ParColView {
     pub dcode: *const u32,
     pub dict: *const CSiftGranuleDict,
 }
+sift_pg_base::from_zeros!(ParColView);
 /// C-ABI mirror of `ParLoad` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -223,15 +224,28 @@ pub unsafe fn par_fill_str_src(s_raw: *const c_void, ld_raw: *const c_void, out:
         );
     }
 }
+#[derive(Debug)]
+pub struct ParFillIntSrcArgs {
+    pub s_raw: *const c_void,
+    pub ld_raw: *const c_void,
+    pub xor_mask: u64,
+    pub out: *mut u64,
+    pub knulls: *mut u64,
+    pub kbit: c_int,
+    pub nonnull_cnt: *mut u64,
+    pub saw_null: *mut bool,
+}
 pub unsafe fn par_fill_int_src(
-    s_raw: *const c_void,
-    ld_raw: *const c_void,
-    xor_mask: u64,
-    out: *mut u64,
-    knulls: *mut u64,
-    kbit: c_int,
-    nonnull_cnt: *mut u64,
-    saw_null: *mut bool,
+    ParFillIntSrcArgs {
+        s_raw,
+        ld_raw,
+        xor_mask,
+        out,
+        knulls,
+        kbit,
+        nonnull_cnt,
+        saw_null,
+    }: ParFillIntSrcArgs,
 ) -> bool {
     unsafe {
         let (s, ld, cv, active, isnull_s, out_s, mut kn_s, mut nc_s) = {
@@ -252,16 +266,16 @@ pub unsafe fn par_fill_int_src(
             let src = slice::from_raw_parts(cv.i, n);
             (
                 true,
-                fill_active_int_plain(
+                fill_active_int_plain(FillActiveIntPlainArgs {
                     active,
                     src,
-                    isnull_s,
+                    isnull: isnull_s,
                     xor_mask,
-                    out_s,
-                    kn_s,
-                    kbit as u32,
-                    nc_s,
-                ),
+                    out: out_s,
+                    knulls: kn_s,
+                    kbit: kbit as u32,
+                    nonnull_cnt: nc_s,
+                }),
             )
         } else {
             let d = &*s.d;
@@ -292,17 +306,17 @@ pub unsafe fn par_fill_int_src(
                 (true, had_n)
             } else {
                 let src = slice::from_raw_parts(cv.i, n);
-                fill_active_int_extract(
+                fill_active_int_extract(FillActiveIntExtractArgs {
                     active,
                     src,
-                    isnull_s,
-                    d.aux,
+                    isnull: isnull_s,
+                    unit_us: d.aux,
                     xor_mask,
-                    out_s,
-                    kn_s,
-                    kbit as u32,
-                    nc_s,
-                )
+                    out: out_s,
+                    knulls: kn_s,
+                    kbit: kbit as u32,
+                    nonnull_cnt: nc_s,
+                })
             }
         };
         if had_null && !saw_null.is_null() {

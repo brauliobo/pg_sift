@@ -3,10 +3,10 @@ use crate::hooks::sift_ht_destroy;
 use crate::plan::spill::iter::{RsGroupSpillIter, SpillPartitionFrame};
 use crate::plan::spill::set::{RsGroupSpill, SIFT_SPILL_MAX_DEPTH};
 use core::ffi::c_void;
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::vector::{CSiftRecBuf, CSiftSaltedHT, SIFT_HT_NO_EXT};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::st_try;
 pub unsafe fn gspill_iter_begin_inner(
     sp: *mut c_void,
@@ -39,7 +39,7 @@ pub unsafe fn gspill_iter_begin_inner(
             chunk: Vec::new(),
             stack,
             top: 0,
-            ht: zeroed(),
+            ht: FromZeros::new_zeroed(),
             live: false,
         });
         *it_out = Box::into_raw(it).cast();

@@ -14,7 +14,7 @@ use crate::wbuf::{
     SiftSegEntryC, WbufLaneC, col_tag_valid, def_has_kinds, get_varint64_n, key_from_tid,
     page_data, unzigzag, wbuf_hs, wbuf_page_misses,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_ASTEXT, SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
@@ -23,6 +23,7 @@ use sift_abi::col::{
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 unsafe extern "C" fn keys_skip_cb(arg: *mut c_void, src: *mut u8) -> bool {
     unsafe {
         let r = &mut *(arg as *mut SiftCWbufReaderC);
@@ -136,7 +137,7 @@ pub(crate) fn wbuf_keys_plan_impl(r: &mut SiftCWbufReaderC) -> Result<(), SiftEr
         if head == INVALID_BLOCK_NUMBER {
             continue;
         }
-        r.it.lane = SIFT_LANES as c_int;
+        r.it.lane = SIFT_LANES as i32;
         r.it.nextblk = head;
         r.prev_spans = false;
         while next_lane_page(r)? {}
@@ -172,15 +173,27 @@ fn advance_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
+pub(crate) struct WbufPageDeadListImplArgs {
+    pub(crate) index: *mut HostRel,
+    pub(crate) hs: usize,
+    pub(crate) page: *mut u8,
+    pub(crate) from: usize,
+    pub(crate) upto: usize,
+    pub(crate) pos: *mut u32,
+    pub(crate) key: *mut u64,
+    pub(crate) cap: u32,
+}
 pub(crate) unsafe fn wbuf_page_dead_list_impl(
-    index: *mut HostRel,
-    hs: usize,
-    page: *mut u8,
-    from: usize,
-    upto: usize,
-    pos: *mut u32,
-    key: *mut u64,
-    cap: u32,
+    WbufPageDeadListImplArgs {
+        index,
+        hs,
+        page,
+        from,
+        upto,
+        pos,
+        key,
+        cap,
+    }: WbufPageDeadListImplArgs,
 ) -> Result<u32, SiftError> {
     unsafe {
         let mut c = PageCursorC {
@@ -331,7 +344,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
         }
         let flag = *p;
         let mut cur = p.add(1);
-        *v = core::mem::zeroed();
+        *v = FromZeros::new_zeroed();
         v.isnull = (flag & (COLV_NULL | COLV_OVERFLOW)) != 0;
         v.overflow = (flag & COLV_OVERFLOW) != 0;
         v.tag = flag >> COLV_TAG_SHIFT;
@@ -549,7 +562,7 @@ where
         let wblk;
         let wpos;
         let mut first = true;
-        r.it.lane = SIFT_LANES as c_int;
+        r.it.lane = SIFT_LANES as i32;
         r.it.nextblk = startblk;
         r.prev_spans = false;
         loop {

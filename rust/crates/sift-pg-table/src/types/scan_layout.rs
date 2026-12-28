@@ -4,6 +4,7 @@ use crate::types::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CSiftRowVer;
+use sift_pg_base::zero::FromZeros;
 pub use sift_pg_col::host::types::CGranuleWideVisitFn;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -18,6 +19,7 @@ pub struct CDefaultVal {
     pub slen: u32,
     pub _pad1: u32,
 }
+sift_pg_base::from_zeros!(CDefaultVal);
 const _: () = assert!(core::mem::size_of::<crate::types::CDefaultVal>() == 40);
 #[repr(C)]
 #[derive(Debug)]
@@ -32,6 +34,7 @@ pub struct CSchemaDefaults {
     pub stamp: u32,
     pub _pad: u32,
 }
+sift_pg_base::from_zeros!(CSchemaDefaults);
 const _: () = assert!(core::mem::size_of::<crate::types::CSchemaDefaults>() == 48);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -59,6 +62,7 @@ pub struct CF2KeyRange {
     pub ilo: i64,
     pub ihi: i64,
 }
+sift_pg_base::from_zeros!(CF2KeyRange);
 impl Default for crate::types::CF2KeyRange {
     fn default() -> Self {
         Self {
@@ -90,6 +94,7 @@ pub struct CF2KeySet {
     pub _pad1: u32,
     pub trusted_gen: u64,
 }
+sift_pg_base::from_zeros!(CF2KeySet);
 impl core::fmt::Debug for crate::types::CF2KeySet {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CF2KeySet")
@@ -108,6 +113,7 @@ pub struct CF2TimeWin {
     pub lo: [i64; sift_pg_base::abi::consts_shared::SIFT_MANIFEST_TIME_COLS],
     pub hi: [i64; sift_pg_base::abi::consts_shared::SIFT_MANIFEST_TIME_COLS],
 }
+sift_pg_base::from_zeros!(CF2TimeWin);
 const _: () = assert!(core::mem::size_of::<crate::types::CF2TimeWin>() == 40);
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -153,6 +159,7 @@ pub struct CPlanSnapshot {
     pub slabs_in_memory: bool,
     pub _pad4: [u8; 95],
 }
+sift_pg_base::from_zeros!(CPlanSnapshot);
 const _: () = assert!(core::mem::size_of::<crate::types::CPlanSnapshot>() == 608);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, manifest_version) == 16);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, total_rows) == 32);
@@ -338,6 +345,7 @@ pub struct CSiftStoreScanOpts {
     pub dict_leaves: *const bool,
     pub part_dict_sink: *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftStoreScanOpts);
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftStoreScanOpts>() == 280);
 const _: () =
     assert!(core::mem::offset_of!(crate::types::CSiftStoreScanOpts, part_dict_sink) == 272);
@@ -354,6 +362,7 @@ pub struct CSiftTblVis {
     pub pd_cid: u32,
     pub _pad2b: u32,
 }
+sift_pg_base::from_zeros!(CSiftTblVis);
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftTblVis>() == 584);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, rel) == 0);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, snap) == 8);
@@ -368,8 +377,9 @@ pub struct CSiftTtlPolicy {
     pub col: *mut c_char,
     pub retention_us: i64,
 }
+sift_pg_base::from_zeros!(CSiftTtlPolicy);
 impl Default for crate::types::CSiftTtlPolicy {
     fn default() -> Self {
-        unsafe { core::mem::zeroed() }
+        FromZeros::new_zeroed()
     }
 }

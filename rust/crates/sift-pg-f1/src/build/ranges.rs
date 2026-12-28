@@ -24,18 +24,30 @@ pub(crate) unsafe fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_i
             return 0;
         }
         let bounds = core::slice::from_raw_parts(gr.bound, (gr.n - 1) as usize);
-        range_of_key(bounds, key) as c_int
+        range_of_key(bounds, key) as i32
     }
 }
+pub(crate) struct SiftRsColbRangesCutArgs<'a0> {
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) g: *mut ColRangesC,
+    pub(crate) leaf: c_int,
+    pub(crate) def: *const c_void,
+    pub(crate) nr: c_int,
+    pub(crate) sample: *const i64,
+    pub(crate) nsample: u32,
+    pub(crate) out_ok: &'a0 mut bool,
+}
 pub(crate) unsafe fn sift_rs_colb_ranges_cut(
-    cx: *mut HostMemCtx,
-    g: *mut ColRangesC,
-    leaf: c_int,
-    def: *const c_void,
-    nr: c_int,
-    sample: *const i64,
-    nsample: u32,
-    out_ok: &mut bool,
+    SiftRsColbRangesCutArgs {
+        cx,
+        g,
+        leaf,
+        def,
+        nr,
+        sample,
+        nsample,
+        out_ok,
+    }: SiftRsColbRangesCutArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nr_u = nr.max(1) as usize;
@@ -55,7 +67,7 @@ pub(crate) unsafe fn sift_rs_colb_ranges_cut(
         }
         n += 1;
         *g = ColRangesC {
-            n: n as c_int,
+            n: n as i32,
             leaf,
             def,
             bound: bp,
@@ -80,18 +92,33 @@ struct KeyRun {
     key: i64,
     count: u32,
 }
+pub(crate) struct SiftRsColbRangesIsolateArgs<'a0, 'a1, 'a2> {
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) g: &'a0 mut ColRangesC,
+    pub(crate) leaf: c_int,
+    pub(crate) def: *const c_void,
+    pub(crate) nr: c_int,
+    pub(crate) entries: u64,
+    pub(crate) ksample: &'a1 [i64],
+    pub(crate) nksample: u32,
+    pub(crate) heavy_rows: u64,
+    pub(crate) max_single: c_int,
+    pub(crate) out_nsingle: &'a2 mut c_int,
+}
 pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
-    cx: *mut HostMemCtx,
-    g: &mut ColRangesC,
-    leaf: c_int,
-    def: *const c_void,
-    nr: c_int,
-    entries: u64,
-    ksample: &[i64],
-    nksample: u32,
-    heavy_rows: u64,
-    max_single: c_int,
-    out_nsingle: &mut c_int,
+    SiftRsColbRangesIsolateArgs {
+        cx,
+        g,
+        leaf,
+        def,
+        nr,
+        entries,
+        ksample,
+        nksample,
+        heavy_rows,
+        max_single,
+        out_nsingle,
+    }: SiftRsColbRangesIsolateArgs<'_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let samples = ksample;
@@ -140,7 +167,7 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
             *sp.add(n) = is_single;
             n += 1;
         };
-        let denom = (nr - 2 * (nsingle as c_int)).max(1) as f64;
+        let denom = (nr - 2 * (nsingle as i32)).max(1) as f64;
         let target = (tail as f64) / denom;
         let (mut h, mut taken, mut emitted) = (0usize, 0u64, 0usize);
         let nrun = runs.len();
@@ -161,13 +188,13 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
         }
         n += 1;
         *g = ColRangesC {
-            n: n as c_int,
+            n: n as i32,
             leaf,
             def,
             bound: bp,
             single: sp,
         };
-        *out_nsingle = nsingle as c_int;
+        *out_nsingle = nsingle as i32;
         Ok(())
     }
 }

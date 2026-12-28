@@ -21,16 +21,30 @@ pub unsafe fn sift_r3_col_vacuum_stats_try(
     }
     unsafe { sift_cpg_palloc(sift_cpg_mcxt_current().cast(), 128, true, out, err) }
 }
+#[derive(Debug)]
+pub struct SiftR3ColAmcostestimateRunTryArgs<'a0> {
+    pub root: *mut sift_abi::HostPlannerInfo,
+    pub path: *mut c_void,
+    pub loop_count: f64,
+    pub startup: *mut f64,
+    pub total: *mut f64,
+    pub selectivity: *mut f64,
+    pub correlation: *mut f64,
+    pub pages: *mut f64,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_col_amcostestimate_run_try(
-    root: *mut sift_abi::HostPlannerInfo,
-    path: *mut c_void,
-    loop_count: f64,
-    startup: *mut f64,
-    total: *mut f64,
-    selectivity: *mut f64,
-    correlation: *mut f64,
-    pages: *mut f64,
-    err: &mut SiftErrBuf,
+    SiftR3ColAmcostestimateRunTryArgs {
+        root,
+        path,
+        loop_count,
+        startup,
+        total,
+        selectivity,
+        correlation,
+        pages,
+        err,
+    }: SiftR3ColAmcostestimateRunTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         access::sift_cm_estimate_cost(
@@ -123,7 +137,7 @@ pub unsafe fn sift_r3_lock_collect_auto_parents_try(
         }
         sift_cpg_pfree(packed.cast());
         *out_keys = dst;
-        *out_n = n as c_int;
+        *out_n = n as i32;
         SiftStatus::Ok
     }
 }
@@ -179,7 +193,7 @@ pub unsafe fn sift_r3_lock_collect_named_parents_try(
         }
         sift_conn_specs_free(specs);
         *out_keys = dst;
-        *out_n = n as c_int;
+        *out_n = n as i32;
         SiftStatus::Ok
     }
 }
@@ -330,7 +344,7 @@ pub unsafe fn sift_r3_lock_get_conflicts_try(
         }
         sift_cpg_pfree(raw.cast());
         *out_items = dst;
-        *out_count = count as c_int;
+        *out_count = count as i32;
         SiftStatus::Ok
     }
 }

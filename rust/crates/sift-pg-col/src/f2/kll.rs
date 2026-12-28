@@ -49,6 +49,7 @@ pub struct CSiftF2KllSec {
     pub data: *mut u8,
     pub len: u32,
 }
+sift_pg_base::from_zeros!(CSiftF2KllSec);
 /// Prefix of `SiftColIn` (fields used by `sift_f2_kll_add_col`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -380,7 +381,7 @@ pub unsafe fn sift_rs_f2_kll_add_granule(
             };
             host_result!(sift_r3_kll_granule_read_col(
                 v,
-                col as c_int,
+                col as i32,
                 kind as u32 == SIFT_CELL_F8,
                 values.as_mut_ptr().cast(),
                 isnull.as_mut_ptr()
@@ -397,7 +398,7 @@ pub unsafe fn sift_rs_f2_kll_add_granule(
                 key_leaf: false,
                 scale,
             };
-            sift_f2_kll_add_col(b, slot as c_int, &cin, nrows as u32);
+            sift_f2_kll_add_col(b, slot as i32, &cin, nrows as u32);
         }
         Ok(())
     }

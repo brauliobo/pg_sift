@@ -9,6 +9,7 @@ use core::ffi::c_int;
 use core::{ptr, slice};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
 unsafe fn out_begin_term_rs(
     mo: &mut CMergeOut,
@@ -25,7 +26,7 @@ unsafe fn out_begin_term_rs(
             status_ok(runs_segw_begin_term(
                 mo.sw,
                 term.as_ptr(),
-                term.len() as c_int,
+                term.len() as i32,
                 df,
                 &raw mut pw,
                 err,
@@ -33,7 +34,7 @@ unsafe fn out_begin_term_rs(
             bt.pw = pw;
             return Ok(());
         }
-        run_sample_rs(&mut mo.io, term.as_ptr(), term.len() as c_int, err)?;
+        run_sample_rs(&mut mo.io, term.as_ptr(), term.len() as i32, err)?;
         io_varint_rs(&mut mo.io, term.len() as u64, err)?;
         io_put_rs(&mut mo.io, term.as_ptr(), term.len(), err)?;
         io_varint_rs(&mut mo.io, df, err)?;
@@ -105,16 +106,16 @@ unsafe fn merge_posting_rs(
             }
         } else {
             batch_flush_rs(bt, err)?;
-            status_ok(runs_postw_add_source(
-                bt.pw,
-                r.pkey,
-                r.ptf,
-                r.pdl,
-                buf.as_ptr(),
-                n,
-                r,
+            status_ok(runs_postw_add_source(RunsPostwAddSourceArgs {
+                pw: bt.pw,
+                key: r.pkey,
+                tf: r.ptf,
+                dl: r.pdl,
+                head: buf.as_ptr(),
+                head_len: n,
+                rd: r,
                 err,
-            ))?;
+            }))?;
         }
     }
     Ok(())
@@ -228,7 +229,7 @@ unsafe fn runs_merge_terms_rs(
         let mut cur: Vec<*mut CRunReader> = Vec::with_capacity(nr);
         let mut act: Vec<*mut CRunReader> = vec![ptr::null_mut(); nr];
         let mut heap: BinaryHeap<TermHeapItem> = BinaryHeap::with_capacity(nr);
-        let mut bt = Box::new(core::mem::zeroed::<CBatch>());
+        let mut bt = Box::new(<CBatch as FromZeros>::new_zeroed());
         let mut nterms = 0u32;
         bt.run = if mo.sw.is_null() {
             &raw mut mo.io
@@ -280,12 +281,7 @@ unsafe fn runs_merge_terms_rs(
                     if !mo.sw.is_null() {
                         status_ok(crate::writer::sift_rs_r3_segw_end_term(mo.sw.cast(), err))?;
                     } else {
-                        crate::runs::entry::runs_run_note_term(
-                            mo.run,
-                            tlen as c_int,
-                            df,
-                            bt.termpos,
-                        );
+                        crate::runs::entry::runs_run_note_term(mo.run, tlen as i32, df, bt.termpos);
                     }
                 }
                 for &r in &cur {

@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::guard;
@@ -21,7 +22,6 @@ use crate::plan::scope::union_probe::{
     sift_agg_scope_union_probe_has_member, sift_agg_scope_union_probe_open, union_ix_cache_inval,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -144,16 +144,30 @@ pub fn union_find_rev_idx(
 pub fn union_init_qual(pred: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(crate::plan::scope::pg::exec::init_qual(pred)?)
 }
+#[derive(Debug)]
+pub struct UnionProbePairArgs {
+    pub heap: *mut HostRel,
+    pub idx: *mut c_void,
+    pub a1: i16,
+    pub v1: i64,
+    pub t1: u32,
+    pub a2: i16,
+    pub v2: i64,
+    pub t2: u32,
+    pub snap: *mut sift_abi::HostSnap,
+}
 pub fn union_probe_pair(
-    heap: *mut HostRel,
-    idx: *mut c_void,
-    a1: i16,
-    v1: i64,
-    t1: u32,
-    a2: i16,
-    v2: i64,
-    t2: u32,
-    snap: *mut sift_abi::HostSnap,
+    UnionProbePairArgs {
+        heap,
+        idx,
+        a1,
+        v1,
+        t1,
+        a2,
+        v2,
+        t2,
+        snap,
+    }: UnionProbePairArgs,
 ) -> Result<bool, SiftError> {
     if idx.is_null() {
         return Ok(false);
@@ -233,17 +247,17 @@ pub fn union_probe_twohop(
             let Some(via_val) = datum_to_i64(ga.0, p.via_vtype) else {
                 continue;
             };
-            if union_probe_pair(
-                p.leg1_rel.cast(),
-                p.leg1_idx,
-                leg.member,
-                via_val,
-                p.l1_vtype,
-                leg.key,
-                p.target_key,
-                p.l1_ktype,
+            if union_probe_pair(UnionProbePairArgs {
+                heap: p.leg1_rel.cast(),
+                idx: p.leg1_idx,
+                a1: leg.member,
+                v1: via_val,
+                t1: p.l1_vtype,
+                a2: leg.key,
+                v2: p.target_key,
+                t2: p.l1_ktype,
                 snap,
-            )? {
+            })? {
                 found = true;
                 break;
             }
@@ -351,7 +365,7 @@ pub fn union_try_match_ix(
         let mut out = None;
         if (meta.1 as u8) == b'i' && meta.0 as u32 == scope_am && (meta.2 & 1) != 0 {
             let nspecs = summary::spec_count(ix)? as i32;
-            let mut legs: [CSiftScopeLeg; 2] = MaybeUninit::zeroed().assume_init();
+            let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
             for ord in 0..nspecs {
                 let nlegs = summary::scope_legs(ix, ord as u64, legs.as_mut_ptr().cast())? as i32;
                 if nlegs != 2 {

@@ -9,15 +9,28 @@ use sift_bm25::varint::term_hash64;
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF, SIFT_PREFIX_SEP};
 use sift_host::SiftError;
 use std::collections::HashMap;
+#[derive(Debug)]
+pub struct SiftRsAnalyzeDocArgs {
+    pub a: *mut RsAnalyzer,
+    pub text: *const c_char,
+    pub len: c_int,
+    pub lim: *const SiftBm25Limits,
+    pub out: *mut *mut SiftTermFreq,
+    pub dl: *mut u32,
+    pub out_nterms: *mut c_int,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_analyze_doc(
-    a: *mut RsAnalyzer,
-    text: *const c_char,
-    len: c_int,
-    lim: *const SiftBm25Limits,
-    out: *mut *mut SiftTermFreq,
-    dl: *mut u32,
-    out_nterms: *mut c_int,
-    err: *mut SiftErrBuf,
+    SiftRsAnalyzeDocArgs {
+        a,
+        text,
+        len,
+        lim,
+        out,
+        dl,
+        out_nterms,
+        err,
+    }: SiftRsAnalyzeDocArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -113,7 +126,7 @@ pub unsafe fn sift_rs_analyze_doc(
                     *p = an.terms.as_mut_ptr();
                 }
                 if let Some(p) = out_nterms.as_mut() {
-                    *p = an.terms.len() as c_int;
+                    *p = an.terms.len() as i32;
                 }
             }
             Ok(())
@@ -234,7 +247,7 @@ pub unsafe fn sift_rs_analyzer_expand_prefixes(
                 *out = an.terms.as_mut_ptr();
             }
             if !out_nterms.is_null() {
-                *out_nterms = an.terms.len() as c_int;
+                *out_nterms = an.terms.len() as i32;
             }
             Ok(())
         };
@@ -250,16 +263,30 @@ pub struct SiftSourceTerm {
     pub pos: u32,
     pub positioned: bool,
 }
+#[derive(Debug)]
+pub struct SiftRsAnalyzeEmitWordArgs<'a0> {
+    pub a: *mut RsAnalyzer,
+    pub word: *const c_char,
+    pub wlen: c_int,
+    pub section: c_int,
+    pub pos: u32,
+    pub max_term_bytes: c_int,
+    pub out_terms: *mut SiftSourceTerm,
+    pub out_cap: c_int,
+    pub out_count: &'a0 mut c_int,
+}
 pub unsafe fn sift_rs_analyze_emit_word(
-    a: *mut RsAnalyzer,
-    word: *const c_char,
-    wlen: c_int,
-    section: c_int,
-    pos: u32,
-    max_term_bytes: c_int,
-    out_terms: *mut SiftSourceTerm,
-    out_cap: c_int,
-    out_count: &mut c_int,
+    SiftRsAnalyzeEmitWordArgs {
+        a,
+        word,
+        wlen,
+        section,
+        pos,
+        max_term_bytes,
+        out_terms,
+        out_cap,
+        out_count,
+    }: SiftRsAnalyzeEmitWordArgs<'_>,
 ) {
     unsafe {
         let Some(an) = a.as_mut() else {
@@ -296,11 +323,11 @@ pub unsafe fn sift_rs_analyze_emit_word(
         for (i, &(off, slen, is_pos)) in spans.iter().take(n).enumerate() {
             *out_terms.add(i) = SiftSourceTerm {
                 term: base.add(off),
-                len: slen as c_int,
+                len: slen as i32,
                 pos,
                 positioned: is_pos,
             };
         }
-        *out_count = n as c_int;
+        *out_count = n as i32;
     }
 }

@@ -5,7 +5,8 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_agg_group::keytab::{
-    compact_str_find_off, compact_str_probe, compact_str_tag, hash_dict32_compact_batch,
+    HashDict32CompactBatchArgs, compact_str_find_off, compact_str_probe, compact_str_tag,
+    hash_dict32_compact_batch,
 };
 #[inline]
 pub unsafe fn sstr_upsert(c: &mut CSiftCompact, h32: u32, bytes: &[u8]) -> *mut u64 {
@@ -80,16 +81,16 @@ pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: &CSiftVec
                 let code_ent = slice::from_raw_parts_mut(t.code_ent, dn);
                 (codes, off, bytes, code_ent)
             };
-            hash_dict32_compact_batch(
+            hash_dict32_compact_batch(HashDict32CompactBatchArgs {
                 sel,
-                vec.all_valid,
+                all_valid: vec.all_valid,
                 valid,
                 codes,
                 dict_off,
                 dict_bytes,
                 code_ent,
                 hashes,
-            );
+            });
             let (cw, cshift, cinc) = (t.cw as usize, t.cshift as u32, t.cinc);
             for (k, &h) in hashes.iter().enumerate() {
                 let s = if h == 0 {

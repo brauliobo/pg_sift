@@ -7,7 +7,7 @@ use crate::f2::api_dml_scan::{
 use crate::f2::api_slot_vac::{
     sift_tbl_f2_fetch_filter_page, sift_tbl_f2_index_fetch_begin_rs, sift_tbl_f2_index_fetch_end,
 };
-use crate::f2::vm::{CVmOrphanSeen, sift_tbl_vm_vacuum_opts};
+use crate::f2::vm::{CVmOrphanSeen, SiftTblVmVacuumOptsArgs, sift_tbl_vm_vacuum_opts};
 use crate::host::{
     collect_range_inner, pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_unref,
     sift_f2_locate_published_if, sift_f2_par_plan_stream, sift_f2_scan_morsel,
@@ -21,15 +21,15 @@ use crate::leaf::SIFT_TBL_OFFMASK_WORDS;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan::sift_rs_test_last_scan_work;
-use crate::leaf::{CSiftF2PgIo, c_op, d2_op, sift_f2_pg_vm_op_try};
+use crate::leaf::{CSiftF2PgIo, SiftF2PgVmOpTryArgs, c_op, d2_op, sift_f2_pg_vm_op_try};
 use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::externs::{sift_r3_host_mcxt_allocated, sift_r3_host_read_next_fxid};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 static LAST_PLAN_PEAK: AtomicUsize = AtomicUsize::new(0);
 static LAST_PAR_BYTES: AtomicUsize = AtomicUsize::new(0);
@@ -113,13 +113,15 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
             0,
             0,
             0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null(),
-            ptr::null(),
-            &mut old_x,
-            ptr::null_mut(),
-            &mut eb,
+            SiftF2PgVmOpTryArgs {
+                p0: ptr::null_mut(),
+                p1: ptr::null_mut(),
+                cp0: ptr::null(),
+                cp1: ptr::null(),
+                out_u64: &mut old_x,
+                out_b: ptr::null_mut(),
+                err: &mut eb,
+            },
         );
         *oldest_out = xid_fxid_at(sift_r3_host_read_next_fxid(), old_x as u32);
         cap.saturating_sub(cap.min(budget.max(0) as u64))
@@ -139,7 +141,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
             let _f = || {
                 let store = store_open_impl(rel)?;
                 let leaf: c_int = 0;
-                let mut opts: crate::types::CSiftStoreScanOpts = zeroed();
+                let mut opts: crate::types::CSiftStoreScanOpts = FromZeros::new_zeroed();
                 opts.rel = rel;
                 opts.store = store;
                 opts.snap = snap.cast();
@@ -318,23 +320,23 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
                     ..Default::default()
                 };
                 d2_op(13, &mut oio)?;
-                let nindexes = oio.a as c_int;
+                let nindexes = oio.a as i32;
                 let indexes = oio.p1.cast::<*mut c_void>();
                 let stats = oio.p2.cast::<*mut c_void>();
                 let fx = CFullTransactionId { value: oldest };
                 let seen: CVmOrphanSeen = CVmOrphanSeen::default();
-                let complete = sift_tbl_vm_vacuum_opts(
+                let complete = sift_tbl_vm_vacuum_opts(SiftTblVmVacuumOptsArgs {
                     rel,
-                    fx,
-                    fx,
+                    oldest: fx,
+                    freeze: fx,
                     indexes,
                     nindexes,
                     stats,
-                    ptr::null_mut(),
-                    false,
+                    bstrategy: ptr::null_mut(),
+                    already_swept: false,
                     seen,
-                    false,
-                );
+                    skip_indexes: false,
+                });
                 let mut removed = 0i64;
                 for &st in sift_pg_base::guard::opt_slice(stats, nindexes.max(0) as usize) {
                     if !st.is_null() {
@@ -425,7 +427,7 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
             let rel = test_open_rel(oid, 1, true)?;
             let res = (|| -> Result<bool, sift_host::SiftError> {
                 let store = store_open_impl(rel)?;
-                let mut loc: CSiftF2Loc = zeroed();
+                let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
                 let f = sift_f2_locate_published_if(
                     rel,
                     store,

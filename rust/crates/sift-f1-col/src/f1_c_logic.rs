@@ -143,20 +143,34 @@ fn subtract_meas_row(
     true
 }
 
+#[derive(Debug)]
+pub struct HistSubtractGroupsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
+    pub h_keys: &'a0 [i64],
+    pub h_has_null: bool,
+    pub h_count: &'a1 mut [u32],
+    pub h_meas_ids: &'a2 [i16],
+    pub h_meas: &'a3 mut [MeasColsMut<'a4>],
+    pub x_keys: &'a5 [i64],
+    pub x_has_null: bool,
+    pub x_count: &'a6 [u32],
+    pub x_meas_ids: &'a7 [i16],
+    pub x_meas: &'a8 [MeasColsRef<'a9>],
+}
 /// Subtracts exception histogram `x` from `h` in place (`pagg.c:hist_subtract`).
 /// Returns `Some(bad_flags)` on success, or `None` if `x` has a group or measure absent from `h`.
-#[allow(clippy::too_many_arguments)]
 pub fn hist_subtract_groups(
-    h_keys: &[i64],
-    h_has_null: bool,
-    h_count: &mut [u32],
-    h_meas_ids: &[i16],
-    h_meas: &mut [MeasColsMut<'_>],
-    x_keys: &[i64],
-    x_has_null: bool,
-    x_count: &[u32],
-    x_meas_ids: &[i16],
-    x_meas: &[MeasColsRef<'_>],
+    HistSubtractGroupsArgs {
+        h_keys,
+        h_has_null,
+        h_count,
+        h_meas_ids,
+        h_meas,
+        x_keys,
+        x_has_null,
+        x_count,
+        x_meas_ids,
+        x_meas,
+    }: HistSubtractGroupsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Option<Vec<bool>> {
     let mut bad = vec![true; h_meas_ids.len()];
     let mut slot = Vec::with_capacity(x_meas_ids.len());
@@ -230,20 +244,49 @@ fn compare_rollup_tuple(
     Ordering::Equal
 }
 
+#[derive(Debug)]
+pub struct RollupSubtractTuplesArgs<
+    'a0,
+    'a1,
+    'a2,
+    'a3,
+    'a4,
+    'a5,
+    'a6,
+    'a7,
+    'a8,
+    'a9,
+    'a10,
+    'a11,
+    'a12,
+    'a13,
+> {
+    pub r_dim_ids: &'a0 [i16],
+    pub r_dims: &'a1 [RollupDimRef<'a2>],
+    pub r_count: &'a3 mut [u32],
+    pub r_meas_ids: &'a4 [i16],
+    pub r_meas: &'a5 mut [MeasColsMut<'a6>],
+    pub x_dim_ids: &'a7 [i16],
+    pub x_dims: &'a8 [RollupDimRef<'a9>],
+    pub x_count: &'a10 [u32],
+    pub x_meas_ids: &'a11 [i16],
+    pub x_meas: &'a12 [MeasColsRef<'a13>],
+}
 /// Subtracts exception rollup `x` from `r` in place (`pagg.c:rollup_subtract`).
 /// Returns `Some(bad_flags)` on success, or `None` on dimension/tuple mismatch.
-#[allow(clippy::too_many_arguments)]
 pub fn rollup_subtract_tuples(
-    r_dim_ids: &[i16],
-    r_dims: &[RollupDimRef<'_>],
-    r_count: &mut [u32],
-    r_meas_ids: &[i16],
-    r_meas: &mut [MeasColsMut<'_>],
-    x_dim_ids: &[i16],
-    x_dims: &[RollupDimRef<'_>],
-    x_count: &[u32],
-    x_meas_ids: &[i16],
-    x_meas: &[MeasColsRef<'_>],
+    RollupSubtractTuplesArgs {
+        r_dim_ids,
+        r_dims,
+        r_count,
+        r_meas_ids,
+        r_meas,
+        x_dim_ids,
+        x_dims,
+        x_count,
+        x_meas_ids,
+        x_meas,
+    }: RollupSubtractTuplesArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Option<Vec<bool>> {
     if r_dim_ids != x_dim_ids {
         return None;

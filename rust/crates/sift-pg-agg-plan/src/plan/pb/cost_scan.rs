@@ -17,8 +17,8 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
 use sift_cost::{
-    agg_scan_cost_exact, distinct_sort_cost, key_pg_ndv, open_cost_exact, topk_offset_cost,
-    two_dim_floor_extra, two_shared_savings,
+    AggScanCostExactArgs, agg_scan_cost_exact, distinct_sort_cost, key_pg_ndv, open_cost_exact,
+    topk_offset_cost, two_dim_floor_extra, two_shared_savings,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
@@ -36,20 +36,20 @@ pub unsafe extern "C" fn sift_agg_scan_cost(
     unsafe {
         let i = &*inp;
         let p = PgCostParams::from(snapshot_cost_params());
-        let cp = agg_scan_cost_exact(
-            i.open,
-            i.qual_row,
-            i.tuples,
-            i.rows,
-            i.pages,
-            i.f_prune,
-            i.row_frac,
-            i.groups,
-            i.f_join,
-            i.ncols_read,
-            i.natts,
-            &p,
-        );
+        let cp = agg_scan_cost_exact(AggScanCostExactArgs {
+            open: i.open,
+            qual_row: i.qual_row,
+            tuples: i.tuples,
+            rows: i.rows,
+            pages: i.pages,
+            f_prune: i.f_prune,
+            row_frac: i.row_frac,
+            groups: i.groups,
+            f_join: i.f_join,
+            ncols_read: i.ncols_read,
+            natts: i.natts,
+            params: &p,
+        });
         if !startup.is_null() {
             *startup = cp.startup;
         }

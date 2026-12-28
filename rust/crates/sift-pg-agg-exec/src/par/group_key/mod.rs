@@ -54,6 +54,7 @@ pub struct CSiftParGroupRow {
     pub count: u64,
     pub sum: [u64; 64],
 }
+sift_pg_base::from_zeros!(CSiftParGroupRow);
 /// C-ABI mirror of `SiftParGroupKey` (`src/agg/par/group_key.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -207,7 +208,7 @@ pub unsafe fn pgk_layout(proto: *mut CSiftCompact, s: &CSiftParGroupSpec, rows_b
         cmp_layout(
             &mut *proto,
             key1_u32 && rows_bound < ROWS_HALF_SLOT_MAX,
-            1 + (SIFT_PAR_GROUP_KEY_WORDS as c_int) + SIFT_PAR_GROUP_MAX_SUM,
+            1 + (SIFT_PAR_GROUP_KEY_WORDS as i32) + SIFT_PAR_GROUP_MAX_SUM,
         )
     }
 }

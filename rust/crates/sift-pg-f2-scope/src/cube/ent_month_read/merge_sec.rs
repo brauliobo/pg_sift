@@ -1,5 +1,6 @@
 use super::cursor::{EmSecCur, em_secheap_push, em_secheap_sift_down};
 use super::*;
+use sift_pg_base::zero::FromZeros;
 unsafe fn advance_secheap(
     heap: &mut Vec<usize>,
     cur: &mut [EmSecCur],
@@ -148,8 +149,7 @@ pub unsafe fn sift_rs_f2a_em_stitch(
         sift_f2a_scope_stream_range(eor.out, sec, c.hdr.cubes_off, end_off, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn em_merge_sections_impl(
+struct EmMergeSectionsImplArgs {
     secs: *const SiftScopeSectionC,
     nsecs: u32,
     drop_ents: *const i64,
@@ -162,6 +162,22 @@ unsafe fn em_merge_sections_impl(
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
+}
+unsafe fn em_merge_sections_impl(
+    EmMergeSectionsImplArgs {
+        secs,
+        nsecs,
+        drop_ents,
+        ndrop,
+        drop_parts,
+        ndrop_parts,
+        lo,
+        hi,
+        out,
+        pool_limit,
+        budget,
+        err,
+    }: EmMergeSectionsImplArgs,
 ) -> SiftStatus {
     if nsecs == 0 {
         return SiftStatus::Ok;
@@ -214,11 +230,11 @@ unsafe fn em_merge_sections_impl(
     if heap.is_empty() {
         return SiftStatus::Ok;
     }
-    let mut eo = MaybeUninit::<EmOutC>::zeroed();
+    let mut eo: EmOutC = FromZeros::new_zeroed();
     crate::try_status!(unsafe {
-        sift_rs_f2a_em_out_init_budget(eo.as_mut_ptr(), out, pool_limit, budget, err)
+        sift_rs_f2a_em_out_init_budget(&raw mut eo, out, pool_limit, budget, err)
     });
-    let eo = unsafe { eo.assume_init_mut() };
+    let eo = &mut eo;
     let mut status = SiftStatus::Ok;
     while !heap.is_empty() {
         let s0 = heap[0];
@@ -315,8 +331,8 @@ unsafe fn em_merge_sections_impl(
             }
         } else {
             let mut acc = SiftScopeCubeAccC::default();
-            let mut dm_acc = MaybeUninit::<SiftEmDayMasksC>::zeroed();
-            let dm_acc = unsafe { dm_acc.assume_init_mut() };
+            let mut dm_acc: SiftEmDayMasksC = FromZeros::new_zeroed();
+            let dm_acc = &mut dm_acc;
             let mut have = match read_cube_and_dm(&cur[s0], &e0, &raw mut acc, dm_acc) {
                 Ok(v) => v,
                 Err(st) => {
@@ -328,8 +344,8 @@ unsafe fn em_merge_sections_impl(
                 let sr = heap[0];
                 let er = cur[sr].cur;
                 let mut cb = SiftScopeCubeAccC::default();
-                let mut dm_r = MaybeUninit::<SiftEmDayMasksC>::zeroed();
-                let dm_r = unsafe { dm_r.assume_init_mut() };
+                let mut dm_r: SiftEmDayMasksC = FromZeros::new_zeroed();
+                let dm_r = &mut dm_r;
                 let cok = match read_cube_and_dm(&cur[sr], &er, &raw mut cb, dm_r) {
                     Ok(v) => v,
                     Err(st) => {
@@ -386,59 +402,84 @@ pub unsafe fn sift_rs_f2a_em_merge_sections(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        em_merge_sections_impl(
+        em_merge_sections_impl(EmMergeSectionsImplArgs {
             secs,
             nsecs,
-            ptr::null(),
-            0,
-            ptr::null(),
-            0,
-            ptr::null(),
-            ptr::null(),
+            drop_ents: ptr::null(),
+            ndrop: 0,
+            drop_parts: ptr::null(),
+            ndrop_parts: 0,
+            lo: ptr::null(),
+            hi: ptr::null(),
             out,
-            0,
-            ptr::null_mut(),
+            pool_limit: 0,
+            budget: ptr::null_mut(),
             err,
-        )
+        })
     }
 }
+pub(crate) struct SiftRsF2aEmMergeRangeBudgetArgs<'a0> {
+    pub(crate) secs: *const SiftScopeSectionC,
+    pub(crate) nsecs: u32,
+    pub(crate) lo: *const i64,
+    pub(crate) hi: *const i64,
+    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
+    pub(crate) pool_limit: u64,
+    pub(crate) budget: *mut SiftScopePoolBudgetC,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
-    secs: *const SiftScopeSectionC,
-    nsecs: u32,
-    lo: *const i64,
-    hi: *const i64,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    pool_limit: u64,
-    budget: *mut SiftScopePoolBudgetC,
-    err: &mut SiftErrBuf,
+    SiftRsF2aEmMergeRangeBudgetArgs {
+        secs,
+        nsecs,
+        lo,
+        hi,
+        out,
+        pool_limit,
+        budget,
+        err,
+    }: SiftRsF2aEmMergeRangeBudgetArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        em_merge_sections_impl(
+        em_merge_sections_impl(EmMergeSectionsImplArgs {
             secs,
             nsecs,
-            ptr::null(),
-            0,
-            ptr::null(),
-            0,
+            drop_ents: ptr::null(),
+            ndrop: 0,
+            drop_parts: ptr::null(),
+            ndrop_parts: 0,
             lo,
             hi,
             out,
             pool_limit,
             budget,
             err,
-        )
+        })
     }
 }
+pub(crate) struct SiftRsF2aEmMergeFilteredPartsArgs<'a0, 'a1> {
+    pub(crate) old_sec: &'a0 SiftScopeSectionC,
+    pub(crate) drop_ents: *const i64,
+    pub(crate) ndrop: u32,
+    pub(crate) drop_parts: *const u64,
+    pub(crate) ndrop_parts: u32,
+    pub(crate) extras: *const SiftScopeSectionC,
+    pub(crate) nextras: u32,
+    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
-    old_sec: &SiftScopeSectionC,
-    drop_ents: *const i64,
-    ndrop: u32,
-    drop_parts: *const u64,
-    ndrop_parts: u32,
-    extras: *const SiftScopeSectionC,
-    nextras: u32,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    err: &mut SiftErrBuf,
+    SiftRsF2aEmMergeFilteredPartsArgs {
+        old_sec,
+        drop_ents,
+        ndrop,
+        drop_parts,
+        ndrop_parts,
+        extras,
+        nextras,
+        out,
+        err,
+    }: SiftRsF2aEmMergeFilteredPartsArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut all = Vec::with_capacity((nextras as usize) + 1);
@@ -448,20 +489,20 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
         for i in 0..(nextras as usize) {
             all.push(*extras.add(i));
         }
-        em_merge_sections_impl(
-            all.as_ptr(),
-            nextras + 1,
+        em_merge_sections_impl(EmMergeSectionsImplArgs {
+            secs: all.as_ptr(),
+            nsecs: nextras + 1,
             drop_ents,
             ndrop,
             drop_parts,
             ndrop_parts,
-            ptr::null(),
-            ptr::null(),
+            lo: ptr::null(),
+            hi: ptr::null(),
             out,
-            0,
-            ptr::null_mut(),
+            pool_limit: 0,
+            budget: ptr::null_mut(),
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_rs_f2a_em_merge_filtered(
@@ -474,16 +515,16 @@ pub unsafe fn sift_rs_f2a_em_merge_filtered(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_rs_f2a_em_merge_filtered_parts(
+        sift_rs_f2a_em_merge_filtered_parts(SiftRsF2aEmMergeFilteredPartsArgs {
             old_sec,
             drop_ents,
             ndrop,
-            ptr::null(),
-            0,
+            drop_parts: ptr::null(),
+            ndrop_parts: 0,
             extras,
             nextras,
             out,
             err,
-        )
+        })
     }
 }

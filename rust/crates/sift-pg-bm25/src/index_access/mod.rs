@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod am;
 pub(crate) mod build;
 pub(crate) mod custom_scan;
@@ -73,7 +74,7 @@ pub(crate) fn block_sb(blk: u32) -> u32 {
 }
 #[inline]
 pub(crate) fn zeroed_analyzer_cfg() -> crate::SiftAnalyzerConfig {
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }
 #[inline]
 pub(crate) fn check_interrupts() -> Result<(), SiftError> {

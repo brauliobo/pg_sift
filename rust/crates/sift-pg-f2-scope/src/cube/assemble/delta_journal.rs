@@ -1,18 +1,34 @@
 use super::*;
-#[allow(clippy::too_many_arguments)]
+use sift_pg_base::zero::FromZeros;
+pub(super) struct RefreshTryDeltaJournalArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(super) job: *mut crate::cube::abi::RustRefreshJob,
+    pub(super) snap: &'a0 SiftRefreshJobSnapC,
+    pub(super) sinfo: &'a1 SiftRefreshSpecInfoC,
+    pub(super) old: *const SiftScopeMetaC,
+    pub(super) fresh: *const SiftScopeMetaC,
+    pub(super) em: &'a2 SiftEmitC,
+    pub(super) renumber: bool,
+    pub(super) track_pcontrib: bool,
+    pub(super) wide: bool,
+    pub(super) pool_inline: u64,
+    pub(super) used_out: &'a3 mut bool,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn refresh_try_delta_journal(
-    job: *mut crate::cube::abi::RustRefreshJob,
-    snap: &SiftRefreshJobSnapC,
-    sinfo: &SiftRefreshSpecInfoC,
-    old: *const SiftScopeMetaC,
-    fresh: *const SiftScopeMetaC,
-    em: &SiftEmitC,
-    renumber: bool,
-    track_pcontrib: bool,
-    wide: bool,
-    pool_inline: u64,
-    used_out: &mut bool,
-    err: *mut SiftErrBuf,
+    RefreshTryDeltaJournalArgs {
+        job,
+        snap,
+        sinfo,
+        old,
+        fresh,
+        em,
+        renumber,
+        track_pcontrib,
+        wide,
+        pool_inline,
+        used_out,
+        err,
+    }: RefreshTryDeltaJournalArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     *used_out = false;
     let (oldr, freshr) = unsafe { (&*old, &*fresh) };
@@ -104,30 +120,26 @@ pub(super) unsafe fn refresh_try_delta_journal(
         delta_em.hdr.flags &= !(SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3);
     }
     let cur_cx = sift_host_current_mcxt();
-    let mut delta_pcw = MaybeUninit::<SiftPartContribWriterC>::zeroed();
+    let mut delta_pcw: SiftPartContribWriterC = FromZeros::new_zeroed();
     crate::try_status!(unsafe {
         sift_rs_f2a_pcw_init_budget(
-            delta_pcw.as_mut_ptr(),
+            &raw mut delta_pcw,
             cur_cx,
             pool_inline,
             ptr::null_mut(),
             err,
         )
     });
-    let delta_pcw = unsafe { delta_pcw.assume_init_mut() };
-    let mut ov_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
-    let mut old_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
-    let mut fresh_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
+    let delta_pcw = &mut delta_pcw;
+    let mut ov_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
+    let mut old_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
+    let mut fresh_pcur: SiftPcontribCursorC = FromZeros::new_zeroed();
     if !ov.is_null() {
-        crate::try_status!(unsafe {
-            sift_rs_f2a_pcontrib_cursor_init(ov_pcur.as_mut_ptr(), ov, err)
-        });
+        crate::try_status!(unsafe { sift_rs_f2a_pcontrib_cursor_init(&raw mut ov_pcur, ov, err) });
     }
+    crate::try_status!(unsafe { sift_rs_f2a_pcontrib_cursor_init(&raw mut old_pcur, old, err) });
     crate::try_status!(unsafe {
-        sift_rs_f2a_pcontrib_cursor_init(old_pcur.as_mut_ptr(), old, err)
-    });
-    crate::try_status!(unsafe {
-        sift_rs_f2a_pcontrib_cursor_init(fresh_pcur.as_mut_ptr(), fresh, err)
+        sift_rs_f2a_pcontrib_cursor_init(&raw mut fresh_pcur, fresh, err)
     });
     let mut dst = ptr::null_mut();
     crate::try_status!(unsafe {
@@ -158,7 +170,10 @@ pub(super) unsafe fn refresh_try_delta_journal(
     while status.is_ok() && (ovi < ov_nkeys || ip < snap.nplans) {
         let mut ovbuf = SiftScopeL2RootC::default();
         let (_, step) = match unsafe {
-            peek_merge_step(ov, ovi, ov_nkeys, &mut ovbuf, ip, snap, key_cx, err)
+            {
+                let __a = PeekMergeStepArgs::new(key_cx, err);
+                peek_merge_step(ov, ovi, ov_nkeys, &mut ovbuf, ip, snap, __a)
+            }
         } {
             Ok(v) => v,
             Err(st) => {
@@ -170,7 +185,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         status = step.st;
         if status.is_ok() {
             if step.take_left {
-                let pcw_opt = Some((ptr::from_mut(delta_pcw), out_keys, ov_pcur.as_mut_ptr()));
+                let pcw_opt = Some((ptr::from_mut(delta_pcw), out_keys, &raw mut ov_pcur));
                 status =
                     unsafe { copy_key_and_pcontrib(dst, (ov, ovi, &ovbuf), None, pcw_opt, err) };
                 out_keys += 1;
@@ -189,33 +204,33 @@ pub(super) unsafe fn refresh_try_delta_journal(
                 let mut emitted = false;
                 if status.is_ok() {
                     status = unsafe {
-                        join_key_plain(
+                        join_key_plain(JoinKeyPlainArgs {
                             dst,
-                            &*job,
+                            job: &*job,
                             fresh,
-                            &kp,
-                            pl.old_ord,
-                            has_f.then_some(&fbuf),
+                            kp: &kp,
+                            old_ord: pl.old_ord,
+                            fbuf: has_f.then_some(&fbuf),
                             wide,
-                            &mut emitted,
+                            emitted: &mut emitted,
                             err,
-                        )
+                        })
                     };
                 }
                 if status.is_ok() && emitted {
                     status = unsafe {
-                        sift_rs_f2a_pcw_copy_key_filtered(
-                            delta_pcw,
-                            out_keys,
-                            old,
-                            pl.old,
-                            pl.old_ord,
-                            pl.rebuilt_parts,
-                            pl.nrebuilt_parts,
-                            old_pcur.as_mut_ptr(),
-                            !has_f && pl.npatched_pcontrib == 0,
+                        sift_rs_f2a_pcw_copy_key_filtered(SiftRsF2aPcwCopyKeyFilteredArgs {
+                            w: delta_pcw,
+                            dst_ord: out_keys,
+                            src: old,
+                            src_root: pl.old,
+                            src_ord: pl.old_ord,
+                            skip_parts: pl.rebuilt_parts,
+                            nskip: pl.nrebuilt_parts,
+                            cur: &raw mut old_pcur,
+                            skip_single_part: !has_f && pl.npatched_pcontrib == 0,
                             err,
-                        )
+                        })
                     };
                     if status.is_ok() {
                         for pc in unsafe {
@@ -241,18 +256,18 @@ pub(super) unsafe fn refresh_try_delta_journal(
                         };
                         if status.is_ok() {
                             status = unsafe {
-                                sift_rs_f2a_pcw_copy_key_filtered(
-                                    delta_pcw,
-                                    out_keys,
-                                    fresh,
-                                    &fbuf,
-                                    ford,
-                                    ptr::null(),
-                                    0,
-                                    fresh_pcur.as_mut_ptr(),
-                                    false,
+                                sift_rs_f2a_pcw_copy_key_filtered(SiftRsF2aPcwCopyKeyFilteredArgs {
+                                    w: delta_pcw,
+                                    dst_ord: out_keys,
+                                    src: fresh,
+                                    src_root: &fbuf,
+                                    src_ord: ford,
+                                    skip_parts: ptr::null(),
+                                    nskip: 0,
+                                    cur: &raw mut fresh_pcur,
+                                    skip_single_part: false,
                                     err,
-                                )
+                                })
                             };
                         }
                     }

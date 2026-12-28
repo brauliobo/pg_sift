@@ -6,9 +6,10 @@ use core::mem::size_of;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) use sift_f2_agg::scope::merge_lookup::merge_slot_leaf_exact;
 use sift_f2_agg::scope::merge_lookup::{
-    ScopeAggAccState, ScopeLeafMergeView, scope_rec_layout, scope_shape_nbins,
+    ScopeAggAccState, ScopeLeafMergeView, ScopeRecLayoutArgs, scope_rec_layout, scope_shape_nbins,
 };
 pub use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
+use sift_pg_base::zero::FromZeros;
 pub type Datum = usize;
 pub type Oid = u32;
 #[repr(C)]
@@ -93,30 +94,30 @@ pub fn shape_nbins(s: &SiftScopeShapeC) -> usize {
 }
 #[inline]
 pub fn scope_rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
-    scope_rec_layout(
+    scope_rec_layout(ScopeRecLayoutArgs {
         nk,
-        usize::from(s.nmeas),
-        s.minmax,
-        s.dim_bins,
-        shape_nbins(s),
-        size_of::<SiftScopeGroupMC>(),
-        size_of::<SiftScopeGroupExtC>(),
-        size_of::<SiftScopeGroupBinsC>(),
-    )
+        nmeas: usize::from(s.nmeas),
+        minmax: s.minmax,
+        dim_bins: s.dim_bins,
+        nbins: shape_nbins(s),
+        gm_sz: size_of::<SiftScopeGroupMC>(),
+        ge_sz: size_of::<SiftScopeGroupExtC>(),
+        gb_sz: size_of::<SiftScopeGroupBinsC>(),
+    })
     .total_size
 }
 #[inline]
 pub unsafe fn scope_rec_view(s: &SiftScopeShapeC, rec: *const u8, nk: u32) -> ScopeRecView {
-    let lay = scope_rec_layout(
+    let lay = scope_rec_layout(ScopeRecLayoutArgs {
         nk,
-        usize::from(s.nmeas),
-        s.minmax,
-        s.dim_bins,
-        shape_nbins(s),
-        size_of::<SiftScopeGroupMC>(),
-        size_of::<SiftScopeGroupExtC>(),
-        size_of::<SiftScopeGroupBinsC>(),
-    );
+        nmeas: usize::from(s.nmeas),
+        minmax: s.minmax,
+        dim_bins: s.dim_bins,
+        nbins: shape_nbins(s),
+        gm_sz: size_of::<SiftScopeGroupMC>(),
+        ge_sz: size_of::<SiftScopeGroupExtC>(),
+        gb_sz: size_of::<SiftScopeGroupBinsC>(),
+    });
     let keys = rec.cast::<i64>();
     unsafe {
         let cnt = *rec.add(lay.cnt_off).cast::<u64>();
@@ -204,9 +205,10 @@ pub struct ScopeSpecInfo {
     pub map_slots: [u8; 128],
     pub dim_kinds: [u32; SIFT_SCOPE_DIMS_CAP],
 }
+sift_pg_base::from_zeros!(ScopeSpecInfo);
 impl Default for ScopeSpecInfo {
     fn default() -> Self {
-        unsafe { core::mem::zeroed() }
+        FromZeros::new_zeroed()
     }
 }
 #[inline]

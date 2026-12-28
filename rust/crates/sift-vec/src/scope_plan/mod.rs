@@ -46,7 +46,6 @@ pub trait ScopeHost {
     fn relation(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
     fn equivalence(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
 
-    #[allow(clippy::too_many_arguments)]
     fn ext(
         &self,
         op: u32,

@@ -1,6 +1,6 @@
 use crate::runtime::maint::sched::{CMaintWorkerSlot, sift_maint_rel_bucket};
 use crate::shm::maint::claim::{
-    can_borrow_fast, kick_pool, pick_paced, pool_has_slot, sift_maint_worker_for,
+    PickPacedArgs, can_borrow_fast, kick_pool, pick_paced, pool_has_slot, sift_maint_worker_for,
     slot_is_derived_incr, workers_taken,
 };
 use crate::shm::maint::db::sift_maint_db_rescan_next;
@@ -282,9 +282,19 @@ pub(crate) unsafe fn sift_maint_kick_but(
         sift_maint_reap_due(m, host, now);
         let v = fetch_full_view(m);
         sift_maint_host_lock_shared(m);
-        let i = pick_paced(
-            m, &v, host, 0, true, now, PICK_BEST, true, true, &mut defer, false,
-        );
+        let i = pick_paced(PickPacedArgs {
+            m,
+            v: &v,
+            host,
+            db: 0,
+            allow_cold: true,
+            now,
+            mode: PICK_BEST,
+            shared: true,
+            check_cold_cap: true,
+            defer: &mut defer,
+            claim: false,
+        });
         let mut p0_blocked = p0_blocked_by_lower(&v, now);
         if i < 0 {
             let next_db = if *v.rescan_needed
@@ -324,36 +334,36 @@ pub(crate) unsafe fn sift_maint_kick_but(
                 .wrapping_add(1)
                 .is_multiple_of(SIFT_MAINT_FAIR_EVERY)
                 && {
-                    j = pick_paced(
+                    j = pick_paced(PickPacedArgs {
                         m,
-                        &v,
+                        v: &v,
                         host,
-                        best_db,
-                        true,
+                        db: best_db,
+                        allow_cold: true,
                         now,
-                        PICK_STARVED,
-                        true,
-                        true,
-                        &mut defer,
-                        false,
-                    );
+                        mode: PICK_STARVED,
+                        shared: true,
+                        check_cold_cap: true,
+                        defer: &mut defer,
+                        claim: false,
+                    });
                     j >= 0
                 };
             let mut chosen = -1i32;
             if !turn {
-                j = pick_paced(
+                j = pick_paced(PickPacedArgs {
                     m,
-                    &v,
+                    v: &v,
                     host,
-                    0,
-                    unserved_cold,
+                    db: 0,
+                    allow_cold: unserved_cold,
                     now,
-                    PICK_UNSERVED,
-                    true,
-                    true,
-                    &mut defer,
-                    false,
-                );
+                    mode: PICK_UNSERVED,
+                    shared: true,
+                    check_cold_cap: true,
+                    defer: &mut defer,
+                    claim: false,
+                });
             }
             if j >= 0
                 && (turn

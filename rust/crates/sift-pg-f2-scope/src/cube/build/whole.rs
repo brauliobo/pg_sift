@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn close_ref(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -37,30 +38,42 @@ fn ring_zone(h: &SiftScopeGranHeadC, ring: u32) -> &SiftScopeZoneC {
         &h.extra_topk[(ring - 1) as usize]
     }
 }
+pub(super) struct EmFoldGranuleArgs<'a0, 'a1> {
+    pub(super) v: &'a0 SiftBuildViewC,
+    pub(super) sp: &'a1 SiftBuildSpecSnapC,
+    pub(super) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(super) gidx: u32,
+    pub(super) h: *const SiftScopeGranHeadC,
+    pub(super) gc: *const SiftScopeGranCubeC,
+    pub(super) is_excl: u8,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn em_fold_granule(
-    v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    gidx: u32,
-    h: *const SiftScopeGranHeadC,
-    gc: *const SiftScopeGranCubeC,
-    is_excl: u8,
-    err: *mut SiftErrBuf,
+    EmFoldGranuleArgs {
+        v,
+        sp,
+        src,
+        gidx,
+        h,
+        gc,
+        is_excl,
+        err,
+    }: EmFoldGranuleArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut by_rows = false;
         let prev = sift_f2a_mcxt_switch(*v.caller_ptr);
-        let st = sift_rs_f2a_em_fold_granule(
-            *v.em_ptr,
+        let st = sift_rs_f2a_em_fold_granule(SiftRsF2aEmFoldGranuleArgs {
+            a: *v.em_ptr,
             src,
             gidx,
             h,
             gc,
-            sp.time_leaf >= 0,
+            by_month: sp.time_leaf >= 0,
             is_excl,
-            &mut by_rows,
+            used_rows_out: &mut by_rows,
             err,
-        );
+        });
         sift_f2a_mcxt_switch(prev);
         if st.is_ok() {
             *v.stats_core.add(ST_ROW_DECODES) += u64::from(by_rows);
@@ -193,21 +206,34 @@ pub(super) unsafe fn first_owner(
     crate::try_status!(unsafe { spm_owners_res(pm, member, owners, err) });
     unsafe { spm_next_res(owners, first, found_out, err) }
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct GranuleWholeArgs<'a0, 'a1, 'a2> {
+    pub(super) b: *mut crate::cube::abi::RustScopeBuild,
+    pub(super) v: &'a0 SiftBuildViewC,
+    pub(super) sp: &'a1 SiftBuildSpecSnapC,
+    pub(super) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(super) gidx: u32,
+    pub(super) h: &'a2 SiftScopeGranHeadC,
+    pub(super) owners: SiftScopeOwnersC,
+    pub(super) ord: u32,
+    pub(super) all_excl: bool,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn granule_whole(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    gidx: u32,
-    h: &SiftScopeGranHeadC,
-    mut owners: SiftScopeOwnersC,
-    mut ord: u32,
-    all_excl: bool,
-    err: *mut SiftErrBuf,
+    GranuleWholeArgs {
+        b,
+        v,
+        sp,
+        src,
+        gidx,
+        h,
+        mut owners,
+        mut ord,
+        all_excl,
+        err,
+    }: GranuleWholeArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let mut gc = MaybeUninit::<SiftScopeGranCubeC>::zeroed();
+        let mut gc: SiftScopeGranCubeC = FromZeros::new_zeroed();
         let mut remapped = SiftScopeCubeAccC::default();
         let mut have_remapped = false;
         let mut stored: *const SiftScopeCubeAccC = ptr::null();
@@ -223,14 +249,13 @@ pub(super) unsafe fn granule_whole(
         loop {
             if key_takes(v, sp, ord, gidx) {
                 if !cube_read {
-                    status =
-                        sift_f2a_gran_source_cube(src, gidx, *v.caller_ptr, gc.as_mut_ptr(), err);
+                    status = sift_f2a_gran_source_cube(src, gidx, *v.caller_ptr, &raw mut gc, err);
                     if !status.is_ok() {
                         break;
                     }
                     *v.stats_core.add(ST_CUBE_READS) += 1;
                     cube_read = true;
-                    let gcr = gc.assume_init_ref();
+                    let gcr = &gc;
                     if sp.store_l0 && !all_excl {
                         stored = gcr.all;
                         if !gcr.map.is_null() {
@@ -253,16 +278,16 @@ pub(super) unsafe fn granule_whole(
                         }
                     }
                     if single && em_want(v, gidx) && sbld_em_in_shard(sp, h.member.min) {
-                        status = em_fold_granule(
+                        status = em_fold_granule(EmFoldGranuleArgs {
                             v,
                             sp,
                             src,
                             gidx,
                             h,
-                            gc.as_ptr(),
-                            u8::from(all_excl),
+                            gc: &raw const gc,
+                            is_excl: u8::from(all_excl),
                             err,
-                        );
+                        });
                         if !status.is_ok() {
                             break;
                         }
@@ -275,7 +300,7 @@ pub(super) unsafe fn granule_whole(
                         break;
                     }
                 };
-                status = sift_rs_f2a_sbld_fold_gran_cube(b, k, gc.as_ptr(), all_excl, err);
+                status = sift_rs_f2a_sbld_fold_gran_cube(b, k, &raw const gc, all_excl, err);
                 if !status.is_ok() {
                     break;
                 }
@@ -374,7 +399,16 @@ pub(super) unsafe fn granule_whole(
             && em_want(v, gidx)
             && sbld_em_in_shard(sp, h.member.min)
         {
-            status = em_fold_granule(v, sp, src, gidx, h, ptr::null(), u8::from(all_excl), err);
+            status = em_fold_granule(EmFoldGranuleArgs {
+                v,
+                sp,
+                src,
+                gidx,
+                h,
+                gc: ptr::null(),
+                is_excl: u8::from(all_excl),
+                err,
+            });
         }
         if have_remapped {
             sift_scube_free(&raw mut remapped);

@@ -17,6 +17,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 struct FactCbArg<'a> {
     u: *mut CUnRun,
@@ -35,20 +36,35 @@ unsafe extern "C" fn fact_index_cb(arg: *mut c_void, col: *const CSiftAggCol, mo
         idx
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct UnnestOpenRunInnerArgs<'a0> {
+    pub(crate) u: &'a0 mut CUnRun,
+    pub(crate) spec_p: *const CSiftAggSpec,
+    pub(crate) g: *mut c_void,
+    pub(crate) rows: *mut c_void,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) keys: *mut c_void,
+    pub(crate) nkeys: i32,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) stats: *mut CSiftAggScanStats,
+    pub(crate) star: *mut c_void,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn unnest_open_run_inner(
-    u: &mut CUnRun,
-    spec_p: *const CSiftAggSpec,
-    g: *mut c_void,
-    rows: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *mut c_void,
-    nkeys: i32,
-    snap: *mut sift_abi::HostSnap,
-    stats: *mut CSiftAggScanStats,
-    star: *mut c_void,
-    err: *mut SiftErrBuf,
+    UnnestOpenRunInnerArgs {
+        u,
+        spec_p,
+        g,
+        rows,
+        heap,
+        index,
+        keys,
+        nkeys,
+        snap,
+        stats,
+        star,
+        err,
+    }: UnnestOpenRunInnerArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(u as *mut CUnRun, 0, 1);
@@ -84,7 +100,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             st.nchild = 0;
             let ord = elem_ord_slot(el);
             for c in 0..(el.ncols as usize) {
-                let rt = sift_agg_elem_read_type(el, c as c_int);
+                let rt = sift_agg_elem_read_type(el, c as i32);
                 let d32 = s == 0
                     && ((c == 0
                         && (el.r#fn == UN_E_EACH
@@ -94,8 +110,8 @@ pub(crate) unsafe fn unnest_open_run_inner(
                             && el.col_leaf[c] >= 0
                             && el.col_valid_type[c] == 0
                             && crate::host::agg_class_of_oid(rt) == UN_CLS_TEXT
-                            && !elem_col_in_distinct(spec, c as c_int)));
-                st.etype[c] = if c as c_int == ord {
+                            && !elem_col_in_distinct(spec, c as i32)));
+                st.etype[c] = if c as i32 == ord {
                     SVEC_I64
                 } else if el.col_type[c] == UN_OID_NUMERIC {
                     SVEC_DATUM
@@ -106,7 +122,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                     continue;
                 }
                 let nc = st.nchild as usize;
-                st.child_slot[nc] = c as c_int;
+                st.child_slot[nc] = c as i32;
                 st.ctype[nc] = if d32 {
                     SVEC_DICT32
                 } else {
@@ -131,7 +147,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 let names = if s == 0 {
                     x.elem_names
                 } else if !x.stream_names.is_null() {
-                    sift_r3_pg_list_nth(x.stream_names.cast(), (s - 1) as c_int)
+                    sift_r3_pg_list_nth(x.stream_names.cast(), (s - 1) as i32)
                 } else {
                     ptr::null_mut()
                 };
@@ -182,7 +198,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                         ptr::null_mut()
                     }
                 } else if !x.stream_arrays.is_null() {
-                    sift_r3_pg_list_nth(x.stream_arrays.cast(), (s - 1) as c_int)
+                    sift_r3_pg_list_nth(x.stream_arrays.cast(), (s - 1) as i32)
                 } else {
                     ptr::null_mut()
                 };
@@ -250,7 +266,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                     -1
                 };
                 *u.wcol.add(i) = wc;
-                u.where_flags |= fl && sift_clause_reads(&u.r#where, i as c_int);
+                u.where_flags |= fl && sift_clause_reads(&u.r#where, i as i32);
                 if fl {
                     let fk = (fc.attno - UN_VATT_XFLAG) as usize;
                     u.flag_used[fk] = true;
@@ -269,7 +285,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                     u.outer_att[k * UN_XCMPS + c] =
                         u_pg_heap_attno(u.host, u.table, x.test[k].cmp[c].outer);
                 }
-                let tq = sift_r3_pg_list_nth(x.test_quals.cast(), k as c_int);
+                let tq = sift_r3_pg_list_nth(x.test_quals.cast(), k as i32);
                 let second = sift_r3_pg_list_nth(tq.cast(), 1);
                 if !second.is_null() && sift_r3_pg_list_len(second.cast()) > 0 {
                     let expr = sift_r3_pg_list_nth(second.cast(), 0);
@@ -336,7 +352,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 arg: (&raw mut fcb).cast(),
             };
             {
-                u.em = core::mem::zeroed();
+                u.em = FromZeros::new_zeroed();
                 u.em.spec = spec_p;
                 u.em.rows = rows;
                 u.em.obs = &raw mut u.obs;
@@ -389,7 +405,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         u.jvalid = jvalid.cast();
         u.pcol = pcol.cast();
         for i in 0..(u.ncols as usize) {
-            *u.pcol.add(i) = i as c_int;
+            *u.pcol.add(i) = i as i32;
             let c = *u.cols.add(i);
             if c.json || c.mask > 0 {
                 let jd = u_pg_alloc(
@@ -426,7 +442,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         ));
         sift_agg_vis_open(u.vis.as_mut_ptr().cast(), (&raw mut u.vet).cast(), index);
         {
-            let mut ps: CSiftF2PullSpec = core::mem::zeroed();
+            let mut ps: CSiftF2PullSpec = FromZeros::new_zeroed();
             ps.ncols = u.ncols;
             ps.nmasks = u.nmasks;
             ps.ngroups = u.nst;
@@ -489,7 +505,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             for s in 0..(u.nst as usize) {
                 let st = &u.st[s];
                 let el = &*st.el;
-                let mut grp: CSiftF2PullGroup = core::mem::zeroed();
+                let mut grp: CSiftF2PullGroup = FromZeros::new_zeroed();
                 grp.leaf = el.group_leaf;
                 grp.image = el.image;
                 grp.absent_empty = el.r#fn != UN_E_PATH;
@@ -501,17 +517,17 @@ pub(crate) unsafe fn unnest_open_run_inner(
                         vec_type: st.ctype[pc],
                         scale: 0,
                         kind: el.col_kind[c],
-                        null_raises: sift_agg_elem_null_cast_raises(st.el, c as c_int),
+                        null_raises: sift_agg_elem_null_cast_raises(st.el, c as i32),
                         jtype: false,
                         jbase: 0,
-                        int_bits: sift_agg_elem_int_bits(st.el, c as c_int) as u8,
+                        int_bits: sift_agg_elem_int_bits(st.el, c as i32) as u8,
                         nan: false,
                     };
                 }
                 *ps.group.add(s) = grp;
             }
             for &mp in sift_pg_base::guard::opt_slice(u.map, u.nmaps as usize) {
-                let mut grp: CSiftF2PullGroup = core::mem::zeroed();
+                let mut grp: CSiftF2PullGroup = FromZeros::new_zeroed();
                 grp.leaf = mp.group;
                 grp.nchild = 2;
                 grp.child[0].leaf = mp.key;

@@ -194,22 +194,44 @@ pub(super) unsafe fn pagg_sub_span(
         Ok(Some((base_off, sub_len, ncols)))
     }
 }
+pub(super) struct ReadSetsUnitBlobArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(super) seg: *mut SiftColSegmentC,
+    pub(super) col: c_int,
+    pub(super) u: u32,
+    pub(super) sl: SetsLeafC,
+    pub(super) dir_slot: *mut *mut u64,
+    pub(super) buf: &'a0 mut *mut u8,
+    pub(super) cap: &'a1 mut usize,
+    pub(super) len_out: &'a2 mut u32,
+    pub(super) label: &'a3 str,
+}
 pub(super) unsafe fn read_sets_unit_blob(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    u: u32,
-    sl: SetsLeafC,
-    dir_slot: *mut *mut u64,
-    buf: &mut *mut u8,
-    cap: &mut usize,
-    len_out: &mut u32,
-    label: &str,
+    ReadSetsUnitBlobArgs {
+        seg,
+        col,
+        u,
+        sl,
+        dir_slot,
+        buf,
+        cap,
+        len_out,
+        label,
+    }: ReadSetsUnitBlobArgs<'_, '_, '_, '_>,
 ) -> Result<*const u8, SiftError> {
     unsafe {
         let (nsb, mut blob) = ((*seg).nsb, ptr::null());
-        sift_r3_seg_unit_blob(
-            seg, nsb, u, sl.dir_off, sl.bytes, dir_slot, buf, cap, len_out, &mut blob,
-        )?;
+        sift_r3_seg_unit_blob(crate::seg::pagg::SiftRsSegUnitBlobArgs {
+            seg,
+            n: nsb,
+            u,
+            dir_off: sl.dir_off,
+            bytes: sl.bytes,
+            dir: dir_slot,
+            buf,
+            cap,
+            len: len_out,
+            out: &mut blob,
+        })?;
         let dir = *dir_slot;
         if !dir.is_null() {
             let end = *dir.add(nsb as usize);
@@ -223,7 +245,6 @@ pub(super) unsafe fn read_sets_unit_blob(
         Ok(blob)
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn load_sets_like_leaf(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -295,17 +316,17 @@ pub(crate) unsafe fn cseg_set_impl(
             return Ok(ptr::null());
         };
         let pv = &mut *(*seg).priv_ptr;
-        read_sets_unit_blob(
+        read_sets_unit_blob(ReadSetsUnitBlobArgs {
             seg,
             col,
             u,
             sl,
-            pv.setdir.add(col as usize),
-            &mut pv.setbuf,
-            &mut pv.setcap,
+            dir_slot: pv.setdir.add(col as usize),
+            buf: &mut pv.setbuf,
+            cap: &mut pv.setcap,
             len_out,
-            "small-set summaries",
-        )
+            label: "small-set summaries",
+        })
     }
 }
 pub(crate) unsafe fn hll_leaf_impl(
@@ -620,7 +641,7 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
                 ptr::write_bytes(memo, 0, nsb);
                 or.mlo[slot] = t.lo;
                 or.mhi[slot] = t.hi;
-                or.mnext = ((slot + 1) % SET_MEMO_N) as c_int;
+                or.mnext = ((slot + 1) % SET_MEMO_N) as i32;
             }
         }
         let mut tmp = SiftCSetC::default();

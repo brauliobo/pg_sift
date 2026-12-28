@@ -58,19 +58,33 @@ pub struct ScopeAttrDesc {
     pub attidentity: u8,
 }
 
+#[derive(Debug)]
+pub struct BuildScopeKeyArgs<'a0> {
+    pub h1: u64,
+    pub h2: u64,
+    pub natts: i32,
+    pub tdtypeid: u32,
+    pub tdtypmod: i32,
+    pub num_defval: u32,
+    pub attrs: &'a0 [ScopeAttrDesc],
+    pub heap_loc: RelLoc,
+    pub btree_loc: RelLoc,
+    pub index_loc: RelLoc,
+}
 /// Folds `TupleDesc` header and attributes into `(h1, h2)` and builds `(ScopeKey, set_idx)`.
-#[allow(clippy::too_many_arguments)]
 pub fn build_scope_key(
-    mut h1: u64,
-    mut h2: u64,
-    natts: i32,
-    tdtypeid: u32,
-    tdtypmod: i32,
-    num_defval: u32,
-    attrs: &[ScopeAttrDesc],
-    heap_loc: RelLoc,
-    btree_loc: RelLoc,
-    index_loc: RelLoc,
+    BuildScopeKeyArgs {
+        mut h1,
+        mut h2,
+        natts,
+        tdtypeid,
+        tdtypmod,
+        num_defval,
+        attrs,
+        heap_loc,
+        btree_loc,
+        index_loc,
+    }: BuildScopeKeyArgs<'_>,
 ) -> (ScopeKey, u32) {
     h1 = fold64(h1, ((natts as u64) << 32) | u64::from(tdtypeid));
     h2 = fold64(
@@ -202,17 +216,30 @@ pub fn plan_scope_upsert(
     }
 }
 
+#[derive(Debug)]
+pub struct ApplyScopeInstallArgs<'a0> {
+    pub slot: &'a0 mut ScopeSlot,
+    pub skey: ScopeKey,
+    pub replace_key: bool,
+    pub new_gen: u64,
+    pub cur_expr: u64,
+    pub cur_type: u64,
+    pub stamp: ConnStamp,
+    pub tick: u64,
+}
 /// Applies an `Install` plan to `slot`.
 #[inline]
 pub fn apply_scope_install(
-    slot: &mut ScopeSlot,
-    skey: ScopeKey,
-    replace_key: bool,
-    new_gen: u64,
-    cur_expr: u64,
-    cur_type: u64,
-    stamp: ConnStamp,
-    tick: u64,
+    ApplyScopeInstallArgs {
+        slot,
+        skey,
+        replace_key,
+        new_gen,
+        cur_expr,
+        cur_type,
+        stamp,
+        tick,
+    }: ApplyScopeInstallArgs<'_>,
 ) {
     if replace_key {
         slot.used = true;
@@ -278,21 +305,37 @@ pub fn pack_shm_probe_val(
     Some((klen as u16, rlen as u16, u8::from(row.is_some())))
 }
 
+#[derive(Debug)]
+pub struct CanPublishShmArgs {
+    pub has_new: bool,
+    pub shm_expr_now: u64,
+    pub shm_expr_open: u64,
+    pub shm_type_now: u64,
+    pub shm_type_open: u64,
+    pub local_expr_now: u64,
+    pub local_expr_open: u64,
+    pub local_type_now: u64,
+    pub local_type_open: u64,
+    pub type_sensitive: bool,
+    pub readable: bool,
+    pub admit_denied: bool,
+}
 /// Checks whether epoch/sensitivity/memory-pressure guards allow publishing SHM probes.
-#[allow(clippy::too_many_arguments)]
 pub const fn can_publish_shm(
-    has_new: bool,
-    shm_expr_now: u64,
-    shm_expr_open: u64,
-    shm_type_now: u64,
-    shm_type_open: u64,
-    local_expr_now: u64,
-    local_expr_open: u64,
-    local_type_now: u64,
-    local_type_open: u64,
-    type_sensitive: bool,
-    readable: bool,
-    admit_denied: bool,
+    CanPublishShmArgs {
+        has_new,
+        shm_expr_now,
+        shm_expr_open,
+        shm_type_now,
+        shm_type_open,
+        local_expr_now,
+        local_expr_open,
+        local_type_now,
+        local_type_open,
+        type_sensitive,
+        readable,
+        admit_denied,
+    }: CanPublishShmArgs,
 ) -> bool {
     has_new
         && shm_expr_now == shm_expr_open

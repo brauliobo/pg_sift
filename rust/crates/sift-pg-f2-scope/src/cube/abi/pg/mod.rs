@@ -62,7 +62,6 @@ impl SiftF2aPgArgs {
         self
     }
 }
-#[allow(clashing_extern_declarations)]
 pub use sift_pg_base::pg::externs::sift_format_version;
 unsafe extern "C" {
     pub static temp_file_limit: core::ffi::c_int;
@@ -172,6 +171,7 @@ pub struct SiftScopeGranSourceC {
     pub member_mask: *const c_void,
     pub part_preagg: *const c_void,
 }
+sift_pg_base::from_zeros!(SiftScopeGranSourceC);
 /// C-ABI mirror of `SiftPartGidxMap` (12 bytes, `col/f2/cube/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -261,6 +261,7 @@ pub struct SiftScopeBuildSpecC {
     pub held: *const c_void,
     pub source: *const SiftScopePartSourceC,
 }
+sift_pg_base::from_zeros!(SiftScopeBuildSpecC);
 const _: () = {
     assert!(size_of::<SiftScopePartSourceC>() == 64);
     assert!(size_of::<SiftScopeGranSourceC>() == 64);

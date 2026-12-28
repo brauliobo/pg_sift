@@ -355,10 +355,7 @@ fn tomb_find_inner(t: &mut CSiftTombLog, key: u64) -> Result<(*const CSiftTomb, 
                     dst[ns_u + nm..ns_u + nm + nr].copy_from_slice(&r_sl[r_lo..r_lo + nr]);
                 }
             }
-            return Ok((
-                if total > 0 { t.found } else { ptr::null() },
-                total as c_int,
-            ));
+            return Ok((if total > 0 { t.found } else { ptr::null() }, total as i32));
         }
         let total = nm + nr;
         if nr == 0 {
@@ -367,10 +364,10 @@ fn tomb_find_inner(t: &mut CSiftTombLog, key: u64) -> Result<(*const CSiftTomb, 
             } else {
                 ptr::null()
             };
-            return Ok((ptr_m, total as c_int));
+            return Ok((ptr_m, total as i32));
         }
         if nm == 0 {
-            return Ok((t.recent.add(r_lo), total as c_int));
+            return Ok((t.recent.add(r_lo), total as i32));
         }
         if (total as u32) > t.caprun {
             let new_cap = grow_cap(0, (total as u32).saturating_mul(2), 8);
@@ -383,7 +380,7 @@ fn tomb_find_inner(t: &mut CSiftTombLog, key: u64) -> Result<(*const CSiftTomb, 
         let dst = opt_slice_mut(t.run, total);
         dst[..nm].copy_from_slice(&m_sl[m_lo..m_lo + nm]);
         dst[nm..total].copy_from_slice(&r_sl[r_lo..r_lo + nr]);
-        Ok((t.run, total as c_int))
+        Ok((t.run, total as i32))
     }
 }
 pub(crate) unsafe fn sift_rs_f1_tomb_sync_hdr(
@@ -450,15 +447,18 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         };
         while blk != INVALID_BLOCK_NUMBER {
             let from = if blk == last { lc } else { 0 };
-            host_result!(sift_f1lt_read_tomb_page_try(
-                rel,
-                seg.generation,
-                blk,
-                from,
-                pub_mode && !maint,
-                n - synced,
-                &mut rd
-            ))?;
+            sift_pg_base::guard::call_host(|__err| {
+                sift_f1lt_read_tomb_page_try(crate::tomb::ops::F1ltReadTombPageRsArgs {
+                    rel,
+                    generation: seg.generation,
+                    blk,
+                    from,
+                    published: pub_mode && !maint,
+                    remaining: n - synced,
+                    read_out: &mut rd,
+                    err: __err,
+                })
+            })?;
             vis = vis.saturating_add(1);
             if vis > 4096 {
                 let nblks = host_out(0u32, |output, err| {

@@ -1,6 +1,7 @@
 use crate::consts::SF1P_NULL;
 use crate::engine::preagg_eval::{
-    sift_rs_eng_leaf_passes_int, sift_rs_eng_leaf_passes_str_eq, sift_rs_eng_leaf_verdict,
+    SiftRsEngLeafVerdictArgs, sift_rs_eng_leaf_passes_int, sift_rs_eng_leaf_passes_str_eq,
+    sift_rs_eng_leaf_verdict,
 };
 use crate::engine::{
     SF1O_EQ, SF1O_NE, SF1V_ALL, SF1V_NONE, SIFT_CAL_DAY, SIFT_CAL_MONTH, sift_rs_eng_cmp_holds,
@@ -34,16 +35,29 @@ pub struct CubeAggFlatC {
     pub lin: *const c_void,
 }
 use crate::engine::pg::preagg_pred::{sift_f1_line_acc, sift_f1_sum_acc};
+#[derive(Debug)]
+pub struct ExtremeAccArgs<'a0> {
+    pub is_float: bool,
+    pub min: bool,
+    pub n: i64,
+    pub imin: i64,
+    pub imax: i64,
+    pub fmin: f64,
+    pub fmax: f64,
+    pub out: &'a0 mut AggAccC,
+}
 #[inline]
 pub fn extreme_acc(
-    is_float: bool,
-    min: bool,
-    n: i64,
-    imin: i64,
-    imax: i64,
-    fmin: f64,
-    fmax: f64,
-    out: &mut AggAccC,
+    ExtremeAccArgs {
+        is_float,
+        min,
+        n,
+        imin,
+        imax,
+        fmin,
+        fmax,
+        out,
+    }: ExtremeAccArgs<'_>,
 ) {
     out.n = n;
     if n == 0 {
@@ -72,6 +86,7 @@ pub struct SiftF1PredC {
     pub kid: *const SiftF1PredC,
     pub cal: *mut c_void,
 }
+sift_pg_base::from_zeros!(SiftF1PredC);
 pub use crate::abi::ws::SiftSrcUnitAggC;
 #[inline]
 fn i128_from_words(w: [u64; 2]) -> i128 {
@@ -113,19 +128,19 @@ pub unsafe fn sift_rs_f1_pred_verdict(pr: &SiftF1PredC, z: &SiftSrcUnitAggC) -> 
             return v;
         }
         let zr = z;
-        sift_rs_eng_leaf_verdict(
-            pr.kind,
-            pr.op,
-            pr.val,
-            opt_slice(pr.set, pr.n.max(0) as usize),
-            !pr.str_arr.is_null(),
-            zr.nvals,
-            zr.nnull,
-            zr.has_minmax,
-            zr.min,
-            zr.max,
-            zr.overflow,
-        )
+        sift_rs_eng_leaf_verdict(SiftRsEngLeafVerdictArgs {
+            kind: pr.kind,
+            op: pr.op,
+            val: pr.val,
+            set: opt_slice(pr.set, pr.n.max(0) as usize),
+            has_str: !pr.str_arr.is_null(),
+            nvals: zr.nvals,
+            nnull: zr.nnull,
+            has_minmax: zr.has_minmax,
+            zmin: zr.min,
+            zmax: zr.max,
+            overflow: zr.overflow,
+        })
     }
 }
 pub unsafe fn sift_rs_f1_pred_passes(
@@ -179,7 +194,7 @@ pub unsafe fn sift_rs_f1_pred_passes(
             }
             let (mut sp, mut sl) = (ptr::null(), 0u32);
             (cb.text_bytes)(*pr.str_arr, &mut sp, &mut sl);
-            let cmp = (cb.varstr_cmp)(val_p, val_len as c_int, sp, sl as c_int, pr.collid);
+            let cmp = (cb.varstr_cmp)(val_p, val_len as i32, sp, sl as i32, pr.collid);
             return sift_rs_eng_cmp_holds(pr.op, cmp);
         }
         sift_rs_eng_leaf_passes_int(
@@ -257,18 +272,36 @@ pub unsafe fn sift_rs_f1_rollup_kept(
         true
     }
 }
+pub struct SiftRsF1HistMergeDistArgs {
+    pub h: *const SiftSrcHistC,
+    pub text: bool,
+    pub vec_len: u32,
+    pub keep_cb:
+        Option<unsafe extern "C" fn(arg: *const c_void, h: *const SiftSrcHistC, r: u32) -> bool>,
+    pub keep_arg: *const c_void,
+    pub put_i64_cb: unsafe fn(ctx: *mut c_void, pos: u32, val: i64),
+    pub put_str_cb: unsafe extern "C" fn(ctx: *mut c_void, pos: u32, bytes: *const u8, len: u32),
+    pub flush_cb: unsafe fn(ctx: *mut c_void, n: u16),
+    pub ctx: *mut c_void,
+}
+impl core::fmt::Debug for SiftRsF1HistMergeDistArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsF1HistMergeDistArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_rs_f1_hist_merge_dist(
-    h: *const SiftSrcHistC,
-    text: bool,
-    vec_len: u32,
-    keep_cb: Option<
-        unsafe extern "C" fn(arg: *const c_void, h: *const SiftSrcHistC, r: u32) -> bool,
-    >,
-    keep_arg: *const c_void,
-    put_i64_cb: unsafe fn(ctx: *mut c_void, pos: u32, val: i64),
-    put_str_cb: unsafe extern "C" fn(ctx: *mut c_void, pos: u32, bytes: *const u8, len: u32),
-    flush_cb: unsafe fn(ctx: *mut c_void, n: u16),
-    ctx: *mut c_void,
+    SiftRsF1HistMergeDistArgs {
+        h,
+        text,
+        vec_len,
+        keep_cb,
+        keep_arg,
+        put_i64_cb,
+        put_str_cb,
+        flush_cb,
+        ctx,
+    }: SiftRsF1HistMergeDistArgs,
 ) {
     unsafe {
         let (hr, mut n) = (&*h, 0u32);
@@ -347,16 +380,16 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
                     (*o).n = nn;
                 } else if gkind == SAGG_MIN || gkind == SAGG_MAX {
                     let (imin, imax) = (*hr.min[m].add(ru), *hr.max[m].add(ru));
-                    extreme_acc(
-                        g.is_float,
-                        gkind == SAGG_MIN,
-                        nn,
+                    extreme_acc(ExtremeAccArgs {
+                        is_float: g.is_float,
+                        min: gkind == SAGG_MIN,
+                        n: nn,
                         imin,
                         imax,
-                        0.0,
-                        0.0,
-                        &mut *o,
-                    );
+                        fmin: 0.0,
+                        fmax: 0.0,
+                        out: &mut *o,
+                    });
                 } else {
                     let isum = if g.is_float {
                         0
@@ -401,16 +434,16 @@ pub unsafe fn sift_rs_eng_cube_global_acc(
         if n > 0 && !zr.has_minmax {
             return false;
         }
-        extreme_acc(
-            gr.is_float,
-            gkind == SAGG_MIN,
+        extreme_acc(ExtremeAccArgs {
+            is_float: gr.is_float,
+            min: gkind == SAGG_MIN,
             n,
-            zr.min,
-            zr.max,
-            zr.min_f,
-            zr.max_f,
-            &mut *out,
-        );
+            imin: zr.min,
+            imax: zr.max,
+            fmin: zr.min_f,
+            fmax: zr.max_f,
+            out: &mut *out,
+        });
         true
     }
 }
@@ -451,18 +484,37 @@ pub unsafe fn sift_rs_eng_cube_cal_keep(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub struct SiftRsEngCubeFoldLoopArgs {
+    pub aggs: *const CubeAggFlatC,
+    pub naggs: c_int,
+    pub h: *const SiftSrcHistC,
+    pub cbs: *const PredHostCbs,
+    pub acc: *mut AggAccC,
+    pub vec_len: u32,
+    pub kept_cb: Option<unsafe extern "C" fn(ctx: *mut c_void, r: u32) -> bool>,
+    pub put_key_cb: Option<unsafe extern "C" fn(ctx: *mut c_void, r: u32, row: c_int)>,
+    pub flush_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u16),
+    pub ctx: *mut c_void,
+}
+impl core::fmt::Debug for SiftRsEngCubeFoldLoopArgs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SiftRsEngCubeFoldLoopArgs")
+            .finish_non_exhaustive()
+    }
+}
 pub unsafe fn sift_rs_eng_cube_fold_loop(
-    aggs: *const CubeAggFlatC,
-    naggs: c_int,
-    h: *const SiftSrcHistC,
-    cbs: *const PredHostCbs,
-    acc: *mut AggAccC,
-    vec_len: u32,
-    kept_cb: Option<unsafe extern "C" fn(ctx: *mut c_void, r: u32) -> bool>,
-    put_key_cb: Option<unsafe extern "C" fn(ctx: *mut c_void, r: u32, row: c_int)>,
-    flush_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u16),
-    ctx: *mut c_void,
+    SiftRsEngCubeFoldLoopArgs {
+        aggs,
+        naggs,
+        h,
+        cbs,
+        acc,
+        vec_len,
+        kept_cb,
+        put_key_cb,
+        flush_cb,
+        ctx,
+    }: SiftRsEngCubeFoldLoopArgs,
 ) -> bool {
     unsafe {
         let hr = &*h;
@@ -480,7 +532,7 @@ pub unsafe fn sift_rs_eng_cube_fold_loop(
                 continue;
             }
             if let Some(put) = put_key_cb {
-                put(ctx, r, n as c_int);
+                put(ctx, r, n as i32);
             }
             sift_rs_eng_cube_group_acc(aggs, naggs, h, r, cbs, acc.add((n as usize) * naggs_u));
             n += 1;
@@ -495,16 +547,30 @@ pub unsafe fn sift_rs_eng_cube_fold_loop(
         true
     }
 }
+#[derive(Debug)]
+pub struct SiftRsEngRollupPutArgs {
+    pub r: *const SiftSrcRollupC,
+    pub nkeys: c_int,
+    pub kdim: *const c_int,
+    pub key_text: *const bool,
+    pub kdata: *const *mut c_void,
+    pub kvalid: *mut u64,
+    pub vec_words: usize,
+    pub t: u32,
+    pub row: c_int,
+}
 pub unsafe fn sift_rs_eng_rollup_put(
-    r: *const SiftSrcRollupC,
-    nkeys: c_int,
-    kdim: *const c_int,
-    key_text: *const bool,
-    kdata: *const *mut c_void,
-    kvalid: *mut u64,
-    vec_words: usize,
-    t: u32,
-    row: c_int,
+    SiftRsEngRollupPutArgs {
+        r,
+        nkeys,
+        kdim,
+        key_text,
+        kdata,
+        kvalid,
+        vec_words,
+        t,
+        row,
+    }: SiftRsEngRollupPutArgs,
 ) {
     unsafe {
         let rr = &*r;

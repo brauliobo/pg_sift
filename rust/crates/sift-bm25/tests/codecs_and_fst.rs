@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_abi::varint::put_varint;
 use sift_abi::varint::unzigzag;
 use sift_abi::varint::zigzag;

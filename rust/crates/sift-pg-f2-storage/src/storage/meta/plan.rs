@@ -268,7 +268,7 @@ pub unsafe fn sift_col_meta_plan_get_inline(
             if !slot.has_meta || !slot.has_inline {
                 return false;
             }
-            sift_pg_base::guard::write_opt(n, slot.n_inline as c_int);
+            sift_pg_base::guard::write_opt(n, slot.n_inline as i32);
             if !inline_entries.is_null() {
                 if slot.n_inline > 0 {
                     let bytes = slot.n_inline * PART_ENTRY_SIZE;
@@ -446,7 +446,7 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
                     ptr::copy_nonoverlapping(slot.tail.as_ptr(), tail_buf, slot.tail_len);
                 }
                 sift_pg_base::guard::write_opt(tail_len_out, slot.tail_len);
-                sift_pg_base::guard::write_opt(n, slot.n_inline as c_int);
+                sift_pg_base::guard::write_opt(n, slot.n_inline as i32);
                 if !inline_entries.is_null() && slot.n_inline > 0 {
                     let bytes = slot.n_inline * PART_ENTRY_SIZE;
                     let buf = pg_alloc(ptr::null_mut(), bytes, false);

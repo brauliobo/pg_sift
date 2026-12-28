@@ -29,6 +29,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
     let mut eb = SiftErrBuf::default();
     unsafe {
@@ -394,9 +395,9 @@ pub(crate) unsafe extern "C" fn object_access(
         } else if preagg {
             sift_list_lookup_reset(idx.cast(), before as u64);
         } else if idx_am == cat.am {
-            let mut cfg = core::mem::MaybeUninit::<CSiftAnalyzerConfig>::zeroed();
-            let _ = pg::sift_crt_pg_analyzer_config(idx, cfg.as_mut_ptr().cast(), &mut eb);
-            let cfg_hash = (*cfg.as_ptr()).hash;
+            let mut cfg: CSiftAnalyzerConfig = FromZeros::new_zeroed();
+            let _ = pg::sift_crt_pg_analyzer_config(idx, (&raw mut cfg).cast(), &mut eb);
+            let cfg_hash = (*&raw const cfg).hash;
             let mut h = 0u32;
             let mut fl = 0u32;
             if sift_store_meta_peek(idx.cast(), &mut h, &mut fl) && h != cfg_hash {

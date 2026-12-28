@@ -135,7 +135,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(
                             pt.c_part,
                             gids.as_ptr(),
                             decs.as_ptr(),
-                            n as c_int,
+                            n as i32,
                             &mut ceb,
                         );
                         pg_mcxt_reset(bcx);
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
                 return false;
             }
             if res == SIFT_CFILT_UNSUPPORTED {
-                sift_f2s3_pin_slot_err_serial(err, k as c_int);
+                sift_f2s3_pin_slot_err_serial(err, k as i32);
                 return false;
             }
             if res == SIFT_CFILT_ALL_FALSE {
@@ -243,17 +243,30 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftPinSlotViewAArgs {
+    pub sl: *const c_void,
+    pub a: *mut c_void,
+    pub err: *mut c_void,
+    pub memo: *const c_void,
+    pub leaf: c_int,
+    pub codes: bool,
+    pub rows: *const u16,
+    pub nrows: c_int,
+    pub out: *mut c_void,
+}
 pub unsafe fn sift_pin_slot_view_a(
-    sl: *const c_void,
-    a: *mut c_void,
-    err: *mut c_void,
-    memo: *const c_void,
-    leaf: c_int,
-    codes: bool,
-    rows: *const u16,
-    nrows: c_int,
-    out: *mut c_void,
+    SiftPinSlotViewAArgs {
+        sl,
+        a,
+        err,
+        memo,
+        leaf,
+        codes,
+        rows,
+        nrows,
+        out,
+    }: SiftPinSlotViewAArgs,
 ) -> bool {
     unsafe {
         let s = &*sl.cast::<CPinSlot>();

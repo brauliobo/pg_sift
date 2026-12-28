@@ -562,16 +562,29 @@ pub struct RangeBoundsEval {
     pub hi_strat: i32,
 }
 
+#[derive(Debug)]
+pub struct EvalRangeBoundsArgs {
+    pub is_date: bool,
+    pub empty: bool,
+    pub lo_inf: bool,
+    pub lo_inc: bool,
+    pub lo_val: i64,
+    pub hi_inf: bool,
+    pub hi_inc: bool,
+    pub hi_val: i64,
+}
 /// Evaluates `lower..upper` range bounds into `(lo, lo_strat, hi, hi_strat)`.
 pub const fn eval_range_bounds(
-    is_date: bool,
-    empty: bool,
-    lo_inf: bool,
-    lo_inc: bool,
-    lo_val: i64,
-    hi_inf: bool,
-    hi_inc: bool,
-    hi_val: i64,
+    EvalRangeBoundsArgs {
+        is_date,
+        empty,
+        lo_inf,
+        lo_inc,
+        lo_val,
+        hi_inf,
+        hi_inc,
+        hi_val,
+    }: EvalRangeBoundsArgs,
 ) -> RangeBoundsEval {
     if empty {
         return RangeBoundsEval {
@@ -738,16 +751,29 @@ const fn const_bound_to_ts(coltype: u32, b: &WindowBoundItem, upper: bool) -> Bo
     BoundTs::known(base_ts + if plus1 { 1 } else { 0 }, false)
 }
 
+#[derive(Debug)]
+pub struct WindowsWholeUnitsArgs<'a0, 'a1> {
+    pub ranged: bool,
+    pub grain: u8,
+    pub nperiods: usize,
+    pub nlo: usize,
+    pub nhi: usize,
+    pub time_type: u32,
+    pub lo_bounds: &'a0 [WindowBoundItem],
+    pub hi_bounds: &'a1 [WindowBoundItem],
+}
 /// Checks whether all period windows align to whole month boundaries (`window.c::sift_agg_scope_windows_whole_units`).
 pub fn windows_whole_units(
-    ranged: bool,
-    grain: u8,
-    nperiods: usize,
-    nlo: usize,
-    nhi: usize,
-    time_type: u32,
-    lo_bounds: &[WindowBoundItem],
-    hi_bounds: &[WindowBoundItem],
+    WindowsWholeUnitsArgs {
+        ranged,
+        grain,
+        nperiods,
+        nlo,
+        nhi,
+        time_type,
+        lo_bounds,
+        hi_bounds,
+    }: WindowsWholeUnitsArgs<'_, '_>,
 ) -> bool {
     if !ranged {
         return true;
@@ -809,17 +835,31 @@ pub fn windows_whole_units(
     true
 }
 
+#[derive(Debug)]
+pub struct ClassifyMonthGroupArgs {
+    pub nargs: i32,
+    pub outer_is_date: bool,
+    pub shifted: bool,
+    pub func_res_type: u32,
+    pub var_type: u32,
+    pub cast_tz: bool,
+    pub has_iv_var: bool,
+    pub has_period_rel: bool,
+    pub grain: u8,
+}
 /// Validates and classifies a `date_trunc` month-group expression (`window.c::sift_agg_scope_month_group`).
 pub const fn classify_month_group(
-    nargs: i32,
-    outer_is_date: bool,
-    shifted: bool,
-    func_res_type: u32,
-    var_type: u32,
-    cast_tz: bool,
-    has_iv_var: bool,
-    has_period_rel: bool,
-    grain: u8,
+    ClassifyMonthGroupArgs {
+        nargs,
+        outer_is_date,
+        shifted,
+        func_res_type,
+        var_type,
+        cast_tz,
+        has_iv_var,
+        has_period_rel,
+        grain,
+    }: ClassifyMonthGroupArgs,
 ) -> Option<(bool /* month_utc */, bool /* month_zoned */)> {
     if (nargs != 2 && nargs != 3)
         || (func_res_type != OID_TIMESTAMPTZ && func_res_type != OID_TIMESTAMP)

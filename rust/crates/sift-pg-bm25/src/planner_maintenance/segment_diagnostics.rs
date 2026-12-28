@@ -11,7 +11,7 @@ use crate::dispatch::{
     pg_check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch, pg_pfree,
 };
 use crate::eval::{
-    sift_plan_set_tidbridge, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir,
+    SiftRsR3PlanBindArgs, sift_plan_set_tidbridge, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir,
     sift_rs_r3_state_query, sift_state_close,
 };
 use crate::guard::opt_slice;
@@ -30,6 +30,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::tidbridge::{sift_tidbridge_add_tid, sift_tidbridge_create};
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_finalize;
 struct Xoshiro {
@@ -144,7 +145,7 @@ pub(crate) fn sql_test_posblk(
             {
                 same = false;
             }
-            let mut bk: SiftPosBlk = core::mem::zeroed();
+            let mut bk: SiftPosBlk = FromZeros::new_zeroed();
             if !sift_posblk_open(&raw mut bk, buf.as_ptr(), blk.len as u32, k as u32) {
                 same = false;
             }
@@ -396,7 +397,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
     let r = hook_dispatch::bridge(fcinfo)?;
     let index = r.index;
     let q_ptr = r.query.cast::<c_char>();
-    let q_len = r.len as c_int;
+    let q_len = r.len as i32;
     let tids = unsafe { opt_slice(r.tids.cast::<CItemPointerData>(), r.count.max(0) as usize) };
     let k = r.limit;
     let bud = (r.flags as usize) * 1024;
@@ -409,13 +410,15 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
         .collect();
     let cur = unsafe { pg_mcxt_current() };
     let mut cx = ptr::null_mut();
-    host_status!(
-        pg_mcxt_create,
-        cur,
-        c"sift bridge test".as_ptr(),
-        false,
-        &raw mut cx
-    )?;
+    unsafe {
+        host_status!(
+            pg_mcxt_create,
+            cur,
+            c"sift bridge test".as_ptr(),
+            false,
+            &raw mut cx
+        )
+    }?;
     let old = unsafe { pg_mcxt_switch(cx) };
     let res = (|| -> Result<(), SiftError> {
         let br = unsafe { sift_tidbridge_create(cx, bud, SIFT_TBR_EXACT) };
@@ -425,37 +428,45 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
         unsafe { sift_tidbridge_finalize(br) };
         keys.sort_unstable();
         let mut st = ptr::null_mut();
-        host_status!(
-            sift_rs_r3_state_open_dir,
-            index,
-            cx,
-            ptr::null(),
-            &raw mut st
-        )?;
+        unsafe {
+            host_status!(
+                sift_rs_r3_state_open_dir,
+                index,
+                cx,
+                ptr::null(),
+                &raw mut st
+            )
+        }?;
         let mut qy = ptr::null_mut();
         let sr = (|| -> Result<(), SiftError> {
-            host_status!(sift_rs_r3_state_query, st, q_ptr, q_len, &raw mut qy)?;
+            unsafe { host_status!(sift_rs_r3_state_query, st, q_ptr, q_len, &raw mut qy) }?;
             let mut pl = ptr::null_mut();
-            host_status!(
-                sift_rs_r3_plan_bind,
-                st,
-                &raw mut qy,
-                1,
-                SIFT_BIND_SCORE,
-                ptr::null(),
-                ptr::null(),
-                &raw mut pl
-            )?;
+            unsafe {
+                sift_pg_base::guard::call_host(|__err| {
+                    sift_rs_r3_plan_bind(SiftRsR3PlanBindArgs {
+                        st,
+                        queries: &raw mut qy,
+                        nqueries: 1,
+                        flags: SIFT_BIND_SCORE,
+                        shared: ptr::null(),
+                        bridge: ptr::null(),
+                        out: &raw mut pl,
+                        err: __err,
+                    })
+                })
+            }?;
             unsafe { sift_plan_set_tidbridge(pl, br.cast()) };
             let mut rk = ptr::null_mut();
-            host_status!(
-                sift_rs_r3_rank_begin,
-                pl,
-                k,
-                Some(bridge_vis_cb),
-                (&raw const keys).cast_mut().cast(),
-                &raw mut rk
-            )?;
+            unsafe {
+                host_status!(
+                    sift_rs_r3_rank_begin,
+                    pl,
+                    k,
+                    Some(bridge_vis_cb),
+                    (&raw const keys).cast_mut().cast(),
+                    &raw mut rk
+                )
+            }?;
             let rr = (|| -> Result<(), SiftError> {
                 let mut nret = 0i64;
                 let mut tid = CItemPointerData {
@@ -470,13 +481,15 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
                         break;
                     }
                     let mut ok = false;
-                    host_status!(
-                        sift_rs_r3_rank_next,
-                        rk,
-                        &raw mut tid,
-                        &raw mut sc,
-                        &raw mut ok
-                    )?;
+                    unsafe {
+                        host_status!(
+                            sift_rs_r3_rank_next,
+                            rk,
+                            &raw mut tid,
+                            &raw mut sc,
+                            &raw mut ok
+                        )
+                    }?;
                     if !ok {
                         break;
                     }

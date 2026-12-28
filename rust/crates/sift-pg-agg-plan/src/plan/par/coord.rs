@@ -87,20 +87,36 @@ pub fn sift_rs_par_local_cap(
     let rem = slot_bytes.saturating_sub(fixed) / owners;
     budget.min(rem.max(SIFT_PAR_MIN_SHARE_BYTES))
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsParChunkBudgetArgs {
+    pub rows: f64,
+    pub groups_est: f64,
+    pub nparticipants: c_int,
+    pub radix_nparts: u32,
+    pub naggs: c_int,
+    pub nkeys: c_int,
+    pub ndist: u32,
+    pub lean_dist: bool,
+    pub rec_hdr_size: usize,
+    pub dist_rec_size: usize,
+    pub agg_acc_size: usize,
+    pub hash_mem_limit: u64,
+}
 pub fn sift_rs_par_chunk_budget(
-    rows: f64,
-    groups_est: f64,
-    nparticipants: c_int,
-    radix_nparts: u32,
-    naggs: c_int,
-    nkeys: c_int,
-    ndist: u32,
-    lean_dist: bool,
-    rec_hdr_size: usize,
-    dist_rec_size: usize,
-    agg_acc_size: usize,
-    hash_mem_limit: u64,
+    SiftRsParChunkBudgetArgs {
+        rows,
+        groups_est,
+        nparticipants,
+        radix_nparts,
+        naggs,
+        nkeys,
+        ndist,
+        lean_dist,
+        rec_hdr_size,
+        dist_rec_size,
+        agg_acc_size,
+        hash_mem_limit,
+    }: SiftRsParChunkBudgetArgs,
 ) -> f64 {
     let groups = groups_est.max(1.0);
     let np = f64::from(nparticipants);
@@ -135,18 +151,32 @@ pub fn sift_rs_par_zone_bound_type(typid: u32) -> bool {
         INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
     )
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsParUnitExcludedArgs {
+    pub active: bool,
+    pub known: bool,
+    pub worst_null: bool,
+    pub nulls_first: bool,
+    pub ties: bool,
+    pub desc: bool,
+    pub best_val: i64,
+    pub bound_val: i64,
+    pub zone_ordered: bool,
+    pub stop_out: *mut bool,
+}
 pub unsafe fn sift_rs_par_unit_excluded(
-    active: bool,
-    known: bool,
-    worst_null: bool,
-    nulls_first: bool,
-    ties: bool,
-    desc: bool,
-    best_val: i64,
-    bound_val: i64,
-    zone_ordered: bool,
-    stop_out: *mut bool,
+    SiftRsParUnitExcludedArgs {
+        active,
+        known,
+        worst_null,
+        nulls_first,
+        ties,
+        desc,
+        best_val,
+        bound_val,
+        zone_ordered,
+        stop_out,
+    }: SiftRsParUnitExcludedArgs,
 ) -> bool {
     unsafe {
         *stop_out = false;

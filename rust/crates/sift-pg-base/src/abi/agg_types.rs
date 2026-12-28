@@ -330,7 +330,7 @@ pub struct CSiftAggXElem {
 
 impl CSiftAggXElem {
     #[inline]
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self {
             r#fn: 0,
             attno: 0,
@@ -379,7 +379,7 @@ pub struct CSiftAggXTest {
 
 impl CSiftAggXTest {
     #[inline]
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self {
             need: 0,
             nullable: false,
@@ -707,4 +707,20 @@ pub struct SiftConjunctState {
     pub total_rows_in: u64,
     pub total_rows_out: u64,
     pub total_skipped: u64,
+}
+
+crate::from_zeros!(
+    CSiftAggCol,
+    CSiftVexprMaskIn,
+    CSiftAggDerive,
+    CSiftProjSpec,
+    CSiftVexprNode,
+    CSiftVexprProg
+);
+// SAFETY: all fields accept all-zero bytes.
+unsafe impl<Col: crate::zero::FromZeros> crate::zero::FromZeros for CSiftAggCall<Col> {}
+// SAFETY: all fields accept all-zero bytes.
+unsafe impl<Key: crate::zero::FromZeros, Col: crate::zero::FromZeros> crate::zero::FromZeros
+    for CSiftAggSpec<Key, Col>
+{
 }

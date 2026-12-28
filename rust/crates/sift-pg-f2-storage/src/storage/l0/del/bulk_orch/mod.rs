@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod api;
 mod lf;
 mod locked;
@@ -8,22 +9,26 @@ use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_swi
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
 use crate::f2::storage::l0::del::bulk::{
+    SiftRsDelCombineRecsArgs, SiftRsDelLocatePartArgs, SiftRsDelUnresolvedWaitingAllocArgs,
     sift_rs_del_combine_recs, sift_rs_del_locate_part, sift_rs_del_part_may_hold,
     sift_rs_del_unresolved_waiting_alloc,
 };
 use crate::f2::storage::l0::del::pend::{
-    CPendDelSnap, sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable, sift_r3_pend_del_stamp,
-    sift_r3_pend_del_trim_settled,
+    CPendDelSnap, SiftR3PendDelReadChainArgs, sift_r3_pend_del_read_chain,
+    sift_r3_pend_del_settleable, sift_r3_pend_del_stamp, sift_r3_pend_del_trim_settled,
 };
-use crate::f2::storage::l0::del::route_slab::sift_r3_pend_del_chain_ready_at;
+use crate::f2::storage::l0::del::route_slab::{
+    SiftR3PendDelChainReadyAtArgs, sift_r3_pend_del_chain_ready_at,
+};
 use crate::f2::storage::l0::del::{
-    CPartTailViewBuf, CPartitionEntryBuf, CPendDelRec, sift_r3_del_manifest_find_entry_try,
-    sift_r3_del_manifest_find_key_try, sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try,
-    sift_r3_del_pd_append_try,
+    CPartTailViewBuf, CPartitionEntryBuf, CPendDelRec, SiftR3DelPdAppendTryArgs,
+    sift_r3_del_manifest_find_entry_try, sift_r3_del_manifest_find_key_try,
+    sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try,
 };
 use crate::f2::storage::l0::delvec::{
-    CChainStamp, CDvAppend, CDvImage, CDvMark, CDvStream, sift_r3_dv_image_merge,
-    sift_r3_dv_prepare_delta, sift_r3_dv_stamp, sift_r3_dv_write_streams_try,
+    CChainStamp, CDvAppend, CDvImage, CDvMark, CDvStream, SiftR3DvImageMergeArgs,
+    sift_r3_dv_image_merge, sift_r3_dv_prepare_delta, sift_r3_dv_stamp,
+    sift_r3_dv_write_streams_try,
 };
 use crate::f2::storage::l0::ops::sift_r3_l0_manifest_route_check_try;
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
@@ -32,7 +37,6 @@ use crate::f2::storage::root::pg_prims::{
 };
 use crate::storage::l0::del::bulk_orch::api::*;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -61,17 +65,17 @@ pub(super) unsafe fn combine_recs(
         n: 0,
     };
     unsafe {
-        sift_rs_del_combine_recs(
+        sift_rs_del_combine_recs(SiftRsDelCombineRecsArgs {
             pend,
             npend,
             recs_in,
             n_in,
-            &mut out.recs,
-            &mut out.keep,
-            &mut out.nkeep,
-            &mut out.running,
-            &mut out.n,
-        )
+            recs_out: &mut out.recs,
+            keep_out: &mut out.keep,
+            nkeep_out: &mut out.nkeep,
+            running_out: &mut out.running,
+            out_n: &mut out.n,
+        })
     }?;
     Ok(out)
 }
@@ -156,16 +160,29 @@ pub(super) struct PartLocateHit {
     pub grows: *mut u16,
     pub unaborted: bool,
 }
+pub(super) struct LocatePartIfCandidateArgs<'a0, 'a1> {
+    pub(super) rel: *mut HostRel,
+    pub(super) d: *const CPartDesc,
+    pub(super) part_id: u64,
+    pub(super) recs: *const CPendDelRec,
+    pub(super) n: c_int,
+    pub(super) done: &'a0 mut [bool],
+    pub(super) remapped: &'a1 HashSet<u64>,
+    pub(super) rm_ptr: *const CSiftCdRemapMap,
+    pub(super) part_cx: *mut sift_abi::HostMemCtx,
+}
 pub(super) unsafe fn locate_part_if_candidate(
-    rel: *mut HostRel,
-    d: *const CPartDesc,
-    part_id: u64,
-    recs: *const CPendDelRec,
-    n: c_int,
-    done: &mut [bool],
-    remapped: &HashSet<u64>,
-    rm_ptr: *const CSiftCdRemapMap,
-    part_cx: *mut sift_abi::HostMemCtx,
+    LocatePartIfCandidateArgs {
+        rel,
+        d,
+        part_id,
+        recs,
+        n,
+        done,
+        remapped,
+        rm_ptr,
+        part_cx,
+    }: LocatePartIfCandidateArgs<'_, '_>,
 ) -> Result<Option<PartLocateHit>, SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -193,25 +210,56 @@ pub(super) unsafe fn locate_part_if_candidate(
             grows: ptr::null_mut(),
             unaborted: false,
         };
-        (sift_rs_del_locate_part(
+        (sift_rs_del_locate_part(SiftRsDelLocatePartArgs {
             rel,
             d,
             part_id,
             recs,
             n,
-            done.as_mut_ptr(),
-            &mut hit.mk,
-            (&raw mut hit.dead_rows),
-            rm_ptr.cast(),
-            &mut hit.ngranules,
-            &mut hit.grows,
-            &mut hit.unaborted,
-            &mut hit.nm,
-        ))?;
+            done: done.as_mut_ptr(),
+            mk_out: &mut hit.mk,
+            dead_out: (&raw mut hit.dead_rows),
+            rm: rm_ptr.cast(),
+            ngranules_out: &mut hit.ngranules,
+            grows_out: &mut hit.grows,
+            unaborted_out: &mut hit.unaborted,
+            nm_out: &mut hit.nm,
+        }))?;
         Ok(Some(hit))
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct WriteMergedDvArgs<'a0, 'a1> {
+    pub(super) ngranules: u32,
+    pub(super) grows: *const u16,
+    pub(super) dv_gen_cur: &'a0 mut u64,
+    pub(super) gen_end: &'a1 mut u64,
+    pub(super) nwant: u64,
+    pub(super) guard: *mut c_void,
+    pub(super) outp: *mut CPartDesc,
+}
+impl<'a0, 'a1> WriteMergedDvArgs<'a0, 'a1> {
+    #[inline(always)]
+    pub(super) fn new(
+        ngranules: u32,
+        grows: *const u16,
+        dv_gen_cur: &'a0 mut u64,
+        gen_end: &'a1 mut u64,
+        nwant: u64,
+        guard: *mut c_void,
+        outp: *mut CPartDesc,
+    ) -> Self {
+        Self {
+            ngranules,
+            grows,
+            dv_gen_cur,
+            gen_end,
+            nwant,
+            guard,
+            outp,
+        }
+    }
+}
+
 pub(super) unsafe fn write_merged_dv(
     rel: *mut HostRel,
     part_id: u32,
@@ -219,20 +267,22 @@ pub(super) unsafe fn write_merged_dv(
     img: *const CDvImage,
     v: *const CDvMark,
     nm: c_int,
-    ngranules: u32,
-    grows: *const u16,
-    dv_gen_cur: &mut u64,
-    gen_end: &mut u64,
-    nwant: u64,
-    guard: *mut c_void,
-    outp: *mut CPartDesc,
+    WriteMergedDvArgs {
+        ngranules,
+        grows,
+        dv_gen_cur,
+        gen_end,
+        nwant,
+        guard,
+        outp,
+    }: WriteMergedDvArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
         if *dv_gen_cur == *gen_end {
             let mut g0 = 0u64;
             check_st(
-                sift_r3_bld_manifest_new_gen_try(rel, nwant as c_int, &mut g0, &mut eb),
+                sift_r3_bld_manifest_new_gen_try(rel, nwant as i32, &mut g0, &mut eb),
                 &eb,
             )?;
             *dv_gen_cur = g0;
@@ -241,17 +291,17 @@ pub(super) unsafe fn write_merged_dv(
         let dv_gen = *dv_gen_cur;
         *dv_gen_cur += 1;
         let (mut bytes, mut len) = (ptr::null_mut(), 0u32);
-        sift_r3_dv_image_merge(
+        sift_r3_dv_image_merge(SiftR3DvImageMergeArgs {
             img,
-            v,
-            nm,
-            (*d).part_gen,
+            marks: v,
+            n: nm,
+            part_gen: (*d).part_gen,
             dv_gen,
             ngranules,
-            grows,
-            &mut len,
-            &mut bytes,
-        )?;
+            granule_rows: grows,
+            len: &mut len,
+            out: &mut bytes,
+        })?;
         let stream = CDvStream {
             dv_gen,
             bytes,
@@ -312,16 +362,16 @@ pub(super) unsafe fn collect_unresolved_waiting(
 ) -> Result<(*mut CPendDelRec, c_int), SiftError> {
     let (mut waiting, mut nwaiting) = (ptr::null_mut(), 0);
     unsafe {
-        sift_rs_del_unresolved_waiting_alloc(
+        sift_rs_del_unresolved_waiting_alloc(SiftRsDelUnresolvedWaitingAllocArgs {
             recs,
             n,
-            done.as_ptr(),
+            done: done.as_ptr(),
             running,
             wait,
-            budgeted && sift_f2_pg_maint_step_budget_spent(),
-            &mut waiting,
-            &mut nwaiting,
-        )
+            budget_spent: budgeted && sift_f2_pg_maint_step_budget_spent(),
+            out_ptr: &mut waiting,
+            out_n: &mut nwaiting,
+        })
     }?;
     Ok((waiting, nwaiting))
 }
@@ -353,17 +403,16 @@ pub(super) unsafe fn append_pend_release_extents(
                 (rel_ext as *mut *mut CExtent).cast(),
                 nrel,
                 init_exts.as_ptr().cast(),
-                init_exts.len() as c_int,
+                init_exts.len() as i32,
             );
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn stage_fold_pend(
+struct StageFoldPendArgs<'a0, 'a1, 'a2> {
     rel: *mut HostRel,
     part_id: u64,
-    tv: &CPartTailViewBuf,
-    ed: &mut CDelCommitEdit,
+    tv: &'a0 CPartTailViewBuf,
+    ed: &'a1 mut CDelCommitEdit,
     pend_base: u32,
     keep: *const CPendDelRec,
     nsettle: c_int,
@@ -374,7 +423,26 @@ unsafe fn stage_fold_pend(
     suffix: *const CPendDelRec,
     nsuffix: c_int,
     suffix_wait: u16,
-    pend_head_out: &mut u32,
+    pend_head_out: &'a2 mut u32,
+}
+unsafe fn stage_fold_pend(
+    StageFoldPendArgs {
+        rel,
+        part_id,
+        tv,
+        ed,
+        pend_base,
+        keep,
+        nsettle,
+        nin_recs,
+        waiting,
+        nwaiting,
+        wait,
+        suffix,
+        nsuffix,
+        suffix_wait,
+        pend_head_out,
+    }: StageFoldPendArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -396,7 +464,13 @@ unsafe fn stage_fold_pend(
         if nwaiting > 0 {
             check_st(
                 sift_r3_del_pend_chain_try(
-                    rel, part_id, blk, waiting, nwaiting, wait, &mut blk, &mut eb,
+                    rel,
+                    part_id,
+                    blk,
+                    waiting,
+                    nwaiting,
+                    wait,
+                    SiftR3DelPendChainTryArgs::new(&mut blk, &mut eb),
                 ),
                 &eb,
             )?;
@@ -412,8 +486,7 @@ unsafe fn stage_fold_pend(
                     suffix,
                     nsuffix,
                     suffix_wait,
-                    &mut blk,
-                    &mut eb,
+                    SiftR3DelPendChainTryArgs::new(&mut blk, &mut eb),
                 ),
                 &eb,
             )?;
@@ -471,43 +544,67 @@ pub(super) unsafe fn append_pd_recs(
     let mut pages_ign = 0;
     check_st(
         unsafe {
-            sift_r3_del_pd_append_try(
+            sift_r3_del_pd_append_try(SiftR3DelPdAppendTryArgs {
                 rel,
                 part_id,
                 key_lo,
                 recs,
                 n,
                 waiting,
-                &mut pages_ign,
-                &mut eb,
-            )
+                out_pages: &mut pages_ign,
+                err: &mut eb,
+            })
         },
         &eb,
     )
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct BuildStageAndCommitArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u64,
+    pub(crate) key_lo: *const u8,
+    pub(crate) entry: &'a0 CSiftPartitionEntry,
+    pub(crate) tv: &'a1 CPartTailViewBuf,
+    pub(crate) updated: &'a2 [CPartDesc],
+    pub(crate) nupdated: c_int,
+    pub(crate) rel_ext: *const CExtent,
+    pub(crate) nrel: c_int,
+    pub(crate) fold: bool,
+    pub(crate) keep: *const CPendDelRec,
+    pub(crate) nsettle: c_int,
+    pub(crate) nin_recs: c_int,
+    pub(crate) waiting: *const CPendDelRec,
+    pub(crate) nwaiting: c_int,
+    pub(crate) wait: u16,
+    pub(crate) suffix: *const CPendDelRec,
+    pub(crate) nsuffix: c_int,
+    pub(crate) tail_wait: u16,
+    pub(crate) guard: &'a3 mut UncommittedGuard,
+    pub(crate) pend_rb: &'a4 mut PendRollbackGuard,
+}
 unsafe fn build_stage_and_commit(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    entry: &CSiftPartitionEntry,
-    tv: &CPartTailViewBuf,
-    updated: &[CPartDesc],
-    nupdated: c_int,
-    rel_ext: *const CExtent,
-    nrel: c_int,
-    fold: bool,
-    keep: *const CPendDelRec,
-    nsettle: c_int,
-    nin_recs: c_int,
-    waiting: *const CPendDelRec,
-    nwaiting: c_int,
-    wait: u16,
-    suffix: *const CPendDelRec,
-    nsuffix: c_int,
-    tail_wait: u16,
-    guard: &mut UncommittedGuard,
-    pend_rb: &mut PendRollbackGuard,
+    BuildStageAndCommitArgs {
+        rel,
+        part_id,
+        key_lo,
+        entry,
+        tv,
+        updated,
+        nupdated,
+        rel_ext,
+        nrel,
+        fold,
+        keep,
+        nsettle,
+        nin_recs,
+        waiting,
+        nwaiting,
+        wait,
+        suffix,
+        nsuffix,
+        tail_wait,
+        guard,
+        pend_rb,
+    }: BuildStageAndCommitArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut ed = CDelCommitEdit {
@@ -523,12 +620,12 @@ unsafe fn build_stage_and_commit(
             new_pend_del_recs: 0,
         };
         if fold {
-            stage_fold_pend(
+            stage_fold_pend(StageFoldPendArgs {
                 rel,
                 part_id,
                 tv,
-                &mut ed,
-                pend_rb.pend_base,
+                ed: &mut ed,
+                pend_base: pend_rb.pend_base,
                 keep,
                 nsettle,
                 nin_recs,
@@ -537,9 +634,9 @@ unsafe fn build_stage_and_commit(
                 wait,
                 suffix,
                 nsuffix,
-                tail_wait,
-                &mut pend_rb.pend_head,
-            )?;
+                suffix_wait: tail_wait,
+                pend_head_out: &mut pend_rb.pend_head,
+            })?;
         }
         commit_edit_and_disarm(rel, entry, tv, &ed, guard, pend_rb)
     }
@@ -585,17 +682,17 @@ where
                 break;
             }
             let d = args.parts.add(p);
-            let Some(hit) = locate_part_if_candidate(
-                args.rel,
+            let Some(hit) = locate_part_if_candidate(LocatePartIfCandidateArgs {
+                rel: args.rel,
                 d,
-                args.part_id,
-                args.comb.recs,
-                args.comb.n,
-                args.done,
-                args.remapped,
-                args.rm_ptr,
-                pcx.cx,
-            )?
+                part_id: args.part_id,
+                recs: args.comb.recs,
+                n: args.comb.n,
+                done: args.done,
+                remapped: args.remapped,
+                rm_ptr: args.rm_ptr,
+                part_cx: pcx.cx,
+            })?
             else {
                 continue;
             };
@@ -605,23 +702,34 @@ where
         Ok(())
     }
 }
+pub(crate) struct DelBulkRangeOrchArgs {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u64,
+    pub(crate) key_lo: *const u8,
+    pub(crate) key_hi: *const u8,
+    pub(crate) recs_in: *const CPendDelRec,
+    pub(crate) n_in: c_int,
+    pub(crate) fold: bool,
+    pub(crate) spec: *const sift_pg_base::abi::CSiftPartSpec,
+}
 pub(crate) unsafe fn del_bulk_range_orch(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    recs_in: *const CPendDelRec,
-    n_in: c_int,
-    fold: bool,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    DelBulkRangeOrchArgs {
+        rel,
+        part_id,
+        key_lo,
+        key_hi,
+        recs_in,
+        n_in,
+        fold,
+        spec,
+    }: DelBulkRangeOrchArgs,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let nested = sift_r3_del_part_lock_held(rel, part_id);
         let max_retries =
-            sift_host_limit_get(c"del_lockfree_retries".as_ptr(), SIFT_DEL_LOCKFREE_RETRIES)
-                as c_int;
+            sift_host_limit_get(c"del_lockfree_retries".as_ptr(), SIFT_DEL_LOCKFREE_RETRIES) as i32;
         if n_in == 0 {
-            let mut entry: CSiftPartitionEntry = zeroed();
+            let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
             let mut tv = CPartTailViewBuf([0; 264]);
             if del_entry_tail(rel, part_id, key_lo, &mut entry, &mut tv)?
                 && tv.pd_head() == INVALID_BLOCK_NUMBER
@@ -652,7 +760,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                         return Ok(0);
                     }
                 }
-                let mut probe: CSiftPartitionEntry = zeroed();
+                let mut probe: CSiftPartitionEntry = FromZeros::new_zeroed();
                 let mut tv = CPartTailViewBuf([0; 264]);
                 if !key_hi.is_null() && !route_check(rel, part_id, key_lo, key_hi, &mut probe)? {
                     return Ok(-1);
@@ -671,16 +779,18 @@ pub(crate) unsafe fn del_bulk_range_orch(
                 let ok = {
                     let _acx = CxScopeGuard::enter(c"sift del bulk attempt".as_ptr())?;
                     crate::storage::l0::del::bulk_orch::lf::lf_attempt(
-                        rel,
-                        part_id,
-                        key_lo,
-                        key_hi,
-                        recs_in,
-                        n_in,
-                        fold,
-                        mem,
-                        &mut resolved,
-                        &mut range_changed,
+                        crate::storage::l0::del::bulk_orch::lf::LfAttemptArgs {
+                            rel,
+                            part_id,
+                            key_lo,
+                            key_hi,
+                            recs_in,
+                            n_in,
+                            fold,
+                            mem,
+                            resolved_out: &mut resolved,
+                            range_changed: &mut range_changed,
+                        },
                     )?
                 };
                 if range_changed {
@@ -700,16 +810,18 @@ pub(crate) unsafe fn del_bulk_range_orch(
             resolved = {
                 let _lcx = CxScopeGuard::enter(c"sift del bulk locked".as_ptr())?;
                 crate::storage::l0::del::bulk_orch::locked::del_bulk_locked(
-                    rel,
-                    part_id,
-                    key_lo,
-                    key_hi,
-                    recs_in,
-                    n_in,
-                    fold,
-                    spec,
-                    mem,
-                    allow_flush.then_some(&mut flush),
+                    crate::storage::l0::del::bulk_orch::locked::DelBulkLockedArgs {
+                        rel,
+                        part_id,
+                        key_lo,
+                        key_hi,
+                        recs_in,
+                        n_in,
+                        fold,
+                        spec,
+                        mem,
+                        flush_out: allow_flush.then_some(&mut flush),
+                    },
                 )?
             };
             if resolved < 0

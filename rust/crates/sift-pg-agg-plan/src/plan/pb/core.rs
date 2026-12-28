@@ -1,8 +1,9 @@
 use crate::plan::consts::{TAG_VAR, TAG_WINDOWFUNC};
 use crate::plan::cost::model::{
-    SiftCardEst, SiftCardQuery, SiftCardStatsView, SiftCostInputs, SiftRsPbCostParams,
-    sift_rs_agg_choose_workers, sift_rs_agg_cold_share, sift_rs_agg_estimate_cost,
-    sift_rs_card_estimate, sift_rs_card_sample_kept,
+    SiftCardEst, SiftCardQuery, SiftCardStatsView, SiftCostInputs, SiftRsAggChooseWorkersArgs,
+    SiftRsAggEstimateCostArgs, SiftRsPbCostParams, sift_rs_agg_choose_workers,
+    sift_rs_agg_cold_share, sift_rs_agg_estimate_cost, sift_rs_card_estimate,
+    sift_rs_card_sample_kept,
 };
 use crate::plan::host::pg;
 use crate::plan::ir::shape_refuse::{
@@ -60,7 +61,6 @@ pub extern "C" fn sift_agg_cold_share(pages: f64) -> f64 {
     let p = snapshot_cost_params();
     unsafe { sift_rs_agg_cold_share(pages, &raw const p) }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_estimate_cost(
     in_ptr: *const SiftCostInputs,
     selectivity: f64,
@@ -73,9 +73,9 @@ pub unsafe extern "C" fn sift_agg_estimate_cost(
 ) {
     let p = snapshot_cost_params();
     unsafe {
-        sift_rs_agg_estimate_cost(
-            in_ptr,
-            &p,
+        sift_rs_agg_estimate_cost(SiftRsAggEstimateCostArgs {
+            inputs: in_ptr,
+            params: &p,
             selectivity,
             is_preagg,
             is_streaming,
@@ -83,10 +83,9 @@ pub unsafe extern "C" fn sift_agg_estimate_cost(
             n_workers,
             startup_out,
             total_out,
-        );
+        });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_choose_workers(
     in_ptr: *const SiftCostInputs,
     selectivity: f64,
@@ -99,9 +98,9 @@ pub unsafe extern "C" fn sift_agg_choose_workers(
 ) -> c_int {
     let p = snapshot_cost_params();
     unsafe {
-        sift_rs_agg_choose_workers(
-            in_ptr,
-            &p,
+        sift_rs_agg_choose_workers(SiftRsAggChooseWorkersArgs {
+            inputs: in_ptr,
+            params: &p,
             selectivity,
             is_preagg,
             is_streaming,
@@ -109,7 +108,7 @@ pub unsafe extern "C" fn sift_agg_choose_workers(
             max_workers,
             startup_out,
             total_out,
-        )
+        })
     }
 }
 fn card_ensure_query_cols(
@@ -454,12 +453,12 @@ fn materialize_scope_parsed(parsed: *mut SiftRsScopeParsed) -> Result<*mut c_voi
                 max_multiplicity: 0.0,
                 raw_text: ptr::null(),
             };
-            if !sift_rs_scope_parsed_get(parsed, i as c_int, &raw mut view) {
+            if !sift_rs_scope_parsed_get(parsed, i as i32, &raw mut view) {
                 break;
             }
             let mut cols_list: *mut c_void = ptr::null_mut();
             for c in 0..view.ncols {
-                let col = sift_rs_scope_parsed_col(parsed, i as c_int, c);
+                let col = sift_rs_scope_parsed_col(parsed, i as i32, c);
                 if !col.is_null() {
                     let dup = pg_pstrdup_c(col)?;
                     cols_list = pg_lappend(cols_list, dup.cast())?;

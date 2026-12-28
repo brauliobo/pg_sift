@@ -1,4 +1,5 @@
 use crate::leaf::scan::*;
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sc_begin_try(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -30,7 +31,7 @@ pub unsafe fn sc_begin_try(
         work: CSiftScanWork::default(),
         parallel_read: false,
         window: if by_ord || !pscan.is_null() {
-            Some(Box::new(unsafe { zeroed() }))
+            Some(Box::new(FromZeros::new_zeroed()))
         } else {
             None
         },
@@ -55,13 +56,13 @@ pub unsafe fn sc_begin_try(
         pf_next_g: 0,
         pf_cb_armed: false,
         sel: [0; SIFT_DV_MASK_WORDS],
-        vis: unsafe { zeroed() },
+        vis: FromZeros::new_zeroed(),
         delta: ptr::null_mut(),
         pdel: ptr::null_mut(),
         pdel_part: 0,
         pdel_valid: false,
         alive_snap: ptr::null_mut(),
-        alive_vis: unsafe { zeroed() },
+        alive_vis: FromZeros::new_zeroed(),
         alive_pdel: ptr::null_mut(),
         alive: [0; SIFT_DV_MASK_WORDS],
         has_range: false,
@@ -113,7 +114,7 @@ pub unsafe fn sc_begin_try(
     if !pscan.is_null() {
         rs.root = unsafe { (*pscan.cast::<crate::leaf::scan_prune::CSiftTblF2Parallel>()).root };
     } else if by_ord {
-        rs.cursor = Some(Box::new(unsafe { zeroed() }));
+        rs.cursor = Some(Box::new(FromZeros::new_zeroed()));
         sc_cap_root(rs)?;
     }
     Ok(sh_io.p1)
@@ -266,7 +267,7 @@ pub unsafe fn sc_next_try(
                 return Ok(false);
             }
         }
-        let mut loc: CSiftF2Loc = unsafe { zeroed() };
+        let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
         let mut reloc = false;
         if stype == SNAPSHOT_DIRTY {
             let ent = s.window.as_ref().unwrap().parts
@@ -275,18 +276,18 @@ pub unsafe fn sc_next_try(
             let mut vis_ok = false;
             let mut st_p: *mut c_void = s.store.cast();
             unsafe {
-                sift_rs_tbl_f2_vis_scan_dirty_row(
-                    ptr::from_mut(&mut s.vis).cast(),
-                    s.rel,
-                    &mut st_p,
-                    s.gb.cast(),
-                    s.r as u16,
-                    ptr::from_ref(&ent).cast(),
-                    s.root.version,
-                    ptr::from_mut(&mut loc).cast(),
-                    &mut reloc,
-                    &mut vis_ok,
-                )
+                sift_rs_tbl_f2_vis_scan_dirty_row(SiftRsTblF2VisScanDirtyRowArgs {
+                    v: ptr::from_mut(&mut s.vis).cast(),
+                    rel: s.rel,
+                    store: &mut st_p,
+                    gb: s.gb.cast(),
+                    row: s.r as u16,
+                    entry: ptr::from_ref(&ent).cast(),
+                    manifest_ver: s.root.version,
+                    relocated: ptr::from_mut(&mut loc).cast(),
+                    use_relocated: &mut reloc,
+                    out: &mut vis_ok,
+                })
             }?;
             s.store = st_p.cast();
             if !vis_ok {
@@ -317,17 +318,17 @@ pub unsafe fn sc_next_try(
             ptr::null_mut()
         };
         unsafe {
-            sift_rs_f2_slot_store(
-                sl,
-                s.rel,
-                s.store,
-                gb.cast(),
+            sift_rs_f2_slot_store(SiftRsF2SlotStoreArgs {
+                slot: sl,
+                rel: s.rel,
+                store: s.store,
+                gb: gb.cast(),
                 row,
-                pm,
+                map: pm,
                 gm,
-                s.rowcx,
-                ptr::null_mut(),
-            )
+                rowcx: s.rowcx,
+                frames: ptr::null_mut(),
+            })
         }?;
         let g_ref = unsafe { &*gb };
         let map = if g_ref.pin.is_null() {
@@ -417,17 +418,17 @@ pub unsafe fn sc_analyze_next_tuple_try(
             if r >= 0 {
                 s.r = r;
                 unsafe {
-                    sift_rs_f2_slot_store(
-                        sl,
-                        s.rel,
-                        s.store,
-                        s.gb.cast(),
-                        r as u16,
-                        ptr::null_mut(),
-                        ptr::null(),
-                        s.rowcx,
-                        ptr::null_mut(),
-                    )
+                    sift_rs_f2_slot_store(SiftRsF2SlotStoreArgs {
+                        slot: sl,
+                        rel: s.rel,
+                        store: s.store,
+                        gb: s.gb.cast(),
+                        row: r as u16,
+                        map: ptr::null_mut(),
+                        gm: ptr::null(),
+                        rowcx: s.rowcx,
+                        frames: ptr::null_mut(),
+                    })
                 }?;
                 unsafe { *lv += 1.0 };
                 return Ok(true);

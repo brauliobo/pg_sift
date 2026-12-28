@@ -195,7 +195,7 @@ pub unsafe fn sift_rs_sip_next_active_row(n: u16, mask: *const u64, pos: *mut u1
             let cand = usize::from(*p);
             *p += 1;
             if mask.is_null() || ((*mask.add(cand / 64) >> (cand & 63)) & 1) != 0 {
-                return cand as c_int;
+                return cand as i32;
             }
         }
         -1
@@ -205,16 +205,30 @@ pub unsafe fn sift_rs_sip_next_active_row(n: u16, mask: *const u64, pos: *mut u1
 const fn typealign(align: usize, val: usize) -> usize {
     (val + (align - 1)) & !(align - 1)
 }
+#[derive(Debug)]
+pub struct SiftRsSipDsmLayoutArgs {
+    pub dsm_hdr_sz: usize,
+    pub n_blocks: u32,
+    pub nrefs: u32,
+    pub ref_bytes: u32,
+    pub nstaged: u32,
+    pub sip_off_out: *mut usize,
+    pub sip_sz_out: *mut usize,
+    pub refs_off_out: *mut usize,
+    pub staged_off_out: *mut usize,
+}
 pub unsafe fn sift_rs_sip_dsm_layout(
-    dsm_hdr_sz: usize,
-    n_blocks: u32,
-    nrefs: u32,
-    ref_bytes: u32,
-    nstaged: u32,
-    sip_off_out: *mut usize,
-    sip_sz_out: *mut usize,
-    refs_off_out: *mut usize,
-    staged_off_out: *mut usize,
+    SiftRsSipDsmLayoutArgs {
+        dsm_hdr_sz,
+        n_blocks,
+        nrefs,
+        ref_bytes,
+        nstaged,
+        sip_off_out,
+        sip_sz_out,
+        refs_off_out,
+        staged_off_out,
+    }: SiftRsSipDsmLayoutArgs,
 ) -> usize {
     let sip_off = typealign(SIFT_SBBF_BLOCK_BYTES, dsm_hdr_sz);
     let sip_sz = SIFT_SIP_HDR_BYTES + (n_blocks as usize) * SIFT_SBBF_BLOCK_BYTES;

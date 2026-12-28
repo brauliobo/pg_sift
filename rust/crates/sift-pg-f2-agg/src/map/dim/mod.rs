@@ -12,11 +12,13 @@ use crate::preagg::cells::CSiftPreaggMeasure;
 use crate::preagg::dist::bind::{sift_agg_preagg_cal_value, sift_agg_preagg_find_cal_dim};
 use crate::preagg::dist::{sift_agg_preagg_find_dim_kind, sift_agg_preagg_zone_const_col_ok};
 use crate::preagg::elem::dicts::{sift_agg_preagg_find_dim, sift_agg_preagg_find_meas};
-use crate::preagg::elem::range::sift_agg_preagg_cell_range_matches;
+use crate::preagg::elem::range::{
+    SiftAggPreaggCellRangeMatchesArgs, sift_agg_preagg_cell_range_matches,
+};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::live::CLiveGran;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
-use crate::preagg::soa::sift_agg_preagg_tighten_bound;
+use crate::preagg::soa::{SiftAggPreaggTightenBoundArgs, sift_agg_preagg_tighten_bound};
 use crate::two::star_read::CSiftPreaggReadSpec;
 use core::ffi::c_int;
 use core::ptr;
@@ -215,12 +217,30 @@ pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
                 &mut cnt,
             )
         {
-            sift_agg_preagg_tighten_bound(spec, d, false, true, true, 1, true, 0);
+            sift_agg_preagg_tighten_bound(SiftAggPreaggTightenBoundArgs {
+                spec,
+                d,
+                uns: false,
+                require_nonnull: true,
+                set_lo: true,
+                lo: 1,
+                set_hi: true,
+                hi: 0,
+            });
             return;
         }
         let lo = *vals.add(first as usize);
         let hi = *vals.add((first + cnt - 1) as usize);
-        sift_agg_preagg_tighten_bound(spec, d, false, true, true, lo, true, hi);
+        sift_agg_preagg_tighten_bound(SiftAggPreaggTightenBoundArgs {
+            spec,
+            d,
+            uns: false,
+            require_nonnull: true,
+            set_lo: true,
+            lo,
+            set_hi: true,
+            hi,
+        });
         let db = &mut (*spec).dim_bound[d as usize];
         if cnt > 1 && (cnt as usize) <= VEC_LEN && db.nspans == 0 {
             db.nspans = cnt as u16;
@@ -260,7 +280,7 @@ pub(crate) fn map_add_req_leaf_rs(
         &mut rls, &mut strs, &mut minvs, &mut n, raw_leaf, is_str, month_inv,
     );
     if idx >= 0 {
-        dcr.nreq = n as c_int;
+        dcr.nreq = n as i32;
         for i in 0..n.min(MAP_REQ_CAP) {
             dcr.req[i].raw_leaf = rls[i];
             dcr.req[i].is_str = strs[i];
@@ -432,7 +452,7 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
                         let z = &*zp.add(or.g as usize);
                         let gd_nrows = u32::from((*or.gd).nrows);
                         if z.nnull == gd_nrows {
-                            if i as c_int == mr.dim_ctx.ldim_req {
+                            if i as i32 == mr.dim_ctx.ldim_req {
                                 *pruned = true;
                                 ok = true;
                                 return Ok(());
@@ -490,7 +510,16 @@ pub unsafe extern "C" fn sift_agg_map_month_start_of_cell(
         }
         let stride = sift_agg_month_unit_stride(mr.dim_ctx.month_unit);
         let mut val = 0i64;
-        let ok = sift_agg_preagg_cal_value(cd, grp, mkd, stride, DATEOID, true, false, &mut val);
+        let ok = sift_agg_preagg_cal_value(crate::preagg::dist::bind::CalValueInnerArgs {
+            cd,
+            grp,
+            dim: mkd,
+            stride,
+            typid: DATEOID,
+            date_source: true,
+            check_tz: false,
+            out: &mut val,
+        });
         sift_pg_base::guard::write_opt(ok_out, ok);
         if ok && !d0_out.is_null() {
             *d0_out = val as i32;
@@ -519,17 +548,17 @@ pub(crate) unsafe fn sift_agg_map_cell_month_matches(
         } else {
             mr.rpay.as_ptr()
         };
-        sift_agg_preagg_cell_range_matches(
-            rdim.cast(),
+        sift_agg_preagg_cell_range_matches(SiftAggPreaggCellRangeMatchesArgs {
+            dim: rdim.cast(),
             cd,
             grp,
-            rmd,
-            mr.has_count_rows,
+            range_dim: rmd,
+            distinct_pay: mr.has_count_rows,
             rpay,
-            (*mr.spec).nkeys,
-            mr.match_rows,
-            cmatch,
-        ) && *cmatch > 0
+            nkeys: (*mr.spec).nkeys,
+            match_rows: mr.match_rows,
+            nmatch: cmatch,
+        }) && *cmatch > 0
     }
 }
 pub(crate) unsafe fn map_dim_verify_shift_rs(

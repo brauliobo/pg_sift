@@ -34,7 +34,7 @@ use crate::cte_plan::read_walk::RT_LOCAL_UNCOND_W;
 use crate::cte_plan::read_walk::RT_UNCOND;
 use crate::cte_plan::read_walk::RT_UNCOND_W;
 use crate::cte_plan::read_walk_from::lateral_rarg_subquery_step;
-use crate::cte_plan::read_walk_from::post_srf_reader_shape_ok;
+use crate::cte_plan::read_walk_from::{PostSrfReaderShapeOkArgs, post_srf_reader_shape_ok};
 
 fn is_const_true_or_null<H: PgAstHost>(h: &mut H, n: u64) -> Result<bool, H::Error> {
     Ok(n == 0 || (h.tag(n)? == TAG_CONST && h.ast().const_fields(n)?[3] != 0))
@@ -238,20 +238,20 @@ impl ReadEngine {
         };
         let f_hav = h.qinfo2(f)?[2];
         let hav_rep = f_hav != 0 && h.ast().replaces(f_hav)?;
-        if !post_srf_reader_shape_ok(
+        if !post_srf_reader_shape_ok(PostSrfReaderShapeOkArgs {
             whole,
-            self.sess.rest_raises,
-            self.sess.where_raises,
-            !self.sess.raising.is_empty(),
-            rconds != 0,
-            hav_rep,
+            rest_raises: self.sess.rest_raises,
+            where_raises: self.sess.where_raises,
+            has_raising: !self.sess.raising.is_empty(),
+            has_rconds: rconds != 0,
+            having_replaces: hav_rep,
             grouped_bounds,
-            qi[0],
-            fi[0],
+            q_flags: qi[0],
+            f_flags: fi[0],
             from_rti,
             rti,
-            bi[0],
-        ) {
+            body_flags: bi[0],
+        }) {
             return Ok(false);
         }
         Ok(h.ext(

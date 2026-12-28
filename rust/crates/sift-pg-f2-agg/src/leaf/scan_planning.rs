@@ -128,17 +128,32 @@ pub unsafe fn sift_f2as_pg_stride_read_tstride(
         r.p[2].cast()
     }
 }
+#[derive(Debug)]
+pub struct SiftF2asPgFrontierUnitCallArgs<'a0> {
+    pub fn_cb: *const c_void,
+    pub s: *mut c_void,
+    pub rel: *mut HostRel,
+    pub e: *const CSiftPartitionEntry,
+    pub d: *const CSiftPartDesc,
+    pub px: *const sift_abi::HostPendingIndex,
+    pub tv: *const CSiftPartTailView,
+    pub mver: u64,
+    pub arg: *mut c_void,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_frontier_unit_call(
-    fn_cb: *const c_void,
-    s: *mut c_void,
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    d: *const CSiftPartDesc,
-    px: *const sift_abi::HostPendingIndex,
-    tv: *const CSiftPartTailView,
-    mver: u64,
-    arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftF2asPgFrontierUnitCallArgs {
+        fn_cb,
+        s,
+        rel,
+        e,
+        d,
+        px,
+        tv,
+        mver,
+        arg,
+        err,
+    }: SiftF2asPgFrontierUnitCallArgs<'_>,
 ) {
     let mut r = SiftF2AsPgReq::default()
         .p(0, fn_cb.cast_mut())
@@ -152,17 +167,32 @@ pub unsafe fn sift_f2as_pg_frontier_unit_call(
         .u64v(0, mver);
     let _ = unsafe { sift_f2as_unit(&mut r, err) };
 }
+#[derive(Debug)]
+pub struct SiftF2asPgFrontierScanSpanArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub s: *mut sift_abi::HostF2Scan,
+    pub schema: *const c_void,
+    pub pin: *mut c_void,
+    pub pp: *const c_void,
+    pub lo: u32,
+    pub hi: u32,
+    pub px: *const sift_abi::HostPendingIndex,
+    pub snap: *mut sift_abi::HostSnap,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_frontier_scan_span(
-    rel: *mut HostRel,
-    s: *mut sift_abi::HostF2Scan,
-    schema: *const c_void,
-    pin: *mut c_void,
-    pp: *const c_void,
-    lo: u32,
-    hi: u32,
-    px: *const sift_abi::HostPendingIndex,
-    snap: *mut sift_abi::HostSnap,
-    err: &mut SiftErrBuf,
+    SiftF2asPgFrontierScanSpanArgs {
+        rel,
+        s,
+        schema,
+        pin,
+        pp,
+        lo,
+        hi,
+        px,
+        snap,
+        err,
+    }: SiftF2asPgFrontierScanSpanArgs<'_>,
 ) {
     let mut r = SiftF2AsPgReq::default()
         .p(0, rel)
@@ -363,7 +393,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
             return false;
         }
         let mut er = SiftF2AsPgReq::sub(7)
-            .i(1, nraw as c_int)
+            .i(1, nraw as i32)
             .ptrs((rpf, raw.as_mut_ptr()));
         f2_op_err(8, &mut er, err) == SiftStatus::Ok
     }
@@ -372,22 +402,40 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
 pub fn sift_f2as_pg_cpu_operator_cost() -> f64 {
     cbs_ext().f64s[3]
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2asPgPricePreaggSetupArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub root: *mut c_void,
+    pub rel: *mut c_void,
+    pub base: u32,
+    pub spec: *mut c_void,
+    pub scan: *const c_void,
+    pub groups: f64,
+    pub path: *mut c_void,
+    pub rows_out: &'a0 mut f64,
+    pub scan_rows_out: &'a1 mut f64,
+    pub has_derived_out: &'a2 mut bool,
+    pub open_cost_out: &'a3 mut f64,
+    pub startup_out: &'a4 mut f64,
+    pub emit_out: &'a5 mut f64,
+    pub err: &'a6 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_price_preagg_setup(
-    root: *mut c_void,
-    rel: *mut c_void,
-    base: u32,
-    spec: *mut c_void,
-    scan: *const c_void,
-    groups: f64,
-    path: *mut c_void,
-    rows_out: &mut f64,
-    scan_rows_out: &mut f64,
-    has_derived_out: &mut bool,
-    open_cost_out: &mut f64,
-    startup_out: &mut f64,
-    emit_out: &mut f64,
-    err: &mut SiftErrBuf,
+    SiftF2asPgPricePreaggSetupArgs {
+        root,
+        rel,
+        base,
+        spec,
+        scan,
+        groups,
+        path,
+        rows_out,
+        scan_rows_out,
+        has_derived_out,
+        open_cost_out,
+        startup_out,
+        emit_out,
+        err,
+    }: SiftF2asPgPricePreaggSetupArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) {
     let mut r = SiftF2AsPgReq::sub(7)
         .ptrs((root, rel, spec, scan.cast_mut(), path))
@@ -491,7 +539,7 @@ pub unsafe fn sift_f2as_pg_agg_scan_plan_op(
             } else {
                 let mut sr = SiftF2AsPgReq::sub(4)
                     .p(0, ptr_a.cast_mut())
-                    .i(1, arg_u as c_int);
+                    .i(1, arg_u as i32);
                 let _ = f2_op_err(4, &mut sr, err);
                 sr.p[1]
             };
@@ -592,7 +640,7 @@ pub unsafe fn sift_f2as_pg_inj_run_derive(
     unsafe {
         let kind: c_int = (*spec.cast::<sift_pg_agg_exec::abi::spec::CSiftAggSpec>()).derive
             [k as usize]
-            .kind as c_int;
+            .kind as i32;
         let mut r = SiftF2AsPgReq::sub(17)
             .i(1, if kind == 7 { 5 } else { 6 })
             .i(2, k)

@@ -26,7 +26,7 @@ pub(crate) use crate::host::sift_wal_snapshot_conflict;
 use crate::host::{CSiftLineageFoldBuf, CXidHorizonCache};
 pub use crate::host::{sift_maint_objects, sift_maint_step_active};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::compact_exec::compute_granule_ends;
@@ -34,6 +34,7 @@ use sift_f2_compact::sink::SettledRows;
 use sift_f2_compact::write_outputs::OnlinePlan;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtVec;
 pub(crate) const SIFT_COMPACT_DICT_SHARE: usize = 8;
 pub use crate::f2::storage::abi::consts::{
@@ -222,7 +223,6 @@ pub unsafe fn sift_derived_list_prepare(
 pub use crate::f2::storage::compact::runner::batch_api::{
     sift_derived_list_view_end, sift_f2s_bridge_begin, sift_f2s_bridge_needed,
 };
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2s_lineage_attach_run(
     rel: *mut HostRel,
     part_id: u64,
@@ -274,7 +274,6 @@ pub(crate) use crate::f2::storage::compact::runner::pg_leaves::{
     sift_f2c_fold_leaves, sift_f2c_fold_open, sift_f2c_fold_prepare, sift_f2c_fold_row_tids_fn,
 };
 impl CompactJobState {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         rel: *mut HostRel,
         part_id: u64,
@@ -299,7 +298,7 @@ impl CompactJobState {
         fold_buf: *mut CSiftLineageFoldBuf,
         draft: *mut CSiftTransformDraft,
     ) -> Self {
-        unsafe {
+        {
             Self {
                 rel,
                 part_id,
@@ -324,7 +323,7 @@ impl CompactJobState {
                 nout,
                 fold_buf,
                 draft,
-                corr_buf: zeroed(),
+                corr_buf: FromZeros::new_zeroed(),
                 at: Vec::new(),
                 remap: Vec::new(),
                 opened: Vec::new(),
@@ -344,17 +343,17 @@ impl CompactJobState {
                 adopt: ptr::null(),
                 adopt_cx: ptr::null_mut(),
                 dm: ptr::null_mut(),
-                mspec: zeroed(),
+                mspec: FromZeros::new_zeroed(),
                 cx: ptr::null_mut(),
                 granule_cx: ptr::null_mut(),
                 outer_cx: ptr::null_mut(),
-                es: zeroed(),
+                es: FromZeros::new_zeroed(),
                 merge: ptr::null_mut(),
                 sources: Vec::new(),
                 src_ngranules: Vec::new(),
-                view: zeroed(),
+                view: FromZeros::new_zeroed(),
                 vers: ptr::null_mut(),
-                pending: zeroed(),
+                pending: FromZeros::new_zeroed(),
                 cap: 0,
             }
         }
@@ -410,7 +409,7 @@ impl CompactJobState {
             let defer_preagg = self.defer_preagg;
             let total_rows = self.total_rows;
             let sources_ptr = self.sources.as_ptr();
-            let nsources = self.sources.len() as c_int;
+            let nsources = self.sources.len() as i32;
             let at_ptr = self.at.as_ptr();
             let src_ng_ptr = self.src_ngranules.as_ptr();
             let ngens = self.ngens;
@@ -445,7 +444,7 @@ impl CompactJobState {
                     spec_kinds,
                     ptr::null_mut(),
                 );
-                let mut r: CSiftRows = zeroed();
+                let mut r: CSiftRows = FromZeros::new_zeroed();
                 let r_tmp = sift_rowbuf_rows(rb.cast(), cols.cast(), mspec_ptr.cast());
                 ptr::copy_nonoverlapping(
                     (&raw const r_tmp).cast::<u8>(),
@@ -478,36 +477,9 @@ impl CompactJobState {
                     && ngens > 0;
                 if elig {
                     if draft.is_null() {
-                        r.compact_lineage = sift_compact_lineage_build_full(
-                            rel,
-                            mspec_ptr,
-                            at_ptr,
-                            src_ng_ptr,
-                            ngens,
-                            dm.cast(),
-                            fold,
-                            (*res).aborted_dropped == 0,
-                            false,
-                            rb_n,
-                            &mut r.compact_lineage_len,
-                        );
+                        r.compact_lineage = sift_compact_lineage_build_full(crate::storage::compact::runner::xform_lineage_api::SiftCompactLineageBuildFullArgs { rel, spec: mspec_ptr, at: at_ptr, src_ngranules: src_ng_ptr, ngens, dm: dm.cast(), fold, whole_parts: (*res).aborted_dropped == 0, concat: false, out_nrows: rb_n, len_out: &mut r.compact_lineage_len });
                     } else if (*draft).inline_ok {
-                        r.transform_event = sift_transform_capture_inline_full(
-                            draft,
-                            cx,
-                            rel,
-                            mspec_ptr,
-                            at_ptr,
-                            src_ng_ptr,
-                            ngens,
-                            dm.cast(),
-                            fold,
-                            (*res).aborted_dropped == 0,
-                            *gp_ptr,
-                            gen_val,
-                            rb_n,
-                            &mut r.transform_event_len,
-                        );
+                        r.transform_event = sift_transform_capture_inline_full(crate::storage::compact::runner::xform_lineage_api::SiftTransformCaptureInlineFullArgs { d: draft, cx, rel, spec: mspec_ptr, at: at_ptr, src_ngranules: src_ng_ptr, ngens, dm: dm.cast(), fold, whole_parts: (*res).aborted_dropped == 0, concat: *gp_ptr, part_gen: gen_val, out_nrows: rb_n, len_out: &mut r.transform_event_len });
                     }
                     if !draft.is_null() || !r.compact_lineage.is_null() {
                         r.granule_state = sift_compact_granule_state_build(
@@ -524,20 +496,7 @@ impl CompactJobState {
                 let d = sift_part_write_rows(rel, part_id, gen_val, out_level, out_tier, &r);
                 if elig && !draft.is_null() && !(*draft).populated {
                     let prev = sift_f2d_mcxt_switch(cx);
-                    sift_transform_draft_capture_full(
-                        draft,
-                        rel,
-                        mspec_ptr,
-                        at_ptr,
-                        src_ng_ptr,
-                        ngens,
-                        dm.cast(),
-                        fold,
-                        (*res).aborted_dropped == 0,
-                        *gp_ptr,
-                        &d,
-                        rb_n,
-                    );
+                    sift_transform_draft_capture_full(crate::storage::compact::runner::xform_lineage_api::SiftTransformDraftCaptureFullArgs { d: draft, rel, spec: mspec_ptr, at: at_ptr, src_ngranules: src_ng_ptr, ngens, dm: dm.cast(), fold, whole_parts: (*res).aborted_dropped == 0, concat: *gp_ptr, out_desc: &d, out_nrows: rb_n });
                     sift_corr_row_attach_draft(draft.cast(), corr_ptr);
                     sift_f2d_mcxt_switch(prev);
                 }

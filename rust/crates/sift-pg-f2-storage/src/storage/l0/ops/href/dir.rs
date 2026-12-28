@@ -120,18 +120,32 @@ pub(crate) fn href_chain_read_impl(
         Ok(out)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0HrefSubmitArgs<'a0, 'a1> {
+    pub gc: *mut c_void,
+    pub ctx: *const c_void,
+    pub loc: *const CRelFileLocator,
+    pub part_id: u64,
+    pub shard: u32,
+    pub anchor: u32,
+    pub refs: *const CL0HeapRef,
+    pub n: u32,
+    pub applied: &'a0 mut u32,
+    pub out: &'a1 mut u32,
+}
 pub unsafe fn sift_r3_l0_href_submit(
-    gc: *mut c_void,
-    ctx: *const c_void,
-    loc: *const CRelFileLocator,
-    part_id: u64,
-    shard: u32,
-    anchor: u32,
-    refs: *const CL0HeapRef,
-    n: u32,
-    applied: &mut u32,
-    out: &mut u32,
+    SiftR3L0HrefSubmitArgs {
+        gc,
+        ctx,
+        loc,
+        part_id,
+        shard,
+        anchor,
+        refs,
+        n,
+        applied,
+        out,
+    }: SiftR3L0HrefSubmitArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     let max_refs = (SIFT_L0_GC_MAX_BYTES / core::mem::size_of::<CL0HeapRef>()) as u32;
     *applied = 0;
@@ -141,18 +155,18 @@ pub unsafe fn sift_r3_l0_href_submit(
         let take = (n - done).min(max_refs);
         let mut result = 0u32;
         let rc = unsafe {
-            sift_r3_l0h_gc_submit_href_try(
+            sift_r3_l0h_gc_submit_href_try(SiftR3L0hGcSubmitHrefTryArgs {
                 gc,
                 ctx,
                 loc,
                 part_id,
-                (shard as u16) | SIFT_L0_GC_SHARD_HEAPREF,
+                shard_id: (shard as u16) | SIFT_L0_GC_SHARD_HEAPREF,
                 anchor,
-                refs.add(done as usize),
-                take * 12,
-                &mut result,
-                &mut eb,
-            )
+                refs: refs.add(done as usize),
+                bytes: take * 12,
+                out: &mut result,
+                err: &mut eb,
+            })
         };
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         if result != SIFT_L0_GC_APPLIED {
@@ -165,18 +179,32 @@ pub unsafe fn sift_r3_l0_href_submit(
     *out = SIFT_L0_GC_APPLIED;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0HrefAppendArgs<'a0, 'a1> {
+    pub rel: *mut sift_abi::HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub key_hi: *const u8,
+    pub refs: *const CL0HeapRef,
+    pub n: u32,
+    pub spec: *const sift_pg_base::abi::CSiftPartSpec,
+    pub bounds: &'a0 CL0Bounds,
+    pub flush_cold: bool,
+    pub out: &'a1 mut c_int,
+}
 pub unsafe fn sift_r3_l0_href_append(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    refs: *const CL0HeapRef,
-    n: u32,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    bounds: &CL0Bounds,
-    flush_cold: bool,
-    out: &mut c_int,
+    SiftR3L0HrefAppendArgs {
+        rel,
+        part_id,
+        key_lo,
+        key_hi,
+        refs,
+        n,
+        spec,
+        bounds,
+        flush_cold,
+        out,
+    }: SiftR3L0HrefAppendArgs<'_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if n > SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP as u32 {
@@ -194,7 +222,7 @@ pub unsafe fn sift_r3_l0_href_append(
             let mut applied = 0u32;
             let mut hot = SIFT_L0_NOT_HOT;
             if hot_ok {
-                sift_r3_l0_hot_refs(
+                sift_r3_l0_hot_refs(SiftR3L0HotRefsArgs {
                     rel,
                     part_id,
                     key_lo,
@@ -202,9 +230,9 @@ pub unsafe fn sift_r3_l0_href_append(
                     refs,
                     n,
                     bounds,
-                    &mut applied,
-                    &mut hot,
-                )?;
+                    applied: &mut applied,
+                    out: &mut hot,
+                })?;
             }
             let mut res = 0;
             if sift_r3_l0h_hot_result(hot, &mut res) {
@@ -230,16 +258,16 @@ pub unsafe fn sift_r3_l0_href_append(
             }
             if hot_ok {
                 let mut route = SIFT_L0_COLD;
-                let rc = sift_r3_l0_settle(
+                let rc = sift_r3_l0_settle(SiftR3L0SettleArgs {
                     rel,
                     part_id,
                     key_lo,
-                    entry.as_ptr().cast(),
-                    true,
+                    e: entry.as_ptr().cast(),
+                    href: true,
                     busy,
-                    &mut route,
-                    &mut eb,
-                );
+                    out: &mut route,
+                    err: &mut eb,
+                });
                 if rc != SiftStatus::Ok {
                     sift_r3_l0_part_lock_release(rel, part_id, 0);
                     return Err(err_from_buf(rc, &eb));
@@ -294,18 +322,18 @@ pub unsafe fn sift_r3_l0_href_append(
         }
         let first = head == INVALID_BLOCK_NUMBER;
         let mut tail = INVALID_BLOCK_NUMBER;
-        let rc = sift_r3_l0h_append_chain_try(
+        let rc = sift_r3_l0h_append_chain_try(SiftR3L0hAppendChainTryArgs {
             rel,
-            entry.as_ptr().cast(),
-            tv.as_mut_ptr().cast(),
+            entry_raw: entry.as_ptr().cast(),
+            tv_raw: tv.as_mut_ptr().cast(),
             key_lo,
             head,
             refs,
             n,
             bounds,
-            &mut tail,
-            &mut eb,
-        );
+            tail_out: &mut tail,
+            err: &mut eb,
+        });
         if rc != SiftStatus::Ok {
             sift_r3_l0_part_lock_release(rel, part_id, 0);
             return Err(err_from_buf(rc, &eb));
@@ -322,22 +350,45 @@ pub unsafe fn sift_r3_l0_href_append(
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0HrefAppendDeletingArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub key_hi: *const u8,
+    pub refs: *const CL0HeapRef,
+    pub n: u32,
+    pub bounds: *const CL0Bounds,
+    pub dels: *const c_void,
+    pub ndel: c_int,
+    pub out: *mut c_int,
+}
 pub unsafe fn sift_r3_l0_href_append_deleting(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    refs: *const CL0HeapRef,
-    n: u32,
-    bounds: *const CL0Bounds,
-    dels: *const c_void,
-    ndel: c_int,
-    out: *mut c_int,
+    SiftR3L0HrefAppendDeletingArgs {
+        rel,
+        part_id,
+        key_lo,
+        key_hi,
+        refs,
+        n,
+        bounds,
+        dels,
+        ndel,
+        out,
+    }: SiftR3L0HrefAppendDeletingArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_r3_l0h_append_deleting_try(
-            rel, part_id, key_lo, key_hi, refs, n, bounds, dels, ndel, out,
-        )
+        sift_r3_l0h_append_deleting_try(SiftR3L0hAppendDeletingTryArgs {
+            rel,
+            part_id,
+            key_lo,
+            key_hi,
+            refs,
+            n,
+            bounds,
+            dels,
+            ndel,
+            out,
+        })
     }
 }

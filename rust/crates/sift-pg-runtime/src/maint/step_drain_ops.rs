@@ -436,7 +436,7 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
                     value2: u64::from(force),
                 };
                 ma.execute()?;
-                n = ma.value1 as i64 as c_int;
+                n = ma.value1 as i64 as i32;
             } else {
                 loop {
                     let mut ma = pg::MergeNext {
@@ -448,7 +448,7 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
                         ..Default::default()
                     };
                     ma.execute()?;
-                    if ma.value0 as c_int != SIFT_STEP_DONE {
+                    if ma.value0 as i32 != SIFT_STEP_DONE {
                         break;
                     }
                     n += 1;

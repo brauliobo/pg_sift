@@ -7,7 +7,18 @@ pub unsafe fn sift_rs_f2a_scope_node_cube(
     ok_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_f2a_scope_node_cube_needs(m, n, month, true, true, out, ok_out, err) }
+    unsafe {
+        sift_f2a_scope_node_cube_needs(SiftF2aScopeNodeCubeNeedsArgs {
+            meta: m,
+            n,
+            month,
+            distinct: true,
+            dim_bins: true,
+            out,
+            ok_out,
+            err,
+        })
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
     m: *const SiftScopeMetaC,
@@ -33,16 +44,16 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
         crate::try_status!(sift_rs_f2a_scope_l0_cube_off(
             m, slice_id, slice, &mut off, err
         ));
-        sift_rs_f2a_scube_read_needs(
-            ptr::from_ref(&mr.l0),
+        sift_rs_f2a_scube_read_needs(SiftRsF2aScubeReadNeedsArgs {
+            s: ptr::from_ref(&mr.l0),
             off,
-            slice.cube_len,
+            len: slice.cube_len,
             distinct,
             dim_bins,
-            out,
+            a: out,
             ok_out,
             err,
-        )
+        })
     }
 }
 pub unsafe fn sift_rs_f2a_scope_slice_cube(
@@ -235,16 +246,16 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
                 err,
             ));
             if cell.key_ord == key_ord && cell.year == year {
-                return sift_rs_f2a_scube_read_ext(
+                return sift_rs_f2a_scube_read_ext(SiftRsF2aScubeReadExtArgs {
                     m,
-                    ptr::from_ref(&mr.l2_year),
-                    cell.cube_off,
-                    cell.cube_len,
+                    s: ptr::from_ref(&mr.l2_year),
+                    off: cell.cube_off,
+                    len: cell.cube_len,
                     need,
-                    out,
+                    a: out,
                     ok_out,
                     err,
-                );
+                });
             }
             if cell.key_ord < key_ord || (cell.key_ord == key_ord && cell.year < year) {
                 lo = mid + 1;
@@ -277,19 +288,34 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsF2aScopeDayblocksRangeReadArgs<'a0> {
+    pub sec: *const SiftScopeSectionC,
+    pub entries_off: u64,
+    pub cnt: u32,
+    pub key_ord: u32,
+    pub lo_day: i32,
+    pub hi_day: i32,
+    pub out: *mut SiftScopeCubeAccC,
+    pub any: *mut bool,
+    pub per_day: bool,
+    pub ok_out: &'a0 mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
-    sec: *const SiftScopeSectionC,
-    entries_off: u64,
-    cnt: u32,
-    key_ord: u32,
-    lo_day: i32,
-    hi_day: i32,
-    out: *mut SiftScopeCubeAccC,
-    any: *mut bool,
-    per_day: bool,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsF2aScopeDayblocksRangeReadArgs {
+        sec,
+        entries_off,
+        cnt,
+        key_ord,
+        lo_day,
+        hi_day,
+        out,
+        any,
+        per_day,
+        ok_out,
+        err,
+    }: SiftRsF2aScopeDayblocksRangeReadArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let lo_mo = scope_month_of(sift_scope_day_start(lo_day));
@@ -325,18 +351,18 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
                     continue;
                 }
                 match with_dayblock_view(sec, e.off, e.len, err, |bytes, ok| {
-                    sift_rs_f2a_dayblock_sparse_key_walk(
+                    sift_rs_f2a_dayblock_sparse_key_walk(SiftRsF2aDayblockSparseKeyWalkArgs {
                         bytes,
-                        &e,
+                        entry: &e,
                         lo_day,
                         hi_day,
                         out,
                         any,
                         per_day,
-                        ptr::null_mut(),
-                        ok,
-                        &mut *err,
-                    )
+                        dst: ptr::null_mut(),
+                        ok_out: ok,
+                        err: &mut *err,
+                    })
                 }) {
                     Ok(true) => continue,
                     Ok(false) => {
@@ -358,16 +384,16 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
             }
             match with_dayblock_view(sec, e.off, e.len, err, |bytes, ok| {
                 if per_day {
-                    sift_rs_f2a_dayblock_unpack_days(
+                    sift_rs_f2a_dayblock_unpack_days(SiftRsF2aDayblockUnpackDaysArgs {
                         bytes,
-                        &e,
+                        entry: &e,
                         want_mask,
-                        mstart_day - lo_day,
-                        out,
-                        any,
-                        ok,
-                        &mut *err,
-                    )
+                        shift: mstart_day - lo_day,
+                        day: out,
+                        has: any,
+                        ok_out: ok,
+                        err: &mut *err,
+                    })
                 } else {
                     sift_rs_f2a_dayblock_unpack_mask(bytes, &e, want_mask, out, any, ok, &mut *err)
                 }
@@ -424,51 +450,75 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
         };
         let (mut any, mut ok) = (false, false);
         crate::try_status!(sift_rs_f2a_scope_dayblocks_range_read(
-            &mr.dayblocks,
-            off,
-            cnt,
-            key_ord,
-            lo_day,
-            hi_day,
-            out,
-            &mut any,
-            false,
-            &mut ok,
-            err,
+            SiftRsF2aScopeDayblocksRangeReadArgs {
+                sec: &mr.dayblocks,
+                entries_off: off,
+                cnt,
+                key_ord,
+                lo_day,
+                hi_day,
+                out,
+                any: &mut any,
+                per_day: false,
+                ok_out: &mut ok,
+                err
+            }
         ));
         *ok_out = ok && any;
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aScopeKeyDaysCubesStoredArgs<'a0, 'a1> {
+    pub m: *const SiftScopeMetaC,
+    pub key_ord: u32,
+    pub lo_day: i32,
+    pub hi_day: i32,
+    pub day: *mut SiftScopeCubeAccC,
+    pub has: *mut bool,
+    pub ok_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
-    m: *const SiftScopeMetaC,
-    key_ord: u32,
-    lo_day: i32,
-    hi_day: i32,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeKeyDaysCubesStoredArgs {
+        m,
+        key_ord,
+        lo_day,
+        hi_day,
+        day,
+        has,
+        ok_out,
+        err,
+    }: SiftRsF2aScopeKeyDaysCubesStoredArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mr = &*m;
         match classify_key_read(m, mr, key_ord, err) {
             Ok(KeyDispatch::Overlay(dord)) => {
                 return sift_rs_f2a_scope_key_days_cubes_stored(
-                    mr.delta_overlay,
-                    dord,
+                    SiftRsF2aScopeKeyDaysCubesStoredArgs {
+                        m: mr.delta_overlay,
+                        key_ord: dord,
+                        lo_day,
+                        hi_day,
+                        day,
+                        has,
+                        ok_out,
+                        err,
+                    },
+                );
+            }
+            Ok(KeyDispatch::PartLocal) => {
+                return sift_f2a_v3_key_days_cubes(SiftF2aV3KeyDaysCubesArgs {
+                    meta: m,
+                    key_ord,
                     lo_day,
                     hi_day,
                     day,
                     has,
                     ok_out,
                     err,
-                );
-            }
-            Ok(KeyDispatch::PartLocal) => {
-                return sift_f2a_v3_key_days_cubes(
-                    m, key_ord, lo_day, hi_day, day, has, ok_out, err,
-                );
+                });
             }
             Ok(KeyDispatch::Stored) => {}
             Err(st) => return st,
@@ -493,18 +543,18 @@ pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
             *ok_out = true;
             return SiftStatus::Ok;
         }
-        sift_rs_f2a_scope_dayblocks_range_read(
-            &mr.dayblocks,
-            off,
+        sift_rs_f2a_scope_dayblocks_range_read(SiftRsF2aScopeDayblocksRangeReadArgs {
+            sec: &mr.dayblocks,
+            entries_off: off,
             cnt,
             key_ord,
             lo_day,
             hi_day,
-            day,
-            has,
-            true,
+            out: day,
+            any: has,
+            per_day: true,
             ok_out,
             err,
-        )
+        })
     }
 }

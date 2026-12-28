@@ -4,7 +4,9 @@ use crate::f2::preagg::lookup::orch::{
 };
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_derived_list_stamps_current;
-use crate::host::{host_alloc_bytes, sift_rdep_lookup_hash, sift_rdep_lookup_i64};
+use crate::host::{
+    SiftRdepLookupHashArgs, host_alloc_bytes, sift_rdep_lookup_hash, sift_rdep_lookup_i64,
+};
 use crate::preagg::decl::cstr_bytes;
 use crate::preagg::lookup::deps::{SiftDerivedListHdr, SiftDerivedListPart, SiftLookupDirtyView};
 #[cfg(feature = "testing")]
@@ -17,6 +19,7 @@ use sift_f2_derived::lookup::make_lookup_spec;
 use sift_f2_part::rdep::{
     SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
 };
+use sift_pg_base::zero::FromZeros;
 const DLP_OFF_RDEP_DATA: usize = 376;
 const DLP_OFF_RDEP_LEN: usize = 384;
 const VIEW_OFF_STAMPS: usize = 16;
@@ -33,6 +36,7 @@ struct ViewPackMeta {
     probe_bytes: usize,
     where_bytes: usize,
 }
+sift_pg_base::from_zeros!(ViewPackMeta);
 pub unsafe fn sift_lookup_rdep_dirty_granules(
     dlp: *const SiftDerivedListPart,
     ng: u32,
@@ -109,17 +113,17 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
             let keys = slice::from_raw_parts(dv.map_hashes.keys, dv.map_hashes.n as usize);
             for &k in keys {
                 {
-                    let _ = sift_rdep_lookup_hash(
-                        rdep_data,
-                        rdep_len,
-                        SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-                        spec64,
-                        k as u64,
-                        ptr::null(),
-                        0,
-                        Some(crate::host::sift_rdep_mark_bm),
-                        (&raw mut ctx).cast::<c_void>(),
-                    );
+                    let _ = sift_rdep_lookup_hash(SiftRdepLookupHashArgs {
+                        data: rdep_data,
+                        len: rdep_len,
+                        domain: SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+                        binding_id: spec64,
+                        key_hash: k as u64,
+                        canon: ptr::null(),
+                        canon_len: 0,
+                        cb: Some(crate::host::sift_rdep_mark_bm),
+                        arg: (&raw mut ctx).cast::<c_void>(),
+                    });
                 }
             }
         }
@@ -359,13 +363,12 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
         return ptr::null_mut();
     }
     unsafe {
-        let mut meta = core::mem::MaybeUninit::<ViewPackMeta>::zeroed();
+        let mut meta: ViewPackMeta = FromZeros::new_zeroed();
         ptr::copy_nonoverlapping(
             buf.cast::<u8>(),
-            meta.as_mut_ptr().cast::<u8>(),
+            (&raw mut meta).cast::<u8>(),
             size_of::<ViewPackMeta>(),
         );
-        let meta = meta.assume_init();
         let tail = buf.cast::<u8>().add(size_of::<ViewPackMeta>());
         let old = MemoryContextSwitchTo(cx);
         let view = host_alloc_bytes(size_of::<CDerivedListBuildView>(), true)

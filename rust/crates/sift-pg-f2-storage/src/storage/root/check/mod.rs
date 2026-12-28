@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 pub mod blocks;
 pub mod chunks;
 pub mod heap;
@@ -31,7 +32,7 @@ use crate::host::{
 };
 use crate::kll_wire::sift_kll_sec_find;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::agg::SIFT_CELL_INT;
@@ -59,6 +60,7 @@ pub(crate) struct CKllSec {
     data: *mut u8,
     len: u32,
 }
+sift_pg_base::from_zeros!(CKllSec);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CDynStats {
@@ -73,6 +75,7 @@ pub(crate) struct CDynStats {
     mixed_type_subcols: u32,
     blob_values: u32,
 }
+sift_pg_base::from_zeros!(CDynStats);
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(crate) struct KeyCheckCounts {
@@ -196,7 +199,7 @@ unsafe fn build_part_spec(
             derived_n: [0; 2],
             compact_vers: false,
         };
-        let mut s: CSiftAuxSchema = zeroed();
+        let mut s: CSiftAuxSchema = FromZeros::new_zeroed();
         let err = sift_aux_schema(&ap, schema_ptr.cast::<u8>(), schema_len, &mut s);
         if !err.is_null() {
             let msg = cstr_to_string(err);
@@ -249,7 +252,7 @@ unsafe fn check_sketches(
     d: &CSiftPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut sec: CKllSec = zeroed();
+        let mut sec: CKllSec = FromZeros::new_zeroed();
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_chk_kll_load_try(rel, part, &mut sec, &mut ok, &mut eb);
@@ -283,7 +286,7 @@ unsafe fn check_sketches(
 unsafe fn check_dyn_jsonb(rel: *mut HostRel, part: &CSiftPart) -> Result<(), SiftError> {
     unsafe {
         let (buf, len) = read_section_try(rel, part, SEC_DYN_JSONB)?;
-        let mut dst: CDynStats = zeroed();
+        let mut dst: CDynStats = FromZeros::new_zeroed();
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
         let st = sift_f2s3_chk_dyn_stats_try(buf.cast(), len, &mut dst, &mut ok, &mut eb);
@@ -438,7 +441,7 @@ pub(crate) unsafe fn check_part_impl(
         )?
         .cast::<u32>();
         let mut km_spec = CKeySpec::default();
-        let mut marks: SiftKeyMarksC = zeroed();
+        let mut marks: SiftKeyMarksC = FromZeros::new_zeroed();
         let mut has_marks = false;
         if !sift_part_section(part_ptr, SEC_KEY_MARKS).is_null()
             && sift_f2_part_key_spec((&raw const spec), &mut km_spec)
@@ -487,7 +490,7 @@ pub(crate) unsafe fn check_part_impl(
                 let want = pg_alloc_cur(want_n, false)?;
                 ptr::write_bytes(want, 1, want_n);
                 let mut gd = CGranuleDesc::default();
-                let mut gv: CGranuleView = zeroed();
+                let mut gv: CGranuleView = FromZeros::new_zeroed();
                 let mut tids = ptr::null_mut();
                 sift_f2s3_chk_read_gran_try(
                     rel,

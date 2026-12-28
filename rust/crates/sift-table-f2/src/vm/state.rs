@@ -115,23 +115,40 @@ pub const fn vm_orphan_hash(db: u32, rel: u32) -> u64 {
     sift_shm::fmix64(((db as u64) << 32) | (rel as u64))
 }
 
+#[derive(Debug)]
+pub struct VmCountsStoredArgs {
+    pub ro_compat_flags: u64,
+    pub rocompat_table_vm: u64,
+    pub state_flags: u32,
+    pub cur_all_vis: u32,
+    pub cur_all_frz: u32,
+    pub cur_total: u64,
+    pub enable_vm: bool,
+    pub counts: bool,
+    pub all_visible: u32,
+    pub all_frozen: u32,
+    pub total: u64,
+    pub set_flags: u32,
+    pub clear_flags: u32,
+}
 /// Returns true if the metapage already stores the requested VM flags and counts (`meta.c`).
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub const fn vm_counts_stored(
-    ro_compat_flags: u64,
-    rocompat_table_vm: u64,
-    state_flags: u32,
-    cur_all_vis: u32,
-    cur_all_frz: u32,
-    cur_total: u64,
-    enable_vm: bool,
-    counts: bool,
-    all_visible: u32,
-    all_frozen: u32,
-    total: u64,
-    set_flags: u32,
-    clear_flags: u32,
+    VmCountsStoredArgs {
+        ro_compat_flags,
+        rocompat_table_vm,
+        state_flags,
+        cur_all_vis,
+        cur_all_frz,
+        cur_total,
+        enable_vm,
+        counts,
+        all_visible,
+        all_frozen,
+        total,
+        set_flags,
+        clear_flags,
+    }: VmCountsStoredArgs,
 ) -> bool {
     (!enable_vm || (ro_compat_flags & rocompat_table_vm) != 0)
         && (state_flags & set_flags) == set_flags

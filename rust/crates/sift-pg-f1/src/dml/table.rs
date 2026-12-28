@@ -243,20 +243,38 @@ pub(crate) fn sift_rs_f1_plan_append_rec(
     *need_out = plan.need;
 }
 #[cfg(feature = "host-pg")]
+pub(crate) struct SiftRsF1AutoDefragEvalArgs<'a0, 'a1, 'a2> {
+    pub(crate) wm_tombs: &'a0 mut u64,
+    pub(crate) wm_free: &'a1 mut i64,
+    pub(crate) wm_vblock: &'a2 mut u64,
+    pub(crate) next_vblock: u64,
+    pub(crate) entries: u64,
+    pub(crate) tombs: u64,
+    pub(crate) scans: u64,
+    pub(crate) nblocks: u32,
+    pub(crate) free_blocks: i64,
+    pub(crate) free_pct: i32,
+    pub(crate) tomb_pressure: bool,
+    pub(crate) dead_over: bool,
+    pub(crate) space_worth: bool,
+}
+#[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_auto_defrag_eval(
-    wm_tombs: &mut u64,
-    wm_free: &mut i64,
-    wm_vblock: &mut u64,
-    next_vblock: u64,
-    entries: u64,
-    tombs: u64,
-    scans: u64,
-    nblocks: u32,
-    free_blocks: i64,
-    free_pct: i32,
-    tomb_pressure: bool,
-    dead_over: bool,
-    space_worth: bool,
+    SiftRsF1AutoDefragEvalArgs {
+        wm_tombs,
+        wm_free,
+        wm_vblock,
+        next_vblock,
+        entries,
+        tombs,
+        scans,
+        nblocks,
+        free_blocks,
+        free_pct,
+        tomb_pressure,
+        dead_over,
+        space_worth,
+    }: SiftRsF1AutoDefragEvalArgs<'_, '_, '_>,
 ) -> bool {
     let prev = F1AutoDefragWatermark {
         defrag_tombs: *wm_tombs,

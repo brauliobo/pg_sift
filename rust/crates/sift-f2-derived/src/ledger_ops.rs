@@ -192,27 +192,48 @@ pub struct LedgerPublishMeta {
     pub format_minor: u16,
 }
 
+#[derive(Debug)]
+pub struct ComputeLedgerPublishMetaArgs {
+    pub compat_flags: u64,
+    pub ro_compat_flags: u64,
+    pub format_minor: u16,
+    pub directory: bool,
+    pub v3: bool,
+    pub v4: bool,
+    pub has_diag: bool,
+    pub has_lookup_refs: bool,
+    pub has_slices: bool,
+    pub has_contrib_node: bool,
+    pub link_mode: u8,
+    pub corr_ack_seq: u64,
+    pub next_slice_id: u32,
+    pub links_base_rows: bool,
+    pub scope_absorbed: bool,
+    pub f25_write_allowed: bool,
+    pub f24_write_allowed: bool,
+}
 /// Computes updated metapage compat_flags, ro_compat_flags, and format_minor
 /// on derived ledger publication (`sift_derived_ledger_write_below` in `ledger.c`).
-#[allow(clippy::too_many_arguments)]
 pub const fn compute_ledger_publish_meta(
-    mut compat_flags: u64,
-    mut ro_compat_flags: u64,
-    mut format_minor: u16,
-    directory: bool,
-    v3: bool,
-    v4: bool,
-    has_diag: bool,
-    has_lookup_refs: bool,
-    has_slices: bool,
-    has_contrib_node: bool,
-    link_mode: u8,
-    corr_ack_seq: u64,
-    next_slice_id: u32,
-    links_base_rows: bool,
-    scope_absorbed: bool,
-    f25_write_allowed: bool,
-    f24_write_allowed: bool,
+    ComputeLedgerPublishMetaArgs {
+        mut compat_flags,
+        mut ro_compat_flags,
+        mut format_minor,
+        directory,
+        v3,
+        v4,
+        has_diag,
+        has_lookup_refs,
+        has_slices,
+        has_contrib_node,
+        link_mode,
+        corr_ack_seq,
+        next_slice_id,
+        links_base_rows,
+        scope_absorbed,
+        f25_write_allowed,
+        f24_write_allowed,
+    }: ComputeLedgerPublishMetaArgs,
 ) -> LedgerPublishMeta {
     let was_f24 = format_minor >= 4;
     let clear_mask = SIFT_F21_PREAGG_GRANULE_DIR

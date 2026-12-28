@@ -48,6 +48,7 @@ pub struct SiftColStatsC {
     pub recs: *const u8,
     pub nulls: *const u8,
 }
+sift_pg_base::from_zeros!(SiftColStatsC);
 /// C-ABI mirror of `SiftNdvSketch` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -390,7 +391,7 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
         let nc = usize::from(ncols);
         let mut merged_ndv: Option<(Vec<SiftMStatsNdv>, Vec<bool>)> = None;
         if !mblobs.is_null() && !mlens.is_null() {
-            let mut ms = vec![SiftMStatsC::zeroed(); count];
+            let mut ms = vec![SiftMStatsC::zero(); count];
             let mut all_ms = true;
             for (i, slot) in ms.iter_mut().enumerate() {
                 let (mb, ml) = (*mblobs.add(i), *mlens.add(i));

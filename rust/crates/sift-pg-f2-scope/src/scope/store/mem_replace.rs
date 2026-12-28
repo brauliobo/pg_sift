@@ -52,11 +52,11 @@ use crate::host::sift_keymap_transient_n;
 use crate::host::sift_member_hash_bytes;
 
 use super::mem_repl_rt::{
-    sift_f2b_hook_cfg_mem, sift_f2b_hook_keymap_bytes, sift_f2b_hook_keystore_word_codes,
-    sift_f2b_hook_mem_code_lookup, sift_f2b_hook_mem_hold_open, sift_f2b_hook_mem_leaf,
-    sift_f2b_hook_mem_log_cache, sift_f2b_hook_mem_open_init, sift_f2b_hook_mem_read_strs,
-    sift_f2b_hook_mem_release_close, sift_f2b_hook_mem_slab_cell, sift_f2b_hook_owns_cell_info,
-    sift_f2b_hook_sc_entity_owns,
+    SiftF2bHookMemOpenInitArgs, SiftF2bHookMemSlabCellArgs, sift_f2b_hook_cfg_mem,
+    sift_f2b_hook_keymap_bytes, sift_f2b_hook_keystore_word_codes, sift_f2b_hook_mem_code_lookup,
+    sift_f2b_hook_mem_hold_open, sift_f2b_hook_mem_leaf, sift_f2b_hook_mem_log_cache,
+    sift_f2b_hook_mem_open_init, sift_f2b_hook_mem_read_strs, sift_f2b_hook_mem_release_close,
+    sift_f2b_hook_mem_slab_cell, sift_f2b_hook_owns_cell_info, sift_f2b_hook_sc_entity_owns,
 };
 
 /* ---- 1. mem.c ---- */
@@ -88,17 +88,17 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
         let mut store_oid = 0u32;
         let (map_out, oid_out) = (&raw mut map, &raw mut store_oid);
         let ok: bool = host_out(|ok, eb| {
-            sift_f2b_hook_mem_open_init(
+            sift_f2b_hook_mem_open_init(SiftF2bHookMemOpenInitArgs {
                 heap,
                 index,
-                store.cast(),
-                sc.cast(),
+                store_ptr: store.cast(),
+                sc_ptr: sc.cast(),
                 write,
-                map_out,
-                oid_out,
+                map: map_out,
+                oid: oid_out,
                 ok,
-                eb,
-            )
+                err: eb,
+            })
         })?;
         if !ok {
             *out = ptr::null_mut();
@@ -229,19 +229,31 @@ fn mem_code_st(
     Ok((found, code))
 }
 
+pub(crate) struct SiftRsF2bMemIntsArgs<'a0, 'a1, 'a2> {
+    pub(crate) mem: *mut CSiftF2Mem,
+    pub(crate) v: *const c_void,
+    pub(crate) leaf: i32,
+    pub(crate) at: *const u16,
+    pub(crate) n: u32,
+    pub(crate) nulls_out: &'a0 mut *const u8,
+    pub(crate) codes_out: &'a1 mut *const i64,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 /// Replaces `sift_f2s_mem_ints` (`src/col/f2/scope/mem.c`).
 ///
 /// # Safety
 /// All pointers must be valid (`at` may be null).
 pub(crate) unsafe fn sift_rs_f2b_mem_ints(
-    mem: *mut CSiftF2Mem,
-    v: *const c_void,
-    leaf: i32,
-    at: *const u16,
-    n: u32,
-    nulls_out: &mut *const u8,
-    codes_out: &mut *const i64,
-    err: &mut SiftErrBuf,
+    SiftRsF2bMemIntsArgs {
+        mem,
+        v,
+        leaf,
+        at,
+        n,
+        nulls_out,
+        codes_out,
+        err,
+    }: SiftRsF2bMemIntsArgs<'_, '_, '_>,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -366,15 +378,27 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
     }
 }
 
-fn translate_stored_st(
+struct TranslateStoredStArgs<'a0, 'a1, 'a2, 'a3> {
     sc: *const c_void,
     words: *const i64,
     nwords: u32,
-    changed: &mut *mut i64,
-    nchanged: &mut u32,
+    changed: &'a0 mut *mut i64,
+    nchanged: &'a1 mut u32,
     limit: u32,
-    all_stored: &mut bool,
-    err: &mut SiftErrBuf,
+    all_stored: &'a2 mut bool,
+    err: &'a3 mut SiftErrBuf,
+}
+fn translate_stored_st(
+    TranslateStoredStArgs {
+        sc,
+        words,
+        nwords,
+        changed,
+        nchanged,
+        limit,
+        all_stored,
+        err,
+    }: TranslateStoredStArgs<'_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
@@ -395,16 +419,18 @@ fn translate_stored_st(
         }
         let store = (*mem).store;
         let st = sift_f2b_hook_keystore_word_codes(
-            store,
-            words,
-            nwords,
-            &mut m,
-            &mut n,
-            &mut cap,
-            &mut matched,
-            limit,
-            &mut ok,
-            err,
+            crate::scope::store::pg::delta_keys::SiftPgKeystoreWordCodesArgs {
+                st_p: store,
+                w: words,
+                nw: nwords,
+                m: &mut m,
+                n: &mut n,
+                cap: &mut cap,
+                mt: &mut matched,
+                lim: limit,
+                ok: &mut ok,
+                err,
+            },
         );
         if st != SiftStatus::Ok {
             let mut ignored = SiftErrBuf::default();
@@ -569,31 +595,44 @@ fn translate_transient_st(
     }
 }
 
+pub(crate) struct SiftRsF2bMemTranslateStoredArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) sc: *const c_void,
+    pub(crate) words: *const i64,
+    pub(crate) nwords: u32,
+    pub(crate) changed: &'a0 mut *mut i64,
+    pub(crate) nchanged: &'a1 mut u32,
+    pub(crate) limit: u32,
+    pub(crate) all_stored: &'a2 mut bool,
+    pub(crate) ok_out: &'a3 mut bool,
+    pub(crate) err: &'a4 mut SiftErrBuf,
+}
 /// Replaces `sift_f2s_mem_translate_stored` (`src/col/f2/scope/mem.c`).
 ///
 /// # Safety
 /// All pointers must be valid.
 pub(crate) fn sift_rs_f2b_mem_translate_stored(
-    sc: *const c_void,
-    words: *const i64,
-    nwords: u32,
-    changed: &mut *mut i64,
-    nchanged: &mut u32,
-    limit: u32,
-    all_stored: &mut bool,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    match translate_stored_st(
+    SiftRsF2bMemTranslateStoredArgs {
         sc,
         words,
         nwords,
         changed,
-        &mut *(nchanged),
+        nchanged,
+        limit,
+        all_stored,
+        ok_out,
+        err,
+    }: SiftRsF2bMemTranslateStoredArgs<'_, '_, '_, '_, '_>,
+) -> SiftStatus {
+    match translate_stored_st(TranslateStoredStArgs {
+        sc,
+        words,
+        nwords,
+        changed,
+        nchanged: &mut *(nchanged),
         limit,
         all_stored,
         err,
-    ) {
+    }) {
         Ok(ok) => {
             *ok_out = ok;
             SiftStatus::Ok
@@ -602,19 +641,31 @@ pub(crate) fn sift_rs_f2b_mem_translate_stored(
     }
 }
 
+pub(crate) struct SiftRsF2bMemTranslateTransientArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) sc: *const c_void,
+    pub(crate) words: *const i64,
+    pub(crate) nwords: u32,
+    pub(crate) changed: &'a0 mut *mut i64,
+    pub(crate) nchanged: &'a1 mut u32,
+    pub(crate) limit: u32,
+    pub(crate) ok_out: &'a2 mut bool,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 /// Replaces `sift_f2s_mem_translate_transient` (`src/col/f2/scope/mem.c`).
 ///
 /// # Safety
 /// All pointers must be valid.
 pub(crate) fn sift_rs_f2b_mem_translate_transient(
-    sc: *const c_void,
-    words: *const i64,
-    nwords: u32,
-    changed: &mut *mut i64,
-    nchanged: &mut u32,
-    limit: u32,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2bMemTranslateTransientArgs {
+        sc,
+        words,
+        nwords,
+        changed,
+        nchanged,
+        limit,
+        ok_out,
+        err,
+    }: SiftRsF2bMemTranslateTransientArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     match translate_transient_st(sc, words, nwords, changed, &mut *(nchanged), limit, err) {
         Ok(ok) => {
@@ -647,16 +698,16 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate(
         let mut m = ptr::null_mut();
         let mut n = 0u32;
         let mut all_stored = false;
-        let ok1 = match translate_stored_st(
+        let ok1 = match translate_stored_st(TranslateStoredStArgs {
             sc,
             words,
             nwords,
-            &mut m,
-            &mut n,
+            changed: &mut m,
+            nchanged: &mut n,
             limit,
-            &mut all_stored,
+            all_stored: &mut all_stored,
             err,
-        ) {
+        }) {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -697,16 +748,16 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
         let mut str_len = 0u32;
         let mut mem = ptr::null_mut();
 
-        sift_f2b_hook_mem_slab_cell(
-            sc.cast(),
-            rb.cast(),
+        sift_f2b_hook_mem_slab_cell(SiftF2bHookMemSlabCellArgs {
+            sc_ptr: sc.cast(),
+            rb_ptr: rb.cast(),
             r,
-            &mut is_null,
-            &mut int_val,
-            &mut str_ptr,
-            &mut str_len,
-            &mut mem,
-        );
+            nl: &mut is_null,
+            iv: &mut int_val,
+            sp: &mut str_ptr,
+            sl: &mut str_len,
+            mem: &mut mem,
+        });
 
         if is_null {
             *ok_out = false;

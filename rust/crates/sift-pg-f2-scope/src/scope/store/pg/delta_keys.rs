@@ -9,15 +9,28 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::ffi::{CSiftExtent, CSiftGranuleDesc};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
+pub(crate) struct SiftPgW5aCdiSnapshotMapArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) e: *const CSiftPartitionEntry,
+    pub(crate) tail: *const CSiftPartTailView,
+    pub(crate) version: u64,
+    pub(crate) part: *mut sift_pg_col::host::types::CSiftPart,
+    pub(crate) xc: *mut c_void,
+    pub(crate) out: *mut *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w5a_cdi_snapshot_map(
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    tail: *const CSiftPartTailView,
-    version: u64,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    xc: *mut c_void,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftPgW5aCdiSnapshotMapArgs {
+        rel,
+        e,
+        tail,
+        version,
+        part,
+        xc,
+        out,
+        err,
+    }: SiftPgW5aCdiSnapshotMapArgs<'_>,
 ) -> SiftStatus {
     match unsafe {
         {
@@ -115,15 +128,27 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(
         })
     }
 }
+pub(crate) struct SiftPgW5aL0SlabReadArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) part_id: u64,
+    pub(crate) head: u32,
+    pub(crate) rb: *mut CRowBuf,
+    pub(crate) store: *const CF2Store,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) href_out: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w5a_l0_slab_read(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-    rb: *mut CRowBuf,
-    store: *const CF2Store,
-    snap: *mut sift_abi::HostSnap,
-    href_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgW5aL0SlabReadArgs {
+        rel,
+        part_id,
+        head,
+        rb,
+        store,
+        snap,
+        href_out,
+        err,
+    }: SiftPgW5aL0SlabReadArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -238,17 +263,31 @@ pub(crate) unsafe fn sift_pg_mem_code_lookup_raw(
 
     st
 }
+pub(crate) struct SiftPgKeystoreWordCodesArgs<'a0, 'a1> {
+    pub(crate) st_p: *mut c_void,
+    pub(crate) w: *const i64,
+    pub(crate) nw: u32,
+    pub(crate) m: *mut *mut i64,
+    pub(crate) n: *mut u32,
+    pub(crate) cap: *mut u32,
+    pub(crate) mt: *mut bool,
+    pub(crate) lim: u32,
+    pub(crate) ok: &'a0 mut bool,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_keystore_word_codes(
-    st_p: *mut c_void,
-    w: *const i64,
-    nw: u32,
-    m: *mut *mut i64,
-    n: *mut u32,
-    cap: *mut u32,
-    mt: *mut bool,
-    lim: u32,
-    ok: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftPgKeystoreWordCodesArgs {
+        st_p,
+        w,
+        nw,
+        m,
+        n,
+        cap,
+        mt,
+        lim,
+        ok,
+        err,
+    }: SiftPgKeystoreWordCodesArgs<'_, '_>,
 ) -> SiftStatus {
     let mut a_u3: u64 = 0;
     let st = unsafe {
@@ -278,17 +317,17 @@ pub(crate) unsafe fn sift_pg_mem_open_rel(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::scope::store::pg::pg_open_keymap_rel(
-            12,
+        crate::scope::store::pg::pg_open_keymap_rel(crate::scope::store::pg::PgOpenKeymapRelArgs {
+            sub: 12,
             heap,
-            index.cast(),
+            ix: index.cast(),
             spec,
-            false,
+            second_att: false,
             write,
-            map,
-            oid,
+            out: map,
+            oid_out: oid,
             err,
-        )
+        })
     }
 }
 pub(crate) unsafe fn sift_pg_w5b_keymap_collect_begin(
@@ -493,15 +532,27 @@ pub(crate) unsafe fn sift_pg_w6b_par_setup(
     *ok_out = a_u3 != 0;
     st
 }
+pub(crate) struct SiftPgW6bParLaunchArgs<'a0, 'a1> {
+    pub(crate) ldr: *mut c_void,
+    pub(crate) label: *const c_char,
+    pub(crate) idx: *mut HostRel,
+    pub(crate) nworkers: i32,
+    pub(crate) phase: *mut c_void,
+    pub(crate) launched_out: &'a0 mut i32,
+    pub(crate) ok_out: &'a1 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_w6b_par_launch(
-    ldr: *mut c_void,
-    label: *const c_char,
-    idx: *mut HostRel,
-    nworkers: i32,
-    phase: *mut c_void,
-    launched_out: &mut i32,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftPgW6bParLaunchArgs {
+        ldr,
+        label,
+        idx,
+        nworkers,
+        phase,
+        launched_out,
+        ok_out,
+        err,
+    }: SiftPgW6bParLaunchArgs<'_, '_>,
 ) -> SiftStatus {
     match unsafe {
         {
@@ -563,19 +614,31 @@ pub(crate) unsafe fn sift_pg_w6b_lz4r_open(
         })
     }
 }
+pub(crate) struct SiftPgMpostBuildLayoutArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) part_id: u64,
+    pub(crate) np: *const c_void,
+    pub(crate) pids: *const u64,
+    pub(crate) nparts: u32,
+    pub(crate) gen_hash_out: &'a0 mut u64,
+    pub(crate) base_out: &'a1 mut u32,
+    pub(crate) ngran_out: &'a2 mut u32,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_pg_mpost_build_layout(
-    part_id: u64,
-    np: *const c_void,
-    pids: *const u64,
-    nparts: u32,
-    gen_hash_out: &mut u64,
-    base_out: &mut u32,
-    ngran_out: &mut u32,
-    err: &mut SiftErrBuf,
+    SiftPgMpostBuildLayoutArgs {
+        part_id,
+        np,
+        pids,
+        nparts,
+        gen_hash_out,
+        base_out,
+        ngran_out,
+        err,
+    }: SiftPgMpostBuildLayoutArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            let mut pl: crate::f2::cube::abi::SiftMpostLayoutC = core::mem::zeroed();
+            let mut pl: crate::f2::cube::abi::SiftMpostLayoutC = FromZeros::new_zeroed();
             crate::f2::cube::mpost::sift_mpost_build_layout(
                 part_id,
                 np.cast(),
@@ -625,7 +688,7 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut mem: crate::scope::store::abi::CMemTracker = core::mem::zeroed();
+        let mut mem: crate::scope::store::abi::CMemTracker = FromZeros::new_zeroed();
         crate::try_status!(crate::scope::store::pg::access::sift_f2s_pg_mem_init_sub(
             (&raw mut mem).cast(),
             c"scope_fused_par_merge".as_ptr().cast_mut().cast(),

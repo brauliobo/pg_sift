@@ -52,10 +52,11 @@ use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_col::f2::gpu_plan::CSiftGpuQueryFull;
 #[inline]
 fn sift_gpu_dict_leaf_ok(kind: c_int, hint: u8) -> bool {
-    kind == SIFT_CELL_STR as c_int && hint == SIFT_CHINT_AUTO
+    kind == SIFT_CELL_STR as i32 && hint == SIFT_CHINT_AUTO
 }
 use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 use crate::f2::storage::abi::consts::VISIBILITYMAP_ALL_VISIBLE;
@@ -91,15 +92,15 @@ use crate::f2::storage::abi::base::CColPred;
 #[inline]
 fn col_op_of(cmp: c_int) -> c_int {
     if cmp == SCMP_EQ {
-        SIFT_COL_CMP_EQ as c_int
+        SIFT_COL_CMP_EQ as i32
     } else if cmp == SCMP_LT {
-        SIFT_COL_CMP_LT as c_int
+        SIFT_COL_CMP_LT as i32
     } else if cmp == SCMP_LE {
-        SIFT_COL_CMP_LE as c_int
+        SIFT_COL_CMP_LE as i32
     } else if cmp == SCMP_GT {
-        SIFT_COL_CMP_GT as c_int
+        SIFT_COL_CMP_GT as i32
     } else {
-        SIFT_COL_CMP_GE as c_int
+        SIFT_COL_CMP_GE as i32
     }
 }
 pub unsafe fn sift_r3_gpu_init_stringinfo(si: *mut c_void) {
@@ -208,7 +209,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
             let nz = q.nzone as usize;
             let nin = q.nin as usize;
             let mut preds: Vec<CColPred> = Vec::with_capacity(nz + nin + 1);
-            let mut zvals: Vec<CColValue> = vec![core::mem::zeroed(); nz + 1];
+            let mut zvals: Vec<CColValue> = vec![FromZeros::new_zeroed(); nz + 1];
             let mut in_vecs: Vec<Vec<CColValue>> = Vec::new();
             for (i, zi) in q.zone[..nz].iter().enumerate() {
                 zvals[i].v_bits = zi.val as u64;
@@ -227,7 +228,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
                 if ii.negate {
                     continue;
                 }
-                let mut iv = vec![core::mem::zeroed::<CColValue>(); ii.n as usize];
+                let mut iv = vec![<CColValue as FromZeros>::new_zeroed(); ii.n as usize];
                 let values = sift_pg_base::guard::opt_slice(ii.vals, iv.len());
                 for (dst, &value) in iv.iter_mut().zip(values) {
                     dst.v_bits = value as u64;
@@ -236,8 +237,8 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
                 in_vecs.push(iv);
                 preds.push(CColPred {
                     col: q.leaf[ii.col as usize],
-                    op: SIFT_COL_CMP_IN as c_int,
-                    nvals: ii.n as c_int,
+                    op: SIFT_COL_CMP_IN as i32,
+                    nvals: ii.n as i32,
                     _pad0: 0,
                     vals: ptr_v,
                     collid: 0,
@@ -250,20 +251,20 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
                 rel,
                 ptr::addr_of!((*kp).f).cast(),
                 preds.as_ptr(),
-                preds.len() as c_int,
+                preds.len() as i32,
                 ptr::addr_of_mut!((*kp).ks),
             );
             sift_f2_key_plan(
                 ptr::addr_of!((*kp).f).cast(),
                 schema.cols.cast(),
                 preds.as_ptr(),
-                preds.len() as c_int,
+                preds.len() as i32,
                 ptr::addr_of_mut!((*kp).ks),
                 (*kp).plan.as_mut_ptr().cast(),
             );
             let kp_ref = &*kp;
             let plan_state = i32::from_ne_bytes(kp_ref.plan[0..4].try_into().unwrap_or([0; 4]));
-            let n_in_vals = kp_ref.ks.n_in_vals as c_int;
+            let n_in_vals = kp_ref.ks.n_in_vals as i32;
             *possible_out = poss && plan_state != SIFT_KEY_PLAN_EMPTY;
             *has_in_vals_out = n_in_vals > 0;
             *nkey_out = (*kp).f.nkey;
@@ -359,16 +360,30 @@ fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftErr
         Ok(true)
     }
 }
+#[derive(Debug)]
+pub struct SiftR3GpuPlanBeginWalkArgs {
+    pub q_raw: *const c_void,
+    pub mcxt: *mut HostMemCtx,
+    pub plan_cx: *mut HostMemCtx,
+    pub vet: bool,
+    pub walk_out: *mut *mut c_void,
+    pub manifest_out: *mut u64,
+    pub npartitions_out: *mut c_int,
+    pub xmin_out: *mut u64,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_gpu_plan_begin_walk(
-    q_raw: *const c_void,
-    mcxt: *mut HostMemCtx,
-    plan_cx: *mut HostMemCtx,
-    vet: bool,
-    walk_out: *mut *mut c_void,
-    manifest_out: *mut u64,
-    npartitions_out: *mut c_int,
-    xmin_out: *mut u64,
-    err: *mut SiftErrBuf,
+    SiftR3GpuPlanBeginWalkArgs {
+        q_raw,
+        mcxt,
+        plan_cx,
+        vet,
+        walk_out,
+        manifest_out,
+        npartitions_out,
+        xmin_out,
+        err,
+    }: SiftR3GpuPlanBeginWalkArgs,
 ) -> SiftStatus {
     unsafe {
         *walk_out = ptr::null_mut();
@@ -475,16 +490,30 @@ pub unsafe fn sift_r3_gpu_plan_part_end(walk_p: *mut c_void) {
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftR3GpuPlanDescAtArgs {
+    pub walk_p: *mut c_void,
+    pub part_idx: c_int,
+    pub j: c_int,
+    pub kp_p: *const c_void,
+    pub has_in_vals: bool,
+    pub has_cd: bool,
+    pub desc_out: *mut *const CPartDesc,
+    pub skip_out: *mut bool,
+    pub _err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_gpu_plan_desc_at(
-    walk_p: *mut c_void,
-    part_idx: c_int,
-    j: c_int,
-    kp_p: *const c_void,
-    has_in_vals: bool,
-    has_cd: bool,
-    desc_out: *mut *const CPartDesc,
-    skip_out: *mut bool,
-    _err: *mut SiftErrBuf,
+    SiftR3GpuPlanDescAtArgs {
+        walk_p,
+        part_idx,
+        j,
+        kp_p,
+        has_in_vals,
+        has_cd,
+        desc_out,
+        skip_out,
+        _err,
+    }: SiftR3GpuPlanDescAtArgs,
 ) -> SiftStatus {
     unsafe {
         let (w, kp) = (&*walk_p.cast::<PlanWalk>(), &*kp_p.cast::<KeyPrune>());
@@ -499,18 +528,32 @@ pub unsafe fn sift_r3_gpu_plan_desc_at(
         SiftStatus::Ok
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3GpuAdmitPartPgArgs {
+    pub walk_p: *mut c_void,
+    pub part_idx: c_int,
+    pub d: *const CPartDesc,
+    pub _cls: c_int,
+    pub _xmin_val: u64,
+    pub plan_cx: *mut HostMemCtx,
+    pub out: *mut CR3AdmittedPart,
+    pub why_out: *mut *const c_char,
+    pub ok_out: *mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_gpu_admit_part_pg(
-    walk_p: *mut c_void,
-    part_idx: c_int,
-    d: *const CPartDesc,
-    _cls: c_int,
-    _xmin_val: u64,
-    plan_cx: *mut HostMemCtx,
-    out: *mut CR3AdmittedPart,
-    why_out: *mut *const c_char,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftR3GpuAdmitPartPgArgs {
+        walk_p,
+        part_idx,
+        d,
+        _cls,
+        _xmin_val,
+        plan_cx,
+        out,
+        why_out,
+        ok_out,
+        err,
+    }: SiftR3GpuAdmitPartPgArgs,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -610,7 +653,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                         sift_r3_part_dict_load(
                             rel,
                             part.cast(),
-                            o.phys[c] as c_int,
+                            o.phys[c] as i32,
                             SIFT_DICT_KIND_STR,
                             output,
                             eb,
@@ -766,23 +809,37 @@ pub unsafe fn sift_r3_gpu_part_spans(
         unit_to_status(res, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3GpuLoadGranuleViewArgs {
+    pub rel: *mut HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub gl: u32,
+    pub expected_nrows: u32,
+    pub chunks: *const c_int,
+    pub nchunks: c_int,
+    pub _load_cx: *mut HostMemCtx,
+    pub view_out: *mut CGranuleView,
+    pub nrows_ok_out: *mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_gpu_load_granule_view(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    gl: u32,
-    expected_nrows: u32,
-    chunks: *const c_int,
-    nchunks: c_int,
-    _load_cx: *mut HostMemCtx,
-    view_out: *mut CGranuleView,
-    nrows_ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftR3GpuLoadGranuleViewArgs {
+        rel,
+        part,
+        gl,
+        expected_nrows,
+        chunks,
+        nchunks,
+        _load_cx,
+        view_out,
+        nrows_ok_out,
+        err,
+    }: SiftR3GpuLoadGranuleViewArgs,
 ) -> SiftStatus {
     unsafe {
         *nrows_ok_out = false;
-        let mut lg = core::mem::zeroed::<CLazyGranule>();
-        let mut gd = core::mem::zeroed::<crate::f2::storage::abi::base::CGranuleDesc>();
+        let mut lg = <CLazyGranule as FromZeros>::new_zeroed();
+        let mut gd = <crate::f2::storage::abi::base::CGranuleDesc as FromZeros>::new_zeroed();
         let st = crate::guard::run_ffi(err, || sift_r3_part_read_gdesc(rel, part, gl, &mut gd));
         sift_pg_base::try_status!(st);
         let st = crate::guard::run_ffi(err, || {

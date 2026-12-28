@@ -238,18 +238,32 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3PgMapDimOpenPgexprArgs {
+    pub spec: *const c_void,
+    pub e: *mut c_void,
+    pub vars: *mut c_void,
+    pub nin: c_int,
+    pub pin: *const c_void,
+    pub cache_slot: *mut *mut *mut c_void,
+    pub ncache: c_int,
+    pub idx: c_int,
+    pub owned_out: *mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
-    spec: *const c_void,
-    e: *mut c_void,
-    vars: *mut c_void,
-    nin: c_int,
-    pin: *const c_void,
-    cache_slot: *mut *mut *mut c_void,
-    ncache: c_int,
-    idx: c_int,
-    owned_out: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftR3PgMapDimOpenPgexprArgs {
+        spec,
+        e,
+        vars,
+        nin,
+        pin,
+        cache_slot,
+        ncache,
+        idx,
+        owned_out,
+        err,
+    }: SiftR3PgMapDimOpenPgexprArgs,
 ) -> *mut c_void {
     let exec: *const c_void = unsafe { (*spec.cast::<CSiftAggSpec>()).exec };
     let ps: *mut c_void = if !exec.is_null() {
@@ -407,7 +421,7 @@ unsafe fn f2as_pred_val_datum(
         if d.store == SIFT_COLS_STR && (typ == TEXTOID || typ == VARCHAROID) {
             let mut r = SiftF2AsPgReq::default()
                 .p(0, (*v).v.s.cast_mut())
-                .i(1, ((*v).len) as c_int);
+                .i(1, ((*v).len) as i32);
             if sift_f2as_text_datum(&mut r, err) != SiftStatus::Ok {
                 return false;
             }
@@ -498,8 +512,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                 let mut tlr = SiftF2AsPgReq::default().u(0, opintype);
                 let _ = unsafe { sift_f2as_type_layout(&mut tlr, err) };
                 let (el, eb_b, ea) = (tlr.i32s[1], tlr.b[0], tlr.i32s[2]);
-                if (SIFT_COL_CMP_EQ as c_int..=SIFT_COL_CMP_GE as c_int).contains(&op) && nvals == 1
-                {
+                if (SIFT_COL_CMP_EQ as i32..=SIFT_COL_CMP_GE as i32).contains(&op) && nvals == 1 {
                     let opno = if op as u32 == SIFT_COL_CMP_NE {
                         let mut nr = SiftF2AsPgReq::default().i(1, 3).u(0, eq_opr);
                         let _ = unsafe { sift_f2as_type_oid(&mut nr, err) };
@@ -509,7 +522,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             .u(0, opf)
                             .u(1, opintype)
                             .u(2, opintype)
-                            .i(1, ST_TBL[(op - SIFT_COL_CMP_EQ as c_int) as usize]);
+                            .i(1, ST_TBL[(op - SIFT_COL_CMP_EQ as i32) as usize]);
                         let _ = unsafe { sift_f2as_family_member(&mut mr, err) };
                         mr.u32s[3]
                     };
@@ -594,7 +607,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
             }
         }
         if imp {
-            implied = unsafe { sift_r3_pg_bms_add(ptr::null_mut(), implied, k as c_int, err) };
+            implied = unsafe { sift_r3_pg_bms_add(ptr::null_mut(), implied, k as i32, err) };
         }
     }
     implied
@@ -670,7 +683,7 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
                 let o1 = *(*dict).off.add(code as usize + 1);
                 let mut tr = SiftF2AsPgReq::default()
                     .p(0, (*dict).bytes.add(o0 as usize).cast_mut())
-                    .i(1, (o1 - o0) as c_int);
+                    .i(1, (o1 - o0) as i32);
                 if sift_f2as_text_datum(&mut tr, eb) != SiftStatus::Ok {
                     break;
                 }

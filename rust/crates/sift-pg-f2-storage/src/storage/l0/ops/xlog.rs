@@ -3,19 +3,34 @@ use crate::f2::storage::l0::ops::{
     CXlL0Append, sift_r3_l0_xlog_append_try, sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
 };
 use core::ffi::{c_char, c_int, c_void};
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftR3L0XlogAppendArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub buf: c_int,
+    pub part_gen: u64,
+    pub part_id: u32,
+    pub prev_blk: u32,
+    pub chain_pages: u16,
+    pub chain_rows: u32,
+    pub page_flags: u16,
+    pub is_new: bool,
+    pub seal: bool,
+    pub batch: *const c_char,
+}
 pub unsafe fn sift_r3_l0_xlog_append(
-    rel: *mut sift_abi::HostRel,
-    buf: c_int,
-    part_gen: u64,
-    part_id: u32,
-    prev_blk: u32,
-    chain_pages: u16,
-    chain_rows: u32,
-    page_flags: u16,
-    is_new: bool,
-    seal: bool,
-    batch: *const c_char,
+    SiftR3L0XlogAppendArgs {
+        rel,
+        buf,
+        part_gen,
+        part_id,
+        prev_blk,
+        chain_pages,
+        chain_rows,
+        page_flags,
+        is_new,
+        seal,
+        batch,
+    }: SiftR3L0XlogAppendArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (bytes, xmin) = (

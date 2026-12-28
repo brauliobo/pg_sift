@@ -160,18 +160,32 @@ pub fn sip_finalize_flags(n_inserted: u64, hash_only: bool, exact_open: bool, fp
     flags
 }
 
+#[derive(Debug)]
+pub struct SipProbeGranuleEvalArgs<'a0, 'a1> {
+    pub flags: u32,
+    pub hash_only: bool,
+    pub min_key: i64,
+    pub max_key: i64,
+    pub exact_keys: &'a0 [i64],
+    pub blocks: &'a1 [u32],
+    pub n_blocks: u32,
+    pub zmin: i64,
+    pub zmax: i64,
+}
 /// Evaluates whether a granule with zone `[zmin, zmax]` survives a finalized SIP filter.
 /// Returns `None` if the filter is not yet ready; `Some(keep)` otherwise.
 pub fn sip_probe_granule_eval(
-    flags: u32,
-    hash_only: bool,
-    min_key: i64,
-    max_key: i64,
-    exact_keys: &[i64],
-    blocks: &[u32],
-    n_blocks: u32,
-    zmin: i64,
-    zmax: i64,
+    SipProbeGranuleEvalArgs {
+        flags,
+        hash_only,
+        min_key,
+        max_key,
+        exact_keys,
+        blocks,
+        n_blocks,
+        zmin,
+        zmax,
+    }: SipProbeGranuleEvalArgs<'_, '_>,
 ) -> Option<bool> {
     if (flags & SIP_FLAG_READY) == 0 {
         return None;
@@ -272,21 +286,37 @@ pub fn sip_probe_ints_mask(
     })
 }
 
+#[derive(Debug)]
+pub struct SipAdaptUpdateBatchArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub rows_in: u16,
+    pub left: u16,
+    pub ewma_hit_rate: &'a0 mut f64,
+    pub batches_probed: &'a1 mut u32,
+    pub reprobing: bool,
+    pub reprobe_in: &'a2 mut u32,
+    pub reprobe_out: &'a3 mut u32,
+    pub vec_disabled: &'a4 mut bool,
+    pub granules_skipped_probe: &'a5 mut u32,
+    pub auto_disables: &'a6 mut u32,
+    pub warmup_batches: u32,
+    pub disable_hit_rate: f64,
+}
 /// Updates EWMA hit rate and returns `true` if adaptive probing just auto-disabled.
-#[allow(clippy::too_many_arguments)]
 pub fn sip_adapt_update_batch(
-    rows_in: u16,
-    left: u16,
-    ewma_hit_rate: &mut f64,
-    batches_probed: &mut u32,
-    reprobing: bool,
-    reprobe_in: &mut u32,
-    reprobe_out: &mut u32,
-    vec_disabled: &mut bool,
-    granules_skipped_probe: &mut u32,
-    auto_disables: &mut u32,
-    warmup_batches: u32,
-    disable_hit_rate: f64,
+    SipAdaptUpdateBatchArgs {
+        rows_in,
+        left,
+        ewma_hit_rate,
+        batches_probed,
+        reprobing,
+        reprobe_in,
+        reprobe_out,
+        vec_disabled,
+        granules_skipped_probe,
+        auto_disables,
+        warmup_batches,
+        disable_hit_rate,
+    }: SipAdaptUpdateBatchArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     let hit = if rows_in > 0 {
         f64::from(left) / f64::from(rows_in)
@@ -313,17 +343,31 @@ pub fn sip_adapt_update_batch(
     }
 }
 
+#[derive(Debug)]
+pub struct SipAdaptFinishGranuleArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub reprobing: &'a0 mut bool,
+    pub reprobe_in: &'a1 mut u32,
+    pub reprobe_out: &'a2 mut u32,
+    pub vec_disabled: &'a3 mut bool,
+    pub ewma_hit_rate: &'a4 mut f64,
+    pub auto_reenables: &'a5 mut u32,
+    pub granules_skipped_probe: &'a6 mut u32,
+    pub reenable_hit_rate: f64,
+    pub reprobe_granules: u32,
+}
 /// Updates adaptive SIP state at granule end; returns `true` if probing just auto-reenabled.
 pub fn sip_adapt_finish_granule(
-    reprobing: &mut bool,
-    reprobe_in: &mut u32,
-    reprobe_out: &mut u32,
-    vec_disabled: &mut bool,
-    ewma_hit_rate: &mut f64,
-    auto_reenables: &mut u32,
-    granules_skipped_probe: &mut u32,
-    reenable_hit_rate: f64,
-    reprobe_granules: u32,
+    SipAdaptFinishGranuleArgs {
+        reprobing,
+        reprobe_in,
+        reprobe_out,
+        vec_disabled,
+        ewma_hit_rate,
+        auto_reenables,
+        granules_skipped_probe,
+        reenable_hit_rate,
+        reprobe_granules,
+    }: SipAdaptFinishGranuleArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if *reprobing {
         let hit = if *reprobe_in > 0 {

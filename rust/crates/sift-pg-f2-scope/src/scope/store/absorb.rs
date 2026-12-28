@@ -41,9 +41,9 @@ use super::absorb_delta_rt::{
     sift_f2b_hook_patch_counted_info, sift_f2b_hook_patch_counted_meas_ptrs,
 };
 use super::absorb_rt::{
-    sift_f2b_hook_absorbed_rows_get, sift_f2b_hook_exclude_absorbed_info,
-    sift_f2b_hook_rows_set_excluded, sift_f2b_hook_view_counts_cells,
-    sift_f2b_hook_view_source_init,
+    SiftF2bHookExcludeAbsorbedInfoArgs, sift_f2b_hook_absorbed_rows_get,
+    sift_f2b_hook_exclude_absorbed_info, sift_f2b_hook_rows_set_excluded,
+    sift_f2b_hook_view_counts_cells, sift_f2b_hook_view_source_init,
 };
 /* ---- 1. absorb.c ---- */
 pub(crate) fn sift_f2s_absorbs(smeta_flags: u32) -> bool {
@@ -107,20 +107,20 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
         let (mut a, mut t, mut m) = (ptr::null(), ptr::null(), ptr::null());
         let (mut na, mut nt, mut nm) = (0u32, 0u32, 0u32);
         let mut ex = ptr::null_mut();
-        sift_f2b_hook_exclude_absorbed_info(
-            p,
-            s,
+        sift_f2b_hook_exclude_absorbed_info(SiftF2bHookExcludeAbsorbedInfoArgs {
+            p_ptr: p,
+            s_ptr: s,
             g,
-            r.cast(),
-            &mut view,
-            &mut a,
-            &mut na,
-            &mut t,
-            &mut nt,
-            &mut m,
-            &mut nm,
-            &mut ex,
-        );
+            r_ptr: r.cast(),
+            v: &mut view,
+            a: &mut a,
+            na: &mut na,
+            t: &mut t,
+            nt: &mut nt,
+            m: &mut m,
+            nm: &mut nm,
+            ex: &mut ex,
+        });
         if na == 0 && view != SIFT_F2S_VIEW_TAKEN {
             return Ok(());
         }

@@ -24,8 +24,8 @@ use crate::preagg::derived::abi::{
 use crate::preagg::derived::budget::{sift_derived_budget_hit, sift_derived_progress_carried};
 use crate::preagg::derived::io::SiftRecGetTryFn;
 use crate::preagg::derived::io_read::{
-    SiftFinishSourceOutC, sift_rs_derived_finish_source, sift_rs_derived_granule_pos_io,
-    sift_rs_derived_ledgers_equal_io, sift_rs_derived_lower_io,
+    SiftFinishSourceOutC, SiftRsDerivedFinishSourceArgs, sift_rs_derived_finish_source,
+    sift_rs_derived_granule_pos_io, sift_rs_derived_ledgers_equal_io, sift_rs_derived_lower_io,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -297,7 +297,7 @@ pub(super) unsafe fn append_record(
 ) {
     unsafe {
         let l = &mut (*build).ledger;
-        let max_records = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as c_int;
+        let max_records = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as i32;
         if !(*build).mem.is_null() {
             sift_host_derived_mem_used((*build).mem);
         }
@@ -497,19 +497,33 @@ pub unsafe fn sift_derived_carry_records(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct DerivedFinishSourceArgs<'a0, 'a1> {
+    pub(crate) ops: *const c_void,
+    pub(crate) s: *const SiftDerivedSourcePart,
+    pub(crate) previous: *const SiftDerivedLedger,
+    pub(crate) old: *const SiftDerivedRecord,
+    pub(crate) build: *mut SiftDerivedBuildPrefix,
+    pub(crate) before_bytes: u64,
+    pub(crate) before_scanned: u64,
+    pub(crate) merged: bool,
+    pub(crate) next_cursor: *mut SiftDerivedResumeCursor,
+    pub(crate) yielded: &'a0 mut bool,
+    pub(crate) more: &'a1 mut bool,
+}
 pub(crate) unsafe fn derived_finish_source(
-    ops: *const c_void,
-    s: *const SiftDerivedSourcePart,
-    previous: *const SiftDerivedLedger,
-    old: *const SiftDerivedRecord,
-    build: *mut SiftDerivedBuildPrefix,
-    before_bytes: u64,
-    before_scanned: u64,
-    merged: bool,
-    next_cursor: *mut SiftDerivedResumeCursor,
-    yielded: &mut bool,
-    more: &mut bool,
+    DerivedFinishSourceArgs {
+        ops,
+        s,
+        previous,
+        old,
+        build,
+        before_bytes,
+        before_scanned,
+        merged,
+        next_cursor,
+        yielded,
+        more,
+    }: DerivedFinishSourceArgs<'_, '_>,
 ) {
     unsafe {
         let delta_written = (*build).source_written_bytes;
@@ -518,23 +532,23 @@ pub(crate) unsafe fn derived_finish_source(
         let budget_hit = !(*build).yielded && sift_derived_budget_hit(build);
         let mut out = SiftFinishSourceOutC::default();
         pg_global::result(|| {
-            sift_rs_derived_finish_source(
+            sift_rs_derived_finish_source(SiftRsDerivedFinishSourceArgs {
                 is_preagg,
-                (*build).ledger.header.link_mode,
-                (*s).part.part_gen,
-                (*s).part.nbytes,
-                (*s).part.ngranules,
-                !old.is_null(),
-                (*build).ledger.header.total_derived_bytes - before_bytes,
+                link_mode: (*build).ledger.header.link_mode,
+                src_gen: (*s).part.part_gen,
+                src_nbytes: (*s).part.nbytes,
+                src_ngranules: (*s).part.ngranules,
+                has_old: !old.is_null(),
+                delta_bytes: (*build).ledger.header.total_derived_bytes - before_bytes,
                 delta_written,
                 before_scanned,
-                (*build).scanned_bytes,
+                cur_scanned: (*build).scanned_bytes,
                 merged,
-                (*build).yielded,
-                (*build).yield_granule,
+                build_yielded: (*build).yielded,
+                yield_granule: (*build).yield_granule,
                 budget_hit,
-                &mut out,
-            )
+                out: &mut out,
+            })
         });
         #[cfg(feature = "testing")]
         {

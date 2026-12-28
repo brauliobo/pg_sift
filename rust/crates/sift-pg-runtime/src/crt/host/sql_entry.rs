@@ -11,7 +11,7 @@ use crate::csys::sql_status::{
     ST_NCOLS, sift_rs_derived_lag, sift_rs_l0_backlog_due, sift_rs_status_run,
     sift_rs_table_options_unapplied,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sift_crt_index_format(
@@ -158,9 +158,9 @@ pub(crate) unsafe fn sift_crt_status(
         }));
         let desc = pg::sift_crt_pg_set_desc(rsi) as usize as *mut c_void;
         let expected = if with_health {
-            (ST_NCOLS + 1) as c_int
+            (ST_NCOLS + 1) as i32
         } else {
-            ST_NCOLS as c_int
+            ST_NCOLS as i32
         };
         let nmin = if with_health { expected } else { 44 };
         st_try!(check_desc_inner(

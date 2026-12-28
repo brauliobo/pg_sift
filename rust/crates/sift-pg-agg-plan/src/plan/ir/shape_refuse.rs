@@ -37,11 +37,11 @@ pub unsafe fn sift_rs_freg_add(r: *mut SiftRsFilterReg, canon: *const c_void, le
         } else {
             slice::from_raw_parts(canon.cast::<u8>(), len as usize)
         };
-        reg.inner.add(bytes).map_or(-1, |idx| idx as c_int)
+        reg.inner.add(bytes).map_or(-1, |idx| idx as i32)
     }
 }
 pub unsafe fn sift_rs_freg_count(r: *const SiftRsFilterReg) -> c_int {
-    unsafe { r.as_ref() }.map_or(0, |reg| reg.inner.count() as c_int)
+    unsafe { r.as_ref() }.map_or(0, |reg| reg.inner.count() as i32)
 }
 pub unsafe fn sift_rs_freg_truncate(r: *mut SiftRsFilterReg, n: c_int) {
     if let Some(reg) = unsafe { r.as_mut() }
@@ -80,6 +80,7 @@ pub struct SiftAsofShape {
     pub nother: c_int,
     pub types_ok: bool,
 }
+sift_pg_base::from_zeros!(SiftAsofShape);
 /// C-ABI mirror of `SiftAsofSpec` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]

@@ -250,8 +250,7 @@ unsafe fn pred_dim_exc_ok(
         )
     }
 }
-#[allow(clippy::too_many_arguments)]
-unsafe fn classify_pred(
+struct ClassifyPredArgs<'a0, 'a1, 'a2> {
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     p: *const SiftColPred,
@@ -259,14 +258,28 @@ unsafe fn classify_pred(
     ps: *mut CSiftPredSet,
     pdim: c_int,
     cd: *const CSiftPreaggCubeDesc,
-    pb: &mut CSiftPreaggPredBind,
-    hdr: &mut *const c_void,
-    rec: &mut *mut c_void,
+    pb: &'a0 mut CSiftPreaggPredBind,
+    hdr: &'a1 mut *const c_void,
+    rec: &'a2 mut *mut c_void,
+}
+unsafe fn classify_pred(
+    ClassifyPredArgs {
+        o,
+        pcx,
+        p,
+        k,
+        ps,
+        pdim,
+        cd,
+        pb,
+        hdr,
+        rec,
+    }: ClassifyPredArgs<'_, '_, '_>,
 ) -> u8 {
     unsafe {
         let (or, pr) = (&*o, &*p);
         let phys = or.offer_leaf(pr.col);
-        if sift_f2e_pg_bms_is_member(k as c_int, pb.implied) {
+        if sift_f2e_pg_bms_is_member(k as i32, pb.implied) {
             return SIFT_PPRED_IMPLIED;
         }
         let mut exc = false;
@@ -309,7 +322,7 @@ unsafe fn classify_pred(
         if or.gd.is_null() {
             return SIFT_PPRED_UNRESOLVED;
         }
-        if !or.preds.is_null() && or.preds.add(k) == p && (k as c_int) < or.npreds {
+        if !or.preds.is_null() && or.preds.add(k) == p && (k as i32) < or.npreds {
             if !or.decided.is_null() {
                 if *or.decided.add(k) {
                     return SIFT_PPRED_ZONE;
@@ -414,14 +427,21 @@ unsafe fn find_partial_month_dim(
         for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
             if c_int::from(cdr.dim_leaf[d]) == phys {
                 if sift_agg_preagg_pred_partial_month_dim(def, p, u32::from(cdr.dim_kind[d])) {
-                    return d as c_int;
+                    return d as i32;
                 }
             }
         }
         -1
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftAggPreaggPredsPassOrPartialArgs {
+    pub cd: *const CSiftPreaggCubeDesc,
+    pub pb: *mut CSiftPreaggPredBind,
+    pub allow_partial: bool,
+    pub month_dim_out: *mut c_int,
+    pub date_leaf_out: *mut c_int,
+}
 pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
@@ -429,11 +449,13 @@ pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
     npred: c_int,
     psets: *mut CSiftPredSet,
     pred_dim: *const c_int,
-    cd: *const CSiftPreaggCubeDesc,
-    pb: *mut CSiftPreaggPredBind,
-    allow_partial: bool,
-    month_dim_out: *mut c_int,
-    date_leaf_out: *mut c_int,
+    SiftAggPreaggPredsPassOrPartialArgs {
+        cd,
+        pb,
+        allow_partial,
+        month_dim_out,
+        date_leaf_out,
+    }: SiftAggPreaggPredsPassOrPartialArgs,
 ) -> u32 {
     unsafe {
         sift_pg_base::guard::write_opt(month_dim_out, -1);
@@ -467,7 +489,18 @@ pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
             } else {
                 *pred_dim.add(k)
             };
-            let cls = classify_pred(o, pcx, pk, k, psk, pdim, cd, pbr, &mut hdr, &mut rec);
+            let cls = classify_pred(ClassifyPredArgs {
+                o,
+                pcx,
+                p: pk,
+                k,
+                ps: psk,
+                pdim,
+                cd,
+                pb: pbr,
+                hdr: &mut hdr,
+                rec: &mut rec,
+            });
             *pbr.pred_class.add(k) = cls;
             if cls == SIFT_PPRED_UNRESOLVED {
                 let d = if allow_partial {
@@ -495,15 +528,28 @@ pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
         res
     }
 }
+#[derive(Debug)]
+pub struct SiftAggPreaggPredsPassDimsArgs {
+    pub o: *const CSiftF2GranOffer,
+    pub pcx: *mut HostMemCtx,
+    pub preds: *const SiftColPred,
+    pub npred: c_int,
+    pub psets: *mut CSiftPredSet,
+    pub pred_dim: *const c_int,
+    pub cd: *const CSiftPreaggCubeDesc,
+    pub pb: *mut CSiftPreaggPredBind,
+}
 pub unsafe fn sift_agg_preagg_preds_pass_dims(
-    o: *const CSiftF2GranOffer,
-    pcx: *mut HostMemCtx,
-    preds: *const SiftColPred,
-    npred: c_int,
-    psets: *mut CSiftPredSet,
-    pred_dim: *const c_int,
-    cd: *const CSiftPreaggCubeDesc,
-    pb: *mut CSiftPreaggPredBind,
+    SiftAggPreaggPredsPassDimsArgs {
+        o,
+        pcx,
+        preds,
+        npred,
+        psets,
+        pred_dim,
+        cd,
+        pb,
+    }: SiftAggPreaggPredsPassDimsArgs,
 ) -> bool {
     unsafe {
         sift_agg_preagg_preds_pass_or_partial(
@@ -513,24 +559,40 @@ pub unsafe fn sift_agg_preagg_preds_pass_dims(
             npred,
             psets,
             pred_dim,
-            cd,
-            pb,
-            false,
-            ptr::null_mut(),
-            ptr::null_mut(),
+            SiftAggPreaggPredsPassOrPartialArgs {
+                cd,
+                pb,
+                allow_partial: false,
+                month_dim_out: ptr::null_mut(),
+                date_leaf_out: ptr::null_mut(),
+            },
         ) == SIFT_PPASS_FULL
     }
 }
+#[derive(Debug)]
+pub struct SiftAggPreaggPredsUnusableInPartExArgs {
+    pub o: *const CSiftF2GranOffer,
+    pub pcx: *mut HostMemCtx,
+    pub preds: *const SiftColPred,
+    pub npred: c_int,
+    pub psets: *mut CSiftPredSet,
+    pub pred_dim: *const c_int,
+    pub cd: *const CSiftPreaggCubeDesc,
+    pub pb: *mut CSiftPreaggPredBind,
+    pub allow_partial: bool,
+}
 pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
-    o: *const CSiftF2GranOffer,
-    pcx: *mut HostMemCtx,
-    preds: *const SiftColPred,
-    npred: c_int,
-    psets: *mut CSiftPredSet,
-    pred_dim: *const c_int,
-    cd: *const CSiftPreaggCubeDesc,
-    pb: *mut CSiftPreaggPredBind,
-    allow_partial: bool,
+    SiftAggPreaggPredsUnusableInPartExArgs {
+        o,
+        pcx,
+        preds,
+        npred,
+        psets,
+        pred_dim,
+        cd,
+        pb,
+        allow_partial,
+    }: SiftAggPreaggPredsUnusableInPartExArgs,
 ) -> bool {
     unsafe {
         if o.is_null() || pb.is_null() || npred == 0 {
@@ -566,7 +628,18 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
                 } else {
                     *pred_dim.add(k)
                 };
-                classify_pred(o, pcx, p, k, psk, pdim, cd, pbr, &mut hdr, &mut rec)
+                classify_pred(ClassifyPredArgs {
+                    o,
+                    pcx,
+                    p,
+                    k,
+                    ps: psk,
+                    pdim,
+                    cd,
+                    pb: pbr,
+                    hdr: &mut hdr,
+                    rec: &mut rec,
+                })
             };
             if cls != SIFT_PPRED_UNRESOLVED {
                 continue;
@@ -629,20 +702,41 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
         unusable
     }
 }
+#[derive(Debug)]
+pub struct SiftAggPreaggPredsUnusableInPartArgs {
+    pub o: *const CSiftF2GranOffer,
+    pub pcx: *mut HostMemCtx,
+    pub preds: *const SiftColPred,
+    pub npred: c_int,
+    pub psets: *mut CSiftPredSet,
+    pub pred_dim: *const c_int,
+    pub cd: *const CSiftPreaggCubeDesc,
+    pub pb: *mut CSiftPreaggPredBind,
+}
 pub unsafe fn sift_agg_preagg_preds_unusable_in_part(
-    o: *const CSiftF2GranOffer,
-    pcx: *mut HostMemCtx,
-    preds: *const SiftColPred,
-    npred: c_int,
-    psets: *mut CSiftPredSet,
-    pred_dim: *const c_int,
-    cd: *const CSiftPreaggCubeDesc,
-    pb: *mut CSiftPreaggPredBind,
+    SiftAggPreaggPredsUnusableInPartArgs {
+        o,
+        pcx,
+        preds,
+        npred,
+        psets,
+        pred_dim,
+        cd,
+        pb,
+    }: SiftAggPreaggPredsUnusableInPartArgs,
 ) -> bool {
     unsafe {
-        sift_agg_preagg_preds_unusable_in_part_ex(
-            o, pcx, preds, npred, psets, pred_dim, cd, pb, false,
-        )
+        sift_agg_preagg_preds_unusable_in_part_ex(SiftAggPreaggPredsUnusableInPartExArgs {
+            o,
+            pcx,
+            preds,
+            npred,
+            psets,
+            pred_dim,
+            cd,
+            pb,
+            allow_partial: false,
+        })
     }
 }
 pub(crate) struct CellRanges {
@@ -681,7 +775,7 @@ impl CellRanges {
                         | SIFT_COL_CMP_LT
                 )
             {
-                ranges.remaining = (k + 1) as c_int;
+                ranges.remaining = (k + 1) as i32;
                 break;
             }
             let v = unsafe { (*pred.vals).v.i };
@@ -720,16 +814,28 @@ impl CellRanges {
                 .all(|&(d, lo, width)| group.keys[d].wrapping_sub(lo) as u64 <= width)
     }
 }
+pub(crate) struct CellPredsPassInnerArgs {
+    pub(crate) o: *const CSiftF2GranOffer,
+    pub(crate) preds: *const SiftColPred,
+    pub(crate) npred: c_int,
+    pub(crate) cd: *const CSiftPreaggCubeDesc,
+    pub(crate) dicts: *const CSiftKeyDict,
+    pub(crate) grp: *const CSiftPreaggGroupHdr,
+    pub(crate) pred_dim: *const c_int,
+    pub(crate) psets: *mut CSiftPredSet,
+}
 #[inline(always)]
 pub(crate) unsafe fn cell_preds_pass_inner(
-    o: *const CSiftF2GranOffer,
-    preds: *const SiftColPred,
-    npred: c_int,
-    cd: *const CSiftPreaggCubeDesc,
-    dicts: *const CSiftKeyDict,
-    grp: *const CSiftPreaggGroupHdr,
-    pred_dim: *const c_int,
-    psets: *mut CSiftPredSet,
+    CellPredsPassInnerArgs {
+        o,
+        preds,
+        npred,
+        cd,
+        dicts,
+        grp,
+        pred_dim,
+        psets,
+    }: CellPredsPassInnerArgs,
 ) -> bool {
     unsafe {
         if !o.is_null() {

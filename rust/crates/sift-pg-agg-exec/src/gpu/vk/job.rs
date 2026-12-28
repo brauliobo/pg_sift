@@ -403,16 +403,29 @@ fn stage_chunk(
     b.chunks_uploaded += 1;
     true
 }
-fn fill_header(
-    job: &SiftVkJob,
-    p: &Plan,
-    h: &mut [u32],
+struct FillHeaderArgs<'a0, 'a1, 'a2> {
+    job: &'a0 SiftVkJob,
+    p: &'a1 Plan,
+    h: &'a2 mut [u32],
     ng: u32,
     gt: u32,
     dt: u32,
     ops: u32,
     pool: u32,
     dead: u32,
+}
+fn fill_header(
+    FillHeaderArgs {
+        job,
+        p,
+        h,
+        ng,
+        gt,
+        dt,
+        ops,
+        pool,
+        dead,
+    }: FillHeaderArgs<'_, '_, '_>,
 ) {
     h[..SIFT_VK_J_HDR_WORDS as usize].fill(0);
     h[SIFT_VK_J_NGRAN] = ng;
@@ -667,7 +680,17 @@ pub unsafe fn batch_build(
             b.chunks_resident = ng * nc;
         }
         let hdr = core::slice::from_raw_parts_mut(ctl_ptr, SIFT_VK_J_HDR_WORDS as usize);
-        fill_header(job, p, hdr, ng, gt_w, dt_w, op_w, pool_w, dead_w);
+        fill_header(FillHeaderArgs {
+            job,
+            p,
+            h: hdr,
+            ng,
+            gt: gt_w,
+            dt: dt_w,
+            ops: op_w,
+            pool: pool_w,
+            dead: dead_w,
+        });
         b.stage_ms = now_ms() - t0;
         BuildStatus::Ok
     }

@@ -8,7 +8,8 @@ pub(crate) use crate::f2::storage::root::check::prims::{
     sift_f2s3_chk_mcxt_switch, sift_f2s3_chk_part_open_try as sift_f2s3_tail_part_open_desc_try,
 };
 pub use crate::f2::storage::root::tail::stream::{
-    sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_stream_partlist_try,
+    SiftF2s3TailMfStreamPartlistTryArgs, sift_f2s3_tail_mf_relist_try,
+    sift_f2s3_tail_mf_stream_partlist_try,
 };
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
@@ -20,7 +21,7 @@ use sift_f2_wire::tail_pass::relocate::Cursor as TailCursor;
 use sift_f2_wire::tail_plan::{Extent, Part, Span};
 pub const SIFT_TAIL_MOVE_HOLDERS: usize = 32;
 pub use crate::f2::consts::SIFT_TAIL_MOVE_BLOCKS;
-pub const SIFT_TAIL_LIST_PAGES: c_int = (SIFT_TAIL_MOVE_BLOCKS / 64) as c_int;
+pub const SIFT_TAIL_LIST_PAGES: c_int = (SIFT_TAIL_MOVE_BLOCKS / 64) as i32;
 pub use crate::f2::consts::SIFT_TAIL_MAX_PIECES;
 pub const HEADER_ONLY: u32 = u32::MAX - 1;
 pub const TAIL_PART: u32 = 0;
@@ -115,6 +116,7 @@ pub struct CTailResume {
     pub checkpoint: CSiftPartitionEntry,
     pub prepared: u64,
 }
+sift_pg_base::from_zeros!(CTailResume);
 /// C-ABI mirror of `TailList` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -144,6 +146,7 @@ pub struct CTail {
     pub n: c_int,
     pub cap: c_int,
 }
+sift_pg_base::from_zeros!(CTail);
 /// C-ABI mirror of `ScopeChunkExtent` (`src/col/skip/skip.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -263,7 +266,7 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
         *out = CTailRelSnap {
             high_water: m.high_water,
             partdir_level: m.partdir_level,
-            nscopes: m.nscopes as c_int,
+            nscopes: m.nscopes as i32,
             manifest_version: m.manifest_version,
             next_gen: m.next_gen,
             reusable,

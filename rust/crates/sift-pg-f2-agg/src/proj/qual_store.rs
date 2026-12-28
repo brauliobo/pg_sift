@@ -267,7 +267,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
         let kinds: *const c_int = (*store).kinds;
         let scales: *const u8 = (*store).scales;
         for c in 0..ncols.max(0) as usize {
-            if sift_f2_leaf_is_path(s.cast(), c as c_int) {
+            if sift_f2_leaf_is_path(s.cast(), c as i32) {
                 *defs.add(c) = *path_def.add(c);
                 continue;
             }
@@ -490,7 +490,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             if *att_first.add(a) < 0 {
                 continue;
             }
-            let (_, ar) = f2_attr_info(desc, (a - 1) as c_int, &mut *eb);
+            let (_, ar) = f2_attr_info(desc, (a - 1) as i32, &mut *eb);
             let mut ocr = SiftF2AsPgReq::default().i(1, 8).u(0, ar.u32s[0]);
             let _ = sift_f2as_type_oid(&mut ocr, eb);
             let oc = ocr.u32s[1];
@@ -572,19 +572,19 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
                 *nleaves.add(a) = if !paths && *path_first.add(a) >= 0 {
                     1
                 } else {
-                    sift_f2_store_attr_leaves(st, a as c_int)
+                    sift_f2_store_attr_leaves(st, a as i32)
                 };
             }
             let st_kinds: *const c_int = (*store).kinds;
             let st_hints: *const u8 = (*store).hints;
             for c in 0..ncols.max(0) as usize {
                 let cd = (*schema).cols.add(c);
-                *kinds.add(c) = if (c as c_int) < st_ncols {
+                *kinds.add(c) = if (c as i32) < st_ncols {
                     *st_kinds.add(c)
                 } else {
                     sift_f2_def_kind(cd.cast())
                 };
-                *hints.add(c) = if (c as c_int) < st_ncols {
+                *hints.add(c) = if (c as i32) < st_ncols {
                     *st_hints.add(c)
                 } else {
                     sift_f2_def_hint(cd.cast())

@@ -1,6 +1,5 @@
 use crate::shm::agg_join::{HOST, exports};
 use core::ffi::c_void;
-use core::mem;
 use core::ptr;
 use sift_col_api::agg_join::common;
 use sift_col_api::agg_join::dim_guard;
@@ -21,6 +20,7 @@ use sift_pg_agg_plan::plan::join::pg::{
     SVD_PG_EXPR, bms_singleton, list_len, list_nth, p_u64, pc_u64, pg_copy_object, pg_cost_gucs,
     pg_node_tag, pg_var_info,
 };
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct PgExprFactMap {
     hdr: ExprCbHeader,
@@ -128,7 +128,7 @@ fn pre_derive_raises(
                 return Ok(true);
             }
             if dk == SVD_PG_EXPR {
-                let mut it: CSiftAggPgItem = mem::zeroed();
+                let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
                 join_host::ext::tail::pgexpr_item(
                     p1.spec,
                     (&raw const sp.derive[k]).cast_mut().cast(),

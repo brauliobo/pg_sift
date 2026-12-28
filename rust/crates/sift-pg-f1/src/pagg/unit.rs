@@ -30,11 +30,11 @@ use crate::seg::{SiftCPresenceC, SiftColSegmentC};
 use crate::store::eng::sift_col_unit_net_dead;
 use crate::table::col::dict::{SiftColDictC, sift_cdict_view};
 use core::ffi::c_int;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 fn seg_try(
     seg: *mut SiftColSegmentC,
     f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,
@@ -107,7 +107,7 @@ unsafe fn x_cube(
         if v >= (*(*seg).schema).ncols as u64 {
             return Err(corrupt_cube(seg, u));
         }
-        Ok(Some((v as c_int, b.add(used), n - used as u32)))
+        Ok(Some((v as i32, b.add(used), n - used as u32)))
     }
 }
 unsafe fn x_rollup(
@@ -154,7 +154,7 @@ unsafe fn hist_except(
     h: *mut SiftCHistDimC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut x = MaybeUninit::<SiftCHistDimC>::zeroed();
+        let mut x: SiftCHistDimC = FromZeros::new_zeroed();
         let is_root = dim >= SIFT_PAGG_CAL || (*(*(*seg).schema).cols.add(dim as usize)).parent < 0;
         if is_root {
             let Some((_xl, blob, len)) = x_cube(seg, u)? else {
@@ -163,17 +163,26 @@ unsafe fn hist_except(
             if len == 0 {
                 return Ok(false);
             }
-            let found = decode_dim_or_corrupt(seg, u, blob, len, mcxt, dim, need, x.as_mut_ptr())?;
-            return Ok(found > 0 && sift_rs_col_hist_subtract(h, x.as_ptr()));
+            let found = decode_dim_or_corrupt(DecodeDimOrCorruptArgs {
+                seg,
+                u,
+                blob,
+                len,
+                mcxt,
+                dim,
+                need,
+                out: &raw mut x,
+            })?;
+            return Ok(found > 0 && sift_rs_col_hist_subtract(h, &raw const x));
         }
-        let mut r = MaybeUninit::<SiftCRollupC>::zeroed();
+        let mut r: SiftCRollupC = FromZeros::new_zeroed();
         let parent = c_int::from((*(*(*seg).schema).cols.add(dim as usize)).parent);
-        if !x_rollup(seg, u, parent, mcxt, r.as_mut_ptr())? {
+        if !x_rollup(seg, u, parent, mcxt, &raw mut r)? {
             return Ok(false);
         }
         Ok(
-            sift_cpagg_rollup_dim((*seg).schema, r.as_ptr(), dim, mcxt, x.as_mut_ptr())
-                && sift_rs_col_hist_subtract(h, x.as_ptr()),
+            sift_cpagg_rollup_dim((*seg).schema, &raw const r, dim, mcxt, &raw mut x)
+                && sift_rs_col_hist_subtract(h, &raw const x),
         )
     }
 }
@@ -216,22 +225,31 @@ unsafe fn seg_hist(
             return Ok(false);
         }
         if list < 0 {
-            return Ok(decode_dim_or_corrupt(seg, u, blob, len, mcxt, dim, need, out)? > 0);
+            return Ok(decode_dim_or_corrupt(DecodeDimOrCorruptArgs {
+                seg,
+                u,
+                blob,
+                len,
+                mcxt,
+                dim,
+                need,
+                out,
+            })? > 0);
         }
-        let mut r = MaybeUninit::<SiftCRollupC>::zeroed();
-        if !sift_cpagg_rollup_decode((*seg).schema, blob, len, mcxt, r.as_mut_ptr()) {
+        let mut r: SiftCRollupC = FromZeros::new_zeroed();
+        if !sift_cpagg_rollup_decode((*seg).schema, blob, len, mcxt, &raw mut r) {
             return Err(corrupt_cube(seg, u));
         }
         Ok(sift_cpagg_rollup_dim(
             (*seg).schema,
-            r.as_ptr(),
+            &raw const r,
             dim,
             mcxt,
             out,
         ))
     }
 }
-unsafe fn decode_dim_or_corrupt(
+struct DecodeDimOrCorruptArgs {
     seg: *mut SiftColSegmentC,
     u: u32,
     blob: *const u8,
@@ -240,6 +258,18 @@ unsafe fn decode_dim_or_corrupt(
     dim: c_int,
     need: *const SiftCRollupNeedC,
     out: *mut SiftCHistDimC,
+}
+unsafe fn decode_dim_or_corrupt(
+    DecodeDimOrCorruptArgs {
+        seg,
+        u,
+        blob,
+        len,
+        mcxt,
+        dim,
+        need,
+        out,
+    }: DecodeDimOrCorruptArgs,
 ) -> Result<c_int, SiftError> {
     let found = unsafe {
         sift_cpagg_decode_dim(
@@ -281,7 +311,17 @@ unsafe fn super_hist(
             if blob.is_null() {
                 return Ok(false);
             }
-            if decode_dim_or_corrupt(seg, k, blob, len, mcxt, dim, need, out)? > 0 {
+            if decode_dim_or_corrupt(DecodeDimOrCorruptArgs {
+                seg,
+                u: k,
+                blob,
+                len,
+                mcxt,
+                dim,
+                need,
+                out,
+            })? > 0
+            {
                 return Ok(true);
             }
         }
@@ -545,9 +585,9 @@ pub unsafe fn sift_rs_col_unit_rollup(
             return Err(corrupt_cube(seg, u));
         }
         if (*unit).except >= 0 {
-            let mut x = MaybeUninit::<SiftCRollupC>::zeroed();
-            if !(x_rollup(seg, u, list, mcxt, x.as_mut_ptr())?
-                && sift_rs_col_rollup_subtract(r, x.as_ptr()))
+            let mut x: SiftCRollupC = FromZeros::new_zeroed();
+            if !(x_rollup(seg, u, list, mcxt, &raw mut x)?
+                && sift_rs_col_rollup_subtract(r, &raw const x))
             {
                 *out = false;
                 return Ok(());

@@ -6,8 +6,8 @@ use crate::f2::storage::abi::consts::{
 };
 use crate::f2::storage::build::du::res_to_status;
 use crate::f2::storage::build::proj::am::{
-    sift_rs_proj_merge_lineage_ok, sift_rs_proj_merge_part, sift_rs_proj_part_reusable,
-    sift_rs_proj_write_part,
+    SiftRsProjMergeLineageOkArgs, SiftRsProjWritePartArgs, sift_rs_proj_merge_lineage_ok,
+    sift_rs_proj_merge_part, sift_rs_proj_part_reusable, sift_rs_proj_write_part,
 };
 use crate::f2::storage::build::proj_scan::{
     sift_rs_proj_leaves_unique, sift_rs_proj_oid_orderable,
@@ -38,6 +38,7 @@ use sift_f2_derived::{SIFT_PROJ_OVERLAY_DEAD_DENOM, SIFT_PROJ_SORT_DV_OVERLAY_MA
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::zero::FromZeros;
 const INDOPTION_DESC: u16 = 0x0001;
 const INDOPTION_NULLS_FIRST: u16 = 0x0002;
 #[repr(C)]
@@ -181,7 +182,7 @@ unsafe fn derived_proj_spec_inner(
         }
         if reason.is_none()
             && sift_proj_layout_width(spec_ptr.cast(), cols_ptr.cast())
-                > SIFT_PROJ_LAYOUT_MAX as c_int
+                > SIFT_PROJ_LAYOUT_MAX as i32
         {
             reason = Some(
             "The projection is too wide. Use INCLUDE or WITH (include = 'explicit') to select columns."
@@ -227,7 +228,7 @@ pub unsafe extern "C" fn sift_rs_proj_validate(
     unsafe {
         let base = &*base_ptr;
         let cols = sift_proj_columns_of_store(base.rel, base.store.cast());
-        let mut spec = core::mem::zeroed::<CSiftProjSpec>();
+        let mut spec = <CSiftProjSpec as FromZeros>::new_zeroed();
         sift_derived_proj_spec(
             index,
             base_ptr.cast(),
@@ -306,16 +307,16 @@ pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
     unsafe {
         let (p, s) = (&*spec.cast::<ProjBuildSpec>(), &*source);
         pg_result(index, || {
-            sift_rs_proj_write_part(
+            sift_rs_proj_write_part(SiftRsProjWritePartArgs {
                 heap,
                 index,
                 base,
-                (&raw const p.spec).cast(),
-                (&raw const p.layout).cast(),
-                (&raw const s.part).cast(),
-                s.part_id,
+                spec: (&raw const p.spec).cast(),
+                layout: (&raw const p.layout).cast(),
+                part: (&raw const s.part).cast(),
+                part_id: s.part_id,
                 build,
-            )
+            })
         });
     }
 }
@@ -461,16 +462,30 @@ pub fn sift_r3_pa_spool_close(sp: *mut c_void) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 7]).p(0, sp);
     st_fast(2, &mut r);
 }
+#[derive(Debug)]
+pub struct SiftR3PaMergeSetupTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub base_ptr: *const c_void,
+    pub opaque: *const c_void,
+    pub src_ptr: *const c_void,
+    pub prev_ptr: *const c_void,
+    pub ok_out: &'a0 mut bool,
+    pub gens_out: &'a1 mut *mut u64,
+    pub recs_out: &'a2 mut *mut c_void,
+    pub ncarried_out: &'a3 mut c_int,
+    pub nrows_out: &'a4 mut u64,
+}
 pub unsafe fn sift_r3_pa_merge_setup_try(
-    base_ptr: *const c_void,
-    opaque: *const c_void,
-    src_ptr: *const c_void,
-    prev_ptr: *const c_void,
-    ok_out: &mut bool,
-    gens_out: &mut *mut u64,
-    recs_out: &mut *mut c_void,
-    ncarried_out: &mut c_int,
-    nrows_out: &mut u64,
+    SiftR3PaMergeSetupTryArgs {
+        base_ptr,
+        opaque,
+        src_ptr,
+        prev_ptr,
+        ok_out,
+        gens_out,
+        recs_out,
+        ncarried_out,
+        nrows_out,
+    }: SiftR3PaMergeSetupTryArgs<'_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let src = &*src_ptr.cast::<SiftDerivedSourcePart>();
@@ -500,27 +515,27 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
                 src.part_id,
                 &mut part
             )))?;
-            let mut lin = core::mem::zeroed::<CSiftCompactLineageView>();
+            let mut lin = <CSiftCompactLineageView as FromZeros>::new_zeroed();
             let mut lin_ok = false;
             if sift_compact_lineage_read_for_ledger(base.rel, part, prev_ptr, (&raw mut lin)) {
                 let pbs = &*opaque.cast::<ProjBuildSpec>();
                 let _ = crate::guard::run_ffi(ptr::null_mut(), || {
-                    sift_rs_proj_merge_lineage_ok(
-                        true,
-                        prev.n,
-                        src.patched,
-                        false,
-                        src.part.ndead,
-                        src.part.col_delta_nblocks,
-                        (lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0,
-                        lin.hdr.nsources,
-                        lin.hdr.out_nrows,
-                        src.part.nrows,
-                        (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0,
-                        pbs.att_bloom,
-                        lin.hdr.folded_att_bloom,
-                        &mut lin_ok,
-                    )
+                    sift_rs_proj_merge_lineage_ok(SiftRsProjMergeLineageOkArgs {
+                        has_prev: true,
+                        prev_n: prev.n,
+                        patched: src.patched,
+                        has_dv: false,
+                        ndead: src.part.ndead,
+                        cd_nblocks: src.part.col_delta_nblocks,
+                        whole_parts: (lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0,
+                        nsources: lin.hdr.nsources,
+                        out_nrows: lin.hdr.out_nrows,
+                        desc_nrows: src.part.nrows,
+                        delta_folded: (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0,
+                        proj_bloom: pbs.att_bloom,
+                        folded_att_bloom: lin.hdr.folded_att_bloom,
+                        out: &mut lin_ok,
+                    })
                 });
             }
             if !lin_ok {
@@ -536,7 +551,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
                 }
                 let s = &*lin.sources.add(i);
                 let mut pos = sift_derived_lower(prev_ptr.cast(), s.src_gen);
-                let mut r = core::mem::zeroed::<SiftDerivedRecord>();
+                let mut r = <SiftDerivedRecord as FromZeros>::new_zeroed();
                 let mut found = 0;
                 while valid
                     && sift_derived_next_record(prev_ptr.cast(), s.src_gen, &mut pos, &mut r)
@@ -598,7 +613,7 @@ pub unsafe fn sift_r3_pa_merge_emit_try(
 ) -> Result<(), SiftError> {
     unsafe {
         if ncarried == 0 {
-            let mut rec = core::mem::zeroed::<SiftDerivedRecord>();
+            let mut rec = <SiftDerivedRecord as FromZeros>::new_zeroed();
             rec.link.src_gen = (*src_ptr.cast::<SiftDerivedSourcePart>()).part.part_gen;
             sift_derived_append_carried(build, &rec);
         } else {

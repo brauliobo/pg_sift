@@ -31,6 +31,7 @@ use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 pub(crate) const SIFT_TOMB_KEYS_KEY: u64 = 1u64 << 48;
 pub(crate) const SIFT_TOMB_KEYS_TAGATT_SHIFT: u32 = 16;
 #[repr(C)]
@@ -70,7 +71,7 @@ pub(crate) unsafe fn journal_lineage(index: *mut HostRel) -> Result<u64, SiftErr
         return Ok(r.u64s_1);
     }
     let im = unsafe { rel_meta_info(index)? };
-    let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
+    let mut ctx: CErrCtx = FromZeros::new_zeroed();
     unsafe { sift_errctx_push(&mut ctx, im.oid) };
     let read_res = (|| -> Result<CSiftTombKeys, SiftError> {
         let (mut k, _, cov) = unsafe { peek_keys(index)? };
@@ -132,7 +133,7 @@ unsafe fn journal_record(
         Ok(true)
     }
 }
-unsafe fn journal_row(
+struct JournalRowArgs {
     index: *mut HostRel,
     heap: *mut HostRel,
     kind: u16,
@@ -140,7 +141,19 @@ unsafe fn journal_row(
     isnull: bool,
     tagkey: usize,
     tagnull: bool,
-    mut flags: u16,
+    flags: u16,
+}
+unsafe fn journal_row(
+    JournalRowArgs {
+        index,
+        heap,
+        kind,
+        key,
+        isnull,
+        tagkey,
+        tagnull,
+        mut flags,
+    }: JournalRowArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let im = rel_meta_info(index)?;
@@ -577,16 +590,16 @@ pub unsafe extern "C" fn sift_conn_ended_row(
                 tag = rt.u64s_0 as usize;
                 tagnull = rt.b0;
             }
-            journal_row(
+            journal_row(JournalRowArgs {
                 index,
                 heap,
-                SIFT_TOMB_KEYCHG as u16,
+                kind: SIFT_TOMB_KEYCHG as u16,
                 key,
                 isnull,
-                tag,
+                tagkey: tag,
                 tagnull,
-                if hot { SIFT_TOMB_KEY_WITNESS } else { 0 },
-            )
+                flags: if hot { SIFT_TOMB_KEY_WITNESS } else { 0 },
+            })
         });
     }
 }
@@ -611,16 +624,16 @@ pub unsafe extern "C" fn sift_conn_added_row(
                     }
                 }
             }
-            journal_row(
+            journal_row(JournalRowArgs {
                 index,
                 heap,
-                SIFT_TOMB_KEYADD as u16,
-                *values,
-                *isnull,
-                tag,
+                kind: SIFT_TOMB_KEYADD as u16,
+                key: *values,
+                isnull: *isnull,
+                tagkey: tag,
                 tagnull,
-                0,
-            )
+                flags: 0,
+            })
         });
     }
 }

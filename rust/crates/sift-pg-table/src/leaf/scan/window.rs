@@ -1,5 +1,6 @@
 use crate::leaf::scan::*;
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 fn sc_drop_pin(s: &mut ScanStateRs) {
     unsafe {
         if !s.remote_pf.is_null() {
@@ -32,7 +33,7 @@ pub(super) fn sc_restart(s: &mut ScanStateRs) {
     if let Some(c) = s.cursor.as_mut() {
         unsafe {
             sift_source_close(&mut c.source);
-            **c = zeroed();
+            **c = FromZeros::new_zeroed();
         }
     }
     s.span_lo = 0;
@@ -125,7 +126,7 @@ fn sc_next_src(
                         sift_r3_mcxt_switch(old);
                         r?;
                     }
-                    let mut d: CSiftPartDesc = zeroed();
+                    let mut d: CSiftPartDesc = FromZeros::new_zeroed();
                     if !sift_f2_slab_desc_read(
                         s.rel,
                         s.store,
@@ -189,13 +190,13 @@ fn sc_cur_take(
             cd_off: 0,
         }));
     }
-    while (c.frozen as c_int) < v.npartitions
+    while (c.frozen as i32) < v.npartitions
         && c.index == unsafe { (*v.partlists.add(c.frozen as usize)).nparts } as u32
     {
         c.frozen += 1;
         c.index = 0;
     }
-    if (c.frozen as c_int) == v.npartitions {
+    if (c.frozen as i32) == v.npartitions {
         return Ok(None);
     }
     let fz = c.frozen as usize;
@@ -225,7 +226,7 @@ fn sc_list_units(
                 if !s.slabs.is_null() {
                     pg_mcxt_reset(s.slabs);
                 }
-                zeroed()
+                FromZeros::new_zeroed()
             };
             w.nparts = 0;
             w.n = 0;
@@ -251,18 +252,18 @@ fn sc_list_units(
                     work.skipped += 1;
                     continue;
                 }
-                let mut sp: CSiftF2Spans = zeroed();
+                let mut sp: CSiftF2Spans = FromZeros::new_zeroed();
                 let mut n = 0;
-                crate::leaf::scan_prune::pr_spans_try(
-                    s.prune,
-                    s.rel,
-                    s.store,
-                    ptr::from_ref(&part.entry).cast(),
-                    part.tail.has_col_delta,
-                    ptr::from_ref(&part.desc).cast(),
-                    ptr::from_mut(&mut sp).cast(),
-                    &mut n,
-                )?;
+                crate::leaf::scan_prune::pr_spans_try(crate::leaf::scan_prune::PrSpansTryArgs {
+                    p_raw: s.prune,
+                    rel: s.rel,
+                    st: s.store,
+                    e_raw: ptr::from_ref(&part.entry).cast(),
+                    hc: part.tail.has_col_delta,
+                    d_raw: ptr::from_ref(&part.desc).cast(),
+                    sp_raw: ptr::from_mut(&mut sp).cast(),
+                    o: &mut n,
+                })?;
                 if n > 0 {
                     w.parts[w.nparts as usize] = part;
                     w.nparts += 1;

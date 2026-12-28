@@ -144,16 +144,29 @@ pub(crate) unsafe fn sift_scube_distinct(a: *const SiftScopeCubeAccC, d: u32) ->
     }
     n
 }
+pub(crate) struct DimNoteRowCheckedArgs {
+    pub(crate) s: *const SiftScopeShapeC,
+    pub(crate) d_ptr: *mut SiftScopeDimC,
+    pub(crate) dim_idx: u32,
+    pub(crate) r: *const SiftScopeRowsC,
+    pub(crate) row: u32,
+    pub(crate) map: *const SiftScopeDictMapC,
+    pub(crate) valid: *const bool,
+    pub(crate) bin_cut: *const [f64; 2],
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn dim_note_row_checked(
-    s: *const SiftScopeShapeC,
-    d_ptr: *mut SiftScopeDimC,
-    dim_idx: u32,
-    r: *const SiftScopeRowsC,
-    row: u32,
-    map: *const SiftScopeDictMapC,
-    valid: *const bool,
-    bin_cut: *const [f64; 2],
-    err: *mut SiftErrBuf,
+    DimNoteRowCheckedArgs {
+        s,
+        d_ptr,
+        dim_idx,
+        r,
+        row,
+        map,
+        valid,
+        bin_cut,
+        err,
+    }: DimNoteRowCheckedArgs,
 ) -> SiftStatus {
     unsafe {
         let (sr, rr, nk) = (&*s, &*r, u32::from((*d_ptr).nk));
@@ -243,17 +256,17 @@ pub unsafe fn sift_rs_f2a_scube_add_row(
         let shape_ptr = &ar.shape as *const SiftScopeShapeC;
         for i in 0..ndall {
             let d_ptr = dim_at_ptr(a, i);
-            crate::try_status!(dim_note_row_checked(
-                shape_ptr,
+            crate::try_status!(dim_note_row_checked(DimNoteRowCheckedArgs {
+                s: shape_ptr,
                 d_ptr,
-                i,
+                dim_idx: i,
                 r,
                 row,
                 map,
-                valid.as_ptr(),
+                valid: valid.as_ptr(),
                 bin_cut,
-                err,
-            ));
+                err
+            }));
         }
         sift_dset_filter_cube_row(a, r, row);
         ar.row_count += 1;
@@ -415,7 +428,16 @@ pub(crate) unsafe fn read_cube_opt(
     unsafe {
         crate::f2::cube::read_init_opt(|out, ok| {
             crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(
-                m, sec, off, len, need, out, ok, err,
+                crate::f2::cube::cubewire::SiftRsF2aScubeReadExtArgs {
+                    m,
+                    s: sec,
+                    off,
+                    len,
+                    need,
+                    a: out,
+                    ok_out: ok,
+                    err,
+                },
             )
         })
     }
@@ -444,12 +466,14 @@ pub(crate) fn scube_merge_time(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeA
             &mut dst.time_nn,
             &mut dst.time_min_cnt,
             &mut dst.time_max_cnt,
-            true,
-            src.time_min,
-            src.time_max,
-            src.time_nn,
-            src.time_min_cnt,
-            src.time_max_cnt,
+            TimeMergeArgs {
+                shas: true,
+                smin: src.time_min,
+                smax: src.time_max,
+                snn: src.time_nn,
+                smin_c: src.time_min_cnt,
+                smax_c: src.time_max_cnt,
+            },
         );
     }
 }

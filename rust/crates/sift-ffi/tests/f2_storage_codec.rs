@@ -1,9 +1,8 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc, realloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
@@ -498,7 +497,6 @@ fn tier_obj_ttl_and_cube_helpers() {
             sift_tier_obj_build(obj.as_mut_ptr(), &part_src, &mut err),
             0
         );
-        let mut obj = obj.assume_init();
         let mut ocrc = 0u32;
         let mut osha = [0u8; 32];
         sift_tier_obj_digest(&mut obj, &mut ocrc, osha.as_mut_ptr());
@@ -523,7 +521,8 @@ fn tier_obj_ttl_and_cube_helpers() {
         sift_host_free(parsed_ranges.cast());
         sift_tier_obj_free(&mut obj);
 
-        let mut d_exp = MaybeUninit::<SiftPartDescC>::zeroed().assume_init();
+        let mut d_exp =
+            core::mem::MaybeUninit::new(<SiftPartDescC as FromZeros>::new_zeroed()).assume_init();
         d_exp.part_gen = 1;
         d_exp.flags = (1 << 9) | (1 << 7); // ALL_VISIBLE | HAS_TIME0
         d_exp.time_min[0] = 10;
@@ -545,7 +544,9 @@ fn tier_obj_ttl_and_cube_helpers() {
         assert_eq!((*plan).nkeep, 1);
         sift_ttl_plan_free(plan);
 
-        let mut maps = MaybeUninit::<SiftScopeMapMeasuresC>::zeroed().assume_init();
+        let mut maps =
+            core::mem::MaybeUninit::new(<SiftScopeMapMeasuresC as FromZeros>::new_zeroed())
+                .assume_init();
         maps.n = 1;
         maps.entry[0] = SiftScopeMapMeasureC {
             slot: 7,

@@ -115,13 +115,7 @@ fn add_tbm_page(tbm: *mut c_void, pm: &CSiftPageMatch, recheck: bool) -> Result<
         }
     }
     unsafe {
-        bm25a_am_tbm_add_tuples_try(
-            tbm,
-            pm.blk,
-            offs.as_ptr(),
-            n as c_int,
-            pm.recheck || recheck,
-        )
+        bm25a_am_tbm_add_tuples_try(tbm, pm.blk, offs.as_ptr(), n as i32, pm.recheck || recheck)
     }?;
     Ok(n as i64)
 }
@@ -187,11 +181,8 @@ fn am_getbitmap_impl(scan: *mut c_void, tbm: *mut c_void) -> Result<i64, SiftErr
                 }
                 let mut ntids = 0i64;
                 if mode == 1 {
-                    let it = (bm25a_am_iter_begin_try(
-                        st,
-                        queries.as_mut_ptr(),
-                        queries.len() as c_int,
-                    ))?;
+                    let it =
+                        (bm25a_am_iter_begin_try(st, queries.as_mut_ptr(), queries.len() as i32))?;
                     let iter_res: Result<(), SiftError> = (|| {
                         let mut pm = CSiftPageMatch {
                             blk: 0,

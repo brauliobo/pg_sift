@@ -15,7 +15,21 @@ pub(super) const SCOPE_HOST: ScopeHost = ScopeHost {
     sift_f2_scope_fuse_size: crate::f2::scope::store::build_fused_rt::sift_f2_scope_fuse_size,
     sift_rs_f2b_ctree_verify: crate::f2::scope::store::chunk::planes_io::sift_rs_f2b_ctree_verify,
     sift_f2s_fresh_snapshot: crate::f2::scope::store::cur_rt::sift_f2s_fresh_snapshot,
-    sift_f2s_pair_edits: crate::f2::scope::store::cur_rt::sift_f2s_pair_edits,
+    sift_f2s_pair_edits: |rel, ord, m, snap, keys, nkeys, km, out, nout| unsafe {
+        crate::f2::scope::store::cur_rt::sift_f2s_pair_edits(
+            crate::f2::scope::store::cur_rt::SiftF2sPairEditsArgs {
+                rel,
+                ord,
+                m,
+                snap,
+                keys,
+                nkeys,
+                km,
+                out,
+                nout,
+            },
+        )
+    },
     sift_f2s_pairs_unchanged: crate::f2::scope::store::cur_rt::sift_f2s_pairs_unchanged,
     sift_f2s_pairs_unchanged_stamps:
         crate::f2::scope::store::cur_rt::sift_f2s_pairs_unchanged_stamps,
@@ -24,7 +38,45 @@ pub(super) const SCOPE_HOST: ScopeHost = ScopeHost {
         crate::f2::scope::store::io_api::sift_scope_plan_synopsis_read_meta,
     sift_f2s_commit_lineage_cas: crate::f2::scope::store::lineage::api::sift_f2s_commit_lineage_cas,
     sift_f2s_lineage_abort: crate::f2::scope::store::lineage::api::sift_f2s_lineage_abort,
-    sift_f2s_lineage_attach_run: crate::f2::scope::store::lineage::api::sift_f2s_lineage_attach_run,
+    sift_f2s_lineage_attach_run: |rel,
+                                  part_id,
+                                  draft,
+                                  inputs,
+                                  stride,
+                                  nold,
+                                  outputs,
+                                  nnew,
+                                  pure_granule_order,
+                                  dead_dropped,
+                                  aborted_dropped,
+                                  folded_deltas,
+                                  fold_buf,
+                                  prep,
+                                  edit,
+                                  rel_ext,
+                                  nrel| unsafe {
+        crate::f2::scope::store::lineage::api::sift_f2s_lineage_attach_run(
+            crate::f2::scope::store::lineage::api::SiftF2sLineageAttachRunArgs {
+                rel,
+                part_id,
+                draft,
+                inputs,
+                stride,
+                nold,
+                outputs,
+                nnew,
+                pure_granule_order,
+                dead_dropped,
+                aborted_dropped,
+                folded_deltas,
+                fold_buf,
+                prep,
+                edit,
+                rel_ext,
+                nrel,
+            },
+        )
+    },
     sift_f2s_lineage_fold_add: crate::f2::scope::store::lineage::api::sift_f2s_lineage_fold_add,
     sift_f2s_scope_dependents: crate::f2::scope::store::lineage::api::sift_f2s_scope_dependents,
     sift_f2s_unnamed_named: crate::f2::scope::store::unnamed::sift_f2s_unnamed_named,
@@ -40,10 +92,55 @@ pub(super) const SCOPE_HOST: ScopeHost = ScopeHost {
         crate::f2::scope::store::refresh::main_rt::sift_f2_scope_refresh_merged,
     sift_f2_scope_build_member_router_storage:
         crate::f2::scope::store::route_rt::sift_f2_scope_build_member_router_storage,
-    sift_f2_scope_build_router: crate::f2::scope::store::route_rt::sift_f2_scope_build_router,
-    sift_f2_scope_build_router_storage:
-        crate::f2::scope::store::route_rt::sift_f2_scope_build_router_storage,
-    sift_f2_scope_probe_members: crate::f2::scope::store::route_rt::sift_f2_scope_probe_members,
+    sift_f2_scope_build_router: |rel, ord, snap, keys, nkeys, km, span, mcxt| unsafe {
+        crate::f2::scope::store::route_rt::sift_f2_scope_build_router(
+            crate::f2::scope::store::route_rt::SiftF2ScopeBuildRouterArgs {
+                rel,
+                ord,
+                snap,
+                keys,
+                nkeys,
+                km,
+                span,
+                mcxt,
+            },
+        )
+    },
+    sift_f2_scope_build_router_storage: |storage_ptr,
+                                         ord,
+                                         snap,
+                                         keys,
+                                         nkeys,
+                                         km,
+                                         span_ptr,
+                                         mcxt| unsafe {
+        crate::f2::scope::store::route_rt::sift_f2_scope_build_router_storage(
+            crate::f2::scope::store::route_rt::SiftF2ScopeBuildRouterStorageArgs {
+                storage_ptr,
+                ord,
+                snap,
+                keys,
+                nkeys,
+                km,
+                span_ptr,
+                mcxt,
+            },
+        )
+    },
+    sift_f2_scope_probe_members: |storage_ptr, ord, snap, keys, nkeys, members, nmembers, keep| unsafe {
+        crate::f2::scope::store::route_rt::sift_f2_scope_probe_members(
+            crate::f2::scope::store::route_rt::SiftF2ScopeProbeMembersArgs {
+                storage_ptr,
+                ord,
+                snap,
+                keys,
+                nkeys,
+                members,
+                nmembers,
+                keep,
+            },
+        )
+    },
     sift_f2s_release_made_quiet: crate::f2::scope::store::scan_storage::sift_f2s_release_made_quiet,
     sift_f2_scope_layout_storage:
         crate::f2::scope::store::scope_open_rt::sift_f2_scope_layout_storage,

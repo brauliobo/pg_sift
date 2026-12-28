@@ -59,7 +59,7 @@ pub unsafe fn sift_rs_pend_probe_step(
                 count: n,
             } => {
                 pair.copy_from_slice(&found);
-                *count = n as c_int;
+                *count = n as i32;
                 PROBE_FOUND
             }
             Step::Load { blk: b, held: h } => {

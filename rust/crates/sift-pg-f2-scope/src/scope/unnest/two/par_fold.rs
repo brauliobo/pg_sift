@@ -14,6 +14,7 @@ use sift_f2_agg::unnest::parallel_streams::{hash_words_key, two_stream_mix64, wo
 use sift_pg_base::abi::sift_types::CAggAcc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
 pub(crate) const STREAM_PAR_OVERFLOW: u32 = u32::MAX;
@@ -183,8 +184,8 @@ impl ParBatch {
             arg_valid.push([0u64; SIFT_VEC_WORDS]);
         }
         let rows: Vec<u16> = (0..SIFT_VEC_LEN as u16).collect();
-        let keyvec = [unsafe { core::mem::zeroed() }; SIFT_AGG_MAX_KEYS];
-        let argvec = [unsafe { core::mem::zeroed() }; STREAM_MAX_AGGS];
+        let keyvec = [FromZeros::new_zeroed(); SIFT_AGG_MAX_KEYS];
+        let argvec = [FromZeros::new_zeroed(); STREAM_MAX_AGGS];
         let mut b = Box::new(Self {
             key_data,
             key_valid,
@@ -324,6 +325,7 @@ pub(crate) struct StreamParState {
 unsafe impl Sync for StreamParState {}
 unsafe impl Send for StreamParState {}
 pub(crate) use crate::f2::scope::unnest::two_plan::helpers::{
+    PgTwoParCallSerialArgs, PgTwoParEmitResultArgs, PgTwoParEvalFiltersArgs,
     pg_two_par_call_serial, pg_two_par_clone_outer_plan, pg_two_par_emit_result,
     pg_two_par_eval_filters, pg_two_par_finalize, pg_two_par_fold_partials, pg_two_par_pool_start,
     two_par_plan_info,

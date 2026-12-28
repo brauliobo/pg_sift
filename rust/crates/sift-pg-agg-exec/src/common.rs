@@ -160,7 +160,7 @@ pub fn pg_bms_count(bms: *const sift_abi::PgBitmapset) -> Result<c_int, SiftErro
     if bms.is_null() {
         return Ok(0);
     }
-    Ok(PgAstBridge.bms_num_members(bms as usize as u64)? as c_int)
+    Ok(PgAstBridge.bms_num_members(bms as usize as u64)? as i32)
 }
 #[inline]
 pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: c_int) -> Result<c_int, SiftError> {
@@ -172,7 +172,7 @@ pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: c_int) -> Result<c_i
         bms as usize as u64,
         prev as i64 as u64,
         0,
-    )? as i64 as c_int)
+    )? as i64 as i32)
 }
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::server::sift_host_mcxt_register_cb;

@@ -52,7 +52,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
         let mut root = ptr::null_mut();
         status_ok(sift_rs_r3_seg_rank_cursor(
             p,
-            s as c_int,
+            s as i32,
             &raw mut rs.cs,
             ic,
             mcxt,
@@ -89,7 +89,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
                 .enumerate()
             {
                 let lf0 = *ph.leaf as usize;
-                if (*p.leaves.add(lf0)).optional == i as c_int {
+                if (*p.leaves.add(lf0)).optional == i as i32 {
                     rs.phrase_score[i] =
                         seg_cursor_rs(p, s, ph.node, &raw mut cs2, ic2_p, mcxt, err)?;
                 }
@@ -164,7 +164,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
                 status_ok(eval_leaf_ub_weight(
                     p,
                     l,
-                    s as c_int,
+                    s as i32,
                     t.w,
                     &raw mut t.ubw,
                     err,
@@ -204,7 +204,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
                         let root_n = &*p.root;
                         for c in 0..(root_n.nchild as usize) {
                             let ch = &*(*root_n.child.add(c));
-                            if ch.kind == EN_LEAF && ch.leaf == i as c_int {
+                            if ch.kind == EN_LEAF && ch.leaf == i as i32 {
                                 req_min = req_min.min(lsbs);
                             }
                         }
@@ -245,7 +245,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
                 let addr = (*kid_ptr.add(k)) as usize;
                 let idx = lcs.partition_point(|&(a, _)| a <= addr);
                 if idx > 0 && lcs[idx - 1].0 == addr {
-                    rs.kidleaf[k] = lcs[idx - 1].1 as c_int;
+                    rs.kidleaf[k] = lcs[idx - 1].1 as i32;
                 }
             }
             rs.leaf_kid = vec![false; nl];

@@ -494,7 +494,6 @@ pub trait JoinHost {
 
     fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error>;
 
-    #[allow(clippy::too_many_arguments)]
     fn ext(
         &self,
         op: u32,

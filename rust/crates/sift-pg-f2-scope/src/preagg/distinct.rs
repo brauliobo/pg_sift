@@ -43,7 +43,7 @@ pub struct SiftPreaggSetWriter {
     pub fixed: bool,
 }
 impl SiftPreaggSetWriter {
-    pub(super) fn zeroed() -> Self {
+    pub(super) fn zero() -> Self {
         Self {
             dist: ptr::null_mut(),
             r: SiftPreaggDistRef::default(),
@@ -76,6 +76,7 @@ pub struct SiftPreaggDistIter {
     pub fixed: bool,
     pub bad: bool,
 }
+sift_pg_base::from_zeros!(SiftPreaggDistIter);
 #[inline]
 pub const fn fmix64(mut k: u64) -> u64 {
     k ^= k >> 33;
@@ -331,7 +332,7 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_next(
     }
 }
 impl SiftPreaggDistIter {
-    pub(super) fn zeroed() -> Self {
+    pub(super) fn zero() -> Self {
         Self {
             span: SiftSpan {
                 ptr: ptr::null(),
@@ -356,7 +357,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_unpack(
     cap: u32,
 ) -> u32 {
     unsafe {
-        let mut it = SiftPreaggDistIter::zeroed();
+        let mut it = SiftPreaggDistIter::zero();
         if !sift_preagg_dist_iter_init(&mut it, ref_ptr, bytes) {
             return u32::MAX;
         }

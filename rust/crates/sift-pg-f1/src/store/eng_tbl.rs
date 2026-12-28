@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_f1_card_leaf(relid: u32, col: c_int) -> c_int {
         let mut la = pg_leaf!(StoreCatalog; n0: 17, p0: idx, i0: i64::from(col));
         let st = unsafe { la.call(eb) };
         if st.is_ok() {
-            leaf = la.i1 as c_int;
+            leaf = la.i1 as i32;
         }
         st
     });
@@ -452,7 +452,6 @@ pub unsafe extern "C" fn sift_rs_f1_pg_cb(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_rs_f1_tbl_cost_cb(
     id: u32,
     a: f64,

@@ -200,7 +200,7 @@ pub(crate) fn layout_build_rs(
         let (store, scale) =
             crate::dml::datum_io::att_store_rs(ai.attr, base_oid, ai.byval != 0, ai.length as i16);
         let ty = sift_col_type_of_oid(base_oid);
-        unsafe { *leaf.add(a) = n as c_int };
+        unsafe { *leaf.add(a) = n as i32 };
         defs[n] = CSiftColDefRaw {
             id: n as i16,
             parent: -1,
@@ -223,14 +223,14 @@ pub(crate) fn layout_build_rs(
     if !shred.is_null() {
         for a in 1..=natts {
             let k = unsafe { shred_leaf_count(&*(shred.cast()), a) };
-            unsafe { *first.add(a) = n as c_int };
+            unsafe { *first.add(a) = n as i32 };
             for i in 0..k {
                 let d = &mut defs[n + i];
                 unsafe {
                     sift_col_shred_leaf(
                         shred.cast(),
-                        a as c_int,
-                        i as c_int,
+                        a as i32,
+                        i as i32,
                         (d as *mut CSiftColDefRaw).cast(),
                     )
                 };
@@ -246,7 +246,7 @@ pub(crate) fn layout_build_rs(
             n += k;
         }
     }
-    let exc = n as c_int;
+    let exc = n as i32;
     defs[n] = CSiftColDefRaw {
         id: n as i16,
         parent: -1,
@@ -286,7 +286,7 @@ pub(crate) fn layout_build_rs(
         crate::table::f2::pg::schema_create(cxt.cast(), defs.as_mut_ptr().cast(), n as i32)?;
     unsafe {
         wr_at(l, 0, schema);
-        wr_at(l, 8, natts as c_int);
+        wr_at(l, 8, natts as i32);
         wr_at(l, 16, leaf);
         wr_at(l, 24, exc);
         wr_at(l, 32, shred);
@@ -311,7 +311,7 @@ pub(crate) fn layout_policy_rs(
             let def = cols_p.add(i * col_off::DEF_SIZE);
             let path_p: *const c_char = rd_at(def, col_off::DEF_PATH);
             let attno: i16 = rd_at(def, col_off::DEF_ATTNO);
-            let nm = if i as c_int == exc {
+            let nm = if i as i32 == exc {
                 c"exceptions".as_ptr()
             } else if !path_p.is_null() && *path_p != 0 {
                 path_p
@@ -327,7 +327,7 @@ pub(crate) fn layout_policy_rs(
         let err = sift_cc_policy_for_columns(
             spec,
             names.as_ptr(),
-            ncols as c_int,
+            ncols as i32,
             pol.cast(),
             ptr::null_mut(),
         );

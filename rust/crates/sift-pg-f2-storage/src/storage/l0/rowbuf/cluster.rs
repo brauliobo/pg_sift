@@ -49,7 +49,7 @@ pub(super) struct ClusterPlan<'a> {
 }
 #[inline]
 fn cmp_val(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> c_int {
-    unsafe { sift_rowbuf_cmp_val(core::ptr::from_ref(rb).cast(), c as c_int, r1, r2) }
+    unsafe { sift_rowbuf_cmp_val(core::ptr::from_ref(rb).cast(), c as i32, r1, r2) }
 }
 #[inline]
 fn same_cell(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> bool {
@@ -222,7 +222,7 @@ pub(super) fn order_rows(p: &ClusterPlan<'_>, perm: &mut [c_int], limit: usize) 
     let (mut lo, mut g) = (0, 0usize);
     while lo < limit {
         let mut hi = lo + 1;
-        while hi < limit && same_group(p.rb, p.spec, lo as c_int, hi as c_int) {
+        while hi < limit && same_group(p.rb, p.spec, lo as i32, hi as i32) {
             hi += 1;
         }
         if hi - lo >= 2 {
@@ -245,12 +245,12 @@ fn cell_hash(rb: &CRowBuf, c: usize, r: usize) -> u64 {
             return 0x9E37_79B9_7F4A_7C15u64;
         }
         let kind = *rb.kinds.add(c);
-        if kind == SIFT_CELL_INT as c_int {
+        if kind == SIFT_CELL_INT as i32 {
             let v = *(*rb.i.add(c)).add(r);
             let seed = (v >> 32) as u64;
             return sift_host_hash_u32_ext(v as u32, seed) | 1;
         }
-        if kind == SIFT_CELL_F8 as c_int {
+        if kind == SIFT_CELL_F8 as i32 {
             let v = (*(*rb.f.add(c)).add(r)).to_bits();
             return sift_host_hash_u32_ext(v as u32, v >> 32) | 1;
         }
@@ -333,7 +333,7 @@ pub(super) fn low_cardinality_cols(
 #[inline]
 fn cell_rank_key(rb: &CRowBuf, c: usize, r: usize) -> i64 {
     unsafe {
-        if *rb.kinds.add(c) == SIFT_CELL_INT as c_int {
+        if *rb.kinds.add(c) == SIFT_CELL_INT as i32 {
             *(*rb.i.add(c)).add(r)
         } else {
             col_f8_key(*(*rb.f.add(c)).add(r))
@@ -408,7 +408,7 @@ pub(super) fn curve_cols(
             }
             let first = spec.time_col > 0 && c == (spec.time_col - 1) as usize;
             let kind = unsafe { *rb.kinds.add(c) };
-            if (kind != SIFT_CELL_INT as c_int && kind != SIFT_CELL_F8 as c_int)
+            if (kind != SIFT_CELL_INT as i32 && kind != SIFT_CELL_F8 as i32)
                 || !clusterable(rb, spec, c)
                 || first != (pass == 0)
             {
@@ -477,8 +477,8 @@ pub(super) fn morton_cols(
                 *rb.kinds.add(c)
             };
             let rk = *rb.kinds.add(c);
-            if (ok != SIFT_CELL_INT as c_int && ok != SIFT_CELL_F8 as c_int)
-                || (rk != SIFT_CELL_INT as c_int && rk != SIFT_CELL_F8 as c_int)
+            if (ok != SIFT_CELL_INT as i32 && ok != SIFT_CELL_F8 as i32)
+                || (rk != SIFT_CELL_INT as i32 && rk != SIFT_CELL_F8 as i32)
                 || !clusterable(rb, spec, c)
             {
                 continue;
@@ -636,7 +636,7 @@ pub(super) fn measure_cols(
             let st = sift_r3_rb_chunk_put_tids_try(
                 &mut s,
                 tid.as_ptr(),
-                n as c_int,
+                n as i32,
                 &mut rf,
                 &opt,
                 &mut eb,
@@ -655,9 +655,9 @@ pub(super) fn measure_cols(
                         None => off + i,
                     };
                     isnull[i] = *(*rb.isnull.add(c)).add(r);
-                    if kind == SIFT_CELL_INT as c_int {
+                    if kind == SIFT_CELL_INT as i32 {
                         iv[i] = *(*rb.i.add(c)).add(r);
-                    } else if kind == SIFT_CELL_F8 as c_int {
+                    } else if kind == SIFT_CELL_F8 as i32 {
                         fv[i] = *(*rb.f.add(c)).add(r);
                     } else {
                         sv[i] = *(*rb.s.add(c)).add(r);
@@ -698,7 +698,7 @@ pub(super) fn measure_cols(
                     _tail: [0; 15],
                 };
                 let mut cref = CChunkRef::default();
-                chunk_put_impl(&mut s, &col, n as c_int, &mut cref, &opt)?;
+                chunk_put_impl(&mut s, &col, n as i32, &mut cref, &opt)?;
             }
             Ok(s.len as u64)
         })();
@@ -709,7 +709,7 @@ pub(super) fn measure_cols(
 pub(super) fn group_stats(rb: &CRowBuf, spec: &CPartSpec) -> (usize, usize, usize, usize) {
     let (mut groups, mut run_lo, mut best_lo, mut best_hi) = (1usize, 0usize, 0usize, 1usize);
     for r in 1..rb.n as usize {
-        if !same_group(rb, spec, (r - 1) as c_int, r as c_int) {
+        if !same_group(rb, spec, (r - 1) as i32, r as i32) {
             if r - run_lo > best_hi - best_lo {
                 best_lo = run_lo;
                 best_hi = r;

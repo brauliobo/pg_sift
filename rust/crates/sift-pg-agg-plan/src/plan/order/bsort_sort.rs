@@ -1,6 +1,7 @@
 use super::bsort::{
-    BsEntry, CSiftBlockSort, SIFT_PAR_MAX_THREADS, SiftBsRawCmp, bsort_alloc_in_cx,
-    bsort_compare_rows, bsort_fits, sift_apc_bsort_par_run, sift_apc_bsort_pfree,
+    BsEntry, BsortCompareRowsArgs, CSiftBlockSort, SIFT_PAR_MAX_THREADS, SiftBsRawCmp,
+    bsort_alloc_in_cx, bsort_compare_rows, bsort_fits, sift_apc_bsort_par_run,
+    sift_apc_bsort_pfree,
 };
 use crate::c::sift_host_check_interrupts;
 use crate::hooks::check_status;
@@ -56,16 +57,17 @@ impl BsOrder {
         unsafe {
             if !self.s.is_null() {
                 let sr = &mut *self.s;
-                let c = bsort_compare_rows(
-                    sr,
-                    sr.arena.add(a.off as usize),
-                    a.len_flags,
-                    a.k0,
-                    sr.arena.add(b.off as usize),
-                    b.len_flags,
-                    b.k0,
-                    self.err,
-                )?;
+                let arena = sr.arena;
+                let c = bsort_compare_rows(BsortCompareRowsArgs {
+                    s: sr,
+                    a: arena.add(a.off as usize),
+                    alen_flags: a.len_flags,
+                    ak0: a.k0,
+                    b: arena.add(b.off as usize),
+                    blen_flags: b.len_flags,
+                    bk0: b.k0,
+                    err: self.err,
+                })?;
                 sr.stats.run_comparisons += 1;
                 if c != 0 {
                     return Ok(c);
@@ -167,10 +169,10 @@ pub unsafe fn bsort_sort_in_memory(
             if nt > 1 {
                 let max_t = s.nrows / BSORT_PAR_CHUNK;
                 if (nt as u64) > max_t {
-                    nt = max_t as c_int;
+                    nt = max_t as i32;
                 }
                 if (nt as usize) > SIFT_PAR_MAX_THREADS {
-                    nt = SIFT_PAR_MAX_THREADS as c_int;
+                    nt = SIFT_PAR_MAX_THREADS as i32;
                 }
             }
             let tmp_bytes = (s.nrows as usize).saturating_mul(size_of::<BsEntry>());

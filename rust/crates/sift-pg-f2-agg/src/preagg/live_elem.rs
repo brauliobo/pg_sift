@@ -54,12 +54,12 @@ struct MatchGroupCtx {
     matched: bool,
 }
 use crate::leaf::index_access::{
-    LiveFacts, sift_r3_pg_live_elem_enum_add, sift_r3_pg_live_elem_finish_facts,
-    sift_r3_pg_live_elem_is_group_replace, sift_r3_pg_live_elem_meas_add_f8,
-    sift_r3_pg_live_elem_meas_add_i64, sift_r3_pg_live_elem_pag_cell_size,
-    sift_r3_pg_live_elem_part_ncols, sift_r3_pg_live_elem_point_int,
-    sift_r3_pg_live_elem_point_str, sift_r3_pg_live_elem_walk_group,
-    sift_r3_pg_live_elem_walk_row_patches,
+    LiveFacts, SiftR3PgLiveElemMeasAddI64Args, sift_r3_pg_live_elem_enum_add,
+    sift_r3_pg_live_elem_finish_facts, sift_r3_pg_live_elem_is_group_replace,
+    sift_r3_pg_live_elem_meas_add_f8, sift_r3_pg_live_elem_meas_add_i64,
+    sift_r3_pg_live_elem_pag_cell_size, sift_r3_pg_live_elem_part_ncols,
+    sift_r3_pg_live_elem_point_int, sift_r3_pg_live_elem_point_str,
+    sift_r3_pg_live_elem_walk_group, sift_r3_pg_live_elem_walk_row_patches,
 };
 fn elem_cube_parent(o: &CSiftF2GranOffer, cd: &CSiftPreaggCubeDesc) -> c_int {
     unsafe {
@@ -300,16 +300,29 @@ fn find_or_add_group(
         (grp, idx)
     }
 }
+pub(crate) struct SiftR3RsPreaggElemLiveReplayRowArgs<'a0, 'a1> {
+    pub(crate) o: *const CSiftF2GranOffer,
+    pub(crate) v: *const c_void,
+    pub(crate) cd_ptr: *const CSiftPreaggCubeDesc,
+    pub(crate) dicts: *const CSiftKeyDict,
+    pub(crate) gran_ptr: *mut CSiftPreaggGranPrefix,
+    pub(crate) cell_cap: &'a0 mut u32,
+    pub(crate) row: u16,
+    pub(crate) out: &'a1 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
-    o: *const CSiftF2GranOffer,
-    v: *const c_void,
-    cd_ptr: *const CSiftPreaggCubeDesc,
-    dicts: *const CSiftKeyDict,
-    gran_ptr: *mut CSiftPreaggGranPrefix,
-    cell_cap: &mut u32,
-    row: u16,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
+    SiftR3RsPreaggElemLiveReplayRowArgs {
+        o,
+        v,
+        cd_ptr,
+        dicts,
+        gran_ptr,
+        cell_cap,
+        row,
+        out,
+        err,
+    }: SiftR3RsPreaggElemLiveReplayRowArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let _res: bool = (|| -> bool {
@@ -348,7 +361,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
             };
             let is_elem_leaf = |leaf: usize| -> bool {
                 if let Some(sch) = sch_opt
-                    && (leaf as c_int) < sch.ncols
+                    && (leaf as i32) < sch.ncols
                 {
                     return i32::from((*sch.cols.add(leaf)).parent) == target_parent;
                 }
@@ -393,7 +406,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                             len: 0,
                             isnull: true,
                         };
-                        sift_r3_pg_live_elem_point_str(v, leaf as c_int, row, &mut sc, err);
+                        sift_r3_pg_live_elem_point_str(v, leaf as i32, row, &mut sc, err);
                         return_on_error!(err, false);
                         isnull = sc.isnull;
                         if !isnull {
@@ -414,7 +427,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                     {
                         sift_r3_pg_live_elem_point_int(
                             v,
-                            leaf as c_int,
+                            leaf as i32,
                             row,
                             &mut val,
                             &mut isnull,
@@ -460,7 +473,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                             len: 0,
                             isnull: true,
                         };
-                        sift_r3_pg_live_elem_point_str(v, leaf as c_int, row, &mut sc, err);
+                        sift_r3_pg_live_elem_point_str(v, leaf as i32, row, &mut sc, err);
                         return_on_error!(err, false);
                         if !sc.isnull {
                             ep = sc.p;
@@ -503,7 +516,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                         sift_r3_pg_live_elem_meas_add_f8(
                             cd_ptr,
                             grp,
-                            m as c_int,
+                            m as i32,
                             lf.f[e],
                             mk == SIFT_PMEAS_F4,
                             eslot,
@@ -525,16 +538,16 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                         } else {
                             0
                         };
-                        sift_r3_pg_live_elem_meas_add_i64(
-                            cd_ptr,
+                        sift_r3_pg_live_elem_meas_add_i64(SiftR3PgLiveElemMeasAddI64Args {
+                            cd: cd_ptr,
                             grp,
-                            m as c_int,
-                            lf.i[e],
-                            mk == SIFT_PMEAS_NUM64,
+                            m: m as i32,
+                            iv: lf.i[e],
+                            is_num64: mk == SIFT_PMEAS_NUM64,
                             scale,
                             eslot,
-                            facts.as_deref_mut(),
-                        );
+                            facts: facts.as_deref_mut(),
+                        });
                     } else {
                         return false;
                     }

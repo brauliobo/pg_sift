@@ -141,16 +141,30 @@ pub fn sift_rs_wmemo_check(name: &[u8], lim: u64) -> bool {
         .get(&h)
         .is_some_and(|e| e.name.as_ref() == key && e.memo.nterms > lim)
 }
+#[derive(Debug)]
+pub struct SiftRsWmemoStoreArgs {
+    pub name: *const u8,
+    pub len: usize,
+    pub df_blend: f64,
+    pub all_mb: *const u8,
+    pub nsegs: usize,
+    pub nterms: u64,
+    pub limit_bytes: usize,
+    pub tick: u64,
+    pub stress: bool,
+}
 pub unsafe fn sift_rs_wmemo_store(
-    name: *const u8,
-    len: usize,
-    df_blend: f64,
-    all_mb: *const u8,
-    nsegs: usize,
-    nterms: u64,
-    limit_bytes: usize,
-    tick: u64,
-    stress: bool,
+    SiftRsWmemoStoreArgs {
+        name,
+        len,
+        df_blend,
+        all_mb,
+        nsegs,
+        nterms,
+        limit_bytes,
+        tick,
+        stress,
+    }: SiftRsWmemoStoreArgs,
 ) {
     let (key, mb) = unsafe {
         (

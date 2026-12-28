@@ -90,6 +90,7 @@ pub struct CSiftPageMatch {
     pub attr_sure: [u64; SIFT_OFFMASK_WORDS],
     pub recheck: bool,
 }
+crate::from_zeros!(CSiftPageMatch);
 
 #[cfg(feature = "host-embed")]
 pub type CBuffer = *mut c_void;
@@ -306,3 +307,7 @@ pub struct CSiftIndexStats {
     pub rows: i64,
     pub dead_rows: i64,
 }
+
+crate::from_zeros!(CColView);
+
+crate::from_zeros!(SiftSegEntry);

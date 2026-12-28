@@ -21,13 +21,14 @@ use crate::f2::storage::compact::corr_row::sift_corr_row_attach_draft;
 use crate::f2::storage::compact::epoch::sift_epoch_part_flag;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid::emit::{
-    sift_rs_hyb_emit_assemble_meta, sift_rs_hyb_emit_aux_secs,
+    SiftRsHybEmitAssembleMetaArgs, SiftRsHybEmitAuxSecsArgs, sift_rs_hyb_emit_assemble_meta,
+    sift_rs_hyb_emit_aux_secs,
 };
 use crate::f2::storage::compact::hybrid::exec::{
     sift_hybrid_build_dicts_section, sift_hybrid_tid_hash_single_pass,
 };
 use crate::f2::storage::compact::hybrid::ops::{
-    sift_rs_hyb_choose_splits, sift_rs_hyb_emit_dir_layout,
+    SiftRsHybEmitDirLayoutArgs, sift_rs_hyb_choose_splits, sift_rs_hyb_emit_dir_layout,
 };
 use crate::f2::storage::compact::hybrid::splice::sift_hybrid_splice_preagg;
 pub use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
@@ -45,12 +46,12 @@ use crate::storage::compact::runner::pg_try::{
 };
 use crate::storage::compact::runner::plan_api::sift_hybrid_lookup_splice;
 use crate::storage::compact::runner::xform_lineage_api::{
-    sift_compact_granule_state_build_hybrid, sift_compact_lineage_build_hybrid,
-    sift_transform_draft_capture_hybrid,
+    SiftTransformDraftCaptureHybridArgs, sift_compact_granule_state_build_hybrid,
+    sift_compact_lineage_build_hybrid, sift_transform_draft_capture_hybrid,
 };
 use crate::storage::compact::runner::xform_log_api::sift_transform_encode_inline;
 use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{
     SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD, SIFT_PART_EXT_PREAGG, SIFT_PART_EXT_TID_HASH,
@@ -59,6 +60,7 @@ use sift_abi::format::{
 use sift_f2_wire::transform_log::SIFT_XFORM_F_COL_LINEAGE;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sift_part_add_tstride_section(
     secs: *mut CCrcSecInput,
@@ -117,48 +119,48 @@ unsafe fn emit_subpart(
         let (mut gtotal, mut nrows, mut pmin_u, mut pmax_u) = (0u64, 0u64, 0u64, 0u64);
         let (mut unfrozen, mut all_concat) = (false, false);
         pg_rs_call(h.rel, |e| {
-            sift_rs_hyb_emit_dir_layout(
+            sift_rs_hyb_emit_dir_layout(SiftRsHybEmitDirLayoutArgs {
                 grans,
                 ng,
-                in_ng,
-                h.ngens,
-                dir,
-                tix.cast(),
-                tid_end,
-                &mut gtotal,
-                &mut nrows,
-                &mut pmin_u,
-                &mut pmax_u,
-                &mut unfrozen,
-                &mut all_concat,
-                e,
-            )
+                in_ngranules: in_ng,
+                ngens: h.ngens,
+                dir_out: dir,
+                tix_out: tix.cast(),
+                tid_end_out: tid_end,
+                gtotal_out: &mut gtotal,
+                nrows_out: &mut nrows,
+                pmin_out: &mut pmin_u,
+                pmax_out: &mut pmax_u,
+                unfrozen_out: &mut unfrozen,
+                all_concat_out: &mut all_concat,
+                err: e,
+            })
         });
         pg_free(in_ng);
         let mut zones = ptr::null_mut();
         let mut tstride_off = ptr::null_mut();
-        let mut excs: CPartBuf = zeroed();
-        let mut rz: CPartBuf = zeroed();
-        let mut tstrides: CPartBuf = zeroed();
-        let mut vers: CPartBuf = zeroed();
-        let mut pointsec: CPartBuf = zeroed();
+        let mut excs: CPartBuf = FromZeros::new_zeroed();
+        let mut rz: CPartBuf = FromZeros::new_zeroed();
+        let mut tstrides: CPartBuf = FromZeros::new_zeroed();
+        let mut vers: CPartBuf = FromZeros::new_zeroed();
+        let mut pointsec: CPartBuf = FromZeros::new_zeroed();
         pg_result(h.rel, || {
-            sift_rs_hyb_emit_assemble_meta(
-                h.in_parts,
-                h.ngens,
+            sift_rs_hyb_emit_assemble_meta(SiftRsHybEmitAssembleMetaArgs {
+                in_parts: h.in_parts,
+                ngens: h.ngens,
                 grans,
                 ng,
-                nc,
-                h.has_tstride,
-                &mut zones,
-                &mut excs,
-                &mut rz,
-                &mut tstride_off,
-                &mut tstrides,
-                &mut vers,
-            )
+                ncols: nc,
+                has_tstride: h.has_tstride,
+                zones_out: &mut zones,
+                excs_buf: &mut excs,
+                rz_buf: &mut rz,
+                tstride_off_out: &mut tstride_off,
+                tstrides_buf: &mut tstrides,
+                vers_buf: &mut vers,
+            })
         });
-        let mut secs: [CCrcSecInput; 30] = zeroed();
+        let mut secs: [CCrcSecInput; 30] = FromZeros::new_zeroed();
         let mut nsec: c_int = 0;
         let dom_part = (*h.in_parts.add(h.dp.dominant as usize))
             .part
@@ -354,32 +356,32 @@ unsafe fn emit_subpart(
         let km_bytes = h.km_spec_key_bytes;
         let fixed_inline = part_inline_sec_bytes(&secs[..nsec as usize]);
         pg_result(h.rel, || {
-            sift_rs_hyb_emit_aux_secs(
-                h.in_parts,
-                h.ngens,
-                h.dp.dominant,
+            sift_rs_hyb_emit_aux_secs(SiftRsHybEmitAuxSecsArgs {
+                in_parts: h.in_parts,
+                ngens: h.ngens,
+                dominant: h.dp.dominant,
                 grans,
                 ng,
                 nrows,
-                nc as u16,
-                (&raw const h.km_spec_ncols).cast(),
-                km_ncols,
-                km_bytes,
-                h.dp.dicts.cast(),
-                h.dp.code_map.cast(),
-                h.dp.map_n,
-                sp.skip_decl,
-                sift_f2d_limit_skip_off_max(),
-                gtotal + dictsec.len,
+                ncols: nc as u16,
+                km_spec: (&raw const h.km_spec_ncols).cast(),
+                nkey_cols: km_ncols,
+                key_bytes: km_bytes,
+                dicts: h.dp.dicts.cast(),
+                code_maps: h.dp.code_map.cast(),
+                map_ns: h.dp.map_n,
+                skip_decl: sp.skip_decl,
+                off_max: sift_f2d_limit_skip_off_max(),
+                gtotal_plus_dict: gtotal + dictsec.len,
                 fixed_inline,
-                !h.fold.is_null(),
+                has_fold: !h.fold.is_null(),
                 all_concat,
-                secs.as_mut_ptr(),
-                &mut nsec,
-                &mut ext_flags,
-                &mut sk_st,
-                &mut sk_bad,
-            )
+                secs: secs.as_mut_ptr(),
+                nsec_inout: &mut nsec,
+                ext_flags_inout: &mut ext_flags,
+                skip_status_out: &mut sk_st,
+                skip_bad_part_out: &mut sk_bad,
+            })
         });
         if sk_st >= 2 {
             let msg = match sk_st {
@@ -410,13 +412,20 @@ unsafe fn emit_subpart(
             .draft
             .cast::<crate::f2::storage::compact::xform::draft::CSiftTransformDraft>();
         if !draft_p.is_null() && (*draft_p).inline_ok && h.single_out && !(*draft_p).populated {
-            let mut tmp_d: CSiftPartDesc = zeroed();
+            let mut tmp_d: CSiftPartDesc = FromZeros::new_zeroed();
             tmp_d.part_gen = gen_val;
             tmp_d.ngranules = ng;
             let prev = sift_f2d_mcxt_switch(h.out_cx);
-            sift_transform_draft_capture_hybrid(
-                draft_p, hx, grans, ng, nrows, all_concat, &*res, &tmp_d,
-            );
+            sift_transform_draft_capture_hybrid(SiftTransformDraftCaptureHybridArgs {
+                d: draft_p,
+                hx,
+                grans,
+                ng,
+                nrows,
+                concat: all_concat,
+                res: &*res,
+                out_desc: &tmp_d,
+            });
             sift_f2d_mcxt_switch(prev);
             let mut ev_len = 0u64;
             let ev = sift_transform_encode_inline(draft_p, ng, &mut ev_len);
@@ -534,9 +543,16 @@ unsafe fn emit_subpart(
         part_key_bounds(hx, grans, ng, d.key_lo.as_mut_ptr(), d.key_hi.as_mut_ptr());
         if !draft_p.is_null() && h.single_out && !(*draft_p).populated {
             let prev = sift_f2d_mcxt_switch(h.out_cx);
-            sift_transform_draft_capture_hybrid(
-                draft_p, hx, grans, ng, nrows, all_concat, &*res, &d,
-            );
+            sift_transform_draft_capture_hybrid(SiftTransformDraftCaptureHybridArgs {
+                d: draft_p,
+                hx,
+                grans,
+                ng,
+                nrows,
+                concat: all_concat,
+                res: &*res,
+                out_desc: &d,
+            });
             sift_corr_row_attach_draft(draft_p.cast(), h.corr_buf.cast());
             sift_f2d_mcxt_switch(prev);
         }
@@ -611,7 +627,7 @@ pub unsafe fn sift_hybrid_emit_side(
                 km_bytes,
                 opt_slice(grans, ng as usize),
                 cuts.as_mut_ptr(),
-                cuts.len() as c_int,
+                cuts.len() as i32,
                 &mut ncuts,
             )
         });

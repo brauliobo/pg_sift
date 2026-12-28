@@ -8,10 +8,10 @@ use crate::plan::scope::dim_map::sift_agg_scope_compile_dim_filter;
 use crate::plan::scope::keys_cube::keys::{case_count, distinct_count};
 use crate::plan::scope::lookup_graph::sift_agg_scope_lookup_out_col;
 use crate::plan::scope::lookup_map::map_each::{
-    map_agg_inspect, map_each_setup, map_fact_ji_check,
+    MapAggInspectArgs, map_agg_inspect, map_each_setup, map_fact_ji_check,
 };
 use crate::plan::scope::lookup_map::{
-    lookup_find_and_reg_group, lookup_setup, lookup_try_pair_rels,
+    LookupTryPairRelsArgs, lookup_find_and_reg_group, lookup_setup, lookup_try_pair_rels,
 };
 use crate::plan::scope::map_summary::sift_agg_scope_map_bin_filter;
 use crate::plan::scope::match_driver::{sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok};
@@ -69,16 +69,29 @@ impl Drop for ScratchPlan {
         }
     }
 }
-fn attach_dim_rels_and_check_ji(
+struct AttachDimRelsAndCheckJiArgs<'a0> {
     p: *mut CScopePlan,
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     out: *mut c_void,
     extra: *mut sift_abi::PgGroupPathExtra,
-    rs: &[i32],
+    rs: &'a0 [i32],
     fi: i32,
     pi: i32,
     require_nonzero: bool,
+}
+fn attach_dim_rels_and_check_ji(
+    AttachDimRelsAndCheckJiArgs {
+        p,
+        root,
+        fact,
+        out,
+        extra,
+        rs,
+        fi,
+        pi,
+        require_nonzero,
+    }: AttachDimRelsAndCheckJiArgs<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let n = rs.len().saturating_sub(2);
@@ -138,7 +151,12 @@ fn init_pair_plan(
     }
     Ok(Some((p, fact, pairs)))
 }
-#[allow(clippy::too_many_arguments)]
+struct InitSemiPairPlanArgs<'a2> {
+    rs: &'a2 [i32],
+    fi: i32,
+    pi: i32,
+    check_outer: bool,
+}
 fn init_semi_pair_plan(
     scratch: &mut ScratchPlan,
     scope: *const c_void,
@@ -146,10 +164,12 @@ fn init_semi_pair_plan(
     semi: &CSiftScopeSemi,
     map_rel: *mut c_void,
     period_rel: *mut c_void,
-    rs: &[i32],
-    fi: i32,
-    pi: i32,
-    check_outer: bool,
+    InitSemiPairPlanArgs {
+        rs,
+        fi,
+        pi,
+        check_outer,
+    }: InitSemiPairPlanArgs<'_>,
 ) -> Result<Option<(*mut CScopePlan, *mut c_void, *mut c_void)>, SiftError> {
     let Some((p, fact, pairs)) = init_pair_plan(scratch, scope, root, rs, fi, pi)? else {
         return Ok(None);
@@ -257,9 +277,17 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
                     let joined =
                         sift_agg_scope_pairs_ok(p) && sift_agg_scope_pairs_joined(p) && !(*p).outer;
                     if !joined
-                        || !attach_dim_rels_and_check_ji(
-                            p, root, fact, out, extra, rs, fi, pi, true,
-                        )?
+                        || !attach_dim_rels_and_check_ji(AttachDimRelsAndCheckJiArgs {
+                            p,
+                            root,
+                            fact,
+                            out,
+                            extra,
+                            rs,
+                            fi,
+                            pi,
+                            require_nonzero: true,
+                        })?
                     {
                         return Ok(false);
                     }
@@ -322,18 +350,28 @@ pub unsafe fn sift_agg_scope_try_map_each(
                         &*(semi),
                         map_rel,
                         period_rel,
-                        &rtis,
-                        fi,
-                        pi,
-                        true,
+                        InitSemiPairPlanArgs {
+                            rs: &rtis,
+                            fi,
+                            pi,
+                            check_outer: true,
+                        },
                     )?
                     else {
                         return Ok(false);
                     };
                     if period_rel.is_null() && rtis.len() > 2 {
-                        if !attach_dim_rels_and_check_ji(
-                            p, root, fact, out, extra, &rtis, fi, pi, false,
-                        )? {
+                        if !attach_dim_rels_and_check_ji(AttachDimRelsAndCheckJiArgs {
+                            p,
+                            root,
+                            fact,
+                            out,
+                            extra,
+                            rs: &rtis,
+                            fi,
+                            pi,
+                            require_nonzero: false,
+                        })? {
                             return Ok(false);
                         }
                     } else if !map_fact_ji_check(root, fact, pairs, period_rel)? {
@@ -379,19 +417,19 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                 0u32,
                 false,
             );
-            map_agg_inspect(
-                &*p,
-                written,
-                a,
-                &mut is_star,
-                &mut restype,
-                &mut filter,
-                &mut kind,
-                &mut arg_expr,
-                &mut arg_is_mvar,
-                &mut arg_typid,
-                &mut plain_ok,
-            )?;
+            map_agg_inspect(MapAggInspectArgs {
+                p: &*p,
+                written_raw: written,
+                a_raw: a,
+                is_star_out: &mut is_star,
+                restype_out: &mut restype,
+                filter_out: &mut filter,
+                kind_out: &mut kind,
+                arg_expr_out: &mut arg_expr,
+                arg_is_map_var_out: &mut arg_is_mvar,
+                arg_typid_out: &mut arg_typid,
+                plain_valid_out: &mut plain_ok,
+            })?;
             let mut bmask = 0i32;
             if is_star {
                 if !filter.is_null() {
@@ -518,26 +556,28 @@ pub unsafe fn sift_agg_scope_try_deferred_lookup(
                         &*(semi),
                         map_rel,
                         period_rel,
-                        &rtis,
-                        fi,
-                        pi,
-                        false,
+                        InitSemiPairPlanArgs {
+                            rs: &rtis,
+                            fi,
+                            pi,
+                            check_outer: false,
+                        },
                     )?
                     else {
                         return Ok(false);
                     };
                     let n = rtis.len().saturating_sub(2);
                     (*p).lookup_rels = pg_alloc_typed::<CScopeLookupRel>(n, true)?;
-                    if !lookup_try_pair_rels(
-                        &mut *p,
+                    if !lookup_try_pair_rels(LookupTryPairRelsArgs {
+                        p: &mut *p,
                         semi,
                         map_rel,
                         period_rel,
-                        &rtis,
-                        fi as usize,
-                        pi as usize,
-                        &sj,
-                    )? {
+                        rtis: &rtis,
+                        fi: fi as usize,
+                        pi: pi as usize,
+                        sj: &sj,
+                    })? {
                         return Ok(false);
                     }
                     compile_and_emit_summary(p, input_rel, out, extra)

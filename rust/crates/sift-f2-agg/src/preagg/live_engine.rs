@@ -109,17 +109,30 @@ pub fn collect_live_delta_with_prior(
     Ok((n as u16, add as u16, ign))
 }
 
+#[derive(Debug)]
+pub struct CheckLiveCubeSupportedArgs<'a0> {
+    pub stored_live: bool,
+    pub has_phys: bool,
+    pub has_cond_stream: bool,
+    pub cd_nsketches: u8,
+    pub reads_sketches: bool,
+    pub cd_flags: u8,
+    pub cd_ndistinct: u8,
+    pub dim_kinds: &'a0 [u8],
+}
 /// Validates cube eligibility for live delta overlay (`sift_agg_preagg_live`).
 /// Returns `None` if supported, or `Some(reason_code)` (`1 = unsupported_cube`, `2 = unsupported_dimension`).
 pub fn check_live_cube_supported(
-    stored_live: bool,
-    has_phys: bool,
-    has_cond_stream: bool,
-    cd_nsketches: u8,
-    reads_sketches: bool,
-    cd_flags: u8,
-    cd_ndistinct: u8,
-    dim_kinds: &[u8],
+    CheckLiveCubeSupportedArgs {
+        stored_live,
+        has_phys,
+        has_cond_stream,
+        cd_nsketches,
+        reads_sketches,
+        cd_flags,
+        cd_ndistinct,
+        dim_kinds,
+    }: CheckLiveCubeSupportedArgs<'_>,
 ) -> Option<u8> {
     let elem_pf = cd_flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT);
     if !stored_live
@@ -139,23 +152,41 @@ pub fn check_live_cube_supported(
     None
 }
 
+#[derive(Debug)]
+pub struct ComputeLiveOverlayReserveArgs {
+    pub masks_bytes: usize,
+    pub gcx_alloc: usize,
+    pub gd_data_len: usize,
+    pub gran_ncells: u32,
+    pub add: u16,
+    pub cell_size: usize,
+    pub work_cap_sufficient: bool,
+    pub dist_cap: usize,
+    pub cell_ndist: usize,
+    pub n_rows: u16,
+    pub ndims: usize,
+    pub nmeasures: usize,
+    pub ndistinct: usize,
+    pub patch_map_bytes: usize,
+}
 /// Computes the memory reservation estimate for a live preagg overlay (`sift_agg_preagg_live`).
-#[allow(clippy::too_many_arguments)]
 pub fn compute_live_overlay_reserve(
-    masks_bytes: usize,
-    gcx_alloc: usize,
-    gd_data_len: usize,
-    gran_ncells: u32,
-    add: u16,
-    cell_size: usize,
-    work_cap_sufficient: bool,
-    dist_cap: usize,
-    cell_ndist: usize,
-    n_rows: u16,
-    ndims: usize,
-    nmeasures: usize,
-    ndistinct: usize,
-    patch_map_bytes: usize,
+    ComputeLiveOverlayReserveArgs {
+        masks_bytes,
+        gcx_alloc,
+        gd_data_len,
+        gran_ncells,
+        add,
+        cell_size,
+        work_cap_sufficient,
+        dist_cap,
+        cell_ndist,
+        n_rows,
+        ndims,
+        nmeasures,
+        ndistinct,
+        patch_map_bytes,
+    }: ComputeLiveOverlayReserveArgs,
 ) -> (usize, usize) {
     let total_cells = (gran_ncells as usize).saturating_add(usize::from(add));
     let bytes = total_cells.saturating_mul(cell_size);

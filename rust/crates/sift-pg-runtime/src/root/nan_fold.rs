@@ -1,4 +1,3 @@
-use core::ffi::c_int;
 use core::sync::atomic::Ordering;
 use sift_pg_agg_abi::sys::root_nan_fold::SIFT_NAN_NOPS;
 pub use sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next;
@@ -13,7 +12,7 @@ pub fn sift_nan_init() {
         let mut mask = 0u8;
         for k in 0..limit {
             let mut want_bits = 0u64;
-            let sum_bits = nan_probe_add(op as c_int, (k & 2) != 0, (k & 1) != 0, &mut want_bits);
+            let sum_bits = nan_probe_add(op as i32, (k & 2) != 0, (k & 1) != 0, &mut want_bits);
             if sum_bits == want_bits {
                 mask |= 1u8 << k;
             }

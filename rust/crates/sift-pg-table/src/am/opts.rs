@@ -24,13 +24,13 @@ use crate::row::cost_opts::{
 };
 use crate::types::{CSiftF2Store, SiftPreaggDecl};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_col::f2::kll::{sift_rs_f2_kll_columns, sift_rs_f2_kll_validate};
 use sift_scope_plan::decl::parse_scope_option_strict;
 pub const SIFT_TBLOPT_N: usize = 17;
@@ -344,7 +344,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     )?;
                 } else if io.i0 == 7 {
                     let st = store_open_impl(rel.cast())?;
-                    let mut decl: SiftPreaggDecl = zeroed();
+                    let mut decl: SiftPreaggDecl = FromZeros::new_zeroed();
                     let mut off = false;
                     let why = sift_preagg_decl_parse(
                         io.cp0,
@@ -415,7 +415,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     io.p0 = pg_strdup_in(ptr::null_mut(), s)?.cast();
                 } else if kind == 1 {
                     io.i1 = tbl_q(Q_OPT_F1_STR_GUC, ptr::null(), ptr::null(), qarg) as i32;
-                    io.i2 = unit_kind as c_int;
+                    io.i2 = unit_kind as i32;
                 } else {
                     let cur = tbl_q_cstr(Q_OPT_F1_STR_GUC, ptr::null(), ptr::null(), qarg);
                     let bytes = if cur.is_null() {
@@ -542,16 +542,16 @@ pub extern "C" fn sift_tbl_f2_option_names_array() -> usize {
     unsafe {
         sift_tbl_option_names_array(
             sift_tbl_f2_option_names.as_ptr().cast(),
-            SIFT_TBL_F2_OPTIONS as c_int,
+            SIFT_TBL_F2_OPTIONS as i32,
         )
     }
 }
 pub extern "C" fn sift_tbl_f1_option_names() -> usize {
     let mut names = [ptr::null::<c_char>(); SIFT_TBLOPT_N];
     for (i, slot) in names.iter_mut().enumerate() {
-        *slot = sift_rs_tbl_f1_opt_name(i as c_int);
+        *slot = sift_rs_tbl_f1_opt_name(i as i32);
     }
-    unsafe { sift_tbl_option_names_array(names.as_ptr(), SIFT_TBLOPT_N as c_int) }
+    unsafe { sift_tbl_option_names_array(names.as_ptr(), SIFT_TBLOPT_N as i32) }
 }
 pub unsafe extern "C" fn sift_tbl_f2_load_options(
     rel: *mut HostRel,
@@ -579,7 +579,7 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
             st.opts.track_changes = true;
             read_option_rows_rs(relid, true, |name, val| {
                 let idx = sift_rs_tbl_f2_option_kind(name);
-                if !(0..SIFT_TBL_F2_OPTIONS as c_int).contains(&idx) {
+                if !(0..SIFT_TBL_F2_OPTIONS as i32).contains(&idx) {
                     return Ok(());
                 }
                 match idx {
@@ -625,7 +625,7 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
             })?;
             let (mut kind, mut mult) = (0u32, 0u32);
             if sift_epoch_parse(st.opts.time_slice, &mut kind, &mut mult).is_null() {
-                st.epoch_kind = kind as c_int;
+                st.epoch_kind = kind as i32;
                 st.epoch_mult = mult;
             } else {
                 st.epoch_kind = 0;
@@ -781,7 +781,7 @@ pub fn f1_opts_load_rs(relid: u32, cxt: *mut HostMemCtx) -> Result<*mut SiftTblO
             let id = sift_rs_tbl_f1_opt_find(name);
             let mut ok = false;
             let mut v: c_int = 0;
-            if (0..SIFT_TBLOPT_N as c_int).contains(&id) {
+            if (0..SIFT_TBLOPT_N as i32).contains(&id) {
                 let (kind, unit_kind, _, _) = F1_OPT_META[id as usize];
                 if kind == 0 {
                     let (p_ok, b) = parse_bool_rs(val)?;

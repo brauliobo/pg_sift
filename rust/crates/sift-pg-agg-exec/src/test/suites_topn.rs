@@ -11,10 +11,10 @@ use crate::test::pg::{
 };
 use crate::win::plan_exports::{CSiftWinZone, sift_win_tail_tie_first};
 use core::ffi::{CStr, c_char};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_agg_exec::topn::tourn::{TournUnitKind, f64_order_i64};
+use sift_pg_base::zero::FromZeros;
 use sift_planner::tourn_sched::{
     SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec, SiftTournStats,
 };
@@ -29,7 +29,7 @@ pub fn run_agg_explain(
         let fmt = fc_string(fcinfo, 1, err)?;
         let (_, v_null, nargs) = fc_arg(fcinfo, 2, err)?;
         let verbose = nargs > 2 && !v_null && fc_bool(fcinfo, 2, err)?;
-        let mut st: CSiftAggExplainStats = MaybeUninit::zeroed().assume_init();
+        let mut st: CSiftAggExplainStats = FromZeros::new_zeroed();
         let mut workers = 4i32;
         match scenario {
             1 => {

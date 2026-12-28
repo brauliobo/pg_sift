@@ -460,6 +460,21 @@ pub struct ListCubeExecTable {
     index: HashMap<LcGroupKeyC, usize>,
 }
 
+#[derive(Debug)]
+pub struct FoldCellsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub scope_key: i64,
+    pub cells: &'a0 [LcCellC],
+    pub lc_group_idx: u8,
+    pub ranged: bool,
+    pub first_month: i32,
+    pub last_month: i32,
+    pub by_key: bool,
+    pub by_month: bool,
+    pub grain: u32,
+    pub group_strs: &'a1 [u8],
+    pub filters: &'a2 [LcFilterDescC],
+    pub agg_descs: &'a3 [LcAggDescC],
+}
 impl ListCubeExecTable {
     pub fn new(naggs: usize) -> Self {
         Self {
@@ -470,21 +485,22 @@ impl ListCubeExecTable {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn fold_cells(
         &mut self,
-        scope_key: i64,
-        cells: &[LcCellC],
-        lc_group_idx: u8,
-        ranged: bool,
-        first_month: i32,
-        last_month: i32,
-        by_key: bool,
-        by_month: bool,
-        grain: u32,
-        group_strs: &[u8],
-        filters: &[LcFilterDescC],
-        agg_descs: &[LcAggDescC],
+        FoldCellsArgs {
+            scope_key,
+            cells,
+            lc_group_idx,
+            ranged,
+            first_month,
+            last_month,
+            by_key,
+            by_month,
+            grain,
+            group_strs,
+            filters,
+            agg_descs,
+        }: FoldCellsArgs<'_, '_, '_, '_>,
     ) {
         for c in cells {
             if c.group_idx != lc_group_idx {

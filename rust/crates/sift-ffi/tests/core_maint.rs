@@ -13,6 +13,7 @@ use sift_pg_runtime::runtime::maint::pick_admit::{
 };
 use sift_pg_runtime::runtime::maint::policy::{
     CCrashReapEvent, CHorizonSample, CStandbyHorizon, CStandbyResult, CWalSenderSample,
+    SiftRsCrashBeginArgs, SiftRsCrashReapLeftoversArgs, SiftRsCrashWalkRelArgs,
     sift_f2_pace_deadline_us, sift_horizon_ring_init, sift_horizon_ring_record,
     sift_rs_crash_begin, sift_rs_crash_count_delete, sift_rs_crash_end,
     sift_rs_crash_reap_leftovers, sift_rs_crash_walk_rel, sift_rs_f2_pace_units,
@@ -21,7 +22,8 @@ use sift_pg_runtime::runtime::maint::policy::{
     sift_rs_vacuum_rewrite_cap, sift_rs_wal_reserve,
 };
 use sift_pg_runtime::runtime::maint::reap::{
-    CReapClaimOut, CReapOwners, CWorkerTicket, sift_rs_maint_collect_owner_pids,
+    CReapClaimOut, CReapOwners, CWorkerTicket, SiftRsMaintCollectOwnerPidsArgs,
+    SiftRsMaintReapDeadArgs, SiftRsMaintWorkerStartedArgs, sift_rs_maint_collect_owner_pids,
     sift_rs_maint_heat, sift_rs_maint_heat_decay_due, sift_rs_maint_heat_note,
     sift_rs_maint_kind_backoff_us, sift_rs_maint_reap_dead, sift_rs_maint_worker_started,
 };
@@ -160,29 +162,29 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
     unsafe {
         for attempt in 1..=3u32 {
             assert_eq!(
-                sift_rs_crash_begin(
-                    cdir.as_ptr(),
-                    0,
-                    5,
-                    99,
-                    MaintKind::SlabFlush as u8,
-                    4242,
-                    err_buf.as_mut_ptr(),
-                    err_buf.len()
-                ),
+                sift_rs_crash_begin(SiftRsCrashBeginArgs {
+                    data_dir: cdir.as_ptr(),
+                    worker: 0,
+                    db: 5,
+                    rel: 99,
+                    kind: MaintKind::SlabFlush as u8,
+                    pid: 4242,
+                    err_buf: err_buf.as_mut_ptr(),
+                    err_cap: err_buf.len()
+                }),
                 0
             );
             assert_eq!(
-                sift_rs_crash_reap_leftovers(
-                    cdir.as_ptr(),
-                    4242,
-                    1000,
-                    evs.as_mut_ptr(),
-                    8,
-                    &mut nev,
-                    err_buf.as_mut_ptr(),
-                    err_buf.len()
-                ),
+                sift_rs_crash_reap_leftovers(SiftRsCrashReapLeftoversArgs {
+                    data_dir: cdir.as_ptr(),
+                    pid: 4242,
+                    naptime_ms: 1000,
+                    events_out: evs.as_mut_ptr(),
+                    max_events: 8,
+                    count_out: &mut nev,
+                    err_buf: err_buf.as_mut_ptr(),
+                    err_cap: err_buf.len()
+                }),
                 0
             );
             assert_eq!(nev, 1);
@@ -190,31 +192,31 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
             assert_eq!(evs[0].escalate, attempt >= 3);
         }
         assert_eq!(
-            sift_rs_crash_walk_rel(
-                cdir.as_ptr(),
-                5,
-                99,
-                false,
-                reason_buf.as_mut_ptr(),
-                reason_buf.len(),
-                err_buf.as_mut_ptr(),
-                err_buf.len()
-            ),
+            sift_rs_crash_walk_rel(SiftRsCrashWalkRelArgs {
+                data_dir: cdir.as_ptr(),
+                db: 5,
+                rel: 99,
+                clear: false,
+                reason_buf: reason_buf.as_mut_ptr(),
+                reason_cap: reason_buf.len(),
+                err_buf: err_buf.as_mut_ptr(),
+                err_cap: err_buf.len()
+            }),
             1
         );
         let reason = CStr::from_ptr(reason_buf.as_ptr()).to_str().unwrap_or("");
         assert!(reason.contains("3 times"));
         assert_eq!(
-            sift_rs_crash_walk_rel(
-                cdir.as_ptr(),
-                5,
-                99,
-                true,
-                ptr::null_mut(),
-                0,
-                err_buf.as_mut_ptr(),
-                err_buf.len()
-            ),
+            sift_rs_crash_walk_rel(SiftRsCrashWalkRelArgs {
+                data_dir: cdir.as_ptr(),
+                db: 5,
+                rel: 99,
+                clear: true,
+                reason_buf: ptr::null_mut(),
+                reason_cap: 0,
+                err_buf: err_buf.as_mut_ptr(),
+                err_cap: err_buf.len()
+            }),
             0
         );
         assert_eq!(
@@ -393,16 +395,16 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
             session_launched: 0,
         };
         worker[0].generation = 1;
-        assert!(sift_rs_maint_worker_started(
-            &mut worker[0],
-            &mut active_w,
-            false,
-            4,
+        assert!(sift_rs_maint_worker_started(SiftRsMaintWorkerStartedArgs {
+            workers: &mut worker[0],
+            active_workers: &mut active_w,
+            incompatible: false,
+            maxw: 4,
             t,
-            5,
-            9001,
-            1
-        ));
+            db: 5,
+            pid: 9001,
+            procno: 1
+        }));
         assert_eq!(active_w, 1);
         let mut owners = CReapOwners {
             gen_seen: 0,
@@ -412,19 +414,19 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
         };
         let mut pids = [0i32; 16];
         assert_eq!(
-            sift_rs_maint_collect_owner_pids(
-                worker.as_ptr(),
-                slots.as_ptr(),
-                claimed.as_ptr(),
-                0,
-                rel_holds.as_ptr(),
-                0,
-                1,
-                5000,
-                &mut owners,
-                pids.as_mut_ptr(),
-                16
-            ),
+            sift_rs_maint_collect_owner_pids(SiftRsMaintCollectOwnerPidsArgs {
+                workers: worker.as_ptr(),
+                slots: slots.as_ptr(),
+                claimed: claimed.as_ptr(),
+                nclaimed: 0,
+                rel_holds: rel_holds.as_ptr(),
+                rel_holds_active: 0,
+                next_gen: 1,
+                now: 5000,
+                owners_out: &mut owners,
+                pids_out: pids.as_mut_ptr(),
+                pids_cap: 16
+            }),
             1
         );
         assert_eq!(pids[0], 9001);
@@ -433,23 +435,23 @@ fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
             slot_idx: 0,
             backoff_us: 0,
         }; 4];
-        let _ = sift_rs_maint_reap_dead(
-            worker.as_mut_ptr(),
-            &mut active_w,
-            &mut lease_lapsed,
-            rel_holds.as_mut_ptr(),
-            &mut rel_holds_active,
-            slots.as_mut_ptr(),
-            claimed.as_ptr(),
-            0,
-            1000,
-            5000,
-            dead.as_ptr(),
-            1,
-            &owners,
-            rout_claims.as_mut_ptr(),
-            4,
-        );
+        let _ = sift_rs_maint_reap_dead(SiftRsMaintReapDeadArgs {
+            workers: worker.as_mut_ptr(),
+            active_workers: &mut active_w,
+            lease_lapsed_stat: &mut lease_lapsed,
+            rel_holds: rel_holds.as_mut_ptr(),
+            rel_holds_active: &mut rel_holds_active,
+            slots: slots.as_mut_ptr(),
+            claimed: claimed.as_ptr(),
+            nclaimed: 0,
+            naptime_ms: 1000,
+            now: 5000,
+            dead_pids: dead.as_ptr(),
+            ndead: 1,
+            owners: &owners,
+            reap_claims_out: rout_claims.as_mut_ptr(),
+            reap_claims_cap: 4,
+        });
         assert_eq!(active_w, 0);
         assert_eq!(
             sift_rs_maint_kind_backoff_us(MaintKind::SlabFlush as u8, 1, 1000),

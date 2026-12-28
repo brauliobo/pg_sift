@@ -105,7 +105,7 @@ unsafe fn match_range_span(
         straddle
     }
 }
-unsafe fn span_cell_matches(
+struct SpanCellMatchesArgs<'a0> {
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     m_lo: i64,
     m_hi: i64,
@@ -113,7 +113,19 @@ unsafe fn span_cell_matches(
     rpay: *const c_int,
     nkeys: c_int,
     match_rows: *mut u32,
-    nmatch: &mut u32,
+    nmatch: &'a0 mut u32,
+}
+unsafe fn span_cell_matches(
+    SpanCellMatchesArgs {
+        dim,
+        m_lo,
+        m_hi,
+        distinct_pay,
+        rpay,
+        nkeys,
+        match_rows,
+        nmatch,
+    }: SpanCellMatchesArgs<'_>,
 ) -> bool {
     unsafe {
         let mut nm = 0u32;
@@ -142,7 +154,7 @@ pub unsafe fn sift_agg_preagg_month_cell_matches(
     let m_lo = i64::from(pag_month_first_day(month_id));
     let m_hi = i64::from(pag_month_first_day(month_id + 1)) - 1;
     unsafe {
-        span_cell_matches(
+        span_cell_matches(SpanCellMatchesArgs {
             dim,
             m_lo,
             m_hi,
@@ -150,20 +162,34 @@ pub unsafe fn sift_agg_preagg_month_cell_matches(
             rpay,
             nkeys,
             match_rows,
-            &mut *(nmatch),
-        )
+            nmatch: &mut *(nmatch),
+        })
     }
 }
+#[derive(Debug)]
+pub struct SiftAggPreaggCellRangeMatchesArgs {
+    pub dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    pub cd: *const CSiftPreaggCubeDesc,
+    pub grp: *const CSiftPreaggGroupHdr,
+    pub range_dim: c_int,
+    pub distinct_pay: bool,
+    pub rpay: *const c_int,
+    pub nkeys: c_int,
+    pub match_rows: *mut u32,
+    pub nmatch: *mut u32,
+}
 pub unsafe fn sift_agg_preagg_cell_range_matches(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    cd: *const CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
-    range_dim: c_int,
-    distinct_pay: bool,
-    rpay: *const c_int,
-    nkeys: c_int,
-    match_rows: *mut u32,
-    nmatch: *mut u32,
+    SiftAggPreaggCellRangeMatchesArgs {
+        dim,
+        cd,
+        grp,
+        range_dim,
+        distinct_pay,
+        rpay,
+        nkeys,
+        match_rows,
+        nmatch,
+    }: SiftAggPreaggCellRangeMatchesArgs,
 ) -> bool {
     unsafe {
         if cd.is_null() || grp.is_null() || range_dim < 0 {
@@ -184,16 +210,16 @@ pub unsafe fn sift_agg_preagg_cell_range_matches(
             } else {
                 i64::from(pag_floor_div(key, SIFT_DATEBIN_DAY) as i32)
             };
-            return span_cell_matches(
+            return span_cell_matches(SpanCellMatchesArgs {
                 dim,
-                day,
-                day,
+                m_lo: day,
+                m_hi: day,
                 distinct_pay,
                 rpay,
                 nkeys,
                 match_rows,
-                &mut *(nmatch),
-            );
+                nmatch: &mut *(nmatch),
+            });
         }
         let mid = sift_agg_preagg_cell_month(&*cd, &*grp, range_dim);
         sift_agg_preagg_month_cell_matches(dim, mid, distinct_pay, rpay, nkeys, match_rows, nmatch)
@@ -323,22 +349,40 @@ unsafe fn range_day_pairs_distinct_ok(
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftAggPreaggRangeMatchMonthArgs<'a0> {
+    pub o: *const CSiftF2GranOffer,
+    pub pcx: *mut HostMemCtx,
+    pub dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    pub range_leaf: c_int,
+    pub cd: *const CSiftPreaggCubeDesc,
+    pub month_dim: c_int,
+    pub pb: *mut CSiftPreaggPredBind,
+    pub distinct_pay: bool,
+    pub rpay: *const c_int,
+    pub nkeys: c_int,
+    pub use_month_cells: *mut bool,
+    pub match_rows: *mut *mut u32,
+    pub match_cap: *mut u32,
+    pub nmatch: &'a0 mut u32,
+}
 pub unsafe fn sift_agg_preagg_range_match_month(
-    o: *const CSiftF2GranOffer,
-    pcx: *mut HostMemCtx,
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    range_leaf: c_int,
-    cd: *const CSiftPreaggCubeDesc,
-    month_dim: c_int,
-    pb: *mut CSiftPreaggPredBind,
-    distinct_pay: bool,
-    rpay: *const c_int,
-    nkeys: c_int,
-    use_month_cells: *mut bool,
-    match_rows: *mut *mut u32,
-    match_cap: *mut u32,
-    nmatch: &mut u32,
+    SiftAggPreaggRangeMatchMonthArgs {
+        o,
+        pcx,
+        dim,
+        range_leaf,
+        cd,
+        month_dim,
+        pb,
+        distinct_pay,
+        rpay,
+        nkeys,
+        use_month_cells,
+        match_rows,
+        match_cap,
+        nmatch,
+    }: SiftAggPreaggRangeMatchMonthArgs<'_>,
 ) -> bool {
     unsafe {
         *nmatch = 0;

@@ -10,13 +10,13 @@ use crate::dml::gscan_exec::{GscanState, gscan_want_rs};
 use crate::dml::leaf::{Q_F1_GUC_VAL, SIFT_TBL_MAX_OFF, key_tid};
 use crate::dml::mvcc::sift_tbl_visible;
 use crate::dml::scan::exec::{
-    F1BuildCtxRs, F1FetchCtxRs, fetch_visible_rs, scan_store_rs, sift_tbl_scan_begin,
-    sift_tbl_scan_end,
+    F1BuildCtxRs, F1FetchCtxRs, FetchVisibleRsArgs, fetch_visible_rs, scan_store_rs,
+    sift_tbl_scan_begin, sift_tbl_scan_end,
 };
-use crate::dml::scan::reader::sift_rs_f1_build_verdict;
+use crate::dml::scan::reader::{SiftRsF1BuildVerdictArgs, sift_rs_f1_build_verdict};
 use crate::dml::scan::{
-    CF1IndexDelItem, sift_rs_f1_scan_bitmap_emit, sift_rs_f1_scan_bitmap_page,
-    sift_rs_f1_scan_next_ver,
+    CF1IndexDelItem, SiftRsF1ScanBitmapPageArgs, sift_rs_f1_scan_bitmap_emit,
+    sift_rs_f1_scan_bitmap_page, sift_rs_f1_scan_next_ver,
 };
 use crate::guard::call_host;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
@@ -28,7 +28,6 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::host_result;
 use sift_table_f1::scan_engine::INVALID_BLOCK_NUMBER;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
@@ -48,16 +47,16 @@ pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
                 refresh_rs(rel, st.cast())?;
                 let tomb_ptr = ptr_at(st, rel_off::TOMB);
                 sift_tomb_sync(rel, tomb_ptr.cast());
-                fetch_visible_rs(
+                fetch_visible_rs(FetchVisibleRsArgs {
                     rel,
-                    st.cast(),
-                    *tid,
+                    st: st.cast(),
+                    tid: *tid,
                     snap,
                     slot,
-                    ptr::null_mut(),
-                    true,
-                    false,
-                )
+                    all_dead: ptr::null_mut(),
+                    sync: true,
+                    chain: false,
+                })
             })();
             sift_errctx_pop(errctx.as_mut_ptr().cast());
             res
@@ -145,9 +144,16 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                 };
                 let pg = call_host(|eb| {
                     crate::guard::run_ffi(eb, || {
-                        sift_rs_f1_scan_bitmap_page(
-                            rs, scan, blk, rows, count, true, bulk_rows, no_vis,
-                        )
+                        sift_rs_f1_scan_bitmap_page(SiftRsF1ScanBitmapPageArgs {
+                            rs,
+                            scan,
+                            vblock: blk,
+                            offsets: rows,
+                            n: count,
+                            chain: true,
+                            bulk_rows,
+                            no_visible: no_vis,
+                        })
                     })
                 });
                 sift_errctx_pop(errctx.as_mut_ptr().cast());
@@ -183,7 +189,7 @@ pub unsafe extern "C" fn sift_tbl_index_delete_tuples(
             let prep = crate::table::f2::tuple::delete_state(delstate)?;
             let n = prep.count as usize;
             let bottomup = prep.bottomup != 0;
-            let bfree = prep.space as c_int;
+            let bfree = prep.space as i32;
             let mut items = vec![CF1IndexDelItem::default(); n];
             if n > 0 {
                 let _ = crate::table::f2::tuple::delete_items(delstate, items.as_mut_ptr().cast())?;
@@ -200,7 +206,7 @@ pub unsafe extern "C" fn sift_tbl_index_delete_tuples(
                     } else {
                         ptr::null_mut()
                     },
-                    (n as c_int).max(0) as usize,
+                    (n as i32).max(0) as usize,
                 ),
                 &mut final_n,
                 &mut horizon,
@@ -237,7 +243,6 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
     }
 }
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
     table_rel: *mut c_void,
     index_rel: *mut sift_abi::HostRel,
@@ -332,16 +337,19 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                         fetch_tuple_rs(table_rel.cast(), st, key_tid(last), &mut lrv)?;
                         store_tuple_free_rs(slot.cast(), lrv.tuple)?;
                     } else {
-                        host_result!(sift_rs_f1_build_verdict(
-                            table_rel.cast(),
-                            st,
-                            (&raw const rv),
-                            oldest,
-                            anyvisible,
-                            mvcc,
-                            snapshot,
-                            &mut v
-                        ))?;
+                        sift_pg_base::guard::call_host(|__err| {
+                            sift_rs_f1_build_verdict(SiftRsF1BuildVerdictArgs {
+                                rel: table_rel.cast(),
+                                st,
+                                rv: (&raw const rv),
+                                oldest,
+                                anyvisible,
+                                mvcc,
+                                snap: snapshot,
+                                verdict_out: &mut v,
+                                err: __err,
+                            })
+                        })?;
                         if v == 0 {
                             continue;
                         }

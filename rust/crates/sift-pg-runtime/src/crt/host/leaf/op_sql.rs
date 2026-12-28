@@ -9,7 +9,7 @@ use crate::crt::host::pg_syms::{
 use crate::crt::host::{ERRCODE_WRONG_OBJECT_TYPE, set_pg_err};
 use crate::csys::sql_api::CApiRel;
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sql_inspect_space(
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sql_api_open(
     unsafe {
         let out = &mut *a_p0.cast::<CApiRel>();
         let relid = a_u0 as u32;
-        let lock = a_i0 as c_int;
+        let lock = a_i0 as i32;
         st_try!(crate::crt::host::sql_inspect::inspect_expect_inner(
             relid,
             ptr::null(),
@@ -528,15 +528,27 @@ pub(crate) unsafe fn qual_copy_opexpr(
         SiftStatus::Ok
     }
 }
+pub(crate) struct QualDeconstructArrArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) a_p0: *mut c_void,
+    pub(crate) a_u0: u64,
+    pub(crate) a_u1: u64,
+    pub(crate) a_i0: i64,
+    pub(crate) out_i0: &'a0 mut i64,
+    pub(crate) out_p0: &'a1 mut *mut c_void,
+    pub(crate) out_p1: &'a2 mut *mut c_void,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn qual_deconstruct_arr(
-    a_p0: *mut c_void,
-    a_u0: u64,
-    a_u1: u64,
-    a_i0: i64,
-    out_i0: &mut i64,
-    out_p0: &mut *mut c_void,
-    out_p1: &mut *mut c_void,
-    err: &mut SiftErrBuf,
+    QualDeconstructArrArgs {
+        a_p0,
+        a_u0,
+        a_u1,
+        a_i0,
+        out_i0,
+        out_p0,
+        out_p1,
+        err,
+    }: QualDeconstructArrArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *out_p0 = a_p0;

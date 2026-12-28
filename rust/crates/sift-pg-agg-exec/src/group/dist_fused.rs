@@ -42,7 +42,7 @@ unsafe fn row_arm_mask(fg: &CAggFusedGroup, frows: *const u64, r: u16) -> u64 {
     }
     mask
 }
-unsafe fn fused_try_add_batch(
+struct FusedTryAddBatchArgs<'a0> {
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
@@ -50,7 +50,19 @@ unsafe fn fused_try_add_batch(
     vals: *const u64,
     masks: *const u64,
     n: u32,
-    done_out: &mut u32,
+    done_out: &'a0 mut u32,
+}
+unsafe fn fused_try_add_batch(
+    FusedTryAddBatchArgs {
+        g,
+        set,
+        f,
+        gids,
+        vals,
+        masks,
+        n,
+        done_out,
+    }: FusedTryAddBatchArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ds = &mut (*set).dstate;
@@ -99,16 +111,16 @@ unsafe fn fused_flush_tile(
     let mut done = 0u32;
     unsafe {
         crate::try_status!(crate::common::status(
-            fused_try_add_batch(
+            fused_try_add_batch(FusedTryAddBatchArgs {
                 g,
                 set,
                 f,
-                t.gids.as_ptr(),
-                t.vals.as_ptr(),
-                t.masks.as_ptr(),
-                t.m as u32,
-                &mut done,
-            ),
+                gids: t.gids.as_ptr(),
+                vals: t.vals.as_ptr(),
+                masks: t.masks.as_ptr(),
+                n: t.m as u32,
+                done_out: &mut done
+            }),
             err,
         ));
         if (done as usize) == t.m {
@@ -128,16 +140,29 @@ unsafe fn fused_flush_tile(
     }
     SiftStatus::Ok
 }
-unsafe fn fused_tile_push(
+struct FusedTilePushArgs<'a0> {
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
-    t: &mut FusedTile,
+    t: &'a0 mut FusedTile,
     gid: u32,
     val: u64,
     mask: u64,
     k: u16,
     err: *mut SiftErrBuf,
+}
+unsafe fn fused_tile_push(
+    FusedTilePushArgs {
+        g,
+        set,
+        f,
+        t,
+        gid,
+        val,
+        mask,
+        k,
+        err,
+    }: FusedTilePushArgs<'_>,
 ) -> SiftStatus {
     let idx = t.m;
     t.gids[idx] = gid;
@@ -197,23 +222,32 @@ pub unsafe fn sift_rs_group_dist_fused_group_arms(
             }
             let val = vec_int_at(vref, usize::from(r)) as u64;
             let s = (*g).slots[k];
-            crate::try_status!(fused_emit_or_push(
-                g,
-                set,
-                f,
-                &mut t,
-                s,
-                (*s).ext_idx,
-                val,
-                mask,
-                k as u16,
-                err
-            ));
+            crate::try_status!({
+                let __a = FusedEmitOrPushArgs::new(val, mask, k as u16, err);
+                fused_emit_or_push(g, set, f, &mut t, s, (*s).ext_idx, __a)
+            });
         }
         fused_finish_tile(g, set, f, &t, err)
     }
 }
-#[allow(clippy::too_many_arguments)]
+struct FusedEmitOrPushArgs {
+    val: u64,
+    mask: u64,
+    row_tag: u16,
+    err: *mut SiftErrBuf,
+}
+impl FusedEmitOrPushArgs {
+    #[inline(always)]
+    fn new(val: u64, mask: u64, row_tag: u16, err: *mut SiftErrBuf) -> Self {
+        Self {
+            val,
+            mask,
+            row_tag,
+            err,
+        }
+    }
+}
+
 unsafe fn fused_emit_or_push(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -221,16 +255,28 @@ unsafe fn fused_emit_or_push(
     t: &mut FusedTile,
     slot: *const CSiftAggSlot64,
     ext_idx: u32,
-    val: u64,
-    mask: u64,
-    row_tag: u16,
-    err: *mut SiftErrBuf,
+    FusedEmitOrPushArgs {
+        val,
+        mask,
+        row_tag,
+        err,
+    }: FusedEmitOrPushArgs,
 ) -> SiftStatus {
     unsafe {
         if fused_moved(set, f) {
             sift_r3_dt_fused_emit_mask_to_dist(g, set, f, slot, val, mask, err)
         } else {
-            fused_tile_push(g, set, f, t, ext_idx, val, mask, row_tag, err)
+            fused_tile_push(FusedTilePushArgs {
+                g,
+                set,
+                f,
+                t,
+                gid: ext_idx,
+                val,
+                mask,
+                k: row_tag,
+                err,
+            })
         }
     }
 }
@@ -283,15 +329,28 @@ unsafe fn fused_prepare_multi(
         Ok(((*(*g).spec).agg, fg.narms as usize))
     }
 }
+#[derive(Debug)]
+pub struct SiftRsGroupDistFusedPlainArmsArgs {
+    pub g: *mut CSiftAggGroup,
+    pub set: *mut CAggSet,
+    pub f: i32,
+    pub v: *const CSiftVec,
+    pub arms: u64,
+    pub bs: *const CSiftBatchSel,
+    pub frows: *const u64,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_group_dist_fused_plain_arms(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    f: i32,
-    v: *const CSiftVec,
-    arms: u64,
-    bs: *const CSiftBatchSel,
-    frows: *const u64,
-    err: *mut SiftErrBuf,
+    SiftRsGroupDistFusedPlainArmsArgs {
+        g,
+        set,
+        f,
+        v,
+        arms,
+        bs,
+        frows,
+        err,
+    }: SiftRsGroupDistFusedPlainArmsArgs,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(ensure_fused_arrays(g, set, err));
@@ -312,7 +371,10 @@ pub unsafe fn sift_rs_group_dist_fused_plain_arms(
                     return SiftStatus::Ok;
                 }
                 let val = vec_int_at(vref, ru) as u64;
-                fused_emit_or_push(g, set, f, &mut t, ptr::null(), 0, val, mask, r, err)
+                {
+                    let __a = FusedEmitOrPushArgs::new(val, mask, r, err);
+                    fused_emit_or_push(g, set, f, &mut t, ptr::null(), 0, __a)
+                }
             },
         ));
         if t.m > 0 {
@@ -342,18 +404,10 @@ pub unsafe fn sift_rs_group_dist_fused_group(
                     continue;
                 }
                 let s = (*g).slots[k];
-                crate::try_status!(fused_emit_or_push(
-                    g,
-                    set,
-                    f,
-                    &mut t,
-                    s,
-                    (*s).ext_idx,
-                    val,
-                    mask,
-                    k as u16,
-                    err,
-                ));
+                crate::try_status!({
+                    let __a = FusedEmitOrPushArgs::new(val, mask, k as u16, err);
+                    fused_emit_or_push(g, set, f, &mut t, s, (*s).ext_idx, __a)
+                });
             }
             return fused_finish_tile(g, set, f, &t, err);
         }
@@ -390,7 +444,10 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
                     if mask == 0 {
                         return SiftStatus::Ok;
                     }
-                    fused_emit_or_push(g, set, f, &mut t, ptr::null(), 0, val, mask, r, err)
+                    {
+                        let __a = FusedEmitOrPushArgs::new(val, mask, r, err);
+                        fused_emit_or_push(g, set, f, &mut t, ptr::null(), 0, __a)
+                    }
                 },
             ));
             return fused_finish_tile(g, set, f, &t, err);
@@ -406,7 +463,16 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
         } else {
             fg.unfiltered_mask
         };
-        sift_rs_group_dist_fused_plain_arms(g, set, f, *argvec.add(agg0), arms, bs, frows, err)
+        sift_rs_group_dist_fused_plain_arms(SiftRsGroupDistFusedPlainArmsArgs {
+            g,
+            set,
+            f,
+            v: *argvec.add(agg0),
+            arms,
+            bs,
+            frows,
+            err,
+        })
     }
 }
 pub unsafe fn sift_rs_group_dist_fused_single(
@@ -431,39 +497,59 @@ pub unsafe fn sift_rs_group_dist_fused_single(
                 continue;
             }
             let s = (*g).slots[k];
-            crate::try_status!(fused_emit_or_push(
-                g,
-                set,
-                f,
-                &mut t,
-                s,
-                (*s).ext_idx,
-                vec_int_at(v, usize::from(r)) as u64,
-                arm_bit,
-                k as u16,
-                err,
-            ));
+            crate::try_status!({
+                let __a = FusedEmitOrPushArgs::new(
+                    vec_int_at(v, usize::from(r)) as u64,
+                    arm_bit,
+                    k as u16,
+                    err,
+                );
+                fused_emit_or_push(g, set, f, &mut t, s, (*s).ext_idx, __a)
+            });
         }
         fused_finish_tile(g, set, f, &t, err)
     }
 }
+pub(crate) struct GroupDistFusedMergeBatchArgs {
+    pub(crate) g: *mut CSiftAggGroup,
+    pub(crate) set: *mut CAggSet,
+    pub(crate) f: i32,
+    pub(crate) gids: *const u32,
+    pub(crate) vals: *const u64,
+    pub(crate) masks: *const u64,
+    pub(crate) prefix_buf: *const u8,
+    pub(crate) offs: *const u32,
+    pub(crate) plens: *const u32,
+    pub(crate) n: u32,
+}
 pub(crate) unsafe fn group_dist_fused_merge_batch(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    f: i32,
-    gids: *const u32,
-    vals: *const u64,
-    masks: *const u64,
-    prefix_buf: *const u8,
-    offs: *const u32,
-    plens: *const u32,
-    n: u32,
+    GroupDistFusedMergeBatchArgs {
+        g,
+        set,
+        f,
+        gids,
+        vals,
+        masks,
+        prefix_buf,
+        offs,
+        plens,
+        n,
+    }: GroupDistFusedMergeBatchArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::group::dist_tiered::try_ensure_fused_arrays(g, set)?;
         let mut done = 0u32;
         if !fused_moved(set, f) {
-            fused_try_add_batch(g, set, f, gids, vals, masks, n, &mut done)?;
+            fused_try_add_batch(FusedTryAddBatchArgs {
+                g,
+                set,
+                f,
+                gids,
+                vals,
+                masks,
+                n,
+                done_out: &mut done,
+            })?;
             if done == n {
                 return Ok(());
             }

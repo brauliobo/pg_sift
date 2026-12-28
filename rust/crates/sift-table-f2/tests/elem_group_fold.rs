@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 //! Safe atomic `LeafStorage` + `ElemGroup` `col_delta` fold regression & stress
 //! tests targeting the C `fold_group.c:143` NULL-leaf / sibling-drift bug class,

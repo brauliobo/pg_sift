@@ -334,7 +334,7 @@ impl VmSweepHost for PgVmHost {
         let _ = self.io(
             9,
             CVmIo {
-                i0: idx as c_int,
+                i0: idx as i32,
                 p0: (&raw mut raw).cast(),
                 ..Default::default()
             },
@@ -429,7 +429,7 @@ impl VmSweepHost for PgVmHost {
                 fl: flags,
                 u0: horizon,
                 u1: locked_mask,
-                i0: idx.len() as c_int,
+                i0: idx.len() as i32,
                 cp0: idx.as_ptr().cast(),
                 cp1: bits.as_ptr().cast(),
                 ..Default::default()
@@ -516,7 +516,7 @@ impl VmSweepHost for PgVmHost {
             CVmIo {
                 a: limit,
                 b: pop_gen_start,
-                i0: c_occ.len() as c_int,
+                i0: c_occ.len() as i32,
                 cp0: c_occ.as_ptr().cast(),
                 ..Default::default()
             },
@@ -578,18 +578,32 @@ pub unsafe fn sift_tbl_vm_orphan_prep_free(prep: *mut c_void) {
         let _ = unsafe { Box::from_raw(prep.cast::<VmOrphanPrep>()) };
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftTblVmVacuumOptsArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub oldest: CFullTransactionId,
+    pub freeze: CFullTransactionId,
+    pub indexes: *mut *mut c_void,
+    pub nindexes: c_int,
+    pub stats: *mut *mut c_void,
+    pub bstrategy: *mut c_void,
+    pub already_swept: bool,
+    pub seen: CVmOrphanSeen,
+    pub skip_indexes: bool,
+}
 pub unsafe fn sift_tbl_vm_vacuum_opts(
-    rel: *mut sift_abi::HostRel,
-    oldest: CFullTransactionId,
-    freeze: CFullTransactionId,
-    indexes: *mut *mut c_void,
-    nindexes: c_int,
-    stats: *mut *mut c_void,
-    bstrategy: *mut c_void,
-    already_swept: bool,
-    seen: CVmOrphanSeen,
-    skip_indexes: bool,
+    SiftTblVmVacuumOptsArgs {
+        rel,
+        oldest,
+        freeze,
+        indexes,
+        nindexes,
+        stats,
+        bstrategy,
+        already_swept,
+        seen,
+        skip_indexes,
+    }: SiftTblVmVacuumOptsArgs,
 ) -> bool {
     unsafe {
         tbl_pg_val(rel, || {

@@ -1,12 +1,25 @@
+use sift_pg_base::zero::FromZeros;
+pub(crate) struct SparseReadAndPutDayArgs<'a0, 'a1> {
+    pub(crate) c: &'a0 mut WireCurC,
+    pub(crate) sh: &'a1 SiftScopeShapeC,
+    pub(crate) vf: u8,
+    pub(crate) day_id: i32,
+    pub(crate) want: bool,
+    pub(crate) out_slot: *mut SiftScopeCubeAccC,
+    pub(crate) any_slot: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sparse_read_and_put_day(
-    c: &mut WireCurC,
-    sh: &SiftScopeShapeC,
-    vf: u8,
-    day_id: i32,
-    want: bool,
-    out_slot: *mut SiftScopeCubeAccC,
-    any_slot: *mut bool,
-    err: *mut SiftErrBuf,
+    SparseReadAndPutDayArgs {
+        c,
+        sh,
+        vf,
+        day_id,
+        want,
+        out_slot,
+        any_slot,
+        err,
+    }: SparseReadAndPutDayArgs<'_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut day_cube = SiftScopeCubeAccC::default();
@@ -54,14 +67,12 @@ unsafe fn wire_day_merge(
             return SiftStatus::Ok;
         }
         let bytes = slice::from_raw_parts(c.p.cast::<u8>(), clen as usize);
-        let mut cube = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let ok =
-            sift_pg_base::try_status!(value, sday_read_cube(&*dst, bytes, cube.as_mut_ptr(), err));
+        let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
+        let ok = sift_pg_base::try_status!(value, sday_read_cube(&*dst, bytes, &raw mut cube, err));
         if !ok {
             c.bad = true;
             return SiftStatus::Ok;
         }
-        let mut cube = cube.assume_init();
         let st = sday_merge_cube_inner(dst, cube.shape, day, &cube, err);
         sift_scube_free(&mut cube);
         crate::try_status!(st);
@@ -84,9 +95,9 @@ unsafe fn wire_days_merge(
     }
     SiftStatus::Ok
 }
-unsafe fn day_walk_inner(
+struct DayWalkInnerArgs<'a0> {
     bytes: *const c_char,
-    entry: &SiftScopeDayBlockEntryC,
+    entry: &'a0 SiftScopeDayBlockEntryC,
     want_mask: u32,
     out: *mut SiftScopeCubeAccC,
     any: *mut bool,
@@ -94,6 +105,19 @@ unsafe fn day_walk_inner(
     shift: i32,
     dst: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
+}
+unsafe fn day_walk_inner(
+    DayWalkInnerArgs {
+        bytes,
+        entry,
+        want_mask,
+        out,
+        any,
+        per_day,
+        shift,
+        dst,
+        err,
+    }: DayWalkInnerArgs<'_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if (entry.flags & !SIFT_DAYBLOCK_KNOWN) != 0 || (entry.flags & SIFT_DAYBLOCK_KEY_PACK) != 0
@@ -131,16 +155,16 @@ unsafe fn day_walk_inner(
                             0
                         };
                         let want = ((want_mask >> d) & 1) != 0;
-                        if !sparse_read_and_put_day(
-                            &mut c,
-                            &sh,
+                        if !sparse_read_and_put_day(SparseReadAndPutDayArgs {
+                            c: &mut c,
+                            sh: &sh,
                             vf,
-                            mstart + (d as i32),
+                            day_id: mstart + (d as i32),
                             want,
-                            out.add(at),
-                            any.add(at),
+                            out_slot: out.add(at),
+                            any_slot: any.add(at),
                             err,
-                        )? {
+                        })? {
                             break;
                         }
                     }
@@ -201,17 +225,17 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_mask(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        match day_walk_inner(
+        match day_walk_inner(DayWalkInnerArgs {
             bytes,
-            &*entry,
+            entry: &*entry,
             want_mask,
             out,
             any,
-            false,
-            0,
-            ptr::null_mut(),
+            per_day: false,
+            shift: 0,
+            dst: ptr::null_mut(),
             err,
-        ) {
+        }) {
             Ok(ok) => {
                 *ok_out = ok;
                 SiftStatus::Ok
@@ -220,28 +244,41 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_mask(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aDayblockUnpackDaysArgs<'a0, 'a1> {
+    pub bytes: *const c_char,
+    pub entry: &'a0 SiftScopeDayBlockEntryC,
+    pub want_mask: u32,
+    pub shift: i32,
+    pub day: *mut SiftScopeCubeAccC,
+    pub has: *mut bool,
+    pub ok_out: *mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_dayblock_unpack_days(
-    bytes: *const c_char,
-    entry: &SiftScopeDayBlockEntryC,
-    want_mask: u32,
-    shift: i32,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aDayblockUnpackDaysArgs {
+        bytes,
+        entry,
+        want_mask,
+        shift,
+        day,
+        has,
+        ok_out,
+        err,
+    }: SiftRsF2aDayblockUnpackDaysArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
-        match day_walk_inner(
+        match day_walk_inner(DayWalkInnerArgs {
             bytes,
-            &*entry,
+            entry: &*entry,
             want_mask,
-            day,
-            has,
-            true,
+            out: day,
+            any: has,
+            per_day: true,
             shift,
-            ptr::null_mut(),
+            dst: ptr::null_mut(),
             err,
-        ) {
+        }) {
             Ok(ok) => {
                 *ok_out = ok;
                 SiftStatus::Ok
@@ -497,10 +534,9 @@ pub(crate) unsafe fn l1_excl_fold_inner(
             }
             if !months.is_null() {
                 let mslice = slice::from_raw_parts(c.p.cast::<u8>(), clen as usize);
-                let mut mc = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-                match scube_read_slice(mslice, true, true, mc.as_mut_ptr(), err) {
+                let mut mc: SiftScopeCubeAccC = FromZeros::new_zeroed();
+                match scube_read_slice(mslice, true, true, &raw mut mc, err) {
                     Ok(true) => {
-                        let mut mc = mc.assume_init();
                         let compat = i == 0 || sift_scope_shape_compatible(&mc.shape, &mshape);
                         if !compat {
                             c.bad = true;
@@ -612,29 +648,29 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_to_table(
 ) -> SiftStatus {
     unsafe {
         let res = if (er.flags & SIFT_DAYBLOCK_KEY_PACK) != 0 {
-            sparse_key_walk_inner(
+            sparse_key_walk_inner(SparseKeyWalkInnerArgs {
                 bytes,
-                er,
-                0,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                false,
+                entry: er,
+                lo_day: 0,
+                hi_day: 0,
+                out: ptr::null_mut(),
+                any: ptr::null_mut(),
+                per_day: false,
                 dst,
                 err,
-            )
+            })
         } else {
-            day_walk_inner(
+            day_walk_inner(DayWalkInnerArgs {
                 bytes,
-                er,
-                u32::MAX,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                false,
-                0,
+                entry: er,
+                want_mask: u32::MAX,
+                out: ptr::null_mut(),
+                any: ptr::null_mut(),
+                per_day: false,
+                shift: 0,
                 dst,
                 err,
-            )
+            })
         };
         match res {
             Ok(ok) => {

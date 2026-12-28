@@ -12,7 +12,7 @@ use crate::f2::storage::build::proj_scan::CF2Bound;
 use crate::f2::storage::col_delta::CPlanSnapshotPrefix;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use core::ffi::{CStr, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 pub use sift_abi::col::{
     SIFT_COL_CMP_KEY_EXISTS as ABI_COLOP_KEY_EXISTS, SIFT_COL_CMP_NOTNULL as ABI_COLOP_NOTNULL,
@@ -21,6 +21,7 @@ pub use sift_abi::col::{
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub(crate) const SIFT_PF_FIRST_GRANULES: u32 = 4;
 pub(crate) use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
 pub use crate::f2::storage::abi::consts::SIFT_PF_WINDOW_GRANULES;
@@ -28,9 +29,9 @@ pub(crate) const MIN_PREFETCH_PAGES: usize =
     sift_pg_base::abi::consts_shared::SIFT_PF_MIN_PAGES as usize;
 pub(crate) use crate::f2::consts::COL_CMP_EQ;
 pub use crate::f2::consts::COL_CMP_IN;
-pub(crate) const COL_CMP_NOTNULL: c_int = ABI_COLOP_NOTNULL as c_int;
-pub(crate) const COL_CMP_PREFIX: c_int = ABI_COLOP_PREFIX as c_int;
-pub(crate) const COL_CMP_KEY_EXISTS: c_int = ABI_COLOP_KEY_EXISTS as c_int;
+pub(crate) const COL_CMP_NOTNULL: c_int = ABI_COLOP_NOTNULL as i32;
+pub(crate) const COL_CMP_PREFIX: c_int = ABI_COLOP_PREFIX as i32;
+pub(crate) const COL_CMP_KEY_EXISTS: c_int = ABI_COLOP_KEY_EXISTS as i32;
 pub(crate) const SIFT_COL_CMP_EXT_BASE: c_int = 19;
 pub use crate::f2::consts::{V_MAYBE, V_NO, V_YES};
 pub(crate) use crate::f2::storage::abi::consts::{SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE};
@@ -137,10 +138,11 @@ pub struct CScanPgInfo {
     pub _pad0: u8,
     pub flags: u32,
 }
+sift_pg_base::from_zeros!(CScanPgInfo);
 impl CScanPgInfo {
     #[inline]
     pub(crate) unsafe fn load(s: *const sift_abi::HostF2Scan) -> Self {
-        let mut out: Self = unsafe { zeroed() };
+        let mut out: Self = FromZeros::new_zeroed();
         unsafe { sift_scan_pg_info(s.cast_mut(), &mut out) };
         out
     }
@@ -186,9 +188,10 @@ pub struct CScanOp {
     pub b2: bool,
     pub _pad0: u8,
 }
+sift_pg_base::from_zeros!(CScanOp);
 impl Default for CScanOp {
     fn default() -> Self {
-        unsafe { zeroed() }
+        FromZeros::new_zeroed()
     }
 }
 #[repr(C)]
@@ -218,6 +221,7 @@ pub struct CPartPreds {
     pub sub_time_lo: i64,
     pub sub_time_hi: i64,
 }
+sift_pg_base::from_zeros!(CPartPreds);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPointCands {
@@ -234,6 +238,7 @@ pub struct CPartCx {
     pub pp: CPartPreds,
     pub pc: CSiftPointCands,
 }
+sift_pg_base::from_zeros!(CPartCx);
 pub use crate::f2::storage::abi::granule::CGranuleView;
 pub use crate::f2::storage::part::pull_prune::abi::{CSiftCfiltPred, CSiftLazyGranule};
 #[repr(C)]
@@ -305,6 +310,7 @@ pub struct CSiftUniqLookup {
     pub plan: *const CPlanSnapshotPrefix,
     pub hits: CSiftUniqHits,
 }
+sift_pg_base::from_zeros!(CSiftUniqLookup);
 const _: () = assert!(size_of::<CPartPreds>() == 160);
 const _: () = assert!(size_of::<CPartCx>() == 216);
 const _: () = assert!(size_of::<CSiftLazyGranule>() == 104);
@@ -417,7 +423,7 @@ pub(crate) unsafe fn load_chunks_and_stat(
             rel,
             lg,
             p0: chunks.as_ptr().cast_mut().cast(),
-            n: chunks.len() as c_int,
+            n: chunks.len() as i32,
             b0: false,
             ..Default::default()
         };
@@ -466,6 +472,17 @@ pub(crate) unsafe fn skip_probe_one(
     }
     Ok(op.n)
 }
+pub(crate) struct ExcBlocksPredOpArgs {
+    pub(crate) nexc: c_int,
+    pub(crate) g: u32,
+}
+impl ExcBlocksPredOpArgs {
+    #[inline(always)]
+    pub(crate) fn new(nexc: c_int, g: u32) -> Self {
+        Self { nexc, g }
+    }
+}
+
 pub(crate) unsafe fn exc_blocks_pred_op(
     rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
@@ -473,8 +490,7 @@ pub(crate) unsafe fn exc_blocks_pred_op(
     schema: *const CSiftColSchema,
     p: &CColPred,
     exc: *const CVariantExcSummary,
-    nexc: c_int,
-    g: u32,
+    ExcBlocksPredOpArgs { nexc, g }: ExcBlocksPredOpArgs,
 ) -> Result<bool, SiftError> {
     let mut eop = CScanOp {
         rel,

@@ -108,7 +108,7 @@ fn memo_fill(
         for (j, dst) in out_s.iter_mut().enumerate() {
             let row = match rows_opt {
                 Some(rs) => i32::from(rs[j]),
-                None => j as c_int,
+                None => j as i32,
             };
             if !chunk_row_valid(c, row as usize) {
                 *dst = CStrCell {
@@ -606,15 +606,28 @@ pub(crate) fn cfstr_bits_live_in_impl(
         Ok(!o.unsure)
     }
 }
+#[derive(Debug)]
+pub struct SiftR3CfstrMemoStrsInArgs {
+    pub m: *const CStrMemo,
+    pub v: *const CGranuleView,
+    pub col: c_int,
+    pub rows: *const u16,
+    pub nrows: u16,
+    pub out: *mut CStrCell,
+    pub found_out: *mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_cfstr_memo_strs_in(
-    m: *const CStrMemo,
-    v: *const CGranuleView,
-    col: c_int,
-    rows: *const u16,
-    nrows: u16,
-    out: *mut CStrCell,
-    found_out: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftR3CfstrMemoStrsInArgs {
+        m,
+        v,
+        col,
+        rows,
+        nrows,
+        out,
+        found_out,
+        err,
+    }: SiftR3CfstrMemoStrsInArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -625,15 +638,28 @@ pub unsafe fn sift_r3_cfstr_memo_strs_in(
         crate::guard::run_ffi(err, _f)
     }
 }
+#[derive(Debug)]
+pub struct SiftR3CfstrBitsLiveInArgs {
+    pub m: *mut CStrMemo,
+    pub cp: *const CCfiltPred,
+    pub c: *const CChunk,
+    pub dense_live: *const u64,
+    pub live_nn: u32,
+    pub dense: *mut u64,
+    pub handled_out: *mut bool,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_r3_cfstr_bits_live_in(
-    m: *mut CStrMemo,
-    cp: *const CCfiltPred,
-    c: *const CChunk,
-    dense_live: *const u64,
-    live_nn: u32,
-    dense: *mut u64,
-    handled_out: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftR3CfstrBitsLiveInArgs {
+        m,
+        cp,
+        c,
+        dense_live,
+        live_nn,
+        dense,
+        handled_out,
+        err,
+    }: SiftR3CfstrBitsLiveInArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -655,6 +681,15 @@ pub unsafe fn sift_r3_cfstr_bits_live(
 ) -> SiftStatus {
     unsafe {
         let m = sift_cfstr_memo_active();
-        sift_r3_cfstr_bits_live_in(m, cp, c, dense_live, live_nn, dense, handled_out, err)
+        sift_r3_cfstr_bits_live_in(SiftR3CfstrBitsLiveInArgs {
+            m,
+            cp,
+            c,
+            dense_live,
+            live_nn,
+            dense,
+            handled_out,
+            err,
+        })
     }
 }

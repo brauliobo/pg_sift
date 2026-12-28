@@ -8,3 +8,4 @@ pub struct CSiftAggPgItem {
     pub nin: c_int,
     pub col: [CSiftAggCol; 256],
 }
+sift_pg_base::from_zeros!(CSiftAggPgItem);

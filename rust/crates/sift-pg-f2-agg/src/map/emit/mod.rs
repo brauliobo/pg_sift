@@ -1,6 +1,7 @@
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_cell_count_get, sift_pg_map_eval_jexpr, sift_pg_map_gran_wire_len,
 };
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod budget;
 pub(crate) mod part;
 use crate::common::{err_failed, err_status};
@@ -11,7 +12,7 @@ use crate::map::dim::sift_agg_map_mem_exact_keys;
 use crate::preagg::elem_month::plan::sift_agg_preagg_date_span_to_dim;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::soa::sift_agg_preagg_apply_pred_bound;
-pub(crate) use crate::preagg::soa::sift_agg_preagg_tighten_bound;
+pub(crate) use crate::preagg::soa::{SiftAggPreaggTightenBoundArgs, sift_agg_preagg_tighten_bound};
 use crate::two::star_read::CSiftPreaggReadSpec;
 pub use budget::*;
 use core::ffi::{c_int, c_void};
@@ -23,7 +24,8 @@ use sift_f2_agg::map_preagg::contract_emit::{
     SIFT_PDIM_INT64, elem_cube_per_cell, elem_raw_budget,
 };
 use sift_f2_agg::map_preagg::emit_cost::{
-    map_match_fraction, map_read_spec_agg_masks, map_time_fraction,
+    MapMatchFractionArgs, MapReadSpecAggMasksArgs, map_match_fraction, map_read_spec_agg_masks,
+    map_time_fraction,
 };
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 pub(crate) use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
@@ -91,7 +93,7 @@ pub(crate) unsafe fn sift_agg_map_dim_build_keys(m: *mut CMapPreagg, n: u32) {
                 ptr::addr_of_mut!(mr.rvec[i])
             } else if mr.dim_ctx.month_shifted
                 && mr.dim_ctx.month_in_jexpr
-                && i as c_int == mr.month_key_idx
+                && i as i32 == mr.month_key_idx
             {
                 ptr::addr_of_mut!(mr.dim_ctx.shift_vec)
             } else if mr.dim_ctx.key_jexpr[i] >= 0 {
@@ -241,7 +243,16 @@ fn apply_time_spans_impl(
             all_lo = all_lo.min(lo);
             all_hi = all_hi.max(hi);
         }
-        sift_agg_preagg_tighten_bound(spec, d, false, true, true, all_lo, true, all_hi);
+        sift_agg_preagg_tighten_bound(SiftAggPreaggTightenBoundArgs {
+            spec,
+            d,
+            uns: false,
+            require_nonnull: true,
+            set_lo: true,
+            lo: all_lo,
+            set_hi: true,
+            hi: all_hi,
+        });
         let db = &mut spec.dim_bound[d as usize];
         if ns > 1 && db.nspans == 0 {
             db.nspans = ns as u16;
@@ -335,16 +346,16 @@ pub(crate) unsafe fn map_match_frac_impl(
             false
         };
         return_on_error!(err, 1.0);
-        map_match_fraction(
-            tf,
-            dc.has_mem_filter && dc.mem_has_bounds,
-            dc.mem_min,
-            dc.mem_max,
-            u64::from(dc.mem_nkeys),
-            has_mz,
-            z.min_bits as i64,
-            z.max_bits as i64,
-        )
+        map_match_fraction(MapMatchFractionArgs {
+            time_frac: tf,
+            has_mem_bounds: dc.has_mem_filter && dc.mem_has_bounds,
+            mem_min: dc.mem_min,
+            mem_max: dc.mem_max,
+            mem_nkeys: u64::from(dc.mem_nkeys),
+            has_mem_zone: has_mz,
+            mz_min: z.min_bits as i64,
+            mz_max: z.max_bits as i64,
+        })
     }
 }
 pub(crate) unsafe fn map_build_read_spec_rs(
@@ -364,7 +375,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                 let or = &*o;
                 let cdr = &*cd;
                 let sp = &mut *spec;
-                *sp = core::mem::zeroed();
+                *sp = FromZeros::new_zeroed();
                 let nel = (*mr.u).nel.max(0) as usize;
                 for c in 0..nel {
                     if ((mr.dims >> c) & 1) != 0 && mr.pb.cdim[c] >= 0 {
@@ -427,7 +438,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                         {
                             let z_opt = offer_zone(cdr.dim_leaf[d as usize]);
                             return_on_error!(err, Ok(()));
-                            if k as c_int == mr.dim_ctx.mem_in_pred
+                            if k as i32 == mr.dim_ctx.mem_in_pred
                                 && !mr.dim_ctx.mem_in_vals.is_null()
                                 && mr.dim_ctx.mem_in_nvals > 0
                             {
@@ -444,15 +455,22 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                                 let mut lo = 0i64;
                                 let mut hi = 0i64;
                                 if crate::map::dim::sift_agg_map_in_zone_bounds(
-                                    (*(*(m)).u).ps.pred.add((k as c_int) as usize),
+                                    (*(*(m)).u).ps.pred.add((k as i32) as usize),
                                     &z,
                                     &mut lo,
                                     &mut hi,
                                 ) && !err_failed(err)
                                 {
-                                    sift_agg_preagg_tighten_bound(
-                                        spec, d, false, true, true, lo, true, hi,
-                                    );
+                                    sift_agg_preagg_tighten_bound(SiftAggPreaggTightenBoundArgs {
+                                        spec,
+                                        d,
+                                        uns: false,
+                                        require_nonnull: true,
+                                        set_lo: true,
+                                        lo,
+                                        set_hi: true,
+                                        hi,
+                                    });
                                 }
                                 return_on_error!(err, Ok(()));
                             }
@@ -537,37 +555,46 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                                 z_opt.as_ref().map_or(ptr::null(), |z| z),
                             );
                         } else if mr.dim_ctx.ldim_has_bounds {
-                            sift_agg_preagg_tighten_bound(
+                            sift_agg_preagg_tighten_bound(SiftAggPreaggTightenBoundArgs {
                                 spec,
-                                ld,
-                                false,
-                                true,
-                                true,
-                                mr.dim_ctx.ldim_min,
-                                true,
-                                mr.dim_ctx.ldim_max,
-                            );
+                                d: ld,
+                                uns: false,
+                                require_nonnull: true,
+                                set_lo: true,
+                                lo: mr.dim_ctx.ldim_min,
+                                set_hi: true,
+                                hi: mr.dim_ctx.ldim_max,
+                            });
                         } else {
-                            sift_agg_preagg_tighten_bound(spec, ld, false, true, true, 1, true, 0);
+                            sift_agg_preagg_tighten_bound(SiftAggPreaggTightenBoundArgs {
+                                spec,
+                                d: ld,
+                                uns: false,
+                                require_nonnull: true,
+                                set_lo: true,
+                                lo: 1,
+                                set_hi: true,
+                                hi: 0,
+                            });
                         }
                     }
                 }
                 let na = (*mr.spec).naggs.max(0) as usize;
-                let (dm, mm, dsm, nb, nf) = map_read_spec_agg_masks(
-                    opt_slice(mr.pb.meas, na),
-                    opt_slice(mr.pb.dist_mode, na),
-                    opt_slice(mr.pb.dist, na),
-                    opt_slice(mr.pb.bin_mask, na),
-                    mr.pb.bin_direct,
-                    cdr.bin_meas,
-                    cdr.flags,
-                    cdr.ndims,
-                    mr.pb.nn_meas,
-                    mr.pb.bcol,
-                    mr.pb.is_per_fact,
-                    mr.has_count_rows && mr.dim_ctx.kdim >= 0,
-                    sp.dim_mask,
-                );
+                let (dm, mm, dsm, nb, nf) = map_read_spec_agg_masks(MapReadSpecAggMasksArgs {
+                    meas: opt_slice(mr.pb.meas, na),
+                    dist_mode: opt_slice(mr.pb.dist_mode, na),
+                    dist: opt_slice(mr.pb.dist, na),
+                    bin_mask: opt_slice(mr.pb.bin_mask, na),
+                    bin_direct: mr.pb.bin_direct,
+                    cd_bin_meas: cdr.bin_meas,
+                    cd_flags: cdr.flags,
+                    cd_ndims: cdr.ndims,
+                    nn_meas: mr.pb.nn_meas,
+                    bcol: mr.pb.bcol,
+                    is_per_fact: mr.pb.is_per_fact,
+                    has_count_rows_kdim: mr.has_count_rows && mr.dim_ctx.kdim >= 0,
+                    dim_mask_in: sp.dim_mask,
+                });
                 sp.dim_mask = dm;
                 sp.meas_mask = mm;
                 sp.dist_mask = dsm;

@@ -140,6 +140,7 @@ pub struct CMapFamilyMeta {
     pub _pad1: [u8; 24],
     pub cube: [[u8; 72]; SIFT_PREAGG_MAX_CUBES],
 }
+sift_pg_base::from_zeros!(CMapFamilyMeta);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapF2Store {

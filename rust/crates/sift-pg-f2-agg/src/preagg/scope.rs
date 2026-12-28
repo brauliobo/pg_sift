@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
             sift_agg_scope_weight_str(
                 sbr.weights.cast(),
                 d.bytes.add(start as usize),
-                (end - start) as c_int,
+                (end - start) as i32,
             )
         } else {
             sift_agg_scope_weight_i64(sbr.weights.cast(), gr.keys[sd])

@@ -131,3 +131,4 @@ pub struct SiftRsF6OpReq {
     pub out_i32: [i32; 4],
     pub out_u32: [u32; 2],
 }
+sift_pg_base::from_zeros!(SiftRsF6OpReq);

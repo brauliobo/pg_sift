@@ -33,6 +33,7 @@ pub struct SiftDaymaskC {
     pub col: u16,
     pub is_usec: bool,
 }
+sift_pg_base::from_zeros!(SiftDaymaskC);
 pub use sift_pg_col::host::types::{SiftDaymaskBuilder, SiftSecInputC};
 fn daymask_err_cstr(msg: &str) -> *const c_char {
     match msg {

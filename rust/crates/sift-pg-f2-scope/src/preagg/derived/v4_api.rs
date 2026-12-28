@@ -10,6 +10,7 @@ use crate::host::host_alloc_bytes;
 use crate::host::{sift_index_quarantined, sift_quarantine_planned};
 use crate::preagg::derived::abi::{DerivedBranchEntry, GRANULE_DIR_LEVELS, SiftDerivedLedger};
 use crate::preagg::derived::io::{
+    SiftRsDerivedV4DirWriteCowArgs, SiftRsDerivedV4DirWriteStreamArgs,
     sift_rs_derived_v4_dir_write_cow, sift_rs_derived_v4_dir_write_stream,
 };
 use crate::preagg::derived_ledger_api::dir::derived_tree_shape_levels;
@@ -63,15 +64,27 @@ pub(crate) unsafe fn sift_derived_v4_read_root_branches(
         );
     }
 }
+pub(crate) struct SiftDerivedV4DirWriteArgs<'a0, 'a1> {
+    pub(crate) index: *mut sift_abi::HostRel,
+    pub(crate) ledger: *const SiftDerivedLedger,
+    pub(crate) previous: *const SiftDerivedLedger,
+    pub(crate) generation: u64,
+    pub(crate) guard: *mut c_void,
+    pub(crate) blocks: &'a0 mut *mut u32,
+    pub(crate) nblocks: &'a1 mut c_int,
+    pub(crate) below: u32,
+}
 pub(crate) unsafe fn sift_derived_v4_dir_write(
-    index: *mut sift_abi::HostRel,
-    ledger: *const SiftDerivedLedger,
-    previous: *const SiftDerivedLedger,
-    generation: u64,
-    guard: *mut c_void,
-    blocks: &mut *mut u32,
-    nblocks: &mut c_int,
-    below: u32,
+    SiftDerivedV4DirWriteArgs {
+        index,
+        ledger,
+        previous,
+        generation,
+        guard,
+        blocks,
+        nblocks,
+        below,
+    }: SiftDerivedV4DirWriteArgs<'_, '_>,
 ) -> u32 {
     unsafe {
         let mut io = SiftDerivedPgIoCtxC::default();
@@ -83,17 +96,17 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
         if !out_p.is_null() && (*out_p).records.is_null() && led.n > 0 {
             let sort_ctx = (*out_p).sort;
             crate::pg_result(index, || {
-                sift_rs_derived_v4_dir_write_stream(
-                    &host,
+                sift_rs_derived_v4_dir_write_stream(SiftRsDerivedV4DirWriteStreamArgs {
+                    host: &host,
                     ledger,
-                    sort_ctx,
-                    sift_derived_bsort_next_try,
+                    stream_ctx: sort_ctx,
+                    stream_next: sift_derived_bsort_next_try,
                     generation,
                     allow_lz4,
-                    blocks,
-                    nblocks,
-                    &mut root,
-                )
+                    blocks_out: blocks,
+                    nblocks_out: nblocks,
+                    root_out: &mut root,
+                })
             });
             return root;
         }
@@ -117,7 +130,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
             let mut npages: c_int = 0;
             derived_tree_shape_levels(
                 V4_BRANCH_CAP as i32,
-                GRANULE_DIR_LEVELS as c_int,
+                GRANULE_DIR_LEVELS as i32,
                 (*previous).nleaves,
                 count.as_mut_ptr(),
                 offset.as_mut_ptr(),
@@ -141,29 +154,29 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
             }
         }
         crate::pg_result(index, || {
-            sift_rs_derived_v4_dir_write_cow(
-                &host,
-                &*ledger,
+            sift_rs_derived_v4_dir_write_cow(SiftRsDerivedV4DirWriteCowArgs {
+                host: &host,
+                ledger: &*ledger,
                 previous,
-                ledger.cast_mut().cast::<c_void>(),
-                sift_derived_rec_get_try,
-                previous.cast_mut().cast::<c_void>(),
-                if previous.is_null() {
+                cur_ctx: ledger.cast_mut().cast::<c_void>(),
+                cur_get: sift_derived_rec_get_try,
+                prev_ctx: previous.cast_mut().cast::<c_void>(),
+                prev_get: if previous.is_null() {
                     None
                 } else {
                     Some(sift_derived_rec_get_try)
                 },
-                validate,
+                validate_only: validate,
                 root_branches,
-                nroot,
+                nroot_branches: nroot,
                 generation,
                 below,
                 allow_lz4,
-                blocks,
-                nblocks,
-                &mut reused,
-                &mut root,
-            )
+                blocks_out: blocks,
+                nblocks_out: nblocks,
+                reused_out: &mut reused,
+                root_out: &mut root,
+            })
         });
         sift_pg_base::guard::free_opt(root_branches);
         #[cfg(feature = "testing")]

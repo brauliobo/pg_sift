@@ -4,8 +4,8 @@ use crate::f2::storage::tier::build_anchor::{
 };
 use crate::manifest::CSiftPartTailView;
 use crate::manifest::aux::{
-    sift_rs_scopedir_read, sift_rs_tierdir_blocks, sift_rs_tierdir_find,
-    sift_rs_tierdir_find_batch, sift_rs_tierdir_read,
+    SiftRsTierdirFindBatchArgs, sift_rs_scopedir_read, sift_rs_tierdir_blocks,
+    sift_rs_tierdir_find, sift_rs_tierdir_find_batch, sift_rs_tierdir_read,
 };
 use crate::manifest::core::sift_rs_manifest_check;
 #[cfg(feature = "testing")]
@@ -19,7 +19,9 @@ use crate::manifest::mf::io::{
 };
 use crate::manifest::mf::rt_read::sift_struct_read_active;
 use crate::manifest::ops::sift_rs_mf_partlist_anchor;
-use crate::manifest::owners_batch::{CRsSourceState, sift_rs_mf_source_next};
+use crate::manifest::owners_batch::{
+    CRsSourceState, SiftRsMfSourceNextArgs, sift_rs_mf_source_next,
+};
 use crate::manifest::pg_io::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, PgXlog, pg_call_res, rel_nblocks,
     sift_f2_pg_note_block0_x, sift_f2_pg_rel_locator,
@@ -100,7 +102,7 @@ pub unsafe extern "C" fn sift_rs_manifest_read_parts_impl(
                 return Ok(ptr::null_mut());
             };
             let p = palloc_copy(&parts, true)?;
-            *nparts = parts.len() as c_int;
+            *nparts = parts.len() as i32;
             Ok(p)
         })
     }
@@ -128,7 +130,7 @@ pub(crate) fn read_parts_bounded_inner(
             return Ok(ptr::null_mut());
         };
         let p = palloc_copy(&parts, true)?;
-        *nparts = parts.len() as c_int;
+        *nparts = parts.len() as i32;
         Ok(p)
     }
 }
@@ -295,9 +297,16 @@ pub(crate) unsafe fn sift_manifest_find_tier_batch(
         }
         pg_call_res(rel, || {
             let mut hits = 0i32;
-            (sift_rs_tierdir_find_batch(
-                rel, meta, part_gens, n, out, found, pages_read, &mut hits,
-            ))?;
+            (sift_rs_tierdir_find_batch(SiftRsTierdirFindBatchArgs {
+                rel,
+                meta,
+                part_gens,
+                n,
+                out_refs: out,
+                out_found: found,
+                out_pages: pages_read,
+                out_hits: &mut hits,
+            }))?;
             Ok(hits)
         })
     }
@@ -449,17 +458,17 @@ pub(crate) fn source_next_inner(
         let nb = rel_nblocks(rel)?;
         let mut more = false;
         let p = &mut *page;
-        (sift_rs_mf_source_next(
+        (sift_rs_mf_source_next(SiftRsMfSourceNextArgs {
             rel,
             entry,
-            u64::from(nb),
-            &mut st,
-            c.image,
-            &mut p.first,
-            &mut p.n,
-            p.parts.as_mut_ptr(),
-            &mut more,
-        ))?;
+            max_steps: u64::from(nb),
+            state: &mut st,
+            image_buf: c.image,
+            out_first: &mut p.first,
+            out_n: &mut p.n,
+            out_parts: p.parts.as_mut_ptr(),
+            out_more: &mut more,
+        }))?;
         c.next = st.next;
         c.generation = st.generation;
         c.ordinal = st.ordinal;
@@ -532,35 +541,39 @@ pub(crate) unsafe fn part_tail_commit_heads_inner(
         }?;
     }
     if sift_f2_manifest::tree_tail::can_commit_heads_in_place(
-        crate::manifest::mf::io::is_tail_backed(ent),
-        view.tail_blk,
-        view.tail_ver,
-        ent.flags,
-        meta.common.format_minor,
-        meta.common.compat_flags,
-        e.set_l0_bounds,
-        other,
-        l0,
-        pd,
-        e.set_col_delta,
-        &cd,
+        sift_f2_manifest::tree_tail::CanCommitHeadsInPlaceArgs {
+            tail_backed: crate::manifest::mf::io::is_tail_backed(ent),
+            tail_blk: view.tail_blk,
+            tail_ver: view.tail_ver,
+            entry_flags: ent.flags,
+            format_minor: meta.common.format_minor,
+            compat_flags: meta.common.compat_flags,
+            set_l0_bounds: e.set_l0_bounds,
+            has_other_edits: other,
+            eff_l0: l0,
+            eff_pd: pd,
+            set_cd: e.set_col_delta,
+            eff_cd: &cd,
+        },
     ) {
         crate::manifest::mf::rt_tail::update_in_place_inner(
-            rel,
-            ent.part_id,
-            view.tail_blk,
-            e.set_l0_slab,
-            e.new_l0_slab_blk,
-            e.new_l0_pages,
-            e.new_l0_rows,
-            e.set_pend_del,
-            e.new_pend_del_blk,
-            e.new_pend_del_pages,
-            e.new_pend_del_recs,
-            e.set_col_delta,
-            e.set_col_delta.then_some(e.new_col_delta),
-            e.set_l0_bounds,
-            Some(e.new_l0_bounds),
+            crate::manifest::mf::rt_tail::UpdateInPlaceInnerArgs {
+                rel,
+                part_id: ent.part_id,
+                tail_blk: view.tail_blk,
+                set_l0: e.set_l0_slab,
+                l0_head: e.new_l0_slab_blk,
+                l0_pages: e.new_l0_pages,
+                l0_rows: e.new_l0_rows,
+                set_pd: e.set_pend_del,
+                pd_head: e.new_pend_del_blk,
+                pd_pages: e.new_pend_del_pages,
+                pd_recs: e.new_pend_del_recs,
+                set_cd: e.set_col_delta,
+                cd: e.set_col_delta.then_some(e.new_col_delta),
+                set_l0_bounds: e.set_l0_bounds,
+                l0_bounds: Some(e.new_l0_bounds),
+            },
         )?;
         if !e.committed.is_null() {
             unsafe { ptr::write_volatile(e.committed, true) };

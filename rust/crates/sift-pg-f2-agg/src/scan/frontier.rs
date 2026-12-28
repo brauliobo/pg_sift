@@ -1,15 +1,16 @@
 use super::layout::ScanState;
 use crate::common::host_free_ptr;
 use crate::leaf::pg::{
-    CSiftPlanPartList, sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_unit_call,
-    sift_f2as_pg_part_key_marks, sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux,
-    sift_f2as_pg_pin_exc, sift_f2as_pg_pin_open, sift_f2as_pg_pin_unhold,
-    sift_f2as_pg_point_dir_cands, sift_f2as_pg_scan_survey, sift_f2as_pg_stat_add,
-    sift_f2as_pg_stride_read_tstride, sift_f2as_pg_stride_sub_count,
+    CSiftPlanPartList, SiftF2asPgFrontierUnitCallArgs, SiftF2asPgPointDirCandsArgs,
+    sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_unit_call, sift_f2as_pg_part_key_marks,
+    sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, sift_f2as_pg_pin_open,
+    sift_f2as_pg_pin_unhold, sift_f2as_pg_point_dir_cands, sift_f2as_pg_scan_survey,
+    sift_f2as_pg_stat_add, sift_f2as_pg_stride_read_tstride, sift_f2as_pg_stride_sub_count,
     sift_f2as_pg_stride_sub_overlaps, sift_f2as_pg_stride_sub_time,
 };
 use crate::proj::ord_frontier::{
-    sift_f2as_pg_frontier_partition_step, sift_f2as_pg_frontier_walk_begin,
+    SiftF2asPgFrontierPartitionStepArgs, sift_f2as_pg_frontier_partition_step,
+    sift_f2as_pg_frontier_walk_begin,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -17,6 +18,7 @@ use sift_abi::format::{SIFT_KEY_DESC, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_H
 use sift_f2_agg::scan::{FrontierBound, FrontierPart, sort_frontier_parts};
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_base::abi::consts_shared::SIFT_KEY_PLAN_RANGES;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::range::{SiftBound, SiftComp, sift_bound_comp, sift_bound_unpack};
 use sift_pg_f2_storage::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_TSTRIDE_ROWS};
 use sift_pg_f2_storage::storage::abi::base::CVariantExcSummary;
@@ -126,7 +128,7 @@ fn clear_active(words: &mut [u64]) -> u64 {
 #[inline]
 fn bound_lead_int(packed: *const u8, flags: u32) -> Option<i64> {
     unsafe {
-        let mut b: SiftBound = core::mem::zeroed();
+        let mut b: SiftBound = FromZeros::new_zeroed();
         let mut stored = 0i64;
         if !(sift_bound_unpack(packed, &mut b)) {
             return None;
@@ -404,15 +406,27 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
         err_status(err)
     }
 }
+pub(crate) struct SiftR3RsScanPointArgs<'a0, 'a1> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) s: *const sift_abi::HostF2Scan,
+    pub(crate) schema: *const SiftColSchema,
+    pub(crate) pin: *mut c_void,
+    pub(crate) patched: bool,
+    pub(crate) cands: *mut c_void,
+    pub(crate) out: &'a0 mut *mut c_void,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_scan_point(
-    rel: *mut HostRel,
-    s: *const sift_abi::HostF2Scan,
-    schema: *const SiftColSchema,
-    pin: *mut c_void,
-    patched: bool,
-    cands: *mut c_void,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftR3RsScanPointArgs {
+        rel,
+        s,
+        schema,
+        pin,
+        patched,
+        cands,
+        out,
+        err,
+    }: SiftR3RsScanPointArgs<'_, '_>,
 ) -> SiftStatus {
     let state = s.cast::<ScanState>();
     unsafe {
@@ -437,16 +451,16 @@ pub(crate) unsafe fn sift_r3_rs_scan_point(
                 return ptr::null_mut();
             }
             let preds = (*state).preds;
-            if sift_f2as_pg_point_dir_cands(
+            if sift_f2as_pg_point_dir_cands(SiftF2asPgPointDirCandsArgs {
                 rel,
                 part,
                 pd,
-                schema.cast(),
-                preds.cast(),
+                schema: schema.cast(),
+                preds: preds.cast(),
                 npreds,
                 cands,
                 err,
-            ) {
+            }) {
                 cands
             } else {
                 ptr::null_mut()
@@ -498,16 +512,29 @@ fn part_desc_bound(
     }
     None
 }
+pub(crate) struct SiftR3RsWalkUnitsFrontierArgs<'a0> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) s: *mut c_void,
+    pub(crate) plan: *const c_void,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) staged: *const u64,
+    pub(crate) nstaged: c_int,
+    pub(crate) fn_cb: *const c_void,
+    pub(crate) arg: *mut c_void,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
-    rel: *mut HostRel,
-    s: *mut c_void,
-    plan: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    staged: *const u64,
-    nstaged: c_int,
-    fn_cb: *const c_void,
-    arg: *mut c_void,
-    err: &mut SiftErrBuf,
+    SiftR3RsWalkUnitsFrontierArgs {
+        rel,
+        s,
+        plan,
+        snap,
+        staged,
+        nstaged,
+        fn_cb,
+        arg,
+        err,
+    }: SiftR3RsWalkUnitsFrontierArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let mut wv = CFrontierWalkView {
@@ -537,20 +564,21 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
             }
             let mut nparts = 0i32;
             let mut pinfo: *mut CFrontierPartInfo = ptr::null_mut();
-            let status = sift_f2as_pg_frontier_partition_step(
-                rel,
-                s,
-                wv.plan_hydrated,
-                wv.tails,
-                snap,
-                wv.staged_px,
-                pi,
-                fn_cb,
-                arg,
-                &mut nparts,
-                &mut pinfo,
-                err,
-            );
+            let status =
+                sift_f2as_pg_frontier_partition_step(SiftF2asPgFrontierPartitionStepArgs {
+                    rel,
+                    s,
+                    plan: wv.plan_hydrated,
+                    tails: wv.tails,
+                    snap,
+                    staged_px: wv.staged_px,
+                    pi,
+                    fn_cb,
+                    arg,
+                    nparts_out: &mut nparts,
+                    pinfo_out: &mut pinfo,
+                    err,
+                });
             if err_failed(err) || status < 0 {
                 if !pinfo.is_null() {
                     host_free_ptr(pinfo);
@@ -565,7 +593,7 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
             }
             let parts = core::slice::from_raw_parts(pinfo, nparts as usize);
             for (pj, info) in parts.iter().enumerate() {
-                let pj = pj as c_int;
+                let pj = pj as i32;
                 if !info.wanted || !info.in_time {
                     continue;
                 }
@@ -710,7 +738,18 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
             if err_failed(err) {
                 return err_status(err);
             }
-            sift_f2as_pg_frontier_unit_call(fn_cb, s, rel, e, d, px, tv, mver, arg, err);
+            sift_f2as_pg_frontier_unit_call(SiftF2asPgFrontierUnitCallArgs {
+                fn_cb,
+                s,
+                rel,
+                e,
+                d,
+                px,
+                tv,
+                mver,
+                arg,
+                err,
+            });
             if !px.is_null() {
                 sift_pdel_idx_release(px.cast(), wv.staged_px.cast());
             }

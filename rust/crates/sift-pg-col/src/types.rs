@@ -1,15 +1,15 @@
 use crate::am::relation_access::attribute_info;
 use crate::am::relation_access::{sift_cpg_mcxt_current, sift_cpg_palloc};
 pub use crate::datum_cache::{
-    sift_flip7_col_emit_cluster_row, sift_flip7_col_unit_def_shape, sift_flip7_dc_alloc_bisect,
-    sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens, sift_flip7_dc_backend_cache_kb,
-    sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built, sift_flip7_dc_entry_key,
-    sift_flip7_dc_head_matches, sift_flip7_dc_index_loc, sift_flip7_dc_mem_allocated,
-    sift_flip7_dc_note_hit, sift_flip7_dc_pin_register, sift_flip7_dc_register,
-    sift_flip7_dc_rel_exists, sift_flip7_dc_retire_ring_slot, sift_flip7_dc_seg_key,
-    sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info, sift_flip7_shape_decide,
-    sift_flip7_shape_elem_key, sift_flip7_shape_fmgr_init, sift_flip7_shape_inet_info,
-    sift_flip7_shape_range_deser, sift_flip7_shape_range_elem_oid,
+    SiftFlip7ShapeRangeDeserArgs, sift_flip7_col_emit_cluster_row, sift_flip7_col_unit_def_shape,
+    sift_flip7_dc_alloc_bisect, sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens,
+    sift_flip7_dc_backend_cache_kb, sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built,
+    sift_flip7_dc_entry_key, sift_flip7_dc_head_matches, sift_flip7_dc_index_loc,
+    sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit, sift_flip7_dc_pin_register,
+    sift_flip7_dc_register, sift_flip7_dc_rel_exists, sift_flip7_dc_retire_ring_slot,
+    sift_flip7_dc_seg_key, sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info,
+    sift_flip7_shape_decide, sift_flip7_shape_elem_key, sift_flip7_shape_fmgr_init,
+    sift_flip7_shape_inet_info, sift_flip7_shape_range_deser, sift_flip7_shape_range_elem_oid,
     sift_flip7_types_values_to_datum,
 };
 use crate::host::f1::{
@@ -311,7 +311,7 @@ pub unsafe fn sift_flip7_types_numeric_wide_datum(
             return false;
         }
         let txt = c_p0.cast::<c_char>();
-        let (nscale, mut wv) = (c_i1 as c_int, SiftW128C::default());
+        let (nscale, mut wv) = (c_i1 as i32, SiftW128C::default());
         let ok = nscale == scale && sift_col_decimal_to_w128(txt, scale, &mut wv) == 0;
         sift_cpg_pfree(txt.cast());
         if ok {

@@ -44,7 +44,7 @@ pub unsafe fn sift_r3_pred_key_value_try(
                 let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
                 crate::try_status!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err));
                 let mut s: *const c_char = c_p0.cast();
-                let mut len = sift_rs_col_bpchar_trimmed_len(s, c_i1 as c_int);
+                let mut len = sift_rs_col_bpchar_trimmed_len(s, c_i1 as i32);
                 let mut mc_res = 0i64;
                 crate::try_status!(access::sift_cm_text_length(
                     s as *mut c_void,
@@ -52,7 +52,7 @@ pub unsafe fn sift_r3_pred_key_value_try(
                     &mut mc_res,
                     err
                 ));
-                let pad = sift_rs_col_bpchar_pad_spaces(typmod, mc_res as c_int);
+                let pad = sift_rs_col_bpchar_pad_spaces(typmod, mc_res as i32);
                 if pad > 0 {
                     let mut buf = ptr::null_mut();
                     crate::try_status!(sift_cpg_palloc(
@@ -173,7 +173,7 @@ pub unsafe fn sift_r3_pred_text_datum_bytes_try(
         let st = access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err);
         if st == SiftStatus::Ok {
             *out_ptr = c_p0.cast();
-            *out_len = c_i1 as c_int;
+            *out_len = c_i1 as i32;
         }
         st
     }
@@ -234,7 +234,7 @@ pub unsafe fn sift_r3_pred_or_consts_try(
             }
         }
         *vals = el;
-        *nvals = out_n as c_int;
+        *nvals = out_n as i32;
         SiftStatus::Ok
     }
 }
@@ -259,7 +259,7 @@ pub unsafe fn sift_r3_pred_key_leaf_try(
             err,
         );
         if st == SiftStatus::Ok {
-            *out_leaf = c_res as c_int;
+            *out_leaf = c_res as i32;
         }
         st
     }

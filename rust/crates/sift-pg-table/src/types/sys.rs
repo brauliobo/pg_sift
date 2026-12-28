@@ -13,6 +13,7 @@ pub struct CXidCache {
     pub last_status: u8,
     pub slots: [crate::types::CXidSlot; crate::types::SIFT_XID_CACHE_SIZE],
 }
+sift_pg_base::from_zeros!(CXidCache);
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CXidHorizonCache {
@@ -20,6 +21,7 @@ pub struct CXidHorizonCache {
     pub horizon: sift_pg_core::sys::common::CFullTransactionId,
     pub slots: [crate::types::CXidSlot; crate::types::SIFT_XID_CACHE_SIZE],
 }
+sift_pg_base::from_zeros!(CXidHorizonCache);
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CXidSlot {
@@ -80,6 +82,7 @@ pub struct CFastLayoutView {
     pub esc_entries:
         [*mut crate::types::CPartEscEntry; sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES],
 }
+sift_pg_base::from_zeros!(CFastLayoutView);
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CFastProc {

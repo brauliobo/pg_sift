@@ -140,7 +140,6 @@ impl Drop for UtilityFinallyGuard {
         UTIL_STATE.with(|c| *c.borrow_mut() = self.prev_state);
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_utility_run_entry(
     pstmt: *mut c_void,
     parse: *mut c_void,
@@ -163,7 +162,7 @@ pub unsafe extern "C" fn sift_tbl_utility_run_entry(
             let defer_derived = pre.is_table_rebuild && defer_derived_begin();
             let mut deferred_derived: Vec<u32> = Vec::new();
             {
-                let prev_workers = tbl_q(Q_UTIL_GET_VAC_WK, ptr::null(), ptr::null(), 0) as c_int;
+                let prev_workers = tbl_q(Q_UTIL_GET_VAC_WK, ptr::null(), ptr::null(), 0) as i32;
                 let prev_state = UTIL_STATE.with(|c| *c.borrow());
                 let _guard = UtilityFinallyGuard {
                     prev_workers,

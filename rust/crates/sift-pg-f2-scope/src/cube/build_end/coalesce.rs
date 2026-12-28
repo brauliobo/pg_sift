@@ -1,33 +1,49 @@
 use super::*;
 use sift_pg_base::guard::opt_slice_mut;
-#[allow(clippy::too_many_arguments)]
-unsafe fn coalesce_end_run(
-    sp: &SiftBuildSpecSnapC,
-    l1_sec: &SiftScopeSectionC,
+use sift_pg_base::zero::FromZeros;
+struct CoalesceEndRunArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    sp: &'a0 SiftBuildSpecSnapC,
+    l1_sec: &'a1 SiftScopeSectionC,
     ev_nodes: *const SiftScopeSectionC,
     ev_n: u32,
     final_node: *const NodeRecC,
     final_blk: *const StringInfoDataC,
     start: u32,
-    cur: &mut EndNode,
-    next: &mut EndNode,
-    d: &mut SiftScopeL1NodeC,
-    blk: &mut StringInfoDataC,
-    next_j_out: &mut u32,
+    cur: &'a2 mut EndNode,
+    next: &'a3 mut EndNode,
+    d: &'a4 mut SiftScopeL1NodeC,
+    blk: &'a5 mut StringInfoDataC,
+    next_j_out: &'a6 mut u32,
     err: *mut SiftErrBuf,
+}
+unsafe fn coalesce_end_run(
+    CoalesceEndRunArgs {
+        sp,
+        l1_sec,
+        ev_nodes,
+        ev_n,
+        final_node,
+        final_blk,
+        start,
+        cur,
+        next,
+        d,
+        blk,
+        next_j_out,
+        err,
+    }: CoalesceEndRunArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let raw_n = ev_n + u32::from(!final_node.is_null());
-        let mut first_nd = MaybeUninit::<NodeRecC>::zeroed();
+        let mut first_nd: NodeRecC = FromZeros::new_zeroed();
         crate::try_status!(raw_node_at(
             ev_nodes,
             ev_n,
             final_node,
             start,
-            first_nd.assume_init_mut(),
+            &mut first_nd,
             err,
         ));
-        let first_nd = first_nd.assume_init();
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let (mut nrefs, mut j, mut mode) = (0u32, start, SIFT_COAL_MEM_RANGE);
         let mut cmembers: *mut i64 = ptr::null_mut();
@@ -51,12 +67,11 @@ unsafe fn coalesce_end_run(
         crate::try_status!(st);
         let mut status = SiftStatus::Ok;
         while status.is_ok() && j < raw_n {
-            let mut node = MaybeUninit::<NodeRecC>::zeroed();
-            status = raw_node_at(ev_nodes, ev_n, final_node, j, node.assume_init_mut(), err);
+            let mut node: NodeRecC = FromZeros::new_zeroed();
+            status = raw_node_at(ev_nodes, ev_n, final_node, j, &mut node, err);
             if !status.is_ok() {
                 break;
             }
-            let node = node.assume_init();
             let nd = &node.d;
             let member_end = nd.bloom_off + nd.bloom_len;
             let (mut owned, mut members) = (ptr::null_mut(), ptr::null());
@@ -87,12 +102,14 @@ unsafe fn coalesce_end_run(
                 j == start,
                 &mut mode,
                 &mut cmembers,
-                &mut ncmembers,
-                &mut cmembers_cap,
-                &mut bloom,
-                &mut bloom_len,
-                &mut bloom_members,
-                err,
+                SiftRsF2aJoinCoalFoldMembersArgs::new(
+                    &mut ncmembers,
+                    &mut cmembers_cap,
+                    &mut bloom,
+                    &mut bloom_len,
+                    &mut bloom_members,
+                    err,
+                ),
             );
             if !owned.is_null() {
                 pfree(owned);
@@ -100,16 +117,16 @@ unsafe fn coalesce_end_run(
             if !status.is_ok() {
                 break;
             }
-            status = decode_end_block(
+            status = decode_end_block(crate::cube::build_end::DecodeEndBlockArgs {
                 sp,
                 nd,
-                &cur.block,
-                &raw mut c_all,
-                &raw mut c_months,
-                &raw mut c_days,
-                &mut c_excl,
+                block: &cur.block,
+                c_all: &raw mut c_all,
+                c_months: &raw mut c_months,
+                c_days: &raw mut c_days,
+                c_excl: &mut c_excl,
                 err,
-            );
+            });
             if !status.is_ok() {
                 break;
             }
@@ -127,16 +144,16 @@ unsafe fn coalesce_end_run(
                     }
                 };
                 if can_coal_pair(&node, &nxt, nrefs) {
-                    status = load_end_node_at(
-                        next,
+                    status = load_end_node_at(crate::cube::build_end::LoadEndNodeAtArgs {
+                        end: next,
                         l1_sec,
                         ev_nodes,
                         ev_n,
                         final_node,
                         final_blk,
-                        j + 1,
+                        idx: j + 1,
                         err,
-                    );
+                    });
                     if !status.is_ok() {
                         break;
                     }
@@ -178,23 +195,23 @@ unsafe fn coalesce_end_run(
                 } else {
                     (ptr::null(), ptr::null(), ptr::null())
                 };
-                status = encode_coalesced_l1(
+                status = encode_coalesced_l1(EncodeCoalescedL1Args {
                     blk,
                     d,
-                    refs.as_ptr(),
+                    refs: refs.as_ptr(),
                     nrefs,
                     mode,
                     cmembers,
                     ncmembers,
                     bloom,
                     bloom_len,
-                    &raw const c_all,
-                    &raw const c_months,
-                    &raw const c_days,
-                    (ea, em, ed),
-                    Some(top2_min),
+                    c_all: &raw const c_all,
+                    c_months: &raw const c_months,
+                    c_days: &raw const c_days,
+                    excl: (ea, em, ed),
+                    top2_min: Some(top2_min),
                     err,
-                );
+                });
             }
         }
         {
@@ -213,27 +230,45 @@ unsafe fn coalesce_end_run(
         status
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn encode_coalesced_l1(
-    blk: *mut StringInfoDataC,
-    d: *mut SiftScopeL1NodeC,
-    refs: *const SiftScopeGranRefC,
-    nrefs: u32,
-    mode: u32,
-    cmembers: *mut i64,
-    mut ncmembers: u32,
-    bloom: *const c_char,
-    bloom_len: u32,
-    c_all: *const SiftScopeCubeAccC,
-    c_months: *const SiftScopeMonthTableC,
-    c_days: *const SiftScopeDayTableC,
-    excl: (
+pub(crate) struct EncodeCoalescedL1Args {
+    pub(crate) blk: *mut StringInfoDataC,
+    pub(crate) d: *mut SiftScopeL1NodeC,
+    pub(crate) refs: *const SiftScopeGranRefC,
+    pub(crate) nrefs: u32,
+    pub(crate) mode: u32,
+    pub(crate) cmembers: *mut i64,
+    pub(crate) ncmembers: u32,
+    pub(crate) bloom: *const c_char,
+    pub(crate) bloom_len: u32,
+    pub(crate) c_all: *const SiftScopeCubeAccC,
+    pub(crate) c_months: *const SiftScopeMonthTableC,
+    pub(crate) c_days: *const SiftScopeDayTableC,
+    pub(crate) excl: (
         *const SiftScopeCubeAccC,
         *const SiftScopeMonthTableC,
         *const SiftScopeDayTableC,
     ),
-    top2_min: Option<u32>,
-    err: *mut SiftErrBuf,
+    pub(crate) top2_min: Option<u32>,
+    pub(crate) err: *mut SiftErrBuf,
+}
+pub(crate) unsafe fn encode_coalesced_l1(
+    EncodeCoalescedL1Args {
+        blk,
+        d,
+        refs,
+        nrefs,
+        mode,
+        cmembers,
+        mut ncmembers,
+        bloom,
+        bloom_len,
+        c_all,
+        c_months,
+        c_days,
+        excl,
+        top2_min,
+        err,
+    }: EncodeCoalescedL1Args,
 ) -> SiftStatus {
     unsafe {
         sift_smonth_sort(c_months);
@@ -255,13 +290,42 @@ pub(crate) unsafe fn encode_coalesced_l1(
             (ptr::null(), 0)
         };
         match top2_min {
-            Some(t2) => sift_rs_f2a_l1_encode_full_ex(
-                blk, d, refs, nrefs, m_ptr, m_n, b_ptr, b_len, c_all, c_months, c_days, ea, em, ed,
-                t2, err,
-            ),
-            None => crate::f2::cube::join_coal::sift_rs_f2a_l1_encode_full(
-                blk, d, refs, nrefs, m_ptr, m_n, b_ptr, b_len, c_all, c_months, c_days, ea, em, ed,
+            Some(t2) => sift_rs_f2a_l1_encode_full_ex(SiftRsF2aL1EncodeFullExArgs {
+                blk,
+                d,
+                refs,
+                nrefs,
+                members: m_ptr,
+                nmembers: m_n,
+                raw_bloom: b_ptr,
+                raw_bloom_len: b_len,
+                all: c_all,
+                months: c_months,
+                days: c_days,
+                excl_all: ea,
+                excl_months: em,
+                excl_days: ed,
+                top2_min_rows: t2,
                 err,
+            }),
+            None => crate::f2::cube::join_coal::sift_rs_f2a_l1_encode_full(
+                crate::f2::cube::join_coal::SiftRsF2aL1EncodeFullArgs {
+                    blk,
+                    d,
+                    refs,
+                    nrefs,
+                    members: m_ptr,
+                    nmembers: m_n,
+                    raw_bloom: b_ptr,
+                    raw_bloom_len: b_len,
+                    all: c_all,
+                    months: c_months,
+                    days: c_days,
+                    excl_all: ea,
+                    excl_months: em,
+                    excl_days: ed,
+                    err,
+                },
             ),
         }
     }
@@ -288,22 +352,39 @@ fn can_coal_pair(a: &NodeRecC, b: &NodeRecC, nrefs: u32) -> bool {
         && a.part_gen == b.part_gen
         && (nrefs as usize) + usize::from(b.d.nrefs) <= SIFT_SCOPE_L1_CAP
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct EmitKeyNodesCoalescedStreamArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) v: &'a0 SiftBuildViewC,
+    pub(crate) sp: &'a1 SiftBuildSpecSnapC,
+    pub(crate) st: *mut SiftEmitStreamState,
+    pub(crate) l1_sec: &'a2 SiftScopeSectionC,
+    pub(crate) ev_nodes: &'a3 SiftScopeSectionC,
+    pub(crate) ev_n: u32,
+    pub(crate) final_node: *const NodeRecC,
+    pub(crate) final_blk: *const StringInfoDataC,
+    pub(crate) pool_limit: u64,
+    pub(crate) remap: *mut SiftScopeSortC,
+    pub(crate) out_nnodes: &'a4 mut u32,
+    pub(crate) out_final: &'a5 mut u32,
+    pub(crate) out_member_total: &'a6 mut u64,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn emit_key_nodes_coalesced_stream(
-    v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
-    st: *mut SiftEmitStreamState,
-    l1_sec: &SiftScopeSectionC,
-    ev_nodes: &SiftScopeSectionC,
-    ev_n: u32,
-    final_node: *const NodeRecC,
-    final_blk: *const StringInfoDataC,
-    pool_limit: u64,
-    remap: *mut SiftScopeSortC,
-    out_nnodes: &mut u32,
-    out_final: &mut u32,
-    out_member_total: &mut u64,
-    err: *mut SiftErrBuf,
+    EmitKeyNodesCoalescedStreamArgs {
+        v,
+        sp,
+        st,
+        l1_sec,
+        ev_nodes,
+        ev_n,
+        final_node,
+        final_blk,
+        pool_limit,
+        remap,
+        out_nnodes,
+        out_final,
+        out_member_total,
+        err,
+    }: EmitKeyNodesCoalescedStreamArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_bld_phase_visit(2);
@@ -317,7 +398,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 .min(SIFT_EMIT_STREAM_POOL_CAP)
         };
         let cur_cx = sift_host_current_mcxt();
-        let mut coal_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
+        let mut coal_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let (mut have_coal, ordered) = (false, v.end_ordered);
         sift_scsort_init(
             ordered,
@@ -357,21 +438,28 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                     core::mem::swap(&mut cur, &mut next);
                     next.valid = false;
                 } else {
-                    status = load_end_node_at(
-                        &mut cur, l1_sec, ev_nodes, ev_n, final_node, final_blk, j, err,
-                    );
-                }
-                if status.is_ok() {
-                    status = load_end_node_at(
-                        &mut next,
+                    status = load_end_node_at(crate::cube::build_end::LoadEndNodeAtArgs {
+                        end: &mut cur,
                         l1_sec,
                         ev_nodes,
                         ev_n,
                         final_node,
                         final_blk,
-                        j + 1,
+                        idx: j,
                         err,
-                    );
+                    });
+                }
+                if status.is_ok() {
+                    status = load_end_node_at(crate::cube::build_end::LoadEndNodeAtArgs {
+                        end: &mut next,
+                        l1_sec,
+                        ev_nodes,
+                        ev_n,
+                        final_node,
+                        final_blk,
+                        idx: j + 1,
+                        err,
+                    });
                 }
                 if !status.is_ok() {
                     break;
@@ -391,26 +479,26 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
             };
             if can_coal {
                 let (mut blk, mut next_j) = (StringInfoDataC::default(), j);
-                status = coalesce_end_run(
+                status = coalesce_end_run(CoalesceEndRunArgs {
                     sp,
                     l1_sec,
                     ev_nodes,
                     ev_n,
                     final_node,
                     final_blk,
-                    j,
-                    &mut cur,
-                    &mut next,
-                    &mut item.node,
-                    &mut blk,
-                    &mut next_j,
+                    start: j,
+                    cur: &mut cur,
+                    next: &mut next,
+                    d: &mut item.node,
+                    blk: &mut blk,
+                    next_j_out: &mut next_j,
                     err,
-                );
+                });
                 j = next_j;
                 if status.is_ok() {
                     if !have_coal {
                         status = sift_rs_f2a_scpool_init_blk(
-                            coal_pool.as_mut_ptr(),
+                            &raw mut coal_pool,
                             cur_cx,
                             coal_limit,
                             SIFT_SCOPE_SPILL_BLK,
@@ -422,11 +510,11 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                         }
                     }
                     if status.is_ok() {
-                        item.block_off = (*coal_pool.as_ptr()).len;
+                        item.block_off = (*&raw const coal_pool).len;
                         item.block_len = blk.len as u32;
                         item.src = CoalSrcKind::Pool;
                         status = sift_rs_f2a_scpool_append(
-                            coal_pool.as_mut_ptr(),
+                            &raw mut coal_pool,
                             blk.data.cast::<c_void>(),
                             blk.len as u64,
                             err,
@@ -458,25 +546,24 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
             status = sift_rs_f2a_scsort_finish(ordered, &mut sorted, err);
         }
         let coal_sec = if status.is_ok() && have_coal {
-            sift_scpool_section(coal_pool.as_ptr())
+            sift_scpool_section(&raw const coal_pool)
         } else {
             crate::f2::cube::empty_section()
         };
         if status.is_ok() {
             let crsz = size_of::<CoalescedRec>() as u64;
             for idx in 0..nout {
-                let mut cn = MaybeUninit::<CoalescedRec>::zeroed();
+                let mut cn: CoalescedRec = FromZeros::new_zeroed();
                 status = sift_f2a_bytes_read(
                     ptr::from_ref(&sorted),
                     u64::from(idx) * crsz,
                     crsz,
-                    cn.as_mut_ptr().cast::<c_void>(),
+                    (&raw mut cn).cast::<c_void>(),
                     err,
                 );
                 if !status.is_ok() {
                     break;
                 }
-                let cn = cn.assume_init();
                 let mut nr = SiftKeyNodeRecC::default();
                 nr.node = cn.node;
                 nr.block_len = cn.block_len;
@@ -519,9 +606,9 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
         sift_scsort_close(ordered);
         if have_coal {
             if status.is_ok() {
-                sift_scpool_close(coal_pool.as_mut_ptr());
+                sift_scpool_close(&raw mut coal_pool);
             } else {
-                sift_scpool_close_unwind(&mut *coal_pool.as_mut_ptr());
+                sift_scpool_close_unwind(&mut *&raw mut coal_pool);
             }
         }
         if status.is_ok() {
@@ -676,18 +763,31 @@ pub(super) unsafe fn update_stream_room(
         sift_emit_stream_share_room(&mut *st, cap);
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct EndNextKeyArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) b: *mut crate::cube::abi::RustScopeBuild,
+    pub(crate) v: &'a0 SiftBuildViewC,
+    pub(crate) raw: *mut SiftSbldRawIterState,
+    pub(crate) l1_sec: &'a1 SiftScopeSectionC,
+    pub(crate) ki: u32,
+    pub(crate) n: &'a2 mut u32,
+    pub(crate) nodes: &'a3 mut SiftScopeSectionC,
+    pub(crate) nnodes: &'a4 mut u32,
+    pub(crate) k_out: &'a5 mut *mut KeyAccC,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn end_next_key(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    v: &SiftBuildViewC,
-    raw: *mut SiftSbldRawIterState,
-    l1_sec: &SiftScopeSectionC,
-    ki: u32,
-    n: &mut u32,
-    nodes: &mut SiftScopeSectionC,
-    nnodes: &mut u32,
-    k_out: &mut *mut KeyAccC,
-    err: *mut SiftErrBuf,
+    EndNextKeyArgs {
+        b,
+        v,
+        raw,
+        l1_sec,
+        ki,
+        n,
+        nodes,
+        nnodes,
+        k_out,
+        err,
+    }: EndNextKeyArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         if !raw.is_null() {

@@ -508,15 +508,28 @@ pub unsafe fn sift_rs_gpu_submit(
     }
     SiftStatus::Ok
 }
+#[derive(Debug)]
+pub struct SiftRsGpuSubmitPagedArgs<'a0, 'a1> {
+    pub shm: *mut CSiftGpuShm,
+    pub slot_idx: c_int,
+    pub gen_id: u32,
+    pub job: *const CSiftVkJob,
+    pub err_buf: *mut c_char,
+    pub err_cap: usize,
+    pub ok_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_gpu_submit_paged(
-    shm: *mut CSiftGpuShm,
-    slot_idx: c_int,
-    gen_id: u32,
-    job: *const CSiftVkJob,
-    err_buf: *mut c_char,
-    err_cap: usize,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsGpuSubmitPagedArgs {
+        shm,
+        slot_idx,
+        gen_id,
+        job,
+        err_buf,
+        err_cap,
+        ok_out,
+        err,
+    }: SiftRsGpuSubmitPagedArgs<'_, '_>,
 ) -> SiftStatus {
     if shm.is_null() || job.is_null() || slot_idx < 0 || (slot_idx as usize) >= SIFT_GPU_SLOTS {
         return SiftStatus::ErrInvalidParam;

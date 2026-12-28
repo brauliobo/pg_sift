@@ -194,7 +194,7 @@ pub unsafe fn sift_rs_tbl_f2_check_ncols(
         let max_cols = sift_host_limit_get(
             c"tbl_f2_columns".as_ptr(),
             i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT),
-        ) as c_int;
+        ) as i32;
         let limit = if max_cols > 0 {
             max_cols
         } else {
@@ -224,7 +224,7 @@ fn validate_paths_spec(
         let max_cols = sift_host_limit_get(
             c"tbl_f2_columns".as_ptr(),
             i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT),
-        ) as c_int;
+        ) as i32;
         if total > max_cols {
             let rname = cstr_str(sift_r3_host_rel_name(rel));
             return Err(raise_pg_err(

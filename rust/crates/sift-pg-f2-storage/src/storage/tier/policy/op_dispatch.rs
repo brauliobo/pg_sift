@@ -22,12 +22,12 @@ use crate::host::{
     sift_cache_create_context_in, sift_derived_request_for_base, sift_wal_snapshot_conflict,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 const SIFT_TIER_CACHE_CHUNK: u32 = 65536;
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -36,6 +36,7 @@ pub(crate) struct CTierSrc {
     pub read: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void)>,
     pub arg: *mut c_void,
 }
+sift_pg_base::from_zeros!(CTierSrc);
 unsafe extern "C" fn file_put_tramp(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -182,15 +183,27 @@ pub(crate) unsafe fn sift_r3_be_head_try(
         })
     }
 }
+pub(crate) struct SiftR3BeGetTryArgs<'a0> {
+    pub(crate) be: *mut CTierBackend,
+    pub(crate) key: *const c_char,
+    pub(crate) off: u64,
+    pub(crate) len: u64,
+    pub(crate) dst: *mut c_void,
+    pub(crate) tier_err: *mut SiftTierErrC,
+    pub(crate) rc_out: *mut c_int,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_be_get_try(
-    be: *mut CTierBackend,
-    key: *const c_char,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
-    err: &mut SiftErrBuf,
+    SiftR3BeGetTryArgs {
+        be,
+        key,
+        off,
+        len,
+        dst,
+        tier_err,
+        rc_out,
+        err,
+    }: SiftR3BeGetTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -263,7 +276,7 @@ pub(crate) unsafe fn sift_r3_be_put_empty_try(
     unsafe {
         *rc_out = SIFT_TIER_OK;
         pg_try_into_err(err, move || {
-            let empty: CTierSrc = zeroed();
+            let empty: CTierSrc = FromZeros::new_zeroed();
             if let Some(f) = (*(*be).ops.cast::<CTierBackendOps>()).put {
                 *rc_out = f(
                     be,
@@ -277,19 +290,33 @@ pub(crate) unsafe fn sift_r3_be_put_empty_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftR3BeUploadTryArgs<'a0> {
+    pub(crate) be: *mut CTierBackend,
+    pub(crate) key: *const c_char,
+    pub(crate) obj: *mut CTierObj,
+    pub(crate) use_multipart: bool,
+    pub(crate) sha_hex: *const c_char,
+    pub(crate) crc: *mut u32,
+    pub(crate) sha: *mut u8,
+    pub(crate) info: *mut CTierObjInfo,
+    pub(crate) tier_err: *mut SiftTierErrC,
+    pub(crate) rc_out: *mut c_int,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_be_upload_try(
-    be: *mut CTierBackend,
-    key: *const c_char,
-    obj: *mut CTierObj,
-    use_multipart: bool,
-    sha_hex: *const c_char,
-    crc: *mut u32,
-    sha: *mut u8,
-    info: *mut CTierObjInfo,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
-    err: &mut SiftErrBuf,
+    SiftR3BeUploadTryArgs {
+        be,
+        key,
+        obj,
+        use_multipart,
+        sha_hex,
+        crc,
+        sha,
+        info,
+        tier_err,
+        rc_out,
+        err,
+    }: SiftR3BeUploadTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -306,19 +333,33 @@ pub(crate) unsafe fn sift_r3_be_upload_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftR3CacheReadStagedTryArgs<'a0> {
+    pub(crate) cache: *mut c_void,
+    pub(crate) be: *mut CTierBackend,
+    pub(crate) key: *const c_char,
+    pub(crate) rref: *const SiftTierPartRefC,
+    pub(crate) off: u64,
+    pub(crate) len: u64,
+    pub(crate) dst: *mut c_void,
+    pub(crate) stage: *mut CTierReadStage,
+    pub(crate) tier_err: *mut SiftTierErrC,
+    pub(crate) rc_out: *mut c_int,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_cache_read_staged_try(
-    cache: *mut c_void,
-    be: *mut CTierBackend,
-    key: *const c_char,
-    rref: *const SiftTierPartRefC,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    stage: *mut CTierReadStage,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
-    err: &mut SiftErrBuf,
+    SiftR3CacheReadStagedTryArgs {
+        cache,
+        be,
+        key,
+        rref,
+        off,
+        len,
+        dst,
+        stage,
+        tier_err,
+        rc_out,
+        err,
+    }: SiftR3CacheReadStagedTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -337,18 +378,31 @@ pub(crate) unsafe fn sift_r3_cache_read_staged_try(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftR3CacheReadBatchStagedTryArgs<'a0> {
+    pub(crate) cache: *mut c_void,
+    pub(crate) be: *mut CTierBackend,
+    pub(crate) key: *const c_char,
+    pub(crate) rref: *const SiftTierPartRefC,
+    pub(crate) reqs: *const CTierReadReq,
+    pub(crate) nreqs: c_int,
+    pub(crate) stage: *mut CTierReadStage,
+    pub(crate) tier_err: *mut SiftTierErrC,
+    pub(crate) rc_out: *mut c_int,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_cache_read_batch_staged_try(
-    cache: *mut c_void,
-    be: *mut CTierBackend,
-    key: *const c_char,
-    rref: *const SiftTierPartRefC,
-    reqs: *const CTierReadReq,
-    nreqs: c_int,
-    stage: *mut CTierReadStage,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
-    err: &mut SiftErrBuf,
+    SiftR3CacheReadBatchStagedTryArgs {
+        cache,
+        be,
+        key,
+        rref,
+        reqs,
+        nreqs,
+        stage,
+        tier_err,
+        rc_out,
+        err,
+    }: SiftR3CacheReadBatchStagedTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -367,15 +421,27 @@ pub(crate) unsafe fn sift_r3_cache_read_batch_staged_try(
         })
     }
 }
+pub(crate) struct SiftR3PfReadTryArgs<'a0> {
+    pub(crate) pf: *mut c_void,
+    pub(crate) off: u64,
+    pub(crate) len: u64,
+    pub(crate) dst: *mut c_void,
+    pub(crate) handled: *mut bool,
+    pub(crate) tier_err: *mut SiftTierErrC,
+    pub(crate) rc_out: *mut c_int,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_r3_pf_read_try(
-    pf: *mut c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    handled: *mut bool,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
-    err: &mut SiftErrBuf,
+    SiftR3PfReadTryArgs {
+        pf,
+        off,
+        len,
+        dst,
+        handled,
+        tier_err,
+        rc_out,
+        err,
+    }: SiftR3PfReadTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -475,7 +541,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                             a.e.cast(),
                         )
                     } else {
-                        zeroed()
+                        FromZeros::new_zeroed()
                     };
                     a.b0 = crate::f2::storage::compact::core::sift_drop_time_dirty(
                         (&raw const anc).cast(),
@@ -486,28 +552,20 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     let mut rel_ext = ptr::null_mut();
                     let mut nrel =
                         crate::f2::storage::tier::build_anchor::sift_tier_release_extents(
-                            a.rel,
-                            (*a.e).part_id,
-                            a.p0,
-                            a.n0,
-                            a.p1.cast(),
-                            a.n1,
-                            a.b0,
-                            &mut rel_ext,
+                            crate::f2::storage::tier::build_anchor::SiftTierReleaseExtentsArgs {
+                                p_0: a.rel,
+                                p_1: (*a.e).part_id,
+                                p_2: a.p0,
+                                p_3: a.n0,
+                                p_4: a.p1.cast(),
+                                p_5: a.n1,
+                                p_6: a.b0,
+                                p_7: &mut rel_ext,
+                            },
                         );
                     if a.b0 && a.n1 > 0 {
                         nrel =
-                            crate::f2::storage::compact::runner::drop_api::sift_drop_wide_extents(
-                                a.rel,
-                                a.store,
-                                (*a.e).part_id as u32,
-                                a.p0.cast(),
-                                a.n0,
-                                a.p1.cast(),
-                                a.n1,
-                                &mut rel_ext,
-                                nrel,
-                            );
+                            crate::f2::storage::compact::runner::drop_api::sift_drop_wide_extents(crate::f2::storage::compact::runner::drop_api::SiftDropWideExtentsArgs { rel: a.rel, store: a.store, part_id: (*a.e).part_id as u32, parts: a.p0.cast(), np: a.n0, gens: a.p1.cast(), ngens: a.n1, release: &mut rel_ext, nrelease: nrel });
                     }
                     a.p2 = rel_ext.cast();
                     a.n2 = nrel;
@@ -539,7 +597,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                         drop_tier_gens: if a.b1 { a.p3.cast() } else { ptr::null() },
                         ndrop_tier: if a.b1 { a.n2 } else { 0 },
                         release: a.s0.cast(),
-                        nrelease: a.i0 as c_int,
+                        nrelease: a.i0 as i32,
                         ..Default::default()
                     };
                     let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit(a.rel, &ed);
@@ -548,11 +606,11 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     }
                 }
                 16 => {
-                    let mut res: CSiftCompactResult = zeroed();
+                    let mut res: CSiftCompactResult = FromZeros::new_zeroed();
                     let cut = CSiftCompactCut {
                         slot: a.n1,
                         at: a.i0,
-                        ..zeroed()
+                        ..FromZeros::new_zeroed()
                     };
                     let _ = crate::f2::storage::compact::runner::compact_api::sift_partition_compact_opts(
                         a.rel,

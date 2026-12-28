@@ -97,6 +97,7 @@ pub struct CP1ColSummary {
     pub str_samp_bytes: u64,
     pub f8_samp: *mut f64,
 }
+sift_pg_base::from_zeros!(CP1ColSummary);
 /// C-ABI mirror of `SiftP1WorkerSummary` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

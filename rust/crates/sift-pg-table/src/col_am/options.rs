@@ -424,7 +424,7 @@ pub unsafe fn sift_rs_col_amoptions(
                 TABLE_ERR_INVALID_PARAM,
                 &format!(
                     "superunit must be 0 or between {SIFT_SUPER_MIN_FAN} and {}",
-                    fan_max as c_int
+                    fan_max as i32
                 ),
                 None,
                 None,

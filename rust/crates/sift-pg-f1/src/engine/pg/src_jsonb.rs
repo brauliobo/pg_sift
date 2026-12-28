@@ -4,8 +4,8 @@ use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC, SiftF1TypeTestC, SiftSrcVecC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::cube_abi::with_f1_rel;
 use crate::engine::misc_orch::{
-    sift_rs_eng_filter_key_loop, sift_rs_eng_lut_to_pass, sift_rs_eng_text_pass_rows,
-    sift_rs_eng_tid_narrow_loop,
+    SiftRsEngFilterKeyLoopArgs, sift_rs_eng_filter_key_loop, sift_rs_eng_lut_to_pass,
+    sift_rs_eng_text_pass_rows, sift_rs_eng_tid_narrow_loop,
 };
 pub(crate) use crate::engine::pg::src_docs::sift_cpg_src_fill_heap_rows;
 use crate::engine::pg::src_docs::{
@@ -25,11 +25,12 @@ use crate::root::scan_sample_exports::sift_rs_eng_init_batch_mask;
 use crate::shred::sift_like_dict;
 use crate::store_run::member::sift_rs_f1_member_value_leaf;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 unsafe fn tid_keeps_cb(arg: *mut c_void, tag: u64) -> bool {
     unsafe {
         let s = &mut *arg.cast::<SiftF1SrcC>();
@@ -150,17 +151,17 @@ unsafe fn src_filter_key_impl(
                 key: rk as usize,
                 bits,
             };
-            Ok(sift_rs_eng_filter_key_loop(
-                s.unit.nrow as u32,
-                given.as_ptr(),
+            Ok(sift_rs_eng_filter_key_loop(SiftRsEngFilterKeyLoopArgs {
+                nrow: s.unit.nrow as u32,
+                given: given.as_ptr(),
                 bits,
-                v.ovf,
+                ovf: v.ovf,
                 known,
-                t.rootless,
-                SIFT_VEC_LEN,
-                filter_key_flush_cb,
-                ptr::from_mut(&mut fctx).cast(),
-            ))
+                rootless: t.rootless,
+                vec_len: SIFT_VEC_LEN,
+                flush_cb: filter_key_flush_cb,
+                ctx: ptr::from_mut(&mut fctx).cast(),
+            }))
         })();
         mcxt_switch(old);
         res
@@ -187,7 +188,7 @@ pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_in
             let idx = i as usize;
             let nw = nwords(s.unit.nrow);
             let t = SiftF1TypeTestC {
-                leaf: s.jleaf[idx].offset_from((*s.lay).leaf) as c_int,
+                leaf: s.jleaf[idx].offset_from((*s.lay).leaf) as i32,
                 types: SIFT_SRC_JT_PRESENT,
                 key: true,
                 rootless: s.jrootless[idx],
@@ -217,7 +218,7 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *c
             s.ntypes = scan.ntypes;
             for t in 0..nt {
                 if s.types[t].key {
-                    let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+                    let mut st: SiftSrcStatsC = FromZeros::new_zeroed();
                     let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: s.rels.rel, p3: ptr::from_mut(&mut st), b0: s.r#in.is_table).try_run()?;
                     s.types[t].rootless = st.rootless[s.types[t].leaf as usize] > 0.0;
                 }
@@ -231,7 +232,7 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *c
                 for c in 0..s.r#in.ncols as usize {
                     let l = s.col_leaf[c];
                     if s.r#in.col[c].attno == attno
-                        && s.r#in.col[c].r#type == SVEC_STRVIEW as c_int
+                        && s.r#in.col[c].r#type == SVEC_STRVIEW as i32
                         && s.r#in.col[c].path.is_null()
                         && !l.is_null()
                     {
@@ -269,7 +270,7 @@ fn text_op(q: &SiftTextQualC) -> c_int {
         SIFT_COL_CMP_PREFIX
     } else {
         SIFT_COL_CMP_SUFFIX
-    }) as c_int
+    }) as i32
 }
 pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
     let mut out = true;
@@ -415,7 +416,7 @@ unsafe fn jsonb_key_leaf_impl(
                 {
                     let req = pg::scan_equal(l.path, path.cast_mut())?;
                     if req {
-                        return Ok(i as c_int);
+                        return Ok(i as i32);
                     }
                 }
             }

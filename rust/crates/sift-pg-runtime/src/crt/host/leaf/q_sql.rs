@@ -71,20 +71,22 @@ pub(crate) unsafe fn sql_note_maint_obs(p0: *const c_void) -> u64 {
             inspect::sift_maint_rel_obs_note_run(db, o.relid, o.wal_delta, o.duration_ms, 0, 0, 5);
         }
         inspect::sift_maint_history_note_step(
-            db,
-            o.relid,
-            14,
-            1,
-            o.eff_step,
-            5,
-            3,
-            o.start_ts,
-            0,
-            o.wal_delta as i64,
-            r.blocks_before,
-            r.blocks_after,
-            r.shrink_blocked,
-            0,
+            sift_pg_agg_plan::plan::maint::inspect::SiftMaintHistoryNoteStepArgs {
+                db,
+                rel: o.relid,
+                kind: 14,
+                tier: 1,
+                step: o.eff_step,
+                trigger: 5,
+                flags: 3,
+                started_at: o.start_ts,
+                bytes_written: 0,
+                wal_bytes: o.wal_delta as i64,
+                blocks_before: r.blocks_before,
+                blocks_after: r.blocks_after,
+                shrink_blocked: r.shrink_blocked,
+                sqlstate: 0,
+            },
         );
         0
     }
@@ -93,7 +95,7 @@ pub(crate) unsafe fn sql_api_close(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         let r = &mut *p0.cast_mut().cast::<sql_api::CApiRel>();
         if !r.rel.is_null() {
-            relation_close(r.rel, i0 as c_int);
+            relation_close(r.rel, i0 as i32);
             r.rel = ptr::null_mut();
         }
         0

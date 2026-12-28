@@ -542,22 +542,39 @@ pub struct CleanStampCheck {
     pub cut_at: i64,
 }
 
+#[derive(Debug)]
+pub struct CleanStampMatchesArgs<'a0> {
+    pub live: &'a0 CleanStampCheck,
+    pub clean_manifest_version: u64,
+    pub clean_next_gen: u64,
+    pub clean_scope_dir_gen: u64,
+    pub clean_tier_dir_gen: u64,
+    pub clean_state_flags: u32,
+    pub clean_npartitions: u32,
+    pub clean_high_water: u32,
+    pub clean_meta_free: u32,
+    pub clean_reusable_blocks: u64,
+    pub clean_hot_cut: i64,
+    pub clean_has_hot_parts: bool,
+    pub invalid_blk: u32,
+}
 /// Compares live metapage + FSM state against a cached clean stamp.
-#[allow(clippy::too_many_arguments)]
 pub fn clean_stamp_matches(
-    live: &CleanStampCheck,
-    clean_manifest_version: u64,
-    clean_next_gen: u64,
-    clean_scope_dir_gen: u64,
-    clean_tier_dir_gen: u64,
-    clean_state_flags: u32,
-    clean_npartitions: u32,
-    clean_high_water: u32,
-    clean_meta_free: u32,
-    clean_reusable_blocks: u64,
-    clean_hot_cut: i64,
-    clean_has_hot_parts: bool,
-    invalid_blk: u32,
+    CleanStampMatchesArgs {
+        live,
+        clean_manifest_version,
+        clean_next_gen,
+        clean_scope_dir_gen,
+        clean_tier_dir_gen,
+        clean_state_flags,
+        clean_npartitions,
+        clean_high_water,
+        clean_meta_free,
+        clean_reusable_blocks,
+        clean_hot_cut,
+        clean_has_hot_parts,
+        invalid_blk,
+    }: CleanStampMatchesArgs<'_>,
 ) -> bool {
     live.manifest_version == clean_manifest_version
         && live.next_gen == clean_next_gen
@@ -577,20 +594,35 @@ pub fn clean_stamp_matches(
         && live.reusable_blocks == clean_reusable_blocks
 }
 
+#[derive(Debug)]
+pub struct VacTailRelocDecisionArgs {
+    pub mode: i32,
+    pub quarantine_released: bool,
+    pub reclaimed_before: u64,
+    pub reusable: u64,
+    pub high_water: u32,
+    pub tuples_removed: f64,
+    pub meta_before_dead: u64,
+    pub cd_written: u64,
+    pub written: u64,
+    pub has_l0_count_flag: bool,
+    pub total_l0: u64,
+}
 /// Evaluates whether tail relocation should run in `sift_f2_vacuum_run_step` (`run.c`).
-#[allow(clippy::too_many_arguments)]
 pub fn vac_tail_reloc_decision(
-    mode: i32,
-    quarantine_released: bool,
-    reclaimed_before: u64,
-    reusable: u64,
-    high_water: u32,
-    tuples_removed: f64,
-    meta_before_dead: u64,
-    cd_written: u64,
-    written: u64,
-    has_l0_count_flag: bool,
-    total_l0: u64,
+    VacTailRelocDecisionArgs {
+        mode,
+        quarantine_released,
+        reclaimed_before,
+        reusable,
+        high_water,
+        tuples_removed,
+        meta_before_dead,
+        cd_written,
+        written,
+        has_l0_count_flag,
+        total_l0,
+    }: VacTailRelocDecisionArgs,
 ) -> (bool, bool) {
     let bloated = quarantine_released
         || (reusable >= SIFT_FSM_PIN_MIN_BLOCKS

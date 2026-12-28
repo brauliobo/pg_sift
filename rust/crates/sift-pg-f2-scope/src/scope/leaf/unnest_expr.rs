@@ -123,16 +123,29 @@ pub(crate) unsafe fn u_pg_kexpr_var(ke: *mut c_void) -> c_int {
     let vu = unsafe { node_view(pg_list_nth(pv.arg1.cast(), 0), false) };
     vu.attno - 1
 }
+pub(crate) struct UPgKexprOpenArgs<'a0, 'a1, 'a2> {
+    pub(crate) cx: *mut sift_abi::HostMemCtx,
+    pub(crate) ke: *mut c_void,
+    pub(crate) it: u32,
+    pub(crate) pg_out: *mut *mut c_void,
+    pub(crate) vx_out: *mut c_void,
+    pub(crate) kt: &'a0 mut u32,
+    pub(crate) tl: &'a1 mut i16,
+    pub(crate) tbv: &'a2 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_kexpr_open(
-    cx: *mut sift_abi::HostMemCtx,
-    ke: *mut c_void,
-    it: u32,
-    pg_out: *mut *mut c_void,
-    vx_out: *mut c_void,
-    kt: &mut u32,
-    tl: &mut i16,
-    tbv: &mut bool,
-    err: *mut SiftErrBuf,
+    UPgKexprOpenArgs {
+        cx,
+        ke,
+        it,
+        pg_out,
+        vx_out,
+        kt,
+        tl,
+        tbv,
+        err,
+    }: UPgKexprOpenArgs<'_, '_, '_>,
 ) -> SiftStatus {
     let old = unsafe { pg_mcxt_switch(cx) };
     let mut pv = leaf::preaggregate::AggPgexprVars::new(ke);
@@ -199,7 +212,16 @@ pub(crate) unsafe fn u_pg_pgexpr_derive(
     );
     unsafe { a.call(err) }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct UPgJsonExcArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) cls: c_int,
+    pub(crate) fin: f64,
+    pub(crate) res_out: &'a0 mut c_int,
+    pub(crate) iout: *mut i64,
+    pub(crate) fout: &'a1 mut f64,
+    pub(crate) tout: &'a2 mut *const c_char,
+    pub(crate) tlen: &'a3 mut u32,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_json_exc(
     typid: u32,
     jcast: bool,
@@ -207,14 +229,16 @@ pub(crate) unsafe fn u_pg_json_exc(
     len: u32,
     cx: *mut sift_abi::HostMemCtx,
     mode: c_int,
-    cls: c_int,
-    fin: f64,
-    res_out: &mut c_int,
-    iout: *mut i64,
-    fout: &mut f64,
-    tout: &mut *const c_char,
-    tlen: &mut u32,
-    err: *mut SiftErrBuf,
+    UPgJsonExcArgs {
+        cls,
+        fin,
+        res_out,
+        iout,
+        fout,
+        tout,
+        tlen,
+        err,
+    }: UPgJsonExcArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::default()
         .ws_arr([3, typid, len])
@@ -230,9 +254,9 @@ pub(crate) unsafe fn u_pg_json_exc(
                 if mode == 2 && !iout.is_null() {
                     *iout = a.i[0];
                 } else if mode == 0 {
-                    if cls == SAGG_C_F64 as c_int {
+                    if cls == SAGG_C_F64 as i32 {
                         *fout = a.f[0];
-                    } else if cls == SAGG_C_TEXT as c_int {
+                    } else if cls == SAGG_C_TEXT as i32 {
                         *tout = a.p[2].cast();
 
                         *tlen = a.w[3];
@@ -276,18 +300,30 @@ pub(crate) unsafe fn u_pg_member_meta(
         *path_out = path;
         *nm_out = a.arg1;
         *key_out = key;
-        *klen_out = CStr::from_ptr(key).to_bytes().len() as c_int;
+        *klen_out = CStr::from_ptr(key).to_bytes().len() as i32;
     }
 }
+pub(crate) struct UPgDocPayloadArgs<'a0, 'a1, 'a2> {
+    pub(crate) u: *mut CUnRun,
+    pub(crate) i: c_int,
+    pub(crate) tid: u64,
+    pub(crate) from_slot: bool,
+    pub(crate) pay_out: &'a0 mut *const c_char,
+    pub(crate) len_out: &'a1 mut u32,
+    pub(crate) found_out: &'a2 mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn u_pg_doc_payload(
-    u: *mut CUnRun,
-    i: c_int,
-    tid: u64,
-    from_slot: bool,
-    pay_out: &mut *const c_char,
-    len_out: &mut u32,
-    found_out: &mut bool,
-    err: *mut SiftErrBuf,
+    UPgDocPayloadArgs {
+        u,
+        i,
+        tid,
+        from_slot,
+        pay_out,
+        len_out,
+        found_out,
+        err,
+    }: UPgDocPayloadArgs<'_, '_, '_>,
 ) -> SiftStatus {
     let ur = unsafe { &mut *u };
     let old = unsafe { pg_mcxt_switch(ur.bcx) };

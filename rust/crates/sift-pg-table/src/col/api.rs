@@ -318,7 +318,7 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
             return ptr::null_mut();
         }
         let sr = &mut *s;
-        sr.ncols = n as c_int;
+        sr.ncols = n as i32;
         sr.cols = cols;
         for (i, d) in defs.iter().enumerate() {
             let mut copy = *d;
@@ -402,7 +402,7 @@ unsafe fn schema_count_flag(s: *const SiftColSchema, flag: u16) -> c_int {
             return 0;
         }
         let cols = core::slice::from_raw_parts(sr.cols, sr.ncols as usize);
-        cols.iter().filter(|d| (d.flags & flag) != 0).count() as c_int
+        cols.iter().filter(|d| (d.flags & flag) != 0).count() as i32
     }
 }
 pub unsafe fn sift_cschema_nconn(s: *const SiftColSchema) -> c_int {

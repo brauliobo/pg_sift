@@ -6,17 +6,27 @@ pub use sift_pg_agg_exec::compat::execution_kernels::unnest_cells::sift_rs_un_at
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_cells::sift_rs_un_filter_dims_f2;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_cells::sift_rs_un_leaf_type;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_cells::sift_rs_un_raw_elem_cols;
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_emit_arith_pairs;
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_emit_chunk;
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_emit_chunk_batched;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_pair_buf_drop;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_pair_buf_flush;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_pair_buf_new;
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_pair_buf_push;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_prep_cells_sel;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_propagate_derive_on;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_slot_holds;
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::sift_rs_un_slot_raising;
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
+    SiftRsUnEmitArithPairsArgs, sift_rs_un_emit_arith_pairs,
+};
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
+    SiftRsUnEmitChunkArgs, sift_rs_un_emit_chunk,
+};
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
+    SiftRsUnEmitChunkBatchedArgs, sift_rs_un_emit_chunk_batched,
+};
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
+    SiftRsUnPairBufPushArgs, sift_rs_un_pair_buf_push,
+};
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
+    SiftRsUnSlotRaisingArgs, sift_rs_un_slot_raising,
+};
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_elem_fn_oid;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_elem_vatt_col;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_elems_leaf;
@@ -52,15 +62,27 @@ pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::sift_rs_un
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::sift_rs_un_match_type;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::sift_rs_un_matches_native;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::sift_rs_un_native_map_cost;
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::sift_rs_un_pairs_cost;
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::sift_rs_un_reread_cost;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::sift_rs_un_rows_from_heap;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::sift_un_derive_clear;
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::{
+    SiftRsUnPairsCostArgs, sift_rs_un_pairs_cost,
+};
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::{
+    SiftRsUnRereadCostArgs, sift_rs_un_reread_cost,
+};
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::sift_rs_un_dim_apply_res;
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::sift_rs_un_dim_filter_on;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::sift_rs_un_dim_pay_vec_type;
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::sift_rs_un_elem_eval_chunks;
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::sift_rs_un_row_test_one;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::sift_rs_un_row_tests_buf_drop;
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::sift_rs_un_row_tests_buf_new;
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::sift_rs_un_row_tests_eval_mask;
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{
+    SiftRsUnDimFilterOnArgs, sift_rs_un_dim_filter_on,
+};
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{
+    SiftRsUnElemEvalChunksArgs, sift_rs_un_elem_eval_chunks,
+};
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{
+    SiftRsUnRowTestOneArgs, sift_rs_un_row_test_one,
+};
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{
+    SiftRsUnRowTestsEvalMaskArgs, sift_rs_un_row_tests_eval_mask,
+};

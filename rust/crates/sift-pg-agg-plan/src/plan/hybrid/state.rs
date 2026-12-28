@@ -533,7 +533,7 @@ pub fn hyb_start_or_tail(
             let it = crate::plan::s1::hybrid::exec::iter_begin(sh, plan2, 0)?;
             if for_agg {
                 (*ptr).agg_it = (it) as usize as u64;
-                (*ptr).agg_pm_word = sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS as c_int;
+                (*ptr).agg_pm_word = sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS as i32;
             } else {
                 (*hyb_matches_ptr(&*ptr)).it = it;
             }

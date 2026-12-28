@@ -8,6 +8,7 @@ use crate::f2::preagg::pdl::preagg::{
     sift_preagg_index_granularity,
 };
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
     crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx()
@@ -147,13 +148,16 @@ use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 pub(crate) use crate::host::sift_part_read_section_bytes;
 use crate::host::sift_part_read_section_prefix;
 use crate::host::{
-    host_alloc_bytes, sift_lookup_plan_part, sift_part_section, sift_preagg_sec_gran_cells,
+    SiftLookupPlanPartArgs, SiftPreaggSecGranCellsArgs, host_alloc_bytes, sift_lookup_plan_part,
+    sift_part_section, sift_preagg_sec_gran_cells,
 };
-use crate::preagg::api::build_read::{sift_preagg_physical_columns, sift_preagg_read_granule};
+use crate::preagg::api::build_read::{
+    SiftPreaggReadGranuleArgs, sift_preagg_physical_columns, sift_preagg_read_granule,
+};
 use crate::preagg::cond_io::{
-    SiftPreaggCondEntry, SiftPreaggCondPart, SiftPreaggCondSecHdr, SiftPreaggCondStreamDesc,
-    sift_preagg_cond_build_add_granule, sift_preagg_cond_build_begin,
-    sift_preagg_cond_build_finish,
+    SiftPreaggCondBuildAddGranuleArgs, SiftPreaggCondEntry, SiftPreaggCondPart,
+    SiftPreaggCondSecHdr, SiftPreaggCondStreamDesc, sift_preagg_cond_build_add_granule,
+    sift_preagg_cond_build_begin, sift_preagg_cond_build_finish,
 };
 use crate::preagg::derived::abi::{
     SiftConnStamp, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
@@ -164,12 +168,16 @@ use crate::preagg::derived_ledger_api::{
     record_granule_span, record_is_slice, record_slice_offset, sift_derived_get,
 };
 use crate::preagg::distinct::{SiftDictEnc, sift_preagg_dist_decode};
-use crate::preagg::fresh::{sift_rs_preagg_packed_dv_check, sift_rs_preagg_record_reusable};
+use crate::preagg::fresh::{
+    SiftRsPreaggPackedDvCheckArgs, SiftRsPreaggRecordReusableArgs, sift_rs_preagg_packed_dv_check,
+    sift_rs_preagg_record_reusable,
+};
 use crate::preagg::lookup::deps::SiftDerivedListPart;
 use crate::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
 use crate::preagg::meta::{
-    SiftPreaggFamilyMeta, sift_preagg_cell_counts_serialize, sift_preagg_cell_counts_validate,
-    sift_preagg_family_meta_decode, sift_preagg_family_meta_serialize,
+    SiftPreaggFamilyMeta, SiftPreaggFamilyMetaSerializeArgs, sift_preagg_cell_counts_serialize,
+    sift_preagg_cell_counts_validate, sift_preagg_family_meta_decode,
+    sift_preagg_family_meta_serialize,
 };
 use crate::preagg::plan::SiftColIn;
 #[cfg(feature = "testing")]
@@ -181,7 +189,7 @@ use crate::shared::{
     CDerivedListBuildView, CLookupPartImpact, CLookupPlanCtx, CSecInput, SiftPartBuf, SiftPartDesc,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
@@ -209,18 +217,18 @@ pub unsafe extern "C" fn sift_preagg_reuse_part(
     unsafe {
         let part = &(*source).part;
         pg_global::result(|| {
-            sift_rs_preagg_record_reusable(
-                (*old).link.flags,
-                (*old).link.src_dv_gen,
-                (*old).link.src_ndead,
-                part.dv_blk != INVALID_BLOCK_NUMBER,
-                (part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
-                part.dv_gen,
-                part.ndead as u32,
-                (*source).patched,
-                sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL,
-                &mut reusable,
-            )
+            sift_rs_preagg_record_reusable(SiftRsPreaggRecordReusableArgs {
+                flags: (*old).link.flags,
+                src_dv_gen: (*old).link.src_dv_gen,
+                src_ndead: (*old).link.src_ndead,
+                has_dv: part.dv_blk != INVALID_BLOCK_NUMBER,
+                dv_settled: (part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
+                dv_gen: part.dv_gen,
+                ndead: part.ndead as u32,
+                patched: (*source).patched,
+                global: sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL,
+                out: &mut reusable,
+            })
         });
     }
     reusable
@@ -243,18 +251,18 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
         );
         let mut verdict: c_int = 0;
         pg_global::result(|| {
-            sift_rs_preagg_packed_dv_check(
-                (*record).link.flags,
-                (*record).link.src_gen,
-                (*record).link.src_dv_gen,
-                (*record).link.src_ndead,
-                record_is_slice(&*record),
-                hdr.cast(),
+            sift_rs_preagg_packed_dv_check(SiftRsPreaggPackedDvCheckArgs {
+                flags: (*record).link.flags,
+                src_gen: (*record).link.src_gen,
+                src_dv_gen: (*record).link.src_dv_gen,
+                src_ndead: (*record).link.src_ndead,
+                is_slice: record_is_slice(&*record),
+                sec: hdr.cast(),
                 len,
-                ng,
+                ngranules: ng,
                 rows,
-                &mut verdict,
-            )
+                verdict: &mut verdict,
+            })
         });
         if verdict == 2 {
             sift_host_derived_seg_corrupt(
@@ -323,7 +331,7 @@ pub(crate) unsafe fn sift_preagg_dv_slice(
         let dst = out.cast::<crate::preagg::api::abi::CDv>();
         *dst = *cdv;
         (*dst).ngranules = ng;
-        (*dst).ndirty = ndirty as c_int;
+        (*dst).ndirty = ndirty as i32;
         (*dst).gran = grans;
         *grans_out = grans.cast();
         true
@@ -414,7 +422,7 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         let mut hdr = CDerivedListHdr::default();
         let where_str = read_list_hdr(index, &first.part, &mut hdr, ptr::null_mut());
         hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
-        let mut lookup = MaybeUninit::<SiftDerivedListPart>::zeroed().assume_init();
+        let mut lookup = <SiftDerivedListPart as FromZeros>::new_zeroed();
         sift_host_preagg_stamp_part(
             &hdr,
             index,
@@ -476,11 +484,11 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         let mut hdr = CDerivedListHdr::default();
         let mut part = ptr::null_mut();
         let where_str = read_list_hdr(index, &(*old).part, &mut hdr, &mut part);
-        let mut lookup = MaybeUninit::<SiftDerivedListPart>::zeroed().assume_init();
+        let mut lookup = <SiftDerivedListPart as FromZeros>::new_zeroed();
         if v_cert {
             let mut cert_hdr = hdr;
             cert_hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
-            let mut cert = MaybeUninit::<SiftDerivedListPart>::zeroed().assume_init();
+            let mut cert = <SiftDerivedListPart as FromZeros>::new_zeroed();
             sift_host_preagg_stamp_part(
                 &cert_hdr,
                 index,
@@ -557,37 +565,51 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         current
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftPreaggValidateLookupArgs<'a0> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) base: *const c_void,
+    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    pub(crate) source: *const SiftDerivedSourcePart,
+    pub(crate) ledger: *const SiftDerivedLedger,
+    pub(crate) lookup_view: *mut CDerivedListBuildView,
+    pub(crate) verdict: *mut c_void,
+    pub(crate) lctx: *mut CLookupPlanCtx,
+    pub(crate) note_stats: bool,
+    pub(crate) dirty_bits: *mut u64,
+    pub(crate) impact: &'a0 mut CLookupPartImpact,
+}
 pub(crate) unsafe fn sift_preagg_validate_lookup(
-    index: *mut HostRel,
-    base: *const c_void,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    source: *const SiftDerivedSourcePart,
-    ledger: *const SiftDerivedLedger,
-    lookup_view: *mut CDerivedListBuildView,
-    verdict: *mut c_void,
-    lctx: *mut CLookupPlanCtx,
-    note_stats: bool,
-    dirty_bits: *mut u64,
-    impact: &mut CLookupPartImpact,
+    SiftPreaggValidateLookupArgs {
+        index,
+        base,
+        spec,
+        source,
+        ledger,
+        lookup_view,
+        verdict,
+        lctx,
+        note_stats,
+        dirty_bits,
+        impact,
+    }: SiftPreaggValidateLookupArgs<'_>,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PREAGG_VALIDATE_LOOKUP);
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_VALIDATE_PART_RECORDS);
     unsafe {
-        sift_lookup_plan_part(
+        sift_lookup_plan_part(SiftLookupPlanPartArgs {
             index,
             base,
-            spec.cast(),
+            spec: spec.cast(),
             source,
             ledger,
-            lookup_view,
+            view: lookup_view,
             verdict,
             lctx,
-            false,
+            stop_on_first_dirty: false,
             note_stats,
             dirty_bits,
             impact,
-        )
+        })
     }
 }
 /* ---- 2. Bridge section helpers (formerly col/f2/preagg/pg_bridge.c) ---- */

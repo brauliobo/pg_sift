@@ -1,4 +1,5 @@
 use crate::leaf::slot_fetch::*;
+use sift_pg_base::zero::FromZeros;
 /* ---- Index & Transaction Fetch ---- */
 pub(super) struct FetchStateRs {
     pub(super) rel: *mut sift_abi::HostRel,
@@ -84,8 +85,8 @@ fn ft_new(
         held,
         gb_ext_held: false,
         reset: false,
-        entry: unsafe { zeroed() },
-        vis: unsafe { zeroed() },
+        entry: FromZeros::new_zeroed(),
+        vis: FromZeros::new_zeroed(),
         page_pdel: ptr::null_mut(),
         page_cx: ptr::null_mut(),
         delta: ptr::null_mut(),
@@ -128,25 +129,25 @@ pub(super) fn ft_snap(f: &mut FetchStateRs, s: *mut c_void) -> Result<(), SiftEr
         d2_op(6, &mut sio)?;
         let mut act = CSiftF2PgIo::default();
         d2_op(5, &mut act)?;
-        let ok = sift_rs_f2_snap_key_check(
-            ptr::from_ref(f).cast(),
-            !f.vis.snap.is_null(),
-            sio.a as c_int,
-            SNAPSHOT_ANY,
-            SNAPSHOT_MVCC,
-            sio.b,
-            sio.c,
-            sio.u0 as u32,
-            sio.u1 as u32,
-            sio.i0 as i32,
-            sio.i1 as c_int,
-            sio.b0,
-            act.b0,
-            act.b1,
-            act.b,
-            sio.p2.cast(),
-            sio.p3.cast(),
-        );
+        let ok = sift_rs_f2_snap_key_check(SiftRsF2SnapKeyCheckArgs {
+            fetch_ptr: ptr::from_ref(f).cast(),
+            has_vis: !f.vis.snap.is_null(),
+            snap_type: sio.a as i32,
+            snap_any: SNAPSHOT_ANY,
+            snap_mvcc: SNAPSHOT_MVCC,
+            xmin: sio.b,
+            xmax: sio.c,
+            curcid: sio.u0 as u32,
+            xcnt: sio.u1 as u32,
+            subxcnt: sio.i0 as i32,
+            nsub: sio.i1 as i32,
+            suboverflowed: sio.b0,
+            own_xid: act.b0,
+            serializable: act.b1,
+            subid: act.b,
+            xip: sio.p2.cast(),
+            subxip: sio.p3.cast(),
+        });
         if !ok {
             f.drop_gb();
             f.drop_pd();
@@ -256,21 +257,21 @@ unsafe extern "C" fn ft_pk_hit_cb(
                             h.row_idx / SIFT_ROW_PACK_ROWS,
                         );
                         let pm = sift_col_delta_scan_part_map(f.delta.cast());
-                        (sift_rs_f2_slot_store_packed(
-                            p.slot,
+                        (sift_rs_f2_slot_store_packed(SiftRsF2SlotStorePackedArgs {
+                            slot: p.slot,
                             rel,
-                            f.store,
-                            pin_p.cast(),
-                            h.granule_id,
-                            (u64::from(h.row_idx) - gd.row_base) as u16,
-                            blk2,
-                            h.row_idx % SIFT_ROW_PACK_ROWS,
-                            p.tid,
+                            store: f.store,
+                            pin: pin_p.cast(),
+                            granule_id: h.granule_id,
+                            row: (u64::from(h.row_idx) - gd.row_base) as u16,
+                            blk: blk2,
+                            blk_row: h.row_idx % SIFT_ROW_PACK_ROWS,
+                            tid: p.tid,
                             gb,
-                            pm,
+                            map: pm,
                             gm,
-                            f.rowcx,
-                        ))?;
+                            rowcx: f.rowcx,
+                        }))?;
                         p.try_packed.found = true;
                     }
                     Ok(())
@@ -375,7 +376,7 @@ fn ft_attempt(
                 err: None,
             };
             pk.try_packed.arg = ptr::from_mut(&mut pk).cast();
-            let mut loc: CSiftF2Loc = zeroed();
+            let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
             let (mut lver, mut wait) = (0u64, false);
             let mut st_p: *mut c_void = f.store.cast();
             let pk_ptr = if stype == SNAPSHOT_MVCC {
@@ -383,17 +384,17 @@ fn ft_attempt(
             } else {
                 ptr::null_mut()
             };
-            let found = locate_visible_res(
+            let found = locate_visible_res(LocateVisibleResArgs {
                 rel,
-                &mut st_p,
+                store_slot: &mut st_p,
                 tid,
-                ptr::from_mut(&mut f.vis).cast(),
-                f.held,
-                ptr::from_mut(&mut loc).cast(),
-                &mut lver,
-                &mut wait,
-                pk_ptr,
-            )?;
+                vis: ptr::from_mut(&mut f.vis).cast(),
+                hold_gb: f.held,
+                loc_p: ptr::from_mut(&mut loc).cast(),
+                mver: &mut lver,
+                waiting: &mut wait,
+                packed_p: pk_ptr,
+            })?;
             f.store = st_p.cast();
             if let Some(e) = pk.err {
                 return Err(e);
@@ -429,17 +430,17 @@ fn ft_attempt(
         ))?;
         if ok_cd {
             let pm = sift_col_delta_scan_part_map(f.delta.cast());
-            (sift_rs_f2_slot_store(
-                sl,
+            (sift_rs_f2_slot_store(SiftRsF2SlotStoreArgs {
+                slot: sl,
                 rel,
-                f.store,
-                f.gb.cast(),
-                row as u16,
-                pm,
+                store: f.store,
+                gb: f.gb.cast(),
+                row: row as u16,
+                map: pm,
                 gm,
-                f.rowcx,
-                f.frames.as_mut_ptr(),
-            ))?;
+                rowcx: f.rowcx,
+                frames: f.frames.as_mut_ptr(),
+            }))?;
             return Ok(1);
         }
         f.drop_gb();

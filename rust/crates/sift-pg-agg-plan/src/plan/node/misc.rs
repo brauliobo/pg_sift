@@ -7,10 +7,10 @@ use crate::plan::abi::unnest::PROVOLATILE_VOLATILE;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem;
 use core::ptr;
 use sift_pg_agg_abi::core_expr_str;
 use sift_pg_base::guard;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::{HostMemCtx, PgList};
@@ -425,23 +425,22 @@ fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
     Ok(entry)
 }
 
-#[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct BuiltinFidRaisesSliceArgs<'a0> {
+    pub(crate) fid: u32,
+    pub(crate) args: *mut c_void,
+    pub(crate) result: u32,
+    pub(crate) inputcollid: u32,
+    pub(crate) unfolded: bool,
+    pub(crate) in_body: c_int,
+    pub(crate) unrun: bool,
+    pub(crate) unplanned: bool,
+    pub(crate) quals: *mut c_void,
+    pub(crate) rtable: *mut PgList,
+    pub(crate) queries_slice: &'a0 [u64],
+    pub(crate) ignore_bc_trunc: bool,
+}
 pub(crate) fn builtin_fid_raises_slice(
-    fid: u32,
-    args: *mut c_void,
-    result: u32,
-    inputcollid: u32,
-    unfolded: bool,
-    in_body: c_int,
-    unrun: bool,
-    unplanned: bool,
-    quals: *mut c_void,
-    rtable: *mut PgList,
-    queries_slice: &[u64],
-    ignore_bc_trunc: bool,
-) -> Result<bool, SiftError> {
-    builtin_fid_raises_core(
+    BuiltinFidRaisesSliceArgs {
         fid,
         args,
         result,
@@ -452,28 +451,43 @@ pub(crate) fn builtin_fid_raises_slice(
         unplanned,
         quals,
         rtable,
-        ptr::null_mut(),
-        Some(queries_slice),
+        queries_slice,
         ignore_bc_trunc,
-    )
+    }: BuiltinFidRaisesSliceArgs<'_>,
+) -> Result<bool, SiftError> {
+    builtin_fid_raises_core(BuiltinFidRaisesCoreArgs {
+        fid,
+        args,
+        result,
+        inputcollid,
+        unfolded,
+        in_body,
+        unrun,
+        unplanned,
+        quals,
+        rtable,
+        queries: ptr::null_mut(),
+        queries_slice: Some(queries_slice),
+        ignore_bc_trunc,
+    })
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct BuiltinFidRaisesImplArgs {
+    pub(crate) fid: u32,
+    pub(crate) args: *mut c_void,
+    pub(crate) result: u32,
+    pub(crate) inputcollid: u32,
+    pub(crate) unfolded: bool,
+    pub(crate) in_body: c_int,
+    pub(crate) unrun: bool,
+    pub(crate) unplanned: bool,
+    pub(crate) quals: *mut c_void,
+    pub(crate) rtable: *mut PgList,
+    pub(crate) queries: *mut PgList,
+    pub(crate) ignore_bc_trunc: bool,
+}
 pub(crate) fn builtin_fid_raises_impl(
-    fid: u32,
-    args: *mut c_void,
-    result: u32,
-    inputcollid: u32,
-    unfolded: bool,
-    in_body: c_int,
-    unrun: bool,
-    unplanned: bool,
-    quals: *mut c_void,
-    rtable: *mut PgList,
-    queries: *mut PgList,
-    ignore_bc_trunc: bool,
-) -> Result<bool, SiftError> {
-    builtin_fid_raises_core(
+    BuiltinFidRaisesImplArgs {
         fid,
         args,
         result,
@@ -485,13 +499,27 @@ pub(crate) fn builtin_fid_raises_impl(
         quals,
         rtable,
         queries,
-        None,
         ignore_bc_trunc,
-    )
+    }: BuiltinFidRaisesImplArgs,
+) -> Result<bool, SiftError> {
+    builtin_fid_raises_core(BuiltinFidRaisesCoreArgs {
+        fid,
+        args,
+        result,
+        inputcollid,
+        unfolded,
+        in_body,
+        unrun,
+        unplanned,
+        quals,
+        rtable,
+        queries,
+        queries_slice: None,
+        ignore_bc_trunc,
+    })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn builtin_fid_raises_core(
+struct BuiltinFidRaisesCoreArgs<'a0> {
     fid: u32,
     args: *mut c_void,
     result: u32,
@@ -503,8 +531,25 @@ fn builtin_fid_raises_core(
     quals: *mut c_void,
     rtable: *mut PgList,
     queries: *mut PgList,
-    queries_slice: Option<&[u64]>,
+    queries_slice: Option<&'a0 [u64]>,
     ignore_bc_trunc: bool,
+}
+fn builtin_fid_raises_core(
+    BuiltinFidRaisesCoreArgs {
+        fid,
+        args,
+        result,
+        inputcollid,
+        unfolded,
+        in_body,
+        unrun,
+        unplanned,
+        quals,
+        rtable,
+        queries,
+        queries_slice,
+        ignore_bc_trunc,
+    }: BuiltinFidRaisesCoreArgs<'_>,
 ) -> Result<bool, SiftError> {
     let e = lookup_builtin_proc(fid)?;
     if unrun {
@@ -586,7 +631,6 @@ fn builtin_fid_raises_core(
     Ok(qa.flag3)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn agg_builtin_fid_raises(
     fid: u32,
     args: *mut c_void,
@@ -602,7 +646,7 @@ pub unsafe extern "C" fn agg_builtin_fid_raises(
     ignore_bc_trunc: bool,
 ) -> bool {
     rs_out(|| {
-        builtin_fid_raises_impl(
+        builtin_fid_raises_impl(BuiltinFidRaisesImplArgs {
             fid,
             args,
             result,
@@ -615,7 +659,7 @@ pub unsafe extern "C" fn agg_builtin_fid_raises(
             rtable,
             queries,
             ignore_bc_trunc,
-        )
+        })
     })
 }
 
@@ -654,7 +698,7 @@ pub unsafe fn sift_agg_agg_linear(
         if d.kind != SVD_PG_EXPR {
             return Ok(false);
         }
-        let mut it: CSiftAggPgItem = unsafe { mem::zeroed() };
+        let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
         unsafe {
             sift_agg_pgexpr_item(spec_ptr, d as *const core_expr_str::CSiftAggDerive, &mut it);
         }

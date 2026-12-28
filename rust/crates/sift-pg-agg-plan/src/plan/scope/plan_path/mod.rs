@@ -1,3 +1,4 @@
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod emit;
 #[cfg(feature = "host-pg")]
@@ -408,16 +409,16 @@ pub fn plan_upper_precheck(
     let q2 = scope_pg::query_features(q)?;
     let qsec = scope_pg::planner_limits(root.cast())?.0 as u32 as i32;
     Ok((guc & 1) != 0
-        && summary_shape_ok(
-            (guc & 2) != 0,
-            (guc & 4) != 0,
-            (q2.0 & 1) != 0,
-            (q2.0 & 8) != 0,
-            qsec,
-            (q2.0 & 16) != 0,
-            (q2.0 & 4) != 0,
-            list_len(q2.2)?,
-        )
+        && summary_shape_ok(sift_scope_plan::plan_core::SummaryShapeOkArgs {
+            enable_agg: (guc & 2) != 0,
+            without_sift: (guc & 4) != 0,
+            has_aggs: (q2.0 & 1) != 0,
+            has_rls: (q2.0 & 8) != 0,
+            qual_sec_level: qsec,
+            has_distinct_on: (q2.0 & 16) != 0,
+            has_srfs: (q2.0 & 4) != 0,
+            ngrouping_sets: list_len(q2.2)?,
+        })
         && scope_pg::relation_paths(out_rel)?.0 != 0
         && scope_pg::relation_shape(in_rel)?.3 != 0)
 }
@@ -487,28 +488,28 @@ pub fn plan_topk_precheck(
     if (guc & 1) == 0 || target.is_null() {
         return Ok(None);
     }
-    let Some((limit, offset)) = topk_shape_ok(
-        (guc & 2) != 0,
-        (guc & 4) != 0,
-        (q0[0] & 1) != 0,
-        plain,
-        (q2.0 & 8) != 0,
-        r8.0 as u32 as i32,
-        r8.2 == 0,
-        bms_count(brels)?,
-        scope_pg::join_summary(root.cast())?[0] as i32,
-        q3.2 != 0,
-        list_len(q1.3 as usize as u64)?,
-        f64::from_bits(r8.1),
-        topk_limit_param(q3.0)?,
-        lc,
-        lv,
-        q3.1 == 0,
-        topk_limit_param(q3.1)?,
-        oc,
-        onull,
-        ov,
-    ) else {
+    let Some((limit, offset)) = topk_shape_ok(sift_scope_plan::plan_core::TopkShapeOkArgs {
+        enable_agg: (guc & 2) != 0,
+        without_sift: (guc & 4) != 0,
+        is_select: (q0[0] & 1) != 0,
+        plain_flags: plain,
+        has_rls: (q2.0 & 8) != 0,
+        qual_sec_level: r8.0 as u32 as i32,
+        no_row_marks: r8.2 == 0,
+        nrels: bms_count(brels)?,
+        njoin_info: scope_pg::join_summary(root.cast())?[0] as i32,
+        is_limit_count_opt: q3.2 != 0,
+        nsort: list_len(q1.3 as usize as u64)?,
+        limit_tuples: f64::from_bits(r8.1),
+        lim_is_param: topk_limit_param(q3.0)?,
+        lim_is_const: lc,
+        lim_val: lv,
+        off_is_null_node: q3.1 == 0,
+        off_is_param: topk_limit_param(q3.1)?,
+        off_is_const: oc,
+        off_is_const_null: onull,
+        off_val: ov,
+    }) else {
         return Ok(None);
     };
     Ok(Some((
@@ -652,7 +653,7 @@ fn topk_output(p: *mut CScopePlan, target: *mut c_void) -> Result<bool, SiftErro
         let nexprs = list_len(exprs)?;
         let mut fetch = false;
         let mut dim_needed = vec![false; pl.ndim_rels.max(0) as usize];
-        pl.scan_spec = MaybeUninit::zeroed().assume_init();
+        pl.scan_spec = FromZeros::new_zeroed();
         let _ = exec::set_aggspec_relid((&raw mut pl.scan_spec).cast(), relid)?;
         pl.scan_spec.is_table = pl.index.is_null();
         pl.scan_spec.key = pg_alloc_typed::<CSiftAggCol>(nexprs.max(1) as usize, false)?;

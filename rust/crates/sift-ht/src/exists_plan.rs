@@ -185,24 +185,42 @@ pub fn ex_classify_sub_rels(
     Some((elem_id, lateral, left))
 }
 
+#[derive(Debug)]
+pub struct ExExtendPrecheckArgs {
+    pub is_test_dim: bool,
+    pub has_sp: bool,
+    pub sh_semi: bool,
+    pub sh_has_elem: bool,
+    pub sp_use_ht: bool,
+    pub sp_has_testexpr: bool,
+    pub args_match: bool,
+    pub plan_id: i32,
+    pub has_ri: bool,
+    pub ri_pushed: bool,
+    pub ri_clone: bool,
+    pub ri_outer_empty: bool,
+    pub closing_match: bool,
+    pub any_other_preserves: bool,
+}
 /// Checks `extend_shape` / `extend_test_dim` preconditions.
 /// Returns `(ok, budget_refusal)`.
-#[allow(clippy::too_many_arguments)]
 pub const fn ex_extend_precheck(
-    is_test_dim: bool,
-    has_sp: bool,
-    sh_semi: bool,
-    sh_has_elem: bool,
-    sp_use_ht: bool,
-    sp_has_testexpr: bool,
-    args_match: bool,
-    plan_id: i32,
-    has_ri: bool,
-    ri_pushed: bool,
-    ri_clone: bool,
-    ri_outer_empty: bool,
-    closing_match: bool,
-    any_other_preserves: bool,
+    ExExtendPrecheckArgs {
+        is_test_dim,
+        has_sp,
+        sh_semi,
+        sh_has_elem,
+        sp_use_ht,
+        sp_has_testexpr,
+        args_match,
+        plan_id,
+        has_ri,
+        ri_pushed,
+        ri_clone,
+        ri_outer_empty,
+        closing_match,
+        any_other_preserves,
+    }: ExExtendPrecheckArgs,
 ) -> bool {
     if !has_sp || sp_use_ht || sp_has_testexpr || !args_match || plan_id < 1 {
         return false;
@@ -256,17 +274,30 @@ pub const fn ex_route_join_qual(
     EX_JQ_KEEP
 }
 
+#[derive(Debug)]
+pub struct ExValidateTestDimsArgs<'a0, 'a1, 'a2> {
+    pub fact_relid: u32,
+    pub elem_relid: u32,
+    pub nmain: i32,
+    pub td_dim: i32,
+    pub has_resid: bool,
+    pub dims: &'a0 [ExTestDimIr],
+    pub keys: &'a1 [ExTestKeyIr],
+    pub vars: &'a2 [ExProbeVarIr],
+}
 /// Validates all dimensions, ON clauses, keys, and probe variables of a test_dim
 /// (`extend_test_dim` post-validation loop).
 pub fn ex_validate_test_dims(
-    fact_relid: u32,
-    elem_relid: u32,
-    nmain: i32,
-    td_dim: i32,
-    has_resid: bool,
-    dims: &[ExTestDimIr],
-    keys: &[ExTestKeyIr],
-    vars: &[ExProbeVarIr],
+    ExValidateTestDimsArgs {
+        fact_relid,
+        elem_relid,
+        nmain,
+        td_dim,
+        has_resid,
+        dims,
+        keys,
+        vars,
+    }: ExValidateTestDimsArgs<'_, '_, '_>,
 ) -> bool {
     let mut has_inner = false;
     for d in dims {

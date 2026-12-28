@@ -7,18 +7,32 @@ use core::slice;
 use sift_abi::pg::FLOAT8OID;
 use sift_agg_exec::topn_scan::{TopnColData, TopnColView, VEC_I32, scan_table_batch};
 use sift_host::SiftError;
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct ScanBatchArgs<'a0, 'a1, 'a2> {
+    pub n: u32,
+    pub mask: *const u64,
+    pub tags: &'a0 [u64],
+    pub nkeys: c_int,
+    pub key_vecs: &'a1 [*const CSiftVec],
+    pub key_typids: &'a2 [u32],
+    pub desc0: bool,
+    pub nulls_first0: bool,
+    pub allow_tie: bool,
+    pub tournament: *mut c_void,
+}
 pub unsafe fn scan_batch(
-    n: u32,
-    mask: *const u64,
-    tags: &[u64],
-    nkeys: c_int,
-    key_vecs: &[*const CSiftVec],
-    key_typids: &[u32],
-    desc0: bool,
-    nulls_first0: bool,
-    allow_tie: bool,
-    tournament: *mut c_void,
+    ScanBatchArgs {
+        n,
+        mask,
+        tags,
+        nkeys,
+        key_vecs,
+        key_typids,
+        desc0,
+        nulls_first0,
+        allow_tie,
+        tournament,
+    }: ScanBatchArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let nu = n as usize;

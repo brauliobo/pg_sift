@@ -11,14 +11,15 @@ use crate::livestream::{
 };
 use crate::query_api::{check_r3, copy_c_field};
 use crate::runs::entry::{
-    merge_reader_bytes, merge_writer_bytes, run_new, run_open_write, runs_run_note_term,
-    runs_segw_begin, sift_merge_term_bytes,
+    RunsSegwBeginArgs, merge_reader_bytes, merge_writer_bytes, run_new, run_open_write,
+    runs_run_note_term, runs_segw_begin, sift_merge_term_bytes,
 };
 use crate::runs::io::io_varint_rs;
 use crate::runs::{
     CMergeOut, CRunIO, CRunReader, CSiftRun, CSiftTermCut, IO_BUF, MAX_MERGE_FANIN,
-    sift_rs_r3_dump_docs, sift_rs_r3_dump_postings, sift_rs_r3_dump_term, sift_rs_r3_io_flush,
-    sift_rs_r3_runs_merge_docs, sift_rs_r3_runs_merge_terms, sift_rs_r3_runs_reader_next_term,
+    SiftRsR3DumpPostingsArgs, sift_rs_r3_dump_docs, sift_rs_r3_dump_postings, sift_rs_r3_dump_term,
+    sift_rs_r3_io_flush, sift_rs_r3_runs_merge_docs, sift_rs_r3_runs_merge_terms,
+    sift_rs_r3_runs_reader_next_term,
 };
 use crate::seg_abi::{
     CSiftScoreRef, CSiftSegSink, CSiftSegment, SIFT_SB_PAGES, SIFT_SEC_POSTINGS,
@@ -29,15 +30,17 @@ use crate::seg_live_api::{sift_seg_cursor, sift_seg_live_docs, sift_seg_readers,
 use crate::writer::{CSiftSegmentWriter, sift_segw_spool};
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::shm::bm25_runs::{
-    CRunSample, CSegReadPlan, runs_choose_cuts, sift_rs_seg_read_plan_add,
-    sift_rs_seg_read_plan_admit, sift_rs_seg_read_plan_docs, sift_rs_seg_read_plan_fits,
+    CRunSample, CSegReadPlan, SiftRsSegReadPlanAdmitArgs, runs_choose_cuts,
+    sift_rs_seg_read_plan_add, sift_rs_seg_read_plan_admit, sift_rs_seg_read_plan_docs,
+    sift_rs_seg_read_plan_fits,
 };
 const TERM_COST: u64 = 32;
 const SEG_SAMPLES: c_int = 256;
@@ -68,18 +71,18 @@ pub unsafe fn sift_seg_read_plan_admit(
             los[i] = (*segs.add(i)).sb_lo;
             his[i] = (*segs.add(i)).sb_hi;
         }
-        sift_rs_seg_read_plan_admit(
-            opt_slice(los.as_ptr(), (cnt as c_int) as usize),
-            opt_slice(his.as_ptr(), (cnt as c_int) as usize),
-            cnt as c_int,
+        sift_rs_seg_read_plan_admit(SiftRsSegReadPlanAdmitArgs {
+            sb_los: opt_slice(los.as_ptr(), (cnt as i32) as usize),
+            sb_his: opt_slice(his.as_ptr(), (cnt as i32) as usize),
+            n: cnt as i32,
             max_workers,
-            sift_seg_input_bytes(),
-            sift_seg_term_bytes(),
-            sift_seg_sb_bytes(),
+            seg_input_bytes: sift_seg_input_bytes(),
+            seg_term_bytes: sift_seg_term_bytes(),
+            seg_sb_bytes: sift_seg_sb_bytes(),
             budget_for,
             out_workers,
             out_stream,
-        )
+        })
     }
 }
 unsafe fn open_seg_readers(
@@ -107,7 +110,7 @@ unsafe fn open_seg_readers(
         let rd = rd_raw.cast::<CRunReader>();
         let mut readers: *mut c_void = ptr::null_mut();
         if terms {
-            let mut plan = MaybeUninit::<CSegReadPlan>::zeroed().assume_init();
+            let mut plan = <CSegReadPlan as FromZeros>::new_zeroed();
             for i in 0..(nsegs as usize) {
                 sift_seg_read_plan_add(&mut plan, &raw const (**segs.add(i)).entry);
             }
@@ -122,7 +125,7 @@ unsafe fn open_seg_readers(
         *positions = true;
         for (i, &seg) in opt_slice(segs, nsegs as usize).iter().enumerate() {
             let r = &mut *rd.add(i);
-            r.idx = i as c_int;
+            r.idx = i as i32;
             r.klo = (*seg)
                 .first_live
                 .max((u64::from((*(*seg).hdr).sb_lo) * (SIFT_SB_PAGES as u64)) << 16);
@@ -286,17 +289,17 @@ pub unsafe fn sift_segs_write_docs(
                 &mut eb,
             );
             let mut mo = CMergeOut::default();
-            let sw = runs_segw_begin(
+            let sw = runs_segw_begin(RunsSegwBeginArgs {
                 wt,
                 seg_gen,
                 ref_p,
                 mcxt,
                 positions,
-                (*rd).nf,
-                0,
+                nfields: (*rd).nf,
+                attr_layout: 0,
                 budget,
-                ptr::null_mut(),
-            );
+                arena: ptr::null_mut(),
+            });
             mo.sw = sw.cast();
             let st = sift_rs_r3_runs_merge_docs(&mut mo, rd, nsegs, &mut eb);
             pg_mem_sample();
@@ -426,16 +429,16 @@ unsafe extern "C" fn dump_postings_cb(
     let ds = arg.cast::<DumpState>();
     unsafe {
         crate::query_api::checked_result(|| {
-            sift_rs_r3_dump_postings(
-                &raw mut (*ds).io,
-                &raw mut (*ds).prev,
-                opt_slice(keys, n.max(0) as usize),
-                opt_slice(tf, n.max(0) as usize),
-                opt_slice(dl, n.max(0) as usize),
+            sift_rs_r3_dump_postings(SiftRsR3DumpPostingsArgs {
+                io: &raw mut (*ds).io,
+                prev_io: &raw mut (*ds).prev,
+                keys: opt_slice(keys, n.max(0) as usize),
+                tf: opt_slice(tf, n.max(0) as usize),
+                dl: opt_slice(dl, n.max(0) as usize),
                 pos,
                 poslen,
                 n,
-            )
+            })
         })
     };
 }
@@ -455,14 +458,14 @@ pub unsafe extern "C" fn sift_run_from_segment(
         let run = run_new(mcxt, ptr::null_mut(), ptr::null_mut(), 0, 0, nf);
         let mut eb = SiftErrBuf::default();
         let mut ds = DumpState {
-            io: MaybeUninit::zeroed().assume_init(),
+            io: FromZeros::new_zeroed(),
             prev: 0,
             ndocs,
             nf,
             run,
         };
         ds.io.spool = run_open_write(run);
-        ds.io.cap = IO_BUF.min(BLCKSZ.max(budget / 16)) as c_int;
+        ds.io.cap = IO_BUF.min(BLCKSZ.max(budget / 16)) as i32;
         let mut buf_raw = ptr::null_mut();
         check_r3(
             pg_alloc(

@@ -112,17 +112,31 @@ pub const fn fuse_win_op_raises(op: u32, fn_oid: u32) -> bool {
     op == 0 || op >= FPLAN_FIRST_NORMAL_OID || fn_oid == 0 || fn_oid >= FPLAN_FIRST_NORMAL_OID
 }
 
+#[derive(Debug)]
+pub struct FuseIndexMetaRaisesArgs<'a0, 'a1> {
+    pub index_valid: bool,
+    pub is_sift_col: bool,
+    pub relam: u32,
+    pub has_exprs: bool,
+    pub has_pred: bool,
+    pub indnkeyatts: i32,
+    pub indnatts: i32,
+    pub indclasses: &'a0 [u32],
+    pub att_bad: &'a1 [bool],
+}
 /// Validates catalog metadata of an index OID for `index_oid_may_raise`.
 pub fn fuse_index_meta_raises(
-    index_valid: bool,
-    is_sift_col: bool,
-    relam: u32,
-    has_exprs: bool,
-    has_pred: bool,
-    indnkeyatts: i32,
-    indnatts: i32,
-    indclasses: &[u32],
-    att_bad: &[bool],
+    FuseIndexMetaRaisesArgs {
+        index_valid,
+        is_sift_col,
+        relam,
+        has_exprs,
+        has_pred,
+        indnkeyatts,
+        indnatts,
+        indclasses,
+        att_bad,
+    }: FuseIndexMetaRaisesArgs<'_, '_>,
 ) -> bool {
     if !index_valid || relam == 0 || (relam >= FPLAN_FIRST_NORMAL_OID && !is_sift_col) {
         return true;
@@ -383,7 +397,6 @@ impl FusePlanWalker {
         self.exec_uncond_rec(h, plan, target, target_mask, check_siblings, 0)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn exec_uncond_list<H: FusePlanHost>(
         &mut self,
         h: &mut H,

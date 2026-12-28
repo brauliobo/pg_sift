@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeMap;
 

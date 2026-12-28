@@ -17,6 +17,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) unsafe fn sift_mem_init(
     t: *mut c_void,
@@ -80,16 +81,29 @@ pub(crate) fn sift_f2b_hook_mem_log_cache(_n: u32, _lookups: u32, _hits: u32) {
         "scope mem str cache: n={_n} lookups={_lookups} hits={_hits}"
     ));
 }
+pub(crate) struct SiftF2bHookMemOpenInitArgs<'a0> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) store_ptr: *const CF2Store,
+    pub(crate) sc_ptr: *const CScopeCfgFull,
+    pub(crate) write: bool,
+    pub(crate) map: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(crate) oid: *mut u32,
+    pub(crate) ok: *mut bool,
+    pub(crate) err: &'a0 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    store_ptr: *const CF2Store,
-    sc_ptr: *const CScopeCfgFull,
-    write: bool,
-    map: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    oid: *mut u32,
-    ok: *mut bool,
-    err: &mut SiftErrBuf,
+    SiftF2bHookMemOpenInitArgs {
+        heap,
+        index,
+        store_ptr,
+        sc_ptr,
+        write,
+        map,
+        oid,
+        ok,
+        err,
+    }: SiftF2bHookMemOpenInitArgs<'_>,
 ) -> SiftStatus {
     unsafe { *ok = false };
     let sc = unsafe { &*sc_ptr };
@@ -106,15 +120,27 @@ pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
     }
     rs
 }
+pub(crate) struct SiftF2bHookMemSlabCellArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) sc_ptr: *const CScopeCfgFull,
+    pub(crate) rb_ptr: *const CRowBuf,
+    pub(crate) r: i32,
+    pub(crate) nl: &'a0 mut bool,
+    pub(crate) iv: &'a1 mut i64,
+    pub(crate) sp: &'a2 mut *const c_char,
+    pub(crate) sl: &'a3 mut u32,
+    pub(crate) mem: &'a4 mut *mut CSiftF2Mem,
+}
 pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
-    sc_ptr: *const CScopeCfgFull,
-    rb_ptr: *const CRowBuf,
-    r: i32,
-    nl: &mut bool,
-    iv: &mut i64,
-    sp: &mut *const c_char,
-    sl: &mut u32,
-    mem: &mut *mut CSiftF2Mem,
+    SiftF2bHookMemSlabCellArgs {
+        sc_ptr,
+        rb_ptr,
+        r,
+        nl,
+        iv,
+        sp,
+        sl,
+        mem,
+    }: SiftF2bHookMemSlabCellArgs<'_, '_, '_, '_, '_>,
 ) {
     let (sc, rb) = unsafe { (&*sc_ptr, &*rb_ptr) };
     let ml = sc.member_leaf as usize;
@@ -171,7 +197,7 @@ unsafe fn replace_rows_rust(
                 )
             });
         }
-        let mut gd: sift_abi::ffi::CSiftGranuleDesc = core::mem::zeroed();
+        let mut gd: sift_abi::ffi::CSiftGranuleDesc = FromZeros::new_zeroed();
         let rec = super::slot_rt::sift_f2s_slot_granule_cols(p_ptr, s_ptr, g, want, &mut gd);
         let mut rb = ptr::null_mut();
         let xmin = super::query_rt::sift_pg_vis_snap_xmin(p.snap);
@@ -184,7 +210,20 @@ unsafe fn replace_rows_rust(
         }
         Phase::ReplaceRows.visit();
         sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-            sift_pg_replace_patch_rb(p_ptr, s_ptr, gm, want, rows, n, rec, &gd, &mut rb, eb)
+            sift_pg_replace_patch_rb(
+                crate::scope::store::pg::abs::rowbuf::SiftPgReplacePatchRbArgs {
+                    p: p_ptr,
+                    s: s_ptr,
+                    gm,
+                    want,
+                    rows,
+                    n,
+                    rec,
+                    gd: &gd,
+                    rb_out: &mut rb,
+                    err: eb,
+                },
+            )
         });
         if !crate::scope::store::over::delta_rt::sift_f2s_rows_exact(p_ptr, rb) {
             record_replace_fallback(
@@ -227,14 +266,16 @@ unsafe fn replace_rows_rust(
         }
         let s_idx = s_ptr.offset_from(p.s) as u32;
         crate::scope::store::over::rt::sift_f2s_added_rows(
-            p.added.cast(),
-            p_ptr,
-            rb,
-            s.px,
-            SIFT_F2S_SRC_PART | s_idx,
-            g,
-            rows,
-            live,
+            crate::scope::store::over::rt::SiftF2sAddedRowsArgs {
+                a_ptr: p.added.cast(),
+                p_ptr,
+                rb_ptr: rb,
+                px: s.px,
+                buf: SIFT_F2S_SRC_PART | s_idx,
+                g,
+                rows,
+                n: live,
+            },
         );
         let _ = super::pg_leaf::sift_pg_mcxt_switch(old);
         true
@@ -250,7 +291,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
         let limit = sift_f2_scope_store::hooks_exec2::replacement_row_limit(cap, eligible);
         let mut rem = limit;
         let owner = crate::scope::store::delta::rt::sift_pg_mcxt_of(p_ptr);
-        let mut mt: sift_pg_base::abi::engine::CMemTracker = core::mem::zeroed();
+        let mut mt: sift_pg_base::abi::engine::CMemTracker = FromZeros::new_zeroed();
         let mut ok = true;
         let mut read = vec![false; p.mr_n.max(1) as usize];
         Phase::Replacements.visit();
@@ -368,14 +409,16 @@ pub(crate) unsafe fn sift_f2s_replacements(
                     let part_ncols = (*part).hdr.ncols as usize;
                     let mut want = vec![false; part_ncols.max(1)];
                     super::ent_rt::sift_f2s_project_want(
-                        p_ptr,
-                        s_ptr,
-                        p.sc.cast(),
-                        p.need,
-                        SIFT_F2S_NEED_ALL,
-                        wex,
-                        p.excl_leaf,
-                        want.as_mut_ptr(),
+                        crate::scope::store::ent_rt::SiftF2sProjectWantArgs {
+                            p_ptr,
+                            s_ptr,
+                            sc_ptr: p.sc.cast(),
+                            mask: p.need,
+                            need: SIFT_F2S_NEED_ALL,
+                            want_extra: wex,
+                            excl_phys: p.excl_leaf,
+                            want: want.as_mut_ptr(),
+                        },
                     );
                     if !p.predicate.is_null() {
                         crate::scope::store::cfg::api::sift_f2s_predicate_want(
@@ -462,19 +505,29 @@ pub(crate) unsafe fn sift_f2s_replacements(
                         let (mut n, mut bad_row) = (0u32, 0u32);
                         let store = &*p.store.cast::<CF2Store>();
                         if !crate::scope::store::cfg::hooks::sift_rs_f2b_select_delta_patch_rows(
-                            opt_slice(patts, npat as usize),
-                            opt_slice(prows, npat as usize),
-                            npat,
-                            u32::from(gd.nrows),
-                            crate::scope::store::cfg::structs::sift_pg_store_is_table(p.store),
-                            opt_slice(store.att_first, ((store.natts + 1) as u32) as usize),
-                            store.ncols as u32,
-                            !s.px.is_null(),
-                            opt_slice(want.as_ptr(), (store.ncols as u32) as usize),
-                            opt_slice_mut(*patched_slot, (store.ncols as u32) as usize),
-                            rows.as_mut_ptr(),
-                            &mut n,
-                            &mut bad_row,
+                            crate::scope::store::cfg::hooks::SiftRsF2bSelectDeltaPatchRowsArgs {
+                                patch_atts: opt_slice(patts, npat as usize),
+                                patch_rows: opt_slice(prows, npat as usize),
+                                npatches: npat,
+                                nrows: u32::from(gd.nrows),
+                                is_table: crate::scope::store::cfg::structs::sift_pg_store_is_table(
+                                    p.store,
+                                ),
+                                att_first: opt_slice(
+                                    store.att_first,
+                                    ((store.natts + 1) as u32) as usize,
+                                ),
+                                ncols: store.ncols as u32,
+                                has_px: !s.px.is_null(),
+                                want: opt_slice(want.as_ptr(), (store.ncols as u32) as usize),
+                                patched_leaves: opt_slice_mut(
+                                    *patched_slot,
+                                    (store.ncols as u32) as usize,
+                                ),
+                                rows_out: rows.as_mut_ptr(),
+                                nrows_out: &mut n,
+                                bad_row_out: &mut bad_row,
+                            },
                         ) {
                             let msg = std::ffi::CString::new(format!(
                                 "Column delta row {} is outside granule {}.",

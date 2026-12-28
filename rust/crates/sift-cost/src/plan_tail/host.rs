@@ -394,7 +394,6 @@ pub trait PlanTailHost {
     fn set_var_no_att(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error>;
     fn set_var_nulling(&self, a: u64, b: u64) -> Result<(), Self::Error>;
     /// Invokes a module-local extension callback (`ext_cb`).
-    #[allow(clippy::too_many_arguments)]
     fn ext(
         &self,
         op: u32,

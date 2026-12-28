@@ -20,6 +20,7 @@ use crate::plan::pb::core::snapshot_cost_params;
 use core::ffi::c_void;
 use core::ptr;
 use sift_cost::{
+    DimSeqCostExactArgs, NativeBtreeReadCostExactArgs,
     cached_probe_cost_exact as cached_probe_cost, collate_ops_exact as collate_ops,
     dim_seq_cost_exact as dim_seq_cost, dim_size_exceeds_fact, fetch_cost_exact as fetch_cost,
     native_btree_read_cost_exact as native_btree_read_cost, rel_read_cost_exact as rel_read_cost,
@@ -177,9 +178,16 @@ pub fn native_read_cost_rs(
         let tc = pg::page_costs(tblspc)?;
         let spc_random = tc.random;
         let extra = scan_collate_ops(p)?;
-        best = native_btree_read_cost(
-            best, rows, rel_pages, pages, spc_random, extra, per_tuple, &params,
-        );
+        best = native_btree_read_cost(NativeBtreeReadCostExactArgs {
+            best,
+            rows,
+            rel_pages,
+            pages_fetched: pages,
+            spc_random,
+            extra_ops: extra,
+            per_row_qual: per_tuple,
+            params: &params,
+        });
     }
     Ok(best)
 }
@@ -443,14 +451,14 @@ pub fn dim_price(
         1.0
     };
     let tc = pg::page_costs(ri.tablespace)?;
-    Ok(dim_seq_cost(
-        child_total,
-        child_startup,
-        rel_tuples,
-        ri.tuple_cost,
-        rel_pages,
-        tc.sequential,
+    Ok(dim_seq_cost(DimSeqCostExactArgs {
+        total_cost: child_total,
+        startup_cost: child_startup,
+        tuples: rel_tuples,
+        per_tuple: ri.tuple_cost,
+        pages: rel_pages,
+        spc_seq: tc.sequential,
         div,
-        &params,
-    ))
+        params: &params,
+    }))
 }

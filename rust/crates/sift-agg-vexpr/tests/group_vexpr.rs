@@ -2,14 +2,14 @@
 //! `explain`, `dim_cache_keyed`, `group_ops`, `vexpr_plan`, and `exec_ops`.
 
 use sift_agg_vexpr::dim_cache_keyed::{
-    ConnStamp, KEYED_INLINE_CAP, KEYED_SCOPE_SETS, KEYED_SCOPE_WAYS, KeyedLocalCache, RelLoc,
-    ScopeAttrDesc, ScopeSlot, ScopeUpsertPlan, apply_scope_install, build_scope_key,
-    can_publish_shm, find_scope, is_custom_type_oid, pack_shm_probe_val, plan_scope_upsert,
-    probe_key_hash, unpack_shm_probe_val,
+    ApplyScopeInstallArgs, BuildScopeKeyArgs, CanPublishShmArgs, ConnStamp, KEYED_INLINE_CAP,
+    KEYED_SCOPE_SETS, KEYED_SCOPE_WAYS, KeyedLocalCache, RelLoc, ScopeAttrDesc, ScopeSlot,
+    ScopeUpsertPlan, apply_scope_install, build_scope_key, can_publish_shm, find_scope,
+    is_custom_type_oid, pack_shm_probe_val, plan_scope_upsert, probe_key_hash,
+    unpack_shm_probe_val,
 };
 use sift_agg_vexpr::exec::FoldStatsInput;
 use sift_agg_vexpr::exec::MIN_ARM_BUDGET;
-use sift_agg_vexpr::exec::agg_fusable_ok;
 use sift_agg_vexpr::exec::arm_budget_share;
 use sift_agg_vexpr::exec::compute_stat_deltas;
 use sift_agg_vexpr::exec::effective_group_topk;
@@ -18,6 +18,7 @@ use sift_agg_vexpr::exec::fusable_source_ok;
 use sift_agg_vexpr::exec::partition_fused_arms;
 use sift_agg_vexpr::exec::rank_star_arms;
 use sift_agg_vexpr::exec::rows_skip_for_spec;
+use sift_agg_vexpr::exec::{AggFusableOkArgs, agg_fusable_ok};
 use sift_agg_vexpr::explain::{
     ExplainFlags, ExplainOp, ExplainStats, build_explain_ops, build_heap_checks_ops,
     explain_join_tag, explain_parallel_strategy, format_grouping_sets_text, format_size_text,
@@ -215,7 +216,18 @@ fn dim_cache_keyed_scope_lru_and_local_cache() {
         db_oid: 5,
         rel_number: 42,
     };
-    let (skey, set_idx) = build_scope_key(11, 22, 1, 2249, -1, 0, &attrs, loc, loc, loc);
+    let (skey, set_idx) = build_scope_key(BuildScopeKeyArgs {
+        h1: 11,
+        h2: 22,
+        natts: 1,
+        tdtypeid: 2249,
+        tdtypmod: -1,
+        num_defval: 0,
+        attrs: &attrs,
+        heap_loc: loc,
+        btree_loc: loc,
+        index_loc: loc,
+    });
     assert!((set_idx as usize) < KEYED_SCOPE_SETS);
     assert_ne!(probe_key_hash(1, 10, 20), probe_key_hash(2, 10, 20));
 
@@ -230,7 +242,16 @@ fn dim_cache_keyed_scope_lru_and_local_cache() {
     match plan_scope_upsert(&ways, &skey, 1, 1, true, 0) {
         ScopeUpsertPlan::Install { way, replace_key } => {
             assert!(replace_key);
-            apply_scope_install(&mut ways[way], skey, true, 10, 1, 1, stamp, 1);
+            apply_scope_install(ApplyScopeInstallArgs {
+                slot: &mut ways[way],
+                skey,
+                replace_key: true,
+                new_gen: 10,
+                cur_expr: 1,
+                cur_type: 1,
+                stamp,
+                tick: 1,
+            });
         }
         other => panic!("unexpected plan: {other:?}"),
     }
@@ -275,18 +296,62 @@ fn dim_cache_keyed_scope_lru_and_local_cache() {
         Some(None)
     );
 
-    assert!(can_publish_shm(
-        true, 1, 1, 2, 2, 3, 3, 4, 4, true, true, false
-    ));
-    assert!(!can_publish_shm(
-        true, 1, 1, 2, 9, 3, 3, 4, 4, true, true, false
-    ));
-    assert!(can_publish_shm(
-        true, 1, 1, 2, 9, 3, 3, 4, 4, false, true, false
-    ));
-    assert!(!can_publish_shm(
-        true, 1, 1, 2, 2, 3, 3, 4, 4, true, true, true
-    ));
+    assert!(can_publish_shm(CanPublishShmArgs {
+        has_new: true,
+        shm_expr_now: 1,
+        shm_expr_open: 1,
+        shm_type_now: 2,
+        shm_type_open: 2,
+        local_expr_now: 3,
+        local_expr_open: 3,
+        local_type_now: 4,
+        local_type_open: 4,
+        type_sensitive: true,
+        readable: true,
+        admit_denied: false
+    }));
+    assert!(!can_publish_shm(CanPublishShmArgs {
+        has_new: true,
+        shm_expr_now: 1,
+        shm_expr_open: 1,
+        shm_type_now: 2,
+        shm_type_open: 9,
+        local_expr_now: 3,
+        local_expr_open: 3,
+        local_type_now: 4,
+        local_type_open: 4,
+        type_sensitive: true,
+        readable: true,
+        admit_denied: false
+    }));
+    assert!(can_publish_shm(CanPublishShmArgs {
+        has_new: true,
+        shm_expr_now: 1,
+        shm_expr_open: 1,
+        shm_type_now: 2,
+        shm_type_open: 9,
+        local_expr_now: 3,
+        local_expr_open: 3,
+        local_type_now: 4,
+        local_type_open: 4,
+        type_sensitive: false,
+        readable: true,
+        admit_denied: false
+    }));
+    assert!(!can_publish_shm(CanPublishShmArgs {
+        has_new: true,
+        shm_expr_now: 1,
+        shm_expr_open: 1,
+        shm_type_now: 2,
+        shm_type_open: 2,
+        local_expr_now: 3,
+        local_expr_open: 3,
+        local_type_now: 4,
+        local_type_open: 4,
+        type_sensitive: true,
+        readable: true,
+        admit_denied: true
+    }));
 
     let mut cache = KeyedLocalCache::new(64);
     assert_eq!(cache.lookup(b"k1"), None);
@@ -530,12 +595,30 @@ fn exec_ops_fusion_ranking_and_stats() {
     assert!(fusable_source_ok(false, false, 0, false, false, false));
     assert!(fusable_source_ok(true, true, 0, false, true, false));
     assert!(!fusable_source_ok(true, true, 1, false, true, false));
-    assert!(agg_fusable_ok(
-        false, 1, false, false, false, true, true, false, false, 0
-    ));
-    assert!(!agg_fusable_ok(
-        true, 1, false, false, false, true, true, false, false, 0
-    ));
+    assert!(agg_fusable_ok(AggFusableOkArgs {
+        is_par_worker: false,
+        nsources: 1,
+        part_finish: false,
+        tid_range: false,
+        has_scope_weights: false,
+        fuse_arm_ok: true,
+        fusable_src: true,
+        has_text_index: false,
+        rows: false,
+        topk: 0
+    }));
+    assert!(!agg_fusable_ok(AggFusableOkArgs {
+        is_par_worker: true,
+        nsources: 1,
+        part_finish: false,
+        tid_range: false,
+        has_scope_weights: false,
+        fuse_arm_ok: true,
+        fusable_src: true,
+        has_text_index: false,
+        rows: false,
+        topk: 0
+    }));
 
     assert_eq!(arm_budget_share(1024, 4), MIN_ARM_BUDGET);
     assert_eq!(arm_budget_share(1_000_000, 4), 250_000);

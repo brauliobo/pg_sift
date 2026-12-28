@@ -1,4 +1,5 @@
 use crate::leaf::dml::*;
+use sift_pg_base::zero::FromZeros;
 fn dml_store_locked_row(
     rel: *mut sift_abi::HostRel,
     s: *mut c_void,
@@ -101,15 +102,28 @@ pub unsafe fn dml_fetch_row_scoped_try(
         sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, sn, sl, o)
     }
 }
+#[derive(Debug)]
+pub struct DmlTupleDeleteTryArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub tid: *mut c_void,
+    pub cid: u32,
+    pub sn: *mut c_void,
+    pub cr: *mut sift_abi::HostSnap,
+    pub wait: bool,
+    pub tf: *mut c_void,
+    pub mv: bool,
+}
 pub unsafe fn dml_tuple_delete_try(
-    rel: *mut sift_abi::HostRel,
-    tid: *mut c_void,
-    cid: u32,
-    sn: *mut c_void,
-    cr: *mut sift_abi::HostSnap,
-    wait: bool,
-    tf: *mut c_void,
-    mv: bool,
+    DmlTupleDeleteTryArgs {
+        rel,
+        tid,
+        cid,
+        sn,
+        cr,
+        wait,
+        tf,
+        mv,
+    }: DmlTupleDeleteTryArgs,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let _sc = RowScopeGuard::enter(c"sift f2 delete row")?;
@@ -117,7 +131,7 @@ pub unsafe fn dml_tuple_delete_try(
         let ip = *tid.cast::<CItemPointerData>();
         let blk = (u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo);
         let pk = (u64::from(blk) << 16) | u64::from(ip.ip_posid);
-        let mut loc: CSiftF2Loc = zeroed();
+        let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
         let mut wt = false;
         let mut res = sift_tbl_f2_lock_for_modify(
             rel,
@@ -126,10 +140,12 @@ pub unsafe fn dml_tuple_delete_try(
             wait,
             sn.cast(),
             cid,
-            tf,
-            ptr::null(),
-            &mut wt,
-            ptr::from_mut(&mut loc).cast(),
+            SiftTblF2LockForModifyArgs::new(
+                tf,
+                ptr::null(),
+                &mut wt,
+                ptr::from_mut(&mut loc).cast(),
+            ),
         );
         if res == TM_OK {
             if !cr.is_null() && dml_cc_fails(rel, tid, cr.cast())? {
@@ -234,18 +250,32 @@ pub unsafe fn dml_tuple_delete_try(
         Ok(res)
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct DmlTupleUpdateTryArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub ot: *mut c_void,
+    pub sl: *mut sift_abi::HostSlot,
+    pub cid: u32,
+    pub sn: *mut c_void,
+    pub cr: *mut sift_abi::HostSnap,
+    pub wait: bool,
+    pub tf: *mut c_void,
+    pub lm_p: *mut c_int,
+    pub ui_p: *mut c_int,
+}
 pub unsafe fn dml_tuple_update_try(
-    rel: *mut sift_abi::HostRel,
-    ot: *mut c_void,
-    sl: *mut sift_abi::HostSlot,
-    cid: u32,
-    sn: *mut c_void,
-    cr: *mut sift_abi::HostSnap,
-    wait: bool,
-    tf: *mut c_void,
-    lm_p: *mut c_int,
-    ui_p: *mut c_int,
+    DmlTupleUpdateTryArgs {
+        rel,
+        ot,
+        sl,
+        cid,
+        sn,
+        cr,
+        wait,
+        tf,
+        lm_p,
+        ui_p,
+    }: DmlTupleUpdateTryArgs,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let _sc = RowScopeGuard::enter(c"sift f2 update row")?;
@@ -253,7 +283,7 @@ pub unsafe fn dml_tuple_update_try(
         let ip = *ot.cast::<CItemPointerData>();
         let blk = (u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo);
         let op = (u64::from(blk) << 16) | u64::from(ip.ip_posid);
-        let mut loc: CSiftF2Loc = zeroed();
+        let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
         let mut sio = CSiftF2PgIo {
             p0: rel.cast(),
             b0: true,
@@ -297,7 +327,7 @@ pub unsafe fn dml_tuple_update_try(
                                 break;
                             }
                             cur_m = mio.i0;
-                            let an = (cur_m as c_int) + FIRST_LOW_INVALID_ATT;
+                            let an = (cur_m as i32) + FIRST_LOW_INVALID_ATT;
                             if an <= 0 {
                                 continue;
                             }
@@ -340,10 +370,12 @@ pub unsafe fn dml_tuple_update_try(
                             wait,
                             sn.cast(),
                             cid,
-                            tf,
-                            ptr::from_ref(&loc_copy).cast(),
-                            &mut wt,
-                            ptr::from_mut(&mut loc).cast(),
+                            SiftTblF2LockForModifyArgs::new(
+                                tf,
+                                ptr::from_ref(&loc_copy).cast(),
+                                &mut wt,
+                                ptr::from_mut(&mut loc).cast(),
+                            ),
                         );
                         sift_f2_gbuf_unhold(igb);
                     }
@@ -357,10 +389,12 @@ pub unsafe fn dml_tuple_update_try(
                     wait,
                     sn.cast(),
                     cid,
-                    tf,
-                    ptr::null(),
-                    &mut wt,
-                    ptr::from_mut(&mut loc).cast(),
+                    SiftTblF2LockForModifyArgs::new(
+                        tf,
+                        ptr::null(),
+                        &mut wt,
+                        ptr::from_mut(&mut loc).cast(),
+                    ),
                 );
             }
             if res == TM_OK && !cr.is_null() && dml_cc_fails(rel, ot, cr.cast())? {
@@ -403,7 +437,7 @@ pub unsafe fn dml_tuple_update_try(
                     sift_f2_gbuf_unhold(loc.gb);
                     res = TM_DELETED;
                 } else {
-                    let mut patch: CSiftColDeltaPlan = zeroed();
+                    let mut patch: CSiftColDeltaPlan = FromZeros::new_zeroed();
                     sift_rs_col_delta_plan(
                         rel,
                         s,

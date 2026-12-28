@@ -134,7 +134,7 @@ crate::col::maintenance_request!(AdoptCommit { number0: i64, arg0: *mut c_void, 
         unsafe { sift_bound_pack(src_b, lo_buf[k].as_mut_ptr()) };
     }
     let mut a = Adopt {
-        n: np as c_int,
+        n: np as i32,
         gens: gens.as_mut_ptr(),
         neu: neu.as_mut_ptr(),
         lo: lo_buf.as_mut_ptr(),
@@ -390,7 +390,7 @@ crate::col::maintenance_request!(RootsCheckCommit { number0: i64, arg0: *mut c_v
         cr.arg0,
         cr.arg1,
         cr.arg2.cast::<u64>(),
-        cr.number0 as c_int,
+        cr.number0 as i32,
         cr.value0,
     );
     let st_ts = unsafe { sift_cpg_now_ts() };

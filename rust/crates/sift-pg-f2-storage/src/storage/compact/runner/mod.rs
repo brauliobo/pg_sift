@@ -58,13 +58,14 @@ pub struct CCompactDead {
 }
 const _: () = assert!(core::mem::size_of::<CCompactDead>() == 40);
 use crate::f2::storage::build::compact_hooks::{
-    sift_f2d_compact_adopt_dicts_try, sift_f2d_compact_dv_walk_bits_try,
-    sift_f2d_compact_open_input_raw_try, sift_f2d_compact_output_row_cap,
-    sift_f2d_compact_ranges_begin_try, sift_f2d_compact_ranges_end,
-    sift_f2d_compact_ranges_overlap_try, sift_f2d_compact_release_outputs_quiet,
-    sift_f2d_compact_release_outputs_try,
+    SiftF2dCompactDvWalkBitsTryArgs, sift_f2d_compact_adopt_dicts_try,
+    sift_f2d_compact_dv_walk_bits_try, sift_f2d_compact_open_input_raw_try,
+    sift_f2d_compact_output_row_cap, sift_f2d_compact_ranges_begin_try,
+    sift_f2d_compact_ranges_end, sift_f2d_compact_ranges_overlap_try,
+    sift_f2d_compact_release_outputs_quiet, sift_f2d_compact_release_outputs_try,
 };
 use crate::f2::storage::build::delta_hooks::{
+    SiftF2dCompactJoinOutputsTryArgs, SiftF2dCompactJoinScratchTryArgs,
     sift_f2d_compact_join_outputs_try, sift_f2d_compact_join_scratch_try, sift_f2d_partentry_idle,
     sift_f2d_parts_joinable_try,
 };
@@ -176,9 +177,18 @@ pub unsafe fn sift_rs_compact_bits_of(
         if sealed {
             (*dead_out).stripped = dv_max_xid;
         }
-        sift_pg_base::host_result!(sift_f2d_compact_dv_walk_bits_try(
-            rel, d, ngranules, grows, hc, sealed, dead_out
-        ))?;
+        sift_pg_base::guard::call_host(|__err| {
+            sift_f2d_compact_dv_walk_bits_try(SiftF2dCompactDvWalkBitsTryArgs {
+                rel,
+                d,
+                _ngranules: ngranules,
+                grows,
+                hc,
+                sealed,
+                dead: dead_out,
+                err: __err,
+            })
+        })?;
         let _ = (
             sift_f2d_xid_horizon_next,
             sift_f2d_xid_horizon_status,
@@ -239,21 +249,52 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
     Ok(())
 }
 /* ---- 4. compact/inputs.c ---- */
+#[derive(Debug)]
+pub struct SiftCompactReadInputsArgs {
+    pub p_0: *mut HostRel,
+    pub p_1: u64,
+    pub p_2: *const u8,
+    pub p_3: c_int,
+    pub p_4: *const u64,
+    pub p_5: c_int,
+    pub p_6: *mut c_void,
+    pub p_7: *mut c_void,
+}
 pub unsafe fn sift_compact_read_inputs(
-    p_0: *mut HostRel,
-    p_1: u64,
-    p_2: *const u8,
-    p_3: c_int,
-    p_4: *const u64,
-    p_5: c_int,
-    p_6: *mut c_void,
-    p_7: *mut c_void,
+    SiftCompactReadInputsArgs {
+        p_0,
+        p_1,
+        p_2,
+        p_3,
+        p_4,
+        p_5,
+        p_6,
+        p_7,
+    }: SiftCompactReadInputsArgs,
 ) -> *mut u8 {
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
-            sift_rs_compact_read_inputs(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
+            sift_rs_compact_read_inputs(
+                p_0,
+                p_1,
+                p_2,
+                p_3,
+                p_4,
+                p_5,
+                SiftRsCompactReadInputsArgs {
+                    hc: p_6,
+                    source: p_7,
+                    out_ptr: out,
+                },
+            )
         })
     }
+}
+#[derive(Debug)]
+pub struct SiftRsCompactReadInputsArgs {
+    pub hc: *mut c_void,
+    pub source: *mut c_void,
+    pub out_ptr: *mut *mut u8,
 }
 pub unsafe fn sift_rs_compact_read_inputs(
     rel: *mut HostRel,
@@ -262,9 +303,11 @@ pub unsafe fn sift_rs_compact_read_inputs(
     nparts: c_int,
     gens: *const u64,
     ngens: c_int,
-    hc: *mut c_void,
-    source: *mut c_void,
-    out_ptr: *mut *mut u8,
+    SiftRsCompactReadInputsArgs {
+        hc,
+        source,
+        out_ptr,
+    }: SiftRsCompactReadInputsArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if ngens < 1 {

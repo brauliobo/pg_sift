@@ -30,22 +30,38 @@ struct PlanState {
     key_set: HybPtr,
 }
 
+struct NewArgs {
+    text_ix: HybPtr,
+    text_oid: u32,
+    is_table: bool,
+    col_ix: HybPtr,
+    store_oid: u32,
+    colrel: HybPtr,
+    disjunct: bool,
+    matches: Vec<HybPtr>,
+    match_exprs: Vec<HybPtr>,
+    queries: Vec<HybPtr>,
+    query_has_param: bool,
+    quals: Vec<HybPtr>,
+    qinfo: Vec<i32>,
+}
 impl PlanState {
-    #[allow(clippy::too_many_arguments)]
     fn new(
-        text_ix: HybPtr,
-        text_oid: u32,
-        is_table: bool,
-        col_ix: HybPtr,
-        store_oid: u32,
-        colrel: HybPtr,
-        disjunct: bool,
-        matches: Vec<HybPtr>,
-        match_exprs: Vec<HybPtr>,
-        queries: Vec<HybPtr>,
-        query_has_param: bool,
-        quals: Vec<HybPtr>,
-        qinfo: Vec<i32>,
+        NewArgs {
+            text_ix,
+            text_oid,
+            is_table,
+            col_ix,
+            store_oid,
+            colrel,
+            disjunct,
+            matches,
+            match_exprs,
+            queries,
+            query_has_param,
+            quals,
+            qinfo,
+        }: NewArgs,
     ) -> Self {
         Self {
             text_ix,
@@ -102,7 +118,6 @@ impl PlanState {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn find_anded_match<H: HybPlanHost>(
     h: &mut H,
     indexes: &[HybIndexMeta],
@@ -216,7 +231,6 @@ fn pick_store<H: HybPlanHost>(
     Ok(Some((false, chosen.ix, chosen.indexoid, cr)))
 }
 
-#[allow(clippy::type_complexity)]
 fn find_or_match<H: HybPlanHost>(
     h: &mut H,
     indexes: &[HybIndexMeta],
@@ -322,7 +336,6 @@ fn classify_quals<H: HybPlanHost>(
     Ok(true)
 }
 
-#[allow(clippy::type_complexity)]
 fn setup_plan<H: HybPlanHost>(
     h: &mut H,
     for_agg: bool,
@@ -340,21 +353,21 @@ fn setup_plan<H: HybPlanHost>(
             return Ok(None);
         };
         return Ok(Some((
-            PlanState::new(
-                tix,
-                toid,
-                is_tbl,
-                cix,
-                soid,
-                cr,
-                false,
-                ms,
-                mexprs,
-                qs,
-                qp,
-                Vec::new(),
-                Vec::new(),
-            ),
+            PlanState::new(NewArgs {
+                text_ix: tix,
+                text_oid: toid,
+                is_table: is_tbl,
+                col_ix: cix,
+                store_oid: soid,
+                colrel: cr,
+                disjunct: false,
+                matches: ms,
+                match_exprs: mexprs,
+                queries: qs,
+                query_has_param: qp,
+                quals: Vec::new(),
+                qinfo: Vec::new(),
+            }),
             ris,
             fmt_ver,
             is_part,
@@ -376,21 +389,21 @@ fn setup_plan<H: HybPlanHost>(
         return Ok(None);
     };
     Ok(Some((
-        PlanState::new(
-            tix,
-            toid,
-            is_tbl,
-            cix,
-            soid,
-            cr,
-            true,
-            vec![mri],
-            vec![mexpr],
-            vec![q],
-            false,
+        PlanState::new(NewArgs {
+            text_ix: tix,
+            text_oid: toid,
+            is_table: is_tbl,
+            col_ix: cix,
+            store_oid: soid,
+            colrel: cr,
+            disjunct: true,
+            matches: vec![mri],
+            match_exprs: vec![mexpr],
+            queries: vec![q],
+            query_has_param: false,
             quals,
             qinfo,
-        ),
+        }),
         ris,
         fmt_ver,
         is_part,

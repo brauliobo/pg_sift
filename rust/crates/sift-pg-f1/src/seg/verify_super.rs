@@ -7,7 +7,7 @@ use crate::common::host_out;
 use crate::common::zero_si;
 use crate::core::unit_read::sift_cunit_parse;
 use crate::core::{SIFT_COLENC_ISTR, SIFT_PAGEMASK_WORDS, SiftCChunkC, SiftCUnitViewC};
-use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_leaves};
+use crate::pagg::rollup_read::{SiftCpaggCheckArgs, sift_cpagg_check, sift_cpagg_leaves};
 use crate::pagg::super_leaf::{sift_cpagg_super_cube, sift_cpagg_super_leaf};
 use crate::pagg::types::{
     SIFT_CAGG_SUMSQ_OVF, SiftCAggC, SiftCSuperLeafC, sift_cdsets_build, sift_cdsets_leaves,
@@ -229,7 +229,7 @@ unsafe fn verify_key_cube(
                 }
                 let mut ch = SiftCChunkC::default();
                 let ok_ch = host_out(false, |output, err| {
-                    sift_r3_cunit_chunk(&v, c as c_int, &mut ch, output, err)
+                    sift_r3_cunit_chunk(&v, c as i32, &mut ch, output, err)
                 })?;
                 if !ok_ch || ch.n != nrows {
                     return Err(seg_corrupt(format!(
@@ -279,32 +279,32 @@ unsafe fn verify_key_cube(
             }
         }
         if (!x.is_empty() || !e.is_empty())
-            && !sift_cpagg_check(
-                s.schema,
-                cols.as_ptr(),
-                rows,
-                x.as_ptr(),
-                x.len() as u32,
-                e.as_ptr(),
-                e.len() as u32,
-                i32::from(s.entry.format),
-            )
+            && !sift_cpagg_check(SiftCpaggCheckArgs {
+                s: s.schema,
+                cols: cols.as_ptr(),
+                nrows: rows,
+                blob: x.as_ptr(),
+                len: x.len() as u32,
+                eblob: e.as_ptr(),
+                elen: e.len() as u32,
+                format: i32::from(s.entry.format),
+            })
         {
             return Err(seg_corrupt(format!(
                 "The dims and the rollup of the rows of key group {k} differ from the rows of its units."
             )));
         }
         if !dc.is_empty()
-            && !sift_cpagg_check(
-                s.schema,
-                cols.as_ptr(),
-                rows,
-                dc.as_ptr(),
-                dc.len() as u32,
-                ptr::null(),
-                0,
-                i32::from(s.entry.format),
-            )
+            && !sift_cpagg_check(SiftCpaggCheckArgs {
+                s: s.schema,
+                cols: cols.as_ptr(),
+                nrows: rows,
+                blob: dc.as_ptr(),
+                len: dc.len() as u32,
+                eblob: ptr::null(),
+                elen: 0,
+                format: i32::from(s.entry.format),
+            })
         {
             return Err(seg_corrupt(format!(
                 "The cells of days of key group {k} differ from the rows of its units."
@@ -421,7 +421,7 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                         continue;
                     }
                     for (i, ua_i) in ua.iter_mut().enumerate().take(n as usize) {
-                        sift_r3_cseg_agg(seg, c as c_int, first + (i as u32), ua_i)?;
+                        sift_r3_cseg_agg(seg, c as i32, first + (i as u32), ua_i)?;
                     }
                     let mut want_leaf = SiftCSuperLeafC::default();
                     let want_ok = n >= 2
@@ -432,7 +432,7 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                         );
                     let mut got_leaf = SiftCAggC::default();
                     let got_ok = sift_pg_base::guard::result_out(false, |output| {
-                        sift_r3_cseg_super_agg(seg, c as c_int, k, &mut got_leaf, output)
+                        sift_r3_cseg_super_agg(seg, c as i32, k, &mut got_leaf, output)
                     })?;
                     let mismatch = want_ok != got_ok
                         || (want_ok
@@ -458,7 +458,7 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                     })?;
                     let units = &directory[first as usize..][..n as usize];
                     let (nulls, mins, maxs) = {
-                        let z = &*zone_arrays_impl(seg, key as c_int)?;
+                        let z = &*zone_arrays_impl(seg, key as i32)?;
                         (
                             opt_slice(z.nnull, directory.len()),
                             opt_slice(z.min, directory.len()),

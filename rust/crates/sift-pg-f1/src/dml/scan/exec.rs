@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut sift_abi::Host
             wr_at::<c_int>(
                 img.as_mut_ptr(),
                 scan_off::par(scan_off::PAR_NSEGS),
-                nwbuf as c_int,
+                nwbuf as i32,
             );
             wr_at::<usize>(
                 img.as_mut_ptr(),
@@ -619,15 +619,27 @@ pub(crate) fn fetch_version_rs(
     store_tuple_free_rs(slot, rv.tuple)?;
     Ok((true, false))
 }
+pub(crate) struct FetchVisibleRsArgs {
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) st: *mut sift_abi::HostTableState,
+    pub(crate) tid: CItemPointerData,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) slot: *mut sift_abi::HostSlot,
+    pub(crate) all_dead: *mut bool,
+    pub(crate) sync: bool,
+    pub(crate) chain: bool,
+}
 pub(crate) fn fetch_visible_rs(
-    rel: *mut sift_abi::HostRel,
-    st: *mut sift_abi::HostTableState,
-    tid: CItemPointerData,
-    snap: *mut sift_abi::HostSnap,
-    slot: *mut sift_abi::HostSlot,
-    all_dead: *mut bool,
-    sync: bool,
-    chain: bool,
+    FetchVisibleRsArgs {
+        rel,
+        st,
+        tid,
+        snap,
+        slot,
+        all_dead,
+        sync,
+        chain,
+    }: FetchVisibleRsArgs,
 ) -> Result<bool, SiftError> {
     let mut fctx = F1FetchCtxRs {
         rel,
@@ -676,7 +688,16 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_tuple(
                     sift_tomb_sync(rel, tomb_ptr.cast());
                 }
                 f.fresh = false;
-                fetch_visible_rs(rel, st, *tid, snap, slot, all_dead, !fresh, true)
+                fetch_visible_rs(FetchVisibleRsArgs {
+                    rel,
+                    st,
+                    tid: *tid,
+                    snap,
+                    slot,
+                    all_dead,
+                    sync: !fresh,
+                    chain: true,
+                })
             })();
             sift_errctx_pop(errctx.as_mut_ptr().cast());
             res

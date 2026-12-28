@@ -11,8 +11,8 @@ use sift_f2_fsm::slab::{
 };
 use sift_f2_fsm::slab_reclaim::{plan_empty_slabs, plan_host_move, plan_suffix_trims};
 use sift_f2_fsm::struct_queue::{
-    StructQueueDrainDecision, append_entries_to_page_buf, evaluate_struct_head_drain,
-    record_replay_fence, validate_struct_queue_entries,
+    EvaluateStructHeadDrainArgs, StructQueueDrainDecision, append_entries_to_page_buf,
+    evaluate_struct_head_drain, record_replay_fence, validate_struct_queue_entries,
 };
 use sift_f2_fsm::wire::{
     SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_KEEP_SLABS, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmExtent,
@@ -79,7 +79,6 @@ unsafe fn slab_table_slice<'a>(
         Some((hdr, slabs))
     }
 }
-#[allow(clippy::too_many_arguments)]
 unsafe fn plan_victims_with_dir<T: Copy, G, P>(
     rel: *mut HostRel,
     max_pages: usize,
@@ -185,16 +184,27 @@ pub unsafe fn sift_rs_fsm_check_chain_page(
     let _ = FsmChainPage::decode(BlockNo::new(blk), buf)?;
     Ok(())
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftRsFsmPlanEmptySlabsArgs {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) hw: u32,
+    pub(crate) truncating: bool,
+    pub(crate) out: *mut CRsEmptyVictim,
+    pub(crate) cap: u32,
+    pub(crate) out_n: *mut u32,
+    pub(crate) out_scanned: *mut bool,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_fsm_plan_empty_slabs(
-    rel: *mut HostRel,
-    hw: u32,
-    truncating: bool,
-    out: *mut CRsEmptyVictim,
-    cap: u32,
-    out_n: *mut u32,
-    out_scanned: *mut bool,
-    err: *mut SiftErrBuf,
+    SiftRsFsmPlanEmptySlabsArgs {
+        rel,
+        hw,
+        truncating,
+        out,
+        cap,
+        out_n,
+        out_scanned,
+        err,
+    }: SiftRsFsmPlanEmptySlabsArgs,
 ) -> SiftStatus {
     unsafe {
         plan_victims_with_dir(
@@ -348,22 +358,40 @@ pub fn sift_rs_fsm_validate_struct_entries(
     let slice = { entries };
     validate_struct_queue_entries(slice, struct_epoch)
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftRsFsmEvalStructHeadDrainArgs {
+    pub root_page: *const u8,
+    pub head_page: *const u8,
+    pub head_blk: u32,
+    pub limit: u32,
+    pub oldest_reader_epoch: u64,
+    pub replayed_lsn: u64,
+    pub root_lsn: u64,
+    pub page_lsn: u64,
+    pub drain_tail: bool,
+    pub f24_ext_write_allowed: bool,
+    pub format_version: u16,
+    pub meta_format_minor: u16,
+    pub meta_compat_flags: u64,
+    pub out: *mut CRsStructDrainEval,
+}
 pub unsafe fn sift_rs_fsm_eval_struct_head_drain(
-    root_page: *const u8,
-    head_page: *const u8,
-    head_blk: u32,
-    limit: u32,
-    oldest_reader_epoch: u64,
-    replayed_lsn: u64,
-    root_lsn: u64,
-    page_lsn: u64,
-    drain_tail: bool,
-    f24_ext_write_allowed: bool,
-    format_version: u16,
-    meta_format_minor: u16,
-    meta_compat_flags: u64,
-    out: *mut CRsStructDrainEval,
+    SiftRsFsmEvalStructHeadDrainArgs {
+        root_page,
+        head_page,
+        head_blk,
+        limit,
+        oldest_reader_epoch,
+        replayed_lsn,
+        root_lsn,
+        page_lsn,
+        drain_tail,
+        f24_ext_write_allowed,
+        format_version,
+        meta_format_minor,
+        meta_compat_flags,
+        out,
+    }: SiftRsFsmEvalStructHeadDrainArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let root_buf = page_ref(root_page, "sift_rs_fsm_eval_struct_head_drain")?;
@@ -376,11 +404,11 @@ pub unsafe fn sift_rs_fsm_eval_struct_head_drain(
         let root = FsmRootPage::decode(root_buf)?;
         let mut head = FsmListPage::decode(head_buf, SIFT_FSM_CLASS_STRUCT_Q)?;
         head.page_lsn = page_lsn;
-        let dec = evaluate_struct_head_drain(
-            &root,
-            &head,
-            BlockNo::new(head_blk),
-            limit as usize,
+        let dec = evaluate_struct_head_drain(EvaluateStructHeadDrainArgs {
+            root: &root,
+            head_page: &head,
+            head_blk: BlockNo::new(head_blk),
+            limit: limit as usize,
             oldest_reader_epoch,
             replayed_lsn,
             root_lsn,
@@ -389,7 +417,7 @@ pub unsafe fn sift_rs_fsm_eval_struct_head_drain(
             format_version,
             meta_format_minor,
             meta_compat_flags,
-        );
+        });
         let fill_fence = |dst: &mut CRsStructDrainEval, f: Option<SiftFsmStructFence>| {
             if let Some(fence) = f {
                 dst.has_fence = true;

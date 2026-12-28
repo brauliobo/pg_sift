@@ -33,7 +33,7 @@ unsafe extern "C" fn srcfold_cb(
         }
     }
 }
-fn take_raises(
+struct TakeRaisesArgs {
     f: *mut c_void,
     rs: *mut c_void,
     bs: *mut CSiftBatchSel,
@@ -44,6 +44,20 @@ fn take_raises(
     tags: *const u64,
     scratch: *mut u64,
     cb: PgOpCb,
+}
+fn take_raises(
+    TakeRaisesArgs {
+        f,
+        rs,
+        bs,
+        raises,
+        ncols,
+        kind,
+        rows,
+        tags,
+        scratch,
+        cb,
+    }: TakeRaisesArgs,
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_srcfold_take_raises(rs, bs, raises, ncols, kind, rows, tags, scratch, f, cb) }
 }
@@ -94,7 +108,7 @@ pub unsafe fn srcfold_batch_driver(
             fold_batch.state,
             fold_batch.vectors.cast::<CSiftVec>(),
         );
-        let (b_n, ncols) = (fold_batch.rows as u16, fold_batch.ncols as c_int);
+        let (b_n, ncols) = (fold_batch.rows as u16, fold_batch.ncols as i32);
         let [count_only, has_bq_prefix, has_bq, has_gate] = [
             fold_batch.count_only,
             fold_batch.prefix,
@@ -130,25 +144,36 @@ pub unsafe fn srcfold_batch_driver(
                     ptr::from_mut(&mut uncast).cast()
                 )?;
             }
-            take_raises(
+            take_raises(TakeRaisesArgs {
                 f,
                 rs,
                 bs,
                 raises,
                 ncols,
-                0,
-                uncast.mask.as_ptr(),
+                kind: 0,
+                rows: uncast.mask.as_ptr(),
                 tags,
                 scratch,
                 cb,
-            )?;
+            })?;
         }
         if has_bq {
             pg_leaf!(granules::sift_cm_fold_filter, f)?;
         }
         if !raises.is_null() {
             let mask_ptr = (*bs).mask.as_ptr();
-            take_raises(f, rs, bs, raises, ncols, 1, mask_ptr, tags, scratch, cb)?;
+            take_raises(TakeRaisesArgs {
+                f,
+                rs,
+                bs,
+                raises,
+                ncols,
+                kind: 1,
+                rows: mask_ptr,
+                tags,
+                scratch,
+                cb,
+            })?;
         }
         if has_gate && (*bs).n_active > 0 {
             let mut allowed = [0u64; SIFT_VEC_WORDS];
@@ -162,7 +187,18 @@ pub unsafe fn srcfold_batch_driver(
         }
         pg_leaf!(granules::sift_cm_fold_derive, f)?;
         if !raises.is_null() {
-            take_raises(f, rs, bs, raises, ncols, 2, ptr::null(), tags, scratch, cb)?;
+            take_raises(TakeRaisesArgs {
+                f,
+                rs,
+                bs,
+                raises,
+                ncols,
+                kind: 2,
+                rows: ptr::null(),
+                tags,
+                scratch,
+                cb,
+            })?;
         }
         pg_leaf!(granules::sift_cm_fold_emit, f, u64::from(b_n))
     }

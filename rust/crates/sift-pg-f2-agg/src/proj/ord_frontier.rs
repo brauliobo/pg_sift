@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
         .time_cols
         .iter()
         .position(|&col| col == bleaf + 1)
-        .map_or(-1, |i| i as c_int);
+        .map_or(-1, |i| i as i32);
     let mver: u64 = unsafe { (*snapshot).manifest_version };
     *out = CFrontierWalkView {
         bound,
@@ -101,20 +101,35 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
     };
     total
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct SiftF2asPgFrontierPartitionStepArgs<'a0, 'a1, 'a2> {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) s: *mut c_void,
+    pub(crate) plan: *const c_void,
+    pub(crate) tails: *const c_void,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) staged_px: *const c_void,
+    pub(crate) pi: c_int,
+    pub(crate) fn_cb: *const c_void,
+    pub(crate) arg: *mut c_void,
+    pub(crate) nparts_out: &'a0 mut c_int,
+    pub(crate) pinfo_out: &'a1 mut *mut CFrontierPartInfo,
+    pub(crate) err: &'a2 mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
-    rel: *mut HostRel,
-    s: *mut c_void,
-    plan: *const c_void,
-    tails: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    staged_px: *const c_void,
-    pi: c_int,
-    fn_cb: *const c_void,
-    arg: *mut c_void,
-    nparts_out: &mut c_int,
-    pinfo_out: &mut *mut CFrontierPartInfo,
-    err: &mut SiftErrBuf,
+    SiftF2asPgFrontierPartitionStepArgs {
+        rel,
+        s,
+        plan,
+        tails,
+        snap,
+        staged_px,
+        pi,
+        fn_cb,
+        arg,
+        nparts_out,
+        pinfo_out,
+        err,
+    }: SiftF2asPgFrontierPartitionStepArgs<'_, '_, '_>,
 ) -> c_int {
     let state = s.cast::<ScanState>();
     unsafe {

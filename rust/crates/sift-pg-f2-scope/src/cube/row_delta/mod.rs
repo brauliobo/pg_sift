@@ -17,11 +17,13 @@ use crate::f2::cube::cube::{
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_write;
 use crate::f2::cube::dayblock::sift_sday_free;
 use crate::f2::cube::dirty::{
-    sift_rs_f2a_scope_load_l2_state, sift_rs_f2a_scope_repair_l2_from_l1,
-    sift_rs_f2a_scope_sub_state_init, sift_scope_sub_state_free, sub_loss_any_group,
+    SiftRsF2aScopeRepairL2FromL1Args, sift_rs_f2a_scope_load_l2_state,
+    sift_rs_f2a_scope_repair_l2_from_l1, sift_rs_f2a_scope_sub_state_init,
+    sift_scope_sub_state_free, sub_loss_any_group,
 };
 use crate::f2::cube::dirty_sub::{
-    sift_rs_f2a_scope_fold_row, sift_rs_f2a_scope_patch_node, sift_rs_f2a_scope_sub_gran_into,
+    SiftRsF2aScopePatchNodeArgs, SiftRsF2aScopeSubGranIntoArgs, sift_rs_f2a_scope_fold_row,
+    sift_rs_f2a_scope_patch_node, sift_rs_f2a_scope_sub_gran_into,
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_node_refs;
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
@@ -33,9 +35,10 @@ use crate::f2::cube::repair_plan::{
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn load_node_refs_and_pid(
     old: *const SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
@@ -71,46 +74,65 @@ pub(super) unsafe fn init_sub_state_plain(
         if st.is_ok() { Ok(st_out) } else { Err(st) }
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(super) struct ApplyNodePatchAndSubArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub(super) old: *const SiftScopeMetaC,
+    pub(super) nd: &'a0 SiftScopeL1NodeC,
+    pub(super) l2: *mut SiftKeySubStateC,
+    pub(super) psub: *mut c_void,
+    pub(super) pid: u64,
+    pub(super) l2_l1_sh: SiftScopeShapeC,
+    pub(super) l2_has_time: bool,
+    pub(super) grans: &'a1 mut [SiftKeySubStateC],
+    pub(super) gives: Option<&'a2 mut [SiftKeySubStateC]>,
+    pub(super) refs_override: *const SiftScopeGranRefC,
+    pub(super) loss: &'a3 mut [SiftScopeSubLossC; 4],
+    pub(super) time_lost: &'a4 mut [bool; 4],
+    pub(super) patched: *mut SiftKeyNodeRecC,
+    pub(super) status: &'a5 mut SiftStatus,
+    pub(super) ok: &'a6 mut bool,
+    pub(super) err: &'a7 mut SiftErrBuf,
+}
 pub(super) unsafe fn apply_node_patch_and_sub(
-    old: *const SiftScopeMetaC,
-    nd: &SiftScopeL1NodeC,
-    l2: *mut SiftKeySubStateC,
-    psub: *mut c_void,
-    pid: u64,
-    l2_l1_sh: SiftScopeShapeC,
-    l2_has_time: bool,
-    grans: &mut [SiftKeySubStateC],
-    gives: Option<&mut [SiftKeySubStateC]>,
-    refs_override: *const SiftScopeGranRefC,
-    loss: &mut [SiftScopeSubLossC; 4],
-    time_lost: &mut [bool; 4],
-    patched: *mut SiftKeyNodeRecC,
-    status: &mut SiftStatus,
-    ok: &mut bool,
-    err: &mut SiftErrBuf,
+    ApplyNodePatchAndSubArgs {
+        old,
+        nd,
+        l2,
+        psub,
+        pid,
+        l2_l1_sh,
+        l2_has_time,
+        grans,
+        gives,
+        refs_override,
+        loss,
+        time_lost,
+        patched,
+        status,
+        ok,
+        err,
+    }: ApplyNodePatchAndSubArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) {
     unsafe {
         let ng = grans.len();
         let gives_ptr = gives.as_ref().map_or(ptr::null(), |g| g.as_ptr());
         if status.is_ok() && *ok && ng > 0 {
             let (mut widened, mut pok) = (false, false);
-            *status = sift_rs_f2a_scope_patch_node(
+            *status = sift_rs_f2a_scope_patch_node(SiftRsF2aScopePatchNodeArgs {
                 old,
                 nd,
-                0,
-                grans.as_ptr(),
-                ng as u32,
-                gives_ptr,
-                refs_override,
-                l2_l1_sh,
-                l2_has_time,
-                false,
-                patched,
-                &mut widened,
-                &mut pok,
+                dirty_mask: 0,
+                grans: grans.as_ptr(),
+                ngrans: ng as u32,
+                adds: gives_ptr,
+                ref_overrides: refs_override,
+                l1_sh: l2_l1_sh,
+                has_time: l2_has_time,
+                dual_excl: false,
+                out: patched,
+                time_widened: &mut widened,
+                ok_out: &mut pok,
                 err,
-            );
+            });
             if status.is_ok() {
                 *ok = pok && !widened;
             }
@@ -144,9 +166,21 @@ pub(super) unsafe fn apply_node_patch_and_sub(
             }
             if status.is_ok() && *ok {
                 let mut sok = false;
-                *status = sift_rs_f2a_scope_sub_gran_into(
-                    l2, &*g, l0, t0, l1, t1, l2_l, t2, l3, t3, true, &mut sok, err,
-                );
+                *status = sift_rs_f2a_scope_sub_gran_into(SiftRsF2aScopeSubGranIntoArgs {
+                    l2,
+                    g: &*g,
+                    loss_all: l0,
+                    time_all: t0,
+                    loss_mo: l1,
+                    time_mo: t1,
+                    loss_day: l2_l,
+                    time_day: t2,
+                    loss_ex: l3,
+                    time_ex: t3,
+                    sub_days: true,
+                    ok_out: &mut sok,
+                    err,
+                });
                 if status.is_ok() {
                     *ok = sok;
                 }
@@ -160,6 +194,7 @@ pub(super) unsafe fn apply_node_patch_and_sub(
 }
 pub(crate) mod patch;
 pub(crate) use patch::{
+    SiftRsF2aScopePatchMembershipArgs, SiftRsF2aScopeTakeRowsArgs,
     sift_rs_f2a_scope_patch_membership, sift_rs_f2a_scope_take_rows, sift_scope_slice_swaps,
 };
 #[inline]
@@ -175,7 +210,7 @@ struct DeltaPart {
     taken: SiftKeySubStateC,
     live: SiftKeySubStateC,
 }
-struct Delta {
+pub(crate) struct Delta {
     spec_shape: SiftScopeShapeC,
     bin_cut: *const [f64; 2],
     taken_src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -202,10 +237,10 @@ impl Delta {
             if let Some(pos) = self.parts.iter().position(|p| p.part_id == part_id) {
                 return Ok(pos);
             }
-            let mut taken = MaybeUninit::<SiftKeySubStateC>::zeroed();
-            let mut live = MaybeUninit::<SiftKeySubStateC>::zeroed();
+            let mut taken: SiftKeySubStateC = FromZeros::new_zeroed();
+            let mut live: SiftKeySubStateC = FromZeros::new_zeroed();
             crate::check_status(sift_rs_f2a_scope_sub_state_init(
-                taken.as_mut_ptr(),
+                &raw mut taken,
                 self.shape,
                 self.has_time,
                 false,
@@ -213,7 +248,7 @@ impl Delta {
                 err,
             ))?;
             let st = sift_rs_f2a_scope_sub_state_init(
-                live.as_mut_ptr(),
+                &raw mut live,
                 self.shape,
                 self.has_time,
                 false,
@@ -221,13 +256,13 @@ impl Delta {
                 err,
             );
             if !st.is_ok() {
-                sift_scope_sub_state_free(taken.as_mut_ptr());
+                sift_scope_sub_state_free(&raw mut taken);
                 return Err(st);
             }
             self.parts.push(DeltaPart {
                 part_id,
-                taken: taken.assume_init(),
-                live: live.assume_init(),
+                taken: taken,
+                live: live,
             });
             Ok(self.parts.len() - 1)
         }
@@ -323,8 +358,8 @@ unsafe fn fold_granule(
             &mut gran_cx,
             err,
         ));
-        let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
-        let rows = rows.assume_init_mut();
+        let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
+        let rows = &mut rows;
         let mut map = ptr::null();
         let st =
             sift_f2a_gran_source_rows(src, gref.global_granule_idx, gran_cx, rows, &mut map, err);
@@ -454,21 +489,37 @@ fn keep_moved(dl: &mut Delta, from: usize) {
     dl.rows.truncate(w);
     dl.moved.clear();
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct TakeNodeArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
+    pub(crate) dl: &'a0 mut Delta,
+    pub(crate) old: *const SiftScopeMetaC,
+    pub(crate) nd: &'a1 SiftScopeL1NodeC,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) taken: &'a2 [u32],
+    pub(crate) live: &'a3 [u32],
+    pub(crate) l2: *mut SiftKeySubStateC,
+    pub(crate) psub: *mut c_void,
+    pub(crate) patched: *mut SiftKeyNodeRecC,
+    pub(crate) found: &'a4 mut u32,
+    pub(crate) loss: &'a5 mut [SiftScopeSubLossC; 4],
+    pub(crate) time_lost: &'a6 mut [bool; 4],
+    pub(crate) err: &'a7 mut SiftErrBuf,
+}
 unsafe fn take_node(
-    dl: &mut Delta,
-    old: *const SiftScopeMetaC,
-    nd: &SiftScopeL1NodeC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    taken: &[u32],
-    live: &[u32],
-    l2: *mut SiftKeySubStateC,
-    psub: *mut c_void,
-    patched: *mut SiftKeyNodeRecC,
-    found: &mut u32,
-    loss: &mut [SiftScopeSubLossC; 4],
-    time_lost: &mut [bool; 4],
-    err: &mut SiftErrBuf,
+    TakeNodeArgs {
+        dl,
+        old,
+        nd,
+        src,
+        taken,
+        live,
+        l2,
+        psub,
+        patched,
+        found,
+        loss,
+        time_lost,
+        err,
+    }: TakeNodeArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         sift_f2a_phase_visit_row_delta(6);
@@ -542,9 +593,9 @@ unsafe fn take_node(
                 }
                 *found += 1;
             }
-            let mut slice = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+            let mut slice: SiftScopeCubeAccC = FromZeros::new_zeroed();
             if sliced {
-                status = scube_init_inner(slice.as_mut_ptr(), dl.spec_shape, err);
+                status = scube_init_inner(&raw mut slice, dl.spec_shape, err);
                 if !status.is_ok() {
                     break;
                 }
@@ -564,7 +615,7 @@ unsafe fn take_node(
                         1
                     },
                     slice: if sliced {
-                        slice.as_mut_ptr()
+                        &raw mut slice
                     } else {
                         ptr::null_mut()
                     },
@@ -580,7 +631,7 @@ unsafe fn take_node(
                 status = fold_granule(dl, src, gref, &f, err);
                 if !status.is_ok() {
                     if sliced {
-                        sift_scube_free(slice.as_mut_ptr());
+                        sift_scube_free(&raw mut slice);
                     }
                     break;
                 }
@@ -589,7 +640,7 @@ unsafe fn take_node(
                 }
             }
             if sliced {
-                match swap_slice(dl, gref, slice.as_mut_ptr(), err) {
+                match swap_slice(dl, gref, &raw mut slice, err) {
                     Ok(v) => ok = v,
                     Err(st) => {
                         status = st;
@@ -598,7 +649,7 @@ unsafe fn take_node(
                 }
             }
         }
-        apply_node_patch_and_sub(
+        apply_node_patch_and_sub(ApplyNodePatchAndSubArgs {
             old,
             nd,
             l2,
@@ -606,16 +657,16 @@ unsafe fn take_node(
             pid,
             l2_l1_sh,
             l2_has_time,
-            &mut grans,
-            Some(&mut gives),
-            ptr::null(),
+            grans: &mut grans,
+            gives: Some(&mut gives),
+            refs_override: ptr::null(),
             loss,
             time_lost,
             patched,
-            &mut status,
-            &mut ok,
+            status: &mut status,
+            ok: &mut ok,
             err,
-        );
+        });
         status.into_result()?;
         Ok(ok)
     }

@@ -97,17 +97,31 @@ pub fn copy_valid_bits(
     }
 }
 
+#[derive(Debug)]
+pub struct ParThreadsFitArgs<'a0, 'a1> {
+    pub nthreads: i32,
+    pub work_mem_kb: u64,
+    pub nk: i32,
+    pub nsum: i32,
+    pub strs_mask: u64,
+    pub col_widths: &'a0 [usize],
+    pub elem_widths: &'a1 [usize],
+    pub eused: u32,
+    pub un_par_slot_size: usize,
+}
 /// Computes thread count and per-thread state/sink byte budgets (`threads_fit` in `unnest/par.c`).
 pub fn par_threads_fit(
-    nthreads: i32,
-    work_mem_kb: u64,
-    nk: i32,
-    nsum: i32,
-    strs_mask: u64,
-    col_widths: &[usize],
-    elem_widths: &[usize],
-    eused: u32,
-    un_par_slot_size: usize,
+    ParThreadsFitArgs {
+        nthreads,
+        work_mem_kb,
+        nk,
+        nsum,
+        strs_mask,
+        col_widths,
+        elem_widths,
+        eused,
+        un_par_slot_size,
+    }: ParThreadsFitArgs<'_, '_>,
 ) -> Option<(i32, usize, usize)> {
     const SCRATCH_BYTES: u64 = 64 << 10;
     const STATE_BYTES: u64 = 4 << 20;
@@ -188,17 +202,30 @@ pub const fn outer_distinct_hash(group: usize, agg: usize, value: u64) -> u32 {
     fmix64(fold64((group * 32 + agg) as u64, value)) as u32
 }
 
+#[derive(Debug)]
+pub struct ApplyTwoCovDatesArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub mask: &'a0 mut [u64],
+    pub words: usize,
+    pub is_i32: bool,
+    pub dates_i32: &'a1 [i32],
+    pub dates_i64: &'a2 [i64],
+    pub date_valid: Option<&'a3 [u64]>,
+    pub day_lo: &'a4 [i32],
+    pub day_hi: &'a5 [i32],
+}
 /// Filters `mask` in place by clearing rows whose date falls in any covered `[day_lo[i], day_hi[i]]`
 /// (`sift_f2_unnest_apply_two_cov_mask`). Returns `true` if any active bit remains.
 pub fn apply_two_cov_dates(
-    mask: &mut [u64],
-    words: usize,
-    is_i32: bool,
-    dates_i32: &[i32],
-    dates_i64: &[i64],
-    date_valid: Option<&[u64]>,
-    day_lo: &[i32],
-    day_hi: &[i32],
+    ApplyTwoCovDatesArgs {
+        mask,
+        words,
+        is_i32,
+        dates_i32,
+        dates_i64,
+        date_valid,
+        day_lo,
+        day_hi,
+    }: ApplyTwoCovDatesArgs<'_, '_, '_, '_, '_, '_>,
 ) -> bool {
     let mut any = 0u64;
     for (w, slot) in mask.iter_mut().enumerate().take(words) {

@@ -176,6 +176,16 @@ pub struct GsetPruneGraph {
     pub setop_nodes: Vec<GsetSetOpNode>,
 }
 
+struct FindCteReadersArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    demands: &'a0 HashMap<u32, BTreeSet<i16>>,
+    qid: u32,
+    cte_name: &'a1 str,
+    depth: u32,
+    walk_ctes: bool,
+    found: &'a2 mut i32,
+    aborted: &'a3 mut bool,
+    demand: &'a4 mut Option<BTreeSet<i16>>,
+}
 impl GsetPruneGraph {
     pub fn push_query(&mut self, q: GsetQueryIr) -> u32 {
         let id = self.queries.len() as u32;
@@ -534,14 +544,16 @@ impl GsetPruneGraph {
 
     fn find_cte_readers(
         &self,
-        demands: &HashMap<u32, BTreeSet<i16>>,
-        qid: u32,
-        cte_name: &str,
-        depth: u32,
-        walk_ctes: bool,
-        found: &mut i32,
-        aborted: &mut bool,
-        demand: &mut Option<BTreeSet<i16>>,
+        FindCteReadersArgs {
+            demands,
+            qid,
+            cte_name,
+            depth,
+            walk_ctes,
+            found,
+            aborted,
+            demand,
+        }: FindCteReadersArgs<'_, '_, '_, '_, '_>,
     ) {
         if *aborted {
             return;
@@ -614,7 +626,16 @@ impl GsetPruneGraph {
         }
         self.scan_rtable_for_cte(demands, qid, cte_name, depth, found, aborted, demand);
         if !*aborted {
-            self.find_cte_readers(demands, qid, cte_name, depth, true, found, aborted, demand);
+            self.find_cte_readers(FindCteReadersArgs {
+                demands,
+                qid,
+                cte_name,
+                depth,
+                walk_ctes: true,
+                found,
+                aborted,
+                demand,
+            });
         }
     }
 
@@ -643,16 +664,16 @@ impl GsetPruneGraph {
             &mut demand,
         );
         if !aborted {
-            self.find_cte_readers(
+            self.find_cte_readers(FindCteReadersArgs {
                 demands,
-                owner_id,
-                &cte.name,
-                0,
-                false,
-                &mut found,
-                &mut aborted,
-                &mut demand,
-            );
+                qid: owner_id,
+                cte_name: &cte.name,
+                depth: 0,
+                walk_ctes: false,
+                found: &mut found,
+                aborted: &mut aborted,
+                demand: &mut demand,
+            });
         }
         for later in &owner.ctes[cte_idx + 1..] {
             if aborted {

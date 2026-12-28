@@ -475,14 +475,14 @@ pub(crate) fn release_inner(
     let mut off = 0usize;
     while off < ext.len() {
         let take = (ext.len() - off).min(SIFT_FSM_QUEUE_CAP);
-        if !release_room_inner(rel, take as c_int)? {
+        if !release_room_inner(rel, take as i32)? {
             queue_new_head_inner(&mut cg.0)?;
         }
         let mut x = PgXlog::start(rel, cg.0.buf0)?;
         let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
         let root = x.register_owned(root_buf, 0)?;
         unsafe {
-            sift_rs_fsm_release_guard(rel, root.cast_const(), ext.as_ptr().add(off), take as c_int)
+            sift_rs_fsm_release_guard(rel, root.cast_const(), ext.as_ptr().add(off), take as i32)
         }?;
         release_mvcc_in_inner(rel, &mut x.raw, root, &ext[off..off + take], safexid)?;
         x.finish()?;

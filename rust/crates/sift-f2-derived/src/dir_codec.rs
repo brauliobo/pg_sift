@@ -19,17 +19,30 @@ pub(crate) const LEAF_CAP_V3: usize = 21;
 pub(crate) const V3_ROOT_LEAF_CAP: usize = 20;
 pub(crate) const MAX_EPOCH_COUNT: u32 = (0x3fff_ffffusize / 32) as u32;
 
+#[derive(Debug)]
+pub struct ComputeStepCapArgs {
+    pub budget: u64,
+    pub building: bool,
+    pub has_build: bool,
+    pub budgeted: bool,
+    pub vac_cap: u64,
+    pub step_active: bool,
+    pub step_budget: u64,
+    pub step_spent: u64,
+}
 /// Pure-Rust step-cap calculation (`sift_derived_step_cap`).
 #[inline]
 pub const fn compute_step_cap(
-    budget: u64,
-    building: bool,
-    has_build: bool,
-    budgeted: bool,
-    vac_cap: u64,
-    step_active: bool,
-    step_budget: u64,
-    step_spent: u64,
+    ComputeStepCapArgs {
+        budget,
+        building,
+        has_build,
+        budgeted,
+        vac_cap,
+        step_active,
+        step_budget,
+        step_spent,
+    }: ComputeStepCapArgs,
 ) -> u64 {
     if !budgeted {
         return 0;
@@ -309,21 +322,37 @@ pub fn validate_v4_root(
     Ok(())
 }
 
+#[derive(Debug)]
+pub struct EncodeV3RootArgs<'a0, 'a1, 'a2> {
+    pub validated: &'a0 SiftDerivedWatermark,
+    pub resume: &'a1 SiftDerivedResumeCursor,
+    pub lookup_certified: bool,
+    pub certified_lookup: &'a2 [SiftConnStamp; 2],
+    pub has_dv: bool,
+    pub next_slice_id: u32,
+    pub corr_ack_seq: u64,
+    pub has_diag: bool,
+    pub total_slack_bytes: u64,
+    pub diag_flags: u16,
+    pub diag_dirty_granules: u32,
+    pub ext_write_allowed: bool,
+}
 /// Encodes V3 root extension fields (`sift_derived_v3_encode_root`).
-#[allow(clippy::too_many_arguments)]
 pub fn encode_v3_root(
-    validated: &SiftDerivedWatermark,
-    resume: &SiftDerivedResumeCursor,
-    lookup_certified: bool,
-    certified_lookup: &[SiftConnStamp; 2],
-    has_dv: bool,
-    next_slice_id: u32,
-    corr_ack_seq: u64,
-    has_diag: bool,
-    total_slack_bytes: u64,
-    diag_flags: u16,
-    diag_dirty_granules: u32,
-    ext_write_allowed: bool,
+    EncodeV3RootArgs {
+        validated,
+        resume,
+        lookup_certified,
+        certified_lookup,
+        has_dv,
+        next_slice_id,
+        corr_ack_seq,
+        has_diag,
+        total_slack_bytes,
+        diag_flags,
+        diag_dirty_granules,
+        ext_write_allowed,
+    }: EncodeV3RootArgs<'_, '_, '_>,
 ) -> RawRootV3 {
     let mut out = RawRootV3::default();
     if validated.version != 0 || validated.count != 0 {
@@ -397,24 +426,42 @@ pub fn summarize_v3_branch(children: &[DerivedBranchEntry], blk: u32) -> Derived
     }
 }
 
+#[derive(Debug)]
+pub struct V3BranchReusableArgs<'a0, 'a1> {
+    pub shape_levels: i32,
+    pub shape_fan: i32,
+    pub shape_offset_prev: i32,
+    pub old_v3: bool,
+    pub old_levels: i32,
+    pub old_fan: i32,
+    pub old_count_level: i32,
+    pub old_count_prev: i32,
+    pub old_offset_prev: i32,
+    pub pages: &'a0 [u32],
+    pub old_blocks: &'a1 [u32],
+    pub level: i32,
+    pub at: i32,
+    pub n: i32,
+}
 /// Checks if a V3/V4 branch page can be reused unchanged across CoW directory writes
 /// (`sift_derived_v3_branch_reusable`).
-#[allow(clippy::too_many_arguments)]
 pub fn v3_branch_reusable(
-    shape_levels: i32,
-    shape_fan: i32,
-    shape_offset_prev: i32,
-    old_v3: bool,
-    old_levels: i32,
-    old_fan: i32,
-    old_count_level: i32,
-    old_count_prev: i32,
-    old_offset_prev: i32,
-    pages: &[u32],
-    old_blocks: &[u32],
-    level: i32,
-    at: i32,
-    n: i32,
+    V3BranchReusableArgs {
+        shape_levels,
+        shape_fan,
+        shape_offset_prev,
+        old_v3,
+        old_levels,
+        old_fan,
+        old_count_level,
+        old_count_prev,
+        old_offset_prev,
+        pages,
+        old_blocks,
+        level,
+        at,
+        n,
+    }: V3BranchReusableArgs<'_, '_>,
 ) -> bool {
     if !old_v3
         || level <= 0
@@ -686,16 +733,29 @@ pub fn part_hi_block(header_blk: u32, stream_hi: u32, extlist_pages: &[u32]) -> 
     hi.min(u64::from(INVALID_BLOCK_NUMBER - 1)) as u32
 }
 
+#[derive(Debug)]
+pub struct BatchTailMetaNeedArgs<'a0, 'a1, 'a2> {
+    pub total_extents: &'a0 [u32],
+    pub extents_off: &'a1 [u32],
+    pub inline_meta_len: &'a2 [u32],
+    pub dir_meta: u32,
+    pub nto: u32,
+    pub page_payload: u32,
+    pub extent_size: u32,
+    pub extlist_cap: u32,
+}
 /// Computes metadata page need for relocating a batch of tail parts (`batch_meta_need` in `idle_tail.c`).
 pub fn batch_tail_meta_need(
-    total_extents: &[u32],
-    extents_off: &[u32],
-    inline_meta_len: &[u32],
-    dir_meta: u32,
-    nto: u32,
-    page_payload: u32,
-    extent_size: u32,
-    extlist_cap: u32,
+    BatchTailMetaNeedArgs {
+        total_extents,
+        extents_off,
+        inline_meta_len,
+        dir_meta,
+        nto,
+        page_payload,
+        extent_size,
+        extlist_cap,
+    }: BatchTailMetaNeedArgs<'_, '_, '_>,
 ) -> u32 {
     let mut want_meta = dir_meta;
     let n = total_extents
@@ -733,18 +793,32 @@ pub struct RefreshResumeOutcome {
     pub diag_dirty_granules: u32,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct ComputeRefreshResumeArgs {
+    pub more: bool,
+    pub did_work: bool,
+    pub plan_budget_deferred: bool,
+    pub last_planned_gen: u64,
+    pub target_gen: u64,
+    pub prev_cursor: SiftDerivedResumeCursor,
+    pub next_cursor: SiftDerivedResumeCursor,
+    pub remaining_after: bool,
+    pub candidate_granules: u64,
+    pub granules_read: u64,
+}
 pub fn compute_refresh_resume(
-    more: bool,
-    did_work: bool,
-    plan_budget_deferred: bool,
-    last_planned_gen: u64,
-    target_gen: u64,
-    prev_cursor: SiftDerivedResumeCursor,
-    mut next_cursor: SiftDerivedResumeCursor,
-    remaining_after: bool,
-    candidate_granules: u64,
-    granules_read: u64,
+    ComputeRefreshResumeArgs {
+        more,
+        did_work,
+        plan_budget_deferred,
+        last_planned_gen,
+        target_gen,
+        prev_cursor,
+        mut next_cursor,
+        remaining_after,
+        candidate_granules,
+        granules_read,
+    }: ComputeRefreshResumeArgs,
 ) -> RefreshResumeOutcome {
     if !did_work && plan_budget_deferred && last_planned_gen != 0 {
         next_cursor = SiftDerivedResumeCursor {

@@ -135,16 +135,29 @@ unsafe fn bisect(
     *out = b;
     SiftStatus::Ok
 }
-unsafe fn window_range(
-    ops: &PeriodicHostOps,
+struct WindowRangeArgs<'a0, 'a1, 'a2, 'a3> {
+    ops: &'a0 PeriodicHostOps,
     slot: c_int,
     ws: i64,
     we: i64,
     min: i64,
     max: i64,
-    out: &mut CSiftAggRangeSet,
-    covered: &mut f64,
-    err: &mut SiftErrBuf,
+    out: &'a1 mut CSiftAggRangeSet,
+    covered: &'a2 mut f64,
+    err: &'a3 mut SiftErrBuf,
+}
+unsafe fn window_range(
+    WindowRangeArgs {
+        ops,
+        slot,
+        ws,
+        we,
+        min,
+        max,
+        out,
+        covered,
+        err,
+    }: WindowRangeArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (mut lo, mut hi) = (ws, we);
@@ -177,17 +190,32 @@ unsafe fn window_range(
         SiftStatus::Ok
     }
 }
+#[derive(Debug)]
+pub struct SiftRsPeriodicWindowsRangesArgs<'a0, 'a1, 'a2> {
+    pub ops: *const PeriodicHostOps,
+    pub win: c_int,
+    pub slot: c_int,
+    pub min: i64,
+    pub max: i64,
+    pub cuts: &'a0 [i64],
+    pub ncut: c_int,
+    pub out: *mut CSiftAggRangeSet,
+    pub ok_out: &'a1 mut bool,
+    pub err: &'a2 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_periodic_windows_ranges(
-    ops: *const PeriodicHostOps,
-    win: c_int,
-    slot: c_int,
-    min: i64,
-    max: i64,
-    cuts: &[i64],
-    ncut: c_int,
-    out: *mut CSiftAggRangeSet,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsPeriodicWindowsRangesArgs {
+        ops,
+        win,
+        slot,
+        min,
+        max,
+        cuts,
+        ncut,
+        out,
+        ok_out,
+        err,
+    }: SiftRsPeriodicWindowsRangesArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (h, rs) = (&*ops, &mut *out);
@@ -215,17 +243,17 @@ pub unsafe fn sift_rs_periodic_windows_ranges(
             nwin += 1;
             ok = nwin <= PERIODIC_MAX_WINDOWS && i64::from(rs.nranges) < PERIODIC_MAX_WINDOWS;
             if ok {
-                crate::try_status!(window_range(
-                    h,
+                crate::try_status!(window_range(WindowRangeArgs {
+                    ops: h,
                     slot,
                     ws,
-                    next - 1,
+                    we: next - 1,
                     min,
                     max,
-                    rs,
-                    &mut covered,
+                    out: rs,
+                    covered: &mut covered,
                     err
-                ));
+                }));
             }
             ws = next;
             (h.reset_calls)(h.ctx);

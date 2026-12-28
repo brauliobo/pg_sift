@@ -6,32 +6,72 @@ pub unsafe fn sift_rs_col_check_access(
 ) -> SiftStatus {
     unsafe { check_access_try(heap, flags, err) }
 }
-pub unsafe fn sift_rs_col_open_table(
-    rel: *mut sift_abi::HostRel,
-    schema: *const SiftColSchema,
-    dir: *mut c_void,
-    layouts: *const *const SiftColSchema,
-    vis: *const SiftColVisibilityC,
-    heap_sbs: u32,
-    mcxt: *mut HostMemCtx,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { open_table_pg_try(rel, schema, dir, layouts, vis, heap_sbs, mcxt, out, err) }
+#[derive(Debug)]
+pub struct SiftRsColOpenTableArgs<'a0> {
+    pub rel: *mut sift_abi::HostRel,
+    pub schema: *const SiftColSchema,
+    pub dir: *mut c_void,
+    pub layouts: *const *const SiftColSchema,
+    pub vis: *const SiftColVisibilityC,
+    pub heap_sbs: u32,
+    pub mcxt: *mut HostMemCtx,
+    pub out: *mut *mut c_void,
+    pub err: &'a0 mut SiftErrBuf,
 }
-pub unsafe fn sift_rs_col_open(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    snapshot: *mut sift_abi::HostSnap,
-    mcxt: *mut HostMemCtx,
-    flags: u32,
-    view: *const c_void,
-    keys: *const SiftKeyRangeC,
-    out: *mut *mut sift_abi::HostColSource,
-    err: *mut SiftErrBuf,
+pub unsafe fn sift_rs_col_open_table(
+    SiftRsColOpenTableArgs {
+        rel,
+        schema,
+        dir,
+        layouts,
+        vis,
+        heap_sbs,
+        mcxt,
+        out,
+        err,
+    }: SiftRsColOpenTableArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        open_pg_try(
+        open_table_pg_try(OpenTablePgTryArgs {
+            rel,
+            schema,
+            dir,
+            layouts,
+            vis,
+            heap_sbs,
+            mcxt,
+            out,
+            err,
+        })
+    }
+}
+#[derive(Debug)]
+pub struct SiftRsColOpenArgs {
+    pub heap: *mut sift_abi::HostRel,
+    pub index: *mut sift_abi::HostRel,
+    pub snapshot: *mut sift_abi::HostSnap,
+    pub mcxt: *mut HostMemCtx,
+    pub flags: u32,
+    pub view: *const c_void,
+    pub keys: *const SiftKeyRangeC,
+    pub out: *mut *mut sift_abi::HostColSource,
+    pub err: *mut SiftErrBuf,
+}
+pub unsafe fn sift_rs_col_open(
+    SiftRsColOpenArgs {
+        heap,
+        index,
+        snapshot,
+        mcxt,
+        flags,
+        view,
+        keys,
+        out,
+        err,
+    }: SiftRsColOpenArgs,
+) -> SiftStatus {
+    unsafe {
+        open_pg_try(OpenPgTryArgs {
             heap,
             index,
             snapshot,
@@ -39,9 +79,9 @@ pub unsafe fn sift_rs_col_open(
             flags,
             view,
             keys,
-            out.cast(),
-            &mut *err,
-        )
+            out: out.cast(),
+            err: &mut *err,
+        })
     }
 }
 pub unsafe extern "C" fn sift_rs_col_close(
@@ -188,7 +228,7 @@ pub unsafe fn sift_col_drop_batches(
         let members = sift_pg_base::guard::opt_slice_mut(mem, nmem.max(0) as usize);
         *src_field_mut::<c_int>(src, CS_OFF_NMEM) =
             sift_pg_base::guard::retain_prefix(members, |m| (sb_lo..sb_hi).contains(&(*m.b).sb))
-                as c_int;
+                as i32;
     }
 }
 pub unsafe fn sift_rs_col_add_batches(
@@ -219,15 +259,28 @@ pub unsafe fn sift_col_set_bound(
         *src_field_mut::<c_int>(src, CS_OFF_BOUND_COL) = col;
     }
 }
+#[derive(Debug)]
+pub struct SiftRsColBeginZonesArgs {
+    pub src: *mut sift_abi::HostColSource,
+    pub preds: *const SiftColPredC,
+    pub npreds: c_int,
+    pub zones: *const SiftColPruneC,
+    pub nzones: c_int,
+    pub sb_lo: u32,
+    pub sb_hi: u32,
+    pub err: *mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_col_begin_zones(
-    src: *mut sift_abi::HostColSource,
-    preds: *const SiftColPredC,
-    npreds: c_int,
-    zones: *const SiftColPruneC,
-    nzones: c_int,
-    sb_lo: u32,
-    sb_hi: u32,
-    err: *mut SiftErrBuf,
+    SiftRsColBeginZonesArgs {
+        src,
+        preds,
+        npreds,
+        zones,
+        nzones,
+        sb_lo,
+        sb_hi,
+        err,
+    }: SiftRsColBeginZonesArgs,
 ) -> SiftStatus {
     unsafe {
         let src = src.cast::<crate::abi::src::SiftColSourceC>();
@@ -263,9 +316,17 @@ pub unsafe fn sift_rs_col_begin_zones(
             for i in 0..nseg as usize {
                 let c = segs.add(i);
                 check_status(crate::guard::run_ffi(err, || {
-                    sift_rs_scan_prune_segment(
-                        src, &mut *c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached,
-                    )
+                    sift_rs_scan_prune_segment(SiftRsScanPruneSegmentArgs {
+                        src,
+                        c: &mut *c,
+                        preds,
+                        npreds,
+                        zones,
+                        nzones,
+                        sb_lo,
+                        sb_hi,
+                        cached,
+                    })
                 }))?;
                 (*c).src = src;
                 if !ahead_kept.is_null() {
@@ -301,7 +362,7 @@ pub unsafe fn sift_rs_col_begin_zones(
                 },
             );
             *src_field_mut::<*mut *mut ColMemC>(src, CS_OFF_ORDER) = order;
-            *src_field_mut::<c_int>(src, CS_OFF_NORDER) = norder as c_int;
+            *src_field_mut::<c_int>(src, CS_OFF_NORDER) = norder as i32;
             *src_field_mut::<c_int>(src, CS_OFF_OCUR) = 0;
             Ok(())
         })();

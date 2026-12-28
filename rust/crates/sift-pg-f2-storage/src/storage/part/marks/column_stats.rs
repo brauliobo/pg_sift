@@ -319,11 +319,11 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
                     continue;
                 }
                 let dr = &*d;
-                let ndv = sift_f2d_col_stats_ndv(b, c as c_int);
+                let ndv = sift_f2d_col_stats_ndv(b, c as i32);
                 for i in 0..(dr.n as usize) {
                     sift_f2d_ndv_add_bytes(ndv, (*dr.p.add(i)).cast::<u8>(), *dr.len.add(i));
                 }
-                sift_f2d_col_stats_set_ndv_exact(b, c as c_int, dr.n);
+                sift_f2d_col_stats_set_ndv_exact(b, c as i32, dr.n);
             }
         }
         crate::f2::storage::meta::stats::sift_col_stats_finish(b.cast(), ng, len)

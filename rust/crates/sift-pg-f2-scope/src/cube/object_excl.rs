@@ -1,11 +1,12 @@
 use crate::f2::cube::abi::{
-    SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DUAL_EXCL, SiftMeasMaskC,
-    SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeExclFooterC, SiftScopeExclKeyC,
-    SiftScopeExclMonthCellC, SiftScopeNeedMaskC, SiftScopeYearCellC, sift_f2a_bytes_read,
-    sift_f2a_dayblocks_range_read, sift_f2a_meta_excl_info, sift_f2a_scope_excl_cube_mask,
-    sift_f2a_scope_excl_year_cube_mask, sift_f2a_scope_root_ordinal, sift_f2a_section_len,
-    sift_f2a_v3_excl_cube, sift_f2a_v3_excl_dayrange_cube, sift_f2a_v3_excl_days_cubes,
-    sift_f2a_v3_excl_months, sift_f2a_v3_excl_year_cube, sift_f2a_v3_key_is_part_local,
+    SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DUAL_EXCL,
+    SiftF2aV3ExclDaysCubesArgs, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC,
+    SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeNeedMaskC,
+    SiftScopeYearCellC, sift_f2a_bytes_read, sift_f2a_dayblocks_range_read,
+    sift_f2a_meta_excl_info, sift_f2a_scope_excl_cube_mask, sift_f2a_scope_excl_year_cube_mask,
+    sift_f2a_scope_root_ordinal, sift_f2a_section_len, sift_f2a_v3_excl_cube,
+    sift_f2a_v3_excl_dayrange_cube, sift_f2a_v3_excl_days_cubes, sift_f2a_v3_excl_months,
+    sift_f2a_v3_excl_year_cube, sift_f2a_v3_key_is_part_local,
 };
 use crate::f2::cube::cubewire::scube_read_ext_inner;
 use crate::f2::cube::palloc;
@@ -340,17 +341,19 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
         let mut any = false;
         let mut ok = false;
         let st = sift_f2a_dayblocks_range_read(
-            excl_sec,
-            ft.dayblocks_off,
-            ft.ndayblocks,
-            key_ord,
-            lo_day,
-            hi_day,
-            out,
-            &mut any,
-            false,
-            &mut ok,
-            err,
+            crate::cube::object::query::SiftRsF2aScopeDayblocksRangeReadArgs {
+                sec: excl_sec,
+                entries_off: ft.dayblocks_off,
+                cnt: ft.ndayblocks,
+                key_ord,
+                lo_day,
+                hi_day,
+                out,
+                any: &mut any,
+                per_day: false,
+                ok_out: &mut ok,
+                err,
+            },
         );
         if st.is_ok() {
             *ok_out = ok && any;
@@ -358,21 +361,43 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
         st
     }
 }
+#[derive(Debug)]
+pub struct SiftRsF2aScopeExclDaysCubesStoredArgs<'a0, 'a1> {
+    pub m: *const crate::cube::abi::SiftScopeMetaC,
+    pub key_ord: u32,
+    pub lo_day: i32,
+    pub hi_day: i32,
+    pub day: *mut SiftScopeCubeAccC,
+    pub has: *mut bool,
+    pub ok_out: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    key_ord: u32,
-    lo_day: i32,
-    hi_day: i32,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
+    SiftRsF2aScopeExclDaysCubesStoredArgs {
+        m,
+        key_ord,
+        lo_day,
+        hi_day,
+        day,
+        has,
+        ok_out,
+        err,
+    }: SiftRsF2aScopeExclDaysCubesStoredArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut is_pl = false;
         crate::try_status!(sift_f2a_v3_key_is_part_local(m, key_ord, &mut is_pl, err));
         if is_pl {
-            return sift_f2a_v3_excl_days_cubes(m, key_ord, lo_day, hi_day, day, has, ok_out, err);
+            return sift_f2a_v3_excl_days_cubes(SiftF2aV3ExclDaysCubesArgs {
+                meta: m,
+                key_ord,
+                lo_day,
+                hi_day,
+                day,
+                has,
+                ok_out,
+                err,
+            });
         }
         let mut excl_sec = ptr::null();
         let mut flags = 0u32;
@@ -402,17 +427,19 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
             return SiftStatus::Ok;
         }
         sift_f2a_dayblocks_range_read(
-            excl_sec,
-            ft.dayblocks_off,
-            ft.ndayblocks,
-            key_ord,
-            lo_day,
-            hi_day,
-            day,
-            has,
-            true,
-            ok_out,
-            err,
+            crate::cube::object::query::SiftRsF2aScopeDayblocksRangeReadArgs {
+                sec: excl_sec,
+                entries_off: ft.dayblocks_off,
+                cnt: ft.ndayblocks,
+                key_ord,
+                lo_day,
+                hi_day,
+                out: day,
+                any: has,
+                per_day: true,
+                ok_out,
+                err,
+            },
         )
     }
 }

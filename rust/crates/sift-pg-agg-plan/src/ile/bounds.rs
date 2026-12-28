@@ -15,7 +15,7 @@ use crate::ile::pg::{
 };
 use crate::ile_pg_entry;
 use crate::plan::join::pg::u64_p;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::PgNode;
@@ -69,7 +69,7 @@ pub fn const_iso_date_impl(n: *const c_void) -> Result<Option<(bool, i32)>, Sift
     }
     let tw = native::literal_raw(n as *mut _, 7, 0)?;
     let mut out = 0i32;
-    let ok = unsafe { sift_rs_parse_iso_date(u64_ptr(tw[0]), tw[1] as c_int, &mut out) };
+    let ok = unsafe { sift_rs_parse_iso_date(u64_ptr(tw[0]), tw[1] as i32, &mut out) };
     Ok(ok.then_some((false, out)))
 }
 fn same_date_var(n: *mut PgNode, v: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
@@ -409,8 +409,19 @@ impl BoundsHost for IleBoundsHost {
     }
     fn int_op_range(&self, op: i32, a: IRange, b: IRange, same_nv: bool) -> Option<IRange> {
         let (mut lo, mut hi) = (0i64, 0i64);
-        unsafe { sift_rs_int_op_range(op, a.lo, a.hi, b.lo, b.hi, same_nv, &mut lo, &mut hi) }
-            .then_some(IRange { lo, hi })
+        unsafe {
+            sift_rs_int_op_range(sift_pg_agg_exec::scan::bounds::SiftRsIntOpRangeArgs {
+                op,
+                a_lo: a.lo,
+                a_hi: a.hi,
+                b_lo: b.lo,
+                b_hi: b.hi,
+                same_nonvolatile: same_nv,
+                lo_out: &mut lo,
+                hi_out: &mut hi,
+            })
+        }
+        .then_some(IRange { lo, hi })
     }
     fn int_type_range(&self, oid: u32) -> Option<IRange> {
         let (mut lo, mut hi) = (0i64, 0i64);
@@ -431,7 +442,17 @@ impl BoundsHost for IleBoundsHost {
         dlo: &mut i32,
         dhi: &mut i32,
     ) {
-        sift_rs_date_apply_strat(strat, blo, bhi, nb, ne, no_lo_inf, no_hi_inf, dlo, dhi);
+        sift_rs_date_apply_strat(sift_pg_agg_exec::scan::bounds::SiftRsDateApplyStratArgs {
+            strat,
+            blo,
+            bhi,
+            has_nb: nb,
+            has_ne: ne,
+            no_lo_inf,
+            no_hi_inf,
+            dlo,
+            dhi,
+        });
     }
     fn ts_apply_strat(
         &self,

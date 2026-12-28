@@ -4,16 +4,17 @@ use crate::f2::cube::abi::{
     SIFT_RING_KIND_ORDINAL, SIFT_RING_KIND_TIMESTAMP, SIFT_SCOPE_PURE_GRANULE,
     SIFT_SCOPE_RING_NONNULL_PCT, SIFT_SCOPE_TOPK_CAP, SIFT_SCOPE_TOPK_RINGS_CAP,
     SIFT_SMETA_MULTI_TOPK, SIFT_SMETA_TOPK_WIDE, SIFT_TSTRIDE_ROWS, SiftArrivalRangeC,
-    SiftMonthMapAccC, SiftMonthMapEntryC, SiftScopeGranRefC, SiftScopeL1NodeC,
-    SiftScopeL2ExtraTopKC, SiftScopeL2RootC, SiftScopeMetaHeaderC, SiftScopeMonthBucketC,
-    SiftScopeMonthCellC, SiftScopeMonthMapHeaderC, SiftScopeNewestC, SiftScopeRingCandC,
-    SiftScopeSectionC, SiftScopeSpanC, SiftScopeTopKDescC, SiftScopeTopKEntryC,
-    SiftScopeTopKEntryWideC, SiftTimeStrideC, SiftTopKHeapC, sift_f2a_bytes_read,
-    sift_f2a_ent_live, sift_f2a_ent_meta_excl_covered, sift_f2a_ent_ring_zone,
-    sift_f2a_ent_scan_ring, sift_f2a_ent_scan_stride, sift_f2a_ent_strides,
-    sift_f2a_l2_month_dir_off, sift_f2a_meta_topk_full, sift_f2a_monthmap_offset,
-    sift_f2a_ring_offset, sift_f2a_scope_key_refs, sift_f2a_scope_node_at,
-    sift_f2a_scope_root_ordinal, sift_f2a_spec_rings_info, sift_f2a_spec_rings_set,
+    SiftF2aEntScanRingArgs, SiftF2aEntScanStrideArgs, SiftF2aMetaTopkFullArgs, SiftMonthMapAccC,
+    SiftMonthMapEntryC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2ExtraTopKC,
+    SiftScopeL2RootC, SiftScopeMetaHeaderC, SiftScopeMonthBucketC, SiftScopeMonthCellC,
+    SiftScopeMonthMapHeaderC, SiftScopeNewestC, SiftScopeRingCandC, SiftScopeSectionC,
+    SiftScopeSpanC, SiftScopeTopKDescC, SiftScopeTopKEntryC, SiftScopeTopKEntryWideC,
+    SiftTimeStrideC, SiftTopKHeapC, sift_f2a_bytes_read, sift_f2a_ent_live,
+    sift_f2a_ent_meta_excl_covered, sift_f2a_ent_ring_zone, sift_f2a_ent_scan_ring,
+    sift_f2a_ent_scan_stride, sift_f2a_ent_strides, sift_f2a_l2_month_dir_off,
+    sift_f2a_meta_topk_full, sift_f2a_monthmap_offset, sift_f2a_ring_offset,
+    sift_f2a_scope_key_refs, sift_f2a_scope_node_at, sift_f2a_scope_root_ordinal,
+    sift_f2a_spec_rings_info, sift_f2a_spec_rings_set,
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dayblock::{sift_scope_month_end, sift_scope_month_start};
@@ -31,6 +32,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 pub(crate) mod monthmap;
 pub(crate) mod rings;
 pub use monthmap::{
@@ -39,7 +41,8 @@ pub use monthmap::{
     sift_rs_f2a_scope_monthmap_nmonths,
 };
 pub(crate) use rings::{
-    sift_rs_f2a_scope_latest, sift_rs_f2a_scope_latest_ring, sift_rs_f2a_scope_monthmap_granules,
+    SiftRsF2aScopeLatestArgs, SiftRsF2aScopeLatestRingArgs, sift_rs_f2a_scope_latest,
+    sift_rs_f2a_scope_latest_ring, sift_rs_f2a_scope_monthmap_granules,
     sift_rs_f2a_scope_ring_ties, sift_scope_rings_pick,
 };
 const MMAP_SORTED_MAX: u32 = 16;
@@ -79,7 +82,6 @@ pub(crate) unsafe fn sift_topk_read(
 ) {
     unsafe {
         let mut prev_time = 0i64;
-        #[allow(clippy::needless_range_loop)]
         for i in 0..n {
             let mut entry = if wide {
                 let mut e = SiftScopeTopKEntryWideC::default();
@@ -217,8 +219,9 @@ pub(super) struct MetaTopkInfo {
     pub(super) monthmap_sec: *const SiftScopeSectionC,
     pub(super) l2_sec: *const SiftScopeSectionC,
 }
+sift_pg_base::from_zeros!(MetaTopkInfo);
 pub(super) unsafe fn meta_topk_info(m: *const crate::cube::abi::SiftScopeMetaC) -> MetaTopkInfo {
-    let mut info: MetaTopkInfo = unsafe { core::mem::zeroed() };
+    let mut info: MetaTopkInfo = FromZeros::new_zeroed();
     let MetaTopkInfo {
         hdr_flags,
         ntopk_rings,
@@ -229,16 +232,16 @@ pub(super) unsafe fn meta_topk_info(m: *const crate::cube::abi::SiftScopeMetaC) 
         l2_sec,
     } = &mut info;
     unsafe {
-        sift_f2a_meta_topk_full(
-            m,
-            &mut *hdr_flags,
-            &mut *ntopk_rings,
-            &mut *topk_packed,
-            &mut *reserved0,
-            &mut *topk_sec,
-            &mut *monthmap_sec,
-            &mut *l2_sec,
-        );
+        sift_f2a_meta_topk_full(SiftF2aMetaTopkFullArgs {
+            meta: m,
+            hdr_flags: &mut *hdr_flags,
+            ntopk_rings: &mut *ntopk_rings,
+            topk_packed: &mut *topk_packed,
+            reserved0: &mut *reserved0,
+            topk_sec: &mut *topk_sec,
+            monthmap_sec: &mut *monthmap_sec,
+            l2_sec: &mut *l2_sec,
+        });
     }
     info
 }
@@ -331,28 +334,40 @@ impl<'a> IdixTable<'a> {
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
         unsafe {
-            idix_after_insert(
-                *self.unsorted,
-                self.ht,
-                self.ht_cap,
-                self.entries,
-                self.stride,
-                new_n,
+            idix_after_insert(IdixAfterInsertArgs {
+                unsorted: *self.unsorted,
+                ht: self.ht,
+                ht_cap: self.ht_cap,
+                entries: self.entries,
+                stride: self.stride,
+                n: new_n,
                 lo,
                 err,
-            )
+            })
         }
     }
 }
-unsafe fn idix_after_insert(
+struct IdixAfterInsertArgs<'a0, 'a1> {
     unsorted: bool,
-    ht: &mut *mut u32,
-    ht_cap: &mut u32,
+    ht: &'a0 mut *mut u32,
+    ht_cap: &'a1 mut u32,
     entries: *const c_void,
     stride: usize,
     n: u32,
     lo: u32,
     err: *mut SiftErrBuf,
+}
+unsafe fn idix_after_insert(
+    IdixAfterInsertArgs {
+        unsorted,
+        ht,
+        ht_cap,
+        entries,
+        stride,
+        n,
+        lo,
+        err,
+    }: IdixAfterInsertArgs<'_, '_>,
 ) -> SiftStatus {
     if unsorted && n * 2 > *ht_cap {
         return unsafe { sift_rs_f2a_idix_rebuild(ht, ht_cap, entries, stride, n, err) };
@@ -529,16 +544,16 @@ pub unsafe fn sift_rs_f2a_mmap_add(
                 pad: 0,
                 ord: ptr::null_mut(),
             };
-            crate::try_status!(idix_after_insert(
-                ar.unsorted,
-                &mut ar.ht,
-                &mut ar.ht_cap,
-                ar.e.cast::<c_void>(),
-                size_of::<SiftMonthMapEntryC>(),
-                ar.n,
+            crate::try_status!(idix_after_insert(IdixAfterInsertArgs {
+                unsorted: ar.unsorted,
+                ht: &mut ar.ht,
+                ht_cap: &mut ar.ht_cap,
+                entries: ar.e.cast::<c_void>(),
+                stride: size_of::<SiftMonthMapEntryC>(),
+                n: ar.n,
                 lo,
-                err,
-            ));
+                err
+            }));
         }
         ar.last = lo;
         let e = &mut *ar.e.add(lo as usize);

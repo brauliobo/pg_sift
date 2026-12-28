@@ -1,10 +1,11 @@
 pub mod schema;
 pub(crate) use self::schema::{
-    part_add_tstride_section_impl, part_encode_schema_impl, sift_r3_granule_summarize,
-    sift_r3_part_encode_schema, sift_r3_row_elems_fit,
+    PartEncodeSchemaImplArgs, SiftR3GranuleSummarizeArgs, part_add_tstride_section_impl,
+    part_encode_schema_impl, sift_r3_granule_summarize, sift_r3_part_encode_schema,
+    sift_r3_row_elems_fit,
 };
 pub use self::schema::{
-    sift_exc_classify_col, sift_granule_xid_bounds, sift_part_add_section,
+    SiftR3PartWriteRowsArgs, sift_exc_classify_col, sift_granule_xid_bounds, sift_part_add_section,
     sift_part_compressible_bytes, sift_r3_part_add_tstride_section, sift_r3_part_write_rows,
     sift_r3_rows_granule_len,
 };
@@ -142,7 +143,7 @@ fn slice_len(gcols: *const CColIn, c: usize, cnt: c_int) -> c_int {
         let col = &*gcols.add(c);
         if col.group1 > 0 {
             let eoff = (*gcols.add(col.group1 as usize - 1)).eoff;
-            (*eoff.add(cnt as usize) - *eoff) as c_int
+            (*eoff.add(cnt as usize) - *eoff) as i32
         } else {
             cnt
         }
@@ -155,7 +156,7 @@ fn column_values(rows: &CRows, c: usize) -> c_int {
         let col = &*cols.add(c);
         if col.group1 > 0 {
             let eoff = (*cols.add(col.group1 as usize - 1)).eoff;
-            *eoff.add(rows.nrows as usize) as c_int
+            *eoff.add(rows.nrows as usize) as i32
         } else {
             rows.nrows
         }
@@ -182,7 +183,7 @@ pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, 
             let ngends = rows.ngranule_ends as usize;
             for &ge in sift_pg_base::guard::opt_slice(gends, ngends) {
                 if ge > from as u32 {
-                    cap = cap.min(ge as c_int);
+                    cap = cap.min(ge as i32);
                     break;
                 }
             }
@@ -249,7 +250,7 @@ fn part_dict_encs(rows: &CRows) -> Result<*mut *mut c_void, SiftError> {
                 sift_r3_gpw_dict_enc_adopt_try(
                     cols.add(c),
                     column_values(rows, c),
-                    adopted_str_dict(adopt, c as c_int),
+                    adopted_str_dict(adopt, c as i32),
                     &mut d,
                 )?;
             }
@@ -332,7 +333,7 @@ fn put_dicts(
         let mut k = 0usize;
         for c in 0..nc {
             if !dicts.is_null() && !(*dicts.add(c)).is_null() {
-                let e = part_put_str_dict_impl(sec, c as c_int, *dicts.add(c), &pol)?;
+                let e = part_put_str_dict_impl(sec, c as i32, *dicts.add(c), &pol)?;
                 *ent.add(k) = e;
                 k += 1;
             } else if !(*(*pc).raw.add(c)).is_null() {
@@ -396,26 +397,47 @@ fn single_xact(xmin: *const u32, cmin: *const u32, cnt: c_int) -> bool {
         true
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct GranuleSummarizeImplArgs {
+    pub(crate) g: u32,
+    pub(crate) cnt: c_int,
+    pub(crate) nc: c_int,
+    pub(crate) gi: *const CGranuleIn,
+    pub(crate) gcols: *const CColIn,
+    pub(crate) rec: *const c_char,
+    pub(crate) gd: *mut CGranuleDesc,
+    pub(crate) tix: *mut CTidIndexEntry,
+    pub(crate) tid_end: *mut u32,
+    pub(crate) zones_out: *mut CZone,
+    pub(crate) zone_stride: usize,
+    pub(crate) range_types: *const u32,
+    pub(crate) time_col: c_int,
+    pub(crate) tstride_off: *mut u32,
+    pub(crate) xmin: *const u32,
+    pub(crate) cmin: *const u32,
+    pub(crate) dicts: *const *const c_void,
+    pub(crate) st: *mut CGranuleSummaryState,
+}
 pub(crate) fn granule_summarize_impl(
-    g: u32,
-    cnt: c_int,
-    nc: c_int,
-    gi: *const CGranuleIn,
-    gcols: *const CColIn,
-    rec: *const c_char,
-    gd: *mut CGranuleDesc,
-    tix: *mut CTidIndexEntry,
-    tid_end: *mut u32,
-    zones_out: *mut CZone,
-    zone_stride: usize,
-    range_types: *const u32,
-    time_col: c_int,
-    tstride_off: *mut u32,
-    xmin: *const u32,
-    cmin: *const u32,
-    dicts: *const *const c_void,
-    st: *mut CGranuleSummaryState,
+    GranuleSummarizeImplArgs {
+        g,
+        cnt,
+        nc,
+        gi,
+        gcols,
+        rec,
+        gd,
+        tix,
+        tid_end,
+        zones_out,
+        zone_stride,
+        range_types,
+        time_col,
+        tstride_off,
+        xmin,
+        cmin,
+        dicts,
+        st,
+    }: GranuleSummarizeImplArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let (gi_ref, st_ref) = (&*gi, &mut *st);
@@ -484,7 +506,7 @@ pub(crate) fn granule_summarize_impl(
                 };
                 let rc = sift_r3_gpw_col_stats_granule_try(
                     st_ref.col_stats,
-                    c as c_int,
+                    c as i32,
                     col,
                     nv,
                     z.nnull,

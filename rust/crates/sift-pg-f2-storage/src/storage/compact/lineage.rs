@@ -36,6 +36,7 @@ pub struct CSiftCompactLineageView {
     pub legacy_join: bool,
     pub _pad: [u8; 7],
 }
+sift_pg_base::from_zeros!(CSiftCompactLineageView);
 const _: () = assert!(size_of::<CSiftCompactLineageView>() == 120);
 /// C-ABI mirror of `SiftTransformPart` (`src/col/f2/journal.h`, 48 bytes).
 #[repr(C)]

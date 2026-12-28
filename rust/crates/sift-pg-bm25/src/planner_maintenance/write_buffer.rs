@@ -179,7 +179,7 @@ pub(super) fn lock_tail(
                 index,
                 generation,
                 entry.cast(),
-                SIFT_LANES as c_int,
+                SIFT_LANES as i32,
                 &mut lane,
             )),
             lane: i64::from(lane),
@@ -192,17 +192,31 @@ pub(super) struct LinkLane {
     pub crossed: bool,
     pub buffer: i64,
 }
+pub(super) struct LinkLaneArgs {
+    pub(super) index: *mut HostRel,
+    pub(super) arg: *mut c_void,
+    pub(super) generation: u64,
+    pub(super) header: u64,
+    pub(super) size: u64,
+    pub(super) block: u64,
+    pub(super) lane: i64,
+    pub(super) buffer: i64,
+    pub(super) staged: bool,
+    pub(super) crossed: bool,
+}
 pub(super) fn link_lane(
-    index: *mut HostRel,
-    arg: *mut c_void,
-    generation: u64,
-    header: u64,
-    size: u64,
-    block: u64,
-    lane: i64,
-    buffer: i64,
-    staged: bool,
-    mut crossed: bool,
+    LinkLaneArgs {
+        index,
+        arg,
+        generation,
+        header,
+        size,
+        block,
+        lane,
+        buffer,
+        staged,
+        mut crossed,
+    }: LinkLaneArgs,
 ) -> Result<LinkLane, SiftError> {
     pg_try(|| unsafe {
         LinkLane {
@@ -210,7 +224,7 @@ pub(super) fn link_lane(
                 index,
                 generation,
                 header as u32,
-                lane as c_int,
+                lane as i32,
                 buffer as i32,
                 size as usize,
                 block as u32,
@@ -278,7 +292,7 @@ pub(super) fn prepare_insert(
     pg_try(|| unsafe {
         // SAFETY: executes BM25 aminsert preparation inside `SIFT_HOST_TRY` with zero `Drop` locals.
         {
-            let cu = check as c_int;
+            let cu = check as i32;
             let info = host::insert_info(index, ii);
             let amcache = info.cache;
             let ii_cxt = info.context;
@@ -424,7 +438,7 @@ pub(super) fn finish_insert(
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         sift_analyzer_reset(analyzer.cast());
-        if keyed && (unique as c_int) != UNIQUE_CHECK_NO {
+        if keyed && (unique as i32) != UNIQUE_CHECK_NO {
             sift_bm25_unique_release(index, key);
         }
     })

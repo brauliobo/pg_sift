@@ -29,7 +29,6 @@ fn encode_tid_key(k: u64) -> i64 {
     ((blk << 16) | off) as i64
 }
 /* ---- CLUSTER / VACUUM FULL rewrite copy ---- */
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
     old_table: *mut c_void,
     new_table: *mut c_void,

@@ -40,17 +40,17 @@ pub(crate) fn dir_pin_rs(
     let mut _p = ptr::null_mut();
     let mut cond = false;
     let st = {
-        read_buf_op(
-            index,
-            SIFT_DIRECTORY_BLKNO,
-            3,
-            INVALID_BUFFER,
-            0,
-            &mut b,
-            &mut _p,
-            &mut cond,
+        read_buf_op(ReadBufOpArgs {
+            rel: index,
+            blk: SIFT_DIRECTORY_BLKNO,
+            read_kind: 3,
+            old_buf: INVALID_BUFFER,
+            lock_mode: 0,
+            buf_out: &mut b,
+            page_out: &mut _p,
+            cond_ok: &mut cond,
             err,
-        )
+        })
     };
     if st == SiftStatus::Ok {
         *out = b;
@@ -63,17 +63,17 @@ pub unsafe extern "C" fn sift_dir_pin(index: *mut sift_abi::HostRel) -> i32 {
     let mut cond = false;
     unsafe {
         pg_rs_call(index, |eb| {
-            read_buf_op(
-                index,
-                SIFT_DIRECTORY_BLKNO,
-                3,
-                INVALID_BUFFER,
-                0,
-                &mut b,
-                &mut _p,
-                &mut cond,
-                eb,
-            )
+            read_buf_op(ReadBufOpArgs {
+                rel: index,
+                blk: SIFT_DIRECTORY_BLKNO,
+                read_kind: 3,
+                old_buf: INVALID_BUFFER,
+                lock_mode: 0,
+                buf_out: &mut b,
+                page_out: &mut _p,
+                cond_ok: &mut cond,
+                err: eb,
+            })
         });
     }
     b
@@ -286,7 +286,7 @@ pub(crate) fn f1c_test_sigkill_rs(kind: i32, msg_kind: i32, arg0: i32, _arg1: i3
 }
 #[cfg(feature = "testing")]
 pub(crate) fn libc_kill_self() {
-    unsafe { crate::pg::externs::kill(std::process::id() as c_int, 9) };
+    unsafe { crate::pg::externs::kill(std::process::id() as i32, 9) };
 }
 #[cfg(feature = "testing")]
 pub(crate) fn f1c_test_fault_error(after: bool, updates: i32) {

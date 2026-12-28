@@ -21,6 +21,7 @@ use core::ffi::{c_int, c_void};
 use sift_pg_agg_abi::sys::hybrid_driver::CSiftHybridBatch;
 use sift_pg_agg_plan::plan::hybrid::state::CSiftHybridScan;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 
 use core::ptr;
@@ -43,7 +44,7 @@ fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
 }
 #[inline]
 unsafe fn f2as_leaf_val_rs(cv: &CColView, r: usize) -> SiftColValue {
-    let mut v = SiftColValue::zeroed();
+    let mut v = SiftColValue::zero();
     unsafe {
         v.isnull = *cv.isnull.add(r);
         if !cv.tag.is_null() {
@@ -92,6 +93,11 @@ unsafe fn f2_num_exc_datum_err(
         true
     }
 }
+struct F2IndexDatumErrArgs<'a0> {
+    cx: *mut HostMemCtx,
+    d: *mut usize,
+    err: &'a0 mut SiftErrBuf,
+}
 #[inline]
 unsafe fn f2_index_datum_err(
     def: *const CColDef,
@@ -100,12 +106,10 @@ unsafe fn f2_index_datum_err(
     typbyval: bool,
     head: *const CColView,
     r: c_int,
-    cx: *mut HostMemCtx,
-    d: *mut usize,
-    err: &mut SiftErrBuf,
+    F2IndexDatumErrArgs { cx, d, err }: F2IndexDatumErrArgs<'_>,
 ) -> bool {
     unsafe {
-        let mut vals = [SiftColValue::zeroed(); 8];
+        let mut vals = [SiftColValue::zero(); 8];
         let lanes = sift_col_def_value_lanes_rs(&*def).min(vals.len());
         for (out, col) in vals
             .iter_mut()
@@ -130,7 +134,7 @@ unsafe fn f2_index_datum_err(
         true
     }
 }
-unsafe fn f2_table_datum_err(
+struct F2TableDatumErrArgs<'a0> {
     def: *const CColDef,
     typid: u32,
     typlen: i16,
@@ -139,7 +143,20 @@ unsafe fn f2_table_datum_err(
     r: c_int,
     cx: *mut HostMemCtx,
     d: *mut usize,
-    err: &mut SiftErrBuf,
+    err: &'a0 mut SiftErrBuf,
+}
+unsafe fn f2_table_datum_err(
+    F2TableDatumErrArgs {
+        def,
+        typid,
+        typlen,
+        bare,
+        cv,
+        r,
+        cx,
+        d,
+        err,
+    }: F2TableDatumErrArgs<'_>,
 ) -> bool {
     unsafe {
         let (c, ru) = (&*cv, r as usize);
@@ -199,7 +216,6 @@ unsafe fn f2_table_datum_err(
     }
 }
 #[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_index_datum(
     def: *const CColDef,
     typid: u32,
@@ -213,13 +229,20 @@ pub unsafe extern "C" fn sift_f2_index_datum(
     let mut ok = false;
     unsafe {
         pg_global::call(|eb| {
-            ok = f2_index_datum_err(def, typid, typlen, typbyval, head, r, cx, d, eb);
+            ok = f2_index_datum_err(
+                def,
+                typid,
+                typlen,
+                typbyval,
+                head,
+                r,
+                F2IndexDatumErrArgs { cx, d, err: eb },
+            );
             crate::common::err_status(eb)
         });
     }
     ok
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_table_datum(
     def: *const CColDef,
     typid: u32,
@@ -233,31 +256,73 @@ pub unsafe extern "C" fn sift_f2_table_datum(
     let mut ok = false;
     unsafe {
         pg_global::call(|eb| {
-            ok = f2_table_datum_err(def, typid, typlen, bare, cv, r, cx, d, eb);
+            ok = f2_table_datum_err(F2TableDatumErrArgs {
+                def,
+                typid,
+                typlen,
+                bare,
+                cv,
+                r,
+                cx,
+                d,
+                err: eb,
+            });
             crate::common::err_status(eb)
         });
     }
     ok
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct SiftF2asPgDatumOneArgs<'a0> {
+    pub kind: c_int,
+    pub def: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef,
+    pub typid: u32,
+    pub typlen: i16,
+    pub flag: bool,
+    pub cv: *const CColView,
+    pub r: c_int,
+    pub cx: *mut HostMemCtx,
+    pub d: *mut usize,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_f2as_pg_datum_one(
-    kind: c_int,
-    def: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef,
-    typid: u32,
-    typlen: i16,
-    flag: bool,
-    cv: *const CColView,
-    r: c_int,
-    cx: *mut HostMemCtx,
-    d: *mut usize,
-    err: &mut SiftErrBuf,
+    SiftF2asPgDatumOneArgs {
+        kind,
+        def,
+        typid,
+        typlen,
+        flag,
+        cv,
+        r,
+        cx,
+        d,
+        err,
+    }: SiftF2asPgDatumOneArgs<'_>,
 ) -> bool {
     unsafe {
         if kind == 0 {
-            return f2_index_datum_err(def.cast(), typid, typlen, flag, cv, r, cx, d, err);
+            return f2_index_datum_err(
+                def.cast(),
+                typid,
+                typlen,
+                flag,
+                cv,
+                r,
+                F2IndexDatumErrArgs { cx, d, err },
+            );
         }
         if kind == 1 {
-            return f2_table_datum_err(def.cast(), typid, typlen, flag, cv, r, cx, d, err);
+            return f2_table_datum_err(F2TableDatumErrArgs {
+                def: def.cast(),
+                typid,
+                typlen,
+                bare: flag,
+                cv,
+                r,
+                cx,
+                d,
+                err,
+            });
         }
         let (c, ru) = (&*cv, r as usize);
         if !(*c.isnull.add(ru)) {
@@ -303,7 +368,7 @@ struct F2AsHybridArg {
 pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, b_p: *mut c_void) {
     unsafe {
         let (a, b) = (&mut *arg.cast::<F2AsHybridArg>(), &*b_p.cast::<CF2Batch>());
-        let mut hb: CSiftHybridBatch = core::mem::zeroed();
+        let mut hb: CSiftHybridBatch = FromZeros::new_zeroed();
         hb.tid = b.tid;
         hb.live = b.live;
         hb.n = b.n;
@@ -390,7 +455,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
             }
             let possible: bool = (*q).possible;
             if possible {
-                let mut opts: CSiftStoreScanOpts = core::mem::zeroed();
+                let mut opts: CSiftStoreScanOpts = FromZeros::new_zeroed();
                 opts.rel = heap;
                 opts.store = store;
                 opts.snap = snap;

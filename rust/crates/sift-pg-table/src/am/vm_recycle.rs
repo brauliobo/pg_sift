@@ -75,7 +75,7 @@ pub unsafe fn sift_rs_vm_recycle_compute_gaps(
     unsafe {
         let (occ_slice, snap_ref) = (occ, snap.as_ref());
         vm_recycle_compute_gaps(limit, occ_slice, snap_ref, |batch| {
-            flush_cb(flush_ctx, batch.as_mut_ptr(), batch.len() as c_int);
+            flush_cb(flush_ctx, batch.as_mut_ptr(), batch.len() as i32);
         });
     }
 }
@@ -206,11 +206,11 @@ pub unsafe fn sift_tbl_vm_recycle_gen(rel: *mut sift_abi::HostRel) -> u64 {
         if vmr_rel_loc_temp(rel, &mut loc) || !vmr_attach(false) {
             return 0;
         }
-        let mut snap = core::mem::MaybeUninit::<CSiftVblkRelPool>::zeroed();
-        if !vmr_lookup_copy(&loc, vm_recycle_hash64(loc), snap.as_mut_ptr()) {
+        let mut snap = CSiftVblkRelPool::default();
+        if !vmr_lookup_copy(&loc, vm_recycle_hash64(loc), &raw mut snap) {
             return 0;
         }
-        snap.assume_init().pop_gen
+        snap.pop_gen
     }
 }
 pub unsafe fn sift_tbl_vm_recycle_drain_runs(rel: *mut sift_abi::HostRel) {
@@ -234,9 +234,9 @@ pub unsafe fn sift_tbl_vm_recycle_resv_floor(rel: *mut sift_abi::HostRel, floor:
         if vmr_rel_loc_temp(rel, &mut loc) || !vmr_attach(false) {
             return;
         }
-        let mut snap = core::mem::MaybeUninit::<CSiftVblkRelPool>::zeroed();
-        if vmr_lookup_copy(&loc, vm_recycle_hash64(loc), snap.as_mut_ptr()) {
-            let s = snap.assume_init();
+        let mut snap = CSiftVblkRelPool::default();
+        if vmr_lookup_copy(&loc, vm_recycle_hash64(loc), &raw mut snap) {
+            let s = snap;
             sift_rs_vm_recycle_resv_floor_snap(&s, floor);
         }
     }
@@ -281,11 +281,11 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
         if limit == 0 || sift_tbl_vm_recycle_gen(rel) != pop_gen_start {
             return;
         }
-        let mut snap = core::mem::MaybeUninit::<CSiftVblkRelPool>::zeroed();
+        let mut snap = CSiftVblkRelPool::default();
         let has_snap =
-            vmr_attach(false) && vmr_lookup_copy(&loc, vm_recycle_hash64(loc), snap.as_mut_ptr());
+            vmr_attach(false) && vmr_lookup_copy(&loc, vm_recycle_hash64(loc), &raw mut snap);
         let snap_val = if has_snap {
-            let s = snap.assume_init();
+            let s = snap;
             if s.nresv > 0 {
                 if s.pop_gen != pop_gen_start {
                     return;
@@ -302,7 +302,7 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
                 return;
             }
             if sift_tbl_vm_active(rel) {
-                sift_tbl_vm_clear_ranges(rel, batch.as_mut_ptr(), batch.len() as c_int);
+                sift_tbl_vm_clear_ranges(rel, batch.as_mut_ptr(), batch.len() as i32);
             }
             if !vmr_attach(true) {
                 return;
@@ -310,7 +310,7 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
             let mut arg = PushBatchArg {
                 pop_gen_start,
                 gaps: batch.as_ptr(),
-                ngaps: batch.len() as c_int,
+                ngaps: batch.len() as i32,
             };
             let _ = vmr_mutate(
                 &loc,

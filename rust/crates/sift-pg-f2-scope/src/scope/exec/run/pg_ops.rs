@@ -104,16 +104,16 @@ pub unsafe fn btree_open(
 ) -> Result<(*mut c_void, u32, bool), SiftStatus> {
     let (mut bctx, mut ktype, mut ok) = (ptr::null_mut(), 0u32, false);
     let st = unsafe {
-        btree_cursor_open(
-            &mut bctx,
-            oid,
-            is_table,
+        btree_cursor_open(crate::scope::leaf::entity_probe::BtreeCursorOpenArgs {
+            ctx_io: &mut bctx,
+            uix_oid: oid,
+            f0: is_table,
             snap,
-            rel.cast(),
-            &mut ktype,
-            &mut ok,
+            p0: rel.cast(),
+            oid_out: &mut ktype,
+            b_out: &mut ok,
             err,
-        )
+        })
     };
     if st != SiftStatus::Ok {
         Err(st)
@@ -293,19 +293,19 @@ pub unsafe fn scope_need(sc: *mut HostScope) -> CSiftScopeNeedMask {
     let mut mask = CSiftScopeNeedMask::default();
     let mut eb = SiftErrBuf::uninit_header();
     unsafe {
-        let _ = f2s_pg_entity_op(
+        let _ = f2s_pg_entity_op(crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
             sc,
-            EntityOp::MeasureMask,
-            0,
-            0,
-            ScopeSpanC::ALL,
-            (&raw mut mask).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            eb.as_mut_ptr(),
-        );
+            op: EntityOp::MeasureMask,
+            a0: 0,
+            a1: 0,
+            span: ScopeSpanC::ALL,
+            p0: (&raw mut mask).cast(),
+            p1: ptr::null_mut(),
+            p2: ptr::null_mut(),
+            u_out: ptr::null_mut(),
+            b_out: ptr::null_mut(),
+            err: eb.as_mut_ptr(),
+        });
     }
     mask
 }
@@ -314,19 +314,19 @@ pub unsafe fn scope_close(sc: *mut HostScope) {
     if !sc.is_null() {
         let mut eb = SiftErrBuf::uninit_header();
         unsafe {
-            let _ = f2s_pg_entity_op(
+            let _ = f2s_pg_entity_op(crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
                 sc,
-                EntityOp::Close,
-                0,
-                0,
-                ScopeSpanC::ALL,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                eb.as_mut_ptr(),
-            );
+                op: EntityOp::Close,
+                a0: 0,
+                a1: 0,
+                span: ScopeSpanC::ALL,
+                p0: ptr::null_mut(),
+                p1: ptr::null_mut(),
+                p2: ptr::null_mut(),
+                u_out: ptr::null_mut(),
+                b_out: ptr::null_mut(),
+                err: eb.as_mut_ptr(),
+            });
         }
     }
 }
@@ -342,19 +342,19 @@ unsafe fn scope_open_entity_op(
 ) -> Result<*mut HostScope, SiftStatus> {
     let mut out_sc = ptr::null_mut::<c_void>();
     let st = unsafe {
-        f2s_pg_entity_op(
-            ptr::null_mut(),
+        f2s_pg_entity_op(crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+            sc: ptr::null_mut(),
             op,
-            flags,
-            nkeys,
+            a0: flags,
+            a1: nkeys,
             span,
-            args.as_mut_ptr().cast(),
-            keys.cast_mut().cast(),
-            (&raw mut out_sc).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
+            p0: args.as_mut_ptr().cast(),
+            p1: keys.cast_mut().cast(),
+            p2: (&raw mut out_sc).cast(),
+            u_out: ptr::null_mut(),
+            b_out: ptr::null_mut(),
             err,
-        )
+        })
     };
     if st != SiftStatus::Ok {
         Err(st)
@@ -362,19 +362,34 @@ unsafe fn scope_open_entity_op(
         Ok(out_sc.cast())
     }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct ScopeOpenPlanArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub sp: *const c_void,
+    pub km: *mut c_void,
+    pub snap: *mut HostSnap,
+    pub span: ScopeSpanC,
+    pub keys: *const i64,
+    pub nkeys: u32,
+    pub measures: SiftMeasMaskC,
+    pub need_dist: bool,
+    pub want_dim_bins: bool,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn scope_open_plan(
-    rel: *mut HostRel,
-    sp: *const c_void,
-    km: *mut c_void,
-    snap: *mut HostSnap,
-    span: ScopeSpanC,
-    keys: *const i64,
-    nkeys: u32,
-    measures: SiftMeasMaskC,
-    need_dist: bool,
-    want_dim_bins: bool,
-    err: &mut SiftErrBuf,
+    ScopeOpenPlanArgs {
+        rel,
+        sp,
+        km,
+        snap,
+        span,
+        keys,
+        nkeys,
+        measures,
+        need_dist,
+        want_dim_bins,
+        err,
+    }: ScopeOpenPlanArgs<'_>,
 ) -> Result<*mut HostScope, SiftStatus> {
     let mut meas = measures;
     let mut args = [
@@ -387,19 +402,34 @@ pub unsafe fn scope_open_plan(
     let flags = i64::from(need_dist) | (i64::from(want_dim_bins) << 1);
     unsafe { scope_open_entity_op(EntityOp::Open, flags, nkeys, span, &mut args, keys, err) }
 }
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub struct ScopeOpenStorageArgs<'a0, 'a1> {
+    pub storage: *const CSiftScopeStorage,
+    pub ord: i32,
+    pub snap: *mut HostSnap,
+    pub excl_col: i32,
+    pub keys: &'a0 i64,
+    pub nkeys: u32,
+    pub measures: SiftMeasMaskC,
+    pub dim_mask: u32,
+    pub need_dist: bool,
+    pub need_bins: bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn scope_open_storage(
-    storage: *const CSiftScopeStorage,
-    ord: i32,
-    snap: *mut HostSnap,
-    excl_col: i32,
-    keys: &i64,
-    nkeys: u32,
-    measures: SiftMeasMaskC,
-    dim_mask: u32,
-    need_dist: bool,
-    need_bins: bool,
-    err: &mut SiftErrBuf,
+    ScopeOpenStorageArgs {
+        storage,
+        ord,
+        snap,
+        excl_col,
+        keys,
+        nkeys,
+        measures,
+        dim_mask,
+        need_dist,
+        need_bins,
+        err,
+    }: ScopeOpenStorageArgs<'_, '_>,
 ) -> Result<*mut HostScope, SiftStatus> {
     let mut meas = measures;
     let mut args = [
@@ -424,15 +454,28 @@ pub unsafe fn scope_open_storage(
         )
     }
 }
+#[derive(Debug)]
+pub struct ScopeOpenSummaryArgs<'a0> {
+    pub rel: *mut HostRel,
+    pub sp: *const c_void,
+    pub km: *mut c_void,
+    pub snap: *mut HostSnap,
+    pub span: ScopeSpanC,
+    pub keys: *const i64,
+    pub nkeys: u32,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn scope_open_summary(
-    rel: *mut HostRel,
-    sp: *const c_void,
-    km: *mut c_void,
-    snap: *mut HostSnap,
-    span: ScopeSpanC,
-    keys: *const i64,
-    nkeys: u32,
-    err: &mut SiftErrBuf,
+    ScopeOpenSummaryArgs {
+        rel,
+        sp,
+        km,
+        snap,
+        span,
+        keys,
+        nkeys,
+        err,
+    }: ScopeOpenSummaryArgs<'_>,
 ) -> Result<*mut HostScope, SiftStatus> {
     unsafe {
         let (info, aggs) = crate::f2::scope::exec::merge::read_scope_agg_items(sp);
@@ -452,7 +495,7 @@ pub unsafe fn scope_open_summary(
         let need_dist = super::abi::spec_has_agg_kind(sp.cast(), true)
             || info.by_member
             || info.has_member_lookup;
-        scope_open_plan(
+        scope_open_plan(ScopeOpenPlanArgs {
             rel,
             sp,
             km,
@@ -460,10 +503,10 @@ pub unsafe fn scope_open_summary(
             span,
             keys,
             nkeys,
-            SiftMeasMaskC::from_wire(measures),
+            measures: SiftMeasMaskC::from_wire(measures),
             need_dist,
             want_dim_bins,
             err,
-        )
+        })
     }
 }

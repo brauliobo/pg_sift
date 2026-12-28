@@ -329,16 +329,29 @@ pub fn build_heap_checks_ops(
     ops
 }
 
+#[derive(Debug)]
+pub struct BuildLookupReadsOpsArgs {
+    pub is_text: bool,
+    pub verbose: bool,
+    pub read: i64,
+    pub loaded: i64,
+    pub index_scans: i64,
+    pub rows_shared: i64,
+    pub first_rows: i64,
+    pub probes: i64,
+}
 /// Emits `Lookup Work` EXPLAIN ops (`explain_lookup_reads`).
 pub fn build_lookup_reads_ops(
-    is_text: bool,
-    verbose: bool,
-    read: i64,
-    loaded: i64,
-    index_scans: i64,
-    rows_shared: i64,
-    first_rows: i64,
-    probes: i64,
+    BuildLookupReadsOpsArgs {
+        is_text,
+        verbose,
+        read,
+        loaded,
+        index_scans,
+        rows_shared,
+        first_rows,
+        probes,
+    }: BuildLookupReadsOpsArgs,
 ) -> Vec<ExplainOp> {
     let mut ops = Vec::with_capacity(if is_text { 1 } else { 6 });
     let items: [(&str, &str, i64, bool, bool); 6] = [

@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use sift_sketches::kll::{
     KLL_WIRE_HDR_LEN, Kll, KllSecInput, dirty_ok, sec_build, sec_check, sec_find,
 };

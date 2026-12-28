@@ -38,13 +38,14 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 pub(crate) use granule::{
-    preagg_bind_part_inner, preagg_granule_visible_inner, preagg_matches_inner,
+    PreaggMatchesInnerArgs, preagg_bind_part_inner, preagg_granule_visible_inner,
+    preagg_matches_inner,
 };
 use host::{
-    has_err, offer_leaf_of, pg_alloc_aligned, pg_alloc_cur, pg_list_len, pg_list_nth,
-    pg_mcxt_create_exact, pg_rel_oid, run_pg_ret, sift_agg_agg_linear, sift_agg_spec_cubeable,
-    sift_agg_star_dim_try, sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_rel_op,
-    sift_stats_rollup_miss,
+    SiftPgPpCallCArgs, has_err, offer_leaf_of, pg_alloc_aligned, pg_alloc_cur, pg_list_len,
+    pg_list_nth, pg_mcxt_create_exact, pg_rel_oid, run_pg_ret, sift_agg_agg_linear,
+    sift_agg_spec_cubeable, sift_agg_star_dim_try, sift_host_current_mcxt, sift_pg_pp_call_c,
+    sift_pg_pp_rel_op, sift_stats_rollup_miss,
 };
 use pred::{compile_qual_inner, sift_agg_preagg_bind_preds};
 use sift_abi::SiftErrBuf;
@@ -163,7 +164,7 @@ pub unsafe fn sift_preagg_note_miss(
                 _pad0: [0; 7],
                 units: 1,
             };
-            m.n = (n + 1) as c_int;
+            m.n = (n + 1) as i32;
         }
     }
 }
@@ -188,8 +189,10 @@ pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
                 ptr::null_mut(),
                 ptr::null_mut(),
                 u64::from(SIFT_STAT_UNITS_NO_ROLLUP),
-                total as u64,
-                &mut eb,
+                SiftPgPpCallCArgs {
+                    u1: total as u64,
+                    err: &mut eb,
+                },
             );
         }
     }
@@ -312,8 +315,7 @@ pub(crate) unsafe fn preagg_begin_inner(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 i as u64,
-                0,
-                err,
+                SiftPgPpCallCArgs { u1: 0, err },
             );
             if !bin.is_null() && !has_err(err) {
                 par.bin_out[i] = pg_alloc_aligned(
@@ -432,8 +434,7 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 u64::from(SIFT_STAT_UNITS_NO_ROLLUP),
-                scanned,
-                err,
+                SiftPgPpCallCArgs { u1: scanned, err },
             );
         });
     }
@@ -503,8 +504,7 @@ pub(crate) unsafe fn bind_cube(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     i as u64,
-                    0,
-                    err,
+                    SiftPgPpCallCArgs { u1: 0, err },
                 );
                 if !bin_p.is_null() {
                     let b = bin_p.cast::<u8>();
@@ -557,7 +557,7 @@ pub(crate) unsafe fn bind_cube(
                         find_cube_dim(&cdr.dim_leaf[..ndims], &cdr.dim_kind[..ndims], leaf, kind);
                     if sd < 0 && xd.mode == SAGG_J_RANGE_SMALL && xd.ftype[k] == DATEOID {
                         if !par.star.is_null() {
-                            let sdim = sift_agg_star_dim_try(par.star, dim as c_int);
+                            let sdim = sift_agg_star_dim_try(par.star, dim as i32);
                             if sdim.is_null() || !sift_agg_preagg_range_month_aligned(sdim) {
                                 return -1;
                             }
@@ -593,7 +593,7 @@ pub(crate) unsafe fn bind_cube(
             let a = &*sr.agg.add(j);
             let out = pbr.agg.add(j);
             let bound = if !elements
-                && sift_agg_preagg_bind_cond_agg(pa.cast(), o, pb.cast(), j as c_int, out.cast())
+                && sift_agg_preagg_bind_cond_agg(pa.cast(), o, pb.cast(), j as i32, out.cast())
             {
                 true
             } else {
@@ -662,7 +662,7 @@ pub(crate) unsafe fn bind_cube(
                 o,
                 &*cd,
                 pb.cast(),
-                j as c_int,
+                j as i32,
                 bound,
                 allow_residual,
             ) {

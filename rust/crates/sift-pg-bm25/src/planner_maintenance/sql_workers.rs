@@ -28,6 +28,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use sift_pg_base::abi::consts::{RELKIND_INDEX, SIFT_FORMAT_MAJOR};
 use sift_pg_base::abi::engine::CSiftMaintInputs;
+use sift_pg_base::zero::FromZeros;
 const ALLOCSET_SMALL_MIN: usize = 0;
 const ALLOCSET_SMALL_INIT: usize = 1024;
 const ALLOCSET_SMALL_MAX: usize = 8192;
@@ -94,7 +95,7 @@ pub(crate) fn rel_name_or(rname: *const c_char, fallback: &'static str) -> &'sta
 fn ereport_bad_rel(rname: *const c_char, suffix: &str) -> Result<(), SiftError> {
     let name_s = rel_name_or(rname, "?");
     let msg = std::ffi::CString::new(format!("\"{name_s}\" {suffix}")).unwrap_or_default();
-    host_status!(bm25a_ereport_try, 6, msg.as_ptr(), ptr::null(), ptr::null())
+    unsafe { host_status!(bm25a_ereport_try, 6, msg.as_ptr(), ptr::null(), ptr::null()) }
 }
 fn worker_open_rs(relid: u32) -> Result<*mut sift_abi::HostRel, SiftError> {
     unsafe {
@@ -359,7 +360,7 @@ pub(super) fn begin_merge(
     need_docs: bool,
 ) -> Result<BeginMerge, SiftError> {
     pg_try(|| unsafe {
-        let (idx, wt, in_segs, n, need_dt) = (index, writer, entries, count as c_int, need_docs);
+        let (idx, wt, in_segs, n, need_dt) = (index, writer, entries, count as i32, need_docs);
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift merge".as_ptr());
         let old = pg_mcxt_switch(cx.cast());
         let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
@@ -422,7 +423,7 @@ pub(super) fn sql_open(
             let fs = if want_free {
                 sift_store_free_stats(idx)
             } else {
-                core::mem::zeroed()
+                FromZeros::new_zeroed()
             };
             let meta = host::metadata(snap);
             let nblks = if want_free {
@@ -509,10 +510,10 @@ pub(super) fn worker_dir_sql(
                 }
             }
             let m = host::worker_history(snap, false);
-            let sqlst = unpack_sql_state(m.code as c_int);
+            let sqlst = unpack_sql_state(m.code as i32);
             let msg_p = m.message.cast::<c_char>();
             let ok_utf8 = !msg_p.is_null()
-                && pg_verifymbstr(msg_p, CStr::from_ptr(msg_p).to_bytes().len() as c_int, true);
+                && pg_verifymbstr(msg_p, CStr::from_ptr(msg_p).to_bytes().len() as i32, true);
             relation_close(idx, ACCESS_SHARE_LOCK);
             result.state = sqlst.cast();
             result.message = if ok_utf8 {

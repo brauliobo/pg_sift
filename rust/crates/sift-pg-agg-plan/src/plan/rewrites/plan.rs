@@ -326,7 +326,6 @@ pub unsafe extern "C" fn sift_rs_pl_rest_ds_has_var(p: *const CAggPlan, e: *cons
 pub unsafe extern "C" fn sift_rs_pl_rest_ds_add_var(p: *mut CAggPlan, e: *mut c_void) {
     unsafe { run_pg((), || add_scan_var(p, e)) };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
     root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,

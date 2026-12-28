@@ -313,6 +313,7 @@ pub struct SiftColZoneTestC {
     pub nvals: c_int,
     pub vals: [i64; 16],
 }
+sift_pg_base::from_zeros!(SiftColZoneTestC);
 pub use sift_pg_col::host::types::{
     SiftColCountersFullC as SiftColCountersC, SiftColCountersFullC, SiftColGroupPredC,
 };

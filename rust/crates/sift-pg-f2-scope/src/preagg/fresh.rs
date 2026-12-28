@@ -5,17 +5,32 @@ use sift_f2_preagg::freshness::{
     PackedDv, PartState, RecordSource, check_packed_dv, record_reusable,
 };
 use sift_f2_preagg::wire::DimKind;
+#[derive(Debug)]
+pub struct SiftRsPreaggRecordReusableArgs<'a0> {
+    pub flags: u32,
+    pub src_dv_gen: u64,
+    pub src_ndead: u32,
+    pub has_dv: bool,
+    pub dv_settled: bool,
+    pub dv_gen: u64,
+    pub ndead: u32,
+    pub patched: bool,
+    pub global: bool,
+    pub out: &'a0 mut bool,
+}
 pub fn sift_rs_preagg_record_reusable(
-    flags: u32,
-    src_dv_gen: u64,
-    src_ndead: u32,
-    has_dv: bool,
-    dv_settled: bool,
-    dv_gen: u64,
-    ndead: u32,
-    patched: bool,
-    global: bool,
-    out: &mut bool,
+    SiftRsPreaggRecordReusableArgs {
+        flags,
+        src_dv_gen,
+        src_ndead,
+        has_dv,
+        dv_settled,
+        dv_gen,
+        ndead,
+        patched,
+        global,
+        out,
+    }: SiftRsPreaggRecordReusableArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     let rec = RecordSource {
         flags,
@@ -33,17 +48,32 @@ pub fn sift_rs_preagg_record_reusable(
     *out = record_reusable(rec, part, global);
     Ok(())
 }
+#[derive(Debug)]
+pub struct SiftRsPreaggPackedDvCheckArgs<'a0> {
+    pub flags: u32,
+    pub src_gen: u64,
+    pub src_dv_gen: u64,
+    pub src_ndead: u32,
+    pub is_slice: bool,
+    pub sec: *const u8,
+    pub len: u64,
+    pub ngranules: u32,
+    pub rows: u64,
+    pub verdict: &'a0 mut c_int,
+}
 pub unsafe fn sift_rs_preagg_packed_dv_check(
-    flags: u32,
-    src_gen: u64,
-    src_dv_gen: u64,
-    src_ndead: u32,
-    is_slice: bool,
-    sec: *const u8,
-    len: u64,
-    ngranules: u32,
-    rows: u64,
-    verdict: &mut c_int,
+    SiftRsPreaggPackedDvCheckArgs {
+        flags,
+        src_gen,
+        src_dv_gen,
+        src_ndead,
+        is_slice,
+        sec,
+        len,
+        ngranules,
+        rows,
+        verdict,
+    }: SiftRsPreaggPackedDvCheckArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     let rec = RecordSource {
         flags,

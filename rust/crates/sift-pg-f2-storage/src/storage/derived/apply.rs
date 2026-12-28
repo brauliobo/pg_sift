@@ -100,16 +100,30 @@ unsafe fn sift_r3_derived_spool_write_try(
         })
     }
 }
+#[derive(Debug)]
+pub struct SiftRsDerivedApplyCarriedDispArgs<'a0> {
+    pub disp: c_int,
+    pub ops: *const c_void,
+    pub previous: *const c_void,
+    pub s: *const c_void,
+    pub old: *const u8,
+    pub by_granule: bool,
+    pub pos: *mut c_int,
+    pub build: *mut c_void,
+    pub pending: &'a0 mut *mut c_void,
+}
 pub unsafe fn sift_rs_derived_apply_carried_disp(
-    disp: c_int,
-    ops: *const c_void,
-    previous: *const c_void,
-    s: *const c_void,
-    old: *const u8,
-    by_granule: bool,
-    pos: *mut c_int,
-    build: *mut c_void,
-    pending: &mut *mut c_void,
+    SiftRsDerivedApplyCarriedDispArgs {
+        disp,
+        ops,
+        previous,
+        s,
+        old,
+        by_granule,
+        pos,
+        build,
+        pending,
+    }: SiftRsDerivedApplyCarriedDispArgs<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sp = *s.cast::<SiftPartDesc>();

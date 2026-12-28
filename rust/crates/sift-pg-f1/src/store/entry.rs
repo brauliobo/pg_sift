@@ -1,10 +1,10 @@
 use crate::dml::store_ks::sift_rs_f1_dirchain_parts;
-use crate::store::dirchain::sift_rs_f1_dirchain_read;
+use crate::store::dirchain::{SiftRsF1DirchainReadArgs, sift_rs_f1_dirchain_read};
 use crate::store::freelist_ops::{
     sift_rs_f1_alloc_blocks, sift_rs_f1_alloc_blocks_below, sift_rs_f1_alloc_page,
     sift_rs_f1_recycle,
 };
-use crate::store::inspect::sift_rs_f1_verify_run;
+use crate::store::inspect::{SiftRsF1VerifyRunArgs, sift_rs_f1_verify_run};
 use crate::store::space_ops::{
     sift_rs_f1_buffer_above_shrink, sift_rs_f1_cut_released, sift_rs_f1_maint_shrink,
     sift_rs_f1_orphan_sweep, sift_rs_f1_report_fallback, sift_rs_f1_shrink_target,
@@ -71,7 +71,16 @@ pub unsafe extern "C" fn sift_dirchain_read(
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0, |n| {
-            sift_rs_f1_dirchain_read(index, root, version, room, ptr::null(), segs, chain, n)
+            sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
+                index,
+                root,
+                version,
+                room,
+                keys: ptr::null(),
+                segs_out: segs,
+                chain_out: chain,
+                n_out: n,
+            })
         })
     }
 }
@@ -198,7 +207,6 @@ pub unsafe extern "C" fn sift_maint_space_rounds(
         })
     };
 }
-#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f1_verify_run(
     ck: *mut c_void,
     index: *mut HostRel,
@@ -213,7 +221,7 @@ pub unsafe extern "C" fn sift_f1_verify_run(
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_rs_f1_verify_run(
+            sift_rs_f1_verify_run(SiftRsF1VerifyRunArgs {
                 ck,
                 index,
                 heapallindexed,
@@ -224,8 +232,8 @@ pub unsafe extern "C" fn sift_f1_verify_run(
                 cxt_out,
                 snap_out,
                 errctx,
-                eb,
-            )
+                err: eb,
+            })
         })
     };
 }

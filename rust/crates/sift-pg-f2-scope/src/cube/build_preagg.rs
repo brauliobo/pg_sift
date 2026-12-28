@@ -3,14 +3,14 @@ use crate::f2::cube::abi::{
     KeyAccC, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_NO_MONTH,
     SIFT_SCOPE_PURE_GRANULE, SIFT_SCOPE_RDIMS_CAP, SIFT_SLA_BINS, SIFT_SMETA_CLUSTERED_11,
     SIFT_SMETA_CLUSTERED_PP, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED,
-    SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDimC, SiftScopeGranCubeC, SiftScopeGranHeadC,
-    SiftScopeMonthTableC, SiftScopePairMapC, SiftScopePreaggCellC, SiftScopeShapeC, SiftScopeZoneC,
-    sift_f2a_mcxt_reset, sift_f2a_mcxt_switch, sift_f2a_sbld_preagg_call,
-    sift_f2a_sbld_preagg_em_add, sift_f2a_sbld_preagg_finish_part, sift_f2a_sbld_preagg_fold_key,
-    sift_f2a_sbld_preagg_head, sift_f2a_sbld_preagg_info, sift_f2a_sbld_preagg_key_acc,
-    sift_f2a_sbld_preagg_mask_info, sift_f2a_sbld_preagg_mpost_note,
-    sift_f2a_sbld_preagg_part_switch, sift_f2a_sbld_preagg_prepare_part,
-    sift_f2a_sbld_preagg_ref_append,
+    SiftF2aSbldPreaggInfoArgs, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDimC,
+    SiftScopeGranCubeC, SiftScopeGranHeadC, SiftScopeMonthTableC, SiftScopePairMapC,
+    SiftScopePreaggCellC, SiftScopeShapeC, SiftScopeZoneC, sift_f2a_mcxt_reset,
+    sift_f2a_mcxt_switch, sift_f2a_sbld_preagg_call, sift_f2a_sbld_preagg_em_add,
+    sift_f2a_sbld_preagg_finish_part, sift_f2a_sbld_preagg_fold_key, sift_f2a_sbld_preagg_head,
+    sift_f2a_sbld_preagg_info, sift_f2a_sbld_preagg_key_acc, sift_f2a_sbld_preagg_mask_info,
+    sift_f2a_sbld_preagg_mpost_note, sift_f2a_sbld_preagg_part_switch,
+    sift_f2a_sbld_preagg_prepare_part, sift_f2a_sbld_preagg_ref_append,
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::cube::{
@@ -22,15 +22,15 @@ use crate::f2::cube::dayblock::{
 };
 use crate::f2::cube::dim::sift_sdim_group_for;
 use crate::f2::cube::dirty::{mm_test, sift_scube_set_time};
-use crate::f2::cube::extrema::{ext_merge2, rec_cnt_mut, shape_bin_ord};
+use crate::f2::cube::extrema::{ExtMerge2Args, ext_merge2, rec_cnt_mut, shape_bin_ord};
 use crate::f2::cube::heap::sift_topk_invalidate;
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
 use crate::f2::cube::set_err;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::zero::FromZeros;
 use std::collections::HashMap;
 struct TouchedKey {
     ord: u32,
@@ -97,7 +97,7 @@ fn key_takes_part(ctx: &PreaggPartCtx, ord: u32) -> bool {
         lo < end && { *ctx.mask_gidx.add(lo as usize) == ctx.base_gidx }
     }
 }
-unsafe fn mask_aligns_part(
+struct MaskAlignsPartArgs {
     has_mask: bool,
     all_lo: u32,
     all_hi: u32,
@@ -106,6 +106,18 @@ unsafe fn mask_aligns_part(
     nkeys: u32,
     base_gidx: u32,
     ngranules: u32,
+}
+unsafe fn mask_aligns_part(
+    MaskAlignsPartArgs {
+        has_mask,
+        all_lo,
+        all_hi,
+        off,
+        gidx,
+        nkeys,
+        base_gidx,
+        ngranules,
+    }: MaskAlignsPartArgs,
 ) -> bool {
     unsafe {
         if !has_mask {
@@ -173,16 +185,18 @@ fn fill_cell_group(
                     true,
                     &mut ge_m.min,
                     &mut ge_m.max,
-                    &mut ge_m.min_cnt,
-                    &mut ge_m.max_cnt,
-                    &mut ge_m.min2_pack,
-                    &mut ge_m.max2_pack,
-                    la.min,
-                    la.max,
-                    0,
-                    0,
-                    0,
-                    0,
+                    ExtMerge2Args {
+                        dmin_c: &mut ge_m.min_cnt,
+                        dmax_c: &mut ge_m.max_cnt,
+                        dmin2_p: &mut ge_m.min2_pack,
+                        dmax2_p: &mut ge_m.max2_pack,
+                        smin: la.min,
+                        smax: la.max,
+                        smin_c: 0,
+                        smax_c: 0,
+                        smin2_p: 0,
+                        smax2_p: 0,
+                    },
                 );
             }
             gm_m.nn += nn;
@@ -435,25 +449,25 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         let (mut row_filter, mut key_shard_n, mut key_shard_id) = (false, 0u32, 0u32);
         let (mut nrings, mut pm, mut acc_cx) = (1u32, ptr::null(), ptr::null_mut());
         let (mut gran_cx, mut dset_filter_meas, mut em_live) = (ptr::null_mut(), -1i32, false);
-        sift_f2a_sbld_preagg_info(
-            b,
-            src,
-            &mut has_part_preagg,
-            &mut flags,
-            &mut shape,
-            &mut time_leaf,
-            &mut has_list_meas,
-            &mut store_l0,
-            &mut row_filter,
-            &mut key_shard_n,
-            &mut key_shard_id,
-            &mut nrings,
-            &mut pm,
-            &mut acc_cx,
-            &mut gran_cx,
-            &mut dset_filter_meas,
-            &mut em_live,
-        );
+        sift_f2a_sbld_preagg_info(SiftF2aSbldPreaggInfoArgs {
+            b_v: b,
+            src_v: src,
+            has_part_preagg: &mut has_part_preagg,
+            flags: &mut flags,
+            shape: &mut shape,
+            time_leaf: &mut time_leaf,
+            has_list_meas: &mut has_list_meas,
+            store_l0: &mut store_l0,
+            row_filter: &mut row_filter,
+            key_shard_n: &mut key_shard_n,
+            key_shard_id: &mut key_shard_id,
+            nrings: &mut nrings,
+            pm: &mut pm,
+            acc_cx: &mut acc_cx,
+            gran_cx: &mut gran_cx,
+            dset_filter_meas: &mut dset_filter_meas,
+            em_live: &mut em_live,
+        });
         if !has_part_preagg {
             return SiftStatus::Ok;
         }
@@ -480,16 +494,16 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             &mut mask_gidx,
         );
         let nkeys = (*pm).nkeys;
-        if !mask_aligns_part(
+        if !mask_aligns_part(MaskAlignsPartArgs {
             has_mask,
-            mask_all_lo,
-            mask_all_hi,
-            mask_off,
-            mask_gidx,
+            all_lo: mask_all_lo,
+            all_hi: mask_all_hi,
+            off: mask_off,
+            gidx: mask_gidx,
             nkeys,
             base_gidx,
             ngranules,
-        ) {
+        }) {
             return SiftStatus::Ok;
         }
         let caller_cx = sift_f2a_mcxt_switch(acc_cx);
@@ -517,18 +531,18 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         let want_em = em_live
             && (!has_mask || (base_gidx >= mask_all_lo && base_gidx + ngranules <= mask_all_hi));
         let old_g = sift_f2a_mcxt_switch(gran_cx);
-        let mut cell_cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let mut cell_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-        let mut cell_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-        let st = scube_init_inner(cell_cube.as_mut_ptr(), shape, err);
+        let mut cell_cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
+        let mut cell_months: SiftScopeMonthTableC = FromZeros::new_zeroed();
+        let mut cell_days: SiftScopeDayTableC = FromZeros::new_zeroed();
+        let st = scube_init_inner(&raw mut cell_cube, shape, err);
         if !st.is_ok() {
             sift_f2a_mcxt_switch(old_g);
             sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
             sift_f2a_mcxt_switch(caller_cx);
             return st;
         }
-        sift_smonth_init(cell_months.as_mut_ptr());
-        sift_sday_init(cell_days.as_mut_ptr());
+        sift_smonth_init(&raw mut cell_months);
+        sift_sday_init(&raw mut cell_days);
         sift_f2a_mcxt_switch(old_g);
         let mut ctx = PreaggPartCtx {
             b,
@@ -548,9 +562,9 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             mask_all_hi,
             mask_off,
             mask_gidx,
-            cell_cube: cell_cube.assume_init(),
-            cell_months: cell_months.assume_init(),
-            cell_days: cell_days.assume_init(),
+            cell_cube: cell_cube,
+            cell_months: cell_months,
+            cell_days: cell_days,
             touched: Vec::new(),
             touched_map: HashMap::new(),
             err: SiftErrBuf::default(),

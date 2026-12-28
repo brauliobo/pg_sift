@@ -2,16 +2,20 @@ use crate::abi::src::SiftVecC;
 use crate::abi::ws::SiftSrcUnitC;
 use crate::common::host_out;
 use crate::engine::cube_abi::{
-    SiftF1UnitSinkC, copy_slice, register_box, sift_cpg_f1_agg_takes_cells, sift_cpg_f1_stats_add,
-    sift_cpg_f1rd_unit_agg, sift_cpg_f1rd_unit_except, sift_cpg_f1rd_unit_rollup,
-    sift_cpg_f1rd_unit_rows, zero_rollup, zero_unit_agg, zero_vec,
+    SiftCpgF1rdUnitRollupArgs, SiftF1UnitSinkC, copy_slice, register_box,
+    sift_cpg_f1_agg_takes_cells, sift_cpg_f1_stats_add, sift_cpg_f1rd_unit_agg,
+    sift_cpg_f1rd_unit_except, sift_cpg_f1rd_unit_rollup, sift_cpg_f1rd_unit_rows, zero_rollup,
+    zero_unit_agg, zero_vec,
 };
 use crate::engine::cube_sinks::GroupRef;
 use crate::engine::cube_sinks::{
     SegCountState, sift_rs_f1_zone_tests_keep_except, sift_rs_f1_zone_tests_net,
 };
 use crate::engine::preagg_orch::{AggAccC, SiftF1PredC, SiftStrViewC};
-use crate::engine::unnest_orch::{sift_rs_eng_un_cube_bind, sift_rs_eng_un_cube_run_tuples};
+use crate::engine::unnest_orch::{
+    SiftRsEngUnCubeBindArgs, SiftRsEngUnCubeRunTuplesArgs, sift_rs_eng_un_cube_bind,
+    sift_rs_eng_un_cube_run_tuples,
+};
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_reset;
@@ -113,7 +117,7 @@ unsafe extern "C" fn un_cube_emit_cb(cp: *mut c_void, n: u32) {
         if let Err(err) = sift_cpg_un_cube_emit(
             c.u,
             c.ev.as_mut_ptr(),
-            c.nel as c_int,
+            c.nel as i32,
             c.keep.as_mut_ptr(),
             c.acc.as_ptr(),
             n,
@@ -156,7 +160,7 @@ impl UnCubeState {
                 let mut net = SIFT_F1_ZONE_READ;
                 sift_rs_f1_zone_tests_net(
                     self.row_preds.as_ptr(),
-                    self.row_preds.len() as c_int,
+                    self.row_preds.len() as i32,
                     rd,
                     src,
                     unit,
@@ -174,32 +178,32 @@ impl UnCubeState {
             if done {
                 let mut r = zero_rollup();
                 let rok = host_out(false, |output, err| {
-                    sift_cpg_f1rd_unit_rollup(
+                    sift_cpg_f1rd_unit_rollup(SiftCpgF1rdUnitRollupArgs {
                         rd,
                         src,
-                        unit,
-                        self.list,
-                        ptr::null(),
-                        &mut r,
-                        output,
-                        err,
-                    )
+                        u: unit,
+                        list: self.list,
+                        need: ptr::null(),
+                        ru: &mut r,
+                        out: output,
+                        eb: err,
+                    })
                 })?;
                 let bound = rok
-                    && sift_rs_eng_un_cube_bind(
-                        &r,
-                        self.nel as c_int,
-                        self.dims,
-                        self.col_leaf.as_ptr(),
-                        self.evtype.as_ptr(),
-                        self.cdim.as_mut_ptr(),
-                        self.agg_kind.len() as c_int,
-                        self.agg_kind.as_ptr(),
-                        self.agg_src.as_ptr(),
-                        self.agg_slot.as_ptr(),
-                        self.agg_is_f64.as_ptr(),
-                        self.meas.as_mut_ptr(),
-                    );
+                    && sift_rs_eng_un_cube_bind(SiftRsEngUnCubeBindArgs {
+                        rr: &r,
+                        nel: self.nel as i32,
+                        dims_mask: self.dims,
+                        elem_leaf: self.col_leaf.as_ptr(),
+                        elem_vtype: self.evtype.as_ptr(),
+                        cdim_out: self.cdim.as_mut_ptr(),
+                        naggs: self.agg_kind.len() as i32,
+                        agg_kind: self.agg_kind.as_ptr(),
+                        agg_src: self.agg_src.as_ptr(),
+                        agg_slot: self.agg_slot.as_ptr(),
+                        agg_is_f64: self.agg_is_f64.as_ptr(),
+                        meas_out: self.meas.as_mut_ptr(),
+                    });
                 if !bound {
                     done = false;
                 } else {
@@ -218,24 +222,24 @@ impl UnCubeState {
                         c: self as *mut UnCubeState,
                         err: None,
                     };
-                    sift_rs_eng_un_cube_run_tuples(
-                        &r,
-                        self.nel as c_int,
-                        self.dims,
-                        self.cdim.as_ptr(),
-                        ev_data.as_ptr(),
-                        ev_valid.as_ptr(),
-                        SIFT_VEC_LEN as u32,
-                        SIFT_VEC_WORDS,
-                        self.agg_kind.len() as c_int,
-                        self.agg_kind.as_ptr(),
-                        self.agg_is_f64.as_ptr(),
-                        self.meas.as_ptr(),
-                        self.acc.as_mut_ptr(),
-                        un_cube_strview_cb,
-                        un_cube_emit_cb,
-                        (&raw mut rctx).cast(),
-                    );
+                    sift_rs_eng_un_cube_run_tuples(SiftRsEngUnCubeRunTuplesArgs {
+                        r: &r,
+                        nel: self.nel as i32,
+                        dims_mask: self.dims,
+                        cdim: self.cdim.as_ptr(),
+                        ev_data: ev_data.as_ptr(),
+                        ev_valid: ev_valid.as_ptr(),
+                        vec_len: SIFT_VEC_LEN as u32,
+                        vec_words: SIFT_VEC_WORDS,
+                        naggs: self.agg_kind.len() as i32,
+                        agg_kind: self.agg_kind.as_ptr(),
+                        agg_is_f64: self.agg_is_f64.as_ptr(),
+                        meas: self.meas.as_ptr(),
+                        acc: self.acc.as_mut_ptr(),
+                        strview_cb: un_cube_strview_cb,
+                        emit_cb: un_cube_emit_cb,
+                        ctx: (&raw mut rctx).cast(),
+                    });
                     if let Some(err) = rctx.err {
                         if except >= 0 {
                             let mut dummy = false;
@@ -260,7 +264,7 @@ impl UnCubeState {
                 sift_rs_f1_zone_tests_keep_except(
                     opt_slice(
                         self.row_preds.as_ptr(),
-                        (self.row_preds.len() as c_int).max(0) as usize,
+                        (self.row_preds.len() as i32).max(0) as usize,
                     ),
                     rd,
                     src,

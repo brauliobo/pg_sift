@@ -16,6 +16,7 @@ pub struct SiftTermInfo {
     pub max_bound: u8,
     pub slot: i32,
 }
+sift_pg_base::from_zeros!(SiftTermInfo);
 pub use sift_pg_base::abi::shared_types::SiftSegEntry;
 /// C-ABI mirror of `SiftBm25` in `src/bm25/query/query.h`.
 #[repr(C)]
@@ -375,7 +376,7 @@ pub(crate) fn cb_call_term(
         f(
             ctx,
             term.as_ptr().cast::<c_char>(),
-            term.len() as c_int,
+            term.len() as i32,
             &mut eb,
         )
     };
@@ -403,7 +404,7 @@ pub(crate) fn cb_call_term_arg<T>(
         f(
             ctx,
             term.as_ptr().cast::<c_char>(),
-            term.len() as c_int,
+            term.len() as i32,
             arg,
             &mut eb,
         )

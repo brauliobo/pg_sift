@@ -2,7 +2,8 @@ use crate::bm25::SiftSegEntry;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::c_logic_exports::RollupReqC;
 use crate::root::rollup_orch::{
-    ChoiceFn, IsDoneFn, LeafLabelFn, sift_rs_col_caps_run, sift_rs_col_rollup_stale_segs,
+    ChoiceFn, IsDoneFn, LeafLabelFn, SiftRsColCapsRunArgs, SiftRsColRollupStaleSegsArgs,
+    sift_rs_col_caps_run, sift_rs_col_rollup_stale_segs,
 };
 use crate::table::col::api::SiftColSchema;
 use core::ffi::{c_char, c_int, c_void};
@@ -223,22 +224,22 @@ pub unsafe fn sift_rs_col_f1_refresh(
         snap_op.arg2.cast::<SiftSegEntry>(),
         snap_op.number0.max(0) as usize,
         snap_op.arg4.cast::<SiftCPaggSpecC>(),
-        snap_op.number1 as c_int,
+        snap_op.number1 as i32,
     );
     let mut gens = vec![0u64; nsegs.max(1)];
     let mut n: c_int = 0;
     let st_res = unsafe {
-        sift_rs_col_rollup_stale_segs(
-            index.cast(),
-            pagg,
+        sift_rs_col_rollup_stale_segs(SiftRsColRollupStaleSegsArgs {
+            index: index.cast(),
+            spec: pagg,
             segs,
-            nsegs as c_int,
-            minor,
-            hash,
+            nsegs: nsegs as i32,
+            format_minor: minor,
+            opt_hash: hash,
             is_done_fn,
-            gens.as_mut_ptr(),
-            &mut n,
-        )
+            gens_out: gens.as_mut_ptr(),
+            n_out: &mut n,
+        })
     };
     let mut fr = crate::leaf::rollup_callbacks::FreeDirectory {
         arg0: (snap),
@@ -283,15 +284,23 @@ pub unsafe fn sift_rs_col_caps_entry(
     let (snap, segs, nsegs, schema, pagg, minor) = (
         snap_op.arg1,
         snap_op.arg2.cast::<SiftSegEntry>(),
-        snap_op.number0 as c_int,
+        snap_op.number0 as i32,
         snap_op.arg3.cast::<SiftColSchema>(),
         snap_op.arg4.cast::<SiftCPaggSpecC>(),
-        snap_op.number1 as c_int,
+        snap_op.number1 as i32,
     );
     let res = unsafe {
-        sift_rs_col_caps_run(
-            index, schema, pagg, segs, nsegs, minor, label_fn, add_fn, ctx,
-        )
+        sift_rs_col_caps_run(SiftRsColCapsRunArgs {
+            index,
+            sc: schema,
+            spec: pagg,
+            segs,
+            nsegs,
+            format_minor: minor,
+            label_fn,
+            add_fn,
+            ctx,
+        })
     };
     let mut fr = crate::leaf::rollup_callbacks::FreeDirectory {
         arg0: (snap),

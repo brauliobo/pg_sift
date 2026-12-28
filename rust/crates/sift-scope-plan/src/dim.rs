@@ -269,21 +269,35 @@ pub struct LayoutRollupDesc {
     pub dim_mask: u32,
 }
 
+#[derive(Debug)]
+pub struct FinalizeDimsArgs<'a0, 'a1> {
+    pub dim_mask: u32,
+    pub has_leaf: bool,
+    pub by_month: bool,
+    pub month_grain: u8,
+    pub map_each: bool,
+    pub map_has_cuts: bool,
+    pub map_agg_mask: u32,
+    pub bin_meas: [u64; 2],
+    pub aggs: &'a0 [DimAggCheck],
+    pub rollups: &'a1 [LayoutRollupDesc],
+}
 /// Finalizes scope dimension usage and selects a matching multi-dim rollup (`dim_compose.c::sift_agg_scope_finalize_dims`).
 ///
 /// Returns `Some((has_dim_usage, use_rollup))` on success.
-#[allow(clippy::too_many_arguments)]
 pub fn finalize_dims(
-    dim_mask: u32,
-    has_leaf: bool,
-    by_month: bool,
-    month_grain: u8,
-    map_each: bool,
-    map_has_cuts: bool,
-    map_agg_mask: u32,
-    bin_meas: [u64; 2],
-    aggs: &[DimAggCheck],
-    rollups: &[LayoutRollupDesc],
+    FinalizeDimsArgs {
+        dim_mask,
+        has_leaf,
+        by_month,
+        month_grain,
+        map_each,
+        map_has_cuts,
+        map_agg_mask,
+        bin_meas,
+        aggs,
+        rollups,
+    }: FinalizeDimsArgs<'_, '_>,
 ) -> Option<(bool, i32)> {
     let nb = dim_mask.count_ones();
     if nb == 0 {

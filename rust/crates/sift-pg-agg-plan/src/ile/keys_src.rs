@@ -22,6 +22,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_agg_exec::shared::fields;
 pub use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 /* ---- 1. source_rel ---- */
 pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
@@ -165,8 +166,8 @@ fn tbl_scan_price(
         row_frac: unsafe { sift_agg_rel_row_frac(relid) },
         groups: 1.0,
         f_join: 0.0,
-        ncols_read: bitmap(cols).count() as c_int,
-        natts: r2[0] as c_int,
+        ncols_read: bitmap(cols).count() as i32,
+        natts: r2[0] as i32,
     };
     let res = native::scan_cost_raw(
         1,
@@ -231,7 +232,7 @@ fn table_qual_cost_impl(
         return Ok(0.0);
     }
     let heap = native::close_ptr(0, u64::from(relid), NO_LOCK as u64)?;
-    let mut inp: SiftAggInputC = unsafe { mem::zeroed() };
+    let mut inp: SiftAggInputC = FromZeros::new_zeroed();
     leaf::init_table((&raw mut inp).cast(), heap)?;
     leaf::close_table(heap, NO_LOCK as u64)?;
     let mut per = 0.0f64;
@@ -293,8 +294,8 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
                 row_frac: sift_agg_rel_row_frac(relid),
                 groups,
                 f_join: 0.0,
-                ncols_read: leaf::columns_read(spec.cast())? as c_int,
-                natts: r2[0] as c_int,
+                ncols_read: leaf::columns_read(spec.cast())? as i32,
+                natts: r2[0] as i32,
             };
             let granules = (ci.tuples.max(1.0) / g.granule_rows).ceil().max(1.0);
             let mut jrs = 1.0f64;
@@ -327,14 +328,16 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
                 1.0
             };
             sift_rs_table_spec_prune_adjust(
-                ci.tuples,
-                granules,
-                jrs,
-                sp.key_runs as c_int,
-                sp.key_share,
-                off_sel,
-                &mut ci.f_prune,
-                &mut ci.rows,
+                sift_pg_agg_exec::group::keys_src::SiftRsTableSpecPruneAdjustArgs {
+                    tuples: ci.tuples,
+                    granules,
+                    join_range_share: jrs,
+                    key_runs: sp.key_runs as i32,
+                    key_share: sp.key_share,
+                    off_key_sel: off_sel,
+                    f_prune_io: &mut ci.f_prune,
+                    rows_io: &mut ci.rows,
+                },
             );
             let res = native::scan_cost_raw(
                 1,
@@ -358,7 +361,7 @@ pub unsafe extern "C" fn sift_agg_rel_sources_alloc(
 ) -> *mut CSiftAggRelSource {
     ile_pg_entry!(ptr::null_mut(), {
         let (sources, count) = rel_sources(root, rel)?;
-        unsafe { *n_out = count as c_int };
+        unsafe { *n_out = count as i32 };
         Ok(sources)
     })
 }

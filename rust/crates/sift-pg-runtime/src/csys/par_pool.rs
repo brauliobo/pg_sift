@@ -228,7 +228,7 @@ fn effective_idle_seconds(idle_seconds: i32) -> i32 {
 }
 fn worker_main(slot_idx: usize) {
     unsafe {
-        let id = (slot_idx + 1) as c_int;
+        let id = (slot_idx + 1) as i32;
         let p = pool();
         let mut seen = 0u64;
         sift_par_host_colz_init();
@@ -437,7 +437,7 @@ pub extern "C" fn sift_par_pool_threads() -> c_int {
             return 1;
         }
         let mpg = sift_par_host_max_per_gather();
-        mpg.min(mpw.min((SIFT_PAR_MAX_THREADS - 1) as c_int)) + 1
+        mpg.min(mpw.min((SIFT_PAR_MAX_THREADS - 1) as i32)) + 1
     }
 }
 #[unsafe(no_mangle)]

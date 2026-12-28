@@ -81,15 +81,17 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
                 let mut n = 0;
                 {
                     crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-                        rel,
-                        (*e).part_id,
-                        (*e).key_lo.as_ptr(),
-                        core::ptr::null(),
-                        core::ptr::null(),
-                        0,
-                        true,
-                        spec,
-                        &mut n,
+                        crate::storage::l0::del::delete::SiftR3DelBulkRangeArgs {
+                            rel,
+                            part_id: (*e).part_id,
+                            key_lo: (*e).key_lo.as_ptr(),
+                            key_hi: core::ptr::null(),
+                            recs_in: core::ptr::null(),
+                            n_in: 0,
+                            fold: true,
+                            spec,
+                            out_resolved: &mut n,
+                        },
                     )
                 }?;
                 n > 0
@@ -122,15 +124,17 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
         let mut r = 0;
         let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-                rel,
-                (*e).part_id,
-                (*e).key_lo.as_ptr(),
-                core::ptr::null(),
-                recs.cast(),
-                nrecs,
-                false,
-                spec,
-                &mut r,
+                crate::storage::l0::del::delete::SiftR3DelBulkRangeArgs {
+                    rel,
+                    part_id: (*e).part_id,
+                    key_lo: (*e).key_lo.as_ptr(),
+                    key_hi: core::ptr::null(),
+                    recs_in: recs.cast(),
+                    n_in: nrecs,
+                    fold: false,
+                    spec,
+                    out_resolved: &mut r,
+                },
             )
         });
         if st == SiftStatus::Ok && !stats.is_null() {
@@ -143,15 +147,27 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
     }
 }
 
+pub(super) struct SiftF2s3WrProbeIndexPartsTryArgs<'a0> {
+    pub(super) rel: *mut HostRel,
+    pub(super) heap: *mut HostRel,
+    pub(super) stats: *mut c_void,
+    pub(super) callback: *const c_void,
+    pub(super) callback_state: *mut c_void,
+    pub(super) validate: bool,
+    pub(super) probe_all: bool,
+    pub(super) err: &'a0 mut SiftErrBuf,
+}
 pub(super) unsafe fn sift_f2s3_wr_probe_index_parts_try(
-    rel: *mut HostRel,
-    heap: *mut HostRel,
-    stats: *mut c_void,
-    callback: *const c_void,
-    callback_state: *mut c_void,
-    validate: bool,
-    probe_all: bool,
-    err: &mut SiftErrBuf,
+    SiftF2s3WrProbeIndexPartsTryArgs {
+        rel,
+        heap,
+        stats,
+        callback,
+        callback_state,
+        validate,
+        probe_all,
+        err,
+    }: SiftF2s3WrProbeIndexPartsTryArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {

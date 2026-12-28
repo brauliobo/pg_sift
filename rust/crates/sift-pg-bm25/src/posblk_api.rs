@@ -4,8 +4,9 @@ use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, pg_spool_write, set_err,
 };
 use crate::pos_phrase::{
-    sift_rs_posblk_bits_free, sift_rs_posblk_bits_gap, sift_rs_posblk_bits_new,
-    sift_rs_posblk_bits_preamble, sift_rs_posblk_bits_take, sift_rs_posblk_stream_plan,
+    SiftRsPosblkStreamPlanArgs, sift_rs_posblk_bits_free, sift_rs_posblk_bits_gap,
+    sift_rs_posblk_bits_new, sift_rs_posblk_bits_preamble, sift_rs_posblk_bits_take,
+    sift_rs_posblk_stream_plan,
 };
 use crate::posblk::{sift_rs_posblk_encode, sift_rs_posblk_record_vec, sift_rs_vec_u8_free};
 #[cfg(all(feature = "host-pg", feature = "testing"))]
@@ -19,6 +20,8 @@ use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 use sift_bm25::posting::posblk_stream::PosStreamBits;
 use sift_pg_base::abi::consts::SEEK_SET;
 use sift_pg_base::guard::opt_slice;
+#[cfg(feature = "testing")]
+use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_posbuf_grow(out: &mut SiftPosBuf, n: u32) {
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
@@ -125,11 +128,11 @@ pub(crate) unsafe fn sift_posblk_leb(
     lend: *mut usize,
 ) -> bool {
     unsafe {
-        let mut bk = core::mem::MaybeUninit::<SiftPosBlk>::zeroed();
-        if !crate::posblk::sift_posblk_open(bk.as_mut_ptr(), b, len, k) {
+        let mut bk: SiftPosBlk = FromZeros::new_zeroed();
+        if !crate::posblk::sift_posblk_open(&raw mut bk, b, len, k) {
             return false;
         }
-        let bk = bk.assume_init_mut();
+        let bk = &mut bk;
         for i in 0..k {
             if !sift_posblk_record(bk, i, out) {
                 return false;
@@ -200,6 +203,10 @@ unsafe fn pos_file_first_and_gaps(
         SiftStatus::Ok
     }
 }
+struct PosStreamGapsArgs<'a0, 'a1> {
+    flushed_out: &'a0 mut u64,
+    eb: &'a1 mut SiftErrBuf,
+}
 unsafe fn pos_stream_gaps(
     src: *mut HostBufFile,
     k: u32,
@@ -207,8 +214,7 @@ unsafe fn pos_stream_gaps(
     dst: *mut c_void,
     kr: i32,
     upper: bool,
-    flushed_out: &mut u64,
-    eb: &mut SiftErrBuf,
+    PosStreamGapsArgs { flushed_out, eb }: PosStreamGapsArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let mut flushed = 0u64;
@@ -298,17 +304,17 @@ pub(crate) unsafe fn posblk_stream_status(
             }
         }
         let (mut header, mut width, mut multi, mut kr) = (0u8, 0u32, 0u32, 0i32);
-        let pack = sift_rs_posblk_stream_plan(
-            &first[..k as usize],
-            &count[..k as usize],
+        let pack = sift_rs_posblk_stream_plan(SiftRsPosblkStreamPlanArgs {
+            fs: &first[..k as usize],
+            cs: &count[..k as usize],
             ngaps,
             sum,
-            len,
-            &mut header,
-            &mut width,
-            &mut multi,
-            &mut kr,
-        );
+            raw_len: len,
+            header_out: &mut header,
+            width_out: &mut width,
+            multi_out: &mut multi,
+            kr_out: &mut kr,
+        });
         if !pack {
             crate::try_status!(sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb));
             let raw_hdr = BLK_RAW;
@@ -353,7 +359,18 @@ pub(crate) unsafe fn posblk_stream_status(
                     return st1;
                 }
                 let mut f = 0u64;
-                let st2 = pos_stream_gaps(file, k, w, dst, kr, false, &mut f, eb);
+                let st2 = pos_stream_gaps(
+                    file,
+                    k,
+                    w,
+                    dst,
+                    kr,
+                    false,
+                    PosStreamGapsArgs {
+                        flushed_out: &mut f,
+                        eb,
+                    },
+                );
                 if st2 != SiftStatus::Ok {
                     sift_rs_posblk_bits_free(w);
                     return st2;
@@ -366,7 +383,18 @@ pub(crate) unsafe fn posblk_stream_status(
                 return st1;
             }
             let mut f = 0u64;
-            let st2 = pos_stream_gaps(file, k, w, dst, kr, true, &mut f, eb);
+            let st2 = pos_stream_gaps(
+                file,
+                k,
+                w,
+                dst,
+                kr,
+                true,
+                PosStreamGapsArgs {
+                    flushed_out: &mut f,
+                    eb,
+                },
+            );
             if st2 != SiftStatus::Ok {
                 sift_rs_posblk_bits_free(w);
                 return st2;

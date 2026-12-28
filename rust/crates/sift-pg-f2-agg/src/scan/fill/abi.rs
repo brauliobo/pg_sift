@@ -101,6 +101,7 @@ pub struct CAggCol {
     pub fclause_reads: u64,
     pub non_filter_use: bool,
 }
+sift_pg_base::from_zeros!(CAggCol);
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggRaises {
@@ -241,6 +242,7 @@ pub struct CAggScan {
     pub grans0: u64,
     pub _pad_tail: [u8; 40],
 }
+sift_pg_base::from_zeros!(CAggScan);
 impl CAggScan {
     pub(crate) unsafe fn columns(&self) -> &[CAggCol] {
         unsafe { sift_pg_base::guard::opt_slice(self.cols, self.ncols.max(0) as usize) }

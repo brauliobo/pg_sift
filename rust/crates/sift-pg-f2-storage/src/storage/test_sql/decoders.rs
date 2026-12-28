@@ -25,7 +25,7 @@ use crate::host::sift_rs_tbl_blob_read;
 use crate::host::{sift_colz_bound, sift_colz_compress};
 use crate::host::{sift_row_pack_cell, sift_rs_row_pack_row};
 use core::ffi::{c_char, c_int};
-use core::mem::{offset_of, size_of, zeroed};
+use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
@@ -35,6 +35,7 @@ use sift_f2_part::point_dir::{PointCol, PointHdr};
 use sift_f2_part::tid::{TidHashHdr, TidHashSlotV2};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use sift_table_f2::blob::SiftTblBlobRefHdr;
 use sift_table_f2::row::pack::{SiftRowPackBlockEntry, SiftRowPackCol, SiftRowPackHdr};
 const F2T_ROW_PACK_MAGIC: u32 = 0x5250_4B32;
@@ -90,7 +91,7 @@ fn write_part_desc(
     secs: &[CSecInput],
 ) -> Result<(CSiftPartDesc, *mut CSiftPart), SiftError> {
     let pgen = manifest_new_gen(rel, 1)?;
-    let mut pin: CPartIn = unsafe { zeroed() };
+    let mut pin: CPartIn = FromZeros::new_zeroed();
     pin.part_id = 1;
     pin.part_gen = pgen;
     pin.level = 1;
@@ -98,7 +99,7 @@ fn write_part_desc(
     pin.nrows = nrows;
     pin.ngranules = ngranules;
     pin.sections = secs.as_ptr();
-    pin.nsections = secs.len() as c_int;
+    pin.nsections = secs.len() as i32;
     let d = part_write_rs(rel, &pin)?;
     let part = part_open_rs(rel, d.header_blk, pgen, 1)?;
     Ok((d, part))
@@ -106,18 +107,20 @@ fn write_part_desc(
 fn commit_add_part(rel: *mut HostRel, d: &CSiftPartDesc) -> Result<(), SiftError> {
     let lo = [0u8; SIFT_BOUND_BYTES];
     let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
-        rel,
-        1,
-        lo.as_ptr(),
-        ptr::null(),
-        0,
-        d,
-        1,
-        0,
-        ptr::null(),
-        0,
-        ptr::null(),
-        0,
+        crate::f2::storage::test_sql::common::ManifestCommitRsArgs {
+            rel,
+            part_id: 1,
+            key_lo: lo.as_ptr(),
+            drop_gens: ptr::null(),
+            ndrop: 0,
+            add_parts: d,
+            nadd: 1,
+            key_sig: 0,
+            release: ptr::null(),
+            nrelease: 0,
+            update_scopes: ptr::null(),
+            nupdate_scopes: 0,
+        },
     )?;
     Ok(())
 }
@@ -298,7 +301,7 @@ fn view_of(payload: &[u8], mut cref: CChunkRef, nrows: u16) -> (Vec<u8>, CGranul
     push_pod(&mut out, &cref);
     out.extend_from_slice(payload);
     out.extend(core::iter::repeat_n(b' ', 64));
-    let mut v: CGranuleView = unsafe { zeroed() };
+    let mut v: CGranuleView = FromZeros::new_zeroed();
     v.rec = out.as_ptr().cast();
     v.len = (out.len() - 64) as u32;
     v.hdr = out.as_ptr().cast();
@@ -308,15 +311,15 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
     unsafe {
         let mut payload = Vec::new();
         let mut eb = SiftErrBuf::default();
-        let mut ck: CChunk = zeroed();
+        let mut ck: CChunk = FromZeros::new_zeroed();
         match mode {
             0 => {
                 let raw = 100usize << 20;
                 let zeros = vec![0u8; raw];
-                let cap = sift_colz_bound(F2T_CC_ALG_LZ4 as c_int, raw);
+                let cap = sift_colz_bound(F2T_CC_ALG_LZ4 as i32, raw);
                 let mut z = vec![0u8; cap];
                 let zl = sift_colz_compress(
-                    F2T_CC_ALG_LZ4 as c_int,
+                    F2T_CC_ALG_LZ4 as i32,
                     0,
                     zeros.as_ptr().cast(),
                     raw,
@@ -450,9 +453,10 @@ struct CPreaggCaseBytes {
     cube: CSiftPreaggCubeDesc,
     gran_dir: [u32; 2],
 }
+sift_pg_base::from_zeros!(CPreaggCaseBytes);
 fn preagg_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let ngranules = if mode == 1 { u32::MAX } else { 1 };
-    let mut bytes: CPreaggCaseBytes = unsafe { zeroed() };
+    let mut bytes: CPreaggCaseBytes = FromZeros::new_zeroed();
     bytes.hdr.magic = F2T_PREAGG_MAGIC;
     bytes.hdr.version = F2T_PREAGG_VERSION;
     bytes.hdr.ncubes = 1;
@@ -580,7 +584,7 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let mode = arg_i32(fcinfo, 1)?;
         if mode == 0 {
             let (_, entries) = read_all_partitions(rel.raw())?;
-            let mut anchor: SiftColDeltaAnchor = zeroed();
+            let mut anchor: SiftColDeltaAnchor = FromZeros::new_zeroed();
             let mut cc = F2tCall::default().ptrs((
                 rel.raw(),
                 (&raw const entries[0]).cast_mut(),

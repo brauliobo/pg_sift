@@ -2,7 +2,7 @@ use crate::core::wide::SiftW128C;
 use crate::core::{bit_test, f1_limit};
 use crate::guard::opt_slice;
 use crate::pagg::read::mirror_inner;
-use crate::pagg::rollup_build::build_rollup_vec;
+use crate::pagg::rollup_build::{BuildRollupVecArgs, build_rollup_vec};
 use crate::pagg::rollup_read::leaves_inner;
 use crate::pagg::types::{
     PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAGG_SUMSQ_OVF, SIFT_CAL_DAY, SIFT_CAL_YEAR, SIFT_PAGG_CAL,
@@ -108,7 +108,7 @@ pub unsafe fn sift_cpagg_spec_keep(
             sp.dim[nd] = dim;
             nd += 1;
         }
-        sp.ndims = nd as c_int;
+        sp.ndims = nd as i32;
         let mut nr = 0usize;
         for r in 0..(sp.nrollups as usize) {
             let mut ru = sp.rollup[r];
@@ -122,7 +122,7 @@ pub unsafe fn sift_cpagg_spec_keep(
                 nr += 1;
             }
         }
-        sp.nrollups = nr as c_int;
+        sp.nrollups = nr as i32;
     }
 }
 pub(crate) fn group_rows(
@@ -143,18 +143,31 @@ pub(crate) fn group_rows(
         pos[gu] += 1;
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct MeasureIntGroupsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+    pub(crate) mc: &'a0 SiftCPaggColC,
+    pub(crate) perm: &'a1 [u32],
+    pub(crate) gstart: &'a2 [u32],
+    pub(crate) ng: usize,
+    pub(crate) nrows: u32,
+    pub(crate) si: &'a3 mut [i128],
+    pub(crate) nn: &'a4 mut [u32],
+    pub(crate) mn: &'a5 mut [i64],
+    pub(crate) mx: &'a6 mut [i64],
+    pub(crate) minmax: bool,
+}
 pub(crate) fn measure_int_groups(
-    mc: &SiftCPaggColC,
-    perm: &[u32],
-    gstart: &[u32],
-    ng: usize,
-    nrows: u32,
-    si: &mut [i128],
-    nn: &mut [u32],
-    mn: &mut [i64],
-    mx: &mut [i64],
-    minmax: bool,
+    MeasureIntGroupsArgs {
+        mc,
+        perm,
+        gstart,
+        ng,
+        nrows,
+        si,
+        nn,
+        mn,
+        mx,
+        minmax,
+    }: MeasureIntGroupsArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         let has_nulls = if mc.nulls.is_null() {
@@ -341,9 +354,18 @@ fn build_dim_vec(
                     out.extend_from_slice(&v.to_le_bytes());
                 }
             } else {
-                if !measure_int_groups(
-                    mc, &perm, &gstart, ng, nrows, &mut si, &mut nn, &mut mn, &mut mx, minmax,
-                ) {
+                if !measure_int_groups(MeasureIntGroupsArgs {
+                    mc,
+                    perm: &perm,
+                    gstart: &gstart,
+                    ng,
+                    nrows,
+                    si: &mut si,
+                    nn: &mut nn,
+                    mn: &mut mn,
+                    mx: &mut mx,
+                    minmax,
+                }) {
                     nn.copy_from_slice(&cnt);
                 }
                 for &(_, _, g) in &ord {
@@ -531,16 +553,16 @@ pub(crate) fn build_cube_vecs(
         for i in 0..(spec.nrollups as usize) {
             let ru = &spec.rollup[i];
             let is_rows = ru.list < 0;
-            if let Some(b) = build_rollup_vec(
+            if let Some(b) = build_rollup_vec(BuildRollupVecArgs {
                 s,
                 ru,
                 cols,
                 nrows,
-                spec.rfixed || is_rows,
-                limited && !is_rows,
-                spec.measlen,
+                fixed: spec.rfixed || is_rows,
+                limited: limited && !is_rows,
+                measlen: spec.measlen,
                 room,
-            ) {
+            }) {
                 lists.push(ru.list);
                 bodies.push(b);
             }
@@ -584,15 +606,27 @@ pub unsafe fn sift_cpagg_cube(
         }
     }
 }
+pub(crate) struct BuildExceptsVecsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(crate) s: &'a0 SiftColSchema,
+    pub(crate) spec: &'a1 SiftCPaggSpecC,
+    pub(crate) cols: &'a2 [SiftCPaggColC],
+    pub(crate) eoff: *const *const u32,
+    pub(crate) nrows: u32,
+    pub(crate) leaf: i32,
+    pub(crate) cube: &'a3 [u8],
+    pub(crate) ecube: &'a4 [u8],
+}
 pub(crate) fn build_excepts_vecs(
-    s: &SiftColSchema,
-    spec: &SiftCPaggSpecC,
-    cols: &[SiftCPaggColC],
-    eoff: *const *const u32,
-    nrows: u32,
-    leaf: i32,
-    cube: &[u8],
-    ecube: &[u8],
+    BuildExceptsVecsArgs {
+        s,
+        spec,
+        cols,
+        eoff,
+        nrows,
+        leaf,
+        cube,
+        ecube,
+    }: BuildExceptsVecsArgs<'_, '_, '_, '_, '_>,
 ) -> Option<(Vec<u8>, Vec<u8>)> {
     unsafe {
         let ncols = s.ncols.max(0) as usize;
@@ -726,19 +760,36 @@ pub(crate) fn build_excepts_vecs(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftCpaggExceptsArgs {
+    pub s: *const SiftColSchema,
+    pub spec: *const SiftCPaggSpecC,
+    pub cols: *const SiftCPaggColC,
+    pub eoff: *const *const u32,
+    pub nrows: u32,
+    pub leaf: c_int,
+    pub cube: *const u8,
+    pub clen: u32,
+    pub ecube: *const u8,
+    pub elen: u32,
+    pub xcube: *mut c_void,
+    pub xecube: *mut c_void,
+}
 pub unsafe fn sift_cpagg_excepts(
-    s: *const SiftColSchema,
-    spec: *const SiftCPaggSpecC,
-    cols: *const SiftCPaggColC,
-    eoff: *const *const u32,
-    nrows: u32,
-    leaf: c_int,
-    cube: *const u8,
-    clen: u32,
-    ecube: *const u8,
-    elen: u32,
-    xcube: *mut c_void,
-    xecube: *mut c_void,
+    SiftCpaggExceptsArgs {
+        s,
+        spec,
+        cols,
+        eoff,
+        nrows,
+        leaf,
+        cube,
+        clen,
+        ecube,
+        elen,
+        xcube,
+        xecube,
+    }: SiftCpaggExceptsArgs,
 ) -> bool {
     unsafe {
         if cols.is_null() || xcube.is_null() || xecube.is_null() {
@@ -753,8 +804,16 @@ pub unsafe fn sift_cpagg_excepts(
             crate::guard::opt_slice(cube, clen as usize),
             crate::guard::opt_slice(ecube, elen as usize),
         );
-        let Some((xb, xe)) = build_excepts_vecs(sr, sp, cslice, eoff, nrows, leaf, cbytes, ebytes)
-        else {
+        let Some((xb, xe)) = build_excepts_vecs(BuildExceptsVecsArgs {
+            s: sr,
+            spec: sp,
+            cols: cslice,
+            eoff,
+            nrows,
+            leaf,
+            cube: cbytes,
+            ecube: ebytes,
+        }) else {
             return false;
         };
         let _ = si_append(xcube, &xb);

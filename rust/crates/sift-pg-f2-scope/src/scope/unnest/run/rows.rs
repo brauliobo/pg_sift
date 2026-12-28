@@ -3,9 +3,9 @@ use crate::f2::consts::SPO_EQ;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::col_index;
 use crate::host::{
-    sift_agg_unnest_cardinality, sift_agg_vis_part, sift_agg_vis_part_visible, sift_clause_eval,
-    sift_in_set_build, sift_rs_agg_tid_mask, sift_rs_agg_vet_mask, sift_rs_col_key_preds,
-    sift_rs_star_probe, sift_star_apply,
+    SiftRsAggTidMaskArgs, SiftRsAggVetMaskArgs, sift_agg_unnest_cardinality, sift_agg_vis_part,
+    sift_agg_vis_part_visible, sift_clause_eval, sift_in_set_build, sift_rs_agg_tid_mask,
+    sift_rs_agg_vet_mask, sift_rs_col_key_preds, sift_rs_star_probe, sift_star_apply,
 };
 use crate::shared::{
     CSiftF2ElemStream, CSiftF2ExtBatch, CSiftPred, CSiftPredStr, CSiftPredValue, CSiftVec,
@@ -19,6 +19,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::exec::{
     count_active_bits, drop_failed_mask, mask_and_any, merge_heap_mask, split_heap_mask,
 };
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) unsafe fn vet_rows(
     u: &mut CUnRun,
@@ -45,33 +46,33 @@ pub(crate) unsafe fn vet_rows(
         let spec = &*u.spec;
         if spec.tid_range {
             let mut t_act = 0u16;
-            crate::try_status!(sift_rs_agg_tid_mask(
-                &raw mut u.vet,
-                spec.tid_lo,
-                spec.tid_hi,
-                b.tid,
-                0,
-                c_int::from(b.n),
-                &mut u.bs,
-                &mut t_act,
-                err,
-            ));
+            crate::try_status!(sift_rs_agg_tid_mask(SiftRsAggTidMaskArgs {
+                v: &raw mut u.vet,
+                lo: spec.tid_lo,
+                hi: spec.tid_hi,
+                tid: b.tid,
+                off: 0,
+                n: c_int::from(b.n),
+                bs: &mut u.bs,
+                active_out: &mut t_act,
+                err
+            }));
             if t_act == 0 {
                 *active_out = 0;
                 return SiftStatus::Ok;
             }
         }
         let why = sift_pg_agg_exec::scan::vet::vet_why(visible, !b.part.is_null());
-        sift_rs_agg_vet_mask(
-            &raw mut u.vet,
-            b.tid,
-            0,
+        sift_rs_agg_vet_mask(SiftRsAggVetMaskArgs {
+            v: &raw mut u.vet,
+            tid: b.tid,
+            off: 0,
             why,
-            c_int::from(b.n),
-            &mut u.bs,
+            n: c_int::from(b.n),
+            bs: &mut u.bs,
             active_out,
             err,
-        )
+        })
     }
 }
 fn pre_vet_plain_col(u: &CUnRun, leaf: c_int) -> c_int {
@@ -80,7 +81,7 @@ fn pre_vet_plain_col(u: &CUnRun, leaf: c_int) -> c_int {
         .enumerate()
     {
         if c.leaf == leaf && !c.member && c.mask == 0 && !c.month && !c.json && !c.jtype {
-            return i as c_int;
+            return i as i32;
         }
     }
     -1
@@ -88,10 +89,10 @@ fn pre_vet_plain_col(u: &CUnRun, leaf: c_int) -> c_int {
 fn pre_vet_vec_slot(u: &mut CUnRun, ci: c_int) -> c_int {
     for i in 0..(u.npv_cols as usize) {
         if u.pv_col[i] == ci {
-            return i as c_int;
+            return i as i32;
         }
     }
-    if u.npv_cols >= UN_CLAUSE_MAX_PREDS as c_int {
+    if u.npv_cols >= UN_CLAUSE_MAX_PREDS as i32 {
         return -1;
     }
     let idx = u.npv_cols;
@@ -102,7 +103,7 @@ fn pre_vet_vec_slot(u: &mut CUnRun, ci: c_int) -> c_int {
 fn pre_vet_add_isnull(u: &mut CUnRun, r: &CUnLeaves, leaf: c_int) {
     unsafe {
         let ncols = (*r.schema).ncols;
-        if leaf < 0 || leaf >= ncols || u.pre_vet.npred + 1 > UN_CLAUSE_MAX_PREDS as c_int {
+        if leaf < 0 || leaf >= ncols || u.pre_vet.npred + 1 > UN_CLAUSE_MAX_PREDS as i32 {
             return;
         }
         let ci = pre_vet_plain_col(u, leaf);
@@ -113,7 +114,7 @@ fn pre_vet_add_isnull(u: &mut CUnRun, r: &CUnLeaves, leaf: c_int) {
         if vec < 0 {
             return;
         }
-        let mut p: CSiftPred = core::mem::zeroed();
+        let mut p: CSiftPred = FromZeros::new_zeroed();
         p.op = SPO_IS_NULL;
         p.kind = SPK_INT;
         p.group = 0;
@@ -151,7 +152,7 @@ pub(crate) unsafe fn pre_vet_add(
         ));
         let sch = &*r.schema;
         let mut ck = make_col_keys(sch, r.first, td, false, false);
-        let mut pred: SiftColPred = core::mem::zeroed();
+        let mut pred: SiftColPred = FromZeros::new_zeroed();
         let mut ok = false;
         crate::try_status!(sift_rs_col_key_preds(
             core::ptr::from_ref(key).cast(),
@@ -197,7 +198,7 @@ pub(crate) unsafe fn pre_vet_add(
             return SiftStatus::Ok;
         };
         let need_n = if allow_null { 2 } else { 1 };
-        if u.pre_vet.npred + need_n > UN_CLAUSE_MAX_PREDS as c_int {
+        if u.pre_vet.npred + need_n > UN_CLAUSE_MAX_PREDS as i32 {
             return SiftStatus::Ok;
         }
         let vec = pre_vet_vec_slot(u, ci);
@@ -210,7 +211,7 @@ pub(crate) unsafe fn pre_vet_add(
         } else {
             0
         };
-        let mut p: CSiftPred = core::mem::zeroed();
+        let mut p: CSiftPred = FromZeros::new_zeroed();
         p.kind = kind;
         p.group = grp;
         p.vec = vec;
@@ -261,7 +262,7 @@ pub(crate) unsafe fn pre_vet_add(
         u.pre_vet.pred[u.pre_vet.npred as usize] = p;
         u.pre_vet.npred += 1;
         if allow_null {
-            let mut np: CSiftPred = core::mem::zeroed();
+            let mut np: CSiftPred = FromZeros::new_zeroed();
             np.op = SPO_IS_NULL;
             np.kind = kind;
             np.group = grp;
@@ -391,7 +392,7 @@ pub(crate) unsafe fn star_filter(
                 if star_period(mode) != (pass == 0) {
                     continue;
                 }
-                let mut pr: crate::shared::CSiftStarProbe = core::mem::zeroed();
+                let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
                 pr.n = b.n;
                 pr.active = u.bs.mask.as_ptr();
                 if !fact_keys(u, d, b, false, &mut pr) {
@@ -442,7 +443,7 @@ pub(crate) unsafe fn star_parent_left(
             if ((u.parent_match_mask >> d) & 1) != 0 {
                 continue;
             }
-            let mut pr: crate::shared::CSiftStarProbe = core::mem::zeroed();
+            let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
             pr.n = b.n;
             pr.active = u.bs.mask.as_ptr();
             if !fact_keys(u, d, b, true, &mut pr) {

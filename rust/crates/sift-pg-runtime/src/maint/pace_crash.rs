@@ -263,7 +263,7 @@ pub unsafe fn sift_f2_pace_capture(out: *mut CParPace) -> bool {
         o.paced = true;
         if pace_wal_only() {
             o.wal_only = true;
-            o.tier = SIFT_TIER_P2 as c_int;
+            o.tier = SIFT_TIER_P2 as i32;
             o.delay = -1;
             PACE.with(|p| {
                 let s = p.borrow();
@@ -279,7 +279,7 @@ pub unsafe fn sift_f2_pace_capture(out: *mut CParPace) -> bool {
                     if s.par_paced {
                         s.par_tier
                     } else {
-                        SIFT_TIER_P2 as c_int
+                        SIFT_TIER_P2 as i32
                     }
                 })
             };
@@ -344,7 +344,7 @@ pub fn sift_f2_pace_detach_parallel() {
         let mut s = p.borrow_mut();
         s.par_paced = false;
         s.par_wal_only = false;
-        s.par_tier = SIFT_TIER_P2 as c_int;
+        s.par_tier = SIFT_TIER_P2 as i32;
         s.explicit_wal_rate = 0;
         s.explicit_bucket_rel = 0;
     });
@@ -567,14 +567,16 @@ pub(crate) unsafe fn sift_maint_crash_begin(worker: c_int, claim: *const CMaintC
         let rc = unsafe {
             let c = &*claim;
             sift_rs_crash_begin(
-                dd,
-                worker,
-                c.db,
-                c.rel,
-                c.kind as u8,
-                my_proc_pid(),
-                err.as_mut_ptr(),
-                err.len(),
+                sift_pg_core::sys::runtime::maint::policy::SiftRsCrashBeginArgs {
+                    data_dir: dd,
+                    worker,
+                    db: c.db,
+                    rel: c.rel,
+                    kind: c.kind as u8,
+                    pid: my_proc_pid(),
+                    err_buf: err.as_mut_ptr(),
+                    err_cap: err.len(),
+                },
             )
         };
         if rc != 0 {
@@ -629,14 +631,16 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
             let now = now_ts();
             let dd = maintenance_reads::data_directory();
             let rc = sift_rs_crash_reap_leftovers(
-                dd,
-                my_proc_pid(),
-                naptime_ms,
-                evs.as_mut_ptr(),
-                SIFT_MAINT_MAX_WORKERS as u32,
-                &mut n,
-                err.as_mut_ptr(),
-                err.len(),
+                sift_pg_core::sys::runtime::maint::policy::SiftRsCrashReapLeftoversArgs {
+                    data_dir: dd,
+                    pid: my_proc_pid(),
+                    naptime_ms,
+                    events_out: evs.as_mut_ptr(),
+                    max_events: SIFT_MAINT_MAX_WORKERS as u32,
+                    count_out: &mut n,
+                    err_buf: err.as_mut_ptr(),
+                    err_cap: err.len(),
+                },
             );
             if rc != 0 {
                 return crash_raise(rc, &err);
@@ -708,7 +712,18 @@ pub(crate) fn sift_maint_crash_quarantine_reason(
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = maintenance_reads::data_directory();
-        let rc = sift_rs_crash_walk_rel(dd, db, rel, false, buf, sz, err.as_mut_ptr(), err.len());
+        let rc = sift_rs_crash_walk_rel(
+            sift_pg_core::sys::runtime::maint::policy::SiftRsCrashWalkRelArgs {
+                data_dir: dd,
+                db,
+                rel,
+                clear: false,
+                reason_buf: buf,
+                reason_cap: sz,
+                err_buf: err.as_mut_ptr(),
+                err_cap: err.len(),
+            },
+        );
         if rc < 0 {
             return crash_raise(rc, &err);
         }
@@ -722,14 +737,16 @@ pub(crate) fn sift_maint_crash_clear_count(db: u32, rel: u32) {
         let mut err: [c_char; 512] = [0; 512];
         let dd = maintenance_reads::data_directory();
         let rc = sift_rs_crash_walk_rel(
-            dd,
-            db,
-            rel,
-            true,
-            ptr::null_mut(),
-            0,
-            err.as_mut_ptr(),
-            err.len(),
+            sift_pg_core::sys::runtime::maint::policy::SiftRsCrashWalkRelArgs {
+                data_dir: dd,
+                db,
+                rel,
+                clear: true,
+                reason_buf: ptr::null_mut(),
+                reason_cap: 0,
+                err_buf: err.as_mut_ptr(),
+                err_cap: err.len(),
+            },
         );
         if rc < 0 {
             return crash_raise(rc, &err);

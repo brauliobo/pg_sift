@@ -26,21 +26,44 @@ pub unsafe fn col_vet_try(
     let mut dummy = false;
     unsafe { crate::scan::filter::sift_rs_col_vet(cu, sel, &mut dummy, err) }
 }
+#[derive(Debug)]
+pub struct ColFilterTypesTryArgs<'a0, 'a1> {
+    pub cu: *const SiftColUnitC,
+    pub col: c_int,
+    pub tagmask: u32,
+    pub deftag: u8,
+    pub astext: bool,
+    pub sel: *mut SiftColSelC,
+    pub known: &'a0 mut bool,
+    pub err: &'a1 mut SiftErrBuf,
+}
 #[inline]
 pub unsafe fn col_filter_types_try(
-    cu: *const SiftColUnitC,
-    col: c_int,
-    tagmask: u32,
-    deftag: u8,
-    astext: bool,
-    sel: *mut SiftColSelC,
-    known: &mut bool,
-    err: &mut SiftErrBuf,
+    ColFilterTypesTryArgs {
+        cu,
+        col,
+        tagmask,
+        deftag,
+        astext,
+        sel,
+        known,
+        err,
+    }: ColFilterTypesTryArgs<'_, '_>,
 ) -> SiftStatus {
     let mut dummy = false;
     unsafe {
         crate::scan::filter::sift_rs_col_filter_types(
-            cu, col, tagmask, deftag, astext, sel, known, &mut dummy, err,
+            crate::scan::filter::SiftRsColFilterTypesArgs {
+                unit: cu,
+                col,
+                tagmask,
+                deftag,
+                mixed: astext,
+                sel,
+                known,
+                out: &mut dummy,
+                err,
+            },
         )
     }
 }
@@ -60,16 +83,16 @@ pub unsafe fn cseg_prune_try(
 ) -> SiftStatus {
     unsafe {
         let st = crate::guard::run_ffi(err, || {
-            crate::seg::prune::sift_rs_cseg_prune(
+            crate::seg::prune::sift_rs_cseg_prune(crate::seg::prune::SiftRsCsegPruneArgs {
                 seg,
                 col,
-                t,
+                tr: t,
                 keep,
-                from,
-                to,
-                core::ptr::null_mut(),
-                true,
-            )
+                ulo: from,
+                uhi: to,
+                setcut: core::ptr::null_mut(),
+                sets: true,
+            })
         });
         crate::seg::hooks::seg_direct_status(seg, st)
     }
@@ -122,13 +145,14 @@ pub unsafe fn cseg_run_heads_try(
     }
 }
 pub(crate) use crate::scan::read::ops::{
-    sift_rs_col_lane_n, sift_rs_col_row_tids, sift_rs_col_unit_dict_match,
-    sift_rs_col_unit_filter_inline_text,
+    SiftRsColUnitFilterInlineTextArgs, sift_rs_col_lane_n, sift_rs_col_row_tids,
+    sift_rs_col_unit_dict_match, sift_rs_col_unit_filter_inline_text,
 };
 pub(crate) use crate::scan::source::ops::{
-    sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_next, sift_rs_col_open,
+    SiftRsColBeginZonesArgs, SiftRsColOpenArgs, sift_rs_col_begin_zones, sift_rs_col_close,
+    sift_rs_col_next, sift_rs_col_open,
 };
 pub(crate) use crate::scan::unit::seg::{
-    sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems, sift_rs_col_unit_seg_ktab,
-    sift_rs_col_unit_seg_range,
+    SiftRsColUnitSegRangeArgs, sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems,
+    sift_rs_col_unit_seg_ktab, sift_rs_col_unit_seg_range,
 };

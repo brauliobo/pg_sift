@@ -9,13 +9,14 @@ use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::reader::meta::{sift_rs_f1_idx_layout, sift_rs_f1_idx_stats};
 use crate::reader::ops::{
-    sift_rs_f1_idx_dict_match, sift_rs_f1_idx_filter_text, sift_rs_f1_idx_filter_types,
-    sift_rs_f1_idx_read, sift_rs_f1_idx_seg_count, sift_rs_f1_idx_seg_elem_count,
-    sift_rs_f1_idx_seg_hist, sift_rs_f1_idx_seg_range_count, sift_rs_f1_idx_split,
-    sift_rs_f1_idx_unit_agg, sift_rs_f1_idx_unit_bridge, sift_rs_f1_idx_unit_except,
-    sift_rs_f1_idx_unit_head, sift_rs_f1_idx_unit_hist, sift_rs_f1_idx_unit_hll,
-    sift_rs_f1_idx_unit_keeps_except, sift_rs_f1_idx_unit_presence, sift_rs_f1_idx_unit_rollup,
-    sift_rs_f1_idx_unit_rows, sift_rs_f1_idx_zone,
+    SiftRsF1IdxFilterTextArgs, SiftRsF1IdxSegRangeCountArgs, sift_rs_f1_idx_dict_match,
+    sift_rs_f1_idx_filter_text, sift_rs_f1_idx_filter_types, sift_rs_f1_idx_read,
+    sift_rs_f1_idx_seg_count, sift_rs_f1_idx_seg_elem_count, sift_rs_f1_idx_seg_hist,
+    sift_rs_f1_idx_seg_range_count, sift_rs_f1_idx_split, sift_rs_f1_idx_unit_agg,
+    sift_rs_f1_idx_unit_bridge, sift_rs_f1_idx_unit_except, sift_rs_f1_idx_unit_head,
+    sift_rs_f1_idx_unit_hist, sift_rs_f1_idx_unit_hll, sift_rs_f1_idx_unit_keeps_except,
+    sift_rs_f1_idx_unit_presence, sift_rs_f1_idx_unit_rollup, sift_rs_f1_idx_unit_rows,
+    sift_rs_f1_idx_zone,
 };
 use crate::reader::{
     sift_rs_f1_idx_begin, sift_rs_f1_idx_close, sift_rs_f1_idx_elems, sift_rs_f1_idx_live,
@@ -29,12 +30,13 @@ use crate::store::eng_tbl::{sift_f1_idx_key_leaf, sift_f1_idx_preagg};
 use crate::store_run::batch::sift_rs_f1_granules;
 use crate::store_run::open::sift_rs_f1_close;
 use crate::store_run::par::{
-    sift_rs_f1_par_begin, sift_rs_f1_par_end, sift_rs_f1_par_morsel, sift_rs_f1_par_morsel_begin,
-    sift_rs_f1_par_plan_cb, sift_rs_f1_par_unmatched, sift_rs_f1_par_zones,
+    SiftRsF1ParBeginArgs, sift_rs_f1_par_begin, sift_rs_f1_par_end, sift_rs_f1_par_morsel,
+    sift_rs_f1_par_morsel_begin, sift_rs_f1_par_plan_cb, sift_rs_f1_par_unmatched,
+    sift_rs_f1_par_zones,
 };
 use crate::store_run::zone::{
-    sift_rs_f1_zone_compile_quals, sift_rs_f1_zone_scan_arms, sift_rs_f1_zone_scan_run,
-    sift_rs_f1_zone_scan_table,
+    SiftRsF1ZoneScanRunArgs, SiftRsF1ZoneScanTableArgs, sift_rs_f1_zone_compile_quals,
+    sift_rs_f1_zone_scan_arms, sift_rs_f1_zone_scan_run, sift_rs_f1_zone_scan_table,
 };
 use crate::store_run::{
     sift_rs_f1_leaf_holds, sift_rs_f1_owns_rel, sift_rs_f1_schema, sift_rs_f1_stats,
@@ -166,7 +168,6 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_dict_match(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_b3_idx_filter_text(
     impl_p: *mut c_void,
     unit: *const SiftSrcUnitC,
@@ -179,7 +180,17 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_filter_text(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_filter_text(impl_p, unit, leaf, op, c, negate, bits, left, out)
+            sift_rs_f1_idx_filter_text(SiftRsF1IdxFilterTextArgs {
+                impl_ptr: impl_p,
+                unit,
+                leaf,
+                op,
+                c,
+                negate,
+                bits,
+                left,
+                out,
+            })
         })
     }
 }
@@ -338,7 +349,6 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_seg_elem_count(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_b3_idx_seg_range_count(
     impl_p: *mut c_void,
     unit: *const SiftSrcUnitC,
@@ -350,7 +360,16 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_seg_range_count(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_seg_range_count(impl_p, unit, leaf, range.cast(), cx, rows, read, out)
+            sift_rs_f1_idx_seg_range_count(SiftRsF1IdxSegRangeCountArgs {
+                impl_ptr: impl_p,
+                _unit: unit,
+                leaf,
+                range: range.cast(),
+                cx,
+                rows,
+                read,
+                out,
+            })
         })
     }
 }
@@ -366,7 +385,6 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_seg_hist(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_b3_par_begin(
     spec: *const c_void,
     heap: *mut HostRel,
@@ -383,11 +401,11 @@ pub(crate) unsafe extern "C" fn sift_b3_par_begin(
 ) -> *mut c_void {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
-            sift_rs_f1_par_begin(
+            sift_rs_f1_par_begin(SiftRsF1ParBeginArgs {
                 spec,
                 heap,
                 index,
-                keys.cast_mut(),
+                keys: keys.cast_mut(),
                 nkeys,
                 quals,
                 snap,
@@ -396,7 +414,7 @@ pub(crate) unsafe extern "C" fn sift_b3_par_begin(
                 emit,
                 emit_arg,
                 out,
-            )
+            })
         })
     }
 }
@@ -453,7 +471,6 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_b3_zone_scan_table(
     spec: *const c_void,
     g: *mut c_void,
@@ -469,13 +486,21 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_scan_table(
 ) {
     unsafe {
         pg_result(rel, || {
-            sift_rs_f1_zone_scan_table(
-                spec, g, rel, quals, snap, nskip, stats, star, next_chunk, chunk_arg,
-            )
+            sift_rs_f1_zone_scan_table(SiftRsF1ZoneScanTableArgs {
+                spec,
+                g,
+                rel,
+                quals,
+                snap,
+                nskip,
+                stats,
+                star,
+                next_chunk,
+                chunk_arg,
+            })
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_b3_zone_scan_run(
     spec: *const c_void,
     g: *mut c_void,
@@ -494,10 +519,20 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_scan_run(
 ) {
     unsafe {
         pg_result(index, || {
-            sift_rs_f1_zone_scan_run(
-                spec, g, index, keys, nkeys, snap, nskip, router, stats, star, next_chunk,
+            sift_rs_f1_zone_scan_run(SiftRsF1ZoneScanRunArgs {
+                spec,
+                g,
+                index,
+                keys,
+                nkeys,
+                snap,
+                nskip,
+                router,
+                stats,
+                star,
+                next_chunk,
                 chunk_arg,
-            )
+            })
         });
     }
 }

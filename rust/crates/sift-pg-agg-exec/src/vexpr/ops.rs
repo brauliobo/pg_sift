@@ -186,15 +186,28 @@ unsafe fn cast_lanes<S: Copy, D: Copy>(
         }
     }
 }
+#[derive(Debug)]
+pub struct ExecCmpVecArgs<'a0, 'a1, 'a2, 'a3> {
+    pub ty: u32,
+    pub cmp: i32,
+    pub a: &'a0 CSiftVec,
+    pub b: &'a1 CSiftVec,
+    pub bk: bool,
+    pub op: &'a2 CSiftVecOp,
+    pub n: usize,
+    pub out: &'a3 mut [u64; VEC_WORDS],
+}
 pub unsafe fn exec_cmp_vec(
-    ty: u32,
-    cmp: i32,
-    a: &CSiftVec,
-    b: &CSiftVec,
-    bk: bool,
-    op: &CSiftVecOp,
-    n: usize,
-    out: &mut [u64; VEC_WORDS],
+    ExecCmpVecArgs {
+        ty,
+        cmp,
+        a,
+        b,
+        bk,
+        op,
+        n,
+        out,
+    }: ExecCmpVecArgs<'_, '_, '_, '_>,
 ) {
     out.fill(0);
     unsafe {
@@ -235,16 +248,30 @@ pub unsafe fn exec_cmp_vec(
         }
     }
 }
+#[derive(Debug)]
+pub struct ExecCastValuesArgs<'a0> {
+    pub ty: u32,
+    pub ty_to: u32,
+    pub src: *const c_void,
+    pub dst: *mut c_void,
+    pub a: &'a0 CSiftVec,
+    pub scale_from: i32,
+    pub n_usize: usize,
+    pub nw: usize,
+    pub tail: u64,
+}
 pub unsafe fn exec_cast_values(
-    ty: u32,
-    ty_to: u32,
-    src: *const c_void,
-    dst: *mut c_void,
-    a: &CSiftVec,
-    scale_from: i32,
-    n_usize: usize,
-    nw: usize,
-    tail: u64,
+    ExecCastValuesArgs {
+        ty,
+        ty_to,
+        src,
+        dst,
+        a,
+        scale_from,
+        n_usize,
+        nw,
+        tail,
+    }: ExecCastValuesArgs<'_>,
 ) {
     unsafe {
         match (ty, ty_to) {
@@ -318,16 +345,30 @@ pub unsafe fn exec_arith_i128(
         }
     }
 }
+#[derive(Debug)]
+pub struct ExecArithI32Args<'a0> {
+    pub op: u8,
+    pub dst: *mut c_void,
+    pub a: *const c_void,
+    pub b: *const c_void,
+    pub c: i32,
+    pub bk: bool,
+    pub chk: *const u64,
+    pub n: u16,
+    pub fail: &'a0 mut CVexprFail,
+}
 pub unsafe fn exec_arith_i32(
-    op: u8,
-    dst: *mut c_void,
-    a: *const c_void,
-    b: *const c_void,
-    c: i32,
-    bk: bool,
-    chk: *const u64,
-    n: u16,
-    fail: &mut CVexprFail,
+    ExecArithI32Args {
+        op,
+        dst,
+        a,
+        b,
+        c,
+        bk,
+        chk,
+        n,
+        fail,
+    }: ExecArithI32Args<'_>,
 ) {
     unsafe {
         let (o_p, x_p, y_p) = (dst.cast::<i32>(), a.cast::<i32>(), b.cast::<i32>());
@@ -342,6 +383,12 @@ pub unsafe fn exec_arith_i32(
         }
     }
 }
+#[derive(Debug)]
+pub struct ExecArithI64Args<'a0> {
+    pub chk: *const u64,
+    pub n: u16,
+    pub fail: &'a0 mut CVexprFail,
+}
 pub unsafe fn exec_arith_i64(
     op: u8,
     dst: *mut c_void,
@@ -349,9 +396,7 @@ pub unsafe fn exec_arith_i64(
     b: *const c_void,
     c: i64,
     bk: bool,
-    chk: *const u64,
-    n: u16,
-    fail: &mut CVexprFail,
+    ExecArithI64Args { chk, n, fail }: ExecArithI64Args<'_>,
 ) {
     unsafe {
         let (o_p, x_p, y_p) = (dst.cast::<i64>(), a.cast::<i64>(), b.cast::<i64>());
@@ -366,16 +411,30 @@ pub unsafe fn exec_arith_i64(
         }
     }
 }
+#[derive(Debug)]
+pub struct ExecArithF64Args<'a0> {
+    pub op: u8,
+    pub dst: *mut c_void,
+    pub a: *const c_void,
+    pub b: *const c_void,
+    pub c: f64,
+    pub bk: bool,
+    pub chk: *const u64,
+    pub n: u16,
+    pub fail: &'a0 mut CVexprFail,
+}
 pub unsafe fn exec_arith_f64(
-    op: u8,
-    dst: *mut c_void,
-    a: *const c_void,
-    b: *const c_void,
-    c: f64,
-    bk: bool,
-    chk: *const u64,
-    n: u16,
-    fail: &mut CVexprFail,
+    ExecArithF64Args {
+        op,
+        dst,
+        a,
+        b,
+        c,
+        bk,
+        chk,
+        n,
+        fail,
+    }: ExecArithF64Args<'_>,
 ) {
     let n_usize = usize::from(n);
     unsafe {

@@ -47,14 +47,14 @@ pub struct CScopeHotSubKey {
     pub stream_id: u32,
     pub sub_idx: u32,
 }
+use crate::scope::store::cow::rt::{
+    SiftF2bHookCowOpenRawArgs, sift_f2b_hook_cow_open_raw, sift_f2b_phase_visit_cow_span_index,
+};
 pub(crate) use crate::scope::store::cow::rt::{
     sift_f2b_hook_cow_batch_cost, sift_f2b_hook_cow_flush_batch, sift_f2b_hook_cow_link_run,
     sift_f2b_hook_cow_plan_read_packed, sift_f2b_hook_cow_repack_run,
     sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
     sift_f2b_hook_cow_same_payload,
-};
-use crate::scope::store::cow::rt::{
-    sift_f2b_hook_cow_open_raw, sift_f2b_phase_visit_cow_span_index,
 };
 use crate::scope::store::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
 pub(crate) use crate::scope::store::pg_leaf::{
@@ -155,7 +155,17 @@ unsafe fn cow_open_raw(
     let (g, blk, dlen, slen, p) = sift_pg_base::guard::host_out(
         (0u64, 0u32, 0u64, 0u64, ptr::null_mut()),
         |(g, blk, dlen, slen, p), eb| unsafe {
-            sift_f2b_hook_cow_open_raw(rel, root, data_sec.cast(), g, blk, dlen, slen, p, eb)
+            sift_f2b_hook_cow_open_raw(SiftF2bHookCowOpenRawArgs {
+                rel,
+                root,
+                data_sec: data_sec.cast(),
+                root_gen_out: g,
+                root_blk_out: blk,
+                data_len_out: dlen,
+                sec_len_out: slen,
+                raw_out: p,
+                err: eb,
+            })
         },
     )?;
     Ok(CowOpenRaw {
@@ -311,19 +321,35 @@ pub unsafe extern "C" fn sift_scope_cow_key(
         }
     }
 }
+pub(crate) struct SiftRsF2bCowCopySpansArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(crate) prior: *const CScopeCowDir,
+    pub(crate) old_off: u64,
+    pub(crate) len: u64,
+    pub(crate) tag: u16,
+    pub(crate) new_off: u64,
+    pub(crate) spans_p: &'a0 mut *mut CScopeCowSpan,
+    pub(crate) borrowed_p: &'a1 mut *mut u64,
+    pub(crate) nspans_p: &'a2 mut u32,
+    pub(crate) cap_p: &'a3 mut u32,
+    pub(crate) borrowed_total: &'a4 mut u64,
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) ok_out: &'a5 mut bool,
+}
 pub(crate) unsafe fn sift_rs_f2b_cow_copy_spans(
-    prior: *const CScopeCowDir,
-    old_off: u64,
-    len: u64,
-    tag: u16,
-    new_off: u64,
-    spans_p: &mut *mut CScopeCowSpan,
-    borrowed_p: &mut *mut u64,
-    nspans_p: &mut u32,
-    cap_p: &mut u32,
-    borrowed_total: &mut u64,
-    mcxt: *mut HostMemCtx,
-    ok_out: &mut bool,
+    SiftRsF2bCowCopySpansArgs {
+        prior,
+        old_off,
+        len,
+        tag,
+        new_off,
+        spans_p,
+        borrowed_p,
+        nspans_p,
+        cap_p,
+        borrowed_total,
+        mcxt,
+        ok_out,
+    }: SiftRsF2bCowCopySpansArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !sift_scope_cow_has_range(prior, old_off, len, tag) {

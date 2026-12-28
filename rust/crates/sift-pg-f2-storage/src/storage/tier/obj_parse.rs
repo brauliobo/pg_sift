@@ -83,16 +83,30 @@ pub unsafe fn sift_tier_obj_parse_tail(
         }
     }
 }
+#[derive(Debug)]
+pub struct SiftTierObjParseV2RootArgs {
+    pub buf: *const c_void,
+    pub len: u32,
+    pub ref_p: *const SiftTierPartRefC,
+    pub hdr: *mut SiftRemotePartHeaderC,
+    pub image: *mut *mut u8,
+    pub rmeta: *mut SiftRemoteRootMetaC,
+    pub inline_ranges: *mut *mut SiftRemoteRangeC,
+    pub root_entries: *mut *mut SiftRemoteIdxEntryC,
+    pub err: *mut SiftTierErrC,
+}
 pub unsafe fn sift_tier_obj_parse_v2_root(
-    buf: *const c_void,
-    len: u32,
-    ref_p: *const SiftTierPartRefC,
-    hdr: *mut SiftRemotePartHeaderC,
-    image: *mut *mut u8,
-    rmeta: *mut SiftRemoteRootMetaC,
-    inline_ranges: *mut *mut SiftRemoteRangeC,
-    root_entries: *mut *mut SiftRemoteIdxEntryC,
-    err: *mut SiftTierErrC,
+    SiftTierObjParseV2RootArgs {
+        buf,
+        len,
+        ref_p,
+        hdr,
+        image,
+        rmeta,
+        inline_ranges,
+        root_entries,
+        err,
+    }: SiftTierObjParseV2RootArgs,
 ) -> i32 {
     unsafe {
         sift_pg_base::guard::write_opt(image, ptr::null_mut());
@@ -146,15 +160,28 @@ unsafe fn publish_idx_items<S, T: Copy + From<S>>(
         st
     }
 }
+#[derive(Debug)]
+pub struct SiftTierObjParseV2IdxBlockArgs<'a0> {
+    pub buf: *const c_void,
+    pub len: u32,
+    pub expected_level: u16,
+    pub expected_crc: u32,
+    pub stream_len: u64,
+    pub nentries: *mut u32,
+    pub items_out: &'a0 mut *mut c_void,
+    pub err: *mut SiftTierErrC,
+}
 pub unsafe fn sift_tier_obj_parse_v2_idx_block(
-    buf: *const c_void,
-    len: u32,
-    expected_level: u16,
-    expected_crc: u32,
-    stream_len: u64,
-    nentries: *mut u32,
-    items_out: &mut *mut c_void,
-    err: *mut SiftTierErrC,
+    SiftTierObjParseV2IdxBlockArgs {
+        buf,
+        len,
+        expected_level,
+        expected_crc,
+        stream_len,
+        nentries,
+        items_out,
+        err,
+    }: SiftTierObjParseV2IdxBlockArgs<'_>,
 ) -> i32 {
     unsafe {
         sift_pg_base::guard::write_opt(nentries, 0);

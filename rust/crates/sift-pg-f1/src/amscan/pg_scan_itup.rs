@@ -29,7 +29,7 @@ use crate::scan::point_scope::{
 };
 use crate::scan::read::ops::{sift_rs_col_read, sift_rs_col_read_text};
 use crate::scan::source::ops::{
-    sift_col_covers, sift_rs_col_close, sift_rs_col_current, sift_rs_col_open,
+    SiftRsColOpenArgs, sift_col_covers, sift_rs_col_close, sift_rs_col_current, sift_rs_col_open,
 };
 use crate::store::eng_tbl::sift_col_key_range;
 use crate::table::col::api::SiftColDef;
@@ -51,6 +51,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_col::types::{sift_flip7_types_key_numeric, sift_flip7_types_nan_numeric};
 unsafe fn am_scan_source(
     so: &mut ColScanOpaqueC,
@@ -75,17 +76,17 @@ unsafe fn am_scan_source(
         if so.src.is_null() {
             let mut out = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
-            let st = sift_rs_col_open(
-                so.heap,
-                idx,
-                snap,
-                so.scx,
+            let st = sift_rs_col_open(SiftRsColOpenArgs {
+                heap: so.heap,
+                index: idx,
+                snapshot: snap,
+                mcxt: so.scx,
                 flags,
-                ptr::null(),
+                view: ptr::null(),
                 keys,
-                &mut out,
-                &mut eb,
-            );
+                out: &mut out,
+                err: &mut eb,
+            });
             crate::common::check_host_st(st, &eb)?;
             so.src = out.cast();
             so.sflags = flags;
@@ -755,7 +756,7 @@ unsafe fn scan_with_context(
     unsafe {
         let mut relation = pg_leaf!(RootRelation; p0: ord_index_rel(scan));
         let _ = relation.try_call();
-        let mut ctx: CErrCtx = core::mem::zeroed();
+        let mut ctx: CErrCtx = FromZeros::new_zeroed();
         sift_errctx_push(&mut ctx, relation.u32s_0);
         pg_global::call(run);
         sift_errctx_pop(&mut ctx);

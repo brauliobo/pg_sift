@@ -90,7 +90,6 @@ impl TopnColView<'_> {
 
 /// Scans one active batch of `n` rows against theta `(has_th, th_val, th_null)`, invoking
 /// `offer(tid, keys, nulls)` for every surviving candidate and refreshing theta on acceptance.
-#[allow(clippy::too_many_arguments)]
 pub fn scan_table_batch<E, FOffer, FTheta>(
     n: usize,
     mask: Option<&[u64]>,

@@ -17,6 +17,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 pub(super) const PART_READ_PAGE_SIZE: usize = 8208;
 pub use sift_abi::ffi::CItemPointerData as CItemPointer;
 unsafe extern "C" {
@@ -107,7 +108,6 @@ pub(super) unsafe fn sift_granule_open_part(
         unsafe { core::ptr::read((&raw const _r)) }
     }
 }
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(super) unsafe fn sift_f2_prefetch_window(
     rel: *mut sift_abi::HostRel,
@@ -526,11 +526,10 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
         reqs.push(crate::f2::manifest::rt::io_meta::CSiftBlockReq {
             blkno: blk,
             logical_page: p as u32,
-            ..unsafe { core::mem::zeroed() }
+            ..FromZeros::new_zeroed()
         });
     }
-    let mut ios: crate::f2::manifest::rt::io_meta::CSiftExtentReadStream =
-        unsafe { core::mem::zeroed() };
+    let mut ios: crate::f2::manifest::rt::io_meta::CSiftExtentReadStream = FromZeros::new_zeroed();
     let ios_p = &raw mut ios;
     let reqs_p = reqs.as_ptr();
     let rel = a.rel;
@@ -538,21 +537,22 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::manifest::rt::io_meta::sift_ios_begin_reqs(
-                ios_p,
-                rel,
-                reqs_p,
-                np as u32,
-                SIFT_PT_DATA_U32,
-                pgen,
-                pid,
-                SIFT_IOS_SELECTIVE as u32,
+                crate::manifest::rt::io_meta::SiftIosBeginReqsArgs {
+                    ios: ios_p,
+                    rel,
+                    reqs: reqs_p,
+                    nreqs: np as u32,
+                    expect_type: SIFT_PT_DATA_U32,
+                    expect_gen: pgen,
+                    expect_part_id: pid,
+                    mode: SIFT_IOS_SELECTIVE as u32,
+                },
             );
         })?;
     }
     let mut res = Ok(());
     loop {
-        let mut meta: crate::f2::manifest::rt::io_meta::CSiftIoBufMeta =
-            unsafe { core::mem::zeroed() };
+        let mut meta: crate::f2::manifest::rt::io_meta::CSiftIoBufMeta = FromZeros::new_zeroed();
         let mp = &raw mut meta;
         match unsafe { pg_try(move || crate::f2::manifest::rt::io_meta::sift_ios_next(ios_p, mp)) }
         {

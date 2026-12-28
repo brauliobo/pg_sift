@@ -27,15 +27,27 @@ pub(super) fn sift_f2s3_trk_reg_xact_cbs(
         let _ = leaf::f2r_register_track(xact_cb, subxact_cb, &mut SiftErrBuf::default());
     }
 }
+pub(super) struct SiftF2s3TrkNoteInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub(super) index: *mut HostRel,
+    pub(super) new_tid: *const c_void,
+    pub(super) track_on_out: &'a0 mut bool,
+    pub(super) loc_out: &'a1 mut CRelFileLocator,
+    pub(super) tid_u64_out: &'a2 mut u64,
+    pub(super) subid_out: &'a3 mut u32,
+    pub(super) cid_out: &'a4 mut u32,
+    pub(super) work_mem_kb_out: &'a5 mut usize,
+}
 pub(super) unsafe fn sift_f2s3_trk_note_info(
-    index: *mut HostRel,
-    new_tid: *const c_void,
-    track_on_out: &mut bool,
-    loc_out: &mut CRelFileLocator,
-    tid_u64_out: &mut u64,
-    subid_out: &mut u32,
-    cid_out: &mut u32,
-    work_mem_kb_out: &mut usize,
+    SiftF2s3TrkNoteInfoArgs {
+        index,
+        new_tid,
+        track_on_out,
+        loc_out,
+        tid_u64_out,
+        subid_out,
+        cid_out,
+        work_mem_kb_out,
+    }: SiftF2s3TrkNoteInfoArgs<'_, '_, '_, '_, '_, '_>,
 ) {
     let mut c = leaf::RootNoteTid::default();
     unsafe {
@@ -475,15 +487,27 @@ pub(super) unsafe fn sift_f2s3_trk_inline_seal_try(
         Ok(())
     }
 }
+pub(super) struct SiftF2s3TrkSealAskTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+    pub(super) index: *mut HostRel,
+    pub(super) heap: *mut HostRel,
+    pub(super) index_oid_out: &'a0 mut u32,
+    pub(super) now_out: &'a1 mut i64,
+    pub(super) nap_us_out: &'a2 mut i64,
+    pub(super) eligible_out: &'a3 mut bool,
+    pub(super) do_enqueue: bool,
+    pub(super) err: &'a4 mut SiftErrBuf,
+}
 pub(super) unsafe fn sift_f2s3_trk_seal_ask_try(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    index_oid_out: &mut u32,
-    now_out: &mut i64,
-    nap_us_out: &mut i64,
-    eligible_out: &mut bool,
-    do_enqueue: bool,
-    err: &mut SiftErrBuf,
+    SiftF2s3TrkSealAskTryArgs {
+        index,
+        heap,
+        index_oid_out,
+        now_out,
+        nap_us_out,
+        eligible_out,
+        do_enqueue,
+        err,
+    }: SiftF2s3TrkSealAskTryArgs<'_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         if do_enqueue {

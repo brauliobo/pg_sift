@@ -6,8 +6,8 @@ use crate::dispatch::seg::{seg_read_header, seg_sr_release};
 use crate::eval::sift_state_close;
 use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftWbufDoc};
 use crate::eval_api::{
-    sift_eval_pages_ranges, sift_plan_bind, sift_plan_dir_version, sift_state_open,
-    sift_state_query,
+    SiftEvalPagesRangesArgs, sift_eval_pages_ranges, sift_plan_bind, sift_plan_dir_version,
+    sift_state_open, sift_state_query,
 };
 use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_reset, pg_mcxt_switch, pg_pfree,
@@ -77,16 +77,29 @@ fn fct_op9(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
     check_st(st, &eb);
     a
 }
+pub(crate) struct FacetEvalChunkRsArgs<'a0, 'a1> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) plan: *mut c_void,
+    pub(crate) collectcx: *mut sift_abi::HostMemCtx,
+    pub(crate) lo_sb: u32,
+    pub(crate) page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
+    pub(crate) page_arg: *mut c_void,
+    pub(crate) total_out: &'a0 mut i64,
+    pub(crate) err: &'a1 mut SiftErrBuf,
+}
 pub(crate) unsafe fn facet_eval_chunk_rs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    plan: *mut c_void,
-    collectcx: *mut sift_abi::HostMemCtx,
-    lo_sb: u32,
-    page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
-    page_arg: *mut c_void,
-    total_out: &mut i64,
-    err: &mut SiftErrBuf,
+    FacetEvalChunkRsArgs {
+        heap,
+        index,
+        plan,
+        collectcx,
+        lo_sb,
+        page_cb,
+        page_arg,
+        total_out,
+        err,
+    }: FacetEvalChunkRsArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -99,16 +112,16 @@ pub(crate) unsafe fn facet_eval_chunk_rs(
             });
             let (rc, vis) = (res.p[3], res.p[4]);
             let mut cur = lo_sb;
-            *total_out = sift_eval_pages_ranges(
-                plan.cast::<CSiftPlan>(),
+            *total_out = sift_eval_pages_ranges(SiftEvalPagesRangesArgs {
+                plan: plan.cast::<CSiftPlan>(),
                 vis,
-                Some(fct_recheck_verify_tramp),
-                rc,
-                Some(page_cb),
-                page_arg,
-                Some(fct_next_range),
-                (&raw mut cur).cast(),
-            );
+                verify: Some(fct_recheck_verify_tramp),
+                arg: rc,
+                fn_cb: Some(page_cb),
+                fnarg: page_arg,
+                next: Some(fct_next_range),
+                next_arg: (&raw mut cur).cast(),
+            });
             let _ = fct_op9(1, |a| a.p[0] = rc);
             pg_mcxt_switch(old);
         })
@@ -133,7 +146,7 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
                     continue;
                 }
                 let r = sift_wbuf_open(st.index, en, mcxt, None, ptr::null_mut());
-                let mut doc = CSiftWbufDoc::zeroed();
+                let mut doc = CSiftWbufDoc::zero();
                 while sift_wbuf_next(r, &mut doc) {
                     if let Err(ist) = check_interrupts(&mut eb) {
                         check_st(ist, &eb);
@@ -157,28 +170,51 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct FacetF2ChunkRunRsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    pub(crate) col_idx: *mut c_void,
+    pub(crate) ops: *const c_void,
+    pub(crate) tquals: *mut c_void,
+    pub(crate) chunkcx: *mut sift_abi::HostMemCtx,
+    pub(crate) query: *const u8,
+    pub(crate) qlen: c_int,
+    pub(crate) lo_sb: u32,
+    pub(crate) leaf: c_int,
+    pub(crate) page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
+    pub(crate) page_arg: *mut c_void,
+    pub(crate) rls_flush_cb: unsafe fn(*mut c_void) -> SiftStatus,
+    pub(crate) rls_flush_arg: *mut c_void,
+    pub(crate) sink_cb: unsafe extern "C" fn(*mut c_void, *const Bm25aHybridBatch),
+    pub(crate) sink_arg: *mut c_void,
+    pub(crate) br_slot: &'a0 mut *mut c_void,
+    pub(crate) rc_slot: &'a1 mut *mut c_void,
+    pub(crate) ntids_out: &'a2 mut u64,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn facet_f2_chunk_run_rs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    col_idx: *mut c_void,
-    ops: *const c_void,
-    tquals: *mut c_void,
-    chunkcx: *mut sift_abi::HostMemCtx,
-    query: *const u8,
-    qlen: c_int,
-    lo_sb: u32,
-    leaf: c_int,
-    page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
-    page_arg: *mut c_void,
-    rls_flush_cb: unsafe fn(*mut c_void) -> SiftStatus,
-    rls_flush_arg: *mut c_void,
-    sink_cb: unsafe extern "C" fn(*mut c_void, *const Bm25aHybridBatch),
-    sink_arg: *mut c_void,
-    br_slot: &mut *mut c_void,
-    rc_slot: &mut *mut c_void,
-    ntids_out: &mut u64,
-    err: &mut SiftErrBuf,
+    FacetF2ChunkRunRsArgs {
+        heap,
+        index,
+        col_idx,
+        ops,
+        tquals,
+        chunkcx,
+        query,
+        qlen,
+        lo_sb,
+        leaf,
+        page_cb,
+        page_arg,
+        rls_flush_cb,
+        rls_flush_arg,
+        sink_cb,
+        sink_arg,
+        br_slot,
+        rc_slot,
+        ntids_out,
+        err,
+    }: FacetF2ChunkRunRsArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -196,16 +232,16 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
             *br_slot = br.cast();
             *rc_slot = rc;
             let mut cur = lo_sb;
-            let _ = sift_eval_pages_ranges(
-                pl,
+            let _ = sift_eval_pages_ranges(SiftEvalPagesRangesArgs {
+                plan: pl,
                 vis,
-                Some(fct_recheck_verify_tramp),
-                rc,
-                Some(page_cb),
-                page_arg,
-                Some(fct_next_range),
-                (&raw mut cur).cast(),
-            );
+                verify: Some(fct_recheck_verify_tramp),
+                arg: rc,
+                fn_cb: Some(page_cb),
+                fnarg: page_arg,
+                next: Some(fct_next_range),
+                next_arg: (&raw mut cur).cast(),
+            });
             let _ = rls_flush_cb(rls_flush_arg);
             sift_tidbridge_finalize(br);
             let ntids = (*br).ntids;
@@ -232,15 +268,27 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
         })
     }
 }
+pub(crate) struct FacetStateBindRsArgs<'a0, 'a1, 'a2> {
+    pub(crate) index: *mut HostRel,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) mcxt: *mut sift_abi::HostMemCtx,
+    pub(crate) query: *const u8,
+    pub(crate) qlen: c_int,
+    pub(crate) st_out: &'a0 mut *mut c_void,
+    pub(crate) plan_out: &'a1 mut *mut c_void,
+    pub(crate) snap_out: &'a2 mut *mut sift_abi::HostSnap,
+}
 pub(crate) unsafe fn facet_state_bind_rs(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    mcxt: *mut sift_abi::HostMemCtx,
-    query: *const u8,
-    qlen: c_int,
-    st_out: &mut *mut c_void,
-    plan_out: &mut *mut c_void,
-    snap_out: &mut *mut sift_abi::HostSnap,
+    FacetStateBindRsArgs {
+        index,
+        heap,
+        mcxt,
+        query,
+        qlen,
+        st_out,
+        plan_out,
+        snap_out,
+    }: FacetStateBindRsArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -339,7 +387,7 @@ pub(crate) unsafe fn facet_fseg_open_all_rs(
                 n += 1;
             }
             *fsegs_out = raw;
-            *nseg_out = n as c_int;
+            *nseg_out = n as i32;
         })
     }
 }
@@ -468,18 +516,31 @@ pub(crate) unsafe fn facet_fseg_post_close_rs(
         pg_mcxt_reset(tmpcx);
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct FacetReduceSpoolOpRsArgs<'a0, 'a1, 'a2, 'a3> {
+    pub(crate) op: c_int,
+    pub(crate) kb: c_int,
+    pub(crate) term: *const u8,
+    pub(crate) term_len: c_int,
+    pub(crate) count: i64,
+    pub(crate) state_slot: &'a0 mut *mut c_void,
+    pub(crate) out_buf: *mut u8,
+    pub(crate) out_len: &'a1 mut c_int,
+    pub(crate) out_count: &'a2 mut i64,
+    pub(crate) err: &'a3 mut SiftErrBuf,
+}
 pub(crate) unsafe fn facet_reduce_spool_op_rs(
-    op: c_int,
-    kb: c_int,
-    term: *const u8,
-    term_len: c_int,
-    count: i64,
-    state_slot: &mut *mut c_void,
-    out_buf: *mut u8,
-    out_len: &mut c_int,
-    out_count: &mut i64,
-    err: &mut SiftErrBuf,
+    FacetReduceSpoolOpRsArgs {
+        op,
+        kb,
+        term,
+        term_len,
+        count,
+        state_slot,
+        out_buf,
+        out_len,
+        out_count,
+        err,
+    }: FacetReduceSpoolOpRsArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         if op == 6 {

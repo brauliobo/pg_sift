@@ -100,8 +100,8 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
             if *sp.col.add(i) == SCOPE_COL_KEY {
                 st.emit_key = true;
             }
-            if *sp.col.add(i) == SCOPE_COL_MONTH && (i as c_int) < tl_len {
-                let te = pg_list_nth(tlist.cast(), i as c_int);
+            if *sp.col.add(i) == SCOPE_COL_MONTH && (i as i32) < tl_len {
+                let te = pg_list_nth(tlist.cast(), i as i32);
                 let expr = *te.cast::<*mut c_void>().add(1);
                 let gr = leaf::custom_scan::AggScopeExprGrain::new(3, expr).query();
                 st.time_grain = gr.oid0;

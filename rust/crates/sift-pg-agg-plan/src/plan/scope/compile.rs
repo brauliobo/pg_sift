@@ -48,9 +48,9 @@ use crate::plan::scope::plan_path::{
     plan_out_walk_and_exprs,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_agg_abi::acc::CSiftAggCall;
+use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::plan_core::{compile_agg_arg_ok, is_int_oid};
 use sift_scope_plan::scan::{
     SAGG_AVG_DISTINCT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_SUM_DISTINCT,
@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut c
                 ok = true;
                 return Ok(());
             }
-            let mut g: CSiftAggCall = MaybeUninit::zeroed().assume_init();
+            let mut g: CSiftAggCall = FromZeros::new_zeroed();
             g.restype = restype;
             let handled_map =
                 plan.spec.map_each && sift_agg_scope_map_each_agg(p, written, a, &mut g);
@@ -283,11 +283,11 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                 let buf = pg_alloc_typed::<c_int>(total, false)?;
                 let dst = opt_slice_mut(buf, total);
                 for i in 0..nlo as usize {
-                    dst[i] = list_nth_int((plan.lo_strats) as usize as u64, i as c_int)?;
+                    dst[i] = list_nth_int((plan.lo_strats) as usize as u64, i as i32)?;
                 }
                 for i in 0..nhi as usize {
                     dst[nlo as usize + i] =
-                        list_nth_int((plan.hi_strats) as usize as u64, i as c_int)?;
+                        list_nth_int((plan.hi_strats) as usize as u64, i as i32)?;
                 }
                 plan.spec.bound_strat = buf;
             }
@@ -343,7 +343,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                     let dgs = opt_slice(plan.spec.dim_groups, ndg.max(0) as usize);
                     for (i, dg) in dgs.iter().enumerate() {
                         if expr_eq(g, dg.expr)? {
-                            slot = i as c_int;
+                            slot = i as i32;
                         }
                     }
                     sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_DIM, slot));
@@ -380,7 +380,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 let kgs = pg_alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
                 let dst = opt_slice_mut(kgs, nkr as usize);
                 for (i, slot) in dst.iter_mut().enumerate() {
-                    let ke = list_nth((plan.key_rel_group_exprs) as usize as u64, i as c_int)?;
+                    let ke = list_nth((plan.key_rel_group_exprs) as usize as u64, i as i32)?;
                     let (ty, _, coll) = expr_type_mod_coll(ke)?;
                     *slot = CScopeKeyGroup { r#type: ty, coll };
                 }
@@ -474,7 +474,7 @@ pub unsafe fn compile_scan_rs(
                 plan.spec.key_array,
                 plan.layout.member_col,
             );
-            let mut sp: CScopeSpec = MaybeUninit::zeroed().assume_init();
+            let mut sp: CScopeSpec = FromZeros::new_zeroed();
             sp.relid = relid;
             sp.is_table = is_table;
             sp.ord = ord;

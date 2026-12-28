@@ -347,14 +347,16 @@ pub unsafe fn sift_f2d_rowbuf_add_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
-            rb.cast(),
-            tid,
-            xmin,
-            cmin,
-            0,
-            key,
-            cells.cast(),
-            elem.cast(),
+            crate::f2::storage::l0::rowbuf::SiftR3RowbufAddArgs {
+                rb: rb.cast(),
+                tid,
+                xmin,
+                cmin,
+                subxid: 0,
+                key,
+                cells: cells.cast(),
+                elem: elem.cast(),
+            },
         )
     }
 }
@@ -401,13 +403,15 @@ pub unsafe fn sift_f2d_pend_del_read_live_try(
             &mut s,
             nrecs_out,
             ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            false,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut r,
-            err,
+            crate::f2::storage::l0::del::pend::SiftR3PendDelReadChainArgs {
+                npages_out: ptr::null_mut(),
+                snap: ptr::null_mut(),
+                do_trim: false,
+                released: ptr::null_mut(),
+                nreleased: ptr::null_mut(),
+                out: &mut r,
+                err,
+            },
         )
     };
     *recs_out = r;

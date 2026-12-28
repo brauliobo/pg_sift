@@ -151,15 +151,28 @@ pub unsafe fn sift_rs_skip_query(
         Ok(())
     }
 }
+#[derive(Debug)]
+pub struct SiftRsSkipProbeKindArgs {
+    pub rel: *mut sift_abi::HostRel,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
+    pub r: *mut CSkipReader,
+    pub q: *const CSkipQuery,
+    pub g: u32,
+    pub no_nulls: bool,
+    pub kind_out: *mut c_int,
+    pub verdict_out: *mut c_int,
+}
 pub unsafe fn sift_rs_skip_probe_kind(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    r: *mut CSkipReader,
-    q: *const CSkipQuery,
-    g: u32,
-    no_nulls: bool,
-    kind_out: *mut c_int,
-    verdict_out: *mut c_int,
+    SiftRsSkipProbeKindArgs {
+        rel,
+        part,
+        r,
+        q,
+        g,
+        no_nulls,
+        kind_out,
+        verdict_out,
+    }: SiftRsSkipProbeKindArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::guard::write_opt(kind_out, 0);

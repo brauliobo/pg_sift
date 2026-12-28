@@ -15,15 +15,28 @@ use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 /* ---- Fallible C-ABI entrypoints (wrapped by 3-line C trampolines in seg.c) ---- */
+#[derive(Debug)]
+pub struct SiftRsR3SegwBeginArgs<'a0, 'a1> {
+    pub wt: *mut sift_abi::HostWriteTarget,
+    pub seg_gen: u64,
+    pub rf: *const CSiftScoreRef,
+    pub mcxt: *mut sift_abi::HostMemCtx,
+    pub positions: bool,
+    pub budget: usize,
+    pub out_w: &'a0 mut *mut CSiftSegmentWriter,
+    pub err: &'a1 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_r3_segw_begin(
-    wt: *mut sift_abi::HostWriteTarget,
-    seg_gen: u64,
-    rf: *const CSiftScoreRef,
-    mcxt: *mut sift_abi::HostMemCtx,
-    positions: bool,
-    budget: usize,
-    out_w: &mut *mut CSiftSegmentWriter,
-    err: &mut SiftErrBuf,
+    SiftRsR3SegwBeginArgs {
+        wt,
+        seg_gen,
+        rf,
+        mcxt,
+        positions,
+        budget,
+        out_w,
+        err,
+    }: SiftRsR3SegwBeginArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
         let old = pg_mcxt_switch(mcxt);
@@ -164,15 +177,28 @@ pub unsafe fn sift_rs_r3_segw_captured_attrs(
     }
     unsafe { sift_rs_r3_segw_attrs(w, &raw const src, err) }
 }
+#[derive(Debug)]
+pub struct SiftRsR3SegwAddDocsAttrsArgs<'a0> {
+    pub w: *mut CSiftSegmentWriter,
+    pub keys: *const u64,
+    pub dl: *const u16,
+    pub fdl: *const u16,
+    pub values: *const i64,
+    pub nulls: *const u8,
+    pub n: c_int,
+    pub err: &'a0 mut SiftErrBuf,
+}
 pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
-    w: *mut CSiftSegmentWriter,
-    keys: *const u64,
-    dl: *const u16,
-    fdl: *const u16,
-    values: *const i64,
-    nulls: *const u8,
-    n: c_int,
-    err: &mut SiftErrBuf,
+    SiftRsR3SegwAddDocsAttrsArgs {
+        w,
+        keys,
+        dl,
+        fdl,
+        values,
+        nulls,
+        n,
+        err,
+    }: SiftRsR3SegwAddDocsAttrsArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let w = &mut *w;

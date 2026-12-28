@@ -161,7 +161,7 @@ pub struct CSiftScopeExecStats {
     pub bypass: *const c_char,
 }
 impl CSiftScopeExecStats {
-    pub const fn zeroed() -> Self {
+    pub const fn zero() -> Self {
         Self {
             years: 0,
             months: 0,
@@ -196,7 +196,7 @@ pub static sift_scope_xs_on: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
 #[unsafe(no_mangle)]
 pub static sift_scope_xs: crate::scope::store::CStaticCell<CSiftScopeExecStats> =
-    crate::scope::store::CStaticCell::new(CSiftScopeExecStats::zeroed());
+    crate::scope::store::CStaticCell::new(CSiftScopeExecStats::zero());
 #[inline]
 pub(crate) fn xs_on() -> bool {
     sift_scope_xs_on.load(core::sync::atomic::Ordering::Relaxed)

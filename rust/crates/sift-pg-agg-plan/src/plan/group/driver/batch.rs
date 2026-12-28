@@ -1,8 +1,9 @@
 use super::fold::{plain_batch_inner, vec_valid_at};
 use super::{CGrpArgs, SIFT_PACK_MAX_KEYS};
 use crate::hooks::{
-    aggk, group_dist_tiers, group_filter_use, sift_rs_group_dist_fused_group,
-    sift_rs_group_dist_group_rows, sift_rs_group_rows_split, sift_tlht_bytes, vec_int_at,
+    SiftRsGroupRowsSplitArgs, aggk, group_dist_tiers, group_filter_use,
+    sift_rs_group_dist_fused_group, sift_rs_group_dist_group_rows, sift_rs_group_rows_split,
+    sift_tlht_bytes, vec_int_at,
 };
 use crate::hooks::{
     group_batch_chunk_cap as sift_rs_group_batch_chunk_cap,
@@ -220,16 +221,16 @@ unsafe fn grouped_slice_inner(
         };
         if st.frozen {
             let kept = sift_pg_base::guard::host_out(0u16, |output, eb| {
-                sift_rs_group_rows_split(
-                    g.cast(),
-                    set.cast(),
-                    raw_keyvec.cast(),
-                    argvec.cast(),
+                sift_rs_group_rows_split(SiftRsGroupRowsSplitArgs {
+                    g: g.cast(),
+                    set: set.cast(),
+                    keyvec: raw_keyvec.cast(),
+                    argvec: argvec.cast(),
                     hash,
                     n,
-                    output,
-                    eb,
-                )
+                    out_kept: output,
+                    err: eb,
+                })
             })?;
             n = kept;
         } else if set_locked(st) {

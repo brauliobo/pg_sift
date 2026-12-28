@@ -61,7 +61,18 @@ pub unsafe extern "C" fn sift_star_lazy_match_index_keys_at(
     ep: *mut c_void,
 ) -> bool {
     (planner_entry(|| {
-        crate::plan::pb::join_star::export_star_lazy_match_keys(ix, ka, kt, kc, ic, ep, of, nk)
+        crate::plan::pb::join_star::export_star_lazy_match_keys(
+            crate::plan::pb::join_star::ExportStarLazyMatchKeysArgs {
+                ix,
+                ka,
+                kt,
+                kc,
+                ic,
+                ep,
+                of,
+                nk,
+            },
+        )
     })) != 0
 }
 pub unsafe extern "C" fn sift_star_lazy_match_const_col(
@@ -219,7 +230,18 @@ pub unsafe extern "C" fn sift_agg_range_join_periods(
     cs: *mut c_void,
 ) -> bool {
     planner_entry(|| {
-        crate::plan::pb::range_win::range_join_periods_rs(r.cast(), l, s, ao, cb, cx, wd, cs)
+        crate::plan::pb::range_win::range_join_periods_rs(
+            crate::plan::pb::range_win::RangeJoinPeriodsRsArgs {
+                root: r.cast(),
+                rel: l,
+                spec: s,
+                att_out: ao,
+                cb,
+                ctx: cx,
+                wd_out: wd,
+                cs_out: cs,
+            },
+        )
     })
 }
 pub unsafe fn sift_agg_win_frame(
@@ -332,7 +354,7 @@ pub unsafe extern "C" fn sift_agg_scope_count(p: *mut c_void) -> c_int {
         ..Default::default()
     };
     planner_entry(|| request.execute());
-    request.count as c_int
+    request.count as i32
 }
 pub unsafe extern "C" fn sift_agg_scope_candidate(
     p: *mut c_void,

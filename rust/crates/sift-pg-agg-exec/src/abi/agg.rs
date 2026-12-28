@@ -27,6 +27,7 @@ pub struct ScopeKey {
     pub derive: i32,
     pub collid: u32,
 }
+sift_pg_base::from_zeros!(ScopeKey);
 /// C-ABI mirror of `SiftAggFunc` (`src/agg/engine.h`, size 132).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -48,7 +48,7 @@ pub(crate) unsafe fn bm25a_extract_buffile_write_try(
 pub(crate) use crate::pg::externs::BufFileClose as bm25a_extract_buffile_close;
 pub(crate) unsafe fn bm25a_extract_key_fn_kind(keys: *const c_void, col: c_int) -> c_int {
     let a = Bm25aCall::new((keys.cast_mut(),)).ints([i64::from(col)]);
-    unsafe { a.invoke_infallible(bm25a_leaf_extract, 6).i[1] as c_int }
+    unsafe { a.invoke_infallible(bm25a_leaf_extract, 6).i[1] as i32 }
 }
 pub(crate) unsafe fn bm25a_extract_numeric_out_try(
     raw: *const u8,
@@ -127,7 +127,7 @@ pub(crate) unsafe fn bm25a_ranges_wait_try(
 }
 pub(crate) unsafe fn bm25a_ranges_spin_op(shared: *mut c_void, op: c_int, arg: c_int) -> c_int {
     let a = Bm25aCall::new((shared,)).ints([i64::from(op), i64::from(arg)]);
-    unsafe { a.invoke_infallible(bm25a_leaf_ranges, 2).i[2] as c_int }
+    unsafe { a.invoke_infallible(bm25a_leaf_ranges, 2).i[2] as i32 }
 }
 pub(crate) unsafe fn bm25a_ranges_publish_leaf(
     shared: *mut c_void,

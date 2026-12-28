@@ -95,16 +95,29 @@ pub(crate) fn fill_active_int_with(
     saw_null
 }
 
+#[derive(Debug)]
+pub struct FillActiveIntPlainArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub active: &'a0 [u64],
+    pub src: &'a1 [i64],
+    pub isnull: &'a2 [u8],
+    pub xor_mask: u64,
+    pub out: &'a3 mut [u64],
+    pub knulls: Option<&'a4 mut [u64]>,
+    pub kbit: u32,
+    pub nonnull_cnt: Option<&'a5 mut [u64]>,
+}
 /// NULL-aware plain integer gather into `out` with optional `knulls` bitmask and `nonnull_cnt`.
 pub fn fill_active_int_plain(
-    active: &[u64],
-    src: &[i64],
-    isnull: &[u8],
-    xor_mask: u64,
-    out: &mut [u64],
-    knulls: Option<&mut [u64]>,
-    kbit: u32,
-    nonnull_cnt: Option<&mut [u64]>,
+    FillActiveIntPlainArgs {
+        active,
+        src,
+        isnull,
+        xor_mask,
+        out,
+        knulls,
+        kbit,
+        nonnull_cnt,
+    }: FillActiveIntPlainArgs<'_, '_, '_, '_, '_, '_>,
 ) -> bool {
     fill_active_int_with(
         active,
@@ -118,17 +131,31 @@ pub fn fill_active_int_plain(
     )
 }
 
+#[derive(Debug)]
+pub struct FillActiveIntExtractArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+    pub active: &'a0 [u64],
+    pub src: &'a1 [i64],
+    pub isnull: &'a2 [u8],
+    pub unit_us: i64,
+    pub xor_mask: u64,
+    pub out: &'a3 mut [u64],
+    pub knulls: Option<&'a4 mut [u64]>,
+    pub kbit: u32,
+    pub nonnull_cnt: Option<&'a5 mut [u64]>,
+}
 /// NULL-aware timestamp extract into `out`. Returns `(all_ok, saw_null)`.
 pub fn fill_active_int_extract(
-    active: &[u64],
-    src: &[i64],
-    isnull: &[u8],
-    unit_us: i64,
-    xor_mask: u64,
-    out: &mut [u64],
-    knulls: Option<&mut [u64]>,
-    kbit: u32,
-    nonnull_cnt: Option<&mut [u64]>,
+    FillActiveIntExtractArgs {
+        active,
+        src,
+        isnull,
+        unit_us,
+        xor_mask,
+        out,
+        knulls,
+        kbit,
+        nonnull_cnt,
+    }: FillActiveIntExtractArgs<'_, '_, '_, '_, '_, '_>,
 ) -> (bool, bool) {
     let mut all_ok = true;
     let saw_null = fill_active_int_with(

@@ -178,20 +178,35 @@ pub fn encode_image_numeric_digits(
     total as u32
 }
 
+#[derive(Debug)]
+pub struct WideZoneKeepsArgs {
+    pub z0_min: i64,
+    pub z0_max: i64,
+    pub z0_nvals: u32,
+    pub z0_nnull: u32,
+    pub z0_flags: u32,
+    pub z1_min: i64,
+    pub z1_max: i64,
+    pub z1_flags: u32,
+    pub op: i32,
+    pub val_hi: i64,
+    pub val_lo: i64,
+}
 /// Wide-integer zone pruning check matching `src/col/f1/widescan.c:zone_keeps`.
-#[allow(clippy::too_many_arguments)]
 pub const fn wide_zone_keeps(
-    z0_min: i64,
-    z0_max: i64,
-    z0_nvals: u32,
-    z0_nnull: u32,
-    z0_flags: u32,
-    z1_min: i64,
-    z1_max: i64,
-    z1_flags: u32,
-    op: i32,
-    val_hi: i64,
-    val_lo: i64,
+    WideZoneKeepsArgs {
+        z0_min,
+        z0_max,
+        z0_nvals,
+        z0_nnull,
+        z0_flags,
+        z1_min,
+        z1_max,
+        z1_flags,
+        op,
+        val_hi,
+        val_lo,
+    }: WideZoneKeepsArgs,
 ) -> bool {
     const SIFT_COLZ_OVERFLOW: u32 = 8;
 

@@ -1,5 +1,6 @@
 #![cfg(feature = "testing")]
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "testing")]
 pub(crate) mod cases;
 #[cfg(feature = "testing")]
@@ -574,7 +575,7 @@ pub(crate) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
             storage::sift_f2s_pg_relation_open(u64::from(oid), &raw mut oa_p0, eb)
         });
         let rel = oa_p0;
-        let mut meta: SiftScopeMetaC = core::mem::zeroed();
+        let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
         let opened = if sift_pg_w5b_rel_is_scope_am(rel.cast()) {
             let hoid = reads::sift_f2s_pg_index_heap_oid(rel) as u32;
             let heap = open_test_relation(

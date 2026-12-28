@@ -47,9 +47,9 @@ sift_pg_base::pg_backend_local! {
     static CC: RefCell<HostCache> = RefCell::new(HostCache::new());
 }
 use crate::leaf::cache::{
-    cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try, cc_cd_fits_read_try, cc_cd_follow_try,
-    cc_cd_watch_matches, cc_init_host, cc_pd_load_try, cc_pd_set_probe_rel, cc_read_pd_head_try,
-    cc_rel_info, cc_stamp_read_try, cc_tv_info,
+    CcPdLoadTryArgs, CcRelInfoArgs, cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try,
+    cc_cd_fits_read_try, cc_cd_follow_try, cc_cd_watch_matches, cc_init_host, cc_pd_load_try,
+    cc_pd_set_probe_rel, cc_read_pd_head_try, cc_rel_info, cc_stamp_read_try, cc_tv_info,
 };
 #[inline]
 fn delete_slot_cx(slot: Option<HostSlot>) {
@@ -112,18 +112,18 @@ unsafe fn read_cc_rel_info(rel: *mut HostRel, entry: *const c_void) -> CcRelInfo
         appends: 0,
     };
     unsafe {
-        cc_rel_info(
+        cc_rel_info(CcRelInfoArgs {
             rel,
             entry,
-            &mut raw_loc,
-            &mut info.relhash,
-            &mut info.part_id,
-            &mut info.mgen,
-            &mut info.recovery,
-            &mut info.tail_backed,
-            &mut info.tail_or_pd,
-            &mut info.appends,
-        );
+            loc_out: &mut raw_loc,
+            rh_out: &mut info.relhash,
+            pid_out: &mut info.part_id,
+            mg_out: &mut info.mgen,
+            rec_out: &mut info.recovery,
+            tb_out: &mut info.tail_backed,
+            blk_out: &mut info.tail_or_pd,
+            app_out: &mut info.appends,
+        });
     }
     info.loc = to_cache_loc(raw_loc);
     info
@@ -246,16 +246,16 @@ pub unsafe fn sift_rs_pend_del_log(
         let (mut cx, mut log_ptr) = (ptr::null_mut(), ptr::null_mut());
         let mut stamp = CPageStamp::default();
         let (mut is_probe, mut stable) = (false, false);
-        cc_pd_load_try(
+        cc_pd_load_try(CcPdLoadTryArgs {
             rel,
             entry,
-            pd_head,
-            &mut cx,
-            &mut log_ptr,
-            &mut stamp,
-            &mut is_probe,
-            &mut stable,
-        )?;
+            head: pd_head,
+            cx_out: &mut cx,
+            log_out: &mut log_ptr,
+            stamp_out: &mut stamp,
+            is_probe_out: &mut is_probe,
+            stable_out: &mut stable,
+        })?;
         let slot = HostSlot {
             key,
             cx: cx.cast(),

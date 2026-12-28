@@ -330,15 +330,27 @@ pub(crate) unsafe fn sift_rs_f1_tomb_deleted_in(
         Ok(())
     }
 }
+pub(crate) struct SiftRsF1TombDeletedOffsetsArgs {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) t: *const CSiftTombLog,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) block: u32,
+    pub(crate) budget: u32,
+    pub(crate) mask: *mut u64,
+    pub(crate) memo: *mut CSiftTombMemo,
+    pub(crate) out: *mut bool,
+}
 pub(crate) unsafe fn sift_rs_f1_tomb_deleted_offsets(
-    rel: *mut HostRel,
-    t: *const CSiftTombLog,
-    snap: *mut sift_abi::HostSnap,
-    block: u32,
-    budget: u32,
-    mask: *mut u64,
-    memo: *mut CSiftTombMemo,
-    out: *mut bool,
+    SiftRsF1TombDeletedOffsetsArgs {
+        rel,
+        t,
+        snap,
+        block,
+        budget,
+        mask,
+        memo,
+        out,
+    }: SiftRsF1TombDeletedOffsetsArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         {

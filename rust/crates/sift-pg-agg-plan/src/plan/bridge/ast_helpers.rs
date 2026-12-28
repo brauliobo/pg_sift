@@ -7,6 +7,7 @@ use crate::plan::host::invoke;
 use crate::plan::host::rewrite::throwing;
 use core::ffi::{CStr, c_char, c_void};
 use sift_abi::PgList;
+use sift_pg_base::zero::FromZeros;
 
 use sift_host::SiftError;
 use sift_planner::analytical_plan::is_pg_count_agg;
@@ -284,15 +285,28 @@ pub fn is_pg_count_agg_impl(a: *mut core::ffi::c_void) -> Result<bool, SiftError
     ))
 }
 
+#[derive(Debug)]
+pub struct CollectUnionArmsImplArgs<'a0> {
+    pub sq: *mut c_void,
+    pub node: *mut c_void,
+    pub want_all: bool,
+    pub rej_sb: bool,
+    pub max_arms: i32,
+    pub arm_ok_fn: *mut c_void,
+    pub arm_ok_arg: *mut c_void,
+    pub refs: &'a0 mut *mut c_void,
+}
 pub fn collect_union_arms_impl(
-    sq: *mut c_void,
-    node: *mut c_void,
-    want_all: bool,
-    rej_sb: bool,
-    max_arms: i32,
-    arm_ok_fn: *mut c_void,
-    arm_ok_arg: *mut c_void,
-    refs: &mut *mut c_void,
+    CollectUnionArmsImplArgs {
+        sq,
+        node,
+        want_all,
+        rej_sb,
+        max_arms,
+        arm_ok_fn,
+        arm_ok_arg,
+        refs,
+    }: CollectUnionArmsImplArgs<'_>,
 ) -> Result<bool, SiftError> {
     sift_pg_base::pg::error::check_interrupts()?;
     let t = tag_of(node);
@@ -323,26 +337,26 @@ pub fn collect_union_arms_impl(
     let is_all = ((so[0] >> 8) & 1) != 0;
     Ok(is_union
         && is_all == want_all
-        && collect_union_arms_impl(
+        && collect_union_arms_impl(CollectUnionArmsImplArgs {
             sq,
-            so[1] as usize as *mut c_void,
+            node: so[1] as usize as *mut c_void,
             want_all,
             rej_sb,
             max_arms,
             arm_ok_fn,
             arm_ok_arg,
             refs,
-        )?
-        && collect_union_arms_impl(
+        })?
+        && collect_union_arms_impl(CollectUnionArmsImplArgs {
             sq,
-            so[2] as usize as *mut c_void,
+            node: so[2] as usize as *mut c_void,
             want_all,
             rej_sb,
             max_arms,
             arm_ok_fn,
             arm_ok_arg,
             refs,
-        )?)
+        })?)
 }
 
 pub fn ungroup_expr_impl(
@@ -508,7 +522,7 @@ pub fn col_only_elem_slot0_impl(
         }
         return col_only_elem_slot0_impl(spec, &raw const d.src, reject_empty);
     }
-    let mut it: CSiftAggPgItem = unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
+    let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
     let _ = invoke::void_ptr_ptr_ptr(
         sift_agg_pgexpr_item as *mut c_void,
         spec.cast_mut().cast(),

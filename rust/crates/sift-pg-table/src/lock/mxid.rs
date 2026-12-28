@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_rs_mx_lower_filter(
                 status: item.status,
             };
         }
-        sift_pg_base::guard::write_opt(out_n, w as c_int);
+        sift_pg_base::guard::write_opt(out_n, w as i32);
         above
     }
 }

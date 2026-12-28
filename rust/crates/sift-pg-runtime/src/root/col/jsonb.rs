@@ -26,11 +26,12 @@ unsafe fn sift_shred_reset_keys(sh: *mut c_void) {
     unsafe { crate::col::shred::exports::sift_shred_reset_keys(sh.cast()) }
 }
 use crate::col::shred::host::{
-    sift_flip7_jsonb_desc_attr_info, sift_flip7_jsonb_doc_group_info,
-    sift_flip7_jsonb_doc_group_key, sift_flip7_jsonb_doc_pay, sift_flip7_jsonb_doc_slot,
-    sift_flip7_jsonb_index_desc, sift_flip7_jsonb_present_mask, sift_flip7_jsonb_shred_ensure,
-    sift_flip7_jsonb_shred_row_fill, sift_flip7_jsonb_shred_set_pay_fn, sift_flip7_jsonb_spec_col,
-    sift_flip7_jsonb_spec_group, sift_flip7_jsonb_spec_parse,
+    SiftFlip7JsonbShredRowFillArgs, sift_flip7_jsonb_desc_attr_info,
+    sift_flip7_jsonb_doc_group_info, sift_flip7_jsonb_doc_group_key, sift_flip7_jsonb_doc_pay,
+    sift_flip7_jsonb_doc_slot, sift_flip7_jsonb_index_desc, sift_flip7_jsonb_present_mask,
+    sift_flip7_jsonb_shred_ensure, sift_flip7_jsonb_shred_row_fill,
+    sift_flip7_jsonb_shred_set_pay_fn, sift_flip7_jsonb_spec_col, sift_flip7_jsonb_spec_group,
+    sift_flip7_jsonb_spec_parse,
 };
 fn leading_key(path: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -192,12 +193,12 @@ pub unsafe fn sift_rs_col_shred_create_for(
         for i in 1..=natts_u {
             let (mut is_jsonb, mut is_array) = (false, false);
             let name_ptr =
-                sift_flip7_jsonb_desc_attr_info(desc, i as c_int, &mut is_jsonb, &mut is_array);
+                sift_flip7_jsonb_desc_attr_info(desc, i as i32, &mut is_jsonb, &mut is_array);
             if (is_jsonb || is_array) && !name_ptr.is_null() {
                 let name_bytes = CStr::from_ptr(name_ptr).to_bytes();
                 let at = &mut *a.attr.add(i);
                 at.name = host_strdup_bytes(mcxt, name_bytes);
-                at.attno = i as c_int;
+                at.attno = i as i32;
                 at.array = is_array;
             }
         }
@@ -413,7 +414,7 @@ unsafe fn set_value(
     slot: u32,
 ) {
     unsafe {
-        *v = SiftColValue::zeroed();
+        *v = SiftColValue::zero();
         let mut sd = SlotData::default();
         sift_flip7_jsonb_doc_slot(sh, col, slot, &mut sd);
         v.tag = sd.tag;
@@ -474,18 +475,18 @@ pub unsafe fn sift_rs_col_shred_row_rc(
             is_array.push(at.array);
         }
         let mut text = ptr::null();
-        let ok = sift_flip7_jsonb_shred_row_fill(
-            a.sh,
+        let ok = sift_flip7_jsonb_shred_row_fill(SiftFlip7JsonbShredRowFillArgs {
+            sh_p: a.sh,
             mcxt,
-            a.natts,
-            names.as_ptr(),
-            has_leaves.as_ptr(),
-            is_array.as_ptr(),
+            natts: a.natts,
+            names: names.as_ptr(),
+            has_leaves: has_leaves.as_ptr(),
+            is_array: is_array.as_ptr(),
             values,
             isnull,
             rc,
-            &mut text,
-        );
+            text_out: &mut text,
+        });
         if !ok {
             return false;
         }
@@ -519,7 +520,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                             &mut ltag,
                         );
                         let gv = &mut *row_ref.val.add(base_slot + l);
-                        *gv = SiftColValue::zeroed();
+                        *gv = SiftColValue::zero();
                         if lstate != SIFT_SHRED_VALUE {
                             gv.isnull = true;
                             gv.overflow = lstate == SIFT_SHRED_OVERFLOW;
@@ -552,7 +553,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                                 for k in 0..n {
                                     let slot_v = &mut *e_ptr.add(k as usize);
                                     if cl.kind == LeafKind::MapKey {
-                                        *slot_v = SiftColValue::zeroed();
+                                        *slot_v = SiftColValue::zero();
                                         let mut klen = 0u32;
                                         let ks = sift_flip7_jsonb_doc_group_key(
                                             a.sh, lf.group, k, &mut klen,
@@ -583,7 +584,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                     }
                     LeafKind::Present => {
                         let v = &mut *row_ref.val.add(base_slot + l);
-                        *v = SiftColValue::zeroed();
+                        *v = SiftColValue::zero();
                         v.isnull = *isnull.add(i - 1);
                         v.v.i = 1;
                     }

@@ -190,7 +190,7 @@ pub unsafe fn sift_afilt_reset(
                 io: ci.io_bytes_row,
                 ..SiftConjunctState::default()
             };
-            bufs.order[i] = i as c_int;
+            bufs.order[i] = i as i32;
         }
         let mut i = 0usize;
         while i < n {
@@ -200,8 +200,8 @@ pub unsafe fn sift_afilt_reset(
                     j += 1;
                 }
             }
-            bufs.seg_start[i..j].fill(i as c_int);
-            bufs.seg_end[i..j].fill(j as c_int);
+            bufs.seg_start[i..j].fill(i as i32);
+            bufs.seg_end[i..j].fill(j as i32);
             i = j;
         }
         let mut ignored = 0u32;
@@ -312,7 +312,7 @@ pub unsafe fn sift_afilt_granule_done(af: *mut SiftAdaptiveFilter, survived: boo
                 let pos = (start_cur + k) % n;
                 let front = bufs.seg_start[pos] as usize;
                 if bufs.st[bufs.order[pos] as usize].barrier_group == 0 && pos != front {
-                    explore_cursor = ((pos + 1) % n) as c_int;
+                    explore_cursor = ((pos + 1) % n) as i32;
                     let moved = bufs.order[pos];
                     bufs.cur[front + 1..=pos].copy_from_slice(&bufs.order[front..pos]);
                     bufs.cur[front] = moved;

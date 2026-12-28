@@ -22,8 +22,8 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod serialize;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
 pub(crate) use serialize::{
-    collect_pids_vec, sift_rs_f2a_mpost_finish, sift_rs_f2a_mpost_finish_source,
-    sift_rs_f2a_mpost_mw_close, sift_rs_f2a_mpost_mw_serialize,
+    SiftRsF2aMpostFinishSourceArgs, collect_pids_vec, sift_rs_f2a_mpost_finish,
+    sift_rs_f2a_mpost_finish_source, sift_rs_f2a_mpost_mw_close, sift_rs_f2a_mpost_mw_serialize,
 };
 #[inline]
 const fn mpost_part_budget(ng: u32) -> u64 {
@@ -200,15 +200,27 @@ unsafe fn mpost_begin_granule(
         true
     }
 }
+pub(crate) struct SiftRsF2aMpostNoteGranuleArgs<'a0> {
+    pub(crate) a: *mut SiftMpostAccC,
+    pub(crate) part_id: u64,
+    pub(crate) gidx: u32,
+    pub(crate) hr: &'a0 SiftScopeGranHeadC,
+    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub(crate) homes: *const SiftHomeSetC,
+    pub(crate) caller: *mut HostMemCtx,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
-    a: *mut SiftMpostAccC,
-    part_id: u64,
-    gidx: u32,
-    hr: &SiftScopeGranHeadC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    homes: *const SiftHomeSetC,
-    caller: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    SiftRsF2aMpostNoteGranuleArgs {
+        a,
+        part_id,
+        gidx,
+        hr,
+        src,
+        homes,
+        caller,
+        err,
+    }: SiftRsF2aMpostNoteGranuleArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         if !mpost_begin_granule(
@@ -259,15 +271,27 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
         SiftStatus::Ok
     }
 }
+pub(crate) struct SiftRsF2aMpostNoteRowsArgs {
+    pub(crate) a: *mut SiftMpostAccC,
+    pub(crate) part_id: u64,
+    pub(crate) gidx: u32,
+    pub(crate) members: *const i64,
+    pub(crate) member_null: *const u8,
+    pub(crate) n: u32,
+    pub(crate) h: *const SiftScopeGranHeadC,
+    pub(crate) err: *mut SiftErrBuf,
+}
 pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
-    a: *mut SiftMpostAccC,
-    part_id: u64,
-    gidx: u32,
-    members: *const i64,
-    member_null: *const u8,
-    n: u32,
-    h: *const SiftScopeGranHeadC,
-    err: *mut SiftErrBuf,
+    SiftRsF2aMpostNoteRowsArgs {
+        a,
+        part_id,
+        gidx,
+        members,
+        member_null,
+        n,
+        h,
+        err,
+    }: SiftRsF2aMpostNoteRowsArgs,
 ) -> SiftStatus {
     unsafe {
         let hr = &*h;

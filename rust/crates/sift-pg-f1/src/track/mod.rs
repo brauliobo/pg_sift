@@ -5,7 +5,6 @@ pub mod drop;
 pub mod dv;
 pub mod row_changes;
 pub mod rows;
-#[allow(clippy::module_inception)]
 pub mod track;
 pub mod transaction_hooks;
 pub use crate::abi::consts::SIFT_TOMB_UPDATE;

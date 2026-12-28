@@ -415,19 +415,19 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             pcx: core::ptr::null_mut(),
             tcx: core::ptr::null_mut(),
             own: core::ptr::null_mut(),
-            state: GenSortState::new(
+            state: GenSortState::new(sift_col_am::gen_sort::NewArgs {
                 weighted,
-                (flags & 2) != 0,
-                (flags & 4) != 0,
+                pct_cont: (flags & 2) != 0,
+                pct_disc: (flags & 4) != 0,
                 pct_desc,
                 raw_f8,
                 distinct,
                 rbyval,
-                frac,
+                fraction: frac,
                 mem_bytes,
                 cut_kind,
                 cut_n,
-            ),
+            }),
             tds: Vec::new(),
         });
         if !raw_f8 {
@@ -558,9 +558,7 @@ pub fn gensort_put_weighted(
             let val = f64::from_bits(*args);
             let mut st = core::mem::replace(
                 &mut s.state,
-                GenSortState::new(
-                    false, false, false, false, false, false, false, 0.0, 0, 0, 0,
-                ),
+                GenSortState::new(sift_col_am::gen_sort::NewArgs::default()),
             );
             let mut host = SortRunHost {
                 ag: 0,
@@ -615,9 +613,7 @@ pub fn gensort_drain(
         }
         let mut st = core::mem::replace(
             &mut s.state,
-            GenSortState::new(
-                false, false, false, false, false, false, false, 0.0, 0, 0, 0,
-            ),
+            GenSortState::new(sift_col_am::gen_sort::NewArgs::default()),
         );
         let mut host = SortRunHost {
             ag,
@@ -638,9 +634,7 @@ pub fn gensort_each(s_u64: u64, each_fn: u64, each_arg: u64) -> Result<(), SiftE
     let s = unsafe { &mut *(s_u64 as usize as *mut RustGenSort) };
     let mut st = core::mem::replace(
         &mut s.state,
-        GenSortState::new(
-            false, false, false, false, false, false, false, 0.0, 0, 0, 0,
-        ),
+        GenSortState::new(sift_col_am::gen_sort::NewArgs::default()),
     );
     let mut host = SortRunHost {
         ag: 0,

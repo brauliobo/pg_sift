@@ -44,15 +44,27 @@ pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
         SiftStatus::Ok
     }
 }
+pub(super) struct StitchL1NodesArgs<'a0, 'a1, 'a2> {
+    pub(super) hr: *mut c_void,
+    pub(super) ft: &'a0 SiftParShardFooterC,
+    pub(super) st: *mut SiftEmitStreamState,
+    pub(super) info: &'a1 SiftEmitStreamStitchC,
+    pub(super) key_ord_base: u32,
+    pub(super) l1_node_base: u32,
+    pub(super) io_buf: &'a2 mut [u8],
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn stitch_l1_nodes(
-    hr: *mut c_void,
-    ft: &SiftParShardFooterC,
-    st: *mut SiftEmitStreamState,
-    info: &SiftEmitStreamStitchC,
-    key_ord_base: u32,
-    l1_node_base: u32,
-    io_buf: &mut [u8],
-    err: *mut SiftErrBuf,
+    StitchL1NodesArgs {
+        hr,
+        ft,
+        st,
+        info,
+        key_ord_base,
+        l1_node_base,
+        io_buf,
+        err,
+    }: StitchL1NodesArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         if ft.nnodes == 0 {
@@ -109,16 +121,29 @@ pub(super) unsafe fn stitch_l1_nodes(
         )
     }
 }
+pub(super) struct StitchRootsAndTopkArgs<'a0, 'a1, 'a2> {
+    pub(super) hr: *mut c_void,
+    pub(super) ft: &'a0 SiftParShardFooterC,
+    pub(super) st: *mut SiftEmitStreamState,
+    pub(super) info: &'a1 SiftEmitStreamStitchC,
+    pub(super) l1_node_base: u32,
+    pub(super) mm_byte_base: u64,
+    pub(super) l2_byte_base: u64,
+    pub(super) topk_buf: &'a2 mut Vec<u8>,
+    pub(super) err: *mut SiftErrBuf,
+}
 pub(super) unsafe fn stitch_roots_and_topk(
-    hr: *mut c_void,
-    ft: &SiftParShardFooterC,
-    st: *mut SiftEmitStreamState,
-    info: &SiftEmitStreamStitchC,
-    l1_node_base: u32,
-    mm_byte_base: u64,
-    l2_byte_base: u64,
-    topk_buf: &mut Vec<u8>,
-    err: *mut SiftErrBuf,
+    StitchRootsAndTopkArgs {
+        hr,
+        ft,
+        st,
+        info,
+        l1_node_base,
+        mm_byte_base,
+        l2_byte_base,
+        topk_buf,
+        err,
+    }: StitchRootsAndTopkArgs<'_, '_, '_>,
 ) -> SiftStatus {
     let csz = size_of::<crate::f2::cube::abi::SiftScopeMonthCellC>() as u64;
     let mut topk_pos = 0u64;
@@ -454,21 +479,21 @@ pub(super) unsafe fn rebind_l2_root(
         r.all_cube_len = blk.len as u32;
         let mut mdir_rel = 0u32;
         if st.is_ok() && r.nmonths > 0 {
-            st = sift_rs_f2a_opt_rebind_months(
-                ptr::null(),
-                lr_sec,
-                base + u64::from(r.month_dir_off),
-                u32::from(r.nmonths),
+            st = sift_rs_f2a_opt_rebind_months(SiftRsF2aOptRebindMonthsArgs {
+                src: ptr::null(),
+                sec: lr_sec,
+                dir_abs: base + u64::from(r.month_dir_off),
+                nmonths: u32::from(r.nmonths),
                 cbase,
                 orig_all_abs,
                 orig_all_len,
-                0,
-                r.all_cube_len,
+                new_all_rel: 0,
+                new_all_len: r.all_cube_len,
                 opt,
-                ptr::from_mut(&mut blk).cast::<c_void>(),
-                &mut mdir_rel,
+                blk: ptr::from_mut(&mut blk).cast::<c_void>(),
+                mdir_rel_out: &mut mdir_rel,
                 err,
-            );
+            });
         }
         if st.is_ok() {
             st = sift_f2a_scope_write_pad(l2_wr, err);

@@ -3,8 +3,8 @@ use super::abi::{
     SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JTEXT_VATT, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
 };
 use super::host::{
-    has_err, offer_leaf_of, pg_alloc_cur, pg_env, pg_list_len, pg_list_nth, run_pg_ret,
-    sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_expr_leaf, sift_pg_pp_rel_op,
+    SiftPgPpExprLeafArgs, has_err, offer_leaf_of, pg_alloc_cur, pg_env, pg_list_len, pg_list_nth,
+    run_pg_ret, sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_expr_leaf, sift_pg_pp_rel_op,
 };
 pub(crate) use super::pred_vqual::{
     sift_agg_preagg_vqual_compile, sift_agg_preagg_vqual_implied, sift_agg_preagg_vqual_month,
@@ -126,8 +126,10 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual, err: *mut Sift
                 0,
                 0,
                 ptr::addr_of_mut!(comm).cast(),
-                ptr::null_mut(),
-                err,
+                SiftPgPpExprLeafArgs {
+                    out1: ptr::null_mut(),
+                    err,
+                },
             );
             return_on_error!(err, false);
             opno = comm;
@@ -143,7 +145,18 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual, err: *mut Sift
             return false;
         }
         let mut strat: c_int = 0;
-        let ok = sift_pg_pp_expr_leaf(1, opno, v.typid, 0, 0, ptr::null_mut(), &mut strat, err);
+        let ok = sift_pg_pp_expr_leaf(
+            1,
+            opno,
+            v.typid,
+            0,
+            0,
+            ptr::null_mut(),
+            SiftPgPpExprLeafArgs {
+                out1: &mut strat,
+                err,
+            },
+        );
         if !ok || has_err(err) || strat <= 0 || (strat as usize) >= OPS.len() {
             return false;
         }
@@ -154,8 +167,10 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual, err: *mut Sift
             kv.constval,
             0,
             ptr::addr_of_mut!(q.val).cast(),
-            ptr::null_mut(),
-            err,
+            SiftPgPpExprLeafArgs {
+                out1: ptr::null_mut(),
+                err,
+            },
         );
         return_on_error!(err, false);
         q.r#type = v.typid;
@@ -196,8 +211,10 @@ pub(super) unsafe fn in_list_qual(
             0,
             0,
             ptr::addr_of_mut!(elem_type).cast(),
-            ptr::null_mut(),
-            err,
+            SiftPgPpExprLeafArgs {
+                out1: ptr::null_mut(),
+                err,
+            },
         );
         if has_err(err) || elem_type == 0 || !types_compat(v.typid, elem_type) {
             return false;
@@ -210,8 +227,10 @@ pub(super) unsafe fn in_list_qual(
             0,
             u32::from(sa.flag),
             ptr::null_mut(),
-            &mut strat,
-            err,
+            SiftPgPpExprLeafArgs {
+                out1: &mut strat,
+                err,
+            },
         );
         if !ok || has_err(err) || strat != if sa.flag { BTEQUAL_STRAT } else { COL_STRAT_NE } {
             return false;
@@ -226,8 +245,7 @@ pub(super) unsafe fn in_list_qual(
             kv.constval,
             lim,
             ptr::addr_of_mut!(vals).cast(),
-            &mut nv,
-            err,
+            SiftPgPpExprLeafArgs { out1: &mut nv, err },
         );
         if !ok || has_err(err) {
             return false;
@@ -388,7 +406,7 @@ unsafe fn pred_dim(
             if c_int::from(cdr.dim_leaf[i]) == leaf
                 && sift_agg_preagg_pred_on_dim(d, p, u32::from(cdr.dim_kind[i]))
             {
-                return i as c_int;
+                return i as i32;
             }
         }
         -1
@@ -417,7 +435,7 @@ pub(crate) unsafe fn sift_agg_preagg_qual_col(
             ptr::null(),
             ptr::null(),
             ptr::null_mut(),
-        ) as isize as c_int;
+        ) as isize as i32;
         if attno < 0 {
             return -1;
         }
