@@ -778,15 +778,22 @@ jb_number(StringInfo out, const JbSlot *s, Datum v) {
 	char buf[32];
 	int len;
 	switch (s->outf) {
-		case F_INT2OUT: len = pg_ltoa((int32) DatumGetInt16(v), buf); break;
-		case F_INT4OUT: len = pg_ltoa(DatumGetInt32(v), buf); break;
-		case F_INT8OUT: len = pg_lltoa(DatumGetInt64(v), buf); break;
+		case F_INT2OUT:
+			len = pg_ltoa((int32) DatumGetInt16(v), buf);
+			break;
+		case F_INT4OUT:
+			len = pg_ltoa(DatumGetInt32(v), buf);
+			break;
+		case F_INT8OUT:
+			len = pg_lltoa(DatumGetInt64(v), buf);
+			break;
 		case F_FLOAT8OUT:
 			if (extra_float_digits <= 0 || isnan(DatumGetFloat8(v)) || isinf(DatumGetFloat8(v)))
 				return false;
 			len = double_to_shortest_decimal_buf(DatumGetFloat8(v), buf);
 			break;
-		default: return false;
+		default:
+			return false;
 	}
 	appendBinaryStringInfo(out, buf, len);
 	return true;
@@ -804,9 +811,11 @@ jb_value(StringInfo out, JbSlot *s, Datum v, bool isnull, bool key) {
 	}
 	switch (s->cat) {
 		case JSONTYPE_BOOL:
-			if (key) appendStringInfoChar(out, '"');
+			if (key)
+				appendStringInfoChar(out, '"');
 			appendStringInfoString(out, DatumGetBool(v) ? "true" : "false");
-			if (key) appendStringInfoChar(out, '"');
+			if (key)
+				appendStringInfoChar(out, '"');
 			return;
 		case JSONTYPE_OTHER:
 			escape_json(out, OutputFunctionCall(&s->out, v));
@@ -918,7 +927,7 @@ sift_json_build_object(PG_FUNCTION_ARGS) {
 		if (k->pre) {
 			appendBinaryStringInfo(out, k->pre, k->prelen);
 		} else {
-			int start = i > 0 ? out->len : out->len - 1;
+			int start = out->len;
 			if (i > 0)
 				appendStringInfoString(out, ", ");
 			if (nulls[i])
@@ -930,8 +939,6 @@ sift_json_build_object(PG_FUNCTION_ARGS) {
 				k->prelen = out->len - start;
 				k->pre = MemoryContextAlloc(fcinfo->flinfo->fn_mcxt, k->prelen);
 				memcpy(k->pre, out->data + start, k->prelen);
-				if (i == 0)
-					memmove(k->pre, k->pre + 1, --k->prelen);
 			}
 		}
 		jb_value(out, &c->slot[i + 1], args[i + 1], nulls[i + 1], false);
