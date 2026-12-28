@@ -45,8 +45,12 @@ use crate::common::{ERRCODE_DATETIME_RANGE, ERRCODE_DIV_ZERO, ERRCODE_SUBSTRING,
 use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::pipe::pg_exec::{vcal_date_to_ts_impl, vcal_date_trunc_impl, vcal_extract_impl};
 use crate::vexpr::host::sift_text_bytes_equal;
+pub unsafe fn sift_dkey_null_res(k: *mut CSiftBytes) -> Result<(), SiftError> {
+    // SAFETY: caller passes a valid initialized `CSiftBytes`.
+    unsafe { key::append(&mut *k, &[0]) }
+}
 pub unsafe extern "C" fn sift_dkey_null(k: *mut CSiftBytes) {
-    unsafe { pg_run_void(|| key::append(&mut *k, &[0])) };
+    pg_run_void(|| unsafe { sift_dkey_null_res(k) });
 }
 pub unsafe fn sift_dkey_i64(k: *mut CSiftBytes, v: i64) {
     unsafe { pg_run_void(|| key::integer(&mut *k, v)) };
@@ -107,14 +111,15 @@ pub unsafe fn sift_dkey_vec(k: *mut CSiftBytes, v: *const CSiftVec, row: u32, sl
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_distinct_row_key(
+pub unsafe fn sift_distinct_row_key_res(
     k: *mut CSiftBytes,
     ncols: c_int,
     typids: *const u32,
     values: *const u64,
     nulls: *const bool,
-) {
-    pg_run_void(|| unsafe {
+) -> Result<(), SiftError> {
+    // SAFETY: caller passes valid `k` and arrays of length `ncols`.
+    unsafe {
         sift_dkey_reset(&mut *k);
         let n = ncols.max(0) as usize;
         for c in 0..n {
@@ -150,7 +155,16 @@ pub unsafe extern "C" fn sift_distinct_row_key(
             }
         }
         Ok(())
-    });
+    }
+}
+pub unsafe extern "C" fn sift_distinct_row_key(
+    k: *mut CSiftBytes,
+    ncols: c_int,
+    typids: *const u32,
+    values: *const u64,
+    nulls: *const bool,
+) {
+    pg_run_void(|| unsafe { sift_distinct_row_key_res(k, ncols, typids, values, nulls) });
 }
 use sift_pg_base::abi::consts::SPK_INT;
 pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64, scale: c_int) {

@@ -201,17 +201,24 @@ pub(crate) unsafe fn preagg_inputs_att_bloom(
 ) -> u64 {
     unsafe {
         let (st, mut bloom) = (&*store, 0u64);
+        let is_table =
+            !st.host.is_null() && (*st.host).host_kind == crate::f2::consts::SIFT_F2_HOST_TABLE;
         let mut leaf: c_int = -1;
         loop {
             leaf = bms_next_member(inputs, leaf);
             if leaf < 0 {
                 break;
             }
-            let att0 = (leaf + 1) as i16;
-            bloom |= cd_att_bit(att0);
             let attno = *st.leaf_attno.add(leaf as usize);
+            let att0 = if is_table { attno } else { (leaf + 1) as i16 };
+            bloom |= cd_att_bit(att0);
             let first = *st.att_first.add(attno as usize);
-            bloom |= cd_att_bit((first + 1) as i16);
+            let att1 = if is_table {
+                *st.leaf_attno.add(first as usize)
+            } else {
+                (first + 1) as i16
+            };
+            bloom |= cd_att_bit(att1);
         }
         let _ = detect_wire_layout;
         bloom

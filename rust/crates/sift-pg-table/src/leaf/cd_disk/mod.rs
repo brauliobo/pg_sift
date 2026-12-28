@@ -220,9 +220,9 @@ pub const fn cdc_page_room() -> u32 {
     SIFT_COL_DELTA_PAGE_ROOM
 }
 pub fn cdc_seen_cap() -> u32 {
-    let slice = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4) / 4;
-    let cap = slice / (24 + 64);
-    cap.clamp(1024, (MAX_ALLOC_SIZE / 32) / 2) as u32
+    let slice = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4) / 8;
+    let cap = slice / 128;
+    cap.clamp(512, (MAX_ALLOC_SIZE / 32) / 2) as u32
 }
 pub unsafe fn cdc_want_add(p: &mut CSiftColDeltaCompactPlan, tid: u64) {
     unsafe {

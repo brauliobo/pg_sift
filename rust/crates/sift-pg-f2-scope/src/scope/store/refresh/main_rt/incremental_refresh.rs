@@ -525,10 +525,17 @@ pub(crate) unsafe fn refresh_one(
             cfg.topk = (*base).topk;
             cfg.explicit_rings = true;
         }
+        let old_packed = scope_meta_packed_bytes(&old);
         sift_scope_meta_close(&mut old);
         if patched {
             out_ref
         } else {
+            // Defer early when a partly spent step cannot fit the previous summary's write+WAL
+            // cost, avoiding a wasted multi-second rebuild that packed_rt would discard.
+            let started = sift_pg_w6a_maint_step_bytes();
+            if !scope_rebuild_fits_step(rel, old_packed, started) {
+                return out_ref;
+            }
             rebuild_full(heap, rel, store, &cfg, mr, snap)
         }
     }

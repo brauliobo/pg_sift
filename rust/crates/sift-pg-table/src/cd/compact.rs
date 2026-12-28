@@ -335,8 +335,12 @@ fn stream_records_impl(
             crate::c::sift_host_free(offs);
         }
         plan.nrecords = seq as c_int;
+        if plan.ncarry == 0 {
+            plan.fate = Box::into_raw(Box::new(fates)).cast::<c_void>();
+            return Ok(());
+        }
         let seen_cap = cdc_seen_cap() as usize;
-        let mut seen = SeenPatchesRs::new(seen_cap);
+        let mut seen: Option<SeenPatchesRs> = None;
         let mut end_seq = seq;
         let mut attnums = [0i16; 64];
         for i in (0..src.npages).rev() {
@@ -361,9 +365,10 @@ fn stream_records_impl(
                 {
                     let nc = usize::from(h.ncols).min(attnums.len());
                     cdc_decode_col_attnums(rec, h.rec_bytes, h.ncols, attnums.as_mut_ptr());
+                    let sp = seen.get_or_insert_with(|| SeenPatchesRs::new(seen_cap));
                     let mut overwritten = true;
                     for &attnum in &attnums[..nc] {
-                        overwritten &= seen.insert_was_seen(SeenPatchKey {
+                        overwritten &= sp.insert_was_seen(SeenPatchKey {
                             tid: h.tid(),
                             part_gen: h.part_gen,
                             granule_id: h.granule_id,

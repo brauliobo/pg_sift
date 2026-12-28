@@ -294,6 +294,35 @@ pub(crate) fn note_scope_build_ledger(
     build.ledger.scope_absorbed = !spec.absorbed.is_null()
         && unsafe { (*spec.absorbed).nentries > 0 || (*spec.absorbed).seen != 0 };
 }
+pub(super) unsafe fn scope_meta_packed_bytes(old: &SiftScopeMetaC) -> u64 {
+    let mut bytes = old.len;
+    if !old.chunk_reader.is_null() {
+        let cr = old
+            .chunk_reader
+            .cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>();
+        // SAFETY: `cr` is a valid open chunk reader owned by `old`.
+        let nchunks = unsafe { (*cr).hdr.nchunks };
+        for c in 0..usize::from(nchunks) {
+            // SAFETY: `c < nchunks` is within `(*cr).chunks`.
+            let ch = unsafe { &*(*cr).chunks.add(c) };
+            bytes = bytes.saturating_add(u64::from(ch.hot_len) + u64::from(ch.cold_len));
+        }
+    }
+    bytes
+}
+pub(super) unsafe fn scope_rebuild_fits_step(
+    rel: *mut sift_abi::HostRel,
+    old_packed: u64,
+    started: u64,
+) -> bool {
+    if !crate::scope::store::types::sift_pg_maint_step_active() || started == 0 || old_packed == 0 {
+        return true;
+    }
+    // SAFETY: `rel` is a valid open relation handle.
+    let est_cost =
+        unsafe { crate::scope::store::cow::packed_rt::part_cost(rel, old_packed, false) };
+    crate::scope::store::pg_leaf::sift_pg_maint_can_write_since(est_cost, true, started)
+}
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn refresh_write_budgeted(
     storage: &CScopeStorageFull,
@@ -322,7 +351,15 @@ pub(crate) unsafe fn refresh_write_budgeted(
         let mut pm = pairs;
         let member_cap = sift_f2s_refresh_member_cap(rb_in.cast());
         let started = sift_pg_w6a_maint_step_bytes();
-        if !sift_f2s_reserve_publication(core::ptr::from_ref(storage).cast(), started) {
+        let full_key_rewrite = old.hdr.nkeys > 0 && changed.n >= old.hdr.nkeys;
+        if !sift_f2s_reserve_publication(core::ptr::from_ref(storage).cast(), started)
+            || (full_key_rewrite
+                && !scope_rebuild_fits_step(
+                    storage.summaries.cast(),
+                    scope_meta_packed_bytes(old),
+                    started,
+                ))
+        {
             spm_free(pm);
             *out_ref = core::mem::zeroed();
             return true;
