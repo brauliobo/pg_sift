@@ -184,7 +184,7 @@ static inline int bsort_cmp_byval_fast(uint8 kind, Datum x, Datum y)
 		return (fx > fy) - (fx < fy);
 	}
 	if (kind == 3) {
-		float4 fx = DatumGetFloat4(x), fy = DatumGetFloat4(y);
+		float8 fx = sift_f4_datum_wide(x), fy = sift_f4_datum_wide(y);
 		if (isnan(fx))
 			return isnan(fy) ? 0 : 1;
 		if (isnan(fy))

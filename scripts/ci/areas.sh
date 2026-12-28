@@ -69,6 +69,7 @@ _areas_regex_into() {
 			[[ -n ${seen[.]:-} ]] || { seen[.]=1; out+=(.); }
 		done < <(areas_unmatched "$@")
 		for row in ${ROWS[@]+"${ROWS[@]}"}; do
+			[[ -n ${seen[.]:-} ]] && break
 			pat=${row%%$'\t'*}
 			val=${row#*$'\t'}
 			[[ $val == - ]] && continue
@@ -99,9 +100,10 @@ _areas_regex_into() {
 				areas_expand "${row#*$'\t'}"
 				[[ $AREA_JOBS == - || -n ${seen[$AREA_JOBS]:-} ]] || { seen[$AREA_JOBS]=1; out+=("$AREA_JOBS"); }
 			done
-			[[ -n $hit ]] || { echo "areas: $f is in no row of scripts/ci/areas.tsv" >&2; out+=(.); }
+			[[ -n $hit ]] || { echo "areas: $f is in no row of scripts/ci/areas.tsv" >&2; seen[.]=1; out+=(.); }
 		done
 	fi
+	if [[ -n ${seen[.]:-} ]]; then _AREA_OUT='.'; return 0; fi
 	sql_rx=$(areas_sql_consumers "$@") || return 1
 	[[ -z $sql_rx || -n ${seen[$sql_rx]:-} ]] || { seen[$sql_rx]=1; out+=("$sql_rx"); }
 	local IFS='|'
@@ -132,10 +134,10 @@ _areas_fast_regex_into() {
 	local -a AREA_CAPTURES=()
 	if (( $# > 20 )) && (( ${#FAST_ROWS[@]} )); then
 		files_nl=$(printf '%s\n' "$@")
-		fast_rx=$(printf '(%s)|' "${FAST_ROWS[@]%%$'\t'*}"); fast_rx=${fast_rx%|}
+		fast_rx=$(printf '(%s)|' ${FAST_ROWS[@]+"${FAST_ROWS[@]%%$'\t'*}"}); fast_rx=${fast_rx%|}
 		while IFS= read -r f; do
 			[[ -n $f ]] || continue
-			for row in "${FAST_ROWS[@]}"; do
+			for row in ${FAST_ROWS[@]+"${FAST_ROWS[@]}"}; do
 				areas_match "$f" "${row%%$'\t'*}" || continue
 				AREA_CAPTURES=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
 				areas_expand "${row#*$'\t'}"
@@ -146,8 +148,9 @@ _areas_fast_regex_into() {
 		done < <(LC_ALL=C grep -E -- "$fast_rx" <<<"$files_nl" || :)
 		mapfile -t rest_files < <(LC_ALL=C grep -Ev -- "$fast_rx" <<<"$files_nl" || :)
 		if (( ${#rest_files[@]} )); then
-			_areas_regex_into "${rest_files[@]}" || return 1
+			_areas_regex_into ${rest_files[@]+"${rest_files[@]}"} || return 1
 			alt=$_AREA_OUT
+			if [[ $alt == . ]]; then _AREA_OUT='.'; return 0; fi
 			[[ -n ${seen[$alt]:-} ]] || { seen[$alt]=1; out+=("$alt"); }
 		fi
 	else
@@ -165,9 +168,11 @@ _areas_fast_regex_into() {
 			[[ -n $hit ]] && continue
 			_areas_regex_into "$f" || return 1
 			alt=$_AREA_OUT
+			if [[ $alt == . ]]; then _AREA_OUT='.'; return 0; fi
 			[[ -n ${seen[$alt]:-} ]] || { seen[$alt]=1; out+=("$alt"); }
 		done
 	fi
+	if [[ -n ${seen[.]:-} ]]; then _AREA_OUT='.'; return 0; fi
 	if (( ${#fast_sql[@]} )); then
 		sql_rx=$(areas_sql_consumers ${fast_sql[@]+"${fast_sql[@]}"}) || return 1
 		[[ -z $sql_rx || -n ${seen[$sql_rx]:-} ]] || { seen[$sql_rx]=1; out+=("$sql_rx"); }
