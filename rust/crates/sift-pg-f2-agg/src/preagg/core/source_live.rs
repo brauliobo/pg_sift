@@ -222,9 +222,7 @@ unsafe fn packed_granule_current(
             }
             // A SIFT_DERIVED_BATCH_DV slice with 0 dead rows in its own granule range
             // omits SEC_DELVEC even when the source part has dead rows in other granules.
-            return (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0
-                && rr.part.ndead == 0
-                && dead == 0;
+            return (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0 && rr.part.ndead == 0 && dead == 0;
         };
         if dg.is_null() {
             return dead == 0;
@@ -533,12 +531,9 @@ pub(crate) unsafe fn live_parts_inner(
             return ptr::null_mut();
         }
         let (sr, snap) = (&*stored, (*filter).snap);
+        let is_table = heap == base.cast();
         let host_s = super::abi::CSiftAggProjHost::for_base(
-            if heap == base.cast() {
-                ptr::null_mut()
-            } else {
-                heap
-            },
+            if is_table { ptr::null_mut() } else { heap },
             base.cast(),
             snap,
             store,
@@ -569,20 +564,24 @@ pub(crate) unsafe fn live_parts_inner(
             let seg = *parts.part_seg.add(i) as usize;
             let px = *parts.seg_pdel.add(seg);
             let vis = *parts.vis.add(i);
+            // A sift_table writes deletes directly into its own deletion vectors
+            // (base == heap, rd_index == NULL); only a sift_col index needs
+            // delete-tracking readiness on its heap.
             let del_heard = vis == SPV_LIVE_DV
-                && sift_pg_pp_call_c(
-                    16,
-                    base,
-                    heap.cast(),
-                    snap.cast(),
-                    ptr::null_mut(),
-                    0,
-                    SiftPgPpCallCArgs { u1: 0, err },
-                );
+                && (is_table
+                    || sift_pg_pp_call_c(
+                        16,
+                        base,
+                        heap.cast(),
+                        snap.cast(),
+                        ptr::null_mut(),
+                        0,
+                        SiftPgPpCallCArgs { u1: 0, err },
+                    ));
             return_on_error!(err, ptr::null_mut());
             let meets_pend = !sr.live && sift_proj_part_meets_pend(d.cast(), px.cast());
             let has_pdel_and_cd =
-                heap != base.cast() && !px.is_null() && (*(*pl).tails.add(seg)).has_col_delta;
+                !is_table && !px.is_null() && (*(*pl).tails.add(seg)).has_col_delta;
             if !live_part_eligible(LivePartEligibleArgs {
                 level: dr.level,
                 nrows: dr.nrows as u32,
