@@ -462,7 +462,7 @@ fn member_run_cap_and_mpost_rdep_thresholds() {
     assert_eq!(member_run_cap(64 * 1024 * 1024), MEMBER_RUN_MAX);
 
     assert!(!mpost_should_build_rdep(1, 10));
-    assert!(!mpost_should_build_rdep(7, 10));
-    assert!(mpost_should_build_rdep(8, 10));
-    assert!(!mpost_should_build_rdep(8, 0));
+    assert!(!mpost_should_build_rdep(3, 10));
+    assert!(mpost_should_build_rdep(4, 10));
+    assert!(!mpost_should_build_rdep(4, 0));
 }

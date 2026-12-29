@@ -218,8 +218,8 @@ pub fn splice_pcontrib_entries(
 }
 
 /// Minimum partition count before building a reverse-dependency directory for
-/// `member_postings` (`< 8` parts uses direct per-part binary search).
-pub const MPOST_RDEP_MIN_PARTS: u32 = 8;
+/// `member_postings` (`< 4` parts uses direct per-part binary search).
+pub const MPOST_RDEP_MIN_PARTS: u32 = 4;
 
 /// Returns whether `member_postings` serialization should build an `rdep` index.
 #[inline]
