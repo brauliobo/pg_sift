@@ -383,6 +383,22 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
         SiftStatus::Ok
     })
 }
+/// `EmLeafC` does not track second-extrema (`min2_pack`/`max2_pack`), so clear
+/// any leaf top2 synthesized when `scube_merge` combines single-value partial
+/// cubes; otherwise parallel/spilled builds diverge from in-memory serial builds.
+#[inline]
+pub(crate) unsafe fn em_clear_leaf_top2(acc: *mut SiftScopeCubeAccC) {
+    unsafe {
+        if acc.is_null() || (*acc).leaf.is_null() {
+            return;
+        }
+        for m in 0..usize::from((*acc).shape.nmeas) {
+            let l = &mut *(*acc).leaf.add(m);
+            l.min2_pack = 0;
+            l.max2_pack = 0;
+        }
+    }
+}
 unsafe fn em_merge_cube(
     acc: *mut SiftScopeCubeAccC,
     c: *mut SiftScopeCubeAccC,
@@ -397,6 +413,9 @@ unsafe fn em_merge_cube(
             ));
         }
         let st = sift_rs_f2a_scube_merge(acc, c, ptr::null());
+        if st.is_ok() {
+            em_clear_leaf_top2(acc);
+        }
         sift_scube_free(c);
         st
     }

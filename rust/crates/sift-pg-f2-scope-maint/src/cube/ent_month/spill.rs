@@ -351,6 +351,7 @@ pub(super) unsafe fn em_merge(
                 if !status.is_ok() {
                     break;
                 }
+                crate::f2::cube::ent_month_read::em_clear_leaf_top2(&raw mut acc);
                 sift_em_dm_merge(&mut dm_acc, &cur[r].dm);
                 status = cur[r].next(err);
                 if !status.is_ok() {
