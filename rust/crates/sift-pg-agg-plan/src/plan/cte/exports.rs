@@ -40,12 +40,11 @@ use sift_plan_ir::cte::join_order_driver::{run_join_orders_match, run_test_unmap
 use sift_plan_ir::cte::join_pin_driver::{
     run_mark_join_origins, run_restore_join_origins, run_tag_join_inputs,
 };
-use sift_plan_ir::cte::policy_driver::run_fact_has_competing_index;
 use sift_plan_ir::cte::projection_driver::{run_prepare_filters, run_prune_materialized_outputs};
 use sift_plan_ir::cte::props_driver::{
     SPINE_NONEMPTY, run_func_series_nonempty, run_series_nonempty_ex,
 };
-use sift_plan_ir::cte::read_eval_driver::{run_cte_inlined, run_float_agg_ok};
+use sift_plan_ir::cte::read_eval_driver::run_float_agg_ok;
 use sift_plan_ir::cte::scan_driver::{
     run_discover_scans, run_move_readers, run_reads_scannable_walk,
 };
@@ -171,12 +170,6 @@ pub unsafe fn sift_cte_cols_read(
         Ok(columns.cast::<sift_abi::PgNode>())
     }
 }
-pub unsafe extern "C" fn sift_cte_fact_has_competing_index(
-    s: *mut sift_abi::PgNode,
-    p: *mut sift_abi::PgNode,
-) -> bool {
-    planner_entry(|| run_fact_has_competing_index(&mut PgCteHost, from_ptr(s), from_ptr(p)))
-}
 pub unsafe extern "C" fn sift_cte_float_agg_ok(
     a: *mut sift_abi::PgNode,
     q: *mut sift_abi::PgNode,
@@ -237,9 +230,6 @@ pub unsafe extern "C" fn sift_cte_hoist_in_body_and_deps(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_cte_inlined(c: *mut sift_abi::PgNode) -> bool {
-    planner_entry(|| run_cte_inlined(&mut PgCteHost, from_ptr(c)))
-}
 pub unsafe extern "C" fn sift_cte_join_needs_deferred_fence(r: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| run_join_needs_deferred_fence(&mut PgCteHost, from_ptr(r)))
 }
@@ -270,17 +260,21 @@ pub unsafe fn sift_cte_planner_replaces(
 ) -> Result<bool, sift_host::SiftError> {
     planner_replaces(n)
 }
+pub(crate) fn prepare_filters_impl(
+    q: *mut sift_abi::PgNode,
+    pr: bool,
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    let filters = run_prepare_filters(&mut PgCteHost, from_ptr(q), pr)?;
+    filters
+        .into_iter()
+        .try_fold(PgPtr::default(), pg_list_append)
+        .map(to_ptr)
+}
 pub unsafe extern "C" fn sift_cte_prepare_filters(
     q: *mut sift_abi::PgNode,
     pr: bool,
 ) -> *mut sift_abi::PgNode {
-    planner_entry(|| {
-        let filters = run_prepare_filters(&mut PgCteHost, from_ptr(q), pr)?;
-        filters
-            .into_iter()
-            .try_fold(PgPtr::default(), pg_list_append)
-            .map(to_ptr)
-    })
+    planner_entry(|| prepare_filters_impl(q, pr))
 }
 pub unsafe extern "C" fn sift_cte_prepare_safe_queries(
     t: *mut sift_abi::PgNode,

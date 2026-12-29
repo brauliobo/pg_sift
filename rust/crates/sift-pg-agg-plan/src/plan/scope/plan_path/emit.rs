@@ -119,8 +119,8 @@ pub fn take_child(
     let h = PgScopeHost::new(&path_ext);
     Ok(u2p(run_take_child(&h, (out) as usize as u64, limit)?))
 }
-pub extern "C" fn sift_agg_scope_restore_skip_preagg(prev_skip_out: *const c_void) {
-    DETACHED_SKIP_PREAGG_OUT.with(|cell| cell.set((prev_skip_out.cast_mut()) as usize as u64));
+pub(crate) fn restore_skip_preagg_impl(prev_skip_out: *const sift_abi::PgNode) {
+    DETACHED_SKIP_PREAGG_OUT.with(|cell| cell.set(prev_skip_out as usize as u64));
 }
 pub(crate) fn out_has_summary_path_impl(out: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let cur = DETACHED_SKIP_PREAGG_OUT.with(Cell::get) as usize as *mut sift_abi::PgNode;
@@ -140,31 +140,21 @@ pub(crate) fn out_has_summary_path_impl(out: *const sift_abi::PgNode) -> Result<
     let h = PgScopeHost::new(&path_ext);
     run_out_has_summary_path(&h, p2u(out))
 }
-pub unsafe extern "C" fn sift_agg_scope_detach_summary_paths(
-    out: *mut c_void,
-    prev_skip_out: *mut *const c_void,
-) -> *mut c_void {
-    unsafe {
-        scope_pg_call(ptr::null_mut(), || {
-            let h = PgScopeHost::new(&path_ext);
-            let (det, prev) = run_detach_summary_paths(&h, (out) as usize as u64)?;
-            *prev_skip_out = u2p(prev);
-            Ok(u2p(det))
-        })
-    }
+pub(crate) fn detach_summary_paths_impl(
+    out: *mut sift_abi::PgNode,
+) -> Result<(*mut sift_abi::PgNode, *const sift_abi::PgNode), SiftError> {
+    let h = PgScopeHost::new(&path_ext);
+    let (det, prev) = run_detach_summary_paths(&h, out as usize as u64)?;
+    Ok((u2p(det), u2p::<sift_abi::PgNode>(prev).cast_const()))
 }
-pub unsafe extern "C" fn sift_agg_scope_reattach_summary_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    out: *mut c_void,
-    detached: *mut c_void,
-    prev_skip_out: *const c_void,
-) {
-    unsafe {
-        scope_pg_call((), || {
-            let h = PgScopeHost::new(&path_ext);
-            run_reattach_summary_paths(&h, p2u(root), p2u(out), p2u(detached), p2u(prev_skip_out))
-        })
-    }
+pub(crate) fn reattach_summary_paths_impl(
+    root: *mut sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
+    detached: *mut sift_abi::PgNode,
+    prev_skip_out: *const sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    let h = PgScopeHost::new(&path_ext);
+    run_reattach_summary_paths(&h, p2u(root), p2u(out), p2u(detached), p2u(prev_skip_out))
 }
 pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
     unsafe {

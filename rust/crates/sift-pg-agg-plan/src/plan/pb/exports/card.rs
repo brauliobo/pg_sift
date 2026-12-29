@@ -213,12 +213,6 @@ pub unsafe extern "C" fn sift_agg_scan_price(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_native_read_cost(
-    r: *mut sift_abi::PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-) -> f64 {
-    planner_entry(|| crate::plan::pb::read_plan::export_native_read_cost(r, l))
-}
 pub unsafe extern "C" fn sift_agg_probe_run_cost(i: *mut sift_abi::PgNode) -> f64 {
     planner_entry(|| crate::plan::pb::read_plan::export_probe_run_cost(i))
 }

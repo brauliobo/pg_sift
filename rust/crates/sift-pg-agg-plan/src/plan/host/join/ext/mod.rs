@@ -167,7 +167,6 @@ pub use crate::plan::rewrites::partition::sift_agg_partitioned_rel_ok;
 pub use crate::plan::rewrites::path_build::sift_agg_explain_count;
 pub use crate::plan::rewrites::path_build::sift_agg_explain_index;
 pub use crate::plan::rewrites::path_build::sift_agg_spec_collect_params;
-pub use crate::plan::rewrites::plan::sift_agg_add_join_path;
 pub use crate::plan::rewrites::plan::sift_agg_compile_on;
 pub use crate::plan::rewrites::plan::sift_agg_index_owned;
 pub use crate::plan::s1::exports::sift_agg_pgexpr_item;
@@ -186,9 +185,7 @@ pub use crate::plan::scope::scan_shell::sift_jpar_record_stats;
 pub use crate::plan::scope::scan_shell::sift_jpar_run_build;
 pub use crate::plan::scope::scan_shell::sift_jpar_worker_attach;
 pub use crate::plan::scope::scan_shell::sift_jpar_worker_work_mem;
-pub use crate::plan::star::plan::sift_agg_dim_project_pexprs;
 pub use crate::plan::star::plan::sift_agg_star_column;
-pub use crate::plan::star::plan::sift_agg_star_upper_paths;
 pub use crate::plan::star::run_exports::sift_agg_star_budget;
 pub use crate::plan::tail::lateral_arms::sift_agg_is_lateral_arm_case;
 pub use crate::plan::tail::lateral_arms::sift_agg_short_mutator;
@@ -397,14 +394,10 @@ pub fn pgexpr_plan_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> 
     )?)
 }
 pub fn spec_unpack(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(
-        sift_agg_spec_unpack as *mut PgNode,
-        a,
-        b,
-    )?)
+    crate::ile::host_spec::spec_unpack_impl(a.cast(), b.cast()).map(|p| p.cast())
 }
 pub fn spec_pack(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(sift_agg_spec_pack as *mut PgNode, a)?)
+    crate::ile::host_spec::spec_pack_impl(a.cast())
 }
 pub fn session_dependent(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::util::packed_expr_matches(a, false)?))
@@ -669,13 +662,7 @@ pub fn dim_project_pexprs(
     value0: *mut PgNode,
     value1: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_int_ptr_ptr(
-        sift_agg_dim_project_pexprs as *mut PgNode,
-        a,
-        b,
-        value0,
-        value1,
-    )?)
+    crate::plan::star::plan_core::dim_project_pexprs(a, b as c_int, value0, value1)
 }
 pub fn lateral_join_dim(
     a: *mut PgNode,
@@ -730,16 +717,12 @@ pub fn group_exprs_of(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     crate::plan::pb::core::group_exprs_of_rs(a.cast())
 }
 pub fn json_cast_order_ok(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        sift_agg_json_cast_order_ok as *mut PgNode,
-        a,
-    )?)
+    Ok(u64::from(
+        crate::plan::order::jsonb::json_cast_order_ok_impl(a.cast())?,
+    ))
 }
 pub fn two_dead_left_dim(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::int_ptr(
-        sift_agg_two_dead_left_dim as *mut PgNode,
-        a,
-    )?)
+    Ok(i64::from(crate::plan::unnest::cells::two_dead::two_dead_left_dim_impl(a.cast())?) as u64)
 }
 pub fn jsonb_expr_typeof_checked(
     a: *mut PgNode,

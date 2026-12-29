@@ -8,7 +8,6 @@ use crate::hooks::{
 use crate::hooks::{sift_agg_open_scan_ok, sift_agg_spec_batch_fits};
 use crate::hooks::{sift_store_ops_at, sift_store_ops_count};
 use crate::ile::host_spec;
-use crate::ile::keys_src::sift_agg_rel_sources_alloc;
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL,
@@ -19,7 +18,6 @@ use crate::plan::bridge::pg::{
     list_to_vec,
 };
 use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
-use crate::plan::fuse::api::sift_agg_fuse_plan_ok;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::read;
 use crate::plan::host::fields::{
@@ -30,33 +28,23 @@ use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::catalog;
 use crate::plan::host::rewrite::set;
 use crate::plan::host::snapshot;
-use crate::plan::ir::emit_cost::{sift_agg_plan_scan_cost, sift_agg_star_pass_cost};
 use crate::plan::ir::extract_grain::distinct_paths_impl;
 use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::node::misc::sift_agg_numeric_paths;
 use crate::plan::pb::exports::card::{
-    sift_agg_aggs_row_cost, sift_agg_open_cost, sift_agg_quals_sel, sift_agg_reported_groups,
-    sift_agg_source_group_path,
+    sift_agg_aggs_row_cost, sift_agg_reported_groups, sift_agg_source_group_path,
 };
 use crate::plan::pb::exports::{
-    sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows,
-    sift_agg_group_spill_cost, sift_agg_normal_cost, sift_agg_refuse,
+    sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows, sift_agg_refuse,
 };
 use crate::plan::pb::refuse;
 use crate::plan::rewrites::partition::partition_paths_impl;
 use crate::plan::rewrites::plan::outputs_as_written_impl;
-use crate::plan::scope::plan_path::emit::{
-    sift_agg_scope_detach_summary_paths, sift_agg_scope_reattach_summary_paths,
-    sift_agg_scope_restore_skip_preagg,
-};
 use crate::plan::tail::order_paths::order_paths_impl;
 use crate::plan::tail::topk_hooks::{limit_of_impl, topk_paths_impl};
 use crate::plan::tail::topn_rows::add_rows_paths_impl;
 use crate::plan::unnest::exists::plan::unnest_exists_paths_impl;
-use crate::plan::unnest::plan_cost::{
-    sift_agg_unnest_floor_groups, sift_agg_unnest_native_wins, sift_agg_unnest_rows,
-    unnest_upper_paths_impl,
-};
+use crate::plan::unnest::plan_cost::unnest_upper_paths_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -146,11 +134,7 @@ pub fn add_join_path_impl(
         let input_rows = if !ap.xseed.is_null() && (*ap.xseed).elem.semi {
             pg_rows
         } else {
-            f64::from_bits(invoke::f64_ptr_f64(
-                sift_agg_unnest_rows as *mut sift_abi::PgNode,
-                p.cast(),
-                pg_rows.to_bits(),
-            )?)
+            crate::plan::unnest::plan_cost::unnest_rows_impl(p.cast(), pg_rows)?
         };
         let num_paths = invoke::ptr_ptr(
             sift_agg_numeric_paths as *mut sift_abi::PgNode,
@@ -167,11 +151,8 @@ pub fn add_join_path_impl(
             refuse_single_rows(AGG_REFUSE_FORMAT, lack, tuples)?;
             return Ok(());
         }
-        let floor_g = f64::from_bits(invoke::f64_ptr_f64(
-            sift_agg_unnest_floor_groups as *mut sift_abi::PgNode,
-            p.cast(),
-            pg_rows.to_bits(),
-        )?);
+        let floor_g =
+            crate::plan::unnest::plan_cost::unnest_floor_groups_impl(p.cast(), pg_rows)?;
         let sg_est =
             crate::plan::pb::price::sets_groups_rs(p.cast(), group_exprs.cast(), input_rows, true)?;
         let sg_raw = crate::plan::pb::price::sets_groups_rs(
@@ -207,12 +188,11 @@ pub fn add_join_path_impl(
         }
         if !ap.text.is_null() {
             let relid = read::relopt_relid(rel) & 0xFFFF;
-            let tsel = f64::from_bits(invoke::f64_ptr_ptr_int(
-                sift_agg_quals_sel as *mut sift_abi::PgNode,
-                root,
+            let tsel = crate::plan::pb::cost_scan::quals_sel_rs(
+                root.cast(),
                 ap.text_quals.cast(),
-                relid,
-            )?);
+                relid as i32,
+            )?;
             if sift_agg_search_key_first((root).cast(), (rel).cast(), tuples * tsel)
                 .map(u64::from)?
                 != 0
@@ -249,12 +229,7 @@ pub fn add_join_path_impl(
         let h_sel = if having.is_null() {
             1.0
         } else {
-            f64::from_bits(invoke::f64_ptr_ptr_int(
-                sift_agg_quals_sel as *mut sift_abi::PgNode,
-                root,
-                having,
-                0,
-            )?)
+            crate::plan::pb::cost_scan::quals_sel_rs(root.cast(), having.cast(), 0)?
         };
         let cpaths = if !pg_path.is_null() {
             if !child_paths.is_null() {
@@ -279,12 +254,11 @@ pub fn add_join_path_impl(
         crate::plan::scope::route_plan::plan::route_attach_impl(p.cast())?;
         let mut agg_rows = input_rows;
         let (mut cp_st, mut cp_tot) = (0.0f64, 0.0f64);
-        let _ = invoke::void_ptr_f64_ptr_ptr(
-            sift_agg_plan_scan_cost as *mut sift_abi::PgNode,
+        crate::plan::ir::emit_cost::plan_scan_cost_impl(
             p.cast(),
-            groups.to_bits(),
-            (&raw mut cp_st).cast(),
-            (&raw mut cp_tot).cast(),
+            groups,
+            &raw mut cp_st,
+            &raw mut cp_tot,
         )?;
         set::path_cost(cp, cp_st.to_bits(), cp_tot.to_bits());
         ap.spec.prune_share_ppm = if !ap.scan.is_null() {
@@ -323,11 +297,10 @@ pub fn add_join_path_impl(
         let force = snapshot::planner_settings().flags & 2 != 0;
         if !ap.elem_rel.is_null()
             && !force
-            && invoke::bool_ptr_f64(
-                sift_agg_unnest_native_wins as *mut sift_abi::PgNode,
+            && crate::plan::unnest::plan_cost::unnest_native_wins_impl(
                 p.cast(),
-                cp1[1],
-            )? != 0
+                f64::from_bits(cp1[1]),
+            )?
         {
             return Ok(());
         }
@@ -353,24 +326,22 @@ pub fn add_join_path_impl(
         let aggs_rc =
             sift_agg_aggs_row_cost((root).cast(), ((&raw const ap.spec).cast_mut()).cast())?;
         let mut passes = 1.0f64;
-        let passes_extra = f64::from_bits(invoke::f64_ptr_ptr_f64_ptr(
-            sift_agg_star_pass_cost as *mut sift_abi::PgNode,
-            ap.spec.ext.cast(),
-            child_paths,
-            (f64::from_bits(cp1[2]) + aggs_rc * agg_rows).to_bits(),
-            (&raw mut passes).cast(),
-        )?);
+        let passes_extra = crate::plan::ir::emit_cost::star_pass_cost_impl(
+            ap.spec.ext,
+            child_paths.cast(),
+            f64::from_bits(cp1[2]) + aggs_rc * agg_rows,
+            &raw mut passes,
+        )?;
         if passes_extra < 0.0 {
             return Ok(());
         }
         let mut need = 0.0f64;
-        let spill = f64::from_bits(invoke::f64_ptr_f64_f64_ptr(
-            sift_agg_group_spill_cost as *mut sift_abi::PgNode,
-            (&raw const ap.spec).cast_mut().cast(),
-            held.to_bits(),
-            agg_rows.to_bits(),
-            (&raw mut need).cast(),
-        )?);
+        let spill = crate::plan::pb::cost::group_spill_cost_rs(
+            (&raw const ap.spec).cast(),
+            held,
+            agg_rows,
+            &raw mut need,
+        )?;
         let max_par = snapshot::planner_settings().max_workers as i32;
         let (fin_st, fin_tot, groups_est, try_par, par_safe_base) =
             join_path_finalize_costs(sift_vec::cte_plan::plan::JoinPathFinalizeCostsArgs {
@@ -393,14 +364,13 @@ pub fn add_join_path_impl(
         ap.spec.groups_est = groups_est;
         set::path_cost(cp, fin_st.to_bits(), fin_tot.to_bits());
         let serial_total = sift_agg_forced(fin_tot);
-        let open_c = f64::from_bits(invoke::f64_ptr_ptr_ptr_u32_bool(
-            sift_agg_open_cost as *mut sift_abi::PgNode,
-            root,
+        let open_c = crate::plan::pb::cost_scan::open_cost_rs(
+            root.cast(),
             rel.cast(),
-            (&raw const ap.spec).cast_mut().cast(),
-            u64::from(ap.relid),
-            u64::from(ap.is_table),
-        )?);
+            (&raw const ap.spec).cast(),
+            ap.relid,
+            ap.is_table,
+        )?;
         let _ = invoke::void_ptr_ptr_ptr_ptr_f64_f64_ptr(
             sift_agg_threads_price as *mut sift_abi::PgNode,
             root,
@@ -467,12 +437,10 @@ pub fn add_join_path_impl(
         {
             ap.spec.may_raise = false;
         } else {
-            ap.spec.may_raise = invoke::bool_ptr_ptr_ptr(
-                sift_agg_fuse_plan_ok as *mut sift_abi::PgNode,
-                root,
-                (&raw const ap.spec).cast_mut().cast(),
-                (&raw mut ap.spec.date_range_raises).cast(),
-            )? == 0;
+            let (fuse_ok, dr) =
+                crate::plan::fuse::api::fuse_plan_ok_impl(root.cast(), &raw const ap.spec)?;
+            ap.spec.date_range_raises = dr;
+            ap.spec.may_raise = !fuse_ok;
         }
         let pk = host_spec::spec_pack_impl(&raw const ap.spec)?;
         set::custom_private(cp, list_make3(pk, ap.scan_tlist.cast(), having)?);
@@ -487,11 +455,7 @@ pub fn add_join_path_impl(
         ap.spec.prune_share_ppm = 0;
         let cp_tot_fin = f64::from_bits(read::path_total(cp));
         if arms_noted {
-            let norm_c = f64::from_bits(invoke::f64_ptr_f64(
-                sift_agg_normal_cost as *mut sift_abi::PgNode,
-                out_rel.cast(),
-                (-1.0f64).to_bits(),
-            )?);
+            let norm_c = crate::plan::pb::rules::normal_cost_rs(out_rel.cast(), -1.0);
             let detail = if spill > 0.0 {
                 catalog::hash_limit(held.to_bits(), (need / 1024.0).to_bits())?
             } else {
@@ -536,13 +500,9 @@ pub fn scan_paths_impl(
     extra: *mut sift_abi::PgNode,
     group_exprs: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let mut nsrc: c_int = 0;
-    let srcs = invoke::ptr_ptr_ptr_ptr(
-        sift_agg_rel_sources_alloc as *mut sift_abi::PgNode,
-        root,
-        input_rel,
-        (&raw mut nsrc).cast(),
-    )?;
+    let (srcs, nsrc) = crate::ile::keys_src::rel_sources(root.cast(), input_rel.cast())?;
+    let srcs = srcs.cast::<sift_abi::PgNode>();
+    let nsrc = nsrc as c_int;
     if nsrc == 0 {
         let _ = invoke::void_ptr_u32_ptr_f64_f64(
             sift_agg_refuse as *mut sift_abi::PgNode,
@@ -712,12 +672,8 @@ pub fn upper_paths_impl(
             for callback in scope_callbacks(FD_SIFTSCOPEOPS_UPPER_PATHS) {
                 invoke::void_ptr_ptr_ptr_ptr(callback.cast(), root, input_rel, output_rel, extra)?;
             }
-            let mut prev_skip: *const sift_abi::PgNode = ptr::null();
-            let summary_scopes = invoke::ptr_ptr_ptr(
-                sift_agg_scope_detach_summary_paths as *mut sift_abi::PgNode,
-                output_rel,
-                (&raw mut prev_skip).cast(),
-            )?;
+            let (summary_scopes, prev_skip) =
+                crate::plan::scope::plan_path::emit::detach_summary_paths_impl(output_rel)?;
             let res = (|| -> Result<(), SiftError> {
                 crate::plan::join::plan::lookup::lookup_paths_impl(
                     root.cast(),
@@ -735,18 +691,14 @@ pub fn upper_paths_impl(
                 )?;
                 Ok(())
             })();
-            let _ = invoke::void_ptr(
-                sift_agg_scope_restore_skip_preagg as *mut sift_abi::PgNode,
-                prev_skip.cast_mut(),
-            );
+            crate::plan::scope::plan_path::emit::restore_skip_preagg_impl(prev_skip);
             res?;
             if !summary_scopes.is_null() {
-                let _ = invoke::void_ptr_ptr_ptr_ptr(
-                    sift_agg_scope_reattach_summary_paths as *mut sift_abi::PgNode,
+                crate::plan::scope::plan_path::emit::reattach_summary_paths_impl(
                     root,
                     output_rel,
                     summary_scopes,
-                    prev_skip.cast_mut(),
+                    prev_skip,
                 )?;
             }
         }

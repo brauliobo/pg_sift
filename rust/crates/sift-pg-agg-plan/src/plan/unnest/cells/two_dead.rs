@@ -204,29 +204,30 @@ fn dead_left_ok(x: &CSiftAggExt, d: usize, mapped_rcol_io: &mut c_int) -> Result
     }
     Ok(false)
 }
-pub unsafe extern "C" fn sift_agg_two_dead_left_dim(x_ptr: *const CSiftAggExt) -> c_int {
-    pg_call_ret(-1, || {
-        if x_ptr.is_null() {
+pub(crate) fn two_dead_left_dim_impl(x_ptr: *const CSiftAggExt) -> Result<c_int, SiftError> {
+    if x_ptr.is_null() {
+        return Ok(-1);
+    }
+    unsafe {
+        let x = &*x_ptr;
+        if !x.unnest {
             return Ok(-1);
         }
-        unsafe {
-            let x = &*x_ptr;
-            if !x.unnest {
-                return Ok(-1);
+        let nd = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
+        let mut ok_mask = 0u32;
+        let mut guards = [0u32; SIFT_STAR_MAX_DIMS];
+        for d in 0..nd {
+            let mut mapped_rcol = -1;
+            guards[d] = x.dim[d].guard_dims;
+            if dead_left_ok(x, d, &mut mapped_rcol)? && mapped_rcol >= 0 {
+                ok_mask |= 1u32 << (d as u32);
             }
-            let nd = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
-            let mut ok_mask = 0u32;
-            let mut guards = [0u32; SIFT_STAR_MAX_DIMS];
-            for d in 0..nd {
-                let mut mapped_rcol = -1;
-                guards[d] = x.dim[d].guard_dims;
-                if dead_left_ok(x, d, &mut mapped_rcol)? && mapped_rcol >= 0 {
-                    ok_mask |= 1u32 << (d as u32);
-                }
-            }
-            Ok(find_dead_left_dim(nd, ok_mask, &guards[..nd]))
         }
-    })
+        Ok(find_dead_left_dim(nd, ok_mask, &guards[..nd]))
+    }
+}
+pub unsafe extern "C" fn sift_agg_two_dead_left_dim(x_ptr: *const CSiftAggExt) -> c_int {
+    pg_call_ret(-1, || two_dead_left_dim_impl(x_ptr))
 }
 pub unsafe extern "C" fn sift_two_unused_left_dim(
     x_ptr: *const CSiftAggExt,

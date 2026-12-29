@@ -193,7 +193,15 @@ pub fn spec_collect_params(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::void_ptr_ptr(sift_agg_spec_collect_params as *mut sift_abi::PgNode, a, b)?;
+    unsafe {
+        let out = b.cast::<*mut core::ffi::c_void>();
+        let mut l = *out;
+        crate::plan::rewrites::path_build::spec_collect_params_impl(
+            a.cast(),
+            &mut *(&raw mut l).cast(),
+        )?;
+        *out = l;
+    }
     Ok(0)
 }
 pub fn arm_refused_cat(
@@ -282,16 +290,16 @@ pub fn star_upper_paths(
     value3: *mut sift_abi::PgNode,
     value4: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_ptr(
-        sift_agg_star_upper_paths as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        value1,
-        value2,
-        value3,
-        value4,
-    )?;
+    let mut io = crate::plan::s1::host::S1Io::handles([
+        a.cast(),
+        b.cast(),
+        value0.cast(),
+        value1.cast(),
+        value2.cast(),
+        value3.cast(),
+    ])
+    .ints([value4 as usize as i64]);
+    crate::plan::star::plan_core::star_upper_paths_entry(&mut io)?;
     Ok(0)
 }
 pub fn order_push_paths(

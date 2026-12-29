@@ -380,29 +380,6 @@ pub fn star_compile_restore(
     Ok(())
 }
 
-pub unsafe extern "C" fn sift_agg_star_upper_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
-    group_exprs: *mut PgList,
-    charge: *mut f64,
-    cut: *mut c_void,
-) {
-    let _ = s1_enter(
-        plan_core::star_upper_paths_entry,
-        S1Io::handles([
-            handle(root),
-            handle(input_rel),
-            handle(output_rel),
-            handle(extra),
-            handle(group_exprs),
-            handle(charge),
-        ])
-        .ints([(cut as usize as u64) as i64]),
-    )[0];
-}
-
 pub unsafe extern "C" fn sift_agg_star_rows_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -420,19 +397,6 @@ pub unsafe extern "C" fn sift_agg_star_rows_paths(
         ])
         .ints([i64::from(k)]),
     )[0];
-}
-
-pub unsafe extern "C" fn sift_agg_dim_project_pexprs(
-    p: *mut c_void,
-    d: c_int,
-    dim_rel: *mut c_void,
-    child: *mut c_void,
-) -> *mut c_void {
-    (s1_enter(
-        plan_core::dim_project_pexprs_entry,
-        S1Io::handles([handle(p), handle(dim_rel), handle(child)]).ints([i64::from(d)]),
-    )[0] as usize as *mut sift_abi::PgNode)
-        .cast()
 }
 
 pub unsafe extern "C" fn sift_agg_star_joined_col(

@@ -2,7 +2,7 @@ use super::backend;
 use super::backend::query;
 use super::misc_plan::has_agg_spec_rs;
 use super::read::{
-    clamp_row_est, dim_price, native_read_cost_rs, pg_cost_params, probe_run_cost_rs,
+    clamp_row_est, dim_price, pg_cost_params, probe_run_cost_rs,
 };
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND,
@@ -606,12 +606,6 @@ pub fn plan_no_costlier_plain_rs(
         *slot = eff_plain;
     }
     Ok(ok)
-}
-pub(super) fn export_native_read_cost(
-    r: *mut sift_abi::PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-) -> Result<f64, SiftError> {
-    Ok(native_read_cost_rs(r.cast(), l)?)
 }
 pub(super) fn export_probe_run_cost(i: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
     Ok(probe_run_cost_rs(i)?)

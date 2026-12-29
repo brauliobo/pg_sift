@@ -12,8 +12,8 @@ use crate::ile::bounds_exists::agg_date_in_range;
 use crate::pg::externs::{appendBinaryStringInfo, get_am_name, get_rel_name};
 use crate::plan::cte::exports::{
     sift_agg_inline_laterals, sift_agg_inline_mappings, sift_agg_place_dimension_unnests,
-    sift_cte_folded_query_cached, sift_cte_inlined, sift_cte_planner_replaces,
-    sift_cte_prune_materialized_outputs, sift_cte_quals_ec_safe,
+    sift_cte_folded_query_cached, sift_cte_planner_replaces, sift_cte_prune_materialized_outputs,
+    sift_cte_quals_ec_safe,
 };
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::fd_set_ptr;

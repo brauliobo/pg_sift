@@ -12,12 +12,12 @@ use crate::ile::periodic_text::sift_agg_text_match;
 use crate::ile::safety::agg_aggref_raises;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::exports::{
-    sift_cte_collect_deferred_fences, sift_cte_fact_has_competing_index,
-    sift_cte_hit_deferred_fences, sift_cte_hoist_in_body_and_deps, sift_cte_needs_materialization,
-    sift_cte_prepare_filters, sift_cte_prepare_safe_queries, sift_cte_readers_raise_alike,
-    sift_cte_restore_deferred_fences, sift_cte_same_join_order, sift_cte_scope_key,
-    sift_cte_swapped_join_order, sift_cte_tag_deferred_fences, sift_cte_tag_join_inputs,
-    sift_cte_tuplestore_cost, sift_cte_wrap_deferred_fences, sift_cte_wrap_rte_offset_zero,
+    sift_cte_collect_deferred_fences, sift_cte_hit_deferred_fences,
+    sift_cte_hoist_in_body_and_deps, sift_cte_needs_materialization, sift_cte_prepare_filters,
+    sift_cte_prepare_safe_queries, sift_cte_readers_raise_alike, sift_cte_restore_deferred_fences,
+    sift_cte_same_join_order, sift_cte_scope_key, sift_cte_swapped_join_order,
+    sift_cte_tag_deferred_fences, sift_cte_tag_join_inputs, sift_cte_tuplestore_cost,
+    sift_cte_wrap_deferred_fences, sift_cte_wrap_rte_offset_zero,
 };
 use crate::plan::cte::scan;
 use crate::plan::host::client::fd_ptr;
@@ -35,9 +35,7 @@ use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::rewrites::plan::{
     sift_agg_add_group_path, sift_agg_compile_head, sift_agg_outputs_as_written,
 };
-use crate::plan::rewrites::union_collapse::{
-    sift_agg_union_cte_collapse, sift_agg_union_scans_safe,
-};
+use crate::plan::rewrites::union_collapse::sift_agg_union_cte_collapse;
 use crate::plan::scope::col_keys::sift_scope_word_type;
 use crate::plan::scope::keymap::sift_keymap_column_refusal;
 use crate::plan::scope::route_plan::sift_agg_scope_planned;

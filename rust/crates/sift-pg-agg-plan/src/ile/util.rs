@@ -251,22 +251,26 @@ pub unsafe extern "C" fn sift_agg_rel_sorted_by(
 ) -> bool {
     ile_pg_entry!(false, { rel_sorted_by_impl(relid, is_table, atts, n) })
 }
+pub(crate) fn rel_card_view_impl(
+    reloid: u32,
+    is_table: bool,
+) -> Result<*const SiftCardStatsView, SiftError> {
+    let ops = store_ops_for_oid(reloid, is_table)?;
+    if ops.is_null() {
+        return Ok(ptr::null());
+    }
+    Ok(
+        native::store_stats_ptr(2, ops, u64::from(reloid), u64::from(is_table), 0, 0, 0)?
+            .cast_const()
+            .cast(),
+    )
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_card_view(
     reloid: u32,
     is_table: bool,
 ) -> *const SiftCardStatsView {
-    ile_pg_entry!(ptr::null(), {
-        let ops = store_ops_for_oid(reloid, is_table)?;
-        if ops.is_null() {
-            return Ok(ptr::null());
-        }
-        Ok(
-            native::store_stats_ptr(2, ops, u64::from(reloid), u64::from(is_table), 0, 0, 0)?
-                .cast_const()
-                .cast(),
-        )
-    })
+    ile_pg_entry!(ptr::null(), { rel_card_view_impl(reloid, is_table) })
 }
 pub(crate) fn rel_card_leaf_impl(indexoid: u32, col: i32) -> Result<i32, SiftError> {
     let ops = store_ops_for_oid(indexoid, false)?;

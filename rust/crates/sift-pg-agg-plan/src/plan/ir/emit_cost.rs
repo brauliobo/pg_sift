@@ -268,31 +268,29 @@ pub unsafe extern "C" fn sift_agg_plan_rows_scan_price(p: *const c_void, join_ro
     });
     open + (scan - open) * unsafe { sift_agg_plan_read_share(p, join_rows) }
 }
-pub unsafe extern "C" fn sift_agg_plan_scan_cost(
+pub(crate) fn plan_scan_cost_impl(
     p: *mut c_void,
     groups: f64,
     startup: *mut f64,
     total: *mut f64,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let mut pi = [0u64; 16];
         let _ = agg_plan_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
-        crate::plan::bridge::support::pg_call(|| {
-            if pi[3] != 0 {
-                let _ = sum_leaves_rs(p.cast_const().cast(), 0, groups, startup, total)?;
-            } else {
-                let a = sift_pg_base::req!(planner::AggRowsSourceScanPrice; arg0: p.cast(), value0: groups.to_bits(), value2: 1).run()?;
-                *startup = f64::from_bits(a.value0);
-                *total = f64::from_bits(a.value1);
-            }
-            if pi[7] != 0 {
-                let ta = sift_pg_base::req!(planner::AggTextCost; arg0: p.cast()).run()?;
-                let touch = f64::from_bits(ta.value0);
-                let tc = f64::from_bits(ta.value1);
-                *total = (*total * touch + tc).max(*startup);
-            }
-            Ok(())
-        });
+        if pi[3] != 0 {
+            let _ = sum_leaves_rs(p.cast_const().cast(), 0, groups, startup, total)?;
+        } else {
+            let a = sift_pg_base::req!(planner::AggRowsSourceScanPrice; arg0: p.cast(), value0: groups.to_bits(), value2: 1).run()?;
+            *startup = f64::from_bits(a.value0);
+            *total = f64::from_bits(a.value1);
+        }
+        if pi[7] != 0 {
+            let ta = sift_pg_base::req!(planner::AggTextCost; arg0: p.cast()).run()?;
+            let touch = f64::from_bits(ta.value0);
+            let tc = f64::from_bits(ta.value1);
+            *total = (*total * touch + tc).max(*startup);
+        }
+        Ok(())
     }
 }
 /* ---- 3. Star-Join Dimension & Pass Costing ---- */
@@ -404,6 +402,47 @@ pub unsafe fn sift_agg_star_reads(
     });
     reads
 }
+pub(crate) fn star_pass_cost_impl(
+    x: *const CSiftAggExt,
+    children: *mut PgList,
+    scan: f64,
+    passes: *mut f64,
+) -> Result<f64, SiftError> {
+    let n = list_len(children.cast()) as usize;
+    let mut dims = [SiftRsStarDimPassIn {
+        reads: 0.0,
+        parts: 0.0,
+        bytes: 0.0,
+        reread_cost: 0.0,
+    }; SIFT_STAR_MAX_DIMS];
+    for (d, slot) in dims.iter_mut().enumerate().take(n) {
+        let child = list_nth(children.cast(), d as i32);
+        let mut pi = [0u64; 6];
+        let _ = path_fields(child, pi.as_mut_ptr().cast());
+        let (reads, parts, bytes) = star_dim_bytes_and_reads(
+            x,
+            d as i32,
+            f64::from_bits(pi[0]),
+            (pi[1] as i64) as f64,
+        )?;
+        let ca = sift_pg_base::req!(planner::StripDisableCost; arg0: child).run()?;
+        *slot = SiftRsStarDimPassIn {
+            reads,
+            parts,
+            bytes,
+            reread_cost: f64::from_bits(ca.value0),
+        };
+    }
+    let seq_cost = f64::from_bits(page_cost_or_alignment(1usize as *const sift_abi::PgNode));
+    let mut cost = 0.0f64;
+    if unsafe {
+        sift_rs_star_pass_cost(dims.as_ptr(), n as u32, scan, seq_cost, passes, &mut cost)
+    } {
+        Ok(cost)
+    } else {
+        Ok(-1.0)
+    }
+}
 pub unsafe extern "C" fn sift_agg_star_pass_cost(
     x: *const CSiftAggExt,
     children: *mut PgList,
@@ -412,38 +451,7 @@ pub unsafe extern "C" fn sift_agg_star_pass_cost(
 ) -> f64 {
     let mut out_cost = -1.0f64;
     crate::plan::bridge::support::pg_call(|| {
-        let n = list_len(children.cast()) as usize;
-        let mut dims = [SiftRsStarDimPassIn {
-            reads: 0.0,
-            parts: 0.0,
-            bytes: 0.0,
-            reread_cost: 0.0,
-        }; SIFT_STAR_MAX_DIMS];
-        for (d, slot) in dims.iter_mut().enumerate().take(n) {
-            let child = list_nth(children.cast(), d as i32);
-            let mut pi = [0u64; 6];
-            let _ = path_fields(child, pi.as_mut_ptr().cast());
-            let (reads, parts, bytes) = star_dim_bytes_and_reads(
-                x,
-                d as i32,
-                f64::from_bits(pi[0]),
-                (pi[1] as i64) as f64,
-            )?;
-            let ca = sift_pg_base::req!(planner::StripDisableCost; arg0: child).run()?;
-            *slot = SiftRsStarDimPassIn {
-                reads,
-                parts,
-                bytes,
-                reread_cost: f64::from_bits(ca.value0),
-            };
-        }
-        let seq_cost = f64::from_bits(page_cost_or_alignment(1usize as *const sift_abi::PgNode));
-        let mut cost = 0.0f64;
-        if unsafe {
-            sift_rs_star_pass_cost(dims.as_ptr(), n as u32, scan, seq_cost, passes, &mut cost)
-        } {
-            out_cost = cost;
-        }
+        out_cost = star_pass_cost_impl(x, children, scan, passes)?;
         Ok(())
     });
     out_cost

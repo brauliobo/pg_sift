@@ -54,24 +54,23 @@ pub(crate) fn type_equal_image_impl(typid: u32, coll: u32) -> Result<bool, SiftE
     let proc = leaf::family_proc(w[0], w[1], w[1], BTEQUALIMAGE_PROC)?;
     Ok(proc != 0 && native::predicate_bool(proc, u64::from(coll), w[1])?)
 }
+pub(crate) fn op_strategy_impl(opno: u32, typid: u32) -> Result<c_int, SiftError> {
+    let opf = native::type_cache_raw(u64::from(typid))?[0];
+    let neg = native_ast::negator(opno)?;
+    if opf == 0 {
+        return Ok(0);
+    }
+    if native::family_contains_bool(u64::from(opno), opf)? {
+        return Ok(native_ast::strategy(opno, opf as u32)? as i32);
+    }
+    if neg != 0 && native_ast::strategy(neg as u32, opf as u32)? as i32 == BTEQUAL_STRATEGY_NUMBER {
+        Ok(AGG_CMP_NE)
+    } else {
+        Ok(0)
+    }
+}
 pub unsafe extern "C" fn agg_op_strategy(opno: u32, typid: u32) -> c_int {
-    ile_pg_entry!(0, {
-        let opf = native::type_cache_raw(u64::from(typid))?[0];
-        let neg = native_ast::negator(u32::from(opno))?;
-        if opf == 0 {
-            return Ok(0);
-        }
-        if native::family_contains_bool(u64::from(opno), opf)? {
-            return Ok(native_ast::strategy(u32::from(opno), (opf) as u32)? as i32);
-        }
-        if neg != 0
-            && native_ast::strategy((neg) as u32, (opf) as u32)? as i32 == BTEQUAL_STRATEGY_NUMBER
-        {
-            Ok(AGG_CMP_NE)
-        } else {
-            Ok(0)
-        }
-    })
+    ile_pg_entry!(0, { op_strategy_impl(opno, typid) })
 }
 fn contains_seek(n: *const sift_abi::PgNode, seek: Seek) -> Result<bool, SiftError> {
     contains(&IleSafetyHost, u64_p(n.cast_mut()), seek)
@@ -112,18 +111,19 @@ pub(crate) fn node_has_exec_param_impl(n: *const sift_abi::PgNode) -> Result<boo
         },
     )
 }
+pub(crate) fn node_alone_impl(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    Ok(native_ast::volatile(n.cast())? == 0
+        && native_ast::subplans(n.cast())? == 0
+        && !contains_seek(
+            n,
+            Seek::ParamOfKind {
+                kind: PARAM_EXEC,
+                into_queries: false,
+            },
+        )?)
+}
 pub unsafe extern "C" fn agg_node_alone(n: *mut sift_abi::PgNode) -> bool {
-    ile_pg_entry!(false, {
-        Ok(native_ast::volatile(n.cast())? == 0
-            && native_ast::subplans(n.cast())? == 0
-            && !contains_seek(
-                n,
-                Seek::ParamOfKind {
-                    kind: PARAM_EXEC,
-                    into_queries: false,
-                },
-            )?)
-    })
+    ile_pg_entry!(false, { node_alone_impl(n) })
 }
 pub fn has_any_param_impl(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     contains_seek(n, Seek::AnyParam)
@@ -350,12 +350,20 @@ pub fn indexed_expr_impl(
 const fn opfunc_trivially_safe(fid: u32) -> bool {
     matches!(
         fid,
-        60 | 63 | 64 | 65 | 66 | 84 | 144..=151 | 293..=298 | 467..=472
-            | 1086..=1091 | 2052..=2057
+        60 | 63 | 64 | 65 | 66 | 67 | 84 | 144..=151 | 157..=169 | 287..=298 | 467..=472
+            | 474..=479 | 740..=743 | 852..=857 | 1086..=1091 | 1152..=1157 | 2052..=2057
     )
 }
+const fn func_trivially_safe(fid: u32) -> bool {
+    matches!(fid, 3214 | 3478 | 4047)
+}
 fn node_trivially_safe(mut n: *const sift_abi::PgNode) -> bool {
-    use crate::plan::host::client::{ptr_list_slice, read};
+    use crate::plan::host::client::{fd_get, fd_ptr, ptr_list_slice, read};
+    use crate::plan::host::fields::{
+        FD_CASEEXPR_ARG, FD_CASEEXPR_ARGS, FD_CASEEXPR_DEFRESULT, FD_CASEWHEN_EXPR,
+        FD_CASEWHEN_RESULT, FD_COALESCEEXPR_ARGS, FD_FUNCEXPR_FUNCVARIADIC,
+        FD_SCALARARRAYOPEXPR_ARGS, FD_SCALARARRAYOPEXPR_OPFUNCID, FD_SCALARARRAYOPEXPR_OPNO,
+    };
     loop {
         if n.is_null() {
             return true;
@@ -364,62 +372,65 @@ fn node_trivially_safe(mut n: *const sift_abi::PgNode) -> bool {
         // SAFETY: `n` is a live PostgreSQL `Node` whose first field is `NodeTag`.
         let ast = sift_pg_sys::pg_ap_tags(unsafe { sift_pg_sys::pg_node_tag(n.cast()) })[0];
         match ast {
-            6 | 7 => return true,
+            6 | 7 | 32 => return true,
             8 => return read::param_kind(u) as u32 == PARAM_EXTERN,
             16 => {
                 // SAFETY: `n` is a live `RelabelType`.
                 n = unsafe { sift_pg_sys::pg_relabel_arg(n.cast()).cast::<sift_abi::PgNode>() };
             }
             11 => {
-                if read::null_row(u) != 0 {
-                    return false;
-                }
+                if read::null_row(u) != 0 { return false; }
                 n = read::null_arg(u).cast_const().cast();
             }
             13 => n = read::boolean_arg(u).cast_const().cast(),
             19 => n = read::tle_expr(u).cast::<sift_abi::PgNode>(),
             12 => n = read::bool_args(u).cast::<sift_abi::PgNode>(),
+            18 => n = fd_ptr(n, FD_COALESCEEXPR_ARGS).cast_const(),
             9 => {
-                let opno = read::op_no(u) as u32;
-                let opfid = read::op_funcid(u) as u32;
-                if opno >= FIRST_NORMAL_OID || !opfunc_trivially_safe(opfid) {
-                    return false;
-                }
+                let (opno, opfid) = (read::op_no(u) as u32, read::op_funcid(u) as u32);
+                if opno >= FIRST_NORMAL_OID || !opfunc_trivially_safe(opfid) { return false; }
                 n = read::op_args(u).cast::<sift_abi::PgNode>();
+            }
+            10 => {
+                let fid = read::func_id(u) as u32;
+                if !func_trivially_safe(fid) || fd_get(n, FD_FUNCEXPR_FUNCVARIADIC) != 0 { return false; }
+                n = read::func_args(u).cast::<sift_abi::PgNode>();
+            }
+            14 => {
+                let opno = fd_get(n, FD_SCALARARRAYOPEXPR_OPNO) as u32;
+                let opfid = fd_get(n, FD_SCALARARRAYOPEXPR_OPFUNCID) as u32;
+                if opno >= FIRST_NORMAL_OID || !opfunc_trivially_safe(opfid) { return false; }
+                n = fd_ptr(n, FD_SCALARARRAYOPEXPR_ARGS).cast_const();
+            }
+            30 => {
+                if !node_trivially_safe(fd_ptr(n, FD_CASEEXPR_ARG).cast_const())
+                    || !node_trivially_safe(fd_ptr(n, FD_CASEEXPR_ARGS).cast_const()) { return false; }
+                n = fd_ptr(n, FD_CASEEXPR_DEFRESULT).cast_const();
+            }
+            31 => {
+                if !node_trivially_safe(fd_ptr(n, FD_CASEWHEN_EXPR).cast_const()) { return false; }
+                n = fd_ptr(n, FD_CASEWHEN_RESULT).cast_const();
             }
             17 => {
                 let fnoid = read::agg_fnoid(u) as u32;
-                if !read::agg_filter(u).is_null()
-                    || !read::agg_distinct(u).is_null()
+                if !read::agg_distinct(u).is_null()
                     || !read::agg_order(u).is_null()
                     || read::agg_kind(u) != u64::from(AGGKIND_NORMAL)
                     || read::agg_variadic(u) != 0
-                {
-                    return false;
-                }
+                { return false; }
                 if read::agg_star(u) != 0 || matches!(fnoid, 2147 | 2803 | 1841 | 1840) {
+                    let flt = read::agg_filter(u);
+                    if !flt.is_null() && !node_trivially_safe(flt.cast_const().cast()) { return false; }
                     n = read::agg_args(u).cast::<sift_abi::PgNode>();
                     continue;
                 }
                 return false;
             }
-            20 => {
-                for &item in ptr_list_slice(n.cast()) {
-                    if !node_trivially_safe(u64_ptr(item)) {
-                        return false;
-                    }
-                }
-                return true;
-            }
-            42 => {
-                // SAFETY: `n` is a live `RestrictInfo`.
-                unsafe {
-                    if !sift_pg_sys::pg_rinfo_orclause(n.cast()).is_null() {
-                        return false;
-                    }
-                    n = sift_pg_sys::pg_rinfo_clause(n.cast()).cast();
-                }
-            }
+            20 => return ptr_list_slice(n.cast()).iter().all(|&item| node_trivially_safe(u64_ptr(item))),
+            42 => unsafe {
+                if !sift_pg_sys::pg_rinfo_orclause(n.cast()).is_null() { return false; }
+                n = sift_pg_sys::pg_rinfo_clause(n.cast()).cast();
+            },
             _ => return false,
         }
     }
@@ -466,7 +477,7 @@ fn run_raises(
     }
     let epoch = crate::plan::host::snapshot::ast_memo_gen();
     let cacheable = epoch != 0
-        && queries.len() <= 1
+        && queries.len() <= 2
         && quiet_ctes.is_empty()
         && inits == planned
         && (flags & RAISE_ROOT_QUALS) == 0;
@@ -475,7 +486,8 @@ fn run_raises(
             const { core::cell::RefCell::new(super::safety::PlanMemo::new((0, 0, 0, 0))) };
     }
     let q0 = queries.first().copied().unwrap_or(0);
-    let ctx = ptr_u64(planned) ^ q0.rotate_left(17);
+    let q1 = queries.get(1).copied().unwrap_or(0);
+    let ctx = ptr_u64(planned) ^ q0.rotate_left(17) ^ q1.rotate_left(37);
     let quals_u = ptr_u64(quals);
     let node_u = ptr_u64(node);
     let meta = u64::from(flags) | ((base_queries as u64) << 32) | ((queries.len() as u64) << 48);
@@ -824,12 +836,13 @@ fn run_node_raises(flags: u32, node: *const sift_abi::PgNode) -> Result<bool, Si
 pub unsafe extern "C" fn agg_unplanned_node_may_raise(n: *mut sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { run_node_raises(RAISE_UNPLANNED, n) })
 }
+pub(crate) fn node_quiet_impl(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    Ok(native_ast::volatile(n.cast())? == 0
+        && native_ast::subplans(n.cast())? == 0
+        && !node_may_raise_impl(n)?)
+}
 pub unsafe extern "C" fn agg_node_quiet(n: *mut sift_abi::PgNode) -> bool {
-    ile_pg_entry!(false, {
-        Ok(native_ast::volatile(n.cast())? == 0
-            && native_ast::subplans(n.cast())? == 0
-            && !node_may_raise_impl(n)?)
-    })
+    ile_pg_entry!(false, { node_quiet_impl(n) })
 }
 pub(crate) fn cte_query_may_raise_impl(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     run_node_raises(RAISE_OUTER_CTES, n)

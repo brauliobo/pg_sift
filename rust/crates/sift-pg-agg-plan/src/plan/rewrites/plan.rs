@@ -35,7 +35,6 @@ use crate::plan::pb::exports::{
     sift_agg_const_keys_output,
 };
 use crate::plan::pb::rules_cte::sift_agg_const_keys_number;
-use crate::plan::qual::exports::sift_agg_json_type_clash;
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
 use crate::plan::rewrites::path_build::{postgres_join_path_impl, spec_collect_params_impl};
 pub use crate::plan::rewrites::plan_compile::*;
@@ -43,9 +42,7 @@ pub use crate::plan::rewrites::plan_compile::{
     compile_agg_native_impl, compile_sort_key_impl, plan_rel_impl,
 };
 pub use crate::plan::rewrites::plan_paths::*;
-use crate::plan::s1::exports::{
-    sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts, sift_vn_rewrite_tlist_opts,
-};
+use crate::plan::s1::exports::{sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts};
 use crate::plan::spill::ht::genkey_supported;
 use crate::plan::star::plan::sift_agg_group_key_resno;
 use crate::plan::tail::order_paths::free_spec_pub;
@@ -228,21 +225,18 @@ pub fn compile_head_impl(
         let parse = nodes::planner(ap.root.cast())[0] as usize as *mut sift_abi::PgNode;
         let tlen = list_len(read::query_target_list(parse).cast());
         let target = nodes::relation_target(ap.out.cast())[0] as usize as *mut sift_abi::PgNode;
-        let exprs = invoke::ptr_ptr_bool(
-            sift_vn_rewrite_target_opts as *mut sift_abi::PgNode,
-            target,
-            u64::from(!ap.no_rewrite),
-        )?;
+        let exprs =
+            crate::plan::expr::compile::vn_rewrite_target_opts_impl(target, !ap.no_rewrite)?;
         let h_in = if !extra.is_null() {
             nodes::group_having(extra)[0]
         } else {
             ptr::null_mut::<sift_abi::PgNode>().cast()
         };
-        let having = invoke::ptr_ptr_bool(
-            sift_vn_rewrite_aggs_opts as *mut sift_abi::PgNode,
-            h_in,
-            u64::from(!ap.no_rewrite),
-        )?;
+        let having = if h_in.is_null() {
+            ptr::null_mut()
+        } else {
+            crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(h_in, !ap.no_rewrite)?
+        };
         let ext = invoke::ptr_ptr(sift_agg_spec_ext as *mut sift_abi::PgNode, p.cast())?;
         let jmem = ap.spec.jmembers;
         ap.spec = zero_spec();
@@ -314,11 +308,12 @@ pub fn compile_on_impl(
         }
         if !compile_quals_impl(p)? {
             agg_refused_at(ap, AGG_REFUSE_WHERE, ptr::null_mut())
-        } else if invoke::bool_ptr(
-            sift_agg_json_type_clash as *mut sift_abi::PgNode,
-            (&raw const ap.spec).cast_mut().cast(),
-        )? != 0
-        {
+        } else if {
+            let mut io =
+                crate::plan::s1::host::S1Io::handles([(&raw const ap.spec).cast()]);
+            crate::plan::qual::jsonb::eval::json_type_clash_entry(&mut io)?;
+            io.out[0] != 0
+        } {
             agg_refused_at(ap, AGG_REFUSE_JSONB, ptr::null_mut())
         } else if !crate::plan::order::jsonb::json_cast_order_ok_impl(p.cast())? {
             agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())
@@ -370,11 +365,8 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             )?;
             let par_aware = ((b0[0] >> 16) & 1) != 0;
             let par_safe = ((b0[0] >> 17) & 1) != 0;
-            let mut tl = invoke::ptr_ptr_bool(
-                sift_vn_rewrite_tlist_opts as *mut sift_abi::PgNode,
-                tlist.cast(),
-                u64::from(!par_aware),
-            )?;
+            let mut tl =
+                crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(tlist, !par_aware)?;
             if sp.rows {
                 tl = rows_window_aggs_impl(tl)?;
             }
@@ -513,29 +505,6 @@ pub unsafe extern "C" fn sift_agg_compile_on(
         run_pg(false, || {
             compile_on_impl(p, extra.cast(), group_exprs.cast())
         })
-    }
-}
-pub unsafe extern "C" fn sift_agg_add_join_path(
-    p: *mut CAggPlan,
-    group_exprs: *mut PgList,
-    having: *mut c_void,
-    child_paths: *mut c_void,
-    extra_startup: f64,
-    extra_total: f64,
-    pg_rows: f64,
-) {
-    unsafe {
-        run_pg((), || {
-            add_join_path_impl(
-                p,
-                group_exprs.cast(),
-                having.cast(),
-                child_paths.cast(),
-                extra_startup,
-                extra_total,
-                pg_rows,
-            )
-        });
     }
 }
 pub unsafe extern "C" fn sift_agg_add_group_path(

@@ -16,11 +16,8 @@ use crate::ile::jsonb::{
 };
 use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
 use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_rel_sources_alloc};
-use crate::ile::safety::{
-    agg_aggref_raises, agg_aggref_trans_raises, agg_planned_rinfos_may_raise,
-};
+use crate::ile::safety::{agg_aggref_raises, agg_aggref_trans_raises};
 use crate::ile::unique_key::{sift_agg_rel_unique_on, sift_agg_unique_key};
-use crate::ile::util::sift_agg_rel_card_view;
 use crate::plan::bridge::ast_helpers::sift_agg_single_rel_query;
 use crate::plan::bridge::shells_spill::{sift_agg_elems_rte, sift_agg_elems_seed};
 use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
@@ -37,13 +34,11 @@ use crate::plan::host::inlines::extern_param;
 use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::node::datum::{sift_agg_key_generic, type_generic};
 use crate::plan::pb::exports::card::{
-    sift_agg_native_read_cost, sift_cte_resolve_values_rtes, sift_gset_having_safe,
-    sift_gset_strip_bounded_arith,
+    sift_cte_resolve_values_rtes, sift_gset_having_safe, sift_gset_strip_bounded_arith,
 };
 use crate::plan::pb::exports::join::{sift_agg_scope_spec_unpack, sift_agg_tests_split};
 use crate::plan::pb::exports::{
-    sift_agg_arm_refused_rows, sift_agg_const_array_len, sift_agg_group_exprs_of,
-    sift_agg_plan_base_relids, sift_agg_plan_fact_ok, sift_agg_plan_query_ok, sift_agg_refuse,
+    sift_agg_arm_refused_rows, sift_agg_const_array_len, sift_agg_plan_query_ok, sift_agg_refuse,
 };
 use crate::plan::pb::refuse;
 use crate::plan::qual::exports::{
@@ -54,7 +49,6 @@ use crate::plan::qual::scan_bounds::{
     sift_agg_cells_month_key_ok, sift_agg_cells_vqual_dict_var, sift_agg_table_elems_seed,
     sift_agg_two_const_double,
 };
-use crate::plan::rewrites::plan::sift_agg_add_join_path;
 use crate::plan::s1::exports::{
     sift_agg_case_count_pred, sift_agg_pgexpr_exec, sift_vn_rewrite_aggs_opts,
     sift_vn_rewrite_target_opts,
@@ -71,8 +65,7 @@ use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use safety_pred::{
-    agg_node_alone, agg_node_quiet, agg_op_strategy, agg_query_dropped_may_raise,
-    agg_query_has_outer_refs, agg_unplanned_node_may_raise, initplan_of, initplan_ok,
+    agg_query_dropped_may_raise, agg_query_has_outer_refs, agg_unplanned_node_may_raise,
 };
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -102,15 +95,14 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             invoke::source_close(a.root.cast(), u64::from(a.kind != 0))?;
         }
         5 => {
-            invoke::void_ptr_ptr_ptr_ptr_f64_f64_f64(
-                sift_agg_add_join_path as *mut PgNode,
+            crate::plan::rewrites::plan_paths::add_join_path_impl(
                 a.root.cast(),
                 a.relation.cast(),
                 a.input.cast(),
                 a.output.cast(),
-                a.rows.to_bits(),
-                a.startup.to_bits(),
-                a.total.to_bits(),
+                a.rows,
+                a.startup,
+                a.total,
             )?;
         }
         8 => {
@@ -157,13 +149,12 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 a.relation.cast::<sift_abi::HostPlannerInfo>(),
             ];
             if a.kind == 15 {
-                a.root =
-                    (invoke::ptr_ptr_ptr(initplan_of as *mut PgNode, p0.cast(), p1.cast())?).cast();
+                a.root = crate::ile::safety::initplan_of_impl(p0, p1.cast())?.cast();
             } else {
                 a.action = match a.kind {
                     0 => u64::from(safety_pred::node_may_raise_impl(p0.cast())?),
-                    1 => invoke::bool_ptr(agg_node_quiet as *mut PgNode, p0.cast())?,
-                    2 => invoke::bool_ptr(agg_node_alone as *mut PgNode, p0.cast())?,
+                    1 => u64::from(safety_pred::node_quiet_impl(p0.cast())?),
+                    2 => u64::from(safety_pred::node_alone_impl(p0.cast())?),
                     3 => u64::from(safety_pred::node_has_extern_param_impl(
                         p0.cast_const().cast(),
                     )?),
@@ -171,21 +162,19 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                         p0.cast_const().cast(),
                         a.attribute as c_int,
                     )?),
-                    5 => invoke::int_u32_u32(
-                        agg_op_strategy as *mut PgNode,
-                        a.expression,
-                        a.type_id,
-                    )?,
+                    5 => i64::from(safety_pred::op_strategy_impl(
+                        a.expression as u32,
+                        a.type_id as u32,
+                    )?) as u64,
                     6 => u64::from(safety_pred::planned_expr_may_raise_after_impl(
                         p0,
                         p1.cast(),
                         ptr::null_mut(),
                     )?),
-                    7 => invoke::bool_ptr_ptr(
-                        agg_planned_rinfos_may_raise as *mut PgNode,
-                        p0.cast(),
+                    7 => u64::from(crate::ile::safety::planned_rinfos_may_raise_impl(
+                        p0,
                         p1.cast(),
-                    )?,
+                    )?),
                     8 => u64::from(safety_pred::planned_virtual_opt_impl(p0, p1.cast(), false)?),
                     9 => u64::from(safety_pred::query_expr_may_raise_impl(
                         p0.cast(),
@@ -210,7 +199,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                         u64::from(a.attribute != 0),
                         p1.cast(),
                     )?,
-                    _ => invoke::bool_ptr_ptr(initplan_ok as *mut PgNode, p0.cast(), p1.cast())?,
+                    _ => u64::from(safety_pred::initplan_ok_impl(p0, p1.cast())?),
                 };
             }
         }
@@ -261,18 +250,17 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             }
             6 => a.rows = crate::plan::pb::read::sift_agg_fetch_cost(a.attribute != 0),
             7 => {
-                a.rows = f64::from_bits(invoke::f64_ptr_ptr(
-                    sift_agg_native_read_cost as *mut PgNode,
+                a.rows = crate::plan::pb::read::native_read_cost_rs(
                     a.root.cast(),
                     a.relation.cast(),
-                )?)
+                )?
             }
             9 => {
-                a.root = (invoke::ptr_u32_bool(
-                    sift_agg_rel_card_view as *mut PgNode,
-                    a.expression,
-                    u64::from(a.attribute != 0),
-                )?)
+                a.root = crate::ile::util::rel_card_view_impl(
+                    a.expression as u32,
+                    a.attribute != 0,
+                )?
+                .cast_mut()
                 .cast()
             }
             10 | 11 => {
@@ -315,26 +303,20 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     )?)
                 }
                 20 => {
-                    a.action = invoke::bool_ptr_ptr(
-                        sift_agg_plan_fact_ok as *mut PgNode,
+                    a.action = u64::from(crate::plan::pb::core::plan_fact_ok_rs(
                         p0.cast(),
                         p1.cast(),
-                    )?;
+                    )?);
                 }
                 21 => {
                     a.action = u64::from(unsafe { sift_agg_plan_query_ok(p0.cast(), p1.cast()) }?);
                 }
                 22 => {
-                    a.root = invoke::ptr_ptr_ptr(
-                        sift_agg_plan_base_relids as *mut PgNode,
-                        p0.cast(),
-                        p1.cast(),
-                    )?
-                    .cast()
+                    a.root =
+                        crate::plan::pb::core::plan_base_relids_rs(p0.cast(), p1.cast())?.cast()
                 }
                 23 => {
-                    a.root =
-                        invoke::ptr_ptr(sift_agg_group_exprs_of as *mut PgNode, p0.cast())?.cast()
+                    a.root = crate::plan::pb::core::group_exprs_of_rs(p0.cast())?.cast()
                 }
                 24 => a.root = host_spec::ext_new_impl()?.cast(),
                 op @ (25 | 26) => {

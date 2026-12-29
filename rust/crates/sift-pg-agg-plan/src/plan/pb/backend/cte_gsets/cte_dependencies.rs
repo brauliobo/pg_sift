@@ -190,12 +190,13 @@ impl UnionSafe {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let w = a.walk;
-        a.safe = invoke::bool_ptr_ptr_bool(
-            sift_agg_union_scans_safe as *mut sift_abi::PgNode,
-            a.query,
-            fd_ptr(w, FD_CTEWALK_UNION_RAISING_RELS),
-            u64::from(a.flags != 0),
-        )?;
+        a.safe = u64::from(unsafe {
+            crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe(
+                a.query.cast(),
+                fd_ptr(w, FD_CTEWALK_UNION_RAISING_RELS).cast(),
+                a.flags != 0,
+            )
+        });
         Ok(())
     }
 }
@@ -237,11 +238,7 @@ impl PrepareFilters {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let w = a.walk;
-        let km = invoke::ptr_ptr_bool(
-            sift_cte_prepare_filters as *mut sift_abi::PgNode,
-            a.query,
-            1,
-        )?;
+        let km = crate::plan::cte::exports::prepare_filters_impl(a.query, true)?;
         fd_set_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED, km);
         let uc = invoke::bool_ptr_ptr_ptr(
             sift_agg_union_cte_collapse as *mut sift_abi::PgNode,
@@ -354,11 +351,11 @@ pub(crate) struct CompetingIndex {
 impl CompetingIndex {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        a.found = invoke::bool_ptr_ptr(
-            sift_cte_fact_has_competing_index as *mut sift_abi::PgNode,
-            a.root,
-            a.relation,
-        )?;
+        a.found = u64::from(sift_plan_ir::cte::policy_driver::run_fact_has_competing_index(
+            &mut crate::plan::bridge::pg_ast::PgCteHost,
+            crate::plan::bridge::pg_ast::from_ptr(a.root.cast()),
+            crate::plan::bridge::pg_ast::from_ptr(a.relation.cast()),
+        )?);
         Ok(())
     }
 }
@@ -372,11 +369,7 @@ impl LocalWalk {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let lw = pg::alloc_zero(struct_size(SZ_CTEWALK))?;
-        let km = invoke::ptr_ptr_bool(
-            sift_cte_prepare_filters as *mut sift_abi::PgNode,
-            a.query,
-            1,
-        )?;
+        let km = crate::plan::cte::exports::prepare_filters_impl(a.query, true)?;
         fd_set_ptr(lw, FD_CTEWALK_MEMO, a.walk);
         fd_set_ptr(lw, FD_CTEWALK_JOIN_ORIGINS, a.filters);
         fd_set(lw, FD_CTEWALK_SHARE_LATERAL, 1);
@@ -595,10 +588,10 @@ pub fn plan_readers(
     walk: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     if fd_get(walk, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED) != 0 {
-        invoke::void_ptr_ptr(
-            sift_cte_tag_join_inputs as *mut sift_abi::PgNode,
-            query,
-            fd_ptr(walk, FD_CTEWALK_JOIN_ORIGINS),
+        sift_plan_ir::cte::join_pin_driver::run_tag_join_inputs(
+            &mut crate::plan::bridge::pg_ast::PgCteHost,
+            crate::plan::bridge::pg_ast::from_ptr(query.cast()),
+            crate::plan::bridge::pg_ast::from_ptr(fd_ptr(walk, FD_CTEWALK_JOIN_ORIGINS).cast()),
         )?;
     }
     sift_plan_ir::cte::scan_driver::run_move_readers(

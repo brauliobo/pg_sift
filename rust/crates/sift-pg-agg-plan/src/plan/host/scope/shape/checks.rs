@@ -123,10 +123,7 @@ pub(crate) fn rte_raises(node: PgPtr) -> Result<u64, SiftError> {
 }
 
 pub(crate) fn node_quiet(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        agg_node_quiet as *mut sift_abi::PgNode,
-        node,
-    )?)
+    Ok(u64::from(safety_pred::node_quiet_impl(node)?))
 }
 
 pub(crate) fn has_param(node: PgPtr) -> Result<u64, SiftError> {

@@ -597,7 +597,7 @@ fn try_facts(
     }
     Ok(())
 }
-fn dim_project_pexprs(
+pub(crate) fn dim_project_pexprs(
     p: *mut sift_abi::PgNode,
     d: c_int,
     dim_rel: *mut sift_abi::PgNode,

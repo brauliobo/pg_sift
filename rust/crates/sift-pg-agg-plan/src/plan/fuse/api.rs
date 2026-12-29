@@ -57,6 +57,34 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_fuse_compatible(cx: *const CFuseCtx, b: *mut bool);
     pub(super) fn sift_fuse_exact(cx: *const CFuseCtx, p: *mut *const sift_abi::PgNode, i: *mut i64, b: *mut bool);
 }
+pub(crate) fn fuse_plan_ok_impl(
+    root: *mut HostPlannerInfo,
+    spec: *const CSiftAggSpec,
+) -> Result<(bool, bool), sift_host::SiftError> {
+    let mut ok = false;
+    let mut dr = false;
+    let cx = CFuseCtx {
+        spec,
+        ..CFuseCtx::default()
+    };
+    unsafe {
+        fuse_run_op(
+            6,
+            0,
+            0,
+            false,
+            false,
+            spec,
+            root.cast_const().cast(),
+            ptr::null(),
+            &cx,
+            &mut ok,
+            &mut dr,
+            ptr::null_mut(),
+        )?;
+    }
+    Ok((ok, dr))
+}
 pub unsafe extern "C" fn sift_agg_fuse_plan_ok(
     root: *mut HostPlannerInfo,
     spec: *const CSiftAggSpec,
@@ -66,25 +94,11 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_ok(
     let mut dr = false;
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let cx = CFuseCtx {
-                spec,
-                ..CFuseCtx::default()
-            };
             sift_pg_base::guard::run_ffi(eb, || {
-                fuse_run_op(
-                    6,
-                    0,
-                    0,
-                    false,
-                    false,
-                    spec,
-                    root.cast_const().cast(),
-                    ptr::null(),
-                    &cx,
-                    &mut ok,
-                    &mut dr,
-                    ptr::null_mut(),
-                )
+                let (o, d) = fuse_plan_ok_impl(root, spec)?;
+                ok = o;
+                dr = d;
+                Ok(())
             })
         });
         if let Some(o) = date_range_raises.as_mut() {

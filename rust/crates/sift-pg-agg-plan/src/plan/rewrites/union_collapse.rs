@@ -701,7 +701,7 @@ pub unsafe extern "C" fn sift_agg_union_cte_collapse(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_union_scans_safe(
+pub unsafe fn sift_agg_union_scans_safe(
     stmt: *const c_void,
     relations: *const c_void,
     baseline: bool,

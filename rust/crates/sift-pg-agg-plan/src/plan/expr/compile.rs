@@ -918,13 +918,27 @@ pub fn sift_vn_bind_agg_entry(r: &mut S1Io) -> Result<(), SiftError> {
     };
     Ok(())
 }
-pub fn sift_vn_rewrite_aggs_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = (vn_rewrite_aggs(r.subject as usize as *mut PgNode, r.mode != 0)?) as usize as u64;
-    Ok(())
+fn pg_list_from_ptrs(nodes: &[*mut PgNode]) -> Result<*mut PgNode, SiftError> {
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mut list = core::ptr::null_mut();
+            for &item in nodes {
+                list = sift_pg_base::pg::server::lappend(list, item.cast());
+            }
+            list.cast()
+        })
+    }
 }
-pub fn sift_vn_rewrite_tlist_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let tlist = r.subject as usize as *mut PgList;
-    let rewrite = r.mode != 0;
+pub(crate) fn vn_rewrite_aggs_opts_impl(
+    expr: *mut PgNode,
+    rewrite: bool,
+) -> Result<*mut PgNode, SiftError> {
+    vn_rewrite_aggs(expr, rewrite)
+}
+pub(crate) fn vn_rewrite_tlist_opts_impl(
+    tlist: *mut PgList,
+    rewrite: bool,
+) -> Result<*mut PgNode, SiftError> {
     let n = pg_fields::length(tlist.cast_const()) as i64;
     let mut out_nodes = Vec::with_capacity(n.max(0) as usize);
     for i in 0..n {
@@ -937,14 +951,14 @@ pub fn sift_vn_rewrite_tlist_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
         } else {
             vn_rewrite_aggs(expr.cast(), rewrite)?.cast()
         };
-        out_nodes.push((ast::copy_entry(te.cast(), new_expr.cast())?) as usize as u64);
+        out_nodes.push(ast::copy_entry(te.cast(), new_expr.cast())?);
     }
-    r.out[0] = pg_node_list(&out_nodes, false)?;
-    Ok(())
+    pg_list_from_ptrs(&out_nodes)
 }
-pub fn sift_vn_rewrite_target_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let target = r.subject as usize as *mut sift_abi::PgNode;
-    let rewrite = r.mode != 0;
+pub(crate) fn vn_rewrite_target_opts_impl(
+    target: *mut sift_abi::PgNode,
+    rewrite: bool,
+) -> Result<*mut PgNode, SiftError> {
     let exprs = ast::pathtarget_exprs(target)?.cast::<PgList>();
     let n = pg_fields::length(exprs.cast_const()) as i64;
     let mut out_nodes = Vec::with_capacity(n.max(0) as usize);
@@ -952,11 +966,22 @@ pub fn sift_vn_rewrite_target_opts_entry(r: &mut S1Io) -> Result<(), SiftError> 
         let e = pg_fields::nth(exprs.cast_const(), i);
         let sgref = ast::pathtarget_exprs_fields(target, i)?;
         out_nodes.push(if sgref != 0 {
-            (e) as usize as u64
+            e
         } else {
-            (vn_rewrite_aggs(e.cast(), rewrite)?) as usize as u64
+            vn_rewrite_aggs(e.cast(), rewrite)?
         });
     }
-    r.out[0] = pg_node_list(&out_nodes, false)?;
+    pg_list_from_ptrs(&out_nodes)
+}
+pub fn sift_vn_rewrite_aggs_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = (vn_rewrite_aggs_opts_impl(r.subject as usize as *mut PgNode, r.mode != 0)?) as usize as u64;
+    Ok(())
+}
+pub fn sift_vn_rewrite_tlist_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = (vn_rewrite_tlist_opts_impl(r.subject as usize as *mut PgList, r.mode != 0)?) as usize as u64;
+    Ok(())
+}
+pub fn sift_vn_rewrite_target_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = (vn_rewrite_target_opts_impl(r.subject as usize as *mut sift_abi::PgNode, r.mode != 0)?) as usize as u64;
     Ok(())
 }

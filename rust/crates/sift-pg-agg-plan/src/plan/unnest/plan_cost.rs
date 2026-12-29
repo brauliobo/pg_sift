@@ -8,7 +8,7 @@ use crate::plan::abi::unnest::{
     AGG_REFUSE_COST, JOIN_INNER, RELOPT_BASEREL, RTE_FUNCTION, SAGG_SRC_ATTR, SIFT_CSTAT_HAS_NDV,
     SIFT_FUSED_MAX_ARMS, distinct_fusable, kind_distinct,
 };
-use crate::plan::common::{pg_call, pg_call_ret};
+use crate::plan::common::pg_call;
 use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT, SIFT_OPEN_OPS};
 use crate::plan::cost::model::sift_card_mean;
 use crate::plan::unnest::exists::plan::unnest_tests_beside_inner;
@@ -110,69 +110,65 @@ pub unsafe fn unnest_rows_inner(
         crate::plan::host::pg::clamp_rows(raw)
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_rows(p: *const sift_abi::PgNode, input_rows: f64) -> f64 {
-    pg_call_ret(input_rows, || unsafe {
-        unnest_rows_inner(p.cast_mut(), input_rows)
-    })
+pub(crate) fn unnest_rows_impl(p: *const sift_abi::PgNode, input_rows: f64) -> Result<f64, SiftError> {
+    unsafe { unnest_rows_inner(p.cast_mut(), input_rows) }
 }
-pub unsafe extern "C" fn sift_agg_unnest_floor_groups(
+pub(crate) fn unnest_floor_groups_impl(
     p: *const sift_abi::PgNode,
     input_rows: f64,
-) -> f64 {
-    pg_call_ret(-1.0, || {
-        let mp = p.cast_mut();
-        let pv = agg_plan_view(mp.cast());
-        unsafe {
-            let v = rel_card_view(*pv.relid, *pv.is_table)?;
-            let per_row = if !(*pv.xseed).is_null() && !(*pv.elem_rel).is_null() {
-                elems_per_row(mp)?
+) -> Result<f64, SiftError> {
+    let mp = p.cast_mut();
+    let pv = agg_plan_view(mp.cast());
+    unsafe {
+        let v = rel_card_view(*pv.relid, *pv.is_table)?;
+        let per_row = if !(*pv.xseed).is_null() && !(*pv.elem_rel).is_null() {
+            elems_per_row(mp)?
+        } else {
+            -1.0
+        };
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = *pv.rel;
+        let rel_rows = rr.execute()?.f64s[0];
+        let scan = rel_rows * per_row;
+        if v.is_null()
+            || per_row < 0.0
+            || (*pv.spec).nsets > 0
+            || input_rows > UNNEST_FLOOR_ROWS
+            || scan <= input_rows
+        {
+            return Ok(-1.0);
+        }
+        let ix_oid = if !(*pv.index).is_null() {
+            let mut ir = requests::PathInfo::default();
+            ir.arg0 = *pv.index;
+            ir.execute()?.u32s[0]
+        } else {
+            0
+        };
+        let mut nd = 1.0f64;
+        for j in 0..(*pv.spec).nkeys as usize {
+            let k = &*(*pv.spec).key.add(j);
+            let idx_leaf = if k.src == SAGG_SRC_ATTR && ix_oid != 0 {
+                let mut lr = requests::PlanOutput::default();
+                lr.i32s[0] = 10;
+                lr.u32s[0] = ix_oid;
+                lr.i32s[1] = k.attno - 1;
+                lr.execute()?.u64s[0] as i32
             } else {
-                -1.0
+                -1
             };
-            let mut rr = requests::RelationPaths::default();
-            rr.arg0 = *pv.rel;
-            let rel_rows = rr.execute()?.f64s[0];
-            let scan = rel_rows * per_row;
-            if v.is_null()
-                || per_row < 0.0
-                || (*pv.spec).nsets > 0
-                || input_rows > UNNEST_FLOOR_ROWS
-                || scan <= input_rows
-            {
+            let leaf = sift_rs_un_key_leaf(k, &(*(*pv.xseed)).elem, idx_leaf);
+            if leaf < 0 || (leaf as u32) >= (*v).ncols {
                 return Ok(-1.0);
             }
-            let ix_oid = if !(*pv.index).is_null() {
-                let mut ir = requests::PathInfo::default();
-                ir.arg0 = *pv.index;
-                ir.execute()?.u32s[0]
-            } else {
-                0
-            };
-            let mut nd = 1.0f64;
-            for j in 0..(*pv.spec).nkeys as usize {
-                let k = &*(*pv.spec).key.add(j);
-                let idx_leaf = if k.src == SAGG_SRC_ATTR && ix_oid != 0 {
-                    let mut lr = requests::PlanOutput::default();
-                    lr.i32s[0] = 10;
-                    lr.u32s[0] = ix_oid;
-                    lr.i32s[1] = k.attno - 1;
-                    lr.execute()?.u64s[0] as i32
-                } else {
-                    -1
-                };
-                let leaf = sift_rs_un_key_leaf(k, &(*(*pv.xseed)).elem, idx_leaf);
-                if leaf < 0 || (leaf as u32) >= (*v).ncols {
-                    return Ok(-1.0);
-                }
-                let cs = &*(*v).cols.add(leaf as usize);
-                if (cs.flags & SIFT_CSTAT_HAS_NDV) == 0 {
-                    return Ok(-1.0);
-                }
-                nd *= cs.ndv_est.max(1.0);
+            let cs = &*(*v).cols.add(leaf as usize);
+            if (cs.flags & SIFT_CSTAT_HAS_NDV) == 0 {
+                return Ok(-1.0);
             }
-            Ok((input_rows * scan).sqrt().min(nd).max(1.0))
+            nd *= cs.ndv_est.max(1.0);
         }
-    })
+        Ok((input_rows * scan).sqrt().min(nd).max(1.0))
+    }
 }
 unsafe fn unheld_rows(p: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
     let pv = agg_plan_view(p.cast());
@@ -323,80 +319,78 @@ pub unsafe fn unnest_pairs_cost_inner(
         }))
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_native_wins(
+pub(crate) fn unnest_native_wins_impl(
     p: *const sift_abi::PgNode,
     startup_cost: f64,
-) -> bool {
-    pg_call_ret(false, || {
-        let mp = p.cast_mut();
-        let pv = agg_plan_view(mp.cast());
-        unsafe {
-            let map = !(*pv.xseed).is_null()
-                && ((*(*pv.xseed)).elem.r#fn == SAGG_E_EACH
-                    || (*(*pv.xseed)).elem.r#fn == SAGG_E_EACH_TEXT);
-            let per_row = if map { elems_per_row(mp)? } else { -1.0 };
-            if per_row < 0.0 {
-                return Ok(false);
-            }
-            let mut pr = requests::PlannerInfo::default();
-            pr.arg0 = (*pv.root).cast();
-            let all_base = pr.execute()?.arg3;
-            if bms_num_members(all_base)? != 2 {
-                return Ok(false);
-            }
-            let mut rr = requests::RelationPaths::default();
-            rr.arg0 = *pv.rel;
-            let rel_i = rr.execute()?;
-            if rel_i.arg6.is_null() {
-                return Ok(false);
-            }
-            let mut cpr = requests::PathRows::default();
-            cpr.arg0 = rel_i.arg6;
-            if cpr.execute()?.u64s[0] != 0 {
-                return Ok(false);
-            }
-            let v = rel_card_view(*pv.relid, *pv.is_table)?;
-            let open_pages = 1.0
-                + if !v.is_null() {
-                    ((*v).nfiles as f64).max(1.0)
-                } else {
-                    1.0
-                };
-            let spc_random = crate::plan::host::pg::page_costs(u64::from(rel_i.u32s[0]))?.random;
-            let mut nrr = requests::PlanOutput::default();
-            nrr.i32s[0] = 7;
-            nrr.arg0 = (*pv.root).cast();
-            nrr.arg1 = *pv.rel;
-            let native_read = nrr.execute()?.f64s[0];
-            let mut er = requests::RelationPaths::default();
-            er.arg0 = (*pv.elem_rel).cast();
-            let ecp = er.execute()?.arg6;
-            let mut epr = requests::PathRows::default();
-            epr.arg0 = ecp;
-            let elem_total = epr.execute()?.f64s[0];
-            let (cpu_op, cpu_tup, _, _, _) = pg_globals()?;
-            let cost = sift_rs_un_native_map_cost(
-                native_read,
-                rel_i.f64s[0],
-                elem_total,
-                per_row,
-                cpu_tup,
-                cpu_op,
-            );
-            if cost < startup_cost + open_pages * spc_random {
-                let mut ref_r = requests::PricePlan::default();
-                ref_r.i32s[0] = 3;
-                ref_r.u32s[0] = AGG_REFUSE_COST;
-                ref_r.arg0 = c"single".as_ptr().cast_mut().cast();
-                ref_r.arg1 = c"a btree read of the few cached fact rows and the pairs of their maps costs less than opening the scan".as_ptr().cast_mut().cast();
-                ref_r.f64s[0] = 0.0;
-                ref_r.f64s[1] = -1.0;
-                ref_r.execute()?;
-                return Ok(true);
-            }
-            Ok(false)
+) -> Result<bool, SiftError> {
+    let mp = p.cast_mut();
+    let pv = agg_plan_view(mp.cast());
+    unsafe {
+        let map = !(*pv.xseed).is_null()
+            && ((*(*pv.xseed)).elem.r#fn == SAGG_E_EACH
+                || (*(*pv.xseed)).elem.r#fn == SAGG_E_EACH_TEXT);
+        let per_row = if map { elems_per_row(mp)? } else { -1.0 };
+        if per_row < 0.0 {
+            return Ok(false);
         }
-    })
+        let mut pr = requests::PlannerInfo::default();
+        pr.arg0 = (*pv.root).cast();
+        let all_base = pr.execute()?.arg3;
+        if bms_num_members(all_base)? != 2 {
+            return Ok(false);
+        }
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = *pv.rel;
+        let rel_i = rr.execute()?;
+        if rel_i.arg6.is_null() {
+            return Ok(false);
+        }
+        let mut cpr = requests::PathRows::default();
+        cpr.arg0 = rel_i.arg6;
+        if cpr.execute()?.u64s[0] != 0 {
+            return Ok(false);
+        }
+        let v = rel_card_view(*pv.relid, *pv.is_table)?;
+        let open_pages = 1.0
+            + if !v.is_null() {
+                ((*v).nfiles as f64).max(1.0)
+            } else {
+                1.0
+            };
+        let spc_random = crate::plan::host::pg::page_costs(u64::from(rel_i.u32s[0]))?.random;
+        let mut nrr = requests::PlanOutput::default();
+        nrr.i32s[0] = 7;
+        nrr.arg0 = (*pv.root).cast();
+        nrr.arg1 = *pv.rel;
+        let native_read = nrr.execute()?.f64s[0];
+        let mut er = requests::RelationPaths::default();
+        er.arg0 = (*pv.elem_rel).cast();
+        let ecp = er.execute()?.arg6;
+        let mut epr = requests::PathRows::default();
+        epr.arg0 = ecp;
+        let elem_total = epr.execute()?.f64s[0];
+        let (cpu_op, cpu_tup, _, _, _) = pg_globals()?;
+        let cost = sift_rs_un_native_map_cost(
+            native_read,
+            rel_i.f64s[0],
+            elem_total,
+            per_row,
+            cpu_tup,
+            cpu_op,
+        );
+        if cost < startup_cost + open_pages * spc_random {
+            let mut ref_r = requests::PricePlan::default();
+            ref_r.i32s[0] = 3;
+            ref_r.u32s[0] = AGG_REFUSE_COST;
+            ref_r.arg0 = c"single".as_ptr().cast_mut().cast();
+            ref_r.arg1 = c"a btree read of the few cached fact rows and the pairs of their maps costs less than opening the scan".as_ptr().cast_mut().cast();
+            ref_r.f64s[0] = 0.0;
+            ref_r.f64s[1] = -1.0;
+            ref_r.execute()?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
 }
 unsafe fn try_fact(
     root: *mut sift_abi::HostPlannerInfo,

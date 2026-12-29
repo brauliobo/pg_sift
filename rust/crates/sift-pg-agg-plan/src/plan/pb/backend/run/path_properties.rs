@@ -518,7 +518,10 @@ pub(crate) fn contains_window(node: *mut sift_abi::PgNode) -> Result<bool, SiftE
     Ok(pg::ast_window(node)? != 0)
 }
 pub(crate) fn inlined(cte: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(invoke::bool_ptr(sift_cte_inlined as *mut sift_abi::PgNode, cte)? != 0)
+    sift_plan_ir::cte::read_eval_driver::run_cte_inlined(
+        &mut crate::plan::bridge::pg_ast::PgCteHost,
+        crate::plan::bridge::pg_ast::from_ptr(cte),
+    )
 }
 pub(crate) fn folded_query(
     cache: *mut sift_abi::PgNode,

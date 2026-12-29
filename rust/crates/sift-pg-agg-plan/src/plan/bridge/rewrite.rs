@@ -64,8 +64,7 @@ pub use crate::plan::cte::exports::{
 pub use crate::plan::fuse::api::{sift_agg_fuse_plan_ok, sift_agg_fuse_plan_paths};
 pub use crate::plan::fuse::show::sift_agg_json_length_qual;
 pub use crate::plan::ir::emit_cost::{
-    sift_agg_partition_rows_cost, sift_agg_plan_bound_scan, sift_agg_plan_scan_cost,
-    sift_agg_star_pass_cost,
+    sift_agg_partition_rows_cost, sift_agg_plan_bound_scan, sift_agg_star_pass_cost,
 };
 pub use crate::plan::ir::extract_grain::{sift_agg_date_trunc_source, sift_agg_date_trunc_unit};
 pub use crate::plan::join::plan::lookup::{sift_agg_join_rows_paths, sift_agg_lookup_paths};
@@ -109,10 +108,6 @@ pub use crate::plan::s1::exports::{
     sift_vn_derive_of, sift_vn_filter_to_case, sift_vn_rewrite_aggs_opts,
     sift_vn_rewrite_target_opts, sift_vn_rewrite_tlist_opts,
 };
-pub use crate::plan::scope::plan_path::emit::{
-    sift_agg_scope_detach_summary_paths, sift_agg_scope_reattach_summary_paths,
-    sift_agg_scope_restore_skip_preagg,
-};
 pub use crate::plan::scope::route_plan::plan::sift_agg_scope_route_attach;
 pub use crate::plan::spill::ht::sift_genkey_supported;
 pub use crate::plan::star::plan::{
@@ -126,9 +121,6 @@ pub use crate::plan::unnest::exists::plan::{
 };
 pub use crate::plan::unnest::plan::{
     sift_agg_quals_in_order, sift_agg_unnest_filter_as_case, sift_agg_unnest_ready,
-};
-pub use crate::plan::unnest::plan_cost::{
-    sift_agg_unnest_floor_groups, sift_agg_unnest_native_wins, sift_agg_unnest_rows,
 };
 #[inline]
 pub fn u2p<T>(u: u64) -> *mut T {
