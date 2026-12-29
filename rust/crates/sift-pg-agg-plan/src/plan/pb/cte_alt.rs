@@ -97,13 +97,22 @@ pub(super) fn plan_cte_alt_rs(
     let found = wi.fences as i32;
     let scope_keys = wi.skipped as i32;
     let hoisted = wi.hits as i32;
+    let pruned_only_cand = postgres.is_null() && found == 0 && !union_collapsed && unsafe {
+        crate::plan::cte::exports::sift_cte_prune_materialized_outputs(alt)
+    };
     let mut rewrites = cte_rewrite_rs(alt, found, scope_keys, union_collapsed)?;
-    let changed = (rewrites.0 || rewrites.1) && !pg_equal(alt, pp.parse)?;
+    let only_pruned = pruned_only_cand
+        && !rewrites.0
+        && !rewrites.1
+        && !rewrites.2
+        && !rewrites.3
+        && !rewrites.4;
+    let changed = only_pruned || ((rewrites.0 || rewrites.1) && !pg_equal(alt, pp.parse)?);
     let gf = query::guc_flags();
     let agg_force = (gf.flags & (1 << 4)) != 0;
     let enable_hj = (gf.flags & (1 << 9)) != 0;
     let forced = agg_force && (!union_collapsed || bounded_u);
-    if postgres.is_null() && !rewrites.1 && rewrites.0 && changed {
+    if postgres.is_null() && (only_pruned || (!rewrites.1 && rewrites.0 && changed)) {
         plan_with_fences(
             PlannerParams { parse: alt, ..pp },
             alt_orig,
@@ -300,7 +309,7 @@ pub(super) fn plan_dim_alt_rs(
     if !plain.is_null() && !union_collapsed && plain_dim {
         let mut plain_check = CteTrial::default();
         trial_refresh(&mut plain_check, plain.cast())?;
-        if plain_check.has_agg && (plain_check.has_scope || !mark_dimensions) {
+        if plain_check.has_agg {
             let _ = pg_mcxt_switch(caller)?;
             trial_discard(&mut trial, None, 0, stmt_total_cost(plain.cast()))?;
             return Ok(plain);

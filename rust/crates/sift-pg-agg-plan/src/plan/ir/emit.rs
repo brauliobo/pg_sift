@@ -164,6 +164,24 @@ pub fn plan_kept_dimensions(
     kept_done: &mut bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
+        let mut qi = [0u64; 8];
+        let _ = query_fields(parse, qi.as_mut_ptr().cast());
+        let agg_scope = (qi[1] & 65536) != 0;
+        mcxt_switch(caller.cast())?;
+        let dim = cte_plan_dim_alt(
+            pctx,
+            dimensions,
+            parse,
+            dw,
+            agg_scope,
+            dcx,
+            ptr::null_mut(),
+            plain_out,
+            plain_cx,
+        )?;
+        if !dim.is_null() {
+            return Ok(dim);
+        }
         let (memo, join_origins) = ((*dw).memo, (*dw).join_origins);
         let mut w = CCteWalk::with_memo(memo);
         w.join_origins = join_origins;
@@ -187,37 +205,10 @@ pub fn plan_kept_dimensions(
             plain_out,
             plain_cx,
         )?;
-        let mut best = ptr::null_mut();
-        if !kept.is_null() {
-            let mut qi = [0u64; 8];
-            let _ = query_fields(parse, qi.as_mut_ptr().cast());
-            let agg_scope = (qi[1] & 65536) != 0;
-            if !(*dw).scope_dimensions
-                && crate::plan::pb::exports::card::cte_runs_agg_scan(kept.cast())
-                && (!agg_scope
-                    || crate::plan::scope::route_plan::sift_agg_scope_planned(kept.cast()))
-            {
-                pg_mcxt_delete(dcx.cast());
-                return Ok(kept);
-            }
-            best = cte_plan_dim_alt(
-                pctx,
-                dimensions,
-                parse,
-                dw,
-                agg_scope,
-                dcx,
-                kept,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )?;
-            if best != kept {
-                pg_mcxt_delete(cx.cast());
-            }
-        } else {
+        if kept.is_null() {
             *kept_done = !w.full_join_order_needed;
         }
-        Ok(best)
+        Ok(kept)
     }
 }
 pub fn single_plain_rel_rte(rtable: *const PgList) -> Option<(u32, bool)> {
@@ -468,8 +459,9 @@ pub fn plan_statement_impl(
                 if !best.is_null() {
                     return Ok(());
                 }
-            }
-            if collapsed {
+                dimensions = ptr::null_mut();
+                dcx = ptr::null_mut();
+            } else if collapsed {
                 mcxt_switch(caller)?;
                 best = cte_plan_dim_alt(
                     pctx,
