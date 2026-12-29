@@ -261,6 +261,15 @@ fn strip_pred_nn(pred: u64, varno: i32, a1: i16, a2: i16) -> Result<u64, SiftErr
     }
     Ok(out)
 }
+fn copy_pred_for(pred: *mut PgNode, varno: i32, nn1: i16, nn2: i16) -> Result<u64, SiftError> {
+    let p = strip_pred_nn(copy_obj((pred) as usize as u64)?, 1, nn1, nn2)?;
+    let _ = cat::change_vars(p, 1, varno as u64)?;
+    Ok(p)
+}
+pub fn pred_implied(pred: *mut PgNode, clauses: u64, varno: i32) -> Result<bool, SiftError> {
+    let p = copy_pred_for(pred, varno, 0, 0)?;
+    Ok(p == 0 || (clauses != 0 && nodes::implied(p, clauses)? != 0))
+}
 pub fn pred_exact(
     pred: *mut PgNode,
     clauses: u64,
@@ -270,8 +279,7 @@ pub fn pred_exact(
     mut extra_out: Option<&mut *mut PgNode>,
     mut missing_out: Option<&mut u64>,
 ) -> Result<bool, SiftError> {
-    let p = strip_pred_nn(copy_obj((pred) as usize as u64)?, 1, nn1, nn2)?;
-    let _ = cat::change_vars(p, 1, varno as u64)?;
+    let p = copy_pred_for(pred, varno, nn1, nn2)?;
     for i in 0..list_len(clauses)? {
         let c = list_nth(clauses, i)?;
         if p == 0 || nodes::implied(list_make1(c)?, p)? == 0 {

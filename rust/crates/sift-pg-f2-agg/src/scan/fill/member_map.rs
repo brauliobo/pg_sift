@@ -18,6 +18,7 @@ use sift_abi::agg::{SAGG_C_F64, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_pg_agg_exec::CSiftVec;
+use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 use sift_pg_f2_storage::storage::granule::vec::layout::sift_array_layout_runs;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const SIFT_EL_MAP_ELEM_VALUE_DECODES: c_int = 5;
@@ -105,6 +106,65 @@ unsafe fn ensure_deferred_leaf(
         }
     }
 }
+unsafe fn ensure_map_key_elems(
+    s: *const CAggScan,
+    b: *const F2ScanBatch,
+    views: *const CColView,
+    lay: *const CSiftArrayLayout,
+    key_leaf: c_int,
+    runs: &[[u32; 2]],
+    err: &mut SiftErrBuf,
+) {
+    unsafe {
+        let kv = &*views.add(key_leaf as usize);
+        if !kv.dcode.is_null() {
+            return;
+        }
+        let n_elems = (*lay).n_elems as usize;
+        let can_sparse = !(*s).shared_batch
+            && !b.is_null()
+            && (*b).load_elems.is_some()
+            && n_elems <= usize::from(u16::MAX);
+        if can_sparse {
+            let total: usize = runs.iter().map(|r| (r[1] - r[0]) as usize).sum();
+            let already_sparse = !kv.isnull.is_null();
+            if already_sparse || (total > 0 && total * 4 < n_elems) {
+                let mut buf = [0u16; SIFT_POINT_ROWS_MAX];
+                let mut nbuf = 0usize;
+                for r in runs {
+                    for e in r[0]..r[1] {
+                        buf[nbuf] = e as u16;
+                        nbuf += 1;
+                        if nbuf == SIFT_POINT_ROWS_MAX {
+                            let _ = sift_pg_sf_batch_op(
+                                4,
+                                b.cast_mut().cast(),
+                                buf.as_mut_ptr().cast(),
+                                (nbuf as *const u8).cast(),
+                                key_leaf,
+                                err,
+                            );
+                            return_on_error!(err);
+                            nbuf = 0;
+                        }
+                    }
+                }
+                if nbuf > 0 {
+                    let _ = sift_pg_sf_batch_op(
+                        4,
+                        b.cast_mut().cast(),
+                        buf.as_mut_ptr().cast(),
+                        (nbuf as *const u8).cast(),
+                        key_leaf,
+                        err,
+                    );
+                }
+                return;
+            }
+        }
+        ensure_deferred_leaf(b, views, key_leaf, err);
+    }
+}
 #[inline]
 unsafe fn put_cell_or_raise(
     s: *mut CAggScan,
@@ -149,7 +209,15 @@ unsafe fn fill_map_member(
         let mut match_u16 = [0u16; VEC_LEN];
         let mut raises: *mut u64 = ptr::null_mut();
         if nruns > 0 {
-            ensure_deferred_leaf(b, views, mem.key, &mut *err);
+            ensure_map_key_elems(
+                s,
+                b,
+                views,
+                lay,
+                mem.key,
+                &runs[..nruns as usize],
+                &mut *err,
+            );
             return_on_error!(err, ptr::null_mut());
             let k = &*views.add(mem.key as usize);
             let mut target_code = u32::MAX;

@@ -1,0 +1,1 @@
+agg/unnest/null_array_reread_and_sparse	rust/crates/sift-pg-f2-agg/src/scan/fill/member_map.rs:ensure_map_key_elems rust/crates/sift-pg-f2-agg/src/sink/granule.rs:sift_r3_rs_pull_tag rust/crates/sift-pg-f2-scope/src/scope/unnest/run/member.rs:member_column rust/crates/sift-pg-f2-storage/src/storage/build/scan/sparse_run.rs:sift_rs_scan_deferred_load_leaves

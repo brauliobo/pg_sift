@@ -440,7 +440,8 @@ pub unsafe fn sift_rs_granule_point_strs(
             }
             let m = k.len();
             if m > 0 {
-                let framed_str = cr.enc == SIFT_CENC_STR_BLOCK && sift_chunk_framed(cr);
+                let framed_str = (cr.enc == SIFT_CENC_STR_BLOCK || cr.enc == SIFT_CENC_STR_FSST)
+                    && sift_chunk_framed(cr);
                 let sparse = framed_str
                     || ((cr.enc == SIFT_CENC_STR_FSST || cr.enc == SIFT_CENC_FIXED16)
                         && (m as u32) * 4 < k[m - 1] - k[0] + 1);

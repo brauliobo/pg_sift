@@ -178,6 +178,20 @@ pub(crate) unsafe fn pull_table_payload_impl(
         xp
     }
 }
+pub(crate) unsafe fn pull_table_tag_impl(p: *mut u8, i: c_int, at: u32) -> u8 {
+    unsafe {
+        let p = p.cast();
+        let spec = pull_spec(p);
+        let leaf = (*spec.col.add(i as usize)).leaf;
+        let tbl = &*pull_field::<*const CPullTable>(p, OFF_TBL);
+        let cv = &*tbl.b.views.add(leaf as usize);
+        if cv.tag.is_null() {
+            SIFT_COLTAG_UNKNOWN
+        } else {
+            *cv.tag.add(at as usize)
+        }
+    }
+}
 unsafe fn table_granule(
     p: *mut c_void,
     views: *const CColView,

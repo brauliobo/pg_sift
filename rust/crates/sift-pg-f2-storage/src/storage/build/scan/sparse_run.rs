@@ -234,10 +234,17 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                     Some(opt_slice(d.maybe, nw))
                 };
                 let mut active = [0u64; 130];
-                let (has_m, any_set, cnt) =
+                let (has_m, use_keep, cnt) =
                     compute_deferred_active_mask(m_opt, l_opt, mb_opt, nu, &mut active);
-                if has_m && any_set {
-                    nrows = active_rows_sparse(&active, cnt, nu, &mut arows[..SIFT_POINT_ROWS_MAX])
+                if has_m && cnt > 0 {
+                    let eff = if use_keep {
+                        &active[..]
+                    } else if let Some(m) = m_opt {
+                        m
+                    } else {
+                        l_opt.unwrap_or(&active[..])
+                    };
+                    nrows = active_rows_sparse(eff, cnt, nu, &mut arows[..SIFT_POINT_ROWS_MAX])
                         as i32;
                 }
             }
@@ -253,18 +260,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 loaded,
             );
             if !chunks.is_empty() {
-                let mut lop = CScanOp {
-                    rel: d.rel,
-                    s: d.s,
-                    lg: d.lg,
-                    p0: chunks.as_ptr().cast_mut().cast(),
-                    n: chunks.len() as i32,
-                    p1: rows_ptr.cast_mut().cast(),
-                    k: nrows,
-                    b0: true,
-                    ..Default::default()
-                };
-                pg_op(9, &mut lop)?;
+                super::op_dispatch_ops::scan_lazy_granule_load(d.rel, d.lg, &chunks)?;
             }
             let info = CScanPgInfo::load(d.s);
             let mut any_decoded = false;
@@ -360,15 +356,7 @@ pub(crate) unsafe fn sift_rs_scan_group_load_leaves(
                 }
             }
             if !chunks.is_empty() {
-                let mut lop = CScanOp {
-                    rel: g.rel,
-                    lg: g.lg,
-                    p0: chunks.as_ptr().cast_mut().cast(),
-                    n: chunks.len() as i32,
-                    b0: false,
-                    ..Default::default()
-                };
-                pg_op(9, &mut lop)?;
+                super::op_dispatch_ops::scan_lazy_granule_load(g.rel, g.lg, &chunks)?;
             }
             for &leaf in ls {
                 if leaf >= 0 && leaf < nc && ((*g.views.add(leaf as usize)).isnull).is_null() {
@@ -424,16 +412,7 @@ pub(crate) unsafe fn load_decode_payload(
         let mut hit = false;
         if defer {
             if payload_tids && !(*(*lg).loaded.add(SIFT_COL_TID_IDX as usize)) {
-                let chunk = SIFT_COL_TID_IDX;
-                let mut lop = CScanOp {
-                    rel,
-                    lg,
-                    p0: (&raw const chunk).cast_mut().cast(),
-                    n: 1,
-                    b0: false,
-                    ..Default::default()
-                };
-                pg_op(9, &mut lop)?;
+                super::op_dispatch_ops::scan_lazy_granule_load(rel, lg, &[SIFT_COL_TID_IDX])?;
             }
         } else {
             load_payload_chunks_impl(rel, s, lg, payload_tids)?;

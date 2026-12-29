@@ -21,10 +21,12 @@ use crate::sink::slice::{
     OFF_SLAB_PENDING, OFF_SLAB_VISIBLE, OFF_SLICE_OFF, OFF_SNAP, OFF_STAGED_PX, OFF_STATS, OFF_TBL,
     OFF_TIDS, OFF_TIX, OFF_VEC, STAT_DIRTY_ROWS, STAT_ELEM_DICT_SKIPPED, STAT_ELEM_ELIDED,
     STAT_ELEM_SKIPPED, STAT_GRANULES_READ, STAT_PARTITIONS_SKIPPED, STAT_PARTS_SKIPPED, pull_field,
-    pull_field_mut, pull_index_fill_slice_impl, pull_index_payload_impl, pull_spec, pull_stat_add,
+    pull_field_mut, pull_index_fill_slice_impl, pull_index_payload_impl, pull_index_tag_impl,
+    pull_spec, pull_stat_add,
 };
 use crate::sink::table::{
     pull_table_advance_impl, pull_table_fill_slice_impl, pull_table_payload_impl,
+    pull_table_tag_impl,
 };
 use crate::source::small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
 use core::ffi::{c_char, c_int, c_void};
@@ -627,6 +629,24 @@ pub unsafe fn sift_r3_rs_pull_payload(
             }
         })();
         finish_out(out, err, _res)
+    }
+}
+pub unsafe fn sift_r3_rs_pull_tag(
+    p: *mut u8,
+    i: c_int,
+    row: u16,
+    out: *mut u8,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let slice_off = pull_field::<u16>(p.cast(), OFF_SLICE_OFF);
+        let at = u32::from(slice_off) + u32::from(row);
+        let tag = if !pull_field::<*mut u8>(p.cast(), OFF_TBL).is_null() {
+            pull_table_tag_impl(p, i, at)
+        } else {
+            pull_index_tag_impl(p, i, at, err)
+        };
+        finish_out(out, err, tag)
     }
 }
 pub unsafe fn sift_r3_rs_pull_next(

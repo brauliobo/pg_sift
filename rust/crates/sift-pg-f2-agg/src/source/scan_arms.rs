@@ -35,6 +35,8 @@ use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const _: () = assert!(size_of::<CAggScan>() == AGG_SCAN_SIZE);
+// C callback `f2as_arms_part_offer_cb` reads `*(AggScan **) arg` at offset 0.
+#[repr(C)]
 struct ArmsCtx {
     s: *mut CAggScan,
     cohort: *mut c_void,

@@ -273,6 +273,14 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
                     }
                 }
             }
+            let via_const = find_outer_via_const(
+                root.cast(),
+                probe_outer.cast(),
+                outer_expr,
+                scope_ix,
+                scope_ord,
+                via_rel,
+            )?;
             let mk_const = |ty: u32, len: u64, val: u64| -> Result<u64, SiftError> {
                 Ok(cat::make_const(u64::from(ty), 0, len, val, 1, u64::MAX)? as usize as u64)
             };
@@ -286,6 +294,14 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             )?;
             cpriv = lappend(cpriv, cat::float_node(ip2.2)? as usize as u64)?;
             cpriv = lappend(cpriv, copy_obj(outer_expr)?)?;
+            cpriv = lappend(
+                cpriv,
+                mk_const(OID_INT4, 4, u64::from(via_const.is_some()))?,
+            )?;
+            cpriv = lappend(
+                cpriv,
+                mk_const(OID_INT8, 8, via_const.unwrap_or(0) as u64)?,
+            )?;
             if inner_var != 0 {
                 cpriv = lappend(cpriv, copy_obj(inner_var)?)?;
             }
@@ -585,8 +601,8 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     let mut scan_tlist = copy_obj(
                         nodes::plan_lefttree_fields(outer_plan as usize as *mut PgNode)?.3,
                     )?;
-                    if list_len(cpriv_in)? > 7 {
-                        let iv = copy_obj(list_nth(cpriv_in, 7)?)? as usize as *mut PgNode;
+                    if list_len(cpriv_in)? > 9 {
+                        let iv = copy_obj(list_nth(cpriv_in, 9)?)? as usize as *mut PgNode;
                         let te = cat::target_entry(iv, (list_len(scan_tlist)? + 1) as u64)?;
                         scan_tlist = lappend(scan_tlist, te as usize as u64)?;
                     }
@@ -595,6 +611,8 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     for i in 1..6 {
                         priv_out = lappend(priv_out, list_nth(cpriv_in, i)?)?;
                     }
+                    priv_out = lappend(priv_out, list_nth(cpriv_in, 7)?)?;
+                    priv_out = lappend(priv_out, list_nth(cpriv_in, 8)?)?;
                     let plan = cat::set_plan_targetlist_fields(
                         bp4.2,
                         d.cast(),
@@ -643,14 +661,15 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     };
                     let mut load_after = 0u64;
                     if !scope_ix.is_null() {
-                        let blks = cat::tail::relation_blocks(probe.leg0_idx.cast())?
-                            + cat::tail::relation_blocks(probe.leg1_idx.cast())?
-                            + cat::tail::relation_blocks(probe.via_idx.cast())?;
                         let orows = f64::from_bits(nodes::float_value(list_nth(priv_l, 4)?)?);
                         let mrows = f64::from_bits(nodes::float_value(list_nth(priv_l, 5)?)?);
+                        let blks =
+                            ((mrows.max(0.0) * 8.0 / 8192.0).ceil() as u64).saturating_add(4);
                         let budget = exec::setup_costs()?.3;
                         load_after = probes_before_load(blks, orows, mrows, budget);
                     }
+                    let has_via_key = scope_pg::constant(list_nth(priv_l, 6)?, 0)?[2] != 0;
+                    let via_key = scope_pg::constant(list_nth(priv_l, 7)?, 0)?[2] as i64;
                     let rt = Box::new(UnionSemiProbeRt {
                         outer_ps,
                         outer_expr_state,
@@ -667,6 +686,10 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         last_valid: false,
                         last_member: 0,
                         last_hit: false,
+                        has_via_key,
+                        via_key,
+                        via_checked: false,
+                        via_pass_all: false,
                     });
                     let raw = Box::into_raw(rt);
                     let _ = exec::own(
@@ -726,7 +749,17 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         let Some(member) = datum_to_i64(ev.0, ev.2 as u32) else {
                             continue;
                         };
-                        let hit = if st.last_valid && st.last_member == member {
+                        if st.has_via_key && !st.via_checked {
+                            st.via_checked = true;
+                            st.via_pass_all = sift_agg_scope_union_probe_has_via_key(
+                                &st.probe,
+                                st.via_key,
+                                snap.cast(),
+                            );
+                        }
+                        let hit = if st.via_pass_all {
+                            true
+                        } else if st.last_valid && st.last_member == member {
                             st.last_hit
                         } else {
                             let h = union_has_member(st, qcx, member, econtext, snap.cast())?;
@@ -770,6 +803,8 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     let st = &mut *exec::shared_shell(nd.cast(), 0, core::ptr::null_mut())?
                         .cast::<UnionSemiProbeRt>();
                     st.last_valid = false;
+                    st.via_checked = false;
+                    st.via_pass_all = false;
                     if !st.outer_ps.is_null() {
                         let _ = exec::rescan(st.outer_ps)?;
                     }

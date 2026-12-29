@@ -633,3 +633,27 @@ pub(crate) unsafe fn pull_index_payload_impl(
         sift_f2as_pg_gran_exc_payload(gv, gcx, leaf, at as i32, len, err)
     }
 }
+pub(crate) unsafe fn pull_index_tag_impl(
+    p: *mut u8,
+    i: c_int,
+    at: u32,
+    err: *mut SiftErrBuf,
+) -> u8 {
+    unsafe {
+        let p = p.cast();
+        let idx = i as usize;
+        let leaf = (*pull_spec(p).col.add(idx)).leaf;
+        if pull_field::<bool>(p, OFF_IS_SLAB) {
+            let rb = pull_field::<*const CSiftRowBuf>(p, OFF_RB);
+            return rowbuf_cell_direct(&*rb, leaf, at).tag;
+        }
+        if !pull_field::<*const u8>(p, OFF_GM).is_null() {
+            return sift_abi::col::SIFT_COLTAG_UNSURE;
+        }
+        let tags = granule_tags(p, i, err);
+        if err_failed(err) || tags.is_null() {
+            return sift_abi::col::SIFT_COLTAG_UNSURE;
+        }
+        *tags.add(at as usize)
+    }
+}

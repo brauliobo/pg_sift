@@ -235,3 +235,5 @@ installcheck-agg/preagg/cohort_functionscan_and_union_probe
 # Format 2 JSONB exact/array_length/tests_raise_in_groups & scope summary checks (fa8f82e427, e7e977c98d, 1d3995f57a).
 installcheck-agg/left_join_bool_filter_array_len_phv
 installcheck-agg/unnest/left_join_path_exists_phv
+installcheck-agg/unnest/null_array_reread_and_sparse
+installcheck-agg/scope/union_semi_probe_via_key_and_blks

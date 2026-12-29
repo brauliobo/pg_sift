@@ -608,6 +608,7 @@ rs_unsafe fn sift_r3_rs_pull_begin_units(index: *mut HostRel, snap: *mut HostSna
 rs_unsafe fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_pull_next(p: *mut c_void, out: *mut *const CSiftF2ExtBatch, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_pull_payload(p: *mut c_void, i: c_int, row: u16, len: *mut u32, out: *mut *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn sift_r3_rs_pull_tag(p: *mut u8, i: c_int, row: u16, out: *mut u8, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_r3_rs_pull_unit(p: *mut c_void, ref_p: *const c_void, first: u32, n: u32, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_rs_map_preagg_begin(u: *mut CMapUnRun, out: *mut *mut CMapPreagg, err: *mut SiftErrBuf) -> SiftStatus;
 rs_unsafe fn sift_rs_map_preagg_cover(m: *mut CMapPreagg, snap: *mut HostSnap, skip: *mut *const u64, nskip: *mut c_int, ret_out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;

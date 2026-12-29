@@ -1,12 +1,13 @@
 use crate::f2::scope::unnest::core::sift_rs_unnest_find_map_dict;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::grow_cols;
-use crate::host::{sift_gather_width, sift_r3_rs_pull_payload};
+use crate::host::{sift_gather_width, sift_r3_rs_pull_payload, sift_r3_rs_pull_tag};
 use crate::shared::{CSiftBatchSel, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
+use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
@@ -601,6 +602,18 @@ pub(crate) unsafe fn member_column(
                     } else if is_valid {
                         let f = *leaf.data.cast::<f64>().add(r as usize);
                         crate::try_status!(crate::status_of(err, number_member(u, i, tid, r, f)));
+                    } else if c_copy.length && !u.pull.is_null() {
+                        let mut tag = SIFT_COLTAG_UNSURE;
+                        crate::try_status!(sift_r3_rs_pull_tag(
+                            u.pull.cast(),
+                            *u.pcol.add(i),
+                            r as u16,
+                            &mut tag,
+                            err,
+                        ));
+                        if tag != SIFT_COLTAG_UNKNOWN && tag != SIFT_COLTAG_NONE {
+                            crate::try_status!(crate::status_of(err, heap_member(u, i, tid, r)));
+                        }
                     } else {
                         crate::try_status!(crate::status_of(err, heap_member(u, i, tid, r)));
                     }
