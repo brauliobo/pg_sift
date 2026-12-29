@@ -514,7 +514,7 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let u = &*registry()?;
             let mut n = 0i64;
             for e in &u.slot {
@@ -524,8 +524,7 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(
             }
             *out = n;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe extern "C" fn sift_r3_uniq_shm_test_sweep(
@@ -533,11 +532,10 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_test_sweep(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let u = &mut *registry()?;
             sweep_ended(u, stripe as usize);
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }

@@ -193,85 +193,90 @@ pub(crate) unsafe fn part_cfilt_impl(
     cf_ok: *const bool,
     cf: *mut CSiftCfiltPred,
 ) -> Result<bool, SiftError> {
-    if npreds <= 0 {
-        return Ok(true);
-    }
-    let nc = unsafe { (*schema).ncols }.max(0) as usize;
-    let col_has_exc = if nexc > 0 {
-        let mut ecols = Vec::with_capacity(nexc as usize);
-        for i in 0..nexc as usize {
-            ecols.push(i32::from(unsafe { (*exc.add(i)).col }));
+    unsafe {
+        if npreds <= 0 {
+            return Ok(true);
         }
-        Some(build_col_has_exc(&ecols, nc))
-    } else {
-        None
-    };
-    for k in 0..npreds as usize {
-        let (p, ok_k, cfk) = unsafe { (&*preds.add(k), *cf_ok.add(k), &mut *cf.add(k)) };
-        let col_def = unsafe { &*(*schema).cols.add(p.col as usize) };
-        let is_ext = p.op >= SIFT_COL_CMP_EXT_BASE;
-        let is_str = (is_ext || (ok_k && cfk.str))
-            && !unsafe {
-                sift_f2_undecided(
-                    core::ptr::from_ref(col_def).cast(),
-                    core::ptr::from_ref(p).cast(),
-                )
-            };
-        if is_str {
-            let mut op = CScanOp {
-                rel,
-                part,
-                k: p.col,
-                p0: (cfk as *mut CSiftCfiltPred).cast(),
-                p1: core::ptr::from_ref(p).cast_mut().cast(),
-                b0: false,
-                ..Default::default()
-            };
-            pg_op(4, &mut op)?;
-            if op.b1 {
-                if op.u0 == 0 {
-                    let blocked = if let Some(ref flags) = col_has_exc {
-                        if (p.col as usize) < flags.len() && flags[p.col as usize] {
-                            let mut eop = CScanOp {
-                                rel,
-                                part,
-                                schema,
-                                k: p.col,
-                                p0: core::ptr::from_ref(p).cast_mut().cast(),
-                                p1: exc.cast_mut().cast(),
-                                n: nexc,
-                                b1: true,
-                                ..Default::default()
-                            };
-                            pg_op(5, &mut eop)?;
-                            eop.b0
+        let nc = { (*schema).ncols }.max(0) as usize;
+        let col_has_exc = if nexc > 0 {
+            let mut ecols = Vec::with_capacity(nexc as usize);
+            for i in 0..nexc as usize {
+                ecols.push(i32::from((*exc.add(i)).col));
+            }
+            Some(build_col_has_exc(&ecols, nc))
+        } else {
+            None
+        };
+        for k in 0..npreds as usize {
+            let (p, ok_k, cfk) = (&*preds.add(k), *cf_ok.add(k), &mut *cf.add(k));
+            let col_def = &*(*schema).cols.add(p.col as usize);
+            let is_ext = p.op >= SIFT_COL_CMP_EXT_BASE;
+            let is_str = (is_ext || (ok_k && cfk.str))
+                && !{
+                    sift_f2_undecided(
+                        core::ptr::from_ref(col_def).cast(),
+                        core::ptr::from_ref(p).cast(),
+                    )
+                };
+            if is_str {
+                let mut op = CScanOp {
+                    rel,
+                    part,
+                    k: p.col,
+                    p0: (cfk as *mut CSiftCfiltPred).cast(),
+                    p1: core::ptr::from_ref(p).cast_mut().cast(),
+                    b0: false,
+                    ..Default::default()
+                };
+                pg_op(4, &mut op)?;
+                if op.b1 {
+                    if op.u0 == 0 {
+                        let blocked = if let Some(ref flags) = col_has_exc {
+                            if (p.col as usize) < flags.len() && flags[p.col as usize] {
+                                let mut eop = CScanOp {
+                                    rel,
+                                    part,
+                                    schema,
+                                    k: p.col,
+                                    p0: core::ptr::from_ref(p).cast_mut().cast(),
+                                    p1: exc.cast_mut().cast(),
+                                    n: nexc,
+                                    b1: true,
+                                    ..Default::default()
+                                };
+                                pg_op(5, &mut eop)?;
+                                eop.b0
+                            } else {
+                                false
+                            }
                         } else {
                             false
+                        };
+                        if !blocked {
+                            return Ok(false);
                         }
-                    } else {
-                        false
-                    };
-                    if !blocked {
-                        return Ok(false);
                     }
+                    continue;
                 }
-                continue;
+            }
+            if ok_k
+                && cfk.str
+                && (p.op == COL_CMP_EQ || p.op == COL_CMP_IN || p.op == COL_CMP_PREFIX)
+            {
+                let mut op = CScanOp {
+                    rel,
+                    part,
+                    k: p.col,
+                    p0: (cfk as *mut CSiftCfiltPred).cast(),
+                    p1: core::ptr::from_ref(p).cast_mut().cast(),
+                    b0: true,
+                    ..Default::default()
+                };
+                pg_op(4, &mut op)?;
             }
         }
-        if ok_k && cfk.str && (p.op == COL_CMP_EQ || p.op == COL_CMP_IN || p.op == COL_CMP_PREFIX) {
-            let mut op = CScanOp {
-                rel,
-                part,
-                k: p.col,
-                p0: (cfk as *mut CSiftCfiltPred).cast(),
-                p1: core::ptr::from_ref(p).cast_mut().cast(),
-                b0: true,
-                ..Default::default()
-            };
-            pg_op(4, &mut op)?;
-        }
+        Ok(true)
     }
-    Ok(true)
 }
 pub unsafe extern "C" fn sift_f2_part_cfilt(
     rel: *mut sift_abi::HostRel,
@@ -351,31 +356,31 @@ pub(crate) unsafe fn load_pred_chunks_impl(
     lg: *mut CSiftLazyGranule,
     decided: *const bool,
 ) -> Result<(), SiftError> {
-    let info = unsafe { CScanPgInfo::load(s) };
-    let np = info.npreds.max(0) as usize;
-    let mut pcols = Vec::with_capacity(np);
-    let mut pnleaves = Vec::with_capacity(np);
-    for p in unsafe { sift_pg_base::guard::opt_slice(info.preds, np) } {
-        pcols.push(p.col);
-        let mut mop = CScanOp {
-            schema,
-            k: p.col,
-            p0: core::ptr::from_ref(p).cast_mut().cast(),
-            ..Default::default()
-        };
-        unsafe { sift_scan_pg_misc_cb(5, &mut mop) };
-        pnleaves.push(mop.n);
-    }
-    let nloaded = (unsafe { (*schema).ncols }.max(0) as usize) + 1;
-    let (dec, ld) = unsafe {
-        (
+    unsafe {
+        let info = CScanPgInfo::load(s);
+        let np = info.npreds.max(0) as usize;
+        let mut pcols = Vec::with_capacity(np);
+        let mut pnleaves = Vec::with_capacity(np);
+        for p in sift_pg_base::guard::opt_slice(info.preds, np) {
+            pcols.push(p.col);
+            let mut mop = CScanOp {
+                schema,
+                k: p.col,
+                p0: core::ptr::from_ref(p).cast_mut().cast(),
+                ..Default::default()
+            };
+            sift_scan_pg_misc_cb(5, &mut mop);
+            pnleaves.push(mop.n);
+        }
+        let nloaded = ({ (*schema).ncols }.max(0) as usize) + 1;
+        let (dec, ld) = (
             crate::guard::opt_slice(decided, np),
             crate::guard::opt_slice((*lg).loaded, nloaded),
-        )
-    };
-    let chunks = collect_pred_chunks(&pcols, &pnleaves, dec, ld);
-    unsafe { load_chunks_and_stat(rel, s, lg, &chunks)? };
-    Ok(())
+        );
+        let chunks = collect_pred_chunks(&pcols, &pnleaves, dec, ld);
+        load_chunks_and_stat(rel, s, lg, &chunks)?;
+        Ok(())
+    }
 }
 pub(crate) unsafe fn load_payload_chunks_impl(
     rel: *mut sift_abi::HostRel,

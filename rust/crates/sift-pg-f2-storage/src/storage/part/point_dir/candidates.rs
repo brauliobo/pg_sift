@@ -34,17 +34,14 @@ pub unsafe fn sift_rs_point_dir_open(
             + SIFT_POINT_MAX_COLS * core::mem::size_of::<CPointCol>();
         let mut head = [0u8; HEAD_MAX];
         let to_read = ser.len.min(HEAD_MAX as u64);
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2d_part_read_sec_bytes_try(
+        sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
             rel,
             part,
             se,
             0,
             to_read,
-            head.as_mut_ptr().cast(),
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            head.as_mut_ptr().cast()
+        ))?;
         let hdr = ptr::read_unaligned(head.as_ptr().cast::<CPointHdr>());
         if hdr.magic != SIFT_POINT_MAGIC {
             return Err(corrupt_err(
@@ -276,17 +273,14 @@ pub unsafe fn sift_rs_point_dir_cands(
         let mut refs_vec: Vec<u32> = Vec::new();
         for b in buckets {
             let mut range = [0u32; 2];
-            let mut eb = SiftErrBuf::default();
-            let st = sift_f2d_part_read_sec_bytes_try(
+            sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
                 rel,
                 part,
                 &pdr.sec,
                 u64::from(col.off_buckets) + u64::from(b) * 4,
                 8,
-                range.as_mut_ptr().cast(),
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+                range.as_mut_ptr().cast()
+            ))?;
             if range[0] > range[1] || range[1] > col.nentries {
                 return Err(corrupt_err(
                     "sift: a point directory bucket is past its entries",
@@ -301,17 +295,14 @@ pub unsafe fn sift_rs_point_dir_cands(
             if cnt > 0 {
                 let old_len = refs_vec.len();
                 refs_vec.resize(old_len + cnt, 0);
-                let mut reb = SiftErrBuf::default();
-                let rst = sift_f2d_part_read_sec_bytes_try(
+                sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
                     rel,
                     part,
                     &pdr.sec,
                     u64::from(col.off_entries) + u64::from(range[0]) * 4,
                     (cnt as u64) * 4,
-                    refs_vec[old_len..].as_mut_ptr().cast(),
-                    &mut reb,
-                );
-                sift_pg_base::pg::error::check_status(rst, &reb)?;
+                    refs_vec[old_len..].as_mut_ptr().cast()
+                ))?;
             }
         }
         refs_vec.sort_unstable();

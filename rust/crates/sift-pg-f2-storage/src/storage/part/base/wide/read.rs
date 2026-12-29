@@ -310,7 +310,7 @@ pub unsafe fn sift_r3_wide_prefetch_pages(
     }: SiftR3WidePrefetchPagesArgs,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let wp_p = part_wide(part).cast::<CWidePart>();
             if wp_p.is_null() || nspans <= 0 || max_pages == 0 || !part_remote(part).is_null() {
                 *out = 0;
@@ -422,8 +422,7 @@ pub unsafe fn sift_r3_wide_prefetch_pages(
             }
             *out = npages;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_wide_check(

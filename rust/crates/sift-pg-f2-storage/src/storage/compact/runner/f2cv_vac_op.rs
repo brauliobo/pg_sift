@@ -265,51 +265,51 @@ pub unsafe fn sift_f2v_finish_sweep_u64set(
     done: *const u32,
     ndone: c_int,
 ) {
-    let count = ndone.max(0) as usize;
-    if count > 0 {
-        let mut cap = 128usize;
-        while cap / 2 < count {
-            cap *= 2;
-        }
-        let mask = (cap - 1) as u64;
-        let mut keys = vec![0u64; cap];
-        let mut used = vec![0u64; cap / 64];
-        let mut n_unique = 0u64;
-        for i in 0..count {
-            let idx = unsafe { *done.add(i) } as usize;
-            let k = unsafe { (*entries.add(idx)).part_id };
-            let h = k.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-            let mut p = ((h ^ (h >> 32)) & mask) as usize;
-            loop {
-                let bit = 1u64 << (p % 64);
-                if (used[p / 64] & bit) == 0 {
-                    used[p / 64] |= bit;
-                    keys[p] = k;
-                    n_unique += 1;
-                    break;
-                }
-                if keys[p] == k {
-                    break;
-                }
-                p = (p + 1) & (mask as usize);
+    unsafe {
+        let count = ndone.max(0) as usize;
+        if count > 0 {
+            let mut cap = 128usize;
+            while cap / 2 < count {
+                cap *= 2;
             }
-        }
-        let fin = CSiftU64Set {
-            key: keys.as_mut_ptr(),
-            used: used.as_mut_ptr(),
-            mask,
-            n: n_unique,
-            cxt: ptr::null_mut(),
-            stack_key: [0; 128],
-            stack_used: [0; 2],
-        };
-        if n_unique > 0 {
-            unsafe {
+            let mask = (cap - 1) as u64;
+            let mut keys = vec![0u64; cap];
+            let mut used = vec![0u64; cap / 64];
+            let mut n_unique = 0u64;
+            for i in 0..count {
+                let idx = { *done.add(i) } as usize;
+                let k = (*entries.add(idx)).part_id;
+                let h = k.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                let mut p = ((h ^ (h >> 32)) & mask) as usize;
+                loop {
+                    let bit = 1u64 << (p % 64);
+                    if (used[p / 64] & bit) == 0 {
+                        used[p / 64] |= bit;
+                        keys[p] = k;
+                        n_unique += 1;
+                        break;
+                    }
+                    if keys[p] == k {
+                        break;
+                    }
+                    p = (p + 1) & (mask as usize);
+                }
+            }
+            let fin = CSiftU64Set {
+                key: keys.as_mut_ptr(),
+                used: used.as_mut_ptr(),
+                mask,
+                n: n_unique,
+                cxt: ptr::null_mut(),
+                stack_key: [0; 128],
+                stack_used: [0; 2],
+            };
+            if n_unique > 0 {
                 crate::host::sift_maint_rel_vacuum_compacted(relid, (&raw const fin).cast());
             }
         }
+        crate::storage::compact::runner::f2cv_op::sift_f2c_gate_vacuum();
     }
-    unsafe { crate::storage::compact::runner::f2cv_op::sift_f2c_gate_vacuum() };
 }
 pub fn sift_f2v_vac_update_costs() {
     unsafe { VacuumUpdateCosts() };
@@ -405,18 +405,20 @@ pub(crate) fn sift_f2c_test_compact_delete_take(xid_out: &mut u32) -> c_int {
 }
 #[cfg(feature = "testing")]
 unsafe fn l0_bytes_rs(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u64 {
-    let mut np: c_int = 0;
-    let parts = unsafe { sift_manifest_read_parts(rel, e, &mut np) };
-    let mut bytes = 0u64;
-    for d in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) } {
-        if d.level == 0 {
-            bytes += d.nbytes;
+    unsafe {
+        let mut np: c_int = 0;
+        let parts = sift_manifest_read_parts(rel, e, &mut np);
+        let mut bytes = 0u64;
+        for d in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
+            if d.level == 0 {
+                bytes += d.nbytes;
+            }
         }
+        if !parts.is_null() {
+            crate::c::sift_host_free(parts);
+        }
+        bytes
     }
-    if !parts.is_null() {
-        unsafe { crate::c::sift_host_free(parts) };
-    }
-    bytes
 }
 #[cfg(feature = "testing")]
 pub unsafe fn sift_f2v_settle_log_before(

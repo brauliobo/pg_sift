@@ -313,7 +313,7 @@ pub unsafe fn sift_r3_pin_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let is_slab = desc_is_slab(&*(d));
             let cache_off = PIN_CACHE.with(|c| c.borrow().cache_off);
             let build_pin = || -> Result<(*mut c_void, u32, u32), SiftError> {
@@ -341,10 +341,10 @@ pub unsafe fn sift_r3_pin_open(
                 let id =
                     PIN_CACHE.with(|c| c.borrow_mut().insert(key, relid, relhash, pin_p as usize));
                 let pin = CPinPtr(pin_p.cast());
-                {
-                    *pin.entry_mut() = entry_from_slot(id);
-                    sift_cache_adopt_in_raw(pin.cx().cast(), pins_cx);
-                }
+
+                *pin.entry_mut() = entry_from_slot(id);
+                sift_cache_adopt_in_raw(pin.cx().cast(), pins_cx);
+
                 (id, pin_p.cast(), true)
             };
             let pin = CPinPtr(pin_p.cast());
@@ -363,8 +363,7 @@ pub unsafe fn sift_r3_pin_open(
             }
             write_opt(out, pin_p.cast());
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_gbuf_single_row(

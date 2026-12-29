@@ -294,17 +294,14 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                     let pdict = (*pcf.add(k)).part;
                     let pset = psets.add(k * SIFT_PRED_SET_SIZE).cast();
                     let mut sqk = ptr::null_mut();
-                    let mut qeb = SiftErrBuf::default();
-                    let qst = sift_f2d_skip_query_try(
+                    sift_pg_base::host_result!(sift_f2d_skip_query_try(
                         skip,
                         cdef,
                         pk,
                         pdict.cast(),
                         pset,
-                        &mut sqk,
-                        &mut qeb,
-                    );
-                    sift_pg_base::pg::error::check_status(qst, &qeb)?;
+                        &mut sqk
+                    ))?;
                     *sq.add(k) = sqk;
                 }
             }

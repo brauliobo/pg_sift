@@ -549,20 +549,12 @@ int64 sift_f2c_fanout(void) { return sift_limit(compact_fanout, SIFT_COMPACT_FAN
 int64 sift_f2c_l0_fanout(void) { return sift_limit(compact_l0_fanout, SIFT_COMPACT_L0_FANOUT); }
 int64 sift_f2c_l0_max(void) { return sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX); }
 int64 sift_f2c_l1_max(void) { return sift_limit(compact_l1_max, SIFT_COMPACT_L1_MAX); }
-int sift_r3_temp_file_limit(void) { return temp_file_limit; }
-int sift_f2c_adopt_limit(void) { return sift_limit(compact_adopt_max, SIFT_COMPACT_ADOPT_MAX); }
 int sift_f2v_naptime_ms(void) { return sift_maintenance_naptime; }
 bool sift_f2v_is_autovac(void) { return AmAutoVacuumWorkerProcess(); }
 bool sift_f2c_err_is_space(void) { return sift_ffi_top != NULL && sift_ffi_top->saved_err != NULL && (sift_ffi_top->saved_err->sqlerrcode == ERRCODE_DISK_FULL || sift_ffi_top->saved_err->sqlerrcode == ERRCODE_OUT_OF_MEMORY); }
 void sift_f2c_rowbuf_caps(int *rows, uint32 *elems) {
 	*rows = sift_rowbuf_row_cap();
 	*elems = sift_rowbuf_elem_cap();
-}
-void sift_f2c_interrupts_hold(bool hold) {
-	if (hold)
-		HOLD_INTERRUPTS();
-	else
-		RESUME_INTERRUPTS();
 }
 void sift_f2c_gate_compact(void) { SIFT_F2_GATE(SIFT_F2_GATE_COMPACT); }
 void sift_f2c_gate_release(void) { SIFT_TEST_GATE(sift_test_release_gate, 6); }
@@ -579,7 +571,6 @@ void sift_f2c_bridge_slots_finish(List *list, bool committed) {
 }
 void sift_f2c_compact_note(const SiftCompactResult *res, bool is_join, bool done) { SIFT_COMPACT_NOTE(res, is_join, done); }
 Size sift_f2c_mem_cx_allocated(MemoryContext cx, bool recurse) { return recurse ? MemoryContextMemAllocated(cx, true) : cx->mem_allocated; }
-Size sift_f2c_mem_budget(const SiftMemTracker *mem) { return mem->budget; }
 void sift_f2c_par_env(Relation rel, int *w, int *mm, int *mp, bool *blk, Oid *rid) {
 	*w = sift_vacuum_parallel_workers;
 #ifdef SIFT_TESTING

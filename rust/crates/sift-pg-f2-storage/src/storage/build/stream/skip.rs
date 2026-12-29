@@ -111,9 +111,11 @@ pub(super) fn skip_put(
         };
         *s.flags.add(g as usize) = SIFT_SKIP_GRAN_PRESENT;
         *s.plen.add(g as usize) = len;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_part_buf_append(&mut s.data, payload.cast(), len as u64, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_r3_part_buf_append(
+            &mut s.data,
+            payload.cast(),
+            len as u64
+        ))?;
         if charge_auto {
             *w.skip_filter_bytes() += (len as u64) + meta;
         }

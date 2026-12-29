@@ -322,26 +322,28 @@ pub(super) unsafe fn sift_part_read_tstride(
     unsafe { crate::host::sift_part_read_tstride(rel.cast(), part.cast(), g, n).cast() }
 }
 pub(crate) unsafe fn scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field: c_int, add: u64) {
-    if field == 11 || field == 12 {
-        let mut a = sift_pg_base::req!(CScanOp; s, u0: add);
-        unsafe { super::types::sift_scan_pg_misc_cb_c(if field == 11 { 14 } else { 15 }, &mut a) };
-        return;
-    }
-    let info = unsafe { CScanPgInfo::load(s) };
-    if info.grans.is_null() {
-        return;
-    }
-    let off: Option<usize> = match field {
-        0..=10 => Some((field as usize) * 8),
-        13 => Some(160),
-        14 => Some(168),
-        15 => Some(176),
-        _ => None,
-    };
-    if let Some(byte_off) = off {
-        unsafe {
-            let ptr = info.grans.byte_add(byte_off).cast::<u64>();
-            *ptr = (*ptr).wrapping_add(add);
+    unsafe {
+        if field == 11 || field == 12 {
+            let mut a = sift_pg_base::req!(CScanOp; s, u0: add);
+            super::types::sift_scan_pg_misc_cb_c(if field == 11 { 14 } else { 15 }, &mut a);
+            return;
+        }
+        let info = CScanPgInfo::load(s);
+        if info.grans.is_null() {
+            return;
+        }
+        let off: Option<usize> = match field {
+            0..=10 => Some((field as usize) * 8),
+            13 => Some(160),
+            14 => Some(168),
+            15 => Some(176),
+            _ => None,
+        };
+        if let Some(byte_off) = off {
+            {
+                let ptr = info.grans.byte_add(byte_off).cast::<u64>();
+                *ptr = (*ptr).wrapping_add(add);
+            }
         }
     }
 }

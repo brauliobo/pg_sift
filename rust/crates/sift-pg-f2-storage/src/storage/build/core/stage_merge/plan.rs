@@ -429,17 +429,7 @@ pub(crate) unsafe fn stage_merge_partition_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let caller = sift_r3_mcxt_current();
-        let mut eb = SiftErrBuf::default();
-        let mut merge_cx = ptr::null_mut();
-        check_host(
-            sift_r3_bs_allocset_create_try(
-                st.cx,
-                c"sift f2 stage merge".as_ptr(),
-                &mut merge_cx,
-                &mut eb,
-            ),
-            &eb,
-        )?;
+        let merge_cx = bs_allocset_create(st.cx, c"sift f2 stage merge".as_ptr())?;
         let mut rd = CStageReduce {
             files: st.reduce.files,
             end_fileno: [0; 2],

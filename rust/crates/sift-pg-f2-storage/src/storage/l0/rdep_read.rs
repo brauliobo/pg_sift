@@ -264,66 +264,71 @@ pub unsafe fn sift_rdep_lookup_hash(
         arg,
     }: SiftRdepLookupHashArgs,
 ) -> bool {
-    if data.is_null() {
-        return false;
-    }
-    let bytes = unsafe { slice::from_raw_parts(data.cast::<u8>(), len as usize) };
-    let Ok(h) = validate_header_slice(bytes) else {
-        return false;
-    };
-    let entries_off = h.entries_off as usize;
-    let key_base = &bytes[h.key_data_off as usize..h.post_data_off as usize];
-    let post_base = &bytes[h.post_data_off as usize..h.total_bytes as usize];
-    let canon_slice = if canon.is_null() {
-        None
-    } else {
-        Some(unsafe { slice::from_raw_parts(canon.cast::<u8>(), canon_len as usize) })
-    };
-    let mut lo = 0usize;
-    let mut hi = h.nentries as usize;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let e = entry_at(bytes, entries_off, mid);
-        if (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash) {
-            lo = mid + 1;
+    unsafe {
+        if data.is_null() {
+            return false;
+        }
+        let bytes = slice::from_raw_parts(data.cast::<u8>(), len as usize);
+        let Ok(h) = validate_header_slice(bytes) else {
+            return false;
+        };
+        let entries_off = h.entries_off as usize;
+        let key_base = &bytes[h.key_data_off as usize..h.post_data_off as usize];
+        let post_base = &bytes[h.post_data_off as usize..h.total_bytes as usize];
+        let canon_slice = if canon.is_null() {
+            None
         } else {
-            hi = mid;
+            Some(slice::from_raw_parts(
+                canon.cast::<u8>(),
+                canon_len as usize,
+            ))
+        };
+        let mut lo = 0usize;
+        let mut hi = h.nentries as usize;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let e = entry_at(bytes, entries_off, mid);
+            if (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
-    }
-    let mut hit = false;
-    for i in lo..h.nentries as usize {
-        let e = entry_at(bytes, entries_off, i);
-        if (e.domain, e.binding_id, e.key_hash) != (domain, binding_id, key_hash) {
-            break;
-        }
-        if e.enc > SIFT_RDEP_ENC_BITMAP {
-            continue;
-        }
-        if e.key_len > 0
-            && !range_within(
-                u64::from(e.key_off),
-                u64::from(e.key_len),
-                key_base.len() as u64,
-            )
-        {
-            continue;
-        }
-        if let Some(want) = canon_slice {
-            if usize::from(e.key_len) != want.len() {
+        let mut hit = false;
+        for i in lo..h.nentries as usize {
+            let e = entry_at(bytes, entries_off, i);
+            if (e.domain, e.binding_id, e.key_hash) != (domain, binding_id, key_hash) {
+                break;
+            }
+            if e.enc > SIFT_RDEP_ENC_BITMAP {
                 continue;
             }
-            if !want.is_empty()
-                && &key_base[e.key_off as usize..e.key_off as usize + want.len()] != want
+            if e.key_len > 0
+                && !range_within(
+                    u64::from(e.key_off),
+                    u64::from(e.key_len),
+                    key_base.len() as u64,
+                )
             {
                 continue;
             }
+            if let Some(want) = canon_slice {
+                if usize::from(e.key_len) != want.len() {
+                    continue;
+                }
+                if !want.is_empty()
+                    && &key_base[e.key_off as usize..e.key_off as usize + want.len()] != want
+                {
+                    continue;
+                }
+            }
+            note_dep_posting_decoded();
+            if decode_posting_raw(&e, post_base, cb, arg) {
+                hit = true;
+            }
         }
-        note_dep_posting_decoded();
-        if unsafe { decode_posting_raw(&e, post_base, cb, arg) } {
-            hit = true;
-        }
+        hit
     }
-    hit
 }
 pub unsafe fn sift_rdep_lookup_i64(
     data: *const u8,

@@ -275,10 +275,10 @@ pub(super) fn write_rows_impl(
                 let mut npromo = 0;
                 let promos = part_promos(input, dicts, &mut npromo)?;
                 let mut codecs = ptr::null_mut();
-                sift_r3_gpw_codecs_train_try(
-                    rows,
+                crate::f2::storage::codec::p1::part_codecs::sift_r3_part_codecs_train(
+                    rows.cast(),
                     tier,
-                    dicts,
+                    dicts.cast(),
                     promos,
                     input.adopt_dicts.cast::<CPartDicts>(),
                     &mut codecs,

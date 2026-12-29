@@ -471,9 +471,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             let st = crate::guard::run_ffi(err, || {
                 sift_r3_dv_write(rel, dv, part_id as u32, out_p.cast(), &mut ext_ign)
             });
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
         }
         if stripped > res.stripped {
             res.stripped = stripped;
@@ -512,14 +510,16 @@ pub unsafe fn sift_f2d_part_dict_load_str_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_rowbuf_values(rb: *const CSiftRowBuf, c: c_int) -> u32 {
-    let r = unsafe { &*rb.cast::<CSiftRowBuf>() };
-    if !r.parent.is_null() {
-        let p = unsafe { *r.parent.add(c as usize) };
-        if p >= 0 {
-            return unsafe { *r.nelem.add(p as usize) };
+    unsafe {
+        let r = &*rb.cast::<CSiftRowBuf>();
+        if !r.parent.is_null() {
+            let p = *r.parent.add(c as usize);
+            if p >= 0 {
+                return *r.nelem.add(p as usize);
+            }
         }
+        r.n as u32
     }
-    r.n as u32
 }
 #[inline]
 pub unsafe fn sift_f2d_f24_ext_write_allowed() -> bool {

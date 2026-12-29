@@ -187,9 +187,9 @@ pub unsafe fn sift_rs_part_inserts_visible(
                 continue;
             }
             let mut vers = ptr::null_mut();
-            let mut veb = SiftErrBuf::default();
-            let vst = sift_f2d_part_read_vers_try(rel, part, dir_ptr, g, &mut vers, &mut veb);
-            sift_pg_base::pg::error::check_status(vst, &veb)?;
+            sift_pg_base::host_result!(sift_f2d_part_read_vers_try(
+                rel, part, dir_ptr, g, &mut vers
+            ))?;
             let mut vis = true;
             for &rv in sift_pg_base::guard::opt_slice(vers, usize::from(gd.nrows)) {
                 if !sift_vis_inserted_cached(xc.as_mut_ptr().cast(), rv.xmin, rv.cmin) {
@@ -214,58 +214,62 @@ pub unsafe fn sift_rs_part_try_seal(
     hc: *mut c_void,
     out_sealed: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { *out_sealed = false };
-    let horizon = unsafe { sift_f2d_xid_horizon_value(hc) };
-    if !unsafe { sift_part_seal_due(d, horizon) } {
-        return Ok(());
-    }
-    let mut eb = SiftErrBuf::default();
-    let cx = unsafe { sift_f2d_mcxt_create(ptr::null_mut(), c"sift part seal".as_ptr(), &mut eb) };
-    if cx.is_null() {
-        return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    let old = unsafe { sift_f2d_mcxt_switch(cx) };
-    let res = (|| -> Result<bool, sift_host::SiftError> {
-        let (part_ptr, dir_ptr, ng) = unsafe { open_part_and_gdir(rel, d, part_id)? };
-        for g in 0..ng {
-            let mut vers = ptr::null_mut();
-            let mut veb = SiftErrBuf::default();
-            let vst = unsafe {
-                sift_f2d_part_read_vers_try(rel, part_ptr.cast(), dir_ptr, g, &mut vers, &mut veb)
-            };
-            sift_pg_base::pg::error::check_status(vst, &veb)?;
-            let nrows = usize::from(unsafe { (*dir_ptr.add(g as usize)).nrows });
-            if !vers.is_null() {
-                let mut all_ok = true;
-                for r in 0..nrows {
-                    let xmin = unsafe { (*vers.add(r)).xmin };
-                    if !xid_is_normal(xmin) {
-                        continue;
+    unsafe {
+        *out_sealed = false;
+        let horizon = sift_f2d_xid_horizon_value(hc);
+        if !{ sift_part_seal_due(d, horizon) } {
+            return Ok(());
+        }
+        let mut eb = SiftErrBuf::default();
+        let cx = sift_f2d_mcxt_create(ptr::null_mut(), c"sift part seal".as_ptr(), &mut eb);
+        if cx.is_null() {
+            return Err(err_from_buf(SiftStatus::ErrOom, &eb));
+        }
+        let old = sift_f2d_mcxt_switch(cx);
+        let res = (|| -> Result<bool, sift_host::SiftError> {
+            let (part_ptr, dir_ptr, ng) = open_part_and_gdir(rel, d, part_id)?;
+            for g in 0..ng {
+                let mut vers = ptr::null_mut();
+                sift_pg_base::host_result!(sift_f2d_part_read_vers_try(
+                    rel,
+                    part_ptr.cast(),
+                    dir_ptr,
+                    g,
+                    &mut vers
+                ))?;
+                let nrows = usize::from((*dir_ptr.add(g as usize)).nrows);
+                if !vers.is_null() {
+                    let mut all_ok = true;
+                    for r in 0..nrows {
+                        let xmin = (*vers.add(r)).xmin;
+                        if !xid_is_normal(xmin) {
+                            continue;
+                        }
+                        let hst = sift_f2d_xid_horizon_status(hc, xmin);
+                        if hst != SIFT_H_COMMITTED_OLD && hst != SIFT_H_COMMITTED_NEW {
+                            all_ok = false;
+                            break;
+                        }
                     }
-                    let hst = unsafe { sift_f2d_xid_horizon_status(hc, xmin) };
-                    if hst != SIFT_H_COMMITTED_OLD && hst != SIFT_H_COMMITTED_NEW {
-                        all_ok = false;
-                        break;
+                    pg_free(vers.cast::<u8>());
+                    if !all_ok {
+                        return Ok(false);
                     }
-                }
-                unsafe { pg_free(vers.cast::<u8>()) };
-                if !all_ok {
-                    return Ok(false);
                 }
             }
-        }
-        Ok(true)
-    })();
-    unsafe {
+            Ok(true)
+        })();
+
         sift_f2d_mcxt_switch(old);
         sift_f2d_mcxt_delete(cx);
+
+        let sealed = res?;
+        if sealed {
+            (*d).flags |= SIFT_PART_FLAG_ALL_VISIBLE as u16;
+        }
+        *out_sealed = sealed;
+        Ok(())
     }
-    let sealed = res?;
-    if sealed {
-        unsafe { (*d).flags |= SIFT_PART_FLAG_ALL_VISIBLE as u16 };
-    }
-    unsafe { *out_sealed = sealed };
-    Ok(())
 }
 unsafe fn open_part_and_gdir(
     rel: *mut HostRel,
@@ -294,173 +298,173 @@ pub unsafe fn sift_rs_part_count_visible(
     st: &mut CVisStats,
     out_count: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let sx = unsafe { sift_vis_snap_xmin(snap) };
-    let mut d = unsafe { *d_in };
-    let mut pc = unsafe { sift_vis_part_class(&d, npend > 0, sx) };
-    if pc == SIFT_VIS_PART_CLEAN {
-        st.parts_clean += 1;
-        *out_count = d.nrows;
-        return Ok(());
-    }
-    let mut xc = [0u64; 67];
-    let xc_ptr = xc.as_mut_ptr().cast();
-    unsafe { sift_f2d_xid_cache_init(xc_ptr, snap) };
-    let px = if npend > 0 && !pend.is_null() {
-        let pslice = unsafe { slice::from_raw_parts(pend, npend as usize) };
-        let mut seen: Vec<u64> = Vec::with_capacity(pslice.len());
-        for rec in pslice {
-            if (rec.tid & SIFT_PD_TID_SUCC) == 0
-                && unsafe { sift_vis_deleted_cached(xc_ptr.cast(), rec.xmax, rec.cmax) }
-            {
-                seen.push(rec.tid & SIFT_PD_TID_MASK);
+    unsafe {
+        let sx = sift_vis_snap_xmin(snap);
+        let mut d = *d_in;
+        let mut pc = sift_vis_part_class(&d, npend > 0, sx);
+        if pc == SIFT_VIS_PART_CLEAN {
+            st.parts_clean += 1;
+            *out_count = d.nrows;
+            return Ok(());
+        }
+        let mut xc = [0u64; 67];
+        let xc_ptr = xc.as_mut_ptr().cast();
+        sift_f2d_xid_cache_init(xc_ptr, snap);
+        let px = if npend > 0 && !pend.is_null() {
+            let pslice = slice::from_raw_parts(pend, npend as usize);
+            let mut seen: Vec<u64> = Vec::with_capacity(pslice.len());
+            for rec in pslice {
+                if (rec.tid & SIFT_PD_TID_SUCC) == 0 && {
+                    sift_vis_deleted_cached(xc_ptr.cast(), rec.xmax, rec.cmax)
+                } {
+                    seen.push(rec.tid & SIFT_PD_TID_MASK);
+                }
             }
-        }
-        if seen.is_empty() {
-            ptr::null_mut()
+            if seen.is_empty() {
+                ptr::null_mut()
+            } else {
+                sift_f2d_pdel_idx_build(seen.as_ptr(), seen.len() as c_int)
+            }
         } else {
-            unsafe { sift_f2d_pdel_idx_build(seen.as_ptr(), seen.len() as c_int) }
+            ptr::null_mut()
+        };
+        let (part_ptr, dir_ptr, ng) = open_part_and_gdir(rel, &d, part_id)?;
+        let mut grows: Vec<u16> = Vec::with_capacity((ng as usize).max(1));
+        for g in 0..ng {
+            grows.push((*dir_ptr.add(g as usize)).nrows);
         }
-    } else {
-        ptr::null_mut()
-    };
-    let (part_ptr, dir_ptr, ng) = unsafe { open_part_and_gdir(rel, &d, part_id)? };
-    let mut grows: Vec<u16> = Vec::with_capacity((ng as usize).max(1));
-    for g in 0..ng {
-        grows.push(unsafe { (*dir_ptr.add(g as usize)).nrows });
-    }
-    let mut tix = ptr::null_mut();
-    if !px.is_null() {
-        let mut tlen = 0u64;
-        let mut teb = SiftErrBuf::default();
-        let tst = unsafe {
-            sift_f2d_part_read_sec_try(
+        let mut tix = ptr::null_mut();
+        if !px.is_null() {
+            let mut tlen = 0u64;
+            sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
                 rel,
                 part_ptr.cast(),
                 SEC_TID_INDEX,
                 &mut tlen,
-                &mut tix,
-                &mut teb,
-            )
-        };
-        sift_pg_base::pg::error::check_status(tst, &teb)?;
-        if tix.is_null() || tlen != u64::from(ng) * (TID_INDEX_ENTRY_SIZE as u64) {
-            return Err(corrupt_err("The part has no usable TID index."));
+                &mut tix
+            ))?;
+            if tix.is_null() || tlen != u64::from(ng) * (TID_INDEX_ENTRY_SIZE as u64) {
+                return Err(corrupt_err("The part has no usable TID index."));
+            }
         }
-    }
-    let mut dv = ptr::null_mut();
-    if d.dv_blk != INVALID_BLOCK_NUMBER {
-        let mut dveb = SiftErrBuf::default();
-        let dvst =
-            unsafe { sift_f2d_dv_read_try(rel, &d, part_id, grows.as_ptr(), &mut dv, &mut dveb) };
-        sift_pg_base::pg::error::check_status(dvst, &dveb)?;
-        let dvr = unsafe { &*dv };
-        d.dv_max_xid = dvr.stream_xid_max;
-        d.flags = (d.flags & !(SIFT_PART_FLAG_DV_SETTLED as u16))
-            | if (dvr.stream_flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 {
-                SIFT_PART_FLAG_DV_SETTLED as u16
+        let mut dv = ptr::null_mut();
+        if d.dv_blk != INVALID_BLOCK_NUMBER {
+            sift_pg_base::host_result!(sift_f2d_dv_read_try(
+                rel,
+                &d,
+                part_id,
+                grows.as_ptr(),
+                &mut dv
+            ))?;
+            let dvr = &*dv;
+            d.dv_max_xid = dvr.stream_xid_max;
+            d.flags = (d.flags & !(SIFT_PART_FLAG_DV_SETTLED as u16))
+                | if (dvr.stream_flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 {
+                    SIFT_PART_FLAG_DV_SETTLED as u16
+                } else {
+                    0
+                };
+            pc = sift_vis_part_class(&d, npend > 0, sx);
+        }
+        if pc == SIFT_VIS_PART_SETTLED_DV {
+            st.parts_settled_dv += 1;
+        }
+        let mut count = 0u64;
+        for g in 0..ng {
+            let gd = &*dir_ptr.add(g as usize);
+            let dg = if dv.is_null() {
+                ptr::null()
             } else {
-                0
+                sift_f2d_dv_granule(dv, g)
             };
-        pc = unsafe { sift_vis_part_class(&d, npend > 0, sx) };
-    }
-    if pc == SIFT_VIS_PART_SETTLED_DV {
-        st.parts_settled_dv += 1;
-    }
-    let mut count = 0u64;
-    for g in 0..ng {
-        let gd = unsafe { &*dir_ptr.add(g as usize) };
-        let dg = if dv.is_null() {
-            ptr::null()
-        } else {
-            unsafe { sift_f2d_dv_granule(dv, g) }
-        };
-        let hit = !px.is_null()
-            && unsafe {
+            let hit = !px.is_null() && {
                 sift_f2d_pdel_idx_may_hit(px, tix.byte_add((g as usize) * TID_INDEX_ENTRY_SIZE))
             };
-        let dv_xid = if dg.is_null() {
-            0
-        } else {
-            unsafe { (*dg).xid_max }
-        };
-        let gc = if pc == SIFT_VIS_PART_SETTLED_DV {
-            pc
-        } else {
-            unsafe { sift_vis_granule_class(&d, gd, dv_xid, hit, sx) }
-        };
-        let dv_outright = pc == SIFT_VIS_PART_SETTLED_DV
-            || (fxid_is_valid(sx) && granule_dv_settled(&d, dv_xid, sx));
-        if gc == SIFT_VIS_GRANULE_SETTLED {
-            st.granules_settled += 1;
-        } else if gc == SIFT_VIS_PER_ROW {
-            st.granules_per_row += 1;
-        }
-        let mut vers = ptr::null_mut();
-        if !granule_inserts_settled(&d, gd, sx) {
-            let mut veb = SiftErrBuf::default();
-            let vst = unsafe {
-                sift_f2d_part_read_vers_try(rel, part_ptr.cast(), dir_ptr, g, &mut vers, &mut veb)
-            };
-            sift_pg_base::pg::error::check_status(vst, &veb)?;
-        }
-        let mut tids = ptr::null_mut();
-        if hit {
-            let mut teb = SiftErrBuf::default();
-            let tst = unsafe {
-                sift_f2d_part_read_tids_try(rel, part_ptr.cast(), dir_ptr, g, &mut tids, &mut teb)
-            };
-            if tst != SiftStatus::Ok {
-                unsafe { pg_free(vers.cast::<u8>()) };
-                return Err(err_from_buf(tst, &teb));
-            }
-        }
-        let nrows = usize::from(gd.nrows);
-        if vers.is_null() && tids.is_null() && (dg.is_null() || dv_outright) {
-            if gc == SIFT_VIS_PER_ROW {
-                (st.rows_checked += nrows as u64);
-            }
-            let ndead = if dg.is_null() {
-                0u64
+            let dv_xid = if dg.is_null() { 0 } else { (*dg).xid_max };
+            let gc = if pc == SIFT_VIS_PART_SETTLED_DV {
+                pc
             } else {
-                unsafe { (*dg).ndead }.max(0) as u64
+                sift_vis_granule_class(&d, gd, dv_xid, hit, sx)
             };
-            count += (nrows as u64).saturating_sub(ndead);
-            continue;
-        }
-        let mut dc = [0u64; 2]; // 16 bytes == sizeof(SiftDvCursor)
-        unsafe { sift_f2d_dv_cursor_init(dc.as_mut_ptr().cast(), dg) };
-        for r in 0..nrows {
-            let x = unsafe { sift_f2d_dv_cursor_find(dc.as_mut_ptr().cast(), r as c_int) };
-            if gc == SIFT_VIS_PER_ROW {
-                st.rows_checked += 1;
+            let dv_outright = pc == SIFT_VIS_PART_SETTLED_DV
+                || (fxid_is_valid(sx) && granule_dv_settled(&d, dv_xid, sx));
+            if gc == SIFT_VIS_GRANULE_SETTLED {
+                st.granules_settled += 1;
+            } else if gc == SIFT_VIS_PER_ROW {
+                st.granules_per_row += 1;
             }
-            if !vers.is_null() {
-                let rv = unsafe { *vers.add(r) };
-                if !unsafe { sift_vis_inserted_cached(xc_ptr.cast(), rv.xmin, rv.cmin) } {
-                    continue;
+            let mut vers = ptr::null_mut();
+            if !granule_inserts_settled(&d, gd, sx) {
+                sift_pg_base::host_result!(sift_f2d_part_read_vers_try(
+                    rel,
+                    part_ptr.cast(),
+                    dir_ptr,
+                    g,
+                    &mut vers
+                ))?;
+            }
+            let mut tids = ptr::null_mut();
+            if hit {
+                let mut teb = SiftErrBuf::default();
+                let tst = sift_f2d_part_read_tids_try(
+                    rel,
+                    part_ptr.cast(),
+                    dir_ptr,
+                    g,
+                    &mut tids,
+                    &mut teb,
+                );
+                if tst != SiftStatus::Ok {
+                    pg_free(vers.cast::<u8>());
+                    return Err(err_from_buf(tst, &teb));
                 }
             }
-            if !x.is_null() {
-                let xr = unsafe { *x };
-                if dv_outright
-                    || unsafe { sift_vis_deleted_cached(xc_ptr.cast(), xr.xmax, xr.cmax) }
-                {
-                    continue;
+            let nrows = usize::from(gd.nrows);
+            if vers.is_null() && tids.is_null() && (dg.is_null() || dv_outright) {
+                if gc == SIFT_VIS_PER_ROW {
+                    (st.rows_checked += nrows as u64);
                 }
+                let ndead = if dg.is_null() {
+                    0u64
+                } else {
+                    { (*dg).ndead }.max(0) as u64
+                };
+                count += (nrows as u64).saturating_sub(ndead);
+                continue;
             }
-            if !tids.is_null() {
-                let tid = unsafe { *tids.add(r) };
-                if unsafe { sift_f2d_pdel_idx_has(px, tid) } {
-                    continue;
+            let mut dc = [0u64; 2]; // 16 bytes == sizeof(SiftDvCursor)
+            sift_f2d_dv_cursor_init(dc.as_mut_ptr().cast(), dg);
+            for r in 0..nrows {
+                let x = sift_f2d_dv_cursor_find(dc.as_mut_ptr().cast(), r as c_int);
+                if gc == SIFT_VIS_PER_ROW {
+                    st.rows_checked += 1;
                 }
+                if !vers.is_null() {
+                    let rv = *vers.add(r);
+                    if !{ sift_vis_inserted_cached(xc_ptr.cast(), rv.xmin, rv.cmin) } {
+                        continue;
+                    }
+                }
+                if !x.is_null() {
+                    let xr = *x;
+                    if dv_outright || { sift_vis_deleted_cached(xc_ptr.cast(), xr.xmax, xr.cmax) } {
+                        continue;
+                    }
+                }
+                if !tids.is_null() {
+                    let tid = *tids.add(r);
+                    if sift_f2d_pdel_idx_has(px, tid) {
+                        continue;
+                    }
+                }
+                count += 1;
             }
-            count += 1;
+            {
+                pg_free(vers.cast::<u8>());
+                pg_free(tids.cast::<u8>());
+            }
         }
-        unsafe {
-            pg_free(vers.cast::<u8>());
-            pg_free(tids.cast::<u8>());
-        }
+        *out_count = count;
+        Ok(())
     }
-    *out_count = count;
-    Ok(())
 }

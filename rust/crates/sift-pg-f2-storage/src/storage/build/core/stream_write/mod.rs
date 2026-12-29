@@ -28,21 +28,13 @@ use crate::f2::storage::build::core::{
     SIFT_AUX_KLL_FULL_ROWS, SIFT_AUX_KLL_MIN_ROWS, SIFT_AUX_KLL_SMALL_K, SIFT_AUX_SKIP_MIN_ROWS,
     SIFT_F2_FMT_2_4, SIFT_KLL_COLS_SIZE, SIFT_MAX_PART_LEVEL, SIFT_PARTHDR_VERSION_2_3,
     SIFT_POINT_MIN_ROWS, SIFT_PREAGG_PLAN_SIZE, SIFT_SKIP_DECL_TRIGRAM, SIFT_SKIP_NKINDS,
-    SIFT_TIER_COLD_L2, SIFT_TRIGRAM_SATURATE, SKIP_TAB_N, STREAM_KEEP_BUF_BYTES, col_in_set_promo,
-    f2rel_spec, f2rel_time_unit0, shared_codecs_cdict, shared_codecs_fsst, shared_dict_count,
-    shared_dicts, shared_has_preagg_plan, shared_int_card, shared_preagg_plan, shared_promos,
-    sift_r3_bs_agg_totals_begin_try, sift_r3_bs_allocset_create_try, sift_r3_bs_bulk_end_try,
-    sift_r3_bs_bulk_run_abort, sift_r3_bs_col_stats_begin_try, sift_r3_bs_cursor_emit_try,
-    sift_r3_bs_daymask_add_try, sift_r3_bs_daymask_begin_try, sift_r3_bs_derived_abort,
-    sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try, sift_r3_bs_granule_assemble_buf_try,
-    sift_r3_bs_granule_chunk_put_buf_try, sift_r3_bs_granule_rows,
-    sift_r3_bs_granule_summarize_try, sift_r3_bs_granule_xid_bounds,
-    sift_r3_bs_key_marks_begin_try, sift_r3_bs_key_marks_enable_subgran_try,
-    sift_r3_bs_kll_add_col_try, sift_r3_bs_kll_begin_try, sift_r3_bs_mstats_begin_try,
-    sift_r3_bs_part_write_version_try, sift_r3_bs_preagg_add_granule_try,
-    sift_r3_bs_preagg_basic_plan, sift_r3_bs_preagg_begin_try, sift_r3_bs_range_zone_types_try,
-    sift_r3_bs_rowbuf_cluster_gated_try, sift_r3_bs_rowbuf_free, sift_r3_bs_rowbuf_new_try,
-    sift_r3_bs_rowbuf_rows_try, sift_r3_bs_str_arena_copy_try, sift_r3_bs_str_arena_free,
+    SIFT_TIER_COLD_L2, SIFT_TRIGRAM_SATURATE, SKIP_TAB_N, STREAM_KEEP_BUF_BYTES,
+    bs_allocset_create, bs_rowbuf_new, col_in_set_promo, f2rel_spec, f2rel_time_unit0,
+    shared_codecs_cdict, shared_codecs_fsst, shared_dict_count, shared_dicts,
+    shared_has_preagg_plan, shared_int_card, shared_preagg_plan, shared_promos,
+    sift_r3_bs_bulk_end_try, sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try,
+    sift_r3_bs_granule_rows, sift_r3_bs_granule_xid_bounds, sift_r3_bs_preagg_add_granule_try,
+    sift_r3_bs_preagg_begin_try, sift_r3_bs_rowbuf_free,
 };
 use crate::f2::storage::build::stream::{
     sift_r3_saux_meta_minor, sift_r3_saux_part_buf_reserve, sift_r3_stream_km_add,
@@ -107,7 +99,7 @@ fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
 }
 pub(crate) unsafe fn build_rowbuf_reset_impl(r: &mut CRowBuf) {
     unsafe {
-        sift_r3_bs_str_arena_free(r.strs.as_mut_ptr().cast());
+        crate::f2::storage::root::entry::sift_str_arena_free(r.strs.as_mut_ptr().cast());
         for c in 0..r.ncols as usize {
             let xp = *r.xpay.add(c);
             if !xp.is_null() {
@@ -212,7 +204,6 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             let nc = (*f).ncols;
             let spec = f2rel_spec(f);
             let g = *w.ngranules();
-            let mut eb = SiftErrBuf::default();
             if !*w.has_kmin() {
                 ptr::copy_nonoverlapping(
                     (*rb).keys.cast::<u8>(),
@@ -227,16 +218,21 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 SIFT_BOUND_BYTES,
             );
             if cnt >= 64 {
-                sift_pg_base::host_result!(sift_r3_bs_rowbuf_cluster_gated_try(
+                let mut moved = false;
+                crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
                     rb,
                     spec,
                     *w.tier(),
-                    w.cluster_gate()
-                ))?;
+                    w.cluster_gate(),
+                    ptr::null(),
+                    false,
+                    ptr::null_mut(),
+                    &mut moved,
+                )?;
             }
             ensure_gran_arrays_impl(w, g)?;
-            let mut rows0: CRows = core::mem::zeroed();
-            sift_r3_bs_rowbuf_rows_try(rb, *w.gcols(), spec, &mut rows0)?;
+            let rows0 =
+                crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(rb, *w.gcols(), spec);
             let sh = *w.shared();
             for c in 0..nc as usize {
                 let promo = if !sh.is_null() {
@@ -255,13 +251,20 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 }
             }
             if (*w.agg_totals()).is_null() && g == 0 {
-                let ver = sift_pg_base::guard::host_out(0u16, |output, eb| {
-                    sift_r3_bs_part_write_version_try(*w.rel(), 0, output, eb)
-                })?;
+                let mut ver = 0u16;
+                crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(
+                    *w.rel(),
+                    0,
+                    &mut ver,
+                )?;
                 if ver >= SIFT_PARTHDR_VERSION_2_3 {
-                    let mut at = ptr::null_mut();
-                    sift_r3_bs_agg_totals_begin_try(nc, *w.gcols(), 16, &mut at)?;
-                    *w.agg_totals() = at;
+                    *w.agg_totals() =
+                        crate::f2::storage::part::agg_totals::sift_part_agg_totals_begin(
+                            nc,
+                            *w.gcols(),
+                            16,
+                        )
+                        .cast();
                 }
             }
             let mut sum = CGranuleSummaryState {
@@ -353,7 +356,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                     let nchunks = nc + 1;
                     for c in 0..nchunks as usize {
                         crate::guard::call_host(|eb| {
-                            sift_r3_bs_granule_chunk_put_buf_try(
+                            crate::f2::storage::granule::put::sift_rs_granule_chunk_put_buf(
                                 (*w.chunk_bodies()).add(c),
                                 (*w.chunk_refs()).add(c),
                                 &gi,
@@ -363,16 +366,12 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                         })?;
                     }
                     sift_f2d_gran_part_buf_reset(w.granule_enc());
-                    check_host(
-                        sift_r3_bs_granule_assemble_buf_try(
-                            w.granule_enc(),
-                            &gi,
-                            *w.chunk_bodies(),
-                            *w.chunk_refs(),
-                            (*w.dir()).add(g as usize),
-                            &mut eb,
-                        ),
-                        &eb,
+                    crate::f2::storage::granule::put::sift_rs_granule_assemble_buf(
+                        w.granule_enc(),
+                        &gi,
+                        *w.chunk_bodies(),
+                        *w.chunk_refs(),
+                        (*w.dir()).add(g as usize),
                     )
                 })();
                 sift_r3_mcxt_switch(g_old);
@@ -419,13 +418,13 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             } else {
                 (*w.tid_max()).max((*gdesc).tid_max)
             };
-            sift_r3_bs_granule_summarize_try(
+            crate::f2::storage::granule::part::write::sift_r3_granule_summarize(
                 g,
                 cnt,
                 nc,
                 &gi,
                 *w.gcols(),
-                enc.data,
+                enc.data.cast(),
                 gdesc,
                 (*w.tix()).add(g as usize),
                 (*w.tid_end()).add(g as usize),
@@ -446,7 +445,11 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             sift_r3_stream_km_add(w.0.cast(), *w.gcols(), cnt)?;
             if !(*w.daymask()).is_null() {
                 let tc = ((*spec).time_cols[0] - 1) as usize;
-                sift_r3_bs_daymask_add_try(*w.daymask(), (*w.gcols()).add(tc), cnt)?;
+                crate::f2::storage::meta::daymask::sift_daymask_add_granule(
+                    (*w.daymask()).cast(),
+                    (*w.gcols()).add(tc).cast(),
+                    cnt,
+                );
             }
             sift_r3_stream_skip_add(w.0.cast(), g, *w.gcols(), cnt)?;
             sift_r3_stream_point_add(w.0.cast(), g, *w.gcols(), cnt)?;
@@ -455,7 +458,12 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 let kcol = w.kll_cols().add(4).cast::<u16>();
                 for s in 0..kn {
                     let col_i = *kcol.add(s as usize) as usize;
-                    sift_r3_bs_kll_add_col_try(*w.kll(), s, (*w.gcols()).add(col_i), cnt as u32)?;
+                    crate::host::sift_f2_kll_add_col(
+                        (*w.kll()).cast(),
+                        s,
+                        (*w.gcols()).add(col_i).cast(),
+                        cnt as u32,
+                    );
                 }
             }
             if !(*w.uniq_filter()).is_null() {

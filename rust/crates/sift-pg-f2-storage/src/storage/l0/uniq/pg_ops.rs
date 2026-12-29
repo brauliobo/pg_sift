@@ -158,19 +158,16 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
             _pad: 0,
             hit: ptr::null_mut(),
         };
-        {
-            probe_staged(u.row.index, rk, &mut hits)?
-        };
+
+        probe_staged(u.row.index, rk, &mut hits)?;
         let staged_res = (|| -> Result<(), SiftError> {
             let mut dirty = [0u64; 32];
             let mut dr = sift_pg_base::req!(DeleteMetadata; relation: (dirty.as_mut_ptr()).cast());
-            {
-                dr.inspect(8)
-            };
+
+            dr.inspect(8);
             let mut br = sift_pg_base::req!(UniqueIndex; index: heap.cast());
-            {
-                br.publish_result()?
-            };
+
+            br.publish_result()?;
             let fetch = br.heap;
             let slot = br.key;
             let loop_res = (|| -> Result<(), SiftError> {
@@ -182,9 +179,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                     let mut at = hit.tid;
                     let mut fr = sift_pg_base::req!(UniqueIndex; kind: 1, index: fetch.cast(), heap: (&raw mut at).cast(), key: (dirty.as_mut_ptr()).cast(), slot: slot.cast());
                     while c.found == 0 {
-                        {
-                            fr.publish_result()?
-                        };
+                        fr.publish_result()?;
                         if fr.mode == 0 {
                             break;
                         }
@@ -193,9 +188,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                                 row_has_key(&u.k, &u.row, slot.cast(), values, isnull)?
                             })
                         {
-                            {
-                                judge(c, dirty.as_mut_ptr().cast(), at, true)
-                            };
+                            judge(c, dirty.as_mut_ptr().cast(), at, true);
                         }
                         if fr.result_code == 0 {
                             break;
@@ -210,9 +203,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
             loop_res
         })();
         if !hits.hit.is_null() {
-            {
-                sift_host_free(hits.hit)
-            };
+            sift_host_free(hits.hit);
         }
         staged_res?;
         if c.found == 0 {
@@ -243,17 +234,14 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                 let mut dirty = [0u64; 32];
                 let mut dr =
                     sift_pg_base::req!(DeleteMetadata; relation: (dirty.as_mut_ptr()).cast());
-                {
-                    dr.inspect(8)
-                };
+
+                dr.inspect(8);
                 let mut keys_buf = [0u64; INDEX_MAX_KEYS * 10];
-                {
-                    eq_keys(&u.k, values, isnull, keys_buf.as_mut_ptr().cast())?
-                };
+
+                eq_keys(&u.k, values, isnull, keys_buf.as_mut_ptr().cast())?;
                 let mut br = sift_pg_base::req!(UniqueIndex; index: heap.cast());
-                {
-                    br.publish_result()?
-                };
+
+                br.publish_result()?;
                 let fetch_unused = br.heap;
                 let slot = br.key;
                 let mut sr = sift_pg_base::req!(UniqueIndex; kind: 5, mode: u.k.n, index: heap.cast(), heap: u.row.index.cast(), key: (dirty.as_mut_ptr()).cast(), slot: (keys_buf.as_mut_ptr()).cast(), context: plan.cast_mut().cast());
@@ -267,36 +255,28 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                 let scan_loop = (|| -> Result<(), SiftError> {
                     while c.found == 0 {
                         let mut nr = sift_pg_base::req!(UniqueIndex; kind: 6, index: scan.cast(), heap: slot.cast());
-                        {
-                            nr.publish_result()?
-                        };
+
+                        nr.publish_result()?;
                         if nr.mode == 0 {
                             break;
                         }
                         let mut tid = CItemPointerData::default();
                         let mut tr = sift_pg_base::req!(DeleteMetadata; relation: slot.cast());
                         tr.descriptor = (&raw mut tid).cast();
-                        {
-                            tr.inspect(7)
-                        };
+
+                        tr.inspect(7);
                         if !item_ptr_eq(self_t, tid) && {
                             row_has_key(&u.k, &u.row, slot.cast(), values, isnull)?
                         } {
-                            {
-                                judge(c, dirty.as_mut_ptr().cast(), tid, false)
-                            };
+                            judge(c, dirty.as_mut_ptr().cast(), tid, false);
                         }
                     }
                     Ok(())
                 })();
                 let mut endr = sift_pg_base::req!(UniqueIndex; kind: 7, index: scan.cast());
                 let _ = endr.publish_result();
-                {
-                    crate::storage::l0::uniq::pg::du_drop_fetch_slot(
-                        fetch_unused.cast(),
-                        slot.cast(),
-                    )
-                };
+
+                crate::storage::l0::uniq::pg::du_drop_fetch_slot(fetch_unused.cast(), slot.cast());
                 scan_loop?;
             }
         }
@@ -341,9 +321,8 @@ pub unsafe fn sift_r3_uniq_lookup_try(
         let mut isnull = [false; INDEX_MAX_KEYS];
         for i in 0..nkeys as usize {
             let mut kr = sift_pg_base::req!(DeleteMetadata; kind: i as i32, relation: scan.cast());
-            {
-                kr.inspect(6)
-            };
+
+            kr.inspect(6);
             if kr.mode != (i as i32) + 1 || kr.result_code != BTEQUAL_STRATEGY {
                 return Ok(false);
             }
@@ -351,41 +330,35 @@ pub unsafe fn sift_r3_uniq_lookup_try(
             values[i] = if isnull[i] { 0 } else { kr.value as usize };
         }
         let mut k = core::mem::zeroed::<UniqueKey>();
-        {
-            key_init(&mut k, index.cast())?
-        };
+
+        key_init(&mut k, index.cast())?;
         if { key_has_null(&k, isnull.as_ptr()) } && !k.nulls_not_distinct {
             return Ok(false);
         }
         let mut rk = CUniqKey::default();
         let h = key_hash(&k, values.as_ptr(), isnull.as_ptr())?;
-        {
-            registry_key(
-                &k,
-                index.cast(),
-                h,
-                values.as_ptr(),
-                isnull.as_ptr(),
-                &mut rk,
-            )?
-        };
-        {
-            probe_staged(index.cast(), &rk, &mut (*out).hits)?
-        };
+
+        registry_key(
+            &k,
+            index.cast(),
+            h,
+            values.as_ptr(),
+            isnull.as_ptr(),
+            &mut rk,
+        )?;
+
+        probe_staged(index.cast(), &rk, &mut (*out).hits)?;
         let mut bir = sift_pg_base::req!(UniqueIndex; mode: 2, index: index.cast());
-        {
-            bir.executor_result()?
-        };
+
+        bir.executor_result()?;
         let info = bir.heap;
         let mut iir = sift_pg_base::req!(DeleteMetadata; kind: 2, relation: info.cast());
-        {
-            iir.inspect(8)
-        };
+
+        iir.inspect(8);
         let estate = if iir.mode != 0 {
             let mut er = UniqueIndex::default();
-            {
-                er.executor_result()?
-            };
+
+            er.executor_result()?;
             er.heap
         } else {
             ptr::null_mut()
@@ -425,9 +398,8 @@ pub unsafe fn sift_r3_uniq_order_violation_try(
     unsafe {
         (|| -> Result<(), SiftError> {
             let mut sr = sift_pg_base::req!(UniqueIndex; kind: 4, index: index.cast());
-            {
-                sr.probe_result()?
-            };
+
+            sr.probe_result()?;
             let schema = &*sr.heap.cast::<CSiftColSchema>();
             let f = &*f_ptr.cast::<CSiftF2Rel>();
             let mut values = [0usize; INDEX_MAX_KEYS];
@@ -459,9 +431,8 @@ pub unsafe fn sift_r3_uniq_order_violation_try(
                     heap: ((&raw const cell).cast_mut()).cast(),
                     ..Default::default()
                 };
-                {
-                    vr.probe_result()?
-                };
+
+                vr.probe_result()?;
                 values[k] = vr.value as usize;
                 p = p.add(len as usize);
             }
@@ -542,15 +513,13 @@ pub unsafe fn sift_r3_uniq_build_end_try(
         (|| -> Result<(), SiftError> {
             let u = &*u_ptr.cast::<UniqueBuild>();
             let mut pr = sift_pg_base::req!(UniqueIndex; kind: 2, index: u.sort.cast());
-            {
-                pr.sort_result()?
-            };
+
+            pr.sort_result()?;
             if !partial {
                 let make_slot = |desc: *mut c_void| -> Result<*mut c_void, SiftError> {
                     let mut sr = sift_pg_base::req!(UniqueIndex; kind: 3, index: desc.cast());
-                    {
-                        sr.sort_result()?
-                    };
+
+                    sr.sort_result()?;
                     Ok(sr.heap.cast())
                 };
                 let mut prev = make_slot(u.desc.cast())?;
@@ -558,20 +527,17 @@ pub unsafe fn sift_r3_uniq_build_end_try(
                 let loop_res = (|| -> Result<(), SiftError> {
                     loop {
                         let mut gr = sift_pg_base::req!(UniqueIndex; kind: 4, index: u.sort.cast(), heap: cur.cast());
-                        {
-                            gr.sort_result()?
-                        };
+
+                        gr.sort_result()?;
                         if gr.mode == 0 {
                             break;
                         }
                         let mut pi = sift_pg_base::req!(DeleteMetadata; relation: prev.cast());
-                        {
-                            pi.inspect(7)
-                        };
+
+                        pi.inspect(7);
                         let mut ci = sift_pg_base::req!(DeleteMetadata; relation: cur.cast());
-                        {
-                            ci.inspect(7)
-                        };
+
+                        ci.inspect(7);
                         if pi.kind == 0 && {
                             key_equal(
                                 &u.key,
@@ -593,10 +559,10 @@ pub unsafe fn sift_r3_uniq_build_end_try(
                     }
                     Ok(())
                 })();
-                {
-                    crate::storage::l0::uniq::pg::du_drop_fetch_slot(ptr::null_mut(), prev.cast());
-                    crate::storage::l0::uniq::pg::du_drop_fetch_slot(ptr::null_mut(), cur.cast());
-                }
+
+                crate::storage::l0::uniq::pg::du_drop_fetch_slot(ptr::null_mut(), prev.cast());
+                crate::storage::l0::uniq::pg::du_drop_fetch_slot(ptr::null_mut(), cur.cast());
+
                 loop_res?;
             }
             let mut er =
@@ -617,17 +583,15 @@ pub unsafe fn sift_r3_uniq_order_matches_try(
             return Ok(false);
         }
         let mut sr = sift_pg_base::req!(UniqueIndex; kind: 4, index: index.cast());
-        {
-            sr.probe_result()?
-        };
+
+        sr.probe_result()?;
         let schema = &*sr.heap.cast::<CSiftColSchema>();
         for k in 0..n as usize {
             let d = &*schema.cols.add(usize::from(f.key_cols[k]));
             let mi = index_meta(index, k as i32);
             let mut br = sift_pg_base::req!(UniqueIndex; kind: 3, oid: mi.oid);
-            {
-                br.conflict_result()?
-            };
+
+            br.conflict_result()?;
             let path_first = if d.path.is_null() {
                 0
             } else {

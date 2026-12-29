@@ -413,9 +413,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
             &mut buf,
             &mut eb,
         );
-        if st != SiftStatus::Ok {
-            return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
             let pr = sift_f2_wire::page::PageReader::open(page)?;

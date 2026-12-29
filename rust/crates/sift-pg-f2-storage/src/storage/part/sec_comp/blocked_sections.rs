@@ -599,9 +599,11 @@ pub unsafe fn sift_rs_part_publish_caps(
         if (compat_flags & add_bits) != add_bits
             || (target_minor >= SIFT_F2_FMT_2_5 && fmt_minor < target_minor)
         {
-            let mut ueb = SiftErrBuf::default();
-            let ust = sift_f2d_meta_upgrade_minor_try(rel, target_minor, add_bits, &mut ueb);
-            sift_pg_base::pg::error::check_status(ust, &ueb)?;
+            sift_pg_base::host_result!(sift_f2d_meta_upgrade_minor_try(
+                rel,
+                target_minor,
+                add_bits
+            ))?;
         }
         Ok(())
     }

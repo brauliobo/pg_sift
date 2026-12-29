@@ -119,9 +119,17 @@ pub unsafe fn sift_r3_part_write_joined(
                 ptr::null()
             };
             let mut pdir = ptr::null_mut();
-            sift_r3_gpw_part_granule_dir_try(rel, p, &mut pdir)?;
-            let rc = sift_r3_gpw_range_zone_join_try(&mut range_zones, rel, p, goff, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(
+                crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
+                    rel, p, &mut pdir
+                )
+            )?;
+            crate::f2::storage::granule::put::sift_rs_range_zone_join(
+                &mut range_zones,
+                rel,
+                p,
+                goff,
+            )?;
             *first.add(i) = goff;
             let fx_frozen = sift_r3_gpw_xid_to_fxid(FROZEN_XID);
             for g in 0..pg {
@@ -315,7 +323,15 @@ pub unsafe fn sift_r3_part_write_joined(
         );
         if has_preagg {
             let (mut palen, mut pasec) = (0u64, ptr::null_mut());
-            sift_r3_gpw_preagg_join_try(rel, src, n, dir, preagg_decl, &mut palen, &mut pasec)?;
+            crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_join(
+                rel,
+                src,
+                n,
+                dir,
+                preagg_decl,
+                &mut palen,
+                &mut pasec,
+            )?;
             super::super::write_stream::add_nonnull_sec(
                 secs.as_mut_ptr(),
                 &mut nsec,
@@ -396,7 +412,14 @@ pub unsafe fn sift_r3_part_write_joined(
             level as u32,
         );
         let before = nsec;
-        sift_r3_gpw_marks_join_try(rel, src, n, secs.as_mut_ptr(), &mut nsec, &mut ext_flags)?;
+        crate::f2::storage::part::marks::sift_rs_f2_marks_join(
+            rel,
+            src,
+            n,
+            secs.as_mut_ptr().cast(),
+            &mut nsec,
+            &mut ext_flags,
+        )?;
         for sec in &secs[before as usize..nsec as usize] {
             if sec.tag == SEC_KEY_MARKS {
                 sift_aux_marks(
@@ -421,7 +444,11 @@ pub unsafe fn sift_r3_part_write_joined(
             );
         }
         if !kll.is_null() {
-            sift_r3_gpw_kll_add_sec_try(kll, secs.as_mut_ptr(), &mut nsec)?;
+            crate::host::sift_rs_f2_kll_add_section(
+                kll.cast(),
+                secs.as_mut_ptr().cast(),
+                &mut nsec,
+            )?;
         }
         let gens = scope_alloc((n as usize) * 8, false)?.cast::<u64>();
         for i in 0..n as usize {
@@ -439,7 +466,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let mut tmin = [0i64; SIFT_MANIFEST_TIME_COLS];
         let mut tmax = [0i64; SIFT_MANIFEST_TIME_COLS];
         let mut gr = SIFT_GRANULE_ROWS as u32;
-        if sift_r3_gpw_is_testing() {
+        if cfg!(feature = "testing") {
             gr = part_granule_rows(s0);
             for i in 1..n as usize {
                 gr = gr.max(part_granule_rows(*src.add(i)));
@@ -467,11 +494,12 @@ pub unsafe fn sift_r3_part_write_joined(
             ..CPartIn::default()
         };
         let mut d: CPartDesc = FromZeros::new_zeroed();
-        let rc = sift_r3_gpw_part_write_try(rel, &pin, &mut d, &mut eb);
+        let res =
+            crate::f2::storage::part::base::format_exports::sift_r3_part_write(rel, &pin, &mut d);
         if !fill.rec.is_null() {
             scope_free(fill.rec);
         }
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        res?;
         let mut wb = fill.held_max + (SIFT_PAGE_PAYLOAD as u64);
         for sec in secs.iter().take(nsec as usize) {
             if sec.fill.is_none() {

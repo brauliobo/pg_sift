@@ -1,45 +1,23 @@
 pub use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD};
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub mod externs;
-mod externs_rust;
 pub mod pg;
 pub(crate) use self::externs::{
-    sift_r3_bs_abort_release_quiet, sift_r3_bs_agg_totals_begin_try,
-    sift_r3_bs_agg_totals_finish_try, sift_r3_bs_alloc_grow_try, sift_r3_bs_allocset_create_try,
-    sift_r3_bs_aux_begin, sift_r3_bs_aux_charge, sift_r3_bs_aux_col_stats, sift_r3_bs_aux_kll_k,
-    sift_r3_bs_aux_marks, sift_r3_bs_build_note_tiny, sift_r3_bs_bulk_abort,
-    sift_r3_bs_bulk_begin_try, sift_r3_bs_bulk_end_try, sift_r3_bs_bulk_extend_try,
-    sift_r3_bs_bulk_run_abort, sift_r3_bs_bulk_run_end_try, sift_r3_bs_col_stats_begin_try,
-    sift_r3_bs_col_stats_codes_try, sift_r3_bs_col_stats_finish_try, sift_r3_bs_count_stream_part,
-    sift_r3_bs_cursor_emit_try, sift_r3_bs_daymask_add_section_try, sift_r3_bs_daymask_add_try,
-    sift_r3_bs_daymask_begin_try, sift_r3_bs_del_route_try, sift_r3_bs_derived_abort,
+    bs_allocset_create, bs_rowbuf_new, sift_r3_bs_abort_release_quiet, sift_r3_bs_alloc_grow_try,
+    sift_r3_bs_bulk_abort, sift_r3_bs_bulk_begin_try, sift_r3_bs_bulk_end_try,
+    sift_r3_bs_bulk_extend_try, sift_r3_bs_bulk_run_end_try, sift_r3_bs_count_stream_part,
     sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try, sift_r3_bs_derived_finish_try,
     sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address,
-    sift_r3_bs_emit_page_io_try, sift_r3_bs_extlist_write_try, sift_r3_bs_format_version,
-    sift_r3_bs_fsm_alloc_bulk_extent_try, sift_r3_bs_fsm_alloc_meta_page_try,
-    sift_r3_bs_fsm_release_try, sift_r3_bs_fuse_attach_try, sift_r3_bs_fuse_begin_try,
-    sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try, sift_r3_bs_fuse_end_try,
-    sift_r3_bs_fuse_finish_try, sift_r3_bs_fuse_flush_try, sift_r3_bs_fuse_part_try,
-    sift_r3_bs_granule_assemble_buf_try, sift_r3_bs_granule_chunk_put_buf_try,
-    sift_r3_bs_granule_rows, sift_r3_bs_granule_summarize_try, sift_r3_bs_granule_xid_bounds,
-    sift_r3_bs_key_marks_aux_bytes, sift_r3_bs_key_marks_begin_try,
-    sift_r3_bs_key_marks_cap_subgran, sift_r3_bs_key_marks_enable_subgran_try,
-    sift_r3_bs_key_marks_finish_try, sift_r3_bs_key_marks_sound_try, sift_r3_bs_kll_add_col_try,
-    sift_r3_bs_kll_add_section_try, sift_r3_bs_kll_begin_try, sift_r3_bs_manifest_commit_many_try,
-    sift_r3_bs_mstats_begin_try, sift_r3_bs_mstats_finish_try, sift_r3_bs_mstats_free,
-    sift_r3_bs_needs_unique_sort_try, sift_r3_bs_part_add_tstride_try, sift_r3_bs_part_build_desc,
-    sift_r3_bs_part_encode_schema_try, sift_r3_bs_part_inline_sec_bytes,
-    sift_r3_bs_part_inline_sections, sift_r3_bs_part_publish_caps_try, sift_r3_bs_part_secdir_init,
-    sift_r3_bs_part_write_header_try, sift_r3_bs_part_write_try, sift_r3_bs_part_write_version_try,
+    sift_r3_bs_emit_page_io_try, sift_r3_bs_fsm_alloc_bulk_extent_try,
+    sift_r3_bs_fsm_alloc_meta_page_try, sift_r3_bs_fsm_release_try, sift_r3_bs_fuse_attach_try,
+    sift_r3_bs_fuse_begin_try, sift_r3_bs_fuse_can_begin_try, sift_r3_bs_fuse_decide_try,
+    sift_r3_bs_fuse_end_try, sift_r3_bs_fuse_finish_try, sift_r3_bs_fuse_flush_try,
+    sift_r3_bs_fuse_part_try, sift_r3_bs_granule_rows, sift_r3_bs_granule_xid_bounds,
+    sift_r3_bs_key_marks_aux_bytes, sift_r3_bs_manifest_commit_many_try,
+    sift_r3_bs_needs_unique_sort_try, sift_r3_bs_part_inline_sec_bytes,
     sift_r3_bs_part_zones_time_bounds, sift_r3_bs_preagg_add_granule_try,
-    sift_r3_bs_preagg_basic_plan, sift_r3_bs_preagg_begin_try, sift_r3_bs_preagg_cell_counts_try,
-    sift_r3_bs_range_zone_types_try, sift_r3_bs_release_one_part_quiet,
-    sift_r3_bs_rowbuf_cluster_gated_try, sift_r3_bs_rowbuf_free, sift_r3_bs_rowbuf_new_try,
-    sift_r3_bs_rowbuf_rows_try, sift_r3_bs_shred_reset_keys_try, sift_r3_bs_stage_begin_try,
-    sift_r3_bs_stage_dsa, sift_r3_bs_stage_end_try, sift_r3_bs_stage_merge_try,
-    sift_r3_bs_stage_set_shared_codecs, sift_r3_bs_str_arena_copy_try, sift_r3_bs_str_arena_free,
-    sift_r3_bs_stream_point_free, sift_r3_bs_uniq_filter_finish_try,
-    sift_r3_bs_vers_maybe_compact_try,
+    sift_r3_bs_preagg_begin_try, sift_r3_bs_preagg_cell_counts_try,
+    sift_r3_bs_release_one_part_quiet, sift_r3_bs_rowbuf_free, sift_r3_bs_shred_reset_keys_try,
 };
 pub mod build;
 pub mod commit;
@@ -58,15 +36,12 @@ use crate::f2::storage::abi::base::{
     CColIn, CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec,
 };
 pub use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
-use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, CStringInfoData};
+use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel};
-use crate::f2::storage::granule::part::write_abi::{
-    CColPromo, CGranuleSummaryState, CPartIn, CSecInput, CTidIndexEntry, CZone,
-};
+use crate::f2::storage::granule::part::write_abi::{CColPromo, CTidIndexEntry, CZone};
 use crate::f2::storage::l0::rowbuf::{CClusterGate, CPartSpec, CRowBuf, SIFT_BOUND_BYTES};
-use crate::f2::storage::part::base::CSecDirEntry;
 use core::ffi::{c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 pub const SIFT_STREAM_EXTENT_BLKS: u32 = 1024;
 pub const SIFT_STREAM_STAGE_BYTES: usize = 512 * 1024;
 pub const STREAM_KEEP_BUF_BYTES: u64 = 8 << 20;

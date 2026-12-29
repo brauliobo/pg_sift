@@ -87,9 +87,7 @@ pub unsafe fn sift_l0_shm_unload(shm: *mut CL0ShardShm) {
     unsafe { (*shm).dir_blk.store(INVALID_BLOCK_NUMBER, Ordering::SeqCst) };
 }
 pub unsafe extern "C" fn sift_l0_hot_init(t: *mut SiftL0HotTable, tranche: c_int) {
-    {
-        sift_r3_l0s_shm_lock_init(t.cast(), tranche)
-    };
+    sift_r3_l0s_shm_lock_init(t.cast(), tranche);
     let shms = unsafe { t.cast::<u8>().add(128).cast::<CL0ShardShm>() };
     for e in unsafe { sift_pg_base::guard::opt_slice(shms, SIFT_L0_HOT_SLOTS) } {
         e.write_epoch.store(0, Ordering::Relaxed);

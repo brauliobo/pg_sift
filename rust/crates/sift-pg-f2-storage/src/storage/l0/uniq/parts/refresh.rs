@@ -296,16 +296,13 @@ pub unsafe fn sift_r3_uniq_parts_prune(
             .cast::<PartsFilter>();
         if f_ptr.is_null() && allow_cover && sift_r3_uniq_cache_room(8192) {
             let nf = filter_make()?;
-            let mut eb = SiftErrBuf::default();
-            let rc = sift_r3_uniq_parts_lru_enter_try(
+            sift_pg_base::host_result!(sift_r3_uniq_parts_lru_enter_try(
                 &loc,
                 part_key,
                 nf.cast(),
                 &mut entry,
-                &mut used,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+                &mut used
+            ))?;
             f_ptr = nf;
         }
         let lists = if f_ptr.is_null() {

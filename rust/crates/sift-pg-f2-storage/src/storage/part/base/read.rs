@@ -14,10 +14,9 @@ use crate::f2::storage::part::base::{
     part_extents, part_extlist_pages, part_flags, part_header_blk, part_inline_len,
     part_inline_payload, part_is_packed, part_nextlist_pages, part_nsec, part_pagestart,
     part_part_gen, part_part_id, part_remote, part_secdir, part_stream_bytes, part_total_extents,
-    part_wide, sift_r3_part_blocked_decomp_all_try, sift_r3_part_blocked_dir_open_try,
-    sift_r3_part_crc32c, sift_r3_part_decomp_prefix_try, sift_r3_part_decomp_section_try,
-    sift_r3_part_ios_exec_slices_try, sift_r3_part_read_page_cached_try,
-    sift_r3_part_read_single_req_try, sift_r3_part_read_streamed_try, sift_r3_part_tier_read_try,
+    part_wide, sift_r3_part_crc32c, sift_r3_part_ios_exec_slices_try,
+    sift_r3_part_read_page_cached_try, sift_r3_part_read_single_req_try,
+    sift_r3_part_read_streamed_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -88,10 +87,9 @@ pub fn part_read_bytes_impl(
         }
         let remote = part_remote(part);
         if !remote.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let st = sift_r3_part_tier_read_try(rel, remote, off, len, dst, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
-            return Ok(());
+            return crate::f2::storage::tier::build_anchor::sift_rs_tier_host_read(
+                rel, remote, off, len, dst,
+            );
         }
         if !part_wide(part).is_null() {
             return wide_read_bytes_impl(rel, part, off, len, dst);
@@ -172,13 +170,14 @@ fn blocked_dir(
         let (entry, cx) = decoded_slot(part, sec)?;
         if (*entry).blk_dir.is_null() {
             let mut dir = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
-            let st =
-                sift_r3_part_blocked_dir_open_try(rel, part, sec, cx.cast(), &mut dir, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
-            (*entry).blk_dir = dir;
+            crate::f2::storage::part::sec_comp::sift_rs_part_blocked_dir_open(
+                rel,
+                part,
+                sec,
+                cx.cast(),
+                &mut dir,
+            )?;
+            (*entry).blk_dir = dir.cast();
         }
         Ok((*entry).blk_dir)
     }
@@ -192,21 +191,18 @@ fn decoded_section(
         let (entry, cx) = decoded_slot(part, sec)?;
         let s = &*sec;
         if (*entry).data.is_null() {
-            let (mut data, mut len) = (ptr::null(), 0u64);
-            let mut eb = SiftErrBuf::default();
+            let (mut data, mut len) = (ptr::null_mut(), 0u64);
             if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
                 let dir = blocked_dir(rel, part, sec)?;
-                let st = sift_r3_part_blocked_decomp_all_try(
+                crate::f2::storage::part::sec_comp::sift_rs_part_blocked_decompress_all(
                     rel,
                     part,
-                    sec,
-                    dir,
+                    s,
+                    dir.cast(),
                     cx.cast(),
                     &mut len,
                     &mut data,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                )?;
             } else {
                 if s.len >= SIFT_SEC_DECOMP_MAX {
                     return Err(corrupt_err(format!(
@@ -215,20 +211,17 @@ fn decoded_section(
                     )));
                 }
                 let stored = read_stored_section(rel, part, s)?;
-                let st = sift_r3_part_decomp_section_try(
-                    rel.cast(),
-                    part,
-                    sec,
+                let res = crate::f2::storage::part::sec_comp::sift_rs_part_decompress_section(
+                    s,
                     stored,
                     cx.cast(),
                     &mut len,
                     &mut data,
-                    &mut eb,
                 );
                 scope_free(stored);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                res?;
             }
-            (*entry).data = data;
+            (*entry).data = data.cast_const();
             (*entry).len = len;
         }
         Ok(entry)
@@ -411,7 +404,7 @@ pub unsafe fn sift_r3_part_read_ranges(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let nu = n.max(0) as usize;
             if !part_wide(part).is_null() {
                 for &r in sift_pg_base::guard::opt_slice(ranges, nu) {
@@ -486,8 +479,7 @@ pub unsafe fn sift_r3_part_read_ranges(
                 )?;
             }
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_part_section_length(
@@ -519,7 +511,7 @@ pub unsafe fn sift_r3_part_read_section(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let sec = sift_part_section(part, tag);
             if sec.is_null() {
                 *out = ptr::null_mut();
@@ -544,8 +536,7 @@ pub unsafe fn sift_r3_part_read_section(
             *len_out = s.len;
             *out = stored.cast();
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_part_view_section(
@@ -590,12 +581,11 @@ pub unsafe fn sift_r3_part_read_section_prefix(
                 )));
             }
             let stored = read_stored_section(rel, part, s)?;
-            let mut eb = SiftErrBuf::default();
-            let st =
-                sift_r3_part_decomp_prefix_try(rel.cast(), part, sec, stored, dst, len, &mut eb);
+            let res = crate::f2::storage::part::sec_comp::sift_rs_part_decompress_prefix(
+                sec, stored, dst, len,
+            );
             scope_free(stored);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
-            return Ok(());
+            return res;
         }
         part_read_section_bytes_impl(rel, part, sec, 0, len, dst)
     }

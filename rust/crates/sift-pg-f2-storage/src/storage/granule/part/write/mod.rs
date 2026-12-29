@@ -83,14 +83,11 @@ fn part_put_strides(out: *mut CPartBuf, time: &CColIn, cnt: c_int) -> Result<(),
                     st.time_max = st.time_max.max(v);
                 }
             }
-            let mut eb = SiftErrBuf::default();
-            let rc = sift_r3_gpw_buf_append_try(
+            sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
                 out,
                 (&raw const st).cast(),
-                core::mem::size_of::<CTimeStride>() as u64,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+                core::mem::size_of::<CTimeStride>() as u64
+            ))?;
             from += SIFT_TSTRIDE_ROWS;
         }
         Ok(())
@@ -243,15 +240,19 @@ fn part_dict_encs(rows: &CRows) -> Result<*mut *mut c_void, SiftError> {
         for c in 0..nc as usize {
             let mut d: *mut c_void = (*cols.add(c)).pdict.cast_mut().cast();
             if d.is_null() && adopt_flag {
-                sift_r3_gpw_dict_enc_adopt_try(
-                    cols.add(c),
+                crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_adopt(
+                    &*cols.add(c),
                     column_values(rows, c),
-                    adopted_str_dict(adopt, c as i32),
-                    &mut d,
+                    adopted_str_dict(adopt, c as i32).cast(),
+                    (&raw mut d).cast(),
                 )?;
             }
             if d.is_null() {
-                sift_r3_gpw_dict_enc_build_try(cols.add(c), column_values(rows, c), &mut d)?;
+                crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_build(
+                    cols.add(c),
+                    column_values(rows, c),
+                    (&raw mut d).cast(),
+                )?;
             }
             *dicts.add(c) = d;
             if !d.is_null() {

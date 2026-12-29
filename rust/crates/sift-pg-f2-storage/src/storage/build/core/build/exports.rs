@@ -77,20 +77,8 @@ pub unsafe fn sift_r3_f2_build_begin(
         *b_cells(b) =
             scope_alloc(((*f).ncols as usize) * core::mem::size_of::<CCell>(), true)?.cast();
         *b_elem(b) = scope_alloc(((*f).ncols as usize) * 8, true)?.cast();
-        let mut rb = ptr::null_mut();
-        check_host(sift_r3_bs_rowbuf_new_try(spec, &mut rb, &mut eb), &eb)?;
-        *b_rb(b) = rb;
-        let mut runcx = ptr::null_mut();
-        check_host(
-            sift_r3_bs_allocset_create_try(
-                b.cx(),
-                c"sift f2 build run".as_ptr(),
-                &mut runcx,
-                &mut eb,
-            ),
-            &eb,
-        )?;
-        *b_runcx(b) = runcx.cast();
+        *b_rb(b) = bs_rowbuf_new(spec)?;
+        *b_runcx(b) = bs_allocset_create(b.cx(), c"sift f2 build run".as_ptr())?.cast();
         sift_r3_f2_build_refresh_budget(bs_raw.cast(), nparticipants)?;
         *out = bs_raw.cast();
         Ok(())
@@ -266,11 +254,7 @@ pub unsafe fn sift_r3_f2_build_end(
 pub unsafe fn sift_f2_forget_file(p_0: *mut sift_abi::HostRel) {
     unsafe { sift_pg_base::pg::frame::global::result(|| sift_r3_f2_forget_file(p_0)) };
 }
-pub unsafe fn sift_r3_f2_forget_file(
-    rel: *mut sift_abi::HostRel,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_bld_forget_file_try(rel) }
-}
+pub use crate::f2::storage::build::core::pg::build::sift_r3_bld_forget_file_try as sift_r3_f2_forget_file;
 pub unsafe fn sift_r3_f2_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -408,11 +392,7 @@ pub unsafe fn sift_r3_f2_ambuild(
         Ok(())
     })
 }
-pub(crate) unsafe fn sift_r3_f2_ambuildempty(
-    index: *mut sift_abi::HostRel,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_bld_ambuildempty_try(index) }
-}
+pub(crate) use crate::f2::storage::build::core::pg::build::sift_r3_bld_ambuildempty_try as sift_r3_f2_ambuildempty;
 pub unsafe fn sift_f2_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,

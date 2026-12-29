@@ -266,9 +266,7 @@ unsafe fn slot_drop(slot: *mut CSiftCdiMapSlot) -> Result<(), SiftError> {
     unsafe {
         let sl = &mut *slot;
         if !sl.map.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let st = sift_rs_col_delta_part_map_free(sl.map, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_pg_base::host_result!(sift_rs_col_delta_part_map_free(sl.map))?;
             sl.map = ptr::null_mut();
         }
         sl.built = false;
@@ -287,9 +285,11 @@ unsafe fn point_row_impl(
         let n = (*(*pin).gdir.add(g as usize)).nrows as usize;
         let cur = sift_cd_pg_mcxt_op(0, ptr::null_mut());
         let mut tmp = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_host_alloc_exact_cx(cur, c"sift delta key".as_ptr(), &mut tmp, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_r3_host_alloc_exact_cx(
+            cur,
+            c"sift delta key".as_ptr(),
+            &mut tmp
+        ))?;
         let mut vals = vec![0i64; n];
         let mut nulls = vec![false; n];
         let read_res = {
@@ -660,9 +660,7 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
 ) -> *mut u64 {
     run_pg_out(rel, ptr::null_mut(), || unsafe {
         let mut tids = ptr::null_mut();
-        let mut teb = SiftErrBuf::default();
-        let st = sift_r3_part_read_tids(rel, part, dir, g, &mut tids, &mut teb);
-        sift_pg_base::pg::error::check_status(st, &teb)?;
+        sift_pg_base::host_result!(sift_r3_part_read_tids(rel, part, dir, g, &mut tids))?;
         if gran_remaps(gm) {
             let mut reb = SiftErrBuf::default();
             let rst = crate::guard::run_ffi(&mut reb, || {

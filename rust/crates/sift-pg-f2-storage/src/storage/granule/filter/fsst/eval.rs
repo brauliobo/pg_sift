@@ -271,12 +271,11 @@ pub unsafe fn sift_r3_dict_pred_prepare(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let dc = dict_pred_prepare_impl(&*p, n, off, bytes)?;
             *out = dc;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_cfilt_compile(
@@ -287,12 +286,11 @@ pub unsafe fn sift_r3_cfilt_compile(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let ok = cfilt_compile_impl(&mut *cp, &*def, &*p)?;
             *ok_out = ok;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_fsst_pred_prepare(
@@ -301,12 +299,13 @@ pub unsafe fn sift_r3_fsst_pred_prepare(
     out: *mut *mut CFsstPredCache,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let fc = fsst_pred_prepare_impl(fsst.cast(), unsafe { &*p })?;
-        unsafe { *out = fc };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            let fc = fsst_pred_prepare_impl(fsst.cast(), &*p)?;
+            *out = fc;
+            Ok(())
+        })
+    }
 }
 
 pub(crate) unsafe fn sift_r3_granule_filter_ex(

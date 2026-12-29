@@ -321,21 +321,4 @@ pub unsafe fn sift_r3_l0_href_append(
     }
 }
 
-pub unsafe fn sift_r3_l0_href_append_deleting(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    refs: *const CL0HeapRef,
-    n: u32,
-    bounds: *const CL0Bounds,
-    dels: *const c_void,
-    ndel: c_int,
-    out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_r3_l0h_append_deleting_try(
-            rel, part_id, key_lo, key_hi, refs, n, bounds, dels, ndel, out,
-        )
-    }
-}
+pub use crate::storage::l0::ops::pg::href_append::sift_r3_l0h_append_deleting_try as sift_r3_l0_href_append_deleting;

@@ -74,22 +74,23 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
     })
 }
 pub unsafe fn sift_r3_l0c_free_batches(sbufs: *mut c_void, nrecs: c_int) {
-    if sbufs.is_null() {
-        return;
-    }
-    let arr = sbufs.cast::<*mut c_void>();
-    for i in 0..nrecs.max(0) as usize {
-        let si_p = unsafe { *arr.add(i) };
-        if !si_p.is_null() {
-            let data =
-                unsafe { (*si_p.cast::<crate::f2::storage::abi::granule::CStringInfoData>()).data };
-            if !data.is_null() {
-                unsafe { crate::c::sift_host_free(data) };
-            }
-            unsafe { crate::c::sift_host_free(si_p) };
+    unsafe {
+        if sbufs.is_null() {
+            return;
         }
+        let arr = sbufs.cast::<*mut c_void>();
+        for i in 0..nrecs.max(0) as usize {
+            let si_p = *arr.add(i);
+            if !si_p.is_null() {
+                let data = (*si_p.cast::<crate::f2::storage::abi::granule::CStringInfoData>()).data;
+                if !data.is_null() {
+                    crate::c::sift_host_free(data);
+                }
+                crate::c::sift_host_free(si_p);
+            }
+        }
+        crate::c::sift_host_free(sbufs);
     }
-    unsafe { crate::c::sift_host_free(sbufs) };
 }
 
 pub unsafe fn sift_r3_l0c_slab_publish_try(

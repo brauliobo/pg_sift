@@ -84,14 +84,11 @@ pub unsafe fn sift_r3_chunk_exc_mask(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let m = chunk_exc_mask_impl(&*c)?;
-                *out = m;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            let m = chunk_exc_mask_impl(&*c)?;
+            *out = m;
+            Ok(())
+        })
     }
 }
 pub(crate) unsafe fn sift_r3_cc_blob_open(

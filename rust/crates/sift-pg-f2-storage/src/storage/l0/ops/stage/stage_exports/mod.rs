@@ -68,9 +68,7 @@ pub unsafe fn sift_stage_reset_parts(st: *mut sift_abi::HostTransactionStage) {
 pub unsafe fn sift_stage_tid_invalidate(st: *mut sift_abi::HostTransactionStage) {
     unsafe { *st_tid_htab_valid_mut(st) = false };
 }
-pub unsafe fn sift_stage_bulk_budget() -> u64 {
-    unsafe { sift_r3_stg_bulk_budget() }
-}
+pub use crate::storage::l0::ops::stage::sift_r3_stg_bulk_budget as sift_stage_bulk_budget;
 pub unsafe fn sift_stage_host_dropped(st: *mut sift_abi::HostTransactionStage, bytes: u64) {
     host_mem_set(st, bytes);
 }
@@ -103,66 +101,62 @@ pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut sift_abi::HostRel) -> 
 }
 pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let mut eb = SiftErrBuf::default();
-                if kind == 1 {
-                    let list: Vec<*mut sift_abi::HostTransactionStage> =
-                        STAGES.with(|c| c.borrow().clone());
-                    sift_r3_stg_push_active_snap_try()?;
-                    let res = (|| -> Result<(), SiftError> {
-                        for st in list {
-                            let rel = if stage_holds(st) {
-                                sift_r3_stg_stage_rel_open_try(st)?
+        sift_pg_base::guard::run_ffi(err, || {
+            let mut eb = SiftErrBuf::default();
+            if kind == 1 {
+                let list: Vec<*mut sift_abi::HostTransactionStage> =
+                    STAGES.with(|c| c.borrow().clone());
+                sift_r3_stg_push_active_snap_try()?;
+                let res = (|| -> Result<(), SiftError> {
+                    for st in list {
+                        let rel = if stage_holds(st) {
+                            sift_r3_stg_stage_rel_open_try(st)?
+                        } else {
+                            ptr::null_mut()
+                        };
+                        let step = if !rel.is_null() && !sift_r3_stg_quarantine_skips(rel.cast()) {
+                            flush_rows_and_deletes_impl(rel.cast(), st, true, true)
+                        } else {
+                            let rc = sift_pg_base::guard::run_ffi(&mut eb, || {
+                                sift_r3_stage_drain_updates(ptr::null_mut(), st)
+                            });
+                            if rc != SiftStatus::Ok {
+                                Err(err_from_buf(rc, &eb))
                             } else {
-                                ptr::null_mut()
-                            };
-                            let step =
-                                if !rel.is_null() && !sift_r3_stg_quarantine_skips(rel.cast()) {
-                                    flush_rows_and_deletes_impl(rel.cast(), st, true, true)
-                                } else {
-                                    let rc = sift_pg_base::guard::run_ffi(&mut eb, || {
-                                        sift_r3_stage_drain_updates(ptr::null_mut(), st)
-                                    });
-                                    if rc != SiftStatus::Ok {
-                                        Err(err_from_buf(rc, &eb))
-                                    } else {
-                                        Ok(())
-                                    }
-                                };
-                            if !rel.is_null() {
-                                sift_r3_stg_rel_close(rel.cast());
+                                Ok(())
                             }
-                            step?;
+                        };
+                        if !rel.is_null() {
+                            sift_r3_stg_rel_close(rel.cast());
                         }
-                        Ok(())
-                    })();
-                    sift_r3_stg_pop_active_snap();
-                    return res;
-                }
-                if kind == 2 {
-                    STAGES.with(|c| {
-                        for &st in c.borrow().iter() {
-                            let np = (*st_nparts_mut(st)) as usize;
-                            let parts = *st_parts_slot(st);
-                            for i in 0..np {
-                                if sift_r3_stg_rowbuf_has_wide((*parts.add(i)).rb, 0) {
-                                    let loc = st_locator(st);
-                                    sift_r3_stg_fsm_note_orphans_loc(&loc);
-                                    break;
-                                }
+                        step?;
+                    }
+                    Ok(())
+                })();
+                sift_r3_stg_pop_active_snap();
+                return res;
+            }
+            if kind == 2 {
+                STAGES.with(|c| {
+                    for &st in c.borrow().iter() {
+                        let np = (*st_nparts_mut(st)) as usize;
+                        let parts = *st_parts_slot(st);
+                        for i in 0..np {
+                            if sift_r3_stg_rowbuf_has_wide((*parts.add(i)).rb, 0) {
+                                let loc = st_locator(st);
+                                sift_r3_stg_fsm_note_orphans_loc(&loc);
+                                break;
                             }
                         }
-                    });
-                }
-                STAGES.with(|c| c.borrow_mut().clear());
-                STAGES_MEM.with(|m| *m.borrow_mut() = 0);
-                sift_r3_stg_update_pool_reset();
-                STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+                    }
+                });
+            }
+            STAGES.with(|c| c.borrow_mut().clear());
+            STAGES_MEM.with(|m| *m.borrow_mut() = 0);
+            sift_r3_stg_update_pool_reset();
+            STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
@@ -172,63 +166,54 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let list: Vec<*mut sift_abi::HostTransactionStage> =
-                    STAGES.with(|c| c.borrow().clone());
-                let parent = if is_commit { parent_subid } else { 0 };
-                for st in list {
-                    if *st_sub_max_mut(st) >= my_subid {
-                        sift_r3_stg_note_sub_scan();
-                        stage_compact(st)?;
-                        let np = (*st_nparts_mut(st)) as usize;
-                        let parts = *st_parts_slot(st);
-                        for i in 0..np {
-                            let p = parts.add(i);
-                            if !is_commit && sift_r3_stg_rowbuf_has_wide((*p).rb, my_subid) {
-                                let loc = st_locator(st);
-                                sift_r3_stg_fsm_note_orphans_loc(&loc);
-                            }
-                            let mut dropped = 0;
-                            sift_r3_stg_rowbuf_drop_sub_try(
-                                (*p).rb,
-                                my_subid,
-                                parent,
-                                !(*p).sub_disordered,
-                                &mut dropped,
-                            )?;
-                            if dropped > 0 {
-                                sift_stage_part_changed(st, p);
-                                sift_stage_tid_invalidate(st);
-                            }
+        sift_pg_base::guard::run_ffi(err, || {
+            let list: Vec<*mut sift_abi::HostTransactionStage> =
+                STAGES.with(|c| c.borrow().clone());
+            let parent = if is_commit { parent_subid } else { 0 };
+            for st in list {
+                if *st_sub_max_mut(st) >= my_subid {
+                    sift_r3_stg_note_sub_scan();
+                    stage_compact(st)?;
+                    let np = (*st_nparts_mut(st)) as usize;
+                    let parts = *st_parts_slot(st);
+                    for i in 0..np {
+                        let p = parts.add(i);
+                        if !is_commit && sift_r3_stg_rowbuf_has_wide((*p).rb, my_subid) {
+                            let loc = st_locator(st);
+                            sift_r3_stg_fsm_note_orphans_loc(&loc);
                         }
-                        sift_stage_updates_end_sub(st, my_subid, parent);
-                        sift_r3_stage_del_end_sub(st, my_subid, parent)?;
-                        *st_sub_max_mut(st) = parent_subid;
-                    }
-                    sift_r3_stg_cdi_changed(st);
-                    if !is_commit {
-                        sift_r3_stg_cdi_sub_aborted(st.cast());
-                    }
-                    if !st_host_stage(st).is_null() {
-                        let ev = if is_commit {
-                            SIFT_STAGE_SUB_COMMIT
-                        } else {
-                            SIFT_STAGE_SUB_ABORT
-                        };
-                        sift_r3_stg_host_event_try(
-                            ptr::null_mut(),
-                            st,
-                            ev,
+                        let mut dropped = 0;
+                        sift_r3_stg_rowbuf_drop_sub_try(
+                            (*p).rb,
                             my_subid,
-                            parent_subid,
+                            parent,
+                            !(*p).sub_disordered,
+                            &mut dropped,
                         )?;
+                        if dropped > 0 {
+                            sift_stage_part_changed(st, p);
+                            sift_stage_tid_invalidate(st);
+                        }
                     }
+                    sift_stage_updates_end_sub(st, my_subid, parent);
+                    sift_r3_stage_del_end_sub(st, my_subid, parent)?;
+                    *st_sub_max_mut(st) = parent_subid;
                 }
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+                sift_r3_stg_cdi_changed(st);
+                if !is_commit {
+                    sift_r3_stg_cdi_sub_aborted(st.cast());
+                }
+                if !st_host_stage(st).is_null() {
+                    let ev = if is_commit {
+                        SIFT_STAGE_SUB_COMMIT
+                    } else {
+                        SIFT_STAGE_SUB_ABORT
+                    };
+                    sift_r3_stg_host_event_try(ptr::null_mut(), st, ev, my_subid, parent_subid)?;
+                }
+            }
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_r3_stage_discard(
@@ -248,33 +233,30 @@ pub unsafe fn sift_r3_stage_get(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let st = stage_of(rel);
-                let sgen = *spec.byte_add(168).cast::<u64>();
-                if !st.is_null() {
-                    let cur_gen = *st_spec(st).byte_add(168).cast::<u64>();
-                    if sgen != 0 && cur_gen == sgen {
-                        *out = st;
-                        return Ok(());
-                    }
-                    if same_part_spec(st_spec(st), spec.cast()) {
-                        *st_spec(st).cast_mut().byte_add(168).cast::<u64>() = sgen;
-                        *out = st;
-                        return Ok(());
-                    }
-                    flush_rows_and_deletes_impl(rel, st, false, true)?;
-                    drop_stage(st)?;
+        sift_pg_base::guard::run_ffi(err, || {
+            let st = stage_of(rel);
+            let sgen = *spec.byte_add(168).cast::<u64>();
+            if !st.is_null() {
+                let cur_gen = *st_spec(st).byte_add(168).cast::<u64>();
+                if sgen != 0 && cur_gen == sgen {
+                    *out = st;
+                    return Ok(());
                 }
-                let mut nst = ptr::null_mut();
-                sift_r3_stg_alloc_new_try(rel, spec.cast(), &mut nst)?;
-                STAGES.with(|c| c.borrow_mut().push(nst));
-                STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
-                *out = nst;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+                if same_part_spec(st_spec(st), spec.cast()) {
+                    *st_spec(st).cast_mut().byte_add(168).cast::<u64>() = sgen;
+                    *out = st;
+                    return Ok(());
+                }
+                flush_rows_and_deletes_impl(rel, st, false, true)?;
+                drop_stage(st)?;
+            }
+            let mut nst = ptr::null_mut();
+            sift_r3_stg_alloc_new_try(rel, spec.cast(), &mut nst)?;
+            STAGES.with(|c| c.borrow_mut().push(nst));
+            STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
+            *out = nst;
+            Ok(())
+        })
     }
 }
 pub fn sift_r3_stage_row_added(
@@ -315,31 +297,28 @@ pub unsafe fn sift_r3_stage_add(
     }: SiftR3StageAddArgs,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                if by.provisional && st_row_source(st) == SIFT_STAGE_HEAP_REFS {
-                    let wm = sift_r3_stg_work_mem_bytes();
-                    sift_r3_stg_update_pool_set_budget((wm / 4) as usize);
-                    sift_r3_stage_queue_update(st, sift_r3_stg_update_pool_ptr(), tid, by)?;
-                    return Ok(());
-                }
-                let mut p = ptr::null_mut();
-                sift_r3_stage_part_get(rel, st, key, &mut p)?;
-                stage_row_impl(
-                    rel,
-                    st,
-                    p,
-                    key,
-                    tid,
-                    by.xid,
-                    by.cid,
-                    by.sub,
-                    cells,
-                    elem,
-                    by.row_bounds,
-                )
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            if by.provisional && st_row_source(st) == SIFT_STAGE_HEAP_REFS {
+                let wm = sift_r3_stg_work_mem_bytes();
+                sift_r3_stg_update_pool_set_budget((wm / 4) as usize);
+                sift_r3_stage_queue_update(st, sift_r3_stg_update_pool_ptr(), tid, by)?;
+                return Ok(());
+            }
+            let mut p = ptr::null_mut();
+            sift_r3_stage_part_get(rel, st, key, &mut p)?;
+            stage_row_impl(
+                rel,
+                st,
+                p,
+                key,
+                tid,
+                by.xid,
+                by.cid,
+                by.sub,
+                cells,
+                elem,
+                by.row_bounds,
+            )
+        })
     }
 }

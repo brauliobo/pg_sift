@@ -69,17 +69,14 @@ unsafe fn point_zone(
         }
         let off =
             ((col as u64) * u64::from(hdr.ngranules) + u64::from(g)) * size_of::<SiftZone>() as u64;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_part_read_section_bytes(
+        sift_pg_base::host_result!(sift_r3_part_read_section_bytes(
             rel,
             part,
             zs,
             off,
             size_of::<SiftZone>() as u64,
-            core::ptr::from_mut(out).cast(),
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            core::ptr::from_mut(out).cast()
+        ))?;
         Ok(true)
     }
 }
@@ -220,14 +217,11 @@ pub(crate) unsafe fn sparse_part_scan_impl(
         }
         let mut part_cx = info.part_cx;
         if part_cx.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let st = sift_r3_host_alloc_exact_cx(
+            sift_pg_base::host_result!(sift_r3_host_alloc_exact_cx(
                 info.cx,
                 c"sift f2 scan part".as_ptr(),
-                &mut part_cx,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+                &mut part_cx
+            ))?;
             sift_scan_pg_set(s, 6, part_cx as usize);
         }
         struct ResetGuard(*mut c_void);
@@ -494,17 +488,14 @@ pub(crate) unsafe fn sparse_part_scan_impl(
                 && (*ts).len
                     == u64::from((*part).hdr.ngranules) * size_of::<CTidIndexEntry>() as u64
             {
-                let mut teb = SiftErrBuf::default();
-                let tst = sift_r3_part_read_section_bytes(
+                sift_pg_base::host_result!(sift_r3_part_read_section_bytes(
                     rel,
                     part,
                     ts,
                     u64::from(g) * size_of::<CTidIndexEntry>() as u64,
                     size_of::<CTidIndexEntry>() as u64,
-                    (&raw mut tix[i]).cast(),
-                    &mut teb,
-                );
-                sift_pg_base::pg::error::check_status(tst, &teb)?;
+                    (&raw mut tix[i]).cast()
+                ))?;
                 has_tix[i] = true;
                 let remaps = sift_cdi_map_remaps(pp.cd_map.cast(), g);
                 if sift_f2_bridge_granule_excluded(

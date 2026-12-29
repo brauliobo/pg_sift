@@ -147,11 +147,10 @@ pub unsafe fn sift_r3_part_dict_load(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             *out = part_dict_load_impl(rel, part, col, kind)?;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_part_codec_dicts(
@@ -178,7 +177,7 @@ pub unsafe fn sift_r3_part_granule_dir(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let mut len = 0u64;
             let dir = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_del_part_read_sec_try(rel, part, SEC_GRANULE_DIR, &mut len, output, eb)
@@ -192,8 +191,7 @@ pub unsafe fn sift_r3_part_granule_dir(
             }
             *out = dir.cast();
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_part_read_gdesc(

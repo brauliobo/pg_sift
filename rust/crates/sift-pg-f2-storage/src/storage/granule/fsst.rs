@@ -129,7 +129,7 @@ pub unsafe fn sift_rs_fsst_chunk_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let (cr, fr) = (&*c, &mut *f);
             match chunk_open_impl(cr, fr) {
                 Ok(true) => {
@@ -146,8 +146,7 @@ pub unsafe fn sift_rs_fsst_chunk_open(
                     Err(e)
                 }
             }
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe extern "C" fn sift_fsst_chunk_close(f: *mut CFsstChunk) {
@@ -180,9 +179,7 @@ pub unsafe fn sift_rs_fsst_chunk_offsets(
         ensure_fsst_clen_off(fr, n)?;
         let mut deb = SiftErrBuf::default();
         let dst = sift_f2d_gran_cc_decode_try(fr.lens.cast(), fr.clen, &mut deb);
-        if dst != SiftStatus::Ok {
-            return Err(err_from_buf(dst, &deb));
-        }
+        sift_pg_base::pg::error::check_status(dst, &deb)?;
         bump_fsst_len_decoded(u64::from(nn));
         *fr.off = 0;
         for (k, &cl) in sift_pg_base::guard::opt_slice(fr.clen, n)
@@ -296,15 +293,12 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
             } else {
                 fr.coded_bytes
             };
-            let mut deb = SiftErrBuf::default();
-            let dst = sift_f2d_gran_cc_decode_range_try(
+            sift_pg_base::host_result!(sift_f2d_gran_cc_decode_range_try(
                 fr.lens.cast(),
                 base,
                 cnt,
-                fr.clen.add(base as usize),
-                &mut deb,
-            );
-            sift_pg_base::pg::error::check_status(dst, &deb)?;
+                fr.clen.add(base as usize)
+            ))?;
             bump_fsst_len_decoded(u64::from(cnt));
             let base_off = if fr_idx == 0 {
                 0
@@ -349,9 +343,7 @@ fn checkpoint_offsets(
         let mut eb = SiftErrBuf::default();
         let st =
             sift_f2d_gran_cc_decode_range_try(f.lens.cast(), base, n, len.as_mut_ptr(), &mut eb);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
         bump_fsst_len_decoded(u64::from(n));
         for j in 0..(n as usize) {
             if len[j] < 0 || (len[j] as u64) > u64::from(f.coded_bytes - off[j]) {

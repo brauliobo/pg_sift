@@ -312,14 +312,11 @@ fn splice_one_gran_cells(
             }
         })?;
         if !dist_append.is_empty() {
-            let mut eb = SiftErrBuf::default();
-            let st = sift_f2d_part_buf_append_try(
+            sift_pg_base::host_result!(sift_f2d_part_buf_append_try(
                 ptr::from_mut(dist).cast::<CPartBuf>(),
                 dist_append.as_ptr(),
-                dist_append.len() as u64,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+                dist_append.len() as u64
+            ))?;
         }
         Ok(())
     }
@@ -385,7 +382,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
         let h = &*hx;
         let plan = &h.pa_plan;
         let splice = |out: &mut *mut c_void, err: &mut sift_abi::SiftErrBuf| {
-            let _f = || {
+            crate::guard::run_ffi(err, || {
                 let nc = (plan.ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
                 let ng_u = ng as usize;
                 let (cins, cgrs, dirs) = (
@@ -519,8 +516,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
                 *out = ptr_out;
                 *len = l_out;
                 Ok(())
-            };
-            crate::guard::run_ffi(err, _f)
+            })
         };
         crate::storage::common::pg_rs_call_out(h.rel, ptr::null_mut(), splice)
     }
@@ -544,7 +540,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             if dp.is_null() || derived_hdr.is_null() || derived_cubes.is_null() || out_ptr.is_null()
             {
                 return Err(invalid_err("null lookup_splice_full arg"));
@@ -729,8 +725,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                 *len_out = wire.len() as u64;
             }
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 

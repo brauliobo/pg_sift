@@ -35,7 +35,7 @@ use crate::host::{sift_f2_row_verdict, sift_f2_scan_used_cols};
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
-use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf};
+use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap};
 use sift_f2_l0::scan_algo::{build_keyp_from_rowbuf, filter_slab_live_rows};
 use sift_host::SiftError;
 
@@ -245,124 +245,127 @@ pub(crate) unsafe fn scan_slab_impl(
     px: *const HostPendingIndex,
     snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
-    let cur = cur_mcxt();
-    let mut slab_cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_r3_host_alloc_exact_cx(cur, c"sift f2 scan slab".as_ptr(), &mut slab_cx, &mut eb)
-    };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    struct SlabCxGuard(*mut c_void);
-    impl Drop for SlabCxGuard {
-        fn drop(&mut self) {
-            unsafe { pg_mcxt_delete(self.0.cast()) };
-        }
-    }
-    let _sg = SlabCxGuard(slab_cx.cast());
-    let nc = unsafe { (*schema).ncols }.max(0) as usize;
-    let views = pg_alloc_in(slab_cx, nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
-    let used = pg_alloc_in(slab_cx, nc.max(1), true)?.cast::<bool>();
-    let mut all_used = false;
-    unsafe { sift_f2_scan_used_cols(s, schema.cast(), used, &mut all_used) };
-    let rb = {
-        let _mg = unsafe { McxtRestoreGuard::switch_to(slab_cx) };
-        let mut rop = CScanOp {
-            rel,
-            f: f.cast(),
-            e,
-            g: l0_head,
-            snap,
-            b0: all_used,
-            p0: used.cast(),
-            ..Default::default()
-        };
-        pg_op(28, &mut rop)?;
-        rop.p1.cast::<CSiftRowBuf>()
-    };
-    let mut vop = CScanOp {
-        s,
-        f: f.cast(),
-        b0: all_used,
-        p0: rb.cast(),
-        p1: views.cast(),
-        p2: used.cast(),
-        ..Default::default()
-    };
-    pg_op(29, &mut vop)?;
-    let info = unsafe { CScanPgInfo::load(s) };
-    let decided = pg_alloc_in(slab_cx, info.npreds.max(1) as usize, true)?.cast::<bool>();
-    let bmask = vop.p3.cast::<u64>();
-    let rbn = unsafe { (*rb).n }.max(0) as usize;
-    for p in unsafe { sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) } {
-        if p.op == COL_CMP_KEY_EXISTS {
-            let cv = unsafe { &mut *views.add(p.col as usize) };
-            if cv.keyp.is_null() {
-                let kp = pg_alloc_in(slab_cx, rbn.max(1), false)?;
-                let isnull = unsafe { crate::guard::opt_slice(cv.isnull, rbn) };
-                let tags = if cv.tag.is_null() {
-                    None
-                } else {
-                    Some(unsafe { crate::guard::opt_slice(cv.tag, rbn) })
-                };
-                let dst = unsafe { crate::guard::opt_slice_mut(kp.cast::<bool>(), rbn) };
-                build_keyp_from_rowbuf(isnull, tags, dst);
-                cv.keyp = kp.cast();
+    unsafe {
+        let cur = cur_mcxt();
+        let mut slab_cx = ptr::null_mut();
+        sift_pg_base::host_result!(sift_r3_host_alloc_exact_cx(
+            cur,
+            c"sift f2 scan slab".as_ptr(),
+            &mut slab_cx
+        ))?;
+        struct SlabCxGuard(*mut c_void);
+        impl Drop for SlabCxGuard {
+            fn drop(&mut self) {
+                unsafe { pg_mcxt_delete(self.0.cast()) };
             }
         }
-    }
-    let has_sink = info.flag(FLG_HAS_SINK);
-    let nwords = rbn.div_ceil(64);
-    let (live, maybe) = if has_sink {
-        let l = pg_alloc_in(slab_cx, 2 * (nwords + 1) * size_of::<u64>(), true)?.cast::<u64>();
-        (l, unsafe { l.add(nwords + 1) })
-    } else {
-        (ptr::null_mut(), ptr::null_mut())
-    };
-    let tids = unsafe { crate::guard::opt_slice((*rb).tid, rbn) };
-    let bm_opt = if bmask.is_null() {
-        None
-    } else {
-        Some(unsafe { crate::guard::opt_slice(bmask, nwords) })
-    };
-    let mut live_rows = vec![0i32; rbn];
-    let nlive = filter_slab_live_rows(
-        tids,
-        bm_opt,
-        |tid| !px.is_null() && unsafe { sift_scan_pg_pdel_has(px, tid) },
-        &mut live_rows,
-    );
-    for &r in &live_rows[..nlive] {
-        let verdict = unsafe { sift_f2_row_verdict(schema.cast(), s, views, decided, r) } as c_int;
-        if has_sink {
-            let mut sop = CScanOp {
-                s,
-                k: verdict,
-                p0: live.cast(),
-                p1: maybe.cast(),
-                n: r,
+        let _sg = SlabCxGuard(slab_cx.cast());
+        let nc = { (*schema).ncols }.max(0) as usize;
+        let views =
+            pg_alloc_in(slab_cx, nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
+        let used = pg_alloc_in(slab_cx, nc.max(1), true)?.cast::<bool>();
+        let mut all_used = false;
+        sift_f2_scan_used_cols(s, schema.cast(), used, &mut all_used);
+        let rb = {
+            let _mg = McxtRestoreGuard::switch_to(slab_cx);
+            let mut rop = CScanOp {
+                rel,
+                f: f.cast(),
+                e,
+                g: l0_head,
+                snap,
+                b0: all_used,
+                p0: used.cast(),
                 ..Default::default()
             };
-            pg_op(46, &mut sop)?;
-        } else if verdict != V_NO as i32 {
-            unsafe { scan_emit_impl(s, schema, tids[r as usize], verdict, views, r)? };
-        }
-    }
-    if has_sink && rbn > 0 {
-        unsafe { sift_scan_pg_gran_stat(s, GSTAT_L0_SLABS, 1) };
-        let mut batch = CScanBatchView {
-            views,
-            tid: unsafe { (*rb).tid },
-            live,
-            scores: info.bscores,
-            maybe,
-            part: ptr::null(),
-            n: rbn as c_int,
-            _pad0: 0,
-            _tail: [0; 4],
+            pg_op(28, &mut rop)?;
+            rop.p1.cast::<CSiftRowBuf>()
         };
-        super::op_dispatch_ops::scan_call_sink(s, &raw mut batch)?;
+        let mut vop = CScanOp {
+            s,
+            f: f.cast(),
+            b0: all_used,
+            p0: rb.cast(),
+            p1: views.cast(),
+            p2: used.cast(),
+            ..Default::default()
+        };
+        pg_op(29, &mut vop)?;
+        let info = CScanPgInfo::load(s);
+        let decided = pg_alloc_in(slab_cx, info.npreds.max(1) as usize, true)?.cast::<bool>();
+        let bmask = vop.p3.cast::<u64>();
+        let rbn = { (*rb).n }.max(0) as usize;
+        for p in sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) {
+            if p.op == COL_CMP_KEY_EXISTS {
+                let cv = &mut *views.add(p.col as usize);
+                if cv.keyp.is_null() {
+                    let kp = pg_alloc_in(slab_cx, rbn.max(1), false)?;
+                    let isnull = crate::guard::opt_slice(cv.isnull, rbn);
+                    let tags = if cv.tag.is_null() {
+                        None
+                    } else {
+                        Some(crate::guard::opt_slice(cv.tag, rbn))
+                    };
+                    let dst = crate::guard::opt_slice_mut(kp.cast::<bool>(), rbn);
+                    build_keyp_from_rowbuf(isnull, tags, dst);
+                    cv.keyp = kp.cast();
+                }
+            }
+        }
+        let has_sink = info.flag(FLG_HAS_SINK);
+        let nwords = rbn.div_ceil(64);
+        let (live, maybe) = if has_sink {
+            let l = pg_alloc_in(slab_cx, 2 * (nwords + 1) * size_of::<u64>(), true)?.cast::<u64>();
+            (l, l.add(nwords + 1))
+        } else {
+            (ptr::null_mut(), ptr::null_mut())
+        };
+        let tids = crate::guard::opt_slice((*rb).tid, rbn);
+        let bm_opt = if bmask.is_null() {
+            None
+        } else {
+            Some(crate::guard::opt_slice(bmask, nwords))
+        };
+        let mut live_rows = vec![0i32; rbn];
+        let nlive = filter_slab_live_rows(
+            tids,
+            bm_opt,
+            |tid| !px.is_null() && { sift_scan_pg_pdel_has(px, tid) },
+            &mut live_rows,
+        );
+        for &r in &live_rows[..nlive] {
+            let verdict = { sift_f2_row_verdict(schema.cast(), s, views, decided, r) } as c_int;
+            if has_sink {
+                let mut sop = CScanOp {
+                    s,
+                    k: verdict,
+                    p0: live.cast(),
+                    p1: maybe.cast(),
+                    n: r,
+                    ..Default::default()
+                };
+                pg_op(46, &mut sop)?;
+            } else if verdict != V_NO as i32 {
+                scan_emit_impl(s, schema, tids[r as usize], verdict, views, r)?;
+            }
+        }
+        if has_sink && rbn > 0 {
+            sift_scan_pg_gran_stat(s, GSTAT_L0_SLABS, 1);
+            let mut batch = CScanBatchView {
+                views,
+                tid: { (*rb).tid },
+                live,
+                scores: info.bscores,
+                maybe,
+                part: ptr::null(),
+                n: rbn as c_int,
+                _pad0: 0,
+                _tail: [0; 4],
+            };
+            super::op_dispatch_ops::scan_call_sink(s, &raw mut batch)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe extern "C" fn scan_slab(
     rel: *mut HostRel,

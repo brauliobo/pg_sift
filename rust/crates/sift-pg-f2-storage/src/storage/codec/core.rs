@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_cc_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             if out_cc.is_null() {
                 return Err(SiftError::invalid("sift_cc_open: null output pointer"));
             }
@@ -144,8 +144,7 @@ pub unsafe fn sift_rs_cc_open(
             let handle = Box::into_raw(Box::new(RsCcHandle { chunk }));
             *out_cc = handle.cast();
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_cc_drop(ptr: *mut c_void) {
@@ -288,13 +287,14 @@ pub unsafe fn sift_rs_cc_get(
     out_key: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let h = unsafe { handle_ref(p.cast())? };
-        let val = h.chunk.get(row)?;
-        unsafe { sift_pg_base::guard::write_opt(out_key, val) };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            let h = handle_ref(p.cast())?;
+            let val = h.chunk.get(row)?;
+            sift_pg_base::guard::write_opt(out_key, val);
+            Ok(())
+        })
+    }
 }
 unsafe fn run_cc_filter_live(
     p: *const c_void,

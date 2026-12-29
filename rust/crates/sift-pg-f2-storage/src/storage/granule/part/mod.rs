@@ -16,7 +16,7 @@ use crate::f2::storage::codec::blob::{sift_rs_cc_decode_strs_into, sift_rs_cc_st
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::l0::vers_codec::{sift_vers_v2_decode_slice, sift_vers_v2_validate_hdr};
 use crate::f2::storage::part::base::read::{
-    sift_r3_part_read_bytes, sift_r3_part_read_ranges, sift_r3_part_read_section_kept,
+    sift_r3_part_read_ranges, sift_r3_part_read_section_kept,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub use join::*;
@@ -206,16 +206,7 @@ pub(crate) unsafe fn sift_r3_gp_cc_decode_strs_into_try(
         })
     }
 }
-#[inline]
-pub(crate) fn sift_r3_gp_part_read_bytes_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    sift_r3_part_read_bytes(rel, part, off, len, dst)
-}
+pub(crate) use crate::f2::storage::part::base::read::sift_r3_part_read_bytes as sift_r3_gp_part_read_bytes_try;
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
     rel: *mut HostRel,

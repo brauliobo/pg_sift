@@ -337,28 +337,29 @@ pub(crate) unsafe fn sift_rs_prefix_get_head(
     consumed_out: &mut usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if b.is_null() || cx.is_null() || avail < 8 {
-            return Err(corrupt_data(
-                "sift: a prefixed chunk is shorter than its prefix",
-            ));
-        }
-        let raw = unsafe { slice::from_raw_parts(b, avail) };
-        let plen = usize::from(raw[0]);
-        let min_digits = raw[1];
-        let need = 8 + ((plen + 7) & !7);
-        if plen > PREFIX_MAX || usize::from(min_digits) > PREFIX_DIGITS || avail < need {
-            return Err(corrupt_data("sift: the prefix of a chunk is out of range"));
-        }
-        let mut pfx = CSiftPromoPrefix {
-            plen: plen as u8,
-            min_digits,
-            prefix: [0; PREFIX_MAX + 1],
-        };
-        pfx.prefix[..plen].copy_from_slice(&raw[8..8 + plen]);
-        unsafe { ptr::write(cx, pfx) };
-        *consumed_out = need;
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            if b.is_null() || cx.is_null() || avail < 8 {
+                return Err(corrupt_data(
+                    "sift: a prefixed chunk is shorter than its prefix",
+                ));
+            }
+            let raw = slice::from_raw_parts(b, avail);
+            let plen = usize::from(raw[0]);
+            let min_digits = raw[1];
+            let need = 8 + ((plen + 7) & !7);
+            if plen > PREFIX_MAX || usize::from(min_digits) > PREFIX_DIGITS || avail < need {
+                return Err(corrupt_data("sift: the prefix of a chunk is out of range"));
+            }
+            let mut pfx = CSiftPromoPrefix {
+                plen: plen as u8,
+                min_digits,
+                prefix: [0; PREFIX_MAX + 1],
+            };
+            pfx.prefix[..plen].copy_from_slice(&raw[8..8 + plen]);
+            ptr::write(cx, pfx);
+            *consumed_out = need;
+            Ok(())
+        })
+    }
 }

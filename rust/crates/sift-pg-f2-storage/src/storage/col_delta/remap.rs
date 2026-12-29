@@ -423,66 +423,67 @@ unsafe fn cd_remap_build(
     ver: u64,
     rebuilt: &mut bool,
 ) -> Result<RemapBuild, SiftError> {
-    *rebuilt = true;
+    unsafe {
+        *rebuilt = true;
 
-    let cur = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
-    let mut cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_r3_host_alloc_exact_cx(cur, c"sift partition TID remaps".as_ptr(), &mut cx, &mut eb)
-    };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    let slot = pg_alloc_in(cx, core::mem::size_of::<*mut RemapWriters>(), true)?
-        .cast::<*mut RemapWriters>();
-    let w_raw = Box::into_raw(Box::new(RemapWriters::new()));
-    unsafe { *slot = w_raw };
-    let mut cb_eb = SiftErrBuf::default();
-    let cst = unsafe { sift_host_mcxt_register_cb(cx, writers_abort_cb, slot.cast(), &mut cb_eb) };
-    if cst != SiftStatus::Ok {
-        unsafe {
+        let cur = sift_cd_pg_mcxt_op(0, ptr::null_mut());
+        let mut cx = ptr::null_mut();
+        sift_pg_base::host_result!(sift_r3_host_alloc_exact_cx(
+            cur,
+            c"sift partition TID remaps".as_ptr(),
+            &mut cx
+        ))?;
+        let slot = pg_alloc_in(cx, core::mem::size_of::<*mut RemapWriters>(), true)?
+            .cast::<*mut RemapWriters>();
+        let w_raw = Box::into_raw(Box::new(RemapWriters::new()));
+        *slot = w_raw;
+        let mut cb_eb = SiftErrBuf::default();
+        let cst = sift_host_mcxt_register_cb(cx, writers_abort_cb, slot.cast(), &mut cb_eb);
+        if cst != SiftStatus::Ok {
             *slot = ptr::null_mut();
             drop(Box::from_raw(w_raw));
-        }
-        delete_cx(cx as usize);
-        return Err(err_from_buf(cst, &cb_eb));
-    }
-    let map = {
-        let _g = unsafe { McxtRestoreGuard::switch_to(cx) };
-        let mut ops: CCdOps = FromZeros::new_zeroed();
-        unsafe { sift_col_delta_ops_make(&mut ops, w_raw.cast(), committed_or_current_noted_cb) };
-        unsafe { remap_load_ops_impl(rel, entry, tv, ver, &ops) }
-    };
-    let map = match map {
-        Ok(m) => m,
-        Err(e) => {
+
             delete_cx(cx as usize);
-            return Err(e);
+            return Err(err_from_buf(cst, &cb_eb));
         }
-    };
-    let writers = unsafe {
-        *slot = ptr::null_mut();
-        *Box::from_raw(w_raw)
-    };
-    let (mut tid_min, mut tid_max, mut tid_bloom) = (0u64, 0u64, 0u64);
-    if !map.is_null() {
-        let mref = unsafe { &*map };
-        if mref.n > 0 {
-            let n = mref.n as usize;
-            let mut tids = Vec::with_capacity(n);
-            for i in 0..n {
-                tids.push(unsafe { (*mref.by_new.add(i)).new_tid });
+        let map = {
+            let _g = McxtRestoreGuard::switch_to(cx);
+            let mut ops: CCdOps = FromZeros::new_zeroed();
+            sift_col_delta_ops_make(&mut ops, w_raw.cast(), committed_or_current_noted_cb);
+            remap_load_ops_impl(rel, entry, tv, ver, &ops)
+        };
+        let map = match map {
+            Ok(m) => m,
+            Err(e) => {
+                delete_cx(cx as usize);
+                return Err(e);
             }
-            (tid_min, tid_max, tid_bloom) = remap_tid_bounds(&tids);
+        };
+        let writers = {
+            *slot = ptr::null_mut();
+            *Box::from_raw(w_raw)
+        };
+        let (mut tid_min, mut tid_max, mut tid_bloom) = (0u64, 0u64, 0u64);
+        if !map.is_null() {
+            let mref = &*map;
+            if mref.n > 0 {
+                let n = mref.n as usize;
+                let mut tids = Vec::with_capacity(n);
+                for i in 0..n {
+                    tids.push((*mref.by_new.add(i)).new_tid);
+                }
+                (tid_min, tid_max, tid_bloom) = remap_tid_bounds(&tids);
+            }
         }
+        Ok(RemapBuild {
+            cx,
+            writers,
+            map,
+            tid_min,
+            tid_max,
+            tid_bloom,
+        })
     }
-    Ok(RemapBuild {
-        cx,
-        writers,
-        map,
-        tid_min,
-        tid_max,
-        tid_bloom,
-    })
 }
 pub(crate) unsafe fn remap_lookup_impl(
     rel: *mut HostRel,

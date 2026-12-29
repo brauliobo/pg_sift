@@ -9,16 +9,10 @@ pub mod wide_write;
 pub use crate::f2::consts::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED};
 use crate::f2::storage::abi::base::CExtent;
 pub use crate::f2::storage::abi::consts::{SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC};
-use crate::f2::storage::part::sec_comp::{
-    sift_rs_part_blocked_decompress_all, sift_rs_part_blocked_dir_open,
-    sift_rs_part_decompress_prefix, sift_rs_part_decompress_section,
-};
-use crate::f2::storage::tier::build_anchor::sift_rs_tier_host_read;
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 pub use format::*;
 pub use read::*;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 pub use wide::*;
 pub use wide_write::*;
 pub const SIFT_SEC_DECOMP_MAX: u64 = 135_266_304;
@@ -212,98 +206,6 @@ pub(crate) unsafe fn sift_r3_part_crc32c_pair(
             crc = sift_simd::agg::crc32c_update(crc, opt_slice(b.cast::<u8>(), blen));
         }
         crc ^ 0xFFFF_FFFF
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_part_tier_read_try(
-    rel: *mut HostRel,
-    remote: *mut c_void,
-    off: u64,
-    len: u64,
-    dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_rs_tier_host_read(rel, remote, off, len, dst)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_part_blocked_dir_open_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    cx: *mut sift_abi::HostMemCtx,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_part_blocked_dir_open(rel, part, sec, cx.cast::<HostMemCtx>(), out.cast())
-        })
-    }
-}
-
-#[inline]
-pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    dir: *mut c_void,
-    cx: *mut sift_abi::HostMemCtx,
-    len_out: &mut u64,
-    out: *mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_part_blocked_decompress_all(
-                rel,
-                part,
-                &*sec,
-                dir.cast(),
-                cx.cast::<HostMemCtx>(),
-                len_out,
-                out.cast::<*mut c_char>(),
-            )
-        })
-    }
-}
-
-#[inline]
-pub(crate) unsafe fn sift_r3_part_decomp_section_try(
-    _rel: *mut c_void,
-    _part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    stored: *const c_char,
-    cx: *mut sift_abi::HostMemCtx,
-    len_out: &mut u64,
-    out: *mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_part_decompress_section(
-                &*sec,
-                stored,
-                cx.cast::<HostMemCtx>(),
-                len_out,
-                out.cast::<*mut c_char>(),
-            )
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_part_decomp_prefix_try(
-    _rel: *mut c_void,
-    _part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const CSecDirEntry,
-    stored: *const c_char,
-    dst: *mut u8,
-    len: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_part_decompress_prefix(sec, stored, dst, len)
-        })
     }
 }
 pub use crate::f2::storage::root::stor::{

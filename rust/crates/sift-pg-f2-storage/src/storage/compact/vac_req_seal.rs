@@ -15,7 +15,7 @@ use crate::host::sift_xid_horizon_init;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_compact::vac::request::{
     AskedKey, MaintReqQueue, SealPartSummary, VacSealHost, apply_settle_or_seal_parts,
     find_hopeless_light_groups, scan_unsealed_parts, select_settled_l0_indices,
@@ -216,8 +216,7 @@ fn settle_or_seal_parts_impl(
             prechecked,
         )?;
         if nupd > 0 {
-            let mut eb = SiftErrBuf::default();
-            let st = sift_f2_pg_mf_commit_update_try(
+            sift_pg_base::host_result!(sift_f2_pg_mf_commit_update_try(
                 rel,
                 e.part_id,
                 e.key_lo.as_ptr(),
@@ -225,10 +224,8 @@ fn settle_or_seal_parts_impl(
                 host.expect.as_ptr(),
                 host.update.len() as i32,
                 host.release,
-                host.nrelease,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+                host.nrelease
+            ))?;
         }
         Ok(())
     }

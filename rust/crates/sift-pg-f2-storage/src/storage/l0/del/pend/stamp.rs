@@ -215,7 +215,7 @@ pub unsafe fn sift_r3_pend_del_read_chain(
     }: SiftR3PendDelReadChainArgs,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let recs = read_chain_impl(
                 rel, part_id, head, settled, n_out, pages_out, npages_out, snap, false,
             )?;
@@ -225,8 +225,7 @@ pub unsafe fn sift_r3_pend_del_read_chain(
             }
             *out = recs;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub fn sift_r3_pend_del_trim_settled(

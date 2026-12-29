@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             *wrote_out = false;
             if n <= 0 || secs.is_null() || sec_lens.is_null() || ngranules.is_null() {
                 export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
@@ -239,7 +239,6 @@ pub(crate) unsafe fn sift_rs_skip_join(
             *wrote_out = true;
             export_vec_buf(out, out_ptr, out_len, out_cap);
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }

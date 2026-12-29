@@ -44,9 +44,8 @@ unsafe fn rs_cur_project(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut fr = StageRows::new(0, 3, st.cur.cast());
-        {
-            fr.flush_result()?
-        };
+
+        fr.flush_result()?;
         for c in &mut st.cells {
             *c = core::mem::zeroed();
         }
@@ -66,39 +65,34 @@ unsafe fn rs_cur_project(
             worker: (key.as_mut_ptr()).cast(),
             ..Default::default()
         };
-        {
-            rr.build_result()?
-        };
+
+        rr.build_result()?;
         let tid64 =
             ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
         let old = sift_r3_mcxt_current();
-        {
-            sift_r3_mcxt_switch((*st.rb).cx.cast())
-        };
-        let ar = {
-            sift_r3_rowbuf_add(
-                st.rb,
-                tid64,
-                xmin,
-                cmin,
-                sub,
-                if staged_key.is_null() {
-                    key.as_ptr()
-                } else {
-                    staged_key
-                },
-                st.cells.as_ptr(),
-                st.elem.as_ptr().cast(),
-            )
-        };
-        {
-            sift_r3_mcxt_switch(old);
-            crate::f2::storage::build::du::reset_mcxt(st.rowcxt);
-        }
+
+        sift_r3_mcxt_switch((*st.rb).cx.cast());
+        let ar = sift_r3_rowbuf_add(
+            st.rb,
+            tid64,
+            xmin,
+            cmin,
+            sub,
+            if staged_key.is_null() {
+                key.as_ptr()
+            } else {
+                staged_key
+            },
+            st.cells.as_ptr(),
+            st.elem.as_ptr().cast(),
+        );
+
+        sift_r3_mcxt_switch(old);
+        crate::f2::storage::build::du::reset_mcxt(st.rowcxt);
+
         let mut er = StageRows::new(0, 4, st.cur.cast());
-        {
-            er.flush_result()?
-        };
+
+        er.flush_result()?;
         ar
     }
 }
@@ -114,9 +108,8 @@ unsafe fn open_cur_state(
     unsafe {
         let f = sift_f2_rel(index);
         let mut rc = StorageAccess::new(11, 0, index.cast());
-        {
-            rc.open_result()?
-        };
+
+        rc.open_result()?;
         let rowcxt = rc.result;
         let ncols = { (*f).ncols } as usize;
         let mut want_att = [false; 32];
@@ -152,9 +145,8 @@ unsafe fn open_cur_state(
             ptr::null_mut()
         };
         or.buffer = blks.cast();
-        {
-            or.flush_result()?
-        };
+
+        or.flush_result()?;
         Ok(RsCurState {
             index,
             cur: or.source,
@@ -182,27 +174,23 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let mut st = {
-                open_cur_state(
-                    index,
-                    ptr::null_mut(),
-                    true,
-                    rb,
-                    ptr::null(),
-                    ptr::null_mut(),
-                    0,
-                )?
-            };
+            let mut st = open_cur_state(
+                index,
+                ptr::null_mut(),
+                true,
+                rb,
+                ptr::null(),
+                ptr::null_mut(),
+                0,
+            )?;
             let mut sr = sift_pg_base::req!(BuildRuntime; kind: 2, mode: 5);
-            {
-                sr.inspect()
-            };
+
+            sr.inspect();
             let pushed = sr.result_code == 0;
             if pushed {
                 let mut pr = sift_pg_base::req!(StageRows; kind: 2, mode: 2);
-                {
-                    pr.flush_result()?
-                };
+
+                pr.flush_result()?;
             }
             let stg = &*staged.cast::<CRowBuf>();
             let loop_res = (|| -> Result<(), SiftError> {
@@ -224,35 +212,29 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
                         rows: ((&raw const tid).cast_mut()).cast(),
                         ..StageRows::new(0, 2, st.cur.cast())
                     };
-                    {
-                        fr.flush_result()?
-                    };
+
+                    fr.flush_result()?;
                     if fr.count != 0 {
-                        {
-                            rs_cur_project(
-                                &mut st,
-                                &tid,
-                                *stg.xmin.add(r_idx),
-                                *stg.cmin.add(r_idx),
-                                *stg.subxid.add(r_idx),
-                                (*stg.keys.add(r_idx)).as_ptr(),
-                            )?;
-                        }
+                        rs_cur_project(
+                            &mut st,
+                            &tid,
+                            *stg.xmin.add(r_idx),
+                            *stg.cmin.add(r_idx),
+                            *stg.subxid.add(r_idx),
+                            (*stg.keys.add(r_idx)).as_ptr(),
+                        )?;
                     }
-                    {
-                        *next += 1
-                    };
+
+                    *next += 1;
                 }
                 Ok(())
             })();
-            {
-                close_cur_state(&st)
-            };
+
+            close_cur_state(&st);
             if pushed {
                 let mut pr = sift_pg_base::req!(BuildRuntime; kind: 1, mode: 13);
-                {
-                    pr.inspect()
-                };
+
+                pr.inspect();
             }
             loop_res
         })();
@@ -275,9 +257,8 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                 false
             } else {
                 let mut sr = StorageMetadata::new(4, 0, snap.cast());
-                {
-                    sr.inspect()
-                };
+
+                sr.inspect();
                 sr.mode == SNAPSHOT_MVCC
             };
             let mut xc: CXidCache = core::mem::zeroed();
@@ -315,15 +296,13 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
             let n = sift_href_sort_dedup(opt_slice_mut(refs, n1 as usize));
             if n > 0 {
                 let mut sr = sift_pg_base::req!(BuildRuntime; kind: 2, mode: 5);
-                {
-                    sr.inspect()
-                };
+
+                sr.inspect();
                 let pushed = sr.result_code == 0 && (sr.count == 0 || sr.detail != 0);
                 if pushed {
                     let mut pr = sift_pg_base::req!(StageRows; kind: 2, mode: 2);
-                    {
-                        pr.flush_result()?
-                    };
+
+                    pr.flush_result()?;
                 }
                 let mut blks = vec![0u32; n as usize];
                 let nblks = sift_href_unique_blocks(refs, n, blks.as_mut_ptr());
@@ -363,9 +342,8 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                 close_cur_state(&st);
                 if pushed {
                     let mut pr = sift_pg_base::req!(BuildRuntime; kind: 1, mode: 13);
-                    {
-                        pr.inspect()
-                    };
+
+                    pr.inspect();
                 }
             }
             Ok(())

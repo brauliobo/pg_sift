@@ -206,8 +206,9 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
             }
             let mut wver = SIFT_PARTHDR_VERSION_2_3;
             if !w.rel.is_null() {
-                let rc = sift_r3_gpw_write_version_try(w.rel, &mut wver, &mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(
+                    w.rel, 0, &mut wver,
+                )?;
             }
             if w.rel.is_null() || wver >= SIFT_PARTHDR_VERSION_2_3 {
                 let rc =

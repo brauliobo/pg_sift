@@ -96,10 +96,7 @@ pub unsafe fn sift_cd_pg_rel_info(
         }
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_cd_pg_top_xid() -> u64 {
-    unsafe { sift_pg_base::pg::externs::GetTopFullTransactionIdIfAny() }
-}
+pub(crate) use sift_pg_base::pg::externs::GetTopFullTransactionIdIfAny as sift_cd_pg_top_xid;
 #[inline]
 pub(crate) unsafe fn sift_cd_pg_rel_name(rel: *mut HostRel) -> *const c_char {
     unsafe {

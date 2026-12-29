@@ -325,9 +325,7 @@ pub(crate) unsafe fn l0_slab_due_impl(
 ) -> Result<CSlabDue, SiftError> {
     unsafe {
         let mut tv = CPartTailViewBuf([0; 264]);
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_del_part_tail_read_try(rel, entry, &mut tv, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_r3_del_part_tail_read_try(rel, entry, &mut tv))?;
         let head = tv.l0_head();
         let mut d = CSlabDue {
             state: SIFT_SLAB_ABSENT,

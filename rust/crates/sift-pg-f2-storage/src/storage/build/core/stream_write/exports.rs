@@ -68,7 +68,12 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             }
         }
         if rb.n >= rb.max {
-            sift_r3_bs_cursor_emit_try(cur_raw, rb)?;
+            crate::f2::storage::build::core::stage_cursor::exports::sift_f2_stage_cursor_emit(
+                cur_raw,
+                rb,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            );
             *w.gbuf_str_bytes() += row_str;
             return Ok(());
         }
@@ -111,15 +116,13 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                     *(*rb.s.add(c)).add(dst_idx) = ptr::null();
                     *(*rb.slen.add(c)).add(dst_idx) = 0;
                 } else {
-                    let mut copied = ptr::null();
                     let slen = *cv.slen.add(src_idx);
-                    sift_r3_bs_str_arena_copy_try(
-                        rb.strs.as_mut_ptr().cast(),
-                        *cv.s.add(src_idx),
-                        slen,
-                        &mut copied,
-                    )?;
-                    *(*rb.s.add(c)).add(dst_idx) = copied;
+                    *(*rb.s.add(c)).add(dst_idx) =
+                        crate::f2::storage::root::entry::sift_str_arena_copy(
+                            rb.strs.as_mut_ptr().cast(),
+                            *cv.s.add(src_idx),
+                            slen,
+                        );
                     *(*rb.slen.add(c)).add(dst_idx) = slen;
                 }
                 if !cv.xpay.is_null() && *cv.xplen.add(src_idx) > 0 {
@@ -191,9 +194,7 @@ pub unsafe fn sift_r3_part_stream_begin(
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let cur_cx = sift_r3_mcxt_current();
-        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_bs_allocset_create_try(cur_cx, c"sift f2 stream writer".as_ptr(), output, eb)
-        })?;
+        let cx = bs_allocset_create(cur_cx, c"sift f2 stream writer".as_ptr())?;
         sift_r3_mcxt_switch(cx);
         let res = (|| -> Result<*mut u8, SiftError> {
             let w_raw = scope_alloc(3712, true)?.cast::<u8>();
@@ -217,14 +218,8 @@ pub unsafe fn sift_r3_part_stream_begin(
             *w.budget() = *b.budget() as usize;
             *w.shared() = shared;
             *w.cx() = cx;
-            let gcx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_bs_allocset_create_try(cx, c"sift f2 stream granule".as_ptr(), output, eb)
-            })?;
-            *w.granule_cx() = gcx;
-            let gbuf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_bs_rowbuf_new_try(spec, output, eb)
-            })?;
-            *w.gbuf() = gbuf;
+            *w.granule_cx() = bs_allocset_create(cx, c"sift f2 stream granule".as_ptr())?;
+            *w.gbuf() = bs_rowbuf_new(spec)?;
             *w.chunk_bodies() =
                 scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CPartBuf>(), true)?.cast();
             *w.chunk_refs() = scope_alloc(
@@ -248,28 +243,27 @@ pub unsafe fn sift_r3_part_stream_begin(
             dummy.ncols = (*f).ncols;
             dummy.ncol_ids = (*spec).ncol_ids;
             dummy.col_ids = (*spec).col_ids;
-            let mut rtypes = ptr::null();
-            sift_r3_bs_range_zone_types_try(*w.rel(), &dummy, &mut rtypes)?;
-            *w.range_types() = rtypes;
-            let mut cstats = ptr::null_mut();
-            sift_r3_bs_col_stats_begin_try((*f).ncols as u16, &mut cstats)?;
-            *w.col_stats() = cstats;
+            *w.range_types() = crate::f2::storage::granule::put::sift_range_zone_types(
+                *w.rel(),
+                (&dummy as *const CRows).cast(),
+            );
+            *w.col_stats() =
+                crate::f2::storage::meta::stats::sift_col_stats_begin((*f).ncols as u16).cast();
             if !(*w.rel()).is_null() {
                 let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
                     sift_r3_saux_meta_minor(*w.rel(), output, eb)
                 })?;
                 if minor >= u32::from(SIFT_F2_FMT_2_4) {
-                    let mut ms = ptr::null_mut();
-                    sift_r3_bs_mstats_begin_try((*f).ncols as u16, &mut ms)?;
-                    *w.mstats() = ms;
+                    *w.mstats() = crate::f2::storage::meta::mstats_build::sift_mstats_begin(
+                        (*f).ncols as u16,
+                    )
+                    .cast();
                     if (*spec).time_cols[0] > 0 {
-                        let mut dm = ptr::null_mut();
-                        sift_r3_bs_daymask_begin_try(
+                        *w.daymask() = crate::f2::storage::meta::daymask::sift_daymask_begin(
                             ((*spec).time_cols[0] - 1) as u16,
                             f2rel_time_unit0(f) == 1,
-                            &mut dm,
-                        )?;
-                        *w.daymask() = dm;
+                        )
+                        .cast();
                     }
                 }
             }
@@ -277,15 +271,20 @@ pub unsafe fn sift_r3_part_stream_begin(
                 crate::f2::storage::part::marks::sift_f2_rel_key_spec(f.cast(), w.km_spec().cast());
             *w.has_km_spec() = has_km;
             if has_km {
-                let mut km = ptr::null_mut();
-                sift_r3_bs_key_marks_begin_try(w.km_spec().cast(), &mut km)?;
-                *w.km_builder() = km;
+                let km = crate::f2::storage::meta::key_marks::sift_key_marks_begin(
+                    w.km_spec().cast(),
+                    true,
+                );
+                *w.km_builder() = km.cast();
                 if !(*w.rel()).is_null() {
                     let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
                         sift_r3_saux_meta_minor(*w.rel(), output, eb)
                     })?;
                     if minor >= u32::from(SIFT_F2_FMT_2_4) {
-                        sift_r3_bs_key_marks_enable_subgran_try(km, (*spec).time_cols[0] as u16)?;
+                        crate::f2::storage::meta::key_marks::sift_key_marks_enable_subgran(
+                            km,
+                            (*spec).time_cols[0] as u16,
+                        );
                     }
                 }
             }
@@ -310,7 +309,7 @@ pub unsafe fn sift_r3_part_stream_begin(
                 *w.pa_cap() = ((est_rows / (grows / 2).max(1)) + 64).max(64) as u32;
                 if (*spec).preagg_decl.is_null() {
                     let mut plan = vec![0u8; SIFT_PREAGG_PLAN_SIZE];
-                    sift_r3_bs_preagg_basic_plan(nc, plan.as_mut_ptr().cast());
+                    crate::host::sift_preagg_basic_plan(nc, plan.as_mut_ptr().cast());
                     begin_preagg_with_plan(w, plan.as_ptr().cast())?;
                 } else if !shared.is_null() && shared_has_preagg_plan(shared) {
                     begin_preagg_with_plan(w, shared_preagg_plan(shared).cast())?;
@@ -355,10 +354,14 @@ pub unsafe fn sift_r3_part_stream_begin(
                 for s in 0..kn as usize {
                     *kk.add(s) = (*kk.add(s)).min(cap_k);
                 }
-                let kll = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_r3_bs_kll_begin_try(cx, w.kll_cols().cast(), *w.part_gen(), output, eb)
-                })?;
-                *w.kll() = kll;
+                let mut kll = ptr::null_mut();
+                crate::host::sift_rs_f2_kll_begin(
+                    cx,
+                    w.kll_cols().cast(),
+                    *w.part_gen(),
+                    &mut kll,
+                )?;
+                *w.kll() = kll.cast();
                 *w.has_kll() = true;
             }
             let mut uf = ptr::null_mut();
@@ -392,14 +395,16 @@ pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void, err: &mut SiftErrBuf)
         }
         let w = CStreamPtr(w_raw.cast());
         if !(*w.bulk_run()).is_null() {
-            sift_r3_bs_bulk_run_abort((*w.bulk_run()).cast());
+            crate::f2::manifest::rt::bulk::sift_bulk_run_abort((*w.bulk_run()).cast());
             *w.bulk_run() = ptr::null_mut();
         }
         if *w.fallback_open() {
             sift_r3_bs_bulk_end_try(w.fallback_w())?;
             *w.fallback_open() = false;
         }
-        sift_r3_bs_derived_abort(*w.derived());
+        crate::f2::storage::lookup::build_read::finish::sift_derived_list_abort(
+            (*w.derived()).cast(),
+        );
         let mut freed = sift_r3_p1_ctx_mem_allocated(*w.cx());
         if !(*w.gbuf()).is_null() {
             freed += sift_r3_p1_ctx_mem_allocated((**w.gbuf()).cx.cast());

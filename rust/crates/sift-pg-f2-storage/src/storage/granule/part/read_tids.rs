@@ -82,7 +82,7 @@ pub unsafe fn sift_r3_part_read_tids(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let gs = sift_r3_del_part_section(part, SEC_GRANULES);
             let ends = part_tid_ends_impl(rel, part)?;
             let gd = dir.add(g as usize);
@@ -101,8 +101,7 @@ pub unsafe fn sift_r3_part_read_tids(
             sift_rs_granule_tids_head(&v, i32::from(nrows), res)?;
             *out = res;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_part_visit_tids(

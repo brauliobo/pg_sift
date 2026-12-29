@@ -348,14 +348,11 @@ fn guard_res<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
     f: F,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let v = f()?;
-                *out = v;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            let v = f()?;
+            *out = v;
+            Ok(())
+        })
     }
 }
 fn guard_unit<F: FnOnce() -> Result<(), SiftError>>(err: &mut SiftErrBuf, f: F) -> SiftStatus {

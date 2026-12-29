@@ -141,10 +141,13 @@ pub unsafe fn sift_rs_tid_hash_probe(
                         pg_free(pr.tids.cast::<u8>());
                         pr.tids = ptr::null_mut();
                     }
-                    let mut teb = SiftErrBuf::default();
-                    let tst =
-                        sift_f2d_part_read_tids_try(rel, part, dir, g, &mut pr.tids, &mut teb);
-                    sift_pg_base::pg::error::check_status(tst, &teb)?;
+                    sift_pg_base::host_result!(sift_f2d_part_read_tids_try(
+                        rel,
+                        part,
+                        dir,
+                        g,
+                        &mut pr.tids
+                    ))?;
                     pr.granule = g;
                 }
                 if u64::from(h.row_idx) < gd.row_base

@@ -574,14 +574,11 @@ pub unsafe fn sift_r3_put_cc_ints(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let e = put_cc_ints_impl(&mut *s, vals, n, &*opt)?;
-                *out_enc = e;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            let e = put_cc_ints_impl(&mut *s, vals, n, &*opt)?;
+            *out_enc = e;
+            Ok(())
+        })
     }
 }
 pub(crate) fn sift_r3_chunk_put_int(

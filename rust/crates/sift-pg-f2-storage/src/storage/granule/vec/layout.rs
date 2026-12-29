@@ -570,35 +570,32 @@ pub unsafe fn sift_r3_granule_dict_views(
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        {
-            let _f = || {
-                let d = &*dict;
-                let bytes = (d.n.max(1) as usize) * 16 + SIFT_VEC_PAD;
-                let mut eb = SiftErrBuf::default();
-                let sv = crate::c::sift_host_alloc(
-                    cx.cast(),
-                    ptr::null_mut(),
-                    bytes,
-                    SIFT_VEC_ALIGN,
-                    false,
-                    &mut eb,
-                )
-                .cast::<SiftStrView>();
-                if sv.is_null() {
-                    return Err(err_from_buf(
-                        crate::f2::storage::common::status_from_eb(&eb, SiftStatus::ErrOom),
-                        &eb,
-                    ));
-                }
-                for i in 0..d.n as usize {
-                    let (o0, o1) = (*d.off.add(i), *d.off.add(i + 1));
-                    *sv.add(i) = vstr_make(d.bytes.add(o0 as usize), o1 - o0);
-                }
-                *out = sv;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            let d = &*dict;
+            let bytes = (d.n.max(1) as usize) * 16 + SIFT_VEC_PAD;
+            let mut eb = SiftErrBuf::default();
+            let sv = crate::c::sift_host_alloc(
+                cx.cast(),
+                ptr::null_mut(),
+                bytes,
+                SIFT_VEC_ALIGN,
+                false,
+                &mut eb,
+            )
+            .cast::<SiftStrView>();
+            if sv.is_null() {
+                return Err(err_from_buf(
+                    crate::f2::storage::common::status_from_eb(&eb, SiftStatus::ErrOom),
+                    &eb,
+                ));
+            }
+            for i in 0..d.n as usize {
+                let (o0, o1) = (*d.off.add(i), *d.off.add(i + 1));
+                *sv.add(i) = vstr_make(d.bytes.add(o0 as usize), o1 - o0);
+            }
+            *out = sv;
+            Ok(())
+        })
     }
 }
 
@@ -664,15 +661,14 @@ pub unsafe fn sift_r3_vec_cursor_key_present(
     st_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
             // SAFETY: `cur` is valid and properly aligned per caller contract.
-            let st = vec_cursor_key_present_impl(unsafe { &mut *cur }, row_off, nrows, out_mask)?;
+            let st = vec_cursor_key_present_impl(&mut *cur, row_off, nrows, out_mask)?;
             // SAFETY: `st_out` is valid and within bounds per caller contract.
-            unsafe { *st_out = st };
+            *st_out = st;
             Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+        })
     }
 }
 

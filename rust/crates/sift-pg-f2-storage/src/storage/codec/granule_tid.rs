@@ -79,7 +79,7 @@ pub(crate) unsafe fn sift_rs_chunk_tids_head(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             if w <= 0 {
                 return Ok(());
             }
@@ -91,7 +91,6 @@ pub(crate) unsafe fn sift_rs_chunk_tids_head(
                 slice::from_raw_parts_mut(out, w as usize),
             );
             decode_tids_head(enc, raw, n as usize, w as usize, dst, &CAbiHost)
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }

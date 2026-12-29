@@ -329,7 +329,7 @@ pub unsafe fn sift_rs_cc_decode_bits(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             if blob.is_null() || ((blob as usize) & 7) != 0 {
                 return Err(corrupt_data("invalid column chunk: bad bit vector header"));
             }
@@ -341,7 +341,6 @@ pub unsafe fn sift_rs_cc_decode_bits(
                 slice::from_raw_parts_mut(words, nw)
             };
             decode_bits(raw, nbits, dst, &CAbiHost)
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }

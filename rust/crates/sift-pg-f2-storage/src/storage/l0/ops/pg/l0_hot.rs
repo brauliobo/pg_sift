@@ -77,9 +77,7 @@ unsafe fn hot_commit_anchor(
 ) -> Result<(), SiftError> {
     unsafe {
         if !committed.is_null() {
-            {
-                *committed = false
-            };
+            *committed = false;
         }
         let mut edit = core::mem::zeroed::<CManifestEdit>();
         edit.part_id = entry.part_id;
@@ -98,13 +96,12 @@ unsafe fn hot_commit_anchor(
         full.committed = committed;
         if let Some(b) = bounds {
             full.set_l0_bounds = true;
-            {
-                ptr::copy_nonoverlapping(
-                    (b as *const CL0Bounds).cast::<u8>(),
-                    (&raw mut full.new_l0_bounds).cast::<u8>(),
-                    size_of::<CL0Bounds>(),
-                );
-            }
+
+            ptr::copy_nonoverlapping(
+                (b as *const CL0Bounds).cast::<u8>(),
+                (&raw mut full.new_l0_bounds).cast::<u8>(),
+                size_of::<CL0Bounds>(),
+            );
         }
         part_tail_commit_heads_inner(rel, entry, tv, &full)
     }
@@ -126,9 +123,8 @@ pub(crate) unsafe fn hot_shm_load_sync(
             fence(Ordering::Acquire);
             let nshards = sh.nshards.load(Ordering::Relaxed);
             let mut loc = CRelFileLocator::default();
-            {
-                stor_rel_info(rel, (&raw mut loc).cast())
-            };
+
+            stor_rel_info(rel, (&raw mut loc).cast());
             let mut held = [0u32; SIFT_L0_SHARD_ABS_MAX];
             let nheld =
                 sift_l0_gc_lock_shards(t, (&raw const loc), part_id, nshards, held.as_mut_ptr());
@@ -137,9 +133,8 @@ pub(crate) unsafe fn hot_shm_load_sync(
             } else {
                 Ok(())
             };
-            {
-                sift_l0_gc_unlock_shards(t, held.as_ptr(), nheld)
-            };
+
+            sift_l0_gc_unlock_shards(t, held.as_ptr(), nheld);
             res
         } else {
             sift_r3_l0_shm_load(io, shm, dir_blk)
@@ -232,9 +227,8 @@ unsafe fn flush_if_wanted(
                 result_code: i32::from(want == SIFT_L0_FLUSH_RUNNING),
                 ..Default::default()
             };
-            {
-                nr.inspect()
-            };
+
+            nr.inspect();
         }
         Ok(())
     }
@@ -273,26 +267,23 @@ pub(super) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, t
     unsafe {
         let hf = &mut *ctx.cast::<HotFlushCtx>();
         let res = (|| -> Result<(), SiftError> {
-            {
-                hot_gate(3)?
-            };
+            hot_gate(3)?;
             hf.seal_dir = anchor;
             let (found, _, cur) = mf_find_entry_inner(hf.rel, hf.part_id, hf.key_lo)?;
             if found {
                 let mut tv = core::mem::zeroed::<CSiftPartTailView>();
                 part_tail_read_inner(hf.rel, &cur, &mut tv)?;
-                {
-                    hot_commit_anchor(
-                        hf.rel,
-                        &cur,
-                        &tv,
-                        hf.key_lo,
-                        anchor,
-                        totals,
-                        None,
-                        &mut hf.seal_committed,
-                    )?;
-                }
+
+                hot_commit_anchor(
+                    hf.rel,
+                    &cur,
+                    &tv,
+                    hf.key_lo,
+                    anchor,
+                    totals,
+                    None,
+                    &mut hf.seal_committed,
+                )?;
             } else {
                 hf.seal_committed = false;
                 let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
@@ -390,28 +381,23 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(
                     value: bytes.saturating_add(rot),
                     ..PartitionTier::new(2, 0, rel.cast())
                 };
-                {
-                    ar.read_result()?
-                };
+
+                ar.read_result()?;
                 let can = ar.mode != 0;
                 if can {
                     if !f.shm.is_null() {
                         { sift_r3_l0_flush_seal(f, rs_flush_anchor, arg) }?;
-                        {
-                            hot_part_lock_release(rel, hf.part_id)
-                        };
+
+                        hot_part_lock_release(rel, hf.part_id);
                     }
                     return Ok(true);
                 }
                 if !f.shm.is_null() {
-                    {
-                        sift_l0_flush_resume(f, f.old_dir)
-                    };
+                    sift_l0_flush_resume(f, f.old_dir);
                 }
             }
-            {
-                hot_part_lock_release(rel, hf.part_id)
-            };
+
+            hot_part_lock_release(rel, hf.part_id);
             Ok(false)
         })();
         match res {
@@ -440,9 +426,8 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let mut h = CHrefIo::zeroed();
-            {
-                sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32)
-            };
+
+            sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
             let sh = shm.cast::<CL0ShardShm>();
             if !is_dir {
                 let mut anchor = l0_head;
@@ -459,9 +444,9 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                         )
                     })?;
                     let flags = *pg.byte_add(24 + 4).cast::<u16>();
-                    {
-                        crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, anchor);
-                    }
+
+                    crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, anchor);
+
                     let open_refs = (flags
                         & (SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_SEALED | SIFT_L0_SLAB_SHARD_DIR))
                         == SIFT_L0_SLAB_HEAPREF;
@@ -523,13 +508,13 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                     sift_l0_bounds_empty_known(spec.cast())
                 } else {
                     let mut b = core::mem::zeroed::<CL0Bounds>();
-                    {
-                        ptr::copy_nonoverlapping(
-                            (&raw const cur_tv.l0_bounds).cast::<u8>(),
-                            (&raw mut b).cast::<u8>(),
-                            size_of::<CL0Bounds>(),
-                        );
-                    }
+
+                    ptr::copy_nonoverlapping(
+                        (&raw const cur_tv.l0_bounds).cast::<u8>(),
+                        (&raw mut b).cast::<u8>(),
+                        size_of::<CL0Bounds>(),
+                    );
+
                     b
                 };
                 let b_opt = if anchor == INVALID_BLOCK_NUMBER {
@@ -537,39 +522,37 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                 } else {
                     None
                 };
-                {
-                    hot_commit_anchor(
-                        rel,
-                        &cur,
-                        &cur_tv,
-                        key_lo,
-                        dir,
-                        CL0Totals {
-                            pages: totals.pages,
-                            pd_pages: 0,
-                            rows: totals.rows,
-                        },
-                        b_opt,
-                        ptr::null_mut(),
-                    )?;
-                    (*sh)
-                        .flush_wanted
-                        .store(SIFT_L0_FLUSH_NONE, Ordering::Relaxed);
-                }
-                { sift_r3_l0_shm_load(&h.io, sh, dir) }?;
-                let mut sr = StageRows::default();
-                sr.kind = 2;
-                sr.mode = 6;
-                sr.relation = rel.cast();
-                sr.value = part_id;
-                sr.rows = key_lo.cast_mut().cast();
-                {
-                    sr.append_result()?
-                };
+
+                hot_commit_anchor(
+                    rel,
+                    &cur,
+                    &cur_tv,
+                    key_lo,
+                    dir,
+                    CL0Totals {
+                        pages: totals.pages,
+                        pd_pages: 0,
+                        rows: totals.rows,
+                    },
+                    b_opt,
+                    ptr::null_mut(),
+                )?;
+                (*sh)
+                    .flush_wanted
+                    .store(SIFT_L0_FLUSH_NONE, Ordering::Relaxed);
+
+                sift_r3_l0_shm_load(&h.io, sh, dir)?;
+                let mut sr = sift_pg_base::req!(
+                    StageRows;
+                    kind: 2,
+                    mode: 6,
+                    relation: rel.cast(),
+                    value: part_id,
+                    rows: key_lo.cast_mut().cast()
+                );
+                sr.append_result()?;
             } else {
-                {
-                    hot_shm_load_sync(t, &h.io, sh, rel, part_id, l0_head)?
-                };
+                hot_shm_load_sync(t, &h.io, sh, rel, part_id, l0_head)?;
             }
             Ok(())
         })();
@@ -588,10 +571,9 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
     tv_buf: *mut CSiftPartTailView,
 ) -> Result<(), SiftError> {
     unsafe {
-        {
-            *is_dir_out = false;
-            *other_kind_out = false;
-        }
+        *is_dir_out = false;
+        *other_kind_out = false;
+
         (|| -> Result<(), SiftError> {
             let tv = &mut *tv_buf.cast::<CSiftPartTailView>();
             part_tail_read_inner(
@@ -599,14 +581,12 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
                 &*entry.cast::<sift_f2_manifest::SiftPartitionEntry>(),
                 tv,
             )?;
-            {
-                *l0_head_out = tv.l0_head
-            };
+
+            *l0_head_out = tv.l0_head;
             if tv.l0_head != INVALID_BLOCK_NUMBER {
                 let mut h = CHrefIo::zeroed();
-                {
-                    sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32)
-                };
+
+                sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
                 let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                     crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
                         &h.io,
@@ -617,15 +597,13 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
                     )
                 })?;
                 let is_d = sift_l0_page_is_dir(pg);
-                let dflags = {
-                    *pg.byte_add(24 + crate::f2::storage::l0::ops::SIZEOF_L0_SLAB_HDR as usize + 6)
-                        .cast::<u16>()
-                };
-                {
-                    crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, tv.l0_head);
-                    *is_dir_out = is_d;
-                    *other_kind_out = is_d && (((dflags & SIFT_L0_DIR_HEAPREF) != 0) != href);
-                }
+                let dflags = *pg
+                    .byte_add(24 + crate::f2::storage::l0::ops::SIZEOF_L0_SLAB_HDR as usize + 6)
+                    .cast::<u16>();
+
+                crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, tv.l0_head);
+                *is_dir_out = is_d;
+                *other_kind_out = is_d && (((dflags & SIFT_L0_DIR_HEAPREF) != 0) != href);
             }
             Ok(())
         })()
@@ -649,9 +627,8 @@ where
             let mut h = CHrefIo::zeroed();
             let ho = stor_globals().part_id;
             let cx = sift_r3_mcxt_current();
-            {
-                sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32)
-            };
+
+            sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
             let mut c = L0ShardCtx {
                 io: &raw const h.io,
                 shm: shm.cast(),
@@ -664,32 +641,26 @@ where
                 },
             };
             let mut loc = CRelFileLocator::default();
-            {
-                stor_rel_info(rel, (&raw mut loc).cast())
-            };
+
+            stor_rel_info(rel, (&raw mut loc).cast());
             let run = (|| -> Result<u32, SiftError> {
                 let result = submit_fn(&mut h, &mut c, &loc)?;
                 { sift_r3_l0h_spare_release_try((&raw mut h).cast()) }?;
                 if result == SIFT_L0_GC_APPLIED {
-                    {
-                        flush_if_wanted(rel, part_id, key_lo, shm.cast())?
-                    };
+                    flush_if_wanted(rel, part_id, key_lo, shm.cast())?;
                 }
                 Ok(result)
             })();
             match run {
                 Ok(rv) => {
-                    {
-                        *res_out = rv
-                    };
+                    *res_out = rv;
                     Ok(())
                 }
                 Err(e) => {
-                    {
-                        sift_r3_mcxt_switch(cx);
-                        sift_r3_l0h_spare_abort((&raw mut h).cast(), ho);
-                        sift_fsm_note_orphans((&raw const loc));
-                    }
+                    sift_r3_mcxt_switch(cx);
+                    sift_r3_l0h_spare_abort((&raw mut h).cast(), ho);
+                    sift_fsm_note_orphans((&raw const loc));
+
                     Err(e)
                 }
             }

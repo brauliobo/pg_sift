@@ -44,17 +44,13 @@ pub struct CXidHorizonPrefix {
     next: u64,
     horizon: u64,
 }
-use crate::f2::storage::root::stor::sift_f2d_store_open_try;
-#[inline]
-unsafe fn sift_dict_code(dict: *const CDictEnc, p: *const c_char, len: u32) -> u32 {
-    unsafe { crate::host::sift_dict_code(dict.cast(), p, len) }
-}
 use crate::f2::manifest::fm::sift_r3_cache_delete_context;
 pub use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current as sift_f2d_current_mcxt;
 pub use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch as sift_f2d_mcxt_switch;
+use crate::f2::storage::root::stor::sift_f2d_store_open_try;
 #[inline]
 pub unsafe fn sift_f2d_dict_code(dict: *const CDictEnc, p: *const c_char, len: u32) -> u32 {
-    unsafe { sift_dict_code(dict, p, len) }
+    unsafe { crate::host::sift_dict_code(dict.cast(), p, len) }
 }
 #[inline]
 fn col_def_shape(d: &CColDef) -> c_int {
@@ -387,19 +383,21 @@ pub unsafe fn sift_f2d_dv_cursor_init(dc: *mut CDvCursor, dg: *const CDvGran) {
 }
 #[inline]
 pub unsafe fn sift_f2d_dv_cursor_find(dc: *mut CDvCursor, row: c_int) -> *const CDvXmaxEntry {
-    let c = unsafe { &mut *dc.cast::<CDvCursor>() };
-    if c.gran.is_null() {
-        return ptr::null();
+    unsafe {
+        let c = &mut *dc.cast::<CDvCursor>();
+        if c.gran.is_null() {
+            return ptr::null();
+        }
+        let g = &*c.gran;
+        let r = row as u16;
+        while c.pos < g.ndead && { *g.rows.add(c.pos as usize) } < r {
+            c.pos += 1;
+        }
+        if c.pos == g.ndead || *g.rows.add(c.pos as usize) != r {
+            return ptr::null();
+        }
+        g.xmax.add(c.pos as usize)
     }
-    let g = unsafe { &*c.gran };
-    let r = row as u16;
-    while c.pos < g.ndead && unsafe { *g.rows.add(c.pos as usize) } < r {
-        c.pos += 1;
-    }
-    if c.pos == g.ndead || unsafe { *g.rows.add(c.pos as usize) } != r {
-        return ptr::null();
-    }
-    unsafe { g.xmax.add(c.pos as usize) }
 }
 /* ---- Point dir & prune Rust hooks (formerly in f2_storage_pg_prune.c) ---- */
 #[inline]

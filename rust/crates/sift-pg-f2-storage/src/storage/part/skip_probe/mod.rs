@@ -370,17 +370,14 @@ pub unsafe fn sift_rs_skip_open(
         let rr = &mut *r;
         rr.cx = sift_f2d_current_mcxt();
         rr.sec = sr;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2d_part_read_sec_bytes_try(
+        sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
             rel,
             part,
             sec,
             0,
             hdr_sz,
-            (&raw mut rr.h).cast(),
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            (&raw mut rr.h).cast()
+        ))?;
         let phdr = (*part).hdr;
         let ng = phdr.ngranules;
         let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
@@ -409,17 +406,14 @@ pub unsafe fn sift_rs_skip_open(
         if rr.desc.is_null() || rr.meta.is_null() {
             return Err(oom_err());
         }
-        let mut deb = SiftErrBuf::default();
-        let dst = sift_f2d_part_read_sec_bytes_try(
+        sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
             rel,
             part,
             sec,
             hdr_sz,
             u64::from(rr.h.nentries) * desc_sz,
-            rr.desc.cast(),
-            &mut deb,
-        );
-        sift_pg_base::pg::error::check_status(dst, &deb)?;
+            rr.desc.cast()
+        ))?;
         let meta_sz = maxalign64((u64::from(ng) + 1) * 4 + u64::from(ng));
         let descs = slice::from_raw_parts(rr.desc, ne);
         for d in descs {
@@ -459,17 +453,14 @@ pub unsafe fn sift_rs_skip_check(
             for d in descs {
                 let (flags_off, mut last_off) = (u64::from(d.meta_off) + off_bytes, 0u32);
                 if ng == 0 {
-                    let mut seb = SiftErrBuf::default();
-                    let sst = sift_f2d_part_read_sec_bytes_try(
+                    sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
                         rel,
                         part,
                         &rr.sec,
                         u64::from(d.meta_off),
                         4,
-                        (&raw mut last_off).cast(),
-                        &mut seb,
-                    );
-                    sift_pg_base::pg::error::check_status(sst, &seb)?;
+                        (&raw mut last_off).cast()
+                    ))?;
                     if last_off != 0 {
                         return Err(corrupt_err(format!(
                             "An entry of the skipping indexes of the part has nonzero initial offset {last_off}."
@@ -482,28 +473,22 @@ pub unsafe fn sift_rs_skip_check(
                     let mut ieb = SiftErrBuf::default();
                     let ist = sift_host_check_interrupts(&mut ieb);
                     sift_pg_base::pg::error::check_status(ist, &ieb)?;
-                    let mut oeb = SiftErrBuf::default();
-                    let ost = sift_f2d_part_read_sec_bytes_try(
+                    sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
                         rel,
                         part,
                         &rr.sec,
                         u64::from(d.meta_off) + at * 4,
                         ((n + 1) * 4) as u64,
-                        off_buf.as_mut_ptr().cast(),
-                        &mut oeb,
-                    );
-                    sift_pg_base::pg::error::check_status(ost, &oeb)?;
-                    let mut feb = SiftErrBuf::default();
-                    let fst = sift_f2d_part_read_sec_bytes_try(
+                        off_buf.as_mut_ptr().cast()
+                    ))?;
+                    sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
                         rel,
                         part,
                         &rr.sec,
                         flags_off + at,
                         n as u64,
-                        fl_buf.as_mut_ptr().cast(),
-                        &mut feb,
-                    );
-                    sift_pg_base::pg::error::check_status(fst, &feb)?;
+                        fl_buf.as_mut_ptr().cast()
+                    ))?;
                     if at == 0 && off_buf[0] != 0 {
                         return Err(corrupt_err(format!(
                             "An entry of the skipping indexes of the part has nonzero initial offset {}.",

@@ -119,11 +119,14 @@ impl RemapPages {
             let mut nread = 0i64;
             if self.file >= 0 {
                 self.reads += 1;
-                let mut eb = SiftErrBuf::default();
-                let st = unsafe {
-                    sift_cd_pg_tmp_read(self.file, self.page.cast(), offset, &mut nread, &mut eb)
-                };
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                unsafe {
+                    sift_pg_base::host_result!(sift_cd_pg_tmp_read(
+                        self.file,
+                        self.page.cast(),
+                        offset,
+                        &mut nread
+                    ))
+                }?;
             }
             let nr = nread.max(0) as usize;
             if nr < BLCKSZ {
@@ -222,55 +225,57 @@ unsafe extern "C" fn count_part_moves_cb(arg: *mut c_void, page: *const c_char, 
     unsafe { *arg.cast::<u64>() += nentries as u64 };
 }
 unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, depth: c_int) {
-    let moves = unsafe { &mut *arg.cast::<PartMoves>() };
-    if moves.err.is_some() {
-        return;
-    }
-    let pd_lower = unsafe { ptr::read_unaligned(page.byte_add(12).cast::<u16>()) } as usize;
-    let first = unsafe { page.cast::<u8>().add(PAGE_HDR_SZ + CD_PAGE_DATA_SZ) };
-    let end = unsafe { page.cast::<u8>().add(pd_lower) };
-    let mut recs: CSiftColDeltaRecs = unsafe { zeroed() };
-    unsafe { sift_col_delta_recs_init_hdrs(&mut recs, first, end) };
-    let mut rec = ptr::null();
-    let mut h = SiftColDeltaEntryHdr::default();
-    let mut seq = (depth as u64) << 32;
-    while unsafe { sift_col_delta_recs_next(&mut recs, &mut rec, &mut h) } {
-        let mut mv = CSiftColDeltaMove::default();
-        if unsafe { sift_col_delta_decode_move(&recs, rec, &h, &mut mv) }
-            && unsafe { sift_cd_pg_vis_inserted(moves.xc.cast(), h.xmin, h.cid) }
-        {
-            let res: Result<(), SiftError> = (|| {
-                if moves.records == 0 {
-                    moves.start_live()?;
-                }
-                moves.records += 1;
-                if moves.slot_find(
-                    MoveSlot {
-                        gen_id: mv.part_gen,
-                        row: LIVE_GENERATION,
-                        tid: 0,
-                        seq: 0,
-                    },
-                    false,
-                )? {
-                    moves.slot_find(
+    unsafe {
+        let moves = &mut *arg.cast::<PartMoves>();
+        if moves.err.is_some() {
+            return;
+        }
+        let pd_lower = { ptr::read_unaligned(page.byte_add(12).cast::<u16>()) } as usize;
+        let first = page.cast::<u8>().add(PAGE_HDR_SZ + CD_PAGE_DATA_SZ);
+        let end = page.cast::<u8>().add(pd_lower);
+        let mut recs: CSiftColDeltaRecs = zeroed();
+        sift_col_delta_recs_init_hdrs(&mut recs, first, end);
+        let mut rec = ptr::null();
+        let mut h = SiftColDeltaEntryHdr::default();
+        let mut seq = (depth as u64) << 32;
+        while sift_col_delta_recs_next(&mut recs, &mut rec, &mut h) {
+            let mut mv = CSiftColDeltaMove::default();
+            if { sift_col_delta_decode_move(&recs, rec, &h, &mut mv) } && {
+                sift_cd_pg_vis_inserted(moves.xc.cast(), h.xmin, h.cid)
+            } {
+                let res: Result<(), SiftError> = (|| {
+                    if moves.records == 0 {
+                        moves.start_live()?;
+                    }
+                    moves.records += 1;
+                    if moves.slot_find(
                         MoveSlot {
                             gen_id: mv.part_gen,
-                            row: ((mv.granule_id as u64) << 16) | (mv.row_ordinal as u64),
-                            tid: mv.new_tid,
-                            seq,
+                            row: LIVE_GENERATION,
+                            tid: 0,
+                            seq: 0,
                         },
-                        true,
-                    )?;
+                        false,
+                    )? {
+                        moves.slot_find(
+                            MoveSlot {
+                                gen_id: mv.part_gen,
+                                row: ((mv.granule_id as u64) << 16) | (mv.row_ordinal as u64),
+                                tid: mv.new_tid,
+                                seq,
+                            },
+                            true,
+                        )?;
+                    }
+                    Ok(())
+                })();
+                if let Err(e) = res {
+                    moves.err = Some(e);
+                    return;
                 }
-                Ok(())
-            })();
-            if let Err(e) = res {
-                moves.err = Some(e);
-                return;
             }
+            seq += 1;
         }
-        seq += 1;
     }
 }
 #[derive(Debug)]
@@ -311,24 +316,26 @@ struct SlabReader {
     err: Option<SiftError>,
 }
 unsafe extern "C" fn copy_slab_page_cb(arg: *mut c_void, blk: u32, pg: *const c_char) {
-    unsafe { sift_cd_pg_misc_hook(0, 3, ptr::null()) };
-    let s = unsafe { &mut *arg.cast::<SlabReader>() };
-    if s.err.is_some() {
-        return;
+    unsafe {
+        sift_cd_pg_misc_hook(0, 3, ptr::null());
+        let s = &mut *arg.cast::<SlabReader>();
+        if s.err.is_some() {
+            return;
+        }
+        let mut is_data = false;
+        let ok = sift_cd_pg_slab_page_check(pg, &mut is_data);
+        s.data = is_data;
+        if !is_data {
+            return;
+        }
+        if !ok {
+            let msg = CString::new(format!("Block {blk}: damaged slab page.")).unwrap_or_default();
+            s.err = Some(cd_corrupt(s.index, msg.as_ptr(), 0, false));
+            return;
+        }
+        ptr::copy_nonoverlapping(pg.cast::<u8>(), s.image.as_mut_ptr(), BLCKSZ);
+        (*s.validation).slab_reads += 1;
     }
-    let mut is_data = false;
-    let ok = unsafe { sift_cd_pg_slab_page_check(pg, &mut is_data) };
-    s.data = is_data;
-    if !is_data {
-        return;
-    }
-    if !ok {
-        let msg = CString::new(format!("Block {blk}: damaged slab page.")).unwrap_or_default();
-        s.err = Some(cd_corrupt(s.index, msg.as_ptr(), 0, false));
-        return;
-    }
-    unsafe { ptr::copy_nonoverlapping(pg.cast::<u8>(), s.image.as_mut_ptr(), BLCKSZ) };
-    unsafe { (*s.validation).slab_reads += 1 };
 }
 unsafe fn remember_tid_cb(arg: *mut c_void, tid: u64) {
     let s = unsafe { &mut *arg.cast::<SlabReader>() };
@@ -343,25 +350,27 @@ unsafe fn remember_tid_cb(arg: *mut c_void, tid: u64) {
     c.insertions += 1;
 }
 unsafe extern "C" fn visit_slab_page_cb(arg: *mut c_void, blk: u32) {
-    unsafe { sift_cd_pg_misc_hook(0, 4, ptr::null()) };
-    let s = unsafe { &mut *arg.cast::<SlabReader>() };
-    if s.err.is_some() || !s.data {
-        return;
-    }
-    let c = unsafe { &mut *s.validation };
-    if let Err(e) = unsafe {
-        sift_cd_pg_slab_visit_try(
-            s.index,
-            blk,
-            s.image.as_ptr().cast(),
-            s.spec,
-            (&raw mut c.xc).cast(),
-            remember_tid_cb,
-            arg,
-        )
-    } && s.err.is_none()
-    {
-        s.err = Some(e);
+    unsafe {
+        sift_cd_pg_misc_hook(0, 4, ptr::null());
+        let s = &mut *arg.cast::<SlabReader>();
+        if s.err.is_some() || !s.data {
+            return;
+        }
+        let c = &mut *s.validation;
+        if let Err(e) = {
+            sift_cd_pg_slab_visit_try(
+                s.index,
+                blk,
+                s.image.as_ptr().cast(),
+                s.spec,
+                (&raw mut c.xc).cast(),
+                remember_tid_cb,
+                arg,
+            )
+        } && s.err.is_none()
+        {
+            s.err = Some(e);
+        }
     }
 }
 unsafe fn collect_slab(
@@ -369,36 +378,36 @@ unsafe fn collect_slab(
     part_id: u64,
     tv: &CSiftPartTailView,
 ) -> Result<(), SiftError> {
-    let c = unsafe { &mut *reader.validation };
-    if !c.built && tv.l0_head == INVALID_BLOCK_NUMBER {
-        return Ok(());
-    }
-    let off = part_id * (size_of::<SlabHead>() as u64);
-    let prior = unsafe { *c.heads.at(off, false)?.cast::<SlabHead>() };
-    if (prior.head == tv.l0_head && prior.generation == tv.tail_gen)
-        || (prior.head == 0 && tv.l0_head == INVALID_BLOCK_NUMBER)
-    {
-        return Ok(());
-    }
-    if prior.head != 0 {
-        c.changes += 1;
-    } else {
-        c.distinct += 1;
-    }
-    let dst = c.heads.at(off, true)?.cast::<SlabHead>();
     unsafe {
+        let c = &mut *reader.validation;
+        if !c.built && tv.l0_head == INVALID_BLOCK_NUMBER {
+            return Ok(());
+        }
+        let off = part_id * (size_of::<SlabHead>() as u64);
+        let prior = *c.heads.at(off, false)?.cast::<SlabHead>();
+        if (prior.head == tv.l0_head && prior.generation == tv.tail_gen)
+            || (prior.head == 0 && tv.l0_head == INVALID_BLOCK_NUMBER)
+        {
+            return Ok(());
+        }
+        if prior.head != 0 {
+            c.changes += 1;
+        } else {
+            c.distinct += 1;
+        }
+        let dst = c.heads.at(off, true)?.cast::<SlabHead>();
+
         *dst = SlabHead {
             generation: tv.tail_gen,
             head: tv.l0_head,
             _pad: 0,
         };
-    }
-    if tv.l0_head == INVALID_BLOCK_NUMBER {
-        return Ok(());
-    }
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_cd_pg_l0_scan_try(
+
+        if tv.l0_head == INVALID_BLOCK_NUMBER {
+            return Ok(());
+        }
+        let mut eb = SiftErrBuf::default();
+        let st = sift_cd_pg_l0_scan_try(
             reader.index,
             part_id as u32,
             tv.l0_head,
@@ -406,13 +415,13 @@ unsafe fn collect_slab(
             visit_slab_page_cb,
             core::ptr::from_mut(reader).cast(),
             &mut eb,
-        )
-    };
-    if let Some(e) = reader.err.take() {
-        return Err(e);
+        );
+        if let Some(e) = reader.err.take() {
+            return Err(e);
+        }
+        sift_pg_base::pg::error::check_status(st, &eb)?;
+        Ok(())
     }
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(())
 }
 unsafe fn collect_part(
     index: *mut HostRel,
@@ -423,126 +432,124 @@ unsafe fn collect_part(
     max_heap_tuples: u64,
     version: u64,
 ) -> Result<(), SiftError> {
-    let mut bound = unsafe { (*moves.parts).nparts }.max(0) as u64;
-    let why = unsafe {
-        sift_cd_pg_walk_reverse_try(
+    unsafe {
+        let mut bound = { (*moves.parts).nparts }.max(0) as u64;
+        let why = sift_cd_pg_walk_reverse_try(
             index,
             entry.part_id as u32,
             version,
             anchor,
             count_part_moves_cb,
             (&raw mut bound).cast(),
-        )?
-    };
-    if !why.is_null() {
-        return Err(cd_corrupt(index, why, entry.part_id, true));
-    }
-    moves.capacity = (bound.saturating_mul(2)).max(1).next_power_of_two();
-    let bytes = (moves.capacity as usize).saturating_mul(size_of::<MoveSlot>());
-    moves.pages = RemapPages::new(bytes.min(REMAP_RESIDENT_BYTES));
-    let res2 = unsafe {
-        sift_cd_pg_walk_reverse_try(
+        )?;
+        if !why.is_null() {
+            return Err(cd_corrupt(index, why, entry.part_id, true));
+        }
+        moves.capacity = (bound.saturating_mul(2)).max(1).next_power_of_two();
+        let bytes = (moves.capacity as usize).saturating_mul(size_of::<MoveSlot>());
+        moves.pages = RemapPages::new(bytes.min(REMAP_RESIDENT_BYTES));
+        let res2 = sift_cd_pg_walk_reverse_try(
             index,
             entry.part_id as u32,
             version,
             anchor,
             part_moves_page_cb,
             core::ptr::from_mut(moves).cast(),
-        )
-    };
-    if let Some(e) = moves.err.take() {
-        return Err(e);
-    }
-    let why = res2?;
-    if !why.is_null() {
-        return Err(cd_corrupt(index, why, entry.part_id, true));
-    }
-    let slots_per_blk = (BLCKSZ / size_of::<MoveSlot>()) as u64;
-    if moves.records == 0 {
-        return Ok(());
-    }
-    for i in 0..moves.capacity {
-        if i % slots_per_blk == 0 {
-            check_interrupts()?;
+        );
+        if let Some(e) = moves.err.take() {
+            return Err(e);
         }
-        let off = i * (size_of::<MoveSlot>() as u64);
-        let slot = unsafe { *moves.pages.at(off, false)?.cast::<MoveSlot>() };
-        if slot.gen_id == 0 || slot.row == LIVE_GENERATION {
-            continue;
+        let why = res2?;
+        if !why.is_null() {
+            return Err(cd_corrupt(index, why, entry.part_id, true));
         }
-        let item_off = slot.tid & 0xFFFF;
-        if item_off == 0 || item_off > max_heap_tuples {
-            return Err(cd_corrupt(
-                index,
-                c"a column delta remaps a row to an invalid heap offset".as_ptr(),
-                0,
-                false,
-            ));
+        let slots_per_blk = (BLCKSZ / size_of::<MoveSlot>()) as u64;
+        if moves.records == 0 {
+            return Ok(());
         }
-        let live_pos = moves.slot_pos(slot.gen_id, LIVE_GENERATION)?;
-        let p = unsafe { (*moves.pages.at(live_pos, false)?.cast::<MoveSlot>()).tid } as usize;
-        let part_desc = unsafe { (*moves.parts).parts.add(p) };
-        let mut deleted = false;
-        let _deb = SiftErrBuf::default();
-        unsafe {
-            sift_cd_pg_move_deleted_try(
-                index,
-                entry.part_id as u32,
-                part_desc,
-                (slot.row >> 16) as u32,
-                (slot.row & 0xFFFF) as u16,
-                moves.xc.cast(),
-                &mut deleted,
-            )
-        }?;
-        if !deleted {
-            tid_bit(tids, slot.tid, max_heap_tuples, true)?;
+        for i in 0..moves.capacity {
+            if i % slots_per_blk == 0 {
+                check_interrupts()?;
+            }
+            let off = i * (size_of::<MoveSlot>() as u64);
+            let slot = *moves.pages.at(off, false)?.cast::<MoveSlot>();
+            if slot.gen_id == 0 || slot.row == LIVE_GENERATION {
+                continue;
+            }
+            let item_off = slot.tid & 0xFFFF;
+            if item_off == 0 || item_off > max_heap_tuples {
+                return Err(cd_corrupt(
+                    index,
+                    c"a column delta remaps a row to an invalid heap offset".as_ptr(),
+                    0,
+                    false,
+                ));
+            }
+            let live_pos = moves.slot_pos(slot.gen_id, LIVE_GENERATION)?;
+            let p = { (*moves.pages.at(live_pos, false)?.cast::<MoveSlot>()).tid } as usize;
+            let part_desc = (*moves.parts).parts.add(p);
+            let mut deleted = false;
+            let _deb = SiftErrBuf::default();
+            {
+                sift_cd_pg_move_deleted_try(
+                    index,
+                    entry.part_id as u32,
+                    part_desc,
+                    (slot.row >> 16) as u32,
+                    (slot.row & 0xFFFF) as u16,
+                    moves.xc.cast(),
+                    &mut deleted,
+                )
+            }?;
+            if !deleted {
+                tid_bit(tids, slot.tid, max_heap_tuples, true)?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 unsafe fn build_membership(
     c: &mut SiftCdiValidation,
     index: *mut HostRel,
     view: &CPlanSnapshotPrefix,
 ) -> Result<(), SiftError> {
-    unsafe { sift_cd_pg_misc_hook(0, 5, ptr::null()) };
-    let _g = unsafe { McxtRestoreGuard::switch_to(c.cx) };
-    let spec = unsafe { sift_cd_pg_store_spec_try(index)? };
-    let mut reader = SlabReader {
-        validation: c as *mut SiftCdiValidation,
-        index,
-        spec,
-        image: [0u8; BLCKSZ],
-        data: false,
-        err: None,
-    };
-    c.tids.close();
-    c.tids = RemapPages::new(0);
-    let mut chains = 0i32;
-    let mut spilled = 0i32;
-    let mut records = 0u64;
-    for i in 0..view.npartitions.max(0) as usize {
-        check_interrupts()?;
-        let (entry, parts) = unsafe { (&*view.partitions.add(i), view.partlists.add(i)) };
-        let mut tv: CSiftPartTailView = unsafe { zeroed() };
-        unsafe {
-            sift_cd_pg_part_tail_read_captured_try(index, entry, view.manifest_version, &mut tv)?
-        };
-        unsafe { collect_slab(&mut reader, entry.part_id, &tv)? };
-        if unsafe { (*parts).nparts } == 0 || !tv.has_col_delta {
-            continue;
-        }
-        let anchor = cd_anchor_of(&tv);
-        let mut moves = PartMoves {
-            pages: RemapPages::new(0),
-            capacity: 0,
-            xc: &raw mut c.xc,
-            parts,
-            records: 0,
+    unsafe {
+        sift_cd_pg_misc_hook(0, 5, ptr::null());
+        let _g = McxtRestoreGuard::switch_to(c.cx);
+        let spec = sift_cd_pg_store_spec_try(index)?;
+        let mut reader = SlabReader {
+            validation: c as *mut SiftCdiValidation,
+            index,
+            spec,
+            image: [0u8; BLCKSZ],
+            data: false,
             err: None,
         };
-        unsafe {
+        c.tids.close();
+        c.tids = RemapPages::new(0);
+        let mut chains = 0i32;
+        let mut spilled = 0i32;
+        let mut records = 0u64;
+        for i in 0..view.npartitions.max(0) as usize {
+            check_interrupts()?;
+            let (entry, parts) = (&*view.partitions.add(i), view.partlists.add(i));
+            let mut tv: CSiftPartTailView = zeroed();
+
+            sift_cd_pg_part_tail_read_captured_try(index, entry, view.manifest_version, &mut tv)?;
+            collect_slab(&mut reader, entry.part_id, &tv)?;
+            if { (*parts).nparts } == 0 || !tv.has_col_delta {
+                continue;
+            }
+            let anchor = cd_anchor_of(&tv);
+            let mut moves = PartMoves {
+                pages: RemapPages::new(0),
+                capacity: 0,
+                xc: &raw mut c.xc,
+                parts,
+                records: 0,
+                err: None,
+            };
+
             collect_part(
                 index,
                 entry,
@@ -552,28 +559,29 @@ unsafe fn build_membership(
                 c.max_heap_tuples,
                 view.manifest_version,
             )?;
+
+            chains += 1;
+            if moves.pages.file >= 0 {
+                spilled += 1;
+            }
+            records += moves.records;
+            c.note_peak();
+            moves.pages.close();
         }
-        chains += 1;
-        if moves.pages.file >= 0 {
-            spilled += 1;
-        }
-        records += moves.records;
         c.note_peak();
-        moves.pages.close();
-    }
-    c.note_peak();
-    c.version = view.manifest_version;
-    c.built = true;
-    if chains > 0 {
-        let msg = CString::new(format!(
+        c.version = view.manifest_version;
+        c.built = true;
+        if chains > 0 {
+            let msg = CString::new(format!(
             "sift validation remaps: chains={chains} scans={} records={records} peak_bytes={} spilled_chains={spilled}",
             2 * chains,
             c.peak
         ))
         .unwrap_or_default();
-        unsafe { sift_cd_pg_misc_hook(2, 0, msg.as_ptr()) };
+            sift_cd_pg_misc_hook(2, 0, msg.as_ptr());
+        }
+        Ok(())
     }
-    Ok(())
 }
 unsafe fn locate_member_cb(
     view_raw: *const c_void,
@@ -582,30 +590,31 @@ unsafe fn locate_member_cb(
     _loc: *mut CSiftF2Loc,
     arg: *mut c_void,
 ) -> bool {
-    let (rel, c, view) = unsafe {
-        (
+    unsafe {
+        let (rel, c, view) = (
             *read_raw.cast::<*mut c_void>(),
             &mut *arg.cast::<SiftCdiValidation>(),
             &*view_raw.cast::<CPlanSnapshotPrefix>(),
-        )
-    };
-    unsafe { sift_cd_pg_misc_hook(1, 2, ptr::null()) };
-    run_pg_out(rel.cast(), false, || unsafe {
-        if !c.built || c.version != view.manifest_version {
-            build_membership(c, rel.cast(), view)?;
-        }
-        let _g = McxtRestoreGuard::switch_to(c.cx);
-        c.probes += 1;
-        let mut found = c.insertions > 0 && tid_bit(&mut c.slabs, tid, c.max_heap_tuples, false)?;
-        if !found {
-            c.misses += 1;
-            if !c.tids.page.is_null() {
-                c.remaps += 1;
-                found = tid_bit(&mut c.tids, tid, c.max_heap_tuples, false)?;
+        );
+        sift_cd_pg_misc_hook(1, 2, ptr::null());
+        run_pg_out(rel.cast(), false, || {
+            if !c.built || c.version != view.manifest_version {
+                build_membership(c, rel.cast(), view)?;
             }
-        }
-        Ok(found)
-    })
+            let _g = McxtRestoreGuard::switch_to(c.cx);
+            c.probes += 1;
+            let mut found =
+                c.insertions > 0 && tid_bit(&mut c.slabs, tid, c.max_heap_tuples, false)?;
+            if !found {
+                c.misses += 1;
+                if !c.tids.page.is_null() {
+                    c.remaps += 1;
+                    found = tid_bit(&mut c.tids, tid, c.max_heap_tuples, false)?;
+                }
+            }
+            Ok(found)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cdi_validation_begin(
     snapshot: *mut sift_abi::HostSnap,
@@ -613,14 +622,11 @@ pub unsafe extern "C" fn sift_cdi_validation_begin(
     run_pg_out(ptr::null_mut(), ptr::null_mut(), || unsafe {
         let cur = sift_cd_pg_mcxt_op(0, ptr::null_mut());
         let mut cx = ptr::null_mut();
-        let mut ceb = SiftErrBuf::default();
-        let st = sift_host_pg_mcxt_create_small(
+        sift_pg_base::host_result!(sift_host_pg_mcxt_create_small(
             cur,
             c"sift validation remaps".as_ptr(),
-            &mut cx,
-            &mut ceb,
-        );
-        sift_pg_base::pg::error::check_status(st, &ceb)?;
+            &mut cx
+        ))?;
         let mut visit = ptr::null_mut();
         let mut veb = SiftErrBuf::default();
         let vst = sift_r3_host_alloc_exact_cx(cx, c"sift f2 visit".as_ptr(), &mut visit, &mut veb);
@@ -657,14 +663,15 @@ pub unsafe extern "C" fn sift_cdi_validation_begin(
     })
 }
 pub unsafe extern "C" fn sift_cdi_validation_end(c: *mut SiftCdiValidation) {
-    if c.is_null() {
-        return;
-    }
-    let mut val = unsafe { Box::from_raw(c) };
-    let membership =
-        val.slabs.resident_bytes() + val.heads.resident_bytes() + 2 * size_of::<RemapPages>();
-    val.note_peak();
-    let msg = CString::new(format!(
+    unsafe {
+        if c.is_null() {
+            return;
+        }
+        let mut val = Box::from_raw(c);
+        let membership =
+            val.slabs.resident_bytes() + val.heads.resident_bytes() + 2 * size_of::<RemapPages>();
+        val.note_peak();
+        let msg = CString::new(format!(
         "sift validation slabs: heads={} changed={} pages={} tids={} probes={} misses={} remaps={} reads={} writes={} prefix={} peak={} accesses={} participant={} membership={} decoder={}",
         val.distinct,
         val.changes,
@@ -683,13 +690,14 @@ pub unsafe extern "C" fn sift_cdi_validation_end(c: *mut SiftCdiValidation) {
         size_of::<SlabReader>()
     ))
     .unwrap_or_default();
-    unsafe { sift_cd_pg_misc_hook(2, 0, msg.as_ptr()) };
-    val.slabs.close();
-    val.heads.close();
-    val.tids.close();
-    let cx = val.cx;
-    drop(val);
-    unsafe { pg_mcxt_delete(cx) };
+        sift_cd_pg_misc_hook(2, 0, msg.as_ptr());
+        val.slabs.close();
+        val.heads.close();
+        val.tids.close();
+        let cx = val.cx;
+        drop(val);
+        pg_mcxt_delete(cx);
+    }
 }
 pub unsafe extern "C" fn sift_cdi_validation_holds(
     index: *mut HostRel,

@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_dir_layout(
     sift_pg_base::guard::call_host(|__eb| {
         let err: *mut sift_abi::SiftErrBuf = __eb;
         unsafe {
-            let _f = || {
+            crate::guard::run_ffi(err, || {
                 let n = ng as usize;
                 let (gs, ing) = (
                     opt_slice(grans, n),
@@ -421,8 +421,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_dir_layout(
                 *unfrozen_out = lay.unfrozen;
                 *all_concat_out = lay.all_concat;
                 Ok(())
-            };
-            crate::guard::run_ffi(err, _f)
+            })
         }
     })
 }

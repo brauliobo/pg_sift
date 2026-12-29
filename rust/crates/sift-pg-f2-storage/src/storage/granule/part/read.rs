@@ -61,7 +61,6 @@ fn str_chunks(
         let sec = sift_r3_del_part_section(part, SEC_DICTS);
         let nchunks = (e.nchunks & 0x0FFF) as u32;
         let (mut pos, mut total, mut used) = (0u64, 0u32, 0usize);
-        let mut eb = SiftErrBuf::default();
         for _ in 0..nchunks {
             if e.len - pos < 8 {
                 return Err(corrupt_err(
@@ -69,16 +68,14 @@ fn str_chunks(
                 ));
             }
             let mut head = [0u32; 2];
-            let st = sift_r3_del_part_read_sec_bytes_try(
+            sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(
                 rel,
                 part,
                 sec,
                 e.off + pos,
                 8,
-                head.as_mut_ptr().cast(),
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+                head.as_mut_ptr().cast()
+            ))?;
             pos += 8;
             let blen = head[0];
             let nstr = head[1];
@@ -88,19 +85,21 @@ fn str_chunks(
                 ));
             }
             let mut blob = vec![0u8; (blen as usize).max(1)];
-            let st2 = sift_r3_del_part_read_sec_bytes_try(
+            sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(
                 rel,
                 part,
                 sec,
                 e.off + pos,
                 blen as u64,
-                blob.as_mut_ptr().cast(),
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(st2, &eb)?;
+                blob.as_mut_ptr().cast()
+            ))?;
             let mut len = 0usize;
-            let st3 = sift_r3_gp_cc_strs_bytes_try(blob.as_ptr(), blen, nstr, &mut len, &mut eb);
-            sift_pg_base::pg::error::check_status(st3, &eb)?;
+            sift_pg_base::host_result!(sift_r3_gp_cc_strs_bytes_try(
+                blob.as_ptr(),
+                blen,
+                nstr,
+                &mut len
+            ))?;
             if len > capacity - used {
                 return Err(corrupt_err(
                     "A dictionary of the part exceeds the maximum allocation size.".to_string(),
@@ -108,16 +107,14 @@ fn str_chunks(
             }
             if !d.is_null() {
                 let dr = &mut *d;
-                let st4 = sift_r3_gp_cc_decode_strs_into_try(
+                sift_pg_base::host_result!(sift_r3_gp_cc_decode_strs_into_try(
                     blob.as_ptr(),
                     blen,
                     nstr,
                     dr.off.add(total as usize),
                     dr.bytes.add(used),
-                    len + 1,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st4, &eb)?;
+                    len + 1
+                ))?;
                 for j in 0..=nstr as usize {
                     *dr.off.add(total as usize + j) += used as u32;
                 }
@@ -245,17 +242,14 @@ pub(crate) fn part_dicts_impl(
             ));
         }
         let mut hdr = [0u32; 2];
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_del_part_read_sec_bytes_try(
+        sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(
             rel,
             part,
             sec,
             0,
             8,
-            hdr.as_mut_ptr().cast(),
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            hdr.as_mut_ptr().cast()
+        ))?;
         let ncols = part_ncols(part) as u32;
         let len = (hdr[0] as u64) * (core::mem::size_of::<CDictsEntry>() as u64);
         if hdr[0] > ncols || len > slen - 8 {
@@ -274,8 +268,14 @@ pub(crate) fn part_dicts_impl(
             false,
         )?
         .cast::<CPartDict>();
-        let st2 = sift_r3_del_part_read_sec_bytes_try(rel, part, sec, 8, len, dir.cast(), &mut eb);
-        sift_pg_base::pg::error::check_status(st2, &eb)?;
+        sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(
+            rel,
+            part,
+            sec,
+            8,
+            len,
+            dir.cast()
+        ))?;
         for i in 0..hdr[0] as usize {
             let e = &*dir.add(i);
             if (e.col as u32) >= ncols || e.off < 8 + len || e.off > slen || e.len > slen - e.off {

@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_rs_xform_parse_root(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let bytes = opt_slice(raw.cast_const(), len as usize);
             let (rc, ver) = match parse_root_bytes_layout(bytes) {
                 Ok(l) => {
@@ -113,8 +113,7 @@ pub(crate) unsafe fn sift_rs_xform_parse_root(
             rc_out.write(rc);
             ver_out.write(ver);
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 #[repr(C)]
@@ -138,7 +137,7 @@ pub(crate) unsafe fn sift_rs_compact_par_share(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let n = nin.max(0) as usize;
             let counts = opt_slice(granule_counts, n);
             let slices = compact_par_share_slices(counts, total, s, nshares);
@@ -154,7 +153,6 @@ pub(crate) unsafe fn sift_rs_compact_par_share(
             }
             n_out.write(slices.len() as i32);
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }

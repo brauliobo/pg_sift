@@ -48,13 +48,13 @@ fn read_sec(
     len: &mut u64,
 ) -> Result<*mut c_void, SiftError> {
     let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let rc = unsafe {
-        crate::f2::storage::part::base::read::sift_r3_part_read_section(
-            rel, p, tag, len, &mut out, &mut eb,
+    unsafe {
+        sift_pg_base::host_result!(
+            crate::f2::storage::part::base::read::sift_r3_part_read_section(
+                rel, p, tag, len, &mut out
+            )
         )
-    };
-    sift_pg_base::pg::error::check_status(rc, &eb)?;
+    }?;
     Ok(out)
 }
 fn join_section(
@@ -158,32 +158,35 @@ fn join_tid_hash(
 ) -> Result<*mut c_char, SiftError> {
     unsafe {
         let mut b = <CTidHashBuild as FromZeros>::new_zeroed();
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, len, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_pg_base::host_result!(sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, len))?;
         for (i, &p) in sift_pg_base::guard::opt_slice(src, n as usize)
             .iter()
             .enumerate()
         {
             let mut pdir = ptr::null_mut();
-            sift_r3_gpw_part_granule_dir_try(rel, p, &mut pdir)?;
+            sift_pg_base::host_result!(
+                crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
+                    rel, p, &mut pdir
+                )
+            )?;
             let png = part_ngranules(p);
             for g in 0..png {
                 let mut tids = ptr::null_mut();
-                let rc = crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
-                    rel, p, pdir, g, &mut tids, &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_pg_base::host_result!(
+                    crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
+                        rel, p, pdir, g, &mut tids
+                    )
+                )?;
                 let nr = gd_nrows(dir.add((*first.add(i) + g) as usize));
-                let rc = sift_r3_gpw_tid_hash_add_try(&mut b, tids, nr, &mut eb);
+                let res =
+                    sift_pg_base::host_result!(sift_r3_gpw_tid_hash_add_try(&mut b, tids, nr));
                 scope_free(tids);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                res?;
             }
             scope_free(pdir);
         }
         let mut out = ptr::null_mut();
-        let rc = sift_r3_gpw_tid_hash_end_try(&mut b, dir, ng, &mut out, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_pg_base::host_result!(sift_r3_gpw_tid_hash_end_try(&mut b, dir, ng, &mut out))?;
         Ok(out)
     }
 }
@@ -276,7 +279,7 @@ pub unsafe extern "C" fn sift_r3_join_fill(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let f = &mut *arg.cast::<JoinFill>();
             if off < (*f.dir.add(f.at as usize)).data_off {
                 if !f.rec.is_null() {
@@ -314,10 +317,11 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                         while *f.first.add(f.part_idx as usize + 1) <= f.at {
                             f.part_idx += 1;
                         }
-                        sift_r3_gpw_part_read_granule_try(
+                        crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_cols(
                             f.rel,
                             *f.src.add(f.part_idx as usize),
                             f.at - *f.first.add(f.part_idx as usize),
+                            core::ptr::null(),
                             &mut gd,
                             &mut f.rec,
                         )?;
@@ -341,7 +345,6 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                 n -= take;
             }
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }

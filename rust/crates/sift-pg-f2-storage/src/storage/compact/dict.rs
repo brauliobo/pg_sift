@@ -253,16 +253,13 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                     opened_k
                 } else {
                     let mut p = ptr::null_mut();
-                    let mut eb = SiftErrBuf::default();
-                    let st = sift_f2d_compact_open_input_try(
+                    sift_pg_base::host_result!(sift_f2d_compact_open_input_try(
                         rel,
                         (*at.add(k)).cast(),
                         part_id,
                         &mut icx,
-                        &mut p,
-                        &mut eb,
-                    );
-                    sift_pg_base::pg::error::check_status(st, &eb)?;
+                        &mut p
+                    ))?;
                     p
                 };
                 let mut held = 0usize;

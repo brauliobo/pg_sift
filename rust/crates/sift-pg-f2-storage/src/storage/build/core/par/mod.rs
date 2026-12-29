@@ -174,10 +174,7 @@ pub unsafe fn sift_r3_par_end(ldr: *mut CParLeader) {
 pub fn sift_r3_par_cv_cancel_sleep() {
     cancel_condition_wait();
 }
-#[inline]
-pub unsafe fn sift_r3_par_fuse_size(fz: *const c_void) -> usize {
-    unsafe { sift_f2_scope_fuse_size(fz) }
-}
+pub use crate::host::sift_f2_scope_fuse_size as sift_r3_par_fuse_size;
 #[inline]
 pub unsafe fn sift_r3_par_worker_end(w: *mut CParWorker) {
     unsafe { sift_par_worker_end(w.cast()) };
@@ -203,10 +200,6 @@ pub use crate::f2::storage::build::core::pg::par_val::{
 #[inline]
 fn cancel_condition_wait() {
     let _ = unsafe { crate::pg::externs::ConditionVariableCancelSleep() };
-}
-#[inline]
-unsafe fn sift_f2_scope_fuse_size(fz: *const c_void) -> usize {
-    unsafe { crate::host::sift_f2_scope_fuse_size(fz.cast()) }
 }
 fn add_counts(sh: &mut CF2BuildShared, reltuples: f64, indexed: u64, parts_written: c_int) {
     unsafe {
@@ -277,7 +270,7 @@ unsafe fn leader_publish_codecs(
         sift_r3_f2_build_stage_set_shared_codecs(leader, sc.cast());
         let fz = sift_r3_f2_build_fuse_decide(leader, sc.cast(), npart)?;
         if !fz.is_null() {
-            let fsz = sift_r3_par_fuse_size(fz);
+            let fsz = sift_r3_par_fuse_size(fz.cast());
             let fdp = sift_r3_bs_dsa_alloc_try(dsa, fsz)?;
             sh.fuse_dp = fdp;
             sift_r3_par_fuse_share_try(

@@ -194,40 +194,41 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
     rel: *mut HostRel,
     root_part: *const CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit(19);
-    if root_part.is_null() {
-        return Ok(());
-    }
-    if unsafe { sift_f2d_part_section(root_part, SEC_TRANSFORM_EVENT) }.is_null() {
-        return Ok(());
-    }
-    let (raw, len) = read_sec_raw_try(rel, root_part, SEC_TRANSFORM_EVENT)?;
-    if raw.is_null() {
-        return Ok(());
-    }
-    let mut rv: CSiftTransformRootView = unsafe { zeroed() };
-    if !unsafe { parse_raw_or_free(raw.cast(), len, &mut rv)? } {
-        return Ok(());
-    }
-    let dir = unsafe { opt_slice(rv.dir, rv.dir_hdr.ndir as usize) };
-    let res = (|| -> Result<(), SiftError> {
-        for de in dir {
-            let mut ieb = SiftErrBuf::default();
-            let st = unsafe { sift_host_check_interrupts(&mut ieb) };
-            sift_pg_base::pg::error::check_status(st, &ieb)?;
-            let mut ev: CSiftTransformEventView = unsafe { zeroed() };
-            let mut ok = false;
-            let st =
-                unsafe { sift_rs_xform_read_event_full(rel, de, true, &mut ev, &mut ok, &mut ieb) };
-            sift_pg_base::pg::error::check_status(st, &ieb)?;
-            if ok {
-                unsafe { sift_transform_event_free(&mut ev) };
-            }
+    unsafe {
+        crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit(19);
+        if root_part.is_null() {
+            return Ok(());
         }
-        Ok(())
-    })();
-    unsafe { sift_transform_root_free(&mut rv) };
-    res
+        if { sift_f2d_part_section(root_part, SEC_TRANSFORM_EVENT) }.is_null() {
+            return Ok(());
+        }
+        let (raw, len) = read_sec_raw_try(rel, root_part, SEC_TRANSFORM_EVENT)?;
+        if raw.is_null() {
+            return Ok(());
+        }
+        let mut rv: CSiftTransformRootView = zeroed();
+        if !{ parse_raw_or_free(raw.cast(), len, &mut rv)? } {
+            return Ok(());
+        }
+        let dir = opt_slice(rv.dir, rv.dir_hdr.ndir as usize);
+        let res = (|| -> Result<(), SiftError> {
+            for de in dir {
+                let mut ieb = SiftErrBuf::default();
+                let st = sift_host_check_interrupts(&mut ieb);
+                sift_pg_base::pg::error::check_status(st, &ieb)?;
+                let mut ev: CSiftTransformEventView = zeroed();
+                let mut ok = false;
+                let st = sift_rs_xform_read_event_full(rel, de, true, &mut ev, &mut ok, &mut ieb);
+                sift_pg_base::pg::error::check_status(st, &ieb)?;
+                if ok {
+                    sift_transform_event_free(&mut ev);
+                }
+            }
+            Ok(())
+        })();
+        sift_transform_root_free(&mut rv);
+        res
+    }
 }
 pub(crate) unsafe fn sift_rs_xform_prune_full(
     rel: *mut HostRel,

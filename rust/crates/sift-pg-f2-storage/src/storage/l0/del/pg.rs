@@ -62,21 +62,18 @@ unsafe fn pd_put(
             i32::from(pd_hdr(page).nrecs)
         };
         let mut held: c_int = 0;
-        let take = {
-            sift_pd_encode(
-                recs,
-                n,
-                (SIFT_PEND_DEL_CAP as c_int) - have,
-                count,
-                enc,
-                &mut held,
-            )
-        };
+        let take = sift_pd_encode(
+            recs,
+            n,
+            (SIFT_PEND_DEL_CAP as c_int) - have,
+            count,
+            enc,
+            &mut held,
+        );
         rec.take = take as u16;
         rec.held = held as u16;
-        {
-            sift_pd_range_meta(recs, rec)
-        };
+
+        sift_pd_range_meta(recs, rec);
         take
     }
 }
@@ -153,9 +150,8 @@ unsafe fn pd_tail_of(
         }
         let (buf, pg) = lock_pd_page_buf(rel, blk, part_id, BUFFER_LOCK_SHARE)?;
         let next = unsafe { pd_hdr(pg).next_or_prev_blk };
-        {
-            unlock_release_buf(buf)
-        };
+
+        unlock_release_buf(buf);
         *pages += 1;
         if next == INVALID_BLOCK_NUMBER {
             return Ok(blk);
@@ -176,9 +172,8 @@ unsafe fn pd_append_target(
             *pages = pd_chain_pages(flags);
             return Ok((buf, pg));
         }
-        {
-            unlock_release_buf(buf)
-        };
+
+        unlock_release_buf(buf);
         let tail = pd_tail_of(rel, part_id, head, pages)?;
         lock_pd_page_buf(rel, tail, part_id, BUFFER_LOCK_EXCLUSIVE)
     }
@@ -208,37 +203,31 @@ pub(crate) unsafe fn pend_del_can_place_inner(
         let mut pages: c_int = 0;
         let (buf, pg) = pd_append_target(rel, (*e).part_id() as u32, pd_head, &mut pages)?;
         if { pd_room(pg, recs, n, 0) } != n {
-            {
-                unlock_release_buf(buf)
-            };
+            unlock_release_buf(buf);
             return Ok(false);
         }
         let (_, buf_blk) = buf_page_and_blk(buf);
         if buf_blk == pd_head {
             let mut ready = false;
-            let res = {
-                sift_r3_pend_del_chain_ready_at(
-                    rel,
-                    e,
-                    tv,
-                    pg,
-                    SIFT_PEND_DEL_FOLD_PAGES,
-                    0,
-                    false,
-                    false,
-                    ptr::null_mut(),
-                    &mut ready,
-                )
-            };
-            {
-                unlock_release_buf(buf)
-            };
+            let res = sift_r3_pend_del_chain_ready_at(
+                rel,
+                e,
+                tv,
+                pg,
+                SIFT_PEND_DEL_FOLD_PAGES,
+                0,
+                false,
+                false,
+                ptr::null_mut(),
+                &mut ready,
+            );
+
+            unlock_release_buf(buf);
             res?;
             return Ok(!ready);
         }
-        {
-            unlock_release_buf(buf)
-        };
+
+        unlock_release_buf(buf);
         let mut ready = false;
         {
             sift_r3_pend_del_chain_ready_at(
@@ -274,37 +263,29 @@ pub(crate) unsafe fn pend_del_try_lock_inner(
         let (buf, pg) =
             lock_pd_page_buf(rel, pd_head, (*e).part_id() as u32, BUFFER_LOCK_EXCLUSIVE)?;
         if ({ pd_hdr(pg).flags } & SIFT_PEND_DEL_REV) == 0 {
-            {
-                unlock_release_buf(buf)
-            };
+            unlock_release_buf(buf);
             *legacy_forward = true;
             return Ok(INVALID_BUFFER);
         }
         if { pd_room(pg, recs, n, 0) } != n {
-            {
-                unlock_release_buf(buf)
-            };
+            unlock_release_buf(buf);
             return Ok(INVALID_BUFFER);
         }
         let mut ready = false;
-        let res = {
-            sift_r3_pend_del_chain_ready_at(
-                rel,
-                e,
-                tv,
-                pg,
-                SIFT_PEND_DEL_FOLD_PAGES,
-                0,
-                false,
-                false,
-                ptr::null_mut(),
-                &mut ready,
-            )
-        };
+        let res = sift_r3_pend_del_chain_ready_at(
+            rel,
+            e,
+            tv,
+            pg,
+            SIFT_PEND_DEL_FOLD_PAGES,
+            0,
+            false,
+            false,
+            ptr::null_mut(),
+            &mut ready,
+        );
         if res.is_err() || ready {
-            {
-                unlock_release_buf(buf)
-            };
+            unlock_release_buf(buf);
             res?;
             return Ok(INVALID_BUFFER);
         }
@@ -400,9 +381,8 @@ pub(crate) unsafe fn pend_del_place_inner(
         r.result_code = buf;
         r.page = (&raw const rec).cast_mut().cast();
         r.records = enc.as_ptr().cast_mut().cast();
-        {
-            r.pending_result()?
-        };
+
+        r.pending_result()?;
         Ok(r.source.cast())
     }
 }
@@ -431,21 +411,17 @@ pub(super) unsafe fn write_new_pages_inner(
                 let out = pool.as_mut_ptr().add(nb * SIFT_PEND_DEL_CAP);
                 let mut held: c_int = 0;
                 let cur_recs = recs.add(done as usize);
-                let take = {
-                    sift_pd_encode(
-                        cur_recs,
-                        n - done,
-                        SIFT_PEND_DEL_CAP as c_int,
-                        0,
-                        out,
-                        &mut held,
-                    )
-                };
+                let take = sift_pd_encode(
+                    cur_recs,
+                    n - done,
+                    SIFT_PEND_DEL_CAP as c_int,
+                    0,
+                    out,
+                    &mut held,
+                );
                 let count = if count_pages {
-                    {
-                        *pages += 1;
-                        *pages
-                    }
+                    *pages += 1;
+                    *pages
                 } else {
                     1
                 };
@@ -461,18 +437,16 @@ pub(super) unsafe fn write_new_pages_inner(
                     min_xid: 0,
                     max_xid: 0,
                 };
-                {
-                    sift_pd_range_meta(cur_recs, &mut batch[nb])
-                };
+
+                sift_pd_range_meta(cur_recs, &mut batch[nb]);
                 enc_ptrs[nb] = out;
                 *head = meta[nb].blk;
                 done += take;
                 nb += 1;
             }
             let mut r = sift_pg_base::req!(WriteDeletes; mode: nb as i32, relation: rel.cast(), snapshot: (meta.as_ptr().cast_mut()).cast(), page: (batch.as_mut_ptr()).cast(), records: (enc_ptrs.as_ptr().cast_mut()).cast());
-            {
-                r.pending_result()?
-            };
+
+            r.pending_result()?;
         }
         Ok(())
     }
@@ -494,52 +468,47 @@ pub(super) unsafe fn write_chain_pages_inner(
 ) -> Result<u32, SiftError> {
     unsafe {
         let mut guard: CSiftUncommittedGuard = core::mem::zeroed();
-        {
-            sift_uncommitted_guard_init(&mut guard, rel)
-        };
+
+        sift_uncommitted_guard_init(&mut guard, rel);
         let mut committed = false;
         let mut cur = head;
         let res = (|| -> Result<(), SiftError> {
-            {
-                write_new_pages_inner(
-                    rel,
-                    part_id as u32,
-                    &mut cur,
-                    pages,
-                    count_pages,
-                    flags,
-                    recs,
-                    n,
-                    (&raw mut guard).cast(),
-                )?;
-            }
+            write_new_pages_inner(
+                rel,
+                part_id as u32,
+                &mut cur,
+                pages,
+                count_pages,
+                flags,
+                recs,
+                n,
+                (&raw mut guard).cast(),
+            )?;
+
             if commit {
                 let mut st = CChainStamp::default();
                 if cur != INVALID_BLOCK_NUMBER {
                     { sift_r3_pend_del_stamp(rel, part_id, cur, SIFT_PD_CHAIN_ALL, &mut st) }?;
                 }
-                let mut edit = CSiftManifestEdit::default();
-                edit.part_id = part_id;
-                edit.key_lo = key_lo;
-                edit.set_pend_del = true;
-                edit.new_pend_del_blk = cur;
-                edit.new_pend_del_pages = st.pages;
-                edit.new_pend_del_recs = st.count;
-                edit.committed = &mut committed;
-                {
-                    part_tail_commit_heads_inner(rel, entry.cast(), tv.cast(), &edit)?
+                let edit = CSiftManifestEdit {
+                    part_id,
+                    key_lo,
+                    set_pend_del: true,
+                    new_pend_del_blk: cur,
+                    new_pend_del_pages: st.pages,
+                    new_pend_del_recs: st.count,
+                    committed: &mut committed,
+                    ..CSiftManifestEdit::default()
                 };
+
+                part_tail_commit_heads_inner(rel, entry.cast(), tv.cast(), &edit)?;
             }
             Ok(())
         })();
         if res.is_ok() || { ptr::read_volatile(&committed) } {
-            {
-                sift_uncommitted_guard_disarm(&mut guard)
-            };
+            sift_uncommitted_guard_disarm(&mut guard);
         } else {
-            {
-                sift_uncommitted_guard_abort_quiet(&mut guard)
-            };
+            sift_uncommitted_guard_abort_quiet(&mut guard);
         }
         res?;
         Ok(cur)
@@ -562,9 +531,8 @@ unsafe fn extend_chain_inner(
     unsafe {
         let (pg, old) = buf_page_and_blk(buf);
         let rev = ({ pd_hdr(pg).flags } & SIFT_PEND_DEL_REV) != 0;
-        {
-            unlock_release_buf(buf)
-        };
+
+        unlock_release_buf(buf);
         if rev {
             *head = write_chain_pages_inner(
                 rel, part_id, entry, tv, key_lo, *head, pages, true, waiting, recs, n, true,
@@ -575,13 +543,11 @@ unsafe fn extend_chain_inner(
         let mut enc = [CPendDelRec::default(); SIFT_PEND_DEL_CAP];
         let (rec, take) = pd_build_new_rec(page, part_id, waiting, recs, n, &mut enc);
         let mut wr = sift_pg_base::req!(WriteDeletes; kind: 5, oid: page.blk, relation: rel.cast(), snapshot: ((&raw const rec).cast_mut()).cast(), page: (enc.as_ptr().cast_mut()).cast());
-        {
-            wr.pending_result()?
-        };
+
+        wr.pending_result()?;
         let mut lr = sift_pg_base::req!(WriteDeletes; kind: 6, relation: rel.cast(), oid: part_id as u32, block: old, part_id: page.blk);
-        {
-            lr.pending_result()?
-        };
+
+        lr.pending_result()?;
         *pages += 1;
         Ok(take)
     }
@@ -594,56 +560,54 @@ pub(super) unsafe fn pend_del_append_inner(
     mut n: c_int,
     waiting: u16,
 ) -> Result<c_int, SiftError> {
-    let key = unsafe { &*key_lo.cast::<[u8; 40]>() };
-    let entry_wire = lock_part_inner(rel, &mut part_id, key)?;
-    let entry_buf: CPartitionEntryBuf = unsafe { ptr::read((&raw const entry_wire).cast()) };
-    struct UnlockGuard(*mut c_void, u64);
-    impl Drop for UnlockGuard {
-        fn drop(&mut self) {
-            unsafe { part_change_unlock(self.0.cast(), self.1) };
+    unsafe {
+        let key = &*key_lo.cast::<[u8; 40]>();
+        let entry_wire = lock_part_inner(rel, &mut part_id, key)?;
+        let entry_buf: CPartitionEntryBuf = ptr::read((&raw const entry_wire).cast());
+        struct UnlockGuard(*mut c_void, u64);
+        impl Drop for UnlockGuard {
+            fn drop(&mut self) {
+                unsafe { part_change_unlock(self.0.cast(), self.1) };
+            }
         }
-    }
-    let _ul = UnlockGuard(rel.cast(), part_id);
-    let mut tv_buf = CPartTailViewBuf([0u8; 264]);
-    unsafe { mf_part_tail_read_res(rel, entry_buf.0.as_ptr(), tv_buf.0.as_mut_ptr())? };
-    let mut head = tv_buf.pd_head();
-    let mut pages: c_int = 0;
-    while n > 0 {
-        let take = if head == INVALID_BLOCK_NUMBER {
-            head = unsafe {
-                write_chain_pages_inner(
+        let _ul = UnlockGuard(rel.cast(), part_id);
+        let mut tv_buf = CPartTailViewBuf([0u8; 264]);
+        mf_part_tail_read_res(rel, entry_buf.0.as_ptr(), tv_buf.0.as_mut_ptr())?;
+        let mut head = tv_buf.pd_head();
+        let mut pages: c_int = 0;
+        while n > 0 {
+            let take = if head == INVALID_BLOCK_NUMBER {
+                head = write_chain_pages_inner(
                     rel, part_id, &entry_buf, &tv_buf, key_lo, head, &mut pages, true, waiting,
                     recs, n, true,
-                )?
-            };
-            n
-        } else {
-            let (buf, pg) = unsafe { pd_append_target(rel, part_id as u32, head, &mut pages)? };
-            if unsafe { pd_room(pg, recs, n, waiting) } > 0 {
-                let mut enc = [CPendDelRec::default(); SIFT_PEND_DEL_CAP];
-                let mut rec = CXlPdAppend {
-                    part_id: part_id as u32,
-                    add_flags: waiting,
-                    prev_blk: INVALID_BLOCK_NUMBER,
-                    ..CXlPdAppend::default()
-                };
-                let t = unsafe { pd_put(pg, recs, n, &mut rec, enc.as_mut_ptr()) };
-                let mut ar = sift_pg_base::req!(WriteDeletes; kind: 4, mode: buf, relation: rel.cast(), snapshot: ((&raw const rec).cast_mut()).cast(), page: (enc.as_ptr().cast_mut()).cast());
-                unsafe { ar.pending_result()? };
-                t
+                )?;
+                n
             } else {
-                unsafe {
+                let (buf, pg) = pd_append_target(rel, part_id as u32, head, &mut pages)?;
+                if { pd_room(pg, recs, n, waiting) } > 0 {
+                    let mut enc = [CPendDelRec::default(); SIFT_PEND_DEL_CAP];
+                    let mut rec = CXlPdAppend {
+                        part_id: part_id as u32,
+                        add_flags: waiting,
+                        prev_blk: INVALID_BLOCK_NUMBER,
+                        ..CXlPdAppend::default()
+                    };
+                    let t = pd_put(pg, recs, n, &mut rec, enc.as_mut_ptr());
+                    let mut ar = sift_pg_base::req!(WriteDeletes; kind: 4, mode: buf, relation: rel.cast(), snapshot: ((&raw const rec).cast_mut()).cast(), page: (enc.as_ptr().cast_mut()).cast());
+                    ar.pending_result()?;
+                    t
+                } else {
                     extend_chain_inner(
                         rel, part_id, &entry_buf, &tv_buf, key_lo, &mut head, buf, &mut pages,
                         recs, n, waiting,
                     )?
                 }
-            }
-        };
-        tv_buf.0[48..52].copy_from_slice(&head.to_ne_bytes());
-        recs = unsafe { recs.add(take as usize) };
-        n -= take;
+            };
+            tv_buf.0[48..52].copy_from_slice(&head.to_ne_bytes());
+            recs = recs.add(take as usize);
+            n -= take;
+        }
+        Ok(pages)
     }
-    Ok(pages)
 }
 pub use crate::storage::l0::del::pg_hooks::*;

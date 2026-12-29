@@ -330,9 +330,7 @@ impl ResolveHost for PgResolveHost {
         unsafe {
             let mut rv = CSiftTransformRootView::default();
             let mut ok = false;
-            let mut eb = SiftErrBuf::default();
-            let st = sift_f2_pg_xform_read_root_try(self.rel, &mut rv, &mut ok, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_pg_base::host_result!(sift_f2_pg_xform_read_root_try(self.rel, &mut rv, &mut ok))?;
             if !ok {
                 return Ok(None);
             }
@@ -367,9 +365,9 @@ impl ResolveHost for PgResolveHost {
             return Ok(true);
         }
         let mut has = false;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { sift_f2_pg_ledger_has_src_try(self.prev, src_gen, &mut has, &mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        unsafe {
+            sift_pg_base::host_result!(sift_f2_pg_ledger_has_src_try(self.prev, src_gen, &mut has))
+        }?;
         Ok(has)
     }
 }
@@ -469,9 +467,7 @@ pub unsafe fn sift_rs_xform_source_gens(
             return Ok(());
         };
         for g in gens {
-            let mut eb = SiftErrBuf::default();
-            let st = sift_f2_pg_u64set_add_try(gens_set.cast(), g, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_pg_base::host_result!(sift_f2_pg_u64set_add_try(gens_set.cast(), g))?;
         }
         *ok_out = true;
         Ok(())

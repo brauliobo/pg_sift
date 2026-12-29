@@ -68,7 +68,7 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let mut c = CChunk::default();
             sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
             let cr = &mut c;
@@ -107,8 +107,7 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
             })();
             sift_chunk_close(cr);
             res
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_granule_chunk_len(

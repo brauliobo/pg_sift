@@ -9,16 +9,16 @@ use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_f2d_hash_bytes_ext(data: *const u8, len: c_int, seed: u64) -> u64 {
     unsafe { crate::c::sift_host_hash_bytes_ext(data, len.max(0) as usize, seed) }
 }
-#[inline]
-pub unsafe fn sift_f2d_read_next_fxid() -> u64 {
-    unsafe { sift_r3_host_read_next_fxid() }
-}
 pub use crate::f2::storage::part::base::read::sift_part_section as sift_f2d_part_section;
 pub use crate::f2::storage::part::base::read::sift_r3_part_read_bytes as sift_f2d_part_read_bytes_try;
 pub use crate::f2::storage::part::base::read::sift_r3_part_read_section as sift_f2d_part_read_sec_try;
 pub use crate::f2::storage::part::base::read::sift_r3_part_read_section_bytes as sift_f2d_part_read_sec_bytes_try;
 pub use crate::f2::storage::part::base::read::sift_r3_part_read_section_kept as sift_f2d_part_read_sec_kept_try;
 pub use crate::f2::storage::part::base::sift_r3_part_open_desc as sift_f2d_part_open_desc_try;
+#[inline]
+pub unsafe fn sift_f2d_read_next_fxid() -> u64 {
+    unsafe { sift_r3_host_read_next_fxid() }
+}
 #[inline]
 pub unsafe fn sift_f2d_page_init_packed(page: *mut u8) {
     unsafe {
@@ -199,10 +199,7 @@ pub unsafe fn sift_f2d_dv_read_try(
 }
 pub use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule as sift_f2d_dv_granule;
 /* ---- xform / marks / l0 / root / point_dir / prune / build_tier_anchor direct-Rust hooks ---- */
-#[inline]
-pub(crate) fn sift_r3_host_now_us() -> i64 {
-    unsafe { crate::pg::externs::sift_r3_host_now_us() }
-}
+pub(crate) use crate::pg::externs::sift_r3_host_now_us;
 #[inline]
 pub unsafe fn sift_f2d_key_tuple_cmp(
     spec: *const crate::f2::storage::part::marks::CKeySpec,

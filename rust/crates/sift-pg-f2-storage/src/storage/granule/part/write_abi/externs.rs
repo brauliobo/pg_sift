@@ -1,22 +1,10 @@
 use super::*;
-use crate::f2::storage::codec::p1::part_codecs::sift_r3_part_codecs_train;
 pub use crate::f2::storage::granule::core::sift_colin_slice;
 pub use crate::f2::storage::granule::enc::f8::sift_cc_policy_tier;
-use crate::f2::storage::granule::enc_str::dict::{sift_r3_dict_enc_adopt, sift_r3_dict_enc_build};
-use crate::f2::storage::granule::part::read_exports::{
-    sift_r3_part_granule_dir, sift_r3_part_read_granule_cols,
-};
-use crate::f2::storage::granule::put::sift_rs_range_zone_join;
 pub use crate::f2::storage::meta::aux_budget::{
     sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks,
 };
 pub use crate::f2::storage::meta::key_marks::sift_key_marks_aux_bytes;
-use crate::f2::storage::part::base::format_exports::{
-    sift_r3_part_in_memory, sift_r3_part_write, sift_r3_part_write_version,
-};
-use crate::f2::storage::part::marks::sift_rs_f2_marks_join;
-use crate::f2::storage::part::skip_build::sift_rs_skip_build;
-use crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_join;
 pub use crate::host::sift_maint_stage;
 pub use crate::host::{sift_preagg_decl_dim, sift_preagg_decl_distinct};
 #[inline]
@@ -38,141 +26,6 @@ pub fn pdesc_key_hi_mut(d: *mut CPartDesc) -> *mut u8 {
 #[inline]
 pub(crate) fn sift_r3_gpw_is_testing() -> bool {
     cfg!(feature = "testing")
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_dict_enc_adopt_try(
-    col: *const CColIn,
-    nv: c_int,
-    adopt: *const c_void,
-    out: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_dict_enc_adopt(&*col, nv, adopt.cast(), out.cast()) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_dict_enc_build_try(
-    col: *const CColIn,
-    nv: c_int,
-    out: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_dict_enc_build(col, nv, out.cast()) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_codecs_train_try(
-    rows: *const c_void,
-    tier: c_int,
-    dicts: *const *mut c_void,
-    promos: *const CColPromo,
-    adopt: *const CPartDicts,
-    out: &mut *mut CPartCodecs,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_part_codecs_train(rows.cast(), tier, dicts.cast(), promos, adopt, out) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_range_zone_join_try(
-    buf: *mut CPartBuf,
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    goff: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_rs_range_zone_join(buf, rel, part, goff)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_preagg_join_try(
-    rel: *mut sift_abi::HostRel,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
-    n: c_int,
-    dir: *const CGranuleDesc,
-    decl: *const c_void,
-    len_out: &mut u64,
-    out: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_preagg_v2_join(rel, src, n, dir.cast_mut(), decl, len_out, out) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_marks_join_try(
-    rel: *mut sift_abi::HostRel,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
-    n: c_int,
-    secs: *mut CSecInput,
-    nsec: &mut c_int,
-    ext_flags: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2_marks_join(rel, src, n, secs.cast(), nsec, ext_flags) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_write_version_try(
-    rel: *mut sift_abi::HostRel,
-    out: &mut u16,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_r3_part_write_version(rel, 0, out)) }
-}
-
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_skip_build_try(
-    rows: *const c_void,
-    gstart: *const c_int,
-    ng: c_int,
-    dicts: *const *const c_void,
-    promos: *const CColPromo,
-    aux: *mut CAuxBudget,
-    out_buf: *mut CPartBuf,
-    ok: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_skip_build(
-                rows.cast(),
-                gstart,
-                ng,
-                dicts.cast(),
-                promos,
-                aux.cast(),
-                out_buf,
-                ok,
-            )
-        })
-    }
-}
-pub(crate) use crate::f2::storage::build::core::externs::sift_r3_bs_kll_add_section_try as sift_r3_gpw_kll_add_sec_try;
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_part_write_try(
-    rel: *mut sift_abi::HostRel,
-    pin: &CPartIn,
-    out: &mut CPartDesc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_r3_part_write(rel, pin, out)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_part_in_memory_try(
-    rel: *mut sift_abi::HostRel,
-    pin: &CPartIn,
-    desc_out: &mut CPartDesc,
-    out: &mut *mut sift_pg_col::host::types::CSiftPart,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_r3_part_in_memory(rel, pin, desc_out, out)) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_part_granule_dir_try(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    out: &mut *mut CGranuleDesc,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe { sift_r3_part_granule_dir(rel, part, out, err) })
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_part_read_granule_try(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    g: u32,
-    gd_out: *mut CGranuleDesc,
-    out: *mut *mut c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_part_read_granule_cols(rel, part, g, core::ptr::null(), gd_out, out) }
 }
 pub use crate::host::{
     sift_r3_gpw_agg_totals_add_try, sift_r3_gpw_agg_totals_begin_try,

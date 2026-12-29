@@ -80,13 +80,15 @@ impl ScratchTopCx {
         name: *const core::ffi::c_char,
         err: *mut SiftErrBuf,
     ) -> Result<Self, SiftStatus> {
-        let caller = unsafe { sift_r3_mcxt_current() };
-        let sc = unsafe { sift_r3_rb_ctx_create(parent, name, err) };
-        if sc.is_null() {
-            return Err(SiftStatus::ErrOom);
+        unsafe {
+            let caller = sift_r3_mcxt_current();
+            let sc = sift_r3_rb_ctx_create(parent, name, err);
+            if sc.is_null() {
+                return Err(SiftStatus::ErrOom);
+            }
+            sift_r3_mcxt_switch(sc);
+            Ok(Self { caller, sc })
         }
-        unsafe { sift_r3_mcxt_switch(sc) };
-        Ok(Self { caller, sc })
     }
 }
 impl Drop for ScratchTopCx {

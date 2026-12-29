@@ -25,9 +25,8 @@ use crate::f2::storage::build::core::stage_abi::{
 };
 use crate::f2::storage::build::core::stage_cursor::stage_chunk_scratch_impl;
 use crate::f2::storage::build::core::{
-    CBuildRange, INVALID_DSA_POINTER, SIFT_STREAM_STAGE_BYTES, f2rel_spec,
-    sift_r3_bs_allocset_create_try, sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try,
-    sift_r3_bs_dsa_get_address,
+    CBuildRange, INVALID_DSA_POINTER, SIFT_STREAM_STAGE_BYTES, bs_allocset_create, f2rel_spec,
+    sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address,
 };
 use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageDelHash};
 use crate::f2::storage::codec::p1::{

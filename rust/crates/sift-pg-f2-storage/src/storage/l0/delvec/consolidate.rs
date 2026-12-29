@@ -59,14 +59,16 @@ struct ScratchCxGuard {
 }
 impl ScratchCxGuard {
     unsafe fn enter(name: &core::ffi::CStr, eb: &mut SiftErrBuf) -> Result<Self, SiftError> {
-        let old = unsafe { sift_r3_mcxt_current() };
-        let scx: *mut sift_abi::HostMemCtx =
-            unsafe { sift_r3_dv_alloc_scratch_cx(old, name.as_ptr(), eb) }.cast();
-        if scx.is_null() {
-            return Err(err_from_buf(SiftStatus::ErrOom, eb));
+        unsafe {
+            let old = sift_r3_mcxt_current();
+            let scx: *mut sift_abi::HostMemCtx =
+                { sift_r3_dv_alloc_scratch_cx(old, name.as_ptr(), eb) }.cast();
+            if scx.is_null() {
+                return Err(err_from_buf(SiftStatus::ErrOom, eb));
+            }
+            sift_r3_mcxt_switch(scx);
+            Ok(Self { old, scx })
         }
-        unsafe { sift_r3_mcxt_switch(scx) };
-        Ok(Self { old, scx })
     }
 }
 impl Drop for ScratchCxGuard {

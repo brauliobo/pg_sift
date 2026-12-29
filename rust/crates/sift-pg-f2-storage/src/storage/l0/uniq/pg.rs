@@ -120,9 +120,8 @@ pub(super) unsafe fn key_init(k: &mut UniqueKey, index: *mut HostRel) -> Result<
             k.typbyval[i] = mi.ordinal != 0;
         }
         let mut r = sift_pg_base::req!(UniqueIndex; mode: n, index: index.cast(), heap: (k.subtype.as_mut_ptr()).cast(), key: (k.lt.as_mut_ptr()).cast(), slot: (k.eq_fn_oid.as_mut_ptr()).cast(), context: (k.typlen.as_mut_ptr()).cast());
-        {
-            r.conflict_result()?
-        };
+
+        r.conflict_result()?;
         k.fmgr_buf = r.values;
         Ok(())
     }
@@ -163,9 +162,8 @@ pub(super) unsafe fn key_equal(
                 size: { *b.add(i) } as u64,
                 ..Default::default()
             };
-            {
-                r.conflict_result()?
-            };
+
+            r.conflict_result()?;
             if r.offset == 0 {
                 return Ok(false);
             }
@@ -186,9 +184,8 @@ pub(super) unsafe fn key_hash(
                 let mut r = sift_pg_base::req!(UniqueIndex; kind: 2, mode: (n + i) as i32, index: k.fmgr_buf.cast(), oid: k.collation[i]);
                 r.part_id = h;
                 r.value = { *values.add(i) } as u64;
-                {
-                    r.conflict_result()?
-                };
+
+                r.conflict_result()?;
                 h = r.part_id;
             }
         }
@@ -205,9 +202,8 @@ pub(super) unsafe fn registry_key(
 ) -> Result<(), SiftError> {
     unsafe {
         let loc = sift_r3_uniq_rel_locator(index);
-        {
-            sift_uniq_key_begin(rk, &loc, hash, k.n)
-        };
+
+        sift_uniq_key_begin(rk, &loc, hash, k.n);
         let n = k.n as usize;
         for (i, &nl) in { sift_pg_base::guard::opt_slice(isnull, n) }
             .iter()
@@ -218,14 +214,12 @@ pub(super) unsafe fn registry_key(
                 0
             } else {
                 let mut r = sift_pg_base::req!(UniqueIndex; kind: 1, mode: (2 * n + i) as i32, index: k.fmgr_buf.cast(), oid: k.collation[i], value: val as u64);
-                {
-                    r.conflict_result()?
-                };
+
+                r.conflict_result()?;
                 r.offset
             };
-            {
-                sift_uniq_key_add(&mut *rk, val, nl, k.typlen[i], k.typbyval[i], h64)
-            };
+
+            sift_uniq_key_add(&mut *rk, val, nl, k.typlen[i], k.typbyval[i], h64);
         }
         Ok(())
     }
@@ -256,13 +250,11 @@ pub(super) unsafe fn row_has_key(
     unsafe {
         let mut have = [0usize; INDEX_MAX_KEYS];
         let mut have_null = [false; INDEX_MAX_KEYS];
-        {
-            row_key(row, slot, have.as_mut_ptr(), have_null.as_mut_ptr())?
-        };
+
+        row_key(row, slot, have.as_mut_ptr(), have_null.as_mut_ptr())?;
         let eq = key_equal(k, have.as_ptr(), have_null.as_ptr(), values, isnull)?;
-        {
-            reset_estate(row.estate)?
-        };
+
+        reset_estate(row.estate)?;
         Ok(eq)
     }
 }
@@ -277,15 +269,12 @@ unsafe fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> u64 {
         let mut rk = CUniqKey::default();
         let res = (|| -> Result<u64, SiftError> {
             let (k, row) = (&*s.k, &*s.row);
-            {
-                row_key(row, slot.cast(), values.as_mut_ptr(), isnull.as_mut_ptr())?
-            };
-            {
-                registry_key(k, row.index, 0, values.as_ptr(), isnull.as_ptr(), &mut rk)?
-            };
-            {
-                reset_estate(row.estate)?
-            };
+
+            row_key(row, slot.cast(), values.as_mut_ptr(), isnull.as_mut_ptr())?;
+
+            registry_key(k, row.index, 0, values.as_ptr(), isnull.as_ptr(), &mut rk)?;
+
+            reset_estate(row.estate)?;
             Ok(
                 if { key_has_null(k, isnull.as_ptr()) } && !k.nulls_not_distinct {
                     0
@@ -328,9 +317,8 @@ pub(super) unsafe fn eq_keys(
             };
             r.value = if nl { 0 } else { (*values.add(i)) as u64 };
             r.index = keys_buf.cast();
-            {
-                r.publish_result()?
-            };
+
+            r.publish_result()?;
         }
         Ok(())
     }
@@ -349,28 +337,22 @@ pub(super) unsafe fn warm_probe(
     unsafe {
         let mut keys_buf = [0u64; INDEX_MAX_KEYS * 10];
         let old = sift_r3_mcxt_current();
-        {
-            sift_r3_mcxt_switch(cx)
-        };
+
+        sift_r3_mcxt_switch(cx);
         let range_res = (|| -> Result<CF2KeyRange, SiftError> {
-            {
-                eq_keys(&*k, values, isnull, keys_buf.as_mut_ptr().cast())?
-            };
+            eq_keys(&*k, values, isnull, keys_buf.as_mut_ptr().cast())?;
             let mut range = core::mem::zeroed::<CF2KeyRange>();
             let mut lr = sift_pg_base::req!(UniqueIndex; kind: 1, mode: (*k).n, index: ((*row).index).cast(), heap: (keys_buf.as_mut_ptr()).cast(), key: (&raw mut range).cast());
-            {
-                lr.probe_result()?
-            };
+
+            lr.probe_result()?;
             Ok(range)
         })();
-        {
-            sift_r3_mcxt_switch(old)
-        };
+
+        sift_r3_mcxt_switch(old);
         let range = range_res?;
         let mut pr = sift_pg_base::req!(UniqueIndex; kind: 5, index: ((*row).index).cast(), heap: cx.cast(), key: ((&raw const range).cast_mut()).cast());
-        {
-            pr.probe_result()?
-        };
+
+        pr.probe_result()?;
         let plan = pr.heap;
         let snap = &*plan.cast::<CSiftPlanSnapshot>();
         let mut eb = SiftErrBuf::zero();
@@ -466,14 +448,11 @@ pub(super) unsafe fn probe_staged(
             }
         }
         if own > SIFT_UNIQ_HITS {
-            {
-                sift_host_free(h.hit)
-            };
+            sift_host_free(h.hit);
             { host_result!(sift_r3_uniq_stage_flush_try(index)) }?;
             let loc = sift_r3_uniq_rel_locator(index);
-            {
-                sift_uniq_shm_release(&loc)
-            };
+
+            sift_uniq_shm_release(&loc);
             { sift_r3_uniq_shm_probe(&*rk, hits) }?;
         }
         Ok(())
@@ -514,14 +493,10 @@ pub unsafe fn sift_r3_uniq_lru_find(
         }
         if !r.heap.is_null() {
             if !entry_out.is_null() {
-                {
-                    *entry_out = r.key.cast()
-                };
+                *entry_out = r.key.cast();
             }
             if !used_out.is_null() {
-                {
-                    *used_out = r.size
-                };
+                *used_out = r.size;
             }
         }
         r.heap.cast()
@@ -541,14 +516,10 @@ pub unsafe fn sift_r3_uniq_lru_enter_try(
         let st = r.probe(err);
         if st == SiftStatus::Ok {
             if !entry_out.is_null() {
-                {
-                    *entry_out = r.key.cast()
-                };
+                *entry_out = r.key.cast();
             }
             if !used_out.is_null() {
-                {
-                    *used_out = r.size
-                };
+                *used_out = r.size;
             }
         }
         st
@@ -578,9 +549,8 @@ pub unsafe fn sift_r3_uniq_fold_tids_try(
     unsafe {
         let res = (|| -> Result<bool, SiftError> {
             let mut br = sift_pg_base::req!(UniqueIndex; index: heap.cast());
-            {
-                br.publish_result()?
-            };
+
+            br.publish_result()?;
             let fetch = br.heap;
             let slot = br.key;
             let mut room = true;
@@ -591,9 +561,8 @@ pub unsafe fn sift_r3_uniq_fold_tids_try(
                     }
                     let mut tid = *tids.add(i);
                     let mut fr = sift_pg_base::req!(UniqueIndex; kind: 1, index: fetch.cast(), heap: (&raw mut tid).cast(), key: ptr::null_mut(), slot: slot.cast());
-                    {
-                        fr.publish_result()?
-                    };
+
+                    fr.publish_result()?;
                     if fr.mode != 0 {
                         let fp = key_fp(arg, slot.cast());
                         room = fp == 0 || { put(put_arg, fp) };
@@ -601,9 +570,8 @@ pub unsafe fn sift_r3_uniq_fold_tids_try(
                 }
                 Ok(())
             })();
-            {
-                du_drop_fetch_slot(fetch.cast(), slot.cast())
-            };
+
+            du_drop_fetch_slot(fetch.cast(), slot.cast());
             step?;
             Ok(room)
         })();
@@ -623,16 +591,12 @@ pub unsafe fn sift_r3_uniq_rel_spec_snap_try(
 ) -> SiftStatus {
     let mut r = sift_pg_base::req!(UniqueIndex; kind: 7, index: index.cast());
     let st = unsafe { r.probe(err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     *spec_out = r.heap.cast();
     if need_snap {
         let mut sr = sift_pg_base::req!(UniqueIndex; kind: 3);
         let st2 = unsafe { sr.probe(err) };
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
+        sift_pg_base::try_status!(st2);
         *snap_out = sr.heap.cast();
     }
     SiftStatus::Ok
@@ -679,9 +643,8 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
         let res = (|| -> Result<(u32, bool), SiftError> {
             let mut pr = sift_pg_base::req!(UniqueIndex; kind: 8, index: index.cast(), heap: d.cast_mut().cast());
             pr.oid = partition_id as u32;
-            {
-                pr.publish_result()?
-            };
+
+            pr.publish_result()?;
             let pin = pr.key;
             let mut cxr = UniqueIndex {
                 mode: 4,
@@ -697,9 +660,8 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
             }
             let cx = cxr.heap;
             let old = sift_r3_mcxt_current();
-            {
-                sift_r3_mcxt_switch(cx.cast())
-            };
+
+            sift_r3_mcxt_switch(cx.cast());
             let mut pt = PartTags {
                 tag: tags_buf,
                 n: 0,
@@ -717,9 +679,8 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
                     }
                     let nrows = u32::from((*gdir.add(g as usize)).nrows);
                     let mut tr = sift_pg_base::req!(UniqueIndex; kind: 10, index: index.cast(), heap: part.cast(), key: gdir.cast_mut().cast(), oid: g);
-                    {
-                        tr.publish_result()?
-                    };
+
+                    tr.publish_result()?;
                     let addr = tr.key.cast::<u64>();
                     let mut tids = vec![CItemPointerData::default(); nrows.max(1) as usize];
                     for i in 0..nrows as usize {
@@ -740,18 +701,17 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
                             )
                         })
                     }?;
-                    {
-                        reset_mcxt(cx.cast())
-                    };
+
+                    reset_mcxt(cx.cast());
                 }
                 Ok(())
             })();
             let mut ur = sift_pg_base::req!(UniqueIndex; kind: 9, index: pin.cast());
             let _ = ur.publish_result();
-            {
-                sift_r3_mcxt_switch(old);
-                sift_r3_rb_ctx_delete(cx.cast());
-            }
+
+            sift_r3_mcxt_switch(old);
+            sift_r3_rb_ctx_delete(cx.cast());
+
             loop_res?;
             Ok((pt.n, room))
         })();
@@ -774,9 +734,8 @@ pub unsafe fn sift_r3_uniq_read_part_sec_try(
     unsafe {
         let res = (|| -> Result<(u64, *mut c_void), SiftError> {
             let mut pr = sift_pg_base::req!(UniqueIndex; kind: 8, index: index.cast(), heap: d.cast_mut().cast(), oid: partition_id as u32);
-            {
-                pr.publish_result()?
-            };
+
+            pr.publish_result()?;
             let pin = pr.key;
             let pp = CPinPtr(pin.cast());
             let mut sr = UniqueIndex {

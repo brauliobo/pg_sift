@@ -339,14 +339,11 @@ pub unsafe fn sift_r3_dict_code(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let code = dict_code_impl(&*d, s, len)?;
-                *out = code;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            let code = dict_code_impl(&*d, s, len)?;
+            *out = code;
+            Ok(())
+        })
     }
 }
 pub(crate) fn sift_r3_chunk_put_spliced(

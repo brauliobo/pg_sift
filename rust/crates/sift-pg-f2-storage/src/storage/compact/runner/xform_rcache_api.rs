@@ -128,9 +128,11 @@ pub(crate) fn read_sec_raw_try(
     tag: u16,
 ) -> Result<(*mut c_void, u64), SiftError> {
     let (mut len, mut raw) = (0u64, ptr::null_mut());
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2d_part_read_sec_try(rel, part, tag, &mut len, &mut raw, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    unsafe {
+        sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
+            rel, part, tag, &mut len, &mut raw
+        ))
+    }?;
     Ok((raw, len))
 }
 pub(crate) fn read_meta_dir_try(
@@ -207,14 +209,11 @@ where
     F: FnOnce() -> Result<bool, SiftError>,
 {
     unsafe {
-        {
-            let _f = || {
-                let ok = f()?;
-                *ok_out = ok;
-                Ok(())
-            };
-            crate::guard::run_ffi(err, _f)
-        }
+        crate::guard::run_ffi(err, || {
+            let ok = f()?;
+            *ok_out = ok;
+            Ok(())
+        })
     }
 }
 unsafe extern "C" fn rcache_oldest_cb(_ctx: *mut c_void) -> u64 {

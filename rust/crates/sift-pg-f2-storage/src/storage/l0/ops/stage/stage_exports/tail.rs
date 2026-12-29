@@ -25,37 +25,34 @@ pub unsafe fn sift_r3_stage_add_batch(
     }: SiftR3StageAddBatchArgs,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let nc = spec_ncols(&*st_spec(st)) as usize;
-                for i in 0..n as usize {
-                    let key = keys.add(i).cast::<u8>();
-                    let mut p = ptr::null_mut();
-                    sift_r3_stage_part_get(rel, st, key, &mut p)?;
-                    let c_ptr = cells.add(i * nc * SIZEOF_SIFT_CELL);
-                    let e_ptr = if !elem.is_null() {
-                        elem.add(i * nc)
-                    } else {
-                        ptr::null()
-                    };
-                    stage_row_impl(
-                        rel,
-                        st,
-                        p,
-                        key,
-                        *tids.add(i),
-                        by.xid,
-                        by.cid,
-                        by.sub,
-                        c_ptr,
-                        e_ptr,
-                        ptr::null(),
-                    )?;
-                }
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            let nc = spec_ncols(&*st_spec(st)) as usize;
+            for i in 0..n as usize {
+                let key = keys.add(i).cast::<u8>();
+                let mut p = ptr::null_mut();
+                sift_r3_stage_part_get(rel, st, key, &mut p)?;
+                let c_ptr = cells.add(i * nc * SIZEOF_SIFT_CELL);
+                let e_ptr = if !elem.is_null() {
+                    elem.add(i * nc)
+                } else {
+                    ptr::null()
+                };
+                stage_row_impl(
+                    rel,
+                    st,
+                    p,
+                    key,
+                    *tids.add(i),
+                    by.xid,
+                    by.cid,
+                    by.sub,
+                    c_ptr,
+                    e_ptr,
+                    ptr::null(),
+                )?;
+            }
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_r3_stage_delete(

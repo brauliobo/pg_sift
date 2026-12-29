@@ -69,9 +69,7 @@ pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut CHrefIo) -> Result<(), Sift
                     h.spare[h.nspare as usize] = page;
                     h.nspare += 1;
                 } else {
-                    {
-                        crate::f2::storage::l0::del::pg::meta_new_release_inner(h.rel, page.blk)?;
-                    }
+                    crate::f2::storage::l0::del::pg::meta_new_release_inner(h.rel, page.blk)?;
                 }
             }
             while (h.nspare as usize) < SIFT_L0_FRESH_MAX {
@@ -92,9 +90,8 @@ pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut CHrefIo) -> Result<(), Sift
                 ..StageRows::new(0, 6, h.rel.cast())
             };
             cr.result_code = h.nspare;
-            {
-                cr.flush_result()?
-            };
+
+            cr.flush_result()?;
             Ok(())
         })()
     }
@@ -112,22 +109,19 @@ pub unsafe fn sift_r3_l0h_spare_release_try(h_raw: *mut CHrefIo) -> Result<(), S
                 ..StageRows::new(0, 8, h.rel.cast())
             };
             r.page = (&raw mut h.nspare).cast();
-            {
-                r.flush_result()?
-            };
+
+            r.flush_result()?;
             r.rows = h.bare.as_mut_ptr().cast();
             r.page = (&raw mut h.nbare).cast();
-            {
-                r.flush_result()?
-            };
+
+            r.flush_result()?;
             for i in 0..h.nfresh as usize {
                 blks[i] = h.fresh[i].blk;
             }
             r.rows = blks.as_mut_ptr().cast();
             r.page = (&raw mut h.nfresh).cast();
-            {
-                r.flush_result()?
-            };
+
+            r.flush_result()?;
             Ok(())
         })()
     }
@@ -135,15 +129,16 @@ pub unsafe fn sift_r3_l0h_spare_release_try(h_raw: *mut CHrefIo) -> Result<(), S
 pub unsafe fn sift_r3_l0h_spare_abort(h_raw: *mut CHrefIo, holdoff: u32) {
     unsafe {
         let h = &mut *h_raw;
-        let mut cr = BuildRuntime::default();
-        cr.kind = 2;
-        cr.mode = 7;
-        cr.state = (&raw mut h.x).cast();
-        cr.oid = holdoff;
-        cr.result_code = h.rd;
-        {
-            cr.inspect()
+        let mut cr = BuildRuntime {
+            kind: 2,
+            mode: 7,
+            state: (&raw mut h.x).cast(),
+            oid: holdoff,
+            result_code: h.rd,
+            ..BuildRuntime::default()
         };
+
+        cr.inspect();
         h.rd = 0;
         let mut blks = [0u32; SIFT_L0_FRESH_MAX];
         for i in 0..h.nspare as usize {
@@ -157,22 +152,19 @@ pub unsafe fn sift_r3_l0h_spare_abort(h_raw: *mut CHrefIo, holdoff: u32) {
             page: (&raw mut h.nspare).cast(),
             ..Default::default()
         };
-        {
-            r1.inspect()
-        };
+
+        r1.inspect();
         r1.relation = h.bare.as_mut_ptr().cast();
         r1.page = (&raw mut h.nbare).cast();
-        {
-            r1.inspect()
-        };
+
+        r1.inspect();
         for i in 0..h.nfresh as usize {
             blks[i] = h.fresh[i].blk;
         }
         r1.relation = blks.as_mut_ptr().cast();
         r1.page = (&raw mut h.nfresh).cast();
-        {
-            r1.inspect()
-        };
+
+        r1.inspect();
     }
 }
 fn href_eff_limits() -> (u32, u32, u32) {
@@ -257,16 +249,14 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
                 part_id: u32::from(SIFT_PT_L0_SLAB),
                 ..StageRows::new(1, 2, rel.cast())
             };
-            {
-                br.flush_result()?
-            };
+
+            br.flush_result()?;
             let sl = br.rows.cast::<u8>().add(24);
             let flags = *sl.add(4).cast::<u16>();
             let cp = u32::from(*sl.add(18).cast::<u16>());
             let cr = *sl.add(20).cast::<u32>();
-            {
-                bl_unlock_rel_buf(br.detail)
-            };
+
+            bl_unlock_rel_buf(br.detail);
             let full = cr >= hard_rows || cp >= hard_pages;
             let mut watchdog = full
                 || cr >= soft_rows / 2
@@ -274,9 +264,8 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
                 || (flags & SIFT_L0_SLAB_SEALED) != 0;
             if full {
                 br.result_code = 2;
-                {
-                    br.flush_result()?
-                };
+
+                br.flush_result()?;
                 let sl2 = br.rows.cast::<u8>().add(24);
                 let cp2 = u32::from(*sl2.add(18).cast::<u16>());
                 let cr2 = *sl2.add(20).cast::<u32>();
@@ -286,32 +275,25 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
                         rows: (x.as_mut_ptr()).cast(),
                         ..StageRows::new(1, 3, rel.cast())
                     };
-                    {
-                        xr.flush_result()?
-                    };
+
+                    xr.flush_result()?;
                     xr.result_code = 1;
                     xr.count = br.detail;
                     xr.detail = 0;
-                    {
-                        xr.flush_result()?
-                    };
-                    {
-                        sift_l0_href_seal(xr.page.cast())
-                    };
+
+                    xr.flush_result()?;
+
+                    sift_l0_href_seal(xr.page.cast());
                     xr.result_code = 2;
-                    {
-                        xr.flush_result()?
-                    };
+
+                    xr.flush_result()?;
                     watchdog = true;
                 } else {
-                    {
-                        bl_unlock_rel_buf(br.detail)
-                    };
+                    bl_unlock_rel_buf(br.detail);
                 }
             }
-            {
-                *watchdog_out = watchdog
-            };
+
+            *watchdog_out = watchdog;
             Ok(())
         })();
         unit_to_status(res, err)
@@ -353,13 +335,11 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                 }?;
             }
             let mut h = CHrefIo::zeroed();
-            {
-                sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, entry.part_id as u32)
-            };
+
+            sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, entry.part_id as u32);
             let mut loc = CRelFileLocator::default();
-            {
-                stor_rel_info(rel, (&raw mut loc).cast())
-            };
+
+            stor_rel_info(rel, (&raw mut loc).cast());
             let run = (|| -> Result<u32, SiftError> {
                 let tail = if head == INVALID_BLOCK_NUMBER {
                     let k = n.min(SIFT_L0_HEAPREF_CAP as u32);
@@ -403,31 +383,20 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                     edit.new_l0_slab_blk = tail;
                     edit.new_l0_pages = cs_pages;
                     edit.new_l0_rows = cs_count;
-                    {
-                        edit_set_l0_bounds(
-                            &mut edit,
-                            head != INVALID_BLOCK_NUMBER,
-                            Some(tv),
-                            bounds,
-                        )
-                    };
-                    {
-                        part_tail_commit_heads_inner(rel, entry, tv, &edit)?
-                    };
+
+                    edit_set_l0_bounds(&mut edit, head != INVALID_BLOCK_NUMBER, Some(tv), bounds);
+
+                    part_tail_commit_heads_inner(rel, entry, tv, &edit)?;
                 }
                 Ok(tail)
             })();
             match run {
                 Ok(t) => {
-                    {
-                        *tail_out = t
-                    };
+                    *tail_out = t;
                     Ok(())
                 }
                 Err(e) => {
-                    {
-                        sift_fsm_note_orphans((&raw const loc))
-                    };
+                    sift_fsm_note_orphans((&raw const loc));
                     Err(e)
                 }
             }
@@ -447,28 +416,23 @@ pub(crate) unsafe fn edit_set_l0_bounds(
         }
         edit.set_l0_bounds = true;
         if let Some(tv) = tv {
-            let nb = {
-                crate::f2::manifest::aux::sift_l0_bounds_widen(
-                    widen_existing,
-                    (&raw const tv.l0_bounds),
-                    bounds.cast(),
-                )
-            };
-            {
-                ptr::copy_nonoverlapping(
-                    (&raw const nb).cast::<u8>(),
-                    (&raw mut edit.new_l0_bounds).cast::<u8>(),
-                    size_of::<CL0Bounds>(),
-                );
-            }
+            let nb = crate::f2::manifest::aux::sift_l0_bounds_widen(
+                widen_existing,
+                (&raw const tv.l0_bounds),
+                bounds.cast(),
+            );
+
+            ptr::copy_nonoverlapping(
+                (&raw const nb).cast::<u8>(),
+                (&raw mut edit.new_l0_bounds).cast::<u8>(),
+                size_of::<CL0Bounds>(),
+            );
         } else {
-            {
-                ptr::copy_nonoverlapping(
-                    bounds.cast::<u8>(),
-                    (&raw mut edit.new_l0_bounds).cast::<u8>(),
-                    size_of::<CL0Bounds>(),
-                );
-            }
+            ptr::copy_nonoverlapping(
+                bounds.cast::<u8>(),
+                (&raw mut edit.new_l0_bounds).cast::<u8>(),
+                size_of::<CL0Bounds>(),
+            );
         }
     }
 }
@@ -565,9 +529,8 @@ pub(crate) unsafe fn slab_guard_teardown(
             };
             cr.oid = ho;
             cr.result_code = 0;
-            {
-                cr.inspect()
-            };
+
+            cr.inspect();
         } else {
             let mut ar = BuildRuntime {
                 kind: 2,
@@ -575,14 +538,11 @@ pub(crate) unsafe fn slab_guard_teardown(
                 state: x.cast(),
                 ..Default::default()
             };
-            {
-                ar.inspect()
-            };
+
+            ar.inspect();
         }
         if published && !committed.is_null() {
-            {
-                *committed = true
-            };
+            *committed = true;
         }
         {
             crate::f2::storage::build::bl::bl_guard_cmd(guard, ptr::null_mut(), 2, published);
@@ -681,12 +641,14 @@ pub(crate) unsafe fn alloc_head_pages(
     }
 }
 pub unsafe fn part_change_unlock_l0(rel: *mut HostRel, part_id: u64) {
-    let mut r = BuildRuntime::default();
-    r.kind = 2;
-    r.mode = 10;
-    r.state = rel.cast();
-    r.value = part_id;
-    r.result_code = 0;
+    let mut r = BuildRuntime {
+        kind: 2,
+        mode: 10,
+        state: rel.cast(),
+        value: part_id,
+        result_code: 0,
+        ..BuildRuntime::default()
+    };
     unsafe { r.inspect() };
 }
 
@@ -706,9 +668,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
         (|| -> Result<(), SiftError> {
             let mut e = sift_f2_manifest::SiftPartitionEntry::default();
             if !lock_range_impl(rel, part_id, key_lo, key_hi, (&raw mut e).cast())? {
-                {
-                    *out = SIFT_L0_MOVED
-                };
+                *out = SIFT_L0_MOVED;
                 return Ok(());
             }
             let mut tv = core::mem::zeroed::<CSiftPartTailView>();
@@ -720,9 +680,8 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 state: ((&raw const e).cast_mut()).cast(),
                 ..Default::default()
             };
-            {
-                tbr.inspect()
-            };
+
+            tbr.inspect();
             let would_widen = tbr.result_code != 0
                 && tv.l0_head != INVALID_BLOCK_NUMBER
                 && !bounds.is_null()
@@ -748,25 +707,22 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                         oid: tv.l0_head,
                         ..StageRows::new(1, 2, rel.cast())
                     };
-                    {
-                        br.flush_result()?
-                    };
+
+                    br.flush_result()?;
                     let lb = br.detail;
                     if !{ href_page_takes(rel, part_id, tv.l0_head, br.rows.cast(), n, true)? } {
-                        {
-                            bl_unlock_rel_buf(lb);
-                            bl_unlock_rel_buf(pd_buf);
-                            part_change_unlock_l0(rel, part_id);
-                            *out = SIFT_L0_NO_ROOM;
-                        }
+                        bl_unlock_rel_buf(lb);
+                        bl_unlock_rel_buf(pd_buf);
+                        part_change_unlock_l0(rel, part_id);
+                        *out = SIFT_L0_NO_ROOM;
+
                         return Ok(());
                     }
                     l0_buf = lb;
                 } else if !legacy_fwd {
-                    {
-                        part_change_unlock_l0(rel, part_id);
-                        *out = SIFT_L0_NO_ROOM;
-                    }
+                    part_change_unlock_l0(rel, part_id);
+                    *out = SIFT_L0_NO_ROOM;
+
                     return Ok(());
                 }
             }
@@ -782,26 +738,22 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                         oid: tv.l0_head,
                         ..StageRows::new(1, 2, rel.cast())
                     };
-                    {
-                        br.flush_result()?
-                    };
+
+                    br.flush_result()?;
                     let r_ok = href_page_takes(rel, part_id, tv.l0_head, br.rows.cast(), n, true);
-                    {
-                        bl_unlock_rel_buf(br.detail)
-                    };
+
+                    bl_unlock_rel_buf(br.detail);
                     room = r_ok?;
                 }
                 let can_pd = slab_pdel_can_place(rel, &e, &tv, dels, ndel)?;
                 if !room || !can_pd {
-                    {
-                        part_change_unlock_l0(rel, part_id);
-                        *out = SIFT_L0_NO_ROOM;
-                    }
+                    part_change_unlock_l0(rel, part_id);
+                    *out = SIFT_L0_NO_ROOM;
+
                     return Ok(());
                 }
-                {
-                    slab_widen_bounds_if_head(rel, &e, &tv, bounds)?
-                };
+
+                slab_widen_bounds_if_head(rel, &e, &tv, bounds)?;
             }
             let (guard, x, _ho2) = slab_guard_setup(rel)?;
             let mut published = false;
@@ -832,40 +784,30 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 } else {
                     let nb = pin_blk(rel, slab_page.blk, 0)?;
                     let p = crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 1, nb, true)?;
-                    {
-                        sift_r3_pf_page_init_part(
-                            p,
-                            SIFT_PT_L0_SLAB,
-                            slab_page.gen_id,
-                            part_id as u32,
-                        );
-                        sift_l0_href_format(p, INVALID_BLOCK_NUMBER, 1, 0);
-                    }
+
+                    sift_r3_pf_page_init_part(p, SIFT_PT_L0_SLAB, slab_page.gen_id, part_id as u32);
+                    sift_l0_href_format(p, INVALID_BLOCK_NUMBER, 1, 0);
+
                     edit.set_l0_slab = true;
                     edit.new_l0_slab_blk = slab_page.blk;
                     edit.new_l0_pages = 1;
                     edit.new_l0_rows = u64::from(n);
-                    {
-                        edit_set_l0_bounds(&mut edit, false, None, bounds)
-                    };
+
+                    edit_set_l0_bounds(&mut edit, false, None, bounds);
                     p
                 };
-                {
-                    sift_l0_href_add(pg, refs, n)
-                };
+
+                sift_l0_href_add(pg, refs, n);
                 if !pd_pg.is_null() {
                     let pd = pd_pg.cast::<u8>().add(24);
-                    let (pflags, pnext, pmax) = {
-                        (
-                            *pd.add(4).cast::<u16>(),
-                            *pd.add(12).cast::<u32>(),
-                            *pd.add(24).cast::<u64>(),
-                        )
-                    };
+                    let (pflags, pnext, pmax) = (
+                        *pd.add(4).cast::<u16>(),
+                        *pd.add(12).cast::<u32>(),
+                        *pd.add(24).cast::<u64>(),
+                    );
                     let mut wr = StageRows::new(1, 9, rel.cast());
-                    {
-                        wr.flush_result()?
-                    };
+
+                    wr.flush_result()?;
                     head_ready = (pflags
                         & (SIFT_PEND_DEL_SETTLED
                             | SIFT_PEND_DEL_WAITING
@@ -875,13 +817,10 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                         && pmax >= 3
                         && (wr.oid & SIFT_PEND_DEL_WAIT_INDEX as u32) == 0;
                 }
-                {
-                    crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 2, 0, false)?
-                };
+
+                crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 2, 0, false)?;
                 if edit.set_l0_slab || edit.set_pend_del {
-                    {
-                        part_tail_commit_heads_inner(rel, &e, &tv, &edit)?
-                    };
+                    part_tail_commit_heads_inner(rel, &e, &tv, &edit)?;
                 }
                 Ok(())
             })();
@@ -895,22 +834,16 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 };
                 cr.oid = ho;
                 cr.result_code = l0_buf;
-                {
-                    cr.inspect()
-                };
+
+                cr.inspect();
                 cr.state = x.cast();
                 cr.result_code = pd_buf;
-                {
-                    cr.inspect();
-                    crate::f2::storage::build::bl::bl_guard_cmd(
-                        guard,
-                        ptr::null_mut(),
-                        2,
-                        published,
-                    );
-                    sift_host_free(x);
-                    sift_host_free(guard);
-                }
+
+                cr.inspect();
+                crate::f2::storage::build::bl::bl_guard_cmd(guard, ptr::null_mut(), 2, published);
+                sift_host_free(x);
+                sift_host_free(guard);
+
                 return Err(err_v);
             }
             {
@@ -919,15 +852,15 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 sift_host_free(guard);
             }
             if edit.set_l0_slab || edit.set_pend_del {
-                let mut rr = StageRows::default();
-                rr.kind = 1;
-                rr.mode = 10;
-                rr.relation = rel.cast();
-                rr.value = part_id;
-                rr.rows = key_lo.cast_mut().cast();
-                {
-                    rr.flush_result()?
-                };
+                let mut rr = sift_pg_base::req!(
+                    StageRows;
+                    kind: 1,
+                    mode: 10,
+                    relation: rel.cast(),
+                    value: part_id,
+                    rows: key_lo.cast_mut().cast()
+                );
+                rr.flush_result()?;
             } else {
                 let mut rr = StageRows {
                     kind: 1,
@@ -938,19 +871,16 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 rr.relation = rel.cast();
                 rr.rows = (&raw const e).cast_mut().cast();
                 rr.page = (&raw const tv).cast_mut().cast();
-                {
-                    rr.flush_result()?
-                };
+
+                rr.flush_result()?;
             }
-            {
-                part_change_unlock_l0(rel, part_id)
-            };
+
+            part_change_unlock_l0(rel, part_id);
             if edit.set_l0_slab {
                 { host_result!(sift_r3_l0h_request_flush_try(rel, part_id, key_lo, false)) }?;
             }
-            {
-                *out = SIFT_L0_APPENDED
-            };
+
+            *out = SIFT_L0_APPENDED;
             Ok(())
         })()
     }

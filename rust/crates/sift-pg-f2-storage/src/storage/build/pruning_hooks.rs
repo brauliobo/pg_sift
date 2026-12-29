@@ -117,18 +117,16 @@ pub unsafe fn sift_f2d_skip_probe_kind_try(
     out_res: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        {
-            crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(
-                index,
-                part,
-                skip.cast(),
-                sq.cast(),
-                g,
-                no_nulls,
-                kind_out,
-                out_res,
-            )
-        }
+        crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(
+            index,
+            part,
+            skip.cast(),
+            sq.cast(),
+            g,
+            no_nulls,
+            kind_out,
+            out_res,
+        )
     }
 }
 #[inline]

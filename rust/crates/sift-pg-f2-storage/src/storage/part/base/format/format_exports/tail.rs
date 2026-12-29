@@ -103,11 +103,10 @@ pub unsafe fn sift_r3_part_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             *out = open_at_impl(rel, header_blk, part_gen, -1)?;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_part_open_desc(
@@ -118,7 +117,7 @@ pub unsafe fn sift_r3_part_open_desc(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let pgen = *pd_part_gen_mut(d.cast_mut());
             if (pd_ext_flags(d) & SIFT_PART_EXT_REMOTE) != 0 {
                 let (img, len, remote, rpid) = sift_r3_pf_tier_host_open_try(rel, d)?;
@@ -136,8 +135,7 @@ pub unsafe fn sift_r3_part_open_desc(
             };
             *out = open_at_impl(rel, hblk, pgen, hint)?;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_part_move_tail_guarded(

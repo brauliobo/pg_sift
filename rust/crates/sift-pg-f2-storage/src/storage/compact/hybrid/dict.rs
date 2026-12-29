@@ -237,142 +237,144 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
     ok_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if spec.is_null() || dp.is_null() || he.is_null() || ok_out.is_null() {
-            return Err(invalid_err("null build_dict_plan_full arg"));
-        }
-        unsafe { *ok_out = false };
-        let sp = unsafe { &*spec };
-        let nc = sp.ncols.max(0) as usize;
-        let np = ngens.max(0) as usize;
-        let (kinds, cins, php, epochs) = unsafe {
-            (
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            if spec.is_null() || dp.is_null() || he.is_null() || ok_out.is_null() {
+                return Err(invalid_err("null build_dict_plan_full arg"));
+            }
+            *ok_out = false;
+            let sp = &*spec;
+            let nc = sp.ncols.max(0) as usize;
+            let np = ngens.max(0) as usize;
+            let (kinds, cins, php, epochs) = (
                 opt_slice(sp.kinds, nc),
                 opt_slice(in_parts, np),
                 opt_slice(part_has_pass, np),
                 &*he,
-            )
-        };
-        let eitems = unsafe { opt_slice(epochs.items, epochs.nbuckets.max(0) as usize) };
-        let nc1 = nc.max(1);
-        let npnc = (np * nc).max(1);
-        unsafe {
-            let dplan = &mut *dp;
-            dplan.dicts = pg_alloc(
-                ptr::null_mut(),
-                nc1 * core::mem::size_of::<*mut CDictEnc>(),
-                true,
-            )
-            .cast();
-            dplan.code_map = pg_alloc(
-                ptr::null_mut(),
-                npnc * core::mem::size_of::<*mut u32>(),
-                true,
-            )
-            .cast();
-            dplan.map_n = pg_alloc(ptr::null_mut(), npnc * 4, true).cast();
-            dplan.map_identity = pg_alloc(ptr::null_mut(), npnc, true).cast();
-            dplan.col_remap_needed = pg_alloc(ptr::null_mut(), nc1, true).cast();
-            dplan.fsst_raw =
-                pg_alloc(ptr::null_mut(), nc1 * core::mem::size_of::<usize>(), true).cast();
-            dplan.fsst_rawlen = pg_alloc(ptr::null_mut(), nc1 * 4, true).cast();
-            dplan.is_zstd = pg_alloc(ptr::null_mut(), nc1, true).cast();
-            if dplan.dicts.is_null()
-                || dplan.code_map.is_null()
-                || dplan.map_n.is_null()
-                || dplan.map_identity.is_null()
-                || dplan.col_remap_needed.is_null()
-                || dplan.fsst_raw.is_null()
-                || dplan.fsst_rawlen.is_null()
-                || dplan.is_zstd.is_null()
+            );
+            let eitems = opt_slice(epochs.items, epochs.nbuckets.max(0) as usize);
+            let nc1 = nc.max(1);
+            let npnc = (np * nc).max(1);
             {
-                return Err(oom_err());
+                let dplan = &mut *dp;
+                dplan.dicts = pg_alloc(
+                    ptr::null_mut(),
+                    nc1 * core::mem::size_of::<*mut CDictEnc>(),
+                    true,
+                )
+                .cast();
+                dplan.code_map = pg_alloc(
+                    ptr::null_mut(),
+                    npnc * core::mem::size_of::<*mut u32>(),
+                    true,
+                )
+                .cast();
+                dplan.map_n = pg_alloc(ptr::null_mut(), npnc * 4, true).cast();
+                dplan.map_identity = pg_alloc(ptr::null_mut(), npnc, true).cast();
+                dplan.col_remap_needed = pg_alloc(ptr::null_mut(), nc1, true).cast();
+                dplan.fsst_raw =
+                    pg_alloc(ptr::null_mut(), nc1 * core::mem::size_of::<usize>(), true).cast();
+                dplan.fsst_rawlen = pg_alloc(ptr::null_mut(), nc1 * 4, true).cast();
+                dplan.is_zstd = pg_alloc(ptr::null_mut(), nc1, true).cast();
+                if dplan.dicts.is_null()
+                    || dplan.code_map.is_null()
+                    || dplan.map_n.is_null()
+                    || dplan.map_identity.is_null()
+                    || dplan.col_remap_needed.is_null()
+                    || dplan.fsst_raw.is_null()
+                    || dplan.fsst_rawlen.is_null()
+                    || dplan.is_zstd.is_null()
+                {
+                    return Err(oom_err());
+                }
             }
-        }
-        let dom = unsafe { (*dp).dominant } as usize;
-        let total_rows: u64 = cins.iter().map(|h| h.d.nrows).sum();
-        let any_part_has_pass = dom_has_pass || php.iter().any(|&b| b);
-        let pa_nc = if has_preagg {
-            pa_ncubes.max(0) as usize
-        } else {
-            0
-        };
-        let der_nc = der_ncubes.max(0) as usize;
-        let mut eb = SiftErrBuf::default();
-        for (c, &kind) in kinds.iter().enumerate() {
-            if kind != (SIFT_CELL_STR as i32) {
-                continue;
-            }
-            let need_codes = preagg_cubes_need_col(pa_cubes, pa_sketches, pa_nc, c as u16)
-                || preagg_cubes_need_col(der_cubes, der_sketches, der_nc, c as u16);
-            let mut dom_d = ptr::null();
-            let st = unsafe {
-                sift_f2d_part_dict_load_str_try(
+            let dom = { (*dp).dominant } as usize;
+            let total_rows: u64 = cins.iter().map(|h| h.d.nrows).sum();
+            let any_part_has_pass = dom_has_pass || php.iter().any(|&b| b);
+            let pa_nc = if has_preagg {
+                pa_ncubes.max(0) as usize
+            } else {
+                0
+            };
+            let der_nc = der_ncubes.max(0) as usize;
+            let mut eb = SiftErrBuf::default();
+            for (c, &kind) in kinds.iter().enumerate() {
+                if kind != (SIFT_CELL_STR as i32) {
+                    continue;
+                }
+                let need_codes = preagg_cubes_need_col(pa_cubes, pa_sketches, pa_nc, c as u16)
+                    || preagg_cubes_need_col(der_cubes, der_sketches, der_nc, c as u16);
+                let mut dom_d = ptr::null();
+                let st = sift_f2d_part_dict_load_str_try(
                     rel,
                     cins[dom].part,
                     c as c_int,
                     &mut dom_d,
                     &mut eb,
-                )
-            };
-            sift_pg_base::pg::error::check_status(st, &eb)?;
-            if dom_d.is_null() && any_part_has_pass {
-                if need_codes {
-                    return Ok(());
-                }
-                continue;
-            }
-            let mut loaded_dicts: Vec<Option<CPartDict>> = vec![None; np];
-            loaded_dicts[dom] = (!dom_d.is_null()).then(|| unsafe { *dom_d });
-            let mut need_pass = need_codes || (php[dom] && loaded_dicts[dom].is_some());
-            for (p, hin) in cins.iter().enumerate() {
-                if p == dom {
-                    continue;
-                }
-                let mut pd = ptr::null();
-                let st = unsafe {
-                    sift_f2d_part_dict_load_str_try(rel, hin.part, c as c_int, &mut pd, &mut eb)
-                };
+                );
                 sift_pg_base::pg::error::check_status(st, &eb)?;
-                if !pd.is_null() {
-                    loaded_dicts[p] = Some(unsafe { *pd });
-                    if php[p] {
-                        need_pass = true;
-                    }
-                }
-            }
-            if !build_col_dict_inner(
-                &loaded_dicts,
-                dp,
-                c as c_int,
-                eitems,
-                total_rows,
-                need_pass,
-                need_codes,
-                php,
-            )? {
-                return Ok(());
-            }
-        }
-        if has_preagg && pa_nc > 0 && !pa_cubes.is_null() {
-            let pcs = unsafe { opt_slice(pa_cubes, pa_nc) };
-            for cd in pcs {
-                if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-                    let dict_p = unsafe { *(*dp).dicts.add(usize::from(cd.enum_leaf)) };
-                    if dict_p.is_null() || unsafe { (*dict_p).n } > SIFT_PAG_ENUM_SLOTS {
+                if dom_d.is_null() && any_part_has_pass {
+                    if need_codes {
                         return Ok(());
                     }
+                    continue;
+                }
+                let mut loaded_dicts: Vec<Option<CPartDict>> = vec![None; np];
+                loaded_dicts[dom] = (!dom_d.is_null()).then(|| *dom_d);
+                let mut need_pass = need_codes || (php[dom] && loaded_dicts[dom].is_some());
+                for (p, hin) in cins.iter().enumerate() {
+                    if p == dom {
+                        continue;
+                    }
+                    let mut pd = ptr::null();
+                    let st = sift_f2d_part_dict_load_str_try(
+                        rel,
+                        hin.part,
+                        c as c_int,
+                        &mut pd,
+                        &mut eb,
+                    );
+                    sift_pg_base::pg::error::check_status(st, &eb)?;
+                    if !pd.is_null() {
+                        loaded_dicts[p] = Some(*pd);
+                        if php[p] {
+                            need_pass = true;
+                        }
+                    }
+                }
+                if !build_col_dict_inner(
+                    &loaded_dicts,
+                    dp,
+                    c as c_int,
+                    eitems,
+                    total_rows,
+                    need_pass,
+                    need_codes,
+                    php,
+                )? {
+                    return Ok(());
                 }
             }
-        }
-        let dom_rows = cins[dom].d.nrows;
-        if dom_rows.saturating_mul(4) >= total_rows || dom_rows >= 500_000 || any_part_has_pass {
-            unsafe { hyb_adopt_codecs_try(rel, cins[dom].part, dp, nc as c_int)? };
-        }
-        unsafe { *ok_out = true };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            if has_preagg && pa_nc > 0 && !pa_cubes.is_null() {
+                let pcs = opt_slice(pa_cubes, pa_nc);
+                for cd in pcs {
+                    if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
+                        let dict_p = *(*dp).dicts.add(usize::from(cd.enum_leaf));
+                        if dict_p.is_null() || (*dict_p).n > SIFT_PAG_ENUM_SLOTS {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+            let dom_rows = cins[dom].d.nrows;
+            if dom_rows.saturating_mul(4) >= total_rows || dom_rows >= 500_000 || any_part_has_pass
+            {
+                hyb_adopt_codecs_try(rel, cins[dom].part, dp, nc as c_int)?;
+            }
+            *ok_out = true;
+            Ok(())
+        })
+    }
 }
 
 pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(

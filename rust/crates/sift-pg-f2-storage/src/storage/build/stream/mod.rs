@@ -558,9 +558,7 @@ fn stream_km_add_impl(
         let rel = w.rel();
         if !rel.is_null() {
             let mut minor = 0u32;
-            let mut eb = SiftErrBuf::default();
-            let st = sift_r3_saux_meta_minor(rel.cast(), &mut minor, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_pg_base::host_result!(sift_r3_saux_meta_minor(rel.cast(), &mut minor))?;
             if minor >= u32::from(SIFT_F2_FMT_2_4) {
                 sift_f2_marks_add_granule_sub(
                     w.km_builder(),

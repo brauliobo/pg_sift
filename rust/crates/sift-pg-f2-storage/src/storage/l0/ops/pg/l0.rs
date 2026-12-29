@@ -103,91 +103,93 @@ pub unsafe fn sift_r3_l0_xlog_append_try(
     unsafe { r.append_result() }
 }
 pub unsafe fn sift_r3_l0_xlog_redo_try(xr: *mut c_void) -> Result<(), SiftError> {
-    (|| -> Result<(), SiftError> {
-        let mut r1 = StageRows::new(0, 1, xr.cast());
-        unsafe { r1.append_result()? };
-        let len = r1.oid as usize;
-        let rec_sz = size_of::<CXlL0Append>();
-        if len < rec_sz {
-            return Err(corrupt_err(format!("sift L0 append record of {len} bytes")));
-        }
-        let rec = unsafe { &*r1.rows.cast::<CXlL0Append>() };
-        let bb = usize::from(rec.batch_bytes);
-        let legacy = len != rec_sz;
-        if rec.batch_bytes < SIFT_L0_COMPACT_HDR as u16 || (legacy && len != rec_sz + bb) {
-            return Err(corrupt_err(format!(
-                "sift L0 append record length {len} mismatches batch {bb}"
-            )));
-        }
-        if !legacy && r1.result_code == 0 {
-            return Err(corrupt_err(
-                "sift L0 append record missing block reference".to_owned(),
-            ));
-        }
-        let mut r2 = StageRows {
-            mode: 2,
-            result_code: i32::from(rec.is_new),
-            ..Default::default()
-        };
-        r2.ordinal = i32::from(legacy);
-        r2.relation = xr.cast();
-        unsafe { r2.append_result()? };
-        let buf = r2.detail;
-        let step_res = (|| -> Result<(), SiftError> {
-            if r2.count != 0 {
-                let batch = if legacy {
-                    unsafe { r1.rows.byte_add(rec_sz).cast::<c_char>() }
-                } else {
-                    if r2.page.is_null() || r2.value as usize != bb {
-                        return Err(corrupt_err(format!(
-                            "sift L0 append block data length {} mismatches batch {bb}",
-                            r2.value
-                        )));
-                    }
-                    r2.page.cast::<c_char>()
-                };
-                unsafe { sift_rs_l0_apply_page(r2.rows.cast(), r1.rows, batch) };
-                let mut r3 = StageRows {
-                    mode: 3,
-                    result_code: buf,
-                    value: r1.value,
-                    ..Default::default()
-                };
-                unsafe { r3.append_result()? };
+    unsafe {
+        (|| -> Result<(), SiftError> {
+            let mut r1 = StageRows::new(0, 1, xr.cast());
+            r1.append_result()?;
+            let len = r1.oid as usize;
+            let rec_sz = size_of::<CXlL0Append>();
+            if len < rec_sz {
+                return Err(corrupt_err(format!("sift L0 append record of {len} bytes")));
             }
-            Ok(())
-        })();
-        if buf > 0 {
-            {
-                crate::f2::storage::build::du::unlock_release_buf(buf)
+            let rec = &*r1.rows.cast::<CXlL0Append>();
+            let bb = usize::from(rec.batch_bytes);
+            let legacy = len != rec_sz;
+            if rec.batch_bytes < SIFT_L0_COMPACT_HDR as u16 || (legacy && len != rec_sz + bb) {
+                return Err(corrupt_err(format!(
+                    "sift L0 append record length {len} mismatches batch {bb}"
+                )));
+            }
+            if !legacy && r1.result_code == 0 {
+                return Err(corrupt_err(
+                    "sift L0 append record missing block reference".to_owned(),
+                ));
+            }
+            let mut r2 = StageRows {
+                mode: 2,
+                result_code: i32::from(rec.is_new),
+                ..Default::default()
             };
-        }
-        step_res
-    })()
+            r2.ordinal = i32::from(legacy);
+            r2.relation = xr.cast();
+            r2.append_result()?;
+            let buf = r2.detail;
+            let step_res = (|| -> Result<(), SiftError> {
+                if r2.count != 0 {
+                    let batch = if legacy {
+                        r1.rows.byte_add(rec_sz).cast::<c_char>()
+                    } else {
+                        if r2.page.is_null() || r2.value as usize != bb {
+                            return Err(corrupt_err(format!(
+                                "sift L0 append block data length {} mismatches batch {bb}",
+                                r2.value
+                            )));
+                        }
+                        r2.page.cast::<c_char>()
+                    };
+                    sift_rs_l0_apply_page(r2.rows.cast(), r1.rows, batch);
+                    let mut r3 = StageRows {
+                        mode: 3,
+                        result_code: buf,
+                        value: r1.value,
+                        ..Default::default()
+                    };
+                    r3.append_result()?;
+                }
+                Ok(())
+            })();
+            if buf > 0 {
+                crate::f2::storage::build::du::unlock_release_buf(buf);
+            }
+            step_res
+        })()
+    }
 }
 pub unsafe fn sift_r3_l0_xlog_desc_try(buf: *mut u8, xr: *mut c_void) -> Result<(), SiftError> {
-    (|| -> Result<(), SiftError> {
-        let mut r1 = StageRows::new(0, 1, xr.cast());
-        unsafe { r1.append_result()? };
-        let len = r1.oid as usize;
-        let msg = if len < size_of::<CXlL0Append>() {
-            format!("short record of {len} bytes")
-        } else {
-            let rec = unsafe { &*r1.rows.cast::<CXlL0Append>() };
-            format!(
-                "part {} new {} seal {} bytes {} chain_rows {}",
-                rec.part_id, rec.is_new, rec.seal, rec.batch_bytes, rec.chain_rows
-            )
-        };
-        if let Ok(cs) = CString::new(msg) {
-            let mut r2 = StageRows {
-                rows: (cs.as_ptr().cast_mut()).cast(),
-                ..StageRows::new(0, 4, buf.cast())
+    unsafe {
+        (|| -> Result<(), SiftError> {
+            let mut r1 = StageRows::new(0, 1, xr.cast());
+            r1.append_result()?;
+            let len = r1.oid as usize;
+            let msg = if len < size_of::<CXlL0Append>() {
+                format!("short record of {len} bytes")
+            } else {
+                let rec = &*r1.rows.cast::<CXlL0Append>();
+                format!(
+                    "part {} new {} seal {} bytes {} chain_rows {}",
+                    rec.part_id, rec.is_new, rec.seal, rec.batch_bytes, rec.chain_rows
+                )
             };
-            unsafe { r2.append_result()? };
-        }
-        Ok(())
-    })()
+            if let Ok(cs) = CString::new(msg) {
+                let mut r2 = StageRows {
+                    rows: (cs.as_ptr().cast_mut()).cast(),
+                    ..StageRows::new(0, 4, buf.cast())
+                };
+                r2.append_result()?;
+            }
+            Ok(())
+        })()
+    }
 }
 pub unsafe fn sift_r3_l0_stage_row_source_try(
     rel: *mut HostRel,
@@ -206,19 +208,21 @@ pub unsafe fn sift_r3_l0_manifest_route_try(
     key_lo_out: *mut u8,
     key_hi_out: *mut u8,
 ) -> Result<(), SiftError> {
-    let mut r = StageRows {
-        rows: routing.cast(),
-        page: key.cast_mut().cast(),
-        ..StageRows::new(1, 1, rel.cast())
-    };
-    unsafe { r.append_result()? };
-    let e = unsafe { &*r.page.cast::<sift_f2_manifest::SiftPartitionEntry>() };
     unsafe {
+        let mut r = StageRows {
+            rows: routing.cast(),
+            page: key.cast_mut().cast(),
+            ..StageRows::new(1, 1, rel.cast())
+        };
+        r.append_result()?;
+        let e = &*r.page.cast::<sift_f2_manifest::SiftPartitionEntry>();
+
         *part_id_out = e.part_id;
         ptr::copy_nonoverlapping(e.key_lo.as_ptr(), key_lo_out, SIFT_BOUND_BYTES);
         ptr::copy_nonoverlapping(e.key_hi.as_ptr(), key_hi_out, SIFT_BOUND_BYTES);
+
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe fn sift_r3_l0_rowbuf_new_try(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
@@ -338,14 +342,15 @@ pub unsafe fn sift_r3_l0_part_tail_read_try(
     tv_buf: *mut CSiftPartTailView,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = part_tail_read_inner(
-        rel,
-        unsafe { &*entry.cast::<sift_f2_manifest::SiftPartitionEntry>() },
-        unsafe { &mut *tv_buf.cast::<CSiftPartTailView>() },
-    );
-    if res.is_ok() {
-        let tv = unsafe { &*tv_buf.cast::<CSiftPartTailView>() };
-        unsafe {
+    unsafe {
+        let res = part_tail_read_inner(
+            rel,
+            &*entry.cast::<sift_f2_manifest::SiftPartitionEntry>(),
+            &mut *tv_buf.cast::<CSiftPartTailView>(),
+        );
+        if res.is_ok() {
+            let tv = &*tv_buf.cast::<CSiftPartTailView>();
+
             *l0_head_out = tv.l0_head;
             ptr::copy_nonoverlapping(
                 (&raw const tv.l0_bounds).cast::<u8>(),
@@ -353,8 +358,8 @@ pub unsafe fn sift_r3_l0_part_tail_read_try(
                 size_of::<CL0Bounds>(),
             );
         }
+        unit_to_status(res, err)
     }
-    unsafe { unit_to_status(res, err) }
 }
 pub unsafe fn sift_r3_l0_part_lock_acquire_try(
     rel: *mut HostRel,
@@ -388,21 +393,23 @@ pub unsafe fn sift_r3_l0_manifest_lock_part_try(
     entry_buf: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = StageRows::default();
-    r.kind = 1;
-    r.mode = 7;
-    r.relation = rel.cast();
-    r.value = unsafe { *part_id };
-    r.rows = (*key_lo).cast_mut().cast();
-    r.page = entry_buf;
-    let st = unsafe { r.append(err) };
-    if st == SiftStatus::Ok {
-        unsafe {
+    unsafe {
+        let mut r = StageRows {
+            kind: 1,
+            mode: 7,
+            relation: rel.cast(),
+            value: *part_id,
+            rows: (*key_lo).cast_mut().cast(),
+            page: entry_buf,
+            ..StageRows::default()
+        };
+        let st = r.append(err);
+        if st == SiftStatus::Ok {
             *part_id = r.value;
             *key_lo = r.rows.cast();
         }
+        st
     }
-    st
 }
 pub unsafe fn sift_r3_l0_note_slab_flush(href: bool) {
     let mut r = BuildRuntime {
@@ -475,9 +482,6 @@ pub unsafe fn sift_r3_l0_hot_table_try_c() -> *mut c_void {
     unsafe { r.inspect() };
     r.state
 }
-pub unsafe fn sift_r3_l0_hot_table_gc(t: *mut c_void) -> *mut c_void {
-    t
-}
 pub unsafe fn sift_r3_l0_hot_table_hot(t: *mut c_void) -> *mut c_void {
     unsafe { t.byte_add(SIFT_L0_TABLE_HOT_OFF) }
 }
@@ -501,59 +505,65 @@ pub unsafe fn sift_r3_l0_hot_scan_dir_try(
         let ho = stor_globals().part_id;
         let r = l0_scan_impl(&h.io, anchor, &v, true);
         if r.is_err() {
-            let mut cr = BuildRuntime::default();
-            cr.kind = 2;
-            cr.mode = 7;
-            cr.state = (&raw mut h.x).cast();
-            cr.oid = ho;
-            cr.result_code = h.rd;
+            let mut cr = BuildRuntime {
+                kind: 2,
+                mode: 7,
+                state: (&raw mut h.x).cast(),
+                oid: ho,
+                result_code: h.rd,
+                ..BuildRuntime::default()
+            };
             unsafe { cr.inspect() };
         }
         r
     })()
 }
 pub unsafe fn sift_r3_l0_hot_my_shard() -> u32 {
-    if unsafe { bl_dsm_fail(c"l0_shard_0") } {
-        return 0;
+    unsafe {
+        if bl_dsm_fail(c"l0_shard_0") {
+            return 0;
+        }
+        if bl_dsm_fail(c"l0_shard_1") {
+            return 1;
+        }
+        let mut r = BuildRuntime {
+            kind: 1,
+            mode: 1,
+            ..Default::default()
+        };
+        r.inspect();
+        r.oid
     }
-    if unsafe { bl_dsm_fail(c"l0_shard_1") } {
-        return 1;
-    }
-    let mut r = BuildRuntime {
-        kind: 1,
-        mode: 1,
-        ..Default::default()
-    };
-    unsafe { r.inspect() };
-    r.oid
 }
 pub unsafe fn sift_r3_l0_hot_partition_is_hot(rel: *mut HostRel, part_id: u64, busy: bool) -> bool {
-    let mut qr = BuildRuntime {
-        kind: 1,
-        mode: 2,
-        state: rel.cast(),
-        value: part_id,
-        ..Default::default()
-    };
-    unsafe { qr.inspect() };
-    let q = qr.relation.cast::<u8>();
-    let streak = unsafe { &*q.add(20).cast::<AtomicU32>() };
-    let hot_ep = unsafe { &*q.add(24).cast::<AtomicU32>() };
-    if !busy {
-        if streak.load(Ordering::Relaxed) != 0 {
-            streak.store(0, Ordering::Relaxed);
+    unsafe {
+        let mut qr = BuildRuntime {
+            kind: 1,
+            mode: 2,
+            state: rel.cast(),
+            value: part_id,
+            ..Default::default()
+        };
+        qr.inspect();
+        let q = qr.relation.cast::<u8>();
+        let streak = &*q.add(20).cast::<AtomicU32>();
+        let hot_ep = &*q.add(24).cast::<AtomicU32>();
+        if !busy {
+            if streak.load(Ordering::Relaxed) != 0 {
+                streak.store(0, Ordering::Relaxed);
+            }
+        } else if streak.fetch_add(1, Ordering::Relaxed).wrapping_add(1) >= SIFT_COMB_HOT_STREAK {
+            hot_ep.store(SIFT_COMB_HOT_EPOCHS, Ordering::Relaxed);
         }
-    } else if streak.fetch_add(1, Ordering::Relaxed).wrapping_add(1) >= SIFT_COMB_HOT_STREAK {
-        hot_ep.store(SIFT_COMB_HOT_EPOCHS, Ordering::Relaxed);
+        let mut hr = BuildRuntime {
+            kind: 2,
+            mode: 11,
+            state: q.cast(),
+            ..Default::default()
+        };
+        hr.inspect();
+        hr.result_code != 0
     }
-    let mut hr = BuildRuntime {
-        kind: 2,
-        mode: 11,
-        state: q.cast(),
-        ..Default::default()
-    };
-    unsafe { hr.inspect() };
-    hr.result_code != 0
 }
 /* ---- `l0_ffi/shard_dir/{mod,apply}.rs` hooks ---- */
 pub unsafe fn sift_r3_l0s_io_alloc_pooled_try(

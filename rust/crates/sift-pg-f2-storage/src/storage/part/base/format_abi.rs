@@ -1,4 +1,3 @@
-use crate::f2::manifest::core_ext_vis::{sift_rs_extlist_read, sift_rs_extlist_write_guarded};
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::part::base::CSecDirEntry;
@@ -245,46 +244,21 @@ pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
     cx_out: &mut *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        {
-            sift_rs_part_prepare_sections(
-                opt_slice_mut(secs.cast(), nsec as usize),
-                nsec,
-                hdr_ver,
-                fmt21_flags,
-                req_compat,
-                cx_out,
-            )
-        }
+        sift_rs_part_prepare_sections(
+            opt_slice_mut(secs.cast(), nsec as usize),
+            nsec,
+            hdr_ver,
+            fmt21_flags,
+            req_compat,
+            cx_out,
+        )
     }
 }
-pub(crate) use crate::f2::storage::build::core::externs::sift_r3_bs_part_publish_caps_try as sift_r3_pf_publish_caps_try;
-
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_extlist_write_try(
-    rel: *mut HostRel,
-    part_gen: u64,
-    part_id: u32,
-    ext: *const CExtent,
-    n: c_int,
-    guard: *mut sift_abi::HostBuildGuard,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_extlist_write_guarded(rel, part_gen, part_id, ext, n, guard, out) }
-}
-
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_extlist_read_try(
-    rel: *mut HostRel,
-    blk: u32,
-    part_gen: u64,
-    part_id: u32,
-    n: c_int,
-    pages_out: *mut *mut u32,
-    npages_out: *mut c_int,
-    out: &mut *mut CExtent,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_extlist_read(rel, blk, part_gen, part_id, n, pages_out, npages_out, out) }
-}
+pub(crate) use crate::f2::manifest::core_ext_vis::{
+    sift_rs_extlist_read as sift_r3_pf_extlist_read_try,
+    sift_rs_extlist_write_guarded as sift_r3_pf_extlist_write_try,
+};
+pub(crate) use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps as sift_r3_pf_publish_caps_try;
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_pack_read_try(
     _rel: *mut c_void,

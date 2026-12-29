@@ -26,9 +26,8 @@ use crate::f2::storage::build::core::stage_abi::{
 use crate::f2::storage::build::core::stream_write::build_rowbuf_reset_impl;
 use crate::f2::storage::build::core::{
     CBuildPtr, CBuildRange, CManifestEdit, SIFT_MAX_PART_LEVEL, SIFT_PACKED_SLOT_MAX_BYTES,
-    SIFT_TIER_COLD_L2, f2rel_spec, sift_r3_bs_allocset_create_try, sift_r3_bs_del_route_try,
-    sift_r3_bs_granule_rows, sift_r3_bs_rowbuf_free, sift_r3_bs_rowbuf_new_try,
-    sift_r3_bs_rowbuf_rows_try, sift_r3_bs_shred_reset_keys_try,
+    SIFT_TIER_COLD_L2, bs_allocset_create, bs_rowbuf_new, f2rel_spec, sift_r3_bs_granule_rows,
+    sift_r3_bs_rowbuf_free, sift_r3_bs_shred_reset_keys_try,
 };
 use crate::f2::storage::build::stage_slice::exports::sift_r3_stage_measure_slice;
 use crate::f2::storage::codec::p1::{
@@ -39,14 +38,14 @@ use crate::f2::storage::common::{
 };
 use crate::f2::storage::granule::part::write_abi::SIFT_PART_FLAG_BUILT;
 use crate::f2::storage::l0::rowbuf::{
-    CCell, CPartSpec, CRowBuf, CRows, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS,
+    CCell, CPartSpec, CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS,
     sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset,
 };
 pub use crate::storage::build::core::build::exports::*;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub const SIFT_PARTLIST_CAP: usize = 25;
 pub use crate::abi::SIFT_BUDGET_MAINT_MEM;
@@ -241,15 +240,7 @@ fn b_tiny(b: CBuildPtr) -> *mut bool {
 fn b_stage_stats(b: CBuildPtr) -> *mut c_void {
     unsafe { b.field(8312) }
 }
-#[inline]
-pub unsafe fn sift_r3_bld_small_allocset_try(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-    out: &mut *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_host_pg_mcxt_create_small(parent, name, out, err) }
-}
+pub use crate::pg::externs::sift_host_pg_mcxt_create_small as sift_r3_bld_small_allocset_try;
 #[inline]
 pub fn sift_r3_bld_lwlock_acquire(lock: *mut c_void) {
     crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_acq(lock, true);
@@ -317,7 +308,6 @@ pub use crate::f2::storage::l0::uniq::unique::{
     sift_r3_f2_unique_build_begin as sift_r3_bld_unique_begin_try,
     sift_r3_f2_unique_build_end as sift_r3_bld_unique_end_try,
 };
-use crate::pg::externs::sift_host_pg_mcxt_create_small;
 fn run_full(b: CBuildPtr) -> bool {
     unsafe {
         let rb = &**b_rb(b);
@@ -334,18 +324,15 @@ fn write_ended(b: CBuildPtr) -> Result<(), SiftError> {
     unsafe {
         if *b_nended(b) > 0 {
             let sp = &*(*b.splits()).add(*b_range(b) as usize);
-            let mut eb = SiftErrBuf::default();
-            check_host(
-                sift_r3_bs_del_route_try(
-                    b.index().cast(),
-                    sp.id,
-                    sp.lo.as_ptr(),
-                    *b_ended(b),
-                    *b_nended(b),
-                    f2rel_spec(b.f()),
-                    &mut eb,
-                ),
-                &eb,
+            let mut blk = 0u32;
+            crate::f2::storage::l0::del::route_slab::sift_r3_del_route(
+                b.index().cast(),
+                sp.id,
+                sp.lo.as_ptr(),
+                *b_ended(b),
+                *b_nended(b),
+                f2rel_spec(b.f()).cast(),
+                &mut blk,
             )?;
         }
         *b_nended(b) = 0;
@@ -422,15 +409,12 @@ fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
         let freed = (**b_rb(b)).mem_bytes as usize;
         sift_r3_bs_rowbuf_free(*b_rb(b));
         sift_r3_bs_shred_reset_keys_try(b.index().cast())?;
-        let mut eb = SiftErrBuf::default();
         sift_r3_p1_mem_release_os(freed);
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(b.cx());
-        let mut rb = ptr::null_mut();
-        let st = sift_r3_bs_rowbuf_new_try(f2rel_spec(b.f()), &mut rb, &mut eb);
+        let res = bs_rowbuf_new(f2rel_spec(b.f()));
         sift_r3_mcxt_switch(old);
-        check_host(st, &eb)?;
-        *b_rb(b) = rb;
+        *b_rb(b) = res?;
         Ok(())
     }
 }

@@ -203,9 +203,9 @@ fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError>
                 return Ok(false);
             }
             let mut hit = false;
-            let mut eb = SiftErrBuf::default();
-            let st = sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, len, &mut hit, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(
+                o.collid, &o.nd, s, len, &mut hit
+            ))?;
             return Ok(hit);
         }
         let found = sift_like_find(&o.nd, s.cast::<u8>(), len as usize) >= 0;
@@ -407,9 +407,7 @@ fn fsst_bits(
         let nn = c.nnonnull as u32;
         let mut f = fsst_chunk_zeroed();
         let mut ok = false;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_rs_fsst_chunk_open(c, &mut f, &mut ok, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_rs_fsst_chunk_open(c, &mut f, &mut ok))?;
         if !ok {
             return Err(corrupt_err(
                 "sift: the symbol table of a string chunk is damaged",
@@ -631,12 +629,11 @@ pub unsafe fn sift_r3_cfstr_memo_strs_in(
     }: SiftR3CfstrMemoStrsInArgs,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let found = memo_strs_in_impl(&*m, &*v, col, rows, nrows, out)?;
             *found_out = found;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 #[derive(Debug)]
@@ -663,12 +660,11 @@ pub unsafe fn sift_r3_cfstr_bits_live_in(
     }: SiftR3CfstrBitsLiveInArgs,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let handled = cfstr_bits_live_in_impl(m, &*cp, &*c, dense_live, live_nn, dense)?;
             *handled_out = handled;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_cfstr_bits_live(

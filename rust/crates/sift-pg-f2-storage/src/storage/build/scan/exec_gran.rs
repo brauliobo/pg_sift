@@ -46,31 +46,33 @@ pub(crate) unsafe fn scan_sparse_rows_impl(
     decided: *mut bool,
     rows: *mut u16,
 ) -> Result<c_int, SiftError> {
-    if gd.is_null() {
-        return Ok(-1);
-    }
-    let info = unsafe { CScanPgInfo::load(s) };
-    let cap = unsafe { (*gd).nrows } / SIFT_NULL_SPARSE_MAX_DIV as u16;
-    for k in 0..info.npreds.max(0) as usize {
-        let (dec_k, exc_k, p) =
-            unsafe { (*decided.add(k), *exceptions.add(k), &*info.preds.add(k)) };
-        let d = unsafe { &*(*schema).cols.add(p.col as usize) };
-        let mut mop = CScanOp {
-            schema,
-            k: p.col,
-            ..Default::default()
-        };
-        unsafe { sift_scan_pg_misc_cb(5, &mut mop) };
-        if dec_k || p.op != COL_CMP_NOTNULL || d.parent >= 0 || d.lane > 0 || mop.b0 || exc_k {
-            continue;
+    unsafe {
+        if gd.is_null() {
+            return Ok(-1);
         }
-        let n = super::op_dispatch_ops::scan_read_nonnull_rows(rel, part, gd, p.col, rows, cap)?;
-        if n <= c_int::from(cap) {
-            unsafe { *decided.add(k) = true };
-            return Ok(n);
+        let info = CScanPgInfo::load(s);
+        let cap = { (*gd).nrows } / SIFT_NULL_SPARSE_MAX_DIV as u16;
+        for k in 0..info.npreds.max(0) as usize {
+            let (dec_k, exc_k, p) = (*decided.add(k), *exceptions.add(k), &*info.preds.add(k));
+            let d = &*(*schema).cols.add(p.col as usize);
+            let mut mop = CScanOp {
+                schema,
+                k: p.col,
+                ..Default::default()
+            };
+            sift_scan_pg_misc_cb(5, &mut mop);
+            if dec_k || p.op != COL_CMP_NOTNULL || d.parent >= 0 || d.lane > 0 || mop.b0 || exc_k {
+                continue;
+            }
+            let n =
+                super::op_dispatch_ops::scan_read_nonnull_rows(rel, part, gd, p.col, rows, cap)?;
+            if n <= c_int::from(cap) {
+                *decided.add(k) = true;
+                return Ok(n);
+            }
         }
+        Ok(-1)
     }
-    Ok(-1)
 }
 
 unsafe fn probe_skips(
@@ -618,71 +620,73 @@ unsafe fn price_filter(
     pp: &CPartPreds,
     schema: &CSiftColSchema,
 ) -> Result<(), SiftError> {
-    if info.flag(FLG_AF_SEEN_ANY) || info.npreds <= 0 {
-        return Ok(());
-    }
-    let np = info.npreds as usize;
-    let mut init = vec![CConjunctInit::default(); np];
-    let mut read_op = CScanOp {
-        s,
-        p0: init.as_mut_ptr().cast(),
-        b0: false,
-        ..Default::default()
-    };
-    pg_op(20, &mut read_op)?;
-    let ng = unsafe { (*(*pin).part).hdr.ngranules } as usize;
-    for (k, slot) in init.iter_mut().enumerate().take(np) {
-        let p = unsafe { &*info.preds.add(k) };
-        let mut dop = CScanOp {
-            p0: unsafe { pp.cf.add(k) }.cast(),
+    unsafe {
+        if info.flag(FLG_AF_SEEN_ANY) || info.npreds <= 0 {
+            return Ok(());
+        }
+        let np = info.npreds as usize;
+        let mut init = vec![CConjunctInit::default(); np];
+        let mut read_op = CScanOp {
+            s,
+            p0: init.as_mut_ptr().cast(),
+            b0: false,
             ..Default::default()
         };
-        unsafe { sift_scan_pg_misc_cb(9, &mut dop) };
-        let has_dict = dop.b1;
-        let is_int_eq = !has_dict
-            && p.op == COL_CMP_EQ
-            && unsafe { (*schema.cols.add(p.col as usize)).store } == SIFT_COLS_INT;
-        let esel = if is_int_eq {
-            let mut zop = CScanOp {
-                rel,
-                pin,
-                k: p.col,
+        pg_op(20, &mut read_op)?;
+        let ng = { (*(*pin).part).hdr.ngranules } as usize;
+        for (k, slot) in init.iter_mut().enumerate().take(np) {
+            let p = &*info.preds.add(k);
+            let mut dop = CScanOp {
+                p0: { pp.cf.add(k) }.cast(),
                 ..Default::default()
             };
-            pg_op(12, &mut zop)?;
-            if zop.p0.is_null() {
-                1.0
+            sift_scan_pg_misc_cb(9, &mut dop);
+            let has_dict = dop.b1;
+            let is_int_eq =
+                !has_dict && p.op == COL_CMP_EQ && { (*schema.cols.add(p.col as usize)).store }
+                    == SIFT_COLS_INT;
+            let esel = if is_int_eq {
+                let mut zop = CScanOp {
+                    rel,
+                    pin,
+                    k: p.col,
+                    ..Default::default()
+                };
+                pg_op(12, &mut zop)?;
+                if zop.p0.is_null() {
+                    1.0
+                } else {
+                    let zs = crate::guard::opt_slice(zop.p0.cast::<SiftZone>(), ng);
+                    let pairs: Vec<(i64, i64, u32)> = zs
+                        .iter()
+                        .map(|z| (z.min_bits as i64, z.max_bits as i64, z.flags))
+                        .collect();
+                    eq_pass_selectivity(&pairs)
+                }
             } else {
-                let zs = unsafe { crate::guard::opt_slice(zop.p0.cast::<SiftZone>(), ng) };
-                let pairs: Vec<(i64, i64, u32)> = zs
-                    .iter()
-                    .map(|z| (z.min_bits as i64, z.max_bits as i64, z.flags))
-                    .collect();
-                eq_pass_selectivity(&pairs)
-            }
-        } else {
-            1.0
+                1.0
+            };
+            let (pass, cpu) = price_filter_prior(
+                has_dict,
+                dop.u0 as u32,
+                dop.u1 as u32,
+                dop.u2 as u32,
+                is_int_eq,
+                slot.pass_prior,
+                slot.cpu_ns_row,
+                esel,
+            );
+            slot.pass_prior = pass;
+            slot.cpu_ns_row = cpu;
+        }
+        let mut set_op = CScanOp {
+            s,
+            p0: init.as_mut_ptr().cast(),
+            b0: true,
+            ..Default::default()
         };
-        let (pass, cpu) = price_filter_prior(
-            has_dict,
-            dop.u0 as u32,
-            dop.u1 as u32,
-            dop.u2 as u32,
-            is_int_eq,
-            slot.pass_prior,
-            slot.cpu_ns_row,
-            esel,
-        );
-        slot.pass_prior = pass;
-        slot.cpu_ns_row = cpu;
+        pg_op(20, &mut set_op)
     }
-    let mut set_op = CScanOp {
-        s,
-        p0: init.as_mut_ptr().cast(),
-        b0: true,
-        ..Default::default()
-    };
-    pg_op(20, &mut set_op)
 }
 
 pub(crate) unsafe fn part_open_slot_impl(

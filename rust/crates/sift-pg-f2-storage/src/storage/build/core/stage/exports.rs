@@ -24,11 +24,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
         sift_r3_st_phase_visit(8);
         let mut eb = SiftErrBuf::default();
         let cur_cx = sift_r3_mcxt_current();
-        let mut cx = ptr::null_mut();
-        check_host(
-            sift_r3_bs_allocset_create_try(cur_cx, c"sift f2 stage".as_ptr(), &mut cx, &mut eb),
-            &eb,
-        )?;
+        let cx = bs_allocset_create(cur_cx, c"sift f2 stage".as_ptr())?;
         sift_r3_mcxt_switch(cx);
         let res = (|| -> Result<*mut CF2Stage, SiftError> {
             let st_ptr = scope_alloc(core::mem::size_of::<CF2Stage>(), true)?.cast::<CF2Stage>();
@@ -107,17 +103,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
             sift_r3_st_stats_set_cur(stats);
             st.cx = cx;
             if !parallel && !direct_spill {
-                let mut pcx = ptr::null_mut();
-                check_host(
-                    sift_r3_bs_allocset_create_try(
-                        cx,
-                        c"sift f2 stage pool".as_ptr(),
-                        &mut pcx,
-                        &mut eb,
-                    ),
-                    &eb,
-                )?;
-                st.pool_cx = pcx;
+                st.pool_cx = bs_allocset_create(cx, c"sift f2 stage pool".as_ptr())?;
             }
             {
                 let participants = (nparticipants.max(1)) as usize;

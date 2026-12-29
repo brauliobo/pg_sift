@@ -1,7 +1,7 @@
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::f2::storage::build::core::sift_r3_bs_allocset_create_try;
+use crate::f2::storage::build::core::bs_allocset_create;
 use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::granule::part::write_abi::{
     CPartIn, CSecInput, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES,
@@ -12,7 +12,7 @@ use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::{CSecDirEntry, SIFT_SEC_FLAG_INLINE};
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 fn find_sec(secs: &[CSecInput], tag: u16) -> Option<CSecInput> {
@@ -71,15 +71,8 @@ pub(crate) fn dyn_part_build_sec_impl(
         }
         let gdir = gdir_sec.data.cast::<CGranuleDesc>();
         let old = sift_r3_mcxt_current();
-        let create_ctx = |parent: *mut HostMemCtx,
-                          name: &core::ffi::CStr|
-         -> Result<*mut HostMemCtx, SiftError> {
-            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_bs_allocset_create_try(parent, name.as_ptr(), output, eb)
-            })
-        };
-        let scratch = create_ctx(old, c"sift dyn part build")?;
-        let row_cx = match create_ctx(scratch, c"sift dyn part row") {
+        let scratch = bs_allocset_create(old, c"sift dyn part build".as_ptr())?;
+        let row_cx = match bs_allocset_create(scratch, c"sift dyn part row".as_ptr()) {
             Ok(c) => c,
             Err(e) => {
                 sift_r3_rb_ctx_delete(scratch);

@@ -19,8 +19,6 @@ unsafe extern "C" {
     pub fn sift_f2c_l0_fanout() -> i64;
     pub fn sift_f2c_l0_max() -> i64;
     pub fn sift_f2c_l1_max() -> i64;
-    pub fn sift_r3_temp_file_limit() -> c_int;
-    pub fn sift_f2c_adopt_limit() -> c_int;
     #[link_name = "GetCurrentTimestamp"]
     pub fn sift_f2v_now_us() -> i64;
     pub fn sift_f2v_naptime_ms() -> c_int;
@@ -29,7 +27,6 @@ unsafe extern "C" {
     pub fn sift_f2v_is_autovac() -> bool;
     pub fn sift_f2c_err_is_space() -> bool;
     pub fn sift_f2c_rowbuf_caps(rows_out: *mut c_int, elems_out: *mut u32);
-    pub fn sift_f2c_interrupts_hold(hold: bool);
     pub fn sift_f2c_gate_compact();
     pub fn sift_f2c_gate_release();
     pub fn sift_f2c_gate_rows();
@@ -40,7 +37,6 @@ unsafe extern "C" {
     pub fn sift_f2c_compact_note(res: *const CSiftCompactResult, is_join: bool, done: bool);
     pub fn sift_f2v_tail_tier(rel: *mut HostRel) -> c_int;
     pub fn sift_f2c_mem_cx_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
-    pub fn sift_f2c_mem_budget(mem: *const sift_abi::HostMemTracker) -> usize;
     pub fn sift_f2c_par_env(
         rel: *mut HostRel,
         w: *mut c_int,
@@ -137,12 +133,33 @@ pub unsafe fn sift_f2c_holdoff_count() -> u32 {
     unsafe { sift_pg_base::pg::externs::InterruptHoldoffCount }
 }
 #[inline]
-pub unsafe fn sift_f2c_bridge_slot_push(
-    list: *mut sift_abi::PgList,
-    slot: c_int,
-) -> *mut sift_abi::PgList {
-    unsafe { sift_pg_base::pg::server::lappend_int(list, slot) }
+pub unsafe fn sift_r3_temp_file_limit() -> c_int {
+    unsafe { sift_pg_base::pg::externs::temp_file_limit }
 }
+#[inline]
+pub unsafe fn sift_f2c_adopt_limit() -> c_int {
+    unsafe {
+        crate::c::sift_host_limit_get(
+            c"compact_adopt_max".as_ptr(),
+            crate::f2::storage::compact::runner::pg_try::SIFT_COMPACT_ADOPT_MAX,
+        ) as c_int
+    }
+}
+#[inline]
+pub unsafe fn sift_f2c_interrupts_hold(hold: bool) {
+    unsafe {
+        if hold {
+            sift_pg_base::pg::externs::InterruptHoldoffCount += 1;
+        } else {
+            sift_pg_base::pg::externs::InterruptHoldoffCount -= 1;
+        }
+    }
+}
+#[inline]
+pub unsafe fn sift_f2c_mem_budget(mem: *const sift_abi::HostMemTracker) -> usize {
+    unsafe { (*mem.cast::<crate::f2::storage::build::compact_hooks::CMemTrackerPrefix>()).budget }
+}
+pub use sift_pg_base::pg::server::lappend_int as sift_f2c_bridge_slot_push;
 #[inline]
 pub unsafe fn sift_f2c_rel_is_table(rel: *mut HostRel) -> bool {
     unsafe {

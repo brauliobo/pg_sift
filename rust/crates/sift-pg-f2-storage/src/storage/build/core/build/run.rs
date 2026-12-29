@@ -13,8 +13,8 @@ pub(super) unsafe fn write_part_rb(
         )?
         .cast::<CColIn>();
         sift_r3_bld_rowbuf_cluster_try(rb, spec, SIFT_TIER_COLD_L2)?;
-        let mut rows: CRows = core::mem::zeroed();
-        sift_r3_bs_rowbuf_rows_try(rb, cols, spec, &mut rows)?;
+        let mut rows =
+            crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(rb, cols, spec);
         rows.part_flags = flags;
         rows.derived = b.derived_ptr().cast_mut();
         rows.bulk_tail = true;
@@ -192,7 +192,7 @@ pub(super) fn build_target_parts(
     if max_parts < 2 {
         return 1;
     }
-    let grows = sift_r3_bs_granule_rows() as f64;
+    let grows = unsafe { sift_r3_bs_granule_rows() } as f64;
     let mut target = (est_comp_bytes / part_target)
         .ceil()
         .max(2.0)
@@ -252,17 +252,13 @@ pub(super) unsafe fn build_ranges(
             return Ok(());
         }
         sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-        let sample_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_bs_allocset_create_try(b.cx(), c"sift f2 build sample".as_ptr(), output, eb)
-        })?;
+        let sample_cx = bs_allocset_create(b.cx(), c"sift f2 build sample".as_ptr())?;
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(sample_cx);
         let res = (|| -> Result<(), SiftError> {
             let split_keys = scope_alloc((plan.capacity as usize) * SIFT_BOUND_BYTES, false)?
                 .cast::<[u8; SIFT_BOUND_BYTES]>();
-            let srb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_bs_rowbuf_new_try(spec, output, eb)
-            })?;
+            let srb = bs_rowbuf_new(spec)?;
             let mut sample = CBuildSample {
                 bs: b.0,
                 split_keys,

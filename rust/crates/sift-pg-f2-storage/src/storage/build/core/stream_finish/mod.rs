@@ -4,31 +4,19 @@ use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::f2::storage::build::core::build::{check_host, run_status};
+use crate::f2::storage::build::core::build::run_status;
 use crate::f2::storage::build::core::stream_write::stream_flush_granule_impl;
 use crate::f2::storage::build::core::{
     CStreamPtr, INVALID_BLOCK_NUMBER, SIFT_AUX_BUDGET_SIZE, SIFT_F2_FMT_2_4,
     SIFT_INLINE_EXTENT_RESERVE, SIFT_PACKED_SLOT_MAX_BYTES, SIFT_PAGE_PAYLOAD, SIFT_PART_HDR_SIZE,
     SIFT_STREAM_EXTENT_BLKS, SIFT_STREAM_STAGE_BYTES, f2rel_spec, shared_dicts, shared_dictsec,
-    shared_npromo, shared_promos, sift_r3_bs_abort_release_quiet, sift_r3_bs_agg_totals_finish_try,
-    sift_r3_bs_aux_begin, sift_r3_bs_aux_charge, sift_r3_bs_aux_col_stats, sift_r3_bs_aux_kll_k,
-    sift_r3_bs_aux_marks, sift_r3_bs_build_note_tiny, sift_r3_bs_bulk_abort,
+    shared_npromo, shared_promos, sift_r3_bs_abort_release_quiet, sift_r3_bs_bulk_abort,
     sift_r3_bs_bulk_begin_try, sift_r3_bs_bulk_end_try, sift_r3_bs_bulk_extend_try,
-    sift_r3_bs_bulk_run_abort, sift_r3_bs_bulk_run_end_try, sift_r3_bs_col_stats_codes_try,
-    sift_r3_bs_col_stats_finish_try, sift_r3_bs_daymask_add_section_try,
-    sift_r3_bs_derived_finish_try, sift_r3_bs_emit_page_io_try, sift_r3_bs_extlist_write_try,
-    sift_r3_bs_format_version, sift_r3_bs_fsm_alloc_bulk_extent_try,
-    sift_r3_bs_fsm_alloc_meta_page_try, sift_r3_bs_fsm_release_try, sift_r3_bs_granule_rows,
-    sift_r3_bs_key_marks_aux_bytes, sift_r3_bs_key_marks_cap_subgran,
-    sift_r3_bs_key_marks_finish_try, sift_r3_bs_key_marks_sound_try,
-    sift_r3_bs_kll_add_section_try, sift_r3_bs_mstats_finish_try, sift_r3_bs_mstats_free,
-    sift_r3_bs_part_add_tstride_try, sift_r3_bs_part_build_desc, sift_r3_bs_part_encode_schema_try,
-    sift_r3_bs_part_inline_sec_bytes, sift_r3_bs_part_inline_sections,
-    sift_r3_bs_part_publish_caps_try, sift_r3_bs_part_secdir_init,
-    sift_r3_bs_part_write_header_try, sift_r3_bs_part_write_try, sift_r3_bs_part_write_version_try,
-    sift_r3_bs_part_zones_time_bounds, sift_r3_bs_preagg_cell_counts_try,
-    sift_r3_bs_release_one_part_quiet, sift_r3_bs_stream_point_free,
-    sift_r3_bs_uniq_filter_finish_try, sift_r3_bs_vers_maybe_compact_try,
+    sift_r3_bs_bulk_run_end_try, sift_r3_bs_derived_finish_try, sift_r3_bs_emit_page_io_try,
+    sift_r3_bs_fsm_alloc_bulk_extent_try, sift_r3_bs_fsm_alloc_meta_page_try,
+    sift_r3_bs_fsm_release_try, sift_r3_bs_granule_rows, sift_r3_bs_key_marks_aux_bytes,
+    sift_r3_bs_part_inline_sec_bytes, sift_r3_bs_part_zones_time_bounds,
+    sift_r3_bs_preagg_cell_counts_try, sift_r3_bs_release_one_part_quiet,
 };
 use crate::f2::storage::build::stream::{
     sift_r3_saux_meta_minor, sift_r3_stream_point_finish, sift_r3_stream_skip_finish,

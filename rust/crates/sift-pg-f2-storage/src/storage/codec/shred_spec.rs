@@ -199,7 +199,7 @@ pub unsafe fn sift_rs_shred_spec_parse(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             if out_spec.is_null() {
                 return Err(SiftError::invalid(
                     "sift_shred_spec_parse: null output pointer",
@@ -247,7 +247,6 @@ pub unsafe fn sift_rs_shred_spec_parse(
             let c_spec = materialize_spec(&parsed)?;
             *out_spec = c_spec;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }

@@ -183,56 +183,69 @@ fn hpack_tail_test(
         out[w] = m;
     }
 }
+pub(super) unsafe fn preflight_cf_header<'a, T>(
+    c: *const T,
+    t: *const SiftCfTest,
+    max_bits: u32,
+    meta: impl FnOnce(&T) -> (u8, u32),
+) -> Result<(&'a T, &'a SiftCfTest, u32), SiftCfResult> {
+    if c.is_null() || t.is_null() {
+        return Err(SiftCfResult::Unsupported);
+    }
+    let (cf, test) = unsafe { (&*c, &*t) };
+    let (raw_bits, n) = meta(cf);
+    let bits = u32::from(raw_bits);
+    if let Some(early) = preflight_bits_n(bits, max_bits, n) {
+        return Err(early);
+    }
+    Ok((cf, test, bits))
+}
 pub unsafe extern "C" fn sift_cf_for(
     c: *const SiftCfFor,
     t: *const SiftCfTest,
     out: *mut u64,
 ) -> SiftCfResult {
-    if c.is_null() || t.is_null() {
-        return SiftCfResult::Unsupported;
-    }
-    let (cf, test) = unsafe { (&*c, &*t) };
-    let bits = u32::from(cf.bits);
-    if let Some(early) = preflight_bits_n(bits, 64, cf.n) {
-        return early;
-    }
-    let bv = bounds_verdict(test, &cf.range);
-    if bv != SiftCfResult::Bits {
-        return bv;
-    }
-    if bits == 0 {
-        return if test_to_rust(test).test_value(cf.base) {
-            SiftCfResult::True
-        } else {
-            SiftCfResult::False
+    unsafe {
+        let (cf, test, bits) = match preflight_cf_header(c, t, 64, |v| (v.bits, v.n)) {
+            Ok(v) => v,
+            Err(r) => return r,
         };
-    }
-    if out.is_null() {
-        return SiftCfResult::Unsupported;
-    }
-    let nw = words_of(cf.n);
-    let (out_slice, live) = unsafe { prepare_out_and_live(out, cf.live, cf.n) };
-    if is_range(test) {
-        let (a, span) = match offset_window(test, cf.base, width_mask(bits)) {
-            Ok(w) => w,
-            Err(res) => return res,
-        };
-        unsafe { offsets_in_range(cf.packed, bits, cf.n, a, span, out_slice) };
-        if test.kind == SiftCfKind::NRange {
-            invert_bits(out_slice, cf.n);
+        let bv = bounds_verdict(test, &cf.range);
+        if bv != SiftCfResult::Bits {
+            return bv;
         }
-        return finish_live(out_slice, live, cf.n);
-    }
-    let total = ((cf.n as usize) * (bits as usize)).div_ceil(8);
-    let bytes = if total == 0 {
-        &[][..]
-    } else {
-        unsafe { slice::from_raw_parts(cf.packed, total) }
-    };
-    let bm = set_bitmap(test, cf.base, width_mask(bits), &cf.range);
-    let done = if let Some((ref b, lim)) = bm {
-        if (1..=32).contains(&bits) {
-            unsafe {
+        if bits == 0 {
+            return if test_to_rust(test).test_value(cf.base) {
+                SiftCfResult::True
+            } else {
+                SiftCfResult::False
+            };
+        }
+        if out.is_null() {
+            return SiftCfResult::Unsupported;
+        }
+        let nw = words_of(cf.n);
+        let (out_slice, live) = prepare_out_and_live(out, cf.live, cf.n);
+        if is_range(test) {
+            let (a, span) = match offset_window(test, cf.base, width_mask(bits)) {
+                Ok(w) => w,
+                Err(res) => return res,
+            };
+            offsets_in_range(cf.packed, bits, cf.n, a, span, out_slice);
+            if test.kind == SiftCfKind::NRange {
+                invert_bits(out_slice, cf.n);
+            }
+            return finish_live(out_slice, live, cf.n);
+        }
+        let total = ((cf.n as usize) * (bits as usize)).div_ceil(8);
+        let bytes = if total == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(cf.packed, total)
+        };
+        let bm = set_bitmap(test, cf.base, width_mask(bits), &cf.range);
+        let done = if let Some((ref b, lim)) = bm {
+            if (1..=32).contains(&bits) {
                 (active_cf_simd().bitmap_hpack)(
                     cf.packed,
                     bits,
@@ -241,75 +254,73 @@ pub unsafe extern "C" fn sift_cf_for(
                     lim,
                     out_slice.as_mut_ptr(),
                 )
-            }
-        } else {
-            0
-        }
-    } else if (test.kind == SiftCfKind::Set || test.kind == SiftCfKind::NSet)
-        && bits <= 32
-        && test.nset <= 16
-    {
-        let mut vals = [0u32; 16];
-        let nvals = collect_set_offsets(test, cf.base, bits, &mut vals);
-        if nvals == 0 {
-            return if test.kind == SiftCfKind::Set {
-                SiftCfResult::False
             } else {
-                SiftCfResult::True
-            };
-        }
-        let done = unsafe {
-            (active_cf_simd().set_hpack)(
+                0
+            }
+        } else if (test.kind == SiftCfKind::Set || test.kind == SiftCfKind::NSet)
+            && bits <= 32
+            && test.nset <= 16
+        {
+            let mut vals = [0u32; 16];
+            let nvals = collect_set_offsets(test, cf.base, bits, &mut vals);
+            if nvals == 0 {
+                return if test.kind == SiftCfKind::Set {
+                    SiftCfResult::False
+                } else {
+                    SiftCfResult::True
+                };
+            }
+            let done = (active_cf_simd().set_hpack)(
                 cf.packed,
                 bits,
                 cf.n,
                 vals.as_ptr(),
                 nvals,
                 out_slice.as_mut_ptr(),
-            )
-        };
-        let mut u = [0u64; BLOCK as usize];
-        for (w, slot) in out_slice
-            .iter_mut()
-            .enumerate()
-            .take(nw)
-            .skip((done / 64) as usize)
-        {
-            let cnt = BLOCK.min(cf.n - (w as u32) * BLOCK);
-            let off = w * (bits as usize) * 8;
-            unpack_block(&bytes[off..], bits, cnt, &mut u);
-            let mut m = 0u64;
-            for (j, &val) in u.iter().take(cnt as usize).enumerate() {
-                if vals[..nvals as usize].iter().any(|&v| u64::from(v) == val) {
-                    m |= 1u64 << j;
+            );
+            let mut u = [0u64; BLOCK as usize];
+            for (w, slot) in out_slice
+                .iter_mut()
+                .enumerate()
+                .take(nw)
+                .skip((done / 64) as usize)
+            {
+                let cnt = BLOCK.min(cf.n - (w as u32) * BLOCK);
+                let off = w * (bits as usize) * 8;
+                unpack_block(&bytes[off..], bits, cnt, &mut u);
+                let mut m = 0u64;
+                for (j, &val) in u.iter().take(cnt as usize).enumerate() {
+                    if vals[..nvals as usize].iter().any(|&v| u64::from(v) == val) {
+                        m |= 1u64 << j;
+                    }
                 }
+                *slot = m;
             }
-            *slot = m;
-        }
-        if test.kind == SiftCfKind::NSet {
+            if test.kind == SiftCfKind::NSet {
+                invert_bits(out_slice, cf.n);
+            }
+            return finish_live(out_slice, live, cf.n);
+        } else {
+            0
+        };
+        let rt = test_to_rust(test);
+        let bm_ref = bm.as_ref().map(|(b, lim)| (b.as_slice(), *lim));
+        hpack_tail_test(
+            bytes,
+            bits,
+            cf.n,
+            done,
+            live,
+            bm_ref,
+            Some(&rt),
+            cf.base,
+            out_slice,
+        );
+        if bm.is_some() && test.kind == SiftCfKind::NSet {
             invert_bits(out_slice, cf.n);
         }
-        return finish_live(out_slice, live, cf.n);
-    } else {
-        0
-    };
-    let rt = test_to_rust(test);
-    let bm_ref = bm.as_ref().map(|(b, lim)| (b.as_slice(), *lim));
-    hpack_tail_test(
-        bytes,
-        bits,
-        cf.n,
-        done,
-        live,
-        bm_ref,
-        Some(&rt),
-        cf.base,
-        out_slice,
-    );
-    if bm.is_some() && test.kind == SiftCfKind::NSet {
-        invert_bits(out_slice, cf.n);
+        finish_live(out_slice, live, cf.n)
     }
-    finish_live(out_slice, live, cf.n)
 }
 pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> SiftCfResult {
     unsafe {

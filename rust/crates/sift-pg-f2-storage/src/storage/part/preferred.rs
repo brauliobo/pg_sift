@@ -6,7 +6,7 @@ use crate::f2::storage::common::oom_err;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::{ptr, slice};
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_pg_base::guard::opt_slice;
 struct PreferredState {
     ptr: *mut CExtent,
@@ -107,10 +107,13 @@ pub unsafe fn sift_rs_part_release_preferred(
         }
     });
     if let Some((ptr_ext, n)) = held {
-        let mut eb = SiftErrBuf::default();
-        let st =
-            unsafe { sift_f2d_fsm_release_try(rel, opt_slice(ptr_ext, n as usize), n, &mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        unsafe {
+            sift_pg_base::host_result!(sift_f2d_fsm_release_try(
+                rel,
+                opt_slice(ptr_ext, n as usize),
+                n
+            ))
+        }?;
     }
     Ok(())
 }

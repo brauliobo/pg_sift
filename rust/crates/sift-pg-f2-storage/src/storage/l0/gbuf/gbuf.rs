@@ -354,7 +354,7 @@ pub unsafe fn sift_r3_gbuf_cell(
     }: SiftR3GbufCellArgs,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let gb = CGbufPtr(gb_p.cast());
             let (c, lazy, is_dec, point_reads) = {
                 *gb.view().byte_add(40).cast::<*mut c_void>() = rel.cast();
@@ -431,8 +431,7 @@ pub unsafe fn sift_r3_gbuf_cell(
             }
             *out_decoded = decoded;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_pin_granule_tids(

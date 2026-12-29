@@ -299,9 +299,7 @@ pub unsafe fn sift_r3_stage_flush_rows(
     st: *mut sift_abi::HostTransactionStage,
     at_end: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let rc = unsafe { sift_r3_sf_flush_rows_try(rel, st, at_end, &mut eb) };
-    sift_pg_base::pg::error::check_status(rc, &eb)?;
+    unsafe { sift_pg_base::host_result!(sift_r3_sf_flush_rows_try(rel, st, at_end)) }?;
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_stage_sort_dels(
@@ -411,72 +409,73 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
     st: *mut sift_abi::HostTransactionStage,
     p: *mut CStagePart,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_renew_part;
-        use crate::f2::storage::l0::ops::stage::{
-            st_bulk_budget_mut, st_bulk_rows_mut, st_mem_bytes_mut, st_total_rows_mut,
-        };
-        use crate::f2::storage::l0::ops::{
-            SIFT_L0_MOVED, rb_mem_bytes, rb_n, st_nparts_mut, st_parts_slot,
-        };
-        use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
-        use crate::f2::storage::root::entry::sift_batch_flush_rows;
-        let pr = unsafe { &*p };
-        let pn = rb_n(pr.rb);
-        let (bulk_rows, bulk_budget) = unsafe { (*st_bulk_rows_mut(st), *st_bulk_budget_mut(st)) };
-        if pn == bulk_rows as i32 && pn > 0 {
-            let per_row = (rb_mem_bytes(pr.rb) as u64) / (pn as u64);
-            let next = sift_batch_flush_rows(bulk_budget, per_row);
-            unsafe { *st_bulk_rows_mut(st) = bulk_rows.max(next) };
-        }
-        let (bulk_rows, st_mem) = unsafe { (*st_bulk_rows_mut(st), *st_mem_bytes_mut(st)) };
-        if pn < bulk_rows as i32 && st_mem < bulk_budget {
-            return SiftStatus::Ok;
-        }
-        let mut victim = p;
-        if pn < bulk_rows as i32 {
-            let (np, parts) = unsafe { (*st_nparts_mut(st), *st_parts_slot(st)) };
-            let mut best_mem = rb_mem_bytes(unsafe { (*victim).rb });
-            for i in 0..np.max(0) as usize {
-                let cand = unsafe { parts.add(i) };
-                let cm = rb_mem_bytes(unsafe { (*cand).rb });
-                if cm > best_mem {
-                    victim = cand;
-                    best_mem = cm;
-                }
-            }
-        }
-        let written = {
-            let top_cx = sift_r3_uniq_top_xact_cx();
-            let _sc = match unsafe {
-                ScratchTopCx::enter(top_cx, c"sift stage bulk flush".as_ptr(), err)
-            } {
-                Ok(s) => s,
-                Err(rc) => return rc,
+    unsafe {
+        sift_pg_base::guard::call_host(|err| {
+            use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_renew_part;
+            use crate::f2::storage::l0::ops::stage::{
+                st_bulk_budget_mut, st_bulk_rows_mut, st_mem_bytes_mut, st_total_rows_mut,
             };
-            match unsafe { flush_part_rust(rel, st, victim, None, err) } {
-                Ok(done) => done != SIFT_L0_MOVED,
-                Err(rc) => {
-                    unsafe { sift_r3_sf_release_rb_wide(rel, (*victim).rb) };
-                    note_orphans(rel);
-                    return rc;
+            use crate::f2::storage::l0::ops::{
+                SIFT_L0_MOVED, rb_mem_bytes, rb_n, st_nparts_mut, st_parts_slot,
+            };
+            use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
+            use crate::f2::storage::root::entry::sift_batch_flush_rows;
+            let pr = &*p;
+            let pn = rb_n(pr.rb);
+            let (bulk_rows, bulk_budget) = (*st_bulk_rows_mut(st), *st_bulk_budget_mut(st));
+            if pn == bulk_rows as i32 && pn > 0 {
+                let per_row = (rb_mem_bytes(pr.rb) as u64) / (pn as u64);
+                let next = sift_batch_flush_rows(bulk_budget, per_row);
+                *st_bulk_rows_mut(st) = bulk_rows.max(next);
+            }
+            let (bulk_rows, st_mem) = (*st_bulk_rows_mut(st), *st_mem_bytes_mut(st));
+            if pn < bulk_rows as i32 && st_mem < bulk_budget {
+                return SiftStatus::Ok;
+            }
+            let mut victim = p;
+            if pn < bulk_rows as i32 {
+                let (np, parts) = (*st_nparts_mut(st), *st_parts_slot(st));
+                let mut best_mem = rb_mem_bytes((*victim).rb);
+                for i in 0..np.max(0) as usize {
+                    let cand = parts.add(i);
+                    let cm = rb_mem_bytes((*cand).rb);
+                    if cm > best_mem {
+                        victim = cand;
+                        best_mem = cm;
+                    }
                 }
             }
-        };
-        if written {
-            let rc = unsafe { crate::guard::run_ffi(err, || sift_r3_stage_renew_part(st, victim)) };
-            sift_pg_base::try_status!(rc);
-            let rc = unsafe { sift_r3_sf_on_stage_written_try(rel, err) };
-            sift_pg_base::try_status!(rc);
-        } else {
-            sift_pg_base::try_status!(unsafe { sift_r3_sf_flush_rows_try(rel, st, false, err) });
-        }
-        if unsafe { *st_total_rows_mut(st) } == 0 {
-            let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
-            unsafe { sift_uniq_shm_release(&loc) };
-        }
-        SiftStatus::Ok
-    })
+            let written = {
+                let top_cx = sift_r3_uniq_top_xact_cx();
+                let _sc = match ScratchTopCx::enter(top_cx, c"sift stage bulk flush".as_ptr(), err)
+                {
+                    Ok(s) => s,
+                    Err(rc) => return rc,
+                };
+                match flush_part_rust(rel, st, victim, None, err) {
+                    Ok(done) => done != SIFT_L0_MOVED,
+                    Err(rc) => {
+                        sift_r3_sf_release_rb_wide(rel, (*victim).rb);
+                        note_orphans(rel);
+                        return rc;
+                    }
+                }
+            };
+            if written {
+                let rc = crate::guard::run_ffi(err, || sift_r3_stage_renew_part(st, victim));
+                sift_pg_base::try_status!(rc);
+                let rc = sift_r3_sf_on_stage_written_try(rel, err);
+                sift_pg_base::try_status!(rc);
+            } else {
+                sift_pg_base::try_status!(sift_r3_sf_flush_rows_try(rel, st, false, err));
+            }
+            if *st_total_rows_mut(st) == 0 {
+                let loc = sift_r3_uniq_rel_locator(rel);
+                sift_uniq_shm_release(&loc);
+            }
+            SiftStatus::Ok
+        })
+    }
 }
 pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
     rel: *mut HostRel,
@@ -526,39 +525,39 @@ pub(crate) unsafe fn disarm_wide(
     r0: c_int,
     r1: c_int,
 ) {
-    use crate::f2::storage::abi::structs::CSiftRowBuf;
-    use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_WIDE_BLOB};
-    if rb_raw.is_null() {
-        return;
-    }
-    let rb = unsafe { &*rb_raw.cast::<CSiftRowBuf>() };
-    if rb.tag.is_null() {
-        return;
-    }
-    let ncols = rb.ncols.max(0) as usize;
-    let lo = r0.max(0) as usize;
-    let hi = r1.min(rb.n).max(0) as usize;
-    for c in 0..ncols {
-        if !rb.parent.is_null() && unsafe { *rb.parent.add(c) } >= 0 {
-            continue;
+    unsafe {
+        use crate::f2::storage::abi::structs::CSiftRowBuf;
+        use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_WIDE_BLOB};
+        if rb_raw.is_null() {
+            return;
         }
-        let tc = unsafe { *rb.tag.add(c) };
-        if tc.is_null() {
-            continue;
+        let rb = &*rb_raw.cast::<CSiftRowBuf>();
+        if rb.tag.is_null() {
+            return;
         }
-        let xpc = if !rb.xpay.is_null() {
-            unsafe { *rb.xpay.add(c) }
-        } else {
-            core::ptr::null_mut()
-        };
-        let xlc = if !rb.xplen.is_null() {
-            unsafe { *rb.xplen.add(c) }
-        } else {
-            core::ptr::null_mut()
-        };
-        for r in lo..hi {
-            if unsafe { *tc.add(r) } == SIFT_COLTAG_WIDE_BLOB {
-                unsafe {
+        let ncols = rb.ncols.max(0) as usize;
+        let lo = r0.max(0) as usize;
+        let hi = r1.min(rb.n).max(0) as usize;
+        for c in 0..ncols {
+            if !rb.parent.is_null() && { *rb.parent.add(c) } >= 0 {
+                continue;
+            }
+            let tc = *rb.tag.add(c);
+            if tc.is_null() {
+                continue;
+            }
+            let xpc = if !rb.xpay.is_null() {
+                *rb.xpay.add(c)
+            } else {
+                core::ptr::null_mut()
+            };
+            let xlc = if !rb.xplen.is_null() {
+                *rb.xplen.add(c)
+            } else {
+                core::ptr::null_mut()
+            };
+            for r in lo..hi {
+                if { *tc.add(r) } == SIFT_COLTAG_WIDE_BLOB {
                     *tc.add(r) = SIFT_COLTAG_NONE;
                     if !xpc.is_null() {
                         *xpc.add(r) = core::ptr::null_mut();

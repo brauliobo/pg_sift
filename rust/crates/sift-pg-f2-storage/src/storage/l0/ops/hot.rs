@@ -162,23 +162,19 @@ pub(crate) fn lock_range_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut got = false;
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_l0_part_lock_acquire_try(
+        sift_pg_base::host_result!(sift_r3_l0_part_lock_acquire_try(
             rel,
             part_id,
             PART_LOCK_CHANGE,
             false,
-            &mut got,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+            &mut got
+        ))?;
         let mut ok = false;
-        let rc = sift_r3_l0_manifest_route_check_try(
-            rel, part_id, key_lo, key_hi, entry_out, &mut ok, &mut eb,
-        );
-        if rc != SiftStatus::Ok {
+        if let Err(e) = sift_pg_base::host_result!(sift_r3_l0_manifest_route_check_try(
+            rel, part_id, key_lo, key_hi, entry_out, &mut ok
+        )) {
             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-            return Err(err_from_buf(rc, &eb));
+            return Err(e);
         }
         if !ok {
             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
@@ -228,8 +224,7 @@ pub(crate) fn hot_flush_impl(
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         if admitted {
             let lvl = *pd_level_mut(&mut part);
-            let rc = sift_r3_l0_hot_flush_post_try(rel, part_id, has_part, lvl, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_r3_l0_hot_flush_post_try(rel, part_id, has_part, lvl))?;
         }
         Ok(admitted)
     }
@@ -311,7 +306,7 @@ pub unsafe fn sift_r3_l0_settle(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let t = sift_r3_l0_hot_table_try_c();
             if t.is_null() {
                 *out = SIFT_L0_COLD;
@@ -364,8 +359,7 @@ pub unsafe fn sift_r3_l0_settle(
             }
             *out = SIFT_L0_HOT;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_l0_hot_active(rel: *mut HostRel, part_id: u64) -> bool {
@@ -488,16 +482,13 @@ pub unsafe fn sift_r3_l0_lock_busy(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut got = false;
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_l0_part_lock_acquire_try(
+        sift_pg_base::host_result!(sift_r3_l0_part_lock_acquire_try(
             rel,
             part_id,
             PART_LOCK_CHANGE,
             true,
-            &mut got,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+            &mut got
+        ))?;
         if got {
             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
         }
@@ -542,9 +533,9 @@ pub unsafe fn sift_r3_l0_hot_test_draining(
     anchor: u32,
     out: &mut u32,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let rc = unsafe { sift_r3_l0_hot_test_draining_try(rel, part_id, anchor, out, &mut eb) };
-    sift_pg_base::pg::error::check_status(rc, &eb)?;
+    unsafe {
+        sift_pg_base::host_result!(sift_r3_l0_hot_test_draining_try(rel, part_id, anchor, out))
+    }?;
     Ok(())
 }
 pub unsafe fn sift_r3_l0_hot_test_promote(

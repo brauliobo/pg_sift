@@ -196,7 +196,7 @@ pub unsafe fn sift_r3_dv_mask64(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             ptr::write_bytes(words128, 0, SIFT_DV_MASK_WORDS);
             if !snap.is_null() && *snap.cast::<c_int>() == SNAPSHOT_ANY {
                 *out = 0;
@@ -217,8 +217,7 @@ pub unsafe fn sift_r3_dv_mask64(
             }
             *out = n;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_dv_visible_rows(
@@ -315,9 +314,9 @@ pub unsafe fn sift_r3_dv_settle(
                 let mut x = *g.xmax.add(r);
                 if xid_is_valid(x.xmax) && sift_r3_dv_horizon_older(&hc, x.xmax) {
                     let mut hst = 0;
-                    let mut eb2 = SiftErrBuf::default();
-                    let st2 = sift_r3_dv_horizon_status_try(&mut hc, x.xmax, &mut hst, &mut eb2);
-                    sift_pg_base::pg::error::check_status(st2, &eb2)?;
+                    sift_pg_base::host_result!(sift_r3_dv_horizon_status_try(
+                        &mut hc, x.xmax, &mut hst
+                    ))?;
                     if hst == SIFT_H_COMMITTED_OLD {
                         let f = sift_r3_dv_xid_fxid_at(hc.next_fxid(), x.xmax);
                         if !fxid_is_valid(strip) || fxid_follows(f, strip) {
@@ -350,24 +349,25 @@ pub unsafe fn sift_r3_dv_write(
     desc: *mut CPartDesc,
     out_ext: &mut CExtent,
 ) -> Result<(), sift_host::SiftError> {
-    let hz = dv_horizon_open()?;
-    let (bytes, len32) = serialize_dv(unsafe { &*dv }, ptr::null(), &hz.ops)?;
-    let stream = CDvStream {
-        bytes,
-        len: len32,
-        _pad: 0,
-        dv_gen: unsafe { (*dv).dv_gen },
-    };
-    let mut dp = desc;
-    let res =
-        unsafe { sift_r3_dv_write_streams_try(rel, part_id, &stream, &mut dp, 1, ptr::null_mut()) };
-    unsafe { scope_free(bytes) };
-    res?;
     unsafe {
+        let hz = dv_horizon_open()?;
+        let (bytes, len32) = serialize_dv(&*dv, ptr::null(), &hz.ops)?;
+        let stream = CDvStream {
+            bytes,
+            len: len32,
+            _pad: 0,
+            dv_gen: { (*dv).dv_gen },
+        };
+        let mut dp = desc;
+        let res = sift_r3_dv_write_streams_try(rel, part_id, &stream, &mut dp, 1, ptr::null_mut());
+        scope_free(bytes);
+        res?;
+
         *out_ext = CExtent {
             start: *desc_u32_mut(desc, DESC_DV_BLK_OFF),
             nblocks: *desc_u32_mut(desc, DESC_DV_NBLOCKS_OFF),
         };
+
+        Ok(())
     }
-    Ok(())
 }

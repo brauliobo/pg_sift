@@ -14,12 +14,12 @@ use crate::f2::storage::l0::zone_verdict::SiftZone;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 pub use sift_abi::col::{
     SIFT_COL_CMP_KEY_EXISTS as ABI_COLOP_KEY_EXISTS, SIFT_COL_CMP_NOTNULL as ABI_COLOP_NOTNULL,
     SIFT_COL_CMP_PREFIX as ABI_COLOP_PREFIX, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 pub(crate) const SIFT_PF_FIRST_GRANULES: u32 = 4;
@@ -346,16 +346,13 @@ impl ExactCxGuard {
         name: &'static CStr,
     ) -> Result<Self, SiftError> {
         let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
-            crate::f2::storage::col_delta::sift_r3_host_alloc_exact_cx(
+        unsafe {
+            sift_pg_base::host_result!(crate::f2::storage::col_delta::sift_r3_host_alloc_exact_cx(
                 parent,
                 name.as_ptr(),
-                &mut cx,
-                &mut eb,
-            )
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+                &mut cx
+            ))
+        }?;
         Ok(Self(cx.cast()))
     }
 }

@@ -393,10 +393,13 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
         *out_has = false;
         let mut raw = ptr::null_mut();
         let mut len = 0u64;
-        let mut eb = SiftErrBuf::default();
-        let st =
-            sift_f2d_part_read_sec_try(rel, part, SEC_VARIANT_EXC, &mut len, &mut raw, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
+            rel,
+            part,
+            SEC_VARIANT_EXC,
+            &mut len,
+            &mut raw
+        ))?;
         if raw.is_null() || len == 0 {
             return Ok(());
         }

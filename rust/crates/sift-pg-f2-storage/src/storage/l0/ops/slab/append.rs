@@ -86,7 +86,7 @@ pub unsafe fn sift_r3_l0_slab_read_full(
     }: SiftR3L0SlabReadFullArgs,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let first = BufGuard::read_share(rel, head)?;
             let is_dir = sift_l0_page_is_dir(first.page_ptr());
             let href = sift_f2_l0::l0_wire::slab_page_is_href(first.page());
@@ -172,8 +172,7 @@ pub unsafe fn sift_r3_l0_slab_read_full(
             }
             write_opt(out, href);
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_r3_l0_slab_write_part(
@@ -545,18 +544,4 @@ pub unsafe fn sift_r3_l0_slab_append_deleting(
     }
 }
 
-pub unsafe fn sift_r3_l0_slab_publish(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    rb: *mut c_void,
-    pages: *const u32,
-    npages: c_int,
-    started: *const u64,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_r3_l0c_slab_publish_try(rel, part_id, key_lo, spec, rb, pages, npages, started, out)
-    }
-}
+pub use super::hooks::sift_r3_l0c_slab_publish_try as sift_r3_l0_slab_publish;

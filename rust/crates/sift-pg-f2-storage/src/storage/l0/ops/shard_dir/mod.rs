@@ -154,15 +154,13 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
     out: *mut CL0Totals,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        {
-            crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
-                io.cast(),
-                anchor,
-                &dir as *const CL0ShardDirData,
-                follow_draining,
-                out,
-            )
-        }
+        crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
+            io.cast(),
+            anchor,
+            &dir as *const CL0ShardDirData,
+            follow_draining,
+            out,
+        )
     }
 }
 pub use crate::f2::storage::l0::ops::pg::l0::{
@@ -299,9 +297,7 @@ fn alloc_shards(
 fn dir_read_impl(io: *const CL0PageIO, blk: u32) -> Result<CL0ShardDirData, SiftError> {
     unsafe {
         let mut pg = ptr::null();
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut pg, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_pg_base::host_result!(sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut pg))?;
         let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
         let d = ptr::read_unaligned(sl.add(1).cast::<CL0ShardDirData>());
         sift_r3_l0h_io_rdunlock(io, blk);

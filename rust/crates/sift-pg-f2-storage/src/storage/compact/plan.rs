@@ -336,30 +336,27 @@ pub(crate) unsafe fn sift_rs_compact_plan_all_cut(
 ) -> SiftStatus {
     unsafe {
         f2c_phase_visit(F2C_PV_CMP_PLAN_ALL_CUT);
-        {
-            let _f = || {
-                let parts_s = opt_slice(parts, nparts.max(0) as usize);
-                let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
-                let cut_val = cut.as_ref().map(to_compact_cut);
-                let (dead_pct, allow_reorder) = (
-                    sift_dead_rewrite_pct.max(0) as u64,
-                    sift_r3_temp_file_limit() < 0,
-                );
-                let mut hooks = PgPlanHooks {
-                    c_parts: parts_s,
-                    ranges: ptr::null_mut(),
-                    rel: ptr::null_mut(),
-                    part_id: 0,
-                    dead_pct,
-                    allow_reorder,
-                };
-                let groups =
-                    plan_compact_all_with_hooks(&mparts, budget, cut_val.as_ref(), &mut hooks)?;
-                let raw = export_groups_to_pg(&groups, ngroups)?;
-                out_ptr.write(raw);
-                Ok(())
+        crate::guard::run_ffi(err, || {
+            let parts_s = opt_slice(parts, nparts.max(0) as usize);
+            let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
+            let cut_val = cut.as_ref().map(to_compact_cut);
+            let (dead_pct, allow_reorder) = (
+                sift_dead_rewrite_pct.max(0) as u64,
+                sift_r3_temp_file_limit() < 0,
+            );
+            let mut hooks = PgPlanHooks {
+                c_parts: parts_s,
+                ranges: ptr::null_mut(),
+                rel: ptr::null_mut(),
+                part_id: 0,
+                dead_pct,
+                allow_reorder,
             };
-            crate::guard::run_ffi(err, _f)
-        }
+            let groups =
+                plan_compact_all_with_hooks(&mparts, budget, cut_val.as_ref(), &mut hooks)?;
+            let raw = export_groups_to_pg(&groups, ngroups)?;
+            out_ptr.write(raw);
+            Ok(())
+        })
     }
 }

@@ -86,7 +86,7 @@ fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
 pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
     unsafe {
         let init = |err: &mut sift_abi::SiftErrBuf| {
-            let _f = || {
+            crate::guard::run_ffi(err, || {
                 let nwords = vm_words(u64::from(nheap_blocks));
                 let ne_words = vm_words(nwords as u64);
                 let blocks = pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast::<u64>();
@@ -100,8 +100,7 @@ pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
                     _pad1: [0; 7],
                 });
                 Ok(())
-            };
-            crate::guard::run_ffi(err, _f)
+            })
         };
         pg_global::call(init);
     }

@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_f2_key_set(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             ptr::write_bytes(ks, 0, 1);
             let spec = (f.cast::<u8>().add(136)).cast::<u8>();
             let sig = sift_f2_spec_key_sig(spec.cast());
@@ -311,8 +311,7 @@ pub unsafe fn sift_rs_f2_key_set(
             }
             *ok_out = ok;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe extern "C" fn sift_f2_key_set_union(

@@ -154,11 +154,13 @@ pub unsafe fn sift_r3_bs_preagg_begin_try(
     plan: *const SiftPreaggPlan,
     pa_cap: u32,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = BuildIndex::new(4, 6, rel.cast());
-    unsafe { r.build_result()? };
-    let mut p = unsafe { *plan };
-    p.extrema_counts = r.result_code != 0;
-    Ok(unsafe { sift_preagg_v2_begin(&p, pa_cap, ptr::null_mut()).cast() })
+    unsafe {
+        let mut r = BuildIndex::new(4, 6, rel.cast());
+        r.build_result()?;
+        let mut p = *plan;
+        p.extrema_counts = r.result_code != 0;
+        Ok(sift_preagg_v2_begin(&p, pa_cap, ptr::null_mut()).cast())
+    }
 }
 pub unsafe fn sift_r3_bs_preagg_add_granule_try(
     pa: *mut c_void,

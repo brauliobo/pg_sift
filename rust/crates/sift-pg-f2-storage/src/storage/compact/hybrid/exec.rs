@@ -481,7 +481,7 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
 ) -> *mut c_char {
     unsafe {
         let build = |out: &mut *mut c_char, err: &mut sift_abi::SiftErrBuf| {
-            let _f = || {
+            crate::guard::run_ffi(err, || {
                 let (cins, cgrs, cdir) = (
                     opt_slice(h.in_parts, h.ngens.max(0) as usize),
                     opt_slice(grans, ng as usize),
@@ -509,8 +509,7 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
                 }
                 *out = sift_tid_hash_build_end(&mut b, dir, ng);
                 Ok(())
-            };
-            crate::guard::run_ffi(err, _f)
+            })
         };
         crate::storage::common::pg_rs_call_out(h.rel, ptr::null_mut(), build)
     }
@@ -523,7 +522,7 @@ pub unsafe fn sift_dicts_section(
 ) -> CPartBuf {
     unsafe {
         let encode = |sec_out: &mut CPartBuf, err: &mut sift_abi::SiftErrBuf| {
-            let _f = || {
+            crate::guard::run_ffi(err, || {
                 let ncols = nc.max(0) as usize;
                 let ds = opt_slice(dicts, ncols);
                 let plan = codecs.as_ref().filter(|p| !p.fsst_raw.is_null());
@@ -629,8 +628,7 @@ pub unsafe fn sift_dicts_section(
                     ptr::copy_nonoverlapping(e.as_ptr(), dst.add(k * 24), 24);
                 }
                 Ok(())
-            };
-            crate::guard::run_ffi(err, _f)
+            })
         };
         pg_global::call_out(FromZeros::new_zeroed(), encode)
     }

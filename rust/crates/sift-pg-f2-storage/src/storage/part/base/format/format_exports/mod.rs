@@ -286,10 +286,9 @@ pub unsafe fn sift_r3_part_write(
                     sift_r3_rb_ctx_delete(compressed);
                 }
                 let mut d: CPartDesc = FromZeros::new_zeroed();
-                {
-                    *pd_header_blk_mut(&mut d) = INVALID_BLOCK_NUMBER;
-                    *out = d
-                };
+
+                *pd_header_blk_mut(&mut d) = INVALID_BLOCK_NUMBER;
+                *out = d;
                 return Ok(());
             }
             ext = scope_alloc(
@@ -406,10 +405,9 @@ pub unsafe fn sift_r3_part_write(
         }
         if !admitted {
             let mut d: CPartDesc = FromZeros::new_zeroed();
-            {
-                *pd_header_blk_mut(&mut d) = INVALID_BLOCK_NUMBER;
-                *out = d
-            };
+
+            *pd_header_blk_mut(&mut d) = INVALID_BLOCK_NUMBER;
+            *out = d;
             return Ok(());
         }
         sift_r3_pf_publish_caps_try(rel, hdr_ver, fmt21_flags, req_compat)?;

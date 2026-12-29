@@ -102,25 +102,26 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
     unsafe {
         let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
         let mut tv = [0u64; 36];
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_l0_part_tail_read_try(
+        sift_pg_base::host_result!(sift_r3_l0_part_tail_read_try(
             rel,
             entry.cast(),
             &mut l0_head,
             &mut bounds,
-            tv.as_mut_ptr().cast(),
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+            tv.as_mut_ptr().cast()
+        ))?;
         if l0_head == INVALID_BLOCK_NUMBER {
             *out = true;
             return Ok(());
         }
         let pid = pe_part_id(entry.cast());
         let mut got = false;
-        let rc =
-            sift_r3_l0_part_lock_acquire_try(rel, pid, PART_LOCK_FLUSH, true, &mut got, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_pg_base::host_result!(sift_r3_l0_part_lock_acquire_try(
+            rel,
+            pid,
+            PART_LOCK_FLUSH,
+            true,
+            &mut got
+        ))?;
         if got {
             sift_r3_l0_part_lock_release(rel, pid, PART_LOCK_FLUSH);
         }
@@ -180,14 +181,12 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
         let mut entry = [0u64; 24];
         let head: u32;
         loop {
-            let rc = sift_r3_l0_manifest_lock_part_try(
+            sift_pg_base::host_result!(sift_r3_l0_manifest_lock_part_try(
                 rel,
                 &mut part_id,
                 &mut key_lo,
-                entry.as_mut_ptr().cast(),
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+                entry.as_mut_ptr().cast()
+            ))?;
             let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
             let mut tv = [0u64; 36];
             if let Err(e) = read_part_tail(
@@ -230,44 +229,38 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
             }
             first_seen = l0_head;
             let mut dummy = false;
-            let rc = sift_r3_l0_part_lock_acquire_try(
+            sift_pg_base::host_result!(sift_r3_l0_part_lock_acquire_try(
                 rel,
                 part_id,
                 PART_LOCK_FLUSH,
                 false,
-                &mut dummy,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+                &mut dummy
+            ))?;
             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_FLUSH);
             key_lo = start_lo;
             part_id = requested;
         }
         let body_res = (|| -> Result<bool, SiftError> {
             let mut href = false;
-            let rc = sift_r3_l0_slab_is_href_try(rel, part_id, head, &mut href, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_r3_l0_slab_is_href_try(rel, part_id, head, &mut href))?;
             let mut is_dir = false;
             sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir)?;
             let flushed = if is_dir {
                 hot_flush_impl(rel, part_id, key_lo, spec, head, admission)?
             } else {
                 let mut f = false;
-                let rc = sift_r3_l0_slab_flush_cold_try(
-                    rel, part_id, key_lo, spec, head, admission, &mut f, &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_pg_base::host_result!(sift_r3_l0_slab_flush_cold_try(
+                    rel, part_id, key_lo, spec, head, admission, &mut f
+                ))?;
                 f
             };
             if flushed {
                 sift_r3_l0_note_slab_flush(href);
-                let rc = sift_r3_l0_manifest_find_key_try(
+                sift_pg_base::host_result!(sift_r3_l0_manifest_find_key_try(
                     rel,
                     key_lo,
-                    entry.as_mut_ptr().cast(),
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    entry.as_mut_ptr().cast()
+                ))?;
             }
             Ok(flushed)
         })();

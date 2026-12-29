@@ -270,9 +270,7 @@ unsafe fn restore_rows_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut rc = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let open_st = sift_cd_pg_restore_open_try(index, &mut rc, &mut eb);
-        sift_pg_base::pg::error::check_status(open_st, &eb)?;
+        sift_pg_base::host_result!(sift_cd_pg_restore_open_try(index, &mut rc))?;
         let guard = RestoreGuard { rc };
         while cd.is_null() || lo < hi {
             check_interrupts()?;
@@ -303,17 +301,14 @@ unsafe fn restore_rows_impl(
                 };
                 (new_tid, old_tid, by)
             };
-            let mut step_eb = SiftErrBuf::default();
-            let sst = sift_cd_pg_restore_step_try(
+            sift_pg_base::host_result!(sift_cd_pg_restore_step_try(
                 guard.rc,
                 st,
                 new_tid,
                 old_tid,
                 !cd.is_null(),
-                by,
-                &mut step_eb,
-            );
-            sift_pg_base::pg::error::check_status(sst, &step_eb)?;
+                by
+            ))?;
         }
         Ok(())
     }
@@ -346,14 +341,11 @@ pub unsafe fn sift_cdi_fallback(
                 ptr::null_mut(),
             );
             let mut st_ptr = ptr::null_mut();
-            let mut seb = SiftErrBuf::default();
-            let gs = sift_r3_stage_get(
+            sift_pg_base::host_result!(sift_r3_stage_get(
                 index,
                 (&(*f_ptr).spec as *const CSiftPartSpec).cast(),
-                &mut st_ptr,
-                &mut seb,
-            );
-            sift_pg_base::pg::error::check_status(gs, &seb)?;
+                &mut st_ptr
+            ))?;
             restore_rows_impl(index, st_ptr, cd, ord, lo, hi)
         }
     });

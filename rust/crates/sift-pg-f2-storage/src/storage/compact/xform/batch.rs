@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_rs_xform_read_event_full(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             init_ev_outputs(out, ok_out, "null read_event_full arg")?;
             if e.is_null() {
                 return Ok(());
@@ -244,8 +244,7 @@ pub(crate) unsafe fn sift_rs_xform_read_event_full(
             })?;
             *ok_out = true;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
@@ -257,7 +256,7 @@ pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             if out.is_null() || ok_out.is_null() {
                 return Err(invalid_err("null read_cached_part_ev arg"));
             }
@@ -273,8 +272,7 @@ pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
             parse_event_into_view(raw, len, out)?;
             *ok_out = true;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub(crate) unsafe fn sift_rs_xform_read_part_ev(
@@ -285,7 +283,7 @@ pub(crate) unsafe fn sift_rs_xform_read_part_ev(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             init_ev_outputs(out, ok_out, "null read_part_ev arg")?;
             if part.is_null() || sift_f2d_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
                 return Ok(());
@@ -306,8 +304,7 @@ pub(crate) unsafe fn sift_rs_xform_read_part_ev(
             parse_event_into_view(raw, len, out)?;
             *ok_out = true;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_transform_draft_free(d: *mut CSiftTransformDraft) {

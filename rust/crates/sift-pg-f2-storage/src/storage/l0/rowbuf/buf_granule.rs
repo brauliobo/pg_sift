@@ -497,14 +497,11 @@ pub unsafe fn sift_r3_rowbuf_new_named(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let rb = rowbuf_new_named_impl(&*spec, name)?;
-                *out = rb;
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            let rb = rowbuf_new_named_impl(&*spec, name)?;
+            *out = rb;
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_r3_rowbuf_reserve_child(

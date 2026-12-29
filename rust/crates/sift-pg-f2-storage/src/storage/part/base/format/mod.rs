@@ -338,9 +338,7 @@ pub(crate) fn part_write_version_impl(
 ) -> Result<u16, SiftError> {
     if !rel.is_null() {
         let mut minor = 0u16;
-        let mut eb = SiftErrBuf::default();
-        let rc = unsafe { sift_r3_pf_meta_minor_try(rel, &mut minor, &mut eb) };
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        unsafe { sift_pg_base::host_result!(sift_r3_pf_meta_minor_try(rel, &mut minor)) }?;
         if minor >= SIFT_F2_FMT_2_4 {
             return Ok(SIFT_PARTHDR_VERSION_2_4);
         }
@@ -368,14 +366,12 @@ pub(crate) fn part_admit_impl(
             return Ok(true);
         }
         let cost = sift_r3_pf_part_write_cost_try(rel, pages, ninline);
-        let mut eb = SiftErrBuf::default();
         let mut ok = false;
         sift_r3_pf_admission_accept_try(rel, pin.admission, cost, &mut ok)?;
         if !ok {
             return Ok(false);
         }
-        let rc = sift_r3_pf_manifest_new_gen_try(rel, &mut pin.part_gen, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_pg_base::host_result!(sift_r3_pf_manifest_new_gen_try(rel, &mut pin.part_gen))?;
         Ok(true)
     }
 }
@@ -574,9 +570,14 @@ fn open_packed_impl(
     hint: c_int,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_pf_page_expect_try(rel, page, blk, SIFT_PT_PACKED_PART, 0, 0, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_pg_base::host_result!(sift_r3_pf_page_expect_try(
+            rel,
+            page,
+            blk,
+            SIFT_PT_PACKED_PART,
+            0,
+            0
+        ))?;
         let pdata = sift_r3_pf_page_data(page.cast_mut());
         let pp = &*pdata.cast::<CPackedPageData>();
         let used = sift_r3_pf_page_get_used(page);
@@ -641,9 +642,7 @@ fn open_at_impl(
     unsafe {
         let mut img = [0u64; BLCKSZ / 8];
         let page = img.as_mut_ptr().cast::<c_char>();
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_pf_blk_copy_try(rel, header_blk, page, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_pg_base::host_result!(sift_r3_pf_blk_copy_try(rel, header_blk, page))?;
         if sift_r3_pf_page_layout_ok(page)
             && sift_r3_pf_page_opaque_type(page) == SIFT_PT_PACKED_PART
         {
@@ -654,16 +653,14 @@ fn open_at_impl(
                 "Block {header_blk}: the descriptor names a packed slot, the page is not a packed page."
             )));
         }
-        let rc = sift_r3_pf_page_expect_try(
+        sift_pg_base::host_result!(sift_r3_pf_page_expect_try(
             rel,
             page,
             header_blk,
             SIFT_PT_PARTHDR as u16,
             part_gen,
-            SIFT_PART_ID_ANY,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+            SIFT_PART_ID_ANY
+        ))?;
         if !sift_r3_pf_page_sum_ok(page) {
             return Err(corrupt_err(format!(
                 "Block {header_blk}: the header of the part has the wrong checksum."

@@ -328,31 +328,31 @@ pub unsafe fn sift_r3_l0_hot_flush_post_try(
     part_level: u8,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut qr = BuildRuntime {
-        kind: 1,
-        mode: 2,
-        state: rel.cast(),
-        ..Default::default()
-    };
-    qr.value = part_id;
-    unsafe { qr.inspect() };
-    let mut cr = BuildRuntime {
-        kind: 2,
-        mode: 12,
-        state: qr.relation.cast(),
-        ..Default::default()
-    };
-    unsafe { cr.inspect() };
-    if has_part {
-        return unsafe {
-            StageRows {
+    unsafe {
+        let mut qr = BuildRuntime {
+            kind: 1,
+            mode: 2,
+            state: rel.cast(),
+            ..Default::default()
+        };
+        qr.value = part_id;
+        qr.inspect();
+        let mut cr = BuildRuntime {
+            kind: 2,
+            mode: 12,
+            state: qr.relation.cast(),
+            ..Default::default()
+        };
+        cr.inspect();
+        if has_part {
+            return StageRows {
                 result_code: i32::from(part_level),
                 ..StageRows::new(2, 4, rel.cast())
             }
-            .append(err)
-        };
+            .append(err);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_r3_l0_hot_test_fatal_try(part_id: u64) -> Result<(), SiftError> {
     let mut r = StageRows {

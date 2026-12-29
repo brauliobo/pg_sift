@@ -42,24 +42,15 @@ pub use self::externs::{
     sift_r3_gpw_tstride_check, sift_r3_gpw_uniq_filter_sec_try, sift_r3_gpw_vers_maybe_compact_try,
     sift_r3_gpw_xid_to_fxid,
 };
-pub(crate) use self::externs::{
-    sift_r3_gpw_codecs_train_try, sift_r3_gpw_dict_enc_adopt_try, sift_r3_gpw_dict_enc_build_try,
-    sift_r3_gpw_is_testing, sift_r3_gpw_kll_add_sec_try, sift_r3_gpw_marks_join_try,
-    sift_r3_gpw_part_granule_dir_try, sift_r3_gpw_part_in_memory_try,
-    sift_r3_gpw_part_read_granule_try, sift_r3_gpw_part_write_try, sift_r3_gpw_preagg_join_try,
-    sift_r3_gpw_range_zone_join_try, sift_r3_gpw_skip_build_try, sift_r3_gpw_write_version_try,
-};
 pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
-use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
+use crate::f2::storage::abi::base::{CColIn, CPartDesc};
 pub use crate::f2::storage::abi::consts::{
     GRANULE_FRAME_ROWS, SIFT_CHINT_UUID, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_TSTRIDE_ROWS,
 };
 pub use crate::f2::storage::abi::consts::{
     SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_VALID, SIFT_EXC_CLS_WIDE_BLOB,
 };
-use crate::f2::storage::granule::part::CPartDicts;
-use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use core::ffi::{c_int, c_void};
 pub const MAX_INDEX_TERM_BYTES: u32 = 255;
 pub use crate::abi::consts::{SIFT_SCHEMA_EXT_ATTNUM, SIFT_SCHEMA_EXT_PROMO};
 pub use crate::f2::storage::abi::consts::{

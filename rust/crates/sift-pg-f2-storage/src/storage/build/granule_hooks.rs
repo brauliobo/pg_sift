@@ -195,56 +195,58 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
     npreds: c_int,
     af: *mut SiftAdaptiveFilter,
 ) -> Result<(), sift_host::SiftError> {
-    let dr = unsafe { &*d.cast::<CSiftPartDesc>() };
-    let afr = unsafe { &mut *af.cast::<SiftAdaptiveFilter>() };
-    afr.io_cold = dr.level >= SIFT_LF_COLD_LEVEL || (dr.ext_flags & SIFT_LF_EXT_REMOTE) != 0;
-    if afr.granules_seen != 0 || npreds <= 0 {
-        return Ok(());
-    }
-    let mut cs: SiftColStatsC = unsafe { zeroed() };
-    let mut ok = false;
     unsafe {
+        let dr = &*d.cast::<CSiftPartDesc>();
+        let afr = &mut *af.cast::<SiftAdaptiveFilter>();
+        afr.io_cold = dr.level >= SIFT_LF_COLD_LEVEL || (dr.ext_flags & SIFT_LF_EXT_REMOTE) != 0;
+        if afr.granules_seen != 0 || npreds <= 0 {
+            return Ok(());
+        }
+        let mut cs: SiftColStatsC = zeroed();
+        let mut ok = false;
+
         crate::f2::storage::part::marks::sift_rs_part_col_stats(
             rel,
             part,
             ptr::addr_of_mut!(cs).cast(),
             &mut ok,
         )?;
-    }
-    if !ok {
-        return Ok(());
-    }
-    unsafe {
-        let part_nrows = (*part).hdr.nrows;
-        let mut init = Vec::with_capacity(npreds as usize);
-        for (k, pk) in sift_pg_base::guard::opt_slice(preds, npreds as usize)
-            .iter()
-            .enumerate()
-        {
-            let st_k = &*afr.st.add(k);
-            let pst = sift_col_stats_get(&cs, pk.col);
-            let nulls = sift_col_stats_nulls(&cs, pk.col);
-            let pass_prior = sift_col_stats_pass_prior(
-                &pst,
-                part_nrows,
-                nulls,
-                predicate_prior(pk.op).0,
-                pk.nvals,
-            );
-            let cpu = st_k
-                .cpu
-                .max(sift_cost_class_ns(w5_cost_class(pst.dominant_enc)));
-            let io = sift_col_stats_bytes_per_row(&pst, part_nrows);
-            init.push(SiftConjunctInit {
-                col: pk.col,
-                barrier_group: st_k.barrier_group,
-                pass_prior,
-                cpu_ns_row: cpu,
-                io_bytes_row: io,
-            });
+
+        if !ok {
+            return Ok(());
         }
-        sift_afilt_reset(afr, init.as_ptr(), afr.io_cold);
-        Ok(())
+        {
+            let part_nrows = (*part).hdr.nrows;
+            let mut init = Vec::with_capacity(npreds as usize);
+            for (k, pk) in sift_pg_base::guard::opt_slice(preds, npreds as usize)
+                .iter()
+                .enumerate()
+            {
+                let st_k = &*afr.st.add(k);
+                let pst = sift_col_stats_get(&cs, pk.col);
+                let nulls = sift_col_stats_nulls(&cs, pk.col);
+                let pass_prior = sift_col_stats_pass_prior(
+                    &pst,
+                    part_nrows,
+                    nulls,
+                    predicate_prior(pk.op).0,
+                    pk.nvals,
+                );
+                let cpu = st_k
+                    .cpu
+                    .max(sift_cost_class_ns(w5_cost_class(pst.dominant_enc)));
+                let io = sift_col_stats_bytes_per_row(&pst, part_nrows);
+                init.push(SiftConjunctInit {
+                    col: pk.col,
+                    barrier_group: st_k.barrier_group,
+                    pass_prior,
+                    cpu_ns_row: cpu,
+                    io_bytes_row: io,
+                });
+            }
+            sift_afilt_reset(afr, init.as_ptr(), afr.io_cold);
+            Ok(())
+        }
     }
 }
 /* ---- Batch codec hooks ---- */
@@ -495,35 +497,35 @@ pub unsafe fn sift_f2d_l0_dir_release_try(
     follow_draining: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let io_p = io.cast::<CL0PageIO>();
-    let mut pages = W5RelPages {
-        io: io_p,
-        blocks: [0; 128],
-        n: 0,
-    };
-    let visitor = CL0ScanVisitor {
-        after_page: Some(w5_rel_page),
-        ctx: ptr::addr_of_mut!(pages).cast(),
-        ..CL0ScanVisitor::default()
-    };
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+    unsafe {
+        let io_p = io.cast::<CL0PageIO>();
+        let mut pages = W5RelPages {
+            io: io_p,
+            blocks: [0; 128],
+            n: 0,
+        };
+        let visitor = CL0ScanVisitor {
+            after_page: Some(w5_rel_page),
+            ctx: ptr::addr_of_mut!(pages).cast(),
+            ..CL0ScanVisitor::default()
+        };
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::ops::shard_dir::sift_r3_l0_scan(
                 io_p,
                 anchor,
                 &visitor,
                 follow_draining,
             )
-        })
-    };
-    sift_pg_base::try_status!(st);
-    if pages.n > 0 {
-        let ior = unsafe { &*io_p };
-        if let Some(rel_fn) = ior.release {
-            unsafe { rel_fn(ior.ctx, pages.blocks.as_ptr(), pages.n) };
+        });
+        sift_pg_base::try_status!(st);
+        if pages.n > 0 {
+            let ior = &*io_p;
+            if let Some(rel_fn) = ior.release {
+                rel_fn(ior.ctx, pages.blocks.as_ptr(), pages.n);
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 /* ---- Uniq bloom filter hooks ---- */
 #[repr(C)]
@@ -778,31 +780,31 @@ pub unsafe fn sift_f2d_uniq_filter_finish(
     b: *mut UniqFilterBuild,
     len_out: *mut u64,
 ) -> *mut c_void {
-    unsafe { sift_pg_base::guard::write_opt(len_out, 0) };
-    if b.is_null() {
-        return ptr::null_mut();
-    }
-    let br = unsafe { Box::from_raw(b.cast::<UniqFilterBuild>()) };
-    if !br.scratch.is_null() {
-        unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(br.scratch) };
-    }
-    if br.aborted {
-        return ptr::null_mut();
-    }
-    let hdr = CUniqFilterHdr {
-        magic: SIFT_UNIQ_FILTER_MAGIC,
-        version: SIFT_UNIQ_FILTER_VERSION,
-        nprobes: SIFT_UNIQ_BLOOM_PROBES as u8,
-        flags: 0,
-        nblocks: br.nblocks,
-        nkeys: br.nkeys,
-    };
-    unsafe { ptr::write_unaligned(br.buf.cast::<CUniqFilterHdr>(), hdr) };
-    if !len_out.is_null() {
-        unsafe {
+    unsafe {
+        sift_pg_base::guard::write_opt(len_out, 0);
+        if b.is_null() {
+            return ptr::null_mut();
+        }
+        let br = Box::from_raw(b.cast::<UniqFilterBuild>());
+        if !br.scratch.is_null() {
+            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(br.scratch);
+        }
+        if br.aborted {
+            return ptr::null_mut();
+        }
+        let hdr = CUniqFilterHdr {
+            magic: SIFT_UNIQ_FILTER_MAGIC,
+            version: SIFT_UNIQ_FILTER_VERSION,
+            nprobes: SIFT_UNIQ_BLOOM_PROBES as u8,
+            flags: 0,
+            nblocks: br.nblocks,
+            nkeys: br.nkeys,
+        };
+        ptr::write_unaligned(br.buf.cast::<CUniqFilterHdr>(), hdr);
+        if !len_out.is_null() {
             *len_out = (core::mem::size_of::<CUniqFilterHdr>() as u64)
                 + (br.nblocks as u64) * SIFT_UNIQ_BLOOM_BLOCK_BYTES;
         }
+        br.buf.cast()
     }
-    br.buf.cast()
 }

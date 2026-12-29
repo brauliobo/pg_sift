@@ -20,9 +20,6 @@ use crate::f2::storage::build::du::{
 };
 use crate::f2::storage::col_delta::srv_scan::cdi_remap_load_inner;
 use crate::f2::storage::common::{err_from_buf, scope_alloc};
-use crate::f2::storage::compact::runner::vac::maint_api::{
-    sift_maint_here_available, sift_maint_step_active,
-};
 use crate::f2::storage::l0::del::bulk_orch::api::CDelCommitEdit;
 use crate::f2::storage::l0::del::pg::{
     MAX_GENERIC_XLOG_PAGES, SIFT_BUDGET_MAINT_MEM, WALK_MAX, pd_hdr, pend_del_append_inner,
@@ -62,9 +59,8 @@ fn pd_xlog_damage(msg: &str) -> Result<(), SiftError> {
 unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let mut info = sift_pg_base::req!(DeleteMetadata; kind: 4, relation: r_ptr.cast());
-        {
-            info.inspect(8)
-        };
+
+        info.inspect(8);
         let data = info.state.cast::<u8>();
         let len = info.oid as usize;
         if len < size_of::<CXlPdAppend>() {
@@ -105,9 +101,8 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
         for i in 0..npages {
             let rec = recs.add(i);
             let mut br = sift_pg_base::req!(WriteDeletes; kind: 8, mode: i32::from(legacy), oid: i as u32, relation: r_ptr.cast(), snapshot: rec.cast(), page: enc.cast());
-            {
-                br.pending_result()?
-            };
+
+            br.pending_result()?;
             enc = enc.add((*rec).held as usize);
         }
         Ok(())
@@ -160,9 +155,7 @@ pub unsafe fn sift_r3_del_manifest_find_key_try(
         };
         let (v, st) = res_to_status(find_key_ver_inner(rel, key, false), err);
         if let Some((_ver, ent)) = v {
-            {
-                ptr::copy_nonoverlapping((&raw const ent).cast::<u8>(), (*out).0.as_mut_ptr(), 192);
-            }
+            ptr::copy_nonoverlapping((&raw const ent).cast::<u8>(), (*out).0.as_mut_ptr(), 192);
         }
         st
     }
@@ -190,9 +183,7 @@ pub unsafe fn sift_r3_del_pd_read_page_try(
     let mut r = sift_pg_base::req!(WriteDeletes; kind: 1, relation: rel.cast(), snapshot: out_page.cast(), oid: blk, block: part_id);
     unsafe { r.pending(err) }
 }
-pub fn sift_r3_del_maint_here_available() -> bool {
-    sift_maint_here_available()
-}
+pub use crate::host::sift_maint_here_available as sift_r3_del_maint_here_available;
 pub unsafe fn sift_r3_del_maint_request_fold_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -315,9 +306,8 @@ pub unsafe fn sift_r3_pend_release_until_quiet(
                 state: (blks.as_ptr().cast_mut()).cast(),
                 ..Default::default()
             };
-            {
-                r.inspect(4)
-            };
+
+            r.inspect(4);
         }
     }
 }
@@ -354,9 +344,7 @@ pub(crate) unsafe fn sift_r3_del_mem_end(mem: *mut u8) {
         sift_host_free(mem);
     }
 }
-pub(crate) fn sift_r3_del_maint_step_active() -> bool {
-    sift_maint_step_active()
-}
+pub(crate) use crate::host::sift_maint_step_active as sift_r3_del_maint_step_active;
 pub(crate) unsafe fn sift_r3_del_guard_new_try(
     rel: *mut HostRel,
 ) -> Result<*mut c_void, SiftError> {
@@ -556,11 +544,13 @@ pub(crate) unsafe fn sift_r3_del_pend_release_trimmed_try(
                 nblocks: 1,
             });
         }
-        let mut edit = CSiftManifestEdit::default();
-        edit.part_id = part_id;
-        edit.key_lo = key_lo;
-        edit.release = exts.as_ptr();
-        edit.nrelease = n;
+        let edit = CSiftManifestEdit {
+            part_id,
+            key_lo,
+            release: exts.as_ptr(),
+            nrelease: n,
+            ..CSiftManifestEdit::default()
+        };
         let res = manifest_commit_inner(rel, &edit).map(|_| ());
         if quiet { Ok(()) } else { res }
     }
@@ -575,18 +565,20 @@ pub(crate) unsafe fn sift_r3_del_commit_edit_try(
     unsafe {
         let ed_r = &*ed;
         let mut committed = false;
-        let mut e = CSiftManifestEdit::default();
-        e.part_id = ed_r.part_id;
-        e.key_lo = ed_r.key_lo;
-        e.update_parts = ed_r.update_parts.cast();
-        e.nupdate = ed_r.nupdate;
-        e.release = ed_r.release;
-        e.nrelease = ed_r.nrelease;
-        e.set_pend_del = ed_r.set_pend_del;
-        e.new_pend_del_blk = ed_r.new_pend_del_blk;
-        e.new_pend_del_pages = ed_r.new_pend_del_pages;
-        e.new_pend_del_recs = ed_r.new_pend_del_recs;
-        e.committed = &mut committed;
+        let e = CSiftManifestEdit {
+            part_id: ed_r.part_id,
+            key_lo: ed_r.key_lo,
+            update_parts: ed_r.update_parts.cast(),
+            nupdate: ed_r.nupdate,
+            release: ed_r.release,
+            nrelease: ed_r.nrelease,
+            set_pend_del: ed_r.set_pend_del,
+            new_pend_del_blk: ed_r.new_pend_del_blk,
+            new_pend_del_pages: ed_r.new_pend_del_pages,
+            new_pend_del_recs: ed_r.new_pend_del_recs,
+            committed: &mut committed,
+            ..CSiftManifestEdit::default()
+        };
         let res = if e.nupdate > 0 || e.nrelease > 0 {
             manifest_commit_inner(rel, &e).map(|_| ())
         } else if e.set_pend_del {

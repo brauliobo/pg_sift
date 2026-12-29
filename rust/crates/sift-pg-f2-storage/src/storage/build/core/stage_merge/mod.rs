@@ -42,8 +42,8 @@ use crate::f2::storage::build::core::stream_write::{
     sift_r3_part_stream_push_cursor_row, sift_r3_part_stream_set_epoch,
 };
 use crate::f2::storage::build::core::{
-    CStageSliceCursor, SIFT_STREAM_STAGE_BYTES, f2rel_spec, sift_r3_bs_allocset_create_try,
-    sift_r3_bs_dsa_get_address, sift_r3_bs_rowbuf_free, sift_r3_bs_rowbuf_new_try,
+    CStageSliceCursor, SIFT_STREAM_STAGE_BYTES, bs_allocset_create, bs_rowbuf_new, f2rel_spec,
+    sift_r3_bs_dsa_get_address, sift_r3_bs_rowbuf_free,
 };
 use crate::f2::storage::build::stage_slice::CSliceStageDel;
 use crate::f2::storage::codec::p1::{
@@ -277,9 +277,7 @@ unsafe fn stage_merge_batch(
             ptr::null_mut()
         };
         let mut eb = SiftErrBuf::default();
-        let batch_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_bs_allocset_create_try(merge_cx, c"sift f2 stage batch".as_ptr(), output, eb)
-        })?;
+        let batch_cx = bs_allocset_create(merge_cx, c"sift f2 stage batch".as_ptr())?;
         let old_cx = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(batch_cx);
         let validate = (*batch).keys_only;
@@ -320,7 +318,7 @@ unsafe fn stage_merge_batch(
                     &mut hdr_written,
                 )?;
                 sift_r3_st_stats_add_spill(st, hdr_written as u64, 0, 0, true);
-                sift_pg_base::host_result!(sift_r3_bs_rowbuf_new_try(spec, &mut dst_rb))?;
+                dst_rb = bs_rowbuf_new(spec)?;
             }
             open_batch_cursors(
                 st,

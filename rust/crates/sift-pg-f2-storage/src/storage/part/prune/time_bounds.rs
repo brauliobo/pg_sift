@@ -49,19 +49,16 @@ unsafe fn first_true(
         let mid = lo + (hi - lo) / 2;
         let mut z = CZone::default();
         let off = ((col as u64) * u64::from(ng) + u64::from(mid)) * zsz;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
-            sift_f2d_part_read_sec_bytes_try(
+        unsafe {
+            sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
                 rel,
                 part,
                 zs,
                 off,
                 zsz,
-                ptr::from_mut(&mut z).cast(),
-                &mut eb,
-            )
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+                ptr::from_mut(&mut z).cast()
+            ))
+        }?;
         if eval_zone_probe(probe, &z, k, flags) {
             hi = mid;
         } else {
@@ -121,7 +118,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
     }: SiftRsF2GranuleSpansArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let hdr = &*part.cast::<CPartHeaderData>();
             let ncols = u64::from(hdr.ncols);
             let ng = hdr.ngranules;
@@ -185,17 +182,14 @@ pub unsafe fn sift_rs_f2_granule_spans(
             if ksr.n_in_vals > 0 {
                 let mut zones = vec![CZone::default(); ng as usize];
                 let zbytes = (ng as u64) * (core::mem::size_of::<CZone>() as u64);
-                let mut eb = SiftErrBuf::default();
-                let st = sift_f2d_part_read_sec_bytes_try(
+                sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
                     rel,
                     part,
                     zs,
                     (lead_col as u64) * zbytes,
                     zbytes,
-                    zones.as_mut_ptr().cast(),
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                    zones.as_mut_ptr().cast()
+                ))?;
                 let vals = slice::from_raw_parts(ksr.extra.in_vals, ksr.n_in_vals as usize);
                 let desc = (ksr.flags & SIFT_KEY_DESC) != 0;
                 let mut n = 0usize;
@@ -290,8 +284,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
             }
             *n_out = n as c_int;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe extern "C" fn sift_f2_time_window_leaf(
@@ -450,7 +443,7 @@ pub unsafe extern "C" fn sift_f2_l0_bounds_wanted(
     }
 }
 fn time_hot_cut(time_unit: i64) -> i64 {
-    let now = crate::storage::build::hooks::sift_r3_host_now_us();
+    let now = unsafe { crate::storage::build::hooks::sift_r3_host_now_us() };
     if time_unit == 0 {
         return i64::MIN;
     }

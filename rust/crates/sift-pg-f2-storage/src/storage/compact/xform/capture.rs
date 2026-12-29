@@ -335,20 +335,16 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
         if entries.is_empty() {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2d_ensure_gstate_compat_try(rel, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_f2d_ensure_gstate_compat_try(rel))?;
         let mut sec = ptr::null_mut();
-        let st = sift_f2d_granule_state_serialize_cols_try(
+        sift_pg_base::host_result!(sift_f2d_granule_state_serialize_cols_try(
             entries.as_ptr().cast(),
             entries.len() as u32,
             cols_buf.as_ptr(),
             cols_buf.len() as u32,
             SIFT_GSTATE_HDR_FOLDED,
-            &mut sec,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            &mut sec
+        ))?;
         let sec_len = 16u64 + (entries.len() as u64) * 56 + (cols_buf.len() as u64) * 24;
         *out_ptr = sec;
         *len_out = sec_len;
@@ -562,32 +558,38 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
                 continue;
             }
             let (mut part, mut eb) = (ptr::null_mut(), SiftErrBuf::default());
-            let st = sift_r3_part_open(rel, d.header_blk, d.part_gen, 0, &mut part, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_pg_base::host_result!(sift_r3_part_open(
+                rel,
+                d.header_blk,
+                d.part_gen,
+                0,
+                &mut part
+            ))?;
             let mut ev = CSiftTransformEventView::default();
             let mut found = false;
-            let st = sift_rs_xform_read_part_ev(rel, part, &mut ev, &mut found, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_pg_base::host_result!(sift_rs_xform_read_part_ev(rel, part, &mut ev, &mut found))?;
             if found {
                 let mut dr = CSiftTransformDraft::default();
-                let mut tmp = CSiftTransformDraft::default();
-                tmp.populated = true;
-                tmp.part_id = ev.hdr.part_id;
-                tmp.flags = ev.hdr.flags;
-                tmp.nsrc = ev.hdr.nsrc;
-                tmp.nout = ev.hdr.nout;
-                tmp.nruns = ev.hdr.nruns;
-                tmp.nstates = ev.hdr.nstates;
-                tmp.ndicts = ev.hdr.ndicts;
-                tmp.ncodes = ev.hdr.ncodes;
-                tmp.ncol_digests = ev.ncol_digests;
-                tmp.srcs = ev.srcs.cast_mut();
-                tmp.outs = ev.outs.cast_mut();
-                tmp.runs = ev.runs.cast_mut();
-                tmp.states = ev.states.cast_mut().cast();
-                tmp.dicts = ev.dicts.cast_mut();
-                tmp.codes = ev.codes.cast_mut();
-                tmp.col_digests = ev.col_digests.cast_mut();
+                let tmp = CSiftTransformDraft {
+                    populated: true,
+                    part_id: ev.hdr.part_id,
+                    flags: ev.hdr.flags,
+                    nsrc: ev.hdr.nsrc,
+                    nout: ev.hdr.nout,
+                    nruns: ev.hdr.nruns,
+                    nstates: ev.hdr.nstates,
+                    ndicts: ev.hdr.ndicts,
+                    ncodes: ev.hdr.ncodes,
+                    ncol_digests: ev.ncol_digests,
+                    srcs: ev.srcs.cast_mut(),
+                    outs: ev.outs.cast_mut(),
+                    runs: ev.runs.cast_mut(),
+                    states: ev.states.cast_mut().cast(),
+                    dicts: ev.dicts.cast_mut(),
+                    codes: ev.codes.cast_mut(),
+                    col_digests: ev.col_digests.cast_mut(),
+                    ..CSiftTransformDraft::default()
+                };
                 let st =
                     crate::guard::run_ffi(&mut eb, || sift_rs_xform_draft_clone(&tmp, &mut dr));
                 sift_transform_event_free(&mut ev);

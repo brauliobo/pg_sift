@@ -144,191 +144,193 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
     col: *const c_char,
     out: *mut SiftDropResult,
 ) {
-    run_pg_out(ptr::null_mut(), (), || {
-        let mut eb = SiftErrBuf::default();
-        let mut p_op = CTierPgOp {
-            n0: 4,
-            s0: c"sift.drop_parts_before()".as_ptr(),
-            ..Default::default()
-        };
-        let st = unsafe { sift_tier_pg_op_try(22, &mut p_op, &mut eb) };
-        if st != sift_abi::SiftStatus::Ok {
-            return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-        }
-        if cutoff == i64::MIN || cutoff == i64::MAX {
-            return pg_ereport(
-                PG_ERROR,
-                POLICY_INVALID_PARAMETER,
-                "cutoff must be a finite timestamp",
-                None,
-            );
-        }
-        let mut o_op = CTierPgOp {
-            n0: 0,
-            n2: 8, // AccessExclusiveLock
-            u0: u64::from(relid),
-            u1: 24, // SIFT_RETENTION_ACL
-            s0: c"sift.drop_parts_before()".as_ptr(),
-            ..Default::default()
-        };
-        let st = unsafe { sift_tier_pg_op_try(22, &mut o_op, &mut eb) };
-        if st != sift_abi::SiftStatus::Ok {
-            return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-        }
-        let rel = o_op.rel;
-        let major = o_op.n1;
-        let mut ri = CTierPgOp {
-            rel,
-            ..Default::default()
-        };
-        unsafe { sift_tier_pg_info(1, &mut ri) };
-        let relname = ri.s0;
-        let is_idx = ri.b0;
-        let is_tbl = ri.b2;
-        let rname = if relname.is_null() {
-            ""
-        } else {
-            unsafe { CStr::from_ptr(relname) }.to_str().unwrap_or("")
-        };
-        if is_idx {
-            return pg_ereport(
-                PG_ERROR,
-                POLICY_UNSUPPORTED,
-                &format!(
-                    "\"{rname}\" is an index: dropping its parts would leave it without rows its table keeps"
-                ),
-                Some(
-                    "Run sift.drop_parts_before on the sift_table, or delete the old rows of the heap table and let the index follow.",
-                ),
-            );
-        }
-        if !is_tbl {
-            return pg_ereport(
-                PG_ERROR,
-                WRONG_OBJECT_SQLSTATE,
-                &format!("\"{rname}\" is not a sift_table"),
-                None,
-            );
-        }
-        if major != SIFT_FORMAT2_MAJOR {
-            return pg_ereport(
-                PG_ERROR,
-                POLICY_UNSUPPORTED,
-                &format!(
-                    "\"{rname}\" is a Format 1 sift_table: dropping its parts needs Format 2.0"
-                ),
-                Some(&format!("Run sift.upgrade_table(\"{rname}\").")),
-            );
-        }
-        let in_pub = unsafe { pg_try(move || crate::host::sift_tbl_check_publication(rel))? };
-        if in_pub {
-            return pg_ereport(
-                PG_ERROR,
-                POLICY_UNSUPPORTED,
-                &format!(
-                    "\"{rname}\" is in a logical publication: its subscribers would keep the rows of the dropped parts"
-                ),
-                Some(
-                    "Remove the table from logical publications or use DELETE to replicate row deletions.",
-                ),
-            );
-        }
-        let store = unsafe { pg_try(move || crate::f2::storage::store::sift_f2_store_open(rel))? };
-        let mut name_ptr = col;
-        if name_ptr.is_null() {
-            let mut ttl = CSiftTtlPolicy::default();
-            let ttl_p = &raw mut ttl;
-            let has_ttl = unsafe {
-                pg_try(move || crate::f2::storage::tier::policy::sift_ttl_policy_of(rel, ttl_p))?
-            };
-            if has_ttl {
-                name_ptr = ttl.col;
-            }
-        }
-        let leaf0 = unsafe { (*store).spec.time_cols[0] - 1 };
-        if name_ptr.is_null() && leaf0 < 0 {
-            return pg_ereport(
-                PG_ERROR,
-                POLICY_UNSUPPORTED,
-                &format!("\"{rname}\" has no date or timestamp column to age its parts by"),
-                Some(
-                    "Declare a NOT NULL date or timestamp column, or name one of the time columns of the table.",
-                ),
-            );
-        }
-        let resolved_name: *const c_char = if !name_ptr.is_null() {
-            name_ptr
-        } else {
-            let att0 = unsafe { *(*store).leaf_attno.add(leaf0 as usize) };
-            let mut ni = CTierPgOp {
-                rel,
-                n0: c_int::from(att0),
+    unsafe {
+        run_pg_out(ptr::null_mut(), (), || {
+            let mut eb = SiftErrBuf::default();
+            let mut p_op = CTierPgOp {
+                n0: 4,
+                s0: c"sift.drop_parts_before()".as_ptr(),
                 ..Default::default()
             };
-            unsafe { sift_tier_pg_info(2, &mut ni) };
-            ni.s0
-        };
-        let mut col_op = CTierPgOp {
-            rel,
-            s0: resolved_name,
-            ..Default::default()
-        };
-        let st2 = unsafe { sift_tier_pg_op_try(24, &mut col_op, &mut eb) };
-        if st2 != sift_abi::SiftStatus::Ok {
-            return Err(crate::f2::storage::common::err_from_buf(st2, &eb));
-        }
-        let attno = col_op.n0 as i16;
-        let notnull = col_op.b0;
-        let quoted = col_op.s1;
-        let mut clock: i64 = 0;
-        let mut horizon: u64 = 0;
-        let slot = unsafe {
-            pg_try(move || {
-                crate::f2::storage::tier::policy::sift_tier_time_slot(rel, store, resolved_name)
-            })?
-        };
-        let cname = if resolved_name.is_null() {
-            ""
-        } else {
-            unsafe { CStr::from_ptr(resolved_name) }
-                .to_str()
-                .unwrap_or("")
-        };
-        if attno == 0 || slot < 0 {
-            return pg_ereport(
-                PG_ERROR,
-                POLICY_INVALID_PARAMETER,
-                &format!("\"{cname}\" is not a time column of \"{rname}\""),
-                Some(
-                    "The retention runs on one of the first date or timestamp columns of the table (those of key_order first).",
-                ),
-            );
-        }
-        if !notnull {
-            let qn = if quoted.is_null() {
-                cname
-            } else {
-                unsafe { CStr::from_ptr(quoted) }.to_str().unwrap_or(cname)
+            let st = sift_tier_pg_op_try(22, &mut p_op, &mut eb);
+            if st != sift_abi::SiftStatus::Ok {
+                return Err(crate::f2::storage::common::err_from_buf(st, &eb));
+            }
+            if cutoff == i64::MIN || cutoff == i64::MAX {
+                return pg_ereport(
+                    PG_ERROR,
+                    POLICY_INVALID_PARAMETER,
+                    "cutoff must be a finite timestamp",
+                    None,
+                );
+            }
+            let mut o_op = CTierPgOp {
+                n0: 0,
+                n2: 8, // AccessExclusiveLock
+                u0: u64::from(relid),
+                u1: 24, // SIFT_RETENTION_ACL
+                s0: c"sift.drop_parts_before()".as_ptr(),
+                ..Default::default()
             };
-            return pg_ereport(
-                PG_ERROR,
-                ERRCODE_NOT_NULL,
-                &format!("column \"{cname}\" of \"{rname}\" allows NULL"),
-                Some(&format!(
-                    "A row without a time would be dropped with the part it is in: ALTER TABLE ... ALTER COLUMN {qn} SET NOT NULL."
-                )),
+            let st = sift_tier_pg_op_try(22, &mut o_op, &mut eb);
+            if st != sift_abi::SiftStatus::Ok {
+                return Err(crate::f2::storage::common::err_from_buf(st, &eb));
+            }
+            let rel = o_op.rel;
+            let major = o_op.n1;
+            let mut ri = CTierPgOp {
+                rel,
+                ..Default::default()
+            };
+            sift_tier_pg_info(1, &mut ri);
+            let relname = ri.s0;
+            let is_idx = ri.b0;
+            let is_tbl = ri.b2;
+            let rname = if relname.is_null() {
+                ""
+            } else {
+                { CStr::from_ptr(relname) }.to_str().unwrap_or("")
+            };
+            if is_idx {
+                return pg_ereport(
+                    PG_ERROR,
+                    POLICY_UNSUPPORTED,
+                    &format!(
+                        "\"{rname}\" is an index: dropping its parts would leave it without rows its table keeps"
+                    ),
+                    Some(
+                        "Run sift.drop_parts_before on the sift_table, or delete the old rows of the heap table and let the index follow.",
+                    ),
+                );
+            }
+            if !is_tbl {
+                return pg_ereport(
+                    PG_ERROR,
+                    WRONG_OBJECT_SQLSTATE,
+                    &format!("\"{rname}\" is not a sift_table"),
+                    None,
+                );
+            }
+            if major != SIFT_FORMAT2_MAJOR {
+                return pg_ereport(
+                    PG_ERROR,
+                    POLICY_UNSUPPORTED,
+                    &format!(
+                        "\"{rname}\" is a Format 1 sift_table: dropping its parts needs Format 2.0"
+                    ),
+                    Some(&format!("Run sift.upgrade_table(\"{rname}\").")),
+                );
+            }
+            let in_pub = pg_try(move || crate::host::sift_tbl_check_publication(rel))?;
+            if in_pub {
+                return pg_ereport(
+                    PG_ERROR,
+                    POLICY_UNSUPPORTED,
+                    &format!(
+                        "\"{rname}\" is in a logical publication: its subscribers would keep the rows of the dropped parts"
+                    ),
+                    Some(
+                        "Remove the table from logical publications or use DELETE to replicate row deletions.",
+                    ),
+                );
+            }
+            let store = pg_try(move || crate::f2::storage::store::sift_f2_store_open(rel))?;
+            let mut name_ptr = col;
+            if name_ptr.is_null() {
+                let mut ttl = CSiftTtlPolicy::default();
+                let ttl_p = &raw mut ttl;
+                let has_ttl = pg_try(move || {
+                    crate::f2::storage::tier::policy::sift_ttl_policy_of(rel, ttl_p)
+                })?;
+                if has_ttl {
+                    name_ptr = ttl.col;
+                }
+            }
+            let leaf0 = (*store).spec.time_cols[0] - 1;
+            if name_ptr.is_null() && leaf0 < 0 {
+                return pg_ereport(
+                    PG_ERROR,
+                    POLICY_UNSUPPORTED,
+                    &format!("\"{rname}\" has no date or timestamp column to age its parts by"),
+                    Some(
+                        "Declare a NOT NULL date or timestamp column, or name one of the time columns of the table.",
+                    ),
+                );
+            }
+            let resolved_name: *const c_char = if !name_ptr.is_null() {
+                name_ptr
+            } else {
+                let att0 = *(*store).leaf_attno.add(leaf0 as usize);
+                let mut ni = CTierPgOp {
+                    rel,
+                    n0: c_int::from(att0),
+                    ..Default::default()
+                };
+                sift_tier_pg_info(2, &mut ni);
+                ni.s0
+            };
+            let mut col_op = CTierPgOp {
+                rel,
+                s0: resolved_name,
+                ..Default::default()
+            };
+            let st2 = sift_tier_pg_op_try(24, &mut col_op, &mut eb);
+            if st2 != sift_abi::SiftStatus::Ok {
+                return Err(crate::f2::storage::common::err_from_buf(st2, &eb));
+            }
+            let attno = col_op.n0 as i16;
+            let notnull = col_op.b0;
+            let quoted = col_op.s1;
+            let mut clock: i64 = 0;
+            let mut horizon: u64 = 0;
+            let slot = pg_try(move || {
+                crate::f2::storage::tier::policy::sift_tier_time_slot(rel, store, resolved_name)
+            })?;
+            let cname = if resolved_name.is_null() {
+                ""
+            } else {
+                { CStr::from_ptr(resolved_name) }.to_str().unwrap_or("")
+            };
+            if attno == 0 || slot < 0 {
+                return pg_ereport(
+                    PG_ERROR,
+                    POLICY_INVALID_PARAMETER,
+                    &format!("\"{cname}\" is not a time column of \"{rname}\""),
+                    Some(
+                        "The retention runs on one of the first date or timestamp columns of the table (those of key_order first).",
+                    ),
+                );
+            }
+            if !notnull {
+                let qn = if quoted.is_null() {
+                    cname
+                } else {
+                    { CStr::from_ptr(quoted) }.to_str().unwrap_or(cname)
+                };
+                return pg_ereport(
+                    PG_ERROR,
+                    ERRCODE_NOT_NULL,
+                    &format!("column \"{cname}\" of \"{rname}\" allows NULL"),
+                    Some(&format!(
+                        "A row without a time would be dropped with the part it is in: ALTER TABLE ... ALTER COLUMN {qn} SET NOT NULL."
+                    )),
+                );
+            }
+            let st3 = sift_vac_drop_clock_horizon(
+                rel,
+                store,
+                slot,
+                cutoff,
+                &mut clock,
+                &mut horizon,
+                &mut eb,
             );
-        }
-        let st3 = unsafe {
-            sift_vac_drop_clock_horizon(rel, store, slot, cutoff, &mut clock, &mut horizon, &mut eb)
-        };
-        if st3 != sift_abi::SiftStatus::Ok {
-            return Err(crate::f2::storage::common::err_from_buf(st3, &eb));
-        }
-        let unit = unsafe { (*store).time_unit[slot as usize] };
-        let cut = crate::f2::storage::compact::core::sift_drop_cutoff_units(clock, unit);
-        let r = unsafe {
-            pg_try(move || {
+            if st3 != sift_abi::SiftStatus::Ok {
+                return Err(crate::f2::storage::common::err_from_buf(st3, &eb));
+            }
+            let unit = (*store).time_unit[slot as usize];
+            let cut = crate::f2::storage::compact::core::sift_drop_cutoff_units(clock, unit);
+            let r = pg_try(move || {
                 let res = crate::storage::compact::runner::drop_api::sift_f2_drop_parts_before_rs(
                     rel, store, slot, cut, horizon,
                 );
@@ -337,9 +339,9 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
                 }
                 sift_vac_rel_close_nolock(rel);
                 res
-            })?
-        };
-        unsafe { *out = r };
-        Ok(())
-    });
+            })?;
+            *out = r;
+            Ok(())
+        });
+    }
 }

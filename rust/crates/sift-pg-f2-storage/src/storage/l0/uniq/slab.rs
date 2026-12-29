@@ -281,8 +281,7 @@ fn filter_fold(
             return Ok(());
         }
         let mut dummy = false;
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_uniq_fold_tids_try(
+        sift_pg_base::host_result!(sift_r3_uniq_fold_tids_try(
             heap,
             tids,
             n,
@@ -290,10 +289,8 @@ fn filter_fold(
             arg,
             tab_put_fn,
             f.cast(),
-            &mut dummy,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+            &mut dummy
+        ))?;
         Ok(())
     }
 }

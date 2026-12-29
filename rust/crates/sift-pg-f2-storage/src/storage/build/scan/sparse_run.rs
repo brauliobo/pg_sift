@@ -244,8 +244,8 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                     } else {
                         l_opt.unwrap_or(&active[..])
                     };
-                    nrows = active_rows_sparse(eff, cnt, nu, &mut arows[..SIFT_POINT_ROWS_MAX])
-                        as i32;
+                    nrows =
+                        active_rows_sparse(eff, cnt, nu, &mut arows[..SIFT_POINT_ROWS_MAX]) as i32;
                 }
             }
             let rows_ptr = if nrows > 0 {

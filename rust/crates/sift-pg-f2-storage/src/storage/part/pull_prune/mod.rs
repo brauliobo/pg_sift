@@ -109,9 +109,14 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         let win_ptr = ptr::from_mut(&mut prr.win);
         let plan_ptr = ptr::from_mut(&mut prr.plan).cast();
         let mut ks_ok = false;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_rs_f2_key_set(index, f.cast(), pred, npred, keys_ptr, &mut ks_ok, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_rs_f2_key_set(
+            index,
+            f.cast(),
+            pred,
+            npred,
+            keys_ptr,
+            &mut ks_ok
+        ))?;
         let tw_ok = ks_ok && sift_f2_time_window(f.cast(), pred, npred, win_ptr);
         sift_f2d_key_plan_try(f.cast(), cols.cast(), pred, npred, keys_ptr, plan_ptr)?;
         prr.possible = tw_ok && prr.plan.state != 1;

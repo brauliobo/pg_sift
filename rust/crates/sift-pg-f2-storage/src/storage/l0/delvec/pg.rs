@@ -1,7 +1,6 @@
 use crate::c::sift_host_free;
 use crate::f2::manifest::fsm::release_guard::{
-    CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_blocks,
-    sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_disarm,
+    CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_disarm,
     sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
 };
 use crate::f2::manifest::fsm::rt::{alloc_inner, alloc_stream_into_inner};
@@ -126,13 +125,6 @@ pub unsafe fn sift_r3_dv_fsm_alloc_stream(
         )?;
     }
     Ok(n)
-}
-pub unsafe fn sift_r3_dv_guard_track_blocks(
-    g: *mut c_void,
-    blks: &u32,
-    n: c_int,
-) -> Result<(), SiftError> {
-    unsafe { sift_rs_uncommitted_guard_track_blocks(g.cast(), blks, n) }
 }
 pub unsafe fn sift_r3_dv_guard_track_extents(
     g: *mut c_void,
@@ -350,9 +342,7 @@ unsafe fn dv_folds_flush(
             return Ok(0);
         }
         let res = (|| -> Result<c_int, SiftError> {
-            {
-                part_change_lock_res(rel, part_id)?
-            };
+            part_change_lock_res(rel, part_id)?;
             let _lock = DvPartLockGuard { rel, part_id };
             let (found, _ver, entry) = mf_find_entry_inner(rel, part_id, key_lo)?;
             if !found {
@@ -364,9 +354,8 @@ unsafe fn dv_folds_flush(
             let mut r = sift_pg_base::req!(WriteDeletes; kind: 10);
             r.snapshot = parts.as_ptr().cast_mut().cast();
             r.mode = parts.len() as i32;
-            {
-                r.delete_result()?
-            };
+
+            r.delete_result()?;
             let gen_idx = GenIdxGuard(r.relation.cast());
             let mut updated: Vec<CPartDesc> = Vec::with_capacity(folds.len());
             let mut streams: Vec<CDvStream> = Vec::with_capacity(folds.len());
@@ -374,9 +363,8 @@ unsafe fn dv_folds_flush(
             let mut nrel: c_int = 0;
             for f in folds.iter() {
                 let mut fr = sift_pg_base::req!(WriteDeletes; kind: 11, relation: gen_idx.0.cast(), value: f.part.part_gen);
-                {
-                    fr.delete_result()?
-                };
+
+                fr.delete_result()?;
                 let now = fr.snapshot.cast::<CPartDesc>();
                 if !{ dv_fold_current(rel, f, now)? } {
                     continue;
@@ -396,9 +384,8 @@ unsafe fn dv_folds_flush(
                     committed: false,
                     armed: true,
                 };
-                {
-                    sift_uncommitted_guard_init(&mut ug.g, rel)
-                };
+
+                sift_uncommitted_guard_init(&mut ug.g, rel);
                 let mut committed_flag = false;
                 sift_r3_dv_write_streams_try(
                     rel,
@@ -408,40 +395,34 @@ unsafe fn dv_folds_flush(
                     cnt,
                     (&raw mut ug.g).cast(),
                 )?;
-                let mut edit = CSiftManifestEdit::default();
-                edit.part_id = part_id;
-                edit.key_lo = key_lo;
-                edit.update_parts = updated.as_ptr().cast();
-                edit.nupdate = cnt;
-                edit.release = release;
-                edit.nrelease = nrel;
-                edit.committed = &mut committed_flag;
+                let edit = CSiftManifestEdit {
+                    part_id,
+                    key_lo,
+                    update_parts: updated.as_ptr().cast(),
+                    nupdate: cnt,
+                    release,
+                    nrelease: nrel,
+                    committed: &mut committed_flag,
+                    ..CSiftManifestEdit::default()
+                };
                 let commit_res = manifest_commit_inner(rel, &edit);
                 ug.committed = ptr::read_volatile(&committed_flag);
                 if commit_res.is_ok() {
-                    {
-                        sift_uncommitted_guard_disarm(&mut ug.g)
-                    };
+                    sift_uncommitted_guard_disarm(&mut ug.g);
                     ug.armed = false;
                 }
                 if !release.is_null() {
-                    {
-                        sift_host_free(release)
-                    };
+                    sift_host_free(release);
                 }
                 commit_res?;
             } else if !release.is_null() {
-                {
-                    sift_host_free(release)
-                };
+                sift_host_free(release);
             }
             Ok(cnt)
         })();
         for f in folds.drain(..) {
             if !f.stream.bytes.is_null() {
-                {
-                    sift_host_free(f.stream.bytes)
-                };
+                sift_host_free(f.stream.bytes);
             }
         }
         res
@@ -457,9 +438,8 @@ unsafe fn dv_fold_prepare(
 ) -> Result<DvFold, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
-        {
-            sift_r3_mcxt_switch(scratch)
-        };
+
+        sift_r3_mcxt_switch(scratch);
         let res = (|| -> Result<DvFold, SiftError> {
             let part = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_part_open_desc(rel, d, part_id as u32, output, eb)
@@ -469,9 +449,7 @@ unsafe fn dv_fold_prepare(
             let grows =
                 scope_alloc((ngranules.max(1) as usize) * size_of::<u16>(), false)?.cast::<u16>();
             for i in 0..ngranules as usize {
-                {
-                    *grows.add(i) = (*dir.add(i)).nrows
-                };
+                *grows.add(i) = (*dir.add(i)).nrows;
             }
             let mut w = core::mem::zeroed::<CDvWalk>();
             sift_r3_dv_walk_begin(&mut w, rel, d, grows)?;
@@ -491,25 +469,20 @@ unsafe fn dv_fold_prepare(
                     } else {
                         sift_r3_dvb_raw(&mut *builder, &*w.ent, w.bytes)
                     };
-                    {
-                        sift_dv_gran_free(&mut g)
-                    };
+
+                    sift_dv_gran_free(&mut g);
                     step?;
                 }
                 Ok(())
             })();
-            {
-                sift_dv_walk_end(&mut w)
-            };
+
+            sift_dv_walk_end(&mut w);
             if let Err(e) = walk_res {
-                {
-                    drop(Box::from_raw(builder))
-                };
+                drop(Box::from_raw(builder));
                 return Err(e);
             }
-            {
-                sift_r3_mcxt_switch(held)
-            };
+
+            sift_r3_mcxt_switch(held);
             let mut len: u32 = 0;
             let mut bytes = ptr::null_mut();
             let fin_res = sift_r3_dvb_finish(builder, &mut len, &mut bytes);
@@ -527,9 +500,8 @@ unsafe fn dv_fold_prepare(
                 stamp,
             })
         })();
-        {
-            sift_r3_mcxt_switch(old)
-        };
+
+        sift_r3_mcxt_switch(old);
         res
     }
 }
@@ -586,17 +558,14 @@ pub unsafe fn sift_r3_dv_consolidate_try(
                 }
                 let next = dv_fold_prepare(rel, part_id, d, mem.0.root_cx, scratch.cast(), stamp)?;
                 let size = 2 * (2 + payload_pages(u64::from(next.stream.len))) * (BLCKSZ as u64);
-                {
-                    reset_mcxt(scratch.cast())
-                };
+
+                reset_mcxt(scratch.cast());
                 if !folds.is_empty()
                     && (bytes + size > batch_limit || { sift_mem_pressure(&mut mem.0, true) } != 0)
                 {
                     if !{ maint_step_can_write_est(budget, bytes, folds.len() == 1) } {
                         if !next.stream.bytes.is_null() {
-                            {
-                                sift_host_free(next.stream.bytes)
-                            };
+                            sift_host_free(next.stream.bytes);
                         }
                         break;
                     }
@@ -612,9 +581,7 @@ pub unsafe fn sift_r3_dv_consolidate_try(
             } else {
                 for f in folds.drain(..) {
                     if !f.stream.bytes.is_null() {
-                        {
-                            sift_host_free(f.stream.bytes)
-                        };
+                        sift_host_free(f.stream.bytes);
                     }
                 }
             }

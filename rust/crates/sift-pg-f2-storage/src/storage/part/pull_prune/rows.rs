@@ -79,10 +79,7 @@ unsafe fn prune_rows_zone(
         }
         let nw = (nrows as usize).div_ceil(64);
         let mut zmask = [0u64; SIFT_CFILT_WORDS + 2];
-        if compiled_kids.len() == 2
-            && compiled_kids[0].len() == 1
-            && compiled_kids[1].len() == 1
-        {
+        if compiled_kids.len() == 2 && compiled_kids[0].len() == 1 && compiled_kids[1].len() == 1 {
             let (c0, c1) = (&compiled_kids[0][0], &compiled_kids[1][0]);
             if c0.numeric
                 && c1.numeric
@@ -204,9 +201,12 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             let ch = pk.col + 1;
             let exc = pr_has_exc(prr, g, pk.col, pk.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
             let mut pred_all = false;
-            let mut peb = SiftErrBuf::default();
-            let pst = sift_rs_f2_pull_prune_pred_all(pr, g, k as i32, &mut pred_all, &mut peb);
-            sift_pg_base::pg::error::check_status(pst, &peb)?;
+            sift_pg_base::host_result!(sift_rs_f2_pull_prune_pred_all(
+                pr,
+                g,
+                k as i32,
+                &mut pred_all
+            ))?;
             if !*cf_ok.add(k) || exc || (ch as u32) >= lg_nchunks || pred_all {
                 continue;
             }
@@ -307,7 +307,7 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let prr = &*pr.cast::<CSiftF2PullPrune>();
             let zk = *prr.zones.add(k as usize);
             if zk.is_null() {
@@ -340,8 +340,7 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
             )?;
             *all_out = verdict == Z_ALL;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_f2_pull_prune_all(

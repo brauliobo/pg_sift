@@ -431,9 +431,7 @@ pub unsafe fn sift_r3_f2_validation_capture(
         Ok(())
     })
 }
-pub unsafe fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> u64 {
-    unsafe { crate::f2::storage::build::core::pg::par_val::sift_r3_val_heap_blocks(heap) }
-}
+pub use crate::f2::storage::build::core::pg::par_val::sift_r3_val_heap_blocks as sift_f2_validation_heap_blocks;
 pub unsafe extern "C" fn sift_rs_f2_validate_worker(
     p_0: *mut sift_abi::handles::DsmSegment,
     p_1: *mut c_void,

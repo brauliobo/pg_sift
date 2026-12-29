@@ -393,20 +393,18 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
             if w.tier >= SIFT_TIER_WARM_L1 || (w.level > 0 && explicit_skip) {
                 let mut ok = false;
-                let rc = unsafe {
-                    sift_r3_gpw_skip_build_try(
-                        rows,
+                unsafe {
+                    crate::f2::storage::part::skip_build::sift_rs_skip_build(
+                        rows.cast(),
                         w.gstart,
                         w.ng,
                         w.dicts.cast(),
                         w.promos,
-                        (&raw mut aux),
+                        (&raw mut aux).cast(),
                         &mut skipsec,
                         &mut ok,
-                        &mut eb,
                     )
-                };
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                }?;
                 if ok {
                     unsafe {
                         sift_aux_charge((&raw mut aux).cast(), skipsec.len);
@@ -607,15 +605,20 @@ pub(crate) fn part_rows_writer_finish_impl(
         if !memory.is_null() {
             unsafe { sift_r3_mcxt_switch(old) };
             let mut mpart = ptr::null_mut();
-            let rc = unsafe {
-                sift_r3_gpw_part_in_memory_try(w.rel, &pin, &mut desc, &mut mpart, &mut eb)
+            let res = unsafe {
+                crate::f2::storage::part::base::format_exports::sift_r3_part_in_memory(
+                    w.rel, &pin, &mut desc, &mut mpart,
+                )
             };
             unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            res?;
             unsafe { *memory = mpart.cast() };
         } else {
-            let rc = unsafe { sift_r3_gpw_part_write_try(w.rel, &pin, &mut desc, &mut eb) };
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            unsafe {
+                crate::f2::storage::part::base::format_exports::sift_r3_part_write(
+                    w.rel, &pin, &mut desc,
+                )
+            }?;
         }
         unsafe {
             *pdesc_ext_flags_mut(&mut desc) = (if !marks.is_null() {

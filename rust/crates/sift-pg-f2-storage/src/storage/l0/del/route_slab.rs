@@ -564,7 +564,7 @@ pub unsafe fn sift_r3_del_route_range(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let mut resolved = 0;
             (sift_r3_del_bulk_try(
                 rel,
@@ -586,8 +586,7 @@ pub unsafe fn sift_r3_del_route_range(
             route_finish_impl(rel, part_id, key_lo, spec, blocked)?;
             *out_ok = true;
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_del_route_finish(

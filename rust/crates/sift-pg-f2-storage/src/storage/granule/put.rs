@@ -148,10 +148,9 @@ pub(crate) unsafe fn sift_rs_granule_chunk_put(
         host_result!(sift_f2d_gran_sb_init(body))?;
         let opt = chunk_opts(ir, c);
         if c == SIFT_COL_TID_IDX {
-            let mut teb = SiftErrBuf::default();
-            let tst =
-                sift_f2d_gran_chunk_put_tids_try(body, ir.tid, ir.nrows, ref_, &opt, &mut teb);
-            sift_pg_base::pg::error::check_status(tst, &teb)?;
+            sift_pg_base::host_result!(sift_f2d_gran_chunk_put_tids_try(
+                body, ir.tid, ir.nrows, ref_, &opt
+            ))?;
         } else {
             let col = &*ir.cols.add((c - 1) as usize);
             let n = chunk_rows(ir, col)?;
@@ -169,46 +168,38 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let ir = &*in_;
-                granule_rows_check(ir)?;
-                sift_f2d_gran_part_buf_reset(body);
-                if c != SIFT_COL_TID_IDX {
-                    let col = &*ir.cols.add((c - 1) as usize);
-                    let n = chunk_rows(ir, col)?;
-                    if sift_chunk_payload(&*col, n) >= SIFT_CHUNK_WIDE_STR_MIN {
-                        let opt = chunk_opts(ir, c);
-                        *ref_ = CChunkRef::default();
-                        let mut seb = SiftErrBuf::default();
-                        let sst =
-                            sift_f2d_gran_chunk_put_spliced_try(body, col, n, ref_, &opt, &mut seb);
-                        sift_pg_base::pg::error::check_status(sst, &seb)?;
-                        chunk_mark_elems(&mut *ref_, col);
-                        return Ok(());
-                    }
+        sift_pg_base::guard::run_ffi(err, || {
+            let ir = &*in_;
+            granule_rows_check(ir)?;
+            sift_f2d_gran_part_buf_reset(body);
+            if c != SIFT_COL_TID_IDX {
+                let col = &*ir.cols.add((c - 1) as usize);
+                let n = chunk_rows(ir, col)?;
+                if sift_chunk_payload(&*col, n) >= SIFT_CHUNK_WIDE_STR_MIN {
+                    let opt = chunk_opts(ir, c);
+                    *ref_ = CChunkRef::default();
+                    sift_pg_base::host_result!(sift_f2d_gran_chunk_put_spliced_try(
+                        body, col, n, ref_, &opt
+                    ))?;
+                    chunk_mark_elems(&mut *ref_, col);
+                    return Ok(());
                 }
-                let mut tmp = CStringInfoData {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    maxlen: 0,
-                    cursor: 0,
-                    pad: 0,
-                };
-                sift_rs_granule_chunk_put(&mut tmp, ref_, &*in_, c)?;
-                let mut aeb = SiftErrBuf::default();
-                let ast = sift_f2d_part_buf_append_try(
-                    body,
-                    tmp.data.cast::<u8>(),
-                    tmp.len as u64,
-                    &mut aeb,
-                );
-                sift_f2d_scope_free(tmp.data.cast());
-                sift_pg_base::pg::error::check_status(ast, &aeb)?;
-                Ok(())
+            }
+            let mut tmp = CStringInfoData {
+                data: ptr::null_mut(),
+                len: 0,
+                maxlen: 0,
+                cursor: 0,
+                pad: 0,
             };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            sift_rs_granule_chunk_put(&mut tmp, ref_, &*in_, c)?;
+            let mut aeb = SiftErrBuf::default();
+            let ast =
+                sift_f2d_part_buf_append_try(body, tmp.data.cast::<u8>(), tmp.len as u64, &mut aeb);
+            sift_f2d_scope_free(tmp.data.cast());
+            sift_pg_base::pg::error::check_status(ast, &aeb)?;
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_rs_granule_assemble_buf(
@@ -235,13 +226,9 @@ pub unsafe fn sift_rs_granule_assemble_buf(
             nulls |= r.nnonnull != ir.nrows as u32;
             r.len = b.len as u32;
             if b.len > 0 {
-                let mut aeb = SiftErrBuf::default();
-                let ast = sift_f2d_part_buf_append_try(out, b.data, b.len, &mut aeb);
-                sift_pg_base::pg::error::check_status(ast, &aeb)?;
+                sift_pg_base::host_result!(sift_f2d_part_buf_append_try(out, b.data, b.len))?;
             }
-            let mut peb = SiftErrBuf::default();
-            let pst = sift_f2d_gran_part_buf_pad8(out, &mut peb);
-            sift_pg_base::pg::error::check_status(pst, &peb)?;
+            sift_pg_base::host_result!(sift_f2d_gran_part_buf_pad8(out))?;
             let ref_off = (start as usize)
                 + core::mem::size_of::<CGranuleHeader>()
                 + c * core::mem::size_of::<CChunkRef>();
@@ -285,30 +272,27 @@ pub unsafe fn sift_rs_granule_encode_buf(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let nchunks = ((*in_).ncols + 1) as usize;
-                let (bodies, refs, enc_res) = encode_all_chunks(
-                    nchunks,
-                    CPartBuf {
-                        data: ptr::null_mut(),
-                        len: 0,
-                        cap: 0,
-                    },
-                    |b, r, c, eb| sift_rs_granule_chunk_put_buf(b, r, in_, c, eb),
-                );
-                let res = enc_res.and_then(|()| {
-                    sift_rs_granule_assemble_buf(out, in_, bodies.as_ptr(), refs.as_ptr(), desc_out)
-                });
-                for b in &bodies {
-                    if !b.data.is_null() {
-                        sift_f2d_scope_free(b.data.cast());
-                    }
+        sift_pg_base::guard::run_ffi(err, || {
+            let nchunks = ((*in_).ncols + 1) as usize;
+            let (bodies, refs, enc_res) = encode_all_chunks(
+                nchunks,
+                CPartBuf {
+                    data: ptr::null_mut(),
+                    len: 0,
+                    cap: 0,
+                },
+                |b, r, c, eb| sift_rs_granule_chunk_put_buf(b, r, in_, c, eb),
+            );
+            let res = enc_res.and_then(|()| {
+                sift_rs_granule_assemble_buf(out, in_, bodies.as_ptr(), refs.as_ptr(), desc_out)
+            });
+            for b in &bodies {
+                if !b.data.is_null() {
+                    sift_f2d_scope_free(b.data.cast());
                 }
-                res
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            }
+            res
+        })
     }
 }
 pub unsafe fn sift_rs_granule_encode(
@@ -318,79 +302,67 @@ pub unsafe fn sift_rs_granule_encode(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                let ir = &*in_;
-                let nchunks = (ir.ncols + 1) as usize;
-                let (bodies, refs, enc_res) = encode_all_chunks(
-                    nchunks,
-                    CStringInfoData {
-                        data: ptr::null_mut(),
-                        len: 0,
-                        maxlen: 0,
-                        cursor: 0,
-                        pad: 0,
-                    },
-                    |b, r, c, eb| {
-                        sift_pg_base::guard::run_ffi(eb, || {
-                            sift_rs_granule_chunk_put(b, r, &*in_, c)
-                        })
-                    },
-                );
-                let res = enc_res.and_then(|()| -> Result<(), sift_host::SiftError> {
-                    let hdrlen = core::mem::size_of::<CGranuleHeader>()
-                        + nchunks * core::mem::size_of::<CChunkRef>();
-                    let start = (*out).len as usize;
-                    let mut seb = SiftErrBuf::default();
-                    let sst = sift_f2d_gran_sb_spaces(out, hdrlen as i32, &mut seb);
-                    sift_pg_base::pg::error::check_status(sst, &seb)?;
-                    let mut nulls = false;
-                    for c in 0..nchunks {
-                        let mut r = refs[c];
-                        nulls |= r.nnonnull != ir.nrows as u32;
-                        let cur_len = (*out).len as usize;
-                        r.off = (cur_len - start) as u32;
-                        r.len = bodies[c].len as u32;
-                        let mut aeb = SiftErrBuf::default();
-                        let ast = sift_f2d_gran_sb_append(
-                            out,
-                            bodies[c].data.cast::<u8>(),
-                            bodies[c].len as usize,
-                            &mut aeb,
-                        );
-                        sift_pg_base::pg::error::check_status(ast, &aeb)?;
-                        let mut peb = SiftErrBuf::default();
-                        let pst = sift_f2d_gran_sb_pad8(out, &mut peb);
-                        sift_pg_base::pg::error::check_status(pst, &peb)?;
-                        let ref_off = start
-                            + core::mem::size_of::<CGranuleHeader>()
-                            + c * core::mem::size_of::<CChunkRef>();
-                        ptr::write_unaligned((*out).data.byte_add(ref_off).cast::<CChunkRef>(), r);
-                    }
-                    let h = CGranuleHeader {
-                        magic: SIFT_GRANULE_MAGIC,
-                        nrows: ir.nrows as u16,
-                        nchunks: nchunks as u16,
-                        _pad: [0; 2],
-                    };
-                    let crc = {
-                        let hp = (*out).data.cast::<u8>().add(start);
-                        ptr::write_unaligned(hp.cast::<CGranuleHeader>(), h);
-                        crc32c(slice::from_raw_parts(hp, hdrlen))
-                    };
-                    let end_len = (*out).len as usize;
-                    *desc_out = fill_desc(ir, start as u64, (end_len - start) as u32, crc, nulls);
-                    Ok(())
-                });
-                for b in &bodies {
-                    if !b.data.is_null() {
-                        sift_f2d_scope_free(b.data.cast());
-                    }
+        sift_pg_base::guard::run_ffi(err, || {
+            let ir = &*in_;
+            let nchunks = (ir.ncols + 1) as usize;
+            let (bodies, refs, enc_res) = encode_all_chunks(
+                nchunks,
+                CStringInfoData {
+                    data: ptr::null_mut(),
+                    len: 0,
+                    maxlen: 0,
+                    cursor: 0,
+                    pad: 0,
+                },
+                |b, r, c, eb| {
+                    sift_pg_base::guard::run_ffi(eb, || sift_rs_granule_chunk_put(b, r, &*in_, c))
+                },
+            );
+            let res = enc_res.and_then(|()| -> Result<(), sift_host::SiftError> {
+                let hdrlen = core::mem::size_of::<CGranuleHeader>()
+                    + nchunks * core::mem::size_of::<CChunkRef>();
+                let start = (*out).len as usize;
+                sift_pg_base::host_result!(sift_f2d_gran_sb_spaces(out, hdrlen as i32))?;
+                let mut nulls = false;
+                for c in 0..nchunks {
+                    let mut r = refs[c];
+                    nulls |= r.nnonnull != ir.nrows as u32;
+                    let cur_len = (*out).len as usize;
+                    r.off = (cur_len - start) as u32;
+                    r.len = bodies[c].len as u32;
+                    sift_pg_base::host_result!(sift_f2d_gran_sb_append(
+                        out,
+                        bodies[c].data.cast::<u8>(),
+                        bodies[c].len as usize
+                    ))?;
+                    sift_pg_base::host_result!(sift_f2d_gran_sb_pad8(out))?;
+                    let ref_off = start
+                        + core::mem::size_of::<CGranuleHeader>()
+                        + c * core::mem::size_of::<CChunkRef>();
+                    ptr::write_unaligned((*out).data.byte_add(ref_off).cast::<CChunkRef>(), r);
                 }
-                res
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+                let h = CGranuleHeader {
+                    magic: SIFT_GRANULE_MAGIC,
+                    nrows: ir.nrows as u16,
+                    nchunks: nchunks as u16,
+                    _pad: [0; 2],
+                };
+                let crc = {
+                    let hp = (*out).data.cast::<u8>().add(start);
+                    ptr::write_unaligned(hp.cast::<CGranuleHeader>(), h);
+                    crc32c(slice::from_raw_parts(hp, hdrlen))
+                };
+                let end_len = (*out).len as usize;
+                *desc_out = fill_desc(ir, start as u64, (end_len - start) as u32, crc, nulls);
+                Ok(())
+            });
+            for b in &bodies {
+                if !b.data.is_null() {
+                    sift_f2d_scope_free(b.data.cast());
+                }
+            }
+            res
+        })
     }
 }
 /* ---- Range Zones (replaces src/col/granule/part/range_zone.c) ---- */
@@ -449,39 +421,36 @@ pub unsafe fn sift_rs_range_zone_build(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || {
-                if ncols <= 0 || cols.is_null() || types.is_null() {
-                    return Ok(());
-                }
-                let nc = ncols as usize;
-                let (cslice, tslice) = (
-                    slice::from_raw_parts(cols, nc),
-                    slice::from_raw_parts(types, nc),
-                );
-                for c in 0..nc {
-                    if tslice[c] != 0 {
-                        let mut z = CRangeZone {
-                            granule: g,
-                            col: c as i32,
-                            type_oid: tslice[c],
-                            nvalues: 0,
-                            min: [0; 2],
-                            max: [0; 2],
-                        };
-                        if zone_of_range(&mut z, &cslice[c], nrows.max(0) as usize) {
-                            host_result!(sift_f2d_part_buf_append_try(
-                                out,
-                                (&raw const z).cast::<u8>(),
-                                core::mem::size_of::<CRangeZone>() as u64
-                            ))?;
-                        }
+        sift_pg_base::guard::run_ffi(err, || {
+            if ncols <= 0 || cols.is_null() || types.is_null() {
+                return Ok(());
+            }
+            let nc = ncols as usize;
+            let (cslice, tslice) = (
+                slice::from_raw_parts(cols, nc),
+                slice::from_raw_parts(types, nc),
+            );
+            for c in 0..nc {
+                if tslice[c] != 0 {
+                    let mut z = CRangeZone {
+                        granule: g,
+                        col: c as i32,
+                        type_oid: tslice[c],
+                        nvalues: 0,
+                        min: [0; 2],
+                        max: [0; 2],
+                    };
+                    if zone_of_range(&mut z, &cslice[c], nrows.max(0) as usize) {
+                        host_result!(sift_f2d_part_buf_append_try(
+                            out,
+                            (&raw const z).cast::<u8>(),
+                            core::mem::size_of::<CRangeZone>() as u64
+                        ))?;
                     }
                 }
-                Ok(())
-            };
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+            }
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_rs_range_zone_read(
@@ -523,14 +492,11 @@ pub unsafe fn sift_rs_range_zone_join(
         for &rz in rzs {
             let mut shifted = rz;
             shifted.granule += goff;
-            let mut aeb = SiftErrBuf::default();
-            let ast = sift_f2d_part_buf_append_try(
+            sift_pg_base::host_result!(sift_f2d_part_buf_append_try(
                 out,
                 (&raw const shifted).cast::<u8>(),
-                core::mem::size_of::<CRangeZone>() as u64,
-                &mut aeb,
-            );
-            sift_pg_base::pg::error::check_status(ast, &aeb)?;
+                core::mem::size_of::<CRangeZone>() as u64
+            ))?;
         }
         Ok(())
     }
