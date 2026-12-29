@@ -7,8 +7,8 @@ use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
     CTwoPartBind, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_SRC_DIM, TWO_KEY_ATTR,
     TWO_KEY_CONST, TWO_KEY_DERIVE, TWO_KEY_DIM, TWO_KEY_ELEM, TWO_KEY_JEXPR, TWO_KEY_MONTH,
-    TWO_KEY_RDIM_PAY, TWO_KEY_SHIFTED_MONTH, TWO_MAX_AGGS, TWO_MAX_COLS, TWO_PDIM_DATE_DAY,
-    TWO_STAR_MAX_DIMS, cell_day, pag_group,
+    TWO_KEY_RDIM_PAY, TWO_KEY_SHIFTED_MONTH, TWO_KEY_SPINE, TWO_MAX_AGGS, TWO_MAX_COLS,
+    TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, cell_day, pag_group,
 };
 use crate::two::core::jexpr_memo::{lookup_init_mult_cached, lookup_next_cached};
 use crate::two::core::pg::{
@@ -142,16 +142,87 @@ struct PreReducePlan {
     n_active_aggs: usize,
 }
 
+const FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
+const FSUM_FLAG_MASK: u64 = 15u64 << 56;
+const FSUM_NAN_BIT: u64 = 1u64 << 56;
+
+#[allow(clippy::too_many_arguments)]
+fn collect_ext_key_dims(
+    ctx: &CTwoPreaggCtx,
+    kind: u8,
+    dim: i32,
+    idx: i32,
+    attr_dim: i32,
+    jexpr_idx: i32,
+    ldims: u32,
+    allow_spine: bool,
+    used_dim_mask: &mut u16,
+) -> bool {
+    match kind {
+        TWO_KEY_CONST | TWO_KEY_RDIM_PAY => true,
+        TWO_KEY_SPINE => allow_spine,
+        TWO_KEY_DIM => dim >= 0 && ((ldims >> (dim as u32)) & 1) != 0,
+        TWO_KEY_ELEM => {
+            let d = ctx.pb.cdim[idx as usize];
+            if d >= 0 {
+                *used_dim_mask |= 1u16 << (d as u32);
+            }
+            true
+        }
+        TWO_KEY_ATTR => {
+            if attr_dim >= 0 {
+                *used_dim_mask |= 1u16 << (attr_dim as u32);
+            }
+            true
+        }
+        TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => {
+            if !ctx.has_const_month {
+                let d = ctx.pb.eb.month_key_dim;
+                if d < 0 {
+                    return false;
+                }
+                *used_dim_mask |= 1u16 << (d as u32);
+            }
+            true
+        }
+        TWO_KEY_JEXPR | TWO_KEY_DERIVE => {
+            let jidx = jexpr_idx as usize;
+            if jidx >= ctx.sp.jexpr.len() {
+                return false;
+            }
+            let je = &ctx.sp.jexpr[jidx];
+            let nin = (je.nin.max(0) as usize).min(TWO_MAX_COLS);
+            for c in 0..nin {
+                let dim = je.in_dim[c];
+                if dim < 0 {
+                    let a = je.in_idx[c] as usize;
+                    let ad = ctx.pb.jattr_dim[a];
+                    if ad >= 0 {
+                        *used_dim_mask |= 1u16 << (ad as u32);
+                    }
+                } else if ((ldims >> (dim as u32)) & 1) == 0 {
+                    return false;
+                }
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
 unsafe fn build_pre_reduce_plan(
     host: &RsTwoFoldHost<'_>,
     nsel: usize,
     has_period: bool,
 ) -> Option<PreReducePlan> {
-    if nsel < MIN_PRE_REDUCE_CELLS || host.has_spine || host.fused_dist.len() > 32 {
+    if nsel < MIN_PRE_REDUCE_CELLS || host.fused_dist.len() > 32 {
         return None;
     }
     unsafe {
         let ctx = &*host.ctx;
+        if host.has_spine && ctx.ext.is_null() {
+            return None;
+        }
         let spec = &*ctx.outer_spec;
         let naggs = host.naggs;
         if naggs == 0 || naggs > TWO_MAX_AGGS {
@@ -189,55 +260,18 @@ unsafe fn build_pre_reduce_plan(
         for i in 0..nkeys {
             if !ctx.ext.is_null() {
                 let kp = (*ctx.ext).keys[i];
-                match kp.kind {
-                    TWO_KEY_CONST | TWO_KEY_RDIM_PAY => {}
-                    TWO_KEY_DIM => {
-                        if kp.dim < 0 || ((ldims >> (kp.dim as u32)) & 1) == 0 {
-                            return None;
-                        }
-                    }
-                    TWO_KEY_ELEM => {
-                        let d = ctx.pb.cdim[kp.idx as usize];
-                        if d >= 0 {
-                            used_dim_mask |= 1u16 << (d as u32);
-                        }
-                    }
-                    TWO_KEY_ATTR => {
-                        let d = ctx.pb.attr_dim[i];
-                        if d >= 0 {
-                            used_dim_mask |= 1u16 << (d as u32);
-                        }
-                    }
-                    TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => {
-                        if !ctx.has_const_month {
-                            let d = ctx.pb.eb.month_key_dim;
-                            if d < 0 {
-                                return None;
-                            }
-                            used_dim_mask |= 1u16 << (d as u32);
-                        }
-                    }
-                    TWO_KEY_JEXPR | TWO_KEY_DERIVE => {
-                        let jidx = ctx.sp.key_jexpr[i] as usize;
-                        if jidx >= ctx.sp.jexpr.len() {
-                            return None;
-                        }
-                        let je = &ctx.sp.jexpr[jidx];
-                        let nin = (je.nin.max(0) as usize).min(TWO_MAX_COLS);
-                        for c in 0..nin {
-                            let dim = je.in_dim[c];
-                            if dim < 0 {
-                                let a = je.in_idx[c] as usize;
-                                let ad = ctx.pb.jattr_dim[a];
-                                if ad >= 0 {
-                                    used_dim_mask |= 1u16 << (ad as u32);
-                                }
-                            } else if ((ldims >> (dim as u32)) & 1) == 0 {
-                                return None;
-                            }
-                        }
-                    }
-                    _ => return None,
+                if !collect_ext_key_dims(
+                    ctx,
+                    kp.kind,
+                    kp.dim,
+                    kp.idx,
+                    ctx.pb.attr_dim[i],
+                    ctx.sp.key_jexpr[i],
+                    ldims,
+                    host.has_spine,
+                    &mut used_dim_mask,
+                ) {
+                    return None;
                 }
             } else if (i as i32) == (*ctx.plan).month_key_idx {
                 if !ctx.has_const_month {
@@ -254,6 +288,25 @@ unsafe fn build_pre_reduce_plan(
                 }
             } else if ctx.rpay[i] < 0 {
                 return None;
+            }
+        }
+        if host.has_spine {
+            let n_sk = (*ctx.ext).n_spine_keys.max(0) as usize;
+            for s in 0..n_sk {
+                let kp = (*ctx.ext).spine_keys[s];
+                if !collect_ext_key_dims(
+                    ctx,
+                    kp.kind,
+                    kp.dim,
+                    kp.idx,
+                    ctx.pb.spine_attr_dim[s],
+                    ctx.sp.spine_jexpr[s],
+                    ldims,
+                    false,
+                    &mut used_dim_mask,
+                ) {
+                    return None;
+                }
             }
         }
         for fg in &host.fused_dist {
@@ -417,6 +470,71 @@ impl LocalAggTable {
                                 dst[j].n += src_acc[j].n;
                                 dst[j].aux += src_acc[j].aux;
                             }
+                            5 => {
+                                let dn = dst[j].n as u64;
+                                let sn = src_acc[j].n as u64;
+                                if ((dn | sn) & FSUM_NAN_BIT) != 0 {
+                                    sift_f2pg_two_acc_combine(
+                                        5,
+                                        agg_nan[j],
+                                        &raw mut dst[j],
+                                        &raw const src_acc[j],
+                                    );
+                                } else {
+                                    let stop = (((sn >> 48) & 0xff) as i32) - 1;
+                                    let mut dtop = (((dn >> 48) & 0xff) as i32) - 1;
+                                    if stop >= 0 {
+                                        if stop == dtop {
+                                            dst[j].v0 = ((dst[j].v0 as i64)
+                                                + (src_acc[j].v0 as i64))
+                                                as u64;
+                                            dst[j].v1 += src_acc[j].v1;
+                                            dst[j].aux += src_acc[j].aux;
+                                        } else if stop > dtop {
+                                            if dtop >= 0 {
+                                                let delta = stop - dtop;
+                                                let c = [dst[j].v0 as i64, dst[j].v1, dst[j].aux];
+                                                dst[j].v0 = (if delta == 0 { c[0] } else { 0 })
+                                                    as u64;
+                                                dst[j].v1 = if delta <= 1 {
+                                                    c[(1 - delta) as usize]
+                                                } else {
+                                                    0
+                                                };
+                                                dst[j].aux = if delta <= 2 {
+                                                    c[(2 - delta) as usize]
+                                                } else {
+                                                    0
+                                                };
+                                            }
+                                            dtop = stop;
+                                            dst[j].v0 = ((dst[j].v0 as i64)
+                                                + (src_acc[j].v0 as i64))
+                                                as u64;
+                                            dst[j].v1 += src_acc[j].v1;
+                                            dst[j].aux += src_acc[j].aux;
+                                        } else {
+                                            let delta = dtop - stop;
+                                            let sc = [
+                                                src_acc[j].v0 as i64,
+                                                src_acc[j].v1,
+                                                src_acc[j].aux,
+                                            ];
+                                            if delta == 1 {
+                                                dst[j].v1 += sc[0];
+                                                dst[j].aux += sc[1];
+                                            } else if delta == 2 {
+                                                dst[j].aux += sc[0];
+                                            }
+                                        }
+                                    }
+                                    let cnt = (dn & FSUM_COUNT_MASK) + (sn & FSUM_COUNT_MASK);
+                                    let flags = (dn | sn) & FSUM_FLAG_MASK;
+                                    dst[j].n = (cnt
+                                        | (((dtop + 1) as u64) << 48)
+                                        | flags) as i64;
+                                }
+                            }
                             _ => {
                                 sift_f2pg_two_acc_combine(
                                     agg_op[j],
@@ -568,6 +686,7 @@ pub(super) fn try_pre_reduce_fold_cells(
                     zm,
                     overrides,
                     host.exact_float,
+                    false,
                     &host.agg_descs[..naggs],
                     acc_buf.as_mut_ptr(),
                 ) {
@@ -651,6 +770,9 @@ pub(super) fn try_pre_reduce_fold_cells(
             1
         };
 
+        let has_spine = host.has_spine;
+        let spine_depends_expand = has_spine && host.spine_depends_expand;
+
         for b in 0..nb {
             if err_failed(host.err) {
                 break;
@@ -673,15 +795,24 @@ pub(super) fn try_pre_reduce_fold_cells(
                 }
             }
             let b_acc = tbl.accs.as_ptr().add(b * naggs);
+            if plan.per_cell_period {
+                host.ctx.has_period_row = true;
+                host.ctx.period_row = tbl.rep_period[b];
+            }
+            let pre_cached = if has_spine && !spine_depends_expand {
+                host.spine_probe_cached(c)
+            } else {
+                None
+            };
+            if matches!(pre_cached, Some(0)) {
+                continue;
+            }
 
             for p in 0..const_periods {
                 if err_failed(host.err) {
                     break;
                 }
-                if plan.per_cell_period {
-                    host.ctx.has_period_row = true;
-                    host.ctx.period_row = tbl.rep_period[b];
-                } else if has_period && host.ctx.range_dim >= 0 && f.nmatch > 0 {
+                if !plan.per_cell_period && has_period && host.ctx.range_dim >= 0 && f.nmatch > 0 {
                     host.ctx.has_period_row = true;
                     host.ctx.period_row = *f.matches.add(p as usize);
                 }
@@ -690,31 +821,31 @@ pub(super) fn try_pre_reduce_fold_cells(
                     if err_failed(host.err) {
                         break;
                     }
-                    host.cell_dims(grp, c, ptr::null_mut(), n);
-                    if err_failed(host.err) {
-                        break;
-                    }
-                    let dst = host.ctx.acc.add((n as usize) * naggs);
-                    ptr::copy_nonoverlapping(b_acc, dst, naggs);
-                    if host.ctx.lookup_mult > 1 {
-                        two_preagg_scale_accs(host.ctx, dst, host.ctx.lookup_mult, host.err);
-                        if err_failed(host.err) {
-                            break;
+                    if !has_spine {
+                        n = emit_reduced_row(host, grp, c, b_acc, naggs, false, u32::MAX, n);
+                    } else if let Some(pre_n) = pre_cached {
+                        for m in 0..pre_n {
+                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, m, n);
+                            if err_failed(host.err) {
+                                break;
+                            }
+                        }
+                    } else if let Some(mn) = host.spine_probe_cached(c) {
+                        for m in 0..mn {
+                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, m, n);
+                            if err_failed(host.err) {
+                                break;
+                            }
+                        }
+                    } else {
+                        host.spine_probe_begin(c);
+                        while !err_failed(host.err) && host.spine_probe_next() {
+                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, u32::MAX, n);
                         }
                     }
-                    for fg in &mut host.fused_dist {
-                        fg.push_row(n);
-                    }
-                    n += 1;
-                    if n == VEC_LEN {
-                        host.emit_cells(n);
-                        if err_failed(host.err) {
-                            break;
-                        }
-                        host.batch_reset_impl();
-                        n = 0;
-                    }
-                    if !lookup_next_cached(host.memo.get_mut(), host.ctx, &host.first) {
+                    if err_failed(host.err)
+                        || !lookup_next_cached(host.memo.get_mut(), host.ctx, &host.first)
+                    {
                         break;
                     }
                 }
@@ -727,5 +858,51 @@ pub(super) fn try_pre_reduce_fold_cells(
             host.clear_period_row();
         }
         true
+    }
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn emit_reduced_row(
+    host: &mut RsTwoFoldHost<'_>,
+    grp: &CSiftPreaggGroupHdr,
+    c: u32,
+    b_acc: *const CAggAcc,
+    naggs: usize,
+    has_spine: bool,
+    sp_idx: u32,
+    mut n: u32,
+) -> u32 {
+    unsafe {
+        let sp_slot = if has_spine {
+            host.slot_for(sp_idx)
+        } else {
+            ptr::null_mut()
+        };
+        host.cell_dims(grp, c, sp_slot, n);
+        if err_failed(host.err) {
+            return n;
+        }
+        let dst = host.ctx.acc.add((n as usize) * naggs);
+        ptr::copy_nonoverlapping(b_acc, dst, naggs);
+        if host.ctx.lookup_mult > 1 {
+            two_preagg_scale_accs(host.ctx, dst, host.ctx.lookup_mult, host.err);
+            if err_failed(host.err) {
+                return n;
+            }
+        }
+        for fg in &mut host.fused_dist {
+            fg.push_row(n);
+        }
+        n += 1;
+        if n == VEC_LEN {
+            host.emit_cells(n);
+            if err_failed(host.err) {
+                return 0;
+            }
+            host.batch_reset_impl();
+            n = 0;
+        }
+        n
     }
 }

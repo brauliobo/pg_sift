@@ -1,12 +1,15 @@
 use crate::abi::agg::CAggAcc;
+use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
-use crate::common::{acc_count, agg_is_ext, set_err};
+use crate::common::{acc_count, agg_class_of_oid, agg_is_ext, agg_is_gen, set_err};
 use crate::consts::{
-    AGG_KEYS_ALL, SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
-    SAGG_GROUPING, SAGG_MIN,
+    AGG_KEYS_ALL, FLOAT4OID, FLOAT8OID, INT8OID, SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG,
+    SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
+    SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT,
 };
+use core::sync::atomic::Ordering;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cells::sift_rs_group_table_only;
 use crate::group::dist_tiered::sift_ht_ext_ptr;
@@ -103,6 +106,129 @@ pub(super) fn int_datum(typid: u32, x: i64) -> Result<u64, SiftError> {
         _ => x as u64,
     })
 }
+const FSUM_BITS: i32 = 26;
+const FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
+const FSUM_TOP_SHIFT: u32 = 48;
+const FSUM_FLAG_SHIFT: u32 = 56;
+const FSUM_NAN: u32 = 1;
+const FSUM_PINF: u32 = 2;
+const FSUM_NINF: u32 = 4;
+const FSUM_POS_ZERO: u32 = 8;
+const SIFT_AGG_FSUM_MAX_ROWS: i64 = 137_438_953_472;
+
+#[inline(always)]
+fn try_fsum_finite(acc: &CAggAcc) -> Option<f64> {
+    let u = acc.n as u64;
+    let flags = (u >> FSUM_FLAG_SHIFT) as u32;
+    if (flags & (FSUM_NAN | FSUM_PINF | FSUM_NINF)) != 0 {
+        return None;
+    }
+    let top = (((u >> FSUM_TOP_SHIFT) & 0xff) as i32) - 1;
+    if top < 0 {
+        return Some(if (flags & FSUM_POS_ZERO) != 0 { 0.0 } else { -0.0 });
+    }
+    let exp = FSUM_BITS * (top - 2) - 1074;
+    if !(-1022..=1023).contains(&exp) {
+        return None;
+    }
+    let t = (i128::from(acc.v0 as i64) << (2 * FSUM_BITS))
+        + (i128::from(acc.v1) << FSUM_BITS)
+        + i128::from(acc.aux);
+    let val = (t as f64) * f64::from_bits(((exp + 1023) as u64) << 52);
+    val.is_finite().then_some(val)
+}
+
+#[inline(always)]
+fn f4_narrow_bits(d: f64) -> u32 {
+    if !d.is_nan() {
+        return (d as f32).to_bits();
+    }
+    let w = d.to_bits();
+    let mut b = (((w >> 63) as u32) << 31) | 0x7f80_0000 | (((w >> 29) as u32) & 0x007f_ffff);
+    if (b & 0x007f_ffff) == 0 {
+        b |= 0x0040_0000;
+    }
+    b
+}
+
+fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &CAggAcc) -> Option<(u64, bool)> {
+    let kind = a.kind;
+    if agg_is_gen(kind) {
+        return None;
+    }
+    match kind {
+        SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT => {
+            if agg_class_of_oid(a.arg.typid) == SAGG_C_F64 {
+                let exact_float = sift_agg_exact_float.load(Ordering::Relaxed);
+                let n = if exact_float {
+                    acc.n
+                } else {
+                    ((acc.n as u64) & FSUM_COUNT_MASK) as i64
+                };
+                if n == 0 {
+                    return Some((0, true));
+                }
+                let sum = if exact_float {
+                    f64::from_bits(acc.v0)
+                } else {
+                    #[cfg(feature = "testing")]
+                    let fm = crate::common::host_limit(c"float_sum_rows", SIFT_AGG_FSUM_MAX_ROWS);
+                    #[cfg(not(feature = "testing"))]
+                    let fm = SIFT_AGG_FSUM_MAX_ROWS;
+                    if (n as u64) >= (fm as u64) {
+                        return None;
+                    }
+                    try_fsum_finite(acc)?
+                };
+                let is_sum = kind == SAGG_SUM || kind == SAGG_SUM_DISTINCT;
+                if is_sum && a.arg.typid == FLOAT4OID {
+                    return None;
+                }
+                let val = if is_sum { sum } else { (sum + 0.0) / (n as f64) };
+                return Some((val.to_bits(), false));
+            }
+            if (kind == SAGG_SUM || kind == SAGG_AVG)
+                && a.arg.derive > 0
+                && a.arg.typid == NUMERICOID
+            {
+                return None;
+            }
+            if acc.aux != 0 {
+                return None;
+            }
+            if acc.n == 0 {
+                return Some((0, true));
+            }
+            if kind == SAGG_AVG || kind == SAGG_AVG_DISTINCT {
+                return None;
+            }
+            if a.restype == INT8OID {
+                let lo = acc.v0;
+                let hi = acc.v1;
+                if (hi == 0 && (lo as i64) >= 0) || (hi == -1 && (lo as i64) < 0) {
+                    return Some((lo, false));
+                }
+            }
+            None
+        }
+        SAGG_MIN | SAGG_MAX => {
+            if acc.aux != 0 && (kind != SAGG_MIN || acc.n == 0) {
+                return None;
+            }
+            if acc.n == 0 {
+                return Some((0, true));
+            }
+            match a.arg.typid {
+                FLOAT8OID => Some((acc.v0, false)),
+                FLOAT4OID => Some((u64::from(f4_narrow_bits(f64::from_bits(acc.v0))), false)),
+                NUMERICOID => None,
+                typid => Some((int_datum_fast(typid, acc.v0 as i64), false)),
+            }
+        }
+        _ => None,
+    }
+}
+
 pub(crate) unsafe fn agg_datum(
     g: *const CSiftAggGroup,
     a: *const CSiftAggCall,
@@ -136,6 +262,9 @@ pub(crate) unsafe fn agg_datum(
                 }
             }
             _ => {
+                if let Some(res) = try_scalar_agg_datum(&*a, &*acc) {
+                    return Ok(res);
+                }
                 crate::guard::call_host(|eb| {
                     super::leaves::sift_pg_group_datum(
                         g.cast_mut().cast(),

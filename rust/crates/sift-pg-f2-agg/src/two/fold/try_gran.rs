@@ -63,7 +63,7 @@ pub(super) struct RsTwoFoldHost<'a> {
     cur_vals: *const i64,
     cur_dict: *const CSiftKeyDict,
     pub(super) has_spine: bool,
-    spine_depends_expand: bool,
+    pub(super) spine_depends_expand: bool,
     pub(super) exact_float: bool,
     pub(super) naggs: usize,
     pub(super) agg_descs: [sift_f2_agg::two_preagg::fold_engine::TwoAggDesc; TWO_MAX_AGGS],
@@ -245,7 +245,7 @@ impl RsTwoFoldHost<'_> {
         }
     }
     #[inline]
-    unsafe fn slot_for(&self, sp_idx: u32) -> *mut c_void {
+    pub(super) unsafe fn slot_for(&self, sp_idx: u32) -> *mut c_void {
         if sp_idx != u32::MAX {
             unsafe {
                 (sift_two_hash_slot_at(
@@ -495,6 +495,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                         zm,
                         overrides,
                         self.exact_float,
+                        false,
                         &self.agg_descs[..self.naggs],
                         self.cur_acc.as_mut_ptr(),
                     );
