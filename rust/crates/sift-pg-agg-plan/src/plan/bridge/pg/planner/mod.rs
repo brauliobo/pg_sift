@@ -1,14 +1,16 @@
 use crate::guard::call_host;
+use crate::plan::join::pg::u64_p;
+use core::ffi::c_int;
+use core::ptr;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::{externs, mcxt, pg_try_call, server};
 use sift_pg_base::pg_request;
 sift_pg_base::pg_status! {
     fn sift_pg_plan_hybrid_b_chunk(p_0: *mut sift_abi::PgNode, p_1: *mut sift_abi::PgNode, p_2: *mut sift_abi::PgNode, u_0: *mut u64);
     fn sift_pg_plan_hybrid_b_chunk_pages(p_0: *mut sift_abi::PgNode, p_1: *mut sift_abi::PgNode, p_2: *mut sift_abi::PgNode, u_0: *mut u64);
     fn sift_pg_plan_agg_star_fit_raw_push(p_0: *mut sift_abi::PgNode, p_1: *mut sift_abi::PgNode, p_2: *mut sift_abi::PgNode, p_3: *mut sift_abi::PgNode, i_1: i64, u_0: *mut u64);
     fn sift_pg_plan_agg_star_fit_push(p_0: *mut sift_abi::PgNode, p_1: *mut sift_abi::PgNode, p_2: *mut sift_abi::PgNode, i_1: i64, u_0: *mut u64);
-    #[link_name = "sift_pg_list_free"]
-    fn sift_pg_plan_list_free(p_0: *mut sift_abi::PgList);
     fn sift_pg_plan_expression_tree_walker(p_0: *mut sift_abi::PgNode, p_1: *mut sift_abi::PgNode, u_0: *mut u64);
     fn sift_pg_plan_query_tree_walker(p_0: *mut sift_abi::PgNode, p_1: *mut sift_abi::PgNode, u_0: *mut u64);
     fn sift_pg_plan_datum_get_uint64(u_0: *mut u64, u_3: u64);
@@ -30,6 +32,48 @@ macro_rules! request {
    unsafe fn call(&mut self,$err:*mut SiftErrBuf)->SiftStatus {
     let $a=self;
     unsafe { $call }
+   }
+  }
+ };
+}
+macro_rules! direct_request {
+ ($name:ident { $($field:ident: $ty:ty),* } |$a:ident| $body:expr) => {
+  #[derive(Default)]
+  pub(crate) struct $name { $(pub(crate) $field:$ty,)* }
+  impl Request for $name {
+   unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+    match self.execute() {
+     Ok(()) => SiftStatus::Ok,
+     Err(e) => {
+      // SAFETY: `err` is null or a live error buffer provided by the caller.
+      unsafe { sift_pg_base::guard::write_error(err, &e) }
+     }
+    }
+   }
+   fn execute(&mut self) -> Result<(), SiftError> {
+    let $a = self;
+    // SAFETY: Caller supplies valid PG handles; closure holds no Drop values across PG longjmp.
+    unsafe { pg_try_call(|| $body) }
+   }
+  }
+ };
+}
+macro_rules! nothrow_request {
+ ($name:ident { $($field:ident: $ty:ty),* } |$a:ident| $body:expr) => {
+  #[derive(Default)]
+  pub(crate) struct $name { $(pub(crate) $field:$ty,)* }
+  impl Request for $name {
+   unsafe fn call(&mut self, _err: *mut SiftErrBuf) -> SiftStatus {
+    let $a = self;
+    // SAFETY: Caller supplies valid PG handles; operation does not throw.
+    unsafe { $body };
+    SiftStatus::Ok
+   }
+   fn execute(&mut self) -> Result<(), SiftError> {
+    let $a = self;
+    // SAFETY: Caller supplies valid PG handles; operation does not throw.
+    unsafe { $body };
+    Ok(())
    }
   }
  };
@@ -73,8 +117,8 @@ pg_request!(CheckStackDepth, sift_pg_plan_check_stack_depth, in arg0: *mut sift_
 pg_request!(ConnIntegerType, sift_pg_plan_conn_integer_type, in value0: u64, in value1: u64, out value2: u64);
 pg_request!(Consume, sift_pg_plan_consume, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode, in number1: i64, in value0: u64);
 pg_request!(ContainVolatileFunctions, sift_pg_plan_contain_volatile_functions, in arg0: *mut sift_abi::PgNode, out value0: u64);
-pg_request!(ContainVolatileFunctions233, sift_pg_plan_contain_volatile_functions_23_3, in arg0: *mut sift_abi::PgNode, out value0: u64);
-pg_request!(CopyObject, sift_pg_plan_copy_object, in arg0: *mut sift_abi::PgNode, out value0: u64);
+direct_request!(ContainVolatileFunctions233 { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64::from(server::contain_volatile_functions(a.arg0)); });
+direct_request!(CopyObject { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64_p(server::copyObjectImpl(a.arg0)); });
 pg_request!(CteDiscoverScans, sift_pg_plan_cte_discover_scans, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode);
 pg_request!(CteMarkJoinOrigins, sift_pg_plan_cte_mark_join_origins, in arg0: *mut sift_abi::PgNode, out value0: u64);
 pg_request!(CtePlanCteAlternative, sift_pg_plan_cte_plan_cte_alternative, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::handles::Query, in arg2: *mut sift_abi::PgNode, in arg3: *mut sift_abi::PgNode, in arg4: *mut sift_abi::PgNode, in arg5: *mut sift_abi::PgNode, in arg6: *mut sift_abi::PgNode, in arg8: *mut sift_abi::PgNode, in arg9: *mut sift_abi::PgNode, out value0: u64);
@@ -91,35 +135,72 @@ pg_request!(DatumGetFloat8, sift_pg_plan_datum_get_float8, out value0: u64, out 
 pg_request!(DatumGetIntervalP, sift_pg_plan_datum_get_interval_p, out number1: i64, out number2: i64, out number3: i64, in value0: u64, out value1: u64);
 pg_request!(DatumGetTimestamp, sift_pg_plan_datum_get_timestamp, out number0: i64, out number1: i64, in number2: i64, in number3: i64, in value0: u64, in value1: u64, in value2: u64, in value3: u64);
 pg_request!(DatumGetUuidp, sift_pg_plan_datum_get_uuidp, out arg1: *mut sift_abi::PgNode, in value0: u64);
-pg_request!(DatumIsEqual, sift_pg_plan_datum_is_equal, in number1: i64, out value0: u64, in value1: u64, in value2: u64);
+direct_request!(
+    DatumIsEqual {
+        number1: i64,
+        value0: u64,
+        value1: u64,
+        value2: u64
+    } | a
+        | {
+            a.value0 = u64::from(externs::datumIsEqual(
+                a.value0 as usize,
+                a.value1 as usize,
+                a.value2 != 0,
+                a.number1 as i16 as c_int,
+            ));
+        }
+);
 pg_request!(DeparseExpression, sift_pg_plan_deparse_expression, in arg0: *mut sift_abi::PgNode, in arg1: *mut PgExplainState, in arg2: *mut sift_abi::handles::PlanState, in arg4: *mut sift_abi::PgNode, out value0: u64);
 pg_request!(DirectFunctionCall1, sift_pg_plan_direct_function_call1, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, in value0: u64);
 pg_request!(DistinctNumericWire, sift_pg_plan_distinct_numeric_wire, out arg1: *mut sift_abi::PgNode, in value0: u64, out value1: u64);
-pg_request!(Equal, sift_pg_plan_equal, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, out value0: u64);
-pg_request!(ExplainPropertyInteger, sift_pg_plan_explain_property_integer, in arg0: *mut sift_abi::PgNode, in arg2: *mut PgExplainState, in number1: i64);
-pg_request!(ExplainPropertyText, sift_pg_plan_explain_property_text, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, in arg2: *mut PgExplainState);
+direct_request!(Equal { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64::from(server::equal(a.arg0, a.arg1)); });
+direct_request!(ExplainPropertyInteger { arg0: *mut sift_abi::PgNode, arg2: *mut PgExplainState, number1: i64 } |a| { server::ExplainPropertyInteger(a.arg0.cast(), ptr::null(), a.number1, a.arg2); });
+direct_request!(ExplainPropertyText { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut PgExplainState } |a| { server::ExplainPropertyText(a.arg0.cast(), a.arg1.cast(), a.arg2); });
 pg_request!(ExplainPropertyUinteger, sift_pg_plan_explain_property_uinteger, in arg0: *mut sift_abi::PgNode, in arg2: *mut PgExplainState, in value0: u64);
-pg_request!(ExprType, sift_pg_plan_expr_type, in arg0: *mut sift_abi::PgNode, out value0: u64);
+direct_request!(ExprType { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64::from(server::exprType(a.arg0)); });
 pg_request!(ExpressionTreeMutator, sift_pg_plan_expression_tree_mutator, in arg0: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode, out value0: u64);
 pg_request!(ExpressionTreeWalker231, sift_pg_plan_expression_tree_walker_23_1, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, out value0: u64);
 request!(FitPush { variant: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, number1: i64, value0: u64 } |a, err| match a.variant { 4 => sift_pg_plan_agg_star_fit_raw_push(a.arg0, a.arg1, a.arg2, a.arg3, a.number1, &raw mut a.value0, err), 5 => sift_pg_plan_agg_star_fit_push(a.arg0, a.arg1, a.arg2, a.number1, &raw mut a.value0, err), _ => unreachable!() });
 pg_request!(FuncVolatile, sift_pg_plan_func_volatile, out value0: u64);
-pg_request!(GetCommutator, sift_pg_plan_get_commutator, out value0: u64);
-pg_request!(GetElementType, sift_pg_plan_get_element_type, in arg0: *mut sift_abi::PgNode, out value0: u64);
+direct_request!(
+    GetCommutator { value0: u64 } | a | {
+        a.value0 = u64::from(server::get_commutator(a.value0 as u32));
+    }
+);
+direct_request!(GetElementType { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64::from(externs::get_element_type(server::exprType(a.arg0))); });
 pg_request!(GetElementType253, sift_pg_plan_get_element_type_25_3, in arg0: *mut sift_abi::PgNode, out arg1: *mut sift_abi::PgNode, out arg2: *mut sift_abi::PgNode, out number1: i64, out number2: i64, out value0: u64, out value1: u64);
 pg_request!(GetNegator, sift_pg_plan_get_negator, out value0: u64);
-pg_request!(GetOpOpfamilyStrategy, sift_pg_plan_get_op_opfamily_strategy, out value0: u64, in value1: u64);
+direct_request!(
+    GetOpOpfamilyStrategy {
+        value0: u64,
+        value1: u64
+    } | a
+        | {
+            a.value0 = i64::from(externs::get_op_opfamily_strategy(
+                a.value0 as u32,
+                a.value1 as u32,
+            )) as u64;
+        }
+);
 pg_request!(GetOpcode, sift_pg_plan_get_opcode, out value0: u64);
 pg_request!(GetTleByResno, sift_pg_plan_get_tle_by_resno, in arg0: *mut sift_abi::PgNode, in number1: i64, out value0: u64);
 pg_request!(GjBitsClose, sift_pg_plan_gj_bits_close, in arg0: *mut sift_abi::PgNode);
 pg_request!(GjBitsGet, sift_pg_plan_gj_bits_get, in arg0: *mut sift_abi::PgNode, out value0: u64);
 pg_request!(GjBitsOpen, sift_pg_plan_gj_bits_open, in arg0: *mut sift_abi::PgNode, out value0: u64);
 pg_request!(GjBitsSet, sift_pg_plan_gj_bits_set, in arg0: *mut sift_abi::PgNode, in value0: u64);
-pg_request!(HashDestroy, sift_pg_plan_hash_destroy, in arg0: *mut sift_abi::PgNode);
+nothrow_request!(HashDestroy { arg0: *mut sift_abi::PgNode } |a| { externs::hash_destroy(a.arg0.cast()); });
 pg_request!(HybridBEmit, sift_pg_plan_hybrid_b_emit, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode);
 request!(HybridChunk { variant: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, value0: u64 } |a, err| match a.variant { 0 => sift_pg_plan_hybrid_b_chunk(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err), 1 => sift_pg_plan_hybrid_b_chunk_pages(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err), _ => unreachable!() });
 pg_request!(IndexClose, sift_pg_index_close_no_lock, in arg0: *mut sift_abi::PgNode);
-pg_request!(IndexOpen, sift_pg_plan_index_open, out value0: u64);
+direct_request!(
+    IndexOpen { value0: u64 } | a | {
+        a.value0 = u64_p(server::index_open(
+            a.value0 as u32,
+            sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
+        ));
+    }
+);
 pg_request!(IntKey, sift_pg_plan_int_key, out number1: i64, in value0: u64, in value1: u64);
 pg_request!(IntKey97, sift_pg_plan_int_key_9_7, in arg0: *mut sift_abi::PgNode, out number1: i64, out number2: i64, in value0: u64, in value1: u64, out value2: u64);
 pg_request!(JsonBuildObjectSwap, sift_pg_plan_json_build_object_swap, in arg0: *mut sift_abi::PgNode);
@@ -133,10 +214,10 @@ pg_request!(KeystoreOpen, sift_pg_plan_keystore_open, in number1: i64, out value
 pg_request!(KeystoreRefresh, sift_pg_plan_keystore_refresh, in arg0: *mut sift_abi::PgNode);
 pg_request!(KeystoreString, sift_pg_plan_keystore_string, in arg0: *mut sift_abi::PgNode, out arg1: *mut sift_abi::PgNode, in value0: u64, out value1: u64);
 pg_request!(Lappend, sift_pg_plan_lappend, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, out value0: u64);
-pg_request!(Lappend2313, sift_pg_plan_lappend_23_13, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, out arg2: *mut sift_abi::PgNode);
+direct_request!(Lappend2313 { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode } |a| { a.arg2 = server::lappend(a.arg2.cast(), server::get_sortgroupclause_expr(a.arg0.cast(), a.arg1.cast()).cast()).cast(); });
 pg_request!(Limit, sift_pg_plan_limit, out value0: u64);
-request!(ListFree { arg0: *mut sift_abi::PgNode } |a, err| sift_pg_plan_list_free(a.arg0.cast(), err));
-pg_request!(ListFreeDeep, sift_pg_plan_list_free_deep, in arg0: *mut sift_abi::PgNode);
+nothrow_request!(ListFree { arg0: *mut sift_abi::PgNode } |a| { externs::list_free(a.arg0.cast()); });
+nothrow_request!(ListFreeDeep { arg0: *mut sift_abi::PgNode } |a| { externs::list_free_deep(a.arg0.cast()); });
 pg_request!(ListMake1, sift_pg_plan_list_make1, in arg0: *mut sift_abi::PgNode, out value0: u64);
 pg_request!(ListMake5, sift_pg_plan_list_make5, out arg0: *mut sift_abi::PgNode, in number1: i64, in number2: i64, in number3: i64, in value0: u64);
 pg_request!(LookupTypeCache, sift_pg_plan_lookup_type_cache, out value0: u64);
@@ -147,7 +228,7 @@ pg_request!(MayUnion, sift_pg_plan_may_union, in arg0: *mut sift_abi::PgNode, in
 pg_request!(MemAllocsetCreate, sift_pg_plan_mem_allocset_create, in arg0: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode, out value0: u64);
 pg_request!(MemoryContextAlloc, sift_pg_plan_memory_context_alloc, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, out number1: i64, in value0: u64, out value1: u64);
 pg_request!(MemoryContextAllocZero, sift_pg_plan_memory_context_alloc_zero, in arg0: *mut sift_abi::PgNode, out arg1: *mut sift_abi::PgNode);
-pg_request!(MemoryContextSwitchTo, sift_pg_plan_memory_context_switch_to, in arg0: *mut sift_abi::PgNode, out value0: u64);
+nothrow_request!(MemoryContextSwitchTo { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64_p(mcxt::mcxt_switch(a.arg0.cast())); });
 pg_request!(MemoryContextSwitchTo241, sift_pg_plan_memory_context_switch_to_24_1, in arg0: *mut sift_abi::handles::EState, in arg1: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode);
 pg_request!(OidIsValid, sift_pg_plan_oid_is_valid, out value0: u64);
 pg_request!(PgDetoastDatum, sift_pg_plan_pg_detoast_datum, out arg1: *mut sift_abi::PgNode, in value0: u64, out value1: u64);
@@ -180,5 +261,11 @@ pg_request!(TableClose, sift_pg_table_close_no_lock, in arg0: *mut sift_abi::PgN
 pg_request!(TextDatumGetCstring, sift_pg_plan_text_datum_get_cstring, out value0: u64);
 pg_request!(TextDatumGetCstring70, sift_pg_plan_text_datum_get_cstring_7_0, out arg0: *mut sift_abi::PgNode, in value0: u64);
 request!(TreeWalk { variant: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, value0: u64 } |a, err| match a.variant { 0 => sift_pg_plan_expression_tree_walker(a.arg0, a.arg1, &raw mut a.value0, err), 2 => sift_pg_plan_query_tree_walker(a.arg0, a.arg1, &raw mut a.value0, err), _ => unreachable!() });
-pg_request!(WaitEventExtensionNew, sift_pg_plan_wait_event_extension_new, out value0: u64);
+direct_request!(
+    WaitEventExtensionNew { value0: u64 } | a | {
+        a.value0 = u64::from(externs::WaitEventExtensionNew(
+            c"SiftJoinParBarrier".as_ptr(),
+        ));
+    }
+);
 pg_request!(XtimeBound, sift_pg_plan_xtime_bound, out number1: i64, out number2: i64, out number3: i64, in value0: u64, in value1: u64, in value2: u64);

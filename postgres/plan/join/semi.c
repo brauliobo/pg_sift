@@ -219,18 +219,10 @@ AP_PG_CALL(sift_ap_single_slot, (void *desc, int64 minimal, void **out, SiftErrB
 AP_PG_CALL(sift_ap_null_tuple, (void *slot, void **out, SiftErrBuf *err),
 	*out=ExecStoreAllNullTuple(slot))
 AP_PG_CALL(sift_ap_tupdesc_finalize, (TupleDesc td, SiftErrBuf *err), sift_tupdesc_finalize(td))
-AP_PG_CALL(sift_ap_template_desc, (int64 natts, void **out, SiftErrBuf *err),
-	*out=CreateTemplateTupleDesc(natts))
-AP_PG_CALL(sift_ap_create_estate, (void **out, SiftErrBuf *err),
-	*out=CreateExecutorState())
-AP_PG_CALL(sift_ap_expr_context, (void *estate, void **out, SiftErrBuf *err),
-	*out=CreateExprContext(estate))
 AP_PG_CALL(sift_ap_result_desc, (void *state, void **out, SiftErrBuf *err),
 	*out=ExecGetResultType(state))
 AP_PG_CALL(sift_ap_route_callback, (void **out, SiftErrBuf *err),
 	*out=(void *)ap_shared_route_gone_cb)
-AP_PG_CALL(sift_ap_end_node, (void *state, SiftErrBuf *err),
-	ExecEndNode(state))
 AP_PG_CALL(sift_ap_rescan, (void *state, SiftErrBuf *err),
 	ExecReScan(state))
 AP_PG_CALL(sift_ap_runtime_keys, (void *context, void *keys, int64 count, SiftErrBuf *err),
@@ -239,14 +231,8 @@ AP_PG_CALL(sift_ap_custom_rescan, (void *state, SiftErrBuf *err),
 	sift_cscan_rescan(state))
 AP_PG_CALL(sift_ap_clear_tuple, (void *slot, SiftErrBuf *err),
 	ExecClearTuple(slot))
-AP_PG_CALL(sift_ap_drop_slot, (void *slot, SiftErrBuf *err),
-	ExecDropSingleTupleTableSlot(slot))
 AP_PG_CALL(sift_ap_store_minimal, (void *tuple, void *slot, SiftErrBuf *err),
 	ExecStoreMinimalTuple(tuple,slot,false))
-AP_PG_CALL(sift_ap_init_attribute, (void *desc, int64 att, uint64 ty, SiftErrBuf *err),
-	TupleDescInitEntry(desc,att,NULL,ty,-1,0))
-AP_PG_CALL(sift_ap_free_estate, (void *estate, SiftErrBuf *err),
-	FreeExecutorState(estate))
 AP_PG_CALL(sift_ap_proc_node, (void *state, ApProcNode *out, SiftErrBuf *err),
 	TupleTableSlot *s=ExecProcNode(state);*out=(ApProcNode){s,TupIsNull(s)})
 AP_PG_CALL(sift_ap_eval_switch, (void *expr, void *context, ApEvalValue *out, SiftErrBuf *err), bool nl = false;

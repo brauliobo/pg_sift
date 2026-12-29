@@ -201,8 +201,6 @@ SiftStatus sift_ap_type_layout(Oid oid, ApTypeLayout *out, SiftErrBuf *err) {
 	SIFT_HOST_CATCH();
 	return st;
 }
-AP_PG_CALL(sift_ap_type_base, (Oid oid, uint64 *out, SiftErrBuf *err), *out = getBaseType(oid))
-AP_PG_CALL(sift_ap_type_element, (Oid oid, uint64 *out, SiftErrBuf *err), *out = get_element_type(oid))
 AP_PG_CALL(sift_ap_type_array, (Oid oid, uint64 *out, SiftErrBuf *err), *out = get_array_type(oid))
 AP_PG_CALL(sift_ap_type_row, (Oid oid, uint64 *out, SiftErrBuf *err), *out = type_is_rowtype(oid))
 AP_PG_CALL(sift_ap_type_is_array, (Oid oid, uint64 *out, SiftErrBuf *err), *out = type_is_array(oid))
@@ -217,19 +215,6 @@ SiftStatus sift_ap_type_byval(Oid oid, uint64 *out, SiftErrBuf *err) {
 	}
 	SiftStatus st;
 	SIFT_HOST_TRY(err, st) { *out = get_typbyval(oid); }
-	SIFT_HOST_CATCH();
-	return st;
-}
-SiftStatus sift_ap_type_len(Oid oid, int64 *out, SiftErrBuf *err) {
-	if (oid != InvalidOid && oid < FirstNormalObjectId) {
-		ApTypeLayoutCache *c = &ap_type_layout_cache[oid & 255];
-		if (c->oid == oid) {
-			*out = c->val.len;
-			return SIFT_STATUS_OK;
-		}
-	}
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st) { *out = get_typlen(oid); }
 	SIFT_HOST_CATCH();
 	return st;
 }
@@ -261,10 +246,8 @@ SiftStatus sift_ap_equal_image(Oid oid, uint64 *out, SiftErrBuf *err) {
 	return st;
 }
 AP_PG_CALL(sift_ap_binary_coercible, (Oid source, Oid target, uint64 *out, SiftErrBuf *err), *out = IsBinaryCoercible(source, target))
-AP_PG_CALL(sift_ap_deterministic, (Oid oid, uint64 *out, SiftErrBuf *err), *out = get_collation_isdeterministic(oid))
 AP_PG_CALL(sift_ap_btree_class, (Oid oid, uint64 *out, SiftErrBuf *err), *out = sift_default_btree_opclass(oid))
 AP_PG_CALL(sift_ap_btree_family, (Oid oid, uint64 *out, SiftErrBuf *err), *out = sift_default_btree_opfamily(oid))
-AP_PG_CALL(sift_ap_opclass_family, (Oid oid, uint64 *out, SiftErrBuf *err), *out = get_opclass_family(oid))
 AP_PG_CALL(sift_ap_sort_operators,
 		   (uint64 ty, uint64 ordering, uint64 equality, ApSortOperators *out, SiftErrBuf *err),
 		   Oid sort = InvalidOid, eq = InvalidOid;
@@ -375,15 +358,8 @@ AP_PG_CALL(sift_ap_lookup_function, (uint64 ty, char *name, uint64 *out, SiftErr
 	Oid t = ty; *out = LookupFuncName(list_make2(makeString("pg_catalog"), makeString(name)), 1, &t, false))
 AP_PG_CALL(sift_ap_lookup_operator, (uint64 lhs, uint64 rhs, uint64 catalog, char *name, uint64 *out, SiftErrBuf *err),
 	*out = OpernameGetOprid(catalog ? list_make2(makeString("pg_catalog"), makeString(name)) : list_make1(makeString(name)), lhs, rhs))
-AP_PG_CALL(sift_ap_operator_strategy, (uint64 left, uint64 right, uint64 *out, SiftErrBuf *err), *out = (int64) get_op_opfamily_strategy(left, right))
-AP_PG_CALL(sift_ap_in_family, (uint64 left, uint64 right, uint64 *out, SiftErrBuf *err), *out = op_in_opfamily(left, right))
 AP_PG_CALL(sift_ap_compatible_equality, (uint64 left, uint64 right, uint64 *out, SiftErrBuf *err), *out = equality_ops_are_compatible(left, right))
 AP_PG_CALL(sift_ap_family_member, (uint64 family, uint64 lhs, uint64 rhs, int64 number, uint64 *out, SiftErrBuf *err), *out = get_opfamily_member(family, lhs, rhs, (int16) number))
-AP_PG_CALL(sift_ap_family_proc, (uint64 family, uint64 lhs, uint64 rhs, int64 number, uint64 *out, SiftErrBuf *err), *out = get_opfamily_proc(family, lhs, rhs, (int16) number))
-AP_PG_CALL(sift_ap_attribute_layout, (uint64 oid, int64 attno, ApAttrType *out, SiftErrBuf *err), Oid type, coll;
-		   int32 mod;
-		   get_atttypetypmodcoll(oid, attno, &type, &mod, &coll);
-		   *out = (ApAttrType){type, coll, mod})
 AP_PG_CALL(sift_ap_type_cache, (uint64 oid, int64 flags, ApTypeCache *out, SiftErrBuf *err),
 	TypeCacheEntry *tc = lookup_type_cache(oid, flags);
 	*out = (ApTypeCache) {tc, tc->rngelemtype, tc->eq_opr, tc->lt_opr, tc->gt_opr, tc->btree_opf, tc->hash_proc, tc->rng_collation, tc->rngelemtype ? tc->rngelemtype->type_id : InvalidOid, tc->btree_opintype})
@@ -400,24 +376,9 @@ AP_PG_CALL(sift_ap_attribute_statistics, (void *entry, void *data, int64 attno, 
 		vd->acl_ok = HeapTupleIsValid(vd->statsTuple) && rte->securityQuals == NIL &&
 			(pg_class_aclcheck(rte->relid, GetUserId(), ACL_SELECT) == ACLCHECK_OK ||
 			 pg_attribute_aclcheck(rte->relid, (AttrNumber) attno, GetUserId(), ACL_SELECT) == ACLCHECK_OK))
-AP_PG_CALL(sift_ap_attribute_type, (uint64 oid, int64 attno, uint64 *out, SiftErrBuf *err), *out=get_atttype(oid,attno))
-AP_PG_CALL(sift_ap_relation_kind, (uint64 oid, uint64 *out, SiftErrBuf *err), *out=(uint8)get_rel_relkind(oid))
-AP_PG_CALL(sift_ap_relation_am, (uint64 oid, uint64 *out, SiftErrBuf *err), *out=get_rel_relam(oid))
 AP_PG_CALL(sift_ap_has_subclass, (uint64 oid, uint64 *out, SiftErrBuf *err), *out=has_subclass(oid))
-AP_PG_CALL(sift_ap_index_relation, (uint64 oid, uint64 missing_ok, uint64 *out, SiftErrBuf *err), *out=IndexGetRelation(oid,missing_ok))
-AP_PG_CALL(sift_ap_table_close, (void *rel, int64 lock, SiftErrBuf *err), table_close(rel,lock))
-AP_PG_CALL(sift_ap_table_open, (uint64 oid, int64 lock, void **out, SiftErrBuf *err), *out=table_open(oid,lock))
-AP_PG_CALL(sift_ap_relation_close, (void *rel, int64 lock, SiftErrBuf *err), relation_close(rel,lock))
-AP_PG_CALL(sift_ap_relation_open, (uint64 oid, int64 lock, uint64 optional, void **out, SiftErrBuf *err),
-	*out=optional ? try_relation_open(oid,lock) : relation_open(oid,lock))
-AP_PG_CALL(sift_ap_index_close, (void *rel, int64 lock, SiftErrBuf *err),
-	index_close(rel,lock))
-AP_PG_CALL(sift_ap_index_open, (uint64 oid, int64 lock, void **out, SiftErrBuf *err),
-	*out=index_open(oid,lock))
 AP_PG_CALL(sift_ap_attribute_name, (uint64 oid, int64 attno, uint64 missing_ok, void **out, SiftErrBuf *err),
 	*out=get_attname(oid,attno,missing_ok))
-AP_PG_CALL(sift_ap_relation_name, (uint64 oid, void **out, SiftErrBuf *err),
-	*out=get_rel_name(oid))
 AP_PG_CALL(sift_ap_inheritors, (uint64 oid, int64 lock, void **out, SiftErrBuf *err),
 	*out=find_all_inheritors(oid,lock,NULL))
 AP_PG_CALL(sift_ap_relation_indexes, (void *rel, void **out, SiftErrBuf *err),
@@ -426,8 +387,6 @@ AP_PG_CALL(sift_ap_index_predicate, (void *rel, void **out, SiftErrBuf *err),
 	*out=RelationGetIndexPredicate(rel))
 AP_PG_CALL(sift_ap_column_default, (void *rel, int64 attno, void **out, SiftErrBuf *err),
 	*out=expression_planner((Expr *)build_column_default(rel,attno)))
-AP_PG_CALL(sift_ap_attribute_number, (uint64 oid, void *name, uint64 *out, SiftErrBuf *err),
-	*out=(int64)get_attnum(oid,name))
 
 AP_PG_CALL(sift_ap_lookup_aggregate, (uint64 oid, void *root, ApAggregate *out, SiftErrBuf *err),
 	HeapTuple tp = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(oid));
@@ -486,10 +445,7 @@ AP_PG_CALL(sift_ap_qualified_name, (uint64 oid, void **out, SiftErrBuf *err), *o
 AP_PG_CALL(sift_ap_literal, (void *value, uint64 len, void **out, SiftErrBuf *err), *out=quote_literal_cstr(pnstrdup(value,len)))
 AP_PG_CALL(sift_ap_namespace, (void *name, uint64 *out, SiftErrBuf *err), *out=get_namespace_oid(name,true))
 AP_PG_CALL(sift_ap_average_width, (uint64 oid, uint64 att, int64 *out, SiftErrBuf *err), *out=get_attavgwidth(oid,att))
-AP_PG_CALL(sift_ap_clauselist_selectivity, (void *root, void *clauses, int64 rel, int64 join_type, void *join_info, double *out, SiftErrBuf *err), *out=clauselist_selectivity(root,clauses,rel,join_type,join_info))
 AP_PG_CALL(sift_ap_clause_selectivity, (void *root, void *clauses, int64 rel, int64 join_type, void *join_info, double *out, SiftErrBuf *err), *out=clause_selectivity(root,clauses,rel,join_type,join_info))
-AP_PG_CALL(sift_ap_clamp_rows, (double rows, double *out, SiftErrBuf *err), *out=clamp_row_est(rows))
-AP_PG_CALL(sift_ap_estimate_groups, (void *root, void *expressions, double rows, double *out, SiftErrBuf *err), *out=estimate_num_groups(root,expressions,rows,NULL,NULL))
 AP_PG_CALL(sift_ap_qual_cost, (void *qual, void *root, int64 is_list, ApQualCost *out, SiftErrBuf *err),
 		   QualCost qc = {0, 0};
 		   if (is_list)
@@ -608,7 +564,6 @@ AP_PG_CALL(sift_ap_constant_value, (void *node, int64 mode, ApConstant *out, Sif
 	}
 	} while (0))
 AP_PG_CALL(sift_ap_copy_datum, (uint64 value, int64 byval, int64 len, uint64 *out, SiftErrBuf *err), *out = (uint64) datumCopy((Datum) value, byval != 0, (int) len))
-AP_PG_CALL(sift_ap_datum_equal, (uint64 lhs, uint64 rhs, int64 byval, int64 len, uint64 *out, SiftErrBuf *err), *out = datumIsEqual((Datum) lhs, (Datum) rhs, byval != 0, (int) len))
 AP_PG_CALL(sift_ap_image_hash, (uint64 value, int64 byval, int64 len, uint64 *out, SiftErrBuf *err), *out = datum_image_hash((Datum) value, byval != 0, (int) len))
 AP_PG_CALL(sift_ap_image_equal, (uint64 lhs, uint64 rhs, int64 byval, int64 len, uint64 *out, SiftErrBuf *err), *out = datum_image_eq((Datum) lhs, (Datum) rhs, byval != 0, (int) len))
 AP_PG_CALL(sift_ap_datum_hash, (uint64 value, int64 byval, int64 len, uint64 *out, SiftErrBuf *err),
@@ -635,12 +590,8 @@ AP_PG_CALL(sift_ap_bytea_const, (uint64 len, void *data, void **out, SiftErrBuf 
 		memcpy(VARDATA(b), data, (Size) len);
 	*out = makeConst(BYTEAOID, -1, InvalidOid, -1, PointerGetDatum(b), false, false))
 AP_PG_CALL(sift_ap_copy_interval, (uint64 value, void *dest, SiftErrBuf *err), memcpy(dest, DatumGetIntervalP((Datum) value), sizeof(Interval)))
-AP_PG_CALL(sift_ap_widen, (uint64 value, double *out, SiftErrBuf *err), *out = sift_f4_datum_wide((Datum) value))
 AP_PG_CALL(sift_ap_text_datum, (void *value, uint64 *out, SiftErrBuf *err), *out = (uint64) CStringGetTextDatum((const char *) value))
 AP_PG_CALL(sift_ap_text_cstring, (uint64 value, void **out, SiftErrBuf *err), *out = TextDatumGetCString((Datum) value))
-AP_PG_CALL(sift_ap_text_with_len, (void *value, int64 len, void **out, SiftErrBuf *err), *out = cstring_to_text_with_len((const char *) value, (int) len))
-AP_PG_CALL(sift_ap_call_unary, (uint64 fn_oid, uint64 coll, uint64 value, uint64 *out, SiftErrBuf *err), *out = (uint64) OidFunctionCall1Coll((Oid) fn_oid, (Oid) coll, (Datum) value))
-AP_PG_CALL(sift_ap_call_binary_bool, (uint64 fn_oid, uint64 coll, uint64 lhs, uint64 rhs, uint64 *out, SiftErrBuf *err), *out = DatumGetBool(OidFunctionCall2Coll((Oid) fn_oid, (Oid) coll, (Datum) lhs, (Datum) rhs)))
 AP_PG_CALL(sift_ap_compare_range, (void *cache, uint64 lhs, uint64 rhs, int64 *out, SiftErrBuf *err),
 	*out = DatumGetInt32(FunctionCall2Coll(&((TypeCacheEntry *) cache)->rng_cmp_proc_finfo, ((TypeCacheEntry *) cache)->rng_collation, (Datum) lhs, (Datum) rhs)))
 AP_PG_CALL(sift_ap_timezone, (void *name, void **out, SiftErrBuf *err),
@@ -652,8 +603,6 @@ AP_PG_CALL(sift_ap_timezone, (void *name, void **out, SiftErrBuf *err),
 AP_PG_CALL(sift_ap_pages_fetched, (double tuples, double pages, double index_pages, void *root, double *out, SiftErrBuf *err), *out = index_pages_fetched(tuples, (BlockNumber) pages, index_pages, (PlannerInfo *) root))
 AP_PG_CALL(sift_ap_datum_size, (uint64 value, uint64 byval, int64 len, uint64 *out, SiftErrBuf *err), *out=datumGetSize(value,byval,len))
 AP_PG_CALL(sift_ap_expanded, (uint64 value, uint64 *out, SiftErrBuf *err), *out=VARATT_IS_EXTERNAL_EXPANDED(DatumGetPointer(value)))
-AP_PG_CALL(sift_ap_float4, (double value, uint64 *out, SiftErrBuf *err), *out=sift_f4_datum(value))
-AP_PG_CALL(sift_ap_float8, (double value, uint64 *out, SiftErrBuf *err), *out=Float8GetDatum(value))
 AP_PG_CALL(sift_ap_numeric, (int64 value, uint64 *out, SiftErrBuf *err), *out=NumericGetDatum(int64_to_numeric(value)))
 AP_PG_CALL(sift_ap_array_info, (uint64 value, ApArrayInfo *out, SiftErrBuf *err),
 	ArrayType *ar=DatumGetArrayTypeP(value); *out=(ApArrayInfo){ar,ARR_ELEMTYPE(ar),ARR_NDIM(ar),ArrayGetNItems(ARR_NDIM(ar),ARR_DIMS(ar)),array_contains_nulls(ar)})

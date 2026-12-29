@@ -599,35 +599,11 @@ SiftStatus sift_pg_plan_memory_context_alloc(void *p_0, void *p_1, int64 *i_1, u
 		(*u_1) = JB_ROOT_IS_ARRAY(jb) && !JB_ROOT_IS_SCALAR(jb);
 	); }
 SiftStatus sift_pg_plan_direct_function_call1(void *p_0, void *p_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) DirectFunctionCall1(jsonb_array_length, PointerGetDatum(memcpy(MemoryContextAlloc(p_1, u_0), p_0, u_0)))); }
-uint64 sift_pg_plan_read_arg(const void *p0) { return (uintptr_t) ((const RelabelType *) p0)->arg; }
-uint64 sift_pg_plan_read_clause(const void *p0) { return (uintptr_t) ((const RestrictInfo *) p0)->clause; }
-uint64 sift_pg_plan_read_str_val(const void *p0) { return (uintptr_t) strVal(unconstify(void *, p0)); }
 void * sift_pg_plan_query_state(const void *query, void **plan) {
 	const QueryDesc *qd = query;
 	*plan = qd->planstate;
 	return qd->estate;
 }
-uint64 sift_pg_plan_read_es_query_cxt(const void *p0) { return (uintptr_t) ((const EState *) p0)->es_query_cxt; }
-uint64 sift_pg_plan_read_func_expr(const void *p0) {
-	return (uint64) (IsA(p0, Var)			 ? 1
-					 : IsA(p0, Const)		 ? 2
-					 : IsA(p0, FuncExpr)	 ? 3
-					 : IsA(p0, OpExpr)		 ? 4
-					 : IsA(p0, RelabelType)	 ? 5
-					 : IsA(p0, Param)		 ? 6
-					 : IsA(p0, NullTest)	 ? 7
-					 : IsA(p0, BoolExpr)	 ? 8
-					 : IsA(p0, Aggref)		 ? 9
-					 : IsA(p0, RestrictInfo) ? 10
-					 : IsA(p0, Query)		 ? 11
-					 : IsA(p0, SubLink)		 ? 12
-					 : IsA(p0, JoinExpr)	 ? 13
-					 : IsA(p0, CustomPath)	 ? 14
-					 : IsA(p0, IndexPath)	 ? 15
-											 : 0);
-}
-uint64 sift_pg_plan_read_bms_membership(const void *p0) { return (uint64) (bms_membership((const Bitmapset *) p0) == BMS_MULTIPLE); }
-uint64 sift_pg_plan_read_linitial(const void *p0) { return (uint64) (p0 != NULL && IsA(p0, List) && list_length((const List *) p0) > 0 && IsA(linitial((const List *) p0), Const)); }
 uint64 sift_pg_plan_read_spec(const void *p0) { return (uint64) (((const SiftAggFuseArm *) p0)->spec != NULL && ((const SiftAggFuseArm *) p0)->spec->marker != NULL); }
 uint64 sift_pg_plan_read_planner_rt_fetch(const void *p0, const void *p1) { return (uint64) planner_rt_fetch((Index) (uintptr_t) p1, (PlannerInfo *) p0)->inh; }
 uint64 sift_pg_plan_read_col_def_arrlen_head(const void *p0, const void *p1) { return sift_col_def_arrlen_head(&((const SiftColSchema *) p0)->cols[(uintptr_t) p1]); }
@@ -665,16 +641,6 @@ uint64 sift_pg_plan_read_lateral(const void *p0, const void *p1) {
 		   56);
 	return 1;
 }
-uint64 sift_pg_plan_read_expr(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o,
-		   (uint64[5]){
-			   (uintptr_t) ((const TargetEntry *) p0)->expr, (uint64) (int64) ((const TargetEntry *) p0)->resno,
-			   ((const TargetEntry *) p0)->resjunk, ((const TargetEntry *) p0)->ressortgroupref,
-			   (uintptr_t) (((const TargetEntry *) p0)->resname ? ((const TargetEntry *) p0)->resname : "")},
-		   40);
-	return 1;
-}
 uint64 sift_pg_plan_read_parse(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;
 	memcpy(o,
@@ -699,25 +665,6 @@ uint64 sift_pg_plan_read_max(const void *p0, const void *p1) {
 		   40);
 	return 1;
 }
-uint64 sift_pg_plan_read_tle_sort_group_ref(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o,
-		   (uint64[5]){((const SortGroupClause *) p0)->tleSortGroupRef, ((const SortGroupClause *) p0)->eqop,
-					   ((const SortGroupClause *) p0)->sortop, ((const SortGroupClause *) p0)->nulls_first,
-					   ((const SortGroupClause *) p0)->hashable},
-		   40);
-	return 1;
-}
-uint64 sift_pg_plan_read_lefttree(const void *p0, const void *p1) {
-	Plan	   *p = (Plan *) p0;
-	p->lefttree = (Plan *) p1;
-	return 1;
-}
-uint64 sift_pg_plan_read_righttree(const void *p0, const void *p1) {
-	Plan	   *p = (Plan *) p0;
-	p->righttree = (Plan *) p1;
-	return 1;
-}
 uint64 sift_pg_plan_read_subplan(const void *p0, const void *p1) {
 	Plan	   *p = (Plan *) p0;
 	((SubqueryScan *) p)->subplan = (Plan *) p1;
@@ -736,10 +683,6 @@ uint64 sift_pg_plan_read_group_clause(const void *p0, const void *p1) {
 	((Query *) p0)->groupClause = (List *) p1;
 	((Query *) p0)->distinctClause = NIL;
 	((Query *) p0)->hasAggs = true;
-	return 1;
-}
-uint64 sift_pg_plan_read_list_nth_cell(const void *p0, const void *p1, int64 i0) {
-	list_nth_cell((List *) p0, (int) (i0 - 10))->ptr_value = (void *) p1;
 	return 1;
 }
 uint64 sift_pg_plan_read_min(const void *p0, const void *p1) {

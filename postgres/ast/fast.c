@@ -256,35 +256,6 @@ sift_ap_lookup_procedure(uint64 oid, ApProcedure *out, SiftErrBuf *err)
 }
 
 SiftStatus
-sift_ap_free_list(List *list, List **out, SiftErrBuf *err)
-{
-	(void) err;
-	if (list != NIL)
-		list_free(list);
-	*out = list;
-	return SIFT_STATUS_OK;
-}
-
-SiftStatus
-sift_ap_bms_free(Bitmapset *set, Bitmapset **out, SiftErrBuf *err)
-{
-	(void) err;
-	if (set != NULL)
-		bms_free(set);
-	*out = set;
-	return SIFT_STATUS_OK;
-}
-
-SiftStatus
-sift_ap_free(void *value, void **out, SiftErrBuf *err)
-{
-	(void) err;
-	pfree(value);
-	*out = value;
-	return SIFT_STATUS_OK;
-}
-
-SiftStatus
 sift_ap_ast_copy(Node *n, void **out, SiftErrBuf *err)
 {
 	SiftStatus	st;

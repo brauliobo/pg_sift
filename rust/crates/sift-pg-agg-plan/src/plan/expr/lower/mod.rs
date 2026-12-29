@@ -93,57 +93,177 @@ pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
     unsafe {
         match op {
             VXO_INSPECT => {
-                let mut inspect_kind: i64 = i64::from(a.i32_a);
-                let mut inspect_detail: i64 = Default::default();
-                let mut inspect_att: i64 = Default::default();
-                let mut inspect_typid: u64 = a.u64_a;
-                let mut inspect_base: u64 = a.u64_a;
-                let mut inspect_result: u64 = Default::default();
-                let mut inspect_coll: u64 = Default::default();
-                let mut inspect_value: u64 = Default::default();
-                let mut inspect_flag: bool = a.flag_a;
-                let mut inspect_catalog: bool = Default::default();
-                let mut inspect_args = a.ptr_b;
-                let mut inspect_arg = a.ptr_c;
-                let mut inspect_fallback = a.ptr_d;
-                let mut inspect_name = core::ptr::null_mut();
-                call_host(|err| {
-                    vx::sift_vx_inspect(
-                        a.ptr_a.cast(),
-                        &raw mut inspect_kind,
-                        &raw mut inspect_detail,
-                        &raw mut inspect_att,
-                        &raw mut inspect_typid,
-                        &raw mut inspect_base,
-                        &raw mut inspect_result,
-                        &raw mut inspect_coll,
-                        &raw mut inspect_value,
-                        &raw mut inspect_flag,
-                        &raw mut inspect_catalog,
-                        &raw mut inspect_args,
-                        (&raw mut inspect_arg).cast(),
-                        (&raw mut inspect_fallback).cast(),
-                        &raw mut inspect_name,
-                        err,
-                    )
-                })?;
-                {
-                    (a.i32_a, a.i32_b, a.i32_c) = (
-                        inspect_kind as c_int,
-                        inspect_detail as c_int,
-                        inspect_att as c_int,
+                use crate::plan::host::{client, fields, inlines, pg as hpg};
+                use sift_pg_base::pg::{externs, pg_try_call, server};
+                use sift_pg_sys as sys;
+
+                hpg::ast_check_stack()?;
+                let (mut kind, mut detail, mut att) = (i64::from(a.i32_a), 0i64, 0i64);
+                let (mut typid, mut base, mut result, mut coll, mut value) =
+                    (a.u64_a, a.u64_a, 0u64, 0u64, 0u64);
+                let (mut flag, mut catalog) = (a.flag_a, false);
+                let (mut args, mut arg, mut fallback) = (a.ptr_b, a.ptr_c, a.ptr_d);
+                let mut name: *const c_char = ptr::null();
+
+                let e = a.ptr_a.cast::<sys::Node>();
+                let l = sys::pg_layout();
+                let tag = sys::pg_node_tag(e);
+                if tag == l.t_restrictinfo {
+                    kind = 1;
+                    args = sys::pg_rinfo_clause(e.cast()).cast();
+                } else if tag == l.t_var {
+                    let vt = u64::from(sys::pg_var_type(e.cast()));
+                    kind = 2;
+                    detail = i64::from(sys::pg_var_typmod(e.cast()));
+                    att = i64::from(sys::pg_var_attno(e.cast()));
+                    typid = vt;
+                    base = inlines::sift_base_type(vt)?;
+                    result = u64::from(sys::pg_var_no(e.cast()) as u32);
+                    coll = u64::from(sys::pg_var_levelsup(e.cast()));
+                } else if tag == l.t_const {
+                    kind = 3;
+                    detail = i64::from(sys::pg_const_typmod(e.cast()));
+                    typid = u64::from(sys::pg_const_type(e.cast()));
+                    value = sys::pg_const_value(e.cast()) as u64;
+                    flag = sys::pg_const_isnull(e.cast());
+                } else if tag == l.t_param {
+                    let pt = u64::from(sys::pg_param_type(e.cast()));
+                    kind = 4;
+                    detail = i64::from(
+                        client::fd_get(a.ptr_a.cast(), fields::FD_PARAM_PARAMTYPMOD) as i32,
                     );
-                    (a.u32_a, a.u32_b, a.u32_c, a.u32_d) = (
-                        inspect_typid as u32,
-                        inspect_base as u32,
-                        inspect_result as u32,
-                        inspect_coll as u32,
-                    );
-                    (a.u64_a, a.ptr_b, a.ptr_c, a.ptr_d) =
-                        (inspect_value, inspect_args, inspect_arg, inspect_fallback);
-                    a.str_a = inspect_name.cast::<c_char>().cast_const();
-                    (a.flag_a, a.flag_b) = (inspect_flag, inspect_catalog);
-                };
+                    typid = pt;
+                    base = inlines::sift_base_type(pt)?;
+                } else if tag == l.t_relabeltype {
+                    let inner = sys::pg_relabel_arg(e.cast());
+                    kind = 5;
+                    let (t1, t2) = pg_try_call(|| {
+                        (server::exprType(e.cast()), server::exprType(inner.cast()))
+                    })?;
+                    typid = inlines::sift_base_type(u64::from(t1))?;
+                    base = inlines::sift_base_type(u64::from(t2))?;
+                    args = inner.cast();
+                } else if tag == l.t_casetestexpr {
+                    kind = 6;
+                } else if tag == l.t_distinctexpr || tag == l.t_opexpr {
+                    let al = sys::pg_op_args(e.cast());
+                    kind = if tag == l.t_distinctexpr { 8 } else { 7 };
+                    detail = sys::pg_list_len(al) as i64;
+                    name = inlines::sift_pg_catalog_opname(
+                        u64::from(sys::pg_op_no(e.cast())),
+                        u64::from(sys::pg_op_funcid(e.cast())),
+                    )?
+                    .cast();
+                    args = al.cast();
+                    typid = if detail >= 1 {
+                        let e0 =
+                            sys::pg_list_nth_ptr::<sys::Node>(al, 0).unwrap_or(ptr::null_mut());
+                        inlines::sift_base_type(u64::from(pg_try_call(|| {
+                            server::exprType(e0.cast())
+                        })?))?
+                    } else {
+                        0
+                    };
+                    base = if detail >= 2 {
+                        let e1 =
+                            sys::pg_list_nth_ptr::<sys::Node>(al, 1).unwrap_or(ptr::null_mut());
+                        inlines::sift_base_type(u64::from(pg_try_call(|| {
+                            server::exprType(e1.cast())
+                        })?))?
+                    } else {
+                        0
+                    };
+                    result = inlines::sift_base_type(u64::from(sys::pg_op_resulttype(e.cast())))?;
+                    coll = u64::from(sys::pg_op_inputcollid(e.cast()));
+                } else if tag == l.t_scalararrayopexpr {
+                    let al = sys::pg_saop_args(e.cast());
+                    let use_or = sys::pg_saop_use_or(e.cast());
+                    let opno = sys::pg_saop_opno(e.cast());
+                    let eq = if use_or {
+                        u64::from(opno)
+                    } else if opno != 0 {
+                        hpg::operator_info(u64::from(opno))?.negator
+                    } else {
+                        0
+                    };
+                    let (op_name, op_func) = if eq != 0 {
+                        let oi = hpg::operator_info(eq)?;
+                        (oi.name.cast::<c_char>().cast_const(), oi.function as u32)
+                    } else {
+                        (ptr::null(), 0)
+                    };
+                    let a0 = sys::pg_list_nth_ptr::<sys::Node>(al, 0).unwrap_or(ptr::null_mut());
+                    let arr = sys::pg_list_nth_ptr::<sys::Node>(al, 1).unwrap_or(ptr::null_mut());
+                    let arr_const = !arr.is_null() && sys::pg_node_tag(arr) == l.t_const;
+                    kind = 9;
+                    name = op_name;
+                    args = a0.cast();
+                    flag = use_or;
+                    catalog = arr_const
+                        && op_func != 0
+                        && pg_try_call(|| server::get_func_namespace(op_func))? == 11;
+                    typid = inlines::sift_base_type(u64::from(pg_try_call(|| {
+                        server::exprType(a0.cast())
+                    })?))?;
+                    base = if arr_const {
+                        let elem = pg_try_call(|| {
+                            externs::get_element_type(sys::pg_const_type(arr.cast()))
+                        })?;
+                        inlines::sift_base_type(u64::from(elem))?
+                    } else {
+                        0
+                    };
+                } else if tag == l.t_funcexpr {
+                    let al = sys::pg_func_args(e.cast());
+                    let fid = sys::pg_func_id(e.cast());
+                    kind = 10;
+                    detail = sys::pg_list_len(al) as i64;
+                    args = al.cast();
+                    result = inlines::sift_base_type(u64::from(sys::pg_func_resulttype(e.cast())))?;
+                    name = pg_try_call(|| {
+                        if fid >= 10_000 && server::get_func_namespace(fid) != 11 {
+                            ptr::null()
+                        } else {
+                            externs::get_func_name(fid).cast_const()
+                        }
+                    })?;
+                    if detail == 1 {
+                        let a0 =
+                            sys::pg_list_nth_ptr::<sys::Node>(al, 0).unwrap_or(ptr::null_mut());
+                        let t0 = u64::from(pg_try_call(|| server::exprType(a0.cast()))?);
+                        coll = t0;
+                        typid = inlines::sift_base_type(t0)?;
+                    }
+                } else if tag == l.t_boolexpr {
+                    let al = sys::pg_bool_args(e.cast());
+                    kind = 11;
+                    args = al.cast();
+                    typid = u64::from(sys::pg_bool_op(e.cast()) as u32);
+                    detail = sys::pg_list_len(al) as i64;
+                } else if tag == l.t_nulltest {
+                    kind = 12;
+                    flag = sys::pg_null_row(e.cast());
+                    catalog = sys::pg_null_test(e.cast()) == l.is_null;
+                    args = sys::pg_null_arg(e.cast()).cast();
+                } else if tag == l.t_caseexpr {
+                    let al = sys::pg_case_args(e.cast());
+                    kind = 13;
+                    detail = sys::pg_list_len(al) as i64;
+                    args = al.cast();
+                    arg = sys::pg_case_arg(e.cast()).cast();
+                    fallback = sys::pg_case_defresult(e.cast()).cast();
+                } else if tag == l.t_coalesceexpr {
+                    let al = sys::pg_coalesce_args(e.cast());
+                    kind = 14;
+                    detail = sys::pg_list_len(al) as i64;
+                    args = al.cast();
+                }
+                (a.i32_a, a.i32_b, a.i32_c) = (kind as c_int, detail as c_int, att as c_int);
+                (a.u32_a, a.u32_b, a.u32_c, a.u32_d) =
+                    (typid as u32, base as u32, result as u32, coll as u32);
+                (a.u64_a, a.ptr_b, a.ptr_c, a.ptr_d) = (value, args, arg, fallback);
+                a.str_a = name;
+                (a.flag_a, a.flag_b) = (flag, catalog);
             }
             VXO_INPUT_HOLDS => {
                 let mut holds_ok: bool = a.flag_a;

@@ -1,0 +1,517 @@
+use core::ffi::{CStr, c_int};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
+use sift_pg_base::pg::{ast, externs, float4, mcxt, pg_try_call, server};
+use sift_pg_sys as sys;
+type Ptr = *mut sift_abi::PgNode;
+
+#[inline]
+fn try_pg<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
+    // SAFETY: Caller passes plain-data / PG-allocated closure with no non-trivial Drop across PG longjmp.
+    unsafe { pg_try_call(f) }
+}
+
+macro_rules! pg_direct {
+    ($vis:vis $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr) => {
+        #[inline]
+        $vis fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
+            try_pg(|| {
+                // SAFETY: Caller supplies valid PostgreSQL handles/values for this backend call.
+                unsafe { $body }
+            })
+        }
+    };
+}
+
+macro_rules! pg_nothrow {
+    ($vis:vis $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr) => {
+        #[inline]
+        $vis fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
+            // SAFETY: Caller supplies valid PostgreSQL handles/values; this call does not throw.
+            Ok(unsafe { $body })
+        }
+    };
+}
+macro_rules! pg_call {
+    (pub $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*), $ret:ty) => {
+        pg_call!(@emit pub, $name, $ffi, ($($arg: $ty),*), $ret);
+    };
+    (@emit $vis:vis, $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*), $ret:ty) => {
+        unsafe extern "C" {
+            fn $ffi($($arg: $ty,)* result: *mut $ret, err: *mut SiftErrBuf) -> SiftStatus;
+        }
+        #[inline]
+        $vis fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
+            let mut result = Default::default();
+            // SAFETY: the host writes the typed output on success and traps PostgreSQL errors.
+            unsafe { sift_pg_base::host_result!($ffi($($arg,)* &raw mut result)) }?;
+            Ok(result)
+        }
+    };
+    ($name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*), $ret:ty) => {
+        pg_call!(@emit pub(crate), $name, $ffi, ($($arg: $ty),*), $ret);
+    };
+}
+
+unsafe extern "C" {
+    fn sift_ap_stack_ok() -> bool;
+}
+
+#[inline]
+pub(crate) fn stack_ok() -> bool {
+    // SAFETY: reads `InterruptPending` and checks stack depth without throwing.
+    unsafe { sift_ap_stack_ok() }
+}
+
+#[inline]
+fn resolve_mcxt(context: Ptr) -> *mut sift_abi::HostMemCtx {
+    if context.is_null() {
+        // SAFETY: `CurrentMemoryContext` is always initialized on a PG backend thread.
+        unsafe { externs::CurrentMemoryContext }
+    } else {
+        context.cast()
+    }
+}
+
+pg_direct!(pub append(list: Ptr, item: Ptr) -> Ptr => server::lappend(list.cast(), item.cast()).cast());
+pg_direct!(pub(crate) append_int(list: Ptr, index: i64) -> Ptr => server::lappend_int(list.cast(), index as c_int).cast());
+pg_direct!(pub(crate) append_oid(list: Ptr, oid: u64) -> Ptr => server::lappend_oid(list.cast(), oid as u32).cast());
+pg_call!(prepend, sift_ap_prepend, (list: Ptr, item: Ptr), Ptr);
+pg_direct!(pub list1(a: Ptr) -> Ptr => server::lappend(ptr::null_mut(), a.cast()).cast());
+pg_direct!(pub list2(a: Ptr, b: Ptr) -> Ptr => server::lappend(server::lappend(ptr::null_mut(), a.cast()), b.cast()).cast());
+pg_direct!(pub(crate) list3(a: Ptr, b: Ptr, c: Ptr) -> Ptr => {
+    let l = server::lappend(server::lappend(ptr::null_mut(), a.cast()), b.cast());
+    server::lappend(l, c.cast()).cast()
+});
+pg_direct!(pub(crate) list4(a: Ptr, b: Ptr, c: Ptr, d: Ptr) -> Ptr => {
+    let l = server::lappend(server::lappend(ptr::null_mut(), a.cast()), b.cast());
+    server::lappend(server::lappend(l, c.cast()), d.cast()).cast()
+});
+pg_direct!(pub(crate) list5(a: Ptr, b: Ptr, c: Ptr, d: Ptr, e: Ptr) -> Ptr => {
+    let l = server::lappend(server::lappend(ptr::null_mut(), a.cast()), b.cast());
+    let l = server::lappend(server::lappend(l, c.cast()), d.cast());
+    server::lappend(l, e.cast()).cast()
+});
+pg_direct!(pub(crate) int_list(index: i64) -> Ptr => server::lappend_int(ptr::null_mut(), index as c_int).cast());
+pg_direct!(pub(crate) oid_list(oid: u64) -> Ptr => server::lappend_oid(ptr::null_mut(), oid as u32).cast());
+#[inline]
+pub(crate) fn copy_list(list: Ptr) -> Result<Ptr, SiftError> {
+    if list.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    // SAFETY: `list` is a live PG `List`.
+    try_pg(|| unsafe { server::list_copy(list.cast()).cast() })
+}
+#[inline]
+pub(crate) fn copy_head(list: Ptr, index: i64) -> Result<Ptr, SiftError> {
+    if list.is_null() || index <= 0 {
+        return Ok(ptr::null_mut());
+    }
+    // SAFETY: `list` is a live PG `List`.
+    try_pg(|| unsafe { server::list_copy_head(list.cast(), index as c_int).cast() })
+}
+pg_call!(copy_tail, sift_ap_copy_tail, (list: Ptr, index: i64), Ptr);
+pg_direct!(pub(crate) concat(list: Ptr, other: Ptr) -> Ptr => server::list_concat(list.cast(), other.cast()).cast());
+pg_direct!(pub(crate) concat_copy(list: Ptr, other: Ptr) -> Ptr => server::list_concat_copy(list.cast(), other.cast()).cast());
+pg_call!(concat_unique, sift_ap_concat_unique, (list: Ptr, other: Ptr), Ptr);
+pg_call!(unique_ptr, sift_ap_unique_ptr, (list: Ptr, item: Ptr), Ptr);
+pg_direct!(pub(crate) unique_oid(list: Ptr, oid: u64) -> Ptr => externs::list_append_unique_oid(list.cast(), oid as u32).cast());
+pg_call!(insert, sift_ap_insert, (list: Ptr, index: i64, item: Ptr), Ptr);
+pg_call!(delete_ptr, sift_ap_delete_ptr, (list: Ptr, item: Ptr), Ptr);
+pg_call!(delete_last, sift_ap_delete_last, (list: Ptr), Ptr);
+pg_call!(difference, sift_ap_difference, (list: Ptr, other: Ptr), Ptr);
+pg_call!(truncate, sift_ap_truncate, (list: Ptr, index: i64), Ptr);
+pg_nothrow!(pub(crate) free_list(list: Ptr) -> Ptr => { if !list.is_null() { externs::list_free(list.cast()); } list });
+pg_nothrow!(pub(crate) free_deep(list: Ptr) -> Ptr => { if !list.is_null() { externs::list_free_deep(list.cast()); } list });
+#[inline]
+pub(crate) fn list_member(list: Ptr, item: Ptr) -> Result<u64, SiftError> {
+    if list.is_null() {
+        return Ok(0);
+    }
+    // SAFETY: `list` is a live PG `List`.
+    try_pg(|| u64::from(unsafe { server::list_member(list.cast(), item.cast()) }))
+}
+pg_call!(sort_paths, sift_ap_sort_paths, (list: Ptr), Ptr);
+pg_call!(append_unique, sift_ap_append_unique, (list: Ptr, item: Ptr), Ptr);
+pg_direct!(pub(crate) bms_singleton(member: i64) -> Ptr => externs::bms_make_singleton(member as c_int).cast());
+pg_direct!(pub(crate) bms_add_member(set: Ptr, member: i64) -> Ptr => server::bms_add_member(set.cast(), member as c_int).cast());
+pg_call!(bms_del_member, sift_ap_bms_del_member, (set: Ptr, member: i64), Ptr);
+pg_call!(bms_add_range, sift_ap_bms_add_range, (set: Ptr, member: i64, last: i64), Ptr);
+pg_direct!(pub(crate) bms_union(set: Ptr, other: Ptr) -> Ptr => externs::bms_union(set.cast(), other.cast()).cast());
+pg_direct!(pub(crate) bms_add_members(set: Ptr, other: Ptr) -> Ptr => externs::bms_add_members(set.cast(), other.cast()).cast());
+#[inline]
+pub(crate) fn bms_intersect(set: Ptr, other: Ptr) -> Result<Ptr, SiftError> {
+    if set.is_null() || other.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    // SAFETY: both sets are non-null live PG `Bitmapset`s.
+    let (wa, wb) = unsafe {
+        (
+            sys::pg_bitmap_words(set.cast()),
+            sys::pg_bitmap_words(other.cast()),
+        )
+    };
+    if wa.iter().zip(wb).all(|(a, b)| (a & b) == 0) {
+        return Ok(ptr::null_mut());
+    }
+    // SAFETY: both sets are live PG `Bitmapset`s.
+    try_pg(|| unsafe { externs::bms_intersect(set.cast(), other.cast()).cast() })
+}
+pg_direct!(pub(crate) bms_difference(set: Ptr, other: Ptr) -> Ptr => externs::bms_difference(set.cast(), other.cast()).cast());
+pg_nothrow!(pub(crate) bms_del_members(set: Ptr, other: Ptr) -> Ptr => externs::bms_del_members(set.cast(), other.cast()).cast());
+#[inline]
+pub(crate) fn bms_copy(set: Ptr) -> Result<Ptr, SiftError> {
+    if set.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    // SAFETY: `set` is a non-null live PG `Bitmapset`.
+    let sz = sys::pg_layout().bitmap_words
+        + unsafe { sys::pg_bitmap_nwords(set.cast()) } as usize * size_of::<usize>();
+    let cp = mcxt::pg_alloc_cur(sz, false)?;
+    // SAFETY: `set` and `cp` are distinct valid buffers of `sz` bytes.
+    unsafe { ptr::copy_nonoverlapping(set.cast::<u8>(), cp, sz) };
+    Ok(cp.cast())
+}
+pg_nothrow!(pub(crate) bms_free(set: Ptr) -> Ptr => { if !set.is_null() { externs::bms_free(set.cast()); } set });
+pg_direct!(pub(crate) make_bitmap(values: Ptr, count: u64) -> Ptr => {
+    let mut out = ptr::null_mut();
+    for k in 0..count as usize { out = server::bms_add_member(out, (*values.cast::<u64>().add(k)) as c_int); }
+    out.cast()
+});
+pg_direct!(pub(crate) make_list(values: Ptr, count: u64) -> Ptr => {
+    let mut out = ptr::null_mut();
+    for k in 0..count as usize { out = server::lappend(out, ((*values.cast::<u64>().add(k)) as usize as Ptr).cast()); }
+    out.cast()
+});
+pg_direct!(pub(crate) make_ints(values: Ptr, count: u64) -> Ptr => {
+    let mut out = ptr::null_mut();
+    for k in 0..count as usize { out = server::lappend_int(out, (*values.cast::<u64>().add(k)) as c_int); }
+    out.cast()
+});
+#[inline]
+pub(crate) fn alloc(bytes: u64) -> Result<Ptr, SiftError> {
+    mcxt::pg_alloc_cur(bytes as usize, false).map(|p| p.cast())
+}
+#[inline]
+pub(crate) fn alloc_zero(bytes: u64) -> Result<Ptr, SiftError> {
+    mcxt::pg_alloc_cur(bytes as usize, true).map(|p| p.cast())
+}
+pg_call!(resize, sift_ap_resize, (value: Ptr, bytes: u64), Ptr);
+pg_nothrow!(pub free(value: Ptr) -> Ptr => { externs::pfree(value.cast()); value });
+#[inline]
+pub(crate) fn duplicate(value: Ptr) -> Result<Ptr, SiftError> {
+    // SAFETY: `value` is a valid NUL-terminated C string.
+    let bytes = unsafe { CStr::from_ptr(value.cast()) }.to_bytes_with_nul();
+    let cp = mcxt::pg_alloc_cur(bytes.len(), false)?;
+    // SAFETY: `bytes` and `cp` are distinct valid buffers of `bytes.len()` bytes.
+    unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), cp, bytes.len()) };
+    Ok(cp.cast())
+}
+#[inline]
+pub(crate) fn duplicate_n(value: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
+    let (max, src) = (bytes as usize, value.cast::<u8>());
+    let mut len = 0usize;
+    // SAFETY: `src` is readable up to the first NUL or `max` bytes.
+    while len < max && unsafe { *src.add(len) } != 0 {
+        len += 1;
+    }
+    let cp = mcxt::pg_alloc_cur(len + 1, false)?;
+    // SAFETY: `src` has `len` readable bytes and `cp` has `len + 1` writable bytes.
+    unsafe {
+        if len > 0 {
+            ptr::copy_nonoverlapping(src, cp, len);
+        }
+        *cp.add(len) = 0;
+    }
+    Ok(cp.cast())
+}
+pub fn switch(context: Ptr) -> Ptr {
+    // SAFETY: `context` is a live PG `MemoryContext`.
+    unsafe { mcxt::mcxt_switch(context.cast()).cast() }
+}
+#[inline]
+pub fn context_alloc(context: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
+    mcxt::pg_alloc_in(context.cast(), bytes as usize, false).map(|p| p.cast())
+}
+#[inline]
+pub fn context_zero(context: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
+    mcxt::pg_alloc_in(context.cast(), bytes as usize, true).map(|p| p.cast())
+}
+pg_direct!(pub(crate) aligned(context: Ptr, bytes: u64, align: u64, flags: i64) -> Ptr => server::MemoryContextAllocAligned(resolve_mcxt(context), bytes as usize, align as usize, flags as c_int).cast());
+pg_direct!(pub delete_context(context: Ptr) -> Ptr => { externs::MemoryContextDelete(context.cast()); context });
+pg_direct!(pub reset_context(context: Ptr) -> Ptr => { externs::MemoryContextReset(context.cast()); context });
+pg_call!(create_context, sift_ap_create_context, (context: Ptr, label: Ptr), Ptr);
+pg_call!(pub own, sift_ap_own, (context: Ptr, value: Ptr, dropper: Ptr), Ptr);
+pg_nothrow!(pub(crate) drop_owned(owned: Ptr) -> Ptr => { externs::sift_rs_owned_drop(owned.cast()); owned });
+pg_call!(on_reset, sift_ap_on_reset, (context: Ptr, callback: Ptr, arg: Ptr), Ptr);
+pg_direct!(pub(crate) huge_zero(context: Ptr, bytes: u64) -> Ptr => externs::MemoryContextAllocExtended(resolve_mcxt(context), bytes as usize, MCXT_ALLOC_HUGE | 0x04).cast());
+pg_nothrow!(pub allocated(context: Ptr, recurse: u64) -> u64 => externs::MemoryContextMemAllocated(resolve_mcxt(context), recurse != 0) as u64);
+pg_direct!(pub small_context(context: Ptr, label: Ptr) -> Ptr => server::AllocSetContextCreateInternal(resolve_mcxt(context), label.cast(), 0, 1024, 8 * 1024).cast());
+unsafe extern "C" {
+    #[link_name = "sift_pg_mcxt_chunk_ctx"]
+    fn sift_ap_chunk_context(p: Ptr) -> Ptr;
+}
+pub(crate) fn chunk_context(p: Ptr) -> Ptr {
+    // SAFETY: p is a live PostgreSQL memory chunk.
+    unsafe { sift_ap_chunk_context(p) }
+}
+pg_call!(collate_is_c, sift_ap_collate_is_c, (oid: u32), bool);
+pg_call!(ctype_is_c, sift_ap_ctype_is_c, (oid: u32), bool);
+pg_call!(relid_is_sift_table, sift_ap_relid_is_sift_table, (oid: u32), bool);
+pg_call!(make_or_copy, sift_ap_make_or_copy, (kind: u64, src: Ptr), Ptr);
+
+macro_rules! pg_action {
+    (pub $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*)) => {
+        pg_action!(@emit pub, $name, $ffi, ($($arg: $ty),*));
+    };
+    (@emit $vis:vis, $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*)) => {
+        unsafe extern "C" {
+            fn $ffi($($arg: $ty,)* err: *mut SiftErrBuf) -> SiftStatus;
+        }
+        #[inline]
+        $vis fn $name($($arg: $ty),*) -> Result<(), SiftError> {
+            // SAFETY: the host traps errors raised while processing live planner arguments.
+            unsafe { sift_pg_base::host_result!($ffi($($arg),*)) }
+        }
+    };
+    ($name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*)) => {
+        pg_action!(@emit pub(crate), $name, $ffi, ($($arg: $ty),*));
+    };
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct ApExpandedRte {
+    pub(crate) names: Ptr,
+    pub(crate) columns: Ptr,
+}
+#[inline]
+pub(crate) fn ast_equal(n: Ptr, other: Ptr) -> Result<u64, SiftError> {
+    if n == other {
+        return Ok(1);
+    }
+    if n.is_null() || other.is_null() {
+        return Ok(0);
+    }
+    // SAFETY: both pointers are live PG `Node`s.
+    try_pg(|| u64::from(unsafe { ast::nodes_equal(n.cast(), other.cast()) }))
+}
+#[inline]
+fn bool_op_is(n: Ptr, op: i32) -> u64 {
+    let l = sys::pg_layout();
+    // SAFETY: `n` is null or a live PG `Node`.
+    u64::from(
+        !n.is_null()
+            && unsafe { sys::pg_node_tag(n.cast()) } == l.t_boolexpr
+            && unsafe { sys::pg_bool_op(n.cast()) } == op,
+    )
+}
+#[inline]
+pub(crate) fn ast_is_and(n: Ptr) -> u64 {
+    bool_op_is(n, sys::pg_layout().and_expr)
+}
+#[inline]
+pub(crate) fn ast_is_or(n: Ptr) -> u64 {
+    bool_op_is(n, sys::pg_layout().or_expr)
+}
+#[inline]
+pub(crate) fn ast_is_not(n: Ptr) -> u64 {
+    bool_op_is(n, sys::pg_layout().not_expr)
+}
+pg_call!(pub ast_has_vars, sift_ap_ast_has_vars, (n: Ptr), u64);
+#[inline]
+pub(crate) fn ast_vars_at_level(n: Ptr, index: i64) -> Result<u64, SiftError> {
+    if n.is_null() {
+        return Ok(0);
+    }
+    let l = sys::pg_layout();
+    // SAFETY: `n` is a non-null live PG `Node`.
+    let tag = unsafe { sys::pg_node_tag(n.cast()) };
+    if tag == l.t_const || tag == l.t_param {
+        return Ok(0);
+    }
+    // SAFETY: `n` has tag `T_Var`.
+    if tag == l.t_var {
+        return Ok(u64::from(
+            unsafe { sys::pg_var_levelsup(n.cast()) } == index as u32,
+        ));
+    }
+    // SAFETY: `n` is a live PG `Node`.
+    try_pg(|| u64::from(unsafe { externs::contain_vars_of_level(n.cast(), index as c_int) }))
+}
+pg_call!(ast_volatile, sift_ap_ast_volatile, (n: Ptr), u64);
+pg_call!(ast_mutable, sift_ap_ast_mutable, (n: Ptr), u64);
+#[inline]
+pub(crate) fn ast_subplans(n: Ptr) -> Result<u64, SiftError> {
+    if n.is_null() {
+        return Ok(0);
+    }
+    let l = sys::pg_layout();
+    // SAFETY: `n` is a non-null live PG `Node`.
+    let tag = unsafe { sys::pg_node_tag(n.cast()) };
+    if tag == l.t_var || tag == l.t_const || tag == l.t_param {
+        return Ok(0);
+    }
+    // SAFETY: `n` is a live PG `Node`.
+    try_pg(|| u64::from(unsafe { server::contain_subplans(n) }))
+}
+pg_call!(ast_agg, sift_ap_ast_agg, (n: Ptr), u64);
+pg_call!(ast_aggs_at_level, sift_ap_ast_aggs_at_level, (n: Ptr, index: i64), u64);
+pg_call!(ast_window, sift_ap_ast_window, (n: Ptr), u64);
+pg_call!(ast_sublink, sift_ap_ast_sublink, (n: Ptr), u64);
+pg_call!(ast_returns_set, sift_ap_ast_returns_set, (n: Ptr), u64);
+pg_call!(ast_leaked_vars, sift_ap_ast_leaked_vars, (n: Ptr), u64);
+unsafe extern "C" {
+    fn sift_ap_ast_const_list(n: Ptr) -> u64;
+}
+#[inline]
+pub(crate) fn ast_const_list(n: Ptr) -> u64 {
+    // SAFETY: the caller supplies the PostgreSQL node type required by this accessor.
+    unsafe { sift_ap_ast_const_list(n) }
+}
+pg_call!(ast_implied, sift_ap_ast_implied, (n: Ptr, other: Ptr, first: u64), u64);
+pg_call!(ast_refuted, sift_ap_ast_refuted, (n: Ptr, other: Ptr, first: u64), u64);
+pg_call!(ast_leader_only, sift_ap_ast_leader_only, (n: Ptr), u64);
+#[inline]
+pub(crate) fn ast_copy(n: Ptr) -> Result<Ptr, SiftError> {
+    if n.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    // SAFETY: `n` is a live PG `Node`.
+    try_pg(|| unsafe { ast::copy_node(n) })
+}
+pg_call!(ast_negate, sift_ap_ast_negate, (n: Ptr), Ptr);
+pg_direct!(pub(crate) ast_eval_const(n: Ptr, other: Ptr) -> Ptr => externs::eval_const_expressions(other.cast(), n.cast()).cast());
+pg_call!(ast_ands_implicit, sift_ap_ast_ands_implicit, (n: Ptr), Ptr);
+pg_call!(ast_ands_explicit, sift_ap_ast_ands_explicit, (n: Ptr), Ptr);
+pg_direct!(pub(crate) ast_make_and(n: Ptr) -> Ptr => externs::make_andclause(n.cast()).cast());
+pg_direct!(pub(crate) ast_make_or(n: Ptr) -> Ptr => externs::make_orclause(n.cast()).cast());
+pg_direct!(pub(crate) ast_make_not(n: Ptr) -> Ptr => externs::make_notclause(n.cast()).cast());
+pg_direct!(pub(crate) ast_change_vars(n: Ptr, first: u64, second: u64, index: i64) -> () => server::ChangeVarNodes(n, first as c_int, second as c_int, index as c_int));
+pg_action!(ast_increment_levels, sift_ap_ast_increment_levels, (n: Ptr, index: i64, level: i64));
+pg_action!(ast_offset_vars, sift_ap_ast_offset_vars, (n: Ptr, index: i64, level: i64));
+pg_action!(ast_fix_ops, sift_ap_ast_fix_ops, (n: Ptr));
+pg_action!(ast_set_op, sift_ap_ast_set_op, (n: Ptr));
+#[inline]
+pub fn ast_check_stack() -> Result<(), SiftError> {
+    if stack_ok() {
+        return Ok(());
+    }
+    sift_pg_base::pg::check_interrupts()?;
+    // SAFETY: `check_stack_depth` checks the PG stack limit and may `ereport`.
+    try_pg(|| unsafe { externs::check_stack_depth() })
+}
+pg_call!(ast_varattnos, sift_ap_ast_varattnos, (n: Ptr, first: u64), Ptr);
+pg_action!(ast_combine_tables, sift_ap_ast_combine_tables, (query: Ptr, source: Ptr));
+pg_call!(ast_map_attnos, sift_ap_ast_map_attnos, (n: Ptr, other: Ptr, first: u64, index: i64, level: i64), Ptr);
+pg_call!(ast_expand_rte, sift_ap_ast_expand_rte, (n: Ptr, index: i64), ApExpandedRte);
+pg_call!(ast_and_qual, sift_ap_ast_and_qual, (n: Ptr, other: Ptr), Ptr);
+#[inline]
+pub(crate) fn ast_not_arg(n: Ptr) -> Ptr {
+    if n.is_null() {
+        return ptr::null_mut();
+    }
+    // SAFETY: caller supplies a `BoolExpr` NOT clause with at least one argument.
+    unsafe { sys::pg_list_nth_ptr::<sift_abi::PgNode>(sys::pg_bool_args(n.cast()), 0) }
+        .unwrap_or(ptr::null_mut())
+}
+pg_call!(ast_strip_coercions, sift_ap_ast_strip_coercions, (n: Ptr), Ptr);
+#[inline]
+pub(crate) fn ast_strip_relabel(n: Ptr) -> Ptr {
+    // SAFETY: `n` is null or a live PG `Expr`.
+    unsafe { ast::strip_relabel(n.cast()).cast() }
+}
+#[inline]
+pub(crate) fn ast_func_args(n: Ptr) -> Result<Ptr, SiftError> {
+    if n.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    let l = sys::pg_layout();
+    // SAFETY: `n` is a non-null live PG `Node`.
+    let tag = unsafe { sys::pg_node_tag(n.cast()) };
+    // SAFETY: `tag` matches the accessed node type.
+    Ok(if tag == l.t_funcexpr {
+        unsafe { sys::pg_func_args(n.cast()).cast() }
+    } else if tag == l.t_opexpr {
+        unsafe { sys::pg_op_args(n.cast()).cast() }
+    } else {
+        ptr::null_mut()
+    })
+}
+pg_call!(ast_varnos, sift_ap_ast_varnos, (n: Ptr, other: Ptr), Ptr);
+pg_call!(ast_varnos_at_level, sift_ap_ast_varnos_at_level, (n: Ptr, other: Ptr, index: i64), Ptr);
+pg_direct!(pub ast_var_clause(n: Ptr, index: i64) -> Ptr => server::pull_var_clause(n, index as c_int).cast());
+pg_call!(ast_vars_of_level, sift_ap_ast_vars_of_level, (n: Ptr, index: i64), Ptr);
+pg_call!(ast_nonnullable, sift_ap_ast_nonnullable, (n: Ptr), Ptr);
+pg_call!(ast_jointree_relids, sift_ap_ast_jointree_relids, (n: Ptr, first: u64, second: u64), Ptr);
+pg_call!(ast_add_nulling, sift_ap_ast_add_nulling, (n: Ptr, other: Ptr, parent: Ptr), Ptr);
+#[inline]
+pub(crate) fn ast_tle_by_resno(n: Ptr, index: i64) -> Ptr {
+    let want = index as i16;
+    // SAFETY: `n` is NIL or a live PG `List` of `TargetEntry`.
+    for tle in unsafe { ast::list_iter_ptr::<sys::TargetEntry>(n.cast()) } {
+        // SAFETY: every element of `tlist` is a live `TargetEntry`.
+        if !tle.is_null() && unsafe { sys::pg_tle_resno(tle) } == want {
+            return tle.cast();
+        }
+    }
+    ptr::null_mut()
+}
+pg_call!(ast_permissions, sift_ap_ast_permissions, (n: Ptr, other: Ptr), Ptr);
+pg_call!(ast_attrmap, sift_ap_ast_attrmap, (index: i64), Ptr);
+pg_call!(ast_coerce, sift_ap_ast_coerce, (n: Ptr, first: u64, second: u64, index: i64, explicit_cast: u64), Ptr);
+pg_call!(ast_actual_clauses, sift_ap_ast_actual_clauses, (n: Ptr, first: u64), Ptr);
+pg_call!(ast_adjust_appendrel, sift_ap_ast_adjust_appendrel, (n: Ptr, other: Ptr, parent: Ptr, child: Ptr), Ptr);
+pg_call!(quote_name, sift_ap_quote_name, (name: Ptr), Ptr);
+pg_call!(format_string, sift_ap_format_string, (fmt: Ptr, value: Ptr), Ptr);
+pg_action!(report_error, sift_ap_report_error, (code: i32, msg: Ptr));
+pg_call!(mutate_expr_buffer, sift_ap_mutate_expr_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool), u64);
+pg_call!(walk_expr_children, sift_ap_walk_expr_children, (node: Ptr), Ptr);
+pg_call!(walk_expr, sift_ap_walk_expr, (node: Ptr, callback: Ptr, context: Ptr), u64);
+pg_call!(mutate_expr, sift_ap_mutate_expr, (node: Ptr, callback: Ptr, context: Ptr), Ptr);
+pg_call!(deep_expr_children, sift_ap_deep_expr_children, (node: Ptr, callback: Ptr, context: Ptr, skip: bool, target: u64), u64);
+pg_call!(deep_mutate, sift_ap_deep_mutate, (node: Ptr, is_query: bool, flags: i32, callback: Ptr, context: Ptr), Ptr);
+pg_call!(raw_walk_expr, sift_ap_raw_walk_expr, (node: Ptr, callback: Ptr, context: Ptr), u64);
+pg_call!(mutate_query_buffer, sift_ap_mutate_query_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool, flags: i32), u64);
+pg_call!(walk_query, sift_ap_walk_query, (node: Ptr, callback: Ptr, context: Ptr, flags: i32), u64);
+pg_call!(mutate_query, sift_ap_mutate_query, (node: Ptr, callback: Ptr, context: Ptr, flags: i32), Ptr);
+pg_call!(deep_query, sift_pg_walk_query_tree, (node: Ptr, callback: Ptr, context: Ptr, skip: bool, target: u64, flags: i32), u64);
+pg_call!(raw_walk_query, sift_ap_raw_walk_query, (node: Ptr, callback: Ptr, context: Ptr), u64);
+pg_call!(short_mutate, sift_ap_short_mutate, (node: Ptr, callback: Ptr, context: Ptr, root: Ptr, count: Ptr), Ptr);
+pg_call!(raw_mutate_expr, sift_ap_raw_mutate_expr, (node: Ptr, callback: Ptr, context: Ptr), Ptr);
+pg_call!(make_var, sift_ap_make_var, (varno: u64, attno: i64, ty: u64, typmod: i64, coll: u64, level: u64), Ptr);
+pg_direct!(pub(crate) make_const(ty: u64, typmod: i64, coll: u64, length: i64, value: u64, is_null: u64, byval: u64) -> Ptr => server::makeConst(ty as u32, typmod as i32, coll as u32, length as c_int, value, is_null != 0, byval != 0).cast());
+pg_call!(make_op, sift_ap_make_op, (op: u64, ty: u64, returns_set: u64, left: Ptr, right: Ptr, coll: u64, input_coll: u64, resolve: i64), Ptr);
+pg_direct!(pub(crate) make_func(function: u64, ty: u64, args: Ptr, coll: u64, input_coll: u64, form: i64) -> Ptr => server::makeFuncExpr(function as u32, ty as u32, args.cast(), coll as u32, input_coll as u32, form as u32).cast());
+pg_call!(bool_const, sift_ap_bool_const, (value: u64, is_null: u64), Ptr);
+pg_call!(null_const, sift_ap_null_const, (ty: u64, typmod: i64, coll: u64), Ptr);
+pg_direct!(pub(crate) bool_expr(kind: i64, args: Ptr, location: i64) -> Ptr => externs::makeBoolExpr(kind as c_int, args.cast(), location as c_int).cast());
+#[inline]
+pub(crate) fn target_entry(
+    expr: Ptr,
+    resno: i64,
+    name: Ptr,
+    dup: u64,
+    junk: i64,
+) -> Result<Ptr, SiftError> {
+    let resname = if !name.is_null() && dup != 0 {
+        duplicate(name)?
+    } else {
+        name
+    };
+    // SAFETY: allocates a PG `TargetEntry` node in `CurrentMemoryContext`.
+    try_pg(|| unsafe { server::makeTargetEntry(expr, resno as i16, resname.cast(), junk != 0) })
+}
+pg_call!(var_from_entry, sift_ap_var_from_entry, (varno: u64, entry: Ptr), Ptr);
+pg_direct!(pub(crate) relabel(expr: Ptr, ty: u64, typmod: i64, coll: u64, form: i64) -> Ptr => externs::makeRelabelType(expr.cast(), ty as u32, typmod as i32, coll as u32, form as c_int).cast());
+pg_call!(from_expr, sift_ap_from_expr, (from_list: Ptr, quals: Ptr), Ptr);
+pg_call!(make_string, sift_ap_make_string, (value: Ptr, duplicate: u64), Ptr);
+pg_call!(make_integer, sift_ap_make_integer, (value: i64), Ptr);
+pg_call!(make_alias, sift_ap_make_alias, (name: Ptr, duplicate: u64, columns: Ptr), Ptr);
+pg_call!(grouping_set, sift_ap_grouping_set, (kind: i64, content: Ptr, location: i64), Ptr);
+pg_call!(copy_entry, sift_ap_copy_entry, (entry: Ptr), Ptr);
+
+mod ext;
+pub use ext::*;

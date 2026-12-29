@@ -3,10 +3,9 @@ use crate::hooks;
 use crate::plan::bridge::support;
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
-    fd_addr, fd_batch, fd_get, fd_set, list_length, node_tags, read, struct_size,
+    fd_addr, fd_batch, fd_get, fd_set, list_length, read, struct_size,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::invoke;
@@ -58,7 +57,7 @@ pub(crate) use host_op;
 fn u2p(v: u64) -> *mut sift_abi::PgNode {
     v as usize as *mut sift_abi::PgNode
 }
-use sift_pg_agg_abi::externs::{MemoryContextReset, get_collation_isdeterministic, getBaseType};
+use sift_pg_base::pg::{ast, externs};
 pub fn pgstat_count_index_scan(rel: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe extern "C" {
         fn sift_ap_pgstat_count_index_scan(
@@ -276,7 +275,8 @@ pub fn sift_merge_outer_presorted(m: *const sift_abi::PgNode) -> Result<u64, Sif
 /* ---- Pure Rust implementations of header-only `static inline` helpers ---- */
 pub fn reset_expr_context(ec: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let ptm = fd_ptr(ec, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-    invoke::void_ptr(MemoryContextReset as *mut sift_abi::PgNode, ptm)?;
+    // SAFETY: `ptm` is the live per-tuple memory context of `ec`.
+    unsafe { externs::MemoryContextReset(ptm.cast()) };
     Ok(())
 }
 pub(crate) use pg::custom_rescan as sift_cscan_rescan;
@@ -285,7 +285,7 @@ pub fn agg_coll_det(coll: u64) -> Result<bool, SiftError> {
     if matches!(coll as u32, 0 | 950 | 951) {
         return Ok(true);
     }
-    Ok(invoke::bool_u32(get_collation_isdeterministic as *mut sift_abi::PgNode, coll)? != 0)
+    Ok(pg::deterministic(coll as u32)? != 0)
 }
 pub fn agg_refused_at(p: *mut sift_abi::PgNode, why: u64, e: *mut sift_abi::PgNode) -> bool {
     if fd_get(p, FD_AGGPLAN_WHY) == 0 {
@@ -512,7 +512,7 @@ pub fn sift_base_type(typid: u64) -> Result<u64, SiftError> {
     if typid < 10_000 {
         Ok(typid)
     } else {
-        invoke::u32_u32(getBaseType as *mut sift_abi::PgNode, typid)
+        pg::type_base(typid as u32)
     }
 }
 #[repr(C)]
@@ -730,11 +730,9 @@ pub fn sift_star_dim_peak_extra(d: *const sift_abi::PgNode) -> u64 {
     let pb = fd_get(d, FD_SIFTSTARDIM_PEAK_BYTES);
     pb.saturating_sub(b)
 }
-pub fn sift_strip_relabel_const(mut n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
-    while !n.is_null() && node_tags(n, false).0 == 16 {
-        n = field_pointer(n, FD_RELABELTYPE_ARG);
-    }
-    n
+pub fn sift_strip_relabel_const(n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
+    // SAFETY: `n` is null or a live PG `Expr`.
+    unsafe { ast::strip_relabel(n.cast_mut().cast()).cast() }
 }
 pub fn sift_vec_cell_size(t: u64) -> u64 {
     match t {
