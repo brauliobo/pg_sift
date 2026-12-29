@@ -27,22 +27,6 @@ pub(crate) const fn effective_dirty_rows(
     }
 }
 
-/// Returns true when the planned scan/admit byte budget (`scan_cap`) is reached.
-/// Accounts for both `candidate_bytes` and `admit_bytes` (which includes
-/// `est_rewrite_bytes` for lineage-relinked parts whose `candidate_bytes` is 0).
-#[inline]
-pub const fn plan_budget_cap_reached(candidate_bytes: u64, admit_bytes: u64, scan_cap: u64) -> bool {
-    if scan_cap == 0 || scan_cap == u64::MAX {
-        return false;
-    }
-    let used = if candidate_bytes > admit_bytes {
-        candidate_bytes
-    } else {
-        admit_bytes
-    };
-    used >= scan_cap
-}
-
 /// Disposition of a base part in a snapshot-bound dirty plan (`SiftDerivedPartDisp`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum PartDisp {

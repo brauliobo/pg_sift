@@ -90,7 +90,7 @@ pub(super) unsafe fn check_part_lineage(
     previous: *const SiftDerivedLedger,
     by_granule: bool,
     att_bloom: u64,
-) -> bool {
+) -> Option<u64> {
     unsafe {
         if previous.is_null()
             || (*previous).n == 0
@@ -99,7 +99,7 @@ pub(super) unsafe fn check_part_lineage(
             || (*s).part.ndead != 0
             || (*s).part.col_delta_nblocks != 0
         {
-            return false;
+            return None;
         }
         let base_rel = sift_host_derived_base_rel(base.cast());
         let old = sift_f2c_current_mem_ctx().cast::<u8>();
@@ -175,9 +175,20 @@ pub(super) unsafe fn check_part_lineage(
                 }
             }
         }
+        let payload_bytes = if has {
+            let lv = &lin;
+            let mut bytes = 0u64;
+            for k in 0..lv.hdr.nsources {
+                let src_gen = (*lv.sources.add(k as usize)).src_gen;
+                bytes = bytes.saturating_add(super::dv_diff::ledger_part_bytes(previous, src_gen));
+            }
+            Some(bytes)
+        } else {
+            None
+        };
         MemoryContextSwitchTo(old.cast());
         MemoryContextDelete(tmp.cast());
-        has
+        payload_bytes
     }
 }
 unsafe fn dv_cache_get(

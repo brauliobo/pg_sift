@@ -64,7 +64,7 @@ fn part_admit_bytes(pp: &SiftDerivedPartPlan) -> u64 {
         pp.candidate_bytes
     }
 }
-unsafe fn ledger_part_bytes(ledger: *const SiftDerivedLedger, src_gen: u64) -> u64 {
+pub(super) unsafe fn ledger_part_bytes(ledger: *const SiftDerivedLedger, src_gen: u64) -> u64 {
     if ledger.is_null() {
         return 0;
     }
@@ -262,22 +262,25 @@ unsafe fn plan_one_part(
             sift_pg_base::guard::free_opt(dirty_bits);
             return;
         }
-        if sift_host_derived_ops_has_merge(ops.cast())
-            && old.is_null()
-            && check_part_lineage(
+        if sift_host_derived_ops_has_merge(ops.cast()) && old.is_null() {
+            if let Some(lineage_bytes) = check_part_lineage(
                 base,
                 source,
                 previous,
                 by_granule,
                 if !preagg.is_null() { sm.att_bloom } else { 0 },
-            )
-        {
-            (*pp).has_lineage = true;
-            (*pp).rebuild_reasons |= SIFT_DREBUILD_LINEAGE;
-            (*pp).dirty_granules = 0;
-            (*pp).est_rewrite_bytes = sr.part.nbytes;
-            sift_pg_base::guard::free_opt(dirty_bits);
-            return;
+            ) {
+                (*pp).has_lineage = true;
+                (*pp).rebuild_reasons |= SIFT_DREBUILD_LINEAGE;
+                (*pp).dirty_granules = 0;
+                (*pp).est_rewrite_bytes = if lineage_bytes > 0 {
+                    lineage_bytes
+                } else {
+                    sr.part.nbytes
+                };
+                sift_pg_base::guard::free_opt(dirty_bits);
+                return;
+            }
         }
         if !preagg.is_null()
             && !old.is_null()
@@ -433,11 +436,7 @@ unsafe fn plan_budget_full(
         if budget.exhausted {
             return true;
         }
-        if sift_f2_derived::refresh::plan_budget_cap_reached(
-            (*out).candidate_bytes,
-            (*out).admit_bytes,
-            scan_cap,
-        ) {
+        if scan_cap > 0 && scan_cap < u64::MAX && (*out).candidate_bytes >= scan_cap {
             return true;
         }
         sift_maint_step_active() && sift_host_derived_step_budget_spent()

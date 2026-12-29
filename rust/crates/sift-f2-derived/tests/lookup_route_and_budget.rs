@@ -2,7 +2,6 @@ use sift_f2_derived::lookup::{
     MergeSlotAction, SIFT_LOOKUP_ROUTE_MIN_RECORD_CAP, SIFT_LOOKUP_ROUTE_RDEP_HARD_MAX,
     decide_merge_slot_rdep, lookup_route_rdep_budget, lookup_route_record_cap,
 };
-use sift_f2_derived::refresh::plan_budget_cap_reached;
 use std::time::Instant;
 
 #[test]
@@ -156,29 +155,3 @@ fn merge_slot_rdep_decision_edge_cases_and_benchmark() {
     );
 }
 
-#[test]
-fn plan_budget_cap_accounts_for_admit_bytes_on_lineage_parts() {
-    let scan_cap = 16 * 1024 * 1024u64;
-
-    // Unlimited caps never trigger.
-    assert!(!plan_budget_cap_reached(u64::MAX, u64::MAX, 0));
-    assert!(!plan_budget_cap_reached(u64::MAX, u64::MAX, u64::MAX));
-
-    // Pure lineage parts: candidate_bytes == 0, admit_bytes == est_rewrite_bytes.
-    let lineage_est_rewrite = 20 * 1024 * 1024u64;
-    let old_budget_full = 0u64 >= scan_cap;
-    assert!(!old_budget_full, "baseline ignored admit_bytes on lineage parts");
-    assert!(plan_budget_cap_reached(0, lineage_est_rewrite, scan_cap));
-    assert!(!plan_budget_cap_reached(0, scan_cap - 1, scan_cap));
-
-    // Pure candidate parts: candidate_bytes == admit_bytes.
-    assert!(!plan_budget_cap_reached(scan_cap - 1, scan_cap - 1, scan_cap));
-    assert!(plan_budget_cap_reached(scan_cap, scan_cap, scan_cap));
-
-    // Mixed workload: candidate_bytes below cap, but admit_bytes (candidate + lineage) hits cap.
-    assert!(plan_budget_cap_reached(
-        8 * 1024 * 1024,
-        18 * 1024 * 1024,
-        scan_cap
-    ));
-}
