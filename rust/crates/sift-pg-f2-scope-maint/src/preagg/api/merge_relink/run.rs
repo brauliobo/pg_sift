@@ -1,4 +1,7 @@
-use super::coalesce::{CoalesceCarriedRunsArgs, coalesce_carried_runs};
+use super::coalesce::{
+    CoalesceCarriedRunsArgs, coalesce_carried_runs, copy_lookup_deps_section,
+    stamp_lookup_hdr_from_view, write_relinked_part,
+};
 use super::*;
 use crate::f2::preagg::common::MemoryContextDelete;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
@@ -213,7 +216,6 @@ unsafe fn rewrite_granule_run(
             let mut deps_refs = false;
             if !dlp.is_null() {
                 let mut hdr = *(&raw const (*dlp).hdr).cast::<CDerivedListHdr>();
-                let mut deps_sec = CSecInput::default();
                 let cache = if (*run).route_changed {
                     sift_derived_list_view_cache(
                         (&(*spec).lookup as *const super::super::abi::CListLookupSource).cast(),
@@ -234,15 +236,7 @@ unsafe fn rewrite_granule_run(
                 hdr.flags &= !(2u16 | 1u16);
                 let lv = (*build).lookup_view.cast::<CDerivedListBuildView>();
                 if !lv.is_null() {
-                    let st = (&(*lv).stamps_raw)
-                        .as_ptr()
-                        .cast::<crate::preagg::derived::abi::SiftConnStamp>();
-                    let s0 = *st;
-                    let s1 = *st.add(1);
-                    hdr.entity_stamp_lineage = s0.lineage;
-                    hdr.entity_stamp_xmin = s0.xmin;
-                    hdr.lookup_stamp_lineage = s1.lineage;
-                    hdr.lookup_stamp_xmin = s1.xmin;
+                    stamp_lookup_hdr_from_view(&mut hdr, lv);
                 } else {
                     let mut s0 = crate::preagg::derived::abi::SiftConnStamp {
                         lineage: hdr.entity_stamp_lineage,
@@ -271,42 +265,32 @@ unsafe fn rewrite_granule_run(
                 ) {
                     break 'work;
                 }
-                let mut rdep_buf = [0u8; 64];
-                let rdep_budget = ((8u64 << 20).min((*build).budget / 4)) * 2;
-                sift_rdep_builder_init(
-                    rdep_buf.as_mut_ptr().cast(),
-                    sift_f2c_current_mem_ctx(),
-                    rdep_budget,
-                );
-                dw = sift_deps_writer_begin((*run).span, &hdr, (*build).budget);
-                for k in 0..(*run).span {
-                    sift_deps_writer_copy_slot(SiftDepsWriterCopySlotArgs {
-                        w: dw,
-                        dst_g: k,
-                        src: dlp,
-                        src_g: (*run).slot_off + k,
-                        cache,
-                        spec_sig,
-                        rdep: rdep_buf.as_mut_ptr().cast(),
-                        recompute_routes: (*run).route_changed,
-                    });
-                    if !cache.is_null() {
-                        let scratch = *cache.byte_add(72).cast::<*mut c_void>();
-                        MemoryContextReset(scratch.cast());
-                    }
-                }
-                sift_deps_writer_finish(
-                    dw,
+                dw = copy_lookup_deps_section(
                     (*run).span,
-                    rdep_buf.as_mut_ptr().cast(),
-                    &mut deps_sec,
+                    &hdr,
+                    (*build).budget,
+                    &mut sec,
+                    &mut pin.nsections,
                     &mut deps_refs,
+                    |dw, rdep| {
+                        for k in 0..(*run).span {
+                            sift_deps_writer_copy_slot(SiftDepsWriterCopySlotArgs {
+                                w: dw,
+                                dst_g: k,
+                                src: dlp,
+                                src_g: (*run).slot_off + k,
+                                cache,
+                                spec_sig,
+                                rdep,
+                                recompute_routes: (*run).route_changed,
+                            });
+                            if !cache.is_null() {
+                                let scratch = *cache.byte_add(72).cast::<*mut c_void>();
+                                MemoryContextReset(scratch.cast());
+                            }
+                        }
+                    },
                 );
-                sift_rdep_builder_free(rdep_buf.as_mut_ptr().cast());
-                if !deps_sec.data.is_null() || deps_sec.fill.is_some() {
-                    sec[pin.nsections as usize] = deps_sec;
-                    pin.nsections += 1;
-                }
             } else {
                 sec[0] = CSecInput {
                     tag: sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16,
@@ -359,15 +343,7 @@ unsafe fn rewrite_granule_run(
                 };
             out.granule = (*run).out_gran;
             out.payload_slice = 0;
-            let pgen = sift_manifest_new_gen(index, 1);
-            pin.part_gen = pgen;
-            out.link.derived_gen = pgen;
-            (*(&raw mut pin._pad3).cast::<bool>()) = true;
-            out.part = sift_part_write(index, &pin);
-            if !dw.is_null() {
-                sift_lookup_deps_note_written(index, sift_deps_writer_has_rdep(dw));
-            }
-            sift_uncommitted_guard_track_part(guard, &out.part, SIFT_DERIVED_PART_ID);
+            write_relinked_part(index, guard, &mut pin, &mut out, dw);
             *out_rec = out;
             ok = true;
         }

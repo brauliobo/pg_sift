@@ -115,23 +115,33 @@ pub unsafe fn sift_f2a_probe_member_at(
     Ok(())
 }
 #[inline]
+unsafe fn probe_dispatch_at<F: Copy, P: Copy, R>(
+    pr: &SiftScopePairProbeC,
+    getter: impl FnOnce(&SiftScopePairProbeC) -> Option<F>,
+    try_fast: unsafe fn(F, *mut u8, P) -> Option<R>,
+    call_slow: impl FnOnce(F, *mut u8, P) -> R,
+    pos: P,
+    out: *mut R,
+) -> Result<(), sift_host::SiftError> {
+    if let Some(f) = getter(pr) {
+        let v = if let Some(v) = unsafe { try_fast(f, pr.arg, pos) } {
+            v
+        } else {
+            unsafe { sift_pg_base::pg::pg_try_call(|| call_slow(f, pr.arg, pos)) }?
+        };
+        unsafe { *out = v };
+    }
+    Ok(())
+}
+#[inline]
 pub unsafe fn sift_f2a_probe_ordinal_at(
     probe: *const c_void,
     pos: u64,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
+    use super::super::probe_trampolines::try_call_infallible_ordinal_at as fast;
     let pr = unsafe { &*probe.cast::<SiftScopePairProbeC>() };
-    if let Some(f) = pr.ordinal_at {
-        let v = if let Some(v) = unsafe {
-            super::super::probe_trampolines::try_call_infallible_ordinal_at(f, pr.arg, pos)
-        } {
-            v
-        } else {
-            unsafe { sift_pg_base::pg::pg_try_call(|| f(pr.arg, pos)) }?
-        };
-        unsafe { *out = v };
-    }
-    Ok(())
+    unsafe { probe_dispatch_at(pr, |p| p.ordinal_at, fast, |f, a, p| f(a, p), pos, out) }
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_key_at(
@@ -139,18 +149,9 @@ pub unsafe fn sift_f2a_probe_key_at(
     pos: u32,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
+    use super::super::probe_trampolines::try_call_infallible_key_at as fast;
     let pr = unsafe { &*probe.cast::<SiftScopePairProbeC>() };
-    if let Some(f) = pr.key_at {
-        let v = if let Some(v) = unsafe {
-            super::super::probe_trampolines::try_call_infallible_key_at(f, pr.arg, pos)
-        } {
-            v
-        } else {
-            unsafe { sift_pg_base::pg::pg_try_call(|| f(pr.arg, pos)) }?
-        };
-        unsafe { *out = v };
-    }
-    Ok(())
+    unsafe { probe_dispatch_at(pr, |p| p.key_at, fast, |f, a, p| f(a, p), pos, out) }
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_lower_bound(

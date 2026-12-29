@@ -97,3 +97,77 @@ pub const fn crc32c_extend(crc: u32, data: &[u8]) -> u32 {
 pub const fn crc32c(data: &[u8]) -> u32 {
     !crc32c_update(!0u32, data)
 }
+
+/// Fast non-cryptographic word-folding hasher (`FxHash`).
+#[derive(Clone, Debug, Default)]
+pub struct FxHasher {
+    hash: u64,
+}
+
+impl FxHasher {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+
+    #[inline]
+    fn add(&mut self, word: u64) {
+        self.hash = (self.hash.rotate_left(5) ^ word).wrapping_mul(Self::K);
+    }
+}
+
+impl core::hash::Hasher for FxHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.hash
+    }
+
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        while bytes.len() >= 8 {
+            let w = u64::from_ne_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ]);
+            self.add(w);
+            bytes = &bytes[8..];
+        }
+        if bytes.len() >= 4 {
+            let w = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            self.add(u64::from(w));
+            bytes = &bytes[4..];
+        }
+        if bytes.len() >= 2 {
+            let w = u16::from_ne_bytes([bytes[0], bytes[1]]);
+            self.add(u64::from(w));
+            bytes = &bytes[2..];
+        }
+        if let Some(&b) = bytes.first() {
+            self.add(u64::from(b));
+        }
+    }
+
+    #[inline]
+    fn write_u16(&mut self, i: u16) {
+        self.add(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.add(u64::from(i));
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.add(i);
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.add(i as u64);
+    }
+
+    #[inline]
+    fn write_i64(&mut self, i: i64) {
+        self.add(i as u64);
+    }
+}
+
+/// [`core::hash::BuildHasherDefault`] specialization for [`FxHasher`].
+pub type FxBuildHasher = core::hash::BuildHasherDefault<FxHasher>;

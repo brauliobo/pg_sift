@@ -54,63 +54,48 @@ struct CDerivedListPartPrefix {
     dict: [CPartDict; 2],
     preagg: *mut CPreaggPart,
 }
-#[derive(Default)]
-struct DcodeFxHasher {
-    hash: u64,
-}
-
-impl DcodeFxHasher {
-    const K: u64 = 0x517c_c1b7_2722_0a95;
-
-    #[inline]
-    fn add(&mut self, word: u64) {
-        self.hash = (self.hash.rotate_left(5) ^ word).wrapping_mul(Self::K);
-    }
-}
-
-impl core::hash::Hasher for DcodeFxHasher {
-    #[inline]
-    fn finish(&self) -> u64 {
-        self.hash
-    }
-
-    #[inline]
-    fn write(&mut self, mut bytes: &[u8]) {
-        while bytes.len() >= 8 {
-            let w = u64::from_ne_bytes([
-                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-            ]);
-            self.add(w);
-            bytes = &bytes[8..];
-        }
-        if bytes.len() >= 4 {
-            let w = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-            self.add(u64::from(w));
-            bytes = &bytes[4..];
-        }
-        if bytes.len() >= 2 {
-            let w = u16::from_ne_bytes([bytes[0], bytes[1]]);
-            self.add(u64::from(w));
-            bytes = &bytes[2..];
-        }
-        if let Some(&b) = bytes.first() {
-            self.add(u64::from(b));
-        }
-    }
-
-    #[inline]
-    fn write_usize(&mut self, i: usize) {
-        self.add(i as u64);
-    }
-}
-
 #[inline]
 fn fx_hash_slice(bytes: &[u8]) -> usize {
     use core::hash::Hasher;
-    let mut h = DcodeFxHasher::default();
+    let mut h = sift_abi::hash::FxHasher::default();
     h.write_usize(bytes.len());
     h.write(bytes);
     h.finish() as usize
+}
+
+#[inline]
+unsafe fn encode_dcode_loop<'a, F>(
+    n: usize,
+    nulls: Option<&[u8]>,
+    ptrs: &[*const c_char],
+    lens: &[u32],
+    codes: &mut [u32],
+    mut lookup: F,
+) -> bool
+where
+    F: FnMut(&'a [u8], *const c_char, u32) -> Option<u32>,
+{
+    let mut last: Option<(&'a [u8], u32)> = None;
+    for r in 0..n {
+        if nulls.is_some_and(|m| m[r] != 0) {
+            codes[r] = 0;
+            continue;
+        }
+        // SAFETY: `ptrs[r]` points to `lens[r]` valid string bytes owned by `CColIn`.
+        let s = unsafe { opt_slice(ptrs[r].cast::<u8>(), lens[r] as usize) };
+        if let Some((ls, lc)) = last
+            && ls == s
+        {
+            codes[r] = lc;
+            continue;
+        }
+        let Some(code) = lookup(s, ptrs[r], lens[r]) else {
+            return false;
+        };
+        last = Some((s, code));
+        codes[r] = code;
+    }
+    true
 }
 
 pub(crate) unsafe fn sift_rs_hyb_encode_col_dcodes(
@@ -148,71 +133,36 @@ pub(crate) unsafe fn sift_rs_hyb_encode_col_dcodes(
         let (ptrs, lens) = (opt_slice(col.s, n), opt_slice(col.slen, n));
         let d = &*dict;
         let nd = d.n as usize;
-        let mut last: Option<(&[u8], u32)> = None;
-        if nd > 0 && n >= nd && nd <= 65_536 {
-            type DcodeMap<'a> = std::collections::HashMap<
-                &'a [u8],
-                u32,
-                core::hash::BuildHasherDefault<DcodeFxHasher>,
-            >;
+        let ok = if nd > 0 && n >= nd && nd <= 65_536 {
+            type DcodeMap<'a> = std::collections::HashMap<&'a [u8], u32, sift_abi::hash::FxBuildHasher>;
             let (dps, dls) = (opt_slice(d.p, nd), opt_slice(d.len, nd));
             let mut map = DcodeMap::with_capacity_and_hasher(nd, Default::default());
             for i in 0..nd {
                 let s = opt_slice(dps[i].cast::<u8>(), dls[i] as usize);
                 map.insert(s, i as u32);
             }
-            for r in 0..n {
-                if nulls.is_some_and(|m| m[r] != 0) {
-                    codes[r] = 0;
-                    continue;
-                }
-                let s = opt_slice(ptrs[r].cast::<u8>(), lens[r] as usize);
-                if let Some((ls, lc)) = last
-                    && ls == s
-                {
-                    codes[r] = lc;
-                    continue;
-                }
-                let Some(&code) = map.get(s) else {
-                    pg_free(out_buf);
-                    *out_ptr = ptr::null_mut();
-                    return Ok(());
-                };
-                last = Some((s, code));
-                codes[r] = code;
-            }
+            encode_dcode_loop(n, nulls, ptrs, lens, codes, |s, _, _| map.get(s).copied())
         } else {
             let mut dm_cache: [Option<(&[u8], u32)>; 64] = [None; 64];
-            for r in 0..n {
-                if nulls.is_some_and(|m| m[r] != 0) {
-                    codes[r] = 0;
-                    continue;
-                }
-                let s = opt_slice(ptrs[r].cast::<u8>(), lens[r] as usize);
-                if let Some((ls, lc)) = last
-                    && ls == s
-                {
-                    codes[r] = lc;
-                    continue;
-                }
+            encode_dcode_loop(n, nulls, ptrs, lens, codes, |s, p, l| {
                 let slot = fx_hash_slice(s) & 63;
                 if let Some((cs, cc)) = dm_cache[slot]
                     && cs == s
                 {
-                    last = Some((s, cc));
-                    codes[r] = cc;
-                    continue;
+                    return Some(cc);
                 }
-                let code = sift_dict_find(dict.cast(), ptrs[r], lens[r]);
+                let code = sift_dict_find(dict.cast(), p, l);
                 if code == u32::MAX {
-                    pg_free(out_buf);
-                    *out_ptr = ptr::null_mut();
-                    return Ok(());
+                    return None;
                 }
                 dm_cache[slot] = Some((s, code));
-                last = Some((s, code));
-                codes[r] = code;
-            }
+                Some(code)
+            })
+        };
+        if !ok {
+            pg_free(out_buf);
+            *out_ptr = ptr::null_mut();
+            return Ok(());
         }
         *out_ptr = out_buf;
         Ok(())

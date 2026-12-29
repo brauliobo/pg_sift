@@ -43,6 +43,69 @@ impl Drop for SinkGuard {
         }
     }
 }
+unsafe fn read_days_cubes_pair(
+    meta: *const crate::f2::cube::abi::SiftScopeMetaC,
+    key_ord: u32,
+    is_v3_pl: bool,
+    lo: i32,
+    hi: i32,
+    q: &CSiftScopeQueryNeeds,
+    want_excl: bool,
+    slot_stride: usize,
+    day: &mut [SiftScopeCubeAccC],
+    has: &mut [bool],
+    err: &mut SiftErrBuf,
+) -> Result<bool, SiftStatus> {
+    let mut read_one = |excl: bool, off: usize| -> Result<bool, SiftStatus> {
+        let mut ok = false;
+        let res = unsafe {
+            if is_v3_pl {
+                crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_days_cubes_need(
+                    meta,
+                    key_ord,
+                    excl,
+                    lo,
+                    hi,
+                    q.has_need,
+                    q.need,
+                    day[off..].as_mut_ptr(),
+                    has[off..].as_mut_ptr(),
+                    &mut ok,
+                )
+            } else if excl {
+                crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_days_cubes_stored(
+                    meta,
+                    key_ord,
+                    lo,
+                    hi,
+                    day[off..].as_mut_ptr(),
+                    has[off..].as_mut_ptr(),
+                    &mut ok,
+                )
+            } else {
+                crate::f2::cube::object::sift_rs_f2a_scope_key_days_cubes_stored(
+                    meta,
+                    key_ord,
+                    lo,
+                    hi,
+                    day[off..].as_mut_ptr(),
+                    has[off..].as_mut_ptr(),
+                    &mut ok,
+                )
+            }
+        };
+        let st = crate::status_of(err, res);
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        Ok(ok)
+    };
+    let mut ok = read_one(false, 0)?;
+    if ok && want_excl {
+        ok = read_one(true, slot_stride)?;
+    }
+    Ok(ok)
+}
 pub(super) unsafe fn read_days_or_weeks<F>(
     sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
@@ -206,49 +269,21 @@ where
         let mut in_days = 0u64;
         let mut ret_st = SiftStatus::Ok;
         if batched_v3 && ok && !months.is_empty() {
-            let mut k_ok = false;
-            let st = crate::status_of(
+            match read_days_cubes_pair(
+                sv.meta,
+                key_ord,
+                true,
+                d_lo,
+                d_hi,
+                &q,
+                q.unfiltered_excl && m.excl.len > 0,
+                slot_stride,
+                &mut day,
+                &mut has,
                 err,
-                crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_days_cubes_need(
-                    sv.meta,
-                    key_ord,
-                    false,
-                    d_lo,
-                    d_hi,
-                    q.has_need,
-                    q.need,
-                    day.as_mut_ptr(),
-                    has.as_mut_ptr(),
-                    &mut k_ok,
-                ),
-            );
-            if st != SiftStatus::Ok {
-                ret_st = st;
-            } else {
-                ok = k_ok;
-                if ok && q.unfiltered_excl && m.excl.len > 0 {
-                    let mut e_ok = false;
-                    let st = crate::status_of(
-                        err,
-                        crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_days_cubes_need(
-                            sv.meta,
-                            key_ord,
-                            true,
-                            d_lo,
-                            d_hi,
-                            q.has_need,
-                            q.need,
-                            day[slot_stride..].as_mut_ptr(),
-                            has[slot_stride..].as_mut_ptr(),
-                            &mut e_ok,
-                        ),
-                    );
-                    if st != SiftStatus::Ok {
-                        ret_st = st;
-                    } else {
-                        ok = e_ok;
-                    }
-                }
+            ) {
+                Ok(v) => ok = v,
+                Err(st) => ret_st = st,
             }
         }
         'outer: for &mo in &months {
@@ -262,79 +297,24 @@ where
                 break;
             }
             if !batched_v3 && lo <= hi && key_ord != u32::MAX {
-                let mut k_ok = false;
-                let st = if is_v3_pl {
-                    crate::status_of(
-                        err,
-                        crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_days_cubes_need(
-                            sv.meta,
-                            key_ord,
-                            false,
-                            lo,
-                            hi,
-                            q.has_need,
-                            q.need,
-                            day.as_mut_ptr(),
-                            has.as_mut_ptr(),
-                            &mut k_ok,
-                        ),
-                    )
-                } else {
-                    crate::status_of(
-                        err,
-                        crate::f2::cube::object::sift_rs_f2a_scope_key_days_cubes_stored(
-                            sv.meta,
-                            key_ord,
-                            lo,
-                            hi,
-                            day.as_mut_ptr(),
-                            has.as_mut_ptr(),
-                            &mut k_ok,
-                        ),
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    ret_st = st;
-                    break;
-                }
-                ok = k_ok;
-                if ok && q.unfiltered_excl && m.excl.len > 0 {
-                    let mut e_ok = false;
-                    let st = if is_v3_pl {
-                        crate::status_of(
-                            err,
-                            crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_days_cubes_need(
-                                sv.meta,
-                                key_ord,
-                                true,
-                                lo,
-                                hi,
-                                q.has_need,
-                                q.need,
-                                day[slot_stride..].as_mut_ptr(),
-                                has[slot_stride..].as_mut_ptr(),
-                                &mut e_ok,
-                            ),
-                        )
-                    } else {
-                        crate::status_of(
-                            err,
-                            crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_days_cubes_stored(
-                                sv.meta,
-                                key_ord,
-                                lo,
-                                hi,
-                                day[slot_stride..].as_mut_ptr(),
-                                has[slot_stride..].as_mut_ptr(),
-                                &mut e_ok,
-                            ),
-                        )
-                    };
-                    if st != SiftStatus::Ok {
+                match read_days_cubes_pair(
+                    sv.meta,
+                    key_ord,
+                    is_v3_pl,
+                    lo,
+                    hi,
+                    &q,
+                    q.unfiltered_excl && m.excl.len > 0,
+                    slot_stride,
+                    &mut day,
+                    &mut has,
+                    err,
+                ) {
+                    Ok(v) => ok = v,
+                    Err(st) => {
                         ret_st = st;
                         break;
                     }
-                    ok = e_ok;
                 }
             }
             for d in lo..=hi {

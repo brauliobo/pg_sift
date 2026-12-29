@@ -144,45 +144,18 @@ pub unsafe fn sift_scube_distinct(a: *const SiftScopeCubeAccC, d: u32) -> u32 {
     }
     n
 }
-pub(crate) unsafe fn dim_note_row_checked(
+#[inline(always)]
+unsafe fn dim_note_row_with(
     s: *const SiftScopeShapeC,
     d_ptr: *mut SiftScopeDimC,
     dim_idx: u32,
     r: *const SiftScopeRowsC,
     row: u32,
-    map: *const SiftScopeDictMapC,
     valid: *const bool,
     bin_cut: *const [f64; 2],
-) -> Result<(), sift_host::SiftError> {
-    if map.is_null() {
-        unsafe {
-            let (sr, rr, nk) = (&*s, &*r, u32::from((*d_ptr).nk));
-            let ndims = u32::from(sr.ndims);
-            let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
-            let mut j = 0u32;
-            while j < nk {
-                let comp = if dim_idx < ndims {
-                    dim_idx
-                } else {
-                    u32::from(sr.rollup[(dim_idx - ndims) as usize].dim[j as usize])
-                };
-                let col = rr.dim[comp as usize];
-                if col.is_null() {
-                    break;
-                }
-                key[j as usize] = *col.add(row as usize);
-                j += 1;
-            }
-            if j == nk {
-                let rec = sift_sdim_group_for(&*s, d_ptr, key.as_ptr());
-                if !rec.is_null() {
-                    sift_scube_shape_dim_note(&*s, rec, nk, &*r, row, valid, bin_cut);
-                }
-            }
-            return Ok(());
-        }
-    }
-    crate::call_host_ptr(|err| unsafe {
+    mut map_key: impl FnMut(u32, i64) -> Result<i64, SiftStatus>,
+) -> SiftStatus {
+    unsafe {
         let (sr, rr, nk) = (&*s, &*r, u32::from((*d_ptr).nk));
         let ndims = u32::from(sr.ndims);
         let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
@@ -198,7 +171,7 @@ pub(crate) unsafe fn dim_note_row_checked(
                 break;
             }
             let raw = *col.add(row as usize);
-            match dim_key_checked(map, comp, raw, err) {
+            match map_key(comp, raw) {
                 Ok(v) => key[j as usize] = v,
                 Err(st) => return st,
             }
@@ -211,6 +184,28 @@ pub(crate) unsafe fn dim_note_row_checked(
             }
         }
         SiftStatus::Ok
+    }
+}
+pub(crate) unsafe fn dim_note_row_checked(
+    s: *const SiftScopeShapeC,
+    d_ptr: *mut SiftScopeDimC,
+    dim_idx: u32,
+    r: *const SiftScopeRowsC,
+    row: u32,
+    map: *const SiftScopeDictMapC,
+    valid: *const bool,
+    bin_cut: *const [f64; 2],
+) -> Result<(), sift_host::SiftError> {
+    if map.is_null() {
+        let _ = unsafe {
+            dim_note_row_with(s, d_ptr, dim_idx, r, row, valid, bin_cut, |_, raw| Ok(raw))
+        };
+        return Ok(());
+    }
+    crate::call_host_ptr(|err| unsafe {
+        dim_note_row_with(s, d_ptr, dim_idx, r, row, valid, bin_cut, |comp, raw| {
+            dim_key_checked(map, comp, raw, err)
+        })
     })
 }
 pub unsafe fn sift_rs_f2a_scube_add_row(

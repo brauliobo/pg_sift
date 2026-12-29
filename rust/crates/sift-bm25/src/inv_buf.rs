@@ -149,12 +149,11 @@ fn pool_alloc_step(nblocks: &mut u64, pool_next: &mut u64, size: u32) -> u64 {
 }
 
 #[inline]
-fn slice_put_byte(
+fn slice_ensure_room(
     blocks: &mut [Vec<u8>],
     nblocks: &mut u64,
     pool_next: &mut u64,
     t: &mut InvTerm,
-    v: u8,
 ) {
     if t.cur == t.end {
         let lvl = (usize::from(t.level) + 1).min(INV_NLEVELS - 1);
@@ -166,6 +165,17 @@ fn slice_put_byte(
         t.end = a + u64::from(INV_SLICE_SIZE[lvl]) - 8;
         t.level = lvl as u8;
     }
+}
+
+#[inline]
+fn slice_put_byte(
+    blocks: &mut [Vec<u8>],
+    nblocks: &mut u64,
+    pool_next: &mut u64,
+    t: &mut InvTerm,
+    v: u8,
+) {
+    slice_ensure_room(blocks, nblocks, pool_next, t);
     let blk = (t.cur >> INV_POOL_SHIFT) as usize;
     let off = (t.cur as usize) & (INV_POOL_BLOCK - 1);
     blocks[blk][off] = v;
@@ -181,16 +191,7 @@ fn slice_put_bytes(
     mut data: &[u8],
 ) {
     while !data.is_empty() {
-        if t.cur == t.end {
-            let lvl = (usize::from(t.level) + 1).min(INV_NLEVELS - 1);
-            let a = pool_alloc_step(nblocks, pool_next, INV_SLICE_SIZE[lvl]);
-            let end_blk = (t.end >> INV_POOL_SHIFT) as usize;
-            let end_off = (t.end as usize) & (INV_POOL_BLOCK - 1);
-            blocks[end_blk][end_off..end_off + 8].copy_from_slice(&a.to_le_bytes());
-            t.cur = a;
-            t.end = a + u64::from(INV_SLICE_SIZE[lvl]) - 8;
-            t.level = lvl as u8;
-        }
+        slice_ensure_room(blocks, nblocks, pool_next, t);
         let room = (t.end - t.cur) as usize;
         let take = data.len().min(room);
         let blk = (t.cur >> INV_POOL_SHIFT) as usize;

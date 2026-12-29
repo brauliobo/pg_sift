@@ -27,7 +27,7 @@ use sift_f2_cube::em_memo::{EmDayPresenceMemo, EmDayPresenceVal};
 use sift_f2_scope_store::delta_plan::{
     RangeDayBounds, RangePeriodStep, decompose_range_periods, distinct_candidate_months,
 };
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static EM_DAY_MEMO: RefCell<EmDayPresenceMemo> = const { RefCell::new(EmDayPresenceMemo::new()) };
 }
 fn range_fill_dsets(

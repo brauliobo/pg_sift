@@ -473,7 +473,7 @@ pub(super) unsafe fn rank_unit_stg(
                             t.pce = epoch;
                         }
                         r.kids_scratch
-                            .push(crate::posting_api::sift_post_cursor(t.pc.cast()).cast());
+                            .push(crate::posting_api::sift_post_cursor(t.pc.cast()));
                     }
                 }
                 if !orc.is_null() {
@@ -484,7 +484,7 @@ pub(super) unsafe fn rank_unit_stg(
                             t0.pce = epoch;
                         }
                         r.kids_scratch
-                            .push(crate::posting_api::sift_post_cursor(t0.pc.cast()).cast());
+                            .push(crate::posting_api::sift_post_cursor(t0.pc.cast()));
                     }
                     rank_cur_set_or_kids(
                         orc.cast(),

@@ -275,7 +275,7 @@ pub struct Ranker {
     pub leafub: Vec<f32>,
     pub ord: Vec<c_int>,
     pub rest: Vec<f64>,
-    pub kids_scratch: Vec<*mut c_void>,
+    pub kids_scratch: Vec<*mut crate::SiftCur>,
     pub leaf_has: Vec<bool>,
     pub ubp: Vec<Option<[f32; SIFT_BLKS_PER_SB]>>,
     pub k: i64,

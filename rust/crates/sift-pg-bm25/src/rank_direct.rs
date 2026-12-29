@@ -82,10 +82,10 @@ pub(crate) unsafe fn rank_post_clone(
     unsafe { sift_post_clone(pc.cast(), mcxt).cast() }
 }
 #[inline]
-pub(crate) unsafe fn rank_cur_set_or_kids(orc: *mut SiftCur, kids: *const *mut c_void, k: c_int) {
+pub(crate) unsafe fn rank_cur_set_or_kids(orc: *mut SiftCur, kids: *const *mut SiftCur, k: c_int) {
     unsafe {
         let c = orc;
-        ptr::copy_nonoverlapping(kids.cast::<*mut SiftCur>(), (*c).u.op.kid, k as usize);
+        ptr::copy_nonoverlapping(kids, (*c).u.op.kid, k as usize);
         (*c).u.op.k = k;
     }
 }

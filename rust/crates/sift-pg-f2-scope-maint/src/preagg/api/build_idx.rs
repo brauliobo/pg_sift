@@ -43,6 +43,22 @@ pub(crate) unsafe fn sift_dicts_section(
         ))
     }
 }
+#[inline]
+pub(crate) fn push_dicts_section(
+    dict: SiftPartBuf,
+    sections: &mut [CSecInput],
+    nsections: &mut c_int,
+) {
+    if dict.len > 0 {
+        sections[*nsections as usize] = CSecInput {
+            tag: sift_f2_wire::tags::SiftSectionTag::SecDicts as u16,
+            data: dict.data.cast(),
+            len: dict.len,
+            ..CSecInput::default()
+        };
+        *nsections += 1;
+    }
+}
 use super::super::contrib_cd::SiftPreaggCdDigestC;
 use super::super::derived_ledger_api::{
     CDerivedOutput, record_granule_span, record_is_slice, record_range_slice, sift_derived_append,
@@ -267,16 +283,11 @@ pub(super) unsafe fn write_cube(
                 }
             }
             if cp.need_dict_sec {
-                let dict = sift_dicts_section(dicts, ncols, compress_alg, ptr::null());
-                if dict.len > 0 {
-                    sections[pin.nsections as usize] = CSecInput {
-                        tag: sift_f2_wire::tags::SiftSectionTag::SecDicts as u16,
-                        data: dict.data.cast(),
-                        len: dict.len,
-                        ..CSecInput::default()
-                    };
-                    pin.nsections += 1;
-                }
+                push_dicts_section(
+                    sift_dicts_section(dicts, ncols, compress_alg, ptr::null()),
+                    &mut sections,
+                    &mut pin.nsections,
+                );
             }
             if cp.need_dv_sec {
                 let mut dv_sec = CSecInput {

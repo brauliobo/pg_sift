@@ -5,7 +5,7 @@ use crate::f2::cube::evict::sbld_l1_meas_only;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use sift_pg_base::zero::FromZeros;
 
-const IDENTITY_RIDS: [u32; SIFT_GRANULE_ROWS] = {
+pub(crate) const IDENTITY_RIDS: [u32; SIFT_GRANULE_ROWS] = {
     let mut a = [0u32; SIFT_GRANULE_ROWS];
     let mut i = 0;
     while i < SIFT_GRANULE_ROWS {

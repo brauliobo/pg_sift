@@ -1,6 +1,32 @@
 use super::lookup::{decode_part_to_acc, mw_copy_part_verbatim};
 use super::*;
 use sift_pg_base::zero::FromZeros;
+#[inline]
+unsafe fn build_mpost_layout(
+    pid: u64,
+    parts: *const SiftScopePartMapEntryC,
+    part_ids: *const u64,
+    nparts: u32,
+) -> (SiftMpostLayoutC, u32) {
+    unsafe {
+        let mut pl = SiftMpostLayoutC {
+            part_id: 0,
+            gen_hash: 0,
+            ngranules: 0,
+            pad0: 0,
+            spans: ptr::null_mut(),
+            nspans: 0,
+            pad1: 0,
+        };
+        sift_mpost_build_layout(pid, parts, part_ids, nparts, &mut pl);
+        let base = if pl.nspans > 0 {
+            (*pl.spans).global_base
+        } else {
+            0
+        };
+        (pl, base)
+    }
+}
 pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     job: *const c_void,
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
@@ -280,21 +306,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                     exact = false;
                     break;
                 }
-                let mut new_pl = SiftMpostLayoutC {
-                    part_id: 0,
-                    gen_hash: 0,
-                    ngranules: 0,
-                    pad0: 0,
-                    spans: ptr::null_mut(),
-                    nspans: 0,
-                    pad1: 0,
-                };
-                sift_mpost_build_layout(pid, parts, part_ids, nparts, &mut new_pl);
-                let new_base = if new_pl.nspans > 0 {
-                    (*new_pl.spans).global_base
-                } else {
-                    0
-                };
+                let (new_pl, new_base) = build_mpost_layout(pid, parts, part_ids, nparts);
                 pfree(new_pl.spans);
                 if op.ngranules != new_pl.ngranules
                     || op.part_gen_hash != new_pl.gen_hash
@@ -370,21 +382,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             } else {
                 false
             };
-            let mut new_pl = SiftMpostLayoutC {
-                part_id: 0,
-                gen_hash: 0,
-                ngranules: 0,
-                pad0: 0,
-                spans: ptr::null_mut(),
-                nspans: 0,
-                pad1: 0,
-            };
-            sift_mpost_build_layout(pid, parts, part_ids, nparts, &mut new_pl);
-            let new_base = if new_pl.nspans > 0 {
-                (*new_pl.spans).global_base
-            } else {
-                0
-            };
+            let (new_pl, new_base) = build_mpost_layout(pid, parts, part_ids, nparts);
             let verbatim_src = if in_old
                 && op.ngranules == new_pl.ngranules
                 && op.part_gen_hash == new_pl.gen_hash

@@ -70,39 +70,14 @@ impl FoldScratch {
     }
 }
 
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static FOLD_SCRATCH: RefCell<FoldScratch> = const { RefCell::new(FoldScratch::new()) };
-}
-
-#[inline]
-fn mark_c_cube_needs(
-    cd: &SiftPreaggCubeDesc,
-    sketches: &[SiftPreaggSketchSpec],
-    ncols: usize,
-    need_dict_entries: &mut [bool],
-    need_str_vals: &mut [bool],
-) {
-    if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-        let leaf = usize::from(cd.enum_leaf);
-        if leaf < ncols {
-            need_dict_entries[leaf] = true;
-        }
-    }
-    for sp in sketches {
-        if sp.kind == SIFT_PSK_HLL_BYTES {
-            let leaf = usize::from(sp.leaf);
-            if leaf < ncols {
-                need_dict_entries[leaf] = true;
-                need_str_vals[leaf] = true;
-            }
-        }
-    }
 }
 
 #[inline]
 fn mark_cube_needs(
     cd: &SiftPreaggCubeDesc,
-    sketches: &[PreaggSketchSpec],
+    sketches: impl IntoIterator<Item = (u16, usize)>,
     ncols: usize,
     need_dict_entries: &mut [bool],
     need_str_vals: &mut [bool],
@@ -113,13 +88,10 @@ fn mark_cube_needs(
             need_dict_entries[leaf] = true;
         }
     }
-    for sp in sketches {
-        if sp.kind == SIFT_PSK_HLL_BYTES {
-            let leaf = usize::from(sp.leaf);
-            if leaf < ncols {
-                need_dict_entries[leaf] = true;
-                need_str_vals[leaf] = true;
-            }
+    for (kind, leaf) in sketches {
+        if kind == SIFT_PSK_HLL_BYTES && leaf < ncols {
+            need_dict_entries[leaf] = true;
+            need_str_vals[leaf] = true;
         }
     }
 }
@@ -339,9 +311,11 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
             for k in 0..plan_ncubes {
                 let cd_k = &plan.cube[k];
                 let nsk = usize::from(cd_k.nsketches);
-                mark_c_cube_needs(
+                mark_cube_needs(
                     cd_k,
-                    &plan.sketches[k][..nsk],
+                    plan.sketches[k][..nsk]
+                        .iter()
+                        .map(|sp| (sp.kind, usize::from(sp.leaf))),
                     nc,
                     &mut need_dict_entries,
                     &mut need_str_vals,
@@ -446,7 +420,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
                     let mut need_str_vals = vec![false; nc];
                     mark_cube_needs(
                         &cd_r,
-                        &sk_r,
+                        sk_r.iter().map(|sp| (sp.kind, usize::from(sp.leaf))),
                         nc,
                         &mut need_dict_entries,
                         &mut need_str_vals,
@@ -605,7 +579,7 @@ unsafe fn with_stream_inputs<R>(
     for acc in &st.cubes {
         mark_cube_needs(
             &acc.cd,
-            &acc.sketches,
+            acc.sketches.iter().map(|sp| (sp.kind, usize::from(sp.leaf))),
             nc,
             &mut need_dict_entries,
             &mut need_str_vals,

@@ -101,6 +101,26 @@ unsafe fn classify_key_read(
         Ok(KeyDispatch::Stored(Some(r)))
     }
 }
+#[inline]
+unsafe fn dispatch_key_read<O>(
+    mr: &SiftScopeMetaC,
+    key_ord: u32,
+    prefetched_root: Option<&SiftScopeL2RootC>,
+    ok_out: O,
+    err: &mut SiftErrBuf,
+    on_overlay: impl FnOnce(*const SiftScopeMetaC, u32, O) -> Result<(), sift_host::SiftError>,
+    on_part_local: impl FnOnce(&SiftScopeL2RootC, O) -> Result<(), sift_host::SiftError>,
+    on_stored: impl FnOnce(Option<SiftScopeL2RootC>, O, &mut SiftErrBuf) -> SiftStatus,
+) -> SiftStatus {
+    match unsafe { classify_key_read(mr, key_ord, prefetched_root, err) } {
+        Ok(KeyDispatch::Overlay(dord)) => {
+            crate::status_of(err, on_overlay(mr.delta_overlay, dord, ok_out))
+        }
+        Ok(KeyDispatch::PartLocal(r)) => crate::status_of(err, on_part_local(&r, ok_out)),
+        Ok(KeyDispatch::Stored(r_opt)) => on_stored(r_opt, ok_out, err),
+        Err(st) => st,
+    }
+}
 unsafe fn footer_count_off(
     sec: &SiftScopeSectionC,
     rec_sz: u64,
@@ -417,70 +437,63 @@ pub(crate) unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
         let mr = &*m;
-        match classify_key_read(mr, key_ord, prefetched_root.as_ref(), &mut *err) {
-            Ok(KeyDispatch::Overlay(dord)) => {
-                return crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
-                        mr.delta_overlay,
-                        dord,
-                        lo_day,
-                        hi_day,
-                        need,
-                        out,
-                        ok_out,
-                    ),
-                );
-            }
-            Ok(KeyDispatch::PartLocal(r)) => {
-                return crate::status_of(
-                    err,
-                    crate::f2::cube::native_v3_read::sift_rs_f2a_v3_dayrange_cube_with_root(
-                        m,
-                        &r,
-                        false,
-                        lo_day,
-                        hi_day,
-                        crate::f2::cube::extrema::mm_or(need.meas_mask, need.map_mask),
-                        out,
-                        ok_out,
-                    ),
-                );
-            }
-            Ok(KeyDispatch::Stored(_)) => {}
-            Err(st) => return st,
-        }
-        if lo_day > hi_day {
-            *ok_out = false;
-            return SiftStatus::Ok;
-        }
-        let (cnt, off) = match footer_nonempty_or_false::<SiftScopeDayBlockEntryC>(
-            &mr.dayblocks,
+        dispatch_key_read(
+            mr,
+            key_ord,
+            prefetched_root.as_ref(),
             ok_out,
             &mut *err,
-        ) {
-            Ok(Some(v)) => v,
-            Ok(None) => return SiftStatus::Ok,
-            Err(st) => return st,
-        };
-        let (mut any, mut ok) = (false, false);
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scope_dayblocks_range_read(
-                &mr.dayblocks,
-                off,
-                cnt,
-                key_ord,
-                lo_day,
-                hi_day,
-                out,
-                &mut any,
-                false,
-                &mut ok
-            )
-        ));
-        *ok_out = ok && any;
-        SiftStatus::Ok
+            |ov, dord, ok_out| {
+                sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
+                    ov, dord, lo_day, hi_day, need, out, ok_out,
+                )
+            },
+            |r, ok_out| {
+                crate::f2::cube::native_v3_read::sift_rs_f2a_v3_dayrange_cube_with_root(
+                    m,
+                    r,
+                    false,
+                    lo_day,
+                    hi_day,
+                    crate::f2::cube::extrema::mm_or(need.meas_mask, need.map_mask),
+                    out,
+                    ok_out,
+                )
+            },
+            |_, ok_out, err| {
+                if lo_day > hi_day {
+                    *ok_out = false;
+                    return SiftStatus::Ok;
+                }
+                let (cnt, off) = match footer_nonempty_or_false::<SiftScopeDayBlockEntryC>(
+                    &mr.dayblocks,
+                    ok_out,
+                    err,
+                ) {
+                    Ok(Some(v)) => v,
+                    Ok(None) => return SiftStatus::Ok,
+                    Err(st) => return st,
+                };
+                let (mut any, mut ok) = (false, false);
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_dayblocks_range_read(
+                        &mr.dayblocks,
+                        off,
+                        cnt,
+                        key_ord,
+                        lo_day,
+                        hi_day,
+                        out,
+                        &mut any,
+                        false,
+                        &mut ok
+                    )
+                ));
+                *ok_out = ok && any;
+                SiftStatus::Ok
+            },
+        )
     })
 }
 pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
@@ -536,66 +549,57 @@ pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         let mr = &*m;
-        match classify_key_read(mr, key_ord, None, err) {
-            Ok(KeyDispatch::Overlay(dord)) => {
-                return crate::status_of(
+        dispatch_key_read(
+            mr,
+            key_ord,
+            None,
+            ok_out,
+            err,
+            |ov, dord, ok_out| {
+                sift_rs_f2a_scope_key_days_cubes_stored(ov, dord, lo_day, hi_day, day, has, ok_out)
+            },
+            |r, ok_out| {
+                crate::f2::cube::native_v3_read::sift_rs_f2a_v3_days_cubes_with_root(
+                    m, r, false, lo_day, hi_day, day, has, ok_out,
+                )
+            },
+            |_, ok_out, err| {
+                if lo_day > hi_day || mr.dayblocks.len == 0 {
+                    *ok_out = true;
+                    return SiftStatus::Ok;
+                }
+                let (cnt, off) = match footer_count_off(
+                    &mr.dayblocks,
+                    size_of::<SiftScopeDayBlockEntryC>() as u64,
                     err,
-                    sift_rs_f2a_scope_key_days_cubes_stored(
-                        mr.delta_overlay,
-                        dord,
+                ) {
+                    Ok(Some(v)) => v,
+                    Ok(None) => {
+                        *ok_out = false;
+                        return SiftStatus::Ok;
+                    }
+                    Err(st) => return st,
+                };
+                if cnt == 0 {
+                    *ok_out = true;
+                    return SiftStatus::Ok;
+                }
+                crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_dayblocks_range_read(
+                        &mr.dayblocks,
+                        off,
+                        cnt,
+                        key_ord,
                         lo_day,
                         hi_day,
                         day,
                         has,
+                        true,
                         ok_out,
                     ),
-                );
-            }
-            Ok(KeyDispatch::PartLocal(r)) => {
-                return crate::status_of(
-                    err,
-                    crate::f2::cube::native_v3_read::sift_rs_f2a_v3_days_cubes_with_root(
-                        m, &r, false, lo_day, hi_day, day, has, ok_out,
-                    ),
-                );
-            }
-            Ok(KeyDispatch::Stored(_)) => {}
-            Err(st) => return st,
-        }
-        if lo_day > hi_day || mr.dayblocks.len == 0 {
-            *ok_out = true;
-            return SiftStatus::Ok;
-        }
-        let (cnt, off) = match footer_count_off(
-            &mr.dayblocks,
-            size_of::<SiftScopeDayBlockEntryC>() as u64,
-            err,
-        ) {
-            Ok(Some(v)) => v,
-            Ok(None) => {
-                *ok_out = false;
-                return SiftStatus::Ok;
-            }
-            Err(st) => return st,
-        };
-        if cnt == 0 {
-            *ok_out = true;
-            return SiftStatus::Ok;
-        }
-        crate::status_of(
-            err,
-            sift_rs_f2a_scope_dayblocks_range_read(
-                &mr.dayblocks,
-                off,
-                cnt,
-                key_ord,
-                lo_day,
-                hi_day,
-                day,
-                has,
-                true,
-                ok_out,
-            ),
+                )
+            },
         )
     })
 }
