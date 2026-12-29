@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_like_find_scalar(
             FindPreflight::Search(n) => n,
         };
         let m = n.len as usize;
-        let h = slice::from_raw_parts(hay, hlen);
+        let h = sift_pg_base::guard::opt_slice(hay, hlen);
         if !n.fold && m == 1 {
             return h
                 .iter()

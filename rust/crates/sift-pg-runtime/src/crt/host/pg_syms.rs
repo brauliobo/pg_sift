@@ -341,18 +341,22 @@ pub(crate) unsafe fn sift_page_init_data(page: *mut u8, ptype: u16, gen_id: u64)
     unsafe {
         let b = page.cast::<u8>();
         core::ptr::write_bytes(b, 0, 8192);
-        *b.add(12).cast::<u16>() = 24;
-        *b.add(14).cast::<u16>() = 8176;
-        *b.add(16).cast::<u16>() = 8176;
-        *b.add(18).cast::<u16>() = 8192 | 4;
-        *b.add(8176).cast::<u16>() = ptype;
-        *b.add(8184).cast::<u64>() = gen_id;
+        b.add(12).cast::<u16>().write_unaligned(24);
+        b.add(14).cast::<u16>().write_unaligned(8176);
+        b.add(16).cast::<u16>().write_unaligned(8176);
+        b.add(18).cast::<u16>().write_unaligned(8192 | 4);
+        b.add(8176).cast::<u16>().write_unaligned(ptype);
+        b.add(8184).cast::<u64>().write_unaligned(gen_id);
     }
 }
 /// Rust mirror of `SiftPageSetUsed(page, n)` (`src/core/sift.h`).
 #[inline]
 pub(crate) unsafe fn sift_page_set_used(page: *mut u8, used: u16) {
-    unsafe { *page.byte_add(12).cast::<u16>() = 24u16.wrapping_add(used) };
+    unsafe {
+        page.byte_add(12)
+            .cast::<u16>()
+            .write_unaligned(24u16.wrapping_add(used))
+    };
 }
 pub(crate) use crate::col::am::tramps::sift_col_is_scope_journal;
 pub use crate::col::am::tramps_b::sift_col_is_index;

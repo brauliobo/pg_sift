@@ -215,8 +215,8 @@ unsafe fn key_equal(nkey: *const u8, key: *const u8, ks: usize) -> bool {
                     i += 8;
                 }
                 if i < ks {
-                    core::slice::from_raw_parts(nkey.add(i), ks - i)
-                        == core::slice::from_raw_parts(key.add(i), ks - i)
+                    sift_pg_base::guard::opt_slice(nkey.add(i), ks - i)
+                        == sift_pg_base::guard::opt_slice(key.add(i), ks - i)
                 } else {
                     true
                 }

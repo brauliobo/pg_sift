@@ -11,7 +11,7 @@ use crate::seg_abi::{
 use crate::segment::seg_nfields_rs;
 use crate::status::status_ok;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 const TAIL_STAT_DIRECT: c_int = 0;
 const TAIL_STAT_UNIONED: c_int = 1;
@@ -60,7 +60,7 @@ pub(super) unsafe fn tail_wide_names_rs(
             &raw mut raw_k,
             err,
         ))?;
-        let kslice = slice::from_raw_parts_mut(raw_k.cast::<u8>(), tlen + 4);
+        let kslice = sift_pg_base::guard::opt_slice_mut(raw_k.cast::<u8>(), tlen + 4);
         let len = wide_key_prefix(n, kslice);
         ptr::copy_nonoverlapping(n.text.cast::<u8>(), raw_k.cast::<u8>().add(len), tlen);
         l.wide_keylen = (len + tlen) as i32;

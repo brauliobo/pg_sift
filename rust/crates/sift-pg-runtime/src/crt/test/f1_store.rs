@@ -318,7 +318,7 @@ pub(crate) fn find_segment_rs(
             let nextents =
                 (ptr::read_unaligned(h.add(128).cast::<u32>()) as usize).min(SIFT_MAX_EXTENTS);
             let exts =
-                core::slice::from_raw_parts(h.add(132).cast::<CSiftExtent>(), nextents).to_vec();
+                sift_pg_base::guard::opt_slice(h.add(132).cast::<CSiftExtent>(), nextents).to_vec();
             TestSegRs {
                 generation,
                 header: s.header_blk,

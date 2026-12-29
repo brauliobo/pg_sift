@@ -523,9 +523,9 @@ pub(crate) unsafe fn sift_crt_test_limits(
         };
         q_rt::limit_info((&raw mut info).cast());
         let (rows, defs, eff) = (
-            slice::from_raw_parts(info.rows, info.count),
-            slice::from_raw_parts(info.defs, info.count),
-            slice::from_raw_parts(info.eff, info.count),
+            sift_pg_base::guard::opt_slice(info.rows, info.count),
+            sift_pg_base::guard::opt_slice(info.defs, info.count),
+            sift_pg_base::guard::opt_slice(info.eff, info.count),
         );
         for i in 0..info.count {
             let mut d0 = 0u64;

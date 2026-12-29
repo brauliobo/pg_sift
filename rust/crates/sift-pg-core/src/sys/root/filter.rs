@@ -137,9 +137,13 @@ pub unsafe extern "C" fn sift_rs_filter_add_tbm_page(
         let Some(fs) = open_sb(filt, block_sb(blockno)) else {
             return;
         };
-        fs.pages[page / 64] |= bit;
+        if let Some(pw) = fs.pages.get_mut(page / 64) {
+            *pw |= bit;
+        }
         if lossy {
-            fs.lossy[page / 64] |= bit;
+            if let Some(lw) = fs.lossy.get_mut(page / 64) {
+                *lw |= bit;
+            }
             filt.lossy_pages += 1;
             return;
         }

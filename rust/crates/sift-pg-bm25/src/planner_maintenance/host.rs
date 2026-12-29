@@ -378,16 +378,24 @@ pub(crate) fn list_set_nth_int(list: *mut c_void, pos: usize, value: i32) {
 }
 pub(crate) fn make_set(data: *mut c_void, count: i64) -> Result<*mut PgNode, SiftError> {
     unsafe extern "C" {
-        fn bm25_make_bytea(p: *const u8, n: usize) -> *mut u8;
+        fn bm25_make_bytea_try(
+            p: *const u8,
+            n: usize,
+            out: *mut u64,
+            err: *mut SiftErrBuf,
+        ) -> SiftStatus;
     }
-    // SAFETY: `data` points to `count` `i64` elements when `count > 0`; PG calls run inside `pg_try_call`.
+    let datum = if count != 0 {
+        let len = (count as usize) * core::mem::size_of::<i64>();
+        sift_pg_base::guard::host_out(0u64, |out, err| unsafe {
+            bm25_make_bytea_try(data.cast(), len, out, err)
+        })?
+    } else {
+        0
+    };
+    // SAFETY: `datum` is a valid bytea datum when `count != 0`; `makeConst` runs inside `pg_try_call`.
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let datum = if count != 0 {
-                bm25_make_bytea(data.cast(), (count as usize) * core::mem::size_of::<i64>()) as u64
-            } else {
-                0
-            };
             sift_pg_base::pg::server::makeConst(
                 sift_abi::pg::BYTEAOID,
                 -1,

@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_kern_topk_push(t: *mut SiftTopK, s: f32, key: u64)
         let tk = &mut *t;
         let k = tk.k.max(0) as usize;
         let mut n = tk.n.max(0) as usize;
-        let slice = slice::from_raw_parts_mut(tk.hit, k.min(n + 1));
+        let slice = sift_pg_base::guard::opt_slice_mut(tk.hit, k.min(n + 1));
         topk_push_by(slice, &mut n, k, SiftHit { key, score: s }, hit_better);
         tk.n = n as i64;
     }

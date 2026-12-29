@@ -116,7 +116,7 @@ pub unsafe fn sift_merge_exclude(qr: &mut SiftMergeQueue, i: c_int) {
         let pos = (qr.first + i) as usize;
         let n_old = qr.n as usize;
         qr.n -= 1;
-        let order = slice::from_raw_parts_mut(qr.order, n_old);
+        let order = sift_pg_base::guard::opt_slice_mut(qr.order, n_old);
         order.copy_within((pos + 1)..n_old, pos);
         update_reducible(qr);
     }

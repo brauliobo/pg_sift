@@ -589,7 +589,8 @@ pub unsafe extern "C" fn sift_test_par_count_rows(
         let (p, bs, k, a1) = (&mut *arg.cast::<ParParticipantC>(), &*bs, &**kv, *av.add(1));
         p.batches += 1;
         for r in 0..usize::from(bs.n_raw) {
-            if !bs.all_active && ((bs.mask[r >> 6] >> (r & 63)) & 1) == 0 {
+            if !bs.all_active && ((bs.mask.get(r >> 6).copied().unwrap_or(0) >> (r & 63)) & 1) == 0
+            {
                 continue;
             }
             let slot = if !k.all_valid && ((*k.valid.add(r >> 6) >> (r & 63)) & 1) == 0 {
@@ -597,11 +598,15 @@ pub unsafe extern "C" fn sift_test_par_count_rows(
             } else {
                 *k.data.cast::<i64>().add(r) as usize
             };
-            p.n[slot] += 1;
+            if let Some(cnt) = p.n.get_mut(slot) {
+                *cnt += 1;
+            }
             if !a1.is_null() {
                 let v1 = &*a1;
                 if v1.all_valid || ((*v1.valid.add(r >> 6) >> (r & 63)) & 1) != 0 {
-                    p.sum[slot] += *v1.data.cast::<i64>().add(r);
+                    if let Some(sum) = p.sum.get_mut(slot) {
+                        *sum += *v1.data.cast::<i64>().add(r);
+                    }
                 }
             }
         }

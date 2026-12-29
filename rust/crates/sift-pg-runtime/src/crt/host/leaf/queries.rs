@@ -28,7 +28,7 @@ use crate::shm::tid::{CShmTidLease, CTidDynShardView, CTidIdxView, CTidTableView
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
-use core::{mem, ptr, slice};
+use core::{mem, ptr};
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::pg::externs;
 #[inline]
@@ -141,8 +141,8 @@ unsafe extern "C" fn lease_table_init(ptr: *mut c_void, _arg: *mut c_void) {
         let bytes = l.lease_tbl_sz + nslots.saturating_sub(SIFT_LEASE_SLOTS) * l.lease_slot_sz;
         ptr::write_bytes(base, 0, bytes);
         let tranche = sift_pg_tranche_new(c"sift_shm_lease".as_ptr());
-        *base.cast::<c_int>() = tranche;
-        *base.add(4).cast::<u32>() = nslots as u32;
+        base.cast::<c_int>().write_unaligned(tranche);
+        base.add(4).cast::<u32>().write_unaligned(nslots as u32);
         LWLockInitialize(base.add(8).cast(), tranche);
         for i in 0..SIFT_LEASE_CLAIM_SHARDS {
             LWLockInitialize(
@@ -174,9 +174,9 @@ unsafe fn init_dhash_ctrl(ctrl: *mut u8, tranche: c_int, key_sz: u32, val_sz: u3
         ptr::write_bytes(ctrl.cast::<u8>(), 0, l.dhash_ctrl_sz);
         let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_dhash_fields(ctrl.cast_const().cast(), o.as_mut_ptr().cast());
-        *ctrl.cast::<c_int>() = tranche;
-        *ctrl.byte_add(4).cast::<u32>() = key_sz;
-        *ctrl.byte_add(8).cast::<u32>() = val_sz;
+        ctrl.cast::<c_int>().write_unaligned(tranche);
+        ctrl.byte_add(4).cast::<u32>().write_unaligned(key_sz);
+        ctrl.byte_add(8).cast::<u32>().write_unaligned(val_sz);
         LWLockInitialize(o[1].cast(), tranche);
         for s in 0..SIFT_DHASH_SHARDS {
             let sh = ctrl
@@ -462,7 +462,10 @@ pub(crate) unsafe fn shm_dhash_ctrl_init(p0: *const u8, p1: *const u8, i0: i64) 
 }
 pub(crate) unsafe fn shm_dhash_attach(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
-        let pair = slice::from_raw_parts(p1.cast::<*mut u8>(), 2);
+        let pair = sift_pg_base::guard::opt_slice(p1.cast::<*mut u8>(), 2);
+        if pair.len() < 2 {
+            return 0;
+        }
         let ctrl = pair[0];
         let ctx_name = if pair[1].is_null() {
             c"sift_dhash".as_ptr()
@@ -603,7 +606,10 @@ pub(crate) unsafe fn shm_ret_shard(p0: *const u8, p1: *const u8, i0: i64) -> u64
             .cast_mut()
             .cast::<u8>()
             .add((i0 as usize) * l.retired_shard_sz);
-        let ptrs = slice::from_raw_parts_mut(p1.cast_mut().cast::<*mut u8>(), 2);
+        let ptrs = sift_pg_base::guard::opt_slice_mut(p1.cast_mut().cast::<*mut u8>(), 2);
+        if ptrs.len() < 2 {
+            return 0;
+        }
         ptrs[0] = sh.cast();
         ptrs[1] = sh.add(l.lwlock_sz).cast();
         0

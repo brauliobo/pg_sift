@@ -470,7 +470,7 @@ pub unsafe fn dml_tuple_update_try(
                         let bulk_rows = if peek.is_null() {
                             0
                         } else {
-                            *peek.byte_add(576).cast::<u32>()
+                            peek.byte_add(576).cast::<u32>().read_unaligned()
                         };
                         if sift_tbl_rowlock_is_escalated(rel) && bulk_rows == 0 {
                             let mut _ts2 = ptr::null_mut();

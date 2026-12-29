@@ -317,7 +317,9 @@ mod x86 {
                     as u32;
                 i += 64;
             }
-            slice::from_raw_parts_mut(counts, 4).copy_from_slice(&c);
+            if !counts.is_null() {
+                sift_pg_base::guard::write_slice(counts, &c);
+            }
         }
     }
     #[inline(never)]
@@ -467,7 +469,9 @@ mod neon {
                 c[usize::from(*state.add(i as usize) & 3)] += 1;
                 i += 1;
             }
-            slice::from_raw_parts_mut(counts, 4).copy_from_slice(&c);
+            if !counts.is_null() {
+                sift_pg_base::guard::write_slice(counts, &c);
+            }
         }
     }
     #[inline(never)]

@@ -257,7 +257,7 @@ pub unsafe fn sift_rs_cddir_xlog_append(
         let has_tail = (rec_ref.flags & SIFT_XL_CDDIR_HAS_TAIL) != 0;
         let pid = if has_tail {
             let tpg = sift_f2_pg_buf_page(tbuf);
-            *tpg.add(8180).cast::<u32>()
+            tpg.add(8180).cast::<u32>().read_unaligned()
         } else {
             0
         };

@@ -231,7 +231,7 @@ unsafe fn check_record(
         let ckpt = sift_post_pos_ckpt_ok(pr, rank);
         let rec = sift_post_pos_next(pr, &mut reclen);
         let end = rec.add(reclen as usize);
-        let tbytes = core::slice::from_raw_parts(term.cast::<u8>(), len.max(0) as usize);
+        let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
         let tstr = core::str::from_utf8(tbytes).unwrap_or("");
         if sift_pos_skip(rec, end, &mut cnt, &mut last) != end {
             walk_corrupt_fmt(
@@ -267,7 +267,7 @@ unsafe extern "C" fn walk_term_cb(
         let seg = (*w).seg;
         let old = pg_mcxt_switch((*w).tcxt);
         let mut shared: c_int = 0;
-        let tbytes = core::slice::from_raw_parts(term.cast::<u8>(), len.max(0) as usize);
+        let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
         let tstr = core::str::from_utf8(tbytes).unwrap_or("");
         if !sift_rs_walk_term_prefix(
             (*w).prev.as_ptr(),

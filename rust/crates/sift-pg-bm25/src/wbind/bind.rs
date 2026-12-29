@@ -121,7 +121,7 @@ fn leaf_has_term(l: &CEvalLeaf, hash: u32, t: &[u8]) -> bool {
     unsafe {
         let n = &*l.node;
         n.textlen as usize == t.len()
-            && slice::from_raw_parts(n.text.cast::<u8>(), n.textlen as usize) == t
+            && sift_pg_base::guard::opt_slice(n.text.cast::<u8>(), n.textlen as usize) == t
     }
 }
 fn wbuf_tab_build(p: &CSiftPlan) -> WbufTab {
@@ -393,7 +393,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                                 check_interrupts(err)?;
                             }
                             let tlen = usize::from(*doc.len.add(j));
-                            let tslice = slice::from_raw_parts(tptr, tlen);
+                            let tslice = sift_pg_base::guard::opt_slice(tptr, tlen);
                             let tf = *doc.tf.add(j);
                             let hval = *doc.hash.add(j);
                             if tab.nexact > 0 {

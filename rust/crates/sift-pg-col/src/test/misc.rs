@@ -485,7 +485,7 @@ fn fmt_col_val(vec: &SiftColVecC, k: usize, out: &mut Vec<u8>) -> Result<(), Sif
             let d = &*vec.dict;
             let off = (*d.off.add(code)) as usize;
             let len = (*d.off.add(code + 1)) as usize - off;
-            let s = core::slice::from_raw_parts(d.bytes.add(off).cast::<u8>(), len);
+            let s = sift_pg_base::guard::opt_slice(d.bytes.add(off).cast::<u8>(), len);
             out.extend_from_slice(s);
         }
         Ok(())

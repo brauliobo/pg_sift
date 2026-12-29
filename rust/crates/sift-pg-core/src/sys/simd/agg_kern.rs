@@ -295,7 +295,7 @@ pub(crate) fn sv_eq(a: &SiftStrView, b: &SiftStrView) -> bool {
     let pa = (a.u as usize as *const u8).wrapping_add(4);
     let pb = (b.u as usize as *const u8).wrapping_add(4);
     let rem = (a.len - 4) as usize;
-    unsafe { slice::from_raw_parts(pa, rem) == slice::from_raw_parts(pb, rem) }
+    unsafe { sift_pg_base::guard::opt_slice(pa, rem) == sift_pg_base::guard::opt_slice(pb, rem) }
 }
 #[inline(always)]
 fn word_at(bytes: &[u8]) -> u64 {
@@ -350,7 +350,7 @@ pub fn agg_hash_core(w0: u64, mut r: &[u8], total: u32) -> u64 {
 pub(crate) fn sv_hash(h: u64, v: &SiftStrView, mix: bool) -> u64 {
     if v.len > 12 {
         let p = v.u as usize as *const u8;
-        let bytes = unsafe { slice::from_raw_parts(p, v.len as usize) };
+        let bytes = unsafe { sift_pg_base::guard::opt_slice(p, v.len as usize) };
         return hash_step(h, agg_hash_bytes(bytes), mix);
     }
     hash_step(hash_step(h, sv_hdr(v), mix), v.u, true)
@@ -503,11 +503,11 @@ pub(crate) unsafe fn call_hash_i64_sel(
             );
             return;
         }
-        let sel_s = slice::from_raw_parts(sel, n as usize);
+        let sel_s = sift_pg_base::guard::opt_slice(sel, n as usize);
         let max_idx = sel_s.iter().copied().map(usize::from).max().unwrap_or(0);
         f(
-            slice::from_raw_parts_mut(h, n as usize),
-            slice::from_raw_parts(v, max_idx + 1),
+            sift_pg_base::guard::opt_slice_mut(h, n as usize),
+            sift_pg_base::guard::opt_slice(v, max_idx + 1),
             Some(sel_s),
             mix,
         );

@@ -345,7 +345,10 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
                     pg::pop_active_snapshot()?;
                 }
                 // SAFETY: `rel` was opened above with `NoLock` (0).
-                sift_pg_base::pg::externs::relation_close(rel, 0);
+                sift_pg_base::pg::externs::relation_close(
+                    rel,
+                    sift_pg_base::pg::LockMode::NO_LOCK.as_raw(),
+                );
             }
             pg::commit_transaction()
         });
@@ -429,7 +432,12 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
                     })
                 }?;
                 // SAFETY: `rel` was opened above with `NoLock` (0).
-                unsafe { sift_pg_base::pg::externs::relation_close(rel, 0) };
+                unsafe {
+                    sift_pg_base::pg::externs::relation_close(
+                        rel,
+                        sift_pg_base::pg::LockMode::NO_LOCK.as_raw(),
+                    )
+                };
             }
         }
         unsafe { pg::commit_transaction() }

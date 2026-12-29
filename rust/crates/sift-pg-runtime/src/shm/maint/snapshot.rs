@@ -171,7 +171,7 @@ impl RowSink<'_> {
     unsafe fn as_mut_slice(&mut self) -> &mut [CMaintRow] {
         match self {
             Self::None => &mut [],
-            Self::Raw { ptr, len } => unsafe { slice::from_raw_parts_mut(*ptr, *len) },
+            Self::Raw { ptr, len } => unsafe { sift_pg_base::guard::opt_slice_mut(*ptr, *len) },
             Self::Vec(v) => v.as_mut_slice(),
         }
     }
@@ -294,7 +294,7 @@ unsafe fn copy_rows(
             }
         }
         if sink.is_collecting() {
-            let recents = slice::from_raw_parts(v.recent, SIFT_MAINT_RECENT);
+            let recents = sift_pg_base::guard::opt_slice(v.recent, SIFT_MAINT_RECENT);
             for r in recents {
                 if r.skip == SIFT_SKIP_STANDBY_STREAM
                     && !sink.push(CMaintRow {

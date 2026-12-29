@@ -112,20 +112,24 @@ struct SiftPageOpaquePrefix {
 }
 #[inline]
 unsafe fn page_used(page: *const u8) -> u16 {
-    let pd_lower = unsafe { *page.add(12).cast::<u16>() };
+    let pd_lower = unsafe { page.add(12).cast::<u16>().read_unaligned() };
     pd_lower.saturating_sub(SIFT_PAGE_HDR_SIZE as u16)
 }
 #[inline]
 unsafe fn stamp_of_page(page: *const u8, blk: u32) -> CPageStamp {
     unsafe {
-        let (lsn_hi, lsn_lo) = (*page.cast::<u32>(), *page.add(4).cast::<u32>());
+        let (lsn_hi, lsn_lo) = (
+            page.cast::<u32>().read_unaligned(),
+            page.add(4).cast::<u32>().read_unaligned(),
+        );
         let lsn = (u64::from(lsn_hi) << 32) | u64::from(lsn_lo);
-        let pd_special = (*page.add(16).cast::<u16>()) as usize;
+        let pd_special = page.add(16).cast::<u16>().read_unaligned() as usize;
         let opaque = &*page.add(pd_special).cast::<SiftPageOpaquePrefix>();
         let used = page_used(page);
-        let crc = *page
+        let crc = page
             .add(SIFT_PAGE_HDR_SIZE + SIFT_PAGE_CRC_OFF)
-            .cast::<u32>();
+            .cast::<u32>()
+            .read_unaligned();
         CPageStamp {
             blk,
             page_gen: opaque.page_gen,

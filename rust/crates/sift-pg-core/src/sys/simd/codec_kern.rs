@@ -83,8 +83,8 @@ pub(crate) const fn sift_col_nwords(n: u32) -> usize {
 pub(crate) unsafe fn zero_pad_bits(bits: *mut u64, n: u32) {
     let used = (n as usize).div_ceil(64);
     let total = sift_col_nwords(n);
-    if used < total {
-        unsafe { slice::from_raw_parts_mut(bits.add(used), total - used).fill(0) };
+    if used < total && !bits.is_null() {
+        unsafe { sift_pg_base::guard::opt_slice_mut(bits.add(used), total - used).fill(0) };
     }
 }
 #[inline(always)]
@@ -286,7 +286,7 @@ pub(crate) unsafe fn call_alprd_f8(
             rb,
             tz,
             k0 as usize,
-            slice::from_raw_parts_mut(out, n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, n as usize),
         )
     }
 }
@@ -475,7 +475,7 @@ pub unsafe extern "C" fn cc_rle_expand32_sc(
         unsafe {
             let v = *vals.add(r);
             let len = *lens.add(r) as usize;
-            slice::from_raw_parts_mut(dst, len).fill(v);
+            sift_pg_base::guard::opt_slice_mut(dst, len).fill(v);
             dst = dst.add(len);
         }
     }
@@ -633,7 +633,7 @@ pub unsafe extern "C" fn cc_bss_decode_f8_sc(
             slice::from_raw_parts(planes, 8 * (nvals as usize)),
             nvals as usize,
             k0 as usize,
-            slice::from_raw_parts_mut(out, n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, n as usize),
         );
     }
 }

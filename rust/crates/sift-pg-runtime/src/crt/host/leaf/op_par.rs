@@ -711,16 +711,12 @@ pub(crate) fn init_end_dispatch() {
         swap_hook!(ExecutorStart_hook, start, entry_start);
         swap_hook!(ExecutorFinish_hook, finish, entry_finish);
         crate::crt::dispatch::sift_syscache_register(
-            crate::table::leaf::dispatch::pg_off::get(
-                crate::table::leaf::dispatch::pg_off::SC_RELOID,
-            ) as i32,
+            sift_pg_base::pg::SysCacheId::reloid().as_raw(),
             Some(plain_rel_inval),
             0,
         );
         crate::crt::dispatch::sift_syscache_register(
-            crate::table::leaf::dispatch::pg_off::get(
-                crate::table::leaf::dispatch::pg_off::SC_INDEXRELID,
-            ) as i32,
+            sift_pg_base::pg::SysCacheId::indexrelid().as_raw(),
             Some(plain_rel_inval),
             0,
         );

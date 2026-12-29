@@ -115,8 +115,14 @@ unsafe extern "C" fn cdi_read_dir_cb(c: *mut c_void, b: u32, dst: *mut c_char) -
             cdi_read_typed_rs(d, SIFT_PT_COL_DELTA_DIR, b, dst, false)
         });
         if !d.head_mask.is_null() {
-            let h_fl = *dst.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
-            let h_cm = *dst.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>();
+            let h_fl = dst
+                .byte_add(SIFT_PAGE_HDR_SIZE + 6)
+                .cast::<u16>()
+                .read_unaligned();
+            let h_cm = dst
+                .byte_add(SIFT_PAGE_HDR_SIZE + 28)
+                .cast::<u32>()
+                .read_unaligned();
             *d.head_mask = if (h_fl & SIFT_CDDIR_CHAIN_MASK) != 0 {
                 h_cm
             } else {

@@ -564,7 +564,7 @@ fn run_morsel_par(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     let sz = SIFT_PAR_SHM_ALIGN + v_off + granules as usize * 4;
     let (pcxt, s) = morsel_open(workers, sz, err)?;
     let sizes_ptr = unsafe { s.byte_add(size_of::<MorselShared>()).cast::<u32>() };
-    let sizes_mut = unsafe { core::slice::from_raw_parts_mut(sizes_ptr, parts as usize) };
+    let sizes_mut = unsafe { sift_pg_base::guard::opt_slice_mut(sizes_ptr, parts as usize) };
     fill_zipf_part_sizes(sizes_mut, granules, seed);
     let total: u32 = sizes_mut.iter().copied().sum();
     unsafe {

@@ -296,8 +296,8 @@ pub unsafe fn gc_g_bytes(gb_p: *const u8) -> usize {
         if !cx.is_null() {
             return sift_f2_gbuf_bytes(gb_p.cast());
         }
-        let data_len = (*g._gdesc_pad.as_ptr().add(32).cast::<u32>()) as usize;
-        let ncols = (*gb_p.byte_add(78).cast::<u16>()) as usize;
+        let data_len = g._gdesc_pad.as_ptr().add(32).cast::<u32>().read_unaligned() as usize;
+        let ncols = gb_p.byte_add(78).cast::<u16>().read_unaligned() as usize;
         let nrows = usize::from(g.nrows);
         let mut n = size_of::<CSiftF2GranuleBuf>()
             + data_len
@@ -409,7 +409,7 @@ pub unsafe fn gc_g_release_hold(e_raw: *mut u8) {
     }
 }
 pub unsafe fn gc_g_refcnt(gb: *const u8) -> i64 {
-    i64::from(unsafe { *gb.byte_add(8).cast::<u32>() })
+    i64::from(unsafe { gb.byte_add(8).cast::<u32>().read_unaligned() })
 }
 pub fn gc_f_init() {
     let cx = init_cache_kind(c"sift cache f2 table frames", &GC_F_KIND.0, true);

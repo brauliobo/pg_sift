@@ -10,7 +10,7 @@ use crate::tail::{
 };
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
@@ -91,22 +91,22 @@ unsafe fn weigh_leaf(
             }
             idx += tail_wbuf_terms_rs(l, all_ptr.add(idx), err)? as usize;
             n_all = idx;
-            let all_slice = slice::from_raw_parts_mut(all_ptr, n_all);
+            let all_slice = sift_pg_base::guard::opt_slice_mut(all_ptr, n_all);
             sift_host::sort::sort_by(&mut all_slice[..], &mut |&a, &b| {
-                let sa = slice::from_raw_parts((*a).term.cast::<u8>(), (*a).len as usize);
-                let sb = slice::from_raw_parts((*b).term.cast::<u8>(), (*b).len as usize);
+                let sa = sift_pg_base::guard::opt_slice((*a).term.cast::<u8>(), (*a).len as usize);
+                let sb = sift_pg_base::guard::opt_slice((*b).term.cast::<u8>(), (*b).len as usize);
                 sa.cmp(sb)
             });
             let mut ldf = Vec::with_capacity(n_all);
             let mut i = 0usize;
             while i < n_all {
-                let si = slice::from_raw_parts(
+                let si = sift_pg_base::guard::opt_slice(
                     (*all_slice[i]).term.cast::<u8>(),
                     (*all_slice[i]).len as usize,
                 );
                 let (mut df, mut j) = (0.0f64, i);
                 while j < n_all {
-                    let sj = slice::from_raw_parts(
+                    let sj = sift_pg_base::guard::opt_slice(
                         (*all_slice[j]).term.cast::<u8>(),
                         (*all_slice[j]).len as usize,
                     );
@@ -154,11 +154,12 @@ unsafe fn weigh_leaf(
         let mut i = 0usize;
         while i < n_all {
             let ti = *all_ptr.add(i);
-            let si = slice::from_raw_parts((*ti).term.cast::<u8>(), (*ti).len as usize);
+            let si = sift_pg_base::guard::opt_slice((*ti).term.cast::<u8>(), (*ti).len as usize);
             let mut j = i;
             while j < n_all {
                 let tj = *all_ptr.add(j);
-                let sj = slice::from_raw_parts((*tj).term.cast::<u8>(), (*tj).len as usize);
+                let sj =
+                    sift_pg_base::guard::opt_slice((*tj).term.cast::<u8>(), (*tj).len as usize);
                 if sj != si {
                     break;
                 }
@@ -223,15 +224,15 @@ pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const SiftDi
 }
 pub unsafe fn leaf_weighed(leaf: &CEvalLeaf, term: &[c_char]) -> *const CLeafTerm {
     unsafe {
-        let uniq = slice::from_raw_parts(leaf.uniq, leaf.nuniq.max(0) as usize);
-        let key = slice::from_raw_parts(term.as_ptr().cast::<u8>(), term.len());
+        let uniq = sift_pg_base::guard::opt_slice(leaf.uniq, leaf.nuniq.max(0) as usize);
+        let key = sift_pg_base::guard::opt_slice(term.as_ptr().cast::<u8>(), term.len());
         let idx = uniq
             .binary_search_by(|&lt| {
-                let s = slice::from_raw_parts((*lt).term.cast::<u8>(), (*lt).len as usize);
+                let s = sift_pg_base::guard::opt_slice((*lt).term.cast::<u8>(), (*lt).len as usize);
                 s.cmp(key)
             })
             .unwrap_or(0);
-        uniq[idx]
+        uniq.get(idx).copied().unwrap_or(ptr::null_mut())
     }
 }
 /* ---- Fallible C-ABI entrypoints ---- */

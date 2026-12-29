@@ -93,7 +93,7 @@ fn build_estimate_key(
             max_expansions: eval_max_expansions(),
         };
         let mut buf = Vec::with_capacity(128);
-        let hbytes = core::slice::from_raw_parts(
+        let hbytes = sift_pg_base::guard::opt_slice(
             (&raw const head).cast::<u8>(),
             size_of::<EstimateKeyHead>(),
         );
@@ -105,7 +105,7 @@ fn build_estimate_key(
             let src = &*srcs.add(i);
             if src.any {
                 let marker: [c_int; 2] = [-1, src.ntexts];
-                let mbytes = core::slice::from_raw_parts(
+                let mbytes = sift_pg_base::guard::opt_slice(
                     marker.as_ptr().cast::<u8>(),
                     size_of::<[c_int; 2]>(),
                 );
@@ -118,15 +118,14 @@ fn build_estimate_key(
                 let mut tptr = ptr::null();
                 let mut tlen: c_int = 0;
                 pos_text_slice(*src.texts.add(j), &mut tptr, &mut tlen);
-                let nbytes =
-                    core::slice::from_raw_parts((&raw const tlen).cast::<u8>(), size_of::<c_int>());
+                let nbytes = tlen.to_ne_bytes();
                 let need = nbytes.len() + (tlen.max(0) as usize);
                 if buf.len() + need > ESTIMATE_MEMO_MAX_KEY {
                     return None;
                 }
-                buf.extend_from_slice(nbytes);
+                buf.extend_from_slice(&nbytes);
                 if tlen > 0 {
-                    buf.extend_from_slice(core::slice::from_raw_parts(
+                    buf.extend_from_slice(sift_pg_base::guard::opt_slice(
                         tptr.cast::<u8>(),
                         tlen as usize,
                     ));

@@ -488,7 +488,7 @@ pub unsafe fn ft_flush_host_pending_try(
         let hp = if s.is_null() {
             0
         } else {
-            *s.byte_add(584).cast::<u64>()
+            s.byte_add(584).cast::<u64>().read_unaligned()
         };
         *any = hp > 0;
         sift_r3_stage_flush_host_pending(rel)

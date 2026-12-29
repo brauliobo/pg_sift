@@ -348,7 +348,7 @@ pub unsafe fn blob_read_extents_try(
                     sift_f2_pg_buf_unlock_release(buf);
                     return Err(e);
                 }
-                let pd_lower = *page.add(12).cast::<u16>();
+                let pd_lower = page.add(12).cast::<u16>().read_unaligned();
                 let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_HDR_SIZE as u16));
                 if used < n {
                     sift_f2_pg_buf_unlock_release(buf);

@@ -224,7 +224,7 @@ fn tsig_lg(d: &SiftCDictC, nblk: usize) -> u32 {
                     if o1 - o0 < 3 {
                         continue;
                     }
-                    let s = core::slice::from_raw_parts(d.bytes.add(o0), o1 - o0);
+                    let s = sift_pg_base::guard::opt_slice(d.bytes.add(o0), o1 - o0);
                     for w in s.windows(3) {
                         let t = usize::from(w[0])
                             | (usize::from(w[1]) << 8)
@@ -649,10 +649,10 @@ pub unsafe extern "C" fn sift_cdict_serialize(
         if form == DICT_STRS {
             let _ = si_append(out, &encoded);
         } else {
-            let off_bytes = core::slice::from_raw_parts(dr.off.cast::<u8>(), (n + 1) * 4);
+            let off_bytes = sift_pg_base::guard::opt_slice(dr.off.cast::<u8>(), (n + 1) * 4);
             let _ = si_append(out, off_bytes);
             if dr.nbytes > 0 && !dr.bytes.is_null() {
-                let b = core::slice::from_raw_parts(dr.bytes, dr.nbytes);
+                let b = sift_pg_base::guard::opt_slice(dr.bytes, dr.nbytes);
                 let _ = si_append(out, b);
             }
         }

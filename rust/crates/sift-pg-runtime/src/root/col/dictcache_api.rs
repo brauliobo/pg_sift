@@ -106,7 +106,9 @@ pub unsafe extern "C" fn sift_cdict_retire(
                 }
                 let idx = (sift_flip7_dc_retire_ring_slot() as usize) % RETIRE_MEMO;
                 st.retire_ring = st.retire_ring.wrapping_add(1);
-                st.retire_memo[idx] = (loc, version);
+                if let Some(slot) = st.retire_memo.get_mut(idx) {
+                    *slot = (loc, version);
+                }
             }
             st.by_rel.contains_key(&loc)
         };

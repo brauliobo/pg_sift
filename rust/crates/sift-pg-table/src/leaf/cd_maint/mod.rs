@@ -370,7 +370,11 @@ pub unsafe fn cd_mc_watch_read_try(
     }
 }
 pub unsafe fn cd_page_chain_pages(pg: *const c_char) -> c_int {
-    c_int::from(unsafe { *pg.byte_add(SIFT_PAGE_HDR_SIZE + 18).cast::<u16>() })
+    c_int::from(unsafe {
+        pg.byte_add(SIFT_PAGE_HDR_SIZE + 18)
+            .cast::<u16>()
+            .read_unaligned()
+    })
 }
 pub unsafe fn cd_pm_info(pm: *const c_void, ng: &mut u32, bytes: &mut usize) {
     let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 14, cp0: pm);

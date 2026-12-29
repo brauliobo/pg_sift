@@ -132,21 +132,23 @@ pub unsafe extern "C" fn sift_maint_test_watch_attempt(
     w_ptr: *mut SiftMaintTestWatch,
     part_id: u64,
 ) {
-    let w = unsafe { &mut *(w_ptr.cast::<CSiftMaintTestWatch>()) };
+    let Some(w) = (unsafe { w_ptr.cast::<CSiftMaintTestWatch>().as_mut() }) else {
+        return;
+    };
     w.attempts += 1;
-    let (np, mut k) = (w.nparts as usize, 0usize);
-    while k < np {
-        if w.part_id[k] == part_id {
-            break;
-        }
-        k += 1;
-    }
-    if k < SIFT_MAINT_TEST_PARTS {
+    let np = (w.nparts as usize).min(SIFT_MAINT_TEST_PARTS);
+    let k = w
+        .part_id
+        .iter()
+        .take(np)
+        .position(|&p| p == part_id)
+        .unwrap_or(np);
+    if let (Some(pid_slot), Some(att_slot)) = (w.part_id.get_mut(k), w.part_attempts.get_mut(k)) {
         if k == np {
-            w.part_id[k] = part_id;
+            *pid_slot = part_id;
             w.nparts += 1;
         }
-        w.part_attempts[k] += 1;
+        *att_slot += 1;
     }
 }
 pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {

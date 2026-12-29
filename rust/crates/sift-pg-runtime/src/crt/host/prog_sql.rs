@@ -6,7 +6,7 @@ use super::pg;
 use crate::crt::host::leaf::op;
 use crate::crt::progress::{CBoundValue, IO_COUNT, IO_TEMP_BLKS_WRITTEN};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 const IO_SHARED_BLKS_READ: usize = 1;
 const IO_SHARED_BLKS_WRITTEN: usize = 3;
@@ -77,7 +77,7 @@ pub(crate) fn phases_slice() -> &'static [CSiftPhase] {
     unsafe {
         let ptr = (pg::sift_crt_pg_phases() as usize as *mut u8).cast::<CSiftPhase>();
         let len = sift_r3_host_prog_phase_count() as usize;
-        slice::from_raw_parts(ptr, len)
+        sift_pg_base::guard::opt_slice(ptr, len)
     }
 }
 #[inline]
@@ -85,7 +85,7 @@ pub(crate) fn resources_slice() -> &'static [CSiftResource] {
     unsafe {
         let ptr = (pg::sift_crt_pg_resources() as usize as *mut u8).cast::<CSiftResource>();
         let len = sift_r3_host_prog_resource_count() as usize;
-        slice::from_raw_parts(ptr, len)
+        sift_pg_base::guard::opt_slice(ptr, len)
     }
 }
 #[inline]
@@ -93,7 +93,7 @@ fn res_labels_slice() -> &'static [CResLabels] {
     unsafe {
         let ptr = (pg::sift_crt_pg_labels() as usize as *mut u8).cast::<CResLabels>();
         let len = sift_r3_host_prog_resource_count() as usize;
-        slice::from_raw_parts(ptr, len)
+        sift_pg_base::guard::opt_slice(ptr, len)
     }
 }
 pub(super) unsafe fn datum_cstr(

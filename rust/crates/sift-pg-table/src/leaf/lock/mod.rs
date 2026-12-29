@@ -146,7 +146,13 @@ const _: () = {
 };
 unsafe extern "C" {
     fn sift_esc_init();
-    fn sift_mx_lowered(s: *const CSiftMxMembers, xid: u32, keep_mode: c_int) -> u32;
+    fn sift_mx_lowered_try(
+        s: *const CSiftMxMembers,
+        xid: u32,
+        keep_mode: c_int,
+        out: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }
 use sift_pg_base::pg::externs::{LWLockInitialize as sift_f2_pg_lw_init, sift_shm_first};
 sift_pg_base::pg_backend_local! {

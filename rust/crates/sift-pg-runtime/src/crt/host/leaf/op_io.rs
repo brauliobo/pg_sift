@@ -17,7 +17,7 @@ use crate::maint::pace_crash;
 use core::ffi::{c_char, c_int, c_void};
 #[cfg(feature = "testing")]
 use core::sync::atomic;
-use core::{mem, ptr, slice};
+use core::{mem, ptr};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[cfg(feature = "testing")]
@@ -325,7 +325,7 @@ pub(crate) unsafe fn wt_log_batch(
 ) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        let blknos = slice::from_raw_parts(a_p1.cast::<u32>(), a_i0 as usize);
+        let blknos = sift_pg_base::guard::opt_slice(a_p1.cast::<u32>(), a_i0.max(0) as usize);
         let pages_base = a_p2.cast::<u8>();
         let n = blknos.len();
         if wt.paced {
@@ -477,14 +477,14 @@ pub(crate) unsafe fn wt_finish_bulk(
                     } else {
                         0xFFFF_FFFF
                     };
-                    *fp.add(24).cast::<u32>() = next_blk;
-                    *fp.add(28).cast::<u32>() = cnt as u32;
+                    fp.add(24).cast::<u32>().write_unaligned(next_blk);
+                    fp.add(28).cast::<u32>().write_unaligned(cnt as u32);
                     for j in 0..cnt {
                         let e = *wt.spare.add(start_idx + j);
                         let dst = fp.add(32 + j * 16);
-                        *dst.cast::<u32>() = e.start;
-                        *dst.add(4).cast::<u32>() = e.nblocks;
-                        *dst.add(8).cast::<u64>() = 0; // freed_xid = Invalid
+                        dst.cast::<u32>().write_unaligned(e.start);
+                        dst.add(4).cast::<u32>().write_unaligned(e.nblocks);
+                        dst.add(8).cast::<u64>().write_unaligned(0); // freed_xid = Invalid
                     }
                     sift_page_set_used(fp.cast(), (8 + cnt * 16) as u16);
                     st_try!(wt_bulk_write_buf(
@@ -714,7 +714,7 @@ pub(crate) unsafe fn sr_read_ranges(
 ) -> SiftStatus {
     unsafe {
         let sr = &*a_p0.cast::<CSiftStreamReader>();
-        let ranges = slice::from_raw_parts(a_p1.cast::<CSrRange>(), a_i0 as usize);
+        let ranges = sift_pg_base::guard::opt_slice(a_p1.cast::<CSrRange>(), a_i0.max(0) as usize);
         let mut reads = 0u64;
         for r in ranges {
             let first = (r.off / SIFT_PAGE_PAYLOAD as u64) as u32;
@@ -742,7 +742,7 @@ pub(crate) unsafe fn sr_multi_wave(
 ) -> SiftStatus {
     unsafe {
         let sr = &*a_p0.cast::<CSiftStreamReader>();
-        let blks = slice::from_raw_parts(a_p1.cast::<u32>(), a_i0 as usize);
+        let blks = sift_pg_base::guard::opt_slice(a_p1.cast::<u32>(), a_i0.max(0) as usize);
         for &blk in blks {
             st_try!(prefetch_block(sr.index, blk, &mut 0, err));
         }

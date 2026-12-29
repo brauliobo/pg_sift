@@ -368,7 +368,7 @@ impl PaggHeaderHeadC {
     #[inline]
     pub unsafe fn lagg_off(&self, idx: usize) -> u64 {
         let base = (self as *const Self).cast::<u8>();
-        unsafe { *base.add(32).cast::<u64>().add(idx) }
+        unsafe { base.add(32 + idx * 8).cast::<u64>().read_unaligned() }
     }
 }
 /// C-ABI mirror of `DictLook` (33528 bytes).

@@ -380,7 +380,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                     &raw mut all_p,
                     err,
                 ))?;
-                let all = core::slice::from_raw_parts_mut(all_p, n.max(0) as usize);
+                let all = sift_pg_base::guard::opt_slice_mut(all_p, n.max(0) as usize);
                 sift_host::sort::sort_by(&mut all[..], &mut |a, b| {
                     if a.score != b.score {
                         if a.score > b.score {

@@ -205,8 +205,12 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
         }
         if (rec.flags & SIFT_XL_CDDIR_PREFIX) != 0 {
             let nh = &*nh_p;
-            *dpage.add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() |= 1;
-            *dpage.add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() = nh.prefix as u32;
+            let fp = dpage.add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
+            fp.write_unaligned(fp.read_unaligned() | 1);
+            dpage
+                .add(SIFT_PAGE_HDR_SIZE + 28)
+                .cast::<u32>()
+                .write_unaligned(nh.prefix as u32);
         }
         if v2 {
             sift_cddir_cov_page_append(

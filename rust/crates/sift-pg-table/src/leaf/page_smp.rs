@@ -275,8 +275,9 @@ pub unsafe fn blob_spill_rows_try(
                                 pg.add(SIFT_PAGE_HDR_SIZE),
                                 nn as usize,
                             );
-                            *pg.byte_add(12).cast::<u16>() =
-                                (SIFT_PAGE_HDR_SIZE + nn as usize) as u16;
+                            pg.byte_add(12)
+                                .cast::<u16>()
+                                .write_unaligned((SIFT_PAGE_HDR_SIZE + nn as usize) as u16);
                             if fr {
                                 sift_bulk_run_write(run.cast(), blk, pg)?;
                             }

@@ -298,10 +298,20 @@ pub(crate) unsafe fn bm25a_index_info(index: *mut HostRel, out: *mut Bm25aIndexI
     unsafe { a.invoke_infallible() };
 }
 pub(crate) unsafe fn bm25a_index_close(index: *mut HostRel, keep_lock: bool) {
-    unsafe { index_close(index, if keep_lock { 0 } else { 1 }) };
+    let lock = if keep_lock {
+        sift_pg_base::pg::LockMode::NO_LOCK.as_raw()
+    } else {
+        sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()
+    };
+    unsafe { index_close(index, lock) };
 }
 pub(crate) unsafe fn bm25a_table_close(rel: *mut HostRel, keep_lock: bool) {
-    unsafe { table_close(rel, if keep_lock { 0 } else { 1 }) };
+    let lock = if keep_lock {
+        sift_pg_base::pg::LockMode::NO_LOCK.as_raw()
+    } else {
+        sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()
+    };
+    unsafe { table_close(rel, lock) };
 }
 pub(crate) unsafe fn bm25a_vis_nblocks_try(
     heap: *mut HostRel,

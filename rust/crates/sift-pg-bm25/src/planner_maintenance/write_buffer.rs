@@ -227,7 +227,7 @@ pub(super) fn quarantined(index: *mut HostRel) -> Result<bool, SiftError> {
 }
 pg_function!(after_seal(index: *mut HostRel, force: bool) -> () => sift_maint_after_seal(index, force));
 pg_function!(open_relation(oid: u64) -> *mut HostRel => try_relation_open(oid as u32, ROW_EXCLUSIVE_LOCK));
-pg_function!(close_relation(index: *mut HostRel) -> () => relation_close(index, 0));
+pg_function!(close_relation(index: *mut HostRel) -> () => relation_close(index, sift_pg_base::pg::LockMode::NO_LOCK.as_raw()));
 pub(super) fn touch() -> Result<(), SiftError> {
     pg_try(|| sift_xact_touch())
 }

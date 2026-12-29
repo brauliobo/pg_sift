@@ -354,15 +354,17 @@ pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *
             STORE_MEMO.with(|c| {
                 let mut s = c.borrow_mut();
                 let idx = s.next;
-                s.slots[idx] = StoreOpsMemo {
-                    relid,
-                    is_table,
-                    inval: env.inval,
-                    cid: env.cid,
-                    qgen: env.qgen,
-                    fmt: env.fmt,
-                    ops,
-                };
+                if let Some(slot) = s.slots.get_mut(idx) {
+                    *slot = StoreOpsMemo {
+                        relid,
+                        is_table,
+                        inval: env.inval,
+                        cid: env.cid,
+                        qgen: env.qgen,
+                        fmt: env.fmt,
+                        ops,
+                    };
+                }
                 s.next = (idx + 1) & 7;
             });
         }

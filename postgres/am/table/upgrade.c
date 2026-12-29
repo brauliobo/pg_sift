@@ -540,6 +540,13 @@ MultiXactId sift_mx_lowered(const SiftMxMembers *s, TransactionId xid, int keep_
 	pfree(m);
 	return out;
 }
+SiftStatus sift_mx_lowered_try(const SiftMxMembers *s, TransactionId xid, int keep_mode, MultiXactId *out, SiftErrBuf *err) {
+	SiftStatus st;
+	SIFT_HOST_TRY(err, st) {
+		*out = sift_mx_lowered(s, xid, keep_mode);
+	} SIFT_HOST_CATCH();
+	return st;
+}
 static dsa_area *ovf_area_try(SiftRowLockTable *t, bool make, bool allow_shortage) {
 	MemoryContext cx = CurrentMemoryContext;
 	ResourceOwner res = CurrentResourceOwner;

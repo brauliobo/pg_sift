@@ -291,9 +291,15 @@ pub unsafe extern "C" fn sift_colw_alts(
         if sh.decide_all {
             return 0;
         }
-        for a in 0..(sh.nalt as usize).min(2) {
-            alt_sl[a] = sh.pred[a].as_ptr();
-            npred_sl[a] = sh.npred[a];
+        let n = (sh.nalt as usize).min(2);
+        for ((dst_a, dst_n), (src_p, &src_n)) in alt_sl
+            .iter_mut()
+            .zip(npred_sl.iter_mut())
+            .zip(sh.pred.iter().zip(sh.npred.iter()))
+            .take(n)
+        {
+            *dst_a = src_p.as_ptr();
+            *dst_n = src_n;
         }
         sh.nalt
     }

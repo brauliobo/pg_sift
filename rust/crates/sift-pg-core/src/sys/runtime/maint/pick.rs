@@ -113,8 +113,8 @@ pub(crate) fn db_dir_find_raw(v: &CMaintShmemView, db: u32) -> i32 {
     let mask = SIFT_MAINT_DB_DIR_HASH - 1;
     let mut p = (fmix32(db) as usize) & mask;
     unsafe {
-        let hash = slice::from_raw_parts(v.db_dir_hash, SIFT_MAINT_DB_DIR_HASH);
-        let dirs = slice::from_raw_parts(v.db_dir, SIFT_MAINT_DB_DIR_CAP);
+        let hash = sift_pg_base::guard::opt_slice(v.db_dir_hash, SIFT_MAINT_DB_DIR_HASH);
+        let dirs = sift_pg_base::guard::opt_slice(v.db_dir, SIFT_MAINT_DB_DIR_CAP);
         for _ in 0..SIFT_MAINT_DB_DIR_HASH {
             let idx = hash[p];
             if idx < 0 || dirs[idx as usize].db == db {
@@ -259,9 +259,9 @@ pub(crate) fn index_claims(
         let nclaimed = (*v.nclaimed as usize).min(MAX_WORKERS);
         let size = (4 * nclaimed).max(1).next_power_of_two().min(CLAIM_SLOTS);
         let mask = size - 1;
-        let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
-        let claimed = slice::from_raw_parts(v.claimed, nclaimed);
-        let live = slice::from_raw_parts(v.live, MAX_WORKERS);
+        let slots = sift_pg_base::guard::opt_slice(v.slot, MAINT_SLOTS);
+        let claimed = sift_pg_base::guard::opt_slice(v.claimed, nclaimed);
+        let live = sift_pg_base::guard::opt_slice(v.live, MAX_WORKERS);
         *derived_avail = v.max_derived_workers;
         if let Some(c_arr) = claims {
             c_arr[..size].fill(0);
@@ -625,7 +625,7 @@ impl PickCtx<'_> {
                 }
             } else {
                 let nq = (*self.v.nqueued as usize).min(MAINT_SLOTS);
-                for &slot_u16 in slice::from_raw_parts(self.v.queued, nq) {
+                for &slot_u16 in sift_pg_base::guard::opt_slice(self.v.queued, nq) {
                     let i = usize::from(slot_u16);
                     if self.eligible(i) {
                         self.consider(i, &mut best, &mut aged);

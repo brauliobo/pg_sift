@@ -47,7 +47,7 @@ sift_pg_base::pg_try_status_fns! {
             for i in 0..(n as usize) { *p.add(i) = (*vals.add(i) as u32) as usize; }
             p
         } else { core::ptr::null_mut() };
-        *out = pg_externs::construct_array_builtin(d, n, 23) as usize;
+        *out = pg_externs::construct_array_builtin(d, n, sift_abi::pg::INT4OID) as usize;
         if !d.is_null() { sift_cpg_pfree(d.cast()); }
     };
     pub sift_cpg_int8_array_datum(vals: *const i64, n: c_int, out: *mut usize) => {
@@ -56,7 +56,7 @@ sift_pg_base::pg_try_status_fns! {
             for i in 0..(n as usize) { *p.add(i) = *vals.add(i) as usize; }
             p
         } else { core::ptr::null_mut() };
-        *out = pg_externs::construct_array_builtin(d, n, 20) as usize;
+        *out = pg_externs::construct_array_builtin(d, n, sift_abi::pg::INT8OID) as usize;
         if !d.is_null() { sift_cpg_pfree(d.cast()); }
     };
     pub sift_cpg_srf_init(fcinfo: *mut HostCallInfo, out: *mut *mut sift_abi::handles::ReturnSetInfo) => { pg_server::InitMaterializedSRF(fcinfo, 0); *out = pg_sys::pg_fcinfo_resultinfo(fcinfo.cast()).cast(); };

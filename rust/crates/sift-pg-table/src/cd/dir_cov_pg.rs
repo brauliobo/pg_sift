@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
             sift_pg_raise_status(ptr::null_mut(), SiftStatus::ErrInvariant, &eb);
         }
         upgrade_dir_mask(page);
-        let slice = core::slice::from_raw_parts(ents, n as usize);
+        let slice = sift_pg_base::guard::opt_slice(ents, n as usize);
         for e in slice {
             h.chain_mask |= cd_chain_mask(e.attnum_bloom);
         }

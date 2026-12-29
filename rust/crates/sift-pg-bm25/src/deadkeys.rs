@@ -201,7 +201,7 @@ pub unsafe fn sift_rs_deadkeys_clear(
             let Some(dead_off) = seg.blocks.get(&block) else {
                 return false;
             };
-            let out = core::slice::from_raw_parts_mut(res, SIFT_BLK_PAGES);
+            let out = sift_pg_base::guard::opt_slice_mut(res, SIFT_BLK_PAGES);
             for pg in 0..SIFT_BLK_PAGES {
                 for w in 0..SIFT_OFFMASK_WORDS {
                     out[pg][w] &= !dead_off[pg][w];

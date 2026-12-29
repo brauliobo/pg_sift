@@ -304,7 +304,7 @@ pub(crate) unsafe fn verify_wbuf_lanes(
                 None,
             );
         }
-        let heads = core::slice::from_raw_parts_mut(a_p2.cast::<u32>(), 8);
+        let heads = sift_pg_base::guard::opt_slice_mut(a_p2.cast::<u32>(), 8);
         for (l, h) in heads.iter_mut().enumerate() {
             *h = page_buf
                 .as_ptr()
@@ -401,13 +401,11 @@ pub(crate) unsafe fn rescan_begin_scan(
         let cat = &*sift_catalog();
         let mut oids = std::vec::Vec::<u32>::new();
         st_try!(scan_pg_class(err, |row_buf| {
-            let oid = *row_buf.as_ptr().cast::<u32>();
-            let relam = *row_buf.as_ptr().add(84).cast::<u32>();
+            let oid = row_buf.as_ptr().cast::<u32>().read_unaligned();
+            let relam = row_buf.as_ptr().add(84).cast::<u32>().read_unaligned();
             let rk = *row_buf
                 .as_ptr()
-                .add(crate::table::leaf::dispatch::pg_off::get(
-                    crate::table::leaf::dispatch::pg_off::CLASS_RELKIND,
-                ));
+                .add(sift_pg_base::sys::pg_layout().class_relkind);
             if (rk == b'i'
                 && (relam == cat.col_am
                     || relam == cat.am

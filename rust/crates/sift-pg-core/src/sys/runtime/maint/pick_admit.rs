@@ -53,7 +53,7 @@ pub unsafe fn sift_rs_maint_has_due_p0(v: &CMaintShmemView, db: u32, now: i64) -
         }
         if ovf {
             let nq = (*view.nqueued as usize).min(MAINT_SLOTS);
-            for &s_u16 in slice::from_raw_parts(view.queued, nq) {
+            for &s_u16 in sift_pg_base::guard::opt_slice(view.queued, nq) {
                 if p0_due(&slots[usize::from(s_u16)]) {
                     return true;
                 }
@@ -107,7 +107,7 @@ pub unsafe fn sift_rs_maint_due_soon_idx(v: &CMaintShmemView, db: u32, horizon: 
             }
         } else {
             let nq = (*view.nqueued as usize).min(MAINT_SLOTS);
-            for &s_u16 in slice::from_raw_parts(view.queued, nq) {
+            for &s_u16 in sift_pg_base::guard::opt_slice(view.queued, nq) {
                 if check(usize::from(s_u16)) {
                     return true;
                 }
@@ -172,7 +172,7 @@ pub unsafe fn sift_rs_maint_next_due_us(
                 cur = slots[cur as usize].db_next;
             }
         } else {
-            for &s_u16 in slice::from_raw_parts(view.delay_heap, ndelay) {
+            for &s_u16 in sift_pg_base::guard::opt_slice(view.delay_heap, ndelay) {
                 consider(usize::from(s_u16));
             }
         }
@@ -236,7 +236,7 @@ pub unsafe fn sift_rs_maint_needs_worker(
             }
         } else {
             let nq = (*view.nqueued as usize).min(MAINT_SLOTS);
-            for &s_u16 in slice::from_raw_parts(view.queued, nq) {
+            for &s_u16 in sift_pg_base::guard::opt_slice(view.queued, nq) {
                 if runnable > workers {
                     break;
                 }
@@ -271,7 +271,7 @@ pub unsafe fn sift_rs_maint_pick_derived_incr(
         let defer_ref = defer.as_ref();
         let nq = (*view.nqueued as usize).min(MAINT_SLOTS);
         let (mut unserved, mut served) = (-1i32, -1i32);
-        for &s_u16 in slice::from_raw_parts(view.queued, nq) {
+        for &s_u16 in sift_pg_base::guard::opt_slice(view.queued, nq) {
             let i = usize::from(s_u16);
             let s = &slots[i];
             if !is_derived_incr(view, s) || !slot_free(view, slots, &claims, mask, i, 0, true, now)

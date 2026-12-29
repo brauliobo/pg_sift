@@ -47,7 +47,8 @@ pub unsafe extern "C" fn sift_bm25_unique_terms(
         };
         let mut at = 0usize;
         {
-            let kslice = core::slice::from_raw_parts(key_ptr.cast::<u8>(), SIFT_UNIQUE_TERM_BYTES);
+            let kslice =
+                sift_pg_base::guard::opt_slice(key_ptr.cast::<u8>(), SIFT_UNIQUE_TERM_BYTES);
             while at < n {
                 let t = &*terms.add(at);
                 if t.hash < khash {
@@ -55,7 +56,8 @@ pub unsafe extern "C" fn sift_bm25_unique_terms(
                     continue;
                 }
                 if t.hash == khash {
-                    let ts = core::slice::from_raw_parts(t.term.cast::<u8>(), usize::from(t.len));
+                    let ts =
+                        sift_pg_base::guard::opt_slice(t.term.cast::<u8>(), usize::from(t.len));
                     let cmp_len = ts.len().min(kslice.len());
                     if ts[..cmp_len] < kslice[..cmp_len] {
                         at += 1;

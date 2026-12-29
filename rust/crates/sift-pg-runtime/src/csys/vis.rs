@@ -251,10 +251,10 @@ fn vm_map_slice<'a>(
                 err,
             ))?;
             v.vmbuf = buf;
-            return Ok(Some(core::slice::from_raw_parts(contents, VM_MAPSIZE)));
+            return Ok(Some(sift_pg_base::guard::opt_slice(contents, VM_MAPSIZE)));
         }
         let contents = sift_vis_host_buf_contents(v.vmbuf);
-        Ok(Some(core::slice::from_raw_parts(contents, VM_MAPSIZE)))
+        Ok(Some(sift_pg_base::guard::opt_slice(contents, VM_MAPSIZE)))
     }
 }
 fn dir_current(v: &mut CSiftVis, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
@@ -276,7 +276,7 @@ pub unsafe fn sift_rs_vis_sb_mask(
     unsafe {
         let (vis, out) = (
             v,
-            core::slice::from_raw_parts_mut(pagemask, SIFT_PAGEMASK_WORDS),
+            sift_pg_base::guard::opt_slice_mut(pagemask, SIFT_PAGEMASK_WORDS),
         );
         if !vis.use_vm {
             out.fill(0);
@@ -368,14 +368,14 @@ pub unsafe fn sift_rs_vis_blocks_allvisible(
 ) -> SiftStatus {
     unsafe {
         let nwords = (n as usize).div_ceil(64);
-        let out = core::slice::from_raw_parts_mut(bits, nwords);
+        let out = sift_pg_base::guard::opt_slice_mut(bits, nwords);
         out.fill(0);
         let vis = &mut *v;
         if !vis.use_vm || n == 0 {
             return SiftStatus::Ok;
         }
         crate::try_status!(sift_vis_host_test_pause(err));
-        let blks = core::slice::from_raw_parts(blocks, n as usize);
+        let blks = sift_pg_base::guard::opt_slice(blocks, n as usize);
         let mut curmap = INVALID_BLOCK_NUMBER;
         let mut map_opt: Option<&[u8]> = None;
         let mut i = 0usize;
@@ -421,7 +421,7 @@ pub unsafe fn sift_rs_vis_filter_mask(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let words = core::slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS);
+        let words = sift_pg_base::guard::opt_slice_mut(offmask, SIFT_OFFMASK_WORDS);
         let mut left: c_int = 0;
         for (wd, slot) in words.iter_mut().enumerate() {
             let mut m = *slot;
@@ -581,7 +581,7 @@ pub unsafe fn sift_rs_vis_filter_page(
     unsafe {
         let (vis, words) = (
             &mut *v,
-            core::slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS),
+            sift_pg_base::guard::opt_slice_mut(offmask, SIFT_OFFMASK_WORDS),
         );
         let mut buf = INVALID_BUFFER;
         if !vis.stream.is_null() {

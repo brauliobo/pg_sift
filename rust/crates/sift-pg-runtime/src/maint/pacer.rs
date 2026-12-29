@@ -479,9 +479,13 @@ fn rel_wal_boost_pct(t: &PacerTelemetry, rel: u32) -> i32 {
 pub extern "C" fn sift_pacer_note_starved(tier: u32, db: u32, now: i64) {
     let t = telemetry();
     let ti = (tier as usize).min(SIFT_TIERS - 1);
-    t.w.starved_at[ti].store(now as u64, Ordering::Relaxed);
-    if let Some((_, w)) = slot_ptrs(t, db, true) {
-        w.starved_at[ti].store(now as u64, Ordering::Relaxed);
+    if let Some(slot) = t.w.starved_at.get(ti) {
+        slot.store(now as u64, Ordering::Relaxed);
+    }
+    if let Some((_, w)) = slot_ptrs(t, db, true)
+        && let Some(slot) = w.starved_at.get(ti)
+    {
+        slot.store(now as u64, Ordering::Relaxed);
     }
 }
 fn clear_starved_slot(w: &PacerWorker, ti: usize, now: i64) {

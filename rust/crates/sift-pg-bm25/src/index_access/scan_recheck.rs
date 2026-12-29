@@ -67,7 +67,8 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut CScanHead, node: *mut sift_ab
             #[cfg(feature = "testing")]
             {
                 let mut tr = [0usize; 32];
-                let bud = sift_mem_budget_bytes(0, 1, 1);
+                let bud =
+                    sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::WORK_MEM.as_raw(), 1, 1);
                 sift_mem_init_sub(
                     tr.as_mut_ptr().cast(),
                     c"bm25_search".as_ptr(),
@@ -82,7 +83,7 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut CScanHead, node: *mut sift_ab
                 let ch = list_nth(cps.cast(), i);
                 ExecEndNode(ch.cast());
             }
-            index_close(idx.cast(), 0);
+            index_close(idx.cast(), sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
             if heap_opened {
                 table_close(heap.cast(), 0);
             }

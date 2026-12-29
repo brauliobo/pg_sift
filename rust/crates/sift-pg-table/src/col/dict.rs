@@ -33,10 +33,10 @@ pub unsafe fn cdict_slice<'a>(d: &SiftCDictC, code: u32) -> &'a [u8] {
     unsafe {
         let start = *d.off.add(idx) as usize;
         let end = *d.off.add(idx + 1) as usize;
-        if end == start {
+        if end == start || d.bytes.is_null() {
             &[]
         } else {
-            core::slice::from_raw_parts(d.bytes.add(start), end - start)
+            sift_pg_base::guard::opt_slice(d.bytes.add(start), end - start)
         }
     }
 }

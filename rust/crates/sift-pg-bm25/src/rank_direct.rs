@@ -63,8 +63,8 @@ pub(crate) unsafe fn rank_post_block_tf(
             pg_post_stats_push();
             sift_post_group_tf(pc.cast(), all);
             pg_post_stats_pop();
-            let eq = core::slice::from_raw_parts(all.add(rank as usize), cnt as usize)
-                == core::slice::from_raw_parts(dst, cnt as usize);
+            let eq = sift_pg_base::guard::opt_slice(all.add(rank as usize), cnt as usize)
+                == sift_pg_base::guard::opt_slice(dst, cnt as usize);
             pg_pfree(raw);
             if !eq {
                 let msg = format!("block tf differs from the group tf at rank {rank} of {cnt}");
@@ -104,7 +104,10 @@ unsafe fn cur_pages_match(c: *mut SiftCur, gid: u32, mask: *const u64) -> bool {
         if sift_cur_peek_gid(c, gid) != gid {
             return false;
         }
-        let m = core::slice::from_raw_parts(mask, 4);
+        let m = sift_pg_base::guard::opt_slice(mask, 4);
+        if m.len() < 4 {
+            return false;
+        }
         if (*c).state == 1 && (*c).g.gid == gid {
             let p = (*c).g.pages;
             return ((p[0] & m[0]) | (p[1] & m[1]) | (p[2] & m[2]) | (p[3] & m[3])) != 0;

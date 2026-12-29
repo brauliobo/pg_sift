@@ -129,11 +129,20 @@ fn log_debug1(msg: &str) {
 unsafe fn page_layout_ok(pg: *const u8) -> bool {
     unsafe {
         let (lower, upper, special) = (
-            *pg.add(pg_layout().page_lower).cast::<u16>(),
-            *pg.add(pg_layout().page_upper).cast::<u16>(),
-            *pg.add(pg_layout().page_special).cast::<u16>(),
+            pg.add(pg_layout().page_lower)
+                .cast::<u16>()
+                .read_unaligned(),
+            pg.add(pg_layout().page_upper)
+                .cast::<u16>()
+                .read_unaligned(),
+            pg.add(pg_layout().page_special)
+                .cast::<u16>()
+                .read_unaligned(),
         );
-        let ptype = *pg.add(usize::from(SIFT_PAGE_SPECIAL)).cast::<u16>();
+        let ptype = pg
+            .add(usize::from(SIFT_PAGE_SPECIAL))
+            .cast::<u16>()
+            .read_unaligned();
         special == SIFT_PAGE_SPECIAL
             && lower >= SIFT_PAGE_DATA_OFFSET as u16
             && lower <= upper
@@ -146,10 +155,10 @@ unsafe fn page_opaque(pg: *const u8) -> (u16, u16, u32, u64) {
     unsafe {
         let op = pg.add(usize::from(SIFT_PAGE_SPECIAL));
         (
-            *op.cast::<u16>(),
-            *op.add(2).cast::<u16>(),
-            *op.add(4).cast::<u32>(),
-            *op.add(8).cast::<u64>(),
+            op.cast::<u16>().read_unaligned(),
+            op.add(2).cast::<u16>().read_unaligned(),
+            op.add(4).cast::<u32>().read_unaligned(),
+            op.add(8).cast::<u64>().read_unaligned(),
         )
     }
 }
@@ -370,16 +379,26 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 }
                 let p = raw.cast::<u8>();
                 let xip = p.add(snap_sz).cast::<u32>();
-                *p.add(pg_layout().snap_type).cast::<c_int>() = pg_layout().snapshot_mvcc;
-                *p.add(pg_layout().snap_xmin).cast::<u32>() = io.b;
-                *p.add(pg_layout().snap_xmax).cast::<u32>() = sift_r3_host_read_next_fxid() as u32;
+                p.add(pg_layout().snap_type)
+                    .cast::<c_int>()
+                    .write_unaligned(pg_layout().snapshot_mvcc);
+                p.add(pg_layout().snap_xmin)
+                    .cast::<u32>()
+                    .write_unaligned(io.b);
+                p.add(pg_layout().snap_xmax)
+                    .cast::<u32>()
+                    .write_unaligned(sift_r3_host_read_next_fxid() as u32);
                 *p.add(pg_layout().snap_xip).cast::<*mut u32>() = xip;
                 if xcnt > 0 {
                     ptr::copy_nonoverlapping(io.cp0.cast::<u32>(), xip, xcnt);
                 }
-                *p.add(pg_layout().snap_xcnt).cast::<u32>() = io.a;
+                p.add(pg_layout().snap_xcnt)
+                    .cast::<u32>()
+                    .write_unaligned(io.a);
                 *p.add(pg_layout().snap_copied).cast::<bool>() = true;
-                *p.add(pg_layout().snap_cid).cast::<u32>() = io.c;
+                p.add(pg_layout().snap_cid)
+                    .cast::<u32>()
+                    .write_unaligned(io.c);
                 io.p2 = raw.cast();
                 pg_call(15, io)
             }
@@ -628,7 +647,10 @@ pub unsafe fn snap_info_raw(
     let p = s.cast::<u8>();
     unsafe {
         if !ty.is_null() {
-            *ty = *p.add(pg_layout().snap_type).cast::<c_int>();
+            *ty = p
+                .add(pg_layout().snap_type)
+                .cast::<c_int>()
+                .read_unaligned();
         }
         for (dst, off) in [
             (xmin, pg_layout().snap_xmin),
@@ -637,7 +659,7 @@ pub unsafe fn snap_info_raw(
             (tok, pg_layout().snap_token),
         ] {
             if !dst.is_null() {
-                *dst = *p.add(off).cast::<u32>();
+                *dst = p.add(off).cast::<u32>().read_unaligned();
             }
         }
     }
@@ -646,9 +668,15 @@ pub unsafe fn snap_info_raw(
 pub unsafe fn snap_set_dirty_raw(s: *mut c_void, xmin: u32, xmax: u32, tok: u32) {
     let p = s.cast::<u8>();
     unsafe {
-        *p.add(pg_layout().snap_xmin).cast::<u32>() = xmin;
-        *p.add(pg_layout().snap_xmax).cast::<u32>() = xmax;
-        *p.add(pg_layout().snap_token).cast::<u32>() = tok;
+        p.add(pg_layout().snap_xmin)
+            .cast::<u32>()
+            .write_unaligned(xmin);
+        p.add(pg_layout().snap_xmax)
+            .cast::<u32>()
+            .write_unaligned(xmax);
+        p.add(pg_layout().snap_token)
+            .cast::<u32>()
+            .write_unaligned(tok);
     }
 }
 #[inline]

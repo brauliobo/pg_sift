@@ -14,7 +14,7 @@ use crate::status::status_ok;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
@@ -208,7 +208,7 @@ unsafe fn stream_next(
             seg_term_stats_rs(&mut *ts.seg, &mut info, err)?;
             ts.term.clear();
             ts.term
-                .extend_from_slice(slice::from_raw_parts(tptr, tlen as usize));
+                .extend_from_slice(sift_pg_base::guard::opt_slice(tptr, tlen as usize));
             ts.info = info;
             ts.ldf = f64::from(info.ldf);
             ts.more = true;
@@ -490,10 +490,10 @@ pub(crate) unsafe fn tail_top_install_rs(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let nt = tt.n.max(0) as usize;
-        let items = slice::from_raw_parts_mut(tt.t, nt);
+        let items = sift_pg_base::guard::opt_slice_mut(tt.t, nt);
         sift_host::sort::sort_by(&mut items[..], &mut |a, b| {
-            let sa = slice::from_raw_parts(a.term.cast::<u8>(), a.len as usize);
-            let sb = slice::from_raw_parts(b.term.cast::<u8>(), b.len as usize);
+            let sa = sift_pg_base::guard::opt_slice(a.term.cast::<u8>(), a.len as usize);
+            let sb = sift_pg_base::guard::opt_slice(b.term.cast::<u8>(), b.len as usize);
             sa.cmp(sb)
         });
         for s in 0..(p.nsegs as usize) {

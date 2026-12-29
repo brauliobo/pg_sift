@@ -4,7 +4,6 @@ use crate::shm::lease::{sift_lease_invalidate, sift_lease_invalidate_db};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use sift_shm::RelFileLocator;
 const MAX_INVALIDATORS: usize = 8;
@@ -132,7 +131,7 @@ fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
 unsafe fn reader_index(slots: *const CStructReader, count: u32, loc: RelFileLocator) -> u32 {
-    let s = unsafe { slice::from_raw_parts(slots, (count as usize).min(STRUCT_READERS)) };
+    let s = unsafe { sift_pg_base::guard::opt_slice(slots, (count as usize).min(STRUCT_READERS)) };
     for (i, r) in s.iter().enumerate() {
         if loc_eq(r.locator, loc) {
             return i as u32;

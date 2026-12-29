@@ -232,7 +232,9 @@ pub unsafe fn lrow_drop_overflow_try(
         }
         let mut cur = 0u32;
         lrow_cur_xid_try(&mut cur)?;
-        let lowered = unsafe { sift_mx_lowered(&members, cur, keep_mode) };
+        let lowered = sift_pg_base::guard::host_out(0u32, |out, eb| unsafe {
+            sift_mx_lowered_try(&members, cur, keep_mode, out, eb)
+        })?;
         if lowered != mx {
             let e2 = unsafe {
                 sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut())

@@ -319,7 +319,7 @@ fn vc_chain_old(
         }
         let data = unsafe { page.add(SIFT_PAGE_HDR_SIZE) };
         let min_x = unsafe { chain_min_xid(data, tp) };
-        let next_b = unsafe { *data.add(12).cast::<u32>() };
+        let next_b = unsafe { data.add(12).cast::<u32>().read_unaligned() };
         unsafe { sift_f2_pg_buf_unlock_release(buf) };
         lo = fx_older(lo, min_x);
         blk = next_b;
@@ -328,13 +328,18 @@ fn vc_chain_old(
 }
 unsafe fn chain_min_xid(data: *const u8, page_type: u16) -> u64 {
     let offset = if page_type == SIFT_PT_L0_SLAB { 24 } else { 16 };
-    unsafe { *data.add(offset).cast::<u64>() }
+    unsafe { data.add(offset).cast::<u64>().read_unaligned() }
 }
 unsafe extern "C" fn vc_dir_old_cb(ctx: *mut c_void, _b: u32, pg: *const c_char) {
     let p = pg.cast::<u8>();
     let pt = sift_f2_wire::page::SiftPageOpaque::decode(unsafe { &*p.cast() }).page_type;
     let data = unsafe { p.add(SIFT_PAGE_HDR_SIZE) };
-    let (flags, lo) = unsafe { (*data.add(4).cast::<u16>(), &mut *ctx.cast::<u64>()) };
+    let (flags, lo) = unsafe {
+        (
+            data.add(4).cast::<u16>().read_unaligned(),
+            &mut *ctx.cast::<u64>(),
+        )
+    };
     if (pt == SIFT_PT_L0_SLAB && (flags & (1 << 1)) == 0) || pt == SIFT_PT_PEND_DEL {
         let min_x = unsafe { chain_min_xid(data, pt) };
         *lo = fx_older(*lo, min_x);
@@ -390,9 +395,9 @@ fn vc_part_old(rel: *mut HostRel, e: &CSiftPartitionEntry, mut lo: u64) -> Resul
                     }
                     let data = page.add(SIFT_PAGE_HDR_SIZE);
                     let (magic, flags, xid_min) = (
-                        *data.cast::<u32>(),
-                        *data.add(6).cast::<u16>(),
-                        *data.add(16).cast::<u64>(),
+                        data.cast::<u32>().read_unaligned(),
+                        data.add(6).cast::<u16>().read_unaligned(),
+                        data.add(16).cast::<u64>().read_unaligned(),
                     );
                     sift_f2_pg_buf_unlock_release(buf);
                     if magic == SIFT_DV_MAGIC && (flags & SIFT_DV_FLAG_ALL_SETTLED) == 0 {

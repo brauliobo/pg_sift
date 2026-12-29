@@ -312,15 +312,17 @@ pub(crate) unsafe fn argext_serial(
         ));
         let end_p = s2_ret as usize as *mut u8;
         let body_len = (end_p as usize) - (body as usize);
-        *body.cast::<u32>() = m.cmp_type;
-        *body.add(4).cast::<u32>() = m.val_type;
-        *body.add(8).cast::<u32>() = m.collation;
-        *body.add(12).cast::<i16>() = m.cmp_len;
-        *body.add(14).cast::<i16>() = m.val_len;
+        body.cast::<u32>().write_unaligned(m.cmp_type);
+        body.add(4).cast::<u32>().write_unaligned(m.val_type);
+        body.add(8).cast::<u32>().write_unaligned(m.collation);
+        body.add(12).cast::<i16>().write_unaligned(m.cmp_len);
+        body.add(14).cast::<i16>().write_unaligned(m.val_len);
         *body.add(16) = u8::from(m.cmp_byval);
         *body.add(17) = u8::from(m.val_byval);
         *body.add(18) = u8::from(s.val_null);
-        *out_buf.cast::<u32>() = ((4 + body_len) as u32) << 2;
+        out_buf
+            .cast::<u32>()
+            .write_unaligned(((4 + body_len) as u32) << 2);
         *out_ret = (out_buf.cast::<c_void>()) as usize as u64;
         SiftStatus::Ok
     }
@@ -336,9 +338,9 @@ pub(crate) unsafe fn argext_deserial(
         st_try!(pg::sift_crt_pg_arg_bytea(fc.cast(), &mut body_ret, err));
         let body = body_ret as usize as *const u8;
         let (cmp_type, val_type, coll) = (
-            *body.cast::<u32>(),
-            *body.add(4).cast::<u32>(),
-            *body.add(8).cast::<u32>(),
+            body.cast::<u32>().read_unaligned(),
+            body.add(4).cast::<u32>().read_unaligned(),
+            body.add(8).cast::<u32>().read_unaligned(),
         );
         let mut ca_ret: u64 = 0; // AggCheckCallContext
         st_try!(pg::sift_crt_pg_arg_init(fc.cast(), &mut ca_ret, err));

@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
             let mut removed = 0i64;
             for &st in sift_pg_base::guard::opt_slice(stats, nindexes.max(0) as usize) {
                 if !st.is_null() {
-                    let rem = *st.byte_add(16).cast::<f64>();
+                    let rem = st.byte_add(16).cast::<f64>().read_unaligned();
                     removed += rem as i64;
                 }
             }

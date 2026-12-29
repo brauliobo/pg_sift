@@ -203,8 +203,7 @@ pub extern "C" fn sift_syscache_register(cacheid: i32, fn_ptr: CSyscacheCb, arg:
     let need_pg_reg = DISPATCH.with(|c| {
         let mut s = c.borrow_mut();
         let mut have_cacheid = false;
-        for i in 0..s.nsyscache_listeners {
-            let l = s.syscache_listeners[i];
+        for l in s.syscache_listeners.iter().take(s.nsyscache_listeners) {
             if l.cacheid == cacheid {
                 have_cacheid = true;
                 if let Some(cur) = l.cb
@@ -216,10 +215,10 @@ pub extern "C" fn sift_syscache_register(cacheid: i32, fn_ptr: CSyscacheCb, arg:
             }
         }
         let idx = s.nsyscache_listeners;
-        if idx >= SIFT_SYSCACHE_LISTENERS {
+        let Some(slot) = s.syscache_listeners.get_mut(idx) else {
             return None;
-        }
-        s.syscache_listeners[idx] = SyscacheListener {
+        };
+        *slot = SyscacheListener {
             cacheid,
             cb: Some(target),
             arg,

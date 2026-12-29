@@ -1,7 +1,7 @@
 use super::{
     SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_GRP_BYTES, SIFT_MAX_W, active_kernels, ld32,
 };
-use crate::guard::opt_slice;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -76,7 +76,10 @@ pub extern "C" fn sift_chunk_bound(npages: u32) -> usize {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_count(chunk: *const u8) -> u32 {
-    chunk_count(unsafe { slice::from_raw_parts(chunk, 4) })
+    if chunk.is_null() {
+        return 0;
+    }
+    chunk_count(unsafe { opt_slice(chunk, 4) })
 }
 pub fn sift_chunk_width(chunk: &[u8]) -> u32 {
     chunk_width(chunk) as u32
@@ -164,8 +167,8 @@ pub unsafe fn sift_rs_chunk_grp(
         }
         let es = if w <= 32 { 2usize } else { 4usize };
         let (entries, dst_buf) = (
-            slice::from_raw_parts(chunk.add(4), (n as usize) * es),
-            slice::from_raw_parts_mut(buf, SIFT_GRP_BYTES),
+            opt_slice(chunk.add(4), (n as usize) * es),
+            opt_slice_mut(buf, SIFT_GRP_BYTES),
         );
         let mut pages = [0u64; 4];
         if let Err(msg) = chunk_decode_array_into(entries, n, w as usize, &mut pages, dst_buf) {
@@ -185,9 +188,12 @@ pub unsafe fn sift_rs_chunk_grp(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_pagemask(chunk: *const u8, pm: *mut u64) {
     unsafe {
-        let data = slice::from_raw_parts(chunk, checked_chunk_bytes(chunk));
+        if chunk.is_null() || pm.is_null() {
+            return;
+        }
+        let data = opt_slice(chunk, checked_chunk_bytes(chunk));
         let out = chunk_pagemask(data);
-        slice::from_raw_parts_mut(pm, 4).copy_from_slice(&out);
+        sift_pg_base::guard::write_slice(pm, &out);
     }
 }
 #[unsafe(no_mangle)]
@@ -197,18 +203,23 @@ pub unsafe extern "C" fn sift_chunk_offsets(
     om: *mut u64,
 ) -> u32 {
     unsafe {
+        if chunk.is_null() || sel.is_null() || om.is_null() {
+            return 0;
+        }
         let (data, sel_arr) = (
-            slice::from_raw_parts(chunk, checked_chunk_bytes(chunk)),
+            opt_slice(chunk, checked_chunk_bytes(chunk)),
             [*sel, *sel.add(1), *sel.add(2), *sel.add(3)],
         );
         let pm = chunk_pagemask(data);
-        let max_np: usize = (0..4)
-            .map(|j| (pm[j] & sel_arr[j]).count_ones() as usize)
+        let max_np: usize = pm
+            .iter()
+            .zip(sel_arr.iter())
+            .map(|(&p, &s)| (p & s).count_ones() as usize)
             .sum();
         if max_np == 0 {
             return 0;
         }
-        let om_slice = slice::from_raw_parts_mut(om, max_np * SIFT_OFFMASK_WORDS);
+        let om_slice = opt_slice_mut(om, max_np * SIFT_OFFMASK_WORDS);
         chunk_offsets(data, &sel_arr, om_slice) as u32
     }
 }

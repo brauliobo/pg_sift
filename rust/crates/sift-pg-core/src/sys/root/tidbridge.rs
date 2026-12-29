@@ -353,7 +353,7 @@ fn page_add(br: &mut SiftTidBridge, sb_idx: u32, page: usize, rec: u32, off: u16
                 let p = &*br.pages.add(rec as usize);
                 (p.n as usize, p.payload_off as usize)
             };
-            let a = core::slice::from_raw_parts_mut(
+            let a = sift_pg_base::guard::opt_slice_mut(
                 br.array_pool.add(payload_off),
                 SIFT_TIDP_ARRAY_MAX,
             );

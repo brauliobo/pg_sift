@@ -247,8 +247,8 @@ pub unsafe fn cd_test_classify_bytes(
         for j in 0..npages {
             let (mut seq, mut left) = (0u32, 0u32);
             let pg = page_fn(page_ctx, j, &mut seq, &mut left);
-            let used =
-                usize::from(*pg.byte_add(12).cast::<u16>()).saturating_sub(SIFT_PAGE_HDR_SIZE);
+            let used = usize::from(pg.byte_add(12).cast::<u16>().read_unaligned())
+                .saturating_sub(SIFT_PAGE_HDR_SIZE);
             let first = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 64);
             let end = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + used);
             let mut recs: CSiftColDeltaRecs = zeroed();
@@ -311,7 +311,11 @@ pub unsafe fn cd_cddir_cov_append_prep(
     ep: u32,
 ) {
     let p = page.cast::<u8>();
-    let h_tot = unsafe { *p.add(SIFT_PAGE_HDR_SIZE + 20).cast::<u32>() };
+    let h_tot = unsafe {
+        p.add(SIFT_PAGE_HDR_SIZE + 20)
+            .cast::<u32>()
+            .read_unaligned()
+    };
     if !unsafe { sift_cddir_page_is_v2(page) }
         || h_tot != ep
         || n <= 0
@@ -424,8 +428,11 @@ pub unsafe fn cd_cov_format_page_gen(
             let mut xlog = [0u8; 96];
             let p = crate::leaf::cd_disk::xlog_start_new_dir_page(rel, blk, &mut xlog)?;
             sift_cddir_cov_page_init(p, gen_id, pid, next, pb);
-            *p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() |= 1;
-            *p.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() = pfx;
+            let fp = p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
+            fp.write_unaligned(fp.read_unaligned() | 1);
+            p.byte_add(SIFT_PAGE_HDR_SIZE + 28)
+                .cast::<u32>()
+                .write_unaligned(pfx);
             sift_cddir_cov_page_append(
                 p,
                 sift_pg_base::guard::opt_slice(f, nf.max(0) as usize),

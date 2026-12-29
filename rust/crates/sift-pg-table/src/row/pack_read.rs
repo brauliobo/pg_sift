@@ -188,7 +188,7 @@ fn row_bytes_slice(b: &SiftRowPackBlkC, row: u32) -> Result<&[u8], SiftStatus> {
     let base = core::ptr::from_ref(b).cast::<u8>();
     let cols_sz = usize::from(b.ncols) * core::mem::size_of::<SiftRowPackColC>();
     let bytes = unsafe {
-        core::slice::from_raw_parts(
+        sift_pg_base::guard::opt_slice(
             base.add(core::mem::size_of::<SiftRowPackBlkC>() + cols_sz),
             b.len as usize,
         )
@@ -279,8 +279,8 @@ pub unsafe fn sift_rs_row_pack_row(
         let mut strs = fixed + fixed_bytes;
         let rr = &mut *rp;
         let (cols_slice, off_slice) = (
-            core::slice::from_raw_parts(rr.cols, ncols),
-            core::slice::from_raw_parts_mut(rr.off, ncols),
+            sift_pg_base::guard::opt_slice(rr.cols, ncols),
+            sift_pg_base::guard::opt_slice_mut(rr.off, ncols),
         );
         for (c, pc) in cols_slice.iter().enumerate() {
             if (rb[8 + c / 8] & (1u8 << (c % 8))) != 0 {

@@ -177,9 +177,10 @@ impl<'a> StringSearch<'a> {
         m: u32,
         fold: bool,
     ) -> Self {
-        let offsets = unsafe { slice::from_raw_parts(off, n as usize + 1) };
+        let offsets = unsafe { opt_slice(off, n as usize + 1) };
+        let byte_len = offsets.get(n as usize).copied().unwrap_or(0) as usize;
         Self {
-            bytes: unsafe { opt_slice(bytes.cast(), offsets[n as usize] as usize) },
+            bytes: unsafe { opt_slice(bytes.cast(), byte_len) },
             offsets,
             needle: unsafe { opt_slice(needle.cast(), m as usize) },
             fold,

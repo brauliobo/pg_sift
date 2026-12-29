@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_live2_bounds_checksum(
         #[cfg(feature = "sb-shift-3")]
         {
             let nbytes = n * core::mem::size_of::<SiftLive2BoundEntryC>();
-            let bytes = slice::from_raw_parts(entries.cast::<u8>(), nbytes);
+            let bytes = sift_pg_base::guard::opt_slice(entries.cast::<u8>(), nbytes);
             fnv1a_32(bytes)
         }
     }

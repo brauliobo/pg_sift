@@ -309,8 +309,9 @@ pub unsafe fn sift_cgord_group_bounds(
             if next == (n as usize) {
                 break;
             }
-            let kb = core::slice::from_raw_parts(anch.add(pk_off + next * 8), 8);
-            base = i64::from_le_bytes([kb[0], kb[1], kb[2], kb[3], kb[4], kb[5], kb[6], kb[7]]);
+            base = i64::from_le(core::ptr::read_unaligned(
+                anch.add(pk_off + next * 8).cast::<i64>(),
+            ));
             qa = km[p];
             *key.add(p) = base;
             *exact.add(p / 64) |= 1u64 << (p % 64);

@@ -171,7 +171,10 @@ pub(super) fn cddir_newest_data_rs(
 ) -> Result<u32, SiftError> {
     unsafe {
         let (buf, page) = dir_buf_read(rel, dh, pid, BUFFER_LOCK_SHARE)?;
-        let nent = *page.add(SIFT_PAGE_HDR_SIZE + 16).cast::<u32>();
+        let nent = page
+            .add(SIFT_PAGE_HDR_SIZE + 16)
+            .cast::<u32>()
+            .read_unaligned();
         let ent_base = page
             .add(SIFT_PAGE_HDR_SIZE + 48)
             .cast::<CSiftColDeltaDirEntry>();
@@ -203,8 +206,14 @@ pub(super) fn append_in_place_rs(
                 pid,
                 "column delta chain",
             )?;
-            let h_flags = *page.add(SIFT_PAGE_HDR_SIZE + 4).cast::<u16>();
-            let h_mask = *page.add(SIFT_PAGE_HDR_SIZE + 20).cast::<u32>();
+            let h_flags = page
+                .add(SIFT_PAGE_HDR_SIZE + 4)
+                .cast::<u16>()
+                .read_unaligned();
+            let h_mask = page
+                .add(SIFT_PAGE_HDR_SIZE + 20)
+                .cast::<u32>()
+                .read_unaligned();
             d.chain_mask = if (h_flags & SIFT_CDPG_CHAIN_MASK) != 0 {
                 h_mask
             } else {
@@ -330,8 +339,11 @@ pub(super) fn fmt_dir_pg_gen(
         let mut xlog = [0u8; 96];
         let p = xlog_start_new_dir_page(rel, blk, &mut xlog)?;
         sift_cddir_page_init(p, gen_id, pid, next, pb);
-        *p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() |= SIFT_CDDIR_CHAIN_MASK;
-        *p.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() = pfx;
+        let fp = p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
+        fp.write_unaligned(fp.read_unaligned() | SIFT_CDDIR_CHAIN_MASK);
+        p.byte_add(SIFT_PAGE_HDR_SIZE + 28)
+            .cast::<u32>()
+            .write_unaligned(pfx);
         sift_cddir_page_append_batch(p, f, nf, pb, lo, hi);
         cd_op(
             7,
@@ -505,10 +517,11 @@ pub(super) unsafe fn dd_op_rs(
                         };
                         let _ = cd_op(2, &mut lio);
                         if lio.b0 {
-                            *p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() &=
-                                !SIFT_CDDIR_CHAIN_MASK;
-                            *p.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() =
-                                INVALID_BLOCK_NUMBER;
+                            let fp = p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
+                            fp.write_unaligned(fp.read_unaligned() & !SIFT_CDDIR_CHAIN_MASK);
+                            p.byte_add(SIFT_PAGE_HDR_SIZE + 28)
+                                .cast::<u32>()
+                                .write_unaligned(INVALID_BLOCK_NUMBER);
                             let _ = cd_op(
                                 7,
                                 &mut CSiftF2PgIo {

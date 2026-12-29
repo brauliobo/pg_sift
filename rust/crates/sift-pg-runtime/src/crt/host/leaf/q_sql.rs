@@ -300,7 +300,10 @@ pub(crate) unsafe fn par_arena_init(p0: *const u8, p1: *const u8, i0: i64) -> u6
         use types::CArena;
         let arenas = p0.cast_mut().cast::<CArena>();
         let slab = p1.cast_mut().cast::<u8>();
-        let sz = slice::from_raw_parts(i0 as usize as *const usize, 3);
+        let sz = sift_pg_base::guard::opt_slice(i0 as usize as *const usize, 3);
+        if sz.len() < 3 {
+            return 0;
+        }
         *arenas = CArena {
             base: slab,
             cap: sz[0],

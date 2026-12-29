@@ -811,14 +811,14 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
             sift_limits_init();
         }
         pg_global::call(|err| sift_register_prefix(c"sift".as_ptr(), err));
-        use crate::table::leaf::dispatch::pg_off;
-        for idx in [
-            pg_off::SC_AMOID,
-            pg_off::SC_NAMESPACEOID,
-            pg_off::SC_PROCOID,
-            pg_off::SC_OPEROID,
+        use sift_pg_base::pg::SysCacheId;
+        for id in [
+            SysCacheId::amoid(),
+            SysCacheId::namespaceoid(),
+            SysCacheId::procoid(),
+            SysCacheId::operoid(),
         ] {
-            sift_syscache_register(pg_off::get(idx) as i32, Some(catalog_invalidate_cb), 0);
+            sift_syscache_register(id.as_raw(), Some(catalog_invalidate_cb), 0);
         }
     }
 }

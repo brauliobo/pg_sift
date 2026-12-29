@@ -59,8 +59,8 @@ pub unsafe fn runs_choose_cuts(
             return 0;
         }
         sift_host::sort::sort_by(&mut samples[..], &mut |x, y| {
-            let xs = slice::from_raw_parts(x.term, x.len.max(0) as usize);
-            let ys = slice::from_raw_parts(y.term, y.len.max(0) as usize);
+            let xs = sift_pg_base::guard::opt_slice(x.term, x.len.max(0) as usize);
+            let ys = sift_pg_base::guard::opt_slice(y.term, y.len.max(0) as usize);
             cmp_terms(xs, ys)
         });
         let (mut acc, mut ncuts) = (0u64, 0usize);

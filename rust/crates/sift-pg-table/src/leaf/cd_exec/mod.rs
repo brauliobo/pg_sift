@@ -243,8 +243,14 @@ pub unsafe fn cdp_read_data_try(
             let ws = core::ffi::CStr::from_ptr(why).to_string_lossy();
             return Err(cd_corrupt_err(rel, &format!("{ws} (block {blk}).")));
         }
-        let h_prev = *pg.byte_add(SIFT_PAGE_HDR_SIZE + 12).cast::<u32>();
-        let h_cp = *pg.byte_add(SIFT_PAGE_HDR_SIZE + 18).cast::<u16>();
+        let h_prev = pg
+            .byte_add(SIFT_PAGE_HDR_SIZE + 12)
+            .cast::<u32>()
+            .read_unaligned();
+        let h_cp = pg
+            .byte_add(SIFT_PAGE_HDR_SIZE + 18)
+            .cast::<u16>()
+            .read_unaligned();
         if (depth != 0 && u32::from(h_cp) != depth)
             || ((h_cp == 1) != (h_prev == INVALID_BLOCK_NUMBER))
         {

@@ -261,7 +261,7 @@ pub unsafe fn sift_rs_col_key_preds(
             }
             let (k, preds) = (
                 &mut *k_ptr,
-                core::slice::from_raw_parts_mut(preds_ptr, nkeys as usize),
+                sift_pg_base::guard::opt_slice_mut(preds_ptr, nkeys as usize),
             );
             for (i, p) in preds.iter_mut().enumerate() {
                 let kv = sift_pg_base::guard::host_out(

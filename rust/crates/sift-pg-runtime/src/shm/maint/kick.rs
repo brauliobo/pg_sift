@@ -113,8 +113,8 @@ unsafe fn effective_max_of(
 fn has_lower_claim(v: &CMaintFullView, tier: u32) -> bool {
     unsafe {
         let nc = *v.nclaimed as usize;
-        let claimed = slice::from_raw_parts(v.claimed, MAINT_SLOTS);
-        let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
+        let claimed = sift_pg_base::guard::opt_slice(v.claimed, MAINT_SLOTS);
+        let slots = sift_pg_base::guard::opt_slice(v.slot, MAINT_SLOTS);
         claimed[..nc]
             .iter()
             .any(|&si| u32::from(slots[usize::from(si)].tier) > tier)
@@ -171,10 +171,10 @@ fn collect_wakes(
         return 0;
     }
     unsafe {
-        let workers = slice::from_raw_parts(v.worker, MAX_WORKERS);
+        let workers = sift_pg_base::guard::opt_slice(v.worker, MAX_WORKERS);
         let nc = *v.nclaimed as usize;
-        let claimed = slice::from_raw_parts(v.claimed, MAINT_SLOTS);
-        let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
+        let claimed = sift_pg_base::guard::opt_slice(v.claimed, MAINT_SLOTS);
+        let slots = sift_pg_base::guard::opt_slice(v.slot, MAINT_SLOTS);
         let mut n = 0usize;
         for ws in workers {
             if ws.state == 2 && ws.db == db && ws.pid != self_pid {
@@ -200,7 +200,7 @@ unsafe fn pool_needs_fast(
         if !sift_maint_has_due_p0(m, db, now) {
             return false;
         }
-        let workers = slice::from_raw_parts(v.worker, MAX_WORKERS);
+        let workers = sift_pg_base::guard::opt_slice(v.worker, MAX_WORKERS);
         !workers
             .iter()
             .any(|ws| ws.state != 0 && ws.pool == SIFT_MPOOL_FAST && (db == 0 || ws.db == db))

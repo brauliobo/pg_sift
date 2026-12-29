@@ -1,5 +1,5 @@
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -155,8 +155,8 @@ pub unsafe fn sift_rs_wmemo_store(
 ) {
     let (key, mb) = unsafe {
         (
-            slice::from_raw_parts(name, len),
-            slice::from_raw_parts(all_mb, nsegs),
+            sift_pg_base::guard::opt_slice(name, len),
+            sift_pg_base::guard::opt_slice(all_mb, nsegs),
         )
     };
     let h = fnv1a_64(key);

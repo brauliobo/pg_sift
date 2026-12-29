@@ -144,8 +144,8 @@ pub unsafe extern "C" fn sift_store_init_meta(
         } else {
             let opts = opts.cast::<u8>();
             (
-                *opts.add(16).cast::<f64>() as f32,
-                *opts.add(24).cast::<f64>() as f32,
+                opts.add(16).cast::<f64>().read_unaligned() as f32,
+                opts.add(24).cast::<f64>().read_unaligned() as f32,
             )
         };
         op_io::wt_init_meta(wt, k1, b, hash, flags, cfg);

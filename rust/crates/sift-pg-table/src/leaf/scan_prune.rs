@@ -619,7 +619,7 @@ fn sp_rd_dir(
             );
         } else {
             for i in 0..usize::from(n) {
-                c.children[lv - 1][i] = *body.add(i * 64).cast::<u32>();
+                c.children[lv - 1][i] = body.add(i * 64).cast::<u32>().read_unaligned();
             }
         }
         Ok(())

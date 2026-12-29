@@ -9,8 +9,8 @@ pub use crate::lock::esc_ops::{sift_esc_prepared, sift_esc_xact_end};
 pub use crate::lock::mxid::{sift_ask_committed, sift_ask_gone, sift_ask_must, sift_mx_has};
 use crate::lock::ovf::{
     SIFT_ROWLOCK_BUCKETS, sift_rowlock_add, sift_rowlock_area_map, sift_rowlock_find_tagged,
-    sift_rowlock_free_emptied, sift_rowlock_has_room, sift_rowlock_has_spare, sift_rowlock_keep,
-    sift_rowlock_finish_deferred, sift_rowlock_remove_tagged,
+    sift_rowlock_finish_deferred, sift_rowlock_free_emptied, sift_rowlock_has_room,
+    sift_rowlock_has_spare, sift_rowlock_keep, sift_rowlock_remove_tagged,
     sift_rowlock_remove_tagged_deferred, sift_rowlock_reset, sift_rowlock_spare_take,
     sift_rowlock_stripe_acquire, sift_rowlock_stripe_at_cap, sift_rowlock_sweep,
 };

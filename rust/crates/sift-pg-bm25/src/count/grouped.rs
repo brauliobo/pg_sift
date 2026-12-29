@@ -90,7 +90,7 @@ unsafe fn group_counts_add(
             let slots = nslots.cast::<u32>();
             let mask = new_htcap - 1;
             for i in 0..(gc.ngroups as usize) {
-                let slice = core::slice::from_raw_parts(gc.keys.add(i * nk), nk);
+                let slice = sift_pg_base::guard::opt_slice(gc.keys.add(i * nk), nk);
                 let mut h = (group_hash(slice, *gc.nulls.add(i)) as u32) & mask;
                 while *slots.add(h as usize) != 0 {
                     h = (h + 1) & mask;

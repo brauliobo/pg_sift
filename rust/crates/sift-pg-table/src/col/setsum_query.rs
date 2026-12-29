@@ -322,7 +322,7 @@ pub unsafe extern "C" fn sift_cset_matches(s: *const SiftCSetC, keys: *const i64
                 for &k in ks {
                     bloom_add(&mut bits, sr.nbits, u32::from(sr.aux), k);
                 }
-                let stored = core::slice::from_raw_parts(sr.data, nbytes);
+                let stored = sift_pg_base::guard::opt_slice(sr.data, nbytes);
                 bits.as_slice() == stored
             }
         }

@@ -47,8 +47,8 @@ fn cell_same(a: &CStrCell, b: &CStrCell) -> bool {
         return false;
     }
     unsafe {
-        core::slice::from_raw_parts(a.p.cast::<u8>(), a.len as usize)
-            == core::slice::from_raw_parts(b.p.cast::<u8>(), b.len as usize)
+        sift_pg_base::guard::opt_slice(a.p.cast::<u8>(), a.len as usize)
+            == sift_pg_base::guard::opt_slice(b.p.cast::<u8>(), b.len as usize)
     }
 }
 struct EncodedGranule {
@@ -94,7 +94,7 @@ fn encode_and_open(
         }
         let bytes = out.len as u32;
         let raw = {
-            let slice = core::slice::from_raw_parts(out.data.cast::<u8>(), bytes as usize);
+            let slice = sift_pg_base::guard::opt_slice(out.data.cast::<u8>(), bytes as usize);
             let v = slice.to_vec();
             sift_cpg_pfree(out.data.cast());
             v

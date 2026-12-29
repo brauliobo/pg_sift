@@ -32,7 +32,7 @@ use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS};
 pub(crate) unsafe fn sift_maint_worker_for(m: *const sift_abi::HostMaintTable, db: u32) -> i32 {
     unsafe {
         let v = fetch_full_view(m.cast_mut());
-        let workers = slice::from_raw_parts(v.worker, MAX_WORKERS);
+        let workers = sift_pg_base::guard::opt_slice(v.worker, MAX_WORKERS);
         for (w, ws) in workers.iter().enumerate() {
             if ws.state != 0 && ws.db == db {
                 return w as i32;
@@ -121,8 +121,8 @@ pub(crate) unsafe fn kick_pool(
 pub(crate) fn cold_claims(v: &CMaintFullView) -> u32 {
     unsafe {
         let nc = *v.nclaimed as usize;
-        let claimed = slice::from_raw_parts(v.claimed, MAINT_SLOTS);
-        let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
+        let claimed = sift_pg_base::guard::opt_slice(v.claimed, MAINT_SLOTS);
+        let slots = sift_pg_base::guard::opt_slice(v.slot, MAINT_SLOTS);
         claimed[..nc]
             .iter()
             .filter(|&&si| u32::from(slots[usize::from(si)].tier) > SIFT_TIER_P1)
@@ -440,7 +440,7 @@ pub unsafe extern "C" fn sift_maint_complete(
             _ => {}
         }
         if !requeue && result == SIFT_MSTEP_GONE {
-            let errs = slice::from_raw_parts_mut(v.job_errs, SIFT_MAINT_JOB_ERRS);
+            let errs = sift_pg_base::guard::opt_slice_mut(v.job_errs, SIFT_MAINT_JOB_ERRS);
             for je in errs.iter_mut() {
                 if je.sqlstate != 0 && je.db == s.db && je.rel == s.rel && je.kind == s.kind {
                     core::ptr::write_bytes(je as *mut CMaintJobErr, 0, 1);
@@ -502,14 +502,14 @@ pub unsafe fn sift_maint_note_derived_building(
         let i = find_slot(&v, key_hash(&r), &r);
         if i >= 0 {
             let iu = i as usize;
-            let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
-            let pkeys = slice::from_raw_parts(v.part_key, MAINT_SLOTS);
+            let slots = sift_pg_base::guard::opt_slice(v.slot, MAINT_SLOTS);
+            let pkeys = sift_pg_base::guard::opt_slice(v.part_key, MAINT_SLOTS);
             let was_fast =
                 slots[iu].state == SIFT_SLOT_QUEUED && slot_is_building_fast(slots, pkeys, iu);
             let mut rf = (*v.part_key.add(iu)).refresh();
             rf.flags |= flag;
             (*v.part_key.add(iu)).set_refresh(rf);
-            let pkeys2 = slice::from_raw_parts(v.part_key, MAINT_SLOTS);
+            let pkeys2 = sift_pg_base::guard::opt_slice(v.part_key, MAINT_SLOTS);
             if slots[iu].state == SIFT_SLOT_QUEUED
                 && !was_fast
                 && slot_is_building_fast(slots, pkeys2, iu)
@@ -601,7 +601,7 @@ unsafe fn purge_impl(
             }
         }
         let nref = *v.nrefused as usize;
-        let refused = slice::from_raw_parts_mut(v.refused, SIFT_MAINT_REFUSED);
+        let refused = sift_pg_base::guard::opt_slice_mut(v.refused, SIFT_MAINT_REFUSED);
         let mut kept = 0usize;
         for k in 0..nref {
             let f = refused[k];

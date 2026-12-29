@@ -110,7 +110,7 @@ pub fn row_pack_read_block_rs(
             sift_rs_row_pack_validate_head(ptr::null(), 0, ncols, sec_len, blk)?;
         }
         let mut hdr = crate::row::pack::SiftRowPackHdrC::default();
-        let hdr_bytes = core::slice::from_raw_parts_mut((&raw mut hdr).cast::<u8>(), hdr_sz);
+        let hdr_bytes = sift_pg_base::guard::opt_slice_mut((&raw mut hdr).cast::<u8>(), hdr_sz);
         read_sec_bytes(rel, part, se, 0, hdr_bytes)?;
         let v2 = hdr.version == SIFT_ROW_PACK_VER;
         let meta_len = hdr_sz + (ncols.max(0) as usize) * size_of::<SiftRowPackColC>();
@@ -124,7 +124,7 @@ pub fn row_pack_read_block_rs(
         let mut ev2 = crate::row::pack::SiftRowPackBlockEntryV2C::default();
         if v2 {
             let esz = size_of::<SiftRowPackBlockEntryV2C>();
-            let eb_slice = core::slice::from_raw_parts_mut((&raw mut ev2).cast::<u8>(), esz);
+            let eb_slice = sift_pg_base::guard::opt_slice_mut((&raw mut ev2).cast::<u8>(), esz);
             read_sec_bytes(
                 rel,
                 part,
@@ -134,7 +134,8 @@ pub fn row_pack_read_block_rs(
             )?;
         } else {
             let esz = size_of::<SiftRowPackBlockEntryC>();
-            let eb_slice = core::slice::from_raw_parts_mut((&raw mut ev2.base).cast::<u8>(), esz);
+            let eb_slice =
+                sift_pg_base::guard::opt_slice_mut((&raw mut ev2.base).cast::<u8>(), esz);
             read_sec_bytes(
                 rel,
                 part,
@@ -191,7 +192,7 @@ pub unsafe fn row_pack_check_rs(
             ));
         }
         let mut hdr = crate::row::pack::SiftRowPackHdrC::default();
-        let hdr_bytes = core::slice::from_raw_parts_mut((&raw mut hdr).cast::<u8>(), hdr_sz);
+        let hdr_bytes = sift_pg_base::guard::opt_slice_mut((&raw mut hdr).cast::<u8>(), hdr_sz);
         read_sec_bytes(rel, part, se, 0, hdr_bytes)?;
         let expect_blks = nrows.div_ceil(SIFT_ROW_PACK_ROWS as u64);
         if u64::from(hdr.nrows) != nrows || u64::from(hdr.nblocks) != expect_blks {

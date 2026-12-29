@@ -246,16 +246,14 @@ pub(crate) unsafe fn sql_collect_cands(
         let cat = &*sift_catalog();
         let mut cands = std::vec::Vec::<CStatusCandidate>::new();
         st_try!(crate::crt::host::leaf::op::scan_pg_class(err, |row_buf| {
-            let oid = *row_buf.as_ptr().cast::<u32>();
+            let oid = row_buf.as_ptr().cast::<u32>().read_unaligned();
             if has_relid && oid != target_relid {
                 return Ok(());
             }
-            let relam = *row_buf.as_ptr().add(84).cast::<u32>();
+            let relam = row_buf.as_ptr().add(84).cast::<u32>().read_unaligned();
             let rk = *row_buf
                 .as_ptr()
-                .add(crate::table::leaf::dispatch::pg_off::get(
-                    crate::table::leaf::dispatch::pg_off::CLASS_RELKIND,
-                ));
+                .add(sift_pg_base::sys::pg_layout().class_relkind);
             let Some(api_am): Option<u32> = (if rk == b'i' && relam == cat.am {
                 Some(0)
             } else if rk == b'i' && relam == cat.col_am {

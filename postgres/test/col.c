@@ -36,7 +36,12 @@ void sift_col_test_inval(Relation idx) {
 	sift_col_rel_poison(sift_col_rel(idx));
 	if (idx->rd_options) {
 		Size sz = VARSIZE(idx->rd_options);
-		(void) (pfree(idx->rd_options), (idx->rd_options = NULL), memset(MemoryContextAlloc(CacheMemoryContext, sz), 0x7f, sz));
+		void *poison;
+		pfree(idx->rd_options);
+		idx->rd_options = NULL;
+		poison = MemoryContextAllocExtended(CacheMemoryContext, sz, MCXT_ALLOC_NO_OOM);
+		if (poison)
+			memset(poison, 0x7f, sz);
 	}
 	RelationCacheInvalidateEntry(RelationGetRelid(idx));
 }

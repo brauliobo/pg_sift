@@ -476,8 +476,8 @@ pub unsafe extern "C" fn sift_par_pool_start(
     guard.finished_n = 0;
     guard.epoch = guard.epoch.wrapping_add(1);
     p.busy_flag.store(true, Ordering::Release);
-    for i in 0..(leased.max(0) as usize) {
-        p.cv_work[i].notify_one();
+    for cv in p.cv_work.iter().take(leased.max(0) as usize) {
+        cv.notify_one();
     }
     drop(guard);
     sift_par_host_aux_workers(leased);

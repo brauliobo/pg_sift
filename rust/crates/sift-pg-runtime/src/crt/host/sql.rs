@@ -498,7 +498,7 @@ pub unsafe extern "C" fn sift_api_check_desc(
 ) {
     let desc: *mut u8 = desc.cast();
     unsafe {
-        let slice = core::slice::from_raw_parts(types, ncols.max(0) as usize);
+        let slice = sift_pg_base::guard::opt_slice(types, ncols.max(0) as usize);
         pg_global::call(|eb| {
             crate::crt::host::status_from_result(check_desc_inner(desc, slice, nmin, ncols, eb))
         });

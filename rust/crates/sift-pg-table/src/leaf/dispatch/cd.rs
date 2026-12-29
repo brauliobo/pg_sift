@@ -258,8 +258,11 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     let pg = io.cp0.cast::<u8>();
                     let lok = page_layout_ok(pg);
                     let (pt, fl, _, _) = page_opaque(pg);
-                    let used =
-                        (*pg.add(12).cast::<u16>()).saturating_sub(SIFT_PAGE_DATA_OFFSET as u16);
+                    let used = pg
+                        .add(12)
+                        .cast::<u16>()
+                        .read_unaligned()
+                        .saturating_sub(SIFT_PAGE_DATA_OFFSET as u16);
                     io.b0 = lok;
                     io.b = u32::from(pt) | (u32::from(fl) << 8);
                     io.c = u32::from(used);
@@ -272,7 +275,9 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 }
                 6 => {
                     let pg = io.p1.cast::<u8>();
-                    *pg.add(12).cast::<u16>() = SIFT_PAGE_DATA_OFFSET as u16 + (io.b as u16);
+                    pg.add(12)
+                        .cast::<u16>()
+                        .write_unaligned(SIFT_PAGE_DATA_OFFSET as u16 + (io.b as u16));
                     sift_page_seal(pg);
                     Ok(())
                 }
@@ -325,9 +330,9 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 }
                 14 => {
                     let pm = io.cp0.cast::<u8>();
-                    io.u0 = *pm.add(8).cast::<u64>();
-                    io.b = *pm.add(32).cast::<u32>();
-                    io.u1 = *pm.add(128).cast::<usize>() as u64;
+                    io.u0 = pm.add(8).cast::<u64>().read_unaligned();
+                    io.b = pm.add(32).cast::<u32>().read_unaligned();
+                    io.u1 = pm.add(128).cast::<usize>().read_unaligned() as u64;
                     Ok(())
                 }
                 15 => {

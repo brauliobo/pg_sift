@@ -170,7 +170,10 @@ pub(super) fn amcost_est(
 ) -> Result<AmcostEst, SiftError> {
     pg_try(|| unsafe {
         let ii_inf = host::idx_info(index);
-        let idx = index_open(ii_inf.oid as u32, 0);
+        let idx = index_open(
+            ii_inf.oid as u32,
+            sift_pg_base::pg::LockMode::NO_LOCK.as_raw(),
+        );
         let (mut st, mut tot, mut sel, mut cor, mut pg) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
         let out = sift_quarantine_cost(
             idx,
@@ -195,7 +198,7 @@ pub(super) fn amcost_est(
             sift_analyzer_config_default(&mut dflt);
             other = !sift_analyzer_config_agrees(&have, &dflt);
         }
-        index_close(idx, 0);
+        index_close(idx, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
         if !out && !other {
             let gc = host::generic_cost(root, path, loops);
             st = gc.startup;
