@@ -607,7 +607,7 @@ pub(crate) unsafe fn live_parts_inner(
                 desc: d.cast(),
                 record: r,
                 entry: (*pl).partitions.add(seg).cast(),
-                tail: if sr.live {
+                tail: if sr.live && !(*pl).tails.is_null() {
                     (*pl).tails.add(seg)
                 } else {
                     ptr::null()

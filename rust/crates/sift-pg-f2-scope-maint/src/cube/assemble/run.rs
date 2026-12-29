@@ -332,8 +332,10 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             }
         }
         let mut fast_done = false;
-        sift_rs_f2a_refresh_try_patch(
+        super::delta_journal::refresh_try_delta_journal(
             job,
+            &snap,
+            &sinfo,
             old,
             fresh,
             em,
@@ -343,11 +345,11 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             pool_inline,
             &mut fast_done,
         )?;
-        if !fast_done {
-            super::delta_journal::refresh_try_delta_journal(
+        let old_bloated = !fast_done
+            && crate::cube::assemble_em::try_patch::try_patch_old_bloated(oldr)?;
+        if !fast_done && !old_bloated {
+            sift_rs_f2a_refresh_try_patch(
                 job,
-                &snap,
-                &sinfo,
                 old,
                 fresh,
                 em,
@@ -392,6 +394,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             own_scratch,
             &raw mut scratch_pool,
             base_order,
+            old_bloated,
         )
     }
 }

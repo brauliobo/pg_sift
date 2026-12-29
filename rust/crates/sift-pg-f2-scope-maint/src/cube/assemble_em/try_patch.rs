@@ -58,6 +58,89 @@ unsafe fn end_sec_footer(
         st
     }
 }
+unsafe fn sum_sec_recs<T: Copy + Default>(
+    sec: &SiftScopeSectionC,
+    roff: u64,
+    nrec: u32,
+    mut f: impl FnMut(&T) -> u64,
+) -> Result<u64, sift_host::SiftError> {
+    let rsz = size_of::<T>() as u64;
+    let mut buf = [T::default(); 256];
+    let mut sum = 0u64;
+    let mut pos = 0u32;
+    while pos < nrec {
+        let take = (nrec - pos).min(256);
+        unsafe {
+            sift_f2a_bytes_read(
+                ptr::from_ref(sec),
+                roff + u64::from(pos) * rsz,
+                u64::from(take) * rsz,
+                buf.as_mut_ptr().cast(),
+            )?;
+        }
+        for r in buf.iter().take(take as usize) {
+            sum += f(r);
+        }
+        pos += take;
+    }
+    Ok(sum)
+}
+/// Rejects append-only patching once accumulated dead L1 nodes or dayblock pool
+/// bytes exceed 12.5% of live data, forcing a streaming refresh to reclaim space.
+pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        let (mut old_nnodes, mut old_l1_roff, mut old_l1_pool, mut f1) = (0u32, 0u64, 0u64, false);
+        let (mut old_nl2, mut old_l2_roff, mut old_l2_pool, mut f2) = (0u32, 0u64, 0u64, false);
+        let _ = read_sec_footer(
+            &oldr.l1,
+            size_of::<SiftScopeL1NodeC>() as u32,
+            &mut old_nnodes,
+            &mut old_l1_roff,
+            &mut old_l1_pool,
+            None,
+            &mut f1,
+        );
+        let _ = read_sec_footer(
+            &oldr.l2,
+            size_of::<SiftScopeL2RootC>() as u32,
+            &mut old_nl2,
+            &mut old_l2_roff,
+            &mut old_l2_pool,
+            None,
+            &mut f2,
+        );
+        if f1 && f2 && old_nnodes > 0 && old_nl2 > 0 {
+            let live_nnodes = sum_sec_recs(&oldr.l2, old_l2_roff, old_nl2, |r: &SiftScopeL2RootC| {
+                u64::from(r.l1_count)
+            })?;
+            if u64::from(old_nnodes) * 8 > live_nnodes * 9 {
+                return Ok(true);
+            }
+        }
+        if oldr.dayblocks.len > 0 {
+            let (mut ndb, mut db_roff, mut db_pool, mut fdb) = (0u32, 0u64, 0u64, false);
+            let _ = read_sec_footer(
+                &oldr.dayblocks,
+                size_of::<SiftScopeDayBlockEntryC>() as u32,
+                &mut ndb,
+                &mut db_roff,
+                &mut db_pool,
+                None,
+                &mut fdb,
+            );
+            if fdb && db_pool > 0 && ndb > 0 {
+                let live_db =
+                    sum_sec_recs(&oldr.dayblocks, db_roff, ndb, |e: &SiftScopeDayBlockEntryC| {
+                        u64::from(e.len)
+                    })?;
+                if db_pool * 8 > live_db * 9 {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+}
 pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
     job: *mut crate::cube::abi::RustRefreshJob,
     old: *const SiftScopeMetaC,

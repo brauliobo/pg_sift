@@ -23,12 +23,14 @@ pub(super) fn refresh_run_stream_assembly(
     own_scratch: bool,
     scratch_pool: *mut SiftScopePoolC,
     base_order: *mut u32,
+    skip_opt_seed: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let oldr = &*old;
         let mut st_ptr = ptr::null_mut();
         sift_rs_f2a_emit_stream_begin(out, sinfo.output, em, pool_inline, cur_cx, &mut st_ptr)?;
-        if !em.legacy_f2
+        if !skip_opt_seed
+            && !em.legacy_f2
             && (oldr.dset_streams.len > 0 || oldr.lazy_groups.len > 0)
             && oldr.hdr.nkeys > 0
             && u64::from(snap.nplans) * 4 < u64::from(oldr.hdr.nkeys) * 3
