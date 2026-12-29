@@ -302,6 +302,7 @@ fn raw_range_crc(raw_obj: *const CSiftScopeSection, off: u64, len: u32) -> Resul
     }
     Ok(crc32c(&full))
 }
+#[allow(clippy::too_many_arguments)]
 fn put_planned_chunk(
     raw_obj: *const CSiftScopeSection,
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -313,6 +314,7 @@ fn put_planned_chunk(
     old_ctree: *mut CScopeChunkReader,
     ch: &mut CScopeKeyRangeChunk,
     patches: &mut Vec<CScopeSubIndexPatch>,
+    pack_scratch: &mut crate::scope::store::pack_par::PackScratch,
 ) -> Result<(), SiftError> {
     unsafe {
         let (cur_len, has_mark, _, _) = crate::scope::store::scope_write_meta(out);
@@ -399,7 +401,7 @@ fn put_planned_chunk(
                 } else {
                     &raw mut pcrc
                 };
-                crate::scope::store::pack_par::sift_rs_f2b_pack_subs_to(
+                crate::scope::store::pack_par::sift_rs_f2b_pack_subs_to_with_scratch(
                     raw_obj,
                     p.off,
                     u64::from(p.rlen),
@@ -410,6 +412,7 @@ fn put_planned_chunk(
                     crc_ptr,
                     &mut patch,
                     &mut plen,
+                    pack_scratch,
                 )?;
                 if plen > u64::from(u32::MAX) {
                     return Err(SiftError::limit(
@@ -590,6 +593,7 @@ pub(crate) fn pack_stream_chunks(
                 nsmall += 1;
             }
         }
+        let mut pack_scratch = crate::scope::store::pack_par::PackScratch::default();
         if nsmall < 2 || !crate::scope::store::pack_par::sift_scope_pack_par_ready(nsmall) {
             for c in 0..usize::from(nchunks) {
                 if sift_f2b_hook_write_stopped(&*out) {
@@ -606,6 +610,7 @@ pub(crate) fn pack_stream_chunks(
                     old_ctree,
                     &mut chunks[c],
                     patches,
+                    &mut pack_scratch,
                 )?;
             }
             return Ok(true);
@@ -628,6 +633,7 @@ pub(crate) fn pack_stream_chunks(
                     old_ctree,
                     &mut chunks[c0],
                     patches,
+                    &mut pack_scratch,
                 )?;
                 c0 += 1;
                 continue;
@@ -653,6 +659,7 @@ pub(crate) fn pack_stream_chunks(
                         old_ctree,
                         &mut chunks[c],
                         patches,
+                        &mut pack_scratch,
                     )?;
                 }
             } else {

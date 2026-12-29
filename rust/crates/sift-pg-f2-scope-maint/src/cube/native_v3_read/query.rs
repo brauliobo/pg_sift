@@ -209,24 +209,31 @@ unsafe fn with_v3_excl_months(
         Ok(st)
     }
 }
-pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
+unsafe fn v3_excl_month_range_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
-    year: i32,
-    _distinct: bool,
+    lo_m: i32,
+    hi_m: i32,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        crate::f2::cube::abi::sift_f2a_phase_visit_v3(20);
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        if lo_m > hi_m {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
         with_v3_excl_months(m, key_ord, err, |months| {
             let mut have = false;
             let mut st = SiftStatus::Ok;
             for i in 0..months.n {
                 let me = &*months.e.add(i as usize);
-                if sift_scope_year_of(me.month_id) == year && me.cube.row_count > 0 {
+                if me.month_id >= lo_m && me.month_id <= hi_m && me.cube.row_count > 0 {
                     st = crate::status_of(err, v3_merge_cube_acc(out, &mut have, &me.cube));
                     if !st.is_ok() {
+                        if have {
+                            sift_scube_free(out);
+                        }
                         break;
                     }
                 }
@@ -242,6 +249,46 @@ pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
             }
             st
         })
+    }
+}
+pub(crate) unsafe fn sift_rs_f2a_v3_excl_month_range_cube(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    key_ord: u32,
+    mo_lo: i32,
+    mo_hi: i32,
+    distinct: bool,
+    out: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        if mo_lo == SIFT_SCOPE_NO_MONTH {
+            return sift_rs_f2a_v3_excl_cube(
+                m,
+                key_ord,
+                SIFT_SCOPE_NO_MONTH,
+                distinct,
+                out,
+                ok_out,
+            );
+        }
+        crate::call_host_ptr(|err| {
+            crate::f2::cube::abi::sift_f2a_phase_visit_v3(20);
+            v3_excl_month_range_inner(m, key_ord, mo_lo, mo_hi, out, ok_out, err)
+        })
+    }
+}
+pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    key_ord: u32,
+    year: i32,
+    _distinct: bool,
+    out: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::f2::cube::abi::sift_f2a_phase_visit_v3(20);
+        let lo_m = (year - 2000) * 12;
+        v3_excl_month_range_inner(m, key_ord, lo_m, lo_m + 11, out, ok_out, err)
     })
 }
 pub unsafe fn sift_rs_f2a_v3_key_months(
@@ -403,3 +450,241 @@ pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
     }
 }
 pub(crate) use self::sift_rs_f2a_v3_contrib_entry_at as v3_contrib_entry_at_inner;
+unsafe fn read_month_range_cells<T: Copy + Default>(
+    m: &crate::cube::abi::SiftScopeMetaC,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
+    dir_off: u64,
+    n: u32,
+    mo_lo: i32,
+    mo_hi: i32,
+    need_c: crate::cube::abi::SiftScopeNeedMaskC,
+    cell_info: impl Fn(&T) -> (i32, u64, u32),
+    out_ptr: *mut SiftScopeCubeAccC,
+    have: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let csz = size_of::<T>() as u64;
+        let (mut lo, mut hi) = (0u32, n);
+        let mut cell = T::default();
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            crate::f2::cube::abi::sift_f2a_bytes_read(
+                sec,
+                dir_off + u64::from(mid) * csz,
+                csz,
+                ptr::from_mut(&mut cell).cast(),
+            )?;
+            if cell_info(&cell).0 < mo_lo {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        *have = false;
+        for idx in lo..n {
+            crate::f2::cube::abi::sift_f2a_bytes_read(
+                sec,
+                dir_off + u64::from(idx) * csz,
+                csz,
+                ptr::from_mut(&mut cell).cast(),
+            )?;
+            let (month_id, coff, clen) = cell_info(&cell);
+            if month_id > mo_hi {
+                break;
+            }
+            let (mut c, mut has_c) = (SiftScopeCubeAccC::default(), false);
+            let res = crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(
+                m, sec, coff, clen, need_c, &mut c, &mut has_c,
+            );
+            if let Err(e) = res {
+                if *have {
+                    sift_scube_free(out_ptr);
+                    *have = false;
+                }
+                return Err(e);
+            }
+            if has_c {
+                if *have {
+                    let st = crate::f2::cube::cube::sift_rs_f2a_scube_merge(out_ptr, &c, ptr::null());
+                    sift_scube_free(&mut c);
+                    if st.is_err() {
+                        sift_scube_free(out_ptr);
+                        *have = false;
+                        return st;
+                    }
+                } else {
+                    ptr::write(out_ptr, c);
+                    *have = true;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+pub(crate) unsafe fn read_l2_month_range_stored(
+    m: &crate::cube::abi::SiftScopeMetaC,
+    rb: *const SiftScopeL2RootC,
+    ord: u32,
+    mo_lo: i32,
+    mo_hi: i32,
+    need_c: crate::cube::abi::SiftScopeNeedMaskC,
+    out_ptr: *mut SiftScopeCubeAccC,
+    have: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        if mo_lo == SIFT_SCOPE_NO_MONTH {
+            return crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
+                m, rb, SIFT_SCOPE_NO_MONTH, need_c, out_ptr, have,
+            );
+        }
+        if mo_lo > mo_hi {
+            *have = false;
+            return Ok(());
+        }
+        let rr = &*rb;
+        if !m.delta_overlay.is_null() {
+            let mut dr = SiftScopeL2RootC::default();
+            let (mut ov_ord, mut ov) = (0u32, ptr::null());
+            crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
+                &*m.delta_overlay,
+                rr.scope_key,
+                &mut dr,
+                &mut ov_ord,
+                &mut ov,
+            )?;
+            if !ov.is_null() {
+                return read_l2_month_range_stored(
+                    &*m.delta_overlay,
+                    ov,
+                    ov_ord,
+                    mo_lo,
+                    mo_hi,
+                    need_c,
+                    out_ptr,
+                    have,
+                );
+            }
+        }
+        if (rr.flags & crate::f2::cube::abi::SIFT_L2_PART_LOCAL) != 0 {
+            return sift_rs_f2a_v3_key_month_range_cube_needs(
+                m,
+                ord,
+                mo_lo,
+                mo_hi,
+                need_c.distinct,
+                need_c.dim_bins,
+                out_ptr,
+                have,
+            );
+        }
+        let l2_base = ((rr.reserved1[1] >> 32) << 32) | (rr.all_cube_off as u64);
+        let base = if (rr.flags & crate::f2::cube::abi::SIFT_L2_REL_OFF) != 0 {
+            l2_base
+        } else {
+            0
+        };
+        let cbase = if (rr.flags
+            & (crate::f2::cube::abi::SIFT_L2_REL_OFF | crate::f2::cube::abi::SIFT_L2_CELL_REL))
+            != 0
+        {
+            l2_base
+        } else {
+            0
+        };
+        read_month_range_cells::<crate::cube::abi::SiftScopeMonthCellC>(
+            m,
+            ptr::from_ref(&m.l2),
+            base + u64::from(rr.month_dir_off),
+            u32::from(rr.nmonths),
+            mo_lo,
+            mo_hi,
+            need_c,
+            |c| (c.month_id, cbase + u64::from(c.cube_off), c.cube_len),
+            out_ptr,
+            have,
+        )
+    }
+}
+pub(crate) unsafe fn read_excl_month_range_stored(
+    m: &crate::cube::abi::SiftScopeMetaC,
+    is_pl: bool,
+    ord: u32,
+    mo_lo: i32,
+    mo_hi: i32,
+    need_c: crate::cube::abi::SiftScopeNeedMaskC,
+    out_ptr: *mut SiftScopeCubeAccC,
+    have: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        if mo_lo == SIFT_SCOPE_NO_MONTH {
+            return crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(
+                m, ord, SIFT_SCOPE_NO_MONTH, need_c, out_ptr, have,
+            );
+        }
+        if mo_lo > mo_hi {
+            *have = false;
+            return Ok(());
+        }
+        if is_pl {
+            return sift_rs_f2a_v3_excl_month_range_cube(
+                m,
+                ord,
+                mo_lo,
+                mo_hi,
+                need_c.distinct,
+                out_ptr,
+                have,
+            );
+        }
+        let excl_sec = ptr::from_ref(&m.excl);
+        let Some((slen, ft)) =
+            crate::f2::cube::read_sec_tail_pod::<crate::cube::abi::SiftScopeExclFooterC>(excl_sec)?
+        else {
+            *have = false;
+            return Ok(());
+        };
+        if ft.nkeys == 0 || ft.keys_off > slen || ft.months_off > slen {
+            *have = false;
+            return Ok(());
+        }
+        let ek_sz = size_of::<crate::cube::abi::SiftScopeExclKeyC>() as u64;
+        let (mut lo, mut hi) = (0u32, ft.nkeys);
+        let (mut ek, mut found) = (crate::cube::abi::SiftScopeExclKeyC::default(), false);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            crate::f2::cube::abi::sift_f2a_bytes_read(
+                excl_sec,
+                ft.keys_off + u64::from(mid) * ek_sz,
+                ek_sz,
+                ptr::from_mut(&mut ek).cast(),
+            )?;
+            if ek.key_ord == ord {
+                found = true;
+                break;
+            } else if ek.key_ord < ord {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if !found || ek.nmonths == 0 {
+            *have = false;
+            return Ok(());
+        }
+        let mc_base = ft.months_off
+            + u64::from(ek.month_dir_off)
+                * (size_of::<crate::cube::abi::SiftScopeExclMonthCellC>() as u64);
+        read_month_range_cells::<crate::cube::abi::SiftScopeExclMonthCellC>(
+            m,
+            excl_sec,
+            mc_base,
+            u32::from(ek.nmonths),
+            mo_lo,
+            mo_hi,
+            need_c,
+            |mc| (mc.month_id, mc.cube_off, mc.cube_len),
+            out_ptr,
+            have,
+        )
+    }
+}

@@ -320,7 +320,25 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         }
         let sources = sift_pg_base::guard::opt_slice(metas, ns);
         let err_ptr: *mut SiftErrBuf = err;
-        let status = match sift_f2_cube::part_local::merge_sorted_sources(
+        enum MergedPcontribSrc {
+            Section {
+                blob_sec: *const SiftScopeSectionC,
+                cube_off: u64,
+                cube_len: u32,
+            },
+            SinglePart {
+                src_idx: usize,
+                src_ord: u32,
+                root_idx: usize,
+            },
+        }
+        struct MergedPcontribItem {
+            part_id: u64,
+            src: MergedPcontribSrc,
+        }
+        let mut key_items: Vec<MergedPcontribItem> = Vec::with_capacity(ns * 2);
+        let mut enc_buf: Option<crate::cube::abi::StringInfoDataC> = None;
+        let status = match sift_f2_cube::part_local::merge_sorted_sources_grouped(
             ns,
             |s, ord| {
                 let ms = sources[s];
@@ -334,23 +352,174 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                 }
                 Ok(Some((r.scope_key, r)))
             },
-            |dst_ord, s, ord, rbuf| {
-                let st = crate::status_of(
-                    err_ptr,
-                    sift_rs_f2a_pcw_copy_key_filtered(
-                        pcw,
-                        dst_ord,
-                        sources[s],
-                        rbuf,
-                        ord,
-                        ptr::null(),
-                        0,
-                        &mut curs[s],
-                        false,
-                    ),
-                );
-                if !st.is_ok() {
-                    return Err(st);
+            |dst_ord, group| {
+                if group.len() == 1 {
+                    let (s, ord, ref rbuf) = group[0];
+                    let st = crate::status_of(
+                        err_ptr,
+                        sift_rs_f2a_pcw_copy_key_filtered(
+                            pcw,
+                            dst_ord,
+                            sources[s],
+                            rbuf,
+                            ord,
+                            ptr::null(),
+                            0,
+                            &mut curs[s],
+                            true,
+                        ),
+                    );
+                    if !st.is_ok() {
+                        return Err(st);
+                    }
+                    return Ok(());
+                }
+                sift_f2a_phase_visit_pcontrib(6);
+                key_items.clear();
+                for (gi, &(s, ord, ref rbuf)) in group.iter().enumerate() {
+                    let src = sources[s];
+                    if !is_part_aligned(src) {
+                        continue;
+                    }
+                    let (mut blob_sec, mut dir_off, mut is_v3, mut lo, mut hi) =
+                        (ptr::null(), 0u64, false, 0u32, 0u32);
+                    let st = crate::status_of(
+                        err_ptr,
+                        pcontrib_cursor_span(
+                            &mut curs[s],
+                            ord,
+                            &mut blob_sec,
+                            &mut dir_off,
+                            &mut is_v3,
+                            &mut lo,
+                            &mut hi,
+                        ),
+                    );
+                    if !st.is_ok() {
+                        return Err(st);
+                    }
+                    if lo == hi {
+                        let mut pid = 0u64;
+                        let st = crate::status_of(
+                            err_ptr,
+                            sift_rs_f2a_pcontrib_single_part_id(src, rbuf, &mut pid),
+                        );
+                        if !st.is_ok() {
+                            return Err(st);
+                        }
+                        if pid == 0 {
+                            return Err(set_err(
+                                err_ptr,
+                                SiftStatus::ErrInvariant,
+                                "scope part contrib: missing partition id for single-part key",
+                            ));
+                        }
+                        key_items.push(MergedPcontribItem {
+                            part_id: pid,
+                            src: MergedPcontribSrc::SinglePart {
+                                src_idx: s,
+                                src_ord: ord,
+                                root_idx: gi,
+                            },
+                        });
+                    } else {
+                        for i in lo..hi {
+                            let (mut pid, mut cube_off, mut cube_len) = (0u64, 0u64, 0u32);
+                            let st = crate::status_of(
+                                err_ptr,
+                                sift_rs_f2a_v3_contrib_entry_at(
+                                    src,
+                                    is_v3,
+                                    dir_off,
+                                    i,
+                                    &mut pid,
+                                    &mut cube_off,
+                                    &mut cube_len,
+                                ),
+                            );
+                            if !st.is_ok() {
+                                return Err(st);
+                            }
+                            key_items.push(MergedPcontribItem {
+                                part_id: pid,
+                                src: MergedPcontribSrc::Section {
+                                    blob_sec,
+                                    cube_off,
+                                    cube_len,
+                                },
+                            });
+                        }
+                    }
+                }
+                if key_items.len() <= 1 {
+                    return Ok(());
+                }
+                key_items.sort_by_key(|it| it.part_id);
+                if key_items[0].part_id == key_items[key_items.len() - 1].part_id {
+                    return Ok(());
+                }
+                for it in &key_items {
+                    match it.src {
+                        MergedPcontribSrc::Section {
+                            blob_sec,
+                            cube_off,
+                            cube_len,
+                        } => {
+                            let st = crate::status_of(
+                                err_ptr,
+                                sift_rs_f2a_pcw_copy_section(
+                                    pcw, dst_ord, it.part_id, blob_sec, cube_off, cube_len,
+                                ),
+                            );
+                            if !st.is_ok() {
+                                return Err(st);
+                            }
+                        }
+                        MergedPcontribSrc::SinglePart {
+                            src_idx,
+                            src_ord,
+                            root_idx,
+                        } => {
+                            let buf = enc_buf
+                                .get_or_insert_with(|| crate::f2::cube::stringinfo_new(1024));
+                            buf.len = 0;
+                            buf.cursor = 0;
+                            let mut ok = false;
+                            let st = crate::status_of(
+                                err_ptr,
+                                sift_rs_f2a_pcontrib_encode_l2(
+                                    sources[src_idx],
+                                    &group[root_idx].2,
+                                    src_ord,
+                                    ptr::from_mut(buf).cast(),
+                                    &mut ok,
+                                ),
+                            );
+                            if !st.is_ok() {
+                                return Err(st);
+                            }
+                            if !ok {
+                                return Err(set_err(
+                                    err_ptr,
+                                    SiftStatus::ErrInvariant,
+                                    "scope part contrib: failed to encode single-part L2 cube",
+                                ));
+                            }
+                            let st = crate::status_of(
+                                err_ptr,
+                                sift_rs_f2a_pcw_add_bytes(
+                                    pcw,
+                                    dst_ord,
+                                    it.part_id,
+                                    buf.data,
+                                    buf.len as u32,
+                                ),
+                            );
+                            if !st.is_ok() {
+                                return Err(st);
+                            }
+                        }
+                    }
                 }
                 Ok(())
             },
@@ -358,6 +527,9 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
             Ok(_) => SiftStatus::Ok,
             Err(st) => st,
         };
+        if let Some(buf) = enc_buf {
+            pfree(buf.data);
+        }
         pfree(metas.cast_mut());
         crate::try_status!(status);
         crate::status_of(

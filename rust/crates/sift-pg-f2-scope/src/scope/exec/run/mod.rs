@@ -61,6 +61,9 @@ struct OpenSource {
     kr_vals: Vec<*mut Datum>,
     kr_nulls: Vec<*mut bool>,
     keys_read: u64,
+    dim_prepared: bool,
+    dx: abi::CSiftScopeDimExec,
+    dim_ext: abi::CSiftScopeDimExt,
 }
 impl Default for OpenSource {
     fn default() -> Self {
@@ -73,6 +76,23 @@ impl Default for OpenSource {
             kr_vals: Vec::new(),
             kr_nulls: Vec::new(),
             keys_read: 0,
+            dim_prepared: false,
+            dx: abi::CSiftScopeDimExec {
+                joins: ptr::null_mut(),
+                filters: ptr::null_mut(),
+            },
+            dim_ext: abi::CSiftScopeDimExt {
+                use_ext: false,
+                joins: ptr::null_mut(),
+                groups: ptr::null_mut(),
+                derived: ptr::null_mut(),
+                fclause_code: ptr::null_mut(),
+                fclause_missing: ptr::null_mut(),
+                cur_kr_vals: ptr::null_mut(),
+                cur_kr_nulls: ptr::null_mut(),
+                w_cur: ptr::null(),
+                lookup: ptr::null_mut(),
+            },
         }
     }
 }
@@ -225,30 +245,39 @@ unsafe fn read_one_source(
                 os.kr_nulls.as_mut_ptr()
             };
             st.keys_read = 0;
-            ptr::write_bytes(&raw mut st.dim_ext, 0, 1);
-            st.dim_ext.w_cur = st.w_cur;
-            st.dim_ext.lookup = st.lookup;
             let sp = &*st.spec;
             let mut overflow = false;
-            if sp.has_dim_usage || sp.nlookups > 0 {
-                let use_ext = dim_ext_needed(sp) || st.time_grain != GRAIN_MONTH;
-                let rc = dim_prepare_common(
-                    st_ptr,
-                    sp,
-                    sc,
-                    &mut st.dx,
-                    if use_ext { Some(&mut st.dim_ext) } else { None },
-                    false,
-                    st.query_cx.cast(),
-                    &mut st.derived,
-                    err,
-                )?;
-                if rc == 0 {
-                    st.fallback = c"dimension values cannot be resolved".as_ptr();
-                    st.keys_read = saved_keys;
-                    return Ok(false);
+            if os.dim_prepared {
+                st.dx = os.dx;
+                st.dim_ext = os.dim_ext;
+                st.dim_ext.w_cur = st.w_cur;
+                st.dim_ext.lookup = st.lookup;
+                st.dim_ext.cur_kr_vals = ptr::null_mut();
+                st.dim_ext.cur_kr_nulls = ptr::null_mut();
+            } else {
+                ptr::write_bytes(&raw mut st.dim_ext, 0, 1);
+                st.dim_ext.w_cur = st.w_cur;
+                st.dim_ext.lookup = st.lookup;
+                if sp.has_dim_usage || sp.nlookups > 0 {
+                    let use_ext = dim_ext_needed(sp) || st.time_grain != GRAIN_MONTH;
+                    let rc = dim_prepare_common(
+                        st_ptr,
+                        sp,
+                        sc,
+                        &mut st.dx,
+                        if use_ext { Some(&mut st.dim_ext) } else { None },
+                        false,
+                        st.query_cx.cast(),
+                        &mut st.derived,
+                        err,
+                    )?;
+                    if rc == 0 {
+                        st.fallback = c"dimension values cannot be resolved".as_ptr();
+                        st.keys_read = saved_keys;
+                        return Ok(false);
+                    }
+                    overflow = rc < 0;
                 }
-                overflow = rc < 0;
             }
             st.sc = sc;
             st.member_key_datum = if st.emit_key && sp.by_member && !os.keys.is_empty() {
@@ -632,6 +661,42 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                     fallback = c"dimension values cannot be resolved".as_ptr();
                     from_summary = false;
                 }
+            }
+            if ret_status == SiftStatus::Ok && from_summary && nperiods > 0 {
+                for os in &mut opened[..nopened] {
+                    let sp = &*os.spec;
+                    if !(sp.has_dim_usage || sp.nlookups > 0) {
+                        continue;
+                    }
+                    st.spec = os.spec;
+                    let use_ext = dim_ext_needed(sp) || st.time_grain != GRAIN_MONTH;
+                    os.dim_ext.lookup = st.lookup;
+                    match dim_prepare_common(
+                        st_ptr,
+                        sp,
+                        os.sc,
+                        &mut os.dx,
+                        if use_ext { Some(&mut os.dim_ext) } else { None },
+                        false,
+                        st.query_cx.cast(),
+                        &mut st.derived,
+                        &mut *err,
+                    ) {
+                        Ok(1) => os.dim_prepared = true,
+                        Ok(0) => {
+                            fallback = c"dimension values cannot be resolved".as_ptr();
+                            from_summary = false;
+                            break;
+                        }
+                        Ok(_) => {}
+                        Err(s) => {
+                            ret_status = s;
+                            from_summary = false;
+                            break;
+                        }
+                    }
+                }
+                st.spec = saved.spec;
             }
             if ret_status == SiftStatus::Ok && from_summary {
                 switch_cx(period_cx);

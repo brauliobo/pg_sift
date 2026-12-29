@@ -33,6 +33,131 @@ unsafe fn put_cube(
         st
     }
 }
+unsafe fn sday_dump(
+    out: *mut StringInfoDataC,
+    days: *const SiftScopeDayTableC,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        if days.is_null() {
+            return Ok(());
+        }
+        let dr = &*days;
+        if dr.n == 0 {
+            return Ok(());
+        }
+        let n = dr.n as usize;
+        let nmeas = usize::from(dr.shape.nmeas);
+        strinfo_append(
+            out,
+            ptr::from_ref(&dr.shape).cast(),
+            size_of::<SiftScopeShapeC>(),
+        );
+        put_u32(out, dr.n);
+        strinfo_append(out, dr.e.cast(), n * size_of::<SiftScopeDayEntryC>());
+        if nmeas > 0 {
+            strinfo_append(
+                out,
+                dr.meas.cast(),
+                n * nmeas * size_of::<SiftScopeLeafAggC>(),
+            );
+        }
+        Ok(())
+    }
+}
+unsafe fn sday_undump(
+    p: *const c_char,
+    len: u32,
+    shape: SiftScopeShapeC,
+    dst: *mut SiftScopeDayTableC,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        if len == 0 {
+            *ok_out = true;
+            return Ok(());
+        }
+        let hdr_sz = size_of::<SiftScopeShapeC>() + size_of::<u32>();
+        let total = len as usize;
+        if total < hdr_sz {
+            *ok_out = false;
+            return Ok(());
+        }
+        let base = p.cast::<u8>();
+        let mut dshape = SiftScopeShapeC::default();
+        ptr::copy_nonoverlapping(
+            base,
+            ptr::from_mut(&mut dshape).cast::<u8>(),
+            size_of::<SiftScopeShapeC>(),
+        );
+        let mut nb = [0u8; 4];
+        ptr::copy_nonoverlapping(base.add(size_of::<SiftScopeShapeC>()), nb.as_mut_ptr(), 4);
+        let n = u32::from_ne_bytes(nb);
+        let nmeas = usize::from(dshape.nmeas);
+        if u32::from(dshape.nmeas) > crate::f2::cube::abi::SIFT_SCOPE_MEAS_CAP {
+            *ok_out = false;
+            return Ok(());
+        }
+        let nu = n as usize;
+        let Some(e_bytes) = nu.checked_mul(size_of::<SiftScopeDayEntryC>()) else {
+            *ok_out = false;
+            return Ok(());
+        };
+        let Some(nleaves) = nu.checked_mul(nmeas) else {
+            *ok_out = false;
+            return Ok(());
+        };
+        let Some(m_bytes) = nleaves.checked_mul(size_of::<SiftScopeLeafAggC>()) else {
+            *ok_out = false;
+            return Ok(());
+        };
+        if hdr_sz
+            .checked_add(e_bytes)
+            .and_then(|v| v.checked_add(m_bytes))
+            != Some(total)
+        {
+            *ok_out = false;
+            return Ok(());
+        }
+        let mut entries = vec![SiftScopeDayEntryC::default(); nu];
+        if e_bytes > 0 {
+            ptr::copy_nonoverlapping(base.add(hdr_sz), entries.as_mut_ptr().cast::<u8>(), e_bytes);
+        }
+        if entries.iter().any(|e| e.slot >= n) {
+            *ok_out = false;
+            return Ok(());
+        }
+        let mut leaves = if nleaves > 0 {
+            let mut v = vec![SiftScopeLeafAggC::default(); nleaves];
+            ptr::copy_nonoverlapping(
+                base.add(hdr_sz + e_bytes),
+                v.as_mut_ptr().cast::<u8>(),
+                m_bytes,
+            );
+            v
+        } else {
+            Vec::new()
+        };
+        let tmp = SiftScopeDayTableC {
+            shape: dshape,
+            e: if entries.is_empty() {
+                ptr::null_mut()
+            } else {
+                entries.as_mut_ptr()
+            },
+            meas: if leaves.is_empty() {
+                ptr::null_mut()
+            } else {
+                leaves.as_mut_ptr()
+            },
+            n,
+            cap: n,
+            ..SiftScopeDayTableC::default()
+        };
+        crate::f2::cube::dayblock::sift_rs_f2a_sday_merge(dst, shape, &tmp, ptr::null())?;
+        *ok_out = true;
+        Ok(())
+    }
+}
 pub unsafe fn sift_rs_f2a_key_tables_put(
     out: *mut StringInfoDataC,
     all: *const SiftScopeCubeAccC,
@@ -49,7 +174,7 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
         }
         let mut at = 0u32;
         len_open(out, &mut at);
-        let st = sift_rs_f2a_l1_days_write(days, out.cast());
+        let st = sday_dump(out, days);
         if st.is_ok() {
             len_close(&mut *(out), at);
         }
@@ -239,7 +364,7 @@ unsafe fn fold_tables(
         let mut ok = false;
         crate::try_status!(crate::status_of(
             err,
-            sift_rs_f2a_l1_days_read(p, len, days, &mut ok)
+            sday_undump(p, len, shape, days, &mut ok)
         ));
         if !ok {
             return set_err(

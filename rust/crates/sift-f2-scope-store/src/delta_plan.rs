@@ -214,11 +214,23 @@ pub fn decompose_range_periods(w_dlo: i32, w_dhi: i32, has_l2_year: bool) -> Vec
     steps
 }
 
-/// Computes the candidate month list for distinct-day queries (`[i32::MIN]` when > 12 months).
-pub fn distinct_candidate_months(w_dlo: i32, w_dhi: i32) -> Vec<i32> {
+/// Computes the contiguous inclusive candidate month range `(mo_lo, mo_hi)`
+/// for distinct-day queries (`(i32::MIN, i32::MIN)` when > 12 months).
+#[inline]
+pub fn distinct_candidate_month_range(w_dlo: i32, w_dhi: i32) -> (i32, i32) {
     let mo_lo = scope_month_of(scope_day_start(w_dlo));
     let mo_hi = scope_month_of(scope_day_start(w_dhi));
     if i64::from(mo_hi) - i64::from(mo_lo) > 12 {
+        (i32::MIN, i32::MIN)
+    } else {
+        (mo_lo, mo_hi)
+    }
+}
+
+/// Computes the candidate month list for distinct-day queries (`[i32::MIN]` when > 12 months).
+pub fn distinct_candidate_months(w_dlo: i32, w_dhi: i32) -> Vec<i32> {
+    let (mo_lo, mo_hi) = distinct_candidate_month_range(w_dlo, w_dhi);
+    if mo_lo == i32::MIN {
         vec![i32::MIN]
     } else {
         (mo_lo..=mo_hi).collect()

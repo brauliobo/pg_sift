@@ -374,6 +374,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             || !f4
             || old_l1_off64
             || pat_l1_off64
+            || (oldr.l2_year.len > 0) != (patched.l2_year.len > 0)
+            || (oldr.dayblocks.len > 0) != (patched.dayblocks.len > 0)
             || old_l1_pool + pat_l1_pool + 64 > u64::from(u32::MAX)
             || old_l2_pool + pat_l2_pool + 64 > u64::from(u32::MAX)
         {

@@ -17,7 +17,12 @@ use crate::f2::cube::dayblock::sift_scube_flatten_leaves;
 use crate::f2::cube::delta::{sift_rs_f2a_scope_months_live, sift_rs_f2a_scope_object_cube_live};
 use crate::f2::cube::ent_month_day::sift_rs_f2a_scope_entity_month_day_presence;
 use crate::f2::cube::extrema::mm_or;
-use crate::f2::cube::native_v3_read::sift_rs_f2a_v3_dayrange_cube_with_root;
+use crate::f2::cube::native_v3_read::query::{
+    read_excl_month_range_stored, read_l2_month_range_stored, sift_rs_f2a_v3_excl_cube,
+};
+use crate::f2::cube::native_v3_read::{
+    sift_rs_f2a_v3_dayrange_cube_with_root, sift_rs_f2a_v3_key_cube_needs,
+};
 use crate::f2::cube::object::query::{
     sift_rs_f2a_scope_key_dayrange_cube_mask_with_root,
     sift_rs_f2a_scope_key_year_cube_mask_with_root,
@@ -406,6 +411,11 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
         let m = &sc.meta;
         let m_v: *const crate::cube::abi::SiftScopeMetaC = (&raw const sc.meta);
         let need_c: SiftScopeNeedMaskC = ptr::read((&raw const need).cast());
+        let is_pl = !rb.is_null()
+            && m.hdr.version == SIFT_SCOPE_META_VER_V3
+            && (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0
+            && ord < m.hdr.nkeys
+            && ((*rb).flags & SIFT_L2_PART_LOCAL) != 0;
         let mut ex = SiftScopeCubeAccC::default();
         let (mut hv, mut ge) = (false, false);
         let st = if kind == 0 {
@@ -418,9 +428,32 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
                 s1
             }
         } else if kind == 1 {
-            let s1 = sift_rs_f2a_scope_key_cube_mask_stored(m, rb, a, need_c, out_ptr, &mut hv);
+            let s1 = if is_pl && m.delta_overlay.is_null() {
+                sift_rs_f2a_v3_key_cube_needs(
+                    m,
+                    ord,
+                    a,
+                    need_c.distinct,
+                    need_c.dim_bins,
+                    out_ptr,
+                    &mut hv,
+                )
+            } else {
+                sift_rs_f2a_scope_key_cube_mask_stored(m, rb, a, need_c, out_ptr, &mut hv)
+            };
             if s1.is_ok() && ue && hex {
-                sift_rs_f2a_scope_excl_cube_mask_stored(m_v, ord, a, need_c, &mut ex, &mut ge)
+                if is_pl {
+                    sift_rs_f2a_v3_excl_cube(m_v, ord, a, need_c.distinct, &mut ex, &mut ge)
+                } else {
+                    sift_rs_f2a_scope_excl_cube_mask_stored(m_v, ord, a, need_c, &mut ex, &mut ge)
+                }
+            } else {
+                s1
+            }
+        } else if kind == 3 {
+            let s1 = read_l2_month_range_stored(m, rb, ord, a, b, need_c, out_ptr, &mut hv);
+            if s1.is_ok() && ue && hex {
+                read_excl_month_range_stored(m, is_pl, ord, a, b, need_c, &mut ex, &mut ge)
             } else {
                 s1
             }
@@ -429,11 +462,6 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
                 m, rb, ord, a, b, need_c, out_ptr, &mut hv,
             );
             if s1.is_ok() && ue && hex {
-                let is_pl = !rb.is_null()
-                    && m.hdr.version == SIFT_SCOPE_META_VER_V3
-                    && (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0
-                    && ord < m.hdr.nkeys
-                    && ((*rb).flags & SIFT_L2_PART_LOCAL) != 0;
                 if is_pl {
                     sift_rs_f2a_v3_dayrange_cube_with_root(
                         m_v,

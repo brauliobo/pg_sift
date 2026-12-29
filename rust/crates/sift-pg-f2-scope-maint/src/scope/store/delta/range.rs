@@ -9,7 +9,7 @@ use crate::scope::store::delta::rt::{
 use crate::scope::store::delta::serve::{
     CSiftScopeQueryNeeds, CubeBuf, fold_into, key_cube_impl, query_need_mask, range_bounds,
     range_cube_dims, sift_f2b_hook_delta_added_cube_span, sift_f2b_hook_delta_take_out,
-    sift_f2b_hook_scube_flatten_leaves, sift_f2b_hook_scube_merge, slice_cube_impl,
+    sift_f2b_hook_scube_flatten_leaves, slice_cube_impl,
 };
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::over::core::{CSiftMeasMask, sift_f2b_hook_scube_free};
@@ -26,7 +26,7 @@ use core::ptr;
 use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_cube::em_memo::{EmDayPresenceMemo, EmDayPresenceVal};
 use sift_f2_scope_store::delta_plan::{
-    RangeDayBounds, RangePeriodStep, decompose_range_periods, distinct_candidate_months,
+    RangeDayBounds, RangePeriodStep, decompose_range_periods, distinct_candidate_month_range,
 };
 const EM_DAY_MEMO_SLOTS: usize = 4;
 
@@ -171,49 +171,28 @@ fn range_fill_dsets(
         let mut cand = CubeBuf::default();
         let mut have_cand = false;
         let mut eb = SiftErrBuf::default();
-        let months = distinct_candidate_months(w_dlo, w_dhi);
-        for &mo in &months {
-            let mut c = CubeBuf::default();
-            let mut has_c = false;
-            let st = crate::status_of(
-                &mut eb,
-                sift_f2b_hook_delta_read_period_cube(
-                    sc.cast(),
-                    1,
-                    root_buf.cast(),
-                    key_ord,
-                    mo,
-                    0,
-                    dneed,
-                    unfiltered_excl,
-                    has_excl,
-                    (c.as_mut_ptr()).cast(),
-                    &mut has_c,
-                ),
-            );
-            if st != SiftStatus::Ok {
-                if have_cand {
-                    sift_f2b_hook_scube_free(cand.as_mut_ptr());
-                }
-                status_to_err(st, &eb)?;
+        let (mo_lo, mo_hi) = distinct_candidate_month_range(w_dlo, w_dhi);
+        let st = crate::status_of(
+            &mut eb,
+            sift_f2b_hook_delta_read_period_cube(
+                sc.cast(),
+                3,
+                root_buf.cast(),
+                key_ord,
+                mo_lo,
+                mo_hi,
+                dneed,
+                unfiltered_excl,
+                has_excl,
+                cand.as_mut_ptr().cast(),
+                &mut have_cand,
+            ),
+        );
+        if st != SiftStatus::Ok {
+            if have_cand {
+                sift_f2b_hook_scube_free(cand.as_mut_ptr());
             }
-            if !has_c {
-                continue;
-            }
-            if !have_cand {
-                cand = c;
-                have_cand = true;
-            } else {
-                let stm = crate::status_of(
-                    &mut eb,
-                    sift_f2b_hook_scube_merge(cand.as_mut_ptr().cast(), c.as_ptr().cast()),
-                );
-                sift_f2b_hook_scube_free(c.as_mut_ptr());
-                if stm != SiftStatus::Ok {
-                    sift_f2b_hook_scube_free(cand.as_mut_ptr());
-                    status_to_err(stm, &eb)?;
-                }
-            }
+            status_to_err(st, &eb)?;
         }
         if !have_cand {
             return Ok(false);

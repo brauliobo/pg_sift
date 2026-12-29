@@ -200,6 +200,38 @@ pub(crate) unsafe fn sift_rs_f2b_pack_route_subs(
         } else {
             Vec::new()
         };
+        let mut old_by_raw: std::collections::HashMap<(u64, u32), usize> =
+            if has_mark_reused && old_has_cow && !old_ents_vec.is_empty() {
+                std::collections::HashMap::with_capacity(old_ents_vec.len())
+            } else {
+                std::collections::HashMap::new()
+            };
+        let mut old_by_crc: std::collections::HashMap<(u32, u32), u32> =
+            if has_mark_reused && !old_ents_vec.is_empty() {
+                std::collections::HashMap::with_capacity(old_ents_vec.len())
+            } else {
+                std::collections::HashMap::new()
+            };
+        let mut old_crc_next: Vec<u32> = if has_mark_reused && !old_ents_vec.is_empty() {
+            vec![u32::MAX; old_ents_vec.len()]
+        } else {
+            Vec::new()
+        };
+        if has_mark_reused && !old_ents_vec.is_empty() {
+            for (idx, oe) in old_ents_vec.iter().enumerate().rev() {
+                let clen = oe.comp_len & !SIFT_SCOPE_OPT_RAW_BIT;
+                if clen == 0 || oe.blob_off + u64::from(clen) > old_blob_len {
+                    continue;
+                }
+                if old_has_cow {
+                    old_by_raw.insert((oe.raw_off, oe.raw_len), idx);
+                }
+                let prev = old_by_crc
+                    .insert((oe.raw_len, oe.crc), idx as u32)
+                    .unwrap_or(u32::MAX);
+                old_crc_next[idx] = prev;
+            }
+        }
         crate::scope::store::scope_write_bytes(out, &SIFT_SCOPE_OPT_VAR_BIT.to_le_bytes())?;
         let mut raw_buf: Vec<u8> = Vec::new();
         let mut comp_buf: Vec<u8> = Vec::new();
@@ -208,29 +240,22 @@ pub(crate) unsafe fn sift_rs_f2b_pack_route_subs(
             crate::pg::check_interrupts()?;
             let rlen = ent.raw_len;
             let mut reused = false;
-            if has_mark_reused && old_has_cow && !old_ents_vec.is_empty() {
-                for oe in &old_ents_vec {
-                    let clen = oe.comp_len & !SIFT_SCOPE_OPT_RAW_BIT;
-                    if oe.raw_len == rlen
-                        && clen > 0
-                        && oe.blob_off + u64::from(clen) <= old_blob_len
-                    {
-                        let same = crate::cube::pool::sift_scpool_find_source(
-                            raw_obj.cast(),
-                            route_start + ent.raw_off,
-                            u64::from(rlen),
-                            old_ctree,
-                        ) == Some(old_route_start + oe.raw_off);
-                        if same {
-                            let cur_len = crate::scope::store::scope_write_meta(out).0;
-                            if try_mark_opt_reused(out, old_blob_off, old_blob_len, oe, ent)? {
-                                ent.crc = oe.crc;
-                                ent.blob_off = cur_len - base_off;
-                                reused = true;
-                                break;
-                            }
-                        }
-                    }
+            if !old_by_raw.is_empty()
+                && let Some(src_off) = crate::cube::pool::sift_scpool_find_source(
+                    raw_obj.cast(),
+                    route_start + ent.raw_off,
+                    u64::from(rlen),
+                    old_ctree,
+                )
+                && src_off >= old_route_start
+                && let Some(&idx) = old_by_raw.get(&(src_off - old_route_start, rlen))
+            {
+                let oe = &old_ents_vec[idx];
+                let cur_len = crate::scope::store::scope_write_meta(out).0;
+                if try_mark_opt_reused(out, old_blob_off, old_blob_len, oe, ent)? {
+                    ent.crc = oe.crc;
+                    ent.blob_off = cur_len - base_off;
+                    reused = true;
                 }
             }
             if reused {
@@ -247,15 +272,17 @@ pub(crate) unsafe fn sift_rs_f2b_pack_route_subs(
             let crc = crc32c(&raw_buf[..rlen as usize]);
             ent.crc = crc;
             ent.blob_off = crate::scope::store::scope_write_meta(out).0 - base_off;
-            if has_mark_reused && !old_ents_vec.is_empty() {
-                for oe in &old_ents_vec {
-                    if oe.raw_len == rlen
-                        && oe.crc == crc
-                        && try_mark_opt_reused(out, old_blob_off, old_blob_len, oe, ent)?
-                    {
+            if !old_by_crc.is_empty()
+                && let Some(&first_idx) = old_by_crc.get(&(rlen, crc))
+            {
+                let mut cur = first_idx;
+                while cur != u32::MAX {
+                    let oe = &old_ents_vec[cur as usize];
+                    if try_mark_opt_reused(out, old_blob_off, old_blob_len, oe, ent)? {
                         reused = true;
                         break;
                     }
+                    cur = old_crc_next[cur as usize];
                 }
             }
             if !reused {

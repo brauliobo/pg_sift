@@ -276,6 +276,7 @@ pub unsafe fn sift_rs_f2a_l1_days_write(
     days: *const SiftScopeDayTableC,
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
+    use sift_f2_cube::day_pack_policy::DayPackMode;
     unsafe {
         if days.is_null() {
             return Ok(());
@@ -285,12 +286,10 @@ pub unsafe fn sift_rs_f2a_l1_days_write(
             return Ok(());
         }
         sift_sday_sort(days);
-        let (mut dense_raw, mut cb) = (Vec::new(), Vec::new());
-        write_dense_days_vec(dr, &mut dense_raw, &mut cb)?;
-        let mut dense_out = Vec::new();
-        lz4_wrap_write_alg_vec(&dense_raw, 0, &mut dense_out);
-        if !sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed) {
-            let vf = sparse_analyze_inner(dr, 0, dr.n);
+        let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
+        let (mode, vf) = pack::day_pack_mode_for_range(dr, 0, dr.n, force_dense);
+        let mut sp_out = Vec::new();
+        if mode != DayPackMode::DenseOnly {
             let mut sp_raw = Vec::new();
             sparse_write_header_vec(&mut sp_raw, &dr.shape, vf);
             put_var(&mut sp_raw, u64::from(dr.n));
@@ -304,11 +303,17 @@ pub unsafe fn sift_rs_f2a_l1_days_write(
                 }
                 sparse_write_day_vec(&mut sp_raw, dr, i, vf)?;
             }
-            let mut sp_out = Vec::new();
             lz4_wrap_write_alg_vec(&sp_raw, 2, &mut sp_out);
-            if sp_out.len() < dense_out.len() {
+            if mode == DayPackMode::SparseOnly {
                 return si_append(out, &sp_out);
             }
+        }
+        let (mut dense_raw, mut cb) = (Vec::new(), Vec::new());
+        write_dense_days_vec(dr, &mut dense_raw, &mut cb)?;
+        let mut dense_out = Vec::new();
+        lz4_wrap_write_alg_vec(&dense_raw, 0, &mut dense_out);
+        if mode == DayPackMode::TrialBoth && sp_out.len() < dense_out.len() {
+            return si_append(out, &sp_out);
         }
         si_append(out, &dense_out)
     }

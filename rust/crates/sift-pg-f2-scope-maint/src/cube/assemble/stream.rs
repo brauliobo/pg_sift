@@ -31,7 +31,7 @@ pub(super) fn refresh_run_stream_assembly(
         if !em.legacy_f2
             && (oldr.dset_streams.len > 0 || oldr.lazy_groups.len > 0)
             && oldr.hdr.nkeys > 0
-            && snap.nplans * 2 < oldr.hdr.nkeys
+            && u64::from(snap.nplans) * 4 < u64::from(oldr.hdr.nkeys) * 3
         {
             sift_rs_f2a_opt_writers_seed(sift_emit_stream_opt(st_ptr), old)?;
         }

@@ -319,7 +319,32 @@ pub(crate) fn emit_sub(
         crc,
     })
 }
-pub(crate) fn pack_subs_core(
+#[derive(Default)]
+pub(crate) struct PackScratch {
+    raw: Vec<u8>,
+    slots: Vec<u8>,
+    planes: Vec<u8>,
+    subs: Vec<PackedSub>,
+}
+impl PackScratch {
+    fn ensure(&mut self, wsubs: usize, cap: usize, planes_bytes: usize) {
+        let raw_len = wsubs * SIFT_SCOPE_CHUNK_BYTES;
+        if self.raw.len() < raw_len {
+            self.raw.resize(raw_len, 0);
+        }
+        let slots_len = wsubs * cap;
+        if self.slots.len() < slots_len {
+            self.slots.resize(slots_len, 0);
+        }
+        if planes_bytes > 0 && self.planes.len() < planes_bytes {
+            self.planes.resize(planes_bytes, 0);
+        }
+        if self.subs.len() < wsubs {
+            self.subs.resize(wsubs, PackedSub::default());
+        }
+    }
+}
+pub(crate) fn pack_subs_core_with_scratch(
     raw_obj: *const CSiftScopeSection,
     start: u64,
     raw_len: u64,
@@ -330,6 +355,7 @@ pub(crate) fn pack_subs_core(
     wr_out: *mut crate::cube::abi::SiftScopeWriteC,
     raw_crc_out: *mut u32,
     patch: *mut CScopeSubIndexPatch,
+    scratch: &mut PackScratch,
 ) -> Result<u64, SiftError> {
     unsafe {
         let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
@@ -352,20 +378,14 @@ pub(crate) fn pack_subs_core(
         let idx_bytes = (nsub.max(1) as usize) * size_of::<CScopeSubChunk>();
         let index_ptr = host_palloc(idx_bytes, true)?.cast::<CScopeSubChunk>();
         let index = slice::from_raw_parts_mut(index_ptr, nsub.max(1) as usize);
-        let mut raw = vec![0u8; (wsubs as usize) * SIFT_SCOPE_CHUNK_BYTES];
-        let mut slots = vec![0u8; (wsubs as usize) * cap];
-        let mut planes = if nspans > 0 {
-            vec![0u8; (nthreads.max(1) as usize) * SIFT_SCOPE_CHUNK_BYTES]
+        let planes_bytes = if nspans > 0 {
+            (nthreads.max(1) as usize) * SIFT_SCOPE_CHUNK_BYTES
         } else {
-            Vec::new()
+            0
         };
-        let mut subs = vec![PackedSub::default(); wsubs as usize];
+        scratch.ensure(wsubs as usize, cap, planes_bytes);
         let want_full_crc = !raw_crc_out.is_null() && nsub > 1;
-        let mut full_raw: Vec<u8> = if want_full_crc {
-            Vec::with_capacity(raw_len as usize)
-        } else {
-            Vec::new()
-        };
+        let mut crc_state = !0u32;
         let (base_off, idx_off): (u64, u64);
         let mut si_len = 0u64;
         if !wr_out.is_null() {
@@ -397,18 +417,23 @@ pub(crate) fn pack_subs_core(
             idx_off = 4;
             si_len = init_bytes;
         }
+        let planes_ptr = if nspans > 0 {
+            scratch.planes.as_mut_ptr()
+        } else {
+            ptr::null_mut()
+        };
         let mut first = 0u32;
         while first < nsub {
             crate::pg::check_interrupts()?;
             let off = u64::from(first) * chunk_b;
             let len = (u64::from(wsubs) * chunk_b).min(raw_len - off) as u32;
-            par_raw_read(raw_obj, start + off, &mut raw[..len as usize])?;
+            par_raw_read(raw_obj, start + off, &mut scratch.raw[..len as usize])?;
             if want_full_crc {
-                full_raw.extend_from_slice(&raw[..len as usize]);
+                crc_state = sift_simd::agg::crc32c_update(crc_state, &scratch.raw[..len as usize]);
             }
             let wnsub = wsubs.min(nsub - first);
             let w = PackWindow {
-                raw: raw.as_ptr(),
+                raw: scratch.raw.as_ptr(),
                 start: start + off,
                 len,
                 nsub: wnsub,
@@ -419,16 +444,16 @@ pub(crate) fn pack_subs_core(
                 base_sub: 0,
                 old_raw_len: 0,
                 old_blob_len: 0,
-                slots: slots.as_mut_ptr(),
+                slots: scratch.slots.as_mut_ptr(),
                 cap,
-                planes: crate::nullable_mut(&mut planes),
+                planes: planes_ptr,
                 level,
-                subs: subs.as_mut_ptr(),
+                subs: scratch.subs.as_mut_ptr(),
                 queue: PackQueue::new(),
             };
             run_pack_window(&w, nthreads.min(wnsub as i32))?;
-            for (i, sub) in subs.iter().enumerate().take(wnsub as usize) {
-                let payload = sub.payload(i, &slots, cap, &raw);
+            for (i, sub) in scratch.subs.iter().enumerate().take(wnsub as usize) {
+                let payload = sub.payload(i, &scratch.slots, cap, &scratch.raw);
                 let take = payload.len() as u32;
                 let sub_off = if !wr_out.is_null() {
                     let (cur, _, _, _) = super::scope_write_meta(wr_out);
@@ -469,7 +494,7 @@ pub(crate) fn pack_subs_core(
             } else if nsub == 0 {
                 crc32c(&[])
             } else {
-                crc32c(&full_raw)
+                !crc_state
             };
             *raw_crc_out = crc_val;
         }
@@ -500,6 +525,62 @@ pub(crate) fn pack_subs_core(
         Ok(si_len)
     }
 }
+pub(crate) fn pack_subs_core(
+    raw_obj: *const CSiftScopeSection,
+    start: u64,
+    raw_len: u64,
+    spans: *const CScopePlaneSpan,
+    nspans: u32,
+    level: i32,
+    vec_out: Option<&mut Vec<u8>>,
+    wr_out: *mut crate::cube::abi::SiftScopeWriteC,
+    raw_crc_out: *mut u32,
+    patch: *mut CScopeSubIndexPatch,
+) -> Result<u64, SiftError> {
+    let mut scratch = PackScratch::default();
+    pack_subs_core_with_scratch(
+        raw_obj,
+        start,
+        raw_len,
+        spans,
+        nspans,
+        level,
+        vec_out,
+        wr_out,
+        raw_crc_out,
+        patch,
+        &mut scratch,
+    )
+}
+pub(crate) fn sift_rs_f2b_pack_subs_to_with_scratch(
+    raw_obj: *const CSiftScopeSection,
+    start: u64,
+    raw_len: u64,
+    spans: *const CScopePlaneSpan,
+    nspans: u32,
+    level: i32,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    raw_crc_out: *mut u32,
+    patch: &mut CScopeSubIndexPatch,
+    plen_out: &mut u64,
+    scratch: &mut PackScratch,
+) -> Result<(), sift_host::SiftError> {
+    let plen = pack_subs_core_with_scratch(
+        raw_obj,
+        start,
+        raw_len,
+        spans,
+        nspans,
+        level,
+        None,
+        out,
+        raw_crc_out,
+        patch,
+        scratch,
+    )?;
+    *plen_out = plen;
+    Ok(())
+}
 pub(crate) fn sift_rs_f2b_pack_subs_to(
     raw_obj: *const CSiftScopeSection,
     start: u64,
@@ -512,20 +593,20 @@ pub(crate) fn sift_rs_f2b_pack_subs_to(
     patch: &mut CScopeSubIndexPatch,
     plen_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let plen = pack_subs_core(
+    let mut scratch = PackScratch::default();
+    sift_rs_f2b_pack_subs_to_with_scratch(
         raw_obj,
         start,
         raw_len,
         spans,
         nspans,
         level,
-        None,
         out,
         raw_crc_out,
         patch,
-    )?;
-    *plen_out = plen;
-    Ok(())
+        plen_out,
+        &mut scratch,
+    )
 }
 pub(crate) fn sift_scope_pack_par_ready(nitems: u32) -> bool {
     sift_f2b_hook_pack_threads(nitems) >= 2

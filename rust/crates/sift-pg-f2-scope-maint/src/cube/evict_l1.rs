@@ -7,12 +7,70 @@ use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dirty::{mm_set, mm_test, mm_zero};
 use crate::f2::cube::palloc;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
-use crate::f2::cube::wire::{put_pod, put_var, si_append, wire_zig};
+use crate::f2::cube::wire::{si_append, wire_zig};
 use core::ffi::c_char;
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 const SIFT_L1_ROWBUF_FOLD: usize = 256 * 1024;
+const L1_PUSH_STACK_BYTES: usize = 2048;
 use crate::f2::cube::common::SIFT_L1_ROWBUF_FOLD_SMALL;
+struct StackRowBuf<'a> {
+    dst: &'a mut crate::f2::cube::abi::StringInfoDataC,
+    buf: [u8; L1_PUSH_STACK_BYTES],
+    len: usize,
+}
+impl<'a> StackRowBuf<'a> {
+    #[inline]
+    fn new(dst: &'a mut crate::f2::cube::abi::StringInfoDataC) -> Self {
+        Self {
+            dst,
+            buf: [0u8; L1_PUSH_STACK_BYTES],
+            len: 0,
+        }
+    }
+    #[inline]
+    unsafe fn flush(&mut self) -> Result<(), sift_host::SiftError> {
+        if self.len > 0 {
+            let n = self.len;
+            self.len = 0;
+            unsafe { si_append(ptr::from_mut(self.dst).cast(), &self.buf[..n])? };
+        }
+        Ok(())
+    }
+    #[inline]
+    unsafe fn push_bytes(&mut self, src: &[u8]) -> Result<(), sift_host::SiftError> {
+        if self.len + src.len() > self.buf.len() {
+            unsafe { self.flush()? };
+        }
+        if src.len() > self.buf.len() {
+            return unsafe { si_append(ptr::from_mut(self.dst).cast(), src) };
+        }
+        self.buf[self.len..self.len + src.len()].copy_from_slice(src);
+        self.len += src.len();
+        Ok(())
+    }
+    #[inline]
+    unsafe fn push_pod<T: Copy>(&mut self, v: &T) -> Result<(), sift_host::SiftError> {
+        let bytes = unsafe {
+            core::slice::from_raw_parts(ptr::from_ref(v).cast::<u8>(), size_of::<T>())
+        };
+        unsafe { self.push_bytes(bytes) }
+    }
+    #[inline]
+    unsafe fn push_var(&mut self, mut v: u64) -> Result<(), sift_host::SiftError> {
+        let mut tmp = [0u8; 10];
+        let mut n = 0usize;
+        while v >= 0x80 {
+            tmp[n] = ((v as u8) & 0x7F) | 0x80;
+            n += 1;
+            v >>= 7;
+        }
+        tmp[n] = v as u8;
+        n += 1;
+        unsafe { self.push_bytes(&tmp[..n]) }
+    }
+}
 pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -61,7 +119,8 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 dim_mask |= 1u16 << d;
             }
         }
-        let mut tmp = Vec::with_capacity(nsel as usize * 32 + 64);
+        let orig_len = kr.l1_rows.len;
+        let mut sbuf = StackRowBuf::new(&mut kr.l1_rows);
         for &r in sel_s {
             let ri = r as usize;
             let has_t =
@@ -104,12 +163,12 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             }
             let hdr_flags: u32 = u32::from(dim_mask)
                 | (u32::from((if has_t { 1u16 } else { 0u16 }) | dset_flags) << 16);
-            put_pod(&mut tmp, &valid_mask);
-            put_pod(&mut tmp, &skip_mask);
-            put_pod(&mut tmp, &hdr_flags);
+            sbuf.push_pod(&valid_mask)?;
+            sbuf.push_pod(&skip_mask)?;
+            sbuf.push_pod(&hdr_flags)?;
             if has_t {
                 let t = *rr.time.add(ri);
-                put_pod(&mut tmp, &t);
+                sbuf.push_pod(&t)?;
                 if ht {
                     sift_rs_f2a_mmap_add(&mut kr.mmap, scope_month_of(t), kr.narrivals)?;
                 }
@@ -122,6 +181,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                         let mr = &*map;
                         if !mr.map[di].is_null() && v >= 0 {
                             if (v as u64) >= u64::from(mr.nmap[di]) {
+                                sbuf.dst.len = orig_len;
                                 return Err(crate::err_of(
                                     SiftStatus::ErrInvariant,
                                     "scope cube: dictionary code outside its part dictionary",
@@ -130,24 +190,22 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                             v = i64::from(*mr.map[di].add(v as usize));
                         }
                     }
-                    put_var(&mut tmp, wire_zig(v));
+                    sbuf.push_var(wire_zig(v))?;
                 }
             }
             for m in 0..u32::from(sh.nmeas) {
                 if mm_test(valid_mask, m) {
                     let val = *rr.meas[m as usize].add(ri);
-                    put_pod(&mut tmp, &val);
+                    sbuf.push_pod(&val)?;
                 }
             }
             for d in 0..u32::from(sh.ndsets) {
                 if (dset_flags & (1u16 << (1 + d))) != 0 {
-                    put_var(&mut tmp, wire_zig(dset_val[d as usize]));
+                    sbuf.push_var(wire_zig(dset_val[d as usize]))?;
                 }
             }
         }
-        if !tmp.is_empty() {
-            si_append(ptr::from_mut(&mut kr.l1_rows).cast(), &tmp)?;
-        }
+        sbuf.flush()?;
         let fold_at = if kr.nrefs + 1 < SIFT_SCOPE_L1_MIN {
             SIFT_L1_ROWBUF_FOLD_SMALL
         } else {

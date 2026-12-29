@@ -158,7 +158,6 @@ pub const fn try_patch_eligible(e: TryPatchEligibility) -> bool {
         && !e.legacy_f2
         && !e.renumber
         && e.nretired_gens == 0
-        && e.nchanged == 0
         && !e.has_delta_overlay
         && pcontrib_ok
         && e.old_nkeys > 0
@@ -314,5 +313,62 @@ impl EmCopySpanCoalescer {
     #[inline]
     pub fn flush(&mut self) -> Option<EmCopySpan> {
         self.pending.take()
+    }
+}
+
+/// Maximum deduplicated `ent_id`s materialized per group in `sift_pg_w5b_probe_via`
+/// before falling back to spool-seek replay.
+pub const VIA_GRP_ENTS_CAP: usize = 65_536;
+
+/// Reusable deduplicating buffer for a single sorted group run `(cur_grp == g)`
+/// during 2-leg `via` probing. Eliminates `O(|K_g| * |M_g|)` spool re-seeking
+/// when a group's distinct entity count fits within `VIA_GRP_ENTS_CAP`.
+#[derive(Clone, Debug, Default)]
+pub struct ViaGroupRun {
+    ents: Vec<i64>,
+    cap: usize,
+    materialized: bool,
+}
+
+impl ViaGroupRun {
+    #[inline]
+    pub fn new() -> Self {
+        Self::with_cap(VIA_GRP_ENTS_CAP)
+    }
+
+    #[inline]
+    pub fn with_cap(cap: usize) -> Self {
+        Self {
+            ents: Vec::new(),
+            cap,
+            materialized: true,
+        }
+    }
+
+    #[inline]
+    pub fn reset(&mut self) {
+        self.ents.clear();
+        self.materialized = true;
+    }
+
+    /// Observes the next sorted `ent_id` in the current group run.
+    #[inline]
+    pub fn push_sorted(&mut self, ent_id: i64) {
+        if !self.materialized || self.ents.last().copied() == Some(ent_id) {
+            return;
+        }
+        if self.ents.len() < self.cap {
+            self.ents.push(ent_id);
+        } else {
+            self.materialized = false;
+            self.ents.clear();
+        }
+    }
+
+    /// Returns the deduplicated entity slice when materialized, or `None` if
+    /// the group exceeded the cap and must fall back to spool-seek replay.
+    #[inline]
+    pub fn materialized_ents(&self) -> Option<&[i64]> {
+        self.materialized.then_some(self.ents.as_slice())
     }
 }

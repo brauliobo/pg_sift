@@ -12,7 +12,7 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::{scube_read_slice, sift_rs_f2a_scube_read_needs};
 use crate::f2::cube::dayblock::{
-    l1_excl_fold_inner, sift_scope_day_of, sift_scope_year_of, sift_sday_free, sift_sday_init,
+    l1_excl_fold_inner, sift_scope_day_of, sift_sday_free, sift_sday_init,
 };
 use crate::f2::cube::dirty::repair::sift_rs_f2a_scope_fold_node_days_range;
 use crate::f2::cube::native_v3::{
@@ -212,8 +212,9 @@ where
 unsafe fn v3_blob_month_cube(
     months_bytes: &[u8],
     nmonths: u32,
-    want_key: i32,
-    by_year: bool,
+    filter_months: bool,
+    lo_m: i32,
+    hi_m: i32,
     distinct: bool,
     dim_bins: bool,
     out: *mut SiftScopeCubeAccC,
@@ -223,11 +224,7 @@ unsafe fn v3_blob_month_cube(
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(16);
         for_each_month_blob_entry(months_bytes, nmonths, |mid, slice| {
-            let wanted = if by_year {
-                sift_scope_year_of(mid) == want_key
-            } else {
-                want_key == SIFT_SCOPE_NO_MONTH || mid == want_key
-            };
+            let wanted = !filter_months || (mid >= lo_m && mid <= hi_m);
             if wanted {
                 let mut mc: SiftScopeCubeAccC = FromZeros::new_zeroed();
                 let ok = scube_read_slice(slice, distinct, dim_bins, &raw mut mc, err)?;
@@ -245,8 +242,6 @@ unsafe fn v3_blob_month_cube(
 unsafe fn v3_key_cube_common(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
-    want: i32,
-    by_year: bool,
     distinct: bool,
     dim_bins: bool,
     filter_months: bool,
@@ -265,7 +260,7 @@ unsafe fn v3_key_cube_common(
             hi_m,
             err,
             |part_cubes, _e, bh, payload_off, err| {
-                if !by_year && want == SIFT_SCOPE_NO_MONTH && bh.all_len > 0 {
+                if !filter_months && bh.all_len > 0 {
                     let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
                     let mut ok = false;
                     crate::check_status(crate::status_of(
@@ -293,7 +288,16 @@ unsafe fn v3_key_cube_common(
                 }
                 with_v3_months_slice(part_cubes.cast(), bh, payload_off, err, |msl| {
                     v3_blob_month_cube(
-                        msl, bh.nmonths, want, by_year, distinct, dim_bins, out, &mut have, err,
+                        msl,
+                        bh.nmonths,
+                        filter_months,
+                        lo_m,
+                        hi_m,
+                        distinct,
+                        dim_bins,
+                        out,
+                        &mut have,
+                        err,
                     )
                 })
             },
@@ -315,6 +319,34 @@ unsafe fn v3_key_cube_common(
         }
     }
 }
+pub(crate) unsafe fn sift_rs_f2a_v3_key_month_range_cube_needs(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    key_ord: u32,
+    mo_lo: i32,
+    mo_hi: i32,
+    distinct: bool,
+    dim_bins: bool,
+    out: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::f2::cube::abi::sift_f2a_phase_visit_v3(17);
+        let filt = mo_lo != SIFT_SCOPE_NO_MONTH;
+        if filt && mo_lo > mo_hi {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        match v3_key_cube_common(
+            m, key_ord, distinct, dim_bins, filt, mo_lo, mo_hi, out, err,
+        ) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
+        }
+    })
+}
 pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -324,19 +356,11 @@ pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        crate::f2::cube::abi::sift_f2a_phase_visit_v3(17);
-        let filt = month != SIFT_SCOPE_NO_MONTH;
-        match v3_key_cube_common(
-            m, key_ord, month, false, distinct, dim_bins, filt, month, month, out, err,
-        ) {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+    unsafe {
+        sift_rs_f2a_v3_key_month_range_cube_needs(
+            m, key_ord, month, month, distinct, dim_bins, out, ok_out,
+        )
+    }
 }
 pub unsafe fn sift_rs_f2a_v3_key_year_cube(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -349,9 +373,7 @@ pub unsafe fn sift_rs_f2a_v3_key_year_cube(
     sift_pg_base::guard::call_host(|err| unsafe {
         let lo_m = (year - 2000) * 12;
         let hi_m = lo_m + 11;
-        match v3_key_cube_common(
-            m, key_ord, year, true, distinct, true, true, lo_m, hi_m, out, err,
-        ) {
+        match v3_key_cube_common(m, key_ord, distinct, true, true, lo_m, hi_m, out, err) {
             Ok(ok) => {
                 *ok_out = ok;
                 SiftStatus::Ok

@@ -31,6 +31,7 @@
 //!   summary object assembly / refresh patching.
 
 pub mod absorbed_alg;
+pub mod day_pack_policy;
 pub mod em_memo;
 pub mod ent_month;
 pub mod heap_alg;

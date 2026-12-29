@@ -96,16 +96,17 @@ pub fn fold_part_local_roots(
     Some(out)
 }
 
-/// K-way merge over `ns` sorted key sources, caching each source's current root
-/// and using a min-heap when `ns > 4`.
-pub fn merge_sorted_sources<R, ReadFn, EmitFn, E>(
+/// K-way merge over `ns` sorted key sources, grouping all matching sources for
+/// each distinct key before invoking `on_key(dst_ord, &[(src_idx, src_ord, R)])`.
+/// Sources within each group are ordered by ascending `src_idx`.
+pub fn merge_sorted_sources_grouped<R, ReadFn, EmitFn, E>(
     ns: usize,
     mut read_next: ReadFn,
-    mut on_match: EmitFn,
+    mut on_key: EmitFn,
 ) -> Result<u32, E>
 where
     ReadFn: FnMut(usize, u32) -> Result<Option<(i64, R)>, E>,
-    EmitFn: FnMut(u32, usize, u32, &R) -> Result<(), E>,
+    EmitFn: FnMut(u32, &[(usize, u32, R)]) -> Result<(), E>,
 {
     if ns == 0 {
         return Ok(0);
@@ -115,6 +116,7 @@ where
     for s in 0..ns {
         cur.push(read_next(s, 0)?);
     }
+    let mut group: Vec<(usize, u32, R)> = Vec::with_capacity(ns);
     let mut dst_ord = 0u32;
     if ns <= 4 {
         loop {
@@ -128,15 +130,19 @@ where
             let Some(mk) = min_key else {
                 break;
             };
+            group.clear();
             for s in 0..ns {
                 if cur[s].as_ref().is_some_and(|(k, _)| *k == mk) {
                     let ord = pos[s];
                     if let Some((_, root)) = cur[s].take() {
-                        on_match(dst_ord, s, ord, &root)?;
+                        group.push((s, ord, root));
                     }
-                    pos[s] += 1;
-                    cur[s] = read_next(s, pos[s])?;
                 }
+            }
+            on_key(dst_ord, &group)?;
+            for &(s, _, _) in &group {
+                pos[s] += 1;
+                cur[s] = read_next(s, pos[s])?;
             }
             dst_ord += 1;
         }
@@ -147,22 +153,22 @@ where
                 heap.push(Reverse((*k, s)));
             }
         }
-        let mut matched: Vec<usize> = Vec::with_capacity(ns);
         while let Some(Reverse((mk, first_s))) = heap.pop() {
-            matched.clear();
-            matched.push(first_s);
+            group.clear();
+            if let Some((_, root)) = cur[first_s].take() {
+                group.push((first_s, pos[first_s], root));
+            }
             while let Some(&Reverse((k, s))) = heap.peek() {
                 if k != mk {
                     break;
                 }
                 heap.pop();
-                matched.push(s);
-            }
-            for &s in &matched {
-                let ord = pos[s];
                 if let Some((_, root)) = cur[s].take() {
-                    on_match(dst_ord, s, ord, &root)?;
+                    group.push((s, pos[s], root));
                 }
+            }
+            on_key(dst_ord, &group)?;
+            for &(s, _, _) in &group {
                 pos[s] += 1;
                 cur[s] = read_next(s, pos[s])?;
                 if let Some((next_k, _)) = cur[s] {
@@ -173,6 +179,25 @@ where
         }
     }
     Ok(dst_ord)
+}
+
+/// K-way merge over `ns` sorted key sources, caching each source's current root
+/// and using a min-heap when `ns > 4`.
+pub fn merge_sorted_sources<R, ReadFn, EmitFn, E>(
+    ns: usize,
+    read_next: ReadFn,
+    mut on_match: EmitFn,
+) -> Result<u32, E>
+where
+    ReadFn: FnMut(usize, u32) -> Result<Option<(i64, R)>, E>,
+    EmitFn: FnMut(u32, usize, u32, &R) -> Result<(), E>,
+{
+    merge_sorted_sources_grouped(ns, read_next, |dst_ord, group| {
+        for (s, ord, root) in group {
+            on_match(dst_ord, *s, *ord, root)?;
+        }
+        Ok(())
+    })
 }
 
 /// Whether `sift_rs_f2b_am_build` should refresh `old` instead of discarding it.

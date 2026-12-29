@@ -570,6 +570,8 @@ pub struct RustPcwPools {
     pub blob_pool: SiftScopePoolC,
     pub dir_pool: SiftScopePoolC,
     pub entry_sort: SiftScopeSortC,
+    pub last_key_ord: u32,
+    pub last_part_id: u64,
 }
 #[inline]
 pub(crate) fn shape_needs_pcontrib(shape: SiftScopeShapeC) -> bool {

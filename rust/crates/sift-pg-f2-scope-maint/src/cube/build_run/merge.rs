@@ -264,20 +264,19 @@ unsafe fn emit_merged_key(
     next: *mut SiftScopePoolC,
     k: *const KeyAccC,
     nodes: &[NodeRecC],
+    rec: &mut StringInfoDataC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut rec = StringInfoDataC::default();
-        strinfo_init(&mut rec);
+        rec.len = 0;
         let nodes_ptr = if nodes.is_empty() {
             ptr::null()
         } else {
             nodes.as_ptr()
         };
-        let mut status = put_key(v, k, nodes_ptr, nodes.len() as u32, ptr::null(), &mut rec);
+        let mut status = put_key(v, k, nodes_ptr, nodes.len() as u32, ptr::null(), rec);
         if status.is_ok() {
-            status = append_raw_rec(next, (*k).ord, &rec);
+            status = append_raw_rec(next, (*k).ord, rec);
         }
-        pfree(rec.data);
         status
     }
 }
@@ -306,6 +305,9 @@ unsafe fn runs_merge_level(
             heap: sift_f2_cube::run_merge::RunMergeHeap::with_capacity(fan as usize),
         };
         let mut status: Result<(), sift_host::SiftError> = Ok(());
+        let mut nodes: Vec<NodeRecC> = Vec::new();
+        let mut rec = StringInfoDataC::default();
+        strinfo_init(&mut rec);
         let mut first = 0u32;
         while status.is_ok() && first < total_runs {
             let batch = fan.min(total_runs - first);
@@ -331,7 +333,7 @@ unsafe fn runs_merge_level(
                 } else {
                     let old_cx = sift_f2a_mcxt_switch(merge_cx);
                     let mut k: *mut KeyAccC = ptr::null_mut();
-                    let mut nodes: Vec<NodeRecC> = Vec::new();
+                    nodes.clear();
                     while status.is_ok() {
                         let Some((top_ord, j)) = c.heap.peek_min() else {
                             break;
@@ -367,7 +369,7 @@ unsafe fn runs_merge_level(
                                 );
                                 if status.is_ok() && !folded {
                                     if (*k).narrivals > 0 || !nodes.is_empty() {
-                                        status = emit_merged_key(v, next, k, &nodes);
+                                        status = emit_merged_key(v, next, k, &nodes, &mut rec);
                                         sift_f2a_mcxt_reset(merge_cx);
                                         k = ptr::null_mut();
                                         nodes.clear();
@@ -392,7 +394,7 @@ unsafe fn runs_merge_level(
                         }
                     }
                     if status.is_ok() && !k.is_null() && ((*k).narrivals > 0 || !nodes.is_empty()) {
-                        status = emit_merged_key(v, next, k, &nodes);
+                        status = emit_merged_key(v, next, k, &nodes, &mut rec);
                     }
                     sift_f2a_mcxt_switch(old_cx);
                     sift_f2a_mcxt_reset(merge_cx);
@@ -407,6 +409,7 @@ unsafe fn runs_merge_level(
             }
             first += fan;
         }
+        pfree(rec.data);
         sift_f2a_mcxt_delete(merge_cx);
         if status.is_ok() {
             sift_scpool_close(raw_pool_at(v, cur_at));

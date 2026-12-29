@@ -54,15 +54,18 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
             );
         });
         let mut end = 0u64;
+        let mut grp_run = sift_f2_cube::pcontrib_order::ViaGroupRun::new();
         while st == SiftStatus::Ok && more {
             let g = cur_grp;
             Phase::NextGroup.visit();
             let start = end;
+            grp_run.reset();
             while st == SiftStatus::Ok && more && cur_grp == g {
                 st = sift_host_check_interrupts(err);
                 if st != SiftStatus::Ok {
                     break;
                 }
+                grp_run.push_sorted(cur_key);
                 end += 1;
                 st = host_try_copy(err, || {
                     more = crate::scope::store::cow::api::sift_scope_spool_next(
@@ -83,6 +86,20 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                         return SiftStatus::Ok;
                     }
                     Phase::EmitKeys.visit();
+                    if let Some(ents) = grp_run.materialized_ents() {
+                        for chunk in ents.chunks(256) {
+                            crate::try_status!(sift_host_check_interrupts(eb));
+                            crate::try_status!(host_try_copy(eb, || {
+                                for &sk in chunk {
+                                    let (k0, k1) = if reverse { (sk, code) } else { (code, sk) };
+                                    crate::scope::store::cow::api::sift_scope_spool_put(
+                                        pairs, k0, k1,
+                                    );
+                                }
+                            }));
+                        }
+                        return SiftStatus::Ok;
+                    }
                     crate::try_status!(host_try_copy(eb, || {
                         crate::scope::store::cow::api::sift_scope_spool_seek(&mut *groups, start);
                     }));

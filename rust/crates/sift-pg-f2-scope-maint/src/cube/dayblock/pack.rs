@@ -127,6 +127,30 @@ pub unsafe fn sift_rs_f2a_sday_write_cube(
         si_append(out, &buf)
     }
 }
+pub(super) fn day_pack_mode_for_range(
+    dtr: &SiftScopeDayTableC,
+    start: u32,
+    nentries: u32,
+    force_dense: bool,
+) -> (sift_f2_cube::day_pack_policy::DayPackMode, u8) {
+    use sift_f2_cube::day_pack_policy::choose_day_pack_mode;
+    if force_dense || nentries == 0 {
+        return (choose_day_pack_mode(nentries, 0, force_dense), 0);
+    }
+    let cand_singletons = (0..nentries)
+        .filter(|&i| unsafe { (*dtr.e.add((start + i) as usize)).row_count == 1 })
+        .count() as u32;
+    if cand_singletons == 0 {
+        return (choose_day_pack_mode(nentries, 0, force_dense), 0);
+    }
+    let vf = sparse_analyze_inner(dtr, start, nentries);
+    let nsingletons = if (vf & crate::f2::cube::dayblock_sparse::SP_ALL_SINGLETON) != 0 {
+        nentries
+    } else {
+        cand_singletons.min(nentries.saturating_sub(1))
+    };
+    (choose_day_pack_mode(nentries, nsingletons, force_dense), vf)
+}
 pub(crate) fn dayblock_pack_month_vec(
     key_ord: u32,
     month_id: i32,
@@ -137,9 +161,9 @@ pub(crate) fn dayblock_pack_month_vec(
     out_bytes: &mut Vec<u8>,
     entry: &mut SiftScopeDayBlockEntryC,
 ) -> Result<(), sift_host::SiftError> {
+    use sift_f2_cube::day_pack_policy::DayPackMode;
     let mstart_day = sift_scope_day_of(sift_scope_month_start(month_id));
-    let (mut dense_raw, mut mask) = (Vec::new(), 0u32);
-    let mut cb = Vec::with_capacity(256);
+    let mut mask = 0u32;
     for i in 0..nentries {
         let de = unsafe { &*dtr.e.add((start + i) as usize) };
         let d = de.day_id - mstart_day;
@@ -150,22 +174,29 @@ pub(crate) fn dayblock_pack_month_vec(
             ));
         }
         mask |= 1u32 << (d as u32);
-        cb.clear();
-        sday_write_cube_vec(dtr, start + i, &mut cb)?;
-        put_var(&mut dense_raw, cb.len() as u64);
-        dense_raw.extend_from_slice(&cb);
     }
-    let dense_packed = if dense_raw.len() >= 128 && scope_inner_lz4() {
-        lz4_try_compress(&dense_raw)
-    } else {
-        None
-    };
-    let dense_stored = dense_packed.as_ref().map_or(dense_raw.len(), Vec::len);
     let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
-    let (mut use_sparse, mut sp_raw) = (false, Vec::new());
-    let mut sp_packed: Option<Vec<u8>> = None;
-    if !force_dense && nentries > 0 {
-        let vf = sparse_analyze_inner(dtr, start, nentries);
+    let (mode, vf) = day_pack_mode_for_range(dtr, start, nentries, force_dense);
+    let (mut dense_raw, mut dense_packed) = (Vec::new(), None);
+    let mut dense_stored = usize::MAX;
+    if mode != DayPackMode::SparseOnly {
+        let mut cb = Vec::with_capacity(256);
+        for i in 0..nentries {
+            cb.clear();
+            sday_write_cube_vec(dtr, start + i, &mut cb)?;
+            put_var(&mut dense_raw, cb.len() as u64);
+            dense_raw.extend_from_slice(&cb);
+        }
+        dense_packed = if dense_raw.len() >= 128 && scope_inner_lz4() {
+            lz4_try_compress(&dense_raw)
+        } else {
+            None
+        };
+        dense_stored = dense_packed.as_ref().map_or(dense_raw.len(), Vec::len);
+    }
+    let (mut sp_raw, mut sp_packed) = (Vec::new(), None);
+    let mut sp_stored = usize::MAX;
+    if mode != DayPackMode::DenseOnly {
         sparse_write_header_vec(&mut sp_raw, &dtr.shape, vf);
         for i in 0..nentries {
             sparse_write_day_vec(&mut sp_raw, dtr, start + i, vf)?;
@@ -175,11 +206,13 @@ pub(crate) fn dayblock_pack_month_vec(
         } else {
             None
         };
-        let sp_stored = sp_packed.as_ref().map_or(sp_raw.len(), Vec::len);
-        if sp_stored < dense_stored {
-            use_sparse = true;
-        }
+        sp_stored = sp_packed.as_ref().map_or(sp_raw.len(), Vec::len);
     }
+    let use_sparse = match mode {
+        DayPackMode::SparseOnly => true,
+        DayPackMode::DenseOnly => false,
+        DayPackMode::TrialBoth => sp_stored < dense_stored,
+    };
     let (raw_len, flags, stored_bytes) = if use_sparse {
         let bytes = sp_packed.as_deref().unwrap_or(&sp_raw);
         (

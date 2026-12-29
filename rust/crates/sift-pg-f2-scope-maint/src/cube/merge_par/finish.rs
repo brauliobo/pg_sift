@@ -1,6 +1,6 @@
 use super::stitch::{
-    OptCellCursor, opt_drain_year_cells, rebind_l2_root, rebind_one_cube, stitch_descs,
-    stitch_excl, stitch_l1_nodes, stitch_roots_and_topk,
+    HandoffBatchCursor, OptCellCursor, ReusableStringInfo, opt_drain_year_cells, rebind_l2_root,
+    rebind_one_cube, stitch_descs, stitch_excl, stitch_l1_nodes, stitch_roots_and_topk,
 };
 use super::*;
 use crate::scope::store::spill_handoff::CSiftHandoffReader;
@@ -92,12 +92,9 @@ unsafe fn stitch_opt_shard(
                         dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
                         dst_pool: *mut c_void,
                         dst_cnt: *mut u32| OptCellCursor {
-            hr,
+            cur: HandoffBatchCursor::new(hr, desc_off, total),
             hr_sec: &hr_sec,
-            desc_off,
             data_off,
-            total,
-            pos: 0,
             dst_wr,
             dst_pool: dst_pool.cast::<SiftScopePoolC>(),
             dst_cnt,
@@ -119,60 +116,92 @@ unsafe fn stitch_opt_shard(
             info.excl_year_pool,
             info.nexcl_years,
         );
+        let mut ek_cur = HandoffBatchCursor::<SiftScopeExclKeyC>::new(
+            hr,
+            ft.excl_key_off,
+            if info.has_excl { ft.nexcl_keys } else { 0 },
+        );
+        let mut em_cur = HandoffBatchCursor::<SiftScopeExclMonthCellC>::new(
+            hr,
+            ft.excl_month_off,
+            if info.has_excl { ft.nexcl_months } else { 0 },
+        );
+        let mut scratch = ReusableStringInfo::new(1024);
         let rsz = size_of::<SiftScopeL2RootC>() as u64;
-        let eksz = size_of::<SiftScopeExclKeyC>() as u64;
-        let emsz = size_of::<SiftScopeExclMonthCellC>() as u64;
         let mut topk_pos = 0u64;
-        let mut ek_pos = 0u32;
-        let mut em_pos = 0u32;
-        for k in 0..ft.nkeys {
+        let mut roots = [SiftScopeL2RootC::default(); SHARD_ROOT_BATCH];
+        let mut tlens = [0u32; SHARD_ROOT_BATCH];
+        let mut done = 0u32;
+        while done < ft.nkeys {
+            let take = (ft.nkeys - done).min(SHARD_ROOT_BATCH as u32) as usize;
             sift_pg_base::pg::check_interrupts()?;
-            let mut r: SiftScopeL2RootC =
-                super::stitch::handoff_read_pod(hr, ft.root_off + u64::from(k) * rsz)?;
-            let tlen = if (r.flags & SIFT_L2_HAS_TOPK) != 0 {
-                sift_rings_bytes(&r, info.nrings, info.wide)
-            } else {
-                0
-            };
-            if (tlen as usize) > topk_buf.len() {
-                topk_buf.resize((tlen as usize).max(4096), 0);
+            sift_f2a_handoff_read(
+                hr,
+                ft.root_off + u64::from(done) * rsz,
+                (take as u64) * rsz,
+                roots.as_mut_ptr().cast(),
+            )?;
+            let mut batch_topk = 0u32;
+            for (i, r) in roots.iter().enumerate().take(take) {
+                tlens[i] = if (r.flags & SIFT_L2_HAS_TOPK) != 0 {
+                    sift_rings_bytes(r, info.nrings, info.wide)
+                } else {
+                    0
+                };
+                batch_topk += tlens[i];
             }
-            if tlen > 0 {
+            if batch_topk > 0 {
+                if (batch_topk as usize) > topk_buf.len() {
+                    topk_buf.resize((batch_topk as usize).max(4096), 0);
+                }
                 sift_f2a_handoff_read(
                     hr,
                     ft.topk_off + topk_pos,
-                    u64::from(tlen),
+                    u64::from(batch_topk),
                     topk_buf.as_mut_ptr().cast(),
                 )?;
+                topk_pos += u64::from(batch_topk);
             }
-            topk_pos += u64::from(tlen);
-            r.l1_first += l1_node_base;
-            let mut need_off64 = false;
-            if (r.flags & SIFT_L2_HAS_MONTHMAP) != 0 {
-                let new_mm = mm_byte_base
-                    + ((((r.reserved1[1] as u32) as u64) << 32) | u64::from(r.monthmap_off));
-                r.monthmap_off = new_mm as u32;
-                r.reserved1[1] = (r.reserved1[1] & !0xFFFF_FFFF) | (new_mm >> 32);
-                if new_mm > u64::from(u32::MAX) {
-                    need_off64 = true;
+            let mut toff = 0usize;
+            for (i, r_in) in roots.iter().enumerate().take(take) {
+                let k = done + i as u32;
+                let mut r = *r_in;
+                let tlen = tlens[i];
+                r.l1_first += l1_node_base;
+                let mut need_off64 = false;
+                if (r.flags & SIFT_L2_HAS_MONTHMAP) != 0 {
+                    let new_mm = mm_byte_base
+                        + ((((r.reserved1[1] as u32) as u64) << 32) | u64::from(r.monthmap_off));
+                    r.monthmap_off = new_mm as u32;
+                    r.reserved1[1] = (r.reserved1[1] & !0xFFFF_FFFF) | (new_mm >> 32);
+                    if new_mm > u64::from(u32::MAX) {
+                        need_off64 = true;
+                    }
                 }
-            }
-            if (r.all_cube_len > 0 || r.nmonths > 0) && (r.flags & SIFT_L2_PART_LOCAL) == 0 {
-                rebind_l2_root(&hr_sec, ft.l2_off, &mut r, info.l2_wr, opt, &mut need_off64)?;
-            }
-            let tp = if tlen > 0 {
-                topk_buf.as_ptr().cast::<c_char>()
-            } else {
-                ptr::null()
-            };
-            sift_rs_f2a_emit_stream_stitch_root(st, &mut r, tp, tlen, need_off64)?;
-            opt_drain_year_cells(&mut y_cur, key_ord_base, k, 0, true)?;
-            if info.has_excl && ek_pos < ft.nexcl_keys {
-                let mut ek: SiftScopeExclKeyC = super::stitch::handoff_read_pod(
-                    hr,
-                    ft.excl_key_off + u64::from(ek_pos) * eksz,
-                )?;
-                if ek.key_ord == k {
+                if (r.all_cube_len > 0 || r.nmonths > 0) && (r.flags & SIFT_L2_PART_LOCAL) == 0 {
+                    rebind_l2_root(
+                        &hr_sec,
+                        ft.l2_off,
+                        &mut r,
+                        info.l2_wr,
+                        opt,
+                        &mut need_off64,
+                        &mut scratch,
+                    )?;
+                }
+                let tp = if tlen > 0 {
+                    topk_buf.as_ptr().add(toff).cast::<c_char>()
+                } else {
+                    ptr::null()
+                };
+                sift_rs_f2a_emit_stream_stitch_root(st, &mut r, tp, tlen, need_off64)?;
+                toff += tlen as usize;
+                opt_drain_year_cells(&mut y_cur, key_ord_base, k, 0, true, &mut scratch)?;
+                if info.has_excl
+                    && let Some(mut ek) = ek_cur.peek()?
+                    && ek.key_ord == k
+                {
+                    ek_cur.advance();
                     let old_y_end = ek.year_dir_off + u32::from(ek.nyears);
                     let old_m_end = ek.month_dir_off + u32::from(ek.nmonths);
                     ek.key_ord += key_ord_base;
@@ -183,15 +212,22 @@ unsafe fn stitch_opt_shard(
                         &mut ek.all_len,
                         info.excl_wr,
                         opt,
+                        &mut scratch,
                     )?;
                     ek.year_dir_off = *info.nexcl_years;
                     ek.month_dir_off = *info.nexcl_months;
-                    opt_drain_year_cells(&mut ey_cur, key_ord_base, k, old_y_end, false)?;
-                    while em_pos < ft.nexcl_months && em_pos < old_m_end {
-                        let mut em: SiftScopeExclMonthCellC = super::stitch::handoff_read_pod(
-                            hr,
-                            ft.excl_month_off + u64::from(em_pos) * emsz,
-                        )?;
+                    opt_drain_year_cells(
+                        &mut ey_cur,
+                        key_ord_base,
+                        k,
+                        old_y_end,
+                        false,
+                        &mut scratch,
+                    )?;
+                    while em_cur.pos() < old_m_end {
+                        let Some(mut em) = em_cur.next()? else {
+                            break;
+                        };
                         rebind_exclusion(
                             &hr_sec,
                             ft.excl_off,
@@ -199,14 +235,14 @@ unsafe fn stitch_opt_shard(
                             &mut em.cube_len,
                             info.excl_wr,
                             opt,
+                            &mut scratch,
                         )?;
                         append_pod_and_inc(info.excl_month_pool, &em, info.nexcl_months)?;
-                        em_pos += 1;
                     }
                     append_pod_and_inc(info.excl_key_pool, &ek, info.nexcl_keys)?;
-                    ek_pos += 1;
                 }
             }
+            done += take as u32;
         }
         if topk_pos != ft.topk_len {
             return Err(crate::err_of(
@@ -232,9 +268,9 @@ unsafe fn stitch_opt_shard(
         }
         if info.has_excl && ft.nexcl_dbs > 0 {
             let dsz = size_of::<SiftScopeDayBlockEntryC>() as u64;
-            for i in 0..ft.nexcl_dbs {
-                let mut db: SiftScopeDayBlockEntryC =
-                    super::stitch::handoff_read_pod(hr, ft.excl_db_off + u64::from(i) * dsz)?;
+            let mut db_cur =
+                HandoffBatchCursor::<SiftScopeDayBlockEntryC>::new(hr, ft.excl_db_off, ft.nexcl_dbs);
+            while let Some(mut db) = db_cur.next()? {
                 let new_off = (*info.excl_wr).len;
                 shard_copy_to_write(
                     hr,
@@ -582,8 +618,9 @@ unsafe fn rebind_exclusion(
     len: &mut u32,
     writer: *mut crate::cube::abi::SiftScopeWriteC,
     opt: *mut SiftOptWritersC,
+    scratch: &mut ReusableStringInfo,
 ) -> Result<(), sift_host::SiftError> {
     let source = base + *offset;
     *offset = unsafe { (*writer).len };
-    unsafe { rebind_one_cube(section, source, *len, writer, opt, len) }
+    unsafe { rebind_one_cube(section, source, *len, writer, opt, len, scratch) }
 }

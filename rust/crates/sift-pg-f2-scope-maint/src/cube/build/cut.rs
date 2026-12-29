@@ -475,16 +475,24 @@ pub(super) unsafe fn granule_cut(
             + size_of::<SiftMembershipsC>();
         *v.gran_peak = (*v.gran_peak).max(gp);
         let budget = *v.budget;
-        let sh_terms = usize::from(sp.shape.ndims)
-            + usize::from(sp.shape.nrollups)
-            + usize::from(sp.shape.nmeas);
-        let fold_est = (mset.nuniq as usize)
-            * (65536 + sh_terms * 65536 * if sp.time_leaf >= 0 { 8 } else { 1 });
-        let fold_members = mset.nuniq > 0
-            && mset.nuniq <= 64
-            && rows.n >= mset.nuniq * 2
-            && budget >= 512 * 1024
-            && fold_est <= budget / 4;
+        let rec_bytes = crate::f2::cube::extrema::rec_size(&sp.shape, 1);
+        let fold_est = sift_f2_cube::day_pack_policy::estimate_fold_members_bytes(
+            rows.n,
+            mset.nuniq,
+            u16::from(sp.shape.ndims),
+            u16::from(sp.shape.nrollups),
+            u16::from(sp.shape.nmeas),
+            sp.time_leaf >= 0,
+            rec_bytes,
+        );
+        let fold_members = sift_f2_cube::day_pack_policy::should_fold_members(
+            rows.n,
+            mset.nuniq,
+            u64::from(mset.total),
+            mset.nruns,
+            budget,
+            fold_est,
+        );
         let mut folds = ptr::null_mut();
         let mut seen: *mut u32 = ptr::null_mut();
         let mut seen_gen = 0u32;

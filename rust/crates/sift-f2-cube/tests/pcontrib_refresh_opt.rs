@@ -470,3 +470,34 @@ fn member_run_cap_and_mpost_rdep_thresholds() {
     assert!(mpost_should_build_rdep(4, 10));
     assert!(!mpost_should_build_rdep(4, 0));
 }
+
+#[test]
+fn try_patch_enabled_for_nchanged_nonzero() {
+    let mut e = base_eligibility();
+    e.nchanged = 1;
+    assert!(
+        try_patch_eligible(e),
+        "try_patch must be enabled when nchanged > 0"
+    );
+
+    e.nchanged = 50;
+    assert!(
+        try_patch_eligible(e),
+        "try_patch must be enabled for multi-member membership churn"
+    );
+
+    // Must still decline when retired_gens > 0.
+    let mut with_retired = e;
+    with_retired.nretired_gens = 1;
+    assert!(!try_patch_eligible(with_retired));
+
+    // Must still decline when >= 1/16 of keys are dirty.
+    let mut too_many = e;
+    too_many.nplans = 625;
+    assert!(!try_patch_eligible(too_many));
+
+    // Must still decline when delta_overlay is active.
+    let mut with_ov = e;
+    with_ov.has_delta_overlay = true;
+    assert!(!try_patch_eligible(with_ov));
+}

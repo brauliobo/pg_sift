@@ -1,7 +1,9 @@
 use sift_f2_cube::part_local::{
     PartLocalRootInput, PartLocalRootMeta, compute_part_local, fold_part_local_roots,
-    merge_sorted_sources, should_refresh_old, should_slice_rebuild,
+    merge_sorted_sources, merge_sorted_sources_grouped, should_refresh_old, should_slice_rebuild,
 };
+use sift_f2_cube::pcontrib_order::{PcontribFinishPlan, PcontribOrderState, PcontribPushAction};
+use std::time::Instant;
 
 fn root(
     row_count: u64,
@@ -185,4 +187,273 @@ fn building_progress_preserved_with_workers_under_step_cap() {
     assert!(!should_slice_rebuild(0, true, false, true, 4));
     assert!(should_refresh_old(true, false, 1024, 4));
     assert!(should_slice_rebuild(1024, true, true, false, 4));
+}
+
+#[derive(Clone, Debug)]
+struct SynthKeyContrib {
+    key: i64,
+    // Empty means single-part key in this source (requires L2 encode if emitted);
+    // non-empty means pre-existing sorted (part_id, payload) pcontrib entries.
+    single_part_id: u64,
+    entries: Vec<(u64, u64)>,
+}
+
+#[test]
+fn pcontrib_grouped_merge_zero_copy_parity_and_bench() {
+    const NKEYS: usize = 50_000;
+    const NSRC: usize = 8;
+    let mut sources: Vec<Vec<SynthKeyContrib>> = vec![Vec::new(); NSRC];
+
+    for k in 0..NKEYS {
+        let key = (k as i64) * 3 + 7;
+        let bucket = k % 10;
+        if bucket < 6 {
+            // 60%: single-source single-part
+            let s = k % NSRC;
+            let pid = 100 + (k % 16) as u64;
+            sources[s].push(SynthKeyContrib {
+                key,
+                single_part_id: pid,
+                entries: Vec::new(),
+            });
+        } else if bucket < 8 {
+            // 20%: multi-source same-part (two sources share the same part_id)
+            let s0 = k % NSRC;
+            let s1 = (k + 3) % NSRC;
+            let pid = 200 + (k % 8) as u64;
+            let (lo_s, hi_s) = if s0 < s1 { (s0, s1) } else { (s1, s0) };
+            sources[lo_s].push(SynthKeyContrib {
+                key,
+                single_part_id: pid,
+                entries: Vec::new(),
+            });
+            sources[hi_s].push(SynthKeyContrib {
+                key,
+                single_part_id: pid,
+                entries: Vec::new(),
+            });
+        } else {
+            // 20%: multi-source out-of-order part_ids across sources
+            let s0 = k % (NSRC - 2);
+            let s1 = s0 + 1;
+            let s2 = s0 + 2;
+            let base_pid = 300 + (k % 10) as u64 * 10;
+            // Source s0 has highest part_id, s1 has lowest, s2 has middle.
+            sources[s0].push(SynthKeyContrib {
+                key,
+                single_part_id: 0,
+                entries: vec![(base_pid + 30, (key as u64) ^ 0xA1)],
+            });
+            sources[s1].push(SynthKeyContrib {
+                key,
+                single_part_id: 0,
+                entries: vec![(base_pid + 10, (key as u64) ^ 0xB2)],
+            });
+            sources[s2].push(SynthKeyContrib {
+                key,
+                single_part_id: 0,
+                entries: vec![(base_pid + 20, (key as u64) ^ 0xC3)],
+            });
+        }
+    }
+
+    // BEFORE: ungrouped merge_sorted_sources with skip_single_part=false and no per-key sort.
+    let t_before = Instant::now();
+    let mut ost_before = PcontribOrderState::default();
+    let mut prev_before: Option<(u32, u64)> = None;
+    let mut spills_before = 0usize;
+    let mut single_encodes_before = 0usize;
+    let mut raw_before: Vec<(u32, u64, u64)> = Vec::new();
+    let ndst_before = merge_sorted_sources(
+        NSRC,
+        |s, ord| -> Result<Option<(i64, usize)>, ()> {
+            Ok(sources[s].get(ord as usize).map(|c| (c.key, ord as usize)))
+        },
+        |dst_ord, s, _src_ord, &idx| {
+            let c = &sources[s][idx];
+            if c.entries.is_empty() {
+                single_encodes_before += 1;
+                let act = ost_before.observe_push(prev_before, dst_ord, c.single_part_id);
+                if act == PcontribPushAction::SpillToSort {
+                    spills_before += 1;
+                }
+                prev_before = Some((dst_ord, c.single_part_id));
+                raw_before.push((dst_ord, c.single_part_id, (c.key as u64) ^ c.single_part_id));
+            } else {
+                for &(pid, pay) in &c.entries {
+                    let act = ost_before.observe_push(prev_before, dst_ord, pid);
+                    if act == PcontribPushAction::SpillToSort {
+                        spills_before += 1;
+                    }
+                    prev_before = Some((dst_ord, pid));
+                    raw_before.push((dst_ord, pid, pay));
+                }
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    let plan_before = ost_before.finish_plan(raw_before.len() as u32, true);
+    // Reference finish: sort by (dst_ord, part_id) and drop single-part keys.
+    raw_before.sort_by_key(|&(o, pid, _)| (o, pid));
+    let mut expected_out: Vec<(u32, u64, u64)> = Vec::new();
+    let mut i = 0usize;
+    while i < raw_before.len() {
+        let ord = raw_before[i].0;
+        let first_pid = raw_before[i].1;
+        let mut j = i + 1;
+        let mut multi = false;
+        while j < raw_before.len() && raw_before[j].0 == ord {
+            if raw_before[j].1 != first_pid {
+                multi = true;
+            }
+            j += 1;
+        }
+        if multi {
+            expected_out.extend_from_slice(&raw_before[i..j]);
+        }
+        i = j;
+    }
+    let dt_before = t_before.elapsed();
+    assert_eq!(plan_before, PcontribFinishPlan::ExternalSort);
+    assert!(spills_before > 0);
+    assert!(single_encodes_before > 0);
+
+    // AFTER: merge_sorted_sources_grouped + skip_single_part=true + per-key part_id sort.
+    let t_after = Instant::now();
+    let mut ost_after = PcontribOrderState::default();
+    let mut prev_after: Option<(u32, u64)> = None;
+    let mut spills_after = 0usize;
+    let mut single_encodes_after = 0usize;
+    let mut got_after: Vec<(u32, u64, u64)> = Vec::new();
+    let mut key_buf: Vec<(u64, Option<u64>, i64)> = Vec::with_capacity(16);
+    let ndst_after = merge_sorted_sources_grouped(
+        NSRC,
+        |s, ord| -> Result<Option<(i64, usize)>, ()> {
+            Ok(sources[s].get(ord as usize).map(|c| (c.key, ord as usize)))
+        },
+        |dst_ord, group| {
+            if group.len() == 1 {
+                let (s, _src_ord, idx) = group[0];
+                let c = &sources[s][idx];
+                // skip_single_part = true: empty entries => skip without encoding!
+                for &(pid, pay) in &c.entries {
+                    let act = ost_after.observe_push(prev_after, dst_ord, pid);
+                    if act == PcontribPushAction::SpillToSort {
+                        spills_after += 1;
+                    }
+                    prev_after = Some((dst_ord, pid));
+                    got_after.push((dst_ord, pid, pay));
+                }
+                return Ok(());
+            }
+            key_buf.clear();
+            for &(s, _src_ord, idx) in group {
+                let c = &sources[s][idx];
+                if c.entries.is_empty() {
+                    key_buf.push((c.single_part_id, None, c.key));
+                } else {
+                    for &(pid, pay) in &c.entries {
+                        key_buf.push((pid, Some(pay), c.key));
+                    }
+                }
+            }
+            if key_buf.len() <= 1 {
+                return Ok(());
+            }
+            key_buf.sort_unstable_by_key(|&(pid, _, _)| pid);
+            if key_buf[0].0 == key_buf[key_buf.len() - 1].0 {
+                // Multi-source same-part: skip without encoding or pushing.
+                return Ok(());
+            }
+            for &(pid, opt_pay, key) in &key_buf {
+                let pay = match opt_pay {
+                    Some(p) => p,
+                    None => {
+                        single_encodes_after += 1;
+                        (key as u64) ^ pid
+                    }
+                };
+                let act = ost_after.observe_push(prev_after, dst_ord, pid);
+                if act == PcontribPushAction::SpillToSort {
+                    spills_after += 1;
+                }
+                prev_after = Some((dst_ord, pid));
+                got_after.push((dst_ord, pid, pay));
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    let plan_after = ost_after.finish_plan(got_after.len() as u32, true);
+    let dt_after = t_after.elapsed();
+
+    assert_eq!(ndst_after, ndst_before);
+    assert_eq!(ndst_after as usize, NKEYS);
+    assert_eq!(plan_after, PcontribFinishPlan::ZeroCopyInPlace);
+    assert_eq!(spills_after, 0);
+    assert_eq!(single_encodes_after, 0);
+    assert_eq!(got_after, expected_out);
+
+    eprintln!(
+        "[pcontrib_grouped_merge 50k keys x 8 src] BEFORE: {:?} (plan={:?}, spills={}, single_encodes={}) | AFTER: {:?} (plan={:?}, spills={}, single_encodes={})",
+        dt_before,
+        plan_before,
+        spills_before,
+        single_encodes_before,
+        dt_after,
+        plan_after,
+        spills_after,
+        single_encodes_after
+    );
+}
+
+#[test]
+fn streaming_crc32c_matches_oneshot_across_arbitrary_splits() {
+    let splits = [1usize, 3, 17, 64, 4093, 65_536];
+    let lengths = [0usize, 1, 7, 16, 63, 64, 65, 1000, 131_077];
+
+    for &len in &lengths {
+        let data: Vec<u8> = (0..len)
+            .map(|i| ((i.wrapping_mul(131) ^ (i >> 5) ^ 0x5A) & 0xFF) as u8)
+            .collect();
+        let expected = sift_f2_wire::page::crc32c(&data);
+        for &win in &splits {
+            let mut state = !0u32;
+            for chunk in data.chunks(win) {
+                state = sift_simd::agg::crc32c_update(state, chunk);
+            }
+            assert_eq!(
+                !state, expected,
+                "streaming crc32c mismatch for len={len}, split={win}"
+            );
+        }
+    }
+
+    // Benchmark 4 MiB payload across 64 KiB windows: full_raw buffer copy vs streaming update.
+    let total = 4 * 1024 * 1024usize;
+    let payload: Vec<u8> = (0..total).map(|i| (i.wrapping_mul(37) & 0xFF) as u8).collect();
+    let win = 64 * 1024usize;
+
+    let t_buf = Instant::now();
+    let mut full_raw = Vec::with_capacity(total);
+    for chunk in payload.chunks(win) {
+        full_raw.extend_from_slice(chunk);
+    }
+    let crc_buf = sift_f2_wire::page::crc32c(&full_raw);
+    let dt_buf = t_buf.elapsed();
+
+    let t_stream = Instant::now();
+    let mut state = !0u32;
+    for chunk in payload.chunks(win) {
+        state = sift_simd::agg::crc32c_update(state, chunk);
+    }
+    let crc_stream = !state;
+    let dt_stream = t_stream.elapsed();
+
+    assert_eq!(crc_stream, crc_buf);
+    eprintln!(
+        "[streaming_crc32c 4 MiB / 64 KiB windows] BEFORE (full_raw + crc32c): {:?} (+4 MiB RAM) | AFTER (streaming crc32c_update): {:?} (+0 B RAM)",
+        dt_buf, dt_stream
+    );
 }

@@ -23,9 +23,7 @@ use crate::f2::cube::cube::{
     sift_scube_free, sift_smonth_init,
 };
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_dump, sift_rs_f2a_scube_undump};
-use crate::f2::cube::dayblock::{
-    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_days_write, sift_sday_init,
-};
+use crate::f2::cube::dayblock::sift_sday_init;
 use crate::f2::cube::ent_month::{sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin};
 use crate::f2::cube::ent_month_part::sift_em_live;
 use crate::f2::cube::evict::{
