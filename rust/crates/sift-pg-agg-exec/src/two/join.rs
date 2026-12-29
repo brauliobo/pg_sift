@@ -31,34 +31,18 @@ pub unsafe fn sift_rs_two_fmt_io_mem(
     dst[n] = 0;
 }
 type ArmsCompatFn = unsafe fn(*mut c_void, c_int, c_int) -> bool;
-#[derive(Debug)]
-pub struct SiftRsTwoPartitionArmCohortsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub order: &'a0 [c_int],
-    pub nord: c_int,
-    pub narms: c_int,
-    pub eligible: &'a1 [bool],
-    pub has_pair: bool,
-    pub pair_a0: c_int,
-    pub pair_a1: c_int,
-    pub cohort_of: &'a2 mut [c_int],
-    pub cohort_sz: &'a3 mut [c_int],
-    pub cb_ctx: *mut c_void,
-    pub compat_fn: ArmsCompatFn,
-}
 pub unsafe fn sift_rs_two_partition_arm_cohorts(
-    SiftRsTwoPartitionArmCohortsArgs {
-        order,
-        nord,
-        narms,
-        eligible,
-        has_pair,
-        pair_a0,
-        pair_a1,
-        cohort_of,
-        cohort_sz,
-        cb_ctx,
-        compat_fn,
-    }: SiftRsTwoPartitionArmCohortsArgs<'_, '_, '_, '_>,
+    order: &[c_int],
+    nord: c_int,
+    narms: c_int,
+    eligible: &[bool],
+    has_pair: bool,
+    pair_a0: c_int,
+    pair_a1: c_int,
+    cohort_of: &mut [c_int],
+    cohort_sz: &mut [c_int],
+    cb_ctx: *mut c_void,
+    compat_fn: ArmsCompatFn,
 ) -> c_int {
     unsafe {
         let _no = nord.max(0) as usize;
@@ -77,30 +61,16 @@ pub unsafe fn sift_rs_two_partition_arm_cohorts(
         ) as i32
     }
 }
-#[derive(Debug)]
-pub struct SiftRsTwoPairElemCheckArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub leaves0: &'a0 [c_int],
-    pub n0: c_int,
-    pub leaves1: &'a1 [c_int],
-    pub n1: c_int,
-    pub map_out: &'a2 mut [c_int],
-    pub identity_out: &'a3 mut bool,
-    pub m0: &'a4 [u64],
-    pub m1: &'a5 [u64],
-    pub nmasks: c_int,
-}
 pub fn sift_rs_two_pair_elem_check(
-    SiftRsTwoPairElemCheckArgs {
-        leaves0,
-        n0,
-        leaves1,
-        n1,
-        map_out,
-        identity_out,
-        m0,
-        m1,
-        nmasks,
-    }: SiftRsTwoPairElemCheckArgs<'_, '_, '_, '_, '_, '_>,
+    leaves0: &[c_int],
+    n0: c_int,
+    leaves1: &[c_int],
+    n1: c_int,
+    map_out: &mut [c_int],
+    identity_out: &mut bool,
+    m0: &[u64],
+    m1: &[u64],
+    nmasks: c_int,
 ) -> bool {
     let _n0u = n0.max(0) as usize;
     let _n1u = n1.max(0) as usize;

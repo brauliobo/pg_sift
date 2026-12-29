@@ -7,34 +7,18 @@ use sift_pg_f2_storage::storage::abi::consts::SIFT_CFILT_WORDS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_list_len, pg_list_nth};
-#[derive(Debug)]
-pub struct SiftRsMapMonthDayPairArgs {
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub rel: *mut HostRel,
-    pub heap: *mut HostRel,
-    pub base: *mut sift_abi::HostRel,
-    pub spec: *const sift_abi::handles::SiftAggSpec,
-    pub indexes: *mut sift_abi::PgList,
-    pub rows: f64,
-    pub veto_io: *mut *mut sift_abi::PgList,
-    pub cover_share_out: *mut f64,
-    pub out: *mut u32,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_map_month_day_pair(
-    SiftRsMapMonthDayPairArgs {
-        root,
-        rel,
-        heap,
-        base,
-        spec,
-        indexes,
-        rows,
-        veto_io,
-        cover_share_out,
-        out,
-        err,
-    }: SiftRsMapMonthDayPairArgs,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut HostRel,
+    heap: *mut HostRel,
+    base: *mut sift_abi::HostRel,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    indexes: *mut sift_abi::PgList,
+    rows: f64,
+    veto_io: *mut *mut sift_abi::PgList,
+    cover_share_out: *mut f64,
+    out: *mut u32,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = 0 };
     if rows <= 0.0 || spec.is_null() {

@@ -25,34 +25,22 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_mcxt_current, pg_mcxt_switch};
 use sift_pg_table::col::api::SiftColSchema;
-pub(crate) struct SiftF2ePgCostHdrLoadMissArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) meta: *const c_void,
-    pub(crate) syn: *const c_void,
-    pub(crate) hdr_out: &'a0 mut [u8],
-    pub(crate) stats_out: &'a1 mut CPreaggCubeStatsCache,
-    pub(crate) syn_flags_out: &'a2 mut u32,
-    pub(crate) fm_out: &'a3 mut [u8],
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
-    SiftF2ePgCostHdrLoadMissArgs {
-        index,
-        meta,
-        syn,
-        hdr_out,
-        stats_out,
-        syn_flags_out,
-        fm_out,
-        err,
-    }: SiftF2ePgCostHdrLoadMissArgs<'_, '_, '_, '_>,
+    index: *mut HostRel,
+    meta: *const c_void,
+    syn: *const c_void,
+    hdr_out: &mut [u8],
+    stats_out: &mut CPreaggCubeStatsCache,
+    syn_flags_out: &mut u32,
+    fm_out: &mut [u8],
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let hdr_out = hdr_out.as_mut_ptr();
         let fm_out = fm_out.as_mut_ptr();
         if !syn.is_null() {
             let mut sa = leaf::preaggregate::Hdr::new(1, syn.cast_mut().cast(), hdr_out.cast());
-            let st = { sa.call(err) };
+            let st = sa.call(err);
             sift_pg_base::try_status!(st);
             let flags = sa.oid0;
             let ncubes = sa.oid1 as usize;
@@ -83,19 +71,19 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                     syn.cast_mut().cast(),
                     fm_out.cast(),
                 );
-                let st = { fa.call(err) };
+                let st = fa.call(err);
                 sift_pg_base::try_status!(st);
             }
             return SiftStatus::Ok;
         }
-        let mut ledger: SiftDerivedLedger = { zeroed() };
+        let mut ledger: SiftDerivedLedger = zeroed();
         let mut la = leaf::preaggregate::DerivedLedgerRead {
             flag0: true,
             arg0: index.cast(),
             arg1: meta.cast_mut().cast(),
             arg2: (&raw mut ledger).cast(),
         };
-        let st = { la.call(err) };
+        let st = la.call(err);
         sift_pg_base::try_status!(st);
         {
             ptr::copy_nonoverlapping(
@@ -115,7 +103,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
         {
             return SiftStatus::Ok;
         }
-        let old = { pg_mcxt_current() };
+        let old = pg_mcxt_current();
         let (st, scratch) = {
             sift_pg_f2_storage::storage::leaf::pg_create_small_mcxt(
                 old,
@@ -129,11 +117,11 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
         {
             pg_mcxt_switch(scratch)
         };
-        let mut l2: SiftDerivedLedger = { zeroed() };
-        let mut sample: SiftDerivedRecord = { zeroed() };
+        let mut l2: SiftDerivedLedger = zeroed();
+        let mut sample: SiftDerivedRecord = zeroed();
         let mut have_sample = false;
         let (mut st, hd) =
-            { leaf::preaggregate::HasDirectory::new(meta.cast_mut().cast()).with_status(err) };
+            leaf::preaggregate::HasDirectory::new(meta.cast_mut().cast()).with_status(err);
         if st == SiftStatus::Ok && hd.present {
             st = read_directory_sample(index, meta, &raw mut l2, &raw mut sample, err);
             have_sample = st == SiftStatus::Ok && sample.link.derived_gen != 0;
@@ -148,10 +136,10 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 let read_sample = |record: *mut SiftDerivedRecord| {
                     record.as_ref().copied().filter(|r| r.link.derived_gen != 0)
                 };
-                let global = { global_record(&raw mut l2, err) };
+                let global = global_record(&raw mut l2, err);
                 let record = read_sample(global).or_else(|| {
                     (0..l2.n).find_map(|i| {
-                        let mut item: SiftDerivedRecord = { zeroed() };
+                        let mut item: SiftDerivedRecord = zeroed();
                         read_sample(ledger_record(&raw mut l2, &raw mut item, i, err))
                     })
                 });
@@ -174,9 +162,8 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 st = so.call(err);
                 let pp = so.arg0;
                 if st == SiftStatus::Ok && !pp.is_null() {
-                    let ppr = {
-                        &*pp.cast::<sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart>()
-                    };
+                    let ppr =
+                        &*pp.cast::<sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart>();
                     let ncubes = usize::from(ppr.hdr.ncubes);
                     if ncubes > 0 && ncubes <= SIFT_PREAGG_MAX_CUBES {
                         let out = stats_out;
@@ -233,7 +220,7 @@ unsafe fn accum_part_family_meta(
         if rec.is_null() {
             return Ok(false);
         }
-        let rr = { &*rec };
+        let rr = &*rec;
         if rr.link.derived_gen == 0 || rr.part.header_blk == INVALID_BLOCK_NUMBER {
             return Ok(false);
         }
@@ -242,7 +229,7 @@ unsafe fn accum_part_family_meta(
             index.cast(),
             ((&raw const rr.part).cast_mut()).cast(),
         );
-        let st = { po.call(err) };
+        let st = po.call(err);
         if st != SiftStatus::Ok {
             return Err(st);
         }
@@ -255,7 +242,7 @@ unsafe fn accum_part_family_meta(
             po.arg0.cast(),
             pm.as_mut_ptr().cast(),
         );
-        let st = { rd.call(err) };
+        let st = rd.call(err);
         if st != SiftStatus::Ok {
             return Err(st);
         }
@@ -298,18 +285,17 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
             return SiftStatus::Ok;
         }
         let mut hg = leaf::preaggregate::HorizonReadGuard::new(index.cast());
-        let st = { hg.call(err) };
+        let st = hg.call(err);
         sift_pg_base::try_status!(st);
         let guarded = hg.flag0;
-        let old = { pg_mcxt_current() };
+        let old = pg_mcxt_current();
         let mut mc = leaf::primitives::AllocSetContextCreateInternal::new(
             old.cast(),
             (c"sift preagg family meta sample".as_ptr().cast_mut()).cast(),
         );
-        let st = { mc.call(err) };
+        let st = mc.call(err);
         if st != SiftStatus::Ok {
-            let _ug =
-                { leaf::preaggregate::HorizonReadUnguard::new(guarded, index.cast()).query() };
+            let _ug = leaf::preaggregate::HorizonReadUnguard::new(guarded, index.cast()).query();
             return st;
         }
         let scratch: *mut HostMemCtx = mc.arg0.cast();
@@ -318,9 +304,9 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
         };
         let mut has = false;
         let (mut st, hd) =
-            { leaf::preaggregate::HasDirectory::new(meta.cast_mut().cast()).with_status(err) };
+            leaf::preaggregate::HasDirectory::new(meta.cast_mut().cast()).with_status(err);
         if st == SiftStatus::Ok && hd.present {
-            let mut ledger: SiftDerivedLedger = { zeroed() };
+            let mut ledger: SiftDerivedLedger = zeroed();
             if is_global {
                 let mut cf = leaf::preaggregate::DerivedCursorFind::new(
                     SIFT_DERIVED_GLOBAL_GEN,
@@ -336,7 +322,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                     }
                 }
             } else {
-                let mut sample: SiftDerivedRecord = { zeroed() };
+                let mut sample: SiftDerivedRecord = zeroed();
                 st = read_directory_sample(index, meta, &raw mut ledger, &raw mut sample, err);
                 if st == SiftStatus::Ok {
                     match accum_part_family_meta(index, &raw const sample, fm_out, err) {
@@ -355,7 +341,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                 }
             }
         } else if st == SiftStatus::Ok {
-            let mut fl: SiftDerivedLedger = { zeroed() };
+            let mut fl: SiftDerivedLedger = zeroed();
             let mut lr = leaf::preaggregate::DerivedLedgerRead::new(
                 index.cast(),
                 meta.cast_mut().cast(),
@@ -364,7 +350,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
             st = lr.call(err);
             if st == SiftStatus::Ok {
                 if is_global {
-                    let record = { global_record(&raw mut fl, err) };
+                    let record = global_record(&raw mut fl, err);
                     match accum_part_family_meta(index, record.cast(), fm_out, err) {
                         Ok(v) => has = v,
                         Err(e) => st = e,
@@ -372,12 +358,12 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                 } else {
                     let (mut total_parts, mut probed, mut sampled) = (0u32, 0u32, 0u32);
                     for i in 0..fl.n {
-                        let mut item: SiftDerivedRecord = { zeroed() };
-                        let record = { ledger_record(&raw mut fl, &raw mut item, i, err) };
+                        let mut item: SiftDerivedRecord = zeroed();
+                        let record = ledger_record(&raw mut fl, &raw mut item, i, err);
                         if record.is_null() {
                             continue;
                         }
-                        let rec = { &*record.cast::<SiftDerivedRecord>() };
+                        let rec = &*record.cast::<SiftDerivedRecord>();
                         if rec.link.derived_gen == 0 || rec.part.header_blk == INVALID_BLOCK_NUMBER
                         {
                             continue;
@@ -415,7 +401,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
             pg_mcxt_switch(old);
             sift_host_pg_mcxt_delete(scratch, err);
         }
-        let _ug = { leaf::preaggregate::HorizonReadUnguard::new(guarded, index.cast()).query() };
+        let _ug = leaf::preaggregate::HorizonReadUnguard::new(guarded, index.cast()).query();
         if st == SiftStatus::Ok {
             *has_out = has;
         }

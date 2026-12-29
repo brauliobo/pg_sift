@@ -450,30 +450,16 @@ pub unsafe fn sift_f2as_pg_view_datum_idx(
         )
     }
 }
-#[derive(Debug)]
-pub struct SiftF2asPgOrdScanSlabArgs {
-    pub rel: *mut HostRel,
-    pub s: *mut HostF2Scan,
-    pub f: *const CSiftF2Rel,
-    pub schema: *const CSiftColSchema,
-    pub e: *const CSiftPartitionEntry,
-    pub l0_head: u32,
-    pub px: *const sift_abi::HostPendingIndex,
-    pub snap: *mut HostSnap,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_f2as_pg_ord_scan_slab(
-    SiftF2asPgOrdScanSlabArgs {
-        rel,
-        s,
-        f,
-        schema,
-        e,
-        l0_head,
-        px,
-        snap,
-        err,
-    }: SiftF2asPgOrdScanSlabArgs,
+    rel: *mut HostRel,
+    s: *mut HostF2Scan,
+    f: *const CSiftF2Rel,
+    schema: *const CSiftColSchema,
+    e: *const CSiftPartitionEntry,
+    l0_head: u32,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut HostSnap,
+    err: *mut SiftErrBuf,
 ) {
     let mut r = expr::F2AsScanSlab {
         relation: rel.cast(),
@@ -493,7 +479,7 @@ pub unsafe fn sift_f2as_pg_ord_qsort_rows(
     stride: usize,
     os: *mut c_void,
 ) {
-    let cmp = { cbs_main2()[2] }; // f2as_ord_row_qcmp
+    let cmp = cbs_main2()[2]; // f2as_ord_row_qcmp
     unsafe { qsort_arg(rows.cast(), nrows, stride, cmp, os) };
 }
 pub unsafe fn sift_f2as_pg_ord_reg_release(
@@ -688,7 +674,7 @@ pub unsafe fn sift_f2as_pg_scan_sort_drain_begin(s: *mut c_void, err: *mut SiftE
     if crate::common::err_failed(err) {
         return;
     }
-    let cbs = { cbs_main() };
+    let cbs = cbs_main();
     let mut r = expr::F2AsDrain {
         scan: (s).cast(),
         emit: (cbs[11]).cast(),
@@ -748,5 +734,3 @@ pub unsafe fn sift_f2as_pg_pgexpr_eval(
         scan::sift_pg_f2scan_agg_pgexpr_eval(pg.cast(), (in_vecs.cast_mut()).cast(), bs.cast(), err)
     };
 }
-
-pub use live_elements::SiftR3PgLiveElemMeasAddI64Args;

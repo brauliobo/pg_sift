@@ -34,7 +34,7 @@ pub unsafe fn sift_ht_ext_ptr(ht: *const CSiftSaltedHT, slot: *const CSiftAggSlo
 }
 pub use crate::group::dist_ops::sift_rs_group_dist_note_group as sift_r3_dt_note_group;
 pub use crate::leaf::{
-    SiftR3DtTieredAddSlowArgs, group_row_takes_c, sift_fused_spill_free, sift_fused_spill_stats,
+    group_row_takes_c, sift_fused_spill_free, sift_fused_spill_stats,
     sift_r3_dt_fused_emit_mask_to_dist, sift_r3_dt_row_to_dist, sift_r3_dt_tiered_add_nan,
     sift_r3_dt_tiered_add_slow, sift_r3_dt_tiered_drain_slot, sift_r3_dt_tiered_try_inline,
     sift_r3_fmasks_rows,
@@ -113,9 +113,8 @@ pub unsafe fn group_dist_fast(set: *const CAggSet, k: u32) -> bool {
 pub unsafe fn ensure_fused_arrays(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(try_ensure_fused_arrays(g, set), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { try_ensure_fused_arrays(g, set) }
 }
 pub(crate) unsafe fn try_ensure_fused_arrays(
     g: *mut CSiftAggGroup,
@@ -297,28 +296,15 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
     j: i32,
     argvec: *const *mut CSiftVec,
     n: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::try_status!(ensure_tiered_arrays(&mut *(g), set, err));
+        crate::guard::call_host(|__eb| ensure_tiered_arrays(&mut *(g), set, __eb))?;
         let a = (*(*g).spec).agg.add(j as usize);
         let v = &**argvec.add(j as usize);
         let slot = *(*g).dslot.add(j as usize) as u32;
         let (sel, slots) = ((*g).sel.as_ptr(), (*g).slots.as_ptr());
         if !group_dist_fast(set, slot) {
-            return fallback_rows_to_dist(FallbackRowsToDistArgs {
-                g,
-                set,
-                j,
-                a,
-                v,
-                argvec,
-                sel,
-                slots,
-                start_k: 0,
-                n: n as usize,
-                err,
-            });
+            return fallback_rows_to_dist(g, set, j, a, v, argvec, sel, slots, 0, n as usize);
         }
         let ds = &mut (*set).dstate;
         *ds.tier.add(slot as usize) = DIST_TIER_ACTIVE;
@@ -356,87 +342,50 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
                 continue;
             }
             let mut added = false;
-            crate::try_status!(sift_r3_dt_tiered_add_slow(SiftR3DtTieredAddSlowArgs {
+            (sift_r3_dt_tiered_add_slow(
                 cx,
                 avail,
-                ts_io: tiered_arr.add(slot as usize),
-                gflat_io: gflat_arr.add(slot as usize),
+                tiered_arr.add(slot as usize),
+                gflat_arr.add(slot as usize),
                 acc,
-                gid: (*s).ext_idx,
+                (*s).ext_idx,
                 val,
-                ok_out: &mut added,
-                err
-            }));
+                &mut added,
+            ))?;
             if !added {
-                crate::try_status!(sift_r3_dt_tiered_drain_slot(g, set, slot, err));
+                (sift_r3_dt_tiered_drain_slot(g, set, slot))?;
                 *(*set).dstate.tier.add(slot as usize) = DIST_TIER_MOVED;
-                return fallback_rows_to_dist(FallbackRowsToDistArgs {
-                    g,
-                    set,
-                    j,
-                    a,
-                    v,
-                    argvec,
-                    sel,
-                    slots,
-                    start_k: k,
-                    n: n as usize,
-                    err,
-                });
+                return fallback_rows_to_dist(g, set, j, a, v, argvec, sel, slots, k, n as usize);
             }
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
-struct FallbackRowsToDistArgs<'a0> {
+unsafe fn fallback_rows_to_dist(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     j: i32,
     a: *const CSiftAggCall,
-    v: &'a0 CSiftVec,
+    v: &CSiftVec,
     argvec: *const *mut CSiftVec,
     sel: *const u16,
     slots: *const *mut CSiftAggSlot64,
     start_k: usize,
     n: usize,
-    err: *mut SiftErrBuf,
-}
-unsafe fn fallback_rows_to_dist(
-    FallbackRowsToDistArgs {
-        g,
-        set,
-        j,
-        a,
-        v,
-        argvec,
-        sel,
-        slots,
-        start_k,
-        n,
-        err,
-    }: FallbackRowsToDistArgs<'_>,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         for k in start_k..n {
             let r = *sel.add(k);
             if !row_takes_value(g, set, a, v, k, j as usize) {
                 if crate::group::dist_ops::group_dist_groups_in_pairs(g, set) {
-                    crate::try_status!(sift_r3_dt_note_group(g, set, *slots.add(k), err));
+                    sift_r3_dt_note_group(g, set, *slots.add(k))?;
                 }
                 continue;
             }
-            crate::try_status!(sift_r3_dt_row_to_dist(
-                g,
-                set,
-                j,
-                argvec,
-                r,
-                *slots.add(k),
-                err
-            ));
+            (sift_r3_dt_row_to_dist(g, set, j, argvec, r, *slots.add(k)))?;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub(crate) unsafe fn group_dist_flush_set(
     g: *mut CSiftAggGroup,
@@ -479,9 +428,8 @@ pub unsafe fn sift_rs_group_dist_gflat_emit(
     set: *mut CAggSet,
     k: i32,
     by_gid_io: &mut *mut *const CSiftAggSlot64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(group_dist_gflat_emit(g, set, k, by_gid_io), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { group_dist_gflat_emit(g, set, k, by_gid_io) }
 }
 pub(crate) unsafe fn group_dist_gflat_emit(
     g: *mut CSiftAggGroup,
@@ -506,9 +454,8 @@ pub(crate) unsafe fn group_dist_gflat_emit(
 pub unsafe fn sift_rs_group_dist_tiered_finish(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(group_dist_tiered_finish(g, set), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { group_dist_tiered_finish(g, set) }
 }
 pub(crate) unsafe fn group_dist_tiered_finish(
     g: *mut CSiftAggGroup,

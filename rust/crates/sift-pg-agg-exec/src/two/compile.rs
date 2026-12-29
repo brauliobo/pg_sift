@@ -8,9 +8,7 @@ use crate::two::abi::{
     pg_equal, pg_expr_type_info, pg_lappend, pg_lappend_int, pg_list_member, pg_pull_vars,
 };
 use crate::two::disjoint::two_row_id;
-use crate::two::plan_exports::{
-    SiftRsTwoIsNumericGenAggArgs, sift_rs_two_build_set_mask, sift_rs_two_is_numeric_gen_agg,
-};
+use crate::two::plan_exports::{sift_rs_two_build_set_mask, sift_rs_two_is_numeric_gen_agg};
 use crate::two::spine::two_side;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -91,18 +89,16 @@ unsafe fn add_arm(
             );
         }
         let shape = sift_agg_two::plan_cost::check_arm_query_shape(
-            sift_agg_two::plan_cost::CheckArmQueryShapeArgs {
-                has_group_clause: (f & 1) != 0,
-                has_aggs: (f & 2) != 0,
-                has_grouping_sets: (f & 4) != 0,
-                has_distinct: (f & 8) != 0,
-                has_window_funcs: (f & 16) != 0,
-                has_target_srfs: (f & 32) != 0,
-                has_set_ops: (f & 64) != 0,
-                has_limit_count: (f & 128) != 0,
-                has_offset_zero_fence: (f & 256) != 0,
-                has_sort_clause: (f & 512) != 0,
-            },
+            (f & 1) != 0,
+            (f & 2) != 0,
+            (f & 4) != 0,
+            (f & 8) != 0,
+            (f & 16) != 0,
+            (f & 32) != 0,
+            (f & 64) != 0,
+            (f & 128) != 0,
+            (f & 256) != 0,
+            (f & 512) != 0,
         );
         if shape == 1 {
             return refused(
@@ -354,7 +350,7 @@ unsafe fn input_col(
         let (_, typid, _, collid) = { pg_expr_type_info(e2.cast_const().cast(), eb) }?;
         let native = crate::host::sift_agg_type_native(typid);
         let attno = { input_of(t, e2, eb) }?;
-        let mut col: CSiftAggCol = { core::mem::zeroed() };
+        let mut col: CSiftAggCol = core::mem::zeroed();
         col.attno = attno;
         col.typid = typid;
         col.scale = if native { 0 } else { SIFT_AGG_SCALE_DATUM };
@@ -403,7 +399,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
             if non_null_constant && !sets {
                 continue;
             }
-            let nkeys = { (*t.spec).nkeys };
+            let nkeys = (*t.spec).nkeys;
             let ok = if (nkeys as usize) < SIFT_AGG_MAX_KEYS && { cell_expr_ok(t, e.cast(), eb) }? {
                 let k = { input_col(t, e.cast(), eb) }?;
                 let supported = {
@@ -545,7 +541,7 @@ unsafe fn compile_agg(
         if !local_aggregate {
             return Ok(false);
         }
-        let mut g: CSiftAggCall = { core::mem::zeroed() };
+        let mut g: CSiftAggCall = core::mem::zeroed();
         g.restype = result_type as u32;
         let nargs = argument_count as c_int;
         let mut is_gen = false;
@@ -573,18 +569,16 @@ unsafe fn compile_agg(
                     eb,
                 ))
             }?;
-            let ok_gen = {
-                sift_rs_two_is_numeric_gen_agg(SiftRsTwoIsNumericGenAggArgs {
-                    in_pg_catalog: numeric,
-                    name: name_ptr.cast::<c_char>().cast_const(),
-                    has_order: strict,
-                    is_normal_kind: ordered,
-                    is_variadic: distinct,
-                    nargs,
-                    arg_is_row: is_row,
-                    has_distinct: variadic,
-                })
-            };
+            let ok_gen = sift_rs_two_is_numeric_gen_agg(
+                numeric,
+                name_ptr.cast::<c_char>().cast_const(),
+                strict,
+                ordered,
+                distinct,
+                nargs,
+                is_row,
+                variadic,
+            );
             if !ok_gen {
                 return Ok(false);
             }
@@ -688,7 +682,7 @@ pub unsafe fn compile_aggs(
                 eb,
             )
         };
-        let fn_sz = { super::ops::SIFT_AGG_FUNC_SIZE };
+        let fn_sz = super::ops::SIFT_AGG_FUNC_SIZE;
         let func_raw = {
             sift_host_alloc(
                 ptr::null_mut(),

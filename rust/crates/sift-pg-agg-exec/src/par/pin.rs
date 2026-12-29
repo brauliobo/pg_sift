@@ -18,8 +18,8 @@ use crate::host::{
 };
 use crate::par::group_key::CSiftParGroupRow;
 use crate::par::pin_workers::{
-    SiftAggPinSlotColsArgs, sift_agg_pin_slot_cols, sift_par_star_shape, sift_rs_par_ts_fill,
-    sift_rs_par_ts_shape, sift_un_slot_pairs,
+    sift_agg_pin_slot_cols, sift_par_star_shape, sift_rs_par_ts_fill, sift_rs_par_ts_shape,
+    sift_un_slot_pairs,
 };
 use crate::par::tseries::{CSiftErr, CSiftParCol, CSiftParGroupBatch};
 use crate::par::wordsink::CSiftParWordShape;
@@ -168,16 +168,16 @@ unsafe extern "C" fn star_fill_cb(
         let r = &*arg.cast::<StarRun>();
         let mut col: [CSiftParCol; 32] = core::mem::zeroed();
         let (mut act, mut na) = (ptr::null_mut(), 0u32);
-        if !sift_agg_pin_slot_cols(SiftAggPinSlotColsArgs {
+        if !sift_agg_pin_slot_cols(
             sl,
-            a: sc,
+            sc,
             err,
-            leaf: r.leaf.as_ptr(),
-            nleaves: r.nfact,
-            col: col.as_mut_ptr(),
-            active_out: &raw mut act,
-            nact_out: &raw mut na,
-        }) {
+            r.leaf.as_ptr(),
+            r.nfact,
+            col.as_mut_ptr(),
+            &raw mut act,
+            &raw mut na,
+        ) {
             return false;
         }
         na == 0
@@ -198,32 +198,17 @@ unsafe extern "C" fn star_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow
         sift_agg_pin_fold_words(r.g, r.spec, &raw const r.sh, row);
     }
 }
-#[derive(Debug)]
-pub struct SiftAggStarPinBeginArgs {
-    pub spec: *const CSiftAggSpec,
-    pub g: *mut CSiftAggGroup,
-    pub stats: *mut CSiftAggScanStats,
-    pub idx: *mut HostRel,
-    pub snap: *mut HostSnap,
-    pub ok: *const u8,
-    pub parg: *mut u8,
-    pub pipe: *const u8,
-    pub cols: *const CSiftAggPinCol,
-    pub nc: c_int,
-}
 pub unsafe fn sift_agg_star_pin_begin(
-    SiftAggStarPinBeginArgs {
-        spec,
-        g,
-        stats,
-        idx,
-        snap,
-        ok,
-        parg,
-        pipe,
-        cols,
-        nc,
-    }: SiftAggStarPinBeginArgs,
+    spec: *const CSiftAggSpec,
+    g: *mut CSiftAggGroup,
+    stats: *mut CSiftAggScanStats,
+    idx: *mut HostRel,
+    snap: *mut HostSnap,
+    ok: *const u8,
+    parg: *mut u8,
+    pipe: *const u8,
+    cols: *const CSiftAggPinCol,
+    nc: c_int,
 ) -> *mut CSiftAggPinRun {
     unsafe {
         pwt_pg_entry(|| {
@@ -382,28 +367,15 @@ unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) 
         sift_agg_pin_fold_row(t.g, t.spec, row, key.as_ptr(), ptr::null(), nl, ptr::null());
     }
 }
-#[derive(Debug)]
-pub struct SiftAggTseriesBeginArgs {
-    pub sp: *const CSiftAggSpec,
-    pub g: *mut CSiftAggGroup,
-    pub st: *mut CSiftAggScanStats,
-    pub first: *const c_int,
-    pub idx: *mut HostRel,
-    pub snap: *mut HostSnap,
-    pub ok: *const u8,
-    pub parg: *mut u8,
-}
 pub unsafe fn sift_agg_tseries_begin(
-    SiftAggTseriesBeginArgs {
-        sp,
-        g,
-        st,
-        first,
-        idx,
-        snap,
-        ok,
-        parg,
-    }: SiftAggTseriesBeginArgs,
+    sp: *const CSiftAggSpec,
+    g: *mut CSiftAggGroup,
+    st: *mut CSiftAggScanStats,
+    first: *const c_int,
+    idx: *mut HostRel,
+    snap: *mut HostSnap,
+    ok: *const u8,
+    parg: *mut u8,
 ) -> *mut CSiftAggPinRun {
     unsafe {
         pwt_pg_entry(|| {

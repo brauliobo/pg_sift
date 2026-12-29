@@ -18,11 +18,10 @@ use crate::par::group::SIFT_ARENA_ALIGN;
 use crate::par::rows::CSiftParOps;
 use crate::par::tseries::CSiftErr;
 use crate::par::win_slots::{
-    SiftRsParWinPushRowArgs, SiftRsParWinWantedArgs, sift_rs_par_win_push_row,
-    sift_rs_par_win_ring_drop, sift_rs_par_win_ring_new, sift_rs_par_win_seal_slot,
-    sift_rs_par_win_slot_clear, sift_rs_par_win_slot_n, sift_rs_par_win_slot_shrink,
-    sift_rs_par_win_start_part, sift_rs_par_win_starts_part, sift_rs_par_win_wanted,
-    spill_trailing,
+    sift_rs_par_win_push_row, sift_rs_par_win_ring_drop, sift_rs_par_win_ring_new,
+    sift_rs_par_win_seal_slot, sift_rs_par_win_slot_clear, sift_rs_par_win_slot_n,
+    sift_rs_par_win_slot_shrink, sift_rs_par_win_start_part, sift_rs_par_win_starts_part,
+    sift_rs_par_win_wanted, spill_trailing,
 };
 use crate::par::winpart::{
     CSiftParWinItem, CSiftParWinKey, CSiftParWinSpec, sift_par_win_func_ok, sift_par_win_run,
@@ -436,18 +435,18 @@ pub unsafe fn sift_agg_par_win_wanted(
             fok[f] = sift_par_win_func_ok(fn_s.cast());
             frf[f] = (*fn_s).range_frame;
         }
-        sift_rs_par_win_wanted(SiftRsParWinWantedArgs {
-            has_winx: !(*spec).winx.is_null(),
-            partsort: (*spec).partsort,
-            mode: win.mode,
-            topk_active: win.topk.active,
-            needs_frame_buf: sift_win_needs_frame_buf(win),
-            pool_threads: sift_par_pool_threads(),
-            part_types: &pt[..win.n_part.max(0) as usize],
-            ord_types: &ot[..win.n_ord.max(0) as usize],
-            func_ok: &fok[..win.n_funcs.max(0) as usize],
-            func_range_frame: &frf[..win.n_funcs.max(0) as usize],
-        })
+        sift_rs_par_win_wanted(
+            !(*spec).winx.is_null(),
+            (*spec).partsort,
+            win.mode,
+            win.topk.active,
+            sift_win_needs_frame_buf(win),
+            sift_par_pool_threads(),
+            &pt[..win.n_part.max(0) as usize],
+            &ot[..win.n_ord.max(0) as usize],
+            &fok[..win.n_funcs.max(0) as usize],
+            &frf[..win.n_funcs.max(0) as usize],
+        )
     }
 }
 #[inline]
@@ -561,17 +560,17 @@ unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
                     read_row_vals(&mut *(w), r);
                     (*w).stats.rows_in += 1;
                     let step_b = (*w).row_bytes.max((*w).serial_row_bytes);
-                    if sift_rs_par_win_push_row(SiftRsParWinPushRowArgs {
-                        p: (*w).ring.cast(),
-                        slot_idx: item,
-                        tag: *(*w).cur.tag.add(r as usize),
-                        ord_vals: (*w).tmp_ord,
-                        ord_nulls: (*w).tmp_ord_null,
-                        arg_vals: (*w).tmp_arg,
-                        arg_nulls: (*w).tmp_arg_null,
-                        row_bytes_step: step_b,
-                        max_part_bytes: (*w).max_part_bytes,
-                    }) {
+                    if sift_rs_par_win_push_row(
+                        (*w).ring.cast(),
+                        item,
+                        *(*w).cur.tag.add(r as usize),
+                        (*w).tmp_ord,
+                        (*w).tmp_ord_null,
+                        (*w).tmp_arg,
+                        (*w).tmp_arg_null,
+                        step_b,
+                        (*w).max_part_bytes,
+                    ) {
                         (*s).spill = c_try(|| {
                             sift_par_win_spill_open(
                                 (*w).cx,

@@ -9,7 +9,7 @@ use super::abi::{
     SIFT_PREAGG_GRANULE, SIFT_VIS_PART_SETTLED_DV, SPV_LIVE_DV,
 };
 use super::host::{
-    SiftPgPpCallCArgs, has_err, pg_alloc_cur, pg_env, pg_rel_info, pg_snapshot_is_mvcc, run_pg_ret,
+    has_err, pg_alloc_cur, pg_env, pg_rel_info, pg_snapshot_is_mvcc, run_pg_ret,
     sift_derived_classify_leaf, sift_pg_pp_call_c, sift_pg_pp_note_stat, sift_preagg_cd_slot,
     sift_r3_pg_count_index_scan,
 };
@@ -29,7 +29,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_agg::preagg::source_rank::{LivePartEligibleArgs, dv_masks_equal, live_part_eligible};
+use sift_f2_agg::preagg::source_rank::{dv_masks_equal, live_part_eligible};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
 use sift_pg_base::zero::FromZeros;
@@ -59,7 +59,8 @@ pub(crate) unsafe fn cd_granule_digest(
             store.cast_mut().cast(),
             ptr::addr_of_mut!(d).cast(),
             bloom,
-            SiftPgPpCallCArgs { u1: 0, err },
+            0,
+            err,
         );
     }
     [d.h0, d.h1, d.delta_cut]
@@ -397,7 +398,8 @@ pub unsafe extern "C" fn sift_preagg_record_open(
                 ptr::addr_of_mut!(out).cast(),
                 ptr::null_mut(),
                 u64::from(tag),
-                SiftPgPpCallCArgs { u1: 0, err },
+                0,
+                err,
             );
             out.cast()
         })
@@ -451,7 +453,8 @@ pub(crate) unsafe fn stored_scan_inner(sr: &mut CSiftPreaggStored, err: *mut Sif
                 ptr::null_mut(),
                 ptr::null_mut(),
                 u64::from(oid),
-                SiftPgPpCallCArgs { u1: 0, err },
+                0,
+                err,
             );
             sift_maint_rel_obs_note_preagg(pg_env().dbid, oid, 1, 0, 0);
             sr.scanned = true;
@@ -501,31 +504,17 @@ pub(crate) fn copy_cstr_to_buf(dst: &mut [c_char; 40], src: &[u8]) {
     }
     dst[n] = 0;
 }
-pub(crate) struct LivePartsInnerArgs<'a0, 'a1> {
-    pub(crate) stored: *mut CSiftPreaggStored,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) base: *mut c_void,
-    pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
-    pub(crate) plan: *mut *const CSiftPlanSnapshot,
-    pub(crate) filter: *const CSiftF2GranOffer,
-    pub(crate) total: &'a0 mut c_int,
-    pub(crate) count: &'a1 mut c_int,
-    pub(crate) coverage: *mut CSiftDeltaStats,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn live_parts_inner(
-    LivePartsInnerArgs {
-        stored,
-        heap,
-        base,
-        store,
-        plan,
-        filter,
-        total,
-        count,
-        coverage,
-        err,
-    }: LivePartsInnerArgs<'_, '_>,
+    stored: *mut CSiftPreaggStored,
+    heap: *mut HostRel,
+    base: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
+    plan: *mut *const CSiftPlanSnapshot,
+    filter: *const CSiftF2GranOffer,
+    total: &mut c_int,
+    count: &mut c_int,
+    coverage: *mut CSiftDeltaStats,
+    err: *mut SiftErrBuf,
 ) -> *mut CLivePart {
     unsafe {
         if !stored_ensure_ledger_inner(stored, err) || has_err(err) {
@@ -579,25 +568,26 @@ pub(crate) unsafe fn live_parts_inner(
                         snap.cast(),
                         ptr::null_mut(),
                         0,
-                        SiftPgPpCallCArgs { u1: 0, err },
+                        0,
+                        err,
                     ));
             return_on_error!(err, ptr::null_mut());
             let meets_pend = !sr.live && sift_proj_part_meets_pend(d.cast(), px.cast());
             let has_pdel_and_cd =
                 !is_table && !px.is_null() && (*(*pl).tails.add(seg)).has_col_delta;
-            if !live_part_eligible(LivePartEligibleArgs {
-                level: dr.level,
-                nrows: dr.nrows as u32,
-                granule_rows: SIFT_GRANULE_ROWS as u32,
-                part_flags: u32::from(dr.flags),
+            if !live_part_eligible(
+                dr.level,
+                dr.nrows as u32,
+                SIFT_GRANULE_ROWS as u32,
+                u32::from(dr.flags),
                 vis,
-                stored_live: sr.live,
-                deletes_heard: del_heard,
-                cd_bloom: *parts.cd_bloom.add(i),
-                att_bloom: sr.att_bloom,
+                sr.live,
+                del_heard,
+                *parts.cd_bloom.add(i),
+                sr.att_bloom,
                 meets_pend,
                 has_pdel_and_cd,
-            }) {
+            ) {
                 continue;
             }
             let r = if !sr.cursor.is_null() {

@@ -9,35 +9,20 @@ use crate::topn_scan::VEC_I32;
 use crate::win::frame_math::MODE_WINDOW;
 use crate::win::regroup::VEC_F64;
 use crate::win::regroup::VEC_I64;
-#[derive(Debug)]
-pub struct ParWinWantedArgs<'a0, 'a1, 'a2, 'a3> {
-    pub has_winx: bool,
-    pub partsort: bool,
-    pub mode: u32,
-    pub topk_active: bool,
-    pub needs_frame_buf: bool,
-    pub pool_threads: i32,
-    pub part_types: &'a0 [u32],
-    pub ord_types: &'a1 [u32],
-    pub func_ok: &'a2 [bool],
-    pub func_range_frame: &'a3 [bool],
-}
 /// Checks whether a parallel window spec + input column types qualify for thread-pool execution
 /// (`sift_agg_par_win_wanted`).
 #[must_use]
 pub fn par_win_wanted(
-    ParWinWantedArgs {
-        has_winx,
-        partsort,
-        mode,
-        topk_active,
-        needs_frame_buf,
-        pool_threads,
-        part_types,
-        ord_types,
-        func_ok,
-        func_range_frame,
-    }: ParWinWantedArgs<'_, '_, '_, '_>,
+    has_winx: bool,
+    partsort: bool,
+    mode: u32,
+    topk_active: bool,
+    needs_frame_buf: bool,
+    pool_threads: i32,
+    part_types: &[u32],
+    ord_types: &[u32],
+    func_ok: &[bool],
+    func_range_frame: &[bool],
 ) -> bool {
     if has_winx
         || !partsort

@@ -8,7 +8,6 @@ use crate::filter::eval::{CSiftInSet, sift_in_set_has_row};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::kern::CVexprFail;
 use crate::vexpr::ops::{
-    ExecArithF64Args, ExecArithI32Args, ExecArithI64Args, ExecCastValuesArgs, ExecCmpVecArgs,
     SCMP_NE, esize, exec_arith_f64, exec_arith_i32, exec_arith_i64, exec_arith_i128,
     exec_cast_values, exec_cmp_vec, fail_live, nan_cmp, nword, ones, pow10_i128, source_of, vword,
 };
@@ -416,17 +415,17 @@ pub unsafe fn sift_rs_vexpr_step(
                         r.src_a.data = src.cast_mut().cast();
                         return VX_ACT_EXT_CAST_DATUM;
                     }
-                    exec_cast_values(ExecCastValuesArgs {
+                    exec_cast_values(
                         ty,
                         ty_to,
-                        src: src.cast(),
-                        dst: (*d_ptr).data,
-                        a: &a,
-                        scale_from: op.aux,
+                        src.cast(),
+                        (*d_ptr).data,
+                        &a,
+                        op.aux,
                         n_usize,
                         nw,
                         tail,
-                    });
+                    );
                 }
                 VEXPR_RESCALE => {
                     let a = ctx.regs[oa];
@@ -509,31 +508,30 @@ pub unsafe fn sift_rs_vexpr_step(
                                 b.data.cast_const().cast(),
                                 r.chk.as_ptr(),
                             );
-                            exec_arith_i32(ExecArithI32Args {
-                                op: op.op,
+                            exec_arith_i32(
+                                op.op,
                                 dst,
-                                a: pa,
-                                b: pb,
-                                c: op.imm.imm_i64 as i32,
+                                pa,
+                                pb,
+                                op.imm.imm_i64 as i32,
                                 bk,
                                 chk,
                                 n,
-                                fail: &mut r.fail,
-                            });
+                                &mut r.fail,
+                            );
                         }
                         SVEC_I64 | SVEC_NUM64 => {
+                            let (da, db) = (a.data.cast_const().cast(), b.data.cast_const().cast());
                             exec_arith_i64(
                                 op.op,
                                 (*d_ptr).data,
-                                a.data.cast_const().cast(),
-                                b.data.cast_const().cast(),
+                                da,
+                                db,
                                 op.imm.imm_i64,
                                 bk,
-                                ExecArithI64Args {
-                                    chk: r.chk.as_ptr(),
-                                    n,
-                                    fail: &mut r.fail,
-                                },
+                                r.chk.as_ptr(),
+                                n,
+                                &mut r.fail,
                             );
                         }
                         SVEC_NUM128 => {
@@ -558,17 +556,17 @@ pub unsafe fn sift_rs_vexpr_step(
                                 r.src_b = b;
                                 return VX_ACT_EXT_ARITH_F32;
                             }
-                            exec_arith_f64(ExecArithF64Args {
-                                op: op.op,
-                                dst: (*d_ptr).data,
-                                a: a.data.cast_const().cast(),
-                                b: b.data.cast_const().cast(),
-                                c: op.imm.imm_f64,
+                            exec_arith_f64(
+                                op.op,
+                                (*d_ptr).data,
+                                a.data.cast_const().cast(),
+                                b.data.cast_const().cast(),
+                                op.imm.imm_f64,
                                 bk,
-                                chk: r.chk.as_ptr(),
+                                r.chk.as_ptr(),
                                 n,
-                                fail: &mut r.fail,
-                            });
+                                &mut r.fail,
+                            );
                         }
                     }
                 }
@@ -582,16 +580,7 @@ pub unsafe fn sift_rs_vexpr_step(
                     if ty == SVEC_STRVIEW {
                         return VX_ACT_EXT_CMP_STR;
                     }
-                    exec_cmp_vec(ExecCmpVecArgs {
-                        ty,
-                        cmp: op.aux,
-                        a: &a,
-                        b: &b,
-                        bk,
-                        op,
-                        n: n_usize,
-                        out: &mut ctx.m[dst].v,
-                    });
+                    exec_cmp_vec(ty, op.aux, &a, &b, bk, op, n_usize, &mut ctx.m[dst].v);
                     sift_rs_vexpr_cmp_finish(&mut *ctx, &*op, &*r);
                 }
                 VEXPR_IN => {

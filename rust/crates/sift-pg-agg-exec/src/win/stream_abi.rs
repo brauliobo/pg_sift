@@ -275,12 +275,14 @@ pub unsafe fn win_f8_add(
     }
     let mut out = 0.0f64;
     let st = unsafe {
-        sift_r3_win_f8_add_slow(
-            fn_spec.kind == SWIN_AVG,
-            fn_spec.arg_typid == FLOAT4OID,
-            a,
-            b,
-            &mut out,
+        crate::common::status(
+            sift_r3_win_f8_add_slow(
+                fn_spec.kind == SWIN_AVG,
+                fn_spec.arg_typid == FLOAT4OID,
+                a,
+                b,
+                &mut out,
+            ),
             err,
         )
     };

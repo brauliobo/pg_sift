@@ -39,14 +39,13 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 pub(crate) use granule::{
-    PreaggMatchesInnerArgs, preagg_bind_part_inner, preagg_granule_visible_inner,
-    preagg_matches_inner,
+    preagg_bind_part_inner, preagg_granule_visible_inner, preagg_matches_inner,
 };
 use host::{
-    SiftPgPpCallCArgs, has_err, offer_leaf_of, pg_alloc_aligned, pg_alloc_cur, pg_list_len,
-    pg_list_nth, pg_mcxt_create_exact, pg_rel_oid, run_pg_ret, sift_agg_agg_linear,
-    sift_agg_spec_cubeable, sift_agg_star_dim_try, sift_host_current_mcxt, sift_pg_pp_call_c,
-    sift_pg_pp_rel_op, sift_stats_rollup_miss,
+    has_err, offer_leaf_of, pg_alloc_aligned, pg_alloc_cur, pg_list_len, pg_list_nth,
+    pg_mcxt_create_exact, pg_rel_oid, run_pg_ret, sift_agg_agg_linear, sift_agg_spec_cubeable,
+    sift_agg_star_dim_try, sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_rel_op,
+    sift_stats_rollup_miss,
 };
 use pred::{compile_qual_inner, sift_agg_preagg_bind_preds};
 use sift_abi::SiftErrBuf;
@@ -189,10 +188,8 @@ pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
                 ptr::null_mut(),
                 ptr::null_mut(),
                 u64::from(SIFT_STAT_UNITS_NO_ROLLUP),
-                SiftPgPpCallCArgs {
-                    u1: total as u64,
-                    err: &mut eb,
-                },
+                total as u64,
+                &mut eb,
             );
         }
     }
@@ -315,7 +312,8 @@ pub(crate) unsafe fn preagg_begin_inner(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 i as u64,
-                SiftPgPpCallCArgs { u1: 0, err },
+                0,
+                err,
             );
             if !bin.is_null() && !has_err(err) {
                 par.bin_out[i] = pg_alloc_aligned(
@@ -437,7 +435,8 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 u64::from(SIFT_STAT_UNITS_NO_ROLLUP),
-                SiftPgPpCallCArgs { u1: scanned, err },
+                scanned,
+                err,
             );
         });
     }
@@ -507,7 +506,8 @@ pub(crate) unsafe fn bind_cube(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     i as u64,
-                    SiftPgPpCallCArgs { u1: 0, err },
+                    0,
+                    err,
                 );
                 if !bin_p.is_null() {
                     let b = bin_p.cast::<u8>();

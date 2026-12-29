@@ -198,32 +198,17 @@ pub struct MapDateSpanDecision {
     pub try_combine: bool,
 }
 
-#[derive(Debug)]
-pub struct ClassifyMapDateZoneArgs<'a0, 'a1> {
-    pub unaligned_date_span: bool,
-    pub date_preds_zall: bool,
-    pub has_date_zone: bool,
-    pub z_nnull: u32,
-    pub gmin: i64,
-    pub gmax: i64,
-    pub interior_lo: i32,
-    pub interior_hi: i32,
-    pub boundary_lo: &'a0 [i32],
-    pub boundary_hi: &'a1 [i32],
-}
 pub fn classify_map_date_zone(
-    ClassifyMapDateZoneArgs {
-        unaligned_date_span,
-        mut date_preds_zall,
-        has_date_zone,
-        z_nnull,
-        gmin,
-        gmax,
-        interior_lo,
-        interior_hi,
-        boundary_lo,
-        boundary_hi,
-    }: ClassifyMapDateZoneArgs<'_, '_>,
+    unaligned_date_span: bool,
+    mut date_preds_zall: bool,
+    has_date_zone: bool,
+    z_nnull: u32,
+    gmin: i64,
+    gmax: i64,
+    interior_lo: i32,
+    interior_hi: i32,
+    boundary_lo: &[i32],
+    boundary_hi: &[i32],
 ) -> MapDateSpanDecision {
     let mut skip_month = unaligned_date_span;
     let mut prefer_month = false;
@@ -269,29 +254,16 @@ pub fn classify_map_date_zone(
     }
 }
 
-#[derive(Debug)]
-pub struct MapGroupDistAggsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub start: usize,
-    pub dist_mode: &'a0 [u8],
-    pub dist_idx: &'a1 [i32],
-    pub dist_str: &'a2 [bool],
-    pub dist_nn_meas: &'a3 [i32],
-    pub vtypes: &'a4 [u32],
-    pub seen: &'a5 mut [bool],
-    pub out_aggs: &'a6 mut [i32],
-}
 /// Groups matching `COUNT(DISTINCT)` aggregates for `sift_agg_map_fold_dist_cells`.
 pub fn map_group_dist_aggs(
-    MapGroupDistAggsArgs {
-        start,
-        dist_mode,
-        dist_idx,
-        dist_str,
-        dist_nn_meas,
-        vtypes,
-        seen,
-        out_aggs,
-    }: MapGroupDistAggsArgs<'_, '_, '_, '_, '_, '_, '_>,
+    start: usize,
+    dist_mode: &[u8],
+    dist_idx: &[i32],
+    dist_str: &[bool],
+    dist_nn_meas: &[i32],
+    vtypes: &[u32],
+    seen: &mut [bool],
+    out_aggs: &mut [i32],
 ) -> usize {
     let naggs = [
         dist_mode.len(),

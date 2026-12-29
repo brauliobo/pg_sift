@@ -12,36 +12,20 @@ pub struct ScaledCubeStats {
     pub ndims: u8,
 }
 
-#[derive(Debug)]
-pub struct ScalePreaggCubeStatsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub have_stats: bool,
-    pub total_bytes: u64,
-    pub sample_part_bytes: u64,
-    pub total_cube_bytes: u64,
-    pub cube_bytes: &'a0 [u64],
-    pub cube_cells: &'a1 [f64],
-    pub cell_sizes: &'a2 [u32],
-    pub ndims: &'a3 [u8],
-    pub selectivity: f64,
-    pub can_prune: bool,
-    pub out: &'a4 mut [ScaledCubeStats],
-}
 /// Scales per-cube byte and cell estimates for a candidate derived `sift_preagg` index
 /// (`preagg_cost.c:scale_cube_stats`).
 pub fn scale_preagg_cube_stats(
-    ScalePreaggCubeStatsArgs {
-        have_stats,
-        total_bytes,
-        sample_part_bytes,
-        total_cube_bytes,
-        cube_bytes,
-        cube_cells,
-        cell_sizes,
-        ndims,
-        selectivity,
-        can_prune,
-        out,
-    }: ScalePreaggCubeStatsArgs<'_, '_, '_, '_, '_>,
+    have_stats: bool,
+    total_bytes: u64,
+    sample_part_bytes: u64,
+    total_cube_bytes: u64,
+    cube_bytes: &[u64],
+    cube_cells: &[f64],
+    cell_sizes: &[u32],
+    ndims: &[u8],
+    selectivity: f64,
+    can_prune: bool,
+    out: &mut [ScaledCubeStats],
 ) {
     let sel = if can_prune { selectivity } else { 1.0 };
     let ncubes = cell_sizes.len().min(ndims.len()).min(out.len());

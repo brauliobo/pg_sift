@@ -259,37 +259,20 @@ pub(crate) unsafe fn sift_f2e_pg_lg_nrows(lg: *const c_void) -> c_int {
     let a = unsafe { leaf::preaggregate::SiftLazyGranule::new(lg.cast_mut().cast()).query() };
     a.index1
 }
-pub(crate) struct SiftF2ePgBridgeLoadTidsArgs<'a0, 'a1, 'a2> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) cd_map: *const c_void,
-    pub(crate) g: u32,
-    pub(crate) lg: *mut c_void,
-    pub(crate) v: *const c_void,
-    pub(crate) dg: *const c_void,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) tids: *mut u64,
-    pub(crate) dead: *mut u64,
-    pub(crate) n_out: &'a0 mut c_int,
-    pub(crate) bytes_out: &'a1 mut u64,
-    pub(crate) any_dead_out: &'a2 mut bool,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2e_pg_bridge_load_tids(
-    SiftF2ePgBridgeLoadTidsArgs {
-        rel,
-        cd_map,
-        g,
-        lg,
-        v,
-        dg,
-        snap,
-        tids,
-        dead,
-        n_out,
-        bytes_out,
-        any_dead_out,
-        err,
-    }: SiftF2ePgBridgeLoadTidsArgs<'_, '_, '_>,
+    rel: *mut HostRel,
+    cd_map: *const c_void,
+    g: u32,
+    lg: *mut c_void,
+    v: *const c_void,
+    dg: *const c_void,
+    snap: *mut sift_abi::HostSnap,
+    tids: *mut u64,
+    dead: *mut u64,
+    n_out: &mut c_int,
+    bytes_out: &mut u64,
+    any_dead_out: &mut bool,
+    err: *mut SiftErrBuf,
 ) {
     *bytes_out = 0;
     *any_dead_out = false;
@@ -439,33 +422,18 @@ pub(crate) unsafe fn sift_f2e_pg_pull_image_view(
         poison: a.arg0.cast(),
     };
 }
-pub(crate) struct SiftF2ePgPullImageFinishArgs {
-    pub(crate) p: *mut c_void,
-    pub(crate) g: c_int,
-    pub(crate) n: u32,
-    pub(crate) total: u32,
-    pub(crate) doc_valid: *mut u64,
-    pub(crate) blocks: *mut u32,
-    pub(crate) lengths: *mut u32,
-    pub(crate) offsets: *mut u32,
-    pub(crate) data: *mut u8,
-    pub(crate) valid: *mut u64,
-    pub(crate) child_type: u32,
-}
 pub(crate) unsafe fn sift_f2e_pg_pull_image_finish(
-    SiftF2ePgPullImageFinishArgs {
-        p,
-        g,
-        n,
-        total,
-        doc_valid,
-        blocks,
-        lengths,
-        offsets,
-        data,
-        valid,
-        child_type,
-    }: SiftF2ePgPullImageFinishArgs,
+    p: *mut c_void,
+    g: c_int,
+    n: u32,
+    total: u32,
+    doc_valid: *mut u64,
+    blocks: *mut u32,
+    lengths: *mut u32,
+    offsets: *mut u32,
+    data: *mut u8,
+    valid: *mut u64,
+    child_type: u32,
 ) {
     let _a = unsafe {
         leaf::preaggregate::Grp {

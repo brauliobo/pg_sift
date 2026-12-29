@@ -60,7 +60,7 @@ pub unsafe fn two_open_fold_inner(
     eb: &mut SiftErrBuf,
 ) -> Result<*mut TwoFold, SiftStatus> {
     unsafe {
-        let st = { state_tail(st_ptr) };
+        let st = state_tail(st_ptr);
         let mut slots_pointer1 = core::ptr::null_mut();
         let mut descriptor = core::ptr::null_mut();
         {
@@ -181,7 +181,7 @@ unsafe fn two_run(
     eb: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let st = { state_tail(st_ptr) };
+        let st = state_tail(st_ptr);
         let old_context = {
             super::ops_exec::init_groups(st_ptr).map_err(|e| crate::guard::write_error(eb, &e))
         }?;
@@ -211,8 +211,11 @@ unsafe fn two_run(
                     { two_fold_arms(st_ptr, fold, eb) }?;
                 }
             }
-            let folded_group =
-                { super::abi::output(|out| super::fold::sift_rs_two_fold_finish(fold, out, eb)) }?;
+            let folded_group = {
+                super::abi::output(|out| {
+                    crate::common::status(super::fold::sift_rs_two_fold_finish(fold, out), eb)
+                })
+            }?;
             st.group = folded_group;
             st.stream_parallel_batches = sift_two_fold_stream_parallel_batches(&*fold);
             st.cells += sift_two_fold_cells(fold);
@@ -228,7 +231,7 @@ unsafe fn two_run(
 }
 unsafe fn two_reset(st_ptr: *mut PgCustomScanState) {
     unsafe {
-        let st = { state_tail(st_ptr) };
+        let st = state_tail(st_ptr);
         if !st.sorted.is_null() {
             let _ = {
                 super::ops_exec::end_sort(st.sorted.cast())

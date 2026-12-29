@@ -4,8 +4,8 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_exec::inset::{
-    INSET_PLAIN_LIMIT, InsetFilterBitmapArgs, inset_filter_bitmap, inset_populate,
-    inset_sort_dedup, inset_table_dims, inset_types_ok,
+    INSET_PLAIN_LIMIT, inset_filter_bitmap, inset_populate, inset_sort_dedup, inset_table_dims,
+    inset_types_ok,
 };
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 /// C-ABI mirror of `SiftAggInSet` in `src/agg/planning.h`.
@@ -127,19 +127,19 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
         let out_s = slice::from_raw_parts_mut(out, words);
         (set, vals, bloom, table, valid, d32, d64, out_s)
     };
-    inset_filter_bitmap(InsetFilterBitmapArgs {
-        vmin: set.vmin,
-        vmax: set.vmax,
-        has_empty: set.has_empty,
+    inset_filter_bitmap(
+        set.vmin,
+        set.vmax,
+        set.has_empty,
         vals,
         bloom,
         table,
         valid,
-        data_i32: d32,
-        data_i64: d64,
-        out: out_s,
+        d32,
+        d64,
+        out_s,
         left,
-    })
+    )
 }
 pub unsafe fn sift_rs_agg_inset_sort_dedup(vals: *mut i64, len: i32) -> i32 {
     if len <= 1 || vals.is_null() {

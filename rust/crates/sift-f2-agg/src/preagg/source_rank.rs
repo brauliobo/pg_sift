@@ -276,36 +276,20 @@ pub fn select_and_sort_visible_parts(
     kept
 }
 
-#[derive(Debug)]
-pub struct LivePartEligibleArgs {
-    pub level: u8,
-    pub nrows: u32,
-    pub granule_rows: u32,
-    pub part_flags: u32,
-    pub vis: u32,
-    pub stored_live: bool,
-    pub deletes_heard: bool,
-    pub cd_bloom: u64,
-    pub att_bloom: u64,
-    pub meets_pend: bool,
-    pub has_pdel_and_cd: bool,
-}
 /// Returns `true` if a base part is eligible for `sift_preagg_live_parts`.
 #[inline]
 pub const fn live_part_eligible(
-    LivePartEligibleArgs {
-        level,
-        nrows,
-        granule_rows,
-        part_flags,
-        vis,
-        stored_live,
-        deletes_heard,
-        cd_bloom,
-        att_bloom,
-        meets_pend,
-        has_pdel_and_cd,
-    }: LivePartEligibleArgs,
+    level: u8,
+    nrows: u32,
+    granule_rows: u32,
+    part_flags: u32,
+    vis: u32,
+    stored_live: bool,
+    deletes_heard: bool,
+    cd_bloom: u64,
+    att_bloom: u64,
+    meets_pend: bool,
+    has_pdel_and_cd: bool,
 ) -> bool {
     if level == 0
         && !(stored_live && nrows >= granule_rows && (part_flags & SIFT_PART_FLAG_UNFROZEN) == 0)
@@ -364,44 +348,24 @@ pub enum PartBindSlotAction {
     BindCur = 3,
 }
 
-#[derive(Debug)]
-pub struct PartbindSlotActionArgs {
-    pub cur_bound_derived: bool,
-    pub cur_gen: u64,
-    pub cur_part_gen: u64,
-    pub cur_sec_tag: u16,
-    pub cur_has_pp: bool,
-    pub cur_ngranules: u32,
-    pub alt_bound_derived: bool,
-    pub alt_gen: u64,
-    pub alt_part_gen: u64,
-    pub alt_sec_tag: u16,
-    pub alt_has_pp: bool,
-    pub alt_ngranules: u32,
-    pub offer_gen: u64,
-    pub derived_gen: u64,
-    pub want_tag: u16,
-}
 /// Computes the 2-slot `PartBind` cache action (`preagg_stored.c:fold_derived`).
 #[inline]
 pub const fn partbind_slot_action(
-    PartbindSlotActionArgs {
-        cur_bound_derived,
-        cur_gen,
-        cur_part_gen,
-        cur_sec_tag,
-        cur_has_pp,
-        cur_ngranules,
-        alt_bound_derived,
-        alt_gen,
-        alt_part_gen,
-        alt_sec_tag,
-        alt_has_pp,
-        alt_ngranules,
-        offer_gen,
-        derived_gen,
-        want_tag,
-    }: PartbindSlotActionArgs,
+    cur_bound_derived: bool,
+    cur_gen: u64,
+    cur_part_gen: u64,
+    cur_sec_tag: u16,
+    cur_has_pp: bool,
+    cur_ngranules: u32,
+    alt_bound_derived: bool,
+    alt_gen: u64,
+    alt_part_gen: u64,
+    alt_sec_tag: u16,
+    alt_has_pp: bool,
+    alt_ngranules: u32,
+    offer_gen: u64,
+    derived_gen: u64,
+    want_tag: u16,
 ) -> PartBindSlotAction {
     let hit_cur = cur_bound_derived
         && cur_gen == offer_gen
@@ -661,33 +625,19 @@ pub fn analyze_lookup_cubes(
     (out_mask, has_overall_rollup)
 }
 
-#[derive(Debug)]
-pub struct PreaggCandBeatsBestArgs {
-    pub base_rows: f64,
-    pub cand_rows: f64,
-    pub cand_coverage: f64,
-    pub cand_rank: f64,
-    pub cand_oid: u32,
-    pub best_rows: f64,
-    pub best_coverage: f64,
-    pub best_rank: f64,
-    pub best_oid: u32,
-}
 /// Returns `true` if candidate `(cand_rows, cand_coverage, cand_rank, cand_oid)` beats the
 /// current best preagg candidate (`preagg_plan.c:sift_agg_preagg_choose`).
 #[inline]
 pub fn preagg_cand_beats_best(
-    PreaggCandBeatsBestArgs {
-        base_rows,
-        cand_rows,
-        cand_coverage,
-        cand_rank,
-        cand_oid,
-        best_rows,
-        best_coverage,
-        best_rank,
-        best_oid,
-    }: PreaggCandBeatsBestArgs,
+    base_rows: f64,
+    cand_rows: f64,
+    cand_coverage: f64,
+    cand_rank: f64,
+    cand_oid: u32,
+    best_rows: f64,
+    best_coverage: f64,
+    best_rank: f64,
+    best_oid: u32,
 ) -> bool {
     if cand_rows >= base_rows {
         return false;

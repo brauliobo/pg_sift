@@ -6,12 +6,11 @@ use crate::preagg::core::abi::{ACCESS_SHARE_LOCK, CSiftAggProjHost};
 use crate::preagg::core::host::{
     has_err, pg_mcxt_switch, run_pg_ret, sift_pg_pp_call_c, sift_pg_pp_rel_op,
 };
-use crate::proj::ctx_key::{SiftR3RsProjPredsOfKeysArgs, sift_r3_rs_proj_preds_of_keys};
+use crate::proj::ctx_key::sift_r3_rs_proj_preds_of_keys;
 use crate::proj::sort_exec::{
-    CSiftAggSortStats, SiftAggSortScan, SiftR3RsProjSortBeginArgs,
-    sift_agg_proj_sort_cells_current, sift_agg_proj_sort_guard, sift_agg_proj_sort_name,
-    sift_agg_proj_sort_next, sift_agg_proj_sort_stats, sift_r3_rs_proj_sort_begin,
-    sift_r3_rs_proj_sort_end,
+    CSiftAggSortStats, SiftAggSortScan, sift_agg_proj_sort_cells_current, sift_agg_proj_sort_guard,
+    sift_agg_proj_sort_name, sift_agg_proj_sort_next, sift_agg_proj_sort_stats,
+    sift_r3_rs_proj_sort_begin, sift_r3_rs_proj_sort_end,
 };
 use crate::proj::sort_ios::{
     CSiftProjVetCache, sift_r3_rs_sort_exec_limit, sift_r3_rs_sort_ios_answers,
@@ -141,17 +140,17 @@ unsafe fn sort_begin_scan(
         let owner_td = rel_descr(owner, &mut *err);
         let (mut preds, mut pok) = (ptr::null_mut(), false);
         if !has_err(err) {
-            sift_r3_rs_proj_preds_of_keys(SiftR3RsProjPredsOfKeysArgs {
-                store: br.store,
-                td: owner_td.cast_mut().cast(),
-                keys: s.key.cast_const().cast(),
-                nkeys: s.nkeys,
-                sk_stride: 72,
-                out: &mut preds,
-                cx: br.cx,
-                ret_out: &mut pok,
-                err: &mut *err,
-            });
+            sift_r3_rs_proj_preds_of_keys(
+                br.store,
+                owner_td.cast_mut().cast(),
+                s.key.cast_const().cast(),
+                s.nkeys,
+                72,
+                &mut preds,
+                br.cx,
+                &mut pok,
+                &mut *err,
+            );
         }
         if !has_err(err) && pok {
             br.host.preds = preds.cast();
@@ -160,16 +159,16 @@ unsafe fn sort_begin_scan(
             let vet_fn: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, u64, bool) -> bool> =
                 Some(sift_rs_projsort_vet_row);
             let _ = vet_cb;
-            sift_r3_rs_proj_sort_begin(SiftR3RsProjSortBeginArgs {
-                h: ptr::addr_of!(br.host).cast(),
-                rq: &q,
-                vet: vet_fn,
-                vet_arg: node.cast(),
-                vet_all: s.residual,
-                cx: br.cx,
-                out: &mut sc,
-                err: &mut *err,
-            });
+            sift_r3_rs_proj_sort_begin(
+                ptr::addr_of!(br.host).cast(),
+                &q,
+                vet_fn,
+                node.cast(),
+                s.residual,
+                br.cx,
+                &mut sc,
+                &mut *err,
+            );
             br.scan = sc;
         }
         if !has_err(err) && br.scan.is_null() {
@@ -400,7 +399,8 @@ pub unsafe extern "C" fn sift_rs_projsort_begin(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 0,
-                crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs { u1: 0, err },
+                0,
+                err,
             );
         });
     }

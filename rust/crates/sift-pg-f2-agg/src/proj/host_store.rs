@@ -2,7 +2,6 @@ use crate::common::{err_failed, err_status, finish_out};
 /// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/scan/int.h`, 56 bytes).
 pub use crate::preagg::core::abi::CSiftStoreQuals;
 use crate::proj::host::{
-    SiftR3PgHostScanRestColArgs, SiftR3PgHostScanRestTableArgs,
     sift_r3_pg_host_assert_plan_hydrated, sift_r3_pg_host_base_build,
     sift_r3_pg_host_scan_rest_col, sift_r3_pg_host_scan_rest_table, sift_r3_pg_store_bind_quals,
     sift_r3_pg_store_compile_quals, sift_r3_pg_store_par_plan, sift_r3_pg_store_par_stream,
@@ -56,37 +55,22 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_base(
     sort_kind: bool,
     out: *mut c_void,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     {
         unsafe { sift_r3_pg_host_base_build(h.cast(), plan_p, sort_kind, out, err) };
     };
-    err_status(err)
-}
-pub(crate) struct SiftR3RsAggHostScanRestArgs<'a0> {
-    pub(crate) h: *const c_void,
-    pub(crate) plan: *const sift_abi::handles::Plan,
-    pub(crate) skip: *const u64,
-    pub(crate) nskip: c_int,
-    pub(crate) leaves: *const c_int,
-    pub(crate) nleaves: c_int,
-    pub(crate) fn_cb: *const c_void,
-    pub(crate) arg: *mut c_void,
-    pub(crate) out: &'a0 mut bool,
-    pub(crate) err: *mut SiftErrBuf,
 }
 pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
-    SiftR3RsAggHostScanRestArgs {
-        h,
-        plan,
-        skip,
-        nskip,
-        leaves,
-        nleaves,
-        fn_cb,
-        arg,
-        out,
-        err,
-    }: SiftR3RsAggHostScanRestArgs<'_>,
+    h: *const c_void,
+    plan: *const sift_abi::handles::Plan,
+    skip: *const u64,
+    nskip: c_int,
+    leaves: *const c_int,
+    nleaves: c_int,
+    fn_cb: *const c_void,
+    arg: *mut c_void,
+    out: &mut bool,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_r3_pg_host_assert_plan_hydrated(plan, &mut *err);
@@ -98,29 +82,13 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
             out,
             err,
             if !heap.is_null() {
-                sift_r3_pg_host_scan_rest_col(SiftR3PgHostScanRestColArgs {
-                    h,
-                    plan,
-                    skip,
-                    nskip,
-                    leaves,
-                    nleaves,
-                    fn_cb,
-                    arg,
-                    err: &mut *err,
-                })
+                sift_r3_pg_host_scan_rest_col(
+                    h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, &mut *err,
+                )
             } else {
-                sift_r3_pg_host_scan_rest_table(SiftR3PgHostScanRestTableArgs {
-                    h,
-                    plan,
-                    skip,
-                    nskip,
-                    leaves,
-                    nleaves,
-                    fn_cb,
-                    arg,
-                    err: &mut *err,
-                })
+                sift_r3_pg_host_scan_rest_table(
+                    h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, &mut *err,
+                )
             },
         )
     }

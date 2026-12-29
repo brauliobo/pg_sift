@@ -41,9 +41,7 @@ sift_pg_base::pg_extern! {
 }
 use crate::common::{ERRCODE_DATETIME_RANGE, ERRCODE_DIV_ZERO, ERRCODE_SUBSTRING, pg_run_void};
 use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
-use crate::pipe::pg_exec::{
-    VcalExtractImplArgs, vcal_date_to_ts_impl, vcal_date_trunc_impl, vcal_extract_impl,
-};
+use crate::pipe::pg_exec::{vcal_date_to_ts_impl, vcal_date_trunc_impl, vcal_extract_impl};
 pub unsafe fn sift_dkey_null_res(k: *mut CSiftBytes) -> Result<(), SiftError> {
     // SAFETY: caller passes a valid initialized `CSiftBytes`.
     unsafe { key::append(&mut *k, &[0]) }
@@ -377,16 +375,16 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                         }
                     } else {
                         let mut special = [0u64; VEC_WORDS];
-                        vcal_extract_impl(VcalExtractImplArgs {
-                            out: d.data.cast(),
-                            a: run.cal_src,
+                        vcal_extract_impl(
+                            d.data.cast(),
+                            run.cal_src,
                             is_date,
                             n,
-                            field: c_int::from((*op).aux),
+                            c_int::from((*op).aux),
                             zone,
-                            chk: run.chk.as_ptr(),
-                            special: special.as_mut_ptr(),
-                        });
+                            run.chk.as_ptr(),
+                            special.as_mut_ptr(),
+                        );
                         for (w, &sp_w) in special.iter().enumerate().take(run.nw) {
                             *d.valid.add(w) &= !sp_w;
                         }

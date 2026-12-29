@@ -8,12 +8,10 @@ use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::sink::core::sift_r3_rs_pull_begin;
 use crate::sink::granule::sift_r3_rs_pull_next;
 use crate::source::plan_injective::{
-    SiftR3RsPreaggCoverPartsArgs, SiftR3RsTwoPreaggCtxInitArgs, sift_r3_rs_preagg_cover_parts,
-    sift_r3_rs_two_preagg_ctx_finish, sift_r3_rs_two_preagg_ctx_init,
+    sift_r3_rs_preagg_cover_parts, sift_r3_rs_two_preagg_ctx_finish, sift_r3_rs_two_preagg_ctx_init,
 };
 use crate::source::small::{
-    CSiftF2ExtBatch, CTwoSlabArmMap, SiftR3RsTwoFanoutSlabBatchArgs,
-    TwoPreaggPrepareSlabFanoutArgs, sift_r3_rs_derived_list_close_mvcc_cache,
+    CSiftF2ExtBatch, CTwoSlabArmMap, sift_r3_rs_derived_list_close_mvcc_cache,
     sift_r3_rs_preagg_probe_first_granule, sift_r3_rs_two_fanout_slab_batch,
     two_preagg_prepare_slab_fanout,
 };
@@ -429,28 +427,28 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                         a.handled = false;
                         a.bailed = false;
                         let mut init_ok = false;
-                        let _ = sift_r3_rs_two_preagg_ctx_init(SiftR3RsTwoPreaggCtxInitArgs {
-                            ctx: ctxs.add(i).cast(),
-                            u: runs.add(i).cast(),
-                            outer_spec: a.outer_spec,
-                            outer_group: a.outer_group,
-                            plan: a.plan.cast(),
-                            ext: ext.cast(),
-                            inner_spec: a.inner_spec,
-                            inner_group: a.inner_group,
+                        sift_r3_rs_two_preagg_ctx_init(
+                            ctxs.add(i).cast(),
+                            runs.add(i).cast(),
+                            a.outer_spec,
+                            a.outer_group,
+                            a.plan.cast(),
+                            ext.cast(),
+                            a.inner_spec,
+                            a.inner_group,
                             heap,
                             index,
-                            keys: keys.cast(),
+                            keys.cast(),
                             nkeys,
                             snap,
-                            router: router.cast(),
-                            stats: a.stats.cast(),
-                            star: a.star,
-                            shared_stored: cohort_stored,
-                            shared: sh_raw,
-                            out: &mut init_ok,
+                            router.cast(),
+                            a.stats.cast(),
+                            a.star,
+                            cohort_stored,
+                            sh_raw,
+                            &mut init_ok,
                             err,
-                        });
+                        );
                         if err_failed(err) || !init_ok {
                             run_ok = false;
                             break 'body;
@@ -514,7 +512,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                         if any_bail && sh.lead_idx >= 0 {
                             let lead0 = &*(*ctxs).u;
                             let mut pa = SharedProbeArg { sh: &mut *sh, arms };
-                            let _ = sift_r3_rs_preagg_probe_first_granule(
+                            sift_r3_rs_preagg_probe_first_granule(
                                 lead0.vet_heap.cast(),
                                 lead0.host,
                                 snap,
@@ -581,19 +579,19 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                     && (*(*ctxs.add(sh.lead_idx as usize)).ext).dead_left_dim < 0))
                         {
                             let mut plan = ptr::null();
-                            let _ = sift_r3_rs_preagg_cover_parts(SiftR3RsPreaggCoverPartsArgs {
-                                heap: (*lead).vet_heap.cast(),
-                                base: (*lead).host,
+                            sift_r3_rs_preagg_cover_parts(
+                                (*lead).vet_heap.cast(),
+                                (*lead).host,
                                 snap,
-                                router: (*lead).ps.router,
-                                stored: active_stored,
-                                skip_out: &mut (*lead).ps.skip_gens,
-                                nskip_out: &mut (*lead).ps.nskip_gens,
-                                fold_fn: (sift_f2pg_two_shared_try_whole_cb as *const u8).cast(),
-                                arg: sh_raw,
-                                out: &mut plan,
+                                (*lead).ps.router,
+                                active_stored,
+                                &mut (*lead).ps.skip_gens,
+                                &mut (*lead).ps.nskip_gens,
+                                (sift_f2pg_two_shared_try_whole_cb as *const u8).cast(),
+                                sh_raw,
+                                &mut plan,
                                 err,
-                            });
+                            );
                             (*lead).ps.plan = plan;
                             if err_failed(err) {
                                 break 'body;
@@ -617,16 +615,16 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                             ptr::null_mut()
                         };
                         let mut lead_ps = (*lead).ps;
-                        two_preagg_prepare_slab_fanout(TwoPreaggPrepareSlabFanoutArgs {
-                            ctxs: ctxs.cast(),
-                            active: sh.active.as_ptr(),
+                        two_preagg_prepare_slab_fanout(
+                            ctxs.cast(),
+                            sh.active.as_ptr(),
                             narms,
-                            lead_idx: pull_idx,
-                            cx: sh_cx,
-                            lead_ps: (&raw mut lead_ps).cast(),
+                            pull_idx,
+                            sh_cx,
+                            (&raw mut lead_ps).cast(),
                             smap,
                             slab_shared,
-                        });
+                        );
                         sift_f2pg_two_rstat_inc(15, 1);
                         while let Some(bp) = begin_and_pull_next(
                             &mut *(lead),
@@ -688,17 +686,15 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                 break 'body;
                             }
                             if b.part.is_null() {
-                                let _ = sift_r3_rs_two_fanout_slab_batch(
-                                    SiftR3RsTwoFanoutSlabBatchArgs {
-                                        ctxs: ctxs.cast(),
-                                        narms,
-                                        lead_idx: pull_idx,
-                                        arms: arms.cast(),
-                                        smap,
-                                        slab_shared,
-                                        b,
-                                        err: &mut *err,
-                                    },
+                                sift_r3_rs_two_fanout_slab_batch(
+                                    ctxs.cast(),
+                                    narms,
+                                    pull_idx,
+                                    arms.cast(),
+                                    smap,
+                                    slab_shared,
+                                    b,
+                                    &mut *err,
                                 );
                                 if err_failed(err) {
                                     break 'body;
@@ -823,7 +819,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     err
                 };
                 for i in (0..n_init).rev() {
-                    let _ = sift_r3_rs_two_preagg_ctx_finish(ctxs.add(i).cast(), cl_err);
+                    sift_r3_rs_two_preagg_ctx_finish(ctxs.add(i).cast(), cl_err);
                 }
                 two_preagg_shared_reset_cache(&mut sh, cl_err);
                 sh.caches.drain_part_derived(|p| {

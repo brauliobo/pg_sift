@@ -23,7 +23,7 @@ use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartDesc, CSiftPartSpec};
 use sift_pg_table::col_am::preds_core::CColKeys;
 use sift_pg_table::leaf::dispatch::pg_off;
-struct F2SortPutSlotRowArgs<'a0> {
+unsafe fn f2_sort_put_slot_row(
     s: *mut c_void,
     schema: *const CSiftColSchema,
     views: *const CColView,
@@ -34,22 +34,7 @@ struct F2SortPutSlotRowArgs<'a0> {
     key0: u64,
     nkey: c_int,
     row: *const c_void,
-    err: &'a0 mut SiftErrBuf,
-}
-unsafe fn f2_sort_put_slot_row(
-    F2SortPutSlotRowArgs {
-        s,
-        schema,
-        views,
-        r_idx,
-        sort,
-        slot,
-        rowcx,
-        key0,
-        nkey,
-        row,
-        err,
-    }: F2SortPutSlotRowArgs<'_>,
+    err: &mut SiftErrBuf,
 ) {
     let state = s.cast::<ScanState>();
     unsafe {
@@ -92,13 +77,13 @@ unsafe fn f2_sort_put_slot_row(
                 *vals.add(nret as usize + 1 + k) = kv as usize;
             }
         }
-        let _ = { f2_slot_op(slot, 1, err) };
+        let _ = f2_slot_op(slot, 1, err);
         let mut pr = expr::F2AsSortPut {
             sort: (sort).cast(),
             slot: (slot).cast(),
         };
-        let _ = { sift_f2as_sort_put(&mut pr, err) };
-        let _ = { f2_slot_op(slot, 0, err) };
+        let _ = sift_f2as_sort_put(&mut pr, err);
+        let _ = f2_slot_op(slot, 0, err);
         {
             let _ = f2_mcxt_switch(old);
             MemoryContextReset(rowcx);
@@ -129,7 +114,7 @@ pub unsafe fn sift_f2as_pg_ord_sort_slot_put(
                 (*cursor).slab_get = get;
                 (*cursor).slab_sort = sort;
             }
-            let _ = { f2_mcxt_switch(old) };
+            let _ = f2_mcxt_switch(old);
             if crate::common::err_failed(err) {
                 return;
             }
@@ -149,19 +134,19 @@ pub unsafe fn sift_f2as_pg_ord_sort_slot_put(
         let header = row.cast::<COrdRow>();
         let tid = (*header).tid;
         let maybe = (*header).maybe;
-        f2_sort_put_slot_row(F2SortPutSlotRowArgs {
+        f2_sort_put_slot_row(
             s,
             schema,
-            views: (*b).views,
+            (*b).views,
             r_idx,
             sort,
             slot,
             rowcx,
-            key0: (tid << 1) | u64::from(maybe),
+            (tid << 1) | u64::from(maybe),
             nkey,
             row,
             err,
-        });
+        );
     }
 }
 pub unsafe fn sift_f2as_pg_ord_slab_seek(
@@ -279,30 +264,16 @@ unsafe fn form_tuple(
         (sift_f2as_tuple_form(&mut fr, err) == SiftStatus::Ok).then(|| fr.tuple.cast())
     }
 }
-#[derive(Debug)]
-pub struct SiftF2asPgOrdFormTupleArgs<'a0> {
-    pub scan: *mut sift_abi::HostIndexScan,
-    pub os: *mut c_void,
-    pub c: *mut c_void,
-    pub vals_in: *const u64,
-    pub nulls_in: *const bool,
-    pub tid: u64,
-    pub maybe: bool,
-    pub from_slab: bool,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn sift_f2as_pg_ord_form_tuple(
-    SiftF2asPgOrdFormTupleArgs {
-        scan,
-        os,
-        c,
-        vals_in,
-        nulls_in,
-        tid,
-        maybe,
-        from_slab,
-        err,
-    }: SiftF2asPgOrdFormTupleArgs<'_>,
+    scan: *mut sift_abi::HostIndexScan,
+    os: *mut c_void,
+    c: *mut c_void,
+    vals_in: *const u64,
+    nulls_in: *const bool,
+    tid: u64,
+    maybe: bool,
+    from_slab: bool,
+    err: &mut SiftErrBuf,
 ) {
     let cursor = c.cast::<OrderedCursor>();
     let ordered = os.cast::<OrderedScan>();
@@ -365,7 +336,7 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
                 let mut hr = expr::F2AsTupleFree {
                     tuple: (prev).cast(),
                 };
-                let _ = { sift_f2as_tuple_free(&mut hr, err) };
+                let _ = sift_f2as_tuple_free(&mut hr, err);
             }
             if let Some(hit) = form_tuple(scan, false, pg_off::ISCAN_HITUPDESC, vp, np, err) {
                 publish_tuple(
@@ -380,7 +351,7 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
                 MemoryContextReset(rowcx);
             }
         }
-        let _ = { f2_mcxt_switch(old) };
+        let _ = f2_mcxt_switch(old);
     }
 }
 pub unsafe fn sift_f2as_pg_scan_sort_put_row(
@@ -393,19 +364,19 @@ pub unsafe fn sift_f2as_pg_scan_sort_put_row(
 ) {
     let state = s.cast::<ScanState>();
     unsafe {
-        f2_sort_put_slot_row(F2SortPutSlotRowArgs {
+        f2_sort_put_slot_row(
             s,
-            schema: schema.cast(),
-            views: views.cast(),
+            schema.cast(),
+            views.cast(),
             r_idx,
-            sort: (*state).sort,
-            slot: (*state).put.cast(),
-            rowcx: (*state).rowcx,
-            key0: key,
-            nkey: 0,
-            row: ptr::null(),
+            (*state).sort,
+            (*state).put.cast(),
+            (*state).rowcx,
+            key,
+            0,
+            ptr::null(),
             err,
-        });
+        );
     }
 }
 /* ---- Call sink, col_keys, lead_range, amcanreturn, returned_tuple ---- */
@@ -476,7 +447,7 @@ pub unsafe fn sift_r3_pg_scan_col_keys(
     }
     let schema: *const CSiftColSchema =
         unsafe { (*r_rel.cast::<CSiftColRelPrefix>()).schema.cast() };
-    let cbs = { cbs_main() };
+    let cbs = cbs_main();
     let kl_fn: unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int =
         unsafe { *(&raw const cbs[10]).cast() };
     unsafe {

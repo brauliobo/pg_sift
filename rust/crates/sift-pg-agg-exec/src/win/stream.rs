@@ -96,7 +96,9 @@ pub unsafe fn emit_row(
         return SiftStatus::Ok;
     }
     if let Some(emit_fn) = w.emit {
-        crate::try_status!(unsafe { sift_r3_win_call_emit(emit_fn, w.emit_arg.cast(), row, err) });
+        crate::try_status!(unsafe {
+            crate::common::status(sift_r3_win_call_emit(emit_fn, w.emit_arg.cast(), row), err)
+        });
     }
     w.st.rows_out += 1;
     if w.spec.limit != SIFT_WIN_NO_LIMIT && w.seen - w.spec.offset >= w.spec.limit {
@@ -291,14 +293,14 @@ pub unsafe fn accumulate(
         SiftStatus::Ok
     }
 }
-pub unsafe fn replay_spill(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn replay_spill(w: &mut CSiftWindowExec) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nfuncs = w.spec.n_funcs as usize;
         while w.n_spilled > 0 && wants_row(w) {
-            crate::try_status!(sift_host_check_interrupts(err));
-            crate::try_status!(sift_host_buffile_read_exact(
-                w.spill, w.replay, w.row_size, err
-            ));
+            crate::guard::call_host(|__eb| sift_host_check_interrupts(__eb))?;
+            crate::guard::call_host(|__eb| {
+                sift_host_buffile_read_exact(w.spill, w.replay, w.row_size, __eb)
+            })?;
             for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
                 .iter()
                 .enumerate()
@@ -308,14 +310,14 @@ pub unsafe fn replay_spill(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> Sif
                 }
             }
             w.n_spilled -= 1;
-            crate::try_status!(emit_row(w, w.replay, err));
+            crate::guard::call_host(|__eb| emit_row(w, w.replay, __eb))?;
         }
         if w.n_spilled == 0 {
             sift_host_buffile_close(w.spill);
             w.spill = ptr::null_mut();
             w.spill_rewound = false;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
@@ -344,7 +346,7 @@ pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> Sift
         if !w.spill.is_null() {
             crate::try_status!(sift_host_buffile_seek(w.spill, 0, 0, 0, err));
             w.spill_rewound = true;
-            return replay_spill(w, err);
+            return crate::common::status(replay_spill(w), err);
         }
         SiftStatus::Ok
     }
@@ -355,7 +357,10 @@ pub unsafe fn drain(w: &mut CSiftWindowExec, closing: bool, err: *mut SiftErrBuf
             if !closing {
                 return SiftStatus::Ok;
             }
-            crate::try_status!(sift_r3_win_frame_finish(w.fb.cast(), err));
+            crate::try_status!(crate::common::status(
+                sift_r3_win_frame_finish(w.fb.cast()),
+                err
+            ));
             while wants_row(w) {
                 let mut got = false;
                 crate::try_status!(sift_r3_win_frame_next(

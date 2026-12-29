@@ -1,6 +1,6 @@
 use super::plan::{
     CSortSpec, SAGG_P_MAX, SCAN_KEY_SIZE, SIFT_PROJ_NAME_LEN, SORT_RESIDUAL_MAX_ROWS,
-    SORT_RESIDUAL_SEL_MIN, SiftPgPsPlanOpArgs, SortPlanCtx, build_sort_query, sift_pg_ps_key_init,
+    SORT_RESIDUAL_SEL_MIN, SortPlanCtx, build_sort_query, sift_pg_ps_key_init,
     sift_pg_ps_pack_ints, sift_pg_ps_plan_op, store_fields,
 };
 use crate::consts::{
@@ -8,9 +8,9 @@ use crate::consts::{
 };
 use crate::preagg::core::abi::CPgNodeView;
 use crate::preagg::core::host::{
-    SiftPgPpCallCArgs, SiftPgPpExprLeafArgs, has_err, pg_alloc_cur, pg_bms_free, pg_bms_next,
-    pg_list_append_ptr, pg_list_len, pg_list_nth, pg_list_nth_int, pg_string_value,
-    sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_expr_leaf, sift_pg_pp_node_view,
+    has_err, pg_alloc_cur, pg_bms_free, pg_bms_next, pg_list_append_ptr, pg_list_len, pg_list_nth,
+    pg_list_nth_int, pg_string_value, sift_host_current_mcxt, sift_pg_pp_call_c,
+    sift_pg_pp_expr_leaf, sift_pg_pp_node_view,
 };
 use crate::proj::ctx_key::sift_r3_rs_proj_pred_of_key;
 use crate::proj::sort_ios::SORT_IOS_MAX;
@@ -35,7 +35,8 @@ pub(super) unsafe fn rel_descr(rel: *mut HostRel, err: &mut SiftErrBuf) -> *cons
             ptr::null_mut(),
             ptr::null_mut(),
             0,
-            SiftPgPpCallCArgs { u1: 0, err },
+            0,
+            err,
         );
     }
     td
@@ -151,16 +152,16 @@ unsafe fn qual_key_of(
     *att_out = 0;
     unsafe {
         let mut clause: *mut c_void = ptr::null_mut();
-        let clean = sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-            op: 6,
-            a0: ri,
-            b0: ptr::addr_of_mut!(clause).cast(),
-            c0: ptr::null_mut(),
-            d0: ptr::null_mut(),
-            f0: ptr::null_mut(),
-            f1: ptr::null_mut(),
-            err: &mut *err,
-        });
+        let clean = sift_pg_ps_plan_op(
+            6,
+            ri,
+            ptr::addr_of_mut!(clause).cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut *err,
+        );
         if has_err(err) || !clean {
             return -1;
         }
@@ -183,16 +184,16 @@ unsafe fn qual_key_of(
                     SK_SEARCHNOTNULL
                 };
             let mut ints = [att, BT_EQUAL_STRATEGY, typid as i32, 0, nf, 0];
-            sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-                op: 9,
-                a0: ptr::null_mut(),
-                b0: ptr::null_mut(),
-                c0: ints.as_mut_ptr().cast(),
-                d0: ptr::from_mut(key_out).cast(),
-                f0: ptr::null_mut(),
-                f1: ptr::null_mut(),
-                err: &mut *err,
-            });
+            sift_pg_ps_plan_op(
+                9,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ints.as_mut_ptr().cast(),
+                ptr::from_mut(key_out).cast(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut *err,
+            );
             return_on_error!(err, -1);
             *att_out = att;
             return 1;
@@ -221,10 +222,8 @@ unsafe fn qual_key_of(
                     0,
                     0,
                     ptr::addr_of_mut!(op).cast(),
-                    SiftPgPpExprLeafArgs {
-                        out1: ptr::null_mut(),
-                        err,
-                    },
+                    ptr::null_mut(),
+                    err,
                 );
                 return_on_error!(err, -1);
             }
@@ -265,16 +264,16 @@ unsafe fn qual_key_of(
         let mut r_typid = BOOLOID;
         if !synth_bool {
             let mut tmp = [c_int::from(!is_const), 0];
-            let pok = sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-                op: 7,
-                a0: r.cast_mut(),
-                b0: ptr::null_mut(),
-                c0: tmp.as_mut_ptr().cast(),
-                d0: ptr::null_mut(),
-                f0: ptr::null_mut(),
-                f1: ptr::null_mut(),
-                err: &mut *err,
-            });
+            let pok = sift_pg_ps_plan_op(
+                7,
+                r.cast_mut(),
+                ptr::null_mut(),
+                tmp.as_mut_ptr().cast(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut *err,
+            );
             return_on_error!(err, -1);
             if !pok {
                 return 0;
@@ -286,16 +285,16 @@ unsafe fn qual_key_of(
             return 0;
         }
         let mut opinfo = [opno as i32, 0, 0];
-        let st_ok = sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-            op: 8,
-            a0: ptr::null_mut(),
-            b0: ptr::null_mut(),
-            c0: opinfo.as_mut_ptr().cast(),
-            d0: ptr::null_mut(),
-            f0: ptr::null_mut(),
-            f1: ptr::null_mut(),
-            err: &mut *err,
-        });
+        let st_ok = sift_pg_ps_plan_op(
+            8,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            opinfo.as_mut_ptr().cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut *err,
+        );
         return_on_error!(err, -1);
         let st = opinfo[1];
         let func = opinfo[2];
@@ -311,24 +310,22 @@ unsafe fn qual_key_of(
                 0,
                 0,
                 ptr::addr_of_mut!(sub).cast(),
-                SiftPgPpExprLeafArgs {
-                    out1: ptr::null_mut(),
-                    err,
-                },
+                ptr::null_mut(),
+                err,
             );
             return_on_error!(err, -1);
         }
         let mut ints = [att, st, sub as i32, collid as i32, fl, func];
-        sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-            op: 9,
-            a0: ptr::null_mut(),
-            b0: r.cast_mut(),
-            c0: ints.as_mut_ptr().cast(),
-            d0: ptr::from_mut(key_out).cast(),
-            f0: ptr::null_mut(),
-            f1: ptr::null_mut(),
-            err: &mut *err,
-        });
+        sift_pg_ps_plan_op(
+            9,
+            ptr::null_mut(),
+            r.cast_mut(),
+            ints.as_mut_ptr().cast(),
+            ptr::from_mut(key_out).cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut *err,
+        );
         return_on_error!(err, -1);
         *att_out = att;
         let _ = &mut opno;
@@ -384,16 +381,16 @@ impl SortPlanCtx {
                     }
                 }
                 if !accepted {
-                    let implied = sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-                        op: 0,
-                        a0: self.derived,
-                        b0: self.ix,
-                        c0: ri,
-                        d0: ptr::null_mut(),
-                        f0: ptr::null_mut(),
-                        f1: ptr::null_mut(),
-                        err: &mut *err,
-                    });
+                    let implied = sift_pg_ps_plan_op(
+                        0,
+                        self.derived,
+                        self.ix,
+                        ri,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        &mut *err,
+                    );
                     return_on_error!(err, false);
                     if !implied {
                         residual = pg_list_append_ptr(residual.cast(), ri, &mut *err).cast();
@@ -407,16 +404,16 @@ impl SortPlanCtx {
             self.spec.residual = !residual.is_null();
             let mut res_sel = 1.0f64;
             if self.spec.residual {
-                sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-                    op: 1,
-                    a0: self.root.cast(),
-                    b0: residual,
-                    c0: self.rel.cast(),
-                    d0: ptr::null_mut(),
-                    f0: &mut res_sel,
-                    f1: ptr::null_mut(),
-                    err: &mut *err,
-                });
+                sift_pg_ps_plan_op(
+                    1,
+                    self.root.cast(),
+                    residual,
+                    self.rel.cast(),
+                    ptr::null_mut(),
+                    &mut res_sel,
+                    ptr::null_mut(),
+                    &mut *err,
+                );
                 return_on_error!(err, false);
             }
             let (rr, ok_rr) = sort_plan_residual_read_rows(
@@ -441,16 +438,16 @@ impl SortPlanCtx {
         unsafe {
             let mut need: *mut sift_abi::PgBitmapset = ptr::null_mut();
             let mut rid: u32 = 0;
-            sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-                op: 2,
-                a0: self.root.cast(),
-                b0: self.rel.cast(),
-                c0: ptr::addr_of_mut!(need).cast(),
-                d0: ptr::addr_of_mut!(rid).cast(),
-                f0: ptr::null_mut(),
-                f1: ptr::null_mut(),
-                err: &mut *err,
-            });
+            sift_pg_ps_plan_op(
+                2,
+                self.root.cast(),
+                self.rel.cast(),
+                ptr::addr_of_mut!(need).cast(),
+                ptr::addr_of_mut!(rid).cast(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut *err,
+            );
             return_on_error!(err, false);
             let (_, att_first, _, schema) = store_fields(self.store);
             let cols = (*schema).cols;
@@ -472,16 +469,16 @@ impl SortPlanCtx {
                 let mut typid = 0u32;
                 if ha > 0 {
                     let mut ha_i = c_int::from(ha);
-                    sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-                        op: 10,
-                        a0: ptr::addr_of_mut!(rid).cast(),
-                        b0: ptr::addr_of_mut!(typid).cast(),
-                        c0: ptr::addr_of_mut!(ha_i).cast(),
-                        d0: ptr::null_mut(),
-                        f0: ptr::null_mut(),
-                        f1: ptr::null_mut(),
-                        err: &mut *err,
-                    });
+                    sift_pg_ps_plan_op(
+                        10,
+                        ptr::addr_of_mut!(rid).cast(),
+                        ptr::addr_of_mut!(typid).cast(),
+                        ptr::addr_of_mut!(ha_i).cast(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        &mut *err,
+                    );
                     if has_err(err) {
                         ok = false;
                         break;

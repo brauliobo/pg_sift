@@ -3,11 +3,10 @@ use super::{map_add_req_leaf_rs, map_select_in_pred_rs};
 use crate::common::{err_failed, host_alloc_in};
 use crate::consts::{SAGG_J_SEMI_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM};
 pub(crate) use crate::leaf::ops::{
-    SiftPgMapMonthExprJexprArgs, sift_pg_map_base_type, sift_pg_map_close_owned_pgexpr,
-    sift_pg_map_host_schema, sift_pg_map_list_nth, sift_pg_map_month_expr_derive,
-    sift_pg_map_month_expr_jexpr, sift_pg_map_month_invariant_derive, sift_pg_map_notnull_elem_var,
-    sift_pg_map_on_const_true, sift_pg_map_pgexpr_of, sift_pg_map_pgexpr_vars,
-    sift_pg_map_var_attno,
+    sift_pg_map_base_type, sift_pg_map_close_owned_pgexpr, sift_pg_map_host_schema,
+    sift_pg_map_list_nth, sift_pg_map_month_expr_derive, sift_pg_map_month_expr_jexpr,
+    sift_pg_map_month_invariant_derive, sift_pg_map_notnull_elem_var, sift_pg_map_on_const_true,
+    sift_pg_map_pgexpr_of, sift_pg_map_pgexpr_vars, sift_pg_map_var_attno,
 };
 use crate::map::abi::{CMapDimCtx, CMapPreagg, CMapUnRun, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_PAY};
 use crate::map::kmap::{
@@ -15,7 +14,7 @@ use crate::map::kmap::{
     sift_agg_map_ldim_distinct_ok,
 };
 use crate::map_helpers::map_key_bin;
-use crate::preagg::dist::verify::{SiftAggPreaggDimFilterOkArgs, sift_agg_preagg_dim_filter_ok};
+use crate::preagg::dist::verify::sift_agg_preagg_dim_filter_ok;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{
@@ -215,17 +214,17 @@ unsafe fn dim_ok(
         if xd.npay != 0 || !(dim.unique_keys || dim.shape.mode == SAGG_J_SEMI_EQUI) {
             return false;
         }
-        if !sift_agg_preagg_dim_filter_ok(SiftAggPreaggDimFilterOkArgs {
-            dim: dim_p,
-            fslots: p.fslot[d].as_ptr(),
+        if !sift_agg_preagg_dim_filter_ok(
+            dim_p,
+            p.fslot[d].as_ptr(),
             slot,
-            raw_leaf: uc.leaf,
-            preds: u.ps.pred,
-            npred: u.ps.npred,
-            allow_eq: false,
-            fdims: (*m).fdims.as_mut_ptr().cast(),
-            nfdims: &mut (*m).nfdims,
-        }) {
+            uc.leaf,
+            u.ps.pred,
+            u.ps.npred,
+            false,
+            (*m).fdims.as_mut_ptr().cast(),
+            &mut (*m).nfdims,
+        ) {
             return false;
         }
         if *mdim_out < 0 {
@@ -451,16 +450,16 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             }
             if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == SIFT_AGG_JOINED_DIM {
                 let mut date_rcol: c_int = -1;
-                let matched = sift_pg_map_month_expr_jexpr(SiftPgMapMonthExprJexprArgs {
-                    spec: mr.spec,
-                    jslot: k.slot,
-                    rdim: mr.range_dim,
-                    u: &mut mr.dim_ctx.month_unit,
-                    rc: &mut date_rcol,
-                    ivp: &mut iv_pay,
-                    civ: const_iv.as_mut_ptr(),
+                let matched = sift_pg_map_month_expr_jexpr(
+                    mr.spec,
+                    k.slot,
+                    mr.range_dim,
+                    &mut mr.dim_ctx.month_unit,
+                    &mut date_rcol,
+                    &mut iv_pay,
+                    const_iv.as_mut_ptr(),
                     err,
-                });
+                );
                 return_on_error!(err, false);
                 if matched {
                     let dslot = (*u.pipe).rslot[date_rcol as usize];
@@ -526,8 +525,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             return false;
         }
         let mut resid_ok = false;
-        let _ =
-            crate::source::qual_dim::sift_r3_rs_map_dim_init_resid(m.cast(), &mut resid_ok, err);
+        crate::source::qual_dim::sift_r3_rs_map_dim_init_resid(m.cast(), &mut resid_ok, err);
         if err_failed(err) || !resid_ok {
             return false;
         }

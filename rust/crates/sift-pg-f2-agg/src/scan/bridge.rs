@@ -1,6 +1,6 @@
 use crate::common::{host_alloc_in, host_free_ptr};
 pub(crate) use crate::leaf::ops::{
-    SiftF2ePgBridgeLoadTidsArgs, sift_f2e_pg_bridge_load_tids, sift_f2e_pg_f2scan_bridge_view,
+    sift_f2e_pg_bridge_load_tids, sift_f2e_pg_f2scan_bridge_view,
     sift_f2e_pg_f2scan_note_bridge_probe, sift_f2e_pg_f2scan_note_pruned_search,
     sift_f2e_pg_f2scan_set_bscores, sift_f2e_pg_lg_nrows, sift_f2e_pg_scan_set_ext_preds,
     sift_f2e_pg_scan_set_ext_recheck, sift_f2e_pg_scan_set_heap_decide,
@@ -13,8 +13,8 @@ pub use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_agg_exec::f2_bridge_stream::{
-    SiftF2BridgeProbeRowsArgs, sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded,
-    sift_f2_bridge_probe_rows, sift_f2_bridge_slab_rows, sift_f2_tid_range_excludes,
+    sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows,
+    sift_f2_bridge_slab_rows, sift_f2_tid_range_excludes,
 };
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
@@ -228,7 +228,7 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         };
         let mut loaded_n = n;
         let (mut bytes_comp, mut any_dead) = (0u64, false);
-        sift_f2e_pg_bridge_load_tids(SiftF2ePgBridgeLoadTidsArgs {
+        sift_f2e_pg_bridge_load_tids(
             rel,
             cd_map,
             g,
@@ -238,11 +238,11 @@ pub unsafe fn sift_f2_scan_bridge_probe(
             snap,
             tids,
             dead,
-            n_out: &mut loaded_n,
-            bytes_out: &mut bytes_comp,
-            any_dead_out: &mut any_dead,
-            err: SiftErrBuf::uninit_header().as_mut_ptr(),
-        });
+            &mut loaded_n,
+            &mut bytes_comp,
+            &mut any_dead,
+            SiftErrBuf::uninit_header().as_mut_ptr(),
+        );
         sift_pg_base::guard::write_opt(any_dead_out, any_dead);
         sift_pg_base::guard::write_opt(dv_done_out, true);
         let bscores =
@@ -253,16 +253,16 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         } else {
             None
         };
-        let kept = sift_f2_bridge_probe_rows(SiftF2BridgeProbeRowsArgs {
-            br: bv.bridge,
+        let kept = sift_f2_bridge_probe_rows(
+            bv.bridge,
             tids,
-            n: loaded_n,
-            dead: if any_dead { dead } else { ptr::null() },
-            pend_dead: cb,
-            pend_arg: px.cast_mut().cast(),
+            loaded_n,
+            if any_dead { dead } else { ptr::null() },
+            cb,
+            px.cast_mut().cast(),
             active,
-            scores: bscores,
-        });
+            bscores,
+        );
         sift_f2e_pg_f2scan_note_bridge_probe(s, bytes_comp, kept, false);
         if kept == 0 && !bv.bridge_skipped.is_null() {
             *bv.bridge_skipped += 1;

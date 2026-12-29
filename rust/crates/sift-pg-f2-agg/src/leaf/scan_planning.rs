@@ -140,32 +140,17 @@ pub unsafe fn sift_f2as_pg_stride_read_tstride(
         r_ptr2.cast()
     }
 }
-#[derive(Debug)]
-pub struct SiftF2asPgFrontierUnitCallArgs {
-    pub fn_cb: *const c_void,
-    pub s: *mut c_void,
-    pub rel: *mut HostRel,
-    pub e: *const CSiftPartitionEntry,
-    pub d: *const CSiftPartDesc,
-    pub px: *const sift_abi::HostPendingIndex,
-    pub tv: *const CSiftPartTailView,
-    pub mver: u64,
-    pub arg: *mut c_void,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_f2as_pg_frontier_unit_call(
-    SiftF2asPgFrontierUnitCallArgs {
-        fn_cb,
-        s,
-        rel,
-        e,
-        d,
-        px,
-        tv,
-        mver,
-        arg,
-        err,
-    }: SiftF2asPgFrontierUnitCallArgs,
+    fn_cb: *const c_void,
+    s: *mut c_void,
+    rel: *mut HostRel,
+    e: *const CSiftPartitionEntry,
+    d: *const CSiftPartDesc,
+    px: *const sift_abi::HostPendingIndex,
+    tv: *const CSiftPartTailView,
+    mver: u64,
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut request = expr::F2AsUnit {
         callback: fn_cb.cast_mut().cast(),
@@ -180,32 +165,17 @@ pub unsafe fn sift_f2as_pg_frontier_unit_call(
     };
     unsafe { sift_f2as_unit(&mut request, err) }
 }
-#[derive(Debug)]
-pub struct SiftF2asPgFrontierScanSpanArgs {
-    pub rel: *mut HostRel,
-    pub s: *mut sift_abi::HostF2Scan,
-    pub schema: *const sift_abi::handles::SiftColSchema,
-    pub pin: *mut c_void,
-    pub pp: *const c_void,
-    pub lo: u32,
-    pub hi: u32,
-    pub px: *const sift_abi::HostPendingIndex,
-    pub snap: *mut sift_abi::HostSnap,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_f2as_pg_frontier_scan_span(
-    SiftF2asPgFrontierScanSpanArgs {
-        rel,
-        s,
-        schema,
-        pin,
-        pp,
-        lo,
-        hi,
-        px,
-        snap,
-        err,
-    }: SiftF2asPgFrontierScanSpanArgs,
+    rel: *mut HostRel,
+    s: *mut sift_abi::HostF2Scan,
+    schema: *const sift_abi::handles::SiftColSchema,
+    pin: *mut c_void,
+    pp: *const c_void,
+    lo: u32,
+    hi: u32,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
+    err: *mut SiftErrBuf,
 ) {
     let mut r = expr::F2AsScanSpan {
         relation: rel.cast(),
@@ -257,7 +227,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_op(
             } else {
                 0
             };
-            let _ = { scan::sift_pg_f2scan_tier_pf_advance(rpf.cast(), off, err) };
+            let _ = scan::sift_pg_f2scan_tier_pf_advance(rpf.cast(), off, err);
         }
     }
 }
@@ -300,9 +270,9 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
         {
             return false;
         }
-        let bridge = { (*o).bridge };
+        let bridge = (*o).bridge;
         if !bridge.is_null() {
-            let tix = { sift_f2as_pg_pin_aux((*o).rel, pin, 2, 0, err) };
+            let tix = sift_f2as_pg_pin_aux((*o).rel, pin, 2, 0, err);
             if crate::common::err_failed(err) {
                 return false;
             }
@@ -335,7 +305,7 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
             return false;
         }
         if mask.is_null() && { (*o).bound.is_null() && !(*o).gran_sink.is_null() } {
-            let npreds = { (*o).npreds };
+            let npreds = (*o).npreds;
             if npreds > 0 {
                 let offer_dec: *mut u8 = (*s).offer_decided.cast();
                 ptr::copy_nonoverlapping(decided, offer_dec, npreds as usize);
@@ -388,8 +358,8 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
     }
     let gs_off: u64 = unsafe { (*gs).off };
     let ngran = unsafe { (*part).hdr.ngranules };
-    #[repr(C)]
     #[derive(Copy, Clone, Default)]
+    #[repr(C)]
     struct RawRange {
         off: u64,
         len: u32,
@@ -432,40 +402,21 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
 pub unsafe fn sift_f2as_pg_cpu_operator_cost() -> f64 {
     cbs_ext().cpu_operator
 }
-#[derive(Debug)]
-pub struct SiftF2asPgPricePreaggSetupArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub rel: *mut sift_abi::HostRel,
-    pub base: u32,
-    pub spec: *mut sift_abi::handles::SiftAggSpec,
-    pub scan: *const sift_abi::HostIndexScan,
-    pub groups: f64,
-    pub path: *mut sift_abi::PgNode,
-    pub rows_out: &'a0 mut f64,
-    pub scan_rows_out: &'a1 mut f64,
-    pub has_derived_out: &'a2 mut bool,
-    pub open_cost_out: &'a3 mut f64,
-    pub startup_out: &'a4 mut f64,
-    pub emit_out: &'a5 mut f64,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_f2as_pg_price_preagg_setup(
-    SiftF2asPgPricePreaggSetupArgs {
-        root,
-        rel,
-        base,
-        spec,
-        scan,
-        groups,
-        path,
-        rows_out,
-        scan_rows_out,
-        has_derived_out,
-        open_cost_out,
-        startup_out,
-        emit_out,
-        err,
-    }: SiftF2asPgPricePreaggSetupArgs<'_, '_, '_, '_, '_, '_>,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRel,
+    base: u32,
+    spec: *mut sift_abi::handles::SiftAggSpec,
+    scan: *const sift_abi::HostIndexScan,
+    groups: f64,
+    path: *mut sift_abi::PgNode,
+    rows_out: &mut f64,
+    scan_rows_out: &mut f64,
+    has_derived_out: &mut bool,
+    open_cost_out: &mut f64,
+    startup_out: &mut f64,
+    emit_out: &mut f64,
+    err: *mut SiftErrBuf,
 ) {
     let mut r_flag0: bool = Default::default();
     let mut r_value0: u64 = Default::default();
@@ -705,7 +656,7 @@ pub unsafe fn sift_f2as_pg_store_from_oid(
         let st = r_ptr1;
         *trusted_out = true;
         if check_trusted && is_table && !st.is_null() {
-            let rel = { f2_rel_open(0, relid, 1, err) };
+            let rel = f2_rel_open(0, relid, 1, err);
             if rel.is_null() {
                 return ptr::null();
             }
@@ -718,7 +669,7 @@ pub unsafe fn sift_f2as_pg_store_from_oid(
                     err,
                 ) == SiftStatus::Ok
             };
-            let _ = { f2_rel_close(0, rel, 1, err) };
+            let _ = f2_rel_close(0, rel, 1, err);
             if ok {
                 *trusted_out = tr_value0 == 0;
             }
@@ -733,14 +684,14 @@ pub unsafe fn sift_f2as_pg_proj_sort_offered(rel: *const sift_abi::HostRel) -> b
         };
         let mut eb = SiftErrBuf::zero();
         rr.relation = rel.cast_mut().cast();
-        let _ = { sift_f2as_rel_info(&mut rr, &mut eb) };
+        let _ = sift_f2as_rel_info(&mut rr, &mut eb);
         let paths = rr.paths;
-        let target = { cbs_ext().path_methods };
-        let n = { sift_r3_pg_list_len(paths.cast()) };
+        let target = cbs_ext().path_methods;
+        let n = sift_r3_pg_list_len(paths.cast());
         for i in 0..n {
-            let p = { sift_r3_pg_list_nth(paths.cast(), i) };
+            let p = sift_r3_pg_list_nth(paths.cast(), i);
             let mut nr = sift_pg_base::req!(expr::F2AsNodeInfo; node: (p).cast());
-            let _ = { sift_f2as_node_info(&mut nr, &mut eb) };
+            let _ = sift_f2as_node_info(&mut nr, &mut eb);
             if nr.kind == 11 && nr.arguments == target {
                 return true;
             }

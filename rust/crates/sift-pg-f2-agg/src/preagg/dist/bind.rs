@@ -134,28 +134,15 @@ fn cal_value_compute_and_cache(
     });
     (state, trunc_ts, d0)
 }
-#[derive(Debug)]
-pub struct CalValueInnerArgs<'a0> {
-    pub cd: *const CSiftPreaggCubeDesc,
-    pub grp: *const CSiftPreaggGroupHdr,
-    pub dim: c_int,
-    pub stride: i64,
-    pub typid: u32,
-    pub date_source: bool,
-    pub check_tz: bool,
-    pub out: &'a0 mut i64,
-}
 pub unsafe fn cal_value_inner(
-    CalValueInnerArgs {
-        cd,
-        grp,
-        dim,
-        mut stride,
-        mut typid,
-        date_source,
-        check_tz,
-        out,
-    }: CalValueInnerArgs<'_>,
+    cd: *const CSiftPreaggCubeDesc,
+    grp: *const CSiftPreaggGroupHdr,
+    dim: c_int,
+    mut stride: i64,
+    mut typid: u32,
+    date_source: bool,
+    check_tz: bool,
+    out: &mut i64,
 ) -> bool {
     unsafe {
         if cd.is_null() || grp.is_null() || dim < 0 {
@@ -335,33 +322,19 @@ pub(super) fn vqual_cell_verdict(
     if kind == SIFT_PDIM_DATE_MONTH && !ts_finite(grp.keys[d]) {
         return ZoneVerdict::ZMaybe;
     }
-    let mid = { sift_agg_preagg_cell_month(cd, grp, dim) };
+    let mid = sift_agg_preagg_cell_month(cd, grp, dim);
     unsafe { sift_agg_preagg_vqual_month(ptr::from_ref(vq).cast(), mid) }
 }
-#[derive(Debug)]
-pub struct SiftAggPreaggElemBindCubeArgs<'a0> {
-    pub o: *const CSiftF2GranOffer,
-    pub cd: *const CSiftPreaggCubeDesc,
-    pub preds: *const SiftColPred,
-    pub npred: c_int,
-    pub pbind: *const CSiftPreaggPredBind,
-    pub range_leaf: c_int,
-    pub month_leaf: c_int,
-    pub eb: *mut CSiftPreaggElemBind,
-    pub score_io: &'a0 mut c_int,
-}
 pub unsafe fn sift_agg_preagg_elem_bind_cube(
-    SiftAggPreaggElemBindCubeArgs {
-        o,
-        cd,
-        preds,
-        npred,
-        pbind,
-        range_leaf,
-        month_leaf,
-        eb,
-        score_io,
-    }: SiftAggPreaggElemBindCubeArgs<'_>,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    preds: *const SiftColPred,
+    npred: c_int,
+    pbind: *const CSiftPreaggPredBind,
+    range_leaf: c_int,
+    month_leaf: c_int,
+    eb: *mut CSiftPreaggElemBind,
+    score_io: &mut c_int,
 ) {
     unsafe {
         if o.is_null() || cd.is_null() || pbind.is_null() || eb.is_null() {

@@ -3,11 +3,11 @@ use crate::abi::par::{
     SIFT_DIST_CACHE_SLOTS, SiftAggRecPutFn,
 };
 use crate::abi::pg_leaves::{
-    GroupDistFusedMergeBatchArgs, PG_MAX_ALLOC_SIZE, c_try, ereport_err, group_dist_add_dkey,
-    group_dist_count, group_dist_fast, group_dist_fused_merge_batch, group_dist_gflat_flush,
-    group_dist_put_slot_prefix, group_dist_tiered_finish, group_spill_if_over, mcxt_alloc0,
-    phase_visit, pwt_pg_entry, sift_bytes_init, sift_bytes_put, sift_bytes_reset, sift_bytes_room,
-    sift_dist_cache_seen, sift_rs_own,
+    PG_MAX_ALLOC_SIZE, c_try, ereport_err, group_dist_add_dkey, group_dist_count, group_dist_fast,
+    group_dist_fused_merge_batch, group_dist_gflat_flush, group_dist_put_slot_prefix,
+    group_dist_tiered_finish, group_spill_if_over, mcxt_alloc0, phase_visit, pwt_pg_entry,
+    sift_bytes_init, sift_bytes_put, sift_bytes_reset, sift_bytes_room, sift_dist_cache_seen,
+    sift_rs_own,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::CSiftAggSlot64;
@@ -155,7 +155,6 @@ unsafe extern "C" fn row_sink(
         });
     }
 }
-#[repr(C)]
 struct PlainSink {
     put: SiftAggRecPutFn,
     arg: *mut c_void,
@@ -359,7 +358,6 @@ unsafe fn add_gen(
         group_dist_add_dkey(g, set, sl, &raw const (*d).key)
     }
 }
-#[repr(C)]
 struct MvCtx {
     d: *mut CSiftAggParDist,
     sl: u32,
@@ -517,18 +515,7 @@ fn flush_fused_impl(
             b.base.off.as_ptr(),
             b.base.plen.as_ptr(),
         );
-        group_dist_fused_merge_batch(GroupDistFusedMergeBatchArgs {
-            g,
-            set,
-            f: f as i32,
-            gids: gp,
-            vals: vp,
-            masks: mp,
-            prefix_buf: pp,
-            offs: op,
-            plens: plp,
-            n,
-        })
+        group_dist_fused_merge_batch(g, set, f as i32, gp, vp, mp, pp, op, plp, n)
     }
 }
 pub unsafe fn sift_agg_par_dist_add(d: *mut CSiftAggParDist, rec: *const u8) {

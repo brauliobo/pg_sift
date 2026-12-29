@@ -199,16 +199,16 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
         } else {
             ptr::null()
         };
-        sift_f2e_pg_group_update_cells_prov(SiftF2ePgGroupUpdateCellsProvArgs {
-            g: g.cast(),
+        sift_f2e_pg_group_update_cells_prov(
+            g.cast(),
             n,
             keys,
             argvec,
             acc,
             eval_mask,
             agg_mode,
-            err: SiftErrBuf::uninit_header().as_mut_ptr(),
-        });
+            SiftErrBuf::uninit_header().as_mut_ptr(),
+        );
     }
 }
 pub unsafe fn sift_agg_preagg_dist_to(
@@ -245,7 +245,7 @@ pub unsafe fn sift_agg_preagg_dist_to(
         } else {
             ptr::null_mut()
         };
-        sift_f2e_pg_group_dist_cells_prov(SiftF2ePgGroupDistCellsProvArgs {
+        sift_f2e_pg_group_dist_cells_prov(
             g,
             agg,
             n,
@@ -253,7 +253,7 @@ pub unsafe fn sift_agg_preagg_dist_to(
             v,
             argvec,
             eval_mask,
-            err: SiftErrBuf::uninit_header().as_mut_ptr(),
-        });
+            SiftErrBuf::uninit_header().as_mut_ptr(),
+        );
     }
 }

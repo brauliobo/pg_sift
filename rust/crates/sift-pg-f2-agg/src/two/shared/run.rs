@@ -7,8 +7,7 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggMonthPlan};
 use crate::sink::core::sift_r3_rs_pull_begin;
 use crate::sink::granule::sift_r3_rs_pull_next;
 use crate::source::plan_injective::{
-    SiftR3RsPreaggCoverPartsArgs, SiftR3RsTwoPreaggCtxInitArgs, sift_r3_rs_preagg_cover_parts,
-    sift_r3_rs_two_preagg_ctx_finish, sift_r3_rs_two_preagg_ctx_init,
+    sift_r3_rs_preagg_cover_parts, sift_r3_rs_two_preagg_ctx_finish, sift_r3_rs_two_preagg_ctx_init,
 };
 use crate::source::small::sift_r3_rs_preagg_probe_first_granule;
 use crate::two::core::abi::{
@@ -30,8 +29,8 @@ use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_PREAGG;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::shared_coord::{
-    DecideWholePartStepArgs, SharedStepAction, cov_ht_next_cap, cov_insert_one, cov_rehash,
-    decide_whole_part_step, month_plans_equal, months_to_day_bounds,
+    SharedStepAction, cov_ht_next_cap, cov_insert_one, cov_rehash, decide_whole_part_step,
+    month_plans_equal, months_to_day_bounds,
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::c_bridges::CSiftTwoGranCov;
@@ -146,7 +145,7 @@ pub(super) unsafe fn two_preagg_pull(
                 }
                 return false;
             }
-            let _ = sift_r3_rs_preagg_probe_first_granule(
+            sift_r3_rs_preagg_probe_first_granule(
                 (*u).vet_heap.cast(),
                 (*u).host,
                 snap,
@@ -175,19 +174,19 @@ pub(super) unsafe fn two_preagg_pull(
             && ((*u).star.is_null() || (!ctx.ext.is_null() && (*ctx.ext).dead_left_dim < 0))
         {
             let mut plan = ptr::null();
-            let _ = sift_r3_rs_preagg_cover_parts(SiftR3RsPreaggCoverPartsArgs {
-                heap: (*u).vet_heap.cast(),
-                base: (*u).host,
+            sift_r3_rs_preagg_cover_parts(
+                (*u).vet_heap.cast(),
+                (*u).host,
                 snap,
-                router: (*u).ps.router,
-                stored: ctx.stored,
-                skip_out: &mut (*u).ps.skip_gens,
-                nskip_out: &mut (*u).ps.nskip_gens,
-                fold_fn: (two_preagg_try_granule as *const u8).cast(),
-                arg: core::ptr::from_mut(ctx).cast(),
-                out: &mut plan,
+                (*u).ps.router,
+                ctx.stored,
+                &mut (*u).ps.skip_gens,
+                &mut (*u).ps.nskip_gens,
+                (two_preagg_try_granule as *const u8).cast(),
+                core::ptr::from_mut(ctx).cast(),
+                &mut plan,
                 err,
-            });
+            );
             (*u).ps.plan = plan;
             return_on_error!(err, false);
             two_preagg_batch_flush_rs(ctx, err);
@@ -303,28 +302,28 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
                 let mut run = Box::<CTwoUnRun>::new(core::mem::zeroed());
                 let mut ctx = Box::<CTwoPreaggCtx>::new(core::mem::zeroed());
                 let mut init_ok = false;
-                let _ = sift_r3_rs_two_preagg_ctx_init(SiftR3RsTwoPreaggCtxInitArgs {
-                    ctx: (&mut *ctx as *mut CTwoPreaggCtx).cast(),
-                    u: (&mut *run as *mut CTwoUnRun).cast(),
-                    outer_spec: outer_spec.cast(),
-                    outer_group: outer_group.cast(),
-                    plan: plan.cast(),
-                    ext: ext.cast(),
-                    inner_spec: inner_spec.cast(),
-                    inner_group: inner_group.cast(),
+                sift_r3_rs_two_preagg_ctx_init(
+                    (&mut *ctx as *mut CTwoPreaggCtx).cast(),
+                    (&mut *run as *mut CTwoUnRun).cast(),
+                    outer_spec.cast(),
+                    outer_group.cast(),
+                    plan.cast(),
+                    ext.cast(),
+                    inner_spec.cast(),
+                    inner_group.cast(),
                     heap,
                     index,
-                    keys: keys.cast(),
+                    keys.cast(),
                     nkeys,
                     snap,
-                    router: router.cast(),
-                    stats: stats.cast(),
-                    star: star.cast(),
-                    shared_stored: ptr::null_mut(),
-                    shared: ptr::null_mut(),
-                    out: &mut init_ok,
+                    router.cast(),
+                    stats.cast(),
+                    star.cast(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut init_ok,
                     err,
-                });
+                );
                 if err_failed(err) || !init_ok {
                     return Ok(());
                 }
@@ -335,10 +334,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
                 } else {
                     err
                 };
-                let _ = sift_r3_rs_two_preagg_ctx_finish(
-                    (&mut *ctx as *mut CTwoPreaggCtx).cast(),
-                    fin_err,
-                );
+                sift_r3_rs_two_preagg_ctx_finish((&mut *ctx as *mut CTwoPreaggCtx).cast(), fin_err);
             }
             Ok(())
         };
@@ -569,25 +565,25 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                     }
                 }
                 let (pok, pchk) = collect_pair_ptrs(sh);
-                let step = decide_whole_part_step(DecideWholePartStepArgs {
-                    deferred_stream: sh.deferred_stream,
-                    has_cov: !sh.cov.is_null(),
-                    cov_any_covered: !sh.cov.is_null() && (*sh.cov).any_covered,
-                    allow_bail_all: sh.allow_bail_all,
-                    all_ok_in: all_ok,
+                let step = decide_whole_part_step(
+                    sh.deferred_stream,
+                    !sh.cov.is_null(),
+                    !sh.cov.is_null() && (*sh.cov).any_covered,
+                    sh.allow_bail_all,
+                    all_ok,
                     same_cov,
-                    _any_partial: any_partial,
+                    any_partial,
                     any_data_rej,
-                    first_ok_in: first_ok,
-                    ok_mask_in: ok_mask,
-                    lead_idx_in: sh.lead_idx,
-                    active: &mut sh.active,
-                    arm_bailed: &mut sh.arm_bailed,
-                    data_rejected: &data_rej,
-                    arm_whole_done: &whole_done,
-                    pair_ok: &pok,
-                    pair_check: &pchk,
-                });
+                    first_ok,
+                    ok_mask,
+                    sh.lead_idx,
+                    &mut sh.active,
+                    &mut sh.arm_bailed,
+                    &data_rej,
+                    &whole_done,
+                    &pok,
+                    &pchk,
+                );
                 sh.lead_idx = step.new_lead_idx;
                 if step.action == SharedStepAction::BailAllReturnFalse {
                     sh.bailed_all = true;

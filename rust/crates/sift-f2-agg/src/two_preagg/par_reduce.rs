@@ -43,47 +43,25 @@ pub fn scale_f64_acc(v0: f64, v1: f64, exact_float: bool, mult: u64) -> Option<(
     Some((nv0, nv1))
 }
 
-#[derive(Debug)]
-pub struct TwoPreaggGranBytesArgs {
-    pub span: u64,
-    pub ncells: u64,
-    pub nacc: u64,
-    pub nsets: u64,
-    pub nvalues: u64,
-    pub has_lookup: bool,
-    pub lookup_entry_sz: u64,
-    pub nmonth: u64,
-    pub nkeys: u64,
-    pub has_unshared_comp: bool,
-    pub comp_mask: u32,
-    pub nmatch: u64,
-    pub acc_sz: u64,
-    pub dist_set_sz: u64,
-    pub fold_gran_sz: u64,
-    pub key_val_sz: u64,
-    pub init_block_sz: u64,
-}
 /// Computes `TwoPreaggBatch` memory charge for one granule (`two_preagg_par.c:two_preagg_batch_add`).
 pub const fn two_preagg_gran_bytes(
-    TwoPreaggGranBytesArgs {
-        span,
-        ncells,
-        nacc,
-        nsets,
-        nvalues,
-        has_lookup,
-        lookup_entry_sz,
-        nmonth,
-        nkeys,
-        has_unshared_comp,
-        comp_mask,
-        nmatch,
-        acc_sz,
-        dist_set_sz,
-        fold_gran_sz,
-        key_val_sz,
-        init_block_sz,
-    }: TwoPreaggGranBytesArgs,
+    span: u64,
+    ncells: u64,
+    nacc: u64,
+    nsets: u64,
+    nvalues: u64,
+    has_lookup: bool,
+    lookup_entry_sz: u64,
+    nmonth: u64,
+    nkeys: u64,
+    has_unshared_comp: bool,
+    comp_mask: u32,
+    nmatch: u64,
+    acc_sz: u64,
+    dist_set_sz: u64,
+    fold_gran_sz: u64,
+    key_val_sz: u64,
+    init_block_sz: u64,
 ) -> u64 {
     let mut bytes = span
         + ncells * 2
@@ -131,33 +109,18 @@ pub fn can_worker_reduce_keys(
     true
 }
 
-#[derive(Debug)]
-pub struct GroupDistAggsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
-    pub start: usize,
-    pub modes: &'a0 [u8],
-    pub dists: &'a1 [i32],
-    pub is_strs: &'a2 [bool],
-    pub vtypes: &'a3 [u32],
-    pub has_bins: &'a4 [bool],
-    pub bin_masks: &'a5 [u8],
-    pub dist_src_list: u8,
-    pub seen: &'a6 mut [bool],
-    pub out: &'a7 mut [i32],
-}
 /// Groups compatible distinct aggregates starting at `start` (`two_preagg.c:two_preagg_fold_dist`).
 pub fn group_dist_aggs(
-    GroupDistAggsArgs {
-        start,
-        modes,
-        dists,
-        is_strs,
-        vtypes,
-        has_bins,
-        bin_masks,
-        dist_src_list,
-        seen,
-        out,
-    }: GroupDistAggsArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
+    start: usize,
+    modes: &[u8],
+    dists: &[i32],
+    is_strs: &[bool],
+    vtypes: &[u32],
+    has_bins: &[bool],
+    bin_masks: &[u8],
+    dist_src_list: u8,
+    seen: &mut [bool],
+    out: &mut [i32],
 ) -> usize {
     let n = modes
         .len()

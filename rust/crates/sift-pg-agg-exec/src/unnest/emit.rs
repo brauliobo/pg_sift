@@ -5,10 +5,9 @@ use core::ffi::{c_int, c_void};
 use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::emit::{
-    ArithErr, ChunkStep, EvalArithPairsArgs, UNNEST_GATHER_NONE, UNNEST_VEC_DATUM,
-    UNNEST_VEC_STRVIEW, UnnestPairBuf, drive_unnest_chunk, eval_arith_pairs,
-    unnest_count_keep_bits, unnest_derive_clear, unnest_prep_cells_sel, unnest_propagate_derive_on,
-    unnest_slot_holds, unnest_slot_raising,
+    ArithErr, ChunkStep, UNNEST_GATHER_NONE, UNNEST_VEC_DATUM, UNNEST_VEC_STRVIEW, UnnestPairBuf,
+    drive_unnest_chunk, eval_arith_pairs, unnest_count_keep_bits, unnest_derive_clear,
+    unnest_prep_cells_sel, unnest_propagate_derive_on, unnest_slot_holds, unnest_slot_raising,
 };
 use sift_vec::VEC_WORDS;
 #[derive(Debug)]
@@ -74,19 +73,19 @@ pub unsafe fn sift_rs_un_emit_arith_pairs(
             slice::from_raw_parts_mut(out_valid, VEC_WORDS),
         )
     };
-    match eval_arith_pairs(EvalArithPairsArgs {
-        m: m_u,
-        obs_mask: obs_s,
-        cval: cval_s,
+    match eval_arith_pairs(
+        m_u,
+        obs_s,
+        cval_s,
         kconst,
-        in_f64: f64_s,
-        in_all_valid: &all_v[..nin_u],
-        in_valid: &valid_s[..nin_u],
-        in_f64_data: &f64_d[..nin_u],
-        in_i64_data: &i64_d[..nin_u],
-        out_data: out_d,
-        out_valid: out_v,
-    }) {
+        f64_s,
+        &all_v[..nin_u],
+        &valid_s[..nin_u],
+        &f64_d[..nin_u],
+        &i64_d[..nin_u],
+        out_d,
+        out_v,
+    ) {
         Ok(()) => SiftStatus::Ok,
         Err(ArithErr::Overflow) => {
             set_err(err, SiftStatus::ErrRange, "value out of range: overflow");
@@ -173,30 +172,16 @@ pub fn sift_rs_un_slot_holds(
         below,
     )
 }
-#[derive(Debug)]
-pub struct SiftRsUnDeriveClearArgs<'a0, 'a1, 'a2> {
-    pub ncols: c_int,
-    pub nel: c_int,
-    pub nderive: c_int,
-    pub late_elem_mask: u64,
-    pub has_late_elem: bool,
-    pub nin: &'a0 [c_int],
-    pub ins: &'a1 [*const c_int],
-    pub read_ptrs: *const *const c_void,
-    pub on: &'a2 mut [bool],
-}
 pub unsafe fn sift_rs_un_derive_clear(
-    SiftRsUnDeriveClearArgs {
-        ncols,
-        nel,
-        nderive,
-        late_elem_mask,
-        has_late_elem,
-        nin,
-        ins,
-        read_ptrs,
-        on,
-    }: SiftRsUnDeriveClearArgs<'_, '_, '_>,
+    ncols: c_int,
+    nel: c_int,
+    nderive: c_int,
+    late_elem_mask: u64,
+    has_late_elem: bool,
+    nin: &[c_int],
+    ins: &[*const c_int],
+    read_ptrs: *const *const c_void,
+    on: &mut [bool],
 ) {
     let nc = ncols.max(0) as usize;
     let nd = nderive.max(0) as usize;
@@ -457,35 +442,22 @@ unsafe fn flush_pair_buf_inner(
         st
     }
 }
-struct PushPairBufInnerArgs<'a0, 'a1> {
-    buf: &'a0 mut UnnestPairBuf,
+unsafe fn push_pair_buf_inner(
+    buf: &mut UnnestPairBuf,
     ev: *const CSiftVec,
     row: u32,
     k: u32,
     cb_ctx: *mut c_void,
     flush_fn: PairFlushFn,
     copy_fn: PairDatumCopyFn,
-    err: &'a1 mut SiftErrBuf,
-}
-unsafe fn push_pair_buf_inner(
-    PushPairBufInnerArgs {
-        buf,
-        ev,
-        row,
-        k,
-        cb_ctx,
-        flush_fn,
-        copy_fn,
-        err,
-    }: PushPairBufInnerArgs<'_, '_>,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if buf.is_full() {
-            crate::try_status!(flush_pair_buf_inner(buf, cb_ctx, flush_fn, err));
+            crate::guard::call_host(|__eb| flush_pair_buf_inner(buf, cb_ctx, flush_fn, __eb))?;
         }
         if k == UNNEST_GATHER_NONE {
             buf.push_none(row);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (nel, ku) = (buf.nel, k as usize);
         let evs = slice::from_raw_parts(ev, nel);
@@ -508,7 +480,7 @@ unsafe fn push_pair_buf_inner(
             } else if buf.types[c] == UNNEST_VEC_DATUM && !buf.typbyval[c] {
                 let orig = *src.data.cast::<u64>().add(ku);
                 let mut cp = 0u64;
-                crate::try_status!(copy_fn(cb_ctx, c as c_int, orig, &mut cp, err));
+                crate::guard::call_host(|__eb| copy_fn(cb_ctx, c as c_int, orig, &mut cp, __eb))?;
                 copied_datums[c] = cp.to_ne_bytes();
                 copied_mask |= 1u32 << c;
             } else {
@@ -527,7 +499,7 @@ unsafe fn push_pair_buf_inner(
             &raw_cells[..nel],
             &str_slices[..nel],
         );
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_un_pair_buf_flush(
@@ -565,16 +537,18 @@ pub unsafe fn sift_rs_un_pair_buf_push(
     }: SiftRsUnPairBufPushArgs<'_>,
 ) -> SiftStatus {
     unsafe {
-        push_pair_buf_inner(PushPairBufInnerArgs {
-            buf: &mut *p.cast::<UnnestPairBuf>(),
-            ev,
-            row,
-            k,
-            cb_ctx,
-            flush_fn,
-            copy_fn,
+        crate::common::status(
+            push_pair_buf_inner(
+                &mut *p.cast::<UnnestPairBuf>(),
+                ev,
+                row,
+                k,
+                cb_ctx,
+                flush_fn,
+                copy_fn,
+            ),
             err,
-        })
+        )
     }
 }
 #[derive(Debug)]
@@ -621,16 +595,10 @@ pub unsafe fn sift_rs_un_emit_chunk_batched(
                 crate::try_status!(flush_pair_buf_inner(buf, cb_ctx, flush_fn, err));
                 crate::try_status!(late_fn(cb_ctx, k as u32, err));
             } else if keep_s.is_none_or(|b| ((b[k >> 6] >> (k & 63)) & 1) != 0) {
-                crate::try_status!(push_pair_buf_inner(PushPairBufInnerArgs {
-                    buf,
-                    ev,
-                    row,
-                    k: k as u32,
-                    cb_ctx,
-                    flush_fn,
-                    copy_fn,
+                crate::try_status!(crate::common::status(
+                    push_pair_buf_inner(buf, ev, row, k as u32, cb_ctx, flush_fn, copy_fn),
                     err
-                }));
+                ));
             }
         }
         *count_out = unnest_count_keep_bits(keep_s, nel_u);

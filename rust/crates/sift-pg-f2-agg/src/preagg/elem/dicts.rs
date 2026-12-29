@@ -191,28 +191,15 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftAggPreaggDistCellsOkArgs {
-    pub cd: *const CSiftPreaggCubeDesc,
-    pub gran: *const CSiftPreaggGranPrefix,
-    pub cells: *const u32,
-    pub ncells: u32,
-    pub naggs: c_int,
-    pub dist: *const c_int,
-    pub dist_str: *const bool,
-    pub bin_mask: *const u8,
-}
 pub unsafe fn sift_agg_preagg_dist_cells_ok(
-    SiftAggPreaggDistCellsOkArgs {
-        cd,
-        gran,
-        cells,
-        ncells,
-        naggs,
-        dist,
-        dist_str,
-        bin_mask,
-    }: SiftAggPreaggDistCellsOkArgs,
+    cd: *const CSiftPreaggCubeDesc,
+    gran: *const CSiftPreaggGranPrefix,
+    cells: *const u32,
+    ncells: u32,
+    naggs: c_int,
+    dist: *const c_int,
+    dist_str: *const bool,
+    bin_mask: *const u8,
 ) -> bool {
     unsafe {
         if cd.is_null() || gran.is_null() || naggs <= 0 {

@@ -1,9 +1,8 @@
 use super::derived::*;
-use super::derived_bind::{BindCubesArgs, bind_cubes};
+use super::derived_bind::bind_cubes;
 use crate::common::{err_failed, sift_host_pg_mcxt_reset};
 use crate::preagg::dist::{sift_agg_preagg_elem_cal_ok, sift_agg_preagg_pred_bind_alloc};
 use crate::preagg::elem::{
-    SiftAggPreaggPredsPassOrPartialArgs, SiftAggPreaggPredsUnusableInPartExArgs,
     sift_agg_preagg_preds_pass_or_partial, sift_agg_preagg_preds_unusable_in_part_ex,
     sift_agg_preagg_rebind_list_dicts,
 };
@@ -27,8 +26,8 @@ use crate::two::core::pg::{
 use crate::two::fold::par::two_preagg_batch_flush_rs;
 use crate::two::fold::try_gran_exec::two_preagg_validate_bound;
 use crate::two::shared::cache::{
-    TwoPreaggSharedOpenPartArgs, two_preagg_bind_part, two_preagg_has_viable_stored,
-    two_preagg_shared_flush_all, two_preagg_shared_open_part,
+    two_preagg_bind_part, two_preagg_has_viable_stored, two_preagg_shared_flush_all,
+    two_preagg_shared_open_part,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -106,17 +105,17 @@ unsafe fn bind_payload(
         let (mut part, mut derived, mut pp) = (ptr::null(), ptr::null_mut(), ptr::null());
         if !ctx.shared.is_null()
             && !record.is_null()
-            && two_preagg_shared_open_part(TwoPreaggSharedOpenPartArgs {
-                shared_p: ctx.shared.cast(),
+            && two_preagg_shared_open_part(
+                ctx.shared.cast(),
                 rel,
                 o,
                 stored,
                 record,
-                part_out: &mut part,
-                derived_out: &mut derived,
-                pp_out: &mut pp,
+                &mut part,
+                &mut derived,
+                &mut pp,
                 err,
-            })
+            )
         {
             if !err_failed(err)
                 && !derived.is_null()
@@ -222,16 +221,7 @@ unsafe fn bind_payload(
             ctx.pb.pbind.exc = ctx.exceptions;
             ctx.pb.pbind.nexc = ctx.nexceptions;
             sift_agg_preagg_pred_bind_alloc(&mut ctx.pb.pbind, (*ctx.u).ps.npred, true);
-            let mut schema_ok = bind_cubes(BindCubesArgs {
-                ctx,
-                o,
-                dict: &dict,
-                pp,
-                derived,
-                stored,
-                record,
-                err,
-            });
+            let mut schema_ok = bind_cubes(ctx, o, &dict, pp, derived, stored, record, err);
             if !err_failed(err)
                 && record.is_null()
                 && !derived.is_null()
@@ -246,16 +236,16 @@ unsafe fn bind_payload(
                 sift_f2pg_two_mcxt_switch(ctx.payload_cx);
                 pp = sift_preagg_part_open(rel, part.cast()).cast::<CPreaggPart>();
                 sift_f2pg_two_mcxt_switch(ctx.pcx);
-                schema_ok = bind_cubes(BindCubesArgs {
+                schema_ok = bind_cubes(
                     ctx,
                     o,
-                    dict: &dict,
+                    &dict,
                     pp,
-                    derived: ptr::null_mut(),
-                    stored: ptr::null_mut(),
-                    record: ptr::null(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null(),
                     err,
-                });
+                );
             }
             if !err_failed(err)
                 && let Some(si) = schema_incompat.as_deref_mut()
@@ -368,13 +358,11 @@ unsafe fn bind_payload_cb(
                 (*ctx.u).ps.npred,
                 ctx.psets.cast(),
                 cand.eb.pred_dim,
-                SiftAggPreaggPredsPassOrPartialArgs {
-                    cd,
-                    pb: &mut cand.pbind,
-                    allow_partial,
-                    month_dim_out: ptr::null_mut(),
-                    date_leaf_out: ptr::null_mut(),
-                },
+                cd,
+                &mut cand.pbind,
+                allow_partial,
+                ptr::null_mut(),
+                ptr::null_mut(),
             );
             if ppass != TWO_PPASS_NONE
                 && sift_agg_preagg_elem_cal_ok(
@@ -448,18 +436,17 @@ unsafe fn bind_payload_cb(
                     &cdr.dim_leaf[..nd],
                     &cdr.dim_kind[..nd],
                 );
-            let pred_un =
-                sift_agg_preagg_preds_unusable_in_part_ex(SiftAggPreaggPredsUnusableInPartExArgs {
-                    o,
-                    pcx: ctx.pcx,
-                    preds: (*ctx.u).ps.pred,
-                    npred: (*ctx.u).ps.npred,
-                    psets: ctx.psets.cast(),
-                    pred_dim: cand.eb.pred_dim,
-                    cd,
-                    pb: &mut cand.pbind,
-                    allow_partial,
-                });
+            let pred_un = sift_agg_preagg_preds_unusable_in_part_ex(
+                o,
+                ctx.pcx,
+                (*ctx.u).ps.pred,
+                (*ctx.u).ps.npred,
+                ctx.psets.cast(),
+                cand.eb.pred_dim,
+                cd,
+                &mut cand.pbind,
+                allow_partial,
+            );
             all_unusable &= cal_un || pred_un;
             cand_p = if has_dc { cand.next } else { ptr::null_mut() };
         }

@@ -10,9 +10,7 @@ use crate::consts::{
 use crate::map::abi::{CMapBind, CMapPreagg, SIFT_AGG_XELEM_COLS};
 use crate::map::contract::{map_enum_bind_dispatch_rs, sift_pg_map_dist_notnull_elem};
 use crate::map::dim::sift_agg_map_dim_bind_cube;
-use crate::preagg::dist::{
-    SiftAggPreaggBindDistAttrArgs, sift_agg_preagg_bind_dist_attr, sift_agg_preagg_row_dim_leaf,
-};
+use crate::preagg::dist::{sift_agg_preagg_bind_dist_attr, sift_agg_preagg_row_dim_leaf};
 use crate::preagg::elem::dicts::{
     sift_agg_preagg_bind_nullflag_preds, sift_agg_preagg_find_dim, sift_agg_preagg_find_meas,
     sift_agg_preagg_fn_map,
@@ -168,18 +166,18 @@ pub(crate) unsafe fn bind_aggs_rs(
                     leaf = (*o).offer_leaf(raw_leaf);
                     zone_ok = !uc.month && !uc.json && !uc.member && uc.mask == 0 && !uc.jtype;
                 }
-                if !sift_agg_preagg_bind_dist_attr(SiftAggPreaggBindDistAttrArgs {
-                    o: dict,
-                    cd: &*cd,
+                if !sift_agg_preagg_bind_dist_attr(
+                    dict,
+                    &*cd,
                     raw_leaf,
-                    phys_leaf: leaf,
+                    leaf,
                     is_str,
-                    col_zone_ok: zone_ok,
-                    allow_list: true,
-                    ddict: pbr.ddict.as_mut_ptr(),
-                    mode_out: pbr.dist_mode.add(j),
-                    idx_out: pbr.dist.add(j),
-                }) {
+                    zone_ok,
+                    true,
+                    pbr.ddict.as_mut_ptr(),
+                    pbr.dist_mode.add(j),
+                    pbr.dist.add(j),
+                ) {
                     return false;
                 }
                 *pbr.meas.add(j) = MAP_DIST_ONLY;
@@ -544,27 +542,15 @@ pub(crate) unsafe fn spec_ring_get_rs(
     }
     0
 }
-pub(crate) struct SpecRingPutRsArgs {
-    pub(crate) oid: u32,
-    pub(crate) base_oid: u32,
-    pub(crate) inval: u64,
-    pub(crate) cid: u32,
-    pub(crate) ok: bool,
-    pub(crate) group_leaf: c_int,
-    pub(crate) gran: u32,
-    pub(crate) layout: *const u8,
-}
 pub(crate) unsafe fn spec_ring_put_rs(
-    SpecRingPutRsArgs {
-        oid,
-        base_oid,
-        inval,
-        cid,
-        ok,
-        group_leaf,
-        gran,
-        layout,
-    }: SpecRingPutRsArgs,
+    oid: u32,
+    base_oid: u32,
+    inval: u64,
+    cid: u32,
+    ok: bool,
+    group_leaf: c_int,
+    gran: u32,
+    layout: *const u8,
 ) {
     let mut buf = [0u8; BIND_LAYOUT_BYTES];
     if !layout.is_null() {

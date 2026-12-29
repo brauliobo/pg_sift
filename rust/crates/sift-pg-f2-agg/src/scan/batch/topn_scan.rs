@@ -10,9 +10,9 @@ use crate::scan::fill::pg_scan::{
     sift_pg_topn_phase_and_cap,
 };
 use crate::source::table_arms::{
-    SiftR3RsF2aggFetchArgs, SiftR3RsF2aggSlabArgs, f2agg_part_why, sift_r3_rs_f2agg_end,
-    sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule_begin, sift_r3_rs_f2agg_granule_tids_rows,
-    sift_r3_rs_f2agg_granule_views_rows, sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
+    f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule_begin,
+    sift_r3_rs_f2agg_granule_tids_rows, sift_r3_rs_f2agg_granule_views_rows, sift_r3_rs_f2agg_slab,
+    sift_r3_rs_f2agg_vet,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -21,8 +21,8 @@ use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_F8;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_agg::agg_topn::{
-    DropWorseThanThetaF64Args, DropWorseThanThetaI64Args, drop_worse_than_theta_f64,
-    drop_worse_than_theta_i64, drop_worse_than_theta_null, live_rows_collect,
+    drop_worse_than_theta_f64, drop_worse_than_theta_i64, drop_worse_than_theta_null,
+    live_rows_collect,
 };
 use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::CSiftTopNWinRow;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -156,27 +156,27 @@ unsafe fn drop_worse_than_theta(s: &TopSrc, t: *mut c_void, g: &CF2AggGran, cand
         let pruned = if th_null {
             drop_worse_than_theta_null(csl, nsl, nu, o.nulls_first, strict)
         } else if v.kind == SIFT_CELL_F8 {
-            drop_worse_than_theta_f64(DropWorseThanThetaF64Args {
-                cand: csl,
-                vals: opt_slice(v.f, nu),
-                isnull: nsl,
-                n: nu,
+            drop_worse_than_theta_f64(
+                csl,
+                opt_slice(v.f, nu),
+                nsl,
+                nu,
                 th,
-                desc: o.desc,
-                nulls_first: o.nulls_first,
+                o.desc,
+                o.nulls_first,
                 strict,
-            })
+            )
         } else {
-            drop_worse_than_theta_i64(DropWorseThanThetaI64Args {
-                cand: csl,
-                vals: opt_slice(v.i, nu),
-                isnull: nsl,
-                n: nu,
+            drop_worse_than_theta_i64(
+                csl,
+                opt_slice(v.i, nu),
+                nsl,
+                nu,
                 th,
-                desc: o.desc,
-                nulls_first: o.nulls_first,
+                o.desc,
+                o.nulls_first,
                 strict,
-            })
+            )
         };
         (*sift_tourn_stats(t)).simd_pruned_rows += u64::from(pruned);
         pruned
@@ -209,7 +209,7 @@ unsafe fn vet_granule(
             }
             if any != 0 {
                 let mut kept = 0u16;
-                let _ = sift_r3_rs_f2agg_vet(
+                sift_r3_rs_f2agg_vet(
                     c.cast(),
                     tid.add(r0 as usize),
                     chunk,
@@ -320,17 +320,17 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                 };
                 let px = pending(&*s, tk.part_slot as usize, eb);
                 if !err_failed(eb) {
-                    let _ = sift_r3_rs_f2agg_slab(SiftR3RsF2aggSlabArgs {
-                        c: (*s).c.cast(),
-                        e: plan.partitions.add(tk.part_slot as usize),
+                    let _ = sift_r3_rs_f2agg_slab(
+                        (*s).c.cast(),
+                        plan.partitions.add(tk.part_slot as usize),
                         l0_head,
                         px,
-                        sorted: false,
-                        leaves: (*s).leaves.as_ptr(),
-                        nleaves: (*s).nleaves,
-                        out: ptr::addr_of_mut!(g),
-                        err: eb,
-                    });
+                        false,
+                        (*s).leaves.as_ptr(),
+                        (*s).nleaves,
+                        ptr::addr_of_mut!(g),
+                        eb,
+                    );
                 }
                 if !err_failed(eb) {
                     let _ = drop_worse_than_theta(&*s, t, &g, g.live);
@@ -356,7 +356,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                 }
             } else {
                 let mut st: CF2AggGranState = FromZeros::new_zeroed();
-                let _ = sift_r3_rs_f2agg_granule_begin(
+                sift_r3_rs_f2agg_granule_begin(
                     (*s).c.cast(),
                     (*s).current.part.cast(),
                     tk.local_g,
@@ -377,7 +377,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                     }
                     let (mut th, mut th_null) = (0i64, false);
                     if nlive > 0 && sift_tourn_theta(t, &mut th, &mut th_null) {
-                        let _ = sift_r3_rs_f2agg_granule_views_rows(
+                        sift_r3_rs_f2agg_granule_views_rows(
                             (*s).c.cast(),
                             ptr::addr_of_mut!(st),
                             ptr::addr_of!((*s).key_leaf[0]),
@@ -394,7 +394,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                         let mut arows = [0u16; SIFT_POINT_ROWS_MAX];
                         if (*s).n_eval_leaves > 0 {
                             let (rptr, rcnt, _) = sparse_rows(st.gran.live, nu, nlive, &mut arows);
-                            let _ = sift_r3_rs_f2agg_granule_views_rows(
+                            sift_r3_rs_f2agg_granule_views_rows(
                                 (*s).c.cast(),
                                 ptr::addr_of_mut!(st),
                                 (*s).leaves.as_ptr(),
@@ -416,7 +416,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                                 eval_rows_impl((*s).ev, &st.gran, st.gran.live, pass, eb);
                             if !err_failed(eb) && npass > 0 && !had_tid {
                                 let (rptr, rcnt, _) = sparse_rows(pass, nu, npass, &mut arows);
-                                let _ = sift_r3_rs_f2agg_granule_tids_rows(
+                                sift_r3_rs_f2agg_granule_tids_rows(
                                     (*s).c.cast(),
                                     ptr::addr_of_mut!(st),
                                     rptr,
@@ -436,7 +436,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                             }
                             if !err_failed(eb) && npass > 0 {
                                 let (rptr, rcnt, sp) = sparse_rows(pass, nu, npass, &mut arows);
-                                let _ = sift_r3_rs_f2agg_granule_views_rows(
+                                sift_r3_rs_f2agg_granule_views_rows(
                                     (*s).c.cast(),
                                     ptr::addr_of_mut!(st),
                                     (*s).key_leaf.as_ptr(),
@@ -493,16 +493,16 @@ pub(super) unsafe extern "C" fn top_fetch_cb(
     unsafe {
         let s = src.cast::<TopSrc>();
         pg_global::call(|eb| {
-            let _ = sift_r3_rs_f2agg_fetch(SiftR3RsF2aggFetchArgs {
-                c: (*s).c.cast(),
-                addr: (*w).tid,
+            sift_r3_rs_f2agg_fetch(
+                (*s).c.cast(),
+                (*w).tid,
                 attnos,
                 n,
                 values,
                 isnull,
-                out: &mut ok,
-                err: eb,
-            });
+                &mut ok,
+                eb,
+            );
             err_status(eb)
         });
     }
@@ -512,7 +512,7 @@ pub(super) unsafe extern "C" fn top_close_cb(src: *mut c_void) {
     unsafe {
         let s = src.cast::<TopSrc>();
         pg_global::call(|eb| {
-            let _ = sift_r3_rs_f2agg_end((*s).c.cast(), eb);
+            sift_r3_rs_f2agg_end((*s).c.cast(), eb);
             let _ = sift_host_pg_mcxt_delete((*s).cx, eb);
             err_status(eb)
         });

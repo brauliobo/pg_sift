@@ -200,9 +200,9 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
         let mut fold_cells: *mut c_int = a2.arg6.cast();
         let mut fold_acc: *mut CAggAcc = a2.arg7.cast();
         if need > fold_cap {
-            let owner = { pg_chunk_cx(pa) };
+            let owner = pg_chunk_cx(pa);
             let ncap = need.max(fold_cap.saturating_mul(2));
-            let nc = { pg_mcxt_alloc(owner, (ncap as usize) * size_of::<c_int>(), 0, false, err) };
+            let nc = pg_mcxt_alloc(owner, (ncap as usize) * size_of::<c_int>(), 0, false, err);
             let na = {
                 pg_mcxt_alloc(
                     owner,
@@ -279,12 +279,12 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_open(
         if star.is_null() {
             return false;
         }
-        let op = { leaf::preaggregate::AggStarOnePass::new(star).query() };
+        let op = leaf::preaggregate::AggStarOnePass::new(star).query();
         if !op.flag0 {
             return false;
         }
         for d in 0..nd {
-            let dt = { leaf::preaggregate::AggStarDimTry::new(d, star.cast()).query() };
+            let dt = leaf::preaggregate::AggStarDimTry::new(d, star.cast()).query();
             if dt.arg0.is_null() {
                 return false;
             }
@@ -345,9 +345,9 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
     parent_out: &mut c_int,
 ) -> bool {
     unsafe {
-        let sp = { &*spec_p.cast::<CSiftAggSpec>() };
-        let oa = { leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query() };
-        let sc = { &*oa.arg5.cast::<SiftColSchema>() };
+        let sp = &*spec_p.cast::<CSiftAggSpec>();
+        let oa = leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query();
+        let sc = &*oa.arg5.cast::<SiftColSchema>();
         let cols: *const SiftColDef = sc.cols;
         let mut parent = -1i32;
         for (j, ac) in { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs as usize) }
@@ -357,7 +357,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
             if ac.kind == SAGG_COUNT_STAR {
                 continue;
             }
-            let al = { *agg_leaf.add(j) };
+            let al = *agg_leaf.add(j);
             let p = if al < 0 {
                 -1
             } else {
@@ -377,9 +377,9 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
                     .query()
             };
             let path = mp.arg0;
-            let plen = { pg_list_len(path.cast()) };
-            let last = { pg_list_nth(path.cast(), plen - 1) };
-            let sv = { leaf::primitives::StrVal::new(last.cast()).query() };
+            let plen = pg_list_len(path.cast());
+            let last = pg_list_nth(path.cast(), plen - 1);
+            let sv = leaf::primitives::StrVal::new(last.cast()).query();
             {
                 leaf::preaggregate::MapAggregate::new(pb_p.cast(), sv.arg0.cast(), j as c_int)
                     .query()
@@ -430,7 +430,7 @@ pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let naggs = { (*spec_p.cast::<CSiftAggSpec>()).naggs };
+        let naggs = (*spec_p.cast::<CSiftAggSpec>()).naggs;
         let kbytes = if key_len == 0 || key_bytes.is_null() {
             &[][..]
         } else {
@@ -445,7 +445,7 @@ pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
             if aj.arg1.is_null() {
                 continue;
             }
-            let mbytes = { core::ffi::CStr::from_ptr(aj.arg1.cast::<c_char>()).to_bytes() };
+            let mbytes = core::ffi::CStr::from_ptr(aj.arg1.cast::<c_char>()).to_bytes();
             if mbytes == kbytes {
                 let mut ma = leaf::preaggregate::AggPreaggMeasAcc::new(
                     j,

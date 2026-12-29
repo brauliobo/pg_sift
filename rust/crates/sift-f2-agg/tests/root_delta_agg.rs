@@ -16,8 +16,7 @@ use sift_f2_agg::agg_topn::{
     sort_dev_parts, sort_dev_row_order, sort_part_ord, topn_frontier_pages,
 };
 use sift_f2_agg::card_fold::{
-    CardViewAllocSizeArgs, StratifiedPartPick, card_view_alloc_size, choose_stratified_parts,
-    scale_card_leaf_counts,
+    StratifiedPartPick, card_view_alloc_size, choose_stratified_parts, scale_card_leaf_counts,
 };
 use sift_f2_agg::pattern_match::{
     SIFT_ARR_TEXT, SIFT_LIKE_MAYBE, SIFT_LIKE_NO, SIFT_LIKE_YES, arr_int_hash, arr_match_mark_seen,
@@ -198,18 +197,7 @@ fn agg_topn_and_card_fold_and_filter_groups() {
         scale_card_leaf_counts(true, 1000, 500.0, 100.0, 400.0),
         (100, 400)
     );
-    assert!(
-        card_view_alloc_size(CardViewAllocSizeArgs {
-            ncols: 8,
-            nparts: 4,
-            nsample: 16,
-            view_sz: 120,
-            colstat_sz: 64,
-            part_sz: 48,
-            sample_sz: 32,
-            ptr_sz: 8
-        }) >= 120 + 512 + 192 + 512
-    );
+    assert!(card_view_alloc_size(8, 4, 16, 120, 64, 48, 32, 8) >= 120 + 512 + 192 + 512);
 }
 
 #[test]

@@ -13,8 +13,8 @@ use crate::map::emit::sift_agg_map_dim_batch_reset;
 use crate::map::kmap::sift_agg_map_dim_kdim_first;
 pub(crate) use crate::map::kmap::sift_agg_map_dim_kdim_next;
 use crate::preagg::cells::CSiftPreaggMeasure;
-use crate::preagg::dist::verify::{ElemCellPassesInnerArgs, elem_cell_passes_inner};
-use crate::preagg::dist::{SiftAggPreaggDist3CellsOkArgs, sift_agg_preagg_dist3_cells_ok};
+use crate::preagg::dist::sift_agg_preagg_dist3_cells_ok;
+use crate::preagg::dist::verify::elem_cell_passes_inner;
 pub(crate) use crate::preagg::elem::range::sift_agg_preagg_mapped_masks_pass;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::elem_where::sift_agg_preagg_elem_where_passes;
@@ -57,26 +57,26 @@ pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
     }
     unsafe {
         let mr = &mut *m;
-        sift_agg_preagg_dist3_cells_ok(SiftAggPreaggDist3CellsOkArgs {
+        sift_agg_preagg_dist3_cells_ok(
             o,
-            pcx: mr.bcx,
+            mr.bcx,
             cd,
-            gran: gran.cast(),
+            gran.cast(),
             cells,
             ncells,
-            naggs: (*mr.spec).naggs,
-            dist_mode: mr.pb.dist_mode,
-            dist: mr.pb.dist,
-            dist_str: mr.pb.dist_str,
-            bin_mask: if mr.pb.bin_direct {
+            (*mr.spec).naggs,
+            mr.pb.dist_mode,
+            mr.pb.dist,
+            mr.pb.dist_str,
+            if mr.pb.bin_direct {
                 mr.pb.bin_mask
             } else {
                 ptr::null()
             },
-            pbind: ptr::addr_of!(mr.pb.pbind).cast(),
-            dist_zones: mr.pb.dist_zones,
-            dist_zones_done: mr.pb.dist_zones_done,
-        })
+            ptr::addr_of!(mr.pb.pbind).cast(),
+            mr.pb.dist_zones,
+            mr.pb.dist_zones_done,
+        )
     }
 }
 pub(crate) unsafe fn sift_agg_map_cell_passes(
@@ -143,20 +143,20 @@ unsafe fn map_cell_weight(
             )
         };
         if weight != 0
-            && elem_cell_passes_inner(ElemCellPassesInnerArgs {
+            && elem_cell_passes_inner(
                 o,
-                preds: (*mr.u).ps.pred,
+                (*mr.u).ps.pred,
                 npred,
                 cd,
-                dicts: mr.pb.dict.as_ptr(),
+                mr.pb.dict.as_ptr(),
                 grp,
-                pbind: ptr::addr_of!(mr.pb.pbind).cast(),
-                eb: ptr::addr_of!(mr.pb.eb).cast(),
-                psets: mr.psets.cast(),
-                key_dim: mr.pb.key_dim,
-                is_per_fact: mr.pb.is_per_fact,
-                use_vq_cells: mr.use_vq_cells,
-            })
+                ptr::addr_of!(mr.pb.pbind).cast(),
+                ptr::addr_of!(mr.pb.eb).cast(),
+                mr.psets.cast(),
+                mr.pb.key_dim,
+                mr.pb.is_per_fact,
+                mr.use_vq_cells,
+            )
         {
             weight
         } else {
@@ -187,7 +187,7 @@ pub(crate) unsafe fn batch_reset_impl(m: *mut CMapPreagg) {
         sift_agg_map_dim_batch_reset(m);
     }
 }
-struct CellAccImplArgs {
+unsafe fn cell_acc_impl(
     m: *mut CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
@@ -197,19 +197,6 @@ struct CellAccImplArgs {
     whole: bool,
     out: *mut CAggAcc,
     err: *mut SiftErrBuf,
-}
-unsafe fn cell_acc_impl(
-    CellAccImplArgs {
-        m,
-        cd,
-        grp,
-        j,
-        n,
-        nv,
-        whole,
-        out,
-        err,
-    }: CellAccImplArgs,
 ) {
     unsafe {
         let mr = &mut *m;
@@ -330,17 +317,17 @@ unsafe fn push_bins_impl(
             crate::map_helpers::map_bin_value_rs(m, cd, b as i32, n);
             for j in 0..naggs {
                 let dst = (*m).acc.add((n as usize) * naggs + j);
-                cell_acc_impl(CellAccImplArgs {
+                cell_acc_impl(
                     m,
                     cd,
                     grp,
                     j,
-                    n: cnt,
-                    nv: if b < SIFT_PAG_NBINS { cnt } else { 0 },
+                    cnt,
+                    if b < SIFT_PAG_NBINS { cnt } else { 0 },
                     whole,
-                    out: dst,
+                    dst,
                     err,
-                });
+                );
                 if err_failed(err) {
                     return n;
                 }
@@ -373,17 +360,7 @@ unsafe fn fold_cell_count_only(
         }
         for j in 0..naggs {
             let dst = (*m).acc.add((n as usize) * naggs + j);
-            cell_acc_impl(CellAccImplArgs {
-                m,
-                cd,
-                grp,
-                j,
-                n: cnt,
-                nv: cnt,
-                whole: false,
-                out: dst,
-                err,
-            });
+            cell_acc_impl(m, cd, grp, j, cnt, cnt, false, dst, err);
             if err_failed(err) {
                 return n;
             }
@@ -495,41 +472,21 @@ pub(crate) unsafe fn fold_cell_one_impl(
                     let dst = (*m).acc.add((n as usize) * naggs + j);
                     if fc > 0 {
                         let cnt = map_bin_mask_sum(&bcnt, *(*m).pb.bin_mask.add(j));
-                        cell_acc_impl(CellAccImplArgs {
-                            m,
-                            cd,
-                            grp,
-                            j,
-                            n: cnt,
-                            nv: cnt,
-                            whole: false,
-                            out: dst,
-                            err,
-                        });
+                        cell_acc_impl(m, cd, grp, j, cnt, cnt, false, dst, err);
                     } else if (*m).pb.where_bin_mask != 0x3F {
-                        cell_acc_impl(CellAccImplArgs {
-                            m,
-                            cd,
-                            grp,
-                            j,
-                            n: wcnt,
-                            nv: wcnt,
-                            whole: false,
-                            out: dst,
-                            err,
-                        });
+                        cell_acc_impl(m, cd, grp, j, wcnt, wcnt, false, dst, err);
                     } else {
-                        cell_acc_impl(CellAccImplArgs {
+                        cell_acc_impl(
                             m,
                             cd,
                             grp,
                             j,
-                            n: (*grp).row_count,
-                            nv: (*grp).row_count.wrapping_sub(bcnt[SIFT_PAG_NBINS]),
-                            whole: true,
-                            out: dst,
+                            (*grp).row_count,
+                            (*grp).row_count.wrapping_sub(bcnt[SIFT_PAG_NBINS]),
+                            true,
+                            dst,
                             err,
-                        });
+                        );
                     }
                     if err_failed(err) {
                         return n;
@@ -550,17 +507,17 @@ pub(crate) unsafe fn fold_cell_one_impl(
                         (*grp).row_count
                     };
                     let dst = (*m).acc.add((n as usize) * naggs + j);
-                    cell_acc_impl(CellAccImplArgs {
+                    cell_acc_impl(
                         m,
                         cd,
                         grp,
                         j,
-                        n: cnt,
-                        nv: if e { cnt } else { 0 },
-                        whole: !e || fc == 0,
-                        out: dst,
+                        cnt,
+                        if e { cnt } else { 0 },
+                        !e || fc == 0,
+                        dst,
                         err,
-                    });
+                    );
                     if err_failed(err) {
                         return n;
                     }

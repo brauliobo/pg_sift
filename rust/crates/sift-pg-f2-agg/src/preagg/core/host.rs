@@ -1,5 +1,3 @@
-pub(crate) use crate::leaf::ops::preagg_metadata::SiftPgPpExprLeafArgs;
-pub(crate) use crate::leaf::ops::preagg_planning::{SiftPgPpCallCArgs, SiftPgPpPlanOpArgs};
 use sift_abi::handles::{SiftAggStarRun, SiftDerivedCursor, SiftPreaggIndexSpec};
 pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_part_id;
 #[inline]
@@ -154,10 +152,6 @@ pub(crate) use sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined
 pub(crate) unsafe fn sift_preagg_plan_is_month_only(def: *const SiftPreaggIndexSpec) -> bool {
     unsafe { crate::map::cohort_kmap::sift_preagg_plan_is_month_only(def.cast()) }
 }
-pub(crate) struct SiftPgPpRelSchemaArgs {
-    pub(crate) stale_out: *mut bool,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_pp_rel_schema(
     heap: *mut HostRel,
     base: *mut c_void,
@@ -165,7 +159,8 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
     first_out: *mut *const c_int,
     nkey_out: *mut c_int,
     key_cols_out: *mut *const u16,
-    SiftPgPpRelSchemaArgs { stale_out, err }: SiftPgPpRelSchemaArgs,
+    stale_out: *mut bool,
+    err: *mut SiftErrBuf,
 ) {
     unsafe {
         if heap == base.cast() {
@@ -177,7 +172,8 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 0,
-                SiftPgPpCallCArgs { u1: 0, err },
+                0,
+                err,
             );
             if has_err(err) || st.is_null() {
                 return;
@@ -222,14 +218,6 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
         }
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) struct SiftPgPpDerivedOpArgs<'a0> {
-    pub(crate) spec_out: *mut *const c_void,
-    pub(crate) hdr_out: *mut SiftDerivedLinkHeader,
-    pub(crate) oid_out: *mut u32,
-    pub(crate) gran_out: *mut u32,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_pp_derived_op(
     op: c_int,
     heap: *mut HostRel,
@@ -237,13 +225,11 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
     base: *mut c_void,
     store: *mut sift_pg_table::types::CSiftF2Store,
     b_io: *mut CSiftDerivedBase,
-    SiftPgPpDerivedOpArgs {
-        spec_out,
-        hdr_out,
-        oid_out,
-        gran_out,
-        err,
-    }: SiftPgPpDerivedOpArgs<'_>,
+    spec_out: *mut *const c_void,
+    hdr_out: *mut SiftDerivedLinkHeader,
+    oid_out: *mut u32,
+    gran_out: *mut u32,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         match op {
@@ -255,7 +241,8 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
                     base.cast(),
                     b_io.cast(),
                     store as usize as u64,
-                    SiftPgPpCallCArgs { u1: 0, err },
+                    0,
+                    err,
                 );
             }
             1 | 2 | 3 => {
@@ -270,7 +257,7 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
                         hdr_out.cast(),
                     ),
                 };
-                sift_pg_pp_call_c(code, p0, p1, p2, p3, 0, SiftPgPpCallCArgs { u1: 0, err });
+                sift_pg_pp_call_c(code, p0, p1, p2, p3, 0, 0, err);
             }
             4 => {
                 sift_pg_pp_call_c(
@@ -280,7 +267,8 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
-                    SiftPgPpCallCArgs { u1: 0, err },
+                    0,
+                    err,
                 );
             }
             5 => {
@@ -291,7 +279,8 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
-                    SiftPgPpCallCArgs { u1: 0, err },
+                    0,
+                    err,
                 );
             }
             _ => {
@@ -302,7 +291,8 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
                     hdr_out.cast(),
                     ptr::null_mut(),
                     0,
-                    SiftPgPpCallCArgs { u1: 0, err },
+                    0,
+                    err,
                 );
             }
         }
@@ -535,10 +525,8 @@ pub(crate) unsafe fn pg_pred_implied(
             0,
             u32::from(single_clause),
             pred,
-            SiftPgPpExprLeafArgs {
-                out1: clauses.cast(),
-                err,
-            },
+            clauses.cast(),
+            err,
         )
     }
 }
@@ -570,11 +558,9 @@ pub(crate) unsafe fn pg_plan_rel_info(
             ptr::addr_of_mut!(o).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
-            SiftPgPpPlanOpArgs {
-                d0: 0.0,
-                d1: 0.0,
-                err,
-            },
+            0.0,
+            0.0,
+            err,
         );
     }
     o
@@ -590,11 +576,9 @@ pub(crate) unsafe fn pg_ix_info(ix: *const c_void) -> (u32, u32, bool, bool, boo
             ix.cast_mut().cast(),
             u.as_mut_ptr().cast(),
             ptr::null_mut(),
-            SiftPgPpPlanOpArgs {
-                d0: 0.0,
-                d1: 0.0,
-                err: ptr::null_mut(),
-            },
+            0.0,
+            0.0,
+            ptr::null_mut(),
         );
     }
     (
@@ -661,11 +645,9 @@ pub(crate) unsafe fn refuse_preagg_cand(
             ptr::from_ref(cand).cast_mut().cast(),
             core::ptr::with_exposed_provenance_mut(why as usize),
             relname.cast_mut().cast(),
-            SiftPgPpPlanOpArgs {
-                d0: if is_shape { 1.0 } else { 0.0 },
-                d1: 0.0,
-                err: err,
-            },
+            if is_shape { 1.0 } else { 0.0 },
+            0.0,
+            err,
         );
     }
 }
@@ -689,11 +671,9 @@ pub(crate) unsafe fn spec_range_days_inner(
             args.as_ptr().cast_mut().cast(),
             ptr::addr_of_mut!(ok).cast(),
             days.as_mut_ptr().cast(),
-            SiftPgPpPlanOpArgs {
-                d0: 0.0,
-                d1: 0.0,
-                err,
-            },
+            0.0,
+            0.0,
+            err,
         );
     }
     (ok, days)
@@ -712,7 +692,8 @@ pub(crate) unsafe fn store_open_inner(
             ptr::null_mut(),
             ptr::null_mut(),
             0,
-            SiftPgPpCallCArgs { u1: 0, err },
+            0,
+            err,
         );
     }
     st
@@ -737,10 +718,8 @@ pub(crate) unsafe fn rel_base_ok(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            SiftPgPpRelSchemaArgs {
-                stale_out: &mut stale,
-                err,
-            },
+            &mut stale,
+            err,
         );
         !has_err(err) && bi.indisvalid && bi.indisready && !stale
     }
@@ -762,10 +741,8 @@ pub(crate) unsafe fn pg_plan_cache_get(
             ptr::addr_of_mut!(bp).cast(),
             ptr::null_mut(),
             u64::from(plan_only),
-            SiftPgPpCallCArgs {
-                u1: u64::from(slab_view),
-                err,
-            },
+            u64::from(slab_view),
+            err,
         );
     }
     bp

@@ -130,27 +130,15 @@ pub unsafe fn sift_rs_un_elem_eval_chunks(
         SiftStatus::Ok
     }
 }
-struct EvalCmpRowsArgs<'a0, 'a1, 'a2> {
-    buf: &'a0 mut RowTestsScratch,
-    cmp: &'a1 CSiftAggXCmp,
+unsafe fn eval_cmp_rows(
+    buf: &mut RowTestsScratch,
+    cmp: &CSiftAggXCmp,
     e: *const CSiftVec,
     outer: *const CSiftVec,
     idx: *const u32,
     lo: u32,
     hi: u32,
-    out: &'a2 mut [u64],
-}
-unsafe fn eval_cmp_rows(
-    EvalCmpRowsArgs {
-        buf,
-        cmp,
-        e,
-        outer,
-        idx,
-        lo,
-        hi,
-        out,
-    }: EvalCmpRowsArgs<'_, '_, '_>,
+    out: &mut [u64],
 ) {
     unsafe {
         let ev = &*e;
@@ -207,36 +195,19 @@ unsafe fn eval_cmp_rows(
         }
     }
 }
-struct EvalKeepCmpsArgs<'a0, 'a1, 'a2, 'a3> {
-    buf: &'a0 mut RowTestsScratch,
-    x: &'a1 CSiftAggExt,
+unsafe fn eval_keep_cmps(
+    buf: &mut RowTestsScratch,
+    x: &CSiftAggExt,
     k: c_int,
     n_ors: c_int,
     ev: *const CSiftVec,
-    outer_cols: &'a2 [*const CSiftVec; SIFT_AGG_XCMPS],
+    outer_cols: &[*const CSiftVec; SIFT_AGG_XCMPS],
     use_par: bool,
     lo: u32,
     hi: u32,
     cb_ctx: *mut c_void,
     or_cb: EvalOrArmCb,
-    err: &'a3 mut SiftErrBuf,
-}
-unsafe fn eval_keep_cmps(
-    EvalKeepCmpsArgs {
-        buf,
-        x,
-        k,
-        n_ors,
-        ev,
-        outer_cols,
-        use_par,
-        lo,
-        hi,
-        cb_ctx,
-        or_cb,
-        err,
-    }: EvalKeepCmpsArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let xt = &x.test[k as usize];
         let ncmps = xt.ncmps.max(0) as usize;
@@ -252,16 +223,16 @@ unsafe fn eval_keep_cmps(
                     continue;
                 }
                 let mut arm = core::mem::take(&mut buf.arm);
-                eval_cmp_rows(EvalCmpRowsArgs {
+                eval_cmp_rows(
                     buf,
-                    cmp: &cmp,
-                    e: ev.add(cmp.elem as usize),
-                    outer: outer_c,
-                    idx: par_ptr,
+                    &cmp,
+                    ev.add(cmp.elem as usize),
+                    outer_c,
+                    par_ptr,
                     lo,
                     hi,
-                    out: &mut arm,
-                });
+                    &mut arm,
+                );
                 if into_any {
                     bitset_or_range(&mut buf.any, &arm, lo, hi);
                 } else {
@@ -273,20 +244,13 @@ unsafe fn eval_keep_cmps(
         apply_cmp_group(buf, 0, false);
         for g_idx in 0..n_ors {
             bitset_fill_range(&mut buf.any, lo, hi, 0);
-            crate::try_status!(or_cb(
-                cb_ctx,
-                k,
-                g_idx,
-                ev,
-                lo,
-                hi,
-                buf.any.as_mut_ptr(),
-                err
-            ));
+            crate::guard::call_host(|__eb| {
+                or_cb(cb_ctx, k, g_idx, ev, lo, hi, buf.any.as_mut_ptr(), __eb)
+            })?;
             apply_cmp_group(buf, g_idx + 1, true);
             bitset_and_range(&mut buf.keep, &buf.any, lo, hi);
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 #[derive(Debug)]
@@ -411,20 +375,22 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                     buf.keep.as_mut_ptr(),
                     err,
                 ));
-                crate::try_status!(eval_keep_cmps(EvalKeepCmpsArgs {
-                    buf,
-                    x,
-                    k: k as c_int,
-                    n_ors: no_k,
-                    ev: ev.as_ptr(),
-                    outer_cols: &outer_cols,
-                    use_par: true,
-                    lo,
-                    hi,
-                    cb_ctx,
-                    or_cb,
+                crate::try_status!(crate::common::status(
+                    eval_keep_cmps(
+                        buf,
+                        x,
+                        k as c_int,
+                        no_k,
+                        ev.as_ptr(),
+                        &outer_cols,
+                        true,
+                        lo,
+                        hi,
+                        cb_ctx,
+                        or_cb
+                    ),
                     err
-                }));
+                ));
                 if xt.dim >= 0 {
                     crate::try_status!(dim_cb(
                         cb_ctx,
@@ -537,20 +503,22 @@ pub unsafe fn sift_rs_un_row_test_one(
                 buf.keep.as_mut_ptr(),
                 err
             ));
-            crate::try_status!(eval_keep_cmps(EvalKeepCmpsArgs {
-                buf,
-                x,
-                k,
-                n_ors: n_ors_k,
-                ev,
-                outer_cols: &outer_cols,
-                use_par: false,
-                lo: 0,
-                hi: nel,
-                cb_ctx,
-                or_cb,
+            crate::try_status!(crate::common::status(
+                eval_keep_cmps(
+                    buf,
+                    x,
+                    k,
+                    n_ors_k,
+                    ev,
+                    &outer_cols,
+                    false,
+                    0,
+                    nel,
+                    cb_ctx,
+                    or_cb
+                ),
                 err
-            }));
+            ));
             if xt.dim >= 0 {
                 crate::try_status!(dim_cb(
                     cb_ctx,

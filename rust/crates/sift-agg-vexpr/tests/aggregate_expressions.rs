@@ -11,8 +11,8 @@ use sift_agg_vexpr::agg_root::{
 };
 use sift_agg_vexpr::cal::{TS_NEG_INF, TS_POS_INF, USECS_PER_DAY};
 use sift_agg_vexpr::datebin::{
-    DATEBIN_INTERVAL_RANGE, DATEBIN_MONTH, DATEBIN_TS_RANGE, DatebinBatchFixedArgs,
-    datebin_batch_calendar, datebin_batch_fixed, datebin_fixed_row, fast_mod64, recip_of,
+    DATEBIN_INTERVAL_RANGE, DATEBIN_MONTH, DATEBIN_TS_RANGE, datebin_batch_calendar,
+    datebin_batch_fixed, datebin_fixed_row, fast_mod64, recip_of,
 };
 use sift_agg_vexpr::num_affine::{
     AffineCol, AffineIsProperPrefixArgs, DeriveVecBits, affine_is_proper_prefix,
@@ -173,19 +173,19 @@ fn datebin_fast_mod_and_batches() {
     let mut dst = [0i64; 4];
     let mask = [0u64; VEC_WORDS];
     assert_eq!(
-        datebin_batch_fixed(DatebinBatchFixedArgs {
+        datebin_batch_fixed(
             stride,
-            origin: 0,
-            n_raw: 4,
-            n_active: 4,
-            has_sel: false,
-            all_active: true,
-            sel: &[],
-            mask: &mask,
-            xs: &xs,
-            valid: None,
-            dst: &mut dst
-        }),
+            0,
+            4,
+            4,
+            false,
+            true,
+            &[],
+            &mask,
+            &xs,
+            None,
+            &mut dst
+        ),
         Ok(())
     );
     assert_eq!(dst, [0, 0, stride, TS_POS_INF]);

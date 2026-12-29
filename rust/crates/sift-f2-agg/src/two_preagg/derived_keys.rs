@@ -75,35 +75,20 @@ pub enum EntityKeyPlan {
     CheckBasePair = 2,
 }
 
-#[derive(Debug)]
-pub struct PlanEntityKeyMatchArgs {
-    pub mapping_entity_dim: i32,
-    pub lookup_dims: u32,
-    pub key_src: u8,
-    pub key_dim: i32,
-    pub dim_mode: u32,
-    pub dim_null_safe: u32,
-    pub dim_nkeys: i32,
-    pub fk_raw_leaf: i32,
-    pub fk_phys_leaf: i32,
-    pub hdr_fk_leaf: i32,
-}
 /// Decides whether the entity dimension join can match a derived list part and
 /// which PlanState check (`CheckConstEntity` vs `CheckBasePair`) is required.
 #[inline]
 pub fn plan_entity_key_match(
-    PlanEntityKeyMatchArgs {
-        mapping_entity_dim,
-        lookup_dims,
-        key_src,
-        key_dim,
-        dim_mode,
-        dim_null_safe,
-        dim_nkeys,
-        fk_raw_leaf,
-        fk_phys_leaf,
-        hdr_fk_leaf,
-    }: PlanEntityKeyMatchArgs,
+    mapping_entity_dim: i32,
+    lookup_dims: u32,
+    key_src: u8,
+    key_dim: i32,
+    dim_mode: u32,
+    dim_null_safe: u32,
+    dim_nkeys: i32,
+    fk_raw_leaf: i32,
+    fk_phys_leaf: i32,
+    hdr_fk_leaf: i32,
 ) -> EntityKeyPlan {
     if key_src != SAGG_SRC_DIM || !(0..32).contains(&key_dim) {
         return EntityKeyPlan::Reject;

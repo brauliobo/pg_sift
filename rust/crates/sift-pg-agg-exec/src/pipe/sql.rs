@@ -617,20 +617,20 @@ pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggC
             };
             sketch_reference(&mut ra)?;
             let f = ra.u0;
-            ok = approx_sketch_eligible(sift_agg_vexpr::approx::ApproxSketchEligibleArgs {
-                kind: call.kind,
-                fclause: call.fclause,
-                nxcols: call.nxcols,
-                arg_src: call.arg.src,
-                arg_jleaf: call.arg.jleaf,
-                arg_derive: call.arg.derive,
-                nargs: ra.i0 as i32,
-                has_distinct: (f & 1) != 0,
-                has_order: (f & 2) != 0,
-                arg0_is_var: (f & 4) != 0,
-                coll_det_or_invalid: (f & 8) != 0,
-                is_approx_fn: (f & 16) != 0,
-            });
+            ok = approx_sketch_eligible(
+                call.kind,
+                call.fclause,
+                call.nxcols,
+                call.arg.src,
+                call.arg.jleaf,
+                call.arg.derive,
+                ra.i0 as i32,
+                (f & 1) != 0,
+                (f & 2) != 0,
+                (f & 4) != 0,
+                (f & 8) != 0,
+                (f & 16) != 0,
+            );
             Ok(())
         });
         ok

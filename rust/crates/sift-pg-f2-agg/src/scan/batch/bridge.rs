@@ -321,7 +321,7 @@ pub(super) unsafe fn load_run_zones(
             .cast::<*mut SiftZone>();
         for b in 0..nb {
             let mut zout = ptr::null_mut();
-            let _ = sift_r3_rs_f2agg_zones(
+            sift_r3_rs_f2agg_zones(
                 (*s).c.cast(),
                 (*r).part.cast(),
                 (*s).bound_leaf[b],
@@ -333,7 +333,7 @@ pub(super) unsafe fn load_run_zones(
         }
         if (*s).sip_leaf >= 0 {
             let mut zout = ptr::null_mut();
-            let _ = sift_r3_rs_f2agg_zones(
+            sift_r3_rs_f2agg_zones(
                 (*s).c.cast(),
                 (*r).part.cast(),
                 (*s).sip_leaf,
@@ -700,7 +700,7 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
             let cx = sift_f2agg_mcxt_create(qcx, c"sift f2 agg source".as_ptr(), eb);
             sift_pg_base::try_status!(err_status(eb));
             let mut c_ptr = ptr::null_mut();
-            let _ = sift_r3_rs_f2agg_begin(cx, snap, (*in_p).indexoid, &mut c_ptr, eb);
+            sift_r3_rs_f2agg_begin(cx, snap, (*in_p).indexoid, &mut c_ptr, eb);
             sift_pg_base::try_status!(err_status(eb));
             let c = c_ptr.cast::<CF2AggCtx>();
             if !(*in_p).par.is_null() {

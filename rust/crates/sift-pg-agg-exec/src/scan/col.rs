@@ -20,10 +20,7 @@ use core::ptr;
 use sift_abi::agg::{SAGG_C_DATUM, SVEC_DATUM};
 use sift_abi::pg::NUMERICOID;
 use sift_agg_vexpr::ast::PgAstHost;
-use sift_agg_vexpr::col_scan::{
-    ColScanPathCostsArgs, ColScanRelEligibleArgs, col_scan_fetch_cost, col_scan_path_costs,
-    col_scan_rel_eligible,
-};
+use sift_agg_vexpr::col_scan::{col_scan_fetch_cost, col_scan_path_costs, col_scan_rel_eligible};
 use sift_agg_vexpr::stream::fill_stream_batch_sel;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCALE_DATUM};
@@ -262,20 +259,20 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
         let mut relid = 0;
         let mut rinfos = ptr::null_mut();
         let f = c_try(|| sift_scan_pg_relation(root.cast(), rel, rte, &mut relid, &mut rinfos))?;
-        let eligible = col_scan_rel_eligible(ColScanRelEligibleArgs {
-            enable_agg: (f & (1 << 0)) != 0,
-            enable_col_scan: (f & (1 << 1)) != 0,
-            enable_indexscan: (f & (1 << 2)) != 0,
-            planning_without: (f & (1 << 3)) != 0,
-            is_rte_rel: (f & (1 << 4)) != 0,
-            is_baserel: (f & (1 << 5)) != 0,
-            has_quals: (f & (1 << 6)) != 0,
-            has_rowmarks: (f & (1 << 7)) != 0,
-            is_result_rel: (f & (1 << 8)) != 0,
-            has_upper_ops: (f & (1 << 9)) != 0,
-            base_rel_ok: (f & (1 << 10)) != 0,
-            reads_sys_col: (f & (1 << 11)) != 0,
-        });
+        let eligible = col_scan_rel_eligible(
+            (f & (1 << 0)) != 0,
+            (f & (1 << 1)) != 0,
+            (f & (1 << 2)) != 0,
+            (f & (1 << 3)) != 0,
+            (f & (1 << 4)) != 0,
+            (f & (1 << 5)) != 0,
+            (f & (1 << 6)) != 0,
+            (f & (1 << 7)) != 0,
+            (f & (1 << 8)) != 0,
+            (f & (1 << 9)) != 0,
+            (f & (1 << 10)) != 0,
+            (f & (1 << 11)) != 0,
+        );
         if !eligible {
             return Ok(());
         }
@@ -391,19 +388,10 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                     costs[10], costs[9], costs[11], costs[12], costs[13], costs[7],
                 )
             };
-            let (startup, total) = col_scan_path_costs(ColScanPathCostsArgs {
-                cover,
-                open: costs[0],
-                scan: costs[1],
-                target_startup: costs[2],
-                target_per_tuple: costs[3],
-                qual_startup: costs[4],
-                qual_per_tuple: costs[5],
-                cpu_tuple_cost: costs[6],
-                rows: costs[8],
-                pushed_rows: costs[10],
-                fetch_cost: fetch,
-            });
+            let (startup, total) = col_scan_path_costs(
+                cover, costs[0], costs[1], costs[2], costs[3], costs[4], costs[5], costs[6],
+                costs[8], costs[10], fetch,
+            );
             c_try(|| {
                 sift_scan_pg_add(
                     rel,

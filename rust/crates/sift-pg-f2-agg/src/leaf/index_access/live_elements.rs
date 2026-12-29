@@ -218,28 +218,15 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_f8(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftR3PgLiveElemMeasAddI64Args<'a0> {
-    pub cd: *const CSiftPreaggCubeDesc,
-    pub grp: *mut CSiftPreaggGroupHdr,
-    pub m: c_int,
-    pub iv: i64,
-    pub is_num64: bool,
-    pub scale: i16,
-    pub eslot: c_int,
-    pub facts: Option<&'a0 mut LiveFacts>,
-}
 pub unsafe fn sift_r3_pg_live_elem_meas_add_i64(
-    SiftR3PgLiveElemMeasAddI64Args {
-        cd,
-        grp,
-        m,
-        iv,
-        is_num64,
-        scale,
-        eslot,
-        facts,
-    }: SiftR3PgLiveElemMeasAddI64Args<'_>,
+    cd: *const CSiftPreaggCubeDesc,
+    grp: *mut CSiftPreaggGroupHdr,
+    m: c_int,
+    iv: i64,
+    is_num64: bool,
+    scale: i16,
+    eslot: c_int,
+    facts: Option<&mut LiveFacts>,
 ) {
     unsafe {
         let pm = &mut *pag_measure(grp, m).cast_mut().cast::<PreaggMeasure>();

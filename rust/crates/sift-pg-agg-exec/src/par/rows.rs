@@ -178,7 +178,7 @@ unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *cons
             b.keys.as_ptr()
         };
         for j in 0..usize::from(sp.nkeys) {
-            let (x, y) = { (&*ak.add(j), &*bk.add(j)) };
+            let (x, y) = (&*ak.add(j), &*bk.add(j));
             if x.isnull != y.isnull {
                 return x.isnull == sp.nulls_first[j];
             }
@@ -188,8 +188,8 @@ unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *cons
             let c = if sp.is_str[j] {
                 cmp_str_ref(&x.v.str_ref, &y.v.str_ref)
             } else {
-                let xv = { x.v.word };
-                let yv = { y.v.word };
+                let xv = x.v.word;
+                let yv = y.v.word;
                 if xv < yv { -1 } else { i32::from(xv > yv) }
             };
             if c != 0 {
@@ -204,9 +204,9 @@ unsafe fn rebase_text(sp: &CSiftParRowsSpec, e: &mut RowEnt, mut buf: *mut u8) {
         e.buf = buf;
         let keys = e.keys.as_mut_ptr();
         for j in 0..usize::from(sp.nkeys) {
-            let k = { &mut *keys.add(j) };
+            let k = &mut *keys.add(j);
             if sp.is_str[j] && !k.isnull {
-                let len = { k.v.str_ref.len };
+                let len = k.v.str_ref.len;
                 k.v.str_ref.p = if len > 0 {
                     buf.cast_const()
                 } else {
@@ -221,13 +221,13 @@ unsafe fn rebase_text(sp: &CSiftParRowsSpec, e: &mut RowEnt, mut buf: *mut u8) {
 }
 unsafe fn compact_text(tk: &mut CSiftParTopK, dst: *const RowEnt, need: usize) -> *mut u8 {
     unsafe {
-        let sp = { &*tk.ctx.cast::<CSiftParRowsSpec>() };
+        let sp = &*tk.ctx.cast::<CSiftParRowsSpec>();
         let mut live = [ptr::null_mut::<RowEnt>(); SIFT_PAR_ROWS_K_MAX];
         let mut n = 0usize;
         let mut bytes = need;
         for i in 0..(tk.n as usize) {
-            let e = { tk.slot.add(i * tk.elem_size).cast::<RowEnt>() };
-            let elen = { (*e).len };
+            let e = tk.slot.add(i * tk.elem_size).cast::<RowEnt>();
+            let elen = (*e).len;
             if e.cast_const() != dst && elen > 0 {
                 live[n] = e;
                 n += 1;
@@ -240,7 +240,7 @@ unsafe fn compact_text(tk: &mut CSiftParTopK, dst: *const RowEnt, need: usize) -
         live[..n].sort_by_key(|&e| (*e).buf as usize);
         tk.str_arena.used = 0;
         for &e_ptr in &live[..n] {
-            let e = { &mut *e_ptr };
+            let e = &mut *e_ptr;
             let buf = tk.str_arena.alloc(e.len, 1, false).cast::<u8>();
             {
                 ptr::copy(e.buf, buf, e.len)
@@ -251,7 +251,7 @@ unsafe fn compact_text(tk: &mut CSiftParTopK, dst: *const RowEnt, need: usize) -
             e.cap = e.len;
         }
         for i in 0..(tk.n as usize) {
-            let e = { tk.slot.add(i * tk.elem_size).cast::<RowEnt>() };
+            let e = tk.slot.add(i * tk.elem_size).cast::<RowEnt>();
             {
                 if e.cast_const() != dst && (*e).len == 0 {
                     (*e).buf = ptr::null_mut();
@@ -269,7 +269,7 @@ unsafe extern "C" fn row_store(
 ) -> bool {
     unsafe {
         let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
-        let tk = { &mut *tk_ptr };
+        let tk = &mut *tk_ptr;
         let (sp, r, e) = {
             (
                 &*tk.ctx.cast::<CSiftParRowsSpec>(),
@@ -344,11 +344,11 @@ unsafe extern "C" fn rows_phase1(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let r = { &mut *vr.cast::<CSiftParRows>() };
+        let r = &mut *vr.cast::<CSiftParRows>();
         {
             *done = 0
         };
-        let tk = { &mut *r.tk.add(t as usize) };
+        let tk = &mut *r.tk.add(t as usize);
         let mut b = CSiftParRowsBatch {
             n: 0,
             _pad: 0,
@@ -363,7 +363,7 @@ unsafe extern "C" fn rows_phase1(
         if !{ fill(r.hooks.arg, t, lo, hi, scratch, &mut b, err) } {
             return false;
         }
-        let bound = { sift_bound_load((&raw const r.bound).cast()) };
+        let bound = sift_bound_load((&raw const r.bound).cast());
         let nkeys = usize::from(r.sp.nkeys);
         for i in 0..(b.n as usize) {
             if beaten(&r.sp, bound, &b, i) {
@@ -375,13 +375,13 @@ unsafe extern "C" fn rows_phase1(
             }; SIFT_PAR_ROWS_MAX_KEYS];
             for (j, slot) in keys.iter_mut().enumerate().take(nkeys) {
                 if r.sp.is_str[j] {
-                    let sr = { *b.str_vals[j].add(i) };
+                    let sr = *b.str_vals[j].add(i);
                     *slot = RowKey {
                         v: RowKeyVal { str_ref: sr },
                         isnull: sr.len == SIFT_STR_NULL,
                     };
                 } else {
-                    let w = { *b.key[j].add(i) };
+                    let w = *b.key[j].add(i);
                     let isnull = !b.isnull[j].is_null() && { *b.isnull[j].add(i) } != 0;
                     *slot = RowKey {
                         v: RowKeyVal { word: w },
@@ -389,7 +389,7 @@ unsafe extern "C" fn rows_phase1(
                     };
                 }
             }
-            let tid = { *b.tid.add(i) };
+            let tid = *b.tid.add(i);
             let cand = RowEnt {
                 tid,
                 candidate: keys.as_ptr(),
@@ -414,8 +414,8 @@ unsafe extern "C" fn rows_phase1(
             }
         }
         if tk.n == tk.k && !r.sp.is_str[0] {
-            let worst = { &*tk.slot.cast::<RowEnt>() };
-            let k0 = { &*worst.keys.as_ptr() };
+            let worst = &*tk.slot.cast::<RowEnt>();
+            let k0 = &*worst.keys.as_ptr();
             if !k0.isnull {
                 {
                     sift_bound_raise(
@@ -430,7 +430,7 @@ unsafe extern "C" fn rows_phase1(
 }
 unsafe extern "C" fn rows_finish(vr: *mut c_void) {
     unsafe {
-        let r = { &mut *vr.cast::<CSiftParRows>() };
+        let r = &mut *vr.cast::<CSiftParRows>();
         let Some((sorted, n)) =
             crate::par::group_p2::merge_worker_topk(r.nw, &mut r.merge, |t| r.tk.add(t))
         else {
@@ -441,7 +441,7 @@ unsafe extern "C" fn rows_finish(vr: *mut c_void) {
         };
         let nkeys = usize::from(r.sp.nkeys);
         for i in 0..(n as usize) {
-            let e = { &*(*sorted.add(i)).cast::<RowEnt>() };
+            let e = &*(*sorted.add(i)).cast::<RowEnt>();
             let mut row = CSiftParRowsRow {
                 tid: e.tid,
                 key: [0; SIFT_PAR_ROWS_MAX_KEYS],
@@ -452,7 +452,7 @@ unsafe extern "C" fn rows_finish(vr: *mut c_void) {
                 isnull: [false; SIFT_PAR_ROWS_MAX_KEYS],
             };
             for j in 0..nkeys {
-                let k = { &*e.keys.as_ptr().add(j) };
+                let k = &*e.keys.as_ptr().add(j);
                 row.isnull[j] = k.isnull;
                 if r.sp.is_str[j] {
                     row.str_vals[j] = k.v.str_ref;
@@ -505,12 +505,12 @@ pub unsafe extern "C" fn sift_par_rows_create(
 ) -> *mut sift_abi::handles::SiftParRows {
     unsafe {
         let ar = ar_raw.cast::<CSiftParArenas>();
-        let (sp, arenas) = { (&*spec, &mut *ar) };
+        let (sp, arenas) = (&*spec, &mut *ar);
         let nw = arenas.n as usize;
         let boot = &mut arenas.w[crate::abi::agg::CSiftParArenas::LEADER].state;
         let max_keys =
-            { sift_host_limit_get(c"par_rows_keys".as_ptr(), SIFT_PAR_ROWS_MAX_KEYS as i64) };
-        let max_k = { sift_host_limit_get(c"par_rows_k".as_ptr(), SIFT_PAR_ROWS_K_MAX as i64) };
+            sift_host_limit_get(c"par_rows_keys".as_ptr(), SIFT_PAR_ROWS_MAX_KEYS as i64);
+        let max_k = sift_host_limit_get(c"par_rows_k".as_ptr(), SIFT_PAR_ROWS_K_MAX as i64);
         if sp.nkeys < 1 || i64::from(sp.nkeys) > max_keys || sp.k < 1 || i64::from(sp.k) > max_k {
             {
                 sift_err_fill(
@@ -552,7 +552,7 @@ pub unsafe extern "C" fn sift_par_rows_create(
             }
             return ptr::null_mut();
         }
-        let r = { &mut *r_ptr };
+        let r = &mut *r_ptr;
         r.sp = *sp;
         r.hooks = *hooks;
         r.ar = ar;
@@ -569,7 +569,7 @@ pub unsafe extern "C" fn sift_par_rows_create(
         };
         let has_text = sp.is_str[..usize::from(sp.nkeys)].iter().any(|&b| b);
         for t in 0..nw {
-            let work = { &mut (*ar).w[t].work };
+            let work = &mut (*ar).w[t].work;
             let str_bytes = if has_text {
                 (STR_BYTES_MAX * usize::from(sp.k)).min(work.cap / 2)
             } else {

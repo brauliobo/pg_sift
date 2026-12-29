@@ -126,34 +126,19 @@ pub(crate) fn rdim_pcls(
 ) -> u32 {
     dim.shape.pcls[pay as usize]
 }
-pub(crate) struct RdimInitSubArgs {
-    pub(crate) orig: *const CSiftStarDim,
-    pub(crate) sub_out: *mut CSiftStarDim,
-    pub(crate) nrng: u32,
-    pub(crate) sz: u32,
-    pub(crate) ord_buf: *mut u32,
-    pub(crate) lo_buf: *mut i64,
-    pub(crate) hi_buf: *mut i64,
-    pub(crate) max_buf: *mut i64,
-    pub(crate) disjoint: bool,
-    pub(crate) hull_min: i64,
-    pub(crate) hull_max: i64,
-}
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn rdim_init_sub(
-    RdimInitSubArgs {
-        orig,
-        sub_out,
-        nrng,
-        sz,
-        ord_buf,
-        lo_buf,
-        hi_buf,
-        max_buf,
-        disjoint,
-        hull_min,
-        hull_max,
-    }: RdimInitSubArgs,
+    orig: *const CSiftStarDim,
+    sub_out: *mut CSiftStarDim,
+    nrng: u32,
+    sz: u32,
+    ord_buf: *mut u32,
+    lo_buf: *mut i64,
+    hi_buf: *mut i64,
+    max_buf: *mut i64,
+    disjoint: bool,
+    hull_min: i64,
+    hull_max: i64,
 ) {
     use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
     unsafe {
@@ -471,7 +456,7 @@ pub(crate) unsafe fn cells_star_key_info(
 ) {
     unsafe {
         use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-        let spec = { *pa_p.cast::<*const CSiftAggSpec>() };
+        let spec = *pa_p.cast::<*const CSiftAggSpec>();
         let k = &*(*spec).key.add(i as usize);
         *dim_out = k.dim;
         *slot_out = k.slot;

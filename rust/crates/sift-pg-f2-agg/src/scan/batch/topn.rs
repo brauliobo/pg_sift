@@ -124,7 +124,7 @@ unsafe fn time_flags(s: &TopSrc, e: *const CSiftPartitionEntry, err: &mut SiftEr
     };
     let mut clean = CSiftF2TimeWin::default();
     unsafe {
-        let _ = sift_r3_rs_f2agg_time_window(
+        sift_r3_rs_f2agg_time_window(
             s.c.cast(),
             e,
             ptr::addr_of!(both).cast(),
@@ -207,7 +207,7 @@ pub(super) unsafe fn pending(
         let part_id = (*plan.partitions.add(pi)).part_id;
         let pd_head = (*plan.tails.add(pi)).pd_head;
         let mut px = ptr::null();
-        let _ = sift_r3_rs_f2agg_pending(s.c.cast(), part_id, pd_head, &mut px, &mut *err);
+        sift_r3_rs_f2agg_pending(s.c.cast(), part_id, pd_head, &mut px, &mut *err);
         px
     }
 }
@@ -235,7 +235,7 @@ pub(super) unsafe fn part_of(
         if !err_failed(err) {
             for k in 0..((*s).spec.nkeys.min(2).max(0) as usize) {
                 let mut zout = ptr::null_mut();
-                let _ = sift_r3_rs_f2agg_zones(
+                sift_r3_rs_f2agg_zones(
                     (*s).c.cast(),
                     (*p).part.cast(),
                     (*s).key_leaf[k],
@@ -283,31 +283,19 @@ pub(super) unsafe fn part_close(s: *mut TopSrc, stats: *mut CSiftTournStats, err
         let cx_sz = mcxt_allocated((*s).cx);
         (*stats).source_bytes = (*stats).source_bytes.max((*s).metadata + pcx_sz);
         (*stats).source_live = (*stats).source_live.max(cx_sz);
-        let _ = sift_r3_rs_f2agg_part_close((*s).current.part.cast(), &mut *err);
+        sift_r3_rs_f2agg_part_close((*s).current.part.cast(), &mut *err);
         (*s).current.part = ptr::null_mut();
     }
 }
-pub(super) struct TournPushArgs<'a0> {
-    pub(super) t: *mut c_void,
-    pub(super) kind: c_int,
-    pub(super) slot: u32,
-    pub(super) g: u32,
-    pub(super) idx: u32,
-    pub(super) k0: *const CSiftTournBound,
-    pub(super) k1: *const CSiftTournBound,
-    pub(super) err: &'a0 mut SiftErrBuf,
-}
 pub(super) unsafe fn tourn_push(
-    TournPushArgs {
-        t,
-        kind,
-        slot,
-        g,
-        idx,
-        k0,
-        k1,
-        err,
-    }: TournPushArgs<'_>,
+    t: *mut c_void,
+    kind: c_int,
+    slot: u32,
+    g: u32,
+    idx: u32,
+    k0: *const CSiftTournBound,
+    k1: *const CSiftTournBound,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let u = [slot, g, idx];
     let kb = [k0, k1];
@@ -358,20 +346,20 @@ pub(super) unsafe fn push_granule(
             (*(*s).ev).skips.granules += 1;
             return;
         }
-        let _ = tourn_push(TournPushArgs {
+        let _ = tourn_push(
             t,
             kind,
-            slot: pi,
+            pi,
             g,
-            idx: pj,
-            k0: &k0,
-            k1: if (*s).spec.nkeys > 1 {
+            pj,
+            &k0,
+            if (*s).spec.nkeys > 1 {
                 &k1
             } else {
                 ptr::null()
             },
             err,
-        });
+        );
     }
 }
 unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
@@ -431,7 +419,7 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
                     let _ = mcxt_switch((*s).gcx);
                 }
                 if !err_failed(err) {
-                    let _ = sift_r3_rs_f2agg_granule(
+                    sift_r3_rs_f2agg_granule(
                         (*s).c.cast(),
                         (*s).current.part.cast_const().cast(),
                         cr.granule,
@@ -505,16 +493,16 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 if eval_slab_wanted((*s).ev, tvp)
                     && eval_entry_meets_keys((*s).ev, plan.partitions.add(i))
                 {
-                    let _ = tourn_push(TournPushArgs {
+                    let _ = tourn_push(
                         t,
-                        kind: TOPN_L0_SLAB,
-                        slot: i as u32,
-                        g: 0,
-                        idx: 0,
-                        k0: ptr::null(),
-                        k1: ptr::null(),
-                        err: eb,
-                    });
+                        TOPN_L0_SLAB,
+                        i as u32,
+                        0,
+                        0,
+                        ptr::null(),
+                        ptr::null(),
+                        eb,
+                    );
                     sift_pg_base::try_status!(err_status(eb));
                 }
                 if (i + 1) % ((*s).partition_page as usize) == 0 {
@@ -534,7 +522,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                     sift_pg_base::try_status!(err_status(eb));
                 }
                 let mut meets_t = false;
-                let _ = sift_r3_rs_f2agg_entry_meets_time(
+                sift_r3_rs_f2agg_entry_meets_time(
                     (*s).c.cast(),
                     e,
                     ptr::addr_of!((*(*s).ev).win).cast(),
@@ -570,20 +558,20 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 } else {
                     UNKNOWN_BOUND
                 };
-                let _ = tourn_push(TournPushArgs {
+                let _ = tourn_push(
                     t,
-                    kind: STOK_PARTITION,
-                    slot: i as u32,
-                    g: 0,
-                    idx: 0,
-                    k0: &k0,
-                    k1: if (*s).spec.nkeys > 1 {
+                    STOK_PARTITION,
+                    i as u32,
+                    0,
+                    0,
+                    &k0,
+                    if (*s).spec.nkeys > 1 {
                         &k1
                     } else {
                         ptr::null()
                     },
-                    err: eb,
-                });
+                    eb,
+                );
                 sift_pg_base::try_status!(err_status(eb));
             }
             SiftStatus::Ok
@@ -629,7 +617,7 @@ pub(super) unsafe fn expand_partition(
             let d = list.parts.add(j as usize);
             let mut meets_t = false;
             if !sift_store_gen_skipped((*s).dev.skip, (*s).dev.nskip, (*d).part_gen) {
-                let _ = sift_r3_rs_f2agg_part_meets_time(
+                sift_r3_rs_f2agg_part_meets_time(
                     (*s).c.cast(),
                     e,
                     d,
@@ -679,20 +667,20 @@ pub(super) unsafe fn expand_partition(
                 } else {
                     UNKNOWN_BOUND
                 };
-                pushed |= tourn_push(TournPushArgs {
+                pushed |= tourn_push(
                     t,
-                    kind: STOK_PART,
-                    slot: pi,
-                    g: 0,
-                    idx: j,
-                    k0: &k0,
-                    k1: if (*s).spec.nkeys > 1 {
+                    STOK_PART,
+                    pi,
+                    0,
+                    j,
+                    &k0,
+                    if (*s).spec.nkeys > 1 {
                         &k1
                     } else {
                         ptr::null()
                     },
-                    err: &mut *err,
-                });
+                    &mut *err,
+                );
                 return_on_error!(err);
                 p += 1;
             }
@@ -725,7 +713,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
             (*s).cx = cx;
             (*s).spec = *spec;
             let mut c_ptr = ptr::null_mut();
-            let _ = sift_r3_rs_f2agg_begin(cx, snap, (*spec).indexoid, &mut c_ptr, eb);
+            sift_r3_rs_f2agg_begin(cx, snap, (*spec).indexoid, &mut c_ptr, eb);
             if err_failed(eb) {
                 mcxt_switch(old);
                 return err_status(eb);
@@ -755,7 +743,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                         && d.store != SIFT_COLS_F4
                         && d.store != SIFT_COLS_F8)
                 {
-                    let _ = sift_r3_rs_f2agg_end((*s).c.cast(), eb);
+                    sift_r3_rs_f2agg_end((*s).c.cast(), eb);
                     mcxt_switch(old);
                     let _ = sift_host_pg_mcxt_delete(cx, eb);
                     return err_status(eb);

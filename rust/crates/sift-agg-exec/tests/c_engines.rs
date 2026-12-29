@@ -12,11 +12,11 @@ use sift_abi::pg::FLOAT8OID;
 use sift_abi::pg::INT4OID;
 use sift_abi::pg::INT8OID;
 use sift_agg_exec::par::threads_pack::{
-    PackFsumActiveArgs, UnpackedAcc, decode_dist_keys, fsum_of_double, grp_agg_words,
-    is_par_plain_col, pack_dist_i64_active, pack_fsum_active, pack_minmax_active,
-    pack_nonnull_flags, pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi, par_add_leaf_slot,
-    par_distinct_why_code, prep_ts_bin_slice, unpack_dist_accs, unpack_grp_accs, unpack_grp_keys,
-    unpack_pin_fold_accs, unpack_pin_word_keys,
+    UnpackedAcc, decode_dist_keys, fsum_of_double, grp_agg_words, is_par_plain_col,
+    pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_nonnull_flags,
+    pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi, par_add_leaf_slot, par_distinct_why_code,
+    prep_ts_bin_slice, unpack_dist_accs, unpack_grp_accs, unpack_grp_keys, unpack_pin_fold_accs,
+    unpack_pin_word_keys,
 };
 use sift_agg_exec::win::regroup::{
     CELL_NULL, CELL_VALUE, RegroupOrdKey, VEC_F64, VEC_I64, VEC_STRVIEW, WinRegroup, regroup_fits,
@@ -207,16 +207,16 @@ fn par_threads_pack_fsum_and_emit() {
     assert_eq!(nn, [1, 0, 1]);
 
     let (mut w0, mut w1, mut w2, mut w3) = ([0u64; 3], [0u64; 3], [0u64; 3], [0u64; 3]);
-    pack_fsum_active(PackFsumActiveArgs {
-        n: 4,
-        active: &active,
-        isnull: &isnull,
-        fvals: &[1.0, 2.0, 3.0, 4.0],
-        w0: &mut w0,
-        w1: &mut w1,
-        w2: &mut w2,
-        w3: &mut w3,
-    });
+    pack_fsum_active(
+        4,
+        &active,
+        &isnull,
+        &[1.0, 2.0, 3.0, 4.0],
+        &mut w0,
+        &mut w1,
+        &mut w2,
+        &mut w3,
+    );
     assert_eq!(w0[1], 0);
     assert_ne!(w0[0], 0);
 

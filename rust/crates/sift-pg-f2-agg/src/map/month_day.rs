@@ -125,27 +125,15 @@ pub(crate) unsafe fn sift_agg_map_split_range_dim(
         res.ninterior > 0 && res.nboundary > 0 && interior_days > boundary_days
     }
 }
-pub(crate) struct SiftAggMapBuildSubRdimArgs {
-    pub(crate) orig: *const c_void,
-    pub(crate) spans: *const CMapRangeSubSpan,
-    pub(crate) nspans: c_int,
-    pub(crate) sub_out: *mut c_void,
-    pub(crate) ord_buf: *mut u32,
-    pub(crate) lo_buf: *mut i64,
-    pub(crate) hi_buf: *mut i64,
-    pub(crate) max_buf: *mut i64,
-}
 pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
-    SiftAggMapBuildSubRdimArgs {
-        orig,
-        spans,
-        nspans,
-        sub_out,
-        ord_buf,
-        lo_buf,
-        hi_buf,
-        max_buf,
-    }: SiftAggMapBuildSubRdimArgs,
+    orig: *const c_void,
+    spans: *const CMapRangeSubSpan,
+    nspans: c_int,
+    sub_out: *mut c_void,
+    ord_buf: *mut u32,
+    lo_buf: *mut i64,
+    hi_buf: *mut i64,
+    max_buf: *mut i64,
 ) {
     unsafe {
         let nrng = nspans.max(0) as u32;
@@ -184,9 +172,9 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
             i64::from(span_slice[0].lo)
         };
         let hull_max = if span_slice.is_empty() { -1 } else { mb[1] };
-        crate::abi_readers::rdim_init_sub(crate::abi_readers::RdimInitSubArgs {
-            orig: orig.cast(),
-            sub_out: sub_out.cast(),
+        crate::abi_readers::rdim_init_sub(
+            orig.cast(),
+            sub_out.cast(),
             nrng,
             sz,
             ord_buf,
@@ -196,7 +184,7 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
             disjoint,
             hull_min,
             hull_max,
-        });
+        );
     }
 }
 pub(crate) unsafe fn sift_agg_map_classify_range_zone(
@@ -255,33 +243,18 @@ pub(crate) unsafe fn sift_agg_map_classify_range_zone(
         *try_combine = ov_interior && ov_boundary;
     }
 }
-pub(crate) struct SiftAggMapNarrowRangePredsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) o: *const CSiftF2GranOffer,
-    pub(crate) preds: *mut SiftColPred,
-    pub(crate) npred: c_int,
-    pub(crate) range_leaf: c_int,
-    pub(crate) hull_lo: i64,
-    pub(crate) hull_hi: i64,
-    pub(crate) tmp_lo: &'a0 mut SiftColValue,
-    pub(crate) tmp_hi: &'a1 mut SiftColValue,
-    pub(crate) sub_o: &'a2 mut CSiftF2GranOffer,
-    pub(crate) orig_preds_out: &'a3 mut *mut SiftColPred,
-}
 pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
-    SiftAggMapNarrowRangePredsArgs {
-        cx,
-        o,
-        preds,
-        npred,
-        range_leaf,
-        hull_lo,
-        hull_hi,
-        tmp_lo,
-        tmp_hi,
-        sub_o,
-        orig_preds_out,
-    }: SiftAggMapNarrowRangePredsArgs<'_, '_, '_, '_>,
+    cx: *mut HostMemCtx,
+    o: *const CSiftF2GranOffer,
+    preds: *mut SiftColPred,
+    npred: c_int,
+    range_leaf: c_int,
+    hull_lo: i64,
+    hull_hi: i64,
+    tmp_lo: &mut SiftColValue,
+    tmp_hi: &mut SiftColValue,
+    sub_o: &mut CSiftF2GranOffer,
+    orig_preds_out: &mut *mut SiftColPred,
 ) -> bool {
     unsafe {
         *orig_preds_out = ptr::null_mut();

@@ -17,38 +17,21 @@ use crate::ast::PgPtr;
 
 pub(crate) const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
 
-#[derive(Debug)]
-pub struct ColScanRelEligibleArgs {
-    pub enable_agg: bool,
-    pub enable_col_scan: bool,
-    pub enable_indexscan: bool,
-    pub planning_without: bool,
-    pub is_rte_rel: bool,
-    pub is_baserel: bool,
-    pub has_quals: bool,
-    pub has_rowmarks: bool,
-    pub is_result_rel: bool,
-    pub has_upper_ops: bool,
-    pub base_rel_ok: bool,
-    pub reads_sys_col: bool,
-}
 /// Checks whether a base relation is eligible for `Sift Scan` (`sift_agg_col_scan_rel_paths`).
 #[inline]
 pub fn col_scan_rel_eligible(
-    ColScanRelEligibleArgs {
-        enable_agg,
-        enable_col_scan,
-        enable_indexscan,
-        planning_without,
-        is_rte_rel,
-        is_baserel,
-        has_quals,
-        has_rowmarks,
-        is_result_rel,
-        has_upper_ops,
-        base_rel_ok,
-        reads_sys_col,
-    }: ColScanRelEligibleArgs,
+    enable_agg: bool,
+    enable_col_scan: bool,
+    enable_indexscan: bool,
+    planning_without: bool,
+    is_rte_rel: bool,
+    is_baserel: bool,
+    has_quals: bool,
+    has_rowmarks: bool,
+    is_result_rel: bool,
+    has_upper_ops: bool,
+    base_rel_ok: bool,
+    reads_sys_col: bool,
 ) -> bool {
     enable_agg
         && enable_col_scan
@@ -78,36 +61,20 @@ pub fn col_scan_fetch_cost(
         + cold_share * rows.min(pages.max(1.0)) * spc_random
 }
 
-#[derive(Debug)]
-pub struct ColScanPathCostsArgs {
-    pub cover: bool,
-    pub open: f64,
-    pub scan: f64,
-    pub target_startup: f64,
-    pub target_per_tuple: f64,
-    pub qual_startup: f64,
-    pub qual_per_tuple: f64,
-    pub cpu_tuple_cost: f64,
-    pub rows: f64,
-    pub pushed_rows: f64,
-    pub fetch_cost: f64,
-}
 /// Computes `(startup, total)` path costs for a covering or heap-fetching `Sift Scan`.
 #[inline]
 pub fn col_scan_path_costs(
-    ColScanPathCostsArgs {
-        cover,
-        open,
-        scan,
-        target_startup,
-        target_per_tuple,
-        qual_startup,
-        qual_per_tuple,
-        cpu_tuple_cost,
-        rows,
-        pushed_rows,
-        fetch_cost,
-    }: ColScanPathCostsArgs,
+    cover: bool,
+    open: f64,
+    scan: f64,
+    target_startup: f64,
+    target_per_tuple: f64,
+    qual_startup: f64,
+    qual_per_tuple: f64,
+    cpu_tuple_cost: f64,
+    rows: f64,
+    pushed_rows: f64,
+    fetch_cost: f64,
 ) -> (f64, f64) {
     let startup = open + target_startup + qual_startup;
     let total = if cover {

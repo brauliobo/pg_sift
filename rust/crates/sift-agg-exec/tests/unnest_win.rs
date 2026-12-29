@@ -4,11 +4,10 @@
 
 use sift_abi::hash::splitmix64;
 use sift_agg_exec::agg_tail::{
-    CellsF2ClassifyKeyArgs, CellsKeyAction, IsPlainDateColArgs, RdimIvPayOkArgs,
-    array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull,
-    is_plain_date_col, par_groups_est_split, rdim_iv_pay_ok, recfn_col_vec_type,
-    recfn_value_cast_fn, test_dim_rcol_attr_ok, topn_partition_payload, topn_tournament_rows,
-    two_key_input_dim_ok,
+    CellsKeyAction, array_elem_type_ok, cells_f2_classify_key, exists_types_compatible,
+    filter_dist_only_notnull, is_plain_date_col, par_groups_est_split, rdim_iv_pay_ok,
+    recfn_col_vec_type, recfn_value_cast_fn, test_dim_rcol_attr_ok, topn_partition_payload,
+    topn_tournament_rows, two_key_input_dim_ok,
 };
 use sift_agg_exec::par::exec::RadixOutRec;
 use sift_agg_exec::par::exec::UnitZoneEntry;
@@ -25,7 +24,7 @@ use sift_agg_exec::par::exec::radix_test_wide_key;
 use sift_agg_exec::par::exec::reduce_unit_zones;
 use sift_agg_exec::par::exec::sort_and_reindex_stream_units;
 use sift_agg_exec::par::exec::split_batch_mask_half;
-use sift_agg_exec::par::exec::{StreamUnitsArenaCapArgs, stream_units_arena_cap};
+use sift_agg_exec::par::exec::stream_units_arena_cap;
 use sift_agg_exec::unnest::leaf::date_is_month_start;
 use sift_agg_exec::unnest::leaf::elem_fn_oid;
 use sift_agg_exec::unnest::leaf::extract_unit_month_inv;
@@ -41,7 +40,7 @@ use sift_agg_exec::unnest::leaf::path_matches_unnest_group;
 use sift_agg_exec::unnest::leaf::unnest_input_of_joins;
 use sift_agg_exec::unnest::leaf::win_decode_frame_bits;
 use sift_agg_exec::unnest::leaf::win_encode_frame_bits;
-use sift_agg_exec::unnest::leaf::{WinFinishTotalCostArgs, win_finish_total_cost};
+use sift_agg_exec::unnest::leaf::win_finish_total_cost;
 use sift_agg_exec::unnest::plan_exec::cells_vqual_array_oid_ok;
 use sift_agg_exec::unnest::plan_exec::exec_has_count_rows;
 use sift_agg_exec::unnest::plan_exec::exec_path_avg_bounds_ok;
@@ -126,19 +125,7 @@ fn par_exec_helpers_roundtrip() {
     assert_eq!(reduce_unit_zones(&z, false, false), Some(5));
     assert_eq!(reduce_unit_zones(&z, true, false), Some(30));
 
-    assert!(
-        stream_units_arena_cap(StreamUnitsArenaCapArgs {
-            zord: false,
-            has_hdr: false,
-            part_ref_bytes: 0,
-            hov: 64,
-            budget: 1 << 20,
-            fixed_base: 0,
-            plan_window: 0,
-            blcksz: 8192,
-            max_arena: 1 << 20
-        }) >= 8192
-    );
+    assert!(stream_units_arena_cap(false, false, 0, 64, 1 << 20, 0, 0, 8192, 1 << 20) >= 8192);
     let mut ha = [0u64; 32];
     let mut hb = [0u64; 32];
     let (na, nb) = split_batch_mask_half(4, 4, &[0b1111], &mut ha, &mut hb);
@@ -233,62 +220,16 @@ fn unnest_leaf_and_agg_tail_helpers() {
 
     let fb = win_encode_frame_bits(true, 1, 2, 3, 1);
     assert_eq!(win_decode_frame_bits(fb), (true, 1, 2, 3, 1));
-    assert!(
-        win_finish_total_cost(WinFinishTotalCostArgs {
-            base_total: 10.0,
-            out_rows: 5.0,
-            rel_rows: 100.0,
-            n_funcs: 2,
-            n_quals: 1,
-            part_mode: 2,
-            n_ord: 1,
-            whole_cost: 0.0,
-            cpu_tuple_cost: 0.01,
-            cpu_operator_cost: 0.0025
-        }) > 10.0
-    );
+    assert!(win_finish_total_cost(10.0, 5.0, 100.0, 2, 1, 2, 1, 0.0, 0.01, 0.0025) > 10.0);
 
-    assert!(is_plain_date_col(IsPlainDateColArgs {
-        derive: 0,
-        src: 0,
-        attno: 1,
-        scale: 0,
-        jleaf: 0,
-        jtype: false,
-        jsonb_cast: false,
-        jmember: 0,
-        jint: false,
-        typid: 1082
-    }));
-    assert!(rdim_iv_pay_ok(RdimIvPayOkArgs {
-        derive: 0,
-        src: 1,
-        dim: 0,
-        rdim: 0,
-        slot: 0,
-        typid: 1186,
-        scale: 0,
-        rdim_mode: 5,
-        rdim_npay: 1,
-        rdim_ptype: 1186
-    }));
+    assert!(is_plain_date_col(
+        0, 0, 1, 0, 0, false, false, 0, false, 1082
+    ));
+    assert!(rdim_iv_pay_ok(0, 1, 0, 0, 0, 1186, 0, 5, 1, 1186));
     assert!(two_key_input_dim_ok(0, 1, 2, 0b100, 0, 16));
     assert!(filter_dist_only_notnull(1, &[1, 2], &[6, 2]));
     assert_eq!(
-        cells_f2_classify_key(CellsF2ClassifyKeyArgs {
-            allow_month: true,
-            rdim: 0,
-            ldim: -1,
-            kdim: -1,
-            derive: 0,
-            src: 1,
-            dim: 0,
-            scale: 0,
-            is_native: true,
-            is_generic: false,
-            has_bin: false,
-            attr_key_ok: false
-        }),
+        cells_f2_classify_key(true, 0, -1, -1, 0, 1, 0, 0, true, false, false, false),
         CellsKeyAction::Accept
     );
     assert_eq!(recfn_value_cast_fn(5, 701), 3449);

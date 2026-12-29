@@ -2,10 +2,10 @@ use super::layout::{OrderedCursor, OrderedScan, ScanState};
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
 use crate::consts::OFF_ORDROW_RET;
 use crate::leaf::pg::{
-    SiftF2asPgOrdFormTupleArgs, sift_f2as_pg_cdi_map_patch, sift_f2as_pg_lazy_gran_load,
-    sift_f2as_pg_lazy_gran_open, sift_f2as_pg_ord_form_tuple, sift_f2as_pg_scan_emit_tid,
-    sift_f2as_pg_scan_sort_drain_begin, sift_f2as_pg_scan_sort_end_pg,
-    sift_f2as_pg_scan_sort_put_row, sift_f2as_pg_view_datum_idx, sift_r3_pg_mcxt_switch,
+    sift_f2as_pg_cdi_map_patch, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
+    sift_f2as_pg_ord_form_tuple, sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_sort_drain_begin,
+    sift_f2as_pg_scan_sort_end_pg, sift_f2as_pg_scan_sort_put_row, sift_f2as_pg_view_datum_idx,
+    sift_r3_pg_mcxt_switch,
 };
 use crate::scan::layout::IndexScanPrefix;
 use crate::scan::ord_cursor::{COrdRow, ord_cur_granule};
@@ -31,17 +31,17 @@ pub(crate) unsafe fn ord_emit_row_impl(
     unsafe {
         let want_itup = (*index_scan).want_itup;
         if !want_itup {
-            sift_f2as_pg_ord_form_tuple(SiftF2asPgOrdFormTupleArgs {
-                scan: scan.cast(),
+            sift_f2as_pg_ord_form_tuple(
+                scan.cast(),
                 os,
                 c,
-                vals_in: ptr::null(),
-                nulls_in: ptr::null(),
+                ptr::null(),
+                ptr::null(),
                 tid,
                 maybe,
-                from_slab: false,
-                err: &mut *err,
-            });
+                false,
+                &mut *err,
+            );
             return;
         }
         let s = (*ordered).s;
@@ -51,17 +51,17 @@ pub(crate) unsafe fn ord_emit_row_impl(
         let mut nulls = [true; 32];
         let slab_sort = (*cursor).slab_sort;
         if !slab_sort.is_null() {
-            sift_f2as_pg_ord_form_tuple(SiftF2asPgOrdFormTupleArgs {
-                scan: scan.cast(),
+            sift_f2as_pg_ord_form_tuple(
+                scan.cast(),
                 os,
                 c,
-                vals_in: vals.as_mut_ptr(),
-                nulls_in: nulls.as_mut_ptr(),
+                vals.as_mut_ptr(),
+                nulls.as_mut_ptr(),
                 tid,
                 maybe,
-                from_slab: true,
-                err: &mut *err,
-            });
+                true,
+                &mut *err,
+            );
             return;
         }
         let o = &*o_raw.cast::<COrdRow>();
@@ -76,7 +76,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
         }
         let itup_ok = (*ordered).itup_ok;
         if !itup_ok {
-            let pin = { &*(*cursor).pin };
+            let pin = &*(*cursor).pin;
             let g = ord_cur_granule(&*cursor, (*cursor).win.gi);
             let (pgen, rel, mat_valid, mat_pgen) = (
                 (*pin.part).hdr.part_gen,
@@ -126,7 +126,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
             }
             let rowcx = (*ordered).rowcx;
             let old = sift_r3_pg_mcxt_switch(rowcx);
-            let schema = { &*(*ordered).schema };
+            let schema = &*(*ordered).schema;
             let views = host_alloc_in(
                 rowcx,
                 (schema.ncols.max(1) as usize) * size_of::<CColView>(),
@@ -181,17 +181,17 @@ pub(crate) unsafe fn ord_emit_row_impl(
             sift_r3_pg_mcxt_switch(old);
             return_on_error!(err);
         }
-        sift_f2as_pg_ord_form_tuple(SiftF2asPgOrdFormTupleArgs {
-            scan: scan.cast(),
+        sift_f2as_pg_ord_form_tuple(
+            scan.cast(),
             os,
             c,
-            vals_in: vals.as_ptr(),
-            nulls_in: nulls.as_ptr(),
+            vals.as_ptr(),
+            nulls.as_ptr(),
             tid,
             maybe,
-            from_slab: false,
-            err: &mut *err,
-        });
+            false,
+            &mut *err,
+        );
     }
 }
 pub(crate) unsafe fn scan_sort_end_impl(s: *mut c_void, err: *mut SiftErrBuf) {

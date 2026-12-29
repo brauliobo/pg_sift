@@ -57,9 +57,9 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
     err: &mut SiftErrBuf,
 ) {
     unsafe {
-        let a_list = { pg_list_nth(k.cast(), 0) };
-        let arg = { pg_list_nth(k.cast(), 1) };
-        let nu = { node_view(arg.cast(), false) };
+        let a_list = pg_list_nth(k.cast(), 0);
+        let arg = pg_list_nth(k.cast(), 1);
+        let nu = node_view(arg.cast(), false);
         let mut is_null = false;
         let v = if nu.kind == 2 {
             nu.value
@@ -171,37 +171,20 @@ pub(crate) unsafe fn sift_pg_ps_shape<T>(
         };
     }
 }
-pub(crate) struct SiftPgPsOrderKeyArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
-    pub(crate) root: *mut sift_abi::HostPlannerInfo,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) pk: *const c_void,
-    pub(crate) att_out: &'a0 mut i16,
-    pub(crate) type_out: &'a1 mut u32,
-    pub(crate) coll_out: &'a2 mut u32,
-    pub(crate) sortop_out: &'a3 mut u32,
-    pub(crate) desc_out: &'a4 mut bool,
-    pub(crate) nf_out: &'a5 mut bool,
-    pub(crate) nn_out: &'a6 mut bool,
-    pub(crate) opf_ok_out: &'a7 mut bool,
-    pub(crate) err: &'a8 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_ps_order_key(
-    SiftPgPsOrderKeyArgs {
-        root,
-        rel,
-        heap,
-        pk,
-        att_out,
-        type_out,
-        coll_out,
-        sortop_out,
-        desc_out,
-        nf_out,
-        nn_out,
-        opf_ok_out,
-        err,
-    }: SiftPgPsOrderKeyArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut HostRel,
+    heap: *mut HostRel,
+    pk: *const c_void,
+    att_out: &mut i16,
+    type_out: &mut u32,
+    coll_out: &mut u32,
+    sortop_out: &mut u32,
+    desc_out: &mut bool,
+    nf_out: &mut bool,
+    nn_out: &mut bool,
+    opf_ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut a =
@@ -211,7 +194,7 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
         }
         let (coll, sortop, opfam, relid, desc, nf) =
             (a.oid0, a.oid1, a.oid2, a.index0, a.flag1, a.flag2);
-        let nu = { node_view(a.arg0.cast(), true) };
+        let nu = node_view(a.arg0.cast(), true);
         if nu.kind != 1 || nu.varno != relid || nu.levels_up != 0 || nu.attno <= 0 {
             return false;
         }
@@ -240,27 +223,15 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
         true
     }
 }
-pub(crate) struct SiftPgPsPlanOpArgs<'a0> {
-    pub(crate) op: c_int,
-    pub(crate) a0: *mut c_void,
-    pub(crate) b0: *mut c_void,
-    pub(crate) c0: *mut c_void,
-    pub(crate) d0: *mut c_void,
-    pub(crate) f0: *mut f64,
-    pub(crate) f1: *mut f64,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_ps_plan_op(
-    SiftPgPsPlanOpArgs {
-        op,
-        a0,
-        b0,
-        c0,
-        d0,
-        f0,
-        f1,
-        err,
-    }: SiftPgPsPlanOpArgs<'_>,
+    op: c_int,
+    a0: *mut c_void,
+    b0: *mut c_void,
+    c0: *mut c_void,
+    d0: *mut c_void,
+    f0: *mut f64,
+    f1: *mut f64,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         match op {
@@ -320,7 +291,7 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                     return false;
                 }
                 need = pv.arg0.cast();
-                let nri = { sift_pg_f2_storage::storage::leaf::pg_list_len(sh.arg3.cast()) };
+                let nri = sift_pg_f2_storage::storage::leaf::pg_list_len(sh.arg3.cast());
                 for i in 0..nri {
                     let mut rc = leaf::custom_scan::ContainVolatileFunctions::new(pg_list_nth(
                         sh.arg3.cast(),
@@ -374,12 +345,11 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                 a.call(err) == SiftStatus::Ok
             }
             6 => {
-                let (st, r) =
-                    { leaf::custom_scan::ContainVolatileFunctions::new(a0).with_status(err) };
+                let (st, r) = leaf::custom_scan::ContainVolatileFunctions::new(a0).with_status(err);
                 super::store_expression_result(st, b0, r.arg0, r.flag0)
             }
             7 => {
-                let (st, et) = { leaf::primitives::ExprType::new(3, a0.cast()).with_status(err) };
+                let (st, et) = leaf::primitives::ExprType::new(3, a0.cast()).with_status(err);
                 if st != SiftStatus::Ok {
                     return false;
                 }
@@ -410,10 +380,10 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                     return false;
                 }
                 let lst = a.arg0;
-                let len = { pg_list_len(lst.cast()) };
+                let len = pg_list_len(lst.cast());
                 let mut strat = 0i32;
                 for i in 0..len {
-                    let s = { pg_list_nth_int(lst.cast(), i) };
+                    let s = pg_list_nth_int(lst.cast(), i);
                     if (1..=5).contains(&s) {
                         strat = s;
                         break;
@@ -520,7 +490,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
         let (cpriv, sc_slot, snap, heap, ec, per_tup, qcx) = (
             ni.arg0, ni.arg1, ni.arg2, ni.arg3, ni.arg4, ni.arg5, ni.arg6,
         );
-        let br = { &mut *b };
+        let br = &mut *b;
         match op {
             0 => {
                 {
@@ -553,7 +523,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                     return false;
                 }
                 let scan = a.arg0;
-                let sp = { &*br.spec };
+                let sp = &*br.spec;
                 if sp.norder == 0 {
                     br.rel_scan = scan.cast();
                     return true;
@@ -563,7 +533,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                     return false;
                 }
                 let td = rm.arg1;
-                let old = { pg_mcxt_switch(br.cx) };
+                let old = pg_mcxt_switch(br.cx);
                 let mut ts = leaf::custom_scan::TuplesortBeginHeap::new(
                     sp.norder,
                     td.cast(),
@@ -572,7 +542,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                     sp.collid.as_ptr().cast_mut().cast(),
                     sp.nulls_first.as_ptr().cast_mut().cast(),
                 );
-                let st1 = { ts.call(err) };
+                let st1 = ts.call(err);
                 br.sort = ts.arg0.cast();
                 let mut sl = leaf::custom_scan::MakeSingleTupleTableSlot {
                     flag0: true,
@@ -625,7 +595,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                     }
                 }
                 let mut es = leaf::custom_scan::TableEndscan::new(scan.cast());
-                let _ = { es.call(err) };
+                let _ = es.call(err);
                 let mut pf = leaf::custom_scan::TuplesortPerformsort::new(br.sort.cast());
                 pf.call(err) == SiftStatus::Ok
             }
@@ -696,7 +666,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                     }
                 }
                 if br.vmbuf != INVALID_BUFFER {
-                    let _ = { leaf::custom_scan::BufferIsValid::new(br.vmbuf).with_status(err) };
+                    let _ = leaf::custom_scan::BufferIsValid::new(br.vmbuf).with_status(err);
                 }
                 {
                     let start = offset_of!(CProjSortBody, sort);
@@ -776,7 +746,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                         err,
                     )
                 };
-                let sp = { &*br.spec };
+                let sp = &*br.spec;
                 if sp.ios {
                     let mut eb = leaf::custom_scan::ExplainPropertyBool::new(
                         true,

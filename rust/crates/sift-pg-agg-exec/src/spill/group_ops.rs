@@ -42,7 +42,12 @@ pub unsafe fn group_presize_room(g: *const c_void, set: *const c_void, max_presi
     }
 }
 pub unsafe fn sift_rs_group_mem_begin(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_r3_sp_mem_begin(g.cast(), states_spill_impl(g.cast()), err) }
+    unsafe {
+        crate::common::status(
+            sift_r3_sp_mem_begin(g.cast(), states_spill_impl(g.cast())),
+            err,
+        )
+    }
 }
 pub unsafe fn sift_rs_group_mem_check(
     g: *mut c_void,
@@ -111,9 +116,8 @@ unsafe fn tlht_eligible(g: &CSiftAggGroup, set: &CAggSet) -> bool {
 unsafe fn group_try_twolevel(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(native_group_try_twolevel(g, set), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { native_group_try_twolevel(g, set) }
 }
 pub(crate) unsafe fn native_group_try_twolevel(
     g: *mut CSiftAggGroup,
@@ -406,7 +410,10 @@ pub unsafe fn sift_rs_group_rows_if_over(
             return sift_rs_group_mem_check(g.cast(), false, err);
         }
         if (*g).nsets == 1 && !group_rows_sorting(g) {
-            crate::try_status!(group_try_twolevel(g, set_at_mut(g, 0), err));
+            crate::try_status!(crate::common::status(
+                group_try_twolevel(g, set_at_mut(g, 0)),
+                err
+            ));
         }
         group_note_peak(g.cast());
         let bytes = group_group_bytes(g.cast());
@@ -420,7 +427,7 @@ pub unsafe fn sift_rs_group_rows_if_over(
             && !arena_full(g)
             && group_rows_cheaper(g)
         {
-            sift_r3_sp_group_freeze(g.cast(), err)
+            crate::common::status(sift_r3_sp_group_freeze(g.cast()), err)
         } else {
             sift_rs_group_spill_if_over(g.cast(), err)
         }
@@ -435,17 +442,21 @@ pub unsafe fn sift_rs_group_spill_open(g: *mut c_void, err: &mut SiftErrBuf) -> 
             let set = set_at_mut(g, s);
             if (*set).nk > 0 {
                 if !(*set).tlht.is_null() {
-                    crate::try_status!(sift_r3_sp_tlht_free(set.cast(), err));
+                    crate::try_status!(crate::common::status(
+                        sift_r3_sp_tlht_free(set.cast()),
+                        err
+                    ));
                 } else {
-                    crate::try_status!(sift_r3_sp_ht_destroy((&raw mut (*set).ht).cast(), err));
+                    crate::try_status!(crate::common::status(
+                        sift_r3_sp_ht_destroy((&raw mut (*set).ht).cast()),
+                        err
+                    ));
                 }
                 let spill = (*set).spill;
                 if !spill.is_null() {
                     let mut it = ptr::null_mut();
-                    crate::try_status!(sift_r3_sp_gspill_iter_begin(
-                        spill.cast(),
-                        iter_budget,
-                        &mut it,
+                    crate::try_status!(crate::common::status(
+                        sift_r3_sp_gspill_iter_begin(spill.cast(), iter_budget, &mut it),
                         err
                     ));
                     (*set).it = it.cast();
@@ -459,12 +470,11 @@ unsafe fn vec_row_bytes(
     v: *const crate::spill::rows_abi::SiftVec,
     r: u16,
     out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if v.is_null() {
             *out = 0;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let all_valid: bool = (*v).all_valid;
         let valid = if all_valid {
@@ -475,29 +485,29 @@ unsafe fn vec_row_bytes(
         };
         if !valid {
             *out = 0;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let vtype: i32 = (*v).vtype;
         let data: *const u8 = (*v).data.cast();
         if vtype == (SVEC_STRVIEW as i32) {
             let len: u32 = ptr::read(data.add((r as usize) * 16).cast::<u32>());
             *out = 4 + len as u64;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if vtype == (SVEC_DICT32 as i32) {
             let dict = (*v).dict;
             let off: *const u32 = (*dict.cast::<crate::abi::vec::CSiftGranuleDict>()).off;
             let c: u32 = ptr::read(data.add((r as usize) * 4).cast::<u32>());
             *out = 4 + (*off.add(c as usize + 1) - *off.add(c as usize)) as u64;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if vtype == (SVEC_DATUM as i32) && !(*v).typbyval {
             let d: usize = ptr::read(data.add((r as usize) * 8).cast::<usize>());
             let typlen: i16 = (*v).typlen;
-            return sift_r3_sp_datum_size(d, typlen, out, err);
+            return sift_r3_sp_datum_size(d, typlen, out);
         }
         *out = 8;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_group_wide_row_bytes(
@@ -518,10 +528,12 @@ pub unsafe fn sift_rs_group_wide_row_bytes(
             let kidx = (*set).kidx.as_ptr();
             for i in 0..nk {
                 let mut b: u64 = 0;
-                crate::try_status!(vec_row_bytes(
-                    (*keyvec.add(*kidx.add(i as usize) as usize)).cast(),
-                    r,
-                    &mut b,
+                crate::try_status!(crate::common::status(
+                    vec_row_bytes(
+                        (*keyvec.add(*kidx.add(i as usize) as usize)).cast(),
+                        r,
+                        &mut b
+                    ),
                     err
                 ));
                 bytes += b;
@@ -532,7 +544,10 @@ pub unsafe fn sift_rs_group_wide_row_bytes(
             for (j, call) in calls(&*spec).iter().enumerate() {
                 if is_text_slot(call) || is_gen_call(call) {
                     let mut b: u64 = 0;
-                    crate::try_status!(vec_row_bytes((*argvec.add(j)).cast(), r, &mut b, err));
+                    crate::try_status!(crate::common::status(
+                        vec_row_bytes((*argvec.add(j)).cast(), r, &mut b),
+                        err
+                    ));
                     bytes += b;
                 }
             }

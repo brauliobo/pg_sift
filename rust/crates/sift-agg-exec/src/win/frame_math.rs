@@ -150,29 +150,17 @@ pub const fn is_full_partition_agg(fr: FrameDesc, kind: u32) -> bool {
         && fr.end_kind == BND_UNBOUNDED_FOLLOWING
 }
 
-pub(crate) struct ResolveFrameBoundArgs<'a0> {
-    pub(crate) nrows: u64,
-    pub(crate) peers: &'a0 [PeerRange],
-    pub(crate) mode: u32,
-    pub(crate) kind: u32,
-    pub(crate) off: i64,
-    pub(crate) r: u64,
-    pub(crate) g: u64,
-    pub(crate) is_end: bool,
-}
 /// Resolves a single frame bound (`is_end == false` for start, `true` for end) in `i128` row space.
 #[must_use]
 pub(crate) fn resolve_frame_bound(
-    ResolveFrameBoundArgs {
-        nrows,
-        peers,
-        mode,
-        kind,
-        off,
-        r,
-        g,
-        is_end,
-    }: ResolveFrameBoundArgs<'_>,
+    nrows: u64,
+    peers: &[PeerRange],
+    mode: u32,
+    kind: u32,
+    off: i64,
+    r: u64,
+    g: u64,
+    is_end: bool,
 ) -> i128 {
     let p = i128::from(nrows);
     let ng = peers.len() as i128;
@@ -230,28 +218,19 @@ pub(crate) fn resolve_frame_bound(
 #[must_use]
 pub fn frame_bounds(nrows: u64, peers: &[PeerRange], fr: FrameDesc, r: u64, g: u64) -> (i64, i64) {
     let p = i128::from(nrows);
-    let s = resolve_frame_bound(ResolveFrameBoundArgs {
+    let s = resolve_frame_bound(
         nrows,
         peers,
-        mode: fr.mode,
-        kind: fr.start_kind,
-        off: fr.start_off,
+        fr.mode,
+        fr.start_kind,
+        fr.start_off,
         r,
         g,
-        is_end: false,
-    })
+        false,
+    )
     .clamp(0, p);
-    let e = resolve_frame_bound(ResolveFrameBoundArgs {
-        nrows,
-        peers,
-        mode: fr.mode,
-        kind: fr.end_kind,
-        off: fr.end_off,
-        r,
-        g,
-        is_end: true,
-    })
-    .clamp(-1, p - 1);
+    let e = resolve_frame_bound(nrows, peers, fr.mode, fr.end_kind, fr.end_off, r, g, true)
+        .clamp(-1, p - 1);
     (s as i64, e as i64)
 }
 

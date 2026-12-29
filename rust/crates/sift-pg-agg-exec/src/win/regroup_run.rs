@@ -27,10 +27,9 @@ use crate::win::partsort::{
 };
 use crate::win::plan_node::window_keep;
 use crate::win::regroup::{
-    CRegroupOrdKey, SiftRsWinRgNewArgs, SiftRsWinRgPushRowArgs, SiftRsWinRgSealVecArgs,
-    drain_to_spill, sift_rs_win_rg_drop, sift_rs_win_rg_fits, sift_rs_win_rg_memory_batch,
-    sift_rs_win_rg_new, sift_rs_win_rg_push_row, sift_rs_win_rg_seal_vec,
-    sift_rs_win_rg_spill_peers,
+    CRegroupOrdKey, drain_to_spill, sift_rs_win_rg_drop, sift_rs_win_rg_fits,
+    sift_rs_win_rg_memory_batch, sift_rs_win_rg_new, sift_rs_win_rg_push_row,
+    sift_rs_win_rg_seal_vec, sift_rs_win_rg_spill_peers,
 };
 use crate::win::spill_run::{
     CSiftWinSpill, sift_win_spill_begin, sift_win_spill_end, sift_win_spill_put,
@@ -387,16 +386,16 @@ unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
                 cells[c] = v.data.cast::<u8>().add(r * (*g).esz[c]);
             }
         }
-        if !sift_rs_win_rg_push_row(SiftRsWinRgPushRowArgs {
-            p: (*g).rs,
-            tag: *b.tag.add(r),
-            key: (*g).key,
-            nulls: (*g).nulls,
-            genkey_bytes: gkb,
-            states: states.as_ptr(),
-            cells: cells.as_ptr(),
-            extra_datum_bytes: extra_datum,
-        }) {
+        if !sift_rs_win_rg_push_row(
+            (*g).rs,
+            *b.tag.add(r),
+            (*g).key,
+            (*g).nulls,
+            gkb,
+            states.as_ptr(),
+            cells.as_ptr(),
+            extra_datum,
+        ) {
             start_spill(g)?;
             spill_row(&mut *(g), b, r)?;
         }
@@ -470,16 +469,16 @@ unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch)
             }
             let nc = (*g).spec.ncols as usize;
             for c in 0..nc {
-                sift_rs_win_rg_seal_vec(SiftRsWinRgSealVecArgs {
-                    data: (*g).obuf[c].cast(),
-                    ostate: (*g).ostate[c],
+                sift_rs_win_rg_seal_vec(
+                    (*g).obuf[c].cast(),
+                    (*g).ostate[c],
                     m,
-                    vtype: (*g).spec.vtype[c],
-                    scale: (*g).spec.scale[c],
-                    valid_words: (*g).ovalid[c].as_mut_ptr(),
-                    nan_words: (*g).onan[c].as_mut_ptr(),
-                    out_vec: (*g).ovec.add(c),
-                });
+                    (*g).spec.vtype[c],
+                    (*g).spec.scale[c],
+                    (*g).ovalid[c].as_mut_ptr(),
+                    (*g).onan[c].as_mut_ptr(),
+                    (*g).ovec.add(c),
+                );
             }
             *(*g).ovec.add(nc) = CSiftVec {
                 data: (*g).opart.as_mut_ptr().cast(),
@@ -674,21 +673,21 @@ pub unsafe fn sift_win_regroup_over(
             }
             let max_r = sift_host_limit_get(c"win_regroup_rows".as_ptr(), RG_MAX_ROWS) as u64;
             let max_g = sift_host_limit_get(c"win_regroup_groups".as_ptr(), RG_MAX_GROUPS) as u64;
-            (*g).rs = sift_rs_win_rg_new(SiftRsWinRgNewArgs {
-                types: types.as_ptr(),
-                ncols: nc,
-                n_part: np,
-                ord: if ords.is_empty() {
+            (*g).rs = sift_rs_win_rg_new(
+                types.as_ptr(),
+                nc,
+                np,
+                if ords.is_empty() {
                     ptr::null()
                 } else {
                     ords.as_ptr()
                 },
-                n_ord: no,
-                keep: rg.keep,
-                max_bytes: rg.max_bytes,
-                max_rows_limit: max_r,
-                max_groups_limit: max_g,
-            });
+                no,
+                rg.keep,
+                rg.max_bytes,
+                max_r,
+                max_g,
+            );
             let rs_p = (*g).rs;
             (*g).own = c_try(|| sift_rs_own(cx, rs_p.cast(), sift_rs_win_rg_drop))?;
             (*g).src = CSiftAggSource {

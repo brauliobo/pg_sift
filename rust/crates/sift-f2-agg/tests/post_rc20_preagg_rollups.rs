@@ -4,7 +4,7 @@ use sift_abi::agg::{
 };
 use sift_abi::pg::{FLOAT8OID, INT8OID, TEXTOID};
 use sift_f2_agg::map_preagg::contract_emit::{
-    ElemWorkEstArgs, SAGG_SRC_ELEM, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, elem_cube_per_cell,
+    SAGG_SRC_ELEM, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, elem_cube_per_cell,
     elem_cube_per_cell_masked, elem_work_est, elem_work_est_masked, map_key_eq_dict_bound,
     single_key_map_bridge_eligible, single_key_map_indexqual_to_where,
     single_key_map_resolve_val_type, single_key_map_vread_for_typid,
@@ -13,7 +13,6 @@ use sift_f2_agg::preagg::source_rank::{
     SingleKeyMapAgg, SingleKeyMapRef, classify_single_key_map_query, preagg_cand_matches_query,
 };
 use sift_f2_agg::two_preagg::cohort::{
-    CohortWorthStoredDecisionArgs, EvalStoredArmCubesArgs, MatchPairRollupDimsArgs,
     cohort_star_sel_with_route_share, cohort_worth_stored_decision, eval_stored_arm_cubes,
     match_pair_rollup_dims, stream_cov_prefer_lazy_star,
 };
@@ -21,9 +20,7 @@ use sift_f2_agg::two_preagg::comp_exec::{
     NullSubBinAction, NullSubBinVerifyArgs, null_sub_review_in_a_minus_b, two_bin_count_sum,
     verify_null_sub_bin_action,
 };
-use sift_f2_agg::two_preagg::shared_coord::{
-    DecideWholePartStepArgs, SharedStepAction, decide_whole_part_step,
-};
+use sift_f2_agg::two_preagg::shared_coord::{SharedStepAction, decide_whole_part_step};
 use sift_f2_preagg::soa::pack::soa_gran_pack;
 use sift_f2_preagg::soa::prune::{DimBound, PreaggReadSpec, soa_try_skip};
 use sift_f2_preagg::wire::{DimKind, PreaggCell, PreaggCubeDesc, PreaggMeasure};
@@ -83,18 +80,27 @@ fn elem_work_est_masked_accepts_8dim_attrs_cube_when_unmasked_rejects() {
         SIFT_PDIM_DICT32,
     ];
     let mask_4dim: u16 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3);
-    let make_args = || ElemWorkEstArgs {
-        ndims: 8,
-        dim_kind: &dim_kind,
-        base_rows: 10_000,
-        match_frac: 0.5,
-        row_elems: 5.0,
-        kept_cells: 12_000.0,
-        matched_cells: Some(6_000.0),
-        has_dist: true,
-    };
-    let (unmasked_work, unmasked_over) = elem_work_est(make_args());
-    let (masked_work, masked_over) = elem_work_est_masked(make_args(), mask_4dim);
+    let (unmasked_work, unmasked_over) = elem_work_est(
+        8,
+        &dim_kind,
+        10_000,
+        0.5,
+        5.0,
+        12_000.0,
+        Some(6_000.0),
+        true,
+    );
+    let (masked_work, masked_over) = elem_work_est_masked(
+        8,
+        &dim_kind,
+        10_000,
+        0.5,
+        5.0,
+        12_000.0,
+        Some(6_000.0),
+        true,
+        mask_4dim,
+    );
     assert!(
         unmasked_over,
         "unmasked 8-dim work {unmasked_work} should exceed raw budget"
@@ -131,7 +137,9 @@ fn single_key_map_bridge_helpers_handle_q09_mixed_notnull_and_float8() {
         (false, 12345, true, false),
     ] {
         assert_eq!(
-            single_key_map_bridge_eligible(unnest, derived, true, text_idx, false, true, true, false),
+            single_key_map_bridge_eligible(
+                unnest, derived, true, text_idx, false, true, true, false
+            ),
             expect
         );
     }
@@ -165,11 +173,25 @@ fn map_key_eq_dict_bound_populates_key_dim_and_prunes_absent_granule() {
         build_test_dict(&["cleanliness", "location", "service", "value"]);
 
     assert_eq!(
-        map_key_eq_dict_bound(key_dim, &dim_kind, true, &offs_present, &bytes_present, b"overall"),
+        map_key_eq_dict_bound(
+            key_dim,
+            &dim_kind,
+            true,
+            &offs_present,
+            &bytes_present,
+            b"overall"
+        ),
         Some((2, 2))
     );
     assert_eq!(
-        map_key_eq_dict_bound(key_dim, &dim_kind, true, &offs_absent, &bytes_absent, b"overall"),
+        map_key_eq_dict_bound(
+            key_dim,
+            &dim_kind,
+            true,
+            &offs_absent,
+            &bytes_absent,
+            b"overall"
+        ),
         Some((1, 0))
     );
     assert_eq!(
@@ -181,11 +203,25 @@ fn map_key_eq_dict_bound_populates_key_dim_and_prunes_absent_granule() {
         Some((1, 0))
     );
     assert_eq!(
-        map_key_eq_dict_bound(0, &dim_kind, true, &offs_present, &bytes_present, b"overall"),
+        map_key_eq_dict_bound(
+            0,
+            &dim_kind,
+            true,
+            &offs_present,
+            &bytes_present,
+            b"overall"
+        ),
         None
     );
     assert_eq!(
-        map_key_eq_dict_bound(-1, &dim_kind, true, &offs_present, &bytes_present, b"overall"),
+        map_key_eq_dict_bound(
+            -1,
+            &dim_kind,
+            true,
+            &offs_present,
+            &bytes_present,
+            b"overall"
+        ),
         None
     );
 
@@ -220,8 +256,8 @@ fn map_key_eq_dict_bound_populates_key_dim_and_prunes_absent_granule() {
     soa_gran_pack(&cd, &cells, true, &mut wire);
 
     let check_skip = |offs: &[u32], bytes: &[u8], expect_pruned_all: bool| {
-        let (lo, hi) =
-            map_key_eq_dict_bound(key_dim, &dim_kind, true, offs, bytes, b"overall").expect("bound");
+        let (lo, hi) = map_key_eq_dict_bound(key_dim, &dim_kind, true, offs, bytes, b"overall")
+            .expect("bound");
         let mut spec = PreaggReadSpec::default();
         spec.bound_mask = 1u16 << (key_dim as u32);
         spec.dim_bound[key_dim as usize] = DimBound::range(lo, hi);
@@ -385,21 +421,21 @@ fn eval_stored_granule_case(
     cube_cells: f64,
 ) -> (f64, f64) {
     let (mut arm_best, mut arm_work, mut arm_pages) = (-1.0, 0.0, 0.0);
-    assert!(eval_stored_arm_cubes(EvalStoredArmCubesArgs {
-        total_derived_bytes: 64_000_000.0,
-        sample_part_bytes: 6_400_000.0,
-        total_blocks: 10_000.0,
+    assert!(eval_stored_arm_cubes(
+        64_000_000.0,
+        6_400_000.0,
+        10_000.0,
         meta_slab_end,
-        blcksz: 8192.0,
+        8192.0,
         star_sel,
-        cov_share: range_share,
-        cube_cells: &[cube_cells],
-        soa_blocks: &[500],
-        lead_keys: &[3000],
-        arm_best: &mut arm_best,
-        arm_work: &mut arm_work,
-        arm_pages: &mut arm_pages,
-    }));
+        range_share,
+        &[cube_cells],
+        &[500],
+        &[3000],
+        &mut arm_best,
+        &mut arm_work,
+        &mut arm_pages,
+    ));
     (arm_pages, arm_work)
 }
 
@@ -409,72 +445,72 @@ fn two_day_small_star_sel_and_wide_span_granule_preagg_keep_stored_arms() {
     let star_sel = 14.0 / 3000.0;
     let (arm_pages, arm_work) = eval_stored_granule_case(300.0, star_sel, range_share, 1_000_000.0);
     let stream_blocks = 500.0 + (100_000.0 - 500.0) * range_share;
-    assert!(cohort_worth_stored_decision(CohortWorthStoredDecisionArgs {
-        base_rows: 3_000_000.0,
+    assert!(cohort_worth_stored_decision(
+        3_000_000.0,
         stream_blocks,
         star_sel,
         range_share,
-        dead_probe_cost: 0.0,
-        pages: arm_pages,
-        decode_work: arm_work * 3.0,
-        window_days: 2.0,
-        full_days: 0.0,
-        n_unserved: 0,
-        n_month_only: 0,
-    }));
+        0.0,
+        arm_pages,
+        arm_work * 3.0,
+        2.0,
+        0.0,
+        0,
+        0,
+    ));
 
     for (n_unserved, n_month_only) in [(0, 1), (1, 0)] {
-        assert!(!cohort_worth_stored_decision(CohortWorthStoredDecisionArgs {
-            base_rows: 3_000_000.0,
+        assert!(!cohort_worth_stored_decision(
+            3_000_000.0,
             stream_blocks,
             star_sel,
             range_share,
-            dead_probe_cost: 0.0,
-            pages: 10.0,
-            decode_work: 5_000.0,
-            window_days: 2.0,
-            full_days: 0.0,
+            0.0,
+            10.0,
+            5_000.0,
+            2.0,
+            0.0,
             n_unserved,
             n_month_only,
-        }));
+        ));
     }
 
     let wide_range = 4.0 / 8572.0;
     let wide_sel = cohort_star_sel_with_route_share(0.004, 0.046515);
     let (wide_pages, wide_work) = eval_stored_granule_case(200.0, wide_sel, wide_range, 100_000.0);
-    assert!(cohort_worth_stored_decision(CohortWorthStoredDecisionArgs {
-        base_rows: 6_325_547.0,
-        stream_blocks: 16.4,
-        star_sel: wide_sel,
-        range_share: wide_range,
-        dead_probe_cost: 0.0,
-        pages: wide_pages,
-        decode_work: wide_work * 3.0,
-        window_days: 4.0,
-        full_days: 0.0,
-        n_unserved: 0,
-        n_month_only: 0,
-    }));
+    assert!(cohort_worth_stored_decision(
+        6_325_547.0,
+        16.4,
+        wide_sel,
+        wide_range,
+        0.0,
+        wide_pages,
+        wide_work * 3.0,
+        4.0,
+        0.0,
+        0,
+        0,
+    ));
 }
 
 #[test]
 fn full_range_meta_slab_and_route_share_floor() {
     let (mut arm_best, mut arm_work, mut arm_pages) = (-1.0, 0.0, 0.0);
-    assert!(eval_stored_arm_cubes(EvalStoredArmCubesArgs {
-        total_derived_bytes: 16_384.0,
-        sample_part_bytes: 8_192.0,
-        total_blocks: 100.0,
-        meta_slab_end: 40.0,
-        blcksz: 8192.0,
-        star_sel: 1.0,
-        cov_share: 1.0,
-        cube_cells: &[100.0],
-        soa_blocks: &[4],
-        lead_keys: &[20],
-        arm_best: &mut arm_best,
-        arm_work: &mut arm_work,
-        arm_pages: &mut arm_pages,
-    }));
+    assert!(eval_stored_arm_cubes(
+        16_384.0,
+        8_192.0,
+        100.0,
+        40.0,
+        8192.0,
+        1.0,
+        1.0,
+        &[100.0],
+        &[4],
+        &[20],
+        &mut arm_best,
+        &mut arm_work,
+        &mut arm_pages,
+    ));
     assert!((arm_pages - 42.0).abs() < 1e-9);
 
     let raw = 14.0 / 3000.0;
@@ -568,16 +604,14 @@ fn projected_rollup_star_spec_matches_arm1_spec_key() {
             cd_leaves,
             &cd_kinds,
             0,
-            MatchPairRollupDimsArgs {
-                rcd_bin_meas: 0,
-                rcd_bin_cut: [0, 0],
-                rcd_leaves: &rcd_leaves,
-                rcd_kinds: &rcd_kinds,
-                kind_mask: 0,
-                sub_dim,
-                dim_map_out: &mut dim_map,
-                parent_dim_out: &mut parent_dim,
-            },
+            0,
+            [0, 0],
+            &rcd_leaves,
+            &rcd_kinds,
+            0,
+            sub_dim,
+            &mut dim_map,
+            &mut parent_dim,
         ));
         let mut star_bounds: [TestBound; 16] = core::array::from_fn(|_| TestBound::default());
         let mut star_mask = 0u16;
@@ -887,25 +921,25 @@ fn whole_part_step_partial_cov_does_not_bail_paired_arms() {
                arm_whole_done: &[bool]| {
         let mut act = [true, true, true];
         let mut bld = [false, false, false];
-        let out = decide_whole_part_step(DecideWholePartStepArgs {
+        let out = decide_whole_part_step(
             deferred_stream,
-            has_cov: true,
-            cov_any_covered: false,
-            allow_bail_all: true,
-            all_ok_in: false,
-            same_cov: true,
-            _any_partial: false,
-            any_data_rej: true,
+            true,
+            false,
+            true,
+            false,
+            true,
+            false,
+            true,
             first_ok_in,
             ok_mask_in,
-            lead_idx_in: 0,
-            active: &mut act,
-            arm_bailed: &mut bld,
+            0,
+            &mut act,
+            &mut bld,
             data_rejected,
             arm_whole_done,
-            pair_ok: &[1, 1, 0],
-            pair_check: &[0, 1, 0],
-        });
+            &[1, 1, 0],
+            &[0, 1, 0],
+        );
         (act, bld, out)
     };
 
@@ -915,8 +949,7 @@ fn whole_part_step_partial_cov_does_not_bail_paired_arms() {
     assert_eq!(out.action, SharedStepAction::DisableDeferred);
     assert!(!out.new_lead_ok);
 
-    let (act_all, bld_all, out_all) =
-        run(true, -1, 0, &[true, true, true], &[false, false, false]);
+    let (act_all, bld_all, out_all) = run(true, -1, 0, &[true, true, true], &[false, false, false]);
     assert_eq!(act_all, [true, true, true]);
     assert_eq!(bld_all, [false, false, false]);
     assert_eq!(out_all.action, SharedStepAction::ReturnNormal);

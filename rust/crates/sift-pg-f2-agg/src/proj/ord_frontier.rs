@@ -117,35 +117,19 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
     };
     total
 }
-pub(crate) struct SiftF2asPgFrontierPartitionStepArgs<'a0, 'a1, 'a2> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) s: *mut c_void,
-    pub(crate) plan: *const sift_abi::handles::Plan,
-    pub(crate) tails: *const CSiftPartTailView,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) staged_px: *const c_void,
-    pub(crate) pi: c_int,
-    pub(crate) fn_cb: *const c_void,
-    pub(crate) arg: *mut c_void,
-    pub(crate) nparts_out: &'a0 mut c_int,
-    pub(crate) pinfo_out: &'a1 mut *mut CFrontierPartInfo,
-    pub(crate) err: &'a2 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
-    SiftF2asPgFrontierPartitionStepArgs {
-        rel,
-        s,
-        plan,
-        tails,
-        snap,
-        staged_px,
-        pi,
-        fn_cb,
-        arg,
-        nparts_out,
-        pinfo_out,
-        err,
-    }: SiftF2asPgFrontierPartitionStepArgs<'_, '_, '_>,
+    rel: *mut HostRel,
+    s: *mut c_void,
+    plan: *const sift_abi::handles::Plan,
+    tails: *const CSiftPartTailView,
+    snap: *mut sift_abi::HostSnap,
+    staged_px: *const c_void,
+    pi: c_int,
+    fn_cb: *const c_void,
+    arg: *mut c_void,
+    nparts_out: &mut c_int,
+    pinfo_out: &mut *mut CFrontierPartInfo,
+    err: &mut SiftErrBuf,
 ) -> c_int {
     let state = s.cast::<ScanState>();
     unsafe {
@@ -209,10 +193,10 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         let slab_ok = lbr.wanted;
         if !in_window && !slab_ok {
             let mut st1 = sift_pg_base::req!(expr::F2AsScanStat; statistic: 2);
-            let _ = { sift_f2as_scan_stat(&mut st1, err) };
+            let _ = sift_f2as_scan_stat(&mut st1, err);
             st1.statistic = 3;
             st1.amount = nparts.max(0) as u64;
-            let _ = { sift_f2as_scan_stat(&mut st1, err) };
+            let _ = sift_f2as_scan_stat(&mut st1, err);
             return 0;
         }
         if slab_ok {
@@ -239,18 +223,16 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
                 }
                 let px = phr_ptr3;
                 let st = crate::leaf::scan_planning::sift_f2as_pg_frontier_unit_call(
-                    crate::leaf::scan_planning::SiftF2asPgFrontierUnitCallArgs {
-                        fn_cb,
-                        s,
-                        rel,
-                        e,
-                        d: ptr::null(),
-                        px: px.cast(),
-                        tv,
-                        mver: (*snapshot).manifest_version,
-                        arg,
-                        err,
-                    },
+                    fn_cb,
+                    s,
+                    rel,
+                    e,
+                    ptr::null(),
+                    px.cast(),
+                    tv,
+                    (*snapshot).manifest_version,
+                    arg,
+                    err,
                 );
                 if !px.is_null() {
                     let _ = {
@@ -297,7 +279,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
             let mut in_t = false;
             if wanted && in_window {
                 let mut ptr_r = sift_pg_base::req!(expr::F2AsPartTime; part: (d.cast_mut()).cast(), window: (win.as_mut_ptr()).cast());
-                let _ = { sift_f2as_part_time(&mut ptr_r, err) };
+                let _ = sift_f2as_part_time(&mut ptr_r, err);
                 in_t = ptr_r.matches;
             }
             if wanted && !in_t {
@@ -305,7 +287,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
                     statistic: 3,
                     amount: 1,
                 };
-                let _ = { sift_f2as_scan_stat(&mut st1, err) };
+                let _ = sift_f2as_scan_stat(&mut st1, err);
             }
             arr.cast::<CFrontierPartInfo>()
                 .add(p)

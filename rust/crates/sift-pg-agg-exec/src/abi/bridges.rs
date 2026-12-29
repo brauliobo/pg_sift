@@ -11,7 +11,7 @@ use sift_agg_exec::win::frame_math::{
     FrameDesc, spill_compare_fixed_rows, validate_rolling_frame, win_func_kind_by_name,
     win_func_result_oid, win_spec_order_free,
 };
-use sift_agg_two::cohort::{XdimKeysMatchArgs, remap_coverage_masks, xdim_keys_match};
+use sift_agg_two::cohort::{remap_coverage_masks, xdim_keys_match};
 pub unsafe fn sift_rs_win_func_kind_by_name(name: *const c_char, kind_out: *mut u32) -> bool {
     unsafe {
         if name.is_null() {
@@ -75,30 +75,16 @@ pub unsafe fn sift_rs_win_validate_rolling_frame(
         true
     }
 }
-#[derive(Debug)]
-pub struct SiftRsWinSpillCmpFixedArgs {
-    pub a: *const u8,
-    pub alen: u32,
-    pub ak0: u64,
-    pub b: *const u8,
-    pub blen: u32,
-    pub bk0: u64,
-    pub n_ord: c_int,
-    pub is_float: *const bool,
-    pub desc: *const bool,
-}
 pub unsafe fn sift_rs_win_spill_cmp_fixed(
-    SiftRsWinSpillCmpFixedArgs {
-        a,
-        alen,
-        ak0,
-        b,
-        blen,
-        bk0,
-        n_ord,
-        is_float,
-        desc,
-    }: SiftRsWinSpillCmpFixedArgs,
+    a: *const u8,
+    alen: u32,
+    ak0: u64,
+    b: *const u8,
+    blen: u32,
+    bk0: u64,
+    n_ord: c_int,
+    is_float: *const bool,
+    desc: *const bool,
 ) -> c_int {
     if n_ord <= 0 || a.is_null() || b.is_null() || is_float.is_null() || desc.is_null() {
         return i32::from(ak0 > bk0) - i32::from(ak0 < bk0);
@@ -137,44 +123,23 @@ pub struct CSiftTwoGranCov {
 const _: () = {
     assert!(core::mem::size_of::<CSiftTwoGranCov>() == 40);
 };
-#[derive(Debug)]
-pub struct SiftRsTwoXdimKeysMatchArgs {
-    pub x_mode: u32,
-    pub y_mode: u32,
-    pub x_nkeys: c_int,
-    pub y_nkeys: c_int,
-    pub x_null_safe: u32,
-    pub y_null_safe: u32,
-    pub keeps_fact: bool,
-    pub require_plain_attr: bool,
-    pub x_kx: *const c_int,
-    pub y_kx: *const c_int,
-    pub x_fsrc: *const u32,
-    pub y_fsrc: *const u32,
-    pub x_fatt: *const c_int,
-    pub y_fatt: *const c_int,
-    pub x_ftype: *const u32,
-    pub y_ftype: *const u32,
-}
 pub unsafe fn sift_rs_two_xdim_keys_match(
-    SiftRsTwoXdimKeysMatchArgs {
-        x_mode,
-        y_mode,
-        x_nkeys,
-        y_nkeys,
-        x_null_safe,
-        y_null_safe,
-        keeps_fact,
-        require_plain_attr,
-        x_kx,
-        y_kx,
-        x_fsrc,
-        y_fsrc,
-        x_fatt,
-        y_fatt,
-        x_ftype,
-        y_ftype,
-    }: SiftRsTwoXdimKeysMatchArgs,
+    x_mode: u32,
+    y_mode: u32,
+    x_nkeys: c_int,
+    y_nkeys: c_int,
+    x_null_safe: u32,
+    y_null_safe: u32,
+    keeps_fact: bool,
+    require_plain_attr: bool,
+    x_kx: *const c_int,
+    y_kx: *const c_int,
+    x_fsrc: *const u32,
+    y_fsrc: *const u32,
+    x_fatt: *const c_int,
+    y_fatt: *const c_int,
+    x_ftype: *const u32,
+    y_ftype: *const u32,
 ) -> bool {
     if x_nkeys != y_nkeys || x_nkeys < 0 {
         return false;
@@ -195,22 +160,22 @@ pub unsafe fn sift_rs_two_xdim_keys_match(
         return false;
     }
     unsafe {
-        xdim_keys_match(XdimKeysMatchArgs {
+        xdim_keys_match(
             x_mode,
             y_mode,
             x_null_safe,
             y_null_safe,
             keeps_fact,
             require_plain_attr,
-            x_kx: opt_slice(x_kx, n),
-            y_kx: opt_slice(y_kx, n),
-            x_fsrc: opt_slice(x_fsrc, n),
-            y_fsrc: opt_slice(y_fsrc, n),
-            x_fatt: opt_slice(x_fatt, n),
-            y_fatt: opt_slice(y_fatt, n),
-            x_ftype: opt_slice(x_ftype, n),
-            y_ftype: opt_slice(y_ftype, n),
-        })
+            opt_slice(x_kx, n),
+            opt_slice(y_kx, n),
+            opt_slice(x_fsrc, n),
+            opt_slice(y_fsrc, n),
+            opt_slice(x_fatt, n),
+            opt_slice(y_fatt, n),
+            opt_slice(x_ftype, n),
+            opt_slice(y_ftype, n),
+        )
     }
 }
 pub unsafe fn sift_rs_two_remap_cov_masks(
@@ -244,28 +209,15 @@ pub unsafe fn sift_rs_two_remap_cov_masks(
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftRsParDistinctDirectSlotsArgs {
-    pub lo: i64,
-    pub hi: i64,
-    pub has_null: bool,
-    pub state_cap: u64,
-    pub key_head_words: u64,
-    pub nsum: u32,
-    pub nmm: u32,
-    pub direct_n_out: *mut u32,
-}
 pub unsafe fn sift_rs_par_distinct_direct_slots(
-    SiftRsParDistinctDirectSlotsArgs {
-        lo,
-        hi,
-        has_null,
-        state_cap,
-        key_head_words,
-        nsum,
-        nmm,
-        direct_n_out,
-    }: SiftRsParDistinctDirectSlotsArgs,
+    lo: i64,
+    hi: i64,
+    has_null: bool,
+    state_cap: u64,
+    key_head_words: u64,
+    nsum: u32,
+    nmm: u32,
+    direct_n_out: *mut u32,
 ) -> bool {
     let Some(n) = par_distinct_direct_slots(lo, hi, has_null, state_cap, key_head_words, nsum, nmm)
     else {

@@ -25,33 +25,18 @@ unsafe fn hist_span_days(heap_oid: u32, attno: i16, err: &mut SiftErrBuf) -> f64
     }
     a.cost0
 }
-pub(crate) struct SiftF2pgTwoQualRangeDaysArgs<'a0> {
-    pub(crate) root: *mut sift_abi::HostPlannerInfo,
-    pub(crate) rel: *mut sift_abi::HostRelOptInfo,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) spec: *const CSiftAggSpec,
-    pub(crate) quals: *const sift_abi::PgList,
-    pub(crate) relid: u32,
-    pub(crate) fd: *mut f64,
-    pub(crate) wd: *mut f64,
-    pub(crate) sd: *mut f64,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
-    SiftF2pgTwoQualRangeDaysArgs {
-        root,
-        rel,
-        heap,
-        index,
-        spec,
-        quals,
-        relid,
-        fd,
-        wd,
-        sd,
-        err,
-    }: SiftF2pgTwoQualRangeDaysArgs<'_>,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    spec: *const CSiftAggSpec,
+    quals: *const sift_abi::PgList,
+    relid: u32,
+    fd: *mut f64,
+    wd: *mut f64,
+    sd: *mut f64,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         *fd = 0.0;
@@ -150,29 +135,16 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
         true
     }
 }
-pub(crate) struct SiftF2pgTwoDerivedMetaArgs<'a0, 'a1, 'a2> {
-    pub(crate) drel: *mut c_void,
-    pub(crate) meta_out: *mut sift_pg_f2_scope::preagg::api::abi::CColMetaPageData,
-    pub(crate) syn_out: *mut c_void,
-    pub(crate) has_syn_out: *mut bool,
-    pub(crate) guarded_out: *mut bool,
-    pub(crate) total_blocks_out: &'a0 mut f64,
-    pub(crate) meta_slab_end_out: &'a1 mut f64,
-    pub(crate) compat_flags_out: *mut u64,
-    pub(crate) err: &'a2 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2pg_two_derived_meta(
-    SiftF2pgTwoDerivedMetaArgs {
-        drel,
-        meta_out,
-        syn_out,
-        has_syn_out,
-        guarded_out,
-        total_blocks_out,
-        meta_slab_end_out,
-        compat_flags_out,
-        err,
-    }: SiftF2pgTwoDerivedMetaArgs<'_, '_, '_>,
+    drel: *mut c_void,
+    meta_out: *mut sift_pg_f2_scope::preagg::api::abi::CColMetaPageData,
+    syn_out: *mut c_void,
+    has_syn_out: *mut bool,
+    guarded_out: *mut bool,
+    total_blocks_out: &mut f64,
+    meta_slab_end_out: &mut f64,
+    compat_flags_out: *mut u64,
+    err: &mut SiftErrBuf,
 ) {
     if !syn_out.is_null() {
         let mut hg = leaf::preaggregate::HorizonReadGuard::new(drel.cast());
@@ -380,31 +352,17 @@ fn two_exec_ps(ispec: &CSiftAggSpec) -> *mut c_void {
         unsafe { *ispec.exec.cast::<*mut c_void>() }
     }
 }
-pub(crate) struct SiftF2pgTwoJexprPrepArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) ctx: &'a0 CTwoPreaggCtx,
-    pub(crate) is_jx: bool,
-    pub(crate) idx: c_int,
-    pub(crate) ne: &'a1 mut bool,
-    pub(crate) hei: &'a2 mut bool,
-    pub(crate) nin: &'a3 mut c_int,
-    pub(crate) ridxs: *mut c_int,
-    pub(crate) vars_out: &'a4 mut *mut PgList,
-    pub(crate) it_out: *mut CSiftAggPgItem,
-    pub(crate) err: &'a5 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
-    SiftF2pgTwoJexprPrepArgs {
-        ctx,
-        is_jx,
-        idx,
-        ne,
-        hei,
-        nin,
-        ridxs,
-        vars_out,
-        it_out,
-        err,
-    }: SiftF2pgTwoJexprPrepArgs<'_, '_, '_, '_, '_, '_>,
+    ctx: &CTwoPreaggCtx,
+    is_jx: bool,
+    idx: c_int,
+    ne: &mut bool,
+    hei: &mut bool,
+    nin: &mut c_int,
+    ridxs: *mut c_int,
+    vars_out: &mut *mut PgList,
+    it_out: *mut CSiftAggPgItem,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let cr = ctx;
     let ispec = unsafe { &*cr.inner_spec };
@@ -462,29 +420,16 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     }
     !(ex.flag0 && (ps.is_null() || !has_item))
 }
-pub(crate) struct SiftF2pgTwoJexprFinishArgs<'a0> {
-    pub(crate) ctx: *const CTwoPreaggCtx,
-    pub(crate) is_jx: bool,
-    pub(crate) idx: c_int,
-    pub(crate) ne: bool,
-    pub(crate) vars: *mut PgList,
-    pub(crate) it: *const CSiftAggPgItem,
-    pub(crate) nin: c_int,
-    pub(crate) pin: *const CSiftAggPgIn,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
-    SiftF2pgTwoJexprFinishArgs {
-        ctx,
-        is_jx,
-        idx,
-        ne,
-        vars,
-        it,
-        nin,
-        pin,
-        err,
-    }: SiftF2pgTwoJexprFinishArgs<'_>,
+    ctx: *const CTwoPreaggCtx,
+    is_jx: bool,
+    idx: c_int,
+    ne: bool,
+    vars: *mut PgList,
+    it: *const CSiftAggPgItem,
+    nin: c_int,
+    pin: *const CSiftAggPgIn,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let cr = unsafe { &*ctx };
     let ispec = unsafe { &*cr.inner_spec };
@@ -587,35 +532,19 @@ pub(crate) unsafe fn sift_f2pg_two_bind_filter_clause(
     cr.sp.filter_int[ju] = if is_str { 0 } else { pi.number0 };
     true
 }
-pub(crate) struct SiftF2pgTwoEvalExprArgs<'a0> {
-    pub(crate) ctx: *mut CTwoPreaggCtx,
-    pub(crate) mode: c_int,
-    pub(crate) i: c_int,
-    pub(crate) arg: *mut c_void,
-    pub(crate) pg: *mut CSiftAggPgExpr,
-    pub(crate) in_p: *const *const CSiftVec,
-    pub(crate) isnull_out: &'a0 mut bool,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) put_vec: *mut CSiftVec,
-    pub(crate) put_n: u32,
-    pub(crate) put_typid: u32,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2pg_two_eval_expr(
-    SiftF2pgTwoEvalExprArgs {
-        ctx,
-        mode,
-        i,
-        arg,
-        pg,
-        in_p,
-        isnull_out,
-        cx,
-        put_vec,
-        put_n,
-        put_typid,
-        err,
-    }: SiftF2pgTwoEvalExprArgs<'_>,
+    ctx: *mut CTwoPreaggCtx,
+    mode: c_int,
+    i: c_int,
+    arg: *mut c_void,
+    pg: *mut CSiftAggPgExpr,
+    in_p: *const *const CSiftVec,
+    isnull_out: &mut bool,
+    cx: *mut HostMemCtx,
+    put_vec: *mut CSiftVec,
+    put_n: u32,
+    put_typid: u32,
+    err: *mut SiftErrBuf,
 ) -> u64 {
     unsafe {
         let old = if !cx.is_null() {
@@ -684,29 +613,16 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
         d
     }
 }
-pub(crate) struct SiftF2pgTwoSlotOpArgs<'a0, 'a1> {
-    pub(crate) ctx: &'a0 CTwoPreaggCtx,
-    pub(crate) op: c_int,
-    pub(crate) att: c_int,
-    pub(crate) val: u64,
-    pub(crate) isnull: bool,
-    pub(crate) ptr_in: *const c_void,
-    pub(crate) len: u32,
-    pub(crate) cx_io: &'a1 mut *mut HostMemCtx,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2pg_two_slot_op(
-    SiftF2pgTwoSlotOpArgs {
-        ctx,
-        op,
-        att,
-        val,
-        isnull,
-        ptr_in,
-        len,
-        cx_io,
-        err,
-    }: SiftF2pgTwoSlotOpArgs<'_, '_>,
+    ctx: &CTwoPreaggCtx,
+    op: c_int,
+    att: c_int,
+    val: u64,
+    isnull: bool,
+    ptr_in: *const c_void,
+    len: u32,
+    cx_io: &mut *mut HostMemCtx,
+    err: *mut SiftErrBuf,
 ) {
     let cr = ctx;
     let slot = cr.sp.probe_slot;

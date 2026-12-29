@@ -486,16 +486,7 @@ unsafe fn rows_in(
                     continue;
                 }
                 let kid = *kids.add(i);
-                if !put_du_pair(PutDuPairArgs {
-                    d,
-                    w,
-                    hs,
-                    i,
-                    val: val_u64,
-                    kid,
-                    ph: du64_pair_hash(kh, kid),
-                    store_h32: false,
-                }) {
+                if !put_du_pair(d, w, hs, i, val_u64, kid, du64_pair_hash(kh, kid), false) {
                     return false;
                 }
             }
@@ -519,43 +510,22 @@ unsafe fn rows_in(
                 continue;
             }
             let (v, kid) = (*b.val.add(i), *kids.add(i));
-            if !put_du_pair(PutDuPairArgs {
-                d,
-                w,
-                hs,
-                i,
-                val: v,
-                kid,
-                ph: du64_pair_hash(v, kid),
-                store_h32: d.direct,
-            }) {
+            if !put_du_pair(d, w, hs, i, v, kid, du64_pair_hash(v, kid), d.direct) {
                 return false;
             }
         }
         true
     }
 }
-struct PutDuPairArgs<'a0, 'a1> {
-    d: &'a0 CSiftParDistinct,
-    w: &'a1 mut DistWorker,
+unsafe fn put_du_pair(
+    d: &CSiftParDistinct,
+    w: &mut DistWorker,
     hs: *const u64,
     i: usize,
     val: u64,
     kid: u32,
     ph: u64,
     store_h32: bool,
-}
-unsafe fn put_du_pair(
-    PutDuPairArgs {
-        d,
-        w,
-        hs,
-        i,
-        val,
-        kid,
-        ph,
-        store_h32,
-    }: PutDuPairArgs<'_, '_>,
 ) -> bool {
     unsafe {
         let rec = CSiftDuPair {

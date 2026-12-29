@@ -65,38 +65,25 @@ unsafe fn row_visible(
     if blk != v.vm_blk {
         v.vm_blk = blk;
         let mut vis = false;
-        crate::try_status!(unsafe { sift_r3_vet_vm_all_visible(v, blk, &mut vis, err) });
+        crate::try_status!(unsafe {
+            crate::common::status(sift_r3_vet_vm_all_visible(v, blk, &mut vis), err)
+        });
         v.vm_visible = vis;
     }
     *vis_out = v.vm_visible;
     SiftStatus::Ok
 }
-struct CollectDirtyArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    v: &'a0 mut CSiftAggVet,
+unsafe fn collect_dirty(
+    v: &mut CSiftAggVet,
     tid: *const u64,
     off: usize,
     words: usize,
-    bs: &'a1 CSiftBatchSel,
+    bs: &CSiftBatchSel,
     vm: bool,
-    dirty: &'a2 mut [VetRow; VEC_LEN],
-    ndirty_out: &'a3 mut usize,
-    vm_used: &'a4 mut bool,
-    err: *mut SiftErrBuf,
-}
-unsafe fn collect_dirty(
-    CollectDirtyArgs {
-        v,
-        tid,
-        off,
-        words,
-        bs,
-        vm,
-        dirty,
-        ndirty_out,
-        vm_used,
-        err,
-    }: CollectDirtyArgs<'_, '_, '_, '_, '_>,
-) -> SiftStatus {
+    dirty: &mut [VetRow; VEC_LEN],
+    ndirty_out: &mut usize,
+    vm_used: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut ndirty = 0usize;
         for w in 0..words {
@@ -108,7 +95,7 @@ unsafe fn collect_dirty(
                 let addr = *tid.add(off + r);
                 let mut skip = false;
                 if vm {
-                    crate::try_status!(row_visible(v, addr, &mut skip, err));
+                    crate::guard::call_host(|__eb| row_visible(v, addr, &mut skip, __eb))?;
                     if skip {
                         *vm_used = true;
                     }
@@ -124,7 +111,7 @@ unsafe fn collect_dirty(
             }
         }
         *ndirty_out = ndirty;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn prefetch_to(
@@ -136,7 +123,9 @@ unsafe fn prefetch_to(
 ) -> Result<usize, SiftStatus> {
     while pf < dirty.len() && nblocks > 0 {
         if pf == 0 || dirty[pf].blk != dirty[pf - 1].blk {
-            let st = unsafe { sift_r3_vet_prefetch_block(heap, dirty[pf].blk, err) };
+            let st = unsafe {
+                crate::common::status(sift_r3_vet_prefetch_block(heap, dirty[pf].blk), err)
+            };
             st.into_result()?;
             nblocks -= 1;
         }
@@ -184,18 +173,20 @@ pub unsafe fn sift_rs_agg_vet_mask(
         let (mut ndirty, mut vm_used, mut fenced) = (0usize, false, false);
         if why != SIFT_VET_NONE {
             let is_mvcc = sift_r3_vet_is_mvcc(v_ref.snap);
-            crate::try_status!(collect_dirty(CollectDirtyArgs {
-                v: v_ref,
-                tid,
-                off: off as usize,
-                words,
-                bs: bs_ref,
-                vm: is_mvcc,
-                dirty: &mut dirty,
-                ndirty_out: &mut ndirty,
-                vm_used: &mut vm_used,
+            crate::try_status!(crate::common::status(
+                collect_dirty(
+                    v_ref,
+                    tid,
+                    off as usize,
+                    words,
+                    bs_ref,
+                    is_mvcc,
+                    &mut dirty,
+                    &mut ndirty,
+                    &mut vm_used
+                ),
                 err
-            }));
+            ));
         }
         if vm_used && let Some(trust_fn) = v_ref.vm_trusted {
             let mut trusted = false;
@@ -207,18 +198,20 @@ pub unsafe fn sift_rs_agg_vet_mask(
             ));
             if !trusted {
                 fenced = true;
-                crate::try_status!(collect_dirty(CollectDirtyArgs {
-                    v: v_ref,
-                    tid,
-                    off: off as usize,
-                    words,
-                    bs: bs_ref,
-                    vm: false,
-                    dirty: &mut dirty,
-                    ndirty_out: &mut ndirty,
-                    vm_used: &mut vm_used,
+                crate::try_status!(crate::common::status(
+                    collect_dirty(
+                        v_ref,
+                        tid,
+                        off as usize,
+                        words,
+                        bs_ref,
+                        false,
+                        &mut dirty,
+                        &mut ndirty,
+                        &mut vm_used
+                    ),
                     err
-                }));
+                ));
             }
         }
         let slice = &mut dirty[..ndirty];
@@ -324,8 +317,10 @@ pub unsafe fn sift_rs_agg_tid_mask(
                             true
                         } else {
                             let (mut found, mut ctid) = (false, 0u64);
-                            let st =
-                                sift_r3_vet_fetch_ctid(v_ref, addr, &mut found, &mut ctid, err);
+                            let st = crate::common::status(
+                                sift_r3_vet_fetch_ctid(v_ref, addr, &mut found, &mut ctid),
+                                err,
+                            );
                             sift_pg_base::try_status!(st);
                             found && ctid >= lo && ctid < hi
                         }

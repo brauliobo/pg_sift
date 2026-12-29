@@ -18,7 +18,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_f2_agg::map_preagg::fold_cover::{
-    MapGroupDistAggsArgs, map_bin_direct_counts, map_bin_mask_sum, map_group_dist_aggs,
+    map_bin_direct_counts, map_bin_mask_sum, map_group_dist_aggs,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::VEC_LEN;
@@ -213,31 +213,17 @@ unsafe fn cell_rows(m: *mut CMapPreagg, pl: &CMapCellPlan, ncells: u32, ci: usiz
         }
     }
 }
-struct PushDistBinArgs<'a0> {
+unsafe fn push_dist_bin(
     m: *mut CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     dict: *const CSiftKeyDict,
-    values: &'a0 [i64],
+    values: &[i64],
     bin: c_int,
     ndist: c_int,
     rows: CellRows,
-    n: u32,
+    mut n: u32,
     err: *mut SiftErrBuf,
-}
-unsafe fn push_dist_bin(
-    PushDistBinArgs {
-        m,
-        cd,
-        grp,
-        dict,
-        values,
-        bin,
-        ndist,
-        rows,
-        mut n,
-        err,
-    }: PushDistBinArgs<'_>,
 ) -> u32 {
     unsafe {
         let mut dr = rows.ldim;
@@ -336,27 +322,15 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
         let seen = opt_slice_mut(mr.dist_seen, naggs);
         seen.fill(false);
         let (mut refs, mut bufs) = (Vec::new(), Vec::new());
-        let push_bin = |grp: *const CSiftPreaggGroupHdr,
-                        dict: *const CSiftKeyDict,
-                        vals: &[i64],
-                        bin: c_int,
-                        nd: c_int,
-                        cm: CellRows,
-                        n: u32|
-         -> u32 {
-            push_dist_bin(PushDistBinArgs {
-                m,
-                cd,
-                grp,
-                dict,
-                values: vals,
-                bin,
-                ndist: nd,
-                rows: cm,
-                n,
-                err,
-            })
-        };
+        let push_bin =
+            |grp: *const CSiftPreaggGroupHdr,
+             dict: *const CSiftKeyDict,
+             vals: &[i64],
+             bin: c_int,
+             nd: c_int,
+             cm: CellRows,
+             n: u32|
+             -> u32 { push_dist_bin(m, cd, grp, dict, vals, bin, nd, cm, n, err) };
         for j in 0..naggs {
             let mode = *mr.pb.dist_mode.add(j);
             if mode == DIST_SRC_NONE || *mr.dist_seen.add(j) {
@@ -376,16 +350,16 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
                 }
             }
             mr.dv.r#type = vtypes[j];
-            let ndist = map_group_dist_aggs(MapGroupDistAggsArgs {
-                start: j,
-                dist_mode: opt_slice(mr.pb.dist_mode, naggs),
-                dist_idx: opt_slice(mr.pb.dist, naggs),
-                dist_str: opt_slice(mr.pb.dist_str, naggs),
-                dist_nn_meas: nn_meas_by_agg,
-                vtypes: &vtypes,
-                seen: opt_slice_mut(mr.dist_seen, naggs),
-                out_aggs: opt_slice_mut(mr.dist_aggs, naggs),
-            });
+            let ndist = map_group_dist_aggs(
+                j,
+                opt_slice(mr.pb.dist_mode, naggs),
+                opt_slice(mr.pb.dist, naggs),
+                opt_slice(mr.pb.dist_str, naggs),
+                nn_meas_by_agg,
+                &vtypes,
+                opt_slice_mut(mr.dist_seen, naggs),
+                opt_slice_mut(mr.dist_aggs, naggs),
+            );
             let mut cap = 0u32;
             if mode == DIST_SRC_LIST {
                 cap = if is_str {
@@ -538,18 +512,18 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
                         } else {
                             ptr::null()
                         };
-                        n = push_dist_bin(PushDistBinArgs {
+                        n = push_dist_bin(
                             m,
                             cd,
                             grp,
                             dict,
-                            values: opt_slice((*m).dvals, nv as usize),
-                            bin: -1,
-                            ndist: sub_ndist as i32,
-                            rows: cm,
+                            opt_slice((*m).dvals, nv as usize),
+                            -1,
+                            sub_ndist as i32,
+                            cm,
                             n,
                             err,
-                        });
+                        );
                         if err_failed(err) {
                             return;
                         }

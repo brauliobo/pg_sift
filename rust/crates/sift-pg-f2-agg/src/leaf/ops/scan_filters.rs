@@ -68,7 +68,7 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
     let mut a9 = leaf::preaggregate::AggSpecNvec::new(
         9,
         ptr::null_mut(),
-        ptr::null_mut::<u8>().cast::<u8>().cast(),
+        ptr::null_mut::<u8>().cast(),
         sr.spec.cast_mut().cast(),
     );
     unsafe { a9.call(err) };
@@ -134,35 +134,6 @@ pub(crate) unsafe fn sift_pg_sf_batch_op(
     };
     status == SiftStatus::Ok && (op != 5 || matched)
 }
-pub(crate) struct SiftPgSfJsonOpArgs<'a0> {
-    pub(crate) fval: f64,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) i_out: *mut i64,
-    pub(crate) f_out: *mut f64,
-    pub(crate) s_out: *mut CSiftStrView,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
-impl<'a0> SiftPgSfJsonOpArgs<'a0> {
-    #[inline(always)]
-    pub(crate) fn new(
-        fval: f64,
-        cx: *mut HostMemCtx,
-        i_out: *mut i64,
-        f_out: *mut f64,
-        s_out: *mut CSiftStrView,
-        err: &'a0 mut SiftErrBuf,
-    ) -> Self {
-        Self {
-            fval,
-            cx,
-            i_out,
-            f_out,
-            s_out,
-            err,
-        }
-    }
-}
-
 pub(crate) unsafe fn sift_pg_sf_json_op(
     op: c_int,
     typid: u32,
@@ -170,14 +141,12 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
     cls: u32,
     pay: *const c_char,
     plen: u32,
-    SiftPgSfJsonOpArgs {
-        fval,
-        cx,
-        i_out,
-        f_out,
-        s_out,
-        err,
-    }: SiftPgSfJsonOpArgs<'_>,
+    fval: f64,
+    cx: *mut HostMemCtx,
+    i_out: *mut i64,
+    f_out: *mut f64,
+    s_out: *mut CSiftStrView,
+    err: &mut SiftErrBuf,
 ) -> c_int {
     let mut a = leaf::preaggregate::ShredHeldInt::default();
     match op {
@@ -365,13 +334,6 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     }
     jb.arg0.cast()
 }
-pub(crate) struct SiftPgMemJbOpArgs {
-    pub(crate) i_out: *mut i64,
-    pub(crate) pay_out: *mut *const c_char,
-    pub(crate) plen_out: *mut u32,
-    pub(crate) expr_out: *mut *mut c_void,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_mem_jb_op(
     op: c_int,
     jb: *mut c_void,
@@ -379,13 +341,11 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
     pay: *const c_char,
     plen: u32,
     cx: *mut HostMemCtx,
-    SiftPgMemJbOpArgs {
-        i_out,
-        pay_out,
-        plen_out,
-        expr_out,
-        err,
-    }: SiftPgMemJbOpArgs,
+    i_out: *mut i64,
+    pay_out: *mut *const c_char,
+    plen_out: *mut u32,
+    expr_out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
 ) -> bool {
     let singleton = |item| {
         let mut list = leaf::primitives::ListMake1::new(1, item, ptr::null_mut());
@@ -510,27 +470,15 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
         }
     }
 }
-pub(crate) struct SiftPgSfltPipeOpArgs<'a0> {
-    pub(crate) op: c_int,
-    pub(crate) p: *mut sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggPipe,
-    pub(crate) a0: *mut c_void,
-    pub(crate) b0: *mut c_void,
-    pub(crate) c0: *const c_void,
-    pub(crate) cb_i: *const c_void,
-    pub(crate) cb_e: *const c_void,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_sflt_pipe_op(
-    SiftPgSfltPipeOpArgs {
-        op,
-        p,
-        a0,
-        b0,
-        c0,
-        cb_i,
-        cb_e,
-        err,
-    }: SiftPgSfltPipeOpArgs<'_>,
+    op: c_int,
+    p: *mut sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggPipe,
+    a0: *mut c_void,
+    b0: *mut c_void,
+    c0: *const c_void,
+    cb_i: *const c_void,
+    cb_e: *const c_void,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     match op {
         0..=2 => {
@@ -582,7 +530,7 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
                         let mut chk = leaf::preaggregate::LeafBLateJexprMut::new(
                             pp.rslot[(att - 1) as usize],
                             true,
-                            ptr::null_mut::<u8>().cast::<u8>().cast(),
+                            ptr::null_mut::<u8>().cast(),
                             cb_i.cast_mut(),
                             ptr::null_mut(),
                             c0.cast_mut(),

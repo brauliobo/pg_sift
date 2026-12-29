@@ -1,6 +1,4 @@
-use super::part::{
-    PreopenPrepRsArgs, preopen_prep_rs, sift_pg_map_force_agg, sift_pg_map_index_has_pred,
-};
+use super::part::{preopen_prep_rs, sift_pg_map_force_agg, sift_pg_map_index_has_pred};
 use super::{
     CPreaggGranCount, SIFT_GVIS_PER_ROW, cube_info, map_match_frac_impl, map_time_frac_impl,
     sift_agg_map_mem_exact_keys, sift_pg_map_cell_count_get, sift_pg_map_gran_wire_len,
@@ -14,15 +12,11 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::map_preagg::contract_emit::{
-    ElemWorkEstArgs, PlanCubeInfo, PreopenEstimateCubePrunedArgs, PreopenMemZoneEvalArgs,
-    SAGG_COUNT_DISTINCT, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
-    budget_dominated_eval, elem_cube_per_cell_masked, elem_live_probe_work, elem_raw_budget,
-    elem_work_est_masked, preopen_estimate_cube_pruned, preopen_mem_zone_eval,
+    PlanCubeInfo, SAGG_COUNT_DISTINCT, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32,
+    SIFT_PDIM_INT64, budget_dominated_eval, elem_cube_per_cell_masked, elem_live_probe_work,
+    elem_raw_budget, elem_work_est_masked, preopen_estimate_cube_pruned, preopen_mem_zone_eval,
 };
-use sift_f2_agg::map_preagg::emit_cost::{
-    MapBudgetDirRejectsArgs, MapBudgetRecRejectsArgs, map_budget_dir_rejects,
-    map_budget_rec_rejects,
-};
+use sift_f2_agg::map_preagg::emit_cost::{map_budget_dir_rejects, map_budget_rec_rejects};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
@@ -121,18 +115,18 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                     }
                     let (mut need_live, mut slot, mut cubes_ptr) = (false, 0u32, ptr::null());
                     let mut ncubes: c_int = 0;
-                    if !preopen_prep_rs(PreopenPrepRsArgs {
+                    if !preopen_prep_rs(
                         m,
                         o,
-                        stored_arg: stored,
+                        stored,
                         ce,
                         rec,
-                        need_live_out: &mut need_live,
-                        slot_out: &mut slot,
-                        cubes_out: &mut cubes_ptr,
-                        ncubes_out: &mut ncubes,
+                        &mut need_live,
+                        &mut slot,
+                        &mut cubes_ptr,
+                        &mut ncubes,
                         err,
-                    }) || err_failed(err)
+                    ) || err_failed(err)
                         || cubes_ptr.is_null()
                         || ncubes <= 0
                     {
@@ -151,7 +145,8 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                     return_on_error!(err, Ok(()));
                     let match_frac = map_match_frac_impl(m, vpb, or, err);
                     return_on_error!(err, Ok(()));
-                    let row_elems = crate::map::contract::map_row_elems_for_cache_rs(m, ce, -1, err);
+                    let row_elems =
+                        crate::map::contract::map_row_elems_for_cache_rs(m, ce, -1, err);
                     return_on_error!(err, Ok(()));
                     let budget = elem_raw_budget(base_rows, match_frac, row_elems);
                     if budget <= 0.0 {
@@ -231,8 +226,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         }
                         if key_eq_leaf >= 0 {
                             let kd = info.find_dim(or.offer_leaf(key_eq_leaf));
-                            if (0..16).contains(&kd)
-                                && cd.dim_kind[kd as usize] == SIFT_PDIM_DICT32
+                            if (0..16).contains(&kd) && cd.dim_kind[kd as usize] == SIFT_PDIM_DICT32
                             {
                                 bmask |= 1u16 << (kd as u32);
                             }
@@ -283,16 +277,16 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                         }
                                         return_on_error!(err, Ok(()));
                                     }
-                                    let mz = preopen_mem_zone_eval(PreopenMemZoneEvalArgs {
-                                        zmin: z.min_bits as i64,
-                                        zmax: z.max_bits as i64,
-                                        znnull: z.nnull,
-                                        mem_min: mr.dim_ctx.mem_min,
-                                        mem_max: mr.dim_ctx.mem_max,
-                                        mem_nkeys: mr.dim_ctx.mem_nkeys,
-                                        exact_vals: exact_opt,
+                                    let mz = preopen_mem_zone_eval(
+                                        z.min_bits as i64,
+                                        z.max_bits as i64,
+                                        z.nnull,
+                                        mr.dim_ctx.mem_min,
+                                        mr.dim_ctx.mem_max,
+                                        mr.dim_ctx.mem_nkeys,
+                                        exact_opt,
                                         in_ov,
-                                    });
+                                    );
                                     if mz.empty_slice {
                                         return Ok(());
                                     }
@@ -359,27 +353,26 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                 }
                             }
                         }
-                        let (est_cells, all_blocks, cube_tf) =
-                            preopen_estimate_cube_pruned(PreopenEstimateCubePrunedArgs {
-                                ncells: gc.ncells,
-                                min_block_cells: u32::from(gc.min_block_cells),
-                                bmask,
-                                zall,
-                                prunable_dim_mask: gc.prunable_dim_mask,
-                                dim0_is_int64: cd.dim_kind[0] == SIFT_PDIM_INT64,
-                                ndims: cd.ndims as usize,
-                                rd,
-                                ld,
-                                in_zone_keys,
-                                hull_frac,
-                                key_frac,
-                                time_frac,
-                                match_frac,
-                                vec_len: VEC_LEN as u32,
-                                d0_zone,
-                                d0_ov,
-                                dim_ov: &dim_ov,
-                            });
+                        let (est_cells, all_blocks, cube_tf) = preopen_estimate_cube_pruned(
+                            gc.ncells,
+                            u32::from(gc.min_block_cells),
+                            bmask,
+                            zall,
+                            gc.prunable_dim_mask,
+                            cd.dim_kind[0] == SIFT_PDIM_INT64,
+                            cd.ndims as usize,
+                            rd,
+                            ld,
+                            in_zone_keys,
+                            hull_frac,
+                            key_frac,
+                            time_frac,
+                            match_frac,
+                            VEC_LEN as u32,
+                            d0_zone,
+                            d0_ov,
+                            &dim_ov,
+                        );
                         let mut proj_mask = bmask;
                         let nel = (*mr.u).nel.max(0) as usize;
                         let el = &(*(*mr.spec).ext).elem;
@@ -411,20 +404,18 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         }
                         let filtered = (bmask & !zall) != 0;
                         let (work, exceeds_raw) = elem_work_est_masked(
-                            ElemWorkEstArgs {
-                                ndims: cd.ndims as usize,
-                                dim_kind: &cd.dim_kind,
-                                base_rows,
-                                match_frac,
-                                row_elems,
-                                kept_cells: est_cells,
-                                matched_cells: if filtered {
-                                    Some(f64::from(gc.ncells) * match_frac)
-                                } else {
-                                    None
-                                },
-                                has_dist,
+                            cd.ndims as usize,
+                            &cd.dim_kind,
+                            base_rows,
+                            match_frac,
+                            row_elems,
+                            est_cells,
+                            if filtered {
+                                Some(f64::from(gc.ncells) * match_frac)
+                            } else {
+                                None
                             },
+                            has_dist,
                             proj_mask,
                         );
                         let mut over = exceeds_raw;
@@ -537,16 +528,16 @@ pub(crate) unsafe fn map_budget_rec_rejects_rs(
                     );
                     return_on_error!(err, Ok(()));
                     let budget = elem_raw_budget(base_rows, mf, row_elems);
-                    rej = map_budget_rec_rejects(MapBudgetRecRejectsArgs {
+                    rej = map_budget_rec_rejects(
                         has_rej,
                         rej_part_nbytes,
                         rej_work,
                         rej_all_blocks,
                         rej_time_frac,
-                        cur_time_frac: cur_tf,
-                        rec_nbytes: rr.part.nbytes,
+                        cur_tf,
+                        rr.part.nbytes,
                         budget,
-                    });
+                    );
                 }
                 Ok(())
             };
@@ -555,27 +546,15 @@ pub(crate) unsafe fn map_budget_rec_rejects_rs(
         finish_out(out, err, rej)
     }
 }
-pub(crate) struct MapBudgetDirRejectsRsArgs<'a0, 'a1> {
-    pub(crate) ce: *const CMapStoredPartCache,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) pp: *const c_void,
-    pub(crate) cube: c_int,
-    pub(crate) slot: u32,
-    pub(crate) rspec: &'a0 CSiftPreaggReadSpec,
-    pub(crate) out: &'a1 mut bool,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn map_budget_dir_rejects_rs(
-    MapBudgetDirRejectsRsArgs {
-        ce,
-        rel,
-        pp,
-        cube,
-        slot,
-        rspec,
-        out,
-        err,
-    }: MapBudgetDirRejectsRsArgs<'_, '_>,
+    ce: *const CMapStoredPartCache,
+    rel: *mut HostRel,
+    pp: *const c_void,
+    cube: c_int,
+    slot: u32,
+    rspec: &CSiftPreaggReadSpec,
+    out: &mut bool,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut rej = false;
@@ -596,16 +575,16 @@ pub(crate) unsafe fn map_budget_dir_rejects_rs(
                     }
                     let wlen = sift_pg_map_gran_wire_len(rel, pp, cube, slot, err);
                     return_on_error!(err, Ok(()));
-                    rej = map_budget_dir_rejects(MapBudgetDirRejectsArgs {
-                        has_rej: cer.has_budget_rej,
-                        rej_wlen: cer.rej_wlen,
-                        rej_work: cer.rej_work,
-                        rej_all_blocks: cer.rej_all_blocks,
-                        rej_bound_mask: cer.rej_bound_mask,
-                        rspec_bound_mask: rs.bound_mask,
-                        rspec_max_stored_work: rs.max_stored_work,
+                    rej = map_budget_dir_rejects(
+                        cer.has_budget_rej,
+                        cer.rej_wlen,
+                        cer.rej_work,
+                        cer.rej_all_blocks,
+                        cer.rej_bound_mask,
+                        rs.bound_mask,
+                        rs.max_stored_work,
                         wlen,
-                    });
+                    );
                 }
                 Ok(())
             };

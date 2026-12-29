@@ -1,13 +1,10 @@
-pub(crate) use crate::leaf::ops::zone_and_topn::SiftPgZonesOrAndRangesArgs;
 pub(crate) use crate::leaf::ops::{
-    SiftPgCardOpArgs, SiftPgMemJbOpArgs, SiftPgScanExecOpArgs, SiftPgScanPrefetchOpenArgs,
-    SiftPgScanSetupOpArgs, SiftPgSfJsonOpArgs, SiftPgSfltPipeOpArgs, SiftPgSrcStoreOpArgs,
-    SiftPgZonesEvalOpArgs, sift_pg_card_op, sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info,
-    sift_pg_mem_jb_op, sift_pg_scan_exec_op, sift_pg_scan_preagg_par_open,
-    sift_pg_scan_prefetch_open, sift_pg_scan_rel_meta, sift_pg_scan_setup_op, sift_pg_sf_batch_op,
-    sift_pg_sf_bind_gates, sift_pg_sf_json_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
-    sift_pg_sflt_pipe_op, sift_pg_src_store_op, sift_pg_topn_op, sift_pg_topn_phase_and_cap,
-    sift_pg_zones_eval_op, sift_pg_zones_or_and_ranges, sift_pg_zones_unpack_clause,
+    sift_pg_card_op, sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info, sift_pg_mem_jb_op,
+    sift_pg_scan_exec_op, sift_pg_scan_preagg_par_open, sift_pg_scan_prefetch_open,
+    sift_pg_scan_rel_meta, sift_pg_scan_setup_op, sift_pg_sf_batch_op, sift_pg_sf_bind_gates,
+    sift_pg_sf_json_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op, sift_pg_sflt_pipe_op,
+    sift_pg_src_store_op, sift_pg_topn_op, sift_pg_topn_phase_and_cap, sift_pg_zones_eval_op,
+    sift_pg_zones_or_and_ranges, sift_pg_zones_unpack_clause,
 };
 use crate::stats::colstat::CRelFileLocator;
 use core::ffi::{c_char, c_int, c_void};
@@ -166,11 +163,9 @@ pub(crate) unsafe fn pg_estate_info(
             core::ptr::addr_of_mut!(qcx).cast(),
             0,
             0,
-            SiftPgSrcStoreOpArgs {
-                sink: core::ptr::null(),
-                sink_arg: core::ptr::addr_of_mut!(snap).cast(),
-                err,
-            },
+            core::ptr::null(),
+            core::ptr::addr_of_mut!(snap).cast(),
+            err,
         );
     }
     (qcx, snap)
@@ -178,15 +173,15 @@ pub(crate) unsafe fn pg_estate_info(
 #[inline]
 pub(crate) unsafe fn pg_exec_simple(op: c_int, a: *mut c_void, err: &mut SiftErrBuf) {
     unsafe {
-        sift_pg_scan_exec_op(SiftPgScanExecOpArgs {
+        sift_pg_scan_exec_op(
             op,
-            a0: a,
-            b0: core::ptr::null_mut(),
-            c0: core::ptr::null_mut(),
-            d0: core::ptr::null_mut(),
-            e0: core::ptr::null_mut(),
-            n: 0,
+            a,
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            0,
             err,
-        });
+        );
     }
 }

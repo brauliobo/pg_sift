@@ -12,20 +12,17 @@ use crate::map::emit::{
 };
 use crate::map::month_day::{
     CMapRangeMonthDaySplit, CMapRangeSubSpan, MAP_RANGE_MD_BOUNDARY, MAP_RANGE_MD_PERIODS,
-    SiftAggMapBuildSubRdimArgs, SiftAggMapNarrowRangePredsArgs, sift_agg_map_build_sub_rdim,
-    sift_agg_map_classify_range_zone, sift_agg_map_month_day_split_ok,
+    sift_agg_map_build_sub_rdim, sift_agg_map_classify_range_zone, sift_agg_map_month_day_split_ok,
     sift_agg_map_narrow_range_preds, sift_agg_map_split_range_dim,
 };
 use crate::map_helpers::{map_date_day_dim, map_ensure_part_exc, map_month_dim};
 use crate::preagg::dist::bind::sift_agg_preagg_elem_cal_ok;
 use crate::preagg::dist::sift_agg_preagg_zone_const_part_ok;
 use crate::preagg::elem::preds::{
-    SiftAggPreaggPredsPassDimsArgs, SiftAggPreaggPredsUnusableInPartArgs,
     sift_agg_preagg_preds_pass_dims, sift_agg_preagg_preds_unusable_in_part,
 };
 use crate::preagg::elem::range::{
-    SiftAggPreaggRangeMatchMonthArgs, sift_agg_preagg_load_range_zone,
-    sift_agg_preagg_range_match_month,
+    sift_agg_preagg_load_range_zone, sift_agg_preagg_range_match_month,
 };
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggMonthDaySplit, sift_agg_preagg_cube_is_day_for_leaf,
@@ -108,26 +105,26 @@ pub(super) unsafe fn bind_payload_cb_rs(
         let pp = &*mr.pb.pp.cast::<CMapPreaggPart>();
         let cd = ptr::addr_of!(pp.cube[mr.pb.cube as usize]);
         let (preds, npred) = ((*mr.u).ps.pred, (*mr.u).ps.npred);
-        if !sift_agg_preagg_preds_pass_dims(SiftAggPreaggPredsPassDimsArgs {
+        if !sift_agg_preagg_preds_pass_dims(
             o,
-            pcx: mr.bcx,
+            mr.bcx,
             preds,
             npred,
-            psets: mr.psets.cast(),
-            pred_dim: mr.pb.eb.pred_dim,
+            mr.psets.cast(),
+            mr.pb.eb.pred_dim,
             cd,
-            pb: ptr::addr_of_mut!(mr.pb.pbind).cast(),
-        }) {
-            if sift_agg_preagg_preds_unusable_in_part(SiftAggPreaggPredsUnusableInPartArgs {
+            ptr::addr_of_mut!(mr.pb.pbind).cast(),
+        ) {
+            if sift_agg_preagg_preds_unusable_in_part(
                 o,
-                pcx: mr.bcx,
+                mr.bcx,
                 preds,
                 npred,
-                psets: mr.psets.cast(),
-                pred_dim: mr.pb.eb.pred_dim,
+                mr.psets.cast(),
+                mr.pb.eb.pred_dim,
                 cd,
-                pb: ptr::addr_of_mut!(mr.pb.pbind).cast(),
-            }) {
+                ptr::addr_of_mut!(mr.pb.pbind).cast(),
+            ) {
                 mark_stored_part_rejected(&mut *(m), stored);
             }
             return false;
@@ -173,22 +170,22 @@ pub(super) unsafe fn bind_payload_cb_rs(
             } else {
                 mr.rpay.as_ptr()
             };
-            if !sift_agg_preagg_range_match_month(SiftAggPreaggRangeMatchMonthArgs {
+            if !sift_agg_preagg_range_match_month(
                 o,
-                pcx: mr.bcx,
-                dim: (*(*mr.u).pipe).dim[mr.range_dim as usize].cast(),
-                range_leaf: mr.range_leaf,
+                mr.bcx,
+                (*(*mr.u).pipe).dim[mr.range_dim as usize].cast(),
+                mr.range_leaf,
                 cd,
-                month_dim: mr.pb.eb.range_month_dim,
-                pb: ptr::addr_of_mut!(mr.pb.pbind).cast(),
-                distinct_pay: mr.has_count_rows,
+                mr.pb.eb.range_month_dim,
+                ptr::addr_of_mut!(mr.pb.pbind).cast(),
+                mr.has_count_rows,
                 rpay,
-                nkeys: (*mr.spec).nkeys,
-                use_month_cells: ptr::null_mut(),
-                match_rows: &mut mr.match_rows,
-                match_cap: &mut mr.match_cap,
-                nmatch: &mut nmatch,
-            }) {
+                (*mr.spec).nkeys,
+                ptr::null_mut(),
+                &mut mr.match_rows,
+                &mut mr.match_cap,
+                &mut nmatch,
+            ) {
                 return false;
             }
         }
@@ -296,14 +293,6 @@ unsafe fn load_range_zone_rs(
         true
     }
 }
-pub(super) struct OpenMonthDayRecsRsArgs<'a3, 'a4, 'a5> {
-    pub(super) day_stored: &'a3 mut *mut c_void,
-    pub(super) day_idx: &'a4 mut c_int,
-    pub(super) day_rec: &'a5 mut *const SiftDerivedRecord,
-    pub(super) miss_reason: *mut *const c_char,
-    pub(super) miss_fixable: *mut bool,
-    pub(super) err: *mut SiftErrBuf,
-}
 pub(super) unsafe fn open_month_day_recs_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -311,14 +300,12 @@ pub(super) unsafe fn open_month_day_recs_rs(
     month_stored: &mut *mut c_void,
     month_idx: &mut c_int,
     month_rec: &mut *const SiftDerivedRecord,
-    OpenMonthDayRecsRsArgs {
-        day_stored,
-        day_idx,
-        day_rec,
-        miss_reason,
-        miss_fixable,
-        err,
-    }: OpenMonthDayRecsRsArgs<'_, '_, '_>,
+    day_stored: &mut *mut c_void,
+    day_idx: &mut c_int,
+    day_rec: &mut *const SiftDerivedRecord,
+    miss_reason: *mut *const c_char,
+    miss_fixable: *mut bool,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut ms: *mut c_void = ptr::null_mut();
@@ -423,14 +410,12 @@ unsafe fn try_combine_range_month_day_rs(
             &mut month_st,
             &mut month_idx,
             &mut month_rec,
-            OpenMonthDayRecsRsArgs {
-                day_stored: &mut day_st,
-                day_idx: &mut day_idx,
-                day_rec: &mut day_rec,
-                miss_reason,
-                miss_fixable,
-                err,
-            },
+            &mut day_st,
+            &mut day_idx,
+            &mut day_rec,
+            miss_reason,
+            miss_fixable,
+            err,
         ) || err_failed(err)
         {
             return false;
@@ -476,16 +461,16 @@ unsafe fn try_combine_range_month_day_rs(
                          lo: &mut [i64],
                          hi: &mut [i64],
                          mx: &mut [i64]| {
-            sift_agg_map_build_sub_rdim(SiftAggMapBuildSubRdimArgs {
-                orig: orig_rdim,
-                spans: spans.as_ptr(),
-                nspans: spans.len() as i32,
-                sub_out: ptr::addr_of_mut!(*sub).cast(),
-                ord_buf: ord.as_mut_ptr(),
-                lo_buf: lo.as_mut_ptr(),
-                hi_buf: hi.as_mut_ptr(),
-                max_buf: mx.as_mut_ptr(),
-            });
+            sift_agg_map_build_sub_rdim(
+                orig_rdim,
+                spans.as_ptr(),
+                spans.len() as i32,
+                ptr::addr_of_mut!(*sub).cast(),
+                ord.as_mut_ptr(),
+                lo.as_mut_ptr(),
+                hi.as_mut_ptr(),
+                mx.as_mut_ptr(),
+            );
         };
         build_sub(
             &int_spans[..nint],
@@ -513,19 +498,19 @@ unsafe fn try_combine_range_month_day_rs(
         let mut tmp_lo: SiftColValue = FromZeros::new_zeroed();
         let mut tmp_hi: SiftColValue = FromZeros::new_zeroed();
         let mut orig_preds = ptr::null_mut();
-        let rewrote = sift_agg_map_narrow_range_preds(SiftAggMapNarrowRangePredsArgs {
-            cx: mr.gcx.cast(),
+        let rewrote = sift_agg_map_narrow_range_preds(
+            mr.gcx.cast(),
             o,
             preds,
             npred,
-            range_leaf: mr.range_leaf,
-            hull_lo: sub_month.hull_min,
-            hull_hi: sub_month.hull_max,
-            tmp_lo: &mut tmp_lo,
-            tmp_hi: &mut tmp_hi,
-            sub_o: &mut sub_o,
-            orig_preds_out: &mut orig_preds,
-        });
+            mr.range_leaf,
+            sub_month.hull_min,
+            sub_month.hull_max,
+            &mut tmp_lo,
+            &mut tmp_hi,
+            &mut sub_o,
+            &mut orig_preds,
+        );
         (*(*mr.u).pipe).dim[mr.range_dim as usize] = ptr::addr_of!(sub_month).cast();
         mr.preds_checked = false;
         let mut ok = bind_payload_cb_rs(
@@ -617,29 +602,16 @@ unsafe fn try_combine_range_month_day_rs(
         true
     }
 }
-pub(super) struct DateClassifyRsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(super) m: *mut CMapPreagg,
-    pub(super) o: *const CSiftF2GranOffer,
-    pub(super) span_leaf_out: &'a0 mut c_int,
-    pub(super) skip_month_out: &'a1 mut bool,
-    pub(super) prefer_month_out: &'a2 mut bool,
-    pub(super) combined_out: &'a3 mut bool,
-    pub(super) miss_reason: *mut *const c_char,
-    pub(super) miss_fixable: *mut bool,
-    pub(super) err: *mut SiftErrBuf,
-}
 pub(super) unsafe fn date_classify_rs(
-    DateClassifyRsArgs {
-        m,
-        o,
-        span_leaf_out,
-        skip_month_out,
-        prefer_month_out,
-        combined_out,
-        miss_reason,
-        miss_fixable,
-        err,
-    }: DateClassifyRsArgs<'_, '_, '_, '_>,
+    m: *mut CMapPreagg,
+    o: *const CSiftF2GranOffer,
+    span_leaf_out: &mut c_int,
+    skip_month_out: &mut bool,
+    prefer_month_out: &mut bool,
+    combined_out: &mut bool,
+    miss_reason: *mut *const c_char,
+    miss_fixable: *mut bool,
+    err: *mut SiftErrBuf,
 ) {
     unsafe {
         let mr = &mut *m;
@@ -687,17 +659,17 @@ pub(super) unsafe fn date_classify_rs(
                 &mut try_combine,
             );
         } else {
-            super::classify_date_span_rs(super::ClassifyDateSpanRsArgs {
-                unaligned_date_span: unaligned,
+            super::classify_date_span_rs(
+                unaligned,
                 o,
-                npred_u: (*mr.u).ps.npred,
+                (*mr.u).ps.npred,
                 span_lo,
                 span_hi,
-                split: &span_split,
-                skip_month_out: &mut skip_month,
-                prefer_month_out: &mut prefer_month,
-                try_combine_out: &mut try_combine,
-            });
+                &span_split,
+                &mut skip_month,
+                &mut prefer_month,
+                &mut try_combine,
+            );
         }
         *span_leaf_out = span_leaf;
         *skip_month_out = skip_month;
@@ -715,17 +687,17 @@ pub(super) unsafe fn date_classify_rs(
                     err,
                 );
             } else if sift_agg_map_month_day_split_ok(&span_split) {
-                *combined_out = super::try_combine_month_day_rs(super::TryCombineMonthDayRsArgs {
+                *combined_out = super::try_combine_month_day_rs(
                     m,
                     o,
-                    lo_idx: span_lo,
-                    hi_idx: span_hi,
-                    date_leaf: span_leaf,
-                    split: &span_split,
+                    span_lo,
+                    span_hi,
+                    span_leaf,
+                    &span_split,
                     miss_reason,
                     miss_fixable,
                     err,
-                });
+                );
             }
         }
     }

@@ -14,9 +14,9 @@ use sift_agg_exec::unnest::dead::jexpr_injective_col_ok;
 use sift_agg_exec::unnest::dead::numeric_f8_needs_tiebreak;
 use sift_agg_exec::unnest::dead::numeric_f8_tiebreak;
 use sift_agg_exec::unnest::dead::test_dim_direct_key_status;
+use sift_agg_exec::unnest::dead::test_dim_outer_header_ok;
+use sift_agg_exec::unnest::dead::test_dim_outer_key_ok;
 use sift_agg_exec::unnest::dead::{BindDeadLookupAttnumsArgs, bind_dead_lookup_attnums};
-use sift_agg_exec::unnest::dead::{TestDimOuterHeaderOkArgs, test_dim_outer_header_ok};
-use sift_agg_exec::unnest::dead::{TestDimOuterKeyOkArgs, test_dim_outer_key_ok};
 use sift_agg_exec::unnest::exists::ELEM_FN_EACH;
 use sift_agg_exec::unnest::exists::ELEM_FN_ELEMS_TEXT;
 use sift_agg_exec::unnest::exists::ELEM_FN_MEMBERS;
@@ -24,17 +24,17 @@ use sift_agg_exec::unnest::exists::ELEM_FN_RECORDSET;
 use sift_agg_exec::unnest::exists::VREAD_CAST;
 use sift_agg_exec::unnest::exists::cmp_op_from_strategies;
 use sift_agg_exec::unnest::exists::elem_null_cast_raises;
+use sift_agg_exec::unnest::exists::exists_subplan_flags_ok;
 use sift_agg_exec::unnest::exists::find_subplan_param;
 use sift_agg_exec::unnest::exists::find_test_info_idx;
 use sift_agg_exec::unnest::exists::members_cast_type_ok;
 use sift_agg_exec::unnest::exists::normalize_exists_fn;
 use sift_agg_exec::unnest::exists::outer_cmp_types_ok;
+use sift_agg_exec::unnest::exists::resolve_array_length_leaf;
+use sift_agg_exec::unnest::exists::reuse_fixed_stream_check;
 use sift_agg_exec::unnest::exists::select_elems_leaf_type;
 use sift_agg_exec::unnest::exists::test_need_code;
 use sift_agg_exec::unnest::exists::unnest_exists_cost;
-use sift_agg_exec::unnest::exists::{ExistsSubplanFlagsOkArgs, exists_subplan_flags_ok};
-use sift_agg_exec::unnest::exists::{ResolveArrayLengthLeafArgs, resolve_array_length_leaf};
-use sift_agg_exec::unnest::exists::{ReuseFixedStreamCheckArgs, reuse_fixed_stream_check};
 use sift_agg_exec::unnest::path::ELEM_KIND_ABSENT;
 use sift_agg_exec::unnest::path::ELEM_KIND_JNULL;
 use sift_agg_exec::unnest::path::ELEM_KIND_VALUE;
@@ -181,34 +181,12 @@ fn unnest_path_cnf_and_recheck() {
 
 #[test]
 fn unnest_exists_and_members_helpers() {
-    assert!(exists_subplan_flags_ok(ExistsSubplanFlagsOkArgs {
-        has_sub_rel: true,
-        has_aggs: false,
-        has_window_funcs: false,
-        has_target_srfs: false,
-        has_group_clause: false,
-        has_having_qual: false,
-        has_limit_count: false,
-        has_limit_offset: false,
-        has_distinct_clause: false,
-        has_row_marks: false,
-        has_set_ops: false,
-        has_cte_list: false
-    }));
-    assert!(!exists_subplan_flags_ok(ExistsSubplanFlagsOkArgs {
-        has_sub_rel: true,
-        has_aggs: true,
-        has_window_funcs: false,
-        has_target_srfs: false,
-        has_group_clause: false,
-        has_having_qual: false,
-        has_limit_count: false,
-        has_limit_offset: false,
-        has_distinct_clause: false,
-        has_row_marks: false,
-        has_set_ops: false,
-        has_cte_list: false
-    }));
+    assert!(exists_subplan_flags_ok(
+        true, false, false, false, false, false, false, false, false, false, false, false
+    ));
+    assert!(!exists_subplan_flags_ok(
+        true, true, false, false, false, false, false, false, false, false, false, false
+    ));
     assert_eq!(cmp_op_from_strategies(&[1], &[]), Some(SCMP_LT));
     assert_eq!(cmp_op_from_strategies(&[5], &[]), Some(SCMP_GT));
     assert_eq!(cmp_op_from_strategies(&[], &[3]), Some(SCMP_NE));
@@ -221,30 +199,30 @@ fn unnest_exists_and_members_helpers() {
     assert_eq!(find_subplan_param(&[10, 20, 30], 99), None);
 
     let mut map = [-1i32; 4];
-    assert!(reuse_fixed_stream_check(ReuseFixedStreamCheckArgs {
-        nfixed: 1,
-        own_fn: ELEM_FN_RECORDSET,
-        fn_kind: ELEM_FN_RECORDSET,
-        same_array: true,
-        own_names: &[b"id", b"label", b"raw"],
-        own_types: &[INT4OID, TEXTOID, JSONBOID],
-        one_names: &[b"id"],
-        one_types: &[INT4OID],
-        map_out: &mut map
-    }));
+    assert!(reuse_fixed_stream_check(
+        1,
+        ELEM_FN_RECORDSET,
+        ELEM_FN_RECORDSET,
+        true,
+        &[b"id", b"label", b"raw"],
+        &[INT4OID, TEXTOID, JSONBOID],
+        &[b"id"],
+        &[INT4OID],
+        &mut map
+    ));
     assert_eq!(map[0], 0);
     // Missing non-text/non-jsonb column in `own` must fail
-    assert!(!reuse_fixed_stream_check(ReuseFixedStreamCheckArgs {
-        nfixed: 1,
-        own_fn: ELEM_FN_RECORDSET,
-        fn_kind: ELEM_FN_RECORDSET,
-        same_array: true,
-        own_names: &[b"id", b"score"],
-        own_types: &[INT4OID, INT8OID],
-        one_names: &[b"id"],
-        one_types: &[INT4OID],
-        map_out: &mut map
-    }));
+    assert!(!reuse_fixed_stream_check(
+        1,
+        ELEM_FN_RECORDSET,
+        ELEM_FN_RECORDSET,
+        true,
+        &[b"id", b"score"],
+        &[INT4OID, INT8OID],
+        &[b"id"],
+        &[INT4OID],
+        &mut map
+    ));
 
     assert_eq!(normalize_exists_fn(ELEM_FN_MEMBERS), ELEM_FN_MEMBERS);
     assert_eq!(normalize_exists_fn(0), ELEM_FN_RECORDSET);
@@ -264,16 +242,7 @@ fn unnest_exists_and_members_helpers() {
     );
     assert_eq!(select_elems_leaf_type(5, false, false, true, true), INT4OID);
     assert_eq!(
-        resolve_array_length_leaf(ResolveArrayLengthLeafArgs {
-            is_table: false,
-            varattno: 3,
-            elem_attno: 2,
-            elem_group_leaf: 7,
-            lane: 2,
-            index_keys: &[1, 3],
-            first_leaves: &[10, 20],
-            is_arrlen_head: &[false, true]
-        }),
+        resolve_array_length_leaf(false, 3, 2, 7, 2, &[1, 3], &[10, 20], &[false, true]),
         22
     );
     assert!(members_cast_type_ok(FLOAT8OID));
@@ -386,27 +355,19 @@ fn unnest_dead_recordset_and_test_dim() {
     assert!(numeric_f8_tiebreak(42.0, 1) > 42.0);
     assert!(numeric_f8_tiebreak(42.0, -1) < 42.0);
 
-    assert!(test_dim_outer_header_ok(TestDimOuterHeaderOkArgs {
-        md: 0,
-        nmain: 2,
-        dim_rels_len: 2,
-        mode: SAGG_J_INNER_EQUI,
-        first_row: false,
-        probed: false,
-        has_on: false,
-        nkeys: 1
-    }));
-    assert!(test_dim_outer_key_ok(TestDimOuterKeyOkArgs {
-        kx: 0,
-        kres: 0,
-        fsrc: 0,
-        fatt: 1,
-        fatt_is_json: false,
-        ftype: INT4OID,
-        has_relid: true,
-        kvarno: 0,
-        kvarno_in_drel: false
-    }));
+    assert!(test_dim_outer_header_ok(
+        0,
+        2,
+        2,
+        SAGG_J_INNER_EQUI,
+        false,
+        false,
+        false,
+        1
+    ));
+    assert!(test_dim_outer_key_ok(
+        0, 0, 0, 1, false, INT4OID, true, 0, false
+    ));
     assert_eq!(test_dim_direct_key_status(2, 0, false, 0, 0, 1, 2), 1);
     assert_eq!(test_dim_direct_key_status(1, 0, false, 0, 1, 1, 2), 1);
     assert_eq!(test_dim_direct_key_status(1, 0, false, 0, 0, 1, 2), 2);

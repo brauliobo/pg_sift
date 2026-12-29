@@ -86,23 +86,9 @@ pub(crate) unsafe fn sift_r3_pg_count_index_scan(rel: *mut HostRel) {
 pub fn sift_r3_pg_mem_work_half() -> usize {
     (cbs_ext().budget as usize) / 2
 }
-#[repr(C)]
-struct PgListPrefix {
-    _tag: i32,
-    length: c_int,
-    _max_length: c_int,
-    elements: *mut usize,
-}
-pub unsafe fn sift_r3_pg_list_len(list: *const sift_abi::PgList) -> c_int {
-    if list.is_null() {
-        0
-    } else {
-        unsafe { (*list.cast::<PgListPrefix>()).length }
-    }
-}
-pub unsafe fn sift_r3_pg_list_nth(list: *const sift_abi::PgList, i: c_int) -> *mut c_void {
-    unsafe { (*(*list.cast::<PgListPrefix>()).elements.add(i as usize) as *mut u8).cast() }
-}
+pub use sift_pg_f2_storage::storage::leaf::{
+    pg_list_len as sift_r3_pg_list_len, pg_list_nth as sift_r3_pg_list_nth,
+};
 pub unsafe fn sift_r3_pg_list_append_in(
     cx: *mut HostMemCtx,
     list: *mut sift_abi::PgList,
@@ -410,28 +396,15 @@ pub unsafe fn sift_f2as_pg_cdi_remap_tids(
     let _ =
         unsafe { scan::sift_pg_f2scan_cdi_remap_tids((gm.cast_mut()).cast(), tids.cast(), n, err) };
 }
-#[derive(Debug)]
-pub struct SiftF2asPgCdiPatchGranuleArgs<'a0> {
-    pub gm: *const CSiftColDeltaGranMap,
-    pub ncols: c_int,
-    pub parent: *const i16,
-    pub views: *mut CColView,
-    pub tid: *mut u64,
-    pub n: c_int,
-    pub cx: *mut HostMemCtx,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn sift_f2as_pg_cdi_patch_granule(
-    SiftF2asPgCdiPatchGranuleArgs {
-        gm,
-        ncols,
-        parent,
-        views,
-        tid,
-        n,
-        cx,
-        err,
-    }: SiftF2asPgCdiPatchGranuleArgs<'_>,
+    gm: *const CSiftColDeltaGranMap,
+    ncols: c_int,
+    parent: *const i16,
+    views: *mut CColView,
+    tid: *mut u64,
+    n: c_int,
+    cx: *mut HostMemCtx,
+    err: &mut SiftErrBuf,
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_cdi_patch_granule(
@@ -518,28 +491,15 @@ pub unsafe fn sift_f2as_pg_gran_read(
     };
     if st == SiftStatus::Ok { count } else { 0 }
 }
-#[derive(Debug)]
-pub struct SiftF2asPgGranStrCodesArgs {
-    pub gv: *const c_void,
-    pub leaf: c_int,
-    pub runs: *const [u32; 2],
-    pub nruns: c_int,
-    pub codes: *mut u32,
-    pub valid_or_null: *mut c_void,
-    pub dict: *mut CSiftGranuleDict,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_f2as_pg_gran_str_codes(
-    SiftF2asPgGranStrCodesArgs {
-        gv,
-        leaf,
-        runs,
-        nruns,
-        codes,
-        valid_or_null,
-        dict,
-        err,
-    }: SiftF2asPgGranStrCodesArgs,
+    gv: *const c_void,
+    leaf: c_int,
+    runs: *const [u32; 2],
+    nruns: c_int,
+    codes: *mut u32,
+    valid_or_null: *mut c_void,
+    dict: *mut CSiftGranuleDict,
+    err: *mut SiftErrBuf,
 ) -> bool {
     let mut r_flag0: bool = Default::default();
     unsafe {
@@ -700,32 +660,17 @@ pub unsafe fn sift_f2as_pg_array_layout_valid(
             && r_flag0
     }
 }
-#[derive(Debug)]
-pub struct SiftF2asPgL0SlabReadArgs {
-    pub rel: *mut HostRel,
-    pub pid: u64,
-    pub e: *const CSiftPartitionEntry,
-    pub l0_head: u32,
-    pub rb_io: *mut *mut CSiftRowBuf,
-    pub spec: *const CSiftPartSpec,
-    pub snap: *mut sift_abi::HostSnap,
-    pub want: *const bool,
-    pub sort_rb: bool,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_f2as_pg_l0_slab_read(
-    SiftF2asPgL0SlabReadArgs {
-        rel,
-        pid,
-        e,
-        mut l0_head,
-        rb_io,
-        spec,
-        snap,
-        want,
-        sort_rb,
-        err,
-    }: SiftF2asPgL0SlabReadArgs,
+    rel: *mut HostRel,
+    pid: u64,
+    e: *const CSiftPartitionEntry,
+    mut l0_head: u32,
+    rb_io: *mut *mut CSiftRowBuf,
+    spec: *const CSiftPartSpec,
+    snap: *mut sift_abi::HostSnap,
+    want: *const bool,
+    sort_rb: bool,
+    err: *mut SiftErrBuf,
 ) -> bool {
     if unsafe { (*rb_io).is_null() } {
         let mut r_ptr1 = core::ptr::null_mut();
@@ -783,28 +728,15 @@ pub unsafe fn sift_f2as_pg_l0_slab_read(
     }
     ok
 }
-#[derive(Debug)]
-pub struct SiftF2asPgPrefetchColsArgs {
-    pub rel: *mut HostRel,
-    pub part: *const CSiftPart,
-    pub dir: *const CGranuleDesc,
-    pub spans: *const [u32; 2],
-    pub ns: c_int,
-    pub want: *const bool,
-    pub want_tids: bool,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_f2as_pg_prefetch_cols(
-    SiftF2asPgPrefetchColsArgs {
-        rel,
-        part,
-        dir,
-        spans,
-        ns,
-        want,
-        want_tids,
-        err,
-    }: SiftF2asPgPrefetchColsArgs,
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    dir: *const CGranuleDesc,
+    spans: *const [u32; 2],
+    ns: c_int,
+    want: *const bool,
+    want_tids: bool,
+    err: *mut SiftErrBuf,
 ) -> u64 {
     let mut r_value0: u64 = Default::default();
     if unsafe {

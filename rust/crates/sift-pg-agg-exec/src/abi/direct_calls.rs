@@ -10,9 +10,7 @@ pub unsafe fn group_reset_state(g: *mut CSiftAggGroup, mode: u32) -> Result<(), 
     unsafe { crate::spill::group::native_group_reset_state(g, mode as i32) }
 }
 pub(crate) use crate::group::dist::group_dist_dict_drain;
-pub(crate) use crate::group::dist_fused::{
-    GroupDistFusedMergeBatchArgs, group_dist_fused_merge_batch,
-};
+pub(crate) use crate::group::dist_fused::group_dist_fused_merge_batch;
 pub(crate) use crate::group::dist_ops::{
     group_dist_add, group_dist_add_dkey, group_dist_count, group_dist_gflat_flush,
 };

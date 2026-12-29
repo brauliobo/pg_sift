@@ -263,34 +263,19 @@ pub const fn win_decode_frame_bits(fbits: i32) -> (bool, u32, u32, u32, u32) {
     )
 }
 
-#[derive(Debug)]
-pub struct WinFinishTotalCostArgs {
-    pub base_total: f64,
-    pub out_rows: f64,
-    pub rel_rows: f64,
-    pub n_funcs: i32,
-    pub n_quals: i32,
-    pub part_mode: i32,
-    pub n_ord: i32,
-    pub whole_cost: f64,
-    pub cpu_tuple_cost: f64,
-    pub cpu_operator_cost: f64,
-}
 /// Computes `window_finish` total cost (`src/agg/win/window.c`).
 #[inline]
 pub fn win_finish_total_cost(
-    WinFinishTotalCostArgs {
-        base_total,
-        out_rows,
-        rel_rows,
-        n_funcs,
-        n_quals,
-        part_mode,
-        n_ord,
-        whole_cost,
-        cpu_tuple_cost,
-        cpu_operator_cost,
-    }: WinFinishTotalCostArgs,
+    base_total: f64,
+    out_rows: f64,
+    rel_rows: f64,
+    n_funcs: i32,
+    n_quals: i32,
+    part_mode: i32,
+    n_ord: i32,
+    whole_cost: f64,
+    cpu_tuple_cost: f64,
+    cpu_operator_cost: f64,
 ) -> f64 {
     let mut total = base_total
         + cpu_tuple_cost * out_rows

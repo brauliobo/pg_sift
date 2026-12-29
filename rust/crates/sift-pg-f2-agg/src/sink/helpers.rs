@@ -12,7 +12,7 @@ use sift_pg_f2_storage::manifest::col_delta_overlay::{
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartitionEntry, CSiftRowBuf};
 pub(crate) unsafe fn pull_poison_group_patches(p: *mut c_void) {
     unsafe {
-        let gm = { pull_field::<*const CSiftColDeltaGranMap>(p, OFF_GM) };
+        let gm = pull_field::<*const CSiftColDeltaGranMap>(p, OFF_GM);
         if gm.is_null() {
             return;
         }
@@ -129,12 +129,12 @@ pub(crate) unsafe fn child_can_dict(p: *const c_void, leaf: c_int) -> bool {
 }
 pub(crate) unsafe fn advance_part_check(p: *const c_void) -> Option<u64> {
     unsafe {
-        let e = { pull_field::<*const CSiftPartitionEntry>(p, OFF_E) };
+        let e = pull_field::<*const CSiftPartitionEntry>(p, OFF_E);
         if e.is_null() {
             return None;
         }
         let pi = pull_field::<c_int>(p, OFF_PI);
-        let list = { &*pull_field::<*const CSiftPlanPartList>(p, OFF_LIST) };
+        let list = &*pull_field::<*const CSiftPlanPartList>(p, OFF_LIST);
         if pi < list.nparts {
             Some((*list.parts.add(pi as usize)).part_gen)
         } else {
@@ -145,7 +145,7 @@ pub(crate) unsafe fn advance_part_check(p: *const c_void) -> Option<u64> {
 pub(crate) unsafe fn advance_entry_check(p: *const c_void) -> bool {
     unsafe {
         let ent = pull_field::<c_int>(p, OFF_ENT);
-        let plan = { pull_field::<*const c_void>(p, OFF_PLAN) };
+        let plan = pull_field::<*const c_void>(p, OFF_PLAN);
         let nparts = (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).npartitions;
         ent < nparts
     }

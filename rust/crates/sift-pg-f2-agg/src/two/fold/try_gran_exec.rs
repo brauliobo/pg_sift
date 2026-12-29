@@ -1,20 +1,13 @@
-use super::par::{
-    TwoPreaggBatchAddArgs, two_preagg_batch_add, two_preagg_batch_is_sync,
-    two_preagg_batch_sel_scratch,
-};
+use super::par::{two_preagg_batch_add, two_preagg_batch_is_sync, two_preagg_batch_sel_scratch};
 use crate::common::{err_failed, finish_out, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::dist::{
-    SiftAggPreaggDist3CellsOkArgs, SiftAggPreaggElemPostVisOkArgs,
-    SiftAggPreaggElemVerifyCellsArgs, sift_agg_preagg_dist3_cells_ok, sift_agg_preagg_elem_cal_ok,
-    sift_agg_preagg_elem_post_vis_ok, sift_agg_preagg_elem_verify_cells,
+    sift_agg_preagg_dist3_cells_ok, sift_agg_preagg_elem_cal_ok, sift_agg_preagg_elem_post_vis_ok,
+    sift_agg_preagg_elem_verify_cells,
 };
-use crate::preagg::elem::{
-    SiftAggPreaggPredsPassOrPartialArgs, sift_agg_preagg_preds_pass_or_partial,
-};
+use crate::preagg::elem::sift_agg_preagg_preds_pass_or_partial;
 use crate::preagg::elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, CSiftPreaggMonthPlan, SiftAggPreaggPartialMonthsArgs,
-    sift_agg_preagg_partial_months,
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, CSiftPreaggMonthPlan, sift_agg_preagg_partial_months,
 };
 use crate::two::core::abi::{
     CTwoPreaggCtx, TWO_DERIVED_BATCH_CD, TWO_GDESC_HAS_PREAGG, TWO_MAX_AGGS, TWO_PAG_WIRE_SOA,
@@ -22,21 +15,20 @@ use crate::two::core::abi::{
     dead_baked, gran_nulls_all_have, gran_nulls_none_have_mask, reads_for_aggs, stored_slot,
 };
 use crate::two::core::comp::{
-    TwoPreaggVerifyExtGranArgs, two_preagg_entity_gran_ok, two_preagg_pair_gran_ok,
-    two_preagg_pair_note_gran, two_preagg_verify_ext_gran, two_preagg_verify_month_unit,
+    two_preagg_entity_gran_ok, two_preagg_pair_gran_ok, two_preagg_pair_note_gran,
+    two_preagg_verify_ext_gran, two_preagg_verify_month_unit,
 };
 use crate::two::core::pg::{
-    SiftF2pgTwoGranReadArgs, sift_agg_preagg_rows_known, sift_f2agg_mcxt_create,
-    sift_f2pg_two_gran_nulls_read, sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc,
-    sift_f2pg_two_mcxt_switch, sift_f2pg_two_note_elem_hit, sift_f2pg_two_rel_has_emb_preagg,
+    sift_agg_preagg_rows_known, sift_f2agg_mcxt_create, sift_f2pg_two_gran_nulls_read,
+    sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_switch,
+    sift_f2pg_two_note_elem_hit, sift_f2pg_two_rel_has_emb_preagg,
 };
 use crate::two::core::spine::two_preagg_verify_jexpr_gran;
 use crate::two::fill::derived::{
     sift_derived_list_gran_ok, two_preagg_bind_or_try_granule, two_preagg_read_rel,
 };
 use crate::two::shared::cache::{
-    TwoPreaggSharedReadGranArgs, TwoPreaggSharedSelGetArgs, two_preagg_has_viable_stored,
-    two_preagg_shared_read_gran, two_preagg_shared_sel_get,
+    two_preagg_has_viable_stored, two_preagg_shared_read_gran, two_preagg_shared_sel_get,
 };
 use crate::two::star_read::{CSiftPreaggReadSpec, two_preagg_star_read_spec};
 use core::ffi::c_int;
@@ -70,26 +62,26 @@ unsafe fn prep_partial_months(
         ) {
             return false;
         }
-        if !sift_agg_preagg_partial_months(SiftAggPreaggPartialMonthsArgs {
+        if !sift_agg_preagg_partial_months(
             o,
-            pcx: ctx.pcx,
+            ctx.pcx,
             cd,
-            preds: (*ctx.u).ps.pred,
-            npred: (*ctx.u).ps.npred,
-            pred_dim: ctx.pb.eb.pred_dim,
+            (*ctx.u).ps.pred,
+            (*ctx.u).ps.npred,
+            ctx.pb.eb.pred_dim,
             rdim,
-            range_leaf: ctx.range_leaf,
-            distinct_pay: true,
-            rpay: ctx.rpay.as_ptr(),
-            nkeys: (*ctx.outer_spec).nkeys,
-            pb: (&raw mut ctx.pb.pbind).cast(),
-            eb: (&raw const ctx.pb.eb).cast(),
+            ctx.range_leaf,
+            true,
+            ctx.rpay.as_ptr(),
+            (*ctx.outer_spec).nkeys,
+            (&raw mut ctx.pb.pbind).cast(),
+            (&raw const ctx.pb.eb).cast(),
             month_dim,
             date_leaf,
-            match_rows: &mut ctx.match_rows,
-            match_cap: &mut ctx.match_cap,
-            out: &mut ctx.mplan,
-        }) {
+            &mut ctx.match_rows,
+            &mut ctx.match_cap,
+            &mut ctx.mplan,
+        ) {
             ctx.gran_no_months = true;
             return false;
         }
@@ -127,13 +119,11 @@ unsafe fn two_preagg_try_cube(
             (*ctx.u).ps.npred,
             ctx.psets.cast(),
             ctx.pb.eb.pred_dim,
-            SiftAggPreaggPredsPassOrPartialArgs {
-                cd,
-                pb: &mut ctx.pb.pbind,
-                allow_partial,
-                month_dim_out: &mut pm_dim,
-                date_leaf_out: &mut pm_leaf,
-            },
+            cd,
+            &mut ctx.pb.pbind,
+            allow_partial,
+            &mut pm_dim,
+            &mut pm_leaf,
         );
         if ppass == TWO_PPASS_NONE {
             return false;
@@ -163,27 +153,27 @@ unsafe fn two_preagg_try_cube(
         let mut pruned = false;
         let mut nmatch = 1u32;
         if ppass == TWO_PPASS_FULL {
-            if !sift_agg_preagg_elem_post_vis_ok(SiftAggPreaggElemPostVisOkArgs {
+            if !sift_agg_preagg_elem_post_vis_ok(
                 o,
-                pcx: ctx.pcx,
+                ctx.pcx,
                 cd,
-                rdim: rdim.cast(),
-                range_leaf: ctx.range_leaf,
-                month_leaf: ctx.month_leaf,
-                distinct_pay: true,
-                rpay: ctx.rpay.as_ptr(),
-                nkeys: (*ctx.outer_spec).nkeys,
-                pbind: &mut ctx.pb.pbind,
-                eb: &mut ctx.pb.eb,
-                use_vq_cells: &mut ctx.use_vq_cells,
-                use_month_cells: &mut ctx.use_month_cells,
-                has_const_month: &mut ctx.has_const_month,
-                const_month: &mut ctx.const_month,
-                pruned: &mut pruned,
-                match_rows: &mut ctx.match_rows,
-                match_cap: &mut ctx.match_cap,
-                nmatch: &mut nmatch,
-            }) {
+                rdim.cast(),
+                ctx.range_leaf,
+                ctx.month_leaf,
+                true,
+                ctx.rpay.as_ptr(),
+                (*ctx.outer_spec).nkeys,
+                &mut ctx.pb.pbind,
+                &mut ctx.pb.eb,
+                &mut ctx.use_vq_cells,
+                &mut ctx.use_month_cells,
+                &mut ctx.has_const_month,
+                &mut ctx.const_month,
+                &mut pruned,
+                &mut ctx.match_rows,
+                &mut ctx.match_cap,
+                &mut nmatch,
+            ) {
                 if !allow_partial || ctx.range_dim < 0 || ctx.pb.eb.range_month_dim < 0 {
                     return false;
                 }
@@ -302,41 +292,41 @@ unsafe fn two_preagg_try_cube(
         let mut done = false;
         let mut queued = false;
         if !ctx.shared.is_null() {
-            two_preagg_shared_read_gran(TwoPreaggSharedReadGranArgs {
-                shared_p: ctx.shared.cast(),
-                rel: read_rel.cast(),
-                part_gen: read_gen,
-                pp: ctx.pb.pp,
-                cube: ctx.pb.cube,
-                slot: read_slot,
-                spec: star,
+            two_preagg_shared_read_gran(
+                ctx.shared.cast(),
+                read_rel.cast(),
+                read_gen,
+                ctx.pb.pp,
+                ctx.pb.cube,
+                read_slot,
+                star,
                 spec_key,
-                out: &mut gran,
-                err: &mut *err,
-            });
+                &mut gran,
+                &mut *err,
+            );
         } else if !star.is_null() {
-            sift_f2pg_two_gran_read(SiftF2pgTwoGranReadArgs {
-                r: read_rel,
-                pp: ctx.pb.pp,
-                c: ctx.pb.cube,
-                s: read_slot,
-                b: true,
-                sp: star,
-                o: &mut gran,
-                err: &mut *err,
-            });
+            sift_f2pg_two_gran_read(
+                read_rel,
+                ctx.pb.pp,
+                ctx.pb.cube,
+                read_slot,
+                true,
+                star,
+                &mut gran,
+                &mut *err,
+            );
             gran.read_key = spec_key;
         } else {
-            sift_f2pg_two_gran_read(SiftF2pgTwoGranReadArgs {
-                r: read_rel,
-                pp: ctx.pb.pp,
-                c: ctx.pb.cube,
-                s: read_slot,
-                b: true,
-                sp: ptr::null(),
-                o: &mut gran,
-                err: &mut *err,
-            });
+            sift_f2pg_two_gran_read(
+                read_rel,
+                ctx.pb.pp,
+                ctx.pb.cube,
+                read_slot,
+                true,
+                ptr::null(),
+                &mut gran,
+                &mut *err,
+            );
         }
         if !err_failed(err) {
             if gran.pruned_all {
@@ -378,33 +368,33 @@ unsafe fn two_preagg_try_cube(
                     (*ctx.plan).month_key_idx >= 0
                 };
                 if two_preagg_entity_gran_ok(ctx, o)
-                    && sift_agg_preagg_elem_verify_cells(SiftAggPreaggElemVerifyCellsArgs {
+                    && sift_agg_preagg_elem_verify_cells(
                         o,
-                        preds: (*ctx.u).ps.pred,
-                        npred: (*ctx.u).ps.npred,
+                        (*ctx.u).ps.pred,
+                        (*ctx.u).ps.npred,
                         cd,
-                        dicts: ctx.pb.dict.as_ptr(),
-                        gran: (&raw const gran).cast(),
-                        pbind: &mut ctx.pb.pbind,
-                        eb: &mut ctx.pb.eb,
-                        psets: ctx.psets.cast(),
-                        key_dim: ctx.pb.key_dim,
-                        is_per_fact: ctx.pb.is_list,
-                        use_vq_cells: ctx.use_vq_cells,
-                        check_month_tz: has_month && !ctx.has_const_month,
-                    })
+                        ctx.pb.dict.as_ptr(),
+                        (&raw const gran).cast(),
+                        &mut ctx.pb.pbind,
+                        &mut ctx.pb.eb,
+                        ctx.psets.cast(),
+                        ctx.pb.key_dim,
+                        ctx.pb.is_list,
+                        ctx.use_vq_cells,
+                        has_month && !ctx.has_const_month,
+                    )
                 {
                     let ssel = if !ctx.shared.is_null() {
-                        two_preagg_shared_sel_get(TwoPreaggSharedSelGetArgs {
+                        two_preagg_shared_sel_get(
                             ctx,
                             o,
                             cd,
-                            gran: &gran,
-                            read_rel: read_rel.cast(),
+                            &gran,
+                            read_rel.cast(),
                             read_gen,
                             read_slot,
-                            _err: &mut *err,
-                        })
+                            &mut *err,
+                        )
                     } else {
                         ptr::null_mut()
                     };
@@ -456,35 +446,26 @@ unsafe fn two_preagg_try_cube(
                         }
                         if !err_failed(err) {
                             let dist_ok = !ctx.pb.has_dist
-                                || sift_agg_preagg_dist3_cells_ok(SiftAggPreaggDist3CellsOkArgs {
+                                || sift_agg_preagg_dist3_cells_ok(
                                     o,
-                                    pcx: ctx.pcx,
+                                    ctx.pcx,
                                     cd,
-                                    gran: (&raw const gran).cast(),
-                                    cells: sel,
-                                    ncells: nsel,
-                                    naggs: (*ctx.plan).naggs,
-                                    dist_mode: ctx.pb.dist_mode.as_ptr(),
-                                    dist: ctx.pb.dist.as_ptr(),
-                                    dist_str: ctx.pb.dist_str.as_ptr(),
-                                    bin_mask: ctx.pb.bin_mask.as_ptr(),
-                                    pbind: &mut ctx.pb.pbind,
-                                    dist_zones: ctx.pb.dist_zones.as_mut_ptr().cast(),
-                                    dist_zones_done: ctx.pb.dist_zones_done.as_mut_ptr(),
-                                });
-                            if dist_ok
-                                && two_preagg_verify_ext_gran(TwoPreaggVerifyExtGranArgs {
-                                    ctx,
-                                    o,
-                                    cd,
-                                    gran: &gran,
-                                    nmatch,
+                                    (&raw const gran).cast(),
                                     sel,
                                     nsel,
-                                    subtract,
-                                    star,
-                                    err,
-                                })
+                                    (*ctx.plan).naggs,
+                                    ctx.pb.dist_mode.as_ptr(),
+                                    ctx.pb.dist.as_ptr(),
+                                    ctx.pb.dist_str.as_ptr(),
+                                    ctx.pb.bin_mask.as_ptr(),
+                                    &mut ctx.pb.pbind,
+                                    ctx.pb.dist_zones.as_mut_ptr().cast(),
+                                    ctx.pb.dist_zones_done.as_mut_ptr(),
+                                );
+                            if dist_ok
+                                && two_preagg_verify_ext_gran(
+                                    ctx, o, cd, &gran, nmatch, sel, nsel, subtract, star, err,
+                                )
                                 && !err_failed(err)
                                 && two_preagg_verify_jexpr_gran(ctx, o)
                                 && two_preagg_verify_month_unit(ctx, cd, &gran, nmatch, sel, nsel)
@@ -492,17 +473,9 @@ unsafe fn two_preagg_try_cube(
                                 if dry_run {
                                     done = true;
                                 } else {
-                                    queued = two_preagg_batch_add(TwoPreaggBatchAddArgs {
-                                        ctx,
-                                        offer: &*o,
-                                        gran: &gran,
-                                        nmatch,
-                                        pass,
-                                        sel,
-                                        nsel,
-                                        shared_sel: ssel,
-                                        err,
-                                    });
+                                    queued = two_preagg_batch_add(
+                                        ctx, &*o, &gran, nmatch, pass, sel, nsel, ssel, err,
+                                    );
                                     if !err_failed(err) {
                                         done = true;
                                     }

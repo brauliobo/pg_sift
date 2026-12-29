@@ -1,8 +1,8 @@
 use core::ffi::{CStr, c_char, c_int};
 use core::slice;
 use sift_agg_exec::bounds::{
-    DateApplyStratArgs, date_apply_strat, date_or_ts_safe, date_pli_window, extract_date_field,
-    int_narrow_by, int_op_parse, int_op_range, int_type_range, interval_day_bounds, parse_iso_date,
+    date_apply_strat, date_or_ts_safe, date_pli_window, extract_date_field, int_narrow_by,
+    int_op_parse, int_op_range, int_type_range, interval_day_bounds, parse_iso_date,
     trunc_unit_back_days, ts_apply_strat,
 };
 pub unsafe fn sift_rs_int_op_parse(name: *const c_char, op_out: &mut c_int) -> i64 {
@@ -150,17 +150,7 @@ pub fn sift_rs_date_apply_strat(
     }: SiftRsDateApplyStratArgs<'_, '_, '_, '_>,
 ) {
     let (nl, nh, lo, hi) = (&mut *no_lo_inf, &mut *no_hi_inf, &mut *dlo, &mut *dhi);
-    date_apply_strat(DateApplyStratArgs {
-        strat,
-        blo,
-        bhi,
-        has_nb,
-        has_ne,
-        no_lo_inf: nl,
-        no_hi_inf: nh,
-        dlo: lo,
-        dhi: hi,
-    });
+    date_apply_strat(strat, blo, bhi, has_nb, has_ne, nl, nh, lo, hi);
 }
 pub fn sift_rs_ts_apply_strat(
     strat: c_int,

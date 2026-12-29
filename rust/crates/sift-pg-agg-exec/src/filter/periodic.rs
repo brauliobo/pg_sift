@@ -135,59 +135,45 @@ unsafe fn bisect(
     *out = b;
     SiftStatus::Ok
 }
-struct WindowRangeArgs<'a0, 'a1, 'a2, 'a3> {
-    ops: &'a0 PeriodicHostOps,
+unsafe fn window_range(
+    ops: &PeriodicHostOps,
     slot: c_int,
     ws: i64,
     we: i64,
     min: i64,
     max: i64,
-    out: &'a1 mut CSiftAggRangeSet,
-    covered: &'a2 mut f64,
-    err: &'a3 mut SiftErrBuf,
-}
-unsafe fn window_range(
-    WindowRangeArgs {
-        ops,
-        slot,
-        ws,
-        we,
-        min,
-        max,
-        out,
-        covered,
-        err,
-    }: WindowRangeArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
+    out: &mut CSiftAggRangeSet,
+    covered: &mut f64,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut lo, mut hi) = (ws, we);
         let (mut c_ws, mut c_we) = (0, 0);
-        crate::try_status!(call_cmp(ops, ws, &mut c_ws, err));
-        crate::try_status!(call_cmp(ops, we, &mut c_we, err));
+        crate::guard::call_host(|__eb| call_cmp(ops, ws, &mut c_ws, __eb))?;
+        crate::guard::call_host(|__eb| call_cmp(ops, we, &mut c_we, __eb))?;
         if c_ws > 0 || c_we < 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if c_ws < 0 {
-            crate::try_status!(bisect(ops, ws, we, false, &mut lo, err));
+            crate::guard::call_host(|__eb| bisect(ops, ws, we, false, &mut lo, __eb))?;
         }
         let mut c_lo = 0;
-        crate::try_status!(call_cmp(ops, lo, &mut c_lo, err));
+        crate::guard::call_host(|__eb| call_cmp(ops, lo, &mut c_lo, __eb))?;
         if c_lo != 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if c_we > 0 {
             let mut up = we;
-            crate::try_status!(bisect(ops, lo, we, true, &mut up, err));
+            crate::guard::call_host(|__eb| bisect(ops, lo, we, true, &mut up, __eb))?;
             hi = up - 1;
         }
         lo = lo.max(min);
         hi = hi.min(max);
         if lo > hi {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         add_range(out, slot, true, lo, true, hi);
         *covered += (hi as f64) - (lo as f64) + 1.0;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 #[derive(Debug)]
@@ -243,17 +229,10 @@ pub unsafe fn sift_rs_periodic_windows_ranges(
             nwin += 1;
             ok = nwin <= PERIODIC_MAX_WINDOWS && i64::from(rs.nranges) < PERIODIC_MAX_WINDOWS;
             if ok {
-                crate::try_status!(window_range(WindowRangeArgs {
-                    ops: h,
-                    slot,
-                    ws,
-                    we: next - 1,
-                    min,
-                    max,
-                    out: rs,
-                    covered: &mut covered,
+                crate::try_status!(crate::common::status(
+                    window_range(h, slot, ws, next - 1, min, max, rs, &mut covered),
                     err
-                }));
+                ));
             }
             ws = next;
             (h.reset_calls)(h.ctx);

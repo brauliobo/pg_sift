@@ -51,27 +51,15 @@ fn par_part_est_work(d: &CSiftPartDesc, ngran: u32) -> u64 {
     let bytes = (d.nbytes / denom) * ng + (d.nbytes % denom) * ng / denom;
     ng.max(rows + bytes / 64)
 }
-struct F2asExclAddPartUnitsArgs<'a0, 'a1> {
+unsafe fn f2as_excl_add_part_units(
     s: *mut c_void,
-    u: &'a0 mut F2AsUnitList,
+    u: &mut F2AsUnitList,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
     tv: *const CSiftPartTailView,
     version: u64,
     cd_view_off: u32,
-    err: &'a1 mut SiftErrBuf,
-}
-unsafe fn f2as_excl_add_part_units(
-    F2asExclAddPartUnitsArgs {
-        s,
-        u,
-        e,
-        d,
-        tv,
-        version,
-        cd_view_off,
-        err,
-    }: F2asExclAddPartUnitsArgs<'_, '_>,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let mut p_ref = MaybeUninit::<CSiftParPartRef>::zeroed();
@@ -249,16 +237,16 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
             let cd_off = (*stream.cast::<CPlanStream>()).cd_view_off;
             {
                 pg_global::call(|eb| {
-                    f2as_excl_add_part_units(F2asExclAddPartUnitsArgs {
-                        s: arg,
-                        u: &mut u,
-                        e: e.cast(),
-                        d: d_use,
-                        tv: tv.cast(),
-                        version: 0,
-                        cd_view_off: cd_off,
-                        err: eb,
-                    });
+                    f2as_excl_add_part_units(
+                        arg,
+                        &mut u,
+                        e.cast(),
+                        d_use,
+                        tv.cast(),
+                        0,
+                        cd_off,
+                        eb,
+                    );
                     crate::common::err_status(eb)
                 });
             }
@@ -375,7 +363,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
             let tails: *const CSiftPartTailView = (*view).tails;
             let mver: u64 = (*view).manifest_version;
             for i in 0..npart.max(0) as usize {
-                let (e, tv) = { (parts_arr.add(i), tails.add(i)) };
+                let (e, tv) = (parts_arr.add(i), tails.add(i));
                 let mut dirty = [false; 2];
                 sift_store_partition_dirty(tv, dirty.as_mut_ptr());
                 if !sift_store_partition_in_window(
@@ -393,7 +381,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
                 let hcd = (*tv).has_col_delta;
                 let ncd: c_int = (*tv).ncd_entries;
                 for j in 0..np.max(0) as usize {
-                    let lp = { lparts.add(j) };
+                    let lp = lparts.add(j);
                     if sift_store_part_wanted(s.cast(), hcd, lp, dirty.as_ptr()) {
                         if cd_view_off == 0 && ncd > 0 {
                             let mut cr_oid0: u32 = Default::default();
@@ -411,16 +399,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
                             cd_view_off = cr_oid0;
                         }
                         {
-                            f2as_excl_add_part_units(F2asExclAddPartUnitsArgs {
-                                s,
-                                u: &mut u,
-                                e,
-                                d: lp,
-                                tv,
-                                version: mver,
-                                cd_view_off,
-                                err,
-                            });
+                            f2as_excl_add_part_units(s, &mut u, e, lp, tv, mver, cd_view_off, err);
                         }
                         if crate::common::err_failed(err) {
                             return;
@@ -487,7 +466,7 @@ unsafe fn f2as_excl_fill_preds(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let (status, rr_fields) = { crate::leaf::pg_req::f2_rel_fields(rel.cast(), false, err) };
+        let (status, rr_fields) = crate::leaf::pg_req::f2_rel_fields(rel.cast(), false, err);
         if status != SiftStatus::Ok {
             return;
         }
@@ -530,7 +509,7 @@ unsafe fn f2as_excl_fill_preds(
         q.npreds = kp.lanes;
     }
 }
-struct F2asExclKeyOfOpArgs {
+unsafe fn f2as_excl_key_of_op(
     store: *const sift_pg_table::types::CSiftF2Store,
     opno: u32,
     collid: u32,
@@ -539,18 +518,6 @@ struct F2asExclKeyOfOpArgs {
     operand: *const c_void,
     out_sk: *mut CScanKeyData,
     err: *mut SiftErrBuf,
-}
-unsafe fn f2as_excl_key_of_op(
-    F2asExclKeyOfOpArgs {
-        store,
-        opno,
-        collid,
-        flags,
-        var_n,
-        operand,
-        out_sk,
-        err,
-    }: F2asExclKeyOfOpArgs,
 ) {
     unsafe {
         let (_, vr) = expr::read_node_info(var_n.cast_mut().cast(), err);
@@ -581,7 +548,7 @@ unsafe fn f2as_excl_key_of_op(
             (pr.strategy, er.result)
         } else {
             let mut pr = sift_pg_base::req!(expr::F2AsOpProperties; operator: opno, family: opf);
-            let _ = { sift_f2as_op_properties(&mut pr, err) };
+            let _ = sift_f2as_op_properties(&mut pr, err);
             (pr.strategy, pr.right_type)
         };
         {
@@ -659,32 +626,23 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
                 let a0 = sift_r3_pg_list_nth(nr.arguments.cast(), 0);
                 let a1 = sift_r3_pg_list_nth(nr.arguments.cast(), 1);
                 {
-                    f2as_excl_key_of_op(F2asExclKeyOfOpArgs {
+                    f2as_excl_key_of_op(
                         store,
-                        opno: nr.identifier,
-                        collid: nr.metadata,
-                        flags: SK_SEARCHARRAY,
-                        var_n: a0,
-                        operand: a1,
-                        out_sk: sk,
+                        nr.identifier,
+                        nr.metadata,
+                        SK_SEARCHARRAY,
+                        a0,
+                        a1,
+                        sk,
                         err,
-                    });
+                    );
                 }
                 a1
             } else {
-                let a0 = { sift_r3_pg_list_nth(nr.arguments.cast(), 0) };
-                let a1 = { sift_r3_pg_list_nth(nr.arguments.cast(), 1) };
+                let a0 = sift_r3_pg_list_nth(nr.arguments.cast(), 0);
+                let a1 = sift_r3_pg_list_nth(nr.arguments.cast(), 1);
                 {
-                    f2as_excl_key_of_op(F2asExclKeyOfOpArgs {
-                        store,
-                        opno: nr.identifier,
-                        collid: nr.metadata,
-                        flags: 0,
-                        var_n: a0,
-                        operand: a1,
-                        out_sk: sk,
-                        err,
-                    })
+                    f2as_excl_key_of_op(store, nr.identifier, nr.metadata, 0, a0, a1, sk, err)
                 };
                 a1
             };
@@ -692,13 +650,13 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
                 return;
             }
             if !opnd.is_null() {
-                let (_, or) = { expr::read_node_info(opnd.cast(), err) };
+                let (_, or) = expr::read_node_info(opnd.cast(), err);
                 if or.kind != 4 {
                     rt_indices.push(i);
                 }
             }
         }
-        let (_, rfr) = { f2_rel_fields(rel, false, err) };
+        let (_, rfr) = f2_rel_fields(rel, false, err);
         let mut nkeys = nq;
         let mut jr = expr::F2AsJsonKeys {
             count: rfr.oid,
@@ -795,7 +753,7 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
             if sift_f2as_eval_expr(&mut ev, err) != SiftStatus::Ok
                 || sift_f2as_type_layout(&mut ty, err) != SiftStatus::Ok
             {
-                let _ = { f2_mcxt_switch(old) };
+                let _ = f2_mcxt_switch(old);
                 return;
             }
             let sk = keys.add(kidx as usize);
@@ -806,7 +764,7 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
             } else {
                 let mut dc = sift_pg_base::req!(expr::F2AsCopyDatum; datum: ev.datum, by_value: ty.by_value, length: ty.length);
                 if { sift_f2as_copy_datum(&mut dc, err) } != SiftStatus::Ok {
-                    let _ = { f2_mcxt_switch(old) };
+                    let _ = f2_mcxt_switch(old);
                     return;
                 }
                 (*sk).sk_argument = dc.copy as usize;

@@ -1,28 +1,26 @@
 use super::plan_compile::{pack_sort_spec, rel_descr};
 pub(super) use crate::consts::SAGG_P_MAX;
 pub(crate) use crate::leaf::ops::{
-    SiftPgPsOrderKeyArgs, SiftPgPsPlanOpArgs, sift_pg_ps_key_init, sift_pg_ps_order_key,
-    sift_pg_ps_pack_ints, sift_pg_ps_plan_op, sift_pg_ps_shape,
+    sift_pg_ps_key_init, sift_pg_ps_order_key, sift_pg_ps_pack_ints, sift_pg_ps_plan_op,
+    sift_pg_ps_shape,
 };
 use crate::preagg::core::abi::{
     AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_DETACHED, AGG_REFUSE_PREDICATE, CSiftDerivedBase,
     CSiftRefusalCandidate, NO_LOCK,
 };
 use crate::preagg::core::host::{
-    SiftPgPpCallCArgs, SiftPgPpPlanOpArgs, has_err, pg_alloc_cur, pg_env, pg_ix_info, pg_list_len,
-    pg_list_nth, pg_plan_rel_info, pg_rel_info, run_pg_ret, sift_derived_proj_orderable,
-    sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_plan_op, sift_pg_pp_rel_op,
+    has_err, pg_alloc_cur, pg_env, pg_ix_info, pg_list_len, pg_list_nth, pg_plan_rel_info,
+    pg_rel_info, run_pg_ret, sift_derived_proj_orderable, sift_host_current_mcxt,
+    sift_pg_pp_call_c, sift_pg_pp_plan_op, sift_pg_pp_rel_op,
 };
-use crate::proj::ctx_key::{
-    SiftR3RsProjPredsOfKeysArgs, sift_agg_proj_query_pred, sift_r3_rs_proj_preds_of_keys,
-};
+use crate::proj::ctx_key::{sift_agg_proj_query_pred, sift_r3_rs_proj_preds_of_keys};
 use crate::proj::sort_ios::{
     CSortIosCols, sift_r3_rs_sort_bound_fixed, sift_r3_rs_sort_plan_limit,
 };
 use crate::source::store_ops_prefetch::sift_agg_proj_sort_offered;
 use crate::source::store_schema::{
-    SiftR3RsProjAmPickArgs, sift_r3_rs_proj_am_base_index, sift_r3_rs_proj_am_indexes,
-    sift_r3_rs_proj_am_pick, sift_r3_rs_proj_index_advice,
+    sift_r3_rs_proj_am_base_index, sift_r3_rs_proj_am_indexes, sift_r3_rs_proj_am_pick,
+    sift_r3_rs_proj_index_advice,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -30,7 +28,7 @@ use core::ptr;
 use sift_abi::handles::RangeTblEntry;
 use sift_abi::pg::{BYTEAOID, NUMERICOID};
 use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_agg::scan::plan::{SortPlanPathCostsArgs, sort_plan_path_costs, sort_plan_store_att};
+use sift_f2_agg::scan::plan::{sort_plan_path_costs, sort_plan_store_att};
 use sift_pg_agg_exec::f2_proj::{
     CSiftAggProjQuery, CSiftProjColumns, CSiftProjKey, CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT,
 };
@@ -144,11 +142,9 @@ unsafe fn refuse_proj_cand(
             ptr::from_ref(cand).cast_mut().cast(),
             core::ptr::with_exposed_provenance_mut(why as usize),
             relname.cast_mut().cast(),
-            SiftPgPpPlanOpArgs {
-                d0: if is_shape { 1.0 } else { 0.0 },
-                d1: 0.0,
-                err: err,
-            },
+            if is_shape { 1.0 } else { 0.0 },
+            0.0,
+            err,
         );
     }
 }
@@ -331,21 +327,21 @@ impl SortPlanCtx {
             let mut nf = false;
             let mut nn = false;
             let mut opf_ok = false;
-            if !sift_pg_ps_order_key(SiftPgPsOrderKeyArgs {
-                root: self.root.cast(),
-                rel: self.rel.cast(),
-                heap: self.heap,
+            if !sift_pg_ps_order_key(
+                self.root.cast(),
+                self.rel.cast(),
+                self.heap,
                 pk,
-                att_out: &mut ha,
-                type_out: &mut ty,
-                coll_out: &mut coll,
-                sortop_out: &mut sop,
-                desc_out: &mut desc,
-                nf_out: &mut nf,
-                nn_out: &mut nn,
-                opf_ok_out: &mut opf_ok,
-                err: &mut *err,
-            }) || has_err(err)
+                &mut ha,
+                &mut ty,
+                &mut coll,
+                &mut sop,
+                &mut desc,
+                &mut nf,
+                &mut nn,
+                &mut opf_ok,
+                &mut *err,
+            ) || has_err(err)
             {
                 return false;
             }
@@ -396,7 +392,8 @@ impl SortPlanCtx {
                 ptr::null_mut(),
                 ptr::null_mut(),
                 0,
-                SiftPgPpCallCArgs { u1: 0, err },
+                0,
+                err,
             );
             if has_err(err) || self.store.is_null() {
                 return false;
@@ -423,16 +420,16 @@ impl SortPlanCtx {
                 self.sh.limit_offset
             } else {
                 let mut zc: *mut c_void = ptr::null_mut();
-                sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-                    op: 3,
-                    a0: ptr::null_mut(),
-                    b0: ptr::null_mut(),
-                    c0: ptr::addr_of_mut!(zc).cast(),
-                    d0: ptr::null_mut(),
-                    f0: ptr::null_mut(),
-                    f1: ptr::null_mut(),
-                    err: &mut *err,
-                });
+                sift_pg_ps_plan_op(
+                    3,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::addr_of_mut!(zc).cast(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut *err,
+                );
                 return_on_error!(err, false);
                 zc
             };
@@ -445,16 +442,16 @@ impl SortPlanCtx {
             self.keys = ptr::null_mut();
             self.kept.clear();
             let mut picked = false;
-            sift_r3_rs_proj_am_pick(SiftR3RsProjAmPickArgs {
-                index: self.derived.cast(),
-                base: ptr::addr_of!(self.binding).cast(),
-                cols: ptr::addr_of!(self.cols).cast(),
-                spec: ptr::addr_of_mut!(self.derived_spec).cast(),
-                all: self.sh.tuples,
-                rest: &mut self.base_rows,
-                out: &mut picked,
-                err: &mut *err,
-            });
+            sift_r3_rs_proj_am_pick(
+                self.derived.cast(),
+                ptr::addr_of!(self.binding).cast(),
+                ptr::addr_of!(self.cols).cast(),
+                ptr::addr_of_mut!(self.derived_spec).cast(),
+                self.sh.tuples,
+                &mut self.base_rows,
+                &mut picked,
+                &mut *err,
+            );
             if has_err(err) || !picked {
                 return false;
             }
@@ -492,17 +489,17 @@ impl SortPlanCtx {
             return_on_error!(err, false);
             let mut preds = ptr::null_mut();
             let mut pok = false;
-            sift_r3_rs_proj_preds_of_keys(SiftR3RsProjPredsOfKeysArgs {
-                store: self.store,
-                td: owner_td.cast_mut().cast(),
-                keys: self.spec.key.cast(),
-                nkeys: self.spec.nkeys,
-                sk_stride: SCAN_KEY_SIZE,
-                out: &mut preds,
-                cx: sift_host_current_mcxt(),
-                ret_out: &mut pok,
-                err: &mut *err,
-            });
+            sift_r3_rs_proj_preds_of_keys(
+                self.store,
+                owner_td.cast_mut().cast(),
+                self.spec.key.cast(),
+                self.spec.nkeys,
+                SCAN_KEY_SIZE,
+                &mut preds,
+                sift_host_current_mcxt(),
+                &mut pok,
+                &mut *err,
+            );
             if has_err(err) || !pok {
                 return false;
             }
@@ -529,30 +526,30 @@ impl SortPlanCtx {
             let mut spc_random = 0.0f64;
             if !self.ix.is_null() && read > 0.0 && (!self.spec.ios || self.sh.allvisfrac < 1.0) {
                 fetched = read;
-                sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-                    op: 4,
-                    a0: self.root.cast(),
-                    b0: self.rel.cast(),
-                    c0: self.ix,
-                    d0: ptr::null_mut(),
-                    f0: &mut fetched,
-                    f1: &mut spc_random,
-                    err: &mut *err,
-                });
+                sift_pg_ps_plan_op(
+                    4,
+                    self.root.cast(),
+                    self.rel.cast(),
+                    self.ix,
+                    ptr::null_mut(),
+                    &mut fetched,
+                    &mut spc_random,
+                    &mut *err,
+                );
                 return_on_error!(err);
             }
-            let (startup, total) = sort_plan_path_costs(SortPlanPathCostsArgs {
-                is_table: self.ix.is_null(),
-                is_ios: self.spec.ios,
-                base_rows: self.base_rows,
-                read_rows: read,
-                cpu_operator_cost: self.sh.cpu_op_cost,
-                cpu_tuple_cost: self.sh.cpu_tup_cost,
-                table_fetch_cost_per_row: TABLE_FETCH_COST_PER_ROW,
-                index_fetched_pages: fetched,
-                allvisfrac: self.sh.allvisfrac,
+            let (startup, total) = sort_plan_path_costs(
+                self.ix.is_null(),
+                self.spec.ios,
+                self.base_rows,
+                read,
+                self.sh.cpu_op_cost,
+                self.sh.cpu_tup_cost,
+                TABLE_FETCH_COST_PER_ROW,
+                fetched,
+                self.sh.allvisfrac,
                 spc_random,
-            });
+            );
             let priv_list = pack_sort_spec(&self.spec, self.keys, &mut *err);
             return_on_error!(err);
             if !self.derived.is_null() && pg_env().arms_noted {
@@ -566,26 +563,24 @@ impl SortPlanCtx {
                         ptr::from_ref(&cand).cast_mut().cast(),
                         ptr::null_mut(),
                         ptr::null_mut(),
-                        SiftPgPpPlanOpArgs {
-                            d0: total,
-                            d1: 0.0,
-                            err,
-                        },
+                        total,
+                        0.0,
+                        err,
                     );
                 }
             }
             return_on_error!(err);
             let mut costs = [rows, startup, total];
-            sift_pg_ps_plan_op(SiftPgPsPlanOpArgs {
-                op: 5,
-                a0: self.root.cast(),
-                b0: self.rel.cast(),
-                c0: priv_list,
-                d0: costs.as_mut_ptr().cast(),
-                f0: ptr::null_mut(),
-                f1: ptr::null_mut(),
-                err: &mut *err,
-            });
+            sift_pg_ps_plan_op(
+                5,
+                self.root.cast(),
+                self.rel.cast(),
+                priv_list,
+                costs.as_mut_ptr().cast(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut *err,
+            );
         }
     }
 }
@@ -613,7 +608,8 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
-                    SiftPgPpCallCArgs { u1: 0, err },
+                    0,
+                    err,
                 );
             return_on_error!(err);
             if !s_ok || u_bnd {
@@ -699,7 +695,8 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                         ptr::addr_of_mut!(ctx.binding).cast(),
                         ptr::null_mut(),
                         0,
-                        SiftPgPpCallCArgs { u1: 0, err },
+                        0,
+                        err,
                     );
                     ctx.owner = ctx.binding.rel.cast();
                     ctx.ix = ptr::null_mut();
@@ -725,11 +722,9 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                             ctx.ix.cast(),
                             u.as_mut_ptr().cast(),
                             extra.as_mut_ptr().cast(),
-                            SiftPgPpPlanOpArgs {
-                                d0: 0.0,
-                                d1: 0.0,
-                                err: ptr::null_mut(),
-                            },
+                            0.0,
+                            0.0,
+                            ptr::null_mut(),
                         );
                         ctx.ix_oid = u[0];
                         ctx.ix_keys = extra[0] as *const c_int;
@@ -761,10 +756,8 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                         ptr::null_mut(),
                         ptr::null_mut(),
                         0,
-                        SiftPgPpCallCArgs {
-                            u1: 0,
-                            err: &mut ce,
-                        },
+                        0,
+                        &mut ce,
                     );
                     sift_pg_pp_rel_op(
                         3,

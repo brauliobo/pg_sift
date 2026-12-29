@@ -1,6 +1,6 @@
 pub(crate) use crate::leaf::ops::{
-    SiftF2ePgPinRangeZoneArgs, sift_f2e_pg_f2scan_zones, sift_f2e_pg_pin_range_zone,
-    sift_f2e_pg_pin_zones, sift_f2e_pg_scan_set_dyn_preds, sift_f2e_pg_scan_set_zones,
+    sift_f2e_pg_f2scan_zones, sift_f2e_pg_pin_range_zone, sift_f2e_pg_pin_zones,
+    sift_f2e_pg_scan_set_dyn_preds, sift_f2e_pg_scan_set_zones,
 };
 pub(crate) mod agg_zones;
 pub(crate) mod batch;
@@ -38,7 +38,8 @@ pub(crate) struct ZoneSrc {
     zs: *const c_void,
     zone_by_leaf: *const *const SiftZone,
 }
-struct ZonesExcBlocksPredArgs {
+#[inline]
+unsafe fn sift_f2_exc_blocks_pred(
     rel: *mut HostRel,
     pin: *mut c_void,
     part: *const c_void,
@@ -48,20 +49,6 @@ struct ZonesExcBlocksPredArgs {
     nexc: c_int,
     g: u32,
     leaf: c_int,
-}
-#[inline]
-unsafe fn sift_f2_exc_blocks_pred(
-    ZonesExcBlocksPredArgs {
-        rel,
-        pin,
-        part,
-        def,
-        p,
-        exc,
-        nexc,
-        g,
-        leaf,
-    }: ZonesExcBlocksPredArgs,
 ) -> bool {
     unsafe {
         sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_blocks_pred(
@@ -111,27 +98,15 @@ pub unsafe fn sift_f2_scan_set_dyn_preds(
 ) {
     unsafe { sift_f2e_pg_scan_set_dyn_preds(scan, preds, npreds) };
 }
-struct TableRangeAdmitsArgs<'a0> {
+unsafe fn table_range_admits(
     rel: *mut HostRel,
     pin: *mut c_void,
-    z: &'a0 CSiftColPrune,
+    z: &CSiftColPrune,
     g: u32,
     nrows: u32,
     exc: *const c_void,
     nexc: c_int,
     phys: *const i16,
-}
-unsafe fn table_range_admits(
-    TableRangeAdmitsArgs {
-        rel,
-        pin,
-        z,
-        g,
-        nrows,
-        exc,
-        nexc,
-        phys,
-    }: TableRangeAdmitsArgs<'_>,
 ) -> bool {
     unsafe {
         let head = z.range_head - 1;
@@ -146,17 +121,17 @@ unsafe fn table_range_admits(
         let mut nvalues = 0u32;
         let mut rmin = [0i64; 2];
         let mut rmax = [0i64; 2];
-        if !sift_f2e_pg_pin_range_zone(SiftF2ePgPinRangeZoneArgs {
+        if !sift_f2e_pg_pin_range_zone(
             rel,
             pin,
             g,
             leaf,
-            range_type: z.range_type,
-            nvalues_out: &mut nvalues,
-            min_out: rmin.as_mut_ptr(),
-            max_out: rmax.as_mut_ptr(),
-            err: SiftErrBuf::uninit_header().as_mut_ptr(),
-        }) {
+            z.range_type,
+            &mut nvalues,
+            rmin.as_mut_ptr(),
+            rmax.as_mut_ptr(),
+            SiftErrBuf::uninit_header().as_mut_ptr(),
+        ) {
             return true;
         }
         if nvalues == 0 {
@@ -189,17 +164,17 @@ unsafe fn table_range_admits(
                 nnull: nrows.saturating_sub(nvalues),
                 flags: 0,
             };
-            let has_exc = sift_f2_exc_blocks_pred(ZonesExcBlocksPredArgs {
+            let has_exc = sift_f2_exc_blocks_pred(
                 rel,
-                pin: pin.cast(),
-                part: ptr::null(),
-                def: core::ptr::from_ref(&d).cast(),
-                p: pk.cast(),
-                exc: exc.cast(),
+                pin.cast(),
+                ptr::null(),
+                core::ptr::from_ref(&d).cast(),
+                pk.cast(),
+                exc.cast(),
                 nexc,
                 g,
                 leaf,
-            });
+            );
             if sift_f2_zone_verdict(&d, pk.cast(), &zone, nrows, has_exc, ptr::null_mut())
                 == ZoneVerdict::ZNone
             {
@@ -264,27 +239,15 @@ fn read_zone(src: &ZoneSrc, leaf: c_int, g: u32, out: &mut SiftZone) -> bool {
         )
     }
 }
-pub(crate) struct ZoneAdmitsArgs<'a0, 'a1> {
-    pub(crate) src: &'a0 ZoneSrc,
-    pub(crate) schema: *const SiftColSchema,
-    pub(crate) z: &'a1 CSiftColPrune,
-    pub(crate) g: u32,
-    pub(crate) nrows: u32,
-    pub(crate) exc: *const c_void,
-    pub(crate) nexc: c_int,
-    pub(crate) phys: *const i16,
-}
 unsafe fn zone_admits(
-    ZoneAdmitsArgs {
-        src,
-        schema,
-        z,
-        g,
-        nrows,
-        exc,
-        nexc,
-        phys,
-    }: ZoneAdmitsArgs<'_, '_>,
+    src: &ZoneSrc,
+    schema: *const SiftColSchema,
+    z: &CSiftColPrune,
+    g: u32,
+    nrows: u32,
+    exc: *const c_void,
+    nexc: c_int,
+    phys: *const i16,
 ) -> bool {
     unsafe {
         if z.has_safe_guard {
@@ -337,16 +300,7 @@ unsafe fn zone_admits(
         }
         if z.range_head > 0 {
             if !src.pin.is_null() {
-                if !table_range_admits(TableRangeAdmitsArgs {
-                    rel: src.rel,
-                    pin: src.pin,
-                    z,
-                    g,
-                    nrows,
-                    exc,
-                    nexc,
-                    phys,
-                }) {
+                if !table_range_admits(src.rel, src.pin, z, g, nrows, exc, nexc, phys) {
                     return false;
                 }
             }
@@ -365,17 +319,17 @@ unsafe fn zone_admits(
                     continue;
                 }
                 let def = cols.add(pcol as usize);
-                let has_exc = sift_f2_exc_blocks_pred(ZonesExcBlocksPredArgs {
-                    rel: src.rel,
-                    pin: src.pin.cast(),
-                    part: src.part.cast(),
-                    def: def.cast_const().cast(),
-                    p: p.cast(),
-                    exc: exc.cast(),
+                let has_exc = sift_f2_exc_blocks_pred(
+                    src.rel,
+                    src.pin.cast(),
+                    src.part.cast(),
+                    def.cast_const().cast(),
+                    p.cast(),
+                    exc.cast(),
                     nexc,
                     g,
                     leaf,
-                });
+                );
                 if def_is_range_lane(def) && zv.nnull > 0 {
                     let lane = c_int::from((*def).lane);
                     let head = if phys.is_null() {
@@ -388,17 +342,17 @@ unsafe fn zone_admits(
                         continue;
                     }
                     let hdef = cols.add((pcol - lane) as usize);
-                    if sift_f2_exc_blocks_pred(ZonesExcBlocksPredArgs {
-                        rel: src.rel,
-                        pin: src.pin.cast(),
-                        part: src.part.cast(),
-                        def: hdef.cast_const().cast(),
-                        p: p.cast(),
-                        exc: exc.cast(),
+                    if sift_f2_exc_blocks_pred(
+                        src.rel,
+                        src.pin.cast(),
+                        src.part.cast(),
+                        hdef.cast_const().cast(),
+                        p.cast(),
+                        exc.cast(),
                         nexc,
                         g,
-                        leaf: head,
-                    }) {
+                        head,
+                    ) {
                         continue;
                     }
                 }
@@ -410,17 +364,7 @@ unsafe fn zone_admits(
             }
         }
         for kid in sift_pg_base::guard::opt_slice(z.kids, z.nkids.max(0) as usize) {
-            if zone_admits(ZoneAdmitsArgs {
-                src,
-                schema,
-                z: kid,
-                g,
-                nrows,
-                exc,
-                nexc,
-                phys,
-            }) == z.any
-            {
+            if zone_admits(src, schema, kid, g, nrows, exc, nexc, phys) == z.any {
                 return z.any;
             }
         }
@@ -456,18 +400,7 @@ pub unsafe fn sift_f2_zone_admits(
         return true;
     }
     let src = zone_src_pinned(rel, pin);
-    unsafe {
-        zone_admits(ZoneAdmitsArgs {
-            src: &src,
-            schema,
-            z: &*z,
-            g,
-            nrows,
-            exc,
-            nexc,
-            phys,
-        })
-    }
+    unsafe { zone_admits(&src, schema, &*z, g, nrows, exc, nexc, phys) }
 }
 unsafe fn tree_leaves(z: &CSiftColPrune, leaves: *mut bool) {
     unsafe {
@@ -510,40 +443,28 @@ pub unsafe fn sift_f2_zones_leaves(s: *const sift_abi::HostF2Scan, leaves: *mut 
         sift_f2_prune_leaves(zones, nzones, leaves);
     }
 }
-pub(crate) struct AnyZoneExcludesArgs<'a0> {
-    pub(crate) src: &'a0 ZoneSrc,
-    pub(crate) schema: *const SiftColSchema,
-    pub(crate) zones: *const CSiftColPrune,
-    pub(crate) nzones: c_int,
-    pub(crate) g: u32,
-    pub(crate) nrows: u32,
-    pub(crate) exc: *const c_void,
-    pub(crate) nexc: c_int,
-}
 unsafe fn any_zone_excludes(
-    AnyZoneExcludesArgs {
-        src,
-        schema,
-        zones,
-        nzones,
-        g,
-        nrows,
-        exc,
-        nexc,
-    }: AnyZoneExcludesArgs<'_>,
+    src: &ZoneSrc,
+    schema: *const SiftColSchema,
+    zones: *const CSiftColPrune,
+    nzones: c_int,
+    g: u32,
+    nrows: u32,
+    exc: *const c_void,
+    nexc: c_int,
 ) -> bool {
     for i in 0..nzones.max(0) as usize {
         if !unsafe {
-            zone_admits(ZoneAdmitsArgs {
+            zone_admits(
                 src,
                 schema,
-                z: &*zones.add(i),
+                &*zones.add(i),
                 g,
                 nrows,
                 exc,
                 nexc,
-                phys: ptr::null(),
-            })
+                ptr::null(),
+            )
         } {
             return true;
         }
@@ -580,18 +501,7 @@ pub unsafe fn sift_f2_zones_exclude(
     let mut nzones = 0i32;
     unsafe { sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones) };
     let src = zone_src_pinned(rel, pin);
-    unsafe {
-        any_zone_excludes(AnyZoneExcludesArgs {
-            src: &src,
-            schema,
-            zones,
-            nzones,
-            g,
-            nrows,
-            exc,
-            nexc,
-        })
-    }
+    unsafe { any_zone_excludes(&src, schema, zones, nzones, g, nrows, exc, nexc) }
 }
 fn zone_src_pinned<T>(rel: *mut HostRel, pin: *mut T) -> ZoneSrc {
     ZoneSrc {

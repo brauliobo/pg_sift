@@ -11,7 +11,7 @@ use crate::consts::{
 use crate::group::cmp::CSiftArena;
 use crate::host::{par_arena_full, par_rows_array, par_serial};
 use crate::par::derive::SVD_URL_HOST;
-use crate::par::derive::{CColView, CParLoad, CParSrc, ParFillIntSrcArgs, par_fill_int_src};
+use crate::par::derive::{CColView, CParLoad, CParSrc, par_fill_int_src};
 use crate::par::distinct::CSiftParDistinctSpec;
 use crate::par::distinct::SIFT_PAR_DISTINCT_MM_MAX;
 use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_PAR_GROUP_MAX_KEYS};
@@ -295,16 +295,16 @@ pub unsafe fn par_fill_sum_pair(
         if sm.is_null() || ct.is_null() {
             return false;
         }
-        if !par_fill_int_src(ParFillIntSrcArgs {
-            s_raw: src.cast(),
-            ld_raw: ld.cast(),
-            xor_mask: 0,
-            out: sm,
-            knulls: ptr::null_mut(),
-            kbit: 0,
-            nonnull_cnt: ct,
-            saw_null: ptr::null_mut(),
-        }) {
+        if !par_fill_int_src(
+            src.cast(),
+            ld.cast(),
+            0,
+            sm,
+            ptr::null_mut(),
+            0,
+            ct,
+            ptr::null_mut(),
+        ) {
             return par_serial(err, err_msg);
         }
         *sm_out = sm;

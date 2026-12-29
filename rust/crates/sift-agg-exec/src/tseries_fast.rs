@@ -87,45 +87,16 @@ pub fn tseries_pack_key_nonnull(src: &[i64], sel: Option<&[u32]>, dst: &mut [u64
     !bad
 }
 
-#[derive(Debug)]
-pub struct TseriesPackNullAwareArgs<
-    'a0,
-    'a1,
-    'a2,
-    'a3,
-    'a4,
-    'a5,
-    'a6,
-    'a7,
-    'a8,
-    'a9,
-    'a10,
-    'a11,
-    'a12,
-    'a13,
-    'a14,
-> {
-    pub active: &'a0 [u64],
-    pub count_nulls: &'a1 [&'a2 [bool]],
-    pub sum_vals: &'a3 [&'a4 [i64]],
-    pub sum_nulls: &'a5 [&'a6 [bool]],
-    pub key_vals: &'a7 [&'a8 [i64]],
-    pub key_nulls: &'a9 [&'a10 [bool]],
-    pub sum_out: &'a11 mut [&'a12 mut [u64]],
-    pub key_out: &'a13 mut [&'a14 mut [u64]],
-}
 /// Packs a batch when one or more participating columns contain NULLs.
 pub fn tseries_pack_null_aware(
-    TseriesPackNullAwareArgs {
-        active,
-        count_nulls,
-        sum_vals,
-        sum_nulls,
-        key_vals,
-        key_nulls,
-        sum_out,
-        key_out,
-    }: TseriesPackNullAwareArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    active: &[u64],
+    count_nulls: &[&[bool]],
+    sum_vals: &[&[i64]],
+    sum_nulls: &[&[bool]],
+    key_vals: &[&[i64]],
+    key_nulls: &[&[bool]],
+    sum_out: &mut [&mut [u64]],
+    key_out: &mut [&mut [u64]],
 ) -> Result<(), TSeriesPackErr> {
     let mut i = 0usize;
     for (w, &word) in active.iter().enumerate() {

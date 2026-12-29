@@ -1,6 +1,6 @@
 use crate::consts::ARRAY_END;
 pub(crate) use crate::leaf::ops::{
-    SiftF2ePgPullImageFinishArgs, sift_f2e_pg_pull_image_finish, sift_f2e_pg_pull_image_view,
+    sift_f2e_pg_pull_image_finish, sift_f2e_pg_pull_image_view,
     sift_f2e_pg_pull_read_and_patch_images,
 };
 use crate::sink::slice::make_strview;
@@ -176,19 +176,9 @@ pub unsafe fn sift_f2_pull_image_elems(
             }
         }
         let child_type = if text { SVEC_STRVIEW } else { SVEC_I64 };
-        sift_f2e_pg_pull_image_finish(SiftF2ePgPullImageFinishArgs {
-            p,
-            g,
-            n,
-            total,
-            doc_valid,
-            blocks,
-            lengths,
-            offsets,
-            data,
-            valid,
-            child_type,
-        });
+        sift_f2e_pg_pull_image_finish(
+            p, g, n, total, doc_valid, blocks, lengths, offsets, data, valid, child_type,
+        );
     }
 }
 pub unsafe fn sift_f2_pull_image_group(p: *mut c_void, g: c_int) {

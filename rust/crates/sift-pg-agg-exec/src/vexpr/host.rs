@@ -67,28 +67,15 @@ pub unsafe fn sift_dictseen_create(
     });
     out
 }
-#[derive(Debug)]
-pub struct SiftDictseenBatchArgs {
-    pub d: *mut CSiftDictSeen,
-    pub src: *const CSiftDictSrc,
-    pub code: *const u32,
-    pub take: *const u64,
-    pub valid: *const u64,
-    pub n_raw: u16,
-    pub emit: *const c_void,
-    pub arg: *mut c_void,
-}
 pub unsafe fn sift_dictseen_batch(
-    SiftDictseenBatchArgs {
-        d,
-        src,
-        code,
-        take,
-        valid,
-        n_raw,
-        emit,
-        arg,
-    }: SiftDictseenBatchArgs,
+    d: *mut CSiftDictSeen,
+    src: *const CSiftDictSrc,
+    code: *const u32,
+    take: *const u64,
+    valid: *const u64,
+    n_raw: u16,
+    emit: *const c_void,
+    arg: *mut c_void,
 ) -> bool {
     let mut ok = false;
     pg_run_void(|| unsafe {
@@ -293,16 +280,7 @@ pub unsafe fn sift_ht_upsert_wide(
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
         let mut out = ptr::null_mut();
-        table::upsert_wide(table::UpsertWideArgs {
-            ht,
-            hash,
-            key: key.cast(),
-            len,
-            nulls,
-            lazy: false,
-            found,
-            out: &mut out,
-        })?;
+        table::upsert_wide(ht, hash, key.cast(), len, nulls, false, found, &mut out)?;
         Ok(out)
     })
 }
@@ -316,16 +294,7 @@ pub unsafe fn sift_ht_upsert_wide_lazy(
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
         let mut out = ptr::null_mut();
-        table::upsert_wide(table::UpsertWideArgs {
-            ht,
-            hash,
-            key: key.cast(),
-            len,
-            nulls,
-            lazy: true,
-            found,
-            out: &mut out,
-        })?;
+        table::upsert_wide(ht, hash, key.cast(), len, nulls, true, found, &mut out)?;
         Ok(out)
     })
 }

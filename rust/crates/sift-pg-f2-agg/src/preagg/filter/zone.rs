@@ -324,29 +324,16 @@ unsafe fn clause_zone_empty_offer(
         })
     }
 }
-pub(crate) struct ClauseZoneEmptySampleCbArgs {
-    pub(crate) f: *const SiftPreaggFcols,
-    pub(crate) first: *const c_int,
-    pub(crate) schema: *const c_void,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) part: *const c_void,
-    pub(crate) zs: *const c_void,
-    pub(crate) g: u32,
-    pub(crate) nrows: u32,
-    pub(crate) fidx: c_int,
-}
 unsafe fn clause_zone_empty_sample_cb(
-    ClauseZoneEmptySampleCbArgs {
-        f,
-        first,
-        schema,
-        rel,
-        part,
-        zs,
-        g,
-        nrows,
-        fidx,
-    }: ClauseZoneEmptySampleCbArgs,
+    f: *const SiftPreaggFcols,
+    first: *const c_int,
+    schema: *const c_void,
+    rel: *mut HostRel,
+    part: *const c_void,
+    zs: *const c_void,
+    g: u32,
+    nrows: u32,
+    fidx: c_int,
 ) -> bool {
     unsafe {
         let fr = &*f;
@@ -447,15 +434,15 @@ pub(crate) unsafe fn sift_agg_preagg_residual_frac(
         if info.fc.is_null() || base.is_null() || store.is_null() {
             return 1.0;
         }
-        sift_f2e_pg_residual_sample_frac(SiftF2ePgResidualSampleFracArgs {
-            f: info.fc,
-            first: info.first,
+        sift_f2e_pg_residual_sample_frac(
+            info.fc,
+            info.first,
             heap,
             base,
             store,
-            res_mask: residual_fclause_mask,
-            check_fn: clause_zone_empty_sample_cb,
-            err: SiftErrBuf::uninit_header().as_mut_ptr(),
-        })
+            residual_fclause_mask,
+            clause_zone_empty_sample_cb,
+            SiftErrBuf::uninit_header().as_mut_ptr(),
+        )
     }
 }

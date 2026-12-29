@@ -276,7 +276,6 @@ pub unsafe fn sift_tslot_bytes(ts: *const c_void, len: *mut u32) -> *const c_cha
         }
     }
 }
-#[repr(C)]
 struct DistCacheEntry {
     hash: u64,
     tag: u32,

@@ -346,28 +346,15 @@ pub unsafe fn sift_agg_pin_wanted(sp: *const CSiftAggSpec) -> bool {
             && sift_rs_pin_fit_threads(2usize << 20, sift_par_pool_threads()) >= 2
     }
 }
-#[derive(Debug)]
-pub struct SiftAggPinSlotColsArgs {
-    pub sl: *const c_void,
-    pub a: *mut CSiftArena,
-    pub err: *mut CSiftErr,
-    pub leaf: *const c_int,
-    pub nleaves: c_int,
-    pub col: *mut CSiftParCol,
-    pub active_out: *mut *mut u64,
-    pub nact_out: *mut u32,
-}
 pub unsafe fn sift_agg_pin_slot_cols(
-    SiftAggPinSlotColsArgs {
-        sl,
-        a,
-        err,
-        leaf,
-        nleaves,
-        col,
-        active_out,
-        nact_out,
-    }: SiftAggPinSlotColsArgs,
+    sl: *const c_void,
+    a: *mut CSiftArena,
+    err: *mut CSiftErr,
+    leaf: *const c_int,
+    nleaves: c_int,
+    col: *mut CSiftParCol,
+    active_out: *mut *mut u64,
+    nact_out: *mut u32,
 ) -> bool {
     unsafe {
         let memo = sift_pin_memo_new(a.cast());
@@ -434,16 +421,16 @@ pub unsafe fn sift_rs_par_ts_fill(
             isnull: ptr::null(),
         }; SIFT_TS_LEAVES_MAX + SIFT_PAR_GROUP_MAX_KEYS];
         let (mut act, mut na) = (ptr::null_mut(), 0u32);
-        if !sift_agg_pin_slot_cols(SiftAggPinSlotColsArgs {
+        if !sift_agg_pin_slot_cols(
             sl,
-            a: sc,
+            sc,
             err,
-            leaf: leaves,
+            leaves,
             nleaves,
-            col: col.as_mut_ptr(),
-            active_out: &mut act,
-            nact_out: &mut na,
-        }) {
+            col.as_mut_ptr(),
+            &mut act,
+            &mut na,
+        ) {
             return false;
         }
         if na == 0 {

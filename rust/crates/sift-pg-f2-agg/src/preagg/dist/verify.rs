@@ -1,9 +1,8 @@
-use super::bind::{CalValueInnerArgs, cal_value_inner, vqual_cell_verdict};
+use super::bind::{cal_value_inner, vqual_cell_verdict};
 use super::*;
 use crate::common::{host_alloc_in, host_realloc_ptr};
 use crate::preagg::elem::{
-    CSiftPreaggGranPrefix, CSiftPreaggPredBind, CellPredsPassInnerArgs,
-    SiftAggPreaggRangeMatchMonthArgs, cell_preds_pass_inner, dim_passes_inner,
+    CSiftPreaggGranPrefix, CSiftPreaggPredBind, cell_preds_pass_inner, dim_passes_inner,
     sift_agg_preagg_find_dim, sift_agg_preagg_range_match_month,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
@@ -60,50 +59,26 @@ fn vq_preds_ok(
         true
     }
 }
-#[derive(Debug)]
-pub struct SiftAggPreaggElemPostVisOkArgs<'a0, 'a1> {
-    pub o: *const CSiftF2GranOffer,
-    pub pcx: *mut HostMemCtx,
-    pub cd: *const CSiftPreaggCubeDesc,
-    pub rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    pub range_leaf: c_int,
-    pub month_leaf: c_int,
-    pub distinct_pay: bool,
-    pub rpay: *const c_int,
-    pub nkeys: c_int,
-    pub pbind: *const CSiftPreaggPredBind,
-    pub eb: *mut CSiftPreaggElemBind,
-    pub use_vq_cells: *mut bool,
-    pub use_month_cells: *mut bool,
-    pub has_const_month: *mut bool,
-    pub const_month: *mut i64,
-    pub pruned: &'a0 mut bool,
-    pub match_rows: *mut *mut u32,
-    pub match_cap: *mut u32,
-    pub nmatch: &'a1 mut u32,
-}
 pub unsafe fn sift_agg_preagg_elem_post_vis_ok(
-    SiftAggPreaggElemPostVisOkArgs {
-        o,
-        pcx,
-        cd,
-        rdim,
-        range_leaf,
-        month_leaf,
-        distinct_pay,
-        rpay,
-        nkeys,
-        pbind,
-        eb,
-        use_vq_cells,
-        use_month_cells,
-        has_const_month,
-        const_month,
-        pruned,
-        match_rows,
-        match_cap,
-        nmatch,
-    }: SiftAggPreaggElemPostVisOkArgs<'_, '_>,
+    o: *const CSiftF2GranOffer,
+    pcx: *mut HostMemCtx,
+    cd: *const CSiftPreaggCubeDesc,
+    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    range_leaf: c_int,
+    month_leaf: c_int,
+    distinct_pay: bool,
+    rpay: *const c_int,
+    nkeys: c_int,
+    pbind: *const CSiftPreaggPredBind,
+    eb: *mut CSiftPreaggElemBind,
+    use_vq_cells: *mut bool,
+    use_month_cells: *mut bool,
+    has_const_month: *mut bool,
+    const_month: *mut i64,
+    pruned: &mut bool,
+    match_rows: *mut *mut u32,
+    match_cap: *mut u32,
+    nmatch: &mut u32,
 ) -> bool {
     unsafe {
         *use_vq_cells = false;
@@ -164,14 +139,14 @@ pub unsafe fn sift_agg_preagg_elem_post_vis_ok(
             return false;
         }
         if !rdim.is_null() {
-            if !sift_agg_preagg_range_match_month(SiftAggPreaggRangeMatchMonthArgs {
+            if !sift_agg_preagg_range_match_month(
                 o,
                 pcx,
-                dim: rdim,
+                rdim,
                 range_leaf,
                 cd,
-                month_dim: ebr.range_month_dim,
-                pb: pbind.cast_mut(),
+                ebr.range_month_dim,
+                pbind.cast_mut(),
                 distinct_pay,
                 rpay,
                 nkeys,
@@ -179,7 +154,7 @@ pub unsafe fn sift_agg_preagg_elem_post_vis_ok(
                 match_rows,
                 match_cap,
                 nmatch,
-            }) {
+            ) {
                 return false;
             }
             if *nmatch == 0 && !*use_month_cells {
@@ -222,30 +197,16 @@ pub unsafe fn sift_agg_preagg_dim_keys_ok(
     }
     unsafe { crate::abi_readers::star_dim_int_keys_ok(dim.cast(), fslots, slot) }
 }
-#[derive(Debug)]
-pub struct SiftAggPreaggDimFilterOkArgs {
-    pub dim: *const c_void,
-    pub fslots: *const c_int,
-    pub slot: c_int,
-    pub raw_leaf: c_int,
-    pub preds: *const SiftColPred,
-    pub npred: c_int,
-    pub allow_eq: bool,
-    pub fdims: *mut CSiftPreaggFilterDim,
-    pub nfdims: *mut c_int,
-}
 pub unsafe fn sift_agg_preagg_dim_filter_ok(
-    SiftAggPreaggDimFilterOkArgs {
-        dim,
-        fslots,
-        slot,
-        raw_leaf,
-        preds,
-        npred,
-        allow_eq,
-        fdims,
-        nfdims,
-    }: SiftAggPreaggDimFilterOkArgs,
+    dim: *const c_void,
+    fslots: *const c_int,
+    slot: c_int,
+    raw_leaf: c_int,
+    preds: *const SiftColPred,
+    npred: c_int,
+    allow_eq: bool,
+    fdims: *mut CSiftPreaggFilterDim,
+    nfdims: *mut c_int,
 ) -> bool {
     unsafe {
         if !sift_agg_preagg_dim_keys_ok(dim, fslots, slot) {
@@ -295,35 +256,19 @@ pub unsafe fn sift_agg_preagg_elem_bind_fdims(
         true
     }
 }
-pub(crate) struct ElemCellPassesInnerArgs {
-    pub(crate) o: *const CSiftF2GranOffer,
-    pub(crate) preds: *const SiftColPred,
-    pub(crate) npred: c_int,
-    pub(crate) cd: *const CSiftPreaggCubeDesc,
-    pub(crate) dicts: *const CSiftKeyDict,
-    pub(crate) grp: *const CSiftPreaggGroupHdr,
-    pub(crate) pbind: *const CSiftPreaggPredBind,
-    pub(crate) eb: *const CSiftPreaggElemBind,
-    pub(crate) psets: *mut CSiftPredSet,
-    pub(crate) key_dim: c_int,
-    pub(crate) is_per_fact: bool,
-    pub(crate) use_vq_cells: bool,
-}
 pub(crate) unsafe fn elem_cell_passes_inner(
-    ElemCellPassesInnerArgs {
-        o,
-        preds,
-        npred,
-        cd,
-        dicts,
-        grp,
-        pbind,
-        eb,
-        psets,
-        key_dim,
-        is_per_fact,
-        use_vq_cells,
-    }: ElemCellPassesInnerArgs,
+    o: *const CSiftF2GranOffer,
+    preds: *const SiftColPred,
+    npred: c_int,
+    cd: *const CSiftPreaggCubeDesc,
+    dicts: *const CSiftKeyDict,
+    grp: *const CSiftPreaggGroupHdr,
+    pbind: *const CSiftPreaggPredBind,
+    eb: *const CSiftPreaggElemBind,
+    psets: *mut CSiftPredSet,
+    key_dim: c_int,
+    is_per_fact: bool,
+    use_vq_cells: bool,
 ) -> bool {
     unsafe {
         if cd.is_null() || grp.is_null() || pbind.is_null() || eb.is_null() {
@@ -357,17 +302,7 @@ pub(crate) unsafe fn elem_cell_passes_inner(
                 return false;
             }
         }
-        if npred > 0
-            && !cell_preds_pass_inner(CellPredsPassInnerArgs {
-                o,
-                preds,
-                npred,
-                cd,
-                dicts,
-                grp,
-                pred_dim: ebr.pred_dim,
-                psets,
-            })
+        if npred > 0 && !cell_preds_pass_inner(o, preds, npred, cd, dicts, grp, ebr.pred_dim, psets)
         {
             return false;
         }
@@ -408,7 +343,7 @@ pub(crate) unsafe fn elem_cell_passes_inner(
                     }
                     let du = d as usize;
                     let mask = &mut *mut_eb.dpred_masks.add(k);
-                    let dict_ptr = { &raw const (*dicts.add(du)).d };
+                    let dict_ptr = &raw const (*dicts.add(du)).d;
                     if mask.dict != dict_ptr {
                         sift_agg_preagg_dpred_eval_mask(
                             &vqr.dpred[k],
@@ -449,38 +384,20 @@ pub(crate) unsafe fn elem_cell_passes_inner(
         true
     }
 }
-#[derive(Debug)]
-pub struct SiftAggPreaggElemVerifyCellsArgs {
-    pub o: *const CSiftF2GranOffer,
-    pub preds: *const SiftColPred,
-    pub npred: c_int,
-    pub cd: *const CSiftPreaggCubeDesc,
-    pub dicts: *const CSiftKeyDict,
-    pub gran: *const CSiftPreaggGranPrefix,
-    pub pbind: *const CSiftPreaggPredBind,
-    pub eb: *const CSiftPreaggElemBind,
-    pub psets: *mut CSiftPredSet,
-    pub key_dim: c_int,
-    pub is_per_fact: bool,
-    pub use_vq_cells: bool,
-    pub check_month_tz: bool,
-}
 pub unsafe fn sift_agg_preagg_elem_verify_cells(
-    SiftAggPreaggElemVerifyCellsArgs {
-        o,
-        preds,
-        npred,
-        cd,
-        dicts,
-        gran,
-        pbind,
-        eb,
-        psets,
-        key_dim,
-        is_per_fact,
-        use_vq_cells,
-        check_month_tz,
-    }: SiftAggPreaggElemVerifyCellsArgs,
+    o: *const CSiftF2GranOffer,
+    preds: *const SiftColPred,
+    npred: c_int,
+    cd: *const CSiftPreaggCubeDesc,
+    dicts: *const CSiftKeyDict,
+    gran: *const CSiftPreaggGranPrefix,
+    pbind: *const CSiftPreaggPredBind,
+    eb: *const CSiftPreaggElemBind,
+    psets: *mut CSiftPredSet,
+    key_dim: c_int,
+    is_per_fact: bool,
+    use_vq_cells: bool,
+    check_month_tz: bool,
 ) -> bool {
     unsafe {
         if !use_vq_cells && !check_month_tz {
@@ -497,7 +414,7 @@ pub unsafe fn sift_agg_preagg_elem_verify_cells(
             let grp = base.add(c * csize).cast::<CSiftPreaggGroupHdr>();
             let empty = (*grp).row_count == 0;
             if empty
-                || !elem_cell_passes_inner(ElemCellPassesInnerArgs {
+                || !elem_cell_passes_inner(
                     o,
                     preds,
                     npred,
@@ -509,8 +426,8 @@ pub unsafe fn sift_agg_preagg_elem_verify_cells(
                     psets,
                     key_dim,
                     is_per_fact,
-                    use_vq_cells: false,
-                })
+                    false,
+                )
             {
                 continue;
             }
@@ -541,16 +458,16 @@ pub unsafe fn sift_agg_preagg_elem_verify_cells(
                     } else {
                         true
                     };
-                    if !cal_value_inner(CalValueInnerArgs {
+                    if !cal_value_inner(
                         cd,
                         grp,
-                        dim: ebr.month_key_dim,
-                        stride: ebr.cal_stride,
-                        typid: ebr.cal_typid,
-                        date_source: date_src,
-                        check_tz: true,
-                        out: &mut dummy,
-                    }) {
+                        ebr.month_key_dim,
+                        ebr.cal_stride,
+                        ebr.cal_typid,
+                        date_src,
+                        true,
+                        &mut dummy,
+                    ) {
                         return false;
                     }
                     last_ok_cal_key = Some(cal_key);
@@ -587,30 +504,16 @@ pub unsafe fn sift_agg_preagg_dist_dvals_grow(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftAggPreaggMonthVecPutArgs {
-    pub data: *mut u8,
-    pub valid: *mut u64,
-    pub i32_lane: bool,
-    pub cd: *const CSiftPreaggCubeDesc,
-    pub eb: *const CSiftPreaggElemBind,
-    pub has_const: bool,
-    pub const_month: i64,
-    pub grp: *const CSiftPreaggGroupHdr,
-    pub n: u32,
-}
 pub unsafe fn sift_agg_preagg_month_vec_put(
-    SiftAggPreaggMonthVecPutArgs {
-        data,
-        valid,
-        i32_lane,
-        cd,
-        eb,
-        has_const,
-        const_month,
-        grp,
-        n,
-    }: SiftAggPreaggMonthVecPutArgs,
+    data: *mut u8,
+    valid: *mut u64,
+    i32_lane: bool,
+    cd: *const CSiftPreaggCubeDesc,
+    eb: *const CSiftPreaggElemBind,
+    has_const: bool,
+    const_month: i64,
+    grp: *const CSiftPreaggGroupHdr,
+    n: u32,
 ) {
     unsafe {
         let mut val = const_month;
@@ -628,16 +531,16 @@ pub unsafe fn sift_agg_preagg_month_vec_put(
             } else {
                 true
             };
-            if !cal_value_inner(CalValueInnerArgs {
+            if !cal_value_inner(
                 cd,
                 grp,
-                dim: ebr.month_key_dim,
-                stride: ebr.cal_stride,
-                typid: ebr.cal_typid,
-                date_source: date_src,
-                check_tz: false,
-                out: &mut val,
-            }) {
+                ebr.month_key_dim,
+                ebr.cal_stride,
+                ebr.cal_typid,
+                date_src,
+                false,
+                &mut val,
+            ) {
                 return;
             }
         }

@@ -1,6 +1,6 @@
 pub(crate) use crate::leaf::ops::{
-    SiftF2ePgDecodeViewArgs, sift_f2e_pg_decode_keyp, sift_f2e_pg_decode_payloads,
-    sift_f2e_pg_decode_view, sift_f2e_pg_f2scan_decode_view,
+    sift_f2e_pg_decode_keyp, sift_f2e_pg_decode_payloads, sift_f2e_pg_decode_view,
+    sift_f2e_pg_f2scan_decode_view,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
@@ -195,23 +195,23 @@ pub unsafe fn sift_f2_scan_decode_pred_views(
             for c in col..(col + nleaves) {
                 let vc = views.add(c);
                 if (*vc).isnull.is_null() {
-                    decode_view_and_count(DecodeViewAndCountArgs {
-                        def: cols.add(c),
+                    decode_view_and_count(
+                        cols.add(c),
                         v,
-                        leaf: c as i32,
+                        c as i32,
                         n,
-                        as_dict: false,
+                        false,
                         rows,
                         nrows,
                         vc,
-                        bytes_decoded: dv.bytes_decoded,
-                    });
+                        dv.bytes_decoded,
+                    );
                 }
             }
         }
     }
 }
-struct DecodeViewAndCountArgs {
+unsafe fn decode_view_and_count(
     def: *const SiftColDef,
     v: *const c_void,
     leaf: c_int,
@@ -221,33 +221,10 @@ struct DecodeViewAndCountArgs {
     nrows: c_int,
     vc: *mut CColView,
     bytes_decoded: *mut u64,
-}
-unsafe fn decode_view_and_count(
-    DecodeViewAndCountArgs {
-        def,
-        v,
-        leaf,
-        n,
-        as_dict,
-        rows,
-        nrows,
-        vc,
-        bytes_decoded,
-    }: DecodeViewAndCountArgs,
 ) {
     unsafe {
         let mut eb = SiftErrBuf::uninit_header();
-        sift_f2e_pg_decode_view(SiftF2ePgDecodeViewArgs {
-            def,
-            v,
-            col: leaf,
-            n,
-            as_dict,
-            rows,
-            nrows,
-            out: vc,
-            err: eb.as_mut_ptr(),
-        });
+        sift_f2e_pg_decode_view(def, v, leaf, n, as_dict, rows, nrows, vc, eb.as_mut_ptr());
         if !bytes_decoded.is_null() {
             let b = sift_f2_colview_decoded_bytes(vc, n, rows, nrows);
             *bytes_decoded += b;
@@ -289,17 +266,17 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
                 let lu = leaf as usize;
                 let vl = views.add(lu);
                 if (*vl).isnull.is_null() {
-                    decode_view_and_count(DecodeViewAndCountArgs {
-                        def: cols.add(lu),
+                    decode_view_and_count(
+                        cols.add(lu),
                         v,
                         leaf,
                         n,
-                        as_dict: false,
+                        false,
                         rows,
                         nrows,
-                        vc: vl,
-                        bytes_decoded: dv.bytes_decoded,
-                    });
+                        vl,
+                        dv.bytes_decoded,
+                    );
                 }
             }
         }
@@ -317,17 +294,17 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
                     } else {
                         *dv.sink_dict.add(j)
                     };
-                    decode_view_and_count(DecodeViewAndCountArgs {
-                        def: cols.add(lu),
+                    decode_view_and_count(
+                        cols.add(lu),
                         v,
                         leaf,
                         n,
                         as_dict,
                         rows,
                         nrows,
-                        vc: vl,
-                        bytes_decoded: dv.bytes_decoded,
-                    });
+                        vl,
+                        dv.bytes_decoded,
+                    );
                 }
                 let path = (*cols.add(lu)).path;
                 let has_path = if path.is_null() { false } else { *path != 0 };

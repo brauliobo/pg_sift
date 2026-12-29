@@ -7,8 +7,7 @@ use crate::leaf::pg_req::{f2_palloc_in, scan};
 use crate::leaf::scan_planning::begin_index_morsel;
 use crate::map::abi::{CMapAggPipe, CMapUnEmit};
 use crate::preagg::ord::{
-    SiftR3PgPreaggCoverPartsArgs, SiftR3PgTwoPreaggCtxInitArgs, sift_r3_pg_preagg_cover_parts,
-    sift_r3_pg_two_preagg_ctx_finish, sift_r3_pg_two_preagg_ctx_init,
+    sift_r3_pg_preagg_cover_parts, sift_r3_pg_two_preagg_ctx_finish, sift_r3_pg_two_preagg_ctx_init,
 };
 use crate::scan::fetch_part::sift_f2_scan_set_scope_router;
 use crate::scan::fill::CAggScan;
@@ -249,29 +248,16 @@ unsafe fn mark_slot0_derives(
         }
     }
 }
-pub(crate) struct SiftR3RsAggPreaggMapInjectiveArgs<'a0, 'a1> {
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) em: *mut c_void,
-    pub(crate) eev: *mut c_void,
-    pub(crate) pipe: *const c_void,
-    pub(crate) dict_ptr: *const CSiftGranuleDict,
-    pub(crate) pcx: *mut HostMemCtx,
-    pub(crate) keep: *mut u64,
-    pub(crate) out: &'a0 mut bool,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
-    SiftR3RsAggPreaggMapInjectiveArgs {
-        spec,
-        em,
-        eev,
-        pipe,
-        dict_ptr,
-        pcx,
-        keep,
-        out,
-        err,
-    }: SiftR3RsAggPreaggMapInjectiveArgs<'_, '_>,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    em: *mut c_void,
+    eev: *mut c_void,
+    pipe: *const c_void,
+    dict_ptr: *const CSiftGranuleDict,
+    pcx: *mut HostMemCtx,
+    keep: *mut u64,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let agg_spec = spec.cast::<CSiftAggSpec>();
 
@@ -465,35 +451,19 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
         finish_out(out, err, inj)
     }
 }
-#[derive(Debug)]
-pub struct SiftR3RsPreaggCoverPartsArgs<'a0> {
-    pub heap: *mut HostRel,
-    pub base: *mut c_void,
-    pub snap: *mut HostSnap,
-    pub router: *const c_void,
-    pub stored: *mut sift_abi::PgList,
-    pub skip_out: *mut *const u64,
-    pub nskip_out: *mut c_int,
-    pub fold_fn: *const c_void,
-    pub arg: *mut c_void,
-    pub out: &'a0 mut *const c_void,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_rs_preagg_cover_parts(
-    SiftR3RsPreaggCoverPartsArgs {
-        heap,
-        base,
-        snap,
-        router,
-        stored,
-        skip_out,
-        nskip_out,
-        fold_fn,
-        arg,
-        out,
-        err,
-    }: SiftR3RsPreaggCoverPartsArgs<'_>,
-) -> SiftStatus {
+    heap: *mut HostRel,
+    base: *mut c_void,
+    snap: *mut HostSnap,
+    router: *const c_void,
+    stored: *mut sift_abi::PgList,
+    skip_out: *mut *const u64,
+    nskip_out: *mut c_int,
+    fold_fn: *const c_void,
+    arg: *mut c_void,
+    out: &mut *const c_void,
+    err: *mut SiftErrBuf,
+) {
     unsafe {
         let res = {
             *skip_out = ptr::null();
@@ -501,79 +471,50 @@ pub unsafe fn sift_r3_rs_preagg_cover_parts(
             if stored.is_null() {
                 ptr::null()
             } else {
-                sift_r3_pg_preagg_cover_parts(SiftR3PgPreaggCoverPartsArgs {
+                sift_r3_pg_preagg_cover_parts(
                     heap,
-                    base: base.cast(),
+                    base.cast(),
                     snap,
                     router,
-                    stored: stored.cast(),
+                    stored.cast(),
                     skip_out,
                     nskip_out,
                     fold_fn,
                     arg,
                     err,
-                })
+                )
             }
         };
-        finish_out(out, err, res)
+        crate::common::write_out(out, err, res)
     }
 }
-pub unsafe fn sift_r3_rs_two_preagg_ctx_finish(
-    ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_rs_two_preagg_ctx_finish(ctx: *mut c_void, err: *mut SiftErrBuf) {
     unsafe { sift_r3_pg_two_preagg_ctx_finish(ctx, err) };
-    err_status(err)
-}
-#[derive(Debug)]
-pub struct SiftR3RsTwoPreaggCtxInitArgs<'a0> {
-    pub ctx: *mut c_void,
-    pub u: *mut c_void,
-    pub outer_spec: *const c_void,
-    pub outer_group: *mut c_void,
-    pub plan: *const sift_abi::handles::Plan,
-    pub ext: *const c_void,
-    pub inner_spec: *const c_void,
-    pub inner_group: *mut c_void,
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub keys: *mut c_void,
-    pub nkeys: c_int,
-    pub snap: *mut HostSnap,
-    pub router: *const c_void,
-    pub stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub star: *mut c_void,
-    pub shared_stored: *mut c_void,
-    pub shared: *mut c_void,
-    pub out: &'a0 mut bool,
-    pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_rs_two_preagg_ctx_init(
-    SiftR3RsTwoPreaggCtxInitArgs {
-        ctx,
-        u,
-        outer_spec,
-        outer_group,
-        plan,
-        ext,
-        inner_spec,
-        inner_group,
-        heap,
-        index,
-        keys,
-        nkeys,
-        snap,
-        router,
-        stats,
-        star,
-        shared_stored,
-        shared,
-        out,
-        err,
-    }: SiftR3RsTwoPreaggCtxInitArgs<'_>,
-) -> SiftStatus {
+    ctx: *mut c_void,
+    u: *mut c_void,
+    outer_spec: *const c_void,
+    outer_group: *mut c_void,
+    plan: *const sift_abi::handles::Plan,
+    ext: *const c_void,
+    inner_spec: *const c_void,
+    inner_group: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    keys: *mut c_void,
+    nkeys: c_int,
+    snap: *mut HostSnap,
+    router: *const c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    star: *mut c_void,
+    shared_stored: *mut c_void,
+    shared: *mut c_void,
+    out: &mut bool,
+    err: *mut SiftErrBuf,
+) {
     unsafe {
-        let res = sift_r3_pg_two_preagg_ctx_init(SiftR3PgTwoPreaggCtxInitArgs {
+        let res = sift_r3_pg_two_preagg_ctx_init(
             ctx,
             u,
             outer_spec,
@@ -593,7 +534,7 @@ pub unsafe fn sift_r3_rs_two_preagg_ctx_init(
             shared_stored,
             shared,
             err,
-        });
-        finish_out(out, err, res)
+        );
+        crate::common::write_out(out, err, res)
     }
 }

@@ -32,8 +32,8 @@ use crate::win::plan_node::*;
 use crate::win::regroup_run::sift_win_regroup_over;
 use crate::win::stream_abi::{CSiftWinStats, CSiftWinVal};
 use crate::win::winx_glue::{
-    CSiftAggWinxRun, SiftAggWinxOpenArgs, sift_agg_winx_close, sift_agg_winx_datum,
-    sift_agg_winx_filters, sift_agg_winx_open, sift_agg_winx_step,
+    CSiftAggWinxRun, sift_agg_winx_close, sift_agg_winx_datum, sift_agg_winx_filters,
+    sift_agg_winx_open, sift_agg_winx_step,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
@@ -377,16 +377,16 @@ unsafe fn window_start(
             let (wx, pslot) = ((*st.spec).winx, (*st.spec).part_slot);
             let (oslot, filt) = ((*st.spec).ord_slot, st.filters);
             st.winx = c_try(|| {
-                sift_agg_winx_open(SiftAggWinxOpenArgs {
+                sift_agg_winx_open(
                     cx,
-                    w: wx,
-                    part_slot: pslot,
-                    ord_slot: oslot,
+                    wx,
+                    pslot,
+                    oslot,
                     src,
-                    filters: filt.cast_const().cast(),
-                    emit: winx_emit_cb,
-                    emit_arg: st_ptr.cast(),
-                })
+                    filt.cast_const().cast(),
+                    winx_emit_cb,
+                    st_ptr.cast(),
+                )
             })?;
         } else {
             let (sp, ca) = (st.spec, st.carry);

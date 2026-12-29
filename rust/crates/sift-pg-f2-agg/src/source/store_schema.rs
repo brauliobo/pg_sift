@@ -200,52 +200,39 @@ pub unsafe fn sift_r3_rs_proj_am_base_index(
     base: *mut c_void,
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe {
         let res = if base.is_null() || base == heap.cast() {
             core::ptr::null_mut()
         } else {
             sift_r3_pg_proj_am_base_index(rel.cast(), heap.cast(), base.cast(), err)
         };
-        finish_out(out, err, res)
+        crate::common::write_out(out, err, res)
     }
 }
 pub unsafe fn sift_r3_rs_proj_am_indexes(
     rel: *const sift_abi::HostRel,
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe {
         let res = sift_r3_pg_proj_am_indexes(rel.cast(), err);
-        finish_out(out, err, res)
+        crate::common::write_out(out, err, res)
     }
 }
-#[derive(Debug)]
-pub struct SiftR3RsProjAmPickArgs<'a0, 'a1> {
-    pub index: *mut HostRel,
-    pub base: *const c_void,
-    pub cols: *const c_void,
-    pub spec: *mut sift_abi::handles::SiftAggSpec,
-    pub all: f64,
-    pub rest: *mut f64,
-    pub out: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_rs_proj_am_pick(
-    SiftR3RsProjAmPickArgs {
-        index,
-        base,
-        cols,
-        spec,
-        all,
-        rest,
-        out,
-        err,
-    }: SiftR3RsProjAmPickArgs<'_, '_>,
-) -> SiftStatus {
+    index: *mut HostRel,
+    base: *const c_void,
+    cols: *const c_void,
+    spec: *mut sift_abi::handles::SiftAggSpec,
+    all: f64,
+    rest: *mut f64,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
+) {
     unsafe {
         let res = sift_r3_pg_proj_am_pick(index, base.cast(), cols, spec, all, rest, err);
-        finish_out(out, err, res)
+        crate::common::write_out(out, err, res)
     }
 }
 pub unsafe fn sift_r3_rs_proj_index_advice(
@@ -253,7 +240,6 @@ pub unsafe fn sift_r3_rs_proj_index_advice(
     rel: *mut sift_abi::HostRel,
     table: u32,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe { sift_r3_pg_proj_index_advice(root.cast(), rel, table, err) };
-    crate::common::err_status(err)
 }

@@ -89,80 +89,50 @@ fn last_included(fb: &CSiftWinFrameBuf, ex: u32, s: i64, e: i64, r: u64, g: u64)
     let peer = peer_range_at(fb, g);
     safe_last_included(ex, peer, s, e, r)
 }
-struct EvalNavArgs<'a0, 'a1, 'a2, 'a3> {
-    fb: &'a0 mut CSiftWinFrameBuf,
+unsafe fn eval_nav(
+    fb: &mut CSiftWinFrameBuf,
     f: usize,
     target: i64,
     scratch: *mut u8,
     rcx: *mut HostMemCtx,
-    out: &'a1 mut CSiftWinVal,
-    isnull: &'a2 mut bool,
-    isnan_out: &'a3 mut bool,
-    err: *mut SiftErrBuf,
-}
-unsafe fn eval_nav(
-    EvalNavArgs {
-        fb,
-        f,
-        target,
-        scratch,
-        rcx,
-        out,
-        isnull,
-        isnan_out,
-        err,
-    }: EvalNavArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
+    out: &mut CSiftWinVal,
+    isnull: &mut bool,
+    isnan_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *isnan_out = false;
         if target < 0 {
             *isnull = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::try_status!(load_row(fb, target as u64, scratch, rcx, err));
+        (load_row(fb, target as u64, scratch, rcx))?;
         let cell = *frame_row_cell_ptr(scratch, f);
         if cell.null {
             *isnull = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         *isnull = false;
         if cell.nan {
             *isnan_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         *out = cell.arg;
-        SiftStatus::Ok
+        Ok(())
     }
 }
-struct EvalAggRangeArgs<'a0, 'a1, 'a2, 'a3> {
-    fb: &'a0 mut CSiftWinFrameBuf,
+unsafe fn eval_agg_range(
+    fb: &mut CSiftWinFrameBuf,
     f: usize,
-    fn_spec: &'a1 CSiftWinFuncSpec,
+    fn_spec: &CSiftWinFuncSpec,
     ex: u32,
     s: i64,
     e: i64,
     r: u64,
     g: u64,
     scratch: *mut u8,
-    out: &'a2 mut CSiftWinVal,
-    isnull: &'a3 mut bool,
+    out: &mut CSiftWinVal,
+    isnull: &mut bool,
     err: *mut SiftErrBuf,
-}
-unsafe fn eval_agg_range(
-    EvalAggRangeArgs {
-        fb,
-        f,
-        fn_spec,
-        ex,
-        s,
-        e,
-        r,
-        g,
-        scratch,
-        out,
-        isnull,
-        err,
-    }: EvalAggRangeArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         let (mut cnt, mut sum_i, mut sum_f) = (0u64, 0i128, 0.0f64);
@@ -309,19 +279,18 @@ unsafe fn init_ntile(
 }
 pub unsafe fn sift_rs_win_frame_finish(
     fb_ptr: *mut CSiftWinFrameBuf,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let fb = &mut *fb_ptr;
         if fb.finished {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         fb.finished = true;
         if fb.nrows == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (row0, scratch, part_cx) = (fb.cur, fb.scratch, fb.part_cx);
-        crate::try_status!(load_row(fb, 0, row0, part_cx, err));
+        (load_row(fb, 0, row0, part_cx))?;
         let nf = fb.spec.n_funcs as usize;
         for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf)
             .iter()
@@ -329,32 +298,34 @@ pub unsafe fn sift_rs_win_frame_finish(
         {
             let fr = effective_frame(&fb.spec, &fn_spec);
             if fn_spec.kind == SWIN_NTILE {
-                crate::try_status!(init_ntile(fb, f, &fn_spec, row0, err));
+                crate::guard::call_host(|__eb| init_ntile(fb, f, &fn_spec, row0, __eb))?;
             }
             if is_full_partition_agg(fr, &fn_spec) {
                 let (mut val, mut isnull) = (CSiftWinVal::default(), false);
                 let nrows = fb.nrows;
-                crate::try_status!(eval_agg_range(EvalAggRangeArgs {
-                    fb,
-                    f,
-                    fn_spec: &fn_spec,
-                    ex: EXCL_NONE,
-                    s: 0,
-                    e: (nrows as i64) - 1,
-                    r: 0,
-                    g: 0,
-                    scratch,
-                    out: &mut val,
-                    isnull: &mut isnull,
-                    err
-                }));
+                crate::guard::call_host(|__eb| {
+                    eval_agg_range(
+                        fb,
+                        f,
+                        &fn_spec,
+                        EXCL_NONE,
+                        0,
+                        (nrows as i64) - 1,
+                        0,
+                        0,
+                        scratch,
+                        &mut val,
+                        &mut isnull,
+                        __eb,
+                    )
+                })?;
                 let ff = &mut *fb.func.add(f);
                 ff.full_val = val;
                 ff.full_null = isnull;
             }
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn sift_rs_win_frame_next(
     fb_ptr: *mut CSiftWinFrameBuf,
@@ -365,7 +336,7 @@ pub unsafe fn sift_rs_win_frame_next(
     unsafe {
         let fb = &mut *fb_ptr;
         if !fb.finished {
-            crate::try_status!(sift_rs_win_frame_finish(fb_ptr, err));
+            crate::try_status!(crate::common::status(sift_rs_win_frame_finish(fb_ptr), err));
         }
         let p = fb.nrows;
         if fb.emit_pos >= p {
@@ -379,7 +350,7 @@ pub unsafe fn sift_rs_win_frame_next(
         fb.emit_pos += 1;
         let (cur, scratch) = (fb.cur, fb.scratch);
         let rcx = if fb.spilled { fb.emit_cx } else { fb.part_cx };
-        crate::try_status!(load_row(fb, r, cur, rcx, err));
+        crate::try_status!(crate::common::status(load_row(fb, r, cur, rcx), err));
         let g = frame_row_peer_grp(cur);
         *out_row.cast::<u64>() = frame_row_tag(cur);
         *out_row.add(8).cast::<u64>() = r;
@@ -423,17 +394,19 @@ pub unsafe fn sift_rs_win_frame_next(
                             val = fn_spec.default_val;
                         }
                     } else {
-                        crate::try_status!(eval_nav(EvalNavArgs {
-                            fb,
-                            f,
-                            target: (r - off) as i64,
-                            scratch,
-                            rcx,
-                            out: &mut val,
-                            isnull: &mut isnull,
-                            isnan_out: &mut isnan_res,
+                        crate::try_status!(crate::common::status(
+                            eval_nav(
+                                fb,
+                                f,
+                                (r - off) as i64,
+                                scratch,
+                                rcx,
+                                &mut val,
+                                &mut isnull,
+                                &mut isnan_res
+                            ),
                             err
-                        }));
+                        ));
                     }
                 }
                 SWIN_LEAD => {
@@ -444,50 +417,56 @@ pub unsafe fn sift_rs_win_frame_next(
                             val = fn_spec.default_val;
                         }
                     } else {
-                        crate::try_status!(eval_nav(EvalNavArgs {
-                            fb,
-                            f,
-                            target: (r + off) as i64,
-                            scratch,
-                            rcx,
-                            out: &mut val,
-                            isnull: &mut isnull,
-                            isnan_out: &mut isnan_res,
+                        crate::try_status!(crate::common::status(
+                            eval_nav(
+                                fb,
+                                f,
+                                (r + off) as i64,
+                                scratch,
+                                rcx,
+                                &mut val,
+                                &mut isnull,
+                                &mut isnan_res
+                            ),
                             err
-                        }));
+                        ));
                     }
                 }
                 SWIN_FIRST_VALUE => {
                     let fr = effective_frame(&fb.spec, &fn_spec);
                     let (lo, hi) = frame_bounds(fb, fr, r, g);
                     let target = kth_included(fb, fr.exclude, lo, hi, r, g, 0);
-                    crate::try_status!(eval_nav(EvalNavArgs {
-                        fb,
-                        f,
-                        target,
-                        scratch,
-                        rcx,
-                        out: &mut val,
-                        isnull: &mut isnull,
-                        isnan_out: &mut isnan_res,
+                    crate::try_status!(crate::common::status(
+                        eval_nav(
+                            fb,
+                            f,
+                            target,
+                            scratch,
+                            rcx,
+                            &mut val,
+                            &mut isnull,
+                            &mut isnan_res
+                        ),
                         err
-                    }));
+                    ));
                 }
                 SWIN_LAST_VALUE => {
                     let fr = effective_frame(&fb.spec, &fn_spec);
                     let (lo, hi) = frame_bounds(fb, fr, r, g);
                     let target = last_included(fb, fr.exclude, lo, hi, r, g);
-                    crate::try_status!(eval_nav(EvalNavArgs {
-                        fb,
-                        f,
-                        target,
-                        scratch,
-                        rcx,
-                        out: &mut val,
-                        isnull: &mut isnull,
-                        isnan_out: &mut isnan_res,
+                    crate::try_status!(crate::common::status(
+                        eval_nav(
+                            fb,
+                            f,
+                            target,
+                            scratch,
+                            rcx,
+                            &mut val,
+                            &mut isnull,
+                            &mut isnan_res
+                        ),
                         err
-                    }));
+                    ));
                 }
                 SWIN_NTH_VALUE => {
                     let cell = *frame_row_cell_ptr(cur, f);
@@ -517,17 +496,19 @@ pub unsafe fn sift_rs_win_frame_next(
                         let fr = effective_frame(&fb.spec, &fn_spec);
                         let (lo, hi) = frame_bounds(fb, fr, r, g);
                         let target = kth_included(fb, fr.exclude, lo, hi, r, g, (n_val - 1) as u64);
-                        crate::try_status!(eval_nav(EvalNavArgs {
-                            fb,
-                            f,
-                            target,
-                            scratch,
-                            rcx,
-                            out: &mut val,
-                            isnull: &mut isnull,
-                            isnan_out: &mut isnan_res,
+                        crate::try_status!(crate::common::status(
+                            eval_nav(
+                                fb,
+                                f,
+                                target,
+                                scratch,
+                                rcx,
+                                &mut val,
+                                &mut isnull,
+                                &mut isnan_res
+                            ),
                             err
-                        }));
+                        ));
                     }
                 }
                 _ => {
@@ -538,20 +519,20 @@ pub unsafe fn sift_rs_win_frame_next(
                         isnull = ff.full_null;
                     } else {
                         let (lo, hi) = frame_bounds(fb, fr, r, g);
-                        crate::try_status!(eval_agg_range(EvalAggRangeArgs {
+                        crate::try_status!(eval_agg_range(
                             fb,
                             f,
-                            fn_spec: &fn_spec,
-                            ex: fr.exclude,
-                            s: lo,
-                            e: hi,
+                            &fn_spec,
+                            fr.exclude,
+                            lo,
+                            hi,
                             r,
                             g,
                             scratch,
-                            out: &mut val,
-                            isnull: &mut isnull,
+                            &mut val,
+                            &mut isnull,
                             err
-                        }));
+                        ));
                     }
                 }
             }

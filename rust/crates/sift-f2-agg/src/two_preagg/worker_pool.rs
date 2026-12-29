@@ -88,29 +88,16 @@ impl TwoParWorkerState {
     }
 }
 
-#[derive(Debug)]
-pub struct ComputeNativeKeysMaskArgs<'a0, 'a1, 'a2> {
-    pub has_ext: bool,
-    pub month_shifted: bool,
-    pub month_iv_pay: i32,
-    pub lookup_expand: u32,
-    pub month_key_idx: i32,
-    pub key_ecol: &'a0 [i32],
-    pub ext_kinds: &'a1 [u8],
-    pub ext_dims: &'a2 [i32],
-}
 /// Computes the `native_keys` bitmask (`two_preagg_par.c:native_keys`).
 pub fn compute_native_keys_mask(
-    ComputeNativeKeysMaskArgs {
-        has_ext,
-        month_shifted,
-        month_iv_pay,
-        lookup_expand,
-        month_key_idx,
-        key_ecol,
-        ext_kinds,
-        ext_dims,
-    }: ComputeNativeKeysMaskArgs<'_, '_, '_>,
+    has_ext: bool,
+    month_shifted: bool,
+    month_iv_pay: i32,
+    lookup_expand: u32,
+    month_key_idx: i32,
+    key_ecol: &[i32],
+    ext_kinds: &[u8],
+    ext_dims: &[i32],
 ) -> u32 {
     // Must match `SiftTwoKeyKind` in `src/agg/two/ffi.h`:
     // STWO_KEY_NONE=0, STWO_KEY_ELEM=1, STWO_KEY_RDIM_PAY=2, STWO_KEY_MONTH=3,

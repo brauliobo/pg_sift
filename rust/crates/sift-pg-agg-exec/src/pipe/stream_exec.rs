@@ -28,8 +28,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_agg_vexpr::ast::PgAstHost;
 use sift_agg_vexpr::stream::{
-    PlanStreamDatumArgs, StreamDatumPlan, StreamKeyWidth, fill_stream_batch_sel, plan_stream_datum,
-    stream_key_width,
+    StreamDatumPlan, StreamKeyWidth, fill_stream_batch_sel, plan_stream_datum, stream_key_width,
 };
 use sift_host::SiftError;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -86,7 +85,6 @@ struct StreamRunRs {
     fd: *mut FeedRs,
     se: CSiftStreamExec,
 }
-#[repr(C)]
 struct StreamStateRs {
     node: *mut c_void,
     priv_list: *mut c_void,
@@ -220,23 +218,23 @@ fn stream_agg_datum_rs(
         let a = &*sp.agg.add(j);
         let c = (a.val >= 0).then(|| &*sp.val.add(a.val as usize));
         let v = c.map(|_| &*g.v.add(a.val as usize));
-        let plan = plan_stream_datum(PlanStreamDatumArgs {
-            kind: a.kind,
-            restype: a.restype,
-            is_f64: c.is_some_and(|cv| cv.is_f64),
-            has_val: v.is_some(),
-            group_rows: g.rows,
-            v_n: v.map_or(0, |vv| vv.n),
-            v_n_nan: v.map_or(0, |vv| vv.n_nan),
-            v_sum_lo: v.map_or(0, |vv| vv.sum.lo),
-            v_sum_hi: v.map_or(0, |vv| vv.sum.hi),
-            v_min: v.map_or(0, |vv| vv.min),
-            v_max: v.map_or(0, |vv| vv.max),
-            v_fsum: v.map_or(0.0, |vv| vv.fsum),
-            v_fsum_overflow: v.is_some_and(|vv| vv.fsum_overflow),
-            v_fmin: v.map_or(0.0, |vv| vv.fmin),
-            v_fmax: v.map_or(0.0, |vv| vv.fmax),
-        });
+        let plan = plan_stream_datum(
+            a.kind,
+            a.restype,
+            c.is_some_and(|cv| cv.is_f64),
+            v.is_some(),
+            g.rows,
+            v.map_or(0, |vv| vv.n),
+            v.map_or(0, |vv| vv.n_nan),
+            v.map_or(0, |vv| vv.sum.lo),
+            v.map_or(0, |vv| vv.sum.hi),
+            v.map_or(0, |vv| vv.min),
+            v.map_or(0, |vv| vv.max),
+            v.map_or(0.0, |vv| vv.fsum),
+            v.is_some_and(|vv| vv.fsum_overflow),
+            v.map_or(0.0, |vv| vv.fmin),
+            v.map_or(0.0, |vv| vv.fmax),
+        );
         match plan {
             StreamDatumPlan::Null => Ok(None),
             StreamDatumPlan::Count(iv) | StreamDatumPlan::Int64(iv) => Ok(Some(iv as u64)),

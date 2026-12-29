@@ -10,36 +10,21 @@ pub enum CohortFoldAction {
     CommitAndClear = 2,
 }
 
-#[derive(Debug)]
-pub struct CohortStarRouteShareableArgs {
-    pub lead_has_star: bool,
-    pub cand_has_star: bool,
-    pub lead_ndims: i32,
-    pub cand_ndims: i32,
-    pub lead_has_route: bool,
-    pub lead_route_has_keys: bool,
-    pub lead_route_dim: i32,
-    pub cand_has_route: bool,
-    pub cand_route_has_keys: bool,
-    pub cand_route_dim: i32,
-}
 /// Checks whether two cohort arms can share one star-dimension table based on
 /// their presence, route-key-free flags, route dimension, and `xdims` match.
 #[inline]
 #[must_use]
 pub fn cohort_star_route_shareable(
-    CohortStarRouteShareableArgs {
-        lead_has_star,
-        cand_has_star,
-        lead_ndims,
-        cand_ndims,
-        lead_has_route,
-        lead_route_has_keys,
-        lead_route_dim,
-        cand_has_route,
-        cand_route_has_keys,
-        cand_route_dim,
-    }: CohortStarRouteShareableArgs,
+    lead_has_star: bool,
+    cand_has_star: bool,
+    lead_ndims: i32,
+    cand_ndims: i32,
+    lead_has_route: bool,
+    lead_route_has_keys: bool,
+    lead_route_dim: i32,
+    cand_has_route: bool,
+    cand_route_has_keys: bool,
+    cand_route_dim: i32,
 ) -> bool {
     if !lead_has_star || !cand_has_star || lead_ndims != cand_ndims {
         return false;

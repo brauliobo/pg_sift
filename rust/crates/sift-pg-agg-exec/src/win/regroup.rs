@@ -36,30 +36,16 @@ pub unsafe fn sift_rs_win_rg_fits(
     };
     regroup_fits(ts, n_part.max(0) as usize, rows, groups, keep, max_bytes)
 }
-#[derive(Debug)]
-pub struct SiftRsWinRgNewArgs {
-    pub types: *const u32,
-    pub ncols: c_int,
-    pub n_part: c_int,
-    pub ord: *const CRegroupOrdKey,
-    pub n_ord: c_int,
-    pub keep: u64,
-    pub max_bytes: u64,
-    pub max_rows_limit: u64,
-    pub max_groups_limit: u64,
-}
 pub unsafe fn sift_rs_win_rg_new(
-    SiftRsWinRgNewArgs {
-        types,
-        ncols,
-        n_part,
-        ord,
-        n_ord,
-        keep,
-        max_bytes,
-        max_rows_limit,
-        max_groups_limit,
-    }: SiftRsWinRgNewArgs,
+    types: *const u32,
+    ncols: c_int,
+    n_part: c_int,
+    ord: *const CRegroupOrdKey,
+    n_ord: c_int,
+    keep: u64,
+    max_bytes: u64,
+    max_rows_limit: u64,
+    max_groups_limit: u64,
 ) -> *mut WinRegroup {
     let (ts, ords) = unsafe {
         let ts = if ncols <= 0 || types.is_null() {
@@ -98,28 +84,15 @@ pub unsafe extern "C" fn sift_rs_win_rg_drop(p: *mut c_void) {
         drop(unsafe { Box::from_raw(p.cast::<WinRegroup>()) });
     }
 }
-#[derive(Debug)]
-pub struct SiftRsWinRgPushRowArgs {
-    pub p: *mut WinRegroup,
-    pub tag: u64,
-    pub key: *const i64,
-    pub nulls: *const bool,
-    pub genkey_bytes: u64,
-    pub states: *const u8,
-    pub cells: *const *const u8,
-    pub extra_datum_bytes: u64,
-}
 pub unsafe fn sift_rs_win_rg_push_row(
-    SiftRsWinRgPushRowArgs {
-        p,
-        tag,
-        key,
-        nulls,
-        genkey_bytes,
-        states,
-        cells,
-        extra_datum_bytes,
-    }: SiftRsWinRgPushRowArgs,
+    p: *mut WinRegroup,
+    tag: u64,
+    key: *const i64,
+    nulls: *const bool,
+    genkey_bytes: u64,
+    states: *const u8,
+    cells: *const *const u8,
+    extra_datum_bytes: u64,
 ) -> bool {
     unsafe {
         let (rg, key_s, nulls_s, states_s, cells_s) = {
@@ -264,28 +237,15 @@ pub unsafe fn sift_rs_win_rg_spill_peers(
     let np = rg.n_part;
     rg.advance_spill_peers(&cols[..np], m_u, opart_s);
 }
-#[derive(Debug)]
-pub struct SiftRsWinRgSealVecArgs {
-    pub data: *mut u8,
-    pub ostate: *const u8,
-    pub m: u32,
-    pub vtype: u32,
-    pub scale: i16,
-    pub valid_words: *mut u64,
-    pub nan_words: *mut u64,
-    pub out_vec: *mut CSiftVec,
-}
 pub unsafe fn sift_rs_win_rg_seal_vec(
-    SiftRsWinRgSealVecArgs {
-        data,
-        ostate,
-        m,
-        vtype,
-        scale,
-        valid_words,
-        nan_words,
-        out_vec,
-    }: SiftRsWinRgSealVecArgs,
+    data: *mut u8,
+    ostate: *const u8,
+    m: u32,
+    vtype: u32,
+    scale: i16,
+    valid_words: *mut u64,
+    nan_words: *mut u64,
+    out_vec: *mut CSiftVec,
 ) {
     let (states, valid, nan, out) = unsafe {
         (

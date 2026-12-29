@@ -1,10 +1,9 @@
 use crate::common::{err_failed, host_alloc_in};
 use crate::consts::SIFT_PF_WINDOW_GRANULES;
 use crate::leaf::pg::{
-    CSiftLazyGranule, SiftF2asPgGranStrCodesArgs, SiftF2asPgL0SlabReadArgs,
-    sift_f2as_pg_call_void_cb, sift_f2as_pg_gran_read, sift_f2as_pg_gran_str_codes,
-    sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_vec_cursor_decode,
-    sift_f2as_pg_vec_cursor_open,
+    CSiftLazyGranule, sift_f2as_pg_call_void_cb, sift_f2as_pg_gran_read,
+    sift_f2as_pg_gran_str_codes, sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load,
+    sift_f2as_pg_vec_cursor_decode, sift_f2as_pg_vec_cursor_open,
 };
 use crate::sink::patch::{child_can_dict, pull_granule_answered, pull_read_ahead_prefetch};
 use crate::sink::slice::{
@@ -110,16 +109,16 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
         }
         let gv = p.byte_add(OFF_GV);
         if !gr.every_elem && run_elems.saturating_mul(2) < n {
-            let ok = sift_f2as_pg_gran_str_codes(SiftF2asPgGranStrCodesArgs {
+            let ok = sift_f2as_pg_gran_str_codes(
                 gv,
                 leaf,
-                runs: gr.runs,
-                nruns: gr.nruns,
+                gr.runs,
+                gr.nruns,
                 codes,
-                valid_or_null: valid.cast(),
+                valid.cast(),
                 dict,
                 err,
-            });
+            );
             if err_failed(err) || !ok {
                 return false;
             }
@@ -135,16 +134,8 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
         if isnull.is_null() {
             return false;
         }
-        let ok = sift_f2as_pg_gran_str_codes(SiftF2asPgGranStrCodesArgs {
-            gv,
-            leaf,
-            runs: ptr::null(),
-            nruns: 0,
-            codes,
-            valid_or_null: isnull.cast(),
-            dict,
-            err,
-        });
+        let ok =
+            sift_f2as_pg_gran_str_codes(gv, leaf, ptr::null(), 0, codes, isnull.cast(), dict, err);
         if err_failed(err) || !ok {
             return false;
         }
@@ -437,18 +428,18 @@ pub(crate) unsafe fn pull_read_slab_impl(
             pull_field::<*mut c_void>(p, OFF_SNAP),
         );
         let rb_ptr = pull_field_mut::<*mut CSiftRowBuf>(p, OFF_RB);
-        sift_f2as_pg_l0_slab_read(SiftF2asPgL0SlabReadArgs {
-            rel: index.cast(),
-            pid: (*e).part_id,
-            e: ptr::null(),
+        sift_f2as_pg_l0_slab_read(
+            index.cast(),
+            (*e).part_id,
+            ptr::null(),
             l0_head,
-            rb_io: rb_ptr,
-            spec: &(*f).spec,
-            snap: snap.cast(),
-            want: want.as_ptr(),
-            sort_rb: false,
+            rb_ptr,
+            &(*f).spec,
+            snap.cast(),
+            want.as_ptr(),
+            false,
             err,
-        })
+        )
     }
 }
 /* ---- ext_ahead.c ---- */

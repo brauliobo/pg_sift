@@ -1,7 +1,6 @@
 use core::slice;
 use sift_agg_vexpr::{
-    ArithF32Args, ArithF64Args, ArithI16Args, ArithI32Args, ArithI64Args, FailTracker, VecOpCode,
-    VexprErrKind, arith_f32, arith_f64, arith_i16, arith_i32, arith_i64,
+    FailTracker, VecOpCode, VexprErrKind, arith_f32, arith_f64, arith_i16, arith_i32, arith_i64,
 };
 use sift_vec::{BitMask2048, VEC_LEN, VEC_WORDS};
 /// C-ABI mirror of `Fail` in `src/agg/vec.h`.
@@ -155,7 +154,7 @@ unsafe fn run_un<T, F>(
     }
 }
 macro_rules! export_vx_bin {
-    ($name:ident, $ty:ty, $op:expr, $kern:ident, $args:ident) => {
+    ($name:ident, $ty:ty, $op:expr, $kern:ident) => {
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(
             d: *mut $ty,
@@ -167,36 +166,12 @@ macro_rules! export_vx_bin {
             n: u16,
             f: *mut CVexprFail,
         ) {
-            unsafe {
-                run_bin(
-                    $op,
-                    d,
-                    a,
-                    b,
-                    bc,
-                    bk,
-                    chk,
-                    n,
-                    f,
-                    |op, a, b, imm, chk, n_raw, out, fail| {
-                        $kern($args {
-                            op,
-                            a,
-                            b,
-                            imm,
-                            chk,
-                            n_raw,
-                            out,
-                            fail,
-                        })
-                    },
-                )
-            };
+            unsafe { run_bin($op, d, a, b, bc, bk, chk, n, f, $kern) };
         }
     };
 }
 macro_rules! export_vx_un {
-    ($name:ident, $ty:ty, $op:expr, $kern:ident, $args:ident) => {
+    ($name:ident, $ty:ty, $op:expr, $kern:ident) => {
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(
             d: *mut $ty,
@@ -205,57 +180,36 @@ macro_rules! export_vx_un {
             n: u16,
             f: *mut CVexprFail,
         ) {
-            unsafe {
-                run_un(
-                    $op,
-                    d,
-                    a,
-                    chk,
-                    n,
-                    f,
-                    |op, a, b, imm, chk, n_raw, out, fail| {
-                        $kern($args {
-                            op,
-                            a,
-                            b,
-                            imm,
-                            chk,
-                            n_raw,
-                            out,
-                            fail,
-                        })
-                    },
-                )
-            };
+            unsafe { run_un($op, d, a, chk, n, f, $kern) };
         }
     };
 }
-export_vx_bin!(vx_add_i32, i32, VecOpCode::Add, arith_i32, ArithI32Args);
-export_vx_bin!(vx_sub_i32, i32, VecOpCode::Sub, arith_i32, ArithI32Args);
-export_vx_bin!(vx_mul_i32, i32, VecOpCode::Mul, arith_i32, ArithI32Args);
-export_vx_bin!(vx_div_i32, i32, VecOpCode::Div, arith_i32, ArithI32Args);
-export_vx_bin!(vx_mod_i32, i32, VecOpCode::Mod, arith_i32, ArithI32Args);
-export_vx_bin!(vx_add_i64, i64, VecOpCode::Add, arith_i64, ArithI64Args);
-export_vx_bin!(vx_sub_i64, i64, VecOpCode::Sub, arith_i64, ArithI64Args);
-export_vx_bin!(vx_mul_i64, i64, VecOpCode::Mul, arith_i64, ArithI64Args);
-export_vx_bin!(vx_div_i64, i64, VecOpCode::Div, arith_i64, ArithI64Args);
-export_vx_bin!(vx_mod_i64, i64, VecOpCode::Mod, arith_i64, ArithI64Args);
-export_vx_bin!(vx_add_f64, f64, VecOpCode::Add, arith_f64, ArithF64Args);
-export_vx_bin!(vx_sub_f64, f64, VecOpCode::Sub, arith_f64, ArithF64Args);
-export_vx_bin!(vx_mul_f64, f64, VecOpCode::Mul, arith_f64, ArithF64Args);
-export_vx_bin!(vx_div_f64, f64, VecOpCode::Div, arith_f64, ArithF64Args);
-export_vx_bin!(vx_add_i16, i32, VecOpCode::Add, arith_i16, ArithI16Args);
-export_vx_bin!(vx_sub_i16, i32, VecOpCode::Sub, arith_i16, ArithI16Args);
-export_vx_bin!(vx_mul_i16, i32, VecOpCode::Mul, arith_i16, ArithI16Args);
-export_vx_bin!(vx_div_i16, i32, VecOpCode::Div, arith_i16, ArithI16Args);
-export_vx_bin!(vx_mod_i16, i32, VecOpCode::Mod, arith_i16, ArithI16Args);
-export_vx_bin!(vx_add_f32, f64, VecOpCode::Add, arith_f32, ArithF32Args);
-export_vx_bin!(vx_sub_f32, f64, VecOpCode::Sub, arith_f32, ArithF32Args);
-export_vx_bin!(vx_mul_f32, f64, VecOpCode::Mul, arith_f32, ArithF32Args);
-export_vx_bin!(vx_div_f32, f64, VecOpCode::Div, arith_f32, ArithF32Args);
-export_vx_un!(vx_neg_i16, i32, VecOpCode::Neg, arith_i16, ArithI16Args);
-export_vx_un!(vx_abs_i16, i32, VecOpCode::Abs, arith_i16, ArithI16Args);
-export_vx_un!(vx_neg_i32, i32, VecOpCode::Neg, arith_i32, ArithI32Args);
-export_vx_un!(vx_abs_i32, i32, VecOpCode::Abs, arith_i32, ArithI32Args);
-export_vx_un!(vx_neg_i64, i64, VecOpCode::Neg, arith_i64, ArithI64Args);
-export_vx_un!(vx_abs_i64, i64, VecOpCode::Abs, arith_i64, ArithI64Args);
+export_vx_bin!(vx_add_i32, i32, VecOpCode::Add, arith_i32);
+export_vx_bin!(vx_sub_i32, i32, VecOpCode::Sub, arith_i32);
+export_vx_bin!(vx_mul_i32, i32, VecOpCode::Mul, arith_i32);
+export_vx_bin!(vx_div_i32, i32, VecOpCode::Div, arith_i32);
+export_vx_bin!(vx_mod_i32, i32, VecOpCode::Mod, arith_i32);
+export_vx_bin!(vx_add_i64, i64, VecOpCode::Add, arith_i64);
+export_vx_bin!(vx_sub_i64, i64, VecOpCode::Sub, arith_i64);
+export_vx_bin!(vx_mul_i64, i64, VecOpCode::Mul, arith_i64);
+export_vx_bin!(vx_div_i64, i64, VecOpCode::Div, arith_i64);
+export_vx_bin!(vx_mod_i64, i64, VecOpCode::Mod, arith_i64);
+export_vx_bin!(vx_add_f64, f64, VecOpCode::Add, arith_f64);
+export_vx_bin!(vx_sub_f64, f64, VecOpCode::Sub, arith_f64);
+export_vx_bin!(vx_mul_f64, f64, VecOpCode::Mul, arith_f64);
+export_vx_bin!(vx_div_f64, f64, VecOpCode::Div, arith_f64);
+export_vx_bin!(vx_add_i16, i32, VecOpCode::Add, arith_i16);
+export_vx_bin!(vx_sub_i16, i32, VecOpCode::Sub, arith_i16);
+export_vx_bin!(vx_mul_i16, i32, VecOpCode::Mul, arith_i16);
+export_vx_bin!(vx_div_i16, i32, VecOpCode::Div, arith_i16);
+export_vx_bin!(vx_mod_i16, i32, VecOpCode::Mod, arith_i16);
+export_vx_bin!(vx_add_f32, f64, VecOpCode::Add, arith_f32);
+export_vx_bin!(vx_sub_f32, f64, VecOpCode::Sub, arith_f32);
+export_vx_bin!(vx_mul_f32, f64, VecOpCode::Mul, arith_f32);
+export_vx_bin!(vx_div_f32, f64, VecOpCode::Div, arith_f32);
+export_vx_un!(vx_neg_i16, i32, VecOpCode::Neg, arith_i16);
+export_vx_un!(vx_abs_i16, i32, VecOpCode::Abs, arith_i16);
+export_vx_un!(vx_neg_i32, i32, VecOpCode::Neg, arith_i32);
+export_vx_un!(vx_abs_i32, i32, VecOpCode::Abs, arith_i32);
+export_vx_un!(vx_neg_i64, i64, VecOpCode::Neg, arith_i64);
+export_vx_un!(vx_abs_i64, i64, VecOpCode::Abs, arith_i64);

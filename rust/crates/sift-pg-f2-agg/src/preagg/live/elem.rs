@@ -48,35 +48,19 @@ use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
 const SIFT_PM_IS_FLOAT: u32 = 1 << 4;
 use sift_pg_f2_storage::consts::SIFT_PM_HAS_NONNAN;
 const SIFT_PM_SUM_NEG_ZERO: u32 = 1 << 7;
-struct ElemCdCheckArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+unsafe fn elem_cd_check(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     rel_att_bloom: u64,
     rel_inputs: *const c_void,
-    patched: &'a0 mut [u64; SIFT_DV_MASK_WORDS],
-    prior: &'a1 mut [u64; SIFT_DV_MASK_WORDS],
-    has_applied_cd: &'a2 mut bool,
-    gran_fb_ok: &'a3 mut bool,
-    early_return: &'a4 mut bool,
+    patched: &mut [u64; SIFT_DV_MASK_WORDS],
+    prior: &mut [u64; SIFT_DV_MASK_WORDS],
+    has_applied_cd: &mut bool,
+    gran_fb_ok: &mut bool,
+    early_return: &mut bool,
     err: *mut SiftErrBuf,
-}
-unsafe fn elem_cd_check(
-    ElemCdCheckArgs {
-        stored,
-        record,
-        o,
-        cd,
-        rel_att_bloom,
-        rel_inputs,
-        patched,
-        prior,
-        has_applied_cd,
-        gran_fb_ok,
-        early_return,
-        err,
-    }: ElemCdCheckArgs<'_, '_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         let (sr, or, cdr) = (&*stored, &*o, &*cd);
@@ -176,31 +160,17 @@ unsafe fn elem_cd_check(
         ok && !has_err(err)
     }
 }
-pub(crate) struct ElemLiveSubtractInnerArgs {
-    pub(crate) stored: *mut CLiveStored,
-    pub(crate) record: *const SiftDerivedRecord,
-    pub(crate) o: *const CSiftF2GranOffer,
-    pub(crate) cd: *const CSiftPreaggCubeDesc,
-    pub(crate) dicts: *const CSiftKeyDict,
-    pub(crate) reads_in: *const CLiveReads,
-    pub(crate) rel_att_bloom: u64,
-    pub(crate) rel_inputs: *const c_void,
-    pub(crate) gran: *mut CLiveGran,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn elem_live_subtract_inner(
-    ElemLiveSubtractInnerArgs {
-        stored,
-        record,
-        o,
-        cd,
-        dicts,
-        reads_in,
-        rel_att_bloom,
-        rel_inputs,
-        gran,
-        err,
-    }: ElemLiveSubtractInnerArgs,
+    stored: *mut CLiveStored,
+    record: *const SiftDerivedRecord,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    dicts: *const CSiftKeyDict,
+    reads_in: *const CLiveReads,
+    rel_att_bloom: u64,
+    rel_inputs: *const c_void,
+    gran: *mut CLiveGran,
+    err: *mut SiftErrBuf,
 ) -> bool {
     if o.is_null() || cd.is_null() || reads_in.is_null() || gran.is_null() {
         return false;
@@ -214,20 +184,20 @@ pub(crate) unsafe fn elem_live_subtract_inner(
         let mut has_applied_cd = false;
         if !stored.is_null() {
             let (mut gran_fb_ok, mut early) = (false, false);
-            let cont = elem_cd_check(ElemCdCheckArgs {
-                stored: stored.cast(),
+            let cont = elem_cd_check(
+                stored.cast(),
                 record,
                 o,
                 cd,
                 rel_att_bloom,
                 rel_inputs,
-                patched: &mut patched,
-                prior: &mut prior,
-                has_applied_cd: &mut has_applied_cd,
-                gran_fb_ok: &mut gran_fb_ok,
-                early_return: &mut early,
+                &mut patched,
+                &mut prior,
+                &mut has_applied_cd,
+                &mut gran_fb_ok,
+                &mut early,
                 err,
-            });
+            );
             return_on_error!(err, false);
             if early {
                 return gran_fb_ok;
@@ -350,10 +320,8 @@ pub(crate) unsafe fn elem_live_subtract_inner(
                 view_buf.as_mut_ptr().cast(),
                 rows.as_mut_ptr().cast(),
                 u64::from(n),
-                crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs {
-                    u1: (ptr::from_ref(&reads).cast_mut().cast::<c_void>()) as usize as u64,
-                    err,
-                },
+                (ptr::from_ref(&reads).cast_mut().cast::<c_void>()) as usize as u64,
+                err,
             );
             if !ok_sub || has_err(err) {
                 return false;
@@ -362,17 +330,15 @@ pub(crate) unsafe fn elem_live_subtract_inner(
         for &arow in &append_rows[..usize::from(nappend)] {
             let mut ok_rep = false;
             sift_r3_rs_preagg_elem_live_replay_row(
-                crate::preagg::live_elem::SiftR3RsPreaggElemLiveReplayRowArgs {
-                    o,
-                    v: view_buf.as_ptr().cast(),
-                    cd_ptr: cd,
-                    dicts,
-                    gran_ptr: ptr::from_mut(gr).cast(),
-                    cell_cap: &mut cell_cap,
-                    row: arow,
-                    out: &mut ok_rep,
-                    err,
-                },
+                o,
+                view_buf.as_ptr().cast(),
+                cd,
+                dicts,
+                ptr::from_mut(gr).cast(),
+                &mut cell_cap,
+                arow,
+                &mut ok_rep,
+                err,
             );
             if !ok_rep || has_err(err) {
                 return false;
@@ -394,7 +360,7 @@ pub unsafe extern "C" fn sift_preagg_elem_live_subtract(
 ) -> bool {
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
-            elem_live_subtract_inner(ElemLiveSubtractInnerArgs {
+            elem_live_subtract_inner(
                 stored,
                 record,
                 o,
@@ -402,10 +368,10 @@ pub unsafe extern "C" fn sift_preagg_elem_live_subtract(
                 dicts,
                 reads_in,
                 rel_att_bloom,
-                rel_inputs: rel_inputs.cast(),
+                rel_inputs.cast(),
                 gran,
                 err,
-            })
+            )
         })
     }
 }
@@ -491,27 +457,15 @@ unsafe fn live_value_i64(
         )
     }
 }
-struct LiveDictCodeArgs<'a0, 'a1, 'a2, 'a3> {
-    o: &'a0 CSiftF2GranOffer,
+unsafe fn live_dict_code(
+    o: &CSiftF2GranOffer,
     v: *const c_void,
     leaf: c_int,
     row: u16,
-    kd: &'a1 CSiftKeyDict,
-    code: &'a2 mut i64,
-    is_null: &'a3 mut bool,
+    kd: &CSiftKeyDict,
+    code: &mut i64,
+    is_null: &mut bool,
     err: *mut SiftErrBuf,
-}
-unsafe fn live_dict_code(
-    LiveDictCodeArgs {
-        o,
-        v,
-        leaf,
-        row,
-        kd,
-        code,
-        is_null,
-        err,
-    }: LiveDictCodeArgs<'_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         if kd.d.off.is_null() || kd.d.bytes.is_null() {
@@ -607,27 +561,15 @@ fn add_single_f8(a: &mut CSiftPreaggMeasure, v: f64) {
         a.flags |= SIFT_PM_HAS_NONNAN | (1u32 << 8) | (1u32 << 20);
     }
 }
-pub(crate) struct AppendLiveRowArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) pa: &'a0 CLivePreagg,
-    pub(crate) o: &'a1 CSiftF2GranOffer,
-    pub(crate) v: *const c_void,
-    pub(crate) cd: &'a2 CSiftPreaggCubeDesc,
-    pub(crate) reads: &'a3 CLiveReads,
-    pub(crate) gran: &'a4 mut CLiveGran,
-    pub(crate) row: u16,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(super) unsafe fn append_live_row(
-    AppendLiveRowArgs {
-        pa,
-        o,
-        v,
-        cd,
-        reads,
-        gran,
-        row,
-        err,
-    }: AppendLiveRowArgs<'_, '_, '_, '_, '_>,
+    pa: &CLivePreagg,
+    o: &CSiftF2GranOffer,
+    v: *const c_void,
+    cd: &CSiftPreaggCubeDesc,
+    reads: &CLiveReads,
+    gran: &mut CLiveGran,
+    row: u16,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         sift_pg_pp_note_stat(101);
@@ -642,16 +584,16 @@ pub(super) unsafe fn append_live_row(
             let dk = cd.dim_kind[d];
             let (mut x, mut is_null) = (0i64, false);
             if dk == SIFT_PDIM_DICT32 {
-                if !live_dict_code(LiveDictCodeArgs {
+                if !live_dict_code(
                     o,
                     v,
-                    leaf: c_int::from(cd.dim_leaf[d]),
+                    c_int::from(cd.dim_leaf[d]),
                     row,
-                    kd: &pa.pb.dict[d],
-                    code: &mut x,
-                    is_null: &mut is_null,
+                    &pa.pb.dict[d],
+                    &mut x,
+                    &mut is_null,
                     err,
-                }) {
+                ) {
                     return false;
                 }
             } else if dk == SIFT_PDIM_INT64
@@ -774,16 +716,7 @@ pub(super) unsafe fn append_live_row(
             };
             if is_dict_dist {
                 let kd = &*pa.pb.dist_dict.add(agg_j as usize);
-                if !live_dict_code(LiveDictCodeArgs {
-                    o,
-                    v,
-                    leaf: dleaf,
-                    row,
-                    kd,
-                    code: &mut x,
-                    is_null: &mut is_null,
-                    err,
-                }) {
+                if !live_dict_code(o, v, dleaf, row, kd, &mut x, &mut is_null, err) {
                     return false;
                 }
                 if is_null {

@@ -13,8 +13,7 @@ use crate::map::emit::part::{
     sift_r3_pg_mcxt_switch,
 };
 use crate::map::emit::{
-    CPreaggGranCount, MapBudgetDirRejectsRsArgs, map_budget_dir_rejects_rs, map_build_read_spec_rs,
-    sift_pg_map_cell_count_get,
+    CPreaggGranCount, map_budget_dir_rejects_rs, map_build_read_spec_rs, sift_pg_map_cell_count_get,
 };
 use crate::map_helpers::map_stored_slot;
 use crate::preagg::cells::CSiftPreaggMeasure;
@@ -86,37 +85,20 @@ unsafe fn load_enum_dict<'a>(
         Some((offs, opt_slice(dict.bytes, blen), raw_pd))
     }
 }
-pub(crate) struct MapPlanMatchCubesRsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) actx: &'a0 PlanAstCtx,
-    pub(crate) cubes: &'a1 [CSiftPreaggCubeDesc],
-    pub(crate) ncubes: c_int,
-    pub(crate) want_kind: u8,
-    pub(crate) elem_leaves: &'a2 [i32],
-    pub(crate) nelem: c_int,
-    pub(crate) dims: u64,
-    pub(crate) fonly: u64,
-    pub(crate) nn_col: c_int,
-    pub(crate) plan_aggs: &'a3 [PlanMapAgg],
-    pub(crate) matched_cube: *mut c_int,
-    pub(crate) cov_out: *mut CMapCubeCoverage,
-    pub(crate) err: *mut SiftErrBuf,
-}
 unsafe fn map_plan_match_cubes_rs(
-    MapPlanMatchCubesRsArgs {
-        actx,
-        cubes,
-        ncubes,
-        want_kind,
-        elem_leaves,
-        nelem,
-        dims,
-        fonly,
-        nn_col,
-        plan_aggs,
-        matched_cube,
-        cov_out,
-        err,
-    }: MapPlanMatchCubesRsArgs<'_, '_, '_, '_>,
+    actx: &PlanAstCtx,
+    cubes: &[CSiftPreaggCubeDesc],
+    ncubes: c_int,
+    want_kind: u8,
+    elem_leaves: &[i32],
+    nelem: c_int,
+    dims: u64,
+    fonly: u64,
+    nn_col: c_int,
+    plan_aggs: &[PlanMapAgg],
+    matched_cube: *mut c_int,
+    cov_out: *mut CMapCubeCoverage,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let nc = (ncubes.max(0) as usize).min(cubes.len());
@@ -204,16 +186,16 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         let _ = map_build_read_spec_rs(m, o, cd, &mut rspec, err);
         return_on_error!(err, false);
         let mut dir_rej = false;
-        let _ = map_budget_dir_rejects_rs(MapBudgetDirRejectsRsArgs {
+        let _ = map_budget_dir_rejects_rs(
             ce,
             rel,
-            pp: pb.pp.cast(),
-            cube: pb.cube,
+            pb.pp.cast(),
+            pb.cube,
             slot,
-            rspec: &rspec,
-            out: &mut dir_rej,
+            &rspec,
+            &mut dir_rej,
             err,
-        });
+        );
         if err_failed(err) || dir_rej {
             return false;
         }
@@ -330,16 +312,16 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
         };
         let slot = map_stored_slot(pb.record, (*o).g);
         let mut dir_rej = false;
-        let _ = map_budget_dir_rejects_rs(MapBudgetDirRejectsRsArgs {
-            ce: mr.cur_cache,
+        let _ = map_budget_dir_rejects_rs(
+            mr.cur_cache,
             rel,
-            pp: pb.pp.cast(),
-            cube: pb.cube,
+            pb.pp.cast(),
+            pb.cube,
             slot,
-            rspec: &rspec,
-            out: &mut dir_rej,
+            &rspec,
+            &mut dir_rej,
             err,
-        });
+        );
         return_on_error!(err, false);
         if dir_rej {
             return true;
@@ -411,27 +393,15 @@ unsafe fn set_pb_enum(
         pbr.enum_direct = true;
     }
 }
-pub(crate) struct MapEnumBindRsArgs<'a0> {
-    pub(crate) mode: u8,
-    pub(crate) m: *const CMapPreagg,
-    pub(crate) o: *const CSiftF2GranOffer,
-    pub(crate) cd: *const CSiftPreaggCubeDesc,
-    pub(crate) pb: *mut CMapBind,
-    pub(crate) col: c_int,
-    pub(crate) ectx: &'a0 CMapEnumBindCtx,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn map_enum_bind_rs(
-    MapEnumBindRsArgs {
-        mode,
-        m,
-        o,
-        cd,
-        pb,
-        col,
-        ectx,
-        err,
-    }: MapEnumBindRsArgs<'_>,
+    mode: u8,
+    m: *const CMapPreagg,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    pb: *mut CMapBind,
+    col: c_int,
+    ectx: &CMapEnumBindCtx,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         if o.is_null() || cd.is_null() || m.is_null() || pb.is_null() {

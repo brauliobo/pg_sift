@@ -1,13 +1,13 @@
 use super::member::{
-    Cell, CellKind, MemberCellArgs, cut_cell, finish_member_cell, leaf_cell, member_cell, put_cell,
-    row_cell, sift_f2_agg_dict_resolve_cached, tests_key,
+    Cell, CellKind, cut_cell, finish_member_cell, leaf_cell, member_cell, put_cell, row_cell,
+    sift_f2_agg_dict_resolve_cached, tests_key,
 };
 use super::{CAggCol, CAggScan, F2ScanBatch, SIFT_AGG_MAX_MAP_LAYOUTS, mark_raise_bit};
 use crate::common::{err_failed, host_alloc_in};
-use crate::scan::batch::{MemberMatchRustArgs, member_match_rust};
+use crate::scan::batch::member_match_rust;
 use crate::scan::fill::pg_scan::{
-    SiftPgMemJbOpArgs, SiftPgSfJsonOpArgs, sift_f2agg_mcxt_create, sift_host_pg_mcxt_reset,
-    sift_pg_mem_jb_op, sift_pg_sf_batch_op, sift_pg_sf_json_op, sift_pg_sf_stat_op,
+    sift_f2agg_mcxt_create, sift_host_pg_mcxt_reset, sift_pg_mem_jb_op, sift_pg_sf_batch_op,
+    sift_pg_sf_json_op, sift_pg_sf_stat_op,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
@@ -74,13 +74,11 @@ unsafe fn map_layout_for(
             g.i.cast::<c_char>(),
             gran_n as u32,
             (*s).map_lay_cx,
-            SiftPgMemJbOpArgs {
-                i_out: ptr::null_mut(),
-                pay_out: &mut isnull_p,
-                plen_out: ptr::null_mut(),
-                expr_out: lay_ptr.cast::<*mut c_void>(),
-                err,
-            },
+            ptr::null_mut(),
+            &mut isnull_p,
+            ptr::null_mut(),
+            lay_ptr.cast::<*mut c_void>(),
+            err,
         );
         lay_ptr
     }
@@ -125,7 +123,7 @@ unsafe fn put_cell_or_raise(
         true
     }
 }
-struct FillMapMemberArgs {
+unsafe fn fill_map_member(
     s: *mut CAggScan,
     c: *mut CAggCol,
     views: *const CColView,
@@ -134,18 +132,6 @@ struct FillMapMemberArgs {
     n: c_int,
     mask: *const u64,
     err: *mut SiftErrBuf,
-}
-unsafe fn fill_map_member(
-    FillMapMemberArgs {
-        s,
-        c,
-        views,
-        tid,
-        off,
-        n,
-        mask,
-        err,
-    }: FillMapMemberArgs,
 ) -> *mut u64 {
     unsafe {
         let cr = &mut *c;
@@ -179,24 +165,24 @@ unsafe fn fill_map_member(
                 );
             }
             let mut any_found = false;
-            let nmatched = member_match_rust(MemberMatchRustArgs {
-                parent_null: g.isnull,
-                offsets: (*lay).offsets,
-                nparents: gran_n,
-                keys: k,
-                nelems: (*lay).n_elems,
+            let nmatched = member_match_rust(
+                g.isnull,
+                (*lay).offsets,
+                gran_n,
+                k,
+                (*lay).n_elems,
                 off,
                 n,
                 mask,
-                name: mem.name.cast::<u8>(),
-                len: mem.len,
-                code: target_code,
-                collect: !tests_key(cr),
-                elem: match_elem.as_mut_ptr(),
-                lost: lost_row.as_mut_ptr(),
-                elems: match_u16.as_mut_ptr(),
-                any: &mut any_found,
-            });
+                mem.name.cast::<u8>(),
+                mem.len,
+                target_code,
+                !tests_key(cr),
+                match_elem.as_mut_ptr(),
+                lost_row.as_mut_ptr(),
+                match_u16.as_mut_ptr(),
+                &mut any_found,
+            );
             if any_found {
                 if !b.is_null()
                     && (*b).load_elems.is_some()
@@ -288,43 +274,22 @@ unsafe fn members_before(c: &CAggCol, views: *const CColView, r: usize) -> u32 {
     }
     e
 }
-pub(crate) struct FillMemberImplArgs {
-    pub(crate) s: *mut CAggScan,
-    pub(crate) c: *mut CAggCol,
-    pub(crate) views: *const CColView,
-    pub(crate) tid: *const u64,
-    pub(crate) off: c_int,
-    pub(crate) n: c_int,
-    pub(crate) mask: *const u64,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn fill_member_impl(
-    FillMemberImplArgs {
-        s,
-        c,
-        views,
-        tid,
-        off,
-        n,
-        mask,
-        err,
-    }: FillMemberImplArgs,
+    s: *mut CAggScan,
+    c: *mut CAggCol,
+    views: *const CColView,
+    tid: *const u64,
+    off: c_int,
+    n: c_int,
+    mask: *const u64,
+    err: *mut SiftErrBuf,
 ) -> *mut u64 {
     unsafe {
         let cr = &mut *c;
         cr.valid.fill(0);
         let mem = &*cr.member;
         let mut raises = if mem.group >= 0 && !mem.length {
-            fill_map_member(FillMapMemberArgs {
-                s,
-                c,
-                views,
-                tid,
-                off,
-                n,
-                mask,
-                err,
-            })
+            fill_map_member(s, c, views, tid, off, n, mask, err)
         } else {
             let mut r_mask = ptr::null_mut();
             let nu = n.max(0) as usize;
@@ -342,16 +307,7 @@ pub(crate) unsafe fn fill_member_impl(
                     } else {
                         *tid.add((off as usize) + i)
                     };
-                    let m = member_cell(MemberCellArgs {
-                        s,
-                        c: cr,
-                        views,
-                        r: (off as usize) + i,
-                        first: 0,
-                        n: 0,
-                        tid: row_tid,
-                        err,
-                    });
+                    let m = member_cell(s, cr, views, (off as usize) + i, 0, 0, row_tid, err);
                     return_on_error!(err, ptr::null_mut());
                     if !put_cell_or_raise(s, cr, i, &m, &mut r_mask, err) {
                         return ptr::null_mut();
@@ -402,16 +358,16 @@ unsafe fn member_cell_at_row(
     unsafe {
         let (cr, ru) = (c, r as usize);
         let row_tid = if tid.is_null() { 0 } else { *tid.add(ru) };
-        member_cell(MemberCellArgs {
+        member_cell(
             s,
-            c: cr,
+            cr,
             views,
-            r: ru,
-            first: members_before(cr, views, ru),
-            n: row_members(cr, views, ru),
-            tid: row_tid,
+            ru,
+            members_before(cr, views, ru),
+            row_members(cr, views, ru),
+            row_tid,
             err,
-        })
+        )
     }
 }
 pub(crate) unsafe fn member_raise_impl(
@@ -440,14 +396,12 @@ pub(crate) unsafe fn member_raise_impl(
             cr.cls,
             m.pay,
             m.plen,
-            SiftPgSfJsonOpArgs {
-                fval: m.f,
-                cx: (*s).batch_cx,
-                i_out: ptr::null_mut(),
-                f_out: ptr::null_mut(),
-                s_out: ptr::null_mut(),
-                err: &mut *err,
-            },
+            m.f,
+            (*s).batch_cx,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut *err,
         );
     }
 }
@@ -472,13 +426,11 @@ pub(crate) unsafe fn member_raise_expr_impl(
                 m.pay,
                 m.plen,
                 (*s).batch_cx,
-                SiftPgMemJbOpArgs {
-                    i_out: ptr::null_mut(),
-                    pay_out: ptr::null_mut(),
-                    plen_out: ptr::null_mut(),
-                    expr_out: &mut expr_out,
-                    err,
-                },
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut expr_out,
+                err,
             );
             return expr_out;
         }

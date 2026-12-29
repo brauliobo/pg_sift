@@ -75,17 +75,17 @@ unsafe fn f2_num_exc_datum_err(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let hr = { &*cv };
+        let hr = &*cv;
         if { (*def).r#type } != SIFT_COLT_NUMERIC || hr.tag.is_null() || { *hr.tag.add(r as usize) }
             == 0
         {
             return false;
         }
-        let old = { f2_mcxt_switch(cx.cast()) };
+        let old = f2_mcxt_switch(cx.cast());
         let mut req =
             sift_pg_base::req!(expr::F2AsNumericException; row: r, view: (cv.cast_mut()).cast());
-        let st = { sift_f2as_numeric_exception(&mut req, err) };
-        let _ = { f2_mcxt_switch(old) };
+        let st = sift_f2as_numeric_exception(&mut req, err);
+        let _ = f2_mcxt_switch(old);
         if st != SiftStatus::Ok {
             return false;
         }
@@ -95,11 +95,6 @@ unsafe fn f2_num_exc_datum_err(
         true
     }
 }
-struct F2IndexDatumErrArgs {
-    cx: *mut HostMemCtx,
-    d: *mut usize,
-    err: *mut SiftErrBuf,
-}
 #[inline]
 unsafe fn f2_index_datum_err(
     def: *const CColDef,
@@ -108,7 +103,9 @@ unsafe fn f2_index_datum_err(
     typbyval: bool,
     head: *const CColView,
     r: c_int,
-    F2IndexDatumErrArgs { cx, d, err }: F2IndexDatumErrArgs,
+    cx: *mut HostMemCtx,
+    d: *mut usize,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut vals = [SiftColValue::zero(); 8];
@@ -132,7 +129,7 @@ unsafe fn f2_index_datum_err(
         true
     }
 }
-struct F2TableDatumErrArgs {
+unsafe fn f2_table_datum_err(
     def: *const CColDef,
     typid: u32,
     typlen: i16,
@@ -142,37 +139,24 @@ struct F2TableDatumErrArgs {
     cx: *mut HostMemCtx,
     d: *mut usize,
     err: *mut SiftErrBuf,
-}
-unsafe fn f2_table_datum_err(
-    F2TableDatumErrArgs {
-        def,
-        typid,
-        typlen,
-        bare,
-        cv,
-        r,
-        cx,
-        d,
-        err,
-    }: F2TableDatumErrArgs,
 ) -> bool {
     unsafe {
-        let c = { &*cv };
+        let c = &*cv;
         let ru = r as usize;
         if *c.isnull.add(ru) {
             return f2_num_exc_datum_err(def, cv, r, cx, d, err);
         }
         if c.kind == SIFT_CELL_INT {
-            let iv = { *c.i.add(ru) };
+            let iv = *c.i.add(ru);
             if { (*def).r#type } == SIFT_COLT_NUMERIC {
-                let old = { f2_mcxt_switch(cx.cast()) };
+                let old = f2_mcxt_switch(cx.cast());
                 let mut req = expr::F2AsKeyNumeric {
                     scale: i32::from((*def).scale),
                     key: iv,
                     ..Default::default()
                 };
-                let st = { sift_f2as_key_numeric(&mut req, err) };
-                let _ = { f2_mcxt_switch(old) };
+                let st = sift_f2as_key_numeric(&mut req, err);
+                let _ = f2_mcxt_switch(old);
                 if st != SiftStatus::Ok {
                     return false;
                 }
@@ -190,7 +174,7 @@ unsafe fn f2_table_datum_err(
                 }
             }
         } else if c.kind == SIFT_CELL_F8 {
-            let fv = { *c.f.add(ru) };
+            let fv = *c.f.add(ru);
             {
                 *d = if typid == FLOAT4OID {
                     f4_to_datum(fv)
@@ -214,7 +198,7 @@ unsafe fn f2_table_datum_err(
             };
         } else {
             let slen = { *c.slen.add(ru) } as usize;
-            let dst = { f2_palloc_in(cx, slen, false, err) };
+            let dst = f2_palloc_in(cx, slen, false, err);
             if crate::common::err_failed(err) {
                 return false;
             }
@@ -242,15 +226,7 @@ pub unsafe extern "C" fn sift_f2_index_datum(
     let mut ok = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            ok = f2_index_datum_err(
-                def,
-                typid,
-                typlen,
-                typbyval,
-                head,
-                r,
-                F2IndexDatumErrArgs { cx, d, err: eb },
-            );
+            ok = f2_index_datum_err(def, typid, typlen, typbyval, head, r, cx, d, eb);
             crate::common::err_status(eb)
         });
     }
@@ -270,75 +246,32 @@ pub unsafe extern "C" fn sift_f2_table_datum(
     let mut ok = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            ok = f2_table_datum_err(F2TableDatumErrArgs {
-                def,
-                typid,
-                typlen,
-                bare,
-                cv,
-                r,
-                cx,
-                d,
-                err: eb,
-            });
+            ok = f2_table_datum_err(def, typid, typlen, bare, cv, r, cx, d, eb);
             crate::common::err_status(eb)
         });
     }
     ok
 }
-#[derive(Debug)]
-pub struct SiftF2asPgDatumOneArgs {
-    pub kind: c_int,
-    pub def: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef,
-    pub typid: u32,
-    pub typlen: i16,
-    pub flag: bool,
-    pub cv: *const CColView,
-    pub r: c_int,
-    pub cx: *mut HostMemCtx,
-    pub d: *mut usize,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_f2as_pg_datum_one(
-    SiftF2asPgDatumOneArgs {
-        kind,
-        def,
-        typid,
-        typlen,
-        flag,
-        cv,
-        r,
-        cx,
-        d,
-        err,
-    }: SiftF2asPgDatumOneArgs,
+    kind: c_int,
+    def: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef,
+    typid: u32,
+    typlen: i16,
+    flag: bool,
+    cv: *const CColView,
+    r: c_int,
+    cx: *mut HostMemCtx,
+    d: *mut usize,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         if kind == 0 {
-            return f2_index_datum_err(
-                def.cast(),
-                typid,
-                typlen,
-                flag,
-                cv,
-                r,
-                F2IndexDatumErrArgs { cx, d, err },
-            );
+            return f2_index_datum_err(def.cast(), typid, typlen, flag, cv, r, cx, d, err);
         }
         if kind == 1 {
-            return f2_table_datum_err(F2TableDatumErrArgs {
-                def: def.cast(),
-                typid,
-                typlen,
-                bare: flag,
-                cv,
-                r,
-                cx,
-                d,
-                err,
-            });
+            return f2_table_datum_err(def.cast(), typid, typlen, flag, cv, r, cx, d, err);
         }
-        let c = { &*cv };
+        let c = &*cv;
         let ru = r as usize;
         if !{ *c.isnull.add(ru) } {
             let mut req = sift_pg_base::req!(expr::F2AsJsonbDatum; is_string: true, view: (cv.cast_mut()).cast(), row: r);
@@ -351,7 +284,7 @@ pub unsafe fn sift_f2as_pg_datum_one(
             true
         } else if !c.xpay.is_null() && !{ *c.xpay.add(ru) }.is_null() {
             let xl = { *c.xplen.add(ru) } as usize;
-            let dst = { f2_palloc_in(ptr::null_mut(), xl, false, err) };
+            let dst = f2_palloc_in(ptr::null_mut(), xl, false, err);
             if crate::common::err_failed(err) {
                 return false;
             }
@@ -456,7 +389,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
         table: index.is_null(),
         vis: [0; 19],
     };
-    let cbs = { cbs_main() };
+    let cbs = cbs_main();
     let hybrid_cb = cbs[5]; // f2as_hybrid_sink_cb
     if a.table {
         let q = unsafe { &*q.cast::<CSiftStoreQuals>() };

@@ -1,12 +1,12 @@
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::ZoneVerdict;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{node_view, pg_chunk_cx, pg_list_len, pg_list_nth};
+use sift_pg_f2_storage::storage::leaf::node_view;
 pub(crate) fn sift_pg_map_my_pid() -> u32 {
     let a = unsafe { leaf::primitives::Catalog230::default().query() };
     a.oid5
@@ -16,15 +16,10 @@ pub unsafe fn sift_pg_map_granule_rows() -> u32 {
     let a = unsafe { leaf::primitives::Catalog230::default().query() };
     a.oid3
 }
-pub(crate) unsafe fn sift_pg_map_chunk_cx(p: *const c_void) -> *mut HostMemCtx {
-    unsafe { pg_chunk_cx(p) }
-}
-pub(crate) unsafe fn sift_pg_map_list_len(l: *const PgList) -> c_int {
-    unsafe { pg_list_len(l) }
-}
-pub(crate) unsafe fn sift_pg_map_list_nth(l: *const PgList, idx: c_int) -> *mut c_void {
-    unsafe { pg_list_nth(l, idx) }
-}
+pub(crate) use sift_pg_f2_storage::storage::leaf::{
+    pg_chunk_cx as sift_pg_map_chunk_cx, pg_list_len as sift_pg_map_list_len,
+    pg_list_nth as sift_pg_map_list_nth,
+};
 pub(crate) unsafe fn sift_pg_map_list_append(
     l: *mut PgList,
     item: *mut c_void,

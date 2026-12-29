@@ -99,18 +99,7 @@ pub unsafe fn sift_f2_prune_exclude_part(
         zs,
         zone_by_leaf,
     };
-    unsafe {
-        any_zone_excludes(AnyZoneExcludesArgs {
-            src: &src,
-            schema,
-            zones,
-            nzones,
-            g,
-            nrows,
-            exc,
-            nexc,
-        })
-    }
+    unsafe { any_zone_excludes(&src, schema, zones, nzones, g, nrows, exc, nexc) }
 }
 #[derive(Debug)]
 pub struct SiftF2ZonesExcludePartArgs {
@@ -294,17 +283,17 @@ pub unsafe fn sift_f2_zones_filter_batch(
                             let g = *gids.add((base + j) as usize);
                             let zv = &*zl.add(g as usize);
                             let nrows = crate::abi_readers::gds_nrows(gds.cast(), base + j);
-                            if sift_f2_exc_blocks_pred(crate::scan::zones::ZonesExcBlocksPredArgs {
+                            if sift_f2_exc_blocks_pred(
                                 rel,
-                                pin: ptr::null_mut(),
-                                part: part.cast(),
-                                def: def.cast_const().cast(),
-                                p: (p as *const _ as *const SiftColPred).cast(),
-                                exc: exc.cast(),
+                                ptr::null_mut(),
+                                part.cast(),
+                                def.cast_const().cast(),
+                                (p as *const _ as *const SiftColPred).cast(),
+                                exc.cast(),
                                 nexc,
                                 g,
                                 leaf,
-                            }) {
+                            ) {
                                 next_alive |= 1u64 << j;
                                 continue;
                             }
@@ -340,16 +329,16 @@ pub unsafe fn sift_f2_zones_filter_batch(
                 let g = *gids.add((base + j) as usize);
                 let nrows = crate::abi_readers::gds_nrows(gds.cast(), base + j);
                 for zi in 0..nzones as usize {
-                    if !zone_admits(crate::scan::zones::ZoneAdmitsArgs {
-                        src: &src,
+                    if !zone_admits(
+                        &src,
                         schema,
-                        z: &*zones.add(zi),
+                        &*zones.add(zi),
                         g,
                         nrows,
                         exc,
                         nexc,
-                        phys: ptr::null(),
-                    }) {
+                        ptr::null(),
+                    ) {
                         *excluded.add((base + j) as usize) = true;
                         break;
                     }

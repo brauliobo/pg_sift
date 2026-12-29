@@ -5,7 +5,6 @@
 mod args;
 use crate::fold::exact::{SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN};
 pub use args::ApplyCorrectionsSectionArgs;
-use args::ApplyOneRowCellArgs;
 use core::cmp::Ordering;
 use std::collections::HashMap;
 
@@ -327,18 +326,16 @@ fn apply_elem_enum(
 }
 
 fn apply_one_row_cell(
-    ApplyOneRowCellArgs {
-        cd,
-        reader,
-        dicts,
-        cells,
-        local_dist,
-        vals,
-        strs,
-        is_add,
-        elem_idx,
-        rfa,
-    }: ApplyOneRowCellArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    cd: &PreaggCubeDesc,
+    reader: &PreaggPartReader<BytesPartSource>,
+    dicts: &[Option<Vec<&[u8]>>],
+    cells: &mut Vec<PreaggCell>,
+    local_dist: &mut Vec<u8>,
+    vals: &[CorrVal],
+    strs: &[u8],
+    is_add: bool,
+    elem_idx: Option<u32>,
+    rfa: Option<&mut Vec<FactAcc>>,
 ) -> Option<Option<usize>> {
     let mut null_mask = 0u16;
     let mut keys = [0i64; SIFT_PREAGG_MAX_DIMS];
@@ -650,18 +647,18 @@ pub fn apply_corrections_section(
                     if (cd.flags & SIFT_PCUBE_ELEMENTS) != 0 {
                         let nelem = find_group_nelem(&vals, group_leaf)?;
                         for e in 0..nelem {
-                            let fa_idx = apply_one_row_cell(ApplyOneRowCellArgs {
+                            let fa_idx = apply_one_row_cell(
                                 cd,
-                                reader: &reader,
+                                &reader,
                                 dicts,
-                                cells: &mut cells,
-                                local_dist: &mut local_dist,
-                                vals: &vals,
+                                &mut cells,
+                                &mut local_dist,
+                                &vals,
                                 strs,
                                 is_add,
-                                elem_idx: Some(e),
-                                rfa: per_fact.then_some(&mut rfa),
-                            })?;
+                                Some(e),
+                                per_fact.then_some(&mut rfa),
+                            )?;
                             if let Some(fi) = fa_idx
                                 && !update_fact_acc(cd, &mut rfa[fi], &vals, Some(e))
                             {
@@ -669,18 +666,18 @@ pub fn apply_corrections_section(
                             }
                         }
                     } else {
-                        let fa_idx = apply_one_row_cell(ApplyOneRowCellArgs {
+                        let fa_idx = apply_one_row_cell(
                             cd,
-                            reader: &reader,
+                            &reader,
                             dicts,
-                            cells: &mut cells,
-                            local_dist: &mut local_dist,
-                            vals: &vals,
+                            &mut cells,
+                            &mut local_dist,
+                            &vals,
                             strs,
                             is_add,
-                            elem_idx: None,
-                            rfa: per_fact.then_some(&mut rfa),
-                        })?;
+                            None,
+                            per_fact.then_some(&mut rfa),
+                        )?;
                         if let Some(fi) = fa_idx
                             && !update_fact_acc(cd, &mut rfa[fi], &vals, None)
                         {

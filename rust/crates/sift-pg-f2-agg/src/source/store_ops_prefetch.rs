@@ -1,7 +1,7 @@
 use crate::common::{err_failed, err_status};
 use crate::consts::SIFT_PF_WINDOW_GRANULES;
 use crate::leaf::pg::{
-    SiftF2asPgPrefetchColsArgs, sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered,
+    sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered,
     sift_f2as_pg_store_pf_granule_wanted, sift_f2as_pg_store_pf_remote_emit,
     sift_f2as_pg_store_pf_remote_op, sift_f2as_pg_store_pf_sel_info,
     sift_f2as_pg_zone_bind_quals_tramp, sift_f2as_pg_zone_compile_quals_tramp,
@@ -257,16 +257,16 @@ unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]], err: &mut Sift
                     };
                     let tids_unneeded: bool = (*o).tids_unneeded;
                     let rel: *mut HostRel = (*o).rel;
-                    let pf = sift_f2as_pg_prefetch_cols(SiftF2asPgPrefetchColsArgs {
+                    let pf = sift_f2as_pg_prefetch_cols(
                         rel,
                         part,
                         dir,
-                        spans: spans.as_ptr(),
-                        ns: spans.len() as i32,
+                        spans.as_ptr(),
+                        spans.len() as i32,
                         want,
-                        want_tids: !sel && !tids_unneeded,
+                        !sel && !tids_unneeded,
                         err,
-                    });
+                    );
                     if !err_failed(err) && pf > 0 && !grans.is_null() {
                         (*grans).aio_batches += 1;
                         (*grans).aio_blocks += pf;

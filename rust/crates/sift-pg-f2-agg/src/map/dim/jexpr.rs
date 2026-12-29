@@ -167,20 +167,18 @@ pub unsafe extern "C" fn sift_rs_map_dim_open_rcol_expr(
                         *uses_elem0 = true;
                     }
                 }
-                let _ = crate::source::qual_dim::sift_r3_rs_map_dim_open_pgexpr(
-                    crate::source::qual_dim::SiftR3RsMapDimOpenPgexprArgs {
-                        spec: (*m).spec.cast(),
-                        e: e.cast(),
-                        vars: vars.cast(),
-                        nin,
-                        pin: pin.as_ptr().cast(),
-                        cache_slot: cache_slot.cast(),
-                        ncache,
-                        idx,
-                        owned_out,
-                        out: &mut pg,
-                        err,
-                    },
+                crate::source::qual_dim::sift_r3_rs_map_dim_open_pgexpr(
+                    (*m).spec.cast(),
+                    e.cast(),
+                    vars.cast(),
+                    nin,
+                    pin.as_ptr().cast(),
+                    cache_slot.cast(),
+                    ncache,
+                    idx,
+                    owned_out,
+                    &mut pg,
+                    err,
                 );
                 sift_pg_map_list_free(vars.cast());
             }

@@ -5,8 +5,8 @@ use crate::gpu::dict::CSiftVkTopk;
 use crate::gpu::query_compile::GpuQueryBox;
 use crate::gpu::scan::sift_rs_gpu_explain;
 use crate::gpu::scan_api::{
-    CSiftAggGpu, CSiftAggTopNDevice, CSiftGpuQueryFull, CSiftScanRowMask, GpuTopnRunArgs,
-    SIFT_GPU_OFF, gpu_agg_run, gpu_topn_run, pg_alloc_cx,
+    CSiftAggGpu, CSiftAggTopNDevice, CSiftGpuQueryFull, CSiftScanRowMask, SIFT_GPU_OFF,
+    gpu_agg_run, gpu_topn_run, pg_alloc_cx,
 };
 use crate::host::{
     explain_int, explain_text, sift_rs_gpu_bin_base, sift_rs_gpu_build_cpu_rows,
@@ -73,7 +73,7 @@ unsafe fn covered_gens(
     eb: &mut SiftErrBuf,
 ) -> Result<*mut u64, SiftStatus> {
     unsafe {
-        let ngran = { (*plan).ngran };
+        let ngran = (*plan).ngran;
         let gens = { pg_alloc_cx(cx, (ngran.max(1) as usize) * size_of::<u64>(), false, eb) }?
             .cast::<u64>();
         for i in 0..ngran {
@@ -91,15 +91,15 @@ unsafe fn covered_rows(
     eb: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let (p, retry) = { ((*gpu.run).plan.cast::<CSiftGpuPlan>(), (*gpu.run).retry) };
+        let (p, retry) = ((*gpu.run).plan.cast::<CSiftGpuPlan>(), (*gpu.run).retry);
         gpu.skip = { covered_gens(p, cx, &mut gpu.nskip, eb) }?;
         if retry.is_null() {
             return Ok(());
         }
-        let ngran = { (*p).ngran };
+        let ngran = (*p).ngran;
         let mut raw = Vec::with_capacity(ngran as usize);
         for i in 0..ngran {
-            let (gen_id, granule) = { granule_location(p, i, eb)? };
+            let (gen_id, granule) = granule_location(p, i, eb)?;
             raw.push(CGpuRawGranule {
                 gen_id,
                 granule,
@@ -108,7 +108,7 @@ unsafe fn covered_rows(
         }
         let filter = { pg_alloc_cx(cx, size_of::<CSiftScanRowMask>(), false, eb) }?
             .cast::<CSiftScanRowMask>();
-        let handle = { sift_rs_gpu_build_cpu_rows(raw.as_ptr(), ngran, gpu.skip, &mut gpu.nskip) };
+        let handle = sift_rs_gpu_build_cpu_rows(raw.as_ptr(), ngran, gpu.skip, &mut gpu.nskip);
         let ost = {
             crate::shared::externs::sift_gpu_pg_own(
                 cx.cast(),
@@ -133,7 +133,7 @@ unsafe fn covered_rows(
         Ok(())
     }
 }
-struct AggGpuAggInnerArgs<'a0> {
+unsafe fn agg_gpu_agg_inner(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -143,21 +143,7 @@ struct AggGpuAggInnerArgs<'a0> {
     gcx: *mut HostMemCtx,
     desc: *mut sift_abi::PgTupleDesc,
     gpu: *mut CSiftAggGpu,
-    eb: &'a0 mut SiftErrBuf,
-}
-unsafe fn agg_gpu_agg_inner(
-    AggGpuAggInnerArgs {
-        spec,
-        heap,
-        index,
-        snap,
-        est_groups,
-        having,
-        gcx,
-        desc,
-        gpu,
-        eb,
-    }: AggGpuAggInnerArgs<'_>,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         let (sp, gr) = {
@@ -186,7 +172,7 @@ unsafe fn agg_gpu_agg_inner(
             return Ok(ptr::null_mut());
         }
         let g_ptr = { pg_alloc_cx(gcx, size_of::<GpuQueryBox>(), true, eb) }?.cast::<GpuQueryBox>();
-        let g = { &mut *g_ptr };
+        let g = &mut *g_ptr;
         g.cx = gcx;
         g.index = index;
         g.q.r#in = g.in_arr.as_ptr();
@@ -216,7 +202,7 @@ unsafe fn agg_gpu_agg_inner(
             g.q.r#where = &g.r#where;
         }
         for j in 0..sp.naggs.max(0) as usize {
-            let fc = { (*sp.agg.add(j)).fclause };
+            let fc = (*sp.agg.add(j)).fclause;
             if fc == 0 {
                 continue;
             }
@@ -231,7 +217,7 @@ unsafe fn agg_gpu_agg_inner(
         }
         for i in 0..sp.nbins.max(0) as usize {
             let b = sp.bin[i];
-            let k = { &*sp.key.add(b.key as usize) };
+            let k = &*sp.key.add(b.key as usize);
             let mut base = 0i64;
             if !{ sift_rs_gpu_bin_base(b.date_source, b.stride_us, b.origin, &mut base) } {
                 return Ok(ptr::null_mut());
@@ -252,14 +238,14 @@ unsafe fn agg_gpu_agg_inner(
             g.q.key[b.key as usize] = &g.key[b.key as usize];
         }
         for i in 0..g.q.nin.max(0) as usize {
-            let sl = { g.slot_of_attno(g.in_attno[i]) };
+            let sl = g.slot_of_attno(g.in_attno[i]);
             if sl < 0 {
                 return Ok(ptr::null_mut());
             }
             g.in_arr[i].col = sl;
         }
         for i in 0..sp.nkeys.max(0) as usize {
-            let att = { (*sp.key.add(i)).attno };
+            let att = (*sp.key.add(i)).attno;
             if { g.slot_of_attno(c_int::from(att)) } < 0 {
                 return Ok(ptr::null_mut());
             }
@@ -334,46 +320,23 @@ unsafe fn agg_gpu_agg_inner(
         Ok(groups)
     }
 }
-#[derive(Debug)]
-pub struct SiftAggGpuAggArgs {
-    pub spec: *const CSiftAggSpec,
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub snap: *mut sift_abi::HostSnap,
-    pub est_groups: f64,
-    pub having: bool,
-    pub gcx: *mut HostMemCtx,
-    pub desc: *mut sift_abi::PgTupleDesc,
-    pub gpu: *mut CSiftAggGpu,
-}
 pub unsafe fn sift_agg_gpu_agg(
-    SiftAggGpuAggArgs {
-        spec,
-        heap,
-        index,
-        snap,
-        est_groups,
-        having,
-        gcx,
-        desc,
-        gpu,
-    }: SiftAggGpuAggArgs,
+    spec: *const CSiftAggSpec,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    est_groups: f64,
+    having: bool,
+    gcx: *mut HostMemCtx,
+    desc: *mut sift_abi::PgTupleDesc,
+    gpu: *mut CSiftAggGpu,
 ) -> *mut c_void {
     let mut out: *mut c_void = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            match agg_gpu_agg_inner(AggGpuAggInnerArgs {
-                spec,
-                heap,
-                index,
-                snap,
-                est_groups,
-                having,
-                gcx,
-                desc,
-                gpu,
-                eb,
-            }) {
+            match agg_gpu_agg_inner(
+                spec, heap, index, snap, est_groups, having, gcx, desc, gpu, eb,
+            ) {
                 Ok(g) => {
                     out = g;
                     SiftStatus::Ok
@@ -421,7 +384,7 @@ pub unsafe fn sift_agg_gpu_topn_forced(spec: *const sift_abi::handles::SiftAggSp
         )
     }
 }
-struct AggGpuTopnInnerArgs<'a0, 'a1> {
+unsafe fn agg_gpu_topn_inner(
     spec: *const sift_abi::handles::SiftAggSpec,
     inp: *mut CSiftAggInput,
     quals: *const sift_abi::PgList,
@@ -431,30 +394,15 @@ struct AggGpuTopnInnerArgs<'a0, 'a1> {
     prunable: bool,
     cx: *mut HostMemCtx,
     gpu: *mut CSiftAggGpu,
-    dev: &'a0 mut CSiftAggTopNDevice,
-    eb: &'a1 mut SiftErrBuf,
-}
-unsafe fn agg_gpu_topn_inner(
-    AggGpuTopnInnerArgs {
-        spec,
-        inp,
-        quals,
-        heap,
-        index,
-        snap,
-        prunable,
-        cx,
-        gpu,
-        dev,
-        eb,
-    }: AggGpuTopnInnerArgs<'_, '_>,
+    dev: &mut CSiftAggTopNDevice,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let gr = {
             ptr::write_bytes(gpu, 0, 1);
             &mut *gpu
         };
-        let order = { top_order(spec) };
+        let order = top_order(spec);
         let nkeys = order.keys as c_int;
         let with_ties = order.ties;
         let key0_typid = order.typid as u32;
@@ -468,7 +416,7 @@ unsafe fn agg_gpu_topn_inner(
             return Ok(false);
         }
         let g_ptr = { pg_alloc_cx(cx, size_of::<GpuQueryBox>(), true, eb) }?.cast::<GpuQueryBox>();
-        let g = { &mut *g_ptr };
+        let g = &mut *g_ptr;
         g.cx = cx;
         g.index = index;
         g.tin = inp;
@@ -493,7 +441,7 @@ unsafe fn agg_gpu_topn_inner(
         }
         g.q.sort = &g.sort;
         for i in 0..g.q.nin.max(0) as usize {
-            let sl = { g.slot_of_attno(g.in_attno[i]) };
+            let sl = g.slot_of_attno(g.in_attno[i]);
             if sl < 0 {
                 return Ok(false);
             }
@@ -502,22 +450,22 @@ unsafe fn agg_gpu_topn_inner(
         let mut cand = ptr::null_mut();
         let mut ncand: u32 = 0;
         if !{
-            gpu_topn_run(GpuTopnRunArgs {
-                q: &g.q,
-                k: rows,
-                desc: ord_desc,
-                nulls_first: ord_nf,
+            gpu_topn_run(
+                &g.q,
+                rows,
+                ord_desc,
+                ord_nf,
                 prunable,
                 cx,
-                runp: &mut gr.run,
-                cand_out: &mut cand,
-                ncand_out: &mut ncand,
+                &mut gr.run,
+                &mut cand,
+                &mut ncand,
                 eb,
-            })
+            )
         }? {
             return Ok(false);
         }
-        let plan = { (*gr.run).plan.cast::<CSiftGpuPlan>() };
+        let plan = (*gr.run).plan.cast::<CSiftGpuPlan>();
         gr.skip = { covered_gens(plan, cx, &mut gr.nskip, eb) }?;
         {
             *dev = CSiftAggTopNDevice {
@@ -530,49 +478,24 @@ unsafe fn agg_gpu_topn_inner(
         Ok(true)
     }
 }
-#[derive(Debug)]
-pub struct SiftAggGpuTopnArgs<'a0> {
-    pub spec: *const sift_abi::handles::SiftAggSpec,
-    pub inp: *mut CSiftAggInput,
-    pub quals: *const sift_abi::PgList,
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub snap: *mut sift_abi::HostSnap,
-    pub prunable: bool,
-    pub cx: *mut HostMemCtx,
-    pub gpu: *mut CSiftAggGpu,
-    pub dev: &'a0 mut CSiftAggTopNDevice,
-}
 pub unsafe fn sift_agg_gpu_topn(
-    SiftAggGpuTopnArgs {
-        spec,
-        inp,
-        quals,
-        heap,
-        index,
-        snap,
-        prunable,
-        cx,
-        gpu,
-        dev,
-    }: SiftAggGpuTopnArgs<'_>,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    inp: *mut CSiftAggInput,
+    quals: *const sift_abi::PgList,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    prunable: bool,
+    cx: *mut HostMemCtx,
+    gpu: *mut CSiftAggGpu,
+    dev: &mut CSiftAggTopNDevice,
 ) -> bool {
     let mut ok = false;
     unsafe {
         pg_global::call(|eb| {
-            match agg_gpu_topn_inner(AggGpuTopnInnerArgs {
-                spec,
-                inp,
-                quals,
-                heap,
-                index,
-                snap,
-                prunable,
-                cx,
-                gpu,
-                dev,
-                eb,
-            }) {
+            match agg_gpu_topn_inner(
+                spec, inp, quals, heap, index, snap, prunable, cx, gpu, dev, eb,
+            ) {
                 Ok(v) => {
                     ok = v;
                     SiftStatus::Ok
@@ -599,7 +522,7 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(
         if gpu.is_null() {
             return;
         }
-        let run = { (*gpu).run };
+        let run = (*gpu).run;
         if run.is_null() {
             return;
         }
@@ -615,11 +538,8 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(
                     &mut false,
                     &mut false
                 ));
-                try_status!(sift_rs_gpu_explain(
-                    run,
-                    analyze,
-                    es,
-                    gpu_explain_emit_cb,
+                try_status!(crate::common::status(
+                    sift_rs_gpu_explain(run, analyze, es, gpu_explain_emit_cb),
                     eb
                 ));
                 if analyze && (*run).used && (*run).partial_jobs != 0 {

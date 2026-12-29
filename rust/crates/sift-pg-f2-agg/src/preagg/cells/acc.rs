@@ -98,29 +98,16 @@ pub unsafe extern "C" fn sift_agg_preagg_try_meas_acc(
         try_meas_acc_inner(kind, is_float, &*pm, out)
     }
 }
-pub(super) struct CellAccArgs<'a0> {
-    pub(super) pa: *const c_void,
-    pub(super) pb: *const HostPreaggBlock,
-    pub(super) cd: &'a0 CSiftPreaggCubeDesc,
-    pub(super) gran: *const c_void,
-    pub(super) granule: u32,
-    pub(super) cell_idx: u32,
-    pub(super) grp: *const CSiftPreaggGroupHdr,
-    pub(super) naggs: c_int,
-    pub(super) out: *mut CAggAcc,
-}
 pub(super) unsafe fn cell_acc(
-    CellAccArgs {
-        pa,
-        pb,
-        cd,
-        gran,
-        granule,
-        cell_idx,
-        grp,
-        naggs,
-        out,
-    }: CellAccArgs<'_>,
+    pa: *const c_void,
+    pb: *const HostPreaggBlock,
+    cd: &CSiftPreaggCubeDesc,
+    gran: *const c_void,
+    granule: u32,
+    cell_idx: u32,
+    grp: *const CSiftPreaggGroupHdr,
+    naggs: c_int,
+    out: *mut CAggAcc,
 ) -> bool {
     unsafe {
         let gr = &*grp;
@@ -409,27 +396,15 @@ pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
 pub(super) struct DistSetVec {
     pub(super) vals: Vec<Vec<i64>>,
 }
-pub(super) struct ReadDistArgs<'a0, 'a1> {
-    pub(super) pa: *const c_void,
-    pub(super) pb: *const HostPreaggBlock,
-    pub(super) v: &'a0 CPreaggCellsView,
-    pub(super) cd: &'a1 CSiftPreaggCubeDesc,
-    pub(super) gran: *const c_void,
-    pub(super) cells: *const c_int,
-    pub(super) ncells: c_int,
-    pub(super) j: c_int,
-}
 pub(super) unsafe fn read_dist(
-    ReadDistArgs {
-        pa,
-        pb,
-        v,
-        cd,
-        gran,
-        cells,
-        ncells,
-        j,
-    }: ReadDistArgs<'_, '_>,
+    pa: *const c_void,
+    pb: *const HostPreaggBlock,
+    v: &CPreaggCellsView,
+    cd: &CSiftPreaggCubeDesc,
+    gran: *const c_void,
+    cells: *const c_int,
+    ncells: c_int,
+    j: c_int,
 ) -> Option<DistSetVec> {
     unsafe {
         let mut ai = CCellsAggInfo::default();
@@ -520,28 +495,16 @@ pub(super) unsafe fn dist_flush(
         kb_reset(v, pb);
     }
 }
-pub(super) struct DistPutValArgs<'a0, 'a1> {
-    pub(super) pa: *const c_void,
-    pub(super) pb: *const HostPreaggBlock,
-    pub(super) v: &'a0 CPreaggCellsView,
-    pub(super) cd: &'a1 CSiftPreaggCubeDesc,
-    pub(super) kd: *const CSiftKeyDict,
-    pub(super) kind: u8,
-    pub(super) val: i64,
-    pub(super) grp: *const CSiftPreaggGroupHdr,
-}
 #[inline]
 pub(super) unsafe fn dist_put_val(
-    DistPutValArgs {
-        pa,
-        pb,
-        v,
-        cd,
-        kd,
-        kind,
-        val,
-        grp,
-    }: DistPutValArgs<'_, '_>,
+    pa: *const c_void,
+    pb: *const HostPreaggBlock,
+    v: &CPreaggCellsView,
+    cd: &CSiftPreaggCubeDesc,
+    kd: *const CSiftKeyDict,
+    kind: u8,
+    val: i64,
+    grp: *const CSiftPreaggGroupHdr,
 ) {
     unsafe {
         let r = *v.kb_n as usize;
@@ -553,27 +516,15 @@ pub(super) unsafe fn dist_put_val(
         kb_put(pa, pb, v, cd, grp);
     }
 }
-pub(super) struct MergeDistArgs<'a0, 'a1, 'a2> {
-    pub(super) pa: *mut c_void,
-    pub(super) pb: *const HostPreaggBlock,
-    pub(super) v: &'a0 CPreaggCellsView,
-    pub(super) cd: &'a1 CSiftPreaggCubeDesc,
-    pub(super) cells: *const c_int,
-    pub(super) ncells: c_int,
-    pub(super) j: c_int,
-    pub(super) sets: &'a2 DistSetVec,
-}
 pub(super) unsafe fn merge_dist(
-    MergeDistArgs {
-        pa,
-        pb,
-        v,
-        cd,
-        cells,
-        ncells,
-        j,
-        sets,
-    }: MergeDistArgs<'_, '_, '_>,
+    pa: *mut c_void,
+    pb: *const HostPreaggBlock,
+    v: &CPreaggCellsView,
+    cd: &CSiftPreaggCubeDesc,
+    cells: *const c_int,
+    ncells: c_int,
+    j: c_int,
+    sets: &DistSetVec,
 ) {
     unsafe {
         let mut ai = CCellsAggInfo::default();
@@ -609,16 +560,7 @@ pub(super) unsafe fn merge_dist(
             let ci = (*cells.add(i)) as u32;
             let grp = pag_group(cd, v.gran_cells, ci);
             for &val in &sets.vals[i] {
-                dist_put_val(DistPutValArgs {
-                    pa,
-                    pb,
-                    v,
-                    cd,
-                    kd,
-                    kind: ai.dist_kind,
-                    val,
-                    grp,
-                });
+                dist_put_val(pa, pb, v, cd, kd, ai.dist_kind, val, grp);
                 if *v.kb_n == (VEC_LEN as i32) {
                     dist_flush(pa, pb, v, j);
                 }

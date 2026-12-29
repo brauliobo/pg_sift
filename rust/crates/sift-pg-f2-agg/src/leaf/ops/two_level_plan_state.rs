@@ -38,7 +38,7 @@ unsafe fn two_bvar(tl: *mut c_void, slot: i16, err: &mut SiftErrBuf) -> Option<B
         None
     }
 }
-struct TwoOpPkArgs<'a0, 'a1> {
+unsafe fn two_op_pk(
     opno: u32,
     l: *mut c_void,
     r: *mut c_void,
@@ -48,23 +48,8 @@ struct TwoOpPkArgs<'a0, 'a1> {
     indextlist: *mut c_void,
     pli: *mut c_void,
     paramno: c_int,
-    val_out: &'a0 mut i64,
-    err: &'a1 mut SiftErrBuf,
-}
-unsafe fn two_op_pk(
-    TwoOpPkArgs {
-        opno,
-        l,
-        r,
-        relid,
-        pk,
-        pl_kind,
-        indextlist,
-        pli,
-        paramno,
-        val_out,
-        err,
-    }: TwoOpPkArgs<'_, '_>,
+    val_out: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let lu = unsafe { node_view(l.cast(), true) };
     if lu.kind != 1 {
@@ -114,7 +99,7 @@ unsafe fn two_op_pk(
     }
     false
 }
-struct TwoQualsPkArgs<'a0, 'a1> {
+unsafe fn two_quals_pk(
     quals: *mut sift_abi::PgList,
     relid: i32,
     pk: i16,
@@ -122,21 +107,8 @@ struct TwoQualsPkArgs<'a0, 'a1> {
     indextlist: *mut c_void,
     pli: *mut c_void,
     paramno: c_int,
-    val_out: &'a0 mut i64,
-    err: &'a1 mut SiftErrBuf,
-}
-unsafe fn two_quals_pk(
-    TwoQualsPkArgs {
-        quals,
-        relid,
-        pk,
-        pl_kind,
-        indextlist,
-        pli,
-        paramno,
-        val_out,
-        err,
-    }: TwoQualsPkArgs<'_, '_>,
+    val_out: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let n = unsafe { pg_list_len(quals.cast()) };
     for i in 0..n {
@@ -144,10 +116,10 @@ unsafe fn two_quals_pk(
         if qu.kind == 3
             && qu.count == 2
             && (unsafe {
-                two_op_pk(TwoOpPkArgs {
-                    opno: qu.operator_id,
-                    l: qu.first,
-                    r: qu.second,
+                two_op_pk(
+                    qu.operator_id,
+                    qu.first,
+                    qu.second,
                     relid,
                     pk,
                     pl_kind,
@@ -156,10 +128,10 @@ unsafe fn two_quals_pk(
                     paramno,
                     val_out,
                     err,
-                }) || two_op_pk(TwoOpPkArgs {
-                    opno: qu.operator_id,
-                    l: qu.second,
-                    r: qu.first,
+                ) || two_op_pk(
+                    qu.operator_id,
+                    qu.second,
+                    qu.first,
                     relid,
                     pk,
                     pl_kind,
@@ -168,7 +140,7 @@ unsafe fn two_quals_pk(
                     paramno,
                     val_out,
                     err,
-                })
+                )
             })
         {
             return true;
@@ -387,40 +359,40 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     };
     let mut pk_val = 0i64;
     let hit = unsafe {
-        two_quals_pk(TwoQualsPkArgs {
-            quals: qual.cast(),
-            relid: p.varno,
-            pk: entity_pk_attnum,
+        two_quals_pk(
+            qual.cast(),
+            p.varno,
+            entity_pk_attnum,
             pl_kind,
-            indextlist: indextl.cast(),
-            pli: pli.cast(),
+            indextl.cast(),
+            pli.cast(),
             paramno,
-            val_out: &mut pk_val,
+            &mut pk_val,
             err,
-        }) || (matches!(pl_kind, 3 | 4 | 5)
-            && two_quals_pk(TwoQualsPkArgs {
-                quals: scan_q1.cast(),
-                relid: p.varno,
-                pk: entity_pk_attnum,
+        ) || (matches!(pl_kind, 3 | 4 | 5)
+            && two_quals_pk(
+                scan_q1.cast(),
+                p.varno,
+                entity_pk_attnum,
                 pl_kind,
-                indextlist: indextl.cast(),
-                pli: pli.cast(),
+                indextl.cast(),
+                pli.cast(),
                 paramno,
-                val_out: &mut pk_val,
+                &mut pk_val,
                 err,
-            }))
+            ))
             || (pl_kind == 4
-                && two_quals_pk(TwoQualsPkArgs {
-                    quals: scan_q2.cast(),
-                    relid: p.varno,
-                    pk: entity_pk_attnum,
+                && two_quals_pk(
+                    scan_q2.cast(),
+                    p.varno,
+                    entity_pk_attnum,
                     pl_kind,
-                    indextlist: indextl.cast(),
-                    pli: pli.cast(),
+                    indextl.cast(),
+                    pli.cast(),
                     paramno,
-                    val_out: &mut pk_val,
+                    &mut pk_val,
                     err,
-                }))
+                ))
     };
     if hit {
         ov.kind = 4;

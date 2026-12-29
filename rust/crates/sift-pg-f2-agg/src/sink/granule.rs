@@ -1,10 +1,10 @@
 use crate::common::{err_failed, finish_out, host_alloc_in, sift_f2e_pg_pdel_idx_has};
 use crate::leaf::pg::{
-    CSiftLazyGranule, CSiftPlanPartList, CSiftTidIndexEntry, SiftF2asPgL0SlabReadArgs,
-    cdi_gran_remaps, pdel_may_hit, sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes,
-    sift_f2as_pg_cdi_remap_tids, sift_f2as_pg_dv_granule, sift_f2as_pg_dv_mask64,
-    sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read, sift_f2as_pg_l0_slab_read,
-    sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open, sift_r3_pg_mcxt_switch,
+    CSiftLazyGranule, CSiftPlanPartList, CSiftTidIndexEntry, cdi_gran_remaps, pdel_may_hit,
+    sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_remap_tids,
+    sift_f2as_pg_dv_granule, sift_f2as_pg_dv_mask64, sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read,
+    sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
+    sift_r3_pg_mcxt_switch,
 };
 use crate::sink::child::{pull_decode_groups_impl, pull_next_granule_impl, pull_read_slab_impl};
 use crate::sink::core::{pull_no_layout_impl, pull_reset_granule_impl, zero_layout};
@@ -99,7 +99,7 @@ unsafe fn init_live_in_gcx(p: *mut c_void, dead: Option<&[u64]>) -> *mut u64 {
 }
 unsafe fn apply_pending_deletes(p: *mut c_void, any_tid: bool) {
     unsafe {
-        let px = { pull_field::<*const sift_abi::HostPendingIndex>(p, OFF_PX) };
+        let px = pull_field::<*const sift_abi::HostPendingIndex>(p, OFF_PX);
         if px.is_null() || !any_tid {
             return;
         }
@@ -132,10 +132,10 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         *pull_field_mut::<bool>(p, OFF_SLAB_VISIBLE) = false;
         let mut dead = [0u64; SIFT_DV_MASK_WORDS];
         let index = pull_field::<*mut c_void>(p, OFF_INDEX);
-        let part = { pull_field::<*const CSiftPart>(p, OFF_PART) };
+        let part = pull_field::<*const CSiftPart>(p, OFF_PART);
         let g = pull_field::<u32>(p, OFF_G);
-        let dir = { pull_field::<*const CGranuleDesc>(p, OFF_DIR) };
-        let dv = { pull_field::<*const c_void>(p, OFF_DV) };
+        let dir = pull_field::<*const CGranuleDesc>(p, OFF_DIR);
+        let dv = pull_field::<*const c_void>(p, OFF_DV);
         let snap = pull_field::<*mut sift_abi::HostSnap>(p, OFF_SNAP);
         let lg = p.byte_add(OFF_LG).cast::<CSiftLazyGranule>();
         let gv = p.byte_add(OFF_GV);
@@ -223,8 +223,8 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
                 return false;
             }
         }
-        let px = { pull_field::<*const sift_abi::HostPendingIndex>(p, OFF_PX) };
-        let tix = { pull_field::<*const CSiftTidIndexEntry>(p, OFF_TIX) };
+        let px = pull_field::<*const sift_abi::HostPendingIndex>(p, OFF_PX);
+        let tix = pull_field::<*const CSiftTidIndexEntry>(p, OFF_TIX);
         let any_pdel = cdi_gran_remaps(gm)
             || (!px.is_null() && !tix.is_null() && pdel_may_hit(px, tix.add(g as usize)));
         {
@@ -416,18 +416,18 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
         }
         let rb_ptr = pull_field_mut::<*mut CSiftRowBuf>(p, OFF_RB);
         *rb_ptr = ptr::null_mut();
-        let _ = sift_f2as_pg_l0_slab_read(SiftF2asPgL0SlabReadArgs {
-            rel: index.cast(),
-            pid: 0,
-            e: ptr::null(),
-            l0_head: u32::MAX,
-            rb_io: rb_ptr,
-            spec: &(*f_ptr).spec,
-            snap: ptr::null_mut(),
-            want: ptr::null(),
-            sort_rb: false,
+        let _ = sift_f2as_pg_l0_slab_read(
+            index.cast(),
+            0,
+            ptr::null(),
+            u32::MAX,
+            rb_ptr,
+            &(*f_ptr).spec,
+            ptr::null_mut(),
+            ptr::null(),
+            false,
             err,
-        });
+        );
         if err_failed(err) {
             sift_r3_pg_mcxt_switch(old);
             return;
@@ -438,7 +438,7 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
             return;
         }
         let snap = pull_field::<*mut c_void>(p, OFF_SNAP);
-        let rb = { &*pull_field::<*const CSiftRowBuf>(p, OFF_RB) };
+        let rb = &*pull_field::<*const CSiftRowBuf>(p, OFF_RB);
         let n = rb.n.max(0) as u32;
         let tids = rb.tid.cast_const();
         {
@@ -503,8 +503,8 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
                 let pruned = if skipped {
                     true
                 } else {
-                    let e = { pull_field::<*const CSiftPartitionEntry>(p, OFF_E) };
-                    let list = { &*pull_field::<*const CSiftPlanPartList>(p, OFF_LIST) };
+                    let e = pull_field::<*const CSiftPartitionEntry>(p, OFF_E);
+                    let list = &*pull_field::<*const CSiftPlanPartList>(p, OFF_LIST);
                     let pi = (pull_field::<c_int>(p, OFF_PI)) as usize;
                     let mut pr = false;
                     let _ = crate::guard::run_ffi(err, || {
@@ -531,7 +531,7 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
             if !advance_entry_check(p) {
                 return false;
             }
-            let plan = { pull_field::<*const c_void>(p, OFF_PLAN) };
+            let plan = pull_field::<*const c_void>(p, OFF_PLAN);
             let ent = (pull_field::<c_int>(p, OFF_ENT)) as usize;
             let parts_arr = {
                 (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>())
@@ -612,7 +612,7 @@ pub unsafe fn sift_r3_rs_pull_payload(
 ) -> SiftStatus {
     unsafe {
         let _res: *const c_char = (|| -> *const c_char {
-            let vec_arr = { pull_field::<*const CSiftVec>(p, OFF_VEC) };
+            let vec_arr = pull_field::<*const CSiftVec>(p, OFF_VEC);
             let v = &*vec_arr.add(i as usize);
             let r = usize::from(row);
             if v.valid.is_null() || ((*v.valid.add(r >> 6) >> (r & 63)) & 1) != 0 {
@@ -655,7 +655,7 @@ pub unsafe fn sift_r3_rs_pull_next(
                 let (cur_off, cur_n) = (pull_field::<u32>(p, OFF_OFF), pull_field::<u32>(p, OFF_N));
                 let take = (cur_n - cur_off).min(VEC_LEN as u32) as u16;
                 *pull_field_mut::<u32>(p, OFF_OFF) = cur_off + u32::from(take);
-                let p_live = { pull_field::<*const u64>(p, OFF_LIVE) };
+                let p_live = pull_field::<*const u64>(p, OFF_LIVE);
                 let words = (cur_n as usize).div_ceil(64);
                 let live_sl = slice::from_raw_parts(p_live, words);
                 if live_slice_any(live_sl, cur_off as u16, take) {

@@ -6,9 +6,7 @@ use crate::consts::{
 use crate::map::abi::{CMapPreagg, SIFT_AGG_MAX_KEYS};
 use crate::map::dim::sift_agg_map_dim_ldim_first;
 pub use crate::preagg::core::abi::CSiftAggPgItem;
-use crate::preagg::elem::range::{
-    SiftAggPreaggCellRangeMatchesArgs, sift_agg_preagg_cell_range_matches,
-};
+use crate::preagg::elem::range::sift_agg_preagg_cell_range_matches;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
 use crate::preagg::live::CLiveGran;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
@@ -554,17 +552,15 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                         let rmd = mr.pb.eb.range_month_dim;
                         if ((grpr.dim_null_mask >> (rmd as u32)) & 1) != 0
                             || !sift_agg_preagg_cell_range_matches(
-                                SiftAggPreaggCellRangeMatchesArgs {
-                                    dim: (*(*mr.u).pipe).dim[mr.range_dim as usize].cast(),
-                                    cd,
-                                    grp,
-                                    range_dim: rmd,
-                                    distinct_pay: mr.has_count_rows,
-                                    rpay: mr.dist_rpay.as_ptr(),
-                                    nkeys: (*mr.spec).nkeys,
-                                    match_rows: mr.match_rows,
-                                    nmatch: &mut cmatch,
-                                },
+                                (*(*mr.u).pipe).dim[mr.range_dim as usize].cast(),
+                                cd,
+                                grp,
+                                rmd,
+                                mr.has_count_rows,
+                                mr.dist_rpay.as_ptr(),
+                                (*mr.spec).nkeys,
+                                mr.match_rows,
+                                &mut cmatch,
                             )
                             || cmatch == 0
                         {

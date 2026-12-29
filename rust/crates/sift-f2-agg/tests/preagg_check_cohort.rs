@@ -30,9 +30,8 @@ use sift_f2_agg::f2_root::check_sections::check_variant_exc;
 use sift_f2_agg::f2_root::check_sections::check_zones;
 use sift_f2_agg::key_buf::KeyPart;
 use sift_f2_agg::map_preagg::emit_cost::{
-    MapBudgetDirRejectsArgs, MapBudgetRecRejectsArgs, MapMatchFractionArgs, PreopenCubeEstInput,
-    cube_dims_superset, map_budget_dir_rejects, map_budget_rec_rejects, map_match_fraction,
-    map_time_fraction, preopen_estimate_cells,
+    PreopenCubeEstInput, cube_dims_superset, map_budget_dir_rejects, map_budget_rec_rejects,
+    map_match_fraction, map_time_fraction, preopen_estimate_cells,
 };
 use sift_f2_agg::map_preagg::kmap::{
     KmapInjectiveSet, StarChainDistinct, canonical_f64_distinct_bits, cube_has_dist_leaf,
@@ -40,16 +39,16 @@ use sift_f2_agg::map_preagg::kmap::{
     i64_zone_slice, in_zone_bounds, pag_enum_hash,
 };
 use sift_f2_agg::preagg::cost_model::{
-    MapCostShareIn, PriceCubeBaseIn, ScalePreaggCubeStatsArgs, compute_map_cost_shares,
-    price_matched_cube_base, scale_preagg_cube_stats, stored_equiv_rows_calc,
+    MapCostShareIn, PriceCubeBaseIn, compute_map_cost_shares, price_matched_cube_base,
+    scale_preagg_cube_stats, stored_equiv_rows_calc,
 };
 use sift_f2_agg::preagg::plan_live::{
-    LookupPlanState, MatchCompanionDimsArgs, collect_live_delta_masks, comp_index_hash,
-    find_dict_str_code, find_unused_dim, lookup_elem_leaf_covered, match_companion_dims,
+    LookupPlanState, collect_live_delta_masks, comp_index_hash, find_dict_str_code,
+    find_unused_dim, lookup_elem_leaf_covered, match_companion_dims,
 };
 use sift_f2_agg::preagg_pred::{
-    VqEvalZoneArgs, VqSpan, vq_absent_zone_flags, vq_eval_zone, vq_interval_verdict,
-    vq_merge_spans, vq_ranges_implied, vq_span_apply_op, zone_all_float, zone_all_int,
+    VqSpan, vq_absent_zone_flags, vq_eval_zone, vq_interval_verdict, vq_merge_spans,
+    vq_ranges_implied, vq_span_apply_op, zone_all_float, zone_all_int,
 };
 use sift_f2_agg::scan::fill_vec::{
     any_null_slice, fill_key_presence_i64, mask_andnot_popcount, pack_valid_and_nan_bits,
@@ -59,19 +58,16 @@ use sift_f2_agg::scan::source_merge::{
     compare_sort_keys, cover_zone_update_minmax, slice_bitmask_words,
 };
 use sift_f2_agg::two_preagg::cohort::{
-    CohortWorthStoredDecisionArgs, EvalStoredArmCubesArgs, MatchPairRollupDimsArgs,
     RollupCellIndex, WholeGenSet, cohort_worth_stored_decision, dist_ref_capacity,
     eval_stored_arm_cubes, live_data_blocks, match_pair_rollup_dims, plan_kinds_month_only,
     whole_month_days,
 };
 use sift_f2_agg::two_preagg::par_reduce::{
-    GroupDistAggsArgs, TwoPreaggGranBytesArgs, can_worker_reduce_keys, fill_dense_sel_mask,
-    filter_bin_aggs, group_dist_aggs, month_in_plan, scale_f64_acc, scale_i128_parts,
-    two_preagg_gran_bytes,
+    can_worker_reduce_keys, fill_dense_sel_mask, filter_bin_aggs, group_dist_aggs, month_in_plan,
+    scale_f64_acc, scale_i128_parts, two_preagg_gran_bytes,
 };
 use sift_f2_agg::two_preagg::worker_pool::{
-    ComputeNativeKeysMaskArgs, RawAggAcc, RawTwoKey, ReducedCell, TwoParWorkerState,
-    compute_native_keys_mask,
+    RawAggAcc, RawTwoKey, ReducedCell, TwoParWorkerState, compute_native_keys_mask,
 };
 
 struct NoopAuxHooks;
@@ -216,59 +212,21 @@ fn preagg_pred_cost_and_plan_live() {
     assert_eq!(vq_interval_verdict(&[5], &[20], 10, 15, true), 2);
     assert_eq!(vq_absent_zone_flags(true, (1 << 1) | (1 << 7)), 2);
     assert_eq!(
-        vq_eval_zone(VqEvalZoneArgs {
-            always_true: false,
-            key_absent: false,
-            vq_lo: &[5],
-            vq_hi: &[20],
-            has_zone: true,
-            exc: false,
-            z_flags: 0,
-            z_min: 10,
-            z_max: 15,
-            z_nnull: 0,
-            has_int_range: true
-        }),
+        vq_eval_zone(false, false, &[5], &[20], true, false, 0, 10, 15, 0, true),
         2
     );
 
     let (tf, covers) = map_time_fraction(&[10], &[20], true, 10, 20, 0);
     assert!(covers && (tf - 1.0).abs() < 1e-9);
-    assert!(
-        map_match_fraction(MapMatchFractionArgs {
-            time_frac: 0.5,
-            has_mem_bounds: true,
-            mem_min: 0,
-            mem_max: 99,
-            mem_nkeys: 10,
-            has_mem_zone: true,
-            mz_min: 0,
-            mz_max: 99,
-            in_zone_keys: None,
-        }) > 0.0
-    );
+    assert!(map_match_fraction(0.5, true, 0, 99, 10, true, 0, 99, None) > 0.0);
     assert!(cube_dims_superset(2, &[1, 2], &[1, 2], 2, &[1], &[1]));
     assert!(!cube_dims_superset(2, &[1, 2], &[1, 2], 2, &[2], &[2]));
-    assert!(!map_budget_rec_rejects(MapBudgetRecRejectsArgs {
-        has_rej: false,
-        rej_part_nbytes: 0,
-        rej_work: 0.0,
-        rej_all_blocks: false,
-        rej_time_frac: 1.0,
-        cur_time_frac: 1.0,
-        rec_nbytes: 100,
-        budget: 10.0
-    }));
-    assert!(!map_budget_dir_rejects(MapBudgetDirRejectsArgs {
-        has_rej: false,
-        rej_wlen: 0,
-        rej_work: 0.0,
-        rej_all_blocks: false,
-        rej_bound_mask: 0,
-        rspec_bound_mask: 0,
-        rspec_max_stored_work: 10.0,
-        wlen: 100
-    }));
+    assert!(!map_budget_rec_rejects(
+        false, 0, 0.0, false, 1.0, 1.0, 100, 10.0
+    ));
+    assert!(!map_budget_dir_rejects(
+        false, 0, 0.0, false, 0, 0, 10.0, 100
+    ));
     let est = preopen_estimate_cells(PreopenCubeEstInput {
         ncells: 100,
         min_block_cells: 16,
@@ -285,39 +243,37 @@ fn preagg_pred_cost_and_plan_live() {
     assert!(est.est_cells > 0.0);
     // Regression: empty optional dist_mode/dist/bin_mask must still populate meas_mask.
     let (_dm, mm, _distm, _nb, _nf) = sift_f2_agg::map_preagg::emit_cost::map_read_spec_agg_masks(
-        sift_f2_agg::map_preagg::emit_cost::MapReadSpecAggMasksArgs {
-            meas: &[0, 2, -1],
-            dist_mode: &[],
-            dist: &[],
-            bin_mask: &[],
-            bin_direct: false,
-            enum_direct: false,
-            cd_bin_meas: 0,
-            cd_flags: 0,
-            cd_ndims: 2,
-            nn_meas: -1,
-            bcol: -1,
-            is_per_fact: false,
-            has_count_rows_kdim: false,
-            dim_mask_in: 1,
-        },
+        &[0, 2, -1],
+        &[],
+        &[],
+        &[],
+        false,
+        false,
+        0,
+        0,
+        2,
+        -1,
+        -1,
+        false,
+        false,
+        1,
     );
     assert_eq!(mm, 0b101);
 
     let mut scaled = [sift_f2_agg::preagg::cost_model::ScaledCubeStats::default(); 1];
-    scale_preagg_cube_stats(ScalePreaggCubeStatsArgs {
-        have_stats: true,
-        total_bytes: 1000,
-        sample_part_bytes: 500,
-        total_cube_bytes: 100,
-        cube_bytes: &[100],
-        cube_cells: &[20.0],
-        cell_sizes: &[64],
-        ndims: &[2],
-        selectivity: 0.5,
-        can_prune: true,
-        out: &mut scaled,
-    });
+    scale_preagg_cube_stats(
+        true,
+        1000,
+        500,
+        100,
+        &[100],
+        &[20.0],
+        &[64],
+        &[2],
+        0.5,
+        true,
+        &mut scaled,
+    );
     assert!(scaled[0].est_cells > 0.0);
     assert!(stored_equiv_rows_calc(10.0, 8192.0, 0.0, 0.0, 2.0, 1.0, 8192.0) > 0.0);
     let pb = price_matched_cube_base(PriceCubeBaseIn {
@@ -374,18 +330,7 @@ fn preagg_pred_cost_and_plan_live() {
     assert_eq!(find_unused_dim(&[10, 20], &[1, 2], 1, 20, 2), 1);
     let mut dm = [-1i32; 2];
     assert_eq!(
-        match_companion_dims(MatchCompanionDimsArgs {
-            base_flags: 2,
-            base_leaves: &[10],
-            base_kinds: &[1],
-            cand_flags: 2,
-            cand_leaves: &[10, 99],
-            cand_kinds: &[1, 2],
-            pcube_kind_mask: 6,
-            filter_phys: 99,
-            filter_kind: 2,
-            dim_map_out: &mut dm
-        }),
+        match_companion_dims(2, &[10], &[1], 2, &[10, 99], &[1, 2], 6, 99, 2, &mut dm),
         Some(1)
     );
     assert_ne!(comp_index_hash(0, &[1, 2], 3), 0);
@@ -407,35 +352,23 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
     assert!(!plan_kinds_month_only(&[4, 5]));
     assert!(live_data_blocks(16384.0, 8192.0, 100.0, 2.0, 8192.0) > 0.0);
     let (mut ab, mut aw, mut ap) = (-1.0, 0.0, 0.0);
-    assert!(eval_stored_arm_cubes(EvalStoredArmCubesArgs {
-        total_derived_bytes: 16384.0,
-        sample_part_bytes: 8192.0,
-        total_blocks: 100.0,
-        meta_slab_end: 2.0,
-        blcksz: 8192.0,
-        star_sel: 0.5,
-        cov_share: 1.0,
-        cube_cells: &[100.0],
-        soa_blocks: &[4],
-        lead_keys: &[20],
-        arm_best: &mut ab,
-        arm_work: &mut aw,
-        arm_pages: &mut ap
-    }));
+    assert!(eval_stored_arm_cubes(
+        16384.0,
+        8192.0,
+        100.0,
+        2.0,
+        8192.0,
+        0.5,
+        1.0,
+        &[100.0],
+        &[4],
+        &[20],
+        &mut ab,
+        &mut aw,
+        &mut ap
+    ));
     assert!(cohort_worth_stored_decision(
-        CohortWorthStoredDecisionArgs {
-            base_rows: 100_000.0,
-            stream_blocks: 500.0,
-            star_sel: 0.5,
-            range_share: 1.0,
-            dead_probe_cost: 0.0,
-            pages: 2.0,
-            decode_work: 10.0,
-            window_days: 90.0,
-            full_days: 90.0,
-            n_unserved: 0,
-            n_month_only: 1
-        }
+        100_000.0, 500.0, 0.5, 1.0, 0.0, 2.0, 10.0, 90.0, 90.0, 0, 1
     ));
 
     let mut dm = [0i32; 2];
@@ -447,16 +380,14 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
         &[10, 20],
         &[1, 2],
         14,
-        MatchPairRollupDimsArgs {
-            rcd_bin_meas: 0,
-            rcd_bin_cut: [0, 0],
-            rcd_leaves: &[10],
-            rcd_kinds: &[1],
-            kind_mask: 14,
-            sub_dim: 1,
-            dim_map_out: &mut dm,
-            parent_dim_out: &mut pm
-        }
+        0,
+        [0, 0],
+        &[10],
+        &[1],
+        14,
+        1,
+        &mut dm,
+        &mut pm
     ));
     let mut ridx = RollupCellIndex::new(1, 2);
     ridx.insert_rollup(0, 0, &[42]);
@@ -495,16 +426,7 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
     );
     assert!(reduced && wp.ngroups == 1 && wp.reduced_cells == 2 && wp.raw_accs[0][0] == 4);
     assert_eq!(
-        compute_native_keys_mask(ComputeNativeKeysMaskArgs {
-            has_ext: false,
-            month_shifted: false,
-            month_iv_pay: -1,
-            lookup_expand: 0,
-            month_key_idx: 1,
-            key_ecol: &[0, -1],
-            ext_kinds: &[],
-            ext_dims: &[]
-        }),
+        compute_native_keys_mask(false, false, -1, 0, 1, &[0, -1], &[], &[]),
         0b11
     );
 
@@ -536,42 +458,26 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
     assert_eq!(scale_i128_parts(10, 0, 3), (30, 0));
     assert!(scale_f64_acc(2.0, 0.0, false, 3).is_some());
     assert!(
-        two_preagg_gran_bytes(TwoPreaggGranBytesArgs {
-            span: 10,
-            ncells: 4,
-            nacc: 4,
-            nsets: 1,
-            nvalues: 8,
-            has_lookup: false,
-            lookup_entry_sz: 8,
-            nmonth: 0,
-            nkeys: 4,
-            has_unshared_comp: false,
-            comp_mask: 0,
-            nmatch: 1,
-            acc_sz: 32,
-            dist_set_sz: 8,
-            fold_gran_sz: 64,
-            key_val_sz: 16,
-            init_block_sz: 1024
-        }) > 0
+        two_preagg_gran_bytes(
+            10, 4, 4, 1, 8, false, 8, 0, 4, false, 0, 1, 32, 8, 64, 16, 1024
+        ) > 0
     );
     assert!(can_worker_reduce_keys(&[2], &[100], 100, 950));
     let mut seen = [false; 2];
     let mut grp = [0i32; 2];
     assert_eq!(
-        group_dist_aggs(GroupDistAggsArgs {
-            start: 0,
-            modes: &[3, 3],
-            dists: &[0, 0],
-            is_strs: &[false, false],
-            vtypes: &[2, 2],
-            has_bins: &[false, false],
-            bin_masks: &[0, 0],
-            dist_src_list: 3,
-            seen: &mut seen,
-            out: &mut grp
-        }),
+        group_dist_aggs(
+            0,
+            &[3, 3],
+            &[0, 0],
+            &[false, false],
+            &[2, 2],
+            &[false, false],
+            &[0, 0],
+            3,
+            &mut seen,
+            &mut grp
+        ),
         2
     );
     let mut bin_out = [0i32; 2];

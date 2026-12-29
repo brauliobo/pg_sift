@@ -1,16 +1,14 @@
 use crate::scan::fetch_part::{
-    SiftR3RsPaPrefetchWindowArgs, SiftR3RsPaZonesAnswerArgs, sift_r3_rs_ambeginscan,
-    sift_r3_rs_amendscan, sift_r3_rs_amgetbitmap, sift_r3_rs_amrescan,
+    sift_r3_rs_ambeginscan, sift_r3_rs_amendscan, sift_r3_rs_amgetbitmap, sift_r3_rs_amrescan,
     sift_r3_rs_pa_deferred_leaf_zone, sift_r3_rs_pa_deferred_load_elems,
     sift_r3_rs_pa_part_dicts_answer, sift_r3_rs_pa_prefetch_window, sift_r3_rs_pa_zones_answer,
     sift_r3_rs_scan_sink_run,
 };
 use crate::scan::frontier::{
-    SiftR3RsScanPointArgs, SiftR3RsWalkUnitsFrontierArgs, sift_r3_rs_scan_point,
-    sift_r3_rs_scan_stride_begin, sift_r3_rs_scan_stride_mask, sift_r3_rs_scan_survey,
-    sift_r3_rs_walk_units_frontier,
+    sift_r3_rs_scan_point, sift_r3_rs_scan_stride_begin, sift_r3_rs_scan_stride_mask,
+    sift_r3_rs_scan_survey, sift_r3_rs_walk_units_frontier,
 };
-use crate::scan::frontier_pin::{SiftR3RsScanPinnedFrontierArgs, sift_r3_rs_scan_pinned_frontier};
+use crate::scan::frontier_pin::sift_r3_rs_scan_pinned_frontier;
 use crate::scan::layout::IndexScanPrefix;
 use crate::scan::ord_stream::{
     sift_r3_rs_f2_ord_gettuple, sift_r3_rs_f2_ord_markpos, sift_r3_rs_f2_ord_restrpos,
@@ -19,14 +17,13 @@ use crate::scan::ord_stream::{
 use crate::sink::core::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end};
 use crate::sink::granule::sift_r3_rs_pull_next;
 use crate::source::pred::CColView;
-use crate::source::scan_arms::{SiftR3RsAggScanRunArmsArgs, sift_r3_rs_agg_scan_run_arms};
+use crate::source::scan_arms::sift_r3_rs_agg_scan_run_arms;
 use crate::source::store_ops_prefetch::{
     sift_r3_rs_store_prefetch_advance, sift_r3_rs_store_prefetch_close,
     sift_r3_rs_store_prefetch_morsel, sift_r3_rs_store_prefetch_window,
 };
 use crate::source::store_schema::{sift_r3_rs_ops_leaf_holds, sift_r3_rs_ops_sorted_by};
 use crate::source::table_arms::{
-    SiftR3RsAggFoldBatchScoredArgs, SiftR3RsAggFoldBeginArgs, SiftR3RsAggScanTableArgs,
     sift_r3_rs_agg_fold_batch_scored, sift_r3_rs_agg_fold_begin, sift_r3_rs_agg_fold_end,
     sift_r3_rs_agg_scan_table,
 };
@@ -159,24 +156,24 @@ pub unsafe fn sift_f2_prefetch_window(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_pa_prefetch_window(SiftR3RsPaPrefetchWindowArgs {
+            sift_r3_rs_pa_prefetch_window(
                 rel,
                 s,
-                pin: pin.cast(),
+                pin.cast(),
                 pp,
-                schema: schema.cast(),
-                dir: dir.cast(),
+                schema.cast(),
+                dir.cast(),
                 zones,
-                bound_zones: bz,
+                bz,
                 g0,
                 w,
-                tix: tix.cast(),
+                tix.cast(),
                 snap,
-                offer_zones: oz,
-                offer_exc: oe,
+                oz,
+                oe,
                 px,
-                err: eb,
-            })
+                eb,
+            )
         });
     }
 }
@@ -208,16 +205,7 @@ pub unsafe fn sift_f2_zones_answer(
     let mut r = false;
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_pa_zones_answer(SiftR3RsPaZonesAnswerArgs {
-                rel,
-                s,
-                pin: pin.cast(),
-                has_col_delta: hcd,
-                d,
-                px,
-                out: &mut r,
-                err: eb,
-            })
+            sift_r3_rs_pa_zones_answer(rel, s, pin.cast(), hcd, d, px, &mut r, eb)
         });
     }
     r
@@ -272,20 +260,20 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_table(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_agg_scan_table(SiftR3RsAggScanTableArgs {
-                spec: sp.cast(),
+            sift_r3_rs_agg_scan_table(
+                sp.cast(),
                 g,
                 rel,
-                quals: q.cast(),
-                snap: sn.cast(),
-                skip: sk,
-                nskip: nsk,
-                stats: stats.cast(),
-                star: st,
-                next_chunk: nc,
-                chunk_arg: ca,
-                err: eb,
-            })
+                q.cast(),
+                sn.cast(),
+                sk,
+                nsk,
+                stats.cast(),
+                st,
+                nc,
+                ca,
+                eb,
+            )
         });
     }
 }
@@ -302,18 +290,18 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
     let mut f = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_agg_fold_begin(SiftR3RsAggFoldBeginArgs {
-                spec: sp.cast(),
-                g: g.cast(),
-                heap: h,
-                index: idx,
-                snap: sn,
-                stats: st.cast(),
-                recheck: rc,
-                recheck_arg: ra,
-                out: &mut f,
-                err: eb,
-            })
+            sift_r3_rs_agg_fold_begin(
+                sp.cast(),
+                g.cast(),
+                h,
+                idx,
+                sn,
+                st.cast(),
+                rc,
+                ra,
+                &mut f,
+                eb,
+            )
         });
     }
     f.cast()
@@ -331,18 +319,7 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_batch_scored(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_agg_fold_batch_scored(SiftR3RsAggFoldBatchScoredArgs {
-                s: s.cast(),
-                tid: t,
-                live: l,
-                maybe: m,
-                views: v,
-                score: sc,
-                total: tot,
-                vm_trusted: vt,
-                vm_arg: va,
-                err: eb,
-            })
+            sift_r3_rs_agg_fold_batch_scored(s.cast(), t, l, m, v, sc, tot, vt, va, eb)
         });
     }
 }
@@ -359,18 +336,7 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
     sn: *mut sift_abi::HostSnap,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            sift_r3_rs_agg_scan_run_arms(SiftR3RsAggScanRunArmsArgs {
-                cohort: c,
-                arms: a,
-                heap: h.cast(),
-                index: idx,
-                keys: k,
-                nkeys: nk,
-                snap: sn,
-                err: eb,
-            })
-        });
+        pg_global::call(|eb| sift_r3_rs_agg_scan_run_arms(c, a, h.cast(), idx, k, nk, sn, eb));
     }
 }
 pub(crate) unsafe fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2Scan) -> u64 {
@@ -415,16 +381,16 @@ pub unsafe fn sift_f2_scan_point(
     let mut r = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_scan_point(SiftR3RsScanPointArgs {
+            sift_r3_rs_scan_point(
                 rel,
                 s,
-                schema: schema.cast(),
-                pin: pin.cast(),
+                schema.cast(),
+                pin.cast(),
                 patched,
                 cands,
-                out: &mut r,
-                err: eb,
-            })
+                &mut r,
+                eb,
+            )
         });
     }
     r
@@ -454,17 +420,17 @@ pub unsafe fn sift_f2_walk_units_frontier(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_walk_units_frontier(SiftR3RsWalkUnitsFrontierArgs {
+            sift_r3_rs_walk_units_frontier(
                 rel,
                 s,
-                plan: plan.cast(),
+                plan.cast(),
                 snap,
                 staged,
                 nstaged,
                 fn_cb,
                 arg,
-                err: eb,
-            })
+                eb,
+            )
         });
     }
 }
@@ -495,18 +461,18 @@ pub unsafe fn sift_f2_scan_pinned_frontier(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_r3_rs_scan_pinned_frontier(SiftR3RsScanPinnedFrontierArgs {
+            sift_r3_rs_scan_pinned_frontier(
                 rel,
                 s,
                 schema,
-                pin: pin.cast(),
+                pin.cast(),
                 pp,
                 spans,
                 nspans,
                 px,
                 snap,
-                err: eb,
-            })
+                eb,
+            )
         });
     }
 }

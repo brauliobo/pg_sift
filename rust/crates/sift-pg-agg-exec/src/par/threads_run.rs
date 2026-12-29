@@ -30,10 +30,8 @@ use crate::par::kinds::{CParKind, CSiftAggParScan, PAR_KIND_DISTINCT, PAR_KIND_R
 use crate::par::pin::par_quals_of;
 use crate::par::rows::CSiftParOps;
 use crate::par::run::{CParShape, sift_rs_par_grp_shape_core};
-use crate::par::run_fill::{SiftRsParGrpFillArgs, sift_rs_par_grp_fill};
-use crate::par::threads::{
-    SiftRsParUnpackGrpEmitArgs, sift_rs_par_add_leaf, sift_rs_par_unpack_grp_emit,
-};
+use crate::par::run_fill::sift_rs_par_grp_fill;
+use crate::par::threads::{sift_rs_par_add_leaf, sift_rs_par_unpack_grp_emit};
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::SIFT_PAR_GROUP_MAX_SUM;
 use crate::shared::plan::par_compute::CParSizes;
@@ -663,16 +661,16 @@ unsafe extern "C" fn grp_fill(
 ) -> bool {
     unsafe {
         let p = &mut *arg.cast::<CSiftAggParScan>();
-        sift_rs_par_grp_fill(SiftRsParGrpFillArgs {
-            sp: p.spec,
-            sh: &raw const p.sh,
-            win: p.win,
+        sift_rs_par_grp_fill(
+            p.spec,
+            &raw const p.sh,
+            p.win,
             lo,
             sc,
             out,
-            rows_out: p.worker_rows_mut(worker as usize),
+            p.worker_rows_mut(worker as usize),
             err,
-        })
+        )
     }
 }
 unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParGroupRow) {
@@ -733,23 +731,23 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
         for j in 0..(sp.naggs as usize) {
             kinds[j] = (*sp.agg.add(j)).kind;
         }
-        nl = sift_rs_par_unpack_grp_emit(SiftRsParUnpackGrpEmitArgs {
-            nk: sh.nk,
-            strs_mask: sh.gs.strs,
-            has_knulls: sh.gs.has_knulls,
-            naggs: sp.naggs,
-            agg_kinds: opt_slice(kinds.as_ptr(), sp.naggs.max(0) as usize),
-            float_sums: sh.gs.float_sums,
-            wide_sums: sh.gs.wide_sums,
-            row_keys: (*row).key.as_ptr(),
-            row_strs: opt_slice((*row).str_vals.as_ptr(), sh.nk.max(0) as usize),
-            row_count: (*row).count,
-            row_sums: opt_slice((*row).sum.as_ptr(), sh.nsum.max(0) as usize),
-            nsum: sh.nsum,
-            key_out: key.as_mut_ptr(),
-            str_out: opt_slice_mut(str_in.as_mut_ptr(), sh.nk.max(0) as usize),
-            acc_out: opt_slice_mut(p.acc, sp.naggs.max(0) as usize),
-        });
+        nl = sift_rs_par_unpack_grp_emit(
+            sh.nk,
+            sh.gs.strs,
+            sh.gs.has_knulls,
+            sp.naggs,
+            opt_slice(kinds.as_ptr(), sp.naggs.max(0) as usize),
+            sh.gs.float_sums,
+            sh.gs.wide_sums,
+            (*row).key.as_ptr(),
+            opt_slice((*row).str_vals.as_ptr(), sh.nk.max(0) as usize),
+            (*row).count,
+            opt_slice((*row).sum.as_ptr(), sh.nsum.max(0) as usize),
+            sh.nsum,
+            key.as_mut_ptr(),
+            opt_slice_mut(str_in.as_mut_ptr(), sh.nk.max(0) as usize),
+            opt_slice_mut(p.acc, sp.naggs.max(0) as usize),
+        );
         sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
     }
 }

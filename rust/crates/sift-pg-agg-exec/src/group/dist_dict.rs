@@ -51,30 +51,16 @@ impl AggDictPairs {
         false
     }
 }
-#[derive(Debug)]
-pub struct SiftRsGroupDistDictFilterArgs<'a0> {
-    pub g_raw: *mut CSiftAggGroup,
-    pub set_raw: *mut CAggSet,
-    pub j: c_int,
-    pub argvec: *const *mut CSiftVec,
-    pub n: u16,
-    pub miss_rows: *mut u16,
-    pub miss_slots: *mut *mut CSiftAggSlot64,
-    pub n_miss_out: &'a0 mut u16,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_group_dist_dict_filter(
-    SiftRsGroupDistDictFilterArgs {
-        g_raw,
-        set_raw,
-        j,
-        argvec,
-        n,
-        miss_rows,
-        miss_slots,
-        n_miss_out,
-        err,
-    }: SiftRsGroupDistDictFilterArgs<'_>,
+    g_raw: *mut CSiftAggGroup,
+    set_raw: *mut CAggSet,
+    j: c_int,
+    argvec: *const *mut CSiftVec,
+    n: u16,
+    miss_rows: *mut u16,
+    miss_slots: *mut *mut CSiftAggSlot64,
+    n_miss_out: &mut u16,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (g, set, spec) = {

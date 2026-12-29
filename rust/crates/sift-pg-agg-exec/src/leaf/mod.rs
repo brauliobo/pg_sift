@@ -54,14 +54,8 @@ pub unsafe fn call_group_acc_fn(
     acc: *const c_void,
     mask: u32,
     found_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::common::status(
-            native_call_group_acc_fn(fn_cb, g, acc, mask, found_out),
-            err,
-        )
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { native_call_group_acc_fn(fn_cb, g, acc, mask, found_out) }
 }
 pub(crate) unsafe fn native_call_group_acc_fn(
     fn_cb: *mut c_void,

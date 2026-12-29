@@ -2,7 +2,6 @@ use crate::two::plan_exports::{opt_slice, opt_slice_mut};
 use core::ffi::{CStr, c_char};
 use core::slice;
 use sift_agg_exec::unnest::exists::{
-    ExistsSubplanFlagsOkArgs, ResolveArrayLengthLeafArgs, ReuseFixedStreamCheckArgs,
     cmp_op_from_strategies, elem_null_cast_raises, exists_subplan_flags_ok, find_subplan_param,
     find_test_info_idx, members_cast_type_ok, normalize_exists_fn, outer_cmp_types_ok,
     resolve_array_length_leaf, reuse_fixed_stream_check, select_elems_leaf_type, test_need_code,
@@ -175,7 +174,7 @@ pub fn sift_rs_un_exists_subplan_flags_ok(
         has_cte_list,
     }: SiftRsUnExistsSubplanFlagsOkArgs,
 ) -> bool {
-    exists_subplan_flags_ok(ExistsSubplanFlagsOkArgs {
+    exists_subplan_flags_ok(
         has_sub_rel,
         has_aggs,
         has_window_funcs,
@@ -188,7 +187,7 @@ pub fn sift_rs_un_exists_subplan_flags_ok(
         has_row_marks,
         has_set_ops,
         has_cte_list,
-    })
+    )
 }
 pub fn sift_rs_un_exists_cmp_op(op_strats: &[i32], neg_strats: &[i32], op_out: &mut i32) -> bool {
     let Some(op) = cmp_op_from_strategies(op_strats, neg_strats) else {
@@ -254,17 +253,9 @@ pub unsafe fn sift_rs_un_exists_reuse_fixed_stream(
             }
             one_b.push(CStr::from_ptr(p).to_bytes());
         }
-        reuse_fixed_stream_check(ReuseFixedStreamCheckArgs {
-            nfixed,
-            own_fn,
-            fn_kind,
-            same_array,
-            own_names: &own_b,
-            own_types: own_t,
-            one_names: &one_b,
-            one_types: one_t,
-            map_out: dst,
-        })
+        reuse_fixed_stream_check(
+            nfixed, own_fn, fn_kind, same_array, &own_b, own_t, &one_b, one_t, dst,
+        )
     }
 }
 pub fn sift_rs_un_exists_norm_fn(fn_kind: u32) -> u32 {
@@ -328,16 +319,16 @@ pub unsafe fn sift_rs_un_resolve_length_leaf(
     }: SiftRsUnResolveLengthLeafArgs,
 ) -> i32 {
     unsafe {
-        resolve_array_length_leaf(ResolveArrayLengthLeafArgs {
+        resolve_array_length_leaf(
             is_table,
             varattno,
             elem_attno,
             elem_group_leaf,
             lane,
-            index_keys: opt_slice(index_keys, ncols),
-            first_leaves: opt_slice(first_leaves, ncols),
-            is_arrlen_head: opt_slice(is_arrlen_head, ncols),
-        })
+            opt_slice(index_keys, ncols),
+            opt_slice(first_leaves, ncols),
+            opt_slice(is_arrlen_head, ncols),
+        )
     }
 }
 pub fn sift_rs_un_members_cast_type_ok(typid: u32) -> bool {

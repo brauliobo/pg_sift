@@ -55,40 +55,21 @@ use sift_pg_f2_scope::preagg::meta::{
 };
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;
-#[allow(clippy::too_many_arguments)]
-pub(crate) struct PreaggMatchesInnerArgs {
-    pub(crate) spec: *const CSiftAggSpec,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) base: *mut c_void,
-    pub(crate) store: *const sift_pg_table::types::CSiftF2Store,
-    pub(crate) def: *const CSiftPreaggIndexSpec,
-    pub(crate) cube_stats: *const CSiftPreaggCubeStats,
-    pub(crate) family_meta: *const SiftPreaggFamilyMeta,
-    pub(crate) preds: *const SiftColPred,
-    pub(crate) npreds: c_int,
-    pub(crate) hybrid_range: bool,
-    pub(crate) hybrid_used: *mut bool,
-    pub(crate) matched_cube: *mut c_int,
-    pub(crate) residual_frac: *mut f64,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn preagg_matches_inner(
-    PreaggMatchesInnerArgs {
-        spec,
-        heap,
-        base,
-        store,
-        def,
-        cube_stats,
-        family_meta,
-        preds,
-        npreds,
-        hybrid_range,
-        hybrid_used,
-        matched_cube,
-        residual_frac,
-        err,
-    }: PreaggMatchesInnerArgs,
+    spec: *const CSiftAggSpec,
+    heap: *mut HostRel,
+    base: *mut c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
+    def: *const CSiftPreaggIndexSpec,
+    cube_stats: *const CSiftPreaggCubeStats,
+    family_meta: *const SiftPreaggFamilyMeta,
+    preds: *const SiftColPred,
+    npreds: c_int,
+    hybrid_range: bool,
+    hybrid_used: *mut bool,
+    matched_cube: *mut c_int,
+    residual_frac: *mut f64,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         sift_pg_base::guard::write_opt(hybrid_used, false);
@@ -316,7 +297,8 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                 pb.part.cast_mut(),
                 ptr::addr_of_mut!(pb.cd).cast(),
                 0,
-                super::host::SiftPgPpCallCArgs::new(0, err),
+                0,
+                err,
             );
         }
         if !has_err(err) {
@@ -331,7 +313,8 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                     out,
                     ptr::null_mut(),
                     0,
-                    super::host::SiftPgPpCallCArgs::new(0, err),
+                    0,
+                    err,
                 )
             };
             read_part(9, ptr::addr_of_mut!(pb.cond).cast());
@@ -552,7 +535,8 @@ unsafe fn correct_cells(
             view.as_mut_ptr().cast(),
             ptr::null_mut(),
             0,
-            super::host::SiftPgPpCallCArgs::new(0, err),
+            0,
+            err,
         );
         return_on_error!(err, false);
         let ok = sift_pg_pp_call_c(
@@ -562,7 +546,8 @@ unsafe fn correct_cells(
             view.as_mut_ptr().cast(),
             excl.cast_mut().cast(),
             nexcl as u64,
-            super::host::SiftPgPpCallCArgs::new(ptr::addr_of!(pbr.reads) as usize as u64, err),
+            ptr::addr_of!(pbr.reads) as usize as u64,
+            err,
         );
         !has_err(err) && ok
     }
@@ -582,7 +567,8 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
                 o.cast_mut().cast(),
                 ptr::null_mut(),
                 0,
-                super::host::SiftPgPpCallCArgs::new(0, err),
+                0,
+                err,
             );
         }
         if or.vis == SIFT_GVIS_SETTLED {
@@ -601,7 +587,8 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
             ptr::null_mut(),
             ptr::null_mut(),
             0,
-            super::host::SiftPgPpCallCArgs::new(0, err),
+            0,
+            err,
         );
         !has_err(err) && !conflict
     }
@@ -638,10 +625,8 @@ unsafe fn read_and_fold_inner(
                     rspec.as_mut_ptr().cast(),
                     ptr::addr_of_mut!(gran).cast(),
                     0,
-                    super::host::SiftPgPpCallCArgs::new(
-                        (((*pb_ptr).cube as u64) << 32) | u64::from(or.g),
-                        err,
-                    ),
+                    (((*pb_ptr).cube as u64) << 32) | u64::from(or.g),
+                    err,
                 );
             } else {
                 call_pp_gran(
@@ -913,7 +898,8 @@ unsafe fn call_pp_gran<T>(
             ptr::null_mut(),
             gran.cast(),
             mode,
-            super::host::SiftPgPpCallCArgs::new(((cube as u64) << 32) | u64::from(g), err),
+            ((cube as u64) << 32) | u64::from(g),
+            err,
         );
     }
 }

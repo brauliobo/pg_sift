@@ -3,31 +3,17 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::leaf;
-pub(crate) struct SiftPgPpPredCtxOpArgs<'a0> {
-    pub(crate) op: c_int,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) indpred: *mut c_void,
-    pub(crate) pred: *mut CSiftDerivedPredicate,
-    pub(crate) base: *const CSiftDerivedBase,
-    pub(crate) cells: *const c_void,
-    pub(crate) atts: *const c_int,
-    pub(crate) leaves: *const c_int,
-    pub(crate) n: c_int,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_pp_pred_ctx_op(
-    SiftPgPpPredCtxOpArgs {
-        op,
-        heap,
-        indpred,
-        pred,
-        base,
-        cells,
-        atts,
-        leaves,
-        n,
-        err,
-    }: SiftPgPpPredCtxOpArgs<'_>,
+    op: c_int,
+    heap: *mut HostRel,
+    indpred: *mut c_void,
+    pred: *mut CSiftDerivedPredicate,
+    base: *const CSiftDerivedBase,
+    cells: *const c_void,
+    atts: *const c_int,
+    leaves: *const c_int,
+    n: c_int,
+    err: &mut SiftErrBuf,
 ) -> bool {
     if op == 0 {
         let mut context = pred.cast();
@@ -74,17 +60,6 @@ pub(crate) unsafe fn sift_pg_pp_collect_query_rels(
     );
     unsafe { a.call(err) };
 }
-pub(crate) struct SiftPgPpCallCArgs {
-    pub(crate) u1: u64,
-    pub(crate) err: *mut SiftErrBuf,
-}
-impl SiftPgPpCallCArgs {
-    #[inline(always)]
-    pub(crate) fn new(u1: u64, err: *mut SiftErrBuf) -> Self {
-        Self { u1, err }
-    }
-}
-
 pub(crate) unsafe fn sift_pg_pp_call_c(
     op: c_int,
     a0: *mut c_void,
@@ -92,7 +67,8 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
     mut c0: *mut c_void,
     mut d0: *mut c_void,
     u0: u64,
-    SiftPgPpCallCArgs { u1, err }: SiftPgPpCallCArgs,
+    u1: u64,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         match op {
@@ -169,23 +145,20 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
                 let mut ok = false;
                 let st = {
                     crate::map::contract::plan::sift_rs_map_preagg_plan_match(
-                        crate::map::contract::plan::SiftRsMapPreaggPlanMatchArgs {
-                            spec: a0.cast(),
-                            base: b0.cast(),
-                            definition: c0.cast(),
-                            cube_stats: d0.cast(),
-                            matched_cube: u0 as usize as *mut c_int,
-                            cov_out: u1 as usize as *mut _,
-                            out: &mut ok,
-                            err,
-                        },
+                        a0.cast(),
+                        b0.cast(),
+                        c0.cast(),
+                        d0.cast(),
+                        u0 as usize as *mut c_int,
+                        u1 as usize as *mut _,
+                        &mut ok,
+                        err,
                     )
                 };
                 st == SiftStatus::Ok && ok
             }
             26 => {
-                let (st, r) =
-                    { leaf::preaggregate::AggPgexprVars::new(a0.cast()).with_status(err) };
+                let (st, r) = leaf::preaggregate::AggPgexprVars::new(a0.cast()).with_status(err);
                 super::store_expression_result(st, b0, r.arg1.cast(), r.flag0)
             }
             28 => {
@@ -481,11 +454,6 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
         }
     }
 }
-pub(crate) struct SiftPgPpPlanOpArgs {
-    pub(crate) d0: f64,
-    pub(crate) d1: f64,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_pp_plan_op(
     op: c_int,
     root: *mut sift_abi::HostPlannerInfo,
@@ -493,7 +461,9 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
     a0: *mut c_void,
     b0: *mut c_void,
     c0: *mut c_void,
-    SiftPgPpPlanOpArgs { d0, d1, err }: SiftPgPpPlanOpArgs,
+    d0: f64,
+    d1: f64,
+    err: *mut SiftErrBuf,
 ) {
     unsafe {
         let mut a = leaf::preaggregate::AggSpecRangeDays::default();
@@ -609,19 +579,17 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
                 let mut oid = 0u32;
                 {
                     let _ = crate::leaf::ops::granule_filter::sift_rs_map_month_day_pair(
-                        crate::leaf::ops::granule_filter::SiftRsMapMonthDayPairArgs {
-                            root: root.cast(),
-                            rel: rel.cast(),
-                            heap: (*ptrs).cast(),
-                            base: (*ptrs.add(1)).cast(),
-                            spec: (*ptrs.add(2)).cast(),
-                            indexes: (*ptrs.add(3)).cast(),
-                            rows: d0,
-                            veto_io: b0.cast(),
-                            cover_share_out: &mut cs,
-                            out: &mut oid,
-                            err,
-                        },
+                        root.cast(),
+                        rel.cast(),
+                        (*ptrs).cast(),
+                        (*ptrs.add(1)).cast(),
+                        (*ptrs.add(2)).cast(),
+                        (*ptrs.add(3)).cast(),
+                        d0,
+                        b0.cast(),
+                        &mut cs,
+                        &mut oid,
+                        err,
                     );
                     *c0.cast::<u32>() = oid;
                 }

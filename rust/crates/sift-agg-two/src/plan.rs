@@ -250,34 +250,19 @@ pub const fn star_keeps_fact(mode: u32) -> bool {
     matches!(mode, 2 | 7 | 12)
 }
 
-#[derive(Debug)]
-pub struct TwoExplainHasNonzeroArgs {
-    pub grans_scanned: u64,
-    pub grans_pruned_zone: u64,
-    pub grans_pruned_skip: u64,
-    pub grans_pruned_search: u64,
-    pub grans_pruned_dict: u64,
-    pub grans_pruned_router: u64,
-    pub grans_preagg: u64,
-    pub spill_count: u64,
-    pub peak_mem_bytes: u64,
-    pub budget_mem_bytes: u64,
-}
 /// Checks whether `SiftTwoExplainStats` has any non-zero explain fields (`sift_two_explain_arms`).
 #[inline]
 pub const fn two_explain_has_nonzero(
-    TwoExplainHasNonzeroArgs {
-        grans_scanned,
-        grans_pruned_zone,
-        grans_pruned_skip,
-        grans_pruned_search,
-        grans_pruned_dict,
-        grans_pruned_router,
-        grans_preagg,
-        spill_count,
-        peak_mem_bytes,
-        budget_mem_bytes,
-    }: TwoExplainHasNonzeroArgs,
+    grans_scanned: u64,
+    grans_pruned_zone: u64,
+    grans_pruned_skip: u64,
+    grans_pruned_search: u64,
+    grans_pruned_dict: u64,
+    grans_pruned_router: u64,
+    grans_preagg: u64,
+    spill_count: u64,
+    peak_mem_bytes: u64,
+    budget_mem_bytes: u64,
 ) -> bool {
     (grans_scanned
         | grans_pruned_zone
@@ -292,50 +277,27 @@ pub const fn two_explain_has_nonzero(
         != 0
 }
 
-#[derive(Debug)]
-pub struct TwoInnerSpecHeaderOkArgs {
-    pub allow_ext: bool,
-    pub allow_month: bool,
-    pub allow_vqual: bool,
-    pub nfilters: i32,
-    pub nbins: i32,
-    pub nfuncs: i32,
-    pub nderive: i32,
-    pub nsets: i32,
-    pub has_text_queries: bool,
-    pub has_jsonqual: bool,
-    pub has_vqual: bool,
-    pub has_genref: bool,
-    pub constant_groups: bool,
-    pub lock_k: i32,
-    pub rows: bool,
-    pub affine: bool,
-    pub tid_range: bool,
-    pub has_indexqual: bool,
-}
 /// Checks `two_inner_ok` spec-level header flags (`src/agg/unnest/cells_two.c`).
 #[inline]
 pub const fn two_inner_spec_header_ok(
-    TwoInnerSpecHeaderOkArgs {
-        allow_ext,
-        allow_month,
-        allow_vqual,
-        nfilters,
-        nbins,
-        nfuncs,
-        nderive,
-        nsets,
-        has_text_queries,
-        has_jsonqual,
-        has_vqual,
-        has_genref,
-        constant_groups,
-        lock_k,
-        rows,
-        affine,
-        tid_range,
-        has_indexqual,
-    }: TwoInnerSpecHeaderOkArgs,
+    allow_ext: bool,
+    allow_month: bool,
+    allow_vqual: bool,
+    nfilters: i32,
+    nbins: i32,
+    nfuncs: i32,
+    nderive: i32,
+    nsets: i32,
+    has_text_queries: bool,
+    has_jsonqual: bool,
+    has_vqual: bool,
+    has_genref: bool,
+    constant_groups: bool,
+    lock_k: i32,
+    rows: bool,
+    affine: bool,
+    tid_range: bool,
+    has_indexqual: bool,
 ) -> bool {
     !((!allow_ext && nfilters != 0)
         || nbins > if allow_month { 1 } else { 0 }
@@ -355,36 +317,20 @@ pub const fn two_inner_spec_header_ok(
         || has_indexqual)
 }
 
-#[derive(Debug)]
-pub struct TwoPlanHeaderOkArgs {
-    pub allow_ext: bool,
-    pub outer_naggs: i32,
-    pub outer_nkeys: i32,
-    pub inner_nkeys: i32,
-    pub outer_nfilters: i32,
-    pub outer_nbins: i32,
-    pub outer_nfuncs: i32,
-    pub outer_nsets: i32,
-    pub outer_nderive: i32,
-    pub outer_constant_groups: bool,
-    pub outer_lock_k: i32,
-}
 /// Checks `plan_two_cells` outer/inner header flags (`src/agg/unnest/cells_two.c`).
 #[inline]
 pub const fn two_plan_header_ok(
-    TwoPlanHeaderOkArgs {
-        allow_ext,
-        outer_naggs,
-        outer_nkeys,
-        inner_nkeys,
-        outer_nfilters,
-        outer_nbins,
-        outer_nfuncs,
-        outer_nsets,
-        outer_nderive,
-        outer_constant_groups,
-        outer_lock_k,
-    }: TwoPlanHeaderOkArgs,
+    allow_ext: bool,
+    outer_naggs: i32,
+    outer_nkeys: i32,
+    inner_nkeys: i32,
+    outer_nfilters: i32,
+    outer_nbins: i32,
+    outer_nfuncs: i32,
+    outer_nsets: i32,
+    outer_nderive: i32,
+    outer_constant_groups: bool,
+    outer_lock_k: i32,
 ) -> bool {
     const SIFT_TWO_CELLS_MAX_AGGS: i32 = 64;
     const SIFT_AGG_MAX_KEYS: i32 = sift_abi::agg::MAX_GROUP_KEYS as i32;
@@ -459,33 +405,18 @@ pub fn two_guard_blocks_dim(guard_dims: &[u32], d: i32) -> bool {
     guard_dims.iter().any(|&g| (g & bit) != 0)
 }
 
-#[derive(Debug)]
-pub struct TwoCoversAllArgs<'a0, 'a1> {
-    pub inner_elem: u64,
-    pub common_elem: u64,
-    pub inner_rdim: u32,
-    pub common_rdim: u32,
-    pub inner_month: bool,
-    pub common_month: bool,
-    pub multi_in_collapses: bool,
-    pub outer_nsets: i32,
-    pub lookup_group_pay: &'a0 [u32],
-    pub outer_lookup_pay: &'a1 [u32],
-}
 /// Computes `covers_all` in `plan_two_cells` (`src/agg/unnest/cells_two.c`).
 pub fn two_covers_all(
-    TwoCoversAllArgs {
-        inner_elem,
-        common_elem,
-        inner_rdim,
-        common_rdim,
-        inner_month,
-        common_month,
-        multi_in_collapses,
-        outer_nsets,
-        lookup_group_pay,
-        outer_lookup_pay,
-    }: TwoCoversAllArgs<'_, '_>,
+    inner_elem: u64,
+    common_elem: u64,
+    inner_rdim: u32,
+    common_rdim: u32,
+    inner_month: bool,
+    common_month: bool,
+    multi_in_collapses: bool,
+    outer_nsets: i32,
+    lookup_group_pay: &[u32],
+    outer_lookup_pay: &[u32],
 ) -> bool {
     if (inner_elem & !common_elem) != 0
         || (inner_rdim & !common_rdim) != 0

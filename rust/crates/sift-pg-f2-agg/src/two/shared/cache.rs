@@ -1,7 +1,7 @@
 use crate::common::{err_failed, sift_host_pg_mcxt_reset};
 use crate::consts::SIFT_PART_READ_PAGE_SZ;
 use crate::preagg::cells::CSiftPreaggDistRef;
-use crate::preagg::elem::{SiftAggPreaggCellRangeMatchesArgs, sift_agg_preagg_cell_range_matches};
+use crate::preagg::elem::sift_agg_preagg_cell_range_matches;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::core::abi::{
@@ -12,11 +12,11 @@ use crate::two::core::abi::{
     pag_dist_ref, pag_group, pg_list_ptrs, preagg_span_ref, preagg_span_unref,
 };
 use crate::two::core::pg::{
-    SiftF2pgTwoGranReadArgs, sift_f2e_pg_read_sec_in_cx, sift_f2pg_two_chunk_cx,
-    sift_f2pg_two_derived_open_query, sift_f2pg_two_dist_span_read, sift_f2pg_two_gran_read,
-    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_switch, sift_f2pg_two_misc_op,
-    sift_f2pg_two_pfree, sift_f2pg_two_preagg_record_open, sift_f2pg_two_rel_id,
-    sift_f2pg_two_rstat_inc, sift_part_open_desc, sift_preagg_record_section,
+    sift_f2e_pg_read_sec_in_cx, sift_f2pg_two_chunk_cx, sift_f2pg_two_derived_open_query,
+    sift_f2pg_two_dist_span_read, sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc,
+    sift_f2pg_two_mcxt_switch, sift_f2pg_two_misc_op, sift_f2pg_two_pfree,
+    sift_f2pg_two_preagg_record_open, sift_f2pg_two_rel_id, sift_f2pg_two_rstat_inc,
+    sift_part_open_desc, sift_preagg_record_section,
 };
 use crate::two::fold::par::{TwoDistInput, TwoDistSet, TwoFoldGran, two_preagg_batch_flush_rs};
 use crate::two::star_read::CSiftPreaggReadSpec;
@@ -25,9 +25,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_agg::two_preagg::cohort::{WholeGenSet, dist_ref_capacity};
-use sift_f2_agg::two_preagg::comp_exec::{
-    TwoInitDistSlotsArgs, two_dist_span_ok, two_init_dist_slots,
-};
+use sift_f2_agg::two_preagg::comp_exec::{two_dist_span_ok, two_init_dist_slots};
 use sift_f2_agg::two_preagg::shared_coord::{
     SharedGranKey, SharedPartKey, SharedPartVal, TwoSharedCacheState,
 };
@@ -205,17 +203,17 @@ pub(crate) unsafe fn two_preagg_month_matches(
             return false;
         }
         let cd = &(*pb.pp).cube[pb.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-        sift_agg_preagg_cell_range_matches(SiftAggPreaggCellRangeMatchesArgs {
-            dim: (*(*ctx.u).pipe).dim[ctx.range_dim as usize],
+        sift_agg_preagg_cell_range_matches(
+            (*(*ctx.u).pipe).dim[ctx.range_dim as usize],
             cd,
             grp,
-            range_dim: d,
-            distinct_pay: true,
-            rpay: ctx.rpay.as_ptr(),
-            nkeys: (*ctx.outer_spec).nkeys,
-            match_rows: rows,
+            d,
+            true,
+            ctx.rpay.as_ptr(),
+            (*ctx.outer_spec).nkeys,
+            rows,
             nmatch,
-        }) && *nmatch > 0
+        ) && *nmatch > 0
     }
 }
 pub(crate) fn two_preagg_has_viable_stored(ctx: &CTwoPreaggCtx) -> bool {
@@ -254,19 +252,19 @@ pub(crate) fn two_preagg_init_dist(
             f.set_slot.as_mut_ptr().cast::<i8>(),
             TWO_MAX_DIST * TWO_DIST_BINS,
         );
-        let nsets = two_init_dist_slots(TwoInitDistSlotsArgs {
-            naggs: na,
-            nbins: nb,
-            has_bin_meas: cd.bin_meas != 0,
-            dist_mode: &f.bind.dist_mode[..na],
-            dist_idx: &f.bind.dist[..na],
-            bin_mask: &f.bind.bin_mask[..na],
-            dist_cap: &caps[..na],
-            set_slot: slot_flat,
-            out_dim: &mut dims,
-            out_bin: &mut bins,
-            out_cap: &mut ocaps,
-        });
+        let nsets = two_init_dist_slots(
+            na,
+            nb,
+            cd.bin_meas != 0,
+            &f.bind.dist_mode[..na],
+            &f.bind.dist[..na],
+            &f.bind.bin_mask[..na],
+            &caps[..na],
+            slot_flat,
+            &mut dims,
+            &mut bins,
+            &mut ocaps,
+        );
         f.nsets = nsets as i32;
         for k in 0..nsets {
             f.input[k] = TwoDistInput {
@@ -353,29 +351,16 @@ pub(crate) unsafe fn two_preagg_bind_part(
         ctx.bound = false;
     }
 }
-pub(crate) struct TwoPreaggSharedOpenPartArgs<'a0, 'a1, 'a2> {
-    pub(crate) shared_p: *mut TwoSharedScanState,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) o: *const CSiftF2GranOffer,
-    pub(crate) stored: *const CSiftPreaggStored,
-    pub(crate) record: *const SiftDerivedRecord,
-    pub(crate) part_out: &'a0 mut *const c_void,
-    pub(crate) derived_out: &'a1 mut *mut SiftDerivedListPart,
-    pub(crate) pp_out: &'a2 mut *const CPreaggPart,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn two_preagg_shared_open_part(
-    TwoPreaggSharedOpenPartArgs {
-        shared_p,
-        rel,
-        o,
-        stored,
-        record,
-        part_out,
-        derived_out,
-        pp_out,
-        err,
-    }: TwoPreaggSharedOpenPartArgs<'_, '_, '_>,
+    shared_p: *mut TwoSharedScanState,
+    rel: *mut HostRel,
+    o: *const CSiftF2GranOffer,
+    stored: *const CSiftPreaggStored,
+    record: *const SiftDerivedRecord,
+    part_out: &mut *const c_void,
+    derived_out: &mut *mut SiftDerivedListPart,
+    pp_out: &mut *const CPreaggPart,
+    err: *mut SiftErrBuf,
 ) -> bool {
     if shared_p.is_null() || record.is_null() {
         return false;
@@ -453,31 +438,17 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
         true
     }
 }
-pub(crate) struct TwoPreaggSharedReadGranArgs<'a0, 'a1> {
-    pub(crate) shared_p: *mut TwoSharedScanState,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) part_gen: u64,
-    pub(crate) pp: *const CPreaggPart,
-    pub(crate) cube: c_int,
-    pub(crate) slot: u32,
-    pub(crate) spec: *const CSiftPreaggReadSpec,
-    pub(crate) spec_key: u64,
-    pub(crate) out: &'a0 mut CPreaggGran,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
 pub(crate) unsafe fn two_preagg_shared_read_gran(
-    TwoPreaggSharedReadGranArgs {
-        shared_p,
-        rel,
-        part_gen,
-        pp,
-        cube,
-        slot,
-        spec,
-        spec_key,
-        out,
-        err,
-    }: TwoPreaggSharedReadGranArgs<'_, '_>,
+    shared_p: *mut TwoSharedScanState,
+    rel: *mut HostRel,
+    part_gen: u64,
+    pp: *const CPreaggPart,
+    cube: c_int,
+    slot: u32,
+    spec: *const CSiftPreaggReadSpec,
+    spec_key: u64,
+    out: &mut CPreaggGran,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let sh = &mut *shared_p;
@@ -498,16 +469,7 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
         }
         if sh.caches.payload_has_room() {
             let old = sift_f2pg_two_mcxt_switch(sh.span_cx);
-            sift_f2pg_two_gran_read(SiftF2pgTwoGranReadArgs {
-                r: rel.cast(),
-                pp,
-                c: cube,
-                s: slot,
-                b: shared_part,
-                sp: spec,
-                o: out,
-                err,
-            });
+            sift_f2pg_two_gran_read(rel.cast(), pp, cube, slot, shared_part, spec, out, err);
             out.read_key = spec_key;
             let mut wrapped = false;
             if !err_failed(err) && out.span.is_null() && !out.cells.is_null() {
@@ -544,29 +506,11 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
             }
             sh.caches.payload_put(key, stored_g as usize);
         } else if shared_part {
-            sift_f2pg_two_gran_read(SiftF2pgTwoGranReadArgs {
-                r: rel.cast(),
-                pp,
-                c: cube,
-                s: slot,
-                b: true,
-                sp: spec,
-                o: out,
-                err,
-            });
+            sift_f2pg_two_gran_read(rel.cast(), pp, cube, slot, true, spec, out, err);
             out.read_key = spec_key;
         } else {
             let old = sift_f2pg_two_mcxt_switch(sh.span_cx);
-            sift_f2pg_two_gran_read(SiftF2pgTwoGranReadArgs {
-                r: rel.cast(),
-                pp,
-                c: cube,
-                s: slot,
-                b: false,
-                sp: spec,
-                o: out,
-                err,
-            });
+            sift_f2pg_two_gran_read(rel.cast(), pp, cube, slot, false, spec, out, err);
             out.read_key = spec_key;
             sift_f2pg_two_mcxt_switch(old);
         }

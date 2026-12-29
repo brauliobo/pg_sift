@@ -350,27 +350,15 @@ pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: &mut CPr
         };
     }
 }
-pub(crate) struct SiftR3PgSortCtxAllocOpenArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) h: *const c_void,
-    pub(crate) q: *const sift_pg_agg_exec::f2_proj::CSiftAggProjQuery,
-    pub(crate) ctx_out: &'a0 mut *mut c_void,
-    pub(crate) cv_out: &'a1 mut CProjCtxView,
-    pub(crate) ch_out: &'a2 mut sift_pg_agg_exec::f2_proj::CSiftAggProjChoice,
-    pub(crate) src_out: &'a3 mut *const c_void,
-    pub(crate) sv_out: &'a4 mut CProjSrcView,
-    pub(crate) err: &'a5 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
-    SiftR3PgSortCtxAllocOpenArgs {
-        h,
-        q,
-        ctx_out,
-        cv_out,
-        ch_out,
-        src_out,
-        sv_out,
-        err,
-    }: SiftR3PgSortCtxAllocOpenArgs<'_, '_, '_, '_, '_, '_>,
+    h: *const c_void,
+    q: *const sift_pg_agg_exec::f2_proj::CSiftAggProjQuery,
+    ctx_out: &mut *mut c_void,
+    cv_out: &mut CProjCtxView,
+    ch_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjChoice,
+    src_out: &mut *const c_void,
+    sv_out: &mut CProjSrcView,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let ctx = unsafe { f2_palloc_in(ptr::null_mut(), 152, true, err) };
     if crate::common::err_failed(err) {
@@ -567,28 +555,15 @@ pub unsafe fn sift_r3_pg_sort_open_read(
     }
     r.reader.cast()
 }
-#[derive(Debug)]
-pub struct SiftR3PgSortCursorOnSeekArgs<'a0, 'a1> {
-    pub read: *mut c_void,
-    pub pps: *const c_void,
-    pub spec: *const sift_pg_agg_exec::f2_proj::CSiftProjSpec,
-    pub preds: *const sift_pg_agg_exec::f2_proj::CSiftProjPred,
-    pub npreds: c_int,
-    pub seek_cx: *mut HostMemCtx,
-    pub seeked_out: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
-    SiftR3PgSortCursorOnSeekArgs {
-        read,
-        pps,
-        spec,
-        preds,
-        npreds,
-        seek_cx,
-        seeked_out,
-        err,
-    }: SiftR3PgSortCursorOnSeekArgs<'_, '_>,
+    read: *mut c_void,
+    pps: *const c_void,
+    spec: *const sift_pg_agg_exec::f2_proj::CSiftProjSpec,
+    preds: *const sift_pg_agg_exec::f2_proj::CSiftProjPred,
+    npreds: c_int,
+    seek_cx: *mut HostMemCtx,
+    seeked_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         let mut cr = sift_pg_base::req!(expr::F2AsCursorOpen; reader: read.cast(), spec: pps.cast_mut().cast());
@@ -635,35 +610,16 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
         }
     }
 }
-pub struct SiftR3PgSortScanRestArgs<'a0> {
-    pub h: *const c_void,
-    pub plan: *const sift_abi::handles::Plan,
-    pub skip: *const u64,
-    pub nskip: c_int,
-    pub leaves: *const c_int,
-    pub nleaves: c_int,
-    pub cb: unsafe extern "C" fn(*mut c_void, u64, *const CSiftCell),
-    pub cb_arg: *mut c_void,
-    pub err: &'a0 mut SiftErrBuf,
-}
-impl core::fmt::Debug for SiftR3PgSortScanRestArgs<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftR3PgSortScanRestArgs")
-            .finish_non_exhaustive()
-    }
-}
 pub unsafe fn sift_r3_pg_sort_scan_rest(
-    SiftR3PgSortScanRestArgs {
-        h,
-        plan,
-        skip,
-        nskip,
-        leaves,
-        nleaves,
-        cb,
-        cb_arg,
-        err,
-    }: SiftR3PgSortScanRestArgs<'_>,
+    h: *const c_void,
+    plan: *const sift_abi::handles::Plan,
+    skip: *const u64,
+    nskip: c_int,
+    leaves: *const c_int,
+    nleaves: c_int,
+    cb: unsafe extern "C" fn(*mut c_void, u64, *const CSiftCell),
+    cb_arg: *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> bool {
     if unsafe { sift_f2as_scan_gate(err) } != SiftStatus::Ok {
         return false;
@@ -671,18 +627,16 @@ pub unsafe fn sift_r3_pg_sort_scan_rest(
     let mut ok = false;
     let st = unsafe {
         crate::proj::host_store::sift_r3_rs_agg_host_scan_rest(
-            crate::proj::host_store::SiftR3RsAggHostScanRestArgs {
-                h,
-                plan,
-                skip,
-                nskip,
-                leaves,
-                nleaves,
-                fn_cb: (cb as *const ()).cast(),
-                arg: cb_arg,
-                out: &mut ok,
-                err,
-            },
+            h,
+            plan,
+            skip,
+            nskip,
+            leaves,
+            nleaves,
+            (cb as *const ()).cast(),
+            cb_arg,
+            &mut ok,
+            err,
         )
     };
     st == SiftStatus::Ok && ok

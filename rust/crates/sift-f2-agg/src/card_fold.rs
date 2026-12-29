@@ -80,30 +80,17 @@ const fn maxalign_usize(v: usize) -> usize {
     (v + 7) & !7
 }
 
-#[derive(Debug)]
-pub struct CardViewAllocSizeArgs {
-    pub ncols: u32,
-    pub nparts: u32,
-    pub nsample: u32,
-    pub view_sz: usize,
-    pub colstat_sz: usize,
-    pub part_sz: usize,
-    pub sample_sz: usize,
-    pub ptr_sz: usize,
-}
 /// Computes aligned byte footprint of `F2CardView` (`card.c:sift_f2_card_view_size`).
 #[inline]
 pub const fn card_view_alloc_size(
-    CardViewAllocSizeArgs {
-        ncols,
-        nparts,
-        nsample,
-        view_sz,
-        colstat_sz,
-        part_sz,
-        sample_sz,
-        ptr_sz,
-    }: CardViewAllocSizeArgs,
+    ncols: u32,
+    nparts: u32,
+    nsample: u32,
+    view_sz: usize,
+    colstat_sz: usize,
+    part_sz: usize,
+    sample_sz: usize,
+    ptr_sz: usize,
 ) -> usize {
     maxalign_usize(view_sz)
         + maxalign_usize((ncols as usize) * colstat_sz)

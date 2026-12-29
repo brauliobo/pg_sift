@@ -129,18 +129,6 @@ pub fn mark_all_valid_rows(
     }
 }
 
-#[derive(Debug)]
-pub struct EvalI32CmpMaskArgs<'a0, 'a1> {
-    pub src_mask: &'a0 [u64; VEC_WORDS],
-    pub any: &'a1 mut [u64; VEC_WORDS],
-}
-impl<'a0, 'a1> EvalI32CmpMaskArgs<'a0, 'a1> {
-    #[inline(always)]
-    pub fn new(src_mask: &'a0 [u64; VEC_WORDS], any: &'a1 mut [u64; VEC_WORDS]) -> Self {
-        Self { src_mask, any }
-    }
-}
-
 /// Evaluates `col <op> rhs` for `i32` lane slices.
 pub fn eval_i32_cmp_mask(
     words: usize,
@@ -149,18 +137,14 @@ pub fn eval_i32_cmp_mask(
     data: &[i32],
     op: u32,
     rhs: i64,
-    EvalI32CmpMaskArgs { src_mask, any }: EvalI32CmpMaskArgs<'_, '_>,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
 ) {
     eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
         op_holds(op, cmp_i64(i64::from(data[r]), rhs))
     });
 }
 
-#[derive(Debug)]
-pub struct EvalI64CmpMaskArgs<'a2, 'a3> {
-    pub src_mask: &'a2 [u64; VEC_WORDS],
-    pub any: &'a3 mut [u64; VEC_WORDS],
-}
 /// Evaluates `col <op> rhs` for `i64` / `num64` lane slices.
 pub fn eval_i64_cmp_mask(
     words: usize,
@@ -169,18 +153,14 @@ pub fn eval_i64_cmp_mask(
     data: &[i64],
     op: u32,
     rhs: i64,
-    EvalI64CmpMaskArgs { src_mask, any }: EvalI64CmpMaskArgs<'_, '_>,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
 ) {
     eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
         op_holds(op, cmp_i64(data[r], rhs))
     });
 }
 
-#[derive(Debug)]
-pub struct EvalBoolCmpMaskArgs<'a2, 'a3> {
-    pub src_mask: &'a2 [u64; VEC_WORDS],
-    pub any: &'a3 mut [u64; VEC_WORDS],
-}
 /// Evaluates `col <op> rhs` for `bool` (`u8`) lane slices.
 pub fn eval_bool_cmp_mask(
     words: usize,
@@ -189,18 +169,14 @@ pub fn eval_bool_cmp_mask(
     data: &[u8],
     op: u32,
     rhs: i64,
-    EvalBoolCmpMaskArgs { src_mask, any }: EvalBoolCmpMaskArgs<'_, '_>,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
 ) {
     eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
         op_holds(op, cmp_i64(i64::from(data[r]), rhs))
     });
 }
 
-#[derive(Debug)]
-pub struct EvalF64CmpMaskArgs<'a2, 'a3> {
-    pub src_mask: &'a2 [u64; VEC_WORDS],
-    pub any: &'a3 mut [u64; VEC_WORDS],
-}
 /// Evaluates `col <op> rhs` for `f64` lane slices using PostgreSQL `float8` total order.
 pub fn eval_f64_cmp_mask(
     words: usize,
@@ -209,7 +185,8 @@ pub fn eval_f64_cmp_mask(
     data: &[f64],
     op: u32,
     rhs: f64,
-    EvalF64CmpMaskArgs { src_mask, any }: EvalF64CmpMaskArgs<'_, '_>,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
 ) {
     eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
         op_holds(op, f8_cmp(data[r], rhs))
@@ -225,84 +202,37 @@ pub enum ScalarCol<'a> {
     F64(&'a [f64]),
 }
 
-#[derive(Debug)]
-pub struct EvalScalarCmpMaskArgs<'a0, 'a1, 'a2, 'a3> {
-    pub words: usize,
-    pub all_valid: bool,
-    pub valid: Option<&'a0 [u64]>,
-    pub col: ScalarCol<'a1>,
-    pub op: u32,
-    pub rhs_i: i64,
-    pub rhs_f: f64,
-    pub src_mask: &'a2 [u64; VEC_WORDS],
-    pub any: &'a3 mut [u64; VEC_WORDS],
-}
 /// Evaluates `col <op> rhs` for any supported scalar column lane slice.
 pub fn eval_scalar_cmp_mask(
-    EvalScalarCmpMaskArgs {
-        words,
-        all_valid,
-        valid,
-        col,
-        op,
-        rhs_i,
-        rhs_f,
-        src_mask,
-        any,
-    }: EvalScalarCmpMaskArgs<'_, '_, '_, '_>,
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    col: ScalarCol<'_>,
+    op: u32,
+    rhs_i: i64,
+    rhs_f: f64,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
 ) {
     let (w, av, v) = (words, all_valid, valid);
     match col {
-        ScalarCol::I32(d) => eval_i32_cmp_mask(
-            w,
-            av,
-            v,
-            d,
-            op,
-            rhs_i,
-            EvalI32CmpMaskArgs::new(src_mask, any),
-        ),
-        ScalarCol::I64(d) => {
-            eval_i64_cmp_mask(w, av, v, d, op, rhs_i, EvalI64CmpMaskArgs { src_mask, any })
-        }
-        ScalarCol::Bool(d) => eval_bool_cmp_mask(
-            w,
-            av,
-            v,
-            d,
-            op,
-            rhs_i,
-            EvalBoolCmpMaskArgs { src_mask, any },
-        ),
-        ScalarCol::F64(d) => {
-            eval_f64_cmp_mask(w, av, v, d, op, rhs_f, EvalF64CmpMaskArgs { src_mask, any })
-        }
+        ScalarCol::I32(d) => eval_i32_cmp_mask(w, av, v, d, op, rhs_i, src_mask, any),
+        ScalarCol::I64(d) => eval_i64_cmp_mask(w, av, v, d, op, rhs_i, src_mask, any),
+        ScalarCol::Bool(d) => eval_bool_cmp_mask(w, av, v, d, op, rhs_i, src_mask, any),
+        ScalarCol::F64(d) => eval_f64_cmp_mask(w, av, v, d, op, rhs_f, src_mask, any),
     }
 }
 
-#[derive(Debug)]
-pub struct EvalDict32LutMaskArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub words: usize,
-    pub all_valid: bool,
-    pub valid: Option<&'a0 [u64]>,
-    pub codes: &'a1 [u32],
-    pub lut: &'a2 [u8],
-    pub neg: bool,
-    pub src_mask: &'a3 [u64; VEC_WORDS],
-    pub any: &'a4 mut [u64; VEC_WORDS],
-}
 /// Evaluates a `DICT32` predicate via a prebuilt code lookup table `lut[..dn]`.
 pub fn eval_dict32_lut_mask(
-    EvalDict32LutMaskArgs {
-        words,
-        all_valid,
-        valid,
-        codes,
-        lut,
-        neg,
-        src_mask,
-        any,
-    }: EvalDict32LutMaskArgs<'_, '_, '_, '_, '_>,
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    codes: &[u32],
+    lut: &[u8],
+    neg: bool,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
 ) {
     let dn = lut.len();
     eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {

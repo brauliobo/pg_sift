@@ -1,4 +1,4 @@
-use super::{SpecRingPutRsArgs, sift_agg_elem_eval_cols, spec_ring_get_rs, spec_ring_put_rs};
+use super::{sift_agg_elem_eval_cols, spec_ring_get_rs, spec_ring_put_rs};
 use crate::common::{err_failed, host_alloc_in};
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM};
 pub(crate) use crate::leaf::ops::{
@@ -20,7 +20,7 @@ use crate::map::emit::part::{
 use crate::map_helpers::{map_key_bin, map_preagg_preferred};
 use crate::preagg::elem::dicts::sift_agg_preagg_fn_ok;
 use crate::preagg::elem_month::CSiftF2GranOffer;
-use crate::preagg::source_preds::{SiftPreaggCubeCoversPredsArgs, sift_preagg_cube_covers_preds};
+use crate::preagg::source_preds::sift_preagg_cube_covers_preds;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -140,7 +140,7 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
         }
     }
 }
-struct CachedMapPreaggSpecRsArgs<'a0, 'a1, 'a2> {
+unsafe fn cached_map_preagg_spec_rs(
     heap: *mut HostRel,
     base: *mut sift_abi::HostRel,
     oid: u32,
@@ -148,27 +148,11 @@ struct CachedMapPreaggSpecRsArgs<'a0, 'a1, 'a2> {
     schema: *const CSiftColSchema,
     preds: *const SiftColPred,
     npred: c_int,
-    group_leaf_out: &'a0 mut c_int,
-    gran_out: &'a1 mut u32,
+    group_leaf_out: &mut c_int,
+    gran_out: &mut u32,
     layout_out: *mut CMapBindLayout,
-    implied_out: &'a2 mut *mut sift_abi::PgBitmapset,
+    implied_out: &mut *mut sift_abi::PgBitmapset,
     err: *mut SiftErrBuf,
-}
-unsafe fn cached_map_preagg_spec_rs(
-    CachedMapPreaggSpecRsArgs {
-        heap,
-        base,
-        oid,
-        fact_quals,
-        schema,
-        preds,
-        npred,
-        group_leaf_out,
-        gran_out,
-        layout_out,
-        implied_out,
-        err,
-    }: CachedMapPreaggSpecRsArgs<'_, '_, '_>,
 ) -> bool {
     unsafe {
         *implied_out = ptr::null_mut();
@@ -218,16 +202,16 @@ unsafe fn cached_map_preagg_spec_rs(
             return false;
         }
         if !has_pred {
-            spec_ring_put_rs(SpecRingPutRsArgs {
+            spec_ring_put_rs(
                 oid,
                 base_oid,
                 inval,
                 cid,
                 ok,
                 group_leaf,
-                gran: gran_u,
-                layout: ptr::addr_of!(layout).cast::<u8>(),
-            });
+                gran_u,
+                ptr::addr_of!(layout).cast::<u8>(),
+            );
         }
         if !ok {
             return false;
@@ -253,20 +237,20 @@ pub(crate) unsafe fn map_preagg_oid_matches_group_leaf(
         let mut gran = SIFT_PREAGG_PART;
         let mut layout: CMapBindLayout = core::mem::zeroed();
         let mut implied = ptr::null_mut();
-        let ok = cached_map_preagg_spec_rs(CachedMapPreaggSpecRsArgs {
+        let ok = cached_map_preagg_spec_rs(
             heap,
             base,
             oid,
             fact_quals,
             schema,
-            preds: ptr::null(),
-            npred: 0,
-            group_leaf_out: &mut cand_group_leaf,
-            gran_out: &mut gran,
-            layout_out: &mut layout,
-            implied_out: &mut implied,
+            ptr::null(),
+            0,
+            &mut cand_group_leaf,
+            &mut gran,
+            &mut layout,
+            &mut implied,
             err,
-        });
+        );
         sift_pg_map_bms_free(implied);
         ok && !err_failed(err) && cand_group_leaf == want_group_leaf
     }
@@ -301,20 +285,20 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
             let mut gran = SIFT_PREAGG_PART;
             let mut layout: CMapBindLayout = core::mem::zeroed();
             let mut implied = ptr::null_mut();
-            if !cached_map_preagg_spec_rs(CachedMapPreaggSpecRsArgs {
-                heap: heap.cast(),
-                base: base.cast(),
+            if !cached_map_preagg_spec_rs(
+                heap.cast(),
+                base.cast(),
                 oid,
-                fact_quals: (*mr.spec).fact_quals,
+                (*mr.spec).fact_quals,
                 schema,
-                preds: u.ps.pred,
-                npred: u.ps.npred,
-                group_leaf_out: &mut cand_group_leaf,
-                gran_out: &mut gran,
-                layout_out: &mut layout,
-                implied_out: &mut implied,
+                u.ps.pred,
+                u.ps.npred,
+                &mut cand_group_leaf,
+                &mut gran,
+                &mut layout,
+                &mut implied,
                 err,
-            }) {
+            ) {
                 return_on_error!(err);
                 continue;
             }
@@ -349,17 +333,17 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
             if u.ps.npred > 0 && !schema.is_null() {
                 let mut any_ok = false;
                 for c in 0..(layout.ncubes.clamp(0, 48) as usize) {
-                    if sift_preagg_cube_covers_preds(SiftPreaggCubeCoversPredsArgs {
-                        cd: &layout.cube[c],
-                        o: ptr::null(),
-                        schema: schema.cast(),
-                        preds: u.ps.pred,
-                        npred: u.ps.npred,
+                    if sift_preagg_cube_covers_preds(
+                        &layout.cube[c],
+                        ptr::null(),
+                        schema.cast(),
+                        u.ps.pred,
+                        u.ps.npred,
                         implied,
-                        psets: ptr::null_mut(),
-                        uncovered_out: ptr::null_mut(),
-                        decided_ok_out: ptr::null_mut(),
-                    }) {
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                    ) {
                         any_ok = true;
                         break;
                     }

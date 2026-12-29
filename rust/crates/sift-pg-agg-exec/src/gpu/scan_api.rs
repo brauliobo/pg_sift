@@ -13,8 +13,7 @@ use crate::gpu::dict::{sift_gpu_units_rank, sift_gpu_units_to_run};
 use crate::gpu::emit::{CSiftGpuEmit, sift_gpu_emit_agg, sift_gpu_emit_init, sift_gpu_emit_topn};
 use crate::gpu::scan::{
     CGpuAccSlot, CGpuDriveDiag, CGpuJobMeta, CGpuPlanView, CGpuScanCfg, CGpuScanHostVtbl,
-    CSiftGpuCand, CSiftGpuRun, SiftRsGpuDriveTopnArgs, sift_rs_gpu_drive_agg,
-    sift_rs_gpu_drive_topn,
+    CSiftGpuCand, CSiftGpuRun, sift_rs_gpu_drive_agg, sift_rs_gpu_drive_topn,
 };
 use crate::gpu::units::{CSiftGpuCostIn, sift_gpu_cost_cpu_ms, sift_gpu_cost_gpu_ms};
 use crate::gpu::vk::abi::SiftVkJob;
@@ -192,30 +191,16 @@ unsafe fn h_units_rank(a: *mut c_void) -> bool {
         sift_gpu_units_rank(h.units.cast(), &raw mut h.jobs[0].topk)
     }
 }
-#[derive(Debug)]
-pub struct HEmitUnitArgs {
-    pub a: *mut c_void,
-    pub idx: u32,
-    pub skip: *mut bool,
-    pub g0: *mut u32,
-    pub g1: *mut u32,
-    pub nops: *mut u32,
-    pub npool: *mut u32,
-    pub why: *mut *const c_char,
-    pub _err: *mut SiftErrBuf,
-}
 unsafe fn h_emit_unit(
-    HEmitUnitArgs {
-        a,
-        idx,
-        skip,
-        g0,
-        g1,
-        nops,
-        npool,
-        why,
-        _err,
-    }: HEmitUnitArgs,
+    a: *mut c_void,
+    idx: u32,
+    skip: *mut bool,
+    g0: *mut u32,
+    g1: *mut u32,
+    nops: *mut u32,
+    npool: *mut u32,
+    why: *mut *const c_char,
+    _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
@@ -285,34 +270,18 @@ unsafe fn h_job_metrics(
         *wire_oh = wire_job_overhead(j.nops, j.npool);
     }
 }
-#[derive(Debug)]
-pub struct HCostEvalArgs {
-    pub a: *mut c_void,
-    pub w: u32,
-    pub fast: bool,
-    pub pcie: f64,
-    pub cold: f64,
-    pub groups: f64,
-    pub tw: f64,
-    pub dp: f64,
-    pub njobs: u32,
-    pub cpu: *mut f64,
-    pub gpu: *mut f64,
-}
 unsafe fn h_cost_eval(
-    HCostEvalArgs {
-        a,
-        w,
-        fast,
-        pcie,
-        cold,
-        groups,
-        tw,
-        dp,
-        njobs,
-        cpu,
-        gpu,
-    }: HCostEvalArgs,
+    a: *mut c_void,
+    w: u32,
+    fast: bool,
+    pcie: f64,
+    cold: f64,
+    groups: f64,
+    tw: f64,
+    dp: f64,
+    njobs: u32,
+    cpu: *mut f64,
+    gpu: *mut f64,
 ) {
     unsafe {
         let h = &*a.cast::<ScanHostCtx>();
@@ -413,7 +382,7 @@ unsafe fn h_check_resident(
         SiftStatus::Ok
     }
 }
-type GpuStreamEmitFn = unsafe fn(*mut c_void, u32, *const c_void, u32, u32, u64);
+pub(crate) type GpuStreamEmitFn = unsafe fn(*mut c_void, u32, *const c_void, u32, u32, u64);
 struct StreamWrap {
     job: *const CSiftVkJob,
     rctx: *mut c_void,
@@ -445,40 +414,21 @@ unsafe extern "C" fn h_stream_sink(
         (w.emit)(w.rctx, part, data, nrec, rw, first_rec);
     }
 }
-#[derive(Debug)]
-pub struct HRunJobRangeArgs {
-    pub a: *mut c_void,
-    pub w: u32,
-    pub g0: u32,
-    pub gmax: u32,
-    pub limit: u64,
-    pub elide: bool,
-    pub has_take: bool,
-    pub st_out: *mut u32,
-    pub g1_out: *mut u32,
-    pub r_out: *mut CSiftVkResult,
-    pub why: *mut *const c_char,
-    pub rctx: *mut c_void,
-    pub emit: GpuStreamEmitFn,
-    pub err: *mut SiftErrBuf,
-}
 unsafe fn h_run_job_range(
-    HRunJobRangeArgs {
-        a,
-        w,
-        g0,
-        gmax,
-        limit,
-        elide,
-        has_take,
-        st_out,
-        g1_out,
-        r_out,
-        why,
-        rctx,
-        emit,
-        err,
-    }: HRunJobRangeArgs,
+    a: *mut c_void,
+    w: u32,
+    g0: u32,
+    gmax: u32,
+    limit: u64,
+    elide: bool,
+    has_take: bool,
+    st_out: *mut u32,
+    g1_out: *mut u32,
+    r_out: *mut CSiftVkResult,
+    why: *mut *const c_char,
+    rctx: *mut c_void,
+    emit: GpuStreamEmitFn,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
@@ -816,32 +766,17 @@ pub unsafe fn gpu_agg_run(
         Ok(h.g)
     }
 }
-#[derive(Debug)]
-pub struct GpuTopnRunArgs<'a0, 'a1, 'a2> {
-    pub q: *const CSiftGpuQueryFull,
-    pub k: u32,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub prunable: bool,
-    pub cx: *mut HostMemCtx,
-    pub runp: &'a0 mut *mut CSiftGpuRun,
-    pub cand_out: &'a1 mut *mut CSiftGpuCand,
-    pub ncand_out: &'a2 mut u32,
-    pub eb: *mut SiftErrBuf,
-}
 pub unsafe fn gpu_topn_run(
-    GpuTopnRunArgs {
-        q,
-        k,
-        desc,
-        nulls_first,
-        prunable,
-        cx,
-        runp,
-        cand_out,
-        ncand_out,
-        eb,
-    }: GpuTopnRunArgs<'_, '_, '_>,
+    q: *const CSiftGpuQueryFull,
+    k: u32,
+    desc: bool,
+    nulls_first: bool,
+    prunable: bool,
+    cx: *mut HostMemCtx,
+    runp: &mut *mut CSiftGpuRun,
+    cand_out: &mut *mut CSiftGpuCand,
+    ncand_out: &mut u32,
+    eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut h = init_scan_host(q, cx, ptr::null_mut(), runp, &mut *eb)?;
@@ -857,21 +792,21 @@ pub unsafe fn gpu_topn_run(
             );
             run_drive_with_diag(&mut h, eb, |cfg, host, diag| {
                 let run = host.run;
-                sift_rs_gpu_drive_topn(SiftRsGpuDriveTopnArgs {
-                    cfg: &*cfg,
+                sift_rs_gpu_drive_topn(
+                    &*cfg,
                     k,
                     desc,
                     nulls_first,
                     prunable,
-                    translated_why: why,
-                    host_ctx: (host as *mut ScanHostCtx).cast(),
-                    vtbl: &HOST_VTBL,
-                    run_out: run,
-                    diag_out: &mut *diag,
-                    cand_out: &mut cands,
-                    ncand_out: &mut nc,
-                    err: eb,
-                })
+                    why,
+                    (host as *mut ScanHostCtx).cast(),
+                    &HOST_VTBL,
+                    run,
+                    &mut *diag,
+                    &mut cands,
+                    &mut nc,
+                    eb,
+                )
             })?;
         }
         let used = (*h.run).used;

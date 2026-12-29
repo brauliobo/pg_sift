@@ -383,18 +383,16 @@ unsafe fn window_finish(p: &mut WinPlan, pathkeys: *mut u8, rows: f64) -> Result
             0.0
         };
         total = sift_agg_exec::unnest::leaf::win_finish_total_cost(
-            sift_agg_exec::unnest::leaf::WinFinishTotalCostArgs {
-                base_total: total,
-                out_rows: rows,
-                rel_rows,
-                n_funcs: spec.win.n_funcs,
-                n_quals: list_len(p.quals),
-                part_mode: p.part_mode,
-                n_ord: spec.win.n_ord,
-                whole_cost: whole_c,
-                cpu_tuple_cost,
-                cpu_operator_cost,
-            },
+            total,
+            rows,
+            rel_rows,
+            spec.win.n_funcs,
+            list_len(p.quals),
+            p.part_mode,
+            spec.win.n_ord,
+            whole_c,
+            cpu_tuple_cost,
+            cpu_operator_cost,
         );
         let mth = window_path_methods();
         let fo = sift_agg_forced(open);

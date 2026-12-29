@@ -52,32 +52,17 @@ unsafe extern "C" {
     static mut sift_preagg_read_stats: [u64; 32];
 }
 /* ---- Preagg cover parts, elem_distinct, two_preagg_ctx ---- */
-#[derive(Debug)]
-pub struct SiftR3PgPreaggCoverPartsArgs {
-    pub heap: *mut HostRel,
-    pub base: *mut u8,
-    pub snap: *mut sift_abi::HostSnap,
-    pub router: *const c_void,
-    pub stored: *mut c_void,
-    pub skip_out: *mut *const u64,
-    pub nskip_out: *mut c_int,
-    pub fold_fn: *const c_void,
-    pub arg: *mut c_void,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_pg_preagg_cover_parts(
-    SiftR3PgPreaggCoverPartsArgs {
-        heap,
-        base,
-        snap,
-        router,
-        stored,
-        skip_out,
-        nskip_out,
-        fold_fn,
-        arg,
-        err,
-    }: SiftR3PgPreaggCoverPartsArgs,
+    heap: *mut HostRel,
+    base: *mut u8,
+    snap: *mut sift_abi::HostSnap,
+    router: *const c_void,
+    stored: *mut c_void,
+    skip_out: *mut *const u64,
+    nskip_out: *mut c_int,
+    fold_fn: *const c_void,
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
 ) -> *const c_void {
     unsafe {
         {
@@ -95,10 +80,10 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         {
             return ptr::null();
         }
-        let nstored = { sift_r3_pg_list_len(stored.cast()) };
+        let nstored = sift_r3_pg_list_len(stored.cast());
         let mut has_part_stored = false;
         for i in 0..nstored {
-            let s = { sift_r3_pg_list_nth(stored.cast(), i) };
+            let s = sift_r3_pg_list_nth(stored.cast(), i);
             let rej: bool = (*s.cast::<CSiftPreaggStored>()).rejected;
             let gran: c_int = (*s.cast::<CSiftPreaggStored>()).granularity as c_int;
             if !rej && gran == SIFT_PREAGG_PART as i32 {
@@ -125,7 +110,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         {
             return ptr::null();
         }
-        let cur_cx = { f2_cur_mcxt() };
+        let cur_cx = f2_cur_mcxt();
         let mut pgr_ptr3 = core::ptr::null_mut();
         if {
             scan::sift_pg_f2scan_plan_cache_get(base.cast(), cur_cx.cast(), &raw mut pgr_ptr3, err)
@@ -219,10 +204,10 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             if !router.is_null() && !{ sift_scope_router_wants_part(router.cast(), part_gen) } {
                 continue;
             }
-            let part_cd = { *bloom_arr.add(i) };
+            let part_cd = *bloom_arr.add(i);
             let mut has_rec = false;
             for j in 0..nstored {
-                let s = { sift_r3_pg_list_nth(stored.cast(), j) };
+                let s = sift_r3_pg_list_nth(stored.cast(), j);
                 let st_s = s.cast::<CSiftPreaggStored>();
                 let rej: bool = (*st_s).rejected;
                 let gran: c_int = (*st_s).granularity as c_int;
@@ -258,7 +243,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             {
                 MemoryContextReset(scratch)
             };
-            let old = { f2_mcxt_switch(scratch) };
+            let old = f2_mcxt_switch(scratch);
             let mut por_ptr3 = core::ptr::null_mut();
             let st = {
                 scan::sift_pg_f2scan_f2_view_part_open(
@@ -276,7 +261,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
                     err,
                 )
             };
-            let _ = { f2_mcxt_switch(old) };
+            let _ = f2_mcxt_switch(old);
             if st != SiftStatus::Ok {
                 {
                     sift_f2as_pg_mcxt_delete(scratch, err)
@@ -342,18 +327,18 @@ pub unsafe extern "C" fn sift_preagg_cover_parts(
     let mut r = ptr::null();
     unsafe {
         pg_global::call(|eb| {
-            r = sift_r3_pg_preagg_cover_parts(SiftR3PgPreaggCoverPartsArgs {
+            r = sift_r3_pg_preagg_cover_parts(
                 heap,
-                base: base.cast(),
+                base.cast(),
                 snap,
-                router: router.cast(),
-                stored: stored.cast(),
+                router.cast(),
+                stored.cast(),
                 skip_out,
                 nskip_out,
                 fold_fn,
                 arg,
-                err: eb,
-            });
+                eb,
+            );
             crate::common::err_status(eb)
         });
     }
@@ -429,50 +414,26 @@ pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) ->
 fn agg_class_i32(typid: u32) -> bool {
     matches!(typid, 21 | 23 | 1082) // INT2OID, INT4OID, DATEOID
 }
-#[derive(Debug)]
-pub struct SiftR3PgTwoPreaggCtxInitArgs {
-    pub ctx: *mut c_void,
-    pub u: *mut c_void,
-    pub outer_spec: *const c_void,
-    pub outer_group: *mut c_void,
-    pub plan: *const sift_abi::handles::Plan,
-    pub ext: *const c_void,
-    pub inner_spec: *const c_void,
-    pub inner_group: *mut c_void,
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub keys: *mut c_void,
-    pub nkeys: c_int,
-    pub snap: *mut sift_abi::HostSnap,
-    pub router: *const c_void,
-    pub stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub star: *mut c_void,
-    pub shared_stored: *mut c_void,
-    pub shared: *mut c_void,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
-    SiftR3PgTwoPreaggCtxInitArgs {
-        ctx,
-        u,
-        outer_spec,
-        outer_group,
-        plan,
-        ext,
-        inner_spec,
-        inner_group,
-        heap,
-        index,
-        keys,
-        nkeys,
-        snap,
-        router,
-        stats,
-        star,
-        shared_stored,
-        shared,
-        err,
-    }: SiftR3PgTwoPreaggCtxInitArgs,
+    ctx: *mut c_void,
+    u: *mut c_void,
+    outer_spec: *const c_void,
+    outer_group: *mut c_void,
+    plan: *const sift_abi::handles::Plan,
+    ext: *const c_void,
+    inner_spec: *const c_void,
+    inner_group: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    keys: *mut c_void,
+    nkeys: c_int,
+    snap: *mut sift_abi::HostSnap,
+    router: *const c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    star: *mut c_void,
+    shared_stored: *mut c_void,
+    shared: *mut c_void,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let state = ctx.cast::<CTwoPreaggCtx>();
@@ -748,7 +709,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 let sidx: *mut c_void = (*s.cast::<CSiftPreaggStored>()).index.cast();
                 let (_, rfr) = f2_rel_fields(sidx.cast(), false, err);
                 let mut vetoed = false;
-                let nv = { sift_r3_pg_list_len(veto.cast()) };
+                let nv = sift_r3_pg_list_len(veto.cast());
                 for vi in 0..nv {
                     let ent = sift_r3_pg_list_nth(veto.cast(), vi);
                     let oid_node = sift_r3_pg_list_nth(ent.cast(), 0);
@@ -783,7 +744,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                         sift_preagg_read_stats[10] += 1; // stored_reuses at offset 80 = idx 10
                     }
                 } else if !noted {
-                    let _ = { scan::sift_pg_f2scan_preagg_stored_note_open(s.cast(), err) };
+                    let _ = scan::sift_pg_f2scan_preagg_stored_note_open(s.cast(), err);
                     noted = true;
                 }
                 (*s.cast::<CSiftPreaggStored>()).attached = true;

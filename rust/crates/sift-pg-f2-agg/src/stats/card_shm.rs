@@ -1,6 +1,5 @@
 use crate::consts::SIFT_AGG_CARD_PARTS;
 pub(crate) use crate::leaf::ops::{
-    SiftF2ePgCardShmAllocViewArgs, SiftF2ePgCardShmMakeKeyInputsArgs,
     sift_f2e_pg_card_shm_alloc_view, sift_f2e_pg_card_shm_alloc_zones, sift_f2e_pg_card_shm_attach,
     sift_f2e_pg_card_shm_export_view, sift_f2e_pg_card_shm_make_key_inputs,
 };
@@ -261,24 +260,24 @@ pub(crate) unsafe fn card_shm_make_key_impl(
         let (mut manifest_version, mut total_rows, mut total_dead) = (0u64, 0u64, 0u64);
         let (mut total_bytes, mut first_gen, mut first_blk) = (0u64, 0u64, 0u32);
         let mut total_parts = 0u32;
-        sift_f2e_pg_card_shm_make_key_inputs(SiftF2ePgCardShmMakeKeyInputsArgs {
+        sift_f2e_pg_card_shm_make_key_inputs(
             rel,
             cr,
             plan,
-            slabs: &mut slabs_in_mem,
-            ncols: &mut ncols,
-            timed: &mut timed,
-            shash: &mut schema_hash,
-            nparts: &mut npartitions,
-            loc: &mut locator,
-            mver: &mut manifest_version,
-            trows: &mut total_rows,
-            tdead: &mut total_dead,
-            tbytes: &mut total_bytes,
-            fgen: &mut first_gen,
-            fblk: &mut first_blk,
-            tparts: &mut total_parts,
-        });
+            &mut slabs_in_mem,
+            &mut ncols,
+            &mut timed,
+            &mut schema_hash,
+            &mut npartitions,
+            &mut locator,
+            &mut manifest_version,
+            &mut total_rows,
+            &mut total_dead,
+            &mut total_bytes,
+            &mut first_gen,
+            &mut first_blk,
+            &mut total_parts,
+        );
         if slabs_in_mem
             || ncols <= 0
             || (ncols as usize) > CARD_SHM_MAX_COLS
@@ -349,26 +348,26 @@ pub(crate) unsafe fn card_shm_load_impl(
         }
         let n_joints = copy.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
         let mut imp = CCardShmViewImport::default();
-        sift_f2e_pg_card_shm_alloc_view(SiftF2ePgCardShmAllocViewArgs {
+        sift_f2e_pg_card_shm_alloc_view(
             rel,
             card_cx,
-            key: key_ref,
-            tlr: copy.total_live_rows,
-            tg: copy.total_granules,
-            tb: copy.total_bytes,
-            rrows: copy.represented_rows,
-            ncols: copy.ncols,
-            nparts: copy.nparts,
-            nfiles: copy.nfiles,
-            n_sample: copy.n_sample,
-            nchosen: copy.nchosen,
-            granules: copy.granules,
-            stride: copy.stride,
-            all_parts: copy.all_parts,
+            key_ref,
+            copy.total_live_rows,
+            copy.total_granules,
+            copy.total_bytes,
+            copy.represented_rows,
+            copy.ncols,
+            copy.nparts,
+            copy.nfiles,
+            copy.n_sample,
+            copy.nchosen,
+            copy.granules,
+            copy.stride,
+            copy.all_parts,
             n_joints,
-            out: &mut imp,
-            err: SiftErrBuf::uninit_header().as_mut_ptr(),
-        });
+            &mut imp,
+            SiftErrBuf::uninit_header().as_mut_ptr(),
+        );
         if imp.view.is_null() {
             return ptr::null_mut();
         }

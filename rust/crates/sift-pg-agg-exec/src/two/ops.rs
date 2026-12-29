@@ -569,53 +569,33 @@ pub(super) unsafe fn fold_cost(
         let mut need = 0.0f64;
         let sc = c_try(|| sift_agg_group_spill_cost(t.spec.cast(), adj, cells, &raw mut need))?;
         Ok(super::plan_exports::sift_rs_two_fold_cost(
-            super::plan_exports::SiftRsTwoFoldCostArgs {
-                join_startup: j.startup,
-                join_per_tuple: j.per_tuple,
-                test_startup: te.startup,
-                test_per_tuple: te.per_tuple,
-                has_having: !having.is_null(),
-                having_sel: hsel,
-                cells,
-                groups,
-                spill_cost: sc,
-            },
+            j.startup,
+            j.per_tuple,
+            te.startup,
+            te.per_tuple,
+            !having.is_null(),
+            hsel,
+            cells,
+            groups,
+            sc,
         ))
     }
 }
-pub(super) struct BuildPathArgs<'a0> {
-    pub(super) t: &'a0 CTwoPlan,
-    pub(super) output_rel: *mut c_void,
-    pub(super) having: *mut c_void,
-    pub(super) arms: *mut sift_abi::PgList,
-    pub(super) spine: *mut c_void,
-    pub(super) dims: *mut sift_abi::PgList,
-    pub(super) arm_ids: *mut sift_abi::PgList,
-    pub(super) stored_arms: *mut sift_abi::PgList,
-    pub(super) startup: f64,
-    pub(super) total: f64,
-    pub(super) groups: f64,
-    pub(super) single_id: c_int,
-    pub(super) sorted: bool,
-    pub(super) parallel_safe: bool,
-}
 pub(super) unsafe fn build_path(
-    BuildPathArgs {
-        t,
-        output_rel,
-        having,
-        arms,
-        spine,
-        dims,
-        arm_ids,
-        stored_arms,
-        startup,
-        total,
-        groups,
-        single_id,
-        sorted,
-        parallel_safe,
-    }: BuildPathArgs<'_>,
+    t: &CTwoPlan,
+    output_rel: *mut c_void,
+    having: *mut c_void,
+    arms: *mut sift_abi::PgList,
+    spine: *mut c_void,
+    dims: *mut sift_abi::PgList,
+    arm_ids: *mut sift_abi::PgList,
+    stored_arms: *mut sift_abi::PgList,
+    startup: f64,
+    total: f64,
+    groups: f64,
+    single_id: c_int,
+    sorted: bool,
+    parallel_safe: bool,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         use crate::abi::pg_leaves::{node_fields, u64_p};

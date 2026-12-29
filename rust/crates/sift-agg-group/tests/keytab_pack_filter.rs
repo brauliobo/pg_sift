@@ -16,10 +16,10 @@ use sift_agg_group::keytab::compact_strk_slot_key;
 use sift_agg_group::keytab::dist_cells_insert_u64;
 use sift_agg_group::keytab::dist_cells_next_u64;
 use sift_agg_group::keytab::dist_cells_next_wide;
+use sift_agg_group::keytab::hash_dict32_compact_batch;
 use sift_agg_group::keytab::keytab_hash_key;
 use sift_agg_group::keytab::keytab_probe;
 use sift_agg_group::keytab::keytab_rehash_slots;
-use sift_agg_group::keytab::{HashDict32CompactBatchArgs, hash_dict32_compact_batch};
 use sift_agg_group::pack::{inline_pack_get, inline_pack_key, inline_pack_plan};
 
 #[test]
@@ -57,16 +57,16 @@ fn keytab_compact_str_and_dist_cell_ops() {
     let codes = [0u32, 1, 0];
     let mut code_ent = [0u64; 2];
     let mut hashes = [0u64; 3];
-    hash_dict32_compact_batch(HashDict32CompactBatchArgs {
-        sel: &[0, 1, 2],
-        all_valid: false,
-        valid: Some(&[0b101]),
-        codes: &codes,
-        dict_off: &dict_off,
+    hash_dict32_compact_batch(
+        &[0, 1, 2],
+        false,
+        Some(&[0b101]),
+        &codes,
+        &dict_off,
         dict_bytes,
-        code_ent: &mut code_ent,
-        hashes: &mut hashes,
-    });
+        &mut code_ent,
+        &mut hashes,
+    );
     assert_eq!(hashes[0], u64::from(tag_a));
     assert_eq!(hashes[1], 0);
     assert_eq!(hashes[2], u64::from(tag_a));

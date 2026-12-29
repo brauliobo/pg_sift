@@ -122,7 +122,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                 let mut dict: *mut c_void = core::ptr::null_mut();
                 let key;
                 if is_month {
-                    let mon = { sift_agg_preagg_cell_month(&*cd, &*grp_h, d) };
+                    let mon = sift_agg_preagg_cell_month(&*cd, &*grp_h, d);
                     key = i64::from(month_first_day(mon));
                 } else {
                     dict = (&raw mut (*pb).dict[d as usize]).cast();
@@ -226,7 +226,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                                 .as_ptr()
                                 .cast_mut()
                                 .cast();
-                            let _ = { sift_f2as_invariant(&mut er, err) };
+                            let _ = sift_f2as_invariant(&mut er, err);
                             return;
                         }
                         let sdata: *mut i64 = (*dc).shift_data;
@@ -275,32 +275,17 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftR3PgMapDimOpenPgexprArgs {
-    pub spec: *const sift_abi::handles::SiftAggSpec,
-    pub e: *mut c_void,
-    pub vars: *mut c_void,
-    pub nin: c_int,
-    pub pin: *const c_void,
-    pub cache_slot: *mut *mut *mut c_void,
-    pub ncache: c_int,
-    pub idx: c_int,
-    pub owned_out: *mut bool,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
-    SiftR3PgMapDimOpenPgexprArgs {
-        spec,
-        e,
-        vars,
-        nin,
-        pin,
-        cache_slot,
-        ncache,
-        idx,
-        owned_out,
-        err,
-    }: SiftR3PgMapDimOpenPgexprArgs,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    e: *mut c_void,
+    vars: *mut c_void,
+    nin: c_int,
+    pin: *const c_void,
+    cache_slot: *mut *mut *mut c_void,
+    ncache: c_int,
+    idx: c_int,
+    owned_out: *mut bool,
+    err: *mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         let exec = (*spec.cast::<CSiftAggSpec>()).exec;
@@ -314,8 +299,8 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
             node: (e).cast(),
             ..Default::default()
         };
-        let _ = { sift_f2as_type_oid(&mut etr, err) };
-        let btr_oid = { f2_type_oid(0, etr.result, ptr::null_mut(), err) };
+        let _ = sift_f2as_type_oid(&mut etr, err);
+        let btr_oid = f2_type_oid(0, etr.result, ptr::null_mut(), err);
         if !{ sift_agg_pgexpr_exec(e.cast()) } {
             let mut or_ptr4 = core::ptr::null_mut();
             if {
@@ -340,18 +325,18 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
             return or_ptr4.cast();
         }
         if !ps.is_null() && !cache_slot.is_null() {
-            let existing = { *cache_slot };
+            let existing = *cache_slot;
             let pg = if !existing.is_null() && !{ *existing.add(idx as usize) }.is_null() {
                 *existing.add(idx as usize)
             } else {
                 let estate = sift_pg_base::sys::pg_planstate_state(ps.cast());
                 let ex: *mut sift_abi::HostMemCtx =
                     sift_pg_base::sys::pg_estate_query_cxt(estate.cast()).cast();
-                let old = { f2_mcxt_switch(ex) };
+                let old = f2_mcxt_switch(ex);
                 if (*cache_slot).is_null() {
-                    let arr = { f2_palloc_in(ex, ncache.max(1) as usize * 8, true, err) };
+                    let arr = f2_palloc_in(ex, ncache.max(1) as usize * 8, true, err);
                     if crate::common::err_failed(err) {
-                        let _ = { f2_mcxt_switch(old) };
+                        let _ = f2_mcxt_switch(old);
                         return ptr::null_mut();
                     }
                     {
@@ -371,7 +356,7 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
                         err,
                     )
                 };
-                let _ = { f2_mcxt_switch(old) };
+                let _ = f2_mcxt_switch(old);
                 if st != SiftStatus::Ok {
                     return ptr::null_mut();
                 }
@@ -415,8 +400,8 @@ pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf
                     node: (re).cast(),
                     ..Default::default()
                 };
-                let _ = { sift_f2as_type_oid(&mut etr, err) };
-                let btr_oid = { f2_type_oid(0, etr.result, ptr::null_mut(), err) };
+                let _ = sift_f2as_type_oid(&mut etr, err);
+                let btr_oid = f2_type_oid(0, etr.result, ptr::null_mut(), err);
                 if btr_oid != BOOLOID {
                     return false;
                 }
@@ -531,7 +516,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
         if status != SiftStatus::Ok {
             return ptr::null_mut();
         }
-        let (status, base_fields) = { crate::leaf::pg_req::f2_rel_fields(base.cast(), false, err) };
+        let (status, base_fields) = crate::leaf::pg_req::f2_rel_fields(base.cast(), false, err);
         if status != SiftStatus::Ok {
             return ptr::null_mut();
         }
@@ -542,10 +527,10 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
         let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
         const ST_TBL: [c_int; 6] = [3, 0, 1, 2, 5, 4];
         for k in 0..npred.max(0) as usize {
-            let p = { pred.cast::<u8>().add(k * 32) };
+            let p = pred.cast::<u8>().add(k * 32);
             let p_ref = &*p.cast::<CColPred>();
             let (col, op, nvals, vals) = (p_ref.col, p_ref.op, p_ref.nvals, p_ref.vals);
-            let d = { &*(*schema).cols.add(col as usize) };
+            let d = &*(*schema).cols.add(col as usize);
             if d.parent >= 0
                 || d.lane != 0
                 || (!d.path.is_null() && { *d.path } != 0)
@@ -587,14 +572,14 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                     argument: (var).cast(),
                     ..Default::default()
                 };
-                let _ = { sift_f2as_null_test(&mut ntr, err) };
+                let _ = sift_f2as_null_test(&mut ntr, err);
                 imp = predicate_implied(ntr.test, predicate.cast(), err);
             } else {
                 let mut tcr = expr::F2AsTypeCache {
                     type_id: typ,
                     ..Default::default()
                 };
-                let _ = { sift_f2as_type_cache(&mut tcr, err) };
+                let _ = sift_f2as_type_cache(&mut tcr, err);
                 let (opf, opintype, eq_opr) = (tcr.family, tcr.input_type, tcr.equality);
                 if opf != 0 && opintype != 0 {
                     let lhs = if opintype == typ {
@@ -606,14 +591,14 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             argument: (var).cast(),
                             ..Default::default()
                         };
-                        let _ = { sift_f2as_relabel(&mut rr, err) };
+                        let _ = sift_f2as_relabel(&mut rr, err);
                         rr.result.cast()
                     };
                     let mut tlr = expr::F2AsTypeLayout {
                         type_id: opintype,
                         ..Default::default()
                     };
-                    let _ = { sift_f2as_type_layout(&mut tlr, err) };
+                    let _ = sift_f2as_type_layout(&mut tlr, err);
                     let (el, eb_b, ea) = (tlr.length, tlr.by_value, tlr.alignment);
                     if (SIFT_COL_CMP_EQ as c_int..=SIFT_COL_CMP_GE as c_int).contains(&op)
                         && nvals == 1
@@ -624,7 +609,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                                 oid: eq_opr,
                                 ..Default::default()
                             };
-                            let _ = { sift_f2as_type_oid(&mut nr, err) };
+                            let _ = sift_f2as_type_oid(&mut nr, err);
                             nr.result
                         } else {
                             let mut mr = expr::F2AsFamilyMember {
@@ -634,12 +619,12 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                                 strategy: ST_TBL[(op - SIFT_COL_CMP_EQ as c_int) as usize],
                                 ..Default::default()
                             };
-                            let _ = { sift_f2as_family_member(&mut mr, err) };
+                            let _ = sift_f2as_family_member(&mut mr, err);
                             mr.operator
                         };
                         let mut val = 0u64;
                         if opno != 0 && { f2as_pred_val_datum(d, typ, vals, &mut val, err) } {
-                            let rhs = { sift_f2as_make_const(opintype, coll, el, val, eb_b, err) };
+                            let rhs = sift_f2as_make_const(opintype, coll, el, val, eb_b, err);
                             let mut opr = expr::F2AsOpClause {
                                 operator: opno,
                                 collation: coll,
@@ -647,7 +632,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                                 right: (rhs).cast(),
                                 ..Default::default()
                             };
-                            let _ = { sift_f2as_op_clause(&mut opr, err) };
+                            let _ = sift_f2as_op_clause(&mut opr, err);
                             imp = predicate_implied(opr.clause, predicate.cast(), err);
                             if !imp
                                 && typ == BOOLOID
@@ -662,7 +647,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                                         expression: (var).cast(),
                                         ..Default::default()
                                     };
-                                    let _ = { sift_f2as_bool_not(&mut br, err) };
+                                    let _ = sift_f2as_bool_not(&mut br, err);
                                     br.result.cast()
                                 };
                                 imp = predicate_implied(clause, predicate.cast(), err);
@@ -674,7 +659,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                         let opno = if op as u32 == SIFT_COL_CMP_IN {
                             eq_opr
                         } else {
-                            let nr_oid = { f2_type_oid(3, eq_opr, ptr::null_mut(), err) };
+                            let nr_oid = f2_type_oid(3, eq_opr, ptr::null_mut(), err);
                             nr_oid
                         };
                         let mut ar = expr::F2AsTypeOid {
@@ -682,7 +667,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             oid: opintype,
                             ..Default::default()
                         };
-                        let _ = { sift_f2as_type_oid(&mut ar, err) };
+                        let _ = sift_f2as_type_oid(&mut ar, err);
                         let arrtype = ar.result;
                         let mut elems = [0u64; 256];
                         let mut aok = opno != 0 && arrtype != 0;
@@ -702,7 +687,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                                 alignment: ea,
                                 ..Default::default()
                             };
-                            let _ = { sift_f2as_array_make(&mut car, err) };
+                            let _ = sift_f2as_array_make(&mut car, err);
                             let rhs = {
                                 sift_f2as_make_const(
                                     arrtype,
@@ -721,7 +706,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                                 right: (rhs).cast(),
                                 ..Default::default()
                             };
-                            let _ = { sift_f2as_scalar_array(&mut sar, err) };
+                            let _ = sift_f2as_scalar_array(&mut sar, err);
                             imp = predicate_implied(sar.expression.cast(), predicate.cast(), err);
                         }
                     }

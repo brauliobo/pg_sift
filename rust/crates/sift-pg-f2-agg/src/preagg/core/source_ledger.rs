@@ -64,13 +64,11 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                 ptr::null_mut(),
                 ptr::null_mut(),
                 &mut sr.binding,
-                super::host::SiftPgPpDerivedOpArgs {
-                    spec_out: ptr::null_mut(),
-                    hdr_out: &mut id,
-                    oid_out: ptr::null_mut(),
-                    gran_out: ptr::null_mut(),
-                    err,
-                },
+                ptr::null_mut(),
+                &mut id,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                err,
             );
             return_on_error!(err);
             let mut guarded = false;
@@ -94,7 +92,8 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                 ptr::null_mut(),
                 ptr::null_mut(),
                 0,
-                super::host::SiftPgPpCallCArgs { u1: 0, err },
+                0,
+                err,
             );
             if has_err(err) {
                 (crate::host().sift_horizon_read_unguard)(sr.index, guarded);
@@ -107,7 +106,8 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                 ptr::null_mut(),
                 ptr::null_mut(),
                 0,
-                super::host::SiftPgPpCallCArgs { u1: 0, err },
+                0,
+                err,
             );
             if sr.granularity != SIFT_PREAGG_GLOBAL as u32 && has_dir {
                 let mut cur: *mut c_void = ptr::null_mut();
@@ -118,7 +118,8 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                     ptr::addr_of_mut!(sr.ledger).cast(),
                     ptr::addr_of_mut!(cur).cast(),
                     0,
-                    super::host::SiftPgPpCallCArgs { u1: 0, err },
+                    0,
+                    err,
                 );
                 sr.cursor = cur;
             } else {
@@ -129,7 +130,8 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                     ptr::addr_of_mut!(sr.ledger).cast(),
                     ptr::null_mut(),
                     0,
-                    super::host::SiftPgPpCallCArgs { u1: 0, err },
+                    0,
+                    err,
                 );
             }
             if has_err(err) {
@@ -183,13 +185,11 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            super::host::SiftPgPpDerivedOpArgs {
-                spec_out: ptr::null_mut(),
-                hdr_out: ptr::null_mut(),
-                oid_out: &mut plan_base,
-                gran_out: ptr::null_mut(),
-                err: &mut *err,
-            },
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut plan_base,
+            ptr::null_mut(),
+            &mut *err,
         );
         if has_err(err) || plan_base != base_oid {
             sr.rejected = true;
@@ -204,13 +204,11 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
             sr.binding.rel.cast(),
             ptr::null_mut(),
             &mut full,
-            super::host::SiftPgPpDerivedOpArgs {
-                spec_out: ptr::null_mut(),
-                hdr_out: ptr::null_mut(),
-                oid_out: ptr::null_mut(),
-                gran_out: ptr::null_mut(),
-                err: &mut *err,
-            },
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut *err,
         );
         pg_mcxt_switch(old);
         if has_err(err) || full.rel.is_null() {
@@ -376,10 +374,8 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    super::host::SiftPgPpRelSchemaArgs {
-                        stale_out: ptr::null_mut(),
-                        err,
-                    },
+                    ptr::null_mut(),
+                    err,
                 );
                 return_on_error!(err);
             }
@@ -626,7 +622,8 @@ pub(crate) unsafe fn stored_cd_inner(
                 part.cast_mut(),
                 ptr::addr_of_mut!(cd).cast(),
                 0,
-                super::host::SiftPgPpCallCArgs { u1: 0, err },
+                0,
+                err,
             );
         }
         pg_mcxt_switch(old);
@@ -694,7 +691,8 @@ unsafe fn stored_dv(
                 part.cast_mut(),
                 ptr::addr_of_mut!(dv_io).cast(),
                 u64::from(ng),
-                super::host::SiftPgPpCallCArgs { u1: nrows, err },
+                nrows,
+                err,
             );
         }
         pg_mcxt_switch(old);
@@ -731,7 +729,8 @@ pub(crate) unsafe fn part_baseline_inner(
                 part.cast_mut(),
                 ptr::addr_of_mut!(dv_io).cast(),
                 u64::from(ng),
-                super::host::SiftPgPpCallCArgs { u1: ph.nrows, err },
+                ph.nrows,
+                err,
             );
             return if has_err(err) { ptr::null() } else { dv_io };
         }
@@ -766,7 +765,8 @@ pub(crate) unsafe fn part_baseline_inner(
             ptr::null_mut(),
             ptr::null_mut(),
             0,
-            super::host::SiftPgPpCallCArgs { u1: 0, err },
+            0,
+            err,
         );
         return_on_error!(err, ptr::null());
         let mut why = ptr::null();

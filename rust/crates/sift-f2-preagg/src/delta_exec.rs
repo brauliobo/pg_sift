@@ -320,35 +320,19 @@ fn flush_sub_facts(
     true
 }
 
-struct SubtractEntryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
-    cd: &'a0 PreaggCubeDesc,
-    cell: &'a1 mut PreaggCell,
+fn subtract_entry(
+    cd: &PreaggCubeDesc,
+    cell: &mut PreaggCell,
     cidx: usize,
-    rv: &'a2 DeltaRowVals<'a3>,
-    reads: &'a4 SubtractReads,
-    emeas: &'a5 [bool; SIFT_PREAGG_MAX_MEAS],
+    rv: &DeltaRowVals<'_>,
+    reads: &SubtractReads,
+    emeas: &[bool; SIFT_PREAGG_MAX_MEAS],
     edist: [bool; SIFT_PREAGG_MAX_DIST],
     eenum: bool,
-    dw: &'a6 mut HashMap<(usize, usize), Vec<i64>>,
-    sf: Option<&'a7 mut SubFactAcc>,
+    dw: &mut HashMap<(usize, usize), Vec<i64>>,
+    sf: Option<&mut SubFactAcc>,
     r_i: usize,
     e_i: usize,
-}
-fn subtract_entry(
-    SubtractEntryArgs {
-        cd,
-        cell,
-        cidx,
-        rv,
-        reads,
-        emeas,
-        edist,
-        eenum,
-        dw,
-        sf,
-        r_i,
-        e_i,
-    }: SubtractEntryArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     if cell.hdr.row_count == 0 {
         return false;
@@ -523,20 +507,20 @@ where
             let di = [i; SIFT_PREAGG_MAX_DIMS];
             let k = row_key(cd, rv, &di, 0)?;
             let &cidx = index.get(&k)?;
-            if !subtract_entry(SubtractEntryArgs {
+            if !subtract_entry(
                 cd,
-                cell: &mut cells[cidx],
+                &mut cells[cidx],
                 cidx,
                 rv,
                 reads,
                 emeas,
                 edist,
                 eenum,
-                dw: &mut dw,
-                sf: None,
-                r_i: i,
-                e_i: i,
-            }) {
+                &mut dw,
+                None,
+                i,
+                i,
+            ) {
                 return None;
             }
             continue;
@@ -582,20 +566,20 @@ where
                 } else {
                     None
                 };
-                if !subtract_entry(SubtractEntryArgs {
+                if !subtract_entry(
                     cd,
-                    cell: &mut cells[cidx],
+                    &mut cells[cidx],
                     cidx,
                     rv,
                     reads,
                     emeas,
                     edist,
                     eenum,
-                    dw: &mut dw,
+                    &mut dw,
                     sf,
-                    r_i: i,
+                    i,
                     e_i,
-                }) {
+                ) {
                     return None;
                 }
                 e_i += 1;

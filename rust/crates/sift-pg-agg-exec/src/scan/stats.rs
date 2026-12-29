@@ -274,28 +274,15 @@ pub unsafe fn sift_agg_par_fold_stats(
         .dirty_rows
         .wrapping_add(c.dirty_rows.wrapping_sub(s.dirty_rows));
 }
-#[derive(Debug)]
-pub struct SiftRsParWorkerToSummaryArgs {
-    pub strategy: *const c_char,
-    pub ran: bool,
-    pub escalated: bool,
-    pub radix_parts: u64,
-    pub ring_recs: u64,
-    pub ring_bytes: u64,
-    pub t: *const CSiftAggParWorkerStats,
-    pub o: *mut CSiftAggParSummary,
-}
 pub unsafe fn sift_rs_par_worker_to_summary(
-    SiftRsParWorkerToSummaryArgs {
-        strategy,
-        ran,
-        escalated,
-        radix_parts,
-        ring_recs,
-        ring_bytes,
-        t,
-        o,
-    }: SiftRsParWorkerToSummaryArgs,
+    strategy: *const c_char,
+    ran: bool,
+    escalated: bool,
+    radix_parts: u64,
+    ring_recs: u64,
+    ring_bytes: u64,
+    t: *const CSiftAggParWorkerStats,
+    o: *mut CSiftAggParSummary,
 ) {
     if t.is_null() || o.is_null() {
         return;

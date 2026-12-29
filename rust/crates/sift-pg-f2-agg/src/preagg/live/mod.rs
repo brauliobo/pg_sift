@@ -48,8 +48,8 @@ pub(crate) use crate::consts::{
 };
 use crate::preagg::core::abi::CSiftF2StoreView;
 use crate::preagg::core::host::{
-    SiftPgPpCallCArgs, has_err, pg_alloc_cur, pg_bms_next, sift_f2e_pg_bms_is_member,
-    sift_pg_pp_call_c, sift_pg_pp_note_stat,
+    has_err, pg_alloc_cur, pg_bms_next, sift_f2e_pg_bms_is_member, sift_pg_pp_call_c,
+    sift_pg_pp_note_stat,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftKeyDict;
@@ -465,7 +465,8 @@ pub(crate) unsafe fn live_open_view(
             view_out,
             ptr::null_mut(),
             0,
-            SiftPgPpCallCArgs { u1: 0, err },
+            0,
+            err,
         );
     }
 }

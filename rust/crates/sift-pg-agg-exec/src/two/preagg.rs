@@ -6,7 +6,7 @@ use crate::two::abi::{
     pg_bms_free, pg_bms_is_member, pg_bms_next_member, pg_bms_num_members, pg_expr_type_info,
     pg_lappend, pg_lappend_int, pg_list_free, state_tail,
 };
-use crate::two::disjoint::{TwoFindPerGranPairArgs, two_find_per_gran_pair};
+use crate::two::disjoint::two_find_per_gran_pair;
 use crate::two::exec::{sift_two_drop_fold, two_open_fold_inner};
 use crate::two::fold::{
     TwoFold, sift_two_fold_add_dist_pieces, sift_two_fold_cells, sift_two_fold_group,
@@ -17,13 +17,13 @@ use crate::two::hash::{
 };
 use crate::two::join_plan::{two_fold_hashed, two_fold_unmatched, two_pair_rollup_ok};
 use crate::two::plan_exports::{
-    CTwoArmRunDecision, SiftRsTwoSelectArmModeArgs, sift_rs_two_build_arm_order,
-    sift_rs_two_key_in_all_sets, sift_rs_two_select_arm_mode,
+    CTwoArmRunDecision, sift_rs_two_build_arm_order, sift_rs_two_key_in_all_sets,
+    sift_rs_two_select_arm_mode,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{PgBitmapset, PgCustomScanState, PgExecutorState, PgList, SiftErrBuf, SiftStatus};
-struct PreaggArmPlanArgs<'a0, 'a1, 'a2> {
+unsafe fn preagg_arm_plan(
     st_ptr: *mut PgCustomScanState,
     estate: *mut PgExecutorState,
     arm_idx: c_int,
@@ -31,27 +31,11 @@ struct PreaggArmPlanArgs<'a0, 'a1, 'a2> {
     id_attno: c_int,
     spine_cell_keys: *mut c_void,
     spine_join_keys: *mut c_void,
-    sub_out: &'a0 mut *mut c_void,
-    css_out: &'a1 mut *mut c_void,
-    ist_out: &'a2 mut *mut c_void,
+    sub_out: &mut *mut c_void,
+    css_out: &mut *mut c_void,
+    ist_out: &mut *mut c_void,
     plan_ptr: *mut c_void,
     eb: *mut SiftErrBuf,
-}
-unsafe fn preagg_arm_plan(
-    PreaggArmPlanArgs {
-        st_ptr,
-        estate,
-        arm_idx,
-        arm,
-        id_attno,
-        spine_cell_keys,
-        spine_join_keys,
-        sub_out,
-        css_out,
-        ist_out,
-        plan_ptr,
-        eb,
-    }: PreaggArmPlanArgs<'_, '_, '_>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if id_attno < 0 {
@@ -62,7 +46,7 @@ unsafe fn preagg_arm_plan(
         else {
             return Ok(false);
         };
-        let state = { crate::abi::state::agg_state_tail(custom_scan.cast()) };
+        let state = crate::abi::state::agg_state_tail(custom_scan.cast());
         let Some(spec) = state.spec.as_ref() else {
             return Ok(false);
         };
@@ -70,20 +54,18 @@ unsafe fn preagg_arm_plan(
             return Ok(false);
         };
         if !sift_agg_two::exec_plan::preagg_arm_state_ok(
-            sift_agg_two::exec_plan::PreaggArmStateOkArgs {
-                id_attno,
-                ran: state.ran,
-                arm_started: state.arm.started,
-                has_fallback: !state.fallback.is_null(),
-                has_spec: true,
-                has_ext: true,
-                ext_unnest: ext.unnest,
-                par_strategy: spec.par_strategy,
-                has_text_index: spec.text_indexoid != 0,
-                spec_rows: spec.rows,
-                spec_topk: i64::from(spec.topk),
-                nsources: state.nsources,
-            },
+            id_attno,
+            state.ran,
+            state.arm.started,
+            !state.fallback.is_null(),
+            true,
+            true,
+            ext.unnest,
+            spec.par_strategy,
+            spec.text_indexoid != 0,
+            spec.rows,
+            i64::from(spec.topk),
+            state.nsources,
         ) {
             return Ok(false);
         }
@@ -121,13 +103,13 @@ unsafe fn two_spine_unique_for_outer(
         if sift_two_hash_unique_keys(hash) {
             return Ok(true);
         }
-        let spec = { &*st.spec };
+        let spec = &*st.spec;
         let nin = list_len(st.inputs);
         let mut exprs: *mut PgList = ptr::null_mut();
         let mut colls = [0u32; SIFT_AGG_MAX_KEYS];
         let mut n = 0usize;
         for k in 0..spec.nkeys {
-            let key = { &*spec.key.add(k as usize) };
+            let key = &*spec.key.add(k as usize);
             if key.derive != 0
                 || c_int::from(key.attno) < 1
                 || c_int::from(key.attno) > nin
@@ -164,7 +146,7 @@ unsafe fn two_spine_unique_for_outer(
         res
     }
 }
-struct RunPreaggArmArgs {
+unsafe fn run_preagg_arm(
     st_ptr: *mut PgCustomScanState,
     estate: *mut PgExecutorState,
     sub: *mut c_void,
@@ -176,35 +158,20 @@ struct RunPreaggArmArgs {
     fold: *mut TwoFold,
     allow_bail: bool,
     eb: *mut SiftErrBuf,
-}
-unsafe fn run_preagg_arm(
-    RunPreaggArmArgs {
-        st_ptr,
-        estate,
-        sub,
-        css,
-        ist,
-        outer_spec,
-        plan,
-        hash,
-        fold,
-        allow_bail,
-        eb,
-    }: RunPreaggArmArgs,
 ) -> Result<bool, SiftStatus> {
     let completed = unsafe {
-        super::ops_exec::preaggregate(super::ops_exec::PreaggregateArgs {
-            state: st_ptr,
+        super::ops_exec::preaggregate(
+            st_ptr,
             estate,
-            subplan: sub.cast(),
-            custom_scan: css.cast(),
-            inner_state: ist.cast(),
-            outer_spec: outer_spec.cast_mut().cast(),
-            plan_ptr: plan as usize as u64,
-            hash_ptr: hash as usize as u64,
-            fold_ptr: fold as usize as u64,
+            sub.cast(),
+            css.cast(),
+            ist.cast(),
+            outer_spec.cast_mut().cast(),
+            plan as usize as u64,
+            hash as usize as u64,
+            fold as usize as u64,
             allow_bail,
-        })
+        )
         .map_err(|e| crate::guard::write_error(eb, &e))
     }?;
     Ok(completed)
@@ -216,7 +183,7 @@ pub unsafe fn two_run_preagg(
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let st = { state_tail(st_ptr) };
+        let st = state_tail(st_ptr);
         let narms = list_len(st.arms);
         if narms < 1 {
             return Ok(false);
@@ -300,20 +267,20 @@ pub unsafe fn two_run_preagg(
             };
             let arm = list_nth_ptr(st.arms, a);
             if {
-                preagg_arm_plan(PreaggArmPlanArgs {
+                preagg_arm_plan(
                     st_ptr,
                     estate,
-                    arm_idx: a,
-                    arm: arm.cast(),
-                    id_attno: id_att,
+                    a,
+                    arm.cast(),
+                    id_att,
                     spine_cell_keys,
                     spine_join_keys,
-                    sub_out: &mut subs[a as usize],
-                    css_out: &mut csss[a as usize],
-                    ist_out: &mut ists[a as usize],
-                    plan_ptr: plan_at(a),
+                    &mut subs[a as usize],
+                    &mut csss[a as usize],
+                    &mut ists[a as usize],
+                    plan_at(a),
                     eb,
-                })
+                )
             }? {
                 eligible = { pg_bms_add_member(eligible, a, eb) }?;
             }
@@ -330,20 +297,20 @@ pub unsafe fn two_run_preagg(
          -> Result<bool, SiftStatus> {
             let arm = list_nth_ptr(st_arms, a);
             if !{
-                preagg_arm_plan(PreaggArmPlanArgs {
+                preagg_arm_plan(
                     st_ptr,
                     estate,
-                    arm_idx: a,
-                    arm: arm.cast(),
-                    id_attno: 0,
+                    a,
+                    arm.cast(),
+                    0,
                     spine_cell_keys,
                     spine_join_keys,
-                    sub_out: &mut subs[a as usize],
-                    css_out: &mut csss[a as usize],
-                    ist_out: &mut ists[a as usize],
-                    plan_ptr: plan_at(a),
-                    eb: eb_i,
-                })
+                    &mut subs[a as usize],
+                    &mut csss[a as usize],
+                    &mut ists[a as usize],
+                    plan_at(a),
+                    eb_i,
+                )
             }? {
                 return Ok(false);
             }
@@ -359,20 +326,20 @@ pub unsafe fn two_run_preagg(
         };
         if multi && { pg_bms_num_members(non_disjoint) } > 0 {
             has_pair = {
-                two_find_per_gran_pair(TwoFindPerGranPairArgs {
-                    spec: st.spec,
-                    inputs: st.inputs,
-                    dims: st.dims,
-                    ndims: st.ndims,
-                    dim_kind: st.dim_kind,
+                two_find_per_gran_pair(
+                    st.spec,
+                    st.inputs,
+                    st.dims,
+                    st.ndims,
+                    st.dim_kind,
                     non_disjoint,
                     eligible,
-                    plans: plans_raw.cast(),
-                    a0_out: &mut pair_a0,
-                    a1_out: &mut pair_a1,
-                    sub_ecol_out: &mut pair_sub_ecol,
+                    plans_raw.cast(),
+                    &mut pair_a0,
+                    &mut pair_a1,
+                    &mut pair_sub_ecol,
                     eb,
-                })
+                )
             }?;
             if !has_pair {
                 let mut a = -1;
@@ -409,7 +376,7 @@ pub unsafe fn two_run_preagg(
         }
         let mut order = vec![0; narms as usize];
         let nord =
-            { sift_rs_two_build_arm_order(narms, has_pair, pair_a0, pair_a1, order.as_mut_ptr()) };
+            sift_rs_two_build_arm_order(narms, has_pair, pair_a0, pair_a1, order.as_mut_ptr());
         let mut fold: *mut TwoFold = ptr::null_mut();
         let mut hash: *mut CTwoHash = ptr::null_mut();
         let mut active_grp: *mut c_void = ptr::null_mut();
@@ -504,25 +471,25 @@ pub unsafe fn two_run_preagg(
                 }
                 if !multi || { pg_bms_num_members(eligible) } >= 2 {
                     {
-                        super::ops_exec::run_cohorts(super::ops_exec::RunCohortsArgs {
-                            state: st_ptr,
+                        super::ops_exec::run_cohorts(
+                            st_ptr,
                             estate,
-                            order: order.as_ptr().cast_mut().cast(),
+                            order.as_ptr().cast_mut().cast(),
                             eligible,
-                            subs: subs.as_mut_ptr().cast(),
-                            scans: csss.as_mut_ptr().cast(),
-                            states: ists.as_mut_ptr() as usize as u64,
-                            specs: plans_raw as usize as u64,
-                            plans: hash as usize as u64,
-                            hashes: (&raw mut fold) as usize as u64,
-                            folds: (&raw mut shared_done) as usize as u64,
-                            groups: (&raw mut shared_bailed) as usize as u64,
-                            first: i64::from(nord),
-                            last: i64::from(narms),
-                            start: i64::from(pair_a0),
-                            end: i64::from(pair_a1),
-                            allow_bail: has_pair,
-                        })
+                            subs.as_mut_ptr().cast(),
+                            csss.as_mut_ptr().cast(),
+                            ists.as_mut_ptr() as usize as u64,
+                            plans_raw as usize as u64,
+                            hash as usize as u64,
+                            (&raw mut fold) as usize as u64,
+                            (&raw mut shared_done) as usize as u64,
+                            (&raw mut shared_bailed) as usize as u64,
+                            i64::from(nord),
+                            i64::from(narms),
+                            i64::from(pair_a0),
+                            i64::from(pair_a1),
+                            has_pair,
+                        )
                         .map_err(|e| crate::guard::write_error(eb, &e))
                     }?;
                     if !multi {
@@ -541,18 +508,18 @@ pub unsafe fn two_run_preagg(
                         && !{ pg_bms_is_member(a, shared_bailed) };
                     let mut dec = CTwoArmRunDecision::default();
                     {
-                        sift_rs_two_select_arm_mode(SiftRsTwoSelectArmModeArgs {
+                        sift_rs_two_select_arm_mode(
                             multi,
-                            is_disjoint: pg_bms_is_member(a, st.disjoint_arms),
+                            pg_bms_is_member(a, st.disjoint_arms),
                             has_pair,
                             pair_a0,
                             pair_a1,
-                            arm_idx: a,
-                            has_fold: !fold.is_null(),
-                            has_hash: !hash.is_null(),
+                            a,
+                            !fold.is_null(),
+                            !hash.is_null(),
                             run_preagg,
-                            out: &mut dec,
-                        });
+                            &mut dec,
+                        );
                     }
                     if run_preagg && dec.defer && data_bailed && !rem_arms.is_null() {
                         let arm = list_nth_ptr(st.arms, a);
@@ -600,19 +567,19 @@ pub unsafe fn two_run_preagg(
                                 ))
                             }?;
                             {
-                                run_preagg_arm(RunPreaggArmArgs {
+                                run_preagg_arm(
                                     st_ptr,
                                     estate,
-                                    sub: subs[a as usize],
-                                    css: csss[a as usize],
-                                    ist: (ists[a as usize]).cast(),
-                                    outer_spec: st.spec,
-                                    plan: plan_at(a).cast(),
+                                    subs[a as usize],
+                                    csss[a as usize],
+                                    (ists[a as usize]).cast(),
+                                    st.spec,
+                                    plan_at(a).cast(),
                                     hash,
-                                    fold: f,
-                                    allow_bail: dec.allow_bail,
-                                    eb: eb_in,
-                                })
+                                    f,
+                                    dec.allow_bail,
+                                    eb_in,
+                                )
                             }
                         };
                     if dec.mode == 1 {
@@ -673,33 +640,33 @@ pub unsafe fn two_run_preagg(
                             st.group = active_grp;
                         }
                         let used_scope = {
-                            super::ops_exec::scope_level(super::ops_exec::ScopeLevelArgs {
-                                state: st_ptr,
+                            super::ops_exec::scope_level(
+                                st_ptr,
                                 estate,
-                                inner_state: (ists[a as usize]).cast(),
-                                custom_scan: (csss[a as usize]).cast(),
-                                outer_spec: outer_spec.cast(),
-                                active_group: active_grp.cast(),
-                                plan_ptr: plan_at(a) as usize as u64,
-                                hash_ptr: hash as usize as u64,
-                                arm_ptr: list_nth_ptr(st.arms, a) as usize as u64,
-                            })
+                                (ists[a as usize]).cast(),
+                                (csss[a as usize]).cast(),
+                                outer_spec.cast(),
+                                active_grp.cast(),
+                                plan_at(a) as usize as u64,
+                                hash as usize as u64,
+                                list_nth_ptr(st.arms, a) as usize as u64,
+                            )
                             .map_err(|e| crate::guard::write_error(eb, &e))
                         }?;
                         run_preagg = used_scope || {
-                            run_preagg_arm(RunPreaggArmArgs {
+                            run_preagg_arm(
                                 st_ptr,
                                 estate,
-                                sub: subs[a as usize],
-                                css: csss[a as usize],
-                                ist: (ists[a as usize]).cast(),
+                                subs[a as usize],
+                                csss[a as usize],
+                                (ists[a as usize]).cast(),
                                 outer_spec,
-                                plan: plan_at(a).cast(),
+                                plan_at(a).cast(),
                                 hash,
-                                fold: afold,
-                                allow_bail: dec.allow_bail,
+                                afold,
+                                dec.allow_bail,
                                 eb,
-                            })
+                            )
                         }?;
                         if !run_preagg {
                             if !multi {
@@ -714,7 +681,10 @@ pub unsafe fn two_run_preagg(
                         if run_preagg && multi {
                             let folded_group = {
                                 super::abi::output(|out| {
-                                    super::fold::sift_rs_two_fold_finish(afold, out, &mut *eb)
+                                    crate::common::status(
+                                        super::fold::sift_rs_two_fold_finish(afold, out),
+                                        &mut *eb,
+                                    )
                                 })
                             }?;
                             st.cells += sift_two_fold_cells(afold);

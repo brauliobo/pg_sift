@@ -146,29 +146,16 @@ pub fn pack_nonnull_flags(n: u32, active: &[u64], isnull: &[bool], out: &mut [u6
     });
 }
 
-#[derive(Debug)]
-pub struct PackFsumActiveArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub n: u32,
-    pub active: &'a0 [u64],
-    pub isnull: &'a1 [bool],
-    pub fvals: &'a2 [f64],
-    pub w0: &'a3 mut [u64],
-    pub w1: &'a4 mut [u64],
-    pub w2: &'a5 mut [u64],
-    pub w3: &'a6 mut [u64],
-}
 /// Packs active row `f64` values into 4-word `fsum_of_double` columns (`grp_fill` float sums).
 pub fn pack_fsum_active(
-    PackFsumActiveArgs {
-        n,
-        active,
-        isnull,
-        fvals,
-        w0,
-        w1,
-        w2,
-        w3,
-    }: PackFsumActiveArgs<'_, '_, '_, '_, '_, '_, '_>,
+    n: u32,
+    active: &[u64],
+    isnull: &[bool],
+    fvals: &[f64],
+    w0: &mut [u64],
+    w1: &mut [u64],
+    w2: &mut [u64],
+    w3: &mut [u64],
 ) {
     for_each_active_row(n, active, |r, i| {
         if isnull[r] {

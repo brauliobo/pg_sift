@@ -1,6 +1,5 @@
 use super::par::{
-    TwoFoldGran, TwoPreaggCellAccsArgs, two_agg_desc_at, two_preagg_cell_accs_with_descs,
-    two_preagg_scale_accs,
+    TwoFoldGran, two_agg_desc_at, two_preagg_cell_accs_with_descs, two_preagg_scale_accs,
 };
 use crate::common::{err_failed, sift_host_pg_mcxt_reset};
 use crate::preagg::dist::sift_agg_preagg_dist_dvals_grow;
@@ -38,8 +37,7 @@ use sift_f2_agg::two_preagg::fold_engine::{
 use sift_f2_agg::two_preagg::par_reduce::fill_dense_sel_mask;
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::{
-    SiftRsCellsDistUpdateArgs, SiftRsCellsUpdateArgs, sift_rs_cells_dist_update,
-    sift_rs_cells_update,
+    sift_rs_cells_dist_update, sift_rs_cells_update,
 };
 use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
     CTwoHash, sift_rs_two_hash_next, sift_two_hash_slot_at,
@@ -267,18 +265,18 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             let mut bs = FromZeros::new_zeroed();
             self.prep_batch_sel(n, &mut bs);
             if bs.n_active > 0 {
-                let _ = sift_rs_cells_update(SiftRsCellsUpdateArgs {
-                    g: self.ctx.outer_group.cast(),
-                    bs_in: &bs,
-                    all_n: 0,
-                    use_all_rows: false,
-                    keyvec: self.ctx.keyvec.as_ptr(),
-                    argvec: ptr::null(),
-                    acc: self.ctx.acc,
-                    eval_fclause_mask: 0,
-                    agg_mode: ptr::null(),
-                    err: self.err,
-                });
+                let _ = sift_rs_cells_update(
+                    self.ctx.outer_group.cast(),
+                    &bs,
+                    0,
+                    false,
+                    self.ctx.keyvec.as_ptr(),
+                    ptr::null(),
+                    self.ctx.acc,
+                    0,
+                    ptr::null(),
+                    self.err,
+                );
             }
         }
     }
@@ -292,19 +290,19 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 *self.ctx.argvec.add(a as usize) = dvp;
             }
             if bs.n_active > 0 {
-                let _ = sift_rs_cells_dist_update(SiftRsCellsDistUpdateArgs {
-                    g: self.ctx.outer_group.cast(),
-                    aggs_ptr: aggs.as_ptr(),
-                    naggs: aggs.len() as i32,
-                    bs_in: &bs,
-                    all_n: 0,
-                    use_all_rows: false,
-                    keyvec: self.ctx.keyvec.as_ptr(),
-                    argvec_in: self.ctx.argvec,
-                    single_dist_arg: ptr::null_mut(),
-                    eval_fclause_mask: 0,
-                    err: self.err,
-                });
+                let _ = sift_rs_cells_dist_update(
+                    self.ctx.outer_group.cast(),
+                    aggs.as_ptr(),
+                    aggs.len() as i32,
+                    &bs,
+                    0,
+                    false,
+                    self.ctx.keyvec.as_ptr(),
+                    self.ctx.argvec,
+                    ptr::null_mut(),
+                    0,
+                    self.err,
+                );
             }
             for &a in aggs {
                 *self.ctx.argvec.add(a as usize) = ptr::null_mut();
@@ -445,21 +443,23 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 } else {
                     *f.null_sub_zero_mask.add(c as usize)
                 };
-                let overrides =
-                    sift_pg_base::guard::opt_slice(f.null_sub_overrides, f.null_sub_noverrides as usize);
-                two_preagg_cell_accs_with_descs(TwoPreaggCellAccsArgs {
-                    ctx: self.ctx,
-                    pb: &self.ctx.pb,
-                    comp: &self.ctx.comp_ix,
-                    cd: self.cd,
-                    grp: grp_p,
-                    cell: c,
-                    zero_mask: zm,
-                    null_sub_overrides: overrides,
-                    exact_float: self.exact_float,
-                    descs: &self.agg_descs[..self.naggs],
-                    out: dst,
-                })
+                let overrides = sift_pg_base::guard::opt_slice(
+                    f.null_sub_overrides,
+                    f.null_sub_noverrides as usize,
+                );
+                two_preagg_cell_accs_with_descs(
+                    self.ctx,
+                    &self.ctx.pb,
+                    &self.ctx.comp_ix,
+                    self.cd,
+                    grp_p,
+                    c,
+                    zm,
+                    overrides,
+                    self.exact_float,
+                    &self.agg_descs[..self.naggs],
+                    dst,
+                )
             } else if *f.acc_ok.add(c as usize) {
                 ptr::copy_nonoverlapping(f.acc.add((c as usize) * naggs), dst, naggs);
                 true

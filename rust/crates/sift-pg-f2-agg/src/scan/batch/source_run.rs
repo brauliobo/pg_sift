@@ -5,7 +5,7 @@ use crate::scan::fill::pg_scan::{
     pg_list_len, pg_list_nth, sift_host_pg_mcxt_reset, sift_pg_src_store_op,
 };
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
-use crate::source::datum_sink::{SiftR3RsF2TableDatumArgs, sift_r3_rs_f2_table_datum};
+use crate::source::datum_sink::sift_r3_rs_f2_table_datum;
 use crate::source::pred::CColView;
 use crate::stats::colstat::sift_agg_vet_f2_row;
 use core::ffi::{c_char, c_int, c_void};
@@ -65,11 +65,9 @@ unsafe fn cursor_advance(c: *mut Cursor, err: &mut SiftErrBuf) -> bool {
                 ptr::addr_of_mut!((*c).b).cast(),
                 0,
                 0,
-                crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                    sink: ptr::null(),
-                    sink_arg: ptr::null_mut(),
-                    err,
-                },
+                ptr::null(),
+                ptr::null_mut(),
+                err,
             )
             .is_null();
             if err_failed(err) || !more {
@@ -194,11 +192,9 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
                 ptr::null_mut(),
                 0,
                 0,
-                crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                    sink: ptr::null(),
-                    sink_arg: ptr::null_mut(),
-                    err: &mut *err,
-                },
+                ptr::null(),
+                ptr::null_mut(),
+                &mut *err,
             )
             .cast();
             return_on_error!(err, false);
@@ -267,18 +263,18 @@ unsafe fn put_col(
         if ic.r#type == SVEC_DATUM {
             let (mut d, mut ok) = (0usize, false);
             let defs = (*(*(*s).store).schema).cols.cast::<SiftColDef>();
-            let _ = sift_r3_rs_f2_table_datum(SiftR3RsF2TableDatumArgs {
-                def: defs.add(leaf),
-                typid: ic.typid,
-                typlen: (*s).typlen[i],
-                bare: (*s).bare[i],
+            sift_r3_rs_f2_table_datum(
+                defs.add(leaf),
+                ic.typid,
+                (*s).typlen[i],
+                (*s).bare[i],
                 cv,
-                r: r as i32,
-                cx: (*o).cx,
-                d_out: &mut d,
-                out: &mut ok,
-                err: &mut *err,
-            });
+                r as i32,
+                (*o).cx,
+                &mut d,
+                &mut ok,
+                &mut *err,
+            );
             return_on_error!(err);
             if ok {
                 *(*o).valid[i].add(n >> 6) |= 1u64 << (n & 63);
@@ -297,11 +293,9 @@ unsafe fn put_col(
                     ptr::null_mut(),
                     0,
                     0,
-                    crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                        sink: ptr::null(),
-                        sink_arg: ptr::null_mut(),
-                        err: &mut *err,
-                    },
+                    ptr::null(),
+                    ptr::null_mut(),
+                    &mut *err,
                 );
                 return;
             }
@@ -497,11 +491,9 @@ pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_
                 pref.cast_mut().cast(),
                 g,
                 1,
-                crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                    sink: (par_gran_sink_cb as *const u8).cast(),
-                    sink_arg: s.cast(),
-                    err: &mut *err,
-                },
+                (par_gran_sink_cb as *const u8).cast(),
+                s.cast(),
+                &mut *err,
             );
             return_on_error!(err, 0);
         }

@@ -6,7 +6,7 @@ use crate::common::{err_failed, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_rese
 use crate::proj::merge::CSiftProjStream;
 use crate::proj::sort_exec::ext::*;
 use crate::proj::sort_exec::{
-    CPartStream, InitStreamArgs, SAGG_P_MAX, SIFT_MEM_INIT_BLOCK, SIFT_PART_FLAG_HAS_TIME0,
+    CPartStream, SAGG_P_MAX, SIFT_MEM_INIT_BLOCK, SIFT_PART_FLAG_HAS_TIME0,
     SIFT_PART_FLAG_HAS_TIME1, SPW_COL_DELTA, SiftAggSortScan, init_stream,
     sift_r3_rs_sort_part_next, sift_r3_rs_sort_rest_row, stream_close,
 };
@@ -72,17 +72,17 @@ unsafe fn scan_rest_into_topk(
     err: &mut SiftErrBuf,
 ) -> bool {
     let rest_ok = unsafe {
-        sift_r3_pg_sort_scan_rest(SiftR3PgSortScanRestArgs {
-            h: s.h,
-            plan: s.cv.plan.cast(),
+        sift_r3_pg_sort_scan_rest(
+            s.h,
+            s.cv.plan.cast(),
             skip,
             nskip,
-            leaves: leaves.as_ptr(),
+            leaves.as_ptr(),
             nleaves,
-            cb: sift_r3_rs_sort_rest_row,
-            cb_arg: ptr::from_mut(s).cast::<c_void>(),
+            sift_r3_rs_sort_rest_row,
+            ptr::from_mut(s).cast::<c_void>(),
             err,
-        })
+        )
     };
     !err_failed(err) && rest_ok && !s.rest_over
 }
@@ -228,18 +228,18 @@ unsafe fn drain_parts_topk(
                         skipped: 0,
                         read: 0,
                     };
-                    init_stream(InitStreamArgs {
+                    init_stream(
                         s,
-                        p: &mut ps,
+                        &mut ps,
                         read,
                         dead,
                         guard,
-                        preds: pr,
-                        row: row_buf,
-                        stale: srv.why == SPW_COL_DELTA,
+                        pr,
+                        row_buf,
+                        srv.why == SPW_COL_DELTA,
                         first_kind,
                         err,
-                    });
+                    );
                     if err_failed(err) {
                         stream_close(&mut ps, err);
                         sift_r3_pg_mcxt_switch(scan_cx);
@@ -317,18 +317,18 @@ unsafe fn open_part_streams(
                     return false;
                 }
                 let p_ptr = s.streams.add(idx);
-                init_stream(InitStreamArgs {
+                init_stream(
                     s,
-                    p: &mut *p_ptr,
+                    &mut *p_ptr,
                     read,
                     dead,
                     guard,
-                    preds: pr,
+                    pr,
                     row,
-                    stale: srv.why == SPW_COL_DELTA,
+                    srv.why == SPW_COL_DELTA,
                     first_kind,
                     err,
-                });
+                );
                 return_on_error!(err, false);
                 s.nstreams += 1;
                 sift_proj_merge_add(

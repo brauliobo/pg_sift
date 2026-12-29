@@ -7,9 +7,8 @@ use super::abi::{
     cell_day, offer_leaf, vec_cell_size, vstr_bytes, vstr_make, zone_has_int_range,
 };
 use super::pg::{
-    SiftF2pgTwoEvalExprArgs, SiftF2pgTwoSlotOpArgs, sift_agg_vec_type_of, sift_f2pg_two_eval_expr,
-    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_rstat_inc, sift_f2pg_two_slot_op,
-    sift_f2pg_two_tupdesc_atttypid,
+    sift_agg_vec_type_of, sift_f2pg_two_eval_expr, sift_f2pg_two_mcxt_alloc,
+    sift_f2pg_two_rstat_inc, sift_f2pg_two_slot_op, sift_f2pg_two_tupdesc_atttypid,
 };
 use super::spine::*;
 use crate::common::{err_failed, err_status, sift_host_pg_mcxt_reset};
@@ -55,27 +54,15 @@ pub(crate) unsafe fn sift_two_put_int(v: *mut CSiftVec, n: u32, x: i64) {
         *vr.valid.add(nu >> 6) |= 1u64 << (n & 63);
     }
 }
-pub(crate) struct TwoPreaggPutAttrValArgs<'a0, 'a1, 'a2> {
-    pub(crate) o: &'a0 CSiftF2GranOffer,
-    pub(crate) pb: &'a1 CTwoPartBind,
-    pub(crate) grp: &'a2 CSiftPreaggGroupHdr,
-    pub(crate) dim: c_int,
-    pub(crate) zleaf: c_int,
-    pub(crate) zones: *const CSiftZone,
-    pub(crate) v: *mut CSiftVec,
-    pub(crate) n: u32,
-}
 pub(crate) unsafe fn two_preagg_put_attr_val(
-    TwoPreaggPutAttrValArgs {
-        o,
-        pb,
-        grp,
-        dim,
-        zleaf,
-        zones,
-        v,
-        n,
-    }: TwoPreaggPutAttrValArgs<'_, '_, '_>,
+    o: &CSiftF2GranOffer,
+    pb: &CTwoPartBind,
+    grp: &CSiftPreaggGroupHdr,
+    dim: c_int,
+    zleaf: c_int,
+    zones: *const CSiftZone,
+    v: *mut CSiftVec,
+    n: u32,
 ) {
     unsafe {
         if dim >= 0 {
@@ -226,31 +213,17 @@ pub(crate) unsafe fn two_preagg_verify_jexpr_gran(
         true
     }
 }
-struct EvalTwoJexprArgs<'a0, 'a1, 'a2, 'a3> {
-    ctx: &'a0 mut CTwoPreaggCtx,
-    o: &'a1 CSiftF2GranOffer,
-    grp: &'a2 CSiftPreaggGroupHdr,
+unsafe fn eval_two_jexpr(
+    ctx: &mut CTwoPreaggCtx,
+    o: &CSiftF2GranOffer,
+    grp: &CSiftPreaggGroupHdr,
     jidx: usize,
     cx: *mut HostMemCtx,
     put_vec: *mut CSiftVec,
     put_n: u32,
     put_typid: u32,
-    isnull: &'a3 mut bool,
+    isnull: &mut bool,
     err: *mut SiftErrBuf,
-}
-unsafe fn eval_two_jexpr(
-    EvalTwoJexprArgs {
-        ctx,
-        o,
-        grp,
-        jidx,
-        cx,
-        put_vec,
-        put_n,
-        put_typid,
-        isnull,
-        err,
-    }: EvalTwoJexprArgs<'_, '_, '_, '_>,
 ) -> u64 {
     let nin = (ctx.sp.jexpr[jidx].nin.max(0) as usize).min(TWO_MAX_COLS);
     let pg = ctx.sp.jexpr[jidx].pg;
@@ -278,36 +251,36 @@ unsafe fn eval_two_jexpr(
             let idx = ctx.sp.jexpr[jidx].in_idx[c];
             if dim < 0 {
                 let a = idx as usize;
-                two_preagg_put_attr_val(TwoPreaggPutAttrValArgs {
+                two_preagg_put_attr_val(
                     o,
-                    pb: &ctx.pb,
+                    &ctx.pb,
                     grp,
-                    dim: ctx.pb.jattr_dim[a],
-                    zleaf: ctx.pb.jattr_zleaf[a],
-                    zones: ctx.pb.jattr_zones[a],
-                    v: vp,
-                    n: 0,
-                });
+                    ctx.pb.jattr_dim[a],
+                    ctx.pb.jattr_zleaf[a],
+                    ctx.pb.jattr_zones[a],
+                    vp,
+                    0,
+                );
             } else {
                 let du = dim as usize;
                 sift_two_put_payload((*(*ctx.u).pipe).dim[du], ctx.lookup_row[du], idx, vp, 0);
             }
             in_p[c].write(vp);
         }
-        sift_f2pg_two_eval_expr(SiftF2pgTwoEvalExprArgs {
+        sift_f2pg_two_eval_expr(
             ctx,
-            mode: 2,
-            i: 0,
-            arg: ptr::null_mut(),
-            pg: pg.cast(),
-            in_p: in_p.as_ptr().cast::<*const CSiftVec>(),
-            isnull_out: isnull,
+            2,
+            0,
+            ptr::null_mut(),
+            pg.cast(),
+            in_p.as_ptr().cast::<*const CSiftVec>(),
+            isnull,
             cx,
             put_vec,
             put_n,
             put_typid,
             err,
-        })
+        )
     }
 }
 pub(crate) unsafe fn two_preagg_put_month_key(
@@ -370,20 +343,20 @@ pub unsafe extern "C" fn sift_rs_two_preagg_const_keys(
                         key.valid = &raw mut valid;
                         let mut isnull = false;
                         let typid = (*(*cr.outer_spec).key.add(i)).typid;
-                        sift_f2pg_two_eval_expr(SiftF2pgTwoEvalExprArgs {
-                            ctx: cr,
-                            mode: 1,
-                            i: 0,
-                            arg: (c as *mut u8).cast(),
-                            pg: ptr::null_mut(),
-                            in_p: ptr::null(),
-                            isnull_out: &mut isnull,
-                            cx: ptr::null_mut(),
-                            put_vec: &raw mut key,
-                            put_n: 0,
-                            put_typid: typid,
+                        sift_f2pg_two_eval_expr(
+                            cr,
+                            1,
+                            0,
+                            (c as *mut u8).cast(),
+                            ptr::null_mut(),
+                            ptr::null(),
+                            &mut isnull,
+                            ptr::null_mut(),
+                            &raw mut key,
+                            0,
+                            typid,
                             err,
-                        });
+                        );
                         return_on_error!(err, Ok(()));
                         if !isnull {
                             cr.sp.const_valid |= 1u32 << (i as u32);
@@ -420,20 +393,20 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                         let mut isnull = false;
                         let typid = (*(*ctx.outer_spec).key.add(i)).typid;
                         let bcx = ctx.sp.batch_cx;
-                        sift_f2pg_two_eval_expr(SiftF2pgTwoEvalExprArgs {
+                        sift_f2pg_two_eval_expr(
                             ctx,
-                            mode: 0,
-                            i: i as c_int,
-                            arg: sp_slot,
-                            pg: ptr::null_mut(),
-                            in_p: ptr::null(),
-                            isnull_out: &mut isnull,
-                            cx: bcx,
-                            put_vec: v,
-                            put_n: n,
-                            put_typid: typid,
+                            0,
+                            i as c_int,
+                            sp_slot,
+                            ptr::null_mut(),
+                            ptr::null(),
+                            &mut isnull,
+                            bcx,
+                            v,
+                            n,
+                            typid,
                             err,
-                        });
+                        );
                         return_on_error!(err);
                     }
                 }
@@ -452,16 +425,16 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                     two_preagg_put_month_key(ctx, grp, v, n);
                 }
                 TWO_KEY_ATTR => {
-                    two_preagg_put_attr_val(TwoPreaggPutAttrValArgs {
+                    two_preagg_put_attr_val(
                         o,
-                        pb: &ctx.pb,
+                        &ctx.pb,
                         grp,
-                        dim: ctx.pb.attr_dim[i],
-                        zleaf: ctx.pb.attr_zleaf[i],
-                        zones: ctx.pb.attr_zones[i],
+                        ctx.pb.attr_dim[i],
+                        ctx.pb.attr_zleaf[i],
+                        ctx.pb.attr_zones[i],
                         v,
                         n,
-                    });
+                    );
                 }
                 TWO_KEY_DIM => {
                     let du = kp.dim as usize;
@@ -478,18 +451,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                     let jidx = ctx.sp.key_jexpr[i] as usize;
                     let bcx = ctx.sp.batch_cx;
                     let typid = (*(*ctx.outer_spec).key.add(i)).typid;
-                    let _ = eval_two_jexpr(EvalTwoJexprArgs {
-                        ctx,
-                        o,
-                        grp,
-                        jidx,
-                        cx: bcx,
-                        put_vec: v,
-                        put_n: n,
-                        put_typid: typid,
-                        isnull: &mut isnull,
-                        err,
-                    });
+                    let _ = eval_two_jexpr(ctx, o, grp, jidx, bcx, v, n, typid, &mut isnull, err);
                     return_on_error!(err);
                 }
                 TWO_KEY_ELEM => {
@@ -565,16 +527,16 @@ fn extract_spine_key(
                 true
             }
             TWO_KEY_ATTR => {
-                two_preagg_put_attr_val(TwoPreaggPutAttrValArgs {
+                two_preagg_put_attr_val(
                     o,
-                    pb: &ctx.pb,
+                    &ctx.pb,
                     grp,
-                    dim: ctx.pb.spine_attr_dim[s],
-                    zleaf: ctx.pb.spine_attr_zleaf[s],
-                    zones: ctx.pb.spine_attr_zones[s],
-                    v: &raw mut tmp,
-                    n: 0,
-                });
+                    ctx.pb.spine_attr_dim[s],
+                    ctx.pb.spine_attr_zleaf[s],
+                    ctx.pb.spine_attr_zones[s],
+                    &raw mut tmp,
+                    0,
+                );
                 true
             }
             TWO_KEY_DIM => {
@@ -622,17 +584,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
 ) {
     unsafe {
         let mut old = ptr::null_mut();
-        sift_f2pg_two_slot_op(SiftF2pgTwoSlotOpArgs {
-            ctx,
-            op: 0,
-            att: 0,
-            val: 0,
-            isnull: false,
-            ptr_in: ptr::null(),
-            len: 0,
-            cx_io: &mut old,
-            err,
-        });
+        sift_f2pg_two_slot_op(ctx, 0, 0, 0, false, ptr::null(), 0, &mut old, err);
         return_on_error!(err);
         let n_sk = (*ctx.ext).n_spine_keys.max(0) as usize;
         for s in 0..n_sk {
@@ -643,47 +595,27 @@ pub(crate) unsafe fn two_preagg_probe_spine(
             }
             if kp.kind == TWO_KEY_CONST {
                 let c = (*ctx.ext).consts[kp.idx as usize];
-                sift_f2pg_two_slot_op(SiftF2pgTwoSlotOpArgs {
-                    ctx,
-                    op: 1,
-                    att,
-                    val: 0,
-                    isnull: false,
-                    ptr_in: c,
-                    len: 0,
-                    cx_io: &mut old,
-                    err,
-                });
+                sift_f2pg_two_slot_op(ctx, 1, att, 0, false, c, 0, &mut old, err);
                 return_on_error!(err);
                 continue;
             }
             if kp.kind == TWO_KEY_JEXPR || kp.kind == TWO_KEY_DERIVE {
                 let mut isnull = false;
                 let jidx = ctx.sp.spine_jexpr[s] as usize;
-                let d = eval_two_jexpr(EvalTwoJexprArgs {
+                let d = eval_two_jexpr(
                     ctx,
                     o,
                     grp,
                     jidx,
-                    cx: ptr::null_mut(),
-                    put_vec: ptr::null_mut(),
-                    put_n: 0,
-                    put_typid: 0,
-                    isnull: &mut isnull,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    0,
+                    0,
+                    &mut isnull,
                     err,
-                });
+                );
                 return_on_error!(err);
-                sift_f2pg_two_slot_op(SiftF2pgTwoSlotOpArgs {
-                    ctx,
-                    op: 2,
-                    att,
-                    val: d,
-                    isnull,
-                    ptr_in: ptr::null(),
-                    len: 0,
-                    cx_io: &mut old,
-                    err,
-                });
+                sift_f2pg_two_slot_op(ctx, 2, att, d, isnull, ptr::null(), 0, &mut old, err);
                 continue;
             }
             let typid = sift_f2pg_two_tupdesc_atttypid((*ctx.ext).arm_desc.cast(), att);
@@ -699,30 +631,10 @@ pub(crate) unsafe fn two_preagg_probe_spine(
             let (mut val, mut ok) = (CTwoKeyValue::default(), 0u64);
             if extract_spine_key(ctx, o, grp, s, vt, &mut val, &mut ok) {
                 if ok == 0 {
-                    sift_f2pg_two_slot_op(SiftF2pgTwoSlotOpArgs {
-                        ctx,
-                        op: 2,
-                        att,
-                        val: 0,
-                        isnull: true,
-                        ptr_in: ptr::null(),
-                        len: 0,
-                        cx_io: &mut old,
-                        err,
-                    });
+                    sift_f2pg_two_slot_op(ctx, 2, att, 0, true, ptr::null(), 0, &mut old, err);
                 } else if vt == TWO_SVEC_STRVIEW {
                     let (bp, blen) = vstr_bytes(&val);
-                    sift_f2pg_two_slot_op(SiftF2pgTwoSlotOpArgs {
-                        ctx,
-                        op: 3,
-                        att,
-                        val: 0,
-                        isnull: false,
-                        ptr_in: bp.cast(),
-                        len: blen,
-                        cx_io: &mut old,
-                        err,
-                    });
+                    sift_f2pg_two_slot_op(ctx, 3, att, 0, false, bp.cast(), blen, &mut old, err);
                 } else {
                     let datum = match vt {
                         TWO_SVEC_I32 => {
@@ -743,32 +655,12 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                         }
                         _ => val.words[0],
                     };
-                    sift_f2pg_two_slot_op(SiftF2pgTwoSlotOpArgs {
-                        ctx,
-                        op: 2,
-                        att,
-                        val: datum,
-                        isnull: false,
-                        ptr_in: ptr::null(),
-                        len: 0,
-                        cx_io: &mut old,
-                        err,
-                    });
+                    sift_f2pg_two_slot_op(ctx, 2, att, datum, false, ptr::null(), 0, &mut old, err);
                 }
                 return_on_error!(err);
             }
         }
-        sift_f2pg_two_slot_op(SiftF2pgTwoSlotOpArgs {
-            ctx,
-            op: 4,
-            att: 0,
-            val: 0,
-            isnull: false,
-            ptr_in: ptr::null(),
-            len: 0,
-            cx_io: &mut old,
-            err,
-        });
+        sift_f2pg_two_slot_op(ctx, 4, 0, 0, false, ptr::null(), 0, &mut old, err);
         if !err_failed(err) {
             let _ = sift_rs_two_hash_probe(
                 ctx.sp.hash.cast::<CTwoHash>(),
@@ -776,17 +668,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                 err,
             );
         }
-        sift_f2pg_two_slot_op(SiftF2pgTwoSlotOpArgs {
-            ctx,
-            op: 5,
-            att: 0,
-            val: 0,
-            isnull: false,
-            ptr_in: ptr::null(),
-            len: 0,
-            cx_io: &mut old,
-            err,
-        });
+        sift_f2pg_two_slot_op(ctx, 5, 0, 0, false, ptr::null(), 0, &mut old, err);
     }
 }
 pub(crate) unsafe fn two_preagg_probe_spine_cached(

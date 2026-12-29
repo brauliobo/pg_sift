@@ -121,16 +121,7 @@ pub unsafe fn gid_try_fast_f64_sum(
             core::slice::from_raw_parts_mut(fsum_buf.as_mut_ptr().cast::<f64>(), ng),
             core::slice::from_raw_parts_mut(pzero_buf.as_mut_ptr().cast::<u8>(), ng),
         );
-        let ok = gid_sum_f64_try(GidSumF64TryArgs {
-            v: v_data,
-            gid_by_row,
-            sel: sel_use,
-            nv,
-            ng,
-            fsum,
-            pzero,
-            bin_out: &mut bin,
-        });
+        let ok = gid_sum_f64_try(v_data, gid_by_row, sel_use, nv, ng, fsum, pzero, &mut bin);
         if ok {
             for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                 if c_bg > 0 {
@@ -141,32 +132,17 @@ pub unsafe fn gid_try_fast_f64_sum(
         ok
     }
 }
-#[derive(Debug)]
-pub struct GidComputeMinmaxArgs {
-    pub is_f64: bool,
-    pub ng: usize,
-    pub fmn: *mut f64,
-    pub fmx: *mut f64,
-    pub imn: *mut i64,
-    pub imx: *mut i64,
-    pub gid_by_row: *const u32,
-    pub v_data: *const c_void,
-    pub sel_use: *const u16,
-    pub nv: u16,
-}
 pub unsafe fn gid_compute_minmax(
-    GidComputeMinmaxArgs {
-        is_f64,
-        ng,
-        fmn,
-        fmx,
-        imn,
-        imx,
-        gid_by_row,
-        v_data,
-        sel_use,
-        nv,
-    }: GidComputeMinmaxArgs,
+    is_f64: bool,
+    ng: usize,
+    fmn: *mut f64,
+    fmx: *mut f64,
+    imn: *mut i64,
+    imx: *mut i64,
+    gid_by_row: *const u32,
+    v_data: *const c_void,
+    sel_use: *const u16,
+    nv: u16,
 ) {
     unsafe {
         if is_f64 {
@@ -331,29 +307,16 @@ pub unsafe fn gid_compact_sel(
         nv as u16
     }
 }
-#[derive(Debug)]
-pub struct GidSumF64TryArgs<'a0, 'a1, 'a2> {
-    pub v: *const f64,
-    pub gid_by_row: *const u32,
-    pub sel: *const u16,
-    pub nv: u16,
-    pub ng: usize,
-    pub fsum: &'a0 mut [f64],
-    pub pzero: &'a1 mut [u8],
-    pub bin_out: &'a2 mut i32,
-}
 #[inline]
 pub unsafe fn gid_sum_f64_try(
-    GidSumF64TryArgs {
-        v,
-        gid_by_row,
-        sel,
-        nv,
-        ng,
-        fsum,
-        pzero,
-        bin_out,
-    }: GidSumF64TryArgs<'_, '_, '_>,
+    v: *const f64,
+    gid_by_row: *const u32,
+    sel: *const u16,
+    nv: u16,
+    ng: usize,
+    fsum: &mut [f64],
+    pzero: &mut [u8],
+    bin_out: &mut i32,
 ) -> bool {
     let mut bin = -1i32;
     pzero[..ng].fill(0);
@@ -665,18 +628,18 @@ pub unsafe fn sift_rs_group_gid_fold_slice(
                     let v = &*v_ptr;
                     let is_f64 = v.r#type == SVEC_F64;
                     if mm_fclause != fc || mm_vec != v_ptr {
-                        gid_compute_minmax(GidComputeMinmaxArgs {
+                        gid_compute_minmax(
                             is_f64,
                             ng,
-                            fmn: fmn.as_mut_ptr(),
-                            fmx: fmx.as_mut_ptr(),
-                            imn: imn.as_mut_ptr(),
-                            imx: imx.as_mut_ptr(),
-                            gid_by_row: gid_by_row.as_ptr(),
-                            v_data: v.data.cast(),
+                            fmn.as_mut_ptr(),
+                            fmx.as_mut_ptr(),
+                            imn.as_mut_ptr(),
+                            imx.as_mut_ptr(),
+                            gid_by_row.as_ptr(),
+                            v.data.cast(),
                             sel_use,
                             nv,
-                        });
+                        );
                         mm_fclause = fc;
                         mm_vec = v_ptr;
                     }

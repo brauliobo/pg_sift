@@ -5,15 +5,12 @@ use super::abi::{
     pag_measure, stored_slot, zone_has_int_range,
 };
 use super::comp::*;
-use super::pg::{
-    SiftF2pgTwoGranReadArgs, sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc,
-    sift_f2pg_two_set_covers_i64,
-};
+use super::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_set_covers_i64};
 use crate::common::err_failed;
-use crate::map::cohort_kmap::{TwoPreaggPairVerifyNullSubArgs, two_preagg_pair_verify_null_sub};
+use crate::map::cohort_kmap::two_preagg_pair_verify_null_sub;
 use crate::preagg::cells::CSiftPreaggMeasure;
 use crate::preagg::dist::{sift_agg_preagg_cal_value, sift_agg_preagg_read_zones};
-use crate::preagg::elem::{SiftAggPreaggCellRangeMatchesArgs, sift_agg_preagg_cell_range_matches};
+use crate::preagg::elem::sift_agg_preagg_cell_range_matches;
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, sift_agg_preagg_cal_start_date,
 };
@@ -25,8 +22,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::two_preagg::comp_exec::{
-    TwoNeedNnElemsArgs, comp_index_build, comp_index_probe, comp_index_table_size,
-    enum_hash_slot_count, lookup_advance_cartesian, lookup_row_mult, two_need_nn_elems,
+    comp_index_build, comp_index_probe, comp_index_table_size, enum_hash_slot_count,
+    lookup_advance_cartesian, lookup_row_mult, two_need_nn_elems,
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
@@ -182,17 +179,17 @@ unsafe fn cell_shift_safe(
             if rm_dim >= 0 && (((*grp).dim_null_mask >> (rm_dim as u32)) & 1) != 0 {
                 return true;
             }
-            if !sift_agg_preagg_cell_range_matches(SiftAggPreaggCellRangeMatchesArgs {
-                dim: rdim,
+            if !sift_agg_preagg_cell_range_matches(
+                rdim,
                 cd,
                 grp,
-                range_dim: rm_dim,
-                distinct_pay: true,
-                rpay: ctx.rpay.as_ptr(),
-                nkeys: (*ctx.outer_spec).nkeys,
-                match_rows: ctx.match_rows,
-                nmatch: &mut nm,
-            }) {
+                rm_dim,
+                true,
+                ctx.rpay.as_ptr(),
+                (*ctx.outer_spec).nkeys,
+                ctx.match_rows,
+                &mut nm,
+            ) {
                 return false;
             }
         }
@@ -208,31 +205,17 @@ unsafe fn cell_shift_safe(
         true
     }
 }
-pub(crate) struct TwoPreaggVerifyExtGranArgs<'a0, 'a1> {
-    pub(crate) ctx: &'a0 mut CTwoPreaggCtx,
-    pub(crate) o: *const CSiftF2GranOffer,
-    pub(crate) cd: *const CSiftPreaggCubeDesc,
-    pub(crate) gran: &'a1 CPreaggGran,
-    pub(crate) nmatch: u32,
-    pub(crate) sel: *const u32,
-    pub(crate) nsel: u32,
-    pub(crate) subtract: bool,
-    pub(crate) star: *const CSiftPreaggReadSpec,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn two_preagg_verify_ext_gran(
-    TwoPreaggVerifyExtGranArgs {
-        ctx,
-        o,
-        cd,
-        gran,
-        nmatch,
-        sel,
-        nsel,
-        subtract,
-        star,
-        err,
-    }: TwoPreaggVerifyExtGranArgs<'_, '_>,
+    ctx: &mut CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    gran: &CPreaggGran,
+    nmatch: u32,
+    sel: *const u32,
+    nsel: u32,
+    subtract: bool,
+    star: *const CSiftPreaggReadSpec,
+    err: *mut SiftErrBuf,
 ) -> bool {
     ctx.shared_comp = ptr::null_mut();
     ctx.null_sub_zero_mask = ptr::null_mut();
@@ -324,17 +307,17 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
                 asrc[j] = (*ctx.plan).agg[j].src as u8;
                 abin[j] = (*ctx.plan).agg[j].has_bin;
             }
-            need_nn_elems = two_need_nn_elems(TwoNeedNnElemsArgs {
-                agg_src: &asrc[..na],
-                agg_has_bin: &abin[..na],
-                agg_fclause: &ext.agg_fclause[..na],
-                pb_meas: &ctx.pb.meas[..na],
-                pb_dist_mode: &ctx.pb.dist_mode[..na],
-                nn_meas: ctx.pb.nn_meas,
-                bin_meas: cdr.bin_meas,
-                enum_used: ctx.pb.enum_used,
-                has_nn_enum: has_nn_enum(&ctx.pb, cdr),
-            });
+            need_nn_elems = two_need_nn_elems(
+                &asrc[..na],
+                &abin[..na],
+                &ext.agg_fclause[..na],
+                &ctx.pb.meas[..na],
+                &ctx.pb.dist_mode[..na],
+                ctx.pb.nn_meas,
+                cdr.bin_meas,
+                ctx.pb.enum_used,
+                has_nn_enum(&ctx.pb, cdr),
+            );
         }
         let mut has_null_sub = false;
         if sub_dim >= 0 || need_nn_elems || check_shift {
@@ -362,16 +345,14 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
                     } else if ((grpr.dim_null_mask >> (ctx.pb.eb.month_key_dim as u32)) & 1) != 0 {
                         continue;
                     } else if !sift_agg_preagg_cal_value(
-                        crate::preagg::dist::bind::CalValueInnerArgs {
-                            cd,
-                            grp,
-                            dim: ctx.pb.eb.month_key_dim,
-                            stride: sift_agg_month_unit_stride(ext.month_unit),
-                            typid: TWO_PG_DATEOID,
-                            date_source: true,
-                            check_tz: true,
-                            out: &mut val,
-                        },
+                        cd,
+                        grp,
+                        ctx.pb.eb.month_key_dim,
+                        sift_agg_month_unit_stride(ext.month_unit),
+                        TWO_PG_DATEOID,
+                        true,
+                        true,
+                        &mut val,
                     ) {
                         return false;
                     } else {
@@ -384,18 +365,9 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
             }
         }
         if has_null_sub
-            && !two_preagg_pair_verify_null_sub(TwoPreaggPairVerifyNullSubArgs {
-                ctx,
-                o,
-                cd,
-                gran,
-                sel,
-                nsel,
-                sub_dim,
-                subtract,
-                star,
-                err: &mut *err,
-            })
+            && !two_preagg_pair_verify_null_sub(
+                ctx, o, cd, gran, sel, nsel, sub_dim, subtract, star, &mut *err,
+            )
         {
             return false;
         }
@@ -434,16 +406,16 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
                 if comp_gran.is_null() || err_failed(err) {
                     return false;
                 }
-                sift_f2pg_two_gran_read(SiftF2pgTwoGranReadArgs {
-                    r: read_rel,
-                    pp: ctx.pb.pp,
-                    c: ctx.pb.comp_cube,
-                    s: read_slot,
-                    b: true,
-                    sp: ptr::null(),
-                    o: comp_gran,
-                    err: &mut *err,
-                });
+                sift_f2pg_two_gran_read(
+                    read_rel,
+                    ctx.pb.pp,
+                    ctx.pb.comp_cube,
+                    read_slot,
+                    true,
+                    ptr::null(),
+                    comp_gran,
+                    &mut *err,
+                );
                 if err_failed(err) || (*comp_gran).ncells == 0 {
                     return false;
                 }
@@ -732,16 +704,16 @@ pub(crate) unsafe fn two_preagg_verify_month_unit(
                 continue;
             } else {
                 let mut val = 0i64;
-                if !sift_agg_preagg_cal_value(crate::preagg::dist::bind::CalValueInnerArgs {
+                if !sift_agg_preagg_cal_value(
                     cd,
                     grp,
-                    dim: ctx.pb.eb.month_key_dim,
+                    ctx.pb.eb.month_key_dim,
                     stride,
-                    typid: TWO_PG_DATEOID,
-                    date_source: true,
-                    check_tz: true,
-                    out: &mut val,
-                }) {
+                    TWO_PG_DATEOID,
+                    true,
+                    true,
+                    &mut val,
+                ) {
                     return false;
                 }
                 val as i32

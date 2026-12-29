@@ -15,7 +15,7 @@ use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 const SIFT_TIER_EMPTY: u32 = 0;
 const SIFT_TIER_INLINE: u32 = 1;
 use crate::consts::SIFT_TIER_TAG_MASK;
@@ -56,34 +56,18 @@ pub fn sift_r3_dt_tiered_try_inline(acc: &mut CAggAcc, val: u64) -> bool {
     }
     false
 }
-#[derive(Debug)]
-pub struct SiftR3DtTieredAddSlowArgs<'a0> {
-    pub cx: *mut HostMemCtx,
-    pub avail: u64,
-    pub ts_io: *mut *mut c_void,
-    pub gflat_io: *mut *mut c_void,
-    pub acc: *mut CAggAcc,
-    pub gid: u32,
-    pub val: u64,
-    pub ok_out: &'a0 mut bool,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_dt_tiered_add_slow(
-    SiftR3DtTieredAddSlowArgs {
-        cx,
-        avail,
-        ts_io,
-        gflat_io,
-        acc,
-        gid,
-        val,
-        ok_out,
-        err,
-    }: SiftR3DtTieredAddSlowArgs<'_>,
-) -> SiftStatus {
+    cx: *mut HostMemCtx,
+    avail: u64,
+    ts_io: *mut *mut c_void,
+    gflat_io: *mut *mut c_void,
+    acc: *mut CAggAcc,
+    gid: u32,
+    val: u64,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::pg_out(
-            err,
+        super::direct::try_out(
             || {
                 u64::from(crate::pipe::pg_exec::sift_tiered_add_slow(
                     cx.cast(),
@@ -283,9 +267,8 @@ pub unsafe fn sift_r3_dt_tiered_drain_slot(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     slot: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(dt_tiered_drain_slot(g, set, slot), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { dt_tiered_drain_slot(g, set, slot) }
 }
 pub(crate) unsafe fn dt_tiered_drain_slot(
     g: *mut CSiftAggGroup,
@@ -504,9 +487,8 @@ pub unsafe fn sift_r3_dt_row_to_dist(
     argvec: *const *mut CSiftVec,
     r: u16,
     s: *const CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_dist_row_to_dist_pg(g, set, j, argvec, r, s, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_dist_row_to_dist_pg(g, set, j, argvec, r, s) }
 }
 pub(crate) unsafe fn dt_fused_spill_of(
     g: *mut CSiftAggGroup,
@@ -636,9 +618,8 @@ pub unsafe fn sift_r3_dt_fused_emit_mask_to_dist(
     s: *const CSiftAggSlot64,
     val: u64,
     mask: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(dt_fused_emit_mask_to_dist(g, set, f, s, val, mask), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { dt_fused_emit_mask_to_dist(g, set, f, s, val, mask) }
 }
 pub(crate) unsafe fn dt_fused_emit_mask_to_dist(
     g: *mut CSiftAggGroup,

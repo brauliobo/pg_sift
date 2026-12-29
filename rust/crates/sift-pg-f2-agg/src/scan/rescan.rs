@@ -453,11 +453,11 @@ pub(crate) unsafe fn rescan_part_ok_impl(
             return false;
         }
         let uncached = (*f2_part_pin).uncached;
-        let col_map = { (*f2_part_pin).col_map };
+        let col_map = (*f2_part_pin).col_map;
         if uncached || !col_map.is_null() {
             return false;
         }
-        let rp = { (*f2_part_pin).rescan.cast::<SiftRescanPart>() };
+        let rp = (*f2_part_pin).rescan.cast::<SiftRescanPart>();
         if !rp.is_null() {
             let r = &*rp;
             if r.tail_blk != use_tv.tail_blk
@@ -627,33 +627,18 @@ unsafe fn fill_granule(
         gr_ptr
     }
 }
-pub(crate) struct RescanGranuleImplArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) s: *mut sift_abi::HostF2Scan,
-    pub(crate) sc_ptr: *mut SiftRescanScan,
-    pub(crate) schema: *const SiftColSchema,
-    pub(crate) pin: *mut c_void,
-    pub(crate) tv: *const c_void,
-    pub(crate) snap_manifest_ver: u64,
-    pub(crate) g: u32,
-    pub(crate) px: *const sift_abi::HostPendingIndex,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn rescan_granule_impl(
-    RescanGranuleImplArgs {
-        rel,
-        s,
-        sc_ptr,
-        schema,
-        pin,
-        tv,
-        snap_manifest_ver,
-        g,
-        px,
-        snap,
-        err,
-    }: RescanGranuleImplArgs<'_>,
+    rel: *mut HostRel,
+    s: *mut sift_abi::HostF2Scan,
+    sc_ptr: *mut SiftRescanScan,
+    schema: *const SiftColSchema,
+    pin: *mut c_void,
+    tv: *const c_void,
+    snap_manifest_ver: u64,
+    g: u32,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
+    err: &mut SiftErrBuf,
 ) {
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     unsafe {
@@ -662,11 +647,11 @@ pub(crate) unsafe fn rescan_granule_impl(
             return;
         }
         let sc = &mut *sc_ptr;
-        let mut rp_raw = { (*f2_part_pin).rescan.cast::<SiftRescanPart>() };
+        let mut rp_raw = (*f2_part_pin).rescan.cast::<SiftRescanPart>();
         if rp_raw.is_null() {
             let pin_cx = (*f2_part_pin).cx;
             let rcx =
-                { sift_f2agg_mcxt_create(pin_cx, c"sift cache f2 rescan granules".as_ptr(), err) };
+                sift_f2agg_mcxt_create(pin_cx, c"sift cache f2 rescan granules".as_ptr(), err);
             if err_failed(err) || rcx.is_null() {
                 return;
             }

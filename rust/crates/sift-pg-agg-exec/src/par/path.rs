@@ -14,10 +14,7 @@ use crate::host::{
     sift_agg_table_prune, sift_card_mean, sift_par_pool_threads, sift_rs_par_granule_worker_budget,
     sift_rs_par_pick_workers, sift_rs_par_threads_share, sift_store_ops_for_oid,
 };
-use crate::par::exec_bridges::{
-    SiftRsParScanMsArgs, SiftRsParUnnestThreadsOkArgs, sift_rs_par_scan_ms,
-    sift_rs_par_unnest_threads_ok,
-};
+use crate::par::exec_bridges::{sift_rs_par_scan_ms, sift_rs_par_unnest_threads_ok};
 use crate::par::pin_workers::sift_agg_pin_wanted;
 use crate::par::threads_run::sift_agg_par_wanted;
 use crate::pg::externs::{
@@ -131,26 +128,24 @@ pub unsafe fn read_rows(
             pr = c_try(|| sift_agg_clause_prune(root, bri.cast(), 0))?;
         }
         Ok(sift_agg_exec::par::exec::par_read_rows(
-            sift_agg_exec::par::exec::ParReadRowsArgs {
-                is_table: (*sp).is_table,
-                tid_range: (*sp).tid_range,
-                rel_rows,
-                rel_tuples: rel_tups,
-                prune_sel: pr,
-                has_sc: !sc.is_null(),
-                answered: if !sc.is_null() { (*sc).answered } else { 0.0 },
-                budget_rows: if !sc.is_null() {
-                    (*sc).budget_rows
-                } else {
-                    0.0
-                },
-                rows_in_units: if !sc.is_null() {
-                    (*sc).rows_in_units
-                } else {
-                    0.0
-                },
-                fb,
+            (*sp).is_table,
+            (*sp).tid_range,
+            rel_rows,
+            rel_tups,
+            pr,
+            !sc.is_null(),
+            if !sc.is_null() { (*sc).answered } else { 0.0 },
+            if !sc.is_null() {
+                (*sc).budget_rows
+            } else {
+                0.0
             },
+            if !sc.is_null() {
+                (*sc).rows_in_units
+            } else {
+                0.0
+            },
+            fb,
         ))
     }
 }
@@ -252,20 +247,20 @@ pub unsafe fn unnest_rows(sp: *const CSiftAggSpec, fr: f64) -> f64 {
         } else {
             ptr::null()
         };
-        sift_agg_exec::par::exec::par_unnest_rows(sift_agg_exec::par::exec::ParUnnestRowsArgs {
+        sift_agg_exec::par::exec::par_unnest_rows(
             fr,
-            has_unnest: has_un,
+            has_un,
             semi,
             left,
-            has_stats: !cs.is_null(),
-            mean: if !cs.is_null() {
+            !cs.is_null(),
+            if !cs.is_null() {
                 sift_card_mean(cs.cast())
             } else {
                 0.0
             },
-            null_rows: if !cs.is_null() { (*cs).null_rows } else { 0 },
-            total_rows: if !cs.is_null() { (*cs).total_rows } else { 0 },
-        })
+            if !cs.is_null() { (*cs).null_rows } else { 0 },
+            if !cs.is_null() { (*cs).total_rows } else { 0 },
+        )
     }
 }
 pub unsafe fn scan_ms_of(
@@ -360,7 +355,7 @@ pub unsafe fn scan_ms_of(
                 }
             }
         }
-        Ok(sift_rs_par_scan_ms(SiftRsParScanMsArgs {
+        Ok(sift_rs_par_scan_ms(
             tups,
             tq,
             pr,
@@ -369,9 +364,9 @@ pub unsafe fn scan_ms_of(
             rr,
             rscale,
             groups,
-            cold_ns_val: 0.0,
-            serial_out: ptr::null_mut(),
-        }))
+            0.0,
+            ptr::null_mut(),
+        ))
     }
 }
 pub unsafe extern "C" fn pick_workers_cb(arg: *mut c_void, mg: c_int) -> c_int {
@@ -451,28 +446,28 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
                 || (a.kind != sift_abi::agg::SAGG_COUNT_STAR && a.arg.derive > 0);
         }
         let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), 4) as i32;
-        sift_rs_par_unnest_threads_ok(SiftRsParUnnestThreadsOkArgs {
-            has_unnest: x.unnest,
-            is_table: (*sp).is_table,
-            nparts: (*sp).nparts,
-            group_leaf: x.elem.group_leaf,
-            pool_threads: sift_par_pool_threads(),
-            elem_fn: x.elem.r#fn,
-            disallowed_flags: dis,
-            naggs: (*sp).naggs,
-            nkeys: (*sp).nkeys,
-            max_word_aggs: SIFT_PAR_WORD_AGGS as i32,
+        sift_rs_par_unnest_threads_ok(
+            x.unnest,
+            (*sp).is_table,
+            (*sp).nparts,
+            x.elem.group_leaf,
+            sift_par_pool_threads(),
+            x.elem.r#fn,
+            dis,
+            (*sp).naggs,
+            (*sp).nkeys,
+            SIFT_PAR_WORD_AGGS as i32,
             max_keys,
-            ndims: x.ndims,
-            dim_modes: dm.as_ptr(),
-            dim_disallowed: db.as_ptr(),
-            key_class_ok: kc.as_ptr(),
-            key_disallowed: kb.as_ptr(),
-            agg_kinds: ak.as_ptr(),
-            agg_typids: at.as_ptr(),
-            agg_disallowed: ab.as_ptr(),
-            exact_float: agg_exact_float(),
-        })
+            x.ndims,
+            dm.as_ptr(),
+            db.as_ptr(),
+            kc.as_ptr(),
+            kb.as_ptr(),
+            ak.as_ptr(),
+            at.as_ptr(),
+            ab.as_ptr(),
+            agg_exact_float(),
+        )
     }
 }
 pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {

@@ -547,33 +547,15 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
         })
     }
 }
-pub struct SiftAggWinxOpenArgs {
-    pub cx: *mut HostMemCtx,
-    pub w: *const CSiftAggWinx,
-    pub part_slot: *const c_int,
-    pub ord_slot: *const c_int,
-    pub src: *mut CSiftAggSource,
-    pub filters: *const c_void,
-    pub emit: unsafe extern "C" fn(*mut c_void, u64, *const CSiftWinxVal),
-    pub emit_arg: *mut c_void,
-}
-impl core::fmt::Debug for SiftAggWinxOpenArgs {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftAggWinxOpenArgs")
-            .finish_non_exhaustive()
-    }
-}
 pub unsafe fn sift_agg_winx_open(
-    SiftAggWinxOpenArgs {
-        cx,
-        w,
-        part_slot,
-        ord_slot,
-        src,
-        filters,
-        emit,
-        emit_arg,
-    }: SiftAggWinxOpenArgs,
+    cx: *mut HostMemCtx,
+    w: *const CSiftAggWinx,
+    part_slot: *const c_int,
+    ord_slot: *const c_int,
+    src: *mut CSiftAggSource,
+    filters: *const c_void,
+    emit: unsafe extern "C" fn(*mut c_void, u64, *const CSiftWinxVal),
+    emit_arg: *mut c_void,
 ) -> *mut CSiftAggWinxRun {
     unsafe {
         pwt_pg_entry(|| {

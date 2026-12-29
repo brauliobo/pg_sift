@@ -30,27 +30,15 @@ use sift_f2_agg::two_preagg::shared_coord::{
     SharedCompKey, SharedDimKey, SharedDistKey, SharedGranKey, SharedSelKey,
 };
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-pub(crate) struct TwoPreaggSharedSelGetArgs<'a0, 'a1, 'a2> {
-    pub(crate) ctx: &'a0 mut CTwoPreaggCtx,
-    pub(crate) o: *const CSiftF2GranOffer,
-    pub(crate) cd: *const CSiftPreaggCubeDesc,
-    pub(crate) gran: &'a1 CPreaggGran,
-    pub(crate) read_rel: *mut sift_abi::HostRel,
-    pub(crate) read_gen: u64,
-    pub(crate) read_slot: u32,
-    pub(crate) _err: &'a2 mut SiftErrBuf,
-}
 pub(crate) unsafe fn two_preagg_shared_sel_get(
-    TwoPreaggSharedSelGetArgs {
-        ctx,
-        o,
-        cd,
-        gran,
-        read_rel,
-        read_gen,
-        read_slot,
-        _err,
-    }: TwoPreaggSharedSelGetArgs<'_, '_, '_>,
+    ctx: &mut CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    gran: &CPreaggGran,
+    read_rel: *mut sift_abi::HostRel,
+    read_gen: u64,
+    read_slot: u32,
+    _err: &mut SiftErrBuf,
 ) -> *mut TwoSharedSel {
     if ctx.shared.is_null()
         || !ctx.eev.is_null()
@@ -140,18 +128,18 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
             return p as *mut TwoSharedComp;
         }
         let mut comp_gran = CPreaggGran::default();
-        two_preagg_shared_read_gran(TwoPreaggSharedReadGranArgs {
-            shared_p: ctx.shared.cast(),
-            rel: read_rel,
-            part_gen: read_gen,
-            pp: ctx.pb.pp,
-            cube: ctx.pb.comp_cube,
-            slot: read_slot,
-            spec: ptr::null(),
-            spec_key: 0,
-            out: &mut comp_gran,
+        two_preagg_shared_read_gran(
+            ctx.shared.cast(),
+            read_rel,
+            read_gen,
+            ctx.pb.pp,
+            ctx.pb.comp_cube,
+            read_slot,
+            ptr::null(),
+            0,
+            &mut comp_gran,
             err,
-        });
+        );
         if err_failed(err) || comp_gran.ncells == 0 {
             return ptr::null_mut();
         }
@@ -179,11 +167,11 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
         sc
     }
 }
-struct TwoPreaggSharedDimGetArgs<'a0, 'a1, 'a2> {
-    ctx: &'a0 CTwoPreaggCtx,
+unsafe fn two_preagg_shared_dim_get(
+    ctx: &CTwoPreaggCtx,
     cd: *const CSiftPreaggCubeDesc,
-    gran: &'a1 CPreaggGran,
-    pb: &'a2 CTwoPartBind,
+    gran: &CPreaggGran,
+    pb: &CTwoPartBind,
     read_rel: *mut sift_abi::HostRel,
     read_gen: u64,
     read_slot: u32,
@@ -191,21 +179,6 @@ struct TwoPreaggSharedDimGetArgs<'a0, 'a1, 'a2> {
     vec_type: u8,
     is_month: bool,
     ssel: *const TwoSharedSel,
-}
-unsafe fn two_preagg_shared_dim_get(
-    TwoPreaggSharedDimGetArgs {
-        ctx,
-        cd,
-        gran,
-        pb,
-        read_rel,
-        read_gen,
-        read_slot,
-        dim,
-        vec_type,
-        is_month,
-        ssel,
-    }: TwoPreaggSharedDimGetArgs<'_, '_, '_>,
 ) -> *mut TwoSharedDim {
     if ctx.shared.is_null()
         || ssel.is_null()
@@ -316,35 +289,19 @@ unsafe fn two_preagg_shared_dim_get(
         sd
     }
 }
-pub(crate) struct TwoPreaggSharedDistGetArgs<'a0, 'a1, 'a2> {
-    pub(crate) ctx: &'a0 CTwoPreaggCtx,
-    pub(crate) cd: &'a1 CSiftPreaggCubeDesc,
-    pub(crate) gran: &'a2 CPreaggGran,
-    pub(crate) read_rel: *mut sift_abi::HostRel,
-    pub(crate) read_gen: u64,
-    pub(crate) read_slot: u32,
-    pub(crate) dim: u8,
-    pub(crate) bin: u8,
-    pub(crate) cap: u32,
-    pub(crate) ssel: *const TwoSharedSel,
-    pub(crate) budget: u64,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn two_preagg_shared_dist_get(
-    TwoPreaggSharedDistGetArgs {
-        ctx,
-        cd,
-        gran,
-        read_rel,
-        read_gen,
-        read_slot,
-        dim,
-        bin,
-        cap,
-        ssel,
-        budget,
-        err,
-    }: TwoPreaggSharedDistGetArgs<'_, '_, '_>,
+    ctx: &CTwoPreaggCtx,
+    cd: &CSiftPreaggCubeDesc,
+    gran: &CPreaggGran,
+    read_rel: *mut sift_abi::HostRel,
+    read_gen: u64,
+    read_slot: u32,
+    dim: u8,
+    bin: u8,
+    cap: u32,
+    ssel: *const TwoSharedSel,
+    budget: u64,
+    err: *mut SiftErrBuf,
 ) -> *mut TwoSharedDist {
     if ctx.shared.is_null() || ssel.is_null() {
         return ptr::null_mut();
@@ -447,19 +404,19 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
             m &= m - 1;
             let (key, kind) = resolve_key_kind(ctx, i);
             if (kind == TWO_KEY_MONTH || kind == TWO_KEY_SHIFTED_MONTH) && !f.has_const_month {
-                f.shared_dim[i] = two_preagg_shared_dim_get(TwoPreaggSharedDimGetArgs {
+                f.shared_dim[i] = two_preagg_shared_dim_get(
                     ctx,
                     cd,
-                    gran: &f.gran,
-                    pb: &f.bind,
+                    &f.gran,
+                    &f.bind,
                     read_rel,
                     read_gen,
                     read_slot,
-                    dim: f.bind.eb.month_key_dim,
-                    vec_type: (*ctx.keyvec[i]).r#type as u8,
-                    is_month: true,
-                    ssel: f.shared_sel,
-                });
+                    f.bind.eb.month_key_dim,
+                    (*ctx.keyvec[i]).r#type as u8,
+                    true,
+                    f.shared_sel,
+                );
             } else if kind == TWO_KEY_ATTR || kind == TWO_KEY_ELEM {
                 let dim = if kind == TWO_KEY_ATTR {
                     f.bind.attr_dim[i]
@@ -468,19 +425,19 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
                     f.bind.cdim[idx]
                 };
                 if dim >= 0 {
-                    f.shared_dim[i] = two_preagg_shared_dim_get(TwoPreaggSharedDimGetArgs {
+                    f.shared_dim[i] = two_preagg_shared_dim_get(
                         ctx,
                         cd,
-                        gran: &f.gran,
-                        pb: &f.bind,
+                        &f.gran,
+                        &f.bind,
                         read_rel,
                         read_gen,
                         read_slot,
                         dim,
-                        vec_type: (*ctx.keyvec[i]).r#type as u8,
-                        is_month: false,
-                        ssel: f.shared_sel,
-                    });
+                        (*ctx.keyvec[i]).r#type as u8,
+                        false,
+                        f.shared_sel,
+                    );
                 }
             }
         }

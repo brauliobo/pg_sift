@@ -2,10 +2,9 @@ use crate::common::opt_slice;
 use core::ffi::c_int;
 use core::slice;
 use sift_agg_exec::par::exec::{
-    ParScanAndSerialMsArgs, ParUnnestThreadsOkArgs, RadixOutRec, UnitZoneEntry,
-    apply_int_qual_mask, par_scan_and_serial_ms, par_unnest_threads_ok, radix_test_gen_row,
-    radix_test_verify, radix_test_wide_key, reduce_unit_zones, sort_and_reindex_stream_units,
-    split_batch_mask_half,
+    RadixOutRec, UnitZoneEntry, apply_int_qual_mask, par_scan_and_serial_ms, par_unnest_threads_ok,
+    radix_test_gen_row, radix_test_verify, radix_test_wide_key, reduce_unit_zones,
+    sort_and_reindex_stream_units, split_batch_mask_half,
 };
 /// C-ABI mirror of `SiftI128` (`src/agg/vec.h`, size 16, align 16).
 #[repr(C, align(16))]
@@ -93,28 +92,15 @@ pub fn sift_rs_radix_test_verify(
         &mut got,
     )
 }
-#[derive(Debug)]
-pub struct SiftRsParApplyIntQualArgs {
-    pub n: u32,
-    pub active: *mut u64,
-    pub isnull: *const bool,
-    pub tag: *const u8,
-    pub ivals: *const i64,
-    pub op: u32,
-    pub ival: i64,
-    pub nact_out: *mut u32,
-}
 pub unsafe fn sift_rs_par_apply_int_qual(
-    SiftRsParApplyIntQualArgs {
-        n,
-        active,
-        isnull,
-        tag,
-        ivals,
-        op,
-        ival,
-        nact_out,
-    }: SiftRsParApplyIntQualArgs,
+    n: u32,
+    active: *mut u64,
+    isnull: *const bool,
+    tag: *const u8,
+    ivals: *const i64,
+    op: u32,
+    ival: i64,
+    nact_out: *mut u32,
 ) -> bool {
     unsafe {
         if active.is_null() || isnull.is_null() || ivals.is_null() || nact_out.is_null() {
@@ -201,96 +187,47 @@ pub unsafe fn sift_rs_par_split_batch_half(
         sift_pg_base::guard::write_opt(nb_out, nb);
     }
 }
-#[derive(Debug)]
-pub struct SiftRsParScanMsArgs {
-    pub tups: f64,
-    pub tq: f64,
-    pub pr: f64,
-    pub ns: f64,
-    pub ens: f64,
-    pub rr: f64,
-    pub rscale: f64,
-    pub groups: f64,
-    pub cold_ns_val: f64,
-    pub serial_out: *mut f64,
-}
 pub unsafe fn sift_rs_par_scan_ms(
-    SiftRsParScanMsArgs {
-        tups,
-        tq,
-        pr,
-        ns,
-        ens,
-        rr,
-        rscale,
-        groups,
-        cold_ns_val,
-        serial_out,
-    }: SiftRsParScanMsArgs,
+    tups: f64,
+    tq: f64,
+    pr: f64,
+    ns: f64,
+    ens: f64,
+    rr: f64,
+    rscale: f64,
+    groups: f64,
+    cold_ns_val: f64,
+    serial_out: *mut f64,
 ) -> f64 {
-    let (scan_ms, serial_ms) = par_scan_and_serial_ms(ParScanAndSerialMsArgs {
-        tups,
-        tq,
-        pr,
-        ns,
-        ens,
-        rr,
-        rscale,
-        groups,
-        cold_ns_val,
-    });
+    let (scan_ms, serial_ms) =
+        par_scan_and_serial_ms(tups, tq, pr, ns, ens, rr, rscale, groups, cold_ns_val);
     unsafe { sift_pg_base::guard::write_opt(serial_out, serial_ms) };
     scan_ms
 }
-#[derive(Debug)]
-pub struct SiftRsParUnnestThreadsOkArgs {
-    pub has_unnest: bool,
-    pub is_table: bool,
-    pub nparts: c_int,
-    pub group_leaf: c_int,
-    pub pool_threads: c_int,
-    pub elem_fn: u32,
-    pub disallowed_flags: bool,
-    pub naggs: c_int,
-    pub nkeys: c_int,
-    pub max_word_aggs: c_int,
-    pub max_keys: c_int,
-    pub ndims: c_int,
-    pub dim_modes: *const u32,
-    pub dim_disallowed: *const bool,
-    pub key_class_ok: *const u32,
-    pub key_disallowed: *const bool,
-    pub agg_kinds: *const u32,
-    pub agg_typids: *const u32,
-    pub agg_disallowed: *const bool,
-    pub exact_float: bool,
-}
 pub unsafe fn sift_rs_par_unnest_threads_ok(
-    SiftRsParUnnestThreadsOkArgs {
-        has_unnest,
-        is_table,
-        nparts,
-        group_leaf,
-        pool_threads,
-        elem_fn,
-        disallowed_flags,
-        naggs,
-        nkeys,
-        max_word_aggs,
-        max_keys,
-        ndims,
-        dim_modes,
-        dim_disallowed,
-        key_class_ok,
-        key_disallowed,
-        agg_kinds,
-        agg_typids,
-        agg_disallowed,
-        exact_float,
-    }: SiftRsParUnnestThreadsOkArgs,
+    has_unnest: bool,
+    is_table: bool,
+    nparts: c_int,
+    group_leaf: c_int,
+    pool_threads: c_int,
+    elem_fn: u32,
+    disallowed_flags: bool,
+    naggs: c_int,
+    nkeys: c_int,
+    max_word_aggs: c_int,
+    max_keys: c_int,
+    ndims: c_int,
+    dim_modes: *const u32,
+    dim_disallowed: *const bool,
+    key_class_ok: *const u32,
+    key_disallowed: *const bool,
+    agg_kinds: *const u32,
+    agg_typids: *const u32,
+    agg_disallowed: *const bool,
+    exact_float: bool,
 ) -> bool {
     unsafe {
-        par_unnest_threads_ok(ParUnnestThreadsOkArgs {
+        par_unnest_threads_ok(
             has_unnest,
             is_table,
             nparts,
@@ -302,14 +239,14 @@ pub unsafe fn sift_rs_par_unnest_threads_ok(
             nkeys,
             max_word_aggs,
             max_keys,
-            dim_modes: opt_slice(dim_modes, ndims.max(0) as usize),
-            dim_disallowed: opt_slice(dim_disallowed, ndims.max(0) as usize),
-            key_classes: opt_slice(key_class_ok, nkeys.max(0) as usize),
-            key_disallowed: opt_slice(key_disallowed, nkeys.max(0) as usize),
-            agg_kinds: opt_slice(agg_kinds, naggs.max(0) as usize),
-            agg_typids: opt_slice(agg_typids, naggs.max(0) as usize),
-            agg_disallowed: opt_slice(agg_disallowed, naggs.max(0) as usize),
+            opt_slice(dim_modes, ndims.max(0) as usize),
+            opt_slice(dim_disallowed, ndims.max(0) as usize),
+            opt_slice(key_class_ok, nkeys.max(0) as usize),
+            opt_slice(key_disallowed, nkeys.max(0) as usize),
+            opt_slice(agg_kinds, naggs.max(0) as usize),
+            opt_slice(agg_typids, naggs.max(0) as usize),
+            opt_slice(agg_disallowed, naggs.max(0) as usize),
             exact_float,
-        })
+        )
     }
 }

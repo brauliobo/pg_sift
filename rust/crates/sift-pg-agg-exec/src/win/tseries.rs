@@ -3,8 +3,8 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::exec_abi_vec::CSiftVec;
 use sift_agg_exec::{DateBinStatus, datebin_row};
 use sift_agg_vexpr::datebin::{
-    DATEBIN_MONTH, DATEBIN_QUARTER, DATEBIN_WEEK, DATEBIN_YEAR, DatebinBatchFixedArgs,
-    datebin_batch_calendar, datebin_batch_fixed,
+    DATEBIN_MONTH, DATEBIN_QUARTER, DATEBIN_WEEK, DATEBIN_YEAR, datebin_batch_calendar,
+    datebin_batch_fixed,
 };
 use sift_vec::VEC_LEN;
 use sift_vec::winvar::{winvar_f64_add, winvar_f64_final, winvar_int_add, winvar_int_final};
@@ -82,19 +82,19 @@ pub unsafe fn sift_datebin_batch_run(
                 calendar_trunc,
             )
         } else {
-            datebin_batch_fixed(DatebinBatchFixedArgs {
+            datebin_batch_fixed(
                 stride,
-                origin: b_ref.origin,
-                n_raw: bs_ref.n_raw,
-                n_active: bs_ref.n_active,
-                has_sel: bs_ref.has_sel,
-                all_active: bs_ref.all_active,
-                sel: &bs_ref.sel,
-                mask: &bs_ref.mask,
+                b_ref.origin,
+                bs_ref.n_raw,
+                bs_ref.n_active,
+                bs_ref.has_sel,
+                bs_ref.all_active,
+                &bs_ref.sel,
+                &bs_ref.mask,
                 xs,
                 valid,
                 dst,
-            })
+            )
         };
         match res {
             Ok(()) => DateBinStatus::Ok as u32,

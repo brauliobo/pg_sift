@@ -1,10 +1,9 @@
 use crate::common::{err_failed, host_alloc_in};
-use crate::scan::fill::pg_scan::{SiftPgScanSetupOpArgs, sift_pg_scan_setup_op};
+use crate::scan::fill::pg_scan::sift_pg_scan_setup_op;
 use crate::scan::fill::scan::setup::{
-    ColForArgs, NO_VEC, SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SIZEOF_SIFT_I256,
-    SVD_NUM_EXPR, SVD_PG_EXPR, col_for, col_slots, sift_agg_derive_vec_type,
-    sift_agg_key_takes_nan, sift_agg_spec_pg_inputs, sift_agg_xdim_key_col, slot_of, spec_nvec,
-    vec_takes_nan,
+    NO_VEC, SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SIZEOF_SIFT_I256, SVD_NUM_EXPR,
+    SVD_PG_EXPR, col_for, col_slots, sift_agg_derive_vec_type, sift_agg_key_takes_nan,
+    sift_agg_spec_pg_inputs, sift_agg_xdim_key_col, slot_of, spec_nvec, vec_takes_nan,
 };
 use crate::scan::fill::{CAggDerived, CAggScan, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use core::ffi::{c_int, c_void};
@@ -60,7 +59,8 @@ pub(crate) unsafe fn setup_derived(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                SiftPgScanSetupOpArgs { n: 0, err },
+                0,
+                err,
             )
             .is_null();
             return_on_error!(err);
@@ -71,32 +71,32 @@ pub(crate) unsafe fn setup_derived(
                 } else {
                     AGG_DCAP_BLOCK
                 };
-                let col = col_for(ColForArgs {
+                let col = col_for(
                     s,
                     first,
-                    c: dr.src,
-                    key: false,
+                    dr.src,
+                    false,
                     dcap,
-                    takes_nan: dr.kind == SVD_PG_EXPR || carries_nan,
-                    gate: 0,
+                    dr.kind == SVD_PG_EXPR || carries_nan,
+                    0,
                     headerless,
                     err,
-                });
+                );
                 return_on_error!(err);
                 dv.src = ptr::addr_of!((*col).vec);
             }
             for i in 0..(dr.ncond.max(0) as usize) {
-                let col = col_for(ColForArgs {
+                let col = col_for(
                     s,
                     first,
-                    c: dr.cond[i],
-                    key: false,
-                    dcap: AGG_DCAP_BLOCK,
-                    takes_nan: carries_nan,
-                    gate: 0,
+                    dr.cond[i],
+                    false,
+                    AGG_DCAP_BLOCK,
+                    carries_nan,
+                    0,
                     headerless,
                     err,
-                });
+                );
                 return_on_error!(err);
                 dv.cond[i] = ptr::addr_of!((*col).vec);
             }
@@ -163,7 +163,8 @@ pub(crate) unsafe fn setup_pipe(
             (*s).group,
             (*s).rows,
             star,
-            SiftPgScanSetupOpArgs { n: nfact, err },
+            nfact,
+            err,
         );
         if err_failed(err) || pipe.is_null() {
             return;
@@ -273,7 +274,8 @@ pub(crate) unsafe fn planned_col_slots(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                SiftPgScanSetupOpArgs { n: 0, err },
+                0,
+                err,
             )
             .is_null();
             if !is_sl {

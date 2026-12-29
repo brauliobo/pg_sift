@@ -2,14 +2,12 @@ use super::layout::{OrderedCursor, OrderedScan};
 use crate::common::{err_failed, err_status};
 use crate::leaf::pg::{CF2Batch, sift_f2as_pg_phase};
 use crate::scan::ord_exec::{
-    OrdCurLoadImplArgs, ord_cur_load_impl, ord_sink_impl, ord_slab_restore_impl, ord_slab_seek_impl,
+    ord_cur_load_impl, ord_sink_impl, ord_slab_restore_impl, ord_slab_seek_impl,
 };
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scan::{
-    OrdRowCmpKeysArgs, OrdWin, ord_cur_granule_lookup, ord_req_keep, ord_row_cmp_keys,
-};
+use sift_f2_agg::scan::{OrdWin, ord_cur_granule_lookup, ord_req_keep, ord_row_cmp_keys};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct COrdRow {
@@ -46,17 +44,17 @@ pub unsafe extern "C" fn ord_row_cmp(
         let desc = (*ordered).desc;
         let nf = (*ordered).nulls_first;
         let (ra, rb) = (&*a, &*b);
-        ord_row_cmp_keys(OrdRowCmpKeysArgs {
+        ord_row_cmp_keys(
             nkey,
-            desc: &desc[..nkey],
-            nulls_first: &nf[..nkey],
-            a_keys: &ra.key[..nkey],
-            a_knull: ra.knull,
-            a_tid: ra.tid,
-            b_keys: &rb.key[..nkey],
-            b_knull: rb.knull,
-            b_tid: rb.tid,
-        })
+            &desc[..nkey],
+            &nf[..nkey],
+            &ra.key[..nkey],
+            ra.knull,
+            ra.tid,
+            &rb.key[..nkey],
+            rb.knull,
+            rb.tid,
+        )
     }
 }
 pub(crate) unsafe fn ord_cur_granule(cursor: &OrderedCursor, gi: u32) -> u32 {
@@ -200,16 +198,7 @@ pub(crate) unsafe fn ord_cur_sort_impl(os: *mut c_void, c: *mut c_void, err: *mu
             } else {
                 OrdReq::default()
             };
-            ord_cur_load_impl(OrdCurLoadImplArgs {
-                os,
-                c,
-                gi: q.w.gi,
-                lo: q.w.lo,
-                hi: q.w.hi,
-                keep: q.keep,
-                fwd: true,
-                err: &mut *err,
-            });
+            ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, true, &mut *err);
             return_on_error!(err);
         }
     }
@@ -217,16 +206,7 @@ pub(crate) unsafe fn ord_cur_sort_impl(os: *mut c_void, c: *mut c_void, err: *mu
 unsafe fn cur_enter(os: *mut c_void, c: *mut c_void, q: OrdReq, fwd: bool, err: *mut SiftErrBuf) {
     unsafe {
         let cursor = c.cast::<OrderedCursor>();
-        ord_cur_load_impl(OrdCurLoadImplArgs {
-            os,
-            c,
-            gi: q.w.gi,
-            lo: q.w.lo,
-            hi: q.w.hi,
-            keep: q.keep,
-            fwd,
-            err: &mut *err,
-        });
+        ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, fwd, &mut *err);
         return_on_error!(err);
         {
             let nwin = (*cursor).nwin;
@@ -301,16 +281,7 @@ pub(crate) unsafe fn ord_cur_unstep_impl(
                 break;
             }
             let q = req_keep(&*cursor, win_before(&*cursor, fwd));
-            ord_cur_load_impl(OrdCurLoadImplArgs {
-                os,
-                c,
-                gi: q.w.gi,
-                lo: q.w.lo,
-                hi: q.w.hi,
-                keep: q.keep,
-                fwd: !fwd,
-                err: &mut *err,
-            });
+            ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, !fwd, &mut *err);
             return_on_error!(err);
             {
                 let nr = (*cursor).nrows;
@@ -338,16 +309,7 @@ pub(crate) unsafe fn ord_cur_restore_impl(
             if p.loaded {
                 if !(*cursor).loaded {
                     let os_fwd = (*ordered).fwd;
-                    ord_cur_load_impl(OrdCurLoadImplArgs {
-                        os,
-                        c,
-                        gi: 0,
-                        lo: 0,
-                        hi: 0,
-                        keep: 0,
-                        fwd: os_fwd,
-                        err: &mut *err,
-                    });
+                    ord_cur_load_impl(os, c, 0, 0, 0, 0, os_fwd, &mut *err);
                     return_on_error!(err);
                 }
                 if !(*cursor).slab_sort.is_null() {
@@ -372,16 +334,7 @@ pub(crate) unsafe fn ord_cur_restore_impl(
         let (loaded, cur_win) = ((*cursor).loaded, (*cursor).win);
         let same = loaded && cur_win == p.win;
         if p.loaded && !same {
-            ord_cur_load_impl(OrdCurLoadImplArgs {
-                os,
-                c,
-                gi: p.win.gi,
-                lo: p.win.lo,
-                hi: p.win.hi,
-                keep: 0,
-                fwd: true,
-                err: &mut *err,
-            });
+            ord_cur_load_impl(os, c, p.win.gi, p.win.lo, p.win.hi, 0, true, &mut *err);
             return_on_error!(err);
         }
         {

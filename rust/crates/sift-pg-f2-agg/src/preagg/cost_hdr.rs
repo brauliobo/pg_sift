@@ -1,6 +1,5 @@
 pub(crate) use crate::leaf::ops::{
-    SiftF2ePgCostHdrLoadMissArgs, sift_f2e_pg_cost_hdr_load_miss,
-    sift_f2e_pg_cost_hdr_sample_family_meta,
+    sift_f2e_pg_cost_hdr_load_miss, sift_f2e_pg_cost_hdr_sample_family_meta,
 };
 use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
 use core::ffi::{c_int, c_void};
@@ -158,16 +157,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
                 0u32,
             ),
             |(hdr, fm, stats, syn_flags), eb| {
-                sift_f2e_pg_cost_hdr_load_miss(SiftF2ePgCostHdrLoadMissArgs {
-                    index,
-                    meta,
-                    syn,
-                    hdr_out: hdr,
-                    stats_out: stats,
-                    syn_flags_out: syn_flags,
-                    fm_out: fm,
-                    err: eb,
-                })
+                sift_f2e_pg_cost_hdr_load_miss(index, meta, syn, hdr, stats, syn_flags, fm, eb)
             },
         )?;
         core::ptr::copy_nonoverlapping(hdr.as_ptr(), out.cast::<u8>(), hdr_bytes);

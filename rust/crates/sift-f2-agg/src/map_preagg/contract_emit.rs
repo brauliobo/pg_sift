@@ -406,28 +406,15 @@ pub struct PreopenMemZoneOut {
     pub key_frac: f64,
 }
 
-#[derive(Debug)]
-pub struct PreopenMemZoneEvalArgs<'a0> {
-    pub zmin: i64,
-    pub zmax: i64,
-    pub znnull: u32,
-    pub mem_min: i64,
-    pub mem_max: i64,
-    pub mem_nkeys: u32,
-    pub exact_vals: Option<&'a0 [i64]>,
-    pub in_ov: Option<(i64, i64)>,
-}
 pub fn preopen_mem_zone_eval(
-    PreopenMemZoneEvalArgs {
-        zmin,
-        zmax,
-        znnull,
-        mem_min,
-        mem_max,
-        mem_nkeys,
-        exact_vals,
-        in_ov,
-    }: PreopenMemZoneEvalArgs<'_>,
+    zmin: i64,
+    zmax: i64,
+    znnull: u32,
+    mem_min: i64,
+    mem_max: i64,
+    mem_nkeys: u32,
+    exact_vals: Option<&[i64]>,
+    in_ov: Option<(i64, i64)>,
 ) -> PreopenMemZoneOut {
     let mut ov_lo = zmin.max(mem_min);
     let mut ov_hi = zmax.min(mem_max);
@@ -484,50 +471,27 @@ pub fn preopen_mem_zone_eval(
     }
 }
 
-#[derive(Debug)]
-pub struct PreopenEstimateCubePrunedArgs<'a0> {
-    pub ncells: u32,
-    pub min_block_cells: u32,
-    pub bmask: u16,
-    pub zall: u16,
-    pub prunable_dim_mask: u16,
-    pub dim0_is_int64: bool,
-    pub ndims: usize,
-    pub rd: i32,
-    pub ld: i32,
-    pub in_zone_keys: u32,
-    pub hull_frac: f64,
-    pub key_frac: f64,
-    pub time_frac: f64,
-    pub match_frac: f64,
-    pub vec_len: u32,
-    pub d0_zone: Option<(i64, i64)>,
-    pub d0_ov: bool,
-    pub dim_ov: &'a0 [bool],
-}
 /// Evaluates whether secondary dimensions lose SoA block pruning due to overlapping zones
 /// and runs `preopen_estimate_cells`.
 pub fn preopen_estimate_cube_pruned(
-    PreopenEstimateCubePrunedArgs {
-        ncells,
-        min_block_cells,
-        bmask,
-        zall,
-        prunable_dim_mask,
-        dim0_is_int64,
-        ndims,
-        rd,
-        ld,
-        in_zone_keys,
-        hull_frac,
-        key_frac,
-        time_frac,
-        match_frac,
-        vec_len,
-        d0_zone,
-        d0_ov,
-        dim_ov,
-    }: PreopenEstimateCubePrunedArgs<'_>,
+    ncells: u32,
+    min_block_cells: u32,
+    bmask: u16,
+    zall: u16,
+    prunable_dim_mask: u16,
+    dim0_is_int64: bool,
+    ndims: usize,
+    rd: i32,
+    ld: i32,
+    in_zone_keys: u32,
+    hull_frac: f64,
+    key_frac: f64,
+    time_frac: f64,
+    match_frac: f64,
+    vec_len: u32,
+    d0_zone: Option<(i64, i64)>,
+    d0_ov: bool,
+    dim_ov: &[bool],
 ) -> (f64, bool, f64) {
     let mut eff_prunable = (bmask & !zall) & prunable_dim_mask;
     if (eff_prunable & !1u16) != 0
@@ -667,18 +631,6 @@ pub fn elem_live_probe_work(base_rows: u64, has_live_rows: bool) -> f64 {
     }
 }
 
-#[derive(Debug)]
-pub struct ElemWorkEstArgs<'a0> {
-    pub ndims: usize,
-    pub dim_kind: &'a0 [u8],
-    pub base_rows: u64,
-    pub match_frac: f64,
-    pub row_elems: f64,
-    pub kept_cells: f64,
-    pub matched_cells: Option<f64>,
-    pub has_dist: bool,
-}
-
 fn elem_work_est_with_per_cell(
     per_cell: f64,
     base_rows: u64,
@@ -702,16 +654,14 @@ fn elem_work_est_with_per_cell(
 /// Matches `sift_preagg_elem_work_est` / `sift_preagg_elem_filtered_work_est`,
 /// costing only dimensions selected in `dim_mask`.
 pub fn elem_work_est_masked(
-    ElemWorkEstArgs {
-        ndims,
-        dim_kind,
-        base_rows,
-        match_frac,
-        row_elems,
-        kept_cells,
-        matched_cells,
-        has_dist,
-    }: ElemWorkEstArgs<'_>,
+    ndims: usize,
+    dim_kind: &[u8],
+    base_rows: u64,
+    match_frac: f64,
+    row_elems: f64,
+    kept_cells: f64,
+    matched_cells: Option<f64>,
+    has_dist: bool,
     dim_mask: u16,
 ) -> (f64, bool) {
     let per_cell = elem_cube_per_cell_masked(ndims, dim_kind, dim_mask, has_dist);
@@ -727,16 +677,14 @@ pub fn elem_work_est_masked(
 
 /// Matches `sift_preagg_elem_work_est` / `sift_preagg_elem_filtered_work_est`.
 pub fn elem_work_est(
-    ElemWorkEstArgs {
-        ndims,
-        dim_kind,
-        base_rows,
-        match_frac,
-        row_elems,
-        kept_cells,
-        matched_cells,
-        has_dist,
-    }: ElemWorkEstArgs<'_>,
+    ndims: usize,
+    dim_kind: &[u8],
+    base_rows: u64,
+    match_frac: f64,
+    row_elems: f64,
+    kept_cells: f64,
+    matched_cells: Option<f64>,
+    has_dist: bool,
 ) -> (f64, bool) {
     let per_cell = elem_cube_per_cell(ndims, dim_kind, has_dist);
     elem_work_est_with_per_cell(

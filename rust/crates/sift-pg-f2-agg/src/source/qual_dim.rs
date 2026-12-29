@@ -1,4 +1,4 @@
-use crate::common::{err_failed, err_status, finish_out};
+use crate::common::{err_failed, err_status};
 use crate::consts::{MJ_SRC_ATTR, MJ_SRC_KDIM, MJ_SRC_LDIM};
 use crate::leaf::pg::{
     sift_f2as_pg_agg_dyn_preds, sift_f2as_pg_map_dim_cell, sift_f2as_pg_pgexpr_eval,
@@ -51,10 +51,10 @@ pub unsafe fn sift_r3_rs_agg_dyn_preds(
     n: &mut c_int,
     out: *mut *const c_void,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe {
         let _res = sift_f2as_pg_agg_dyn_preds(spec, host, n, err);
-        finish_out(out, err, _res)
+        crate::common::write_out(out, err, _res)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_agg_scan_set_dyn(
@@ -62,14 +62,13 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_set_dyn(
     spec: *const sift_abi::handles::SiftAggSpec,
     index: *mut HostRel,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe {
         let mut ndyn = 0;
         let dyn_p = sift_f2as_pg_agg_dyn_preds(spec, index.cast(), &mut ndyn, err);
         if !err_failed(err) && ndyn > 0 {
             sift_f2as_pg_scan_set_dyn_preds(scan, dyn_p, ndyn, err);
         }
-        err_status(err)
     }
 }
 pub unsafe fn sift_r3_rs_map_dim_cell(
@@ -136,9 +135,8 @@ pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
     err_status(err)
 }
 use crate::proj::qual_store::{
-    SiftR3PgAggTimeBoundZonesArgs, SiftR3PgMapDimOpenPgexprArgs, sift_r3_pg_agg_range_test,
-    sift_r3_pg_agg_time_bound_zones, sift_r3_pg_map_dim_init_resid, sift_r3_pg_map_dim_open_pgexpr,
-    sift_r3_pg_preagg_stored_implied_preds,
+    sift_r3_pg_agg_range_test, sift_r3_pg_agg_time_bound_zones, sift_r3_pg_map_dim_init_resid,
+    sift_r3_pg_map_dim_open_pgexpr, sift_r3_pg_preagg_stored_implied_preds,
 };
 pub unsafe fn sift_r3_rs_agg_range_test(
     in_p: *const c_void,
@@ -148,101 +146,59 @@ pub unsafe fn sift_r3_rs_agg_range_test(
     out: *mut c_void,
     ret_out: &mut bool,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe {
         let res = sift_r3_pg_agg_range_test(in_p, schema, first, q, out, err);
-        crate::common::finish_out(ret_out, err, res)
+        crate::common::write_out(ret_out, err, res)
     }
 }
-#[derive(Debug)]
-pub struct SiftR3RsAggTimeBoundZonesArgs<'a0> {
-    pub spec: *const sift_abi::handles::SiftAggSpec,
-    pub in_p: *const c_void,
-    pub schema: *const c_void,
-    pub first: *const c_int,
-    pub params: *mut c_void,
-    pub zones: *mut c_void,
-    pub n: *mut c_int,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_rs_agg_time_bound_zones(
-    SiftR3RsAggTimeBoundZonesArgs {
-        spec,
-        in_p,
-        schema,
-        first,
-        params,
-        zones,
-        n,
-        err,
-    }: SiftR3RsAggTimeBoundZonesArgs<'_>,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    in_p: *const c_void,
+    schema: *const c_void,
+    first: *const c_int,
+    params: *mut c_void,
+    zones: *mut c_void,
+    n: *mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_r3_pg_agg_time_bound_zones(SiftR3PgAggTimeBoundZonesArgs {
-            spec: spec.cast(),
+        sift_r3_pg_agg_time_bound_zones(
+            spec.cast(),
             in_p,
-            schema: schema.cast(),
+            schema.cast(),
             first,
             params,
             zones,
-            n_io: n,
+            n,
             err,
-        })
+        )
     };
     err_status(err)
 }
-pub unsafe fn sift_r3_rs_map_dim_init_resid(
-    m: *mut c_void,
-    out: &mut bool,
+pub unsafe fn sift_r3_rs_map_dim_init_resid(m: *mut c_void, out: &mut bool, err: *mut SiftErrBuf) {
+    unsafe {
+        let res = sift_r3_pg_map_dim_init_resid(m, err);
+        crate::common::write_out(out, err, res)
+    }
+}
+pub unsafe fn sift_r3_rs_map_dim_open_pgexpr(
+    spec: *const sift_abi::handles::SiftAggSpec,
+    e: *mut c_void,
+    vars: *mut c_void,
+    nin: c_int,
+    pin: *const c_void,
+    cache_slot: *mut *mut *mut c_void,
+    ncache: c_int,
+    idx: c_int,
+    owned_out: *mut bool,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let res = sift_r3_pg_map_dim_init_resid(m, err);
-        crate::common::finish_out(out, err, res)
-    }
-}
-#[derive(Debug)]
-pub struct SiftR3RsMapDimOpenPgexprArgs<'a0> {
-    pub spec: *const sift_abi::handles::SiftAggSpec,
-    pub e: *mut c_void,
-    pub vars: *mut c_void,
-    pub nin: c_int,
-    pub pin: *const c_void,
-    pub cache_slot: *mut *mut *mut c_void,
-    pub ncache: c_int,
-    pub idx: c_int,
-    pub owned_out: *mut bool,
-    pub out: &'a0 mut *mut c_void,
-    pub err: *mut SiftErrBuf,
-}
-pub unsafe fn sift_r3_rs_map_dim_open_pgexpr(
-    SiftR3RsMapDimOpenPgexprArgs {
-        spec,
-        e,
-        vars,
-        nin,
-        pin,
-        cache_slot,
-        ncache,
-        idx,
-        owned_out,
-        out,
-        err,
-    }: SiftR3RsMapDimOpenPgexprArgs<'_>,
-) -> SiftStatus {
-    unsafe {
-        let res = sift_r3_pg_map_dim_open_pgexpr(SiftR3PgMapDimOpenPgexprArgs {
-            spec,
-            e,
-            vars,
-            nin,
-            pin,
-            cache_slot,
-            ncache,
-            idx,
-            owned_out,
-            err,
-        });
+        let res = sift_r3_pg_map_dim_open_pgexpr(
+            spec, e, vars, nin, pin, cache_slot, ncache, idx, owned_out, err,
+        );
         crate::common::finish_out(out, err, res)
     }
 }
@@ -254,9 +210,9 @@ pub unsafe fn sift_r3_rs_preagg_stored_implied_preds(
     npred: c_int,
     out: &mut *mut sift_abi::PgBitmapset,
     err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     let res = unsafe {
         sift_r3_pg_preagg_stored_implied_preds(stored, base.cast(), schema.cast(), pred, npred, err)
     };
-    unsafe { crate::common::finish_out(out, err, res) }
+    unsafe { crate::common::write_out(out, err, res) }
 }

@@ -59,18 +59,6 @@ pub const fn vec_dict_cap(has_ext: bool, v: i32, fvec: i32, naggs: i32, agg_kind
     }
 }
 
-#[derive(Debug)]
-pub struct AggScanShortcutsArgs {
-    pub has_bq: bool,
-    pub has_ext: bool,
-    pub star_ok: bool,
-    pub part_whole: bool,
-    pub tid_range: bool,
-    pub has_cpu_rows: bool,
-    pub nkeys: i32,
-    pub chunked: bool,
-    pub can_part_dict: bool,
-}
 /// Computes the enabled `SC_*` shortcut bitmask for an `AggScan` (`scan.c:agg_scan_shortcuts`).
 pub const fn agg_scan_shortcuts(
     has_emit: bool,
@@ -79,17 +67,15 @@ pub const fn agg_scan_shortcuts(
     has_pipe: bool,
     has_rows: bool,
     has_group: bool,
-    AggScanShortcutsArgs {
-        has_bq,
-        has_ext,
-        star_ok,
-        part_whole,
-        tid_range,
-        has_cpu_rows,
-        nkeys,
-        chunked,
-        can_part_dict,
-    }: AggScanShortcutsArgs,
+    has_bq: bool,
+    has_ext: bool,
+    star_ok: bool,
+    part_whole: bool,
+    tid_range: bool,
+    has_cpu_rows: bool,
+    nkeys: i32,
+    chunked: bool,
+    can_part_dict: bool,
 ) -> u32 {
     let direct = !has_emit && !has_gate && !has_scope_member;
     let cube_direct = !has_emit && !has_gate;
@@ -160,34 +146,19 @@ pub fn sort_plan_residual_read_rows(
     (read_rows, read_rows <= max_rows)
 }
 
-#[derive(Debug)]
-pub struct SortPlanPathCostsArgs {
-    pub is_table: bool,
-    pub is_ios: bool,
-    pub base_rows: f64,
-    pub read_rows: f64,
-    pub cpu_operator_cost: f64,
-    pub cpu_tuple_cost: f64,
-    pub table_fetch_cost_per_row: f64,
-    pub index_fetched_pages: f64,
-    pub allvisfrac: f64,
-    pub spc_random: f64,
-}
 /// Computes `(startup_cost, total_cost)` for a projection sort path (`sort_plan.c:add_sort_path`).
 #[inline]
 pub fn sort_plan_path_costs(
-    SortPlanPathCostsArgs {
-        is_table,
-        is_ios,
-        base_rows,
-        read_rows,
-        cpu_operator_cost,
-        cpu_tuple_cost,
-        table_fetch_cost_per_row,
-        index_fetched_pages,
-        allvisfrac,
-        spc_random,
-    }: SortPlanPathCostsArgs,
+    is_table: bool,
+    is_ios: bool,
+    base_rows: f64,
+    read_rows: f64,
+    cpu_operator_cost: f64,
+    cpu_tuple_cost: f64,
+    table_fetch_cost_per_row: f64,
+    index_fetched_pages: f64,
+    allvisfrac: f64,
+    spc_random: f64,
 ) -> (f64, f64) {
     let startup_cost = 100.0 * cpu_operator_cost + base_rows * cpu_tuple_cost;
     let fetch_cost = if is_table {

@@ -142,29 +142,16 @@ fn arith_signed<T: CheckedInt>(
     }
 }
 
-#[derive(Debug)]
-pub struct ArithI16Args<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub op: VecOpCode,
-    pub a: &'a0 [i32],
-    pub b: Option<&'a1 [i32]>,
-    pub imm: i32,
-    pub chk: &'a2 BitMask2048,
-    pub n_raw: u16,
-    pub out: &'a3 mut [i32],
-    pub fail: &'a4 mut FailTracker,
-}
 /// Checked `i16` (stored in `i32` lanes) arithmetic matching PG `int2*` semantics.
 pub fn arith_i16(
-    ArithI16Args {
-        op,
-        a,
-        b,
-        imm,
-        chk,
-        n_raw,
-        out,
-        fail,
-    }: ArithI16Args<'_, '_, '_, '_, '_>,
+    op: VecOpCode,
+    a: &[i32],
+    b: Option<&[i32]>,
+    imm: i32,
+    chk: &BitMask2048,
+    n_raw: u16,
+    out: &mut [i32],
+    fail: &mut FailTracker,
 ) {
     let n = n_raw.min(VEC_LEN as u16);
     for r in chk.iter_ones(n) {
@@ -210,56 +197,30 @@ pub fn arith_i16(
     }
 }
 
-#[derive(Debug)]
-pub struct ArithI32Args<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub op: VecOpCode,
-    pub a: &'a0 [i32],
-    pub b: Option<&'a1 [i32]>,
-    pub imm: i32,
-    pub chk: &'a2 BitMask2048,
-    pub n_raw: u16,
-    pub out: &'a3 mut [i32],
-    pub fail: &'a4 mut FailTracker,
-}
 /// Checked `i32` arithmetic matching PG `int4*` semantics (`INT32_MIN / -1` raises, `INT32_MIN % -1 == 0`).
 pub fn arith_i32(
-    ArithI32Args {
-        op,
-        a,
-        b,
-        imm,
-        chk,
-        n_raw,
-        out,
-        fail,
-    }: ArithI32Args<'_, '_, '_, '_, '_>,
+    op: VecOpCode,
+    a: &[i32],
+    b: Option<&[i32]>,
+    imm: i32,
+    chk: &BitMask2048,
+    n_raw: u16,
+    out: &mut [i32],
+    fail: &mut FailTracker,
 ) {
     arith_signed(op, a, b, imm, chk, n_raw, out, fail);
 }
 
-#[derive(Debug)]
-pub struct ArithI64Args<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub op: VecOpCode,
-    pub a: &'a0 [i64],
-    pub b: Option<&'a1 [i64]>,
-    pub imm: i64,
-    pub chk: &'a2 BitMask2048,
-    pub n_raw: u16,
-    pub out: &'a3 mut [i64],
-    pub fail: &'a4 mut FailTracker,
-}
 /// Checked `i64` / `Num64` arithmetic matching PG `int8*` semantics.
 pub fn arith_i64(
-    ArithI64Args {
-        op,
-        a,
-        b,
-        imm,
-        chk,
-        n_raw,
-        out,
-        fail,
-    }: ArithI64Args<'_, '_, '_, '_, '_>,
+    op: VecOpCode,
+    a: &[i64],
+    b: Option<&[i64]>,
+    imm: i64,
+    chk: &BitMask2048,
+    n_raw: u16,
+    out: &mut [i64],
+    fail: &mut FailTracker,
 ) {
     arith_signed(op, a, b, imm, chk, n_raw, out, fail);
 }
@@ -430,56 +391,30 @@ fn arith_float_generic<F: CheckedFloat>(
     }
 }
 
-#[derive(Debug)]
-pub struct ArithF32Args<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub op: VecOpCode,
-    pub a: &'a0 [f64],
-    pub b: Option<&'a1 [f64]>,
-    pub imm: f64,
-    pub chk: &'a2 BitMask2048,
-    pub n_raw: u16,
-    pub out: &'a3 mut [f64],
-    pub fail: &'a4 mut FailTracker,
-}
 /// Checked `f32` (stored in `f64` lanes with `VEXPR_FLAG_FLOAT4`) arithmetic matching PG `float4*`.
 pub fn arith_f32(
-    ArithF32Args {
-        op,
-        a,
-        b,
-        imm,
-        chk,
-        n_raw,
-        out,
-        fail,
-    }: ArithF32Args<'_, '_, '_, '_, '_>,
+    op: VecOpCode,
+    a: &[f64],
+    b: Option<&[f64]>,
+    imm: f64,
+    chk: &BitMask2048,
+    n_raw: u16,
+    out: &mut [f64],
+    fail: &mut FailTracker,
 ) {
     arith_float_generic::<f32>(op, a, b, imm, chk, n_raw, out, fail);
 }
 
-#[derive(Debug)]
-pub struct ArithF64Args<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub op: VecOpCode,
-    pub a: &'a0 [f64],
-    pub b: Option<&'a1 [f64]>,
-    pub imm: f64,
-    pub chk: &'a2 BitMask2048,
-    pub n_raw: u16,
-    pub out: &'a3 mut [f64],
-    pub fail: &'a4 mut FailTracker,
-}
 /// Checked `f64` arithmetic matching PG `float8*` overflow, underflow, and division-by-zero rules.
 pub fn arith_f64(
-    ArithF64Args {
-        op,
-        a,
-        b,
-        imm,
-        chk,
-        n_raw,
-        out,
-        fail,
-    }: ArithF64Args<'_, '_, '_, '_, '_>,
+    op: VecOpCode,
+    a: &[f64],
+    b: Option<&[f64]>,
+    imm: f64,
+    chk: &BitMask2048,
+    n_raw: u16,
+    out: &mut [f64],
+    fail: &mut FailTracker,
 ) {
     arith_float_generic::<f64>(op, a, b, imm, chk, n_raw, out, fail);
 }

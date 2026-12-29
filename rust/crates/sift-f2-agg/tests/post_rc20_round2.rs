@@ -1,7 +1,5 @@
 use sift_abi::format::SIFT_PCUBE_PER_FACT;
-use sift_f2_agg::map_preagg::emit_cost::{
-    MapMatchFractionArgs, MapReadSpecAggMasksArgs, map_match_fraction, map_read_spec_agg_masks,
-};
+use sift_f2_agg::map_preagg::emit_cost::{map_match_fraction, map_read_spec_agg_masks};
 use sift_f2_agg::preagg::{
     PREAGG_GRANULARITY_GLOBAL, PREAGG_GRANULARITY_GRANULE, PREAGG_GRANULARITY_PART, is_per_granule,
 };
@@ -34,22 +32,22 @@ fn map_read_spec_agg_masks_need_fact_requires_per_fact_or_enum_direct() {
         (0, true, false, false),
         (0, false, true, false),
     ] {
-        let (_, _, _, _, need_fact) = map_read_spec_agg_masks(MapReadSpecAggMasksArgs {
-            meas: &[0],
-            dist_mode: &[],
-            dist: &[],
-            bin_mask: &[],
-            bin_direct: false,
+        let (_, _, _, _, need_fact) = map_read_spec_agg_masks(
+            &[0],
+            &[],
+            &[],
+            &[],
+            false,
             enum_direct,
-            cd_bin_meas: 0,
+            0,
             cd_flags,
-            cd_ndims: 3,
-            nn_meas: -1,
-            bcol: -1,
+            3,
+            -1,
+            -1,
             is_per_fact,
-            has_count_rows_kdim: false,
-            dim_mask_in: 1,
-        });
+            false,
+            1,
+        );
         assert_eq!(need_fact, want_need_fact);
     }
 }
@@ -62,17 +60,17 @@ fn map_match_fraction_uses_exact_in_zone_keys_over_global_span() {
         (0.5, 10_000, 50, 100, 199, Some(0), 0.01),
         (1.0, 999, 10, 0, 9, None, 0.1),
     ] {
-        let got = map_match_fraction(MapMatchFractionArgs {
+        let got = map_match_fraction(
             time_frac,
-            has_mem_bounds: true,
-            mem_min: 0,
+            true,
+            0,
             mem_max,
             mem_nkeys,
-            has_mem_zone: true,
+            true,
             mz_min,
             mz_max,
             in_zone_keys,
-        });
+        );
         assert!((got - expect).abs() < 1e-12, "got={got} expect={expect}");
     }
 }

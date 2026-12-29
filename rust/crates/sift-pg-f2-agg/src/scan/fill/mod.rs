@@ -11,8 +11,8 @@ use crate::map::abi::make_str_view;
 use crate::preagg::core::sift_agg_dict_gen;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::scan::fill::pg_scan::{
-    SiftPgSfJsonOpArgs, set_inv_err, sift_f2e_pg_varlena_bytes, sift_pg_sf_batch_op,
-    sift_pg_sf_bind_gates, sift_pg_sf_json_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
+    set_inv_err, sift_f2e_pg_varlena_bytes, sift_pg_sf_batch_op, sift_pg_sf_bind_gates,
+    sift_pg_sf_json_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
 };
 pub use crate::scan::fill::scan::morsel::*;
 use crate::source::datum_sink::sift_r3_rs_f2_agg_fill_datum;
@@ -21,7 +21,7 @@ pub use abi::*;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use member::{FillMemberImplArgs, fill_member_impl, member_raise_impl};
+use member::{fill_member_impl, member_raise_impl};
 pub use prepare::*;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
@@ -154,14 +154,12 @@ unsafe fn fill_exceptions_impl(
                     0,
                     *cv.xpay.add(r),
                     *cv.xplen.add(r),
-                    SiftPgSfJsonOpArgs {
-                        fval: 0.0,
-                        cx: (*s).batch_cx,
-                        i_out: &mut iv,
-                        f_out: ptr::null_mut(),
-                        s_out: ptr::null_mut(),
-                        err: &mut *err,
-                    },
+                    0.0,
+                    (*s).batch_cx,
+                    &mut iv,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut *err,
                 ) != 0;
                 return_on_error!(err, ptr::null_mut());
                 if ok {
@@ -187,14 +185,12 @@ unsafe fn fill_exceptions_impl(
                 cr.cls,
                 *cv.xpay.add(r),
                 *cv.xplen.add(r),
-                SiftPgSfJsonOpArgs {
-                    fval: 0.0,
-                    cx: (*s).batch_cx,
-                    i_out: &mut iv,
-                    f_out: &mut fv,
-                    s_out: &mut sv,
-                    err: &mut *err,
-                },
+                0.0,
+                (*s).batch_cx,
+                &mut iv,
+                &mut fv,
+                &mut sv,
+                &mut *err,
             );
             return_on_error!(err, ptr::null_mut());
             if res == SAGG_JX_RAISES as i32 {
@@ -237,40 +233,25 @@ pub(crate) unsafe fn raise_row_impl(
             (*c).cls,
             *v.xpay.add(ru),
             *v.xplen.add(ru),
-            SiftPgSfJsonOpArgs {
-                fval: 0.0,
-                cx: (*s).batch_cx,
-                i_out: ptr::null_mut(),
-                f_out: ptr::null_mut(),
-                s_out: ptr::null_mut(),
-                err,
-            },
+            0.0,
+            (*s).batch_cx,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            err,
         );
     }
 }
-struct FillColImplArgs<'a0> {
+unsafe fn fill_col_impl(
     s: *mut CAggScan,
     c: *mut CAggCol,
-    cv: &'a0 CColView,
+    cv: &CColView,
     off: usize,
     n: usize,
     part_gen: u64,
     mask: *const u64,
     can_borrow: bool,
     err: *mut SiftErrBuf,
-}
-unsafe fn fill_col_impl(
-    FillColImplArgs {
-        s,
-        c,
-        cv,
-        off,
-        n,
-        part_gen,
-        mask,
-        can_borrow,
-        err,
-    }: FillColImplArgs<'_>,
 ) {
     unsafe {
         let cr = &mut *c;
@@ -639,35 +620,19 @@ pub unsafe extern "C" fn sift_f2_agg_ensure_col_leaves(
         });
     }
 }
-pub(crate) struct FillOneColImplArgs {
-    pub(crate) s: *mut CAggScan,
-    pub(crate) i: c_int,
-    pub(crate) views: *const CColView,
-    pub(crate) tid: *const u64,
-    pub(crate) score: *const f32,
-    pub(crate) part_gen: u64,
-    pub(crate) off: c_int,
-    pub(crate) n: c_int,
-    pub(crate) mask: *const u64,
-    pub(crate) active: c_int,
-    pub(crate) raises: *mut *mut *mut u64,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn fill_one_col_impl(
-    FillOneColImplArgs {
-        s,
-        i,
-        views,
-        tid,
-        score,
-        part_gen,
-        off,
-        n,
-        mask,
-        active,
-        raises,
-        err,
-    }: FillOneColImplArgs,
+    s: *mut CAggScan,
+    i: c_int,
+    views: *const CColView,
+    tid: *const u64,
+    score: *const f32,
+    part_gen: u64,
+    off: c_int,
+    n: c_int,
+    mask: *const u64,
+    active: c_int,
+    raises: *mut *mut *mut u64,
+    err: *mut SiftErrBuf,
 ) {
     if s.is_null() || i < 0 || n < 0 {
         return;
@@ -706,37 +671,28 @@ pub(crate) unsafe fn fill_one_col_impl(
             cr.vec.data = buf.cast();
             let head = &*views.add(cr.leaf as usize);
             let words = opt_slice(mask, nu.div_ceil(64));
-            let _ = sift_r3_rs_f2_agg_fill_datum(cr, head, off, n, sr.batch_cx, words, err);
+            sift_r3_rs_f2_agg_fill_datum(cr, head, off, n, sr.batch_cx, words, err);
         } else {
             let rows = if cr.jmember > 0 {
                 let buf = ensure_col_buf(s, c, &mut *err);
                 return_on_error!(err);
                 cr.vec.data = buf.cast();
-                fill_member_impl(FillMemberImplArgs {
-                    s,
-                    c,
-                    views,
-                    tid,
-                    off,
-                    n,
-                    mask,
-                    err,
-                })
+                fill_member_impl(s, c, views, tid, off, n, mask, err)
             } else {
                 let cv = &*views.add(cr.leaf as usize);
                 let dgen = sift_agg_dict_gen(sr.host, part_gen);
                 let eff_mask = if active * 2 < n { mask } else { ptr::null() };
-                fill_col_impl(FillColImplArgs {
+                fill_col_impl(
                     s,
                     c,
                     cv,
-                    off: offu,
-                    n: nu,
-                    part_gen: dgen,
-                    mask: eff_mask,
-                    can_borrow: part_gen != 0 && cv.xpay.is_null(),
+                    offu,
+                    nu,
+                    dgen,
+                    eff_mask,
+                    part_gen != 0 && cv.xpay.is_null(),
                     err,
-                });
+                );
                 if !err_failed(err) && cr.json {
                     fill_exceptions_impl(s, c, cv, offu, nu, mask, err)
                 } else {
@@ -775,20 +731,9 @@ pub unsafe extern "C" fn sift_f2_agg_fill_one_col(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            fill_one_col_impl(FillOneColImplArgs {
-                s,
-                i,
-                views,
-                tid,
-                score,
-                part_gen,
-                off,
-                n,
-                mask,
-                active,
-                raises,
-                err: eb,
-            });
+            fill_one_col_impl(
+                s, i, views, tid, score, part_gen, off, n, mask, active, raises, eb,
+            );
             err_status(eb)
         });
     }

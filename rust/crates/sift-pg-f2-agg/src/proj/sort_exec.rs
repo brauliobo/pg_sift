@@ -145,7 +145,6 @@ pub(crate) mod ext {
     pub(crate) use crate::leaf::trampolines::sift_r3_pg_sort_part_next_cb;
     pub(crate) use crate::proj::ctx_key::sift_agg_proj_query_pred;
     pub(crate) use crate::proj::sort::{
-        SiftR3PgSortCtxAllocOpenArgs, SiftR3PgSortCursorOnSeekArgs, SiftR3PgSortScanRestArgs,
         sift_r3_pg_phase_open_stream, sift_r3_pg_phase_open_streams, sift_r3_pg_sort_call_vet,
         sift_r3_pg_sort_ctx_alloc_open, sift_r3_pg_sort_cursor_close,
         sift_r3_pg_sort_cursor_on_seek, sift_r3_pg_sort_cursor_step, sift_r3_pg_sort_host_view,
@@ -332,31 +331,17 @@ unsafe fn compute_first_key_bounds(
         first_key_bounds(lead_leaf, &adapted)
     }
 }
-pub(crate) struct InitStreamArgs<'a0, 'a1> {
-    pub(crate) s: &'a0 mut SiftAggSortScan,
-    pub(crate) p: &'a1 mut CPartStream,
-    pub(crate) read: *mut c_void,
-    pub(crate) dead: *mut c_void,
-    pub(crate) guard: *mut c_void,
-    pub(crate) preds: *const CSiftProjPred,
-    pub(crate) row: *mut CSiftCell,
-    pub(crate) stale: bool,
-    pub(crate) first_kind: u32,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn init_stream(
-    InitStreamArgs {
-        s,
-        p,
-        read,
-        dead,
-        guard,
-        preds,
-        row,
-        stale,
-        first_kind,
-        err,
-    }: InitStreamArgs<'_, '_>,
+    s: &mut SiftAggSortScan,
+    p: &mut CPartStream,
+    read: *mut c_void,
+    dead: *mut c_void,
+    guard: *mut c_void,
+    preds: *const CSiftProjPred,
+    row: *mut CSiftCell,
+    stale: bool,
+    first_kind: u32,
+    err: *mut SiftErrBuf,
 ) {
     unsafe {
         let spec = &*s.sv.spec;
@@ -385,16 +370,16 @@ pub(crate) unsafe fn init_stream(
             }
         }
         let mut seeked = false;
-        let cur = sift_r3_pg_sort_cursor_on_seek(SiftR3PgSortCursorOnSeekArgs {
+        let cur = sift_r3_pg_sort_cursor_on_seek(
             read,
-            pps: s.pps,
-            spec: s.sv.spec,
+            s.pps,
+            s.sv.spec,
             preds,
-            npreds: s.hv.npreds,
-            seek_cx: s.seek_cx,
-            seeked_out: &mut seeked,
-            err: &mut *err,
-        });
+            s.hv.npreds,
+            s.seek_cx,
+            &mut seeked,
+            &mut *err,
+        );
         return_on_error!(err);
         if seeked {
             s.nseeked += 1;
@@ -428,30 +413,18 @@ pub(crate) unsafe fn init_stream(
         }
     }
 }
-use crate::common::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
+use crate::common::{err_failed, finish_out, sift_host_pg_mcxt_delete};
 use crate::proj::sort_open::open_streams;
 use sift_abi::{SiftErrBuf, SiftStatus};
-pub(crate) struct SiftR3RsProjSortBeginArgs<'a0, 'a1> {
-    pub(crate) h: *const c_void,
-    pub(crate) rq: *const CSiftAggProjQuery,
-    pub(crate) vet: SiftAggSortVetFn,
-    pub(crate) vet_arg: *mut c_void,
-    pub(crate) vet_all: bool,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) out: &'a0 mut *mut SiftAggSortScan,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
-    SiftR3RsProjSortBeginArgs {
-        h,
-        rq,
-        vet,
-        vet_arg,
-        vet_all,
-        cx,
-        out,
-        err,
-    }: SiftR3RsProjSortBeginArgs<'_, '_>,
+    h: *const c_void,
+    rq: *const CSiftAggProjQuery,
+    vet: SiftAggSortVetFn,
+    vet_arg: *mut c_void,
+    vet_all: bool,
+    cx: *mut HostMemCtx,
+    out: &mut *mut SiftAggSortScan,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: *mut SiftAggSortScan = (|| -> *mut SiftAggSortScan {
@@ -475,16 +448,16 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
             sift_r3_pg_sort_host_view(h, &mut s.hv);
             let q = query_with_preds(&s.hv, &*rq);
             let mut ch = CSiftAggProjChoice::default();
-            let opened = sift_r3_pg_sort_ctx_alloc_open(SiftR3PgSortCtxAllocOpenArgs {
+            let opened = sift_r3_pg_sort_ctx_alloc_open(
                 h,
-                q: &q,
-                ctx_out: &mut s.ctx_storage,
-                cv_out: &mut s.cv,
-                ch_out: &mut ch,
-                src_out: &mut s.src_ptr,
-                sv_out: &mut s.sv,
+                &q,
+                &mut s.ctx_storage,
+                &mut s.cv,
+                &mut ch,
+                &mut s.src_ptr,
+                &mut s.sv,
                 err,
-            });
+            );
             if err_failed(err) || !opened || ch.cand < 0 {
                 sift_r3_pg_mcxt_switch(old);
                 sift_host_pg_mcxt_delete(scan_cx, err);
@@ -607,10 +580,7 @@ pub(crate) unsafe fn sift_agg_proj_sort_stats(s: *const SiftAggSortScan) -> CSif
         st
     }
 }
-pub(crate) unsafe fn sift_r3_rs_proj_sort_end(
-    s: *mut SiftAggSortScan,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rs_proj_sort_end(s: *mut SiftAggSortScan, err: &mut SiftErrBuf) {
     unsafe {
         (|| {
             if s.is_null() {
@@ -629,6 +599,5 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_end(
             }
             host_free_ptr(s);
         })();
-        err_status(err)
     }
 }

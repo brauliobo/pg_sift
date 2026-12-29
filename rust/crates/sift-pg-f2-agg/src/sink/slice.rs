@@ -239,7 +239,7 @@ pub unsafe fn sift_f2_pull_jtype_raw(p: *const c_void, leaf: c_int) -> u32 {
         if p.is_null() || leaf < 0 {
             return SVEC_STRVIEW;
         }
-        let kinds = { pull_field::<*const u32>(p, OFF_KINDS) };
+        let kinds = pull_field::<*const u32>(p, OFF_KINDS);
         let k = *kinds.add(leaf as usize);
         if k == SIFT_CELL_F8 {
             SVEC_F64
@@ -415,7 +415,7 @@ unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut 
             pull_field::<*mut *mut i64>(p, OFF_BOOLS),
         );
         let is_bools = !(*bools_arr.add(idx)).is_null();
-        let rb = { pull_field::<*const CSiftRowBuf>(p, OFF_RB) };
+        let rb = pull_field::<*const CSiftRowBuf>(p, OFF_RB);
         ptr::write_bytes(p_valid, 0, VEC_WORDS);
         sift_f2_pull_nan_reset(p, i);
         let mut nulls = false;
@@ -617,7 +617,7 @@ pub(crate) unsafe fn pull_index_payload_impl(
         let leaf = (*spec.col.add(idx)).leaf;
         let is_slab = pull_field::<bool>(p, OFF_IS_SLAB);
         if is_slab {
-            let rb = { pull_field::<*const CSiftRowBuf>(p, OFF_RB) };
+            let rb = pull_field::<*const CSiftRowBuf>(p, OFF_RB);
             return rowbuf_payload(rb, leaf, at, len);
         }
         let tags = granule_tags(p, i, err);

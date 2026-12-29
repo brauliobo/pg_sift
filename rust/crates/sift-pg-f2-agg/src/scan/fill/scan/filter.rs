@@ -2,14 +2,14 @@ use crate::common::{err_failed, err_status, host_free_ptr};
 use crate::preagg::filter::{sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match};
 use crate::scan::fill::member::member_raise_expr_impl;
 use crate::scan::fill::pg_scan::{
-    SiftPgSfltPipeOpArgs, mcxt_switch, pg_list_len, pg_list_nth, sift_pg_sf_batch_op,
-    sift_pg_sf_bind_gates, sift_pg_sflt_pipe_op,
+    mcxt_switch, pg_list_len, pg_list_nth, sift_pg_sf_batch_op, sift_pg_sf_bind_gates,
+    sift_pg_sflt_pipe_op,
 };
 use crate::scan::fill::scan::bin_keys_impl;
 use crate::scan::fill::{
-    CAggDerived, CAggRaises, CAggScan, CAggSliceFill, F2ScanBatch, FillOneColImplArgs,
-    SIFT_AGG_SCORE_ATTNO, col_raises_impl, ensure_col_leaves_impl, fill_one_col_impl,
-    raise_at_impl, raise_row_impl, spec_fvec,
+    CAggDerived, CAggRaises, CAggScan, CAggSliceFill, F2ScanBatch, SIFT_AGG_SCORE_ATTNO,
+    col_raises_impl, ensure_col_leaves_impl, fill_one_col_impl, raise_at_impl, raise_row_impl,
+    spec_fvec,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
@@ -284,20 +284,20 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
                     if err_failed(eb) {
                         break;
                     }
-                    fill_one_col_impl(FillOneColImplArgs {
+                    fill_one_col_impl(
                         s,
-                        i: i as c_int,
-                        views: f.views,
-                        tid: f.tid,
-                        score: f.score,
-                        part_gen: f.part_gen,
-                        off: f.off,
-                        n: f.n,
-                        mask: (*s).bs.mask.as_ptr(),
-                        active: c_int::from((*s).bs.n_active),
-                        raises: &mut raises,
-                        err: eb,
-                    });
+                        i as c_int,
+                        f.views,
+                        f.tid,
+                        f.score,
+                        f.part_gen,
+                        f.off,
+                        f.n,
+                        (*s).bs.mask.as_ptr(),
+                        c_int::from((*s).bs.n_active),
+                        &mut raises,
+                        eb,
+                    );
                     if err_failed(eb) {
                         break;
                     }
@@ -308,7 +308,6 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
         });
     }
 }
-#[repr(C)]
 struct LateRow {
     s: *mut CAggScan,
     views: *const CColView,
@@ -414,16 +413,16 @@ unsafe fn conds_raising(
 ) -> c_int {
     unsafe {
         let mut atts = [0i32; 64];
-        let n = sift_pg_sflt_pipe_op(SiftPgSfltPipeOpArgs {
-            op: 4,
-            p: atts.len() as *mut _,
-            a0: conds.cast_mut(),
-            b0: conds2.cast_mut(),
-            c0: atts.as_mut_ptr().cast(),
-            cb_i: ptr::null(),
-            cb_e: ptr::null(),
-            err: &mut *err,
-        }) as usize;
+        let n = sift_pg_sflt_pipe_op(
+            4,
+            atts.len() as *mut _,
+            conds.cast_mut(),
+            conds2.cast_mut(),
+            atts.as_mut_ptr().cast(),
+            ptr::null(),
+            ptr::null(),
+            &mut *err,
+        ) as usize;
         return_on_error!(err, -1);
         {
             let p = &*(*s).pipe.cast::<CSiftAggPipe>();
@@ -481,21 +480,20 @@ unsafe extern "C" fn raise_late_jexpr_cb(
     unsafe {
         let lr = &*arg.cast::<LateRow>();
         pg_global::call(|eb| {
-            let _ = sift_pg_sflt_pipe_op(SiftPgSfltPipeOpArgs {
-                op: 3,
-                p: p.cast(),
-                a0: b.cast(),
-                b0: (*lr.s).batch_cx.cast(),
-                c0: arg.cast(),
-                cb_i: (late_any_slot_raising_cb as *const u8).cast(),
-                cb_e: (late_make_expr_cb as *const u8).cast(),
-                err: eb,
-            });
+            let _ = sift_pg_sflt_pipe_op(
+                3,
+                p.cast(),
+                b.cast(),
+                (*lr.s).batch_cx.cast(),
+                arg.cast(),
+                (late_any_slot_raising_cb as *const u8).cast(),
+                (late_make_expr_cb as *const u8).cast(),
+                eb,
+            );
             err_status(eb)
         });
     }
 }
-#[repr(C)]
 struct ScanRaiseCtx {
     s: *const CAggScan,
     r: *const CAggRaises,
@@ -564,27 +562,15 @@ unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int, err: *
         bin_keys_impl(s, &none, err);
     }
 }
-pub(crate) struct PipeRaiseRowImplArgs {
-    pub(crate) s: *mut CAggScan,
-    pub(crate) views: *const CColView,
-    pub(crate) tid: *const u64,
-    pub(crate) r: *const CAggRaises,
-    pub(crate) off: c_int,
-    pub(crate) n: c_int,
-    pub(crate) i: c_int,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn pipe_raise_row_impl(
-    PipeRaiseRowImplArgs {
-        s,
-        views,
-        tid,
-        r,
-        off,
-        n,
-        i,
-        err,
-    }: PipeRaiseRowImplArgs,
+    s: *mut CAggScan,
+    views: *const CColView,
+    tid: *const u64,
+    r: *const CAggRaises,
+    off: c_int,
+    n: c_int,
+    i: c_int,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let lr = LateRow {
@@ -658,16 +644,16 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         let mut gcol: c_int = -1;
         {
             let mut atts = [0i32; 64];
-            let na = sift_pg_sflt_pipe_op(SiftPgSfltPipeOpArgs {
-                op: 4,
-                p: atts.len() as *mut _,
-                a0: x.jexpr.cast(),
-                b0: ptr::null_mut(),
-                c0: atts.as_mut_ptr().cast(),
-                cb_i: ptr::null(),
-                cb_e: ptr::null(),
-                err: &mut *err,
-            }) as usize;
+            let na = sift_pg_sflt_pipe_op(
+                4,
+                atts.len() as *mut _,
+                x.jexpr.cast(),
+                ptr::null_mut(),
+                atts.as_mut_ptr().cast(),
+                ptr::null(),
+                ptr::null(),
+                &mut *err,
+            ) as usize;
             return_on_error!(err, false);
             for &att in &atts[..na.min(atts.len())] {
                 let k = slot_raising(s, r, p.rslot[(att - 1) as usize], i);
@@ -714,16 +700,16 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         let mut fcol_ptr: *mut c_int = ptr::null_mut();
         if !g.raise_groups {
             let mut ctx = ScanRaiseCtx { s, r, i };
-            fcol_ptr = sift_pg_sflt_pipe_op(SiftPgSfltPipeOpArgs {
-                op: 0,
-                p: (*s).pipe.cast(),
-                a0: ptr::addr_of_mut!(ctx).cast(),
-                b0: ptr::null_mut(),
-                c0: ptr::null(),
-                cb_i: (scan_slot_raising_cb as *const u8).cast(),
-                cb_e: ptr::null(),
-                err: &mut *err,
-            })
+            fcol_ptr = sift_pg_sflt_pipe_op(
+                0,
+                (*s).pipe.cast(),
+                ptr::addr_of_mut!(ctx).cast(),
+                ptr::null_mut(),
+                ptr::null(),
+                (scan_slot_raising_cb as *const u8).cast(),
+                ptr::null(),
+                &mut *err,
+            )
             .cast::<c_int>();
             return_on_error!(err, false);
             g.filter_col = fcol_ptr;
@@ -739,16 +725,16 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         (*s).bs.has_sel = false;
         derive_joined(s, r, i, err);
         if !err_failed(err) {
-            let _ = sift_pg_sflt_pipe_op(SiftPgSfltPipeOpArgs {
-                op: 1,
-                p: (*s).pipe.cast(),
-                a0: (*s).fact.cast(),
-                b0: ptr::addr_of_mut!((*s).bs).cast(),
-                c0: ptr::addr_of!(g).cast(),
-                cb_i: ptr::null(),
-                cb_e: ptr::null(),
-                err: &mut *err,
-            });
+            let _ = sift_pg_sflt_pipe_op(
+                1,
+                (*s).pipe.cast(),
+                (*s).fact.cast(),
+                ptr::addr_of_mut!((*s).bs).cast(),
+                ptr::addr_of!(g).cast(),
+                ptr::null(),
+                ptr::null(),
+                &mut *err,
+            );
         }
         host_free_ptr(fcol_ptr);
         g.raise_groups
@@ -791,16 +777,16 @@ pub(crate) unsafe fn cut_equi_filter_impl(
                 }
                 pr.key[k] = *(*s).fact.add(slot as usize);
             }
-            let _ = sift_pg_sflt_pipe_op(SiftPgSfltPipeOpArgs {
-                op: 2,
-                p: p.dim[d].cast_mut().cast(),
-                a0: ptr::addr_of_mut!(pr).cast(),
-                b0: p.r#match.cast(),
-                c0: ptr::null(),
-                cb_i: ptr::null(),
-                cb_e: ptr::null(),
-                err: &mut *err,
-            });
+            let _ = sift_pg_sflt_pipe_op(
+                2,
+                p.dim[d].cast_mut().cast(),
+                ptr::addr_of_mut!(pr).cast(),
+                p.r#match.cast(),
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                &mut *err,
+            );
             return_on_error!(err, false);
             sift_star_apply(
                 p.dim[d],

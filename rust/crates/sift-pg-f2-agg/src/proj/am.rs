@@ -149,17 +149,17 @@ pub unsafe fn sift_r3_pg_proj_am_indexes(
 ) -> *mut c_void {
     unsafe {
         let mut idxs = ptr::null_mut();
-        let am = { (*(crate::host().sift_catalog)()).proj_am };
+        let am = (*(crate::host().sift_catalog)()).proj_am;
         if !(sift_enable_agg.load(core::sync::atomic::Ordering::Relaxed)
             && { sift_enable_scan }
             && am != 0)
         {
             return idxs;
         }
-        let list = { f2_rel_index_list(rel, err) };
+        let list = f2_rel_index_list(rel, err);
         for i in 0..sift_r3_pg_list_len(list) {
-            let ix = { sift_r3_pg_list_nth(list, i) };
-            let (st, ir) = { expr::read_index_info(ix.cast(), err) };
+            let ix = sift_r3_pg_list_nth(list, i);
+            let (st, ir) = expr::read_index_info(ix.cast(), err);
             if st != SiftStatus::Ok {
                 return ptr::null_mut();
             }
@@ -212,15 +212,15 @@ pub unsafe fn sift_r3_pg_proj_am_base_index(
             return ptr::null_mut();
         }
         let mut rr = sift_pg_base::req!(expr::F2AsRelInfo; relation: (rel.cast_mut()).cast());
-        let (status, br_fields) = { crate::leaf::pg_req::f2_rel_fields(base.cast(), false, err) };
+        let (status, br_fields) = crate::leaf::pg_req::f2_rel_fields(base.cast(), false, err);
         if status != SiftStatus::Ok || { sift_f2as_rel_info(&mut rr, err) } != SiftStatus::Ok {
             return ptr::null_mut();
         }
         let want_oid = br_fields.oid;
         let list = rr.indexes;
-        let n = { sift_r3_pg_list_len(list.cast()) };
+        let n = sift_r3_pg_list_len(list.cast());
         for i in 0..n {
-            let ix = { sift_r3_pg_list_nth(list.cast(), i) };
+            let ix = sift_r3_pg_list_nth(list.cast(), i);
             let mut ir = sift_pg_base::req!(expr::F2AsIndexInfo; index: (ix).cast());
             if { sift_f2as_index_info(&mut ir, err) } != SiftStatus::Ok {
                 return ptr::null_mut();
@@ -260,7 +260,7 @@ pub unsafe fn sift_r3_pg_proj_am_pick(
             let mut pr = expr::F2AsQuarantinePlanned {
                 relation: (idx).cast(),
             };
-            let _ = { sift_f2as_quarantine_planned(&mut pr, err) };
+            let _ = sift_f2as_quarantine_planned(&mut pr, err);
             return false;
         }
         let mut psr = sift_pg_base::req!(expr::F2AsDerivedSpec; relation: (idx).cast(), base: (base.cast_mut()).cast(), spec: (cols.cast_mut()).cast(), options: (spec).cast());
@@ -365,8 +365,8 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         if sift_f2as_derived_spec(&mut psr, err) != SiftStatus::Ok || !psr.valid {
             return false;
         }
-        let (_, rfr) = { f2_rel_fields(idx.cast(), false, err) };
-        let name_bytes = { CStr::from_ptr(rfr.name.cast::<c_char>()).to_bytes() };
+        let (_, rfr) = f2_rel_fields(idx.cast(), false, err);
+        let name_bytes = CStr::from_ptr(rfr.name.cast::<c_char>()).to_bytes();
         let copy_n = name_bytes.len().min(63);
         ptr::copy_nonoverlapping(name_bytes.as_ptr(), (*src).name.as_mut_ptr().cast(), copy_n);
         (*src).name[copy_n] = 0;
@@ -498,12 +498,12 @@ unsafe fn f2as_cov_proj_base(
     err: &mut SiftErrBuf,
 ) -> *const c_char {
     unsafe {
-        let col_am = { (*(crate::host().sift_catalog)()).col_am };
+        let col_am = (*(crate::host().sift_catalog)()).col_am;
         let v2_major = sift_col_v2_ops.major;
-        let list = { f2_rel_index_list(rel.cast(), err) };
+        let list = f2_rel_index_list(rel.cast(), err);
         for i in 0..sift_r3_pg_list_len(list) {
-            let ix = { sift_r3_pg_list_nth(list, i) };
-            let (st, ir) = { expr::read_index_info(ix.cast(), err) };
+            let ix = sift_r3_pg_list_nth(list, i);
+            let (st, ir) = expr::read_index_info(ix.cast(), err);
             if st != SiftStatus::Ok {
                 return ptr::null();
             }
@@ -527,7 +527,7 @@ unsafe fn f2as_cov_proj_base(
             }
             if bms_is_subset(req, at) {
                 let mut nr = sift_pg_base::req!(expr::F2AsCatalogName; kind: 0, oid: ir.oid);
-                let _ = { sift_f2as_catalog_name(&mut nr, err) };
+                let _ = sift_f2as_catalog_name(&mut nr, err);
                 return nr.result.cast();
             }
         }
@@ -550,15 +550,15 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
             return;
         }
         let qpk = rtr.pathkeys;
-        let npk = { sift_r3_pg_list_len(qpk.cast()) };
-        let max_k = { cbs_ext().max_keys };
+        let npk = sift_r3_pg_list_len(qpk.cast());
+        let max_k = cbs_ext().max_keys;
         if npk > max_k {
             return;
         }
         let mut keys = String::new();
         let mut req: *mut PgBitmapset = ptr::null_mut();
         for i in 0..npk {
-            let pk = { sift_r3_pg_list_nth(qpk.cast(), i) };
+            let pk = sift_r3_pg_list_nth(qpk.cast(), i);
             let mut pkr = sift_pg_base::req!(expr::F2AsPathKey; key: (pk).cast());
             if { sift_f2as_path_key(&mut pkr, err) } != SiftStatus::Ok {
                 return;
@@ -579,10 +579,10 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
             if { sift_f2as_type_oid(&mut fr, err) } != SiftStatus::Ok || pkr.family != fr.result {
                 return;
             }
-            let anr_p = { f2_cat_name(1, table, vr.attribute, ptr::null_mut(), err) };
+            let anr_p = f2_cat_name(1, table, vr.attribute, ptr::null_mut(), err);
             let mut qir = sift_pg_base::req!(expr::F2AsCatalogName; kind: 2, input: (anr_p).cast());
-            let _ = { sift_f2as_catalog_name(&mut qir, err) };
-            let qn = { CStr::from_ptr(qir.result.cast::<c_char>()).to_string_lossy() };
+            let _ = sift_f2as_catalog_name(&mut qir, err);
+            let qn = CStr::from_ptr(qir.result.cast::<c_char>()).to_string_lossy();
             if !keys.is_empty() {
                 keys.push_str(", ");
             }
@@ -599,26 +599,26 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
         }
         if qpk.is_null() && !rtr.limit.is_null() {
             let bri = relr.restrictions;
-            let nb = { sift_r3_pg_list_len(bri.cast()) };
+            let nb = sift_r3_pg_list_len(bri.cast());
             for i in 0..nb {
-                let ri = { sift_r3_pg_list_nth(bri.cast(), i) };
+                let ri = sift_r3_pg_list_nth(bri.cast(), i);
                 let mut cr = sift_pg_base::req!(expr::F2AsRestriction; restriction: (ri).cast());
-                let _ = { sift_f2as_restriction(&mut cr, err) };
+                let _ = sift_f2as_restriction(&mut cr, err);
                 let mut ocr =
                     sift_pg_base::req!(expr::F2AsOrConsts; expression: (cr.clause).cast());
                 if { sift_f2as_or_consts(&mut ocr, err) } != SiftStatus::Ok || ocr.column.is_null()
                 {
                     continue;
                 }
-                let (_, vr) = { expr::read_node_info(ocr.column.cast(), err) };
+                let (_, vr) = expr::read_node_info(ocr.column.cast(), err);
                 if vr.identifier != relr.relid
                     || vr.attribute <= 0
                     || !{ sift_derived_proj_orderable(vr.type_id, vr.collation) }
                 {
                     continue;
                 }
-                let fr_oid = { f2_type_oid(9, vr.type_id, ptr::null_mut(), err) };
-                let sr_st = { f2_op_strat(ocr.type_id, fr_oid, err) };
+                let fr_oid = f2_type_oid(9, vr.type_id, ptr::null_mut(), err);
+                let sr_st = f2_op_strat(ocr.type_id, fr_oid, err);
                 if sr_st == 0 {
                     continue;
                 }
@@ -634,10 +634,10 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
                 if !{ f2as_cov_proj_base(rel, sgl_ptr0.cast(), err) }.is_null() || {
                     get_rel_relam(table) == (*(crate::host().sift_catalog)()).tbl_am
                 } {
-                    let anr_p = { f2_cat_name(1, table, vr.attribute, ptr::null_mut(), err) };
+                    let anr_p = f2_cat_name(1, table, vr.attribute, ptr::null_mut(), err);
                     let mut qir =
                         sift_pg_base::req!(expr::F2AsCatalogName; kind: 2, input: (anr_p).cast());
-                    let _ = { sift_f2as_catalog_name(&mut qir, err) };
+                    let _ = sift_f2as_catalog_name(&mut qir, err);
                     keys.push_str(&{
                         CStr::from_ptr(qir.result.cast::<c_char>()).to_string_lossy()
                     });
@@ -649,7 +649,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
         if keys.is_empty() {
             return;
         }
-        let is_tbl = { get_rel_relam(table) == (*(crate::host().sift_catalog)()).tbl_am };
+        let is_tbl = get_rel_relam(table) == (*(crate::host().sift_catalog)()).tbl_am;
         let base = if is_tbl {
             ptr::null()
         } else {
@@ -659,12 +659,12 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
             return;
         }
         let mut qr = sift_pg_base::req!(expr::F2AsCatalogName; kind: 3, oid: table);
-        let _ = { sift_f2as_catalog_name(&mut qr, err) };
-        let tq = { CStr::from_ptr(qr.result.cast::<c_char>()).to_string_lossy() };
+        let _ = sift_f2as_catalog_name(&mut qr, err);
+        let tq = CStr::from_ptr(qr.result.cast::<c_char>()).to_string_lossy();
         let base_clause = if !base.is_null() {
             let mut ql =
                 sift_pg_base::req!(expr::F2AsCatalogName; kind: 4, input: (base.cast_mut()).cast());
-            let _ = { sift_f2as_catalog_name(&mut ql, err) };
+            let _ = sift_f2as_catalog_name(&mut ql, err);
             format!(
                 ", base = {}",
                 CStr::from_ptr(ql.result.cast::<c_char>()).to_string_lossy()
@@ -681,6 +681,6 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
             rows: relr.rows as i64,
             reason: (ddl.as_ptr().cast_mut()).cast(),
         };
-        let _ = { sift_f2as_advice(&mut adv, err) };
+        let _ = sift_f2as_advice(&mut adv, err);
     }
 }

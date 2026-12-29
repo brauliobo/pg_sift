@@ -179,13 +179,15 @@ pub unsafe fn sv_cmp(
     unsafe {
         if collid != 0 && !sift_r3_ps_collate_is_c(collid) {
             let mut c = 0i32;
-            let st = sift_r3_ps_varstr_cmp(
-                a.as_ptr(),
-                a.len as i32,
-                b.as_ptr(),
-                b.len as i32,
-                collid,
-                &mut c,
+            let st = crate::common::status(
+                sift_r3_ps_varstr_cmp(
+                    a.as_ptr(),
+                    a.len as i32,
+                    b.as_ptr(),
+                    b.len as i32,
+                    collid,
+                    &mut c,
+                ),
                 err,
             );
             st.into_result()?;
@@ -232,12 +234,8 @@ pub unsafe fn cell_cmp(
             SVEC_DATUM => {
                 let p = c.data.cast::<u64>();
                 let mut r = 0i32;
-                let st = sift_r3_ps_datum_cmp(
-                    c.cmp_fn.cast(),
-                    collid,
-                    *p.add(i),
-                    *p.add(j),
-                    &mut r,
+                let st = crate::common::status(
+                    sift_r3_ps_datum_cmp(c.cmp_fn.cast(), collid, *p.add(i), *p.add(j), &mut r),
                     err,
                 );
                 st.into_result()?;

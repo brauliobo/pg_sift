@@ -165,7 +165,7 @@ pub unsafe fn pipe_filter_residual(a: &mut CPipePgArgs) -> Result<(), SiftError>
     let p = a.pipe.cast::<CSiftAggPipe>();
     unsafe {
         let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
-        let target = { (*b).bs };
+        let target = (*b).bs;
         direct::resid_filter(p, b, target, a.i32_a, a.i32_b, false)?;
         let (act, all) = sift_agg_vexpr::pipe::count_active(&(*target).mask, (*target).n_raw);
         (*target).n_active = act;

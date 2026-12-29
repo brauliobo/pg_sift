@@ -2,14 +2,13 @@ use super::layout::ScanState;
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
 use crate::consts::{SCANKEY_SIZE, SIFT_GVIS_HEAP};
 use crate::leaf::pg::{
-    SiftF2asPgPrefetchColsArgs, sift_f2as_pg_am_endscan_free, sift_f2as_pg_am_replay_check,
-    sift_f2as_pg_call_gran_sink, sift_f2as_pg_cdi_map_patch, sift_f2as_pg_err_raise,
-    sift_f2as_pg_lazy_gran_load, sift_f2as_pg_part_dict_load, sift_f2as_pg_pin_aux,
-    sift_f2as_pg_pin_exc, sift_f2as_pg_prefetch_cols, sift_f2as_pg_row_mask_empty,
-    sift_f2as_pg_scan_collect, sift_f2as_pg_scan_count, sift_f2as_pg_scan_emit_tid,
-    sift_f2as_pg_scan_errctx, sift_f2as_pg_scan_prepare_run, sift_f2as_pg_stat_add,
-    sift_f2as_pg_tuplesort_get_tid, sift_f2as_pg_zone_bound_excludes, sift_f2e_pg_part_read_sec,
-    sift_r3_pg_mcxt_switch,
+    sift_f2as_pg_am_endscan_free, sift_f2as_pg_am_replay_check, sift_f2as_pg_call_gran_sink,
+    sift_f2as_pg_cdi_map_patch, sift_f2as_pg_err_raise, sift_f2as_pg_lazy_gran_load,
+    sift_f2as_pg_part_dict_load, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc,
+    sift_f2as_pg_prefetch_cols, sift_f2as_pg_row_mask_empty, sift_f2as_pg_scan_collect,
+    sift_f2as_pg_scan_count, sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_errctx,
+    sift_f2as_pg_scan_prepare_run, sift_f2as_pg_stat_add, sift_f2as_pg_tuplesort_get_tid,
+    sift_f2as_pg_zone_bound_excludes, sift_f2e_pg_part_read_sec, sift_r3_pg_mcxt_switch,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
 use crate::scan::bridge::CSiftTidIndexEntry;
@@ -320,43 +319,23 @@ pub(crate) unsafe fn scan_amendscan_impl(scan: *mut sift_abi::HostIndexScan, err
         sift_f2as_pg_am_endscan_free(s, cx, &mut *err);
     }
 }
-pub(crate) struct PaCallGranSinkImplArgs<'a0> {
-    pub(crate) s: *mut HostF2Scan,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) pin: *mut c_void,
-    pub(crate) pp: *const c_void,
-    pub(crate) schema: *const SiftColSchema,
-    pub(crate) g: u32,
-    pub(crate) g0: u32,
-    pub(crate) zones: *const *const SiftZone,
-    pub(crate) dg: *const c_void,
-    pub(crate) snap: *mut HostSnap,
-    pub(crate) decided: *mut bool,
-    pub(crate) offer_zones: *mut *const SiftZone,
-    pub(crate) offer_exc: *mut bool,
-    pub(crate) pend_hit: bool,
-    pub(crate) px: *const HostPendingIndex,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn pa_call_gran_sink_impl(
-    PaCallGranSinkImplArgs {
-        s,
-        rel,
-        pin,
-        pp,
-        schema,
-        g,
-        g0,
-        zones,
-        dg,
-        snap,
-        decided,
-        offer_zones,
-        offer_exc,
-        pend_hit,
-        px,
-        err,
-    }: PaCallGranSinkImplArgs<'_>,
+    s: *mut HostF2Scan,
+    rel: *mut HostRel,
+    pin: *mut c_void,
+    pp: *const c_void,
+    schema: *const SiftColSchema,
+    g: u32,
+    g0: u32,
+    zones: *const *const SiftZone,
+    dg: *const c_void,
+    snap: *mut HostSnap,
+    decided: *mut bool,
+    offer_zones: *mut *const SiftZone,
+    offer_exc: *mut bool,
+    pend_hit: bool,
+    px: *const HostPendingIndex,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let part_preds = pp.cast::<CPartPreds>();
     let state = s.cast::<ScanState>();
@@ -419,31 +398,17 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
         ok
     }
 }
-pub(crate) struct PaBatchLeafZoneImplArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) part: *const sift_abi::handles::SiftPart,
-    pub(crate) pp: *const c_void,
-    pub(crate) g: u32,
-    pub(crate) nrows: u32,
-    pub(crate) has_cdi: bool,
-    pub(crate) leaf: c_int,
-    pub(crate) zone_out: *mut SiftZone,
-    pub(crate) nrows_out: *mut u32,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn pa_batch_leaf_zone_impl(
-    PaBatchLeafZoneImplArgs {
-        rel,
-        part,
-        pp,
-        g,
-        nrows,
-        has_cdi,
-        leaf,
-        zone_out,
-        nrows_out,
-        err,
-    }: PaBatchLeafZoneImplArgs<'_>,
+    rel: *mut HostRel,
+    part: *const sift_abi::handles::SiftPart,
+    pp: *const c_void,
+    g: u32,
+    nrows: u32,
+    has_cdi: bool,
+    leaf: c_int,
+    zone_out: *mut SiftZone,
+    nrows_out: *mut u32,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let part_preds = pp.cast::<CPartPreds>();
@@ -495,18 +460,18 @@ pub(crate) unsafe fn pa_deferred_leaf_zone_impl(
 ) -> bool {
     unsafe {
         let load = ctx.cast::<F2DeferredLoadCtx>();
-        pa_batch_leaf_zone_impl(PaBatchLeafZoneImplArgs {
-            rel: (*load).rel,
-            part: (*load).part.cast(),
-            pp: (*load).pp.cast(),
-            g: (*load).g,
-            nrows: (*load).n as u32,
-            has_cdi: (*load).has_cdi,
+        pa_batch_leaf_zone_impl(
+            (*load).rel,
+            (*load).part.cast(),
+            (*load).pp.cast(),
+            (*load).g,
+            (*load).n as u32,
+            (*load).has_cdi,
             leaf,
             zone_out,
             nrows_out,
             err,
-        })
+        )
     }
 }
 pub(crate) unsafe fn pa_deferred_load_elems_impl(
@@ -556,43 +521,23 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
         sift_r3_pg_mcxt_switch(old);
     }
 }
-pub(crate) struct PaPrefetchWindowImplArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) s: *mut HostF2Scan,
-    pub(crate) pin: *mut c_void,
-    pub(crate) pp: *const c_void,
-    pub(crate) schema: *const SiftColSchema,
-    pub(crate) dir: *const c_void,
-    pub(crate) zones: *const *const SiftZone,
-    pub(crate) bound_zones: *const SiftZone,
-    pub(crate) g0: u32,
-    pub(crate) w: *mut c_void,
-    pub(crate) tix: *const CSiftTidIndexEntry,
-    pub(crate) snap: *mut HostSnap,
-    pub(crate) offer_zones: *mut *const SiftZone,
-    pub(crate) offer_exc: *mut bool,
-    pub(crate) px: *const HostPendingIndex,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn pa_prefetch_window_impl(
-    PaPrefetchWindowImplArgs {
-        rel,
-        s,
-        pin,
-        pp,
-        schema,
-        dir,
-        zones,
-        bound_zones,
-        g0,
-        w,
-        tix,
-        snap,
-        offer_zones,
-        offer_exc,
-        px,
-        err,
-    }: PaPrefetchWindowImplArgs,
+    rel: *mut HostRel,
+    s: *mut HostF2Scan,
+    pin: *mut c_void,
+    pp: *const c_void,
+    schema: *const SiftColSchema,
+    dir: *const c_void,
+    zones: *const *const SiftZone,
+    bound_zones: *const SiftZone,
+    g0: u32,
+    w: *mut c_void,
+    tix: *const CSiftTidIndexEntry,
+    snap: *mut HostSnap,
+    offer_zones: *mut *const SiftZone,
+    offer_exc: *mut bool,
+    px: *const HostPendingIndex,
+    err: *mut SiftErrBuf,
 ) {
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     let part_preds = pp.cast::<CPartPreds>();
@@ -628,7 +573,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
             }
             let g = w_base + i;
             if !bound_zones.is_null() {
-                let sl = { *(*state).sink_leaves.add((*state).bound_sink_leaf as usize) };
+                let sl = *(*state).sink_leaves.add((*state).bound_sink_leaf as usize);
                 let he = sift_f2_exc_has(exc, nexc, g, sl);
                 let bound = (*state).bound;
                 if sift_f2as_pg_zone_bound_excludes(bound.cast(), bound_zones.add(g as usize), he) {
@@ -667,7 +612,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                     ptr::null()
                 };
                 let ph = sift_f2_pending_granule(cd_map, g, px, tix_g);
-                let ans = pa_call_gran_sink_impl(PaCallGranSinkImplArgs {
+                let ans = pa_call_gran_sink_impl(
                     s,
                     rel,
                     pin,
@@ -678,13 +623,13 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                     zones,
                     dg,
                     snap,
-                    decided: decided.add(iu * np),
+                    decided.add(iu * np),
                     offer_zones,
                     offer_exc,
-                    pend_hit: ph,
+                    ph,
                     px,
-                    err: &mut *err,
-                });
+                    &mut *err,
+                );
                 return_on_error!(err);
                 if ans {
                     *skip = true;
@@ -732,7 +677,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                     want_tids = !((*state).tids_unneeded);
                     sift_f2_scan_used_cols(s, schema, used.as_mut_ptr(), &mut all_used)
                 } else {
-                    let preds = { (*state).preds };
+                    let preds = (*state).preds;
                     let cols = sch.cols;
                     let mut nu = 0i32;
                     for k in 0..npreds as usize {
@@ -751,16 +696,16 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                 };
                 if nused > 0 || want_tids {
                     let part = (*f2_part_pin).part;
-                    let pf = sift_f2as_pg_prefetch_cols(SiftF2asPgPrefetchColsArgs {
-                        rel: rel,
-                        part: part,
-                        dir: gdir,
-                        spans: spans.as_ptr(),
-                        ns: ns,
-                        want: if all_used { ptr::null() } else { used.as_ptr() },
-                        want_tids: want_tids,
-                        err: err,
-                    });
+                    let pf = sift_f2as_pg_prefetch_cols(
+                        rel,
+                        part,
+                        gdir,
+                        spans.as_ptr(),
+                        ns,
+                        if all_used { ptr::null() } else { used.as_ptr() },
+                        want_tids,
+                        err,
+                    );
                     if !err_failed(err) && pf > 0 {
                         sift_f2as_pg_stat_add(4, pf);
                         if !grans.is_null() {
@@ -816,27 +761,15 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
         )
     }
 }
-pub(crate) struct PaZonesCheckImplArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) s: *mut HostF2Scan,
-    pub(crate) pin: *mut c_void,
-    pub(crate) has_col_delta: bool,
-    pub(crate) d: *const CSiftPartDesc,
-    pub(crate) px: *const HostPendingIndex,
-    pub(crate) ng_out: &'a0 mut u32,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn pa_zones_check_impl(
-    PaZonesCheckImplArgs {
-        rel,
-        s,
-        pin,
-        has_col_delta,
-        d,
-        px,
-        ng_out,
-        err,
-    }: PaZonesCheckImplArgs<'_>,
+    rel: *mut HostRel,
+    s: *mut HostF2Scan,
+    pin: *mut c_void,
+    has_col_delta: bool,
+    d: *const CSiftPartDesc,
+    px: *const HostPendingIndex,
+    ng_out: &mut u32,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let state = s.cast::<ScanState>();

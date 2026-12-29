@@ -321,27 +321,15 @@ pub unsafe extern "C" fn sift_preagg_stored_candidates(
         })
     }
 }
-pub(crate) struct StoredCanOpenInnerArgs {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) base: *mut u8,
-    pub(crate) derived: *mut c_void,
-    pub(crate) fact_quals: *const c_void,
-    pub(crate) group_leaf: c_int,
-    pub(crate) binding_out: *mut CSiftDerivedBase,
-    pub(crate) spec_out: *mut *const CSiftPreaggIndexSpec,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn stored_can_open_inner(
-    StoredCanOpenInnerArgs {
-        heap,
-        base,
-        derived,
-        fact_quals,
-        group_leaf,
-        binding_out,
-        spec_out,
-        err,
-    }: StoredCanOpenInnerArgs,
+    heap: *mut HostRel,
+    base: *mut u8,
+    derived: *mut c_void,
+    fact_quals: *const c_void,
+    group_leaf: c_int,
+    binding_out: *mut CSiftDerivedBase,
+    spec_out: *mut *const CSiftPreaggIndexSpec,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let di = pg_rel_info(derived.cast(), false, err);
@@ -369,13 +357,11 @@ pub(crate) unsafe fn stored_can_open_inner(
                 base.cast(),
                 st,
                 &mut b,
-                crate::preagg::core::host::SiftPgPpDerivedOpArgs {
-                    spec_out: ptr::null_mut(),
-                    hdr_out: ptr::null_mut(),
-                    oid_out: ptr::null_mut(),
-                    gran_out: ptr::null_mut(),
-                    err: &mut *err,
-                },
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut *err,
             );
             return_on_error!(err, false);
         }
@@ -388,13 +374,11 @@ pub(crate) unsafe fn stored_can_open_inner(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 &mut b,
-                crate::preagg::core::host::SiftPgPpDerivedOpArgs {
-                    spec_out: &mut sp,
-                    hdr_out: ptr::null_mut(),
-                    oid_out: ptr::null_mut(),
-                    gran_out: ptr::null_mut(),
-                    err: &mut *err,
-                },
+                &mut sp,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut *err,
             );
             return_on_error!(err, false);
         }
@@ -418,16 +402,16 @@ pub unsafe extern "C" fn sift_preagg_stored_can_open(
 ) -> bool {
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |eb| {
-            stored_can_open_inner(StoredCanOpenInnerArgs {
+            stored_can_open_inner(
                 heap,
-                base: base.cast(),
-                derived: derived.cast(),
-                fact_quals: fact_quals.cast(),
+                base.cast(),
+                derived.cast(),
+                fact_quals.cast(),
                 group_leaf,
-                binding_out: binding,
-                spec_out: spec,
-                err: eb,
-            })
+                binding,
+                spec,
+                eb,
+            )
         })
     }
 }
@@ -454,16 +438,16 @@ pub(crate) unsafe fn stored_open_inner(
             return false;
         }
         let (mut binding, mut spec) = (CSiftDerivedBase::default(), ptr::null());
-        if !stored_can_open_inner(StoredCanOpenInnerArgs {
+        if !stored_can_open_inner(
             heap,
-            base: base.cast(),
+            base.cast(),
             derived,
             fact_quals,
             group_leaf,
-            binding_out: &mut binding,
-            spec_out: &mut spec,
+            &mut binding,
+            &mut spec,
             err,
-        }) || has_err(err)
+        ) || has_err(err)
         {
             let mut close_eb = SiftErrBuf::default();
             sift_pg_pp_rel_op(
@@ -485,13 +469,11 @@ pub(crate) unsafe fn stored_open_inner(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            crate::preagg::core::host::SiftPgPpDerivedOpArgs {
-                spec_out: ptr::null_mut(),
-                hdr_out: ptr::null_mut(),
-                oid_out: ptr::null_mut(),
-                gran_out: &mut gran,
-                err: &mut *err,
-            },
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut gran,
+            &mut *err,
         );
         let ri = pg_rel_info(derived.cast(), true, err);
         if has_err(err) {

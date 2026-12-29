@@ -86,9 +86,9 @@ unsafe fn f2as_range_col(
             } else {
                 i32::from((*agg_input).keys[a])
             };
-            let fa = { *first.add(a + 1) };
+            let fa = *first.add(a + 1);
             if ka == nr.attribute && fa >= 0 {
-                let d = { (*schema).cols.add(fa as usize) };
+                let d = (*schema).cols.add(fa as usize);
                 return if is_table || { col_def_is_range_shape(&*d) } {
                     d
                 } else {
@@ -132,8 +132,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 return false;
             }
             let mut opno = qr.identifier;
-            let mut arg = { sift_r3_pg_list_nth(args.cast(), 0) };
-            let mut c = { sift_r3_pg_list_nth(args.cast(), 1) };
+            let mut arg = sift_r3_pg_list_nth(args.cast(), 0);
+            let mut c = sift_r3_pg_list_nth(args.cast(), 1);
             let mut ar = sift_pg_base::req!(expr::F2AsNodeInfo; node: (arg).cast());
             if { sift_f2as_node_info(&mut ar, err) } != SiftStatus::Ok {
                 return false;
@@ -143,7 +143,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 arg = c;
                 c = tmp;
                 let mut cr = sift_pg_base::req!(expr::F2AsTypeOid; kind: 2, oid: opno);
-                let _ = { sift_f2as_type_oid(&mut cr, err) };
+                let _ = sift_f2as_type_oid(&mut cr, err);
                 opno = cr.result;
             }
             if opno == 0 {
@@ -165,15 +165,15 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 {
                     return false;
                 }
-                let farg0 = { sift_r3_pg_list_nth(ar.arguments.cast(), 0) };
-                let d = { f2as_range_col(in_p, schema.cast(), first, farg0, err) };
+                let farg0 = sift_r3_pg_list_nth(ar.arguments.cast(), 0);
+                let d = f2as_range_col(in_p, schema.cast(), first, farg0, err);
                 if d.is_null() {
                     return false;
                 }
                 let upper = ar.identifier == F_UPPER_ANYRANGE;
                 let mut tcr = sift_pg_base::req!(expr::F2AsTypeCache; type_id: cr.identifier);
-                let _ = { sift_f2as_type_cache(&mut tcr, err) };
-                let sr_st = { f2_op_strat(opno, tcr.family, err) };
+                let _ = sift_f2as_type_cache(&mut tcr, err);
+                let sr_st = f2_op_strat(opno, tcr.family, err);
                 let v = if cr.identifier == DATEOID {
                     i64::from(cr.datum as i32)
                 } else {
@@ -207,12 +207,12 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 (*out).range_type = etr.result;
                 return true;
             }
-            let d = { f2as_range_col(in_p, schema.cast(), first, arg, err) };
+            let d = f2as_range_col(in_p, schema.cast(), first, arg, err);
             if d.is_null() {
                 return false;
             }
             let mut fnr = sift_pg_base::req!(expr::F2AsTypeOid; kind: 4, oid: opno);
-            let _ = { sift_f2as_type_oid(&mut fnr, err) };
+            let _ = sift_f2as_type_oid(&mut fnr, err);
             let kind = match fnr.result {
                 F_RANGE_OVERLAPS => SIFT_COLW_R_OVERLAPS,
                 RANGE_CONTAINS_ELEM_OID => SIFT_COLW_R_ELEM,
@@ -222,7 +222,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
             };
             if kind != 0 {
                 let mut etr = sift_pg_base::req!(expr::F2AsTypeOid; kind: 1, node: (arg).cast());
-                let _ = { sift_f2as_type_oid(&mut etr, err) };
+                let _ = sift_f2as_type_oid(&mut etr, err);
                 let mut str_r = sift_pg_base::req!(expr::F2AsShapeTest; column: (d.cast_mut()).cast(), type_id: etr.result, strategy: kind, datum: cr.datum);
                 if { sift_f2as_shape_test(&mut str_r, err) } == SiftStatus::Ok
                     && str_r.alternatives == 1
@@ -241,7 +241,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
         if qr.kind == 5 || qr.kind == 6 {
             let any = qr.kind == 5;
             let args = qr.arguments;
-            let nargs = { sift_r3_pg_list_len(args.cast()) };
+            let nargs = sift_r3_pg_list_len(args.cast());
             let kids = f2_palloc_in(
                 ptr::null_mut(),
                 nargs.max(1) as usize * size_of::<CSiftColPrune>(),
@@ -383,28 +383,15 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(
     }
     share
 }
-#[derive(Debug)]
-pub struct SiftR3PgAggTimeBoundZonesArgs<'a0> {
-    pub spec: *const sift_abi::handles::SiftAggSpec,
-    pub in_p: *const c_void,
-    pub schema: *const CSiftColSchema,
-    pub first: *const c_int,
-    pub params: *mut c_void,
-    pub zones: *mut c_void,
-    pub n_io: *mut c_int,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_pg_agg_time_bound_zones(
-    SiftR3PgAggTimeBoundZonesArgs {
-        spec,
-        in_p,
-        schema,
-        first,
-        params,
-        zones,
-        n_io,
-        err,
-    }: SiftR3PgAggTimeBoundZonesArgs<'_>,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    in_p: *const c_void,
+    schema: *const CSiftColSchema,
+    first: *const c_int,
+    params: *mut c_void,
+    zones: *mut c_void,
+    n_io: *mut c_int,
+    err: &mut SiftErrBuf,
 ) {
     let agg_input = in_p.cast::<CSiftAggInput>();
     let col_schema = schema.cast::<CSiftColSchema>();

@@ -11,8 +11,7 @@ pub use crate::merge_plan::{
 use sift_host::SiftError;
 
 use crate::merge_plan::{
-    EvalMergeRunRewriteArgs, eval_merge_run_rewrite, is_gran_dv_clean,
-    validate_relink_runs_contiguous,
+    eval_merge_run_rewrite, is_gran_dv_clean, validate_relink_runs_contiguous,
 };
 
 pub(crate) const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
@@ -422,24 +421,24 @@ pub fn build_gran_runs<H: MergeRunHost>(
             needs_remap = nr;
         }
 
-        let Some(rw_plan) = eval_merge_run_rewrite(EvalMergeRunRewriteArgs {
-            rec_flags: r.flags,
-            rec_src_dv_gen: r.src_dv_gen,
-            rec_src_ndead: r.src_ndead,
-            rec_part_ngranules: r.part_ngranules,
-            rec_is_slice: r.is_slice,
-            payload_id: r.payload_id,
+        let Some(rw_plan) = eval_merge_run_rewrite(
+            r.flags,
+            r.src_dv_gen,
+            r.src_ndead,
+            r.part_ngranules,
+            r.is_slice,
+            r.payload_id,
             rel_off,
             phys_off,
             span,
-            range_len: r.range_len,
-            out_gran: g,
-            total_ng: ng,
-            write_ceiling: opts.write_ceiling,
+            r.range_len,
+            g,
+            ng,
+            opts.write_ceiling,
             needs_remap,
             needs_corr,
             route_changed,
-        }) else {
+        ) else {
             return Ok(None);
         };
         let needs_rewrite = rw_plan.needs_rewrite;

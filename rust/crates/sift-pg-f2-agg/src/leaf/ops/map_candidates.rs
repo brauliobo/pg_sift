@@ -459,7 +459,7 @@ pub(crate) unsafe fn sift_pg_map_bind_filter_clause<C>(
     let mut a9 = leaf::preaggregate::AggSpecNvec::new(
         9,
         ptr::null_mut(),
-        ptr::null_mut::<u8>().cast::<u8>().cast(),
+        ptr::null_mut::<u8>().cast(),
         spec_v.cast_mut().cast(),
     );
     unsafe { a9.call(err) };

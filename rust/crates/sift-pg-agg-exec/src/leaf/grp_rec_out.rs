@@ -159,26 +159,16 @@ pub unsafe fn sift_rs_group_tlht_next(
     values: *mut u64,
     isnull: *mut bool,
     acc_out: *mut *const CAggAcc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut bht, mut s) = (ptr::null(), ptr::null());
         if !sift_rs_group_tlht_next_slot(set.cast(), &mut bht, &mut s) {
             *acc_out = ptr::null();
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::try_status!(sift_rs_group_key_datums(SiftRsGroupKeyDatumsArgs {
-            g,
-            set,
-            ht: bht,
-            s: &*s,
-            values,
-            isnull,
-            want: AGG_KEYS_ALL,
-            err
-        }));
+        (sift_rs_group_key_datums(g, set, bht, &*s, values, isnull, AGG_KEYS_ALL))?;
         *acc_out = sift_ht_ext_ptr(bht, s).cast();
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn rec_state_rs(
@@ -187,16 +177,12 @@ unsafe fn rec_state_rs(
     str_in: *const CSiftAggStrIn,
     key_nulls: u64,
     out: &mut *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if (*(*g).set).nk > 0 {
-            crate::try_status!(sift_rs_group_table_only(g, (*g).set, err));
+            (sift_rs_group_table_only(g, (*g).set))?;
         }
-        crate::common::status(
-            group_rec_state(g, key, str_in, key_nulls).map(|state| *out = state),
-            err,
-        )
+        group_rec_state(g, key, str_in, key_nulls).map(|state| *out = state)
     }
 }
 pub unsafe fn sift_rs_group_bulk_settle(g: *mut CSiftAggGroup, err: &mut SiftErrBuf) -> SiftStatus {
@@ -211,12 +197,14 @@ pub unsafe fn sift_rs_group_bulk_settle(g: *mut CSiftAggGroup, err: &mut SiftErr
         let mut res = SiftStatus::Ok;
         for r in 0..n as usize {
             let mut state = ptr::null_mut();
-            let st = rec_state_rs(
-                g,
-                keys.add(r * spec.nkeys as usize),
-                ptr::null(),
-                *nulls.add(r),
-                &mut state,
+            let st = crate::common::status(
+                rec_state_rs(
+                    g,
+                    keys.add(r * spec.nkeys as usize),
+                    ptr::null(),
+                    *nulls.add(r),
+                    &mut state,
+                ),
                 err,
             );
             if !st.is_ok() {
@@ -255,15 +243,14 @@ pub unsafe fn sift_rs_group_bulk_next(
     values: *mut u64,
     isnull: *mut bool,
     got_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = &*(*g).spec;
         let set = &*(*g).set;
         let (mut key, mut acc, mut nulls) = (ptr::null(), ptr::null(), 0u64);
         if !sift_rs_group_bulk_pop(g.cast(), &mut key, &mut nulls, &mut acc) {
             *got_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         for i in 0..set.nk as usize {
             let k = set.kidx[i] as usize;
@@ -272,34 +259,29 @@ pub unsafe fn sift_rs_group_bulk_next(
             if nul {
                 *values.add(k) = 0;
             } else {
-                crate::try_status!(crate::common::status(
-                    int_datum((*spec.key.add(k)).typid, *key.add(k)).map(|v| *values.add(k) = v),
-                    err
-                ));
+                (int_datum((*spec.key.add(k)).typid, *key.add(k)).map(|v| *values.add(k) = v))?;
             }
         }
         for j in 0..spec.naggs as usize {
             let dst = spec.nkeys as usize + j;
-            crate::try_status!(sift_rs_group_agg_datum(
+            (sift_rs_group_agg_datum(
                 g,
                 spec.agg.add(j),
                 acc.add(j),
                 set.mask,
                 values.add(dst),
                 isnull.add(dst),
-                err,
-            ));
+            ))?;
         }
         *got_out = true;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_group_bulk_any(
     g: *const CSiftAggGroup,
     fn_cb: *mut c_void,
     found_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut accs = ptr::null();
         let n = sift_rs_group_bulk_view(g.cast(), ptr::null_mut(), ptr::null_mut(), &mut accs);
@@ -307,21 +289,20 @@ pub unsafe fn sift_rs_group_bulk_any(
         let mask = (*(*g).set).mask;
         for r in 0..n as usize {
             let mut hit = false;
-            crate::try_status!(crate::leaf::call_group_acc_fn(
+            (crate::leaf::call_group_acc_fn(
                 fn_cb,
                 g.cast(),
                 accs.add(r * naggs).cast(),
                 mask,
                 &mut hit,
-                err,
-            ));
+            ))?;
             if hit {
                 *found_out = true;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         *found_out = false;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_group_fold_rec(
@@ -370,7 +351,7 @@ pub unsafe fn sift_rs_group_fold_rec(
             return SiftStatus::Ok;
         }
         let mut state = ptr::null_mut();
-        let st = rec_state_rs(g, key, str_in, key_nulls, &mut state, err);
+        let st = crate::common::status(rec_state_rs(g, key, str_in, key_nulls, &mut state), err);
         if !st.is_ok() {
             sift_r3_mcxt_switch(old);
             return st;
@@ -412,35 +393,16 @@ pub unsafe fn sift_rs_group_fold_rec(
         st
     }
 }
-#[derive(Debug)]
-pub struct SiftRsGroupKeyDatumsArgs<'a0, 'a1> {
-    pub g: *const CSiftAggGroup,
-    pub set: *const CAggSet,
-    pub ht: *const CSiftSaltedHT,
-    pub s: &'a0 CSiftAggSlot64,
-    pub values: *mut u64,
-    pub isnull: *mut bool,
-    pub want: u32,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_group_key_datums(
-    SiftRsGroupKeyDatumsArgs {
-        g,
-        set,
-        ht,
-        s,
-        values,
-        isnull,
-        want,
-        err,
-    }: SiftRsGroupKeyDatumsArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
-        crate::common::status(
-            group_key_datums_rs(g, set, ht, s, values, isnull, want),
-            err,
-        )
-    }
+    g: *const CSiftAggGroup,
+    set: *const CAggSet,
+    ht: *const CSiftSaltedHT,
+    s: &CSiftAggSlot64,
+    values: *mut u64,
+    isnull: *mut bool,
+    want: u32,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { group_key_datums_rs(g, set, ht, s, values, isnull, want) }
 }
 pub unsafe fn sift_rs_group_agg_datum(
     g: *const CSiftAggGroup,
@@ -449,33 +411,23 @@ pub unsafe fn sift_rs_group_agg_datum(
     mask: u32,
     val_out: *mut u64,
     isnull_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::common::status(
-            agg_datum(g, a, acc, mask).map(|v| (*val_out, *isnull_out) = v),
-            err,
-        )
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { agg_datum(g, a, acc, mask).map(|v| (*val_out, *isnull_out) = v) }
 }
 pub unsafe fn sift_rs_group_raise_overflow(
     g: *const CSiftAggGroup,
     mask: u32,
     acc: *const CAggAcc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = &*(*g).spec;
         for j in 0..spec.naggs as usize {
             let a = spec.agg.add(j);
             if group_call_may_overflow(a.cast()) {
-                crate::try_status!(crate::common::status(
-                    agg_datum(g, a, acc.add(j), mask).map(|_| ()),
-                    err
-                ));
+                agg_datum(g, a, acc.add(j), mask)?;
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_group_ht_any(
@@ -484,9 +436,8 @@ pub unsafe fn sift_rs_group_ht_any(
     ht: *const CSiftSaltedHT,
     fn_cb: *mut c_void,
     found_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(native_group_ht_any(g, mask, ht, fn_cb, found_out), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { native_group_ht_any(g, mask, ht, fn_cb, found_out) }
 }
 pub(crate) unsafe fn native_group_ht_any(
     g: *const CSiftAggGroup,

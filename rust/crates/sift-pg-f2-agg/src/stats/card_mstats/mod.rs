@@ -1,6 +1,4 @@
-pub(crate) use crate::leaf::ops::{
-    SiftF2ePgGranuleCellInputsArgs, sift_f2e_pg_granule_cell_inputs,
-};
+pub(crate) use crate::leaf::ops::sift_f2e_pg_granule_cell_inputs;
 pub(crate) mod card;
 mod card_abi;
 mod card_leaf;
@@ -438,19 +436,19 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
         let mut leaves = [0u16; SIFT_CARD_MAX_PREDS];
         let mut ndvs = [0.0f64; SIFT_CARD_MAX_PREDS];
         let (mut nk, mut joints, mut njoints) = (0i32, core::ptr::null(), 0u32);
-        sift_f2e_pg_granule_cell_inputs(SiftF2ePgGranuleCellInputsArgs {
-            view_p: view.cast(),
-            ix_p: ix.cast(),
-            spec_p: spec.cast(),
-            total_live_out: &mut total_live,
-            nkeys_out: &mut spec_nkeys,
-            leaves_out: leaves.as_mut_ptr(),
-            ndvs_out: ndvs.as_mut_ptr(),
-            n_out: &mut nk,
-            joints_out: &mut joints,
-            njoints_out: &mut njoints,
-            err: SiftErrBuf::uninit_header().as_mut_ptr(),
-        });
+        sift_f2e_pg_granule_cell_inputs(
+            view.cast(),
+            ix.cast(),
+            spec.cast(),
+            &mut total_live,
+            &mut spec_nkeys,
+            leaves.as_mut_ptr(),
+            ndvs.as_mut_ptr(),
+            &mut nk,
+            &mut joints,
+            &mut njoints,
+            SiftErrBuf::uninit_header().as_mut_ptr(),
+        );
         if spec.is_null() || spec_nkeys == 0 {
             return 1.0;
         }

@@ -141,7 +141,7 @@ unsafe extern "C" fn worker_cancelled() -> bool {
         if wp.is_null() {
             return true;
         }
-        let w = { &*wp };
+        let w = &*wp;
         {
             heartbeat(w.shm)
         };
@@ -154,7 +154,7 @@ unsafe extern "C" fn worker_cancelled() -> bool {
             return true;
         }
         let mut cancelled = false;
-        let _ = { crate::shared::externs::sift_gpu_pg_cancelled(1, &raw mut cancelled) };
+        let _ = crate::shared::externs::sift_gpu_pg_cancelled(1, &raw mut cancelled);
         cancelled
     }
 }
@@ -187,10 +187,10 @@ unsafe extern "C" fn worker_exit_cb(_code: c_int, arg: u64) {
         if wp.is_null() {
             return;
         }
-        let w = { &mut *wp };
+        let w = &mut *wp;
         let shm = arg as usize as *mut CSiftGpuShm;
         let mut pid = 0;
-        let _ = { crate::shared::externs::sift_gpu_pg_pid(&raw mut pid) };
+        let _ = crate::shared::externs::sift_gpu_pg_pid(&raw mut pid);
         let my_pid = pid as u32;
         {
             sift_rs_gpu_worker_exit_cleanup(shm, my_pid, w.cur, w.gen_id)
@@ -221,7 +221,7 @@ unsafe fn worker_open(
 ) -> bool {
     unsafe {
         let opens = w.seat.opens;
-        let vk = { sift_vk_seat_follow(&mut w.seat, device, software, cache_bytes) };
+        let vk = sift_vk_seat_follow(&mut w.seat, device, software, cache_bytes);
         if vk.is_null() {
             {
                 copy_cstr(err, errlen, w.seat.err.as_ptr())
@@ -245,7 +245,7 @@ unsafe fn serve_run(
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let sr = { &mut *s };
+        let sr = &mut *s;
         let mut buf = stage;
         if sr.job.wire_bytes > SIFT_GPU_STAGE_BYTES as u64 {
             let limit = sift_gpu::worker_proto::worker_wire_limit(
@@ -273,7 +273,7 @@ unsafe fn serve_run(
             }
             buf = raw.cast::<c_char>();
             let mut ok = false;
-            let st = { sift_rs_gpu_worker_read_wire(s, w.gen_id, stage, buf, &mut ok, eb) };
+            let st = sift_rs_gpu_worker_read_wire(s, w.gen_id, stage, buf, &mut ok, eb);
             if st != SiftStatus::Ok || !ok {
                 return st;
             }
@@ -306,7 +306,7 @@ unsafe fn serve_run(
         if grans_raw.is_null() {
             return SiftStatus::ErrOom;
         }
-        let mut job: CSiftVkJob = { core::mem::zeroed() };
+        let mut job: CSiftVkJob = core::mem::zeroed();
         {
             sift_rs_gpu_wire_unpack(
                 buf,
@@ -316,7 +316,7 @@ unsafe fn serve_run(
                 &mut job,
             );
         }
-        let mut res: CSiftVkResult = { core::mem::zeroed() };
+        let mut res: CSiftVkResult = core::mem::zeroed();
         let vk_st = {
             sift_vk_run(
                 w.seat.vk,
@@ -356,9 +356,8 @@ unsafe fn worker_open_or_copy(
 }
 unsafe extern "C" fn serve_body_cb(arg: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let (w, s, stage) =
-            { &mut *arg.cast::<(*mut WorkerState, *mut CSiftGpuSlot, *mut c_char)>() };
-        let (wr, sr) = { (&mut **w, &mut **s) };
+        let (w, s, stage) = &mut *arg.cast::<(*mut WorkerState, *mut CSiftGpuSlot, *mut c_char)>();
+        let (wr, sr) = (&mut **w, &mut **s);
         if !{
             worker_open_or_copy(
                 wr,
@@ -371,7 +370,7 @@ unsafe extern "C" fn serve_body_cb(arg: *mut c_void, eb: *mut SiftErrBuf) -> Sif
             sr.status = SIFT_VK_FAIL;
             return SiftStatus::Ok;
         }
-        let is_sw = { (*sift_vk_caps(wr.seat.vk)).software };
+        let is_sw = (*sift_vk_caps(wr.seat.vk)).software;
         if !sr.software && is_sw {
             sr.status = SIFT_VK_FAIL;
             {
@@ -384,7 +383,7 @@ unsafe extern "C" fn serve_body_cb(arg: *mut c_void, eb: *mut SiftErrBuf) -> Sif
             return SiftStatus::Ok;
         }
         if sr.kind == SIFT_GPU_REQ_RESIDENT {
-            let fit = { sift_vk_fit_cache(wr.seat.vk, sr.tables) };
+            let fit = sift_vk_fit_cache(wr.seat.vk, sr.tables);
             sr.status = if fit { SIFT_VK_OK } else { SIFT_VK_FAIL };
             if sr.status == SIFT_VK_OK {
                 let out_off = sift_rs_gpu_resident_out_off(sr.nkeys, size_of::<SiftVkKey>());
@@ -481,12 +480,12 @@ fn worker_idle_release(w: &mut WorkerState) {
         };
         let mut free_mask = 0u64;
         for i in 0..SIFT_GPU_SLOTS {
-            let word = { (*w.shm).slot[i].word.load(Ordering::Acquire) };
+            let word = (*w.shm).slot[i].word.load(Ordering::Acquire);
             if slot_word_state(word) == sift_gpu::shm::GpuSlotState::Free {
                 free_mask |= 1u64 << i;
             }
         }
-        let _ = { crate::shared::externs::sift_gpu_pg_idle(w.shm.cast(), free_mask) };
+        let _ = crate::shared::externs::sift_gpu_pg_idle(w.shm.cast(), free_mask);
     }
 }
 fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
@@ -519,13 +518,13 @@ fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
         }
         loop {
             let mut did = false;
-            let _ = { crate::shared::externs::sift_gpu_pg_reset() };
+            let _ = crate::shared::externs::sift_gpu_pg_reset();
             {
                 heartbeat(shm)
             };
             for i in 0..SIFT_GPU_SLOTS {
                 let mut gen_id = 0u32;
-                let act = { sift_rs_gpu_worker_poll_slot(shm, i as c_int, &mut gen_id) };
+                let act = sift_rs_gpu_worker_poll_slot(shm, i as c_int, &mut gen_id);
                 if act == 0 {
                     continue;
                 }
@@ -554,7 +553,7 @@ fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
                     };
                     released = true;
                 }
-                let _ = { crate::shared::externs::sift_gpu_pg_wait(1000, ptr::null_mut()) };
+                let _ = crate::shared::externs::sift_gpu_pg_wait(1000, ptr::null_mut());
             }
         }
         {
@@ -565,7 +564,7 @@ fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
 pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
     unsafe {
         if !{ sift_tgv_gpu_built() } {
-            let _ = { crate::shared::externs::sift_gpu_pg_exit(0) };
+            let _ = crate::shared::externs::sift_gpu_pg_exit(0);
             return;
         }
         let mut w = WorkerState::zeroed();
@@ -592,17 +591,17 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
         w.basecx = context.cast::<HostMemCtx>();
         let mut eb = SiftErrBuf::zero();
         let Ok(shm) = attach_shm(&mut eb) else {
-            let _ = { crate::shared::externs::sift_gpu_pg_exit(1) };
+            let _ = crate::shared::externs::sift_gpu_pg_exit(1);
             return;
         };
         if shm.is_null() {
-            let _ = { crate::shared::externs::sift_gpu_pg_exit(1) };
+            let _ = crate::shared::externs::sift_gpu_pg_exit(1);
             return;
         }
         w.shm = shm;
         WORKER_PTR.with(|c| c.set(&raw mut w));
         if !{ sift_rs_gpu_worker_claim(shm, my_pid) } {
-            let _ = { crate::shared::externs::sift_gpu_pg_exit(0) };
+            let _ = crate::shared::externs::sift_gpu_pg_exit(0);
             return;
         }
         let _ = {
@@ -617,6 +616,6 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
             heartbeat(shm);
             worker_loop(&mut w, &extra);
         }
-        let _ = { crate::shared::externs::sift_gpu_pg_exit(0) };
+        let _ = crate::shared::externs::sift_gpu_pg_exit(0);
     }
 }

@@ -38,8 +38,7 @@ use sift_f2_agg::two_preagg::fold_engine::{
     scale_two_accs,
 };
 use sift_f2_agg::two_preagg::worker_pool::{
-    ComputeNativeKeysMaskArgs, RawAggAcc, RawTwoKey, ReducedCell, TwoParWorkerState,
-    compute_native_keys_mask,
+    RawAggAcc, RawTwoKey, ReducedCell, TwoParWorkerState, compute_native_keys_mask,
 };
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
@@ -156,33 +155,18 @@ pub(crate) unsafe fn two_agg_desc_at(
         }
     }
 }
-pub(crate) struct TwoPreaggCellAccsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) ctx: &'a0 CTwoPreaggCtx,
-    pub(crate) pb: &'a1 CTwoPartBind,
-    pub(crate) comp: &'a2 CTwoCompIndex,
-    pub(crate) cd: *const CSiftPreaggCubeDesc,
-    pub(crate) grp: *const CSiftPreaggGroupHdr,
-    pub(crate) cell: u32,
-    pub(crate) zero_mask: u64,
-    pub(crate) null_sub_overrides: &'a4 [NullSubBinOverride],
-    pub(crate) exact_float: bool,
-    pub(crate) descs: &'a3 [TwoAggDesc],
-    pub(crate) out: *mut CAggAcc,
-}
 pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
-    TwoPreaggCellAccsArgs {
-        ctx,
-        pb,
-        comp,
-        cd,
-        grp,
-        cell,
-        zero_mask,
-        null_sub_overrides,
-        exact_float,
-        descs,
-        out,
-    }: TwoPreaggCellAccsArgs<'_, '_, '_, '_, '_>,
+    ctx: &CTwoPreaggCtx,
+    pb: &CTwoPartBind,
+    comp: &CTwoCompIndex,
+    cd: *const CSiftPreaggCubeDesc,
+    grp: *const CSiftPreaggGroupHdr,
+    cell: u32,
+    zero_mask: u64,
+    null_sub_overrides: &[NullSubBinOverride],
+    exact_float: bool,
+    descs: &[TwoAggDesc],
+    out: *mut CAggAcc,
 ) -> bool {
     if cd.is_null() || grp.is_null() || out.is_null() {
         return false;
@@ -341,20 +325,20 @@ pub(super) fn native_keys(ctx: &CTwoPreaggCtx) -> u32 {
             }
         }
         let plan = &*ctx.plan;
-        compute_native_keys_mask(ComputeNativeKeysMaskArgs {
-            has_ext: !ctx.ext.is_null(),
-            month_shifted: !ctx.ext.is_null() && (*ctx.ext).month_shifted,
-            month_iv_pay: if ctx.ext.is_null() {
+        compute_native_keys_mask(
+            !ctx.ext.is_null(),
+            !ctx.ext.is_null() && (*ctx.ext).month_shifted,
+            if ctx.ext.is_null() {
                 -1
             } else {
                 (*ctx.ext).month_iv_pay
             },
-            lookup_expand: ctx.sp.lookup_expand,
-            month_key_idx: plan.month_key_idx,
-            key_ecol: &plan.key_ecol[..nk],
-            ext_kinds: &ext_kinds[..nk],
-            ext_dims: &ext_dims[..nk],
-        })
+            ctx.sp.lookup_expand,
+            plan.month_key_idx,
+            &plan.key_ecol[..nk],
+            &ext_kinds[..nk],
+            &ext_dims[..nk],
+        )
     }
 }
 pub(crate) unsafe fn two_preagg_cal_key(
@@ -377,20 +361,20 @@ pub(crate) unsafe fn two_preagg_cal_key(
             if ((grp.dim_null_mask >> (d as u32)) & 1) != 0 {
                 return false;
             }
-            return sift_agg_preagg_cal_value(crate::preagg::dist::bind::CalValueInnerArgs {
+            return sift_agg_preagg_cal_value(
                 cd,
                 grp,
-                dim: d,
-                stride: pb.eb.cal_stride,
-                typid: pb.eb.cal_typid,
-                date_source: if pb.eb.cal_stride != 0 {
+                d,
+                pb.eb.cal_stride,
+                pb.eb.cal_typid,
+                if pb.eb.cal_stride != 0 {
                     pb.eb.cal_date_source
                 } else {
                     true
                 },
-                check_tz: false,
+                false,
                 out,
-            });
+            );
         }
         let e = &*ext;
         let mut d0 = if has_const_month {
@@ -399,16 +383,16 @@ pub(crate) unsafe fn two_preagg_cal_key(
             return false;
         } else {
             let mut val = 0i64;
-            let ok = sift_agg_preagg_cal_value(crate::preagg::dist::bind::CalValueInnerArgs {
+            let ok = sift_agg_preagg_cal_value(
                 cd,
                 grp,
-                dim: d,
-                stride: sift_agg_month_unit_stride(e.month_unit),
-                typid: TWO_PG_DATEOID,
-                date_source: true,
-                check_tz: false,
-                out: &mut val,
-            });
+                d,
+                sift_agg_month_unit_stride(e.month_unit),
+                TWO_PG_DATEOID,
+                true,
+                false,
+                &mut val,
+            );
             if !ok {
                 return false;
             }
@@ -716,19 +700,19 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
                 *f.null_sub_zero_mask.add(c as usize)
             };
             let overrides = opt_slice(f.null_sub_overrides, f.null_sub_noverrides as usize);
-            *f.acc_ok.add(c as usize) = two_preagg_cell_accs_with_descs(TwoPreaggCellAccsArgs {
+            *f.acc_ok.add(c as usize) = two_preagg_cell_accs_with_descs(
                 ctx,
-                pb: &f.bind,
-                comp: &f.comp,
-                cd: cd_ptr,
-                grp: grp_p,
-                cell: c,
-                zero_mask: zmask,
-                null_sub_overrides: overrides,
+                &f.bind,
+                &f.comp,
+                cd_ptr,
+                grp_p,
+                c,
+                zmask,
+                overrides,
                 exact_float,
                 descs,
-                out: f.acc.add((c as usize) * naggs),
-            });
+                f.acc.add((c as usize) * naggs),
+            );
             if !f.sets.is_null() {
                 for k in 0..(f.nsets as usize) {
                     if !f.shared_dist[k].is_null() {

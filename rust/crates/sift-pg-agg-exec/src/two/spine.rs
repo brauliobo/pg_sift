@@ -42,7 +42,7 @@ pub unsafe fn vars_side(
                         split_dim + 1
                     };
                     for d in 0..lim {
-                        let rels = { (*t.dim.add(d as usize)).rels };
+                        let rels = (*t.dim.add(d as usize)).rels;
                         if pg_bms_is_member(varno as c_int, rels) {
                             s = if split_dim < 0 {
                                 d + 1
@@ -181,7 +181,7 @@ unsafe fn dim_pair(
                     .map_err(|e| crate::guard::write_error(eb, &e))
             }?
         };
-        let d = { &mut *t.dim.add(dim_idx as usize) };
+        let d = &mut *t.dim.add(dim_idx as usize);
         d.cell_keys = ({
             pg_lappend(
                 d.cell_keys.cast(),
@@ -282,7 +282,7 @@ unsafe fn dim_join(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let n = list_len(restrictlist);
-        let dkind = { (*t.dim.add(dim_idx as usize)).kind };
+        let dkind = (*t.dim.add(dim_idx as usize)).kind;
         for i in 0..n {
             let ri = list_nth_ptr(restrictlist, i);
             let mut pushed_down = false;
@@ -305,7 +305,7 @@ unsafe fn dim_join(
             if post {
                 t.post_quals = ({ pg_lappend(t.post_quals.cast(), e.cast(), eb) }?).cast();
             } else {
-                let d = { &mut *t.dim.add(dim_idx as usize) };
+                let d = &mut *t.dim.add(dim_idx as usize);
                 d.match_quals = ({ pg_lappend(d.match_quals.cast(), e.cast(), eb) }?).cast();
             }
         }
@@ -347,7 +347,7 @@ unsafe fn try_join_path(
                 super::ops::dimension_info(t.root.cast(), step.dim)
                     .map_err(|e| crate::guard::write_error(eb, &e))
             }?;
-            let dim = { &mut *t.dim.add(d) };
+            let dim = &mut *t.dim.add(d);
             dim.rel = step.dim.cast();
             dim.rels = relids;
             dim.path = cheapest.cast();

@@ -323,32 +323,19 @@ pub fn numeric_f8_tiebreak(fv: f64, cmp: i32) -> f64 {
     }
 }
 
-#[derive(Debug)]
-pub struct TestDimOuterHeaderOkArgs {
-    pub md: i32,
-    pub nmain: i32,
-    pub dim_rels_len: i32,
-    pub mode: u32,
-    pub first_row: bool,
-    pub probed: bool,
-    pub has_on: bool,
-    pub nkeys: i32,
-}
 /// Checks whether an outer dimension `md` meets the header prerequisites for `test_dim_outer_ok`
 /// (`src/agg/unnest/test_dim.c`).
 #[inline]
 #[must_use]
 pub const fn test_dim_outer_header_ok(
-    TestDimOuterHeaderOkArgs {
-        md,
-        nmain,
-        dim_rels_len,
-        mode,
-        first_row,
-        probed,
-        has_on,
-        nkeys,
-    }: TestDimOuterHeaderOkArgs,
+    md: i32,
+    nmain: i32,
+    dim_rels_len: i32,
+    mode: u32,
+    first_row: bool,
+    probed: bool,
+    has_on: bool,
+    nkeys: i32,
 ) -> bool {
     md >= 0
         && md < nmain
@@ -360,33 +347,19 @@ pub const fn test_dim_outer_header_ok(
         && nkeys > 0
 }
 
-#[derive(Debug)]
-pub struct TestDimOuterKeyOkArgs {
-    pub kx: i32,
-    pub kres: i32,
-    pub fsrc: u32,
-    pub fatt: i32,
-    pub fatt_is_json: bool,
-    pub ftype: u32,
-    pub has_relid: bool,
-    pub kvarno: u32,
-    pub kvarno_in_drel: bool,
-}
 /// Checks one key of `mxd` in `test_dim_outer_ok`.
 #[inline]
 #[must_use]
 pub const fn test_dim_outer_key_ok(
-    TestDimOuterKeyOkArgs {
-        kx,
-        kres,
-        fsrc,
-        fatt,
-        fatt_is_json,
-        ftype,
-        has_relid,
-        kvarno,
-        kvarno_in_drel,
-    }: TestDimOuterKeyOkArgs,
+    kx: i32,
+    kres: i32,
+    fsrc: u32,
+    fatt: i32,
+    fatt_is_json: bool,
+    ftype: u32,
+    has_relid: bool,
+    kvarno: u32,
+    kvarno_in_drel: bool,
 ) -> bool {
     kx == 0
         && kres == 0

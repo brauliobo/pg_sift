@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_pg_pp_rel_op(
                     rm.call(err)
                 };
                 let mut adv = leaf::preaggregate::AggIndexAdvice::new(b.cast(), rel.cast());
-                let st = { adv.call(err) };
+                let st = adv.call(err);
                 let mut cl = leaf::primitives::RelationClose::new(b.cast());
                 {
                     cl.call(err)
@@ -350,10 +350,6 @@ pub(crate) unsafe fn sift_pg_pp_node_view(
     ov.inner = inner;
 }
 pub use sift_pg_f2_scope::shared::CSiftPreaggDictPred;
-pub(crate) struct SiftPgPpExprLeafArgs {
-    pub(crate) out1: *mut c_int,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_pp_expr_leaf(
     op: c_int,
     a0: u32,
@@ -361,7 +357,8 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
     val: u64,
     lim: u32,
     out0: *mut c_void,
-    SiftPgPpExprLeafArgs { out1, err }: SiftPgPpExprLeafArgs,
+    out1: *mut c_int,
+    err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         match op {
@@ -457,7 +454,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 let mut nv = 0i32;
                 for i in 0..n as usize {
                     if !*nls.add(i) {
-                        let dst = { vs.add(nv as usize) };
+                        let dst = vs.add(nv as usize);
                         if { sift_r3_pred_key_value_try(a0, -1, *els.add(i), dst, err) }
                             != SiftStatus::Ok
                         {
@@ -467,10 +464,9 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                             }
                             return false;
                         }
-                        let vr = { &mut *dst };
+                        let vr = &mut *dst;
                         if is_text && vr.len > 0 {
-                            let cp =
-                                { pg_mcxt_alloc(ptr::null_mut(), vr.len as usize, 0, false, err) };
+                            let cp = pg_mcxt_alloc(ptr::null_mut(), vr.len as usize, 0, false, err);
                             if cp.is_null() {
                                 {
                                     pg_pfree(da.arg0.cast());
@@ -504,7 +500,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 if { a.call(err) } != SiftStatus::Ok || a.arg0.is_null() {
                     return false;
                 }
-                let vu = { node_view(a.arg0.cast(), false) };
+                let vu = node_view(a.arg0.cast(), false);
                 {
                     *out1.cast::<CSiftPreaggDictPred>() = CSiftPreaggDictPred {
                         node: out0.cast(),
@@ -518,9 +514,8 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 true
             }
             7 => {
-                let (st, r) = {
-                    leaf::preaggregate::AggCellsVqualAbsentLeaf::new(out0.cast()).with_status(err)
-                };
+                let (st, r) =
+                    leaf::preaggregate::AggCellsVqualAbsentLeaf::new(out0.cast()).with_status(err);
                 if st == SiftStatus::Ok {
                     {
                         *out1 = r.index1
@@ -529,14 +524,14 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 st == SiftStatus::Ok
             }
             8 => {
-                let node = { copy_predicate(out0, err) };
+                let node = copy_predicate(out0, err);
                 if node.is_null() {
                     return false;
                 }
-                let nu = { node_view(node.cast(), false) };
+                let nu = node_view(node.cast(), false);
                 let sa = nu.kind == 7;
                 let rhs = nu.second;
-                let ru = { node_view(rhs.cast(), true) };
+                let ru = node_view(rhs.cast(), true);
                 let ptype = ru.type_id;
                 let pcoll = ru.collation;
                 let ptypmod = ru.typmod;
@@ -564,7 +559,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 if { mc.call(err) } != SiftStatus::Ok {
                     return false;
                 }
-                let raw_u = { node_view(rhs.cast(), false) };
+                let raw_u = node_view(rhs.cast(), false);
                 let replacement = if raw_u.kind != 9 {
                     let mut rl = leaf::primitives::MakeRelabelType::new(mc.arg0.cast(), rhs.cast());
                     if { rl.call(err) } != SiftStatus::Ok {

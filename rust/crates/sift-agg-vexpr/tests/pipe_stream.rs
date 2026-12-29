@@ -50,9 +50,9 @@ use sift_agg_vexpr::stream::classify_stream_agg;
 use sift_agg_vexpr::stream::compute_stream_costs;
 use sift_agg_vexpr::stream::date_trunc_fixed_bin;
 use sift_agg_vexpr::stream::fill_stream_batch_sel;
+use sift_agg_vexpr::stream::plan_stream_datum;
 use sift_agg_vexpr::stream::stream_is_parallel_safe;
 use sift_agg_vexpr::stream::stream_result_type;
-use sift_agg_vexpr::stream::{PlanStreamDatumArgs, plan_stream_datum};
 
 #[test]
 fn stream_spec_datum_and_costs() {
@@ -93,83 +93,83 @@ fn stream_spec_datum_and_costs() {
     assert_eq!(st.aggs.len(), 3);
 
     assert_eq!(
-        plan_stream_datum(PlanStreamDatumArgs {
-            kind: SAGG_SUM as i32,
-            restype: OID_FLOAT8,
-            is_f64: true,
-            has_val: true,
-            group_rows: 10,
-            v_n: 5,
-            v_n_nan: 0,
-            v_sum_lo: 0,
-            v_sum_hi: 0,
-            v_min: 0,
-            v_max: 0,
-            v_fsum: 12.5,
-            v_fsum_overflow: false,
-            v_fmin: 1.0,
-            v_fmax: 5.0
-        }),
+        plan_stream_datum(
+            SAGG_SUM as i32,
+            OID_FLOAT8,
+            true,
+            true,
+            10,
+            5,
+            0,
+            0,
+            0,
+            0,
+            0,
+            12.5,
+            false,
+            1.0,
+            5.0
+        ),
         StreamDatumPlan::Float8(12.5)
     );
     assert_eq!(
-        plan_stream_datum(PlanStreamDatumArgs {
-            kind: SAGG_SUM as i32,
-            restype: OID_FLOAT8,
-            is_f64: true,
-            has_val: true,
-            group_rows: 10,
-            v_n: 5,
-            v_n_nan: 0,
-            v_sum_lo: 0,
-            v_sum_hi: 0,
-            v_min: 0,
-            v_max: 0,
-            v_fsum: 0.0,
-            v_fsum_overflow: true,
-            v_fmin: 1.0,
-            v_fmax: 5.0
-        }),
+        plan_stream_datum(
+            SAGG_SUM as i32,
+            OID_FLOAT8,
+            true,
+            true,
+            10,
+            5,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0.0,
+            true,
+            1.0,
+            5.0
+        ),
         StreamDatumPlan::OverflowFloat8
     );
     assert_eq!(
-        plan_stream_datum(PlanStreamDatumArgs {
-            kind: SAGG_SUM as i32,
-            restype: OID_INT8,
-            is_f64: false,
-            has_val: true,
-            group_rows: 10,
-            v_n: 5,
-            v_n_nan: 0,
-            v_sum_lo: 5,
-            v_sum_hi: 1,
-            v_min: 0,
-            v_max: 0,
-            v_fsum: 0.0,
-            v_fsum_overflow: false,
-            v_fmin: 0.0,
-            v_fmax: 0.0
-        }),
+        plan_stream_datum(
+            SAGG_SUM as i32,
+            OID_INT8,
+            false,
+            true,
+            10,
+            5,
+            0,
+            5,
+            1,
+            0,
+            0,
+            0.0,
+            false,
+            0.0,
+            0.0
+        ),
         StreamDatumPlan::OverflowBigint
     );
     assert_eq!(
-        plan_stream_datum(PlanStreamDatumArgs {
-            kind: SAGG_MIN as i32,
-            restype: OID_NUMERIC,
-            is_f64: false,
-            has_val: true,
-            group_rows: 10,
-            v_n: 3,
-            v_n_nan: 2,
-            v_sum_lo: 0,
-            v_sum_hi: 0,
-            v_min: 10,
-            v_max: 20,
-            v_fsum: 0.0,
-            v_fsum_overflow: false,
-            v_fmin: 0.0,
-            v_fmax: 0.0
-        }),
+        plan_stream_datum(
+            SAGG_MIN as i32,
+            OID_NUMERIC,
+            false,
+            true,
+            10,
+            3,
+            2,
+            0,
+            0,
+            10,
+            20,
+            0.0,
+            false,
+            0.0,
+            0.0
+        ),
         StreamDatumPlan::NumericMinMax(10)
     );
 

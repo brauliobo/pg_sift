@@ -7,7 +7,7 @@
 
 pub(crate) use crate::map_preagg::emit_cost::DIST_SRC_LIST;
 use crate::two_preagg::par_reduce::{
-    GroupDistAggsArgs, filter_bin_aggs, group_dist_aggs, scale_f64_acc, scale_i128_parts,
+    filter_bin_aggs, group_dist_aggs, scale_f64_acc, scale_i128_parts,
 };
 
 pub(crate) const VEC_LEN: u32 = sift_vec::VEC_LEN as u32;
@@ -311,18 +311,18 @@ pub fn run_fold_dist<H: TwoFoldHost>(
         let d = dist_idx[j];
         let is_str = dist_str[j];
         host.dist_set_vtype(vtypes[j]);
-        let ngrp = group_dist_aggs(GroupDistAggsArgs {
-            start: j,
-            modes: dist_mode,
-            dists: dist_idx,
-            is_strs: dist_str,
+        let ngrp = group_dist_aggs(
+            j,
+            dist_mode,
+            dist_idx,
+            dist_str,
             vtypes,
             has_bins,
-            bin_masks: bin_mask,
-            dist_src_list: DIST_SRC_LIST,
-            seen: &mut seen,
-            out: &mut grp_aggs,
-        });
+            bin_mask,
+            DIST_SRC_LIST,
+            &mut seen,
+            &mut grp_aggs,
+        );
         if mode != DIST_SRC_LIST {
             host.batch_reset();
             let mut n = 0u32;

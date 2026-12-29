@@ -28,57 +28,23 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
     *failed_out = a.flag0;
     a.arg0.cast()
 }
-pub(crate) struct SiftF2ePgCardShmMakeKeyInputsArgs<
-    'a0,
-    'a1,
-    'a2,
-    'a3,
-    'a4,
-    'a5,
-    'a6,
-    'a7,
-    'a8,
-    'a9,
-    'a10,
-    'a11,
-    'a12,
-> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) cr: *const c_void,
-    pub(crate) plan: *const sift_abi::handles::Plan,
-    pub(crate) slabs: &'a0 mut bool,
-    pub(crate) ncols: &'a1 mut c_int,
-    pub(crate) timed: &'a2 mut bool,
-    pub(crate) shash: &'a3 mut u32,
-    pub(crate) nparts: &'a4 mut c_int,
-    pub(crate) loc: &'a5 mut CRelFileLocator,
-    pub(crate) mver: &'a6 mut u64,
-    pub(crate) trows: &'a7 mut u64,
-    pub(crate) tdead: &'a8 mut u64,
-    pub(crate) tbytes: &'a9 mut u64,
-    pub(crate) fgen: &'a10 mut u64,
-    pub(crate) fblk: &'a11 mut u32,
-    pub(crate) tparts: &'a12 mut u32,
-}
 pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
-    SiftF2ePgCardShmMakeKeyInputsArgs {
-        rel,
-        cr,
-        plan,
-        slabs,
-        ncols,
-        timed,
-        shash,
-        nparts,
-        loc,
-        mver,
-        trows,
-        tdead,
-        tbytes,
-        fgen,
-        fblk,
-        tparts,
-    }: SiftF2ePgCardShmMakeKeyInputsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    rel: *mut HostRel,
+    cr: *const c_void,
+    plan: *const sift_abi::handles::Plan,
+    slabs: &mut bool,
+    ncols: &mut c_int,
+    timed: &mut bool,
+    shash: &mut u32,
+    nparts: &mut c_int,
+    loc: &mut CRelFileLocator,
+    mver: &mut u64,
+    trows: &mut u64,
+    tdead: &mut u64,
+    tbytes: &mut u64,
+    fgen: &mut u64,
+    fblk: &mut u32,
+    tparts: &mut u32,
 ) {
     let ra = unsafe { leaf::primitives::RelationGetDescr::new(rel.cast()).query() };
     let ca = unsafe {
@@ -105,47 +71,25 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     *fblk = an.oid0;
     *tparts = an.oid1;
 }
-pub(crate) struct SiftF2ePgCardShmAllocViewArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) card_cx: *mut sift_abi::HostMemCtx,
-    pub(crate) key: *const CCardShmKey,
-    pub(crate) tlr: u64,
-    pub(crate) tg: u64,
-    pub(crate) tb: u64,
-    pub(crate) rrows: u64,
-    pub(crate) ncols: u32,
-    pub(crate) nparts: u32,
-    pub(crate) nfiles: u32,
-    pub(crate) n_sample: u32,
-    pub(crate) nchosen: u32,
-    pub(crate) granules: u32,
-    pub(crate) stride: u32,
-    pub(crate) all_parts: bool,
-    pub(crate) n_joints: u32,
-    pub(crate) out: &'a0 mut CCardShmViewImport,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
-    SiftF2ePgCardShmAllocViewArgs {
-        rel,
-        card_cx,
-        key,
-        tlr,
-        tg,
-        tb,
-        rrows,
-        ncols,
-        nparts,
-        nfiles,
-        n_sample,
-        nchosen,
-        granules,
-        stride,
-        all_parts,
-        n_joints,
-        out,
-        err,
-    }: SiftF2ePgCardShmAllocViewArgs<'_>,
+    rel: *mut HostRel,
+    card_cx: *mut sift_abi::HostMemCtx,
+    key: *const CCardShmKey,
+    tlr: u64,
+    tg: u64,
+    tb: u64,
+    rrows: u64,
+    ncols: u32,
+    nparts: u32,
+    nfiles: u32,
+    n_sample: u32,
+    nchosen: u32,
+    granules: u32,
+    stride: u32,
+    all_parts: bool,
+    n_joints: u32,
+    out: &mut CCardShmViewImport,
+    err: *mut SiftErrBuf,
 ) {
     unsafe { ptr::write_bytes(out, 0, 1) };
     let old = unsafe { pg_mcxt_switch(card_cx) };
@@ -313,27 +257,15 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_view(
         patch_attno: oa.arg4.cast(),
     };
 }
-pub(crate) struct SiftF2ePgPatchCollectIntMeasArgs<'a0> {
-    pub(crate) o: *const CSiftF2GranOffer,
-    pub(crate) attno: i16,
-    pub(crate) dead: *const u16,
-    pub(crate) ndead: c_int,
-    pub(crate) rows: *mut u16,
-    pub(crate) values: *mut i64,
-    pub(crate) isnull: *mut bool,
-    pub(crate) n_out: &'a0 mut u16,
-}
 pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
-    SiftF2ePgPatchCollectIntMeasArgs {
-        o,
-        attno,
-        dead,
-        ndead,
-        rows,
-        values,
-        isnull,
-        n_out,
-    }: SiftF2ePgPatchCollectIntMeasArgs<'_>,
+    o: *const CSiftF2GranOffer,
+    attno: i16,
+    dead: *const u16,
+    ndead: c_int,
+    rows: *mut u16,
+    values: *mut i64,
+    isnull: *mut bool,
+    n_out: &mut u16,
 ) -> bool {
     unsafe {
         let oa = leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query();
@@ -373,31 +305,17 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
         true
     }
 }
-pub(crate) struct SiftF2ePgRepatchApplyArgs {
-    pub(crate) cd: *const CSiftPreaggCubeDesc,
-    pub(crate) o: *const CSiftF2GranOffer,
-    pub(crate) gran: *mut c_void,
-    pub(crate) want: *const bool,
-    pub(crate) m: c_int,
-    pub(crate) rows: *const u16,
-    pub(crate) values: *const i64,
-    pub(crate) isnull: *const bool,
-    pub(crate) n: u16,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
-    SiftF2ePgRepatchApplyArgs {
-        cd,
-        o,
-        gran,
-        want,
-        m,
-        rows,
-        values,
-        isnull,
-        n,
-        err,
-    }: SiftF2ePgRepatchApplyArgs,
+    cd: *const CSiftPreaggCubeDesc,
+    o: *const CSiftF2GranOffer,
+    gran: *mut c_void,
+    want: *const bool,
+    m: c_int,
+    rows: *const u16,
+    values: *const i64,
+    isnull: *const bool,
+    n: u16,
+    err: *mut SiftErrBuf,
 ) -> bool {
     let mut a = sift_pg_base::req!(leaf::preaggregate::AggCorrectionView; oid1: u32::from(n), index1: m, arg0: cd.cast_mut().cast(), arg1: o.cast_mut().cast(), arg2: gran.cast(), arg3: want.cast_mut().cast(), arg4: rows.cast_mut().cast(), arg5: values.cast_mut().cast(), arg6: isnull.cast_mut().cast());
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }

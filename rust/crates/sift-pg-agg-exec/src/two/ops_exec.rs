@@ -105,31 +105,17 @@ pub(super) unsafe fn unique_keys(
         })?)
     }
 }
-pub(super) struct PreaggregateArgs {
-    pub(super) state: *mut sift_abi::PgCustomScanState,
-    pub(super) estate: *mut sift_abi::PgExecutorState,
-    pub(super) subplan: *mut u8,
-    pub(super) custom_scan: *mut u8,
-    pub(super) inner_state: *mut u8,
-    pub(super) outer_spec: *mut CSiftAggSpec,
-    pub(super) plan_ptr: u64,
-    pub(super) hash_ptr: u64,
-    pub(super) fold_ptr: u64,
-    pub(super) allow_bail: bool,
-}
 pub(super) unsafe fn preaggregate(
-    PreaggregateArgs {
-        state,
-        estate,
-        subplan,
-        custom_scan,
-        inner_state,
-        outer_spec,
-        plan_ptr,
-        hash_ptr,
-        fold_ptr,
-        allow_bail,
-    }: PreaggregateArgs,
+    state: *mut sift_abi::PgCustomScanState,
+    estate: *mut sift_abi::PgExecutorState,
+    subplan: *mut u8,
+    custom_scan: *mut u8,
+    inner_state: *mut u8,
+    outer_spec: *mut CSiftAggSpec,
+    plan_ptr: u64,
+    hash_ptr: u64,
+    fold_ptr: u64,
+    allow_bail: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut completed: bool;
@@ -283,70 +269,47 @@ pub(super) unsafe fn preaggregate(
         Ok(completed)
     }
 }
-pub(super) struct RunCohortsArgs {
-    pub(super) state: *mut sift_abi::PgCustomScanState,
-    pub(super) estate: *mut sift_abi::PgExecutorState,
-    pub(super) order: *mut u8,
-    pub(super) eligible: *mut sift_abi::PgBitmapset,
-    pub(super) subs: *mut u8,
-    pub(super) scans: *mut u8,
-    pub(super) states: u64,
-    pub(super) specs: u64,
-    pub(super) plans: u64,
-    pub(super) hashes: u64,
-    pub(super) folds: u64,
-    pub(super) groups: u64,
-    pub(super) first: i64,
-    pub(super) last: i64,
-    pub(super) start: i64,
-    pub(super) end: i64,
-    pub(super) allow_bail: bool,
-}
 pub(super) unsafe fn run_cohorts(
-    RunCohortsArgs {
-        state,
-        estate,
-        order,
-        eligible,
-        subs,
-        scans,
-        states,
-        specs,
-        plans,
-        hashes,
-        folds,
-        groups,
-        first,
-        last,
-        start,
-        end,
-        allow_bail,
-    }: RunCohortsArgs,
+    state: *mut sift_abi::PgCustomScanState,
+    estate: *mut sift_abi::PgExecutorState,
+    order: *mut u8,
+    eligible: *mut sift_abi::PgBitmapset,
+    subs: *mut u8,
+    scans: *mut u8,
+    states: u64,
+    specs: u64,
+    plans: u64,
+    hashes: u64,
+    folds: u64,
+    groups: u64,
+    first: i64,
+    last: i64,
+    start: i64,
+    end: i64,
+    allow_bail: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let ists = u64_p::<*mut u8>(states);
         let ord = order.cast::<c_int>();
         c_try(|| {
             crate::two::cohorts::sift_two_run_preagg_cohorts(
-                crate::two::cohorts::SiftTwoRunPreaggCohortsArgs {
-                    st: state,
-                    estate,
-                    order: ord,
-                    nord: first as c_int,
-                    narms: last as c_int,
-                    eligible,
-                    subs: subs.cast(),
-                    csss: scans.cast(),
-                    ists: ists.cast(),
-                    plans: u64_p(specs),
-                    has_pair: allow_bail,
-                    pair_a0: start as c_int,
-                    pair_a1: end as c_int,
-                    hash: u64_p(plans),
-                    fold_io: u64_p(hashes),
-                    shared_done_io: u64_p(folds),
-                    shared_bailed_io: u64_p(groups),
-                },
+                state,
+                estate,
+                ord,
+                first as c_int,
+                last as c_int,
+                eligible,
+                subs.cast(),
+                scans.cast(),
+                ists.cast(),
+                u64_p(specs),
+                allow_bail,
+                start as c_int,
+                end as c_int,
+                u64_p(plans),
+                u64_p(hashes),
+                u64_p(folds),
+                u64_p(groups),
             );
         })
     }
@@ -372,29 +335,16 @@ pub(super) unsafe fn stream_can_add(
             })?)
     }
 }
-pub(super) struct ScopeLevelArgs {
-    pub(super) state: *mut sift_abi::PgCustomScanState,
-    pub(super) estate: *mut sift_abi::PgExecutorState,
-    pub(super) inner_state: *mut u8,
-    pub(super) custom_scan: *mut u8,
-    pub(super) outer_spec: *mut u8,
-    pub(super) active_group: *mut u8,
-    pub(super) plan_ptr: u64,
-    pub(super) hash_ptr: u64,
-    pub(super) arm_ptr: u64,
-}
 pub(super) unsafe fn scope_level(
-    ScopeLevelArgs {
-        state,
-        estate,
-        inner_state,
-        custom_scan,
-        outer_spec,
-        active_group,
-        plan_ptr,
-        hash_ptr,
-        arm_ptr,
-    }: ScopeLevelArgs,
+    state: *mut sift_abi::PgCustomScanState,
+    estate: *mut sift_abi::PgExecutorState,
+    inner_state: *mut u8,
+    custom_scan: *mut u8,
+    outer_spec: *mut u8,
+    active_group: *mut u8,
+    plan_ptr: u64,
+    hash_ptr: u64,
+    arm_ptr: u64,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut used_scope: bool;

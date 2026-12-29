@@ -87,12 +87,12 @@ pub struct CSiftAggFirst {
     st: CSiftAggFirstStats,
 }
 use crate::leaf::{
-    SiftR3FirstPassNewPgArgs, SiftR3FirstSortNextArgs, sift_r3_first_copy_min_tup,
-    sift_r3_first_free_pg, sift_r3_first_init_pg, sift_r3_first_over_budget,
-    sift_r3_first_pass_free_pg, sift_r3_first_pass_new_pg, sift_r3_first_row_cx_reset,
-    sift_r3_first_row_hash, sift_r3_first_same_group_held, sift_r3_first_sort_next,
-    sift_r3_first_sort_offer, sift_r3_first_sorts_before_held, sift_r3_first_spill_put,
-    sift_r3_first_store_tup, sift_r3_first_tstore_end, sift_r3_first_tstore_get,
+    sift_r3_first_copy_min_tup, sift_r3_first_free_pg, sift_r3_first_init_pg,
+    sift_r3_first_over_budget, sift_r3_first_pass_free_pg, sift_r3_first_pass_new_pg,
+    sift_r3_first_row_cx_reset, sift_r3_first_row_hash, sift_r3_first_same_group_held,
+    sift_r3_first_sort_next, sift_r3_first_sort_offer, sift_r3_first_sorts_before_held,
+    sift_r3_first_spill_put, sift_r3_first_store_tup, sift_r3_first_tstore_end,
+    sift_r3_first_tstore_get,
 };
 unsafe fn pass_new(
     f: &mut CSiftAggFirst,
@@ -107,16 +107,18 @@ unsafe fn pass_new(
         }
         let p = &mut *p_ptr;
         p.level = level;
-        let st = sift_r3_first_pass_new_pg(SiftR3FirstPassNewPgArgs {
-            parent_cx: f.cx,
-            pg_state: f.pg_state.cast(),
-            keys: &f.k,
-            budget: f.budget,
-            make_sort: level == FIRST_MAX_LEVEL,
-            cx_out: &mut p.cx,
-            sort_out: &mut *(&raw mut p.sort).cast(),
+        let st = crate::common::status(
+            sift_r3_first_pass_new_pg(
+                f.cx,
+                f.pg_state.cast(),
+                &f.k,
+                f.budget,
+                level == FIRST_MAX_LEVEL,
+                &mut p.cx,
+                &mut *(&raw mut p.sort).cast(),
+            ),
             err,
-        });
+        );
         if !st.is_ok() {
             sift_host_free(p_ptr);
             return st;
@@ -197,12 +199,14 @@ unsafe fn hash_offer(
                 }
                 if e.hash == hash {
                     let mut same = false;
-                    crate::try_status!(sift_r3_first_same_group_held(
-                        f.pg_state.cast(),
-                        &f.k,
-                        slot,
-                        e.tup,
-                        &mut same,
+                    crate::try_status!(crate::common::status(
+                        sift_r3_first_same_group_held(
+                            f.pg_state.cast(),
+                            &f.k,
+                            slot,
+                            e.tup,
+                            &mut same
+                        ),
                         err
                     ));
                     if same {
@@ -215,8 +219,10 @@ unsafe fn hash_offer(
         }
         if let Some(idx) = found_idx {
             let mut before = false;
-            let st =
-                sift_r3_first_sorts_before_held(f.pg_state.cast(), &f.k, slot, &mut before, err);
+            let st = crate::common::status(
+                sift_r3_first_sorts_before_held(f.pg_state.cast(), &f.k, slot, &mut before),
+                err,
+            );
             if !st.is_ok() || !before {
                 return st;
             }
@@ -236,8 +242,10 @@ unsafe fn hash_offer(
         if p.full {
             let part = ((hash >> 24) as usize) % FIRST_PARTS;
             let kb = (f.budget / (1024 * FIRST_PARTS as u64)).clamp(1, FIRST_PART_KB) as i32;
-            let st =
-                sift_r3_first_spill_put(f.cx, &mut *(&raw mut p.part[part]).cast(), slot, kb, err);
+            let st = crate::common::status(
+                sift_r3_first_spill_put(f.cx, &mut *(&raw mut p.part[part]).cast(), slot, kb),
+                err,
+            );
             if st.is_ok() {
                 f.st.spilled_rows += 1;
             }
@@ -263,7 +271,10 @@ unsafe fn pass_offer(
         let st = if !p.sort.is_null() {
             let seq = p.seq;
             p.seq += 1;
-            sift_r3_first_sort_offer(f.pg_state.cast(), p.sort.cast(), slot, seq, err)
+            crate::common::status(
+                sift_r3_first_sort_offer(f.pg_state.cast(), p.sort.cast(), slot, seq),
+                err,
+            )
         } else {
             hash_offer(f, p, slot, err)
         };
@@ -323,11 +334,8 @@ pub unsafe fn sift_rs_agg_first_new(
         f.desc = tupdesc.cast();
         f.k = *keys;
         f.budget = budget;
-        crate::try_status!(sift_r3_first_init_pg(
-            cx,
-            tupdesc.cast(),
-            keys,
-            (&raw mut f.pg_state).cast(),
+        crate::try_status!(crate::common::status(
+            sift_r3_first_init_pg(cx, tupdesc.cast(), keys, (&raw mut f.pg_state).cast()),
             err
         ));
         *out = f_ptr;
@@ -375,17 +383,19 @@ pub unsafe fn sift_rs_agg_first_next(
                 let first_call = p.emit_at == 0;
                 p.emit_at = p.emit_at.wrapping_add(1);
                 let mut got = false;
-                let st = sift_r3_first_sort_next(SiftR3FirstSortNextArgs {
-                    pg_state: f.pg_state.cast(),
-                    keys: &f.k,
-                    pass_cx: p.cx,
-                    sort: p.sort.cast(),
-                    first_call,
-                    last_io: &mut p.last,
-                    slot,
-                    got_out: &mut got,
+                let st = crate::common::status(
+                    sift_r3_first_sort_next(
+                        f.pg_state.cast(),
+                        &f.k,
+                        p.cx,
+                        p.sort.cast(),
+                        first_call,
+                        &mut p.last,
+                        slot,
+                        &mut got,
+                    ),
                     err,
-                });
+                );
                 sift_pg_base::try_status!(st);
                 if got {
                     f.st.groups += 1;
@@ -418,11 +428,13 @@ pub unsafe fn sift_rs_agg_first_next(
                 }
                 loop {
                     let (mut sp_slot, mut got) = (ptr::null_mut(), false);
-                    let st = sift_r3_first_tstore_get(
-                        f.pg_state.cast(),
-                        sp.rows,
-                        &mut sp_slot,
-                        &mut got,
+                    let st = crate::common::status(
+                        sift_r3_first_tstore_get(
+                            f.pg_state.cast(),
+                            sp.rows,
+                            &mut sp_slot,
+                            &mut got,
+                        ),
                         err,
                     );
                     if !st.is_ok() {

@@ -9,20 +9,20 @@ use super::abi::{
 };
 use super::cost::scan_preds_inner;
 use super::host::{
-    SiftPgPpCallCArgs, has_err, pg_alloc_cur, pg_bms_free, pg_env, pg_list_free, pg_list_len,
-    pg_list_nth, pg_list_nth_oid, pg_mcxt_switch, pg_plan_cache_get, pg_rel_info,
-    pg_snapshot_is_mvcc, run_pg_ret, sift_derived_get, sift_derived_record, sift_host_current_mcxt,
-    sift_pg_pp_call_c, sift_pg_pp_note_stat, sift_pg_pp_rel_op, store_open_inner,
+    has_err, pg_alloc_cur, pg_bms_free, pg_env, pg_list_free, pg_list_len, pg_list_nth,
+    pg_list_nth_oid, pg_mcxt_switch, pg_plan_cache_get, pg_rel_info, pg_snapshot_is_mvcc,
+    run_pg_ret, sift_derived_get, sift_derived_record, sift_host_current_mcxt, sift_pg_pp_call_c,
+    sift_pg_pp_note_stat, sift_pg_pp_rel_op, store_open_inner,
 };
 use super::preagg_granule_visible_inner;
 use super::pred::compile_qual_inner;
 use super::source::{
-    LivePartsInnerArgs, copy_cstr_to_buf, derived_payload_slot, live_parts_inner,
-    live_record_inner, part_hdr_ngranules, preagg_offer_reads_partials, preagg_record_unit,
-    stored_close_inner, stored_ensure_ledger_inner, stored_granule_why_inner, stored_open_inner,
-    stored_part_inner, stored_residual_inner,
+    copy_cstr_to_buf, derived_payload_slot, live_parts_inner, live_record_inner,
+    part_hdr_ngranules, preagg_offer_reads_partials, preagg_record_unit, stored_close_inner,
+    stored_ensure_ledger_inner, stored_granule_why_inner, stored_open_inner, stored_part_inner,
+    stored_residual_inner,
 };
-use super::stored_live::{FoldDerivedArgs, fill_live_checks, fold_derived};
+use super::stored_live::{fill_live_checks, fold_derived};
 use crate::common::{host_free_ptr, sift_host_pg_mcxt_reset};
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
@@ -241,17 +241,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_part(
             offer.schema = schema.cast();
             offer.desc = part.cast();
             let ng = u64::from((*part).ngranules);
-            if !fold_derived(FoldDerivedArgs {
-                pa,
-                record: rec,
-                offer: &offer,
-                g: 0,
-                parts: ptr::null(),
-                count: 0,
-                ng,
-                err,
-            }) || has_err(err)
-            {
+            if !fold_derived(pa, rec, &offer, 0, ptr::null(), 0, ng, err) || has_err(err) {
                 return false;
             }
             (*(*pa).stats).grans_preagg += ng;
@@ -509,16 +499,16 @@ unsafe fn row_try_combine_month_day(
             par.pb_alt.bound = false;
             ok = stored_plan_preds_ok(pa, &month_offer, err)
                 && !has_err(err)
-                && fold_derived(FoldDerivedArgs {
+                && fold_derived(
                     pa,
-                    record: month_rec,
-                    offer: &month_offer,
-                    g: slot,
-                    parts: ptr::null(),
-                    count: 0,
-                    ng: grans,
+                    month_rec,
+                    &month_offer,
+                    slot,
+                    ptr::null(),
+                    0,
+                    grans,
                     err,
-                });
+                );
             core::mem::swap(&mut par.stored, &mut par.month_stored);
             par.pb.bound = false;
             par.pb_alt.bound = false;
@@ -534,16 +524,7 @@ unsafe fn row_try_combine_month_day(
             (*tmp_lo_p).v.i = i64::from(split.boundary[i].lo);
             (*tmp_hi_p).v.i = i64::from(split.boundary[i].hi);
             let slot = derived_payload_slot(&*day_rec, or.g);
-            ok = fold_derived(FoldDerivedArgs {
-                pa,
-                record: day_rec,
-                offer: o,
-                g: slot,
-                parts: ptr::null(),
-                count: 0,
-                ng: 1,
-                err,
-            });
+            ok = fold_derived(pa, day_rec, o, slot, ptr::null(), 0, 1, err);
         }
         *preds.add(lo_idx as usize) = orig_lo;
         *preds.add(hi_idx as usize) = orig_hi;
@@ -648,16 +629,7 @@ pub(crate) unsafe fn try_stored_inner(
             );
         }
         let slot = derived_payload_slot(&*record, or.g);
-        if !fold_derived(FoldDerivedArgs {
-            pa,
-            record,
-            offer: o,
-            g: slot,
-            parts: ptr::null(),
-            count: 0,
-            ng: 1,
-            err,
-        }) {
+        if !fold_derived(pa, record, o, slot, ptr::null(), 0, 1, err) {
             if !has_err(err) && !par.stats.is_null() {
                 (*par.stats).coverage.residual += 1;
             }
@@ -666,27 +638,15 @@ pub(crate) unsafe fn try_stored_inner(
         true
     }
 }
-struct FoldGlobalArgs<'a0, 'a1> {
+unsafe fn fold_global(
     pa: *mut CSiftAggPreagg,
     parts: *const CLivePart,
     n: c_int,
     total: c_int,
-    filter: &'a0 CSiftF2GranOffer,
+    filter: &CSiftF2GranOffer,
     skip: *mut u64,
-    nskip: &'a1 mut c_int,
+    nskip: &mut c_int,
     err: *mut SiftErrBuf,
-}
-unsafe fn fold_global(
-    FoldGlobalArgs {
-        pa,
-        parts,
-        n,
-        total,
-        filter,
-        skip,
-        nskip,
-        err,
-    }: FoldGlobalArgs<'_, '_>,
 ) -> bool {
     unsafe {
         let par = &mut *pa;
@@ -717,17 +677,7 @@ unsafe fn fold_global(
         *nskip = ns as c_int;
         let mut offer = *filter;
         offer.desc = ptr::addr_of!((*global).part).cast();
-        if !fold_derived(FoldDerivedArgs {
-            pa,
-            record: global,
-            offer: &offer,
-            g: 0,
-            parts,
-            count: n,
-            ng,
-            err,
-        }) || has_err(err)
-        {
+        if !fold_derived(pa, global, &offer, 0, parts, n, ng, err) || has_err(err) {
             return false;
         }
         let st = &mut *par.stats;
@@ -737,31 +687,17 @@ unsafe fn fold_global(
         true
     }
 }
-pub(crate) struct PreaggCoverInnerArgs {
-    pub(crate) pa: *mut CSiftAggPreagg,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) base: *mut u8,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) router: *const c_void,
-    pub(crate) preds: *const SiftColPred,
-    pub(crate) npreds: c_int,
-    pub(crate) skip: *mut *const u64,
-    pub(crate) nskip: *mut c_int,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn preagg_cover_inner(
-    PreaggCoverInnerArgs {
-        pa,
-        heap,
-        base,
-        snap,
-        router,
-        preds,
-        npreds,
-        skip,
-        nskip,
-        err,
-    }: PreaggCoverInnerArgs,
+    pa: *mut CSiftAggPreagg,
+    heap: *mut HostRel,
+    base: *mut u8,
+    snap: *mut sift_abi::HostSnap,
+    router: *const c_void,
+    preds: *const SiftColPred,
+    npreds: c_int,
+    skip: *mut *const u64,
+    nskip: *mut c_int,
+    err: *mut SiftErrBuf,
 ) -> *const CSiftPlanSnapshot {
     unsafe {
         if pa.is_null()
@@ -783,7 +719,8 @@ pub(crate) unsafe fn preagg_cover_inner(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 0,
-                SiftPgPpCallCArgs { u1: 0, err },
+                0,
+                err,
             );
             return_on_error!(err, ptr::null());
         }
@@ -807,18 +744,18 @@ pub(crate) unsafe fn preagg_cover_inner(
             filter.psets = sift_f2_pred_sets_new(sift_host_current_mcxt(), npreds).cast();
         }
         let (mut total, mut n) = (0, 0);
-        let units = live_parts_inner(LivePartsInnerArgs {
-            stored: &mut par.stored,
+        let units = live_parts_inner(
+            &mut par.stored,
             heap,
-            base: base.cast(),
+            base.cast(),
             store,
-            plan: &mut plan,
-            filter: &filter,
-            total: &mut total,
-            count: &mut n,
-            coverage: &mut (*par.stats).coverage,
+            &mut plan,
+            &filter,
+            &mut total,
+            &mut n,
+            &mut (*par.stats).coverage,
             err,
-        });
+        );
         return_on_error!(err, ptr::null());
         if n > 1 {
             let sl = opt_slice_mut(units, n as usize);
@@ -827,16 +764,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         let skipped = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();
         let global_done = router.is_null()
             && par.stored.granularity == SIFT_PREAGG_GLOBAL as u32
-            && fold_global(FoldGlobalArgs {
-                pa,
-                parts: units,
-                n,
-                total,
-                filter: &filter,
-                skip: skipped,
-                nskip: &mut *(nskip),
-                err,
-            });
+            && fold_global(pa, units, n, total, &filter, skipped, &mut *(nskip), err);
         return_on_error!(err, ptr::null());
         if !global_done {
             *nskip = 0;
@@ -861,16 +789,7 @@ pub(crate) unsafe fn preagg_cover_inner(
                 }
                 filter.desc = unit.desc.cast();
                 let ng = u64::from((*unit.desc).ngranules);
-                if fold_derived(FoldDerivedArgs {
-                    pa,
-                    record: unit.record,
-                    offer: &filter,
-                    g: 0,
-                    parts: &unit,
-                    count: 1,
-                    ng,
-                    err,
-                }) {
+                if fold_derived(pa, unit.record, &filter, 0, &unit, 1, ng, err) {
                     let k = *nskip as usize;
                     *skipped.add(k) = part_gen;
                     *nskip += 1;
@@ -899,18 +818,18 @@ pub unsafe extern "C" fn sift_agg_preagg_cover(
 ) -> *const CSiftPlanSnapshot {
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null(), |eb| {
-            preagg_cover_inner(PreaggCoverInnerArgs {
+            preagg_cover_inner(
                 pa,
                 heap,
-                base: base.cast(),
+                base.cast(),
                 snap,
-                router: router.cast(),
+                router.cast(),
                 preds,
                 npreds,
                 skip,
                 nskip,
-                err: eb,
-            })
+                eb,
+            )
         })
     }
 }
@@ -942,18 +861,18 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
             if !quals.possible || quals.recheck {
                 return ptr::null();
             }
-            preagg_cover_inner(PreaggCoverInnerArgs {
+            preagg_cover_inner(
                 pa,
                 heap,
-                base: index.cast(),
+                index.cast(),
                 snap,
-                router: router.cast(),
-                preds: quals.preds,
-                npreds: quals.npreds,
+                router.cast(),
+                quals.preds,
+                quals.npreds,
                 skip,
                 nskip,
                 err,
-            })
+            )
         })
     }
 }

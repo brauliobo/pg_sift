@@ -1,4 +1,4 @@
-use crate::abi::bridges::{SiftRsWinSpillCmpFixedArgs, sift_rs_win_spill_cmp_fixed};
+use crate::abi::bridges::sift_rs_win_spill_cmp_fixed;
 use crate::common::opt_slice;
 use core::ffi::{c_int, c_void};
 use sift_agg_exec::win::spill_codec::{
@@ -24,32 +24,17 @@ const fn kind_from_u8(k: u8) -> SpillKeyKind {
         _ => SpillKeyKind::Bytea,
     }
 }
-#[derive(Debug)]
-pub struct SiftRsWinSpillCodecNewArgs<'a0> {
-    pub ncols: c_int,
-    pub types: *const u32,
-    pub esz: *const usize,
-    pub typbyval: *const bool,
-    pub n_ord: c_int,
-    pub ord_slots: &'a0 [c_int],
-    pub ord_desc: *const bool,
-    pub ord_nulls_first: *const bool,
-    pub can_raw_keys: bool,
-    pub raw_keys_out: *mut bool,
-}
 pub unsafe fn sift_rs_win_spill_codec_new(
-    SiftRsWinSpillCodecNewArgs {
-        ncols,
-        types,
-        esz,
-        typbyval,
-        n_ord,
-        ord_slots,
-        ord_desc,
-        ord_nulls_first,
-        can_raw_keys,
-        raw_keys_out,
-    }: SiftRsWinSpillCodecNewArgs<'_>,
+    ncols: c_int,
+    types: *const u32,
+    esz: *const usize,
+    typbyval: *const bool,
+    n_ord: c_int,
+    ord_slots: &[c_int],
+    ord_desc: *const bool,
+    ord_nulls_first: *const bool,
+    can_raw_keys: bool,
+    raw_keys_out: *mut bool,
 ) -> *mut WinSpillCodec {
     unsafe {
         let nc = ncols.max(0) as usize;
@@ -85,16 +70,16 @@ pub unsafe fn sift_rs_win_spill_codec_cmp(
     bk0: u64,
 ) -> c_int {
     unsafe {
-        sift_rs_win_spill_cmp_fixed(SiftRsWinSpillCmpFixedArgs {
+        sift_rs_win_spill_cmp_fixed(
             a,
             alen,
             ak0,
             b,
             blen,
             bk0,
-            n_ord: codec.ord.len() as i32,
-            is_float: codec.ord_is_float.as_ptr(),
-            desc: codec.ord_desc.as_ptr(),
-        })
+            codec.ord.len() as i32,
+            codec.ord_is_float.as_ptr(),
+            codec.ord_desc.as_ptr(),
+        )
     }
 }

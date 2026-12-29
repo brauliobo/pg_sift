@@ -230,28 +230,15 @@ pub unsafe fn vcal_date_trunc_impl(
         first
     }
 }
-#[derive(Debug)]
-pub struct VcalExtractImplArgs {
-    pub out: *mut c_void,
-    pub a: *const c_void,
-    pub is_date: bool,
-    pub n: u16,
-    pub field: c_int,
-    pub zone: *mut ZoneOff,
-    pub chk: *const u64,
-    pub special: *mut u64,
-}
 pub unsafe fn vcal_extract_impl(
-    VcalExtractImplArgs {
-        out,
-        a,
-        is_date,
-        n,
-        field,
-        zone,
-        chk,
-        special,
-    }: VcalExtractImplArgs,
+    out: *mut c_void,
+    a: *const c_void,
+    is_date: bool,
+    n: u16,
+    field: c_int,
+    zone: *mut ZoneOff,
+    chk: *const u64,
+    special: *mut u64,
 ) {
     unsafe {
         if !is_date && !zone.is_null() {

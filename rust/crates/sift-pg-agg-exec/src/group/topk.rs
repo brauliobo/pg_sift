@@ -43,11 +43,10 @@ pub struct CSiftGTopK {
 type TopKValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64;
 type TopKCompareFn = unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
 use crate::leaf::{
-    SiftR3GtopkCallCompareArgs, SiftR3GtopkCallValueCmpArgs, sift_r3_gtopk_call_compare,
-    sift_r3_gtopk_call_value_cmp, sift_r3_gtopk_cmp_item, sift_r3_gtopk_init_pg,
-    sift_r3_gtopk_pack_row, sift_r3_gtopk_row_bytes, sift_r3_gtopk_sort_begin,
-    sift_r3_gtopk_sort_end, sift_r3_gtopk_sort_next, sift_r3_gtopk_sort_put, sift_r3_gtopk_ssup_at,
-    sift_r3_gtopk_work_budget,
+    sift_r3_gtopk_call_compare, sift_r3_gtopk_call_value_cmp, sift_r3_gtopk_cmp_item,
+    sift_r3_gtopk_init_pg, sift_r3_gtopk_pack_row, sift_r3_gtopk_row_bytes,
+    sift_r3_gtopk_sort_begin, sift_r3_gtopk_sort_end, sift_r3_gtopk_sort_next,
+    sift_r3_gtopk_sort_put, sift_r3_gtopk_ssup_at, sift_r3_gtopk_work_budget,
 };
 #[inline]
 const fn slot_cap(total: u64) -> u32 {
@@ -407,16 +406,7 @@ pub unsafe fn sift_rs_gtopk_wants_compare(
         let ctx = ctx.cast();
         gtopk_wants_with(t_ptr, wants_out, |i, worst, worst_null, ord, cmp_out| {
             let order = ord.cast();
-            sift_r3_gtopk_call_compare(SiftR3GtopkCallCompareArgs {
-                compare,
-                ctx,
-                i,
-                worst,
-                worst_null,
-                order,
-                cmp_out,
-                err,
-            })
+            sift_r3_gtopk_call_compare(compare, ctx, i, worst, worst_null, order, cmp_out, err)
         })
     }
 }
@@ -429,16 +419,16 @@ pub unsafe fn sift_rs_gtopk_wants(
 ) -> SiftStatus {
     unsafe {
         gtopk_wants_with(t_ptr, wants_out, |i, worst, worst_null, ord, cmp_out| {
-            sift_r3_gtopk_call_value_cmp(SiftR3GtopkCallValueCmpArgs {
+            sift_r3_gtopk_call_value_cmp(
                 value,
-                ctx: ctx.cast(),
+                ctx.cast(),
                 i,
                 worst,
                 worst_null,
-                order: ord.cast(),
+                ord.cast(),
                 cmp_out,
                 err,
-            })
+            )
         })
     }
 }

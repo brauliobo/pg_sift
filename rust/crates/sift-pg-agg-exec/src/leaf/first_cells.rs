@@ -8,7 +8,7 @@ use crate::host::{sift_rs_group_fold_row, sift_rs_group_merge_acc};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
-use crate::win::dict::{SiftRsWinDictInternPrepArgs, sift_rs_win_dict_intern_prep};
+use crate::win::dict::sift_rs_win_dict_intern_prep;
 use crate::win::frame::{CSiftWinDict, CSiftWinVarLoc, sift_rs_win_frame_create};
 use crate::win::frame_eval::{sift_rs_win_frame_finish, sift_rs_win_frame_next};
 use crate::win::stream_abi::{CSiftWinBatch, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
@@ -19,67 +19,52 @@ pub unsafe fn sift_r3_first_init_pg(
     desc: *mut sift_abi::PgTupleDesc,
     keys: *const CSiftAggFirstKeys,
     pg_out: *mut *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut value = core::ptr::null_mut();
     unsafe {
-        let status = super::leaves::sift_pg_first_init(
-            cx.cast(),
-            desc.cast(),
-            keys.cast_mut().cast(),
-            &mut value,
-            err,
-        );
-        if status.is_ok() {
-            *pg_out = value.cast();
-        }
-        status
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_first_init(
+                cx.cast(),
+                desc.cast(),
+                keys.cast_mut().cast(),
+                &mut value,
+                eb,
+            )
+        })?;
+        *pg_out = value.cast();
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_first_free_pg(pg_state: *mut u8) {
     unsafe { crate::leaf::first_free_pg(pg_state) };
 }
-#[derive(Debug)]
-pub struct SiftR3FirstPassNewPgArgs<'a0, 'a1, 'a2> {
-    pub parent_cx: *mut HostMemCtx,
-    pub pg_state: *mut u8,
-    pub keys: *const CSiftAggFirstKeys,
-    pub budget: u64,
-    pub make_sort: bool,
-    pub cx_out: &'a0 mut *mut HostMemCtx,
-    pub sort_out: &'a1 mut *mut u8,
-    pub err: &'a2 mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_first_pass_new_pg(
-    SiftR3FirstPassNewPgArgs {
-        parent_cx,
-        pg_state,
-        keys,
-        budget,
-        make_sort,
-        cx_out,
-        sort_out,
-        err,
-    }: SiftR3FirstPassNewPgArgs<'_, '_, '_>,
-) -> SiftStatus {
+    parent_cx: *mut HostMemCtx,
+    pg_state: *mut u8,
+    keys: *const CSiftAggFirstKeys,
+    budget: u64,
+    make_sort: bool,
+    cx_out: &mut *mut HostMemCtx,
+    sort_out: &mut *mut u8,
+) -> Result<(), sift_host::SiftError> {
     let mut context = core::ptr::null_mut();
     let mut sort_state = core::ptr::null_mut();
     unsafe {
-        let status = super::leaves::sift_pg_first_pass_new(
-            parent_cx.cast(),
-            pg_state.cast(),
-            keys.cast_mut().cast(),
-            &mut context,
-            &mut sort_state,
-            budget,
-            u64::from(make_sort),
-            err,
-        );
-        if status.is_ok() {
-            *cx_out = context.cast();
-            *sort_out = sort_state.cast();
-        }
-        status
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_first_pass_new(
+                parent_cx.cast(),
+                pg_state.cast(),
+                keys.cast_mut().cast(),
+                &mut context,
+                &mut sort_state,
+                budget,
+                u64::from(make_sort),
+                eb,
+            )
+        })?;
+        *cx_out = context.cast();
+        *sort_out = sort_state.cast();
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_first_pass_free_pg(cx: *mut HostMemCtx, sort: *mut u8) {
@@ -117,22 +102,21 @@ pub unsafe fn sift_r3_first_same_group_held(
     slot: *mut sift_abi::HostSlot,
     held_tup: *mut sift_abi::handles::MinimalTupleData,
     same_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut value = 0;
     unsafe {
-        let status = super::leaves::sift_pg_first_same_held(
-            pg_state.cast(),
-            keys.cast_mut().cast(),
-            slot.cast(),
-            held_tup.cast(),
-            &mut value,
-            err,
-        );
-        if status.is_ok() {
-            *same_out = value != 0;
-        }
-        status
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_first_same_held(
+                pg_state.cast(),
+                keys.cast_mut().cast(),
+                slot.cast(),
+                held_tup.cast(),
+                &mut value,
+                eb,
+            )
+        })?;
+        *same_out = value != 0;
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_first_sorts_before_held(
@@ -140,21 +124,20 @@ pub unsafe fn sift_r3_first_sorts_before_held(
     keys: *const CSiftAggFirstKeys,
     slot: *mut sift_abi::HostSlot,
     before_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut value = 0;
     unsafe {
-        let status = super::leaves::sift_pg_first_before_held(
-            pg_state.cast(),
-            keys.cast_mut().cast(),
-            slot.cast(),
-            &mut value,
-            err,
-        );
-        if status.is_ok() {
-            *before_out = value != 0;
-        }
-        status
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_first_before_held(
+                pg_state.cast(),
+                keys.cast_mut().cast(),
+                slot.cast(),
+                &mut value,
+                eb,
+            )
+        })?;
+        *before_out = value != 0;
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_first_copy_min_tup(
@@ -190,10 +173,9 @@ pub unsafe fn sift_r3_first_spill_put(
     part_io: &mut *mut u8,
     slot: *mut sift_abi::HostSlot,
     kb: i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::try_pg_err(err, || {
+        super::direct::try_pg(|| {
             let part_io = part_io;
             crate::pg::externs::CurrentMemoryContext = cx;
             if (*part_io).is_null() {
@@ -213,50 +195,44 @@ pub unsafe fn sift_r3_first_sort_offer(
     sort: *mut u8,
     slot: *mut sift_abi::HostSlot,
     seq: i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::leaves::sift_pg_first_sort_offer(seq, pg_state.cast(), sort.cast(), slot.cast(), err)
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_first_sort_offer(
+                seq,
+                pg_state.cast(),
+                sort.cast(),
+                slot.cast(),
+                eb,
+            )
+        })
     }
 }
-#[derive(Debug)]
-pub struct SiftR3FirstSortNextArgs<'a0, 'a1> {
-    pub pg_state: *mut u8,
-    pub keys: *const CSiftAggFirstKeys,
-    pub pass_cx: *mut HostMemCtx,
-    pub sort: *mut u8,
-    pub first_call: bool,
-    pub last_io: *mut *mut sift_abi::handles::MinimalTupleData,
-    pub slot: *mut sift_abi::HostSlot,
-    pub got_out: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_first_sort_next(
-    SiftR3FirstSortNextArgs {
-        pg_state,
-        keys,
-        pass_cx,
-        sort,
-        first_call,
-        last_io,
-        slot,
-        got_out,
-        err,
-    }: SiftR3FirstSortNextArgs<'_, '_>,
-) -> SiftStatus {
+    pg_state: *mut u8,
+    keys: *const CSiftAggFirstKeys,
+    pass_cx: *mut HostMemCtx,
+    sort: *mut u8,
+    first_call: bool,
+    last_io: *mut *mut sift_abi::handles::MinimalTupleData,
+    slot: *mut sift_abi::HostSlot,
+    got_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     let mut has_row = 0;
     let st = unsafe {
-        super::leaves::sift_pg_first_sort_next(
-            pg_state.cast(),
-            keys.cast_mut().cast(),
-            pass_cx.cast(),
-            sort.cast(),
-            last_io.cast(),
-            slot.cast(),
-            u64::from(first_call),
-            &mut has_row,
-            err,
-        )
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_first_sort_next(
+                pg_state.cast(),
+                keys.cast_mut().cast(),
+                pass_cx.cast(),
+                sort.cast(),
+                last_io.cast(),
+                slot.cast(),
+                u64::from(first_call),
+                &mut has_row,
+                eb,
+            )
+        })
     };
     if st.is_ok() {
         {
@@ -270,18 +246,19 @@ pub unsafe fn sift_r3_first_tstore_get(
     tstore: *mut sift_abi::handles::Tuplestorestate,
     slot_out: &mut *mut HostSlot,
     got_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut tuple_slot = core::ptr::null_mut();
     let mut has_row = 0;
     let st = unsafe {
-        super::leaves::sift_pg_first_tstore_get(
-            pg_state.cast(),
-            tstore.cast(),
-            &mut tuple_slot,
-            &mut has_row,
-            err,
-        )
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_first_tstore_get(
+                pg_state.cast(),
+                tstore.cast(),
+                &mut tuple_slot,
+                &mut has_row,
+                eb,
+            )
+        })
     };
     if st.is_ok() {
         *slot_out = tuple_slot.cast();
@@ -355,46 +332,32 @@ pub(crate) unsafe fn sift_r3_cells_table_only_pg(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftR3CellsEnterPgArgs<'a0> {
-    pub g: *mut CSiftAggGroup,
-    pub bs: *const CSiftBatchSel,
-    pub keyvec_io: *mut *const *mut CSiftVec,
-    pub argvec: *const *mut CSiftVec,
-    pub eval_fclause_mask: u64,
-    pub eval_filters: bool,
-    pub old_cx_out: &'a0 mut *mut u8,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_cells_enter_pg(
-    SiftR3CellsEnterPgArgs {
-        g,
-        bs,
-        keyvec_io,
-        argvec,
-        eval_fclause_mask,
-        eval_filters,
-        old_cx_out,
-        err,
-    }: SiftR3CellsEnterPgArgs<'_>,
-) -> SiftStatus {
+    g: *mut CSiftAggGroup,
+    bs: *const CSiftBatchSel,
+    keyvec_io: *mut *const *mut CSiftVec,
+    argvec: *const *mut CSiftVec,
+    eval_fclause_mask: u64,
+    eval_filters: bool,
+    old_cx_out: &mut *mut u8,
+) -> Result<(), sift_host::SiftError> {
     let mut cells_enter_ptr2 = keyvec_io.cast();
     let mut value = core::ptr::null_mut();
     unsafe {
-        let status = super::leaves::sift_pg_cells_enter(
-            g.cast(),
-            bs.cast_mut().cast(),
-            &mut cells_enter_ptr2,
-            argvec.cast_mut().cast(),
-            &mut value,
-            eval_fclause_mask,
-            u64::from(eval_filters),
-            err,
-        );
-        if status.is_ok() {
-            *old_cx_out = value.cast();
-        }
-        status
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_cells_enter(
+                g.cast(),
+                bs.cast_mut().cast(),
+                &mut cells_enter_ptr2,
+                argvec.cast_mut().cast(),
+                &mut value,
+                eval_fclause_mask,
+                u64::from(eval_filters),
+                eb,
+            )
+        })?;
+        *old_cx_out = value.cast();
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_cells_leave_pg(
@@ -413,10 +376,9 @@ pub unsafe fn sift_r3_cells_grouped_slots(
     set: *mut CAggSet,
     chunk: u16,
     keyvec: *const *mut CSiftVec,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::try_pg_err(err, || {
+        super::direct::try_pg(|| {
             let _ = crate::host::group_grouped_slots(g, set, chunk, keyvec.cast_mut().cast());
         })
     }
@@ -456,8 +418,8 @@ pub unsafe fn sift_r3_win_frame_create(
         st
     }
 }
-pub unsafe fn sift_r3_win_frame_finish(fb: *mut u8, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_rs_win_frame_finish(fb.cast(), err) }
+pub unsafe fn sift_r3_win_frame_finish(fb: *mut u8) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_win_frame_finish(fb.cast()) }
 }
 pub unsafe fn sift_r3_win_frame_next(
     fb: *mut u8,
@@ -472,11 +434,9 @@ pub unsafe fn sift_r3_win_call_next(
     src: *mut u8,
     batch: *mut CSiftWinBatch,
     got_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::pg_out(
-            err,
+        super::direct::try_out(
             || u64::from(next_fn(src.cast(), batch)),
             |value| *got_out = value != 0,
         )
@@ -487,10 +447,9 @@ pub unsafe fn sift_r3_win_call_skip(
     src: *mut u8,
     part: *const i64,
     pnull: *const bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::try_pg_err(err, || {
+        super::direct::try_pg(|| {
             skip_fn(src.cast(), part, pnull);
         })
     }
@@ -499,10 +458,9 @@ pub unsafe fn sift_r3_win_call_emit(
     emit_fn: WinEmitFn,
     arg: *mut u8,
     row: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::try_pg_err(err, || {
+        super::direct::try_pg(|| {
             emit_fn(arg.cast(), row);
         })
     }
@@ -513,18 +471,19 @@ pub unsafe fn sift_r3_win_f8_add_slow(
     va: f64,
     vb: f64,
     out: &mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut sum_bits = 0;
     let st = unsafe {
-        super::leaves::sift_pg_win_cb(
-            u64::from(is_avg),
-            u64::from(is_f4),
-            va.to_bits(),
-            vb.to_bits(),
-            &mut sum_bits,
-            err,
-        )
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_win_cb(
+                u64::from(is_avg),
+                u64::from(is_f4),
+                va.to_bits(),
+                vb.to_bits(),
+                &mut sum_bits,
+                eb,
+            )
+        })
     };
     if st.is_ok() {
         {
@@ -558,11 +517,9 @@ pub unsafe fn sift_r3_get_typlenbyval(
     typid: u32,
     len_out: *mut i16,
     byval_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::pg_out(
-            err,
+        super::direct::try_out(
             || {
                 let result_len: i64;
                 let byval: u64;
@@ -586,59 +543,34 @@ pub unsafe fn sift_r3_win_dict_intern(
     len: u32,
     added: &mut u64,
     code_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut code, mut found) = (0u32, false);
-        crate::try_status!(sift_rs_win_dict_intern_prep(SiftRsWinDictInternPrepArgs {
-            d_ptr: &mut *d,
-            cx,
-            p,
-            len,
-            code_out: &mut code,
-            added_out: added,
-            found_out: &mut found,
-            err
-        }));
+        crate::guard::call_host(|__eb| {
+            sift_rs_win_dict_intern_prep(&mut *d, cx, p, len, &mut code, added, &mut found, __eb)
+        })?;
         if !found {
             let mut txt = 0u64;
-            crate::try_status!(sift_r3_cstring_to_text_in(cx, p, len, &mut txt, err));
+            (sift_r3_cstring_to_text_in(cx, p, len, &mut txt))?;
             *(*d).vals.add(code as usize) = core::ptr::with_exposed_provenance_mut(txt as usize);
         }
         *code_out = code;
-        SiftStatus::Ok
+        Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftR3WinVarWriteArgs<'a0, 'a1> {
-    pub cxt: *mut HostMemCtx,
-    pub var_spill: *mut *mut HostBufFile,
-    pub var_off: &'a0 mut i64,
-    pub is_str: bool,
-    pub typbyval: bool,
-    pub typlen: i16,
-    pub d: u64,
-    pub seek: bool,
-    pub loc_out: &'a1 mut CSiftWinVarLoc,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_r3_win_var_write(
-    SiftR3WinVarWriteArgs {
-        cxt,
-        var_spill,
-        var_off,
-        is_str,
-        typbyval,
-        typlen,
-        d,
-        seek,
-        loc_out,
-        err,
-    }: SiftR3WinVarWriteArgs<'_, '_>,
-) -> SiftStatus {
+    cxt: *mut HostMemCtx,
+    var_spill: *mut *mut HostBufFile,
+    var_off: &mut i64,
+    is_str: bool,
+    typbyval: bool,
+    typlen: i16,
+    d: u64,
+    seek: bool,
+    loc_out: &mut CSiftWinVarLoc,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::pg_out(
-            err,
+        super::direct::try_out(
             || {
                 let offset: i64;
                 let length: u64;
@@ -693,11 +625,9 @@ pub unsafe fn sift_r3_win_var_read(
     is_str: bool,
     tmp_cx: *mut HostMemCtx,
     out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::pg_out(
-            err,
+        super::direct::try_out(
             || {
                 let result_out: u64;
                 let rc = crate::abi::pg_sys::BufFileSeek(
@@ -741,11 +671,9 @@ pub unsafe fn sift_r3_cstring_to_text_in(
     p: *const u8,
     len: u32,
     out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::pg_out(
-            err,
+        super::direct::try_out(
             || {
                 if !cx.cast::<u8>().is_null() {
                     crate::pg::externs::CurrentMemoryContext = cx;
@@ -765,11 +693,9 @@ pub unsafe fn sift_r3_datum_copy_in(
     typbyval: bool,
     typlen: i16,
     out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::pg_out(
-            err,
+        super::direct::try_out(
             || {
                 if !cx.cast::<u8>().is_null() {
                     crate::pg::externs::CurrentMemoryContext = cx;
@@ -785,11 +711,9 @@ pub unsafe fn sift_r3_datum_size(
     typbyval: bool,
     typlen: i16,
     out: &mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::pg_out(
-            err,
+        super::direct::try_out(
             || crate::abi::pg_sys::datumGetSize(d, typbyval, typlen as core::ffi::c_int) as u64,
             |result_out| *out = result_out as usize,
         )

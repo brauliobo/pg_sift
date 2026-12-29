@@ -309,11 +309,8 @@ pub unsafe fn sift_rs_gpu_worker_read_wire(
         let mut off = first as u64;
         while off < total {
             let mut handed = false;
-            crate::try_status!(sift_rs_gpu_slot_handoff(
-                s,
-                gen_id,
-                SIFT_GPU_S_REQ_PAGE,
-                &mut handed,
+            crate::try_status!(crate::common::status(
+                sift_rs_gpu_slot_handoff(s, gen_id, SIFT_GPU_S_REQ_PAGE, &mut handed),
                 err
             ));
             if !handed {
@@ -370,11 +367,8 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
                     used += n;
                     if used == stage_cap && left > 0 {
                         let mut handed = false;
-                        crate::try_status!(sift_rs_gpu_slot_handoff(
-                            s,
-                            gen_id,
-                            SIFT_GPU_S_PAGE,
-                            &mut handed,
+                        crate::try_status!(crate::common::status(
+                            sift_rs_gpu_slot_handoff(s, gen_id, SIFT_GPU_S_PAGE, &mut handed),
                             err
                         ));
                         if !handed {
@@ -494,7 +488,10 @@ pub unsafe fn sift_rs_gpu_submit(
         sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_SUBMITTED);
         sift_r3_gpu_set_latch((*shm).worker_procno);
         let mut st_out = 0u32;
-        crate::try_status!(sift_rs_gpu_slot_wait(shm, s, gen_id, &mut st_out, err));
+        crate::try_status!(crate::common::status(
+            sift_rs_gpu_slot_wait(shm, s, gen_id, &mut st_out),
+            err
+        ));
         if st_out != SIFT_GPU_S_FREE {
             *ok_out = true;
             return SiftStatus::Ok;
@@ -505,28 +502,15 @@ pub unsafe fn sift_rs_gpu_submit(
     }
     SiftStatus::Ok
 }
-#[derive(Debug)]
-pub struct SiftRsGpuSubmitPagedArgs<'a0, 'a1> {
-    pub shm: *mut CSiftGpuShm,
-    pub slot_idx: c_int,
-    pub gen_id: u32,
-    pub job: *const CSiftVkJob,
-    pub err_buf: *mut c_char,
-    pub err_cap: usize,
-    pub ok_out: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_gpu_submit_paged(
-    SiftRsGpuSubmitPagedArgs {
-        shm,
-        slot_idx,
-        gen_id,
-        job,
-        err_buf,
-        err_cap,
-        ok_out,
-        err,
-    }: SiftRsGpuSubmitPagedArgs<'_, '_>,
+    shm: *mut CSiftGpuShm,
+    slot_idx: c_int,
+    gen_id: u32,
+    job: *const CSiftVkJob,
+    err_buf: *mut c_char,
+    err_cap: usize,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if shm.is_null() || job.is_null() || slot_idx < 0 || (slot_idx as usize) >= SIFT_GPU_SLOTS {
         return SiftStatus::ErrInvalidParam;
@@ -541,7 +525,10 @@ pub unsafe fn sift_rs_gpu_submit_paged(
         sift_r3_gpu_set_latch((*shm).worker_procno);
         loop {
             let mut st_out = 0u32;
-            crate::try_status!(sift_rs_gpu_slot_wait(shm, s, gen_id, &mut st_out, err));
+            crate::try_status!(crate::common::status(
+                sift_rs_gpu_slot_wait(shm, s, gen_id, &mut st_out),
+                err
+            ));
             if st_out == SIFT_GPU_S_FREE {
                 write_cstr_buf(err_buf, err_cap, b"the GPU worker is gone");
                 *ok_out = false;

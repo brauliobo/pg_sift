@@ -1,4 +1,3 @@
-#[repr(C)]
 struct ScopeSpecs {
     n: i32,
     items: [*const ScopeHead; 0],
@@ -18,8 +17,8 @@ struct PathPolicy {
     source: *mut c_void,
     automatic: bool,
 }
-#[repr(C)]
 #[derive(Clone, Copy)]
+#[repr(C)]
 struct StoreStats {
     live_rows: f64,
     stored_bytes: u64,

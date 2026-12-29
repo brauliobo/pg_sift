@@ -164,7 +164,7 @@ pub(crate) unsafe fn pull_table_payload_impl(
     unsafe {
         let spec = pull_spec(p);
         let leaf = (*spec.col.add(i as usize)).leaf;
-        let tbl = { &*pull_field::<*const CPullTable>(p, OFF_TBL) };
+        let tbl = &*pull_field::<*const CPullTable>(p, OFF_TBL);
         let views = tbl.b.views;
         let cv = &*views.add(leaf as usize);
         if cv.xpay.is_null() {
@@ -337,7 +337,7 @@ unsafe fn table_granule(
             }
         }
         if !err_failed(err) && spec.ngroups > 0 {
-            let key_leaf = { pull_field::<*const bool>(p, OFF_KEY_LEAF) };
+            let key_leaf = pull_field::<*const bool>(p, OFF_KEY_LEAF);
             for i in 0..spec.ncols.max(0) as usize {
                 let leaf = (*spec.col.add(i)).leaf as usize;
                 if !*key_leaf.add(leaf) {
@@ -383,7 +383,7 @@ pub(crate) unsafe fn pull_table_advance_impl(p: *mut c_void, err: *mut SiftErrBu
 }
 pub(crate) unsafe fn pull_table_end_impl(p: *mut c_void, err: *mut SiftErrBuf) {
     unsafe {
-        let tbl = { &*pull_field::<*const CPullTable>(p, OFF_TBL) };
+        let tbl = &*pull_field::<*const CPullTable>(p, OFF_TBL);
         if !tbl.scan.is_null() {
             sift_f2as_pg_store_scan_close(tbl.scan, err);
         }

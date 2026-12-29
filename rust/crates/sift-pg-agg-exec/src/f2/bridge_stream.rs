@@ -80,28 +80,15 @@ pub unsafe fn sift_f2_bridge_granule_excluded(
         && !remapped
         && !unsafe { sift_tidbridge_granule_may_match(br.cast(), tid_min, tid_max, blk_bloom) }
 }
-#[derive(Debug)]
-pub struct SiftF2BridgeProbeRowsArgs {
-    pub br: *const c_void,
-    pub tids: *const u64,
-    pub n: c_int,
-    pub dead: *const u64,
-    pub pend_dead: Option<SiftBridgeDeadFn>,
-    pub pend_arg: *mut c_void,
-    pub active: *mut u64,
-    pub scores: *mut f32,
-}
 pub unsafe fn sift_f2_bridge_probe_rows(
-    SiftF2BridgeProbeRowsArgs {
-        br,
-        tids,
-        n,
-        dead,
-        pend_dead,
-        pend_arg,
-        active,
-        scores,
-    }: SiftF2BridgeProbeRowsArgs,
+    br: *const c_void,
+    tids: *const u64,
+    n: c_int,
+    dead: *const u64,
+    pend_dead: Option<SiftBridgeDeadFn>,
+    pend_arg: *mut c_void,
+    active: *mut u64,
+    scores: *mut f32,
 ) -> c_int {
     unsafe {
         let nw = (n.max(0) as usize).div_ceil(64);

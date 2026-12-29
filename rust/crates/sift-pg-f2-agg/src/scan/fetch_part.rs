@@ -4,10 +4,9 @@ use crate::leaf::pg::{
     pdel_may_hit, sift_f2_pred_nleaves, sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux,
 };
 use crate::scan::am_exec::{
-    PaPrefetchWindowImplArgs, PaZonesCheckImplArgs, pa_deferred_leaf_zone_impl,
-    pa_deferred_load_elems_impl, pa_part_dicts_answer_impl, pa_prefetch_window_impl,
-    pa_zones_check_impl, scan_amendscan_impl, scan_amgetbitmap_impl, scan_amrescan_impl,
-    scan_sink_run_impl,
+    pa_deferred_leaf_zone_impl, pa_deferred_load_elems_impl, pa_part_dicts_answer_impl,
+    pa_prefetch_window_impl, pa_zones_check_impl, scan_amendscan_impl, scan_amgetbitmap_impl,
+    scan_amrescan_impl, scan_sink_run_impl,
 };
 use crate::scan::bridge::CSiftTidIndexEntry;
 use crate::scan::frontier::CSiftF2Bound;
@@ -298,46 +297,26 @@ pub(crate) unsafe fn sift_r3_rs_pa_deferred_load_elems(
     unsafe { pa_deferred_load_elems_impl(ctx, leaf, elems, nelems, err) };
     err_status(err)
 }
-pub(crate) struct SiftR3RsPaPrefetchWindowArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) s: *mut HostF2Scan,
-    pub(crate) pin: *mut c_void,
-    pub(crate) pp: *const c_void,
-    pub(crate) schema: *const SiftColSchema,
-    pub(crate) dir: *const c_void,
-    pub(crate) zones: *const *const SiftZone,
-    pub(crate) bound_zones: *const SiftZone,
-    pub(crate) g0: u32,
-    pub(crate) w: *mut c_void,
-    pub(crate) tix: *const CSiftTidIndexEntry,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) offer_zones: *mut *const SiftZone,
-    pub(crate) offer_exc: *mut bool,
-    pub(crate) px: *const HostPendingIndex,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_r3_rs_pa_prefetch_window(
-    SiftR3RsPaPrefetchWindowArgs {
-        rel,
-        s,
-        pin,
-        pp,
-        schema,
-        dir,
-        zones,
-        bound_zones,
-        g0,
-        w,
-        tix,
-        snap,
-        offer_zones,
-        offer_exc,
-        px,
-        err,
-    }: SiftR3RsPaPrefetchWindowArgs<'_>,
+    rel: *mut HostRel,
+    s: *mut HostF2Scan,
+    pin: *mut c_void,
+    pp: *const c_void,
+    schema: *const SiftColSchema,
+    dir: *const c_void,
+    zones: *const *const SiftZone,
+    bound_zones: *const SiftZone,
+    g0: u32,
+    w: *mut c_void,
+    tix: *const CSiftTidIndexEntry,
+    snap: *mut sift_abi::HostSnap,
+    offer_zones: *mut *const SiftZone,
+    offer_exc: *mut bool,
+    px: *const HostPendingIndex,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        pa_prefetch_window_impl(PaPrefetchWindowImplArgs {
+        pa_prefetch_window_impl(
             rel,
             s,
             pin,
@@ -354,7 +333,7 @@ pub(crate) unsafe fn sift_r3_rs_pa_prefetch_window(
             offer_exc,
             px,
             err,
-        });
+        );
     }
     err_status(err)
 }
@@ -372,40 +351,20 @@ pub(crate) unsafe fn sift_r3_rs_pa_part_dicts_answer(
         finish_out(out, err, _res)
     }
 }
-pub(crate) struct SiftR3RsPaZonesAnswerArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) s: *mut HostF2Scan,
-    pub(crate) pin: *mut c_void,
-    pub(crate) has_col_delta: bool,
-    pub(crate) d: *const CSiftPartDesc,
-    pub(crate) px: *const HostPendingIndex,
-    pub(crate) out: &'a0 mut bool,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_r3_rs_pa_zones_answer(
-    SiftR3RsPaZonesAnswerArgs {
-        rel,
-        s,
-        pin,
-        has_col_delta,
-        d,
-        px,
-        out,
-        err,
-    }: SiftR3RsPaZonesAnswerArgs<'_>,
+    rel: *mut HostRel,
+    s: *mut HostF2Scan,
+    pin: *mut c_void,
+    has_col_delta: bool,
+    d: *const CSiftPartDesc,
+    px: *const HostPendingIndex,
+    out: &mut bool,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ng = 0u32;
-        if !pa_zones_check_impl(PaZonesCheckImplArgs {
-            rel,
-            s,
-            pin,
-            has_col_delta,
-            d,
-            px,
-            ng_out: &mut ng,
-            err,
-        }) || err_failed(err)
+        if !pa_zones_check_impl(rel, s, pin, has_col_delta, d, px, &mut ng, err)
+            || err_failed(err)
             || ng == 0
         {
             return finish_out(out, err, false);

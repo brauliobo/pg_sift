@@ -132,8 +132,8 @@ fn slot_new(b: &mut CSiftGpuEmit) -> u32 {
     }
     s.min(MAX_SLOTS - 1)
 }
-struct RawOpArgs<'a0> {
-    b: &'a0 mut CSiftGpuEmit,
+fn raw_op(
+    b: &mut CSiftGpuEmit,
     op: u32,
     ty: u32,
     tt: u32,
@@ -146,23 +146,6 @@ struct RawOpArgs<'a0> {
     scale: i32,
     aux: i32,
     imm: i64,
-}
-fn raw_op(
-    RawOpArgs {
-        b,
-        op,
-        ty,
-        tt,
-        fl,
-        dst,
-        a,
-        bb,
-        c,
-        act,
-        scale,
-        aux,
-        imm,
-    }: RawOpArgs<'_>,
 ) -> Option<usize> {
     if (b.nops as usize) >= MAX_OPS {
         fail(b, c"the program has more operations than the device runs");
@@ -197,21 +180,21 @@ fn col_reg(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, slot: i32) -> u32 {
         } else {
             SIFT_VK_T_I64
         };
-        raw_op(RawOpArgs {
+        raw_op(
             b,
-            op: SIFT_VK_ACT_LOAD_COL,
+            SIFT_VK_ACT_LOAD_COL,
             ty,
-            tt: 0,
-            fl: 0,
-            dst: r,
-            a: slot as u32,
-            bb: 0,
-            c: 0,
-            act: 0,
-            scale: 0,
-            aux: 0,
-            imm: 0,
-        });
+            0,
+            0,
+            r,
+            slot as u32,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        );
     }
     b.col_reg[su] as u32
 }
@@ -319,21 +302,21 @@ fn emit_op(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, o: &CSiftVecOp, m: &Rename) 
         } else {
             o.imm.imm_i64
         };
-        raw_op(RawOpArgs {
+        raw_op(
             b,
-            op: u32::from(o.op),
+            u32::from(o.op),
             ty,
             tt,
             fl,
-            dst: f[0],
-            a: f[1],
-            bb: f[2],
-            c: f[3],
-            act: rename_field(b'A', u32::from(o.act), m),
-            scale: i32::from(o.scale),
-            aux: o.aux,
+            f[0],
+            f[1],
+            f[2],
+            f[3],
+            rename_field(b'A', u32::from(o.act), m),
+            i32::from(o.scale),
+            o.aux,
             imm,
-        });
+        );
     }
 }
 fn emit_prog(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, p: &CSiftVexprProg, act: u32) -> u32 {
@@ -376,21 +359,7 @@ fn emit_prog(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, p: &CSiftVexprProg, act: u
 fn emit_in(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, inp: &CSiftGpuIn) -> u32 {
     let r = col_reg(b, q, inp.col);
     let slot = slot_new(b);
-    let op_idx = raw_op(RawOpArgs {
-        b,
-        op: SIFT_VK_ACT_IN_SET,
-        ty: 0,
-        tt: 0,
-        fl: 0,
-        dst: slot,
-        a: r,
-        bb: 0,
-        c: 0,
-        act: 0,
-        scale: 0,
-        aux: 0,
-        imm: 0,
-    });
+    let op_idx = raw_op(b, SIFT_VK_ACT_IN_SET, 0, 0, 0, slot, r, 0, 0, 0, 0, 0, 0);
     if inp.n == 0 || u64::from(b.npool) + 2 * u64::from(inp.n) > POOL_WORDS as u64 {
         fail(b, c"an empty IN list, or one that does not fit the program");
     } else {
@@ -412,21 +381,21 @@ fn emit_in(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, inp: &CSiftGpuIn) -> u32 {
         return slot;
     }
     let neg_s = slot_new(b);
-    raw_op(RawOpArgs {
+    raw_op(
         b,
-        op: SIFT_VK_ACT_MASK_NOT,
-        ty: 0,
-        tt: 0,
-        fl: 0,
-        dst: neg_s,
-        a: slot,
-        bb: 0,
-        c: 0,
-        act: 0,
-        scale: 0,
-        aux: 0,
-        imm: 0,
-    });
+        SIFT_VK_ACT_MASK_NOT,
+        0,
+        0,
+        0,
+        neg_s,
+        slot,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    );
     neg_s
 }
 fn emit_where(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery) -> u8 {
@@ -438,21 +407,7 @@ fn emit_where(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery) -> u8 {
         let s = unsafe { emit_in(b, q, &*q.r#in.add(i)) };
         let both = if w == 0 { s } else { slot_new(b) };
         if w != 0 {
-            raw_op(RawOpArgs {
-                b,
-                op: SIFT_VK_ACT_MASK_AND,
-                ty: 0,
-                tt: 0,
-                fl: 0,
-                dst: both,
-                a: w,
-                bb: s,
-                c: 0,
-                act: 0,
-                scale: 0,
-                aux: 0,
-                imm: 0,
-            });
+            raw_op(b, SIFT_VK_ACT_MASK_AND, 0, 0, 0, both, w, s, 0, 0, 0, 0, 0);
         }
         w = both;
     }
@@ -588,21 +543,21 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
             if !filt_p.is_null() {
                 let fs = emit_prog(b, q, &*filt_p, act0);
                 act = slot_new(b);
-                raw_op(RawOpArgs {
+                raw_op(
                     b,
-                    op: SIFT_VK_ACT_ACT_AND,
-                    ty: 0,
-                    tt: 0,
-                    fl: 0,
-                    dst: act,
-                    a: act0,
-                    bb: fs,
-                    c: 0,
-                    act: 0,
-                    scale: 0,
-                    aux: 0,
-                    imm: 0,
-                });
+                    SIFT_VK_ACT_ACT_AND,
+                    0,
+                    0,
+                    0,
+                    act,
+                    act0,
+                    fs,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                );
                 va.freg = fs as u8;
             }
             if kind != SAGG_COUNT_STAR {

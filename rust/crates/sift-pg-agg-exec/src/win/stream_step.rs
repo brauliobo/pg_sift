@@ -321,7 +321,12 @@ unsafe fn skip_partition(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftS
     w.skipping = true;
     w.st.skips += 1;
     if let Some(skip_fn) = w.skip {
-        return unsafe { sift_r3_win_call_skip(skip_fn, w.src, w.cur_part, w.cur_pnull, err) };
+        return unsafe {
+            crate::common::status(
+                sift_r3_win_call_skip(skip_fn, w.src, w.cur_part, w.cur_pnull),
+                err,
+            )
+        };
     }
     SiftStatus::Ok
 }
@@ -331,23 +336,22 @@ unsafe fn row_step(
     pstart: bool,
     ostart: bool,
     advanced_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let peer_start = pstart || ostart;
         if pstart {
-            crate::try_status!(close_partition(w, err));
+            crate::guard::call_host(|__eb| close_partition(w, __eb))?;
             if !wants_row(w) {
                 *advanced_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             reset_partition(w, i);
         } else if ostart && w.has_range {
-            crate::try_status!(finish_peer(w, err));
-            crate::try_status!(drain(w, false, err));
+            crate::guard::call_host(|__eb| finish_peer(w, __eb))?;
+            crate::guard::call_host(|__eb| drain(w, false, __eb))?;
             if !wants_row(w) {
                 *advanced_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         if peer_start {
@@ -373,25 +377,25 @@ unsafe fn row_step(
                 }
             }
             if w.spec.mode == SWIN_MODE_DISTINCT_FIRST {
-                crate::try_status!(emit_row(w, w.distinct_row, err));
-                crate::try_status!(skip_partition(w, err));
+                crate::guard::call_host(|__eb| emit_row(w, w.distinct_row, __eb))?;
+                crate::guard::call_host(|__eb| skip_partition(w, __eb))?;
             } else {
                 w.has_cand = true;
                 w.n_recv += 1;
             }
         } else if w.spec.topk.active && topk_value(w, peer_start) > w.spec.topk.k {
-            crate::try_status!(skip_partition(w, err));
+            crate::guard::call_host(|__eb| skip_partition(w, __eb))?;
         } else {
-            crate::try_status!(take_row(w, i, peer_start, err));
+            crate::guard::call_host(|__eb| take_row(w, i, peer_start, __eb))?;
             if w.spec.topk.active {
                 let tk_kind = (*w.spec.funcs.add(w.spec.topk.func as usize)).kind;
                 if tk_kind == SWIN_ROW_NUMBER && (w.n_recv as i64) >= w.spec.topk.k {
-                    crate::try_status!(skip_partition(w, err));
+                    crate::guard::call_host(|__eb| skip_partition(w, __eb))?;
                 }
             }
         }
         *advanced_out = true;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 fn prepare_batch(w: &mut CSiftWindowExec) {
@@ -439,32 +443,17 @@ fn prepare_batch(w: &mut CSiftWindowExec) {
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsWindowCreateArgs {
-    pub cxt: *mut HostMemCtx,
-    pub spec: *const CSiftWindowSpec,
-    pub max_bytes: u64,
-    pub next: Option<WinNextFn>,
-    pub skip: Option<WinSkipFn>,
-    pub src: *mut u8,
-    pub emit: Option<WinEmitFn>,
-    pub emit_arg: *mut c_void,
-    pub out: *mut *mut CSiftWindowExec,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_window_create(
-    SiftRsWindowCreateArgs {
-        cxt,
-        spec,
-        max_bytes,
-        next,
-        skip,
-        src,
-        emit,
-        emit_arg,
-        out,
-        err,
-    }: SiftRsWindowCreateArgs,
+    cxt: *mut HostMemCtx,
+    spec: *const CSiftWindowSpec,
+    max_bytes: u64,
+    next: Option<WinNextFn>,
+    skip: Option<WinSkipFn>,
+    src: *mut u8,
+    emit: Option<WinEmitFn>,
+    emit_arg: *mut c_void,
+    out: *mut *mut CSiftWindowExec,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sp = &*spec;
@@ -682,13 +671,12 @@ pub unsafe fn sift_window_stats(w: *const CSiftWindowExec) -> *const CSiftWinSta
 pub unsafe fn sift_rs_window_step(
     w: &mut CSiftWindowExec,
     emitted_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         w.yield_at = w.st.rows_out + 1;
         while wants_row(w) {
             if w.frame_draining {
-                crate::try_status!(drain(w, true, err));
+                crate::guard::call_host(|__eb| drain(w, true, __eb))?;
                 if !sift_win_frame_draining(w.fb.cast()) {
                     sift_win_frame_reset(w.fb.cast());
                     w.frame_draining = false;
@@ -702,10 +690,10 @@ pub unsafe fn sift_rs_window_step(
                 }
             }
             if w.spill_rewound {
-                crate::try_status!(replay_spill(w, err));
+                (replay_spill(w))?;
             }
             if w.spec.mode == SWIN_MODE_WINDOW {
-                crate::try_status!(drain(w, false, err));
+                crate::guard::call_host(|__eb| drain(w, false, __eb))?;
             }
             if !wants_row(w) {
                 break;
@@ -731,27 +719,21 @@ pub unsafe fn sift_rs_window_step(
                     w.pos = next_set(&w.pchg, w.pos + 1, w.cn);
                 } else {
                     let mut advanced = false;
-                    crate::try_status!(row_step(w, i, pstart, ostart, &mut advanced, err));
+                    (row_step(w, i, pstart, ostart, &mut advanced))?;
                     if advanced {
                         w.pos += 1;
                     }
                 }
             } else if w.eof {
-                crate::try_status!(close_partition(w, err));
+                crate::guard::call_host(|__eb| close_partition(w, __eb))?;
                 break;
             } else {
-                crate::try_status!(sift_host_check_interrupts(err));
+                crate::guard::call_host(|__eb| sift_host_check_interrupts(__eb))?;
                 w.batch.n = 0;
                 w.pos = 0;
                 let mut got = false;
                 if let Some(next_fn) = w.next {
-                    crate::try_status!(sift_r3_win_call_next(
-                        next_fn,
-                        w.src,
-                        &mut w.batch,
-                        &mut got,
-                        err
-                    ));
+                    (sift_r3_win_call_next(next_fn, w.src, &mut w.batch, &mut got))?;
                 }
                 w.eof = !got;
                 prepare_batch(w);
@@ -761,6 +743,6 @@ pub unsafe fn sift_rs_window_step(
             sift_win_frame_dict_stats(w.fb.cast(), &mut w.st.dict_hits, &mut w.st.dict_entries);
         }
         *emitted_out = w.st.rows_out == w.yield_at;
-        SiftStatus::Ok
+        Ok(())
     }
 }

@@ -199,11 +199,11 @@ pub unsafe fn table_each(
     mut f: impl FnMut(&GroupWalk, &CSiftParGroupRow) -> bool,
 ) -> bool {
     unsafe {
-        let c = { &*wk.from };
-        let sp = { &(*wk.g).sp };
-        let mut r: CSiftParGroupRow = { core::mem::zeroed() };
+        let c = &*wk.from;
+        let sp = &(*wk.g).sp;
+        let mut r: CSiftParGroupRow = core::mem::zeroed();
         for i in 0..(c.cap as usize) {
-            let s = { c.tab.add(i * (c.sw as usize)) };
+            let s = c.tab.add(i * (c.sw as usize));
             if { cmp_count(c, s) } == 0 {
                 continue;
             }
@@ -240,7 +240,7 @@ unsafe fn radix_whole(
 }
 unsafe fn spill_local(g: &mut CSiftParGroup, t: usize, err: *mut CSiftErr) -> bool {
     unsafe {
-        let w = { &mut *g.w.add(t) };
+        let w = &mut *g.w.add(t);
         let wk = GroupWalk {
             g: ptr::from_mut(g),
             t,
@@ -287,14 +287,14 @@ unsafe fn batch_room(
 ) -> bool {
     unsafe {
         let mut strbytes = 0usize;
-        let bytes = { pgk_batch_bytes(&g.sp, ptr::from_ref(b), &mut strbytes) };
-        let w = { &mut *g.w.add(t) };
+        let bytes = pgk_batch_bytes(&g.sp, ptr::from_ref(b), &mut strbytes);
+        let w = &mut *g.w.add(t);
         if !w.radix && w.local.count > SIFT_PAR_GROUP_LOW as u64 {
             if !{ spill_local(g, t, err) } {
                 return false;
             }
         }
-        let w = { &mut *g.w.add(t) };
+        let w = &mut *g.w.add(t);
         if w.radix {
             return { radix_fits(&w.raw, bytes) }
                 || fail_mem(
@@ -376,12 +376,12 @@ fn scatter_words(g: &CSiftParGroup, w: &mut GroupWorker, b: &CSiftParGroupBatch)
 }
 fn fold_batch(g: &mut CSiftParGroup, t: usize, b: &CSiftParGroupBatch) -> bool {
     unsafe {
-        let w = { &mut *g.w.add(t) };
+        let w = &mut *g.w.add(t);
         let sp = &g.sp;
         if w.radix && sp.strs == 0 {
             return scatter_words(g, w, b);
         }
-        let mut r: CSiftParGroupRow = { core::mem::zeroed() };
+        let mut r: CSiftParGroupRow = core::mem::zeroed();
         r.count = 1;
         let nk = sp.nk as usize;
         let nsum = sp.nsum as usize;
@@ -418,11 +418,11 @@ pub unsafe extern "C" fn group_phase1(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let g = { &mut *vg.cast::<CSiftParGroup>() };
+        let g = &mut *vg.cast::<CSiftParGroup>();
         {
             *done = 0
         };
-        let mut b: CSiftParGroupBatch = { core::mem::zeroed() };
+        let mut b: CSiftParGroupBatch = core::mem::zeroed();
         let Some(fill) = g.hooks.fill else {
             return false;
         };
@@ -529,7 +529,7 @@ pub unsafe extern "C" fn ent_store(
 ) -> bool {
     unsafe {
         let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
-        let tk = { &mut *tk_ptr };
+        let tk = &mut *tk_ptr;
         let (sp, r, e) = {
             (
                 &*tk.ctx.cast::<CSiftParGroupSpec>(),
@@ -540,15 +540,15 @@ pub unsafe extern "C" fn ent_store(
         let nk = sp.nk as usize;
         let nsum = sp.nsum as usize;
         let words = e.words.as_mut_ptr();
-        let sum = { words.add(nk) };
+        let sum = words.add(nk);
         if sp.strs != 0 {
-            let str_arr = { sum.add(nsum).cast::<CSiftStrRef>() };
-            let cap_arr = { str_arr.add(nk).cast::<u32>() };
+            let str_arr = sum.add(nsum).cast::<CSiftStrRef>();
+            let cap_arr = str_arr.add(nk).cast::<u32>();
             for j in 0..nk {
                 if !is_str_key(sp, j) {
                     continue;
                 }
-                let (sj, cj) = { (&mut *str_arr.add(j), &mut *cap_arr.add(j)) };
+                let (sj, cj) = (&mut *str_arr.add(j), &mut *cap_arr.add(j));
                 sj.len = r.str_vals[j].len;
                 if sj.len == SIFT_STR_NULL {
                     continue;
@@ -583,7 +583,7 @@ pub unsafe extern "C" fn ent_store(
 }
 pub unsafe fn deliver_table(wk: &GroupWalk) -> bool {
     unsafe {
-        let g = { &mut *wk.g };
+        let g = &mut *wk.g;
         if g.sp.topk != 0 {
             return table_each(wk, |wki, r| {
                 let gi = &mut *wki.g;
@@ -625,9 +625,9 @@ pub unsafe fn tab_open(
 }
 pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSiftErr) -> bool {
     unsafe {
-        let g = { &mut *vg.cast::<CSiftParGroup>() };
+        let g = &mut *vg.cast::<CSiftParGroup>();
         let tu = t as usize;
-        let already_radix = { (*g.w.add(tu)).radix };
+        let already_radix = (*g.w.add(tu)).radix;
         let ok = if !g.radix.load(Ordering::Relaxed) || already_radix {
             true
         } else {
@@ -639,7 +639,7 @@ pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSif
 }
 pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut CSiftErr) -> bool {
     unsafe {
-        let g = { &mut *vg.cast::<CSiftParGroup>() };
+        let g = &mut *vg.cast::<CSiftParGroup>();
         {
             *nparts = 0
         };
@@ -655,14 +655,14 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
             }
             return true;
         }
-        let work = { &raw mut (*g.ar).w[crate::abi::agg::CSiftParArenas::LEADER].work };
-        let mark = { (*work).used };
+        let work = &raw mut (*g.ar).w[crate::abi::agg::CSiftParArenas::LEADER].work;
+        let mark = (*work).used;
         let mut groups = 0u64;
         for t in 0..(g.nw as usize) {
             groups = groups.max((*g.w.add(t)).local.count);
         }
-        let mut m: CSiftCompact = { core::mem::zeroed() };
-        let mut ok = { tab_open(g, &mut m, work, groups) };
+        let mut m: CSiftCompact = core::mem::zeroed();
+        let mut ok = tab_open(g, &mut m, work, groups);
         for t in 0..(g.nw as usize) {
             if !ok {
                 break;

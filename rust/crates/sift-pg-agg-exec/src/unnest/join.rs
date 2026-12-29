@@ -1,8 +1,7 @@
 use crate::two::plan_exports::opt_slice;
 use sift_agg_exec::unnest::dead::{
-    TestDimOuterHeaderOkArgs, TestDimOuterKeyOkArgs, compute_recfn_layout,
-    numeric_f8_needs_tiebreak, numeric_f8_tiebreak, test_dim_direct_key_status,
-    test_dim_outer_header_ok, test_dim_outer_key_ok,
+    compute_recfn_layout, numeric_f8_needs_tiebreak, numeric_f8_tiebreak,
+    test_dim_direct_key_status, test_dim_outer_header_ok, test_dim_outer_key_ok,
 };
 #[derive(Debug)]
 pub struct SiftRsUnRecfnLayoutArgs<'a0, 'a1, 'a2> {
@@ -69,7 +68,7 @@ pub fn sift_rs_un_test_dim_outer_hdr_ok(
         nkeys,
     }: SiftRsUnTestDimOuterHdrOkArgs,
 ) -> bool {
-    test_dim_outer_header_ok(TestDimOuterHeaderOkArgs {
+    test_dim_outer_header_ok(
         md,
         nmain,
         dim_rels_len,
@@ -78,7 +77,7 @@ pub fn sift_rs_un_test_dim_outer_hdr_ok(
         probed,
         has_on,
         nkeys,
-    })
+    )
 }
 #[derive(Debug)]
 pub struct SiftRsUnTestDimOuterKeyOkArgs {
@@ -105,7 +104,7 @@ pub fn sift_rs_un_test_dim_outer_key_ok(
         kvarno_in_drel,
     }: SiftRsUnTestDimOuterKeyOkArgs,
 ) -> bool {
-    test_dim_outer_key_ok(TestDimOuterKeyOkArgs {
+    test_dim_outer_key_ok(
         kx,
         kres,
         fsrc,
@@ -115,7 +114,7 @@ pub fn sift_rs_un_test_dim_outer_key_ok(
         has_relid,
         kvarno,
         kvarno_in_drel,
-    })
+    )
 }
 pub fn sift_rs_un_test_dim_direct_key_status(
     fsrc: u32,

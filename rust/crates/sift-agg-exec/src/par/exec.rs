@@ -266,31 +266,17 @@ pub fn reduce_unit_zones(zones: &[UnitZoneEntry], desc: bool, nulls_first: bool)
     have.then_some(best)
 }
 
-#[derive(Debug)]
-pub struct StreamUnitsArenaCapArgs {
-    pub zord: bool,
-    pub has_hdr: bool,
-    pub part_ref_bytes: usize,
-    pub hov: usize,
-    pub budget: usize,
-    pub fixed_base: usize,
-    pub plan_window: usize,
-    pub blcksz: usize,
-    pub max_arena: usize,
-}
 /// Computes the spool arena capacity for `sift_agg_par_stream_units`.
 pub const fn stream_units_arena_cap(
-    StreamUnitsArenaCapArgs {
-        zord,
-        has_hdr,
-        part_ref_bytes,
-        hov,
-        budget,
-        fixed_base,
-        plan_window,
-        blcksz,
-        max_arena,
-    }: StreamUnitsArenaCapArgs,
+    zord: bool,
+    has_hdr: bool,
+    part_ref_bytes: usize,
+    hov: usize,
+    budget: usize,
+    fixed_base: usize,
+    plan_window: usize,
+    blcksz: usize,
+    max_arena: usize,
 ) -> usize {
     if !zord || blcksz == 0 {
         return blcksz;
@@ -431,34 +417,19 @@ pub const fn par_presize_slots(
     }
 }
 
-#[derive(Debug)]
-pub struct ParReadRowsArgs {
-    pub is_table: bool,
-    pub tid_range: bool,
-    pub rel_rows: f64,
-    pub rel_tuples: f64,
-    pub prune_sel: f64,
-    pub has_sc: bool,
-    pub answered: f64,
-    pub budget_rows: f64,
-    pub rows_in_units: f64,
-    pub fb: bool,
-}
 /// Computes parallel `read_rows` estimate (`src/agg/par/path_pg.c`).
 #[inline]
 pub fn par_read_rows(
-    ParReadRowsArgs {
-        is_table,
-        tid_range,
-        rel_rows,
-        rel_tuples,
-        prune_sel,
-        has_sc,
-        answered,
-        budget_rows,
-        rows_in_units,
-        fb,
-    }: ParReadRowsArgs,
+    is_table: bool,
+    tid_range: bool,
+    rel_rows: f64,
+    rel_tuples: f64,
+    prune_sel: f64,
+    has_sc: bool,
+    answered: f64,
+    budget_rows: f64,
+    rows_in_units: f64,
+    fb: bool,
 ) -> f64 {
     if is_table {
         let pr = rel_tuples * prune_sel;
@@ -476,30 +447,17 @@ pub fn par_read_rows(
     rel_rows.max(rows_in_units)
 }
 
-#[derive(Debug)]
-pub struct ParUnnestRowsArgs {
-    pub fr: f64,
-    pub has_unnest: bool,
-    pub semi: bool,
-    pub left: bool,
-    pub has_stats: bool,
-    pub mean: f64,
-    pub null_rows: u64,
-    pub total_rows: u64,
-}
 /// Computes `unnest_rows` estimate (`src/agg/par/path_pg.c`).
 #[inline]
 pub fn par_unnest_rows(
-    ParUnnestRowsArgs {
-        fr,
-        has_unnest,
-        semi,
-        left,
-        has_stats,
-        mean,
-        null_rows,
-        total_rows,
-    }: ParUnnestRowsArgs,
+    fr: f64,
+    has_unnest: bool,
+    semi: bool,
+    left: bool,
+    has_stats: bool,
+    mean: f64,
+    null_rows: u64,
+    total_rows: u64,
 ) -> f64 {
     if !has_unnest || semi {
         return fr;
@@ -519,32 +477,18 @@ pub const fn par_col_ns(has_derive: bool, is_text_attr: bool, tns: f64, nns: f64
     (if has_derive { 40.0 } else { 0.0 }) + (if is_text_attr { tns } else { nns })
 }
 
-#[derive(Debug)]
-pub struct ParScanAndSerialMsArgs {
-    pub tups: f64,
-    pub tq: f64,
-    pub pr: f64,
-    pub ns: f64,
-    pub ens: f64,
-    pub rr: f64,
-    pub rscale: f64,
-    pub groups: f64,
-    pub cold_ns_val: f64,
-}
 /// Combines scan cost components into `scan_ms` and `serial_ms` (`path_pg.c`).
 #[inline]
 pub fn par_scan_and_serial_ms(
-    ParScanAndSerialMsArgs {
-        tups,
-        tq,
-        pr,
-        ns,
-        ens,
-        rr,
-        rscale,
-        groups,
-        cold_ns_val,
-    }: ParScanAndSerialMsArgs,
+    tups: f64,
+    tq: f64,
+    pr: f64,
+    ns: f64,
+    ens: f64,
+    rr: f64,
+    rscale: f64,
+    groups: f64,
+    cold_ns_val: f64,
 ) -> (f64, f64) {
     let rms = rr * 2000.0 / 1e6 * rscale;
     let scan_ms = (tups * (15.0 + tq) + pr * (ns + ens)) / 1e6 + rms;
@@ -563,51 +507,27 @@ pub const fn par_text_key_ns(groups: f64) -> f64 {
     if groups <= DICT_MAX { 30.0 } else { 40.0 }
 }
 
-#[derive(Debug)]
-pub struct ParUnnestThreadsOkArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub has_unnest: bool,
-    pub is_table: bool,
-    pub nparts: i32,
-    pub group_leaf: i32,
-    pub pool_threads: i32,
-    pub elem_fn: u32,
-    pub disallowed_flags: bool,
-    pub naggs: i32,
-    pub nkeys: i32,
-    pub max_word_aggs: i32,
-    pub max_keys: i32,
-    pub dim_modes: &'a0 [u32],
-    pub dim_disallowed: &'a1 [bool],
-    pub key_classes: &'a2 [u32],
-    pub key_disallowed: &'a3 [bool],
-    pub agg_kinds: &'a4 [u32],
-    pub agg_typids: &'a5 [u32],
-    pub agg_disallowed: &'a6 [bool],
-    pub exact_float: bool,
-}
 /// Evaluates `unnest_threads_ok` eligibility (`src/agg/par/path_pg.c`).
 pub fn par_unnest_threads_ok(
-    ParUnnestThreadsOkArgs {
-        has_unnest,
-        is_table,
-        nparts,
-        group_leaf,
-        pool_threads,
-        elem_fn,
-        disallowed_flags,
-        naggs,
-        nkeys,
-        max_word_aggs,
-        max_keys,
-        dim_modes,
-        dim_disallowed,
-        key_classes,
-        key_disallowed,
-        agg_kinds,
-        agg_typids,
-        agg_disallowed,
-        exact_float,
-    }: ParUnnestThreadsOkArgs<'_, '_, '_, '_, '_, '_, '_>,
+    has_unnest: bool,
+    is_table: bool,
+    nparts: i32,
+    group_leaf: i32,
+    pool_threads: i32,
+    elem_fn: u32,
+    disallowed_flags: bool,
+    naggs: i32,
+    nkeys: i32,
+    max_word_aggs: i32,
+    max_keys: i32,
+    dim_modes: &[u32],
+    dim_disallowed: &[bool],
+    key_classes: &[u32],
+    key_disallowed: &[bool],
+    agg_kinds: &[u32],
+    agg_typids: &[u32],
+    agg_disallowed: &[bool],
+    exact_float: bool,
 ) -> bool {
     // SAGG_E_UNNEST=0, RECORDSET=1, OBJECT_KEYS=4, MEMBERS=6, EACH=7, EACH_TEXT=8
     const FN_OK: [u32; 6] = [0, 1, 4, 6, 7, 8];

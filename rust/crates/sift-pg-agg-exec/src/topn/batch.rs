@@ -212,18 +212,18 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
                 for k in 0..(spec.nkeys as usize) {
                     kvecs[k] = b.col.add((*s).key_slot[k] as usize);
                 }
-                super::scan::scan_batch(super::scan::ScanBatchArgs {
-                    n: u32::from(b.n),
-                    mask: b.mask,
-                    tags: opt_slice(b.tag, u32::from(b.n) as usize),
-                    nkeys: spec.nkeys,
-                    key_vecs: opt_slice(kvecs.as_ptr(), spec.nkeys.max(0) as usize),
-                    key_typids: opt_slice(ktyps.as_ptr(), spec.nkeys.max(0) as usize),
-                    desc0: spec.order[0].desc,
-                    nulls_first0: spec.order[0].nulls_first,
+                super::scan::scan_batch(
+                    u32::from(b.n),
+                    b.mask,
+                    opt_slice(b.tag, u32::from(b.n) as usize),
+                    spec.nkeys,
+                    opt_slice(kvecs.as_ptr(), spec.nkeys.max(0) as usize),
+                    opt_slice(ktyps.as_ptr(), spec.nkeys.max(0) as usize),
+                    spec.order[0].desc,
+                    spec.order[0].nulls_first,
                     allow_tie,
-                    tournament: t,
-                })?;
+                    t,
+                )?;
             }
             Ok(())
         });

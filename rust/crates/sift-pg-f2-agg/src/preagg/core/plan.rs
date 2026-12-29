@@ -3,7 +3,6 @@ use super::abi::{
     CSiftDerivedPreaggCost, CSiftRefusalCandidate, NO_LOCK,
 };
 use super::cost::{
-    DerivedMapPreaggCostInnerArgs, DerivedPreaggCostInnerArgs, DerivedPreaggListCostInnerArgs,
     catalog_def_inner, derived_map_preagg_cost_inner, derived_preagg_cost_inner,
     derived_preagg_list_cost_inner,
 };
@@ -40,10 +39,8 @@ unsafe fn rel_schema_only(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            crate::preagg::core::host::SiftPgPpRelSchemaArgs {
-                stale_out: ptr::null_mut(),
-                err,
-            },
+            ptr::null_mut(),
+            err,
         );
     }
     sc
@@ -67,11 +64,9 @@ pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
                     ptr::addr_of_mut!(br).cast(),
                     ptr::null_mut(),
                     ptr::addr_of_mut!(prune).cast(),
-                    crate::leaf::ops::preagg_planning::SiftPgPpPlanOpArgs {
-                        d0: 0.0,
-                        d1: 0.0,
-                        err,
-                    },
+                    0.0,
+                    0.0,
+                    err,
                 );
                 return_on_error!(err, 0.0);
             }
@@ -132,11 +127,9 @@ unsafe fn price_plan_cand(
             ptr::from_ref(cand).cast_mut().cast(),
             ptr::null_mut(),
             ptr::null_mut(),
-            crate::leaf::ops::preagg_planning::SiftPgPpPlanOpArgs {
-                d0: cand_cost,
-                d1: normal,
-                err,
-            },
+            cand_cost,
+            normal,
+            err,
         );
     }
 }
@@ -450,18 +443,16 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             {
                                 let sel = (rinfo.rows / rinfo.tuples.max(1.0)).min(1.0);
                                 cost = derived_preagg_list_cost_inner(
-                                    DerivedPreaggListCostInnerArgs {
-                                        root: root.cast(),
-                                        rel: rel.cast(),
-                                        heap: heap.cast(),
-                                        index: index.cast(),
-                                        base: base.cast(),
-                                        spec,
-                                        groups,
-                                        rows,
-                                        selectivity: sel,
-                                        err,
-                                    },
+                                    root.cast(),
+                                    rel.cast(),
+                                    heap.cast(),
+                                    index.cast(),
+                                    base.cast(),
+                                    spec,
+                                    groups,
+                                    rows,
+                                    sel,
+                                    err,
                                 );
                                 matched = !has_err(err) && cost.cube >= 0;
                             }
@@ -615,27 +606,27 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 let mut cost = if has_err(err) {
                     CSiftDerivedPreaggCost::default()
                 } else if use_map_cost {
-                    derived_map_preagg_cost_inner(DerivedMapPreaggCostInnerArgs {
-                        heap: heap.cast(),
-                        index: index.cast(),
-                        base: base.cast(),
-                        spec: &probe,
+                    derived_map_preagg_cost_inner(
+                        heap.cast(),
+                        index.cast(),
+                        base.cast(),
+                        &probe,
                         groups,
                         rows,
-                        selectivity: base_sel,
+                        base_sel,
                         err,
-                    })
+                    )
                 } else {
-                    derived_preagg_cost_inner(DerivedPreaggCostInnerArgs {
-                        heap: heap.cast(),
-                        index: index.cast(),
-                        base: base.cast(),
-                        spec: &probe,
+                    derived_preagg_cost_inner(
+                        heap.cast(),
+                        index.cast(),
+                        base.cast(),
+                        &probe,
                         groups,
                         rows,
-                        selectivity: (base_sel * route_sel).min(1.0),
+                        (base_sel * route_sel).min(1.0),
                         err,
-                    })
+                    )
                 };
                 pg_mcxt_switch(old_cx);
                 let mut ce = SiftErrBuf::default();
@@ -680,17 +671,15 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     price_plan_cand(&cand, cand_cost, normal, err);
                 }
                 if preagg_cand_beats_best(
-                    sift_f2_agg::preagg::source_rank::PreaggCandBeatsBestArgs {
-                        base_rows: rows,
-                        cand_rows: cost.rows,
-                        cand_coverage: cost.coverage,
-                        cand_rank: cost.rank,
-                        cand_oid: ix_oid,
-                        best_rows: best.rows,
-                        best_coverage: best.coverage,
-                        best_rank: best.rank,
-                        best_oid: sr.derived_preagg,
-                    },
+                    rows,
+                    cost.rows,
+                    cost.coverage,
+                    cost.rank,
+                    ix_oid,
+                    best.rows,
+                    best.coverage,
+                    best.rank,
+                    sr.derived_preagg,
                 ) {
                     best = cost;
                     sr.derived_preagg = ix_oid;
@@ -712,11 +701,9 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     args.as_ptr().cast_mut().cast(),
                     ptr::addr_of_mut!(sr.derived_list_veto).cast(),
                     ptr::addr_of_mut!(m_oid).cast(),
-                    crate::leaf::ops::preagg_planning::SiftPgPpPlanOpArgs {
-                        d0: rows,
-                        d1: 0.0,
-                        err,
-                    },
+                    rows,
+                    0.0,
+                    err,
                 );
                 if !has_err(err) && m_oid != 0 && sr.derived_preagg == 0 {
                     sr.derived_preagg = m_oid;
@@ -767,11 +754,9 @@ unsafe fn plan_op_note_oid(
             ptr::addr_of_mut!(oid_v).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
-            crate::leaf::ops::preagg_planning::SiftPgPpPlanOpArgs {
-                d0: 0.0,
-                d1: 0.0,
-                err,
-            },
+            0.0,
+            0.0,
+            err,
         );
     }
 }

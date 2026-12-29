@@ -9,9 +9,8 @@ use core::ffi::{CStr, c_char, c_int};
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_agg_exec::tseries_fast::{
-    TSeriesPackErr, TseriesPackNullAwareArgs, tseries_extract_sel, tseries_pack_key_nonnull,
-    tseries_pack_null_aware, tseries_pack_sum_nonnull, tseries_valid_from_isnull,
-    tseries_window_mask,
+    TSeriesPackErr, tseries_extract_sel, tseries_pack_key_nonnull, tseries_pack_null_aware,
+    tseries_pack_sum_nonnull, tseries_valid_from_isnull, tseries_window_mask,
 };
 use sift_pg_base::abi::consts::SIFT_ERR_ARENA_FULL;
 use sift_pg_base::abi::consts::SIFT_ERR_SERIAL;
@@ -248,16 +247,16 @@ pub unsafe extern "C" fn sift_tseries_batch(
                     key_nulls[j] = col_isnull_slice(kc, n_usize);
                     key_out[j] = slice::from_raw_parts_mut(key[j], nact_usize);
                 }
-                tseries_pack_null_aware(TseriesPackNullAwareArgs {
-                    active: act_s,
-                    count_nulls: &count_nulls[..ncount],
-                    sum_vals: &sum_vals[..nsum],
-                    sum_nulls: &sum_nulls[..nsum],
-                    key_vals: &key_vals[..nk],
-                    key_nulls: &key_nulls[..nk],
-                    sum_out: &mut sum_out[..nsum],
-                    key_out: &mut key_out[..nk],
-                })
+                tseries_pack_null_aware(
+                    act_s,
+                    &count_nulls[..ncount],
+                    &sum_vals[..nsum],
+                    &sum_nulls[..nsum],
+                    &key_vals[..nk],
+                    &key_nulls[..nk],
+                    &mut sum_out[..nsum],
+                    &mut key_out[..nk],
+                )
             };
             if let Err(e) = res {
                 let msg = match e {

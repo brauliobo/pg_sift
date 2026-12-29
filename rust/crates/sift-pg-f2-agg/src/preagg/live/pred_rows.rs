@@ -71,31 +71,17 @@ unsafe fn collect_pred_attrs(
         Some((atts, leaves, kinds))
     }
 }
-struct EvalPredRowOnceArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pred: &'a0 mut CSiftDerivedPredicate,
-    base: &'a1 crate::preagg::core::abi::CSiftDerivedBase,
+unsafe fn eval_pred_row_once(
+    pred: &mut CSiftDerivedPredicate,
+    base: &crate::preagg::core::abi::CSiftDerivedBase,
     pmap: *const CLiveGranMap,
     view: *const c_void,
     row: u16,
-    atts: &'a2 [c_int],
-    leaves: &'a3 [c_int],
-    kinds: &'a4 [u32],
-    cells: &'a5 mut [CSiftCell],
+    atts: &[c_int],
+    leaves: &[c_int],
+    kinds: &[u32],
+    cells: &mut [CSiftCell],
     err: *mut SiftErrBuf,
-}
-unsafe fn eval_pred_row_once(
-    EvalPredRowOnceArgs {
-        pred,
-        base,
-        pmap,
-        view,
-        row,
-        atts,
-        leaves,
-        kinds,
-        cells,
-        err,
-    }: EvalPredRowOnceArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Option<bool> {
     unsafe {
         for k in 0..atts.len() {
@@ -109,49 +95,33 @@ unsafe fn eval_pred_row_once(
             }
         }
         return_on_error!(err, None);
-        let pass =
-            sift_pg_pp_pred_ctx_op(crate::leaf::ops::preagg_planning::SiftPgPpPredCtxOpArgs {
-                op: 1,
-                heap: ptr::null_mut(),
-                indpred: ptr::null_mut(),
-                pred,
-                base,
-                cells: cells.as_ptr().cast(),
-                atts: atts.as_ptr(),
-                leaves: leaves.as_ptr(),
-                n: atts.len() as i32,
-                err: &mut *err,
-            });
+        let pass = sift_pg_pp_pred_ctx_op(
+            1,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            pred,
+            base,
+            cells.as_ptr().cast(),
+            atts.as_ptr(),
+            leaves.as_ptr(),
+            atts.len() as i32,
+            &mut *err,
+        );
         if has_err(err) { None } else { Some(pass) }
     }
 }
-struct EvalPredicateRowsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+unsafe fn eval_predicate_rows(
     pa: *const CSiftAggPreagg,
-    o: &'a0 CSiftF2GranOffer,
+    o: &CSiftF2GranOffer,
     prior_patch: *const CLiveGranMap,
     view: *const c_void,
-    rows: &'a1 [u16],
-    dead: &'a2 [u64; SIFT_DV_MASK_WORDS],
-    remove: &'a3 mut [u16; SIFT_PREAGG_DEAD_MAX],
-    nr: &'a4 mut c_int,
-    insert: &'a5 mut [u16; SIFT_PREAGG_DEAD_MAX],
-    ni: &'a6 mut c_int,
+    rows: &[u16],
+    dead: &[u64; SIFT_DV_MASK_WORDS],
+    remove: &mut [u16; SIFT_PREAGG_DEAD_MAX],
+    nr: &mut c_int,
+    insert: &mut [u16; SIFT_PREAGG_DEAD_MAX],
+    ni: &mut c_int,
     err: *mut SiftErrBuf,
-}
-unsafe fn eval_predicate_rows(
-    EvalPredicateRowsArgs {
-        pa,
-        o,
-        prior_patch,
-        view,
-        rows,
-        dead,
-        remove,
-        nr,
-        insert,
-        ni,
-        err,
-    }: EvalPredicateRowsArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> bool {
     unsafe {
         sift_pg_pp_note_stat(108);
@@ -160,18 +130,18 @@ unsafe fn eval_predicate_rows(
         let ri = pg_rel_info(par.stored.index, false, err);
         return_on_error!(err, false);
         let mut pred = CSiftDerivedPredicate::default();
-        sift_pg_pp_pred_ctx_op(crate::leaf::ops::preagg_planning::SiftPgPpPredCtxOpArgs {
-            op: 0,
-            heap: (*par.vet).heap,
-            indpred: ri.indpred,
-            pred: &mut pred,
+        sift_pg_pp_pred_ctx_op(
+            0,
+            (*par.vet).heap,
+            ri.indpred,
+            &mut pred,
             base,
-            cells: ptr::null(),
-            atts: ptr::null(),
-            leaves: ptr::null(),
-            n: 0,
-            err: &mut *err,
-        });
+            ptr::null(),
+            ptr::null(),
+            ptr::null(),
+            0,
+            &mut *err,
+        );
         return_on_error!(err, false);
         let Some((atts, leaves, kinds)) = collect_pred_attrs(pred.attrs, base, None) else {
             sift_derived_predicate_end(ptr::addr_of_mut!(pred).cast());
@@ -192,18 +162,9 @@ unsafe fn eval_predicate_rows(
                 } else {
                     prior_patch
                 };
-                let Some(pass) = eval_pred_row_once(EvalPredRowOnceArgs {
-                    pred: &mut pred,
-                    base,
-                    pmap,
-                    view,
-                    row,
-                    atts: &atts,
-                    leaves: &leaves,
-                    kinds: &kinds,
-                    cells: &mut cells,
-                    err,
-                }) else {
+                let Some(pass) = eval_pred_row_once(
+                    &mut pred, base, pmap, view, row, &atts, &leaves, &kinds, &mut cells, err,
+                ) else {
                     ok = false;
                     break;
                 };
@@ -222,29 +183,16 @@ unsafe fn eval_predicate_rows(
         ok && !has_err(err)
     }
 }
-pub(crate) struct AggPreaggLiveInnerArgs {
-    pub(crate) pa: *mut CLivePreagg,
-    pub(crate) o: *const CSiftF2GranOffer,
-    pub(crate) baseline: *const c_void,
-    pub(crate) prior_patch: *const CLiveGranMap,
-    pub(crate) gran: *mut CLiveGran,
-    pub(crate) base_cells: u32,
-    pub(crate) work_cap: *mut u32,
-    pub(crate) cost: *mut CLiveDeltaStats,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn agg_preagg_live_inner(
-    AggPreaggLiveInnerArgs {
-        pa,
-        o,
-        baseline,
-        prior_patch,
-        gran,
-        base_cells,
-        work_cap,
-        cost,
-        err,
-    }: AggPreaggLiveInnerArgs,
+    pa: *mut CLivePreagg,
+    o: *const CSiftF2GranOffer,
+    baseline: *const c_void,
+    prior_patch: *const CLiveGranMap,
+    gran: *mut CLiveGran,
+    base_cells: u32,
+    work_cap: *mut u32,
+    cost: *mut CLiveDeltaStats,
+    err: *mut SiftErrBuf,
 ) -> *const c_char {
     if pa.is_null() || o.is_null() || gran.is_null() || cost.is_null() {
         return ptr::null();
@@ -329,16 +277,14 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             }
         }
         if let Some(code) = check_live_cube_supported(
-            sift_f2_agg::preagg::live_engine::CheckLiveCubeSupportedArgs {
-                stored_live: par.stored.live,
-                has_phys: !or.phys.is_null(),
-                has_cond_stream: par.pb.has_cond_stream,
-                cd_nsketches: cd.nsketches,
-                reads_sketches: reads.sketches,
-                cd_flags: cd.flags,
-                cd_ndistinct: cd.ndistinct,
-                dim_kinds: &cd.dim_kind[..(cd.ndims as usize)],
-            },
+            par.stored.live,
+            !or.phys.is_null(),
+            par.pb.has_cond_stream,
+            cd.nsketches,
+            reads.sketches,
+            cd.flags,
+            cd.ndistinct,
+            &cd.dim_kind[..(cd.ndims as usize)],
         ) {
             return if code == 1 {
                 SLUG_UNSUPPORTED_CUBE.as_ptr().cast()
@@ -361,22 +307,20 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         }
         let wcap_ok = !work_cap.is_null() && *work_cap >= gr.ncells + u32::from(add);
         let (bytes, reserve) = compute_live_overlay_reserve(
-            sift_f2_agg::preagg::live_engine::ComputeLiveOverlayReserveArgs {
-                masks_bytes: masks,
-                gcx_alloc: pg_mcxt_mem(par.gcx.cast()),
-                gd_data_len,
-                gran_ncells: gr.ncells,
-                add,
-                cell_size: csize,
-                work_cap_sufficient: wcap_ok,
-                dist_cap: gr.dist.cap as usize,
-                cell_ndist: cd.cell_ndist(),
-                n_rows: n,
-                ndims: cd.ndims as usize,
-                nmeasures: cd.nmeasures as usize,
-                ndistinct: cd.ndistinct as usize,
-                patch_map_bytes: patch_bytes,
-            },
+            masks,
+            pg_mcxt_mem(par.gcx.cast()),
+            gd_data_len,
+            gr.ncells,
+            add,
+            csize,
+            wcap_ok,
+            gr.dist.cap as usize,
+            cd.cell_ndist(),
+            n,
+            cd.ndims as usize,
+            cd.nmeasures as usize,
+            cd.ndistinct as usize,
+            patch_bytes,
         );
         if reserve > limit || bytes > PG_MAX_ALLOC_SIZE {
             return SLUG_MEM_LIMIT.as_ptr().cast();
@@ -403,19 +347,19 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         let mut ni: c_int = 0;
         let remove_ptr: *const u16;
         if partial {
-            if !eval_predicate_rows(EvalPredicateRowsArgs {
-                pa: pa.cast(),
-                o: &*(o),
+            if !eval_predicate_rows(
+                pa.cast(),
+                &*(o),
                 prior_patch,
-                view: view_buf.as_ptr().cast(),
-                rows: &rows[..usize::from(n)],
-                dead: &dead,
-                remove: &mut remove_buf,
-                nr: &mut nr,
-                insert: &mut insert_buf,
-                ni: &mut ni,
+                view_buf.as_ptr().cast(),
+                &rows[..usize::from(n)],
+                &dead,
+                &mut remove_buf,
+                &mut nr,
+                &mut insert_buf,
+                &mut ni,
                 err,
-            }) || has_err(err)
+            ) || has_err(err)
             {
                 return if has_err(err) {
                     ptr::null()
@@ -445,10 +389,8 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                         view_buf.as_mut_ptr().cast(),
                         remove_ptr.cast_mut().cast(),
                         nr as u64,
-                        crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs {
-                            u1: (ptr::from_ref(&reads).cast_mut().cast::<c_void>()) as usize as u64,
-                            err: errp,
-                        },
+                        (ptr::from_ref(&reads).cast_mut().cast::<c_void>()) as usize as u64,
+                        errp,
                     );
                     return_on_error!(errp, ptr::null());
                     if !ok {
@@ -470,17 +412,15 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                         for &irow in insert_buf.iter().take(ni as usize) {
                             let mut ok = false;
                             sift_r3_rs_preagg_elem_live_replay_row(
-                                crate::preagg::live_elem::SiftR3RsPreaggElemLiveReplayRowArgs {
-                                    o,
-                                    v: view_buf.as_ptr().cast(),
-                                    cd_ptr: ptr::from_ref(cd),
-                                    dicts: par.pb.dict.as_ptr(),
-                                    gran_ptr: ptr::from_mut(target).cast(),
-                                    cell_cap: &mut ccap,
-                                    row: irow,
-                                    out: &mut ok,
-                                    err: errp,
-                                },
+                                o,
+                                view_buf.as_ptr().cast(),
+                                ptr::from_ref(cd),
+                                par.pb.dict.as_ptr(),
+                                ptr::from_mut(target).cast(),
+                                &mut ccap,
+                                irow,
+                                &mut ok,
+                                errp,
                             );
                             if !ok || has_err(errp) {
                                 return if has_err(errp) {
@@ -493,16 +433,16 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                         *cap_io = ccap;
                     } else {
                         for &irow in insert_buf.iter().take(ni as usize) {
-                            if !append_live_row(crate::preagg::live::elem::AppendLiveRowArgs {
-                                pa: par,
-                                o: or,
-                                v: view_buf.as_ptr().cast(),
+                            if !append_live_row(
+                                par,
+                                or,
+                                view_buf.as_ptr().cast(),
                                 cd,
-                                reads: &reads,
-                                gran: target,
-                                row: irow,
-                                err: errp,
-                            }) || has_err(errp)
+                                &reads,
+                                target,
+                                irow,
+                                errp,
+                            ) || has_err(errp)
                             {
                                 return if has_err(errp) {
                                     ptr::null()
@@ -632,18 +572,18 @@ pub(super) unsafe fn live_filter_pred_dead(
         }
         let base = &sr.binding;
         let mut pred = CSiftDerivedPredicate::default();
-        sift_pg_pp_pred_ctx_op(crate::leaf::ops::preagg_planning::SiftPgPpPredCtxOpArgs {
-            op: 0,
-            heap: sr.heap,
-            indpred: ri.indpred,
-            pred: &mut pred,
+        sift_pg_pp_pred_ctx_op(
+            0,
+            sr.heap,
+            ri.indpred,
+            &mut pred,
             base,
-            cells: ptr::null(),
-            atts: ptr::null(),
-            leaves: ptr::null(),
-            n: 0,
-            err: &mut *err,
-        });
+            ptr::null(),
+            ptr::null(),
+            ptr::null(),
+            0,
+            &mut *err,
+        );
         if has_err(err) {
             *pred_ok = false;
             return false;
@@ -665,7 +605,8 @@ pub(super) unsafe fn live_filter_pred_dead(
                 view.as_mut_ptr().cast(),
                 ptr::null_mut(),
                 0,
-                crate::leaf::ops::preagg_planning::SiftPgPpCallCArgs { u1: 0, err },
+                0,
+                err,
             );
             let mut cells: Vec<CSiftCell> = vec![FromZeros::new_zeroed(); atts.len()];
             let n = usize::from(*np);
@@ -675,18 +616,18 @@ pub(super) unsafe fn live_filter_pred_dead(
                     break;
                 }
                 let row = *rows.add(i);
-                let Some(pass) = eval_pred_row_once(EvalPredRowOnceArgs {
-                    pred: &mut pred,
+                let Some(pass) = eval_pred_row_once(
+                    &mut pred,
                     base,
-                    pmap: (*o).patch.cast::<CLiveGranMap>(),
-                    view: view.as_ptr().cast(),
+                    (*o).patch.cast::<CLiveGranMap>(),
+                    view.as_ptr().cast(),
                     row,
-                    atts: &atts,
-                    leaves: &leaves,
-                    kinds: &[],
-                    cells: &mut cells,
+                    &atts,
+                    &leaves,
+                    &[],
+                    &mut cells,
                     err,
-                }) else {
+                ) else {
                     ok = false;
                     break;
                 };

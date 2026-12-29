@@ -20,35 +20,19 @@ pub enum ArithErr {
     Underflow,
 }
 
-#[derive(Debug)]
-pub struct EvalArithPairsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9, 'a10, 'a11> {
-    pub m: usize,
-    pub obs_mask: &'a0 [u64],
-    pub cval: &'a1 [i64],
-    pub kconst: f64,
-    pub in_f64: &'a2 [bool],
-    pub in_all_valid: &'a3 [bool],
-    pub in_valid: &'a4 [Option<&'a5 [u64]>],
-    pub in_f64_data: &'a6 [Option<&'a7 [f64]>],
-    pub in_i64_data: &'a8 [Option<&'a9 [i64]>],
-    pub out_data: &'a10 mut [f64],
-    pub out_valid: &'a11 mut [u64],
-}
 /// Evaluates `SVD_ARITH` stack-machine bytecode over `m` active rows of typed input columns.
 pub fn eval_arith_pairs(
-    EvalArithPairsArgs {
-        m,
-        obs_mask,
-        cval,
-        kconst,
-        in_f64,
-        in_all_valid,
-        in_valid,
-        in_f64_data,
-        in_i64_data,
-        out_data,
-        out_valid,
-    }: EvalArithPairsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    m: usize,
+    obs_mask: &[u64],
+    cval: &[i64],
+    kconst: f64,
+    in_f64: &[bool],
+    in_all_valid: &[bool],
+    in_valid: &[Option<&[u64]>],
+    in_f64_data: &[Option<&[f64]>],
+    in_i64_data: &[Option<&[i64]>],
+    out_data: &mut [f64],
+    out_valid: &mut [u64],
 ) -> Result<(), ArithErr> {
     out_valid.fill(0);
     let nin = in_f64.len();

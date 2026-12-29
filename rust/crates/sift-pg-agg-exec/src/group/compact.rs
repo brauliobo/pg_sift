@@ -461,28 +461,15 @@ unsafe fn key_rows(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsGroupCompactBatchArgs<'a0, 'a1> {
-    pub g_raw: *mut CSiftAggGroup,
-    pub set_raw: *mut CAggSet,
-    pub bs: *const CSiftBatchSel,
-    pub keyvec: *const *mut CSiftVec,
-    pub cslots_out: *mut *mut u64,
-    pub n_out: &'a0 mut u16,
-    pub action_out: *mut u8,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_group_compact_batch(
-    SiftRsGroupCompactBatchArgs {
-        g_raw,
-        set_raw,
-        bs,
-        keyvec,
-        cslots_out,
-        n_out,
-        action_out,
-        err,
-    }: SiftRsGroupCompactBatchArgs<'_, '_>,
+    g_raw: *mut CSiftAggGroup,
+    set_raw: *mut CAggSet,
+    bs: *const CSiftBatchSel,
+    keyvec: *const *mut CSiftVec,
+    cslots_out: *mut *mut u64,
+    n_out: &mut u16,
+    action_out: *mut u8,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (g, set) = unsafe { (&mut *g_raw, &mut *set_raw) };
     let mut c_ptr = set.cmp;

@@ -164,11 +164,9 @@ unsafe extern "C" fn src_next_cb(base: *mut CSiftAggSource, out: *mut CSiftAggBa
                     ptr::addr_of_mut!((*s).quals).cast(),
                     0,
                     0,
-                    crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                        sink: out.cast(),
-                        sink_arg: (*s).mask.as_mut_ptr().cast(),
-                        err: eb,
-                    },
+                    out.cast(),
+                    (*s).mask.as_mut_ptr().cast(),
+                    eb,
                 ) as usize;
                 if err_failed(eb) {
                     break;
@@ -209,11 +207,9 @@ unsafe extern "C" fn src_fetch_cb(
                 (*s).snap.cast(),
                 0,
                 n.max(0) as u32,
-                crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                    sink: args.as_ptr().cast(),
-                    sink_arg: (*s).fslot.cast(),
-                    err: eb,
-                },
+                args.as_ptr().cast(),
+                (*s).fslot.cast(),
+                eb,
             )
             .is_null();
             err_status(eb)
@@ -232,11 +228,9 @@ unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
                 ptr::null_mut(),
                 0,
                 0,
-                crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                    sink: ptr::null(),
-                    sink_arg: ptr::null_mut(),
-                    err: eb,
-                },
+                ptr::null(),
+                ptr::null_mut(),
+                eb,
             );
             let _ = src_store_simple(7, (*s).fslot.cast(), eb);
             if !(*s).vet.is_null() {
@@ -365,16 +359,16 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             }
             if !(*in_p).is_table {
                 let v = host_alloc_in(cx, size_of::<HeapVet>(), 8, true).cast::<HeapVet>();
-                sift_pg_scan_exec_op(crate::leaf::ops::scan_execution::SiftPgScanExecOpArgs {
-                    op: 1,
-                    a0: ptr::addr_of_mut!((*v).vet).cast(),
-                    b0: (*s).heap.cast(),
-                    c0: (*s).snap.cast(),
-                    d0: ptr::null_mut(),
-                    e0: ptr::null_mut(),
-                    n: 0,
-                    err: eb,
-                });
+                sift_pg_scan_exec_op(
+                    1,
+                    ptr::addr_of_mut!((*v).vet).cast(),
+                    (*s).heap.cast(),
+                    (*s).snap.cast(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    0,
+                    eb,
+                );
                 let _ = crate::guard::run_ffi(eb, || {
                     sift_rs_vis_f2_manifest_now((*s).rel, ptr::addr_of_mut!((*v).manifest_ver))
                 });
@@ -416,11 +410,9 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     ptr::null_mut(),
                     0,
                     0,
-                    crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                        sink: ptr::null(),
-                        sink_arg: ptr::null_mut(),
-                        err: eb,
-                    },
+                    ptr::null(),
+                    ptr::null_mut(),
+                    eb,
                 );
             }
             if !err_failed(eb) && !(*in_p).par.is_null() {
@@ -434,11 +426,9 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     (*par).staged_dead.cast_mut().cast(),
                     0,
                     0,
-                    crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                        sink: ptr::null(),
-                        sink_arg: ptr::null_mut(),
-                        err: eb,
-                    },
+                    ptr::null(),
+                    ptr::null_mut(),
+                    eb,
                 );
             }
             mcxt_switch(old);
@@ -483,11 +473,9 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                         ptr::null_mut(),
                         0,
                         0,
-                        crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                            sink: ptr::null(),
-                            sink_arg: ptr::null_mut(),
-                            err: &mut *err,
-                        },
+                        ptr::null(),
+                        ptr::null_mut(),
+                        &mut *err,
                     );
                     if !err_failed(err) {
                         let _ = sift_r3_rs_f2_store_par_plan(scan, out.cast(), &mut *err);
@@ -498,11 +486,9 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                             ptr::null_mut(),
                             0,
                             0,
-                            crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                                sink: ptr::null(),
-                                sink_arg: ptr::null_mut(),
-                                err: &mut *err,
-                            },
+                            ptr::null(),
+                            ptr::null_mut(),
+                            &mut *err,
                         );
                     }
                     ScanRelation::Table.close(rel.cast(), false, err);
@@ -520,11 +506,9 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                             heap,
                             0,
                             0,
-                            crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                                sink: out.cast(),
-                                sink_arg: estate.cast(),
-                                err: &mut *err,
-                            },
+                            out.cast(),
+                            estate.cast(),
+                            &mut *err,
                         );
                     }
                     ScanRelation::Table.close(heap.cast(), false, err);
@@ -546,11 +530,9 @@ unsafe fn src_store_simple(op: i32, p: *mut u8, err: *mut SiftErrBuf) -> *mut u8
             ptr::null_mut(),
             0,
             0,
-            crate::leaf::ops::zone_and_topn::SiftPgSrcStoreOpArgs {
-                sink: ptr::null(),
-                sink_arg: ptr::null_mut(),
-                err: &mut *err,
-            },
+            ptr::null(),
+            ptr::null_mut(),
+            &mut *err,
         )
         .cast()
     }

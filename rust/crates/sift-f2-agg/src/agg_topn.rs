@@ -277,29 +277,16 @@ fn drop_worse_than_theta_chunks(
     pruned
 }
 
-#[derive(Debug)]
-pub struct DropWorseThanThetaI64Args<'a0, 'a1, 'a2> {
-    pub cand: &'a0 mut [u64],
-    pub vals: &'a1 [i64],
-    pub isnull: &'a2 [bool],
-    pub n: usize,
-    pub th: i64,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub strict: bool,
-}
 /// Prunes candidate rows in `cand` whose leading `i64` key is worse than non-null `th`.
 pub fn drop_worse_than_theta_i64(
-    DropWorseThanThetaI64Args {
-        cand,
-        vals,
-        isnull,
-        n,
-        th,
-        desc,
-        nulls_first,
-        strict,
-    }: DropWorseThanThetaI64Args<'_, '_, '_>,
+    cand: &mut [u64],
+    vals: &[i64],
+    isnull: &[bool],
+    n: usize,
+    th: i64,
+    desc: bool,
+    nulls_first: bool,
+    strict: bool,
 ) -> u32 {
     let op = match (desc, strict) {
         (true, true) => CmpOp::Gt,
@@ -313,29 +300,16 @@ pub fn drop_worse_than_theta_i64(
     })
 }
 
-#[derive(Debug)]
-pub struct DropWorseThanThetaF64Args<'a0, 'a1, 'a2> {
-    pub cand: &'a0 mut [u64],
-    pub vals: &'a1 [f64],
-    pub isnull: &'a2 [bool],
-    pub n: usize,
-    pub th: i64,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub strict: bool,
-}
 /// Prunes candidate rows in `cand` whose leading `f64` key is worse than non-null ordered `th`.
 pub fn drop_worse_than_theta_f64(
-    DropWorseThanThetaF64Args {
-        cand,
-        vals,
-        isnull,
-        n,
-        th,
-        desc,
-        nulls_first,
-        strict,
-    }: DropWorseThanThetaF64Args<'_, '_, '_>,
+    cand: &mut [u64],
+    vals: &[f64],
+    isnull: &[bool],
+    n: usize,
+    th: i64,
+    desc: bool,
+    nulls_first: bool,
+    strict: bool,
 ) -> u32 {
     let op = match (desc, strict) {
         (true, true) => CmpOp::Gt,

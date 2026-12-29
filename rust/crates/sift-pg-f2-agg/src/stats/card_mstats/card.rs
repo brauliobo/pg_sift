@@ -19,8 +19,7 @@ use crate::stats::card_shm::{
 };
 use crate::stats::colstat::CRelFileLocator;
 use crate::stats::synopsis::{
-    CSiftCardPartition, SynopsisLoadViewImplArgs, synopsis_load_meta_view_impl,
-    synopsis_load_view_impl,
+    CSiftCardPartition, synopsis_load_meta_view_impl, synopsis_load_view_impl,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -30,9 +29,7 @@ use sift_abi::ffi::{CSiftCardZone, CSiftGranuleDesc};
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-use sift_f2_agg::card_fold::{
-    CardViewAllocSizeArgs, StratifiedPartPick, card_view_alloc_size, choose_stratified_parts,
-};
+use sift_f2_agg::card_fold::{StratifiedPartPick, card_view_alloc_size, choose_stratified_parts};
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_plan::plan::cost::model::SiftCardStatsView;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -139,16 +136,16 @@ const fn maxalign(v: usize) -> usize {
     (v + 7) & !7
 }
 pub extern "C" fn sift_f2_card_view_size(ncols: u32, nparts: u32, nsample: u32) -> usize {
-    card_view_alloc_size(CardViewAllocSizeArgs {
+    card_view_alloc_size(
         ncols,
         nparts,
         nsample,
-        view_sz: size_of::<CF2CardView>(),
-        colstat_sz: size_of::<F2ColCardStats>(),
-        part_sz: size_of::<CSiftCardPartition>(),
-        sample_sz: size_of::<CSiftSampleGranule>(),
-        ptr_sz: size_of::<*const CSiftCardZone>(),
-    })
+        size_of::<CF2CardView>(),
+        size_of::<F2ColCardStats>(),
+        size_of::<CSiftCardPartition>(),
+        size_of::<CSiftSampleGranule>(),
+        size_of::<*const CSiftCardZone>(),
+    )
 }
 unsafe fn card_view_alloc(
     ncols: u32,
@@ -233,7 +230,9 @@ pub(super) unsafe fn card_open_part(
             ptr::null_mut(),
             0,
             cx.cast(),
-            crate::leaf::ops::zone_and_topn::SiftPgCardOpArgs::new(ptr::null_mut(), 0, &mut *err),
+            ptr::null_mut(),
+            0,
+            &mut *err,
         );
         if !err_failed(err) {
             CARD_PART_MEMO.with(|m| {
@@ -243,29 +242,16 @@ pub(super) unsafe fn card_open_part(
         part.cast()
     }
 }
-pub(super) struct ChoosePartsArgs<'a0, 'a1, 'a2> {
-    pub(super) index: *mut HostRel,
-    pub(super) locator: CRelFileLocator,
-    pub(super) store: *const sift_pg_table::types::CSiftF2Store,
-    pub(super) plan: &'a0 CSiftPlanSnapshot,
-    pub(super) out: &'a1 mut [CardPart; SIFT_AGG_CARD_PARTS],
-    pub(super) total: u32,
-    pub(super) read_rows: &'a2 mut u64,
-    pub(super) read_stats: bool,
-    pub(super) err: *mut SiftErrBuf,
-}
 pub(super) unsafe fn choose_parts(
-    ChoosePartsArgs {
-        index,
-        locator,
-        store,
-        plan,
-        out,
-        total,
-        read_rows,
-        read_stats,
-        err,
-    }: ChoosePartsArgs<'_, '_, '_>,
+    index: *mut HostRel,
+    locator: CRelFileLocator,
+    store: *const sift_pg_table::types::CSiftF2Store,
+    plan: &CSiftPlanSnapshot,
+    out: &mut [CardPart; SIFT_AGG_CARD_PARTS],
+    total: u32,
+    read_rows: &mut u64,
+    read_stats: bool,
+    err: *mut SiftErrBuf,
 ) -> usize {
     unsafe {
         let mut nrows = Vec::with_capacity(total as usize);
@@ -322,11 +308,9 @@ pub(super) unsafe fn choose_parts(
                     p.part,
                     0,
                     ptr::null_mut(),
-                    crate::leaf::ops::zone_and_topn::SiftPgCardOpArgs::new(
-                        ptr::null_mut(),
-                        0,
-                        &mut *err,
-                    ),
+                    ptr::null_mut(),
+                    0,
+                    &mut *err,
                 )
                 .cast();
                 return_on_error!(err, 0);
@@ -397,27 +381,15 @@ fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
         plan.total_bytes
     }
 }
-struct BuildViewArgs<'a0, 'a1, 'a2> {
+unsafe fn build_view(
     index: *mut HostRel,
-    meta: &'a0 CF2ScanRelMeta,
-    plan: &'a1 CSiftPlanSnapshot,
+    meta: &CF2ScanRelMeta,
+    plan: &CSiftPlanSnapshot,
     has_l0: bool,
     card_cx: *mut HostMemCtx,
     sampled: *mut CSiftPlanCardPart,
-    nsampled: &'a2 mut c_int,
+    nsampled: &mut c_int,
     err: *mut SiftErrBuf,
-}
-unsafe fn build_view(
-    BuildViewArgs {
-        index,
-        meta,
-        plan,
-        has_l0,
-        card_cx,
-        sampled,
-        nsampled,
-        err,
-    }: BuildViewArgs<'_, '_, '_>,
 ) -> *mut SiftCardStatsView {
     unsafe {
         let mut work = ptr::null_mut();
@@ -617,16 +589,16 @@ pub unsafe extern "C" fn sift_f2_card_build_full(
             }
             let mut sampled = [CSiftPlanCardPart::default(); SIFT_AGG_CARD_PARTS];
             let mut nsampled: c_int = 0;
-            let v = build_view(BuildViewArgs {
-                index: rel,
-                meta: &meta,
-                plan: &*plan,
-                has_l0: false,
+            let v = build_view(
+                rel,
+                &meta,
+                &*plan,
+                false,
                 card_cx,
-                sampled: sampled.as_mut_ptr(),
-                nsampled: &mut nsampled,
-                err: eb,
-            });
+                sampled.as_mut_ptr(),
+                &mut nsampled,
+                eb,
+            );
             if err_failed(eb) || v.is_null() {
                 return err_status(eb);
             }
@@ -660,7 +632,9 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                 ptr::addr_of_mut!(cid).cast(),
                 0,
                 ptr::addr_of_mut!(leaf_plan).cast(),
-                crate::leaf::ops::zone_and_topn::SiftPgCardOpArgs::new(ptr::null_mut(), 0, eb),
+                ptr::null_mut(),
+                0,
+                eb,
             );
             if !cx.is_null() {
                 let hit = CARD_VIEW_MEMO.with(|m| {
@@ -718,7 +692,9 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                 ptr::null_mut(),
                 1,
                 ptr::null_mut(),
-                crate::leaf::ops::zone_and_topn::SiftPgCardOpArgs::new(ptr::null_mut(), 0, eb),
+                ptr::null_mut(),
+                0,
+                eb,
             )
             .cast::<CSiftPlanSnapshot>();
             if err_failed(eb) {
@@ -732,7 +708,9 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                 target_cx.cast(),
                 0,
                 ptr::null_mut(),
-                crate::leaf::ops::zone_and_topn::SiftPgCardOpArgs::new(ptr::null_mut(), 0, eb),
+                ptr::null_mut(),
+                0,
+                eb,
             )
             .is_null();
             if err_failed(eb) {
@@ -746,7 +724,9 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                 ptr::null_mut(),
                 0,
                 ptr::null_mut(),
-                crate::leaf::ops::zone_and_topn::SiftPgCardOpArgs::new(ptr::null_mut(), 0, eb),
+                ptr::null_mut(),
+                0,
+                eb,
             )
             .cast::<SiftCardStatsView>();
             if leaf_plan == 0 || (*plan).checked_plan != leaf_plan {
@@ -760,7 +740,9 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                 ptr::null_mut(),
                 meta.schema_hash,
                 ptr::null_mut(),
-                crate::leaf::ops::zone_and_topn::SiftPgCardOpArgs::new(ptr::null_mut(), 0, eb),
+                ptr::null_mut(),
+                0,
+                eb,
             )
             .is_null();
             if !built || (!cached.is_null() && (*cached).has_l0 != has_l0) {
@@ -791,11 +773,9 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                         ptr::null_mut(),
                         0,
                         ptr::null_mut(),
-                        crate::leaf::ops::zone_and_topn::SiftPgCardOpArgs::new(
-                            ptr::null_mut(),
-                            0,
-                            eb,
-                        ),
+                        ptr::null_mut(),
+                        0,
+                        eb,
                     )
                     .cast();
                     if err_failed(eb) {
@@ -815,28 +795,28 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                     if !view.is_null() {
                         sift_pg_sf_stat_op(2, SIFT_STAT_LEAF_SHARED, 1, 0);
                     } else {
-                        view = (synopsis_load_view_impl(SynopsisLoadViewImplArgs {
-                            rel: rel.cast(),
-                            plan: plan.cast(),
-                            schema_hash: meta.schema_hash,
-                            ncols: meta.ncols as u32,
-                            timed: meta.timed,
+                        view = (synopsis_load_view_impl(
+                            rel.cast(),
+                            plan.cast(),
+                            meta.schema_hash,
+                            meta.ncols as u32,
+                            meta.timed,
                             has_l0,
                             is_table,
                             card_cx,
-                        }))
+                        ))
                         .cast();
                         if view.is_null() {
-                            view = build_view(BuildViewArgs {
-                                index: rel.cast(),
-                                meta: &meta,
-                                plan: &*plan,
+                            view = build_view(
+                                rel.cast(),
+                                &meta,
+                                &*plan,
                                 has_l0,
                                 card_cx,
-                                sampled: sampled.as_mut_ptr(),
-                                nsampled: &mut nsampled,
-                                err: eb,
-                            });
+                                sampled.as_mut_ptr(),
+                                &mut nsampled,
+                                eb,
+                            );
                             if err_failed(eb) {
                                 ScanRelation::Relation.close(rel.cast(), true, eb);
                                 return err_status(eb);
@@ -865,11 +845,9 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                     view.cast(),
                     meta.schema_hash,
                     card_cx.cast(),
-                    crate::leaf::ops::zone_and_topn::SiftPgCardOpArgs::new(
-                        sampled.as_mut_ptr().cast(),
-                        nsampled,
-                        eb,
-                    ),
+                    sampled.as_mut_ptr().cast(),
+                    nsampled,
+                    eb,
                 );
                 if err_failed(eb) {
                     ScanRelation::Relation.close(rel.cast(), true, eb);
@@ -883,7 +861,9 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                 ptr::null_mut(),
                 0,
                 ptr::null_mut(),
-                crate::leaf::ops::zone_and_topn::SiftPgCardOpArgs::new(ptr::null_mut(), 0, eb),
+                ptr::null_mut(),
+                0,
+                eb,
             )
             .cast::<SiftCardStatsView>();
             ScanRelation::Relation.close(rel.cast(), true, eb);

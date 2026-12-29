@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_r3_rs_vet_cache_put(
     tid: u64,
     src: *mut u8,
     err: *mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe {
         (|| {
             if c.is_null() || src.is_null() {
@@ -126,7 +126,6 @@ pub(crate) unsafe fn sift_r3_rs_vet_cache_put(
             ent.tup = tup.cast();
             ent.valid = true;
         })();
-        err_status(err)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_vet_cache_take(
@@ -200,7 +199,7 @@ pub(crate) unsafe fn sift_r3_rs_sort_plan_limit(
     guess: i64,
     out: *mut c_int,
     err: *mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe {
         let _res: c_int = (|| -> c_int {
             let (mut n, mut off) = (guess, 0i64);
@@ -208,7 +207,7 @@ pub(crate) unsafe fn sift_r3_rs_sort_plan_limit(
             return_on_error!(err, -1);
             limit_rows(n, off)
         })();
-        finish_out(out, err, _res)
+        crate::common::write_out(out, err, _res)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_sort_exec_limit(

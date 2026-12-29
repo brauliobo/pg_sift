@@ -26,42 +26,22 @@ fn copy_str_keys(
     }
     slens
 }
-#[derive(Debug)]
-pub struct SiftRsParUnpackGrpEmitArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub nk: c_int,
-    pub strs_mask: u32,
-    pub has_knulls: bool,
-    pub naggs: c_int,
-    pub agg_kinds: &'a0 [u32],
-    pub float_sums: u64,
-    pub wide_sums: u64,
-    pub row_keys: *const u64,
-    pub row_strs: &'a1 [CSiftStrRef],
-    pub row_count: u64,
-    pub row_sums: &'a2 [u64],
-    pub nsum: c_int,
-    pub key_out: *mut i64,
-    pub str_out: &'a3 mut [CSiftAggStrIn],
-    pub acc_out: &'a4 mut [CSiftAggAccIn],
-}
 pub unsafe fn sift_rs_par_unpack_grp_emit(
-    SiftRsParUnpackGrpEmitArgs {
-        nk,
-        strs_mask,
-        has_knulls,
-        naggs,
-        agg_kinds,
-        float_sums,
-        wide_sums,
-        row_keys,
-        row_strs,
-        row_count,
-        row_sums,
-        nsum,
-        key_out,
-        str_out,
-        acc_out,
-    }: SiftRsParUnpackGrpEmitArgs<'_, '_, '_, '_, '_>,
+    nk: c_int,
+    strs_mask: u32,
+    has_knulls: bool,
+    naggs: c_int,
+    agg_kinds: &[u32],
+    float_sums: u64,
+    wide_sums: u64,
+    row_keys: *const u64,
+    row_strs: &[CSiftStrRef],
+    row_count: u64,
+    row_sums: &[u64],
+    nsum: c_int,
+    key_out: *mut i64,
+    str_out: &mut [CSiftAggStrIn],
+    acc_out: &mut [CSiftAggAccIn],
 ) -> u64 {
     let nku = nk.max(0) as usize;
     let nau = naggs.max(0) as usize;
@@ -96,30 +76,16 @@ pub unsafe fn sift_rs_par_unpack_grp_emit(
     }
     nl
 }
-#[derive(Debug)]
-pub struct SiftRsParDecodeDkeysArgs<'a0, 'a1> {
-    pub nk: c_int,
-    pub ktext: &'a0 [bool],
-    pub dist_knulls: bool,
-    pub ds_kw: c_int,
-    pub rk: *const u64,
-    pub str_ptr: *const u8,
-    pub str_len: u32,
-    pub key_out: *mut i64,
-    pub str_out: &'a1 mut [CSiftAggStrIn],
-}
 pub unsafe fn sift_rs_par_decode_dkeys(
-    SiftRsParDecodeDkeysArgs {
-        nk,
-        ktext,
-        dist_knulls,
-        ds_kw,
-        rk,
-        str_ptr,
-        str_len,
-        key_out,
-        str_out,
-    }: SiftRsParDecodeDkeysArgs<'_, '_>,
+    nk: c_int,
+    ktext: &[bool],
+    dist_knulls: bool,
+    ds_kw: c_int,
+    rk: *const u64,
+    str_ptr: *const u8,
+    str_len: u32,
+    key_out: *mut i64,
+    str_out: &mut [CSiftAggStrIn],
 ) -> u64 {
     let nku = nk.max(0) as usize;
     let kwu = ds_kw.max(0) as usize;
@@ -144,30 +110,16 @@ pub unsafe fn sift_rs_par_decode_dkeys(
     }
     nl
 }
-#[derive(Debug)]
-pub struct SiftRsParUnpackDistAccsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub naggs: c_int,
-    pub agg_kinds: &'a0 [u32],
-    pub row_rows: u64,
-    pub row_distinct: u64,
-    pub row_sums: &'a1 [u64],
-    pub nsum: c_int,
-    pub row_mm: &'a2 [CSiftStrRef],
-    pub nmm: c_int,
-    pub acc_out: &'a3 mut [CSiftAggAccIn],
-}
 pub fn sift_rs_par_unpack_dist_accs(
-    SiftRsParUnpackDistAccsArgs {
-        naggs,
-        agg_kinds,
-        row_rows,
-        row_distinct,
-        row_sums,
-        nsum,
-        row_mm,
-        nmm,
-        acc_out,
-    }: SiftRsParUnpackDistAccsArgs<'_, '_, '_, '_>,
+    naggs: c_int,
+    agg_kinds: &[u32],
+    row_rows: u64,
+    row_distinct: u64,
+    row_sums: &[u64],
+    nsum: c_int,
+    row_mm: &[CSiftStrRef],
+    nmm: c_int,
+    acc_out: &mut [CSiftAggAccIn],
 ) {
     let nau = naggs.max(0) as usize;
     let _nsu = nsum.max(0) as usize;
@@ -224,28 +176,15 @@ pub unsafe fn sift_rs_par_add_leaf(
     *nl_ref = n as i32;
     idx as i32
 }
-#[derive(Debug)]
-pub struct SiftRsParPinFoldAccsArgs<'a0, 'a1, 'a2> {
-    pub naggs: c_int,
-    pub agg_kinds: &'a0 [u32],
-    pub n_slots: *const i8,
-    pub v_slots: *const i8,
-    pub row_count: u64,
-    pub row_sums: &'a1 [u64],
-    pub nsum: c_int,
-    pub acc_out: &'a2 mut [CSiftAggAccIn],
-}
 pub unsafe fn sift_rs_par_pin_fold_accs(
-    SiftRsParPinFoldAccsArgs {
-        naggs,
-        agg_kinds,
-        n_slots,
-        v_slots,
-        row_count,
-        row_sums,
-        nsum,
-        acc_out,
-    }: SiftRsParPinFoldAccsArgs<'_, '_, '_>,
+    naggs: c_int,
+    agg_kinds: &[u32],
+    n_slots: *const i8,
+    v_slots: *const i8,
+    row_count: u64,
+    row_sums: &[u64],
+    nsum: c_int,
+    acc_out: &mut [CSiftAggAccIn],
 ) {
     let nau = naggs.max(0) as usize;
     let _nsu = nsum.max(0) as usize;

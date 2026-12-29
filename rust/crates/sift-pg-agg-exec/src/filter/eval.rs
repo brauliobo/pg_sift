@@ -10,9 +10,8 @@ use core::mem::{offset_of, size_of};
 use core::slice;
 use sift_abi::HostMemCtx;
 use sift_agg_exec::filter::{
-    EvalDict32LutMaskArgs, EvalScalarCmpMaskArgs, ScalarCol, cmp_i64, eval_dict32_lut_mask,
-    eval_null_pred_mask, eval_scalar_cmp_mask, init_active_mask, intersect_mask_live,
-    mark_all_valid_rows, op_holds,
+    ScalarCol, cmp_i64, eval_dict32_lut_mask, eval_null_pred_mask, eval_scalar_cmp_mask,
+    init_active_mask, intersect_mask_live, mark_all_valid_rows, op_holds,
 };
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 use sift_pg_core::shred::sift_like_shape_holds;
@@ -362,28 +361,16 @@ pub fn sift_clause_reads(c: &CSiftClause, vec: c_int) -> bool {
     let n = (cl.npred as usize).min(SIFT_CLAUSE_MAX_PREDS);
     cl.pred[..n].iter().any(|p| p.vec == vec)
 }
-struct EvalDict32FastArgs<'a0, 'a1, 'a2, 'a3> {
-    p: &'a0 CSiftPred,
-    v: &'a1 CSiftVec,
-    n_rows: usize,
-    words: usize,
-    out: &'a2 [u64; VEC_WORDS],
-    any: &'a3 mut [u64; VEC_WORDS],
-    neg: bool,
-    is_set: bool,
-}
 #[inline]
 fn eval_dict32_fast(
-    EvalDict32FastArgs {
-        p,
-        v,
-        n_rows,
-        words,
-        out,
-        any,
-        neg,
-        is_set,
-    }: EvalDict32FastArgs<'_, '_, '_, '_>,
+    p: &CSiftPred,
+    v: &CSiftVec,
+    n_rows: usize,
+    words: usize,
+    out: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
+    neg: bool,
+    is_set: bool,
 ) -> bool {
     unsafe {
         if v.dict.is_null() {
@@ -447,16 +434,7 @@ fn eval_dict32_fast(
             }
             return true;
         }
-        eval_dict32_lut_mask(EvalDict32LutMaskArgs {
-            words,
-            all_valid: v.all_valid,
-            valid,
-            codes,
-            lut: &lut[..dn],
-            neg,
-            src_mask: out,
-            any,
-        });
+        eval_dict32_lut_mask(words, v.all_valid, valid, codes, &lut[..dn], neg, out, any);
         true
     }
 }
@@ -515,16 +493,16 @@ pub unsafe extern "C" fn sift_clause_eval(
                     && v.r#type == SVEC_DICT32
                     && matches!(p.op, FILTER_SPO_EQ | SPO_NE | SPO_IN | SPO_NOT_IN)
                     && !(matches!(p.op, SPO_IN | SPO_NOT_IN) && p.empty_array)
-                    && eval_dict32_fast(EvalDict32FastArgs {
+                    && eval_dict32_fast(
                         p,
                         v,
                         n_rows,
                         words,
-                        out: &res,
-                        any: &mut any,
-                        neg: matches!(p.op, SPO_NE | SPO_NOT_IN),
-                        is_set: matches!(p.op, SPO_IN | SPO_NOT_IN),
-                    })
+                        &res,
+                        &mut any,
+                        matches!(p.op, SPO_NE | SPO_NOT_IN),
+                        matches!(p.op, SPO_IN | SPO_NOT_IN),
+                    )
                 {
                 } else if nan.is_none()
                     && p.op <= FILTER_SPO_GE
@@ -546,17 +524,17 @@ pub unsafe extern "C" fn sift_clause_eval(
                             _ => ScalarCol::F64(slice::from_raw_parts(v.data.cast(), n_rows)),
                         }
                     };
-                    eval_scalar_cmp_mask(EvalScalarCmpMaskArgs {
+                    eval_scalar_cmp_mask(
                         words,
-                        all_valid: v.all_valid,
+                        v.all_valid,
                         valid,
                         col,
-                        op: p.op,
-                        rhs_i: p.i,
-                        rhs_f: p.f,
-                        src_mask: &res,
-                        any: &mut any,
-                    });
+                        p.op,
+                        p.i,
+                        p.f,
+                        &res,
+                        &mut any,
+                    );
                 } else {
                     for (w, (&rw, aw)) in res.iter().zip(any.iter_mut()).take(words).enumerate() {
                         let mut rows = rw & !*aw;

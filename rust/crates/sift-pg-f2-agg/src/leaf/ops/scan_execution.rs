@@ -6,10 +6,6 @@ use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
-pub(crate) struct SiftPgScanSetupOpArgs {
-    pub(crate) n: c_int,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_scan_setup_op(
     op: c_int,
     a0: *const c_void,
@@ -17,7 +13,8 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
     c0: *mut c_void,
     d0: *mut c_void,
     e0: *mut c_void,
-    SiftPgScanSetupOpArgs { n, err }: SiftPgScanSetupOpArgs,
+    n: c_int,
+    err: *mut SiftErrBuf,
 ) -> *mut c_void {
     match op {
         5 => {
@@ -186,27 +183,15 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
         }
     }
 }
-pub(crate) struct SiftPgScanExecOpArgs {
-    pub(crate) op: c_int,
-    pub(crate) a0: *mut c_void,
-    pub(crate) b0: *mut c_void,
-    pub(crate) c0: *mut c_void,
-    pub(crate) d0: *mut c_void,
-    pub(crate) e0: *mut c_void,
-    pub(crate) n: c_int,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_scan_exec_op(
-    SiftPgScanExecOpArgs {
-        op,
-        a0,
-        b0,
-        c0,
-        d0,
-        e0,
-        n,
-        err,
-    }: SiftPgScanExecOpArgs,
+    op: c_int,
+    a0: *mut c_void,
+    b0: *mut c_void,
+    c0: *mut c_void,
+    d0: *mut c_void,
+    e0: *mut c_void,
+    n: c_int,
+    err: *mut SiftErrBuf,
 ) {
     unsafe {
         match op {
@@ -231,39 +216,21 @@ pub(crate) unsafe fn sift_pg_scan_exec_op(
         }
     };
 }
-pub(crate) struct SiftPgScanPreaggParOpenArgs {
-    pub(crate) which: c_int,
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) g: *mut c_void,
-    pub(crate) rows: *mut c_void,
-    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub(crate) first: *const c_int,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) snap: *mut HostSnap,
-    pub(crate) a0: *mut c_void,
-    pub(crate) b0: *mut c_void,
-    pub(crate) c0: *mut c_void,
-    pub(crate) n: c_int,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
-    SiftPgScanPreaggParOpenArgs {
-        which,
-        spec,
-        g,
-        rows,
-        stats,
-        first,
-        heap,
-        index,
-        snap,
-        a0,
-        b0,
-        c0,
-        n,
-        err,
-    }: SiftPgScanPreaggParOpenArgs,
+    which: c_int,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    g: *mut c_void,
+    rows: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    first: *const c_int,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snap: *mut HostSnap,
+    a0: *mut c_void,
+    b0: *mut c_void,
+    c0: *mut c_void,
+    n: c_int,
+    err: *mut SiftErrBuf,
 ) -> *mut c_void {
     if which == 7 {
         let mut run: sift_pg_f2_scope::scope::unnest::run::abi::CUnRun =
@@ -363,27 +330,15 @@ pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
     }
     result
 }
-pub(crate) struct SiftPgScanPrefetchOpenArgs<'a0, 'a1> {
-    pub(crate) s: *mut CAggScan,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) snap: *mut HostSnap,
-    pub(crate) nkeys: c_int,
-    pub(crate) plan_out: &'a0 mut *const c_void,
-    pub(crate) scan_out: &'a1 mut *mut c_void,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_scan_prefetch_open(
-    SiftPgScanPrefetchOpenArgs {
-        s,
-        heap,
-        index,
-        snap,
-        nkeys,
-        plan_out,
-        scan_out,
-        err,
-    }: SiftPgScanPrefetchOpenArgs<'_, '_>,
+    s: *mut CAggScan,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snap: *mut HostSnap,
+    nkeys: c_int,
+    plan_out: &mut *const c_void,
+    scan_out: &mut *mut c_void,
+    err: *mut SiftErrBuf,
 ) {
     let mut a = leaf::preaggregate::StageHasPending::new(
         nkeys,

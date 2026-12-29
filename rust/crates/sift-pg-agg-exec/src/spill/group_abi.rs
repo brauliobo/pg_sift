@@ -15,7 +15,6 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_LEN;
 pub use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM, SVEC_DICT32, SVEC_STRVIEW};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 pub const SIFT_SPILL_LOCAL_CAP: u64 = 4096;
 pub use crate::consts::{
@@ -78,13 +77,13 @@ pub unsafe fn group_rows_cheaper(g: *const CSiftAggGroup) -> bool {
     unsafe { crate::spill::rows::group_rows_cheaper(g.cast()) }
 }
 #[inline]
-pub unsafe fn sift_r3_sp_ht_destroy(ht: *mut c_void, _err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_sp_ht_destroy(ht: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe { crate::hash::table::sift_ht_destroy(ht.cast()) };
-    SiftStatus::Ok
+    Ok(())
 }
 #[inline]
-pub unsafe fn sift_r3_sp_group_freeze(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::common::status(native_sp_group_freeze(g.cast()), err) }
+pub unsafe fn sift_r3_sp_group_freeze(g: *mut c_void) -> Result<(), sift_host::SiftError> {
+    unsafe { native_sp_group_freeze(g.cast()) }
 }
 pub use crate::leaf::{
     sift_distinct_bytes, sift_r3_sp_agg_gen_state_put, sift_r3_sp_agg_gen_state_take,

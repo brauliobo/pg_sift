@@ -181,20 +181,20 @@ fn finish_one(se: &mut CSiftStreamExec) {
         se.done = true;
     }
 }
-unsafe fn group_close(se: &mut CSiftStreamExec, err: &mut SiftErrBuf) -> SiftStatus {
+unsafe fn group_close(se: &mut CSiftStreamExec) -> Result<(), sift_host::SiftError> {
     if !se.has_cur_group {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     se.has_cur_group = false;
     if se.emitted >= se.offset_count
         && let Some(emit_fn) = se.emit_group
     {
-        crate::try_status!(unsafe {
-            sift_r3_stream_call_emit_group(emit_fn, se.arg.cast(), &se.cur_group, err)
-        });
+        crate::guard::call_host(|__eb| unsafe {
+            sift_r3_stream_call_emit_group(emit_fn, se.arg.cast(), &se.cur_group, __eb)
+        })?;
     }
     finish_one(se);
-    SiftStatus::Ok
+    Ok(())
 }
 fn group_is(se: &CSiftStreamExec, r: &CSiftStreamRow) -> bool {
     let nkeys = se.nkeys as usize;
@@ -308,7 +308,7 @@ unsafe fn feed(
             return SiftStatus::Ok;
         }
         if se.has_cur_group && !group_is(se, r) {
-            crate::try_status!(group_close(se, &mut *err));
+            crate::try_status!(crate::common::status(group_close(se), &mut *err));
         }
         if se.done {
             return SiftStatus::Ok;
@@ -357,18 +357,17 @@ unsafe fn cursor_consume(
     c_idx: usize,
     bound: Option<&CSiftStreamRow>,
     row: &mut CSiftStreamRow,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nkeys = se.nkeys as usize;
         loop {
             if se.done {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let (pos, batch) = {
                 let c = &*se.cursors.add(c_idx);
                 if c.pos >= c.batch.n {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 (c.pos, c.batch)
             };
@@ -379,47 +378,26 @@ unsafe fn cursor_consume(
             batch_row(&batch, nkeys, usize::from(pos), row);
             if let Some(b) = bound {
                 if row_cmp(se, row, b) == Ordering::Greater {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             }
-            crate::try_status!(feed(se, &batch, usize::from(pos), row, err));
+            crate::guard::call_host(|__eb| feed(se, &batch, usize::from(pos), row, __eb))?;
             (*se.cursors.add(c_idx)).pos += 1;
         }
     }
 }
-pub struct SiftRsStreamInitArgs {
-    pub se: *mut CSiftStreamExec,
-    pub nkeys: i32,
-    pub nvals: i32,
-    pub descending: bool,
-    pub rows_mode: bool,
-    pub offset: u64,
-    pub limit: u64,
-    pub emit_group: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamGroup)>,
-    pub emit_row: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamRow)>,
-    pub arg: *mut c_void,
-    pub err: *mut SiftErrBuf,
-}
-impl core::fmt::Debug for SiftRsStreamInitArgs {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsStreamInitArgs")
-            .finish_non_exhaustive()
-    }
-}
 pub unsafe fn sift_rs_stream_init(
-    SiftRsStreamInitArgs {
-        se,
-        nkeys,
-        nvals,
-        descending,
-        rows_mode,
-        offset,
-        limit,
-        emit_group,
-        emit_row,
-        arg,
-        err,
-    }: SiftRsStreamInitArgs,
+    se: *mut CSiftStreamExec,
+    nkeys: i32,
+    nvals: i32,
+    descending: bool,
+    rows_mode: bool,
+    offset: u64,
+    limit: u64,
+    emit_group: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamGroup)>,
+    emit_row: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamRow)>,
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(se, 0, 1);
@@ -570,14 +548,17 @@ pub unsafe fn sift_rs_stream_step(
             }
         }
         let Some(fidx) = first_idx else {
-            let st = group_close(s, err);
+            let st = crate::common::status(group_close(s), err);
             sift_pg_base::try_status!(st);
             s.done = true;
             *more_out = false;
             return SiftStatus::Ok;
         };
         let bound = if have_second { Some(&second) } else { None };
-        crate::try_status!(cursor_consume(s, fidx, bound, &mut head, err));
+        crate::try_status!(crate::common::status(
+            cursor_consume(s, fidx, bound, &mut head),
+            err
+        ));
         *more_out = true;
         SiftStatus::Ok
     }

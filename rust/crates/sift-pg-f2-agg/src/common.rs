@@ -155,6 +155,12 @@ pub(crate) fn err_failed(err: *const SiftErrBuf) -> bool {
     !err_status(err).is_ok()
 }
 #[inline]
+pub(crate) unsafe fn write_out<T>(out: *mut T, err: *const SiftErrBuf, val: T) {
+    if !err_failed(err) && !out.is_null() {
+        unsafe { *out = val };
+    }
+}
+#[inline]
 pub(crate) unsafe fn finish_out<T>(out: *mut T, err: *const SiftErrBuf, val: T) -> SiftStatus {
     let st = err_status(err);
     if st.is_ok() && !out.is_null() {

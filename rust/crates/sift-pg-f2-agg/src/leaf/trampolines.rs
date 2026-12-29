@@ -11,13 +11,13 @@ use crate::proj::host_store::{
 use crate::proj::sort_exec::sift_r3_rs_sort_part_next;
 use crate::source::datum_sink::sift_r3_rs_f2_agg_sink;
 use crate::source::plan_injective::{
-    SiftR3RsAggPreaggMapInjectiveArgs, sift_r3_rs_agg_preagg_map_injective,
-    sift_r3_rs_agg_scan_morsel_begin, sift_r3_rs_agg_scan_morsel_set_cdview,
-    sift_r3_rs_agg_scan_morsel_stream, sift_r3_rs_agg_scan_plan, sift_r3_rs_agg_scan_plan_stream,
+    sift_r3_rs_agg_preagg_map_injective, sift_r3_rs_agg_scan_morsel_begin,
+    sift_r3_rs_agg_scan_morsel_set_cdview, sift_r3_rs_agg_scan_morsel_stream,
+    sift_r3_rs_agg_scan_plan, sift_r3_rs_agg_scan_plan_stream,
 };
 use crate::source::small::{
-    SiftR3RsAggPricePreaggArgs, sift_r3_rs_agg_price_preagg,
-    sift_r3_rs_derived_list_close_mvcc_cache, sift_r3_rs_derived_list_mvcc_cached,
+    sift_r3_rs_agg_price_preagg, sift_r3_rs_derived_list_close_mvcc_cache,
+    sift_r3_rs_derived_list_mvcc_cached,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -44,7 +44,7 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
     let mut r = 0.0f64;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_price_preagg(SiftR3RsAggPricePreaggArgs {
+            sift_r3_rs_agg_price_preagg(
                 root,
                 rel,
                 base,
@@ -52,11 +52,11 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
                 scan,
                 groups,
                 input_rows,
-                path: path.cast(),
+                path.cast(),
                 scale_out,
-                out: &mut r,
-                err: eb,
-            })
+                &mut r,
+                eb,
+            )
         });
     }
     r
@@ -163,17 +163,17 @@ pub unsafe extern "C" fn sift_agg_preagg_map_injective(
     let mut r = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_preagg_map_injective(SiftR3RsAggPreaggMapInjectiveArgs {
-                spec: spec.cast(),
-                em: em.cast(),
-                eev: eev.cast(),
-                pipe: pipe.cast(),
-                dict_ptr: dict,
+            sift_r3_rs_agg_preagg_map_injective(
+                spec.cast(),
+                em.cast(),
+                eev.cast(),
+                pipe.cast(),
+                dict,
                 pcx,
                 keep,
-                out: &mut r,
-                err: eb,
-            })
+                &mut r,
+                eb,
+            )
         });
     }
     r

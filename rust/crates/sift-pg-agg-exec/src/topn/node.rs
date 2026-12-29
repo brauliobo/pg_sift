@@ -15,7 +15,7 @@ use crate::abi::win_topn::{
 };
 pub use crate::consts::FMGR_INFO_SIZE;
 use crate::consts::INT8OID;
-use crate::gpu::query_api::{SiftAggGpuTopnArgs, sift_agg_gpu_end, sift_agg_gpu_topn};
+use crate::gpu::query_api::{sift_agg_gpu_end, sift_agg_gpu_topn};
 use crate::host::sift_tourn_fits;
 use crate::host::{
     sift_agg_rel_open, sift_agg_source_close, sift_agg_source_enter, sift_agg_source_open,
@@ -534,18 +534,18 @@ unsafe fn topn_device(
         };
         let ordered = sift_agg_topn_leading_key_ordered(st.spec);
         let taken = c_try(|| {
-            sift_agg_gpu_topn(SiftAggGpuTopnArgs {
-                spec: st.spec.cast(),
+            sift_agg_gpu_topn(
+                st.spec.cast(),
                 inp,
-                quals: st.quals,
+                st.quals,
                 heap,
                 index,
                 snap,
-                prunable: ordered,
-                cx: st.cx,
-                gpu: &raw mut st.gpu,
-                dev: &mut dev,
-            })
+                ordered,
+                st.cx,
+                &raw mut st.gpu,
+                &mut dev,
+            )
         });
         let _ = c_try(|| table_close(heap, 0));
         if taken? {

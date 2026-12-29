@@ -1,6 +1,6 @@
 use super::acc::{
-    CellAccArgs, DistPutValArgs, DistSetVec, MergeDistArgs, ReadDistArgs, cell_acc, cells_flush,
-    dist_flush, dist_put_val, kb_put, kb_reset, merge_dist, read_dist,
+    DistSetVec, cell_acc, cells_flush, dist_flush, dist_put_val, kb_put, kb_reset, merge_dist,
+    read_dist,
 };
 use super::*;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
@@ -149,16 +149,7 @@ fn merge_dist_star(
             let grp = pag_group(ctx.cd, ctx.v.gran_cells, gcell);
             for &val in &sets.vals[ci] {
                 row_map[*ctx.v.kb_n as usize] = m as u16;
-                dist_put_val(DistPutValArgs {
-                    pa: ctx.pa,
-                    pb: ctx.pb,
-                    v: ctx.v,
-                    cd: ctx.cd,
-                    kd,
-                    kind: ai.dist_kind,
-                    val,
-                    grp,
-                });
+                dist_put_val(ctx.pa, ctx.pb, ctx.v, ctx.cd, kd, ai.dist_kind, val, grp);
                 if *ctx.v.kb_n == (VEC_LEN as i32) {
                     let kbn = *ctx.v.kb_n as u16;
                     kb_gather_star(ctx, dim_rows, Some(&row_map[..kbn as usize]), kbn);
@@ -454,17 +445,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                 }
             }
             let dst_acc = acc.add((ncells as usize) * (naggs as usize));
-            let acc_ok = cell_acc(CellAccArgs {
-                pa,
-                pb,
-                cd,
-                gran,
-                granule: v.gran_granule,
-                cell_idx: c,
-                grp,
-                naggs,
-                out: dst_acc,
-            });
+            let acc_ok = cell_acc(pa, pb, cd, gran, v.gran_granule, c, grp, naggs, dst_acc);
             if !acc_ok {
                 return false;
             }
@@ -498,16 +479,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                     }
                 }
                 if set_map[j].is_none() {
-                    let Some(ds) = read_dist(ReadDistArgs {
-                        pa,
-                        pb,
-                        v: &v,
-                        cd,
-                        gran,
-                        cells,
-                        ncells,
-                        j: j as i32,
-                    }) else {
+                    let Some(ds) = read_dist(pa, pb, &v, cd, gran, cells, ncells, j as i32) else {
                         return false;
                     };
                     let pool_idx = dist_pool.len();
@@ -556,16 +528,16 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
         sift_agg_preagg_merge_cells(pa.cast(), pb, gran.cast(), cells, ncells, acc);
         for (j, slot) in set_map.iter().enumerate().take(naggs as usize) {
             if let Some(pool_idx) = *slot {
-                merge_dist(MergeDistArgs {
+                merge_dist(
                     pa,
                     pb,
-                    v: &v,
+                    &v,
                     cd,
                     cells,
                     ncells,
-                    j: j as i32,
-                    sets: &dist_pool[pool_idx],
-                });
+                    j as i32,
+                    &dist_pool[pool_idx],
+                );
             }
         }
         true

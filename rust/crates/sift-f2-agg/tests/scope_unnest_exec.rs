@@ -1,11 +1,11 @@
 //! Unit tests for safe Rust engines in `sift-f2-agg`.
 
 use sift_f2_agg::scope::exec::{
-    BOUND_EMPTY, BOUND_FALLBACK, BOUND_OK, BT_GREATER, BT_LESS, BT_LESS_EQUAL, GRAIN_MONTH,
-    GRAIN_QUARTER, GRAIN_YEAR, LcAggDescC, LcCellC, LcFilterDescC, ListCubeExecTable, SLC_FLT_EQ,
-    SLC_FLT_IS_NULL, TopRowC, bin_band_agg_mask, bin_band_rows, bucket_end, bucket_start,
-    eval_date_col_bound, eval_inf_bound, eval_tz_to_ts_dst, intersect_sorted_keys, lc_bucket_of,
-    lc_dict_find, quarter_end, quarter_of_month, sort_dedup_i64, subset_sorted_i64,
+    BOUND_EMPTY, BOUND_FALLBACK, BOUND_OK, BT_GREATER, BT_LESS, BT_LESS_EQUAL, FoldCellsArgs,
+    GRAIN_MONTH, GRAIN_QUARTER, GRAIN_YEAR, LcAggDescC, LcCellC, LcFilterDescC, ListCubeExecTable,
+    SLC_FLT_EQ, SLC_FLT_IS_NULL, TopRowC, bin_band_agg_mask, bin_band_rows, bucket_end,
+    bucket_start, eval_date_col_bound, eval_inf_bound, eval_tz_to_ts_dst, intersect_sorted_keys,
+    lc_bucket_of, lc_dict_find, quarter_end, quarter_of_month, sort_dedup_i64, subset_sorted_i64,
     topk_month_rows_above, topk_reach_max_req, topn_merge_kway, topn_sort_rows, week_day,
 };
 use sift_f2_agg::scope::window_membership::{
@@ -14,14 +14,9 @@ use sift_f2_agg::scope::window_membership::{
     union_window_spans, whole_month_range, window_to_span,
 };
 use sift_f2_agg::two_scope::{
-    BuildOneGroupAccArgs, COL_CMP_EQ, COL_CMP_GE, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan,
-    DimFilterMatch, DimGroupRecord, DimSetSpec, SAGG_AVG, SAGG_MIN, SAGG_SUM,
-    SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, STWO_AGG_BIN_COUNT,
-    STWO_AGG_ELEM_CNT_STAR, STWO_AGG_FACT_AVG, STWO_AGG_FACT_COUNT, STWO_PRED_GE,
-    STWO_PRED_IS_NULL, STWO_PRED_LT, ScopeMonthWindowC, TwoScopeAccPlanC, TwoScopeDimCollector,
-    TwoScopeDimFilter, USECS_PER_DAY, build_one_group_acc, compute_bin_mask, dim_set_match,
-    fsum_of_double, intersect_day_spans, merge_day_spans, month_bounds_for_ent_month,
-    parse_date_pred_spans, window_from_days,
+    COL_CMP_EQ, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan, ScopeMonthWindowC, USECS_PER_DAY,
+    intersect_day_spans, merge_day_spans, month_bounds_for_ent_month, parse_date_pred_spans,
+    window_from_days,
 };
 use sift_f2_agg::unnest::exec::{
     SCMP_EQ, SCMP_GT, SCMP_NE, SIFT_ELEM_KIND_JNULL, XTestConj, active_elem_range,

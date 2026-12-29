@@ -8,9 +8,8 @@ use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::c_int;
 use core::slice;
 use sift_agg_exec::unnest::plan::{
-    CellsAggOkArgs, CellsAttrColOkArgs, CellsDimMeta, SAGG_J_RANGE_SMALL, SAGG_SRC_ELEM,
-    cells_agg_ok, cells_attr_col_ok, cells_filter_dims_f2_ok, cells_filter_dims_ok,
-    leaf_stored_type, two_fact_probe_ok,
+    CellsDimMeta, SAGG_J_RANGE_SMALL, SAGG_SRC_ELEM, cells_agg_ok, cells_attr_col_ok,
+    cells_filter_dims_f2_ok, cells_filter_dims_ok, leaf_stored_type, two_fact_probe_ok,
 };
 pub fn sift_rs_un_leaf_type(kind: u32, lane: c_int, flags: u32, store: u32, col_type: u32) -> u32 {
     leaf_stored_type(kind, lane, flags, store, col_type)
@@ -31,23 +30,23 @@ pub unsafe fn sift_agg_cells_agg_ok(
             (true, (*sp.ext).elem.r#fn)
         };
         let cls = agg_class_of_oid(call.arg.typid);
-        cells_agg_ok(CellsAggOkArgs {
-            kind: call.kind,
-            nxcols: call.nxcols,
-            arg_src: call.arg.src,
-            arg_derive: call.arg.derive,
-            arg_scale: call.arg.scale,
-            arg_jleaf: call.arg.jleaf,
-            arg_jtype: call.arg.jtype,
-            arg_jsonb_cast: call.arg.jsonb_cast,
-            arg_jmember: call.arg.jmember,
-            arg_jint: call.arg.jint,
+        cells_agg_ok(
+            call.kind,
+            call.nxcols,
+            call.arg.src,
+            call.arg.derive,
+            call.arg.scale,
+            call.arg.jleaf,
+            call.arg.jtype,
+            call.arg.jsonb_cast,
+            call.arg.jmember,
+            call.arg.jint,
             cls,
             has_ext,
             elem_fn,
             allow_f2,
-            exact_float: exact_float.load(core::sync::atomic::Ordering::Relaxed),
-        })
+            exact_float.load(core::sync::atomic::Ordering::Relaxed),
+        )
     }
 }
 pub unsafe fn sift_rs_un_raw_elem_cols(spec: *const CSiftAggSpec, init_mask: u64) -> u64 {
@@ -175,21 +174,21 @@ pub unsafe fn sift_rs_un_attr_col_ok(
         return false;
     }
     let c = unsafe { &*k };
-    cells_attr_col_ok(CellsAttrColOkArgs {
-        src: c.src,
-        derive: c.derive,
-        attno: c.attno,
-        scale: c.scale,
-        jleaf: c.jleaf,
-        jtype: c.jtype,
-        jsonb_cast: c.jsonb_cast,
-        jmember: c.jmember,
-        jint: c.jint,
-        typid: c.typid,
-        cls: agg_class_of_oid(c.typid),
+    cells_attr_col_ok(
+        c.src,
+        c.derive,
+        c.attno,
+        c.scale,
+        c.jleaf,
+        c.jtype,
+        c.jsonb_cast,
+        c.jmember,
+        c.jint,
+        c.typid,
+        agg_class_of_oid(c.typid),
         is_native,
         allow_bool,
-    })
+    )
 }
 pub unsafe fn sift_agg_two_fact_probe(xd: *const CSiftAggXDim, repeated: bool) -> bool {
     if xd.is_null() {

@@ -61,47 +61,26 @@ pub struct MergeRunRewritePlan {
     pub needs_rewrite: bool,
 }
 
-#[derive(Debug)]
-pub struct EvalMergeRunRewriteArgs {
-    pub rec_flags: u32,
-    pub rec_src_dv_gen: u64,
-    pub rec_src_ndead: u32,
-    pub rec_part_ngranules: u32,
-    pub rec_is_slice: bool,
-    pub payload_id: u64,
-    pub rel_off: u32,
-    pub phys_off: u32,
-    pub span: u32,
-    pub range_len: u32,
-    pub out_gran: u32,
-    pub total_ng: u32,
-    pub write_ceiling: i32,
-    pub needs_remap: bool,
-    pub needs_corr: bool,
-    pub route_changed: bool,
-}
 /// Evaluates whether a contiguous exact run can be carried as a slice or requires
 /// rewrite, returning `None` if an unrewritable `SIFT_DERIVED_GRANULE_PAYLOAD`
 /// record would need rewriting (`sift_merge_build_gran_runs` in `merge_runs.c`).
 pub const fn eval_merge_run_rewrite(
-    EvalMergeRunRewriteArgs {
-        rec_flags,
-        rec_src_dv_gen,
-        rec_src_ndead,
-        rec_part_ngranules,
-        rec_is_slice,
-        payload_id,
-        rel_off,
-        phys_off,
-        span,
-        range_len,
-        out_gran,
-        total_ng,
-        write_ceiling,
-        needs_remap,
-        needs_corr,
-        route_changed,
-    }: EvalMergeRunRewriteArgs,
+    rec_flags: u32,
+    rec_src_dv_gen: u64,
+    rec_src_ndead: u32,
+    rec_part_ngranules: u32,
+    rec_is_slice: bool,
+    payload_id: u64,
+    rel_off: u32,
+    phys_off: u32,
+    span: u32,
+    range_len: u32,
+    out_gran: u32,
+    total_ng: u32,
+    write_ceiling: i32,
+    needs_remap: bool,
+    needs_corr: bool,
+    route_changed: bool,
 ) -> Option<MergeRunRewritePlan> {
     let is_subrange = rel_off != 0 || span != range_len;
     let needs_dv_strip =

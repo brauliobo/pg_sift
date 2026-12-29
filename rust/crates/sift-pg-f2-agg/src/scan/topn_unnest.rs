@@ -1,8 +1,8 @@
 use core::ffi::c_void;
 use sift_f2_agg::unnest::dict_pair::{
-    ComputeDictMapNeedsArgs, DictPairFinishBatchArgs, DictPairLookupBatchArgs, DictPairSlot,
-    SVEC_BOOL, SVEC_I32, UDM_PAIR_HT_CAP, compute_dict_map_needs, compute_dict_use_budget,
-    dict_pair_finish_batch, dict_pair_lookup_batch, gather_1key_dim_matches, gather_u32_indexed,
+    DictPairSlot, SVEC_BOOL, SVEC_I32, UDM_PAIR_HT_CAP, compute_dict_map_needs,
+    compute_dict_use_budget, dict_pair_finish_batch, dict_pair_lookup_batch,
+    gather_1key_dim_matches, gather_u32_indexed,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub use sift_pg_f2_scope::shared::CUnDictPairSlot;
@@ -120,25 +120,25 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_lookup(
             let attr_vals = unpack_attr_i64(attr_type, attr_data, alen);
             let mut ht_rs = pair_ht_from_c(ht_c);
             let mut pu = *pair_used;
-            let res = dict_pair_lookup_batch(DictPairLookupBatchArgs {
-                pidx: p_sl,
-                codes_out: c_sl,
-                m: mu,
+            let res = dict_pair_lookup_batch(
+                p_sl,
+                c_sl,
+                mu,
                 dict_n,
                 has_kexpr,
-                kexpr_valid: kv_sl,
+                kv_sl,
                 attr_all_valid,
-                attr_valid: av_sl,
-                attr_vals: &attr_vals,
-                pair_ht: &mut ht_rs,
-                pair_used: &mut pu,
-                match_out: m_out,
-                uniq_attr: ua,
-                uniq_code: uc,
-                uniq_slot: us,
-                miss_row: mr,
-                miss_uid: mu_sl,
-            });
+                av_sl,
+                &attr_vals,
+                &mut ht_rs,
+                &mut pu,
+                m_out,
+                ua,
+                uc,
+                us,
+                mr,
+                mu_sl,
+            );
             pair_ht_to_c(ht_c, &ht_rs);
             *pair_used = pu;
             sift_pg_base::guard::write_opt(nuniq_out, res.nuniq);
@@ -193,16 +193,7 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_finish(
         )
     };
     let mut ht_rs = pair_ht_from_c(ht_c);
-    let has_multi = dict_pair_finish_batch(DictPairFinishBatchArgs {
-        mmatch: mm,
-        unique_keys,
-        dim_next: dn,
-        uniq_slot: us,
-        miss_row: mr,
-        miss_uid: muid,
-        pair_ht: &mut ht_rs,
-        match_out: mout,
-    });
+    let has_multi = dict_pair_finish_batch(mm, unique_keys, dn, us, mr, muid, &mut ht_rs, mout);
     pair_ht_to_c(ht_c, &ht_rs);
     has_multi
 }
@@ -276,18 +267,18 @@ pub unsafe fn sift_f2rs_unnest_dict_map_needs(
 ) -> bool {
     let nc = ncols.max(0) as usize;
     unsafe {
-        compute_dict_map_needs(ComputeDictMapNeedsArgs {
-            ncols: nc,
+        compute_dict_map_needs(
+            nc,
             eused0,
             force_all_fact,
             has_rslot_elem_use,
-            nan_refused: opt_slice(nan_refused, nc),
-            direct_slots: opt_slice(direct_slots, ndirect.max(0) as usize),
-            non_dict_dim_fslots: opt_slice(non_dict_dim_fslots, nfslots.max(0) as usize),
-            on_dim_rslots: opt_slice(on_dim_rslots, non_rslots.max(0) as usize),
-            all_rslots: opt_slice(all_rslots, nall_rslots.max(0) as usize),
-            fact_need: opt_slice_mut(fact_need_out, nc),
-        })
+            opt_slice(nan_refused, nc),
+            opt_slice(direct_slots, ndirect.max(0) as usize),
+            opt_slice(non_dict_dim_fslots, nfslots.max(0) as usize),
+            opt_slice(on_dim_rslots, non_rslots.max(0) as usize),
+            opt_slice(all_rslots, nall_rslots.max(0) as usize),
+            opt_slice_mut(fact_need_out, nc),
+        )
     }
 }
 #[derive(Debug)]

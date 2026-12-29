@@ -136,8 +136,7 @@ pub unsafe fn sift_rs_gpu_slot_claim(
     shm: *mut CSiftGpuShm,
     gen_out: &mut u32,
     idx_out: &mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut waited = 0;
         while waited < SLOT_WAIT_MS {
@@ -145,14 +144,14 @@ pub unsafe fn sift_rs_gpu_slot_claim(
                 let slot = &raw mut (*shm).slot[i];
                 if try_claim(slot, gen_out) {
                     *idx_out = i as i32;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             }
-            crate::try_status!(sift_r3_gpu_wait_slice(WAIT_SLICE_MS, false, err));
+            (sift_r3_gpu_wait_slice(WAIT_SLICE_MS, false))?;
             waited += WAIT_SLICE_MS;
         }
         *idx_out = -1;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_gpu_slot_wait(
@@ -160,8 +159,7 @@ pub unsafe fn sift_rs_gpu_slot_wait(
     s: *mut CSiftGpuSlot,
     gen_id: u32,
     state_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         loop {
             let word = slot_read(s);
@@ -171,14 +169,14 @@ pub unsafe fn sift_rs_gpu_slot_wait(
             {
                 fence(Ordering::Acquire);
                 *state_out = st;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let wstate = (*shm).worker_state.load(Ordering::Relaxed);
             if wstate != SIFT_GPU_W_READY || !sift_gpu_worker_fresh(shm) {
                 *state_out = SIFT_GPU_S_FREE;
-                return SiftStatus::Ok;
+                return Ok(());
             }
-            crate::try_status!(sift_r3_gpu_wait_slice(WAIT_SLICE_MS, false, err));
+            (sift_r3_gpu_wait_slice(WAIT_SLICE_MS, false))?;
         }
     }
 }
@@ -187,8 +185,7 @@ pub unsafe fn sift_rs_gpu_slot_handoff(
     gen_id: u32,
     target_state: u32,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_gpu_slot_set(s, gen_id, target_state);
         sift_r3_gpu_set_latch((*s).owner_procno);
@@ -197,13 +194,13 @@ pub unsafe fn sift_rs_gpu_slot_handoff(
                 (*s).cancelled.store(gen_id, Ordering::Relaxed);
                 sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_RUNNING);
                 *ok_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if slot_read(s) == slot_word(gen_id, SIFT_GPU_S_RUNNING) {
                 *ok_out = true;
-                return SiftStatus::Ok;
+                return Ok(());
             }
-            crate::try_status!(sift_r3_gpu_wait_slice(WAIT_SLICE_MS, true, err));
+            (sift_r3_gpu_wait_slice(WAIT_SLICE_MS, true))?;
         }
     }
 }
@@ -231,8 +228,7 @@ unsafe fn stream_part_feed(
     mut len: u64,
     sink: GpuResSink,
     arg: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rb = u64::from(sp.rec_bytes);
         if sp.carry > 0 {
@@ -242,15 +238,17 @@ unsafe fn stream_part_feed(
             src = src.add(take);
             len -= take as u64;
             if sp.carry == sp.rec_bytes {
-                crate::try_status!(sift_r3_gpu_call_sink(
-                    sink,
-                    sp.kind,
-                    sp.spill.as_ptr().cast(),
-                    1,
-                    sp.rec_idx,
-                    arg.cast(),
-                    err,
-                ));
+                crate::guard::call_host(|__eb| {
+                    sift_r3_gpu_call_sink(
+                        sink,
+                        sp.kind,
+                        sp.spill.as_ptr().cast(),
+                        1,
+                        sp.rec_idx,
+                        arg.cast(),
+                        __eb,
+                    )
+                })?;
                 sp.rec_idx += 1;
                 sp.carry = 0;
             }
@@ -258,15 +256,17 @@ unsafe fn stream_part_feed(
         if len >= rb {
             let nrec = (len / rb) as u32;
             let nbytes = u64::from(nrec) * rb;
-            crate::try_status!(sift_r3_gpu_call_sink(
-                sink,
-                sp.kind,
-                src.cast(),
-                nrec,
-                sp.rec_idx,
-                arg.cast(),
-                err
-            ));
+            crate::guard::call_host(|__eb| {
+                sift_r3_gpu_call_sink(
+                    sink,
+                    sp.kind,
+                    src.cast(),
+                    nrec,
+                    sp.rec_idx,
+                    arg.cast(),
+                    __eb,
+                )
+            })?;
             sp.rec_idx += u64::from(nrec);
             src = src.add(nbytes as usize);
             len -= nbytes;
@@ -275,34 +275,19 @@ unsafe fn stream_part_feed(
             ptr::copy_nonoverlapping(src, sp.spill.as_mut_ptr(), len as usize);
             sp.carry = len as u32;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsGpuSlotStreamArgs<'a0, 'a1> {
-    pub shm: *mut CSiftGpuShm,
-    pub s: *mut CSiftGpuSlot,
-    pub gen_id: u32,
-    pub stage: *const u8,
-    pub res: *mut CSiftVkResult,
-    pub sink: Option<GpuResSink>,
-    pub arg: *mut c_void,
-    pub ok_out: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_gpu_slot_stream(
-    SiftRsGpuSlotStreamArgs {
-        shm,
-        s,
-        gen_id,
-        stage,
-        res,
-        sink,
-        arg,
-        ok_out,
-        err,
-    }: SiftRsGpuSlotStreamArgs<'_, '_>,
-) -> SiftStatus {
+    shm: *mut CSiftGpuShm,
+    s: *mut CSiftGpuSlot,
+    gen_id: u32,
+    stage: *const u8,
+    res: *mut CSiftVkResult,
+    sink: Option<GpuResSink>,
+    arg: *mut c_void,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (acc_bytes, cand_bytes, retry_words, mode, naggs, rec_words) = {
             let slot = &*s;
@@ -369,14 +354,13 @@ pub unsafe fn sift_rs_gpu_slot_stream(
                 }
                 let chunk = (n - pos).min(part_rem);
                 if let Some(sink_fn) = sink {
-                    crate::try_status!(stream_part_feed(
+                    (stream_part_feed(
                         &mut parts[pi],
                         stage.add(pos as usize),
                         chunk,
                         sink_fn,
                         arg,
-                        err,
-                    ));
+                    ))?;
                 }
                 pos += chunk;
                 part_rem -= chunk;
@@ -385,20 +369,20 @@ pub unsafe fn sift_rs_gpu_slot_stream(
             if off < bytes {
                 if !sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING) {
                     *ok_out = false;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 sift_r3_gpu_set_latch((*shm).worker_procno);
                 let mut wstate = 0u32;
-                crate::try_status!(sift_rs_gpu_slot_wait(shm, s, gen_id, &mut wstate, err));
+                (sift_rs_gpu_slot_wait(shm, s, gen_id, &mut wstate))?;
                 let slot_status = (*s).status;
                 if wstate == SIFT_GPU_S_FREE || !result_has_data(slot_status) {
                     *ok_out = false;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             }
         }
         *ok_out = true;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_gpu_result_feed(
@@ -406,8 +390,7 @@ pub unsafe fn sift_rs_gpu_result_feed(
     res: *const CSiftVkResult,
     sink: GpuResSink,
     arg: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (job, res) = (&*job, &*res);
         let acc_cnt = if !res.acc.is_null() && res.acc_words > 0 {
@@ -427,42 +410,23 @@ pub unsafe fn sift_rs_gpu_result_feed(
         ];
         for (kind, ptr_part, cnt) in parts {
             if !ptr_part.is_null() && cnt > 0 {
-                crate::try_status!(sift_r3_gpu_call_sink(
-                    sink,
-                    kind,
-                    ptr_part.cast(),
-                    cnt,
-                    0,
-                    arg.cast(),
-                    err
-                ));
+                crate::guard::call_host(|__eb| {
+                    sift_r3_gpu_call_sink(sink, kind, ptr_part.cast(), cnt, 0, arg.cast(), __eb)
+                })?;
             }
         }
     }
-    SiftStatus::Ok
-}
-#[derive(Debug)]
-pub struct SiftRsGpuSlotResultArgs<'a0, 'a1> {
-    pub shm: *mut CSiftGpuShm,
-    pub s: *mut CSiftGpuSlot,
-    pub gen_id: u32,
-    pub stage: *const u8,
-    pub cx: *mut HostMemCtx,
-    pub res: *mut CSiftVkResult,
-    pub ok_out: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
+    Ok(())
 }
 pub unsafe fn sift_rs_gpu_slot_result(
-    SiftRsGpuSlotResultArgs {
-        shm,
-        s,
-        gen_id,
-        stage,
-        cx,
-        res,
-        ok_out,
-        err,
-    }: SiftRsGpuSlotResultArgs<'_, '_>,
+    shm: *mut CSiftGpuShm,
+    s: *mut CSiftGpuSlot,
+    gen_id: u32,
+    stage: *const u8,
+    cx: *mut HostMemCtx,
+    res: *mut CSiftVkResult,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (acc, cand, retry_words) = ((*s).acc_bytes, (*s).cand_bytes, (*s).res.retry_words);
@@ -500,7 +464,10 @@ pub unsafe fn sift_rs_gpu_slot_result(
                 }
                 sift_r3_gpu_set_latch((*shm).worker_procno);
                 let mut wstate = 0u32;
-                crate::try_status!(sift_rs_gpu_slot_wait(shm, s, gen_id, &mut wstate, err));
+                crate::try_status!(crate::common::status(
+                    sift_rs_gpu_slot_wait(shm, s, gen_id, &mut wstate),
+                    err
+                ));
                 if wstate == SIFT_GPU_S_FREE || !result_has_data((*s).status) {
                     *ok_out = false;
                     return SiftStatus::Ok;

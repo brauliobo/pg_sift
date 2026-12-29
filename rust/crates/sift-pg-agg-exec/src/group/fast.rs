@@ -300,7 +300,7 @@ fn append_dict32_code(
     let (mut buf, mut cap) = (b.buf, b.cap);
     unsafe { write_len_bytes(b, &mut buf, &mut cap, at, src, slen) }
 }
-struct UpsertStrviewPassArgs {
+unsafe fn upsert_strview_pass(
     ht: *mut CSiftSaltedHT,
     sel: *const u16,
     valid: *const u64,
@@ -309,18 +309,6 @@ struct UpsertStrviewPassArgs {
     slots: *mut *mut CSiftAggSlot64,
     n_usize: usize,
     null_hash: Option<u64>,
-}
-unsafe fn upsert_strview_pass(
-    UpsertStrviewPassArgs {
-        ht,
-        sel,
-        valid,
-        views,
-        hash,
-        slots,
-        n_usize,
-        null_hash,
-    }: UpsertStrviewPassArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         for k in 0..n_usize {
@@ -628,7 +616,7 @@ pub unsafe fn sift_rs_wide_dict_upsert(
 ) -> SiftStatus {
     unsafe {
         crate::common::status(
-            wide_dict_upsert(WideDictUpsertArgs {
+            wide_dict_upsert(
                 wb,
                 cx,
                 ht,
@@ -640,38 +628,23 @@ pub unsafe fn sift_rs_wide_dict_upsert(
                 hash,
                 slots,
                 handled_out,
-            }),
+            ),
             err,
         )
     }
 }
-pub(crate) struct WideDictUpsertArgs {
-    pub(crate) wb: *mut CSiftWideBatch,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) ht: *mut CSiftSaltedHT,
-    pub(crate) kidx: *const c_int,
-    pub(crate) nk: c_int,
-    pub(crate) keyvec: *const *mut CSiftVec,
-    pub(crate) sel: *const u16,
-    pub(crate) n: u16,
-    pub(crate) hash: *mut u64,
-    pub(crate) slots: *mut *mut CSiftAggSlot64,
-    pub(crate) handled_out: *mut bool,
-}
 pub(crate) unsafe fn wide_dict_upsert(
-    WideDictUpsertArgs {
-        wb,
-        cx,
-        ht,
-        kidx,
-        nk,
-        keyvec,
-        sel,
-        n,
-        hash,
-        slots,
-        handled_out,
-    }: WideDictUpsertArgs,
+    wb: *mut CSiftWideBatch,
+    cx: *mut HostMemCtx,
+    ht: *mut CSiftSaltedHT,
+    kidx: *const c_int,
+    nk: c_int,
+    keyvec: *const *mut CSiftVec,
+    sel: *const u16,
+    n: u16,
+    hash: *mut u64,
+    slots: *mut *mut CSiftAggSlot64,
+    handled_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         *handled_out = false;
@@ -681,7 +654,7 @@ pub(crate) unsafe fn wide_dict_upsert(
         let nk_usize = nk as usize;
         let mut has_dict = false;
         for i in 0..nk_usize {
-            let t = { (*(*keyvec.add(*kidx.add(i) as usize))).r#type };
+            let t = (*(*keyvec.add(*kidx.add(i) as usize))).r#type;
             if t == SVEC_DICT32 {
                 has_dict = true;
             } else if t == SVEC_STRVIEW {
@@ -840,27 +813,9 @@ pub(crate) unsafe fn str_batch_upsert(
         sift_aggk_hash_str_batch(hash, views.cast(), valid, sel, n);
         let nh = null_key_hash();
         let n_usize = usize::from(n);
-        upsert_strview_pass(UpsertStrviewPassArgs {
-            ht,
-            sel,
-            valid,
-            views,
-            hash,
-            slots,
-            n_usize,
-            null_hash: Some(nh),
-        })?;
+        upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, Some(nh))?;
         if (*ht).gen_id != gen0 {
-            return upsert_strview_pass(UpsertStrviewPassArgs {
-                ht,
-                sel,
-                valid,
-                views,
-                hash,
-                slots,
-                n_usize,
-                null_hash: None,
-            });
+            return upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, None);
         }
         Ok(())
     }

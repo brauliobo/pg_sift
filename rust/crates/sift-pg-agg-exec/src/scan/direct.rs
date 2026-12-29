@@ -11,7 +11,7 @@ use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::state::agg_state_tail;
 use crate::abi::win_topn::CSiftAggScanSrc;
 use crate::abi::win_topn::CSiftStoreOps;
-use crate::gpu::query_api::{SiftAggGpuAggArgs, sift_agg_gpu_agg};
+use crate::gpu::query_api::sift_agg_gpu_agg;
 use crate::group::abi::CSiftAggGroup;
 use crate::group::summary::sift_agg_group_set_budget;
 use crate::host::{
@@ -496,17 +496,17 @@ pub fn prepare_group(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 let plan_rows = crate::leaf::rows_th::sift_r3_th_plan_rows(a.p0.cast());
                 let s0 = &*st.sources;
                 st.group = c_try(|| {
-                    sift_agg_gpu_agg(SiftAggGpuAggArgs {
-                        spec: a.p1.cast(),
-                        heap: s0.heap,
-                        index: s0.index,
-                        snap: a.p2.cast(),
-                        est_groups: plan_rows,
-                        having: has_qual,
-                        gcx: st.gcx,
-                        desc: desc.cast(),
-                        gpu: &raw mut st.gpu,
-                    })
+                    sift_agg_gpu_agg(
+                        a.p1.cast(),
+                        s0.heap,
+                        s0.index,
+                        a.p2.cast(),
+                        plan_rows,
+                        has_qual,
+                        st.gcx,
+                        desc.cast(),
+                        &raw mut st.gpu,
+                    )
                 })?
                 .cast();
             }
@@ -531,16 +531,16 @@ pub fn sweep_distinct(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         let st = agg_state_tail(a.p0);
         let desc = slot_desc(u64_p(css_info(a.p0.cast())[1]));
         a.b0 = c_try(|| {
-            crate::sweep::exec::sift_agg_dist_sweep(crate::sweep::exec::SiftAggDistSweepArgs {
-                g_io: &raw mut st.group,
-                gcx: st.gcx,
-                spec: st.spec,
-                src: st.sources,
-                nsources: st.nsources,
-                snap: a.p1.cast(),
-                stats: &raw mut st.stats,
-                desc: desc.cast(),
-            })
+            crate::sweep::exec::sift_agg_dist_sweep(
+                &raw mut st.group,
+                st.gcx,
+                st.spec,
+                st.sources,
+                st.nsources,
+                a.p1.cast(),
+                &raw mut st.stats,
+                desc.cast(),
+            )
         })?;
         Ok(())
     }

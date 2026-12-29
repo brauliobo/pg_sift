@@ -25,9 +25,8 @@ use crate::win::partsort::{
     CSiftWinPsSpec, CSiftWinSpillOut, SIFT_CELL_STATE_VALUE, sift_win_ps_elem_size,
 };
 use crate::win::spill::{
-    SiftRsWinSpillCodecNewArgs, sift_rs_win_spill_codec_cmp, sift_rs_win_spill_codec_drop,
-    sift_rs_win_spill_codec_new, sift_rs_win_spill_key_kind, sift_rs_win_spill_value_op,
-    sift_rs_win_spill_value_type,
+    sift_rs_win_spill_codec_cmp, sift_rs_win_spill_codec_drop, sift_rs_win_spill_codec_new,
+    sift_rs_win_spill_key_kind, sift_rs_win_spill_value_op, sift_rs_win_spill_value_type,
 };
 use crate::win::stream_abi::CWinI128;
 use core::ffi::{c_char, c_int, c_void};
@@ -237,18 +236,18 @@ pub unsafe fn sift_win_spill_begin(
                         *(*sp).kgt.add(k) = tc[3] as u32;
                     }
                 }
-                (*sp).codec = sift_rs_win_spill_codec_new(SiftRsWinSpillCodecNewArgs {
-                    ncols: (*spec).ncols,
-                    types: types.as_ptr(),
-                    esz: (*sp).esz.as_ptr(),
-                    typbyval: (*sp).typbyval.as_ptr(),
-                    n_ord: (*spec).n_ord,
-                    ord_slots: opt_slice(oslots.as_ptr(), (*spec).n_ord.max(0) as usize),
-                    ord_desc: odesc.as_ptr(),
-                    ord_nulls_first: onf.as_ptr(),
-                    can_raw_keys: true,
-                    raw_keys_out: &raw mut (*sp).raw_keys,
-                });
+                (*sp).codec = sift_rs_win_spill_codec_new(
+                    (*spec).ncols,
+                    types.as_ptr(),
+                    (*sp).esz.as_ptr(),
+                    (*sp).typbyval.as_ptr(),
+                    (*spec).n_ord,
+                    opt_slice(oslots.as_ptr(), (*spec).n_ord.max(0) as usize),
+                    odesc.as_ptr(),
+                    onf.as_ptr(),
+                    true,
+                    &raw mut (*sp).raw_keys,
+                );
                 let cp = (*sp).codec;
                 (*sp).codec_own =
                     c_try(|| sift_rs_own(cx.cast(), cp.cast(), sift_rs_win_spill_codec_drop))?;

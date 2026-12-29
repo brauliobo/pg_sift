@@ -32,22 +32,20 @@ unsafe fn rows_of(
         let (mut input_p, mut keyvec_p, mut argvec_p) =
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         crate::leaf::spill_stream::sift_r3_rw_alloc_rows(
-            crate::leaf::spill_stream::SiftR3RwAllocRowsArgs {
-                g: g.cast(),
-                size: core::mem::size_of::<AggRows>(),
-                nslots,
-                nkeys,
-                nvec,
-                slot_sz: core::mem::size_of::<RowSlot>(),
-                input_sz: core::mem::size_of::<RowInput>(),
-                _vec_bytes: VEC_BYTES,
-                out_rs: &mut rs_void,
-                out_cx: &mut cx,
-                out_slot: &mut slot_p,
-                out_input: &mut input_p,
-                out_keyvec: &mut keyvec_p,
-                out_argvec: &mut argvec_p,
-            },
+            g.cast(),
+            core::mem::size_of::<AggRows>(),
+            nslots,
+            nkeys,
+            nvec,
+            core::mem::size_of::<RowSlot>(),
+            core::mem::size_of::<RowInput>(),
+            VEC_BYTES,
+            &mut rs_void,
+            &mut cx,
+            &mut slot_p,
+            &mut input_p,
+            &mut keyvec_p,
+            &mut argvec_p,
         )?;
         let rs = rs_void.cast::<AggRows>();
         (*g).rows = rs.cast();
@@ -88,7 +86,12 @@ unsafe fn rows_of(
     }
 }
 unsafe fn put_bytes(b: *mut SiftHugeBytes, bytes: &[u8], err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_r3_sp_hbytes_put(b.cast(), bytes.as_ptr().cast(), bytes.len(), err) }
+    unsafe {
+        crate::common::status(
+            sift_r3_sp_hbytes_put(b.cast(), bytes.as_ptr().cast(), bytes.len()),
+            err,
+        )
+    }
 }
 unsafe fn put_slot(
     b: *mut SiftHugeBytes,
@@ -124,24 +127,31 @@ unsafe fn put_slot(
         if type_is_string(vv.vtype) {
             let (p, len) = string_of(&*v, r);
             crate::try_status!(put_bytes(b, &len.to_ne_bytes(), &mut *err));
-            return sift_r3_sp_hbytes_put(b.cast(), p.cast(), len as usize, &mut *err);
+            return crate::common::status(
+                sift_r3_sp_hbytes_put(b.cast(), p.cast(), len as usize),
+                &mut *err,
+            );
         }
         if vv.vtype == (SVEC_DATUM as i32) {
             let d = *vv.data.cast::<usize>().add(r as usize);
             if vv.typbyval {
                 let len = core::mem::size_of::<usize>() as u32;
                 crate::try_status!(put_bytes(b, &len.to_ne_bytes(), &mut *err));
-                return sift_r3_sp_hbytes_put(
-                    b.cast(),
-                    (&raw const d).cast(),
-                    len as usize,
+                return crate::common::status(
+                    sift_r3_sp_hbytes_put(b.cast(), (&raw const d).cast(), len as usize),
                     &mut *err,
                 );
             }
-            return sift_r3_rw_put_datum_byref(b.cast(), d, vv.typlen, &mut *err);
+            return crate::common::status(
+                sift_r3_rw_put_datum_byref(b.cast(), d, vv.typlen),
+                &mut *err,
+            );
         }
         let csz = vec_cell_size(vv.vtype);
-        sift_r3_sp_hbytes_put(b.cast(), vv.data.byte_add(r as usize * csz), csz, &mut *err)
+        crate::common::status(
+            sift_r3_sp_hbytes_put(b.cast(), vv.data.byte_add(r as usize * csz), csz),
+            &mut *err,
+        )
     }
 }
 #[inline]
@@ -214,8 +224,8 @@ unsafe fn row_write(
         SiftStatus::Ok
     }
 }
-struct PutRowArgs<'a0> {
-    g: &'a0 mut CSiftAggGroup,
+unsafe fn put_row(
+    g: &mut CSiftAggGroup,
     rs: *mut AggRows,
     set: *mut CAggSet,
     keyvec: *const *const c_void,
@@ -223,18 +233,6 @@ struct PutRowArgs<'a0> {
     hash: u64,
     r: u16,
     err: *mut SiftErrBuf,
-}
-unsafe fn put_row(
-    PutRowArgs {
-        g,
-        rs,
-        set,
-        keyvec,
-        argvec,
-        hash,
-        r,
-        err,
-    }: PutRowArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         let set_base = g.set;
@@ -359,7 +357,10 @@ pub unsafe fn sift_rs_group_rows_split(
                 if !prep.is_null() {
                     let arg = (*g).row_prepare_arg;
                     (*g).row_prepare = ptr::null_mut();
-                    crate::try_status!(sift_r3_rw_row_prepare(prep.cast(), arg.cast(), err));
+                    crate::try_status!(crate::common::status(
+                        sift_r3_rw_row_prepare(prep.cast(), arg.cast()),
+                        err
+                    ));
                 }
                 let row_idx = *sel.add(k);
                 let h = if !gkeys.is_null() || hash.is_null() {
@@ -367,16 +368,16 @@ pub unsafe fn sift_rs_group_rows_split(
                 } else {
                     *hash.add(k)
                 };
-                crate::try_status!(put_row(PutRowArgs {
-                    g: &mut *(g),
+                crate::try_status!(put_row(
+                    &mut *(g),
                     rs,
-                    set: set.cast(),
+                    set.cast(),
                     keyvec,
                     argvec,
-                    hash: h,
-                    r: row_idx,
+                    h,
+                    row_idx,
                     err
-                }));
+                ));
             } else {
                 *sel.add(kept as usize) = *sel.add(k);
                 *slots.add(kept as usize) = *slots.add(k);

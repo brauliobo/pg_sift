@@ -495,28 +495,15 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_end(w_raw: *mut SiftAggSweep) {
         });
     }
 }
-#[derive(Debug)]
-pub struct SiftAggDistSweepArgs {
-    pub g_io: *mut *mut CSiftAggGroup,
-    pub gcx: *mut HostMemCtx,
-    pub spec: *const CSiftAggSpec,
-    pub src: *const CSiftAggScanSrc,
-    pub nsources: i32,
-    pub snap: *mut HostSnap,
-    pub stats: *mut CSiftAggScanStats,
-    pub desc: *mut sift_abi::PgTupleDesc,
-}
 pub unsafe fn sift_agg_dist_sweep(
-    SiftAggDistSweepArgs {
-        g_io,
-        gcx,
-        spec,
-        src,
-        nsources,
-        snap,
-        stats,
-        desc,
-    }: SiftAggDistSweepArgs,
+    g_io: *mut *mut CSiftAggGroup,
+    gcx: *mut HostMemCtx,
+    spec: *const CSiftAggSpec,
+    src: *const CSiftAggScanSrc,
+    nsources: i32,
+    snap: *mut HostSnap,
+    stats: *mut CSiftAggScanStats,
+    desc: *mut sift_abi::PgTupleDesc,
 ) -> bool {
     unsafe {
         pwt_pg_entry(|| {
