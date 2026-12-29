@@ -424,15 +424,44 @@ test_soa_v8_float_fact_compat(void)
 	SIFT_CHECK(ncells == n);
 	SIFT_CHECK(memcmp(decoded.data, raw.data, (size_t) n * csize) == 0);
 
-	/* 4. Projected decode requesting ONLY fact (meas_mask=0, need_bins=false) must resolve aliased elem streams */
+	/* 4. Projected decode with lazy fact projection:
+	 *    (a) need_fact=true with meas_mask=0, need_bins=false skips fact measures & bins
+	 *        while decoding fact_count and fact_enum;
+	 *    (b) need_fact=true with meas_mask=1, need_bins=true resolves aliased/mixed elem streams. */
 	{
 		SiftPreaggReadSpec spec;
+		SiftPreaggMeasure def_fm;
+		SiftPreaggBins zero_fb;
 		void	   *proj_cells = NULL;
 		uint32		pnc = 0;
+
+		memset(&def_fm, 0, sizeof(def_fm));
+		def_fm.flags = SIFT_PM_IS_FLOAT;
+		memset(&zero_fb, 0, sizeof(zero_fb));
 
 		memset(&spec, 0, sizeof(spec));
 		spec.dim_mask = 1u;
 		spec.need_fact = true;
+		SIFT_CHECK(sift_preagg_soa_gran_unpack_projected(&cd, new_wire.data, new_wire.len, &spec,
+														 &proj_cells, NULL, &pnc, NULL));
+		SIFT_CHECK(pnc == n && proj_cells != NULL);
+		for (uint32 i = 0; i < n; i++)
+		{
+			const SiftPreaggGroupHdr *exp = sift_pag_group(&cd, raw.data, i);
+			const SiftPreaggGroupHdr *got = sift_pag_group(&cd, proj_cells, i);
+
+			SIFT_CHECK(*sift_pag_fact_count(&cd, got) == *sift_pag_fact_count(&cd, exp));
+			SIFT_CHECK(memcmp(sift_pag_fact_meas(&cd, got, 0), &def_fm, sizeof(SiftPreaggMeasure)) == 0);
+			SIFT_CHECK(memcmp(sift_pag_fact_bins(&cd, got), &zero_fb, sizeof(SiftPreaggBins)) == 0);
+			SIFT_CHECK(memcmp(sift_pag_fact_enum(&cd, got), sift_pag_fact_enum(&cd, exp), sizeof(SiftPreaggElemEnum)) == 0);
+			SIFT_CHECK(memcmp(sift_pag_fact_enum_nn(&cd, got), sift_pag_fact_enum_nn(&cd, exp), SIFT_PAG_ENUM_SLOTS * sizeof(uint32)) == 0);
+		}
+		pfree(proj_cells);
+
+		proj_cells = NULL;
+		pnc = 0;
+		spec.meas_mask = 1u;
+		spec.need_bins = true;
 		SIFT_CHECK(sift_preagg_soa_gran_unpack_projected(&cd, new_wire.data, new_wire.len, &spec,
 														 &proj_cells, NULL, &pnc, NULL));
 		SIFT_CHECK(pnc == n && proj_cells != NULL);
