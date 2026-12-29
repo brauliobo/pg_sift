@@ -298,7 +298,7 @@ CALL pg_temp.run_check('4_single_arm_no_hybrid', true, 9);
 UPDATE facts
 SET doc = jsonb_build_object(
     'items', jsonb_build_array(
-        jsonb_build_object('k1', 'c1', 'k2', 's2', 'tag', 'pos', 'val', 9.0),
+        jsonb_build_object('k1', 'c1', 'k2', 's2', 'tag', 'pos', 'val', 4.5),
         jsonb_build_object('k1', 'c1', 'k2', 's1', 'tag', 'pos', 'val', 9.0)
     )
 )
@@ -322,7 +322,7 @@ CALL pg_temp.load_clean_and_index();
 UPDATE facts
 SET doc = jsonb_build_object(
     'items', jsonb_build_array(
-        jsonb_build_object('k1', 'c1', 'k2', 's2', 'tag', 'pos', 'val', 9.0),
+        jsonb_build_object('k1', 'c1', 'k2', 's2', 'tag', 'pos', 'val', 4.5),
         jsonb_build_object('k1', 'c1', 'k2', 's1', 'tag', 'pos', 'val', 9.0)
     )
 )
