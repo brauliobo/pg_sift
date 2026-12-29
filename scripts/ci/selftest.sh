@@ -586,7 +586,7 @@ if [[ $MODE == --selftest ]]; then
 		! kill -0 "$pm" 2>/dev/null || { echo "FAIL: the postmaster in the directory of a dead run is not stopped"; bad=1; kill -TERM "$pm"; }
 		[[ -d $t/sift-ci-$$ && -d $t/sift-ci-1$dead ]] || { echo "FAIL: the directory of a live run or a kept one is reaped"; bad=1; }
 		# the scratch cap of the quick tier is the tmpfs budget of ci.sh in scripts/run/budgets.tsv: a shard that passes it fails
-		cap=$(bash -c 'REPO=$1; set -- --plan quick; MODE=$1; usage() { :; }; . "$REPO/scripts/ci/config.sh"; echo "$MAX_MB"' _ "$REPO")
+		cap=$(bash -c 'REPO=$1; unset CI_MAX_MB CI_BUDGET_MB; set -- --plan quick; MODE=$1; usage() { :; }; . "$REPO/scripts/ci/config.sh"; echo "$MAX_MB"' _ "$REPO")
 		want=$("$REPO/scripts/run/budget.sh" limits script:ci.sh | cut -d' ' -f2)
 		[[ -n $want && $cap == "$want" ]] || { echo "FAIL: the scratch cap of the quick tier (CI_MAX_MB '$cap' in scripts/ci/config.sh) is not the tmpfs budget of script:ci.sh in scripts/run/budgets.tsv ('$want')"; bad=1; }
 		# the scratch table (scripts/ci/scratch.tsv): a row is a job of a plan and a number of MB, and scratch_table keeps the row of a job no summary has, replaces a measured one (plus 5%, to ten) and drops one

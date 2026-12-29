@@ -15,12 +15,11 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::pg::NUMERICOID;
 use sift_vec::{SEL_SLACK, VEC_LEN, VEC_WORDS};
-const FSUM_BITS: i32 = 26;
 const SMALL_N: usize = 128;
 const SMALL_LINEAR: usize = 8;
-use sift_pg_base::abi::consts::{FSUM_FLAG_SHIFT, FSUM_HI_SHIFT};
-const FSUM_NAN: u64 = 1;
-const FSUM_POS_ZERO: u64 = 8;
+use sift_pg_base::abi::consts::{
+    FSUM_BITS, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT, FSUM_NAN, FSUM_POS_ZERO,
+};
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 unsafe extern "C" {
     fn ldexp(x: f64, exp: c_int) -> f64;
@@ -55,7 +54,7 @@ fn fsum_top(a: &CAggAcc) -> i32 {
 }
 #[inline]
 pub fn fsum_has_nan(a: &CAggAcc) -> bool {
-    (((a.n as u64) >> FSUM_FLAG_SHIFT) & FSUM_NAN) != 0
+    (((a.n as u64) >> FSUM_FLAG_SHIFT) & u64::from(FSUM_NAN)) != 0
 }
 #[inline]
 fn fsum_set_top(a: &mut CAggAcc, top: i32) {
@@ -183,7 +182,7 @@ pub fn i128_add(acc: &mut CSiftI128, add: CSiftI128) {
 #[inline]
 pub unsafe fn gid_fsum_deposit(acc: &mut CAggAcc, sum: f64, bin: i32, pzero: u8, cnt: i64) {
     if pzero != 0 {
-        acc.n |= (FSUM_POS_ZERO << FSUM_FLAG_SHIFT) as i64;
+        acc.n |= (u64::from(FSUM_POS_ZERO) << FSUM_FLAG_SHIFT) as i64;
     }
     if bin >= 0 && sum != 0.0 {
         if bin > fsum_top(acc) {

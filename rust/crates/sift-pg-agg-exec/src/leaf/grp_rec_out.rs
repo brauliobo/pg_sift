@@ -31,6 +31,10 @@ use core::ptr;
 use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, NUMERICOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::{
+    FSUM_BITS, FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT, FSUM_NAN, FSUM_NINF, FSUM_PINF,
+    FSUM_POS_ZERO,
+};
 pub unsafe fn group_key_datums_rs(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
@@ -106,14 +110,6 @@ pub(super) fn int_datum(typid: u32, x: i64) -> Result<u64, SiftError> {
         _ => x as u64,
     })
 }
-const FSUM_BITS: i32 = 26;
-const FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
-const FSUM_TOP_SHIFT: u32 = 48;
-const FSUM_FLAG_SHIFT: u32 = 56;
-const FSUM_NAN: u32 = 1;
-const FSUM_PINF: u32 = 2;
-const FSUM_NINF: u32 = 4;
-const FSUM_POS_ZERO: u32 = 8;
 const SIFT_AGG_FSUM_MAX_ROWS: i64 = 137_438_953_472;
 
 #[inline(always)]
@@ -123,7 +119,7 @@ fn try_fsum_finite(acc: &CAggAcc) -> Option<f64> {
     if (flags & (FSUM_NAN | FSUM_PINF | FSUM_NINF)) != 0 {
         return None;
     }
-    let top = (((u >> FSUM_TOP_SHIFT) & 0xff) as i32) - 1;
+    let top = (((u >> FSUM_HI_SHIFT) & 0xff) as i32) - 1;
     if top < 0 {
         return Some(if (flags & FSUM_POS_ZERO) != 0 { 0.0 } else { -0.0 });
     }

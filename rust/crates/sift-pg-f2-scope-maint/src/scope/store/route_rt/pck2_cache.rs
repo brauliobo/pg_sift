@@ -24,13 +24,16 @@ const PCK2_KEY_INDEX_MAX_SCAN_MEMBERS: u64 = 2_000_000;
 const PCK2_KEY_PROBE_TRACK_SLOTS: usize = 16;
 
 trait HashSlot: Copy + Eq {
-    const EMPTY: Self;
+    fn empty() -> Self;
     fn from_member(m: i64) -> Option<Self>;
     fn hash(self) -> usize;
 }
 
 impl HashSlot for u32 {
-    const EMPTY: Self = u32::MAX;
+    #[inline(always)]
+    fn empty() -> Self {
+        u32::MAX
+    }
     #[inline(always)]
     fn from_member(m: i64) -> Option<Self> {
         ((m as u64) <= u64::from(u32::MAX)).then_some(m as u32)
@@ -44,7 +47,10 @@ impl HashSlot for u32 {
 }
 
 impl HashSlot for u64 {
-    const EMPTY: Self = u64::MAX;
+    #[inline(always)]
+    fn empty() -> Self {
+        u64::MAX
+    }
     #[inline(always)]
     fn from_member(m: i64) -> Option<Self> {
         Some(m as u64)
@@ -58,16 +64,16 @@ impl HashSlot for u64 {
 }
 
 fn build_hash_table<T: HashSlot>(members: &[i64], cap: usize) -> (Box<[T]>, bool) {
-    let mut table = vec![T::EMPTY; cap].into_boxed_slice();
+    let mut table = vec![T::empty(); cap].into_boxed_slice();
     let (mask, mut has_sentinel) = (cap - 1, false);
     for &m in members {
         let Some(v) = T::from_member(m) else { continue };
-        if v == T::EMPTY {
+        if v == T::empty() {
             has_sentinel = true;
             continue;
         }
         let mut slot = v.hash() & mask;
-        while table[slot] != T::EMPTY && table[slot] != v {
+        while table[slot] != T::empty() && table[slot] != v {
             slot = (slot + 1) & mask;
         }
         table[slot] = v;
@@ -91,14 +97,14 @@ fn probe_hash_chunk<T: HashSlot>(table: &[T], hs: bool, members: &[i64], keep: &
             *dst = false;
             continue;
         };
-        *dst = if v == T::EMPTY {
+        *dst = if v == T::empty() {
             hs
         } else {
             let mut slot = v.hash() & mask;
             loop {
                 let cur = table[slot];
                 if cur == v { break true; }
-                if cur == T::EMPTY { break false; }
+                if cur == T::empty() { break false; }
                 slot = (slot + 1) & mask;
             }
         };

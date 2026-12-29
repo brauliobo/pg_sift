@@ -1,4 +1,4 @@
-use crate::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT};
+use crate::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT, FSUM_NINF, FSUM_PINF};
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_plan::{
     STREAM_OUTER_AGGS, STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL, STREAM_OUTER_KEY_SPINE,
@@ -26,8 +26,6 @@ use sift_f2_agg::unnest::two_stream_exec::{
 };
 use sift_pg_base::abi::sift_types::CAggAcc;
 const SPINE_SUM_NAN: u32 = 1;
-const FSUM_PINF: u32 = 2;
-const FSUM_NINF: u32 = 4;
 const SPINE_SUM_POS_ZERO: u32 = 8;
 const FSUM_F8_SAFE_TOP: i32 = 79;
 const SPINE_SUM_BITS: i32 = 26;

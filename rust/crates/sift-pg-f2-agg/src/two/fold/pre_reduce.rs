@@ -18,6 +18,7 @@ use crate::two::shared::cache::two_preagg_month_matches;
 use core::ptr;
 use sift_f2_agg::two_preagg::fold_engine::TwoFoldHost;
 use sift_pg_agg_plan::plan::star::probe::sift_star_probe_i64;
+use sift_pg_base::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_MASK};
 
 const MIN_PRE_REDUCE_CELLS: usize = 32;
 const VEC_LEN: u32 = sift_vec::VEC_LEN as u32;
@@ -41,14 +42,14 @@ fn hash_words(words: &[u64]) -> u64 {
     mix64(h)
 }
 
-struct LookupCache {
+struct PreReduceLookupCache {
     has_last: u32,
     last_valid: [bool; TWO_STAR_MAX_DIMS],
     last_key: [i64; TWO_STAR_MAX_DIMS],
     last_head: [u32; TWO_STAR_MAX_DIMS],
 }
 
-impl LookupCache {
+impl PreReduceLookupCache {
     fn new() -> Self {
         Self {
             has_last: 0,
@@ -142,8 +143,6 @@ struct PreReducePlan {
     n_active_aggs: usize,
 }
 
-const FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
-const FSUM_FLAG_MASK: u64 = 15u64 << 56;
 const FSUM_NAN_BIT: u64 = 1u64 << 56;
 
 #[allow(clippy::too_many_arguments)]
@@ -568,7 +567,7 @@ pub(super) fn try_pre_reduce_fold_cells(
         let has_expand = host.ctx.sp.lookup_expand != 0;
         let est = (sel.len() / 4).clamp(32, 2048);
         let mut tbl = LocalAggTable::new(plan.key_words, naggs, est);
-        let mut lcache = LookupCache::new();
+        let mut lcache = PreReduceLookupCache::new();
         let mut key_buf = [0u64; MAX_KEY_WORDS];
         let mut acc_buf = [CAggAcc::default(); TWO_MAX_AGGS];
         let mut first = [0u32; TWO_STAR_MAX_DIMS];
