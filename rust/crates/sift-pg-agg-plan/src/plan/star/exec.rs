@@ -2,7 +2,7 @@ use crate::c::{sift_host_check_interrupts, sift_host_interrupt_pending, sift_hos
 use crate::hooks::sift_distinct_f64_bits;
 use crate::plan::abi::star::{
     CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR, maxalign,
-    star_dense_bits, star_dense_row, star_dense_shape, star_mix64, star_pay_null, star_period,
+    star_dense_bits, star_dense_shape, star_mix64, star_pay_null, star_period,
     star_preserves_dim, star_row_null_key, star_rows_equal,
 };
 use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr};
@@ -16,11 +16,28 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_cost::star::dim_cost::{
-    StarDenseEstCalcArgs, star_dense_est_calc, star_hash_table_bytes, star_min_hash_bytes_calc,
-    star_table_est_calc,
+    STAR_DENSE_KEY_MAX, StarDenseEstCalcArgs, star_dense_est_calc, star_hash_table_bytes,
+    star_min_hash_bytes_calc, star_table_est_calc,
 };
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::zero::FromZeros;
+const STAR_INDEX_ROW_BYTES: u64 = 24;
+#[inline]
+fn initial_hash_cap(sh: &CSiftStarShape, arena: u64, with_ht: bool) -> u32 {
+    if sh.est_rows <= 64 {
+        return 64;
+    }
+    let mut cap = sh.est_rows.next_power_of_two().min(1 << 24);
+    let limit = (sh.budget / 2).min(MAX_ALLOC_SIZE);
+    while cap > 64 {
+        let ht = if with_ht { cap.saturating_mul(2) } else { 0 };
+        if table_bytes(sh, cap, 1, arena, ht) <= limit {
+            break;
+        }
+        cap >>= 1;
+    }
+    cap.max(64)
+}
 #[inline]
 const fn ncols_of(sh: &CSiftStarShape) -> usize {
     (sh.nkeys + sh.npay) as usize
@@ -212,7 +229,7 @@ fn hash_add(d: &mut CSiftStarDim, row: &CSiftStarRow) -> bool {
         let cap = if d.nrows < d.cap {
             d.cap
         } else if d.cap == 0 {
-            64
+            initial_hash_cap(&sh, d.arena_cap, false)
         } else {
             d.cap * 2
         };
@@ -429,13 +446,27 @@ fn range_index(d: &mut CSiftStarDim) {
         }
     }
 }
-fn key_index_room(d: &mut CSiftStarDim) {
+fn key_index_room_n(d: &mut CSiftStarDim, need_rows: u32, rehash_n: u32) {
     unsafe {
-        let mut cap = (u64::from(d.ht_cap) * 2).max(16);
-        if !d.head.is_null() && u64::from(d.ht_cap) >= 2 * u64::from(d.nrows) {
+        let min_cap = 2 * u64::from(need_rows);
+        if !d.head.is_null() && u64::from(d.ht_cap) >= min_cap {
             return;
         }
-        while cap < 2 * u64::from(d.nrows) {
+        let mut cap = if d.head.is_null() {
+            let hint = u64::from(d.cap.max(need_rows)).saturating_mul(2);
+            let mut c = hint.next_power_of_two().max(16);
+            let limit = d.shape.budget.min(MAX_ALLOC_SIZE);
+            while c > 16
+                && c / 2 >= min_cap
+                && table_bytes(&d.shape, d.cap, d.nrows, d.arena_cap, c as u32) > limit
+            {
+                c >>= 1;
+            }
+            c
+        } else {
+            (u64::from(d.ht_cap) * 2).max(16)
+        };
+        while cap < min_cap {
             cap *= 2;
         }
         host_free_ptr(d.head);
@@ -445,19 +476,35 @@ fn key_index_room(d: &mut CSiftStarDim) {
         d.bytes = table_bytes(&d.shape, d.cap, d.nrows, d.arena_cap, d.ht_cap);
         d.peak_bytes = d.peak_bytes.max(d.bytes);
         let mask = d.ht_cap - 1;
-        for i in 0..(d.nrows.saturating_sub(1)) {
-            let mut slot = (sift_star_row_hash(d, i) as u32) & mask;
-            while *d.head.add(slot as usize) != 0 {
-                slot = (slot + 1) & mask;
+        if d.shape.nkeys == 1 && d.shape.kcls[0] == SSC_INT {
+            let (head, col0, null0) = (d.head, d.col[0], d.null[0]);
+            for i in 0..(rehash_n as usize) {
+                let kh = if *null0.add(i) != 0 {
+                    SIFT_STAR_NULL_KEY_HASH
+                } else {
+                    star_mix64(*col0.add(i))
+                };
+                let mut slot = (star_mix64(kh) as u32) & mask;
+                while *head.add(slot as usize) != 0 {
+                    slot = (slot + 1) & mask;
+                }
+                *head.add(slot as usize) = (i as u32) + 1;
             }
-            *d.head.add(slot as usize) = i + 1;
+        } else {
+            for i in 0..rehash_n {
+                let mut slot = (sift_star_row_hash(d, i) as u32) & mask;
+                while *d.head.add(slot as usize) != 0 {
+                    slot = (slot + 1) & mask;
+                }
+                *d.head.add(slot as usize) = i + 1;
+            }
         }
     }
 }
 fn keep_new_key(d: &mut CSiftStarDim, arena_used: u64) {
     unsafe {
         let i = d.nrows - 1;
-        key_index_room(d);
+        key_index_room_n(d, d.nrows, i);
         let mask = d.ht_cap - 1;
         let mut slot = (sift_star_row_hash(d, i) as u32) & mask;
         loop {
@@ -477,17 +524,121 @@ fn keep_new_key(d: &mut CSiftStarDim, arena_used: u64) {
         *d.head.add(slot as usize) = i + 1;
     }
 }
+unsafe fn hash_add_key_int1(d: &mut CSiftStarDim, k: i64) -> bool {
+    unsafe {
+        let ku = k as u64;
+        let h = star_mix64(star_mix64(ku));
+        if d.head.is_null() && d.nrows > 0 {
+            key_index_room_n(d, d.nrows, d.nrows);
+        }
+        if !d.head.is_null() {
+            let (head, col0, null0) = (d.head, d.col[0], d.null[0]);
+            let mask = d.ht_cap - 1;
+            let mut slot = (h as u32) & mask;
+            loop {
+                let cur = *head.add(slot as usize);
+                if cur == 0 {
+                    break;
+                }
+                let idx = (cur - 1) as usize;
+                if *null0.add(idx) == 0 && *col0.add(idx) == ku {
+                    return true;
+                }
+                slot = (slot + 1) & mask;
+            }
+            if d.nrows < d.cap && u64::from(d.ht_cap) >= 2 * u64::from(d.nrows + 1) {
+                let next_bytes = d.bytes + STAR_INDEX_ROW_BYTES;
+                debug_assert_eq!(
+                    next_bytes,
+                    table_bytes(&d.shape, d.cap, d.nrows + 1, d.arena_cap, d.ht_cap)
+                );
+                if next_bytes > MAX_ALLOC_SIZE || (d.nrows > 0 && next_bytes > d.shape.budget) {
+                    return false;
+                }
+                let row_i = d.nrows;
+                *col0.add(row_i as usize) = ku;
+                *null0.add(row_i as usize) = 0;
+                *head.add(slot as usize) = row_i + 1;
+                d.hull_min = d.hull_min.min(k);
+                d.hull_max = d.hull_max.max(k);
+                d.nrows = row_i + 1;
+                d.bytes = next_bytes;
+                d.peak_bytes = d.peak_bytes.max(next_bytes);
+                return true;
+            }
+        }
+        let sh = d.shape;
+        let cap = if d.nrows < d.cap {
+            d.cap
+        } else if d.cap == 0 {
+            initial_hash_cap(&sh, d.arena_cap, true)
+        } else {
+            d.cap * 2
+        };
+        let cur_ht = if !d.head.is_null() { d.ht_cap } else { 0 };
+        let bytes = table_bytes(&sh, cap, d.nrows + 1, d.arena_cap, cur_ht);
+        if bytes > MAX_ALLOC_SIZE || (d.nrows > 0 && bytes > sh.budget) {
+            return false;
+        }
+        if d.nrows == d.cap {
+            grow_to(d, cap);
+        }
+        let row_i = d.nrows;
+        *d.col[0].add(row_i as usize) = ku;
+        *d.null[0].add(row_i as usize) = 0;
+        d.hull_min = d.hull_min.min(k);
+        d.hull_max = d.hull_max.max(k);
+        d.nrows = row_i + 1;
+        key_index_room_n(d, d.nrows, row_i);
+        let mask = d.ht_cap - 1;
+        let mut slot = (h as u32) & mask;
+        while *d.head.add(slot as usize) != 0 {
+            slot = (slot + 1) & mask;
+        }
+        *d.head.add(slot as usize) = row_i + 1;
+        d.bytes = table_bytes(&sh, d.cap, d.nrows, d.arena_cap, d.ht_cap);
+        d.peak_bytes = d.peak_bytes.max(d.bytes);
+        true
+    }
+}
 pub unsafe extern "C" fn sift_star_dim_add_key(
     d_ptr: *mut CSiftStarDim,
     row_ptr: *const CSiftStarRow,
 ) -> bool {
     unsafe {
         let (d, row) = (&mut *d_ptr, &*row_ptr);
-        let arena_used = d.arena_used;
-        let already_dense = d.dense && !row.key_null[0] && star_dense_row(d, row.key_i[0]) != 0;
-        if already_dense {
-            return true;
+        if d.dense {
+            if !row.key_null[0] {
+                let k = row.key_i[0];
+                let s = (k as u64).wrapping_sub(d.dbase as u64);
+                if s < u64::from(d.dcap) {
+                    let w_ptr = d.dhas.add((s >> 6) as usize);
+                    let bit = 1u64 << (s & 63);
+                    let w = *w_ptr;
+                    if (w & bit) != 0 {
+                        return true;
+                    }
+                    if d.nrows > 0
+                        && d.shape.npay == 0
+                        && (-STAR_DENSE_KEY_MAX..=STAR_DENSE_KEY_MAX).contains(&k)
+                    {
+                        *w_ptr = w | bit;
+                        d.hull_min = d.hull_min.min(k);
+                        d.hull_max = d.hull_max.max(k);
+                        d.nrows += 1;
+                        return true;
+                    }
+                }
+            }
+        } else if d.shape.nkeys == 1
+            && d.shape.kcls[0] == SSC_INT
+            && d.shape.npay == 0
+            && !star_period(d.shape.mode)
+            && !row.key_null[0]
+        {
+            return hash_add_key_int1(d, row.key_i[0]);
         }
+        let arena_used = d.arena_used;
         let mut keys = *row;
         for c in 0..(d.shape.npay as usize) {
             keys.pay_null[c] = true;

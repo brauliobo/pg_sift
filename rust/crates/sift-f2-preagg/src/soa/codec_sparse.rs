@@ -18,6 +18,24 @@ fn bp_read_sparse(src: &[u8], bw: u8, base: u64, sel: &[u32], out: &mut [u64]) {
         }};
     }
     match bw {
+        1 => {
+            for (o, &i) in out.iter_mut().zip(sel) {
+                let idx = i as usize;
+                *o = u64::from((src[idx >> 3] >> (idx & 7)) & 1).wrapping_add(base);
+            }
+        }
+        2 => {
+            for (o, &i) in out.iter_mut().zip(sel) {
+                let idx = i as usize;
+                *o = u64::from((src[idx >> 2] >> ((idx & 3) * 2)) & 3).wrapping_add(base);
+            }
+        }
+        4 => {
+            for (o, &i) in out.iter_mut().zip(sel) {
+                let idx = i as usize;
+                *o = u64::from((src[idx >> 1] >> ((idx & 1) * 4)) & 0xf).wrapping_add(base);
+            }
+        }
         8 => out
             .iter_mut()
             .zip(sel)
@@ -181,31 +199,64 @@ fn decode_u64_sparse_inner(
             if si >= sel.len() {
                 return Some(());
             }
-            let mut next_sel = sel[si] as usize;
-            macro_rules! delta_emit {
-                ($i:expr, $raw:expr) => {
-                    val = val.wrapping_add(($raw).wrapping_add(dmin_u));
-                    if next_sel == $i {
-                        out[si] = val;
-                        si += 1;
-                        if si < sel.len() {
-                            next_sel = sel[si] as usize;
-                        }
-                    }
-                };
-            }
+            let (sel_rem, out_rem) = (&sel[si..], &mut out[si..]);
+            let mut k = 0usize;
             macro_rules! delta_chunks {
                 ($n:literal, $conv:expr) => {{
                     let (chunks, _) = src.as_chunks::<$n>();
-                    for (k, &c) in chunks[..last].iter().enumerate() {
-                        delta_emit!(k + 1, $conv(c));
+                    for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
+                        let target = s_u as usize;
+                        for &c in &chunks[k..target] {
+                            val = val.wrapping_add($conv(c));
+                        }
+                        k = target;
+                        *o = val.wrapping_add(dmin_u.wrapping_mul(target as u64));
                     }
                 }};
             }
+            macro_rules! delta_subbyte {
+                ($shift:literal, $submask:literal, $mul:literal, $valmask:literal) => {
+                    for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
+                        let target = s_u as usize;
+                        while k < target {
+                            val = val.wrapping_add(u64::from(
+                                (src[k >> $shift] >> ((k & $submask) * $mul)) & $valmask,
+                            ));
+                            k += 1;
+                        }
+                        *o = val.wrapping_add(dmin_u.wrapping_mul(target as u64));
+                    }
+                };
+            }
             match bw {
+                1 => {
+                    for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
+                        let target = s_u as usize;
+                        while k < target && (k & 7) != 0 {
+                            val = val.wrapping_add(u64::from((src[k >> 3] >> (k & 7)) & 1));
+                            k += 1;
+                        }
+                        while k + 8 <= target {
+                            val = val.wrapping_add(u64::from(src[k >> 3].count_ones()));
+                            k += 8;
+                        }
+                        while k < target {
+                            val = val.wrapping_add(u64::from((src[k >> 3] >> (k & 7)) & 1));
+                            k += 1;
+                        }
+                        *o = val.wrapping_add(dmin_u.wrapping_mul(target as u64));
+                    }
+                }
+                2 => delta_subbyte!(2, 3, 2, 3),
+                4 => delta_subbyte!(1, 1, 4, 0xf),
                 8 => {
-                    for (k, &b) in src[..last].iter().enumerate() {
-                        delta_emit!(k + 1, u64::from(b));
+                    for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
+                        let target = s_u as usize;
+                        for &b in &src[k..target] {
+                            val = val.wrapping_add(u64::from(b));
+                        }
+                        k = target;
+                        *o = val.wrapping_add(dmin_u.wrapping_mul(target as u64));
                     }
                 }
                 16 => delta_chunks!(2, |c| u64::from(u16::from_le_bytes(c))),
@@ -221,34 +272,53 @@ fn decode_u64_sparse_inner(
                         0
                     };
                     if bw <= 56 {
-                        for k in 0..safe {
-                            delta_emit!(k + 1, (load_le_u64(src, bit >> 3) >> (bit & 7)) & mask);
-                            bit += width;
-                        }
-                        for k in safe..last {
-                            delta_emit!(
-                                k + 1,
-                                (load_le_u64_partial(&src[bit >> 3..]) >> (bit & 7)) & mask
-                            );
-                            bit += width;
+                        for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
+                            let target = s_u as usize;
+                            let lim = target.min(safe);
+                            while k < lim {
+                                let shift = bit & 7;
+                                let mut w = load_le_u64(src, bit >> 3) >> shift;
+                                let mut avail = 64 - shift;
+                                while avail >= width && k < lim {
+                                    val = val.wrapping_add(w & mask);
+                                    w >>= width;
+                                    avail -= width;
+                                    bit += width;
+                                    k += 1;
+                                }
+                            }
+                            while k < target {
+                                val = val.wrapping_add(
+                                    (load_le_u64_partial(&src[bit >> 3..]) >> (bit & 7)) & mask,
+                                );
+                                bit += width;
+                                k += 1;
+                            }
+                            *o = val.wrapping_add(dmin_u.wrapping_mul(target as u64));
                         }
                     } else {
-                        for k in 0..safe {
-                            let b = bit >> 3;
-                            let raw = (u128::from_le_bytes(src[b..b + 16].try_into().unwrap())
-                                >> (bit & 7)) as u64;
-                            delta_emit!(k + 1, raw & mask);
-                            bit += width;
-                        }
-                        for k in safe..last {
-                            let b = bit >> 3;
-                            let mut tail = [0u8; 16];
-                            tail[..src.len() - b].copy_from_slice(&src[b..]);
-                            delta_emit!(
-                                k + 1,
-                                ((u128::from_le_bytes(tail) >> (bit & 7)) as u64) & mask
-                            );
-                            bit += width;
+                        for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
+                            let target = s_u as usize;
+                            let lim = target.min(safe);
+                            while k < lim {
+                                let b = bit >> 3;
+                                let raw = (u128::from_le_bytes(src[b..b + 16].try_into().unwrap())
+                                    >> (bit & 7)) as u64;
+                                val = val.wrapping_add(raw & mask);
+                                bit += width;
+                                k += 1;
+                            }
+                            while k < target {
+                                let b = bit >> 3;
+                                let mut tail = [0u8; 16];
+                                tail[..src.len() - b].copy_from_slice(&src[b..]);
+                                val = val.wrapping_add(
+                                    ((u128::from_le_bytes(tail) >> (bit & 7)) as u64) & mask,
+                                );
+                                bit += width;
+                                k += 1;
+                            }
+                            *o = val.wrapping_add(dmin_u.wrapping_mul(target as u64));
                         }
                     }
                 }

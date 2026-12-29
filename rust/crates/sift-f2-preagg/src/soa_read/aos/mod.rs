@@ -211,23 +211,39 @@ fn decode_block_aos(
     let (nent, payload) = parse_block_entries(blk, entries_buf, id_to_idx)?;
     let entries = &entries_buf[..nent];
     let res = (|| -> Result<usize, SiftError> {
-        ensure_len(&mut scratch.flags, n);
-        compact_aos::decode_u64_stream_or_zero(
+        let flags_or = match resolve_stream_fast(
             entries,
             id_to_idx,
             payload,
             SIFT_SOA_STR_FLAGS,
-            n,
             verified,
             stats,
-            &mut scratch.flags[..n],
-            true,
-            "invalid soa flags stream",
-        )?;
-        let mut flags_or = 0u64;
-        for &fv in &scratch.flags[..n] {
-            flags_or |= fv;
-        }
+        )? {
+            None => 0u64,
+            Some(e) if e.codec == SIFT_SOA_CODEC_OMIT => {
+                if e.len != 0 {
+                    return Err(corrupt("invalid soa flags stream"));
+                }
+                0u64
+            }
+            Some(e) => {
+                ensure_len(&mut scratch.flags, n);
+                if !decode_u64(
+                    e.codec,
+                    &payload[e.off..e.off + e.len],
+                    n,
+                    false,
+                    &mut scratch.flags[..n],
+                ) {
+                    return Err(corrupt("invalid soa flags stream"));
+                }
+                let mut acc = 0u64;
+                for &fv in &scratch.flags[..n] {
+                    acc |= fv;
+                }
+                acc
+            }
+        };
 
         let (nsel, decoded_dim_mask, sparse_dim_mask, zero_dim_mask) = if let Some(s) = spec
             && s.bound_mask != 0
@@ -313,22 +329,42 @@ fn decode_block_aos(
                     ndefaults += 1;
                 }
             }
-            let flags_sl = &scratch.flags[..n];
             let defs = &defaults[..ndefaults];
             if let Some(sel_sl) = sel {
                 if rows_sparse {
-                    for (cell, (&rv, &idx_u)) in aos_blk
-                        .chunks_exact_mut(csize)
-                        .zip(scratch.rows[..nsel].iter().zip(sel_sl))
-                    {
-                        put_u64_le(cell, 0, rv);
-                        put_u64_le(cell, 8, flags_sl[idx_u as usize] & 0x00ff_ffff);
+                    if flags_or == 0 {
+                        for (cell, &rv) in aos_blk
+                            .chunks_exact_mut(csize)
+                            .zip(&scratch.rows[..nsel])
+                        {
+                            put_u64_le(cell, 0, rv);
+                            for &(off, flags) in defs {
+                                put_u32_le(cell, off, flags);
+                            }
+                        }
+                    } else {
+                        let flags_sl = &scratch.flags[..n];
+                        for (cell, (&rv, &idx_u)) in aos_blk
+                            .chunks_exact_mut(csize)
+                            .zip(scratch.rows[..nsel].iter().zip(sel_sl))
+                        {
+                            put_u64_le(cell, 0, rv);
+                            put_u64_le(cell, 8, flags_sl[idx_u as usize] & 0x00ff_ffff);
+                            for &(off, flags) in defs {
+                                put_u32_le(cell, off, flags);
+                            }
+                        }
+                    }
+                } else if flags_or == 0 {
+                    let rows_sl = &scratch.rows[..n];
+                    for (cell, &idx_u) in aos_blk.chunks_exact_mut(csize).zip(sel_sl) {
+                        put_u64_le(cell, 0, rows_sl[idx_u as usize]);
                         for &(off, flags) in defs {
                             put_u32_le(cell, off, flags);
                         }
                     }
                 } else {
-                    let rows_sl = &scratch.rows[..n];
+                    let (rows_sl, flags_sl) = (&scratch.rows[..n], &scratch.flags[..n]);
                     for (cell, &idx_u) in aos_blk.chunks_exact_mut(csize).zip(sel_sl) {
                         let i = idx_u as usize;
                         put_u64_le(cell, 0, rows_sl[i]);
@@ -338,8 +374,18 @@ fn decode_block_aos(
                         }
                     }
                 }
-            } else {
+            } else if flags_or == 0 {
                 let rows_sl = &scratch.rows[..n];
+                for (cell, &rv) in aos_blk.chunks_exact_mut(csize).zip(rows_sl) {
+                    put_u64_le(cell, 0, rv);
+                    if !defs.is_empty() {
+                        for &(off, flags) in defs {
+                            put_u32_le(cell, off, flags);
+                        }
+                    }
+                }
+            } else {
+                let (rows_sl, flags_sl) = (&scratch.rows[..n], &scratch.flags[..n]);
                 for (cell, (&rv, &fv)) in aos_blk
                     .chunks_exact_mut(csize)
                     .zip(rows_sl.iter().zip(flags_sl))

@@ -40,27 +40,50 @@ pub(crate) fn bitmap_count_and_select_ranks(
     let src = sp.take(n.div_ceil(8))?;
     out_si.clear();
     out_p.clear();
-    if n == 0 {
-        return Some(0);
-    }
-    let (full, rem_bits) = (n >> 6, n & 63);
-    let (mut np, mut si) = (0u32, 0usize);
+    if n == 0 { return Some(0); }
+    out_si.reserve(sel.len());
+    out_p.reserve(sel.len());
+    let (full, rem_bits, mut np, mut si, sel_len) = (n >> 6, n & 63, 0u32, 0usize, sel.len());
     for w_idx in 0..full + usize::from(rem_bits > 0) {
-        let w = if w_idx < full {
-            load_le_u64(src, w_idx * 8)
-        } else {
+        let w = if w_idx < full { load_le_u64(src, w_idx * 8) } else {
             load_le_u64_partial(&src[full * 8..]) & ((1u64 << rem_bits) - 1)
         };
         let word_end = ((w_idx + 1) << 6).min(n);
-        while si < sel.len() && (sel[si] as usize) < word_end {
-            let local = (sel[si] as usize) & 63;
-            if ((w >> local) & 1) != 0 {
+        if w == 0 {
+            while si < sel_len && (sel[si] as usize) < word_end { si += 1; }
+            continue;
+        }
+        if si >= sel_len || (sel[si] as usize) >= word_end {
+            np += if w == u64::MAX { 64 } else { w.count_ones() };
+            continue;
+        }
+        if w == u64::MAX {
+            while si < sel_len && (sel[si] as usize) < word_end {
                 out_si.push(si as u32);
-                out_p.push(np + (w & ((1u64 << local) - 1)).count_ones());
+                out_p.push(np + ((sel[si] as u32) & 63));
+                si += 1;
             }
+            np += 64;
+            continue;
+        }
+        let (mut prev, mut rank, mut rem) = (0usize, np, w);
+        while si < sel_len && (sel[si] as usize) < word_end {
+            let local = (sel[si] as usize) & 63;
+            let delta = local - prev;
+            if delta == 1 {
+                rank += (rem & 1) as u32;
+                rem >>= 1;
+            } else if delta > 1 {
+                let mask = (1u64 << delta) - 1;
+                let chunk = rem & mask;
+                rank += if chunk == 0 { 0 } else if chunk == mask { delta as u32 } else { chunk.count_ones() };
+                rem >>= delta;
+            }
+            prev = local;
+            if (rem & 1) != 0 { out_si.push(si as u32); out_p.push(rank); }
             si += 1;
         }
-        np += w.count_ones();
+        np = rank + if rem == 0 { 0 } else { rem.count_ones() };
     }
     Some(np as usize)
 }
@@ -73,58 +96,33 @@ pub(crate) fn peek_sub_vec_const(sp: &mut Span<'_>, is_signed: bool) -> Option<O
         sp.take(1)?;
         return Some(Some(0));
     }
-    if codec != SIFT_SOA_CODEC_CONST {
-        return Some(None);
-    }
+    if codec != SIFT_SOA_CODEC_CONST { return Some(None); }
     sp.take(1)?;
     let len = sp.read_varint32()? as usize;
     let mut sub = Span::new(sp.take(len)?);
     let v = sub.read_varint()?;
-    sub.is_empty()
-        .then_some(Some(if is_signed { unzigzag(v) as u64 } else { v }))
+    sub.is_empty().then_some(Some(if is_signed { unzigzag(v) as u64 } else { v }))
 }
 
-pub(crate) fn get_sub_vec_sparse(
-    sp: &mut Span<'_>,
-    n: usize,
-    is_signed: bool,
-    sel: &[u32],
-    out: &mut [u64],
-) -> bool {
+pub(crate) fn get_sub_vec_sparse(sp: &mut Span<'_>, n: usize, is_signed: bool, sel: &[u32], out: &mut [u64]) -> bool {
     let Some(codec) = sp.read_u8() else { return false };
     if codec == SIFT_SOA_CODEC_OMIT {
-        return if out.len() < sel.len() {
-            false
-        } else {
-            out[..sel.len()].fill(0);
-            true
-        };
+        if out.len() < sel.len() { return false; }
+        out[..sel.len()].fill(0);
+        return true;
     }
-    let Some(data) = sp.read_varint32().and_then(|len| sp.take(len as usize)) else {
-        return false;
-    };
+    let Some(data) = sp.read_varint32().and_then(|len| sp.take(len as usize)) else { return false };
     decode_u64_sparse(codec, data, n, is_signed, sel, out)
 }
 
 const F8_INV_POW2: [f64; 11] = [
-    1.0,
-    0.5,
-    0.25,
-    0.125,
-    0.0625,
-    0.03125,
-    0.015625,
-    0.0078125,
-    0.00390625,
-    0.001953125,
+    1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0078125, 0.00390625, 0.001953125,
     0.0009765625,
 ];
 
 #[inline(always)]
 fn ensure_len<T: Clone + Default>(v: &mut Vec<T>, n: usize) {
-    if v.len() < n {
-        v.resize(n, T::default());
-    }
+    if v.len() < n { v.resize(n, T::default()); }
 }
 
 /// Reusable scratch buffers for zero-allocation columnar float decoding across SoA blocks.

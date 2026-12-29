@@ -52,16 +52,20 @@ fn filter_indices(
     mut keep: impl FnMut(usize) -> bool,
 ) -> usize {
     if !*sel_active {
-        sel.clear();
+        sel.resize(n, 0);
+        let dst = &mut sel[..n];
+        let mut w = 0usize;
         for i in 0..n {
             if keep(i) {
-                sel.push(i as u32);
+                dst[w] = i as u32;
+                w += 1;
             }
         }
-        if sel.len() < n {
+        sel.truncate(w);
+        if w < n {
             *sel_active = true;
         }
-        sel.len()
+        w
     } else {
         let mut w = 0usize;
         for r in 0..sel.len() {
@@ -74,6 +78,71 @@ fn filter_indices(
         sel.truncate(w);
         w
     }
+}
+
+#[inline(always)]
+fn filter_vals_dense_branchless(
+    vals: &[u64],
+    sel_active: &mut bool,
+    sel: &mut Vec<u32>,
+    mut pred: impl FnMut(u64) -> bool,
+) -> usize {
+    let n = vals.len();
+    sel.resize(n, 0);
+    let dst = &mut sel[..n];
+    let mut w = 0usize;
+    for (i, &v) in vals.iter().enumerate() {
+        let ok = pred(v);
+        dst[w] = i as u32;
+        w += usize::from(ok);
+    }
+    sel.truncate(w);
+    if w < n {
+        *sel_active = true;
+    }
+    w
+}
+
+#[inline(always)]
+fn filter_vals_dense_branching(
+    vals: &[u64],
+    sel_active: &mut bool,
+    sel: &mut Vec<u32>,
+    mut pred: impl FnMut(u64) -> bool,
+) -> usize {
+    let n = vals.len();
+    sel.resize(n, 0);
+    let dst = &mut sel[..n];
+    let mut w = 0usize;
+    for (i, &v) in vals.iter().enumerate() {
+        if pred(v) {
+            dst[w] = i as u32;
+            w += 1;
+        }
+    }
+    sel.truncate(w);
+    if w < n {
+        *sel_active = true;
+    }
+    w
+}
+
+#[inline(always)]
+fn filter_vals_active(
+    vals: &[u64],
+    sel: &mut Vec<u32>,
+    mut pred: impl FnMut(u64) -> bool,
+) -> usize {
+    let mut w = 0usize;
+    for r in 0..sel.len() {
+        let idx = sel[r];
+        if pred(vals[idx as usize]) {
+            sel[w] = idx;
+            w += 1;
+        }
+    }
+    sel.truncate(w);
+    w
 }
 
 /// Compiles/reuses per-dimension [`SpanMatcher`]s once per granule and orders
@@ -138,7 +207,6 @@ pub(crate) fn prepare_prefilter(
     scratch.bound_order_len = count;
 }
 
-#[inline(always)]
 fn filter_sparse_indices(
     sel: &mut Vec<u32>,
     save_d: Option<usize>,
@@ -147,18 +215,46 @@ fn filter_sparse_indices(
     sparse_dim_mask: u16,
     mut keep: impl FnMut(usize, usize) -> bool,
 ) -> usize {
+    let len = sel.len();
     let mut w = 0usize;
-    for r in 0..sel.len() {
-        let idx = sel[r];
-        if keep(r, idx as usize) {
-            sel[w] = idx;
-            if let Some(sd) = save_d {
+    if sparse_dim_mask == 0 {
+        if let Some(sd) = save_d {
+            let bd = &mut bound_dims[sd][..len];
+            for r in 0..len {
+                let idx = sel[r];
+                if keep(r, idx as usize) {
+                    sel[w] = idx;
+                    bd[w] = vals[r];
+                    w += 1;
+                }
+            }
+        } else {
+            for r in 0..len {
+                let idx = sel[r];
+                if keep(r, idx as usize) {
+                    sel[w] = idx;
+                    w += 1;
+                }
+            }
+        }
+    } else if let Some(sd) = save_d {
+        for r in 0..len {
+            let idx = sel[r];
+            if keep(r, idx as usize) {
+                sel[w] = idx;
                 bound_dims[sd][w] = vals[r];
-            }
-            if sparse_dim_mask != 0 {
                 compact_sparse_dims(bound_dims, sparse_dim_mask, w, r);
+                w += 1;
             }
-            w += 1;
+        }
+    } else {
+        for r in 0..len {
+            let idx = sel[r];
+            if keep(r, idx as usize) {
+                sel[w] = idx;
+                compact_sparse_dims(bound_dims, sparse_dim_mask, w, r);
+                w += 1;
+            }
         }
     }
     sel.truncate(w);
@@ -231,31 +327,112 @@ fn filter_vals<const HAS_NULLS: bool>(
     sel_active: &mut bool,
     sel: &mut Vec<u32>,
 ) -> usize {
+    if !HAS_NULLS {
+        return match matcher {
+            SpanMatcher::All => {
+                if *sel_active {
+                    sel.len()
+                } else {
+                    n
+                }
+            }
+            SpanMatcher::Empty => 0,
+            SpanMatcher::Range { lo_u, span, .. } => {
+                let (lo_u, span) = (*lo_u, *span);
+                if !*sel_active {
+                    filter_vals_dense_branchless(vals, sel_active, sel, |v| {
+                        v.wrapping_sub(lo_u) <= span
+                    })
+                } else {
+                    filter_vals_active(vals, sel, |v| v.wrapping_sub(lo_u) <= span)
+                }
+            }
+            SpanMatcher::TwoSpans { lo0, w0, lo1, w1, .. } => {
+                let (lo0, w0, lo1, w1) = (*lo0, *w0, *lo1, *w1);
+                if !*sel_active {
+                    filter_vals_dense_branchless(vals, sel_active, sel, |v| {
+                        v.wrapping_sub(lo0) <= w0 || v.wrapping_sub(lo1) <= w1
+                    })
+                } else {
+                    filter_vals_active(vals, sel, |v| {
+                        v.wrapping_sub(lo0) <= w0 || v.wrapping_sub(lo1) <= w1
+                    })
+                }
+            }
+            SpanMatcher::PointHash {
+                slots,
+                shift,
+                mask,
+                sentinel,
+                ..
+            } => {
+                let (shift, mask, sentinel) = (*shift, *mask, *sentinel);
+                if !*sel_active {
+                    filter_vals_dense_branching(vals, sel_active, sel, |v| {
+                        point_hash_contains(slots, shift, mask, sentinel, v)
+                    })
+                } else {
+                    filter_vals_active(vals, sel, |v| {
+                        point_hash_contains(slots, shift, mask, sentinel, v)
+                    })
+                }
+            }
+            SpanMatcher::SortedSpans {
+                spans_ord,
+                spans_uw,
+                uns,
+            } => {
+                if spans_uw.len() <= 4 {
+                    let pred = |v: u64| {
+                        for &(lo_u, w) in spans_uw {
+                            if v.wrapping_sub(lo_u) <= w {
+                                return true;
+                            }
+                        }
+                        false
+                    };
+                    if !*sel_active {
+                        filter_vals_dense_branching(vals, sel_active, sel, pred)
+                    } else {
+                        filter_vals_active(vals, sel, pred)
+                    }
+                } else {
+                    let uns = *uns;
+                    let pred = |v: u64| {
+                        let k_ord = ord_key(v as i64, uns);
+                        let idx = spans_ord.partition_point(|&(_, hi)| hi < k_ord);
+                        idx < spans_ord.len() && spans_ord[idx].0 <= k_ord
+                    };
+                    if !*sel_active {
+                        filter_vals_dense_branching(vals, sel_active, sel, pred)
+                    } else {
+                        filter_vals_active(vals, sel, pred)
+                    }
+                }
+            }
+        };
+    }
     dispatch_span_matcher!(
         matcher,
-        if HAS_NULLS && !keep_null {
+        if !keep_null {
             filter_indices(n, sel_active, sel, |i| (flags[i] & null_bit) == 0)
         } else if *sel_active {
             sel.len()
         } else {
             n
         },
-        if HAS_NULLS && keep_null {
+        if keep_null {
             filter_indices(n, sel_active, sel, |i| (flags[i] & null_bit) != 0)
         } else {
             0
         },
-        |pred| if HAS_NULLS {
-            filter_indices(n, sel_active, sel, |i| {
-                if (flags[i] & null_bit) != 0 {
-                    keep_null
-                } else {
-                    pred(vals[i])
-                }
-            })
-        } else {
-            filter_indices(n, sel_active, sel, |i| pred(vals[i]))
-        }
+        |pred| filter_indices(n, sel_active, sel, |i| {
+            if (flags[i] & null_bit) != 0 {
+                keep_null
+            } else {
+                pred(vals[i])
+            }
+        })
     )
 }
 
@@ -341,6 +518,221 @@ fn filter_null_bit(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn prefilter_block_dims_inner(
+    cd: &PreaggCubeDesc,
+    spec: &PreaggReadSpec,
+    entries: &[DecodedStreamEntry],
+    id_to_idx: &[u8; 256],
+    payload: &[u8],
+    verified: &mut [bool],
+    stats: &mut SoaDecodeStats,
+    n: usize,
+    flags_or: u64,
+    scratch: &mut DecodeScratch,
+    order: &[u8],
+    sel: &mut Vec<u32>,
+) -> Result<PrefilterOutcome, SiftError> {
+    let mut sel_active = false;
+    let mut nsel = n;
+    let mut decoded_dim_mask = 0u16;
+    let mut sparse_dim_mask = 0u16;
+    let mut zero_dim_mask = 0u16;
+
+    for &d_u8 in order {
+        let d = usize::from(d_u8);
+        let b = &spec.dim_bound[d];
+        let null_bit = 1u64 << d;
+        let has_nulls = (flags_or & null_bit) != 0;
+
+        if b.require_null {
+            nsel = if has_nulls {
+                filter_null_bit(
+                    n,
+                    &scratch.flags[..n],
+                    null_bit,
+                    true,
+                    &mut sel_active,
+                    sel,
+                    &mut scratch.bound_dims,
+                    sparse_dim_mask,
+                )
+            } else {
+                0
+            };
+        } else if !b.has_lo && !b.has_hi && b.spans.is_empty() {
+            if b.require_nonnull && has_nulls {
+                nsel = filter_null_bit(
+                    n,
+                    &scratch.flags[..n],
+                    null_bit,
+                    false,
+                    &mut sel_active,
+                    sel,
+                    &mut scratch.bound_dims,
+                    sparse_dim_mask,
+                );
+            }
+        } else if matches!(scratch.dim_matchers[d].matcher(), SpanMatcher::Empty) {
+            nsel = if has_nulls && !b.require_nonnull {
+                filter_null_bit(
+                    n,
+                    &scratch.flags[..n],
+                    null_bit,
+                    true,
+                    &mut sel_active,
+                    sel,
+                    &mut scratch.bound_dims,
+                    sparse_dim_mask,
+                )
+            } else {
+                0
+            };
+        } else {
+            let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
+            let se =
+                resolve_stream_fast(entries, id_to_idx, payload, str_dim(d), verified, stats)?;
+            let is_omit = match se {
+                None => true,
+                Some(e) if e.codec == SIFT_SOA_CODEC_OMIT => {
+                    if e.len != 0 {
+                        return Err(corrupt("invalid soa dim stream"));
+                    }
+                    true
+                }
+                Some(_) => false,
+            };
+
+            if is_omit {
+                zero_dim_mask |= 1u16 << d;
+                let zero_ok = scratch.dim_matchers[d].matcher().matches_key(0);
+                let keep_null = !b.require_nonnull;
+                if !has_nulls {
+                    if !zero_ok {
+                        nsel = 0;
+                    }
+                } else if keep_null != zero_ok {
+                    nsel = filter_null_bit(
+                        n,
+                        &scratch.flags[..n],
+                        null_bit,
+                        keep_null,
+                        &mut sel_active,
+                        sel,
+                        &mut scratch.bound_dims,
+                        sparse_dim_mask,
+                    );
+                } else if !zero_ok {
+                    nsel = 0;
+                }
+            } else if sel_active && nsel * 2 < n {
+                let se = se.unwrap();
+                ensure_len(&mut scratch.tmp, nsel);
+                if !decode_u64_sparse(
+                    se.codec,
+                    &payload[se.off..se.off + se.len],
+                    n,
+                    !uns,
+                    &sel[..nsel],
+                    &mut scratch.tmp[..nsel],
+                ) {
+                    return Err(corrupt("invalid soa dim stream"));
+                }
+                let save_d = ((spec.dim_mask & (1u16 << d)) != 0).then_some(d);
+                if let Some(sd) = save_d {
+                    ensure_len(&mut scratch.bound_dims[sd], nsel);
+                }
+                let vals = &scratch.tmp[..nsel];
+                let flags = if has_nulls { &scratch.flags[..n] } else { &[] };
+                let matcher = scratch.dim_matchers[d].matcher();
+                nsel = if has_nulls {
+                    filter_vals_sparse::<true>(
+                        vals,
+                        flags,
+                        null_bit,
+                        !b.require_nonnull,
+                        matcher,
+                        sel,
+                        save_d,
+                        &mut scratch.bound_dims,
+                        sparse_dim_mask,
+                    )
+                } else {
+                    filter_vals_sparse::<false>(
+                        vals,
+                        flags,
+                        null_bit,
+                        true,
+                        matcher,
+                        sel,
+                        save_d,
+                        &mut scratch.bound_dims,
+                        sparse_dim_mask,
+                    )
+                };
+                if save_d.is_some() {
+                    sparse_dim_mask |= 1u16 << d;
+                }
+            } else {
+                let se = se.unwrap();
+                ensure_len(&mut scratch.bound_dims[d], n);
+                if !decode_u64(
+                    se.codec,
+                    &payload[se.off..se.off + se.len],
+                    n,
+                    !uns,
+                    &mut scratch.bound_dims[d][..n],
+                ) {
+                    return Err(corrupt("invalid soa dim stream"));
+                }
+                decoded_dim_mask |= 1u16 << d;
+                let vals = &scratch.bound_dims[d][..n];
+                let flags = if has_nulls { &scratch.flags[..n] } else { &[] };
+                let matcher = scratch.dim_matchers[d].matcher();
+                nsel = if has_nulls {
+                    filter_vals::<true>(
+                        n,
+                        vals,
+                        flags,
+                        null_bit,
+                        !b.require_nonnull,
+                        matcher,
+                        &mut sel_active,
+                        sel,
+                    )
+                } else {
+                    filter_vals::<false>(
+                        n,
+                        vals,
+                        flags,
+                        null_bit,
+                        true,
+                        matcher,
+                        &mut sel_active,
+                        sel,
+                    )
+                };
+            }
+        }
+
+        if nsel == 0 {
+            return Ok(PrefilterOutcome {
+                nsel: 0,
+                decoded_dim_mask,
+                sparse_dim_mask,
+                zero_dim_mask,
+            });
+        }
+    }
+
+    Ok(PrefilterOutcome {
+        nsel,
+        decoded_dim_mask,
+        sparse_dim_mask,
+        zero_dim_mask,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prefilter_block_dims(
     cd: &PreaggCubeDesc,
     spec: &PreaggReadSpec,
@@ -363,212 +755,24 @@ pub(crate) fn prefilter_block_dims(
         });
     }
     let order = scratch.bound_order;
-
-    let mut sel_active = false;
-    let mut nsel = n;
-    let mut decoded_dim_mask = 0u16;
-    let mut sparse_dim_mask = 0u16;
-    let mut zero_dim_mask = 0u16;
     let mut sel = core::mem::take(&mut scratch.sel);
     if sel.capacity() < n {
         sel.reserve(n - sel.capacity());
     }
-
-    let res = (|| -> Result<PrefilterOutcome, SiftError> {
-        for &d_u8 in &order[..order_len] {
-            let d = usize::from(d_u8);
-            let b = &spec.dim_bound[d];
-            let null_bit = 1u64 << d;
-            let has_nulls = (flags_or & null_bit) != 0;
-
-            if b.require_null {
-                nsel = if has_nulls {
-                    filter_null_bit(
-                        n,
-                        &scratch.flags[..n],
-                        null_bit,
-                        true,
-                        &mut sel_active,
-                        &mut sel,
-                        &mut scratch.bound_dims,
-                        sparse_dim_mask,
-                    )
-                } else {
-                    0
-                };
-            } else if !b.has_lo && !b.has_hi && b.spans.is_empty() {
-                if b.require_nonnull && has_nulls {
-                    nsel = filter_null_bit(
-                        n,
-                        &scratch.flags[..n],
-                        null_bit,
-                        false,
-                        &mut sel_active,
-                        &mut sel,
-                        &mut scratch.bound_dims,
-                        sparse_dim_mask,
-                    );
-                }
-            } else if matches!(scratch.dim_matchers[d].matcher(), SpanMatcher::Empty) {
-                nsel = if has_nulls && !b.require_nonnull {
-                    filter_null_bit(
-                        n,
-                        &scratch.flags[..n],
-                        null_bit,
-                        true,
-                        &mut sel_active,
-                        &mut sel,
-                        &mut scratch.bound_dims,
-                        sparse_dim_mask,
-                    )
-                } else {
-                    0
-                };
-            } else {
-                let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
-                let se =
-                    resolve_stream_fast(entries, id_to_idx, payload, str_dim(d), verified, stats)?;
-                let is_omit = match se {
-                    None => true,
-                    Some(e) if e.codec == SIFT_SOA_CODEC_OMIT => {
-                        if e.len != 0 {
-                            return Err(corrupt("invalid soa dim stream"));
-                        }
-                        true
-                    }
-                    Some(_) => false,
-                };
-
-                if is_omit {
-                    zero_dim_mask |= 1u16 << d;
-                    let zero_ok = scratch.dim_matchers[d].matcher().matches_key(0);
-                    let keep_null = !b.require_nonnull;
-                    if !has_nulls {
-                        if !zero_ok {
-                            nsel = 0;
-                        }
-                    } else if keep_null != zero_ok {
-                        nsel = filter_null_bit(
-                            n,
-                            &scratch.flags[..n],
-                            null_bit,
-                            keep_null,
-                            &mut sel_active,
-                            &mut sel,
-                            &mut scratch.bound_dims,
-                            sparse_dim_mask,
-                        );
-                    } else if !zero_ok {
-                        nsel = 0;
-                    }
-                } else if sel_active && nsel * 2 < n {
-                    let se = se.unwrap();
-                    ensure_len(&mut scratch.tmp, nsel);
-                    if !decode_u64_sparse(
-                        se.codec,
-                        &payload[se.off..se.off + se.len],
-                        n,
-                        !uns,
-                        &sel[..nsel],
-                        &mut scratch.tmp[..nsel],
-                    ) {
-                        return Err(corrupt("invalid soa dim stream"));
-                    }
-                    let save_d = ((spec.dim_mask & (1u16 << d)) != 0).then_some(d);
-                    if let Some(sd) = save_d {
-                        ensure_len(&mut scratch.bound_dims[sd], nsel);
-                    }
-                    let vals = &scratch.tmp[..nsel];
-                    let flags = &scratch.flags[..n];
-                    let matcher = scratch.dim_matchers[d].matcher();
-                    nsel = if has_nulls {
-                        filter_vals_sparse::<true>(
-                            vals,
-                            flags,
-                            null_bit,
-                            !b.require_nonnull,
-                            matcher,
-                            &mut sel,
-                            save_d,
-                            &mut scratch.bound_dims,
-                            sparse_dim_mask,
-                        )
-                    } else {
-                        filter_vals_sparse::<false>(
-                            vals,
-                            flags,
-                            null_bit,
-                            true,
-                            matcher,
-                            &mut sel,
-                            save_d,
-                            &mut scratch.bound_dims,
-                            sparse_dim_mask,
-                        )
-                    };
-                    if save_d.is_some() {
-                        sparse_dim_mask |= 1u16 << d;
-                    }
-                } else {
-                    let se = se.unwrap();
-                    ensure_len(&mut scratch.bound_dims[d], n);
-                    if !decode_u64(
-                        se.codec,
-                        &payload[se.off..se.off + se.len],
-                        n,
-                        !uns,
-                        &mut scratch.bound_dims[d][..n],
-                    ) {
-                        return Err(corrupt("invalid soa dim stream"));
-                    }
-                    decoded_dim_mask |= 1u16 << d;
-                    let vals = &scratch.bound_dims[d][..n];
-                    let flags = &scratch.flags[..n];
-                    let matcher = scratch.dim_matchers[d].matcher();
-                    nsel = if has_nulls {
-                        filter_vals::<true>(
-                            n,
-                            vals,
-                            flags,
-                            null_bit,
-                            !b.require_nonnull,
-                            matcher,
-                            &mut sel_active,
-                            &mut sel,
-                        )
-                    } else {
-                        filter_vals::<false>(
-                            n,
-                            vals,
-                            flags,
-                            null_bit,
-                            true,
-                            matcher,
-                            &mut sel_active,
-                            &mut sel,
-                        )
-                    };
-                }
-            }
-
-            if nsel == 0 {
-                return Ok(PrefilterOutcome {
-                    nsel: 0,
-                    decoded_dim_mask,
-                    sparse_dim_mask,
-                    zero_dim_mask,
-                });
-            }
-        }
-
-        Ok(PrefilterOutcome {
-            nsel,
-            decoded_dim_mask,
-            sparse_dim_mask,
-            zero_dim_mask,
-        })
-    })();
-
+    let res = prefilter_block_dims_inner(
+        cd,
+        spec,
+        entries,
+        id_to_idx,
+        payload,
+        verified,
+        stats,
+        n,
+        flags_or,
+        scratch,
+        &order[..order_len],
+        &mut sel,
+    );
     scratch.sel = sel;
     res
 }
